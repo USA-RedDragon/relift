@@ -7,7 +7,7 @@
 #include "sys_fs.h"
 
 enum mips_args {
-    MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
+    MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
     MARG_DUP2, MARG_LENGTH, MARG_PAIR, MARG_OFFSET, MARG_VECTOR, MARG_FIVE, MARG_REMAP,
@@ -99,6 +99,13 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4120, 6055, 5055}, NR_clone, MARG_CLONE},
         {{4238, 6194, 5194}, NR_futex, MARG_FUTEX},
         {{4422, 6422, 0}, NR_futex, MARG_FUTEX64},
+        {{4014, 6131, 5131}, NR_mknodat, MARG_AT},
+        {{4290, 6253, 5249}, NR_mknodat, MARG_DIRECT},
+        {{4320, 6283, 5279}, NR_fallocate, MARG_ALLOCATE},
+        {{4316, 6279, 5275}, NR_utimensat, MARG_TIME},
+        {{4412, 6412, 0}, NR_utimensat, MARG_DIRECT},
+        {{4436, 6436, 5436}, NR_close_range, MARG_DIRECT},
+        {{4342, 6306, 5301}, NR_syncfs, MARG_DIRECT},
     };
     if (!nr)
         return false;
@@ -112,10 +119,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    if (abi == LX_MIPS_O32 && (shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
+    if (abi == LX_MIPS_O32 && (shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
         uint32_t stack[2] = {0};
-        if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, shape == MARG_OFFSET ? 2 : 1)) {
+        if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
             *result = -L_EFAULT;
             return true;
         }
@@ -239,6 +246,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         break;
     case MARG_PAIR:
         args[1] = mips_pair((uint32_t)a[2], (uint32_t)a[3]);
+        break;
+    case MARG_ALLOCATE:
+        args[2] = abi == LX_MIPS_O32 ? mips_pair((uint32_t)a[2], (uint32_t)a[3]) : a[2];
+        args[3] = abi == LX_MIPS_O32 ? mips_pair((uint32_t)args[4], (uint32_t)args[5]) : a[3];
         break;
     case MARG_OFFSET:
         args[3] = abi == LX_MIPS_O32 ? mips_pair((uint32_t)args[4], (uint32_t)args[5]) : a[3];
