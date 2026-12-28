@@ -2418,6 +2418,10 @@ TEST(file_mappings_hold_the_mount_until_the_last_page_is_unmapped)
         int64_t map = sys6(c, NR_mmap, 0, 2 * L_PAGE, L_PROT_READ, flags, fd, 0);
         CHECK(map > 0);
         CHECK_EQ(S1(c, NR_close, fd), 0);
+        if (flags == L_MAP_PRIVATE) {
+            CHECK_EQ(S2(c, NR_munmap, map + L_PAGE, L_PAGE), 0);
+            CHECK_EQ(S4(c, NR_mremap, map, L_PAGE, 2 * L_PAGE, 0), map);
+        }
         CHECK_EQ(S2(c, NR_munmap, map, L_PAGE), 0);
         CHECK_EQ(S2(c, NR_umount2, point, 0), -L_EBUSY);
         CHECK_EQ(sys(c, NR_mount, 0, point, type, 33, 0), flags == 1 ? -L_EBUSY : 0);

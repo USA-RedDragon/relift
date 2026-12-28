@@ -1475,7 +1475,9 @@ void lx_vma_extend(uint64_t addr, uint64_t size, uint64_t from, bool keep_lock)
     uint32_t set = s.flags & ~(uint32_t)V_GUARD;
     if (!keep_lock)
         set &= ~(uint32_t)(V_LOCKED | V_ONFAULT);
-    vop op = { .set = set, .clear = ~0u, .set_file = true, .file = -1, .set_gperm = true, .set_pol = true, .pol = s.pol };
+    uint64_t offset = s.off + ((keep_lock ? addr : from) - s.lo);
+    vop op = { .lo = addr, .set = set, .clear = ~0u, .set_file = true, .file = s.file, .off = offset,
+               .set_gperm = true, .set_pol = true, .pol = s.pol };
     vapply(addr, addr + size, &op);
 }
 
