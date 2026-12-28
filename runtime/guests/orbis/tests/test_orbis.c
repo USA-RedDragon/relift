@@ -416,6 +416,36 @@ TEST(orbis_ps5_ampr_get_offset_reads_used_bytes)
     CHECK_EQ(get->fn(&k), 20);
 }
 
+TEST(orbis_ps5_ampr_reset_after_two_wide_writes_preserves_the_binding)
+{
+    const rl_orbis_hle *write = ampr_import("j0+3uJMxYJY");
+    const rl_orbis_hle *reset = rl_orbis_hle_find(table_nid("sceAmprCommandBufferReset"));
+    CHECK(write && reset);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t buf = DATA + 0x100, slot = DATA + 0x1100;
+    const uint32_t obj[] = {0, 0, 0, 0x1000, buf, 0, 0xa5a5a5a5};
+    CHECK(rl_orbis_write(DATA, obj, sizeof obj));
+    rl_orbis_call k = { .a = { DATA, slot, 0x12345678 } };
+    CHECK_EQ(write->fn(&k), 0);
+    CHECK_EQ(write->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 4), UINT64_C(0x200000018));
+    uint32_t before[6], after[6], actual[7];
+    CHECK(rl_orbis_read(buf, before, sizeof before));
+    rl_orbis_call r = { .a = { DATA } };
+    CHECK_EQ(reset->fn(&r), 0);
+    CHECK(rl_orbis_read(DATA, actual, sizeof actual));
+    CHECK_EQ(memcmp(actual, obj, sizeof obj), 0);
+    CHECK(rl_orbis_read(buf, after, sizeof after));
+    CHECK_EQ(memcmp(before, after, sizeof before), 0);
+    k.a[2] = 0x87654321;
+    CHECK_EQ(write->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 4), UINT64_C(0x10000000c));
+    CHECK(rl_orbis_read(buf, after, sizeof after));
+    CHECK(memcmp(before, after, 12) != 0);
+    CHECK_EQ(memcmp(before + 3, after + 3, 12), 0);
+}
+
 TEST(orbis_ps5_ampr_write_address_appends_without_executing)
 {
     const rl_orbis_hle *write = ampr_import("j0+3uJMxYJY");

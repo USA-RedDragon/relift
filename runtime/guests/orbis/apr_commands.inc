@@ -46,10 +46,21 @@ uint64_t h_sceAmprAprCommandBufferConstructor(rl_orbis_call *k)
     return k->c->r[RL_X64_RAX];
 }
 
-/** @brief Attached reset preserves the backing store and empties the queue.
- * The success footprint follows the caller, not a hardware measurement.
- * The detached error was observed by obSCEne's FW 12.40 reset probe.
- */
+/** @brief obSCEne de5efc40 report-20261017-gt-census:2030-2053:
+ * two identical wide writes, followed by successful reset and replacement
+ * of just the first packet. The private APR pair uses a different capacity. */
+static bool measured_reset_pair(ampr_object state, uint64_t buf)
+{
+    uint32_t words[6];
+    if (state.unknown || ampr_u32(state.used) != sizeof words || ampr_u32(state.count) != 2 ||
+        !rl_orbis_read(buf, words, sizeof words) || memcmp(words, words + 3, 12))
+        return false;
+    const uint32_t addr = ampr_u32(words[1]);
+    return ampr_u32(words[0]) == 0x4205 && addr && !(addr & 7) && ampr_u32(words[2]) == 0x048d159e;
+}
+
+/** @brief Preserve the binding on the measured wide pair and on the private
+ * APR path. The detached error follows the FW 12.40 reset probe. */
 uint64_t h_sceAmprCommandBufferReset(rl_orbis_call *k)
 {
     const char *api = "sceAmprCommandBufferReset";
@@ -62,7 +73,8 @@ uint64_t h_sceAmprCommandBufferReset(rl_orbis_call *k)
     if (!buf && !cap)
         return UINT32_C(0x80020001);
     const uint32_t cursor[2] = {0};
-    if (cap != 0x100 || (buf & 3) || overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_R | RL_VM_W) ||
+    if ((cap != 0x100 && cap != 0x1000) || (buf & 3) || overlap(obj, 40, buf, cap) ||
+        !apr_range(buf, cap, RL_VM_R | RL_VM_W) || (cap == 0x1000 && !measured_reset_pair(state, buf)) ||
         !rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor))
         apr_stop(api, "unsupported attached buffer state");
     return 0;
