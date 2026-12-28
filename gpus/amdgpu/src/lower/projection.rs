@@ -79,7 +79,7 @@ fn compare_destination(i: &Inst) -> Option<u32> {
     }
 }
 
-fn comparison_scalar_inputs(i: &Inst) -> u128 {
+fn reads_mask(i: &Inst, mask: u128, scc: bool) -> bool {
     let enc = i.encoding().name;
     let sdwa = enc.contains("SDWA");
     let dpp = enc.contains("DPP");
@@ -93,11 +93,17 @@ fn comparison_scalar_inputs(i: &Inst) -> u128 {
         let Some(field) = operand.field else { continue };
         let Some(reg) = i.field(field) else { continue };
         let words = u32::from(operand.bits).div_ceil(32).max(1);
+        let source = match field {
+            "SSRC0" | "SSRC1" | "SSRC2" | "SOFFSET" => true,
+            "SRC0" | "SRC1" | "SRC2" => !sdwa && !dpp,
+            "VSRC0" => sdwa && i.field("S0") == Some(1),
+            "VSRC1" => sdwa && i.field("S1") == Some(1),
+            _ => false,
+        };
+        if source && scalar_source(reg, words, mask, scc) {
+            return true;
+        }
         bits |= match field {
-            "SSRC0" | "SSRC1" | "SSRC2" | "SOFFSET" => scalar_input(reg, words),
-            "SRC0" | "SRC1" | "SRC2" if !sdwa && !dpp => scalar_input(reg, words),
-            "VSRC0" if sdwa && i.field("S0") == Some(1) => scalar_input(reg, words),
-            "VSRC1" if sdwa && i.field("S1") == Some(1) => scalar_input(reg, words),
             "SADDR" => scalar_registers(reg, 2),
             "SBASE" => scalar_registers(reg * 2, 2),
             "SRSRC" => scalar_registers(reg * 4, words.max(4)),
@@ -106,15 +112,17 @@ fn comparison_scalar_inputs(i: &Inst) -> u128 {
             _ => 0,
         };
     }
-    bits
+    bits & mask != 0
 }
 
-fn scalar_input(reg: u32, words: u32) -> u128 {
-    match reg {
+fn scalar_source(reg: u32, words: u32, mask: u128, scc: bool) -> bool {
+    let bits = match reg {
+        253 => return scc,
         251 => scalar_registers(VCC_LO, 1),
         252 => scalar_registers(EXEC_LO, 1),
         _ => scalar_registers(reg, words),
-    }
+    };
+    bits & mask != 0
 }
 
 pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
@@ -136,16 +144,15 @@ pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
             || enc.contains("SOP2")
             || enc.contains("SOPC")
             || enc.contains("SOPK");
-        let tainted = comparison_scalar_inputs(i) & mask != 0
+        let conditional = name.starts_with("S_CMOV");
+        let exec_op = name.contains("SAVEEXEC") || name.contains("WREXEC");
+        let exec = scalar_registers(EXEC_LO, 1);
+        let old_exec = mask & exec != 0;
+        let mut tainted = reads_mask(i, mask, scc)
+            || exec_op && old_exec
             || scc
-                && i.op()
-                    .operands
-                    .iter()
-                    .filter(|o| o.input)
-                    .filter_map(|o| o.field)
-                    .any(|f| i.field(f) == Some(253))
-            || scc
-                && (name.starts_with("S_CSELECT_")
+                && (conditional
+                    || name.starts_with("S_CSELECT_")
                     || name.starts_with("S_ADDC_")
                     || name.starts_with("S_SUBB_"));
         if !scalar && tainted {
@@ -172,19 +179,24 @@ pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
                     .find(|o| o.output && o.field == Some("SDST"))
                     .map_or(1, |o| u32::from(o.bits).div_ceil(32).max(1));
                 let written = scalar_registers(dst, words);
+                if conditional
+                    || name.starts_with("S_BITSET")
+                    || name.starts_with("S_CMPK_")
+                    || matches!(name, "S_ADDK_I32" | "S_MULK_I32")
+                {
+                    tainted |= mask & written != 0;
+                }
                 if matches!(name, "S_MOV_B32" | "S_MOV_B64") {
                     let src = i.field("SSRC0").unwrap_or(128);
                     let mut copy = 0;
                     for n in 0..words {
-                        if (src < 128 || n == 0) && scalar_input(src + n, 1) & mask != 0 {
+                        if (src < 128 || n == 0) && scalar_source(src + n, 1, mask, scc) {
                             copy |= scalar_registers(dst + n, 1);
                         }
                     }
                     mask = (mask & !written) | copy;
-                } else if name.contains("SAVEEXEC") || name.contains("WREXEC") {
-                    let exec = scalar_registers(EXEC_LO, 1);
-                    let old_exec = mask & exec != 0;
-                    if old_exec {
+                } else if exec_op {
+                    if old_exec || name.contains("WREXEC") && tainted {
                         mask |= written;
                     } else {
                         mask &= !written;
@@ -194,13 +206,17 @@ pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
                     }
                 } else if tainted {
                     mask |= written;
-                } else if !name.starts_with("S_CMOV_") {
+                } else if !name.starts_with("S_WAITCNT") && name != "S_VERSION" {
                     mask &= !written;
                 }
             }
-            if name.starts_with("S_CMP") {
+            if enc.contains("SOPC")
+                || name.starts_with("S_CMPK_")
+                || exec_op
+                || name == "S_ADDK_I32"
+            {
                 scc = tainted;
-            } else if tainted && !name.starts_with("S_MOV_") {
+            } else if tainted && !conditional && !name.starts_with("S_MOV_") {
                 scc = true;
             }
         }
