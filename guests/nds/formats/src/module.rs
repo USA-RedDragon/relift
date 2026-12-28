@@ -1,4 +1,9 @@
 //! A processor's static binary: decompressed, with its autoload blocks.
+//!
+//! Calico's layout is defined in [`crt0.h`] and the ARM7/ARM9 bootstubs;
+//! `crt0ProcessLoadList` advances the source only by initialized bytes.
+//!
+//! [`crt0.h`]: https://github.com/devkitPro/calico/blob/81b75e314d57ed1784545e28554e567f26f572f1/source/nds/crt0.h
 
 use std::ops::Range;
 
@@ -63,6 +68,7 @@ pub struct StaticUnit<'a> {
     pub image: Vec<u8>,
     /// The autoload blocks, in list order.
     pub autoloads: Vec<Autoload>,
+    calico_twl: Option<[u32; 3]>,
 }
 
 impl<'a> StaticUnit<'a> {
@@ -90,11 +96,34 @@ impl<'a> StaticUnit<'a> {
             compressed: false,
             image: raw.to_vec(),
             autoloads: Vec::new(),
+            calico_twl: None,
         };
         if let Some(p) = params {
             unit.decode(&p)?;
+        } else if let Some((ntr, twl)) = calico_header(raw, cpu, binary.ram, binary.entry) {
+            unit.autoloads = calico_blocks(raw, binary.ram, ntr, cpu, false)?;
+            unit.calico_twl = Some(twl);
         }
         Ok(unit)
+    }
+
+    /// Whether the entry branches over a Calico startup descriptor.
+    #[must_use]
+    pub fn is_calico(&self) -> bool {
+        self.calico_twl.is_some()
+    }
+
+    /// Decode the Calico DSi load list; its source and table live in the DSi binary.
+    /// Returned ranges index the supplied DSi bytes rather than [`Self::image`].
+    ///
+    /// # Errors
+    /// The selected Calico list or one of its ranges is malformed.
+    pub fn calico_twl_blocks(&self, binary: Option<(u32, &[u8])>) -> Result<Vec<Autoload>> {
+        let Some(list) = self.calico_twl.filter(|list| *list != [0; 3]) else {
+            return Ok(Vec::new());
+        };
+        let (base, bytes) = binary.ok_or_else(|| calico_error(self.cpu, true))?;
+        calico_blocks(bytes, base, list, self.cpu, true)
     }
 
     fn decode(&mut self, p: &ModuleParams) -> Result<()> {
@@ -155,4 +184,79 @@ impl<'a> StaticUnit<'a> {
     pub fn autoload_data(&self, a: &Autoload) -> &[u8] {
         &self.image[a.range.clone()]
     }
+}
+
+fn calico_header(raw: &[u8], cpu: Cpu, base: u32, entry: u32) -> Option<([u32; 3], [u32; 3])> {
+    let at = entry.checked_sub(base)? as usize;
+    let (magic, size) = match cpu {
+        Cpu::Arm9 => (u32::from_le_bytes(*b"MOD9"), 40),
+        Cpu::Arm7 => (u32::from_le_bytes(*b"MOD7"), 32),
+    };
+    let branch = 0xEA00_0000 | (size / 4 - 1);
+    let w = |n: usize| u32_at(raw, at.checked_add(n * 4)?);
+    if entry & 3 != 0 || w(0)? != branch || w(1)? != magic || w(2)? != size << 16 | 1 {
+        return None;
+    }
+    Some(([w(3)?, w(4)?, w(5)?], [w(6)?, w(7)?, w(8)?]))
+}
+
+fn calico_error(cpu: Cpu, twl: bool) -> Error {
+    Error::Malformed(match (cpu, twl) {
+        (Cpu::Arm9, false) => "Calico MOD9 NTR load list",
+        (Cpu::Arm9, true) => "Calico MOD9 TWL load list",
+        (Cpu::Arm7, false) => "Calico MOD7 NTR load list",
+        (Cpu::Arm7, true) => "Calico MOD7 TWL load list",
+    })
+}
+
+fn calico_blocks(
+    bytes: &[u8],
+    base: u32,
+    [source, start, end]: [u32; 3],
+    cpu: Cpu,
+    twl: bool,
+) -> Result<Vec<Autoload>> {
+    let malformed = || calico_error(cpu, twl);
+    let rel = |addr: u32| {
+        addr.checked_sub(base)
+            .map(|v| v as usize)
+            .filter(|&v| v <= bytes.len() && addr & 3 == 0)
+            .ok_or_else(malformed)
+    };
+    let start = rel(start)?;
+    let end = rel(end)?;
+    let mut data = rel(source)?;
+    let list = bytes.get(start..end).ok_or_else(malformed)?;
+    let (rows, tail) = list.as_chunks::<12>();
+    if !tail.is_empty() {
+        return Err(malformed());
+    }
+    let mut blocks = Vec::with_capacity(rows.len());
+    for row in rows {
+        let [addr, data_end, bss_end] = row.as_chunks::<4>().0 else {
+            unreachable!("a Calico row contains three words");
+        };
+        let (addr, data_end, bss_end) = (
+            u32::from_le_bytes(*addr),
+            u32::from_le_bytes(*data_end),
+            u32::from_le_bytes(*bss_end),
+        );
+        if (addr | data_end | bss_end) & 3 != 0 {
+            return Err(malformed());
+        }
+        let size = data_end.checked_sub(addr).ok_or_else(malformed)?;
+        let bss = bss_end.checked_sub(data_end).ok_or_else(malformed)?;
+        let next = data.checked_add(size as usize).ok_or_else(malformed)?;
+        if next > bytes.len() || (data < next && start < next && data < end) {
+            return Err(malformed());
+        }
+        blocks.push(Autoload {
+            addr,
+            size,
+            bss,
+            range: data..next,
+        });
+        data = next;
+    }
+    Ok(blocks)
 }

@@ -330,12 +330,29 @@ impl Program {
     pub fn read_for(rom: &Rom<'_>, twl: bool) -> Result<Program, Error> {
         let mut processors = Vec::new();
         let mut units = Vec::new();
+        let mut raw_twl = Vec::new();
         for cpu in [Cpu::Arm9, Cpu::Arm7] {
             let s = match cpu {
                 Cpu::Arm9 => rom.arm9()?,
                 Cpu::Arm7 => rom.arm7()?,
             };
-            processors.push(processor(&s));
+            let mut p = processor(&s);
+            if twl && s.is_calico() {
+                let twl_image = rom.twl_binary(cpu)?;
+                let blocks = s.calico_twl_blocks(twl_image)?;
+                if let Some((base, bytes)) = twl_image {
+                    let segments = blocks
+                        .into_iter()
+                        .rev()
+                        .filter(|a| a.size != 0)
+                        .map(|a| (a.addr, bytes[a.range].to_vec()));
+                    p.segments.splice(0..0, segments);
+                    p.segments.push((base, bytes.to_vec()));
+                }
+            } else if twl {
+                raw_twl.push(cpu);
+            }
+            processors.push(p);
             units.push(Unit {
                 id: UnitId::Static(cpu),
                 base: s.base,
@@ -365,17 +382,15 @@ impl Program {
                 });
             }
         }
-        if twl {
-            for cpu in [Cpu::Arm9, Cpu::Arm7] {
-                if let Some((base, bytes)) = rom.twl_binary(cpu)? {
-                    units.push(Unit {
-                        id: UnitId::Twl(cpu),
-                        base,
-                        bytes: bytes.to_vec(),
-                        sha256: Some(sha256(bytes)),
-                        roots: Vec::new(),
-                    });
-                }
+        for cpu in raw_twl {
+            if let Some((base, bytes)) = rom.twl_binary(cpu)? {
+                units.push(Unit {
+                    id: UnitId::Twl(cpu),
+                    base,
+                    bytes: bytes.to_vec(),
+                    sha256: Some(sha256(bytes)),
+                    roots: Vec::new(),
+                });
             }
         }
         Ok(Program { processors, units })
@@ -668,6 +683,25 @@ fn arm_pool_ends(base: u32, bytes: &[u8], ends: &mut BTreeSet<u32>) {
 /// TCM block, the SDK's second one when it is in main RAM) and the IRQ
 /// slot.
 fn processor(s: &StaticUnit<'_>) -> Processor {
+    if s.is_calico() {
+        let mut segments: Vec<_> = s
+            .autoloads
+            .iter()
+            .rev()
+            .filter(|a| a.size != 0 && !(s.cpu == Cpu::Arm9 && a.addr == 0x02FF_0000))
+            .map(|a| (a.addr, s.autoload_data(a).to_vec()))
+            .collect();
+        segments.push((s.base, s.image.clone()));
+        let irq_vector = match s.cpu {
+            Cpu::Arm9 => 0x02FF_0000 + DTCM_IRQ,
+            Cpu::Arm7 => 0x0380_FFFC,
+        };
+        return Processor {
+            cpu: s.cpu,
+            segments,
+            irq_vector,
+        };
+    }
     let mut segments = vec![(s.base, s.image.clone())];
     let mut dtcm = DTCM;
     for (i, a) in s.autoloads.iter().enumerate() {

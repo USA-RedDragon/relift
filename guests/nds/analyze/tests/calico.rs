@@ -1,0 +1,119 @@
+use relift_nds_analyze::{Loc, Program};
+use relift_nds_formats::Rom;
+
+const RET: u32 = 0xE12F_FF1E;
+const NTR9: [u32; 2] = [0x01FF_8020, 0x0200_1000];
+const NTR7: [u32; 2] = [0x0238_1000, 0x0380_0100];
+const TWL: [u32; 2] = [0x0240_0100, 0x02E8_0100];
+
+fn put(image: &mut [u8], at: usize, words: &[u32]) {
+    for (slot, &word) in image[at..].chunks_exact_mut(4).zip(words) {
+        slot.copy_from_slice(&word.to_le_bytes());
+    }
+}
+
+fn authored() -> Vec<u8> {
+    let mut image = vec![0; 0x4400];
+    image[0x12] = 2;
+    for (i, (base, ntr, twl_base, magic, size)) in [
+        (0x0200_8000, NTR9, 0x0240_0000, 0x3944_4F4D, 40),
+        (0x0238_0000, NTR7, 0x02E8_0000, 0x3744_4F4D, 32),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let off = 0x4000 + i * 0x100;
+        let off_i = 0x4200 + i * 0x100;
+        let twl = TWL[i];
+        put(&mut image, 0x20 + i * 0x10, &[off as u32, base, base, 0x80]);
+        put(
+            &mut image,
+            0x1C0 + i * 0x10,
+            &[off_i as u32, 0, twl_base, 0x40],
+        );
+        put(
+            &mut image,
+            off,
+            &[
+                0xEA00_0000 | (size / 4 - 1),
+                magic,
+                size << 16 | 1,
+                base + 0x50,
+                base + 0x58,
+                base + 0x70,
+                twl_base + 0x20,
+                twl_base + 0x24,
+                twl_base + 0x30,
+            ],
+        );
+        put(&mut image, off + 4 + size as usize, &[0xE51F_F004, ntr[1]]);
+        put(
+            &mut image,
+            off + 0x50,
+            &[
+                RET,
+                RET,
+                ntr[0],
+                ntr[0] + 4,
+                ntr[0] + 8,
+                ntr[1],
+                ntr[1] + 4,
+                ntr[1] + 4,
+            ],
+        );
+        put(&mut image, off_i + 0x20, &[RET, twl, twl + 4, twl + 8]);
+    }
+    image
+}
+
+#[test]
+fn calico_maps_each_cpu_and_mode() {
+    let image = authored();
+    let rom = Rom::parse(&image).unwrap();
+    for twl in [false, true] {
+        let p = Program::read_for(&rom, twl).unwrap();
+        let reports = p.analyze(1, &|_| {});
+        for (i, ntr) in [NTR9, NTR7].into_iter().enumerate() {
+            assert!(
+                reports[i]
+                    .report
+                    .functions
+                    .contains_key(&Loc::rom(ntr[1], false))
+            );
+            for addr in ntr {
+                assert_eq!(
+                    p.processors[i]
+                        .segments
+                        .iter()
+                        .find(|(base, _)| *base == addr)
+                        .unwrap()
+                        .1,
+                    RET.to_le_bytes()
+                );
+            }
+            assert_eq!(
+                p.processors[i]
+                    .segments
+                    .iter()
+                    .any(|(base, _)| *base == TWL[i]),
+                twl
+            );
+        }
+    }
+}
+
+#[test]
+fn calico_rejects_malformed_load_lists_by_name() {
+    for (at, value, twl, list) in [
+        (0x4000 + 20, 0x0200_805A, false, "MOD9 NTR"),
+        (0x4100 + 0x5C, 0x0238_0FFC, false, "MOD7 NTR"),
+        (0x4100 + 28, 0x02E8_0044, true, "MOD7 TWL"),
+        (0x4200 + 0x2C, 0x0240_0100, true, "MOD9 TWL"),
+    ] {
+        let mut image = authored();
+        put(&mut image, at, &[value]);
+        let rom = Rom::parse(&image).unwrap();
+        let err = Program::read_for(&rom, twl).unwrap_err().to_string();
+        assert!(err.contains(list), "{err}");
+    }
+}
