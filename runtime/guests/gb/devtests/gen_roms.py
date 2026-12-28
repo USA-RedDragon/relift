@@ -2382,6 +2382,35 @@ def camera_mapper_gates():
     return mapper_data(0xFC, 4, code)
 
 
+def mbc3_window_routes(kind):
+    """Pan Docs MBC3: A000–BFFF is a banked SRAM window or one mirrored RTC register."""
+    addresses = (0xA000, 0xAB43, 0xBFFF)
+    rtc = (0x23, 0x12, 0x16, 0xA9, 0xC1)
+    delay = bytes(4)
+    latch = write(0x6000, 0) + write(0x6000, 1)
+    code = write(0, 0x0A)
+    for bank in range(4):
+        code += write(0x4000, bank)
+        for i, address in enumerate(addresses):
+            code += write(address, 0x31 + 3 * bank + i)
+    if kind == 0x10:
+        code += write(0x4000, 0x0C) + write(addresses[-1], 0x40) + delay
+    for register, value in enumerate(rtc, 8):
+        code += write(0x5FFF, register) + write(addresses[register % 3], value) + delay
+    if kind == 0x10:
+        code += latch
+    for register, value in enumerate(rtc, 8):
+        for bank in range(4):
+            code += write(0x4000, bank)
+            for i, address in enumerate(addresses):
+                code += load(address) + check(0x31 + 3 * bank + i)
+            if kind == 0x10:
+                code += write(0x5FFF, register)
+                for address in addresses:
+                    code += load(address) + delay + check(value)
+    return mapper_data(kind, 3, code)
+
+
 def mbc3_rtc_aliases():
     latch = write(0x6000, 0) + write(0x6000, 1)
     addresses = (0xA000, 0xB000, 0xBFFF)
@@ -2607,6 +2636,22 @@ def mbc5_unmapped_sram(ram):
     return mapper_data(0x1A if ram else 0x19, ram, code)
 
 
+def mbc5_wrapped_ram(kind, ram):
+    """Pan Docs: disconnected SRAM bank lines wrap; on rumble boards bit 3 is not a bank line."""
+    bank_count = {2: 1, 3: 4}[ram]
+    code = write(0, 0x0A)
+    for selector in range(16):
+        code += write(0x4000 if selector % 2 else 0x5FFF, selector)
+        code += write(0xA000, 0x20 + selector) + write(0xBFFF, 0x90 + selector)
+        code += load(0xA000) + check(0x20 + selector) + load(0xBFFF) + check(0x90 + selector)
+        for bank in range(bank_count):
+            prior = selector - ((selector - bank) % bank_count)
+            if prior >= 0:
+                code += write(0x4000, bank)
+                code += load(0xA000) + check(0x20 + prior) + load(0xBFFF) + check(0x90 + prior)
+    return mapper_data(kind, ram, code)
+
+
 def mbc6_a_keeps_b():
     code = write(0, 0x0A) + write(0x0800, 6) + write(0xB000, 0x2B) + write(0xBFFF, 0x51)
     code += write(0x0400, 0) + write(0xA000, 0x17) + write(0xAFFF, 0x64)
@@ -2701,6 +2746,8 @@ def main():
         "mbc3_rtc_aliases.gb": mbc3_rtc_aliases,
         "cart-camera-gates.gb": camera_mapper_gates,
         "cart-mbc3-rtc-gate.gb": mbc3_ram_timer_gate,
+        "cart-mbc3-window-clock.gb": lambda: mbc3_window_routes(0x10),
+        "cart-mbc3-window-no-clock.gb": lambda: mbc3_window_routes(0x13),
         "mbc5_sram_banks.gb": mbc5_sram_banks,
         "huc1_ram_select.gb": lambda: huc_ram_select(0xFF),
         "huc3_ram_select.gb": lambda: huc_ram_select(0xFE),
@@ -2731,6 +2778,9 @@ def main():
         "mbc7_second_gate_write.gb": lambda: mbc7_single_enable_write(True),
         "mbc7_all_unused_groups.gb": mbc7_all_unused_groups,
         "mbc3_short_sram_wrap.gb": mbc3_short_sram_wrap,
+        "cart-mbc5-wrap-plain-8k.gb": lambda: mbc5_wrapped_ram(0x1A, 2),
+        "cart-mbc5-wrap-rumble-8k.gb": lambda: mbc5_wrapped_ram(0x1D, 2),
+        "cart-mbc5-wrap-rumble-32k.gb": lambda: mbc5_wrapped_ram(0x1D, 3),
         "huc1_reserved_window.gb": lambda: huc_reserved_window(0xFF),
         "huc3_reserved_window.gb": lambda: huc_reserved_window(0xFE),
         "mbc7_enable_eeprom_port.gb": mbc7_enable_eeprom_port,

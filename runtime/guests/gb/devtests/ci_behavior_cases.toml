@@ -5922,3 +5922,53 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "cart-mbc3-window-clock"
+rom = "cart-mbc3-window-clock.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-mbc3-window-no-clock"
+rom = "cart-mbc3-window-no-clock.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-mbc5-wrap-plain-8k"
+rom = "cart-mbc5-wrap-plain-8k.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-mbc5-wrap-rumble-8k"
+rom = "cart-mbc5-wrap-rumble-8k.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-mbc5-wrap-rumble-32k"
+rom = "cart-mbc5-wrap-rumble-32k.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
