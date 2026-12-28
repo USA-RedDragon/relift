@@ -1119,6 +1119,7 @@ int rl_nds_dsi_attach_storage(rl_nds *m, int slot, rl_nds_blockdev *d)
     }
     if (abort_data) {
         cancel(m, &s->ev_data, &s->data_at);
+        nds_ndma_abort_sdmmc(m);
         s->active = false;
         s->full = false;
         s->pos = 0;

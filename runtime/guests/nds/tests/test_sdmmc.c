@@ -546,6 +546,36 @@ TEST(ndma_start_mode_08h_moves_a_block_from_fifo32)
     CHECK_EQ(r7(t, SD(0x100), 2) & 0x100, 0);
 }
 
+TEST(sd_detach_aborts_started_fifo32_ndma_without_overwriting_guest_ram)
+{
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    sd_init(t);
+    data32(t);
+    const uint32_t dst = 0x02000100u;
+    const uint32_t sentinel = 0xF10B4A97u;
+    w7(t, dst, 4, sentinel);
+    w7(t, dst + 4, 4, sentinel);
+    w7(t, NDMA7(0), 4, SD(0x10C));
+    w7(t, NDMA7(1), 4, dst);
+    w7(t, NDMA7(2), 4, 2);
+    w7(t, NDMA7(3), 4, 2);
+    w7(t, NDMA7(4), 4, 0xFFFF);
+    w7(t, NDMA7(6), 4, 0xC8004000u);
+    CHECK(cmd(t, 17, 0) & RXRDY);
+    CHECK_EQ(r7(t, dst, 4), 0x03020100u);
+    CHECK_EQ(r7(t, dst + 4, 4), sentinel);
+    CHECK(r7(t, NDMA7(6), 4) & 0x80000000u);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL), 0);
+    advance(t, 200000);
+    const uint32_t after = status(t);
+    CHECK_EQ(r7(t, dst, 4), 0x03020100u);
+    CHECK_EQ(r7(t, dst + 4, 4), sentinel);
+    CHECK_EQ(after & (1u << 21), 0);
+    CHECK_EQ(r7(t, 0x04000214u, 4) & (1u << 28), 0);
+    CHECK_EQ(r7(t, NDMA7(6), 4) & 0x80000000u, 0);
+}
+
 TEST(the_nand_check_takes_a_plain_mbr_and_fat_and_refuses_random_bytes)
 {
     char err[256] = "";

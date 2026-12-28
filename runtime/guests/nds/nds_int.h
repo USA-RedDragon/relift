@@ -1140,6 +1140,8 @@ void nds_ndma_start(rl_nds *m, unsigned cpu, unsigned mode, uint64_t tick);
 void nds_ndma_stop(rl_nds *m, unsigned cpu, unsigned mode);
 /** @brief True when a channel of cpu is enabled with start mode mode. */
 bool nds_ndma_waits(const rl_nds *m, unsigned cpu, unsigned mode);
+/** @brief Cancels in-flight ARM7 SDMMC blocks without a completion interrupt. */
+void nds_ndma_abort_sdmmc(rl_nds *m);
 
 /** @brief Start timings of the DMA channels (the channel's mode bits), per CPU (GBATEK "DS DMA Transfers"). */
 enum {

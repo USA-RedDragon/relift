@@ -275,6 +275,19 @@ bool nds_ndma_waits(const rl_nds *m, unsigned cpu, unsigned mode)
     return false;
 }
 
+void nds_ndma_abort_sdmmc(rl_nds *m)
+{
+    nds_ndma *d = &m->ndma[RL_NDS_ARM7];
+    for (unsigned i = 0; i < 4; i++) {
+        nds_ndma_ch *c = &d->ch[i];
+        if (!c->active || mode_of(c) != NDS_NDMA_SDMMC)
+            continue;
+        c->active = c->armed = false;
+        c->cnt &= ~cnt_enable;
+    }
+    repost(m, d);
+}
+
 static uint32_t merge(uint32_t old, uint32_t v, uint32_t mask) { return (old & ~mask) | (v & mask); }
 
 /**
