@@ -87,4 +87,17 @@ typedef struct rl_3ds_program {
  */
 RL_RUNTIME_API int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv);
 
+typedef enum rl_3ds_model {
+    RL_3DS_MODEL_DEFAULT,
+    RL_3DS_MODEL_OLD,
+    RL_3DS_MODEL_NEW,
+} rl_3ds_model;
+
+typedef struct rl_3ds_launch {
+    rl_3ds_model model;
+    uint8_t new_exclusive;
+} rl_3ds_launch;
+
+RL_RUNTIME_API int rl_3ds_main_with_launch(const rl_3ds_program *p, const rl_3ds_launch *launch, int argc, char **argv);
+
 #endif

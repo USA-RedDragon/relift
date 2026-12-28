@@ -389,6 +389,7 @@ struct Project {
     bytes: Vec<u8>,
     title: String,
     font: Option<UserFont>,
+    model: relift_3ds::program::Model,
 }
 
 /// The shared font `game.font` names, ready for the runtime.
@@ -469,8 +470,15 @@ fn stage_named_font(tk: &dyn Toolkit, manifest: &Path, dir: &Path) -> Result<(),
 }
 
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    use relift_3ds::program::Model;
     let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
+    let model = match g.get("model") {
+        None => Model::Default,
+        Some(v) if v.as_str() == Some("old") => Model::Old,
+        Some(v) if v.as_str() == Some("new") => Model::New,
+        Some(_) => return Err("relift.toml: game.model must be \"old\" or \"new\"".into()),
+    };
     let format = g
         .get("format")
         .and_then(toml::Value::as_str)
@@ -502,6 +510,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     };
     Ok(Project {
         font,
+        model,
         image_id,
         input,
         bytes,
@@ -517,6 +526,13 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 /// list of the program: a 3DSX gets the Homebrew Launcher's (any service),
 /// a CXI its extended header's.
 fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, BoxError> {
+    use relift_3ds::program::{Launch, Model};
+    let launch = |new_exclusive| {
+        (p.model != Model::Default || new_exclusive).then_some(Launch {
+            model: p.model,
+            new_exclusive,
+        })
+    };
     let entry = units
         .units
         .first()
@@ -528,17 +544,28 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
             priority: relift_3ds::program::MAIN_PRIORITY,
             services: None,
             identity: None,
+            launch: launch(false),
+            new_platform_label: false,
         },
         Input::Cxi => {
             let ncch = relift_3ds_formats::Ncch::parse(&p.bytes)?;
             let h = ncch.exheader()?.ok_or("the NCCH has no extended header")?;
             let local = &h.access.local;
             let header = ncch.header();
+            let new_exclusive = ncch
+                .exefs()?
+                .and_then(|fs| fs.file("icon"))
+                .and_then(|bytes| relift_3ds_formats::smdh::Smdh::parse(bytes).ok())
+                .is_some_and(|icon| icon.settings.flags & 0x1000 != 0);
             Process {
                 entry,
                 stack: h.system.stack_size,
                 priority: i32::from(local.priority),
                 services: Some(local.services.clone()),
+                launch: launch(new_exclusive),
+                new_platform_label: header.flags.platform() == 2
+                    && !new_exclusive
+                    && p.model != Model::New,
                 identity: Some(relift_3ds::program::ProgramIdentity {
                     program_id: header.program_id.0,
                     product_code: header.product_code_raw,
@@ -557,6 +584,8 @@ struct Process {
     priority: i32,
     services: Option<Vec<String>>,
     identity: Option<relift_3ds::program::ProgramIdentity>,
+    launch: Option<relift_3ds::program::Launch>,
+    new_platform_label: bool,
 }
 
 fn save_identity(input: Input, bytes: &[u8]) -> Result<String, BoxError> {
@@ -604,6 +633,13 @@ pub fn build(
     ));
     let units = units(p.input, &p.bytes)?;
     let proc_info = process(&p, &units)?;
+    if proc_info.new_platform_label {
+        ui.note(
+            &Line::new()
+                .text("This program is labeled for New Nintendo 3DS and may not run correctly."),
+        );
+        ui.detail(&Line::new().text("NCCH content platform 2 (flags[4] at offset 0x18C)"));
+    }
     let row = ui.row("analyze");
     let reports = units.analyze();
     let found: usize = reports.iter().map(|r| r.report.functions.len()).sum();
@@ -773,6 +809,7 @@ pub fn build(
                 romfs.as_deref(),
                 font.as_ref(),
                 proc_info.identity.as_ref(),
+                proc_info.launch.as_ref(),
             ),
         ),
     ] {
@@ -1257,6 +1294,7 @@ mod tests {
             None,
             Some(&font),
             None,
+            None,
         );
         assert!(
             with.contains("rl_3ds_user_font, 0x4000u, font_pointers, 2u, 2u"),
@@ -1271,6 +1309,7 @@ mod tests {
             0x100000,
             0x4000,
             0x30,
+            None,
             None,
             None,
             None,

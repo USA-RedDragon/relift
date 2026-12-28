@@ -219,6 +219,257 @@ fn fs_product_identity_survives_cxi_import_and_guest_dispatch() {
     assert!(source.contains(".program_id = UINT64_C(0x0004000010abcd00)"));
 }
 
+fn launch_model_fixture(
+    name: &str,
+    image: &[u8],
+    extension: &str,
+    model: Option<&str>,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let root = tiny::scratch(name);
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("project directory");
+    let path = root.join(format!("sample.{extension}"));
+    std::fs::write(&path, image).expect("fixture image");
+    let cache = root.join("cache");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache.to_str().unwrap(),
+            "import",
+            path.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if let Some(model) = model {
+        let manifest = project.join("relift.toml");
+        let old = std::fs::read_to_string(&manifest).expect("project manifest");
+        assert!(old.contains("[game]\n"));
+        std::fs::write(
+            &manifest,
+            old.replacen("[game]\n", &format!("[game]\nmodel = {model:?}\n"), 1),
+        )
+        .expect("model selection");
+    }
+    (project, cache)
+}
+
+fn check_launch_model_refusal(
+    name: &str,
+    image: &[u8],
+    extension: &str,
+    model: Option<&str>,
+    message: &str,
+) {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (project, cache) = launch_model_fixture(name, image, extension, model);
+    model_build(&project, &cache, false);
+    let out = model_run(&cache);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains(message), "{err}");
+    assert!(
+        out.stdout.is_empty(),
+        "guest code ran before launch refusal"
+    );
+}
+
+fn model_build(project: &std::path::Path, cache: &std::path::Path, verbose: bool) -> String {
+    let mut args = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+    if verbose {
+        args.push("-v");
+    }
+    args.push("build");
+    let out = tiny::relift(project, &args);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn model_run(cache: &std::path::Path) -> std::process::Output {
+    let host = cache.join("projects/sample/build/host");
+    relift_proc::command(host.join(format!("sample{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .output()
+        .expect("ordinary generated executable runs")
+}
+
+fn model_cxi(platform: u8, icon: Option<Vec<u8>>) -> Vec<u8> {
+    use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch};
+    let mut a = Arm::default();
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, PRODUCT_DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001]);
+    a.mov32(8, PRODUCT_DATA + 8);
+    for (i, (name, cmd)) in [(*b"APT:U\0\0\0", 0x0102_0000), (*b"ptm:sysm", 0x040a_0000)]
+        .into_iter()
+        .enumerate()
+    {
+        let lo = u32::from_le_bytes(name[..4].try_into().unwrap());
+        let hi = u32::from_le_bytes(name[4..].try_into().unwrap());
+        let len = if i == 0 { 5 } else { 8 };
+        a.request(5, &[0x0005_0100, lo, hi, len, 0]);
+        a.0.push(0xE597_600C);
+        a.request(6, &[cmd, u32::MAX, u32::MAX]);
+        for j in 0..3u32 {
+            a.0.push(0xE597_1000 | (4 * j));
+            a.0.push(0xE588_1000 | (12 * i as u32 + 4 * j));
+        }
+    }
+    a.0.extend([
+        0xE1A0_0008,
+        0xE3A0_1018,
+        0xEF00_003D,
+        0xEF00_0003,
+        0xEAFF_FFFE,
+    ]);
+    let mut code: Vec<u8> = a.0.into_iter().flat_map(u32::to_le_bytes).collect();
+    let text_len = u32::try_from(code.len()).expect("short fixture code");
+    code.resize(0x2000, 0);
+    code.extend_from_slice(b"srv:\0\0\0\0");
+    code.resize(0x2020, 0);
+    let mut image = ncch(&NcchSpec {
+        exheader: Some(ExHeaderSpec {
+            text: (0x0010_0000, text_len),
+            rodata: (0x0010_1000, 4),
+            data: (PRODUCT_DATA, 32),
+            services: vec!["APT:U".into(), "ptm:sysm".into()],
+            kernel: vec![0xFF00_2101],
+            flag2: 1,
+            ..Default::default()
+        }),
+        code,
+        extra: icon
+            .into_iter()
+            .map(|bytes| ("icon".into(), bytes))
+            .collect(),
+        romfs: Vec::new(),
+        ..Default::default()
+    });
+    image[0x18c] = platform;
+    image[0x40c] = 3;
+    image
+}
+
+fn model_icon(flags: u32) -> Vec<u8> {
+    use relift_3ds_formats::synth::{SmdhSpec, smdh};
+    smdh(&SmdhSpec {
+        flags,
+        ..Default::default()
+    })
+}
+
+fn check_model_old(cache: &std::path::Path) {
+    let out = model_run(cache);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let want: Vec<u8> = [0x0102_0080u32, 0, 0, 0x040a_0080, 0, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    assert_eq!(out.stdout, want, "{err}");
+}
+
+#[test]
+fn launch_model_explicit_new_does_not_boot_old_runtime() {
+    check_launch_model_refusal(
+        "e2e-3ds-model-explicit-new",
+        &program(),
+        "3dsx",
+        Some("new"),
+        "New Nintendo 3DS launch is not available yet:",
+    );
+}
+
+#[test]
+fn launch_model_smdh_exclusive_uses_unavailable_refusal_by_default() {
+    check_launch_model_refusal(
+        "e2e-3ds-model-smdh-exclusive",
+        &model_cxi(1, Some(model_icon(0x1001))),
+        "cxi",
+        None,
+        "New Nintendo 3DS launch is not available yet:",
+    );
+}
+
+#[test]
+fn launch_model_explicit_old_refuses_smdh_exclusive_content() {
+    check_launch_model_refusal(
+        "e2e-3ds-model-old-smdh-exclusive",
+        &model_cxi(1, Some(model_icon(0x1001))),
+        "cxi",
+        Some("old"),
+        "This title requires a New Nintendo 3DS and cannot run with model = \"old\".",
+    );
+}
+
+#[test]
+fn launch_model_snake_without_exclusivity_reports_old() {
+    let (project, cache) = launch_model_fixture(
+        "e2e-3ds-model-snake-label",
+        &model_cxi(2, Some(model_icon(1))),
+        "cxi",
+        None,
+    );
+    let notice = "This program is labeled for New Nintendo 3DS and may not run correctly.";
+    let field = "NCCH content platform 2 (flags[4] at offset 0x18C)";
+    let out = model_build(&project, &cache, false);
+    check_model_old(&cache);
+    assert_eq!(out.matches(notice).count(), 1, "{out}");
+    assert!(!out.contains(field), "{out}");
+    let out = model_build(&project, &cache, true);
+    assert_eq!(out.matches(notice).count(), 1, "{out}");
+    assert_eq!(out.matches(field).count(), 1, "{out}");
+}
+
+#[test]
+fn launch_model_optional_new_exheader_settings_report_old() {
+    let image = model_cxi(1, Some(model_icon(1)));
+    let content = relift_3ds_formats::Ncch::parse(&image).unwrap();
+    let exheader = content.exheader().unwrap().unwrap();
+    assert_eq!(content.header().flags.platform(), 1);
+    assert!(exheader.access.local.cpu_804mhz());
+    assert!(exheader.access.local.l2_cache());
+    assert_eq!(exheader.access.local.flag2 & 15, 1);
+    assert!(exheader.access.kernel.flags().unwrap().core2());
+    let (project, cache) = launch_model_fixture("e2e-3ds-model-optional-new", &image, "cxi", None);
+    let out = model_build(&project, &cache, false);
+    assert!(!out.contains("labeled for New Nintendo 3DS"), "{out}");
+    check_model_old(&cache);
+}
+
+#[test]
+fn launch_model_without_smdh_reports_old() {
+    let (project, cache) =
+        launch_model_fixture("e2e-3ds-model-no-smdh", &model_cxi(1, None), "cxi", None);
+    model_build(&project, &cache, false);
+    check_model_old(&cache);
+}
+
+#[test]
+fn launch_model_damaged_smdh_does_not_imply_exclusivity() {
+    let mut icon = model_icon(0x1001);
+    icon[0] = b'!';
+    let (project, cache) = launch_model_fixture(
+        "e2e-3ds-model-damaged-smdh",
+        &model_cxi(1, Some(icon)),
+        "cxi",
+        None,
+    );
+    model_build(&project, &cache, false);
+    check_model_old(&cache);
+}
+
 fn thread_info_program() -> Vec<u8> {
     let mut a = Arm::default();
     a.mov32(6, 0);

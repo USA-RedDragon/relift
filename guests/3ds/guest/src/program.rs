@@ -415,6 +415,25 @@ pub struct ProgramIdentity {
     pub remaster_version: u16,
 }
 
+/// Model selected by a 3DS project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// Use the installed profile unless the content requires New hardware.
+    Default,
+    /// Use Old Nintendo 3DS.
+    Old,
+    /// Use New Nintendo 3DS.
+    New,
+}
+
+/// Launch metadata independent of the lifted program ABI.
+pub struct Launch {
+    /// The project's requested model.
+    pub model: Model,
+    /// The selected executable declares itself New-exclusive in its SMDH.
+    pub new_exclusive: bool,
+}
+
 /// `program.c`: the program's description for `rl_3ds_main` and `main`.
 /// `entry` is the main thread's entry, `services` the service access list
 /// (`None` for any name, as the Homebrew Launcher gives a 3DSX), `romfs`
@@ -432,6 +451,7 @@ pub fn program_c(
     romfs: Option<&str>,
     font: Option<&UserFont>,
     identity: Option<&ProgramIdentity>,
+    launch: Option<&Launch>,
 ) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"ctrmain.h\"\n",
@@ -515,11 +535,26 @@ pub fn program_c(
     } else {
         "NULL"
     };
+    let call = if let Some(launch) = launch {
+        let model = match launch.model {
+            Model::Default => "RL_3DS_MODEL_DEFAULT",
+            Model::Old => "RL_3DS_MODEL_OLD",
+            Model::New => "RL_3DS_MODEL_NEW",
+        };
+        let _ = writeln!(
+            s,
+            "static const rl_3ds_launch launch = {{ {model}, {}u }};",
+            u8::from(launch.new_exclusive),
+        );
+        "rl_3ds_main_with_launch(&prog, &launch, argc, argv)"
+    } else {
+        "rl_3ds_main(&prog, argc, argv)"
+    };
     let _ = write!(
         s,
         "extern const rl_3ds_dsp rl_3ds_uploads[];\nstatic const rl_3ds_program prog = {{ {}, {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, rl_3ds_uploads, {font_ref}, {identity_ref} }};\n\
          extern int relift_info_main(void);\n\
-         int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_3ds_main(&prog, argc, argv));\n}}\n",
+         int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main({call});\n}}\n",
         c_string(title),
         c_string(project),
         lifted.units.len(),

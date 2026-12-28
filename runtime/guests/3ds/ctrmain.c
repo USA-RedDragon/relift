@@ -58,6 +58,15 @@ static int fail(const char *what)
     return 1;
 }
 
+int rl_3ds_main_with_launch(const rl_3ds_program *p, const rl_3ds_launch *launch, int argc, char **argv)
+{
+    if (launch->new_exclusive && launch->model == RL_3DS_MODEL_OLD)
+        return fail("This title requires a New Nintendo 3DS and cannot run with model = \"old\".");
+    if (launch->new_exclusive || launch->model == RL_3DS_MODEL_NEW)
+        return fail("New Nintendo 3DS launch is not available yet: New Nintendo 3DS memory layout.");
+    return rl_3ds_main(p, argc, argv);
+}
+
 int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
 {
     const char *debug_path = NULL;
