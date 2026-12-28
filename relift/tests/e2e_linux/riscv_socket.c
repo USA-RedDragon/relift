@@ -1,4 +1,21 @@
-#if defined(__riscv)
+#if defined(__powerpc__) && !defined(__powerpc64__)
+enum { sock = 326, pair = 333, bind = 327, listen = 329, accept = 330, connect = 328,
+       sockname = 331, peername = 332, sendto = 335, recvfrom = 337, setopt = 339, getopt = 340,
+       shutdown = 338, sendmsg = 341, recvmsg = 342, accept4 = 344, close = 6, quit = 1 };
+
+static long call(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
+{
+    register long r0 __asm__("r0") = nr;
+    register long r3 __asm__("r3") = p0;
+    register long r4 __asm__("r4") = p1;
+    register long r5 __asm__("r5") = p2;
+    register long r6 __asm__("r6") = p3;
+    register long r7 __asm__("r7") = p4;
+    register long r8 __asm__("r8") = p5;
+    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(r0) : "r"(r4), "r"(r5), "r"(r6), "r"(r7), "r"(r8) : "cr0", "memory");
+    return r3;
+}
+#elif defined(__riscv)
 enum { sock = 198, pair = 199, bind = 200, listen = 201, accept = 202, connect = 203,
        sockname = 204, peername = 205, sendto = 206, recvfrom = 207, setopt = 208, getopt = 209,
        shutdown = 210, sendmsg = 211, recvmsg = 212, accept4 = 242, sendmmsg = 269, close = 57, quit = 93 };
@@ -73,18 +90,32 @@ static int datagrams(void)
         call(recvmsg, right, (long)&in, dontwait, 0, 0, 0) != 3 ||
         dst[0] != 'a' || dst[1] != 'd' || dst[2] != 'c' || dst[3] != 'g' || in.flags)
         return 103;
+    struct iov short_recv = {dst, 1};
+    struct { struct msg header; unsigned guard; } trunc = {
+        {.iov = &short_recv, .iovlen = 1}, 0xa1b2c3d4,
+    };
+    if (call(sendmsg, left, (long)&out, 0, 0, 0, 0) != 3 ||
+        call(recvmsg, right, (long)&trunc.header, dontwait, 0, 0, 0) != 1 ||
+        trunc.header.flags != 0x20 || trunc.guard != 0xa1b2c3d4 || dst[0] != 'a')
+        return 114;
+#if !defined(__powerpc__)
     struct iov sendv[2] = {{src, 1}, {src + 1, 2}}, recvv[2] = {{dst, 1}, {dst + 1, 2}};
     struct mmsg tx[2] = {{{.iov = &sendv[0], .iovlen = 1}, 99}, {{.iov = &sendv[1], .iovlen = 1}, 99}};
     struct { struct mmsg msg[2]; unsigned guard; } rx = {
         {{{.iov = &recvv[0], .iovlen = 1}, 99}, {{.iov = &recvv[1], .iovlen = 1}, 99}}, 0x87654321,
     };
     struct { long long sec, nsec; } timeout = {1, 0};
+    timeout.nsec = 1000000000;
+    if (call(recvmmsg, right, (long)rx.msg, 2, dontwait, (long)&timeout, 0) != -22)
+        return 115;
+    timeout.nsec = 0;
     src[0] = 'm'; src[1] = 's'; src[2] = 'g';
     if (call(sendmmsg, left, (long)tx, 2, 0, 0, 0) != 2 || tx[0].length != 1 || tx[1].length != 2 ||
         call(recvmmsg, right, (long)rx.msg, 2, dontwait, (long)&timeout, 0) != 2 ||
         rx.msg[0].length != 1 || rx.msg[1].length != 2 || rx.guard != 0x87654321 ||
         dst[0] != 'm' || dst[1] != 's' || dst[2] != 'g' || dst[3] != 'g')
         return 104;
+#endif
     if (call(recvfrom, right, (long)dst, 3, dontwait, 0, 0) != -11 ||
         call(close, left, 0, 0, 0, 0, 0) || call(close, right, 0, 0, 0, 0, 0))
         return 105;

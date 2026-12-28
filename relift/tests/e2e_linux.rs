@@ -224,6 +224,15 @@ fn ppc32_uses_shared_numa_policy() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_uses_shared_socket_calls() {
+    check_ppc32_c_fixture(
+        "linux-ppc-socket-calls",
+        include_bytes!("e2e_linux/riscv_socket.c"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
