@@ -253,6 +253,35 @@ fn every_fixture_prints_what_the_jvm_printed() {
 }
 
 #[test]
+fn switch_targets_include_default_and_merge_shared_cases() {
+    use relift_java::{lift, link::Program};
+
+    let name = "Switches";
+    let fx = manifest().join("tests/fixtures");
+    let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
+        .expect("reads the library");
+    classes.extend(
+        relift_java::read_classes(&fx.join("classes").join(name)).expect("reads the fixture"),
+    );
+    let p = Program::link(classes).unwrap();
+    let class = p.id(name).unwrap();
+    let id = p
+        .find_method(class, "dense", "(I)Ljava/lang/String;")
+        .unwrap();
+    let slots = u16::try_from(p.max_frame()).unwrap();
+    let method = lift::method(&p, id, slots).unwrap().unwrap();
+    let targets = method
+        .blocks
+        .values()
+        .map(lift::dynamic_targets)
+        .find(|v| !v.is_empty())
+        .unwrap();
+    assert_eq!(targets.len(), 6);
+    assert!(targets.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(targets.iter().all(|pc| method.blocks.contains_key(pc)));
+}
+
+#[test]
 fn a_method_that_does_not_lift_names_itself() {
     let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
         .expect("reads the library");

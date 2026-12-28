@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-cpu-jvm = { workspace = true }
+relift-discover = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }

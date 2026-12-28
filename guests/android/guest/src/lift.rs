@@ -38,6 +38,8 @@ use std::collections::BTreeMap;
 
 use relift_android_formats::dex::Code;
 use relift_cpu_dalvik::TRAP_DIV_ZERO;
+pub use relift_discover::targets::dynamic_targets;
+use relift_discover::targets::targets;
 use relift_ir::{
     Block, Builder, CmpOp, Endian, Exit, Flow, Next, Op, Order, Reg, RegFile, Value, Width,
 };
@@ -858,40 +860,6 @@ fn split_guards(m: &mut M<'_>, b: Block) -> Result<(), BuildError> {
     last.pc = mark(pc, STEP + guards.len() as u64);
     m.put(last);
     Ok(())
-}
-
-/// The constant targets of a block's exit (a tree of selects for a
-/// computed one).
-fn targets(b: &Block) -> Vec<u64> {
-    match b.exit.next {
-        Next::Const(t) => vec![t],
-        Next::Select {
-            taken, not_taken, ..
-        } => vec![taken, not_taken],
-        Next::Dynamic(_) => dynamic_targets(b),
-    }
-}
-
-/// The constant targets of a computed exit (a tree of selects).
-pub fn dynamic_targets(b: &Block) -> Vec<u64> {
-    let Next::Dynamic(v) = b.exit.next else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut work = vec![v];
-    while let Some(v) = work.pop() {
-        match &b.insts[v.index()].op {
-            Op::Select(_, x, y) => {
-                work.push(*x);
-                work.push(*y);
-            }
-            Op::Const(k) => out.push(k.get() as u64),
-            _ => {}
-        }
-    }
-    out.sort_unstable();
-    out.dedup();
-    out
 }
 
 /// Lifts method `id` of `p` over `slots` frame registers.

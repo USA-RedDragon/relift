@@ -13,6 +13,8 @@
 use std::collections::BTreeMap;
 
 use relift_cpu_jvm::{Frame, PENDING, Resolver, TRAP_DIV_ZERO, TRAP_NULL, TRAP_THROW, lift};
+pub use relift_discover::targets::dynamic_targets;
+use relift_discover::targets::targets;
 use relift_ir::{Block, Builder, Exit, Flow, Next, Op, Reg, RegFile, Value, Width};
 use relift_java_formats::class::VType;
 
@@ -289,38 +291,6 @@ fn retarget(b: &Block) -> Block {
         n => n,
     };
     nb.finish(b.len, e)
-}
-
-fn targets(b: &Block) -> Vec<u64> {
-    match b.exit.next {
-        Next::Const(t) => vec![t],
-        Next::Select {
-            taken, not_taken, ..
-        } => vec![taken, not_taken],
-        Next::Dynamic(_) => dynamic_targets(b),
-    }
-}
-
-/// The constant targets of a computed exit (a tree of selects).
-pub fn dynamic_targets(b: &Block) -> Vec<u64> {
-    let Next::Dynamic(v) = b.exit.next else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut work = vec![v];
-    while let Some(v) = work.pop() {
-        match &b.insts[v.index()].op {
-            Op::Select(_, x, y) => {
-                work.push(*x);
-                work.push(*y);
-            }
-            Op::Const(k) => out.push(k.get() as u64),
-            _ => {}
-        }
-    }
-    out.sort_unstable();
-    out.dedup();
-    out
 }
 
 /// The pending-exception block at `at`: the first handler of `chain`

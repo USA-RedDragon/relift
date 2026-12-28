@@ -1085,6 +1085,7 @@ const CHARTERS: &[Charter] = &[
         why: "the Java ME guest's build-time linker: the closed class table, layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter, emitted as C with the program's tables, natives bound through cpus/jvm's table",
         normal: &[
             "relift-cpu-jvm",
+            "relift-discover",
             "relift-emit",
             "relift-guest",
             "relift-ir",
@@ -1125,6 +1126,7 @@ const CHARTERS: &[Charter] = &[
             "relift-android-formats",
             "relift-cpu-dalvik",
             "relift-cpu-jvm",
+            "relift-discover",
             "relift-emit",
             "relift-guest",
             "relift-ir",

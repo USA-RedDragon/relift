@@ -245,6 +245,35 @@ fn every_fixture_prints_what_the_jvm_printed() {
 }
 
 #[test]
+fn switch_targets_include_default_and_merge_shared_cases() {
+    use relift_android::{lift, link::Program};
+
+    let name = "Switches";
+    let files = vec![
+        relift_android::read_dex(&dex("library")).expect("reads the library"),
+        relift_android::read_dex(&dex(name)).expect("reads the fixture"),
+    ];
+    let p = Program::link(files).unwrap();
+    let class = p.id(name).unwrap();
+    let id = p
+        .find_method(class, "dense", "(I)Ljava/lang/String;")
+        .unwrap();
+    let slots = u16::try_from(p.max_frame()).unwrap();
+    let method = lift::method(&p, id, slots, &mut lift::Data::default())
+        .unwrap()
+        .unwrap();
+    let targets = method
+        .blocks
+        .values()
+        .map(lift::dynamic_targets)
+        .find(|v| !v.is_empty())
+        .unwrap();
+    assert_eq!(targets.len(), 6);
+    assert!(targets.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(targets.iter().all(|pc| method.blocks.contains_key(pc)));
+}
+
+#[test]
 fn a_method_that_does_not_lift_names_itself() {
     let lib = relift_android::read_dex(&dex("library")).expect("reads the library");
     let mut fx = relift_android::read_dex(&dex("Arith")).expect("reads");

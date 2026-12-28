@@ -15,6 +15,7 @@ mod evidence;
 mod landings;
 pub mod loaded;
 mod sym;
+pub mod targets;
 pub mod upload;
 pub mod val;
 pub mod word;

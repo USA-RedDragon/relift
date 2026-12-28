@@ -2474,6 +2474,7 @@ dependencies = [
  "relift-cache",
  "relift-cpu-dalvik",
  "relift-cpu-jvm",
+ "relift-discover",
  "relift-emit",
  "relift-guest",
  "relift-ir",
@@ -4181,6 +4182,7 @@ version = "0.0.0"
 dependencies = [
  "relift-cache",
  "relift-cpu-jvm",
+ "relift-discover",
  "relift-emit",
  "relift-guest",
  "relift-ir",
