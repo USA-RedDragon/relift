@@ -5,6 +5,7 @@
 #include <relift/teak/apbp.h>
 #include <relift/teak/btdmp.h>
 #include <relift/teak/icu.h>
+#include <relift/teak/timer.h>
 
 typedef struct rl_teak_cpu rl_teak_cpu;
 typedef uint64_t (*rl_teak_fn)(rl_teak_cpu *, uint8_t *);
@@ -28,6 +29,7 @@ struct rl_teak_cpu {
     uint16_t *program, *data;
     size_t program_words, data_words;
     rl_teak_icu icu;
+    rl_teak_timer timers[2];
     rl_teak_apbp apbp;
     rl_teak_btdmp btdmp[2];
     uint16_t page[3], config[2], mode, mmio;
@@ -57,6 +59,7 @@ static inline bool rl_teak_audio(rl_teak_cpu *c, unsigned channel, int16_t stere
 static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uint16_t *value)
 {
     if (offset & 1) return false;
+    if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
     if (offset >= 0xc0 && offset < 0xe0) return rl_teak_apbp_mmio(&c->apbp, offset - 0xc0, write, value);
     if (offset >= 0x200 && offset < 0x280) return rl_teak_icu_mmio(&c->icu, offset, write, value);
     if (offset >= 0x280 && offset < 0x380) {
@@ -171,6 +174,9 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
         c->irq_return = c->pc;
         c->irq_vector = c->icu.vector;
         if (image->interrupt(c, (uint8_t *)c->data) && !c->stop) c->stop = "teak.interrupt.failed";
+    }
+    if (!c->stop) {
+        for (unsigned i = 0; i < 2; ++i) rl_teak_timer_tick(&c->timers[i], &c->icu, i, false);
     }
     return c->stop;
 }
