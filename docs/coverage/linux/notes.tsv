@@ -104,7 +104,7 @@ syscalls-mips-n64	partial	5252	regular files with AT_SYMLINK_NOFOLLOW are tested
 syscalls-mips-n64	partial	5222	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-n64	partial	5015	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
 isa-mips32r2	partial	teq	Trap codes zero and BRK_DIVZERO outside delay slots are tested; other codes stop by name.
-isa-mips32r2	partial	ll sc	word reservations are tested for one thread, including mismatches and reuse; delay slots and competing writers are not covered
+isa-mips32r2	partial	ll sc	Single-thread word reservations, mismatches and reuse are tested. Unlike hardware, the value comparison can miss an intervening same-value store or ABA change by another thread.
 isa-mips64r2	partial	rdhwr	Only register 29 (UserLocal) is tested.
 isa-mips64r2	partial	bne	the startup fixtures exercise the not-taken path; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	beq bltz bgez bgtz blez	taken and untaken paths with ordinary delay slots are tested in both byte orders; a transfer or syscall in the delay slot stops by name
@@ -223,12 +223,11 @@ syscalls-x86_64	partial	248 249 250	guest-only keyrings support user, logon and 
 syscalls-i386	partial	286 287 288	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented
 syscalls-arm	partial	309 310 311	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented
 syscalls-arm	partial	0xffff0f60 0xffff0fa0 0xffff0fc0 0xffff0fe0 0xffff0ffc	the helpers run as the runtime's own effect when the program calls their address (atomic on guest memory, per-thread TLS, a full fence), not as lifted code; no guest instruction is interpreted, but code the image itself carries for that page is not lifted yet
-isa-mips32r2	partial	teq teqi tge tgei tgeiu tgeu tlt tlti tltiu tltu tne tnei	A trap that is not taken continues; a taken trap stops the program by name instead of raising SIGTRAP.
+isa-mips32r2	partial	teqi tge tgei tgeiu tgeu tlt tlti tltiu tltu tne tnei	Only untaken traps are tested here. The signal fixtures exercise taken TEQ separately.
 isa-mips32r2	partial	div divu	A zero divisor stops the program by name at the division.
 isa-mips32r2	partial	sync	Only SYNC with stype 0 is decoded.
 isa-mips32r2	partial	add addi sub	A signed overflow stops the program by name instead of raising SIGFPE.
 isa-mips32r2	partial	beq bne bltz bltzal bgez bgezal bgtz blez j jal jr jalr	A branch, jump or system call in the delay slot stops by name.
 isa-mips32r2	partial	rdhwr	Only selector 29 reads the Linux thread pointer; all other hardware register selectors stop by name.
-syscalls-mips-o32	partial	4193	Only returns from the tested normal-stack SIGUSR1 frame with an empty saved mask; alternate stacks and floating-point or DSP context are not supported.
-syscalls-mips-o32	partial	4194	Only SIGUSR1 actions with SA_SIGINFO and an empty mask are tested; other signal numbers, masks and action flags are not supported.
-syscalls-mips-o32	partial	4236	Only sending SIGUSR1 to the calling thread is tested; other signals stop by name and o32 does not yet create additional threads.
+syscalls-mips-o32	partial	4193	Normal-stack SIGUSR1 return with an empty saved mask is tested; alternate stacks and floating-point or DSP context are not supported.
+syscalls-mips-o32	partial	4236	Only sending SIGUSR1 to the calling thread is tested; other signal numbers stop by name.
