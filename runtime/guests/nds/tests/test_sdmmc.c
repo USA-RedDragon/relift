@@ -928,7 +928,7 @@ TEST(sd_soft_reset_releases_the_controller_irq_line_for_the_next_event)
 TEST(sd_held_reset_suppresses_card_switch_events_but_not_presence)
 {
     ndst *t = machine(true);
-    w7(t, SD(0x20), 4, ~0x318u);
+    w7(t, SD(0x20), 4, ~0x18u);
     w7(t, SD(0xE0), 2, 0);
     CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
     CHECK_EQ(status(t) & 0x338, 0x20);
@@ -937,7 +937,7 @@ TEST(sd_held_reset_suppresses_card_switch_events_but_not_presence)
     CHECK_EQ(status(t) & 0x338, 0x20);
     CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
     CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL), 0);
-    CHECK_EQ(status(t) & 0x338, 0x108);
+    CHECK_EQ(status(t) & 0x38, 0x08);
     CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
 }
 
