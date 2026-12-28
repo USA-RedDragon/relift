@@ -1,6 +1,6 @@
 //! Teak Loadable Format v0 as documented in BlocksDS libnds `nds/arm9/teak/tlf.h`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 fn parse(bytes: &[u8]) -> Option<BTreeMap<u32, u16>> {
     let header = bytes.get(..8)?;
@@ -40,15 +40,11 @@ fn parse(bytes: &[u8]) -> Option<BTreeMap<u32, u16>> {
     code.contains_key(&0).then_some(code)
 }
 
-/// Find distinct reset images in a clear cartridge resource or decompressed CPU unit.
-/// Addresses are program words. Data sections remain the ARM loader's responsibility.
+/// Read a single bounded Teak resource from its start.
 #[must_use]
-pub fn discover(rom: &[u8]) -> Vec<BTreeMap<u32, u16>> {
-    rom.windows(4)
-        .enumerate()
-        .filter(|(_, w)| *w == b"TLF0")
-        .filter_map(|(i, _)| parse(&rom[i..]))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+pub fn discover(resource: &[u8]) -> Option<BTreeMap<u32, u16>> {
+    resource
+        .starts_with(b"TLF0")
+        .then(|| parse(resource))
+        .flatten()
 }

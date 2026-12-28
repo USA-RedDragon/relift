@@ -3,10 +3,56 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-pub(super) fn emit(dir: &Path, resources: &[&[u8]]) -> Result<Vec<PathBuf>, BoxError> {
+pub(super) struct Program<'a> {
+    pub host: relift_nds::program::Host<'a>,
+    pub title: &'a str,
+    pub units: &'a [relift_nds::program::LiftedUnit],
+    pub wasi: bool,
+    pub bundled: bool,
+}
+
+impl Program<'_> {
+    pub fn write(
+        mut self,
+        dir: &Path,
+        parsed: &relift_nds_formats::Rom<'_>,
+        p: &super::Project,
+    ) -> Result<Vec<PathBuf>, BoxError> {
+        let rom = parsed.bytes();
+        relift_cache::write_if_changed(&dir.join("rom.bin"), rom)?;
+        let blobs: Vec<&[u8]> = self.units.iter().map(|u| u.blob.as_slice()).collect();
+        let mut files = Vec::new();
+        if p.dsi {
+            let resources: Vec<_> = (0..parsed.fat.len())
+                .filter_map(|i| parsed.file_bytes(u32::try_from(i).ok()?).ok())
+                .collect();
+            files = emit(dir, &resources)?;
+        }
+        self.host.teak = !files.is_empty();
+        let mut program = relift_nds::program::program_c_with_mods(
+            self.title,
+            self.units,
+            &p.args,
+            self.host,
+            self.bundled,
+        );
+        super::append_save_identity(&mut program, self.wasi, &p.image_id);
+        for (n, text) in [
+            ("data.c", relift_nds::program::data_c(rom, &blobs)),
+            ("program.c", program),
+        ] {
+            let path = dir.join(n);
+            relift_cache::write_if_changed(&path, text.as_bytes())?;
+            files.push(path);
+        }
+        Ok(files)
+    }
+}
+
+fn emit(dir: &Path, resources: &[&[u8]]) -> Result<Vec<PathBuf>, BoxError> {
     let images: BTreeSet<_> = resources
         .iter()
-        .flat_map(|data| relift_nds_formats::tlf::discover(data))
+        .filter_map(|data| relift_nds_formats::tlf::discover(data))
         .collect();
     let mut files = Vec::new();
     let mut index = String::from("#include <relift/teak/dispatch.h>\n");
@@ -74,19 +120,57 @@ mod tests {
         ] {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
-        let keep = std::env::var_os("RELIFT_NDS_TEAK_FIXTURE");
-        let dir = keep.as_ref().map_or_else(
-            || std::env::temp_dir().join(format!("rl-teak-{}", std::process::id())),
-            PathBuf::from,
-        );
-        let files = emit(&dir, &[&bytes, &bytes]).unwrap();
+        let root = std::env::temp_dir().join(format!("rl-teak-{}", std::process::id()));
+        let dir = root.join("c");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut truncated = bytes[..20].to_vec();
+        truncated[10] = 2;
+        let mut spec = relift_nds_formats::synth::Spec {
+            dsi: Some(relift_nds_formats::synth::DsiSpec {
+                mbk9: 0,
+                ..Default::default()
+            }),
+            files: vec![
+                ("short.tlf".into(), truncated),
+                ("a.tlf".into(), bytes.clone()),
+                ("b.tlf".into(), bytes),
+            ],
+            ..Default::default()
+        };
+        spec.arm9.entry = spec.arm9.ram;
+        spec.arm7.entry = spec.arm7.ram;
+        let p = crate::Project {
+            rom: relift_nds_formats::synth::rom(&spec),
+            dsi: true,
+            title: String::new(),
+            slot1: Vec::new(),
+            args: Vec::new(),
+            image_id: [0; 32],
+        };
+        let parsed = relift_nds_formats::Rom::parse(&p.rom).unwrap();
+        let files = Program {
+            host: relift_nds::program::Host::MAIN,
+            title: "teak",
+            units: &[],
+            wasi: false,
+            bundled: false,
+        }
+        .write(&dir, &parsed, &p)
+        .unwrap();
         assert!(files.iter().any(|p| p.ends_with("teak_0/table.c")));
-        assert!(!files.iter().any(|p| p.ends_with("unit.c")));
+        assert!(!dir.join("teak_1").exists());
         let table = std::fs::read_to_string(dir.join("teak_0/table.c")).unwrap();
         assert!(table.contains("rl_nds_teak_0_pc_7"));
-        assert!(!dir.join("teak_1").exists());
-        if keep.is_none() {
-            std::fs::remove_dir_all(dir).unwrap();
-        }
+        assert!(!files.iter().any(|path| path.ends_with("unit.c")));
+        #[cfg(target_os = "linux")]
+        let status = relift_proc::command("bash")
+            .arg("tests/teak.sh")
+            .arg(&root)
+            .args(files.iter().map(|p| p.strip_prefix(&root).unwrap()))
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        #[cfg(target_os = "linux")]
+        assert!(status.success());
     }
 }

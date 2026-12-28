@@ -597,39 +597,20 @@ pub fn build(
             lifted.unlifted.len()
         )),
     );
-    relift_cache::write_if_changed(&cdir.join("rom.bin"), rom)?;
-    let mut prog = Vec::new();
-    let blobs: Vec<&[u8]> = lifted.units.iter().map(|u| u.blob.as_slice()).collect();
-    let mut teak = false;
-    if p.dsi {
-        let mut resources = blobs.clone();
-        resources.push(rom);
-        let sources = dsp::emit(&cdir, &resources)?;
-        teak = !sources.is_empty();
-        prog.extend(sources);
-    }
     let host = relift_nds::program::Host {
-        teak,
         entry: tk.entry(),
         save: if cross.is_some() { "battery.sav" } else { "" },
         slot1: !p.slot1.is_empty(),
+        teak: false,
     };
-    let mut program = relift_nds::program::program_c_with_mods(
-        &title,
-        &lifted.units,
-        &p.args,
+    let mut prog = dsp::Program {
         host,
-        !mods.is_empty(),
-    );
-    append_save_identity(&mut program, wasi, &p.image_id);
-    for (n, text) in [
-        ("data.c", relift_nds::program::data_c(rom, &blobs)),
-        ("program.c", program),
-    ] {
-        let path = cdir.join(n);
-        relift_cache::write_if_changed(&path, text.as_bytes())?;
-        prog.push(path);
+        title: &title,
+        units: &lifted.units,
+        wasi,
+        bundled: !mods.is_empty(),
     }
+    .write(&cdir, &parsed, &p)?;
     let mut game_settings = tk.game_settings()?;
     game_settings.extend(mods.settings());
     mods.check_settings(&game_settings)?;

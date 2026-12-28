@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 #[test]
 fn embedded_tlf_uses_word_addresses_but_byte_offsets_and_excludes_data() {
     let tlf = b"TLF0\0\x02\0\0\0\0\x04\0\0\0\0\0\x20\0\0\0\0\0\x02\0\x01\0\0\0\x24\0\0\0\x80\x04\xc2\x6d\xff\xff";
-    let mut rom = vec![0xff; 69];
-    rom.extend_from_slice(tlf);
-    rom.extend_from_slice(tlf);
-    assert_eq!(discover(&rom), [BTreeMap::from([(0, 0x0480), (1, 0x6dc2)])]);
+    assert_eq!(
+        discover(tlf),
+        Some(BTreeMap::from([(0, 0x0480), (1, 0x6dc2)]))
+    );
     for end in 0..tlf.len() {
-        assert!(discover(&tlf[..end]).is_empty());
+        assert!(discover(&tlf[..end]).is_none());
     }
     for (i, v) in [
         (4, 1),
@@ -23,6 +23,12 @@ fn embedded_tlf_uses_word_addresses_but_byte_offsets_and_excludes_data() {
     ] {
         let mut damaged = tlf.to_vec();
         damaged[i] = v;
-        assert!(discover(&damaged).is_empty(), "{i}");
+        assert!(discover(&damaged).is_none(), "{i}");
     }
+}
+
+#[test]
+fn a_header_inside_unrelated_bytes_is_not_a_resource() {
+    let stray = b"otherTLF0\0\x01\0\0\0\0\x02\0\0\0\0\0\x14\0\0\0\xf0\x57";
+    assert!(discover(stray).is_none());
 }

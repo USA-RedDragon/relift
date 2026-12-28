@@ -1,14 +1,42 @@
 #include "ndst.h"
 #include "nds_int.h"
 
-extern const rl_teak_upload rl_nds_teak_images[];
+#include "cpu.h"
+#include <string.h>
+
+static rl_nds_run run;
+static rl_nds_program cartridge;
+
+int teak_entry(int argc, char **argv);
+int teak_start(const rl_nds_program *p, int argc, char **argv);
+int relift_info_main(void);
+
+int relift_info_main(void) { return 1; }
+
+int teak_start(const rl_nds_program *p, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cartridge = *p;
+    return rl_nds_run_init(&run, &cartridge);
+}
+
+static ndst *boot(void)
+{
+    static const rl_guest_desc guest = {
+        .name = "nds-teak", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_NDS_TICK_HZ,
+    };
+    static ndst t;
+    if (rl_core_init(&guest, rl_arm32_cpu()) || teak_entry(0, NULL) || !run.m) return NULL;
+    t = (ndst){run.m, run.s, {run.cpu[0].k, run.cpu[1].k}};
+    return &t;
+}
 
 #define DSP 0x04004300u
 
 static void upload(ndst *t)
 {
-    rl_nds_set_dsi(t->m, true);
-    t->m->teak_images = rl_nds_teak_images;
+    CHECK(t->m->teak_images && t->m->teak_images->image);
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x8200);
     rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x82);
     w9(t, 0x04004004, 4, 0x10006);
@@ -24,7 +52,8 @@ static void upload(ndst *t)
 
 TEST(teak_compiled_host_mailbox)
 {
-    ndst *t = ndst_new();
+    ndst *t = boot();
+    CHECK(t);
     upload(t);
     w9(t, DSP + 32, 2, 0x4d42);
     w9(t, DSP + 8, 2, 0x200);
@@ -40,16 +69,19 @@ TEST(teak_compiled_host_mailbox)
 
 TEST(teak_compiled_host_refuses_modified_program)
 {
-    ndst *t = ndst_new();
+    ndst *t = boot();
+    CHECK(t);
     upload(t);
     t->m->nwram[0x48008] ^= 1;
     w9(t, DSP + 8, 2, 0x200);
     (void)r9(t, DSP + 12, 2);
     CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "no ahead-of-time Teak image"));
 }
 TEST(teak_compiled_host_remap_and_gate)
 {
-    ndst *t = ndst_new();
+    ndst *t = boot();
+    CHECK(t);
     upload(t);
     w9(t, DSP + 32, 2, 0x2154);
     w9(t, DSP + 8, 2, 0x200);
@@ -64,11 +96,13 @@ TEST(teak_compiled_host_remap_and_gate)
     ndst_both(t, 4096);
     (void)r9(t, DSP + 12, 2);
     CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "teak.image.remapped"));
 }
 
 TEST(teak_compiled_host_restart)
 {
-    ndst *t = ndst_new();
+    ndst *t = boot();
+    CHECK(t);
     upload(t);
     for (unsigned i = 0; i < 2; ++i) {
         w9(t, DSP + 32, 2, 0x4250 + i);
@@ -79,5 +113,21 @@ TEST(teak_compiled_host_restart)
         CHECK_EQ(r9(t, DSP + 28, 2), 0);
         w9(t, DSP + 8, 2, 1);
     }
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(teak_unused_bank_changes_do_not_invalidate_code)
+{
+    ndst *t = boot();
+    CHECK(t);
+    upload(t);
+    w9(t, DSP + 32, 2, 0x2154);
+    w9(t, DSP + 8, 2, 0x200);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x2154);
+    rl_nds_dsi_set_mbk(t->m, 3, RL_NDS_ARM9, 0x80);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x8682);
+    ndst_both(t, 3072);
+    (void)r9(t, DSP + 12, 2);
     CHECK(!rl_nds_stop_reason(t->m));
 }
