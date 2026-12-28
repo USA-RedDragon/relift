@@ -2154,6 +2154,39 @@ def mbc7_eeprom_commands():
     return mapper_data(0x22, 0, code)
 
 
+def mbc1m_distinct_code():
+    """Pan Docs MBC1M: upper- and lower-window code in all four game segments."""
+    rom = bytearray(0x100000)
+    header = cartridge([(0x150, bytes([0xC3, 0, 5]))], cgb=True, cart_type=1)
+    rom[0x100:0x153] = header[0x100:0x153]
+    rom[0x148] = 5
+    logo = mbc1_lower_execution("multi")[0x104:0x134]
+    call_fixed = bytes([0xCD, 0, 3])
+    call_banked = bytes([0xCD, 0, 0x60])
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    for game in range(4):
+        base = game << 4
+        code += write(0x5FFF, 0xFC | game) + write(0x7FFF, 0xFF)
+        code += call_fixed + check(0x30 + game)
+        for raw, low in ((0, 1), (0x10, 0), (0x01, 1), (0x11, 1), (0xEF, 15)):
+            code += write(0x3FFF, raw) + call_banked + check((base | low) ^ 0xA5)
+        code += write(0x7FFF, 0xFE) + call_fixed + check(0x30)
+        code += call_banked + check((base | 15) ^ 0xA5)
+    for game in range(4):
+        start = game * 0x40000
+        rom[start + 0x104:start + 0x134] = logo
+        rom[start + 0x300:start + 0x303] = bytes([0x3E, 0x30 + game, 0xC9])
+        rom[start + 0x500:start + 0x500 + len(code + PASS)] = code + PASS
+        rom[start + FAIL_AT:start + FAIL_AT + len(FAIL)] = FAIL
+        for low in (0, 1, 15):
+            at = start + low * 0x4000 + 0x2000
+            rom[at:at + 3] = bytes([0x3E, ((game << 4) | low) ^ 0xA5, 0xC9])
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 0xFF
+    total = (sum(rom) - rom[0x14E] - rom[0x14F]) & 0xFFFF
+    rom[0x14E:0x150] = total.to_bytes(2, "big")
+    return bytes(rom)
+
+
 def mbc2_ram_echoes():
     def nibble(addr, value):
         return load(addr) + bytes([0xE6, 0x0F]) + check(value)
@@ -2473,6 +2506,7 @@ def main():
         "huc3_rtc_mailbox.gb": huc3_rtc_mailbox,
         "mbc1_ram_wrap.gb": lambda: mbc1_unmapped_ram(2),
         "mbc1_ram_absent.gb": lambda: mbc1_unmapped_ram(0),
+        "cart-mbc1m-distinct-code.gbc": mbc1m_distinct_code,
         "cart-mbc1-mode-mask.gb": mbc1_mode_high_bits,
         "cart-nomapper-00.gb": lambda: no_mapper_bus(0),
         "cart-nomapper-08.gb": lambda: no_mapper_bus(8),

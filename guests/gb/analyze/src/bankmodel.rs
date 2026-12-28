@@ -257,8 +257,8 @@ impl BankModel {
             return v & mask;
         }
         match (kind, reg) {
-            (MapperKind::Mbc1, BankReg::Lo) => v & 0x1F,
-            (MapperKind::Mbc1M | MapperKind::Mbc2, BankReg::Lo) => v & 0x0F,
+            (MapperKind::Mbc1 | MapperKind::Mbc1M, BankReg::Lo) => v & 0x1F,
+            (MapperKind::Mbc2, BankReg::Lo) => v & 0x0F,
             (MapperKind::Mbc3, BankReg::Lo) if self.banks > 128 || self.ram_banks > 4 => v,
             (MapperKind::Mbc3, BankReg::Lo) => v & 0x7F,
             (MapperKind::Mbc5, BankReg::Lo) => v,
@@ -338,7 +338,10 @@ impl BankModel {
         let hi = |shift: u32| u8::try_from(bank >> shift).unwrap_or(0);
         match self.kind {
             Some(MapperKind::Mbc1) => (bank & 0x1F, hi(5)),
-            Some(MapperKind::Mbc1M) => (bank & 0x0F, hi(4)),
+            Some(MapperKind::Mbc1M) => {
+                let low = bank & 0x0F;
+                (if low == 0 { 0x10 } else { low }, hi(4))
+            }
             Some(MapperKind::Mbc5) => (bank & 0xFF, hi(8)),
             Some(MapperKind::Tama5) => (bank & 0x0F, hi(4)),
             _ => (bank, 0),
@@ -372,6 +375,8 @@ impl BankModel {
         }
         let low = match kind {
             MapperKind::Mbc5 => lo,
+            MapperKind::Mbc1M if lo & 0x1F != 0 => lo & 0x0F,
+            MapperKind::Mbc1M => 1,
             _ if lo == 0 => 1,
             _ => lo,
         };
@@ -406,6 +411,40 @@ mod tests {
         assert_eq!(m.effective(0, 1), Ok(0x21));
         assert_eq!(m.effective(0x1F, 3), Ok(0x7F));
         assert_eq!(m.register_value(BankReg::Lo, 0xE5), 5);
+    }
+
+    #[test]
+    fn mbc1m_keeps_bit_four_for_zero_remap_in_both_modes() {
+        use crate::state::{Bv, State, WindowBank};
+
+        let m = BankModel::new(MapperKind::Mbc1M, 64)
+            .expect("modelled")
+            .with_mbc1_lower();
+        for mode in 0..=1u16 {
+            for high in 0..=u8::MAX {
+                for low in 0..=u8::MAX {
+                    let base = u16::from(high & 3) << 4;
+                    let selected = if low & 0x1F == 0 { 1 } else { low & 0x0F };
+                    let mut state = State::symbolic();
+                    state.lo = Bv::Known(m.register_value(BankReg::Lo, low));
+                    state.hi = Bv::Known(m.register_value(BankReg::Hi, high));
+                    state.cart_selector = Bv::Known(mode);
+                    assert_eq!(
+                        state.window_bank(&m, 0x4000),
+                        WindowBank::Known(base | u16::from(selected)),
+                        "LOW={low:#04x} BANK2={high:#04x} MODE={mode}",
+                    );
+                    assert_eq!(
+                        state.window_bank(&m, 0),
+                        WindowBank::Known(if mode == 0 { 0 } else { base }),
+                    );
+                }
+            }
+        }
+        for bank in 0..64 {
+            let (lo, hi) = m.split(bank);
+            assert_eq!(m.effective(lo, hi), Ok(bank));
+        }
     }
 
     #[test]

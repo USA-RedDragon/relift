@@ -580,21 +580,15 @@ pub fn lift(rom: &[u8], report: &Report, ram: &[(u16, u16)], image_id: [u8; 32])
 
 /// Every unit the cartridge `rom` can map: [`FIXED`] and each of its banks
 /// in the switchable window. Bank 0 is left out of the window for the
-/// mappers that turn a select of 0 into bank 1 and for a cartridge with
-/// no mapper.
+/// mappers that cannot select bank 0 and for a cartridge with no mapper.
+/// MBC1M can map bank 0 by selecting `$10`.
 #[must_use]
 pub fn every_unit(rom: &[u8]) -> Vec<u32> {
     use relift_gb_formats::MapperKind;
     let page = relift_gb_formats::banks::RomMap::for_rom(rom).bank_bytes();
     let banks = u32::try_from(rom.len().div_ceil(page)).unwrap_or(u32::MAX);
     let first = match relift_gb_formats::Cartridge::parse(rom).map(|c| c.mapper()) {
-        Ok(
-            MapperKind::None
-            | MapperKind::Mbc1
-            | MapperKind::Mbc1M
-            | MapperKind::Mbc2
-            | MapperKind::Mbc3,
-        ) => 1,
+        Ok(MapperKind::None | MapperKind::Mbc1 | MapperKind::Mbc2 | MapperKind::Mbc3) => 1,
         _ => 0,
     };
     std::iter::once(FIXED).chain(first..banks.max(2)).collect()
@@ -1757,6 +1751,22 @@ mod tests {
         r[0x148] = 0x00;
         r.truncate(0x8000);
         assert_eq!(every_unit(&r), [FIXED, 1]);
+    }
+
+    #[test]
+    fn mbc1m_superset_keeps_switchable_bank_zero_separate_from_fixed() {
+        use relift_gb_formats::header::{LOGO, LOGO_LEN, LOGO_START};
+
+        let mut r = rom();
+        r.resize(0x100000, 0);
+        r[0x148] = 5;
+        for header in [0, 0x40000] {
+            let start = header + LOGO_START;
+            r[start..start + LOGO_LEN].copy_from_slice(&LOGO);
+        }
+        let units = every_unit(&r);
+        assert_eq!(units.first(), Some(&FIXED));
+        assert_eq!(units.get(1), Some(&0));
     }
 
     #[test]
