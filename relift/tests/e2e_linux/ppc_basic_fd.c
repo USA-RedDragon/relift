@@ -8,16 +8,18 @@
 #define N_FCHDIR 133
 #define N_FTRUNCATE 93
 #define N_FACCESSAT2 439
+#define N_XATTR_FIRST 209
 #define O_DIRECTORY 040000
 
-static long call4(long nr, long p0, long p1, long p2, long p3)
+static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
 {
     register long r0 __asm__("r0") = nr;
     register long r3 __asm__("r3") = p0;
     register long r4 __asm__("r4") = p1;
     register long r5 __asm__("r5") = p2;
     register long r6 __asm__("r6") = p3;
-    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(r0) : "r"(r4), "r"(r5), "r"(r6) : "cr0", "memory");
+    register long r7 __asm__("r7") = p4;
+    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(r0) : "r"(r4), "r"(r5), "r"(r6), "r"(r7) : "cr0", "memory");
     return r3;
 }
 #elif defined(__x86_64__)
@@ -30,15 +32,51 @@ static long call4(long nr, long p0, long p1, long p2, long p3)
 #define N_FCHDIR 81
 #define N_FTRUNCATE 77
 #define N_FACCESSAT2 439
+#define N_XATTR_FIRST 188
 #define O_DIRECTORY 0200000
 
-static long call4(long nr, long p0, long p1, long p2, long p3)
+static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
 {
     register long r10 __asm__("r10") = p3;
-    __asm__ volatile("syscall" : "+a"(nr) : "D"(p0), "S"(p1), "d"(p2), "r"(r10) : "rcx", "r11", "memory");
+    register long r8 __asm__("r8") = p4;
+    __asm__ volatile("syscall" : "+a"(nr) : "D"(p0), "S"(p1), "d"(p2), "r"(r10), "r"(r8) : "rcx", "r11", "memory");
     return nr;
 }
 #endif
+
+static long call4(long nr, long p0, long p1, long p2, long p3)
+{
+    return call5(nr, p0, p1, p2, p3, 0);
+}
+
+static long xattr_calls(const char *file, long fd)
+{
+    static const char key[] = "user.ppc_fixture", value[] = "xyz";
+    for (long form = 0; form < 3; ++form) {
+        long arg = form < 2 ? (long)file : fd;
+        long nr = N_XATTR_FIRST + form;
+        if (call5(nr, arg, (long)key, (long)value, 3, 1) || call5(nr, arg, (long)key, (long)value, 3, 1) != -17)
+            return 10 + form;
+        char b[128];
+        if (call4(nr + 3, arg, (long)key, (long)b, 2) != -34 || call4(nr + 3, arg, (long)key, (long)b, sizeof b) != 3 ||
+            b[0] != 'x' || b[1] != 'y' || b[2] != 'z')
+            return 13 + form;
+        long n = call4(nr + 6, arg, (long)b, sizeof b, 0);
+        int found = 0;
+        for (long i = 0; n <= (long)sizeof b && i + (long)sizeof key <= n; ++i) {
+            if (i && b[i - 1])
+                continue;
+            unsigned j = 0;
+            while (j < sizeof key && b[i + j] == key[j])
+                ++j;
+            if (j == sizeof key)
+                found = 1;
+        }
+        if (!found || call4(nr + 9, arg, (long)key, 0, 0) || call4(nr + 3, arg, (long)key, 0, 0) != -61)
+            return 16 + form;
+    }
+    return 0;
+}
 
 static long run(void)
 {
@@ -68,11 +106,15 @@ static long run(void)
         return 6;
     fd = call4(N_OPENAT, -100, (long)filename, 0, 0);
     char buf[4];
-    if (fd < 0 || call4(N_READ, fd, (long)buf, 4, 0) != 2 || buf[0] != 'r' || buf[1] != 'e' || call4(N_CLOSE, fd, 0, 0, 0))
+    if (fd < 0 || call4(N_READ, fd, (long)buf, 4, 0) != 2 || buf[0] != 'r' || buf[1] != 'e')
         return 7;
-    return 0;
+    long rc = xattr_calls(filename, fd);
+    return rc ? rc : call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
 }
 
+#if defined(__x86_64__)
+__attribute__((force_align_arg_pointer))
+#endif
 __attribute__((noreturn)) void _start(void)
 {
     call4(N_EXIT, run(), 0, 0, 0);

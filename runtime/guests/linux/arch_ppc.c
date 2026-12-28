@@ -417,6 +417,18 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[0] = sx(a[0]);
         break;
     case PPC_fchdir: id = NR_fchdir; break;
+    case PPC_setxattr: id = NR_setxattr; break;
+    case PPC_lsetxattr: id = NR_lsetxattr; break;
+    case PPC_fsetxattr: id = NR_fsetxattr; break;
+    case PPC_getxattr: id = NR_getxattr; break;
+    case PPC_lgetxattr: id = NR_lgetxattr; break;
+    case PPC_fgetxattr: id = NR_fgetxattr; break;
+    case PPC_listxattr: id = NR_listxattr; break;
+    case PPC_llistxattr: id = NR_llistxattr; break;
+    case PPC_flistxattr: id = NR_flistxattr; break;
+    case PPC_removexattr: id = NR_removexattr; break;
+    case PPC_lremovexattr: id = NR_lremovexattr; break;
+    case PPC_fremovexattr: id = NR_fremovexattr; break;
     case PPC_statfs: return lx_io_call(lx_fs_statfs32, c, mem, a);
     case PPC_fstatfs: return lx_io_call(lx_fs_fstatfs32, c, mem, a);
     case PPC_statfs64: return lx_io_call(lx_fs_statfs64_aligned, c, mem, a);
