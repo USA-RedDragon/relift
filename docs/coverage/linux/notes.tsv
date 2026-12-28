@@ -20,6 +20,20 @@ syscalls-mips-n64	partial	5207 5208 5209 5243 5244 5245 5272 5278 5284 5285 5288
 syscalls-mips-o32	partial	4102	Packed socketpair arguments. No full socketcall matrix.
 syscalls-riscv32	partial	428	Nonrecursive named guest tmpfs clone with CLOEXEC only.
 syscalls-riscv64	partial	428	Nonrecursive named guest tmpfs clone with CLOEXEC only.
+syscalls-mips-o32	partial	4224 4225 4226 4227 4228 4229 4230 4231 4232 4233 4234 4235	Regular file user attributes by path, nofollow path and descriptor. No symlink or namespace matrix.
+syscalls-mips-n32	partial	6180 6181 6182 6183 6184 6185 6186 6187 6188 6189 6190 6191	Regular file user attributes by path, nofollow path and descriptor. No symlink or namespace matrix.
+syscalls-mips-n64	partial	5180 5181 5182 5183 5184 5185 5186 5187 5188 5189 5190 5191	Regular file user attributes by path, nofollow path and descriptor. No symlink or namespace matrix.
+syscalls-mips-o32	partial	4023 4046 4070 4071 4138 4139 4185 4190	Current user and group IDs only; filesystem ID queries with -1. No privilege changes tested.
+syscalls-mips-n32	partial	6103 6104 6111 6112 6115 6117 6120 6121	Current user and group IDs only; filesystem ID queries with -1. No privilege changes tested.
+syscalls-mips-n64	partial	5103 5104 5111 5112 5115 5117 5120 5121	Current user and group IDs only; filesystem ID queries with -1. No privilege changes tested.
+syscalls-mips-o32	partial	4142 4301 4413	Pipe readiness with zero timeout. Non-null pselect6 signal masks stop.
+syscalls-mips-n32	partial	6022 6264 6413	Pipe readiness with zero timeout. Non-null pselect6 signal masks stop.
+syscalls-mips-n64	partial	5022 5260	Pipe readiness with zero timeout. Non-null pselect6 signal masks stop.
+syscalls-mips-o32	partial	4207 4237 4304 4306 4307 4360	One-byte pipe and regular file transfers. Explicit sendfile offsets and guard words; not all flags or errors.
+syscalls-mips-n32	partial	6039 6219 6267 6269 6270 6324	One-byte pipe and regular file transfers. Explicit sendfile offsets and guard words; not all flags or errors.
+syscalls-mips-n64	partial	5039 5263 5265 5266 5320	One-byte pipe and regular file transfers. Explicit sendfile offsets and guard words; not all flags or errors.
+syscalls-riscv32	partial	457 458	Guest root mount identifiers, masks and sizes. No full mount namespace matrix.
+syscalls-riscv64	partial	457 458	Guest root mount identifiers, masks and sizes. No full mount namespace matrix.
 syscalls-mips-o32	partial	4080 4096 4158 4159 4160 4161 4163 4164 4165 4186 4191 4240 4312 4350 4423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-n32	partial	6113 6116 6118 6137 6139 6140 6141 6142 6143 6144 6145 6196 6275 6314 6423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-n64	partial	5113 5116 5118 5137 5139 5140 5141 5142 5143 5144 5145 5196 5271 5310	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.

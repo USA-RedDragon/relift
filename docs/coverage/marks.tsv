@@ -19,6 +19,20 @@ runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5207 520
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4102
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	428
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	428
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4224 4225 4226 4227 4228 4229 4230 4231 4232 4233 4234 4235
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6180 6181 6182 6183 6184 6185 6186 6187 6188 6189 6190 6191
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5180 5181 5182 5183 5184 5185 5186 5187 5188 5189 5190 5191
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4023 4046 4070 4071 4138 4139 4185 4190
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6103 6104 6111 6112 6115 6117 6120 6121
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5103 5104 5111 5112 5115 5117 5120 5121
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4142 4301 4413
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6022 6264 6413
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5022 5260
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4207 4237 4304 4306 4307 4360
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6039 6219 6267 6269 6270 6324
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5039 5263 5265 5266 5320
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	457 458
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	457 458
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4080 4096 4158 4159 4160 4161 4163 4164 4165 4186 4191 4240 4312 4350 4423
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6113 6116 6118 6137 6139 6140 6141 6142 6143 6144 6145 6196 6275 6314 6423
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5113 5116 5118 5137 5139 5140 5141 5142 5143 5144 5145 5196 5271 5310
