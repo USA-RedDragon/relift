@@ -868,7 +868,8 @@ static void sms_pixel(md_vdp *v, unsigned x, bool draw)
 {
     unsigned y = (unsigned)v->row;
     unsigned index = 16u | (v->io.background & 15u);
-    if (draw && !(v->io.left_blank && x < 8)) {
+    const bool backdrop = !draw || (v->io.left_blank && x < 8);
+    if (!backdrop) {
         uint8_t a, s;
         sms_vdp_mode4_dot(&v->sms, x, y, v->early_sprites, &a, &s);
         if (x >= 272 && x < 288 && v->line_h40 && v->prior_sprites[x - 272] != 0xff)
@@ -885,7 +886,7 @@ static void sms_pixel(md_vdp *v, unsigned x, bool draw)
     }
     unsigned color = v->cram[index];
     unsigned word = (color & 3u) << 1 | (color & 12u) << 2 | (color & 48u) << 3;
-    put(v, (int32_t)x, (uint16_t)(0x200u | word));
+    put(v, (int32_t)x, (uint16_t)(0x200u | (unsigned)backdrop << 11 | word));
 }
 
 static void dac_pixel(md_vdp *v, unsigned x, bool draw)

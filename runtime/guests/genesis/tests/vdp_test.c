@@ -608,6 +608,43 @@ TEST(md_vdp_cartridge_underlay_uses_backdrop_signal_not_rgb)
     check_underlay(true);
 }
 
+static void check_mode4_underlay(bool left_blank, bool display)
+{
+    static uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
+    boot(false);
+    mode5(false, false);
+    reg(0, left_blank ? 0x24 : 0x04);
+    reg(1, display ? 0x40 : 0x00);
+    run_frames(3);
+    CHECK_EQ(v.height, 192);
+    CHECK_EQ(v.row_width[0], 256);
+    md_picture(&v, rgb);
+    CHECK_EQ(rgb[0], 0);
+    CHECK_EQ(rgb[9 * 3], 0);
+    unsigned calls = 0;
+    const md_vdp_underlay device = {.opaque = &calls, .pixel = external_pixel};
+    v.underlay = &device;
+    md_picture(&v, rgb);
+    v.underlay = NULL;
+    CHECK_EQ(calls, display ? 8 : 256);
+    CHECK_EQ(rgb[0], 0x13);
+    CHECK_EQ(rgb[1], 0x82);
+    CHECK_EQ(rgb[2], 0xef);
+    CHECK_EQ(rgb[8 * 3], display ? 0 : 0x13);
+    CHECK_EQ(rgb[9 * 3], 0);
+    CHECK_EQ(rgb[256 * 3], 0);
+}
+
+TEST(md_vdp_mode4_left_blank_uses_cartridge_underlay)
+{
+    check_mode4_underlay(true, true);
+}
+
+TEST(md_vdp_mode4_display_disabled_uses_cartridge_underlay)
+{
+    check_mode4_underlay(false, false);
+}
+
 TEST(md_vdp_h32_plane_and_hscroll_and_vscroll)
 {
     picture_setup(false);
