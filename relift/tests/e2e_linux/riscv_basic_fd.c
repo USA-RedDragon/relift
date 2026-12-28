@@ -13,6 +13,17 @@
 #define N_MSYNC 227
 #define N_MINCORE 232
 #define N_MADVISE 233
+#define N_GETCWD 17
+#define N_MKDIRAT 34
+#define N_UNLINKAT 35
+#define N_SYMLINKAT 36
+#define N_CHDIR 49
+#define N_FCHDIR 50
+#define N_GETDENTS64 61
+#define N_READLINKAT 78
+#define N_RENAMEAT2 276
+#define N_STATX 291
+#define N_FACCESSAT2 439
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -46,6 +57,17 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_MSYNC 26
 #define N_MINCORE 27
 #define N_MADVISE 28
+#define N_GETCWD 79
+#define N_MKDIRAT 258
+#define N_UNLINKAT 263
+#define N_SYMLINKAT 266
+#define N_CHDIR 80
+#define N_FCHDIR 81
+#define N_GETDENTS64 217
+#define N_READLINKAT 267
+#define N_RENAMEAT2 316
+#define N_STATX 332
+#define N_FACCESSAT2 439
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -91,6 +113,59 @@ static long memory_calls(void)
     return 0;
 }
 
+static long path_calls(void)
+{
+    static const char dir[] = "basic-path-fixture", old[] = "a", new[] = "b", link[] = "s", parent[] = "..";
+    static unsigned char cwd[1024], entries[1024], stx[256];
+    if (call4(N_MKDIRAT, -100, (long)dir, 0700, 0))
+        return 20;
+    long dfd = call4(N_OPENAT, -100, (long)dir, 0200000, 0);
+    if (dfd < 0 || call4(N_FCHDIR, dfd, 0, 0, 0))
+        return 21;
+    long n = call4(N_GETCWD, (long)cwd, sizeof cwd, 0, 0);
+    if (n < (long)sizeof dir + 1 || n > sizeof cwd || cwd[n - sizeof dir - 1] != '/')
+        return 22;
+    for (unsigned i = 0; i < sizeof dir; ++i)
+        if (cwd[n - sizeof dir + i] != dir[i])
+            return 22;
+    long fd = call4(N_OPENAT, -100, (long)old, 0101, 0600);
+    if (fd < 0 || call4(N_CLOSE, fd, 0, 0, 0))
+        return 23;
+    if (call6(N_RENAMEAT2, dfd, (long)old, dfd, (long)new, 1, 0) ||
+        call4(N_FACCESSAT2, dfd, (long)new, 0, 0) || call4(N_FACCESSAT2, dfd, (long)old, 0, 0) != -2)
+        return 24;
+    if (call4(N_SYMLINKAT, (long)new, dfd, (long)link, 0))
+        return 25;
+    char target[2] = { 0, '!' };
+    if (call4(N_READLINKAT, dfd, (long)link, (long)target, sizeof target) != 1 || target[0] != 'b' || target[1] != '!')
+        return 26;
+    if (call6(N_STATX, dfd, (long)link, 0x100, 0x7ff, (long)stx, 0) || (stx[29] & 0xf0) != 0xa0 || stx[40] != 1)
+        return 27;
+    n = call4(N_GETDENTS64, dfd, (long)entries, sizeof entries, 0);
+    if (n < 0 || n > sizeof entries)
+        return 28;
+    unsigned found = 0;
+    for (long pos = 0; pos < n;) {
+        if (n - pos < 21)
+            return 29;
+        const unsigned char *entry = entries + pos;
+        unsigned len = entry[16] | ((unsigned)entry[17] << 8);
+        if (len < 21 || len > n - pos)
+            return 29;
+        if (entry[20] == 0) {
+            if (entry[19] == 'b') found |= 1;
+            if (entry[19] == 's') found |= 2;
+        }
+        pos += len;
+    }
+    if (found != 3 || call4(N_UNLINKAT, dfd, (long)link, 0, 0) || call4(N_UNLINKAT, dfd, (long)new, 0, 0))
+        return 30;
+    if (call4(N_CHDIR, (long)parent, 0, 0, 0) || call4(N_CLOSE, dfd, 0, 0, 0) ||
+        call4(N_UNLINKAT, -100, (long)dir, 0x200, 0))
+        return 31;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -125,7 +200,8 @@ static long run(void)
         return 10;
     if (*(volatile const char *)map != 'n' || call4(N_MUNMAP, map, 4096, 0, 0))
         return 11;
-    return memory_calls();
+    long rc = memory_calls();
+    return rc ? rc : path_calls();
 }
 
 __attribute__((noreturn)) void _start(void)

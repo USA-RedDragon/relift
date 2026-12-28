@@ -2,6 +2,7 @@
 #include "arch.h"
 #include "gorder.h"
 #include "lxmisc.h"
+#include "sys_fs.h"
 
 #ifdef RL_LINUX_RV32
 #define RISCV_NAME "riscv32"
@@ -122,11 +123,19 @@ void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
+    case 17: return lx_dispatch(c, mem, NR_getcwd, a);
     case 23: return lx_dispatch(c, mem, NR_dup, a);
+    case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
+    case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
+    case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
+    case 49: return lx_dispatch(c, mem, NR_chdir, a);
+    case 50: return lx_dispatch(c, mem, NR_fchdir, a);
     case 56: return lx_dispatch(c, mem, NR_openat, a);
     case 57: return lx_dispatch(c, mem, NR_close, a);
+    case 61: return lx_dispatch(c, mem, NR_getdents64, a);
     case 63: return lx_dispatch(c, mem, NR_read, a);
     case 64: return lx_dispatch(c, mem, NR_write, a);
+    case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
     case 129: return lx_dispatch(c, mem, NR_kill, a);
@@ -152,12 +161,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 227: return lx_dispatch(c, mem, NR_msync, a);
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
+    case 276: return lx_dispatch(c, mem, NR_renameat2, a);
+    case 291: return lx_dispatch(c, mem, NR_statx, a);
+    case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     default: break;
     }
     if (RISCV_XLEN == 32) {
         switch (nr) {
         case 95: return a[4] ? -L_ENOSYS : lx_dispatch(c, mem, NR_waitid, a);
-        case 291: return lx_dispatch(c, mem, NR_statx, a);
         default: return -L_ENOSYS;
         }
     }
