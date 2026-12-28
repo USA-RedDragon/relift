@@ -26,6 +26,7 @@ class Nids(unittest.TestCase):
         result = self.generate('TestPS4\t*\tps4\nTestPS5\tlibSceA\tps5\nTestBoth\tlibSceB.native\tboth\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         table = (self.root / 'hle_table.c').read_text()
+        self.assertIn('rl_orbis_hle_count = sizeof rl_orbis_hle_table / sizeof rl_orbis_hle_table[0];', table)
         self.assertIn('h_Any, NULL, RL_ORBIS_HLE_BOTH', table)
         self.assertIn('h_TestPS4, NULL, RL_ORBIS_HLE_PS4', table)
         self.assertIn('h_TestPS5, "libSceA", RL_ORBIS_HLE_PS5', table)

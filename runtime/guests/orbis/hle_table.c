@@ -418,4 +418,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 411;
+const size_t rl_orbis_hle_count = sizeof rl_orbis_hle_table / sizeof rl_orbis_hle_table[0];

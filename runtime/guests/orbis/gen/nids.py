@@ -73,7 +73,7 @@ def render(names, policies):
     for v, n in rows:
         library, profile = policies.get(n, ("NULL", "BOTH"))
         out.append(f'    {{ 0x{v:016x}ull, "{n}", h_{n}, {library}, RL_ORBIS_HLE_{profile} }},')
-    out += ["};", "", f"const size_t rl_orbis_hle_count = {len(rows)};", ""]
+    out += ["};", "", "const size_t rl_orbis_hle_count = sizeof rl_orbis_hle_table / sizeof rl_orbis_hle_table[0];", ""]
     return "\n".join(out)
 
 

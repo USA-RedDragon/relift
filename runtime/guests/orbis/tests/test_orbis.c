@@ -337,6 +337,15 @@ TEST(orbis_nid_text_matches_the_published_names)
     CHECK(!rl_orbis_nid_parse("1jfXLRVzis!", &back));
 }
 
+TEST(orbis_nid_lookup_reaches_both_ends_of_the_import_inventory)
+{
+    size_t count = sizeof g_imports / sizeof g_imports[0];
+    CHECK_EQ(rl_orbis_hle_count, count);
+    const rl_orbis_hle *first = rl_orbis_hle_table, *last = first + count - 1;
+    CHECK(rl_orbis_hle_find(first->nid) == first);
+    CHECK(rl_orbis_hle_find(last->nid) == last);
+}
+
 TEST(orbis_the_nid_table_holds_the_imports_sorted)
 {
     CHECK_EQ(rl_orbis_hle_count, sizeof g_imports / sizeof g_imports[0]);
