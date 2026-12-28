@@ -3,6 +3,50 @@
 #include <relift/mouse.h>
 #include <relift/settings.h>
 
+static uint8_t pad_id_low(md_io *io, unsigned port, uint64_t now)
+{
+    md_io_write(io, now, 4 + port, 0x40);
+    for (unsigned i = 0; i < 3; ++i) {
+        md_io_write(io, now + i * 512u, 1 + port, 0x40);
+        md_io_write(io, now + i * 512u + 256u, 1 + port, 0);
+    }
+    uint8_t low = md_io_read(io, now + 1536u, 1 + port) & 0x0fu;
+    md_io_write(io, now + 1792u, 1 + port, 0x40);
+    return low;
+}
+
+TEST(md_native_pad_mode_held_at_power_on_latches_only_that_pad)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p1.device=pad6", "--relift-set", "genesis.p2.device=pad6"};
+    rl_settings_args(5, argv);
+    md_accessories_attach(&accessories, &m.io);
+
+    rl_input_snapshot input = {0};
+    input.pads[0].connected = input.pads[1].connected = true;
+    input.pads[0].buttons = 1u << RL_BTN_BACK;
+    rl_input_publish(&input);
+    md_poll_pads(&m, &accessories, 0);
+    uint8_t first[2] = {pad_id_low(&m.io, 0, 0), pad_id_low(&m.io, 1, 0)};
+
+    input.pads[0].buttons = 0;
+    input.pads[1].buttons = 1u << RL_BTN_BACK;
+    rl_input_publish(&input);
+    md_poll_pads(&m, &accessories, 1);
+    uint8_t second[2] = {pad_id_low(&m.io, 0, 600000), pad_id_low(&m.io, 1, 600000)};
+    rl_input_publish(&(rl_input_snapshot){0});
+    md_accessories_free(&accessories, &m.io);
+
+    CHECK_EQ(first[0], 3u);
+    CHECK_EQ(first[1], 0u);
+    CHECK_EQ(second[0], 3u);
+    CHECK_EQ(second[1], 0u);
+}
+
 TEST(md_native_ea_tap_routes_four_distinct_host_pads)
 {
     static md_machine m;

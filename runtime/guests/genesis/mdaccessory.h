@@ -14,6 +14,8 @@ typedef struct md_accessories {
 bool md_accessories_declare(void);
 /** @brief Populate the physical ports of an already reset chip. */
 void md_accessories_attach(md_accessories *a, md_io *io);
+/** @brief Sample MODE once at power-on for six-button pads directly attached to the console. */
+void md_accessories_power_on_pads(md_io *io, const uint16_t player_buttons[RL_INPUT_PADS]);
 /** @brief Sample once per guest frame. Player buttons are already resolved from the runner's bindings. */
 void md_accessories_sample(md_accessories *a, md_io *io, const rl_input_snapshot *s,
                            const uint16_t player_buttons[RL_INPUT_PADS]);

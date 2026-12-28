@@ -121,13 +121,15 @@ static void flush(void)
     }
 }
 
-static bool input(void)
+static bool input(bool power_on)
 {
     uint32_t pad;
     if (!rl_channel_keys(&pad))
         return false;
     players[0] = (uint16_t)pad;
     players[1] = (uint16_t)(pad >> 16);
+    if (power_on)
+        md_accessories_power_on_pads(&machine.io, players);
     if (mouse_head) {
         snapshot.pointer = mouse_head->pointer;
         remove_mouse_report();
@@ -144,7 +146,7 @@ static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t frames)
     md_picture(&m->vdp, rgb);
     if (!rl_channel_video(MD_VDP_W, (uint16_t)height, rgb) || !rl_channel_audio(48000, 2, pcm, frames))
         failed = true;
-    return failed || !input();
+    return failed || !input(false);
 }
 
 int md_main(md_machine_config *cfg, const char *title, const char *id, bool battery, int argc, char **argv)
@@ -172,7 +174,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     memset(players, 0, sizeof players);
     rl_channel_on_event(input_event);
     rl_channel_on_flush(flush);
-    int rc = input() ? md_machine_run(&machine) : 0;
+    int rc = input(true) ? md_machine_run(&machine) : 0;
     rl_channel_on_flush(NULL);
     rl_channel_on_event(NULL);
     while (mouse_head)

@@ -58,6 +58,13 @@ void md_accessories_attach(md_accessories *a, md_io *io)
     }
 }
 
+void md_accessories_power_on_pads(md_io *io, const uint16_t player_buttons[RL_INPUT_PADS])
+{
+    for (unsigned port = 0; port < 2; ++port)
+        if (io->port[port].device == MD_IO_PAD6 && (player_buttons[port] & MD_PAD_MODE))
+            md_io_connect(io, port, MD_IO_PAD3);
+}
+
 static bool key_down(const rl_input_snapshot *s, unsigned hid)
 {
     return (s->keys[hid / 64] & (UINT64_C(1) << (hid % 64))) != 0;

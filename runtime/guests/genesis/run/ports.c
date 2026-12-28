@@ -39,5 +39,7 @@ void md_poll_pads(md_machine *m, md_accessories *accessories, uint64_t frame)
                     players[i] |= (uint16_t)(1u << b);
         }
     }
+    if (frame == 0)
+        md_accessories_power_on_pads(&m->io, players);
     md_accessories_sample(accessories, &m->io, &snapshot, players);
 }
