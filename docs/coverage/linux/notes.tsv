@@ -75,17 +75,17 @@ syscalls-mips-o32	n/a	4017 4018 4028 4031 4032 4035 4044 4048 4053 4056 4058 405
 syscalls-mips-o32	partial	4125 4210	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-o32	partial	4005 4288	file access and common converted open flags are tested; unmapped flags and errno values stop by name
 syscalls-mips-o32	partial	4019 4140	regular-file offsets, signed o32 lseek and endian-aware 64-bit result are tested; sparse seek modes stop by name
-syscalls-mips-o32	partial	4145 4146	32-bit iovec short reads and gathered writes are tested; the shared runtime rejects oversized totals rather than clipping them
+syscalls-mips-o32	partial	4145 4146	32-bit iovec short reads and gathered writes are tested; the shared importer clips totals to MAX_RW_COUNT
 syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 6240 6281	the kernel returns ENOSYS for this number at all times
 syscalls-mips-n32	partial	6009 6010	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-n32	partial	6002 6251	file access and common converted open flags are tested; unmapped flags and errno values stop by name
 syscalls-mips-n32	partial	6008	regular-file seek with a negative offset and errno status are tested; sparse seek modes stop by name
-syscalls-mips-n32	partial	6018 6019	32-bit iovec short reads and gathered writes are tested; the shared runtime rejects oversized totals rather than clipping them
+syscalls-mips-n32	partial	6018 6019	32-bit iovec short reads and gathered writes are tested; the shared importer clips totals to MAX_RW_COUNT
 syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
 syscalls-mips-n64	partial	5009 5010	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-n64	partial	5002 5247	file access and common converted open flags are tested; unmapped flags and errno values stop by name
 syscalls-mips-n64	partial	5008	regular-file seek and offsets above 4 GiB are tested; sparse seek modes stop by name
-syscalls-mips-n64	partial	5018 5019	64-bit iovec short reads and gathered writes are tested; the shared runtime rejects oversized totals rather than clipping them
+syscalls-mips-n64	partial	5018 5019	64-bit iovec short reads and gathered writes are tested; the shared importer clips totals to MAX_RW_COUNT
 isa-mips64r2	partial	bne	the startup fixtures exercise the not-taken path; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	beq bltz bgez bgtz blez	taken and untaken paths with ordinary delay slots are tested in both byte orders; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	j jal jr jalr	direct and indirect calls and returns with ordinary delay slots are tested; alternate JALR link registers, hazard barriers and a transfer or syscall in the delay slot stop by name
