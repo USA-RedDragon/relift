@@ -369,6 +369,12 @@ typedef struct ctr_process {
     uint32_t allowed_count;
     uint32_t y2r_coefficients[4];
     uint8_t y2r_formats[4], y2r_format_written;
+    uint16_t y2r_width, y2r_lines, y2r_alpha;
+    bool y2r_alpha_written, y2r_coefficients_written;
+    struct ctr_y2r_dma {
+        uint32_t addr, size;
+        uint16_t unit, gap;
+    } y2r_dma[5];
     const rl_3ds_dsp *uploads;
     /** @brief Where OutputDebugString text goes besides the log (NULL for the log only). */
     void (*debug_out)(const char *s, size_t n);

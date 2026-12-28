@@ -53,6 +53,8 @@ static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_fs_open_views(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_fs_product_missing(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_y2r_format(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_y2r_transfer(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_y2r_pixels(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
@@ -64,6 +66,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 28, 4, RL_FN_MAY_UNWIND, entry_fs_open_views },
     { TEXT + 32, 4, RL_FN_MAY_UNWIND, entry_fs_product_missing },
     { TEXT + 36, 4, RL_FN_MAY_UNWIND, entry_y2r_format },
+    { TEXT + 40, 4, RL_FN_MAY_UNWIND, entry_y2r_transfer },
+    { TEXT + 44, 4, RL_FN_MAY_UNWIND, entry_y2r_pixels },
 };
 
 static bool boot(void)
@@ -1339,6 +1343,214 @@ TEST(y2r_format_input_enum_round_trip) { run_y2r_format(0); }
 TEST(y2r_format_output_enum_round_trip) { run_y2r_format(1); }
 TEST(y2r_format_rotation_enum_round_trip) { run_y2r_format(2); }
 TEST(y2r_format_block_alignment_enum_round_trip) { run_y2r_format(3); }
+
+static void y2r_transfer_round_trip(rl_ctx *c)
+{
+    static const uint32_t sets[] = { 0x001A0040u, 0x001C0040u, 0x00220040u };
+    static const uint32_t values[][2] = { { 1024, 24 }, { 9, 16 }, { 0xFF, 0xA5 } };
+    static const uint32_t transfers[] = { 0x00100102u, 0x00110102u, 0x00120102u, 0x00130102u, 0x00180102u };
+    const uint32_t which = ctr_read32(BUF);
+    uint32_t y2r = service(c, "y2r:u"), out[16];
+    CHECK(y2r != 0);
+    if (which < 3) {
+        const uint32_t get[] = { (sets[which] & 0xFFFF0000u) + 0x10000u };
+        for (unsigned i = 0; i < 2; i++) {
+            const uint32_t set[] = { sets[which], values[which][i] };
+            CHECK_EQ(request_running(c, y2r, set, 2, out), RL_OK);
+            CHECK_EQ(out[0], set[0]);
+            CHECK_EQ(out[1], CTR_OK);
+            CHECK_EQ(request_running(c, y2r, get, 1, out), RL_OK);
+            CHECK_EQ(out[0], get[0] | 0x80u);
+            CHECK_EQ(out[1], CTR_OK);
+            CHECK_EQ(out[2], set[1]);
+        }
+    } else {
+        const uint32_t set[] = { transfers[which - 3], BUF + 0x400u, 128, 16, 8, 0, CTR_CUR_PROCESS };
+        CHECK_EQ(request_running(c, y2r, set, 7, out), RL_OK);
+        CHECK_EQ(out[0], (set[0] & 0xFFFF0000u) | 0x40u);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+}
+
+static uint64_t entry_y2r_transfer(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    y2r_transfer_round_trip(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_y2r_transfer(uint32_t which)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, which);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 40, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+}
+
+TEST(y2r_transfer_width_register_round_trips) { run_y2r_transfer(0); }
+TEST(y2r_transfer_lines_register_round_trips) { run_y2r_transfer(1); }
+TEST(y2r_transfer_alpha_register_round_trips) { run_y2r_transfer(2); }
+TEST(y2r_transfer_accepts_planar_y_descriptor) { run_y2r_transfer(3); }
+TEST(y2r_transfer_accepts_planar_u_descriptor) { run_y2r_transfer(4); }
+TEST(y2r_transfer_accepts_planar_v_descriptor) { run_y2r_transfer(5); }
+TEST(y2r_transfer_accepts_packed_yuv_descriptor) { run_y2r_transfer(6); }
+TEST(y2r_transfer_accepts_rgb_destination_descriptor) { run_y2r_transfer(7); }
+
+static bool y2r_pixel_request(rl_ctx *c, uint32_t service_handle, const uint32_t *cmd, uint32_t words)
+{
+    uint32_t out[16];
+    return request_running(c, service_handle, cmd, words, out) == RL_OK &&
+           out[0] == ((cmd[0] & 0xFFFF0000u) | 0x40u) && out[1] == CTR_OK;
+}
+
+static uint8_t y2r_oracle_y(unsigned x, unsigned y) { return (uint8_t)(9u + 11u * x + 7u * y); }
+static uint8_t y2r_oracle_u(unsigned x, unsigned y) { return (uint8_t)(12u + 3u * x + 5u * y); }
+static uint8_t y2r_oracle_v(unsigned x, unsigned y) { return (uint8_t)(200u - 11u * x - 4u * y); }
+
+static uint8_t y2r_oracle_clamp(int component)
+{
+    return (uint8_t)(component < 0 ? 0 : component > 255 ? 255 : component);
+}
+
+static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned rotation, unsigned blocks)
+{
+    unsigned row = y % 8u;
+    unsigned tile = x / 8u;
+    unsigned u = x % 8u, v = row;
+    if (rotation == 1) {
+        u = 7u - row;
+        v = x % 8u;
+    } else if (rotation == 2) {
+        u = 7u - x % 8u;
+        v = 7u - row;
+        tile = 1u - tile;
+    } else if (rotation == 3) {
+        u = row;
+        v = 7u - x % 8u;
+        tile = 1u - tile;
+    }
+    if (!blocks)
+        return y / 8u * 128u + ((rotation & 1u) ? tile * 64u + v * 8u + u : v * 16u + tile * 8u + u);
+    unsigned morton = 0;
+    for (unsigned i = 0; i < 3; i++) {
+        morton |= ((u >> i) & 1u) << (i * 2u);
+        morton |= ((v >> i) & 1u) << (i * 2u + 1u);
+    }
+    return y / 8u * 128u + tile * 64u + morton;
+}
+
+static uint32_t y2r_encoder(unsigned format, uint8_t r, uint8_t g, uint8_t b)
+{
+    switch (format) {
+    case 0: return 0xA5u | (uint32_t)b << 8 | (uint32_t)g << 16 | (uint32_t)r << 24;
+    case 1: return b | (uint32_t)g << 8 | (uint32_t)r << 16;
+    case 2: return ((uint32_t)r / 8u << 11) | ((uint32_t)g / 8u << 6) | ((uint32_t)b / 8u << 1) | 1u;
+    default: return ((uint32_t)r / 8u << 11) | ((uint32_t)g / 4u << 5) | ((uint32_t)b / 8u);
+    }
+}
+
+static void y2r_pixel_matrix(rl_ctx *c)
+{
+    static const uint32_t shape[][2] = { { 0x001A0040u, 16u }, { 0x001C0040u, 16u }, { 0x00220040u, 0xA5u } };
+    static const uint32_t coeffs[] = { 0x001E0100u, 0x01000100u, 0x01000100u, 0xFC000100u, 0xFE000800u };
+    static const uint8_t sizes[] = { 4, 3, 2, 2 };
+    uint32_t svc_y2r = service(c, "y2r:u");
+    CHECK(svc_y2r != 0);
+    uint8_t planes[3][512], packed[512];
+    uint8_t got[1152], expected[1152];
+    for (unsigned i = 0; i < sizeof shape / sizeof shape[0]; i++)
+        CHECK(y2r_pixel_request(c, svc_y2r, shape[i], 2));
+    CHECK(y2r_pixel_request(c, svc_y2r, coeffs, 5));
+    for (unsigned input = 0; input < 5; input++) {
+        unsigned component_bytes = input == 2 || input == 3 ? 2u : 1u;
+        unsigned chroma_height = (input & 1u) ? 8u : 16u;
+        memset(planes, 0xDF, sizeof planes);
+        for (unsigned y = 0; y < 16; y++) {
+            for (unsigned x = 0; x < 16; x++) {
+                unsigned p = 16u * y + x;
+                planes[0][component_bytes * p] = y2r_oracle_y(x, y);
+                packed[p * 2u] = y2r_oracle_y(x, y);
+                packed[p * 2u + 1u] = (x & 1u) ? y2r_oracle_v(x / 2u, y) : y2r_oracle_u(x / 2u, y);
+            }
+        }
+        for (unsigned y = 0; y < chroma_height; y++) {
+            for (unsigned x = 0; x < 8; x++) {
+                unsigned p = component_bytes * (8u * y + x);
+                planes[1][p] = y2r_oracle_u(x, y);
+                planes[2][p] = y2r_oracle_v(x, y);
+            }
+        }
+        for (unsigned output = 0; output < 4; output++) {
+            for (unsigned rotation = 0; rotation < 4; rotation++) {
+                for (unsigned blocks = 0; blocks < 2; blocks++) {
+                    uint32_t selectors[][2] = { { 0x00010040u, input }, { 0x00030040u, output },
+                                               { 0x00050040u, rotation }, { 0x00070040u, blocks } };
+                    for (unsigned i = 0; i < 4; i++)
+                        CHECK(y2r_pixel_request(c, svc_y2r, selectors[i], 2));
+                    if (input == 4) {
+                        for (unsigned row = 0; row < 16; row++)
+                            CHECK(ctr_write(BUF + 0x1000u + row * 35u, packed + row * 32u, 32u));
+                        uint32_t batch[] = { 0x00130102u, BUF + 0x1000u, 512u, 32u, 3u, 0, CTR_CUR_PROCESS };
+                        CHECK(y2r_pixel_request(c, svc_y2r, batch, 7));
+                    } else {
+                        for (unsigned p = 0; p < 3; p++) {
+                            unsigned width = component_bytes * (p == 0 ? 16u : 8u);
+                            unsigned height = p == 0 ? 16u : chroma_height;
+                            uint32_t addr = BUF + 0x1000u + p * 0x400u;
+                            for (unsigned row = 0; row < height; row++)
+                                CHECK(ctr_write(addr + row * (width + 3u), planes[p] + row * width, width));
+                            uint32_t plane[] = { 0x00100102u + (p << 16), addr, width * height,
+                                                 width, 3u, 0, CTR_CUR_PROCESS };
+                            CHECK(y2r_pixel_request(c, svc_y2r, plane, 7));
+                        }
+                    }
+                    unsigned size = sizes[output];
+                    unsigned unit = size * 16u;
+                    uint32_t dst[] = { 0x00180102u, BUF + 0x2000u, size * 256u, unit, 5u, 0, CTR_CUR_PROCESS };
+                    const uint32_t start[] = { 0x00260000u };
+                    CHECK(y2r_pixel_request(c, svc_y2r, dst, 7));
+                    memset(got, 0xA7, sizeof got);
+                    CHECK(ctr_write(BUF + 0x2000u, got, sizeof got));
+                    CHECK(y2r_pixel_request(c, svc_y2r, start, 1));
+                    CHECK(ctr_read(BUF + 0x2000u, got, sizeof got));
+                    memset(expected, 0xA7, sizeof expected);
+                    for (unsigned y = 0; y < 16; y++) {
+                        for (unsigned x = 0; x < 16; x++) {
+                            int luma = y2r_oracle_y(x, y);
+                            int u = y2r_oracle_u(x / 2u, (input & 1u) ? y / 2u : y);
+                            int v = y2r_oracle_v(x / 2u, (input & 1u) ? y / 2u : y);
+                            uint32_t color = y2r_encoder(output, y2r_oracle_clamp(luma + v - 32),
+                                                        y2r_oracle_clamp(luma - v - u + 64),
+                                                        y2r_oracle_clamp(luma + u - 16));
+                            unsigned pos = y2r_oracle_slot(x, y, rotation, blocks) * size;
+                            for (unsigned b = 0; b < size; b++)
+                                expected[pos / unit * (unit + 5u) + pos % unit + b] = (uint8_t)(color >> (8u * b));
+                        }
+                    }
+                    CHECK(memcmp(got, expected, sizeof got) == 0);
+                }
+            }
+        }
+    }
+}
+
+static uint64_t entry_y2r_pixels(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    y2r_pixel_matrix(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+TEST(y2r_pixel_matrix_from_integer_coefficient_oracle)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 44, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+}
 
 static void y2r_reply(const uint32_t *out, uint32_t header, uint32_t result, const uint32_t *coefficients)
 {
