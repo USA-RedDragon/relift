@@ -21,7 +21,7 @@ enum mips_args {
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
-    MARG_DUP2, MARG_LENGTH, MARG_PAIR, MARG_OFFSET, MARG_VECTOR, MARG_FIVE, MARG_REMAP,
+    MARG_DUP2, MARG_LENGTH, MARG_PAIR, MARG_OFFSET, MARG_VECTOR, MARG_VECTOR2, MARG_FIVE, MARG_REMAP,
 };
 
 static inline uint64_t mips_pair(uint32_t a, uint32_t b)
@@ -137,6 +137,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4299, 6262, 5258}, NR_fchmodat, MARG_DIRECT},
         {{4300, 6263, 5259}, NR_faccessat, MARG_DIRECT},
         {{4327, 6290, 5286}, NR_dup3, MARG_DIRECT},
+        {{4361, 6325, 5321}, NR_preadv2, MARG_VECTOR2},
+        {{4362, 6326, 5322}, NR_pwritev2, MARG_VECTOR2},
         {{4330, 6293, 5289}, NR_preadv, MARG_VECTOR},
         {{4331, 6294, 5290}, NR_pwritev, MARG_VECTOR},
         {{4351, 6315, 5311}, NR_renameat2, MARG_FIVE},
@@ -274,7 +276,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = packed ? words[j] : abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    bool six = shape == MARG_PSELECT || shape == MARG_PSELECT64 || shape == MARG_SIX;
+    bool six = shape == MARG_PSELECT || shape == MARG_PSELECT64 || shape == MARG_SIX || shape == MARG_VECTOR2;
     if (!packed && abi == LX_MIPS_O32 && (six || shape == MARG_SELECT || shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
         shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
@@ -630,6 +632,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_OFFSET:
         args[3] = abi == LX_MIPS_O32 ? mips_pair((uint32_t)args[4], (uint32_t)args[5]) : a[3];
         break;
+    case MARG_VECTOR2:
     case MARG_VECTOR:
         if (abi != LX_MIPS_N64)
             args[3] |= args[4] << 32;

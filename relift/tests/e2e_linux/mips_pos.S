@@ -9,6 +9,8 @@
 .equ SYS_pread64, 5016
 .equ SYS_pwrite64, 5017
 .equ SYS_preadv, 5289
+.equ SYS_preadv2, 5321
+.equ SYS_pwritev2, 5322
 .equ SYS_pwritev, 5290
 .equ SYS_ftruncate, 5075
 .equ SYS_truncate, 5074
@@ -28,6 +30,8 @@
 .equ SYS_pread64, 6016
 .equ SYS_pwrite64, 6017
 .equ SYS_preadv, 6293
+.equ SYS_preadv2, 6325
+.equ SYS_pwritev2, 6326
 .equ SYS_pwritev, 6294
 .equ SYS_ftruncate, 6075
 .equ SYS_truncate, 6074
@@ -48,6 +52,8 @@
 .equ SYS_pread64, 4200
 .equ SYS_pwrite64, 4201
 .equ SYS_preadv, 4330
+.equ SYS_preadv2, 4361
+.equ SYS_pwritev2, 4362
 .equ SYS_pwritev, 4331
 .equ SYS_ftruncate, 4093
 .equ SYS_ftruncate64, 4212
@@ -124,6 +130,8 @@ _start:
     addiu $7, $zero, 2
     move $8, $zero
     sw $zero, 16($sp)
+    move $9, $zero
+    sw $zero, 20($sp)
     call \nr
     check $2, 1
 .endm
@@ -133,6 +141,12 @@ _start:
     vec SYS_preadv, 82
     lbu $8, 82($sp)
     check $8, 87
+    addiu $8, $zero, 88
+    sb $8, 80($sp)
+    vec SYS_pwritev2, 80
+    vec SYS_preadv2, 83
+    lbu $8, 83($sp)
+    check $8, 88
     move $4, $16
     ADD $5, $sp, 112
     addiu $6, $zero, 5
@@ -143,7 +157,7 @@ _start:
     lbu $8, 113($sp)
     check $8, 0
     lbu $8, 114($sp)
-    check $8, 87
+    check $8, 88
     lbu $8, 115($sp)
     check $8, 86
     move $4, $16
