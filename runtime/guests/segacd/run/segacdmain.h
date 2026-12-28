@@ -13,6 +13,8 @@
 
 typedef struct segacd_program {
     const uint8_t *bios;
+    const uint8_t *cart;
+    uint32_t cart_size;
     const rl_unit *const *main_units;
     const rl_unit *const *sub_units;
     const rl_unit *z80_unit;

@@ -276,9 +276,10 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     if (!run)
         return 1;
     run->program = program;
-    run->disc = disc_open(program);
-    if (!run->disc) {
-        fprintf(stderr, "relift-segacd: missing or invalid disc data %s\n", program->disc_asset);
+    run->disc = program->disc_asset ? disc_open(program) : NULL;
+    if (!run->disc && (program->disc_asset || !program->cart)) {
+        fprintf(stderr, "relift-segacd: missing or invalid disc data %s\n",
+                program->disc_asset ? program->disc_asset : "");
         free(run);
         return 1;
     }
@@ -288,7 +289,8 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         .later_base = program->later_base, .later_end = program->later_end,
         .sub_exit = program->sub_code ? sub_exit : NULL};
     if (segacd_machine_init(&run->cd, &cd_cfg)) {
-        fclose(run->disc);
+        if (run->disc)
+            fclose(run->disc);
         free(run);
         return 1;
     }
@@ -297,10 +299,11 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         goto cleanup;
     segacd_machine_set_bios(&run->cd, program->bios, SEGACD_BIOS_BYTES);
     segacd_disc_ops disc = {run, disc_toc, disc_raw, disc_subcode};
-    segacd_machine_insert_disc(&run->cd, &disc);
+    segacd_machine_insert_disc(&run->cd, run->disc ? &disc : NULL);
     md_machine_expansion expansion = {.opaque = run, .sched_config = schedule,
         .bind = bind_main, .attach = attach, .spawn = spawn, .stop = stop, .mix_audio = mix_audio};
     run->md_cfg = (md_machine_config){.pal = program->pal, .japan = program->japan,
+        .cart = {.rom = program->cart, .rom_size = program->cart_size},
         .expansion = &expansion, .main_units = program->main_units, .main_count = program->main_count,
         .z80_units = program->z80_unit ? &program->z80_unit : NULL, .z80_count = program->z80_unit != NULL,
         .guest_name = "segacd", .pending_exit_status = program->main_code || program->sub_code};
@@ -308,7 +311,8 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     if (run->main_code_mem)
         expansion.exp.wram_written = main_ram_written;
     run->take_audio = true;
-    rl_report_set_code_view(boot_rom_word, 2, boot_rom_fallthrough);
+    if (!program->cart)
+        rl_report_set_code_view(boot_rom_word, 2, boot_rom_fallthrough);
     rc = md_main(&run->md_cfg, program->title, program->id, true, argc, argv);
     rl_report_set_code_view(NULL, 0, NULL);
     if (!rc && !backup_flush(run)) {
@@ -316,7 +320,7 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         rc = 1;
     }
 cleanup:
-    if (fclose(run->disc) != 0 || run->disc_error) {
+    if ((run->disc && fclose(run->disc) != 0) || run->disc_error) {
         fprintf(stderr, "relift-segacd: disc data became unreadable\n");
         rc = 1;
     }

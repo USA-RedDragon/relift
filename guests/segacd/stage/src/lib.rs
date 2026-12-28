@@ -37,7 +37,10 @@ pub const STAGE: Stage = Stage {
     },
     check_original: Some(|tk| {
         let p = project(tk)?;
-        p.check_pin(&disc::pack(&p.disc, io::sink())?)
+        if let Some(disc) = &p.disc {
+            p.check_pin(&disc::pack(disc, io::sink())?)?;
+        }
+        Ok(())
     }),
     wasi: None,
     wasi_command: false,
@@ -154,7 +157,8 @@ fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError
 }
 
 struct Project {
-    disc: Disc,
+    disc: Option<Disc>,
+    mode1: Option<(PathBuf, PathBuf)>,
     pin: Option<String>,
     bios: Vec<u8>,
     title: String,
@@ -185,19 +189,33 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
             })
             .transpose()
     };
-    let path = match tk.original("disc") {
-        Some(path) => path,
-        None => PathBuf::from(
-            text("disc")?
-                .ok_or("relift.toml has no game.disc; use relift import or --original disc")?,
-        ),
+    let mode1 = match (text("mode1_cartridge")?, text("mode1_sub")?) {
+        (Some(cart), Some(sub)) => Some((PathBuf::from(cart), PathBuf::from(sub))),
+        (None, None) => None,
+        _ => return Err("Sega CD Mode 1 requires both cartridge and Sub probe files".into()),
     };
-    let (disc, header) = disc::open(&path)?;
+    let path = tk.original("disc").or(text("disc")?.map(PathBuf::from));
+    let (disc, default_region) = match (path, mode1.is_some()) {
+        (Some(path), false) => {
+            let (disc, header) = disc::open(&path)?;
+            (
+                Some(disc),
+                header.regions.first().copied().unwrap_or(Region::Usa),
+            )
+        }
+        (None, true) => (None, Region::Usa),
+        (Some(_), true) => return Err("Sega CD Mode 1 probe does not mount a disc".into()),
+        (None, false) => {
+            return Err(
+                "relift.toml has no game.disc; use relift import or --original disc".into(),
+            );
+        }
+    };
     let dir = tk.project_import_dir()?;
     let file = relift_stage::system_file_with(tk.system_file("bios").as_deref(), g, &dir, "bios")?
         .ok_or("Sega CD requires a 128 KiB BIOS from your console: set game.bios or use --system-file bios PATH")?;
     let region = match text("region")? {
-        None => header.regions.first().copied().unwrap_or(Region::Usa),
+        None => default_region,
         Some("usa") => Region::Usa,
         Some("japan") => Region::Japan,
         Some("europe") => Region::Europe,
@@ -205,6 +223,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     };
     Ok(Project {
         disc,
+        mode1,
         pin: text("disc_sha256")?.map(String::from),
         bios: file.bytes,
         title: text("title")?.unwrap_or("Sega CD").into(),
@@ -379,12 +398,22 @@ fn sub_versions(bios: &Bios, sp: &LoadedCode, later: Option<&LoadedCode>) -> (Ve
 
 fn launcher(
     p: &Project,
-    disc_name: &str,
+    media: (Option<&str>, usize),
     id: &str,
     (ip, sub_code_end, later): (&LoadedCode, u32, Option<&LoadedCode>),
     (main, sub): (&Versions, &Versions),
     z80: bool,
 ) -> String {
+    let (disc_name, cart_size) = media;
+    let (cart_decl, cart, main_unit) = if cart_size == 0 {
+        ("", "NULL", "rl_unit_segacd_main")
+    } else {
+        (
+            "extern const uint8_t segacd_cart[];",
+            "segacd_cart",
+            "rl_unit_md_main",
+        )
+    };
     let z80_unit = if z80 { "&rl_unit_md_z80" } else { "NULL" };
     let main_code_end = ip.end();
     let later_base = later.map_or(0, |p| p.base);
@@ -404,16 +433,22 @@ fn launcher(
         ""
     };
     let mut toc_rows = String::new();
-    for t in p.disc.tracks() {
-        let _ = writeln!(
-            toc_rows,
-            "    {{ {}, {} }},",
-            t.start,
-            u8::from(t.kind.is_data())
-        );
+    if let Some(disc) = &p.disc {
+        for t in disc.tracks() {
+            let _ = writeln!(
+                toc_rows,
+                "    {{ {}, {} }},",
+                t.start,
+                u8::from(t.kind.is_data())
+            );
+        }
     }
-    let n = p.disc.tracks().len();
-    let lead = p.disc.lead_out();
+    let toc = p.disc.as_ref().map_or_else(String::new, |disc| format!(
+        "static const segacd_toc disc = {{ .count = {}, .lead_out = {}, .track = {{\n{toc_rows}}} }};",
+        disc.tracks().len(), disc.lead_out(),
+    ));
+    let toc_ptr = if p.disc.is_some() { "&disc" } else { "NULL" };
+    let disc_name = disc_name.map_or_else(|| "NULL".into(), relift_guest::c_string);
     let title = relift_guest::c_string(&p.title);
     let pal = p.region == Region::Europe;
     let japan = p.region == Region::Japan;
@@ -423,23 +458,24 @@ fn launcher(
 #include <string.h>
 RL_TEXT_BOUNDS_DEFINE()
 extern const uint8_t segacd_bios[];
-extern const rl_unit rl_unit_segacd_main, rl_unit_segacd_sub, rl_unit_segacd_sub_sp, rl_unit_md_z80;
+{cart_decl}
+extern const rl_unit {main_unit}, rl_unit_segacd_sub, rl_unit_segacd_sub_sp, rl_unit_md_z80;
 extern int relift_info_main(void);
-static const rl_unit *const main_units[] = {{ &rl_unit_segacd_main }};
+static const rl_unit *const main_units[] = {{ &{main_unit} }};
 static const rl_unit *const sub_units[] = {{ &rl_unit_segacd_sub{sub_overlay} }};
 {main_code}
 {sub_code}
-static const segacd_toc disc = {{ .count = {n}, .lead_out = {lead}, .track = {{
-{toc_rows}}} }};
+{toc}
 int main(int argc, char **argv) {{
     if (argc > 1 && !strcmp(argv[1], "--relift-info")) return rl_finish_main(relift_info_main());
     static const segacd_program program = {{ .bios = segacd_bios,
+        .cart = {cart}, .cart_size = {cart_size},
         .main_units = main_units, .main_count = 1, .sub_units = sub_units, .sub_count = sizeof sub_units / sizeof *sub_units,
         .z80_unit = {z80_unit},
         .main_code = {main_code_end} ? &main_code : NULL, .main_code_end = {main_code_end},
         .sub_code = {sub_code_end} ? &sub_code : NULL, .sub_code_end = {sub_code_end},
         .later_base = {later_base}, .later_end = {later_end},
-        .toc = &disc, .disc_asset = "{disc_name}", .title = {title}, .id = "segacd-{id}",
+        .toc = {toc_ptr}, .disc_asset = {disc_name}, .title = {title}, .id = "segacd-{id}",
         .pal = {pal}, .japan = {japan} }};
     return rl_finish_main(segacd_main(&program, argc, argv));
 }}
@@ -458,21 +494,40 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
     ui.title(&format!("relift build: {}", p.title));
     let row = ui.row("code");
     ui.begin(row, "lift BIOS");
-    let (ip, sp) = boot_code(&p.disc)?;
-    let mut bios = relift_segacd::lift_boot_media(
-        &p.bios,
-        &ip.bytes,
-        ip.entry,
-        &sp.bytes,
-        sp.entry,
-        &|lba| {
-            if p.disc.track_at(lba)?.kind != relift_segacd_formats::disc::TrackKind::Mode1 {
-                return None;
-            }
-            let raw = p.disc.read_raw(lba).ok()?;
-            (raw[15] == 1).then(|| raw[16..16 + 2048].try_into().unwrap())
-        },
-    )?;
+    let (ip, sp, mut bios, cart) = if let Some((cart, sub)) = &p.mode1 {
+        let ip = LoadedCode {
+            bytes: Vec::new(),
+            base: IP_BASE,
+            entry: 0,
+            note: None,
+        };
+        let sp = LoadedCode {
+            bytes: std::fs::read(sub)?,
+            base: SP_BASE,
+            entry: 0,
+            note: None,
+        };
+        let (bios, cart) = relift_segacd::lift_mode1(&p.bios, std::fs::read(cart)?, &sp.bytes)?;
+        (ip, sp, bios, cart)
+    } else {
+        let disc = p.disc.as_ref().ok_or("missing Sega CD disc")?;
+        let (ip, sp) = boot_code(disc)?;
+        let bios = relift_segacd::lift_boot_media(
+            &p.bios,
+            &ip.bytes,
+            ip.entry,
+            &sp.bytes,
+            sp.entry,
+            &|lba| {
+                if disc.track_at(lba)?.kind != relift_segacd_formats::disc::TrackKind::Mode1 {
+                    return None;
+                }
+                let raw = disc.read_raw(lba).ok()?;
+                (raw[15] == 1).then(|| raw[16..16 + 2048].try_into().unwrap())
+            },
+        )?;
+        (ip, sp, bios, Vec::new())
+    };
     if let Some(note) = &ip.note {
         ui.summary(&Line::new().text(format!("warning: {note}")));
         bios.report.boot_notes.push(note.clone());
@@ -485,8 +540,10 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         note: None,
     });
     let (sub_code, sub_code_end) = sub_versions(&bios, &sp, later.as_ref());
-    let report = bios.report.summary();
-    relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
+    if p.mode1.is_none() {
+        let report = bios.report.summary();
+        relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
+    }
     ui.done(
         row,
         Line::new().text(format!(
@@ -516,14 +573,19 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
             }
         }
     }
-    let mut tmp = tempfile::NamedTempFile::new_in(&out)?;
-    let mut packed = io::BufWriter::new(tmp.as_file_mut());
-    let disc_id = disc::pack(&p.disc, &mut packed)?;
-    io::Write::flush(&mut packed)?;
-    drop(packed);
-    p.check_pin(&disc_id)?;
-    let disc_name = format!("segacd-{disc_id}.sectors");
-    tmp.persist(out.join(&disc_name))?;
+    let (disc_name, id) = if let Some(disc) = &p.disc {
+        let mut tmp = tempfile::NamedTempFile::new_in(&out)?;
+        let mut packed = io::BufWriter::new(tmp.as_file_mut());
+        let id = disc::pack(disc, &mut packed)?;
+        io::Write::flush(&mut packed)?;
+        drop(packed);
+        p.check_pin(&id)?;
+        let disc_name = format!("segacd-{id}.sectors");
+        tmp.persist(out.join(&disc_name))?;
+        (Some(disc_name), id)
+    } else {
+        (None, "mode1-probe".into())
+    };
     relift_cache::write_if_changed(&cdir.join("bios.bin"), &p.bios)?;
     let game_settings = tk.game_settings()?;
     let mut doc = tk.document(
@@ -535,6 +597,13 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
     let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
     tk.stamp(&mut doc)?;
     let mut prog = vec![tk.write_info(&cdir, &doc)?];
+    if !cart.is_empty() {
+        relift_cache::write_if_changed(&cdir.join("cart.bin"), &cart)?;
+        let path = cdir.join("cart.c");
+        let source = relift_guest::blob::blob_c("segacd_cart", "c/cart.bin", &cart);
+        relift_cache::write_if_changed(&path, source.as_bytes())?;
+        prog.push(path);
+    }
     for (name, source) in [
         (
             "bios.c",
@@ -544,8 +613,8 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
             "launcher.c",
             launcher(
                 &p,
-                &disc_name,
-                &disc_id,
+                (disc_name.as_deref(), cart.len()),
+                &id,
                 (&ip, sub_code_end, later.as_ref()),
                 (&main_code, &sub_code),
                 has_z80,

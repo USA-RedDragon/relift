@@ -19,6 +19,56 @@ fn long_words(value: u32) -> [u16; 2] {
 
 const Z80_MARKER: u8 = 0xa7;
 
+#[test]
+fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
+    if relift_build::find_tool("python3").is_none() {
+        relift_build::skip_test("python3 is required");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-mode1");
+    let firmware = root.join("standin.bin");
+    let mut rom = vec![0; 0x20000];
+    emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
+    for (offset, data) in [
+        (0, &[0, 0x5e00, 0, 0x0200][..]),
+        (0x200, &[0x4eb8, 0x6030, 0x60fe]),
+        (0x300, &[0x7002, 0x7201, 0x003c, 1, 0x4e75]),
+        (0x5f16, &[0x4ef9, 0, 0x0300]),
+    ] {
+        for (index, word) in data.iter().enumerate() {
+            main.extend([0x33fc, *word, 2, offset + 2 * index as u16]);
+        }
+    }
+    main.extend([0x13fc, 1, 0xa1, 0x2001, 0x60fe]);
+    emit_words(&mut rom, 0x200, &main);
+    relift_cache::write_if_changed(&firmware, &rom).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
+    let probe = |firmware: Option<&Path>| {
+        relift_proc::command("python3")
+            .arg(&script)
+            .args(["--relift", env!("CARGO_BIN_EXE_relift")])
+            .args(firmware)
+            .output()
+            .unwrap()
+    };
+    let missing = probe(None);
+    assert_eq!(missing.status.code(), Some(2));
+    assert_eq!(
+        missing.stdout,
+        b"buram.0x0000\tnot run\npass\t0\nfail\t0\nnot run\t1\n"
+    );
+    assert!(missing.stderr.is_empty());
+    let reached = probe(Some(&firmware));
+    assert_eq!(
+        reached.stdout,
+        b"buram.0x0000\tpass\npass\t1\nfail\t0\nnot run\t0\n"
+    );
+    assert!(reached.stderr.is_empty());
+    assert!(reached.status.success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {
     let mut image = vec![0; 0x20000];
     emit_words(&mut image, 0, &[0x00ff, 0xff00, 0x0000, 0x0200]);

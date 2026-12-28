@@ -86,6 +86,28 @@ pub fn lift_with_sp(rom: &[u8], sp: &[u8]) -> Result<Bios, String> {
     lift_programs(rom, &[], 0, sp, 0, false, &|_| None)
 }
 
+/// Prepare the authored cartridge and its statically lifted Sub firmware and program.
+///
+/// # Errors
+/// The probe layout is invalid, the Sub release cannot be recovered, or lifting fails.
+pub fn lift_mode1(rom: &[u8], mut cart: Vec<u8>, sub: &[u8]) -> Result<(Bios, Vec<u8>), String> {
+    if cart.len() != 0x1000 || sub.len() < 0x20 || sub.len() > 0xa000 || sub.len() & 1 != 0 {
+        return Err("invalid Sega CD Mode 1 probe image size".into());
+    }
+    let mut bios = lift_with_sp(rom, sub)?;
+    let upload = bios
+        .report
+        .sub_image
+        .as_ref()
+        .ok_or("missing Sega CD system upload")?;
+    cart.extend_from_slice(&upload.bytes[..SP_BASE as usize]);
+    cart.extend_from_slice(sub);
+    let relift_genesis::Lifted { mut units, .. } = relift_genesis::lift(&cart)?;
+    bios.main = units.remove(0).output;
+    bios.z80 = None;
+    Ok((bios, cart))
+}
+
 /// Lift the BIOS and the disc boot program payloads with RAM entry guards.
 ///
 /// # Errors
