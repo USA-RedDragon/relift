@@ -12,7 +12,7 @@
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
-    MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
+    MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
@@ -326,6 +326,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4421, 6421, 0}, NR_rt_sigtimedwait, MARG_SIGNAL_WAIT64},
         {{4195, 6014, 5014}, NR_rt_sigprocmask, MARG_SIGNAL_MASK},
         {{4196, 6125, 5125}, NR_rt_sigpending, MARG_SIGNAL_MASK},
+        {{4434, 6434, 5434}, NR_pidfd_open, MARG_PIDFD},
+        {{4438, 6438, 5438}, NR_pidfd_getfd, MARG_DIRECT},
+        {{4424, 6424, 5424}, NR_pidfd_send_signal, MARG_PIDFD_SIGNAL},
         {{4037, 6060, 5060}, NR_kill, MARG_SIGNAL},
         {{4266, 6229, 5225}, NR_tgkill, MARG_SIGNAL},
         {{4192, 6153, 5153}, NR_prctl, MARG_TASK_NAME},
@@ -762,6 +765,21 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_SIGNAL_MASK:
         *result = mips_signal_mask(c, calls[i].call == NR_rt_sigpending, args);
         return true;
+    case MARG_PIDFD:
+        if (args[1] & ~UINT64_C(0x480)) {
+            rl_guest_stop_at(c, "MIPS pidfd_open", c->pc - 4, "unsupported MIPS pidfd flags %#x", (unsigned)args[1]);
+            *result = LX_PENDING;
+            return true;
+        }
+        args[1] = (args[1] & 0x80 ? L_O_NONBLOCK : 0) | (args[1] & 0x400 ? L_O_EXCL : 0);
+        break;
+    case MARG_PIDFD_SIGNAL:
+        if (args[1] || args[2] || args[3]) {
+            rl_guest_stop_at(c, "MIPS pidfd_send_signal", c->pc - 4, "unsupported MIPS pidfd signal, siginfo or flags");
+            *result = LX_PENDING;
+            return true;
+        }
+        break;
     case MARG_SIGNAL: {
         unsigned index = calls[i].call == NR_tgkill ? 2 : 1;
         uint32_t sig = (uint32_t)args[index];

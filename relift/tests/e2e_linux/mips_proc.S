@@ -16,6 +16,9 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_pidfd_open, 5434
+.equ SYS_pidfd_getfd, 5438
+.equ SYS_pidfd_send_signal, 5424
 .equ SYS_kill, 5060
 .equ SYS_msgget, 5066
 .equ SYS_msgsnd, 5067
@@ -96,6 +99,9 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_pidfd_open, 6434
+.equ SYS_pidfd_getfd, 6438
+.equ SYS_pidfd_send_signal, 6424
 .equ SYS_kill, 6060
 .equ SYS_msgget, 6066
 .equ SYS_msgsnd, 6067
@@ -181,6 +187,9 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_pidfd_open, 4434
+.equ SYS_pidfd_getfd, 4438
+.equ SYS_pidfd_send_signal, 4424
 .equ SYS_kill, 4037
 .equ SYS_msgget, 4399
 .equ SYS_msgsnd, 4400
@@ -262,6 +271,26 @@
 _start:
     ADD $sp, $sp, -2048
     call SYS_getpid
+    move $16, $2
+    move $4, $16
+    move $5, $zero
+    call SYS_pidfd_open
+    move $17, $2
+    move $4, $17
+    move $5, $zero
+    move $6, $zero
+    move $7, $zero
+    call SYS_pidfd_send_signal
+    check $2, 0
+    move $4, $17
+    addiu $5, $zero, 1
+    move $6, $zero
+    call SYS_pidfd_getfd
+    move $4, $2
+    call SYS_close
+    move $4, $17
+    call SYS_close
+    move $2, $16
     PTR $16, queue_name
     move $8, $2
     ADD $9, $16, 6
