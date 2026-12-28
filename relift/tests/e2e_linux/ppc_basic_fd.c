@@ -185,6 +185,22 @@ static long run(void)
     out = call4(N_OPENAT, -100, (long)sent, 0, 0);
     if (out < 0 || call4(N_READ, out, (long)buf, 2, 0) != 1 || buf[0] != 'e' || call4(N_CLOSE, out, 0, 0, 0))
         return 33;
+#if defined(__powerpc__)
+    const long sendfile_native = 186;
+    struct { int off; unsigned guard; } arg = { 1, 0x13579bdf };
+#else
+    const long sendfile_native = 40;
+    struct { long long off; unsigned guard; } arg = { 1, 0x13579bdf };
+#endif
+    static const char sent32[] = "sent32";
+    out = call4(N_OPENAT, -100, (long)sent32, 0102, 0600);
+    if (out < 0 || call4(sendfile_native, out, fd, (long)&arg.off, 1) != 1 || arg.off != 2 || arg.guard != 0x13579bdf)
+        return 34;
+    if (call4(N_CLOSE, out, 0, 0, 0) || call4(N_READ, fd, (long)buf, 1, 0))
+        return 35;
+    out = call4(N_OPENAT, -100, (long)sent32, 0, 0);
+    if (out < 0 || call4(N_READ, out, (long)buf, 2, 0) != 1 || buf[0] != 'e' || call4(N_CLOSE, out, 0, 0, 0))
+        return 36;
     return call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
 }
 
