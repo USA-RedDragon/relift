@@ -26,3 +26,31 @@ const char *sms_pad_port(sms_system system, unsigned bit)
 {
     return system == SMS_SYSTEM_MSX1 && bit >= 8 ? "p2" : "p1";
 }
+
+extern const rl_port_decl md_ports[];
+extern const uint32_t md_ports_count;
+
+void sms_genesis_slot_declare_controls(void)
+{
+    static const rl_control_decl controls[] = {
+        {"pause", RL_CONTROL_BUTTON, "key:p"},
+        {"reset", RL_CONTROL_BUTTON, "key:backspace"},
+    };
+    const rl_port_decl panel = {md_ports[0].id, md_ports[0].kind, 2, controls};
+    rl_ports_declare(md_ports, md_ports_count);
+    rl_ports_declare(&panel, 1);
+}
+
+rl_control_ref sms_genesis_slot_pad_ref(unsigned bit)
+{
+    static const char *const names[] = {"up", "down", "left", "right", "b", "c", "a", "start"};
+    if (bit < 6)
+        return rl_ports_find("p1", names[bit]);
+    if (bit < 8)
+        return rl_ports_find("p1", bit == 6 ? "pause" : "reset");
+    if (bit < 16)
+        return rl_ports_find("p2", names[bit - 8]);
+    if (bit < 18)
+        return rl_ports_find("p1", names[bit - 10]);
+    return RL_PORT_NONE;
+}

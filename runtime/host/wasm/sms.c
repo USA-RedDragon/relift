@@ -32,6 +32,7 @@ static double frame_ms = 1000.0 * 262.0 * SMS_VDP_LINE * SMS_NTSC_HZ_DENOMINATOR
 static const char save_path[] = "/data/relift/save/cart.sav";
 static const char *start_control = "pause";
 static sms_system system_kind;
+static bool genesis_slot;
 
 int relift_info_main(void) { return 2; }
 
@@ -51,8 +52,14 @@ static uint32_t pad_bits(void)
     rl_input_sample(&snapshot);
     uint32_t mask = 0;
     for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++) {
-        const char *name = sms_pad_control(system_kind, start_control, i);
-        if (name && rl_ports_eval(rl_ports_find(sms_pad_port(system_kind, i), name), &snapshot) > 0.5f)
+        rl_control_ref ref;
+        if (genesis_slot) {
+            ref = sms_genesis_slot_pad_ref(i);
+        } else {
+            const char *name = sms_pad_control(system_kind, start_control, i);
+            ref = name ? rl_ports_find(sms_pad_port(system_kind, i), name) : RL_PORT_NONE;
+        }
+        if (ref != RL_PORT_NONE && rl_ports_eval(ref, &snapshot) > 0.5f)
             mask |= 1u << i;
     }
     return mask;
@@ -156,6 +163,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     if (!rl_channel_open())
         return 1;
     system_kind = p->system;
+    genesis_slot = p->system == SMS_SYSTEM_MS && p->genesis_slot;
     const bool gg = p->system == SMS_SYSTEM_GG;
     start_control = gg ? "start" : "pause";
     if (gg) {
@@ -165,7 +173,10 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     const uint32_t lines = p->region == SMS_REGION_PAL ? 313u : 262u;
     const uint32_t hz = p->region == SMS_REGION_PAL ? SMS_VDP_PAL_HZ : SMS_VDP_NTSC_HZ_NUMERATOR;
     frame_ms = 1000.0 * lines * SMS_VDP_LINE * sms_hz_denominator(p->region) / hz;
-    if (p->system == SMS_SYSTEM_CV)
+    if (genesis_slot) {
+        sms_genesis_slot_declare_controls();
+        rl_ports_bind_defaults();
+    } else if (p->system == SMS_SYSTEM_CV)
         rl_wasm_input_declare(rl_cv_ports, rl_cv_ports_count);
     else if (p->system == SMS_SYSTEM_MSX1)
         rl_wasm_input_declare(rl_msx1_ports, rl_msx1_ports_count);

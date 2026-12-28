@@ -29,6 +29,30 @@ static void boot(sms_system system, sms_mapper mapper, size_t len)
 
 static uint8_t bank_byte(unsigned b) { return (uint8_t)b; }
 
+TEST(machine_genesis_slot_reads_two_independent_three_button_pads)
+{
+    static const uint8_t cart[0x4000];
+    const sms_config cfg = {.system = SMS_SYSTEM_MS, .region = SMS_REGION_NTSC_U, .genesis_slot = true};
+    sms_free(&m);
+    CHECK_EQ(sms_init(&m, &cfg, cart, sizeof cart), 0);
+    m.buttons = SMS_BUTTON_UP | SMS_BUTTON_1 | (1u << 16) |
+                ((SMS_BUTTON_DOWN | SMS_BUTTON_2 | (1u << 7)) << 8);
+    CHECK_EQ(sms_in(&m, 0xDC, 0), 0x6E);
+    CHECK_EQ(sms_in(&m, 0xDD, 0), 0xF7);
+
+    static const struct {
+        uint8_t control, dc, dd;
+    } cases[] = {
+        {0x0D, 0x62, 0xB7}, {0x07, 0x6E, 0x74}, {0x05, 0x62, 0x34},
+        {0xA5, 0x6E, 0xF7}, {0x0F, 0x6E, 0xF7}, {0xE0, 0x4E, 0xFF},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        sms_out(&m, 0x3F, cases[i].control, i + 1);
+        CHECK_EQ(sms_in(&m, 0xDC, i + 1), cases[i].dc);
+        CHECK_EQ(sms_in(&m, 0xDD, i + 1), cases[i].dd);
+    }
+}
+
 TEST(machine_sega_mapper_switches_the_three_slots_but_not_the_first_kilobyte)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x40000);

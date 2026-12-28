@@ -27,6 +27,7 @@
  */
 #define RL_SMS_CART_STORAGE
 #include "sms.h"
+#include "../genesis/mdpad.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -237,6 +238,7 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
 {
     memset(m, 0, sizeof *m);
     m->system = cfg->system;
+    m->genesis_slot = cfg->system == SMS_SYSTEM_MS && cfg->genesis_slot;
     m->region = cfg->region;
     m->mapper = cfg->mapper;
     uint32_t size = 1;
@@ -585,6 +587,19 @@ static uint8_t pad_port1(sms *m)
     return (uint8_t)(d | 0x40u);
 }
 
+static uint8_t genesis_pad(sms *m, unsigned port)
+{
+    sms_pad *p = port ? &m->pad2 : &m->pad;
+    const uint32_t b = port ? m->buttons >> 8 : (m->buttons & 0x3Fu) | ((m->buttons >> 10) & 0xC0u);
+    pad_latch(p, b);
+    const uint8_t dirs = (uint8_t)(p->up | p->down << 1 | p->left << 2 | p->right << 3);
+    const uint16_t buttons = (uint16_t)((b & SMS_BUTTON_1 ? MD_PAD_B : 0u) |
+                                        (b & SMS_BUTTON_2 ? MD_PAD_C : 0u) |
+                                        (b & 0x40u ? MD_PAD_A : 0u) |
+                                        (b & 0x80u ? MD_PAD_START : 0u));
+    return md_pad3_data(m->th_level[port], buttons, dirs) | (uint8_t)(m->th_level[port] << 6);
+}
+
 static uint8_t gg_line(const sms *m, unsigned bit)
 {
     return (m->gg_direction >> bit) & 1u ? 1u : (m->gg_parallel >> bit) & 1u;
@@ -803,7 +818,8 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
     }
     if (!is_gg(m)) {
         sms_catch_up(m, now);
-        uint8_t p1 = pad_port1(m), p2 = 0x7F;
+        const uint8_t p1 = m->genesis_slot ? genesis_pad(m, 0) : pad_port1(m);
+        const uint8_t p2 = m->genesis_slot ? genesis_pad(m, 1) : 0x7F;
         if ((p & 0xC1u) == 0xC0) {
             data = (uint8_t)((p1 & 0x3Fu) | (p2 & 3u) << 6);
             if (!m->tr_dir[0])
@@ -902,6 +918,10 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
             m->th_level[0] = (data >> 5) & 1u;
             m->tr_level[1] = (data >> 6) & 1u;
             m->th_level[1] = (data >> 7) & 1u;
+        }
+        if (m->genesis_slot) {
+            m->th_level[0] |= m->th_dir[0];
+            m->th_level[1] |= m->th_dir[1];
         }
         if ((!th1 && m->th_level[0]) || (!th2 && m->th_level[1])) {
             sms_catch_up(m, now);

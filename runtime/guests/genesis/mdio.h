@@ -14,28 +14,11 @@
 #ifndef RELIFT_GENESIS_MDIO_H
 #define RELIFT_GENESIS_MDIO_H
 
+#include "mdpad.h"
 #include "mdserial.h"
 
 #include <stdbool.h>
 #include <stdint.h>
-
-/** @brief Button bits of md_io_set_buttons, set while held. */
-enum {
-    MD_PAD_UP = 1u << 0,
-    MD_PAD_DOWN = 1u << 1,
-    MD_PAD_LEFT = 1u << 2,
-    MD_PAD_RIGHT = 1u << 3,
-    MD_PAD_A = 1u << 4,
-    MD_PAD_B = 1u << 5,
-    MD_PAD_C = 1u << 6,
-    MD_PAD_START = 1u << 7,
-    MD_PAD_X = 1u << 8,
-    MD_PAD_Y = 1u << 9,
-    MD_PAD_Z = 1u << 10,
-    MD_PAD_MODE = 1u << 11,
-    MD_PAD_L = 1u << 12,
-    MD_PAD_R = 1u << 13,
-};
 
 /** @brief What a port has plugged in. */
 typedef enum md_io_device {

@@ -198,6 +198,7 @@ typedef struct sms {
     sms_system system;
     sms_region region;
     sms_mapper mapper;
+    bool genesis_slot;
 
     /** @brief The ROM, padded to a power of two the way ares mirrors it. */
     uint8_t *rom;
@@ -301,6 +302,7 @@ typedef struct sms_config {
     size_t bios_len;
     /** @brief The MSX1's settings; unused on other systems. */
     sms_msx_config msx;
+    bool genesis_slot;
 } sms_config;
 
 /** @brief Powers the machine on with the ROM rom (copied, mirrored to a power of two). Returns 0, or -1 when out of memory. */

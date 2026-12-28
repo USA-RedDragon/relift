@@ -190,6 +190,7 @@ typedef struct pad {
     bool resolved;
     const char *start;
     sms_system system;
+    bool genesis_slot;
     rl_control_ref key[SMS_MSX_KEY_COUNT];
     bool keys_resolved;
 } pad;
@@ -200,8 +201,12 @@ static uint32_t read_pad(void *user)
     if (!p->resolved) {
         p->resolved = true;
         for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++) {
-            const char *n = sms_pad_control(p->system, p->start, i);
-            p->ref[i] = n ? rl_ports_find(sms_pad_port(p->system, i), n) : RL_PORT_NONE;
+            if (p->genesis_slot) {
+                p->ref[i] = sms_genesis_slot_pad_ref(i);
+            } else {
+                const char *n = sms_pad_control(p->system, p->start, i);
+                p->ref[i] = n ? rl_ports_find(sms_pad_port(p->system, i), n) : RL_PORT_NONE;
+            }
         }
     }
     uint32_t mask = 0;
@@ -868,9 +873,14 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     }
     static pad P;
     bool gg = p->system == SMS_SYSTEM_GG;
-    P.start = gg ? "start" : "pause";
-    P.system = p->system;
-    sms_declare_controls(p->system);
+    P = (pad){.start = gg ? "start" : "pause", .system = p->system,
+              .genesis_slot = p->system == SMS_SYSTEM_MS && p->genesis_slot};
+    if (P.genesis_slot) {
+        sms_genesis_slot_declare_controls();
+        rl_menu_full_keyboard(false);
+    } else {
+        sms_declare_controls(p->system);
+    }
     if (H.input_count) {
         rl_sms_input(read_script, &H);
         rl_sms_keys(H.msx ? read_script_keys : NULL, &H);

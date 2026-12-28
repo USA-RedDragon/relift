@@ -9,6 +9,7 @@
 
 #include <relift/abi_core.h>
 #include <relift/mods.h>
+#include <relift/ports.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -78,6 +79,7 @@ typedef struct rl_sms_program {
     uint32_t cart_count;
     /** @brief The wait T-states per M1 cycle the code was lifted with (MSX1: 1 like the hardware, 0 like ares). */
     uint8_t m1_extra;
+    bool genesis_slot;
 } rl_sms_program;
 
 /** @brief Counters of a run. */
@@ -132,6 +134,8 @@ const char *sms_pad_port(sms_system system, unsigned bit);
  * its full keyboard (rl_menu_full_keyboard), so that its F1 to F5, Insert and Esc are the game's.
  */
 void sms_declare_controls(sms_system system);
+void sms_genesis_slot_declare_controls(void);
+rl_control_ref sms_genesis_slot_pad_ref(unsigned bit);
 /** @brief The counters of the current or last run. */
 RL_RUNTIME_API const rl_sms_stats *rl_sms_stats_get(void);
 

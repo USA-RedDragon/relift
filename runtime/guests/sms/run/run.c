@@ -868,8 +868,8 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
     G.trace = g_trace;
     G.trace_left = g_trace_count;
     G.ram_log = g_ram_log;
-    sms_config cfg = {
-        .system = p->system, .region = p->region, .mapper = p->mapper, .bios = p->bios, .bios_len = p->bios_len};
+    sms_config cfg = {.system = p->system, .region = p->region, .mapper = p->mapper, .bios = p->bios,
+                      .bios_len = p->bios_len, .genesis_slot = p->genesis_slot};
     cfg.msx.no_m1_wait = p->system == SMS_SYSTEM_MSX1 && !p->m1_extra;
     G.m1 = p->system == SMS_SYSTEM_MSX1 ? p->m1_extra : 0;
     if (sms_init(&G.m, &cfg, p->rom, p->rom_len) != 0)

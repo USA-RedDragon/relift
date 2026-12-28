@@ -119,13 +119,14 @@ static void poll(md_io_port *p)
 
 static uint8_t pad_data(bool th, unsigned c, uint16_t b, uint8_t directions)
 {
+    if (c == 0)
+        return md_pad3_data(th, b, directions);
     uint8_t d = 0;
     if (!th) {
-        if (c == 0 || c == 1 || c == 4)
+        if (c == 1 || c == 4)
             d = (uint8_t)((directions & 3u) | 3u << 2);
         else if (c == 2)
             d = 0x0F;
-        d |= (uint8_t)(((b & MD_PAD_A) ? 1u : 0u) << 4 | ((b & MD_PAD_START) ? 1u : 0u) << 5);
     } else {
         if (c == 3) {
             d = (uint8_t)(((b & MD_PAD_Z) ? 1u : 0u) | ((b & MD_PAD_Y) ? 1u : 0u) << 1 | ((b & MD_PAD_X) ? 1u : 0u) << 2 |
@@ -133,9 +134,8 @@ static uint8_t pad_data(bool th, unsigned c, uint16_t b, uint8_t directions)
         } else {
             d = directions;
         }
-        d |= (uint8_t)(((b & MD_PAD_B) ? 1u : 0u) << 4 | ((b & MD_PAD_C) ? 1u : 0u) << 5);
     }
-    return (uint8_t)(~d & 0x3Fu);
+    return (uint8_t)(~(d | md_pad_button_lines(th, b)) & 0x3Fu);
 }
 
 static void pad_write(md_io *io, md_io_port *p, uint64_t now, uint8_t lines)

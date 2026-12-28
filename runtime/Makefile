@@ -425,7 +425,7 @@ GC_SRCS := $(wildcard guests/gc/*.c)
 GC_HDRS := $(CORE_HDRS) $(wildcard guests/gc/*.h ../gpus/flipperc/include/*.h)
 GCR_SRCS := $(wildcard guests/gc/run/*.c)
 GCR_HDRS = $(PPC_HDRS) $(GC_HDRS) $(wildcard guests/gc/run/*.h guests/gc/run/include/relift/gc/*.h)
-SMS_HDRS := $(CORE_HDRS) $(wildcard guests/sms/*.h)
+SMS_HDRS := $(CORE_HDRS) $(wildcard guests/sms/*.h) guests/genesis/mdpad.h
 SMSR_INC := $(Z80_INC) -Iguests/sms -Ithird_party/emu2149 -Iguests/sms/run -Iguests/sms/run/include
 SMSR_SRCS := $(wildcard guests/sms/run/*.c)
 SMSR_HDRS := $(Z80_HDRS) $(SMS_HDRS) $(wildcard guests/sms/run/*.h guests/sms/run/include/relift/sms/*.h)
@@ -689,7 +689,7 @@ GCR_OBJS := $(call obj,$(GCR_SRCS))
 GCR_TEST_OBJS := $(call obj,$(GCR_TEST_SRCS))
 SMS_TEST_OBJS := $(call obj,$(SMS_TEST_SRCS))
 SMS_TOOL_OBJS := $(call obj,$(SMS_TOOL_SRCS))
-SMSR_OBJS := $(call obj,$(SMSR_SRCS))
+SMSR_OBJS := $(call obj,$(SMSR_SRCS) guests/genesis/run/ports_gen.c)
 N64_OBJS := $(call obj,$(N64_SRCS))
 N64_TEST_OBJS := $(call obj,$(N64_TEST_SRCS))
 WIIU_OBJS := $(call obj,$(WIIU_SRCS))
@@ -1709,7 +1709,7 @@ $(SMS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SMSR_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SMSR_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
-$(SMSR_OBJS): $(BUILD)/obj/%.o: %.c $(SMSR_HDRS)
+$(call obj,$(SMSR_SRCS)): $(BUILD)/obj/%.o: %.c $(SMSR_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SMSR_INC) $(CFLAGS) -c $< -o $@
 
