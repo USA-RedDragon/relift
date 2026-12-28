@@ -16,6 +16,40 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_wave64_graphics_compare_selects_only_the_current_lane() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    for stage in [Stage::Vertex, Stage::Pixel] {
+        let vertex = stage == Stage::Vertex;
+        let code = prog(&[
+            vop1(1, 3, if vertex { v(0) } else { 129 }),
+            vopc(194, 129, 3),
+            vop2(1, 4, 128, 243),
+            exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [4; 4]),
+        ]);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let mut o = Options::graphics(stage, 0, 0);
+        o.wave64 = true;
+        let spv = Isa::Ps5.lower(&p, &o).expect("lane-local wave64 shader");
+        spirv_val(&spv);
+        for id in [0, 1] {
+            let inv = Invocation {
+                abi: abi(&[], 0),
+                mem: vec![0; 4],
+                inputs: if vertex {
+                    vec![(builtin(1, 42), vec![id]), (builtin(1, 43), vec![0])]
+                } else {
+                    vec![]
+                },
+                outputs: vec![(if vertex { builtin(3, 0) } else { out_loc(0) }, 4)],
+            };
+            let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(out.outputs[0], [if !vertex || id == 1 { ONE } else { 0 }; 4]);
+        }
+    }
+}
+
+#[test]
 fn ps5_false_float_masks_lower_in_wave_compute() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ps5_live_v1};
 
