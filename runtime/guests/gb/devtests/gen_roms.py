@@ -732,7 +732,28 @@ def speed_switch_key1(cgb):
     return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def oam_dma_double_speed():
+    """CGB/AGB hardware capture: AntonioND gbc-hw-tests 631e600, dma_timing_dblspeed."""
+    setup = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    setup += write(0xFF00, 0x30) + write(0xFFFF, 0) + write(0xFF4D, 1) + bytes([0x10, 0])
+    setup += load(0xFF4D) + check(0xFE)
+    setup += copy(0x1800, 0xC000, 160) + write(0xC100, 0xDB)
+    main = bytearray(setup)
+    failures = []
+    ruler = bytes.fromhex("97 98 99 9a 9b 9c 9d 9e 9f db db db db db db db db db db db")
+    for phase, expected in enumerate(ruler):
+        fail = 0x1900 + phase * 8
+        main += write(0xFF46, 0xC0) + bytes([0x3E, 37, 0x3D, 0x20, 0xFD]) + bytes(phase)
+        main += load(0xC100) + bytes(40)
+        main += bytes([0xFE, expected, 0xC2, fail & 255, fail >> 8])
+        failures.append((fail, bytes([0x47, 0x0E, expected, 0x16, phase, 0x40, 0x18, 0xFE])))
+    main += bytes([0x21, 0, 0xFE, 0x11, 0, 0x18, 0x06, 160])
+    main += bytes([0x1A, 0xBE, 0xC2, FAIL_AT & 255, FAIL_AT >> 8, 0x13, 0x23, 0x05, 0x20, 0xF6])
+    return cartridge([(0x150, main + PASS), (0x1800, bytes(range(160))), *failures, (FAIL_AT, FAIL)], cgb=True)
+
+
 ROMS = {
+    "oam-dma-double-speed.gbc": oam_dma_double_speed,
     "wram-echo.gb": lambda: wram_echo(False),
     "wram-echo.gbc": lambda: wram_echo(True),
     "hdma-countdown-ss.gbc": lambda: hdma_countdown(False),

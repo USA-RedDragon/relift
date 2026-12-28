@@ -1499,3 +1499,25 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 timeout_cycles = 842688
+
+[[case]]
+id = "hw-oam-dma-exact-ds-cgbe"
+rom = "oam-dma-double-speed.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-oam-dma-exact-ds-agb"
+rom = "oam-dma-double-speed.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
