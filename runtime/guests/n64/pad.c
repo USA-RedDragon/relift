@@ -226,6 +226,7 @@ static float train_input(const rl_input_snapshot *snapshot, const char *id)
     return rl_ports_eval(rl_ports_find("n64_train", id), snapshot);
 }
 
+/** @brief Map the middle quarter between virtual brake detents to the measured 0x0F packet code. */
 static void sample_train(n64_pad *pad, const rl_input_snapshot *snapshot)
 {
     static const uint16_t power_code[] = {0x2800, 0x2100, 0x2000, 0x0900, 0x0800, 0x0100};
@@ -235,7 +236,10 @@ static void sample_train(n64_pad *pad, const rl_input_snapshot *snapshot)
     } buttons[] = {{"a", 0x4000}, {"b", 0x8000}, {"c", 0x20}, {"start", 0x1000}, {"select", 0x10}};
     float power = train_input(snapshot, "power"), brake = train_input(snapshot, "brake");
     unsigned p = power <= 0 ? 0 : power >= 1 ? 5 : (unsigned)(power * 5 + 0.5f);
-    unsigned b = brake <= 0 ? 0 : brake >= 1 ? 14 : (unsigned)(brake * 14 + 0.5f);
+    float brake_position = brake <= 0 ? 0 : brake >= 1 ? 14 : brake * 14;
+    unsigned detent = (unsigned)(brake_position + 0.5f);
+    float off_detent = brake_position - (float)detent;
+    unsigned b = off_detent < -0.375f || off_detent > 0.375f ? 0x0Fu : detent;
     pad->buttons = power_code[p] | (uint16_t)b;
     for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; ++i)
         if (train_input(snapshot, buttons[i].id) >= 0.5f)

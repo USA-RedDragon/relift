@@ -239,6 +239,15 @@ TEST(n64_train_controller_encodes_levers_and_buttons_without_stick_data)
     mouse_joybus(m, 1, 4, b);
     const uint8_t neutral[] = {0x28, 0, 0, 0};
     CHECK(!memcmp(b + 3, neutral, sizeof neutral));
+    static const uint8_t brake_trigger[] = {109, 118, 128, 118, 109};
+    static const uint8_t brake_reply[] = {6, 0x0F, 7, 0x0F, 6};
+    for (unsigned i = 0; i < sizeof brake_trigger; ++i) {
+        snapshot.pads[0].rt = brake_trigger[i];
+        mouse_joybus(m, 1, 4, b);
+        CHECK_EQ(b[3], 0x28u);
+        CHECK_EQ(b[4], brake_reply[i]);
+        CHECK_EQ(b[5] | b[6], 0u);
+    }
     snapshot.pads[0].lt = 153;
     snapshot.pads[0].rt = 109;
     snapshot.pads[0].buttons = (1u << RL_BTN_SOUTH) | (1u << RL_BTN_START) | (1u << RL_BTN_BACK);

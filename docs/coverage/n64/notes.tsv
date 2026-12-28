@@ -31,7 +31,7 @@ modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pul
 modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC1M, MBC2, MBC3 with clock and MBC5 work through SI with isolated battery saves. Native MBC6 and HuC1 use the shared Game Boy cartridge, with tested ROM/SRAM banking. Flash persistence, an infrared peer, and physical reset timing are unverified
 modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
 modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys and the Asterisk, Zenkaku/Hankaku, Kana Lock and Bar keys to the Randnet matrix; other ports and physical LED output are not modeled
-modes	partial	pif.pad.train	Native port 1 reports train buttons and settled lever positions; transient lever states and physical packet timing are not modeled
+modes	partial	pif.pad.train	Native input tests cover settled and inter-detent brake replies; physical contact timing, debounce and Joybus latency remain unverified
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
 modes	partial	save.flashram-id	PI DMA tests cover selectable ID words, burst patterns, and Matsushita address-bit-17 open bus until a new command; physical PI timing and additional silicon revisions are unverified
