@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Survey {
     lowered: BTreeMap<String, BTreeSet<String>>,
+    forms: BTreeSet<(&'static str, u16)>,
     refused: BTreeSet<String>,
     ids: BTreeSet<String>,
     lane_bound: BTreeSet<String>,
@@ -59,12 +60,15 @@ fn survey() -> Survey {
     let text = std::fs::read_to_string(path).expect("known answers");
     let mut s = Survey {
         lowered: BTreeMap::new(),
+        forms: BTreeSet::new(),
         refused: BTreeSet::new(),
         ids: BTreeSet::new(),
         lane_bound: BTreeSet::new(),
     };
     let extra = [
         "3e020702",
+        "3e1406ea 05397702",
+        "3e1606fa ff041b02",
         "3e0c06ff 40400000",
         "d51f0007 000206ff 40400000",
         "d5410008 041206ff 40400000",
@@ -107,6 +111,7 @@ fn survey() -> Survey {
                     .entry(inst.encoding().name.to_string())
                     .or_default()
                     .insert(name);
+                s.forms.insert((inst.encoding().name, inst.op().opcode));
                 let id = spec_id(&inst);
                 if lane_bound(&inst) {
                     s.lane_bound.insert(id.clone());
@@ -175,35 +180,47 @@ fn row(path: &str, head: &str, ids: &BTreeSet<String>, tail: &str) {
 /// Require an accepted vector for each encoding, not each modifier
 /// combination. AMD RDNA 1.0 ISA §6.2.5 Table 21 excludes OPSEL on
 /// the 32-bit arithmetic and compare literals in the survey; the plain
-/// literal encoding must still decode and lower.
+/// literal encoding must still decode and lower. Also pin compute DPP
+/// forms before graphics lane ordering makes their rows whole.
 #[test]
 fn whole_rows_lower_every_declared_encoding() {
     let s = survey();
     let path = format!("{}/../../{NOTES}", env!("CARGO_MANIFEST_DIR"));
     let notes = std::fs::read_to_string(path).expect(NOTES);
-    let partial: BTreeSet<_> = notes
+    let path = format!("{}/../../{MARKS}", env!("CARGO_MANIFEST_DIR"));
+    let marks = std::fs::read_to_string(path).expect(MARKS);
+    let mut required: BTreeSet<_> = marks
         .lines()
-        .filter_map(|line| line.strip_prefix(NOTE_ROW))
-        .filter_map(|line| line.split_once('\t'))
-        .flat_map(|(ids, _)| ids.split_whitespace())
+        .filter_map(|line| line.strip_prefix(MARK_ROW))
+        .flat_map(str::split_whitespace)
         .collect();
+    for line in notes.lines().filter_map(|line| line.strip_prefix(NOTE_ROW)) {
+        let (ids, _) = line.split_once('\t').unwrap();
+        for id in ids.split_whitespace() {
+            required.remove(id);
+        }
+    }
+    assert!(!required.is_empty());
     let table = Isa::Ps5.table();
+    let mut declared = BTreeSet::new();
     let mut missing = Vec::new();
     for enc in table.encodings {
         for &(opcode, index) in enc.ops {
             let id = row_id(enc.name, opcode);
-            if !s.ids.contains(&id) || partial.contains(id.as_str()) {
+            let name = table.ops[usize::from(index)].name;
+            let compute_form =
+                enc.name.contains("DPP") && s.ids.contains(&id) && !s.lane_bound.contains(&id);
+            if !required.contains(id.as_str()) && !compute_form {
                 continue;
             }
-            let name = table.ops[usize::from(index)].name;
-            if !s
-                .lowered
-                .get(enc.name)
-                .is_some_and(|ops| ops.contains(name))
-            {
+            if !s.forms.contains(&(enc.name, opcode)) {
                 missing.push(format!("{id} {name} {}", enc.name));
             }
+            declared.insert(id);
         }
+    }
+    for id in required {
+        assert!(declared.contains(id), "no declared encoding for {id}");
     }
     assert!(missing.is_empty(), "missing forms: {missing:#?}");
 }
