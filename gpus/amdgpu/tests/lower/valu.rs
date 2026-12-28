@@ -704,6 +704,34 @@ fn half_integer_arithmetic() {
 }
 
 #[test]
+fn half_reverse_shifts() {
+    let mut w = Wave::new();
+    w.v[2] = std::array::from_fn(|l| 0xabcd0000 | l as u32);
+    w.v[3] = rot(&I, 5);
+    let mut refused = Vec::new();
+    for op in [775, 776, 788] {
+        let code = prog(&[vop3(op, 3, [v(2), v(3), 0])]);
+        if let Err(e) = lower_with(&code, &options()) {
+            refused.push(e);
+            continue;
+        }
+        let out = run(&code, &w);
+        for l in 0..32 {
+            let b = w.v[3][l] as u16;
+            let shift = w.v[2][l];
+            let low = match op {
+                775 => b.wrapping_shr(shift),
+                776 => (b as i16).wrapping_shr(shift) as u16,
+                _ => b.wrapping_shl(shift),
+            };
+            let want = w.v[3][l] & 0xffff0000 | u32::from(low);
+            assert_eq!(out.v[3][l], want, "opcode {op} lane {l}");
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
 fn half_integer_ternary() {
     let mut w = Wave::new();
     w.v[2] = I;

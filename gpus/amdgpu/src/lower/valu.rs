@@ -1145,6 +1145,9 @@ impl Tx {
                     | "V_SUB_NC_U16"
                     | "V_SUB_NC_I16"
                     | "V_MUL_LO_U16"
+                    | "V_LSHLREV_B16"
+                    | "V_LSHRREV_B16"
+                    | "V_ASHRREV_I16"
                     | "V_MAX_U16"
                     | "V_MAX_I16"
                     | "V_MIN_U16"
@@ -1413,6 +1416,15 @@ impl Tx {
                     let value = match name {
                         "V_SUB_NC_U16" | "V_SUB_NC_I16" => t.op(op::I_SUB, a, b),
                         "V_MUL_LO_U16" => t.op(op::I_MUL, a, b),
+                        "V_LSHLREV_B16" | "V_LSHRREV_B16" | "V_ASHRREV_I16" => {
+                            let shift = t.opk(op::BITWISE_AND, a, 15);
+                            let opcode = match name {
+                                "V_LSHLREV_B16" => op::SHIFT_LEFT_LOGICAL,
+                                "V_LSHRREV_B16" => op::SHIFT_RIGHT_LOGICAL,
+                                _ => op::SHIFT_RIGHT_ARITHMETIC,
+                            };
+                            t.op(opcode, b, shift)
+                        }
                         "V_MAX_U16" => t.ext(t.u32t, glsl::U_MAX, &[a, b]),
                         "V_MAX_I16" => t.ext(t.u32t, glsl::S_MAX, &[a, b]),
                         "V_MIN_U16" => t.ext(t.u32t, glsl::U_MIN, &[a, b]),
