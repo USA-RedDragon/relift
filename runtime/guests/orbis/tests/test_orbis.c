@@ -2442,6 +2442,35 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { MISS_ENTRY = CODE + 0x780, MISS_SITE = MISS_ENTRY + 0x12, MISS_TARGET = CODE + 0x777 };
+enum { MISS_JUMP, MISS_CALL, MISS_RET, MISS_TAIL_IMPORT, MISS_BAD_SP, MISS_HOST_RET };
+
+static uint64_t miss_transfer_fn(rl_ctx *c, uint8_t *mem)
+{
+    switch (rl_ld8(mem, DATA + 0x48)) {
+    case MISS_TAIL_IMPORT:
+        c->r[RL_X64_RDI] = 57;
+        RL_JUMP(rl_ld64(mem, SLOT_EXIT), MISS_SITE);
+    case MISS_CALL:
+        push64(c, mem, MISS_SITE + 2);
+        RL_CALL(MISS_TARGET, MISS_SITE);
+    case MISS_RET:
+        push64(c, mem, CODE + 0x384);
+        push64(c, mem, MISS_TARGET);
+        RL_JUMP(pop64(c, mem), MISS_SITE);
+    case MISS_HOST_RET:
+        push64(c, mem, CODE + 0x384);
+        c->pend.pc = MISS_SITE;
+        return MISS_TARGET;
+    case MISS_BAD_SP:
+        c->r[RL_X64_RSP] = UINT64_MAX;
+        RL_JUMP(MISS_TARGET, MISS_SITE);
+    default:
+        push64(c, mem, CODE + 0x384);
+        RL_JUMP(MISS_TARGET, MISS_SITE);
+    }
+}
+
 static const rl_fn_entry g_fns[] = {
     { DTOR_ENTRY, 0x18, 0, dtor_register_probe },
     { DTOR_WORKER, 8, 0, dtor_worker_probe }, { DTOR_CALLBACK, 8, 0, dtor_callback_probe },
@@ -2465,6 +2494,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
+    { MISS_ENTRY, 0x20, 0, miss_transfer_fn },
     { CODE + 0x810, 0x20, 0, download_mkdir_entry },
     { CODE + 0x880, 0x10, 0, data_guard_entry_fn },
     { CODE + 0x8b0, 0x10, 0, data_guard_companion_fn },
@@ -6189,7 +6219,63 @@ TEST(orbis_report_unconfigured_user_profile_stops_are_private)
     check_selected_import_reports("sceUserServiceGetGamePresets");
 }
 
-TEST(orbis_a_computed_call_to_an_unlifted_target_stops_naming_both_addresses)
+static void miss_transfer(unsigned mode, const char *summary, int expected)
+{
+    bool matched = true;
+    for (unsigned ps5 = 0; ps5 < 2; ps5++) {
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        g_data[0x48] = (uint8_t)mode;
+        rl_orbis_import imp = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+        rl_orbis_program p = make_program(segs, &imp, 1, NULL, 0);
+        p.entry = MISS_ENTRY;
+        p.gfx10 = ps5 != 0;
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "orbis-miss-XXXXXX"));
+        run_args args = { &p, dir.path };
+        char out[16384];
+        int status = in_child(run_it, &args, out, sizeof out);
+        bool stopped = strstr(out, "orbis-unlifted") != NULL;
+        if (status != expected || stopped != (summary != NULL) || (summary && !strstr(out, summary))) {
+            fprintf(stderr, "PS%u miss mode %u: status %d, expected %d and %s\n%s", ps5 ? 5 : 4, mode, status,
+                    expected, summary ? summary : "no stop", out);
+            matched = false;
+        }
+    }
+    CHECK(matched);
+}
+
+TEST(orbis_miss_transfer_computed_jump)
+{
+    miss_transfer(MISS_JUMP, "computed jump from 0x400792 to 0x400777", 70);
+}
+
+TEST(orbis_miss_transfer_computed_call)
+{
+    miss_transfer(MISS_CALL, "computed call from 0x400792 to 0x400777", 70);
+}
+
+TEST(orbis_miss_transfer_trampoline_return)
+{
+    miss_transfer(MISS_RET, "computed jump from 0x400792 to 0x400777", 70);
+}
+
+TEST(orbis_miss_transfer_host_return)
+{
+    miss_transfer(MISS_HOST_RET, "transfer to 0x400777 (site unknown)", 70);
+}
+
+TEST(orbis_miss_transfer_unreadable_stack)
+{
+    miss_transfer(MISS_BAD_SP, "computed jump from 0x400792 to 0x400777", 70);
+}
+
+TEST(orbis_miss_transfer_tail_import)
+{
+    miss_transfer(MISS_TAIL_IMPORT, NULL, 57);
+}
+
+TEST(orbis_a_host_call_to_an_unlifted_target_has_no_guest_site)
 {
     rl_orbis_segment segs[2];
     fill_segments(segs);
@@ -6205,8 +6291,7 @@ TEST(orbis_a_computed_call_to_an_unlifted_target_stops_naming_both_addresses)
     int st = in_child(run_it, &a, out, sizeof out);
     CHECK(st != 0 && st < 1000);
     CHECK(strstr(out, "orbis-unlifted") != NULL);
-    CHECK(strstr(out, "0x400777") != NULL);
-    CHECK(strstr(out, "0x400210") != NULL);
+    CHECK(strstr(out, "transfer to 0x400777 (site unknown)") != NULL);
 }
 
 TEST(orbis_a_computed_call_to_a_lifted_entry_binds_through_the_table)

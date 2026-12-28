@@ -843,12 +843,20 @@ rl_fn rl_orbis_miss(rl_ctx *c, uint64_t target)
     rl_fn f = rl_dispatch_find(target);
     if (f)
         return f;
-    uint64_t sp = c->r[RL_X64_RSP];
-    uint64_t site = rl_orbis_ld64(sp);
     char where[64] = "";
     rl_report_place(target, where, sizeof where);
-    rl_stop("orbis-unlifted", "computed call from %#" PRIx64 " to %#" PRIx64 " (%s): the target is not a lifted function entry", site, target,
-            where[0] ? where : "not in any module");
+    const char *destination = where[0] ? where : "not in any module";
+    const uint64_t site = c->pend.kind == RL_PEND_NONE ? c->pend.pc : RL_SITE_NONE;
+    if (site != RL_SITE_NONE) {
+        char origin[64] = "";
+        rl_report_place(site, origin, sizeof origin);
+        rl_stop("orbis-unlifted", "computed %s from 0x%" PRIx64 " to 0x%" PRIx64
+                " (%s): the target is not a lifted function entry%s%s",
+                c->pend.code == RL_CALL_MARK ? "call" : "jump", site, target, destination,
+                origin[0] ? "; transfer site" : "", origin);
+    }
+    rl_stop("orbis-unlifted", "transfer to 0x%" PRIx64 " (site unknown) (%s): the target is not a lifted function entry",
+            target, destination);
 }
 
 uint64_t rl_orbis_call_guest(rl_ctx *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2)

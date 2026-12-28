@@ -203,9 +203,17 @@ rl_u128 rl_x64_desc(unsigned which) { return g_desc ? g_desc(which) : 0; }
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
-    rl_fn h = g_miss ? g_miss(c, c->pc) : NULL;
-    if (h)
-        RL_MUSTTAIL return h(c, mem);
+    if (g_miss) {
+        const uint64_t saved_pc = c->pend.pc;
+        const bool idle = c->pend.kind == RL_PEND_NONE;
+        if (idle)
+            c->pend.pc = RL_SITE_NONE;
+        rl_fn h = g_miss(c, c->pc);
+        if (idle && c->pend.kind == RL_PEND_NONE)
+            c->pend.pc = saved_pc;
+        if (h)
+            RL_MUSTTAIL return h(c, mem);
+    }
     rl_miss_info m = rl_core_miss_classify(c, c->pc, RL_HOST_RETURN_ADDRESS());
     rl_fn f = rl_core_miss_load(c, &m, c->mxcsr);
     if (f)
@@ -216,10 +224,12 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
 {
     const uint32_t call = c->pend.code == RL_CALL_MARK;
-    c->pend.code = 0;
-    if (c->entry_set && c->pc == c->entry_ra)
+    if (c->entry_set && c->pc == c->entry_ra) {
+        c->pend.code = 0;
         return c->pc;
+    }
     rl_fn h = g_miss ? g_miss(c, c->pc) : NULL;
+    c->pend.code = 0;
     if (h) {
         c->pend.pc = 0;
         RL_MUSTTAIL return h(c, mem);
