@@ -60,6 +60,84 @@ static inline uint64_t mips_signal_set(uint64_t input, bool to_guest)
     return output;
 }
 
+static inline void mips_store_word(uint8_t *out, unsigned offset, uint64_t value)
+{
+    if (lx_arch_word == 4)
+        rl_st32(out, offset, lx_g32((uint32_t)value));
+    else
+        rl_st64(out, offset, lx_g64(value));
+}
+
+static inline uint64_t mips_load_mask(const uint8_t *in)
+{
+    uint64_t mask = lx_arch_word == 4 ? lx_g32(rl_ld32(in, 0)) | ((uint64_t)lx_g32(rl_ld32(in, 4)) << 32)
+                                      : lx_g64(rl_ld64(in, 0));
+    return mips_signal_set(mask, false);
+}
+
+static inline void mips_store_mask(uint8_t *out, uint64_t mask)
+{
+    uint64_t guest = mips_signal_set(mask, true);
+    mips_store_word(out, 0, guest);
+    if (lx_arch_word == 4)
+        mips_store_word(out, 4, guest >> 32);
+}
+
+static inline int64_t mips_action(rl_ctx *c, uint32_t guest, uint64_t in, uint64_t out, uint64_t bytes)
+{
+    if (bytes != 16)
+        return -L_EINVAL;
+    enum { MIPS_SA_SIGINFO = 8, MIPS_SA_NOCLDWAIT = 0x10000 };
+    const unsigned word = lx_arch_word;
+    uint8_t buf[32];
+    if (in && !lx_get(buf, in, 2 * word + 16))
+        return -L_EFAULT;
+    if (!guest || guest > 128)
+        return -L_EINVAL;
+    int sig = mips_signal_number(guest);
+    if (sig < 0) {
+        rl_guest_stop_at(c, "MIPS rt_sigaction", c->pc - 4, "unsupported MIPS signal %u", guest);
+        return LX_PENDING;
+    }
+    lx_sigaction next = {0}, old;
+    if (in) {
+        uint32_t flags = lx_g32(rl_ld32(buf, 0));
+        const uint32_t unsupported = L_SA_NOCLDSTOP | MIPS_SA_NOCLDWAIT | L_SA_EXPOSE_TAGBITS |
+                                     L_SA_RESTART | L_SA_NODEFER | L_SA_RESETHAND;
+        if ((flags & unsupported) || rl_ld64(buf, 2 * word + 8)) {
+            rl_guest_stop_at(c, "MIPS rt_sigaction", c->pc - 4, "unsupported MIPS flags or signal mask");
+            return LX_PENDING;
+        }
+        next.handler = word == 4 ? lx_g32(rl_ld32(buf, 4)) : lx_g64(rl_ld64(buf, 8));
+        next.flags = (flags & L_SA_ONSTACK) | ((flags & MIPS_SA_SIGINFO) ? L_SA_SIGINFO : 0);
+        next.mask = mips_load_mask(buf + 2 * word);
+    }
+    int64_t rc = lx_sigaction_swap(sig, in ? &next : NULL, out ? &old : NULL);
+    if (rc || !out)
+        return rc;
+    memset(buf, 0, sizeof buf);
+    uint32_t flags = (old.flags & L_SA_ONSTACK) | ((old.flags & L_SA_SIGINFO) ? MIPS_SA_SIGINFO : 0);
+    rl_st32(buf, 0, lx_g32(flags));
+    mips_store_word(buf, word, old.handler);
+    mips_store_mask(buf + 2 * word, old.mask);
+    return lx_put(out, buf, 2 * word + 16) ? 0 : -L_EFAULT;
+}
+
+static inline void mips_frame_info(uint8_t *info, uint8_t *uc, uint8_t *mask, int sig,
+                                   const lx_pending_sig *p, uint64_t resume)
+{
+    lx_pending_siginfo(p, mips_wait_signal(sig), info);
+    uint32_t error = rl_ld32(info, 4);
+    rl_st32(info, 4, rl_ld32(info, 8));
+    rl_st32(info, 8, error);
+    if (sig == L_SIGFPE && p->code > 0)
+        mips_store_word(info, lx_arch_word == 4 ? 12 : 16, resume);
+    mips_store_word(uc, 2 * lx_arch_word, lx_cur()->altstack_sp);
+    mips_store_word(uc, 3 * lx_arch_word, lx_cur()->altstack_size);
+    rl_st32(uc, 4 * lx_arch_word, lx_g32(lx_cur()->altstack_size ? 0 : L_SS_DISABLE));
+    mips_store_mask(mask, lx_cur()->blocked);
+}
+
 static inline int64_t mips_signal_mask(rl_ctx *c, bool pending, const uint64_t args[6])
 {
     if (args[pending ? 1 : 3] != 16)

@@ -753,6 +753,18 @@ mod file_threads {
     }
 }
 
+mod handlers {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_handlers.S"), b"H", 62);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_handlers.S"), b"H", 62);
+    }
+}
+
 mod file_fcntl {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(

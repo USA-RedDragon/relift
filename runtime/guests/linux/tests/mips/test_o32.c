@@ -252,6 +252,55 @@ TEST(mips_o32_fstat64_writes_the_guest_layout)
     CHECK_EQ(hio_close(pipefd[1]), 0);
 }
 
+TEST(mips_o32_rt_sigaction_exchanges_before_copyout)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t at = (c->r[29] - 256) & ~7u;
+    uint32_t old = at + 32;
+    memset(mem + at, 0, 64);
+    memset(mem + old, 0xa5, 24);
+    rl_st32(mem, at + 4, RL_LINUX_MIPS_BIG ? __builtin_bswap32(IMG) : IMG);
+    CHECK_EQ(syscall_o32(c, 4194, 16, at, 1, 16), RL_OK);
+    CHECK_EQ(c->r[2], L_EFAULT);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(lx.sig[L_SIGUSR1].handler, IMG);
+    CHECK_EQ(syscall_o32(c, 4194, 16, 1, old, 16), RL_OK);
+    CHECK_EQ(c->r[2], L_EFAULT);
+    CHECK_EQ(word(mem, old), 0xa5a5a5a5u);
+    CHECK_EQ(syscall_o32(c, 4194, 0, at, old, 16), RL_OK);
+    CHECK_EQ(c->r[2], L_EINVAL);
+    CHECK_EQ(word(mem, old), 0xa5a5a5a5u);
+    CHECK_EQ(syscall_o32(c, 4194, 9, at, old, 16), RL_OK);
+    CHECK_EQ(c->r[2], L_EINVAL);
+    CHECK_EQ(word(mem, old), 0xa5a5a5a5u);
+    CHECK_EQ(syscall_o32(c, 4194, 16, 0, old, 16), RL_OK);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(word(mem, old + 4), IMG);
+}
+
+TEST(mips_o32_rt_sigaction_masks_unknown_flags)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t at = (c->r[29] - 256) & ~7u;
+    uint32_t old = at + 32;
+    memset(mem + at, 0, 64);
+    rl_st32(mem, at, RL_LINUX_MIPS_BIG ? __builtin_bswap32(0x408) : 0x408);
+    CHECK_EQ(syscall_o32(c, 4194, 16, at, 0, 16), RL_OK);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(syscall_o32(c, 4194, 16, 0, old, 16), RL_OK);
+    CHECK_EQ(word(mem, old), 8);
+    memset(mem + old, 0xa5, 24);
+    rl_st32(mem, at, RL_LINUX_MIPS_BIG ? __builtin_bswap32(0x10000000) : 0x10000000);
+    CHECK_EQ(syscall_o32(c, 4194, 16, at, old, 16), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(word(mem, old), 0xa5a5a5a5u);
+    CHECK_EQ(lx.sig[L_SIGUSR1].flags, L_SA_SIGINFO);
+}
+
 TEST(mips_o32_rt_sigaction_uses_the_24_byte_guest_layout)
 {
     rl_ctx *c = boot();

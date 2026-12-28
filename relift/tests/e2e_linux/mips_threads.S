@@ -34,6 +34,45 @@
 #define EXIT 4001
 #define WRITE_NR 4004
 #endif
+#if ABI_BITS == 64
+#define ACTION 5013
+#define MASK_LOAD ld
+#define MASK_AT 16
+#elif ABI_BITS == 32
+#define ACTION 6013
+#define MASK_LOAD lw
+#define MASK_AT 8
+#else
+#define ACTION 4194
+#define MASK_LOAD lw
+#define MASK_AT 8
+#endif
+.macro exchange input, output, error
+    addiu $4, $zero, 14
+    PTR $5, \input
+    PTR $6, \output
+    addiu $7, $zero, 16
+    addiu $2, $zero, ACTION
+    syscall
+    bne $7, $zero, \error
+    nop
+.endm
+.macro swaps input, output, error
+    addiu $21, $zero, 512
+1:
+    exchange \input, \output, \error
+    PTR $8, \output
+    MASK_LOAD $9, MASK_AT($8)
+    addiu $10, $zero, 2
+    beq $9, $10, 2f
+    addiu $10, $zero, 4
+    bne $9, $10, \error
+    nop
+2:
+    addiu $21, $21, -1
+    bne $21, $zero, 1b
+    nop
+.endm
 .text
 .globl _start
 .type _start, @function
@@ -51,6 +90,7 @@ _start:
     syscall
     bne $7, $zero, fail
     move $20, $2
+    exchange action_a, old_a, fail
     PTR $16, state
     PTR $17, tls
     PTR $18, child_top
@@ -89,6 +129,7 @@ wait_set:
 ready:
     bne $8, $2, fail
     move $19, $2
+    swaps action_a, old_a, fail
     ADD $4, $16, 12
     move $5, $zero
     move $6, $zero
@@ -120,6 +161,21 @@ cleared:
     lw $8, 8($16)
     addiu $9, $zero, 77
     bne $8, $9, fail
+    nop
+    exchange action_a, old_a, fail
+    PTR $8, old_a
+    MASK_LOAD $9, MASK_AT($8)
+    addiu $10, $zero, 2
+    beq $9, $10, prior_valid
+    addiu $10, $zero, 4
+    bne $9, $10, fail
+    nop
+prior_valid:
+    exchange action_b, old_a, fail
+    PTR $8, old_a
+    MASK_LOAD $9, MASK_AT($8)
+    addiu $10, $zero, 2
+    bne $9, $10, fail
     nop
     PTR $4, signal_mask
     PTR $5, received
@@ -176,6 +232,7 @@ child:
     rdhwr $8, $29
     bne $8, $17, child_fail
     nop
+    swaps action_b, old_b, child_fail
     lui $19, 16
 wake:
     ADD $4, $16, 12
@@ -224,6 +281,13 @@ timeout:
 #endif
 msg: .ascii "Y"
 .balign 8
+#if ABI_BITS == 64
+action_a: .dword 0, 0, 2, 0
+action_b: .dword 0, 0, 4, 0
+#else
+action_a: .word 0, 0, 2, 0, 0, 0
+action_b: .word 0, 0, 4, 0, 0, 0
+#endif
 signal_mask:
 #if ABI_BITS == 64
     .dword 65536, 0
@@ -247,6 +311,8 @@ queued_info:
 received: .space 128
 .balign 16
 state: .space 16
+old_a: .space 32
+old_b: .space 32
 tls: .space 16
 .space 8192
 child_top:

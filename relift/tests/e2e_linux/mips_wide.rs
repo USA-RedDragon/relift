@@ -153,6 +153,8 @@ wide_fixture!(fpe_signal, "mips_fpe.S", b"E", 60);
 wide_fixture!(hard_float, "mips_fp.S", b"F", 57);
 wide_fixture!(file_extra, "mips_extra.S", b"Y", 58);
 wide_fixture!(file_threads, "mips_threads.S", b"Y", 56);
+
+wide_fixture!(handlers, "mips_handlers.S", b"H", 62);
 wide_fixture!(file_fcntl, "mips_fcntl.S", b"J", 44, Some(b"file"));
 wide_fixture!(file_stat, "mips_stat.S", b"K", 45, Some(b"file"));
 wide_fixture!(file_clock, "mips_clock.S", b"L", 46, Some(b"file"));
