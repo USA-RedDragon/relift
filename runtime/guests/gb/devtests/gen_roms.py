@@ -209,6 +209,48 @@ def cgb_video_gate(cgb):
     return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def apu_length_trigger():
+    """Pan Docs Audio: maximum length intervals and trigger gating by DAC state."""
+    # coverage-test: gb/modes apu.audio.triggering apu.audio-details.channels
+    status = load(0xFF26) + bytes([0xE6, 0x8F])
+
+    def record(bit, value):
+        return status + bytes([0xFE, value, 0x20, 2, 0xCB, 0xC2 + 8 * bit])
+
+    def save(addr):
+        return bytes([0x7A, 0xEA, addr & 0xFF, addr >> 8])
+
+    def ticks(count):
+        return bytes([0x01, count & 0xFF, count >> 8, 0xCD, 0, 4])
+
+    dacs = (0xFF12, 0xFF17, 0xFF1A, 0xFF21)
+    triggers = (0xFF14, 0xFF19, 0xFF1E, 0xFF23)
+    reset = write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+    enable = b"".join(write(addr, 0x80 if addr == 0xFF1A else 8) for addr in dacs)
+    disabled = b"".join(write(addr, 0) for addr in dacs)
+    no_length = b"".join(write(addr, 0x80) for addr in triggers)
+    at_maximum = b"".join(write(addr, 0) for addr in (0xFF11, 0xFF16, 0xFF1B, 0xFF20))
+    with_length = b"".join(write(addr, 0xC0) for addr in triggers)
+    main = (
+        bytes([0xF3, 0x31, 0xFE, 0xDF, 0x16, 0]) + write(0xC120, 0) + write(0xC121, 0)
+        + reset + disabled + no_length + record(0, 0x80)
+        + enable + record(1, 0x80) + no_length + record(2, 0x8F)
+        + disabled + record(3, 0x80) + save(0xC120) + bytes([0x16, 0])
+        + reset + enable + at_maximum + with_length + record(0, 0x8F)
+        + ticks(126) + record(1, 0x8F)
+        + ticks(2) + record(2, 0x84)
+        + ticks(382) + record(3, 0x84)
+        + ticks(2) + record(4, 0x80) + save(0xC121) + bytes([0x18, 0xFE])
+    )
+    wait_div_falls = bytes([
+        0xF0, 0x04, 0xCB, 0x67, 0x28, 0xFA,
+        0xF0, 0x04, 0xCB, 0x67, 0x20, 0xFA,
+        0x0B, 0x78, 0xB1, 0x20, 0xEF, 0xC9,
+    ])
+    assert len(main) <= 0x400 - 0x150
+    return cartridge([(0x150, main), (0x400, wait_div_falls)], cgb=True)
+
+
 def ppu_oam_mode_access():
     """Pan Docs: CPU OAM reads and writes during all four LCD modes."""
     # coverage-test: gb/modes ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin ppu.oam.writing-data-to-oam
@@ -248,6 +290,7 @@ def ppu_frame_cadence():
 
 
 ROMS = {
+    "apu-length-trigger.gb": apu_length_trigger,
     "ppu-oam-mode-access.gb": ppu_oam_mode_access,
     "ppu-frame-cadence.gb": ppu_frame_cadence,
     "cb-fetch-dma.gb": cb_fetch_during_dma,

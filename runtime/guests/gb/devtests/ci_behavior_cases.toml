@@ -1043,3 +1043,50 @@ protocol = "mooneye_ed"
 marker = 237
 timeout_frames = 3560
 timeout_cycles = 249997440
+
+[[case]]
+id = "apu-trigger-dac-gate-dmg"
+rom = "apu-length-trigger.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "mem"
+addr = 49440
+expect = 15
+timeout_frames = 64
+
+
+[[case]]
+id = "apu-length-maximum-dmg"
+rom = "apu-length-trigger.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "mem"
+addr = 49441
+expect = 31
+timeout_frames = 64
+
+
+[[case]]
+id = "apu-trigger-dac-gate-cgb"
+rom = "apu-length-trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mem"
+addr = 49440
+expect = 15
+timeout_frames = 64
+
+
+[[case]]
+id = "apu-length-maximum-cgb"
+rom = "apu-length-trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mem"
+addr = 49441
+expect = 31
+timeout_frames = 64
