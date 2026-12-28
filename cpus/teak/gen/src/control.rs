@@ -371,8 +371,9 @@ pub fn generate() -> String {
     model.load_text(include_str!("../banks.sail"));
     model.load_text(include_str!("../sequence.sail"));
     let mut out = String::from(
-        "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
+        "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id / 32 {\n",
     );
+    let mut partitions = std::collections::BTreeMap::<usize, String>::new();
     let mut helpers = String::new();
     for bits in [16, 32] {
         let rows = model.decode_rows(&format!("encdec{bits}"), bits).unwrap();
@@ -433,6 +434,7 @@ pub fn generate() -> String {
                 } else {
                     id.to_string()
                 };
+                let out = partitions.entry(id / 32).or_default();
                 let template = stage::template::<Teak>(&model, &Control(p, bits)).unwrap();
                 writeln!(out, "        {pattern} => {{").unwrap();
                 let start = out.len();
@@ -490,7 +492,18 @@ pub fn generate() -> String {
             }
         }
     }
-    out.push_str("        _ => return false,\n    }\n    true\n}\n");
+    for part in partitions.keys() {
+        writeln!(out, "        {part} => control_{part}(b, id, w, next),").unwrap();
+    }
+    out.push_str("        _ => false,\n    }\n}\n");
+    for (part, arms) in partitions {
+        let names = || arms.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        let next = if names().any(|name| name == "next") { "next" } else { "_next" };
+        let word = if names().any(|name| name == "w") { "w" } else { "_w" };
+        writeln!(out, "\n#[inline(never)]\nfn control_{part}(b: &mut Builder, id: usize, {word}: u128, {next}: &mut Next) -> bool {{\n    match id {{").unwrap();
+        out.push_str(&arms);
+        out.push_str("        _ => return false,\n    }\n    true\n}\n");
+    }
     out.push_str(&helpers);
     generate_bus(&mut model, &mut out);
     for (operation, name) in [("Sequence", "sequence"), ("Interrupt", "interrupt")] {
