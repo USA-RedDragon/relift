@@ -335,14 +335,24 @@ impl<'a> RomFs<'a> {
         &self.header
     }
 
-    fn dir_meta(&self) -> &'a [u8] {
-        let (o, l) = self.header.dir_meta;
-        &self.level3[o as usize..(o + l) as usize]
+    fn dir_meta(&self) -> Result<&'a [u8]> {
+        let (offset, len) = self.header.dir_meta;
+        slice(
+            self.level3,
+            "RomFS directory table",
+            u64::from(offset),
+            u64::from(len),
+        )
     }
 
-    fn file_meta(&self) -> &'a [u8] {
-        let (o, l) = self.header.file_meta;
-        &self.level3[o as usize..(o + l) as usize]
+    fn file_meta(&self) -> Result<&'a [u8]> {
+        let (offset, len) = self.header.file_meta;
+        slice(
+            self.level3,
+            "RomFS file table",
+            u64::from(offset),
+            u64::from(len),
+        )
     }
 
     fn name(meta: &'a [u8], at: u64, len_at: u64, base: u64) -> Result<(&'a [u8], String)> {
@@ -355,7 +365,7 @@ impl<'a> RomFs<'a> {
     }
 
     fn dir_children(&self, dir: u32) -> Result<(u32, u32)> {
-        let m = self.dir_meta();
+        let m = self.dir_meta()?;
         Ok((
             u32_at(m, "RomFS directory", u64::from(dir) + 8)?,
             u32_at(m, "RomFS directory", u64::from(dir) + 12)?,
@@ -378,7 +388,7 @@ impl<'a> RomFs<'a> {
                 return Err(Error::Malformed("RomFS directory tree loops"));
             }
             let (mut child, mut file) = self.dir_children(dir)?;
-            let fm = self.file_meta();
+            let fm = self.file_meta()?;
             let mut files = HashSet::new();
             while file != NONE {
                 if !files.insert(file) {
@@ -394,7 +404,7 @@ impl<'a> RomFs<'a> {
                 });
                 file = u32_at(fm, "RomFS file", at + 4)?;
             }
-            let dm = self.dir_meta();
+            let dm = self.dir_meta()?;
             while child != NONE {
                 if seen.contains(&child) || queue.iter().any(|(d, _)| *d == child) {
                     return Err(Error::Malformed("RomFS directory tree loops"));
@@ -476,8 +486,8 @@ impl<'a> RomFs<'a> {
         if parts.is_empty() {
             return Ok(Some(Kind::Dir));
         }
-        let dm = self.dir_meta();
-        let fm = self.file_meta();
+        let dm = self.dir_meta()?;
+        let fm = self.file_meta()?;
         for (i, part) in parts.iter().enumerate() {
             let want: Vec<u8> = part.encode_utf16().flat_map(u16::to_le_bytes).collect();
             let last = i + 1 == parts.len();
@@ -487,7 +497,11 @@ impl<'a> RomFs<'a> {
                 let count = l / 4;
                 if count > 0 {
                     let slot = hash % count;
-                    let mut cur = u32_at(self.level3, "RomFS file hash", u64::from(o + 4 * slot))?;
+                    let mut cur = u32_at(
+                        self.level3,
+                        "RomFS file hash",
+                        u64::from(o) + 4 * u64::from(slot),
+                    )?;
                     let mut hops = 0;
                     while cur != NONE {
                         hops += 1;
@@ -512,7 +526,11 @@ impl<'a> RomFs<'a> {
                 return Ok(None);
             }
             let slot = hash % count;
-            let mut cur = u32_at(self.level3, "RomFS directory hash", u64::from(o + 4 * slot))?;
+            let mut cur = u32_at(
+                self.level3,
+                "RomFS directory hash",
+                u64::from(o) + 4 * u64::from(slot),
+            )?;
             let mut found = None;
             let mut hops = 0;
             while cur != NONE {
@@ -535,5 +553,54 @@ impl<'a> RomFs<'a> {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, RomFs, path_hash};
+    use crate::synth::romfs_level3;
+
+    #[test]
+    fn lookup_does_not_wrap_bucket_positions() -> Result<(), Error> {
+        let level = romfs_level3(&[("d/a", vec![1])]);
+        let name = if path_hash(b"a\0", 0) % 2 == 1 {
+            "a"
+        } else {
+            "b"
+        };
+        for is_file in [false, true] {
+            let mut fs = RomFs::parse_level3(&level)?;
+            let table = (u32::MAX - 3, 8);
+            let path = if is_file {
+                fs.header.file_hash = table;
+                name.to_owned()
+            } else {
+                fs.header.dir_hash = table;
+                format!("{name}/a")
+            };
+            assert!(
+                matches!(fs.lookup(&path), Err(Error::Range { offset, len: 4, .. }) if offset == 1 << 32)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn lookup_does_not_wrap_metadata_ends() -> Result<(), Error> {
+        let level = romfs_level3(&[("d/a", vec![1])]);
+        for is_file in [false, true] {
+            let mut fs = RomFs::parse_level3(&level)?;
+            let table = (u32::MAX - 3, 0x20);
+            if is_file {
+                fs.header.file_meta = table;
+            } else {
+                fs.header.dir_meta = table;
+            }
+            assert!(
+                matches!(fs.lookup("d/a"), Err(Error::Range { offset, len: 0x20, .. }) if offset == u64::from(table.0))
+            );
+        }
+        Ok(())
     }
 }
