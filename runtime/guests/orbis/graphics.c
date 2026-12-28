@@ -51,20 +51,25 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
 {
     vertex_inputs(p, pair);
     uint32_t param = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
+    /** @brief Mesa gfx103.json, radv_shader_graphics.c and ac_nir_prerast_utils.c:
+     * POS1.x is point size with MISC_VEC and MISC_SIDE_BUS enabled. Only
+     * filled or wireframe triangles are submitted, so size is unobserved. */
+    bool point = (flags & RL_ORBIS_VS_POINT_SIZE) != 0;
     uint32_t layout = flags >> 8;
     uint32_t count = layout ? layout - 1 : (flags & param ? 2 : 0);
-    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | RL_ORBIS_VS_PARAM1 | 0x3F00u)) ||
+    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | RL_ORBIS_VS_PARAM1 |
+                   RL_ORBIS_VS_POINT_SIZE | 0x3F00u)) ||
         count > 32 || (count < 2 && (flags & RL_ORBIS_VS_PARAM1)) ||
         (!!count != !!(flags & RL_ORBIS_GS_PARAM0)) || (!count && (flags & RL_ORBIS_GS_PARAM0_ZW)) ||
         (!layout && count && (flags & param) != param))
         issue(pair, "unsupported VS requirements");
     if (r2 & ~(0x3Eu | (1u << 27)))
         issue(pair, "SPI_SHADER_PGM_RSRC2_VS");
-    if (rl_orbis_pm4_reg(p, 0xA207))
+    if (rl_orbis_pm4_reg(p, 0xA207) != (point ? 0x01210000u : 0u))
         issue(pair, "PA_CL_VS_OUT_CNTL");
     if (rl_orbis_pm4_reg(p, 0xA1C2))
         issue(pair, "SPI_SHADER_IDX_FORMAT");
-    if (rl_orbis_pm4_reg(p, 0xA1C3) != 4)
+    if (rl_orbis_pm4_reg(p, 0xA1C3) != (point ? 0x44u : 4u))
         issue(pair, "SPI_SHADER_POS_FORMAT");
     if (rl_orbis_pm4_reg(p, 0xA1B1) != (count ? (count - 1) * 2 : 0x80))
         issue(pair, "SPI_VS_OUT_CONFIG");

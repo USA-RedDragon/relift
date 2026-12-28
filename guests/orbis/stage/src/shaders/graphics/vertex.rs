@@ -71,11 +71,11 @@ fn image_binding(p: &[Inst], users: u32) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The draw disables stream-out and admits at most one interpolator,
-/// referencing PARAM0. Keep the existing three-vector interface: fill only
+/// The draw disables stream-out and admits at most two interpolators.
+/// Keep the three-vector interface: fill only
 /// unobservable channels from POS0 and discard unused parameter exports.
 /// A branch must still reach the start of this uninterrupted suffix.
-fn exports(program: &mut Vec<Inst>, config: u32) -> Result<u32, String> {
+fn exports(program: &mut Vec<Inst>, config: u32, point: bool) -> Result<u32, String> {
     let count = match config {
         128 => 0,
         0..=62 if config & 1 == 0 => config / 2 + 1,
@@ -83,15 +83,24 @@ fn exports(program: &mut Vec<Inst>, config: u32) -> Result<u32, String> {
     };
     let start = program
         .len()
-        .checked_sub(count as usize + 2)
+        .checked_sub(count as usize + 2 + usize::from(point))
         .ok_or("VS export count")?;
     let pos = program[start];
-    if pos.name() != "EXP" || pos.raw[0] != 0xf80008cf {
+    if point {
+        let size = program[start + 1];
+        if pos.raw[0] != 0xf80000cf || size.name() != "EXP" || size.raw[0] != 0xf80008d1 {
+            return Err("VS requires POS0 followed by POS1.x DONE".into());
+        }
+        program.remove(start + 1);
+        program[start] = Isa::Ps5
+            .decode(&[0xf80008cf, pos.raw[1]])
+            .map_err(|e| e.to_string())?;
+    } else if pos.name() != "EXP" || pos.raw[0] != 0xf80008cf {
         return Err("VS requires full POS0 before parameters".into());
     }
     let mut args = [pos.raw[1]; 2];
     let mut seen = 0u32;
-    let mut channels = 0;
+    let mut channels = if point { 128 } else { 0 };
     for i in &program[start + 1..program.len() - 1] {
         let Some(target @ 32..=63) = i.field("TGT") else {
             return Err("VS parameter target".into());
@@ -157,9 +166,11 @@ impl Catalog {
         {
             return Err("ambiguous VS program registers".into());
         }
-        if ctx.get(&0x1c3) != Some(&4) || ctx.get(&0x207) != Some(&0) {
-            return Err("VS requires POS0 without additional position outputs".into());
-        }
+        let point = match (ctx.get(&0x1c3), ctx.get(&0x207)) {
+            (Some(4), Some(0)) => false,
+            (Some(0x44), Some(0x0121_0000)) => true,
+            _ => return Err("VS position format or output controls".into()),
+        };
         let mode = sh.get(&0x4a).ok_or("SPI_SHADER_PGM_RSRC1_VS")? & 0x8ff000;
         let r2 = *sh.get(&0x4b).ok_or("SPI_SHADER_PGM_RSRC2_VS")?;
         let users = ((r2 >> 1) & 31) | ((r2 >> 22) & 32);
@@ -174,7 +185,11 @@ impl Catalog {
             .map(u32::from_le_bytes)
             .collect();
         let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
-        let flags = exports(&mut program, *ctx.get(&0x1b1).ok_or("SPI_VS_OUT_CONFIG")?)?;
+        let flags = exports(
+            &mut program,
+            *ctx.get(&0x1b1).ok_or("SPI_VS_OUT_CONFIG")?,
+            point,
+        )?;
         let image = image_binding(&program, users)?;
         let (raw, raw_quads) = window(&program, users)?;
         if image && raw.is_some() {

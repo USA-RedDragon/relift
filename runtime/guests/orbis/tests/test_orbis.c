@@ -4206,6 +4206,31 @@ static void submit_graphics(enum graphics_feature feature)
         link[2] = 1024;
         memcpy(tail, link, sizeof link);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_1"));
+        uint32_t point_vs[sizeof projected_code / 4 + 2];
+        size_t pos = sizeof projected_code / 4 - 7;
+        CHECK_EQ(projected_code[pos], 0xF80008CF);
+        memcpy(point_vs, projected_code, pos * 4);
+        point_vs[pos] = 0xF80000CF;
+        point_vs[pos + 1] = projected_code[pos + 1];
+        point_vs[pos + 2] = 0xF80008D1;
+        point_vs[pos + 3] = 7;
+        memcpy(point_vs + pos + 4, projected_code + pos + 2, 20);
+        pair[0].code = point_vs;
+        pair[0].code_bytes = sizeof point_vs;
+        pair[0].requirements |= RL_ORBIS_VS_POINT_SIZE;
+        memcpy(g_data + (SHADER - DATA), point_vs, sizeof point_vs);
+        uint32_t point_state[] = { 0xC0016900, 0x1C3, 0x44, 0xC0016900, 0x207, 0x01210000 };
+        link[2] = 1025;
+        memcpy(tail, link, sizeof link);
+        tail += sizeof link;
+        size += sizeof point_state / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &size, 4);
+        memcpy(tail, point_state, sizeof point_state);
+        memcpy(tail + sizeof point_state, commands + count - 11, 44);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        point_state[5] |= 1;
+        memcpy(tail, point_state, sizeof point_state);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PA_CL_VS_OUT_CNTL"));
         return;
     }
 #include "unorm_spv.inc"

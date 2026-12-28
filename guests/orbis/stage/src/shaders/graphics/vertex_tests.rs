@@ -5,6 +5,10 @@ fn catalog(words: &[u32], users: u32) -> Catalog {
 }
 
 fn catalog_config(words: &[u32], users: u32, config: u32) -> Catalog {
+    catalog_positions(words, users, config, 4, 0)
+}
+
+fn catalog_positions(words: &[u32], users: u32, config: u32, format: u32, control: u32) -> Catalog {
     let mut blob = vec![0u8; 200];
     let len = words.len() as u32 * 4;
     blob[..4].copy_from_slice(&192u32.to_le_bytes());
@@ -18,8 +22,8 @@ fn catalog_config(words: &[u32], users: u32, config: u32) -> Catalog {
     h[92] = 4;
     for (pair, (reg, value)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
         (0x1b1u32, config),
-        (0x1c3, 4),
-        (0x207, 0),
+        (0x1c3, format),
+        (0x207, control),
         (0x1c2, 0),
         (0x206, 0),
         (0x2d5, 0),
@@ -65,6 +69,46 @@ fn vertex_parameter_count_matches_config() {
     assert!(catalog(&duplicate, 0).entries.is_empty());
     duplicate[4] = 0xf8000210;
     assert!(catalog(&duplicate, 0).entries.is_empty());
+}
+
+#[test]
+fn point_size_export_is_dead_only_for_triangle_rasterization() {
+    for entry in [0x7e080280, 0x7e08027e] {
+        let mut words = vec![entry, 0xf80000cf, END[1], 0xf80008d1, 7];
+        words.extend_from_slice(&END[2..]);
+        let control = (1 << 16) | (1 << 21) | (1 << 24);
+        let c = catalog_positions(&words, 0, 2, 0x44, control);
+        let original = catalog(&[&[entry][..], &END].concat(), 0);
+        assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+        for (key, (_, spv)) in c.entries {
+            assert_eq!(key.requirements & 128, 128);
+            let (old, (_, other)) = original
+                .entries
+                .iter()
+                .find(|(k, _)| k.wave == key.wave)
+                .unwrap();
+            assert_eq!(key.requirements, old.requirements | 128);
+            assert_eq!(&spv, other);
+        }
+        assert!(
+            catalog_positions(&words, 0, 2, 4, control)
+                .entries
+                .is_empty()
+        );
+        assert!(
+            catalog_positions(&words, 0, 2, 0x44, control | 1)
+                .entries
+                .is_empty()
+        );
+        for invalid in [0xf80008d2, 0xf80000d1, 0xf80008e1] {
+            words[3] = invalid;
+            assert!(
+                catalog_positions(&words, 0, 2, 0x44, control)
+                    .entries
+                    .is_empty()
+            );
+        }
+    }
 }
 
 #[test]
