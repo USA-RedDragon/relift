@@ -11846,7 +11846,7 @@ static void raw_open_path_refusals(bool ps5)
 #ifndef _WIN32
     char host[PATH_MAX + 32];
     snprintf(host, sizeof host, "%s/link", dir.path);
-    CHECK_EQ(symlink(".", host), 0);
+    CHECK_EQ(symlink("/not-mounted", host), 0);
 #endif
     g_c = boot_profile(dir.path, ps5);
     CHECK(g_c != NULL);
@@ -11877,6 +11877,60 @@ static void raw_open_path_refusals(bool ps5)
 
 TEST(orbis_ps4_raw_open_path_refusals) { raw_open_path_refusals(false); }
 TEST(orbis_ps5_raw_open_path_refusals) { raw_open_path_refusals(true); }
+
+#ifndef _WIN32
+static void raw_path_symlink_contract(bool ps5, bool do_stat)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-symlinkXXXXXX"));
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/sub", dir.path);
+    CHECK_EQ(mkdir(host, 0700), 0);
+    snprintf(host, sizeof host, "%s/sub/data", dir.path);
+    FILE *f = fopen(host, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("link-data", 1, 9, f), 9);
+    CHECK_EQ(fclose(f), 0);
+    snprintf(host, sizeof host, "%s/link", dir.path);
+    CHECK_EQ(symlink("sub/data", host), 0);
+    snprintf(host, sizeof host, "%s/alias", dir.path);
+    CHECK_EQ(symlink("sub", host), 0);
+    snprintf(host, sizeof host, "%s/absolute", dir.path);
+    CHECK_EQ(symlink("/app0/sub/data", host), 0);
+    snprintf(host, sizeof host, "%s/sub/sibling", dir.path);
+    CHECK_EQ(symlink("../link", host), 0);
+    snprintf(host, sizeof host, "%s/loop", dir.path);
+    CHECK_EQ(symlink("loop", host), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), out = p + 128;
+    const char *paths[] = { "/app0/link", "/app0/alias/data", "/app0/absolute", "/app0/sub/sibling" };
+    for (unsigned i = 0; i < sizeof paths / sizeof paths[0]; ++i) {
+        CHECK(rl_orbis_write(p, paths[i], strlen(paths[i]) + 1));
+        if (do_stat) {
+            CHECK(raw_io_result(188, p, out, 0, 0, 0));
+            CHECK_EQ(rl_orbis_ld64(out + 72), 9);
+        } else {
+            CHECK(raw_io_result(5, p, 0, 0, 0, 3));
+            CHECK(raw_io_result(3, 3, out, 9, 0, 9));
+            char got[9];
+            CHECK(rl_orbis_read(out, got, sizeof got));
+            CHECK(!memcmp(got, "link-data", sizeof got));
+            CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+        }
+    }
+    const unsigned nr = do_stat ? 188 : 5;
+    CHECK(rl_orbis_write(p, "/app0/loop", sizeof "/app0/loop"));
+    CHECK(raw_io_result(nr, p, do_stat ? out : 0, 0, 0, -62));
+    CHECK(rl_orbis_write(p, "/app0/link", sizeof "/app0/link"));
+    CHECK(raw_io_result(5, p, 0x100, 0, 0, -62));
+}
+
+TEST(orbis_ps4_raw_path_symlink_open) { raw_path_symlink_contract(false, false); }
+TEST(orbis_ps5_raw_path_symlink_open) { raw_path_symlink_contract(true, false); }
+TEST(orbis_ps4_raw_path_symlink_stat) { raw_path_symlink_contract(false, true); }
+TEST(orbis_ps5_raw_path_symlink_stat) { raw_path_symlink_contract(true, true); }
+#endif
 
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
 {

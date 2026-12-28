@@ -111,12 +111,9 @@ static int sce_file_path(uint64_t addr, char path[PATH_BYTES], const char *api)
     return named_error(api, "unsupported path", RL_ORBIS_ENOENT);
 }
 
-static int resolve_locked(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
+static int check_path_components(const char *path, const char *api)
 {
-    bool download = is_download0(path);
-    size_t mount_len = download ? 10 : 5;
-    *directory = false;
-    for (const char *p = path + mount_len; *p;) {
+    for (const char *p = path; *p;) {
         const char *start = ++p;
         while (*p && *p != '/')
             p++;
@@ -126,6 +123,11 @@ static int resolve_locked(char path[PATH_BYTES], const char *api, fs_handle *out
         if ((len == 2 && !memcmp(start, "..", len)) || memchr(start, '\\', len) || memchr(start, ':', len))
             return named_error(api, "unsupported path component", RL_ORBIS_EACCES);
     }
+    return 0;
+}
+
+static int open_mount(bool download, fs_handle *out)
+{
     int error = ENOENT;
     fs_handle dir = download ? download_directory(&error) :
                     g_root == FS_HANDLE_INVALID ? FS_HANDLE_INVALID : fs_host_directory(g_root, ".");
@@ -136,8 +138,20 @@ static int resolve_locked(char path[PATH_BYTES], const char *api, fs_handle *out
         dir = FS_HANDLE_INVALID;
         error = EACCES;
     }
-    int e = guest_errno(error);
     if (dir == FS_HANDLE_INVALID)
+        return guest_errno(error);
+    *out = dir;
+    return 0;
+}
+
+static int resolve_locked(char path[PATH_BYTES], const char *api, fs_handle *out, const char **leaf, bool *directory)
+{
+    const bool download = is_download0(path);
+    const size_t mount_len = download ? 10 : 5;
+    *directory = false;
+    int e = check_path_components(path + mount_len, api);
+    fs_handle dir;
+    if (e || (e = open_mount(download, &dir)))
         return e;
     char *p = path + mount_len;
     while (*p == '/')
@@ -184,6 +198,143 @@ static int resolve(char path[PATH_BYTES], const char *api, fs_handle *out, const
     int e = resolve_locked(path, api, out, leaf, directory);
     pthread_mutex_unlock(&g_mount_lock);
     return e;
+}
+
+#ifndef _WIN32
+static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned flags,
+                              fs_handle *out, const char **leaf, bool *directory)
+{
+    const bool download = is_download0(path);
+    const size_t mount_len = download ? 10 : 5;
+    int e = check_path_components(path + mount_len, api);
+    fs_handle stack[PATH_BYTES / 2 + 1];
+    if (e || (e = open_mount(download, &stack[0])))
+        return e;
+    size_t depth = 0;
+    unsigned links = 0;
+    char pending[PATH_BYTES];
+    memcpy(pending, path + mount_len, strlen(path + mount_len) + 1);
+    char *part = pending;
+    *directory = true;
+    *leaf = ".";
+    for (;;) {
+        while (*part == '/')
+            ++part;
+        if (!*part)
+            break;
+        char *end = part + strcspn(part, "/");
+        const size_t len = (size_t)(end - part);
+        const bool slash = *end != 0;
+        char *tail = end;
+        while (*tail == '/')
+            ++tail;
+        const bool final = !*tail;
+        if (len > FS_GUEST_PATH) {
+            e = RL_ORBIS_ENAMETOOLONG;
+            break;
+        }
+        if (memchr(part, '\\', len) || memchr(part, ':', len)) {
+            e = RL_ORBIS_EACCES;
+            break;
+        }
+        if (len == 2 && !memcmp(part, "..", 2)) {
+            if (!depth) {
+                e = RL_ORBIS_EACCES;
+                break;
+            }
+            fs_host_close(stack[depth--]);
+        } else if (len != 1 || *part != '.') {
+            char name[FS_GUEST_PATH + 1], target[PATH_BYTES];
+            memcpy(name, part, len);
+            name[len] = 0;
+            const ssize_t bytes = readlinkat(stack[depth], name, target, sizeof target);
+            if (bytes >= 0) {
+                if (final && !slash && (flags & FB_O_EXCL)) {
+                    e = RL_ORBIS_EEXIST;
+                    break;
+                }
+                if ((final && !slash && (flags & FB_O_NOFOLLOW)) || ++links > 32) {
+                    e = FB_ELOOP;
+                    break;
+                }
+                if ((size_t)bytes == sizeof target) {
+                    e = RL_ORBIS_ENAMETOOLONG;
+                    break;
+                }
+                target[bytes] = 0;
+                const char *next = target;
+                if (target[0] == '/') {
+                    if (!(download ? is_download0(target) : is_app0(target))) {
+                        e = FB_ELOOP;
+                        break;
+                    }
+                    while (depth)
+                        fs_host_close(stack[depth--]);
+                    next += mount_len;
+                }
+                const size_t n = strlen(next), rest = strlen(end);
+                if (n + rest >= sizeof pending) {
+                    e = RL_ORBIS_ENAMETOOLONG;
+                    break;
+                }
+                memmove(pending + n, end, rest + 1);
+                memcpy(pending, next, n);
+                part = pending;
+                continue;
+            }
+            if (errno != EINVAL && !(final && errno == ENOENT)) {
+                e = guest_errno(errno);
+                break;
+            }
+            if (final) {
+                memcpy(path, name, len + 1);
+                *leaf = path;
+                *directory = slash;
+                break;
+            }
+            if (depth + 1 == sizeof stack / sizeof stack[0]) {
+                e = RL_ORBIS_ENAMETOOLONG;
+                break;
+            }
+            fs_handle next = fs_host_directory(stack[depth], name);
+            if (next == FS_HANDLE_INVALID) {
+                e = guest_errno(errno);
+                break;
+            }
+            if (download && download_same_directory(next, g_root)) {
+                fs_host_close(next);
+                e = RL_ORBIS_EACCES;
+                break;
+            }
+            stack[++depth] = next;
+        }
+        part = tail;
+    }
+    if (!e)
+        *out = stack[depth];
+    else
+        fs_host_close(stack[depth]);
+    while (depth)
+        fs_host_close(stack[--depth]);
+    return e;
+}
+#endif
+
+static int resolve_path(rl_orbis_call *k, char path[PATH_BYTES], const char *api, unsigned flags,
+                        fs_handle *out, const char **leaf, bool *directory)
+{
+#ifndef _WIN32
+    if (k->raw) {
+        pthread_mutex_lock(&g_mount_lock);
+        int e = resolve_raw_locked(path, api, flags, out, leaf, directory);
+        pthread_mutex_unlock(&g_mount_lock);
+        return e;
+    }
+#else
+    (void)k;
+    (void)flags;
+#endif
+    return resolve(path, api, out, leaf, directory);
 }
 
 static void put16(uint8_t *p, uint16_t v) { memcpy(p, &v, sizeof v); }
@@ -597,7 +748,7 @@ static int open_path(rl_orbis_call *k, const char *api)
     fs_handle parent;
     const char *leaf;
     bool directory;
-    e = resolve(path, api, &parent, &leaf, &directory);
+    e = resolve_path(k, path, api, flags, &parent, &leaf, &directory);
     if (e)
         return -e;
     uint8_t b[STAT_BYTES] = { 0 };
@@ -687,7 +838,7 @@ static int path_stat(rl_orbis_call *k, const char *api)
     bool directory;
     int e = sce_file_path(k->a[0], path, api);
     if (!e)
-        e = resolve(path, api, &parent, &leaf, &directory);
+        e = resolve_path(k, path, api, 0, &parent, &leaf, &directory);
     if (e)
         return e;
     uint8_t b[STAT_BYTES] = { 0 };
