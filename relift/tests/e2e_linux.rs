@@ -396,6 +396,43 @@ fn ppc32_uses_shared_fd_events() {
     check_ppc32_c_fixture("linux-ppc-fd-events", fixture);
 }
 
+#[cfg(target_os = "linux")]
+fn link_freestanding(
+    clang: &Path,
+    lld: &Path,
+    source: &Path,
+    output: &Path,
+    compile_args: &[&str],
+    link_args: &[&str],
+) {
+    let object = output.with_extension("o");
+    let out = relift_proc::command(clang)
+        .args([
+            "-O2",
+            "-fno-stack-protector",
+            "-fno-builtin",
+            "-fno-pic",
+            "-fno-pie",
+            "-c",
+        ])
+        .args(compile_args)
+        .arg(source)
+        .arg("-o")
+        .arg(&object)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = relift_proc::command(lld)
+        .args(["-static", "-e", "_start"])
+        .args(link_args)
+        .arg(&object)
+        .arg("-o")
+        .arg(output)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn ppc32_unmaps_rounded_ranges_and_preserves_positioned_io() {
@@ -407,7 +444,7 @@ fn ppc32_unmaps_rounded_ranges_and_preserves_positioned_io() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
-    let (Some(clang), Some(_)) = (
+    let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
     ) else {
@@ -419,30 +456,9 @@ fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     relift_cache::write_if_changed(&source, fixture).unwrap();
     let native = root.join("native");
     let guest = root.join("guest");
-    let cross = [
-        "--target=powerpc-linux-gnu",
-        "-mcpu=powerpc",
-        "-fno-pic",
-        "-fno-pie",
-        "-fuse-ld=lld",
-    ];
-    for (output, flags) in [(&native, [].as_slice()), (&guest, cross.as_slice())] {
-        let out = relift_proc::command(&clang)
-            .args([
-                "-O2",
-                "-nostdlib",
-                "-static",
-                "-fno-stack-protector",
-                "-fno-builtin",
-            ])
-            .args(flags)
-            .arg(&source)
-            .arg("-o")
-            .arg(output)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-    }
+    let cross = ["--target=powerpc-linux-gnu", "-mcpu=powerpc"];
+    link_freestanding(&clang, &lld, &source, &native, &[], &[]);
+    link_freestanding(&clang, &lld, &source, &guest, &cross, &[]);
     let oracle_dir = root.join("oracle");
     std::fs::create_dir(&oracle_dir).unwrap();
     let oracle = relift_proc::command(native)

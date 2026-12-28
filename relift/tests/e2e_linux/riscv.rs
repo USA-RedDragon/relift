@@ -289,7 +289,7 @@ fn check_unmap_and_positioned_io(xlen: u8) {
 }
 
 fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], status: i32) {
-    let (Some(clang), Some(_)) = (
+    let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
     ) else {
@@ -302,20 +302,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
     relift_cache::write_if_changed(&source, text.as_bytes()).unwrap();
     if cfg!(target_arch = "x86_64") && ext == "c" {
         let native = root.join("native");
-        let out = relift_proc::command(&clang)
-            .args([
-                "-O2",
-                "-nostdlib",
-                "-static",
-                "-fno-stack-protector",
-                "-fno-builtin",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&native)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+        super::link_freestanding(&clang, &lld, &source, &native, &[], &[]);
         let oracle_dir = root.join("oracle");
         std::fs::create_dir(&oracle_dir).unwrap();
         let out = relift_proc::command(native)
@@ -337,25 +324,14 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
     } else {
         ("--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32")
     };
-    let out = relift_proc::command(clang)
-        .args([
-            target,
-            march,
-            abi,
-            "-fuse-ld=lld",
-            "-fno-builtin",
-            "-nostdlib",
-            "-static",
-            "-O2",
-            "-fno-stack-protector",
-            "-Wl,--no-relax",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
+    super::link_freestanding(
+        &clang,
+        &lld,
+        &source,
+        &image,
+        &[target, march, abi],
+        &["--no-relax"],
+    );
     if !matches!(
         name,
         "seccomp"
