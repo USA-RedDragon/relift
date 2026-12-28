@@ -2015,35 +2015,45 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return to;
 }
 
-static int64_t sys_pipe2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+int64_t lx_pipe_pair(uint64_t flags, uint32_t fds[2])
 {
-    (void)c;
-    (void)mem;
-    if (a[1] & ~(uint64_t)(L_O_CLOEXEC | L_O_NONBLOCK))
+    if (flags & ~(uint64_t)(L_O_CLOEXEC | L_O_NONBLOCK))
         return -L_EINVAL;
     int p[2];
     int64_t rc = hio_pipe(p);
     if (rc < 0)
         return rc;
-    if (a[1] & L_O_NONBLOCK) {
+    if (flags & L_O_NONBLOCK) {
         hio_set_nonblock(p[0], true);
         hio_set_nonblock(p[1], true);
     }
-    int64_t r = alloc_fd(p[0], 0, (a[1] & L_O_CLOEXEC) != 0);
+    int64_t r = alloc_fd(p[0], 0, (flags & L_O_CLOEXEC) != 0);
     if (r < 0) {
         hio_close(p[1]);
         return r;
     }
-    int64_t w = alloc_fd(p[1], 0, (a[1] & L_O_CLOEXEC) != 0);
+    int64_t w = alloc_fd(p[1], 0, (flags & L_O_CLOEXEC) != 0);
     if (w < 0) {
         sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)r });
         return w;
     }
     lx_pipe_made(p[0], p[1]);
-    uint32_t fds[2] = { (uint32_t)r, (uint32_t)w };
+    fds[0] = (uint32_t)r;
+    fds[1] = (uint32_t)w;
+    return 0;
+}
+
+static int64_t sys_pipe2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint32_t fds[2];
+    int64_t rc = lx_pipe_pair(a[1], fds);
+    if (rc < 0)
+        return rc;
     if (!lx_put_u32s(a[0], fds, 2)) {
-        sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)r });
-        sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)w });
+        sys_close(NULL, NULL, (uint64_t[6]){ fds[0] });
+        sys_close(NULL, NULL, (uint64_t[6]){ fds[1] });
         return -L_EFAULT;
     }
     return 0;

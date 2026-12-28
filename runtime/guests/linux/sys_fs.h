@@ -382,6 +382,9 @@ int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, 
 /** @brief Notes that the guest made a pipe with host read end r and write end w (fs.c's pipe2 calls it). */
 void lx_pipe_made(int r, int w);
 
+/** @brief Allocate both guest pipe descriptors while the caller holds lx_big. */
+int64_t lx_pipe_pair(uint64_t flags, uint32_t fds[2]);
+
 /**
  * @brief epoll_pwait's wait, a[] as epoll_pwait takes it, with timeout in
  * nanoseconds (negative: none). With a signal mask (a[4], of a[5] bytes),

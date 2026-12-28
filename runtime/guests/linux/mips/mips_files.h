@@ -7,6 +7,7 @@
 #include "sys_fs.h"
 
 enum mips_args {
+    MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
     MARG_DUP2, MARG_LENGTH, MARG_PAIR, MARG_OFFSET, MARG_VECTOR, MARG_FIVE, MARG_REMAP,
 };
@@ -67,6 +68,33 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4331, 6294, 5290}, NR_pwritev, MARG_VECTOR},
         {{4351, 6315, 5311}, NR_renameat2, MARG_FIVE},
         {{4439, 6439, 5439}, NR_faccessat2, MARG_DIRECT},
+        {{4188, 6007, 5007}, NR_poll_ms, MARG_DIRECT},
+        {{4302, 6265, 5261}, NR_ppoll, MARG_POLL},
+        {{4414, 6414, 0}, NR_ppoll, MARG_POLL64},
+        {{4042, 6021, 5021}, NR_pipe2, MARG_PIPE},
+        {{4328, 6291, 5287}, NR_pipe2, MARG_PIPE2},
+        {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
+        {{4024, 6100, 5100}, NR_getuid, MARG_DIRECT},
+        {{4049, 6105, 5105}, NR_geteuid, MARG_DIRECT},
+        {{4047, 6102, 5102}, NR_getgid, MARG_DIRECT},
+        {{4050, 6106, 5106}, NR_getegid, MARG_DIRECT},
+        {{4132, 6119, 5119}, NR_getpgid, MARG_DIRECT},
+        {{4065, 6109, 5109}, NR_getpgid, MARG_PGRP},
+        {{4151, 6122, 5122}, NR_getsid, MARG_DIRECT},
+        {{4162, 6023, 5023}, NR_sched_yield, MARG_DIRECT},
+        {{4060, 6093, 5093}, NR_umask, MARG_DIRECT},
+        {{4353, 6317, 5313}, NR_getrandom, MARG_DIRECT},
+        {{4076, 6095, 5095}, NR_getrlimit, MARG_LIMIT},
+        {{4338, 6302, 5297}, NR_prlimit64, MARG_PRLIMIT},
+        {{4116, 6097, 5097}, NR_sysinfo, MARG_DIRECT},
+        {{4043, 6098, 5098}, NR_times, MARG_DIRECT},
+        {{4078, 6094, 5094}, NR_gettimeofday, MARG_DIRECT},
+        {{4264, 6227, 5223}, NR_clock_getres, MARG_TIME},
+        {{4406, 6406, 0}, NR_clock_getres, MARG_DIRECT},
+        {{4166, 6034, 5034}, NR_nanosleep, MARG_TIME},
+        {{4265, 6228, 5224}, NR_clock_nanosleep, MARG_TIME},
+        {{4407, 6407, 0}, NR_clock_nanosleep, MARG_DIRECT},
+        {{4252, 6213, 5212}, NR_set_tid_address, MARG_DIRECT},
     };
     if (!nr)
         return false;
@@ -91,6 +119,52 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = stack[1];
     }
     switch (shape) {
+    case MARG_PIPE: {
+        uint32_t pair[2];
+        lx_mutex_lock(&lx_big);
+        int64_t rc = lx_pipe_pair(0, pair);
+        lx_mutex_unlock(&lx_big);
+        if (rc < 0) {
+            *result = lx_mips_file_result(c, lx_arch_name, rc);
+        } else {
+            c->r[3] = pair[1];
+            *result = pair[0];
+        }
+        return true;
+    }
+    case MARG_PIPE2:
+        if (args[1] & ~UINT64_C(0x80080)) {
+            rl_guest_stop_at(c, "MIPS pipe2", c->pc - 4, "unsupported MIPS pipe2 flags 0x%llx", (unsigned long long)args[1]);
+            *result = LX_PENDING;
+            return true;
+        }
+        args[1] = ((args[1] & 0x80) ? L_O_NONBLOCK : 0) | ((args[1] & 0x80000) ? L_O_CLOEXEC : 0);
+        break;
+    case MARG_POLL:
+    case MARG_POLL64:
+        if (args[3]) {
+            rl_guest_stop_at(c, "MIPS ppoll", c->pc - 4, "unsupported MIPS ppoll signal mask");
+            *result = LX_PENDING;
+            return true;
+        }
+        lx_ts32 = shape == MARG_POLL && abi != LX_MIPS_N64;
+        break;
+    case MARG_TIME:
+        lx_ts32 = abi != LX_MIPS_N64;
+        break;
+    case MARG_LIMIT:
+    case MARG_PRLIMIT: {
+        static const unsigned resource[] = {L_RLIMIT_NOFILE, L_RLIMIT_AS, L_RLIMIT_RSS, L_RLIMIT_NPROC, L_RLIMIT_MEMLOCK};
+        unsigned index = shape == MARG_PRLIMIT;
+        uint32_t id = (uint32_t)args[index];
+        if (id >= 5 && id <= 9)
+            args[index] = resource[id - 5];
+        lx_rlim32 = shape == MARG_LIMIT && abi != LX_MIPS_N64;
+        break;
+    }
+    case MARG_PGRP:
+        args[0] = 0;
+        break;
     case MARG_AT:
         args[3] = args[2];
         args[2] = args[1];
