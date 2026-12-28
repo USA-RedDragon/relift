@@ -1470,13 +1470,19 @@ static void check_negative_timer_stop(bool negative_interval)
     c->r[1] = c->r[2] = c->r[3] = c->r[4] = 0;
     CHECK_EQ(svc(c, 0x1B), RL_OK);
     CHECK_EQ(c->r[0], CTR_OK);
+    ctr_event *event = ctr_handle_kind(ctr_self(c), timer, CTR_K_TIMER);
+    CHECK(event);
+    if (!event)
+        return;
+    ctr_obj_ref(&event->o);
     c->r[0] = timer;
     c->r[1] = c->r[4] = negative_interval ? UINT32_MAX : 0;
     c->r[2] = c->r[3] = negative_interval ? 0 : UINT32_MAX;
     CHECK_EQ(svc(c, 0x1B), RL_PENDING);
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
-    ctr_event *event = ctr_handle_kind(ctr_self(c), timer, CTR_K_TIMER);
-    CHECK(event && event->signaled && !event->due && !event->period);
+    CHECK(!ctr_handle_kind(ctr_self(c), timer, CTR_K_TIMER));
+    CHECK(event->signaled && !event->due && !event->period);
+    ctr_obj_unref(&event->o);
 }
 
 TEST(set_timer_stops_for_a_negative_initial_delay) { check_negative_timer_stop(false); }
