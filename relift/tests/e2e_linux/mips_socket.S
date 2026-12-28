@@ -3,6 +3,8 @@
 #if ABI_BITS == 64
 #define ADD daddiu
 .equ SYS_socket, 5040
+.equ SYS_sendmmsg, 5302
+.equ SYS_recvmmsg, 5294
 .equ SYS_getsockopt, 5054
 .equ SYS_setsockopt, 5053
 .equ SYS_sendmsg, 5045
@@ -22,6 +24,8 @@
 #elif ABI_BITS == 32
 #define ADD daddiu
 .equ SYS_socket, 6040
+.equ SYS_sendmmsg, 6307
+.equ SYS_recvmmsg, 6298
 .equ SYS_getsockopt, 6054
 .equ SYS_setsockopt, 6053
 .equ SYS_sendmsg, 6045
@@ -42,6 +46,9 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_socket, 4183
+.equ SYS_sendmmsg, 4343
+.equ SYS_recvmmsg, 4335
+.equ SYS_socketcall, 4102
 .equ SYS_getsockopt, 4173
 .equ SYS_setsockopt, 4181
 .equ SYS_sendmsg, 4179
@@ -162,6 +169,50 @@ _start:
     check $8, 81
     lbu $8, 97($sp)
     check $8, 82
+    .macro batch nr
+    move $4, $16
+    move $5, $20
+    addiu $6, $zero, 1
+    move $7, $zero
+    sw $zero, 7 * WORD($20)
+    call SYS_sendmmsg
+    check $2, 1
+    lw $8, 7 * WORD($20)
+    check $8, 2
+    sw $zero, 7 * WORD($20)
+    sb $zero, 98($sp)
+    sb $zero, 97($sp)
+    move $4, $17
+    move $5, $20
+    addiu $6, $zero, 1
+    move $7, $zero
+    move $8, $zero
+    sw $zero, 16($sp)
+    call \nr
+    check $2, 1
+    lw $8, 7 * WORD($20)
+    check $8, 2
+    lbu $8, 98($sp)
+    check $8, 81
+    lbu $8, 97($sp)
+    check $8, 82
+    .endm
+    batch SYS_recvmmsg
+#if !ABI_BITS
+    addiu $8, $zero, 1
+    sw $8, 224($sp)
+    sw $8, 228($sp)
+    sw $zero, 232($sp)
+    ADD $8, $sp, 240
+    sw $8, 236($sp)
+    addiu $4, $zero, 8
+    ADD $5, $sp, 224
+    call SYS_socketcall
+    lw $4, 240($sp)
+    call SYS_close
+    lw $4, 244($sp)
+    call SYS_close
+#endif
     addiu $8, $zero, 83
     sb $8, 40($sp)
     move $4, $16

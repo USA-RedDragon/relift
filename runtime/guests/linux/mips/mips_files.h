@@ -10,7 +10,7 @@
 #include <string.h>
 
 enum mips_args {
-    MARG_SOCKOPT, MARG_MSGHDR,
+    MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
     MARG_ADVISE, MARG_AHEAD,
     MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
@@ -41,6 +41,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         uint16_t call;
         enum mips_args shape;
     } calls[] = {
+        {{4343, 6307, 5302}, NR_sendmmsg, MARG_SEND_BATCH},
+        {{4335, 6298, 5294}, NR_recvmmsg, MARG_RECV_BATCH},
         {{4173, 6054, 5054}, NR_getsockopt, MARG_SOCKOPT},
         {{4181, 6053, 5053}, NR_setsockopt, MARG_SOCKOPT},
         {{4179, 6045, 5045}, NR_sendmsg, MARG_MSGHDR},
@@ -167,6 +169,28 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4436, 6436, 5436}, NR_close_range, MARG_DIRECT},
         {{4342, 6306, 5301}, NR_syncfs, MARG_DIRECT},
     };
+    bool packed = abi == LX_MIPS_O32 && nr == 4102;
+    uint32_t words[6] = {0};
+    if (packed) {
+        static const struct {
+            uint16_t nr;
+            uint8_t count;
+        } sub[] = {
+            {0, 0}, {4183, 3}, {4169, 3}, {4170, 3}, {4174, 2}, {4168, 3}, {4172, 3},
+            {4171, 3}, {4184, 4}, {4178, 4}, {4175, 4}, {4180, 6}, {4176, 6}, {4182, 2},
+            {4181, 5}, {4173, 5}, {4179, 3}, {4177, 3}, {4334, 4}, {4335, 5}, {4343, 4},
+        };
+        if (!a[0] || a[0] >= sizeof sub / sizeof *sub) {
+            rl_guest_stop_at(c, "MIPS socketcall", c->pc - 4, "unsupported MIPS socketcall %llu", (unsigned long long)a[0]);
+            *result = LX_PENDING;
+            return true;
+        }
+        if (!lx_get_u32s(a[1], words, sub[a[0]].count)) {
+            *result = -L_EFAULT;
+            return true;
+        }
+        nr = sub[a[0]].nr;
+    }
     if (!nr)
         return false;
     unsigned i = 0;
@@ -177,9 +201,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     const uint64_t cwd = (uint64_t)(int64_t)L_AT_FDCWD;
     uint64_t args[6];
     for (unsigned j = 0; j < 6; ++j)
-        args[j] = abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
+        args[j] = packed ? words[j] : abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    if (abi == LX_MIPS_O32 && (shape == MARG_SOCKOPT || shape == MARG_WAITID || shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
+    if (!packed && abi == LX_MIPS_O32 && (shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
+        shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
         uint32_t stack[2] = {0};
         if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
@@ -219,6 +244,28 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
                 *result = -L_EFAULT;
         }
         return true;
+    }
+    case MARG_SEND_BATCH:
+    case MARG_RECV_BATCH: {
+        uint64_t mask = shape == MARG_RECV_BATCH ? 0x14147 : 0x4147;
+        if (args[3] & ~mask) {
+            rl_guest_stop_at(c, "MIPS mmsghdr", c->pc - 4, "unsupported MIPS message flags 0x%llx", (unsigned long long)args[3]);
+            *result = LX_PENDING;
+            return true;
+        }
+        uint64_t stride = abi == LX_MIPS_N64 ? 64 : 32;
+        for (uint32_t j = 0; j < (uint32_t)args[2] && j < 1024; ++j) {
+            l_msghdr h;
+            if (!lx_get_msghdr(args[1] + stride * j, &h))
+                break;
+            if (h.controllen) {
+                rl_guest_stop_at(c, "MIPS mmsghdr", c->pc - 4, "unsupported MIPS control length %llu", (unsigned long long)h.controllen);
+                *result = LX_PENDING;
+                return true;
+            }
+        }
+        lx_ts32 = shape == MARG_RECV_BATCH && abi != LX_MIPS_N64;
+        break;
     }
     case MARG_MSGHDR: {
         l_msghdr h;
@@ -260,7 +307,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         if (shape == MARG_SHORT_MSG) {
             args[4] = 0;
             args[5] = 0;
-        } else if (abi == LX_MIPS_O32) {
+        } else if (!packed && abi == LX_MIPS_O32) {
             uint32_t tail[2];
             if (!lx_get_u32s(lx_arch_sp(c) + 16, tail, 2)) {
                 *result = -L_EFAULT;
