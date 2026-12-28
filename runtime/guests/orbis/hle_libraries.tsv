@@ -80,6 +80,8 @@ sceAgcDriverSetHsOffchipParam	libSceAgcDriver	ps5
 sceAgcDriverSetTFRing	libSceAgcDriver	ps5
 sceAgcDriverSubmitAcb	libSceAgcDriver	ps5
 sceAgcDriverSubmitDcb	libSceAgcDriver	ps5
+sceAjmInitialize	libSceAjm	ps5
+sceAjmModuleRegister	libSceAjm	ps5
 sceAmprAmmGiveDirectMemory	libSceAmpr	ps5
 sceAmprAprCommandBufferConstructor	libSceAmpr	ps5
 sceAmprAprCommandBufferReadFile	libSceAmpr	ps5

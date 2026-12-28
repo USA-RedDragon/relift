@@ -674,10 +674,8 @@ static const struct {
     { UINT64_C(0xe6d39f9da0a572a3), 1, "sceAjmBatchStart" },
     { UINT64_C(0xfea2ec7c3032c086), 1, "sceAjmBatchWait" },
     { UINT64_C(0x307babeaa0ac52eb), 1, "sceAjmFinalize" },
-    { UINT64_C(0x765fb87874b352ee), 1, "sceAjmInitialize" },
     { UINT64_C(0x031a03ac8369e09f), 1, "sceAjmInstanceCreate" },
     { UINT64_C(0x45b2dbb8abfcce1a), 1, "sceAjmInstanceDestroy" },
-    { UINT64_C(0x43777216ec069fae), 1, "sceAjmModuleRegister" },
     { UINT64_C(0x5a2ec3b652d5f8a2), 1, "sceAjmModuleUnregister" },
     { UINT64_C(0xf1f7b9e64b65355a), 2, "sceAcmBatchStartBuffers" },
     { UINT64_C(0x44b37781195724b1), 2, "sceAcmBatchWait" },
@@ -1965,6 +1963,7 @@ static int run_program(void *arg)
     rl_orbis_direct_reset();
     rl_orbis_fs_reset();
     rl_orbis_user_service_reset();
+    rl_orbis_ajm_reset();
     rl_orbis_audio_out_reset();
     rl_orbis_avplayer_reset();
     rl_orbis_cxx_reset();
