@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use relift_cpu_rsp::decode::{self, Encoding};
+use relift_discover::engine::agenda::{Agenda, PathState};
 
 use crate::image::{Image, Source};
 
@@ -511,6 +512,34 @@ struct Copy {
 /// A layout: the word at each IMEM word.
 type Layout = Rc<Vec<Word>>;
 
+impl PathState for St {
+    type Snapshot = Self;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        self.join(saved);
+    }
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        self.join(&incoming)
+    }
+}
+
+/// Never let a path with an unknown SP address erase a known transfer.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Site {
+    pc: u16,
+    ctx: Option<u32>,
+    mem_known: bool,
+    dram_known: bool,
+}
+
 struct World {
     layout: Layout,
     /// The candidates chosen, in order: a text, then maybe its data.
@@ -521,11 +550,10 @@ struct World {
     seed: Option<(u32, St)>,
     /// Whether the world forked to its data candidates.
     forked: bool,
-    states: HashMap<(u16, Option<u32>), St>,
     ctxs: HashMap<u16, usize>,
     /// Per word, the registers its code reads before it writes them.
     live: HashMap<u16, u32>,
-    work: Vec<(u16, Option<u32>)>,
+    work: Agenda<Site, St, ()>,
     /// The IMEM ranges its DMAs write.
     ranges: BTreeSet<(u32, u32)>,
     /// It lost a path or a DMA.
@@ -633,10 +661,9 @@ impl Run<'_> {
             seg,
             seed: None,
             forked: false,
-            states: HashMap::new(),
             ctxs: HashMap::new(),
             live: HashMap::new(),
-            work: Vec::new(),
+            work: Agenda::new(0, false, 0, u64::MAX),
             ranges: BTreeSet::new(),
             unknown: false,
             next: BTreeSet::new(),
@@ -667,8 +694,18 @@ impl Run<'_> {
                 h = (h ^ r as u32 ^ x).wrapping_mul(0x0100_0193);
             }
             st.ctx = Some(h);
-            if !w.states.contains_key(&(pc, st.ctx)) {
-                let n = w.ctxs.entry(pc).or_insert(0);
+            let seen = [false, true].into_iter().any(|mem_known| {
+                [false, true].into_iter().any(|dram_known| {
+                    w.work.seen(Site {
+                        pc,
+                        ctx: st.ctx,
+                        mem_known,
+                        dram_known,
+                    })
+                })
+            });
+            if !seen {
+                let n = w.ctxs.entry(pc).or_default();
                 if *n >= MAX_CTX {
                     st.ctx = None;
                 } else {
@@ -676,29 +713,24 @@ impl Run<'_> {
                 }
             }
         }
-        let key = (pc, st.ctx);
-        let changed = match w.states.get_mut(&key) {
-            Some(old) => old.join(&st),
-            None => {
-                w.states.insert(key, st);
-                true
-            }
+        let key = Site {
+            pc,
+            ctx: st.ctx,
+            mem_known: st.mem.vals().is_some(),
+            dram_known: st.dram.vals().is_some(),
         };
-        if changed {
-            w.work.push(key);
-        }
+        w.work.push(key, st);
     }
 
     fn run(&mut self) {
-        while let Some(wi) = self.worlds.iter().position(|w| !w.work.is_empty()) {
-            while let Some(key) = self.worlds[wi].work.pop() {
+        while let Some(wi) = self.worlds.iter().position(|w| w.work.pending()) {
+            while let Some((key, st)) = self.worlds[wi].work.pop() {
                 self.steps += 1;
                 if self.steps > MAX_STEPS {
                     self.limited = true;
                     return;
                 }
-                let st = self.worlds[wi].states[&key].clone();
-                self.step(wi, key.0, st);
+                self.step(wi, key.pc, st);
             }
         }
     }
@@ -1264,7 +1296,7 @@ fn exec(st: &mut St, w: u32, enc: Encoding, inits: &mut BTreeSet<u16>) -> Option
 type Reach = (BTreeSet<(u32, u32)>, bool);
 
 /// The layouts of every start, merged by their words.
-pub(crate) fn layouts(cpu: &Cpu<'_>) -> Vec<RspLayout> {
+pub(crate) fn layouts(cpu: &Cpu<'_>, stops: &mut BTreeSet<(u32, u32)>) -> Vec<RspLayout> {
     let in_code = |w: &Word| {
         w.is_some_and(|(_, s, o)| {
             cpu.code
@@ -1323,6 +1355,9 @@ pub(crate) fn layouts(cpu: &Cpu<'_>) -> Vec<RspLayout> {
         };
         run.add(w0, at, St::new());
         run.run();
+        if run.steps > MAX_STEPS {
+            stops.insert((seg, 0x1000 | at));
+        }
         if start.is_some() && run.worlds.len() < 2 {
             continue;
         }
@@ -1348,7 +1383,7 @@ pub(crate) fn layouts(cpu: &Cpu<'_>) -> Vec<RspLayout> {
             }
         }
         for (w, (r, u)) in run.worlds.iter().zip(reach) {
-            if w.states.is_empty() || w.forked {
+            if w.seed.is_none() || w.forked {
                 continue;
             }
             let e = merged.entry(parts(&w.layout)).or_default();

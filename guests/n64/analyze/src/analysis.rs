@@ -794,6 +794,15 @@ impl<'a> Driver<'a> {
                 }
             }
         }
+        let rsp = self.rsp(&sp, words);
+        let mut stops = BTreeSet::new();
+        let rsp_layouts = self.layouts(&sp, &rsp, &units, &functions, &mut stops);
+        for (segment, site) in stops {
+            unres.insert(
+                (segment, site, crate::report::UnresolvedKind::RspStepLimit),
+                String::from("RSP start in IMEM"),
+            );
+        }
         let unresolved = unres
             .into_iter()
             .map(|((segment, site, kind), detail)| Unresolved {
@@ -813,8 +822,6 @@ impl<'a> Driver<'a> {
                 len,
             })
             .collect();
-        let rsp = self.rsp(&sp, words);
-        let rsp_layouts = self.layouts(&sp, &rsp, &units, &functions);
         Report {
             boot,
             entry,
@@ -840,6 +847,7 @@ impl<'a> Driver<'a> {
         rsp: &[RspImage],
         units: &[Unit],
         functions: &[Function],
+        stops: &mut BTreeSet<(u32, u32)>,
     ) -> Vec<RspLayout> {
         let mut groups: BTreeMap<Loc, BTreeSet<ucode::Cand>> = BTreeMap::new();
         let mut computed = BTreeSet::new();
@@ -900,7 +908,7 @@ impl<'a> Driver<'a> {
                 .map(|i| (i.source, i.offset, i.offset + i.len))
                 .collect(),
         };
-        ucode::layouts(&cpu)
+        ucode::layouts(&cpu, stops)
     }
 
     fn rsp(&self, sp: &BTreeSet<(u32, u32, u32, u32, u32)>, words: &[Words]) -> Vec<RspImage> {

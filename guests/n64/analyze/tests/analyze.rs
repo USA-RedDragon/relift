@@ -762,6 +762,57 @@ fn a_segment_table_entry_links_an_overlay() {
 }
 
 #[test]
+fn unknown_overlay_does_not_hide_a_proven_dma() {
+    let mut b = rom(ENTRY, 0x10_4000);
+    let ucode = ENTRY + 0x1000;
+    let overlay = ENTRY + 0x3000;
+    put(
+        &mut b,
+        BOOT,
+        &[
+            lui(T0, 0xA404),
+            ori(T1, ZERO, 0x1000),
+            sw(T1, 0, T0),
+            ori(T1, ZERO, ucode as u16),
+            sw(T1, 4, T0),
+            ori(T1, ZERO, 0xFF),
+            sw(T1, 8, T0),
+            jr(RA),
+            NOP,
+        ],
+    );
+    for known_first in [false, true] {
+        let load = ori(T1, ZERO, overlay as u16);
+        let set = mtc0(T1, 1);
+        put(
+            &mut b,
+            at(ucode),
+            &[
+                ori(T0, ZERO, 0x1080),
+                mtc0(T0, 0),
+                beq(A0, ZERO, 4),
+                ori(T2, ZERO, 0x7F),
+                if known_first { load } else { NOP },
+                beq(ZERO, ZERO, 3),
+                if known_first { set } else { NOP },
+                if known_first { NOP } else { load },
+                if known_first { NOP } else { set },
+                mtc0(T2, 2),
+                0x0000_000D,
+            ],
+        );
+        put(&mut b, at(overlay), &[0x4A02_0800; 32]);
+        let rep = run(&b);
+        assert!(rep.rsp_layouts.iter().any(|l| l.unknown));
+        assert!(rep.rsp_layouts.iter().any(|l| {
+            l.parts
+                .iter()
+                .any(|p| p.imem == 0x80 && p.offset == at(overlay) as u32 && p.len == 0x80)
+        }));
+    }
+}
+
+#[test]
 fn a_microcode_overlay_dma_gives_its_imem_layout() {
     let mut b = rom(ENTRY, 0x10_4000);
     let ucode = ENTRY + 0x1000;

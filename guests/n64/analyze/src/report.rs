@@ -94,6 +94,8 @@ pub enum UnresolvedKind {
     NoCode,
     /// A function exhausted its instruction walk budget.
     StepLimit,
+    /// The RSP start at this SP memory address exhausted its walk budget.
+    RspStepLimit,
 }
 
 impl UnresolvedKind {
@@ -107,6 +109,7 @@ impl UnresolvedKind {
             UnresolvedKind::Outside => "outside",
             UnresolvedKind::NoCode => "no-code",
             UnresolvedKind::StepLimit => "step-limit",
+            UnresolvedKind::RspStepLimit => "rsp-step-limit",
         }
     }
 }
