@@ -593,6 +593,28 @@ pub(crate) struct Target {
     pub(crate) merge: bool,
 }
 
+/// Emit one function per lifted block. Each tuple supplies its C name, block
+/// and raw instruction. Names and block addresses must be unique. The input
+/// need not be ordered; the ordinary emitter receives functions in PC order.
+pub fn emit_blocks(fe: &dyn Frontend, blocks: &[(String, Block, u64)], opts: &Options) -> Output {
+    let mut functions: Vec<_> = blocks
+        .iter()
+        .map(|(name, block, raw)| Function {
+            entry: block.pc,
+            name: name.clone(),
+            guest_name: None,
+            span: block.len.into(),
+            insts: BTreeMap::from([(block.pc, Insn::Lifted { block, raw: *raw })]),
+            tables: BTreeMap::new(),
+            pads: BTreeSet::new(),
+            guesses: BTreeMap::new(),
+            entries: BTreeMap::new(),
+        })
+        .collect();
+    functions.sort_unstable_by_key(|f| f.entry);
+    emit(fe, &functions, &[], opts)
+}
+
 /// Emits the functions `fns` and the overrides `overrides` with frontend `fe`.
 pub fn emit(
     fe: &dyn Frontend,
