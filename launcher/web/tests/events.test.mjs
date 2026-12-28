@@ -137,7 +137,8 @@ test('accessories receive F11 and a real DOM lock snapshot on both routes', () =
 
 test('accessory keys use USB HID without aliasing left and right modifiers', () => {
   for (const [code, usage] of [['KeyA', 4], ['KeyZ', 29], ['Digit1', 30], ['Numpad2', 90],
-    ['ShiftLeft', 225], ['ShiftRight', 229], ['ControlLeft', 224], ['AltRight', 230]]) {
+    ['ShiftLeft', 225], ['ShiftRight', 229], ['ControlLeft', 224], ['AltRight', 230],
+    ['IntlRo', 135], ['KanaMode', 136], ['IntlYen', 137], ['Convert', 138], ['NonConvert', 139]]) {
     const make = keyMessage({ code }, true), release = keyMessage({ code }, false);
     assert.ok(make, `no make packet for ${code}`);
     assert.ok(release, `no break packet for ${code}`);

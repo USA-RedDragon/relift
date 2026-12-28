@@ -63,8 +63,11 @@ typedef struct md_io_key_event {
 
 typedef struct md_io_keyboard {
     md_io_key_event event[MD_IO_KEYS];
-    uint8_t head, count, locks;
-    bool latched;
+    uint16_t pad, report_pad;
+    uint64_t repeat_at, report_repeat_at;
+    uint8_t head, count, locks, report_locks;
+    uint8_t repeat_key, repeat_reads, report_repeat_key, report_repeat_reads;
+    bool latched, japanese;
 } md_io_keyboard;
 
 /** @brief The 6-button pad's count resets this many microseconds after the last TH rise. */

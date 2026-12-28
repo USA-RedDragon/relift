@@ -104,6 +104,7 @@ const HID_CODES = new Map([
   ...['ControlLeft', 'ShiftLeft', 'AltLeft', 'MetaLeft', 'ControlRight', 'ShiftRight', 'AltRight', 'MetaRight'].map((code, i) => [code, i + 224]),
   ['PrintScreen', 70], ['ScrollLock', 71], ['Pause', 72], ['Home', 74], ['Delete', 76], ['End', 77],
   ['NumpadDecimal', 99], ['ContextMenu', 101],
+  ['IntlRo', 135], ['KanaMode', 136], ['IntlYen', 137], ['Convert', 138], ['NonConvert', 139],
 ]);
 
 export function keyLockFlags(e) {

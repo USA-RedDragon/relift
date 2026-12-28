@@ -150,7 +150,7 @@ TEST(md_native_mouse_keyboard_and_keypad_sample_host_input)
 
     const uint8_t mouse[] = {11, 15, 15, 1, 1, 14, 15, 2, 0};
     read_nibbles(&m.io, 1, 0, mouse, sizeof mouse);
-    const uint8_t key_make[] = {1, 3, 4, 15, 15, 15, 8, 0, 14, 1, 12, 0, 1};
+    const uint8_t key_make[] = {1, 3, 4, 15, 15, 7, 8, 0, 14, 1, 12, 0, 1};
     read_nibbles(&m.io, 2, 0, key_make, sizeof key_make);
     md_io_write(&m.io, 0, 6, 0x60);
     md_io_write(&m.io, 0, 3, 0x60);
@@ -164,7 +164,7 @@ TEST(md_native_mouse_keyboard_and_keypad_sample_host_input)
     md_poll_pads(&m, &accessories, 1);
     const uint8_t mouse_idle[] = {11, 15, 15, 0, 0, 0, 0, 0, 0};
     read_nibbles(&m.io, 1, 250000, mouse_idle, sizeof mouse_idle);
-    const uint8_t keypad_make[] = {1, 3, 4, 15, 15, 15, 8, 0, 14, 7, 2, 0, 1};
+    const uint8_t keypad_make[] = {1, 3, 4, 15, 15, 7, 8, 0, 14, 7, 2, 0, 1};
     read_nibbles(&m.io, 2, 250000, keypad_make, sizeof keypad_make);
     const uint8_t key_break[] = {1, 3, 4, 15, 15, 15, 8, 0, 7, 1, 12, 0, 1};
     read_nibbles(&m.io, 2, 500000, key_break, sizeof key_break);
@@ -233,6 +233,13 @@ TEST(md_native_saturn_keyboard_reports_the_documented_us_scan_codes)
         rl_input_snapshot input = {0};
         unsigned hid = keys[i].hid;
         uint8_t packet[] = {1, 3, 4, 15, 15, 15, 8, 0, 14, (uint8_t)(keys[i].code >> 4), (uint8_t)(keys[i].code & 15), 0, 1};
+        static const struct { uint8_t code, index, nibble; } compat[] = {
+            {0x15, 6, 0}, {0x1a, 4, 11}, {0x1b, 5, 13}, {0x1c, 5, 7}, {0x21, 4, 13}, {0x22, 4, 14},
+            {0x23, 5, 14}, {0x24, 5, 11}, {0x76, 4, 7}, {0x86, 3, 11}, {0x89, 3, 14}, {0x8a, 3, 13}, {0x8d, 3, 7},
+        };
+        for (unsigned j = 0; j < sizeof compat / sizeof compat[0]; j++)
+            if (compat[j].code == keys[i].code)
+                packet[compat[j].index] = compat[j].nibble;
         input.keys[hid / 64] = UINT64_C(1) << (hid % 64);
         rl_input_publish(&input);
         md_poll_pads(&m, &accessories, (uint64_t)i * 2);
@@ -240,6 +247,8 @@ TEST(md_native_saturn_keyboard_reports_the_documented_us_scan_codes)
         rl_input_publish(&(rl_input_snapshot){0});
         md_poll_pads(&m, &accessories, (uint64_t)i * 2 + 1);
         packet[8] = 7;
+        for (unsigned j = 3; j < 7; j++)
+            packet[j] = j == 6 ? 8 : 15;
         read_nibbles(&m.io, 2, 260000 * i + 130000, packet, sizeof packet);
     }
     md_accessories_free(&accessories, &m.io);

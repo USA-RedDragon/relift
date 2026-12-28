@@ -1242,6 +1242,10 @@ These rows need an observation not specified by the cited source. The maintainer
 
 Use a source-authored guest program and change one input at a time. Record console revision, accessory model, clock mode, the matching control trace, and guest-visible results. Debug bits that can make pins drive against each other are only for an isolated, high-impedance fixture.
 
+#### Saturn keyboard timing beyond the documented packet contract
+
+- The Saturn keyboard's 12-nibble packet and TR/TL handshake are covered. Plutiedev prescribes waiting for TL, but gives no exact pin-settling or typematic values. Beetle Saturn's PS/2 profile uses 400 ms then 1/30 s, and its native Japanese profile counts 30 reports then six; those are emulator reference values, not console measurements. Measure TR→TL and the first stable data nibble, and repeat after a held key across successive read rates on both physical variants. This is additional hardware fidelity, not a missing behavior in the documented packet rows.
+
 #### Documented cartridge signals without a supported consumer
 
 - `cartridge-slot.advanced-address-decoding`: [Plutiedev](https://www.plutiedev.com/cartridge-slot#advanced-address-decoding) specifies full address, byte lanes, `/CAS0`, and the three non-acknowledging windows. The generic callback is tested, but no authorized, documented board exercising those windows in a launched program has been found. The documented 32X and SVP cases are separate systems.

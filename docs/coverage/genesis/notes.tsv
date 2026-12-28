@@ -1,6 +1,7 @@
 # title: genesis: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
+# Saturn keyboard: Plutiedev documents the 12-nibble handshake; exact hardware settling and repeat intervals are unmeasured. The 400 ms / 1/30 s and 30 / 6 report defaults are Beetle Saturn 112ef336bffb emulator reference values. See GAPS.md.
 table	status	ids	note
 registers	partial	0xa1000e 0xa10010 0xa10012 0xa10014 0xa10016 0xa10018 0xa1001a 0xa1001c 0xa1001e	timed UART registers and receive requests are exercised; hardware status-read arming, overrun, framing error and interrupt clear remain unverified (probes/serial-irq.md)
 modes	n/a	hardware-issues.cpu-and-memory-issues.flashcarts-may-initialize-memory-on-boot	initialization by an optional flash cartridge bootloader is not a property of the base console; the separate power-on RAM row remains open
@@ -11,7 +12,6 @@ modes	n/a	saturn-keyboard.converting-scancodes-into-ascii	the peripheral deliver
 registers	n/a	vdp:r14	unused on retail consoles: they only address the 128 KiB VRAM mode, which is not fitted
 modes	partial	io-ports.external-interrupt	a running 68000 verifies falling TH as input and the controller, VDP and CPU gates; the request latch, duplicate delivery and acknowledge ordering need the phase 9 console trace (probes/serial-irq.md)
 modes	partial	io-ports.serial-mode io-ports.serial-mode.sending-bytes-in-serial-mode io-ports.serial-mode.receiving-bytes-in-serial-mode	all three virtual UARTs are timed; status-read arming, error and receive clear details still need hardware evidence (probes/serial-irq.md)
-modes	partial	saturn-keyboard saturn-keyboard.reading-the-keyboard	packet contents and pin sequencing are exercised at the chip; exact settling times and live host input are not verified
 modes	partial	printer printer.using-the-printer	shift and strobe and the raster sink are covered; physical busy timing and printer compatibility are not verified
 modes	partial	peripheral-id peripheral-id.known-peripheral-ids	pad, mouse, Sega multitap and printer IDs are exercised; other devices in the table are not all modeled
 modes	partial	hardware-issues.peripherals-etc.backwards-compatibility-with-6-button-controllers	holding MODE at power-on makes a directly connected wired six-button pad use the ordinary three-button protocol in native and WASI; the infrared pad and its MODE+X+C startup combination are not modeled

@@ -853,9 +853,9 @@ TEST(md_machine_guest_times_out_on_unplug_and_can_resynchronize)
     static const rl_unit unit = {
         .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "packet unplug",
     };
-    const md_io_device devices[] = {MD_IO_MOUSE, MD_IO_MOUSE2, MD_IO_SEGA_TAP};
-    char *const settings[] = {"genesis.p1.device=mouse", "genesis.p1.device=mouse2", "genesis.p1.device=sega-tap"};
-    const uint8_t headers[] = {11, 11, 15};
+    const md_io_device devices[] = {MD_IO_MOUSE, MD_IO_MOUSE2, MD_IO_SEGA_TAP, MD_IO_SATURN_KEYBOARD};
+    char *const settings[] = {"genesis.p1.device=mouse", "genesis.p1.device=mouse2", "genesis.p1.device=sega-tap", "genesis.p1.device=keyboard"};
+    const uint8_t headers[] = {11, 11, 15, 1};
     for (unsigned i = 0; i < sizeof devices / sizeof devices[0]; ++i) {
         md_accessories accessories;
         start_accessory_probe(&unit, settings[i], "genesis.p2.device=none", &accessories);
@@ -872,6 +872,254 @@ TEST(md_machine_guest_times_out_on_unplug_and_can_resynchronize)
         md_accessories_free(&accessories, &machine.io);
         md_machine_free(&machine);
     }
+}
+
+static RL_LIFTED(saturn_keyboard_full_packet)
+{
+    const uint32_t data = 0xa10005;
+    md_main_write(c, mem, data + 6, 1, 0x60);
+    for (unsigned packet = 0; packet < 7; ++packet) {
+        md_main_write(c, mem, data, 1, 0x60);
+        unsigned row = ACCESSORY_LOG + packet * 16u;
+        uint8_t first = 0xff;
+        (void)guest_mouse_read(c, mem, data, &first, true);
+        md_main_write(c, mem, row, 1, first);
+        for (unsigned nibble = 0; nibble < 12; ++nibble) {
+            uint8_t value = 0xff;
+            (void)guest_mouse_read(c, mem, data, &value, (nibble & 1u) != 0);
+            md_main_write(c, mem, row + nibble + 1, 1, value);
+        }
+    }
+    md_main_write(c, mem, data, 1, 0x60);
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_reads_saturn_keys_locks_and_pad_compatibility_as_one_report)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, saturn_keyboard_full_packet}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "keyboard report",
+    };
+    md_accessories accessories;
+    start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=keyboard", &accessories);
+    const uint64_t a = UINT64_C(1) << 4, x = UINT64_C(1) << 27, right = UINT64_C(1) << (0x4f - 64);
+    const uint64_t states[][2] = {{a, 0}, {a | x, 0}, {a | x, right}, {x, right}, {0, right}, {0, 0}};
+    const uint16_t buttons[RL_INPUT_PADS] = {0};
+    for (unsigned i = 0; i < sizeof states / sizeof states[0]; ++i) {
+        const rl_input_snapshot input = {.keys = {states[i][0], states[i][1]}, .modifiers = 0x30};
+        md_accessories_sample(&accessories, &machine.io, &input, buttons);
+    }
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    static const uint8_t expected[7][13] = {
+        {1, 3, 4, 15, 15, 7, 8, 6, 14, 1, 12, 0, 1},
+        {1, 3, 4, 15, 14, 7, 8, 6, 14, 2, 2, 0, 1},
+        {1, 3, 4, 7, 14, 7, 8, 6, 14, 8, 13, 0, 1},
+        {1, 3, 4, 7, 14, 15, 8, 6, 7, 1, 12, 0, 1},
+        {1, 3, 4, 7, 15, 15, 8, 6, 7, 2, 2, 0, 1},
+        {1, 3, 4, 15, 15, 15, 8, 6, 7, 8, 13, 0, 1},
+        {1, 3, 4, 15, 15, 15, 8, 6, 6, 0, 0, 0, 1},
+    };
+    for (unsigned packet = 0; packet < sizeof expected / sizeof expected[0]; ++packet)
+        for (unsigned nibble = 0; nibble < sizeof expected[packet]; ++nibble)
+            CHECK_EQ(accessory_result(ACCESSORY_LOG + 16u * packet + nibble), expected[packet][nibble]);
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_guest_reads_japanese_language_keys_and_keyboard_owned_locks)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, saturn_keyboard_full_packet}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "Japanese keys",
+    };
+    md_accessories accessories;
+    start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=keyboard", &accessories);
+    CHECK_EQ(rl_settings_set("genesis.keyboard.japanese", "true"), RL_SETTING_OK);
+    md_accessories_attach(&accessories, &machine.io);
+    const rl_input_snapshot input = {.keys = {UINT64_C(1) << 0x39,
+        (UINT64_C(1) << (0x47 - 64)) | (UINT64_C(1) << (0x53 - 64)), UINT64_C(0x1f) << 7}, .modifiers = 0x20};
+    const uint16_t buttons[RL_INPUT_PADS] = {0};
+    md_accessories_sample(&accessories, &machine.io, &input, buttons);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    const uint8_t codes[] = {0x58, 0x7e, 0x51, 0x13, 0x6a, 0x64, 0x67};
+    for (unsigned i = 0; i < sizeof codes; ++i) {
+        unsigned log = ACCESSORY_LOG + i * 16u;
+        CHECK_EQ(accessory_result(log + 7), i ? 5 : 4);
+        CHECK_EQ(accessory_result(log + 8), 14);
+        CHECK_EQ((accessory_result(log + 9) << 4) | accessory_result(log + 10), codes[i]);
+    }
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
+static RL_LIFTED(saturn_keyboard_repeat_reports)
+{
+    const uint32_t data = 0xa10005;
+    md_main_write(c, mem, data + 6, 1, 0x60);
+    for (unsigned packet = 0; packet < 38; ++packet) {
+        md_main_write(c, mem, data, 1, 0x60);
+        uint8_t flags = 0xff, high = 0xff, low = 0xff;
+        uint8_t first = 0xff;
+        (void)guest_mouse_read(c, mem, data, &first, true);
+        unsigned count = packet == 15 ? 9 : 12;
+        for (unsigned i = 0; i < count; ++i) {
+            uint8_t nibble = 0xff;
+            (void)guest_mouse_read(c, mem, data, &nibble, (i & 1u) != 0);
+            if (i == 7)
+                flags = nibble;
+            if (i == 8)
+                high = nibble;
+            if (i == 9)
+                low = nibble;
+        }
+        md_main_write(c, mem, ACCESSORY_LOG + 2u * packet, 1, flags);
+        md_main_write(c, mem, ACCESSORY_LOG + 2u * packet + 1u, 1, (high << 4) | low);
+    }
+    md_main_write(c, mem, data, 1, 0x60);
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_clocks_japanese_keyboard_repeat_by_complete_reports)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, saturn_keyboard_repeat_reports}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "keyboard repeat",
+    };
+    for (unsigned japanese = 0; japanese < 2; ++japanese) {
+        md_accessories accessories;
+        start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=keyboard", &accessories);
+        CHECK_EQ(rl_settings_set("genesis.keyboard.japanese", japanese ? "true" : "false"), RL_SETTING_OK);
+        md_accessories_attach(&accessories, &machine.io);
+        const rl_input_snapshot input = {.keys = {UINT64_C(1) << 4}};
+        const uint16_t buttons[RL_INPUT_PADS] = {0};
+        md_accessories_sample(&accessories, &machine.io, &input, buttons);
+        CHECK_EQ(md_machine_run(&machine), 0);
+        CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+        for (unsigned p = 0; p < 38; ++p) {
+            bool make = p == 0 || (japanese && (p == 31 || p == 37));
+            CHECK_EQ(accessory_result(ACCESSORY_LOG + 2u * p), make ? 14 : 6);
+            if (p != 15)
+                CHECK_EQ(accessory_result(ACCESSORY_LOG + 2u * p + 1u), make ? 0x1c : 0);
+        }
+        md_accessories_free(&accessories, &machine.io);
+        md_machine_free(&machine);
+    }
+}
+
+static bool timed_keyboard_wait(rl_ctx *c, uint8_t *mem, unsigned milliseconds)
+{
+    const unsigned ticks = (MD_MCLK_NTSC / MD_M68K_DIV / 1000u) * milliseconds;
+    for (unsigned done = 0; done < ticks; done += 64u) {
+        c->time.budget -= 64;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return false;
+    }
+    return true;
+}
+
+static void timed_keyboard_report(rl_ctx *c, uint8_t *mem, unsigned step, unsigned count)
+{
+    const uint32_t port = 0xa10005;
+    uint8_t first = 0xff, flags = 0xff, hi = 0xff, lo = 0xff;
+    md_main_write(c, mem, port, 1, 0x60);
+    (void)guest_mouse_read(c, mem, port, &first, true);
+    for (unsigned i = 0; i < count; ++i) {
+        uint8_t nibble = 0xff;
+        (void)guest_mouse_read(c, mem, port, &nibble, (i & 1u) != 0);
+        if (i == 7)
+            flags = nibble;
+        else if (i == 8)
+            hi = nibble;
+        else if (i == 9)
+            lo = nibble;
+    }
+    md_main_write(c, mem, port, 1, 0x60);
+    md_main_write(c, mem, ACCESSORY_LOG + 3u * step, 1, first);
+    md_main_write(c, mem, ACCESSORY_LOG + 3u * step + 1u, 1, flags);
+    md_main_write(c, mem, ACCESSORY_LOG + 3u * step + 2u, 1, (hi << 4) | lo);
+}
+
+static RL_LIFTED(saturn_adapter_timed_repeat)
+{
+    const unsigned delay[] = {0, 398, 4, 0, 31, 4, 16, 40};
+    md_main_write(c, mem, 0xa1000b, 1, 0x60);
+    for (unsigned step = 0; step < sizeof delay / sizeof delay[0]; ++step) {
+        if (!timed_keyboard_wait(c, mem, delay[step]))
+            return RL_PENDING;
+        timed_keyboard_report(c, mem, step, step == 2 ? 9 : 12);
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 64;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+static bool timed_keyboard_frame(void *opaque, md_machine *m, const int16_t *samples, size_t count)
+{
+    (void)opaque;
+    (void)samples;
+    (void)count;
+    return m->vdp.frames >= 35;
+}
+
+static void timed_keyboard_release(rl_sched *sched, rl_event *event, uint64_t when)
+{
+    (void)sched;
+    (void)when;
+    const rl_input_snapshot input = {0};
+    const uint16_t buttons[RL_INPUT_PADS] = {0};
+    md_accessories_sample(event->opaque, &machine.io, &input, buttons);
+}
+
+TEST(md_machine_guest_times_ps2_keyboard_repeats_and_discards_aborted_reads)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, saturn_adapter_timed_repeat}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "PS/2 repeat",
+    };
+    const rl_unit *units[] = {&unit};
+    const md_machine_config cfg = {
+        .cart = {.rom = rom, .rom_size = sizeof rom}, .main_units = units, .main_count = 1, .frame = timed_keyboard_frame,
+    };
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK(md_accessories_declare());
+    char *args[] = {"fixture", "--relift-set", "genesis.p1.device=none", "--relift-set", "genesis.p2.device=keyboard",
+                   "--relift-set", "genesis.keyboard.japanese=false"};
+    rl_settings_args(7, args);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_accessories accessories;
+    md_accessories_attach(&accessories, &machine.io);
+    const rl_input_snapshot held = {.keys = {UINT64_C(1) << 4}};
+    const uint16_t buttons[RL_INPUT_PADS] = {0};
+    md_accessories_sample(&accessories, &machine.io, &held, buttons);
+    rl_event release = {.fire = timed_keyboard_release, .opaque = &accessories};
+    rl_sched_post(machine.sched, &release, (uint64_t)MD_MCLK_NTSC * 45u / 100u);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    const uint8_t flags[] = {14, 6, 14, 14, 6, 14, 7, 6};
+    const uint8_t codes[] = {0x1c, 0, 0xff, 0x1c, 0, 0x1c, 0x1c, 0};
+    for (unsigned step = 0; step < sizeof flags; ++step) {
+        unsigned log = ACCESSORY_LOG + 3u * step;
+        CHECK_EQ(accessory_result(log), 1);
+        CHECK_EQ(accessory_result(log + 1), flags[step]);
+        CHECK_EQ(accessory_result(log + 2), codes[step]);
+    }
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
 }
 
 static RL_LIFTED(ea_tap_report)

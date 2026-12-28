@@ -276,16 +276,84 @@ static uint8_t keypad_lines(md_io_port *p, uint8_t host)
     return (uint8_t)(0x60u | (clock ? keys & 15u : keys >> 4));
 }
 
-static void keyboard_packet(md_io_port *p)
+static uint16_t keyboard_pad_button(uint8_t code)
+{
+    switch (code) {
+    case 0x15: return MD_PAD_L;
+    case 0x1a: return MD_PAD_A;
+    case 0x1b: return MD_PAD_Y;
+    case 0x1c: return MD_PAD_R;
+    case 0x21: return MD_PAD_C;
+    case 0x22: return MD_PAD_B;
+    case 0x23: return MD_PAD_Z;
+    case 0x24: return MD_PAD_X;
+    case 0x76: return MD_PAD_START;
+    case 0x86: return MD_PAD_LEFT;
+    case 0x89: return MD_PAD_UP;
+    case 0x8a: return MD_PAD_DOWN;
+    case 0x8d: return MD_PAD_RIGHT;
+    default: return 0;
+    }
+}
+
+static uint8_t keyboard_pad_nibble(uint16_t buttons, uint16_t low, uint16_t second, uint16_t third, uint16_t high)
+{
+    return (uint8_t)(15u ^ ((buttons & low ? 1u : 0u) | (buttons & second ? 2u : 0u) |
+                            (buttons & third ? 4u : 0u) | (buttons & high ? 8u : 0u)));
+}
+
+/** @brief Emulator reference only: Beetle Saturn 112ef336bffb, smpc_iodevice.c lines 1449–1488 and 1858–1919. */
+enum {
+    MD_KB_PS2_FIRST_MS = 400,
+    MD_KB_PS2_REPEAT_HZ = 30,
+    MD_KB_JAPANESE_FIRST_REPORTS = 30,
+    MD_KB_JAPANESE_REPEAT_REPORTS = 6,
+};
+
+static void keyboard_packet(md_io_port *p, uint64_t now, uint32_t mclk)
 {
     md_io_keyboard *k = &p->keyboard;
     uint8_t *d = p->nibbles.data;
     static const uint8_t idle[] = {1, 3, 4, 15, 15, 15, 8, 0, 6, 0, 0, 0, 1};
     memcpy(d, idle, sizeof idle);
-    d[7] = k->locks & 7u;
+    k->report_pad = k->pad;
+    k->report_locks = k->locks;
+    k->report_repeat_key = k->repeat_key;
+    k->report_repeat_at = k->repeat_at;
+    k->report_repeat_reads = k->repeat_reads;
     k->latched = k->count != 0;
+    md_io_key_event event = {0};
     if (k->latched) {
-        md_io_key_event event = k->event[k->head];
+        event = k->event[k->head];
+        uint16_t button = keyboard_pad_button(event.code);
+        uint16_t opposite = button == MD_PAD_UP || button == MD_PAD_DOWN ? (MD_PAD_UP | MD_PAD_DOWN) :
+                            button == MD_PAD_LEFT || button == MD_PAD_RIGHT ? (MD_PAD_LEFT | MD_PAD_RIGHT) : 0;
+        if (event.down) {
+            k->report_pad = (uint16_t)((k->pad & ~opposite) | button);
+            k->report_repeat_key = event.code;
+            k->report_repeat_reads = MD_KB_JAPANESE_FIRST_REPORTS;
+            k->report_repeat_at = now + (uint64_t)mclk * MD_KB_PS2_FIRST_MS / 1000u;
+            if (k->japanese && (event.code == 0x58 || event.code == 0x7e))
+                k->report_locks ^= event.code == 0x58 ? 4u : 1u;
+        } else {
+            k->report_pad &= (uint16_t)~button;
+            if (event.code == k->repeat_key)
+                k->report_repeat_key = 0;
+        }
+    } else if (k->repeat_key) {
+        bool repeat = k->japanese ? k->repeat_reads && --k->report_repeat_reads == 0 : now >= k->repeat_at;
+        if (repeat) {
+            event = (md_io_key_event){.code = k->repeat_key, .down = true};
+            k->report_repeat_reads = MD_KB_JAPANESE_REPEAT_REPORTS;
+            k->report_repeat_at = now + mclk / MD_KB_PS2_REPEAT_HZ;
+        }
+    }
+    d[3] = keyboard_pad_nibble(k->report_pad, MD_PAD_UP, MD_PAD_DOWN, MD_PAD_LEFT, MD_PAD_RIGHT);
+    d[4] = keyboard_pad_nibble(k->report_pad, MD_PAD_B, MD_PAD_C, MD_PAD_A, MD_PAD_START);
+    d[5] = keyboard_pad_nibble(k->report_pad, MD_PAD_Z, MD_PAD_Y, MD_PAD_X, MD_PAD_R);
+    d[6] = k->report_pad & MD_PAD_L ? 0 : 8;
+    d[7] = k->report_locks & 7u;
+    if (event.code) {
         d[8] = event.down ? 14 : 7;
         d[9] = event.code >> 4;
         d[10] = event.code & 15u;
@@ -293,7 +361,22 @@ static void keyboard_packet(md_io_port *p)
     p->nibbles.size = (uint8_t)sizeof idle;
 }
 
-static uint8_t packet_lines(md_io_port *p, uint8_t host)
+static void keyboard_commit_packet(md_io_keyboard *k)
+{
+    k->pad = k->report_pad;
+    if (k->japanese)
+        k->locks = k->report_locks;
+    k->repeat_key = k->report_repeat_key;
+    k->repeat_reads = k->report_repeat_reads;
+    k->repeat_at = k->report_repeat_at;
+    if (k->latched) {
+        k->head = (uint8_t)((k->head + 1u) % MD_IO_KEYS);
+        k->count--;
+        k->latched = false;
+    }
+}
+
+static uint8_t packet_lines(const md_io *io, md_io_port *p, uint64_t now, uint8_t host)
 {
     md_io_nibbles *n = &p->nibbles;
     bool tap = p->device == MD_IO_SEGA_TAP;
@@ -306,7 +389,7 @@ static uint8_t packet_lines(md_io_port *p, uint8_t host)
         if (tap)
             tap_packet(p);
         else
-            keyboard_packet(p);
+            keyboard_packet(p, now, io->mclk);
     } else if (tr != n->tr && n->index + 1u < n->size) {
         n->index++;
         if (tap && n->index + 1u == n->size) {
@@ -315,10 +398,8 @@ static uint8_t packet_lines(md_io_port *p, uint8_t host)
                 m->dx = bounded_motion((int64_t)m->dx - p->tap_packet[i].dx);
                 m->dy = bounded_motion((int64_t)m->dy - p->tap_packet[i].dy);
             }
-        } else if (keyboard && n->index + 1u == n->size && p->keyboard.latched) {
-            p->keyboard.head = (uint8_t)((p->keyboard.head + 1u) % MD_IO_KEYS);
-            p->keyboard.count--;
-            p->keyboard.latched = false;
+        } else if (keyboard && n->index + 1u == n->size) {
+            keyboard_commit_packet(&p->keyboard);
         }
     }
     n->tr = tr;
@@ -465,7 +546,7 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
     } else if (p->device == MD_IO_TEN_KEY) {
         in = keypad_lines(p, host);
     } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_SATURN_KEYBOARD) {
-        in = packet_lines(p, host) | 0x60u;
+        in = packet_lines(io, p, now, host) | 0x60u;
     } else if (p->device == MD_IO_PRINTER) {
         in = printer_lines(p, host);
     }

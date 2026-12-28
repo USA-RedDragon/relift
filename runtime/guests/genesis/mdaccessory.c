@@ -46,6 +46,8 @@ static const rl_setting_def options[] = {
     DEVICE("genesis.p1.slot3", MD_IO_PAD6), DEVICE("genesis.p1.slot4", MD_IO_PAD6),
     DEVICE("genesis.p2.slot1", MD_IO_PAD6), DEVICE("genesis.p2.slot2", MD_IO_PAD6),
     DEVICE("genesis.p2.slot3", MD_IO_PAD6), DEVICE("genesis.p2.slot4", MD_IO_PAD6),
+    {.key = "genesis.keyboard.japanese", .type = RL_SETTING_BOOL, .label = "Japanese Saturn keyboard",
+     .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG},
 };
 #undef DEVICE
 #undef CONTROLLER
@@ -73,6 +75,8 @@ void md_accessories_attach(md_accessories *a, md_io *io)
         md_io_connect(io, port, device);
         md_io_port *p = &io->port[port];
         device = (md_io_device)p->device;
+        if (device == MD_IO_SATURN_KEYBOARD)
+            p->keyboard.japanese = rl_setting_bool("genesis.keyboard.japanese");
         if (device == MD_IO_PRINTER) {
             printer = true;
             p->printer_byte = printer_byte;
@@ -116,21 +120,40 @@ static const uint8_t saturn[256] = {
     [0x65] = 0x2F, [0xE0] = 0x14, 0x12, 0x11, 0x1F, 0x18, 0x59, 0x17, 0x27,
 };
 
+static uint8_t keyboard_scancode(const md_io_keyboard *k, unsigned hid)
+{
+    if (!k->japanese)
+        return saturn[hid];
+    if (hid >= 0x53 && hid <= 0x63)
+        return 0;
+    switch (hid) {
+    case 0x34: return 0x52;
+    case 0x87: return 0x51;
+    case 0x88: return 0x13;
+    case 0x89: return 0x6a;
+    case 0x8a: return 0x64;
+    case 0x8b: return 0x67;
+    default: return saturn[hid];
+    }
+}
+
 static void keyboard_sample(md_io_keyboard *k, uint64_t old[4], const rl_input_snapshot *s)
 {
     uint32_t mods = s->modifiers;
-    k->locks = (uint8_t)(((mods & 0x10u) >> 2) | ((mods & 0x20u) >> 4) | ((mods & 0x40u) >> 6));
+    if (!k->japanese)
+        k->locks = (uint8_t)(((mods & 0x10u) >> 2) | ((mods & 0x20u) >> 4) | ((mods & 0x40u) >> 6));
     for (unsigned hid = 0; hid < sizeof saturn; hid++) {
         uint64_t bit = UINT64_C(1) << (hid % 64);
         uint64_t *word = &old[hid / 64];
         bool was = (*word & bit) != 0;
         bool down = key_down(s, hid);
-        if (!saturn[hid] || was == down)
+        uint8_t code = keyboard_scancode(k, hid);
+        if (!code || was == down)
             continue;
         if (k->count >= MD_IO_KEYS)
             return;
         unsigned slot = (k->head + k->count) % MD_IO_KEYS;
-        k->event[slot] = (md_io_key_event){.code = saturn[hid], .down = down};
+        k->event[slot] = (md_io_key_event){.code = code, .down = down};
         k->count++;
         if (down)
             *word |= bit;

@@ -35,7 +35,7 @@ TEST(md_io_ea_tap_selects_pads_without_reclocking_their_shared_th)
 
 static void read_keyboard(md_io *io, uint64_t t, uint8_t status, uint8_t code)
 {
-    const uint8_t packet[] = {3, 4, 15, 15, 15, 8, 4, status, (uint8_t)(code >> 4), (uint8_t)(code & 15), 0, 1};
+    const uint8_t packet[] = {3, 4, 15, 15, status == 14 ? 7 : 15, 8, 4, status, (uint8_t)(code >> 4), (uint8_t)(code & 15), 0, 1};
     md_io_write(io, t, 2, 0x20);
     CHECK_EQ(md_io_read(io, t + 2000, 2) & 15, 1);
     for (unsigned i = 0; i < sizeof packet; i++) {
