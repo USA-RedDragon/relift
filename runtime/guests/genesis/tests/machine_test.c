@@ -1,4 +1,5 @@
 #include "runner.h"
+#include "mdpins.h"
 #include "machine_internal.h"
 #include "m68k.h"
 #include "md_main.h"
@@ -59,7 +60,7 @@ static void check_ext_connector(bool model3)
 
     md_bus_write8(&machine.bus, 0, 0xa1000du, 0x80u);
     CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xa1000du), 0x80u);
-    md_io_drive(&machine.io, 2, 1, 0x40u, 0u);
+    md_io_drive(&machine.io, 2, 1, md_pin_bit(8), 0u);
     CHECK_EQ(md_bus_read8(&machine.bus, 1, 0xa10007u) & 0x40u, model3 ? 0x40u : 0u);
     CHECK_EQ(md_io_irq_at(&machine.io, 1), !model3);
     md_io_ack_external(&machine.io);
@@ -68,11 +69,11 @@ static void check_ext_connector(bool model3)
     md_bus_write8(&machine.bus, 3, 0xa1001fu, 0x28u);
     CHECK_EQ(md_bus_read8(&machine.bus, 3, 0xa1001fu), 0x28u);
     uint64_t start = 4;
-    md_io_drive(&machine.io, 2, start, 0x20u, 0u);
+    md_io_drive(&machine.io, 2, start, md_pin_bit(6), 0u);
     for (unsigned i = 0; i < 8; i++)
-        md_io_drive(&machine.io, 2, start + (i + 1) * (uint64_t)MD_MCLK_NTSC / 4800u, 0x20u,
-                    (0x96u >> i) & 1u ? 0x20u : 0u);
-    md_io_drive(&machine.io, 2, start + 9ull * MD_MCLK_NTSC / 4800u, 0x20u, 0x20u);
+        md_io_drive(&machine.io, 2, start + (i + 1) * (uint64_t)MD_MCLK_NTSC / 4800u, md_pin_bit(6),
+                    (0x96u >> i) & 1u ? md_pin_bit(6) : 0u);
+    md_io_drive(&machine.io, 2, start + 9ull * MD_MCLK_NTSC / 4800u, md_pin_bit(6), md_pin_bit(6));
     uint64_t end = start + (19ull * MD_MCLK_NTSC + 9599u) / 9600u;
     CHECK_EQ(md_bus_read8(&machine.bus, end, 0xa1001fu), model3 ? 0x28u : 0x2au);
     if (!model3)
@@ -257,11 +258,11 @@ TEST(md_machine_expansion_clock_dma_and_interrupt_wiring)
 
 static uint64_t receive_byte(md_machine *m, uint64_t start, uint8_t value)
 {
-    md_io_drive(&m->io, 0, start, 0x20, 0);
+    md_io_drive(&m->io, 0, start, md_pin_bit(9), 0);
     for (unsigned i = 0; i < 8; i++)
-        md_io_drive(&m->io, 0, start + (i + 1) * (uint64_t)MD_MCLK_NTSC / 4800, 0x20,
-                    value & (1u << i) ? 0x20 : 0);
-    md_io_drive(&m->io, 0, start + 9ull * MD_MCLK_NTSC / 4800, 0x20, 0x20);
+        md_io_drive(&m->io, 0, start + (i + 1) * (uint64_t)MD_MCLK_NTSC / 4800, md_pin_bit(9),
+                    value & (1u << i) ? md_pin_bit(9) : 0);
+    md_io_drive(&m->io, 0, start + 9ull * MD_MCLK_NTSC / 4800, md_pin_bit(9), md_pin_bit(9));
     return start + (19ull * MD_MCLK_NTSC + 9599) / 9600;
 }
 
@@ -290,7 +291,7 @@ TEST(md_machine_routes_uart_receive_and_parallel_th_to_level_two)
 
     now++;
     md_bus_write8(&m->bus, now, 0xa10009, 0x80);
-    md_io_drive(&m->io, 0, now, 0x40, 0);
+    md_io_drive(&m->io, 0, now, md_pin_bit(7), 0);
     video->fire(m->sched, video, now * m->ticks_per_master);
     CHECK_EQ(ctx->irq_level, 2);
     CHECK_EQ(m->state->main_ints->ack(m, 2), RL_M68K_AUTOVECTOR);
@@ -328,12 +329,12 @@ static void pin_irq_drive(rl_sched *s, rl_event *e, uint64_t when)
 {
     struct pin_irq_fixture *probe = e->opaque;
     if (!probe->serial) {
-        md_io_drive(&machine.io, 0, when, 0x40, 0);
+        md_io_drive(&machine.io, 0, when, md_pin_bit(7), 0);
         return;
     }
     unsigned edge = probe->edge++;
     bool high = edge == 9 || (edge && (PIN_IRQ_BYTE & (1u << (edge - 1))));
-    md_io_drive(&machine.io, 0, when, 0x20, high ? 0x20 : 0);
+    md_io_drive(&machine.io, 0, when, md_pin_bit(9), high ? md_pin_bit(9) : 0);
     if (edge < 9)
         rl_sched_post(s, e, 3420 + (edge + 1) * (uint64_t)MD_MCLK_NTSC / 4800);
 }
@@ -731,7 +732,7 @@ static void irq_gate_drive(rl_sched *s, rl_event *e, uint64_t when)
 {
     (void)s;
     bool rising = *(bool *)e->opaque;
-    md_io_drive(&machine.io, 0, when, 0x40, rising ? 0x40 : 0);
+    md_io_drive(&machine.io, 0, when, md_pin_bit(7), rising ? md_pin_bit(7) : 0);
 }
 
 TEST(md_machine_guest_irq2_requires_th_falling_and_all_three_enables)
@@ -748,7 +749,7 @@ TEST(md_machine_guest_irq2_requires_th_falling_and_all_three_enables)
         md_accessories accessories;
         start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=none", &accessories);
         bool rising = (flags[i] & 16u) != 0;
-        md_io_drive(&machine.io, 0, 0, 0x40, rising ? 0 : 0x40);
+        md_io_drive(&machine.io, 0, 0, md_pin_bit(7), rising ? 0 : md_pin_bit(7));
         md_bus_write8(&machine.bus, 0, PIN_IRQ_LOG + 8, flags[i]);
         rl_event input = {.fire = irq_gate_drive, .opaque = &rising};
         rl_sched_post(machine.sched, &input, 3420);

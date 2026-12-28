@@ -53,7 +53,8 @@ class NativeRuntimeRelease(unittest.TestCase):
                         expected.update(('runtime/lib/runtime-NOTICES',
                                          'runtime/lib/x86_64-unknown-linux-gnu/librelift_gb_devices.a'))
                     if guest == 'sms':
-                        expected.update(('runtime/guests/genesis/mdpad.h', 'runtime/guests/genesis/run/ports_gen.c'))
+                        expected.update(('runtime/guests/genesis/mdpad.h', 'runtime/guests/genesis/mdpins.h',
+                                         'runtime/guests/genesis/run/ports_gen.c'))
                     if guest == 'gc':
                         expected.add('runtime/Makefile')
                     self.assertFalse(expected - actual, f'{guest} missing archive members: {sorted(expected - actual)}')

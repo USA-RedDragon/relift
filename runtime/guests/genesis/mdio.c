@@ -22,14 +22,26 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "mdio.h"
+#include "mdpins.h"
 
 #include <string.h>
 
-static void port_power(md_io_port *p, uint32_t mclk)
+static md_pin_layout console_layout(unsigned port)
+{
+    return port == 2 ? MD_PINS_EXT : MD_PINS_FRONT;
+}
+
+static md_pin_layout device_layout(md_pin_layout console, const md_io_port *p)
+{
+    return p->device == MD_IO_SATURN_PAD || p->device == MD_IO_SATURN_KEYBOARD ? MD_PINS_SATURN : console;
+}
+
+static void port_power(md_io_port *p, uint32_t mclk, md_pin_layout layout)
 {
     memset(p, 0, sizeof *p);
     p->data_latch = 0x7F;
     p->data_lines = 0x7F;
+    p->socket_levels = md_pin_levels(layout, p->data_lines) | md_pin_wire_bit(layout, MD_WIRE_VCC);
     p->select = true;
     rl_mdserial_reset(&p->serial, mclk);
 }
@@ -43,7 +55,7 @@ void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expa
     io->no_expansion = no_expansion;
     io->model = model;
     for (unsigned i = 0; i < 3; i++)
-        port_power(&io->port[i], mclk);
+        port_power(&io->port[i], mclk, console_layout(i));
 }
 
 void md_io_connect(md_io *io, unsigned port, md_io_device device)
@@ -425,7 +437,7 @@ static uint8_t ea_lines(const md_io *io, md_io_port *p, uint64_t now, uint8_t ho
         }
     }
     p->select = th;
-    uint8_t select = io->port[1].data_lines & 0x7Fu;
+    uint8_t select = md_pin_signals(MD_PINS_FRONT, io->port[1].socket_levels);
     if (select == 0x7C)
         return 0x7C;
     if (select >= 0x40u || (select & 15u) != 0x0Cu)
@@ -519,18 +531,20 @@ static uint8_t sports_pad_lines(md_io_port *p, uint8_t host)
     return (uint8_t)(lines | (n->index ? n->data[n->index - 1u] : 0u));
 }
 
-static void update(md_io *io, md_io_port *p, uint64_t now)
+static uint16_t saturn_device_pins(md_io *io, md_io_port *p, uint64_t now, uint16_t host)
 {
-    uint8_t out_mask = (uint8_t)(0x80u | p->control);
-    uint8_t latch = p->data_latch;
-    if (p->serial.control & 0x20u)
-        out_mask &= (uint8_t)~0x20u;
-    if (p->serial.control & 0x10u) {
-        out_mask |= 0x10u;
-        latch = (uint8_t)((latch & ~0x10u) | (rl_mdserial_tx(&p->serial) ? 0x10u : 0u));
-    }
-    uint8_t pull = (uint8_t)((p->external_value & p->external_mask) | (0x7Fu & ~p->external_mask));
-    uint8_t host = (uint8_t)((latch & out_mask) | (pull & ~out_mask));
+    const uint16_t d0 = md_pin_bit(3), d1 = md_pin_bit(2), d2 = md_pin_bit(8), d3 = md_pin_bit(7);
+    const uint16_t tl = md_pin_bit(6), tr = md_pin_bit(5), th = md_pin_bit(4);
+    uint8_t select = (uint8_t)((host & th ? 0x40u : 0u) | (host & tr ? 0x20u : 0u));
+    uint8_t lines = p->device == MD_IO_SATURN_PAD ? saturn_pad_lines(p->buttons, select) :
+                    packet_lines(io, p, now, select) | 0x60u;
+    return (uint16_t)((lines & 1u ? d0 : 0u) | (lines & 2u ? d1 : 0u) | (lines & 4u ? d2 : 0u) |
+                      (lines & 8u ? d3 : 0u) | (lines & 0x10u ? tl : 0u) | (lines & 0x20u ? tr : 0u) |
+                      (lines & 0x40u ? th : 0u));
+}
+
+static uint8_t device_lines(md_io *io, md_io_port *p, uint64_t now, uint8_t host)
+{
     uint8_t in = 0x7F;
     if (p->device == MD_IO_PAD3 || p->device == MD_IO_PAD6) {
         pad_write(io, p, now, host);
@@ -542,32 +556,66 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
         in = sms_paddle_lines(io, p, now);
     } else if (p->device == MD_IO_SPORTS_PAD_RELATIVE) {
         in = sports_pad_lines(p, host);
-    } else if (p->device == MD_IO_SATURN_PAD) {
-        in = saturn_pad_lines(p->buttons, host);
     } else if (p->device == MD_IO_EA_TAP && p == &io->port[0]) {
         in = ea_lines(io, p, now, host);
     } else if (is_mouse(p)) {
         in = mouse_lines(io, p, now, host) | 0x60u;
     } else if (p->device == MD_IO_TEN_KEY) {
         in = keypad_lines(p, host);
-    } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_SATURN_KEYBOARD) {
+    } else if (p->device == MD_IO_SEGA_TAP) {
         in = packet_lines(io, p, now, host) | 0x60u;
     } else if (p->device == MD_IO_PRINTER) {
         in = printer_lines(p, host);
     }
-    in = (uint8_t)((in & ~p->external_mask) | (pull & p->external_mask));
-    p->data_lines = (uint8_t)((in & ~out_mask) | (host & out_mask));
+    return in;
 }
 
-void md_io_drive(md_io *io, unsigned port, uint64_t now, uint8_t mask, uint8_t levels)
+static void update(md_io *io, md_io_port *p, uint64_t now)
+{
+    unsigned port = (unsigned)(p - io->port);
+    md_pin_layout console = console_layout(port);
+    md_pin_layout device = device_layout(console, p);
+    uint8_t out_mask = (uint8_t)(0x80u | p->control);
+    uint8_t latch = p->data_latch;
+    if (p->serial.control & 0x20u)
+        out_mask &= (uint8_t)~0x20u;
+    if (p->serial.control & 0x10u) {
+        out_mask |= 0x10u;
+        latch = (uint8_t)((latch & ~0x10u) | (rl_mdserial_tx(&p->serial) ? 0x10u : 0u));
+    }
+    uint16_t outputs = md_pin_levels(console, out_mask);
+    uint16_t pulled = (uint16_t)((p->external_value | ~p->external_mask) & md_pin_levels(console, 0x7Fu));
+    uint16_t supply = md_pin_wire_bit(console, MD_WIRE_VCC);
+    uint16_t host = (uint16_t)((md_pin_levels(console, latch) & outputs) | (pulled & ~outputs) | supply);
+    uint16_t dev_host = md_pin_remap(console, device, host);
+    uint16_t dev_pins = device == MD_PINS_SATURN ? saturn_device_pins(io, p, now, dev_host) :
+                        md_pin_levels(device, device_lines(io, p, now, md_pin_signals(device, dev_host)));
+    uint16_t pins = md_pin_remap(device, console, dev_pins);
+    pins = (uint16_t)((pins & ~p->external_mask) | (pulled & p->external_mask));
+    pins = (uint16_t)((pins & ~outputs) | (host & outputs));
+    p->data_lines = (uint8_t)(md_pin_signals(console, pins) | (latch & 0x80u));
+    p->socket_levels = port == 2 && io->no_ext_connector ? 0 : pins | supply;
+}
+
+uint16_t md_io_socket_levels(const md_io *io, unsigned port, bool device_side)
+{
+    if (port >= 3 || (port == 2 && io->no_ext_connector))
+        return 0;
+    const md_io_port *p = &io->port[port];
+    md_pin_layout layout = console_layout(port);
+    return device_side ? md_pin_remap(layout, device_layout(layout, p), p->socket_levels) : p->socket_levels;
+}
+
+void md_io_drive(md_io *io, unsigned port, uint64_t now, uint16_t mask, uint16_t levels)
 {
     if (port >= 3 || (port == 2 && io->no_ext_connector))
         return;
     md_io_port *p = &io->port[port];
+    md_pin_layout layout = console_layout(port);
     uint8_t old = p->data_lines;
-    p->external_mask = mask & 0x7Fu;
-    p->external_value = levels;
-    rl_mdserial_rx(&p->serial, ((levels | ~mask) & 0x20u) != 0, now);
+    p->external_mask = mask & md_pin_levels(layout, 0x7Fu);
+    p->external_value = levels & p->external_mask;
+    rl_mdserial_rx(&p->serial, ((levels | ~mask) & md_pin_wire_bit(layout, MD_WIRE_TR)) != 0, now);
     update(io, p, now);
     if ((p->control & 0xC0u) == 0x80u && (old & 0x40u) && !(p->data_lines & 0x40u))
         p->external_irq = true;

@@ -1,4 +1,5 @@
 #include "runner.h"
+#include "mdpins.h"
 #include "mdio.h"
 
 static uint8_t read_ea(md_io *io, uint64_t t, unsigned slot, bool th)
@@ -72,16 +73,16 @@ TEST(md_io_th_interrupt_requires_an_input_falling_edge_and_explicit_ack)
     md_io io;
     md_io_reset(&io, 48000, true, false, true, false);
     md_io_write(&io, 0, 4, 0xC0);
-    md_io_drive(&io, 1, 10, 0x40, 0);
-    md_io_drive(&io, 0, 10, 0x40, 0);
+    md_io_drive(&io, 1, 10, md_pin_bit(7), 0);
+    md_io_drive(&io, 0, 10, md_pin_bit(7), 0);
     CHECK_EQ(md_io_irq_at(&io, 10), false);
     md_io_drive(&io, 0, 20, 0, 0);
     md_io_write(&io, 20, 4, 0x80);
-    md_io_drive(&io, 0, 30, 0x40, 0);
+    md_io_drive(&io, 0, 30, md_pin_bit(7), 0);
     CHECK_EQ(md_io_read(&io, 30, 1) & 0x40, 0);
     CHECK_EQ(md_io_irq_at(&io, 30), true);
     md_io_ack_external(&io);
-    md_io_drive(&io, 0, 40, 0x40, 0);
+    md_io_drive(&io, 0, 40, md_pin_bit(7), 0);
     CHECK_EQ(md_io_irq_at(&io, 40), false);
     md_io_drive(&io, 0, 50, 0, 0);
     CHECK_EQ(md_io_read(&io, 50, 1) & 0x40, 0x40);
@@ -92,10 +93,10 @@ TEST(md_io_serial_rx_on_tr_uses_the_same_irq_request_as_th)
     md_io io;
     md_io_reset(&io, 48000, true, false, true, false);
     md_io_write(&io, 0, 15, 0x28);
-    md_io_drive(&io, 2, 10, 0x20, 0);
+    md_io_drive(&io, 2, 10, md_pin_bit(6), 0);
     for (unsigned bit = 0; bit < 8; bit++)
-        md_io_drive(&io, 2, 20 + bit * 10, 0x20, (0x96u >> bit) & 1u ? 0x20 : 0);
-    md_io_drive(&io, 2, 100, 0x20, 0x20);
+        md_io_drive(&io, 2, 20 + bit * 10, md_pin_bit(6), (0x96u >> bit) & 1u ? md_pin_bit(6) : 0);
+    md_io_drive(&io, 2, 100, md_pin_bit(6), md_pin_bit(6));
     CHECK_EQ(md_io_irq_at(&io, 108), true);
     md_io_ack_external(&io);
     CHECK_EQ(md_io_irq_at(&io, 108), true);

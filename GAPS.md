@@ -1182,6 +1182,7 @@ Use authored, authorized homebrew and record model, firmware, access permissions
 
 - Current: The rear EXT connector follows the [documented board populations](https://consolemods.org/wiki/Genesis:Motherboard_Differences), including fitted Japanese VA7 and unpopulated Taiwanese VA7. Launch tests compare an attached and unplugged pad on each profile and verify that the internal EXT UART registers remain readable and writable when the connector is absent.
 - Missing: The registered stage imports, builds and runs supported Genesis cartridges; synthetic runs cover uploaded Z80 code, video, audio and save I/O. UART and external IRQ paths exist, but status-read arming, overrun, framing error, acknowledge ordering and physical latency are not verified. Accessory packet checks do not prove live input or settling times.
+- Current: Genesis and Sega CD accessory traffic crosses the [numbered front and rear DE-9 sockets and the passive Saturn pin map](https://plutiedev.com/io-pinout). The pin-level tests verify signal direction, the fixed supply and ground, and the stock TH/TR resistor placements. They do not measure clone wiring, settling time, analog contention, or the voltage drop across those resistors.
 - Why: A scripted packet or IRQ does not cover what real controller ports latch as signals change.
 - Where: `guests/genesis/stage/`, `runtime/guests/genesis/mdio.c`, `runtime/guests/genesis/mdserial.c`, `relift/tests/e2e_genesis.rs`.
 - Read first: [serial and external IRQ probe](docs/coverage/genesis/probes/serial-irq.md).

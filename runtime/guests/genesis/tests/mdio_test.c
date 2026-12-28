@@ -7,6 +7,7 @@
  */
 #include "runner.h"
 #include "mdio.h"
+#include "mdpins.h"
 
 static md_io io;
 
@@ -16,6 +17,83 @@ static uint8_t th(uint64_t now, unsigned port, bool high)
 {
     md_io_write(&io, now, 1 + port, high ? 0x40 : 0x00);
     return md_io_read(&io, now, 1 + port);
+}
+
+TEST(md_io_front_de9_pin_six_drives_tl_on_both_ports)
+{
+    for (unsigned port = 0; port < 2; ++port) {
+        boot();
+        md_io_drive(&io, port, 1, 1u << (6 - 1), 0);
+        CHECK_EQ(md_io_read(&io, 1, 1 + port), 0x6fu);
+        CHECK_EQ(md_io_read(&io, 1, 2 - port), 0x7fu);
+    }
+}
+
+TEST(md_io_rear_de9_pin_five_drives_data_zero_not_tl)
+{
+    boot();
+    md_io_drive(&io, 2, 1, 1u << (5 - 1), 0);
+    CHECK_EQ(md_io_read(&io, 1, 3), 0x7eu);
+    CHECK_EQ(md_io_read(&io, 1, 1), 0x7fu);
+}
+
+TEST(md_io_numbered_de9_contacts_reach_the_bus_with_fixed_supply)
+{
+    static const uint8_t signal_pin[][7] = {{1, 2, 3, 4, 6, 9, 7}, {5, 4, 3, 2, 9, 6, 8}};
+    for (unsigned port = 0; port < 3; ++port) {
+        unsigned rear = port == 2;
+        uint16_t ground = md_pin_bit(rear ? 7 : 8);
+        uint16_t power = md_pin_bit(rear ? 1 : 5);
+        for (unsigned line = 0; line < 7; ++line) {
+            boot();
+            unsigned pin = signal_pin[rear][line];
+            uint16_t bit = md_pin_bit(pin);
+            md_io_drive(&io, port, 0, (uint16_t)(bit | ground | power), ground);
+            CHECK_EQ(md_io_read(&io, 0, 1 + port), 0x7fu ^ (1u << line));
+            CHECK_EQ(md_io_socket_levels(&io, port, false), 0x1ffu ^ ground ^ bit);
+            md_io_drive(&io, port, 0, 0, 0);
+            md_io_write(&io, 0, 4 + port, (uint8_t)(1u << line));
+            md_io_write(&io, 0, 1 + port, 0);
+            CHECK_EQ(md_io_socket_levels(&io, port, false), 0x1ffu ^ ground ^ bit);
+        }
+        for (unsigned pin = 1; pin <= 9; ++pin) {
+            md_pin_layout layout = rear ? MD_PINS_EXT : MD_PINS_FRONT;
+            CHECK_EQ(md_pin_series_ohm(layout, pin), !rear && (pin == 7 || pin == 9) ? 330u : 0u);
+        }
+    }
+    boot();
+    io.no_ext_connector = true;
+    md_io_drive(&io, 2, 0, md_pin_bit(5), 0);
+    CHECK_EQ(md_io_read(&io, 0, 3), 0x7fu);
+    CHECK_EQ(md_io_socket_levels(&io, 2, false), 0u);
+}
+
+TEST(md_io_saturn_adapter_routes_device_numbered_contacts_in_both_directions)
+{
+    static const uint8_t console_pin[][7] = {{1, 2, 3, 4, 6, 9, 7}, {5, 4, 3, 2, 9, 6, 8}};
+    static const uint8_t saturn_pin[] = {3, 2, 8, 7, 6, 5, 4};
+    for (unsigned port = 0; port < 3; ++port) {
+        for (unsigned line = 0; line < 7; ++line) {
+            boot();
+            md_io_connect(&io, port, MD_IO_SATURN_PAD);
+            uint16_t rails = port == 2 ? md_pin_bit(1) | md_pin_bit(7) : md_pin_bit(5) | md_pin_bit(8);
+            uint16_t signal_mask = (uint16_t)(0x1ffu ^ rails);
+            md_io_drive(&io, port, 0, signal_mask, signal_mask ^ md_pin_bit(console_pin[port == 2][line]));
+            CHECK_EQ(md_io_socket_levels(&io, port, true), 0x1ffu ^ md_pin_bit(9) ^ md_pin_bit(saturn_pin[line]));
+        }
+        boot();
+        md_io_connect(&io, port, MD_IO_SATURN_PAD);
+        md_io_set_buttons(&io, port, MD_PAD_UP | MD_PAD_LEFT | MD_PAD_C | MD_PAD_START);
+        md_io_write(&io, 1, 4 + port, 0x60);
+        md_io_write(&io, 2, 1 + port, 0x40);
+        CHECK_EQ(md_io_read(&io, 2, 1 + port), 0x5au);
+        CHECK_EQ(md_io_socket_levels(&io, port, true),
+                 0x1ffu ^ md_pin_bit(3) ^ md_pin_bit(5) ^ md_pin_bit(8) ^ md_pin_bit(9));
+        md_io_write(&io, 3, 1 + port, 0x20);
+        CHECK_EQ(md_io_read(&io, 3, 1 + port), 0x35u);
+        CHECK_EQ(md_io_socket_levels(&io, port, true),
+                 0x1ffu ^ md_pin_bit(2) ^ md_pin_bit(4) ^ md_pin_bit(7) ^ md_pin_bit(9));
+    }
 }
 
 TEST(md_io_version_register_reports_region_pal_expansion_and_model)

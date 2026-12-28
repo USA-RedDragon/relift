@@ -89,7 +89,7 @@ case $mode in
         # The translator and runtime code libraries inherit workspace manifests.
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest)
         ;;
-      sms) paths+=(runtime/guests/genesis/mdpad.h runtime/guests/genesis/run/ports_gen.c) ;;
+      sms) paths+=(runtime/guests/genesis/mdpad.h runtime/guests/genesis/mdpins.h runtime/guests/genesis/run/ports_gen.c) ;;
       gba|nds) ;;
       gc)
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest runtime/Makefile)

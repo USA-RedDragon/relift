@@ -28,6 +28,7 @@
 #define RL_SMS_CART_STORAGE
 #include "sms.h"
 #include "../genesis/mdpad.h"
+#include "../genesis/mdpins.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -597,7 +598,10 @@ static uint8_t genesis_pad(sms *m, unsigned port)
                                         (b & SMS_BUTTON_2 ? MD_PAD_C : 0u) |
                                         (b & 0x40u ? MD_PAD_A : 0u) |
                                         (b & 0x80u ? MD_PAD_START : 0u));
-    return md_pad3_data(m->th_level[port], buttons, dirs) | (uint8_t)(m->th_level[port] << 6);
+    uint16_t host = md_pin_levels(MD_PINS_FRONT, (uint8_t)(m->th_level[port] << 6));
+    bool th = (host & md_pin_bit(7)) != 0;
+    uint16_t pins = md_pin_levels(MD_PINS_FRONT, md_pad3_data(th, buttons, dirs)) | host;
+    return md_pin_signals(MD_PINS_FRONT, pins);
 }
 
 static uint8_t gg_line(const sms *m, unsigned bit)

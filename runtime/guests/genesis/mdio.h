@@ -88,7 +88,7 @@ typedef struct md_io_port {
     uint8_t data_latch;
     uint8_t data_lines;
     mdserial serial;
-    uint8_t external_value, external_mask;
+    uint16_t socket_levels, external_value, external_mask;
     bool external_irq;
     /** @brief The device's TH input, the 6-button count (0 to 4) and the master clock its count resets at. */
     bool select;
@@ -134,8 +134,10 @@ void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons);
 void md_io_move_paddle(md_io *io, unsigned port, int32_t dx);
 /** @brief Add mouse motion (positive right and up), replacing the held buttons. */
 void md_io_add_mouse(md_io *io, unsigned port, int32_t dx, int32_t dy, uint8_t buttons);
-/** @brief Update the externally driven parallel pin mask and levels at now. */
-void md_io_drive(md_io *io, unsigned port, uint64_t now, uint8_t mask, uint8_t levels);
+/** @brief Update externally driven pins of the numbered console socket; bit zero denotes pin 1. */
+void md_io_drive(md_io *io, unsigned port, uint64_t now, uint16_t mask, uint16_t levels);
+/** @brief Sample the numbered console or device-side socket, including the fixed power pin. */
+uint16_t md_io_socket_levels(const md_io *io, unsigned port, bool device_side);
 /** @brief External interrupt request before the VDP mask. */
 bool md_io_irq_at(md_io *io, uint64_t now);
 /** @brief Acknowledge latched TH changes; the receive request follows the UART's data-ready flag. */
