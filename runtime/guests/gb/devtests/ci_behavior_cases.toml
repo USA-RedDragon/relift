@@ -3518,3 +3518,243 @@ hardware = "dmg"
 protocol = "mooneye"
 marker = 64
 timeout_frames = 4
+
+[[case]]
+id = "hw-sgb-retail-test-en-sgb"
+rom = "sgb-retail-test-en.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-test-en.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-test-en-off-sgb"
+rom = "sgb-retail-test-en-off.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-test-en-off.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-obj-trn-sgb"
+rom = "sgb-retail-obj-trn.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-obj-trn.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-obj-trn-off-sgb"
+rom = "sgb-retail-obj-trn-off.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-obj-trn-off.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-cancel-sgb"
+rom = "sgb-retail-mask-cancel.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-cancel.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-freeze-sgb"
+rom = "sgb-retail-mask-freeze.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-freeze.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-black-sgb"
+rom = "sgb-retail-mask-black.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-black.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-color0-sgb"
+rom = "sgb-retail-mask-color0.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-color0.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-pal-set-sgb"
+rom = "sgb-retail-mask-pal-set.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-pal-set.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-attr-set-sgb"
+rom = "sgb-retail-mask-attr-set.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-attr-set.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-lcd-off-sgb"
+rom = "sgb-retail-mask-lcd-off.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png_fixed"
+refs = ["sgb-retail-mask-lcd-off.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-lcd-on-sgb"
+rom = "sgb-retail-mask-lcd-on.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-lcd-on.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-test-en-sgb2"
+rom = "sgb-retail-test-en.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-test-en.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-test-en-off-sgb2"
+rom = "sgb-retail-test-en-off.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-test-en-off.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-obj-trn-sgb2"
+rom = "sgb-retail-obj-trn.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-obj-trn.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-obj-trn-off-sgb2"
+rom = "sgb-retail-obj-trn-off.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-obj-trn-off.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-cancel-sgb2"
+rom = "sgb-retail-mask-cancel.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-cancel.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-freeze-sgb2"
+rom = "sgb-retail-mask-freeze.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-freeze.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-black-sgb2"
+rom = "sgb-retail-mask-black.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-black.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-color0-sgb2"
+rom = "sgb-retail-mask-color0.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-color0.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-pal-set-sgb2"
+rom = "sgb-retail-mask-pal-set.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-pal-set.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-attr-set-sgb2"
+rom = "sgb-retail-mask-attr-set.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-attr-set.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-lcd-off-sgb2"
+rom = "sgb-retail-mask-lcd-off.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png_fixed"
+refs = ["sgb-retail-mask-lcd-off.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-retail-mask-lcd-on-sgb2"
+rom = "sgb-retail-mask-lcd-on.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-lcd-on.png"]
+timeout_frames = 16

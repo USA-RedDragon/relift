@@ -674,6 +674,64 @@ def sgb_attribute_png(case):
     return raster_png(pixels, channels=3)
 
 
+SGB_RETAIL_CASES = (
+    "test-en", "test-en-off", "obj-trn", "obj-trn-off", "mask-cancel", "mask-freeze", "mask-black", "mask-color0",
+    "mask-pal-set", "mask-attr-set", "mask-lcd-off", "mask-lcd-on",
+)
+SGB_RETAIL_PALETTE = (0x7FE0, 0x001F, 0x03E0, 0x7C00)
+
+
+def sgb_retail_rom(case):
+    """Pan Docs retail no-ops and screen masking, using a stored raster."""
+    packets = bytearray()
+
+    def send(command, payload):
+        assert len(payload) <= 15
+        address = 0x2000 + len(packets)
+        packets.extend(bytes([(command << 3) | 1]) + payload.ljust(15, b"\0"))
+        return bytes([0x21, address & 255, address >> 8, 0xCD, 0, 0x30])
+
+    frames = wait_stat(0) + wait_stat(1)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += fill_pairs(0x8000, 8, 0x33, 0x0F)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 0, 0)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    main += send(0, struct.pack("<7H", *SGB_RETAIL_PALETTE, 0, 0, 0)) + write(0xFF40, 0x91) + frames * 3
+    if case.startswith("test-en"):
+        main += send(0x0D, bytes([int(case == "test-en")]))
+    elif case.startswith("obj-trn"):
+        main += send(0x18, b"\x03\xff\x01\x01\x00\x02\x00\x03\x00" if case == "obj-trn" else b"\x00")
+    elif case in ("mask-lcd-off", "mask-lcd-on"):
+        main += write(0xFF40, 0x11) + write(0xFF47, 0x1B) + bytes([0x06, 0xFF, 0x05, 0x20, 0xFD])
+        if case == "mask-lcd-on":
+            main += write(0xFF40, 0x91) + frames * 3
+    else:
+        mode = {"mask-black": 2, "mask-color0": 3}.get(case, 1)
+        main += send(0x17, bytes([mode])) + frames * 2 + write(0xFF47, 0x1B) + frames * 2
+        if case == "mask-cancel":
+            main += send(0x17, b"\x00")
+        elif case == "mask-attr-set":
+            main += send(0x16, b"\x40")
+        elif case == "mask-pal-set":
+            main += send(0x0A, bytes(8) + b"\x40")
+    return cartridge([(0x150, main + bytes([0x18, 0xFE])), (0x2000, packets), (0x3000, sgb_sender())],
+                     sgb_flag=3, licensee=0x33)
+
+
+def sgb_retail_png(case):
+    original = (b"\0\xff\xff", b"\xff\0\0", b"\0\xff\0", b"\0\0\xff")
+    if case == "mask-black":
+        colors = (b"\0\0\0",) * 4
+    elif case == "mask-color0":
+        colors = (original[0],) * 4
+    elif case in ("mask-cancel", "mask-pal-set", "mask-attr-set", "mask-lcd-on"):
+        colors = original[::-1]
+    else:
+        colors = original
+    return raster_png(b"".join(color * 2 for color in colors) * 20 * 144, channels=3)
+
+
 def cgb_scratch(cgb, color_hardware=True):
     code = bytearray([0xF3])
     for addr, initial in ((0xFF72, 0), (0xFF73, 0), (0xFF74, 0 if cgb else 0xFF), (0xFF75, 0x8F)):
@@ -1678,6 +1736,11 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    for case in SGB_RETAIL_CASES:
+        with open(os.path.join(out, f"sgb-retail-{case}.gb"), "wb") as f:
+            f.write(sgb_retail_rom(case))
+        with open(os.path.join(out, f"sgb-retail-{case}.png"), "wb") as f:
+            f.write(sgb_retail_png(case))
     for case in SGB_ATTR_CASES:
         with open(os.path.join(out, f"sgb-attr-{case}.gb"), "wb") as f:
             f.write(sgb_attribute_rom(case))
