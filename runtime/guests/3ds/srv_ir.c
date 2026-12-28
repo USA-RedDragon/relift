@@ -31,6 +31,27 @@ typedef struct extra_pad {
 
 static extra_pad pad;
 
+typedef struct irnop {
+    ctr_session *owner;
+    ctr_memblock *block;
+    ctr_event *events[3];
+    bool shared;
+    uint32_t rx_size;
+    uint8_t local[0x30];
+} irnop;
+
+static irnop user;
+
+static void release_user(void)
+{
+    for (unsigned i = 0; i < 3; i++)
+        if (user.events[i])
+            ctr_obj_unref(&user.events[i]->o);
+    if (user.block)
+        ctr_obj_unref(&user.block->o);
+    user = (irnop){0};
+}
+
 static void release_pad(void)
 {
     if (pad.block)
@@ -65,6 +86,8 @@ static void drop(ctr_obj *o)
         shutdown_port();
     if ((ctr_session *)o == pad.owner)
         release_pad();
+    if ((ctr_session *)o == user.owner)
+        release_user();
     ir.sessions--;
 }
 
@@ -191,7 +214,7 @@ static int command(ctr_call *k)
     if (k->cmd[0] != ((id << 16) | args))
         return ctr_reply(k, CTR_WRONG_ARG, 1);
     if (id == 1) {
-        if (ir.owner && ir.owner != k->s)
+        if (user.owner || (ir.owner && ir.owner != k->s))
             return ctr_reply(k, CTR_LIMIT, 1);
         shutdown_port();
         ir.sent = ctr_event_new(CTR_RESET_ONESHOT);
@@ -282,6 +305,8 @@ static int extra(ctr_call *k)
         return ctr_reply(k, CTR_OK, 1);
     }
     if (id == 2) {
+        if (user.owner)
+            return ctr_reply(k, CTR_LIMIT, 1);
         if (k->cmd[1] < 10 || k->cmd[1] > 21)
             return ctr_reply(k, CTR_WRONG_ARG, 1);
         if ((uint8_t)k->cmd[2])
@@ -315,3 +340,97 @@ CTR_SERVICE_TABLE(irrst, extra_commands)
 
 /// coverage: 3ds/ipc ir:rst:*
 const ctr_service ctr_srv_irrst = { "ir:rst", irrst_handle, irrst_name };
+
+/** @brief 3dbrew IRUSER Shared Memory: status and buffer-info records are
+ * local for InitializeIrnop and interleaved with packet arrays for Shared. */
+static uint8_t *metadata(void)
+{
+    if (!user.shared)
+        return user.local;
+    ctr_memblock *b = user.block;
+    ctr_memblock *owner = b->has_shm ? b : b->backing;
+    if (!owner || !owner->has_shm || owner->private_map)
+        return NULL;
+    return (uint8_t *)owner->shm.host + b->backing_offset;
+}
+
+static int init_user(ctr_call *k)
+{
+    uint32_t *p = k->cmd;
+    bool shared = k->r.id == 0x18;
+    if (p[0] != (shared ? 0x180182u : 0x10182u) || p[7] || k->r.handle_count != 1 ||
+        k->r.handles[0]->kind != CTR_K_MEMBLOCK)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (user.owner || ir.owner || pad.period)
+        return ctr_reply(k, CTR_LIMIT, 1);
+    ctr_memblock *block = (ctr_memblock *)k->r.handles[0];
+    if (!p[1] || p[1] > block->size || (uint64_t)p[2] + p[4] + (shared ? 0x30 : 0) > p[1] ||
+        p[3] > p[2] / 8 || p[5] > p[4] / 8)
+        return ctr_reply(k, CTR_INVALID_SIZE, 1);
+    if (!(block->other_perm & CTR_PERM_W) || (!block->has_shm && !block->backing))
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    if (p[6] < 3 || p[6] > 18)
+        return ctr_reply(k, CTR_INVALID_ENUM, 1);
+    user.owner = k->s;
+    user.block = block;
+    ctr_obj_ref(&block->o);
+    user.shared = shared;
+    user.rx_size = shared ? p[2] : 0;
+    uint8_t *header = metadata();
+    if (!header) {
+        release_user();
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    }
+    memset(header, 0, 0x20);
+    header[14] = 1;
+    memset(header + 0x20 + user.rx_size, 0, 0x10);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int user_command(ctr_call *k)
+{
+    uint32_t id = k->r.id;
+    if (k->cmd[0] != ((id << 16) | (id == 0x1a ? 0x40u : 0)))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    if (user.owner != k->s)
+        return ctr_reply(k, CTR_INVALID_COMBINATION, 1);
+    if (id == 2) {
+        release_user();
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    if (id >= 10 && id <= 12) {
+        ctr_event **e = &user.events[id - 10];
+        if (!*e)
+            *e = ctr_event_new(CTR_RESET_ONESHOT);
+        if (!*e)
+            return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+        return copy_handles(k, &(*e)->o, NULL);
+    }
+    uint8_t *header = metadata();
+    if (!header)
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    if (id == 0x1a)
+        header[11] = (uint8_t)k->cmd[1];
+    else
+        memset(header + (id == 3 ? 0x10 : 0x20 + user.rx_size), 0, 12);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/// coverage:region 3ds/ipc kind=entries prefix=ir:USER:
+static const ctr_cmd user_commands[] = {
+    { 0x0001, "InitializeIrnop", init_user },
+    { 0x0002, "FinalizeIrnop", user_command },
+    { 0x0003, "ClearReceiveBuffer", user_command },
+    { 0x0004, "ClearSendBuffer", user_command },
+    { 0x000A, "GetReceiveEvent", user_command },
+    { 0x000B, "GetSendEvent", user_command },
+    { 0x000C, "GetConnectionStatusEvent", user_command },
+    { 0x0018, "InitializeIrnopShared", init_user },
+    { 0x001A, "SetOwnMachineId", user_command },
+};
+/// coverage:end
+
+CTR_SERVICE_TABLE(iruser, user_commands)
+
+/// coverage: 3ds/ipc ir:USER:*
+const ctr_service ctr_srv_iruser = { "ir:USER", iruser_handle, iruser_name };

@@ -4,6 +4,75 @@
 #include "ctr_client.h"
 #include "srv_hid.h"
 
+TEST(iruser_shared_status_and_empty_queues_stay_disconnected)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "ir:USER"), handle, out[16];
+    CHECK(h);
+    CHECK_EQ(ctr_memblock_create(0, CTR_PAGE, 3, 3, &handle), CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), handle, CTR_K_MEMBLOCK);
+    CHECK(block);
+    uint8_t *p = ctr_memblock_host(block);
+    memset(p, 0xa5, CTR_PAGE);
+    uint32_t init[] = {0x180182, CTR_PAGE, 65, 2, 64, 2, 4, 0, handle};
+    init[3] = 0x20000001;
+    CHECK_EQ(request(c, h, init, 9, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    init[3] = 2;
+    init[4] = CTR_PAGE - 65;
+    CHECK_EQ(request(c, h, init, 9, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    CHECK_EQ(p[0], 0xa5);
+    init[4] = 64;
+    call(c, h, init);
+    CHECK_EQ(block->o.refs, 2);
+    CHECK_EQ(p[8], 0);
+    CHECK_EQ(p[9], 0);
+    CHECK_EQ(p[14], 1);
+    CHECK_EQ(p[0x18], 0);
+    CHECK_EQ(p[0x28 + 65], 0);
+    call(c, h, (uint32_t[]){0x1a0040, 0x10b});
+    CHECK_EQ(p[11], 11);
+    p[0x18] = p[0x28 + 65] = 2;
+    call(c, h, (uint32_t[]){0x30000});
+    CHECK_EQ(p[0x18], 0);
+    CHECK_EQ(p[0x28 + 65], 2);
+    call(c, h, (uint32_t[]){0x40000});
+    CHECK_EQ(p[0x28 + 65], 0);
+    CHECK_EQ(p[0x20], 0xa5);
+    CHECK_EQ(p[0x30 + 65], 0xa5);
+    ctr_event *events[3];
+    for (unsigned i = 0; i < 3; i++) {
+        uint32_t cmd[] = {(10 + i) << 16};
+        uint32_t a = call(c, h, cmd), b = call(c, h, cmd);
+        events[i] = ctr_handle_kind(ctr_self(c), a, CTR_K_EVENT);
+        CHECK(events[i] && !events[i]->signaled);
+        CHECK(events[i] == ctr_handle_kind(ctr_self(c), b, CTR_K_EVENT));
+        for (unsigned j = 0; j < i; j++)
+            CHECK(events[i] != events[j]);
+        CHECK_EQ(ctr_handle_close(a), CTR_OK);
+        CHECK_EQ(ctr_handle_close(b), CTR_OK);
+    }
+    ctr_ir_tick(ctr_ticks() + CTR_TICK_HZ);
+    CHECK_EQ(p[8], 0);
+    CHECK_EQ(p[0x18], 0);
+    call(c, h, (uint32_t[]){0x20000});
+    CHECK_EQ(block->o.refs, 1);
+    init[0] = 0x10182;
+    memset(p, 0x5a, CTR_PAGE);
+    call(c, h, init);
+    call(c, h, (uint32_t[]){0x1a0040, 5});
+    call(c, h, (uint32_t[]){0x30000});
+    call(c, h, (uint32_t[]){0x40000});
+    for (unsigned i = 0; i < CTR_PAGE; i++)
+        CHECK_EQ(p[i], 0x5a);
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+    CHECK_EQ(block->o.refs, 1);
+    CHECK_EQ(ctr_handle_close(handle), CTR_OK);
+}
+
 TEST(iru_rate_and_session_lifetime)
 {
     if (!T_FIXTURE(boot()))

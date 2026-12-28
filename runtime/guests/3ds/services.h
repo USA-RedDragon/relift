@@ -38,6 +38,7 @@ extern const ctr_service ctr_srv_http_c;
 extern const ctr_service ctr_srv_hid_user;
 extern const ctr_service ctr_srv_hid_spvr;
 extern const ctr_service ctr_srv_irrst;
+extern const ctr_service ctr_srv_iruser;
 extern const ctr_service ctr_srv_iru;
 bool ctr_ir_attach(ctr_session *s);
 void ctr_ir_tick(uint64_t now);
