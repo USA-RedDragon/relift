@@ -2072,6 +2072,32 @@ def mapper_data(kind, ram, body, *, banks=2, data=()):
     return rom
 
 
+def cartridge_power_cycle(cart_type):
+    """Pan Docs battery-backed SRAM survives a new power-on; volatile SRAM does not."""
+    nibble = cart_type in (5, 6)
+    cells = ((0xA000, 0x2B), (0xA1FF if nibble else 0xBFFF, 0xC6))
+    mask = bytes([0xE6, 0x0F]) if nibble else b""
+    value_mask = 0x0F if nibble else 0xFF
+    init = write(0x0000, 0x0A)
+    if not nibble:
+        init += write(0x6000, 1) + write(0x4000, 3)
+    seed_at = 0x300
+    branch = bytes([0xC2, seed_at & 255, seed_at >> 8])
+    prior = b"".join(load(addr) + mask + bytes([0xFE, value & value_mask]) + branch
+                     for addr, value in cells)
+
+    def serial(value):
+        return write(0xFF01, value) + write(0xFF02, 0x81) + bytes([0x18, 0xFE])
+
+    seed = b""
+    for addr, value in cells:
+        seed += write(addr, value) + load(addr) + mask + check(value & value_mask)
+    body = init + prior + serial(ord("R"))
+    init_pc = 0x150 + 4
+    body += bytes(seed_at - (init_pc + len(body))) + seed + serial(ord("N"))
+    return mapper_data(cart_type, 0 if nibble else 3, body)
+
+
 def no_mapper_bus(cart_type):
     """Pan Docs No MBC: fixed 32 KiB ROM and optional unbanked 8 KiB RAM."""
     markers = ((0x0000, 0x21), (0x3FFF, 0x43), (0x4000, 0x65), (0x7FFF, 0x87))
@@ -2490,6 +2516,22 @@ def mbc7_reserved():
     return mapper_data(0x22, 0, code)
 
 
+def huc1_rom_number():
+    """Pan Docs and jrra's HuC1 measurements: the ROM selector accepts at least six bits."""
+    first, last = 0x4000, 0x7FFF
+    markers = [(0x3FFF, 0xF3)]
+    code = b""
+    for bank in range(1, 64):
+        leading, trailing = 0x40 | bank, 0x80 | bank
+        bank_offset = (bank - 1) * 0x4000
+        markers.extend(((bank_offset + first, leading), (bank_offset + last, trailing)))
+        for select in (0x2000, 0x3FFF):
+            code += write(select, bank) + load(first) + check(leading)
+            code += load(last) + check(trailing) + load(0x3FFF) + check(0xF3)
+    assert 0x150 + 4 + len(code) + len(PASS) < FAIL_AT
+    return mapper_data(0xFF, 3, code, banks=64, data=markers)
+
+
 def huc1_write_routes():
     code = write(0, 0) + write(0xA000, 0x27) + write(0xBFFF, 0x64)
     code += write(0x0000, 0x0E) + load(0xA000) + check(0xC1)
@@ -2670,8 +2712,13 @@ def main():
         "cart-nomapper-00.gb": lambda: no_mapper_bus(0),
         "cart-nomapper-08.gb": lambda: no_mapper_bus(8),
         "cart-nomapper-09.gb": lambda: no_mapper_bus(9),
+        "cart-mbc1-volatile.gb": lambda: cartridge_power_cycle(2),
+        "cart-mbc1-battery.gb": lambda: cartridge_power_cycle(3),
+        "cart-mbc2-volatile.gb": lambda: cartridge_power_cycle(5),
+        "cart-mbc2-battery.gb": lambda: cartridge_power_cycle(6),
         "cart-mbc3-rom-bank.gb": mbc3_rom_register,
         "cart-huc1-exact-ir-key.gb": huc1_ir_exact_key,
+        "cart-huc1-rom-number.gb": huc1_rom_number,
         "cart-mbc1-disabled-writes.gb": mbc1_disabled_writes,
         "mbc6_sram_windows.gb": mbc6_sram_windows,
         "cart-mbc6-flash-select.gb": mbc6_flash_select,

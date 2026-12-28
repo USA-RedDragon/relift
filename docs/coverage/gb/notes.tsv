@@ -113,7 +113,6 @@ modes	partial	boot.hle	Selected register tuples are proven; title/licensee-depen
 modes	partial	dma.hdma	Multi-HBlank delivery, cadence and HALT behavior are not all permanent. Pinned hdma_one_block_per_hblank and HDMA countdown ROMs plus gbc-hw-tests hdma_halt.
 modes	partial	dma.oam	Lifted AntonioND tests verify LCD-off native and compatibility source-bus matrices and selected VBlank offsets on CGB-E and AGB, plus LCD-off DMG. Active Mode 2/3 and double-speed source combinations remain open.
 modes	partial	irq.serial	Lifted tests cover internal-clock $58 dispatch on DMG and CGB. The no-interpreter device test checks IF and SC against the eighth disconnected internal shift, including both CGB baud settings and CPU speeds. External-clock completion and dispatch remain unproven.
-modes	partial	map.mbc1	Lifted Mooneye and authored ROMs exercise both ROM windows, both modes, selector masks, all four SRAM banks, and RAMG read/write isolation. Whole cartridge save persistence across startup and shutdown is not yet proven.
 modes	partial	map.mbc3	Clock and mapper cases exist, but latch semantics differ from the documented sequence and no direct combined RAMG/RTC select and invalid-selector matrix for timerless versus timer carts was identified.
 registers	partial	mbc3:0x4000	Eight SRAM selections and RTC exercise are evidenced separately; add a permanent selector matrix for ordinary MBC3 invalid 04-07, all RTC targets 08-0C, invalid 0D-0F and unused high bits.
 registers	partial	mbc3:0x6000	Pin deliberately latches on any write, not only the documented 00 then 01 sequence. Add hardware-backed positive sequence plus repeated 01/other-value negatives to adjudicate the difference before marking full.
@@ -153,8 +152,6 @@ modes	partial	map.mbcs.address-and-data-masking	lifted MBC2 masks ROM data and R
 modes	partial	map.huc3	Lifted ROM, SRAM, RTC mailbox, invalid routes and digital infrared are tested; no speaker or MCU busy duration is implemented.
 modes	partial	map.mbc7	Lifted ROM banking, independent register gates, unused groups, and EEPROM commands are tested. EEPROM busy duration and host tilt input remain unproved.
 registers	partial	huc3:io0x0D	The ready bit and bit-0-high versus bit-0-low command behavior pass; a busy interval is not modeled.
-modes	partial	map.huc1	Lifted cases cover SRAM selection, exact full-byte IR selection, and IR routing. The full documented ROM bank-select range is not yet exercised through lifted code.
-modes	partial	map.mbc2	Lifted A8 routing, power-on latch and ROM bank, all selector bits, nibble storage and echoes are tested; battery-backed persistence is not proven. Enabled-read D4-D7 are undefined in the documentation.
 modes	partial	map.mbcs.mbc-unmapped-ram-bank-access	Lifted read/write wrapping is tested on 8 KiB MBC1, 8 KiB plain MBC3 and 32 KiB plain MBC5 SRAM. Mapper exceptions and other geometries are unproved.
 registers	partial	mbc7:0x4000	Lifted reads contrast $40 with $00 and $41; the second gate independently drops sensor-reset and EEPROM pin writes. The documentation does not establish all non-$40 values on hardware.
 registers	partial	mbc2:0xA000	Lifted lower-nibble storage and disabled reads/writes are proved; enabled-read D4–7 are masked and do not establish native exact F0 drive.

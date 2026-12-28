@@ -140,6 +140,57 @@ def run(cmd, env, cwd=None, cpu=RUN_CPU_SECONDS):
         return p.returncode, so, se
 
 
+def battery_cycle(game, proj, hw, case, env):
+    """Check a fresh SRAM session, a saved reopen, and a no-save control."""
+    want_size = case["save_size"]
+    cells = case.get("save_cells", [])
+    with tempfile.TemporaryDirectory(dir=proj) as work:
+        save = os.path.join(work, "cart.sav")
+        cmd = [game, "--headless", "--no-audio", "--no-learn", "--model", hw,
+               "--frames", str(case["timeout_frames"])]
+
+        def launched(label, flag, expected):
+            rc, so, se = run(cmd + flag, env)
+            result = VERDICT.search(so)
+            want = rf"frame [0-9a-f]{{16}} serial {expected}"
+            if rc or not result or result.group(1) != "pass" or not re.fullmatch(want, result.group(2)):
+                got = result.group(2) if result else (se or so).strip()[-180:]
+                return f"{label}: exit {rc}, want serial {expected}, got {got}"
+            return None
+
+        via_save = ["--save", save]
+        if why := launched("fresh", via_save, "N"):
+            return "fail", why
+        if not want_size:
+            if os.path.lexists(save):
+                return "fail", "volatile cartridge created a save"
+            if why := launched("volatile reopen", via_save, "N"):
+                return "fail", why
+            if os.path.lexists(save):
+                return "fail", "volatile cartridge created a save on reopen"
+        else:
+            if not os.path.isfile(save) or os.stat(save).st_size != want_size:
+                return "fail", f"battery save did not contain {want_size} bytes"
+            with open(save, "rb") as f:
+                before = f.read()
+            mask = case.get("save_mask", 0xFF)
+            for offset, value in cells:
+                if before[offset] & mask != value:
+                    return "fail", f"save byte {offset:#x}={before[offset]:02x}, want {value:02x} under {mask:02x}"
+            if why := launched("battery reopen", via_save, "R"):
+                return "fail", why
+            with open(save, "rb") as f:
+                reopened = f.read()
+            if len(reopened) != want_size or any((a ^ b) & mask for a, b in zip(before, reopened)):
+                return "fail", "reopen changed stored cartridge RAM bits"
+            if why := launched("without save", ["--no-save"], "N"):
+                return "fail", why
+            with open(save, "rb") as f:
+                if f.read() != reopened:
+                    return "fail", "no-save control changed the battery file"
+    return "pass", "battery reopen and no-save control agree"
+
+
 def one_rom(args, index, rom, cases):
     env = dict(os.environ, RELIFT_CACHE_DIR=os.path.join(args.work, "cache"), RELIFT_JOBS="1")
     env.setdefault("RELIFT_PACKAGE_APPIMAGE", "never")
@@ -167,6 +218,13 @@ def one_rom(args, index, rom, cases):
             cid = case["id"]
             if rc != 0:
                 results.append((cid, kind, "build", (se or so).strip()[-300:], ""))
+                continue
+            if "save_size" in case:
+                hw = case.get("hardware", case["mode"])
+                t1 = time.monotonic()
+                verdict, detail = battery_cycle(game, proj, hw, case, env)
+                print(f"{cid}: {kind} build {built:.0f}s run {time.monotonic() - t1:.0f}s", file=sys.stderr, flush=True)
+                results.append((cid, kind, verdict, detail, ""))
                 continue
             sp = os.path.join(proj, "case.txt")
             with open(sp, "w") as f:

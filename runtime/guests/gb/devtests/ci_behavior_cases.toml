@@ -5873,3 +5873,52 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "cart-mbc1-volatile"
+rom = "cart-mbc1-volatile.gb"
+local = true
+mode = "dmg"
+protocol = "run"
+timeout_frames = 4
+save_size = 0
+
+[[case]]
+id = "cart-mbc1-battery"
+rom = "cart-mbc1-battery.gb"
+local = true
+mode = "dmg"
+protocol = "run"
+timeout_frames = 4
+save_size = 32768
+save_cells = [[24576, 43], [32767, 198]]
+
+[[case]]
+id = "cart-mbc2-volatile"
+rom = "cart-mbc2-volatile.gb"
+local = true
+mode = "dmg"
+protocol = "run"
+timeout_frames = 4
+save_size = 0
+
+[[case]]
+id = "cart-mbc2-battery"
+rom = "cart-mbc2-battery.gb"
+local = true
+mode = "dmg"
+protocol = "run"
+timeout_frames = 4
+save_size = 512
+save_mask = 15
+save_cells = [[0, 11], [511, 6]]
+
+[[case]]
+id = "cart-huc1-rom-number"
+rom = "cart-huc1-rom-number.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
