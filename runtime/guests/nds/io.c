@@ -71,8 +71,12 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
         return nds_camera_read(m, off, peek);
     if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4300 && off < 0x4380)
         return nds_dsp_read(m, off, peek, now);
-    if (m->dsi.on && cpu == RL_NDS_ARM7 && nds_dsidev_has(off))
-        return nds_dsidev_read(m, off, now, peek);
+    if (cpu == RL_NDS_ARM7) {
+        if ((m->dsi.on && nds_dsidev_has(off)) || (m->dsi.ntr && off == 0x4700))
+            return nds_dsidev_read(m, off, now, peek);
+        if (m->dsi.ntr && off == 0x4C00)
+            return nds_dsidev_read(m, off, now, peek) & 0xFFu;
+    }
     if (m->dsi.on && nds_scfg_has(off))
         return nds_scfg_read(m, cpu, off);
     if (m->dsi.on && nds_ndma_has(off))
@@ -146,7 +150,7 @@ static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
         nds_camera_write(m, off, v, mask, now);
         return;
     }
-    if (m->dsi.on && cpu == RL_NDS_ARM7 && nds_dsidev_has(off)) {
+    if (cpu == RL_NDS_ARM7 && ((m->dsi.on && nds_dsidev_has(off)) || (m->dsi.ntr && off == 0x4700))) {
         nds_dsidev_write(m, off, v, mask, now);
         return;
     }

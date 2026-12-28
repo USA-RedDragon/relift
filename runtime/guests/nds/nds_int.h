@@ -423,7 +423,7 @@ typedef struct nds_cache_state {
 
 /** @brief The DSi's SCFG registers and the new shared WRAM mapping (scfg.c, nwram in mem.c). */
 typedef struct nds_dsi {
-    bool on;
+    bool on, ntr;
     /** @brief SCFG_ROM (ARM7 view; the ARM9's SCFG_A9ROM is its low two bits). */
     uint32_t rom;
     /** @brief SCFG_EXT9 without its read-only mirror bits, and SCFG_EXT7 as the ARM7 sets it. */

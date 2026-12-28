@@ -1470,6 +1470,31 @@ TEST(dsi_handover_limits_console_id_to_system_base_tools)
     }
 }
 
+TEST(nds_mode_dsi_hardware_keeps_only_the_documented_arm7_ports)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 7, "ds"), 0);
+    rl_nds_run_free(&r);
+    const uint32_t sndex = 0x04004700u, gpio = 0x04004C00u;
+    static const struct {
+        uint8_t unit;
+        uint32_t sndex, gpio;
+    } cases[] = {{0, 0, 0}, {2, 0x8008, 0xD7}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        make_dsi_rom(cases[i].unit, 7);
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        CHECK(!rl_nds_is_dsi(r.m));
+        rl_nds_write(r.m, RL_NDS_ARM7, sndex, 2, 0x8008);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, gpio, 1), cases[i].gpio);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, sndex, 2), cases[i].sndex);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, gpio, 1), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, sndex, 2), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x04004008u, 4), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x04004D00u, 4), 0);
+        rl_nds_run_free(&r);
+    }
+}
+
 TEST(nds_run_checks_dsi_boot_areas_before_copying_any_binary)
 {
     static rl_nds_run r;

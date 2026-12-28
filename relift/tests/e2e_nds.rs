@@ -462,6 +462,7 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     while (R16(0x04000184) & 0x100)
         ;
     (void)*(volatile unsigned *)0x04100000;
+    *(volatile unsigned *)0x02100010 = 0x100u | R8(0x04004C00);
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0x00;
     while (R16(0x040001C0) & 0x80)
@@ -556,27 +557,33 @@ fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
     let text = text.replace(
         "peek = []",
-        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C]",
+        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010]",
     );
     relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
     (project, cache)
 }
 
 fn peeks(stdout: &str) -> Vec<u32> {
-    [0x0210_0000u32, 0x0210_0004, 0x0210_0008, 0x0210_000C]
-        .iter()
-        .map(|a| {
-            let key = format!("peek {a:#010x} = 0x");
-            let at = stdout
-                .find(&key)
-                .unwrap_or_else(|| panic!("{key}: {stdout}"));
-            u32::from_str_radix(
-                stdout[at + key.len()..].split_whitespace().next().unwrap(),
-                16,
-            )
-            .unwrap()
-        })
-        .collect()
+    [
+        0x0210_0000u32,
+        0x0210_0004,
+        0x0210_0008,
+        0x0210_000C,
+        0x0210_0010,
+    ]
+    .iter()
+    .map(|a| {
+        let key = format!("peek {a:#010x} = 0x");
+        let at = stdout
+            .find(&key)
+            .unwrap_or_else(|| panic!("{key}: {stdout}"));
+        u32::from_str_radix(
+            stdout[at + key.len()..].split_whitespace().next().unwrap(),
+            16,
+        )
+        .unwrap()
+    })
+    .collect()
 }
 
 #[test]
@@ -615,7 +622,11 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
     };
     for console in ["dsi", "auto"] {
         let (words, log) = run(console);
-        assert_eq!(words, [0x51, 2, 1, 0x9A1D], "{console}: {words:x?} {log}");
+        assert_eq!(
+            words,
+            [0x51, 2, 1, 0x9A1D, 0x1D7],
+            "{console}: {words:x?} {log}"
+        );
     }
 }
 
@@ -652,7 +663,7 @@ fn a_dsi_enhanced_image_boots_as_a_ds_when_the_project_says_so() {
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{stdout}{err}");
-    assert_eq!(peeks(&stdout), [0x50, 0, 0, 0]);
+    assert_eq!(peeks(&stdout), [0x50, 0, 0, 0, 0x1D7]);
 }
 
 #[test]
@@ -684,7 +695,7 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}{stderr}");
     assert!(stderr.contains("unfound 0"), "{stderr}");
-    assert_eq!(peeks(&stdout), [0x51, 3, 1, 0x9A1D]);
+    assert_eq!(peeks(&stdout), [0x51, 3, 1, 0x9A1D, 0x1D7]);
     let manifest = project.join("relift.toml");
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
     let text = text.replace("[nds]\n", "[nds]\nconsole = \"ds\"\n");

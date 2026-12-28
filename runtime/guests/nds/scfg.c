@@ -78,9 +78,9 @@ void nds_scfg_reset(rl_nds *m)
 {
     if (m->sched)
         rl_sched_cancel(m->sched, &m->slot1_insert);
-    bool on = m->dsi.on;
+    bool on = m->dsi.on, ntr = m->dsi.ntr;
     uint8_t fast = m->dsi.fast9;
-    m->dsi = (nds_dsi){.on = on, .fast9 = fast};
+    m->dsi = (nds_dsi){.on = on, .ntr = ntr, .fast9 = fast};
     if (on) {
         m->dsi.ext9 = EXT9_DEFAULT & EXT9_BITS;
         m->dsi.ext7 = EXT7_DEFAULT & EXT7_BITS;
@@ -90,6 +90,8 @@ void nds_scfg_reset(rl_nds *m)
         m->dsi.mc = MC_DEFAULT;
         m->dsi.insert_delay = INSERT_DELAY;
         m->dsi.pwroff_delay = PWROFF_DELAY;
+    } else if (ntr) {
+        m->dsi.ext7 = NDS_EXT7_SNDEX | NDS_EXT7_GPIO;
     }
     apply_ram(m);
     nds_scfg_clock(m);
@@ -98,6 +100,7 @@ void nds_scfg_reset(rl_nds *m)
 void rl_nds_set_dsi(rl_nds *m, bool on)
 {
     m->dsi.on = on;
+    m->dsi.ntr = false;
     nds_scfg_reset(m);
     nds_irq_reset(m);
 }

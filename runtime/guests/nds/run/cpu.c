@@ -878,6 +878,9 @@ static int boot_memory(rl_nds_run *r)
     if (dsi) {
         rl_nds_set_dsi(m, true);
         dsi_settings(m, p);
+    } else if (p->rom[0x12] & 2u) {
+        m->dsi.ntr = true;
+        nds_scfg_reset(m);
     }
     for (unsigned cpu = 0; cpu < 2; cpu++) {
         size_t h = cpu == RL_NDS_ARM9 ? 0x20 : 0x30;
