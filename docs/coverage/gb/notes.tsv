@@ -179,8 +179,8 @@ modes	partial	map.mbcs.address-and-data-masking	lifted MBC2 masks ROM data and R
 modes	partial	map.huc3	Lifted ROM, SRAM, RTC mailbox, invalid routes and digital infrared are tested; no speaker or MCU busy duration is implemented.
 modes	partial	map.mbc7	Lifted ROM banking, independent register read and write gates, and unused groups are tested; no lifted EEPROM protocol or host tilt input is tested.
 registers	partial	huc3:io0x0D	The ready bit and bit-0-high versus bit-0-low command behavior pass; a busy interval is not modeled.
-modes	partial	map.huc1	Lifted ROM and SRAM selections and IR routing are tested; the pinned low-nibble IR selector accepts additional values contrary to the literal $0E documented selector.
-registers	partial	huc1:0x0000	The literal $0E switches to IR, but the pinned device also switches for nonzero upper-nibble aliases; the documentation specifies RAM for every other value.
+modes	partial	map.huc1	Lifted ROM and SRAM selections and IR routing are tested. The pinned device checks the full-byte IR selector, but lifted upper-nibble negative cases are not yet standing.
+registers	partial	huc1:0x0000	Lifted code checks that $0E selects IR and representative other values select RAM. The pinned device rejects upper-nibble aliases; lifted alias rejection is not yet tested.
 modes	partial	map.mbc2	Lifted A8 routing, power-on latch and ROM bank, all selector bits, nibble storage and echoes are tested; battery-backed persistence is not proven. Enabled-read D4-D7 are undefined in the documentation.
 modes	partial	map.mbcs.mbc-unmapped-ram-bank-access	Lifted read/write wrapping is tested on 8 KiB MBC1, 8 KiB plain MBC3 and 32 KiB plain MBC5 SRAM. Mapper exceptions and other geometries are unproved.
 registers	partial	mbc7:0x4000	Lifted reads contrast $40 with $00 and $41; the second gate independently drops sensor-reset and EEPROM pin writes. The documentation does not establish all non-$40 values on hardware.
