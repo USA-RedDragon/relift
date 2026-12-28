@@ -16,6 +16,8 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_process_vm_readv, 5304
+.equ SYS_process_vm_writev, 5305
 .equ SYS_pidfd_open, 5434
 .equ SYS_pidfd_getfd, 5438
 .equ SYS_pidfd_send_signal, 5424
@@ -99,6 +101,8 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_process_vm_readv, 6309
+.equ SYS_process_vm_writev, 6310
 .equ SYS_pidfd_open, 6434
 .equ SYS_pidfd_getfd, 6438
 .equ SYS_pidfd_send_signal, 6424
@@ -187,6 +191,8 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_process_vm_readv, 4345
+.equ SYS_process_vm_writev, 4346
 .equ SYS_pidfd_open, 4434
 .equ SYS_pidfd_getfd, 4438
 .equ SYS_pidfd_send_signal, 4424
@@ -290,6 +296,52 @@ _start:
     call SYS_close
     move $4, $17
     call SYS_close
+    .macro vm_pair nr, src, dst
+    ADD $8, $sp, \src
+    ADD $9, $sp, \dst
+    addiu $10, $zero, 4
+#if ABI_BITS == 64
+    sd $8, 80($sp)
+    sd $10, 88($sp)
+    sd $9, 96($sp)
+    sd $10, 104($sp)
+#else
+    sw $8, 80($sp)
+    sw $10, 84($sp)
+    sw $9, 96($sp)
+    sw $10, 100($sp)
+#endif
+    move $4, $16
+    ADD $5, $sp, 80
+    addiu $6, $zero, 1
+    ADD $7, $sp, 96
+    addiu $8, $zero, 1
+    move $9, $zero
+    sw $8, 16($sp)
+    sw $zero, 20($sp)
+    addiu $2, $zero, \nr
+    syscall
+    bne $7, $zero, vm_unavailable
+    nop
+    check $2, 4
+    .endm
+    move $22, $zero
+    addiu $8, $zero, 124
+    sw $8, 116($sp)
+    sw $zero, 120($sp)
+    sw $zero, 124($sp)
+    vm_pair SYS_process_vm_writev, 116, 120
+    lw $8, 120($sp)
+    check $8, 124
+    vm_pair SYS_process_vm_readv, 124, 120
+    lw $8, 124($sp)
+    check $8, 124
+    b vm_done
+    nop
+vm_unavailable:
+    check $2, 89
+    addiu $22, $zero, 1
+vm_done:
     move $2, $16
     PTR $16, queue_name
     move $8, $2
@@ -907,6 +959,7 @@ mq_done:
     ADD $5, $sp, 64
     addiu $6, $zero, 1
     addiu $8, $zero, 89
+    or $23, $23, $22
     sll $23, $23, 3
     subu $8, $8, $23
     sb $8, 64($sp)
