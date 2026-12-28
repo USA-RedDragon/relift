@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use relift_switch_formats::nso::{NsoSpec, build};
 
+mod deadline;
 pub mod seed;
 
 /// Where picasso (devkitPro's shader assembler) is looked for, in order:
@@ -402,8 +403,9 @@ fn relift_with_cap(
             .env("RELIFT_DAV1D_DIR", "off")
             .envs(env.iter().copied())
             .current_dir(dir)
-            .output()
-            .expect("the relift binary runs")
+            .stdin(std::process::Stdio::null());
+        deadline::child_output(&mut command, std::time::Duration::from_secs(300))
+            .expect("the relift binary runs within five minutes")
     };
     if unseeded {
         run()
