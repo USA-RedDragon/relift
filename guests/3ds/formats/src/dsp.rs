@@ -167,12 +167,21 @@ impl<'a> Component<'a> {
 
 /// Scan one file, skipping unrelated magic and truncated candidates.
 pub fn discover(file: &[u8]) -> impl Iterator<Item = Component<'_>> {
+    candidates(file).filter_map(|(_, parsed)| parsed.ok())
+}
+
+/// Whole, size-bounded uploads, including rejected layouts for load diagnostics.
+pub fn candidates(file: &[u8]) -> impl Iterator<Item = (&[u8], Result<Component<'_>>)> {
     file.windows(4).enumerate().filter_map(move |(i, magic)| {
         if magic != b"DSP1" {
             return None;
         }
         let bytes = &file[i.checked_sub(0x100)?..];
         let len = u32_at(bytes, "DSP1", 0x104).ok()? as usize;
-        Component::parse(bytes.get(..len)?).ok()
+        if !(0x300..=0x80300).contains(&len) {
+            return None;
+        }
+        let bytes = bytes.get(..len)?;
+        Some((bytes, Component::parse(bytes)))
     })
 }

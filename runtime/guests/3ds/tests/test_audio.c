@@ -161,7 +161,7 @@ static void component(void)
     ctr_p.uploads = rl_3ds_uploads;
 #else
     static char hash[65];
-    static const rl_3ds_dsp uploads[] = { {hash, 0x308, NULL, NULL, NULL}, {NULL, 0, NULL, NULL, NULL} };
+    static const rl_3ds_dsp uploads[] = { { .digest = hash, .size = 0x308 }, { 0 } };
     rl_data_sha256((const uint8_t *)ctr_p.vm.base + BUF, 0x308, hash);
     ctr_p.uploads = uploads;
 #endif
@@ -729,6 +729,31 @@ TEST(dsp_reachable_trap_uses_mixer_but_an_extension_still_runs)
     CHECK_EQ(captured[1], 52);
     call(c, h, (uint32_t[]){ 0x120000 });
     rl_audio_set_backend(NULL);
+}
+
+static void refused_layout(const uint8_t *bytes, uint32_t n, const char *reason)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP"), out[16];
+    ctr_p.uploads = rl_3ds_uploads;
+    const rl_3ds_dsp *entry = ctr_dsp_identify(bytes, n);
+    CHECK(entry && entry->invalid && !entry->image && entry->reason);
+    CHECK_EQ(strcmp(entry->reason, reason), 0);
+    CHECK(ctr_write(BUF, bytes, n));
+    CHECK(request(c, h, (uint32_t[]){ 0x1100C2, n, 255, 255, (n << 4) | 10, BUF }, 6, out) != RL_OK);
+    CHECK(!*entry->reported);
+}
+
+TEST(dsp_overlap_with_a_data_segment_cannot_select_the_mixer)
+{
+    refused_layout(upload_25, sizeof upload_25, "DSP1 overlapping segments");
+}
+
+TEST(dsp_source_wrap_cannot_select_the_mixer)
+{
+    refused_layout(upload_24, sizeof upload_24, "DSP1 segment source bounds");
 }
 
 TEST(dsp_normal_build_runs_code_only_repeated_writes)

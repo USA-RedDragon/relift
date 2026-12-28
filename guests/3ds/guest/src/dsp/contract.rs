@@ -200,19 +200,38 @@ pub(super) fn verify(c: &Component<'_>) -> Check {
     if c.segments().iter().any(|s| s.address() >= 0x1ff4_0000) {
         return Err(MIXER);
     }
-    let [seg] = c.segments() else {
-        return Err("DSP1 noncontiguous program");
-    };
-    if c.bytes()[0x109] != 255 || seg.bytes().len() > 0x8000 {
-        return Err("DSP1 incomplete reset or program range");
+    let mut segments: Vec<_> = c.segments().iter().collect();
+    segments.sort_unstable_by_key(|s| s.address());
+    let mut code = Vec::new();
+    for seg in segments {
+        if (seg.address() - 0x1ff0_0000) as usize != code.len() * 2 {
+            return Err("DSP1 noncontiguous program");
+        }
+        if code.len() + seg.bytes().len() / 2 > 0x4000 {
+            return Err("DSP1 program range");
+        }
+        code.extend(
+            seg.bytes()
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .copied()
+                .map(u16::from_le_bytes),
+        );
     }
-    let code: Vec<_> = seg
-        .bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .copied()
-        .map(u16::from_le_bytes)
-        .collect();
+    let mask = c.bytes()[0x109];
+    if mask & 1 == 0 || (code.contains(&0x41c0) || code.starts_with(&[0x4180])) && mask & 8 == 0 {
+        return Err("DSP1 unmapped pipe or stack page");
+    }
+    if c.bytes()[0x10f] == 3 {
+        let start = u32::from_le_bytes(c.bytes()[0x110..0x114].try_into().unwrap());
+        let end = start + 0x10a;
+        if start < 0xc0
+            || end > 0xfff0
+            || (start >> 14..=(end - 1) >> 14).any(|page| mask & (1 << page) == 0)
+        {
+            return Err("DSP1 special segment overlaps reserved or unmapped data");
+        }
+    }
     Stream::default().check(&code)
 }

@@ -20,6 +20,7 @@ pub struct Upload {
     pub program: Option<Image>,
     /// First reason for preserving the mixer or refusing the upload.
     pub reason: Option<String>,
+    invalid: bool,
 }
 
 impl Upload {
@@ -107,7 +108,32 @@ fn check_entries(
 }
 
 fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<String, Upload>) {
-    for c in discover(input) {
+    for (bytes, parsed) in relift_3ds_formats::dsp::candidates(input) {
+        let c = match parsed {
+            Ok(c) => c,
+            Err(error) => {
+                use relift_3ds_formats::Error;
+                let why = match error {
+                    Error::Malformed(
+                        why @ ("DSP1 overlapping segments" | "DSP1 segment type or bounds"),
+                    ) => why,
+                    Error::Range {
+                        what: "DSP1 segment",
+                        ..
+                    } => "DSP1 segment source bounds",
+                    _ => continue,
+                };
+                let symbol = format!("ctr_dsp_image_{}", images.len());
+                images.entry(sha256_hex(bytes)).or_insert_with(|| Upload {
+                    size: bytes.len(),
+                    symbol,
+                    program: None,
+                    reason: Some(why.to_owned()),
+                    invalid: true,
+                });
+                continue;
+            }
+        };
         let hash = sha256_hex(c.bytes());
         if images.contains_key(&hash) {
             continue;
@@ -124,6 +150,7 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
                     symbol,
                     program: None,
                     reason: Some(reason.to_owned()),
+                    invalid: false,
                 },
             );
             continue;
@@ -153,6 +180,7 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
                 symbol,
                 program,
                 reason,
+                invalid: false,
             },
         );
     }
@@ -251,11 +279,12 @@ pub fn registry(images: &BTreeMap<String, Upload>) -> String {
             .map_or_else(|| "NULL".into(), |why| format!("\"{why}\""));
         writeln!(
             c,
-            "    {{\"{hash}\", {}, {target}, {reason}, &(uint8_t){{0}}}},",
-            image.size
+            "    {{\"{hash}\", {}, {target}, {reason}, &(uint8_t){{0}}, {}}},",
+            image.size,
+            u8::from(image.invalid)
         )
         .unwrap();
     }
-    c.push_str("    {NULL, 0, NULL, NULL, NULL}\n};\n");
+    c.push_str("    {NULL, 0, NULL, NULL, NULL, 0}\n};\n");
     c
 }

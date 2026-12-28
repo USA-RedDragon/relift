@@ -200,6 +200,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut long = vec![(0, 0x82be)];
     long.extend([(0, 0x82c6); 322]);
     long.extend([(5, 0x80c8), (6, 0x80cc)]);
+    let mut bounds = fixture::standard(1);
+    bounds[0x150..0x154].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut overlap = fixture::standard(1);
+    overlap[0x150..0x154].copy_from_slice(&0x300_u32.to_le_bytes());
     let files = [
         ("standard.cdc", fixture::standard(1)),
         ("special.cdc", fixture::standard(3)),
@@ -225,12 +229,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("byte.cdc", bus(true, 0, 0x20000008)),
         ("half.cdc", bus(false, 0x10, 0x27fffffe)),
         ("end.cdc", bus(false, 0x20, 0x28000000)),
-        ("stream.cdc", fixture::autonomous(&fixture::stream())),
+        ("stream.cdc", fixture::split_stream()),
         ("calls.cdc", fixture::autonomous(&fixture::calls())),
         ("handler.cdc", fixture::autonomous(&fixture::interrupt())),
         ("trap.cdc", stopped(true)),
         ("operand.cdc", stopped(false)),
         ("pan.cdc", handshake_with_data(3, &panned, &[9, 0x210])),
+        ("bounds.cdc", bounds),
+        ("overlap.cdc", overlap),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

@@ -156,6 +156,8 @@ static const char *start_component(const uint8_t *p, uint32_t n)
         return "DSP1 upload not found at import or changed";
     if (memcmp(p + 0x100, "DSP1", 4) || word(p + 0x104) != n || !p[0x10e] || p[0x10e] > 10)
         return "DSP1 header";
+    if (selected->invalid)
+        return selected->reason ? selected->reason : "DSP1 invalid layout";
     unsigned flags = p[0x10f];
     if (selected->reason || !selected->image) {
         bool data = false;

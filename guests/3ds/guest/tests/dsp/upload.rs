@@ -46,6 +46,28 @@ pub fn stream() -> Vec<u16> {
     ]
 }
 
+pub fn split_stream() -> Vec<u8> {
+    let mut file = autonomous(&stream());
+    file[0x109] = 1;
+    file[0x10e] = 2;
+    let n = file.len();
+    for (record, start, end, kind) in [(0x120, 0x328, n, 1), (0x150, 0x300, 0x328, 0)] {
+        let sum = Sha256::digest(&file[start..end]);
+        let fields = [start, (start - 0x300) / 2, end - start];
+        for (dst, value) in file[record..record + 12]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(fields)
+        {
+            dst.copy_from_slice(&u32::try_from(value).unwrap().to_le_bytes());
+        }
+        file[record + 15] = kind;
+        file[record + 16..record + 48].copy_from_slice(&sum);
+    }
+    file
+}
+
 pub fn calls() -> Vec<u16> {
     let mut code = stream();
     let audio: Vec<_> = code.drain(18..24).collect();

@@ -114,6 +114,89 @@ fn normal_build_selects_only_verified_code_only_streams() {
     assert!(images[&sha256_hex(&fixture::standard(1))].program.is_none());
 }
 
+fn accepted(bytes: Vec<u8>) -> bool {
+    let file = synth::ncch(&NcchSpec {
+        romfs: vec![("stream".into(), bytes)],
+        ..Default::default()
+    });
+    let images = components(&file).unwrap();
+    images.values().next().unwrap().program.is_some()
+}
+
+fn refused(bytes: Vec<u8>, expected: &str) {
+    let file = synth::ncch(&NcchSpec {
+        romfs: vec![("refused".into(), bytes)],
+        ..Default::default()
+    });
+    let images = components(&file).unwrap();
+    let image = images.values().next().unwrap();
+    assert!(image.program.is_none());
+    let reason = image.reason.as_deref().unwrap();
+    assert!(reason.starts_with(expected), "{reason} != {expected}");
+    let registry = relift_3ds::dsp::registry(&images);
+    assert!(registry.contains(&format!("NULL, \"{reason}\"")));
+}
+
+#[test]
+fn bad_uploads_keep_their_load_refusal() {
+    for offset in [0x306_u32, u32::MAX] {
+        let mut file = fixture::standard(1);
+        file[0x150..0x154].copy_from_slice(&offset.to_le_bytes());
+        refused(file, "DSP1 segment source bounds");
+    }
+    for (start, expected) in [
+        (19_u32, "DSP1 overlapping segments"),
+        (u32::MAX, "DSP1 segment type or bounds"),
+    ] {
+        let mut file = fixture::split_stream();
+        file[0x124..0x128].copy_from_slice(&start.to_le_bytes());
+        refused(file, expected);
+    }
+}
+
+#[test]
+fn split_program_uses_destination_order_and_resets_only_required_pages() {
+    let mut file = fixture::split_stream();
+    assert!(accepted(file.clone()));
+    file[0x109] = 0;
+    refused(file.clone(), "DSP1 unmapped pipe or stack page");
+    file[0x109] = 255;
+    file[0x124] += 1;
+    refused(file, "teak.image.missing at DSP word 0x14");
+    for code in [fixture::calls(), fixture::interrupt()] {
+        let mut file = fixture::autonomous(&code);
+        file[0x109] = 1;
+        assert!(!accepted(file.clone()));
+        file[0x109] = 9;
+        assert!(accepted(file));
+    }
+}
+
+#[test]
+fn special_segment_requires_mapped_pages_disjoint_from_pipe_and_stack() {
+    for (dest, mask, ok) in [
+        (0, 255, false),
+        (0x3fff, 1, false),
+        (0x3fff, 3, true),
+        (0xfef6, 255, false),
+    ] {
+        let mut file = fixture::autonomous(&fixture::stream());
+        file[0x109] = mask;
+        file[0x10d] = 2;
+        file[0x10f] = 3;
+        file[0x110..0x114].copy_from_slice(&u32::to_le_bytes(dest));
+        file[0x114..0x118].copy_from_slice(&0x214u32.to_le_bytes());
+        if ok {
+            assert!(accepted(file));
+        } else {
+            refused(
+                file,
+                "DSP1 special segment overlaps reserved or unmapped data",
+            );
+        }
+    }
+}
+
 #[test]
 fn unsupported_program_has_a_named_build_decision() {
     for (word, reason) in [

@@ -41,6 +41,7 @@ typedef struct rl_3ds_dsp {
     const void *image;
     const char *reason;
     uint8_t *reported;
+    uint8_t invalid;
 } rl_3ds_dsp;
 
 /** @brief What program.c gives rl_3ds_main. */
