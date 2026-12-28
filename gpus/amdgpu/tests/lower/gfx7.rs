@@ -216,6 +216,35 @@ fn gfx7_logic_forms() {
 /// Sea Islands 13-5 through 13-12: short scalar pairs share one optional
 /// trailing literal. SOPK embeds the immediate even when it ends in 0xff.
 #[test]
+fn gfx7_scalar_unary_forms() {
+    for op in (3..=30).chain([44, 45]) {
+        for src in [0, 128, 192, 193, 208, 240, 247, 253, 255] {
+            let mut code = vec![
+                0xbe800381,
+                0xbe810382,
+                0xbf008080,
+                0xbe800000 | (op << 8) | src,
+            ];
+            if src == 255 {
+                code.push(0xbf810000);
+            }
+            code.extend([0x7e000200, 0xf800180f, 0, 0xbf810000]);
+            assert_eq!(
+                relift_gpu_amdgpu::gfx7::program_words(&code),
+                Some(code.len())
+            );
+            spirv_val(&lower(&code, true).unwrap());
+        }
+    }
+    for bad in [
+        0xbe812d80, 0xbe810a80, 0xbe810480, 0xbe800401, 0xbe80047c, 0xbe80056a, 0xbe8006fd,
+        0xbe801b80, 0xbe8007ff,
+    ] {
+        assert!(lower(&[bad, 0x7e000280, 0xf800180f, 0, 0xbf810000], true).is_err());
+    }
+}
+
+#[test]
 fn gfx7_scalar_compare_forms() {
     let check = |ops: &[u32]| {
         let mut code = vec![0xbe800381, 0xbe810382];

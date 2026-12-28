@@ -5,6 +5,7 @@
 
 mod float;
 mod integer;
+mod sop1;
 mod sop2;
 mod vopc;
 
@@ -64,7 +65,7 @@ pub fn has_sample(code: &[u32]) -> bool {
 }
 
 fn scalar_move(word: u32) -> bool {
-    word & 0xff80ff00 == 0xbe800300
+    word & 0xff800000 == 0xbe800000 && matches!((word >> 8) as u8, 3..=30 | 44 | 45)
 }
 
 fn scalar_pair(word: u32) -> bool {
@@ -443,13 +444,12 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             masks[vopc::VCC / 2] = Some(bit);
             continue;
         }
-        let scalar = scalar_move(word);
-        let a = if literal(word) {
-            m.c_u32(*words.next().ok_or("gfx7: missing literal")?)
+        let extra = if literal(word) {
+            Some(*words.next().ok_or("gfx7: missing literal")?)
         } else {
-            source(&mut m, &v, &s, word & if scalar { 255 } else { 511 })?
+            None
         };
-        if scalar {
+        if scalar_move(word) {
             if index >= s.len() || (index < 12 && has_sample(code)) {
                 return Err("gfx7: unsupported scalar destination".into());
             }
@@ -457,8 +457,15 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 saved = None;
             }
             masks[index / 2] = None;
-            s[index] = a;
-        } else if word >> 25 == 0x3f {
+            sop1::emit(&mut m, word, &mut s, extra, &mut scc)?;
+            continue;
+        }
+        let a = if let Some(bits) = extra {
+            m.c_u32(bits)
+        } else {
+            source(&mut m, &v, &s, word & 511)?
+        };
+        if word >> 25 == 0x3f {
             v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
         } else if matches!(word >> 25, 0x11..=0x1e | 0x22) {
             v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;

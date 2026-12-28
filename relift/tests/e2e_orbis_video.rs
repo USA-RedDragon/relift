@@ -15,6 +15,7 @@ enum Scene {
     Scalar(u32),
     Compare(u32),
     Valu(bool),
+    Unary(u32),
     FloatCompare(bool, u32),
     Integer(u32, u32, usize),
     Indexed,
@@ -718,7 +719,7 @@ fn image(scene: Scene) -> Vec<u8> {
             }
         } else if matches!(
             scene,
-            Scene::Compare(_) | Scene::Valu(_) | Scene::FloatCompare(..)
+            Scene::Compare(_) | Scene::Unary(_) | Scene::Valu(_) | Scene::FloatCompare(..)
         ) {
             let pairs = [
                 (0, 0),
@@ -728,7 +729,7 @@ fn image(scene: Scene) -> Vec<u8> {
                 (1, 0xffffffff),
             ];
             let count = match scene {
-                Scene::Valu(_) => 40,
+                Scene::Valu(_) | Scene::Unary(_) => 40,
                 Scene::FloatCompare(..) => 48,
                 _ => 15,
             };
@@ -741,6 +742,7 @@ fn image(scene: Scene) -> Vec<u8> {
                         predicates(base, a, b, i / 5)
                     }
                     Scene::Valu(vertex) => valu(i, vertex),
+                    Scene::Unary(part) => unary(i, part),
                     Scene::FloatCompare(vertex, part) => float_compare(i, vertex, part),
                     _ => unreachable!(),
                 };
@@ -855,6 +857,121 @@ fn ps4_gnm_float_compare() {
     }
 }
 
+/// AMD Sea Islands tables 5.5 and 13-3. Every stripe verifies three
+/// results, the adjacent SGPR and the updated or preserved SCC.
+fn unary(stripe: u32, part: u32) -> Vec<u32> {
+    let form = stripe % 4 + 4 * part;
+    let mut code = vec![0xbe8403f2];
+    for slot in 0..3 {
+        let n = stripe / 4 * 3 + slot;
+        let op = if n < 28 { n + 3 } else { n + 16 };
+        let pair = op <= 24 && op.is_multiple_of(2) || op == 45;
+        let wide = matches!(op, 4 | 6 | 8 | 10 | 12 | 28 | 30 | 45);
+        let cond = form.is_multiple_of(2);
+        let (src, bits): (u32, u64) = match form {
+            0 => (0, 0x8040011100000020),
+            1 => (0, 0x0000000100000000),
+            2 => (
+                255,
+                if op == 24 {
+                    0xffffffffbf810000
+                } else {
+                    0xbf810000
+                },
+            ),
+            3 => (193, u64::MAX),
+            4 => (128, 0),
+            5 => (191, 63),
+            6 => (
+                242,
+                if pair {
+                    1f64.to_bits()
+                } else {
+                    1f32.to_bits().into()
+                },
+            ),
+            _ => (0, 0xfffffffeffffffff),
+        };
+        let overlap = matches!(op, 10 | 45) && src == 0 && form != 1;
+        let old = if overlap { bits } else { 0xa5a5a5a55a5a5a5au64 };
+        let mask = if pair { u64::MAX } else { u32::MAX.into() };
+        let a = bits & mask;
+        let width = mask.count_ones();
+        let at = |value: u64| {
+            if value == 0 {
+                u64::from(u32::MAX)
+            } else {
+                value.trailing_zeros().into()
+            }
+        };
+        let rev = |value: u64| value.reverse_bits() >> (64 - width);
+        let quad = |i| u64::from((a >> (4 * i)) & 15u64 != 0u64);
+        let expected = match op {
+            3 | 4 => a,
+            5 | 6 => {
+                if cond {
+                    a
+                } else {
+                    old
+                }
+            }
+            7 | 8 => !a & mask,
+            9 | 10 => (0..width / 4).map(|i| (15 * quad(i)) << (4 * i)).sum(),
+            11 | 12 => rev(a),
+            13 | 14 => (width - a.count_ones()).into(),
+            15 | 16 => a.count_ones().into(),
+            17 | 18 => at(!a & mask),
+            19 | 20 => at(a),
+            21 | 22 => at(rev(a)),
+            23 | 24 => at(rev(if a >> (width - 1) == 0 { a } else { !a & mask })),
+            25 => a as i8 as u64,
+            26 => a as i16 as u64,
+            27 | 28 => old & !(1 << (a & if wide { 63 } else { 31 })),
+            29 | 30 => old | (1 << (a & if wide { 63 } else { 31 })),
+            44 | 45 => (0..width / 4).map(|i| quad(i) << i).sum(),
+            _ => unreachable!(),
+        };
+        let flag = if matches!(op, 7..=10 | 13..=16 | 44 | 45) {
+            expected != 0
+        } else {
+            cond
+        };
+        code.extend([
+            0xbe8003ff,
+            bits as u32,
+            0xbe8103ff,
+            (bits >> 32) as u32,
+            0xbe8203ff,
+            old as u32,
+            0xbe8303ff,
+            (old >> 32) as u32,
+            if cond { 0xbf008080 } else { 0xbf008180 },
+            0xbe820000 | (op << 8) | if overlap { 2 } else { src },
+        ]);
+        if src == 255 {
+            code.push(bits as u32);
+        }
+        code.extend([
+            if flag { 0x85048004 } else { 0x85040480 },
+            0xbf00ff02,
+            expected as u32,
+            0x85048004,
+            0xbf00ff03,
+            ((if wide { expected } else { old }) >> 32) as u32,
+            0x85048004,
+        ]);
+    }
+    code.extend([0x7e000204, 0x7e020280, 0xf800180f, 0x00010100, 0xbf810000]);
+    assert!(code.len() <= 64);
+    code
+}
+
+#[test]
+fn ps4_gnm_unary() {
+    show(Scene::Unary(0));
+    show(Scene::Unary(1));
+}
+
 #[test]
 fn ps4_gnm_valu() {
     show(Scene::Valu(false));
@@ -964,6 +1081,8 @@ fn show(scene: Scene) {
         Scene::Scalar(_) => "ps4-scalar",
         Scene::FloatCompare(..) => "ps4-float-compare",
         Scene::Valu(true) => "ps4-valu-vs",
+        Scene::Unary(0) => "ps4-unary",
+        Scene::Unary(_) => "ps4-unary-more",
         Scene::Valu(false) => "ps4-valu-ps",
         Scene::Compare(_) => "ps4-compare",
         Scene::Logic(false) => "ps4-logic-short",
