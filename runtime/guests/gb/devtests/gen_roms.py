@@ -2248,6 +2248,37 @@ def mmm01_menu_first():
     return rom[-0x8000:] + rom[:-0x8000]
 
 
+def mmm01_power_cycle(menu_first=False):
+    """Pan Docs MMM01: tail-menu header and battery-backed banked SRAM."""
+    rom = bytearray(mmm01_banked())
+    tail = len(rom) - 0x8000
+    logo = bytes.fromhex("CEED6666CC0D000B03730083000C000D0008111F8889000EDCCC6EE6DDDDD999BBBB67636E0EECCCDDDC999FBBB9333E")
+    rom[tail + 0x149] = 3
+    for offset, title in [(0, b'SUBGAME'), (tail, b'RELIFT MENU')]:
+        rom[offset + 0x104:offset + 0x134] = logo
+        rom[offset + 0x134:offset + 0x143] = title.ljust(15, b'\0')
+        rom[offset + 0x14D] = (-sum(rom[offset + 0x134:offset + 0x14D]) - 0x19) & 0xFF
+
+    menu = bytes.fromhex('f3 31 fedf')
+    for address, value in [(0x2000, 4), (0x6000, 8), (0x4000, 0), (0, 0x20), (0, 0x6A)]:
+        menu += write(address, value)
+    rom[tail + 0x150:tail + 0x150 + len(menu)] = menu
+
+    def serial(character):
+        return write(0xFF01, ord(character)) + write(0xFF02, 0x81) + bytes.fromhex('18fe')
+
+    game_start = 0x150 + len(menu)
+    sample = (load(0xA000) + bytes([0x47]) + write(0xA000, 0xA6)
+              + write(0x6000, 1) + write(0x4000, 1)
+              + load(0xBFFF) + bytes([0x4F]) + write(0xBFFF, 0x5A))
+    reopened = serial('R')
+    last = bytes([0x79, 0xFE, 0x5A, 0x20, len(reopened)]) + reopened
+    game = sample + bytes([0x78, 0xFE, 0xA6, 0x20, len(last)]) + last + serial('N')
+    at = 4 * 0x4000 + game_start
+    rom[at:at + len(game)] = game
+    return rom[tail:] + rom[:tail] if menu_first else rom
+
+
 def ems_banked():
     """The configure latch remaps the lower ROM while the upper ROM keeps its OR mask."""
     rom = bytearray(b"\xff" * 0x40000)
@@ -3038,6 +3069,8 @@ def main():
         "cart-nomapper-09.gb": lambda: no_mapper_bus(9),
         "cart-mbc1-volatile.gb": lambda: cartridge_power_cycle(2),
         "cart-mbc1-battery.gb": lambda: cartridge_power_cycle(3),
+        "cart-mmm01-menu-last-save.gb": mmm01_power_cycle,
+        "cart-mmm01-menu-first-save.gb": lambda: mmm01_power_cycle(True),
         "cart-mbc2-volatile.gb": lambda: cartridge_power_cycle(5),
         "cart-mbc2-battery.gb": lambda: cartridge_power_cycle(6),
         "cart-mbc3-rom-bank.gb": mbc3_rom_register,

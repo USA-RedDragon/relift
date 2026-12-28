@@ -80,14 +80,31 @@ pub fn default_model(rom: &[u8]) -> &'static str {
     if is_color(rom) { "cgb" } else { "dmg" }
 }
 
+fn effective_header(rom: &[u8]) -> &[u8] {
+    if rom.len() > 0x8000 && rom.len().is_power_of_two() {
+        let tail = &rom[rom.len() - 0x8000..];
+        use relift_gb_formats::header::{CART_TYPE, HEADER_CHECKSUM, LOGO, LOGO_LEN, LOGO_START};
+        if matches!(tail[CART_TYPE], 0x0B..=0x0D)
+            && tail[LOGO_START..LOGO_START + LOGO_LEN] == LOGO
+            && relift_gb_formats::checksum::header_checksum(tail) == tail[HEADER_CHECKSUM]
+        {
+            return tail;
+        }
+    }
+    rom
+}
+
 fn is_color(rom: &[u8]) -> bool {
-    rom.get(0x143).is_some_and(|b| b & 0x80 != 0)
+    effective_header(rom)
+        .get(0x143)
+        .is_some_and(|b| b & 0x80 != 0)
 }
 
 /// The header title, or the raw title bytes when the header does not
 /// decode (an unknown cartridge type).
 fn title(rom: &[u8]) -> String {
-    match relift_gb_formats::Header::parse(rom) {
+    let rom = effective_header(rom);
+    match Header::parse(rom) {
         Ok(h) => h.title,
         Err(_) => rom
             .get(0x134..0x143)
@@ -118,7 +135,8 @@ fn quote(s: &str) -> String {
 /// directory or `relift.toml` cannot be written.
 pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let h = relift_gb_formats::Header::parse(&rom);
+    let header = effective_header(&rom);
+    let h = Header::parse(header);
     if let Err(e) = &h {
         ui.note(&Line::new().paint(
             Paint::Yellow,
@@ -133,7 +151,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let text = format!(
         "# The project file, written by relift import.\n\n[game]\nguest = \"gb\"\ntitle = {}\nversion = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\nmodel = \"{}\"\n",
         quote(&title(&rom)),
-        rom.get(0x14C).copied().unwrap_or(0),
+        header.get(0x14C).copied().unwrap_or(0),
         quote(&tk.import_dir_value(&out)?),
         quote(&source.display().to_string()),
         default_model(&rom)
@@ -171,7 +189,7 @@ struct Project {
 /// No import, or the ROM's header does not decode.
 pub fn mod_rom_len(tk: &mut dyn Toolkit) -> Result<u64, BoxError> {
     let p = project(tk)?;
-    relift_gb_formats::Header::parse(&p.rom)?;
+    Header::parse(effective_header(&p.rom))?;
     Ok(p.rom.len() as u64)
 }
 
@@ -596,7 +614,7 @@ pub fn build(
 ///
 /// The header does not decode.
 pub fn from_gb(rom: &[u8]) -> Result<(Identity, relift_info::Save), BoxError> {
-    let h = Header::parse(rom).map_err(|e| format!("a Game Boy header: {e}"))?;
+    let h = Header::parse(effective_header(rom)).map_err(|e| format!("a Game Boy header: {e}"))?;
     let platform = if h.cgb == CgbFlag::DmgOnly {
         "gb"
     } else {
@@ -636,7 +654,7 @@ pub fn from_gb(rom: &[u8]) -> Result<(Identity, relift_info::Save), BoxError> {
 ///
 /// The header does not decode.
 pub fn rom_identity(rom: &[u8]) -> Result<Identity, BoxError> {
-    let h = relift_gb_formats::Header::parse(rom).map_err(|e| format!("ROM header: {e}"))?;
+    let h = Header::parse(effective_header(rom)).map_err(|e| format!("ROM header: {e}"))?;
     let platform = if h.cgb_byte & 0x80 != 0 { "gbc" } else { "gb" };
     let mut id = Identity {
         platform: platform.into(),

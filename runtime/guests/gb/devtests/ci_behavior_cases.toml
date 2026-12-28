@@ -7142,3 +7142,23 @@ marker = 237
 protocol = "mooneye_ed"
 timeout_cycles = 249997440
 timeout_frames = 3560
+
+[[case]]
+id = "cart-mmm01-menu-last-save"
+rom = "cart-mmm01-menu-last-save.gb"
+local = true
+mode = "dmg"
+protocol = "run"
+timeout_frames = 4
+save_size = 32768
+save_cells = [[0, 166], [16383, 90]]
+
+[[case]]
+id = "cart-mmm01-menu-first-save"
+rom = "cart-mmm01-menu-first-save.gb"
+local = true
+mode = "dmg"
+protocol = "run"
+timeout_frames = 4
+save_size = 32768
+save_cells = [[0, 166], [16383, 90]]
