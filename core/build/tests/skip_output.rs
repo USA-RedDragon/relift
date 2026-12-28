@@ -1,4 +1,4 @@
-use std::process::{Command, Output};
+use std::process::Output;
 
 const MISSING: &str = "needs authored-missing-test-tool";
 
@@ -12,7 +12,7 @@ fn skip_child() {
 }
 
 fn child(ci: bool, mode: &str, log: Option<&std::path::Path>) -> Output {
-    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    let mut cmd = relift_proc::command(std::env::current_exe().unwrap());
     cmd.args(["--exact", "skip_child"])
         .env("RELIFT_SKIP_TEST_CHILD", mode)
         .env_remove("RELIFT_SKIP_LOG")
