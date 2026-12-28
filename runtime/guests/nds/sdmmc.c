@@ -39,6 +39,7 @@ enum {
     ERR_ALWAYS = 0x2000u,
     ERR_NCR = 0x10000u,
     ERR_NRCS = 0x100000u,
+    ERR_NWCS = 0x200000u,
     CSR_OUT_OF_RANGE = 1u << 31,
     CSR_ADDRESS = 1u << 30,
     CSR_BLOCK_LEN = 1u << 29,
@@ -571,8 +572,8 @@ static bool read_block(rl_nds *m)
     return true;
 }
 
-/** @brief Writes the FIFO's block to the card's storage. */
-static void write_block(rl_nds *m, uint64_t t)
+/** @brief Writes the FIFO's block; a failed backend write does not advance the data address. */
+static bool write_block(rl_nds *m, uint64_t t)
 {
     nds_sdmmc *s = sd(m);
     nds_sdcard *c = &s->card[s->xcard];
@@ -587,14 +588,15 @@ static void write_block(rl_nds *m, uint64_t t)
         memcpy(sec + skip, s->buf, s->len);
         ok = c->dev->write(c->dev, lba, count, sec) == 0;
     }
-    if (ok) {
-        c->written++;
-        c->unflushed = true;
-        c->wrote_at = t;
-    } else {
+    if (!ok) {
         c->errors |= c->dev && c->dev->readonly ? CSR_WP : CSR_ADDRESS;
+        return false;
     }
+    c->written++;
+    c->unflushed = true;
+    c->wrote_at = t;
     s->addr += c->block ? (s->len + 511u) / 512u : s->len;
+    return true;
 }
 
 /** @brief The end of the transfer's last block: the card leaves its data state (the automatic stop) and DATAEND rises. */
@@ -636,9 +638,16 @@ static void data_fire(rl_sched *sch, rl_event *e, uint64_t when)
         ndma_check(m, when);
         return;
     }
-    write_block(m, when);
+    bool ok = write_block(m, when);
     s->full = false;
     s->pos = 0;
+    if (!ok) {
+        s->active = false;
+        s->card[s->xcard].state = ST_TRAN;
+        s->err |= ERR_NWCS;
+        flag(m, IRQ_DATATIMEOUT, when);
+        return;
+    }
     if (data32(s) && s->blkcnt32 > 1)
         s->blkcnt32--;
     if (s->left && --s->left == 0) {

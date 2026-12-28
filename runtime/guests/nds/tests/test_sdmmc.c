@@ -29,7 +29,7 @@ typedef struct ramdev {
     rl_nds_blockdev b;
     uint8_t *data;
     unsigned flush_calls, write_calls;
-    bool fail_flush, fail_read;
+    bool fail_flush, fail_read, fail_write;
 } ramdev;
 
 static int ram_read(rl_nds_blockdev *d, uint64_t lba, uint32_t count, uint8_t *out)
@@ -53,7 +53,7 @@ static int ram_read(rl_nds_blockdev *d, uint64_t lba, uint32_t count, uint8_t *o
 static int ram_write(rl_nds_blockdev *d, uint64_t lba, uint32_t count, const uint8_t *in)
 {
     ramdev *r = (ramdev *)d;
-    if (!r->data || lba + count > d->sectors)
+    if (r->fail_write || !r->data || lba + count > d->sectors)
         return -1;
     r->write_calls++;
     memcpy(r->data + lba * 512, in, (size_t)count * 512);
@@ -236,6 +236,36 @@ TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
     CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
     CHECK_EQ(cmd(t, 0x080Du, 1u << 16) & effects, RESPEND);
     CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
+}
+
+TEST(sd_backend_write_failure_does_not_report_a_successful_transfer)
+{
+    ndst *t = machine(true);
+    ramdev *sd = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    sd_init(t);
+    const uint32_t data_timeout = 1u << 19;
+    const uint32_t events = RESPEND | DATAEND | RXRDY | CMDTIMEOUT | data_timeout;
+    w7(t, SD(0x20), 4, ~data_timeout);
+    sd->fail_write = true;
+    CHECK_EQ(cmd(t, 24, 512) & (RESPEND | TXRQ), RESPEND | TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0x9BC4);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, RESPEND | data_timeout);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x202000u);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    CHECK_EQ(get16(sd->data + 512), 0);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & events, RESPEND);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+    sd->fail_write = false;
+    CHECK_EQ(cmd(t, 24, 512) & (RESPEND | TXRQ), RESPEND | TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0x9BC4);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, RESPEND | DATAEND);
+    CHECK_EQ(sd->write_calls, 1);
+    CHECK_EQ(get16(sd->data + 512), 0x9BC4u);
 }
 
 TEST(sd_backend_read_failure_reports_an_error_without_publishing_a_block)
