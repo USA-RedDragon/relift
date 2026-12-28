@@ -16,6 +16,18 @@
 .equ SYS_fchownat, 5250
 .equ SYS_statx, 5326
 .equ SYS_creat, 5083
+.equ SYS_setxattr, 5180
+.equ SYS_getxattr, 5183
+.equ SYS_listxattr, 5186
+.equ SYS_removexattr, 5189
+.equ SYS_lsetxattr, 5181
+.equ SYS_lgetxattr, 5184
+.equ SYS_llistxattr, 5187
+.equ SYS_lremovexattr, 5190
+.equ SYS_fsetxattr, 5182
+.equ SYS_fgetxattr, 5185
+.equ SYS_flistxattr, 5188
+.equ SYS_fremovexattr, 5191
 .equ SYS_close, 5003
 .equ SYS_fallocate, 5279
 .equ SYS_lseek, 5008
@@ -38,6 +50,18 @@
 .equ SYS_fchownat, 6254
 .equ SYS_statx, 6330
 .equ SYS_creat, 6083
+.equ SYS_setxattr, 6180
+.equ SYS_getxattr, 6183
+.equ SYS_listxattr, 6186
+.equ SYS_removexattr, 6189
+.equ SYS_lsetxattr, 6181
+.equ SYS_lgetxattr, 6184
+.equ SYS_llistxattr, 6187
+.equ SYS_lremovexattr, 6190
+.equ SYS_fsetxattr, 6182
+.equ SYS_fgetxattr, 6185
+.equ SYS_flistxattr, 6188
+.equ SYS_fremovexattr, 6191
 .equ SYS_close, 6003
 .equ SYS_fallocate, 6283
 .equ SYS_lseek, 6008
@@ -62,6 +86,18 @@
 .equ SYS_fchownat, 4291
 .equ SYS_statx, 4366
 .equ SYS_creat, 4008
+.equ SYS_setxattr, 4224
+.equ SYS_getxattr, 4227
+.equ SYS_listxattr, 4230
+.equ SYS_removexattr, 4233
+.equ SYS_lsetxattr, 4225
+.equ SYS_lgetxattr, 4228
+.equ SYS_llistxattr, 4231
+.equ SYS_lremovexattr, 4234
+.equ SYS_fsetxattr, 4226
+.equ SYS_fgetxattr, 4229
+.equ SYS_flistxattr, 4232
+.equ SYS_fremovexattr, 4235
 .equ SYS_close, 4006
 .equ SYS_fallocate, 4320
 .equ SYS_lseek, 4019
@@ -202,6 +238,46 @@ _start:
     or $9, $9, $10
     bne $8, $9, fail
     nop
+    .macro xattr_object fd
+    .if \fd
+    move $4, $16
+    .else
+    PTR $4, file
+    .endif
+    .endm
+    .macro attributes setnr, getnr, listnr, remnr, fd
+    xattr_object \fd
+    PTR $5, name
+    PTR $6, value
+    addiu $7, $zero, 3
+    addiu $8, $zero, 1
+    sw $8, 16($sp)
+    call \setnr
+    xattr_object \fd
+    PTR $5, name
+    ADD $6, $sp, 400
+    addiu $7, $zero, 3
+    sw $zero, 400($sp)
+    call \getnr
+    check $2, 3
+    lbu $8, 400($sp)
+    check $8, 77
+    lbu $8, 402($sp)
+    check $8, 83
+    xattr_object \fd
+    ADD $5, $sp, 416
+    addiu $6, $zero, 1024
+    call \listnr
+    sltiu $8, $2, 10
+    bne $8, $zero, fail
+    nop
+    xattr_object \fd
+    PTR $5, name
+    call \remnr
+    .endm
+    attributes SYS_setxattr, SYS_getxattr, SYS_listxattr, SYS_removexattr, 0
+    attributes SYS_lsetxattr, SYS_lgetxattr, SYS_llistxattr, SYS_lremovexattr, 0
+    attributes SYS_fsetxattr, SYS_fgetxattr, SYS_flistxattr, SYS_fremovexattr, 1
     move $4, $16
     call SYS_syncfs
     move $4, $16
@@ -237,3 +313,5 @@ times:
 times64:
     .dword 1234567890, 77, 1234567891, 88
 file: .asciz "more-files"
+name: .asciz "user.mips"
+value: .ascii "MPS"
