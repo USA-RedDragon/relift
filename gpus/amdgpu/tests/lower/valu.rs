@@ -4,6 +4,43 @@
 
 use crate::common::*;
 
+#[test]
+fn ps5_pack_half_selects_bits_before_modifiers() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, lower_ps5_live_v1};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xff7e_bbaa;
+    w.splat(2, 0x8001_8000);
+    w.splat(3, 0x7c01_7e55);
+    for (sel, abs, neg, a, expected) in [
+        (0, 0, 0, 242, 0x7e55_3c00),
+        (1, 0, 0, 242, 0x7e55_0000),
+        (0, 0, 0, 258, 0x7e55_8000),
+        (3, 1, 2, 258, 0xfc01_0001),
+        (2, 0, 0, 258, 0x7c01_8000),
+        (1, 0, 0, 258, 0x7e55_8001),
+        (0, 0, 0, 255, 0x7e55_5678),
+        (3, 0, 0, 255, 0x7c01_1234),
+    ] {
+        let mut words = vop3m(785, 2, [a, 259, 0], abs, neg, 0);
+        words[0] |= sel << 11;
+        if a == 255 {
+            words.push(0x1234_5678);
+        }
+        let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        let binary = Isa::Ps5.lower(&p, &options()).unwrap();
+        spirv_val(&binary);
+        let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+        for l in 0..32 {
+            let active = w.s[EXEC_LO as usize] >> l & 1 != 0;
+            assert_eq!(out.v[2][l], if active { expected } else { w.v[2][l] });
+        }
+        let o = Options::compute_wave(8, [32, 1, 1], 0, 0);
+        spirv_val(&lower_ps5_live_v1(&p, &o).unwrap());
+    }
+}
+
 const PINF: u32 = 0x7f80_0000;
 const NINF: u32 = 0xff80_0000;
 const QNAN: u32 = 0x7fc0_0000;

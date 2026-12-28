@@ -1884,6 +1884,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             }
             if i.name() == "S_CODE_END"
                 || ((i.name().contains("_F64") || i.name().contains("_F16"))
+                    && i.name() != "V_PACK_B32_F16"
                     && super::ps5_zero_ballot(i).is_none())
                 || i.name().starts_with("V_PK_")
             {
@@ -2313,6 +2314,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     i.name(),
                     "V_MOV_B32"
                         | "V_CVT_PKRTZ_F16_F32"
+                        | "V_PACK_B32_F16"
                         | "V_CVT_PK_U16_U32"
                         | "V_CVT_PK_I16_I32"
                         | "V_CVT_PKNORM_I16_F32"

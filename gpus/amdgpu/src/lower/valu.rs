@@ -1331,7 +1331,52 @@ impl Tx {
         })
     }
 
+    /// RDNA 2 VOP3 opcode 785 concatenates halfwords, without FP conversion.
+    /// gfx1036 preserves literal high bits, NaN payloads and signed zero.
+    fn pack_f16(&mut self, i: &Inst) -> Res<()> {
+        const INLINE: [u32; 9] = [
+            0x3800, 0xb800, 0x3c00, 0xbc00, 0x4000, 0xc000, 0x4400, 0xc400, 0x3118,
+        ];
+        let sel = self.vfield(i, "OP_SEL")?;
+        let abs = self.vfield(i, "ABS")?;
+        let neg = self.vfield(i, "NEG")?;
+        let dst = self.vfield(i, "VDST")?;
+        if sel | abs | neg > 3 || self.vfield(i, "CLAMP")? | self.vfield(i, "OMOD")? != 0 {
+            return unsupported(i, "reserved pack modifiers");
+        }
+        let mut args = Vec::new();
+        for (k, field) in ["SRC0", "SRC1"].into_iter().enumerate() {
+            let code = self.vfield(i, field)?;
+            let src = match code {
+                240..=248 => Src::Uniform(self.cu(INLINE[(code - 240) as usize])),
+                _ => self.vsrc(i, code)?,
+            };
+            args.push(Arg {
+                src,
+                select: Subword::new(i, 4 + (sel >> k & 1))?,
+                sext: false,
+                abs: false,
+                neg: false,
+            });
+        }
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let lo = t.arg(args[0], lane);
+            let hi = t.arg(args[1], lane);
+            let shifted = t.opk(op::SHIFT_LEFT_LOGICAL, hi, 16);
+            let packed = t.op(op::BITWISE_OR, lo, shifted);
+            let signs = |bits: u32| (bits & 1) << 15 | (bits & 2) << 30;
+            let cleared = t.opk(op::BITWISE_AND, packed, !signs(abs));
+            let result = t.opk(op::BITWISE_XOR, cleared, signs(neg));
+            t.set_vreg(dst, lane, result);
+            Ok(())
+        })
+    }
+
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if i.isa == crate::Isa::Ps5 && i.name() == "V_PACK_B32_F16" {
+            return self.pack_f16(i);
+        }
         if matches!(i.encoding().name, "ENC_VOP3P" | "VOP3P_INST_LITERAL") {
             return self.packed_integer(i);
         }
