@@ -2883,6 +2883,38 @@ TEST(ramfs_context_creates_detached_mount_and_reconfigures_its_backing)
     CHECK_EQ(S2(c, NR_umount2, target, 0), 0);
 }
 
+TEST(mount_setattr_uses_the_attached_mount_identified_by_a_descriptor)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    uint64_t source = str(M, "source"), target = str(M + 0x40, "target");
+    uint64_t type = str(M + 0x80, "tmpfs"), empty = str(M + 0xc0, "");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, source, 0700, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, target, 0700, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, source, type, 0, 0), 0);
+    int64_t rootfd = gopen(c, "source", L_O_DIRECTORY);
+    int64_t inner = gopen(c, "source/inner", L_O_CREAT | L_O_WRONLY);
+    CHECK(rootfd >= 0 && inner >= 0);
+    int64_t alias = S1(c, NR_dup, rootfd);
+    CHECK(alias >= 0);
+    CHECK_EQ(S1(c, NR_close, rootfd), 0);
+    uint64_t attrs[4] = { 1, 0, 0, 0 };
+    memcpy(at(M + 0x100), attrs, sizeof attrs);
+    CHECK_EQ(sys(c, NR_mount_setattr, inner, empty, L_AT_EMPTY_PATH, M + 0x100, sizeof attrs), -L_EINVAL);
+    CHECK_EQ(S1(c, NR_close, inner), 0);
+    CHECK_EQ(sys(c, NR_move_mount, CWD, source, CWD, target, 0), 0);
+    CHECK_EQ(sys(c, NR_mount_setattr, alias, empty, L_AT_EMPTY_PATH, M + 0x100, sizeof attrs), 0);
+    int64_t writable = gopen(c, "source/writable", L_O_CREAT | L_O_WRONLY);
+    CHECK(writable >= 0);
+    CHECK_EQ(S1(c, NR_close, writable), 0);
+    CHECK_EQ(gopen(c, "target/read-only", L_O_CREAT | L_O_WRONLY), -L_EROFS);
+    CHECK_EQ(S1(c, NR_close, alias), 0);
+    CHECK_EQ(S2(c, NR_umount2, target, 0), 0);
+}
+
 TEST(detached_mount_attributes_do_not_change_the_source_mount)
 {
     T_SCOPED_DIR(d);

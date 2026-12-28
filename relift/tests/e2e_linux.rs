@@ -246,6 +246,16 @@ fn current_mount_namespace_queries_match_native_linux() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn attached_mount_descriptor_attributes_match_native_linux() {
+    compare_mount_fixture(
+        "linux-attached-mount-attrs",
+        include_bytes!("e2e_linux/mount-setattr-attached.c"),
+        b"attached mount descriptor: ok\n",
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
     let (Some(clang), Some(unshare)) = (
         relift_build::find_tool("clang"),

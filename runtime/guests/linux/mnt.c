@@ -497,7 +497,7 @@ int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
         return copy(out, cap, guest) ? 0 : -L_ENAMETOOLONG;
     }
     const mnt_ent *e = &T->e[i];
-    *hit = (lx_mnt_hit){ .id = e->id, .old = e->old, .flags = effective(e), .kind = e->kind };
+    *hit = (lx_mnt_hit){ .id = e->id, .old = e->old, .flags = effective(e), .kind = e->kind, .at_root = !strcmp(guest, e->point) };
     size_t plen = strlen(e->point);
     const char *rest = plen == 1 ? guest : guest + plen;
     bool host_root = e->backing[0] == '/' && !e->backing[1];
@@ -902,26 +902,25 @@ int64_t lx_mnt_reconfigure_memory_fs(uint64_t id, uint64_t table, int readonly)
     return rc;
 }
 
+static int64_t set_basic_attrs(int i, uint32_t set, uint32_t clear)
+{
+    if (i < 0)
+        return -L_EINVAL;
+    mnt_ent *e = &T->e[i];
+    if (e->locked)
+        return -L_EPERM;
+    if ((set & LX_MS_RDONLY) && !(effective(e) & LX_MS_RDONLY) && busy(e, true))
+        return -L_EBUSY;
+    e->flags = (e->flags & ~clear) | set;
+    return 0;
+}
+
 int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear)
 {
     lock();
-    int i = top_at(path);
-    if (i < 0) {
-        unlock();
-        return -L_EINVAL;
-    }
-    mnt_ent *e = &T->e[i];
-    if (e->locked) {
-        unlock();
-        return -L_EPERM;
-    }
-    if ((set & LX_MS_RDONLY) && !(effective(e) & LX_MS_RDONLY) && busy(e, true)) {
-        unlock();
-        return -L_EBUSY;
-    }
-    e->flags = (e->flags & ~clear) | set;
+    int64_t rc = set_basic_attrs(top_at(path), set, clear);
     unlock();
-    return 0;
+    return rc;
 }
 
 size_t lx_mnt_clone_size(void) { return sizeof(mnt_clone); }
@@ -1359,6 +1358,14 @@ static int mount_id_slot(uint64_t id)
             return i;
     }
     return -1;
+}
+
+int64_t lx_mnt_set_basic_attrs_by_id(uint64_t id, uint32_t set, uint32_t clear)
+{
+    lock();
+    int64_t rc = set_basic_attrs(mount_id_slot(id), set, clear);
+    unlock();
+    return rc;
 }
 
 bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view)

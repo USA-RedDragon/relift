@@ -43,6 +43,7 @@ typedef struct lx_mnt_hit {
     uint32_t old;
     uint32_t flags;
     uint8_t kind;
+    bool at_root;
 } lx_mnt_hit;
 
 extern uint32_t *lx_mnt_on;
@@ -113,6 +114,7 @@ void lx_mnt_clone_ref(const void *clone, bool acquire);
 int64_t lx_open_tree_clone(int32_t dirfd, uint64_t path, bool follow, bool cloexec);
 int64_t lx_mnt_move(const char *src, const char *dst);
 int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear);
+int64_t lx_mnt_set_basic_attrs_by_id(uint64_t id, uint32_t set, uint32_t clear);
 int64_t lx_mnt_propagation(const char *dst, uint32_t flags);
 int64_t lx_mnt_umount(const char *dst, uint32_t flags);
 

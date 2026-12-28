@@ -59,6 +59,8 @@ static bool passed(const char *list, int fd)
     return false;
 }
 
+enum { MOUNT_STATE_PATH = 0, MOUNT_STATE_ROOT = 3 };
+
 static bool restore_mounts(const char *p, int backing)
 {
     while (*p && *p != ';') {
@@ -77,10 +79,11 @@ static bool restore_mounts(const char *p, int backing)
         if (end == p)
             return false;
         p = end;
-        if (type == 0) {
+        if (type == MOUNT_STATE_PATH || type == MOUNT_STATE_ROOT) {
             if (fd >= LX_MAX_FDS || lx.fds[fd].host < 0)
                 return false;
             lx.fds[fd].mount_id = value;
+            lx.fds[fd].at_mount_root = type == MOUNT_STATE_ROOT;
             continue;
         }
         if (type != LX_FD_FS_CONTEXT && type != LX_FD_DETACHED_MOUNT)
@@ -239,6 +242,7 @@ int64_t lx_dup_cloexec(int fd)
     if (g >= 0) {
         lx.fds[g].records = records;
         lx.fds[g].mount_id = file->mount_id;
+        lx.fds[g].at_mount_root = file->at_mount_root;
     }
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
@@ -528,7 +532,8 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
         if (at >= cap)
             return -L_E2BIG;
         if (!slot->object) {
-            at += (size_t)snprintf(state + at, cap - at, ",%d:0:%llx", i, (unsigned long long)slot->mount_id);
+            at += (size_t)snprintf(state + at, cap - at, ",%d:%d:%llx", i, slot->at_mount_root ? MOUNT_STATE_ROOT : MOUNT_STATE_PATH,
+                                   (unsigned long long)slot->mount_id);
             continue;
         }
         int leader = object_leader(slot->object);
@@ -1557,8 +1562,11 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     int64_t fd = alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
     if (fd >= 0 && expected && path_only)
         lx.fds[fd].records = LX_RECORDS_OPATH;
-    if (fd >= 0 && lx_mnt_active())
-        lx.fds[fd].mount_id = lx_mnt_last().id;
+    if (fd >= 0 && lx_mnt_active()) {
+        lx_mnt_hit hit = lx_mnt_last();
+        lx.fds[fd].mount_id = hit.id;
+        lx.fds[fd].at_mount_root = hit.at_root;
+    }
     return fd;
 }
 
@@ -2173,6 +2181,7 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (g >= 0) {
             lx.fds[g].records = records;
             lx.fds[g].mount_id = lx.fds[fd].mount_id;
+            lx.fds[g].at_mount_root = lx.fds[fd].at_mount_root;
         }
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
@@ -2233,6 +2242,7 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (g >= 0) {
         lx.fds[g].records = records;
         lx.fds[g].mount_id = lx.fds[(int)a[0]].mount_id;
+        lx.fds[g].at_mount_root = lx.fds[(int)a[0]].at_mount_root;
     }
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
@@ -2268,7 +2278,8 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (fd_open(&lx.fds[to]))
         drop_fd(to);
     uint8_t records = lx.fds[from].records;
-    lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records, .mount_id = lx.fds[from].mount_id };
+    lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records,
+                        .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (records == LX_RECORDS_SIGNALFD)

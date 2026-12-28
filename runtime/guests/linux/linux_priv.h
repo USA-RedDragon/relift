@@ -40,6 +40,7 @@ typedef struct lx_fd {
     int host;
     /** @brief Guest mount traversed when opening this descriptor, or zero when not mounted. */
     uint64_t mount_id;
+    bool at_mount_root;
     /** @brief An open description for a guest-only kernel object, retained across dup. */
     lx_fd_object *object;
     /** @brief The file of the program this descriptor reads, NULL for a host file. */

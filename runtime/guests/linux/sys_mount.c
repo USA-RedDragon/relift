@@ -678,13 +678,16 @@ static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_mnt_move(from, to);
 }
 
-static int64_t detached_set_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear)
+static int64_t set_fd_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear)
 {
     char first;
     if (!lx_get(&first, path, 1))
         return -L_EFAULT;
     if (first)
         return refused();
+    const lx_fd *file = lx_io_fd(fd);
+    if (file && file->host >= 0)
+        return file->at_mount_root ? lx_mnt_set_basic_attrs_by_id(file->mount_id, set, clear) : -L_EINVAL;
     void *data = NULL;
     int64_t rc = lx_fd_get_object(fd, LX_FD_DETACHED_MOUNT, &data);
     if (rc < 0)
@@ -733,7 +736,7 @@ static int64_t sys_mount_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return refused();
     int32_t dirfd = (int32_t)a[0];
     if (flags == AT_EMPTY)
-        return detached_set_attrs(dirfd, a[1], (uint32_t)attr[0], (uint32_t)attr[1]);
+        return set_fd_attrs(dirfd, a[1], (uint32_t)attr[0], (uint32_t)attr[1]);
     char path[PATH_CAP];
     int64_t rc;
     if (!lx_mnt_active()) {
