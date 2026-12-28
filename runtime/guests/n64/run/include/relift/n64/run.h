@@ -10,6 +10,7 @@
 #define RELIFT_N64_RUN_H
 
 #include <relift/mips/abi.h>
+#include <stdbool.h>
 
 /**
  * @brief From a guest hook, request a one-based 64DD disk at the next frame boundary.
@@ -24,6 +25,31 @@ RL_RUNTIME_API void rl_n64_dynamic_load(rl_ctx *c, uint64_t pc, uint32_t reg);
 RL_RUNTIME_API uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
 /** @brief A write of size bytes at physical address addr outside RDRAM, at the CPU's cycle; value holds the bytes in host order. */
 RL_RUNTIME_API void rl_n64_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
+
+/** @brief Handles either a device store or an armed uncached RDRAM store with the full guest operand. */
+RL_RUNTIME_API RL_COLD_CALL void rl_n64_cpu_store_bus(rl_ctx *c, uint8_t *mem, uint32_t pa, uint32_t size,
+                                                     uint64_t source);
+
+/** @brief A scalar CPU store whose virtual segment can select MI Repeat. */
+static inline void rl_n64_scalar_store(rl_ctx *c, uint8_t *mem, uint64_t va, uint32_t pa, uint32_t size,
+                                       uint64_t source, uint32_t run)
+{
+    if (!run)
+        return;
+    bool cached = ((uint32_t)va & 0x20000000u) == 0;
+    if (cached)
+        rl_mips_dcache_kseg0(c, va, 1);
+    if (RL_UNLIKELY(pa >= 0x00800000u || (!cached && c->n64_repeat))) {
+        rl_n64_cpu_store_bus(c, mem, pa, size, source);
+        return;
+    }
+    switch (size) {
+    case 1: rl_st8(mem, pa ^ 3u, (uint8_t)source); break;
+    case 2: rl_st16(mem, pa ^ 2u, (uint16_t)source); break;
+    case 4: rl_st32(mem, pa, (uint32_t)source); break;
+    case 8: rl_st64(mem, pa, (source >> 32) | (source << 32)); break;
+    }
+}
 
 /** @brief Ends the budget, so the block's sync point calls rl_n64_cp0_sync. */
 RL_RUNTIME_API void rl_n64_cp0_break(rl_ctx *c);

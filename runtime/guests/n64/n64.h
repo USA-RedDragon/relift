@@ -248,6 +248,10 @@ RL_RUNTIME_API uint32_t rl_n64_read_stall(rl_n64 *m, uint32_t paddr);
 RL_RUNTIME_API bool rl_n64_peek(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t *out);
 /** @brief A write of size bytes of the big-endian value at physical address paddr by the CPU now. */
 RL_RUNTIME_API void rl_n64_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t value);
+/** @brief Whether MI MODE Repeat is armed. */
+RL_RUNTIME_API bool rl_n64_repeat_armed(const rl_n64 *m);
+/** @brief Tries the armed write of the CPU's original, untruncated operand to RDRAM. */
+RL_RUNTIME_API bool rl_n64_repeat_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t source);
 /** @brief MI_INTR & MI_MASK: the sources whose interrupt is up. */
 RL_RUNTIME_API uint32_t rl_n64_irq_pending(const rl_n64 *m);
 /** @brief Sets the frame hook (NULL: none). */

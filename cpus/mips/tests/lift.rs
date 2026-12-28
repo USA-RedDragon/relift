@@ -558,6 +558,7 @@ fn loads_and_stores_go_through_the_data_cache() {
 fn a_conditional_access_off_plain_memory_leaves_first() {
     let opts = Options {
         plain_below: Some(0x0080_0000),
+        n64_repeat: false,
     };
     let sw = i_type(0x2b, 4, 5, 0);
     let l = lift::lift_with(PC, i_type(0x14, 1, 0, 3), sw, opts).expect("lifts");

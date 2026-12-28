@@ -600,6 +600,29 @@ void rl_n64_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t value)
     write_word(m, paddr & ~3u, (uint32_t)value << shift);
 }
 
+bool rl_n64_repeat_armed(const rl_n64 *m) { return (m->mi.mode & 0x80u) != 0; }
+
+bool rl_n64_repeat_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t source)
+{
+    if (!rl_n64_repeat_armed(m) || paddr >= m->rdram_size ||
+        (size != 1 && size != 2 && size != 4 && size != 8) || (paddr & (size - 1u)))
+        return false;
+    uint32_t end = (m->mi.mode & 0x7fu) + 1u;
+    m->mi.mode &= ~0x80u;
+    if (size != 8) {
+        unsigned shift = 8u * (4u - size - (paddr & 3u));
+        uint32_t lanes = (uint32_t)source << shift;
+        source = (uint64_t)lanes << 32 | lanes;
+    }
+    uint32_t page = paddr & ~0x7ffu;
+    uint32_t beat = paddr & 0x7f8u;
+    for (uint32_t i = paddr & 7u; i < end; ++i) {
+        uint32_t target = page | ((beat + i) & 0x7ffu);
+        rl_n64_cpu_wr8(m, target, (uint8_t)(source >> (8u * (7u - (i & 7u)))));
+    }
+    return true;
+}
+
 bool rl_n64_is_pal(const rl_n64 *m) { return m->pal; }
 
 uint32_t rl_n64_tv_type(const rl_n64 *m) { return m->mpal ? 2u : m->pal ? 0u : 1u; }

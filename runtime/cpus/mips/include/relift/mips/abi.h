@@ -295,8 +295,10 @@ struct rl_ctx {
     uint64_t cp0_latch;
     /** @brief The LL/SC link bit, 0 or 1. */
     uint8_t cp0_ll_bit;
+    /** @brief Whether the N64 memory interface Repeat command is armed. */
+    uint8_t n64_repeat;
     /** @brief Reserved, zero. */
-    uint8_t reserved3[7];
+    uint8_t reserved3[6];
     /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. */
     uint64_t pc;
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
@@ -685,19 +687,10 @@ static inline void rl_mips_icache(rl_ctx *c, uint64_t pc)
     rl_mips_icache_fill(c, pc);
 }
 
-/**
- * @brief The intrinsic mips_dcache(vaddr, write, run): the data cache's part
- * of a load or store (write 1) at vaddr when run is 1. Only kseg0 is cached
- * here (lifted code leaves through a guard for any other cached address): a
- * hit takes one cycle and marks a stored line dirty, a miss goes to
- * rl_mips_dcache_access. kseg1 takes nothing (a device read takes the
- * guest bus's cycles).
- */
-static inline void rl_mips_dcache(rl_ctx *c, uint64_t vaddr, uint32_t write, uint32_t run)
+/** @brief Charge the data cache for an executing access already known to be in kseg0. */
+static inline void rl_mips_dcache_kseg0(rl_ctx *c, uint64_t vaddr, uint32_t write)
 {
     uint32_t a = (uint32_t)vaddr;
-    if (!run || (a >> 29) != 4u)
-        return;
     uint32_t *line = &c->dcache[(a >> 4) & (RL_MIPS_DCACHE_LINES - 1u)];
     if (RL_UNLIKELY((*line & ~RL_MIPS_LINE_DIRTY) != ((a & 0x1FFFF000u) | RL_MIPS_LINE_VALID))) {
         rl_mips_dcache_access(c, vaddr, write);
@@ -705,6 +698,13 @@ static inline void rl_mips_dcache(rl_ctx *c, uint64_t vaddr, uint32_t write, uin
     }
     *line |= write ? RL_MIPS_LINE_DIRTY : 0u;
     c->time.budget -= 1;
+}
+
+/** @brief Charge an executing kseg0 access; kseg1 has no data-cache cost. */
+static inline void rl_mips_dcache(rl_ctx *c, uint64_t vaddr, uint32_t write, uint32_t run)
+{
+    if (run && ((uint32_t)vaddr >> 29) == 4u)
+        rl_mips_dcache_kseg0(c, vaddr, write);
 }
 
 /**

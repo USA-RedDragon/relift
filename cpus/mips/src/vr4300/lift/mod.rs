@@ -104,6 +104,16 @@ pub fn lift(pc: u64, word: u32, slot: u32) -> Result<Lifted, LiftError> {
 pub fn lift_with(pc: u64, word: u32, slot: u32, opts: Options) -> Result<Lifted, LiftError> {
     let mut b = Builder::new(regs::regs(), Width::W64, pc);
     let mut st = St::with_options(pc, opts);
+    if opts.n64_repeat {
+        let access = if decode::decode(word).is_some_and(|enc| enc.has_delay_slot()) {
+            slot
+        } else {
+            word
+        };
+        if matches!(access >> 26, 0x28 | 0x29 | 0x2b | 0x38 | 0x3c | 0x3f) {
+            st.set_repeat_gpr(((access >> 16) & 31) as u8);
+        }
+    }
     let body = common::lift::body(&mut b, &mut st, pc, word, slot)?;
     let exception = st.exception_static();
     let sys = st.sys_effects().to_vec();

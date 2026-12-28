@@ -80,11 +80,29 @@ uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
     return rl_mips_swap(v, size);
 }
 
+RL_COLD_CALL void rl_n64_cpu_store_bus(rl_ctx *c, uint8_t *mem, uint32_t pa, uint32_t size, uint64_t source)
+{
+    if (pa < 0x00800000u && rl_n64_repeat_write(machine(c), pa, size, source)) {
+        c->n64_repeat = false;
+        return;
+    }
+    if (pa < 0x00800000u) {
+        switch (size) {
+        case 1: rl_st8(mem, pa ^ 3u, (uint8_t)source); return;
+        case 2: rl_st16(mem, pa ^ 2u, (uint16_t)source); return;
+        case 4: rl_st32(mem, pa, (uint32_t)source); return;
+        case 8: rl_st64(mem, pa, (source >> 32) | (source << 32)); return;
+        }
+    }
+    rl_n64_cpu_write(c, mem, pa, size, rl_mips_swap(source, size));
+}
+
 void rl_n64_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
 {
     (void)mem;
     rl_gdb_watch_write(addr, size);
     rl_n64_write(machine(c), (uint32_t)addr, size, rl_mips_swap(value, size));
+    c->n64_repeat = rl_n64_repeat_armed(machine(c));
 }
 
 static uint64_t bus_read(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size)
@@ -101,6 +119,7 @@ static void bus_write(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size, ui
     (void)mem;
     rl_gdb_watch_write(paddr, size);
     rl_n64_write(machine(c), (uint32_t)paddr, size, value);
+    c->n64_repeat = rl_n64_repeat_armed(machine(c));
 }
 
 static const rl_mips_bus g_bus = {bus_read, bus_write};

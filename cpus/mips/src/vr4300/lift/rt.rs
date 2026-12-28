@@ -68,6 +68,8 @@ pub struct Options {
     /// effect; a conditional access to any other address leaves through
     /// its guard. `None`: every address is plain memory.
     pub plain_below: Option<u64>,
+    /// Eject an armed uncached Nintendo 64 store to the RDRAM bus.
+    pub n64_repeat: bool,
 }
 
 /// The lift-time state of one block.
@@ -75,6 +77,7 @@ pub struct St {
     core: Core,
     sys: Vec<Sys>,
     va: Option<Value>,
+    repeat_gpr: Option<u8>,
 }
 
 impl St {
@@ -89,7 +92,12 @@ impl St {
             core: Core::new(pc, opts.plain_below, Endian::Big),
             sys: Vec::new(),
             va: None,
+            repeat_gpr: None,
         }
+    }
+
+    pub(crate) fn set_repeat_gpr(&mut self, reg: u8) {
+        self.repeat_gpr = Some(reg);
     }
 
     pub(crate) fn core(&mut self) -> &mut Core {
@@ -299,6 +307,15 @@ impl St {
     /// TLBS guard.
     pub fn store(&mut self, b: &mut Builder, pa: Value, n: u32, v: Value, g: Option<Value>) {
         self.core.store_guard(b, pa, Exc::TLBS, g);
+        let repeat = self.va.zip(self.repeat_gpr);
+        if let Some((va, reg)) = repeat {
+            self.va = None;
+            let source = self.gpr(b, reg);
+            let bytes = b.konst(Width::W32, u128::from(n));
+            let run = self.core.runs(b, g);
+            b.intrinsic("n64_rdram_store", &[va, pa, bytes, source, run], None);
+            return;
+        }
         self.dcache(b, true, g);
         self.core.store(b, pa, n, v, Exc::TLBS, g);
     }

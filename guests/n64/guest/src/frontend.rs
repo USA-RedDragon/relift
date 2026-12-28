@@ -414,6 +414,7 @@ impl N64 {
     ) -> Result<Block, LiftFailure> {
         let opts = Options {
             plain_below: Some(RDRAM_END),
+            n64_repeat: true,
         };
         let l = lift::lift_with(pc, word, slot, opts).map_err(|e| failure(word, &e))?;
         let mut b = l.block;
@@ -572,6 +573,9 @@ impl Frontend for N64 {
             ("mips_dcache", [va, w, run]) => {
                 format!("rl_mips_dcache(c, (uint64_t)({va}), (uint32_t)({w}), (uint32_t)({run}))")
             }
+            ("n64_rdram_store", [va, pa, bytes, source, run]) => format!(
+                "({{ if (({run}) && (uint32_t)({pa}) < UINT32_C(0x800000)) RL_E_WATCH((uint32_t)({pa}), (uint32_t)({bytes})); rl_n64_scalar_store(c, mem, (uint64_t)({va}), (uint32_t)({pa}), (uint32_t)({bytes}), (uint64_t)({source}), (uint32_t)({run})); }})"
+            ),
             (DYNAMIC_LOAD, [pc, reg]) => {
                 format!("rl_n64_dynamic_load(c, (uint64_t)({pc}), (uint32_t)({reg}))")
             }
