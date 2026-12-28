@@ -4,6 +4,8 @@
 #include "ndst.h"
 #include "nds_int.h"
 
+#include <string.h>
+
 #define SDIO 0x04004A00u
 #define I2C 0x04004500u
 
@@ -401,9 +403,38 @@ static void radio_receive(ndst *t, const uint8_t *expected, unsigned len)
     CHECK_EQ(read_function(t, 1, 0x405), 0);
 }
 
-TEST(dsi_sdio_offline_htc_wmi_session)
+static uint8_t calibration_byte(ndst *t, bool hold, uint8_t value)
+{
+    w7(t, 0x040001C0u, 2, hold ? 0x8900 : 0x8100);
+    w7(t, 0x040001C2u, 2, value);
+    ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 140);
+    return (uint8_t)r7(t, 0x040001C2u, 2);
+}
+
+static void calibration_address(ndst *t, uint8_t command)
+{
+    calibration_byte(t, true, command);
+    calibration_byte(t, true, 0);
+    calibration_byte(t, true, 0);
+    calibration_byte(t, true, 0x36);
+}
+
+static void offline_htc_wmi_session(bool replace_mac)
 {
     ndst *t = ports();
+    static const uint8_t generated[] = {0x00, 0x09, 0xBF, 0x52, 0x4C, 0x46};
+    static const uint8_t alternate[] = {0x02, 0x16, 0x37, 0x84, 0xA5, 0xD9};
+    if (replace_mac) {
+        calibration_byte(t, false, 6);
+        calibration_address(t, 0x0A);
+        for (unsigned i = 0; i < sizeof alternate; ++i)
+            calibration_byte(t, i + 1 < sizeof alternate, alternate[i]);
+    }
+    uint8_t mac[6];
+    calibration_address(t, 3);
+    for (unsigned i = 0; i < sizeof mac; ++i)
+        mac[i] = calibration_byte(t, i + 1 < sizeof mac, 0);
+    CHECK_EQ(memcmp(mac, replace_mac ? alternate : generated, sizeof mac), 0);
     static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
     for (unsigned i = 0; i < 3; i++) {
         w7(t, I2C, 2, enable[i]);
@@ -428,17 +459,18 @@ TEST(dsi_sdio_offline_htc_wmi_session)
     radio_send(t, done, sizeof done);
     static const uint8_t ready[] = {0, 0, 8, 0, 0, 0, 1, 0, 8, 0, 128, 0, 6, 0};
     radio_receive(t, ready, sizeof ready);
-    static const struct {
+    struct {
         uint8_t request[128];
         uint8_t reply[22];
     } packets[] = {
         {{0, 0, 8, 0, 0, 0, 2, 0, 0, 1, [127] = 0xA5}, {0, 0, 10, 0, 0, 0, 3, 0, 0, 1, 0, 1, 122}},
         {{0, 0, 8, 0, 0, 0, 2, 0, 1, 1}, {0, 0, 10, 0, 0, 0, 3, 0, 1, 1, 0, 2, 122}},
         {{0, 0, 8, 0, 0, 0, 2, 0, 5, 1}, {0, 0, 10, 0, 0, 0, 3, 0, 5, 1, 1, 0, 122}},
-        {{0, 0, 2, 0, 0, 0, 4}, {1, 0, 14, 0, 0, 0, 1, 0x10, 2, 0, 0, 0, 0, 1, 2}},
+        {{0, 0, 2, 0, 0, 0, 4}, {1, 0, 14, 0, 0, 0, 1, 0x10, 0, 0, 0, 0, 0, 0, 2}},
         {{1, 1, 2, 0, 0, 0, 0x0E}, {1, 2, 10, 0, 4, 0, 0x0E, 0, 0, 1, 0x6C, 9, 1, 2, 1, 1}},
         {{1, 0, 20, 0, 0, 0, 7}, {1, 0, 6, 0, 0, 0, 0x0A, 0x10}},
     };
+    memcpy(packets[3].reply + 8, mac, sizeof mac);
     for (unsigned i = 0; i < sizeof packets / sizeof packets[0]; ++i) {
         radio_send(t, packets[i].request, sizeof packets[i].request);
         radio_receive(t, packets[i].reply, 6u + packets[i].reply[2]);
@@ -449,4 +481,14 @@ TEST(dsi_sdio_offline_htc_wmi_session)
     direct(t, 0, 2, true, 2);
     CHECK_EQ(read_function(t, 1, 0x424), 1);
     CHECK_EQ(read_function(t, 1, 0x405), 0);
+}
+
+TEST(dsi_sdio_offline_htc_wmi_session)
+{
+    offline_htc_wmi_session(false);
+}
+
+TEST(dsi_sdio_wmi_ready_uses_the_guest_spi_mac_without_reordering)
+{
+    offline_htc_wmi_session(true);
 }

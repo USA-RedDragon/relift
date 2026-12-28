@@ -436,6 +436,7 @@ Public descriptions and emulator implementations do not substitute for unreporte
 - Why: local register access and enumeration do not implement association, retries or packet exchange.
 - Where: `runtime/guests/nds/wifi.c` and `runtime/guests/nds/sdio.c`.
 - Read first: GBATEK's DS wireless and DSi SDIO sections; agree on a transport before adding peers.
+- DSi `wifi.mac` uses the guest-visible SPI calibration address at offset `0x36` when the offline model builds a WMI Ready event. A later SPI write does not change an already queued event; a new event after SDIO reset reads the current bytes. GBATEK documents the boot-time EEPROM/flash agreement, not the physical radio's behavior after a live SPI rewrite. The EEPROM interface and live rewrite behavior are not modeled as hardware observations.
 - Verify: compare register and IRQ timing with an authored console test; add a reproducible two-peer exchange for transport changes.
 
 #### Microphone capture and codec behavior (medium; needs hardware for parity)

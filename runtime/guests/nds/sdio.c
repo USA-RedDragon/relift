@@ -156,8 +156,9 @@ static void radio_frame(nds_sdio *s, uint8_t endpoint, const uint8_t *body, unsi
  * HTC wire fields cross-checked against the public Calico AR6K headers. No guest firmware upload or execution.
  * coverage: nds/dsi wifi.mbox wifi.htc wifi.bmi wifi.firmware wifi.wmi.ready wifi.wmi.scan wifi.wmi.misc wifi.mac
  */
-static bool radio_message(nds_sdio *s)
+static bool radio_message(rl_nds *m)
 {
+    nds_sdio *s = &m->dd.sdio;
     const uint8_t *p = s->mail_tx;
     unsigned size = s->mail_written;
     if (!s->radio_booted) {
@@ -197,7 +198,10 @@ static bool radio_message(nds_sdio *s)
             return true;
         }
         if (cmd == 4 && payload == 2 && (s->radio_services & 2)) {
-            static const uint8_t ready[] = {1, 0x10, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0};
+            uint8_t ready[] = {1, 0x10, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0};
+            if (!m->spi.fw)
+                return false;
+            memcpy(ready + 2, m->spi.fw + 0x36, 6);
             s->radio_wmi = true;
             radio_frame(s, 1, ready, sizeof ready, false);
             return true;
@@ -285,7 +289,7 @@ static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool
     else
         s->radio_error |= MAIL_TX_OVERFLOW;
     if (addr + 1 == radio_window(addr)) {
-        if (!(s->radio_error & MAIL_TX_OVERFLOW) && !radio_message(s))
+        if (!(s->radio_error & MAIL_TX_OVERFLOW) && !radio_message(m))
             nds_stop(m, "DSi SDIO: unsupported offline radio mailbox request");
         s->mail_written = 0;
     }
