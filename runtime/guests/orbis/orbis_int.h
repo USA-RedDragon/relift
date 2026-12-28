@@ -167,6 +167,8 @@ struct rl_orbis_thread {
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
     bool self_wake, peer_wake;
+    uint64_t alt_sp, alt_size, signal_context, retry_pc, retry_address;
+    unsigned signal_depth, retry_signal;
     void (*signal_wake)(void *);
     void *signal_wake_arg;
     /** @brief Values of pthread keys. */
@@ -193,6 +195,8 @@ bool rl_orbis_pending(const rl_ctx *c);
 bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
 /** @brief Queries or changes the caller's BSD signal mask (raw trap). */
 int64_t rl_orbis_sys_sigprocmask(rl_orbis_call *k);
+int64_t rl_orbis_sys_sigaltstack(rl_orbis_call *k);
+bool rl_orbis_signal_fault(rl_ctx *c, unsigned sig, int code, uint64_t address);
 int64_t rl_orbis_sys_sigsuspend(rl_orbis_call *k);
 const char *rl_orbis_sys_sigwait(rl_orbis_call *k, uint32_t nr, int64_t *result);
 int64_t rl_orbis_sys_thr_suspend(rl_orbis_call *k);

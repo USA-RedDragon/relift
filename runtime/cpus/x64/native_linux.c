@@ -180,6 +180,7 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
             if (f->stop) {
                 *f->guest = 0;
                 f->stop->signal_number = sig;
+                f->stop->signal_code = info->si_code;
                 f->stop->address = (uintptr_t)info->si_addr;
                 f->stop->event = RL_X64_IMAGE_FAULT;
                 if (sig == SIGSYS && info->si_code == 2) {

@@ -15,7 +15,7 @@
 
 enum { NSIG_GUEST = 128, SIG_DFL_VALUE = 0, SIG_IGN_VALUE = 1 };
 
-enum { FB_SA_RESTART = 2, FB_SA_RESETHAND = 4, FB_SA_NODEFER = 0x10, FB_SA_SIGINFO = 0x40 };
+enum { FB_SA_ONSTACK = 1, FB_SA_RESTART = 2, FB_SA_RESETHAND = 4, FB_SA_NODEFER = 0x10, FB_SA_SIGINFO = 0x40 };
 
 enum { SIGKILL_NUM = 9, SIGSTOP_NUM = 17, SIGURG_NUM = 16, SIGCONT_NUM = 19, SIGCHLD_NUM = 20, SIGWINCH_NUM = 28, SIGINFO_NUM = 29 };
 
@@ -206,7 +206,112 @@ int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
     return error;
 }
 
-static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e)
+typedef struct {
+    uint32_t mask[4];
+    uint64_t onstack, registers[15];
+    uint32_t trap;
+    uint16_t fs, gs;
+    uint64_t address;
+    uint32_t flags;
+    uint16_t es, ds;
+    uint64_t error, rip, cs, rflags, rsp, ss, length, format, owner;
+    uint8_t fx[512];
+    uint64_t fsbase, gsbase, extended, extended_size, spare[4], link, stack, size;
+    uint32_t stack_flags, padding, uc_flags, reserved[7];
+} signal_context;
+
+_Static_assert(offsetof(signal_context, rip) == 176 && offsetof(signal_context, fx) == 240 &&
+               offsetof(signal_context, link) == 816 && sizeof(signal_context) == 880, "amd64 ucontext");
+
+static const unsigned signal_regs[15] = {
+    RL_X64_RDI, RL_X64_RSI, RL_X64_RDX, RL_X64_RCX, RL_X64_R8, RL_X64_R9, RL_X64_RAX, RL_X64_RBX,
+    RL_X64_RBP, RL_X64_R10, RL_X64_R11, RL_X64_R12, RL_X64_R13, RL_X64_R14, RL_X64_R15
+};
+
+static void save_context(signal_context *u, const rl_ctx *c, const rl_orbis_thread *t)
+{
+    rl_x64_regs r;
+    rl_x64_regs_get(c, &r);
+    memcpy(u->mask, t->mask, sizeof u->mask);
+    for (size_t i = 0; i < 15; i++)
+        u->registers[i] = r.r[signal_regs[i]];
+    u->rip = r.rip;
+    u->rsp = r.r[RL_X64_RSP];
+    u->rflags = r.rflags;
+    u->cs = r.cs;
+    u->ss = r.ss;
+    u->fs = r.fs;
+    u->gs = r.gs;
+    u->ds = r.ds;
+    u->es = r.es;
+    u->flags = 3;
+    u->fsbase = r.fs_base;
+    u->gsbase = r.gs_base;
+    u->length = 800;
+    u->format = 0x10002;
+    u->owner = 0x20001;
+    rl_x64_fx_get(c, u->fx);
+    u->stack = t->alt_sp;
+    u->size = t->alt_size;
+    u->onstack = u->rsp - t->alt_sp < t->alt_size;
+    u->stack_flags = t->alt_size ? (uint32_t)u->onstack : 4;
+}
+
+static void restore_context(rl_ctx *c, uint64_t addr, const signal_context *original, uint32_t mask[4])
+{
+    signal_context u;
+    if (!rl_orbis_guest_accessible(addr, sizeof u, RL_VM_R) || !rl_orbis_read(addr, &u, sizeof u))
+        rl_orbis_stop("orbis-sigreturn", "unreadable saved context");
+    rl_x64_regs r;
+    rl_x64_regs_get(c, &r);
+    for (size_t i = 0; i < 15; i++) {
+        r.r[signal_regs[i]] = u.registers[i];
+        u.registers[i] = original->registers[i];
+    }
+    r.rip = u.rip;
+    r.r[RL_X64_RSP] = u.rsp;
+    r.rflags = u.rflags;
+    memcpy(mask, u.mask, sizeof u.mask);
+    clear_bit(mask, SIGKILL_NUM);
+    clear_bit(mask, SIGSTOP_NUM);
+    memcpy(u.mask, original->mask, sizeof u.mask);
+    u.rip = original->rip;
+    u.rsp = original->rsp;
+    u.rflags = original->rflags;
+    if (((r.rflags ^ original->rflags) & ~UINT64_C(0xcd5)) || memcmp(&u, original, sizeof u))
+        rl_orbis_stop("orbis-sigreturn", "unsupported change to saved machine state");
+    rl_x64_regs_set(c, &r);
+}
+
+int64_t rl_orbis_sys_sigaltstack(rl_orbis_call *k)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return -RL_ORBIS_ESRCH;
+    bool active = k->c->r[RL_X64_RSP] - t->alt_sp < t->alt_size;
+    uint64_t old[3] = {t->alt_sp, t->alt_size, t->alt_size ? active : 4}, next[3];
+    if (k->a[0]) {
+        if (active)
+            return -RL_ORBIS_EPERM;
+        if (!rl_orbis_guest_accessible(k->a[0], sizeof next, RL_VM_R) || !rl_orbis_read(k->a[0], next, sizeof next))
+            return -RL_ORBIS_EFAULT;
+        if ((uint32_t)next[2] == 4)
+            next[0] = next[1] = 0;
+        else if ((uint32_t)next[2])
+            return -RL_ORBIS_EINVAL;
+        else if (next[1] < 2048 || next[0] > UINT64_MAX - next[1])
+            return -RL_ORBIS_ENOMEM;
+    }
+    if (k->a[1] && (!rl_orbis_guest_accessible(k->a[1], sizeof old, RL_VM_W) || !rl_orbis_write(k->a[1], old, sizeof old)))
+        return -RL_ORBIS_EFAULT;
+    if (k->a[0]) {
+        t->alt_sp = next[0];
+        t->alt_size = next[1];
+    }
+    return 0;
+}
+
+static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e, int code, uint64_t address)
 {
     if (sig_ignored(e, sig))
         return;
@@ -215,32 +320,74 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
         rl_process_exit(128u + sig);
         return;
     }
+    signal_context u = {0};
+    save_context(&u, c, t);
+    u.address = address;
+    if (code && sig == 11)
+        u.trap = 12;
     uint32_t saved[4];
     memcpy(saved, t->mask, sizeof saved);
     for (int i = 0; i < 4; i++)
         t->mask[i] |= e.mask[i];
     if (!(e.flags & FB_SA_NODEFER))
         set_bit(t->mask, sig);
-    uint64_t info = 0, uc = 0;
-    if (e.flags & FB_SA_SIGINFO) {
-        info = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
-        uc = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
-        uint32_t si[4] = { sig, 0, 0x10001u, 0 };
-        if (!info || !uc || !rl_orbis_write(info, si, sizeof si))
-            rl_orbis_stop("orbis-signal", "no memory for the siginfo of signal %u", sig);
+    uint64_t info = 0, uc = 0, top = u.rsp;
+    if ((e.flags & FB_SA_ONSTACK) && t->alt_size && !u.onstack)
+        top = t->alt_sp + t->alt_size;
+    if (code || (e.flags & FB_SA_SIGINFO)) {
+        uint32_t si[20] = { sig, 0, code ? (uint32_t)code : 0x10001u, 0 };
+        memcpy(si + 6, &address, sizeof address);
+        uc = (top - 128 - sizeof u) & ~UINT64_C(15);
+        info = uc - sizeof si;
+        if (top < 128 + sizeof u + sizeof si + 16 || !rl_orbis_guest_accessible(info, sizeof si + sizeof u, RL_VM_W) ||
+            !rl_orbis_write(info, si, sizeof si) || !rl_orbis_write(uc, &u, sizeof u))
+            rl_orbis_stop("orbis-signal-stack", "cannot write signal %u frame", sig);
+        top = info;
     }
     rl_ctx saved_cpu;
     memcpy(&saved_cpu, c, offsetof(rl_ctx, pend));
+    c->r[RL_X64_RSP] = top;
+    c->df = 0;
+    uint64_t outer = t->signal_context;
+    t->signal_context = uc;
+    t->signal_depth++;
     (void)rl_orbis_call_guest(c, e.handler, sig, info, uc);
-    if (!rl_orbis_pending(c))
+    t->signal_depth--;
+    t->signal_context = outer;
+    if (!rl_orbis_pending(c)) {
         memcpy(c, &saved_cpu, offsetof(rl_ctx, pend));
+        if (uc)
+            restore_context(c, uc, &u, saved);
+    }
     memcpy(t->mask, saved, sizeof saved);
-    if (info)
-        rl_orbis_release(info, RL_ORBIS_PAGE);
-    if (uc)
-        rl_orbis_release(uc, RL_ORBIS_PAGE);
 }
 
+bool rl_orbis_signal_fault(rl_ctx *c, unsigned sig, int code, uint64_t address)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t || !sig_valid((int)sig))
+        return false;
+    if (t->signal_depth)
+        rl_orbis_stop("orbis-signal-nested", "guest signal %u inside a handler", sig);
+    rl_mutex_lock(&g_sig_lock);
+    sig_entry e = g_sig[sig];
+    bool caught = e.handler > SIG_IGN_VALUE && !has_bit(t->mask, sig);
+    if (caught && (e.flags & FB_SA_RESETHAND))
+        g_sig[sig] = (sig_entry){0};
+    rl_mutex_unlock(&g_sig_lock);
+    if (!caught)
+        return false;
+    if (!rl_orbis_image_entry(e.handler) || (e.flags & ~(FB_SA_ONSTACK | FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO)))
+        rl_orbis_stop("orbis-signal", "unsupported handler for guest signal %u", sig);
+    if (t->retry_pc == c->pc && t->retry_address == address && t->retry_signal == sig)
+        rl_orbis_stop("orbis-signal-unrepaired", "guest signal %u recurred after sigreturn", sig);
+    uint64_t pc = c->pc;
+    deliver_one(c, t, sig, e, code, address);
+    t->retry_pc = pc;
+    t->retry_address = address;
+    t->retry_signal = c->pc == pc ? sig : 0;
+    return true;
+}
 static bool take_signal(rl_orbis_thread *t, rl_orbis_call *k, unsigned first)
 {
     for (unsigned sig = first; sig <= NSIG_GUEST; ++sig) {
@@ -314,7 +461,7 @@ void rl_orbis_signal_finish(rl_orbis_call *k)
         sig_entry e = { .handler = k->wait_signal.handler, .flags = k->wait_signal.flags };
         memcpy(e.mask, k->wait_signal.mask, sizeof e.mask);
         k->wait_signal.number = 0;
-        deliver_one(k->c, rl_orbis_self(), sig, e);
+        deliver_one(k->c, rl_orbis_self(), sig, e, 0, 0);
     }
 }
 
@@ -612,7 +759,7 @@ const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result)
     }
     if (in_addr && sig_ignored(next, (unsigned)sig))
         return "sigaction: discarding pending process and thread signals is not modeled";
-    const uint32_t supported = FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER;
+    const uint32_t supported = FB_SA_ONSTACK | FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO;
     if (in_addr && (next.flags & ~supported))
         return "sigaction: requested signal action flags are not modeled";
     clear_bit(next.mask, SIGKILL_NUM);

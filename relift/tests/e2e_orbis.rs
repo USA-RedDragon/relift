@@ -1265,6 +1265,75 @@ mod native_ps5 {
     }
 
     #[test]
+    fn whole_signal_context() {
+        for (name, action, stop) in [
+            ("repair", 0, None),
+            ("redirect", 1, None),
+            ("nested", 2, Some("orbis-signal-nested")),
+            ("unchanged", 3, Some("orbis-signal-unrepaired")),
+            ("altstack", 4, None),
+        ] {
+            let mut code = Vec::new();
+            if action == 4 {
+                rip(&mut code, &[0x48, 0x8d, 5], 0x4100);
+                rip(&mut code, &[0x48, 0x89, 5], 0x4028);
+                rip(&mut code, &[0x48, 0x8d, 0x3d], 0x4028);
+                code.extend([0x31, 0xf6, 0xb8, 53, 0, 0, 0, 15, 5]);
+                code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+            }
+            rip(&mut code, &[0x48, 0x8d, 5], 128);
+            rip(&mut code, &[0x48, 0x89, 5], 0x4000);
+            code.extend([0xbf, 11, 0, 0, 0]);
+            rip(&mut code, &[0x48, 0x8d, 0x35], 0x4000);
+            code.extend([0x31, 0xd2]);
+            rip(&mut code, &[0xff, 0x15], 0x4040);
+            code.extend([0x85, 0xc0, 0x74, 2, 15, 11, 0x31, 0xc0, 0x8b, 0x38]);
+            rip(&mut code, &[0xff, 0x15], 0x4048);
+            code.resize(96, 0xcc);
+            code.extend([0xbf, 37, 0, 0, 0]);
+            rip(&mut code, &[0xff, 0x15], 0x4048);
+            code.resize(128, 0xcc);
+            code.extend([0x83, 0xff, 11, 0x74, 2, 15, 11]);
+            code.extend([0x83, 0x3e, 11, 0x74, 2, 15, 11]);
+            match action {
+                0 => {
+                    rip(&mut code, &[0x48, 0x8d, 5], 0x4020);
+                    code.extend([0x48, 0x89, 0x42, 72]);
+                }
+                1 | 4 => {
+                    if action == 4 {
+                        rip(&mut code, &[0x48, 0x8d, 5], 0x4100);
+                        code.extend([0x48, 0x89, 0xe1, 0x48, 0x29, 0xc1]);
+                        code.extend([0x48, 0x81, 0xf9, 0, 0x20, 0, 0, 0x72, 2, 15, 11]);
+                    }
+                    rip(&mut code, &[0x48, 0x8d, 5], 96);
+                    code.extend([0x48, 0x89, 0x82, 176, 0, 0, 0]);
+                }
+                2 => code.extend([0x31, 0xc0, 0x8b, 0]),
+                _ => {}
+            }
+            if action == 4 {
+                code.extend([0x48, 0x89, 0xd7, 0xb8, 0xa1, 1, 0, 0, 15, 5, 15, 11]);
+            }
+            code.push(0xc3);
+            let mut data = [0; 64];
+            data[8] = 0x40 | u8::from(action == 4);
+            data[49] = 0x20;
+            data[32] = 37;
+            let bytes = synth::build_split(
+                &Spec {
+                    code,
+                    imports: vec![kernel(&["sigaction", "_exit"])],
+                    ps5_tags: true,
+                    ..Spec::default()
+                },
+                &data,
+            );
+            check_whole(name, &bytes, stop);
+        }
+    }
+
+    #[test]
     fn whole_nested_service_callback() {
         let mut code = Vec::new();
         for _ in 0..2 {

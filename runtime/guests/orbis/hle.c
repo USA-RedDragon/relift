@@ -975,6 +975,11 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
     if (entered)
         rl_stop("native-x64-unavailable", "need FSGSBASE, AVX state, signal delivery and Syscall User Dispatch");
     atomic_fetch_add_explicit(&crossings, 1, memory_order_relaxed);
+    if (stop.event == RL_X64_IMAGE_SYSCALL || (stop.event == RL_X64_IMAGE_FETCH && in_stubs(c->pc))) {
+        rl_orbis_thread *t = rl_orbis_self();
+        if (t)
+            t->retry_signal = 0;
+    }
     if (stop.event == RL_X64_IMAGE_SYSCALL) {
         c->r[RL_X64_RCX] = c->pc;
         c->r[RL_X64_R11] = rl_x64_rflags(c);
@@ -996,6 +1001,10 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
         if (stop.address - d->addr < d->size)
             rl_stop("orbis-data", "%s", d->message);
     }
+    unsigned sig = stop.signal_number == 7 ? 10u : (unsigned)stop.signal_number;
+    if ((sig == 11 || sig == 10 || sig == 4 || sig == 5 || sig == 8) &&
+        rl_orbis_signal_fault(c, sig, stop.signal_code, stop.address))
+        return rl_orbis_pending(c) ? RL_PENDING : c->pc;
     rl_stop("orbis-native-fault", "guest signal %d at pc %#" PRIx64, stop.signal_number, c->pc);
 }
 
@@ -1236,6 +1245,14 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 401: case 403: case 404: case 407: case 408:
         result = rl_orbis_sys_ksem(&k, target);
         break;
+    case 53: result = rl_orbis_sys_sigaltstack(&k); break;
+    case 417: {
+        rl_orbis_thread *t = rl_orbis_self();
+        if (!t || !t->signal_context || k.a[0] != t->signal_context || !c->entry_set)
+            return rl_guest_fatal(c, "orbis-sigreturn", "not the active signal context");
+        c->pc = c->entry_ra;
+        return RL_OK;
+    }
     case 416: {
         const char *stop = rl_orbis_sys_sigaction(&k, &result);
         if (stop)

@@ -21,7 +21,7 @@ RL_RUNTIME_API int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_
 typedef enum { RL_X64_IMAGE_FAULT, RL_X64_IMAGE_FETCH, RL_X64_IMAGE_SYSCALL } rl_x64_image_event;
 typedef struct {
     rl_x64_image_event event;
-    int signal_number;
+    int signal_number, signal_code;
     uint64_t address;
 } rl_x64_image_stop;
 
