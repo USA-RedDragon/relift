@@ -120,7 +120,7 @@ def words(*items):
     return struct.pack(f">{len(items)}H", *(x & 0xFFFF for x in items))
 
 
-def cartridge():
+def cartridge(acknowledge=False):
     rom = bytearray(CART_SIZE)
     rom[:8] = words(0xFF, 0xFF00, 0, 0x200)
     rom[0x100:0x110] = b"SEGA GENESIS    "
@@ -132,6 +132,8 @@ def cartridge():
                      0x303C, 0xFFFF, 0x32D8, 0x51C8, 0xFFFC])
     main.extend([0x33FC, 0, 0xA1, 0x2002, 0x13FC, 1, 0xA1, 0x2001])
     copy = [x for i in range(8) for x in (0x33F9, 0xA1, 0x2020 + i * 2, 0xFF, REPORT_AT + i * 2)]
+    if acknowledge:
+        copy.extend([0x33F9, 0xFF, REPORT_AT, 0xA1, 0x2010])
     main.extend(copy + [0x6000 | ((-2 * (len(copy) + 1)) & 0xFF)])
     payload = words(*main)
     rom[0x200:0x200 + len(payload)] = payload
@@ -227,16 +229,16 @@ def run_result(data, returncode, stop, released=None, termination=None, waits=No
     return ("fail" if returncode and result == "pass" else result), stop
 
 
-def run(bios, relift, timeout):
+def run(bios, relift, timeout, *, module=None, report_result=run_result):
     if bios is None or not bios.is_file() or not relift:
         return "not run", ()
     with tempfile.TemporaryDirectory(prefix="segacd-mode1-") as directory:
         root = Path(directory)
         project = root / "probe"
         project.mkdir()
-        sub = sub_program()
+        sub = sub_program() if module is None else module
         (project / "probe-sub.bin").write_bytes(sub)
-        (project / "probe-cart.bin").write_bytes(cartridge())
+        (project / "probe-cart.bin").write_bytes(cartridge(acknowledge=True) if module is not None else cartridge())
         (project / "relift.toml").write_text(
             '[game]\nguest = "segacd"\nname = "probe"\n'
             'mode1_cartridge = "probe-cart.bin"\nmode1_sub = "probe-sub.bin"\n'
@@ -284,8 +286,10 @@ def run(bios, relift, timeout):
             report = project / "ram.bin"
             tails = list(reports.glob("segacd-poll-tail-*"))
             waits = read_poll(tails[0]) if len(tails) == 1 else None
-            return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop, released,
-                              termination, waits)
+            data = report.read_bytes() if report.is_file() else b""
+            if report_result is run_result:
+                return run_result(data, proc.returncode, stop, released, termination, waits)
+            return report_result(data, proc.returncode, stop, released, termination)
         except subprocess.TimeoutExpired:
             return "not run", ("stop\ttimeout",)
         except OSError:
@@ -299,6 +303,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=580)
     parser.add_argument("--stop-report", type=Path)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--backup-ram", action="store_true")
     args = parser.parse_args()
     if args.stop_report is not None:
         stop = read_stop(args.stop_report)
@@ -308,6 +313,9 @@ def main():
         return 2
     cli = shutil.which(args.relift)
     relift = str(Path(cli).resolve()) if cli else None
+    if args.backup_ram:
+        from mode1_calls import backup_ram
+        return backup_ram(args.bios[:args.limit] or [None], relift, args.timeout)
     counts = Counter()
     for image in args.bios[:args.limit] or [None]:
         result, stop = run(image, relift, args.timeout)
