@@ -37,9 +37,9 @@ modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and ru
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
 modes	partial	save.flashram-id	PI DMA tests cover selectable ID words, burst patterns, and Matsushita address-bit-17 open bus until a new command; physical PI timing and additional silicon revisions are unverified
 registers	partial	0x00000000	User builds still use 8 MiB. The internal 4 MiB machine reports installed capacity and rejects absent CPU-bus addresses in the runner test; direct lifted access, RI-driven remapping, address swizzle, and sparse register-like leakage remain open
-registers	partial	0x03F00004	Device IDs select the chip register file; plain lifted RAM accesses still use a fixed mapping
+registers	partial	0x03F00004	Writable ID fields select the chip register file; plain lifted RAM accesses still use a fixed mapping
 registers	partial	0x03F00008	Write delay gates register writes and the boot repeat; no effect on data transfer timing
-registers	partial	0x03F0000C	Enable gates register reads and enumeration; analog current calibration is not modeled
+registers	partial	0x03F0000C	Writable mode fields are latched; Enable gates register reads and enumeration, not RAM transactions; analog calibration is not modeled
 registers	partial	0x03F00010 0x03F00018 0x03F00020	Per-chip readback and broadcast writes; no refresh, timing or address remapping effect
 registers	partial	0x03F00014	Selected and broadcast writes latch only RefRow bank and row bits; no manual or VI refresh counter updates
 registers	partial	0x03F0001C	MinInterval reads the documented modeled chip minima independently of writes; SpecFunc command effects and per-chip minima are not modeled
@@ -49,7 +49,7 @@ registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no 
 registers	partial	0x04200004 0x0420000C	Idle span test access and the word masks are implemented; spans and counters do not reflect live rendering
 registers	partial	0x04300000	Upper selects odd register readback; Repeat affects RDRAM register writes and aligned uncached scalar CPU stores. A dirty line writeback repeats its last eight bytes, and simultaneous set/clear preserves the mode. Upper/EBus lanes, unaligned and guarded/TLB cases, and Repeat-on-read remain open
 registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 0x0460004C 0x04600058 0x0460005C 0x04600060 0x04600070 0x04610000 0x04610500	iQue Player only; not on a retail console
-registers	partial	0x04700000	Stored; the boot value is set; no effect on RDRAM timing
+registers	partial	0x04700000	Only STOP_R, STOP_T and OP_MODE latch; boot value is set, but there are no clock or bus mode effects
 registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
 registers	partial	0x04700008	Current load and mixed-bit readback; no analog calibration
 registers	partial	0x0470000C	Relift gates register reads and writes on boot selection 0x14 or Option Z 0x28, not direct CPU RAM accesses; other selections, hardware RAM and DMA effects, and timing remain unverified

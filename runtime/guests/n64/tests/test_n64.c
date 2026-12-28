@@ -150,6 +150,49 @@ TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
     mach_free(&t);
 }
 
+TEST(n64_rdram_device_id_masks_unwired_bits)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_boot_info b = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &b);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x2000u);
+    const uint32_t reg = 0x03F00004u;
+    rl_n64_write(t.m, reg, 4, 0x037F007Fu);
+    CHECK_EQ(rl_n64_read(t.m, reg, 4), 0);
+    rl_n64_write(t.m, reg, 4, 0x237F007Fu);
+    CHECK_EQ(rl_n64_read(t.m, reg + 0x2000u, 4), 0x20000000u);
+    CHECK_EQ(rl_n64_read(t.m, reg + 0x800u, 4), 0x08000000u);
+    mach_free(&t);
+}
+
+TEST(n64_rdram_mode_masks_fixed_zero_bits)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_boot_info b = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &b);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x2000u);
+    const uint32_t mode = 0x03F0000Cu;
+    rl_n64_write(t.m, mode, 4, 0x52373F3Fu);
+    CHECK_EQ(rl_n64_read(t.m, mode, 4) & 0x10373F3Fu, 0);
+    rl_n64_write(t.m, mode, 4, 0x42C8C0C0u);
+    CHECK_EQ(rl_n64_read(t.m, mode, 4) & 0x0F08C0C0u, 0x02080000u);
+    mach_free(&t);
+}
+
+TEST(n64_ri_mode_masks_unused_bits)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_boot_info b = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &b);
+    const uint32_t mode = 0x04700000u;
+    CHECK_EQ(rl_n64_read(t.m, mode, 4), 0x0Eu);
+    rl_n64_write(t.m, mode, 4, 0xFFFFFFF5u);
+    CHECK_EQ(rl_n64_read(t.m, mode, 4), 5u);
+    rl_n64_write(t.m, mode, 4, 0xFFFFFFFAu);
+    CHECK_EQ(rl_n64_read(t.m, mode, 4), 10u);
+    mach_free(&t);
+}
+
 TEST(n64_rdram_refrow_fields_are_per_chip)
 {
     mach t = mach_new(0x2000);

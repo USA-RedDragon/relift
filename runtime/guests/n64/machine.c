@@ -65,6 +65,8 @@ enum {
     RI_OVER = 4u,
 };
 
+#define RDRAM_ID_MASK UINT32_C(0xfc80ff80)
+#define RDRAM_MODE_MASK UINT32_C(0xefc8c0c0)
 #define RDRAM_REFROW_MASK UINT32_C(0xfe080300)
 
 rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
@@ -354,8 +356,12 @@ static void rdram_write(rl_n64 *m, uint32_t a, uint32_t v)
                 continue;
             data = (v << 16) | (v >> 16);
         }
-        if (k == 2)
+        if (k == 1)
+            r[k] = data & RDRAM_ID_MASK;
+        else if (k == 2)
             r[k] = data & 0x38381838u;
+        else if (k == 3)
+            r[k] = data & RDRAM_MODE_MASK;
         else if (k == 5)
             r[k] = data & RDRAM_REFROW_MASK;
         else if (k != 7)
@@ -491,6 +497,8 @@ static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
         r &= 7u;
         if (r == 2)
             m->ri.loaded = true;
+        if (r == 0)
+            v &= 0xFu;
         m->ri.regs[r] = r == 6 ? 0 : r == 7 ? 0xff00u : v;
         return;
     case 0x048:
