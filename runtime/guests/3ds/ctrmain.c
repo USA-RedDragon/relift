@@ -88,7 +88,7 @@ int rl_3ds_main_with_launch(const rl_3ds_program *p, const rl_3ds_launch *launch
     if (launch->new_exclusive && launch->model == RL_3DS_MODEL_OLD)
         return fail("This title requires a New Nintendo 3DS and cannot run with model = \"old\".");
     if (launch->new_exclusive || launch->model == RL_3DS_MODEL_NEW) {
-        if (launch->new_mode != 1u) {
+        if (launch->new_mode != 1u && launch->new_mode != 2u) {
             if (launch->new_mode == UINT8_MAX)
                 rl_log(RL_LOG_DEBUG, "3ds", "New memory layout: input %s, mode absent", launch->input_kind);
             else
@@ -156,7 +156,10 @@ static int run_program(const rl_3ds_program *p, const rl_3ds_launch *new_launch,
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
         return fail("cannot start the runtime core");
     if (new_launch) {
-        ctr_process_init_new_prod();
+        if (new_launch->new_mode == 2u)
+            ctr_process_init_new_dev1();
+        else
+            ctr_process_init_new_prod();
         ctr_p.new_cpu_config = new_launch->cpu_config & 3u;
         rl_log(RL_LOG_DEBUG, "3ds", "New CPU controls: fast clock %s, L2 %s; CPU and cache timing are not modeled",
                ctr_p.new_cpu_config & 1u ? "on" : "off", ctr_p.new_cpu_config & 2u ? "on" : "off");

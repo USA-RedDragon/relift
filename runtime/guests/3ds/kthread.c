@@ -562,3 +562,18 @@ void ctr_process_init_new_prod(void)
     };
     process_init(&new_prod_profile);
 }
+
+void ctr_process_init_new_dev1(void)
+{
+    static const ctr_runtime_profile new_dev1_profile = {
+        .model = RL_3DS_MODEL_NEW,
+        .appmem_type = 7,
+        .appmem_size = 0x0B200000u,
+        .sysmem_size = 0x02E00000u,
+        .basemem_size = 0x02000000u,
+        .linear_base = 0x30000000u,
+        .linear_size = 0x10000000u,
+        .linear_alloc_size = 0x0B200000u,
+    };
+    process_init(&new_dev1_profile);
+}

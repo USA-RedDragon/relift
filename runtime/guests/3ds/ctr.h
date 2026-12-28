@@ -513,6 +513,7 @@ uint64_t ctr_ticks(void);
 /** @brief Sets the kernel to a new process's state (one per run) and installs the preemption hook. */
 void ctr_process_init(void);
 void ctr_process_init_new_prod(void);
+void ctr_process_init_new_dev1(void);
 /** @brief Starts the timer thread. */
 int ctr_timers_start(void);
 void ctr_timer_expire(ctr_event *e, uint64_t now);

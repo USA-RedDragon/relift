@@ -391,14 +391,14 @@ fn launch_model_explicit_new_does_not_boot_old_runtime() {
 #[test]
 fn launch_model_explicit_new_refuses_an_unsupported_cxi_memory_mode() {
     let mut image = model_cxi(1, Some(model_icon(1)));
-    image[0x40d] = 2;
+    image[0x40d] = 3;
     let (project, cache) = launch_model_fixture(
         "e2e-3ds-model-unsupported-layout",
         &image,
         "cxi",
         Some("new"),
     );
-    check_unsupported_new_layout(&project, &cache, "cxi", "2");
+    check_unsupported_new_layout(&project, &cache, "cxi", "3");
 }
 
 fn check_unsupported_new_layout(
@@ -433,7 +433,7 @@ fn check_unsupported_new_layout(
     }
 }
 
-fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
+fn new_model_cxi(exclusive: bool, dev1: bool) -> Vec<u8> {
     use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch};
     fn service(a: &mut Arm, name: [u8; 8], len: u32, rd: u32) {
         let lo = u32::from_le_bytes(name[..4].try_into().unwrap());
@@ -490,12 +490,30 @@ fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
         report(&mut a, &mut word, r);
     }
     linear(&mut a, &mut word, 0, 0x1000);
-    linear(&mut a, &mut word, 0x37bf_f000, 0x1000);
-    a.mov32(2, 0x37bf_fffc);
+    let app_end = if dev1 { 0x3b20_0000 } else { 0x37c0_0000 };
+    linear(&mut a, &mut word, app_end - 0x1000, 0x1000);
+    a.mov32(2, app_end - 4);
     a.mov32(0, 0x1243_abcd);
     a.0.extend([0xE582_0000, 0xE592_0000]);
     report(&mut a, &mut word, 0);
-    linear(&mut a, &mut word, 0x37c0_0000, 0x1000);
+    linear(&mut a, &mut word, app_end, 0x1000);
+    if dev1 {
+        reply(&mut a, &mut word, 9, &[0x0104_0000], 3);
+        a.mov32(1, 0xffff_8001);
+        a.0.push(0xEF00_0038);
+        a.mov32(2, PRODUCT_DATA + 0xF0);
+        a.mov32(0, 1);
+        a.0.push(0xE582_0000);
+        a.mov32(0, PRODUCT_DATA + 0xF8);
+        a.mov32(3, 1);
+        a.0.push(0xEF00_0039);
+        report(&mut a, &mut word, 0);
+        a.mov32(2, PRODUCT_DATA + 0xF8);
+        for offset in [0, 4] {
+            a.0.push(0xE592_0000 | offset);
+            report(&mut a, &mut word, 0);
+        }
+    }
 
     service(&mut a, *b"hid:USER", 8, 6);
     reply(&mut a, &mut word, 6, &[0x000a_0000], 2);
@@ -541,7 +559,7 @@ fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
                 "hid:USER".into(),
                 "ir:rst".into(),
             ],
-            flag2: 1,
+            flag2: if dev1 { 2 } else { 1 },
             ..Default::default()
         }),
         code,
@@ -557,8 +575,9 @@ fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
     image
 }
 
-fn check_new_prod_launch(name: &str, exclusive: bool, model: Option<&str>) {
-    let (project, cache) = launch_model_fixture(name, &new_prod_cxi(exclusive), "cxi", model);
+fn check_new_launch(name: &str, exclusive: bool, model: Option<&str>, dev1: bool) {
+    let (project, cache) =
+        launch_model_fixture(name, &new_model_cxi(exclusive, dev1), "cxi", model);
     model_build(&project, &cache, false);
     let host = cache.join("projects/sample/build/host");
     let out = relift_proc::command(host.join(format!("sample{}", std::env::consts::EXE_SUFFIX)))
@@ -574,66 +593,73 @@ fn check_new_prod_launch(name: &str, exclusive: bool, model: Option<&str>) {
     let (words, tail) = out.stdout.as_chunks::<4>();
     assert!(tail.is_empty(), "{err}");
     let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
-    assert_eq!(
-        words,
-        [
-            0x0101_0080,
-            0,
-            1,
-            0x0102_0080,
-            0,
-            1,
-            0x040a_0080,
-            0,
-            1,
-            0x0103_0080,
-            0,
-            4,
-            0x0818_0040,
-            0,
-            0x0103_0080,
-            0,
-            3,
-            0x0818_0040,
-            0,
-            0x0103_0080,
-            0,
-            4,
-            6,
-            0x07c0_0000,
-            0x0640_0000,
-            0x0200_0000,
-            0,
-            0xf000_0000,
-            0,
-            0,
-            0x3000_0000,
-            0,
-            0x37bf_f000,
-            0x1243_abcd,
-            0xe0e0_1bf5,
-            0,
-            0x000a_0047,
-            0,
-            0,
-            0x0002_0040,
-            0,
-            0,
-            0x0900_4000,
-            0xff64_009c,
-        ],
-        "{err}"
-    );
+    let mut expected = vec![
+        0x0101_0080,
+        0,
+        1,
+        0x0102_0080,
+        0,
+        1,
+        0x040a_0080,
+        0,
+        1,
+        0x0103_0080,
+        0,
+        4,
+        0x0818_0040,
+        0,
+        0x0103_0080,
+        0,
+        3,
+        0x0818_0040,
+        0,
+        0x0103_0080,
+        0,
+        4,
+        6,
+        0x07c0_0000,
+        0x0640_0000,
+        0x0200_0000,
+        0,
+        0xf000_0000,
+        0,
+        0,
+        0x3000_0000,
+        0,
+        0x37bf_f000,
+        0x1243_abcd,
+        0xe0e0_1bf5,
+        0,
+        0x000a_0047,
+        0,
+        0,
+        0x0002_0040,
+        0,
+        0,
+        0x0900_4000,
+        0xff64_009c,
+    ];
+    if dev1 {
+        expected[22..25].copy_from_slice(&[7, 0x0b20_0000, 0x02e0_0000]);
+        expected[32] = 0x3b1f_f000;
+        drop(expected.splice(36..36, [0x0104_0080, 0, 0, 0, 0x0b20_0000, 0]));
+    }
+    assert_eq!(words, expected, "{err}");
 }
 
 #[test]
 fn launch_model_smdh_exclusive_boots_new_prod_by_default() {
-    check_new_prod_launch("e2e-3ds-model-smdh-new-prod", true, None);
+    check_new_launch("e2e-3ds-model-smdh-new-prod", true, None, false);
 }
 
 #[test]
 fn launch_model_explicit_new_boots_a_dual_compatible_prod_title() {
-    check_new_prod_launch("e2e-3ds-model-explicit-new-prod", false, Some("new"));
+    check_new_launch("e2e-3ds-model-explicit-new-prod", false, Some("new"), false);
+}
+
+#[test]
+fn launch_model_dev1_uses_the_extended_application_region() {
+    check_new_launch("e2e-3ds-model-new-dev1", true, None, true);
 }
 
 #[test]

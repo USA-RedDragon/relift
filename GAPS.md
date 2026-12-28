@@ -877,7 +877,7 @@ For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](ht
 
 #### New 3DS model and services
 
-- Missing: New Prod CXIs can launch on the New profile; other New application memory modes remain unavailable. Neither Old nor New models CPU or cache timing. The New profile records clock and L2 requests without modeling their timing effects. `qtm:u` remains unavailable. New `mvd:STD` implements only the image-size calculation; decoder commands still lack service-side evidence.
+- Missing: New Prod and Dev1 CXIs can launch. Dev2 remains unavailable: the [documented NS launch path](https://3dbrew.org/wiki/NCCH/Extended_Header#Flag0) sends type 6 and does not establish a Dev2-to-type-8 mapping. Legacy remains unavailable until its old/modern [LINEAR mapping rule](https://3dbrew.org/wiki/8.0.0-18#FIRM) is settled. Neither Old nor New models CPU or cache timing. The New profile records clock and L2 requests without modeling their timing effects. `qtm:u` remains unavailable. New `mvd:STD` implements only the image-size calculation; decoder commands still lack service-side evidence.
 - Partial: [`APT:U` `0x0101` GetTargetPlatform](https://3dbrew.org/wiki/APT:GetTargetPlatform) reports the stock launch profile. On a console the reply is zero when NS has latched bit 8 from [`0x0015` PrepareToStartApplication](https://3dbrew.org/wiki/APT:PrepareToStartApplication); relift does not implement that applet launch path.
 - Verify: Keep the authored New and Old discovery tests for the image-size command. See the [New 3DS service notes](docs/coverage/3ds/NEW3DS-SERVICES.md) for the remaining per-command gaps.
 

@@ -283,9 +283,10 @@ static int check_new_3ds(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
-static int yes(ctr_call *k)
+static int is_standard_memory_layout(ctr_call *k)
 {
-    k->cmd[2] = 1;
+    uint32_t type = ctr_p.profile->appmem_type;
+    k->cmd[2] = ctr_p.profile->model == RL_3DS_MODEL_NEW ? type != 7u : type == 0u;
     return ctr_reply(k, CTR_OK, 2);
 }
 
@@ -374,7 +375,7 @@ static const ctr_cmd apt_cmds[] = {
     { 0x0101, "GetTargetPlatform", check_new_3ds },
     { 0x0102, "CheckNew3DS", check_new_3ds },
     { 0x0103, "GetApplicationRunningMode", get_application_running_mode },
-    { 0x0104, "IsStandardMemoryLayout", yes },
+    { 0x0104, "IsStandardMemoryLayout", is_standard_memory_layout },
 };
 
 static int apt_dispatch(rl_ctx *c, ctr_session *s, uint32_t *cmd)
