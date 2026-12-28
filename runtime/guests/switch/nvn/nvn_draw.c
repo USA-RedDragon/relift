@@ -6632,9 +6632,6 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
         return RL_OK;
     }
     /* The records and the count are read now: the device work that wrote them must have finished, nothing else need. */
-    if (!nvn_vk_reading_guest(nvn_gpu_guest(indirect), (uint64_t)max * stride) ||
-        (count_addr && !nvn_vk_reading_guest(nvn_gpu_guest(count_addr), 4)))
-        return nvn_vk_stop(r, "the host device failed a submit");
     uint32_t n = max;
     if (count_addr && !nvn_gpu_mapped(count_addr, 4)) {
         char where[512];
@@ -6643,6 +6640,8 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
                            where);
     }
     if (count_addr) {
+        if (!nvn_draw_indirect_settle(r, nvn_gpu_guest(count_addr), 4))
+            return nvn_vk_stop(r, "the host device failed a submit");
         const uint8_t *word = nvn_rd("mesh indirect count", r->mem, nvn_gpu_guest(count_addr), 4);
         if (!word)
             return RL_PENDING;
@@ -6655,6 +6654,8 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
         return nvn_vk_stop(r, "an indirect mesh draw's %u records of %u bytes at 0x%llx are in no one pool: %s", n,
                            stride, (unsigned long long)indirect, where);
     }
+    if (n && !nvn_draw_indirect_settle(r, nvn_gpu_guest(indirect), (uint64_t)(n - 1) * stride + 8))
+        return nvn_vk_stop(r, "the host device failed a submit");
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t *rec = nvn_rd("mesh indirect record", r->mem, nvn_gpu_guest(indirect + (uint64_t)i * stride), 8);
         if (!rec)

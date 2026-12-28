@@ -905,6 +905,36 @@ TEST(nvn_xfb_mirrored_counts_move_on_the_device_in_command_order)
  * is waited for, leaving the open batch open; bytes no recorded or running work writes are read at once, with no
  * submit. Each read finds the value the device wrote.
  */
+TEST(nvn_mesh_count_observes_an_earlier_pending_report)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t pool = heap, storage = heap + 0x100000;
+    if (!T_NEED_NVN_READY())
+        return;
+    CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(gpu != storage);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    st.render_mode = NVN_RENDER_ALWAYS;
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    rl_st32(t_mem(), storage + 0x40, 1);
+    rl_st32(t_mem(), storage + 0x100, 1);
+    const nvn_cmd value = { .op = NVN_CMD_REPORT_VALUE, .x = { 0, 0, gpu + 0x40 } };
+    const nvn_cmd draw = { .op = NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT_COUNT,
+                           .x = { 0, gpu + 0x100, gpu + 0x40, 4, 16 } };
+    nvn_lock();
+    CHECK_EQ(nvn_vk_cmd(&r, &value), RL_OK);
+    CHECK(nvn_counters_report_due(storage + 0x40, 4));
+    CHECK_EQ(rl_ld32(t_mem(), storage + 0x40), 1u);
+    CHECK_EQ(nvn_vk_cmd(&r, &draw), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(t_mem(), storage + 0x40), 0u);
+    nvn_unlock();
+
+}
+
 TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
 {
     rl_ctx *c = t_boot(NULL);
