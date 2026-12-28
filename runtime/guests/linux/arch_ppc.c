@@ -725,6 +725,21 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[2] = pair(a[2], a[3]);
         b[3] = pair(a[4], a[5]);
         break;
+    case PPC_io_setup: id = NR_io_setup; break;
+    case PPC_io_destroy: id = NR_io_destroy; break;
+    case PPC_io_getevents:
+        lx_ts32 = true;
+        id = NR_io_getevents;
+        break;
+    case PPC_io_submit: id = NR_io_submit; break;
+    case PPC_io_cancel: id = NR_io_cancel; break;
+    case PPC_io_pgetevents:
+        lx_ts32 = true;
+        id = NR_io_pgetevents;
+        break;
+    case PPC_io_pgetevents_time64: id = NR_io_pgetevents; break;
+    case PPC_ioprio_set: id = NR_ioprio_set; break;
+    case PPC_ioprio_get: id = NR_ioprio_get; break;
     case PPC_clone3: id = NR_clone3; break;
     case PPC_close_range: id = NR_close_range; break;
     case PPC_memfd_create: id = NR_memfd_create; break;
