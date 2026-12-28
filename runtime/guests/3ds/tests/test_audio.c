@@ -224,6 +224,69 @@ static const rl_audio_backend mic_backend = {
     .name = "3ds-mic", .input_open = input_open, .input_read = input_read, .input_close = input_close
 };
 
+TEST(mic_capture_stays_on_the_original_heap_pages)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t m = service(c, "mic:u"), addr = CTR_HEAP_BASE, result, block;
+    CHECK(m);
+    CHECK_EQ(ctr_control_memory(3, addr, 0, 2 * CTR_PAGE, 3, &result), CTR_OK);
+    uint32_t window = addr + CTR_PAGE;
+    CHECK_EQ(ctr_memblock_create(window, CTR_PAGE, 3, 3, &block), CTR_OK);
+    ctr_memblock *original = ctr_p.private_backings;
+    if (!original || original->mapped != addr) {
+        uint32_t out[16];
+        CHECK_EQ(request(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, block}, 4, out), RL_OK);
+        CHECK_EQ(out[1], CTR_INVALID_ADDRESS);
+        return;
+    }
+    ctr_obj_ref(&original->o);
+    uint8_t *old = (uint8_t *)original->shm.host + CTR_PAGE;
+    call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, block});
+    CHECK_EQ(ctr_handle_close(block), CTR_OK);
+    call(c, m, (uint32_t[]){0x30140, 1, 0, 8, 16, 1});
+    CHECK_EQ(ctr_control_memory(1, addr, 0, 2 * CTR_PAGE, 0, &result), CTR_OK);
+    CHECK_EQ(ctr_control_memory(3, addr, 0, 2 * CTR_PAGE, 3, &result), CTR_OK);
+    ctr_write32(window + 8, 0x11223344);
+    ctr_write32(window + CTR_PAGE - 4, 0x55667788);
+    ctr_mic_tick(16384);
+    CHECK_EQ(ctr_read32(window + 8), 0x11223344);
+    CHECK_EQ(ctr_read32(window + CTR_PAGE - 4), 0x55667788);
+    CHECK_EQ(original->o.refs, 2);
+    CHECK_EQ(old[8], 255);
+    CHECK_EQ(old[11], 255);
+    CHECK_EQ(old[CTR_PAGE - 4], 12);
+    call(c, m, (uint32_t[]){0x50000});
+    ctr_mic_tick(16384);
+    CHECK_EQ(old[12], 0);
+    call(c, m, (uint32_t[]){0x30140, 1, 0, 12, 16, 1});
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+    CHECK_EQ(original->o.refs, 1);
+    ctr_mic_tick(16384);
+    CHECK_EQ(old[12], 0);
+    CHECK_EQ(ctr_read32(window + 12), 0);
+    ctr_obj_unref(&original->o);
+}
+
+TEST(mic_does_not_retarget_a_block_before_map)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t m = service(c, "mic:u"), addr = CTR_HEAP_BASE, result, block, out[16];
+    CHECK_EQ(ctr_control_memory(3, addr, 0, CTR_PAGE, 3, &result), CTR_OK);
+    CHECK_EQ(ctr_memblock_create(addr, CTR_PAGE, 3, 3, &block), CTR_OK);
+    CHECK_EQ(ctr_control_memory(1, addr, 0, CTR_PAGE, 0, &result), CTR_OK);
+    CHECK_EQ(ctr_control_memory(3, addr, 0, CTR_PAGE, 3, &result), CTR_OK);
+    ctr_write32(addr + CTR_PAGE - 4, 0xaabbccdd);
+    CHECK_EQ(request(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, block}, 4, out), RL_OK);
+    CHECK(out[1] == CTR_OK || out[1] == CTR_INVALID_ADDRESS);
+    CHECK_EQ(ctr_read32(addr + CTR_PAGE - 4), 0xaabbccdd);
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+    CHECK_EQ(ctr_handle_close(block), CTR_OK);
+}
+
 TEST(mic_records_into_a_bounded_guest_window)
 {
     if (!T_FIXTURE(boot()))
@@ -241,6 +304,13 @@ TEST(mic_records_into_a_bounded_guest_window)
     CHECK_EQ(svc(c, 0x1e), RL_OK);
     CHECK_EQ(c->r[0], CTR_OK);
     uint32_t block = c->r[1], out[16];
+    if (ctr_p.vm.host_page != CTR_PAGE) {
+        CHECK_EQ(request(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, block}, 4, out), RL_OK);
+        CHECK_EQ(out[1], CTR_INVALID_ADDRESS);
+        CHECK_EQ(ctr_handle_close(block), CTR_OK);
+        CHECK_EQ(ctr_handle_close(m), CTR_OK);
+        return;
+    }
     call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, block});
     CHECK_EQ(ctr_handle_close(block), CTR_OK);
     call(c, m, (uint32_t[]){0x80040, 27});

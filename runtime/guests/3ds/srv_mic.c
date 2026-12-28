@@ -75,9 +75,10 @@ static void capture(void)
 
 static bool store(uint32_t offset, const void *bytes, uint32_t n)
 {
-    if (!m.block->has_shm)
-        return ctr_write(m.block->addr + offset, bytes, n);
-    memcpy(ctr_memblock_host(m.block) + offset, bytes, n);
+    ctr_memblock *owner = m.block->has_shm ? m.block : m.block->backing;
+    if (owner->private_map)
+        return false;
+    memcpy((uint8_t *)owner->shm.host + m.block->backing_offset + offset, bytes, n);
     return true;
 }
 
@@ -145,7 +146,7 @@ static int map(ctr_call *k)
     uint32_t size = k->cmd[1];
     if (size <= 4 || size > b->size)
         return ctr_reply(k, CTR_INVALID_SIZE, 1);
-    if (!(b->other_perm & CTR_PERM_W) || (!b->has_shm && !ctr_mem_ok(b->addr, size, true)))
+    if (!(b->other_perm & CTR_PERM_W) || (!b->has_shm && !b->backing))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     m.size = size;
     m.block = b;

@@ -620,6 +620,8 @@ uint32_t ctr_query_memory(uint32_t addr, uint32_t out[4])
 static void memblock_drop(ctr_obj *o)
 {
     ctr_memblock *b = (ctr_memblock *)o;
+    if (b->backing)
+        ctr_obj_unref(&b->backing->o);
     if (b->has_shm)
         rl_shm_destroy(&b->shm);
 }
@@ -638,6 +640,13 @@ uint32_t ctr_memblock_create(uint32_t addr, uint32_t size, uint32_t my_perm, uin
     b->size = size;
     b->my_perm = my_perm;
     b->other_perm = other_perm;
+    if (addr && ctr_mem_ok(addr, size, true)) {
+        b->backing = ipc_shared_source(addr, size);
+        if (b->backing) {
+            b->backing_offset = addr - b->backing->mapped;
+            ctr_obj_ref(&b->backing->o);
+        }
+    }
     if (!addr) {
         if (rl_shm_create(&b->shm, size) != 0) {
             ctr_obj_unref(&b->o);

@@ -204,6 +204,8 @@ typedef struct ctr_event {
 typedef struct ctr_memblock {
     ctr_obj o;
     uint32_t addr, size, my_perm, other_perm;
+    struct ctr_memblock *backing;
+    uint32_t backing_offset;
     /** @brief Backing for a block the kernel allocated, mapped where the process maps it. */
     rl_shm shm;
     bool has_shm;
