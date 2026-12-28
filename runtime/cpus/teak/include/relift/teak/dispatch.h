@@ -227,6 +227,7 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
         if (image->interrupt(c, (uint8_t *)c->data) && !c->stop) c->stop = "teak.interrupt.failed";
     }
     if (!c->stop) {
+        rl_teak_icu_tick(&c->icu);
         for (unsigned i = 0; i < 2; ++i) rl_teak_timer_tick(&c->timers[i], &c->icu, i, false);
     }
     return c->stop;

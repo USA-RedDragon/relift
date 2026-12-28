@@ -288,6 +288,15 @@ mod tests {
                 dma.extend_from_slice(&word.to_le_bytes());
             }
             spec.files.push(("dma.tlf".into(), dma));
+            let mut icu = bytes[..20].to_vec();
+            for word in [
+                0x0400u16, 0x6d00, 0x0482, 0x7d0e, 0x7d04, 0x0000, 0x0000, 0x6d7e, 0x0400, 0x7d07,
+                0x57f0,
+            ] {
+                icu.extend_from_slice(&word.to_le_bytes());
+            }
+            icu[10] = 22;
+            spec.files.push(("icu.tlf".into(), icu));
         }
         spec.arm9.entry = spec.arm9.ram;
         spec.arm7.entry = spec.arm7.ram;

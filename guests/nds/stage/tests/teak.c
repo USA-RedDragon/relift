@@ -73,6 +73,31 @@ static void tx_reg(ndst *t, unsigned addr, unsigned value)
 
 #if defined(TITLE_dma)
 #include "teak_dma.h"
+
+TEST(teak_icu_software_edge_and_pending_mirror)
+{
+    ndst *t = boot();
+    CHECK(t);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, DSP + 8, 2, 3);
+    w9(t, DSP + 4, 2, 0);
+    w9(t, DSP, 2, 3);
+    w9(t, DSP + 8, 2, 0x5003);
+    w9(t, DSP + 4, 2, 0);
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0482, 0x7d0e, 0x7d04, 0, 0, 0x6d7e, 0x0400, 0x7d07, 0x57f0};
+    for (unsigned i = 0; i < sizeof code / sizeof code[0]; ++i) w9(t, DSP, 2, code[i]);
+    ndst_both(t, 256);
+    tx_reg(t, 0x8252, 2);
+    ndst_both(t, 512);
+    w9(t, DSP + 8, 2, 0);
+    ndst_both(t, 1024);
+    (void)r9(t, DSP + 12, 2);
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(t->m->nwram[0x8000e] & 3, 1);
+}
+
 #else
 static void upload(ndst *t)
 {
