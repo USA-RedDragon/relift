@@ -708,7 +708,14 @@ jobs:
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
         if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm'
-        run: scripts/ci/apt-install.sh clang lld llvm python3
+        run: |
+          packages=(clang lld llvm python3)
+          if [ '${{ matrix.part }}' = rest ]; then packages+=(libclang-rt-dev); fi
+          scripts/ci/apt-install.sh "${packages[@]}"
+
+      - name: Verify the matching Clang profile runtime and merger
+        if: matrix.part == 'rest'
+        run: bash scripts/ci/clang-profile-preflight.sh
 
       - name: Install wabt's wat2wasm for the WebAssembly threads test
         if: matrix.part == 'wasm'
@@ -1955,7 +1962,10 @@ jobs:
         run: scripts/ci/macos-llvm.sh
 
       - name: the other end-to-end tests of relift (macOS)
-        run: scripts/ci/tests.sh e2e-rest
+        run: |
+          bash scripts/ci/clang-profile-preflight.sh
+          export PATH="$(dirname "$(xcrun --find clang)"):$PATH"
+          scripts/ci/tests.sh e2e-rest
         env:
           RELIFT_CI: "1"
 
