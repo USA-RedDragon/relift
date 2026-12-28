@@ -143,8 +143,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_sched_get_priority_max:
     case NR_sched_get_priority_min: return lx_dispatch(c, mem, nr, a);
     case 129: return lx_dispatch(c, mem, NR_kill, a);
+    case NR_tgkill:
+    case NR_rt_sigprocmask:
+    case NR_rt_sigpending: return lx_dispatch(c, mem, nr, a);
     case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
+    case 137: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, NR_rt_sigtimedwait, a) : -L_ENOSYS;
     case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
+    case 421: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_rt_sigtimedwait, a) : -L_ENOSYS;
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
     case 214: return lx_dispatch(c, mem, NR_brk, a);
     case 215: return lx_dispatch(c, mem, NR_munmap, a);

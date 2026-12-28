@@ -90,6 +90,28 @@ fn rv32_process_and_credential_queries_match_linux() {
 }
 
 #[test]
+fn rv64_blocked_signal_can_be_consumed_by_timed_wait() {
+    check_program(
+        64,
+        "sigwait",
+        include_str!("riscv_sigwait.S"),
+        b"riscv sigwait\n",
+        14,
+    );
+}
+
+#[test]
+fn rv32_blocked_signal_can_be_consumed_by_time64_wait() {
+    check_program(
+        32,
+        "sigwait",
+        include_str!("riscv_sigwait.S"),
+        b"riscv sigwait\n",
+        14,
+    );
+}
+
+#[test]
 fn rv32_statx_writes_the_fixed_width_layout() {
     check_program(
         32,
