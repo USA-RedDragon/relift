@@ -209,7 +209,7 @@ static uint64_t fnv(const uint8_t *b, uint32_t n)
     return h;
 }
 
-static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem)
+static int boot_with_reads(const rl_fn_entry *fns, uint32_t n, bool dmem, const uint64_t *reads)
 {
     if (rl_core_init(&test_guest, rl_mips_cpu()) != 0)
         return -1;
@@ -228,11 +228,13 @@ static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem)
     unit.name = "n64-run-test";
     unit.fn_count = n;
     unit.fns = fns;
-    code[0] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), fnv(rom + 0x1000, 8)};
+    code[0] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), fnv(rom + 0x1000, 8), reads};
     static const uint8_t zero[8];
-    code[1] = (rl_n64_code){0, 0, 0, 8u, K0(0x180), fnv(zero, 8)};
+    code[1] = (rl_n64_code){0, 0, 0, 8u, K0(0x180), fnv(zero, 8), NULL};
     if (dmem)
-        code[1] = (rl_n64_code){0, 0, 0x40u, 8u, K1(0x04000040), fnv(rom + 0x40, 8)};
+        code[1] = (rl_n64_code){0, 0, 0x40u, 8u, K1(0x04000040), fnv(rom + 0x40, 8), NULL};
+    if (reads)
+        code[1] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), code[0].hash ^ 1, NULL};
     mach = rl_n64_create(rom, sizeof rom);
     static const rl_unit *list[] = {&unit};
     if (!mach || rl_n64_code_init(mach, list, 1, code, 2) != 0)
@@ -240,7 +242,23 @@ static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem)
     return rl_n64_run_init(&run, mach, 6102, 0x80001000u);
 }
 
+static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem) { return boot_with_reads(fns, n, dmem, NULL); }
+
 static int boot(const rl_fn_entry *fns, uint32_t n) { return boot_with(fns, n, false); }
+
+TEST(n64_bound_load_reads_follow_the_selected_run)
+{
+    static const rl_fn_entry fns[] = {{.guest_addr = K0(0x1000), .fn = spin_fn}};
+    static const uint64_t reads[] = {UINT64_C(1) << 5, 0};
+    CHECK_EQ(boot_with_reads(fns, 1, false, reads), 0);
+    CHECK(!rl_n64_code_depends(mach, K0(0x1000), 5));
+    char why[160];
+    CHECK(rl_n64_code_check(mach, K0(0x1000), why, sizeof why) == spin_fn);
+    CHECK(rl_n64_code_depends(mach, K0(0x1000), 5));
+    CHECK(!rl_n64_code_depends(mach, K0(0x1000), 6));
+    rl_n64_code_written(mach, 0x1000, 4);
+    CHECK(!rl_n64_code_depends(mach, K0(0x1000), 5));
+}
 
 static uint32_t cpu_rdram_word(rl_n64_run *r, uint64_t address)
 {
@@ -422,7 +440,7 @@ TEST(n64_start_can_retry_after_window_failure_with_rsp_maps)
     const rl_rsp_image image = {.unit = &rsp};
     const rl_rsp_image *images[] = {&image};
     rom[0x3e] = 'E';
-    const rl_n64_code segment = {0, 0, 0x1000, 8, pc, fnv(rom + 0x1000, 8)};
+    const rl_n64_code segment = {0, 0, 0x1000, 8, pc, fnv(rom + 0x1000, 8), NULL};
     const rl_n64_program p = {.rom = rom, .rom_len = sizeof rom, .units = units, .unit_count = 1,
                               .code = &segment, .code_count = 1, .rsp = images, .rsp_count = 1,
                               .title = "startup", .cic = 6102, .entry = 0x80001000u};
@@ -579,8 +597,8 @@ TEST(n64_run_boots_a_disk_title_through_the_ipl_and_its_dma_binds_ipl_code)
     unit.name = "n64-ipl-test";
     unit.fn_count = 2;
     unit.fns = fns;
-    code[0] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x1000u, 8u, K0(0x1000), fnv(ipl + 0x1000, 8)};
-    code[1] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x40u, 8u, K1(0x04000040), fnv(ipl + 0x40, 8)};
+    code[0] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x1000u, 8u, K0(0x1000), fnv(ipl + 0x1000, 8), NULL};
+    code[1] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x40u, 8u, K1(0x04000040), fnv(ipl + 0x40, 8), NULL};
     mach = rl_n64_create(NULL, 0);
     static const rl_unit *list[] = {&unit};
     CHECK(mach != NULL);

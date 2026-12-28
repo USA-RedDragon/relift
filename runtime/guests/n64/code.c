@@ -36,14 +36,30 @@ static uint32_t phys(uint64_t a) { return (uint32_t)a & 0x1FFFFFFFu; }
 
 static bool in_sp(uint64_t a) { return a >= SP_LO && a < SP_HI; }
 
-static void slot_set(rl_n64 *m, uint64_t a, rl_fn f)
+static uint32_t *slot_owner(rl_n64 *m, uint64_t a)
 {
+    if (in_sp(a))
+        return &m->code.sp_owners[(a - SP_LO) >> 2];
+    if (a < m->code.owner_base)
+        return NULL;
+    uint64_t i = (a - m->code.owner_base) >> 2;
+    return i < m->code.owner_count ? &m->code.owners[i] : NULL;
+}
+
+static void slot_set(rl_n64 *m, uint64_t a, rl_fn f, uint32_t owner)
+{
+    if (a & 3u)
+        return;
+    int rc = 0;
     if (in_sp(a))
         m->code.sp_slots[(a - SP_LO) >> 2] = f;
     else if (rl_startup_current())
-        rl_startup_set(rl_startup_current(), a, f);
+        rc = rl_startup_set(rl_startup_current(), a, f);
     else
-        rl_dispatch_set(a, f);
+        rc = rl_dispatch_set(a, f);
+    uint32_t *bound = slot_owner(m, a);
+    if (bound && rc == 0)
+        *bound = owner;
 }
 
 static rl_fn slot_find(rl_n64 *m, uint64_t a)
@@ -64,12 +80,14 @@ int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count
         return -1;
     uint8_t *state = calloc(count ? count : 1, sizeof *state);
     uint32_t *sp_runs = calloc(count ? count : 1, sizeof *sp_runs);
+    uint32_t *owners = NULL;
     if (!state || !sp_runs)
         goto reject;
     uint32_t sp_count = 0;
     uint64_t lo = UINT64_MAX, hi = 0;
+    uint64_t owner_lo = UINT64_MAX, owner_hi = 0;
     for (uint32_t i = 0; i < count; i++) {
-        if (code[i].unit >= unit_count)
+        if (code[i].unit >= unit_count || (code[i].link & 3u))
             goto reject;
         if (in_sp(code[i].link)) {
             if (code[i].link + code[i].len > SP_HI)
@@ -81,7 +99,17 @@ int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count
             lo = code[i].link;
         if (code[i].link + code[i].len > hi)
             hi = code[i].link + code[i].len;
+        if (code[i].load_reads && code[i].len) {
+            if (code[i].link < owner_lo)
+                owner_lo = code[i].link;
+            if (code[i].link + code[i].len > owner_hi)
+                owner_hi = code[i].link + code[i].len;
+        }
     }
+    uint64_t owner_words = owner_hi > owner_lo ? (owner_hi - owner_lo - 1) / 4u + 1 : 0;
+    if (owner_words && (owner_words > SIZE_MAX / sizeof *owners ||
+                        !(owners = calloc((size_t)owner_words, sizeof *owners))))
+        goto reject;
     for (uint32_t k = 0; k < unit_count; k++) {
         const rl_unit *u = units[k];
         if (u->abi_version != RL_ABI_VERSION || u->ctx_size != cpu->ctx_size) {
@@ -108,12 +136,27 @@ int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count
     m->code.state = state;
     m->code.sp_runs = sp_runs;
     m->code.sp_count = sp_count;
+    m->code.owner_base = owner_lo;
+    m->code.owner_count = owner_words;
+    m->code.owners = owners;
     return 0;
 
 reject:
     free(state);
     free(sp_runs);
+    free(owners);
     return -1;
+}
+
+bool rl_n64_code_depends(rl_n64 *m, uint64_t pc, uint32_t reg)
+{
+    if (!m || (pc & 3u) || reg >= 64u)
+        return false;
+    const uint32_t *owner = slot_owner(m, pc);
+    if (!owner || !*owner)
+        return false;
+    const rl_n64_code *r = &m->code.code[*owner - 1u];
+    return (r->load_reads[(pc - r->link) >> 2] >> reg) & 1u;
 }
 
 void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub)
@@ -122,7 +165,7 @@ void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub)
     for (uint32_t i = 0; i < m->code.count; i++) {
         const rl_n64_code *r = &m->code.code[i];
         for (uint32_t k = 0; k < r->len; k += 4)
-            slot_set(m, r->link + k, entry_stub);
+            slot_set(m, r->link + k, entry_stub, 0);
         m->code.state[i] = CODE_OUT;
     }
 }
@@ -140,10 +183,16 @@ static void unbind(rl_n64 *m, uint32_t i)
     if (m->code.state[i] == CODE_LIVE)
         m->stats.invalidations++;
     m->code.state[i] = CODE_OUT;
-    if (!m->code.stub)
-        return;
-    for (uint32_t k = 0; k < r->len; k += 4)
-        slot_set(m, r->link + k, m->code.stub);
+    for (uint32_t k = 0; k < r->len; k += 4) {
+        uint64_t a = r->link + k;
+        if (m->code.stub)
+            slot_set(m, a, m->code.stub, 0);
+        else {
+            uint32_t *owner = slot_owner(m, a);
+            if (owner)
+                *owner = 0;
+        }
+    }
 }
 
 void rl_n64_code_written(rl_n64 *m, uint32_t paddr, uint32_t len)
@@ -211,7 +260,7 @@ static void bind(rl_n64 *m, uint32_t i)
             m->code.state[j] = CODE_OUT;
     uint64_t lo = r->link, hi = r->link + r->len;
     for (uint64_t a = lo; a < hi; a += 4)
-        slot_set(m, a, NULL);
+        slot_set(m, a, NULL, 0);
     for (uint32_t k = 0; k < u->fn_count; k++) {
         const rl_fn_entry *e = &u->fns[k];
         if (e->guest_addr < lo || e->guest_addr >= hi)
@@ -219,11 +268,11 @@ static void bind(rl_n64 *m, uint32_t i)
         uint64_t end = e->guest_addr + ((e->flags & RL_FN_RANGE) ? e->guest_size : 4u);
         for (uint64_t a = e->guest_addr; a < end && a < hi; a += 4)
             if (!slot_find(m, a))
-                slot_set(m, a, e->fn);
+                slot_set(m, a, e->fn, e->fn && r->load_reads ? i + 1u : 0);
     }
     for (uint64_t a = lo; a < hi; a += 4)
         if (!slot_find(m, a))
-            slot_set(m, a, m->code.stub);
+            slot_set(m, a, m->code.stub, 0);
     m->code.state[i] = CODE_LIVE;
 }
 

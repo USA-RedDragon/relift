@@ -174,6 +174,8 @@ typedef struct rl_n64_code {
     uint64_t link;
     /** @brief FNV-1a (64-bit) of the bytes. */
     uint64_t hash;
+    /** @brief Exact static GPR/FPR dependency bits, one mask per linked word, or NULL. */
+    const uint64_t *load_reads;
 } rl_n64_code;
 
 /** @brief Counters for --stats and tests. */
@@ -592,6 +594,8 @@ RL_RUNTIME_API int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint
 RL_RUNTIME_API rl_fn rl_n64_code_check(rl_n64 *m, uint64_t pc, char *why, size_t n);
 /** @brief The function dispatch holds for a run that is loaded but not checked yet (the run layer's entry check). */
 RL_RUNTIME_API void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub);
+/** @brief Whether an exact, already-bound compiled slot depends on a GPR (0–31) or FPR (32–63). */
+RL_RUNTIME_API bool rl_n64_code_depends(rl_n64 *m, uint64_t pc, uint32_t reg);
 /** @brief The source of code that runs from the user's 64DD IPL ROM (offset in the IPL image); the ROM is 0, decoded streams 1 + n and the disk 0xFFFFFFFE. */
 #define RL_N64_SOURCE_IPL 0xFFFFFFFDu
 /** @brief The source bytes [offset, offset + len) of source were copied to RDRAM at dram: runs linked there are loaded and checked at their next entry. */

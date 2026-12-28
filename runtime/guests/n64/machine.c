@@ -118,6 +118,7 @@ void rl_n64_destroy(rl_n64 *m)
     rl_n64_dd_free(m);
     free(m->code.state);
     free(m->code.sp_runs);
+    free(m->code.owners);
     free(m->code.order);
     free(m->code.filled);
     free(m->rdram_block);

@@ -63,6 +63,14 @@ int rl_dd_insert(uint32_t disk)
 
 static rl_n64 *machine(rl_ctx *c) { return c->machine; }
 
+void rl_n64_dynamic_load(rl_ctx *c, uint64_t pc, uint32_t reg)
+{
+    if (c->depth - 1u < RL_MIPS_SHADOW && c->shadow[c->depth - 1u] == pc)
+        return;
+    if (rl_n64_code_depends(machine(c), pc, reg))
+        c->time.budget--;
+}
+
 uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
     (void)mem;

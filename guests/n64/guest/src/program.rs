@@ -92,7 +92,7 @@ pub struct SegmentUnit {
 }
 
 /// A code run the runtime binds, as the program lists it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
     /// The lifted unit, an index into [`Lifted::units`].
     pub unit: usize,
@@ -107,6 +107,8 @@ pub struct Code {
     pub link: u64,
     /// FNV-1a (64-bit) of the words, big-endian.
     pub hash: u64,
+    /// GPR and FPR source masks of the compiled words in this run.
+    pub load_reads: Vec<u64>,
 }
 
 /// Everything a ROM lifts to.
@@ -488,6 +490,21 @@ pub fn lift_with_ipl(
         };
         let output = relift_emit::emit(&fe, &functions, &[], &opts);
         let index = out.units.len();
+        let load_reads = |first: u64, len| {
+            (0..len)
+                .step_by(4)
+                .map(|off| {
+                    let pc = first + u64::from(off);
+                    if opts.hooks.contains_key(&pc) {
+                        return 0;
+                    }
+                    blocks
+                        .get(&pc)
+                        .filter(|(b, _)| b.is_ok())
+                        .map_or(0, |(_, raw)| super::frontend::load_reads(*raw as u32))
+                })
+                .collect()
+        };
         for u in &units {
             let source = match u.source {
                 Source::Rom => 0,
@@ -503,6 +520,7 @@ pub fn lift_with_ipl(
                 len: u.len,
                 link: first,
                 hash: u.hash,
+                load_reads: load_reads(first, u.len),
             });
             if let Some((k0, k1)) = core(&found, first, u.len)
                 && (k0, k1) != (0, u.len)
@@ -517,6 +535,7 @@ pub fn lift_with_ipl(
                     len: k1 - k0,
                     link: first.wrapping_add(u64::from(k0)),
                     hash: fnv(bytes.get(lo..hi).unwrap_or_default()),
+                    load_reads: load_reads(first.wrapping_add(u64::from(k0)), k1 - k0),
                 });
             }
         }
@@ -752,16 +771,33 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
             units.join(", ")
         );
     }
+    for (i, c) in p.code.iter().enumerate() {
+        if c.load_reads.iter().any(|v| *v != 0) {
+            let _ = writeln!(s, "static const uint64_t load_reads_{i}[] = {{");
+            for row in c.load_reads.chunks(8) {
+                for v in row {
+                    let _ = write!(s, "{v:#x}ull,");
+                }
+                s.push('\n');
+            }
+            s.push_str("};\n");
+        }
+    }
     s.push_str("static const rl_n64_code code[] = {\n");
-    for c in p.code {
+    for (i, c) in p.code.iter().enumerate() {
+        let masks = if c.load_reads.iter().any(|v| *v != 0) {
+            format!("load_reads_{i}")
+        } else {
+            "NULL".into()
+        };
         let _ = writeln!(
             s,
-            "    {{ {}u, {}u, {:#x}u, {:#x}u, UINT64_C({:#x}), UINT64_C({:#x}) }},",
+            "    {{ {}u, {}u, {:#x}u, {:#x}u, UINT64_C({:#x}), UINT64_C({:#x}), {masks} }},",
             c.unit, c.source, c.offset, c.len, c.link, c.hash
         );
     }
     if p.code.is_empty() {
-        s.push_str("    { 0u, 0u, 0u, 0u, 0u, 0u },\n");
+        s.push_str("    { 0u, 0u, 0u, 0u, 0u, 0u, NULL },\n");
     }
     s.push_str("};\nstatic const char *const picture[] = { ");
     for d in p.picture {

@@ -53,6 +53,7 @@ pub const COUNT: &str = "n64.count";
 /// The intrinsic that ends the budget after a CP0 write the runtime must
 /// see; the block's sync point then calls `rl_n64_cp0_sync`.
 pub const CP0_SYNC: &str = "n64.cp0_sync";
+const DYNAMIC_LOAD: &str = "n64.dynamic_load";
 /// The intrinsic of a fetch that may start an instruction cache line: its
 /// address.
 pub const ICACHE: &str = "n64.icache";
@@ -203,6 +204,24 @@ fn uses_load(fp: bool, dest: u32, word: u32) -> bool {
             _ => false,
         },
         _ => !fp && (dest == rs || dest == rt),
+    }
+}
+
+pub(crate) fn load_reads(word: u32) -> u64 {
+    (1..32)
+        .filter(|&r| uses_load(false, r, word))
+        .fold(0, |a, r| a | 1u64 << r)
+        | (0..32)
+            .filter(|&r| uses_load(true, r, word))
+            .fold(0, |a, r| a | 1u64 << (r + 32))
+}
+
+fn load_register(word: u32) -> Option<u32> {
+    let dest = word >> 16 & 31;
+    match word >> 26 {
+        0x31 | 0x35 => Some(dest + 32),
+        0x1a | 0x1b | 0x20..=0x27 | 0x30 | 0x34 | 0x37 if dest != 0 => Some(dest),
+        _ => None,
     }
 }
 
@@ -459,6 +478,14 @@ impl N64 {
         if let Next::Dynamic(t) = b.exit.next
             && !shape.eret
         {
+            if matches!(enc, Encoding::Jr | Encoding::Jalr)
+                && let Some(reg) = load_register(slot)
+            {
+                b.insts.pop();
+                let reg = konst(&mut b, Width::W32, u64::from(reg));
+                push(&mut b, Op::intrinsic(DYNAMIC_LOAD, vec![t, reg]), None);
+                push(&mut b, Op::Sync, None);
+            }
             let at = b.insts.len() - 1;
             b.insts.insert(
                 at,
@@ -544,6 +571,9 @@ impl Frontend for N64 {
             }
             ("mips_dcache", [va, w, run]) => {
                 format!("rl_mips_dcache(c, (uint64_t)({va}), (uint32_t)({w}), (uint32_t)({run}))")
+            }
+            (DYNAMIC_LOAD, [pc, reg]) => {
+                format!("rl_n64_dynamic_load(c, (uint64_t)({pc}), (uint32_t)({reg}))")
             }
             (ICACHE, [pc]) => format!("rl_mips_icache(c, (uint64_t)({pc}))"),
             (COUNT, []) => "rl_mips_count(c)".into(),
