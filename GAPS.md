@@ -827,6 +827,45 @@ An ordinary ARM11 application does not inherit a system module's I/O mappings. A
 
 For the service-only group, the routes in address order are Y2R, CSND, camera, three New 3DS MVD blocks, HID, IR GPIO, IR and gyro I2C, microphone, DSP and another New 3DS MVD block. Check the corresponding IPC contract before adding code in `runtime/guests/3ds/`. Test from a client through the service, including readback or output. For the two GSP blocks, exercise HWRegs and check scan-out or GPU effects. A successful service call does not prove raw register semantics.
 
+#### Input and audio service measurements
+
+Use an authorized homebrew client. Record the firmware, model, service name, request and reply words, result, and any changes to mapped bytes or event state. A service unavailable to the client is not evidence of its behavior. Do not start recording by default or simulate a peer from an empty connection. Separate the result of a call from analog quality and interrupt latency.
+
+The [input evidence table](docs/coverage/3ds/INPUT-58.md) gives the missing fact for each input ID below. The [IR service list](https://www.3dbrew.org/wiki/IR_Services) and [Azahar's event getters](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/ir/ir_user.cpp) agree on a successful handle reply, not on pre-initialization and teardown errors. Check these independently of radio delivery.
+
+| Service | Commands requiring a console check (hexadecimal, inclusive) |
+|---|---|
+| `hid:USER` (supervisor calls) | 0001–0009, 000B–0010 |
+| `ir:USER` | 0001–001A |
+| `ir:rst` | 0002–0009 |
+| `ir:u` | 0001–0007, 0009, 000B–000C, 000E, 0010–0012 |
+
+For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](https://www.3dbrew.org/wiki/CSND_Services) and [MIC](https://www.3dbrew.org/wiki/MIC_Services). [libctru](https://github.com/devkitPro/libctru/tree/master/libctru/source/services) supplies client call shapes, not all failure behavior. The [Azahar DSP service](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/dsp/dsp_dsp.cpp) does not implement forced routing. Its [microphone service](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/mic/mic_u.cpp) names command 10 as a version setter, whereas 3dbrew describes a flag.
+
+| ID | Missing evidence |
+|---|---|
+| `csnd:SND:0x0004` | Determine direct packet layout and ordering relative to a pending shared command list. |
+| `csnd:SND:0x0005` | Measure channel mask for a second session, with system audio active and after release. |
+| `csnd:SND:0x000C` | Determine whether reset clears channel and capture leases, queued commands and status bytes. |
+| `dsp::DSP:0x0001` | Measure missing-producer timeout and wakeup on teardown for a blocked mailbox read. |
+| `dsp::DSP:0x0003` | Determine full-command wait, cancellation and timeout errors. |
+| `dsp::DSP:0x0005` | Identify FIFO input descriptor, count units and behavior when full. |
+| `dsp::DSP:0x0006` | Identify FIFO output descriptor and short-read count or stall result. |
+| `dsp::DSP:0x0018` | Determine accepted aliases and errors for non-linear process pages. |
+| `dsp::DSP:0x0019` | Determine which virtual alias wins when multiple map a physical page and what an unmapped request returns. |
+| `dsp::DSP:0x001A` | Record I2S1 coefficient order, signed scale, history reset and saturation. |
+| `dsp::DSP:0x001B` | Record I2S2 coefficient order and whether it shares I2S1 history. |
+| `dsp::DSP:0x001C` | Establish EQ stage order and rounding between stages. |
+| `dsp::DSP:0x001D` | Check permitted SPI2 read ranges, length encoding and error descriptor. |
+| `dsp::DSP:0x001E` | Check permitted SPI2 write ranges and refusal behavior without probing undocumented hardware writes. |
+| `mic:u:0x0008` | Determine gain mapping and clipping threshold on a known input. |
+| `mic:u:0x000C` | Record fixed-point IIR rounding, saturation and history on restart. |
+| `mic:u:0x000D` | Measure clamp transfer curve independently of gain. |
+| `mic:u:0x000F` | Check whether closing the shell stops, suspends or preserves a transfer in each mode, and what wakes the event. |
+| `mic:u:0x0010` | Resolve version versus inverted zero flag: compare subsequent service behavior for zero and two different nonzero inputs. |
+| `dsp::DSP:0x0020` | Compare output on speakers and jack with forcing on and off. Check whether the reported insertion bit changes and what an invalid value returns. |
+| `csnd:SND:0x0003` | Compare channel status +8 after a block change and status dump: [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) describes an address; [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/csnd/csnd_snd.cpp) writes zero. |
+
 #### New 3DS model and services
 
 - Missing: Relift always reports an Old 3DS today. There is no New 3DS launch profile, and `qtm:u` and `mvd:STD` remain unavailable. The documented `mvd:STD` image-size calculation is blocked on a real New 3DS service path; other commands also lack service-side evidence.
