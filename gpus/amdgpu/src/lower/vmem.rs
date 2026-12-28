@@ -71,6 +71,32 @@ fn global_atomic(i: &Inst) -> Option<u16> {
     })
 }
 
+fn global_atomic_x2(i: &Inst) -> Option<super::atomic::Qword> {
+    use super::atomic::Qword;
+    if i.isa != crate::Isa::Ps5 {
+        return None;
+    }
+    Some(match i.name() {
+        "GLOBAL_ATOMIC_SWAP_X2" => Qword::Direct(op::ATOMIC_EXCHANGE),
+        "GLOBAL_ATOMIC_CMPSWAP_X2" => Qword::Compare,
+        "GLOBAL_ATOMIC_ADD_X2" => Qword::Direct(op::ATOMIC_I_ADD),
+        "GLOBAL_ATOMIC_SUB_X2" => Qword::Sub,
+        "GLOBAL_ATOMIC_SMIN_X2" => Qword::Direct(op::ATOMIC_S_MIN),
+        "GLOBAL_ATOMIC_UMIN_X2" => Qword::Direct(op::ATOMIC_U_MIN),
+        "GLOBAL_ATOMIC_SMAX_X2" => Qword::Direct(op::ATOMIC_S_MAX),
+        "GLOBAL_ATOMIC_UMAX_X2" => Qword::Direct(op::ATOMIC_U_MAX),
+        "GLOBAL_ATOMIC_AND_X2" => Qword::Direct(op::ATOMIC_AND),
+        "GLOBAL_ATOMIC_OR_X2" => Qword::Direct(op::ATOMIC_OR),
+        "GLOBAL_ATOMIC_XOR_X2" => Qword::Direct(op::ATOMIC_XOR),
+        "GLOBAL_ATOMIC_INC_X2" => Qword::Inc,
+        "GLOBAL_ATOMIC_DEC_X2" => Qword::Dec,
+        "GLOBAL_ATOMIC_FCMPSWAP_X2" => Qword::FloatCompare,
+        "GLOBAL_ATOMIC_FMIN_X2" => Qword::FloatExtreme(false),
+        "GLOBAL_ATOMIC_FMAX_X2" => Qword::FloatExtreme(true),
+        _ => return None,
+    })
+}
+
 /// RDNA §5.2 and §9.1: aligned SGPR pairs, including VCC and EXEC.
 /// TTMP pairs belong to privileged trap handlers, not user shaders.
 fn global_pair(saddr: u32) -> bool {
@@ -166,15 +192,15 @@ impl Tx {
     }
 
     fn global(&mut self, i: &Inst) -> Res<()> {
-        let wide_exchange = i.isa == crate::Isa::Ps5 && i.name() == "GLOBAL_ATOMIC_SWAP_X2";
-        if wide_exchange && (self.waves.is_none() || self.live_view) {
+        let wide = global_atomic_x2(i);
+        if wide.is_some() && (self.waves.is_none() || self.live_view) {
             return unsupported(i, "requires a qword-aligned atomic compute window");
         }
         let atomic = global_atomic(i);
-        let k = if atomic.is_some() || wide_exchange {
+        let k = if atomic.is_some() || wide.is_some() {
             Kind {
                 load: false,
-                size: if wide_exchange { 8 } else { 4 },
+                size: if wide.is_some() { 8 } else { 4 },
                 count: 1,
                 signed: false,
             }
@@ -208,14 +234,17 @@ impl Tx {
         } else {
             return unsupported(i, "SADDR");
         };
-        let dst = if atomic.is_some() || wide_exchange {
+        let dst = if atomic.is_some() || wide.is_some() {
             self.mfield(i, "VDST")?
         } else {
             0
         };
         let glc = i.field("GLC") == Some(1);
-        if wide_exchange && (data == 255 || (glc && dst == 255)) {
-            return unsupported(i, "atomic pair crosses VGPR range");
+        if let Some(op) = wide {
+            let count = if op.takes_compare() { 4 } else { 2 };
+            if data > 256 - count || (glc && dst == 255) {
+                return unsupported(i, "atomic pair crosses VGPR range");
+            }
         }
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
@@ -239,12 +268,17 @@ impl Tx {
             } else {
                 yes
             };
-            if wide_exchange {
+            if let Some(op) = wide {
                 let (ok, word) = t.checked(a, 8, valid);
                 let ok = t.writable(word, ok);
                 let low = t.vreg(data, lane);
                 let high = t.vreg(data + 1, lane);
                 let value = t.pair(low, high);
+                let cmp = op.takes_compare().then(|| {
+                    let low = t.vreg(data + 2, lane);
+                    let high = t.vreg(data + 3, lane);
+                    t.pair(low, high)
+                });
                 let zero = t.cu(0);
                 if glc {
                     t.set_vreg(dst, lane, zero);
@@ -252,9 +286,7 @@ impl Tx {
                 }
                 return t.when(ok, |t| {
                     let ptr = t.qword_ptr(word);
-                    let device = t.cu(1);
-                    let old =
-                        t.m.emit(op::ATOMIC_EXCHANGE, t.u64t, &[ptr, device, zero, value]);
+                    let old = t.qword_atomic(ptr, op, value, cmp);
                     if glc {
                         let low = t.lo(old);
                         let high = t.hi(old);
