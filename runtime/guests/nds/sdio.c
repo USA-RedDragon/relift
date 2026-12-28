@@ -12,6 +12,8 @@ enum { CARD_IRQ = 0x34 / 4, CARD_MASK = 0x38 / 4, FIFO_COUNT = 0x108 / 4 };
 enum { CARD_ENABLE = 1, CARD_PENDING = 1u << 16, CARD_BLOCK = 1u << 26 };
 enum { MAIL_DATA = 1, MAIL_ERROR = 0x80, MAIL_TX_OVERFLOW = 1, MAIL_RX_UNDERFLOW = 2 };
 
+static const uint32_t irq_mask_bits = 0x8B7F031Du;
+
 static void reset_card(nds_sdio *s)
 {
     memset(s->cia, 0, sizeof s->cia);
@@ -35,7 +37,7 @@ void nds_sdio_reset(rl_nds *m)
     nds_sdio *s = &m->dd.sdio;
     memset(s, 0, sizeof *s);
     reset_card(s);
-    s->host[MASK] = 0x8B7F031D;
+    s->host[MASK] = irq_mask_bits;
     s->host[0xE0 / 4] = 0x90007;
     s->host[CARD_MASK] = 0xC007;
 }
@@ -371,9 +373,11 @@ void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
         s->host[i] |= mask & v & CARD_ENABLE;
     } else if (i == CARD_MASK) {
         s->host[i] = (s->host[i] & ~mask) | (v & mask & 0xC007);
+    } else if (i == MASK) {
+        s->host[i] = (s->host[i] & ~mask) | (v & mask & irq_mask_bits);
     } else if (i == 56 && (mask & 1) && !(v & 1))
         nds_sdio_reset(m);
-    else if (i <= 2 || i == MASK || i == CLOCK || i == 10 || i == DATA_CTL || (i >= FIFO_CTL && i <= 66))
+    else if (i <= 2 || i == CLOCK || i == 10 || i == DATA_CTL || (i >= FIFO_CTL && i <= 66))
         s->host[i] = (s->host[i] & ~mask) | (v & mask);
     if (i == STOP && (mask & v & 1) && s->remaining) {
         end_data(s);

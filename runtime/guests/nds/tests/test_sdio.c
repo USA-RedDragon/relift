@@ -23,6 +23,28 @@ static uint32_t io_command(ndst *t, uint16_t command, uint32_t arg)
     return r7(t, SDIO + 12, 4);
 }
 
+TEST(dsi_sdio_host_irq_mask_ignores_reserved_bits_and_preserves_other_lanes)
+{
+    ndst *t = ports();
+    const uint32_t mask = SDIO + 0x20;
+    const uint32_t stat = SDIO + 0x1C;
+    const uint32_t if2 = 0x0400021Cu;
+    const uint32_t timeout = 1u << 22;
+    CHECK_EQ(r7(t, mask, 4), 0x8B7F031Du);
+    w7(t, mask, 4, UINT32_MAX);
+    CHECK_EQ(r7(t, mask, 4), 0x8B7F031Du);
+    w7(t, SDIO, 2, 5);
+    CHECK(r7(t, stat, 4) & timeout);
+    CHECK_EQ(r7(t, if2, 4) & 0xC00u, 0);
+    w7(t, mask + 2, 1, 0xBF);
+    CHECK_EQ(r7(t, mask, 4), 0x8B3F031Du);
+    CHECK_EQ(r7(t, if2, 4) & 0xC00u, 0x400);
+    w7(t, stat + 2, 1, 0xBF);
+    w7(t, if2, 4, 0x400);
+    CHECK_EQ(r7(t, stat, 4) & timeout, 0);
+    CHECK_EQ(r7(t, if2, 4) & 0xC00u, 0);
+}
+
 TEST(dsi_sdio_no_radio_before_power_then_cmd5_and_cmd52)
 {
     ndst *t = ports();
