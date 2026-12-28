@@ -68,3 +68,49 @@ TEST(md_cartridge_save_rejects_truncated_files_without_replacing_them)
     CHECK_EQ(fclose(f), 0);
     CHECK_EQ(remove(path), 0);
 }
+
+static void save_record(uint64_t now, uint32_t slot, uint8_t value)
+{
+    md_bus_write8(&bus, now, slot, value);
+    md_bus_write8(&bus, now, slot + 2u, (uint8_t)(0xffu ^ value));
+}
+
+static int read_record(uint64_t now, uint32_t slot)
+{
+    uint8_t value = md_bus_read8(&bus, now, slot);
+    uint8_t check = md_bus_read8(&bus, now, slot + 2u);
+    return (value ^ check) == 0xffu ? value : -1;
+}
+
+TEST(md_cartridge_save_supplies_the_older_record_after_an_interrupted_guest_update)
+{
+    static const uint32_t first = 0x200001u, primary = 0x200003u, backup = 0x200009u, last = 0x20000fu;
+    const char *dir = getenv("TMPDIR");
+    char path[4096];
+    uint8_t storage[8] = {0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x18};
+    const md_cart cart = {.sram = storage, .sram_size = sizeof storage, .sram_start = first,
+        .sram_end = last, .sram_lanes = MD_SRAM_ODD};
+    CHECK(dir && *dir);
+    CHECK(rl_file_save_path_in(path, sizeof path, dir, "genesis-battery-interrupted.sav"));
+    md_bus_reset(&bus, &cart, false);
+    CHECK_EQ(md_cart_save_attach(&bus, path), 0);
+    md_bus_write8(&bus, 0, 0xa130f1, 1);
+    save_record(7, primary, 0x39);
+    save_record(14, backup, 0x24);
+    md_bus_write8(&bus, 21, 0xa130f1, 3);
+    CHECK_EQ(read_record(28, primary), 0x39);
+    CHECK_EQ(md_cart_save_flush(&bus), 0);
+
+    md_bus_write8(&bus, 35, 0xa130f1, 1);
+    md_bus_write8(&bus, 42, primary, 0x6e);
+    CHECK_EQ(md_cart_save_flush(&bus), 0);
+    for (size_t i = 0; i < sizeof storage; i++)
+        storage[i] = 0;
+    md_bus_reset(&bus, &cart, false);
+    CHECK_EQ(md_cart_save_attach(&bus, path), 0);
+    CHECK_EQ(read_record(0, primary), -1);
+    CHECK_EQ(read_record(7, backup), 0x24);
+    CHECK_EQ(md_bus_read8(&bus, 14, first), 0x81);
+    CHECK_EQ(md_bus_read8(&bus, 21, last), 0x18);
+    CHECK_EQ(remove(path), 0);
+}
