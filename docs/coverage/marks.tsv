@@ -763,3 +763,4 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.oam-corrup
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.oam-corruption-bug.oam-corruption-bug ppu.oam-corruption-bug.accurate-description ppu.oam-corruption-bug.affected-operations ppu.oam-corruption-bug.corruption-patterns ppu.oam-corruption-bug.write-during-increase-decrease
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.lcdc-5-window-enable ppu.lcdc.lcdc-0-bg-and-window-enable-priority ppu.scrolling.viewport-position-scrolling ppu.tile-data.vram-tile-data
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.lcdc.lcdc-5-window-enable ppu.lcdc.lcdc-0-bg-and-window-enable-priority ppu.lcdc.lcdc-4-bg-and-window-tile-data-area ppu.scrolling.viewport-position-scrolling ppu.tile-data.vram-tile-data
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF72 0xFF73 0xFF74 0xFF75

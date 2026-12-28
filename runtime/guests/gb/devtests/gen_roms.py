@@ -561,7 +561,54 @@ def ppu_oam_scan_writes(cgb):
                       (FAIL_AT, bytes([0x18, 0xFE]))], cgb=cgb)
 
 
+def cgb_scratch(cgb, color_hardware=True):
+    code = bytearray([0xF3])
+    for addr, initial in ((0xFF72, 0), (0xFF73, 0), (0xFF74, 0 if cgb else 0xFF), (0xFF75, 0x8F)):
+        code += load(addr) + check(initial if color_hardware else 0xFF)
+    for values in ((0xA5, 0x5A, 0x3C, 0x17), (0x5A, 0xA5, 0xC3, 0xE8)):
+        for addr, value in enumerate(values, 0xFF72):
+            code += write(addr, value)
+        for addr, value in enumerate(values, 0xFF72):
+            expect = value
+            if not color_hardware or (addr == 0xFF74 and not cgb):
+                expect = 0xFF
+            elif addr == 0xFF75:
+                expect = 0x8F | (value & 0x70)
+            code += load(addr) + check(expect)
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL)], cgb=cgb)
+
+
+def serial_clock_irq(cgb):
+    def clock_case(fast):
+        sc = 0x81 | (2 if fast else 0)
+        pre = 24 if fast else 3072
+        post = 176 if fast else 4352
+        sc_mask = 0x7C if cgb else 0x7E
+        return (
+            bytes([0xF3]) + write(0xFF0F, 0) + write(0xFF80, 0) + write(0xFF01, 0x25)
+            + write(0xFF02, sc) + bytes(pre // 4)
+            + load(0xFF02) + check(sc | sc_mask) + load(0xFF0F) + check(0xE0)
+            + bytes((post - pre - 60) // 4) + load(0xFF02) + check((sc & 3) | sc_mask)
+            + load(0xFF01) + check(0xFF) + load(0xFF0F) + check(0xE8)
+            + bytes([0xFB, 0]) + load(0xFF80) + check(0x47) + load(0xFF0F) + check(0xE0)
+        )
+
+    setup = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0) + write(0xFFFF, 8)
+    serial_handler = write(0xFF80, 0x47) + bytes([0xD9])
+    code = setup + clock_case(False)
+    if cgb:
+        code += clock_case(True)
+        code += bytes([0xF3]) + write(0xFF4D, 1) + bytes([0x10, 0]) + load(0xFF4D) + check(0xFE)
+        code += clock_case(False) + clock_case(True)
+    return cartridge([(0x150, code + PASS), (0x58, serial_handler), (FAIL_AT, FAIL)], cgb=cgb)
+
+
 ROMS = {
+    "serial-clock.gb": lambda: serial_clock_irq(False),
+    "serial-clock.gbc": lambda: serial_clock_irq(True),
+    "dmg-scratch.gb": lambda: cgb_scratch(False, False),
+    "cgb-scratch.gb": lambda: cgb_scratch(False),
+    "cgb-scratch.gbc": lambda: cgb_scratch(True),
     "ppu-oam-scan-writes.gb": lambda: ppu_oam_scan_writes(True),
     "ppu-oam-scan-writes-compat.gb": lambda: ppu_oam_scan_writes(False),
     "ppu-layers.gb": ppu_layers,

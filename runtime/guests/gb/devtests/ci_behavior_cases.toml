@@ -1302,3 +1302,58 @@ protocol = "mem"
 addr = 0xC000
 expect = 2
 timeout_frames = 24
+
+[[case]]
+id = "hw-cgb-scratch-dmg"
+rom = "dmg-scratch.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+timeout_cycles = 280896
+
+[[case]]
+id = "hw-cgb-scratch-compat"
+rom = "cgb-scratch.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+timeout_cycles = 280896
+
+[[case]]
+id = "hw-cgb-scratch-color"
+rom = "cgb-scratch.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+timeout_cycles = 280896
+
+[[case]]
+id = "hw-serial-clock-dmg"
+rom = "serial-clock.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-serial-clock-cgb"
+rom = "serial-clock.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
