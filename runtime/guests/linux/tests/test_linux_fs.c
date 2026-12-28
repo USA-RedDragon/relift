@@ -470,10 +470,14 @@ TEST(lseek_rewinds_a_directory_and_getdents64_reads_it_again)
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
     fixture();
+    int a = open("dd/a", O_CREAT | O_WRONLY, 0644);
+    CHECK(a >= 0);
+    close(a);
+    int b = open("dd/b", O_CREAT | O_WRONLY, 0644);
+    CHECK(b >= 0);
+    close(b);
     int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
     CHECK(dd >= 3);
-    close(open("dd/a", O_CREAT | O_WRONLY, 0644));
-    close(open("dd/b", O_CREAT | O_WRONLY, 0644));
     int64_t all = sys(c, NR_getdents64, dd, M, 1024, 0, 0);
     CHECK_EQ(all, 96);
     CHECK_EQ(sys(c, NR_getdents64, dd, M, 1024, 0, 0), 0);

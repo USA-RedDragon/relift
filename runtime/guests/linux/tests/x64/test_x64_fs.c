@@ -468,9 +468,16 @@ TEST(x64_getdents_select_ustat_and_setfsuid)
     CHECK_EQ(S1(c, X64_setfsuid, getuid()), (int64_t)getuid());
     CHECK_EQ(S2(c, X64_ustat, 0, M + 0x600), -L_EINVAL);
 #if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__)
+    struct stat proc_stat;
+    CHECK_EQ(stat("/proc", &proc_stat), 0);
+    uint32_t dev = (uint32_t)proc_stat.st_dev;
+#else
     CHECK_EQ(sys(c, X64_stat, str(M, "f"), M + 0x700, 0, 0, 0, 0), 0);
+    uint32_t dev = (uint32_t)rd64(M + 0x700);
+#endif
     memset(at(M + 0x600), 0xee, 32);
-    CHECK_EQ(S2(c, X64_ustat, (uint32_t)rd64(M + 0x700), M + 0x600), 0);
+    CHECK_EQ(S2(c, X64_ustat, dev, M + 0x600), 0);
     CHECK_EQ(*at(M + 0x610), 0);
 #endif
 }
