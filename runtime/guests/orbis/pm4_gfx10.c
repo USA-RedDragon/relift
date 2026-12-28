@@ -342,6 +342,12 @@ static void viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_ras
         rl_orbis_pm4_fail(p, k, "PA_CL_VPORT transform overflow");
 }
 
+static uint32_t scissor_edge(uint32_t word, int32_t offset)
+{
+    int32_t edge = (int32_t)(word & 0x7FFF) + offset;
+    return edge < 0 ? 0 : (uint32_t)edge;
+}
+
 static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
@@ -353,8 +359,17 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
      * on GFX9+ independent of coverage. Vulkan selects the host render backend. */
     if (mode & ~0x22u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SC_MODE_CNTL_0 %#x", mode);
-    if (rl_orbis_pm4_reg(p, 0xA080))
-        rl_orbis_pm4_fail(p, k, "unsupported PA_SC_WINDOW_OFFSET");
+    /** @brief Mesa d31140da gfx103.json: SCREEN is absolute. WINDOW,
+     * GENERIC and VPORT share TL.WINDOW_OFFSET_DISABLE. Offset the two
+     * corners before intersection; Vulkan scissors cannot begin below zero. */
+    uint32_t window = rl_orbis_pm4_reg(p, 0xA080);
+    int32_t dx = (int16_t)window, dy = (int16_t)(window >> 16);
+    if (rl_orbis_pm4_reg(p, 0xA205) & 0x10000u) {
+        if (!r->viewport_enabled)
+            rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.VTX_WINDOW_OFFSET_ENABLE without viewport");
+        r->x += (float)dx;
+        r->y += (float)dy;
+    }
     const uint32_t regs[] = { 0xA00C, 0xA081, 0xA090, 0xA094 };
     const char *const names[] = { "SCREEN", "WINDOW", "GENERIC", "VPORT" };
     r->right = r->bottom = UINT32_MAX;
@@ -362,8 +377,10 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
         uint32_t tl = rl_orbis_pm4_reg(p, regs[i]), br = rl_orbis_pm4_reg(p, regs[i] + 1);
         if ((tl & (i ? 0x8000u : 0x80008000u)) || (br & 0x80008000u))
             rl_orbis_pm4_fail(p, k, "unsupported PA_SC_%s_SCISSOR coordinates", names[i]);
-        uint32_t x = tl & 0x7FFF, y = (tl >> 16) & 0x7FFF;
-        uint32_t end_x = br & 0x7FFF, end_y = br >> 16;
+        bool relative = i && !(tl & 0x80000000u);
+        int32_t ox = relative ? dx : 0, oy = relative ? dy : 0;
+        uint32_t x = scissor_edge(tl, ox), y = scissor_edge(tl >> 16, oy);
+        uint32_t end_x = scissor_edge(br, ox), end_y = scissor_edge(br >> 16, oy);
         if (x > r->left)
             r->left = x;
         if (y > r->top)
@@ -397,8 +414,6 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_MODE %#x", mode);
     if (mode & 0x3800u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET %#x", mode);
-    if (mode & 0x10000u)
-        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.VTX_WINDOW_OFFSET_ENABLE %#x", mode);
     if (mode & 0x100000u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PERSP_CORR_DIS %#x", mode);
     if (mode & 0x200000u)

@@ -739,6 +739,39 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    for (unsigned pass = 0; pass < 4; ++pass) {
+        const uint32_t shifted[] = {
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x80, pass == 3 ? 0xfffcfffdu : 0x00040003u,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x90, pass == 0 || pass == 3 ? 0x00030002u : 0x80030002u, 0x000D000E,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, pass == 1 ? 1u << 16 : 0,
+            hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        };
+        memcpy(g_mem, shifted, sizeof shifted);
+        for (unsigned i = 0; i < 1024; ++i)
+            g_mem[1024 + i] = 0xFF200000u | i;
+        bool drawn = rl_orbis_pm4_run(p, BASE, sizeof shifted / 4);
+        if (!drawn)
+            fprintf(stderr, "window offset: %s\n", p->error);
+        CHECK(drawn);
+        for (unsigned y = 0; y < 16; ++y) {
+            for (unsigned x = 0; x < 64; ++x) {
+                bool covered = pass == 0 ? x >= 5 && x < 16 && y >= 7 :
+                               pass == 1 ? x >= 3 && x < 14 && y >= 4 && y < 13 :
+                               pass == 3 ? x < 11 && y < 9 :
+                                           x >= 2 && x < 14 && y >= 3 && y < 13;
+                unsigned red = ((2 * x + 1) * 255 + 16) / 32;
+                unsigned green = ((2 * y + 1) * 255 + 16) / 32;
+                uint32_t expected = 0xFF200000u | (y * 64 + x);
+                if (covered)
+                    expected = 0xFF000000u | ((255 - red) << 16) | (green << 8) | red;
+                CHECK_EQ(g_mem[1024 + y * 64 + x], expected);
+            }
+        }
+    }
+    const uint32_t reset_window[] = { hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x80, 0,
+                                      hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x90, 0x80030002, 0x000D000E };
+    memcpy(g_mem, reset_window, sizeof reset_window);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof reset_window / 4));
     uint32_t strip[] = { hdr(0x7A, 2), 0x10000242, RL_ORBIS_PRIM_TRIANGLE_STRIP,
                          hdr(0x7A, 2), 0x20000243, 0, hdr(RL_PM4_DRAW_INDEX_2, 5), 4,
                          BASE + sizeof g_mem - 8, 0, 4, 0 };
