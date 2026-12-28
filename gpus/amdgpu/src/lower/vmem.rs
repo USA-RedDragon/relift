@@ -166,11 +166,15 @@ impl Tx {
     }
 
     fn global(&mut self, i: &Inst) -> Res<()> {
+        let wide_exchange = i.isa == crate::Isa::Ps5 && i.name() == "GLOBAL_ATOMIC_SWAP_X2";
+        if wide_exchange && (self.waves.is_none() || self.live_view) {
+            return unsupported(i, "requires a qword-aligned atomic compute window");
+        }
         let atomic = global_atomic(i);
-        let k = if atomic.is_some() {
+        let k = if atomic.is_some() || wide_exchange {
             Kind {
                 load: false,
-                size: 4,
+                size: if wide_exchange { 8 } else { 4 },
                 count: 1,
                 signed: false,
             }
@@ -204,6 +208,15 @@ impl Tx {
         } else {
             return unsupported(i, "SADDR");
         };
+        let dst = if atomic.is_some() || wide_exchange {
+            self.mfield(i, "VDST")?
+        } else {
+            0
+        };
+        let glc = i.field("GLC") == Some(1);
+        if wide_exchange && (data == 255 || (glc && dst == 255)) {
+            return unsupported(i, "atomic pair crosses VGPR range");
+        }
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
             let a = match base {
@@ -226,11 +239,34 @@ impl Tx {
             } else {
                 yes
             };
+            if wide_exchange {
+                let (ok, word) = t.checked(a, 8, valid);
+                let ok = t.writable(word, ok);
+                let low = t.vreg(data, lane);
+                let high = t.vreg(data + 1, lane);
+                let value = t.pair(low, high);
+                let zero = t.cu(0);
+                if glc {
+                    t.set_vreg(dst, lane, zero);
+                    t.set_vreg(dst + 1, lane, zero);
+                }
+                return t.when(ok, |t| {
+                    let ptr = t.qword_ptr(word);
+                    let device = t.cu(1);
+                    let old =
+                        t.m.emit(op::ATOMIC_EXCHANGE, t.u64t, &[ptr, device, zero, value]);
+                    if glc {
+                        let low = t.lo(old);
+                        let high = t.hi(old);
+                        t.set_vreg(dst, lane, low);
+                        t.set_vreg(dst + 1, lane, high);
+                    }
+                    Ok(())
+                });
+            }
             if let Some(opcode) = atomic {
                 let (ok, word) = t.checked(a, 4, valid);
                 let ok = t.writable(word, ok);
-                let dst = t.mfield(i, "VDST")?;
-                let glc = i.field("GLC") == Some(1);
                 let zero = t.cu(0);
                 let value = t.vreg(data, lane);
                 let cmp = (opcode == op::ATOMIC_COMPARE_EXCHANGE).then(|| t.vreg(data + 1, lane));
