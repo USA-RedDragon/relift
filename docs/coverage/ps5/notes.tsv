@@ -32,8 +32,8 @@ syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signa
 syscalls	partial	522 690	POSIX readiness and caught peer-signal interruption with null masks; temporary signal masks and Windows descriptor waits are unsupported.
 syscalls	partial	272	SCE import only; enumerates regular files and subdirectories on SCE-opened app0 directories, excluding dot entries and symlinks; no guest directory seek
 syscalls	partial	416	Raw action registration and queries use the BSD mask layout; alternate stacks, extended signal records, and discarding pending signals are not modeled.
-syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
-syscalls	partial	345 429	Raw waits consume selected pending guest-thread signals. Timed waits only poll with zero timeout and no siginfo. Blocking, other-signal interruption, and process-directed queues are not modeled.
+syscalls	partial	37	Positive virtual self PID supports signal zero and simple caught or ignored signals. Process-group selectors, default nonignored action, realtime queueing and complete cross-thread readiness notification are not modeled.
+syscalls	partial	345 429	Raw waits consume selected pending guest-thread or process signals. Timed waits only poll with zero timeout and no siginfo. Blocking and other-signal interruption are not modeled.
 syscalls	partial	464	Raw naming updates a live guest thread's stored label. Native process listings, tracing and debugger records are not modeled.
 syscalls	partial	481	Raw signal zero checks live threads in the virtual guest process. Nonzero delivery and cross-process permission checks are not modeled.
 syscalls	partial	433	Signal zero checks published guest thread IDs and rejects exited workers. The peer broadcast selector supports simple caught or ignored signals; individual nonzero delivery and other dispositions remain unsupported.

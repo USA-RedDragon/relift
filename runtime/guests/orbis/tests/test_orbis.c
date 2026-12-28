@@ -14709,6 +14709,43 @@ static void raw_sigpending_contract(bool ps5)
 TEST(orbis_ps5_raw_sigpending_contract) { raw_sigpending_contract(true); }
 TEST(orbis_ps4_raw_sigpending_contract) { raw_sigpending_contract(false); }
 
+static void raw_process_sigpending_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch();
+    const uint32_t thread_bit = 1u << 9, process_bit = 1u << 11;
+    const uint32_t blocked[4] = { thread_bit | process_bit, 0, 0, 0 };
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    CHECK(rl_orbis_write(s, blocked, sizeof blocked));
+    CHECK(rl_orbis_write(s + 16, handler, sizeof handler));
+    CHECK_EQ(H3("sigaction", 10, s + 16, 0), 0);
+    CHECK_EQ(H3("sigaction", 12, s + 16, 0), 0);
+    raw_signal_request(340, 1, s, 0, 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    const uint64_t args[6] = { 0 };
+    CHECK_EQ(raw_vm_call(20, args), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t pid = g_c->r[RL_X64_RAX];
+    raw_signal_request(37, pid, 12, 0, 0);
+    CHECK_EQ(g_handler_hits, 0);
+    raw_signal_request(343, s + 48, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 48), thread_bit | process_bit);
+    CHECK_EQ(rl_orbis_ld64(s + 56), 0);
+    CHECK(rl_orbis_write(s, &process_bit, sizeof process_bit));
+    raw_signal_request(340, 2, s, 0, 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 12);
+    raw_signal_request(343, s + 48, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 48), thread_bit);
+    raw_signal_request(37, pid + 1, 12, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(37, pid, 129, 0, RL_ORBIS_EINVAL);
+}
+
+TEST(orbis_ps4_raw_process_sigpending_contract) { raw_process_sigpending_contract(false); }
+TEST(orbis_ps5_raw_process_sigpending_contract) { raw_process_sigpending_contract(true); }
+
 TEST(orbis_raise_uses_the_low_signed_signal_word)
 {
     g_c = boot(NULL);

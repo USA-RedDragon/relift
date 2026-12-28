@@ -191,6 +191,7 @@ const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result);
 const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result);
 /** @brief Returns the mask of signals pending for the caller (raw trap). */
 int64_t rl_orbis_sys_sigpending(rl_orbis_call *k);
+const char *rl_orbis_process_signal(rl_orbis_call *k, unsigned sig);
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
 bool rl_orbis_guest_thread_live(uint64_t id);
 int64_t rl_orbis_sys_thr_set_name(const rl_orbis_call *k);

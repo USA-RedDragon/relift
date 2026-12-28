@@ -137,6 +137,21 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     default: break;
     }
     switch (nr) {
+    case 37: {
+        const uint32_t sig = (uint32_t)k->a[1];
+        if (sig > 128) {
+            *result = -RL_ORBIS_EINVAL;
+            return NULL;
+        }
+        if ((int32_t)a <= 0)
+            return "kill: process-group selectors are not modeled";
+        if (a != PROC_PID) {
+            *result = -RL_ORBIS_ESRCH;
+            return NULL;
+        }
+        *result = 0;
+        return sig ? rl_orbis_process_signal(k, sig) : NULL;
+    }
     case 202: return sysctl_query(k, result);
     case 481:
         if (a != PROC_PID && (a != UINT32_MAX || k->a[1] == UINT64_MAX)) {
