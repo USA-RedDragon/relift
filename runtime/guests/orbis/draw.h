@@ -9,6 +9,9 @@
 
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 
+/** @brief Private transfer selector, distinct from RDNA swizzle modes. */
+enum { RL_ORBIS_CI_DEPTH_1D = 0x105 };
+
 typedef struct rl_orbis_texture {
     rl_orbis_attachment image;
     bool combined, linear, volume;

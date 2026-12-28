@@ -14,6 +14,7 @@ enum Scene {
     Indexed,
     Fetch,
     Texture,
+    Depth,
 }
 
 fn image(scene: Scene) -> Vec<u8> {
@@ -33,6 +34,16 @@ fn image(scene: Scene) -> Vec<u8> {
     }
     data[40..64].fill(0xa5);
     data[64..72].copy_from_slice(&u64::from(pixels).to_le_bytes());
+    let depth = pixels + HEIGHT * PITCH * 4;
+    if scene == Scene::Depth {
+        let start = data.len();
+        data.resize(start + (HEIGHT * PITCH * 4) as usize, 0);
+        let (tiles, remainder) = data[start..].as_chunks_mut::<4>();
+        assert!(remainder.is_empty());
+        tiles.fill(0.5f32.to_le_bytes());
+        let blocked = start + ((PITCH / 8 + 2) * 256 + 27 * 4) as usize;
+        data[blocked..blocked + 4].fill(0);
+    }
     let slots = 0x4000 + data.len() as u32;
     let call = |code: &mut Vec<u8>, index: u32| {
         code.extend([0xff, 0x15]);
@@ -189,6 +200,34 @@ fn image(scene: Scene) -> Vec<u8> {
                 0,
             ]);
         }
+        if scene == Scene::Depth {
+            words(
+                0x700,
+                &[0x7e0202f2, 0x7e040280, 0xf800180f, 0x01020102, 0xbf810000],
+            );
+            packets.extend([
+                0xc0096900,
+                0x0f,
+                2 << 4,
+                (5 << 20) | 3,
+                0,
+                depth >> 8,
+                0,
+                depth >> 8,
+                0,
+                (PITCH / 8 - 1) | ((HEIGHT / 8 - 1) << 11),
+                PITCH * HEIGHT / 64 - 1,
+                0xc0016900,
+                0x200,
+                0x16,
+                0xc0012d00,
+                3,
+                2,
+                0xc0017600,
+                8,
+                (attributes + 0x700) >> 8,
+            ]);
+        }
         if scene == Scene::Indexed {
             words(0x108, &[0x7d040084]);
             words(0x110, &[0x7d040085]);
@@ -289,6 +328,11 @@ fn ps4_gnm_texture() {
     show(Scene::Texture);
 }
 
+#[test]
+fn ps4_gnm_depth() {
+    show(Scene::Depth);
+}
+
 fn show(scene: Scene) {
     let triangle = scene != Scene::Clear;
     let root = tiny::scratch(match scene {
@@ -297,6 +341,7 @@ fn show(scene: Scene) {
         Scene::Indexed => "ps4-indexed",
         Scene::Fetch => "ps4-fetch",
         Scene::Texture => "ps4-texture",
+        Scene::Depth => "ps4-depth",
     });
     let project = root.join("game");
     let capture = root.join("capture");
@@ -356,6 +401,7 @@ fn show(scene: Scene) {
             let red =
                 !triangle || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
             let expected = match (red, scene) {
+                (_, Scene::Depth) if (x, y) == (21, 11) => [0, 0, 0],
                 (false, _) => [0, 0, 0],
                 (true, Scene::Texture) => [0, 255, 0],
                 (true, _) => [255, 0, 0],

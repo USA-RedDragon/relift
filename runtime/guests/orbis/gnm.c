@@ -68,6 +68,31 @@ static bool texture_2d(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_t
     return true;
 }
 
+/** @brief Mesa gfx7.json DB_DEPTH_* and DB_Z_*; AMD ciaddrlib.cpp
+ * assigns depth sample order, 1D thin to tile index 5.
+ */
+static bool depth_target(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
+{
+    uint32_t ctrl = rl_orbis_pm4_reg(p, 0xa200);
+    if (!ctrl)
+        return true;
+    uint32_t size = rl_orbis_pm4_reg(p, 0xa016), pitch = ((size & 2047) + 1) * 8;
+    const rl_orbis_attachment *color = &d->color[0].image;
+    uint32_t base = rl_orbis_pm4_reg(p, 0xa012);
+    if (ctrl != 0x16 || rl_orbis_pm4_reg(p, 0xa00f) != 0x20 || rl_orbis_pm4_reg(p, 0xa010) != 0x500003)
+        return rl_orbis_pm4_fail(p, k, "CI requires single-sample 1D D32 LESS with depth writes");
+    if (!base || base != rl_orbis_pm4_reg(p, 0xa014) || pitch < color->width ||
+        (size >> 11) != color->height / 8 - 1 || rl_orbis_pm4_reg(p, 0xa017) != pitch * color->height / 64 - 1)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI depth base, size or slice");
+    uint64_t address = (uint64_t)base << 8;
+    if (!rl_orbis_guest_accessible(address, pitch * color->height * 4u, RL_VM_R | RL_VM_W))
+        return rl_orbis_pm4_fail(p, k, "unmapped CI depth target");
+    d->depth = (rl_orbis_depth){ .test = true, .write = true, .compare = 1,
+        .image = { .address = address, .width = color->width, .height = color->height, .pitch = pitch * 4,
+                   .bytes_per_pixel = 4, .storage_rows = color->height, .mode = RL_ORBIS_CI_DEPTH_1D } };
+    return true;
+}
+
 static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *input)
 {
     ci_submit *state = user;
@@ -156,6 +181,10 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     d.color[0] = (rl_orbis_color){ .write_mask = 15, .srgb = true, .swap_rb = true,
         .image = { .address = addr, .width = width, .height = height, .pitch = pitch * 4,
                    .bytes_per_pixel = 4, .storage_rows = height } };
+    if (!depth_target(p, k, &d))
+        return false;
+    if (d.depth.test && (pair.texture || pair.raw_bytes || d.index_stride))
+        return rl_orbis_pm4_fail(p, k, "unsupported CI depth draw with additional resources");
     return rl_orbis_draw_linear_ci(&pair, p, k, &d);
 }
 
@@ -169,12 +198,14 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     for (unsigned i = 1; i < k->count; ++i) {
         unsigned reg = first + i - 1;
         switch (reg) {
+        case 0xa00f: case 0xa010: case 0xa012: case 0xa014: case 0xa016: case 0xa017: case 0xa200:
         case 0x2c0a: case 0x2c0b: case 0x2c0c: case 0x2c0d: case 0x2c0e: case 0x2c0f: case 0x2c10:
         case 0x2c4b: case 0x2c4c: case 0x2c4d: case 0x2c4e: case 0x2c4f: case 0x2c50: case 0x2c51:
         case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00d: case 0xa08e: case 0xa08f:
         case 0xa10f: case 0xa110: case 0xa111: case 0xa112: case 0xa113: case 0xa1c3: case 0xa1c5:
         case 0xa202: case 0xa204: case 0xa206: case 0xa318: case 0xa319: case 0xa31a: case 0xa31c:
             continue;
+        case 0xa011: case 0xa013: case 0xa015:
         case 0x2c11: case 0x2c12: case 0x2c13: case 0x2c14: case 0x2c15: case 0x2c16: case 0x2c17:
         case 0x2c09: case 0x2c49: case 0xa00c: case 0xa114:
         case 0xa31b: case 0xa31d:

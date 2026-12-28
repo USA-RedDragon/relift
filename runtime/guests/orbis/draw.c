@@ -828,7 +828,19 @@ static bool transfer(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_
         for (uint32_t x = 0; x < a->width;) {
             uint64_t offset = (uint64_t)y * a->pitch + x * bpp;
             uint32_t n = a->width - x;
-            if (a->mode) {
+            if (a->mode == RL_ORBIS_CI_DEPTH_1D) {
+                /** @brief AMD AddrLib addrlib1.cpp, ADDR_DEPTH_SAMPLE_ORDER:
+                 * each 8x8 tile interleaves x0 y0 x1 y1 x2 y2, low bit first.
+                 */
+                if (bpp != 4 || origin_x || origin_y || (a->pitch & 31))
+                    return false;
+                uint32_t tile = (y >> 3) * (a->pitch >> 5) + (x >> 3);
+                uint32_t pixel = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
+                                 ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
+                offset = (uint64_t)tile * 256 + pixel * 4;
+                if (n > 2)
+                    n = 2;
+            } else if (a->mode) {
                 if (!rl_orbis_gfx10_offset(a->mode, bpp, a->pitch / bpp, x + origin_x, y + origin_y, a->pipe_bank_xor, &offset))
                     return false;
                 uint32_t run = bpp >= 8 ? 16 / bpp : a->mode == RL_ORBIS_64KB_Z_X ? 2 : 4;
