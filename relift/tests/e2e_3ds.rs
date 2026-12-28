@@ -229,7 +229,7 @@ fn launch_model_fixture(
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("project directory");
     let path = root.join(format!("sample.{extension}"));
-    std::fs::write(&path, image).expect("fixture image");
+    relift_cache::write_if_changed(&path, image).expect("fixture image");
     let cache = root.join("cache");
     let out = tiny::relift(
         &project,
@@ -249,11 +249,8 @@ fn launch_model_fixture(
         let manifest = project.join("relift.toml");
         let old = std::fs::read_to_string(&manifest).expect("project manifest");
         assert!(old.contains("[game]\n"));
-        std::fs::write(
-            &manifest,
-            old.replacen("[game]\n", &format!("[game]\nmodel = {model:?}\n"), 1),
-        )
-        .expect("model selection");
+        let selected = old.replacen("[game]\n", &format!("[game]\nmodel = {model:?}\n"), 1);
+        relift_cache::write_if_changed(&manifest, selected.as_bytes()).expect("model selection");
     }
     (project, cache)
 }
@@ -555,8 +552,11 @@ fn old_memory_accounting_and_linear_addresses_are_consistent() {
     assert_eq!(out.stdout.len(), 24 * 4, "{err}");
     let words: Vec<_> = out
         .stdout
-        .chunks_exact(4)
-        .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_le_bytes)
         .collect();
     assert_eq!(words[0], 0, "Old APPMEMTYPE");
     assert_eq!(words[1], 0x0400_0000, "Old APPMEMALLOC");
