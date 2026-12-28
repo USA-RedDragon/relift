@@ -207,9 +207,17 @@ static int command(ctr_call *k)
     switch (id) {
     case 2: shutdown_port(); return ctr_reply(k, CTR_OK, 1);
     case 3: return send_data(k);
-    case 4: ir.deadline = 0; return ctr_reply(k, CTR_OK, 1);
+    case 4:
+        if (ir.rx)
+            return ctr_unsupported(k, "waiting for send while receiving");
+        ir.deadline = 0;
+        return ctr_reply(k, CTR_OK, 1);
     case 5: return receive_data(k);
-    case 6: cancel_receive(); break;
+    case 6:
+        if (ir.deadline)
+            return ctr_unsupported(k, "waiting for receive while sending");
+        cancel_receive();
+        break;
     case 7:
         if (!ir.rx)
             return ctr_reply(k, 0xc8810fef, 1);

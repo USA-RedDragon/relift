@@ -221,3 +221,28 @@ TEST(irrst_buttons_do_not_appear_in_the_ordinary_pad)
         CHECK_EQ(ctr_handle_close(out[i]), CTR_OK);
     CHECK_EQ(ctr_handle_close(h), CTR_OK);
 }
+
+static void opposite_wait(bool sending)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "ir:u");
+    CHECK(h);
+    call(c, h, (uint32_t[]){0x10000});
+    if (sending) {
+        call(c, h, (uint32_t[]){0x30042, 2048, 0x800a, BUF});
+    } else {
+        uint32_t handle;
+        CHECK_EQ(ctr_memblock_create(0, CTR_PAGE, 3, 3, &handle), CTR_OK);
+        call(c, h, (uint32_t[]){0x500c2, CTR_PAGE, 24, 0, 0, handle});
+    }
+    ctr_write32(ctr_cmdbuf(ctr_self(c)), sending ? 0x60000 : 0x40000);
+    c->r[0] = h;
+    CHECK_EQ(svc(c, 0x32), RL_PENDING);
+    CHECK(ctr_p.exiting);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+}
+
+TEST(iru_receive_wait_during_send_stops_by_name) { opposite_wait(true); }
+TEST(iru_send_wait_during_receive_stops_by_name) { opposite_wait(false); }
