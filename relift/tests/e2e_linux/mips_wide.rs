@@ -134,6 +134,9 @@ wide_fixture!(
 );
 wide_fixture!(seek_syscalls, "mips_wide_seek.S", b"le", 41, Some(b"file"));
 wide_fixture!(vectors, "mips_vectors.S", b"cdab", 42, Some(b"abcd"));
+wide_fixture!(file_pos, "mips_pos.S", b"Y", 51, Some(b"file"));
+wide_fixture!(file_dir, "mips_dir.S", b"Y", 52, Some(b"file"));
+wide_fixture!(file_vm, "mips_vm.S", b"Y", 53, Some(b"file"));
 wide_fixture!(file_fcntl, "mips_fcntl.S", b"J", 44, Some(b"file"));
 wide_fixture!(file_stat, "mips_stat.S", b"K", 45, Some(b"file"));
 wide_fixture!(file_clock, "mips_clock.S", b"L", 46, Some(b"file"));

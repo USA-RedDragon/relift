@@ -1,0 +1,198 @@
+.set noreorder
+.set noat
+#if ABI_BITS == 64
+#define PTR dla
+#define ADD daddiu
+.equ SYS_open, 5002
+.equ SYS_close, 5003
+.equ SYS_pread64, 5016
+.equ SYS_pwrite64, 5017
+.equ SYS_preadv, 5289
+.equ SYS_pwritev, 5290
+.equ SYS_ftruncate, 5075
+.equ SYS_truncate, 5074
+.equ SYS_fsync, 5072
+.equ SYS_fdatasync, 5073
+.equ SYS_flock, 5071
+.equ SYS_dup, 5031
+.equ SYS_dup2, 5032
+.equ SYS_dup3, 5286
+.equ SYS_unlink, 5085
+#elif ABI_BITS == 32
+#define PTR la
+#define ADD daddiu
+.equ SYS_open, 6002
+.equ SYS_close, 6003
+.equ SYS_pread64, 6016
+.equ SYS_pwrite64, 6017
+.equ SYS_preadv, 6293
+.equ SYS_pwritev, 6294
+.equ SYS_ftruncate, 6075
+.equ SYS_truncate, 6074
+.equ SYS_fsync, 6072
+.equ SYS_fdatasync, 6073
+.equ SYS_flock, 6071
+.equ SYS_dup, 6031
+.equ SYS_dup2, 6032
+.equ SYS_dup3, 6290
+.equ SYS_unlink, 6085
+#else
+#define PTR la
+#define ADD addiu
+#define WRITE_NR 4004
+.equ SYS_open, 4005
+.equ SYS_close, 4006
+.equ SYS_pread64, 4200
+.equ SYS_pwrite64, 4201
+.equ SYS_preadv, 4330
+.equ SYS_pwritev, 4331
+.equ SYS_ftruncate, 4093
+.equ SYS_ftruncate64, 4212
+.equ SYS_truncate, 4092
+.equ SYS_truncate64, 4211
+.equ SYS_fsync, 4118
+.equ SYS_fdatasync, 4152
+.equ SYS_flock, 4143
+.equ SYS_dup, 4041
+.equ SYS_dup2, 4063
+.equ SYS_dup3, 4327
+.equ SYS_unlink, 4010
+#endif
+.macro call nr
+    addiu $2, $zero, \nr
+    syscall
+    bne $7, $zero, fail
+    nop
+.endm
+.macro check reg, val
+    addiu $12, $zero, \val
+    bne \reg, $12, fail
+    nop
+.endm
+.text
+.globl _start
+.type _start, @function
+_start:
+    ADD $sp, $sp, -2048
+    PTR $4, file
+    addiu $5, $zero, 0x302
+    addiu $6, $zero, 384
+    call SYS_open
+    move $16, $2
+    addiu $9, $zero, 86
+    sb $9, 80($sp)
+.macro scalar nr, addr
+    move $4, $16
+    ADD $5, $sp, \addr
+    addiu $6, $zero, 1
+#if ABI_BITS
+    addiu $7, $zero, 3
+#else
+    addiu $7, $zero, 0
+    addiu $9, $zero, 3
+#ifdef __MIPSEB__
+    sw $zero, 16($sp)
+    sw $9, 20($sp)
+#else
+    sw $9, 16($sp)
+    sw $zero, 20($sp)
+#endif
+#endif
+    call \nr
+    check $2, 1
+.endm
+    scalar SYS_pwrite64, 80
+    scalar SYS_pread64, 81
+    lbu $8, 81($sp)
+    check $8, 86
+.macro vec nr, addr
+    ADD $8, $sp, \addr
+    addiu $9, $zero, 1
+#if ABI_BITS == 64
+    sd $8, 96($sp)
+    sd $9, 104($sp)
+#else
+    sw $8, 96($sp)
+    sw $9, 100($sp)
+#endif
+    move $4, $16
+    ADD $5, $sp, 96
+    addiu $6, $zero, 1
+    addiu $7, $zero, 2
+    move $8, $zero
+    sw $zero, 16($sp)
+    call \nr
+    check $2, 1
+.endm
+    vec SYS_pwritev, 80
+    vec SYS_preadv, 82
+    lbu $8, 82($sp)
+    check $8, 86
+    move $4, $16
+    call SYS_dup
+    move $4, $2
+    call SYS_close
+    move $4, $16
+    addiu $5, $zero, 33
+    call SYS_dup2
+    check $2, 33
+    move $4, $16
+    addiu $5, $zero, 34
+    lui $6, 8
+    call SYS_dup3
+    check $2, 34
+    move $4, $16
+    addiu $5, $zero, 2
+    call SYS_flock
+    move $4, $16
+    addiu $5, $zero, 8
+    call SYS_flock
+    move $4, $16
+    addiu $5, $zero, 3
+    call SYS_ftruncate
+    PTR $4, file
+    addiu $5, $zero, 2
+    call SYS_truncate
+#if !ABI_BITS
+    move $4, $16
+#ifdef __MIPSEB__
+    move $6, $zero
+    addiu $7, $zero, 3
+#else
+    addiu $6, $zero, 3
+    move $7, $zero
+#endif
+    call SYS_ftruncate64
+    PTR $4, file
+#ifdef __MIPSEB__
+    move $6, $zero
+    addiu $7, $zero, 2
+#else
+    addiu $6, $zero, 2
+    move $7, $zero
+#endif
+    call SYS_truncate64
+#endif
+    move $4, $16
+    call SYS_fdatasync
+    move $4, $16
+    call SYS_fsync
+    move $4, $16
+    call SYS_close
+    PTR $4, file
+    call SYS_unlink
+    addiu $4, $zero, 1
+    ADD $5, $sp, 64
+    addiu $6, $zero, 1
+    addiu $8, $zero, 89
+    sb $8, 64($sp)
+    call WRITE_NR
+    addiu $4, $zero, 51
+    call EXIT_NR
+fail:
+    addiu $4, $zero, 99
+    addiu $2, $zero, EXIT_NR
+    syscall
+.size _start, .-_start
+.section .rodata
+file: .asciz "positioned"

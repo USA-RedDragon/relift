@@ -519,6 +519,78 @@ mod file_ioctl {
     }
 }
 
+mod file_pos {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_pos.S"),
+            b"Y",
+            51,
+            None,
+            Some(b"file"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
+mod file_dir {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_dir.S"),
+            b"Y",
+            52,
+            None,
+            Some(b"file"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
+mod file_vm {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_vm.S"),
+            b"Y",
+            53,
+            None,
+            Some(b"file"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
 mod file_fcntl {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(
