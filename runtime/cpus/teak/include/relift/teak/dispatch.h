@@ -48,10 +48,22 @@ struct rl_teak_cpu {
     rl_teak_timer timers[2];
     rl_teak_apbp apbp;
     rl_teak_btdmp btdmp[2], receive[2];
-    uint16_t page[3], config[2], mode, mmio;
+    uint16_t page[3], config[3], mode, mmio;
+    uint16_t waits[6], download, observe, pins;
+    bool extended_miu;
     bool configured, relocated;
     const char *stop;
 };
+
+static inline void rl_teak_miu_reset(rl_teak_cpu *c)
+{
+    c->configured = c->extended_miu = true;
+    c->config[0] = c->config[1] = c->config[2] = 0x1e20;
+    c->waits[0] = 0xffff;
+    c->waits[1] = 0xfff;
+    c->mode = 0x14;
+    c->download = 4;
+}
 
 static inline bool rl_teak_send(rl_teak_cpu *c, unsigned slot, uint16_t value)
 {
@@ -150,31 +162,55 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
         unsigned i = (offset - 0x280) >> 7;
         return rl_teak_btdmp_port(&c->btdmp[i], &c->receive[i], offset & 127, write, value);
     }
+    if (c->extended_miu && offset >= 0x100 && offset <= 0x10a) {
+        uint16_t *reg = &c->waits[(offset - 0x100) / 2];
+        if (write) *reg = offset == 0x102 ? *value & 0xfff : *value;
+        else *value = *reg;
+        return true;
+    }
+    if (c->extended_miu && (offset == 0x10c || (offset >= 0x124 && offset <= 0x13e))) {
+        if (write) return false;
+        *value = c->mode;
+        return true;
+    }
+    if (c->extended_miu && (offset == 0x120 || offset == 0x122 || offset == 0x11c)) {
+        uint16_t *reg = offset == 0x120 ? &c->observe : offset == 0x122 ? &c->pins : &c->download;
+        if (write && offset == 0x11c && (*value & 0x41)) return false;
+        if (write) *reg = *value & (offset == 0x120 ? 15 : offset == 0x122 ? 127 : 0x3c);
+        else *value = *reg;
+        return true;
+    }
     if (offset >= 0x10e && offset <= 0x112) {
         uint16_t *p = &c->page[(offset - 0x10e) >> 1];
-        if (write) *p = *value;
+        if (write) *p = c->extended_miu && offset == 0x110 ? *value & 255 : *value;
         else *value = *p;
         return true;
     }
-    if (offset == 0x114 || offset == 0x116) {
+    if (offset == 0x114 || offset == 0x116 || (c->extended_miu && offset == 0x118)) {
         if (!c->configured) {
             c->config[0] = c->config[1] = 0x1e20;
             c->configured = true;
         }
         uint16_t *p = &c->config[(offset - 0x114) >> 1];
-        if (write) *p = *value & 0x3f3f;
+        if (write && c->extended_miu) {
+            unsigned y = (*value >> 8) & 127;
+            *p = (uint16_t)((*value & 63) | ((y == 0 ? 1 : y > 64 ? 64 : y) << 8));
+        } else if (write) *p = *value & 0x3f3f;
         else *value = *p;
         return true;
     }
     if (offset == 0x11a) {
-        if (write && (*value & ~0x40u)) return false;
-        if (write) c->mode = *value;
+        if (write && c->extended_miu) {
+            if (*value & 1) return false;
+            c->mode = (*value & 0x78) | 4;
+        } else if (write && (*value & ~0x40u)) return false;
+        else if (write) c->mode = *value;
         else *value = c->mode;
         return true;
     }
     if (offset == 0x11e) {
         if (write) {
-            c->mmio = *value;
+            c->mmio = c->extended_miu ? *value & 0xfc00 : *value;
             c->relocated = true;
         } else *value = c->relocated ? c->mmio : 0x8000;
         return true;
@@ -191,7 +227,7 @@ static inline uint16_t rl_teak_data_access(rl_teak_cpu *c, uint16_t address, boo
         return value;
     }
     unsigned split = (c->configured ? c->config[0] & 63u : 32u) * 0x400;
-    unsigned page = c->page[c->mode ? address > split : 2];
+    unsigned page = c->page[(c->mode & 0x40) ? address > split : 2];
     size_t index = (size_t)page * 0x10000 + address;
     if (page < 2 && c->dma.memory) {
         if (!c->dma.memory(c->dma.opaque, false, write, (uint32_t)index, &value)) c->stop = "teak.data.range";

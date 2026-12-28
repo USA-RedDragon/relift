@@ -314,6 +314,13 @@ mod tests {
                 receive.extend_from_slice(&word.to_le_bytes());
             }
             spec.files.push(("receive.tlf".into(), receive));
+            let mut miu = bytes[..20].to_vec();
+            for word in [
+                0x0400u16, 0x6d00, 0x0481, 0x7d18, 0x6d18, 0x0400, 0x7d07, 0x57f0,
+            ] {
+                miu.extend_from_slice(&word.to_le_bytes());
+            }
+            spec.files.push(("miu.tlf".into(), miu));
         }
         spec.arm9.entry = spec.arm9.ram;
         spec.arm7.entry = spec.arm7.ram;
@@ -361,7 +368,8 @@ mod tests {
         }
         assert_eq!(dir.join("teak_2/table.c").exists(), case == "dma");
         assert_eq!(dir.join("teak_3/table.c").exists(), case == "dma");
-        assert!(!dir.join("teak_4").exists());
+        assert_eq!(dir.join("teak_4/table.c").exists(), case == "dma");
+        assert!(!dir.join("teak_5").exists());
         if matches!(case, "mixed" | "embedded") {
             let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();
             assert!(table.contains("rl_nds_teak_1_pc_7"));

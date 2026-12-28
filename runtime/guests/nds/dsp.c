@@ -22,6 +22,7 @@ void nds_dsp_reset(rl_nds *m)
     p->event = (rl_event){.fire = transfer, .opaque = m};
     rl_teak_icu_reset_sampled(&p->cpu.icu);
     rl_teak_timers_divided(p->cpu.timers);
+    rl_teak_miu_reset(&p->cpu);
     p->cpu.host_status = host_status;
     p->cpu.apbp.to_host.replace_semaphore = true;
     p->cpu.apbp.to_dsp.replace_semaphore = true;
@@ -234,7 +235,7 @@ static uint16_t host_status(void *opaque)
 }
 
 /**
- * coverage: nds/dsi dsp.mmio.hpi dsp.mmio.timer dsp.mmio.ahbm dsp.mmio.dma dsp.mmio.icu dsp.rep dsp.sem
+ * coverage: nds/dsi dsp.mmio.hpi dsp.mmio.timer dsp.mmio.miu dsp.mmio.ahbm dsp.mmio.dma dsp.mmio.icu dsp.rep dsp.sem
  */
 static uint16_t apbp(rl_nds *m, unsigned a, bool write, uint16_t value, uint64_t now)
 {
@@ -379,6 +380,7 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
             p->image = NULL;
             p->cpu = (rl_teak_cpu){.apbp = p->cpu.apbp, .host_status = host_status,
                                    .dma = {.opaque = m, .memory = memory, .bus = external}};
+            rl_teak_miu_reset(&p->cpu);
             rl_teak_timers_divided(p->cpu.timers);
             p->cpu.dma.channel_status = true;
             p->cpu.dma.enable = 1;

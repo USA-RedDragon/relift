@@ -9,6 +9,8 @@ out=$(mktemp -d "$CARGO_TARGET_DIR/teak-diff.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests/icu.c -o "$out/icu"
 "$out/icu"
+clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests/miu.c -o "$out/miu"
+"$out/miu"
 clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests/timer.c -o "$out/timer"
 "$out/timer"
 clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests/dma.c -o "$out/dma"

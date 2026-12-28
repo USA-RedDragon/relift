@@ -109,6 +109,12 @@ TEST(teak_receive_fifo_status_after_flush)
     run_port(code, sizeof code / sizeof code[0], 4, 0x8280, 0x020d, 24, 16);
 }
 
+TEST(teak_miu_page_size_masks)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0481, 0x7d18, 0x6d18, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 0xffff, 0x8100, 0xffff, 255, 63);
+}
+
 TEST(teak_timer_divided_reload)
 {
     const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d20, 0, 0x6d28, 0x0400, 0x7d07, 0x57f0};
