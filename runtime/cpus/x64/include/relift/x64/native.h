@@ -22,6 +22,7 @@ typedef enum { RL_X64_IMAGE_FAULT, RL_X64_IMAGE_FETCH, RL_X64_IMAGE_SYSCALL, RL_
 typedef struct {
     rl_x64_image_event event;
     int signal_number, signal_code;
+    uint64_t vector, error;
     bool (*watch)(void (*wake)(void *), void *arg);
     uint64_t address;
 } rl_x64_image_stop;

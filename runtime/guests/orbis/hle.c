@@ -975,6 +975,10 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
     if (entered)
         rl_stop("native-x64-unavailable", "need FSGSBASE, AVX state, signal delivery and Syscall User Dispatch");
     atomic_fetch_add_explicit(&crossings, 1, memory_order_relaxed);
+    rl_orbis_thread *self = rl_orbis_self();
+    if (self && self->signal_depth &&
+        (c->r[RL_X64_RSP] >= self->handler_top || c->r[RL_X64_RSP] < self->handler_bottom))
+        rl_stop("orbis-signal-escape", "left the guest signal stack without sigreturn");
     if (stop.event == RL_X64_IMAGE_INTERRUPT) {
         rl_orbis_signals_deliver(c);
         return rl_orbis_pending(c) ? RL_PENDING : c->pc;
@@ -1005,9 +1009,18 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
         if (stop.address - d->addr < d->size)
             rl_stop("orbis-data", "%s", d->message);
     }
-    unsigned sig = stop.signal_number == 7 ? 10u : (unsigned)stop.signal_number;
-    if ((sig == 11 || sig == 10 || sig == 4 || sig == 5 || sig == 8) &&
-        rl_orbis_signal_fault(c, sig, stop.signal_code, stop.address))
+    rl_orbis_fault fault = {0};
+    if (stop.vector == 0 && stop.signal_number == 8)
+        fault = (rl_orbis_fault){8, 2, 18, c->pc, 0};
+    else if (stop.vector == 13 && stop.signal_number == 11)
+        fault = (rl_orbis_fault){10, 3, 9, c->pc, stop.error};
+    else if (stop.vector == 14 && stop.signal_number == 11 && (stop.signal_code == 1 || stop.signal_code == 2))
+        fault = (rl_orbis_fault){11, (unsigned)stop.signal_code, 12, stop.address, stop.error};
+    else if (stop.vector == 6 && stop.signal_number == 4)
+        fault = (rl_orbis_fault){4, 5, 1, c->pc, 0};
+    else if (stop.vector == 3 && stop.signal_number == 5)
+        fault = (rl_orbis_fault){5, 1, 3, c->pc, 0};
+    if (fault.sig && rl_orbis_signal_fault(c, &fault))
         return rl_orbis_pending(c) ? RL_PENDING : c->pc;
     rl_stop("orbis-native-fault", "guest signal %d at pc %#" PRIx64, stop.signal_number, c->pc);
 }

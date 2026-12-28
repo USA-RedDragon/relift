@@ -28,6 +28,7 @@ typedef struct sig_entry {
 static sig_entry g_sig[NSIG_GUEST + 1];
 static uint32_t g_process_pending[4];
 static uint32_t g_timer_pending;
+static rl_orbis_thread *g_image_watchers;
 enum { TIMER_ALARM_SIGNAL = 14 };
 static rl_mutex g_sig_lock = RL_MUTEX_INIT;
 static rl_cond g_sig_ready = RL_COND_INIT;
@@ -150,6 +151,10 @@ void rl_orbis_timer_alarm(unsigned id)
     rl_mutex_lock(&g_sig_lock);
     if (!sig_ignored(g_sig[TIMER_ALARM_SIGNAL], TIMER_ALARM_SIGNAL)) {
         g_timer_pending |= UINT32_C(1) << id;
+        for (rl_orbis_thread *t = g_image_watchers; t; t = t->image_next) {
+            if (!has_bit(t->mask, TIMER_ALARM_SIGNAL))
+                t->signal_wake(t->signal_wake_arg);
+        }
         rl_cond_broadcast(&g_sig_ready);
     }
     rl_mutex_unlock(&g_sig_lock);
@@ -312,7 +317,7 @@ int64_t rl_orbis_sys_sigaltstack(rl_orbis_call *k)
     return 0;
 }
 
-static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e, int code, uint64_t address)
+static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e, const rl_orbis_fault *fault)
 {
     if (sig_ignored(e, sig))
         return;
@@ -323,9 +328,12 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     }
     signal_context u = {0};
     save_context(&u, c, t);
-    u.address = address;
-    if (code && sig == 11)
-        u.trap = 12;
+    if (fault) {
+        u.trap = fault->trap;
+        u.error = fault->error;
+        if (u.trap == 12)
+            u.address = fault->address;
+    }
     uint32_t saved[4];
     memcpy(saved, t->mask, sizeof saved);
     for (int i = 0; i < 4; i++)
@@ -335,9 +343,12 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     uint64_t info = 0, uc = 0, top = u.rsp;
     if ((e.flags & FB_SA_ONSTACK) && t->alt_size && !u.onstack)
         top = t->alt_sp + t->alt_size;
-    if (code || (e.flags & FB_SA_SIGINFO)) {
-        uint32_t si[20] = { sig, 0, code ? (uint32_t)code : 0x10001u, 0 };
-        memcpy(si + 6, &address, sizeof address);
+    if (fault || (e.flags & FB_SA_SIGINFO)) {
+        uint32_t si[20] = { sig, 0, fault ? fault->code : 0x10001u, 0 };
+        if (fault) {
+            memcpy(si + 6, &fault->address, sizeof fault->address);
+            si[10] = fault->trap;
+        }
         uc = (top - 128 - sizeof u) & ~UINT64_C(15);
         info = uc - sizeof si;
         if (top < 128 + sizeof u + sizeof si + 16 || !rl_orbis_guest_accessible(info, sizeof si + sizeof u, RL_VM_W) ||
@@ -349,12 +360,16 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     memcpy(&saved_cpu, c, offsetof(rl_ctx, pend));
     c->r[RL_X64_RSP] = top;
     c->df = 0;
-    uint64_t outer = t->signal_context;
+    uint64_t outer = t->signal_context, outer_top = t->handler_top, outer_bottom = t->handler_bottom;
+    t->handler_top = top;
+    t->handler_bottom = top - t->alt_sp <= t->alt_size && t->alt_size ? t->alt_sp : 0;
     t->signal_context = uc;
     t->signal_depth++;
     (void)rl_orbis_call_guest(c, e.handler, sig, info, uc);
     t->signal_depth--;
     t->signal_context = outer;
+    t->handler_top = outer_top;
+    t->handler_bottom = outer_bottom;
     if (!rl_orbis_pending(c)) {
         memcpy(c, &saved_cpu, offsetof(rl_ctx, pend));
         if (uc)
@@ -363,8 +378,10 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     memcpy(t->mask, saved, sizeof saved);
 }
 
-bool rl_orbis_signal_fault(rl_ctx *c, unsigned sig, int code, uint64_t address)
+bool rl_orbis_signal_fault(rl_ctx *c, const rl_orbis_fault *fault)
 {
+    unsigned sig = fault->sig;
+    uint64_t address = fault->address;
     rl_orbis_thread *t = rl_orbis_self();
     if (!t || !sig_valid((int)sig))
         return false;
@@ -383,7 +400,7 @@ bool rl_orbis_signal_fault(rl_ctx *c, unsigned sig, int code, uint64_t address)
     if (t->retry_pc == c->pc && t->retry_address == address && t->retry_signal == sig)
         rl_orbis_stop("orbis-signal-unrepaired", "guest signal %u recurred after sigreturn", sig);
     uint64_t pc = c->pc;
-    deliver_one(c, t, sig, e, code, address);
+    deliver_one(c, t, sig, e, fault);
     t->retry_pc = pc;
     t->retry_address = address;
     t->retry_signal = c->pc == pc ? sig : 0;
@@ -430,8 +447,18 @@ bool rl_orbis_signal_image_watch(void (*wake)(void *), void *arg)
     t->signal_wake_arg = arg;
     bool ready = false;
     if (wake) {
+        t->image_next = g_image_watchers;
+        g_image_watchers = t;
+        ready = g_timer_pending && !has_bit(t->mask, TIMER_ALARM_SIGNAL);
         for (size_t i = 0; i < 4; i++)
             ready |= ((t->pending[i] | g_process_pending[i]) & ~t->mask[i]) != 0;
+    } else {
+        rl_orbis_thread **link = &g_image_watchers;
+        while (*link && *link != t)
+            link = &(*link)->image_next;
+        if (*link)
+            *link = t->image_next;
+        t->image_next = NULL;
     }
     rl_mutex_unlock(&g_sig_lock);
     return ready;
@@ -479,7 +506,7 @@ void rl_orbis_signal_finish(rl_orbis_call *k)
         sig_entry e = { .handler = k->wait_signal.handler, .flags = k->wait_signal.flags };
         memcpy(e.mask, k->wait_signal.mask, sizeof e.mask);
         k->wait_signal.number = 0;
-        deliver_one(k->c, rl_orbis_self(), sig, e, 0, 0);
+        deliver_one(k->c, rl_orbis_self(), sig, e, NULL);
     }
 }
 

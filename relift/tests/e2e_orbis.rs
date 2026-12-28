@@ -1334,6 +1334,70 @@ mod native_ps5 {
     }
 
     #[test]
+    fn whole_signal_translation() {
+        for (name, sig, fault, code, trap, stop) in [
+            ("divide", 8, 0, 2, 18, None),
+            ("noncanonical", 10, 1, 3, 9, None),
+            ("alarm", 14, 2, 0, 0, None),
+            ("escape", 11, 3, 1, 12, Some("orbis-signal-escape")),
+        ] {
+            let mut text = Vec::new();
+            rip(&mut text, &[0x48, 0x8d, 5], 160);
+            rip(&mut text, &[0x48, 0x89, 5], 0x4000);
+            text.extend([0xbf, sig, 0, 0, 0]);
+            rip(&mut text, &[0x48, 0x8d, 0x35], 0x4000);
+            text.extend([0x31, 0xd2]);
+            rip(&mut text, &[0xff, 0x15], 0x4040);
+            text.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+            match fault {
+                0 => text.extend([0x31, 0xd2, 0x31, 0xc9, 0xf7, 0xf1]),
+                1 => text.extend([0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x8b, 0]),
+                2 => {
+                    rip(&mut text, &[0x48, 0x8d, 0x35], 0x4020);
+                    text.extend([0x31, 0xff, 0x31, 0xd2, 0xb8, 83, 0, 0, 0, 15, 5]);
+                    text.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+                    text.extend([0xb9, 0, 0, 0, 4, 0xf3, 0x90, 0xe2, 0xfc]);
+                }
+                _ => text.extend([0x31, 0xc0, 0x8b, 0]),
+            }
+            text.extend([15, 11]);
+            text.resize(128, 0xcc);
+            text.extend([0xbf, 37, 0, 0, 0]);
+            rip(&mut text, &[0xff, 0x15], 0x4048);
+            text.resize(160, 0xcc);
+            text.extend([0x83, 0xff, sig, 0x74, 2, 15, 11]);
+            if fault < 2 {
+                text.extend([0x83, 0x7e, 8, code, 0x74, 2, 15, 11]);
+                text.extend([0x83, 0xba, 144, 0, 0, 0, trap, 0x74, 2, 15, 11]);
+                text.extend([
+                    0x48, 0x8b, 0x46, 24, 0x48, 0x3b, 0x82, 176, 0, 0, 0, 0x74, 2, 15, 11,
+                ]);
+                for offset in [152, 168] {
+                    text.extend([0x48, 0x83, 0xba, offset, 0, 0, 0, 0, 0x74, 2, 15, 11]);
+                }
+            }
+            if fault == 3 {
+                text.extend([0x48, 0x8b, 0xa2, 200, 0, 0, 0, 0x31, 0xc0, 0x8b, 0]);
+            }
+            rip(&mut text, &[0x48, 0x8d, 5], 128);
+            text.extend([0x48, 0x89, 0x82, 176, 0, 0, 0, 0xc3]);
+            let mut data = [0; 64];
+            data[8] = 0x40;
+            data[56..60].copy_from_slice(&20000_u32.to_le_bytes());
+            let image = synth::build_split(
+                &Spec {
+                    code: text,
+                    imports: vec![kernel(&["sigaction", "_exit"])],
+                    ps5_tags: true,
+                    ..Spec::default()
+                },
+                &data,
+            );
+            check_whole(name, &image, stop);
+        }
+    }
+
+    #[test]
     fn whole_signal_peer() {
         let mut code = Vec::new();
         rip(&mut code, &[0x48, 0x8d, 5], 256);

@@ -183,6 +183,8 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
                 *f->guest = 0;
                 f->stop->signal_number = sig;
                 f->stop->signal_code = info->si_code;
+                f->stop->vector = (uint64_t)g[REG_TRAPNO];
+                f->stop->error = (uint64_t)g[REG_ERR];
                 f->stop->address = (uintptr_t)info->si_addr;
                 f->stop->event = RL_X64_IMAGE_FAULT;
                 if (sig == SIGURG) {
@@ -327,12 +329,12 @@ static void x87_image(rl_ctx *c, uint8_t *v, bool load)
     }
 }
 
-/** @brief Borrow signal facilities only for the native interval, never for a service call. */
 static void wake_image(void *target)
 {
     (void)pthread_kill(*(pthread_t *)target, SIGURG);
 }
 
+/** @brief Borrow signal facilities only for the native interval, never for a service call. */
 static int enter(native_frame *f, unsigned mask)
 {
     _Alignas(64) uint8_t host[832] = {0}, vector[832] = {0};
