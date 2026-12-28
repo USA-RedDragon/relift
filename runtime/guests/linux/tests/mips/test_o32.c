@@ -106,6 +106,51 @@ TEST(mips_o32_write_reports_count_and_positive_errno)
 }
 
 #if defined(__linux__)
+TEST(mips_o32_waitid_zeros_nohang_and_translates_child_signal_status)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    c->r[29] = (c->r[29] - 256) & ~7u;
+    uint32_t info = c->r[29] + 32;
+    rl_st32(mem, c->r[29] + 16, 0);
+    memset(mem + info, 0xa5, 128);
+    int p[2];
+    CHECK_EQ(hio_pipe(p), 0);
+    CHECK_EQ(syscall_o32(c, 4002, 0, 0, 0, 0), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    uint32_t pid = c->r[2];
+    if (!pid) {
+        char token;
+        hio_close(p[1]);
+        while (hio_read(p[0], &token, 1) == -L_EINTR) {
+        }
+        hio_die_by_signal(L_SIGUSR1);
+        _Exit(77);
+    }
+    hio_close(p[0]);
+    CHECK_EQ(syscall_o32(c, 4278, 1, pid, info, 5), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(c->r[2], 0);
+    for (uint32_t i = 0; i < 24; i += 4)
+        CHECK_EQ(word(mem, info + i), 0);
+    CHECK_EQ(word(mem, info + 24), 0xa5a5a5a5u);
+    hio_close(p[1]);
+    CHECK_EQ(syscall_o32(c, 4278, 1, pid, info, 0x01000004), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(word(mem, info), 18);
+    CHECK_EQ(word(mem, info + 4), 2);
+    CHECK_EQ(word(mem, info + 8), 0);
+    CHECK_EQ(word(mem, info + 12), pid);
+    CHECK_EQ(word(mem, info + 20), 16);
+    CHECK_EQ(word(mem, info + 24), 0xa5a5a5a5u);
+    CHECK_EQ(syscall_o32(c, 4114, pid, info, 0, 0), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(c->r[2], pid);
+    CHECK_EQ(word(mem, info), 16);
+}
+
 TEST(mips_o32_tty_reports_control_chars_and_size)
 {
     rl_ctx *c = boot();
