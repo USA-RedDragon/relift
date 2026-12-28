@@ -284,6 +284,8 @@ runtime/guests/ps2/ps2.c	coverage	ps2/registers	0x11000000 0x11004000 0x11008000
 runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header mem.header.tmr mem.header.product mem.header.version
 runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header.region.5 mem.header.region.6 mem.header.region.7
 guests/sms/formats/src/header.rs	coverage	sms/modes	mem.header.size.a mem.header.size.b mem.header.size.c mem.header.size.d mem.header.size.e mem.header.size.f mem.header.size.0 mem.header.size.1 mem.header.size.2
+guests/sms/formats/src/header.rs	coverage	sms/modes	mem.header.region.3 mem.header.region.4 mem.header.reserved mem.header.checksum
+guests/sms/tools/tests/relift_smsrom.rs	coverage-test	sms/modes	mem.header.region.3 mem.header.region.4 mem.header.reserved mem.header.checksum
 guests/sms/tools/tests/relift_smsrom.rs	coverage-test	sms/modes	mem.header.size.a mem.header.size.b mem.header.size.c mem.header.size.d mem.header.size.e mem.header.size.f mem.header.size.0 mem.header.size.1 mem.header.size.2 mem.cmheader.7fe0 mem.cmheader.7fe1 mem.cmheader.7fe2 mem.cmheader.7fe3 mem.cmheader.7fe4 mem.cmheader.7fe5 mem.cmheader.7fe6 mem.cmheader.7fe8
 guests/sms/formats/src/codemasters.rs	coverage	sms/modes	mem.cmheader.7fe0 mem.cmheader.7fe1 mem.cmheader.7fe2 mem.cmheader.7fe3 mem.cmheader.7fe4 mem.cmheader.7fe5 mem.cmheader.7fe6 mem.cmheader.7fe8
 runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm

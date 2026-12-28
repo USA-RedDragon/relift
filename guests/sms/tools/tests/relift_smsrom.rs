@@ -129,6 +129,61 @@ fn lift_keeps_bytes_when_nominal_size_disagrees_with_the_file() {
     }
 }
 
+#[test]
+fn sega_header_reports_raw_reserved_bytes_and_region_from_the_signature() {
+    let d = dir("smsrom-sega-header-reserved");
+    for (region, label, reserved, hex) in [
+        (0x3c, "SMS Japan", [0x00, 0xff], "00 FF"),
+        (0x4c, "SMS Export", [0x20, 0x00], "20 00"),
+        (0x4c, "SMS Export", [0x5a, 0xa5], "5A A5"),
+    ] {
+        let mut rom = vec![0; 0x8000];
+        rom[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+        rom[0x7ff8..0x7ffa].copy_from_slice(&reserved);
+        rom[0x7fff] = region;
+        let f = put(&d, "game.gg", &rom);
+        let out = smsrom(&d, &["info", path(&f), "--json"]);
+        assert!(out.status.success(), "{:?}", out.stderr);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+        assert_eq!(v["system"], "sms");
+        assert_eq!(v["system_source"], "header");
+        assert_eq!(v["header"]["offset"], 0x7ff0);
+        assert_eq!(v["header"]["region_code"], region >> 4);
+        assert_eq!(v["header"]["region"], label);
+        assert_eq!(v["header"]["reserved"], hex);
+        assert_eq!(v["header"]["checksum"]["ok"], true);
+    }
+}
+
+#[test]
+fn sega_header_checksum_wraps_little_endian_and_excludes_header_and_tail() {
+    let d = dir("smsrom-sega-header-checksum");
+    let mut rom = vec![0; 0xc000];
+    rom[..2].copy_from_slice(&[0x18, 0xfe]);
+    rom[0x100..0x305].fill(0xff);
+    rom[0x305] = 0x9a;
+    rom[0x7fef] = 0x5d;
+    rom[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    rom[0x7ff8..0x8000].copy_from_slice(&[0xaa, 0x55, 0x08, 0x05, 0x12, 0x34, 0x56, 0x4c]);
+    for (i, stored, computed, ok) in [
+        (0x8000, 0x0508, 0x0508, true),
+        (0x7ff9, 0x0508, 0x0508, true),
+        (0x7fef, 0x0508, 0x0509, false),
+        (0x7ffa, 0x0509, 0x0508, false),
+    ] {
+        rom[i] += 1;
+        let f = put(&d, "checksum.sms", &rom);
+        let out = smsrom(&d, &["info", path(&f), "--json"]);
+        assert!(out.status.success(), "{:?}", out.stderr);
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+        let c = &v["header"]["checksum"];
+        assert_eq!(c["stored"], stored, "offset {i:#x}");
+        assert_eq!(c["computed"], computed, "offset {i:#x}");
+        assert_eq!(c["ok"], ok, "offset {i:#x}");
+        rom[i] -= 1;
+    }
+}
+
 fn codemasters_fixture() -> Vec<u8> {
     let mut rom = vec![0; 0xc000];
     rom[..2].copy_from_slice(&[0x18, 0xfe]);
