@@ -10,7 +10,7 @@ part=${1:-all}
 target=${CARGO_TARGET_DIR:-target}
 cli=(--relift "$target/debug/relift")
 case "$part" in
-  rustyboi-*)
+  behavior-*|rustyboi-*)
     if [ -n "${GB_CORPUS_RELIFT:-}" ]; then
       test -x "$GB_CORPUS_RELIFT"
       cli=(--relift "$GB_CORPUS_RELIFT" --runtime-dir "$ROOT/runtime")
