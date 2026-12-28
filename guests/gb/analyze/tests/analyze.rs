@@ -704,7 +704,7 @@ fn coverage_counts_distinct_bytes_per_bank() {
 
 #[test]
 fn an_unmodelled_mapper_follows_a_common_bank_write() {
-    let r = Cart::new(0x0B, 0x01)
+    let r = Cart::new(0x99, 0x01)
         .put(
             0,
             0x150,
@@ -715,7 +715,7 @@ fn an_unmodelled_mapper_follows_a_common_bank_write() {
         .put(0, 0x200, &[0xC9])
         .put(2, 0x4000, &[0xC9])
         .analyze();
-    assert_eq!(r.mapper, "mmm01");
+    assert_eq!(r.mapper, "unknown");
     assert!(has(&r, 0, 0x200));
     assert!(r.coverage[&2].bytes > 0, "{:?}", r.coverage);
     assert!(kinds(&r).is_empty(), "{:?}", kinds(&r));
@@ -723,7 +723,7 @@ fn an_unmodelled_mapper_follows_a_common_bank_write() {
 
 #[test]
 fn an_unmodelled_mapper_does_not_guess_bank_two_at_reset() {
-    let r = Cart::new(0x0B, 0x01)
+    let r = Cart::new(0x99, 0x01)
         .put(0, 0x150, &[0xC3, 0x00, 0x40])
         .put(2, 0x4000, &[0xC9])
         .analyze();

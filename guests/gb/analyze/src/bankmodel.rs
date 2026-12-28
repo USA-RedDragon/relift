@@ -104,6 +104,8 @@ impl BankModel {
 
     // coverage: gb/modes map.m161 map.wisdom-tree map.magic-values-for-detection-of-multicarts-in-emul
     // coverage: gb/registers m161:0x0000 wisdomtree:0x0000
+    // coverage: gb/modes map.mmm01
+    // coverage: gb/registers mmm01:0x0000 mmm01:0x2000 mmm01:0x4000 mmm01:0x6000 mmm01:0xA000
     pub(crate) fn shared(mapping: RomMapping) -> Self {
         Self {
             shared: Some(mapping),

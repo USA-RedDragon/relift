@@ -1247,6 +1247,53 @@ def remapped_rom(*, m161, unknown=False):
     return rom
 
 
+def mmm01_banked():
+    """Menu in the last ROM pair, then a locked game base and writable SRAM banks."""
+    rom = bytearray(b"\xff" * 0x40000)
+
+    def put(bank, addr, code):
+        at = bank * 0x4000 + (addr & 0x3FFF)
+        rom[at:at + len(code)] = code
+
+    def jump(addr):
+        return bytes([0xC3, addr & 0xFF, addr >> 8])
+
+    def call(addr):
+        return bytes([0xCD, addr & 0xFF, addr >> 8])
+
+    for bank, addr, value in [(14, 0x300, 0xE0), (15, 0x4300, 0xF0),
+                               (4, 0x300, 0x40), (5, 0x4300, 0x50), (6, 0x4300, 0x60)]:
+        put(bank, addr, bytes([0x3E, value, 0xC9]))
+    for bank in [0, 4, 14]:
+        put(bank, FAIL_AT, FAIL)
+    menu = (
+        bytes([0xF3, 0x31, 0xFE, 0xDF])
+        + call(0x300) + check(0xE0) + call(0x4300) + check(0xF0)
+        + write(0x2000, 4) + write(0x6000, 8) + write(0x4000, 6)
+        + write(0x0000, 0x20) + write(0x0000, 0x6A)
+    )
+    game = (
+        call(0x300) + check(0x40) + call(0x4300) + check(0x50)
+        + write(0x2000, 2) + call(0x4300) + check(0x60)
+        + write(0xA000, 0xA6) + write(0x6000, 1) + write(0x4000, 1)
+        + write(0xBFFF, 0x5A) + write(0x4000, 0) + load(0xBFFF) + check(0xFF)
+        + load(0xA000) + check(0xA6) + write(0x4000, 1) + load(0xBFFF) + check(0x5A)
+        + write(0x0000, 0) + load(0xBFFF) + check(0xFF) + call(0x300) + check(0x40)
+        + PASS
+    )
+    put(0, 0x100, jump(FAIL_AT))
+    put(14, 0x100, jump(0x150))
+    put(14, 0x150, menu + jump(FAIL_AT))
+    put(4, 0x150 + len(menu), game)
+    for bank, cart in [(0, 0x00), (14, 0x0D)]:
+        put(bank, 0x104, bytes([62] * 23 + [66] + [164] * 23 + [182]))
+        put(bank, 0x134, b"RLMULTI\0")
+        put(bank, 0x143, bytes([0, 0, 0, 0, cart, 3, 4, 0, 0, 0]))
+        offset = bank * 0x4000
+        rom[offset + 0x14D] = (-sum(rom[offset + 0x134:offset + 0x14D]) - 0x19) & 0xFF
+    return rom
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1258,6 +1305,7 @@ def main():
         "m161_remapped.gb": lambda: remapped_rom(m161=True),
         "m161_unknown_bank.gb": lambda: remapped_rom(m161=True, unknown=True),
         "wisdom_tree_remapped.gb": lambda: remapped_rom(m161=False),
+        "mmm01_banked.gb": mmm01_banked,
     })
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:
