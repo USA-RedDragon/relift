@@ -1935,6 +1935,7 @@ static int run_program(void *arg)
     rl_orbis_sysmodule_reset();
     rl_orbis_dialogs_reset();
     rl_orbis_save_data_reset();
+    rl_orbis_ime_reset();
     rl_orbis_process_set_args(-1, 0);
     pthread_mutex_lock(&companion_lock);
     companion_inventory = NULL;

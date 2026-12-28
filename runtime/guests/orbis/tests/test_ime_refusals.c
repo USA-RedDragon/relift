@@ -42,6 +42,26 @@ static void check_stop(const rl_orbis_hle *h, rl_orbis_call k)
     CHECK(named);
 }
 
+TEST(orbis_ime_local_keyboard_accepts_the_measured_no_event_sequence)
+{
+    const rl_orbis_hle *open = ime_find("sceImeKeyboardOpen");
+    const rl_orbis_hle *update = ime_find("sceImeUpdate");
+    const rl_orbis_hle *close = ime_find("sceImeKeyboardClose");
+    CHECK(open && update && close);
+    prepare();
+    uint64_t before[8] = { 3, 0, callback }, after[8];
+    CHECK(rl_orbis_write(record, before, sizeof before));
+    rl_orbis_call session = { .a = { 1, record } }, poll = { .a = { callback } };
+    CHECK_EQ(open->fn(&session), 0);
+    CHECK(rl_orbis_read(record, after, sizeof after));
+    CHECK(!memcmp(before, after, sizeof before));
+    CHECK_EQ(update->fn(&poll), 0);
+    CHECK_EQ(open->fn(&session), UINT32_C(0x80bc0001));
+    CHECK_EQ(close->fn(&session), 0);
+    CHECK_EQ(update->fn(&poll), UINT32_C(0x80bc0002));
+    check_stop(close, session);
+}
+
 TEST(orbis_ime_refusals_open_leaves_native_invalid_user_record_unchanged)
 {
     const rl_orbis_hle *h = ime_find("sceImeKeyboardOpen");
@@ -53,7 +73,7 @@ TEST(orbis_ime_refusals_open_leaves_native_invalid_user_record_unchanged)
     CHECK(rl_orbis_write(record, before, sizeof before));
     rl_orbis_call k = { .a = { UINT32_MAX, record } };
     CHECK_EQ(h->fn(&k), UINT32_C(0x80bc0010));
-    check_stop(h, (rl_orbis_call){ .a = { 1, record } });
+    check_stop(h, (rl_orbis_call){ .a = { 2, record } });
     check_stop(h, (rl_orbis_call){ .a = { UINT32_MAX, 0 } });
     CHECK(rl_orbis_read(record, after, sizeof after));
     CHECK(!memcmp(before, after, sizeof before));
