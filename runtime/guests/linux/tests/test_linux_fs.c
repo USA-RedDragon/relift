@@ -2682,6 +2682,13 @@ TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
     CHECK_EQ(S4(c, NR_write, early, str(M + 0x440, "C"), 1, 0), 1);
     CHECK_EQ(S1(c, NR_close, early), 0);
     CHECK_EQ(gopen(c, "target/unattached", L_O_RDONLY), -L_ENOENT);
+    uint64_t scratch = str(M + 0x4c0, "scratch"), scratch_file = str(M + 0x500, "scratch/file");
+    CHECK_EQ(S4(c, NR_mkdirat, fsfd, scratch, 0700, 0), 0);
+    int64_t scratch_fd = S4(c, NR_openat, fsfd, scratch_file, L_O_CREAT | L_O_WRONLY, 0600);
+    CHECK(scratch_fd >= 0);
+    CHECK_EQ(S1(c, NR_close, scratch_fd), 0);
+    CHECK_EQ(S4(c, NR_unlinkat, fsfd, scratch_file, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_unlinkat, fsfd, scratch, 0x200, 0), 0);
     CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, miss, 4), -L_ENOENT);
     CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, dst, 4), 0);
     int64_t copy = S1(c, NR_dup, fsfd);

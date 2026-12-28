@@ -2590,6 +2590,23 @@ static int64_t sys_chdir(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc;
 }
 
+static int64_t mutation_path(int32_t fd, const char *path, int *dir, char host[PATH_CAP], bool unlinking)
+{
+    void *tree;
+    if (path[0] && path[0] != '/' && fd != L_AT_FDCWD &&
+        lx_fd_get_object(fd, LX_FD_DETACHED_MOUNT, &tree) == 0) {
+        *dir = HIO_CWD;
+        int64_t rc = writable(mnt_walk_from(path, host, PATH_CAP, false, NULL, tree));
+        if (rc < 0 || !unlinking)
+            return rc;
+        if (lx_mnt_last().at_root)
+            return -L_EBUSY;
+        return 0;
+    }
+    int64_t rc = dir_arg(fd, path, dir);
+    return rc < 0 ? rc : writable(host_path(path, host, PATH_CAP, false));
+}
+
 static int64_t sys_mkdirat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -2599,10 +2616,8 @@ static int64_t sys_mkdirat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc < 0)
         return rc;
     int dir;
-    rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
     char hp[PATH_CAP];
-    if (rc == 0)
-        rc = writable(host_path(path, hp, sizeof hp, false));
+    rc = mutation_path((int32_t)a[0], path, &dir, hp, false);
     return rc < 0 ? rc : hio_mkdir(dir, hp, (uint32_t)a[2] & ~lx.umask);
 }
 
@@ -2617,10 +2632,8 @@ static int64_t sys_unlinkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (a[2] & ~(uint64_t)L_AT_REMOVEDIR)
         return -L_EINVAL;
     int dir;
-    rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
     char hp[PATH_CAP];
-    if (rc == 0)
-        rc = writable(host_path(path, hp, sizeof hp, false));
+    rc = mutation_path((int32_t)a[0], path, &dir, hp, true);
     return rc < 0 ? rc : hio_unlink(dir, hp, (a[2] & L_AT_REMOVEDIR) != 0);
 }
 

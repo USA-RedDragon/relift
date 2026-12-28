@@ -103,6 +103,11 @@ static int run(void)
         return 93;
     if (!marker(tree, "unattached", 'C', 1) || CALL(openat, AT_FDCWD, "target/unattached", O_RDONLY, 0, 0) != -ENOENT)
         return 94;
+    if (CALL(mkdirat, tree, "scratch", 0700, 0, 0))
+        return 110;
+    if (!marker(tree, "scratch/marker", 'F', 1) || CALL(unlinkat, tree, "scratch/marker", 0, 0, 0) ||
+        CALL(unlinkat, tree, "scratch", AT_REMOVEDIR, 0, 0))
+        return 111;
     if (CALL(move_mount, tree, "", AT_FDCWD, "target", MOVE_MOUNT_F_EMPTY_PATH) || CALL(close, tree, 0, 0, 0, 0))
         return 95;
     if (!marker(AT_FDCWD, "target/unattached", 'C', 0) || CALL(umount2, "target", 0, 0, 0, 0))

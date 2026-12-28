@@ -1129,7 +1129,7 @@ int64_t lx_mnt_clone_map(const void *data, const char *path, char *out, size_t c
         }
     }
     const mnt_ent *e = &best->entry;
-    *hit = (lx_mnt_hit){ .id = best->id, .old = best->old, .kind = e->kind,
+    *hit = (lx_mnt_hit){ .id = best->id, .old = best->old, .kind = e->kind, .at_root = !strcmp(e->point, path),
         .flags = e->flags | (best->sb.flags & LX_MS_RDONLY) | (e->forced_ro ? LX_MS_RDONLY : 0) };
     const char *suffix = best_len == 1 ? (path[1] ? path : "") : path + best_len;
     int n = snprintf(out, cap, "%s%s", e->backing, suffix);
