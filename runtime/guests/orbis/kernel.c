@@ -301,6 +301,30 @@ int64_t rl_orbis_sys_sigprocmask(rl_orbis_call *k)
     return copy_failed ? -RL_ORBIS_EFAULT : 0;
 }
 
+int64_t rl_orbis_sys_sigsuspend(rl_orbis_call *k)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return -RL_ORBIS_ESRCH;
+    uint32_t temporary[4], previous[4];
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof temporary, RL_VM_R) ||
+        !rl_orbis_read_sigset(k->a[0], temporary))
+        return -RL_ORBIS_EFAULT;
+    clear_bit(temporary, SIGKILL_NUM);
+    clear_bit(temporary, SIGSTOP_NUM);
+    rl_mutex_lock(&g_sig_lock);
+    memcpy(previous, t->mask, sizeof previous);
+    memcpy(t->mask, temporary, sizeof temporary);
+    while (!take_signal(t, k, 1))
+        (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, -1);
+    rl_mutex_unlock(&g_sig_lock);
+    rl_orbis_signal_finish(k);
+    rl_mutex_lock(&g_sig_lock);
+    memcpy(t->mask, previous, sizeof previous);
+    rl_mutex_unlock(&g_sig_lock);
+    return -RL_ORBIS_EINTR;
+}
+
 int64_t rl_orbis_sys_sigpending(rl_orbis_call *k)
 {
     rl_orbis_thread *t = rl_orbis_self();

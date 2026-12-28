@@ -1071,6 +1071,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 234: result = rl_orbis_sys_clock(&k, true); break;
     case 240: result = rl_orbis_sys_nanosleep(&k); break;
     case 340: result = rl_orbis_sys_sigprocmask(&k); break;
+    case 341: result = rl_orbis_sys_sigsuspend(&k); break;
     case 343: result = rl_orbis_sys_sigpending(&k); break;
     case 416: {
         const char *stop = rl_orbis_sys_sigaction(&k, &result);
