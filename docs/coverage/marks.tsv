@@ -272,6 +272,8 @@ runtime/guests/ps2/ps2.c	coverage	ps2/registers	0x11000000 0x11004000 0x11008000
 runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header mem.header.tmr mem.header.product mem.header.version
 runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header.region.5 mem.header.region.6 mem.header.region.7
 runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm
+runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
+runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x10 ym2413:0x16 ym2413:0x17 ym2413:0x18
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x20 ym2413:0x26 ym2413:0x27 ym2413:0x28
 runtime/guests/wiiu/ax.c	coverage	wiiu/os	rpl:sndcore2

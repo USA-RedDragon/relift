@@ -126,13 +126,18 @@ static void graphics2(const sms_vdp *v, unsigned hoffset, unsigned voffset, bg_o
     o->color = tms_pixel(v, pa, ca, hoffset);
 }
 
+static unsigned horizontal_scroll(const sms_vdp *v, unsigned y)
+{
+    return v->hscroll_lock && y < 16 ? 0u : v->latch_hscroll;
+}
+
 static unsigned tile_row(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned vlines,
                          bg_out *o, unsigned *index)
 {
     /* coverage: sms/modes vdp.scroll */
-    if (!v->hscroll_lock || voffset >= 16)
-        hoffset = (hoffset - v->latch_hscroll) & 0xFFu;
-    if (!v->vscroll_lock || hoffset <= 191)
+    bool vertical_lock = v->vscroll_lock && hoffset >= 192;
+    hoffset = (hoffset - horizontal_scroll(v, voffset)) & 0xFFu;
+    if (!vertical_lock)
         voffset = (voffset + v->latch_vscroll) & 0x1FFu;
     uint32_t nta;
     if (vlines == 192) {
@@ -164,7 +169,7 @@ static unsigned tile_row(const sms_vdp *v, unsigned hoffset, unsigned voffset, u
 
 static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned vlines, bg_out *o)
 {
-    if (hoffset < (v->latch_hscroll & 7u))
+    if (hoffset < (horizontal_scroll(v, voffset) & 7u))
         return;
     unsigned index;
     unsigned pa = tile_row(v, hoffset, voffset, vlines, o, &index);
@@ -517,9 +522,10 @@ static void line_start(sms_vdp *v)
         v->frame_pending = true;
         poll(v);
     }
+    if (!vc || vc >= vl)
+        v->latch_vscroll = v->vscroll;
     if (vc < vl) {
         v->latch_hscroll = v->hscroll;
-        v->latch_vscroll = v->vscroll;
         sprite_setup(v, vc);
     }
 }

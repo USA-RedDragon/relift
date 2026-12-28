@@ -173,6 +173,110 @@ TEST(vdp_mode_4_draws_a_tile_with_its_palette)
     CHECK_EQ(v.pixels[1], 0);
 }
 
+static void scroll_scene(void)
+{
+    reg(0, 0x06);
+    reg(1, 0x40);
+    reg(2, 0xff);
+    reg(5, 0x7e);
+    vram_at(0x3f00);
+    sms_vdp_data_write(&v, 0xd0);
+    for (unsigned tile = 1; tile <= 3; ++tile) {
+        vram_at((uint16_t)(tile * 32));
+        for (unsigned row = 0; row < 8; ++row)
+            for (unsigned bit = 0; bit < 4; ++bit)
+                sms_vdp_data_write(&v, tile & (1u << bit) ? 0xff : 0);
+    }
+    vram_at(0x3800);
+    for (unsigned y = 0; y < 28; ++y) {
+        for (unsigned x = 0; x < 32; ++x) {
+            sms_vdp_data_write(&v, (uint8_t)(y == 1 ? 2 : x == 0 ? 3 : 1));
+            sms_vdp_data_write(&v, 0);
+        }
+    }
+    bool gg = v.mode == SMS_VDP_GG;
+    sms_vdp_control(&v, gg ? 2 : 1);
+    sms_vdp_control(&v, 0xc0);
+    for (unsigned c = 1; c <= 3; ++c) {
+        sms_vdp_data_write(&v, (uint8_t)(0x11u * c));
+        if (gg)
+            sms_vdp_data_write(&v, 0);
+    }
+}
+
+static uint16_t scroll_sample(sms_vdp_mode mode, unsigned color)
+{
+    static const uint16_t compat[] = {0x505, 0xa0a, 0xf0f};
+    return mode == SMS_VDP_GG_MS ? compat[color - 1] : (uint16_t)(0x11u * color);
+}
+
+TEST(vdp_mode4_horizontal_lock_clears_fine_scroll_in_top_two_rows)
+{
+    for (unsigned mode = SMS_VDP_MS; mode <= SMS_VDP_GG_MS; ++mode) {
+        reset((sms_vdp_mode)mode);
+        scroll_scene();
+        reg(0, 0x46);
+        reg(8, 3);
+        sms_vdp_run(&v, line_pos(17));
+        CHECK_EQ(v.pixels[15 * SMS_VDP_W], scroll_sample((sms_vdp_mode)mode, 2));
+        CHECK_EQ(v.pixels[15 * SMS_VDP_W + 7], scroll_sample((sms_vdp_mode)mode, 2));
+        CHECK_EQ(v.pixels[16 * SMS_VDP_W + 8], scroll_sample((sms_vdp_mode)mode, 3));
+    }
+}
+
+TEST(vdp_mode4_vertical_lock_uses_physical_columns_after_horizontal_scroll)
+{
+    for (unsigned mode = SMS_VDP_MS; mode <= SMS_VDP_GG_MS; ++mode) {
+        reset((sms_vdp_mode)mode);
+        scroll_scene();
+        reg(0, 0x86);
+        reg(8, 8);
+        reg(9, 8);
+        sms_vdp_run(&v, line_pos(1));
+        CHECK_EQ(v.pixels[191], scroll_sample((sms_vdp_mode)mode, 2));
+        CHECK_EQ(v.pixels[192], scroll_sample((sms_vdp_mode)mode, 1));
+        CHECK_EQ(v.pixels[255], scroll_sample((sms_vdp_mode)mode, 1));
+    }
+}
+
+TEST(vdp_mode4_active_vertical_scroll_write_keeps_the_current_frame)
+{
+    reset(SMS_VDP_MS);
+    scroll_scene();
+    sms_vdp_run(&v, line_pos(1) - 1);
+    CHECK_EQ(v.pixels[16], 0x11u);
+    reg(9, 8);
+    sms_vdp_run(&v, line_pos(2) - 1);
+    CHECK_EQ(v.pixels[SMS_VDP_W + 16], 0x11u);
+    sms_vdp_run(&v, line_pos(263) - 1);
+    CHECK_EQ(v.pixels[16], 0x22u);
+}
+
+TEST(vdp_mode4_vertical_wrap_uses_the_active_mode_name_table_height)
+{
+    static const struct {
+        uint8_t r1;
+        uint8_t scroll;
+        uint16_t name_base;
+        unsigned last_row;
+    } cases[] = {{0x40, 223, 0x3800, 27}, {0x50, 255, 0x3700, 31}, {0x48, 255, 0x3700, 31}};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        reset(SMS_VDP_MS);
+        scroll_scene();
+        reg(1, cases[i].r1);
+        vram_at((uint16_t)(cases[i].name_base + 4));
+        sms_vdp_data_write(&v, 1);
+        sms_vdp_data_write(&v, 0);
+        vram_at((uint16_t)(cases[i].name_base + 4 + 64 * cases[i].last_row));
+        sms_vdp_data_write(&v, 2);
+        sms_vdp_data_write(&v, 0);
+        reg(9, cases[i].scroll);
+        sms_vdp_run(&v, line_pos(2) - 1);
+        CHECK_EQ(v.pixels[16], 0x22u);
+        CHECK_EQ(v.pixels[SMS_VDP_W + 16], 0x11u);
+    }
+}
+
 TEST(vdp_lines_below_the_picture_hold_nothing_from_earlier_frames)
 {
     reset(SMS_VDP_MS);
