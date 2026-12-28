@@ -364,10 +364,20 @@ struct fs_info {
     unsigned long namelen, frsize, flags, spare[4];
 };
 
+static int valid_fs(const struct fs_info *p)
+{
+    if (!p->type || p->bsize < 512 || (p->bsize & (p->bsize - 1)) || !p->frsize ||
+        (p->frsize & (p->frsize - 1)) || !p->blocks || p->bfree > p->blocks || p->bavail > p->bfree ||
+        p->ffree > p->files || p->namelen < 14 || p->namelen > 4096)
+        return 0;
+    return !(p->spare[0] | p->spare[1] | p->spare[2] | p->spare[3]);
+}
+
 static long file_system_info(void)
 {
     static const char dir[] = ".";
     static struct { struct fs_info info; unsigned char guard; } by_path, by_fd;
+    by_path.info.spare[3] = by_fd.info.spare[3] = ~0UL;
     by_path.guard = 55;
     by_fd.guard = 56;
     long fd = call4(N_OPENAT, -100, (long)dir, 0200000, 0);
@@ -389,7 +399,8 @@ static long file_system_info(void)
         return 57;
 #endif
     const struct fs_info *p = &by_path.info, *f = &by_fd.info;
-    if (!p->type || p->type != f->type || !p->bsize || p->bsize != f->bsize ||
+    if (!valid_fs(p) || !valid_fs(f) || p->type != f->type || p->bsize != f->bsize ||
+        p->frsize != f->frsize || p->fsid[0] != f->fsid[0] || p->fsid[1] != f->fsid[1] ||
         p->blocks != f->blocks || !p->namelen || p->namelen != f->namelen ||
         by_path.guard != 55 || by_fd.guard != 56)
         return 58;
