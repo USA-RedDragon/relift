@@ -181,6 +181,8 @@ enum {
     PPC_sendmsg = 341,
     PPC_recvmsg = 342,
     PPC_accept4 = 344,
+    PPC_sched_setattr = 355,
+    PPC_sched_getattr = 356,
     PPC_getrandom = 359,
     PPC_memfd_create = 360,
     PPC_copy_file_range = 379,

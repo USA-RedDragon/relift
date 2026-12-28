@@ -240,6 +240,22 @@ TEST(ppc_pselect6_reads_a_32_bit_timespec)
     CHECK_EQ(sys(c, PPC_pselect6_time64, 0, 0, 0, 0, DATA + 0x40, 0), 0);
 }
 
+TEST(ppc_sched_attr_keeps_nice_and_priority_in_separate_words)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memset(at(DATA), 0, 56);
+    wbe32(DATA, 56);
+    wbe32(DATA + 16, 19);
+    CHECK_EQ(sys(c, 355, 0, DATA, 0, 0, 0, 0), 0);
+    memset(at(DATA), 0xa5, 56);
+    CHECK_EQ(sys(c, 356, 0, DATA, 56, 0, 0, 0), 0);
+    CHECK_EQ(be32(DATA + 16), 19);
+    CHECK_EQ(be32(DATA + 20), 0);
+    wbe32(DATA + 20, 1);
+    CHECK_EQ(sys(c, 355, 0, DATA, 0, 0, 0, 0), -L_EINVAL);
+}
+
 TEST(ppc_openat2_uses_the_powerpc_open_how_bits)
 {
     rl_ctx *c = boot();
