@@ -235,7 +235,7 @@ static uint16_t host_status(void *opaque)
 }
 
 /**
- * coverage: nds/dsi dsp.mmio.hpi dsp.mmio.timer dsp.mmio.pmu dsp.mmio.ocem dsp.mmio.sio dsp.mmio.cru dsp.mmio.miu dsp.mmio.ahbm dsp.mmio.dma dsp.mmio.icu dsp.rep dsp.sem
+ * coverage: nds/dsi dsp.mmio.hpi dsp.mmio.timer dsp.mmio.jam dsp.mmio.pmu dsp.mmio.ocem dsp.mmio.sio dsp.mmio.cru dsp.mmio.miu dsp.mmio.ahbm dsp.mmio.dma dsp.mmio.icu dsp.rep dsp.sem
  */
 static uint16_t apbp(rl_nds *m, unsigned a, bool write, uint16_t value, uint64_t now)
 {

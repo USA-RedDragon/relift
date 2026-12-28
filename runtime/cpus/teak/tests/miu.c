@@ -225,8 +225,46 @@ static void pmu_dispatch(bool reload)
     assert(rl_teak_data_read(&c, 0) == 3);
 }
 
+static void jam_glue(void)
+{
+    rl_teak_cpu c = {0};
+    uint16_t value = 1;
+    assert(!rl_teak_mmio(&c, 4, true, &value));
+    rl_teak_miu_reset(&c);
+    assert(!rl_teak_mmio(&c, 6, false, &value));
+    assert(!rl_teak_mmio(&c, 0x10, true, &value));
+    assert(!rl_teak_mmio(&c, 0x1a, true, &value));
+    assert(!rl_teak_data_read(&c, 0x8016));
+    assert(rl_teak_data_read(&c, 0x801a) == 0xc902);
+    assert(!rl_teak_data_read(&c, 0x801c) && !rl_teak_data_read(&c, 0x801e));
+    rl_teak_data_write(&c, 0x8004, 0xffff);
+    assert(rl_teak_data_read(&c, 0x8004) == 0x87ff);
+    rl_teak_data_write(&c, 0x8012, 0xffff);
+    rl_teak_data_write(&c, 0x8014, 0x4321);
+    assert(rl_teak_data_read(&c, 0x8012) == 3);
+    assert(rl_teak_data_read(&c, 0x8014) == 0x4321);
+    assert(rl_teak_send(&c, 0, 42));
+    for (unsigned i = 0; i < 16; i += 2) {
+        if (i == 4 || i == 6) continue;
+        assert(rl_teak_data_read(&c, 0x8000 + i) == 0x100);
+        assert(!rl_teak_mmio(&c, i, true, &value));
+    }
+    for (unsigned i = 0; i < 65536; ++i) {
+        unsigned expected = i & 0xbdef;
+        for (unsigned j = 0; j < 15; j += 5) {
+            for (unsigned bit = 0; bit < 4; ++bit) {
+                if (i & (1u << (j + bit))) expected ^= 1u << (j + 4);
+            }
+        }
+        rl_teak_data_write(&c, 0x8018, (uint16_t)i);
+        assert(rl_teak_data_read(&c, 0x8018) == expected);
+    }
+    assert(!c.stop);
+}
+
 int main(void)
 {
+    jam_glue();
     pmu_stalls();
     pmu_dispatch(false);
     pmu_dispatch(true);

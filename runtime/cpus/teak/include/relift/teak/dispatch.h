@@ -53,6 +53,7 @@ struct rl_teak_cpu {
     bool extended_miu;
     uint16_t cru[32], cru_match;
     uint16_t ocem[12], pmu[24];
+    uint16_t jam, glue[2], parity;
     bool ocem_pending;
     uint16_t sio_control, sio_divider, sio_enable, sio_status;
     unsigned sio_ticks, sio_guard;
@@ -70,6 +71,7 @@ static inline void rl_teak_miu_reset(rl_teak_cpu *c)
     c->mode = 0x14;
     c->download = 4;
     c->sio_control = 0x7000;
+    c->jam = c->glue[0] = c->glue[1] = c->parity = 0;
     c->pmu[0] = 0xc00e;
     c->pmu[1] = 1;
     c->pmu[2] = 0x8000;
@@ -115,6 +117,29 @@ static inline bool rl_teak_sio_mmio(rl_teak_cpu *c, uint16_t offset, bool write,
     uint16_t *reg = offset == 0x50 ? &c->sio_control : offset == 0x52 ? &c->sio_divider : &c->sio_enable;
     if (write) *reg = *word & (offset == 0x50 ? 0xf03f : offset == 0x52 ? 0x7f7f : 1);
     else *word = *reg;
+    return true;
+}
+
+static inline bool rl_teak_glue_mmio(rl_teak_cpu *c, unsigned offset, bool write, uint16_t *word)
+{
+    if (offset == 6) return false;
+    if (offset < 0x10 && offset != 4) return !write && rl_teak_apbp_mmio(&c->apbp, 0x16, false, word);
+    if (offset == 4) {
+        if (write) c->jam = *word & 0x87ff;
+        else *word = c->jam;
+    } else if (offset == 0x12 || offset == 0x14) {
+        uint16_t *reg = &c->glue[(offset - 0x12) / 2];
+        if (write) *reg = offset == 0x12 ? *word & 3 : *word;
+        else *word = *reg;
+    } else if (offset == 0x18) {
+        if (write) {
+            unsigned v = *word & 0xbdef;
+            unsigned parity = v ^ (v << 1);
+            parity ^= parity << 2;
+            c->parity = (uint16_t)(v | ((parity << 1) & 0x4210));
+        } else *word = c->parity;
+    } else if (write) return offset == 0x10 && !(*word & 3);
+    else *word = offset == 0x1a ? 0xc902 : 0;
     return true;
 }
 
@@ -220,6 +245,7 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
         return true;
     }
     if (offset & 1) return false;
+    if (c->extended_miu && offset < 0x20) return rl_teak_glue_mmio(c, offset, write, value);
     if (c->extended_miu && offset >= 0x80 && offset < 0xc0) return rl_teak_pmu_mmio(c, offset, write, value);
     if (c->extended_miu && write && c->pmu[3]) {
         if (offset == 0x54 && (c->pmu[3] & 4)) return false;
