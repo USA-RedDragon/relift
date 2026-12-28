@@ -821,6 +821,25 @@ static uint64_t ipc_mixed_server(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint64_t mutex_probe_worker(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const uint32_t args = c->r[0], own = ctr_read32(args), wait = ctr_read32(args + 4u);
+    if (own) {
+        c->r[0] = own;
+        c->r[2] = c->r[3] = 0;
+        if (svc(c, 0x24) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+    }
+    c->r[0] = wait;
+    c->r[2] = ctr_read32(args + 8u);
+    c->r[3] = ctr_read32(args + 12u);
+    if (svc(c, 0x24))
+        return RL_PENDING;
+    ctr_write32(args + 16u, c->r[0]);
+    return (uint64_t)svc(c, 0x09);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -848,6 +867,7 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xFE8u, 4, RL_FN_MAY_UNWIND, ipc_heap_pages_server },
     { TEXT + 0xFECu, 4, RL_FN_MAY_UNWIND, ipc_mixed_client },
     { TEXT + 0xFF0u, 4, RL_FN_MAY_UNWIND, ipc_mixed_server },
+    { TEXT + 0xFF4u, 4, RL_FN_MAY_UNWIND, mutex_probe_worker },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -1290,6 +1310,107 @@ TEST(mutex_wait_donates_priority_until_final_release)
     CHECK_EQ(c->r[1], 0x30u);
     CHECK_EQ(donated, 0x20u);
     CHECK_EQ(while_held, 0x20u);
+}
+
+static uint32_t make_probe_mutex(rl_ctx *c, bool locked)
+{
+    c->r[1] = locked;
+    return !svc(c, 0x13) && c->r[0] == CTR_OK ? c->r[1] : 0;
+}
+
+static uint32_t start_mutex_probe(rl_ctx *c, uint32_t args, uint32_t own, uint32_t wait,
+                                  uint32_t priority, uint64_t timeout)
+{
+    ctr_write32(args, own);
+    ctr_write32(args + 4u, wait);
+    ctr_write32(args + 8u, (uint32_t)timeout);
+    ctr_write32(args + 12u, (uint32_t)(timeout >> 32));
+    ctr_write32(args + 16u, UINT32_MAX);
+    c->r[0] = priority;
+    c->r[1] = TEXT + 0xFF4u;
+    c->r[2] = args;
+    c->r[3] = CTR_STACK_TOP - (args - LOG) * 16u;
+    c->r[4] = 0;
+    return !svc(c, 0x08) && c->r[0] == CTR_OK ? c->r[1] : 0;
+}
+
+static uint32_t probe_priority(rl_ctx *c, uint32_t h)
+{
+    c->r[1] = h;
+    return !svc(c, 0x0B) && c->r[0] == CTR_OK ? c->r[1] : UINT32_MAX;
+}
+
+static bool probe_unlock(rl_ctx *c, uint32_t h)
+{
+    c->r[0] = h;
+    return !svc(c, 0x14) && c->r[0] == CTR_OK;
+}
+
+TEST(mutex_waiters_donate_through_a_chain_and_track_priority_changes)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = timer_waiter_caller();
+    CHECK(c);
+    const uint32_t first = make_probe_mutex(c, true), second = make_probe_mutex(c, false);
+    CHECK(first && second);
+    const uint32_t middle = start_mutex_probe(c, LOG + 0x20u, second, first, 0x28u, 3000000000u);
+    CHECK(middle);
+    const uint32_t middle_donation = probe_priority(c, CTR_CUR_THREAD);
+    const uint32_t high = start_mutex_probe(c, LOG + 0x40u, 0, second, 0x20u, 3000000000u);
+    CHECK(high);
+    const uint32_t chain_donation = probe_priority(c, CTR_CUR_THREAD);
+    c->r[0] = high;
+    c->r[1] = 0x24u;
+    CHECK_EQ(svc(c, 0x0C), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t changed_donation = probe_priority(c, CTR_CUR_THREAD);
+    c->r[0] = CTR_CUR_THREAD;
+    c->r[1] = 0x32u;
+    CHECK_EQ(svc(c, 0x0C), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t while_donated = probe_priority(c, CTR_CUR_THREAD);
+    CHECK(probe_unlock(c, first));
+    CHECK_EQ(wait_timer(c, middle, 2000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, high, 2000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 0x30u), CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 0x50u), CTR_OK);
+    CHECK_EQ(probe_priority(c, CTR_CUR_THREAD), 0x32u);
+    CHECK_EQ(middle_donation, 0x28u);
+    CHECK_EQ(chain_donation, 0x20u);
+    CHECK_EQ(changed_donation, 0x24u);
+    CHECK_EQ(while_donated, 0x24u);
+}
+
+TEST(mutex_waiter_timeout_withdraws_only_its_donation)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = timer_waiter_caller();
+    CHECK(c);
+    const uint32_t first = make_probe_mutex(c, true), second = make_probe_mutex(c, true);
+    CHECK(first && second);
+    const uint32_t low = start_mutex_probe(c, LOG + 0x20u, 0, first, 0x26u, 3000000000u);
+    CHECK(low);
+    const uint32_t low_donation = probe_priority(c, CTR_CUR_THREAD);
+    const uint32_t high = start_mutex_probe(c, LOG + 0x40u, 0, second, 0x20u, 200000000u);
+    CHECK(high);
+    const uint32_t high_donation = probe_priority(c, CTR_CUR_THREAD);
+    CHECK_EQ(wait_timer(c, high, 2000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 0x50u), CTR_TIMEOUT);
+    const uint32_t after_timeout = probe_priority(c, CTR_CUR_THREAD);
+    CHECK(probe_unlock(c, second));
+    CHECK(probe_unlock(c, first));
+    CHECK_EQ(wait_timer(c, low, 1000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 0x30u), CTR_OK);
+    CHECK_EQ(probe_priority(c, CTR_CUR_THREAD), 0x30u);
+    CHECK_EQ(low_donation, 0x26u);
+    CHECK_EQ(high_donation, 0x20u);
+    CHECK_EQ(after_timeout, 0x26u);
 }
 
 TEST(set_timer_with_zero_delay_signals_before_returning)
