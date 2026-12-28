@@ -726,9 +726,16 @@ const rl_opus_backend *rl_opus_backend_current(void)
 #endif
 }
 
+bool rl_opus_available(void)
+{
+    return rl_opus_backend_current() != &g_stub_opus;
+}
+
 rl_opus *rl_opus_open(uint32_t rate, uint32_t channels, uint32_t streams, uint32_t coupled, const uint8_t *mapping)
 {
     const rl_opus_backend *b = rl_opus_backend_current();
+    if (!g_opus && b == &g_stub_opus && rl_once(UINT64_C(0x4f50555353545542)))
+        rl_log(RL_LOG_WARN, "opus", "this build has no Opus library; Opus audio is silent");
     rl_opus *d = b->open(rate, channels, streams, coupled, mapping);
     if (d)
         d->b = b;

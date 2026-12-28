@@ -224,6 +224,8 @@ struct rl_opus_backend {
 RL_RUNTIME_API void rl_opus_set_backend(const rl_opus_backend *b);
 /** @brief The Opus backend in use. */
 RL_RUNTIME_API const rl_opus_backend *rl_opus_backend_current(void);
+/** @brief Whether the selected backend decodes Opus rather than returning silence. */
+RL_RUNTIME_API bool rl_opus_available(void);
 /** @brief The stub backend: decodes every packet to silence of the right length. */
 RL_RUNTIME_API const rl_opus_backend *rl_opus_stub_backend(void);
 /** @brief Creates a decoder on the current backend. */

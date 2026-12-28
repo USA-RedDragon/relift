@@ -6637,6 +6637,43 @@ TEST(orbis_sce_get_proc_param_returns_main_program_pointer_or_stops_by_name)
     CHECK(strstr(out, "sceKernelGetProcParam: no staged process parameter") != NULL);
 }
 
+static uint64_t opus_backend_entry(rl_ctx *c, uint8_t *mem)
+{
+    for (unsigned i = 0; i < 2; ++i) {
+        rl_opus *decoder = rl_opus_open(48000, 2, 0, 0, NULL);
+        if (!decoder)
+            return rl_guest_fatal(c, "test", "no decoder");
+        rl_opus_close(decoder);
+    }
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 4, CODE);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+TEST(orbis_ps5_opus_default_warns_once_only_without_libopus)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import exit_import = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segs, &exit_import, 1, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, opus_backend_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[8192];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 43);
+    const char *warning = "this build has no Opus library; Opus audio is silent";
+    const char *hit = strstr(out, warning);
+#ifdef RL_HOST_OPUS
+    CHECK(rl_opus_available());
+    CHECK(!hit);
+#else
+    CHECK(!rl_opus_available());
+    CHECK(hit && !strstr(hit + 1, warning));
+#endif
+}
+
 static uint64_t thread_id_worker(rl_ctx *c, uint8_t *mem)
 {
     CALL_SLOT(SLOT_MISSING, CODE + 0x108, CODE + 0x100);

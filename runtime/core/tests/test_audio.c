@@ -121,6 +121,7 @@ TEST(audio_packet_frames_follow_the_toc)
 TEST(audio_stub_decoder_returns_silence)
 {
     rl_opus_set_backend(rl_opus_stub_backend());
+    CHECK(!rl_opus_available());
     rl_opus *d = rl_opus_open(48000, 2, 0, 0, NULL);
     CHECK(d != NULL);
     const uint8_t pkt[] = { 0xF8, 1, 2, 3 };
@@ -131,6 +132,7 @@ TEST(audio_stub_decoder_returns_silence)
     CHECK_EQ(pcm[0] | pcm[1919], 0);
     CHECK_EQ((int64_t)rl_opus_decode(d, pkt, sizeof pkt, pcm, 480), (unsigned long long)(int64_t)RL_OPUS_BUFFER_TOO_SMALL);
     rl_opus_close(d);
+    rl_opus_set_backend(NULL);
 }
 
 static rl_audio_out *hang_open(uint32_t rate, uint32_t channels)
