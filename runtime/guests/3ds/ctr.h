@@ -142,6 +142,12 @@ typedef struct ctr_obj {
 
 typedef struct ctr_guest_port ctr_guest_port;
 
+#define CTR_IPC_MAP_MAX 31u
+
+typedef struct ctr_ipc_mapping {
+    uint32_t source, target, descriptor;
+} ctr_ipc_mapping;
+
 /** @brief One endpoint; the server tracks the client and receiving threads of its active request. */
 typedef struct ctr_guest_session {
     ctr_obj o;
@@ -149,6 +155,8 @@ typedef struct ctr_guest_session {
     ctr_thread *request;
     ctr_thread *request_tail;
     ctr_thread *receiver;
+    uint32_t mapped_count;
+    ctr_ipc_mapping mapped[CTR_IPC_MAP_MAX];
     ctr_guest_port *port;
     ctr_guest_port *queued_on;
     struct ctr_guest_session *next_pending;
@@ -357,6 +365,8 @@ ctr_thread *ctr_self(rl_ctx *c);
 /** @{ */
 /** @brief Reserves the address space and maps config memory, the shared page and the segments. Returns 0 or -1. */
 int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size);
+bool ctr_ipc_partial_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor);
+bool ctr_ipc_partial_unmap(const ctr_ipc_mapping *m);
 /** @brief Frees the address space. */
 void ctr_mem_fini(void);
 /** @brief svcControlMemory: op, addr0, addr1, size, perm; the address in *out. */

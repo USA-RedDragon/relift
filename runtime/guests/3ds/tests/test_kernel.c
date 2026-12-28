@@ -482,6 +482,102 @@ static uint64_t ipc_static_client(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint32_t ipc_mapped_source(uint32_t id) { return LOG + 0xA24u + 16u * id; }
+static uint32_t ipc_mapped_desc(uint32_t id) { return 0x4Au + 2u * id; }
+
+static uint64_t ipc_mapped_client(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t id = c->r[0], addr = ipc_mapped_source(id), desc = ipc_mapped_desc(id);
+    uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    ctr_write32(addr - 4, 0xAABBCCDDu);
+    ctr_write32(addr, 0x12340000u + id);
+    ctr_write32(addr + 4, 0xDDCCBBAAu);
+    ctr_write32(tls, 0x00010042u);
+    ctr_write32(tls + 4, id);
+    ctr_write32(tls + 8, desc);
+    ctr_write32(tls + 12, addr);
+    c->r[0] = ctr_read32(LOG + 0xA00u + (id == 2 ? 4u : 0u));
+    if (svc(c, 0x32) || c->r[0] != CTR_OK || ctr_read32(tls) != 0x00010042u ||
+        ctr_read32(tls + 4) != 100u + id || ctr_read32(tls + 8) != desc ||
+        ctr_read32(addr - 4) != 0xAABBCCDDu || ctr_read32(addr + 4) != 0xDDCCBBAAu ||
+        ctr_read32(addr) != (id ? 0x56780000u : 0x12340000u) + id)
+        return RL_PENDING;
+    ctr_write32(LOG + 0xAA0u + 4u * id, 1);
+    return (uint64_t)svc(c, 0x09);
+}
+
+static bool ipc_mapped_receive(rl_ctx *c, uint32_t handles, uint32_t id, uint32_t *mapped)
+{
+    c->r[1] = handles;
+    c->r[2] = 1;
+    c->r[3] = 0;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0)
+        return false;
+    uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    uint32_t addr = ctr_read32(tls + 12), src = ipc_mapped_source(id);
+    uint32_t page = addr & ~(CTR_PAGE - 1u);
+    if (ctr_read32(tls) != 0x00010042u || ctr_read32(tls + 4) != id ||
+        ctr_read32(tls + 8) != ipc_mapped_desc(id) || addr < 0x04001000u || addr >= 0x08000000u ||
+        (addr & (CTR_PAGE - 1u)) != (src & (CTR_PAGE - 1u)) ||
+        ctr_mem_ok(page - CTR_PAGE, 1, false) || ctr_mem_ok(page + CTR_PAGE, 1, false) ||
+        ctr_read32(addr) != 0x12340000u + id || ctr_read32(src) != 0x12340000u + id ||
+        !ctr_mem_ok(addr, 4, true))
+        return false;
+    *mapped = addr;
+    ctr_write32(addr, 0x56780000u + id);
+    return ctr_read32(src) == 0x12340000u + id;
+}
+
+static bool ipc_mapped_reply(rl_ctx *c, uint32_t server, uint32_t id, uint32_t mapped)
+{
+    uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    ctr_write32(tls, 0x00010042u);
+    ctr_write32(tls + 4, 100u + id);
+    ctr_write32(tls + 8, ipc_mapped_desc(id));
+    ctr_write32(tls + 12, mapped);
+    c->r[2] = 0;
+    c->r[3] = server;
+    return svc(c, 0x4F) == RL_OK && c->r[0] == CTR_OK && !ctr_mem_ok(mapped, 1, false);
+}
+
+static uint64_t ipc_mapped_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t handles = LOG + 0xA08u, server[2], workers[3], first, other, next;
+    for (uint32_t i = 0; i < 2; i++) {
+        if (svc(c, 0x49) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+        server[i] = c->r[1];
+        ctr_write32(LOG + 0xA00u + i * 4u, c->r[2]);
+        ctr_write32(handles + i * 4u, server[i]);
+    }
+    for (uint32_t i = 0; i < 3; i++) {
+        c->r[0] = 0x28;
+        c->r[1] = TEXT + 0xF40u;
+        c->r[2] = i;
+        c->r[3] = CTR_STACK_TOP - (i + 1u) * CTR_PAGE;
+        c->r[4] = 0;
+        if (svc(c, 0x08) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+        workers[i] = c->r[1];
+    }
+    if (!ipc_mapped_receive(c, handles, 0, &first) || !ipc_mapped_receive(c, handles + 4, 2, &other) ||
+        first == other || !ipc_mapped_reply(c, server[1], 2, other) || ctr_read32(first) != 0x56780000u ||
+        !ipc_mapped_reply(c, server[0], 0, first) || !ipc_mapped_receive(c, handles, 1, &next) ||
+        !ipc_mapped_reply(c, server[0], 1, next))
+        return RL_PENDING;
+    for (uint32_t i = 0; i < 3; i++) {
+        c->r[0] = workers[i];
+        c->r[2] = 100000000u;
+        c->r[3] = 0;
+        if (svc(c, 0x24) || c->r[0] != CTR_OK || ctr_read32(LOG + 0xAA0u + 4u * i) != 1)
+            return RL_PENDING;
+    }
+    log_ch('M');
+    return (uint64_t)svc(c, 0x03);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -499,6 +595,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xD00u, 4, RL_FN_MAY_UNWIND, ipc_handles_client },
     { TEXT + 0xE00u, 4, RL_FN_MAY_UNWIND, ipc_static_server },
     { TEXT + 0xF00u, 4, RL_FN_MAY_UNWIND, ipc_static_client },
+    { TEXT + 0xF40u, 4, RL_FN_MAY_UNWIND, ipc_mapped_client },
+    { TEXT + 0xF80u, 4, RL_FN_MAY_UNWIND, ipc_mapped_server },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -1323,6 +1421,18 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(code, 0);
     CHECK_EQ(ctr_read32(LOG), 1);
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
+}
+
+TEST(guest_ipc_mapped_buffers_preserve_queued_and_interleaved_requests)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 0xF80u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[8];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "M"));
 }
 
 TEST(guest_ipc_static_buffers_copy_request_and_reply_into_the_selected_slots)

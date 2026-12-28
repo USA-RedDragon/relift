@@ -225,6 +225,38 @@ static bool all_state(uint32_t addr, uint32_t size, uint32_t state)
     return true;
 }
 
+bool ctr_ipc_partial_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
+{
+    const uint32_t base = 0x04000000u, end = CTR_HEAP_BASE;
+    const uint32_t offset = source & (CTR_PAGE - 1u), size = descriptor >> 4;
+    if (ctr_p.vm.host_page != CTR_PAGE || source >= base || !offset || !size || size > CTR_PAGE - offset ||
+        !all_state(source, size, CTR_MS_PRIVATE) || !ctr_mem_ok(source, size, (descriptor & 0xFu) == 0xCu))
+        return false;
+    uint8_t data[CTR_PAGE];
+    if (!ctr_read(source, data, size))
+        return false;
+    for (uint32_t guard = base; guard + 3u * CTR_PAGE <= end; guard += 3u * CTR_PAGE) {
+        if (!all_state(guard, 3u * CTR_PAGE, CTR_MS_FREE))
+            continue;
+        uint32_t page = guard + CTR_PAGE;
+        if (map(page, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R | CTR_PERM_W) != 0)
+            return false;
+        *m = (ctr_ipc_mapping){source, page + offset, descriptor};
+        if (ctr_write(m->target, data, size))
+            return true;
+        ctr_ipc_partial_unmap(m);
+        return false;
+    }
+    return false;
+}
+
+bool ctr_ipc_partial_unmap(const ctr_ipc_mapping *m)
+{
+    uint32_t page = m->target & ~(CTR_PAGE - 1u);
+    return ctr_p.vm_ready && rl_vm_set(&ctr_p.vm, page, CTR_PAGE, RL_VM_NONE,
+                                       ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) == 0;
+}
+
 enum { OP_FREE = 1, OP_RESERVE = 2, OP_COMMIT = 3, OP_MAP = 4, OP_UNMAP = 5, OP_PROTECT = 6, OP_LINEAR = 0x10000 };
 
 static bool heap_alias_map(uint32_t dst, uint32_t src, uint32_t size, uint32_t perm)

@@ -276,3 +276,23 @@ destination even when its original view is executable. Relift has no
 separate loader process to receive that mapping and must not expose a
 writable alias of lifted executable code. A heap-only result returned for
 the full overlay would be false success.
+
+## Guest mapped IPC (`0x32`, `0x4F`)
+
+[3dbrew, Buffer Mapping Translation](https://www.3dbrew.org/wiki/IPC#Buffer_Mapping_Translation)
+documents descriptors `0xA`, `0xC` and `0xE`, the writable non-executable
+receiver mapping, preservation of the low address bits and source permissions,
+and copy-back for `0xC` and `0xE`. The pinned
+[Azahar IPC reference](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/ipc.cpp)
+also leaves the server's translated pointer in the reply command buffer.
+
+Relift supports nonempty unaligned buffers contained within one page of the
+loaded private data area, on hosts with 4 KiB pages. Each active request keeps
+its own mapping; another session can receive a separate mapping before the
+first replies, and clients queued behind an active request do not get a
+mapping until their request is received. A matching reply copies back just the
+specified bytes in output modes and drops that request's mapping. Full-page or
+multi-page aliases, buffers outside the loaded private area, unreturned or
+nonmatching reply descriptors and PXI descriptors remain named stops. In
+particular, a reply omitting a mapping descriptor does not claim success with
+an unmap: the documented retention behavior is not implemented.
