@@ -16,7 +16,7 @@ Sources: [3dbrew IPC and enum definitions](https://3dbrew.org/wiki/Camera_Servic
 | `001F`, `0020`, `0021` | Initial coefficient bank and selector width/invalid cases; canonical presets are exercised. |
 | `0022/0023` | The IPC word is s16, but Azahar uses only a byte for packing; verify readback, reset and effects for upper bits and sign. |
 | `0024/0025` | Verify default/reset and each raw weight lane, then determine how weights affect quantization in both dither modes. |
-| `0026` | Fractional rounding, coefficient sign, malformed tails, dithering, and timing; exact integer model is checked across all documented enum values for full strips and on supported linear 0/180-degree tails. |
+| `0026` | Fractional rounding, coefficient sign, malformed tails, dithering, and timing; exact integer model is checked across all documented enum values for full strips and on supported linear tails, including 2- and 6-row tails at 90 and 270 degrees. The cited Azahar hardware notes explicitly flag non-mod8 tiled output and odd-height linear quarter-turn alignment/completion as divergent. Odd-height 4:2:0 requires a final chroma-row rule not established by the packet or fixed-point RGB equation. |
 | `0027/0028` | Cancellation guarantees, busy visibility window and event/transfer-status transitions. No fixed busy duration is sourced. |
 | `0029/002D` | Full aggregate wire extent and reset/update semantics; 3dbrew describes three parameter words with a seven-word request header for Set; a source capture is needed for the entire reply/unused words. |
 | `002A` | Connected-count semantics and edge cases; Azahar returns a stub zero. |

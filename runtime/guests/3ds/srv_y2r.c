@@ -159,12 +159,12 @@ static uint32_t pixel_address(uint32_t width, uint32_t lines, uint32_t x, uint32
     uint32_t col, row;
     switch (rotation) {
     case 0: col = x; row = line; break;
-    case 1: col = 7u - line; row = x; break;
+    case 1: col = height - 1u - line; row = x; break;
     case 2: col = width - 1u - x; row = height - 1u - line; break;
     default: col = line; row = width - 1u - x; break;
     }
     if (!tiled)
-        return strip + row * (rotation & 1u ? 8u : width) + col;
+        return strip + row * (rotation & 1u ? height : width) + col;
     uint32_t tile = rotation & 1u ? row / 8u : col / 8u;
     uint32_t morton = 0;
     for (unsigned bit = 0; bit < 3; bit++) {
@@ -187,8 +187,10 @@ static int start_conversion(ctr_call *k)
     unsigned input = ctr_p.y2r_formats[0], output = ctr_p.y2r_formats[1];
     unsigned rotation = ctr_p.y2r_formats[2];
     bool tiled = ctr_p.y2r_formats[3] != 0;
-    if (lines % 8u && (tiled || (rotation & 1u)))
-        return ctr_unsupported(k, "partial strip with tiled layout or a quarter-turn rotation");
+    if (lines % 8u && tiled)
+        return ctr_unsupported(k, "partial tiled strip has undocumented output and completion");
+    if ((lines & 1u) && (rotation & 1u))
+        return ctr_unsupported(k, "odd-height linear quarter-turn has undocumented hardware alignment");
     if ((lines & 1u) && (input & 1u))
         return ctr_unsupported(k, "odd-height 4:2:0 chroma tail");
     static const uint8_t sizes[] = { 4, 3, 2, 2 };

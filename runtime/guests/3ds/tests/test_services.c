@@ -1418,14 +1418,15 @@ static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned height, unsigne
 {
     unsigned row = y % 8u;
     unsigned tile = x / 8u;
+    unsigned remaining = height - (y - row);
+    unsigned strip_rows = remaining < 8u ? remaining : 8u;
     unsigned u = x % 8u, v = row;
     if (rotation == 1) {
-        u = 7u - row;
+        u = strip_rows - 1u - row;
         v = x % 8u;
     } else if (rotation == 2) {
         u = 7u - x % 8u;
-        unsigned remaining = height - (y - row);
-        v = (remaining < 8u ? remaining : 8u) - 1u - row;
+        v = strip_rows - 1u - row;
         tile = 1u - tile;
     } else if (rotation == 3) {
         u = row;
@@ -1433,7 +1434,7 @@ static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned height, unsigne
         tile = 1u - tile;
     }
     if (!blocks)
-        return y / 8u * 128u + ((rotation & 1u) ? tile * 64u + v * 8u + u : v * 16u + tile * 8u + u);
+        return y / 8u * 128u + ((rotation & 1u) ? (tile * 8u + v) * strip_rows + u : v * 16u + tile * 8u + u);
     unsigned morton = 0;
     for (unsigned i = 0; i < 3; i++) {
         morton |= ((u >> i) & 1u) << (i * 2u);
@@ -1490,7 +1491,7 @@ static void y2r_pixel_matrix(rl_ctx *c)
         for (unsigned output = 0; output < 4; output++) {
             for (unsigned rotation = 0; rotation < 4; rotation++) {
                 for (unsigned blocks = 0; blocks < 2; blocks++) {
-                    if (height % 8u && (blocks || (rotation & 1u)))
+                    if ((height % 8u && blocks) || ((height & 1u) && (rotation & 1u)))
                         continue;
                     uint32_t selectors[][2] = { { 0x00010040u, input }, { 0x00030040u, output },
                                                { 0x00050040u, rotation }, { 0x00070040u, blocks } };
@@ -1564,7 +1565,8 @@ static void run_y2r_pixel_matrix(unsigned height)
 
 TEST(y2r_pixel_matrix_from_integer_coefficient_oracle) { run_y2r_pixel_matrix(16); }
 TEST(y2r_pixel_matrix_three_full_strips_with_subline_dma_units) { run_y2r_pixel_matrix(24); }
-TEST(y2r_pixel_matrix_even_linear_tail) { run_y2r_pixel_matrix(18); }
+TEST(y2r_pixel_matrix_two_line_linear_tail) { run_y2r_pixel_matrix(18); }
+TEST(y2r_pixel_matrix_six_line_linear_tail) { run_y2r_pixel_matrix(22); }
 TEST(y2r_pixel_matrix_odd_yuv422_linear_tail) { run_y2r_pixel_matrix(17); }
 
 static void y2r_reply(const uint32_t *out, uint32_t header, uint32_t result, const uint32_t *coefficients)
