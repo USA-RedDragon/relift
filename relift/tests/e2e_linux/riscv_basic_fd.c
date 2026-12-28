@@ -561,14 +561,15 @@ static long file_advice_calls(void)
     static const char name[] = "advice-fixture", value[] = "p";
     const unsigned long long offset = (1ULL << 32) + 4096;
     long fd = call4(N_OPENAT, -100, (long)name, 0102, 0600);
-    if (fd < 0 || position_io(N_PWRITE64, fd, value, offset) != 1)
+    if (fd < 0 || position_io(N_PWRITE64, fd, "q", 4096) != 1 || position_io(N_PWRITE64, fd, value, offset) != 1)
         return 78;
     if (fadvise(fd, offset, 4096, 2) != 0 || fadvise(fd, offset, ~0ULL, 2) != -22 || fadvise(fd, offset, 4096, 99) != -22)
         return 79;
     if (readahead(fd, offset) || readahead(-1, offset) != -9)
         return 80;
     char b = 1;
-    if (call4(N_READ, fd, (long)&b, 1, 0) != 1 || b != 0 || position_io(N_PREAD64, fd, &b, offset) != 1 || b != 'p')
+    if (call4(N_READ, fd, (long)&b, 1, 0) != 1 || b != 0 || position_io(N_PREAD64, fd, &b, 4096) != 1 || b != 'q' ||
+        position_io(N_PREAD64, fd, &b, offset) != 1 || b != 'p')
         return 81;
     return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 82 : 0;
 }
