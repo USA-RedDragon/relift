@@ -57,7 +57,7 @@ mkfifo "$t/display"
 Xvfb -displayfd 3 -screen 0 1024x768x24 -noreset -nolisten tcp 3>"$t/display" >"$t/x.log" 2>&1 & xvfb=$!
 read -t 15 -r display < "$t/display"
 DISPLAY=":$display" SDL_VIDEO_DRIVER=x11 LD_PRELOAD="$t/pointer.so" RELIFT_VIDEO=sdl3 \
-    "$exe" --no-save --no-audio --frames 180 --dump-ram "$t/live-ram" --relift-set genesis.p1.device=mouse --relift-set input.mouse.capture=false
+    "$exe" --no-save --no-audio --frames 270 --dump-ram "$t/live-ram" --relift-set genesis.p1.device=mouse --relift-set input.mouse.capture=false
 python3 - "$t/live-ram" <<'PY'
 from pathlib import Path
 import struct, sys
@@ -65,9 +65,13 @@ raw = Path(sys.argv[1]).read_bytes()
 def words(offset, n):
     return struct.unpack_from(f'>{n}H', raw, offset)
 print('Mouse main', words(0, 8), 'RH', words(0x10, 4), 'LH', words(0x1a, 4), 'motion', words(0x40, 6), 'clicks', words(0x80, 6), words(0xc0, 6))
-assert words(4, 6) == (0, 114, 103, 7, 0, 3), 'Sega CD cursor/motion/buttons'
+assert words(4, 1) == (0,), 'Sega CD mouse packets are valid'
 assert words(0x40, 6) == (143, 77, 108, 94, 114, 103), 'Sega CD cursor trajectory'
-assert words(0x10, 4) == words(0x1a, 4) == (2, 2, 2, 1), 'independent click and double-click state'
+assert words(0x4c, 8) == (0, 0, 180, 175, 319, 223, 316, 219), 'Sega CD guest cursor clips both bounds and moves away'
+assert words(6, 5) == (316, 219, 7, 0, 7), 'Sega CD cursor/motion/buttons'
 assert words(0x80, 6) == (143, 77, 1, 108, 94, 2), 'right-handed primary clicks'
+assert words(0x8c, 9) == (316, 219, 1, 316, 219, 1, 316, 219, 2), 'Sega CD expired click is single; next quick click doubles'
+assert words(0x10, 4) == (5, 2, 5, 2), 'independent click and double-click state'
+assert words(0x1a, 4) == (2, 5, 2, 1), 'independent left-handed click and double-click state'
 assert words(0xc0, 6) == (114, 103, 1, 114, 103, 2), 'left-handed primary clicks'
 PY

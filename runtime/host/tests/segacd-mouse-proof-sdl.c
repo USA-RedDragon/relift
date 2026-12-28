@@ -9,6 +9,10 @@ static const struct { Uint64 at; float dx, dy; SDL_MouseButtonFlags buttons; } s
     {950, 6, 9, 0}, {1040, 0, 0, SDL_BUTTON_RMASK}, {1150, 0, 0, 0},
     {1240, 0, 0, SDL_BUTTON_RMASK}, {1350, 0, 0, 0},
     {1550, 0, 0, SDL_BUTTON_MMASK}, {1660, 0, 0, 0},
+    {1750, -130, -120, 0}, {1850, 180, 175, 0}, {1950, 180, 175, 0}, {2050, -3, -4, 0},
+    {2150, 0, 0, SDL_BUTTON_LMASK}, {2270, 0, 0, 0},
+    {3100, 0, 0, SDL_BUTTON_LMASK}, {3220, 0, 0, 0},
+    {3390, 0, 0, SDL_BUTTON_LMASK}, {3500, 0, 0, 0},
 };
 static size_t next;
 static Uint64 started;
