@@ -700,6 +700,24 @@ impl Catalog {
         }
     }
 
+    pub(super) fn whole(&mut self, loads: Loads<'_>) {
+        for &(base, bytes) in loads {
+            self.packed(base, bytes);
+            for (i, window) in bytes.windows(19).enumerate() {
+                if window[14] == 0xe8
+                    && window[..3] == [0x48, 0x8d, 0x35]
+                    && let Some((addr, pc)) = arguments(loads, base + i as u64 + 19)
+                    && let Some(h) = at(loads, addr).and_then(|d| d.get(..96))
+                    && &h[..8] == b"1234\x18\0\0\0"
+                    && matches!(h[90], 1 | 2)
+                    && let Err(e) = self.add(loads, addr, pc, h)
+                {
+                    *self.omitted.entry(e).or_default() += 1;
+                }
+            }
+        }
+    }
+
     pub(super) fn discover(&mut self, loads: Loads<'_>, found: &relift_orbis::Discovered) {
         for &(base, bytes) in loads {
             self.packed(base, bytes);

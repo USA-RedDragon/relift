@@ -61,12 +61,23 @@ impl Shaders {
                 &mut self.refused,
                 &mut self.graphics,
                 &mut self.widths,
-                found,
+                Some(found),
             )?;
         } else {
             self.ci.discover(p)?;
         }
         Ok(())
+    }
+
+    pub(super) fn whole(&mut self, p: &Program) -> Result<(), BoxError> {
+        discover(
+            p,
+            &mut self.compute,
+            &mut self.refused,
+            &mut self.graphics,
+            &mut self.widths,
+            None,
+        )
     }
 
     pub(super) fn width_witness(&self) -> Result<Vec<u8>, BoxError> {
@@ -599,7 +610,7 @@ fn discover(
     refused: &mut BTreeMap<Compute, Refusal>,
     graphics: &mut graphics::Catalog,
     widths: &mut Widths,
-    found: &relift_orbis::Discovered,
+    found: Option<&relift_orbis::Discovered>,
 ) -> Result<(), BoxError> {
     let mut loads = Vec::new();
     for s in &p.elf.segments {
@@ -614,7 +625,11 @@ fn discover(
             loads.push((addr, data));
         }
     }
-    graphics.discover(&loads, found);
+    if let Some(found) = found {
+        graphics.discover(&loads, found);
+    } else {
+        graphics.whole(&loads);
+    }
     referenced(p, &loads, catalog, refused, widths);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();

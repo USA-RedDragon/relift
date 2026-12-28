@@ -235,8 +235,18 @@ fn build(
     let data_imports = data_bindings.guard.is_some()
         || data_bindings.progname.is_some()
         || !data_bindings.missing.is_empty();
-    let mut native = requested && !data_imports;
-    if requested && data_imports {
+    let whole = requested && std::env::var_os("RELIFT_ORBIS_WHOLE").is_some_and(|v| v == "1");
+    if whole
+        && (lifted
+            || release
+            || !program.ps5
+            || encrypted != 0
+            || !cfg!(all(target_os = "linux", target_arch = "x86_64")))
+    {
+        return Err("native-x64-whole: requires native-only development build of decrypted PS5 modules on Linux x86-64".into());
+    }
+    let mut native = requested && !data_imports && !whole;
+    if requested && data_imports && !whole {
         ui.summary(&Line::new().text(
             "native-x64-unavailable: PS5 guest data imports need the lifted runner; using lifted",
         ));
@@ -270,6 +280,13 @@ fn build(
         } else {
             format!("orbis_{i}")
         };
+        if whole {
+            std::fs::create_dir_all(&cdir)?;
+            shaders.whole(p)?;
+            imports.extend(p.imports.iter().cloned());
+            ui.done(row, Line::new().text("using linked PS5 image"));
+            continue;
+        }
         let unit = cdir.join(&name);
         std::fs::create_dir_all(&unit)?;
         let checkpoint = out.join("analysis").join(format!("{i}.zst"));
@@ -386,12 +403,32 @@ fn build(
         for &p in &programs {
             segs.extend(segments(p)?);
         }
+        if whole {
+            for s in &mut segs {
+                if s.prot & 4 != 0 {
+                    if s.prot & 2 != 0 {
+                        return Err("native-x64-writable-code".into());
+                    }
+                    s.bytes.resize(usize::try_from(s.size)?, 0);
+                }
+            }
+        }
         let mut blobs = 0u64;
         let mut data = String::new();
         for (i, s) in segs.iter().enumerate().filter(|(_, s)| !s.bytes.is_empty()) {
             let file = format!("c/seg{i}.bin");
             write_if_changed(&out.join(&file), &s.bytes)?;
-            data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
+            if whole && s.prot & 4 != 0 {
+                use sha2::{Digest as _, Sha256};
+                let digest: [u8; 32] = Sha256::digest(&s.bytes).into();
+                writeln!(
+                    data,
+                    r#"__asm__(".pushsection .rodata\n.balign {PAGE}\n.globl orbis_seg{i}\norbis_seg{i}:\n.incbin \"{file}\"\n.popsection");
+const char orbis_hash{i}[] = "{digest:?}";"#
+                )?;
+            } else {
+                data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
+            }
             blobs += 1;
             report(Discovery::new(blobs, "data blobs"));
         }
@@ -414,7 +451,7 @@ fn build(
         tk.stamp(&mut doc)?;
         let mut sources = vec![
             cdir.join("data.c"),
-            cdir.join("program.c"),
+            cdir.join(if whole { "native.c" } else { "program.c" }),
             tk.write_info(&cdir, &doc)?,
         ];
         write_if_changed(&sources[0], data.as_bytes())?;
@@ -567,6 +604,9 @@ extern int relift_info_main(void);
         writeln!(c, "extern const rl_unit rl_unit_{unit};")?;
     }
     c.push_str("static const rl_unit *const units[] = {\n");
+    if units.is_empty() {
+        c.push_str("    NULL,\n");
+    }
     for unit in units {
         writeln!(c, "    &rl_unit_{unit},")?;
     }
@@ -653,7 +693,9 @@ extern int relift_info_main(void);
     } else {
         ""
     };
-    let table = if dual {
+    let table = if units.is_empty() {
+        "units, .whole_image = true"
+    } else if dual {
         "units + 1, .native_unit = direct ? units[0] : NULL"
     } else {
         "units"
