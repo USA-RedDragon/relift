@@ -42,7 +42,7 @@ enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_P
 
 typedef struct fd_slot {
     int host;
-    bool used, sce_writable, owned, inherited, cloexec, socket;
+    bool used, sce_writable, owned, inherited, cloexec, socket, ksem;
     void *data;
     void (*drop)(void *data);
 } fd_slot;
@@ -163,7 +163,7 @@ static int fd_dup(int fd, bool sce_write)
     }
     pthread_mutex_lock(&g_lock);
     int h = -1;
-    if (g_fds[fd].used && !g_fds[fd].socket && (!sce_write || g_fds[fd].sce_writable))
+    if (g_fds[fd].used && !g_fds[fd].socket && !g_fds[fd].ksem && (!sce_write || g_fds[fd].sce_writable))
         h = duplicate_host(g_fds[fd].host);
     else
         errno = EBADF;
@@ -252,7 +252,7 @@ int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *a
         return -RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
     fd_slot s = g_fds[fd];
-    int64_t result = s.used && !s.socket ? visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
+    int64_t result = s.used && !s.socket && !s.ksem ? visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
     pthread_mutex_unlock(&g_lock);
     return result;
 }
@@ -367,13 +367,14 @@ static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
             g_fds[target].cloexec |= cloexec;
             result = target;
         } else {
-            int host = original.socket ? -1 : duplicate_host(original.host);
-            if (host < 0 && !original.socket) {
+            const bool hostless = original.socket || original.ksem;
+            int host = hostless ? -1 : duplicate_host(original.host);
+            if (host < 0 && !hostless) {
                 result = -rl_orbis_errno_from_host(errno);
             } else {
                 replaced = take_slot(target);
                 original.host = host;
-                original.owned = !original.socket;
+                original.owned = !hostless;
                 original.cloexec = cloexec;
                 g_fds[target] = original;
                 result = target;
@@ -389,6 +390,98 @@ static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed)
 {
     return duplicate_guest((int32_t)k->a[0], fixed ? (int32_t)k->a[1] : 0, fixed, false);
+}
+
+enum { ORBIS_KSEM_MAX = 30 };
+
+typedef struct orbis_ksem {
+    int32_t value;
+    bool dead;
+} orbis_ksem;
+
+static atomic_uint g_ksem_count;
+
+static void drop_ksem(void *data)
+{
+    free(data);
+    atomic_fetch_sub_explicit(&g_ksem_count, 1, memory_order_relaxed);
+}
+
+static int64_t ksem_init(const rl_orbis_call *k)
+{
+    const uint32_t value = (uint32_t)k->a[1];
+    const uint64_t addr = k->a[0];
+    if (value > INT32_MAX)
+        return -RL_ORBIS_EINVAL;
+    pthread_mutex_lock(&g_lock);
+    uint64_t fd = 0;
+    while (fd < MAX_FDS && g_fds[fd].used)
+        ++fd;
+    int64_t result = -RL_ORBIS_ENOSPC;
+    if (fd < MAX_FDS) {
+        if (!addr || !rl_orbis_guest_accessible(addr, sizeof fd, RL_VM_W) || !rl_orbis_write(addr, &fd, sizeof fd)) {
+            result = -RL_ORBIS_EFAULT;
+        } else if (atomic_load_explicit(&g_ksem_count, memory_order_relaxed) < ORBIS_KSEM_MAX) {
+            orbis_ksem *sem = malloc(sizeof *sem);
+            if (sem) {
+                *sem = (orbis_ksem){ .value = (int32_t)value };
+                atomic_fetch_add_explicit(&g_ksem_count, 1, memory_order_relaxed);
+                g_fds[fd] = (fd_slot){ .host = -1, .used = true, .cloexec = true, .ksem = true,
+                                       .data = sem, .drop = drop_ksem };
+                result = 0;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr)
+{
+    if (nr == 404)
+        return ksem_init(k);
+    const uint32_t fd = (uint32_t)k->a[0];
+    fd_slot removed = { 0 };
+    int32_t value = 0;
+    int64_t result = -RL_ORBIS_EINVAL;
+    pthread_mutex_lock(&g_lock);
+    orbis_ksem *sem = fd < MAX_FDS && g_fds[fd].used && g_fds[fd].ksem ? g_fds[fd].data : NULL;
+    if (sem && !sem->dead) {
+        switch (nr) {
+        case 401:
+            if (sem->value == INT32_MAX)
+                result = -RL_ORBIS_EOVERFLOW;
+            else {
+                ++sem->value;
+                result = 0;
+            }
+            break;
+        case 403:
+            if (!sem->value)
+                result = -RL_ORBIS_EAGAIN;
+            else {
+                --sem->value;
+                result = 0;
+            }
+            break;
+        case 407:
+            value = sem->value;
+            result = 0;
+            break;
+        case 408:
+            sem->dead = true;
+            removed = take_slot((int)fd);
+            result = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (removed.used)
+        (void)drop_slot(removed);
+    if (!result && nr == 407 && (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof value, RL_VM_W) ||
+                                 !rl_orbis_write(k->a[1], &value, sizeof value)))
+        return -RL_ORBIS_EFAULT;
+    return result;
 }
 
 static int fd_status(fd_slot *s, int cmd, int flags)

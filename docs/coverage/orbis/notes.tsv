@@ -19,6 +19,8 @@ syscalls	partial	478	Raw regular-file seek supports ordinary and sparse origins 
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
 syscalls	partial	289 290 476	Raw positioned I/O preserves the descriptor cursor on regular backings. Direct-memory and device behavior, and full native Windows and append coverage, are not claimed.
 syscalls	partial	321	Yields the host thread, without emulating FreeBSD's timeshare priority reset or Sony scheduling policy.
+syscalls	partial	401 408	Anonymous descriptor-backed semaphores support count increments and destruction; blocking waiters, wakeups and the busy-destroy case are not modeled.
+syscalls	partial	404	Anonymous descriptor allocation and LP64 ID output follow FreeBSD; its default object limit is not verified on console.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
 syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR proved for 209, not separately for 252; POLLINIGNEOF and Windows descriptor waits are unsupported
 syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified

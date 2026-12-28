@@ -40,6 +40,7 @@ const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result);
 const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
+int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr);
 int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */
 int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg);

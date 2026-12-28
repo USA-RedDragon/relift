@@ -7954,6 +7954,55 @@ static void raw_scheduler_yield_contract(bool ps5)
 TEST(orbis_ps4_raw_scheduler_yield_contract) { raw_scheduler_yield_contract(false); }
 TEST(orbis_ps5_raw_scheduler_yield_contract) { raw_scheduler_yield_contract(true); }
 
+static void raw_ksem_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100;
+    const uint64_t sent = UINT64_C(0xfedcba9876543210);
+    CHECK(rl_orbis_write(p, &sent, sizeof sent));
+    CHECK(rl_orbis_write(p + 16, &sent, sizeof sent));
+    CHECK(raw_io_result(404, p, 1, 0, 0, 0));
+    const uint64_t fd = rl_orbis_ld64(p);
+    CHECK_EQ(fd, 3);
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 1));
+    CHECK(raw_io_result(407, fd, p + 16, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p + 16), UINT64_C(0xfedcba9800000001));
+    CHECK(raw_io_result(403, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(403, fd, 0, 0, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(401, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(41, fd, 0, 0, 0, 4));
+    CHECK(raw_io_result(403, 4, 0, 0, 0, 0));
+    CHECK(raw_io_result(403, fd, 0, 0, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(407, fd, UINT64_MAX, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(408, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(401, 4, 0, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(6, 4, 0, 0, 0, 0));
+    CHECK(raw_io_result(404, UINT64_MAX, 1, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(404, p, (uint64_t)INT32_MAX + 1, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(404, p, INT32_MAX, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), fd);
+    CHECK(raw_io_result(401, fd, 0, 0, 0, -RL_ORBIS_EOVERFLOW));
+    CHECK(raw_io_result(408, fd, 0, 0, 0, 0));
+}
+
+static void raw_ksem_rejects_nonspecial_fd(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100;
+    const bool post = raw_io_result(401, 1, 0, 0, 0, -RL_ORBIS_EINVAL);
+    const bool wait = raw_io_result(403, 1, 0, 0, 0, -RL_ORBIS_EINVAL);
+    const bool value = raw_io_result(407, 1, p, 0, 0, -RL_ORBIS_EINVAL);
+    const bool destroy = raw_io_result(408, 1, 0, 0, 0, -RL_ORBIS_EINVAL);
+    CHECK(post && wait && value && destroy);
+}
+
+TEST(orbis_ps4_raw_ksem_contract) { raw_ksem_contract(false); }
+TEST(orbis_ps5_raw_ksem_contract) { raw_ksem_contract(true); }
+TEST(orbis_ps4_raw_ksem_rejects_nonspecial_fd) { raw_ksem_rejects_nonspecial_fd(false); }
+TEST(orbis_ps5_raw_ksem_rejects_nonspecial_fd) { raw_ksem_rejects_nonspecial_fd(true); }
+
 #ifndef _WIN32
 static void raw_io_contract(bool ps5)
 {

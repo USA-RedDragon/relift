@@ -1137,6 +1137,9 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
             return rl_guest_fatal(c, "orbis-signal", "%s", stop);
         break;
     }
+    case 401: case 403: case 404: case 407: case 408:
+        result = rl_orbis_sys_ksem(&k, target);
+        break;
     case 416: {
         const char *stop = rl_orbis_sys_sigaction(&k, &result);
         if (stop)
