@@ -6,6 +6,8 @@
 .equ SYS_getppid, 5108
 .equ SYS_rt_sigprocmask, 5014
 .equ SYS_rt_sigpending, 5125
+.equ SYS_waitsig, 5126
+.equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
 .equ SYS_kill, 5060
 .equ SYS_msgget, 5066
@@ -74,6 +76,9 @@
 .equ SYS_getppid, 6108
 .equ SYS_rt_sigprocmask, 6014
 .equ SYS_rt_sigpending, 6125
+.equ SYS_waitsig, 6126
+.equ SYS_tkill, 6192
+.equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
 .equ SYS_kill, 6060
 .equ SYS_msgget, 6066
@@ -147,6 +152,9 @@
 .equ SYS_getppid, 4064
 .equ SYS_rt_sigprocmask, 4195
 .equ SYS_rt_sigpending, 4196
+.equ SYS_waitsig, 4197
+.equ SYS_tkill, 4236
+.equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
 .equ SYS_kill, 4037
 .equ SYS_msgget, 4399
@@ -665,6 +673,7 @@ _start:
     change_mask 3
     check_mask 0
     call SYS_getpid
+    move $16, $2
     move $4, $2
     addiu $5, $zero, 16
     call SYS_kill
@@ -672,6 +681,51 @@ _start:
     addiu $5, $zero, 16
     call SYS_rt_sigpending
     check_mask 0x8000
+    .macro wait_user nr, code
+    PTR $4, user_mask
+    ADD $5, $sp, 1200
+    PTR $6, sem_timeout
+    addiu $7, $zero, 16
+    addiu $8, $zero, 123
+    sw $8, 1328($sp)
+    call \nr
+    check $2, 16
+    lw $8, 1200($sp)
+    check $8, 16
+    lw $8, 1204($sp)
+    check $8, \code
+    lw $8, 1208($sp)
+    check $8, 0
+#if ABI_BITS == 64
+    lw $8, 1216($sp)
+#else
+    lw $8, 1212($sp)
+#endif
+    bne $8, $16, fail
+    lw $8, 1328($sp)
+    check $8, 123
+    .endm
+    wait_user SYS_waitsig, 0
+    move $4, $16
+    addiu $5, $zero, 16
+    call SYS_tkill
+#if ABI_BITS == 64
+    wait_user SYS_waitsig, -6
+#else
+    wait_user SYS_waitsig64, -6
+#endif
+    ADD $4, $sp, 1920
+    addiu $5, $zero, 16
+    call SYS_rt_sigpending
+    check_mask 0
+    PTR $4, user_mask
+    move $5, $zero
+    PTR $6, sem_timeout
+    addiu $7, $zero, 16
+    addiu $2, $zero, SYS_waitsig
+    syscall
+    check $7, 1
+    check $2, 11
 #if ABI_BITS != 64
     addiu $4, $zero, 1
     ADD $5, $sp, 408

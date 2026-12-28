@@ -11,6 +11,7 @@
 
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
+    MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
@@ -74,6 +75,49 @@ static inline int64_t mips_signal_mask(rl_ctx *c, bool pending, const uint64_t a
     uint64_t addr = pending ? args[0] : args[2];
     uint64_t words[2] = {mips_signal_set(old, true), 0};
     return (pending || addr) && !lx_put_bitmap(addr, words, sizeof words) ? -L_EFAULT : 0;
+}
+
+static inline int64_t mips_signal_wait(rl_ctx *c, const uint64_t args[6])
+{
+    if (args[3] != 16)
+        return -L_EINVAL;
+    uint64_t words[2];
+    if (!lx_get_bitmap(args[0], words, sizeof words))
+        return -L_EFAULT;
+    if (words[1]) {
+        rl_guest_stop_at(c, "MIPS signal wait", c->pc - 4, "unsupported MIPS signals above 64");
+        return LX_PENDING;
+    }
+    uint64_t set = mips_signal_set(words[0], false);
+    int64_t timeout = -1;
+    if (args[2]) {
+        l_timespec ts;
+        if (!lx_get_timespec(args[2], &ts))
+            return -L_EFAULT;
+        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
+            return -L_EINVAL;
+        timeout = ts.sec > INT64_MAX / 1000000000 - 1 ? INT64_MAX : ts.sec * 1000000000ll + ts.nsec;
+    }
+    for (;;) {
+        uint8_t info[L_SIGINFO_BYTES];
+        int sig = lx_signal_take_info(set, info);
+        if (sig) {
+            uint32_t guest = (uint32_t)mips_wait_signal(sig);
+            if (args[1]) {
+                uint32_t head[3];
+                memcpy(head, info, sizeof head);
+                rl_st32(info, 0, lx_g32(guest));
+                rl_st32(info, 4, head[2]);
+                rl_st32(info, 8, head[1]);
+                if (!lx_put(args[1], info, sizeof info))
+                    return -L_EFAULT;
+            }
+            return guest;
+        }
+        int64_t rc = lx_signal_wait_in(set, timeout);
+        if (rc <= 0)
+            return rc ? -L_EINTR : -L_EAGAIN;
+    }
 }
 
 static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t nr, const uint64_t a[6], int64_t *result)
@@ -252,6 +296,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
         {{4204, 6123, 5123}, NR_capget, MARG_DIRECT},
         {{4205, 6124, 5124}, NR_capset, MARG_DIRECT},
+        {{4197, 6126, 5126}, NR_rt_sigtimedwait, MARG_SIGNAL_WAIT},
+        {{4421, 6421, 0}, NR_rt_sigtimedwait, MARG_SIGNAL_WAIT64},
         {{4195, 6014, 5014}, NR_rt_sigprocmask, MARG_SIGNAL_MASK},
         {{4196, 6125, 5125}, NR_rt_sigpending, MARG_SIGNAL_MASK},
         {{4037, 6060, 5060}, NR_kill, MARG_SIGNAL},
@@ -637,6 +683,11 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         }
         break;
     }
+    case MARG_SIGNAL_WAIT:
+    case MARG_SIGNAL_WAIT64:
+        lx_ts32 = shape == MARG_SIGNAL_WAIT && abi != LX_MIPS_N64;
+        *result = mips_signal_wait(c, args);
+        return true;
     case MARG_SIGNAL_MASK:
         *result = mips_signal_mask(c, calls[i].call == NR_rt_sigpending, args);
         return true;
