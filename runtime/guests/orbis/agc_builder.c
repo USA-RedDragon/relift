@@ -911,6 +911,12 @@ uint64_t h_sceAgcSetCxRegIndirectPatchSetAddress(rl_orbis_call *k)
     return patch_indirect_address(k, 0xc0039f00u, "sceAgcSetCxRegIndirectPatchSetAddress");
 }
 
+/** @brief obSCEne de5efc40 report-20261013-172400.log:25063-25073, SH packet form. */
+uint64_t h_sceAgcSetShRegIndirectPatchSetAddress(rl_orbis_call *k)
+{
+    return patch_indirect_address(k, 0xc0036300u, "sceAgcSetShRegIndirectPatchSetAddress");
+}
+
 /** @brief Patch only the measured directly addressed Uc packet fields.
  * obSCEne de5efc40 report-20261013-172400.log:25092-25101.
  */
@@ -938,6 +944,12 @@ static uint64_t patch_indirect_add_one(rl_orbis_call *k, uint32_t header, const 
 uint64_t h_sceAgcSetCxRegIndirectPatchAddRegisters(rl_orbis_call *k)
 {
     return patch_indirect_add_one(k, 0xc0039f00u, "sceAgcSetCxRegIndirectPatchAddRegisters");
+}
+
+/** @brief obSCEne de5efc40 report-20261013-172400.log:25048-25060, SH packet form. */
+uint64_t h_sceAgcSetShRegIndirectPatchAddRegisters(rl_orbis_call *k)
+{
+    return patch_indirect_add_one(k, 0xc0036300u, "sceAgcSetShRegIndirectPatchAddRegisters");
 }
 
 /** @brief Increment the Uc register count by the observed one entry.

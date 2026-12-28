@@ -177,6 +177,7 @@ static const char *const g_imports[] = {
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
     "sceAgcDcbSetCxRegistersIndirect", "sceAgcDcbSetShRegistersIndirect", "sceAgcDcbSetUcRegistersIndirect",
     "sceAgcSetCxRegIndirectPatchSetAddress", "sceAgcSetUcRegIndirectPatchSetAddress",
+    "sceAgcSetShRegIndirectPatchSetAddress", "sceAgcSetShRegIndirectPatchAddRegisters",
     "sceAgcSetCxRegIndirectPatchAddRegisters", "sceAgcSetUcRegIndirectPatchAddRegisters",
     "sceAgcAcbAcquireMem", "sceAgcAcbAcquireMemGetSize", "sceAgcDcbAcquireMem", "sceAgcDcbAcquireMemGetSize",
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
@@ -8668,7 +8669,7 @@ TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet
         uint32_t header;
     } cases[] = {
         { "sceAgcDcbSetCxRegistersIndirect", "sceAgcSetCxRegIndirectPatchSetAddress", 0xc0039f00u },
-        { "sceAgcDcbSetShRegistersIndirect", NULL, 0xc0036300u },
+        { "sceAgcDcbSetShRegistersIndirect", "sceAgcSetShRegIndirectPatchSetAddress", 0xc0036300u },
         { "sceAgcDcbSetUcRegistersIndirect", "sceAgcSetUcRegIndirectPatchSetAddress", 0xc0036400u },
     };
     const uint64_t first = INSTANCE_WORDS + 4;
@@ -8680,8 +8681,9 @@ TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet
         uint32_t expect[] = { cases[i].header, 0x1000, 0, 0x80000000u, 0 }, words[5];
         CHECK(rl_orbis_read(first, words, sizeof words));
         CHECK(!memcmp(words, expect, sizeof words));
-        if (cases[i].patch) {
-            uint64_t addr = i == 0 ? UINT64_C(0x234560000) : UINT64_C(0x34560000);
+        {
+            CHECK(table_nid(cases[i].patch) != 0);
+            uint64_t addr = i == 0 ? UINT64_C(0x234560000) : i == 1 ? UINT64_C(0x20000000) : UINT64_C(0x34560000);
             CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
             CHECK_EQ(H6(cases[i].builder, INSTANCE_DCB, 0, 0, 0, 0, 0), first);
             CHECK_EQ(H2(cases[i].patch, first, addr), 0);
@@ -8759,6 +8761,7 @@ TEST(orbis_ps5_agc_indirect_add_register_patches_increment_count_and_preserve_th
     } cases[] = {
         { "sceAgcDcbSetCxRegistersIndirect", "sceAgcSetCxRegIndirectPatchSetAddress", "sceAgcSetCxRegIndirectPatchAddRegisters", 0xa000 },
         { "sceAgcDcbSetUcRegistersIndirect", "sceAgcSetUcRegIndirectPatchSetAddress", "sceAgcSetUcRegIndirectPatchAddRegisters", 0xc000 },
+        { "sceAgcDcbSetShRegistersIndirect", "sceAgcSetShRegIndirectPatchSetAddress", "sceAgcSetShRegIndirectPatchAddRegisters", 0x2c00 },
     };
     const uint64_t table = INSTANCE_WORDS + 64;
     const uint32_t pair[] = { 0x21, 0x98765432u };
@@ -8771,6 +8774,7 @@ TEST(orbis_ps5_agc_indirect_add_register_patches_increment_count_and_preserve_th
             CHECK_EQ(H2(cases[i].set_address, INSTANCE_WORDS, table), 0);
         uint32_t before[5], after[5], loaded[2];
         CHECK(rl_orbis_read(INSTANCE_WORDS, before, sizeof before));
+        CHECK(table_nid(cases[i].add) != 0);
         CHECK_EQ(H2(cases[i].add, INSTANCE_WORDS, 1), 0);
         CHECK(rl_orbis_read(INSTANCE_WORDS, after, sizeof after));
         CHECK(!memcmp(before, after, 4 * sizeof before[0]));

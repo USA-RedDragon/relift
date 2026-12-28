@@ -83,6 +83,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x4018bb1c22b4de1cull, "sceKernelClockGettime", h_sceKernelClockGettime, NULL, RL_ORBIS_HLE_BOTH },
     { 0x4085c2b1b8a976cdull, "sceAgcDcbRewindGetSize", h_sceAgcDcbRewindGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x40e42d6de0eab13eull, "sceAudioOutOutput", h_sceAudioOutOutput, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
+    { 0x42b8f873eeb5cf80ull, "sceAgcSetShRegIndirectPatchSetAddress", h_sceAgcSetShRegIndirectPatchSetAddress, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x42fb19c689af507bull, "sceKernelNanosleep", h_sceKernelNanosleep, NULL, RL_ORBIS_HLE_BOTH },
     { 0x43038eeef7a09d5full, "sceSaveDataGetSaveDataMemory2", h_sceSaveDataGetSaveDataMemory2, "libSceSaveData_native", RL_ORBIS_HLE_PS5 },
     { 0x434ec9ed7a6f86b5ull, "sceAmprAmmGiveDirectMemory", h_sceAmprAmmGiveDirectMemory, "libSceAmpr", RL_ORBIS_HLE_PS5 },
@@ -307,6 +308,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xcdf73183f7b030afull, "sceAgcDcbRewind", h_sceAgcDcbRewind, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xce7696234829ba8full, "scePadGetTriggerEffectState", h_scePadGetTriggerEffectState, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0xcf0634615f754d32ull, "sceGnmSubmitCommandBuffers", h_sceGnmSubmitCommandBuffers, "libSceGnmDriver", RL_ORBIS_HLE_PS4 },
+    { 0xcf676e07f8474123ull, "sceAgcSetShRegIndirectPatchAddRegisters", h_sceAgcSetShRegIndirectPatchAddRegisters, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xd02abc8a92abf67dull, "sceKernelUtimes", h_sceKernelUtimes, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xd1c06076e3d147e3ull, "sceNetCtlGetResult", h_sceNetCtlGetResult, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
     { 0xd2dd3f33140dc0aeull, "raise", h_raise, NULL, RL_ORBIS_HLE_BOTH },
@@ -393,4 +395,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 386;
+const size_t rl_orbis_hle_count = 388;
