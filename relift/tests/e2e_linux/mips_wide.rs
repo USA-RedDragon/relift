@@ -135,6 +135,7 @@ wide_fixture!(vectors, "mips_vectors.S", b"cdab", 42, Some(b"abcd"));
 wide_fixture!(file_fcntl, "mips_fcntl.S", b"J", 44, Some(b"file"));
 wide_fixture!(file_stat, "mips_stat.S", b"K", 45, Some(b"file"));
 wide_fixture!(file_clock, "mips_clock.S", b"L", 46, Some(b"file"));
+wide_fixture!(file_program, "mips_file.c", b"read: file", 47, Some(b"file"));
 wide_fixture!(file_ioctl, "mips_ioctl.S", b"I", 43, Some(b"file"));
 wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
@@ -173,7 +174,8 @@ fn check_fixture(
         }
         command.output().unwrap()
     };
-    let source = root.join("start.S");
+    let is_c = case == "file_program";
+    let source = root.join(if is_c { "start.c" } else { "start.S" });
     let image = root.join("start");
     let (target, abi, bits) = (
         if little { "mips64el" } else { "mips64" },
@@ -184,6 +186,9 @@ fn check_fixture(
     let mut command = relift_proc::command(clang);
     if n64 {
         command.arg("-Wl,--image-base=0x120000000");
+    }
+    if is_c {
+        command.args(["-O2", "-ffreestanding", "-fno-builtin", "-G0"]);
     }
     let compile = command
         .arg(format!("--target={target}-linux-gnu"))
