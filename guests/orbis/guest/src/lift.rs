@@ -68,6 +68,8 @@ pub struct Discovered {
     /// targets are the roots found from relocations and the unwind table
     /// and are looked up in the lifted function table at run time.
     pub unresolved: Vec<u64>,
+    /// Private continuation bodies keyed by the jump that reads their slot.
+    pub(crate) jumps: BTreeMap<u64, BTreeSet<u64>>,
 }
 
 /// What lifting a program produced.
@@ -257,6 +259,7 @@ pub(super) fn discover_input(
         instructions,
         library_calls,
         unresolved: unresolved.into_iter().collect(),
+        jumps: BTreeMap::new(),
     };
     result.add_continuations(p, ordered, None);
     result
@@ -367,6 +370,10 @@ impl Discovered {
             &|code| code.wrapping_sub(relift_cpu_x86::lift::INT_BASE) <= u32::from(u8::MAX),
         );
         stats.owners.extend(extra.owners);
+        stats.jumps = extra.jumps;
+        for (site, targets) in &stats.jumps {
+            self.jumps.entry(*site).or_default().extend(targets);
+        }
         stats.tables += extra.tables;
         stats.incomplete_sites += extra.incomplete_sites;
         stats.ambiguous += extra.ambiguous;
@@ -511,10 +518,23 @@ impl Discovered {
                 );
             });
         };
-        let opts = Options {
+        let mut opts = Options {
             indexed_guards: store.is_none(),
             ..unit_options(p.base, unit)
         };
+        for (&site, targets) in &self.jumps {
+            for &target in targets {
+                let Some(&owner) = owners.get(&target) else {
+                    continue;
+                };
+                opts.jump_fallbacks
+                    .entry(owner)
+                    .or_default()
+                    .entry(site)
+                    .or_default()
+                    .insert(target, host_name(target));
+            }
+        }
         let from = relift_emit::Stream {
             heads: &heads,
             lend: &lend,

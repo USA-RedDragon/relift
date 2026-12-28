@@ -539,3 +539,26 @@ fn all_edges_into_a_join_need_a_proof() {
 }
 #[path = "shared/cases.rs"]
 mod shared;
+#[test]
+fn unbounded_entries_are_private_to_their_jump() {
+    let p = image(&[18, 24, 31], 31, true);
+    let d = discover(&p);
+    let e = p.entry();
+    let mut unit = String::new();
+    let mut shards = String::new();
+    d.emit_c(&p, false, None, &mut |f| {
+        if f.name == "unit.c" {
+            unit = f.text
+        } else if f.name.starts_with("shard") {
+            shards.push_str(&f.text);
+        }
+    });
+    for t in [e + 18, e + 24] {
+        assert!(
+            !unit.contains(&format!("{{ UINT64_C({t:#x}),")),
+            "callback exposed"
+        );
+        assert!(shards.contains(&format!("RL_MUSTTAIL return orbis_{t:012x}(c, mem);")));
+    }
+    assert!(d.unresolved.contains(&(e + 16)));
+}

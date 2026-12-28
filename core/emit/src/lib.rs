@@ -194,6 +194,9 @@ pub struct Options {
     /// C declarations every shard needs for the conditions of
     /// [`Options::guess_ranges`].
     pub guess_decl: String,
+    /// AOT bodies reachable only on a lookup miss at a specific computed jump.
+    /// Indexed by enclosing function, then source PC, then target PC.
+    pub jump_fallbacks: BTreeMap<u64, BTreeMap<u64, BTreeMap<u64, String>>>,
     /// Merge small callees into bounded local regions, keeping their dispatch entries.
     pub regions: bool,
     /// Trampoline mode (`docs/abi.md` section 5.5): a call and a return
@@ -503,6 +506,7 @@ impl Default for Options {
             piece_syms: true,
             guess_ranges: Vec::new(),
             guess_decl: String::new(),
+            jump_fallbacks: BTreeMap::new(),
             regions: false,
             trampoline: false,
             preempt_resume: false,
@@ -727,7 +731,10 @@ fn program(
     } else {
         callee::Prog::default()
     };
-    prog.merge = regions_enabled(opts) && !fault && region::mergeable(fe, f);
+    prog.merge = regions_enabled(opts)
+        && !fault
+        && !opts.jump_fallbacks.contains_key(&f.entry)
+        && region::mergeable(fe, f);
     prog
 }
 
@@ -1040,6 +1047,9 @@ fn emit_placed(
                             return;
                         };
                         let mut input = reuse::input(fe, &salt, f, fault);
+                        if let Some(sites) = opts.jump_fallbacks.get(&f.entry) {
+                            input.extend(format!("private:{sites:?}").as_bytes());
+                        }
                         for member in region.iter().flat_map(|r| &r.members) {
                             reuse::put_member(&mut input, fe, member);
                         }
@@ -1144,7 +1154,13 @@ fn emit_core(
     let kept: Vec<usize> = (0..heads.len())
         .filter(|&k| targets.get(&heads[k].entry).is_some_and(|t| t.lifted))
         .collect();
-    for pc in owners.keys() {
+    let private: BTreeSet<_> = opts
+        .jump_fallbacks
+        .values()
+        .flat_map(|sites| sites.values())
+        .flat_map(|targets| targets.keys().copied())
+        .collect();
+    for pc in owners.keys().chain(&private) {
         targets.remove(pc);
     }
     for o in &opts.calls {
@@ -1168,7 +1184,7 @@ fn emit_core(
     if solve || regions_enabled(opts) {
         let progs: BTreeMap<u64, callee::Prog> = programs(&kept, &targets)
             .into_iter()
-            .filter(|(pc, _)| !owners.contains_key(pc))
+            .filter(|(pc, _)| !owners.contains_key(pc) && !private.contains(pc))
             .collect();
         if solve {
             for (e, k) in callee::solve(&shape, &progs) {
@@ -1373,6 +1389,16 @@ fn emit_core(
         rows.sort_unstable_by_key(|(h, _)| h.entry);
         assert!(rows.windows(2).all(|p| p[0].0.entry < p[1].0.entry));
         rows.into_iter().unzip()
+    };
+    let (fns, flags) = if private.is_empty() {
+        (fns, flags)
+    } else {
+        assert!(!opts.trampoline && opts.enter_anywhere.is_none());
+        inner.retain(|pc, _| !private.contains(pc));
+        fns.into_iter()
+            .zip(flags)
+            .filter(|(h, _)| !private.contains(&h.entry))
+            .unzip()
     };
     (w.sink)(File {
         name: "unit.c".into(),

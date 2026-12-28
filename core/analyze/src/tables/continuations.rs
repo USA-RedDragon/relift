@@ -21,6 +21,8 @@ pub struct ContinuationStats {
     pub incomplete_sites: usize,
     /// New dispatch entries and their enclosing function addresses.
     pub owners: BTreeMap<u64, u64>,
+    /// Source jumps and their private, unbounded register-table destinations.
+    pub jumps: BTreeMap<u64, BTreeSet<u64>>,
 }
 
 struct Probe {

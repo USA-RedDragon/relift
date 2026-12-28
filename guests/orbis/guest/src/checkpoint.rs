@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use relift_liftcache::{BoxError, outlines, sha256};
@@ -15,6 +15,7 @@ struct Report {
     unlifted: Vec<Unlifted>,
     library_calls: BTreeMap<u64, u64>,
     unresolved: Vec<u64>,
+    jumps: BTreeMap<u64, BTreeSet<u64>>,
 }
 
 /// Discovers a module or restores its outlines and diagnostics from `path`.
@@ -47,6 +48,7 @@ pub fn discover_cached(
                 unlifted: report.unlifted,
                 library_calls,
                 unresolved: report.unresolved,
+                jumps: report.jumps,
             },
             true,
             None,
@@ -63,6 +65,7 @@ pub fn discover_cached(
             .map(|(&pc, imp)| (pc, imp.slot))
             .collect(),
         unresolved: found.unresolved.clone(),
+        jumps: found.jumps.clone(),
     };
     let error = serde_json::to_vec(&report)
         .map_err(BoxError::from)

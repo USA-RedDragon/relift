@@ -97,6 +97,7 @@ const SHARED_GUARDS: usize = 64;
 pub(crate) const SHARED_SITES: usize = 3 * SHARED_GUARDS;
 
 struct Ctx<'a> {
+    opts: &'a Options,
     fe: &'a dyn Frontend,
     f: &'a Function<'a>,
     targets: &'a Targets<'a>,
@@ -1348,6 +1349,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         t.push_str("    unsigned rl_s = 0;\n");
     }
     let mut cx = Ctx {
+        opts: env.opts,
         fe,
         f,
         targets,
@@ -2505,6 +2507,33 @@ fn block(
                     let cond = format!("{} == UINT64_C({t:#x}) && {cond}", val(v));
                     let j = cx.guessed_jump(key, t);
                     let _ = writeln!(s, "    if ({cond}) {{ {j} }}");
+                }
+                if b.exit.flow == Flow::Jump
+                    && let Some(targets) = cx
+                        .opts
+                        .jump_fallbacks
+                        .get(&cx.f.entry)
+                        .and_then(|sites| sites.get(&b.pc))
+                {
+                    s.push_str(&Ctx::line(out_store(cx), "    "));
+                    let _ = writeln!(
+                        s,
+                        "    {{\n        rl_fn rl_found = rl_jump_find(c, {});\n        if (rl_found) {{ RL_MUSTTAIL return rl_found(c, mem); }}",
+                        val(v)
+                    );
+                    for (target, name) in targets {
+                        let _ = writeln!(
+                            s,
+                            "        if (c->pc == {}) {{ RL_LIFTED({name}); RL_MUSTTAIL return {name}(c, mem); }}",
+                            guest_pc(fe, *target)
+                        );
+                    }
+                    let _ = writeln!(
+                        s,
+                        "        c->pend.pc = {};\n        RL_MUSTTAIL return rl_dispatch_jump_miss(c, mem);\n    }}",
+                        guest_pc(fe, b.pc)
+                    );
+                    return Ok(s);
                 }
                 let _ = writeln!(
                     s,

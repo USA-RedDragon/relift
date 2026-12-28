@@ -186,6 +186,7 @@ pub fn register_continuations_for(
         let Some(mut states) = incoming(&mut l, owner, &entries, terminal_trap) else {
             continue;
         };
+        let mut sources = BTreeMap::<u64, BTreeSet<u64>>::new();
         let bases = sites
             .into_iter()
             .filter_map(|site| {
@@ -196,6 +197,7 @@ pub fn register_continuations_for(
                 let section = m.sections.iter().find(|s| {
                     s.kind == SectionKind::ReadOnly && base >= s.addr && base - s.addr < s.size
                 })?;
+                sources.entry(base).or_default().insert(site);
                 Some((base, section))
             })
             .collect::<BTreeMap<_, _>>();
@@ -215,7 +217,7 @@ pub fn register_continuations_for(
             continue;
         }
         let name = owner.name.clone();
-        let mut targets = BTreeSet::new();
+        let mut targets = BTreeMap::<u64, BTreeSet<u64>>::new();
         let refs = super::references(&blocks);
         for (base, section) in bases {
             let mut found = false;
@@ -239,12 +241,12 @@ pub fn register_continuations_for(
                 if !blocks.contains_key(&t) {
                     break;
                 }
-                targets.insert(t);
+                targets.entry(t).or_default().extend(&sources[&base]);
                 found = true;
             }
             stats.tables += usize::from(found);
         }
-        for t in targets {
+        for (t, sites) in targets {
             if layout.functions.contains_key(&t) || m.pads.iter().any(|p| p.addr == t) {
                 continue;
             }
@@ -254,6 +256,9 @@ pub fn register_continuations_for(
             o.name.clone_from(&name);
             layout.functions.insert(t, o);
             stats.owners.insert(t, r.start);
+            for site in sites {
+                stats.jumps.entry(site).or_default().insert(t);
+            }
         }
     }
     stats
