@@ -234,6 +234,8 @@ lx_sys_fn *lx_ipc_call(uint32_t nr);
 lx_sys_fn *lx_sysv_call(uint32_t nr);
 /** @brief The POSIX message queue calls of sys_mq.c that take a descriptor. */
 lx_sys_fn *lx_mq_io_call(uint32_t nr);
+/** @brief Exchange queue attributes using the guest ABI's nonblocking bit. */
+int64_t lx_mq_getsetattr(const uint64_t a[6], uint32_t nonblock);
 /** @brief mq_open and mq_unlink. */
 lx_sys_fn *lx_mq_call(uint32_t nr);
 /** @brief The process ends: its SEM_UNDO adjustments are applied and its shared memory attaches dropped, as exit_sem and exit_shm do. */

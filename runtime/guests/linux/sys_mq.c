@@ -767,15 +767,13 @@ static int64_t sys_mq_notify(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return r;
 }
 
-static int64_t sys_mq_getsetattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+int64_t lx_mq_getsetattr(const uint64_t a[6], uint32_t nonblock)
 {
-    (void)c;
-    (void)mem;
     int64_t nw[8] = { 0 };
     if (a[1]) {
         if (!lx_get_longs(a[1], nw, 8))
             return -L_EFAULT;
-        if (nw[0] & ~(int64_t)L_O_NONBLOCK)
+        if (nw[0] & ~(int64_t)nonblock)
             return -L_EINVAL;
     }
     int host;
@@ -791,11 +789,11 @@ static int64_t sys_mq_getsetattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     ns_mqd *x = &ns->mqd[d];
     const ns_mq *m = &ns->mq[x->mq];
-    int64_t old[8] = { desc_nonblock(x, host) ? L_O_NONBLOCK : 0, m->maxmsg, m->msgsize, m->curmsgs, 0, 0, 0, 0 };
+    int64_t old[8] = { desc_nonblock(x, host) ? nonblock : 0, m->maxmsg, m->msgsize, m->curmsgs, 0, 0, 0, 0 };
     if (a[1]) {
         int64_t fl = hio_get_status_flags(host);
         uint32_t keep = fl >= 0 ? ((uint32_t)fl & L_O_APPEND) : 0;
-        bool nb = (nw[0] & L_O_NONBLOCK) != 0;
+        bool nb = (nw[0] & nonblock) != 0;
         if (hio_set_status_flags(host, keep | (nb ? L_O_NONBLOCK : 0)) < 0)
             x->nonblock = nb;
         else
@@ -805,6 +803,13 @@ static int64_t sys_mq_getsetattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (a[2] && !lx_put_longs(a[2], old, 8))
         return -L_EFAULT;
     return 0;
+}
+
+static int64_t sys_mq_getsetattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return lx_mq_getsetattr(a, L_O_NONBLOCK);
 }
 
 lx_sys_fn *lx_mq_io_call(uint32_t nr)

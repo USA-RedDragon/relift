@@ -252,6 +252,8 @@ fn check_fixture(
             .arg(&image));
         if case == "mlock_refused" {
             assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
+        } else if case == "file_proc" && oracle.stdout == b"Q" {
+            assert_eq!(stdout, b"Y");
         } else if n64 || case != "file_poll" || oracle.stdout != b"Q" {
             assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         }

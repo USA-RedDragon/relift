@@ -11,7 +11,7 @@
 
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
-    MARG_MQ_OPEN, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
+    MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
     MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
@@ -285,6 +285,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4272, 6235, 5231}, NR_mq_unlink, MARG_DIRECT},
         {{4273, 6236, 5232}, NR_mq_timedsend, MARG_MQ_TIME},
         {{4274, 6237, 5233}, NR_mq_timedreceive, MARG_MQ_TIME},
+        {{4275, 6238, 5234}, NR_mq_notify, MARG_MQ_NOTIFY},
         {{4276, 6239, 5235}, NR_mq_getsetattr, MARG_MQ_ATTR},
         {{4418, 6418, 0}, NR_mq_timedsend, MARG_MQ_TIME64},
         {{4419, 6419, 0}, NR_mq_timedreceive, MARG_MQ_TIME64},
@@ -693,26 +694,16 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[1] = flags;
         break;
     }
-    case MARG_MQ_ATTR: {
+    case MARG_MQ_NOTIFY:
         if (args[1]) {
-            rl_guest_stop_at(c, "MIPS mq_getsetattr", c->pc - 4, "unsupported MIPS message queue attribute change");
+            rl_guest_stop_at(c, "MIPS mq_notify", c->pc - 4, "unsupported MIPS message queue notification event");
             *result = LX_PENDING;
             return true;
         }
-        int64_t rc = lx_dispatch(c, mem, NR_mq_getsetattr, args);
-        if (!rc && args[2]) {
-            int64_t flags;
-            if (!lx_get_longs(args[2], &flags, 1)) {
-                *result = -L_EFAULT;
-                return true;
-            }
-            flags = flags & L_O_NONBLOCK ? 0x80 : 0;
-            if (!lx_put_longs(args[2], &flags, 1))
-                rc = -L_EFAULT;
-        }
-        *result = lx_mips_file_result(c, lx_arch_name, rc);
+        break;
+    case MARG_MQ_ATTR:
+        *result = lx_mips_file_result(c, lx_arch_name, lx_mq_getsetattr(args, 0x80));
         return true;
-    }
     case MARG_MQ_TIME:
     case MARG_MQ_TIME64:
         lx_ts32 = shape == MARG_MQ_TIME && abi != LX_MIPS_N64;

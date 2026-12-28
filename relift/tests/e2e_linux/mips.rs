@@ -1003,6 +1003,8 @@ fn check_source(
         let qemu_sendfile = source_bytes == include_bytes!("mips_poll.S") && oracle.stdout == b"Q";
         if source_bytes == include_bytes!("mips_mlock_refused.S") {
             assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
+        } else if source_bytes == include_bytes!("mips_proc.S") && oracle.stdout == b"Q" {
+            assert_eq!(stdout, b"Y");
         } else if !qemu_trap && !qemu_repeat_sc && !qemu_sendfile {
             assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         }

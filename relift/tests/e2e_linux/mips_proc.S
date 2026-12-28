@@ -6,6 +6,7 @@
 .equ SYS_getppid, 5108
 .equ SYS_mq_open, 5230
 .equ SYS_mq_unlink, 5231
+.equ SYS_mq_notify, 5234
 .equ SYS_mq_getsetattr, 5235
 .equ SYS_mq_timedsend, 5232
 .equ SYS_mq_timedreceive, 5233
@@ -82,6 +83,7 @@
 .equ SYS_getppid, 6108
 .equ SYS_mq_open, 6234
 .equ SYS_mq_unlink, 6235
+.equ SYS_mq_notify, 6238
 .equ SYS_mq_getsetattr, 6239
 .equ SYS_mq_timedsend, 6236
 .equ SYS_mq_timedreceive, 6237
@@ -166,6 +168,7 @@
 .equ SYS_getppid, 4064
 .equ SYS_mq_open, 4271
 .equ SYS_mq_unlink, 4272
+.equ SYS_mq_notify, 4275
 .equ SYS_mq_getsetattr, 4276
 .equ SYS_mq_timedsend, 4273
 .equ SYS_mq_timedreceive, 4274
@@ -321,6 +324,39 @@ queue_digit:
 #if ABI_BITS != 64
     queue_pair SYS_mq_timedsend_time64, SYS_mq_timedreceive_time64
 #endif
+    move $4, $17
+    move $5, $zero
+    addiu $2, $zero, SYS_mq_notify
+    syscall
+    move $23, $7
+    beqz $7, mq_set
+    nop
+    check $2, 89
+mq_set:
+    move $4, $17
+    PTR $5, queue_nb
+    ADD $6, $sp, 1792
+    addiu $2, $zero, SYS_mq_getsetattr
+    syscall
+    beqz $7, mq_reset
+    nop
+    check $23, 1
+    check $2, 22
+    b mq_done
+    nop
+mq_reset:
+    check $2, 0
+    move $4, $17
+    PTR $5, queue_attr
+    ADD $6, $sp, 1792
+    call SYS_mq_getsetattr
+#if ABI_BITS == 64
+    ld $8, 1792($sp)
+#else
+    lw $8, 1792($sp)
+#endif
+    check $8, 128
+mq_done:
     move $4, $17
     call SYS_close
     move $4, $zero
@@ -842,6 +878,8 @@ queue_digit:
     ADD $5, $sp, 64
     addiu $6, $zero, 1
     addiu $8, $zero, 89
+    sll $23, $23, 3
+    subu $8, $8, $23
     sb $8, 64($sp)
     call WRITE_NR
     addiu $4, $zero, 55
@@ -863,6 +901,12 @@ user_mask:
 #else
     .word 0x8000, 0, 0, 0
 #endif.balign 8
+queue_nb:
+#if ABI_BITS == 64
+    .dword 128, 0, 0, 0, 0, 0, 0, 0
+#else
+    .word 128, 0, 0, 0, 0, 0, 0, 0
+#endif
 queue_attr:
 #if ABI_BITS == 64
     .dword 0, 2, 16, 0, 0, 0, 0, 0
