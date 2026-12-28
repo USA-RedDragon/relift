@@ -8652,7 +8652,7 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
             nvn_stat_add(&nvn_ab_engaged, 1);
             return bind_slots(r, e, single, e->x[2], count, snap->bytes + snap->at[i]);
         }
-    if (count && !nvn_vk_reading_guest(nvn_gpu_guest(addr), (uint64_t)count * 16))
+    if (count && !nvn_draw_indirect_settle(r, nvn_gpu_guest(addr), (uint64_t)count * 16))
         return nvn_vk_stop(r, "the host device failed a submit");
     const uint8_t *slots = count ? nvn_rd("deferred bind array", r->mem, nvn_gpu_guest(addr), (uint64_t)count * 16) : NULL;
     if (count && !slots)

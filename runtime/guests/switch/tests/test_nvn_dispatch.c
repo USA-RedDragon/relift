@@ -905,6 +905,34 @@ TEST(nvn_xfb_mirrored_counts_move_on_the_device_in_command_order)
  * is waited for, leaving the open batch open; bytes no recorded or running work writes are read at once, with no
  * submit. Each read finds the value the device wrote.
  */
+TEST(nvn_live_deferred_binding_observes_an_earlier_pending_report)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t pool = heap, storage = heap + 0x100000;
+    if (!T_NEED_NVN_READY())
+        return;
+    CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(gpu != storage);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    rl_st32(t_mem(), storage + 0x40, 41);
+    const nvn_cmd value = { .op = NVN_CMD_REPORT_VALUE, .x = { 0, 53, gpu + 0x40 } };
+    const nvn_cmd bind = { .op = NVN_CMD_BIND_TEXTURES_DEFERRED, .x = { 0, 0, 0, 1, gpu + 0x40 } };
+    nvn_lock();
+    CHECK_EQ(nvn_vk_cmd(&r, &value), RL_OK);
+    CHECK(nvn_counters_report_due(storage + 0x40, 4));
+    CHECK_EQ(rl_ld32(t_mem(), storage + 0x40), 41u);
+    CHECK_EQ(nvn_vk_cmd(&r, &bind), RL_OK);
+    uint32_t handle = rl_ld32(st.bank2[0], NVN_BANK2_TEXTURES);
+    CHECK(nvn_vk_flush(&r));
+    nvn_unlock();
+    CHECK_EQ(rl_ld32(t_mem(), storage + 0x40), 53u);
+    CHECK_EQ(handle, 53u);
+}
+
 TEST(nvn_mesh_count_observes_an_earlier_pending_report)
 {
     rl_ctx *c = t_boot(NULL);
