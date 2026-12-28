@@ -69,6 +69,48 @@ fn calls_require_an_acyclic_balanced_return_path() {
 }
 
 #[test]
+fn interrupt_needs_an_acknowledged_fixed_vector_and_return() {
+    for (idx, word, supported) in [
+        (6, 0x7d02, true),
+        (6, 0x7d04, false),
+        (8, 0x4580, false),
+        (27, 0x0280, false),
+        (28, 0x7d08, false),
+    ] {
+        let mut code = fixture::interrupt();
+        code[idx] = word;
+        let file = synth::ncch(&NcchSpec {
+            romfs: vec![("irq".into(), fixture::autonomous(&code))],
+            ..Default::default()
+        });
+        let images = components(&file).unwrap();
+        let image = images.values().next().unwrap();
+        assert_eq!(image.program.is_some(), supported);
+    }
+}
+
+#[test]
+fn each_fixed_line_requires_matching_enable_and_route() {
+    for line in 0..3u16 {
+        for mismatch in [false, true] {
+            let mut code = fixture::interrupt();
+            code[27] = 0x80 | (0x100 << line);
+            code[28] = 0x7d06 + 2 * ((line + u16::from(mismatch)) % 3);
+            let vector = 6 + usize::from(line) * 8;
+            code.splice(6..6, vec![0; vector - 6]);
+            code.insert(vector + 1, 0);
+            code[1] = u16::try_from(vector + 4).unwrap();
+            let file = synth::ncch(&NcchSpec {
+                romfs: vec![("line".into(), fixture::autonomous(&code))],
+                ..Default::default()
+            });
+            let images = components(&file).unwrap();
+            assert_eq!(images.values().next().unwrap().program.is_some(), !mismatch);
+        }
+    }
+}
+
+#[test]
 fn startup_handshake_stays_on_the_mixer() {
     let file = synth::ncch(&NcchSpec {
         romfs: vec![

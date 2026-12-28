@@ -692,6 +692,22 @@ TEST(dsp_direct_calls_return_to_the_notification)
     rl_audio_set_backend(NULL);
 }
 
+TEST(dsp_interrupt_handler_enables_stereo_and_returns)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_20, sizeof upload_20);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ(captured[0], 18);
+    CHECK_EQ(captured[319], -12);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)
 {
     if (!T_FIXTURE(boot()))

@@ -57,6 +57,13 @@ pub fn calls() -> Vec<u16> {
     code
 }
 
+pub fn interrupt() -> Vec<u16> {
+    let mut code = stream();
+    code.splice(17..18, [0x0037, 0x0180, 0x7d06, 0x7d04, 0x0482]);
+    code.splice(0..0, [0x4180, 9, 0, 0, 0, 0, 0x7d02, 0x7dbe, 0x45c0]);
+    code
+}
+
 pub fn standard(flags: u8) -> Vec<u8> {
     let mut file = vec![0; 0x308];
     file[0x100..0x104].copy_from_slice(b"DSP1");

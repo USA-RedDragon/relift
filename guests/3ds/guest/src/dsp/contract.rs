@@ -1,5 +1,5 @@
 //! Proof for code-only DSP1 streams, not a decoder or an execution path.
-//! The accepted instruction forms are T107, T113, T123, T212, T227 and T153 from
+//! The accepted forms include direct calls, returns and fixed software interrupts from
 //! cpus/teak/gen/teak.sail. Reject any other effect before emission.
 
 use relift_3ds_formats::dsp::Component;
@@ -17,6 +17,8 @@ struct Stream {
     descriptor: [u8; 5],
     slot: Option<u8>,
     enabled: bool,
+    vector: Option<u16>,
+    triggered: bool,
     samples: usize,
     frames: usize,
 }
@@ -105,6 +107,21 @@ impl Stream {
                     }
                     self.block(graph, target, depth + 1)?;
                 }
+                0x00 if arg == 0x37 && !self.triggered && depth == 0 => {
+                    let line = self.vector.ok_or("DSP1 missing interrupt vector")?;
+                    if self.replies != 4
+                        || self.page != Some(0x82)
+                        || self.literal != Some(1)
+                        || words.next() != Some(0x80 | (0x100 << line))
+                        || words.next() != Some(0x7d06 + 2 * line)
+                        || words.next() != Some(0x7d04)
+                        || words.next() != Some(0x0482)
+                    {
+                        return Err("DSP1 unproved fixed interrupt source or route");
+                    }
+                    self.triggered = true;
+                    self.store(0xbe, 1)?;
+                }
                 0x04 => self.page = Some(arg),
                 0x05 => self.literal = Some(arg),
                 0x7d => self.store(arg, 1)?,
@@ -133,7 +150,32 @@ impl Stream {
                 graph.entries.insert(target);
             }
         }
-        self.block(&mut graph, 0, 0)?;
+        let reset = match code {
+            [0x4180, target, ..] => {
+                let start = usize::from(*target);
+                let prefix = code.get(2..start).ok_or("DSP1 reset target")?;
+                let offset = prefix
+                    .iter()
+                    .position(|&w| w != 0)
+                    .ok_or("DSP1 missing handler")?;
+                self.vector = Some(match offset + 2 {
+                    6 => 0,
+                    14 => 1,
+                    22 => 2,
+                    _ => return Err("DSP1 unknown fixed interrupt vector"),
+                });
+                let mut handler = prefix[offset..].iter().copied().filter(|&w| w != 0);
+                if !handler.by_ref().eq([0x7d02, 0x7dbe, 0x45c0]) {
+                    return Err("DSP1 handler must acknowledge, enable audio and return");
+                }
+                start
+            }
+            _ => 0,
+        };
+        self.block(&mut graph, reset, 0)?;
+        if self.vector.is_some() && !self.triggered {
+            return Err("DSP1 unused interrupt vector");
+        }
         if !graph.entries.is_subset(&graph.visited) {
             return Err("DSP1 unreachable call region");
         }
