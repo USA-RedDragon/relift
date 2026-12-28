@@ -110,7 +110,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     ctr_p.allowed_count = p->service_count;
     ctr_p.debug_out = g_debug_file ? debug_out : NULL;
     if (ctr_mem_init(p->segments, p->segment_count, p->stack_size) != 0 || ctr_gsp_init() != 0) {
-        ctr_mem_release_private_backings();
+        ctr_mem_release_backings();
         return fail("cannot map the code set");
     }
     rl_set_mem_base(ctr_p.vm.base);
@@ -129,7 +129,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     rl_startup *tx = rl_startup_begin();
     if (rl_startup_units(tx, p->units, p->unit_count) != 0 || rl_startup_commit(tx) != 0) {
         rl_startup_abort(tx);
-        ctr_mem_release_private_backings();
+        ctr_mem_release_backings();
         return fail("cannot register the lifted units");
     }
     ctr_pica_start();

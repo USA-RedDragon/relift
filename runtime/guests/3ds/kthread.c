@@ -369,7 +369,7 @@ static void finish_process_exit(void)
         ctr_mem_fini();
         ctr_release_handles();
     }
-    ctr_mem_release_private_backings();
+    ctr_mem_release_backings();
     if (ctr_p.notifications.semaphore) {
         ctr_obj_unref(&ctr_p.notifications.semaphore->o);
         ctr_p.notifications.semaphore = NULL;

@@ -118,7 +118,8 @@ static int map_fresh_private(uint32_t addr, uint32_t size)
     const uint32_t perm = CTR_PERM_R | CTR_PERM_W;
     if (ctr_p.vm.host_page != CTR_PAGE || !size)
         return map(addr, size, CTR_MS_PRIVATE, perm);
-    ctr_memblock *b = ctr_obj_new(CTR_K_MEMBLOCK, sizeof *b);
+    const uint32_t pages = size / CTR_PAGE;
+    ctr_memblock *b = ctr_obj_new(CTR_K_MEMBLOCK, sizeof *b + pages);
     if (!b)
         return map(addr, size, CTR_MS_PRIVATE, perm);
     b->o.drop = memblock_drop;
@@ -139,23 +140,35 @@ static int map_fresh_private(uint32_t addr, uint32_t size)
     }
     b->mapped = addr;
     b->size = size;
-    b->next_private = ctr_p.private_backings;
+    b->live_pages = pages;
+    b->next_backing = ctr_p.private_backings;
     ctr_p.private_backings = b;
     return 0;
 }
 
-static void forget_private_backings(uint32_t addr, uint32_t size)
+static void retire_private_pages(uint32_t addr, uint32_t size)
 {
     if (!size)
         return;
     ctr_memblock **link = &ctr_p.private_backings;
     while (*link) {
         ctr_memblock *b = *link;
-        if (addr < (uint64_t)b->mapped + b->size && b->mapped < (uint64_t)addr + size) {
-            *link = b->next_private;
-            ctr_obj_unref(&b->o);
+        const uint64_t end = (uint64_t)addr + size, backing_end = (uint64_t)b->mapped + b->size;
+        if (addr < backing_end && b->mapped < end) {
+            const uint32_t first = addr <= b->mapped ? 0 : (addr - b->mapped) / CTR_PAGE;
+            const uint32_t last = (uint32_t)((end < backing_end ? end : backing_end) - b->mapped) / CTR_PAGE;
+            for (uint32_t page = first; page < last; page++) {
+                if (!b->retired[page]) {
+                    b->retired[page] = 1;
+                    b->live_pages--;
+                }
+            }
+        }
+        if (b->live_pages) {
+            link = &b->next_backing;
         } else {
-            link = &b->next_private;
+            *link = b->next_backing;
+            ctr_obj_unref(&b->o);
         }
     }
 }
@@ -198,7 +211,7 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
     }
     stack_size = page_up(stack_size ? stack_size : 0x4000u);
     ctr_p.stack_bottom = CTR_STACK_TOP - stack_size;
-    forget_private_backings(ctr_p.stack_bottom, stack_size);
+    retire_private_pages(ctr_p.stack_bottom, stack_size);
     int stack_rc = ctr_p.stack_bottom >= CTR_HEAP_BASE ? map_fresh_private(ctr_p.stack_bottom, stack_size) :
                    map(ctr_p.stack_bottom, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W);
     if (stack_rc != 0)
@@ -219,20 +232,26 @@ fail:
     return -1;
 }
 
-void ctr_mem_release_private_backings(void)
+void ctr_mem_release_backings(void)
 {
     while (ctr_p.private_backings) {
         ctr_memblock *b = ctr_p.private_backings;
-        ctr_p.private_backings = b->next_private;
+        ctr_p.private_backings = b->next_backing;
         rl_shm_destroy(&b->shm);
         b->has_shm = false;
+        ctr_obj_unref(&b->o);
+    }
+    while (ctr_p.mapped_blocks) {
+        ctr_memblock *b = ctr_p.mapped_blocks;
+        ctr_p.mapped_blocks = b->next_backing;
+        b->next_backing = NULL;
         ctr_obj_unref(&b->o);
     }
 }
 
 void ctr_mem_fini(void)
 {
-    ctr_mem_release_private_backings();
+    ctr_mem_release_backings();
     if (ctr_p.vm_ready)
         rl_vm_destroy(&ctr_p.vm);
     ctr_p.vm_ready = false;
@@ -316,18 +335,18 @@ static bool ipc_backing_contains(const ctr_memblock *b, uint32_t source, uint32_
 static ctr_memblock *ipc_shared_source(uint32_t source, uint32_t size)
 {
     if (all_state(source, size, CTR_MS_PRIVATE)) {
-        for (ctr_memblock *b = ctr_p.private_backings; b; b = b->next_private) {
-            if (ipc_backing_contains(b, source, size))
+        for (ctr_memblock *b = ctr_p.private_backings; b; b = b->next_backing) {
+            if (!ipc_backing_contains(b, source, size))
+                continue;
+            const uint32_t offset = source - b->mapped;
+            const uint32_t first = offset / CTR_PAGE, last = page_up(offset + size) / CTR_PAGE;
+            if (!memchr(b->retired + first, 1, last - first))
                 return b;
         }
     }
     if (!all_state(source, size, CTR_MS_SHARED))
         return NULL;
-    for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
-        ctr_obj *o = ctr_p.handles[i];
-        if (!o || o->kind != CTR_K_MEMBLOCK)
-            continue;
-        ctr_memblock *b = (ctr_memblock *)o;
+    for (ctr_memblock *b = ctr_p.mapped_blocks; b; b = b->next_backing) {
         if (ipc_backing_contains(b, source, size))
             return b;
     }
@@ -435,7 +454,7 @@ static bool heap_alias_map(uint32_t dst, uint32_t src, uint32_t size, uint32_t p
     if (rl_vm_set(&ctr_p.vm, dst, size, vm_perm(perm), ctr_tag(CTR_MS_ALIAS, perm), RL_VM_KEEP) != 0 ||
         rl_vm_map_shm(&ctr_p.vm, src, size, &a->shm) != 0)
         goto discard_dst;
-    forget_private_backings(src, size);
+    retire_private_pages(src, size);
     if (rl_vm_set(&ctr_p.vm, src, size, RL_VM_NONE, ctr_tag(CTR_MS_ALIASED, 0), RL_VM_KEEP) != 0) {
         if (rl_vm_host_reapply(&ctr_p.vm, src, size) != 0)
             rl_stop("3ds", "cannot restore private heap protection after remap");
@@ -549,7 +568,7 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
         if (rl_vm_set(&ctr_p.vm, addr0, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
             return CTR_INVALID_ADDRESS;
         if (heap)
-            forget_private_backings(addr0, size);
+            retire_private_pages(addr0, size);
         ctr_p.committed -= size;
         *out = addr0;
         return CTR_OK;
@@ -641,6 +660,9 @@ uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm)
         rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_KEEP);
     }
     b->mapped = addr;
+    b->next_backing = ctr_p.mapped_blocks;
+    ctr_p.mapped_blocks = b;
+    ctr_obj_ref(&b->o);
     return CTR_OK;
 }
 
@@ -659,8 +681,15 @@ uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr)
         return CTR_INVALID_ADDRESS;
     if (b->private_map)
         rl_vm_kernel_read(&ctr_p.vm, b->shm.host, addr, b->size);
+    if (rl_vm_set(&ctr_p.vm, addr, b->size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+        return CTR_INVALID_ADDRESS_STATE;
+    ctr_memblock **link = &ctr_p.mapped_blocks;
+    while (*link != b)
+        link = &(*link)->next_backing;
+    *link = b->next_backing;
+    b->next_backing = NULL;
     b->private_map = false;
-    rl_vm_set(&ctr_p.vm, addr, b->size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD);
     b->mapped = 0;
+    ctr_obj_unref(&b->o);
     return CTR_OK;
 }

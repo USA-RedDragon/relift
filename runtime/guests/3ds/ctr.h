@@ -216,7 +216,9 @@ typedef struct ctr_memblock {
      * than the block's, so the object cannot be mapped there); shm.host is out of date until the unmap copies back.
      */
     bool private_map;
-    struct ctr_memblock *next_private;
+    struct ctr_memblock *next_backing;
+    uint32_t live_pages;
+    uint8_t retired[];
 } ctr_memblock;
 
 /**
@@ -335,7 +337,7 @@ typedef struct ctr_process {
     uint32_t linear_next;
     uint32_t stack_bottom;
     struct ctr_heap_alias *heap_aliases;
-    ctr_memblock *private_backings;
+    ctr_memblock *private_backings, *mapped_blocks;
     uint64_t limit[CTR_RL_COUNT];
     uint64_t current[CTR_RL_COUNT];
     ctr_obj reslimit;
@@ -383,8 +385,8 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor);
 bool ctr_ipc_unmap(const ctr_ipc_mapping *m);
 bool ctr_ipc_can_copy_back(const ctr_ipc_mapping *m);
 bool ctr_ipc_copy_back(const ctr_ipc_mapping *m);
-/** @brief Releases initial image backing handles, leaving existing VM views intact. */
-void ctr_mem_release_private_backings(void);
+/** @brief Releases process backing references, leaving existing VM views intact. */
+void ctr_mem_release_backings(void);
 /** @brief Frees the address space. */
 void ctr_mem_fini(void);
 /** @brief svcControlMemory: op, addr0, addr1, size, perm; the address in *out. */

@@ -2190,6 +2190,57 @@ TEST(guest_ipc_mixed_range_aliases_the_middle_and_copies_only_edge_bytes)
     CHECK(!strcmp(got, "X"));
 }
 
+TEST(guest_ipc_mixed_reply_accepts_a_shared_mapping_after_last_handle_close)
+{
+    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    uint32_t h;
+    CHECK_EQ(ctr_memblock_create(0, 3u * CTR_PAGE, 3, 3, &h), CTR_OK);
+    ctr_memblock *b = ctr_handle_kind(NULL, h, CTR_K_MEMBLOCK);
+    CHECK(b != NULL);
+    CHECK_EQ(ctr_memblock_map(b, CTR_SHARED_BASE, 3), CTR_OK);
+    const uint32_t src = CTR_SHARED_BASE + CTR_PAGE - 4u;
+    const uint32_t desc = ((CTR_PAGE + 8u) << 4) | 0xEu;
+    ctr_ipc_mapping m = {0}, later = {0};
+    ctr_write32(src, 0x11u);
+    CHECK(ctr_ipc_map(&m, src, desc));
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+    CHECK(ctr_handle_kind(NULL, h, CTR_K_MEMBLOCK) == NULL);
+    ctr_write32(m.target, 0x22u);
+    CHECK(ctr_ipc_can_copy_back(&m));
+    CHECK(ctr_ipc_copy_back(&m));
+    CHECK(ctr_ipc_unmap(&m));
+    CHECK_EQ(ctr_read32(src), 0x22u);
+    CHECK(ctr_ipc_map(&later, src, desc));
+    CHECK_EQ(ctr_read32(later.target), 0x22u);
+    CHECK(ctr_ipc_unmap(&later));
+}
+
+TEST(guest_ipc_mixed_reply_accepts_surviving_pages_after_an_unrelated_heap_free)
+{
+    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    const uint32_t base = CTR_HEAP_BASE, src = base + 3u * CTR_PAGE - 4u;
+    const uint32_t desc = ((CTR_PAGE + 8u) << 4) | 0xEu;
+    const uint32_t hole = base + CTR_PAGE;
+    uint32_t out;
+    CHECK_EQ(ctr_control_memory(3, base, 0, 5u * CTR_PAGE, 3, &out), CTR_OK);
+    ctr_ipc_mapping m = {0};
+    ctr_write32(src, 0x11u);
+    CHECK(ctr_ipc_map(&m, src, desc));
+    CHECK_EQ(ctr_control_memory(1, hole, 0, CTR_PAGE, 0, &out), CTR_OK);
+    CHECK(!ctr_mem_ok(hole, 1, false));
+    CHECK_EQ(ctr_control_memory(3, hole, 0, CTR_PAGE, 3, &out), CTR_OK);
+    ctr_write32(m.target, 0x22u);
+    CHECK(ctr_ipc_can_copy_back(&m));
+    CHECK(ctr_ipc_copy_back(&m));
+    CHECK_EQ(ctr_read32(src), 0x22u);
+    CHECK_EQ(ctr_control_memory(1, src + 4u, 0, CTR_PAGE, 0, &out), CTR_OK);
+    CHECK_EQ(ctr_control_memory(3, src + 4u, 0, CTR_PAGE, 3, &out), CTR_OK);
+    CHECK(!ctr_ipc_can_copy_back(&m));
+    CHECK(ctr_ipc_unmap(&m));
+}
+
 TEST(guest_ipc_mapped_buffers_preserve_queued_and_interleaved_requests)
 {
     if (!T_FIXTURE(boot()))
