@@ -1953,21 +1953,7 @@ impl Tx {
                 }
             };
             if let Some(b) = bit {
-                let b = t.bit(b);
-                let index = t.bit_index(lane);
-                let b = t.op(op::SHIFT_LEFT_LOGICAL, b, index);
-                let b = if let Some(h) = high {
-                    let old = t.ld(h);
-                    let hi = t.lane_word(zero, b, lane);
-                    let new = t.op(op::BITWISE_OR, old, hi);
-                    t.st(h, new);
-                    t.lane_word(b, zero, lane)
-                } else {
-                    b
-                };
-                let m = t.ld(acc);
-                let m = t.op(op::BITWISE_OR, m, b);
-                t.st(acc, m);
+                t.accumulate_bit(acc, high, zero, lane, b);
             }
             Ok(())
         })?;

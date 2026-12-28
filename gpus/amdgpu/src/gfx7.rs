@@ -3,9 +3,16 @@
 //! Vulkan invocation therefore carries one active lane's VGPRs and VCC bit,
 //! independent of the host subgroup size. Only locally defined scalar values are read.
 
-mod float;
+/// Lower one CI compute wave. Dispatch exactly one workgroup of 64 guest
+/// threads (one host invocation) with seven user SGPRs, MODE 0xc0 and
+/// exceptions disabled. Bind the ordinary compute ABI and memory window.
+pub fn compute_wave(code: &[u32]) -> Result<Vec<u32>, String> {
+    crate::lower::compute_wave(code).map_err(|e| e.to_string())
+}
+
+pub(crate) mod float;
 mod integer;
-mod packed;
+pub(crate) mod packed;
 mod sop1;
 mod sop2;
 mod vopc;

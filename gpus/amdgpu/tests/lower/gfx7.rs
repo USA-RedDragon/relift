@@ -76,6 +76,88 @@ fn gfx7_valu_integer_forms() {
         }
     }
 }
+/// Sea Islands §§3, 6, 8: CMPX writes both the destination and EXEC.
+/// Restore EXEC after saving it, then publish both pairs to every lane.
+#[test]
+fn gfx7_compute_masks() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    for op in [1, 17] {
+        for long in [false, true] {
+            let mut words = vec![0x7e022300, 0x7e040206, 0xbe88047e, 0xbefe0404];
+            let dst = if long { 12 } else { 106 };
+            if long {
+                words.extend([0xd0000000 | (op << 17) | dst, 0x101 | (0x102 << 9)]);
+            } else {
+                words.push(0x7c000501 | (op << 17));
+            }
+            words.extend([
+                0xbe8a047e,
+                0xbefe0408,
+                0x7e040200 | dst,
+                0x7e060200 | (dst + 1),
+                0x7e08020a,
+                0x7e0a020b,
+                0xe0782000,
+                0x80000200,
+                0xbf8c0000,
+                0xbf810000,
+            ]);
+            for bad in [
+                0x7e002300, 0xbe89047e, 0x7e02026a, 0xd0000000, 0xe0782000, 0xbf810000,
+            ] {
+                assert!(relift_gpu_amdgpu::gfx7::compute_wave(&[bad, 0xbf810000]).is_err());
+            }
+            let spv = relift_gpu_amdgpu::gfx7::compute_wave(&words).unwrap();
+            spirv_val(&spv);
+            for mask in [0u64, u64::MAX, 0x8000000180000001, 0x923456789abcdef0] {
+                let mut abi = [0; ABI_WORDS as usize];
+                abi[..7].copy_from_slice(&[
+                    0x10000,
+                    16 << 16,
+                    64,
+                    0x77fac,
+                    mask as u32,
+                    (mask >> 32) as u32,
+                    33f32.to_bits(),
+                ]);
+                abi[ABI_MEMORY_BASE as usize] = 0x10000;
+                let inv = Invocation {
+                    abi,
+                    mem: vec![0xdeadbeef; 256],
+                    inputs: vec![],
+                    outputs: vec![],
+                };
+                let ran = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+                let mut invalid = inv;
+                invalid.abi[2] = 63;
+                let rejected = execute_module(&spv, &opts, &invalid, [0; 3], 0);
+                assert_eq!(
+                    rejected.abi[ABI_FAULT as usize],
+                    relift_gpu_amdgpu::lower::fault::RESOURCE
+                );
+                assert_eq!(rejected.mem, invalid.mem);
+                let pass = mask & 0x1ffffffff;
+                let exec = if op == 17 { pass } else { mask };
+                for &pair in ran.mem.as_chunks::<4>().0 {
+                    assert_eq!(
+                        pair,
+                        [
+                            pass as u32,
+                            (pass >> 32) as u32,
+                            exec as u32,
+                            (exec >> 32) as u32
+                        ]
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn gfx7_byte_conversions() {
     for opcode in 0x191..=0x194 {

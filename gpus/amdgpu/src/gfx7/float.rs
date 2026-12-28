@@ -21,7 +21,7 @@ fn input(m: &mut Module, bits: u32, abs: bool, neg: bool) -> u32 {
     }
 }
 
-pub(super) fn compare(
+pub(crate) fn compare(
     m: &mut Module,
     opcode: u32,
     a: u32,

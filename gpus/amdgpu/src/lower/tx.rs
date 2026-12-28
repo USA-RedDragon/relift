@@ -3,6 +3,8 @@
 //! memory window, the helpers every instruction class uses, the lane loop
 //! and the program counter's dispatch loop over basic blocks.
 
+pub(crate) mod ci;
+
 use super::{
     ABI_BINDING, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, KAT_BINDING, KAT_FAULT, KAT_MEMORY,
     KAT_MEMORY_BYTES, KAT_SCC, KAT_SGPR, KAT_VGPR, KAT_WORDS, LowerError, MEMORY_BINDING, Options,
@@ -801,6 +803,31 @@ impl Tx {
         }
         let hi = self.sreg(reg + 1);
         self.op(op::BITWISE_OR, lo, hi)
+    }
+
+    pub(super) fn accumulate_bit(
+        &mut self,
+        acc: u32,
+        high: Option<u32>,
+        zero: u32,
+        lane: u32,
+        b: u32,
+    ) {
+        let b = self.bit(b);
+        let index = self.bit_index(lane);
+        let b = self.op(op::SHIFT_LEFT_LOGICAL, b, index);
+        let b = if let Some(h) = high {
+            let old = self.ld(h);
+            let hi = self.lane_word(zero, b, lane);
+            let new = self.op(op::BITWISE_OR, old, hi);
+            self.st(h, new);
+            self.lane_word(b, zero, lane)
+        } else {
+            b
+        };
+        let m = self.ld(acc);
+        let m = self.op(op::BITWISE_OR, m, b);
+        self.st(acc, m);
     }
 
     pub(super) fn bit_index(&mut self, lane: u32) -> u32 {

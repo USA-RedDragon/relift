@@ -1,0 +1,213 @@
+//! AMD Sea Islands §§3, 6, 8, 13. CI CMPX writes the mask pair and
+//! EXEC, unlike RDNA2. Share the private wave register file and ballot
+//! accumulation, not the RDNA2 decoder or instruction definitions.
+use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
+use crate::gfx7::{float, packed};
+
+fn stop<T>(why: &str) -> Res<T> {
+    Err(LowerError::Unsupported(format!("gfx7 compute: {why}")))
+}
+
+/// IDXEN, stride 16, 64 records, no swizzle or add-tid. Only v0
+/// (the local X coordinate) may index this resource.
+fn store(t: &mut Tx, first: u32) -> Res<()> {
+    let lo = t.sreg(0);
+    let upper = t.sreg(1);
+    let count = t.sreg(2);
+    let format = t.sreg(3);
+    let stride = t.opk(op::SHIFT_RIGHT_LOGICAL, upper, 16);
+    let shape = t.testk(op::I_EQUAL, stride, 16);
+    let size = t.testk(op::I_EQUAL, count, 64);
+    let fmt = t.testk(op::I_EQUAL, format, 0x77fac);
+    let bounds = t.and_b(shape, size);
+    let valid = t.and_b(bounds, fmt);
+    let bits = t.selk(valid, 0, fault::RESOURCE);
+    t.fault(bits);
+    let hi = t.opk(op::BITWISE_AND, upper, 65535);
+    let base = t.pair(lo, hi);
+    let bytes = t.cu64(1024);
+    let align = t.cu(4);
+    let (ok, start) = t.checked_range(base, align, bytes, valid);
+    let exec = t.sreg(EXEC_LO);
+    t.lanes(exec, |t, lane| {
+        let index = t.vreg(0, lane);
+        let offset = t.opk(op::SHIFT_LEFT_LOGICAL, index, 2);
+        let dst = t.op(op::I_ADD, start, offset);
+        for n in 0..4 {
+            let value = t.vreg(first + n, lane);
+            let word = t.opk(op::I_ADD, dst, n);
+            t.window_store(word, value, None, ok);
+        }
+        Ok(())
+    })
+}
+
+struct Compare {
+    code: u32,
+    dst: u32,
+    src: [u32; 2],
+    abs: u32,
+    neg: u32,
+}
+
+impl Compare {
+    fn decode(word: u32, extra: Option<u32>) -> Res<Self> {
+        let code = (word >> 17) & 511;
+        if word >> 25 == 0x3e && code & 255 < 32 && word & 511 >= 256 {
+            return Ok(Self {
+                code: code & 255,
+                dst: VCC_LO,
+                src: [word & 255, (word >> 9) & 255],
+                abs: 0,
+                neg: 0,
+            });
+        }
+        if let Some(args) = extra
+            && code < 32
+            && word & 0x1fc00 == 0
+            && args & 0x9ffc0000 == 0
+            && args & 0x20100 == 0x20100
+        {
+            let dst = word & 255;
+            if dst.is_multiple_of(2) && (dst == VCC_LO || (8..=102).contains(&dst)) {
+                return Ok(Self {
+                    code,
+                    dst,
+                    src: [args & 255, (args >> 9) & 255],
+                    abs: (word >> 8) & 3,
+                    neg: args >> 29,
+                });
+            }
+        }
+        stop("unsupported compare encoding")
+    }
+
+    fn emit(&self, t: &mut Tx) -> Res<()> {
+        let exec = t.sreg(EXEC_LO);
+        let zero = t.cu(0);
+        let low = t.var(0);
+        let high = t.var(0);
+        t.lanes(exec, |t, lane| {
+            let [x, y] = self.src.map(|n| t.vreg(n, lane));
+            let bit = float::compare(&mut t.m, self.code, x, y, self.abs, self.neg)
+                .map_err(LowerError::Unsupported)?;
+            t.accumulate_bit(low, Some(high), zero, lane, bit);
+            Ok(())
+        })?;
+        for (i, reg) in [(0, low), (1, high)] {
+            let value = t.ld(reg);
+            t.set_sreg(self.dst + i, value);
+            if self.code >= 16 {
+                t.set_sreg(EXEC_LO + i, value);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
+    let [body @ .., 0xbf810000] = code else {
+        return stop("missing S_ENDPGM");
+    };
+    let mut options = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    options.wave64 = true;
+    let mut t = Tx::new(&options);
+    t.flush = true;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    t.graphics_inputs(&options)?;
+    let mut scalar = [false; 128];
+    scalar[..7].fill(true);
+    scalar[126..].fill(true);
+    let mut vector = [false; 256];
+    vector[0] = true;
+    let mut full = [false; 64];
+    full[63] = true;
+    let mut words = body.iter().copied();
+    while let Some(word) = words.next() {
+        if word & 0xff80ff00 == 0xbe800400 {
+            let src = word & 255;
+            let dst = (word >> 16) & 127;
+            if !src.is_multiple_of(2)
+                || src > 126
+                || !scalar[src as usize]
+                || !scalar[src as usize + 1]
+                || !dst.is_multiple_of(2)
+                || !matches!(dst, 8..=102 | 106 | 126)
+            {
+                return stop("invalid scalar pair move");
+            }
+            for i in 0..2 {
+                let value = t.sreg(src + i);
+                t.set_sreg(dst + i, value);
+                scalar[(dst + i) as usize] = true;
+            }
+            full[dst as usize / 2] = full[src as usize / 2];
+        } else if word >> 25 == 0x3e || word >> 26 == 0x34 {
+            let next = if word >> 26 == 0x34 {
+                words.next()
+            } else {
+                None
+            };
+            let cmp = Compare::decode(word, next)?;
+            if !cmp.src.iter().all(|&n| vector[n as usize]) {
+                return stop("undefined compare input");
+            }
+            cmp.emit(&mut t)?;
+            let target = cmp.dst as usize;
+            scalar[target..target + 2].fill(true);
+            full[target / 2] = false;
+            if cmp.code >= 16 {
+                full[63] = false;
+            }
+        } else if word >> 25 == 0x3f {
+            let dst = (word >> 17) & 255;
+            let src = word & 511;
+            let op = (word >> 9) & 255;
+            if dst == 0 || !matches!(op, 1 | 17) {
+                return stop("unsupported vector destination or opcode");
+            }
+            if (src < 256 && (src >= 128 || !scalar[src as usize]))
+                || (src >= 256 && !vector[(src - 256) as usize])
+            {
+                return stop("undefined vector source");
+            }
+            let exec = t.sreg(EXEC_LO);
+            t.lanes(exec, |t, lane| {
+                let mut x = if src < 256 {
+                    t.sreg(src)
+                } else {
+                    t.vreg(src - 256, lane)
+                };
+                if op == 17 {
+                    x = packed::convert(&mut t.m, 0x191, x, 0, false);
+                }
+                t.set_vreg(dst, lane, x);
+                Ok(())
+            })?;
+            vector[dst as usize] |= full[63];
+        } else if word == 0xe0782000 {
+            let Some(args) = words.next() else {
+                return stop("truncated buffer store");
+            };
+            let first = ((args >> 8) & 255) as usize;
+            if args & 0xffff00ff != 0x80000000
+                || first > 252
+                || !vector[first..first + 4].iter().all(|&x| x)
+            {
+                return stop("unsupported buffer store operands");
+            }
+            store(&mut t, first as u32)?;
+        } else if word != 0xbf8c0000 {
+            return stop("unsupported instruction");
+        }
+    }
+    t.m.emit_void(op::RETURN, &[]);
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    Ok(t.finish(main, splice, false))
+}

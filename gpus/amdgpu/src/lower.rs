@@ -71,6 +71,7 @@ mod salu;
 pub(crate) use salu::cmp_op;
 mod smem;
 mod tx;
+pub(crate) use tx::ci::compute_wave;
 pub use tx::{
     check_vertex_exports, lower_ps5_distance, lower_ps5_live_v1, lower_ps5_live_v2, vertex_reader,
 };

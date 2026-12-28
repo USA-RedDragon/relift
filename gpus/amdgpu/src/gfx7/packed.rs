@@ -18,7 +18,7 @@ fn extract(m: &mut Module, x: u32, offset: u32, width: u32, signed: bool) -> u32
     )
 }
 
-pub(super) fn convert(m: &mut Module, code: u32, a: u32, scale: u32, clamp: bool) -> u32 {
+pub(crate) fn convert(m: &mut Module, code: u32, a: u32, scale: u32, clamp: bool) -> u32 {
     let u = m.t_u32();
     let f = m.t_f32();
     let (value, operation, factor) = if code == 0x18e {
