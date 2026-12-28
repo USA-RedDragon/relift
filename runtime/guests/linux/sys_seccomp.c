@@ -414,9 +414,9 @@ int lx_seccomp_check(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t args[6
             lx_arch_sys_result(c, -L_ENOSYS);
             return lx_signal_deliver(c, mem);
         case TRAP: {
-            lx_mutex_lock(&lx_big);
-            bool ignored = lx.sig[L_SIGSYS].handler == L_SIG_IGN;
-            lx_mutex_unlock(&lx_big);
+            lx_sigaction act;
+            lx_sigaction_swap(L_SIGSYS, NULL, &act);
+            bool ignored = act.handler == L_SIG_IGN;
             if (!(t->blocked & (UINT64_C(1) << (L_SIGSYS - 1))) && !ignored) {
                 uint8_t info[L_SIGINFO_BYTES] = {0};
                 uint32_t header[] = {L_SIGSYS, value, 1};

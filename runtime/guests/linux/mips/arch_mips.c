@@ -210,9 +210,10 @@ static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
         next.flags = in[0] ? L_SA_SIGINFO : 0;
     }
     if (a[2]) {
-        const lx_sigaction *old = &lx.sig[sig];
+        lx_sigaction old;
+        lx_sigaction_swap(sig, NULL, &old);
         const uint32_t out[MIPS_SIGACTION_WORDS] = {
-            old->flags ? MIPS_SA_SIGINFO : 0, (uint32_t)old->handler,
+            old.flags ? MIPS_SA_SIGINFO : 0, (uint32_t)old.handler,
         };
         if (!lx_put_u32s(a[2], out, MIPS_SIGACTION_WORDS))
             return -L_EFAULT;

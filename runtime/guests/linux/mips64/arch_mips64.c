@@ -199,13 +199,14 @@ static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
         next.flags = flags ? L_SA_SIGINFO : 0;
     }
     if (vm_word(a[2])) {
-        const lx_sigaction *old = &lx.sig[L_SIGUSR1];
+        lx_sigaction old;
+        lx_sigaction_swap(L_SIGUSR1, NULL, &old);
         memset(buf, 0, sizeof buf);
-        rl_st32(buf, 0, lx_g32(old->flags ? MIPS_SA_SIGINFO : 0));
+        rl_st32(buf, 0, lx_g32(old.flags ? MIPS_SA_SIGINFO : 0));
         if (RL_LINUX_MIPS_N32)
-            rl_st32(buf, 4, lx_g32((uint32_t)old->handler));
+            rl_st32(buf, 4, lx_g32((uint32_t)old.handler));
         else
-            rl_st64(buf, 8, lx_g64(old->handler));
+            rl_st64(buf, 8, lx_g64(old.handler));
         if (!lx_put(vm_word(a[2]), buf, sizeof buf))
             return -L_EFAULT;
     }

@@ -96,6 +96,46 @@ static int64_t stw(rl_ctx *c, uint64_t set, uint64_t info, int64_t sec, int64_t 
     return sq_sys(c, NR_rt_sigtimedwait, SET, info, sec < -1 ? 0 : TS, size);
 }
 
+typedef struct disposition_race {
+    int started;
+    int stop;
+} disposition_race;
+
+static void *swap_actions(void *arg)
+{
+    disposition_race *race = arg;
+    lx_sigaction caught = { .handler = 0x400000, .flags = L_SA_RESTART };
+    lx_sigaction reset = { .handler = L_SIG_DFL };
+    while (!__atomic_load_n(&race->stop, __ATOMIC_ACQUIRE)) {
+        lx_mutex_lock(&lx_big);
+        lx_sigaction_swap(L_SIGUSR1, &caught, NULL);
+        lx_sigaction_swap(L_SIGUSR1, &reset, NULL);
+        lx_mutex_unlock(&lx_big);
+        __atomic_store_n(&race->started, 1, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+
+TEST(signal_peek_uses_one_disposition_for_handler_and_restart_flags)
+{
+    CHECK(sq_boot() != NULL);
+    lx_cur()->pending[L_SIGUSR1].queued = true;
+    disposition_race race = { 0 };
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, swap_actions, &race), 0);
+    while (!__atomic_load_n(&race.started, __ATOMIC_ACQUIRE))
+        hio_wait(-1, 0, 100000, NULL);
+    bool mixed = false;
+    for (unsigned i = 0; i < 500000 && !mixed; i++) {
+        uint64_t flags = 0;
+        mixed = lx_signal_peek(&flags) && flags != L_SA_RESTART;
+    }
+    __atomic_store_n(&race.stop, 1, __ATOMIC_RELEASE);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    lx_cur()->pending[L_SIGUSR1].queued = false;
+    CHECK(!mixed);
+}
+
 TEST(rt_sigtimedwait_takes_thread_signals_before_process_ones_and_checks_like_the_kernel)
 {
     rl_ctx *c = sq_boot();

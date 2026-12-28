@@ -25,7 +25,7 @@
 
 static uint64_t bit(int sig) { return 1ull << (sig - 1); }
 
-/** @brief Signals sent to the process that every thread blocked, by number; g_shared_lock guards them. */
+/** @brief Signals sent to the process that every thread blocked, by number; g_shared_lock guards them and the dispositions. */
 static lx_pending_sig g_shared[L_NSIG + 1];
 static lx_mutex g_shared_lock = LX_MUTEX_INIT;
 /** @brief How many signals were made pending, for lx_signal_seq. */
@@ -234,9 +234,18 @@ static int next_pending(void)
     return 0;
 }
 
-static bool does_something(int sig)
+static lx_sigaction disposition(int sig, bool consume)
 {
+    lx_mutex_lock(&g_shared_lock);
     lx_sigaction act = lx.sig[sig];
+    if (consume && (act.flags & L_SA_RESETHAND) && act.handler != L_SIG_DFL && act.handler != L_SIG_IGN)
+        lx.sig[sig] = (lx_sigaction){ 0 };
+    lx_mutex_unlock(&g_shared_lock);
+    return act;
+}
+
+static bool does_something(int sig, lx_sigaction act)
+{
     return !(act.handler == L_SIG_IGN || (act.handler == L_SIG_DFL && default_ignores(sig)));
 }
 
@@ -245,7 +254,7 @@ bool lx_signal_ready(void)
     lx_thread *t = lx_cur();
     uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (queued_for(t, s) && !(mask & bit(s)) && does_something(s))
+        if (queued_for(t, s) && !(mask & bit(s)) && does_something(s, disposition(s, false)))
             return true;
     return false;
 }
@@ -331,22 +340,22 @@ int lx_signal_peek(uint64_t *flags)
     uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
         if (queued_for(t, s) && !(mask & bit(s))) {
-            if (!does_something(s))
+            lx_sigaction act = disposition(s, false);
+            if (!does_something(s, act))
                 continue;
-            if (lx.sig[s].handler == L_SIG_DFL)
+            if (act.handler == L_SIG_DFL)
                 return 0;
-            *flags = lx.sig[s].flags;
+            *flags = act.flags;
             return 1;
         }
     return 0;
 }
 
-static int take(int sig, lx_pending_sig *p, bool *ignored, rl_ctx *c);
+static int take(int sig, lx_pending_sig *p, bool *ignored, rl_ctx *c, lx_sigaction *action);
 static int lx_signal_deliver_from(rl_ctx *c, uint8_t *mem);
 
-static int run_handler(rl_ctx *c, uint8_t *mem, int sig, const lx_pending_sig *p)
+static int run_handler(rl_ctx *c, uint8_t *mem, int sig, const lx_pending_sig *p, lx_sigaction act)
 {
-    lx_sigaction act = lx.sig[sig];
     uint64_t sp;
     bool on_alt = false;
     if ((act.flags & L_SA_ONSTACK) && lx_cur()->altstack_size && !lx_cur()->on_altstack) {
@@ -369,8 +378,6 @@ static int run_handler(rl_ctx *c, uint8_t *mem, int sig, const lx_pending_sig *p
     if (!(act.flags & L_SA_NODEFER))
         lx_cur()->blocked |= bit(sig);
     lx_cur()->blocked &= ~unblockable();
-    if (act.flags & L_SA_RESETHAND)
-        lx.sig[sig] = (lx_sigaction){ 0 };
     if (on_alt)
         lx_cur()->on_altstack = true;
 
@@ -378,11 +385,12 @@ static int run_handler(rl_ctx *c, uint8_t *mem, int sig, const lx_pending_sig *p
     for (int more = next_pending(); more; more = next_pending()) {
         lx_pending_sig q;
         bool ignored;
-        if (take(more, &q, &ignored, c) == RL_PENDING)
+        lx_sigaction selected;
+        if (take(more, &q, &ignored, c, &selected) == RL_PENDING)
             return RL_PENDING;
         if (ignored)
             continue;
-        rc = run_handler(c, mem, more, &q);
+        rc = run_handler(c, mem, more, &q, selected);
         break;
     }
     if (rc != RL_OK)
@@ -429,7 +437,7 @@ int64_t lx_sigreturn(rl_ctx *c)
  * @brief Takes signal sig off the queue. Sets *ignored when its disposition
  * discards it; returns RL_PENDING when the default action ends the process.
  */
-static int take(int sig, lx_pending_sig *p, bool *ignored, rl_ctx *c)
+static int take(int sig, lx_pending_sig *p, bool *ignored, rl_ctx *c, lx_sigaction *action)
 {
     *ignored = false;
     if (__atomic_load_n(&lx_cur()->pending[sig].queued, __ATOMIC_ACQUIRE)) {
@@ -439,7 +447,7 @@ static int take(int sig, lx_pending_sig *p, bool *ignored, rl_ctx *c)
         *ignored = true;
         return RL_OK;
     }
-    lx_sigaction act = lx.sig[sig];
+    lx_sigaction act = *action = disposition(sig, true);
     if (act.handler == L_SIG_IGN || (act.handler == L_SIG_DFL && default_ignores(sig))) {
         if (act.handler == L_SIG_DFL && (sig == L_SIGSTOP || sig == L_SIGTSTP || sig == L_SIGTTIN || sig == L_SIGTTOU))
             rl_report_unknown(0x4c58535400ull | (uint64_t)sig, "linux", "signal %d would stop the process; it keeps running", sig);
@@ -471,11 +479,12 @@ static int lx_signal_deliver_from(rl_ctx *c, uint8_t *mem)
     for (int sig = next_pending(); sig; sig = next_pending()) {
         lx_pending_sig p;
         bool ignored;
-        if (take(sig, &p, &ignored, c) == RL_PENDING)
+        lx_sigaction selected;
+        if (take(sig, &p, &ignored, c, &selected) == RL_PENDING)
             return RL_PENDING;
         if (ignored)
             continue;
-        int rc = run_handler(c, mem, sig, &p);
+        int rc = run_handler(c, mem, sig, &p, selected);
         if (rc != RL_OK)
             return rc;
     }
@@ -488,13 +497,17 @@ int64_t lx_sigaction_swap(int sig, const lx_sigaction *n, lx_sigaction *old)
         return -L_EINVAL;
     if (n && (sig == L_SIGKILL || sig == L_SIGSTOP))
         return -L_EINVAL;
+    lx_mutex_lock(&g_shared_lock);
     if (old)
         *old = lx.sig[sig];
-    if (!n)
+    if (!n) {
+        lx_mutex_unlock(&g_shared_lock);
         return 0;
+    }
     lx_sigaction v = *n;
     v.mask &= ~unblockable();
     lx.sig[sig] = v;
+    lx_mutex_unlock(&g_shared_lock);
     if (v.handler == L_SIG_IGN || (v.handler == L_SIG_DFL && default_ignores(sig))) {
         lx_cur()->pending[sig].queued = false;
         lx_pending_sig gone;
@@ -512,7 +525,7 @@ static int64_t sys_rt_sigaction(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (a[1] && (sig == L_SIGKILL || sig == L_SIGSTOP))
         return -L_EINVAL;
-    lx_sigaction old = lx.sig[sig], n;
+    lx_sigaction old = disposition(sig, false), n;
     if (a[1]) {
         uint64_t k[4];
         if (!lx_get_sigaction(a[1], k))

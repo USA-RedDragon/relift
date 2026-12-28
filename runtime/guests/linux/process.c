@@ -441,9 +441,12 @@ static int64_t exec_self(uint64_t args, uint64_t env)
         return -L_ENOMEM;
     }
     uint64_t ign = 0;
-    for (int s = 1; s <= L_NSIG; s++)
-        if (lx.sig[s].handler == L_SIG_IGN)
+    for (int s = 1; s <= L_NSIG; s++) {
+        lx_sigaction act;
+        lx_sigaction_swap(s, NULL, &act);
+        if (act.handler == L_SIG_IGN)
             ign |= 1ull << (s - 1);
+    }
     size_t at = (size_t)snprintf(state, cap, EXEC_ENV "=mask=%llx;ign=%llx;per=%x;nnp=%d;it=", (unsigned long long)lx_cur()->blocked,
                                  (unsigned long long)ign, lx_personality(), (int)lx_no_new_privs());
     at += (size_t)lx_itimer_save(state + at, cap - at);
