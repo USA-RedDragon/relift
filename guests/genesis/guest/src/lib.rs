@@ -6,7 +6,7 @@ mod z80;
 
 use std::collections::BTreeMap;
 
-use relift_emit::{Function, Insn, Options, Output};
+use relift_emit::{Alternatives, Function, Insn, Options, Output};
 use relift_genesis_analyze::{Config, analyze, z80_upload_code};
 use relift_ir::Block;
 use sha2::{Digest, Sha256};
@@ -36,8 +36,10 @@ fn emit_unit(
     name: &str,
     blocks: &Blocks,
     image_id: [u8; 32],
+    versions: BTreeMap<u64, Alternatives>,
+    variants: &BTreeMap<u64, Blocks>,
 ) -> Result<Output, String> {
-    emit_unit_with_guard(bus, name, blocks, image_id, false)
+    emit_units(bus, name, blocks, image_id, false, versions, variants)
 }
 
 fn emit_unit_with_guard(
@@ -47,6 +49,26 @@ fn emit_unit_with_guard(
     image_id: [u8; 32],
     entry_guard: bool,
 ) -> Result<Output, String> {
+    emit_units(
+        bus,
+        name,
+        blocks,
+        image_id,
+        entry_guard,
+        BTreeMap::new(),
+        &BTreeMap::new(),
+    )
+}
+
+fn emit_units(
+    bus: &Bus<'_>,
+    name: &str,
+    blocks: &Blocks,
+    image_id: [u8; 32],
+    entry_guard: bool,
+    alternatives: BTreeMap<u64, Alternatives>,
+    variants: &BTreeMap<u64, Blocks>,
+) -> Result<Output, String> {
     let functions: Vec<_> = blocks
         .iter()
         .map(|(&entry, (block, raw))| Function {
@@ -54,7 +76,16 @@ fn emit_unit_with_guard(
             name: format!("{name}_{entry:x}"),
             guest_name: None,
             span: u64::from(block.len.max(1)),
-            insts: BTreeMap::from([(entry, Insn::Lifted { block, raw: *raw })]),
+            insts: std::iter::once((entry, (block, raw)))
+                .chain(
+                    variants
+                        .get(&entry)
+                        .into_iter()
+                        .flatten()
+                        .map(|(&key, (b, r))| (key, (b, r))),
+                )
+                .map(|(key, (block, raw))| (key, Insn::Lifted { block, raw: *raw }))
+                .collect(),
             tables: BTreeMap::new(),
             pads: Default::default(),
             guesses: BTreeMap::new(),
@@ -68,6 +99,7 @@ fn emit_unit_with_guard(
         image_id,
         regs_in_context: true,
         entry_guard,
+        alternatives,
         ..Options::default()
     };
     let output = relift_emit::emit(bus, &functions, &[], &opts);
@@ -84,8 +116,7 @@ fn emit_unit_with_guard(
 /// by discovery are left to the runtime's named dispatch miss.
 ///
 /// # Errors
-/// A missing reset instruction, conflicting uploaded opcodes at the same
-/// address, or a block that cannot be lifted or emitted.
+/// A missing reset instruction, ambiguous opcode masks, or a block that cannot be emitted.
 pub fn lift(rom: &[u8]) -> Result<Lifted, String> {
     let reset = rom.get(4..8).ok_or("missing reset vector")?;
     let pc = u32::from_be_bytes(reset.try_into().unwrap()) & 0xff_ffff;
@@ -124,7 +155,7 @@ pub fn lift(rom: &[u8]) -> Result<Lifted, String> {
 /// Lift known Z80 release snapshots, or return no unit without proved reset code.
 ///
 /// # Errors
-/// A snapshot is not 8 KiB, discovered opcodes conflict, or the lift failed.
+/// A snapshot is not 8 KiB, opcode masks are ambiguous, or the lift failed.
 pub fn lift_z80_uploads<'a>(
     uploads: impl IntoIterator<Item = (&'a [u8], &'a [bool])>,
     image_id: [u8; 32],

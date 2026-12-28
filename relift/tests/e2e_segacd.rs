@@ -25,7 +25,9 @@ fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {
     let mut main = Vec::new();
     if z80_upload {
         main.extend([0x4eb9, 0, 0x0800]);
-        emit_z80_upload(&mut image);
+        let mut driver = Vec::from(z80_marker(Z80_MARKER, 0x0100));
+        driver.extend([0x18, 0xfe]);
+        emit_z80_upload(&mut image, &driver);
     }
     main.extend([0x13fc, 2, 0x00a1, 0x2001]);
     for (where_, value) in [
@@ -69,52 +71,59 @@ fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {
     image
 }
 
-fn emit_z80_upload(image: &mut [u8]) {
-    const DRIVER: [u8; 7] = [0x3e, Z80_MARKER, 0x32, 0, 1, 0x18, 0xfe];
-    image[0x1000..0x1000 + DRIVER.len()].copy_from_slice(&DRIVER);
-    emit_words(
-        image,
-        0x800,
-        &[
-            0x33fc,
-            0x0100,
-            0x00a1,
-            0x1100,
-            0x33fc,
-            0x0100,
-            0x00a1,
-            0x1200,
-            0x0839,
-            0,
-            0x00a1,
-            0x1100,
-            0x66f6,
-            0x41f9,
-            0,
-            0x1000,
-            0x43f9,
-            0x00a0,
-            0,
-            0x303c,
-            DRIVER.len() as u16 - 1,
-            0x12d8,
-            0x51c8,
-            0xfffc,
-            0x33fc,
-            0,
-            0x00a1,
-            0x1200,
-            0x33fc,
-            0x0100,
-            0x00a1,
-            0x1200,
-            0x33fc,
-            0,
-            0x00a1,
-            0x1100,
-            0x4e75,
-        ],
-    );
+const REQUEST_Z80_BUS: [u16; 4] = [0x33fc, 0x0100, 0x00a1, 0x1100];
+const WAIT_FOR_Z80_BUS: [u16; 5] = [0x0839, 0, 0x00a1, 0x1100, 0x66f6];
+const RELEASE_Z80_BUS: [u16; 4] = [0x33fc, 0, 0x00a1, 0x1100];
+const ASSERT_Z80_RESET: [u16; 4] = [0x33fc, 0, 0x00a1, 0x1200];
+const RELEASE_Z80_RESET: [u16; 4] = [0x33fc, 0x0100, 0x00a1, 0x1200];
+const WAIT_FOR_Z80_PROGRESS: [u16; 4] = [0x323c, 0x0040, 0x51c9, 0xfffe];
+
+fn z80_marker(value: u8, address: u16) -> [u8; 5] {
+    let [lo, hi] = address.to_le_bytes();
+    [0x3e, value, 0x32, lo, hi]
+}
+
+fn upload_z80_bytes(image: &mut [u8], main: &mut Vec<u16>, source: u16, dest: u16, code: &[u8]) {
+    let start = usize::from(source);
+    image[start..start + code.len()].copy_from_slice(code);
+    let last = u16::try_from(code.len() - 1).unwrap();
+    main.extend([
+        0x41f9, 0, source, 0x43f9, 0x00a0, dest, 0x303c, last, 0x12d8, 0x51c8, 0xfffc,
+    ]);
+}
+
+fn emit_z80_upload(image: &mut [u8], code: &[u8]) {
+    let mut main = Vec::from(REQUEST_Z80_BUS);
+    main.extend(RELEASE_Z80_RESET);
+    main.extend(WAIT_FOR_Z80_BUS);
+    upload_z80_bytes(image, &mut main, 0x1000, 0, code);
+    main.extend([0x13fc, 0, 0x00a0, 0x0100]);
+    main.extend(ASSERT_Z80_RESET);
+    main.extend(RELEASE_Z80_RESET);
+    main.extend(RELEASE_Z80_BUS);
+    main.push(0x4e75);
+    emit_words(image, 0x800, &main);
+}
+
+fn read_z80_marker(main: &mut Vec<u16>, source: u16, dest: u16) {
+    main.extend([0x13f9, 0x00a0, source, 0x00ff, dest]);
+}
+
+fn z80_probe_rom(driver: &[u8], probe: impl FnOnce(&mut [u8], &mut Vec<u16>)) -> Vec<u8> {
+    let mut image = vec![0; 0x20000];
+    emit_words(&mut image, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    emit_z80_upload(&mut image, driver);
+    let mut main = vec![0x13fc, 2, 0x00a1, 0x2001];
+    for (dest, value) in [(0, 0x0000_2000), (4, 0x0000_0200), (0x0200, 0x60fe_0000)] {
+        main.push(0x23fc);
+        main.extend(long_words(value));
+        main.extend(long_words(0x020000 + dest));
+    }
+    main.extend([0x13fc, 1, 0x00a1, 0x2001, 0x4eb9, 0, 0x0800]);
+    probe(&mut image, &mut main);
+    main.push(0x60fe);
+    emit_words(&mut image, 0x200, &main);
+    image
 }
 
 fn disc() -> Vec<u8> {
@@ -268,6 +277,121 @@ fn main_boot_rom_runs_the_z80_driver_uploaded_by_a_byte_loop() {
         "Main read the Z80 execution marker"
     );
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn run_z80_probe(name: &str, rom: &[u8]) -> Vec<u8> {
+    let root = tiny::scratch(name);
+    let image = root.join("z80.iso");
+    relift_cache::write_if_changed(&image, &disc()).unwrap();
+    let ram = run_probe(&root, &image, rom);
+    std::fs::remove_dir_all(&root).unwrap();
+    ram
+}
+
+#[test]
+fn main_boot_rom_reads_the_z80_im1_vertical_interrupt_marker() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    const IRQ_MARKER: u8 = 0xb8;
+    const RESUME_MARKER: u8 = 0xc9;
+    let mut driver = Vec::from(z80_marker(Z80_MARKER, 0x0100));
+    driver.extend([0x31, 0xf0, 0x1f, 0xed, 0x56, 0xfb, 0x76]);
+    driver.extend(z80_marker(RESUME_MARKER, 0x0102));
+    driver.extend([0x18, 0xfe]);
+    driver.resize(0x38, 0);
+    driver.extend(z80_marker(IRQ_MARKER, 0x0101));
+    driver.extend([0xed, 0x4d]);
+    let rom = z80_probe_rom(&driver, |_, main| {
+        main.extend([0x33fc, 0x8144, 0x00c0, 4]);
+        main.extend([0x0839, 3, 0x00c0, 5, 0x67f6]);
+        main.extend([0x0839, 3, 0x00c0, 5, 0x66f6]);
+        main.extend(REQUEST_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_BUS);
+        for n in 0..3 {
+            read_z80_marker(main, 0x0100 + n, 0x1000 + n);
+        }
+        main.extend(RELEASE_Z80_BUS);
+    });
+    let ram = run_z80_probe("e2e-segacd-z80-im1", &rom);
+    assert_eq!(ram[0x1000], Z80_MARKER, "Main read the reset driver marker");
+    assert_eq!(ram[0x1001], IRQ_MARKER, "Main read the IM1 handler marker");
+    assert_eq!(
+        ram[0x1002], RESUME_MARKER,
+        "Z80 resumed from HALT after RETI"
+    );
+}
+
+#[test]
+fn main_boot_rom_runs_z80_code_uploaded_after_a_second_bus_request() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    const LATER_MARKER: u8 = 0xda;
+    const LATER_ENTRY: u16 = 0x0080;
+
+    let [lo, hi] = LATER_ENTRY.to_le_bytes();
+    let mut driver = Vec::from(z80_marker(0, 0x0103));
+    driver.extend(z80_marker(Z80_MARKER, 0x0100));
+    driver.extend([0x3a, 0x03, 0x01, 0xb7, 0x28, 0xfa, 0xc3, lo, hi]);
+
+    let mut later = Vec::from(z80_marker(LATER_MARKER, 0x0101));
+    later.extend([0x18, 0xfe]);
+    let rom = z80_probe_rom(&driver, |image, main| {
+        main.extend(WAIT_FOR_Z80_PROGRESS);
+        main.extend(REQUEST_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_BUS);
+        read_z80_marker(main, 0x0100, 0x1000);
+        upload_z80_bytes(image, main, 0x1100, LATER_ENTRY, &later);
+        main.extend([0x13fc, 1, 0x00a0, 0x0103]);
+        main.extend(RELEASE_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_PROGRESS);
+        main.extend(REQUEST_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_BUS);
+        read_z80_marker(main, 0x0101, 0x1001);
+        main.extend(RELEASE_Z80_BUS);
+    });
+    let ram = run_z80_probe("e2e-segacd-z80-later", &rom);
+    assert_eq!(ram[0x1000], Z80_MARKER, "Z80 ran before the later upload");
+    assert_eq!(
+        ram[0x1001], LATER_MARKER,
+        "Z80 ran the later upload without reset"
+    );
+}
+
+#[test]
+fn main_boot_rom_runs_z80_opcode_replaced_at_reset_entry() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    const REPLACEMENT_MARKER: u8 = 0xeb;
+    let mut first = Vec::from(z80_marker(Z80_MARKER, 0x0100));
+    first.extend([0x18, 0xfe]);
+    let replacement = [0x06, REPLACEMENT_MARKER, 0x78, 0x32, 1, 1, 0x18, 0xfe];
+    let rom = z80_probe_rom(&first, |image, main| {
+        main.extend(WAIT_FOR_Z80_PROGRESS);
+        main.extend(REQUEST_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_BUS);
+        read_z80_marker(main, 0x0100, 0x1000);
+        upload_z80_bytes(image, main, 0x1100, 0, &replacement);
+        main.extend(ASSERT_Z80_RESET);
+        main.extend(RELEASE_Z80_RESET);
+        main.extend(RELEASE_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_PROGRESS);
+        main.extend(REQUEST_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_BUS);
+        read_z80_marker(main, 0x0101, 0x1001);
+        main.extend(RELEASE_Z80_BUS);
+    });
+    let ram = run_z80_probe("e2e-segacd-z80-replace-reset", &rom);
+    assert_eq!(ram[0x1000], Z80_MARKER, "the original reset entry ran");
+    assert_eq!(
+        ram[0x1001], REPLACEMENT_MARKER,
+        "the replacement reset entry ran"
+    );
 }
 
 #[test]

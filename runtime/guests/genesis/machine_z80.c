@@ -38,6 +38,26 @@ static uint8_t arbitrate(void *opaque)
     return 1;
 }
 
+static inline uint32_t opcode_word(const md_machine *m, uint16_t pc)
+{
+    uint32_t word = 0;
+    for (uint32_t i = 0; i < 4; i++)
+        word |= (uint32_t)m->bus.zram[(pc + i) & 0x1fff] << (8 * i);
+    return word;
+}
+
+_Noreturn void md_z80_opcode_miss(uint16_t pc)
+{
+    rl_stop("genesis", "unlifted Z80 upload at 0x%04x", (unsigned)pc);
+}
+
+uint32_t md_z80_opcode_word(rl_ctx *c, uint16_t pc)
+{
+    md_machine *m = c->ints->opaque;
+    rl_sched_order(m->z80_cpu);
+    return opcode_word(m, pc);
+}
+
 void md_z80_check(rl_ctx *c, uint16_t pc, uint32_t mask, uint32_t expected)
 {
     md_machine *m = c->ints->opaque;

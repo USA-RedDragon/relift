@@ -16,16 +16,45 @@ fn z80_upload_without_proven_reset_emits_no_unit() {
 }
 
 #[test]
-fn z80_uploads_with_conflicting_reset_opcodes_are_refused() {
+fn z80_uploads_with_different_reset_opcodes_have_a_named_default_stop() {
     let mut halt = [0; 0x2000];
     let mut spin = [0; 0x2000];
     let mut mask = [false; 0x2000];
     halt[0] = 0x76;
     spin[..2].copy_from_slice(&[0x18, 0xfe]);
     mask[..2].fill(true);
-    let error =
-        lift_z80_uploads([(&halt[..], &mask[..]), (&spin[..], &mask[..])], [0; 32]).unwrap_err();
-    assert_eq!(error, "conflicting Z80 upload opcodes at 0x0");
+    let unit = lift_z80_uploads([(&halt[..], &mask[..]), (&spin[..], &mask[..])], [0; 32])
+        .unwrap()
+        .unwrap();
+    let source = unit
+        .output
+        .files
+        .iter()
+        .map(|file| file.text.as_str())
+        .collect::<String>();
+    assert!(source.contains("md_z80_opcode_word(c, 0)"));
+    assert!(source.contains("md_z80_opcode_miss(0)"));
+}
+
+#[test]
+fn z80_upload_replacement_keeps_both_versions_at_reset() {
+    let mut first = [0; 0x2000];
+    let mut second = [0; 0x2000];
+    let mut mask = [false; 0x2000];
+    first[..3].copy_from_slice(&[0x3E, 0x42, 0x76]);
+    second[..3].copy_from_slice(&[0x06, 0x55, 0x76]);
+    mask[..3].fill(true);
+    let unit = lift_z80_uploads([(&first[..], &mask[..]), (&second[..], &mask[..])], [0; 32])
+        .unwrap()
+        .unwrap();
+    assert_eq!(unit.output.undefined, 0);
+    let source = unit
+        .output
+        .files
+        .iter()
+        .map(|file| file.text.as_str())
+        .collect::<String>();
+    assert!(source.contains("md_z80_opcode_word(c, 0)"));
 }
 
 #[test]
@@ -68,6 +97,7 @@ fn emits_both_buses_from_a_driver_upload() {
             assert!(has(0) && has(2) && has(5));
             assert!(has(relift_cpu_z80::Entry::Im1.addr()));
             assert!(source.contains("md_z80_check("));
+            assert!(!source.contains("md_z80_opcode_word("));
         }
         assert!(lifted.program_c.contains(&format!("config->{cpu}_units")));
     }
