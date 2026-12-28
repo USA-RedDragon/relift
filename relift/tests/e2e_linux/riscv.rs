@@ -298,6 +298,26 @@ fn check_process_settings(xlen: u8) {
     );
 }
 
+#[test]
+fn rv32_uses_shared_process_lifecycle() {
+    check_process_lifecycle(32);
+}
+
+#[test]
+fn rv64_uses_shared_process_lifecycle() {
+    check_process_lifecycle(64);
+}
+
+fn check_process_lifecycle(xlen: u8) {
+    check_source(
+        xlen,
+        "process-lifecycle",
+        ("c", include_str!("process_lifecycle.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_numa_policy(xlen: u8) {
     check_source(
         xlen,
@@ -399,6 +419,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             | "fs-records"
             | "file-io"
             | "process-settings"
+            | "process-lifecycle"
     ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
