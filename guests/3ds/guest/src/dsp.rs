@@ -19,7 +19,7 @@ pub struct Upload {
     /// The lifted entries and their source guards.
     pub program: Option<Image>,
     /// First reason for preserving the mixer or refusing the upload.
-    pub reason: Option<&'static str>,
+    pub reason: Option<String>,
 }
 
 impl Upload {
@@ -40,11 +40,52 @@ impl Upload {
     }
 }
 
-fn collect(
-    input: &[u8],
-    lift: &impl Fn(&[u8]) -> bool,
-    images: &mut BTreeMap<String, Upload>,
-) -> Result<(), String> {
+/// A partial image needs a closed set of instruction starts. Use lifted block
+/// lengths, not an alternate decode of an operand. Unknown control, banking
+/// or interrupt effects cannot prove an omitted entry unreachable.
+fn check_entries(words: &BTreeMap<u32, u16>, image: &Image) -> Result<(), String> {
+    if image.stops.is_empty() {
+        return Ok(());
+    }
+    let lengths: BTreeMap<_, _> = image
+        .blocks
+        .iter()
+        .map(|(_, block, _)| (block.pc, block.len))
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![0u32];
+    while let Some(pc) = todo.pop() {
+        if !seen.insert(pc) {
+            continue;
+        }
+        if let Some(reason) = image.stops.get(&pc) {
+            return Err(format!("{reason} at DSP word {pc:#x}"));
+        }
+        let Some(&len) = lengths.get(&u64::from(pc)) else {
+            return Err(format!("teak.image.missing at DSP word {pc:#x}"));
+        };
+        let word = words[&pc];
+        let next = pc + len;
+        match word {
+            0x4180..=0x41bf => {
+                let target = (u32::from(word & 0x30) << 12) | u32::from(words[&(pc + 1)]);
+                todo.push(target);
+                if word & 15 == 0 {
+                    continue;
+                }
+            }
+            0x0037 if words[&(pc + 1)] & 0x0f80 == 0 => (),
+            0 | 0x0400..=0x05ff | 0x6d00..=0x6dff | 0x7d00..=0x7dff => (),
+            _ => return Err(format!("teak.image.unproven-flow at DSP word {pc:#x}")),
+        }
+        if words.contains_key(&next) {
+            todo.push(next);
+        }
+    }
+    Ok(())
+}
+
+fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<String, Upload>) {
     for c in discover(input) {
         let hash = sha256_hex(c.bytes());
         if images.contains_key(&hash) {
@@ -62,7 +103,7 @@ fn collect(
                     size: c.bytes().len(),
                     symbol,
                     program: None,
-                    reason: Some(reason),
+                    reason: Some(reason.to_owned()),
                 },
             );
             continue;
@@ -74,41 +115,48 @@ fn collect(
                 words.insert(pc, u16::from_le_bytes(*bytes));
             }
         }
-        let program = prepare(&symbol, &words, &c.roots(&[6, 14, 22]))
-            .map_err(|why| format!("DSP1 {symbol}: {why}"))?;
+        let prepared = prepare(&symbol, &words, &c.roots(&[6, 14, 22])).and_then(|image| {
+            check_entries(&words, &image)?;
+            Ok(image)
+        });
+        let (program, reason) = match prepared {
+            Ok(image) => (Some(image), None),
+            Err(reason) => (None, Some(reason)),
+        };
         images.insert(
             hash,
             Upload {
                 size: c.bytes().len(),
                 symbol,
-                program: Some(program),
-                reason: None,
+                program,
+                reason,
             },
         );
     }
-    Ok(())
 }
 
 /// Discover distinct uploads in a 3DSX or decrypted CXI.
 ///
 /// # Errors
-/// The executable or its filesystem is malformed, or no entry in a detected
-/// component can be lifted.
+/// The executable or its filesystem is malformed. Lift failures are recorded per upload.
 pub fn components(file: &[u8]) -> Result<BTreeMap<String, Upload>, String> {
     components_with_handshake(file, |_| false)
 }
 
-/// Select exact handshake uploads to lift at build time. A failed lift never
-/// switches an image back to the mixer.
+/// Select exact handshake uploads for lift attempts at build time. The selector
+/// cannot bypass executable-entry validation. No running image changes backend.
 ///
 /// # Errors
-/// Returns the same discovery and lift errors as [`components`].
+/// Returns the same discovery errors as [`components`].
 pub fn components_with_handshake(
     file: &[u8],
     lift: impl Fn(&[u8]) -> bool,
 ) -> Result<BTreeMap<String, Upload>, String> {
     let mut images = BTreeMap::new();
-    visit_files(file, |bytes| collect(bytes, &lift, &mut images))?;
+    visit_files(file, |bytes| {
+        collect(bytes, &lift, &mut images);
+        Ok(())
+    })?;
     Ok(images)
 }
 
@@ -176,6 +224,7 @@ pub fn registry(images: &BTreeMap<String, Upload>) -> String {
         };
         let reason = image
             .reason
+            .as_deref()
             .map_or_else(|| "NULL".into(), |why| format!("\"{why}\""));
         writeln!(
             c,

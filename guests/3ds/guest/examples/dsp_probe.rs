@@ -69,6 +69,26 @@ fn bus(write: bool, config: u16, address: u32) -> Vec<u8> {
     component(&code, &data)
 }
 
+fn stopped(reachable: bool) -> Vec<u8> {
+    let mut code = vec![if reachable { 0 } else { 0x0037 }, 0x0020];
+    for target in [0x80c0, 0x80c4, 0x80c8] {
+        copy(&mut code, 0, target);
+    }
+    for (source, target) in [
+        (1, 0x80c8),
+        (0, 0x82be),
+        (2, 0x82c6),
+        (3, 0x82c6),
+        (4, 0x80c8),
+        (5, 0x80cc),
+    ] {
+        copy(&mut code, source, target);
+    }
+    let mut file = component(&code, &[1, 0x20, 18, 52, 4, 0x8000]);
+    file[0x10f] = 1;
+    file
+}
+
 fn handshake(flags: u8, body: &[(u16, u16)]) -> Vec<u8> {
     let mut data = vec![0; 0x110];
     data[0] = 1;
@@ -178,6 +198,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("stream.cdc", fixture::autonomous(&fixture::stream())),
         ("calls.cdc", fixture::autonomous(&fixture::calls())),
         ("handler.cdc", fixture::autonomous(&fixture::interrupt())),
+        ("trap.cdc", stopped(true)),
+        ("operand.cdc", stopped(false)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
@@ -185,7 +207,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     });
     let images = components_with_handshake(&file, |bytes| {
-        files[6..15].iter().any(|(_, data)| bytes == data)
+        files[6..15]
+            .iter()
+            .chain(&files[21..])
+            .any(|(_, data)| bytes == data)
     })?;
     assert_eq!(images.len(), files.len());
     write_if_changed(&dir.join("uploads.c"), registry(&images).as_bytes())?;

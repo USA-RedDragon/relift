@@ -5,6 +5,30 @@ mod fixture;
 use fixture::upload;
 
 #[test]
+fn selector_cannot_admit_an_executable_stop_or_disqualify_an_operand() {
+    use relift_3ds::dsp::components_with_handshake;
+    for (code, supported) in [
+        ([0x0000, 0x0020, 0x0000], false),
+        ([0x0037, 0x0020, 0x0000], true),
+        ([0x4180, 0x0002, 0x0020], false),
+    ] {
+        let bytes = fixture::autonomous(&code);
+        let file = synth::ncch(&NcchSpec {
+            romfs: vec![("reachable".into(), bytes)],
+            ..Default::default()
+        });
+        let images = components_with_handshake(&file, |_| true).unwrap();
+        let image = images.values().next().unwrap();
+        assert_eq!(image.program.is_some(), supported);
+        if supported {
+            assert!(image.program.as_ref().unwrap().stops.contains_key(&1));
+        } else {
+            assert!(image.reason.as_ref().unwrap().contains("teak."));
+        }
+    }
+}
+
+#[test]
 fn normal_build_selects_only_verified_code_only_streams() {
     let code = fixture::stream();
     let file = synth::ncch(&NcchSpec {
@@ -39,7 +63,7 @@ fn unsupported_program_has_a_named_build_decision() {
         let images = components(&file).unwrap();
         let upload = images.values().next().unwrap();
         assert!(upload.program.is_none());
-        assert!(upload.reason.unwrap().contains(reason));
+        assert!(upload.reason.as_deref().unwrap().contains(reason));
     }
 }
 

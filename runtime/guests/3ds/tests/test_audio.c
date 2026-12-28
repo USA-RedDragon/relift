@@ -660,6 +660,38 @@ TEST(dsp_failed_command_does_not_publish_a_read)
     CHECK_EQ(ctr_read32(0x1ff4006c) & 65535, 6);
 }
 
+TEST(dsp_reachable_trap_uses_mixer_but_an_extension_still_runs)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_21, sizeof upload_21);
+    CHECK(h);
+    const rl_3ds_dsp *entry = ctr_dsp_identify(upload_21, sizeof upload_21);
+    CHECK(entry && !entry->image && entry->reason && strstr(entry->reason, "teak.trap"));
+    CHECK(entry && entry->reported && *entry->reported);
+    ctr_write32(BUF + 0x800, 0);
+    call(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10402, BUF + 0x800 });
+    c->r[1] = CTR_RESET_STICKY;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    uint32_t event = c->r[1];
+    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, event });
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    irq_wait(c, event);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0xf0080, 2, 0 }), 32u);
+    CHECK_EQ(writes, 0u);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    h = load_probe(c, upload_22, sizeof upload_22);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ(captured[0], 18);
+    CHECK_EQ(captured[1], 52);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_normal_build_runs_code_only_repeated_writes)
 {
     if (!T_FIXTURE(boot()))
