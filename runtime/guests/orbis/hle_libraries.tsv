@@ -15,6 +15,14 @@ sceAgcGetFusedShaderSize_0080	libSceAgc	ps5
 sceAgcGetRegisterDefaults2	libSceAgc	ps5
 sceAgcGetRegisterDefaults2Internal	libSceAgc	ps5
 sceAgcCbNopGetSize	libSceAgc	ps5
+sceAgcAcbJump	libSceAgc	ps5
+sceAgcDcbJump	libSceAgc	ps5
+sceAgcDcbCondExec	libSceAgc	ps5
+sceAgcDcbRewind	libSceAgc	ps5
+sceAgcDcbSetBaseIndirectArgs	libSceAgc	ps5
+sceAgcDcbDrawIndexIndirect	libSceAgc	ps5
+sceAgcDcbDrawIndexIndirectGetSize	libSceAgc	ps5
+sceAgcDcbDmaDataGetSize	libSceAgc	ps5
 sceAgcCbQueueEndOfPipeActionGetSize	libSceAgc	ps5
 sceAgcAcbJumpGetSize	libSceAgc	ps5
 sceAgcDcbJumpGetSize	libSceAgc	ps5

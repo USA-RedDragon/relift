@@ -188,6 +188,14 @@ static const char *const g_imports[] = {
     "sceAgcGetRegisterDefaults2",
     "sceAgcGetRegisterDefaults2Internal",
     "sceAgcCbNopGetSize",
+    "sceAgcAcbJump",
+    "sceAgcDcbJump",
+    "sceAgcDcbCondExec",
+    "sceAgcDcbRewind",
+    "sceAgcDcbSetBaseIndirectArgs",
+    "sceAgcDcbDrawIndexIndirect",
+    "sceAgcDcbDrawIndexIndirectGetSize",
+    "sceAgcDcbDmaDataGetSize",
     "sceAgcCbQueueEndOfPipeActionGetSize",
     "sceAgcAcbJumpGetSize",
     "sceAgcDcbJumpGetSize",
@@ -8329,6 +8337,12 @@ TEST(orbis_ps5_agc_data_packet_payload_follows_two_words)
 TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
 {
     agc_builder_refusal cases[] = {
+        { "sceAgcAcbJump", "unmeasured selector", 3, 0, 24, false },
+        { "sceAgcDcbJump", "nonzero trailing operands", 0, 0, 24, false },
+        { "sceAgcDcbCondExec", "nonzero trailing operands", 0, 0, 24, false },
+        { "sceAgcDcbRewind", "nonzero trailing operands", 0, 0, 24, false },
+        { "sceAgcDcbSetBaseIndirectArgs", "nonzero trailing operands", 0, 0, 24, false },
+        { "sceAgcDcbDrawIndexIndirect", "nonzero trailing operands", 0, 0, 24, false },
         { "sceAgcGetDataPacketPayloadAddress_0090", "unsupported payload type", INSTANCE_WORDS, 0, 24, true },
         { "sceAgcGetDataPacketPayloadAddress_0090", "invalid packet", 0, 0, 24, false },
         { "sceAgcGetDataPacketPayloadAddress_0090", "invalid output", INSTANCE_DCB, 0, 24, false },
@@ -9197,6 +9211,40 @@ TEST(orbis_ps5_agc_first_frame_reservations)
         CHECK_EQ(in_child(unmeasured_agc_packet_size, (void *)name, msg, sizeof msg), 70);
         CHECK(strstr(msg, name) && strstr(msg, "unmeasured reservation inputs"));
 #endif
+    }
+}
+
+TEST(orbis_ps5_agc_measured_control_and_indexed_indirect_packets)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H0("sceAgcDcbDrawIndexIndirectGetSize"), 20);
+    CHECK_EQ(H0("sceAgcDcbDmaDataGetSize"), 28);
+    const uint64_t first = INSTANCE_WORDS + 4;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        unsigned marker = pass ? 4096 : 0;
+        const struct { const char *api; unsigned arg, count; uint32_t words[5]; } cases[] = {
+            { "sceAgcAcbJump", marker, 4, { 0xc0023f00, 0, 0, 0x0f900000 } },
+            { "sceAgcDcbJump", marker, 4, { 0xc0023f00, 0, 0, 0x0f200000 } },
+            { "sceAgcDcbCondExec", marker, 5, { 0xc0032200, marker, 0, 0, 0 } },
+            { "sceAgcDcbRewind", marker, 2, { 0xc0005900, 0 } },
+            { "sceAgcDcbSetBaseIndirectArgs", pass, 4, { pass ? 0xc0021102 : 0xc0021100, 1, 0, 0 } },
+            { "sceAgcDcbDrawIndexIndirect", marker, 5, { 0xc0032500, marker, 0x280, 0x280, 0 } },
+        };
+        for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            size_t bytes = 4 * cases[i].count;
+            uint64_t row[] = { INSTANCE_WORDS, first + bytes, first, first + bytes };
+            uint32_t got[7];
+            memset(got, 0xa5, sizeof got);
+            CHECK(rl_orbis_write(INSTANCE_WORDS, got, sizeof got));
+            CHECK(rl_orbis_write(INSTANCE_DCB, row, sizeof row));
+            CHECK_EQ(H6(cases[i].api, INSTANCE_DCB, cases[i].arg, 0, 0, 0, 0), first);
+            CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first + bytes);
+            CHECK(rl_orbis_read(INSTANCE_WORDS, got, sizeof got));
+            CHECK(!memcmp(got + 1, cases[i].words, bytes));
+            CHECK_EQ(got[0], 0xa5a5a5a5);
+            CHECK_EQ(got[1 + cases[i].count], 0xa5a5a5a5);
+        }
     }
 }
 

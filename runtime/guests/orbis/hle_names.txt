@@ -7,6 +7,14 @@ sceAgcGetFusedShaderSize_0080
 sceAgcGetRegisterDefaults2
 sceAgcGetRegisterDefaults2Internal
 sceAgcCbNopGetSize
+sceAgcAcbJump
+sceAgcDcbJump
+sceAgcDcbCondExec
+sceAgcDcbRewind
+sceAgcDcbSetBaseIndirectArgs
+sceAgcDcbDrawIndexIndirect
+sceAgcDcbDrawIndexIndirectGetSize
+sceAgcDcbDmaDataGetSize
 sceAgcCbQueueEndOfPipeActionGetSize
 sceAgcAcbJumpGetSize
 sceAgcDcbJumpGetSize

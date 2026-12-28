@@ -606,6 +606,81 @@ uint64_t h_sceAgcDcbSetIndexSize_0600(rl_orbis_call *k)
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
 
+/** @brief obSCEne de5efc40 agc.c:22372-22445 uses the writer, 0 or 4096,
+ * and zero trailing registers. SetBase uses 0 or 1 instead (2734-2784,
+ * 23913-23932). Only serialize the captured placeholders, never execute them.
+ * report-20261013-172400:23565-23576,23628-23639,23766-23778,24466-24479,
+ * 24576-24585,24998-25011. The two size queries are at 23501-4 and 23695-8. */
+static uint32_t control_operand(rl_orbis_call *k, const char *name, unsigned marker)
+{
+    if (k->a[1] && k->a[1] != marker)
+        rl_orbis_stop("orbis-agc", "%s: unmeasured selector (expected 0 or %u)", name, marker);
+    unsigned trailing = 0;
+    for (unsigned i = 2; i < 6; ++i)
+        trailing += k->a[i] != 0;
+    if (trailing)
+        rl_orbis_stop("orbis-agc", "%s: nonzero trailing operands=%u", name, trailing);
+    return (uint32_t)k->a[1];
+}
+
+uint64_t h_sceAgcAcbJump(rl_orbis_call *k)
+{
+    const char *name = "sceAgcAcbJump";
+    control_operand(k, name, 4096);
+    const uint32_t packet[] = { 0xc0023f00u, 0, 0, 0x0f900000 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcDcbJump(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbJump";
+    control_operand(k, name, 4096);
+    const uint32_t packet[] = { 0xc0023f00u, 0, 0, 0x0f200000 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcDcbCondExec(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbCondExec";
+    uint32_t value = control_operand(k, name, 4096);
+    const uint32_t packet[] = { 0xc0032200u, value, 0, 0, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcDcbRewind(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbRewind";
+    control_operand(k, name, 4096);
+    const uint32_t packet[] = { 0xc0005900u, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcDcbSetBaseIndirectArgs(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbSetBaseIndirectArgs";
+    uint32_t value = control_operand(k, name, 1);
+    const uint32_t packet[] = { 0xc0021100u | (value << 1), 1, 0, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcDcbDrawIndexIndirect(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbDrawIndexIndirect";
+    uint32_t value = control_operand(k, name, 4096);
+    const uint32_t packet[] = { 0xc0032500u, value, 0x280, 0x280, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcDcbDrawIndexIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbDrawIndexIndirectGetSize", 0, 20);
+}
+
+uint64_t h_sceAgcDcbDmaDataGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbDmaDataGetSize", 0, 28);
+}
+
 /** @brief Type 1 points past two command words. Implementation reference only:
  * Kyty 4733b7e1 (MIT), LibGraphicsDriver.cpp and Graphics.cpp:1699-1713. */
 uint64_t h_sceAgcGetDataPacketPayloadAddress_0090(rl_orbis_call *k)
