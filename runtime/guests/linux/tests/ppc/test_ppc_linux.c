@@ -94,6 +94,15 @@ static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2
     return c->cr[3] ? -(int64_t)c->r[3] : (int64_t)(int32_t)c->r[3];
 }
 
+#if defined(__linux__)
+#include "../mlock_refusal.h"
+
+TEST(mlock_host_refusal_keeps_prior_locks_and_guest_quota)
+{
+    check_lock_refusal(boot(), 150, 151, 205);
+}
+#endif
+
 TEST(ppc_mount_setattr_checks_the_fifth_argument_before_accessing_guest_memory)
 {
     rl_ctx *c = boot();

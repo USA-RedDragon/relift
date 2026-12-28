@@ -105,6 +105,30 @@ static long xattrat_calls(const char *file, long fd)
     return 0;
 }
 
+static long memory_lock_calls(void)
+{
+#if defined(__powerpc__)
+    enum { mmap_nr = 192, munmap_nr = 91, advise_nr = 205, lock_nr = 150, unlock_nr = 151, lock2_nr = 378 };
+#else
+    enum { mmap_nr = 9, munmap_nr = 11, advise_nr = 28, lock_nr = 149, unlock_nr = 150, lock2_nr = 325 };
+#endif
+    long addr = call6(mmap_nr, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 37;
+    if (call4(lock_nr, addr, 4096, 0, 0))
+        return 38;
+    volatile char *byte = (volatile char *)addr;
+    *byte = 'w';
+    if (call4(advise_nr, addr, 4096, 4, 0) != -22 || *byte != 'w' || call4(unlock_nr, addr, 4096, 0, 0))
+        return 39;
+    if (call4(lock2_nr, addr, 4096, 2, 0) != -22 || call4(lock2_nr, addr, 4096, 1, 0) ||
+        call4(advise_nr, addr, 4096, 4, 0) != -22 || call4(unlock_nr, addr, 4096, 0, 0))
+        return 40;
+    if (call4(advise_nr, addr, 4096, 4, 0) || *byte || call4(munmap_nr, addr, 4096, 0, 0))
+        return 41;
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -201,7 +225,9 @@ static long run(void)
     out = call4(N_OPENAT, -100, (long)sent32, 0, 0);
     if (out < 0 || call4(N_READ, out, (long)buf, 2, 0) != 1 || buf[0] != 'e' || call4(N_CLOSE, out, 0, 0, 0))
         return 36;
-    return call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
+    if (call4(N_CLOSE, fd, 0, 0, 0))
+        return 9;
+    return memory_lock_calls();
 }
 
 #if defined(__x86_64__)

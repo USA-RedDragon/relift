@@ -15,6 +15,7 @@
 #include "sys_fs.h"
 #include "compat.h"
 #include "gorder.h"
+#include "lxmisc.h"
 #include "ppc.h"
 
 #include <string.h>
@@ -563,6 +564,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_mprotect: id = NR_mprotect; break;
     case PPC_mremap: id = NR_mremap; break;
     case PPC_madvise: id = NR_madvise; break;
+    case PPC_mlock: id = NR_mlock; break;
+    case PPC_munlock: id = NR_munlock; break;
+    case PPC_mlock2: id = NR_mlock2; break;
     case PPC_mmap:
         id = NR_mmap;
         b[3] = map_flags(a[3]);
