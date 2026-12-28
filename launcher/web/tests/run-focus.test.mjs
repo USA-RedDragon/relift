@@ -57,6 +57,21 @@ test('relative mouse release survives a full ring after a captured drag', () => 
   assert.deepEqual([down, drag, mouse(), captured], [[12, 1, 0], [12, 1, 9], [12, 0, 0], 7]);
 });
 
+test('an open native overlay receives a relative mouse as an absolute menu click', () => {
+  const run = shared().run = {
+    ctl: new Int32Array(new SharedArrayBuffer(24)), relativeMouse: true,
+    events: new EventRing(new SharedArrayBuffer(EventRing.bytes(8))),
+    area: { x: 0, y: 0, w: 60, h: 60 }, scale: 1, seen: { last: { w: 60 } },
+  };
+  page.dispatchEvent(Object.assign(new Event('pointerdown'), {
+    pointerType: 'mouse', pointerId: 8, clientX: 24, clientY: 20, buttons: 1,
+    button: 0, isPrimary: true, movementX: 0, movementY: 0,
+  }));
+  const bytes = run.events.drain();
+  const words = new DataView(bytes.buffer);
+  assert.deepEqual([words.getInt32(8, true), words.getInt32(16, true), words.getInt32(20, true)], [KIND.pointer, 24, 20]);
+});
+
 test('hide and pagehide request a guest save without stopping play', () => {
   const run = shared().run = { ctl: new Int32Array(new SharedArrayBuffer(20)), events: new EventRing(new SharedArrayBuffer(EventRing.bytes(16))) };
   document.hidden = true;

@@ -524,8 +524,10 @@ function forward(e) {
     if (run.primary === e.pointerId) run.primary = undefined;
   }
   if (relative) {
-    const absolute = pointerMessage(e, run.area, run.scale, false);
-    if (absolute) run.events.push(absolute);
+    if (run.seen?.last?.w) {
+      const absolute = pointerMessage(e, run.area, run.scale, false);
+      if (absolute) run.events.push(absolute);
+    }
     forwardMouse(run, message);
   } else run.events.push(message);
 }
