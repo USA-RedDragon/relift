@@ -6595,6 +6595,31 @@ TEST(orbis_ps5_thread_id_reports_stable_distinct_guest_ids)
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 43);
 }
 
+static bool raw_identity_read(rl_ctx *c, uint8_t *mem, uint64_t out)
+{
+    const uint32_t nr[] = { 20, 39, 24, 47 };
+    for (unsigned i = 0; i < sizeof nr / sizeof nr[0]; ++i) {
+        c->r[RL_X64_RAX] = nr[i];
+        c->cf = 1;
+        if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+            return false;
+        rl_st64(mem, out + i * 8, c->r[RL_X64_RAX]);
+    }
+    return true;
+}
+
+static const char raw_identity_name[] = "running guest named";
+
+static bool raw_identity_set_name(rl_ctx *c, uint8_t *mem, uint64_t id, uint64_t name, int error)
+{
+    c->r[RL_X64_RAX] = 464;
+    c->r[RL_X64_RDI] = id;
+    c->r[RL_X64_RSI] = name;
+    c->cf = !error;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) == RL_OK && c->cf == !!error &&
+           c->r[RL_X64_RAX] == (uint64_t)error;
+}
+
 static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
 {
     if (c->r[RL_X64_RDI] != 0x12345678 || c->r[RL_X64_RSP] != DATA + 0x3fe8 || c->fs_base != DATA + 0x1000)
@@ -6607,6 +6632,16 @@ static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
         c->r[RL_X64_R8] = DATA + 0x920;
         if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
             return rl_guest_fatal(c, "test", "raw child did not receive release word");
+    }
+    if (rl_ld64(mem, DATA + 0x938) == 3) {
+        const rl_orbis_thread *self = rl_orbis_self();
+        if (!raw_identity_read(c, mem, DATA + 0x980) || !self ||
+            rl_orbis_thread_getname(self->tp, DATA + 0x9c0) ||
+            memcmp(mem + DATA + 0x9c0, raw_identity_name, sizeof raw_identity_name))
+            return rl_guest_fatal(c, "test", "raw guest thread name or identity did not publish");
+        if (!raw_identity_set_name(c, mem, self->guest_tid, 0, 0) ||
+            rl_orbis_thread_getname(self->tp, DATA + 0x9c0) || mem[DATA + 0x9c0])
+            return rl_guest_fatal(c, "test", "raw guest thread name did not clear");
     }
     c->r[RL_X64_RAX] = 432;
     c->r[RL_X64_RDI] = DATA + 0x910;
@@ -6635,6 +6670,16 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf || c->r[RL_X64_RAX])
         return rl_guest_fatal(c, "test", "thr_new failed");
     const uint64_t id = rl_ld64(mem, DATA + 0x908);
+    if (mode == 3) {
+        const char long_name[] = "12345678901234567890";
+        if (!raw_identity_read(c, mem, DATA + 0x960) ||
+            !rl_orbis_write(DATA + 0x9a0, raw_identity_name, sizeof raw_identity_name) ||
+            !rl_orbis_write(DATA + 0x9e0, long_name, sizeof long_name) ||
+            !raw_identity_set_name(c, mem, id, DATA + 0x9a0, 0) ||
+            !raw_identity_set_name(c, mem, id, DATA + 0x9e0, RL_ORBIS_ENAMETOOLONG) ||
+            !raw_identity_set_name(c, mem, UINT32_MAX, UINT64_MAX, RL_ORBIS_EFAULT))
+            return rl_guest_fatal(c, "test", "raw guest thread rename setup failed");
+    }
     if (mode == 1) {
         c->r[RL_X64_RAX] = 433;
         c->r[RL_X64_RDI] = id;
@@ -6665,6 +6710,11 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
         if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || !c->cf || c->r[RL_X64_RAX] != RL_ORBIS_ESRCH)
             return rl_guest_fatal(c, "test", "raw child remains live after exit word");
     }
+    if (mode == 3 && (rl_ld64(mem, DATA + 0x960) != 1 || rl_ld64(mem, DATA + 0x968) != 0 ||
+                      rl_ld64(mem, DATA + 0x970) != 1000 || rl_ld64(mem, DATA + 0x978) != 1000 ||
+                      memcmp(mem + DATA + 0x960, mem + DATA + 0x980, 32) ||
+                      !raw_identity_set_name(c, mem, id, 0, RL_ORBIS_ESRCH)))
+        return rl_guest_fatal(c, "test", "raw guest process identity or exited thread result changed");
     bool ok = id && id == rl_ld64(mem, DATA + 0x900) && id == rl_ld64(mem, DATA + 0x910) &&
               rl_ld64(mem, DATA + 0x918) == 1;
     c->r[RL_X64_RAX] = 1;
@@ -6704,6 +6754,8 @@ TEST(orbis_ps4_raw_thread_signal_liveness_created) { raw_thread_contract(false, 
 TEST(orbis_ps5_raw_thread_signal_liveness_created) { raw_thread_contract(true, false, 1); }
 TEST(orbis_ps4_raw_thread_signal_liveness_exited) { raw_thread_contract(false, false, 2); }
 TEST(orbis_ps5_raw_thread_signal_liveness_exited) { raw_thread_contract(true, false, 2); }
+TEST(orbis_ps4_raw_thread_identity_program) { raw_thread_contract(false, false, 3); }
+TEST(orbis_ps5_raw_thread_identity_program) { raw_thread_contract(true, false, 3); }
 
 TEST(orbis_ps5_thread_stack_guard_stops_with_the_detected_failure)
 {
