@@ -68,8 +68,11 @@ fn main() {
         for f in &u.output.files {
             write_if_changed(&dir.join(&f.name), f.text.as_bytes()).expect("emitted C");
         }
-        write_if_changed(&dir.join(relift_emit::PRELUDE_NAME), relift_emit::PRELUDE.as_bytes())
-            .expect("prelude");
+        write_if_changed(
+            &dir.join(relift_emit::PRELUDE_NAME),
+            relift_emit::PRELUDE.as_bytes(),
+        )
+        .expect("prelude");
     }
     let prog = Program {
         title: "MI Repeat fixture",
