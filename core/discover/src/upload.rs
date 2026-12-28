@@ -75,6 +75,22 @@ pub trait Map {
     fn startup_regs(&self) -> &[usize] {
         &[]
     }
+    /// An original instruction byte for checked startup replay.
+    fn startup_device_write(&mut self, _addr: u32, _data: &[u8]) -> Result<(), &'static str> {
+        Err("unmodeled device write")
+    }
+
+    fn startup_intrinsic_stop(&self, _name: &'static str) -> Option<&'static str> {
+        None
+    }
+
+    fn startup_boundary(&self, _state: &State) -> Option<&'static str> {
+        None
+    }
+
+    fn startup_code_byte(&self, _addr: u32) -> Option<u8> {
+        None
+    }
     /// A device write at decoded `a`: the moment it takes an image at.
     fn device_write(&mut self, a: u32, v: u8) -> Option<Self::Moment>;
     /// Intrinsic `name` with `args` over `mem`: its value, or why the run
@@ -196,6 +212,38 @@ struct Machine<M: Map> {
     zpcs: BTreeSet<u32>,
     failure_trace: Option<ReleaseMachineTrace>,
     writes: Option<BTreeSet<Access>>,
+    prefix: Option<PrefixState>,
+}
+
+#[derive(Default)]
+struct PrefixState {
+    previous_window: Option<Vec<Option<u8>>>,
+    pending_anchors: BTreeSet<usize>,
+    anchors: BTreeSet<usize>,
+    reason: PrefixEnd,
+}
+
+/// Why checked startup replay stopped, without guest addresses.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PrefixEnd {
+    #[default]
+    Unsupported,
+    UnknownRegister,
+    UnknownSource,
+    DeviceRead,
+    DeviceWrite(&'static str),
+    UnsafeStartup(&'static str),
+    ChangedCode,
+    WatchedTransfer,
+    Budget,
+    End,
+}
+
+/// Exact watched bytes committed by complete instructions in a startup prefix.
+pub struct StartupPrefix {
+    pub bytes: Vec<Option<u8>>,
+    pub anchors: BTreeSet<usize>,
+    pub reason: PrefixEnd,
 }
 
 impl<M: Map> Machine<M> {
@@ -259,6 +307,14 @@ impl<M: Map> Bytes for Machine<M> {
         let a = self.map.addr(a);
         if let Some(i) = self.map.ram(a) {
             self.ram[i] = Some(v);
+            if let Some(prefix) = &mut self.prefix
+                && let Some(w) = self.map.window(a)
+            {
+                if prefix.previous_window.is_none() {
+                    prefix.previous_window = Some(self.win.clone());
+                }
+                self.win[w] = Some(v);
+            }
             return;
         }
         if let Some(i) = self.map.window(a) {
@@ -327,6 +383,39 @@ impl<M: Map> GuestMemory for Bus<'_, M> {
         let mut m = self.0.borrow_mut();
         let a = m.map.addr(addr as u32);
         let pc = m.pc;
+        if m.prefix.is_some()
+            && (0..data.len()).any(|k| {
+                let lane = m.map.addr((addr as u32).wrapping_add(k as u32));
+                m.map.store_lane(a, data.len(), k) && m.map.ram(lane).is_none()
+            })
+        {
+            let overlaps_ram = (0..data.len()).any(|k| {
+                let lane = m.map.addr((addr as u32).wrapping_add(k as u32));
+                m.map.store_lane(a, data.len(), k) && m.map.ram(lane).is_some()
+            });
+            let result = if overlaps_ram {
+                Err("mixed RAM and device write")
+            } else {
+                m.map.startup_device_write(a, data)
+            };
+            let Err(reason) = result else {
+                return Ok(());
+            };
+            m.prefix.as_mut().unwrap().reason = PrefixEnd::DeviceWrite(reason);
+            return Err(Fault {
+                addr,
+                size: data.len() as u32,
+                write: true,
+            });
+        }
+        if data.len() >= 2
+            && m.map.store_lane(a, data.len(), 0)
+            && m.map.store_lane(a, data.len(), 1)
+            && let Some(anchor) = m.map.window(a)
+            && let Some(prefix) = &mut m.prefix
+        {
+            prefix.pending_anchors.insert(anchor);
+        }
         if m.writes.is_some()
             && m.map.window(a).is_some()
             && let Some(writes) = &mut m.writes
@@ -351,6 +440,12 @@ impl<M: Map> GuestMemory for Bus<'_, M> {
 impl<M: Map> Intrinsics for Bus<'_, M> {
     fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
         let mut m = self.0.borrow_mut();
+        if m.prefix.is_some()
+            && let Some(reason) = m.map.startup_intrinsic_stop(name)
+        {
+            m.prefix.as_mut().unwrap().reason = PrefixEnd::UnsafeStartup(reason);
+            return Err(Error::UnknownIntrinsic(name));
+        }
         match M::intrinsic(name, args, &mut *m) {
             Ok(v) => Ok(v),
             Err(why) => {
@@ -363,14 +458,29 @@ impl<M: Map> Intrinsics for Bus<'_, M> {
     }
 }
 
+struct ReplayOptions {
+    ram_zero: bool,
+    record: bool,
+    trace_release: bool,
+    trace_failures: bool,
+    startup: bool,
+    checked_prefix: bool,
+}
+
 fn run_one<M: Map>(
     arch: &dyn Arch,
     map: M,
     nregs: usize,
     entry: u32,
     args: &[(u16, u32)],
-    ram_zero: bool,
-    (record, trace_release, trace_failures, startup): (bool, bool, bool, bool),
+    ReplayOptions {
+        ram_zero,
+        record,
+        trace_release,
+        trace_failures,
+        startup,
+        checked_prefix,
+    }: ReplayOptions,
 ) -> (Machine<M>, String, u64, ReleaseFailure) {
     let sent = map.sentinel();
     let cell = RefCell::new(Machine {
@@ -392,6 +502,7 @@ fn run_one<M: Map>(
         zpcs: BTreeSet::new(),
         failure_trace: trace_failures.then(ReleaseMachineTrace::default),
         writes: record.then(BTreeSet::new),
+        prefix: checked_prefix.then(PrefixState::default),
     });
     let startup_sp = startup
         .then(|| cell.borrow().map.startup())
@@ -438,16 +549,41 @@ fn run_one<M: Map>(
                 ReleaseFailure::ReturnedWithoutRelease,
             );
         }
-        if steps >= STEPS {
+        if steps >= if checked_prefix { 1_000_000 } else { STEPS } {
+            if let Some(p) = &mut cell.borrow_mut().prefix {
+                p.reason = PrefixEnd::Budget;
+            }
             break ("step-limit".to_string(), ReleaseFailure::StepLimit);
         }
         steps += 1;
         let Some(ins) = arch.lift(pc) else {
+            let mut m = cell.borrow_mut();
+            let watched = u32::try_from(pc)
+                .ok()
+                .and_then(|a| m.map.window(m.map.addr(a)))
+                .is_some();
+            if watched && let Some(p) = &mut m.prefix {
+                p.reason = PrefixEnd::WatchedTransfer;
+            }
             break (format!("no code at {pc:06x}"), ReleaseFailure::Other);
         };
         {
             let mut m = cell.borrow_mut();
             m.pc = pc as u32;
+            if let Some(p) = &mut m.prefix {
+                p.previous_window = None;
+            }
+            if checked_prefix
+                && (ins.len == 0
+                    || (0..u32::from(ins.len)).any(|k| {
+                        let a = m.map.addr((pc as u32).wrapping_add(k));
+                        let initial = m.map.startup_code_byte(a);
+                        initial.is_none() || m.map.ram(a).and_then(|i| m.ram[i]) != initial
+                    }))
+            {
+                m.prefix.as_mut().unwrap().reason = PrefixEnd::ChangedCode;
+                break ("changed startup code".into(), ReleaseFailure::Other);
+            }
             if let Some(trace) = &mut m.failure_trace {
                 trace.read_failure = None;
             }
@@ -456,6 +592,9 @@ fn run_one<M: Map>(
             for inst in &ins.block.insts {
                 match inst.op {
                     relift_ir::Op::Get(r) if !known[r.index()] => {
+                        if let Some(p) = &mut cell.borrow_mut().prefix {
+                            p.reason = PrefixEnd::UnknownRegister;
+                        }
                         break 'run ("startup register unknown".into(), ReleaseFailure::Other);
                     }
                     relift_ir::Op::Set(r, _) => known[r.index()] = true,
@@ -474,6 +613,13 @@ fn run_one<M: Map>(
                     .as_ref()
                     .and_then(|t| t.read_failure)
                     .unwrap_or(ReleaseFailure::Other);
+                if let Some(p) = &mut m.prefix {
+                    p.reason = match end {
+                        ReleaseFailure::MissingRamContents(_) => PrefixEnd::UnknownSource,
+                        ReleaseFailure::UnknownOrUnmodeledDeviceRead(_) => PrefixEnd::DeviceRead,
+                        _ => p.reason,
+                    };
+                }
                 if why == "stopped" {
                     break (why, end);
                 }
@@ -486,11 +632,28 @@ fn run_one<M: Map>(
                         ReleaseFailure::Other,
                     );
                 }
+                if checked_prefix {
+                    let mut m = cell.borrow_mut();
+                    let p = if let Some(reason) = m.map.startup_boundary(&st) {
+                        m.prefix.as_mut().unwrap().reason = PrefixEnd::UnsafeStartup(reason);
+                        break (reason.to_string(), ReleaseFailure::Other);
+                    } else {
+                        m.prefix.as_mut().unwrap()
+                    };
+                    p.previous_window = None;
+                    p.anchors.append(&mut p.pending_anchors);
+                }
                 if Some(o.next) == arch.halt() {
+                    if let Some(p) = &mut cell.borrow_mut().prefix {
+                        p.reason = PrefixEnd::End;
+                    }
                     break (format!("halted at {pc:06x}"), ReleaseFailure::Other);
                 }
                 let next = cell.borrow().map.next(o.next);
                 if next == pc && ins.kind == Kind::Bra {
+                    if let Some(p) = &mut cell.borrow_mut().prefix {
+                        p.reason = PrefixEnd::End;
+                    }
                     break ("halt-loop".to_string(), ReleaseFailure::Other);
                 }
                 pc = next;
@@ -498,6 +661,48 @@ fn run_one<M: Map>(
         }
     };
     (cell.into_inner(), why, steps, end)
+}
+
+/// Replay only the explicit reset entry, with no inferred writer frame.
+/// The map must put the watched window in RAM and supply the source code bytes.
+pub fn startup_prefix<M: Map>(arch: &dyn Arch, map: M, nregs: usize) -> Option<StartupPrefix> {
+    let (entry, _) = map.startup()?;
+    if !map.startup_only() {
+        return None;
+    }
+    let (machine, _, _, _) = run_one(
+        arch,
+        map,
+        nregs,
+        entry,
+        &[],
+        ReplayOptions {
+            ram_zero: false,
+            record: false,
+            trace_release: false,
+            trace_failures: true,
+            startup: true,
+            checked_prefix: true,
+        },
+    );
+    let state = machine.prefix?;
+    let bytes = if matches!(
+        state.reason,
+        PrefixEnd::Budget
+            | PrefixEnd::ChangedCode
+            | PrefixEnd::Unsupported
+            | PrefixEnd::DeviceWrite(_)
+            | PrefixEnd::UnsafeStartup(_)
+    ) {
+        vec![None; machine.win.len()]
+    } else {
+        state.previous_window.unwrap_or(machine.win)
+    };
+    Some(StartupPrefix {
+        bytes,
+        anchors: state.anchors,
+        reason: state.reason,
+    })
 }
 
 fn ranges(s: &BTreeSet<u32>) -> Vec<(u32, u32)> {
@@ -692,8 +897,14 @@ fn recover_inner<M: Map>(
                 nregs,
                 fr.entry,
                 &fr.sig,
-                ram_zero,
-                (writes.is_some(), release_only, trace.is_some(), startup),
+                ReplayOptions {
+                    ram_zero,
+                    record: writes.is_some(),
+                    trace_release: release_only,
+                    trace_failures: trace.is_some(),
+                    startup,
+                    checked_prefix: false,
+                },
             );
             let rejected =
                 m.zw == 0 || !m.zpcs.is_subset(&sites) || (release_only && m.snaps.is_empty());

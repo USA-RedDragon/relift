@@ -109,18 +109,54 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-fn sub_built_call_table_firmware(idle: Option<&[u16]>) -> Vec<u8> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubTableFixture {
+    Idle(&'static [u16]),
+    Complete,
+    UnknownCount,
+    UnknownSource,
+    Overwrite,
+    MainOverwrite,
+}
+
+fn sub_built_call_table_firmware(case: SubTableFixture) -> Vec<u8> {
     let mut rom = vec![0; 0x20000];
     emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
     let mut init = vec![
-        0x41f8, 0x6000, 0x2248, 0xd3e8, 0x0018, 0x2449, 0x47f8, 0x5f28, 0x7003,
+        0x41f8, 0x6000, 0x2248, 0xd3e8, 0x0018, 0x2449, 0x47f8, 0x5f28,
     ];
+    if case == SubTableFixture::UnknownCount {
+        init.extend([0x7000, 0x3039, 0x00ff, 0x8010, 0x5640]);
+    } else {
+        init.push(0x7003);
+    }
+    if case == SubTableFixture::UnknownSource {
+        init.extend([0x7200, 0x3238, 0x4010, 0xd4c1]);
+    }
+    if case == SubTableFixture::Complete {
+        init.extend([
+            0x33fc, 0x0080, 0x00ff, 0x8020, 0x33fc, 0x0055, 0x00ff, 0x2000,
+        ]);
+    }
     let entries = init.len() as i16;
     init.extend([0x284a, 0xd8d9, 0x36fc, 0x4ef9, 0x26cc, 0x51c8]);
     init.push((2 * (entries - init.len() as i16)) as u16);
-    init.extend([0x3039, 0x00ff, 0x8010, 0x41f8, 0x5f28, 0x4ef0, 0x0000]);
-    if let Some(idle) = idle {
-        init = idle.to_vec();
+    let call = [0x3039, 0x00ff, 0x8010, 0x41f8, 0x5f28, 0x4eb0, 0x0000];
+    if case == SubTableFixture::MainOverwrite {
+        init.extend([
+            0x33fc, 0x8000, 0x00ff, 0x8020, 0x4a79, 0x00ff, 0x8010, 0x6af8,
+        ]);
+        init.extend([0x7000, 0x41f8, 0x5f28, 0x4eb0, 0]);
+    } else {
+        init.extend(call);
+    }
+    if case == SubTableFixture::Overwrite {
+        init.extend([0x31fc, 0x6100, 0x5f2c]);
+        init.extend(call);
+    }
+    init.push(0x60fe);
+    if let SubTableFixture::Idle(body) = case {
+        init = body.to_vec();
     }
     let mut main = vec![0x13fc, 2, 0xa1, 0x2001, 0x33fc, 0, 0xa1, 0x2002];
     for (base, words) in [
@@ -139,14 +175,18 @@ fn sub_built_call_table_firmware(idle: Option<&[u16]>) -> Vec<u8> {
 }
 
 #[test]
-fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
+fn sega_cd_reaches_probe_through_sub_written_indirect_call_table() {
     if relift_build::find_tool("python3").is_none() {
         relift_build::skip_test("python3 is required");
         return;
     }
     let root = tiny::scratch("e2e-segacd-sub-table");
     let firmware = root.join("authored-table.bin");
-    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(None)).unwrap();
+    relift_cache::write_if_changed(
+        &firmware,
+        &sub_built_call_table_firmware(SubTableFixture::Complete),
+    )
+    .unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
     let result = relift_proc::command("python3")
         .arg(script)
@@ -155,24 +195,98 @@ fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
-    assert_eq!(result.status.code(), Some(2));
     assert!(result.stderr.is_empty());
     let report = std::str::from_utf8(&result.stdout).unwrap();
-    assert!(
-        report.contains("stop\tmissed code\nstop_cpu\tSub 68000\n"),
-        "{report}"
-    );
-    assert!(
-        report.contains(
-            "target_placement\tbelow module\ntarget_recovered\tabsent\ntarget_analysis\tnothing\n"
-        ),
-        "{report}"
-    );
-    assert!(
-        report.contains("target_sub_area\tcall table\ntarget_writer\tSub CPU\n"),
-        "{report}"
-    );
-    assert!(!report.contains("5f28"), "{report}");
+    assert_eq!(report, "buram.0x0000\tpass\npass\t1\nfail\t0\nnot run\t0\n");
+    assert_eq!(result.status.code(), Some(0));
+}
+
+#[test]
+fn sega_cd_refuses_unproved_or_overwritten_sub_call_entries() {
+    if relift_build::find_tool("python3").is_none() {
+        relift_build::skip_test("python3 is required");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-sub-table-controls");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
+    for (i, case, classification) in [
+        (0, SubTableFixture::UnknownCount, "unresolved"),
+        (1, SubTableFixture::UnknownSource, "unresolved"),
+        (2, SubTableFixture::Overwrite, "changed"),
+        (3, SubTableFixture::MainOverwrite, "changed"),
+    ] {
+        let firmware = root.join(format!("authored-table-{i}.bin"));
+        relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(case)).unwrap();
+        let mut command = relift_proc::command("python3");
+        if case == SubTableFixture::MainOverwrite {
+            command.args([
+                "-c",
+                r#"
+import importlib.util
+import sys
+spec = importlib.util.spec_from_file_location("probe", sys.argv[1])
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+original = probe.cartridge
+
+def cartridge():
+    rom = original()
+    release = probe.words(0x33fc, 0, 0xa1, 0x2002, 0x13fc, 1, 0xa1, 0x2001)
+    assert rom.count(release) == 1
+    offset = rom.index(release) + len(release)
+    write = probe.words(
+        0x4a79, 0xa1, 0x2020, 0x6af8,
+        0x13fc, 3, 0xa1, 0x2001,
+        0x33fc, 0x4ef9, 0x42, 0x5f28,
+        0x33fc, 0x6100, 0x42, 0x5f2c,
+        0x13fc, 1, 0xa1, 0x2001,
+        0x33fc, 0x8000, 0xa1, 0x2010,
+        0x60fe,
+    )
+    rom[offset:offset + len(write)] = write
+    return rom
+
+probe.cartridge = cartridge
+sys.argv = sys.argv[1:]
+raise SystemExit(probe.main())
+"#,
+            ]);
+        }
+        let result = command
+            .arg(&script)
+            .args(["--relift", env!("CARGO_BIN_EXE_relift")])
+            .arg(firmware)
+            .output()
+            .unwrap();
+        let report = std::str::from_utf8(&result.stdout).unwrap();
+        if matches!(
+            case,
+            SubTableFixture::Overwrite | SubTableFixture::MainOverwrite
+        ) {
+            assert!(
+                matches!(result.status.code(), Some(1 | 2)),
+                "case {i}: {report}"
+            );
+        } else {
+            assert_eq!(result.status.code(), Some(2), "case {i}: {report}");
+        }
+        assert!(result.stderr.is_empty());
+        assert!(
+            report.contains(if case == SubTableFixture::MainOverwrite {
+                "target_sub_area\tcall table\ntarget_writer\tMain and Sub CPUs\n"
+            } else {
+                "target_sub_area\tcall table\ntarget_writer\tSub CPU\n"
+            }),
+            "case {i}: {report}"
+        );
+        assert!(
+            report.contains(&format!("table_stop\t{classification}\n")),
+            "{report}"
+        );
+        assert!(report.contains("pass\t0\n"), "{report}");
+        assert!(!report.contains("5f28"), "{report}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -192,8 +306,11 @@ fn sega_cd_distinguishes_frame_limit_from_sub_execution_state() {
         ),
     ] {
         let firmware = root.join(format!("authored-release-{n}.bin"));
-        relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(Some(body)))
-            .unwrap();
+        relift_cache::write_if_changed(
+            &firmware,
+            &sub_built_call_table_firmware(SubTableFixture::Idle(body)),
+        )
+        .unwrap();
         let out = relift_proc::command("python3")
             .arg(&script)
             .args(["--relift", env!("CARGO_BIN_EXE_relift")])

@@ -231,6 +231,10 @@ pub struct Report {
     pub main_data_refs: Vec<u32>,
     /// Main RAM vector stubs with unambiguous constant writes.
     pub main_stubs: BTreeMap<u32, [u8; 6]>,
+    /// Mode 1 Sub table versions proved by startup stores, never uploaded as initial RAM.
+    pub sub_stubs: BTreeMap<u32, [u8; 6]>,
+    /// Sub startup outcomes and refused entries, grouped without guest addresses.
+    pub sub_stub_counts: BTreeMap<&'static str, usize>,
     /// The main CPU instructions that write PRG-RAM.
     pub upload_sites: BTreeSet<u32>,
     /// The concrete runs of those instructions' frames.

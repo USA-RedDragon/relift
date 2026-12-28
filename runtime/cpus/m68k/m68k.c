@@ -299,10 +299,20 @@ int rl_m68k_halt(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "m68k", "the CPU halted: a fault while it stacked an address or bus error frame");
 }
 
+static const char *miss_reason(const rl_ctx *c)
+{
+    return c->ints && c->ints->miss_reason ? c->ints->miss_reason(c->ints->opaque, c->pc) : NULL;
+}
+
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
     if (c->pc == halt_of(c))
         return (uint64_t)rl_m68k_halt(c, mem);
+    const char *reason = miss_reason(c);
+    if (reason) {
+        rl_miss_info m = rl_core_miss_classify(c, c->pc, RL_HOST_RETURN_ADDRESS());
+        return (uint64_t)rl_pend_exit_process(c, rl_stop_code_miss(c, "missed code", &m, "%s", reason));
+    }
     return rl_core_miss(c, mem, c->pc, RL_HOST_RETURN_ADDRESS());
 }
 
@@ -314,6 +324,9 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     }
     rl_miss_info m = {c->pc, c->pend.pc, RL_MISS_JUMP, 0};
     c->pend.pc = 0;
+    const char *reason = miss_reason(c);
+    if (reason)
+        return (uint64_t)rl_pend_exit_process(c, rl_stop_code_miss(c, "missed code", &m, "%s", reason));
     return rl_core_miss_at(c, mem, &m);
 }
 

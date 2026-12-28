@@ -1,0 +1,374 @@
+//! Exact startup evidence for generated Sega CD Sub call-table entries.
+
+use std::collections::BTreeMap;
+
+use relift_cpu_m68k::{RESET, regs};
+use relift_discover::upload::{Bytes, Map, PrefixEnd, startup_prefix};
+use relift_ir::interp::State;
+
+use crate::arch::{Arch, M68k, PRG_RAM_LEN, SP_BASE};
+
+pub(crate) const BASE: u32 = 0x5ee0;
+
+struct SubBoot<'a> {
+    image: &'a [u8],
+    mask: &'a [bool],
+    devices: StartupDevices,
+}
+
+#[derive(Clone, Copy)]
+struct StartupDevices {
+    irq_possible: u8,
+    cdc_select: Option<u8>,
+    cdc_destination: Option<u8>,
+    cdc_may_be_active: bool,
+}
+
+impl Default for StartupDevices {
+    fn default() -> Self {
+        Self {
+            irq_possible: 0x7e,
+            cdc_select: None,
+            cdc_destination: None,
+            cdc_may_be_active: false,
+        }
+    }
+}
+
+impl StartupDevices {
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), &'static str> {
+        if !matches!(data.len(), 1 | 2 | 4) || (data.len() > 1 && addr & 1 != 0) {
+            return Err("unaligned device write");
+        }
+        let end = addr + data.len() as u32 - 1;
+        match (addr, end) {
+            (0x080000..=0x0dffff, 0x080000..=0x0dffff)
+            | (0xfe0000..=0xfeffff, 0xfe0000..=0xfeffff)
+            | (0xff0000..=0xff0011, 0xff0000..=0xff0011)
+            | (0xff2000..=0xff3fff, 0xff2000..=0xff3fff) => return Ok(()),
+            (0xff8000..=0xff8033, 0xff8000..=0xff8033) => {}
+            _ => return Err("unmodeled device write"),
+        }
+        let mut staged = *self;
+        for (offset, &value) in data.iter().enumerate() {
+            staged.gate_byte(addr + offset as u32, value)?;
+        }
+        *self = staged;
+        Ok(())
+    }
+
+    fn gate_byte(&mut self, addr: u32, value: u8) -> Result<(), &'static str> {
+        match addr {
+            0xff8001 if value & 1 == 0 => return Err("peripheral reset"),
+            0xff8002 if value != 0 => return Err("PRG protection"),
+            0xff8003 if value & !0x1d != 0 => return Err("Word RAM control"),
+            0xff8004 => {
+                if self.cdc_may_be_active {
+                    return Err("CDC");
+                }
+                self.cdc_destination = Some(value & 7);
+            }
+            0xff8005 => self.cdc_select = Some(value & 15),
+            0xff8007 => {
+                let selector = self.cdc_select.ok_or("CDC")?;
+                match selector {
+                    1 => {
+                        if value & 2 == 0 {
+                            self.cdc_may_be_active = false;
+                        }
+                    }
+                    2..=5 | 7..=9 => {}
+                    6 if matches!(self.cdc_destination, Some(2 | 3 | 4 | 7)) => {
+                        self.cdc_may_be_active = true;
+                    }
+                    _ => return Err("CDC"),
+                }
+                self.cdc_select = Some((selector + 1) & 15);
+            }
+            0xff8033 => self.irq_possible = value & 0x7e,
+            0xff8000..=0xff8003 | 0xff8006 | 0xff800a..=0xff800f | 0xff8020..=0xff8032 => {}
+            _ => return Err("unmodeled gate write"),
+        }
+        Ok(())
+    }
+}
+
+impl SubBoot<'_> {
+    fn byte(&self, addr: u32) -> Option<u8> {
+        let i = addr as usize;
+        self.mask
+            .get(i)
+            .copied()
+            .unwrap_or(false)
+            .then(|| self.image[i])
+    }
+
+    fn long(&self, addr: u32) -> Option<u32> {
+        Some(u32::from_be_bytes([
+            self.byte(addr)?,
+            self.byte(addr + 1)?,
+            self.byte(addr + 2)?,
+            self.byte(addr + 3)?,
+        ]))
+    }
+}
+
+impl Map for SubBoot<'_> {
+    type Moment = ();
+
+    fn end(&self) {}
+
+    fn addr(&self, a: u32) -> u32 {
+        a & 0xff_ffff
+    }
+    fn rom(&self, _: u32) -> Option<u8> {
+        None
+    }
+    fn ram_len(&self) -> usize {
+        PRG_RAM_LEN as usize
+    }
+    fn ram(&self, a: u32) -> Option<usize> {
+        (a < PRG_RAM_LEN).then_some(a as usize)
+    }
+    fn window_len(&self) -> usize {
+        (SP_BASE - BASE) as usize
+    }
+    fn window(&self, a: u32) -> Option<usize> {
+        (BASE..SP_BASE).contains(&a).then(|| (a - BASE) as usize)
+    }
+    fn device_read(&mut self, _: u32) -> Option<u8> {
+        None
+    }
+    fn device_write(&mut self, _: u32, _: u8) -> Option<()> {
+        None
+    }
+    fn startup(&self) -> Option<(u32, Option<u32>)> {
+        let sp = self.long(0)? & 0xff_ffff;
+        let pc = self.long(4)? & 0xff_ffff;
+        ((4..=PRG_RAM_LEN).contains(&sp) && sp & 1 == 0 && pc < PRG_RAM_LEN && pc & 1 == 0)
+            .then_some((pc, Some(sp)))
+    }
+    fn startup_only(&self) -> bool {
+        true
+    }
+    fn startup_ram(&self, write: &mut dyn FnMut(u32, u8)) {
+        for (i, (&byte, &known)) in self.image.iter().zip(self.mask).enumerate() {
+            if known {
+                write(i as u32, byte);
+            }
+        }
+    }
+    fn startup_regs(&self) -> &[usize] {
+        &[
+            regs::T1.0 as usize,
+            regs::S.0 as usize,
+            regs::IPL.0 as usize,
+            regs::PSTATE.0 as usize,
+        ]
+    }
+    fn startup_device_write(&mut self, addr: u32, data: &[u8]) -> Result<(), &'static str> {
+        self.devices.write(addr, data)
+    }
+    fn startup_intrinsic_stop(&self, name: &'static str) -> Option<&'static str> {
+        (name == RESET).then_some("CPU reset")
+    }
+    fn startup_boundary(&self, state: &State) -> Option<&'static str> {
+        let mask = (1u16 << (state.regs[regs::IPL.index()].min(7) + 1)) - 1;
+        (u16::from(self.devices.irq_possible) & !mask != 0).then_some("interrupt")
+    }
+    fn startup_code_byte(&self, addr: u32) -> Option<u8> {
+        self.byte(addr)
+    }
+    fn intrinsic(_: &'static str, _: &[u128], _: &mut dyn Bytes) -> Result<u128, Option<String>> {
+        Err(None)
+    }
+    fn sentinel(&self) -> u64 {
+        u64::MAX
+    }
+    fn start(&self, st: &mut State, _: &mut dyn FnMut(u32, u8)) {
+        regs::set_sr(&mut st.regs, 0x2700);
+    }
+    fn next(&self, next: u64) -> u64 {
+        next
+    }
+}
+
+pub(crate) fn recover(
+    arch: &M68k,
+    image: &[u8],
+    mask: &[bool],
+    counts: &mut BTreeMap<&'static str, usize>,
+) -> BTreeMap<u32, [u8; 6]> {
+    let Some(prefix) = startup_prefix(
+        arch,
+        SubBoot {
+            image,
+            mask,
+            devices: StartupDevices::default(),
+        },
+        regs::DECLS.len(),
+    ) else {
+        counts.insert("reset vector or stack unknown", 1);
+        return BTreeMap::new();
+    };
+    let reason = match prefix.reason {
+        PrefixEnd::UnknownRegister => "unknown register or count",
+        PrefixEnd::UnknownSource => "unknown PRG source",
+        PrefixEnd::DeviceRead => "hardware or external input",
+        PrefixEnd::DeviceWrite(reason) | PrefixEnd::UnsafeStartup(reason) => reason,
+        PrefixEnd::ChangedCode => "startup instruction changed",
+        PrefixEnd::WatchedTransfer => "transfer into startup table",
+        PrefixEnd::Budget => "startup proof budget",
+        PrefixEnd::Unsupported => "unsupported startup path",
+        PrefixEnd::End => "startup ended",
+    };
+    counts.insert(reason, 1);
+    let mut entries = BTreeMap::new();
+    let mut next = 0;
+    for i in prefix.anchors {
+        if i < next || i & 1 != 0 || i + 6 > prefix.bytes.len() {
+            continue;
+        }
+        let part = &prefix.bytes[i..i + 6];
+        let pc = BASE + i as u32;
+        if part[..2] != [Some(0x4e), Some(0xf9)] {
+            continue;
+        }
+        if part.contains(&None) {
+            *counts.entry("incomplete entry").or_default() += 1;
+            continue;
+        }
+        let bytes: [u8; 6] = std::array::from_fn(|k| part[k].unwrap());
+        let target = destination(bytes);
+        if target < 0x100
+            || target & 1 != 0
+            || (BASE..SP_BASE).contains(&target)
+            || arch.lift(u64::from(target)).is_none()
+        {
+            *counts.entry("destination not liftable").or_default() += 1;
+            continue;
+        }
+        entries.insert(pc, bytes);
+        next = i + 6;
+    }
+    entries
+}
+
+pub(crate) fn destination(bytes: [u8; 6]) -> u32 {
+    u32::from_be_bytes([0, bytes[3], bytes[4], bytes[5]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+
+    #[test]
+    fn accepts_a_complete_entry_beside_refused_entries() {
+        let mut bytes = vec![0; PRG_RAM_LEN as usize];
+        let mut mask = vec![false; bytes.len()];
+        for (at, words) in [
+            (0, &[0, 0x5e00, 0, 0x0200][..]),
+            (
+                0x0200,
+                &[
+                    0x31fc, 0x4ef9, 0x5f28, 0x21fc, 0, 0x0300, 0x5f2a, 0x31fc, 0x4ef9, 0x5f2e,
+                    0x21fc, 0, 0x0301, 0x5f30, 0x31fc, 0x4ef9, 0x5f34, 0x7000, 0x3039, 0x00ff,
+                    0x8010,
+                ][..],
+            ),
+            (0x0300, &[0x4e75][..]),
+        ] {
+            for (i, &word) in words.iter().enumerate() {
+                let at = at + 2 * i;
+                bytes[at..at + 2].copy_from_slice(&u16::to_be_bytes(word));
+                mask[at..at + 2].fill(true);
+            }
+        }
+        let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
+        let mut counts = BTreeMap::new();
+        assert_eq!(
+            recover(&arch, &bytes, &mask, &mut counts),
+            BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])])
+        );
+        assert_eq!(
+            counts,
+            BTreeMap::from([
+                ("hardware or external input", 1),
+                ("destination not liftable", 1),
+                ("incomplete entry", 1)
+            ])
+        );
+    }
+
+    fn recover_after(startup: &[u16]) -> (BTreeMap<u32, [u8; 6]>, BTreeMap<&'static str, usize>) {
+        let body: Vec<u16> = startup
+            .iter()
+            .copied()
+            .chain([
+                0x31fc, 0x4ef9, 0x5f28, 0x21fc, 0, 0x0300, 0x5f2a, 0x7000, 0x3039, 0x00ff, 0x8010,
+            ])
+            .collect();
+        let mut bytes = vec![0; PRG_RAM_LEN as usize];
+        let mut mask = vec![false; bytes.len()];
+        for (at, words) in [
+            (0, &[0, 0x5e00, 0, 0x0200][..]),
+            (0x0200, body.as_slice()),
+            (0x0300, &[0x4e75][..]),
+        ] {
+            for (i, &word) in words.iter().enumerate() {
+                let at = at + 2 * i;
+                bytes[at..at + 2].copy_from_slice(&word.to_be_bytes());
+                mask[at..at + 2].fill(true);
+            }
+        }
+        let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
+        let mut counts = BTreeMap::new();
+        let table = recover(&arch, &bytes, &mask, &mut counts);
+        (table, counts)
+    }
+
+    #[test]
+    fn checked_startup_keeps_external_writes_opaque_and_continues() {
+        let (table, counts) = recover_after(&[
+            0x33fc, 0x0004, 0x00ff, 0x8002, 0x33fc, 0x2468, 0x00ff, 0x8020, 0x33fc, 0x0080, 0x00ff,
+            0x800e, 0x33fc, 0x0055, 0x00ff, 0x2000, 0x33fc, 0x1357, 0x0008, 0x0000, 0x33fc, 0x005a,
+            0x00fe, 0x0000, 0x33fc, 0x0404, 0x00ff, 0x8004, 0x33fc, 0x0010, 0x00ff, 0x8006, 0x33fc,
+            0x0008, 0x00ff, 0x8032,
+        ]);
+        assert_eq!(table, BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])]));
+        assert_eq!(counts.get("hardware or external input"), Some(&1));
+        let (table, counts) = recover_after(&[
+            0x33fc, 0x0055, 0x00ff, 0x2000, 0x7000, 0x3039, 0x00ff, 0x2000,
+        ]);
+        assert!(table.is_empty());
+        assert_eq!(counts.get("hardware or external input"), Some(&1));
+    }
+
+    #[test]
+    fn checked_startup_budget_accepts_a_long_authored_prefix() {
+        let (table, counts) = recover_after(&[0x72ff, 0x4e71, 0x51c9, 0xfffc]);
+        assert_eq!(table, BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])]));
+        assert_eq!(counts, BTreeMap::from([("hardware or external input", 1)]));
+    }
+
+    #[test]
+    fn checked_startup_refuses_prg_dma_deliverable_interrupt_and_reset() {
+        for (body, reason) in [
+            (
+                &[0x33fc, 0x0506, 0x00ff, 0x8004, 0x33fc, 0, 0x00ff, 0x8006][..],
+                "CDC",
+            ),
+            (
+                &[0x33fc, 0x0008, 0x00ff, 0x8032, 0x46fc, 0x2000][..],
+                "interrupt",
+            ),
+            (&[0x33fc, 0x0104, 0x00ff, 0x8002][..], "PRG protection"),
+            (&[0x4e70][..], "CPU reset"),
+        ] {
+            let (table, counts) = recover_after(body);
+            assert!(table.is_empty(), "{reason}");
+            assert_eq!(counts, BTreeMap::from([(reason, 1)]));
+        }
+    }
+}

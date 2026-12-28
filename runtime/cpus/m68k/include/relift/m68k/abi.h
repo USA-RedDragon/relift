@@ -178,6 +178,7 @@ typedef struct rl_m68k_ints {
     uint8_t (*tas)(void *opaque, uint32_t addr);
     uint8_t (*reset_requested)(void *opaque);
     uint64_t reset_wake_mask;
+    const char *(*miss_reason)(void *opaque, uint64_t target);
 } rl_m68k_ints;
 
 /**

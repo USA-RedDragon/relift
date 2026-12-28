@@ -83,7 +83,7 @@ pub fn lift_bios(rom: &[u8]) -> Result<Bios, String> {
 /// # Errors
 /// Returns an error for invalid boot code or a system program outside PRG RAM.
 pub fn lift_with_sp(rom: &[u8], sp: &[u8]) -> Result<Bios, String> {
-    lift_programs(rom, &[], 0, sp, 0, false, &|_| None)
+    lift_programs(rom, &[], 0, sp, 0, (false, false), &|_| None)
 }
 
 /// Prepare the authored cartridge and its statically lifted Sub firmware and program.
@@ -94,7 +94,7 @@ pub fn lift_mode1(rom: &[u8], mut cart: Vec<u8>, sub: &[u8]) -> Result<(Bios, Ve
     if cart.len() != 0x1000 || sub.len() < 0x20 || sub.len() > 0xa000 || sub.len() & 1 != 0 {
         return Err("invalid Sega CD Mode 1 probe image size".into());
     }
-    let mut bios = lift_with_sp(rom, sub)?;
+    let mut bios = lift_programs(rom, &[], 0, sub, 0, (true, true), &|_| None)?;
     let upload = bios
         .report
         .sub_image
@@ -135,7 +135,7 @@ pub fn lift_boot_media(
     sp_entry: u32,
     data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
 ) -> Result<Bios, String> {
-    lift_programs(rom, ip, ip_entry, sp, sp_entry, true, data_sector)
+    lift_programs(rom, ip, ip_entry, sp, sp_entry, (true, false), data_sector)
 }
 
 fn lift_programs(
@@ -144,7 +144,7 @@ fn lift_programs(
     ip_entry: u32,
     sp: &[u8],
     sp_entry: u32,
-    guarded: bool,
+    (guarded, mode1): (bool, bool),
     data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
 ) -> Result<Bios, String> {
     if rom.len() != BIOS_LEN as usize {
@@ -153,15 +153,19 @@ fn lift_programs(
             rom.len()
         ));
     }
-    let report = analyze_boot_media(
-        rom,
-        Config::default(),
-        ip,
-        ip_entry,
-        sp,
-        sp_entry,
-        data_sector,
-    );
+    let report = if mode1 {
+        relift_segacd_analyze::analyze_mode1(rom, Config::default(), sp)
+    } else {
+        analyze_boot_media(
+            rom,
+            Config::default(),
+            ip,
+            ip_entry,
+            sp,
+            sp_entry,
+            data_sector,
+        )
+    };
     check_reset(&report.main, rom, "main")?;
     let upload = report
         .sub_image
@@ -180,6 +184,10 @@ fn lift_programs(
         "sub",
     )?;
     image[start..end].copy_from_slice(sp);
+    for (&pc, bytes) in &report.sub_stubs {
+        let at = pc as usize;
+        image[at..at + bytes.len()].copy_from_slice(bytes);
+    }
     let later_range = report.later_sub.as_ref().map(|later| {
         let range = later.load.destination_range();
         let range = range.start as usize..range.end as usize;
@@ -279,7 +287,8 @@ fn lift_programs(
         let guard_end = end.max(resident_end);
         resident.retain(|&pc, bytes| {
             let pc = pc as usize;
-            (pc < guard_end && pc + bytes.len() > start)
+            mode1
+                || (pc < guard_end && pc + bytes.len() > start)
                 || later_range
                     .as_ref()
                     .is_some_and(|range| range.contains(&pc))

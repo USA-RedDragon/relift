@@ -340,7 +340,8 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC,
         .sub_code = program->sub_code, .sub_code_end = program->sub_code_end,
         .later_base = program->later_base, .later_end = program->later_end,
-        .sub_exit = program->sub_code ? sub_exit : NULL, .prg_trace = run->prg_trace};
+        .sub_exit = program->sub_code ? sub_exit : NULL, .prg_trace = run->prg_trace,
+        .mode1_guard = program->cart && program->sub_code};
     if (segacd_machine_init(&run->cd, &cd_cfg)) {
         if (run->disc)
             fclose(run->disc);

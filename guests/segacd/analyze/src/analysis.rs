@@ -335,6 +335,12 @@ pub fn analyze_boot(
     analyze_boot_media(bios, config, ip, ip_entry, sp, sp_entry, &|_| None)
 }
 
+/// Discover a cartridge boot and its proved Sub startup table versions.
+#[must_use]
+pub fn analyze_mode1(bios: &[u8], config: Config, sp: &[u8]) -> Report {
+    analyze_boot_inner(bios, config, (&[], 0), (sp, 0), &|_| None, true)
+}
+
 /// Discover boot and later programs whose Sub loader proves a Mode 1 sector DMA.
 /// `data_sector` returns only cooked Mode 1 sectors from the immutable source.
 #[must_use]
@@ -346,6 +352,24 @@ pub fn analyze_boot_media(
     sp: &[u8],
     sp_entry: u32,
     data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
+) -> Report {
+    analyze_boot_inner(
+        bios,
+        config,
+        (ip, ip_entry),
+        (sp, sp_entry),
+        data_sector,
+        false,
+    )
+}
+
+fn analyze_boot_inner(
+    bios: &[u8],
+    config: Config,
+    (ip, ip_entry): (&[u8], u32),
+    (sp, sp_entry): (&[u8], u32),
+    data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
+    mode1: bool,
 ) -> Report {
     let main = M68k::main(Rc::from(bios));
     let roots = vector_roots(&main, false);
@@ -521,6 +545,31 @@ pub fn analyze_boot_media(
         if sp_entry >= 0x20 && sp_entry & 1 == 0 && (sp_entry as usize) < sp.len() - 1 {
             sroots.push((SP_BASE + sp_entry, "disc:sp-entry".into()));
         }
+        if mode1 && up.moment == Moment::SubRelease {
+            let startup = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
+            rep.sub_stubs =
+                crate::sub_table::recover(&startup, &bytes, &mask, &mut rep.sub_stub_counts);
+            rep.sub_stubs.retain(|&pc, _| {
+                let at = pc as usize;
+                let new = !mask[at..at + 6].contains(&true);
+                if !new {
+                    *rep.sub_stub_counts
+                        .entry("resident entry overlaps")
+                        .or_default() += 1;
+                }
+                new
+            });
+            for (&pc, &code) in &rep.sub_stubs {
+                let at = pc as usize;
+                bytes[at..at + 6].copy_from_slice(&code);
+                mask[at..at + 6].fill(true);
+                sroots.push((pc, "sub startup entry".into()));
+                sroots.push((
+                    crate::sub_table::destination(code),
+                    "sub startup destination".into(),
+                ));
+            }
+        }
         M68k::sub(Rc::from(bytes), Rc::from(mask))
     };
     let (seng, _) = walk(&sub, &sroots, None, config);
@@ -531,7 +580,9 @@ pub fn analyze_boot_media(
         .filter(|(_, name)| name.starts_with("disc:sp-"))
         .map(|(pc, _)| *pc)
         .collect();
-    if let Some((load, entry)) = crate::cdc_load::discover(sp, &rep.sub.instructions, &sp_roots) {
+    if !mode1
+        && let Some((load, entry)) = crate::cdc_load::discover(sp, &rep.sub.instructions, &sp_roots)
+    {
         let range = load.destination_range();
         let range = range.start as usize..range.end as usize;
         let sp_range = SP_BASE as usize..SP_BASE as usize + sp.len();

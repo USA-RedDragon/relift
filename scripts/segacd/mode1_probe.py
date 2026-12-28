@@ -20,7 +20,8 @@ PRG_SIZE = 0x80000
 SP_BASE = 0x6000
 REPORT_AT = 0x1000
 STOP_KINDS = {b"missed code", b"no instruction", b"bad resume"}
-STOP_FIELDS = {b"kind", b"guest layer", b"cpu", b"cpu id", b"target", b"at", b"site"}
+STOP_FIELDS = {b"kind", b"summary", b"guest layer", b"cpu", b"cpu id", b"target", b"at", b"site"}
+TABLE_STOPS = {b"Sub call table unresolved": "unresolved", b"Sub call table changed": "changed"}
 
 
 def address_of(field):
@@ -102,6 +103,8 @@ def stop_lines(data, flags=None, writers=None):
         result += sub_prg_labels(target, flags)
     if writers is not None and cpu == b"2" and target is not None and target < SP_BASE:
         result += writer_lines(target, writers)
+    if cpu == b"2" and kind == b"missed code" and (table_stop := TABLE_STOPS.get(fields.get(b"summary"))):
+        result += (f"table_stop\t{table_stop}",)
     return result
 
 

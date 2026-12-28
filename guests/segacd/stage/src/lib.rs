@@ -369,7 +369,12 @@ fn push_sub_versions<'a>(versions: &mut Versions, code: impl Iterator<Item = (u3
     versions.blobs.push(storage);
 }
 
-fn sub_versions(bios: &Bios, sp: &LoadedCode, later: Option<&LoadedCode>) -> (Versions, u32) {
+fn sub_versions(
+    bios: &Bios,
+    sp: &LoadedCode,
+    later: Option<&LoadedCode>,
+    mode1: bool,
+) -> (Versions, u32) {
     let mut versions = Versions::default();
     if let Some(overlay) = &bios.sub_overlay {
         for code in [&overlay.resident, &overlay.replacement] {
@@ -379,6 +384,23 @@ fn sub_versions(bios: &Bios, sp: &LoadedCode, later: Option<&LoadedCode>) -> (Ve
             );
         }
         (versions, overlay.guard_end)
+    } else if mode1 {
+        let upload = bios.report.sub_image.as_ref().expect("proved Mode 1 image");
+        let mut image = upload.bytes.clone();
+        image[sp.base as usize..sp.end() as usize].copy_from_slice(&sp.bytes);
+        for (&pc, bytes) in &bios.report.sub_stubs {
+            let at = pc as usize;
+            image[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        push_sub_versions(
+            &mut versions,
+            bios.report
+                .sub
+                .instructions
+                .iter()
+                .map(|(&pc, &len)| (pc, &image[pc as usize..pc as usize + usize::from(len)])),
+        );
+        (versions, sp.end())
     } else {
         let end = sp.end();
         let instructions = &bios.report.sub.instructions;
@@ -508,6 +530,13 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
             note: None,
         };
         let (bios, cart) = relift_segacd::lift_mode1(&p.bios, std::fs::read(cart)?, &sp.bytes)?;
+        ui.summary(&Line::new().text(format!(
+            "Sub call table proven: {}",
+            bios.report.sub_stubs.len()
+        )));
+        for (&reason, &count) in &bios.report.sub_stub_counts {
+            ui.summary(&Line::new().text(format!("Sub call table {reason}: {count}")));
+        }
         if std::env::var_os("RELIFT_SEGACD_MODE1_MAP").is_some_and(|value| value == "1")
             && let Some(image) = &bios.report.sub_image
         {
@@ -555,7 +584,7 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         entry: p.entry,
         note: None,
     });
-    let (sub_code, sub_code_end) = sub_versions(&bios, &sp, later.as_ref());
+    let (sub_code, sub_code_end) = sub_versions(&bios, &sp, later.as_ref(), p.mode1.is_some());
     if p.mode1.is_none() {
         let report = bios.report.summary();
         relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;

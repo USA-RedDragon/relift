@@ -108,6 +108,7 @@ typedef struct segacd_machine_config {
     /** @brief Pass a pending Sub process exit status to the host machine. */
     void (*sub_exit)(void *user, int code);
     uint8_t *prg_trace;
+    bool mode1_guard;
 } segacd_machine_config;
 
 /** @brief The machine. Large (about 1 MiB): allocate it. */

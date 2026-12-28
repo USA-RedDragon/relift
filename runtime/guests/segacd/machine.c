@@ -600,16 +600,22 @@ static segacd_machine *machine_of(const rl_ctx *c) { return c->ints ? c->ints->o
 
 int segacd_sub_code_guard(rl_ctx *c, uint64_t pc, uint64_t end, const rl_unit *unit, rl_fn *next)
 {
-    if (end <= SEGACD_SUB_CODE_BASE)
-        return RL_OK;
     segacd_machine *m = machine_of(c);
-    if (!m)
+    if (!m || (end <= SEGACD_SUB_CODE_BASE && !m->cfg.mode1_guard))
+        return RL_OK;
+    if (m->cfg.mode1_guard && pc >= SEGACD_PRG_BYTES)
         return RL_OK;
     rl_fn match = rl_rc_find_exact(m->sub_code_cpu, pc, 0);
     if (match) {
         if (rl_rc_last(m->sub_code_cpu)->unit != unit)
             *next = match;
         return RL_OK;
+    }
+    if (m->cfg.mode1_guard) {
+        rl_miss_info miss = {pc, RL_SITE_NONE, RL_MISS_JUMP, 0};
+        const char *reason = pc >= 0x5ee0u && pc < SEGACD_SUB_CODE_BASE
+            ? "Sub call table changed" : "Sub Mode 1 code changed";
+        return rl_pend_exit_process(c, rl_stop_code_miss(c, "missed code", &miss, "%s", reason));
     }
     if (pc >= m->cfg.later_base && pc < m->cfg.later_end) {
         rl_miss_info miss = {pc, RL_SITE_NONE, RL_MISS_JUMP, 0};
@@ -774,6 +780,13 @@ static uint8_t sub_tas(void *opaque, uint32_t addr)
 
 int segacd_machine_add_sub(void) { return rl_core_add_cpu(rl_m68k_cpu()); }
 
+static const char *sub_miss_reason(void *opaque, uint64_t target)
+{
+    const segacd_machine *m = opaque;
+    return m->cfg.mode1_guard && target >= 0x5ee0u && target < SEGACD_SUB_CODE_BASE
+        ? "Sub call table unresolved" : NULL;
+}
+
 int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu, uint32_t id,
                           const rl_unit *const *units, uint32_t count)
 {
@@ -797,6 +810,7 @@ int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu
     m->ints.ack = sub_ack;
     m->ints.reset = sub_reset_line;
     m->ints.tas = sub_tas;
+    m->ints.miss_reason = sub_miss_reason;
     m->sub_thread->ctx->ints = &m->ints;
     uint32_t index = rl_sched_index(m->sub_cpu);
     rl_sched_route(s, SEGACD_SUB_RUN_LINE, index);
