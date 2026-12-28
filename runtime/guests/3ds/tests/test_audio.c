@@ -604,17 +604,25 @@ TEST(dsp_pipe_negotiates_two_banks_and_frame_interrupts)
     call(c, a.dsp, (uint32_t[]){ 0x120000 });
 }
 static int16_t captured[320];
-static unsigned writes;
-static rl_audio_out sink;
+static unsigned writes, sink_opens;
+static rl_audio_out sink, concurrent;
+static unsigned primary_frames, secondary_frames;
 
 static rl_audio_out *capture_open(uint32_t rate, uint32_t channels)
 {
-    return rate == 32728 && channels == 2 ? &sink : NULL;
+    sink_opens++;
+    if (rate != 32728 || channels != 2)
+        return NULL;
+    return sink_opens == 1 ? &sink : &concurrent;
 }
 
 static void capture_write(rl_audio_out *o, const int16_t *pcm, uint32_t frames)
 {
-    CHECK(o == &sink);
+    CHECK(o == &sink || o == &concurrent);
+    if (o == &sink)
+        primary_frames += frames;
+    else
+        secondary_frames += frames;
     CHECK(frames == 160 || frames == 1);
     if (frames == 160 || frames == 1)
         memcpy(captured, pcm, frames * 2 * sizeof *pcm);
@@ -716,6 +724,119 @@ TEST(dsp_linear_rate_and_master_gain_apply_before_stereo_output)
     static const int16_t expected[] = { 0, 0, 0, 0, 0, 0, 2, -2, 4, -4, 8, 2, 12, 8, 6, 4 };
     CHECK(!memcmp(captured, expected, sizeof expected));
     call(c, a.dsp, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
+static void sound_client(rl_ctx *c, uint32_t *handle)
+{
+    uint32_t h = service(c, "csnd:SND"), out[16];
+    uint32_t init[] = {0x10140, 0x21d4, 0x2000, 0x2008, 0x2188, 0x2198};
+    CHECK_EQ(request(c, h, init, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), out[4], CTR_K_MEMBLOCK);
+    CHECK(block);
+    CHECK_EQ(ctr_memblock_map(block, CTR_SHARED_BASE, 3), CTR_OK);
+    CHECK(call(c, h, (uint32_t[]){0x50000}) & (1 << 8));
+    rl_audio_set_backend(&backend);
+    *handle = h;
+}
+
+static void sound_list(rl_ctx *c, uint32_t h, const uint32_t list[][8], unsigned count)
+{
+    for (unsigned i = 0; i < count; i++) {
+        uint32_t off = CTR_SHARED_BASE + i * 32;
+        uint32_t link = i + 1 < count ? (i + 1) * 32 : 0xffff;
+        ctr_write32(off, list[i][0] << 16 | link);
+        for (unsigned j = 1; j < 8; j++)
+            ctr_write32(off + j * 4, list[i][j]);
+    }
+    call(c, h, (uint32_t[]){0x30040, 0});
+    CHECK_EQ(ctr_read32(CTR_SHARED_BASE + 4), 1);
+}
+
+TEST(csnd_ima_first_block_and_loop_use_distinct_states_at_half_rate)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = 0, va;
+    sound_client(c, &h);
+    CHECK(h);
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va, 0x1911);
+    const uint32_t start[][8] = {
+        {11, 0, 8, 100, 0},
+        {12, 0, 8, 200, 1},
+        {14, 0, 0x10006408, 0x8000, 0, 0x20000000, 0x20000001, 1},
+    };
+    sound_list(c, h, start, 3);
+    CHECK_EQ(writes, 1);
+    for (unsigned i = 0; i < 160; ++i) {
+        int expected = i < 4 ? 101 + (int)(i / 2) : (i & 2) ? 198 : 197;
+        CHECK_EQ(captured[2 * i], expected);
+        CHECK_EQ(captured[2 * i + 1], 0);
+    }
+    const uint32_t pause[][8] = {{1, 0, 8, 0}};
+    sound_list(c, h, pause, 1);
+    const uint32_t resume[][8] = {{8, 0, 8, 0x800}, {9, 0, 8, 0x40000000}, {1, 0, 8, 1}};
+    sound_list(c, h, resume, 3);
+    CHECK_EQ(writes, 2);
+    CHECK_EQ(captured[0], 0);
+    CHECK_EQ(captured[1], 98);
+    CHECK_EQ(captured[3], 99);
+    const uint32_t stop[][8] = {{0, 0, 8, 0}, {0x300}};
+    sound_list(c, h, stop, 2);
+    CHECK_EQ(ctr_read32(CTR_SHARED_BASE + 0x2008), 0);
+    CHECK_EQ(ctr_read32(CTR_SHARED_BASE + 0x200c), 0);
+    call(c, h, (uint32_t[]){0x20000});
+    rl_audio_set_backend(NULL);
+}
+
+TEST(csnd_psg_duty_with_pcm_while_dsp_plays)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = 0, va;
+    sound_client(c, &h);
+    CHECK(h);
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va, 0xff000201);
+    const uint32_t start[][8] = {
+        {15, 0, 0x08004008, 0x4000, 0, 3},
+        {14, 0, 0x08004409, 0x80000000, 0, 0x20000000, 0x20000001, 1},
+        {14, 0, 0x0800180a, 0x80000000, 0, 0x20000002, 0, 2},
+        {0, 0, 10, 1},
+    };
+    sound_list(c, h, start, 4);
+    CHECK_EQ(writes, 1);
+    for (unsigned i = 0; i < 160; ++i) {
+        CHECK_EQ(captured[2 * i], (i & 16) ? 16383 : -16383);
+        CHECK_EQ(captured[2 * i + 1], i ? 512 : 0);
+    }
+    int16_t pair[] = {32, 64};
+    CHECK(!ctr_dsp_output(pair, 1));
+    CHECK_EQ(sink_opens, 2);
+    CHECK_EQ(primary_frames, 160);
+    CHECK_EQ(secondary_frames, 1);
+    CHECK_EQ(captured[0], 32);
+    CHECK_EQ(captured[1], 64);
+    const uint32_t change[][8] = {{7, 0, 8, 0}, {0, 0, 9, 0}};
+    sound_list(c, h, change, 2);
+    ctr_csnd_tick(CTR_TICK_HZ * 160 / 32728 + 1);
+    CHECK_EQ(writes, 3);
+    CHECK_EQ(primary_frames, 320);
+    CHECK_EQ(secondary_frames, 1);
+    for (unsigned i = 0; i < 160; ++i) {
+        CHECK_EQ(captured[2 * i], (i % 32 >= 28) ? 16383 : -16383);
+        CHECK_EQ(captured[2 * i + 1], 0);
+    }
+    const uint32_t stop[][8] = {{0, 0, 8, 0}};
+    sound_list(c, h, stop, 1);
+    CHECK(!ctr_dsp_output(pair, 1));
+    CHECK_EQ(secondary_frames, 2);
+    call(c, h, (uint32_t[]){0x20000});
+    ctr_dsp_close();
     rl_audio_set_backend(NULL);
 }
 

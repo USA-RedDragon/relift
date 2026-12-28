@@ -15,7 +15,10 @@
 typedef struct channel {
     bool playing;
     uint16_t predictor;
-    uint8_t step;
+    uint8_t step, loop_step, duty;
+    uint16_t loop_predictor;
+    bool reload, high, ready;
+    int16_t current;
     uint32_t flags, volumes, pa[2], size[2], pos, block;
     uint64_t phase;
 } channel;
@@ -141,34 +144,114 @@ static bool running(void)
     return false;
 }
 
-static const char *sample(channel *c, int32_t *left, int32_t *right)
+/** @brief IMA/DVI quantizer, low nibble first. CSND Shared Memory commands B-D
+ * select the starting state and optional restart at each second block. */
+static int16_t ima(channel *c, unsigned code)
 {
-    unsigned width = 1 + ((c->flags >> 12) & 3);
-    unsigned loop = (c->flags >> 10) & 3;
-    unsigned timer = c->flags >> 16;
-    if (timer < 0x42 || width > 2 || (loop != 1 && loop != 2) || (c->flags & 0x40))
-        return "unsupported timer, codec, loop or interpolation";
+    static const uint16_t steps[] = {
+        7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+        34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+        157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
+        598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707,
+        1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871,
+        5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635,
+        13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+    };
+    int scale = steps[c->step];
+    int delta = scale / 8;
+    for (unsigned bit = 0; bit < 3; bit++)
+        if (code & (1u << bit))
+            delta += scale >> (2 - bit);
+    int value = (int16_t)c->predictor + ((code & 8) ? -delta : delta);
+    int magnitude = code & 7;
+    int index = c->step + (magnitude < 4 ? -1 : 2 * (magnitude - 3));
+    c->step = index < 0 ? 0 : index > 88 ? 88 : (uint8_t)index;
+    c->predictor = (uint16_t)(value < -32767 ? -32767 : value > 32767 ? 32767 : value);
+    return (int16_t)c->predictor;
+}
+
+static const char *fetch(channel *c, unsigned codec)
+{
+    if (codec == 3) {
+        if (c - channels > 13)
+            return "unsupported PSG noise or channel";
+        unsigned high = ((c->duty + 1) & 7) * 4;
+        c->current = c->pos >= 32 - high ? 32767 : -32767;
+        c->ready = true;
+        return NULL;
+    }
+    unsigned width = codec == 1 ? 2 : 1;
     uint64_t pa = (uint64_t)c->pa[c->block] + c->pos;
     uint32_t va = ctr_gsp_to_virt((uint32_t)pa);
     uint8_t bytes[2];
-    if (pa > UINT32_MAX || !va || (uint64_t)c->pos + width > c->size[c->block] || !ctr_read(va, bytes, width))
-        return "invalid PCM buffer";
-    int32_t x = width == 1 ? (int8_t)bytes[0] * 256 : (int16_t)(bytes[0] | bytes[1] << 8);
-    *left += x * (int32_t)(c->volumes & 65535) / 32768;
-    *right += x * (int32_t)(c->volumes >> 16) / 32768;
+    if (pa + width > UINT64_C(0x100000000) || !va || (uint64_t)c->pos + width > c->size[c->block] ||
+        !ctr_read(va, bytes, width))
+        return "invalid sample buffer";
+    if (codec == 2) {
+        if (c->step > 88)
+            return "invalid IMA step index";
+        c->current = ima(c, c->high ? bytes[0] >> 4 : bytes[0] & 15);
+    } else {
+        c->current = width == 1 ? (int8_t)bytes[0] * 256 : (int16_t)(bytes[0] | bytes[1] << 8);
+    }
+    c->ready = true;
+    return NULL;
+}
+
+static void advance(channel *c, unsigned codec, unsigned loop)
+{
+    c->ready = false;
+    if (codec == 3) {
+        c->pos = (c->pos + 1) & 31;
+        return;
+    }
+    if (codec == 2) {
+        c->high = !c->high;
+        if (c->high)
+            return;
+    }
+    c->pos += codec == 1 ? 2 : 1;
+    if (c->pos < c->size[c->block])
+        return;
+    if (loop == 2) {
+        c->playing = false;
+        return;
+    }
+    c->block = 1;
+    c->pos = 0;
+    if (codec == 2 && c->reload) {
+        c->predictor = c->loop_predictor;
+        c->step = c->loop_step;
+    }
+}
+
+static const char *sample(channel *c, int32_t *left, int32_t *right)
+{
+    unsigned codec = (c->flags >> 12) & 3;
+    unsigned loop = (c->flags >> 10) & 3;
+    unsigned timer = c->flags >> 16;
+    if (timer < 0x42 || (codec != 3 && loop != 1 && loop != 2) || (c->flags & 0x40))
+        return "unsupported timer, codec, loop or interpolation";
     uint64_t period = (uint64_t)timer * 32728;
-    c->phase += 0x3FEC3FC;
-    while (c->phase >= period) {
-        c->phase -= period;
-        if ((uint64_t)c->pos + width < c->size[c->block]) {
-            c->pos += width;
-        } else if (loop == 1) {
-            c->block = 1;
-            c->pos = 0;
-        } else {
-            c->playing = false;
-            break;
+    for (;;) {
+        if (!c->ready) {
+            const char *error = fetch(c, codec);
+            if (error)
+                return error;
         }
+        if (c->phase < period)
+            break;
+        c->phase -= period;
+        advance(c, codec, loop);
+        if (!c->playing)
+            return NULL;
+    }
+    *left += c->current * (int32_t)(c->volumes & 65535) / 32768;
+    *right += c->current * (int32_t)(c->volumes >> 16) / 32768;
+    c->phase += 0x3FEC3FC;
+    if (c->phase >= period) {
+        c->phase -= period;
+        advance(c, codec, loop);
     }
     return NULL;
 }
@@ -259,18 +342,48 @@ static const char *command(uint32_t mem, uint32_t a, unsigned id)
         c->size[id == 3] = ctr_read32(a + 16);
         break;
     case 4: c->flags = (c->flags & ~0xC00u) | (param & 3) << 10; break;
+    case 7:
+        c->duty = param & 7;
+        if ((c->flags & 0x3000) == 0x3000)
+            c->ready = false;
+        break;
     case 8: c->flags = (c->flags & 65535) | param << 16; break;
     case 9: c->volumes = param; break;
     case 11:
         c->predictor = (uint16_t)param;
         c->step = ctr_read32(a + 16) & 0x7f;
+        c->reload = false;
+        c->loop_step = 0;
+        c->loop_predictor = 0;
         break;
-    case 14:
+    case 12:
+        c->loop_predictor = (uint16_t)param;
+        c->loop_step = ctr_read32(a + 16) & 0x7f;
+        c->reload = true;
+        break;
+    case 13: c->reload = param != 0; break;
+    case 16: return "PSG noise sequence is not proven";
+    case 15:
+        if (index > 13)
+            return "PSG square requires channel 8 through 13";
+        *c = (channel){.flags = (flags & 0xffff4000) | 0x3000, .playing = (flags & 0x4000) != 0,
+                       .volumes = param, .duty = ctr_read32(a + 20) & 7};
+        break;
+    case 14: {
+        channel old = *c;
         *c = (channel){ .flags = flags, .playing = (flags & 0x4000) != 0, .volumes = param,
                         .pa = { ctr_read32(a + 20), ctr_read32(a + 24) },
                         .size = { ctr_read32(a + 28), ctr_read32(a + 28) } };
+        if ((flags & 0x3000) == 0x2000) {
+            c->predictor = old.predictor;
+            c->step = old.step;
+            c->loop_step = old.loop_step;
+            c->loop_predictor = old.loop_predictor;
+            c->reload = old.reload;
+        }
         status(mem);
         break;
+    }
     default: return "unimplemented sound command";
     }
     return NULL;
