@@ -392,6 +392,8 @@ void lx_io_fork_child(void);
 void lx_fd_mount_refs(bool acquire);
 /** @brief Changes the backing reference held by one copy of a detached mount. */
 void lx_detached_ref(void *data, bool acquire);
+/** @brief Mount pinned by this open description, or zero before attachment. */
+uint64_t lx_detached_id(const void *data);
 /** @brief The process, time and information system calls. */
 lx_sys_fn *lx_proc_call(uint32_t nr);
 /** @brief The process system calls of process.c (execve, wait4, sessions), or NULL. */

@@ -690,7 +690,7 @@ static bool known_type(const char *t)
     return false;
 }
 
-int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data)
+int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data, uint64_t *attached_id)
 {
     if (!fstype || !*fstype)
         return -L_EINVAL;
@@ -760,6 +760,8 @@ int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint
     e->forced_ro = view != NULL;
     copy(e->fstype, sizeof e->fstype, fstype);
     copy(e->source, sizeof e->source, source && *source ? source : "none");
+    if (attached_id)
+        __atomic_store_n(attached_id, e->id, __ATOMIC_RELEASE);
     unlock();
     return 0;
 }
@@ -923,7 +925,7 @@ int64_t lx_mnt_clone_tmpfs(const char *path, void **out)
     return rc;
 }
 
-int64_t lx_mnt_attach_clone(const void *data, const char *dst)
+int64_t lx_mnt_attach_clone(const void *data, const char *dst, uint64_t *attached_id)
 {
     const mnt_clone *clone = data;
     if (strlen(dst) >= MNT_PATH)
@@ -952,6 +954,7 @@ int64_t lx_mnt_attach_clone(const void *data, const char *dst)
         copy(e->root, sizeof e->root, from->root);
         copy(e->fstype, sizeof e->fstype, from->fstype);
         copy(e->source, sizeof e->source, from->source);
+        __atomic_store_n(attached_id, e->id, __ATOMIC_RELEASE);
     }
     unlock();
     return e ? 0 : -L_ENOSPC;

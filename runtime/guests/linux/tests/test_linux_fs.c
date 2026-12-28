@@ -2454,7 +2454,11 @@ TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
     CHECK(memcmp(before, after, (size_t)n) == 0);
     CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, miss, 4), -L_ENOENT);
     CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, dst, 4), 0);
+    int64_t copy = S1(c, NR_dup, fsfd);
+    CHECK(copy >= 0);
     CHECK_EQ(S1(c, NR_close, fsfd), 0);
+    CHECK_EQ(S2(c, NR_umount2, dst, 0), -L_EBUSY);
+    CHECK_EQ(S1(c, NR_close, copy), 0);
     CHECK_EQ(S4(c, NR_newfstatat, (uint64_t)-100, dst, M + 0x200, 0), 0);
     l_stat st;
     memcpy(&st, at(M + 0x200), sizeof st);
@@ -2602,6 +2606,7 @@ TEST(open_tree_clone_attaches_the_original_guest_mount_after_move)
     CHECK_EQ(S4(c, NR_write, fd, str(M + 0x200, "replacement"), 11, 0), 11);
     CHECK_EQ(S1(c, NR_close, fd), 0);
     CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, dst, 4), 0);
+    CHECK_EQ(S2(c, NR_umount2, dst, 0), -L_EBUSY);
     CHECK_EQ(S1(c, NR_close, tree), 0);
     char data[32];
     CHECK_EQ(guest_slurp(c, "dst/file", data, sizeof data), 8);

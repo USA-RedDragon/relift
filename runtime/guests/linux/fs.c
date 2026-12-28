@@ -255,6 +255,8 @@ static lx_open *active;
 
 static bool holds_mount(const lx_fd *file, uint64_t id, bool writers_only)
 {
+    if (file->object && file->object->type == LX_FD_DETACHED_MOUNT)
+        return !writers_only && lx_detached_id(file->object->data) == id;
     if (file->mount_id != id || file->host < 0)
         return false;
     if (!writers_only)

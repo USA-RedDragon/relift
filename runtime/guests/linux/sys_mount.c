@@ -182,7 +182,7 @@ static int64_t sys_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if ((ds.st_mode & L_S_IFMT) != L_S_IFDIR)
         return -L_ENOTDIR;
-    return lx_mnt_new(type, dev, target, f & MS_MNT_FLAGS, (const char *)data);
+    return lx_mnt_new(type, dev, target, f & MS_MNT_FLAGS, (const char *)data, NULL);
 }
 
 /** @brief umount2(2): flags, then the path (not followed with UMOUNT_NOFOLLOW), then the privilege. */
@@ -269,11 +269,17 @@ typedef struct detached_mount {
     uint32_t lock;
     uint32_t mode;
     uint32_t flags;
-    bool attached;
+    uint64_t attached_id;
     void *clone;
 } detached_mount;
 
 static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
+
+uint64_t lx_detached_id(const void *data)
+{
+    const detached_mount *mount = data;
+    return __atomic_load_n(&mount->attached_id, __ATOMIC_ACQUIRE);
+}
 
 void lx_detached_ref(void *data, bool acquire)
 {
@@ -595,16 +601,14 @@ static int64_t attach_detached(const uint64_t a[6])
         return -L_ENOTDIR;
     detached_mount *mount = object;
     object_lock(&mount->lock);
-    if (mount->attached) {
+    if (lx_detached_id(mount)) {
         object_unlock(&mount->lock);
         return -L_EINVAL;
     }
     char options[32];
     snprintf(options, sizeof options, "mode=%04o", mount->mode);
-    rc = mount->clone ? lx_mnt_attach_clone(mount->clone, target)
-                      : lx_mnt_new("tmpfs", "none", target, mount->flags, options);
-    if (!rc)
-        mount->attached = true;
+    rc = mount->clone ? lx_mnt_attach_clone(mount->clone, target, &mount->attached_id)
+                      : lx_mnt_new("tmpfs", "none", target, mount->flags, options, &mount->attached_id);
     object_unlock(&mount->lock);
     return rc;
 }

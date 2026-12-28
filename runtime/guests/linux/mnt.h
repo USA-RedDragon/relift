@@ -94,7 +94,7 @@ int64_t lx_mnt_dev_ok(void);
 
 /** @brief The mount(2) operations on guest paths, after sys_mount.c's argument checks and privilege: 0 or the kernel's -errno. */
 int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bool src_dir);
-int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data);
+int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data, uint64_t *attached_id);
 int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data);
 /** @brief Captures a named tmpfs mount identity for reconfiguration. */
 int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table);
@@ -103,7 +103,7 @@ int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, const void *table, int readonly);
 /** @brief Captures a reference to a detached clone of a named tmpfs root. */
 int64_t lx_mnt_clone_tmpfs(const char *path, void **out);
 /** @brief Attaches the captured tmpfs clone to the current guest namespace. */
-int64_t lx_mnt_attach_clone(const void *clone, const char *dst);
+int64_t lx_mnt_attach_clone(const void *clone, const char *dst, uint64_t *attached_id);
 /** @brief Releases a detached clone and its backing reference. */
 void lx_mnt_drop_clone(void *clone);
 /** @brief Changes a detached clone's registry count without unmapping the local snapshot. */
