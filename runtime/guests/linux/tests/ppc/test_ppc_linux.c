@@ -103,6 +103,23 @@ TEST(ppc_mount_setattr_checks_the_fifth_argument_before_accessing_guest_memory)
     CHECK_EQ(sys(c, 442, 0, 0, 1, 0, L_PAGE + 1, 0), -L_EINVAL);
 }
 
+TEST(ppc_xattrat_preserves_the_value_address_and_checks_extension_bytes)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA + 64), "user.x", 7);
+    wbe32(DATA, 1);
+    wbe32(DATA + 4, DATA + 64);
+    wbe32(DATA + 8, 1);
+    wbe32(DATA + 12, 0);
+    wbe32(DATA + 16, 1);
+    CHECK_EQ(sys(c, 463, 0, 0, 0, DATA + 64, DATA, 20), -L_E2BIG);
+    wbe32(DATA + 16, 0);
+    CHECK_EQ(sys(c, 463, 0, DATA + 64, 0, DATA + 64, DATA, 20), -L_EFAULT);
+    wbe32(DATA + 8, 65537);
+    CHECK_EQ(sys(c, 463, 0, DATA + 64, 0, DATA + 64, DATA, 16), -L_E2BIG);
+}
+
 TEST(ppc_the_initial_stack_is_big_endian_with_the_ppc_auxiliary_vector)
 {
     rl_ctx *c = boot();

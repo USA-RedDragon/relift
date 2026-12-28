@@ -413,6 +413,81 @@ TEST(mips_o32_scheduler_bitmap_and_interval_widths)
     CHECK_EQ(word(mem, at + 16), UINT32_MAX);
 }
 
+#if defined(__linux__)
+TEST(mips_o32_batches_write_two_guest_lengths)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t sp = c->r[29] - 512;
+    c->r[29] = sp;
+    memset(mem + sp, 0, 512);
+    CHECK_EQ(syscall_o32(c, 4184, 1, 1, 0, sp + 32), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    uint32_t vec = sp + 64;
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t iov = sp + 160 + i * 8;
+        CHECK(lx_put_u32(vec + i * 32 + 8, iov));
+        CHECK(lx_put_u32(vec + i * 32 + 12, 1));
+        CHECK(lx_put_u32(iov, sp + 200 + i * 4));
+        CHECK(lx_put_u32(iov + 4, i + 1));
+    }
+    memcpy(mem + sp + 200, "a...bc", 6);
+    CHECK_EQ(syscall_o32(c, 4343, word(mem, sp + 32), vec, 2, 0), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(c->r[2], 2);
+    CHECK_EQ(word(mem, vec + 28), 1);
+    CHECK_EQ(word(mem, vec + 60), 2);
+    memset(mem + sp + 200, 0, 6);
+    CHECK(lx_put_u32(vec + 28, 0));
+    CHECK(lx_put_u32(vec + 60, 0));
+    CHECK_EQ(syscall_o32(c, 4335, word(mem, sp + 36), vec, 2, 0x40), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(c->r[2], 2);
+    CHECK_EQ(word(mem, vec + 28), 1);
+    CHECK_EQ(word(mem, vec + 60), 2);
+    CHECK_EQ(mem[sp + 200], 'a');
+    CHECK_EQ(memcmp(mem + sp + 204, "bc", 2), 0);
+}
+
+TEST(mips_o32_timerfd_expires_with_old_and_wide_times)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t p = c->r[29] - 128;
+    uint8_t *mem = rl_mem_base();
+    CHECK_EQ(syscall_o32(c, 4321, 1, 0, 0, 0), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    uint32_t fd = c->r[2];
+    for (unsigned wide = 0; wide < 2; wide++) {
+        memset(mem + p, 0, 128);
+        if (wide) {
+            CHECK(lx_put_u64(p + 24, 1));
+        } else {
+            CHECK(lx_put_u32(p + 12, 1));
+        }
+        CHECK_EQ(syscall_o32(c, wide ? 4411 : 4323, fd, 1, p, 0), RL_OK);
+        CHECK_EQ(c->r[7], 0);
+        CHECK_EQ(syscall_o32(c, 4003, fd, p + 64, 8, 0), RL_OK);
+        CHECK_EQ(c->r[7], 0);
+        CHECK_EQ(c->r[2], 8);
+        CHECK_EQ(word(mem, p + 64), RL_LINUX_MIPS_BIG ? 0 : 1);
+        CHECK_EQ(word(mem, p + 68), RL_LINUX_MIPS_BIG ? 1 : 0);
+    }
+}
+#endif
+
+TEST(mips_o32_epoll_does_not_ignore_a_signal_mask)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    c->r[29] -= 64;
+    CHECK(lx_put_u32(c->r[29] + 16, c->r[29] + 32));
+    CHECK_EQ(syscall_o32(c, 4313, UINT32_MAX, 0, 1, 0), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
+}
+
 TEST(mips_o32_unknown_socket_option_stops_before_dispatch)
 {
     rl_ctx *c = boot();
