@@ -3,6 +3,10 @@
 #if ABI_BITS == 64
 #define ADD daddiu
 .equ SYS_socket, 5040
+.equ SYS_getsockopt, 5054
+.equ SYS_setsockopt, 5053
+.equ SYS_sendmsg, 5045
+.equ SYS_recvmsg, 5046
 .equ SYS_socketpair, 5052
 .equ SYS_shutdown, 5047
 .equ SYS_getsockname, 5050
@@ -18,6 +22,10 @@
 #elif ABI_BITS == 32
 #define ADD daddiu
 .equ SYS_socket, 6040
+.equ SYS_getsockopt, 6054
+.equ SYS_setsockopt, 6053
+.equ SYS_sendmsg, 6045
+.equ SYS_recvmsg, 6046
 .equ SYS_socketpair, 6052
 .equ SYS_shutdown, 6047
 .equ SYS_getsockname, 6050
@@ -34,6 +42,10 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_socket, 4183
+.equ SYS_getsockopt, 4173
+.equ SYS_setsockopt, 4181
+.equ SYS_sendmsg, 4179
+.equ SYS_recvmsg, 4177
 .equ SYS_socketpair, 4184
 .equ SYS_send, 4178
 .equ SYS_recv, 4175
@@ -73,6 +85,83 @@ _start:
     call SYS_socketpair
     lw $16, 32($sp)
     lw $17, 36($sp)
+    addiu $8, $zero, 1
+    sw $8, 52($sp)
+    move $4, $16
+    ori $5, $zero, 0xffff
+    addiu $6, $zero, 4
+    ADD $7, $sp, 52
+    addiu $8, $zero, 4
+    sw $8, 16($sp)
+    call SYS_setsockopt
+    .macro option name, expected
+    addiu $8, $zero, 4
+    sw $8, 56($sp)
+    sw $zero, 52($sp)
+    move $4, $16
+    ori $5, $zero, 0xffff
+    addiu $6, $zero, \name
+    ADD $7, $sp, 52
+    ADD $8, $sp, 56
+    sw $8, 16($sp)
+    call SYS_getsockopt
+    lw $8, 52($sp)
+    check $8, \expected
+    lw $8, 56($sp)
+    check $8, 4
+    .endm
+    option 4, 1
+    option 0x1008, 2
+#if ABI_BITS == 64
+#define STORE sd
+#define WORD 8
+#else
+#define STORE sw
+#define WORD 4
+#endif
+    ADD $20, $sp, 128
+    ADD $21, $sp, 192
+    STORE $zero, 0($20)
+    STORE $zero, WORD($20)
+    STORE $21, 2 * WORD($20)
+    addiu $8, $zero, 2
+    STORE $8, 3 * WORD($20)
+    STORE $zero, 4 * WORD($20)
+    STORE $zero, 5 * WORD($20)
+    STORE $zero, 6 * WORD($20)
+    addiu $8, $zero, 1
+    STORE $8, WORD($21)
+    STORE $8, 3 * WORD($21)
+    ADD $8, $sp, 96
+    STORE $8, 0($21)
+    ADD $8, $sp, 99
+    STORE $8, 2 * WORD($21)
+    addiu $8, $zero, 81
+    sb $8, 96($sp)
+    addiu $8, $zero, 82
+    sb $8, 99($sp)
+    move $4, $16
+    move $5, $20
+    move $6, $zero
+    call SYS_sendmsg
+    check $2, 2
+    ADD $8, $sp, 98
+    STORE $8, 0($21)
+    ADD $8, $sp, 97
+    STORE $8, 2 * WORD($21)
+    addiu $8, $zero, -1
+    sw $8, 6 * WORD($20)
+    move $4, $17
+    move $5, $20
+    move $6, $zero
+    call SYS_recvmsg
+    check $2, 2
+    lw $8, 6 * WORD($20)
+    check $8, 0
+    lbu $8, 98($sp)
+    check $8, 81
+    lbu $8, 97($sp)
+    check $8, 82
     addiu $8, $zero, 83
     sb $8, 40($sp)
     move $4, $16

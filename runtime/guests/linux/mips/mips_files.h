@@ -1,6 +1,7 @@
 #ifndef RL_LINUX_MIPS_FILES_H
 #define RL_LINUX_MIPS_FILES_H
 
+#include "compat.h"
 #include "gorder.h"
 #include "lxmisc.h"
 #include "mips_open.h"
@@ -9,6 +10,7 @@
 #include <string.h>
 
 enum mips_args {
+    MARG_SOCKOPT, MARG_MSGHDR,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
     MARG_ADVISE, MARG_AHEAD,
     MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
@@ -39,6 +41,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         uint16_t call;
         enum mips_args shape;
     } calls[] = {
+        {{4173, 6054, 5054}, NR_getsockopt, MARG_SOCKOPT},
+        {{4181, 6053, 5053}, NR_setsockopt, MARG_SOCKOPT},
+        {{4179, 6045, 5045}, NR_sendmsg, MARG_MSGHDR},
+        {{4177, 6046, 5046}, NR_recvmsg, MARG_MSGHDR},
         {{4183, 6040, 5040}, NR_socket, MARG_SOCKET},
         {{4184, 6052, 5052}, NR_socketpair, MARG_SOCKET},
         {{4178, 0, 0}, NR_sendto, MARG_SHORT_MSG},
@@ -158,7 +164,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    if (abi == LX_MIPS_O32 && (shape == MARG_WAITID || shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
+    if (abi == LX_MIPS_O32 && (shape == MARG_SOCKOPT || shape == MARG_WAITID || shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
         uint32_t stack[2] = {0};
         if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
@@ -169,6 +175,50 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = stack[1];
     }
     switch (shape) {
+    case MARG_SOCKOPT: {
+        bool type = args[2] == 0x1008 && calls[i].call == NR_getsockopt;
+        if (args[1] != 0xffff || (!type && args[2] != 4)) {
+            rl_guest_stop_at(c, "MIPS socket option", c->pc - 4, "unsupported MIPS socket option 0x%llx:0x%llx",
+                             (unsigned long long)args[1], (unsigned long long)args[2]);
+            *result = LX_PENDING;
+            return true;
+        }
+        args[1] = 1;
+        args[2] = type ? 3 : 2;
+        if (!type)
+            break;
+        uint32_t size;
+        if (!lx_get_u32(args[4], &size)) {
+            *result = -L_EFAULT;
+            return true;
+        }
+        if (size < 4) {
+            rl_guest_stop_at(c, "MIPS socket option", c->pc - 4, "unsupported short MIPS SO_TYPE length %u", size);
+            *result = LX_PENDING;
+            return true;
+        }
+        *result = lx_mips_file_result(c, lx_arch_name, lx_dispatch(c, mem, NR_getsockopt, args));
+        if (*result == 0) {
+            uint32_t kind;
+            if (!lx_get_u32(args[3], &kind) || ((kind == 1 || kind == 2) && !lx_put_u32(args[3], 3 - kind)))
+                *result = -L_EFAULT;
+        }
+        return true;
+    }
+    case MARG_MSGHDR: {
+        l_msghdr h;
+        if (!lx_get_msghdr(args[1], &h)) {
+            *result = -L_EFAULT;
+            return true;
+        }
+        if (h.controllen || (args[2] & ~UINT64_C(0x4147))) {
+            rl_guest_stop_at(c, "MIPS msghdr", c->pc - 4, "unsupported MIPS control length %llu or message flags 0x%llx",
+                             (unsigned long long)h.controllen, (unsigned long long)args[2]);
+            *result = LX_PENDING;
+            return true;
+        }
+        break;
+    }
     case MARG_SOCKET:
     case MARG_ACCEPT: {
         unsigned slot = shape == MARG_SOCKET ? 1 : 3;
