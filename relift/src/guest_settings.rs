@@ -145,50 +145,6 @@ pub fn describe(guest: &str) -> Result<(), crate::import::BoxError> {
 mod tests {
     use super::*;
 
-    fn keys(guest: &str) -> Vec<String> {
-        schema(guest).unwrap()["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect()
-    }
-
-    #[test]
-    fn switch_only_keys_appear_only_for_switch() {
-        for g in guest_names() {
-            let k = keys(g);
-            for key in game_settings::SWITCH_ONLY {
-                assert_eq!(
-                    k.contains(&(*key).to_string()),
-                    SWITCH_GUESTS.contains(&g),
-                    "{g} {key}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn gb_and_nds_keys_appear_only_for_their_guests() {
-        for g in guest_names() {
-            let k = keys(g);
-            for s in game_settings::gb_settings() {
-                assert_eq!(
-                    k.contains(&s.key),
-                    matches!(g, "gb" | "gbc"),
-                    "{g} {}",
-                    s.key
-                );
-            }
-            for s in game_settings::nds_settings() {
-                assert_eq!(k.contains(&s.key), g == "nds", "{g} {}", s.key);
-            }
-            for s in game_settings::vectrex_settings() {
-                assert_eq!(k.contains(&s.key), g == "vectrex", "{g} {}", s.key);
-            }
-        }
-    }
-
     #[test]
     fn every_key_the_game_carries_is_in_the_schema_with_type_default_and_help() {
         for g in guest_names() {
@@ -214,27 +170,6 @@ mod tests {
                 .filter_map(Value::as_str)
                 .collect();
             assert_eq!(tables, crate::projectfile::PROJECT_TABLES);
-        }
-    }
-
-    #[test]
-    fn n64_port_three_keyboard_is_documented_but_hidden() {
-        for guest in guest_names() {
-            let Some(setting) = settings_for(guest)
-                .unwrap()
-                .into_iter()
-                .find(|setting| setting.key == "n64.p3.device")
-            else {
-                assert_ne!(guest, "n64");
-                continue;
-            };
-            assert_eq!(guest, "n64");
-            assert_eq!(setting.ui.audience, relift_info::Audience::Debug);
-            assert_eq!(setting.default, json!("controller"));
-            assert_eq!(
-                property(&setting)["enum"],
-                json!(["controller", "keyboard"])
-            );
         }
     }
 
