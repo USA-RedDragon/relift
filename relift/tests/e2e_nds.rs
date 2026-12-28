@@ -1069,6 +1069,76 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
     );
 }
 
+fn run_standalone_clear_dsiware(ext: &str) {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch(&format!("e2e-nds-dsiware-raw-{ext}"));
+    let (_installed, _cache) = dsi_project(&root, 3);
+    let image = std::fs::read(root.join("title/00030004/54455354/content/00000001.app"))
+        .expect("the authored title has clear SRL bytes");
+    let case = root.join(ext);
+    let project = case.join("sample");
+    std::fs::create_dir_all(&project).expect("the new project dir is creatable");
+    let raw = case.join(format!("standalone.{ext}"));
+    relift_cache::write_if_changed(&raw, &image).expect("standalone image is writable");
+    let cache = case.join("cache");
+    let cache = cache.to_str().expect("cache path is UTF-8");
+    let out = tiny::relift(
+        &project,
+        &["--cache-dir", cache, "import", raw.to_str().unwrap()],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && stderr.contains("Nintendo DSi"),
+        "standalone {ext} must import as Nintendo DSi: {stderr}"
+    );
+    let manifest = project.join("relift.toml");
+    let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+    assert!(!text.contains("dsi_content_id"), "{text}");
+    let text = text.replace(
+        "peek = []",
+        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010]",
+    );
+    relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("configure guest peeks");
+    let out = tiny::relift(&project, &["--cache-dir", cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "standalone {ext} must build: {stderr}"
+    );
+    let out = relift_proc::command(case.join("cache/projects/sample/build/host/sample"))
+        .current_dir(&case)
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "200000000",
+        ])
+        .output()
+        .expect("the lifted raw program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success()
+            && stderr.contains("unfound 0")
+            && stderr.contains("turned the console off"),
+        "{stdout}{stderr}"
+    );
+    assert_eq!(peeks(&stdout), [0x51, 3, 1, 0x9A1D, 0x1D7], "{ext}");
+}
+
+#[test]
+fn standalone_clear_dsiware_srl_runs() {
+    run_standalone_clear_dsiware("srl");
+}
+
+#[test]
+fn standalone_clear_dsiware_app_runs() {
+    run_standalone_clear_dsiware("app");
+}
 #[path = "fixtures/nds_installed_saves.rs"]
 mod installed_saves;
 
