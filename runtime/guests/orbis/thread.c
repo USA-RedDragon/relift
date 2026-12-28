@@ -19,7 +19,8 @@ static _Thread_local rl_orbis_thread *t_self;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ended = PTHREAD_COND_INITIALIZER;
 static rl_orbis_thread *g_threads;
-static uint32_t g_last_guest_tid;
+enum { ORBIS_FIRST_TID = 10002 };
+static uint32_t g_last_guest_tid = ORBIS_FIRST_TID - 1;
 static rl_orbis_tls_template g_single;
 static const rl_orbis_tls_template *g_tls;
 static size_t g_tls_count;
@@ -105,22 +106,36 @@ uint64_t rl_orbis_proc_param(void) { return g_proc_param; }
 
 rl_orbis_thread *rl_orbis_self(void) { return t_self; }
 
-/** orbdata 4d899a86 PS5 libkernel name at 0x14da0 forwards to
- * pthread_getthreadid_np, a caller-local integral ID, not pthread_self. */
-uint64_t h_scePthreadGetthreadid(rl_orbis_call *k)
+static uint32_t current_guest_tid(void)
 {
-    (void)k;
     rl_orbis_thread *t = t_self;
     if (!t)
-        rl_orbis_stop("orbis-pthread", "scePthreadGetthreadid: no current guest thread");
+        rl_orbis_stop("orbis-pthread", "no current guest thread for thread ID query");
     pthread_mutex_lock(&g_lock);
     if (!t->guest_tid && g_last_guest_tid < INT32_MAX)
         t->guest_tid = ++g_last_guest_tid;
     uint32_t id = t->guest_tid;
     pthread_mutex_unlock(&g_lock);
     if (!id)
-        rl_orbis_stop("orbis-pthread", "scePthreadGetthreadid: guest thread IDs exhausted");
+        rl_orbis_stop("orbis-pthread", "guest thread IDs exhausted");
     return id;
+}
+
+/** orbdata 4d899a86 PS5 libkernel name at 0x14da0 forwards to
+ * pthread_getthreadid_np, a caller-local integral ID, not pthread_self. */
+uint64_t h_scePthreadGetthreadid(rl_orbis_call *k)
+{
+    (void)k;
+    return current_guest_tid();
+}
+
+int64_t rl_orbis_sys_thr_self(rl_orbis_call *k)
+{
+    const uint64_t id = current_guest_tid();
+    uint64_t out = k->a[0];
+    if (!out || !rl_orbis_guest_accessible(out, sizeof id, RL_VM_W) || !rl_orbis_write(out, &id, sizeof id))
+        return -RL_ORBIS_EFAULT;
+    return 0;
 }
 
 uint64_t rl_orbis_errno_addr(const rl_orbis_thread *t) { return t->tp + RL_ORBIS_TCB_ERRNO; }
@@ -248,7 +263,7 @@ void rl_orbis_threads_reset(void)
     pthread_mutex_lock(&g_lock);
     rl_orbis_thread *t = g_threads;
     g_threads = NULL;
-    g_last_guest_tid = 0;
+    g_last_guest_tid = ORBIS_FIRST_TID - 1;
     pthread_mutex_unlock(&g_lock);
     while (t) {
         rl_orbis_thread *n = t->next;

@@ -273,18 +273,18 @@ void rl_orbis_signals_deliver(rl_ctx *c)
     }
 }
 
-uint64_t h_sigprocmask(rl_orbis_call *k)
+int64_t rl_orbis_sys_sigprocmask(rl_orbis_call *k)
 {
     rl_orbis_thread *t = rl_orbis_self();
     if (!t)
-        return rl_orbis_fail(RL_ORBIS_ESRCH);
-    int how = (int)k->a[0];
+        return -RL_ORBIS_ESRCH;
+    const int32_t how = (int32_t)k->a[0];
     uint32_t set[4] = { 0 };
     if (k->a[1]) {
+        if (!rl_orbis_guest_accessible(k->a[1], sizeof set, RL_VM_R) || !rl_orbis_read_sigset(k->a[1], set))
+            return -RL_ORBIS_EFAULT;
         if (how < 1 || how > 3)
-            return rl_orbis_fail(RL_ORBIS_EINVAL);
-        if (!rl_orbis_read_sigset(k->a[1], set))
-            return rl_orbis_fail(RL_ORBIS_EFAULT);
+            return -RL_ORBIS_EINVAL;
     }
     uint32_t old[4];
     memcpy(old, t->mask, sizeof old);
@@ -294,11 +294,32 @@ uint64_t h_sigprocmask(rl_orbis_call *k)
         for (int i = 0; i < 4; i++)
             t->mask[i] = how == 1 ? (t->mask[i] | set[i]) : how == 2 ? (t->mask[i] & ~set[i]) : set[i];
     }
-    if (k->a[2] && !rl_orbis_write(k->a[2], old, sizeof old))
-        return rl_orbis_fail(RL_ORBIS_EFAULT);
+    const bool copy_failed = k->a[2] && (!rl_orbis_guest_accessible(k->a[2], sizeof old, RL_VM_W) ||
+                                         !rl_orbis_write(k->a[2], old, sizeof old));
     if (k->a[1])
         rl_orbis_signals_deliver(k->c);
+    return copy_failed ? -RL_ORBIS_EFAULT : 0;
+}
+
+int64_t rl_orbis_sys_sigpending(rl_orbis_call *k)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return -RL_ORBIS_ESRCH;
+    uint32_t pending[4];
+    rl_mutex_lock(&g_sig_lock);
+    memcpy(pending, t->pending, sizeof pending);
+    rl_mutex_unlock(&g_sig_lock);
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof pending, RL_VM_W) ||
+        !rl_orbis_write(k->a[0], pending, sizeof pending))
+        return -RL_ORBIS_EFAULT;
     return 0;
+}
+
+uint64_t h_sigprocmask(rl_orbis_call *k)
+{
+    const int64_t result = rl_orbis_sys_sigprocmask(k);
+    return result < 0 ? rl_orbis_fail((int)-result) : (uint64_t)result;
 }
 
 uint64_t h__nanosleep(rl_orbis_call *k) { return h_nanosleep(k); }

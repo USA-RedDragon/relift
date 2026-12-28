@@ -951,6 +951,9 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 232: result = rl_orbis_sys_clock(&k, false); break;
     case 234: result = rl_orbis_sys_clock(&k, true); break;
     case 240: result = rl_orbis_sys_nanosleep(&k); break;
+    case 340: result = rl_orbis_sys_sigprocmask(&k); break;
+    case 343: result = rl_orbis_sys_sigpending(&k); break;
+    case 432: result = rl_orbis_sys_thr_self(&k); break;
     case 433:
         if (k.a[0] != UINT64_MAX)
             goto unsupported;

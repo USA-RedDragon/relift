@@ -21,6 +21,7 @@ syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR prov
 syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified
 syscalls	partial	522	real POSIX readiness with timeouts and null masks; non-null masks return ENOSYS, guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
 syscalls	partial	416	HLE sigaction registers handlers for self-raised or guest peer signals; raw dispatch, full action flags and guest signal frames are absent
+syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
 syscalls	partial	433	Only the peer broadcast selector and simple caught or ignored signals; numeric thread IDs and other dispositions are unsupported
 syscalls	partial	477	a shared writable file mapping is refused
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata

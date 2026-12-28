@@ -114,6 +114,8 @@ int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
 int64_t rl_orbis_sys_clock(rl_orbis_call *k, bool resolution);
 int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k);
+/** @brief Stores the caller's FreeBSD LP64 guest thread ID. */
+int64_t rl_orbis_sys_thr_self(rl_orbis_call *k);
 /** @brief Captures the process clock baselines for a new guest launch. */
 void rl_orbis_time_reset(void);
 void rl_orbis_process_set_args(int argc, uint64_t argv);
@@ -175,6 +177,10 @@ bool rl_orbis_pending(const rl_ctx *c);
 #define RL_ORBIS_MAIN_STACK (8ull << 20)
 /** @brief Reads the FreeBSD sigset of a guest address into four words. */
 bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
+/** @brief Queries or changes the caller's BSD signal mask (raw trap). */
+int64_t rl_orbis_sys_sigprocmask(rl_orbis_call *k);
+/** @brief Returns the mask of signals pending for the caller (raw trap). */
+int64_t rl_orbis_sys_sigpending(rl_orbis_call *k);
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
 int64_t rl_orbis_signal_peers(int32_t sig);
 bool rl_orbis_signal_take(rl_orbis_call *k);

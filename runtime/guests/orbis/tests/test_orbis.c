@@ -6657,6 +6657,49 @@ static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uin
 #define H3(n, a, b, c) hle(n, (a), (b), (c), 0, 0, 0)
 #define H6(n, a, b, c, d, e, f) hle(n, (a), (b), (c), (d), (e), (f))
 
+static int raw_thr_self(uint64_t address)
+{
+    g_c->r[RL_X64_RAX] = 432;
+    g_c->r[RL_X64_RDI] = address;
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_thr_self_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t out = DATA + 0x101;
+    const uint8_t guard = 0xa5;
+    const uint64_t sentinel = UINT64_MAX;
+    CHECK(rl_orbis_write(out - 1, &guard, 1));
+    CHECK(rl_orbis_write(out, &sentinel, sizeof sentinel));
+    CHECK(rl_orbis_write(out + sizeof sentinel, &guard, 1));
+    CHECK_EQ(raw_thr_self(out), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    const uint64_t id = rl_orbis_ld64(out);
+    CHECK(id >= 10002 && id <= INT32_MAX);
+    if (ps5)
+        CHECK_EQ(H0("scePthreadGetthreadid"), id);
+    uint8_t byte = 0;
+    CHECK(rl_orbis_read(out - 1, &byte, 1));
+    CHECK_EQ(byte, guard);
+    CHECK(rl_orbis_read(out + sizeof sentinel, &byte, 1));
+    CHECK_EQ(byte, guard);
+    CHECK_EQ(raw_thr_self(out + 16), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(rl_orbis_ld64(out + 16), id);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK_EQ(raw_thr_self(i ? CODE : 0), RL_OK);
+        CHECK_EQ(g_c->cf, 1);
+        CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    }
+}
+
+TEST(orbis_ps5_raw_thr_self_stores_the_current_id) { raw_thr_self_contract(true); }
+TEST(orbis_ps4_raw_thr_self_stores_the_current_id) { raw_thr_self_contract(false); }
+
 static int raw_pread(uint64_t fd, uint64_t out, uint64_t count, uint64_t offset)
 {
     g_c->r[RL_X64_RAX] = 475;
@@ -12419,6 +12462,91 @@ TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)
     CHECK_EQ(H1("raise", 500), (uint64_t)-1);
     CHECK_EQ(H1("raise", 20), 0);
 }
+
+static void raw_signal_request(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, int error)
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = a0;
+    g_c->r[RL_X64_RSI] = a1;
+    g_c->r[RL_X64_RDX] = a2;
+    g_c->cf = !error;
+    CHECK_EQ(rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL), RL_OK);
+    CHECK_EQ(g_c->cf, !!error);
+    CHECK_EQ(g_c->r[RL_X64_RAX], error);
+}
+
+static void raw_sigprocmask_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    const uint32_t sig10 = 1u << 9;
+    const uint32_t input[4] = { sig10 | (1u << 8) | (1u << 16), 0, 0, 0x10 };
+    const uint64_t sentinel = UINT64_C(0x0123456789abcdef);
+    CHECK(rl_orbis_write(s, input, sizeof input));
+    CHECK(rl_orbis_write(s + 48, &sentinel, sizeof sentinel));
+    raw_signal_request(340, 9, 0, s + 32, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 32), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 40), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 48), sentinel);
+    raw_signal_request(340, 9, s, s + 32, RL_ORBIS_EINVAL);
+    raw_signal_request(340, 9, UINT64_MAX, 0, RL_ORBIS_EFAULT);
+    raw_signal_request(340, 1, s, CODE, RL_ORBIS_EFAULT);
+    raw_signal_request(340, 0, 0, s + 32, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 32), sig10);
+    CHECK_EQ(rl_orbis_ld64(s + 40), UINT64_C(0x10) << 32);
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    CHECK(rl_orbis_write(s + 64, handler, sizeof handler));
+    CHECK_EQ(H3("sigaction", 10, s + 64, 0), 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 0);
+    raw_signal_request(340, 2, s, s + 32, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 32), sig10);
+    CHECK_EQ(g_handler_hits, 1);
+    raw_signal_request(340, 3, s, 0, 0);
+    raw_signal_request(340, 0, 0, s + 32, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 32), sig10);
+}
+
+TEST(orbis_ps5_raw_sigprocmask_contract) { raw_sigprocmask_contract(true); }
+TEST(orbis_ps4_raw_sigprocmask_contract) { raw_sigprocmask_contract(false); }
+
+static void raw_sigpending_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    const uint32_t sig10 = 1u << 9;
+    const uint32_t blocked[4] = { sig10, 0, 0, 0 };
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    const uint64_t sentinel = UINT64_C(0x0123456789abcdef);
+    CHECK(rl_orbis_write(s, blocked, sizeof blocked));
+    CHECK(rl_orbis_write(s + 16, handler, sizeof handler));
+    CHECK(rl_orbis_write(s + 64, &sentinel, sizeof sentinel));
+    CHECK_EQ(H3("sigaction", 10, s + 16, 0), 0);
+    CHECK_EQ(H3("sigprocmask", 1, s, 0), 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        raw_signal_request(343, s + 48, 0, 0, 0);
+        CHECK_EQ(rl_orbis_ld64(s + 48), sig10);
+        CHECK_EQ(rl_orbis_ld64(s + 56), 0);
+        CHECK_EQ(rl_orbis_ld64(s + 64), sentinel);
+    }
+    raw_signal_request(343, 0, 0, 0, RL_ORBIS_EFAULT);
+    raw_signal_request(343, CODE, 0, 0, RL_ORBIS_EFAULT);
+    CHECK_EQ(H3("sigprocmask", 2, s, 0), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    raw_signal_request(343, s + 48, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 48), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 56), 0);
+}
+
+TEST(orbis_ps5_raw_sigpending_contract) { raw_sigpending_contract(true); }
+TEST(orbis_ps4_raw_sigpending_contract) { raw_sigpending_contract(false); }
 
 TEST(orbis_raise_uses_the_low_signed_signal_word)
 {
