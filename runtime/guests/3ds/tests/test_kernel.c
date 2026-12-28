@@ -2251,6 +2251,9 @@ TEST(heap_free_recommit_and_rebind_never_reuse_a_live_ipc_receivers_backing)
 enum alias_failure { ALIAS_OK, ALIAS_CREATE, ALIAS_READ, ALIAS_MAP_DST, ALIAS_MAP_SRC, ALIAS_SET_DST, ALIAS_SET_SRC };
 static enum alias_failure alias_fault;
 
+enum block_map_fault { BLOCK_MAP_NONE, BLOCK_MAP_TAG, BLOCK_MAP_COPY };
+static enum block_map_fault block_fault;
+
 static bool fail_ipc_once(enum ipc_map_fault fault)
 {
     if (ipc_fault != fault)
@@ -2288,16 +2291,33 @@ int __real_rl_vm_map_shm(rl_vm *, uint64_t, uint64_t, const rl_shm *);
 int __wrap_rl_vm_map_shm(rl_vm *, uint64_t, uint64_t, const rl_shm *);
 int __wrap_rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
+    if (addr == CTR_SHARED_BASE && block_fault == BLOCK_MAP_COPY)
+        return -1;
     if ((addr == CTR_SHARED_BASE && fail_alias_once(ALIAS_MAP_DST)) ||
         (addr == CTR_HEAP_BASE && fail_alias_once(ALIAS_MAP_SRC)))
         return -1;
     return __real_rl_vm_map_shm(vm, addr, size, s);
 }
 
+int __real_rl_vm_kernel_write_checked(rl_vm *, uint64_t, const void *, uint64_t);
+int __wrap_rl_vm_kernel_write_checked(rl_vm *, uint64_t, const void *, uint64_t);
+int __wrap_rl_vm_kernel_write_checked(rl_vm *vm, uint64_t addr, const void *src, uint64_t size)
+{
+    if (addr == CTR_SHARED_BASE && block_fault == BLOCK_MAP_COPY) {
+        block_fault = BLOCK_MAP_NONE;
+        return -1;
+    }
+    return __real_rl_vm_kernel_write_checked(vm, addr, src, size);
+}
+
 int __real_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
 int __wrap_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
 int __wrap_rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
 {
+    if (addr == CTR_SHARED_BASE && content == RL_VM_KEEP && block_fault == BLOCK_MAP_TAG) {
+        block_fault = BLOCK_MAP_NONE;
+        return -1;
+    }
     if (addr == 0x04002000u && content == RL_VM_KEEP && fail_ipc_once(IPC_FAULT_RETAG))
         return -1;
     if (((tag & 0xffu) == CTR_MS_ALIAS && fail_alias_once(ALIAS_SET_DST)) ||
@@ -2358,6 +2378,48 @@ TEST(guest_ipc_receive_stops_when_it_cannot_prepare_the_tail_copy)
     log_text(got, sizeof got);
     CHECK(!strcmp(got, "E"));
 }
+
+static void check_failed_block_map(enum block_map_fault fault)
+{
+    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[0] = 3;
+    c->r[1] = 0;
+    c->r[2] = CTR_PAGE;
+    c->r[3] = 3;
+    CHECK_EQ(svc(c, 0x1E), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t h = c->r[1];
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), h, CTR_K_MEMBLOCK);
+    CHECK(block);
+    uint32_t tag_before[4], tag_after[4];
+    CHECK_EQ(ctr_query_memory(CTR_SHARED_BASE, tag_before), CTR_OK);
+    const uint8_t expected[] = { 0x31, 0x49, 0x5C, 0x71 };
+    memcpy(ctr_memblock_host(block), expected, sizeof expected);
+    ctr_obj_ref(&block->o);
+    c->r[0] = h;
+    c->r[1] = CTR_SHARED_BASE;
+    c->r[2] = 3;
+    block_fault = fault;
+    int rc = svc(c, 0x1F);
+    bool hit = block_fault == BLOCK_MAP_NONE;
+    block_fault = BLOCK_MAP_NONE;
+    const bool unpublished = !block->mapped && !block->private_map && ctr_p.mapped_blocks != block;
+    const bool pristine = !memcmp(ctr_memblock_host(block), expected, sizeof expected);
+    ctr_obj_unref(&block->o);
+    CHECK(hit);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+    CHECK(unpublished);
+    CHECK(pristine);
+    CHECK_EQ(ctr_query_memory(CTR_SHARED_BASE, tag_after), CTR_OK);
+    CHECK(!memcmp(tag_before, tag_after, sizeof tag_before));
+}
+
+TEST(map_memory_block_does_not_publish_after_failed_shared_retag) { check_failed_block_map(BLOCK_MAP_TAG); }
+TEST(map_memory_block_does_not_publish_after_failed_private_init) { check_failed_block_map(BLOCK_MAP_COPY); }
 
 TEST(heap_rebind_failure_never_publishes_a_stale_ipc_backing)
 {

@@ -410,6 +410,7 @@ void ctr_shared_page_update(void);
 int ctr_tls_map(uint32_t tls);
 /** @brief svcCreateMemoryBlock / svcMapMemoryBlock / svcUnmapMemoryBlock. */
 uint32_t ctr_memblock_create(uint32_t addr, uint32_t size, uint32_t my_perm, uint32_t other_perm, uint32_t *out);
+enum { CTR_MEMBLOCK_MAP_HOST_ERROR = 1, CTR_MEMBLOCK_MAP_ROLLBACK_ERROR = 2 };
 uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm);
 uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr);
 /** @brief The host bytes of a kernel-allocated block as the process sees them now (NULL for a block on guest memory). */

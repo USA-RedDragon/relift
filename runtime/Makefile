@@ -2221,7 +2221,7 @@ ifneq ($(findstring linux,$(MACHINE)),)
 $(BUILD)/obj/guests/macos/tests/test_macos.o: override CFLAGS += -DRL_MAC_TEST_WRAP_PROTECT
 ifneq ($(findstring linux,$(MACHINE)),)
 ifneq ($(findstring android,$(MACHINE)),android)
-TEST_WRAP_LDLIBS_$(CTR_TESTS) := -Wl,--wrap=rl_shm_create,--wrap=rl_vm_kernel_read_checked,--wrap=rl_vm_map_shm,--wrap=rl_vm_set
+TEST_WRAP_LDLIBS_$(CTR_TESTS) := -Wl,--wrap=rl_shm_create,--wrap=rl_vm_kernel_read_checked,--wrap=rl_vm_map_shm,--wrap=rl_vm_set,--wrap=rl_vm_kernel_write_checked
 endif
 endif
 TEST_WRAP_LDLIBS_$(LINUX_TESTS) := -Wl,--wrap=calloc

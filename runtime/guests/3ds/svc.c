@@ -455,7 +455,12 @@ static int svc_create_memory_block(rl_ctx *c, ctr_thread *t)
 static int svc_map_memory_block(rl_ctx *c, ctr_thread *t)
 {
     ctr_memblock *b = ctr_handle_kind(t, c->r[0], CTR_K_MEMBLOCK);
-    c->r[0] = b ? ctr_memblock_map(b, c->r[1], c->r[2]) : CTR_INVALID_HANDLE;
+    uint32_t result = b ? ctr_memblock_map(b, c->r[1], c->r[2]) : CTR_INVALID_HANDLE;
+    if (result == CTR_MEMBLOCK_MAP_ROLLBACK_ERROR)
+        return stop(c, "svcMapMemoryBlock: cannot roll back a failed host mapping");
+    if (result == CTR_MEMBLOCK_MAP_HOST_ERROR)
+        return stop(c, "svcMapMemoryBlock: cannot initialize host mapping");
+    c->r[0] = result;
     return RL_OK;
 }
 

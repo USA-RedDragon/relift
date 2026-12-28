@@ -662,14 +662,15 @@ uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm)
     if (perm == CTR_PERM_DONTCARE)
         perm = b->other_perm;
     perm &= CTR_PERM_R | CTR_PERM_W;
-    b->private_map = rl_vm_map_shm(&ctr_p.vm, addr, b->size, &b->shm) != 0;
-    if (b->private_map) {
-        if (rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_FRESH) != 0)
-            return CTR_OUT_OF_MEMORY;
-        rl_vm_kernel_write(&ctr_p.vm, addr, b->shm.host, b->size);
-    } else {
-        rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_KEEP);
+    const bool private_map = rl_vm_map_shm(&ctr_p.vm, addr, b->size, &b->shm) != 0;
+    if (rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm),
+                  private_map ? RL_VM_FRESH : RL_VM_KEEP) != 0 ||
+        (private_map && rl_vm_kernel_write_checked(&ctr_p.vm, addr, b->shm.host, b->size) != 0)) {
+        if (rl_vm_set(&ctr_p.vm, addr, b->size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+            return CTR_MEMBLOCK_MAP_ROLLBACK_ERROR;
+        return CTR_MEMBLOCK_MAP_HOST_ERROR;
     }
+    b->private_map = private_map;
     b->mapped = addr;
     b->next_backing = ctr_p.mapped_blocks;
     ctr_p.mapped_blocks = b;
