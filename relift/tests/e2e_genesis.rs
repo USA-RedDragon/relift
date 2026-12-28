@@ -160,6 +160,97 @@ fn both_cpus_drive_picture_sound_pad_and_save_at_both_rates() {
     }
 }
 
+fn edge_cartridge() -> Vec<u8> {
+    let mut rom = cartridge(b'U');
+    let mut code = vec![
+        0x46fc, 0x2700, 0x33fc, 0x8144, 0x00c0, 4, 0x41f9, 0x00ff, 0x0100,
+    ];
+    for reg in [9, 11] {
+        code.extend([0x13fc, 0x0040, 0x00a1, reg]);
+    }
+    code.extend([0x7200, 0x7800, 0x7e07]);
+    let frame = code.len();
+    for condition in [0x6600, 0x6700] {
+        code.extend([0x0839, 3, 0x00c0, 5, condition, 0xfff6]);
+    }
+    for (reg, th, mask, previous) in [(3, 0x40, 0x10, 1), (5, 0, 0x20, 4)] {
+        code.extend([0x13fc, th, 0x00a1, reg, 0x4e71, 0x4e71, 0x4e71, 0x4e71]);
+        code.extend([0x1039, 0x00a1, reg, 0x4600, 0x0200, mask]);
+        code.extend([0x1400 | previous, 0x4602, 0xc400]);
+        code.extend([0x1600, 0x4603, 0xc600 | previous]);
+        code.extend([0x1000 | previous << 9, 0x10c0, 0x10c2, 0x10c3]);
+    }
+    let repeat = (frame as isize - code.len() as isize - 1) as i16;
+    code.extend([0x51cf, (repeat * 2) as u16, 0x10fc, 0x005a, 0x60fe]);
+    for (chunk, word) in rom[0x400..].as_chunks_mut::<2>().0.iter_mut().zip(code) {
+        chunk.copy_from_slice(&word.to_be_bytes());
+    }
+    checksum(&mut rom);
+    rom
+}
+
+#[test]
+fn genesis_lifted_pad_edges_are_guest_calculated_once_per_frame() {
+    let root = tiny::scratch("genesis-pad-edges");
+    let project = root.join("sample");
+    fs::create_dir_all(&project).unwrap();
+    let image = root.join("edges.md");
+    relift_cache::write_if_changed(&image, &edge_cartridge()).unwrap();
+    let cache = root.join("cache").display().to_string();
+    success(&tiny::relift(
+        &project,
+        &["--cache-dir", &cache, "import", image.to_str().unwrap()],
+    ));
+    success(&tiny::relift(
+        &project,
+        &["--cache-dir", &cache, "-j", "4", "build"],
+    ));
+    let script = "1+3:p1.b,2+2:p2.start,5+1:p1.b,6+1:p2.start";
+    let read = |script, p1, p2| {
+        let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+            .current_dir(&root)
+            .args([
+                "--headless",
+                "--no-audio",
+                "--frames",
+                "10",
+                "--dump-ram",
+                "ram.bin",
+                "--relift-set",
+                p1,
+                "--relift-set",
+                p2,
+            ])
+            .env("RELIFT_INPUT_SCRIPT", script)
+            .env("RELIFT_REPORT_DIR", &root)
+            .output()
+            .unwrap();
+        success(&out);
+        let ram = fs::read(root.join("ram.bin")).unwrap();
+        assert_eq!(ram[0x130], 0x5a, "guest completed eight polls");
+        ram[0x100..0x130].to_vec()
+    };
+    let p1 = "genesis.p1.device=pad3";
+    let p2 = "genesis.p2.device=pad6";
+    assert_eq!(read("", p1, p2), [0; 48]);
+    let expected = [
+        [0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+        [0x10, 0x10, 0x00, 0x00, 0x00, 0x00],
+        [0x10, 0x00, 0x00, 0x20, 0x20, 0x00],
+        [0x10, 0x00, 0x00, 0x20, 0x00, 0x00],
+        [0x00, 0x00, 0x10, 0x00, 0x00, 0x20],
+        [0x10, 0x10, 0x00, 0x00, 0x00, 0x00],
+        [0x00, 0x00, 0x10, 0x20, 0x20, 0x00],
+        [0x00, 0x00, 0x00, 0x00, 0x00, 0x20],
+    ];
+    assert_eq!(read(script, p1, p2), expected.as_flattened());
+    assert_eq!(
+        read(script, "genesis.p1.device=pad6", "genesis.p2.device=pad3"),
+        expected.as_flattened()
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn address_error_stops_odd_transfers_before_the_ram_access() {
     if relift_build::find_tool("clang").is_none() {
