@@ -176,6 +176,7 @@ guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon
 guests/nds/formats/src/fs.rs	coverage	nds/formats	fs.fnt fs.fat
 guests/nds/formats/src/overlay.rs	coverage	nds/formats	fs.overlay
 runtime/guests/nds/scfg.c	coverage	nds/registers	arm9:0x04004040 arm9:0x04004044 arm9:0x04004048 arm9:0x0400404C arm9:0x04004050 arm9:0x04004054 arm9:0x04004058 arm9:0x0400405C arm9:0x04004060 arm7:0x04004001
+runtime/guests/nds/spi.c	coverage	nds/dsi	tsc.pm.spi
 guests/esp32/formats/src/image.rs	coverage	esp32/formats	image.magic image.segment_count image.spi_mode image.spi_speed image.spi_size image.entry_addr image.wp_pin image.spi_pin_drv image.chip_id image.min_chip_rev image.min_chip_rev_full image.max_chip_rev_full image.reserved image.hash_appended image.segment image.checksum image.sha256 class.irom class.drom class.iram class.dram class.rtc_fast class.rtc_slow desc.magic desc.secure_version desc.version desc.project_name desc.time desc.date desc.idf_ver desc.app_elf_sha256
 guests/esp32/formats/src/partition.rs	coverage	esp32/formats	pt.entry pt.type pt.subtype pt.offset pt.size pt.label pt.flags pt.md5 pt.end
 guests/esp32/formats/src/otadata.rs	coverage	esp32/formats	ota.seq ota.seq_label ota.state ota.crc ota.select

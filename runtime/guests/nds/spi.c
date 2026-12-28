@@ -133,7 +133,6 @@ void nds_spi_power_off(rl_nds *m, uint64_t now)
         s->off_fn(s->off_user, now);
 }
 
-// coverage: nds/dsi tsc.pm.spi
 static uint8_t power_byte(nds_spi *s, unsigned pos, uint8_t in, uint64_t now)
 {
     if (pos == 0) {
