@@ -142,7 +142,7 @@ void nds_mic_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         if (was & 0x8000)
             bits &= (uint16_t)~0x2000u;
         c->sndex = (uint16_t)((was & ~bits) | ((uint16_t)v & bits));
-        if (c->sndex != was)
+        if ((c->sndex ^ was) & 0xA000)
             arm(m, now);
         return;
     }

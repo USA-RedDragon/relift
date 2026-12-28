@@ -529,6 +529,47 @@ static int16_t mic_pattern(void *user, uint32_t rate)
     return s->samples++ & 1 ? 0x2468 : -0x1234;
 }
 
+TEST(mic_sample_clock_is_independent_of_sndex_mix_controls)
+{
+    static const struct {
+        uint16_t sndex, next, format;
+        unsigned ticks, rate, words;
+    } cases[] = {
+        {0x8008, 0xC008, 0, 2048, 32728, 1},
+        {0xA008, 0xA004, 0, 1408, 47605, 1},
+        {0x8008, 0x8000, 2 | (3 << 2), 8192, 8182, 2},
+    };
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    tsc_write1(t, 1, 0x2E, 3);
+    tsc_write1(t, 0, 0x51, 0x80);
+    tsc_write1(t, 0, 0x52, 0);
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        test_mic_source source = {0};
+        rl_nds_dsi_set_mic_source(t->m, mic_pattern, &source);
+        w7(t, SNDEXCNT, 2, 0);
+        w7(t, MIC_CNT, 2, 0);
+        w7(t, MIC_CNT, 2, 0x1000);
+        w7(t, SNDEXCNT, 2, cases[i].sndex);
+        w7(t, MIC_CNT, 2, 0x8000 | cases[i].format);
+        advance(t, cases[i].ticks / 2);
+        w7(t, SNDEXCNT, 2, cases[i].next);
+        CHECK_EQ(r7(t, SNDEXCNT, 2), cases[i].next);
+        CHECK_EQ(source.samples, 0);
+        advance(t, cases[i].ticks / 2);
+        const uint32_t status = r7(t, MIC_CNT, 2);
+        CHECK_EQ(source.samples, 1);
+        CHECK_EQ(source.rate, cases[i].rate);
+        CHECK_EQ(status & 0x100, cases[i].words == 2 ? 0x100 : 0);
+        if (cases[i].words == 2)
+            advance(t, cases[i].ticks);
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0x100, 0);
+        CHECK_EQ(r7(t, MIC_DATA, 4), cases[i].words == 2 ? 0x2468EDCCu : 0xEDCCEDCCu);
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0x100, 0x100);
+        rl_nds_dsi_set_mic_source(t->m, NULL, NULL);
+    }
+}
+
 TEST(mic_fifo_packs_signed_capture_only_when_codec_is_enabled_and_unmuted)
 {
     ndst *t = dsi();
