@@ -838,7 +838,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case ARM_recvfrom: id = NR_recvfrom; break;
     case ARM_recvmsg: id = NR_recvmsg; break;
     case ARM_shutdown: id = NR_shutdown; break;
-    case ARM_sendfile: id = NR_sendfile; break;
+    case ARM_sendfile: return lx_io_call(lx_fs_sendfile32, c, mem, a);
     case ARM_close_range: id = NR_close_range; break;
     case ARM_memfd_create: id = NR_memfd_create; break;
     case ARM_rseq: id = NR_rseq; break;
