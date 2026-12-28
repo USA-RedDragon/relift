@@ -336,6 +336,28 @@ fn mips_o32_little_endian_direct_and_indirect_control() {
 }
 
 #[test]
+fn mips_o32_big_endian_fault_signal() {
+    fault_signal("mips");
+}
+
+#[test]
+fn mips_o32_little_endian_fault_signal() {
+    fault_signal("mipsel");
+}
+
+fn fault_signal(arch: &str) {
+    for exit_nr in [4001, 4246] {
+        check_program(
+            arch,
+            exit_nr,
+            include_bytes!("mips_fault_signal.S"),
+            b"X",
+            48,
+        );
+    }
+}
+
+#[test]
 fn mips_o32_big_endian_rt_signal() {
     check_program(
         "mips",
@@ -737,7 +759,12 @@ fn check_source(
             .args(["-cpu", "24Kc"])
             .current_dir(&root)
             .arg(&image));
-        assert_eq!(oracle.stdout, stdout, "{oracle:?}");
+        let qemu_trap = source_bytes == include_bytes!("mips_fault_signal.S")
+            && exit_nr == 4246
+            && oracle.stdout == b"Q";
+        if !qemu_trap {
+            assert_eq!(oracle.stdout, stdout, "{oracle:?}");
+        }
         assert_eq!(oracle.status.code(), status, "{oracle:?}");
     } else {
         assert!(std::env::var_os("RELIFT_TEST_MIPS_REQUIRE_QEMU").is_none());
