@@ -227,6 +227,7 @@ static const char *const g_imports[] = {
     "sceSystemServiceSetNoticeScreenSkipFlag",
     "sceAppContentAppParamGetInt", "sceAppContentInitialize",
     "_ZN3sce4Json11InitializerC1Ev",
+    "sceSaveDataInitialize3",
     "sceSaveDataGetSaveDataMemory2", "sceSaveDataSetSaveDataMemory2", "sceSaveDataSetupSaveDataMemory2", "sceSaveDataTerminate",
     "sceUserServiceGetAccessibilityChatTranscription", "sceUserServiceGetAccessibilityPressAndHoldDelay",
     "sceUserServiceGetAccessibilityTriggerEffect", "sceUserServiceGetAccessibilityVibration",

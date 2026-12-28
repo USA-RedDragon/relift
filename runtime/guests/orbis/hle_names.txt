@@ -303,6 +303,7 @@ sceImeDialogInit
 sceImeKeyboardOpen
 sceImeKeyboardClose
 sceImeUpdate
+sceSaveDataInitialize3
 sceSaveDataGetSaveDataMemory2
 sceSaveDataSetSaveDataMemory2
 sceSaveDataSetupSaveDataMemory2

@@ -107,6 +107,7 @@ sceImeDialogTerm	libSceImeDialog	ps5
 sceAppContentAppParamGetInt	libSceAppContent	ps5
 _ZN3sce4Json11InitializerC1Ev	libSceJson2	ps5
 sceAppContentInitialize	libSceAppContent	ps5
+sceSaveDataInitialize3	libSceSaveData_native	ps5
 sceSaveDataGetSaveDataMemory2	libSceSaveData_native	ps5
 sceSaveDataSetSaveDataMemory2	libSceSaveData_native	ps5
 sceSaveDataSetupSaveDataMemory2	libSceSaveData_native	ps5

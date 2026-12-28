@@ -101,6 +101,32 @@ TEST(orbis_save_refusals_set_does_not_write_save_bytes)
     check_buffer_refusal(h, true);
 }
 
+TEST(orbis_save_init3_accepts_null_repeatedly_without_a_save_root)
+{
+    const rl_orbis_hle *init = save_find("sceSaveDataInitialize3");
+    const rl_orbis_hle *term = save_find("sceSaveDataTerminate");
+    const rl_orbis_hle *get = save_find("sceSaveDataGetSaveDataMemory2");
+    CHECK(init && term && get);
+    CHECK_EQ(init->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(init->library && !strcmp(init->library, "libSceSaveData_native"));
+    CHECK_EQ(init->nid, UINT64_C(0x4f2c2b14a0a82c66));
+    rl_orbis_call k = { .a = { 0, UINT64_MAX, 1, 2, 3, 4 } };
+    check_stop(init, (rl_orbis_call){ .a = { 1 } });
+    CHECK_EQ(term->fn(&k), UINT32_C(0x809f0001));
+    prepare();
+    CHECK_EQ(init->fn(&k), 0);
+    rl_orbis_call options = { .a = { data } };
+    uint8_t bytes[64] = { 0 };
+    CHECK(rl_orbis_write(data, bytes, sizeof bytes));
+    CHECK_EQ(init->fn(&options), 0);
+    bytes[63] = 1;
+    CHECK(rl_orbis_write(data, bytes, sizeof bytes));
+    check_stop(init, options);
+    CHECK_EQ(init->fn(&k), 0);
+    check_stop(get, (rl_orbis_call){ 0 });
+    check_stop(term, k);
+}
+
 TEST(orbis_save_refusals_terminate_requires_initialization)
 {
     const rl_orbis_hle *h = save_find("sceSaveDataTerminate");
