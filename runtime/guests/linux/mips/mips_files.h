@@ -18,7 +18,7 @@ enum mips_args {
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
-    MARG_ADVISE, MARG_AHEAD,
+    MARG_OPEN_HOW, MARG_ADVISE, MARG_AHEAD,
     MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
@@ -121,6 +121,12 @@ static inline int64_t mips_signal_wait(rl_ctx *c, const uint64_t args[6])
     }
 }
 
+static inline uint32_t mips_how_flags(uint32_t guest)
+{
+    uint32_t flags;
+    return lx_mips_open_decode(guest, &flags) ? flags : UINT32_MAX;
+}
+
 static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t nr, const uint64_t a[6], int64_t *result)
 {
     static const struct {
@@ -192,6 +198,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4118, 6072, 5072}, NR_fsync, MARG_DIRECT},
         {{4133, 6079, 5079}, NR_fchdir, MARG_DIRECT},
         {{4143, 6071, 5071}, NR_flock, MARG_DIRECT},
+        {{4305, 6268, 5264}, NR_sync_file_range, MARG_ADVISE},
+        {{4314, 6277, 5273}, NR_ioprio_set, MARG_DIRECT},
+        {{4315, 6278, 5274}, NR_ioprio_get, MARG_DIRECT},
+        {{4437, 6437, 5437}, NR_openat2, MARG_OPEN_HOW},
         {{4254, 6216, 5215}, NR_fadvise64, MARG_ADVISE},
         {{4223, 6179, 5179}, NR_readahead, MARG_AHEAD},
         {{4156, 6148, 5148}, NR_mlockall, MARG_DIRECT},
@@ -509,6 +519,19 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             args[5] = tail[1];
         }
         break;
+    case MARG_OPEN_HOW: {
+        uint64_t how[3];
+        uint32_t flags;
+        if (args[3] >= 24 && args[3] <= L_PAGE && lx_get_u64s(args[2], how, 3) &&
+            (!lx_mips_open_decode(how[0], &flags) || (how[2] & ~UINT64_C(0x3f)))) {
+            rl_guest_stop_at(c, "MIPS openat2", c->pc - 4, "unsupported MIPS open flags %#llx resolve %#llx",
+                             (unsigned long long)how[0], (unsigned long long)how[2]);
+            *result = LX_PENDING;
+            return true;
+        }
+        *result = lx_mips_file_result(c, lx_arch_name, lx_openat2(c, mem, args, mips_how_flags));
+        return true;
+    }
     case MARG_ADVISE:
     case MARG_AHEAD:
         if (abi == LX_MIPS_O32) {

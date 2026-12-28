@@ -5,6 +5,10 @@
 #define ADD daddiu
 .equ SYS_read, 5000
 .equ SYS_open, 5002
+.equ SYS_sync_file_range, 5264
+.equ SYS_ioprio_set, 5273
+.equ SYS_ioprio_get, 5274
+.equ SYS_openat2, 5437
 .equ SYS_close, 5003
 .equ SYS_pread64, 5016
 .equ SYS_pwrite64, 5017
@@ -26,6 +30,10 @@
 #define ADD daddiu
 .equ SYS_read, 6000
 .equ SYS_open, 6002
+.equ SYS_sync_file_range, 6268
+.equ SYS_ioprio_set, 6277
+.equ SYS_ioprio_get, 6278
+.equ SYS_openat2, 6437
 .equ SYS_close, 6003
 .equ SYS_pread64, 6016
 .equ SYS_pwrite64, 6017
@@ -48,6 +56,10 @@
 #define WRITE_NR 4004
 .equ SYS_read, 4003
 .equ SYS_open, 4005
+.equ SYS_sync_file_range, 4305
+.equ SYS_ioprio_set, 4314
+.equ SYS_ioprio_get, 4315
+.equ SYS_openat2, 4437
 .equ SYS_close, 4006
 .equ SYS_pread64, 4200
 .equ SYS_pwrite64, 4201
@@ -206,11 +218,53 @@ _start:
     call SYS_truncate64
 #endif
     move $4, $16
+#if ABI_BITS
+    move $5, $zero
+    addiu $6, $zero, 2
+    addiu $7, $zero, 7
+#else
+    move $5, $zero
+    move $6, $zero
+    move $7, $zero
+    addiu $8, $zero, 2
+#ifdef __MIPSEB__
+    sw $zero, 16($sp)
+    sw $8, 20($sp)
+#else
+    sw $8, 16($sp)
+    sw $zero, 20($sp)
+#endif
+    addiu $8, $zero, 7
+    sw $8, 24($sp)
+#endif
+    call SYS_sync_file_range
+    check $2, 0
+    move $4, $16
     call SYS_fdatasync
     move $4, $16
     call SYS_fsync
     move $4, $16
     call SYS_close
+    addiu $4, $zero, -100
+    PTR $5, file
+    PTR $6, how
+    addiu $7, $zero, 24
+    call SYS_openat2
+    move $4, $2
+    call SYS_close
+    addiu $4, $zero, 1
+    move $5, $zero
+    call SYS_ioprio_get
+    move $18, $2
+    addiu $4, $zero, 1
+    move $5, $zero
+    move $6, $18
+    call SYS_ioprio_set
+    addiu $4, $zero, 1
+    move $5, $zero
+    call SYS_ioprio_get
+    bne $2, $18, fail
+    nop
     PTR $4, file
     call SYS_unlink
     addiu $4, $zero, 1
@@ -228,3 +282,5 @@ fail:
 .size _start, .-_start
 .section .rodata
 file: .asciz "positioned"
+.balign 8
+how: .dword 0x80000, 0, 0
