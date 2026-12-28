@@ -46,6 +46,19 @@ pub fn stream() -> Vec<u16> {
     ]
 }
 
+pub fn event_stream() -> Vec<u16> {
+    let mut code = stream();
+    code.splice(
+        18..24,
+        [
+            0x0480, 0x0505, 0x7d24, 0x5e1f, 0x060c, 0x7d20, 0x0501, 0x7d22, 0x7d22, 0x6d28, 0x0482,
+            0x0c9f, 0x7dc6, 0x0480, 0x0520, 0x7d34, 0x5e1f, 0x060c, 0x7d30, 0x0501, 0x7d32, 0x6d38,
+            0x0482, 0x0c9f, 0x7dc6,
+        ],
+    );
+    code
+}
+
 pub fn split_stream() -> Vec<u8> {
     let mut file = autonomous(&stream());
     file[0x109] = 1;

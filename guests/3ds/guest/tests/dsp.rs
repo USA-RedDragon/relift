@@ -198,6 +198,24 @@ fn special_segment_requires_mapped_pages_disjoint_from_pipe_and_stack() {
 }
 
 #[test]
+fn event_readback_requires_matching_bounded_software_pulses() {
+    let code = fixture::event_stream();
+    assert!(accepted(fixture::autonomous(&code)));
+    for (i, word, reason) in [
+        (19, 0x0502, "DSP1 timer reaches interrupt"),
+        (22, 0x0604, "DSP1 timer requires visible event mode"),
+        (25, 0x7d32, "DSP1 timer requires matching readback"),
+        (27, 0x6d38, "DSP1 timer requires matching readback"),
+        (28, 0x0480, "DSP1 timer requires matching readback"),
+        (30, 0x7dc8, "DSP1 timer readback must feed audio"),
+    ] {
+        let mut invalid = code.clone();
+        invalid[i] = word;
+        refused(fixture::autonomous(&invalid), reason);
+    }
+}
+
+#[test]
 fn unsupported_program_has_a_named_build_decision() {
     for (word, reason) in [
         (0x7d24, "timer"),

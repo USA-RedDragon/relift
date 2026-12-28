@@ -85,6 +85,7 @@ fn check_entries(
                 continue;
             }
             0x4580 | 0x45c0 if verified => continue,
+            0x5e1f if verified => (),
             0x0037 if verified => {
                 for line in 0..3 {
                     if words[&(pc + 1)] & (0x100 << line) != 0 {

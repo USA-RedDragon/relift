@@ -237,6 +237,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("pan.cdc", handshake_with_data(3, &panned, &[9, 0x210])),
         ("bounds.cdc", bounds),
         ("overlap.cdc", overlap),
+        ("events.cdc", fixture::autonomous(&fixture::event_stream())),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
@@ -246,7 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let images = components_with_handshake(&file, |bytes| {
         files[6..15]
             .iter()
-            .chain(&files[21..])
+            .chain(&files[21..24])
             .any(|(_, data)| bytes == data)
     })?;
     assert_eq!(images.len(), files.len());

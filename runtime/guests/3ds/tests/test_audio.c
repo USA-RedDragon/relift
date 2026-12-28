@@ -776,6 +776,22 @@ TEST(dsp_normal_build_runs_code_only_repeated_writes)
     rl_audio_set_backend(NULL);
 }
 
+TEST(dsp_normal_build_routes_event_counts_to_audio)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_26, sizeof upload_26);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 1u);
+    for (unsigned i = 0; i < 320; ++i)
+        CHECK_EQ(captured[i], i < 160 ? 3 : 31);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_direct_calls_return_to_the_notification)
 {
     if (!T_FIXTURE(boot()))

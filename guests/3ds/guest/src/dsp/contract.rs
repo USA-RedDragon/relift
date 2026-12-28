@@ -54,7 +54,7 @@ impl Stream {
         }
         match addr {
             0x82be if value == 1 => self.enabled = true,
-            0x82c6 if self.enabled && self.samples + count <= 320 => self.samples += count,
+            0x82c6 => return self.audio(count),
             0x80c8 if value == 4 && self.slot.is_none() => self.slot = Some(value),
             0x80cc if value >= 128 && self.slot == Some(4) && self.samples == 320 => {
                 self.slot = None;
@@ -64,9 +64,57 @@ impl Stream {
             0x8020..=0x803f => return Err("DSP1 timer mode or clock not proven"),
             0x80e0..=0x80f2 | 0x8180..=0x81ff => return Err("DSP1 DMA range not proven"),
             0x8200..=0x8250 => return Err("DSP1 interrupt route not proven"),
-            0x82c6 | 0x80cc => return Err("DSP1 incomplete stereo frame or notification"),
+            0x80cc => return Err("DSP1 incomplete stereo frame or notification"),
             _ => return Err("DSP1 unsupported data or MMIO store"),
         }
+        Ok(())
+    }
+
+    /// Teakra timer.cpp TickEvent and mmio.cpp: event mode, manual reload,
+    /// visible count and only nonzero software pulses. Never reach the IRQ.
+    fn events(&mut self, offset: u8, words: &mut impl Iterator<Item = u16>) -> Check {
+        let Some(start @ 2..=127) = self.literal else {
+            return Err("DSP1 timer start not bounded");
+        };
+        let base = u16::from(offset) - 4;
+        if self.replies != 4
+            || !self.enabled
+            || words.next() != Some(0x5e1f)
+            || words.next() != Some(0x060c)
+            || words.next() != Some(0x7d00 + base)
+            || words.next() != Some(0x0501)
+        {
+            return Err("DSP1 timer requires visible event mode");
+        }
+        let mut pulses = 0;
+        let mut next = words.next();
+        while next == Some(0x7d02 + base) {
+            pulses += 1;
+            if pulses >= start {
+                return Err("DSP1 timer reaches interrupt");
+            }
+            next = words.next();
+        }
+        if pulses == 0 || next != Some(0x6d08 + base) || words.next() != Some(0x0482) {
+            return Err("DSP1 timer requires matching readback");
+        }
+        self.page = Some(0x82);
+        self.literal = None;
+        let count = match words.next() {
+            Some(0x7dc6) => 1,
+            Some(rep @ 0x0c00..=0x0cff) if words.next() == Some(0x7dc6) => {
+                usize::from(rep & 255) + 1
+            }
+            _ => return Err("DSP1 timer readback must feed audio"),
+        };
+        self.audio(count)
+    }
+
+    fn audio(&mut self, count: usize) -> Check {
+        if !self.enabled || self.samples + count > 320 {
+            return Err("DSP1 incomplete stereo frame or notification");
+        }
+        self.samples += count;
         Ok(())
     }
 
@@ -127,6 +175,9 @@ impl Stream {
                 }
                 0x04 => self.page = Some(arg),
                 0x05 => self.literal = Some(arg),
+                0x7d if matches!(arg, 0x24 | 0x34) && self.page == Some(0x80) => {
+                    self.events(arg, &mut words)?;
+                }
                 0x7d => self.store(arg, 1)?,
                 0x0c if words.next() == Some(0x7dc6) => self.store(0xc6, usize::from(arg) + 1)?,
                 0x0c | 0x0d | 0x5c | 0x5d => return Err("DSP1 unproved repeat body or count"),
