@@ -7,7 +7,15 @@ const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
 const PITCH: u32 = 2048;
 
-fn image(triangle: bool) -> Vec<u8> {
+#[derive(Clone, Copy, PartialEq)]
+enum Scene {
+    Clear,
+    Triangle,
+    Indexed,
+}
+
+fn image(scene: Scene) -> Vec<u8> {
+    let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
     let addresses = attributes + 64;
     let status = attributes + 128;
@@ -68,7 +76,7 @@ fn image(triangle: bool) -> Vec<u8> {
         );
         let x = 960f32.to_bits();
         let y = 540f32.to_bits();
-        let packets = [
+        let mut packets = vec![
             0xc0047600,
             0x48,
             vs >> 8,
@@ -123,10 +131,15 @@ fn image(triangle: bool) -> Vec<u8> {
             0xc0016900,
             0x206,
             0x43f,
-            0xc0012d00,
-            3,
-            2,
         ];
+        if scene == Scene::Indexed {
+            words(0x108, &[0x7d040084]);
+            words(0x110, &[0x7d040085]);
+            words(0x500, &[0x00040000, 0xdead0005]);
+            packets.extend([0xc0002a00, 0, 0xc0042700, 3, attributes + 0x500, 0, 3, 0]);
+        } else {
+            packets.extend([0xc0012d00, 3, 2]);
+        }
         words(0x300, &packets);
         words(0xe0, &[attributes + 0x300, 0, packets.len() as u32 * 4]);
         code.extend([0xbf, 1, 0, 0, 0, 0xbe]);
@@ -196,26 +209,32 @@ fn image(triangle: bool) -> Vec<u8> {
 
 #[test]
 fn ps4_linear_clear() {
-    show(false);
+    show(Scene::Clear);
 }
 
 #[test]
 fn ps4_gnm_triangle() {
-    show(true);
+    show(Scene::Triangle);
 }
 
-fn show(triangle: bool) {
-    let root = tiny::scratch(if triangle {
-        "ps4-triangle"
-    } else {
-        "ps4-clear"
+#[test]
+fn ps4_gnm_indexed() {
+    show(Scene::Indexed);
+}
+
+fn show(scene: Scene) {
+    let triangle = scene != Scene::Clear;
+    let root = tiny::scratch(match scene {
+        Scene::Clear => "ps4-clear",
+        Scene::Triangle => "ps4-triangle",
+        Scene::Indexed => "ps4-indexed",
     });
     let project = root.join("game");
     let capture = root.join("capture");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&capture).unwrap();
     let input = root.join("eboot.bin");
-    std::fs::write(&input, image(triangle)).unwrap();
+    std::fs::write(&input, image(scene)).unwrap();
     let cache = root.join("cache");
     for args in [
         vec!["import", input.to_str().unwrap()],

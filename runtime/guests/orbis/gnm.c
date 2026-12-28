@@ -31,11 +31,38 @@ static const rl_orbis_graphics *shader(const rl_orbis_program *program, uint64_t
     return NULL;
 }
 
+typedef struct ci_submit {
+    const rl_orbis_program *program;
+    uint32_t stride;
+} ci_submit;
+
+/** @brief AMD cikd.h PACKET3_INDEX_TYPE and gfx_7_2_enum.h VGT_INDEX_16. */
+static bool index_type(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    ci_submit *state = p->cb.user;
+    if (k->header != 0xc0002a00 || k->body[0] != 0)
+        return rl_orbis_pm4_fail(p, k, "expected CI 16-bit little-endian indices");
+    state->stride = 2;
+    return true;
+}
+
 static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *input)
 {
-    const rl_orbis_program *program = user;
-    if (k->header != 0xc0012d00 || input->initiator != 2 || !input->count || input->count % 3)
-        return rl_orbis_pm4_fail(p, k, "CI requires auto-index triangle lists");
+    ci_submit *state = user;
+    const rl_orbis_program *program = state->program;
+    rl_orbis_pm4_draw d = *input;
+    if (!d.count || d.count % 3)
+        return rl_orbis_pm4_fail(p, k, "CI requires nonempty triangle lists");
+    if (k->header == 0xc0042700 && d.initiator == 0) {
+        if (!state->stride || k->body[2] > 255 || (d.index_addr & 1) || d.count > d.index_max ||
+            !rl_orbis_guest_accessible(d.index_addr, (uint64_t)d.count * state->stride, RL_VM_R))
+            return rl_orbis_pm4_fail(p, k, "CI DRAW_INDEX_2 requires INDEX_TYPE and a readable 16-bit index range");
+        d.index_stride = state->stride;
+    } else if (k->header == 0xc0012d00 && d.initiator == 2) {
+        state->stride = 0;
+    } else {
+        return rl_orbis_pm4_fail(p, k, "unsupported CI draw packet or source select");
+    }
     static const struct { unsigned reg, value; } required[] = {
         {0xc242, 4}, {0xa08e, 15}, {0xa08f, 15}, {0xa1c3, 4}, {0xa1c5, 9}, {0xa202, 0xcc0010},
         {0xa204, 1u << 19}, {0xa206, 0x43f}, {0xa31c, 0xea8}, {0x2c4a, 1}, {0xa113, 0x3f800000},
@@ -64,7 +91,6 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         return rl_orbis_pm4_fail(p, k, "CI %s absent from build-time catalog or modified", vs ? "PS" : "VS");
     rl_orbis_draw_programs pair = { .vertex = vs->spv, .vertex_bytes = vs->spv_bytes, .pixel = ps->spv,
                                     .pixel_bytes = ps->spv_bytes, .device = rl_vkdev() };
-    rl_orbis_pm4_draw d = *input;
     d.instances = 1;
     d.primitive = RL_ORBIS_PRIM_TRIANGLES;
     d.raster = (rl_orbis_raster){ .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
@@ -118,7 +144,10 @@ uint64_t rl_orbis_gnm_submit(const rl_orbis_program *program, rl_orbis_call *k)
     profile.handlers[RL_PM4_SET_CONTEXT_REG] = registers;
     profile.handlers[RL_PM4_SET_UCONFIG_REG] = registers;
     profile.handlers[RL_PM4_DRAW_INDEX_AUTO] = rl_orbis_pm4_draw_index_auto;
-    rl_orbis_pm4_callbacks cb = { .user = (void *)program, .draw = draw };
+    profile.handlers[0x2a] = index_type;
+    profile.handlers[RL_PM4_DRAW_INDEX_2] = rl_orbis_pm4_draw_index_2;
+    ci_submit state = { .program = program };
+    rl_orbis_pm4_callbacks cb = { .user = &state, .draw = draw };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&profile, cb);
     if (!p)
         rl_orbis_stop("orbis-gnm", "cannot allocate CI register state");

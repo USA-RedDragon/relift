@@ -1762,9 +1762,10 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
 
 bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
-    if (!pair || p->profile == &rl_orbis_pm4_gfx10 || d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->color[0].image.mode ||
+    if (!pair || p->profile == &rl_orbis_pm4_gfx10 || d->color[0].image.mode ||
+        !(d->opcode == RL_PM4_DRAW_INDEX_AUTO || (d->opcode == RL_PM4_DRAW_INDEX_2 && d->index_stride == 2)) ||
         !pair->device || pair->device->instance_api < RLVK_API_VERSION_1_2)
-        return rl_orbis_pm4_fail(p, k, "expected linear CI automatic draw and Vulkan 1.2");
+        return rl_orbis_pm4_fail(p, k, "expected linear CI automatic or 16-bit indexed draw and Vulkan 1.2");
     return execute(pair, p, k, d);
 }
 
