@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use relift_cpu_mips::lift;
-use relift_ir::{Block, Next};
+use relift_ir::{Block, Next, Op};
 
 use crate::eval::{self, Dma, End};
 use crate::image::Image;
@@ -136,16 +136,23 @@ const COPY_MIN: u32 = 8;
 /// The physical end of RDRAM.
 const RDRAM_END: u32 = 0x0080_0000;
 
+/// Separate known operands of a register transfer before the delay slot.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Site {
+    pc: u32,
+    target: Option<u32>,
+}
+
 struct Run<'a> {
     env: &'a Env<'a>,
     seg: u32,
     entry: u32,
-    states: HashMap<u32, State>,
+    states: HashMap<Site, State>,
     /// The first state that reached each instruction, before any merge.
     first: HashMap<u32, State>,
     /// The loop heads a copy was looked for at.
     tried: HashSet<u32>,
-    work: Vec<u32>,
+    work: Vec<Site>,
     blocks: HashMap<u32, Option<Rc<Block>>>,
     returns: Vec<(State, u64)>,
     open: bool,
@@ -169,7 +176,7 @@ pub(crate) fn run(env: &Env<'_>, entry: Loc) -> FnRun {
         states: HashMap::new(),
         first: HashMap::new(),
         tried: HashSet::new(),
-        work: vec![entry.1],
+        work: Vec::new(),
         blocks: HashMap::new(),
         returns: Vec::new(),
         open: false,
@@ -178,7 +185,7 @@ pub(crate) fn run(env: &Env<'_>, entry: Loc) -> FnRun {
         sp_mems: Vec::new(),
         out: FnRun::default(),
     };
-    r.states.insert(entry.1, State::entry());
+    r.add(entry.1, State::entry());
     let mut steps = 0;
     while let Some(pc) = r.work.pop() {
         steps += 1;
@@ -261,16 +268,28 @@ impl Run<'_> {
     }
 
     fn add(&mut self, to: u32, st: State) {
-        match self.states.get_mut(&to) {
+        let target = self.block(to).and_then(|block| {
+            let Next::Dynamic(v) = block.exit.next else {
+                return None;
+            };
+            let Op::Get(reg) = block.insts[v.index()].op else {
+                return None;
+            };
+            st.regs[crate::val::slot_of(reg)?].k32()
+        });
+        let site = Site { pc: to, target };
+        match self.states.get_mut(&site) {
             Some(old) => {
                 if old.merge(&st) {
-                    self.work.push(to);
+                    self.work.push(site);
                 }
             }
             None => {
-                self.first.insert(to, st.clone());
-                self.states.insert(to, st);
-                self.work.push(to);
+                if to != self.entry {
+                    self.first.entry(to).or_insert_with(|| st.clone());
+                }
+                self.states.insert(site, st);
+                self.work.push(site);
             }
         }
     }
@@ -279,8 +298,9 @@ impl Run<'_> {
         self.out.unresolved.push((at, kind, detail));
     }
 
-    fn step(&mut self, pc: u32) {
-        let Some(mut st) = self.states.get(&pc).cloned() else {
+    fn step(&mut self, site: Site) {
+        let pc = site.pc;
+        let Some(mut st) = self.states.get(&site).cloned() else {
             return;
         };
         let Some(word) = self.env.image.word(self.seg, pc) else {

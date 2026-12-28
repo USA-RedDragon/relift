@@ -141,6 +141,42 @@ fn at(addr: u32) -> usize {
 }
 
 #[test]
+fn both_paths_to_an_indirect_call() {
+    let f = ENTRY + 0x100;
+    let g = ENTRY + 0x200;
+    for (left, right) in [(f, g), (g, f)] {
+        let mut b = rom(ENTRY, 0x10_2000);
+        put(
+            &mut b,
+            BOOT,
+            &[
+                beq(A0, ZERO, 5),
+                lui(T0, 0x8000),
+                beq(ZERO, ZERO, 5),
+                ori(T0, T0, left as u16),
+                NOP,
+                NOP,
+                ori(T0, T0, right as u16),
+                NOP,
+                jalr(T0),
+                NOP,
+                beq(ZERO, ZERO, -1),
+                NOP,
+            ],
+        );
+        for target in [f, g] {
+            put(&mut b, at(target), &[jr(RA), NOP]);
+        }
+        let rep = run(&b);
+        assert_eq!(
+            [function(&rep, f), function(&rep, g)],
+            [Some(Origin::Call); 2]
+        );
+        assert!(!rep.unresolved.iter().any(|u| u.site == ENTRY + 32));
+    }
+}
+
+#[test]
 fn calls_return_and_a_callee_that_never_returns_ends_the_caller() {
     let mut b = rom(ENTRY, 0x10_2000);
     let f = ENTRY + 0x100;
