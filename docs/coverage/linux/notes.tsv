@@ -5,6 +5,21 @@
 table	status	ids	note
 syscalls-riscv32	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
 syscalls-riscv64	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
+syscalls-mips-o32	partial	4335 4343	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
+syscalls-mips-o32	partial	4008 4016 4030 4095 4202 4267 4291 4292 4366	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
+syscalls-mips-o32	partial	4013 4027 4104 4105 4321 4322 4323 4410 4411	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
+syscalls-mips-o32	partial	4248 4249 4250 4284 4285 4286 4313 4319 4325 4326 4329 4354 4441	Semaphore reads, one ready epoll event, watch creation and removal and a memory descriptor. Non-null epoll signal masks stop.
+syscalls-mips-n32	partial	6298 6307	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
+syscalls-mips-n32	partial	6083 6090 6091 6092 6130 6230 6254 6255 6330	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
+syscalls-mips-n32	partial	6035 6036 6037 6284 6285 6286 6410 6411	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
+syscalls-mips-n32	partial	6207 6208 6209 6247 6248 6249 6276 6282 6288 6289 6292 6318 6441	Semaphore reads, one ready epoll event, watch creation and removal and a memory descriptor. Non-null epoll signal masks stop.
+syscalls-mips-n64	partial	5294 5302	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
+syscalls-mips-n64	partial	5083 5090 5091 5092 5130 5226 5250 5251 5326	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
+syscalls-mips-n64	partial	5035 5036 5037 5280 5281 5282	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
+syscalls-mips-n64	partial	5207 5208 5209 5243 5244 5245 5272 5278 5284 5285 5288 5314 5441	Semaphore reads, one ready epoll event, watch creation and removal and a memory descriptor. Non-null epoll signal masks stop.
+syscalls-mips-o32	partial	4102	Packed socketpair arguments. No full socketcall matrix.
+syscalls-riscv32	partial	428	Nonrecursive named guest tmpfs clone with CLOEXEC only.
+syscalls-riscv64	partial	428	Nonrecursive named guest tmpfs clone with CLOEXEC only.
 syscalls-mips-o32	partial	4080 4096 4158 4159 4160 4161 4163 4164 4165 4186 4191 4240 4312 4350 4423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-n32	partial	6113 6116 6118 6137 6139 6140 6141 6142 6143 6144 6145 6196 6275 6314 6423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-n64	partial	5113 5116 5118 5137 5139 5140 5141 5142 5143 5144 5145 5196 5271 5310	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
