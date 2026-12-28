@@ -5,9 +5,10 @@
 //!
 //! The dav1d source comes from `RELIFT_DAV1D_DIR`, the test's cache or, failing both, the download `relift build`
 //! makes (checked against its sha256). With no source and no network the test is skipped, or fails when
-//! `RELIFT_DAV1D_REQUIRE` is set.
+//! `RELIFT_DAV1D_REQUIRE` is set. Set `RELIFT_DAV1D_ASM=on` to exercise the native assembly plan instead
+//! of the default portable plan.
 
-use relift::runtime_link::{Dav1d, Extras, ensure_dav1d_source, find_dav1d};
+use relift::runtime_link::{Dav1d, Extras, ensure_dav1d_source, find_dav1d, native_dav1d_asm};
 use relift_build::Compile;
 use std::path::{Path, PathBuf};
 
@@ -26,22 +27,24 @@ fn dav1d_source(cache: &Path) -> Option<Dav1d> {
     find_dav1d(cache)
 }
 
-fn compile_all(units: Vec<Compile>) {
+fn compile_all(units: Vec<Compile>, assembler: &[String]) {
     let mut failed = Vec::new();
     for chunk in units.chunks(8) {
         let running: Vec<_> = chunk
             .iter()
             .map(|c| {
                 std::fs::create_dir_all(c.obj.parent().unwrap()).unwrap();
-                let child = relift_proc::command("clang")
-                    .args(&c.flags)
-                    .arg("-w")
-                    .arg("-c")
-                    .arg(&c.src)
-                    .arg("-o")
-                    .arg(&c.obj)
-                    .spawn()
-                    .unwrap();
+                let mut command = if c.src.extension().is_some_and(|e| e == "asm") {
+                    let (tool, args) = assembler.split_first().expect("NASM for x86 assembly");
+                    let mut command = relift_proc::command(tool);
+                    command.args(args).args(&c.flags);
+                    command
+                } else {
+                    let mut command = relift_proc::command("clang");
+                    command.args(&c.flags).args(["-w", "-c"]);
+                    command
+                };
+                let child = command.arg(&c.src).arg("-o").arg(&c.obj).spawn().unwrap();
                 (c, child)
             })
             .collect();
@@ -72,6 +75,8 @@ fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
         return;
     };
     let rt = workspace.join("runtime");
+    let asm = std::env::var_os("RELIFT_DAV1D_ASM").is_some_and(|v| v == "on");
+    let dav1d_asm = asm.then(|| native_dav1d_asm().unwrap().expect("native dav1d assembly"));
     let extras = Extras {
         vk: Vec::new(),
         window: None,
@@ -83,7 +88,7 @@ fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
         adrenotools: None,
         vpx: None,
         dav1d: Some(dav1d),
-        dav1d_asm: None,
+        dav1d_asm,
         video: true,
         xlate: None,
         screenfx: None,
@@ -95,6 +100,7 @@ fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
         format!("-I{}", rt.join("core/include").display()),
         format!("-I{}", rt.join("core").display()),
     ];
+    let work = work.join(if asm { "asm" } else { "portable" });
     let obj_dir = work.join("obj");
     let obj = |s: &Path| {
         let rel = s.strip_prefix(&rt).unwrap_or(s);
@@ -115,8 +121,8 @@ fn the_av1_backend_decodes_a_generated_stream_to_the_reference_frames() {
         });
     }
     let objs: Vec<PathBuf> = units.iter().map(|c| c.obj.clone()).collect();
-    compile_all(units);
-    let exe = work.join("known_answer");
+    compile_all(units, &extras.assembler().unwrap_or_default());
+    let exe = work.join(format!("known_answer{}", std::env::consts::EXE_SUFFIX));
     let linked = relift_proc::command("clang")
         .args(&objs)
         .arg("-lpthread")

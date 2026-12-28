@@ -340,7 +340,7 @@ fn licenses_file(name: &str, bundled: &[Bundled], switch: bool) -> String {
     s.push_str("- AMD FidelityFX FSR 3 upscaler (GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), compiled into the runtime's upscaler option: MIT, https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK (the text is in fsr3-LICENSE)\n");
     if switch {
         s.push_str("- Zstandard decoder (zstd v1.5.7), compiled into the program: BSD-3-Clause, https://github.com/facebook/zstd (the text is in zstd-LICENSE)\n");
-        s.push_str("- dav1d AV1 decoder (1.5.3, VideoLAN), compiled into the program when its source was available: BSD-2-Clause, https://code.videolan.org/videolan/dav1d (the text is in dav1d-LICENSE)\n");
+        s.push_str(&format!("- dav1d AV1 decoder ({}, VideoLAN), compiled into the program when its source was available: BSD-2-Clause, https://code.videolan.org/videolan/dav1d (the text is in dav1d-LICENSE)\n", crate::runtime_link::DAV1D_VERSION));
     }
     for b in bundled {
         match KNOWN.iter().find(|k| b.soname.starts_with(k.prefix)) {

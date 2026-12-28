@@ -174,19 +174,20 @@ const DAV1D_BITDEPTH_SOURCES: [&str; 13] = [
 /// The x86-64 assembly files of dav1d: first those of every bit depth, then 8 bit only, then 16 bit only.
 /// They are NASM syntax; dav1d picks among their SSE, AVX2 and AVX-512 versions at run time from the CPU's
 /// features, so one binary is right on every x86-64 CPU.
-const DAV1D_X86_ASM: [&str; 9] = [
+const DAV1D_X86_ASM: [&str; 11] = [
     "cpuid",
+    "lf_mask",
     "msac",
     "pal",
     "refmvs",
     "itx_avx512",
     "cdef_avx2",
+    "cdef_avx512",
     "itx_avx2",
     "cdef_sse",
     "itx_sse",
 ];
-const DAV1D_X86_ASM_8: [&str; 16] = [
-    "cdef_avx512",
+const DAV1D_X86_ASM_8: [&str; 15] = [
     "filmgrain_avx512",
     "ipred_avx512",
     "loopfilter_avx512",
@@ -231,8 +232,9 @@ const DAV1D_X86_ASM_16: [&str; 21] = [
 /// compiler): first those of every bit depth, then 8 bit, then 16 bit. dav1d
 /// picks the dot product and SVE versions at run time from the CPU's
 /// features, so one library is right on every arm64 CPU.
-const DAV1D_ARM64_ASM: [&str; 19] = [
+const DAV1D_ARM64_ASM: [&str; 20] = [
     "itx",
+    "lf_mask",
     "looprestoration_common",
     "msac",
     "refmvs",
@@ -905,7 +907,11 @@ pub fn extras(rt: &Path, cache_root: &Path) -> std::io::Result<Extras> {
     let opus = find_opus_in(Some(cache_root), opus_dir.as_deref()).filter(|_| opus_src.is_file());
     let vpx = find_vpx(cache_root).filter(|_| has_vpx_glue(rt));
     let dav1d = find_dav1d(cache_root).filter(|_| has_dav1d_glue(rt));
-    let dav1d_asm = dav1d_x86_asm_for(dav1d.as_ref(), None)?;
+    let dav1d_asm = if dav1d.is_some() {
+        native_dav1d_asm()?
+    } else {
+        None
+    };
     Ok(Extras {
         vk,
         window: sdl3.as_ref().map(|_| window),
@@ -928,6 +934,23 @@ pub fn extras(rt: &Path, cache_root: &Path) -> std::io::Result<Extras> {
         rmlui: None,
         dav1d,
     })
+}
+
+/// Selects dav1d assembly for a native build unless `RELIFT_DAV1D_ASM=off`.
+///
+/// # Errors
+/// An x86-64 build is missing a supported NASM.
+pub fn native_dav1d_asm() -> std::io::Result<Option<Dav1dAsm>> {
+    if dav1d_asm_disabled() {
+        return Ok(None);
+    }
+    if cfg!(all(target_arch = "aarch64", target_os = "linux")) {
+        return Ok(Some(aarch64_dav1d_asm()));
+    }
+    match dav1d_nasm_format(None) {
+        Some(format) => x86_dav1d_asm(format),
+        None => Ok(None),
+    }
 }
 
 fn dav1d_x86_asm_for(
@@ -966,7 +989,9 @@ pub fn android_extras(
         vk = vk_sources(rt)?;
     }
     let dav1d = deps.dav1d.clone().filter(|_| has_dav1d_glue(rt));
-    let dav1d_asm = if target.abi == "arm64-v8a" {
+    let dav1d_asm = if dav1d_asm_disabled() {
+        None
+    } else if target.abi == "arm64-v8a" {
         dav1d.as_ref().map(|_| aarch64_dav1d_asm())
     } else {
         dav1d_x86_asm_for(dav1d.as_ref(), Some(crate::cross::Target::Android(target)))?

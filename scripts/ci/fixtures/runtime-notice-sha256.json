@@ -226,7 +226,7 @@
       "runtime/guests/orbis/LICENSE-pad-effects": "d0b3510a15f284da0fb4106c5f39bba2fb126d57b5890932303ce35b9670b1e1"
     },
     "dav1d": {
-      "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
+      "runtime/host/dav1d/NOTICE": "84947bc110dd907a11a1bcc9f0e379010f2c8374c26d71c6afda2b9fc1753e3c"
     },
     "AppImage type 2 runtime": {
       "relift/licenses/type2-runtime-LICENSE": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1"
