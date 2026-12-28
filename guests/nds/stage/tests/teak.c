@@ -34,6 +34,36 @@ static ndst *boot(void)
 
 #define DSP 0x04004300u
 
+#if defined(TITLE_unused)
+TEST(teak_unused_bad_resource_boots)
+{
+    ndst *t = boot();
+    CHECK(t && t->m->teak_images);
+    w9(t, 0x04004004, 4, 0x10006);
+    ndst_both(t, 1024);
+    CHECK_EQ(r9(t, DSP + 8, 2), 1);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+#elif defined(TITLE_selected)
+TEST(teak_selected_bad_resource_stops)
+{
+    ndst *t = boot();
+    CHECK(t);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, DSP + 8, 2, 0x5003);
+    w9(t, DSP + 4, 2, 0);
+    w9(t, DSP, 2, 0x80c0);
+    ndst_both(t, 1024);
+    CHECK_EQ(r9(t, DSP + 12, 2) & 258, 256);
+    CHECK(!rl_nds_stop_reason(t->m));
+    w9(t, DSP + 8, 2, 0);
+    (void)r9(t, DSP + 12, 2);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "teak.image.no-entry: teak.fetch.extension"));
+    CHECK(!t->m->dd.dsp.image);
+}
+#else
 static void upload(ndst *t)
 {
     CHECK(t->m->teak_images && t->m->teak_images->image);
@@ -147,3 +177,4 @@ TEST(teak_pending_mail_survives_core_reset)
     CHECK_EQ(r9(t, DSP + 36, 2), 0x4abc);
     CHECK(!rl_nds_stop_reason(t->m));
 }
+#endif

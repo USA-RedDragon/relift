@@ -33,6 +33,7 @@ typedef struct rl_teak_upload {
     const rl_teak_image *image;
     const rl_teak_word *code;
     size_t count;
+    const char *stop;
 } rl_teak_upload;
 
 struct rl_teak_cpu {

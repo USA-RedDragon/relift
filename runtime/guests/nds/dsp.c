@@ -111,7 +111,7 @@ static bool bind_image(rl_nds *m)
 {
     port *p = &m->dd.dsp;
     const rl_teak_upload *best = NULL;
-    for (const rl_teak_upload *u = m->teak_images; u && u->image; ++u) {
+    for (const rl_teak_upload *u = m->teak_images; u && u->code; ++u) {
         if (!matches(m, u)) continue;
         if (best) {
             nds_stop(m, "teak.image.ambiguous");
@@ -121,6 +121,10 @@ static bool bind_image(rl_nds *m)
     }
     if (!best) {
         nds_stop(m, "DSi DSP: no ahead-of-time Teak image for reset release");
+        return false;
+    }
+    if (best->stop) {
+        nds_stop(m, best->stop);
         return false;
     }
     p->image = best->image;

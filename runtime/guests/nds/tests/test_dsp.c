@@ -186,7 +186,7 @@ TEST(dsi_dsp_binds_only_the_current_upload)
 {
     static const rl_teak_image images[2] = {0};
     static const rl_teak_word words[] = {{0, 0}, {1, 0}};
-    static const rl_teak_upload choices[] = {{images, words, 1}, {images + 1, words, 2}, {0}};
+    static const rl_teak_upload choices[] = {{images, words, 1, NULL}, {images + 1, words, 2, NULL}, {0}};
     ndst *t = ports();
     t->m->teak_images = choices;
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);

@@ -59,15 +59,36 @@ fn emit(dir: &Path, resources: &[&[u8]]) -> Result<Vec<PathBuf>, BoxError> {
     let mut entries = String::new();
     for (k, words) in images.iter().enumerate() {
         let symbol = format!("rl_nds_teak_{k}");
-        let image = relift_cpu_teak_frontend::prepare(&symbol, words, &[0])?;
-        let opts = relift_emit::Options {
-            unit_symbol: format!("{symbol}_unit"),
-            ..Default::default()
-        };
-        let out = relift_emit::emit_blocks(&relift_cpu_teak_frontend::Teak, &image.blocks, &opts);
-        if out.undefined != 0 {
-            return Err("teak.image.undefined".into());
+        writeln!(index, "static const rl_teak_word {symbol}_code[] = {{")?;
+        for (address, word) in words {
+            writeln!(index, "    {{{address}, {word}}},")?;
         }
+        writeln!(index, "}};")?;
+        let prepared = relift_cpu_teak_frontend::prepare(&symbol, words, &[0]).and_then(|image| {
+            let opts = relift_emit::Options {
+                unit_symbol: format!("{symbol}_unit"),
+                ..Default::default()
+            };
+            let out =
+                relift_emit::emit_blocks(&relift_cpu_teak_frontend::Teak, &image.blocks, &opts);
+            if out.undefined != 0 {
+                return Err("teak.image.undefined".into());
+            }
+            Ok((image, out))
+        });
+        let (image, out) = match prepared {
+            Ok(pair) => pair,
+            Err(reason) => {
+                let diagnostic = format!("DSi DSP TLF {k}: {reason}");
+                eprintln!("{diagnostic}; upload will stop");
+                writeln!(
+                    entries,
+                    "    {{0, {symbol}_code, {}, {diagnostic:?}}},",
+                    words.len()
+                )?;
+                continue;
+            }
+        };
         let path = dir.join(format!("teak_{k}"));
         std::fs::create_dir_all(&path)?;
         relift_cache::write_if_changed(
@@ -85,14 +106,9 @@ fn emit(dir: &Path, resources: &[&[u8]]) -> Result<Vec<PathBuf>, BoxError> {
         relift_cache::write_if_changed(&dst, image.table.as_bytes())?;
         files.push(dst);
         writeln!(index, "extern const rl_teak_image {symbol};")?;
-        writeln!(index, "static const rl_teak_word {symbol}_code[] = {{")?;
-        for (address, word) in words {
-            writeln!(index, "    {{{address}, {word}}},")?;
-        }
-        writeln!(index, "}};")?;
         writeln!(
             entries,
-            "    {{&{symbol}, {symbol}_code, {}}},",
+            "    {{&{symbol}, {symbol}_code, {}, 0}},",
             words.len()
         )?;
     }
@@ -100,7 +116,7 @@ fn emit(dir: &Path, resources: &[&[u8]]) -> Result<Vec<PathBuf>, BoxError> {
         let dst = dir.join("teak_images.c");
         writeln!(
             index,
-            "const rl_teak_upload rl_nds_teak_images[] = {{\n{entries}    {{0,0,0}}\n}};"
+            "const rl_teak_upload rl_nds_teak_images[] = {{\n{entries}    {{0,0,0,0}}\n}};"
         )?;
         relift_cache::write_if_changed(&dst, index.as_bytes())?;
         files.push(dst);
@@ -114,6 +130,12 @@ mod tests {
 
     #[test]
     fn compile_an_embedded_mailbox_program_once_for_reset() {
+        for case in ["unused", "selected", "mixed"] {
+            build_title(case);
+        }
+    }
+
+    fn build_title(case: &str) {
         let mut bytes = b"TLF0\0\x01\0\0\0\0\x10\0\0\0\0\0\x14\0\0\0".to_vec();
         for word in [
             0x0480u16, 0x6dc2, 0x7dc0, 0x0503, 0x7dcc, 0x0400, 0x7d07, 0x57f0,
@@ -125,18 +147,20 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut truncated = bytes[..20].to_vec();
         truncated[10] = 2;
+        let mut bad = truncated.clone();
+        bad.extend_from_slice(&0x80c0u16.to_le_bytes());
         let mut spec = relift_nds_formats::synth::Spec {
             dsi: Some(relift_nds_formats::synth::DsiSpec {
                 mbk9: 0,
                 ..Default::default()
             }),
-            files: vec![
-                ("short.tlf".into(), truncated),
-                ("a.tlf".into(), bytes.clone()),
-                ("b.tlf".into(), bytes),
-            ],
+            files: vec![("short.tlf".into(), truncated), ("bad.tlf".into(), bad)],
             ..Default::default()
         };
+        if case == "mixed" {
+            spec.files.push(("a.tlf".into(), bytes.clone()));
+            spec.files.push(("b.tlf".into(), bytes));
+        }
         spec.arm9.entry = spec.arm9.ram;
         spec.arm7.entry = spec.arm7.ram;
         let p = crate::Project {
@@ -150,22 +174,30 @@ mod tests {
         let parsed = relift_nds_formats::Rom::parse(&p.rom).unwrap();
         let files = Program {
             host: relift_nds::program::Host::MAIN,
-            title: "teak",
+            title: case,
             units: &[],
             wasi: false,
             bundled: false,
         }
         .write(&dir, &parsed, &p)
         .unwrap();
-        assert!(files.iter().any(|p| p.ends_with("teak_0/table.c")));
+        let manifest = std::fs::read_to_string(dir.join("teak_images.c")).unwrap();
+        assert!(manifest.contains("teak.image.no-entry: teak.fetch.extension"));
+        assert_eq!(
+            files.iter().any(|p| p.ends_with("teak_0/table.c")),
+            case == "mixed"
+        );
         assert!(!dir.join("teak_1").exists());
-        let table = std::fs::read_to_string(dir.join("teak_0/table.c")).unwrap();
-        assert!(table.contains("rl_nds_teak_0_pc_7"));
+        if case == "mixed" {
+            let table = std::fs::read_to_string(dir.join("teak_0/table.c")).unwrap();
+            assert!(table.contains("rl_nds_teak_0_pc_7"));
+        }
         assert!(!files.iter().any(|path| path.ends_with("unit.c")));
         #[cfg(target_os = "linux")]
         let status = relift_proc::command("bash")
             .arg("tests/teak.sh")
             .arg(&root)
+            .arg(case)
             .args(files.iter().map(|p| p.strip_prefix(&root).unwrap()))
             .status()
             .unwrap();
