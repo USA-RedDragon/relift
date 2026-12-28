@@ -184,6 +184,26 @@ fn check_socket_calls(xlen: u8) {
     );
 }
 
+#[test]
+fn rv32_uses_shared_process_ids() {
+    check_process_ids(32);
+}
+
+#[test]
+fn rv64_uses_shared_process_ids() {
+    check_process_ids(64);
+}
+
+fn check_process_ids(xlen: u8) {
+    check_source(
+        xlen,
+        "process-ids",
+        ("c", include_str!("process_ids.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_numa_policy(xlen: u8) {
     check_source(
         xlen,
@@ -278,7 +298,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
     assert!(out.status.success(), "{out:?}");
     if !matches!(
         name,
-        "seccomp" | "basic-fd" | "numa-policy" | "socket-calls"
+        "seccomp" | "basic-fd" | "numa-policy" | "socket-calls" | "process-ids"
     ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)

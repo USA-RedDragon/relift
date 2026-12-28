@@ -34,6 +34,9 @@ runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5434 543
 runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	258 259 260 261 301 450
 runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	305 313
 runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	326 327 328 329 330 331 332 333 335 337 338 339 340 341 342 344
+runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	24 47 49 50 64 132 147 165 170 207 234
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	94 148 150 172 173 174 175 176 177 178
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	94 148 150 172 173 174 175 176 177 178
 runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	294 295 451 468 469
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	0 1 2 3 17 19 20 21 22 23 24 25 29 30 31 33
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	34 35 36 45 49 50 52 54 55 56 57 59 61 63 64 65
