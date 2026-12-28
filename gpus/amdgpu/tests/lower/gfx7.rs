@@ -47,6 +47,35 @@ fn gfx7_nops_preserve_lanes_and_consume_their_own_words() {
     }
 }
 
+/// Sea Islands 12-43, SOPP 12. With no pending operations all thresholds
+/// pass. A lone VM read feeding the export must wait for VM_CNT zero.
+#[test]
+fn gfx7_waitcnt() {
+    for lgkm in 0..32 {
+        for exp in 0..8 {
+            let wait = 0xbf8c0000 | (lgkm << 8) | (exp << 4);
+            let mut fetch = [
+                0xbe862104, 0xf80008cf, 0x04030201, 0xbf810000, 0xe00c2000, 0x80000100, wait,
+                0xbe802006,
+            ];
+            let mut sample = [
+                0x7e0002f0, 0x7e0202f0, 0xf09c0f00, 0x00400400, wait, 0xf800180f, 0x07060504,
+                0xbf810000,
+            ];
+            for vm in 0..16 {
+                let mut idle = PS.to_vec();
+                idle.insert(0, wait | vm);
+                assert_eq!(lower(&idle, true), lower(PS, true));
+                sample[4] = wait | vm;
+                fetch[6] = wait | vm;
+                assert_eq!(lower(&sample, true).is_ok(), vm == 0);
+                assert_eq!(relift_gpu_amdgpu::gfx7::has_sample(&sample), vm == 0);
+                assert_eq!(lower(&fetch, false).is_ok(), vm == 0);
+            }
+        }
+    }
+}
+
 /// VS swaps PC into s[6:7], fetches one XYZW at index v0 and returns.
 #[test]
 fn gfx7_fetch_subroutine() {

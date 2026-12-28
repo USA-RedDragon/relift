@@ -44,10 +44,16 @@ pub fn has_fetch(code: &[u32]) -> bool {
     code.first() == Some(&0xbe862104)
 }
 
+/// Sea Islands 12-43. VM_CNT is bits 3:0. A single outstanding
+/// read needs threshold zero before use; no EXP or LGKM is pending.
+fn wait_vm(word: u32) -> bool {
+    word & 0xffff000f == 0xbf8c0000
+}
+
 /// One 256-bit T# at s[0:7] and one S# at s[8:11] for a terminal
 /// IMAGE_SAMPLE_LZ followed by S_WAITCNT 0, MRT0 and S_ENDPGM.
 pub fn has_sample(code: &[u32]) -> bool {
-    matches!(code, [.., 0xf09c0f00, _, 0xbf8c0000, 0xf800180f, _, _])
+    matches!(code, [.., 0xf09c0f00, _, wait, 0xf800180f, _, _] if wait_vm(*wait))
 }
 
 /// Bound discovery at an instruction boundary, not an ignored operand word.
@@ -135,11 +141,11 @@ fn sample(
 /// export. Vertex v0 is the unadjusted vertex index for auto-index draws.
 pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     let (code, fetch_dst) = if has_fetch(code) {
-        let [_, main @ .., 0xe00c2000, operands, 0xbf8c0000, 0xbe802006] = code else {
+        let [_, main @ .., 0xe00c2000, operands, wait, 0xbe802006] = code else {
             return Err("gfx7: expected XYZW fetch, wait and s_setpc_b64 s[6:7]".into());
         };
         let dst = (operands >> 8) as u8;
-        if pixel || operands & 0xffff00ff != 0x80000000 || dst > 252 {
+        if pixel || !wait_vm(*wait) || operands & 0xffff00ff != 0x80000000 || dst > 252 {
             return Err("gfx7: unsupported indexed fetch operands".into());
         }
         (main, Some(usize::from(dst)))
@@ -186,6 +192,9 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     }
     let mut words = body.iter();
     while let Some(&word) = words.next() {
+        if word >> 16 == 0xbf8c {
+            continue;
+        }
         match nop_words(word) {
             1 => continue,
             2 => {
@@ -196,8 +205,8 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         }
         if word == 0xf09c0f00 && pixel && words.len() == 2 {
             let operands = words.next().ok_or("gfx7: missing MIMG operands")?;
-            if words.next() != Some(&0xbf8c0000) {
-                return Err("gfx7: expected full wait after sample".into());
+            if !words.next().is_some_and(|&w| wait_vm(w)) {
+                return Err("gfx7: expected vmcnt(0) after sample".into());
             }
             sample(&mut m, &mut entry, &mut v, *operands)?;
             continue;
