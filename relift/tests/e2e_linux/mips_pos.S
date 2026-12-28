@@ -3,6 +3,7 @@
 #if ABI_BITS == 64
 #define PTR dla
 #define ADD daddiu
+.equ SYS_read, 5000
 .equ SYS_open, 5002
 .equ SYS_close, 5003
 .equ SYS_pread64, 5016
@@ -21,6 +22,7 @@
 #elif ABI_BITS == 32
 #define PTR la
 #define ADD daddiu
+.equ SYS_read, 6000
 .equ SYS_open, 6002
 .equ SYS_close, 6003
 .equ SYS_pread64, 6016
@@ -40,6 +42,7 @@
 #define PTR la
 #define ADD addiu
 #define WRITE_NR 4004
+.equ SYS_read, 4003
 .equ SYS_open, 4005
 .equ SYS_close, 4006
 .equ SYS_pread64, 4200
@@ -124,9 +127,24 @@ _start:
     call \nr
     check $2, 1
 .endm
+    addiu $9, $zero, 87
+    sb $9, 80($sp)
     vec SYS_pwritev, 80
     vec SYS_preadv, 82
     lbu $8, 82($sp)
+    check $8, 87
+    move $4, $16
+    ADD $5, $sp, 112
+    addiu $6, $zero, 5
+    call SYS_read
+    check $2, 4
+    lbu $8, 112($sp)
+    check $8, 0
+    lbu $8, 113($sp)
+    check $8, 0
+    lbu $8, 114($sp)
+    check $8, 87
+    lbu $8, 115($sp)
     check $8, 86
     move $4, $16
     call SYS_dup

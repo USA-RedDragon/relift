@@ -69,6 +69,16 @@ ready:
     PTR $7, timeout
     addiu $2, $zero, FUTEX
     syscall
+    beq $7, $zero, woke
+    addiu $8, $zero, 11
+    bne $2, $8, fail
+    nop
+    j cleared
+    nop
+woke:
+    bne $2, $zero, fail
+    nop
+cleared:
     lw $8, 4($16)
     bne $8, $zero, fail
     lw $8, 8($16)
