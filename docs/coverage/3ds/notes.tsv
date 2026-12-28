@@ -25,6 +25,16 @@ svc	partial	0x65	bounded enumeration of the current application process only; no
 svc	partial	0x49	paired in-process guest session handles, one synchronous request in flight
 svc	partial	0x32 0x4F	guest IPC supports queued sessions, handle/PID and static translation, private single-page fragments and full pages with optional partial edges from a live mapped backing; unbacked whole pages, stale writeback ranges, cross-backing buffers, unmatched replies and PXI stop
 svc	partial	0x70	R/RW private heap protection and single-threaded non-executable heap alias map/unmap through a real current-process handle; other cases stop
+ipc	partial	gsp::Gpu:0x0008	success-only; not the documented linear range and process check or flush semantics (3dbrew GSPGPU:FlushDataCache)
+ipc	partial	gsp::Gpu:0x0009	success-only; not the documented GSP heap or VRAM range and process check or invalidate semantics (3dbrew GSPGPU:InvalidateDataCache)
+ipc	partial	gsp::Gpu:0x0010	success-only; does not apply FCRAM transaction tidemark or access controls (3dbrew GSPGPU:SetAxiConfigQoSMode)
+ipc	partial	gsp::Gpu:0x0011	success-only; does not select logging mode or reset state (3dbrew GSPGPU:SetPerfLogMode)
+ipc	partial	gsp::Gpu:0x0012	returns the reply shape with all-zero words; engine delta and cumulative nanosecond counters are not tracked (3dbrew GSPGPU:GetPerfLog)
+ipc	partial	gsp::Gpu:0x0019	success-only; relay flag bit zero, VRAM capture, and framebuffer DMA are not implemented (3dbrew GSP_Services and GSPGPU:SaveVramSysArea)
+ipc	partial	gsp::Gpu:0x001A	success-only; relay flag bit zero, VRAM/framebuffer register restoration, and repeat restore are not implemented (3dbrew GSP_Services and GSPGPU:RestoreVramSysArea)
+ipc	partial	gsp::Gpu:0x001B	success-only; no GPU core state is reset (3dbrew GSPGPU:ResetGpuCore)
+ipc	partial	gsp::Gpu:0x001C	success-only; no stored force-off field or later 3D LED effect (3dbrew GSPGPU:SetLedForceOff)
+ipc	partial	gsp::Gpu:0x001E	success-only; does not check the two priority bounds or affect session and queue priorities (3dbrew GSPGPU:SetInternalPriorities)
 ipc	partial	y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008	all documented selectors round-trip after a write; defaults and undocumented selectors stop by name, and no conversion output is implemented
 ipc	partial	y2r:u:0x001F	raw coefficient reads work after a write; the zero bank before the first write follows Azahar only and is not console-verified
 ipc	partial	y2r:u:0x0020	selects presets 0–3; invalid byte results follow Azahar only, and nonzero upper bits stop because the hardware enum width is unverified
