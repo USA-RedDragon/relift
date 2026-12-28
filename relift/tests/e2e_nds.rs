@@ -465,6 +465,18 @@ static unsigned spi(unsigned device, unsigned hold, unsigned value)
         ;
     return R8(0x040001C2);
 }
+
+static void codec_write(unsigned reg, unsigned value)
+{
+    spi(2, 1, reg << 1);
+    spi(2, 0, value);
+}
+
+static unsigned codec_read(unsigned reg)
+{
+    spi(2, 1, (reg << 1) | 1);
+    return spi(2, 0, 0);
+}
 #endif
 
 __attribute__((section(".text.start"), noreturn)) void _start(void)
@@ -490,6 +502,15 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     spi(2, 1, 0x7F);
     unsigned written = spi(2, 0, 0);
     *(volatile unsigned *)0x02100014 = (mic_amp << 16) | (reset << 8) | written;
+    R16(0x04004700) = 0x8008;
+    codec_write(0x3C, 25);
+    codec_write(0x3F, 0xD4);
+    codec_write(0x4B, 16);
+    codec_write(0x47, 0x82);
+    unsigned start = codec_read(0x47), done = start;
+    for (unsigned i = 0; i < 256 && (done & 0x80); ++i)
+        done = codec_read(0x47);
+    *(volatile unsigned *)0x02100018 = (start << 8) | done;
 #endif
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0x00;
@@ -890,7 +911,7 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
     }
     let root = tiny::scratch("e2e-nds-dsi");
     let arm7_codec = format!("#define CODEC_PROBE\n{DSI_ARM7_C}");
-    let addresses = [DSI_PEEKS.as_slice(), &[0x0210_0014]].concat();
+    let addresses = [DSI_PEEKS.as_slice(), &[0x0210_0014, 0x0210_0018]].concat();
     let (project, cache) = dsi_project_sources(&root, 2, DSI_ARM9_C, &arm7_codec, &addresses, true);
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -917,7 +938,8 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
         assert!(out.status.success(), "{console}: {stdout}{err}");
         assert!(err.contains("unfound 0"), "{console}: {err}");
         assert!(
-            stdout.contains("peek 0x02100014 = 0x00ff1494"),
+            stdout.contains("peek 0x02100014 = 0x00ff1494")
+                && stdout.contains("peek 0x02100018 = 0x00008202"),
             "{console}: {stdout}{err}"
         );
         (peeks(&stdout), format!("{stdout}{err}"))

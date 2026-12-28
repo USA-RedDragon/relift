@@ -313,7 +313,7 @@ static int16_t host_sample(const nds_sound *s, int32_t level)
 /** @brief GBATEK SNDEXCNT and GPIO Data Out: mix NITRO and BTDMP0 before the output gate.
  * coverage: nds/dsi sound.dsp.mix
  */
-static void output(rl_nds *m)
+static void output(rl_nds *m, uint64_t now)
 {
     nds_sound *s = &m->snd;
     mix x;
@@ -330,6 +330,7 @@ static void output(rl_nds *m)
         if (gain > 8) gain = 8;
         l = (int16_t)((l * gain + pair[0] * (8 - gain)) / 8);
         r = (int16_t)((r * gain + pair[1] * (8 - gain)) / 8);
+        nds_tsc_beep_mix(m, now, &l, &r);
         if (!(ext & 0x8000) || !(m->dd.gpio.in & 0x80)) l = r = 0;
     }
     s->made++;
@@ -426,7 +427,7 @@ void nds_snd_run(rl_nds *m, uint64_t to)
             s->dsp_next += s->dsp_period;
         }
         if (s->out_next == e) {
-            output(m);
+            output(m, e);
             s->out_next += RL_NDS_AUDIO_TICKS;
         }
     }

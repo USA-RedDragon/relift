@@ -381,6 +381,103 @@ static void tsc_write1(ndst *t, uint8_t page, uint8_t i, uint8_t value)
     tsc(t, false, value);
 }
 
+TEST(tsc_codec_beep_busy_uses_the_full_sample_count)
+{
+    static const struct {
+        uint32_t length;
+        unsigned samples;
+        bool busy;
+    } cases[] = {{0x000100, 128, true}, {0x000100, 260, false}, {0x010100, 260, true}};
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    w7(t, SNDEXCNT, 2, 0x8008);
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint32_t count = cases[i].length;
+        tsc_write1(t, 0, 1, 1);
+        tsc_write1(t, 0, 0x3C, 25);
+        tsc_write1(t, 0, 0x3F, 0xD4);
+        tsc_write1(t, 0, 0x40, 0);
+        tsc_write1(t, 0, 0x49, (uint8_t)(count >> 16));
+        tsc_write1(t, 0, 0x4A, (uint8_t)(count >> 8));
+        tsc_write1(t, 0, 0x4B, (uint8_t)count);
+        tsc_write1(t, 0, 0x47, 0x83);
+        CHECK_EQ(tsc_read1(t, 0, 0x47), 0x83);
+        advance(t, (uint64_t)cases[i].samples * RL_NDS_AUDIO_TICKS);
+        CHECK_EQ(tsc_read1(t, 0, 0x47), cases[i].busy ? 0x83 : 0x03);
+    }
+    tsc_write1(t, 0, 1, 1);
+    CHECK_EQ(tsc_read1(t, 0, 0x47), 0);
+    CHECK_EQ(tsc_read1(t, 0, 0x4B), 0xEE);
+}
+
+TEST(tsc_codec_beep_renders_signed_stereo_at_independent_levels)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    w7(t, SNDEXCNT, 2, 0x8008);
+    tsc_write1(t, 0, 0x3C, 25);
+    tsc_write1(t, 0, 0x3F, 0xD4);
+    tsc_write1(t, 0, 0x40, 0);
+    tsc_write1(t, 0, 0x48, 8);
+    tsc_write1(t, 0, 0x4B, 16);
+    for (unsigned i = 0; i < 4; ++i)
+        tsc_write1(t, 0, (uint8_t)(0x4C + i), i & 1 ? 0x82 : 0x5A);
+    int16_t pcm[64];
+    while (rl_nds_audio_take(t->m, pcm, 32) == 32) {}
+    tsc_write1(t, 0, 0x47, 0x82);
+    advance(t, 20 * RL_NDS_AUDIO_TICKS);
+    (void)tsc_read1(t, 0, 0x47);
+    unsigned n = rl_nds_audio_take(t->m, pcm, 32);
+    CHECK(n >= 20);
+    int16_t peak_l = 0, peak_r = 0, low_l = 0;
+    for (unsigned k = 0; k < n; ++k) {
+        if (pcm[2 * k] > peak_l) peak_l = pcm[2 * k];
+        if (pcm[2 * k + 1] > peak_r) peak_r = pcm[2 * k + 1];
+        if (pcm[2 * k] < low_l) low_l = pcm[2 * k];
+    }
+    CHECK(peak_l > 1000 && low_l < -1000);
+    CHECK(peak_r > 0 && peak_r * 19 < peak_l * 10 && peak_r * 21 > peak_l * 10);
+    CHECK_EQ(pcm[2 * (n - 1)], 0);
+    CHECK_EQ(pcm[2 * (n - 1) + 1], 0);
+}
+
+TEST(tsc_codec_beep_mixes_with_dsp_stereo)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    w9(t, 0x04004004, 4, 0x10006);
+    w7(t, SNDEXCNT, 2, 0x8000);
+    tsc_write1(t, 0, 0x3C, 25);
+    tsc_write1(t, 0, 0x3F, 0xD4);
+    tsc_write1(t, 0, 0x48, 14);
+    tsc_write1(t, 0, 0x4B, 16);
+    for (unsigned i = 0; i < 4; ++i)
+        tsc_write1(t, 0, (uint8_t)(0x4C + i), i & 1 ? 0x82 : 0x5A);
+    tsc_write1(t, 0, 0x47, 0x8E);
+    int16_t pcm[32];
+    while (rl_nds_audio_take(t->m, pcm, 16) == 16) {}
+    rl_teak_btdmp *tx = &t->m->dd.dsp.cpu.btdmp[0];
+    CHECK(rl_teak_btdmp_write(tx, 0x22, 0x1004));
+    CHECK(rl_teak_btdmp_write(tx, 0x3E, 0x8000));
+    for (unsigned i = 0; i < 8; ++i) {
+        CHECK(rl_teak_btdmp_write(tx, 0x46, 0x0800));
+        CHECK(rl_teak_btdmp_write(tx, 0x46, 0xF000));
+    }
+    static const rl_teak_image image = {0};
+    t->m->dd.dsp.image = &image;
+    nds_snd_run(t->m, t->m->snd.at + 6 * RL_NDS_AUDIO_TICKS);
+    t->m->dd.dsp.image = NULL;
+    CHECK_EQ(rl_nds_audio_take(t->m, pcm, 16), 6);
+    CHECK_EQ(tx->count, 4);
+    bool together = false;
+    for (unsigned i = 0; i < 6; ++i) {
+        CHECK_EQ(pcm[2 * i] - pcm[2 * i + 1], 0x1800);
+        together |= pcm[2 * i] > 0x1000;
+    }
+    CHECK(together);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
 TEST(tsc_codec_register_access)
 {
     static const struct {

@@ -6,6 +6,7 @@ runtime/guests/nds/sdmmc.c	coverage	nds/dsi	sdmmc.reg.cmd sdmmc.reg.response
 runtime/guests/nds/sdmmc.c	coverage	nds/registers	arm7:0x04004800 arm7:0x0400480C
 runtime/guests/nds/run/cpu.c	coverage	nds/dsi	sdmmc.bootloader
 runtime/guests/nds/io.c	coverage	nds/dsi	gpio.ds sound.sndex.ds
+runtime/guests/nds/tsc_dsi.c	coverage	nds/dsi	tsc.beep
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	addiu bne daddiu dsll dsll32 dsrl32 ld lui lw sll syscall
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	add addi addu sub subu dadd daddi daddu dsub dsubu
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	and andi or ori xor xori nor slt sltu slti sltiu

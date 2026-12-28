@@ -276,7 +276,7 @@ void nds_spi_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
         out = flash_byte(s, pos, in);
         break;
     default:
-        out = m->dsi.on && m->dd.tsc.dsi ? nds_tsc_byte(m, pos, in) : touch_byte(s, in);
+        out = m->dsi.on && m->dd.tsc.dsi ? nds_tsc_byte(m, pos, in, now) : touch_byte(s, in);
         break;
     }
     bool hold = (s->cnt & CNT_HOLD) != 0;

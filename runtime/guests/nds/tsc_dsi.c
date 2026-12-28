@@ -112,14 +112,29 @@ static void adc_set_gain(nds_tsc *t)
     t->adc_gain = pow(10.0, (5 * coarse - (int)fine) / 200.0);
 }
 
-int16_t nds_tsc_adc_gain(const rl_nds *m, int16_t sample)
+static int16_t sample_clip(double value)
 {
-    double value = sample * m->dd.tsc.adc_gain;
     if (value >= 32767.0)
         return INT16_MAX;
     if (value <= -32768.0)
         return INT16_MIN;
     return (int16_t)(value + (value < 0 ? -0.5 : 0.5));
+}
+
+int16_t nds_tsc_adc_gain(const rl_nds *m, int16_t sample) { return sample_clip(sample * m->dd.tsc.adc_gain); }
+
+void nds_tsc_beep_mix(const rl_nds *m, uint64_t now, int16_t *left, int16_t *right)
+{
+    const nds_tsc *t = &m->dd.tsc;
+    if (now < t->beep_at || now >= t->beep_until)
+        return;
+    uint64_t sample = (now - t->beep_at) / t->beep_period;
+    double level = sin((double)sample * t->beep_phase) * 32768.0;
+    uint8_t dac = t->regs[0][0x3F];
+    if (dac & 0x80)
+        *left = sample_clip(*left + level * t->beep_gain[0]);
+    if (dac & 0x40)
+        *right = sample_clip(*right + level * t->beep_gain[1]);
 }
 
 static uint8_t touch_read(rl_nds *m, uint8_t i)
@@ -187,7 +202,31 @@ static bool read_only(uint8_t page, uint8_t i)
     return page == PAGE_BUFFER;
 }
 
-static void reg_write(rl_nds *m, uint8_t i, uint8_t in)
+static void beep_start(rl_nds *m, uint64_t now)
+{
+    nds_tsc *t = &m->dd.tsc;
+    uint8_t *r = t->regs[0];
+    uint32_t count = (uint32_t)r[0x49] << 16 | (uint32_t)r[0x4A] << 8 | r[0x4B];
+    uint16_t sndex = m->dd.mic.sndex;
+    if (!(r[0x47] & 0x80) || (r[0x3C] & 0x1F) != 25 || !(r[0x3F] & 0xC0) || !(sndex & 0x8000) || !count) {
+        t->beep_until = 0;
+        r[0x47] &= 0x7F;
+        return;
+    }
+    t->beep_at = now;
+    t->beep_period = sndex & 0x2000 ? 1408 : RL_NDS_AUDIO_TICKS;
+    t->beep_until = now + (uint64_t)count * t->beep_period;
+    unsigned sine = (unsigned)r[0x4C] << 8 | r[0x4D];
+    unsigned cosine = (unsigned)r[0x4E] << 8 | r[0x4F];
+    t->beep_phase = atan2((int)(sine ^ 0x8000) - 0x8000, (int)(cosine ^ 0x8000) - 0x8000);
+    int left = r[0x47] & 0x3F, right = r[0x48] & 0x3F;
+    if ((r[0x48] >> 6) == 1) left = right;
+    if ((r[0x48] >> 6) == 2) right = left;
+    t->beep_gain[0] = pow(10.0, (2 - left) / 20.0);
+    t->beep_gain[1] = pow(10.0, (2 - right) / 20.0);
+}
+
+static void reg_write(rl_nds *m, uint8_t i, uint8_t in, uint64_t now)
 {
     nds_tsc *t = &m->dd.tsc;
     if (i == 0) {
@@ -211,6 +250,8 @@ static void reg_write(rl_nds *m, uint8_t i, uint8_t in)
         *reg = (uint8_t)((*reg & ~mask) | (in & mask));
         if (t->page == 0 && (i == 0x52 || i == 0x53))
             adc_set_gain(t);
+        if (t->page == 0 && i == 0x47)
+            beep_start(m, now);
     }
 }
 
@@ -220,9 +261,15 @@ static void reg_write(rl_nds *m, uint8_t i, uint8_t in)
  * coverage: nds/dsi tsc.pagefc.buffer tsc.page4.adccoef tsc.page8.daccoef tsc.page20.instr tsc.touch.xy
  * coverage: nds/dsi tsc.touch.pen tsc.touch.pressure tsc.touch.temp tsc.touch.aux tsc.init tsc.mode.nds tsc.dac tsc.adc.mic
  */
-uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in)
+uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in, uint64_t now)
 {
     nds_tsc *t = &m->dd.tsc;
+    if (t->beep_until || (pos && !t->read && t->page == 0 && t->index == 0x47))
+        nds_snd_run(m, now);
+    if (t->beep_until && now >= t->beep_until) {
+        t->regs[0][0x47] &= 0x7F;
+        t->beep_until = 0;
+    }
     if (pos == 0) {
         t->read = in & 1;
         t->index = in >> 1;
@@ -233,7 +280,7 @@ uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in)
     if (t->read)
         out = reg_read(m, t->page, i);
     else
-        reg_write(m, i, in);
+        reg_write(m, i, in, now);
     return out;
 }
 
