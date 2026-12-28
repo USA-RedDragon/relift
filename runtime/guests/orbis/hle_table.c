@@ -89,17 +89,17 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x46edfa7e24ed2730ull, "scePthreadAttrGetstackaddr", h_scePthreadAttrGetstackaddr, NULL, RL_ORBIS_HLE_BOTH },
     { 0x47526f9fc6d2096full, "sceKernelDeleteSema", h_sceKernelDeleteSema, NULL, RL_ORBIS_HLE_BOTH },
     { 0x47d940f363ab68dbull, "sceAppContentInitialize", h_sceAppContentInitialize, "libSceAppContent", RL_ORBIS_HLE_PS5 },
-    { 0x49b537770a7cd254ull, "sceVideoOutGetFlipStatus", h_sceVideoOutGetFlipStatus, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0x49b537770a7cd254ull, "sceVideoOutGetFlipStatus", h_sceVideoOutGetFlipStatus, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
     { 0x4fbda1cfa7dfab4full, "scePthreadYield", h_scePthreadYield, NULL, RL_ORBIS_HLE_BOTH },
     { 0x509f99ed0fb8724dull, "sceNetCtlRegisterCallback", h_sceNetCtlRegisterCallback, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
     { 0x50ad939760d6527bull, "sceKernelClose", h_sceKernelClose, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5135f325b5a18531ull, "scePthreadAttrSetstacksize", h_scePthreadAttrSetstacksize, NULL, RL_ORBIS_HLE_BOTH },
     { 0x51b42861ac0eb1f6ull, "sceAvPlayerIsActive", h_sceAvPlayerIsActive, "libSceAvPlayer", RL_ORBIS_HLE_PS5 },
     { 0x5209492198c6b2c3ull, "sceAgcDriverSubmitDcb", h_sceAgcDriverSubmitDcb, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
-    { 0x529dfa3d393af3b1ull, "sceVideoOutOpen", h_sceVideoOutOpen, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0x529dfa3d393af3b1ull, "sceVideoOutOpen", h_sceVideoOutOpen, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
     { 0x52a0c68d7039c943ull, "munmap", h_munmap, NULL, RL_ORBIS_HLE_BOTH },
     { 0x536249b52a8d2992ull, "sceVideoOutGetEventId", h_sceVideoOutGetEventId, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
-    { 0x538e8dc0e889a72bull, "sceVideoOutSubmitFlip", h_sceVideoOutSubmitFlip, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0x538e8dc0e889a72bull, "sceVideoOutSubmitFlip", h_sceVideoOutSubmitFlip, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
     { 0x5400dcdcc350ddc3ull, "signal", h_signal, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x540cecc2f4ce0b32ull, "unlink", h_unlink, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5441aee1d8b18d48ull, "sceAgcDcbJumpGetSize", h_sceAgcDcbJumpGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
@@ -254,7 +254,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xb9e7a06babf7194cull, "sceRtcSetTick", h_sceRtcSetTick, "libSceRtc", RL_ORBIS_HLE_PS5 },
     { 0xba85292c6364ca09ull, "sceCommonDialogInitialize", h_sceCommonDialogInitialize, "libSceCommonDialog", RL_ORBIS_HLE_PS5 },
     { 0xba9a15af330715e1ull, "scePthreadMutexTrylock", h_scePthreadMutexTrylock, NULL, RL_ORBIS_HLE_BOTH },
-    { 0xbaab951f8fc3bbbfull, "sceVideoOutClose", h_sceVideoOutClose, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0xbaab951f8fc3bbbfull, "sceVideoOutClose", h_sceVideoOutClose, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
     { 0xbad3eb55dc62a3ffull, "sceVideoOutGetOutputStatus", h_sceVideoOutGetOutputStatus, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xbb64f60e20398512ull, "sceAgcDcbStallCommandBufferParser", h_sceAgcDcbStallCommandBufferParser, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xbcd7b5c387622c2bull, "__tls_get_addr", h___tls_get_addr, "libkernel", RL_ORBIS_HLE_BOTH },
@@ -269,6 +269,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xc28369bbee3944b9ull, "sceUserServiceGetAgeLevel", h_sceUserServiceGetAgeLevel, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xc2bdb774f2b259cdull, "sceAgcCbReleaseMem", h_sceAgcCbReleaseMem, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc2e0aba081a3b768ull, "open", h_open, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xc37058fad0048906ull, "sceVideoOutRegisterBuffers", h_sceVideoOutRegisterBuffers, "libSceVideoOut", RL_ORBIS_HLE_PS4 },
     { 0xc373dd6924d2c061ull, "sceAudioOutOutputs", h_sceAudioOutOutputs, "libSceAudioOut", RL_ORBIS_HLE_PS5 },
     { 0xc38fddd27eb485daull, "sceAgcDcbSetUcRegisterDirect", h_sceAgcDcbSetUcRegisterDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc397dc086faddf58ull, "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes", h_sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes, "libkernel", RL_ORBIS_HLE_PS5 },
@@ -366,4 +367,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 359;
+const size_t rl_orbis_hle_count = 360;

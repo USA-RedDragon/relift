@@ -65,6 +65,7 @@ sceVideoOutGetEventId
 sceVideoOutGetFlipStatus
 sceVideoOutGetOutputStatus
 sceVideoOutOpen
+sceVideoOutRegisterBuffers
 sceVideoOutRegisterBuffers2
 sceVideoOutSetBufferAttribute2
 sceVideoOutSetFlipMaster

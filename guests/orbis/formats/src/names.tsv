@@ -2708,7 +2708,7 @@ __softfloat_float_raise	freebsd
 __softfloat_float_rounding_mode	freebsd
 __sprintf_chk	freebsd
 __srget	freebsd
-__stack_chk_fail	freebsd
+__stack_chk_fail	freebsd,relift
 __stack_chk_guard	freebsd
 __stderrp	freebsd
 __stdinp	freebsd
@@ -4663,6 +4663,7 @@ scePthreadGetaffinity	relift
 scePthreadGetname	relift
 scePthreadGetprio	relift
 scePthreadGetspecific	relift
+scePthreadGetthreadid	relift
 scePthreadJoin	relift
 scePthreadKeyCreate	relift
 scePthreadKeyDelete	relift
@@ -4739,8 +4740,12 @@ sceVideoOutGetEventId	relift
 sceVideoOutGetFlipStatus	relift
 sceVideoOutGetOutputStatus	relift
 sceVideoOutOpen	relift
+sceVideoOutRegisterBuffers	relift
 sceVideoOutRegisterBuffers2	relift
 sceVideoOutSetBufferAttribute2	relift
+sceVideoOutSetFlipMaster	relift
+sceVideoOutSetFlipRate	relift
+sceVideoOutSubmitChangeBufferAttribute2	relift
 sceVideoOutSubmitFlip	relift
 sceVideoOutWaitVblank	relift
 sched_getaffinity	freebsd

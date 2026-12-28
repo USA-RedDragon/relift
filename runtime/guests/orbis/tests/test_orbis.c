@@ -210,6 +210,7 @@ static const char *const g_imports[] = {
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
+    "sceVideoOutRegisterBuffers",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSetFlipMaster", "sceVideoOutSetFlipRate", "sceVideoOutSubmitChangeBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
@@ -3164,6 +3165,14 @@ TEST(orbis_ps5_agc_stores_tessellation_configuration)
     g_data[0x714] = 0;
 }
 
+TEST(orbis_video_registration_uses_the_profile_specific_layout)
+{
+    const rl_orbis_hle *linear = rl_orbis_hle_find(table_nid("sceVideoOutRegisterBuffers"));
+    const rl_orbis_hle *tiled = rl_orbis_hle_find(table_nid("sceVideoOutRegisterBuffers2"));
+    CHECK(linear && linear->profiles == RL_ORBIS_HLE_PS4 && linear->library && !strcmp(linear->library, "libSceVideoOut"));
+    CHECK(tiled && tiled->profiles == RL_ORBIS_HLE_PS5 && tiled->library && !strcmp(tiled->library, "libSceVideoOut"));
+}
+
 TEST(orbis_ps5_video_open_can_close_and_reopen_primary_output)
 {
     rl_orbis_segment segs[2];
@@ -3187,7 +3196,7 @@ TEST(orbis_ps5_video_open_can_close_and_reopen_primary_output)
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-videoout") && strstr(out, "bus"));
     memset(g_data + 0x80, 0, sizeof bus);
     p.gfx10 = false;
-    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 37);
     p.gfx10 = true;
     imports[0].library = "libSceUnknown";
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));

@@ -1604,18 +1604,16 @@ static int run_program(void *arg)
     pthread_mutex_lock(&companion_lock);
     companion_inventory = run;
     pthread_mutex_unlock(&companion_lock);
-    if (p->gfx10) {
+    if (p->gfx10)
         rl_orbis_wave_start(p);
-        rl_orbis_videoout_title(p->name);
-    }
+    rl_orbis_videoout_title(p->name);
     int r = start(run);
     if (p->missing_data_count) {
         __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
         while (__atomic_load_n(&g_data_fault_readers, __ATOMIC_SEQ_CST))
             rl_host_yield();
     }
-    if (p->gfx10)
-        rl_orbis_videoout_reset();
+    rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     rl_orbis_wave_end();
     g_agc = NULL;
@@ -1652,7 +1650,7 @@ static int run_program(void *arg)
 int rl_orbis_run(const rl_orbis_program *p)
 {
     companion_run run = { .program = p };
-    return p->gfx10 ? rl_window_main(run_program, &run) : run_program(&run);
+    return rl_window_main(run_program, &run);
 }
 
 int rl_orbis_run_with_companions(const rl_orbis_program *p, const rl_orbis_companion *companions, size_t count)
@@ -1660,5 +1658,5 @@ int rl_orbis_run_with_companions(const rl_orbis_program *p, const rl_orbis_compa
     if (count && !companions)
         return 64;
     companion_run run = { .program = p, .rows = companions, .count = count };
-    return p->gfx10 ? rl_window_main(run_program, &run) : run_program(&run);
+    return rl_window_main(run_program, &run);
 }

@@ -29,6 +29,7 @@ typedef struct video_buffer {
     uint64_t addr;
     size_t bytes;
     uint32_t width, height;
+    uint32_t bgra_pitch;
 } video_buffer;
 
 typedef struct video_flip {
@@ -154,9 +155,19 @@ static void present_buffer(const video_buffer *b, const char *title, rl_window *
     uint8_t *tiled = malloc(b->bytes), *rgb = malloc((size_t)b->width * b->height * 3u);
     if (!tiled || !rgb || !b->addr || !rl_orbis_guest_accessible(b->addr, b->bytes, RL_VM_R) || !rl_orbis_read(b->addr, tiled, b->bytes))
         rl_orbis_stop("orbis-videoout", "scanout: cannot read registered buffer");
-    for (uint32_t y = 0; y < b->height; ++y)
-        for (uint32_t x = 0; x < b->width; ++x)
-            memcpy(rgb + ((size_t)y * b->width + x) * 3u, tiled + (size_t)tiled_word(x, y, b->width) * 4u, 3);
+    for (uint32_t y = 0; y < b->height; ++y) {
+        for (uint32_t x = 0; x < b->width; ++x) {
+            uint8_t *dst = rgb + ((size_t)y * b->width + x) * 3u;
+            if (b->bgra_pitch) {
+                const uint8_t *src = tiled + ((size_t)y * b->bgra_pitch + x) * 4u;
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+            } else {
+                memcpy(dst, tiled + (size_t)tiled_word(x, y, b->width) * 4u, 3);
+            }
+        }
+    }
     if (!*win && backend->open)
         *win = backend->open(title && *title ? title : "relift", b->width, b->height);
     if (!request_window_close(*win)) {
@@ -371,6 +382,46 @@ uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k)
     return 0;
 }
 
+static uint64_t register_set(uint64_t handle, uint32_t first, uint32_t count, const video_buffer *buffers, const char *name)
+{
+    pthread_mutex_lock(&port_lock);
+    if (!active_handle(handle) || port.registered) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "%s: closed port or already registered set", name);
+    }
+    memcpy(port.buffers + first, buffers, count * sizeof buffers[0]);
+    port.registered = true;
+    pthread_mutex_unlock(&port_lock);
+    return 0;
+}
+
+/** @brief PS4 VideoOut.h: a 64-byte attribute and an array of guest pointers.
+ * A8R8G8B8_SRGB (0x80000000) is BGRA in little-endian memory. */
+uint64_t h_sceVideoOutRegisterBuffers(rl_orbis_call *k)
+{
+    uint32_t first = (uint32_t)k->a[1], count = (uint32_t)k->a[3];
+    if (!count || first >= MAX_BUFFERS || count > MAX_BUFFERS - first)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unsupported buffer range");
+    uint8_t a[64], addresses[8 * MAX_BUFFERS];
+    size_t size = count * 8u;
+    if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], sizeof a, RL_VM_R) || !rl_orbis_read(k->a[4], a, sizeof a) ||
+        !k->a[2] || !rl_orbis_guest_accessible(k->a[2], size, RL_VM_R) || !rl_orbis_read(k->a[2], addresses, size))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unreadable attribute or addresses");
+    uint32_t width = get32(a + 12), height = get32(a + 16), pitch = get32(a + 20);
+    if (get32(a) != 0x80000000u || get32(a + 4) != 1 || get32(a + 8) || get32(a + 24) ||
+        memcmp(a + 28, (uint8_t[36]){ 0 }, 36) || width != 1920 || height != 1080 || pitch < width || pitch > 2048)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unsupported scanout format, layout or dimensions");
+    size_t bytes = ((size_t)(height - 1) * pitch + width) * 4u;
+    video_buffer buffers[MAX_BUFFERS];
+    for (uint32_t i = 0; i < count; ++i) {
+        uint64_t addr = get64(addresses + 8u * i);
+        if (!addr || !rl_orbis_guest_accessible(addr, bytes, RL_VM_R))
+            rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: invalid buffer %u", i);
+        buffers[i] = (video_buffer){ addr, bytes, width, height, pitch };
+    }
+    return register_set(k->a[0], first, count, buffers, "sceVideoOutRegisterBuffers");
+}
+
 uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
 {
     uint64_t stack[2];
@@ -399,17 +450,9 @@ uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
         uint64_t addr = get64(p);
         if (get64(p + 8) || get64(p + 16) || get64(p + 24) || !addr || !rl_orbis_guest_accessible(addr, words * 4u, RL_VM_R))
             rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: invalid buffer descriptor %u", i);
-        buffers[i] = (video_buffer){ addr, words * 4u, width, height };
+        buffers[i] = (video_buffer){ addr, words * 4u, width, height, 0 };
     }
-    pthread_mutex_lock(&port_lock);
-    if (!active_handle(k->a[0]) || port.registered) {
-        pthread_mutex_unlock(&port_lock);
-        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: closed port or already registered set");
-    }
-    memcpy(port.buffers + first, buffers, count * sizeof buffers[0]);
-    port.registered = true;
-    pthread_mutex_unlock(&port_lock);
-    return 0;
+    return register_set(k->a[0], first, count, buffers, "sceVideoOutRegisterBuffers2");
 }
 
 static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, bool command)
