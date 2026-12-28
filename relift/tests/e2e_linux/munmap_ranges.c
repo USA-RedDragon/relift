@@ -107,6 +107,8 @@ static int ranges(void)
         return 132;
     if (three(unmap, a, 0, 0) != -22)
         return 133;
+    if (three(unmap, a, -1L, 0) != -22 || three(unmap, a, -page + 1L, 0) != -22)
+        return 134;
     if (three(protect, a, 5 * page, rw) || p[0] != 37 || p[4 * page] != 41)
         return 122;
     if (three(unmap, a + page, page + 1, 0) || three(protect, a + page, 1, rw) != -12 ||

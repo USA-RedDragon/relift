@@ -379,7 +379,7 @@ int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if ((addr & (L_PAGE - 1)) != 0 || len == 0)
         return -L_EINVAL;
     uint64_t size = lx_page_up(len);
-    if (!in_space(addr, size))
+    if (!size || !in_space(addr, size))
         return -L_EINVAL;
     if (lx_vma_check_sealed(addr, size) < 0)
         return -L_EPERM;
