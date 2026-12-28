@@ -14,7 +14,8 @@
 //!   `serial_text`, `blargg_mem`, `png`, `png_fixed`, `png_layout`,
 //!   `png_shootout`, `sram`, `region_dump`, `gambatte_hex`, `gambatte_audio`
 //!   or `gambatte_png`; `audio_period` uses `periods`, a comma-separated
-//!   list of expected periods in hundredths of a host audio sample.
+//!   list of expected periods in hundredths of a host audio sample, and an
+//!   optional corresponding list of expected window sizes in `audio_samples`.
 //! - `frames`: the budget in frames (default 15); `cycles`: the budget in
 //!   cycles (the cap of the mooneye protocols, default 250000000; the budget
 //!   of `run` when `frames` is absent).
@@ -108,6 +109,7 @@ enum Kind {
     },
     AudioPeriod {
         periods: Vec<u64>,
+        audio_samples: Option<Vec<u64>>,
     },
 }
 
@@ -316,6 +318,7 @@ impl Case {
         let mut gains = None;
         let mut signs = None;
         let mut periods = None;
+        let mut audio_samples = None;
         let mut printer = false;
         for line in spec.lines() {
             let line = line.trim();
@@ -349,6 +352,9 @@ impl Case {
                 "audible" => audible = v == "true",
                 "gains" => gains = Some(parse_stereo_gains(v)?),
                 "edge_signs" => signs = Some(parse_edge_signs(v)?),
+                "audio_samples" => {
+                    audio_samples = Some(v.split(',').map(num).collect::<Result<Vec<_>, _>>()?);
+                }
                 "periods" => {
                     let values = v.split(',').map(num).collect::<Result<Vec<_>, _>>()?;
                     if values.iter().any(|p| !(100..=1_000_000).contains(p)) {
@@ -433,9 +439,18 @@ impl Case {
             "audio_stereo" => Kind::Stereo {
                 gains: gains.ok_or("audio_stereo needs gains")?,
             },
-            "audio_period" => Kind::AudioPeriod {
-                periods: periods.ok_or("audio_period needs periods in centisamples")?,
-            },
+            "audio_period" => {
+                let periods = periods.ok_or("audio_period needs periods in centisamples")?;
+                if let Some(samples) = audio_samples.as_ref()
+                    && (samples.len() != periods.len() || samples.contains(&0))
+                {
+                    return Err("audio_samples needs one positive count per period".into());
+                }
+                Kind::AudioPeriod {
+                    periods,
+                    audio_samples,
+                }
+            }
             other => return Err(format!("unknown protocol {other:?}")),
         };
         match kind {
@@ -692,7 +707,11 @@ impl Case {
     }
 
     fn poll_audio_period(&mut self, m: &mut Rlgbd, pc: u16) -> Verdict {
-        let Kind::AudioPeriod { periods } = &self.kind else {
+        let Kind::AudioPeriod {
+            periods,
+            audio_samples,
+        } = &self.kind
+        else {
             return Verdict::Fail;
         };
         if self.cycles >= self.frames * CYCLES_PER_FRAME {
@@ -746,6 +765,14 @@ impl Case {
             .unwrap_or((0, f64::INFINITY));
         if loss >= 0.2 || (100 * lag as u64).abs_diff(expected) > 50 {
             return self.fail(format!("audio period phase {periods_seen}: {lag} samples, mismatch {loss:.4}, expected {expected} centisamples"));
+        }
+        if let Some(expected_samples) = audio_samples.as_ref().map(|counts| counts[periods_seen])
+            && (samples.len() as u64).abs_diff(expected_samples) > 1
+        {
+            return self.fail(format!(
+                "audio VBlank span phase {periods_seen}: {} samples, expected {expected_samples} after period passed",
+                samples.len()
+            ));
         }
         if periods_seen + 1 == periods.len() {
             return self.pass();

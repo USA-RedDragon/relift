@@ -301,24 +301,32 @@ def ppu_oam_mode_access():
     return cartridge([(0x150, main), (0x400, window), *failures], cgb=True)
 
 
-def ppu_frame_cadence():
-    """Pan Docs Rendering: VBlank-to-VBlank is 70224 dots at either CPU speed."""
+def vblank_timer_arm(value):
+    """Pan Docs: TAC=5 counts once per 16 CPU t-cycles between VBlank IRQs."""
     timer = write(0xFF07, 0) + write(0xFF05, 0) + write(0xFF06, 0) + write(0xFF07, 5)
     irq = bytes([0x06, 0, 0x26, 0]) + write(0xFFFF, 5) + write(0xFF0F, 0) + bytes([0xFB, 0])
+    wait_first = bytes([0x76, 0x78, 0xFE, 1, 0x20, 0xFA, 0x51, 0x5D])
+    wait_second = bytes([0x76, 0x78, 0xFE, 2, 0x20, 0xFA])
+    delta = bytes([0xF3, 0x7D, 0x93, 0x6F, 0x79, 0x9A])
+    return timer + irq + wait_first + wait_second + delta + check(value >> 8) + bytes([0x7D]) + check(value & 0xFF)
+
+
+def vblank_timer_vectors():
     timer_irq = bytes([0xF5, 0x24, 0xF1, 0xD9])
     vblank_irq = bytes([0xF5, 0xF0, 5, 0x6F, 0x4C, 0x04, 0xF1, 0xD9])
+    return (0x40, vblank_irq), (0x50, timer_irq)
 
-    def trial(value):
-        wait_first = bytes([0x76, 0x78, 0xFE, 1, 0x20, 0xFA, 0x51, 0x5D])
-        wait_second = bytes([0x76, 0x78, 0xFE, 2, 0x20, 0xFA])
-        delta = bytes([0xF3, 0x7D, 0x93, 0x6F, 0x79, 0x9A])
-        return wait_first + wait_second + delta + check(value >> 8) + bytes([0x7D]) + check(value & 0xFF)
 
+def cgb_double_speed():
+    return write(0xFF4D, 1) + bytes([0x10, 0, 0xF0, 0x4D, 0xE6, 0x80]) + check(0x80)
+
+
+def ppu_frame_cadence():
+    """Pan Docs Rendering: VBlank-to-VBlank is 70224 dots at either CPU speed."""
     normal = 70224 // 16
     double = 2 * 70224 // 16
-    switch = write(0xFF4D, 1) + bytes([0x10, 0, 0xF0, 0x4D, 0xE6, 0x80]) + check(0x80)
-    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + timer + irq + trial(normal) + switch + timer + irq + trial(double) + PASS
-    return cartridge([(0x150, main), (0x40, vblank_irq), (0x50, timer_irq), (FAIL_AT, FAIL)], cgb=True)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + vblank_timer_arm(normal) + cgb_double_speed() + vblank_timer_arm(double) + PASS
+    return cartridge([(0x150, main), *vblank_timer_vectors(), (FAIL_AT, FAIL)], cgb=True)
 
 
 SGB_DIRECT = (
@@ -752,12 +760,17 @@ def oam_dma_double_speed():
     return cartridge([(0x150, main + PASS), (0x1800, bytes(range(160))), *failures, (FAIL_AT, FAIL)], cgb=True)
 
 
-def apu_pulse_clock(cgb=False):
-    """Pan Docs Audio and AUD2LOW: the CH2 period is 4096 master dots at $780."""
+def apu_clock_pulse_setup():
     main = bytes([0xF3, 0x31, 0xFE, 0xDF])
     for addr, value in ((0xFF26, 0), (0xFF26, 0x80), (0xFF24, 0x77), (0xFF25, 0x22),
                         (0xFF16, 0x80), (0xFF17, 0xF0), (0xFF18, 0x80), (0xFF19, 0x87)):
         main += write(addr, value)
+    return main
+
+
+def apu_pulse_clock(cgb=False):
+    """Pan Docs Audio and AUD2LOW: the CH2 period is 4096 master dots at $780."""
+    main = apu_clock_pulse_setup()
     main += bytes.fromhex("40 01 00 20 cd 00 03 40")
     if cgb:
         main += write(0xFF4D, 1) + bytes.fromhex("10 00 f0 4d e6 80") + check(0x80)
@@ -767,7 +780,22 @@ def apu_pulse_clock(cgb=False):
                       (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
 
 
+def apu_pulse_lcd(cgb=False, intervals=4, double_intervals=4):
+    """Collect one sustained CH2 window over four VBlank IRQ intervals."""
+    def capture(n):
+        irq = write(0xFF07, 0) + write(0xFFFF, 1) + write(0xFF0F, 0)
+        return irq + bytes.fromhex("fb 00 76 00 40") + bytes([0x76]) * n + bytes.fromhex("00 40 f3")
+
+    main = apu_clock_pulse_setup() + vblank_timer_arm(70224 // 16) + capture(intervals)
+    if cgb:
+        main += cgb_double_speed() + vblank_timer_arm(2 * 70224 // 16) + capture(double_intervals)
+    return cartridge([(0x150, main + bytes.fromhex("18 fe")), *vblank_timer_vectors(),
+                      (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
+
+
 ROMS = {
+    "apu-pulse-lcd.gb": apu_pulse_lcd,
+    "apu-pulse-lcd-cgb.gbc": lambda: apu_pulse_lcd(True),
     "apu-pulse-clock.gb": apu_pulse_clock,
     "apu-pulse-clock-cgb.gbc": lambda: apu_pulse_clock(True),
     "oam-dma-double-speed.gbc": oam_dma_double_speed,

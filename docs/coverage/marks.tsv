@@ -603,6 +603,7 @@ runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.lcdc.using-lcd
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	apu.audio.triggering apu.audio-details.channels apu.audio-details.noise-channel-ch4
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin ppu.oam.writing-data-to-oam
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.rendering.terminology
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	apu.audio.apu
 guests/gb/devices/src/lib.rs	coverage	gb/modes	model.sgb
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF00 0xFF02 0xFF56 0xE000
 runtime/guests/gb/exact/exact.c	coverage	gb/registers	mbc5:0x4000

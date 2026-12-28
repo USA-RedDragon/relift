@@ -1671,3 +1671,168 @@ local = true
 protocol = "audio_period"
 periods = "4307,4307"
 timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-lcd-dmg0"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "dmg0"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-dmg"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-mgb"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "mgb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-sgb"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "sgb"
+local = true
+protocol = "audio_period"
+periods = "4205"
+audio_samples = "2884"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-sgb2"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "sgb2"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgb0"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "cgb0"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgb0-native"
+rom = "apu-pulse-lcd-cgb.gbc"
+mode = "cgb"
+hardware = "cgb0"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+audio_samples = "2953,2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgbb"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "cgbb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgbb-native"
+rom = "apu-pulse-lcd-cgb.gbc"
+mode = "cgb"
+hardware = "cgbb"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+audio_samples = "2953,2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgb"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "cgb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgb-native"
+rom = "apu-pulse-lcd-cgb.gbc"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+audio_samples = "2953,2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgbe"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "cgbe"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-cgbe-native"
+rom = "apu-pulse-lcd-cgb.gbc"
+mode = "cgb"
+hardware = "cgbe"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+audio_samples = "2953,2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-agb"
+rom = "apu-pulse-lcd.gb"
+mode = "dmg"
+hardware = "agb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+audio_samples = "2953"
+timeout_frames = 30
+
+[[case]]
+id = "apu-pulse-lcd-agb-native"
+rom = "apu-pulse-lcd-cgb.gbc"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+audio_samples = "2953,2953"
+timeout_frames = 30
