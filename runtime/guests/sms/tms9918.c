@@ -124,6 +124,7 @@ static uint8_t sprite_pixel(sms_tms *t, unsigned x, unsigned y)
     if (t->video_mode == 1)
         return t->sprite_out;
     uint8_t color = 0;
+    bool occupied = false;
     int limit = (int)(((8u << t->sprite_zoom) << t->sprite_size) - 1u) & 31;
     for (unsigned k = 0; k < 4; k++) {
         const sms_tms_object *o = &t->objects[k];
@@ -134,11 +135,11 @@ static uint8_t sprite_pixel(sms_tms *t, unsigned x, unsigned y)
         uint32_t a = (((uint32_t)o->pattern << 3) + (sx >> 3 << 4) + (sy & (unsigned)limit)) & 0x7FFu;
         a |= (uint32_t)(t->sprite_pattern & 7u) << 11;
         if ((vram_at(t, a) >> ((sx ^ 7u) & 7u)) & 1u) {
-            if (color) {
+            if (occupied)
                 t->collision = true;
-                break;
-            }
-            color = o->color;
+            occupied = true;
+            if (!color)
+                color = o->color;
         }
     }
     t->sprite_out = color;

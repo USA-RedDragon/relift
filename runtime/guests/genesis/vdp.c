@@ -1181,7 +1181,7 @@ static void line_begin(md_vdp *v)
             sms_vdp_mode4_line(&v->sms, (unsigned)v->row, v->line_h40 ? v->prior_sprites : NULL);
             v->early_sprites = 0;
             if (v->line_h40)
-                while (v->early_sprites < 4 && v->sms.objects[4 + v->early_sprites].y != 0xD0)
+                while (v->early_sprites < 4 && v->sms.objects[4 + v->early_sprites].y != SMS_VDP_NO_OBJECT)
                     v->early_sprites++;
             v->spr.overflow |= v->sms.overflow && v->io.display;
         }
@@ -1557,7 +1557,7 @@ static void write_register(md_vdp *v, uint16_t data)
         return;
     if (reg <= 10) {
         v->sms.latch_control = false;
-        sms_vdp_control(&v->sms, d);
+        sms_vdp_control(&v->sms, reg == 1 ? (uint8_t)(d & 0xfeu) : d);
         sms_vdp_control(&v->sms, (uint8_t)(0x80u | reg));
     }
     switch (reg) {

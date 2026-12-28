@@ -76,6 +76,56 @@ TEST(tms_graphics_1_and_text_mode_pixels)
     CHECK_EQ(t.pixels[SMS_TMS_W + 5], 0x1);
 }
 
+TEST(tms_sprite_coincidence_uses_set_pattern_bits_not_visible_color)
+{
+    for (unsigned variant = 0; variant < 2; ++variant) {
+        reset();
+        reg(1, 0x40);
+        reg(5, 0x10);
+        reg(6, 0);
+        reg(7, 7);
+        at(0x0800);
+        for (unsigned i = 0; i < 2; ++i) {
+            sms_tms_data_write(&t, 0);
+            sms_tms_data_write(&t, 8);
+            sms_tms_data_write(&t, (uint8_t)(1 + i * (1 - variant)));
+            sms_tms_data_write(&t, 0);
+        }
+        sms_tms_data_write(&t, 0xd0);
+        at(0x0008);
+        sms_tms_data_write(&t, 0x80);
+        sms_tms_run(&t, 3u * SMS_TMS_LINE - 1);
+        CHECK_EQ(t.pixels[SMS_TMS_W + 8], 7);
+        CHECK_EQ(sms_tms_status(&t) & 0x60u, variant == 0 ? 0 : 0x20);
+        CHECK_EQ(sms_tms_status(&t) & 0x60u, 0);
+    }
+}
+
+TEST(tms_sprite_size_decodes_the_register_in_four_quadrants)
+{
+    for (unsigned large = 0; large < 2; ++large) {
+        reset();
+        reg(1, (uint8_t)(0x40 | (large << 1)));
+        reg(5, 0x10);
+        reg(7, 7);
+        at(0x0800);
+        static const uint8_t sat[] = {0, 8, 7, 15, 0xd0};
+        for (unsigned i = 0; i < sizeof sat; ++i)
+            sms_tms_data_write(&t, sat[i]);
+        for (unsigned i = 0; i < 4; ++i) {
+            at((uint16_t)(0x20 + i * 8));
+            sms_tms_data_write(&t, (uint8_t)(0x80u >> i));
+        }
+        sms_tms_run(&t, 18u * SMS_TMS_LINE - 1);
+        CHECK_EQ(t.pixels[SMS_TMS_W + 8], large ? 15 : 7);
+        CHECK_EQ(t.pixels[SMS_TMS_W + 11], large ? 7 : 15);
+        CHECK_EQ(t.pixels[SMS_TMS_W + 18], large ? 15 : 7);
+        CHECK_EQ(t.pixels[9 * SMS_TMS_W + 9], large ? 15 : 7);
+        CHECK_EQ(t.pixels[9 * SMS_TMS_W + 19], large ? 15 : 7);
+        CHECK_EQ(t.pixels[17 * SMS_TMS_W + 8], 7);
+    }
+}
+
 TEST(tms_sprite_covers_the_background)
 {
     reset();

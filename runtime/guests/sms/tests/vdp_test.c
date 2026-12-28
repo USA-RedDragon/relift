@@ -387,6 +387,238 @@ TEST(vdp_lines_below_the_picture_hold_nothing_from_earlier_frames)
     CHECK_EQ(v.pixels[230 * SMS_VDP_W + 3], 0x15);
 }
 
+static void mode4_name_scene(sms_vdp_mode mode)
+{
+    reset(mode);
+    reg(0, 4);
+    reg(1, 0x40);
+    reg(2, 15);
+    reg(5, 0x7e);
+    vram_at(0x3f00);
+    sms_vdp_data_write(&v, 0xd0);
+    sms_vdp_control(&v, 0);
+    sms_vdp_control(&v, 0xc0);
+    for (uint8_t i = 0; i < 32; ++i) {
+        sms_vdp_data_write(&v, i);
+        if (mode == SMS_VDP_GG)
+            sms_vdp_data_write(&v, 0);
+    }
+}
+
+static void mode4_name_word(uint16_t a, uint16_t word)
+{
+    vram_at(a);
+    sms_vdp_data_write(&v, (uint8_t)word);
+    sms_vdp_data_write(&v, (uint8_t)(word >> 8));
+}
+
+static void mode4_pattern_row(unsigned tile, unsigned row, const uint8_t planes[4])
+{
+    vram_at((uint16_t)(tile * 32 + row * 4));
+    for (unsigned i = 0; i < 4; ++i)
+        sms_vdp_data_write(&v, planes[i]);
+}
+
+static void mode4_name_render(bool dots, unsigned lines)
+{
+    if (dots) {
+        for (uint64_t at = 0; at < line_pos(lines); ++at)
+            sms_vdp_run(&v, at);
+    } else {
+        sms_vdp_run(&v, line_pos(lines));
+    }
+}
+
+TEST(vdp_mode4_name_selects_all_nine_pattern_bits)
+{
+    static const uint16_t tiles[] = {0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 255, 511};
+    for (unsigned variant = 0; variant < 3; ++variant) {
+        mode4_name_scene(variant == 2 ? SMS_VDP_GG : SMS_VDP_MS);
+        for (unsigned c = 0; c < sizeof tiles / sizeof tiles[0]; ++c) {
+            uint8_t planes[4];
+            for (unsigned bit = 0; bit < 4; ++bit)
+                planes[bit] = (c + 1) & (1u << bit) ? 0xff : 0;
+            mode4_name_word((uint16_t)(0x3800 + c * 2), tiles[c]);
+            mode4_pattern_row(tiles[c], 0, planes);
+        }
+        mode4_name_render(variant == 1, 1);
+        for (unsigned c = 0; c < sizeof tiles / sizeof tiles[0]; ++c)
+            for (unsigned x = 0; x < 8; ++x)
+                CHECK_EQ(v.pixels[c * 8 + x], c + 1);
+    }
+}
+
+TEST(vdp_mode4_name_flips_axes_independently_and_selects_either_palette)
+{
+    static const uint8_t first[] = {1, 2, 4, 8, 3, 5, 9, 6};
+    static const uint8_t last[] = {8, 4, 2, 1, 6, 10, 12, 15};
+    for (unsigned variant = 0; variant < 3; ++variant) {
+        mode4_name_scene(variant == 2 ? SMS_VDP_GG : SMS_VDP_MS);
+        mode4_pattern_row(1, 0, (const uint8_t[]){0x8e, 0x49, 0x25, 0x12});
+        mode4_pattern_row(1, 7, (const uint8_t[]){0x11, 0x2d, 0x4b, 0x87});
+        for (unsigned y = 1; y < 7; ++y) {
+            uint8_t planes[4];
+            for (unsigned i = 0; i < 4; ++i)
+                planes[i] = (y & (1u << i)) ? 0xff : 0;
+            mode4_pattern_row(1, y, planes);
+        }
+        for (unsigned c = 0; c < 8; ++c)
+            mode4_name_word((uint16_t)(0x3800 + c * 2), (uint16_t)(1 | (c << 9)));
+        mode4_name_render(variant == 1, 8);
+        for (unsigned c = 0; c < 8; ++c)
+            for (unsigned y = 0; y < 8; ++y)
+                for (unsigned x = 0; x < 8; ++x) {
+                    unsigned row = c & 2u ? 7 - y : y;
+                    unsigned col = c & 1u ? 7 - x : x;
+                    unsigned color = row == 0 ? first[col] : row == 7 ? last[col] : row;
+                    CHECK_EQ(v.pixels[y * SMS_VDP_W + c * 8 + x], color + (c & 4u ? 16 : 0));
+                }
+    }
+}
+
+TEST(vdp_mode4_name_priority_treats_color_zero_as_transparent_and_ignores_upper_bits)
+{
+    static const uint16_t expected[] = {19, 1, 19, 19, 1, 1, 19, 1};
+    for (unsigned mode = SMS_VDP_MS; mode <= SMS_VDP_GG; ++mode)
+        for (unsigned high = 0; high < 8; ++high) {
+            mode4_name_scene((sms_vdp_mode)mode);
+            mode4_pattern_row(1, 0, (const uint8_t[]){0xd0, 0, 0, 0});
+            mode4_pattern_row(2, 0, (const uint8_t[]){0xb0, 0xb0, 0, 0});
+            mode4_name_word(0x3f00, 0xffff);
+            vram_at(0x3f02);
+            sms_vdp_data_write(&v, 0xd0);
+            mode4_name_word(0x3f80, 0x0210);
+            mode4_name_word(0x3f82, 0x0218);
+            uint8_t tag = (uint8_t)(high << 5);
+            mode4_name_word(0x3804, (uint16_t)(1 | ((uint16_t)tag << 8)));
+            mode4_name_word(0x3806, (uint16_t)(1 | ((uint16_t)(tag | 0x10) << 8)));
+            sms_vdp_control(&v, 6);
+            sms_vdp_control(&v, 0x38);
+            CHECK_EQ(sms_vdp_data_read(&v), 1);
+            CHECK_EQ(sms_vdp_data_read(&v), tag | 0x10u);
+            mode4_name_render(false, 1);
+            for (unsigned i = 0; i < 8; ++i)
+                CHECK_EQ(v.pixels[(i < 4 ? 16 : 20) + i], expected[i]);
+        }
+}
+
+static void mode4_sprite_slot(unsigned slot, uint8_t y, uint8_t x, uint8_t tile)
+{
+    vram_at((uint16_t)(0x3f00 + slot));
+    sms_vdp_data_write(&v, y);
+    mode4_name_word((uint16_t)(0x3f80 + slot * 2), (uint16_t)(x | ((uint16_t)tile << 8)));
+}
+
+TEST(vdp_mode4_extended_sprite_raw_cf_is_not_an_empty_slot)
+{
+    mode4_name_scene(SMS_VDP_MS);
+    reg(0, 6);
+    reg(1, 0x50);
+    vram_at(0x3f00);
+    for (unsigned i = 0; i < 64; ++i)
+        sms_vdp_data_write(&v, 0xd8);
+    mode4_sprite_slot(0, 0xcf, 32, 2);
+    mode4_sprite_slot(1, 0xd0, 48, 3);
+    mode4_pattern_row(2, 0, (const uint8_t[]){0x80, 0, 0, 0});
+    mode4_pattern_row(3, 0, (const uint8_t[]){0, 0x80, 0, 0});
+    sms_vdp_run(&v, line_pos(211));
+    CHECK_EQ(v.pixels[209 * SMS_VDP_W + 48], 18);
+    CHECK_EQ(v.pixels[208 * SMS_VDP_W + 32], 17);
+}
+
+TEST(vdp_mode4_tall_sprites_select_even_pairs_in_both_pattern_banks)
+{
+    for (unsigned variant = 0; variant < 8; ++variant) {
+        mode4_name_scene(variant & 4u ? SMS_VDP_GG : SMS_VDP_MS);
+        bool tall = (variant & 1u) != 0;
+        unsigned bank = variant & 2u ? 256 : 0;
+        reg(1, tall ? 0x42 : 0x40);
+        reg(6, bank ? 4 : 0);
+        mode4_sprite_slot(0, 0xff, 16, 15);
+        vram_at(0x3f01);
+        sms_vdp_data_write(&v, 0xd0);
+        for (unsigned y = 0; y < 8; ++y) {
+            mode4_pattern_row(bank + 14, y, (const uint8_t[]){0xff, 0, 0, 0});
+            mode4_pattern_row(bank + 15, y, (const uint8_t[]){0, 0xff, 0, 0});
+        }
+        sms_vdp_run(&v, line_pos(17));
+        CHECK_EQ(v.pixels[16], tall ? 17 : 18);
+        CHECK_EQ(v.pixels[7 * SMS_VDP_W + 23], tall ? 17 : 18);
+        CHECK_EQ(v.pixels[7 * SMS_VDP_W + 24], 0);
+        CHECK_EQ(v.pixels[8 * SMS_VDP_W + 16], tall ? 18 : 0);
+        CHECK_EQ(v.pixels[15 * SMS_VDP_W + 23], tall ? 18 : 0);
+        CHECK_EQ(v.pixels[16 * SMS_VDP_W + 16], 0);
+    }
+}
+
+TEST(vdp_legacy_sprite_size_decodes_the_register_in_four_quadrants)
+{
+    for (unsigned tall = 0; tall < 2; ++tall) {
+        reset(SMS_VDP_MS);
+        reg(1, (uint8_t)(0x40 | (tall << 1)));
+        reg(5, 0x10);
+        reg(7, 0);
+        vram_at(0x0800);
+        for (unsigned i = 0; i < 5; ++i) {
+            static const uint8_t sat[] = {0xff, 8, 7, 15, 0xd0};
+            sms_vdp_data_write(&v, sat[i]);
+        }
+        for (unsigned i = 0; i < 4; ++i) {
+            vram_at((uint16_t)(0x20 + i * 8));
+            sms_vdp_data_write(&v, (uint8_t)(0x80u >> i));
+        }
+        sms_vdp_run(&v, line_pos(17));
+        CHECK_EQ(v.pixels[8], tall ? 0x3f : 0);
+        CHECK_EQ(v.pixels[11], tall ? 0 : 0x3f);
+        CHECK_EQ(v.pixels[18], tall ? 0x3f : 0);
+        CHECK_EQ(v.pixels[8 * SMS_VDP_W + 9], tall ? 0x3f : 0);
+        CHECK_EQ(v.pixels[8 * SMS_VDP_W + 19], tall ? 0x3f : 0);
+        CHECK_EQ(v.pixels[16 * SMS_VDP_W + 8], 0);
+    }
+}
+
+TEST(vdp_legacy_coincidence_uses_set_pattern_bits_not_visible_color)
+{
+    for (unsigned variant = 0; variant < 4; ++variant) {
+        reset(SMS_VDP_MS);
+        reg(1, 0x40);
+        reg(5, 0x10);
+        vram_at(0x0800);
+        const uint8_t sat[] = {
+            0, 8, 1, variant == 3 ? 15 : 0,
+            0, 8, variant == 0 ? 2 : 1, variant == 2 ? 15 : 0,
+            0xd0,
+        };
+        for (unsigned i = 0; i < sizeof sat; ++i)
+            sms_vdp_data_write(&v, sat[i]);
+        vram_at(0x0008);
+        sms_vdp_data_write(&v, 0x80);
+        sms_vdp_run(&v, line_pos(3));
+        CHECK_EQ(v.pixels[SMS_VDP_W + 8], variant >= 2 ? 0x3f : 0);
+        CHECK_EQ(sms_vdp_status(&v) & 0x60u, variant == 0 ? 0 : 0x20);
+        CHECK_EQ(sms_vdp_status(&v) & 0x60u, 0);
+    }
+}
+
+TEST(vdp_mode4_collision_requires_opaque_pixels_and_clears_on_status_read)
+{
+    for (unsigned variant = 0; variant < 3; ++variant) {
+        mode4_name_scene(SMS_VDP_MS);
+        if (variant == 2)
+            reg(1, 0);
+        mode4_sprite_slot(0, 0xff, 16, 2);
+        mode4_sprite_slot(1, 0xff, 16, 3);
+        vram_at(0x3f02);
+        sms_vdp_data_write(&v, 0xd0);
+        mode4_pattern_row(2, 0, (const uint8_t[]){0x80, 0, 0, 0});
+        mode4_pattern_row(3, 0, (const uint8_t[]){0, variant == 1 ? 0 : 0x80, 0, 0});
+        sms_vdp_run(&v, line_pos(2));
+        CHECK_EQ(v.pixels[16], variant == 2 ? 16 : 17);
+        CHECK_EQ(sms_vdp_status(&v) & 0x60u, variant == 0 ? 0x20u : 0);
+        CHECK_EQ(sms_vdp_status(&v) & 0x60u, 0);
+    }
+}
+
 TEST(vdp_tile_bulk_matches_single_dot_catch_up)
 {
     static sms_vdp dot;

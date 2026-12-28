@@ -51,6 +51,8 @@ typedef struct sms_vdp_object {
     uint8_t color;
 } sms_vdp_object;
 
+enum { SMS_VDP_NO_OBJECT = INT16_MIN };
+
 /** @brief The chip. */
 typedef struct sms_vdp {
     sms_vdp_mode mode;

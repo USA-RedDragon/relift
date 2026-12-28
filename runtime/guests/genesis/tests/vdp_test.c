@@ -1051,6 +1051,30 @@ TEST(md_vdp_mode4_h40_sprite_can_extend_past_the_32nd_column)
     CHECK_EQ(px(260, 16) & 511u, 0);
 }
 
+TEST(md_vdp_mode4_ignores_the_sprite_zoom_bit)
+{
+    picture_setup(true);
+    v.cram[17] = 3;
+    v.cram[18] = 4;
+    cmd(vram_w(0x3e02));
+    data(0xd00f);
+    cmd(vram_w(0x3f02));
+    data(0x0120);
+    cmd(vram_w(0x40));
+    data(0x00ff);
+    cmd(vram_w(0x48));
+    data(0xff00);
+    run_to(now + 1000);
+    reg(2, 14);
+    reg(5, 0x7e);
+    reg(1, 0x41);
+    run_frames(3);
+    CHECK_EQ(px(32, 16) & 511u, 6);
+    CHECK_EQ(px(39, 16) & 511u, 6);
+    CHECK_EQ(px(40, 16) & 511u, 0);
+    CHECK_EQ(px(32, 17) & 511u, 16);
+}
+
 TEST(md_vdp_mode4_h40_prefetch_rotates_early_sprites_into_the_extra_columns)
 {
     boot(false);

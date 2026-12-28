@@ -290,6 +290,10 @@ runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.mode1 vdp.mode3
+runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.tilemap.tileindex vdp.tilemap.hflip vdp.tilemap.vflip vdp.tilemap.palette vdp.tilemap.priority vdp.tilemap.unused vdp.r1.b1 vdp.sprites.size vdp.collision.how
+runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.tilemap.tileindex vdp.tilemap.hflip vdp.tilemap.vflip vdp.tilemap.palette vdp.tilemap.priority vdp.tilemap.unused vdp.r1.b1 vdp.sprites.size vdp.collision.how
+runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.r1.b1 vdp.collision.how
+runtime/guests/sms/tests/tms9918_test.c	coverage-test	sms/modes	vdp.r1.b1 vdp.collision.how
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x10 ym2413:0x16 ym2413:0x17 ym2413:0x18
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x20 ym2413:0x26 ym2413:0x27 ym2413:0x28
 runtime/guests/wiiu/ax.c	coverage	wiiu/os	rpl:sndcore2

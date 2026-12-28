@@ -80,7 +80,7 @@ void sms_vdp_reset(sms_vdp *v, sms_vdp_mode mode, uint8_t revision, bool pal)
     v->line_coincidence = 0xFF;
     v->overflow_index = 0x1F;
     for (unsigned k = 0; k < 8; k++)
-        v->objects[k].y = 0xD0;
+        v->objects[k].y = SMS_VDP_NO_OBJECT;
 }
 
 /* Background: the TMS9918 graphics modes 1 and 2, and mode 4. */
@@ -248,7 +248,7 @@ static void sprite_setup(sms_vdp *v, unsigned voffset)
     unsigned valid = 0;
     int vlimit = (int)(((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31;
     for (unsigned k = 0; k < 8; k++)
-        v->objects[k].y = 0xD0;
+        v->objects[k].y = SMS_VDP_NO_OBJECT;
     if (v->video_mode == 1)
         return;
     if (!(v->video_mode & 8u)) {
@@ -307,22 +307,24 @@ static void sprite_setup(sms_vdp *v, unsigned voffset)
 static uint8_t sprite_tms(sms_vdp *v, unsigned hoffset, unsigned voffset)
 {
     uint8_t out = 0;
+    bool occupied = false;
     int limit = (int)(((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31;
     for (unsigned k = 0; k < 8; k++) {
         const sms_vdp_object *o = &v->objects[k];
-        if (o->y == 0xD0 || (int)hoffset < o->x || (int)hoffset > o->x + limit)
+        if (o->y == SMS_VDP_NO_OBJECT || (int)hoffset < o->x || (int)hoffset > o->x + limit)
             continue;
         unsigned x = (unsigned)((int)hoffset - o->x) >> v->sprite_zoom;
         unsigned y = (unsigned)((int)voffset - o->y) >> v->sprite_zoom;
         uint32_t a = (((uint32_t)o->pattern << 3) + (x >> 3 << 4) + (y & (unsigned)limit)) & 0x7FFu;
         a |= (uint32_t)(v->sprite_pattern & 7u) << 11;
         if ((vram_at(v, a) >> ((x ^ 7u) & 7u)) & 1u) {
-            if (out && v->display) {
+            if (occupied && v->display) {
                 /* coverage: sms/modes vdp.collision */
                 v->collision = true;
-                break;
             }
-            out = o->color;
+            occupied = true;
+            if (!out)
+                out = o->color;
         }
     }
     return out;
@@ -359,7 +361,7 @@ static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigne
             if (k == 3 && col < 35)
                 continue;
             dx &= 7u;
-        } else if (o->y == 0xD0 || dx > (unsigned)hlimit) {
+        } else if (o->y == SMS_VDP_NO_OBJECT || dx > (unsigned)hlimit) {
             continue;
         }
         uint8_t c = m4_color(v, o, dx, voffset);
@@ -382,7 +384,7 @@ static void m4_prior(sms_vdp *v, unsigned y, uint8_t prior[16])
     v->overflow = overflow;
     v->overflow_index = index;
     memset(prior, 0xff, 16);
-    for (unsigned k = 1; k <= 2 && v->objects[k + 4].y != 0xd0; k++) {
+    for (unsigned k = 1; k <= 2 && v->objects[k + 4].y != SMS_VDP_NO_OBJECT; k++) {
         const sms_vdp_object *prev = &v->objects[k - 1];
         const sms_vdp_object *cur = &v->objects[k];
         for (unsigned x = 0; x < 8; x++) {
@@ -493,7 +495,7 @@ static void draw_span(sms_vdp *v, unsigned x, unsigned end)
     }
     bool mode4 = (v->video_mode == 8 || v->video_mode == 10) && !(v->latch_hscroll & 7u);
     if (end - x >= 8 && v->mode == SMS_VDP_MS && (mode4 || !v->video_mode) && y < 192 &&
-        v->objects[0].y == 0xd0) {
+        v->objects[0].y == SMS_VDP_NO_OBJECT) {
         while (x < end && ((x & 7u) || (x < 8 && v->left_clip)))
             pixel(v, x++, y);
         for (; x + 8 <= end; x += 8) {
