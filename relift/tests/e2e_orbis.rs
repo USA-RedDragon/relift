@@ -1045,6 +1045,7 @@ use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod native_ps5 {
+    mod draw;
     use super::{ImportSpec, Spec, synth, tiny};
     use std::path::{Path, PathBuf};
 
@@ -1121,6 +1122,7 @@ mod native_ps5 {
             || log.contains("native-x64-profile:") && log.contains("Zen 2 mismatch");
         if refused {
             assert_eq!(out.status.code(), Some(70), "{out:?}");
+            relift_build::skip_test(&format!("native PS5 host requirements: {log}"));
         }
         refused
     }
