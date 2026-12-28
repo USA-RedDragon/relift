@@ -714,6 +714,295 @@ TEST(md_machine_guest_irq2_requires_th_falling_and_all_three_enables)
     }
 }
 
+static bool guest_mouse_read(rl_ctx *c, uint8_t *mem, uint32_t port, uint8_t *value, bool tr)
+{
+    md_main_write(c, mem, port, 1, tr ? 0x20 : 0);
+    for (unsigned poll = 0; poll < 128; ++poll) {
+        c->time.budget -= 8;
+        uint8_t pins = (uint8_t)md_main_read(c, mem, port, 1);
+        if (!!(pins & 0x10) == tr) {
+            *value = pins & 15u;
+            return true;
+        }
+    }
+    return false;
+}
+
+static RL_LIFTED(mouse_reports)
+{
+    unsigned log = ACCESSORY_LOG;
+    for (unsigned p = 0; p < 2; ++p) {
+        uint32_t port = 0xa10003u + 2u * p;
+        md_main_write(c, mem, port + 6u, 1, 0x60);
+        md_main_write(c, mem, port, 1, 0x60);
+        md_main_write(c, mem, log++, 1, md_main_read(c, mem, port, 1) & 15u);
+        for (unsigned report = 0; report < 3; ++report) {
+            unsigned nibbles = report == 0 ? 5 : 9;
+            for (unsigned i = 0; i < nibbles; ++i) {
+                uint8_t result = 0xff;
+                (void)guest_mouse_read(c, mem, port, &result, (i & 1u) == 0);
+                md_main_write(c, mem, log++, 1, result);
+            }
+            md_main_write(c, mem, port, 1, 0x60);
+        }
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_polls_both_mouse_variants_and_retries_a_short_report)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, mouse_reports}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "mouse",
+    };
+    for (unsigned overflow = 0; overflow < 2; ++overflow) {
+        md_accessories accessories;
+        start_accessory_probe(&unit, "genesis.p1.device=mouse", "genesis.p2.device=mouse2", &accessories);
+        rl_input_snapshot input = {.pointer = {.dx = overflow ? 256 : 41, .dy = overflow ? -256 : 37,
+            .buttons = (1u << RL_PTR_LEFT) | (1u << RL_PTR_MIDDLE)}};
+        const uint16_t buttons[RL_INPUT_PADS] = {MD_PAD_START, MD_PAD_START};
+        md_accessories_sample(&accessories, &machine.io, &input, buttons);
+        CHECK_EQ(md_machine_run(&machine), 0);
+        CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+        unsigned log = ACCESSORY_LOG;
+        for (unsigned p = 0; p < 2; ++p) {
+            uint8_t motion[] = {11, 15, 15, 2, p ? 1 : 13, 2, 9, 13, 11};
+            if (overflow) {
+                motion[3] = 12;
+                motion[5] = motion[6] = motion[7] = motion[8] = 0;
+            }
+            CHECK_EQ(accessory_result(log++), 0);
+            for (unsigned j = 0; j < 5; ++j)
+                CHECK_EQ(accessory_result(log++), motion[j]);
+            for (unsigned j = 0; j < sizeof motion; ++j)
+                CHECK_EQ(accessory_result(log++), motion[j]);
+            const uint8_t empty_motion[] = {11, 15, 15, 0, p ? 1 : 13, 0, 0, 0, 0};
+            for (unsigned j = 0; j < sizeof empty_motion; ++j)
+                CHECK_EQ(accessory_result(log++), empty_motion[j]);
+        }
+        md_accessories_free(&accessories, &machine.io);
+        md_machine_free(&machine);
+    }
+}
+
+static RL_LIFTED(packet_unplug_probe)
+{
+    const unsigned port = 0xa10003;
+    md_main_write(c, mem, port + 6, 1, 0x60);
+    md_main_write(c, mem, port, 1, 0x60);
+    uint8_t data = 0xff;
+    uint8_t tag = (uint8_t)md_main_read(c, mem, ACCESSORY_LOG + 8, 1);
+    if (tag == 0) {
+        if (guest_mouse_read(c, mem, port, &data, true))
+            md_main_write(c, mem, ACCESSORY_LOG, 1, data);
+        unsigned count;
+        for (count = 0; count < 2048; ++count) {
+            c->time.budget -= 16;
+            if (rl_sync(c, mem, RL_M68K_ENTRY))
+                return RL_PENDING;
+            if (md_main_read(c, mem, ACCESSORY_LOG + 8, 1) == 4)
+                break;
+        }
+        md_main_write(c, mem, ACCESSORY_LOG + 3, 1, count < 2048 ? 0xa5 : 0xe1);
+        data = 0xff;
+        if (guest_mouse_read(c, mem, port, &data, false))
+            md_main_write(c, mem, ACCESSORY_LOG + 1, 1, data);
+        else
+            md_main_write(c, mem, ACCESSORY_LOG + 1, 1, 0xe0);
+        md_main_write(c, mem, port, 1, 0x60);
+        md_main_write(c, mem, ACCESSORY_LOG + 8, 1, 1);
+    }
+    for (;;) {
+        if (md_main_read(c, mem, ACCESSORY_LOG + 8, 1) == 2) {
+            data = 0xff;
+            if (guest_mouse_read(c, mem, port, &data, true))
+                md_main_write(c, mem, ACCESSORY_LOG + 2, 1, data);
+            md_main_write(c, mem, port, 1, 0x60);
+            md_main_write(c, mem, ACCESSORY_LOG + 8, 1, 3);
+            md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+        }
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+struct accessory_hotplug { md_io_device device; unsigned event; };
+
+static void accessory_switch_connection(rl_sched *sched, rl_event *event, uint64_t when)
+{
+    struct accessory_hotplug *state = event->opaque;
+    if (state->event++ == 0) {
+        md_io_connect(&machine.io, 0, MD_IO_NONE);
+        md_bus_write8(&machine.bus, when, ACCESSORY_LOG + 8, 4);
+        rl_sched_post(sched, event, 342000);
+    } else {
+        md_io_connect(&machine.io, 0, state->device);
+        md_bus_write8(&machine.bus, when, ACCESSORY_LOG + 8, 2);
+    }
+}
+
+TEST(md_machine_guest_times_out_on_unplug_and_can_resynchronize)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, packet_unplug_probe}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "packet unplug",
+    };
+    const md_io_device devices[] = {MD_IO_MOUSE, MD_IO_MOUSE2, MD_IO_SEGA_TAP};
+    char *const settings[] = {"genesis.p1.device=mouse", "genesis.p1.device=mouse2", "genesis.p1.device=sega-tap"};
+    const uint8_t headers[] = {11, 11, 15};
+    for (unsigned i = 0; i < sizeof devices / sizeof devices[0]; ++i) {
+        md_accessories accessories;
+        start_accessory_probe(&unit, settings[i], "genesis.p2.device=none", &accessories);
+        struct accessory_hotplug hotplug = {.device = devices[i]};
+        rl_event event = {.fire = accessory_switch_connection, .opaque = &hotplug};
+        rl_sched_post(machine.sched, &event, 3420);
+        CHECK_EQ(md_machine_run(&machine), 0);
+        CHECK_EQ(hotplug.event, 2);
+        CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG), headers[i]);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG + 3), 0xa5);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG + 1), 0xe0);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG + 2), headers[i]);
+        md_accessories_free(&accessories, &machine.io);
+        md_machine_free(&machine);
+    }
+}
+
+static RL_LIFTED(ea_tap_report)
+{
+    const unsigned port1 = 0xa10003, port2 = 0xa10005;
+    md_main_write(c, mem, port1 + 6, 1, 0x40);
+    md_main_write(c, mem, port2 + 6, 1, 0x7f);
+    md_main_write(c, mem, port1, 1, 0x40);
+    md_main_write(c, mem, port2, 1, 0x0c);
+    c->time.budget -= 12;
+    md_main_write(c, mem, ACCESSORY_LOG + 40, 1, md_main_read(c, mem, port1, 1) & 3u);
+    md_main_write(c, mem, port2, 1, 0x7c);
+    c->time.budget -= 12;
+    md_main_write(c, mem, ACCESSORY_LOG, 1, md_main_read(c, mem, port1, 1) & 0x3f);
+    for (unsigned phase = 0; phase < 7; ++phase) {
+        md_main_write(c, mem, port1, 1, phase & 1u ? 0 : 0x40);
+        for (unsigned slot = 0; slot < 4; ++slot) {
+            md_main_write(c, mem, port2, 1, 0x0c + 0x10 * slot);
+            c->time.budget -= 12;
+            md_main_write(c, mem, ACCESSORY_LOG + 1 + 4 * phase + slot, 1, md_main_read(c, mem, port1, 1) & 0x3f);
+        }
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_reads_ea_slots_with_shared_th_and_independent_selector)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, ea_tap_report}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "EA four-way",
+    };
+    md_accessories accessories;
+    const uint16_t buttons[RL_INPUT_PADS] = {MD_PAD_UP, MD_PAD_B | MD_PAD_A | MD_PAD_MODE,
+        MD_PAD_C | MD_PAD_START | MD_PAD_RIGHT, MD_PAD_X | MD_PAD_Z | MD_PAD_DOWN};
+    const rl_input_snapshot input = {0};
+    start_accessory_probe(&unit, "genesis.p1.device=pad3", "genesis.p2.device=none", &accessories);
+    md_accessories_sample(&accessories, &machine.io, &input, buttons);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG + 40), 2);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG) & 3u, 2);
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+
+    start_accessory_probe(&unit, "genesis.p1.device=ea-tap", "genesis.p2.device=pad3", &accessories);
+    CHECK_EQ(rl_settings_set("genesis.p1.slot1", "pad3"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("genesis.p1.slot3", "pad3"), RL_SETTING_OK);
+    md_accessories_attach(&accessories, &machine.io);
+    md_accessories_sample(&accessories, &machine.io, &input, buttons);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG + 40), 2);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG), 0x3c);
+    static const uint8_t expected[7][4] = {
+        {0x3e, 0x2f, 0x17, 0x3d}, {0x32, 0x23, 0x13, 0x31}, {0x3e, 0x2f, 0x17, 0x3d},
+        {0x32, 0x23, 0x13, 0x31}, {0x3e, 0x2f, 0x17, 0x3d}, {0x32, 0x20, 0x13, 0x30},
+        {0x3e, 0x27, 0x17, 0x3a},
+    };
+    for (unsigned phase = 0; phase < 7; ++phase)
+        for (unsigned slot = 0; slot < 4; ++slot)
+            CHECK_EQ(accessory_result(ACCESSORY_LOG + 1 + 4 * phase + slot), expected[phase][slot]);
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
+static RL_LIFTED(sega_tap_reports)
+{
+    unsigned log = ACCESSORY_LOG;
+    for (unsigned p = 0; p < 2; ++p) {
+        uint32_t port = 0xa10003u + 2u * p;
+        md_main_write(c, mem, port + 6u, 1, 0x60);
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            md_main_write(c, mem, port, 1, 0x60);
+            md_main_write(c, mem, log++, 1, md_main_read(c, mem, port, 1) & 15u);
+            for (unsigned i = 0; i < 18; ++i) {
+                uint8_t nibble = 0xff;
+                (void)guest_mouse_read(c, mem, port, &nibble, (i & 1u) == 0);
+                md_main_write(c, mem, log++, 1, nibble);
+            }
+        }
+        md_main_write(c, mem, port, 1, 0x60);
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_reads_two_team_players_with_different_slot_types)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, sega_tap_reports}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "Team Player",
+    };
+    md_accessories accessories;
+    start_accessory_probe(&unit, "genesis.p1.device=sega-tap", "genesis.p2.device=sega-tap", &accessories);
+    CHECK_EQ(rl_settings_set("genesis.p1.slot1", "pad3"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("genesis.p2.slot1", "pad3"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("genesis.p1.slot3", "mouse"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("genesis.p2.slot3", "mouse2"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("genesis.p1.slot4", "none"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("genesis.p2.slot4", "none"), RL_SETTING_OK);
+    md_accessories_attach(&accessories, &machine.io);
+    const uint16_t buttons[RL_INPUT_PADS] = {
+        MD_PAD_UP | MD_PAD_B, MD_PAD_DOWN | MD_PAD_C, MD_PAD_RIGHT | MD_PAD_A | MD_PAD_X,
+        MD_PAD_START, 0, MD_PAD_LEFT | MD_PAD_START | MD_PAD_Z, MD_PAD_START,
+    };
+    const rl_input_snapshot input = {.pointer = {.dx = 0x2a, .dy = 0, .buttons = 1u << RL_PTR_LEFT}};
+    md_accessories_sample(&accessories, &machine.io, &input, buttons);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    static const uint8_t expected[2][19] = {
+        {3, 15, 0, 0, 0, 1, 2, 15, 14, 14, 7, 11, 11, 0, 9, 2, 10, 0, 0},
+        {3, 15, 0, 0, 0, 1, 2, 15, 13, 13, 11, 7, 14, 0, 1, 2, 10, 0, 0},
+    };
+    unsigned log = ACCESSORY_LOG;
+    for (unsigned p = 0; p < 2; ++p)
+        for (unsigned retry = 0; retry < 2; ++retry)
+            for (unsigned i = 0; i < sizeof expected[p]; ++i)
+                CHECK_EQ(accessory_result(log++), retry && (i == 15 || i == 16) ? 0 : expected[p][i]);
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
 static void test_pin_irq(bool serial)
 {
     static const rl_fn_entry fns[] = {
