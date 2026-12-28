@@ -546,6 +546,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_umask: id = NR_umask; break;
     case PPC_fsync: id = NR_fsync; break;
     case PPC_fdatasync: id = NR_fdatasync; break;
+    case PPC_syncfs: id = NR_syncfs; break;
     case PPC_flock: id = NR_flock; break;
     case PPC_getdents64: id = NR_getdents64; break;
     case PPC_fcntl:
@@ -641,6 +642,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     case PPC_fadvise64_64:
         id = NR_fadvise64;
+        b[1] = pair(a[2], a[3]);
+        b[2] = pair(a[4], a[5]);
+        b[3] = a[1];
+        break;
+    case PPC_sync_file_range2:
+        id = NR_sync_file_range;
         b[1] = pair(a[2], a[3]);
         b[2] = pair(a[4], a[5]);
         b[3] = a[1];

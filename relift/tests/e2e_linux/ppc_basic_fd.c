@@ -150,6 +150,35 @@ static long file_advice_calls(long fd)
     return 0;
 }
 
+static long sync_range_calls(long fd)
+{
+#if defined(__powerpc__)
+    if (call6(308, fd, 7, 1, 8192, 0, 4096) || call6(308, fd, 128, 1, 8192, 0, 4096) != -22)
+        return 62;
+    if (call6(308, fd, 7, -1, 8192, 0, 4096) != -22 || call6(308, fd, 7, 1, 8192, -1, 4096) != -22 ||
+        call6(308, -1, 7, 1, 8192, 0, 4096) != -9)
+        return 63;
+#else
+    const long offset = (long)((1ULL << 32) + 8192);
+    if (call4(277, fd, offset, 4096, 7) || call4(277, fd, offset, 4096, 128) != -22)
+        return 62;
+    if (call4(277, fd, offset - (long)(2ULL << 32), 4096, 7) != -22 ||
+        call4(277, fd, offset, 4096 - (long)(1ULL << 32), 7) != -22 || call4(277, -1, offset, 4096, 7) != -9)
+        return 63;
+#endif
+    return 0;
+}
+
+static long syncfs_calls(long fd)
+{
+#if defined(__powerpc__)
+    const long syncfs_nr = 348;
+#else
+    const long syncfs_nr = 306;
+#endif
+    return call4(syncfs_nr, fd, 0, 0, 0) || call4(syncfs_nr, -1, 0, 0, 0) != -9 ? 64 : 0;
+}
+
 static long file_allocation_calls(void)
 {
     static const char file[] = "allocated";
@@ -173,7 +202,12 @@ static long file_allocation_calls(void)
         return 44;
 #endif
     long rc = file_advice_calls(fd);
-    return rc ? rc : call4(N_CLOSE, fd, 0, 0, 0) ? 45 : 0;
+    if (rc)
+        return rc;
+    long range = sync_range_calls(fd), fs = syncfs_calls(fd);
+    if (range && fs)
+        return 65;
+    return range ? range : fs ? fs : call4(N_CLOSE, fd, 0, 0, 0) ? 45 : 0;
 }
 
 struct vec { void *base; unsigned long len; };
