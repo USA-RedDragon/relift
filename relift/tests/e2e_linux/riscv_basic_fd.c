@@ -625,6 +625,48 @@ static long xattr_calls(void)
     return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 96 : 0;
 }
 
+static long xattrat_calls(void)
+{
+    static const char dir[] = "xattr-at-dir", file[] = "file", key[] = "user.relift_at", value[] = "abc", empty[] = "";
+    if (call4(N_MKDIRAT, -100, (long)dir, 0700, 0))
+        return 97;
+    long root = call4(N_OPENAT, -100, (long)dir, 0200000, 0);
+    long fd = call4(N_OPENAT, root, (long)file, 0102, 0600);
+    if (root < 0 || fd < 0)
+        return 98;
+    struct { unsigned long long value; unsigned int size, flags; } args = { (unsigned long)value, 3, 1 };
+    if (call6(463, root, (long)file, 0, (long)key, (long)&args, 8) != -22 ||
+        call6(463, root, (long)file, 0, (long)key, (long)&args, sizeof args))
+        return 99;
+    char buf[128];
+    args.value = (unsigned long)buf;
+    args.size = sizeof buf;
+    args.flags = 0;
+    if (call6(464, fd, (long)empty, 0x1000, (long)key, (long)&args, sizeof args) != 3 ||
+        buf[0] != 'a' || buf[1] != 'b' || buf[2] != 'c')
+        return 100;
+    long n = call6(465, root, (long)file, 0, (long)buf, sizeof buf, 0);
+    if (n < (long)sizeof key || n > (long)sizeof buf)
+        return 101;
+    int found = 0;
+    for (long i = 0; i + (long)sizeof key <= n; i++) {
+        if (i && buf[i - 1])
+            continue;
+        unsigned j = 0;
+        while (j < sizeof key && buf[i + j] == key[j])
+            ++j;
+        if (j == sizeof key)
+            found = 1;
+    }
+    if (!found || call4(466, fd, (long)empty, 0x1000, (long)key) ||
+        call6(464, root, (long)file, 0, (long)key, (long)&args, sizeof args) != -61)
+        return 102;
+    if (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, root, (long)file, 0, 0) ||
+        call4(N_CLOSE, root, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)dir, 0x200, 0))
+        return 103;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -680,7 +722,9 @@ static long run(void)
         rc = memory_lock_calls();
     if (!rc)
         rc = file_advice_calls();
-    return rc ? rc : xattr_calls();
+    if (!rc)
+        rc = xattr_calls();
+    return rc ? rc : xattrat_calls();
 }
 
 #if defined(__x86_64__)

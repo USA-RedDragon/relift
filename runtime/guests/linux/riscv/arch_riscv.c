@@ -296,6 +296,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 436: return lx_dispatch(c, mem, NR_close_range, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
+    case 463: return lx_dispatch(c, mem, NR_setxattrat, a);
+    case 464: return lx_dispatch(c, mem, NR_getxattrat, a);
+    case 465: return lx_dispatch(c, mem, NR_listxattrat, a);
+    case 466: return lx_dispatch(c, mem, NR_removexattrat, a);
     default: break;
     }
     if (RISCV_XLEN == 32) {
