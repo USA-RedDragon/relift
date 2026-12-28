@@ -20,7 +20,7 @@ relift-diff = { path = "../core/diff" }
 relift-guest = { path = "../core/guest" }
 relift-ir = { path = "../core/ir" }
 relift-proc = { path = "../core/proc" }
-rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "0eea93c951a99f5f10663d461745636d929ad4a9" }
+rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "b33da3b7e3be3697610e27d327e2627266dd80a2" }
 unicorn-engine = { version = "=2.1.5", default-features = false, features = ["arch_aarch64"] }
 
 [lints.rust]
