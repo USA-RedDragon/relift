@@ -251,10 +251,10 @@ void ctr_mem_release_backings(void)
 
 void ctr_mem_fini(void)
 {
-    ctr_mem_release_backings();
     if (ctr_p.vm_ready)
         rl_vm_destroy(&ctr_p.vm);
     ctr_p.vm_ready = false;
+    ctr_mem_release_backings();
     while (ctr_p.heap_aliases) {
         ctr_heap_alias *a = ctr_p.heap_aliases;
         ctr_p.heap_aliases = a->next;

@@ -281,16 +281,20 @@ TEST(mic_ignores_a_display_tick_after_process_exit)
     call(c, m, (uint32_t[]){0x30140, 1, 0, 8, 16, 1});
     data[8] = 0x5a;
     ctr_lock();
+    ctr_obj *session = ctr_handle_get(ctr_self(c), m);
+    CHECK(session);
+    ctr_obj_ref(session);
+    ctr_obj_ref(&block->o);
     ctr_process_exit(0);
-    ctr_unlock();
-    ctr_lock();
+    CHECK(ctr_p.exited);
+    CHECK_EQ(ctr_handle_close(handle), CTR_INVALID_HANDLE);
+    CHECK_EQ(ctr_handle_close(m), CTR_INVALID_HANDLE);
     ctr_mic_tick(8192);
-    ctr_mic_close();
-    ctr_unlock();
     CHECK_EQ(data[8], 0x5a);
     CHECK_EQ(data[CTR_PAGE - 4], 8);
-    CHECK_EQ(ctr_handle_close(handle), CTR_OK);
-    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+    ctr_obj_unref(session);
+    ctr_obj_unref(&block->o);
+    ctr_unlock();
 }
 
 TEST(mic_skips_private_storage_released_at_exit)
@@ -302,21 +306,28 @@ TEST(mic_skips_private_storage_released_at_exit)
     CHECK_EQ(ctr_memblock_create(BUF, CTR_PAGE, 3, 3, &handle), CTR_OK);
     ctr_memblock *block = ctr_handle_kind(ctr_self(c), handle, CTR_K_MEMBLOCK);
     CHECK(block);
-    if (block->backing) {
-        call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, handle});
-        call(c, m, (uint32_t[]){0x30140, 1, 0, 8, 16, 1});
-        ctr_lock();
-        ctr_process_exit(0);
-        ctr_unlock();
-        CHECK(!block->backing->has_shm);
-        ctr_lock();
-        ctr_mic_tick(8192);
-        ctr_mic_close();
-        ctr_unlock();
-        CHECK_EQ(ctr_p.exit_code, 0);
+    if (!block->backing) {
+        CHECK_EQ(ctr_handle_close(handle), CTR_OK);
+        CHECK_EQ(ctr_handle_close(m), CTR_OK);
+        return;
     }
-    CHECK_EQ(ctr_handle_close(handle), CTR_OK);
-    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+    call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, handle});
+    call(c, m, (uint32_t[]){0x30140, 1, 0, 8, 16, 1});
+    ctr_lock();
+    ctr_obj *session = ctr_handle_get(ctr_self(c), m);
+    CHECK(session);
+    ctr_obj_ref(session);
+    ctr_obj_ref(&block->o);
+    ctr_process_exit(0);
+    CHECK(ctr_p.exited);
+    CHECK(!block->backing->has_shm);
+    ctr_mic_tick(8192);
+    CHECK_EQ(ctr_p.exit_code, 0);
+    CHECK_EQ(ctr_handle_close(handle), CTR_INVALID_HANDLE);
+    CHECK_EQ(ctr_handle_close(m), CTR_INVALID_HANDLE);
+    ctr_obj_unref(session);
+    ctr_obj_unref(&block->o);
+    ctr_unlock();
 }
 
 TEST(mic_capture_stays_on_the_original_heap_pages)
