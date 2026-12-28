@@ -104,6 +104,7 @@ enum Kind {
     DepthOffset(u32),
     EarlyDepthTest2(bool),
     ShadowProbe(u8),
+    GasProbe(u8),
 }
 
 const RGBA4: u32 = 4;
@@ -406,6 +407,61 @@ fn shadow_probe(l: &mut List, mode: u8) {
     }
 }
 
+const GAS_TEXEL: [[u16; 2]; 3] = [[0x3B77, 0x3A66], [0x3800, 0x3880], [0xBD00, 0xBB80]];
+const GAS_EXPECT: [[u8; 3]; 6] = [
+    [234, 122, 46],
+    [208, 80, 72],
+    [116, 26, 134],
+    [138, 32, 128],
+    [0, 0, 40],
+    [0, 0, 40],
+];
+
+fn gas_texel(mode: u8) -> u32 {
+    let [p, d] = GAS_TEXEL[usize::from(mode / 2)];
+    (u32::from(p) << 16 | u32::from(d)).swap_bytes()
+}
+
+fn gas_probe(l: &mut List, mode: u8) {
+    shadow_probe(l, 0);
+    l.one(0x083, 0);
+    l.one(0x08B, 0);
+    l.one(0x0E0, 7 | u32::from(mode & 1) << 3);
+    l.put(0x0E4, &[0x3A66, 0x38CC, 0], true);
+    l.one(0x122, 0);
+    let colors: [[i32; 3]; 9] = [
+        [0, 0, 40],
+        [30, 10, 90],
+        [90, 20, 140],
+        [160, 40, 120],
+        [220, 90, 60],
+        [250, 160, 30],
+        [255, 220, 120],
+        [255, 255, 230],
+        [255, 255, 255],
+    ];
+    let pack = |rgb: [u32; 3]| rgb[0] | rgb[1] << 8 | rgb[2] << 16;
+    let mut table = [0; 16];
+    for i in 0..8 {
+        table[i + 8] = pack(colors[i].map(|v| v as u32));
+        table[i] = pack(std::array::from_fn(|c| {
+            let d = (colors[i + 1][c] - colors[i][c]) / 2;
+            d.unsigned_abs() | u32::from(d < 0) << 7
+        }));
+    }
+    l.one(0x123, 0);
+    l.put(0x124, &table, false);
+    let fog = |i: u32| {
+        let x = i as f32 / 128.0;
+        ((0.95 - 0.9 * x * x * (3.0 - 2.0 * x)) * 2047.0 + 0.5) as i32
+    };
+    let table: [u32; 128] = std::array::from_fn(|i| {
+        let i = i as u32;
+        (fog(i) as u32) << 13 | ((fog(i + 1) - fog(i)) as u32 & 0x1FFF)
+    });
+    l.put(0x0E8, &table, false);
+}
+
 fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     let s = relift_gpu_pica::parse(shbin).expect("picasso's SHBIN parses");
     let d = &s.dvles[0];
@@ -477,6 +533,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
             l.put(0x04C, &[1, 0, f24(0.75)], true);
         }
         Kind::ShadowProbe(mode) => shadow_probe(&mut l, mode),
+        Kind::GasProbe(mode) => gas_probe(&mut l, mode),
         Kind::Procedural => proctex(&mut l),
         Kind::BorderProbe(unit, mode) => border_probe(&mut l, unit, mode),
         Kind::Cube => cube(&mut l),
@@ -567,6 +624,9 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .flatten()
             .map(f32::to_bits)
             .collect();
+    }
+    if let Kind::GasProbe(_) = kind {
+        return vertices(Kind::ShadowProbe(0));
     }
     if let Kind::ShadowProbe(mode) = kind {
         let quad = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
@@ -717,6 +777,10 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(shadow_texels(mode));
     }
+    if let Kind::GasProbe(mode) = kind {
+        blob.resize(TEX_AT as usize / 4, 0);
+        blob.extend(std::iter::repeat_n(gas_texel(mode), 64));
+    }
     if let Some(bg) = kind.background() {
         assert!(
             blob.len() <= BG_AT as usize / 4,
@@ -855,6 +919,23 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     assert_eq!((info.width, info.height), (400, 480));
     px.truncate(400 * 240 * 3);
     Some(px)
+}
+
+#[test]
+fn gas_shading_selects_signed_density_for_rgb() {
+    for (mode, want) in GAS_EXPECT.into_iter().enumerate() {
+        let Some(top) = draw(
+            &format!("gas-{mode}"),
+            SHADER_CUBE,
+            Kind::GasProbe(mode as u8),
+        ) else {
+            return;
+        };
+        assert!(
+            top.as_chunks::<3>().0.iter().all(|&p| p == want),
+            "mode {mode}"
+        );
+    }
 }
 
 #[test]

@@ -99,6 +99,7 @@ pub struct Config {
     /// 0 off, 1 linear, 5 table, 7 gas (other values: off).
     pub fog_mode: u8,
     pub z_flip: bool,
+    pub gas_light: bool,
     /// The alpha function when the test is on.
     pub alpha_test: Option<u8>,
     /// Texture units 0-2 enabled, and texture 3 (procedural).
@@ -130,6 +131,7 @@ impl Config {
             alpha_update: s.buffer.alpha_update,
             fog_mode: s.fog.mode,
             z_flip: s.fog.z_flip,
+            gas_light: s.fog.mode == 7 && s.fog.gas_light,
             alpha_test: s.alpha_test.enabled.then_some(s.alpha_test.func),
             tex_enabled: [
                 s.tex[0].enabled,
@@ -194,7 +196,7 @@ impl Config {
             .fold(0, |a, (i, &e)| a | u32::from(e) << i);
         w.extend([
             u32::from(self.rgb_update) | u32::from(self.alpha_update) << 4,
-            u32::from(self.fog_mode) | u32::from(self.z_flip) << 8,
+            u32::from(self.fog_mode) | u32::from(self.z_flip) << 8 | u32::from(self.gas_light) << 9,
             self.alpha_test.map_or(0, |f| 0x100 | u32::from(f)),
             tex | u32::from(self.tex0_kind) << 4
                 | u32::from(self.tex2_uses_coord1) << 8
@@ -252,7 +254,9 @@ pub const DATA_FOG_LUT: u32 = 9;
 pub const DATA_PROCTEX: u32 = light::LIGHT_DATA_END;
 const DATA_BORDER: u32 = DATA_PROCTEX + proctex::DATA_ELEMENTS;
 const DATA_LOD_BIAS: u32 = DATA_BORDER + 3;
-pub const DATA_LEN: u32 = DATA_LOD_BIAS + 1;
+const DATA_GAS: u32 = DATA_LOD_BIAS + 1;
+const DATA_GAS_LUT: u32 = DATA_GAS + 1;
+pub const DATA_LEN: u32 = DATA_GAS_LUT + 4;
 
 pub(crate) fn lod_bias(raw: u16) -> i16 {
     (raw << 3) as i16 >> 3
@@ -298,6 +302,15 @@ pub fn data(s: &FragState) -> Vec<u32> {
     put(DATA_PARAMS, 1, u32::from(s.fog.linear_slope));
     put(DATA_PARAMS, 2, u32::from(s.fog.linear_offset));
     put(DATA_PARAMS, 3, s.tex0_shadow & 0xFF_FFFE);
+    put(
+        DATA_GAS,
+        0,
+        u32::from(s.fog.gas_attenuation) | u32::from(s.fog.gas_accmax) << 16,
+    );
+    put(DATA_GAS, 1, u32::from(s.fog.density_source));
+    for (i, &word) in s.fog.gas_lut.iter().enumerate() {
+        put(DATA_GAS_LUT + i as u32 / 4, i % 4, word);
+    }
     for (i, &e) in s.fog.lut.iter().enumerate().take(128) {
         put(DATA_FOG_LUT + i as u32 / 4, i % 4, e & 0xff_ffff);
     }
@@ -371,6 +384,7 @@ const GLSL_FLOOR: u32 = 8;
 const GLSL_SQRT: u32 = 31;
 const GLSL_FMIN: u32 = 37;
 const GLSL_FMAX: u32 = 40;
+const GLSL_UNPACK_HALF_2X16: u32 = 62;
 
 type Rgba = [u32; 4];
 
@@ -1078,6 +1092,83 @@ impl<'a> Gen<'a> {
         self.unorm8(f)
     }
 
+    fn table_word(&mut self, table: u32, i: u32) -> u32 {
+        let base = if self.kat { KAT_DATA } else { 0 };
+        let row = self.uk(op::SHIFT_RIGHT_LOGICAL, i, 2);
+        let row = self.uk(op::I_ADD, row, base + table);
+        let col = self.uk(op::BITWISE_AND, i, 3);
+        let p = self.ptr(row, col);
+        self.m.emit(op::LOAD, self.u32t, &[p])
+    }
+
+    fn half_pair(&mut self, bits: u32) -> [u32; 2] {
+        let v2 = self.m.t_vec(self.f32t, 2);
+        let v = self.ext(v2, GLSL_UNPACK_HALF_2X16, &[bits]);
+        [0, 1].map(|i| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[v, i]))
+    }
+
+    fn gas_index(&mut self, density: u32, scale: u32, bins: f32) -> u32 {
+        let x = self.f2(op::F_MUL, density, scale);
+        let x = self.fclamp01(x);
+        let bins = self.cf(bins);
+        let x = self.f2(op::F_MUL, x, bins);
+        self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[x])
+    }
+
+    fn gas(&mut self, c: Rgba) -> Rgba {
+        let packed = c.into_iter().enumerate().fold(self.cu(0), |acc, (i, x)| {
+            let x = self.uk(op::SHIFT_LEFT_LOGICAL, x, 8 * i as u32);
+            self.u2(op::BITWISE_OR, acc, x)
+        });
+        let [depth, plain] = self.half_pair(packed);
+        let params = self.data(DATA_GAS, 0);
+        let [atten, accmax] = self.half_pair(params);
+        let src = self.data(DATA_GAS, 1);
+        let depth_rgb = self.bk(op::I_NOT_EQUAL, src, 0);
+        let density = self
+            .m
+            .emit(op::SELECT, self.f32t, &[depth_rgb, depth, plain]);
+        let i = self.gas_index(density, accmax, 256.0);
+        let in_range = self.bk(op::U_LESS_THAN, i, 256);
+        let max = self.cu(255);
+        let i = self.sel(in_range, i, max);
+        let row = self.uk(op::SHIFT_RIGHT_LOGICAL, i, 5);
+        let frac = self.uk(op::BITWISE_AND, i, 31);
+        let slopes = self.table_word(DATA_GAS_LUT, row);
+        let row = self.uk(op::I_ADD, row, 8);
+        let bases = self.table_word(DATA_GAS_LUT, row);
+        let rgb = [0, 8, 16].map(|shift| {
+            let m = self.uk(op::SHIFT_RIGHT_LOGICAL, slopes, shift);
+            let mag = self.uk(op::BITWISE_AND, m, 127);
+            let sign = self.uk(op::BITWISE_AND, m, 128);
+            let negative = self.bk(op::I_NOT_EQUAL, sign, 0);
+            let dx = self.u2(op::I_MUL, mag, frac);
+            let dx = self.uk(op::SHIFT_RIGHT_LOGICAL, dx, 5);
+            let dx = self.uk(op::SHIFT_LEFT_LOGICAL, dx, 1);
+            let b = self.uk(op::SHIFT_RIGHT_LOGICAL, bases, shift);
+            let b = self.uk(op::BITWISE_AND, b, 255);
+            let lo = self.u2(op::I_SUB, b, dx);
+            let hi = self.u2(op::I_ADD, b, dx);
+            let v = self.sel(negative, lo, hi);
+            self.finish_channel(v, 0)
+        });
+        let i = self.gas_index(depth, atten, 2048.0);
+        let row = self.uk(op::SHIFT_RIGHT_LOGICAL, i, 4);
+        let in_range = self.bk(op::U_LESS_THAN, row, 128);
+        let last = self.cu(127);
+        let row = self.sel(in_range, row, last);
+        let base_index = self.uk(op::SHIFT_LEFT_LOGICAL, row, 4);
+        let frac = self.u2(op::I_SUB, i, base_index);
+        let entry = self.table_word(DATA_FOG_LUT, row);
+        let slope = self.sext(entry, 13);
+        let a = self.uk(op::SHIFT_RIGHT_LOGICAL, entry, 13);
+        let a = self.uk(op::SHIFT_LEFT_LOGICAL, a, 4);
+        let d = self.u2(op::I_MUL, slope, frac);
+        let a = self.u2(op::I_ADD, a, d);
+        let a = self.uk(op::SHIFT_RIGHT_ARITHMETIC, a, 7);
+        [rgb[0], rgb[1], rgb[2], self.finish_channel(a, 0)]
+    }
+
     fn fog(&mut self, c: Rgba) -> (Rgba, u32) {
         let f = self.fog_factor();
         let inv = self.inv(f);
@@ -1109,8 +1200,11 @@ impl<'a> Gen<'a> {
     }
 
     fn body(&mut self) -> Result<(Rgba, Option<u32>, u32), Unsupported> {
-        if self.c.fog() == 7 {
-            return Err(Unsupported("gas (fog mode 7)".into()));
+        if self.c.fog_mode == 3 {
+            return Err(Unsupported("gas (fog mode 3)".into()));
+        }
+        if self.c.fog() == 7 && (self.c.gas_light || self.c.z_flip || self.c.alpha_test.is_some()) {
+            return Err(Unsupported("gas lighting, flip or alpha test".into()));
         }
         if self.kat && self.c.lighting {
             let l = self.lit()?;
@@ -1139,10 +1233,10 @@ impl<'a> Gen<'a> {
             }
             prev = out;
         }
-        let (color, fogf) = if self.c.fog() == 0 {
-            (prev, self.cu(255))
-        } else {
-            self.fog(prev)
+        let (color, fogf) = match self.c.fog() {
+            0 => (prev, self.cu(255)),
+            7 => (self.gas(prev), self.cu(255)),
+            _ => self.fog(prev),
         };
         let pass = self.c.alpha_test.map(|f| self.alpha_pass(f, color[3]));
         Ok((color, pass, fogf))
@@ -1564,7 +1658,28 @@ pub fn eval(c: &Config, data: &[u32], inp: &Inputs) -> Outputs {
     }
     let mut color = prev;
     o.fog = 255;
-    if matches!(c.fog(), 1 | 5) {
+    if c.fog() == 7 {
+        let [r, g, b, a] = color.map(|x| x as u16);
+        let params = d(DATA_GAS, 0) as u32;
+        let depth = light::half(g << 8 | r);
+        let plain = light::half(a << 8 | b);
+        let density = if d(DATA_GAS, 1) != 0 { depth } else { plain };
+        let scaled = |v: f32, k: u16, n: f32| ((v * light::half(k)).clamp(0.0, 1.0) * n) as usize;
+        let i = scaled(density, (params >> 16) as u16, 256.0).min(255);
+        let slope = data[4 * DATA_GAS_LUT as usize + (i >> 5)];
+        let base = data[4 * DATA_GAS_LUT as usize + 8 + (i >> 5)];
+        for (c, out) in color.iter_mut().enumerate().take(3) {
+            let m = (slope >> (8 * c) & 255) as i32;
+            let mag = (m & 127) * (i & 31) as i32 / 32;
+            let step = if m & 128 == 0 { mag } else { -mag };
+            *out = ((base >> (8 * c) & 255) as i32 + 2 * step).clamp(0, 255);
+        }
+        let a = scaled(depth, params as u16, 2048.0);
+        let i = (a >> 4).min(127);
+        let frac = (a - 16 * i) as i32;
+        let e = data[4 * DATA_FOG_LUT as usize + i];
+        color[3] = (((e >> 13) as i32 * 16 + sext(e, 13) * frac) >> 7).clamp(0, 255);
+    } else if matches!(c.fog(), 1 | 5) {
         let mut z = inp.depth;
         if c.z_flip {
             z = 1.0 - z;

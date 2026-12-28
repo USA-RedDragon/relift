@@ -396,7 +396,31 @@ fn fog_table() {
     assert_eq!(run(&fog_cfg(5, false), &d, &i).fog, 255);
     i.depth = 0.0;
     assert_eq!(run(&fog_cfg(5, false), &d, &i).fog, 0);
-    assert_eq!(run(&fog_cfg(3, false), &d, &i).fog, 255);
+    for inactive in [2, 4, 6] {
+        assert_eq!(run(&fog_cfg(inactive, false), &d, &i).fog, 255);
+    }
+}
+
+#[test]
+fn gas_shading_uses_independent_rgb_and_alpha_densities() {
+    use relift_gpu_pica::regs::{FragState, Regs, id};
+    let mut r = Regs::default();
+    r.write(id::TEXENV_UPDATE_BUFFER, 7, 15);
+    r.write(id::GAS_ATTENUATION, 0x3C00, 15);
+    r.write(id::GAS_ACCMAX, 0x3C00, 15);
+    r.write(id::GAS_LUT_INDEX, 8, 15);
+    r.write(id::GAS_LUT_DATA, 0x0A_141E, 15);
+    r.write(id::GAS_LUT_INDEX, 12, 15);
+    r.write(id::GAS_LUT_DATA, 0x28_323C, 15);
+    r.write(id::FOG_LUT_INDEX, 64, 15);
+    r.write(id::FOG_LUT_DATA, 1024 << 13, 15);
+    let i = inputs([0, 0x38, 0, 0], [0; 4], [0; 4]);
+    for (source, want) in [(0, [30, 20, 10, 128]), (8, [60, 50, 40, 128])] {
+        r.write(id::TEXENV_UPDATE_BUFFER, 7 | source, 15);
+        let s = FragState::of(&r);
+        let d = frag::data(&s);
+        assert_eq!(frag::eval(&fog_cfg(7, false), &d, &i).color, want);
+    }
 }
 
 /// The alpha test against reference 128 for alphas 127, 128 and 129.
@@ -528,8 +552,18 @@ fn fragment_forms() {
     spirv_val(&frag::shader(&l).expect("lit fragment form"));
     l.light.env = 7;
     assert!(frag::shader(&l).is_err() && frag::kat(&l).is_err());
-    let mut g = c;
-    g.fog_mode = 7;
+    let mut g = Config {
+        fog_mode: 7,
+        alpha_test: None,
+        ..c
+    };
+    for shade in [frag::shader(&g), frag::kat(&g)] {
+        spirv_val(&shade.expect("unlit gas shading"));
+    }
+    g.gas_light = true;
+    assert!(frag::shader(&g).is_err() && frag::kat(&g).is_err());
+    g.gas_light = false;
+    g.fog_mode = 3;
     assert!(frag::shader(&g).is_err() && frag::kat(&g).is_err());
     let mut p = c;
     p.tex_enabled[3] = true;

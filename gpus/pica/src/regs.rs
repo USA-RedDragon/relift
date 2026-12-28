@@ -30,6 +30,9 @@ pub mod id {
     pub const FOG_LINEAR_OFFSET: u16 = 0x0E3;
     pub const GAS_ATTENUATION: u16 = 0x0E4;
     pub const GAS_ACCMAX: u16 = 0x0E5;
+    pub const GAS_LIGHT_Z_COLOR: u16 = 0x122;
+    pub const GAS_LUT_INDEX: u16 = 0x123;
+    pub const GAS_LUT_DATA: u16 = 0x124;
     pub const FOG_LUT_INDEX: u16 = 0x0E6;
     pub const FOG_LUT_DATA: u16 = 0x0E8;
     pub const TEXENV_BUFFER_COLOR: u16 = 0x0FD;
@@ -76,6 +79,7 @@ pub struct Regs {
     pub words: Vec<u32>,
     /// 128 fog entries (24-bit).
     pub fog_lut: Vec<u32>,
+    pub gas_lut: [u32; 16],
     /// 24 lighting tables of 256 entries (24-bit), numbered as
     /// `GPUREG_LIGHTING_LUT_INDEX` bits 8-12 (D0 0, D1 1, FR 3, RB 4, RG 5,
     /// RR 6, SP0-7 8-15, DA0-7 16-23).
@@ -90,6 +94,7 @@ impl Default for Regs {
         Regs {
             words: vec![0; 0x300],
             fog_lut: vec![0; 128],
+            gas_lut: [0; 16],
             light_lut: vec![0; 24 * 256],
             proctex_lut: vec![0; 8 * 256],
         }
@@ -120,6 +125,10 @@ impl Regs {
             let i = self.get(id::FOG_LUT_INDEX);
             self.fog_lut[(i & 127) as usize] = v & 0xff_ffff;
             self.words[usize::from(id::FOG_LUT_INDEX)] = i.wrapping_add(1) & 0xffff;
+        } else if r == id::GAS_LUT_DATA {
+            let i = self.get(id::GAS_LUT_INDEX);
+            self.gas_lut[(i & 15) as usize] = v & 0xff_ffff;
+            self.words[usize::from(id::GAS_LUT_INDEX)] = i.wrapping_add(1) & 15;
         } else if (id::LIGHTING_LUT_DATA..id::LIGHTING_LUT_DATA + 8).contains(&r) {
             let i = self.get(id::LIGHTING_LUT_INDEX);
             let table = (i >> 8 & 31) as usize;
@@ -261,6 +270,8 @@ pub struct Fog {
     /// float1.5.10.
     pub gas_attenuation: u16,
     pub gas_accmax: u16,
+    pub gas_light: bool,
+    pub gas_lut: [u32; 16],
     /// 128 entries: bits 0-12 the difference to the next entry
     /// (fixed1.1.11), 13-23 the value (fixed0.0.11).
     pub lut: Vec<u32>,
@@ -520,6 +531,8 @@ impl FragState {
             linear_offset: r.get(id::FOG_LINEAR_OFFSET) as u16,
             gas_attenuation: r.get(id::GAS_ATTENUATION) as u16,
             gas_accmax: r.get(id::GAS_ACCMAX) as u16,
+            gas_light: r.get(id::GAS_LIGHT_Z_COLOR) & 0x1ff != 0,
+            gas_lut: r.gas_lut,
             lut: r.fog_lut.clone(),
         };
         let at = r.get(id::FRAGOP_ALPHA_TEST);
