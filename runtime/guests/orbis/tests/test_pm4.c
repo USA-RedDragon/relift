@@ -1100,6 +1100,37 @@ static const uint32_t fullscreen[] = {
         CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0);
         CHECK_EQ(g_mem[2048 + i], covered ? 0x3F000000 : (i & 1) ? 0x3F800000 : 0x3E800000);
     }
+    /** @brief Flat D32 at 0.5, strict LESS against an equal clear value.
+     * Opposite signs isolate bias before comparison and in depth copyback. */
+    for (unsigned pass = 0; pass < 4; ++pass) {
+        uint32_t bias_factor = pass & 1 ? 0xc1000000u : 0x41000000u;
+        const uint32_t biased[] = {
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x1800u | (pass & 2 ? 4u : 0),
+            hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x2de, 0x1e9, 0, 0x41800000, bias_factor, 0x41800000, bias_factor,
+            hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        };
+        memcpy(g_mem, biased, sizeof biased);
+        for (unsigned i = 0; i < 1024; ++i) {
+            g_mem[1024 + i] = 0;
+            g_mem[2048 + i] = 0x3f000000;
+        }
+        bool drawn = rl_orbis_pm4_run(p, BASE, sizeof biased / 4);
+        if (!drawn)
+            fprintf(stderr, "polygon offset: %s\n", p->error);
+        CHECK(drawn);
+        for (unsigned i = 0; i < 1024; ++i) {
+            unsigned x = i % 64, y = i / 64;
+            bool covered = (pass & 1) && x >= 2 && x < 14 && y >= 3 && y < 13;
+            CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0);
+            if (covered)
+                CHECK(g_mem[2048 + i] < 0x3f000000 && g_mem[2048 + i] > 0x3effff00);
+            else
+                CHECK_EQ(g_mem[2048 + i], 0x3f000000);
+        }
+        g_mem[10] = 0;
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof biased / 4));
+        CHECK(strstr(p->error, "POLY_OFFSET"));
+    }
     /** @brief D32 and S8 in distinct Z_X tiles. Flip winding to select each face. */
     uint32_t stencil[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 4,

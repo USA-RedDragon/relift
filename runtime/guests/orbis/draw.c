@@ -670,6 +670,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
         .pNext = r->provoking_last ? &provoking : next, .rasterizerDiscardEnable = r->discard,
         .polygonMode = r->wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
+        .depthBiasEnable = r->bias_constant != 0 || r->bias_slope != 0,
+        .depthBiasConstantFactor = r->bias_constant, .depthBiasSlopeFactor = r->bias_slope,
         .lineWidth = 1, .frontFace = r->clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .cullMode = (r->cull_front ? VK_CULL_MODE_FRONT_BIT : 0) | (r->cull_back ? VK_CULL_MODE_BACK_BIT : 0) };
     VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,

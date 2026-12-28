@@ -412,8 +412,20 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
             rl_orbis_pm4_fail(p, k, "unsupported PA_SC_LINE_CNTL endcaps or control");
     } else if (mode & 0x18u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_MODE %#x", mode);
-    if (mode & 0x3800u)
-        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET %#x", mode);
+    /** @brief Mesa d31140da radv_cmd_buffer.c:4653-4696,13715-13716.
+     * Vulkan has one factor pair for both faces. RADV scales slope by 16. */
+    if (mode & 0x3800u) {
+        uint32_t slope = rl_orbis_pm4_reg(p, 0xA2E0), constant = rl_orbis_pm4_reg(p, 0xA2E1);
+        if ((mode & 0x3800u) != 0x1800 || r->wireframe || rl_orbis_pm4_reg(p, 0xA2DE) != 0x1E9 ||
+            rl_orbis_pm4_reg(p, 0xA2DF) || slope != rl_orbis_pm4_reg(p, 0xA2E2) ||
+            constant != rl_orbis_pm4_reg(p, 0xA2E3))
+            rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET %#x", mode);
+        memcpy(&r->bias_slope, &slope, sizeof slope);
+        memcpy(&r->bias_constant, &constant, sizeof constant);
+        if (!isfinite(r->bias_slope) || !isfinite(r->bias_constant))
+            rl_orbis_pm4_fail(p, k, "nonfinite PA_SU_POLY_OFFSET");
+        r->bias_slope /= 16;
+    }
     if (mode & 0x100000u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PERSP_CORR_DIS %#x", mode);
     if (mode & 0x200000u)
@@ -725,6 +737,8 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
         rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE");
     raster(p, k, &d->raster);
     attachments(p, k, d);
+    if ((rl_orbis_pm4_reg(p, 0xA205) & 0x3800u) && (!d->depth.test || d->depth.image.bytes_per_pixel != 4))
+        rl_orbis_pm4_fail(p, k, "PA_SU_POLY_OFFSET requires D32");
     d->primitive = (rl_orbis_primitive)primitive;
     d->instances = rl_orbis_pm4_reg(p, 0xC24D);
     /** @brief Mesa d31140da radv_cmd_buffer.c writes the GFX9+ UCONFIG
