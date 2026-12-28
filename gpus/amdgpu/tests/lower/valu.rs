@@ -704,6 +704,146 @@ fn half_integer_arithmetic() {
 }
 
 #[test]
+fn packed_integer_clamp() {
+    let mut w = Wave::new();
+    w.v[2] = I;
+    w.v[3] = rot(&I, 5);
+    w.v[4] = rot(&I, 9);
+    for op in 0..14 {
+        let c = if matches!(op, 0 | 9) { v(4) << 18 } else { 0 };
+        let code = prog(&[vec![0xcc00c003 | op << 16, v(2) | v(3) << 9 | c | 3 << 27]]);
+        use relift_gpu_amdgpu::lower::Lower;
+        use relift_gpu_amdgpu::{Decode, Isa};
+        let mut o = options();
+        o.float_mode = 0xc0;
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let shader = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&shader);
+        let out = run_module(&relift_gpu_spvi::Module::parse(&shader), &w);
+        for l in 0..32 {
+            for shift in [0, 16] {
+                let a = (w.v[2][l] >> shift) as u16;
+                let b = (w.v[3][l] >> shift) as u16;
+                let c = (w.v[4][l] >> shift) as u16;
+                let (x, y) = (a as i16, b as i16);
+                let want = match op {
+                    0 => {
+                        let sum = i32::from(x) * i32::from(y) + i32::from(c as i16);
+                        sum.clamp(-32768, 32767) as u16
+                    }
+                    1 => a.wrapping_mul(b),
+                    2 => x.saturating_add(y) as u16,
+                    3 => x.saturating_sub(y) as u16,
+                    4 => b.wrapping_shl(a.into()),
+                    5 => b.wrapping_shr(a.into()),
+                    6 => y.wrapping_shr(a.into()) as u16,
+                    7 => x.max(y) as u16,
+                    8 => x.min(y) as u16,
+                    9 => a.saturating_mul(b).saturating_add(c),
+                    10 => a.saturating_add(b),
+                    11 => a.saturating_sub(b),
+                    12 => a.max(b),
+                    _ => a.min(b),
+                };
+                assert_eq!((out.v[3][l] >> shift) as u16, want, "op {op} lane {l}");
+            }
+        }
+    }
+}
+
+#[test]
+fn packed_integer_literals() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let mut o = options();
+    o.float_mode = 0xc0;
+    for op in 0..14 {
+        let mad = matches!(op, 0 | 9);
+        let count = if mad { 3 } else { 2 };
+        for idx in 0..count {
+            let run_case = |literal| {
+                let mut args = [v(2), v(3), if mad { v(4) } else { 0 }];
+                if literal {
+                    args[idx] = 255;
+                }
+                let mut inst = vec![
+                    0xcc00c006 | op << 16,
+                    args[0] | args[1] << 9 | args[2] << 18 | 3 << 27,
+                ];
+                if literal {
+                    inst.push(0x80010002);
+                }
+                let p = Isa::Ps5.decode_all(&prog(&[inst])).unwrap();
+                let shader = Isa::Ps5.lower(&p, &o).unwrap();
+                spirv_val(&shader);
+                let mut seed = Wave::new();
+                seed.s[EXEC_LO as usize] = 0xf5ffffff;
+                seed.v[2] = I;
+                seed.v[3] = rot(&I, 5);
+                seed.v[4] = rot(&I, 9);
+                if !literal {
+                    seed.splat(2 + idx, 0x80010002);
+                }
+                run_module(&relift_gpu_spvi::Module::parse(&shader), &seed).v[6]
+            };
+            assert_eq!(run_case(true), run_case(false), "op {op} operand {idx}");
+        }
+    }
+}
+
+#[test]
+fn packed_integer_halves() {
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0x7ffefffd;
+    w.v[2] = I;
+    w.v[3] = rot(&I, 5);
+    w.v[4] = rot(&I, 9);
+    let mut refused = Vec::new();
+    for op in 0..14 {
+        for (lo, hi) in [(0, 7), (3, 2), (4, 1)] {
+            let mad = matches!(op, 0 | 9);
+            let c = if mad { v(4) << 18 } else { 0 };
+            let code = prog(&[vec![
+                0xcc000003 | op << 16 | lo << 11 | (hi & 4) << 12,
+                v(2) | v(3) << 9 | c | (hi & 3) << 27,
+            ]]);
+            if let Err(e) = lower_with(&code, &options()) {
+                refused.push(e);
+                continue;
+            }
+            let out = run(&code, &w);
+            for l in 0..32 {
+                let half = |sel: u32| {
+                    let a = (w.v[2][l] >> ((sel & 1) * 16)) as u16;
+                    let b = (w.v[3][l] >> ((sel & 2) * 8)) as u16;
+                    let c = (w.v[4][l] >> ((sel & 4) * 4)) as u16;
+                    match op {
+                        0 | 9 => a.wrapping_mul(b).wrapping_add(c),
+                        1 => a.wrapping_mul(b),
+                        2 | 10 => a.wrapping_add(b),
+                        3 | 11 => a.wrapping_sub(b),
+                        4 => b.wrapping_shl(a.into()),
+                        5 => b.wrapping_shr(a.into()),
+                        6 => (b as i16).wrapping_shr(a.into()) as u16,
+                        7 => (a as i16).max(b as i16) as u16,
+                        8 => (a as i16).min(b as i16) as u16,
+                        12 => a.max(b),
+                        _ => a.min(b),
+                    }
+                };
+                let want = if w.s[EXEC_LO as usize] >> l & 1 == 0 {
+                    w.v[3][l]
+                } else {
+                    u32::from(half(lo)) | u32::from(half(hi)) << 16
+                };
+                assert_eq!(out.v[3][l], want, "op {op} lo {lo} hi {hi} lane {l}");
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
 fn half_reverse_shifts() {
     let mut w = Wave::new();
     w.v[2] = std::array::from_fn(|l| 0xabcd0000 | l as u32);

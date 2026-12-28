@@ -496,7 +496,7 @@ impl Tx {
                 let lo = self.m.c_i32(-32768);
                 let hi = self.m.c_i32(32767);
                 let x = self.ext(self.i32t, glsl::S_CLAMP, &[x, lo, hi]);
-                let bits = self.u(x);
+                let bits = self.m.bitcast(self.u32t, x);
                 self.opk(op::BITWISE_AND, bits, 65535)
             }
             _ => self.norm16(a, name == "V_CVT_PKNORM_I16_F32"),
@@ -1125,7 +1125,107 @@ impl Tx {
         })
     }
 
+    /// RDNA VOP3P: OP_SEL selects the low result's inputs; OP_SEL_HI
+    /// and OP_SEL_HI_2 independently select the high result's inputs.
+    /// Read both halves before writing an aliased destination.
+    /// RDNA 2 §§6.2.1, 6.5, 6.7: NEG is a floating-point input modifier.
+    /// Saturate integer arithmetic after the full multiply/add. Right
+    /// shifts and min/max already fit. Native gfx1036 wave64 returns
+    /// the low 16 bits for MUL_LO and LSHLREV even with CLAMP set:
+    /// 2 * 65535 gives 65534 and 65535 << 2 gives 65532.
+    fn packed_integer(&mut self, i: &Inst) -> Res<()> {
+        if !matches!(i.isa, crate::Isa::Ps5 | crate::Isa::Gfx10_3)
+            || i.op().opcode > 13
+            || ["NEG", "NEG_HI"].iter().any(|f| i.field(f) != Some(0))
+        {
+            return unsupported(i, "floating-point NEG on packed integers");
+        }
+        let clamp = self.vfield(i, "CLAMP")? != 0;
+        let name = i.name();
+        let signed = name.ends_with("_I16");
+        let lo = self.vfield(i, "OP_SEL")?;
+        let hi = self.vfield(i, "OP_SEL_HI")? | self.vfield(i, "OP_SEL_HI_2")? << 2;
+        let dst = self.vfield(i, "VDST")?;
+        let mut args = Vec::new();
+        for field in ["SRC0", "SRC1", "SRC2"].iter().take(
+            if matches!(name, "V_PK_MAD_I16" | "V_PK_MAD_U16") {
+                3
+            } else {
+                2
+            },
+        ) {
+            args.push(self.vsrc(i, self.vfield(i, field)?)?);
+        }
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let mut halves = [0; 2];
+            for (half, sel) in halves.iter_mut().zip([lo, hi]) {
+                let mut x = [0; 3];
+                for (n, &src) in args.iter().enumerate() {
+                    let select = Subword::new(i, 4 + (sel >> n & 1))?;
+                    x[n] = t.arg(
+                        Arg {
+                            src,
+                            select,
+                            sext: signed,
+                            neg: false,
+                            abs: false,
+                        },
+                        lane,
+                    );
+                }
+                let [a, b, c] = x;
+                *half = match name {
+                    "V_PK_MAD_U16" | "V_PK_MAD_I16" => {
+                        let mul = t.op(op::I_MUL, a, b);
+                        t.op(op::I_ADD, mul, c)
+                    }
+                    "V_PK_MUL_LO_U16" => t.op(op::I_MUL, a, b),
+                    "V_PK_ADD_I16" | "V_PK_ADD_U16" => t.op(op::I_ADD, a, b),
+                    "V_PK_SUB_I16" | "V_PK_SUB_U16" => t.op(op::I_SUB, a, b),
+                    "V_PK_MIN_I16" => t.ext(t.u32t, glsl::S_MIN, &[a, b]),
+                    "V_PK_MIN_U16" => t.ext(t.u32t, glsl::U_MIN, &[a, b]),
+                    "V_PK_MAX_I16" => t.ext(t.u32t, glsl::S_MAX, &[a, b]),
+                    "V_PK_MAX_U16" => t.ext(t.u32t, glsl::U_MAX, &[a, b]),
+                    "V_PK_LSHLREV_B16" | "V_PK_LSHRREV_B16" | "V_PK_ASHRREV_I16" => {
+                        let shift = t.opk(op::BITWISE_AND, a, 15);
+                        let code = match name {
+                            "V_PK_LSHLREV_B16" => op::SHIFT_LEFT_LOGICAL,
+                            "V_PK_LSHRREV_B16" => op::SHIFT_RIGHT_LOGICAL,
+                            _ => op::SHIFT_RIGHT_ARITHMETIC,
+                        };
+                        t.op(code, b, shift)
+                    }
+                    _ => return unsupported(i, "packed integer opcode"),
+                };
+                if clamp {
+                    *half = match name {
+                        "V_PK_ADD_I16" | "V_PK_SUB_I16" | "V_PK_MAD_I16" => {
+                            t.packed_channel("V_CVT_PK_I16_I32", *half)
+                        }
+                        "V_PK_ADD_U16" | "V_PK_MAD_U16" => {
+                            t.packed_channel("V_CVT_PK_U16_U32", *half)
+                        }
+                        "V_PK_SUB_U16" => {
+                            let zero = t.cu(0);
+                            t.ext(t.u32t, glsl::S_MAX, &[*half, zero])
+                        }
+                        _ => *half,
+                    };
+                }
+            }
+            let low = t.opk(op::BITWISE_AND, halves[0], 65535);
+            let high = t.opk(op::SHIFT_LEFT_LOGICAL, halves[1], 16);
+            let packed = t.op(op::BITWISE_OR, low, high);
+            t.set_vreg(dst, lane, packed);
+            Ok(())
+        })
+    }
+
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if matches!(i.encoding().name, "ENC_VOP3P" | "VOP3P_INST_LITERAL") {
+            return self.packed_integer(i);
+        }
         let name = i.name();
         let enc = i.encoding().name;
         let vop3 = enc.contains("VOP3");

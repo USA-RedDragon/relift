@@ -1189,6 +1189,8 @@ impl Tx {
             | "ENC_VOPC"
             | "VOPC_INST_LITERAL"
             | "ENC_VOP3"
+            | "ENC_VOP3P"
+            | "VOP3P_INST_LITERAL"
             | "VOP3_INST_LITERAL"
             | "VOP3_SDST_ENC"
             | "VOP1_VOP_SDWA"
