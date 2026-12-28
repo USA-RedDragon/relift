@@ -308,12 +308,12 @@ fn built(
         !trampoline || stderr.contains("returns: trampoline mode"),
         "{stderr}"
     );
-    let name = project.file_name().unwrap().to_str().unwrap();
-    let exe = Path::new(cache)
-        .join("projects")
-        .join(name)
-        .join("build/host")
-        .join(relift::progname::program_of(name));
+    let exe = stderr
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("  output: "))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| panic!("the build reports its executable: {stderr}"));
     (exe, stderr.into_owned())
 }
 
@@ -660,8 +660,8 @@ fn corpus_part(part: usize, of: usize) {
 /// Removes the compiled libraries of the kept cache `kept` that the last
 /// build did not link: each change of the lifted C keys new ones, and CI
 /// saves the folder whole, so without this it would grow by every version.
-fn prune_lifted(kept: &Path) {
-    let ninja = std::fs::read_to_string(kept.join("projects/sample/build/host/build.ninja"))
+fn prune_lifted(kept: &Path, exe: &Path) {
+    let ninja = std::fs::read_to_string(exe.with_file_name("build.ninja"))
         .expect("the build wrote build.ninja");
     let Ok(entries) = std::fs::read_dir(kept.join("linux-runtime-lifted")) else {
         return;
@@ -1121,7 +1121,7 @@ fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
             modes,
             Some(&sysroot),
         );
-        prune_lifted(&kept);
+        prune_lifted(&kept, &exe);
         let dir = corpus.join(name.split('.').next().expect("a name"));
         let out = relift_proc::command(&exe)
             .env("RELIFT_REPORT_DIR", &root)
