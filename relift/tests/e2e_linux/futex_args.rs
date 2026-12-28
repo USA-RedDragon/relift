@@ -1,4 +1,54 @@
 #[test]
+fn eventfd_blocking_matches_linux() {
+    check_static(
+        "eventfd-block",
+        include_bytes!("eventfd-block.c"),
+        "-mno-sse",
+    );
+}
+
+#[test]
+fn eventfd_status_survives_fork_exec() {
+    check_static("eventfd-exec", include_bytes!("eventfd-exec.c"), "-mno-sse");
+}
+
+#[test]
+fn eventfd_write_waits_for_enough_space() {
+    check_static(
+        "eventfd-space",
+        include_bytes!("eventfd-space.c"),
+        "-mno-sse",
+    );
+}
+
+#[test]
+fn eventfd_readv_waits_and_scatters() {
+    check_static(
+        "eventfd-readv",
+        include_bytes!("eventfd-block.c"),
+        "-DEVENT_VECTOR=1",
+    );
+}
+
+#[test]
+fn eventfd_writev_waits_for_enough_space() {
+    check_static(
+        "eventfd-writev",
+        include_bytes!("eventfd-space.c"),
+        "-DEVENT_VECTOR=2",
+    );
+}
+
+#[test]
+fn eventfd_rejects_oversized_writes() {
+    check_static(
+        "eventfd-count",
+        include_bytes!("eventfd-block.c"),
+        "-DEVENT_VECTOR=3",
+    );
+}
+
+#[test]
 fn futex_argument_checks_match_linux() {
     check_static(
         "futex-args",
@@ -102,9 +152,9 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     let image = root.join(name);
     relift_cache::write_if_changed(&fixture, source).unwrap();
     let mut args = vec![arg];
-    args.extend(
-        (arg == "-DMASKED" || arg == "-DVECTOR" || arg == "-DBLOCKING").then_some("-mno-sse"),
-    );
+    let no_sse =
+        matches!(arg, "-DMASKED" | "-DVECTOR" | "-DBLOCKING") || arg.starts_with("-DEVENT_VECTOR=");
+    args.extend(no_sse.then_some("-mno-sse"));
     super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
     let oracle = relift_proc::command(&image).output().unwrap();
     assert_eq!(oracle.status.code(), Some(0), "kernel oracle: {oracle:?}");

@@ -218,6 +218,24 @@ int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32
     return r < 0 ? fail() : r;
 }
 
+/** @brief Linux eventfds have no fasync handler; the description's signal number is only a guest flag here. */
+enum { EFD_GUEST_BLOCKING = 63, EFD_GUEST_NONBLOCKING = 64 };
+
+int64_t hio_eventfd_set_nonblock(int fd, bool on)
+{
+    return fcntl(fd, F_SETSIG, on ? EFD_GUEST_NONBLOCKING : EFD_GUEST_BLOCKING) < 0 ? fail() : 0;
+}
+
+int64_t hio_eventfd_get_nonblock(int fd)
+{
+    int state = fcntl(fd, F_GETSIG);
+    if (state < 0)
+        return fail();
+    if (state != EFD_GUEST_BLOCKING && state != EFD_GUEST_NONBLOCKING)
+        return -L_ENOENT;
+    return state == EFD_GUEST_NONBLOCKING;
+}
+
 bool hio_is_eventfd(int fd)
 {
     char link[64], target[64];
@@ -496,6 +514,19 @@ int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
         put += (size_t)r;
     }
     return rc;
+}
+
+int64_t hio_eventfd_set_nonblock(int fd, bool on)
+{
+    (void)fd;
+    (void)on;
+    return -L_ENOSYS;
+}
+
+int64_t hio_eventfd_get_nonblock(int fd)
+{
+    (void)fd;
+    return -L_ENOSYS;
 }
 
 bool hio_is_eventfd(int fd)

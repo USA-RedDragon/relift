@@ -6,6 +6,7 @@
  * which gives the host's own object where it has one.
  */
 #include "hostio.h"
+#include "hostfs2.h"
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
@@ -27,6 +28,17 @@ enum {
     EP_MAX_EVENTS = 1024
 };
 
+void lx_event_received(lx_fd *file)
+{
+    if (file->host < 0 || !hio_is_eventfd(file->host))
+        return;
+    file->records = LX_RECORDS_U64;
+    int64_t flags = hio_get_status_flags(file->host);
+    file->managed_eventfd = flags >= 0 && (flags & L_O_NONBLOCK) && hio_eventfd_get_nonblock(file->host) >= 0;
+    if (!file->managed_eventfd)
+        rl_report_unknown(0x4c58454644494eull, "linux", "external eventfd uses host blocking state");
+}
+
 static int64_t sys_eventfd2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -34,7 +46,19 @@ static int64_t sys_eventfd2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[1];
     if (flags & ~(uint32_t)(EFD_NONBLOCK | EFD_CLOEXEC | EFD_SEMAPHORE))
         return -L_EINVAL;
-    return lx_fd_install_records_locked(hio_eventfd((uint32_t)a[0], flags), (flags & EFD_CLOEXEC) != 0, LX_RECORDS_U64);
+    int64_t host = hio_eventfd((uint32_t)a[0], flags | EFD_NONBLOCK);
+    if (host < 0)
+        return host;
+    int64_t rc = hio_eventfd_set_nonblock((int)host, (flags & EFD_NONBLOCK) != 0);
+    if (rc < 0) {
+        hio_close((int)host);
+        rl_report_unknown(0x4c584546445442ull, "linux", "cannot store eventfd guest flags on host description");
+        return rc;
+    }
+    int64_t fd = lx_fd_install_records_locked(host, (flags & EFD_CLOEXEC) != 0, LX_RECORDS_U64);
+    if (fd >= 0)
+        lx.fds[fd].managed_eventfd = true;
+    return fd;
 }
 
 static int64_t sys_timerfd_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

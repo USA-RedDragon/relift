@@ -163,6 +163,7 @@ bool lx_fs_init(void)
             continue;
         int64_t h = hio_dup(i, 16);
         lx.fds[i].host = h < 0 ? i : (int)h;
+        lx_event_received(&lx.fds[i]);
     }
     for (const char *p = list; p && *p >= '0' && *p <= '9';) {
         char *end;
@@ -174,6 +175,7 @@ bool lx_fs_init(void)
         if (h >= 0) {
             hio_close((int)v);
             lx.fds[v].host = (int)h;
+            lx_event_received(&lx.fds[v]);
         } else if (mounts) {
             return false;
         }
@@ -251,6 +253,7 @@ int64_t lx_dup_cloexec(int fd)
         lx.fds[g].mount_id = file->mount_id;
         lx.fds[g].at_mount_root = file->at_mount_root;
         lx.fds[g].ns = file->ns;
+        lx.fds[g].managed_eventfd = file->managed_eventfd;
     }
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
@@ -274,6 +277,8 @@ int64_t lx_fd_install(int host, bool cloexec)
 {
     lx_mutex_lock(&lx_big);
     int64_t r = alloc_fd(host, 0, cloexec);
+    if (r >= 0)
+        lx_event_received(&lx.fds[r]);
     lx_mutex_unlock(&lx_big);
     return r;
 }
@@ -1688,6 +1693,36 @@ static void records_order(uint8_t records, uint8_t *b, uint64_t n)
     }
 }
 
+static int64_t event_word(const lx_fd *file, uint64_t *word, bool write)
+{
+    bool delay = false;
+    for (;;) {
+        int64_t rc = write ? hio_write(file->host, word, 8) : hio_read(file->host, word, 8);
+        if (rc != -L_EAGAIN)
+            return rc;
+        int64_t nonblock = hio_eventfd_get_nonblock(file->host);
+        if (nonblock)
+            return nonblock < 0 ? nonblock : rc;
+        int64_t wait = delay ? lx_wait(-1, 0, 1000000) : lx_wait(file->host, write ? L_POLLOUT : L_POLLIN, -1);
+        if (wait < 0)
+            return wait == -L_EINTR ? -L_ERESTARTSYS : wait;
+        delay = write && *word > 1 && !delay;
+    }
+}
+
+static int64_t event_transfer(const lx_fd *file, uint64_t addr, uint64_t size, bool write)
+{
+    if (size < 8 || (write && size != 8))
+        return -L_EINVAL;
+    uint64_t word;
+    if (write && !lx_get_u64(addr, &word))
+        return -L_EFAULT;
+    int64_t rc = event_word(file, &word, write);
+    if (!write && rc == 8 && !lx_put_u64(addr, word))
+        return -L_EFAULT;
+    return rc;
+}
+
 static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -1711,6 +1746,8 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         n = 0x7ffff000u;
     if (!lx_ok(a[1], n, RL_VM_W))
         return -L_EFAULT;
+    if (lx_io_fd((int)a[0])->managed_eventfd)
+        return event_transfer(lx_io_fd((int)a[0]), a[1], n, false);
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_SIGNALFD)
         return lx_signalfd_read((int)a[0], h, a[1], n);
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_PIDFD)
@@ -1786,6 +1823,8 @@ static int64_t sys_write(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EBADF;
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_SIGNALFD || lx_io_fd((int)a[0])->records == LX_RECORDS_PIDFD)
         return -L_EINVAL;
+    if (lx_io_fd((int)a[0])->managed_eventfd)
+        return event_transfer(lx_io_fd((int)a[0]), a[1], n, true);
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_U64 && n >= 8) {
         uint64_t v;
         memcpy(&v, mem + lx_arch_untag(a[1]), 8);
@@ -1872,6 +1911,24 @@ static int64_t sys_readv(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = iov_get(a[1], a[2], v, &total, RL_VM_W);
     if (rc < 0)
         return rc;
+    const lx_fd *file = lx_io_fd((int)a[0]);
+    if (file->managed_eventfd && total) {
+        if (total < 8)
+            return -L_EINVAL;
+        uint64_t word;
+        rc = event_word(file, &word, false);
+        if (rc != 8)
+            return rc;
+        word = lx_g64(word);
+        uint64_t copied = 0;
+        for (uint64_t i = 0; i < a[2] && copied < 8; i++) {
+            uint64_t count = v[i][1] < 8 - copied ? v[i][1] : 8 - copied;
+            if (count && !lx_put(v[i][0], (uint8_t *)&word + copied, count))
+                return -L_EFAULT;
+            copied += count;
+        }
+        return rc;
+    }
     int64_t done = 0;
     for (uint64_t i = 0; i < a[2]; i++) {
         if (v[i][1] == 0)
@@ -1903,6 +1960,19 @@ static int64_t sys_writev(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if (total == 0)
         return 0;
+    const lx_fd *file = lx_io_fd((int)a[0]);
+    if (file->managed_eventfd) {
+        int64_t done = 0;
+        for (uint64_t i = 0; i < a[2]; i++) {
+            if (!v[i][1])
+                continue;
+            rc = event_transfer(file, v[i][0], v[i][1], true);
+            if (rc < 0)
+                return done ? done : rc;
+            done += rc;
+        }
+        return done;
+    }
     uint8_t *buf = malloc(total);
     if (!buf)
         return -L_ENOMEM;
@@ -2179,6 +2249,9 @@ static int64_t sys_ioctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint32_t on;
         if (!lx_get_u32(a[2], &on))
             return -L_EFAULT;
+        lx_fd *file = lx_io_fd((int)a[0]);
+        if (file->managed_eventfd)
+            return hio_eventfd_set_nonblock(h, on != 0);
         return hio_set_nonblock(h, on != 0);
     }
     default:
@@ -2215,6 +2288,7 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             lx.fds[g].mount_id = lx.fds[fd].mount_id;
             lx.fds[g].at_mount_root = lx.fds[fd].at_mount_root;
             lx.fds[g].ns = lx.fds[fd].ns;
+            lx.fds[g].managed_eventfd = lx.fds[fd].managed_eventfd;
         }
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
@@ -2231,16 +2305,31 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (lx.fds[fd].records == LX_RECORDS_OPATH)
             return L_O_PATH;
         int64_t f = hio_get_status_flags(h);
+        if (f >= 0 && lx.fds[fd].managed_eventfd) {
+            int64_t nonblock = hio_eventfd_get_nonblock(h);
+            if (nonblock < 0)
+                return nonblock;
+            return nonblock ? f | L_O_NONBLOCK : f & ~(int64_t)L_O_NONBLOCK;
+        }
         if (f >= 0 && lx.fds[fd].records == LX_RECORDS_SIGNALFD && lx_signalfd_nonblock(h, -1) == 1)
             f |= L_O_NONBLOCK;
         return f < 0 || (f & L_O_PATH) ? f : (f | L_O_LARGEFILE);
     }
     case L_F_SETFL:
+        if (lx.fds[fd].managed_eventfd) {
+            int64_t rc = hio_set_status_flags(h, (uint32_t)a[2] | L_O_NONBLOCK);
+            return rc < 0 ? rc : hio_eventfd_set_nonblock(h, ((uint32_t)a[2] & L_O_NONBLOCK) != 0);
+        }
         if (lx.fds[fd].records == LX_RECORDS_SIGNALFD && lx_signalfd_nonblock(h, -1) == 1) {
             lx_signalfd_nonblock(h, ((uint32_t)a[2] & L_O_NONBLOCK) != 0);
             return hio_set_status_flags(h, (uint32_t)a[2] & ~(uint32_t)L_O_NONBLOCK);
         }
         return hio_set_status_flags(h, (uint32_t)a[2]);
+    case 10:
+    case 11:
+        if (file->managed_eventfd)
+            rl_report_unknown(0x4c584546445349ull, "linux", "eventfd guest F_SETSIG and F_GETSIG are unsupported");
+        return -L_EINVAL;
     case 5:
     case 6:
     case 7:
@@ -2277,6 +2366,7 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx.fds[g].mount_id = lx.fds[(int)a[0]].mount_id;
         lx.fds[g].at_mount_root = lx.fds[(int)a[0]].at_mount_root;
         lx.fds[g].ns = lx.fds[(int)a[0]].ns;
+        lx.fds[g].managed_eventfd = lx.fds[(int)a[0]].managed_eventfd;
     }
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
@@ -2313,7 +2403,8 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         drop_fd(to);
     uint8_t records = lx.fds[from].records;
     lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records,
-                        .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root, .ns = lx.fds[from].ns };
+                        .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root, .ns = lx.fds[from].ns,
+                        .managed_eventfd = lx.fds[from].managed_eventfd };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (records == LX_RECORDS_SIGNALFD)

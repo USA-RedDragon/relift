@@ -209,6 +209,19 @@ int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
     return -L_EINVAL;
 }
 
+int64_t hio_eventfd_set_nonblock(int fd, bool on)
+{
+    (void)fd;
+    (void)on;
+    return -L_ENOSYS;
+}
+
+int64_t hio_eventfd_get_nonblock(int fd)
+{
+    (void)fd;
+    return -L_ENOSYS;
+}
+
 bool hio_is_eventfd(int fd)
 {
     (void)fd;

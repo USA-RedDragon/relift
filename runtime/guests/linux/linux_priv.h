@@ -41,6 +41,8 @@ typedef struct lx_ns_token {
 
 typedef struct lx_fd {
     struct lx_open *inflight;
+    /** @brief The host eventfd is nonblocking and stores its guest blocking mode. */
+    bool managed_eventfd;
     /** @brief The host descriptor, -1 when the slot is free or the file is virtual. */
     int host;
     /** @brief Guest mount traversed when opening this descriptor, or zero when not mounted. */
@@ -388,6 +390,8 @@ int64_t lx_sys_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 
 /** @brief eventfd, timerfd and epoll, by number: NULL for a number they do not take. */
 lx_sys_fn *lx_event_call(uint32_t nr);
+/** @brief Restore an eventfd received through SCM_RIGHTS or at startup. */
+void lx_event_received(lx_fd *file);
 /** @brief hio_epoll_wait for the calling thread: interrupted (-EINTR) when a signal is ready. */
 int64_t lx_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns);
 /** @brief The file and descriptor system calls, by number: NULL for a number they do not take. */
