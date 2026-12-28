@@ -107,6 +107,7 @@ uint64_t h_sceAgcDriverRegisterOwner(rl_orbis_call *k);
 uint64_t h_sceAgcDriverRegisterResource(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSetHsOffchipParam(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSetTFRing(rl_orbis_call *k);
+uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k);
 uint64_t h_sceAgcGetDataPacketPayloadAddress_0090(rl_orbis_call *k);
 uint64_t h_sceAgcGetIsTrinityMode(rl_orbis_call *k);

@@ -191,7 +191,7 @@ static const char *const g_imports[] = {
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
     "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndirect", "sceAgcDcbDrawIndex", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
-    "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
+    "sceAgcDriverSubmitAcb", "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
     "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent", "sceSystemServiceParamGetInt",
     "sceSystemServiceGetHdrToneMapLuminance", "sceSystemServiceGetNoticeScreenSkipFlag",
@@ -1313,6 +1313,16 @@ static void calls_snapshot(const char *kind, const char *text)
 
 static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
 {
+    if (rl_ld32(mem, DATA + 0x4C) == 0xACB) {
+        c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
+        c->r[RL_X64_RSI] = rl_ld64(mem, DATA + 0x50);
+        CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+        bool ok = !c->r[RL_X64_RAX] && rl_ld32(mem, FENCE) == 0x1562abcf &&
+                  rl_ld32(mem, FENCE - 4) == 0xa5a5a5a5 && rl_ld32(mem, FENCE + 4) == 0x53535353;
+        c->r[RL_X64_RDI] = ok ? 33 : 34;
+        CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
+        return rl_guest_fatal(c, "test", "_exit returned");
+    }
     if (rl_ld32(mem, DATA + 0x4C) == 17)
         rl_orbis_set_stop_hook(calls_snapshot);
     if (rl_ld32(mem, DATA + 0x4C) == 16)
@@ -3620,6 +3630,53 @@ TEST(orbis_gfx10_submit_dcb_import)
         return;
     }
     CHECK_EQ(rc, 33);
+}
+
+TEST(orbis_ps5_submit_acb_single_label)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x812467afbf45f2d4), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "acb-XXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    rl_st32(g_data, 0x4c, 0xACB);
+    rl_st64(g_data, 0x50, DCB);
+    rl_st64(g_data, DCB - DATA, WORDS);
+    rl_st32(g_data, DCB - DATA + 8, 5);
+    rl_st32(g_data, FENCE - DATA - 4, 0xa5a5a5a5);
+    rl_st32(g_data, FENCE - DATA + 4, 0x53535353);
+    const uint32_t label[] = { 0xc0033700, 0x100200, FENCE, 0, 0x1562abcf };
+    memcpy(g_data + (WORDS - DATA), label, sizeof label);
+    const uint32_t queues[] = { 0x20, 0x30, 0x40, 0x50, 0x57, 0x58 };
+    for (size_t i = 0; i < sizeof queues / sizeof *queues; ++i) {
+        rl_st64(g_data, 0x40, UINT64_C(0x987600000000) | queues[i]);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    }
+    const struct { uint32_t offset, value; const char *reason; } refused[] = {
+        { 0x40, 0x1f, "queue" }, { 0x40, 0x21, "queue" }, { 0x40, 0x59, "queue" },
+        { 0x50, 0, "descriptor" }, { DCB - DATA + 8, 6, "count" }, { DCB - DATA + 12, 1, "flags" },
+        { DCB - DATA, WORDS + 1, "buffer" }, { WORDS - DATA, 0xc0031500, "packet" },
+        { WORDS - DATA + 4, 0x100201, "packet" }, { WORDS - DATA + 8, CODE, "destination" },
+        { WORDS - DATA + 8, FENCE + 1, "destination" }, { WORDS - DATA + 12, UINT32_MAX, "destination" },
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; ++i) {
+        uint32_t offset = refused[i].offset, saved = rl_ld32(g_data, offset);
+        rl_st32(g_data, offset, refused[i].value);
+        int status = in_child(run_it, &a, out, sizeof out);
+        if (status != 70)
+            fprintf(stderr, "ACB refusal %zu: %s\n", i, out);
+        CHECK_EQ(status, 70);
+        CHECK(strstr(out, "sceAgcDriverSubmitAcb") && strstr(out, refused[i].reason));
+        rl_st32(g_data, offset, saved);
+    }
 }
 
 TEST(orbis_ps5_call_capture_private_before_fence)

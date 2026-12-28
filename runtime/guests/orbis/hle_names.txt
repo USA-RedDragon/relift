@@ -45,6 +45,7 @@ sceAgcDriverRegisterOwner
 sceAgcDriverRegisterResource
 sceAgcDriverSetHsOffchipParam
 sceAgcDriverSetTFRing
+sceAgcDriverSubmitAcb
 sceAgcDriverSubmitDcb
 sceAmprAprCommandBufferConstructor
 sceAmprAprCommandBufferReadFile

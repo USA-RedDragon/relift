@@ -403,6 +403,44 @@ static bool agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     return rl_orbis_draw_catalog(g_agc, p, k, d);
 }
 
+/** @brief julienhmmt/fork-AnyPS5 151dc7d3, docs/dev/debt/libSceAgcDriver.md:59:
+ * FW 13.40 returned zero and executed a label on these six queues. The
+ * two arguments and descriptor fields follow Submit/src/Acb.cpp:13 and
+ * core/libs/SceTypes.hpp:2439. The single WRITE_DATA form is from authored
+ * libSceAgcDriver/tests/Submit.cpp:370,386,439, not a firmware packet dump.
+ * Retire it synchronously; no waits or cross-queue ordering are modeled.
+ */
+uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDriverSubmitAcb";
+    switch ((uint32_t)k->a[0]) {
+    case 0x20: case 0x30: case 0x40: case 0x50: case 0x57: case 0x58:
+        break;
+    default:
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported compute queue");
+    }
+    uint8_t descriptor[16];
+    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof descriptor, RL_VM_R) ||
+        !rl_orbis_read(k->a[1], descriptor, sizeof descriptor))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable ACB descriptor");
+    uint32_t words[5];
+    if (rl_ld32(descriptor, 8) != sizeof words / sizeof *words)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB dword count");
+    if (rl_ld32(descriptor, 12))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB flags or reserved bytes");
+    uint64_t addr = rl_ld64(descriptor, 0);
+    pthread_mutex_lock(&g_submit);
+    if (!g_agc || !addr || (addr & 3) || !agc_read(addr, words, sizeof words))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
+    if (words[0] != 0xc0033700 || words[1] != 0x00100200)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB packet or control");
+    uint64_t dst = (uint64_t)words[3] << 32 | words[2];
+    if (!dst || (dst & 3) || !agc_write(dst, &words[4], sizeof words[4]))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB label destination");
+    pthread_mutex_unlock(&g_submit);
+    return 0;
+}
+
 /** @brief Single DCB, observed zero control byte only. The local caller adjusts
  * the address by bytes and the count by rounded-up dwords. Mihawk's MIT
  * PS5_Mesa 25771336, radv_ps5_platform.c:radv_ps5_submit, independently
@@ -646,7 +684,6 @@ static const struct {
     { UINT64_C(0xce2540df0869de9e), 5, "sceAgcRewindPatchSetRewindState" },
     { UINT64_C(0x2b699c88d5715021), 5, "sceAgcSetNop" },
     { UINT64_C(0x87dcfafb4844c9d9), 5, "sceAgcSuspendPoint" },
-    { UINT64_C(0x812467afbf45f2d4), 6, "sceAgcDriverSubmitAcb" },
     { UINT64_C(0x4f4ca7418de61ffd), 7, "sceVideoOutClearFlipMaster" },
     { UINT64_C(0xa40f31c5ac9297b0), 7, "sceVideoOutSetGlobalBlendSpace" },
     { UINT64_C(0x379283b642238c9e), 7, "sceVideoOutUnregisterBuffers" },
