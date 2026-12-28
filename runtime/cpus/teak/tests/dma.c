@@ -45,8 +45,22 @@ int main(void)
     writer(&c, 0xe4, 0x100);
     writer(&c, 0xe6, 8);
     writer(&c, 0x1da, 0x70);
+    for (unsigned read = 0; read < 2; ++read) {
+        rl_teak_cpu probe = c;
+        writer(&probe, 0x1ca, 1);
+        writer(&probe, 0x1c8, 1);
+        if (read) {
+            writer(&probe, 0xe4, 0);
+            writer(&probe, 0x1da, 7);
+        }
+        rl_teak_data_write(&probe, 0x81de, 0x40c0);
+        assert(probe.stop && !strcmp(probe.stop, "teak.dma.partial-burst"));
+        assert(!probe.icu.request && !probe.dma.ports[0].used);
+        assert(data[8] == 0x1122 && !bytes[8] && !bytes[9]);
+    }
     writer(&c, 0x1de, 0x40c0);
     assert(!memcmp(bytes + 8, "\x22\x11\x44\x33\x66\x55\x88\x77", 8));
+    assert(c.icu.request == 0x8000 && !c.dma.ports[0].used);
     writer(&c, 0xe4, 0);
     writer(&c, 0xe2, 0x20);
     writer(&c, 0x1c0, 8);

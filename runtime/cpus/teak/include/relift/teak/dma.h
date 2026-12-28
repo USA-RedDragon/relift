@@ -56,19 +56,28 @@ static inline bool rl_teak_ahbm_store(rl_teak_dma *dma, uint32_t address, unsign
     return true;
 }
 
+static inline rl_teak_ahbm *rl_teak_dma_port(rl_teak_dma *dma)
+{
+    for (unsigned i = 0; i < 3; ++i) {
+        if (dma->ports[i].channels & (1u << dma->active)) {
+            return &dma->ports[i];
+        }
+    }
+    return NULL;
+}
+
+static inline unsigned rl_teak_burst(const rl_teak_ahbm *port)
+{
+    return (port->config & 6) ? (port->config & 6) * 2u : 1;
+}
+
 static inline bool rl_teak_ahbm_transfer(rl_teak_dma *dma, bool write, uint32_t address,
                                           bool wide, uint32_t *value)
 {
-    rl_teak_ahbm *port = NULL;
-    for (unsigned i = 0; i < 3; ++i) {
-        if (dma->ports[i].channels & (1u << dma->active)) {
-            port = &dma->ports[i];
-            break;
-        }
-    }
+    rl_teak_ahbm *port = rl_teak_dma_port(dma);
     if (!dma->bus || !port || !!port->direction != write) return false;
     unsigned width = 1u << ((port->config >> 4) & 3);
-    unsigned burst = (port->config & 6) ? (port->config & 6) * 2u : 1;
+    unsigned burst = rl_teak_burst(port);
     if (write) {
         if (!port->used) port->start = address;
         port->values[port->used++] = wide && (address & 1) ? *value >> 16 : *value;
@@ -107,6 +116,10 @@ static inline const char *rl_teak_dma_run(rl_teak_dma *dma, uint16_t *data, size
     for (unsigned i = 0; i < 3; ++i) transfers *= size[i] ? size[i] : 1;
     if (transfers > 0x100000) return "teak.dma.transfer-limit";
     if ((space[0] && space[0] != 7) || (space[1] && space[1] != 7)) return "teak.dma.space";
+    if (space[0] == 7 || space[1] == 7) {
+        rl_teak_ahbm *port = rl_teak_dma_port(dma);
+        if (port && (port->used || transfers % rl_teak_burst(port))) return "teak.dma.partial-burst";
+    }
     for (;;) {
         uint32_t value = 0;
         for (unsigned i = 0; i < 2; ++i) {
