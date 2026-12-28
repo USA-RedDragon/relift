@@ -69,14 +69,17 @@ void lx_threads_fork(int step)
     static const lx_cond fresh_cond = LX_COND_INIT;
     switch (step) {
     case RL_FORK_PREPARE:
+        lx_mutex_lock(&lx_exec_policy);
         lx_mutex_lock(&lx_big);
         lx_mutex_lock(&fx_lock);
         break;
     case RL_FORK_PARENT:
         lx_mutex_unlock(&fx_lock);
         lx_mutex_unlock(&lx_big);
+        lx_mutex_unlock(&lx_exec_policy);
         break;
     default: {
+        lx_exec_policy = fresh_mutex;
         lx_big = fresh_mutex;
         fx_lock = fresh_mutex;
         fx_cond = fresh_cond;
@@ -273,6 +276,13 @@ void lx_thread_end(lx_thread *t)
 {
     lx_arch_untag_as(&t->px);
     uint64_t ctid = t->clear_child_tid ? lx_arch_untag(t->clear_child_tid) : 0;
+    lx_mutex_lock(&lx_big);
+    for (lx_thread **p = &lx.threads; *p; p = &(*p)->next)
+        if (*p == t) {
+            *p = t->next;
+            break;
+        }
+    lx_mutex_unlock(&lx_big);
     lx_keys_thread_end(t);
     lx_px_end(t);
     lx_arch_untag_as(NULL);
@@ -281,11 +291,6 @@ void lx_thread_end(lx_thread *t)
         lx_futex_wake(ctid, 1, ~0u);
     }
     lx_mutex_lock(&lx_big);
-    for (lx_thread **p = &lx.threads; *p; p = &(*p)->next)
-        if (*p == t) {
-            *p = t->next;
-            break;
-        }
     hio_waker_free(t->waker);
     t->waker = NULL;
     lx.live--;
@@ -353,9 +358,9 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     t->rt = rt;
     t->start = site;
     t->blocked = lx_cur()->blocked;
-    lx_px_clone(t, lx_cur());
     rt->guest = t;
     lx_mutex_lock(&lx_big);
+    lx_px_clone(t, lx_cur());
     t->tid = lx.next_tid++;
     t->next = lx.threads;
     lx.threads = t;

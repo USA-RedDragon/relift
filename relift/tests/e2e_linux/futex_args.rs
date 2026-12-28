@@ -1,5 +1,19 @@
 #[test]
 fn futex_argument_checks_match_linux() {
+    check_static("futex-args", include_bytes!("futex-args.c"), "-DDIVERGENCE=0");
+}
+
+#[test]
+fn seccomp_tsync_applies_the_filter_and_no_new_privs_to_existing_threads() {
+    check_static("seccomp-sync", include_bytes!("seccomp-tsync.c"), "-DDIVERGENCE=0");
+}
+
+#[test]
+fn seccomp_tsync_reports_a_divergent_thread_without_modifying_other_threads() {
+    check_static("seccomp-diverge", include_bytes!("seccomp-tsync.c"), "-DDIVERGENCE=1");
+}
+
+fn check_static(name: &str, source: &[u8], arg: &str) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -7,10 +21,10 @@ fn futex_argument_checks_match_linux() {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = super::tiny::scratch("linux-futex-args");
-    let fixture = root.join("futex-args.c");
-    let image = root.join("futex-args");
-    relift_cache::write_if_changed(&fixture, include_bytes!("futex-args.c")).unwrap();
+    let root = super::tiny::scratch(name);
+    let fixture = root.join("fixture.c");
+    let image = root.join(name);
+    relift_cache::write_if_changed(&fixture, source).unwrap();
     let out = relift_proc::command(clang)
         .args([
             "-O2",
@@ -20,6 +34,7 @@ fn futex_argument_checks_match_linux() {
             "-nostdlib",
             "-static",
         ])
+        .arg(arg)
         .arg(&fixture)
         .arg("-o")
         .arg(&image)
@@ -29,7 +44,7 @@ fn futex_argument_checks_match_linux() {
     let oracle = relift_proc::command(&image).output().unwrap();
     assert_eq!(oracle.status.code(), Some(0), "kernel oracle: {oracle:?}");
     let (exe, _) = super::built(
-        &root.join("linux-futex-args"),
+        &root.join(name),
         &image,
         root.join("cache").to_str().unwrap(),
         (false, false, true),

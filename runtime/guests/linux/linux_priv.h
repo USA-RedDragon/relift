@@ -207,6 +207,7 @@ typedef struct lx_state {
 extern lx_state lx;
 /** @brief Guards the address map, the descriptor table and the thread list. */
 extern lx_mutex lx_big;
+extern lx_mutex lx_exec_policy;
 /** @brief Signals the last thread's end to the main thread. */
 extern lx_cond lx_ended;
 

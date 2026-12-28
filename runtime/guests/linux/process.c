@@ -434,9 +434,11 @@ static int64_t exec_self(uint64_t args, uint64_t env)
         free_strings(envp);
         return n;
     }
+    lx_mutex_lock(&lx_exec_policy);
     size_t cap = 256 + (size_t)n * 6 + lx_filter_save(&lx_cur()->px, NULL);
     char *state = malloc(cap);
     if (!state) {
+        lx_mutex_unlock(&lx_exec_policy);
         free_strings(argv);
         free_strings(envp);
         return -L_ENOMEM;
@@ -459,6 +461,7 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     lx_ipc_exec();
     stop_helper();
     rc = hio_exec(g_self, argv, envp, (const int (*)[2])keep, n);
+    lx_mutex_unlock(&lx_exec_policy);
     start_helper();
     free_strings(argv);
     free_strings(envp);

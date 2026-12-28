@@ -23,10 +23,13 @@ typedef struct lx_filter {
 } lx_filter;
 
 enum {
+    TSYNC = 1,
     KILL_THREAD = 0, TRAP = 0x30000, ERRNO_RESULT = 0x50000, NOTIFY = 0x7fc00000,
     TRACE = 0x7ff00000, LOG = 0x7ffc0000, ALLOW = 0x7fff0000, MAX_RULES = 4096, MAX_COST = 32768
 };
 #define KILL_PROCESS UINT32_C(0x80000000)
+
+lx_mutex lx_exec_policy = LX_MUTEX_INIT;
 
 void lx_filter_ref(lx_px *px)
 {
@@ -34,16 +37,21 @@ void lx_filter_ref(lx_px *px)
         __atomic_add_fetch(&px->filter->refs, 1, __ATOMIC_RELAXED);
 }
 
-void lx_filter_drop(lx_px *px)
+static void filter_unref(lx_filter *f)
 {
-    lx_filter *f = px->filter;
-    px->filter = NULL;
-    px->seccomp = 0;
     while (f && !__atomic_sub_fetch(&f->refs, 1, __ATOMIC_ACQ_REL)) {
         lx_filter *older = f->older;
         free(f);
         f = older;
     }
+}
+
+void lx_filter_drop(lx_px *px)
+{
+    lx_filter *f = px->filter;
+    px->filter = NULL;
+    __atomic_store_n(&px->seccomp, 0, __ATOMIC_RELEASE);
+    filter_unref(f);
 }
 
 static bool verify(const lx_filter *f)
@@ -157,9 +165,50 @@ static bool known_action(uint32_t action)
     }
 }
 
+static bool filter_ancestor(const lx_filter *ancestor, const lx_filter *latest)
+{
+    if (!ancestor)
+        return true;
+    for (; latest; latest = latest->older)
+        if (latest == ancestor)
+            return true;
+    return false;
+}
+
+static int64_t install(lx_px *px, lx_filter *f, bool sync)
+{
+    if (px->seccomp == 1)
+        return -L_EINVAL;
+    f->older = px->filter;
+    f->cost = f->count + (f->older ? f->older->cost + 4 : 0);
+    if (f->cost > MAX_COST)
+        return -L_ENOMEM;
+    if (sync)
+        for (lx_thread *t = lx.threads; t; t = t->next)
+            if (t != lx_cur() && (t->px.seccomp == 1 || !filter_ancestor(t->px.filter, f->older)))
+                return t->tid;
+    px->filter = f;
+    __atomic_store_n(&px->seccomp, 2, __ATOMIC_RELEASE);
+    if (sync) {
+        bool nnp = lx_no_new_privs();
+        for (lx_thread *t = lx.threads; t; t = t->next) {
+            if (t == lx_cur())
+                continue;
+            lx_filter *previous = t->px.filter;
+            t->px.filter = f;
+            lx_filter_ref(&t->px);
+            filter_unref(previous);
+            if (nnp)
+                __atomic_store_n(&t->px.no_new_privs, true, __ATOMIC_RELEASE);
+            __atomic_store_n(&t->px.seccomp, 2, __ATOMIC_RELEASE);
+        }
+    }
+    return 0;
+}
+
 int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg)
 {
-    if (flags || (strcmp(lx_arch_name, "x86_64") && strcmp(lx_arch_name, "i386") &&
+    if ((flags && (op != 1 || flags != TSYNC)) || (strcmp(lx_arch_name, "x86_64") && strcmp(lx_arch_name, "i386") &&
                   strcmp(lx_arch_name, "arm") && strcmp(lx_arch_name, "aarch64")))
         return -L_EINVAL;
     lx_px *px = &lx_cur()->px;
@@ -174,12 +223,14 @@ int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg)
         return lx_put(arg, sizes, sizeof sizes) ? 0 : -L_EFAULT;
     }
     if (op == 0) {
-        if (arg || px->seccomp == 2)
-            return -L_EINVAL;
-        px->seccomp = 1;
-        return 0;
+        lx_mutex_lock(&lx_big);
+        bool valid = !arg && px->seccomp != 2;
+        if (valid)
+            __atomic_store_n(&px->seccomp, 1, __ATOMIC_RELEASE);
+        lx_mutex_unlock(&lx_big);
+        return valid ? 0 : -L_EINVAL;
     }
-    if (op != 1 || px->seccomp == 1)
+    if (op != 1 || __atomic_load_n(&px->seccomp, __ATOMIC_ACQUIRE) == 1)
         return -L_EINVAL;
     uint16_t n;
     uint64_t address;
@@ -189,16 +240,11 @@ int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg)
         return -L_EINVAL;
     if (!lx_no_new_privs() && !lx_cred_capable(21))
         return -L_EACCES;
-    unsigned cost = n + (px->filter ? px->filter->cost + 4 : 0);
-    if (cost > MAX_COST)
-        return -L_ENOMEM;
     lx_filter *f = malloc(sizeof *f + n * sizeof(rule));
     if (!f)
         return -L_ENOMEM;
     f->refs = 1;
     f->count = n;
-    f->cost = cost;
-    f->older = px->filter;
     if (!lx_get(f->nodes, address, n * sizeof(rule))) {
         free(f);
         return -L_EFAULT;
@@ -211,9 +257,14 @@ int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg)
         free(f);
         return -L_EINVAL;
     }
-    px->filter = f;
-    px->seccomp = 2;
-    return 0;
+    lx_mutex_lock(&lx_exec_policy);
+    lx_mutex_lock(&lx_big);
+    int64_t result = install(px, f, flags == TSYNC);
+    lx_mutex_unlock(&lx_big);
+    lx_mutex_unlock(&lx_exec_policy);
+    if (result)
+        free(f);
+    return result;
 }
 
 static const char digits[] = "0123456789abcdef";
@@ -325,7 +376,10 @@ int lx_seccomp_check(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t args[6
     uint32_t arch = audit_arch();
     int sig = L_SIGSYS;
     bool process = true;
-    if (t->px.seccomp == 1) {
+    lx_mutex_lock(&lx_big);
+    uint8_t mode = t->px.seccomp;
+    if (mode == 1) {
+        lx_mutex_unlock(&lx_big);
         if (strict_allows(arch, nr))
             return -1;
         sig = L_SIGKILL;
@@ -342,6 +396,7 @@ int lx_seccomp_check(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t args[6
             if ((int32_t)(v & 0xffff0000u) < (int32_t)(result & 0xffff0000u))
                 result = v;
         }
+        lx_mutex_unlock(&lx_big);
         uint32_t value = result & 0xffff;
         switch (result & 0xffff0000u) {
         case ALLOW: case LOG: return -1;

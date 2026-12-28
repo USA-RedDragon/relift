@@ -387,7 +387,7 @@ int lx_syscall_entry(rl_ctx *c, uint8_t *mem)
     uint64_t a[6];
     uint32_t nr;
     lx_arch_sys_args(c, &nr, a);
-    if (lx_cur()->px.seccomp) {
+    if (__atomic_load_n(&lx_cur()->px.seccomp, __ATOMIC_ACQUIRE)) {
         int filtered = lx_seccomp_check(c, mem, nr, a);
         if (filtered >= 0)
             return filtered;

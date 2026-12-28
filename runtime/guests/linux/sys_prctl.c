@@ -121,9 +121,9 @@ bool lx_timer_restore_ids(void) { return __atomic_load_n(&g_restore_ids, __ATOMI
 
 int64_t lx_ptracer(void) { return __atomic_load_n(&g_ptracer, __ATOMIC_ACQUIRE); }
 
-bool lx_no_new_privs(void) { return lx_px_of(lx_cur())->no_new_privs; }
+bool lx_no_new_privs(void) { return __atomic_load_n(&lx_px_of(lx_cur())->no_new_privs, __ATOMIC_ACQUIRE); }
 
-void lx_set_no_new_privs(void) { lx_px_of(lx_cur())->no_new_privs = true; }
+void lx_set_no_new_privs(void) { __atomic_store_n(&lx_px_of(lx_cur())->no_new_privs, true, __ATOMIC_RELEASE); }
 
 void lx_prctl_fork_child(void)
 {
@@ -453,7 +453,7 @@ static int64_t sys_prctl(rl_ctx *c, uint8_t *mem, const uint64_t a0[6])
             memcpy(n, comm_of(px), 15);
         return lx_put(a[1], n, sizeof n) ? 0 : -L_EFAULT;
     }
-    case PR_GET_SECCOMP: return px->seccomp;
+    case PR_GET_SECCOMP: return __atomic_load_n(&px->seccomp, __ATOMIC_ACQUIRE);
     case 22:
         if (a[1] == 1)
             return lx_seccomp(0, 0, 0);
