@@ -646,6 +646,18 @@ int rl_report_write(const char *prefix, const char *text, size_t len, char *path
     return write_file(prefix, text, len, path, path_n, false);
 }
 
+int rl_report_write_private(const char *prefix, const char *text, size_t len)
+{
+#if defined(_WIN32)
+    (void)prefix;
+    (void)text;
+    (void)len;
+    return -1;
+#else
+    return write_file(prefix, text, len, NULL, 0, true);
+#endif
+}
+
 static char g_crash_dir[1100];
 static volatile int g_crash_ready;
 

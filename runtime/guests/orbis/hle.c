@@ -913,6 +913,42 @@ uint32_t rl_orbis_jaguar_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32
     return value;
 }
 
+#if !defined(_WIN32)
+enum { SYSCALL_COUNTS_LEN = 1024 };
+static atomic_bool syscall_counts_enabled;
+static atomic_uint_fast64_t syscall_counts[SYSCALL_COUNTS_LEN];
+
+static void write_syscall_counts(void)
+{
+    if (!atomic_exchange_explicit(&syscall_counts_enabled, false, memory_order_relaxed))
+        return;
+    static const char header[] = "# Raw syscall traps only; imported library calls are not counted.\nnumber\tcount\n";
+    char text[sizeof header + SYSCALL_COUNTS_LEN * 26];
+    memcpy(text, header, sizeof header);
+    size_t len = sizeof header - 1;
+    for (unsigned nr = 0; nr < SYSCALL_COUNTS_LEN; ++nr) {
+        uint_fast64_t count = atomic_load_explicit(&syscall_counts[nr], memory_order_relaxed);
+        if (!count)
+            continue;
+        int n = snprintf(text + len, sizeof text - len, "%u\t%" PRIuFAST64 "\n", nr, count);
+        if (n < 0 || (size_t)n >= sizeof text - len)
+            return;
+        len += (size_t)n;
+    }
+    (void)rl_report_write_private("relift-syscall-counts", text, len);
+}
+
+static void start_syscall_counts(void)
+{
+    const char *value = getenv("RELIFT_ORBIS_SYSCALL_COUNTS");
+    if (!value || strcmp(value, "1") || !rl_at_runtime_finish(write_syscall_counts))
+        return;
+    for (unsigned nr = 0; nr < SYSCALL_COUNTS_LEN; ++nr)
+        atomic_store_explicit(&syscall_counts[nr], 0, memory_order_relaxed);
+    atomic_store_explicit(&syscall_counts_enabled, true, memory_order_relaxed);
+}
+#endif
+
 static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
     if (code != RL_X64_TRAP_SYSCALL)
@@ -922,6 +958,10 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         c->r[RL_X64_R10], c->r[RL_X64_R8], c->r[RL_X64_R9],
     }, .raw = true };
     const uint32_t nr = (uint32_t)c->r[RL_X64_RAX];
+#if !defined(_WIN32)
+    if (atomic_load_explicit(&syscall_counts_enabled, memory_order_relaxed) && nr < SYSCALL_COUNTS_LEN)
+        atomic_fetch_add_explicit(&syscall_counts[nr], 1, memory_order_relaxed);
+#endif
     int64_t result;
     switch (nr) {
     case 20: case 24: case 25: case 39: case 43: case 47: case 60: case 79: case 81: case 117:
@@ -1510,6 +1550,9 @@ static int start(companion_run *run)
 
 static int run_program(void *arg)
 {
+#if !defined(_WIN32)
+    start_syscall_counts();
+#endif
     companion_run *run = arg;
     const rl_orbis_program *p = run->program;
     if (run->count) {

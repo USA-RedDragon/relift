@@ -20,6 +20,7 @@
 #include "vkdev.h"
 #include "runner.h"
 #include <relift/audio.h>
+#include <relift/finish.h>
 #include <relift/menu.h>
 #include <relift/pad_audio.h>
 #include "png.h"
@@ -6761,6 +6762,83 @@ static void raw_pread_contract(bool ps5)
 
 TEST(orbis_ps5_raw_pread_preserves_position_and_reports_bsd_errors) { raw_pread_contract(true); }
 TEST(orbis_ps4_raw_pread_preserves_position_and_reports_bsd_errors) { raw_pread_contract(false); }
+
+#ifndef _WIN32
+static int run_counts_program(void *a)
+{
+    return rl_finish_main(run_it(a));
+}
+
+static uint64_t raw_counts_program(rl_ctx *c, uint8_t *mem)
+{
+    for (unsigned i = 0; i < 2; ++i) {
+        c->r[RL_X64_RAX] = 89;
+        c->r[RL_X64_RDI] = UINT64_C(0xabcdef9876543210);
+        if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+            return rl_guest_fatal(c, "test", "getdtablesize failed");
+    }
+    if (rl_orbis_ld64(DATA)) {
+        c->r[RL_X64_RAX] = 998;
+        c->r[RL_X64_RDI] = 0;
+        return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+    }
+    c->r[RL_X64_RDI] = 42;
+    CALL_SLOT(SLOT_EXIT, CODE + 8, CODE);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+TEST(orbis_raw_syscall_counts_are_private_and_opt_in)
+{
+    const struct { bool enabled, stop; } cases[] = {{false, true}, {true, false}, {true, true}};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "orbis-syscall-counts-XXXXXX"));
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        const rl_orbis_import exit_import = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+        rl_orbis_program p = make_program(segs, &exit_import, 1, NULL, 0);
+        const rl_fn_entry entry = { CODE, 0x10, 0, raw_counts_program };
+        g_unit.fns = &entry;
+        g_unit.fn_count = 1;
+        p.gfx10 = true;
+        rl_st64(g_data, 0, cases[i].stop);
+        run_args a = { &p, dir.path };
+        const char *env = "RELIFT_ORBIS_SYSCALL_COUNTS";
+        CHECK_EQ(setenv(env, cases[i].enabled ? "1" : "0", 1), 0);
+        char out[4096];
+        int status = in_child(run_counts_program, &a, out, sizeof out);
+        unsetenv(env);
+        CHECK_EQ(status, cases[i].stop ? 1 : 42);
+        if (cases[i].stop)
+            CHECK(strstr(out, "unimplemented syscall 998"));
+        CHECK(!strstr(out, "abcdef9876543210"));
+        CHECK(!strstr(out, "89\t2"));
+        DIR *files = opendir(dir.path);
+        CHECK(files != NULL);
+        unsigned reports = 0;
+        struct dirent *e;
+        while ((e = readdir(files))) {
+            if (strncmp(e->d_name, "relift-syscall-counts-", sizeof "relift-syscall-counts-" - 1))
+                continue;
+            char path[PATH_MAX + 256], text[256];
+            snprintf(path, sizeof path, "%s/%s", dir.path, e->d_name);
+            struct stat st;
+            CHECK_EQ(stat(path, &st), 0);
+            CHECK_EQ(st.st_mode & 0777, 0600);
+            FILE *f = fopen(path, "rb");
+            CHECK(f != NULL);
+            text[fread(text, 1, sizeof text - 1, f)] = '\0';
+            fclose(f);
+            CHECK(!strcmp(text, cases[i].stop
+                ? "# Raw syscall traps only; imported library calls are not counted.\nnumber\tcount\n89\t2\n998\t1\n"
+                : "# Raw syscall traps only; imported library calls are not counted.\nnumber\tcount\n89\t2\n"));
+            ++reports;
+        }
+        closedir(files);
+        CHECK_EQ(reports, cases[i].enabled ? 1 : 0);
+    }
+}
+#endif
 
 static int raw_gettimeofday(uint64_t tv, uint64_t tz)
 {

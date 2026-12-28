@@ -1300,6 +1300,8 @@ RL_RUNTIME_API _Noreturn void rl_stop_local(const char *kind, const char *summar
  * is written (a run that is not a shipped build, with no report folder set) or it could not be.
  */
 RL_RUNTIME_API int rl_report_write(const char *prefix, const char *text, size_t len, char *path, size_t path_n);
+/** @brief Writes an owner-only report in the normal report folder on POSIX hosts. */
+RL_RUNTIME_API int rl_report_write_private(const char *prefix, const char *text, size_t len);
 /**
  * @brief Works out the report folder ahead of a crash (the crash handler
  * cannot): rl_fault_install and rl_report_set_dir call it. Creates the
