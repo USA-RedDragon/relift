@@ -651,6 +651,18 @@ mod hard_float {
     }
 }
 
+mod file_extra {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_extra.S"), b"Y", 58);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_extra.S"), b"Y", 58);
+    }
+}
+
 mod file_threads {
     #[test]
     fn o32_be() {

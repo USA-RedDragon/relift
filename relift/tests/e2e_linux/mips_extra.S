@@ -1,0 +1,141 @@
+.set noreorder
+.set noat
+#if ABI_BITS == 64
+#define PTR dla
+#define ADD daddiu
+.equ SYS_mknod, 5131
+.equ SYS_mknodat, 5249
+.equ SYS_unlink, 5085
+.equ SYS_open, 5002
+.equ SYS_fallocate, 5279
+.equ SYS_lseek, 5008
+.equ SYS_utimensat, 5275
+.equ SYS_close_range, 5436
+.equ SYS_syncfs, 5301
+#elif ABI_BITS == 32
+#define PTR la
+#define ADD daddiu
+.equ SYS_mknod, 6131
+.equ SYS_mknodat, 6253
+.equ SYS_unlink, 6085
+.equ SYS_open, 6002
+.equ SYS_fallocate, 6283
+.equ SYS_lseek, 6008
+.equ SYS_utimensat, 6279
+.equ SYS_utimensat_time64, 6412
+.equ SYS_close_range, 6436
+.equ SYS_syncfs, 6306
+#else
+#define PTR la
+#define ADD addiu
+#define WRITE_NR 4004
+.equ SYS_mknod, 4014
+.equ SYS_mknodat, 4290
+.equ SYS_unlink, 4010
+.equ SYS_open, 4005
+.equ SYS_fallocate, 4320
+.equ SYS_lseek, 4019
+.equ SYS_utimensat, 4316
+.equ SYS_utimensat_time64, 4412
+.equ SYS_close_range, 4436
+.equ SYS_syncfs, 4342
+#endif
+.macro call nr
+    addiu $2, $zero, \nr
+    syscall
+    bne $7, $zero, fail
+    nop
+.endm
+.macro check reg, val
+    addiu $12, $zero, \val
+    bne \reg, $12, fail
+    nop
+.endm
+.text
+.globl _start
+.type _start, @function
+_start:
+    ADD $sp, $sp, -2048
+    PTR $4, file
+    ori $5, $zero, 0x8180
+    move $6, $zero
+    call SYS_mknod
+    PTR $4, file
+    call SYS_unlink
+    addiu $4, $zero, -100
+    PTR $5, file
+    ori $6, $zero, 0x8180
+    move $7, $zero
+    call SYS_mknodat
+    PTR $4, file
+    addiu $5, $zero, 2
+    move $6, $zero
+    call SYS_open
+    move $16, $2
+    move $4, $16
+    move $5, $zero
+#if ABI_BITS
+    addiu $6, $zero, 10
+    addiu $7, $zero, 17
+#else
+    addiu $8, $zero, 17
+#if __MIPSEB__
+    move $6, $zero
+    addiu $7, $zero, 10
+    sw $zero, 16($sp)
+    sw $8, 20($sp)
+#else
+    addiu $6, $zero, 10
+    move $7, $zero
+    sw $8, 16($sp)
+    sw $zero, 20($sp)
+#endif
+#endif
+    call SYS_fallocate
+    move $4, $16
+    move $5, $zero
+    addiu $6, $zero, 2
+    call SYS_lseek
+    check $2, 27
+    addiu $4, $zero, -100
+    PTR $5, file
+    PTR $6, times
+    move $7, $zero
+    call SYS_utimensat
+#if ABI_BITS != 64
+    addiu $4, $zero, -100
+    PTR $5, file
+    PTR $6, times64
+    move $7, $zero
+    call SYS_utimensat_time64
+#endif
+    move $4, $16
+    call SYS_syncfs
+    move $4, $16
+    move $5, $16
+    move $6, $zero
+    call SYS_close_range
+    PTR $4, file
+    call SYS_unlink
+    addiu $4, $zero, 1
+    ADD $5, $sp, 64
+    addiu $6, $zero, 1
+    addiu $8, $zero, 89
+    sb $8, 64($sp)
+    call WRITE_NR
+    addiu $4, $zero, 58
+    call EXIT_NR
+fail:
+    addiu $4, $zero, 99
+    addiu $2, $zero, EXIT_NR
+    syscall
+.size _start, .-_start
+.section .rodata
+.balign 8
+times:
+#if ABI_BITS != 64
+    .word 1234567890, 77, 1234567891, 88
+#endif
+times64:
+    .dword 1234567890, 77, 1234567891, 88
+file: .asciz "more-files"
