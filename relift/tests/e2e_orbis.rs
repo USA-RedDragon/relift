@@ -1091,7 +1091,12 @@ mod native_ps5 {
         let run = |args: &[&str]| {
             let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
             cmd.extend_from_slice(args);
-            tiny::relift_env(&project, &cmd, &[("RELIFT_TEST_SEED", "off")])
+            let whole = if mode == "whole" { "1" } else { "0" };
+            tiny::relift_env(
+                &project,
+                &cmd,
+                &[("RELIFT_TEST_SEED", "off"), ("RELIFT_ORBIS_WHOLE", whole)],
+            )
         };
         if !cache.join("projects").join(name).exists() {
             let imported = run(&["import", input.to_str().unwrap()]);
@@ -1102,10 +1107,338 @@ mod native_ps5 {
             dir,
             if mode.is_empty() {
                 run(&["build"])
+            } else if mode == "whole" {
+                run(&["build", "--dev", "--emit.exec", "native"])
             } else {
                 run(&["build", "--emit.exec", mode])
             },
         )
+    }
+
+    fn unsupported(out: &std::process::Output) -> bool {
+        let log = String::from_utf8_lossy(&out.stderr);
+        let refused = log.contains("native-x64-feature")
+            || log.contains("native-x64-profile:") && log.contains("Zen 2 mismatch");
+        if refused {
+            assert_eq!(out.status.code(), Some(70), "{out:?}");
+        }
+        refused
+    }
+
+    fn compare_whole(name: &str, bytes: &[u8]) {
+        let root = tiny::scratch(name);
+        let run = |mode: &str| {
+            let (dir, built) = build(&root, mode, bytes, mode);
+            assert!(built.status.success(), "{built:?}");
+            relift_proc::command(dir.join(mode))
+                .current_dir(root.join(mode))
+                .output()
+                .unwrap()
+        };
+        let lifted = run("lifted");
+        let whole = run("whole");
+        if !unsupported(&whole) {
+            assert_eq!(whole.status.code(), lifted.status.code(), "{whole:?}");
+            assert_eq!(whole.stdout, lifted.stdout, "{whole:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn whole_encoded_jump_table() {
+        let root = tiny::scratch("orbis-whole-table");
+        let mut code = vec![0x48, 0x8d, 0x15, 0xf9, 0x3f, 0, 0, 0x8b, 0x42, 4, 0x35];
+        code.extend(0x12345678u32.to_le_bytes());
+        code.extend([0x48, 0x98, 0x48, 1, 0xd0, 0xff, 0xe0]);
+        code.resize(71, 0xcc);
+        code.extend([0xbf, 37, 0, 0, 0, 0xff, 0x15]);
+        code.extend((0x4010_i32 - i32::try_from(code.len()).unwrap() - 4).to_le_bytes());
+        let mut data = [0u8; 16];
+        data[4..8].copy_from_slice(&((71i32 - 0x4000) ^ 0x12345678).to_le_bytes());
+        let bytes = synth::build_split(
+            &Spec {
+                code,
+                imports: vec![ImportSpec {
+                    library: "libkernel".into(),
+                    library_id: 1,
+                    module: "libkernel".into(),
+                    module_id: 1,
+                    funcs: vec!["_exit".into()],
+                }],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &data,
+        );
+        for mode in ["lifted", "whole"] {
+            let (dir, built) = build(&root, mode, &bytes, mode);
+            assert!(built.status.success(), "{built:?}");
+            let out = relift_proc::command(dir.join(mode))
+                .current_dir(root.join(mode))
+                .output()
+                .unwrap();
+            let log = String::from_utf8_lossy(&out.stderr);
+            if mode == "lifted" {
+                assert!(
+                    log.contains("orbis-unlifted") && log.contains("computed jump"),
+                    "{out:?}"
+                );
+            } else if !unsupported(&out) {
+                assert_eq!(out.status.code(), Some(37), "{out:?}");
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn kernel(names: &[&str]) -> ImportSpec {
+        ImportSpec {
+            library: "libkernel".into(),
+            library_id: 1,
+            module: "libkernel".into(),
+            module_id: 1,
+            funcs: names.iter().map(|name| (*name).into()).collect(),
+        }
+    }
+
+    fn rip(code: &mut Vec<u8>, op: &[u8], target: i32) {
+        code.extend(op);
+        code.extend((target - i32::try_from(code.len()).unwrap() - 4).to_le_bytes());
+    }
+
+    fn check_whole(name: &str, bytes: &[u8], stop: Option<&str>) {
+        let root = tiny::scratch(name);
+        let (dir, built) = build(&root, name, bytes, "whole");
+        assert!(built.status.success(), "{built:?}");
+        assert!(!dir.join("analysis/0.zst").exists());
+        let out = relift_proc::command(dir.join(name))
+            .current_dir(root.join(name))
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        if unsupported(&out) {
+            std::fs::remove_dir_all(root).unwrap();
+            return;
+        }
+        if let Some(reason) = stop {
+            assert!(
+                out.status.code().is_some_and(|rc| rc != 0) && log.contains(reason),
+                "{out:?}"
+            );
+        } else {
+            assert_eq!(out.status.code(), Some(37), "{out:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn whole_boundaries() {
+        for (name, code, stop) in [
+            (
+                "whole-raw",
+                vec![0xbf, 37, 0, 0, 0, 0xb8, 1, 0, 0, 0, 0x0f, 5, 0x0f, 0x0b],
+                None,
+            ),
+            (
+                "whole-refuse",
+                vec![0xb8, 186, 0, 0, 0, 0x0f, 5, 0x0f, 0x0b],
+                Some("orbis-syscall"),
+            ),
+            (
+                "whole-fault",
+                vec![0x31, 0xc0, 0x8b, 0, 0x0f, 0x0b],
+                Some("orbis-native-fault"),
+            ),
+        ] {
+            check_whole(
+                name,
+                &synth::build_split(
+                    &Spec {
+                        code,
+                        ps5_tags: true,
+                        ..Spec::default()
+                    },
+                    &[0; 16],
+                ),
+                stop,
+            );
+        }
+    }
+
+    #[test]
+    fn whole_nested_service_callback() {
+        let mut code = Vec::new();
+        for _ in 0..2 {
+            rip(&mut code, &[0x48, 0x8d, 0x3d], 0x4000);
+            rip(&mut code, &[0x48, 0x8d, 0x35], 64);
+            rip(&mut code, &[0xff, 0x15], 0x4010);
+        }
+        rip(&mut code, &[0x8b, 0x3d], 0x4004);
+        rip(&mut code, &[0xff, 0x15], 0x4018);
+        code.resize(64, 0xcc);
+        rip(&mut code, &[0x83, 5], 0x4004 - 1);
+        code.extend([37, 0xc3]);
+        let bytes = synth::build_split(
+            &Spec {
+                code,
+                imports: vec![kernel(&["scePthreadOnce", "_exit"])],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &[0; 16],
+        );
+        check_whole("whole-callback", &bytes, None);
+    }
+
+    #[test]
+    fn whole_output_matches_lifted() {
+        let root = tiny::scratch("orbis-whole-parity");
+        for mode in ["lifted", "whole"] {
+            let (dir, built) = build(&root, mode, &image(), mode);
+            assert!(built.status.success(), "{built:?}");
+            let out = relift_proc::command(dir.join(mode))
+                .current_dir(root.join(mode))
+                .output()
+                .unwrap();
+            if mode == "whole" && unsupported(&out) {
+                continue;
+            }
+            assert_eq!(out.status.code(), Some(37), "{out:?}");
+            assert_eq!(out.stdout, MESSAGE, "{out:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn whole_data_object() {
+        let mut code = Vec::new();
+        rip(&mut code, &[0x48, 0x8b, 5], 0x4008);
+        code.extend([0x48, 0x83, 0x38, 0, 0x74, 11, 0xbf, 37, 0, 0, 0]);
+        rip(&mut code, &[0xff, 0x15], 0x4000);
+        code.extend([0x0f, 0x0b]);
+        let bytes = synth::build_split_object(
+            &Spec {
+                code,
+                imports: vec![kernel(&["_exit", "__progname"])],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &[],
+            "__progname",
+        );
+        check_whole("whole-data", &bytes, None);
+    }
+
+    #[test]
+    fn whole_worker_tls_and_syscall() {
+        for bad in [false, true] {
+            let mut code = vec![0x64, 0x48, 0x8b, 0x0c, 0x25, 0, 0, 0, 0];
+            rip(&mut code, &[0x48, 0x8d, 0x3d], 0x4000);
+            code.extend([0x31, 0xf6, 0x45, 0x31, 0xc0]);
+            rip(&mut code, &[0x48, 0x8d, 0x15], 96);
+            rip(&mut code, &[0xff, 0x15], 0x4010);
+            rip(&mut code, &[0x48, 0x8b, 0x3d], 0x4000);
+            rip(&mut code, &[0x48, 0x8d, 0x35], 0x4008);
+            rip(&mut code, &[0xff, 0x15], 0x4018);
+            rip(&mut code, &[0x8b, 0x3d], 0x4008);
+            rip(&mut code, &[0xff, 0x15], 0x4020);
+            code.resize(96, 0xcc);
+            if bad {
+                code.extend([0xb8, 186, 0, 0, 0, 0x0f, 5]);
+            }
+            code.extend([
+                0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0x48, 0x39, 0xf8, 0x74, 6, 0xb8, 37, 0, 0,
+                0, 0xc3, 0x0f, 0x0b,
+            ]);
+            let bytes = synth::build_split(
+                &Spec {
+                    code,
+                    imports: vec![kernel(&["scePthreadCreate", "scePthreadJoin", "_exit"])],
+                    ps5_tags: true,
+                    ..Spec::default()
+                },
+                &[0; 16],
+            );
+            check_whole(
+                if bad {
+                    "whole-worker-stop"
+                } else {
+                    "whole-worker"
+                },
+                &bytes,
+                bad.then_some("orbis-syscall"),
+            );
+        }
+    }
+
+    #[test]
+    fn whole_companion_export() {
+        let root = tiny::scratch("whole-companion");
+        let project = root.join("whole-module");
+        let app = root.join("app");
+        let modules = app.join("sce_module");
+        let cache = root.join("cache");
+        std::fs::create_dir_all(&modules).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let mut code = Vec::new();
+        rip(&mut code, &[0xff, 0x15], 0x4000);
+        code.extend([0x89, 0xc7]);
+        rip(&mut code, &[0xff, 0x15], 0x4008);
+        let main = synth::build_split(
+            &Spec {
+                code,
+                imports: vec![
+                    ImportSpec {
+                        library: "sample_lib".into(),
+                        library_id: 9,
+                        module: "sample_module".into(),
+                        module_id: 7,
+                        funcs: vec!["sample_start".into()],
+                    },
+                    kernel(&["_exit"]),
+                ],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &[],
+        );
+        let lib = synth::build_split(
+            &Spec {
+                code: vec![0xb8, 37, 0, 0, 0, 0xc3],
+                e_type: relift_orbis_formats::elf::ET_SCE_DYNAMIC,
+                module: ("sample_module".into(), 4),
+                exports: vec![synth::ExportSpec {
+                    library: "sample_lib".into(),
+                    library_id: 3,
+                    funcs: vec![("sample_start".into(), 0)],
+                }],
+                ps5_tags: true,
+                sdk_version: None,
+                ..Spec::default()
+            },
+            &[0; 16],
+        );
+        relift_cache::write_if_changed(&app.join("eboot.bin"), &main).unwrap();
+        relift_cache::write_if_changed(&modules.join("sample.prx"), &lib).unwrap();
+        let imported = tiny::relift(
+            &project,
+            &[
+                "--cache-dir",
+                cache.to_str().unwrap(),
+                "import",
+                app.to_str().unwrap(),
+            ],
+        );
+        assert!(imported.status.success(), "{imported:?}");
+        let (dir, built) = build(&root, "whole-module", &main, "whole");
+        assert!(built.status.success(), "{built:?}");
+        let out = relift_proc::command(dir.join("whole-module"))
+            .current_dir(project)
+            .output()
+            .unwrap();
+        if !unsupported(&out) {
+            assert_eq!(out.status.code(), Some(37), "{out:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1135,6 +1468,7 @@ mod native_ps5 {
                 },
                 &[],
             );
+            compare_whole(name, &bytes);
             let (dir, built) = build(&root, name, &bytes, "both");
             assert!(built.status.success(), "{built:?}");
             for engine in ["lifted", "native"] {
@@ -1188,6 +1522,7 @@ mod native_ps5 {
             },
             &[],
         );
+        compare_whole("whole-fs-parity", &bytes);
         let (dir, built) = build(&root, "fs-run", &bytes, "both");
         assert!(built.status.success(), "{built:?}");
         for engine in ["lifted", "native"] {
@@ -1230,6 +1565,9 @@ mod native_ps5 {
                 },
                 &[],
             );
+            if ps5_tags {
+                compare_whole(name, &bytes);
+            }
             let (dir, built) = build(&root, name, &bytes, "both");
             assert!(built.status.success(), "{built:?}");
             for engine in ["lifted", "native"] {
@@ -1269,6 +1607,7 @@ mod native_ps5 {
             &[],
             "__progname",
         );
+        compare_whole("whole-data-parity", &bytes);
         let (dir, built) = build(&root, "data-run", &bytes, "native");
         assert!(built.status.success(), "{built:?}");
         let log = format!(
