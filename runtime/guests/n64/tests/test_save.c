@@ -527,8 +527,10 @@ TEST(n64_flashram_silicon_reply_selects_macronix_or_matsushita)
         const char *choice;
         uint8_t manufacturer, device;
         bool repeat_device;
-    } profiles[] = {{"mx29l1101", 0xC2, 0x1D, false}, {"mx29l1100", 0xC2, 0x1E, false},
-                    {"mn63f81mpn", 0x32, 0xF1, true}};
+    } profiles[] = {{"mx29l1101", 0xC2, 0x1D, false},   {"mx29l1100", 0xC2, 0x1E, false},
+                    {"mn63f81mpn", 0x32, 0xF1, true}, {"mx29l0000", 0xC2, 0x00, false},
+                    {"mx29l0001", 0xC2, 0x01, false}, {"mx29l1101_b", 0xC2, 0x84, false},
+                    {"mx29l1101_c", 0xC2, 0x8E, false}};
     rl_n64_declare_settings(NULL);
     for (unsigned i = 0; i < sizeof profiles / sizeof profiles[0]; ++i) {
         CHECK_EQ(rl_settings_set("n64.cart.flash_id", profiles[i].choice), RL_SETTING_OK);
@@ -548,6 +550,9 @@ TEST(n64_flashram_silicon_reply_selects_macronix_or_matsushita)
         } else {
             CHECK(!memcmp(reply + 8, first, sizeof first));
         }
+        pi_dma(&t, false, 0x1010u, SRAM + 0x20u, 8);
+        rl_n64_rdram_get(t.m, 0x1010u, reply, 8);
+        CHECK(!memcmp(reply, first, sizeof first));
         mach_free(&t);
     }
     CHECK_EQ(rl_settings_set("n64.cart.flash_id", "mx29l1101"), RL_SETTING_OK);

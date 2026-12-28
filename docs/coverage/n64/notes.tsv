@@ -35,7 +35,7 @@ modes	partial	pif.pad.keyboard	Native ports 3 and 4 report a keyboard and maps c
 modes	partial	pif.pad.train	Native input tests cover settled and inter-detent brake replies; physical contact timing, debounce and Joybus latency remain unverified
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
-modes	partial	save.flashram-id	PI DMA tests cover selectable ID words, burst patterns, and Matsushita address-bit-17 open bus until a new command; physical PI timing and additional silicon revisions are unverified
+modes	partial	save.flashram-id	PI DMA fixtures cover seven selectable ID words, burst repetition/restart, and Matsushita address-bit-17 open bus until a new command; physical burst and PI timing remain unverified
 registers	partial	0x00000000	User builds still use 8 MiB. The internal 4 MiB machine reports installed capacity and rejects absent CPU-bus addresses in the runner test; direct lifted access, RI-driven remapping, address swizzle, and sparse register-like leakage remain open
 registers	partial	0x03F00004	Writable ID fields select the chip register file; plain lifted RAM accesses still use a fixed mapping
 registers	partial	0x03F00008	Write delay gates register writes and the boot repeat; no effect on data transfer timing

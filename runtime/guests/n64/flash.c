@@ -52,8 +52,24 @@ enum {
     ST_PROGRAM = 0x01,
 };
 
-enum { FLASH_MX29L1101, FLASH_MX29L1100, FLASH_MN63F81MPN };
-static const char *const identities[] = {"mx29l1101", "mx29l1100", "mn63f81mpn"};
+enum {
+    FLASH_MX29L1101,
+    FLASH_MX29L1100,
+    FLASH_MN63F81MPN,
+    FLASH_MX29L0000,
+    FLASH_MX29L0001,
+    FLASH_MX29L1101_B,
+    FLASH_MX29L1101_C,
+};
+static const char *const identities[] = {
+    [FLASH_MX29L1101] = "mx29l1101",
+    [FLASH_MX29L1100] = "mx29l1100",
+    [FLASH_MN63F81MPN] = "mn63f81mpn",
+    [FLASH_MX29L0000] = "mx29l0000",
+    [FLASH_MX29L0001] = "mx29l0001",
+    [FLASH_MX29L1101_B] = "mx29l1101_b",
+    [FLASH_MX29L1101_C] = "mx29l1101_c",
+};
 static const rl_setting_def flash_id = {.key = "n64.cart.flash_id", .type = RL_SETTING_ENUM, .choices = identities,
                                        .nchoices = sizeof identities / sizeof identities[0]};
 
@@ -71,6 +87,10 @@ static uint16_t silicon_half(const n64_flash *f, unsigned index)
         [FLASH_MX29L1101] = {0x1111, 0x8001, 0xC2, 0x1D},
         [FLASH_MX29L1100] = {0x1111, 0x8001, 0xC2, 0x1E},
         [FLASH_MN63F81MPN] = {0x1111, 0x8001, 0x32, 0xF1},
+        [FLASH_MX29L0000] = {0x1111, 0x8001, 0xC2, 0x00},
+        [FLASH_MX29L0001] = {0x1111, 0x8001, 0xC2, 0x01},
+        [FLASH_MX29L1101_B] = {0x1111, 0x8001, 0xC2, 0x84},
+        [FLASH_MX29L1101_C] = {0x1111, 0x8001, 0xC2, 0x8E},
     };
     unsigned slot = index >= 4 && f->identity == FLASH_MN63F81MPN ? 3 : index & 3u;
     return ids[f->identity][slot];
