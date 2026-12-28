@@ -259,6 +259,86 @@ fn vr4300_cached_integer_load_interlocks_are_visible_in_count() {
 }
 
 #[test]
+fn vr4300_cop1_load_dependency_uses_the_guest_register_bank() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let count = |dst| i(0x10, 0, dst, 9 << 11);
+    let cop1_word = |op, base| i(op, base, T2, 0);
+    let mfc1 = |dst| i(0x11, 0, dst, (T2 << 11) as u16);
+    let mut boot = vec![
+        lui(T0, 0x8040),
+        ori(T3, T0, 0x10),
+        i(0x3F, T0, T3, 0),
+        ori(T4, 0, 0x5B),
+        sw(T4, 0, T3),
+        sw(T4, 4, T3),
+        cop1_word(0x31, T3),
+        lui(T5, 0xA034),
+    ];
+    let load_ptr = i(0x37, T0, T2, 0);
+    let probes = [
+        (load_ptr, cop1_word(0x31, T3), true),
+        (load_ptr, cop1_word(0x31, T2), true),
+        (load_ptr, cop1_word(0x35, T3), true),
+        (load_ptr, cop1_word(0x35, T2), true),
+        (mfc1(T1), addiu(T6, T4, 0), false),
+        (mfc1(T1), addiu(T6, T1, 0), false),
+    ];
+    for (index, (producer, consumer, fp_result)) in probes.into_iter().enumerate() {
+        let at = u16::try_from(index * 8).expect("fits");
+        while !boot.len().is_multiple_of(8) {
+            boot.push(NOP);
+        }
+        boot.extend([count(S0), NOP]);
+        for _ in 0..32 {
+            boot.extend([producer, consumer]);
+        }
+        let subu = S1 << 21 | S0 << 16 | S1 << 11 | 0x23;
+        boot.extend([count(S1), NOP, subu, sw(S1, at, T5)]);
+        if fp_result {
+            boot.push(mfc1(T6));
+        }
+        boot.push(sw(T6, at + 4, T5));
+    }
+    boot.extend([ori(T6, 0, 0x539C), sw(T6, 48, T5), bne(0, T5, -1), NOP]);
+    let end = 0x1000 + 4 * boot.len();
+    let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    image[end..0x2000].fill(0);
+
+    let Some((root, host)) = build("e2e-n64-cop1-load-bank", &image, &[]) else {
+        return;
+    };
+    let dump = root.join("cop1-load-bank");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--no-audio", "--frames", "1", "--dump"])
+        .arg(&dump)
+        .output()
+        .expect("the program runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ram = std::fs::read(dump.with_extension("rdram")).expect("the RDRAM dump");
+    let word = |offset: usize| {
+        let at = 0x34_0000 + offset;
+        u32::from_be_bytes(ram[at..at + 4].try_into().expect("word"))
+    };
+    assert_eq!(word(48), 0x539C, "all timing probes ran");
+    for index in 0..6 {
+        assert_eq!(word(index * 8 + 4), 0x5B, "probe {index} value");
+    }
+    assert_eq!(word(8), word(0) + 16, "LWC1 uses the loaded base");
+    assert_eq!(word(24), word(16) + 16, "LDC1 uses the loaded base");
+    assert_eq!(word(40), word(32), "MFC1 result requires no interlock");
+}
+
+#[test]
 fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
     let r = rom();
     let Some((root, host)) = build("e2e-n64-trace", &r, &[("RELIFT_N64_TRACE", "1")]) else {
