@@ -252,7 +252,8 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
             ctr_ipc_reply(cmd, id, 1, NULL, 0);
             return 0;
         }
-        if (svc == &ctr_srv_mic && !ctr_mic_attach(ss)) {
+        if ((svc == &ctr_srv_mic && !ctr_mic_attach(ss)) ||
+            ((svc == &ctr_srv_iru || svc == &ctr_srv_irrst) && !ctr_ir_attach(ss))) {
             ctr_obj_unref(&ss->o);
             cmd[1] = CTR_LIMIT;
             ctr_ipc_reply(cmd, id, 1, NULL, 0);

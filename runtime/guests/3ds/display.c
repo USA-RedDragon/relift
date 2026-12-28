@@ -180,6 +180,7 @@ static int body(void *arg)
             ctr_unlock();
             break;
         }
+        ctr_ir_tick(ctr_ticks());
         ctr_csnd_tick(ticks);
         ctr_mic_tick(ticks);
         if (!top && !ctr_p.exiting)

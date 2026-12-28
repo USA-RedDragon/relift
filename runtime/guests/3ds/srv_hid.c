@@ -58,6 +58,7 @@ static struct {
     uint32_t pad_i, touch_i, accel_i, gyro_i;
     uint64_t pad_tick, touch_tick, accel_tick, gyro_tick;
     uint32_t held;
+    ctr_hid_input latest;
     bool clock;
     uint64_t frames;
     uint8_t shadow[SHM_SIZE];
@@ -126,9 +127,10 @@ void ctr_hid_sample(const ctr_hid_input *in)
     fresh();
     if (!H.shm)
         return;
+    H.latest = *in;
     uint8_t *m = H.shadow;
     uint64_t now = ctr_ticks();
-    uint32_t keys = in->keys;
+    uint32_t keys = in->keys & ~(uint32_t)CTR_KEY_EXTRA;
     uint32_t i = advance(m + PAD, &H.pad_i, &H.pad_tick, 8, now);
     uint8_t *e = m + PAD_ENTRIES + 0x10u * i;
     put32(e + 0x0, keys);
@@ -228,6 +230,8 @@ ctr_hid_input ctr_hid_poll(void)
     in.circle_x = axis(rl_ports_eval(g_refs[14], &s));
     in.circle_y = axis(rl_ports_eval(g_refs[15], &s));
     int16_t cx = axis(rl_ports_eval(g_refs[16], &s)), cy = axis(rl_ports_eval(g_refs[17], &s));
+    in.cstick_x = cx;
+    in.cstick_y = cy;
     if (in.circle_x > CIRCLE_DIRECTION)
         in.keys |= CTR_KEY_CPAD_RIGHT;
     if (in.circle_x < -CIRCLE_DIRECTION)
@@ -257,6 +261,12 @@ ctr_hid_input ctr_hid_poll(void)
         in.touch_y = span(rl_ports_eval(g_refs[20], &s), TOUCH_H);
     }
     return in;
+}
+
+ctr_hid_input ctr_hid_extra(void)
+{
+    fresh();
+    return H.clock ? H.latest : ctr_hid_poll();
 }
 
 static void *clock_main(void *arg)

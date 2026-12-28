@@ -32,6 +32,8 @@ static const ctr_service *const ctr_services_list[] = {
     &ctr_srv_http_c,
     &ctr_srv_hid_user,
     &ctr_srv_hid_spvr,
+    &ctr_srv_irrst,
+    &ctr_srv_iru,
     &ctr_srv_fs_user,
     &ctr_srv_cam_u,
 };

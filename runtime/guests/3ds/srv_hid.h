@@ -36,6 +36,7 @@ enum {
     CTR_KEY_CSTICK_LEFT = 1u << 25,
     CTR_KEY_CSTICK_UP = 1u << 26,
     CTR_KEY_CSTICK_DOWN = 1u << 27,
+    CTR_KEY_EXTRA = CTR_KEY_ZL | CTR_KEY_ZR | CTR_KEY_CSTICK_LEFT | CTR_KEY_CSTICK_RIGHT | CTR_KEY_CSTICK_UP | CTR_KEY_CSTICK_DOWN,
     CTR_KEY_CPAD_RIGHT = 1u << 28,
     CTR_KEY_CPAD_LEFT = 1u << 29,
     CTR_KEY_CPAD_UP = 1u << 30,
@@ -49,6 +50,7 @@ typedef struct ctr_hid_input {
     uint32_t keys;
     /** @brief The Circle Pad, -156 to 156 on each axis (up and right positive). */
     int16_t circle_x, circle_y;
+    int16_t cstick_x, cstick_y;
     /** @brief The pen on the bottom screen at pixel (touch_x, touch_y) of 320 by 240. */
     bool touch;
     uint16_t touch_x, touch_y;
@@ -62,6 +64,7 @@ void ctr_hid_pen(rl_screens_pen pen);
 
 /** @brief The HID sample of the input layer now (relift's ports p1 and touch, and the pen ctr_hid_pen gave). */
 ctr_hid_input ctr_hid_poll(void);
+ctr_hid_input ctr_hid_extra(void);
 
 /**
  * @brief One HID sample into the shared memory: the pad and touch rings, and the accelerometer and gyroscope rings
