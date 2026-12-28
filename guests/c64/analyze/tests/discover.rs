@@ -354,3 +354,48 @@ fn reset_does_not_assume_the_booted_port_direction() {
     assert!(has(&r, SRC_KERNAL, 0xe107));
     assert!(!has(&r, SRC_KERNAL, 0xe106));
 }
+#[test]
+fn an_unknown_handler_jump_invalidates_live_ram() {
+    let mut rom = kernal(
+        &[
+            0x58, 0xa9, 0x70, 0x85, 0x80, 0xa9, 0xe0, 0x85, 0x81, 0x8d, 0x20, 0xd0, 0x6c, 0x80, 0,
+        ],
+        0xe050,
+        0xe060,
+    );
+    put(&mut rom, 0xe000, 0xe050, &[0x6c, 0, 3]);
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    for addr in [0xe050, 0xe00c] {
+        assert!(
+            r.unresolved
+                .get(&Loc {
+                    src: SRC_KERNAL,
+                    addr
+                })
+                .is_some_and(|m| m.contains(&Miss::Computed))
+        );
+    }
+}
+
+#[test]
+fn asynchronous_vectors_keep_pairs_from_disjoint_paths() {
+    let mut rom = kernal(
+        &[
+            0xd0, 12, 0xa9, 0x80, 0x8d, 0, 3, 0xa9, 0xe0, 0x8d, 1, 3, 0x40, 0x40, 0xa9, 0x90, 0x8d,
+            0, 3, 0xa9, 0xe1, 0x8d, 1, 3, 0x40,
+        ],
+        0xe050,
+        0xe060,
+    );
+    put(&mut rom, 0xe000, 0xe050, &[0x6c, 0, 3]);
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    assert_eq!(
+        r.vectors[&Loc {
+            src: SRC_KERNAL,
+            addr: 0xe050
+        }],
+        [0xe080, 0xe190].into()
+    );
+    assert!(!has(&r, SRC_KERNAL, 0xe090));
+    assert!(!has(&r, SRC_KERNAL, 0xe180));
+}

@@ -24,10 +24,10 @@
 //! there (and listed in [`Report::all_modes`]). Each instruction is keyed by
 //! its address and its source, so the same address in RAM and in the KERNAL
 //! is two instructions. An indirect `JMP` or an entry block whose pointer
-//! is in RAM is followed through every value any path stores there: the
-//! OS vectors at `$0300-$03FF` and the hardware vectors at `$FFFA-$FFFF`;
-//! a store through an address known only to lie in a range makes the
-//! pointer unknown. At sync, unmasked interrupt writes invalidate RAM facts.
+//! is in RAM uses the bytes known on the current path. Interrupt handlers
+//! may also use a pair installed together on a single path in the OS
+//! vectors at `$0300-$03FF` or the hardware vectors at `$FFFA-$FFFF`.
+//! A missing pair or an unknown write leaves a computed transfer unresolved. At sync, unmasked interrupt writes invalidate RAM facts.
 //! `RTS` goes where the stack says, otherwise back to the
 //! instruction after one of the calls found. The NMI and IRQ entries start
 //! from every mode seen. Any other transfer with no known target, code in

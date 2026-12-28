@@ -111,7 +111,8 @@ pub trait Map: Arch {
     fn pointer(&self, _: &Fetch) -> Option<[u32; 2]> {
         None
     }
-    /// Store addresses relevant to memory vectors.
+    /// Byte locations for stored vectors. Each must use its own address as
+    /// the absolute state key, even for RAM beneath a read-only overlay.
     fn pointer_slot(&self, _: u32) -> bool {
         false
     }
@@ -351,14 +352,17 @@ impl<M: Map> Mem for Bus<'_, M> {
         }
         self.map.write(&mut self.path.m, range.clone(), value);
         if let Some(i) = self.path.m.handler {
+            let tracked = |a| {
+                self.map
+                    .ram(a)
+                    .or_else(|| self.map.pointer_slot(a).then_some(a))
+            };
             if let Some(a) = k(a) {
-                self.next[i].written.extend(
-                    (0..u32::from(n)).filter_map(|x| self.map.ram(a.wrapping_add(x) & mask)),
-                )
-            } else if self.map.precise_interrupt_writes() && range.end() - range.start() <= 255 {
                 self.next[i]
                     .written
-                    .extend(range.filter_map(|x| self.map.ram(x)));
+                    .extend((0..u32::from(n)).filter_map(|x| tracked(a.wrapping_add(x) & mask)))
+            } else if self.map.precise_interrupt_writes() && range.end() - range.start() <= 255 {
+                self.next[i].written.extend(range.filter_map(tracked));
             } else {
                 self.next[i].all = true
             }
@@ -454,36 +458,91 @@ impl Links {
 type ReadSite = (Site, [u32; 2], Path, State, BTreeSet<u32>);
 #[derive(Default)]
 struct Pointers {
-    bytes: BTreeMap<u32, BTreeSet<u8>>,
+    /// A handler may see any installation, but both bytes must coexist.
+    installs: BTreeSet<BTreeMap<u32, u8>>,
     unknown: BTreeSet<(u32, u32)>,
     reads: Vec<ReadSite>,
 }
+fn vector_bytes(map: &impl Map, st: &State) -> BTreeMap<u32, u8> {
+    st.mem
+        .iter()
+        .filter_map(|(key, v)| match (key, v) {
+            (Loc::Abs(a), Val::K(b)) if map.pointer_slot(*a) => Some((*a, *b as u8)),
+            _ => None,
+        })
+        .collect()
+}
 impl Pointers {
-    fn record(&mut self, map: &impl Map, range: &RangeInclusive<u32>, value: Option<u32>) {
+    fn record(
+        &mut self,
+        map: &impl Map,
+        range: &RangeInclusive<u32>,
+        value: Option<u32>,
+        st: &mut State,
+    ) {
         let a = *range.start();
         if a == *range.end() && !map.pointer_slot(a) {
             return;
         }
         if let Some(v) = value {
-            self.bytes.entry(a).or_default().insert(v as u8);
+            if map.ram(a).is_none() {
+                st.mem.insert(Loc::Abs(a), Val::K(v));
+            }
+            self.installs.insert(vector_bytes(map, st));
         } else {
             self.unknown.insert((a, *range.end()));
+            st.mem.retain(
+                |k, _| !matches!(k, Loc::Abs(x) if range.contains(x) && map.pointer_slot(*x)),
+            );
         }
     }
     fn resolve(&mut self, w: &mut Sources<'_, impl Map>) {
         for (site, slot, path, st, seen) in &mut self.reads {
-            let [lo, hi] = slot.map(|a| {
-                let mut set = self.bytes.get(&a).cloned().unwrap_or_default();
-                set.extend(w.map.byte(a, path.m.bank));
-                set
-            });
-            for &h in &hi {
-                for &l in &lo {
-                    let target = u32::from(u16::from_le_bytes([l, h]));
-                    if seen.insert(target) {
-                        w.report.tables.entry(*site).or_default().insert(target);
-                        w.edge(*site, u64::from(target), *path, st.clone());
+            let direct = slot.map(|a| w.map.byte(a, path.m.bank));
+            let local = vector_bytes(w.map, st);
+            let mut follow = |[lo, hi]: [u8; 2]| {
+                let target = u32::from(u16::from_le_bytes([lo, hi]));
+                if seen.insert(target) {
+                    w.report.tables.entry(*site).or_default().insert(target);
+                    w.edge(*site, u64::from(target), *path, st.clone());
+                }
+            };
+            if let [Some(lo), Some(hi)] = direct {
+                follow([lo, hi]);
+                continue;
+            }
+            if direct != [None, None] {
+                continue;
+            }
+            if let [Some(lo), Some(hi)] = slot.map(|a| local.get(&a).copied()) {
+                follow([lo, hi]);
+                continue;
+            }
+            if path.m.handler.is_some() && slot.iter().all(|a| !local.contains_key(a)) {
+                for installed in &self.installs {
+                    if let [Some(lo), Some(hi)] = slot.map(|a| installed.get(&a).copied()) {
+                        follow([lo, hi]);
                     }
+                }
+            }
+        }
+    }
+    fn finish(&self, w: &mut Sources<'_, impl Map>, next: &mut [Effect]) {
+        for (site, slot, path, _, seen) in &self.reads {
+            let incomplete = seen.is_empty()
+                || slot.iter().enumerate().any(|(i, a)| {
+                    w.map.byte(*a, path.m.bank).is_none()
+                        && (self.unknown.iter().any(|&(lo, hi)| (lo..=hi).contains(a))
+                            || self
+                                .installs
+                                .iter()
+                                .filter_map(|snapshot| snapshot.get(a))
+                                .any(|v| !seen.iter().any(|t| t.to_le_bytes()[i] == *v)))
+                });
+            if incomplete {
+                w.report.miss(*site, Miss::Computed, path.guessed);
+                if let Some(i) = path.m.handler {
+                    next[i].all = true;
                 }
             }
         }
@@ -769,7 +828,7 @@ pub fn discover<M: Map>(
                     &mut bus,
                 );
                 for (range, value) in &bus.stores {
-                    pointers.record(map, range, *value);
+                    pointers.record(map, range, *value, &mut done.state);
                 }
                 if map.select(&mut bus.path.m, &f.block, &mut done.state.regs, &bus.stores) {
                     bus.switched = true;
@@ -1006,6 +1065,7 @@ pub fn discover<M: Map>(
                 break;
             }
         }
+        pointers.finish(&mut w, &mut next);
         if effects == next
             || (map.precise_interrupt_writes()
                 && effects
@@ -1016,18 +1076,6 @@ pub fn discover<M: Map>(
                         old.bank == new.bank && old.all == new.all && new.written.is_disjoint(live)
                     }))
         {
-            for (site, slot, path, _, seen) in &pointers.reads {
-                if seen.is_empty()
-                    || slot.iter().any(|a| {
-                        pointers
-                            .unknown
-                            .iter()
-                            .any(|&(lo, hi)| (lo..=hi).contains(a))
-                    })
-                {
-                    w.report.miss(*site, Miss::Computed, path.guessed);
-                }
-            }
             w.report.keys = w.engine.states.len();
             return w.report;
         }
