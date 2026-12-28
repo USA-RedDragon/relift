@@ -40,6 +40,9 @@ enum {
     UMOUNT_NOFOLLOW = 8,
     SWAP_FLAGS = 0x7ffff,
     FSMOUNT_CLOEXEC = 1,
+    FSPICK_CLOEXEC = 1,
+    FSPICK_SYMLINK_NOFOLLOW = 2,
+    FSPICK_FLAGS = 0xf,
     FSMOUNT_ATTR_FLAGS = LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC,
     MOVE_MOUNT_F_EMPTY_PATH = 4,
     MOVE_MOUNT_FLAGS = 0x377,
@@ -254,8 +257,12 @@ static int64_t sys_swapoff(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 typedef struct fs_context {
     uint32_t lock;
     uint32_t mode;
+    uint64_t picked_id;
+    const void *picked_table;
+    int readonly;
     bool ready;
     bool taken;
+    bool failed;
 } fs_context;
 
 typedef struct detached_mount {
@@ -299,13 +306,39 @@ static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSOPEN_CLOEXEC) != 0);
 }
 
-/** @brief fspick(2): the kernel checks CAP_SYS_ADMIN first; refused as fsopen. */
+static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory);
+
+/** @brief Opens a reconfiguration context for a named guest tmpfs mount. */
 static int64_t sys_fspick(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    (void)a;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    uint32_t flags = (uint32_t)a[2];
+    if (flags & ~(uint32_t)FSPICK_FLAGS)
+        return -L_EINVAL;
+    if (flags & ~(uint32_t)(FSPICK_CLOEXEC | FSPICK_SYMLINK_NOFOLLOW))
+        return -L_ENOTSUP;
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    char path[PATH_CAP];
+    rc = named_mount_path((int32_t)a[0], a[1], !(flags & FSPICK_SYMLINK_NOFOLLOW), path, NULL);
+    if (rc < 0)
+        return rc;
+    uint64_t id;
+    const void *table;
+    rc = lx_mnt_pick_tmpfs(path, &id, &table);
+    if (rc < 0)
+        return rc;
+    fs_context *ctx = hio_shared_alloc(sizeof *ctx);
+    if (!ctx)
+        return -L_ENOMEM;
+    ctx->picked_id = id;
+    ctx->picked_table = table;
+    ctx->readonly = -1;
+    return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSPICK_CLOEXEC) != 0);
 }
 
 static int64_t context_config(fs_context *ctx, uint32_t cmd, uint64_t key, uint64_t value)
@@ -338,6 +371,44 @@ static int64_t context_config(fs_context *ctx, uint32_t cmd, uint64_t key, uint6
         ctx->mode = mode;
     else
         ctx->ready = true;
+    object_unlock(&ctx->lock);
+    return rc;
+}
+
+static int64_t context_reconfigure(fs_context *ctx, uint32_t cmd, uint64_t key)
+{
+    int readonly = -1;
+    if (cmd == FSCONFIG_SET_FLAG) {
+        char name[16];
+        int64_t rc = lx_cstr(key, name, sizeof name);
+        if (rc < 0)
+            return rc;
+        if (!strcmp(name, "ro"))
+            readonly = 1;
+        else if (!strcmp(name, "rw"))
+            readonly = 0;
+        else
+            return -L_ENOTSUP;
+    } else if (cmd != FSCONFIG_CMD_RECONFIGURE) {
+        return cmd == FSCONFIG_CMD_CREATE || cmd == FSCONFIG_CMD_CREATE_EXCL ? -L_EBUSY : -L_ENOTSUP;
+    }
+    object_lock(&ctx->lock);
+    int64_t rc = 0;
+    if (ctx->failed) {
+        rc = -L_EBUSY;
+    } else if (cmd == FSCONFIG_SET_FLAG) {
+        ctx->readonly = readonly;
+    } else {
+        if (!lx_cred_capable(CAP_SYS_ADMIN)) {
+            rc = -L_EPERM;
+        } else {
+            lx_mutex_lock(&lx_big);
+            rc = lx_mnt_reconfigure_tmpfs(ctx->picked_id, ctx->picked_table, ctx->readonly);
+            lx_mutex_unlock(&lx_big);
+        }
+        ctx->failed = rc < 0;
+        ctx->readonly = -1;
+    }
     object_unlock(&ctx->lock);
     return rc;
 }
@@ -386,7 +457,10 @@ static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     void *object = NULL;
     int64_t rc = lx_fd_get_object(fd, LX_FD_FS_CONTEXT, &object);
-    return rc < 0 ? rc : context_config(object, cmd, key, value);
+    if (rc < 0)
+        return rc;
+    fs_context *ctx = object;
+    return ctx->picked_id ? context_reconfigure(ctx, cmd, key) : context_config(ctx, cmd, key, value);
 }
 
 /** @brief Takes a sealed tmpfs context and returns an unattached guest mount. Its empty filesystem is materialized when first attached. */
@@ -407,8 +481,8 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     fs_context *ctx = object;
     object_lock(&ctx->lock);
-    if (!ctx->ready || ctx->taken) {
-        rc = ctx->taken ? -L_EBUSY : -L_EINVAL;
+    if (!ctx->ready || ctx->taken || ctx->picked_id) {
+        rc = ctx->taken || ctx->picked_id ? -L_EBUSY : -L_EINVAL;
         object_unlock(&ctx->lock);
         return rc;
     }

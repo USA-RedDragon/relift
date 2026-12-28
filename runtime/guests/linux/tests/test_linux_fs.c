@@ -1569,7 +1569,7 @@ static int privileged_child(t_scoped_dir *d)
     bad += failed(context < 0, "guest tmpfs context did not open", __LINE__);
     if (context >= 0)
         S1(c, NR_close, context);
-    bad += failed(sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM, "sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM", __LINE__);
+    bad += failed(sys(c, NR_fspick, (uint64_t)-100, ROOT, 0x80, 0, 0) != -L_EINVAL, "fspick accepted an unknown flag", __LINE__);
     bad += failed(sys(c, NR_fsmount, 9999, 0, 0, 0, 0) != -L_EBADF, "fsmount accepted an unopened context", __LINE__);
     bad += failed(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 4) != -L_EPERM, "move_mount with F_EMPTY_PATH is not supported", __LINE__);
     uint64_t attr[4] = { 1, 0, 0, 0 };
@@ -2396,6 +2396,44 @@ TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
     CHECK(memcmp(bytes, "abc", 3) == 0);
     CHECK_EQ(S2(c, NR_umount2, dst, 0), 0);
     CHECK_EQ(gopen(c, "target/file", L_O_RDONLY), -L_ENOENT);
+}
+
+TEST(fspick_reconfigures_the_picked_tmpfs_after_its_path_moves)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    uint64_t from = str(M, "from"), to = str(M + 0x40, "to"), type = str(M + 0x80, "tmpfs");
+    uint64_t ro = str(M + 0xc0, "ro"), rw = str(M + 0x100, "rw"), sub = str(M + 0x140, "from/sub");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, from, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, to, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, from, type, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, sub, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_fspick, CWD, sub, 0, 0), -L_EINVAL);
+    int64_t writer = gopen(c, "from/file", L_O_CREAT | L_O_WRONLY);
+    CHECK(writer >= 0);
+    int64_t ctx = S4(c, NR_fspick, CWD, from, 1, 0);
+    CHECK(ctx >= 0);
+    CHECK_EQ(S2(c, NR_fcntl, ctx, L_F_GETFD), L_FD_CLOEXEC);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 0, ro, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 7, 0, 0, 0), -L_EBUSY);
+    CHECK_EQ(S1(c, NR_close, ctx), 0);
+    CHECK_EQ(S1(c, NR_close, writer), 0);
+    ctx = S4(c, NR_fspick, CWD, from, 1, 0);
+    CHECK(ctx >= 0);
+    CHECK_EQ(sys(c, NR_move_mount, CWD, from, CWD, to, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 0, ro, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 7, 0, 0, 0), 0);
+    CHECK_EQ(gopen(c, "to/file", L_O_WRONLY), -L_EROFS);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 0, rw, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 7, 0, 0, 0), 0);
+    CHECK_EQ(S1(c, NR_close, ctx), 0);
+    writer = gopen(c, "to/file", L_O_WRONLY);
+    CHECK(writer >= 0);
+    CHECK_EQ(S1(c, NR_close, writer), 0);
+    CHECK_EQ(S2(c, NR_umount2, to, 0), 0);
 }
 
 TEST(a_guests_mounts_live_in_relifts_view_and_never_reach_the_host)

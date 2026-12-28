@@ -40,6 +40,7 @@ enum {
     MNT_DETACH = 2,
     MNT_EXPIRE = 4,
     TMPFS_DEFAULT_MODE = 01777,
+    L_ESTALE_ = 116,
 };
 
 /** @brief One mount. */
@@ -811,6 +812,58 @@ int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *d
     e->flags = flags & MNT_FLAGS & ~(uint32_t)LX_MS_RDONLY;
     unlock();
     return 0;
+}
+
+int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table)
+{
+    lock();
+    int i = top_at(path);
+    int64_t result = -L_EINVAL;
+    if (i >= 0) {
+        const mnt_ent *e = &T->e[i];
+        if (e->locked || strcmp(e->fstype, "tmpfs")) {
+            result = -L_EPERM;
+        } else {
+            *id = e->id;
+            *table = T;
+            result = 0;
+        }
+    }
+    unlock();
+    return result;
+}
+
+int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, const void *table, int readonly)
+{
+    if (T != table)
+        return -L_ESTALE_;
+    lock();
+    mnt_sb *s = NULL;
+    for (int i = 0; i < MNT_MAX; i++) {
+        const mnt_ent *e = &T->e[i];
+        if (e->used && e->id == id && !e->locked && !strcmp(e->fstype, "tmpfs")) {
+            s = sb_of(e->sb);
+            break;
+        }
+    }
+    int64_t rc = -L_ESTALE_;
+    if (s) {
+        rc = 0;
+        if (readonly > 0 && !(s->flags & LX_MS_RDONLY)) {
+            for (int i = 0; i < MNT_MAX; i++) {
+                if (T->e[i].used && T->e[i].sb == s->id && busy(&T->e[i], true)) {
+                    rc = -L_EBUSY;
+                    break;
+                }
+            }
+            if (!rc)
+                s->flags |= LX_MS_RDONLY;
+        } else if (readonly == 0) {
+            s->flags &= ~(uint32_t)LX_MS_RDONLY;
+        }
+    }
+    unlock();
+    return rc;
 }
 
 int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear)

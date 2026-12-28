@@ -96,6 +96,10 @@ int64_t lx_mnt_dev_ok(void);
 int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bool src_dir);
 int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data);
 int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data);
+/** @brief Captures a named tmpfs mount identity for reconfiguration. */
+int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table);
+/** @brief Applies a superblock read-only change to the captured mount; requires lx_big. */
+int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, const void *table, int readonly);
 int64_t lx_mnt_move(const char *src, const char *dst);
 int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear);
 int64_t lx_mnt_propagation(const char *dst, uint32_t flags);
