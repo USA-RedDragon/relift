@@ -266,6 +266,7 @@ enum {
     PPC_faccessat2 = 439,
     PPC_epoll_pwait2 = 441,
     PPC_mount_setattr = 442,
+    PPC_cachestat = 451,
     PPC_fchmodat2 = 452,
     PPC_statmount = 457,
     PPC_listmount = 458,
@@ -273,6 +274,8 @@ enum {
     PPC_getxattrat = 464,
     PPC_listxattrat = 465,
     PPC_removexattrat = 466,
+    PPC_file_getattr = 468,
+    PPC_file_setattr = 469,
 };
 
 /** @brief Open flags where PowerPC differs from the generic values (asm/fcntl.h). */

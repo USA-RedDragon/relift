@@ -504,6 +504,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_getxattrat: id = NR_getxattrat; break;
     case PPC_listxattrat: id = NR_listxattrat; break;
     case PPC_removexattrat: id = NR_removexattrat; break;
+    case PPC_file_getattr: id = NR_file_getattr; break;
+    case PPC_file_setattr: id = NR_file_setattr; break;
     case PPC_fsopen: id = NR_fsopen; break;
     case PPC_fsconfig: id = NR_fsconfig; break;
     case PPC_fsmount: id = NR_fsmount; break;
@@ -678,6 +680,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_msync: id = NR_msync; break;
     case PPC_mincore: id = NR_mincore; break;
     case PPC_membarrier: id = NR_membarrier; break;
+    case PPC_cachestat: id = NR_cachestat; break;
     case PPC_madvise: id = NR_madvise; break;
     case PPC_mlock: id = NR_mlock; break;
     case PPC_munlock: id = NR_munlock; break;
