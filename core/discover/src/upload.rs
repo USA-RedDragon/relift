@@ -679,7 +679,7 @@ fn recover_inner<M: Map>(
                     writer_sites: snap.writer_sites,
                 });
             }
-            ok = true;
+            ok = !release_only || ended;
             break;
         }
         if !ok && depth < CALLER_DEPTH {

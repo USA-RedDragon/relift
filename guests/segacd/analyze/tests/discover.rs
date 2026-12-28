@@ -247,6 +247,41 @@ fn z80_replay_expands_a_zero_run_before_upload() {
 }
 
 #[test]
+fn z80_replay_retries_the_caller_after_a_partial_release() {
+    let mut rom = Img(bios());
+    rom.words(0x266, &[0x6000, 0x0198]);
+    rom.words(
+        0x400,
+        &[
+            0x41F9, 0, 0x1810, 0x43F9, 0x00FF, 0x2000, 0x7003, 0x1218, 0x0A01, 0x005A, 0x12C1,
+            0x51C8, 0xFFF6, 0x4EB9, 0, 0x0500, 0x60FE,
+        ],
+    );
+    rom.words(0x1810, &[0x5CFD, 0x42A4]);
+    rom.words(
+        0x500,
+        &[
+            0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x1800,
+            0x43F9, 0x00A0, 0, 0x7003, 0x12D8, 0x51C8, 0xFFFC, 0x33FC, 0, 0x00A1, 0x1100, 0x33FC,
+            0x0100, 0x00A1, 0x1100, 0x41F9, 0x00FF, 0x2000, 0x43F9, 0x00A0, 0, 0x7003, 0x12D8,
+            0x51C8, 0xFFFC, 0x33FC, 0, 0x00A1, 0x1200, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x4E75,
+        ],
+    );
+    rom.words(0x1800, &[0x3E42, 0x18FE]);
+    let report = analyze(&rom.0, Config::default());
+    assert!(report.z80_uploads.iter().any(|image| {
+        image.moment == relift_segacd_analyze::Z80Moment::BusRelease
+            && image.bytes[..4] == [0x3E, 0x42, 0x18, 0xFE]
+    }));
+    assert!(report.z80_uploads.iter().any(|image| {
+        image.moment == relift_segacd_analyze::Z80Moment::ResetRelease
+            && image.bytes[..4] == [0x06, 0xA7, 0x18, 0xFE]
+            && image.mask[..4].iter().all(|&written| written)
+            && image.ram_reads.contains(&(0xFF_2000, 0xFF_2004))
+    }));
+}
+
+#[test]
 fn z80_replay_preserves_release_versions_and_actual_bus_lanes() {
     let report = z80_boot(&[
         0x33FC, 0x3E42, 0x00A0, 4, 0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200,
