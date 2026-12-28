@@ -216,13 +216,18 @@ pub fn register_continuations_for(
         }
         let name = owner.name.clone();
         let mut targets = BTreeSet::new();
+        let refs = super::references(&blocks);
         for (base, section) in bases {
             let mut found = false;
             for index in 0..256u64 {
                 let Some(at) = base.checked_add(index * 4) else {
                     break;
                 };
-                if section.size.saturating_sub(at - section.addr) < 4 || !immutable(at) {
+                let Some(end) = at.checked_add(4) else { break };
+                if refs.range(base + 1..end).next().is_some()
+                    || section.size.saturating_sub(at - section.addr) < 4
+                    || !immutable(at)
+                {
                     break;
                 }
                 let Some(bytes) = m.bytes_at(at).and_then(|s| s.first_chunk::<4>()) else {

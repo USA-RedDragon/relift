@@ -133,6 +133,17 @@ fn table(fe: &dyn Frontend, blocks: &BTreeMap<u64, Arc<Block>>, site: u64) -> Op
     body.reverse();
     relative(fe, &body)
 }
+fn references(blocks: &BTreeMap<u64, Arc<Block>>) -> BTreeSet<u64> {
+    blocks
+        .values()
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| match i.op {
+            Op::Const(v) => u64::try_from(v.get()).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
 fn scan(
     m: &Module,
     base: u64,
@@ -267,14 +278,7 @@ pub fn continuations_for(
         }
         let name = owner.name.clone();
         let known = owner.tables.clone();
-        let refs = blocks
-            .values()
-            .flat_map(|b| &b.insts)
-            .filter_map(|i| match i.op {
-                Op::Const(v) => u64::try_from(v.get()).ok(),
-                _ => None,
-            })
-            .collect();
+        let refs = references(&blocks);
         let mut seen = BTreeSet::new();
         while let Some(site) = sites.pop() {
             if !seen.insert(site) {

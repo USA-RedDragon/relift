@@ -81,6 +81,31 @@ fn relative_register_jump_adds_only_in_range_boundaries() {
 }
 
 #[test]
+fn register_scan_stops_at_a_separately_referenced_object() {
+    for (offset, count) in [(8, 2), (10, 2), (12, 3)] {
+        let mut code = vec![0x48, 0x8d, 0x15];
+        code.extend((0x4000i32 + offset - 7).to_le_bytes());
+        code.extend([0x89, 0xf6, 0x48, 0x8d, 0x0d]);
+        code.extend((0x4000i32 - 16).to_le_bytes());
+        code.extend([
+            0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0, 0xc3, 0xc3, 0xc3,
+        ]);
+        let p = from_code(code, &[25, 26, 27, 28], 28, true);
+        let d = discover(&p);
+        let e = p.entry();
+        assert!(d.layout.functions[&e].tables.is_empty());
+        assert!(d.unresolved.contains(&(e + 23)));
+        for i in 0..3 {
+            assert_eq!(
+                d.layout.functions.contains_key(&(e + 25 + i)),
+                i < count,
+                "offset {offset} slot {i}"
+            );
+        }
+    }
+}
+
+#[test]
 fn speculative_words_are_dispatch_only() {
     let p = image(&[18, 24, 19, 30], 31, true);
     let e = p.entry();
