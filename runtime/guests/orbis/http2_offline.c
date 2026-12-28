@@ -26,6 +26,8 @@ static void *g_ssl_pool;
 static local_context g_http2[HTTP2_SLOTS];
 static uint32_t g_http2_next = HTTP2_FIRST_CONTEXT;
 
+#include "np_webapi.inc"
+
 void rl_orbis_offline_web_reset(void)
 {
     pthread_mutex_lock(&g_offline_lock);
@@ -33,6 +35,7 @@ void rl_orbis_offline_web_reset(void)
         free(g_http2[i].pool);
         g_http2[i] = (local_context){0};
     }
+    webapi_reset_locked();
     free(g_ssl_pool);
     g_ssl_pool = NULL;
     g_http2_next = HTTP2_FIRST_CONTEXT;

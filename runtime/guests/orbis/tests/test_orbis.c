@@ -274,6 +274,19 @@ static const char *const g_imports[] = {
     "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
+    "sceNpWebApi2Initialize",
+    "sceNpWebApi2Terminate",
+    "sceNpWebApi2CreateUserContext",
+    "sceNpWebApi2DeleteUserContext",
+    "sceNpWebApi2PushEventCreateHandle",
+    "sceNpWebApi2PushEventDeleteHandle",
+    "sceNpWebApi2PushEventCreateFilter",
+    "sceNpWebApi2PushEventDeleteFilter",
+    "sceNpWebApi2PushEventRegisterCallback",
+    "sceNpWebApi2PushEventUnregisterCallback",
+    "sceNpWebApi2CreateRequest",
+    "sceNpWebApi2AbortRequest",
+    "sceNpWebApi2DeleteRequest",
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
     "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "getargc", "getargv", "clock_gettime", "clock_getres", "sceKernelClockGetres", "gettimeofday", "sceKernelGetProcParam",
@@ -7540,7 +7553,7 @@ static void check_selected_import_reports(const char *only)
         { "sceNpAbortRequest", "libSceNpManager", UINT64_C(0x3b32af4ef8376585) },
         { "sceNpTrophy2AbortHandle", "libSceNpTrophy2", UINT64_C(0x7d86a9580f715660) },
         { "sceNpUniversalDataSystemAbortHandle", "libSceNpUniversalDataSystem", UINT64_C(0x8d90aa58580c7a11) },
-        { "sceNpWebApi2AbortRequest", "libSceNpWebApi2", UINT64_C(0xce988fb07edd6c54) },
+        { "sceNpWebApi2ReadData", "libSceNpWebApi2", UINT64_C(0x38e63df8e6df29e7) },
         { "sceSaveDataDialogInitialize", "libSceSaveDataDialog.native", UINT64_C(0xb3d7b7f98a519f3c) },
         { "sceSaveDataCommit", "libSceSaveData_native", UINT64_C(0x89eeea859e17d027) },
         { "sceSystemServiceGetDisplaySafeAreaInfo", "libSceSystemService", UINT64_C(0xd67dfbab506f7396) },
@@ -10800,6 +10813,42 @@ TEST(orbis_trophy_local_ids_require_the_initial_user_and_write_only_one_word)
     CHECK_EQ(H1("sceNpTrophy2DestroyContext", 2), 0);
 }
 #endif
+
+TEST(orbis_webapi2_owns_offline_contexts_without_a_network)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(H1("sceUserServiceInitialize", 0), 0);
+    uint64_t ssl = H1("sceSslInit", 0x40000);
+    uint64_t http = H6("sceHttp2Init", 0, ssl, 0x40000, 1, 0, 0);
+    uint64_t lib = H2("sceNpWebApi2Initialize", http, 0x40000);
+    CHECK_EQ(lib, 1);
+    CHECK_EQ(H2("sceNpWebApi2Initialize", http, 0x40000), 2);
+    CHECK_EQ(H1("sceNpWebApi2PushEventCreateHandle", 0), UINT32_C(0x80553404));
+    uint64_t user = H2("sceNpWebApi2CreateUserContext", lib, 1);
+    CHECK((int32_t)user > 0);
+    uint64_t push = H1("sceNpWebApi2PushEventCreateHandle", lib);
+    CHECK((int32_t)push > 0);
+    CHECK(rl_orbis_write(DATA, "test", 5));
+    uint64_t filter = H6("sceNpWebApi2PushEventCreateFilter", lib, push, DATA, 0, 0, 0);
+    CHECK((int32_t)filter > 0);
+    CHECK_EQ(rl_orbis_map_fixed(CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    uint64_t cb = H6("sceNpWebApi2PushEventRegisterCallback", user, filter, CODE, 0, 0, 0);
+    CHECK((int32_t)cb > 0);
+    CHECK_EQ(H2("sceNpWebApi2PushEventUnregisterCallback", user, cb), 0);
+    CHECK_EQ(H2("sceNpWebApi2PushEventDeleteFilter", lib, filter), 0);
+    CHECK_EQ(H2("sceNpWebApi2PushEventDeleteHandle", lib, push), 0);
+    CHECK_EQ(H6("sceNpWebApi2CreateRequest", user, DATA, DATA, DATA, 0, DATA + 64), 0);
+    uint64_t request = rl_orbis_ld64(DATA + 64);
+    CHECK(request && !(request >> 63));
+    CHECK_EQ(H1("sceNpWebApi2AbortRequest", request), 0);
+    CHECK_EQ(H1("sceNpWebApi2DeleteRequest", request), 0);
+    CHECK_EQ(H1("sceNpWebApi2DeleteUserContext", user), 0);
+    CHECK_EQ(H1("sceNpWebApi2Terminate", lib), 0);
+    CHECK_EQ(H1("sceNpWebApi2Terminate", lib), UINT32_C(0x80553404));
+    CHECK_EQ(H1("sceNpWebApi2Terminate", 2), 0);
+    CHECK_EQ(H1("sceHttp2Term", http), 0);
+}
 
 TEST(orbis_np_check_delivers_initial_signed_out_state_once_and_only_while_registered)
 {
