@@ -2,6 +2,15 @@
 # source: relift: each row is a `coverage:` mark of the code in the file; the status derives from the file as from an in-source mark
 # scope: added by hand with the code that handles the ids; relift-coverage check fails on a row whose file does not exist
 file	kind	table	ids
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	463 464 465 466
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	463 464 465 466
+runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4090
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4156 4157 4223 4254 4358 4359
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4168 4169 4170 4171 4172 4174 4175 4176 4178 4180 4182 4183 4184 4334
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6148 6149 6179 6216 6322 6323
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6040 6041 6042 6043 6044 6047 6048 6049 6050 6051 6052 6297
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5148 5149 5179 5215 5318 5319
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5040 5041 5042 5043 5044 5047 5048 5049 5050 5051 5052 5293
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	5 6 7 8 9 10 11 12 13 14 15 16
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	37 48 53
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	43 44

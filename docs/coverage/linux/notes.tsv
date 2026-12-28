@@ -3,6 +3,15 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-riscv32	partial	463 464 465 466	Regular user.* attributes via dirfd and AT_EMPTY_PATH. No symlink or other namespace coverage.
+syscalls-riscv64	partial	463 464 465 466	Regular user.* attributes via dirfd and AT_EMPTY_PATH. No symlink or other namespace coverage.
+syscalls-mips-o32	partial	4090	File-backed mapping with byte offset. Not all flags or alignment errors.
+syscalls-mips-o32	partial	4156 4157 4223 4254 4358 4359	Regular-file advice, memory lock calls and membarrier query only. No residency or barrier effects verified.
+syscalls-mips-o32	partial	4168 4169 4170 4171 4172 4174 4175 4176 4178 4180 4182 4183 4184 4334	UNIX stream pairs and IPv4 loopback only. Datagram, IPv6 and socket options not covered.
+syscalls-mips-n32	partial	6148 6149 6179 6216 6322 6323	Regular-file advice, memory lock calls and membarrier query only. No residency or barrier effects verified.
+syscalls-mips-n32	partial	6040 6041 6042 6043 6044 6047 6048 6049 6050 6051 6052 6297	UNIX stream pairs and IPv4 loopback only. Datagram, IPv6 and socket options not covered.
+syscalls-mips-n64	partial	5148 5149 5179 5215 5318 5319	Regular-file advice, memory lock calls and membarrier query only. No residency or barrier effects verified.
+syscalls-mips-n64	partial	5040 5041 5042 5043 5044 5047 5048 5049 5050 5051 5052 5293	UNIX stream pairs and IPv4 loopback only. Datagram, IPv6 and socket options not covered.
 syscalls-riscv32	partial	5 6 7 8 9 10 11 12 13 14 15 16	Regular files with user.* attributes: create, replace, size query, short get/list buffers and removal. No symlinks or other namespaces.
 syscalls-riscv32	partial	37 48 53	Regular files relative to AT_FDCWD: hard links with zero flags, existence checks and mode changes. Directories, symlink flags and AT_EMPTY_PATH are not covered.
 syscalls-riscv32	partial	43 44	Path and descriptor output guards, block geometry, free-count bounds and spare words; RV32 rejects the packed size. No exact free-space oracle.

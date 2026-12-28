@@ -635,6 +635,15 @@ static long xattrat_calls(void)
     if (root < 0 || fd < 0)
         return 98;
     struct { unsigned long long value; unsigned int size, flags; } args = { (unsigned long)value, 3, 1 };
+    _Static_assert(sizeof args == 16, "xattr_args");
+    args.flags = 4;
+    for (long nr = 463; nr <= 464; ++nr) {
+        if (call6(nr, root, (long)file, 0, (long)key, 0, 8) != -22 ||
+            call6(nr, root, (long)file, 0, (long)key, 0, 8192) != -7 ||
+            call6(nr, root, (long)file, 0, (long)key, (long)&args, sizeof args) != -22)
+            return 109 + nr - 463;
+    }
+    args.flags = 1;
     if (call6(463, root, (long)file, 0, (long)key, (long)&args, 8) != -22 ||
         call6(463, root, (long)file, 0, (long)key, (long)&args, sizeof args))
         return 99;
