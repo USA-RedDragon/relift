@@ -124,6 +124,9 @@ one process. A missing process ID returns `0xD9001818`; a missing thread
 ID in that process returns `0xD9001819`. A nonzero invalid or wrong-type
 process handle returns `0xD8E007F7`. OpenThread with handle 0 or with a
 known exited thread stops by name; these cases are not verified here.
+The regression opens the application PID twice and closes one result;
+the other handle still resolves to the same PID. This does not cover
+lookup of system processes or the kernel's per-process handle-table limit.
 
 `QueryProcessMemory` takes a process handle in `r2` and a virtual address
 in `r3`. Its successful outputs in `r1` through `r5` are region base,

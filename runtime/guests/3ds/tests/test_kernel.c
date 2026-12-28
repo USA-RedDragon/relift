@@ -1835,6 +1835,33 @@ TEST(process_and_thread_ids_open_owned_handles)
     CHECK_EQ(c->r[0], 0xD9001818u);
 }
 
+TEST(open_process_repeated_lookup_returns_independently_owned_handles)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x35), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t pid = c->r[1];
+    CHECK_EQ(svc(c, 0x33), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t first = c->r[1];
+    c->r[1] = pid;
+    CHECK_EQ(svc(c, 0x33), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t second = c->r[1];
+    CHECK(first != second);
+    c->r[0] = first;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[1] = second;
+    CHECK_EQ(svc(c, 0x35), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], pid);
+}
+
 TEST(process_memory_query_uses_the_requested_process_and_range)
 {
     if (!T_FIXTURE(boot()))
