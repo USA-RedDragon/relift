@@ -52,6 +52,7 @@ static uint64_t entry_process_resources(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_fs_open_views(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_fs_product_missing(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_y2r_format(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
@@ -62,6 +63,7 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 24, 4, RL_FN_MAY_UNWIND, entry_process_resources },
     { TEXT + 28, 4, RL_FN_MAY_UNWIND, entry_fs_open_views },
     { TEXT + 32, 4, RL_FN_MAY_UNWIND, entry_fs_product_missing },
+    { TEXT + 36, 4, RL_FN_MAY_UNWIND, entry_y2r_format },
 };
 
 static bool boot(void)
@@ -1294,6 +1296,49 @@ TEST(sslc_empty_chain_handles_have_session_lifetimes)
     uint32_t context[] = { 0x000200C2u, 1, 0, 0, 0xA, 0 };
     CHECK_EQ(request(c, ssl, context, 6, out), RL_PENDING);
 }
+
+static void y2r_format_round_trip(rl_ctx *c)
+{
+    static const uint8_t count[] = { 5, 4, 4, 2 };
+    uint32_t i = ctr_read32(BUF);
+    uint32_t set = 1u + 2u * i, get = set + 1u;
+    uint32_t y2r = service(c, "y2r:u"), out[16];
+    CHECK(y2r != 0);
+    for (uint32_t n = 0; n < count[i]; n++) {
+        uint32_t value = (n + 1u) % count[i];
+        const uint32_t write[] = { (set << 16) | 0x40u, value };
+        const uint32_t read[] = { get << 16 };
+        CHECK_EQ(request_running(c, y2r, write, 2, out), RL_OK);
+        CHECK_EQ(out[0], (set << 16) | 0x40u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(request_running(c, y2r, read, 1, out), RL_OK);
+        CHECK_EQ(out[0], (get << 16) | 0x80u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], value);
+    }
+}
+
+static uint64_t entry_y2r_format(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    y2r_format_round_trip(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_y2r_format(uint32_t which)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, which);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 36, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+}
+
+TEST(y2r_format_input_enum_round_trip) { run_y2r_format(0); }
+TEST(y2r_format_output_enum_round_trip) { run_y2r_format(1); }
+TEST(y2r_format_rotation_enum_round_trip) { run_y2r_format(2); }
+TEST(y2r_format_block_alignment_enum_round_trip) { run_y2r_format(3); }
 
 static void y2r_reply(const uint32_t *out, uint32_t header, uint32_t result, const uint32_t *coefficients)
 {

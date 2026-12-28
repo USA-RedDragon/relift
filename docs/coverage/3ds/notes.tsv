@@ -25,6 +25,7 @@ svc	partial	0x65	bounded enumeration of the current application process only; no
 svc	partial	0x49	paired in-process guest session handles, one synchronous request in flight
 svc	partial	0x32 0x4F	guest IPC supports queued sessions, handle/PID and static translation, private single-page fragments and full pages with optional partial edges from a live mapped backing; unbacked whole pages, stale writeback ranges, cross-backing buffers, unmatched replies and PXI stop
 svc	partial	0x70	R/RW private heap protection and single-threaded non-executable heap alias map/unmap through a real current-process handle; other cases stop
+ipc	partial	y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008	all documented selectors round-trip after a write; defaults and undocumented selectors stop by name, and no conversion output is implemented
 ipc	partial	y2r:u:0x001F	raw coefficient reads work after a write; the zero bank before the first write follows Azahar only and is not console-verified
 ipc	partial	y2r:u:0x0020	selects presets 0–3; invalid byte results follow Azahar only, and nonzero upper bits stop because the hardware enum width is unverified
 ipc	partial	y2r:u:0x0021	returns all four documented presets; full-word invalid-selector bounds and error behavior follow Azahar only

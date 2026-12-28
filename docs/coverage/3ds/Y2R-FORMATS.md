@@ -1,0 +1,5 @@
+# Nintendo 3DS Y2R format registers
+
+[3dbrew Camera Services](https://3dbrew.org/wiki/Camera_Services#y2r:u) documents the eight set/get packets and the enum values. [Y2R Registers](https://3dbrew.org/wiki/Y2R_Registers) places them in distinct fields of Y2R_PARAMS. [Azahar Y2R service](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/service/cam/y2r_u.cpp) corroborates the register-style write/read behavior. The runtime accepts the five input formats, four output formats, four rotations, and two block layouts. The running guest test reads back every one of those values.
+
+The commands are partial. Reads before a write and undocumented selectors stop by name rather than relying on emulator defaults or truncation. A selector reply is not evidence that the converter produces pixels for that format. StartConversion remains unsupported; [Azahar's converter](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hw/y2r.cpp) publishes a fixed-point equation but 3dbrew does not independently establish the hardware rounding offset or the final-strip edge cases.
