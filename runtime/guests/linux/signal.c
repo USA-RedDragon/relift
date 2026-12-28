@@ -591,6 +591,24 @@ static int64_t sys_rt_sigpending(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_put_sigset(a[0], lx_signal_pending_set()) ? 0 : -L_EFAULT;
 }
 
+int64_t lx_signal_set_stack(uint64_t sp, int32_t flags, uint64_t size, uint64_t minimum)
+{
+    if (lx_cur()->on_altstack)
+        return -L_EPERM;
+    if (flags & ~L_SS_DISABLE)
+        return -L_EINVAL;
+    if (flags & L_SS_DISABLE) {
+        lx_cur()->altstack_sp = 0;
+        lx_cur()->altstack_size = 0;
+    } else {
+        if (size < minimum)
+            return -L_ENOMEM;
+        lx_cur()->altstack_sp = sp;
+        lx_cur()->altstack_size = size;
+    }
+    return 0;
+}
+
 static int64_t sys_sigaltstack(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -605,19 +623,7 @@ static int64_t sys_sigaltstack(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int32_t flags;
         if (!lx_get_stack_t(a[0], &sp, &flags, &size))
             return -L_EFAULT;
-        if (lx_cur()->on_altstack)
-            return -L_EPERM;
-        if (flags & ~L_SS_DISABLE)
-            return -L_EINVAL;
-        if (flags & L_SS_DISABLE) {
-            lx_cur()->altstack_sp = 0;
-            lx_cur()->altstack_size = 0;
-        } else {
-            if (size < L_MINSIGSTKSZ)
-                return -L_ENOMEM;
-            lx_cur()->altstack_sp = sp;
-            lx_cur()->altstack_size = size;
-        }
+        return lx_signal_set_stack(sp, flags, size, L_MINSIGSTKSZ);
     }
     return 0;
 }

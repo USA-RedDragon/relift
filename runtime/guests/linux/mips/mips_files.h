@@ -12,7 +12,7 @@
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
-    MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
+    MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
@@ -119,6 +119,32 @@ static inline int64_t mips_signal_wait(rl_ctx *c, const uint64_t args[6])
         if (rc <= 0)
             return rc ? -L_EINTR : -L_EAGAIN;
     }
+}
+
+static inline int64_t mips_altstack(bool wide, const uint64_t args[6])
+{
+    struct {
+        uint64_t sp, size;
+        int32_t flags;
+        uint32_t pad;
+    } record = {lx_cur()->altstack_sp, lx_cur()->altstack_size,
+                lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE), 0};
+    uint32_t words[3] = {(uint32_t)record.sp, (uint32_t)record.size, (uint32_t)record.flags};
+    if (args[1] && !(wide ? lx_put_as(args[1], &record, "qqw4b") : lx_put_u32s(args[1], words, 3)))
+        return -L_EFAULT;
+    if (!args[0])
+        return 0;
+    if (wide) {
+        if (!lx_get_as(&record, args[0], "qqw4b"))
+            return -L_EFAULT;
+    } else {
+        if (!lx_get_u32s(args[0], words, 3))
+            return -L_EFAULT;
+        record.sp = words[0];
+        record.size = words[1];
+        record.flags = (int32_t)words[2];
+    }
+    return lx_signal_set_stack(record.sp, record.flags, record.size, 2048);
 }
 
 static inline uint32_t mips_how_flags(uint32_t guest)
@@ -328,6 +354,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4196, 6125, 5125}, NR_rt_sigpending, MARG_SIGNAL_MASK},
         {{4345, 6309, 5304}, NR_process_vm_readv, MARG_SIX},
         {{4346, 6310, 5305}, NR_process_vm_writev, MARG_SIX},
+        {{4206, 6129, 5129}, NR_sigaltstack, MARG_ALTSTACK},
         {{4309, 6272, 5268}, NR_set_robust_list, MARG_DIRECT},
         {{4310, 6273, 5269}, NR_get_robust_list, MARG_DIRECT},
         {{4434, 6434, 5434}, NR_pidfd_open, MARG_PIDFD},
@@ -768,6 +795,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         return true;
     case MARG_SIGNAL_MASK:
         *result = mips_signal_mask(c, calls[i].call == NR_rt_sigpending, args);
+        return true;
+    case MARG_ALTSTACK:
+        *result = mips_altstack(abi == LX_MIPS_N64, args);
         return true;
     case MARG_PIDFD:
         if (args[1] & ~UINT64_C(0x480)) {

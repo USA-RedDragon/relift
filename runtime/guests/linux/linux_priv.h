@@ -510,6 +510,8 @@ int64_t lx_sigsuspend_mask(rl_ctx *c, uint8_t *mem, uint64_t set);
 uint64_t lx_signal_pending_set(void);
 /** @brief Makes the calling thread's blocked set set, without SIGKILL and SIGSTOP. */
 void lx_signal_set_blocked(uint64_t set);
+/** @brief Validate and set the alternate stack with the guest ABI minimum. */
+int64_t lx_signal_set_stack(uint64_t sp, int32_t flags, uint64_t size, uint64_t minimum);
 /** @brief The guest thread with thread id tid, or NULL. */
 lx_thread *lx_signal_find_thread(int32_t tid);
 /** @brief The uname fields the program sees: Linux, relift's release and version, the guest's machine, and its node and domain names. */

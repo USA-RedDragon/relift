@@ -16,6 +16,7 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_sigaltstack, 5129
 .equ SYS_set_robust_list, 5268
 .equ SYS_get_robust_list, 5269
 .equ SYS_process_vm_readv, 5304
@@ -103,6 +104,7 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_sigaltstack, 6129
 .equ SYS_set_robust_list, 6272
 .equ SYS_get_robust_list, 6273
 .equ SYS_process_vm_readv, 6309
@@ -195,6 +197,7 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_sigaltstack, 4206
 .equ SYS_set_robust_list, 4309
 .equ SYS_get_robust_list, 4310
 .equ SYS_process_vm_readv, 4345
@@ -389,6 +392,49 @@ robust_read:
     addiu $5, $zero, ROBUST_BYTES
     call SYS_set_robust_list
 robust_done:
+#if ABI_BITS == 64
+#define SIZE_OFFSET 8
+#define FLAGS_OFFSET 16
+#define STACK_BYTES 24
+#else
+#define SIZE_OFFSET 4
+#define FLAGS_OFFSET 8
+#define STACK_BYTES 12
+#endif
+    .macro stack_op
+    ADD $5, $sp, 384
+    addiu $8, $zero, 77
+    sw $8, 384 + STACK_BYTES($sp)
+    call SYS_sigaltstack
+    check $2, 0
+    lw $8, 384 + STACK_BYTES($sp)
+    check $8, 77
+    lw $8, 384 + FLAGS_OFFSET($sp)
+    .endm
+    PTR $9, alt_memory
+    SAVE_HEAD $9, 320($sp)
+    addiu $8, $zero, 8192
+    SAVE_HEAD $8, 320 + SIZE_OFFSET($sp)
+    sw $zero, 320 + FLAGS_OFFSET($sp)
+    ADD $4, $sp, 320
+    stack_op
+    check $8, 2
+    move $4, $zero
+    stack_op
+    check $8, 0
+    LOAD_HEAD $8, 384($sp)
+    PTR $9, alt_memory
+    bne $8, $9, fail
+    LOAD_HEAD $8, 384 + SIZE_OFFSET($sp)
+    check $8, 8192
+    addiu $8, $zero, 2
+    sw $8, 320 + FLAGS_OFFSET($sp)
+    ADD $4, $sp, 320
+    stack_op
+    check $8, 0
+    move $4, $zero
+    stack_op
+    check $8, 2
     move $2, $16
     PTR $16, queue_name
     move $8, $2
@@ -1050,3 +1096,5 @@ queue_name: .asciz "rl-mq-XXXXXXXX"
 .bss
 .balign 8
 queue_buffer: .space 16
+.balign 16
+alt_memory: .space 8192
