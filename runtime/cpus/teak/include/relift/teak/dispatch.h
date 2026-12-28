@@ -67,6 +67,7 @@ static inline void rl_teak_miu_reset(rl_teak_cpu *c)
     c->waits[1] = 0xfff;
     c->mode = 0x14;
     c->download = 4;
+    c->sio_control = 0x7000;
 }
 
 static inline void rl_teak_sio_tick(rl_teak_cpu *c)
@@ -141,7 +142,12 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
 {
     if (offset & 1) return false;
     if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
-    if (c->extended_miu && offset >= 0x50 && offset <= 0x58) return rl_teak_sio_mmio(c, offset, write, value);
+    if (c->extended_miu && offset >= 0x50 && offset <= 0x5e) {
+        if (offset <= 0x58) return rl_teak_sio_mmio(c, offset, write, value);
+        if (write) return false;
+        *value = c->sio_control;
+        return true;
+    }
     if (offset == 0xd8 && !write && c->host_status) {
         *value = c->host_status(c->dma.opaque);
         return true;
