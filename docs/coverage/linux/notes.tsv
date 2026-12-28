@@ -17,10 +17,12 @@ syscalls-mips-n32	partial	6076	Legacy directory record lengths, alignment and co
 syscalls-mips-n64	partial	5076	Legacy directory record lengths, alignment and count on a reopened directory. No inode overflow, offsets or short reads tested.
 syscalls-ppc32	partial	345 346	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
 syscalls-riscv32	partial	264 265	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
+syscalls-riscv32	partial	120 124 167	Self scheduler query and yield, and guarded prctl thread-name round trip. No competing runnable threads or other prctl operations tested.
 syscalls-riscv32	partial	451	Guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
 syscalls-riscv32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
 syscalls-riscv64	partial	264 265	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
 syscalls-riscv64	partial	79 80	Guarded file mode and length on descriptor, empty-path, and symlink lookups, plus missing path and invalid descriptor errors.
+syscalls-riscv64	partial	120 124 167	Self scheduler query and yield, and guarded prctl thread-name round trip. No competing runnable threads or other prctl operations tested.
 syscalls-riscv64	partial	451	Guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
 syscalls-riscv64	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
 syscalls-mips-o32	partial	4099 4100 4255 4256	Path and descriptor block size, name length and output bounds. Not all counts or overflow cases tested.
@@ -85,6 +87,7 @@ syscalls-ppc32	partial	10 12 15 33 38 39 40 60 85 94 182 292 293 296 297 298 383
 syscalls-ppc32	partial	41 63 167 238 281 303 314 315 316 318 414 436	Descriptor duplication and close-range, eventfd counters, time32/time64 poll readiness and guarded epoll records, and inotify name records. Does not cover blocking signal masks or close-range unshare.
 syscalls-ppc32	partial	99 100 195 196 202 252 253 291 452	Guarded stat and statfs records, symlink handling, directory names and types, and fchmodat2 empty-path and no-follow behavior. Legacy statfs counts are compared when representable.
 syscalls-ppc32	partial	19 118 145 146 179 180 360	Seek, guarded vectored I/O and positional offsets beyond 4 GiB on a sparse memfd, plus sync and write-seal checks. No file-backed persistence or huge-page memfds tested.
+syscalls-ppc32	partial	75 76 77 96 97 116 122 157 158 171 190 222 223 325	Self scheduler, niceness and affinity; thread names, guarded uname, sysinfo and rusage; narrow and wide descriptor limits. No cross-process scheduling, all prctl operations or resource classes tested.
 syscalls-ppc32	partial	451	Big-endian ranges, guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
 syscalls-ppc32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
 syscalls-riscv32	partial	0 1 2 3 416	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
