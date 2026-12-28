@@ -4,6 +4,20 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_getppid, 5108
+.equ SYS_getresuid, 5116
+.equ SYS_getresgid, 5118
+.equ SYS_getgroups, 5113
+.equ SYS_sched_getscheduler, 5142
+.equ SYS_sched_getparam, 5140
+.equ SYS_sched_get_priority_min, 5144
+.equ SYS_sched_get_priority_max, 5143
+.equ SYS_sched_getaffinity, 5196
+.equ SYS_getcpu, 5271
+.equ SYS_getpriority, 5137
+.equ SYS_sched_rr_get_interval, 5145
+.equ SYS_sched_getattr, 5310
+.equ SYS_sched_setparam, 5139
+.equ SYS_sched_setscheduler, 5141
 .equ SYS_getuid, 5100
 .equ SYS_geteuid, 5105
 .equ SYS_getgid, 5102
@@ -27,6 +41,21 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_getppid, 6108
+.equ SYS_getresuid, 6116
+.equ SYS_getresgid, 6118
+.equ SYS_getgroups, 6113
+.equ SYS_sched_getscheduler, 6142
+.equ SYS_sched_getparam, 6140
+.equ SYS_sched_get_priority_min, 6144
+.equ SYS_sched_get_priority_max, 6143
+.equ SYS_sched_getaffinity, 6196
+.equ SYS_getcpu, 6275
+.equ SYS_getpriority, 6137
+.equ SYS_sched_rr_get_interval, 6145
+.equ SYS_sched_rr_get_interval_time64, 6423
+.equ SYS_sched_getattr, 6314
+.equ SYS_sched_setparam, 6139
+.equ SYS_sched_setscheduler, 6141
 .equ SYS_getuid, 6100
 .equ SYS_geteuid, 6105
 .equ SYS_getgid, 6102
@@ -53,6 +82,21 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_getppid, 4064
+.equ SYS_getresuid, 4186
+.equ SYS_getresgid, 4191
+.equ SYS_getgroups, 4080
+.equ SYS_sched_getscheduler, 4161
+.equ SYS_sched_getparam, 4159
+.equ SYS_sched_get_priority_min, 4164
+.equ SYS_sched_get_priority_max, 4163
+.equ SYS_sched_getaffinity, 4240
+.equ SYS_getcpu, 4312
+.equ SYS_getpriority, 4096
+.equ SYS_sched_rr_get_interval, 4165
+.equ SYS_sched_rr_get_interval_time64, 4423
+.equ SYS_sched_getattr, 4350
+.equ SYS_sched_setparam, 4158
+.equ SYS_sched_setscheduler, 4160
 .equ SYS_getuid, 4024
 .equ SYS_geteuid, 4049
 .equ SYS_getgid, 4047
@@ -92,13 +136,32 @@
 _start:
     ADD $sp, $sp, -2048
     call SYS_getppid
+    .macro ids nr
+    ADD $4, $sp, 512
+    ADD $5, $sp, 516
+    ADD $6, $sp, 520
+    addiu $8, $zero, -1
+    sw $8, 512($sp)
+    sw $8, 516($sp)
+    sw $8, 520($sp)
+    call \nr
+    lw $8, 512($sp)
+    bne $8, $16, fail
+    lw $8, 516($sp)
+    bne $8, $16, fail
+    lw $8, 520($sp)
+    bne $8, $16, fail
+    nop
+    .endm
     call SYS_getuid
     move $16, $2
+    ids SYS_getresuid
     call SYS_geteuid
     bne $16, $2, fail
     nop
     call SYS_getgid
     move $16, $2
+    ids SYS_getresgid
     call SYS_getegid
     bne $16, $2, fail
     nop
@@ -111,6 +174,86 @@ _start:
     addiu $4, $zero, 0
     call SYS_getsid
     call SYS_sched_yield
+    move $4, $zero
+    move $5, $zero
+    call SYS_getgroups
+    bltz $2, fail
+    nop
+    move $4, $zero
+    move $5, $zero
+    call SYS_getpriority
+    blez $2, fail
+    nop
+    addiu $4, $zero, 1
+    call SYS_sched_get_priority_min
+    check $2, 1
+    addiu $4, $zero, 1
+    call SYS_sched_get_priority_max
+    check $2, 99
+    move $4, $zero
+    call SYS_sched_getscheduler
+    move $17, $2
+    move $4, $zero
+    ADD $5, $sp, 528
+    addiu $8, $zero, -1
+    sw $8, 528($sp)
+    call SYS_sched_getparam
+    lw $8, 528($sp)
+    check $8, 0
+    move $4, $zero
+    ADD $5, $sp, 528
+    call SYS_sched_setparam
+    move $4, $zero
+    move $5, $17
+    ADD $6, $sp, 528
+    call SYS_sched_setscheduler
+    move $4, $zero
+    addiu $5, $zero, 1024
+    ADD $6, $sp, 768
+    call SYS_sched_getaffinity
+    blez $2, fail
+    nop
+    ADD $4, $sp, 536
+    ADD $5, $sp, 540
+    move $6, $zero
+    addiu $8, $zero, -1
+    sw $8, 536($sp)
+    sw $8, 540($sp)
+    call SYS_getcpu
+    lw $8, 536($sp)
+    bltz $8, fail
+    lw $8, 540($sp)
+    bltz $8, fail
+    nop
+    move $4, $zero
+    ADD $5, $sp, 560
+    addiu $6, $zero, 56
+    move $7, $zero
+    call SYS_sched_getattr
+    lw $8, 564($sp)
+    bne $8, $17, fail
+    nop
+    .macro interval nr, len
+    move $4, $zero
+    ADD $5, $sp, 640
+    addiu $8, $zero, -1
+    sw $8, 640($sp)
+    sw $8, 640 + \len - 4($sp)
+    sw $8, 640 + \len($sp)
+    call \nr
+    lw $8, 640($sp)
+    check $8, 0
+    lw $8, 640 + \len - 4($sp)
+    bltz $8, fail
+    lw $8, 640 + \len($sp)
+    check $8, -1
+    .endm
+#if ABI_BITS == 64
+    interval SYS_sched_rr_get_interval, 16
+#else
+    interval SYS_sched_rr_get_interval, 8
+    interval SYS_sched_rr_get_interval_time64, 16
+#endif
     addiu $4, $zero, 18
     call SYS_umask
     addiu $4, $zero, 63
