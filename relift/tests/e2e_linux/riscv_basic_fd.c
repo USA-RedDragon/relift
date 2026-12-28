@@ -784,6 +784,76 @@ static long fs_mode_calls(void)
     return call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, dfd, 0, 0, 0) ? 122 : 0;
 }
 
+static long pipe_transfer_calls(void)
+{
+#if defined(__riscv)
+    enum { splice = 76, tee = 77, vmsplice = 75, memfd = 279 };
+#else
+    enum { splice = 275, tee = 276, vmsplice = 278, memfd = 319 };
+#endif
+    static const char name[] = "rv-pipe-source", bytes[] = "abc";
+    long fd = call4(memfd, (long)name, 3, 0, 0);
+    if (fd < 0 || call4(memfd, (long)name, 0x80000000u, 0, 0) != -22 ||
+        call4(N_FCNTL, fd, 1, 0, 0) != 1 || call4(N_WRITE, fd, (long)bytes, 3, 0) != 3)
+        return 123;
+    int src[2], dst[2];
+    if (call4(N_PIPE2, (long)src, 04000, 0, 0) || call4(N_PIPE2, (long)dst, 04000, 0, 0))
+        return 124;
+    long long offset = 1;
+    if (call6(splice, fd, (long)&offset, src[1], 0, 2, 2) != 2 || offset != 3 || call4(tee, src[0], dst[1], 2, 2) != 2)
+        return 125;
+    char a[2], b[2];
+    if (call4(N_READ, src[0], (long)a, 2, 0) != 2 || a[0] != 'b' || a[1] != 'c' ||
+        call4(N_READ, dst[0], (long)b, 2, 0) != 2 || b[0] != 'b' || b[1] != 'c' || call4(tee, src[0], dst[1], 2, 2) != -11)
+        return 126;
+    struct vector iov = { a, sizeof a };
+    if (call4(vmsplice, dst[1], (long)&iov, 1, 2) != 2 || call4(N_READ, dst[0], (long)b, 2, 0) != 2 ||
+        b[0] != 'b' || b[1] != 'c')
+        return 127;
+    if (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, src[0], 0, 0, 0) || call4(N_CLOSE, src[1], 0, 0, 0) ||
+        call4(N_CLOSE, dst[0], 0, 0, 0) || call4(N_CLOSE, dst[1], 0, 0, 0))
+        return 127;
+    return 0;
+}
+
+static long file_wait_calls(void)
+{
+#if defined(__riscv) && __riscv_xlen == 32
+    enum { pselect = 413, ppoll = 414 };
+#elif defined(__riscv)
+    enum { pselect = 72, ppoll = 73 };
+#else
+    enum { pselect = 270, ppoll = 271 };
+#endif
+    int ends[2];
+    if (call4(N_PIPE2, (long)ends, 04000, 0, 0) || (unsigned)ends[0] >= sizeof(long) * 8)
+        return 97;
+    struct { int fd; short events, revents; } pf = { ends[0], 1, -1 };
+    long long ts[2] = { 0, 0 };
+    unsigned long want = 1UL << ends[0], set = want;
+    if (call6(ppoll, (long)&pf, 1, (long)ts, 0, 0, 0) || pf.revents ||
+        call6(pselect, ends[0] + 1, (long)&set, 0, 0, (long)ts, 0) || set)
+        return 98;
+    char ch = 'p';
+    if (call4(N_WRITE, ends[1], (long)&ch, 1, 0) != 1)
+        return 99;
+    set = want;
+    if (call6(ppoll, (long)&pf, 1, (long)ts, 0, 0, 0) != 1 || pf.revents != 1 ||
+        call6(pselect, ends[0] + 1, (long)&set, 0, 0, (long)ts, 0) != 1 || set != want)
+        return 99;
+    long ep = call4(N_EPOLL_CREATE1, 0, 0, 0, 0);
+    const unsigned long long token = 0x0807060504030201ULL;
+    struct epoll_record watch = { 1, token }, got;
+    if (ep < 0 || call4(N_EPOLL_CTL, ep, 1, ends[0], (long)&watch) ||
+        call6(441, ep, (long)&got, 1, (long)ts, 0, 0) != 1 || got.events != 1 || got.data != token)
+        return 110;
+    ts[1] = 1000000000;
+    if (call6(441, ep, (long)&got, 1, (long)ts, 0, 0) != -22 || call4(N_CLOSE, ep, 0, 0, 0) ||
+        call4(N_CLOSE, ends[0], 0, 0, 0) || call4(N_CLOSE, ends[1], 0, 0, 0))
+        return 111;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -847,7 +917,13 @@ static long run(void)
         rc = inotify_calls();
     if (!rc)
         rc = openat2_calls();
-    return rc ? rc : fs_mode_calls();
+    if (!rc)
+        rc = fs_mode_calls();
+    long transfer = rc ? 0 : pipe_transfer_calls();
+    long wait = rc ? 0 : file_wait_calls();
+    if (transfer && wait)
+        return 112;
+    return rc ? rc : transfer ? transfer : wait;
 }
 
 #if defined(__x86_64__)

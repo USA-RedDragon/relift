@@ -225,6 +225,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 69:
     case 70: return positional_vector(c, mem, nr, a);
     case 71: return lx_dispatch(c, mem, NR_sendfile, a);
+    case 75: return lx_dispatch(c, mem, NR_vmsplice, a);
+    case 76: return lx_dispatch(c, mem, NR_splice, a);
+    case 77: return lx_dispatch(c, mem, NR_tee, a);
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
     case 82: return lx_dispatch(c, mem, NR_fsync, a);
     case 83: return lx_dispatch(c, mem, NR_fdatasync, a);
@@ -297,6 +300,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 267: return lx_dispatch(c, mem, NR_syncfs, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
+    case 279: return lx_dispatch(c, mem, NR_memfd_create, a);
     case 284: return lx_dispatch(c, mem, NR_mlock2, a);
     case 285: return lx_dispatch(c, mem, NR_copy_file_range, a);
     case 286:
@@ -311,6 +315,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 436: return lx_dispatch(c, mem, NR_close_range, a);
     case 437: return lx_dispatch(c, mem, NR_openat2, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
+    case 441: return lx_dispatch(c, mem, NR_epoll_pwait2, a);
     case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
     case 452: return lx_dispatch(c, mem, NR_fchmodat2, a);
     case 457: return lx_dispatch(c, mem, NR_statmount, a);
@@ -324,10 +329,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     if (RISCV_XLEN == 32) {
         switch (nr) {
         case 95: return a[4] ? -L_ENOSYS : lx_dispatch(c, mem, NR_waitid, a);
+        case 413: return lx_dispatch(c, mem, NR_pselect6, a);
+        case 414: return lx_dispatch(c, mem, NR_ppoll, a);
         default: return -L_ENOSYS;
         }
     }
     switch (nr) {
+    case 72: return lx_dispatch(c, mem, NR_pselect6, a);
+    case 73: return lx_dispatch(c, mem, NR_ppoll, a);
     case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
     case 80: return lx_dispatch(c, mem, NR_fstat, a);
     case 260:
