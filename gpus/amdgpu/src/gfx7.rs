@@ -61,8 +61,24 @@ fn scalar_move(word: u32) -> bool {
     word & 0xff80ff00 == 0xbe800300
 }
 
+fn scalar_pair(word: u32) -> bool {
+    matches!(word >> 16, 0xbf00..=0xbf0b) || word >> 23 == 0x10a
+}
+
+/// Sea Islands ch. 12. Both SOPC and SOPK use EQ, LG, GT, GE, LT,
+/// LE for each signedness. The unsigned LE immediate description
+/// additionally writes D, so it remains outside this SCC-only group.
+fn compare(m: &mut Module, index: u32, a: u32, b: u32) -> u32 {
+    let name = ["EQ", "LG", "GT", "GE", "LT", "LE"][(index % 6) as usize];
+    let op = crate::lower::cmp_op(name, index < 6).expect("scalar predicate");
+    let boolean = m.t_bool();
+    m.emit(op, boolean, &[a, b])
+}
+
 fn literal(word: u32) -> bool {
-    if scalar_move(word) {
+    if scalar_pair(word) {
+        word as u8 == 255 || (word >> 8) as u8 == 255
+    } else if scalar_move(word) {
         word as u8 == 255
     } else {
         word >> 31 == 0 && word & 511 == 255
@@ -205,6 +221,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     let mut v = [0; 256];
     let mut s = [0; 104];
     let mut vcc = None;
+    let mut scc = None;
     let void = m.t_void();
     let ty = m.t_fn(void);
     m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
@@ -262,6 +279,43 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             v[word as u8 as usize] = logic(&mut m, opcode, a, b)?;
             continue;
         }
+        let index = ((word >> 16) & 127) as usize;
+        if matches!(word >> 23, 0x163..=0x16d) {
+            let op = (word >> 23) - 0x163;
+            let a = source(&mut m, &v, &s, index as u32)?;
+            if index >= s.len() {
+                return Err("gfx7: unsupported CMPK destination".into());
+            }
+            let b = m.c_u32(if op < 6 {
+                word as i16 as u32
+            } else {
+                word & 0xffff
+            });
+            scc = Some(compare(&mut m, op, a, b));
+            continue;
+        }
+        if scalar_pair(word) {
+            let extra = if literal(word) {
+                Some(*words.next().ok_or("gfx7: missing scalar literal")?)
+            } else {
+                None
+            };
+            let mut operand = |src: u8| match (src, extra) {
+                (255, Some(bits)) => Ok(m.c_u32(bits)),
+                _ => source(&mut m, &v, &s, u32::from(src)),
+            };
+            let a = operand(word as u8)?;
+            let b = operand((word >> 8) as u8)?;
+            if word >> 23 == 0x10a {
+                if index >= s.len() || (index < 12 && has_sample(code)) {
+                    return Err("gfx7: unsupported scalar destination".into());
+                }
+                s[index] = m.select(uint, scc.ok_or("gfx7: undefined SCC")?, a, b);
+            } else {
+                scc = Some(compare(&mut m, index as u32, a, b));
+            }
+            continue;
+        }
         let scalar = scalar_move(word);
         let a = if literal(word) {
             m.c_u32(*words.next().ok_or("gfx7: missing literal")?)
@@ -269,7 +323,6 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             source(&mut m, &v, &s, word & if scalar { 255 } else { 511 })?
         };
         if scalar {
-            let index = ((word >> 16) & 127) as usize;
             if index >= s.len() || (index < 12 && has_sample(code)) {
                 return Err("gfx7: unsupported scalar destination".into());
             }

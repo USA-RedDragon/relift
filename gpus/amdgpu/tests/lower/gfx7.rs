@@ -112,6 +112,50 @@ fn gfx7_logic_forms() {
         }
     }
 }
+/// Sea Islands 13-5 through 13-12: short scalar pairs share one optional
+/// trailing literal. SOPK embeds the immediate even when it ends in 0xff.
+#[test]
+fn gfx7_scalar_compare_forms() {
+    let check = |ops: &[u32]| {
+        let mut code = vec![0xbe800381, 0xbe810382];
+        code.extend(ops);
+        code.extend([0x7e000202, 0xf800180f, 0, 0xbf810000]);
+        assert_eq!(
+            relift_gpu_amdgpu::gfx7::program_words(&code),
+            Some(code.len())
+        );
+        spirv_val(&lower(&code, true).unwrap());
+    };
+    for op in 0..12 {
+        let cmp = 0xbf000000 | (op << 16);
+        for args in [0x0100, 0x8180, 0x01ff, 0xff00, 0xffff] {
+            let mut ops = vec![cmp | args];
+            if args & 255 == 255 || args >> 8 == 255 {
+                ops.push(0xbf810000);
+            }
+            ops.push(0x85020100);
+            check(&ops);
+        }
+        if op < 11 {
+            for imm in [0, 1, 0x7fff, 0x8000, 0xffff] {
+                check(&[0xb0000000 | ((op + 3) << 23) | imm, 0x85020100]);
+            }
+        }
+    }
+    for args in [0x0100, 0xc180, 0x01ff, 0xff00, 0xffff] {
+        let mut ops = vec![0xbf000100, 0x85020000 | args];
+        if args & 255 == 255 || args >> 8 == 255 {
+            ops.push(0xbf810000);
+        }
+        check(&ops);
+    }
+    for bad in [0x85028080, 0xbf0000ff, 0xbf000180, 0xb7000001] {
+        let mut code = PS.to_vec();
+        code.insert(2, bad);
+        assert!(lower(&code, true).is_err());
+    }
+}
+
 /// VS swaps PC into s[6:7], fetches one XYZW at index v0 and returns.
 #[test]
 fn gfx7_fetch_subroutine() {

@@ -68,6 +68,7 @@ pub use quad::{
 };
 mod rcp;
 mod salu;
+pub(crate) use salu::cmp_op;
 mod smem;
 mod tx;
 pub use tx::{

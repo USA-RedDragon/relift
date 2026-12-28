@@ -869,7 +869,7 @@ impl Tx {
 }
 
 /// The SPIR-V comparison of a two-letter compare name.
-pub(super) fn cmp_op(cmp: &str, signed: bool) -> Option<u16> {
+pub(crate) fn cmp_op(cmp: &str, signed: bool) -> Option<u16> {
     Some(match (cmp, signed) {
         ("EQ", _) => op::I_EQUAL,
         ("LG" | "NE", _) => op::I_NOT_EQUAL,

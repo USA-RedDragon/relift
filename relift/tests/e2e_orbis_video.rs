@@ -12,6 +12,7 @@ enum Scene {
     Clear,
     Triangle,
     Logic(bool),
+    Scalar(u32),
     Indexed,
     Fetch,
     Texture,
@@ -52,6 +53,51 @@ fn logic(wide: bool) -> Vec<u32> {
     code.extend([0xf800180f, 0x00010100, 0xbf810000]);
     code
 }
+
+/// Sea Islands ch. 12 SOPC and SOPK descriptions, in EQ, LG, GT, GE,
+/// LT, LE order. A mismatch clears s2 permanently. Compare the same bits
+/// as signed and unsigned, and sign-extend only signed immediates.
+fn scalar(a: u32) -> Vec<u32> {
+    let b = 0xffff8000u32;
+    let mut code = vec![0xbe8003ff, a, 0xbe8103ff, b, 0xbe8203f2];
+    for (base, left, right) in [
+        (0xbf000100, i64::from(a as i32), i64::from(b as i32)),
+        (0xbf060100, i64::from(a), i64::from(b)),
+        (0xb1808000, i64::from(a as i32), -32768),
+        (0xb4808000, i64::from(a), 32768),
+    ] {
+        for (index, expected) in [
+            left == right,
+            left != right,
+            left > right,
+            left >= right,
+            left < right,
+            left <= right,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if base == 0xb4808000 && index == 5 {
+                continue;
+            }
+            let shift = if base >> 24 == 0xbf { 16 } else { 23 };
+            let instruction = base + ((index as u32) << shift);
+            if shift == 16 && (index as u32 & 1) == (a >> 31) {
+                if a & 1 == 0 {
+                    code.extend([instruction | 255, a]);
+                } else {
+                    code.extend([instruction | 0xff00, b]);
+                }
+            } else {
+                code.push(instruction);
+            }
+            code.push(if expected { 0x85028002 } else { 0x85020280 });
+        }
+    }
+    code.extend([0x7e000202, 0x7e020280, 0xf800180f, 0x00010100, 0xbf810000]);
+    code
+}
+
 fn image(scene: Scene) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
@@ -133,6 +179,9 @@ fn image(scene: Scene) -> Vec<u8> {
                 0xd8500000, 0, 0xf800180f, 0x01020201, 0xbf810000,
             ],
         );
+        if let Scene::Scalar(a) = scene {
+            words(0x200, &scalar(a));
+        }
         if let Scene::Logic(wide) = scene {
             words(0x200, &logic(wide));
         }
@@ -366,6 +415,13 @@ fn ps4_gnm_triangle() {
 }
 
 #[test]
+fn ps4_gnm_scalar() {
+    for a in [0xffff8000, 0x8000, 0x8001, 0x80000000] {
+        show(Scene::Scalar(a));
+    }
+}
+
+#[test]
 fn ps4_gnm_logic() {
     show(Scene::Logic(false));
     show(Scene::Logic(true));
@@ -406,6 +462,7 @@ fn show(scene: Scene) {
     let root = tiny::scratch(match scene {
         Scene::Clear => "ps4-clear",
         Scene::Triangle => "ps4-triangle",
+        Scene::Scalar(_) => "ps4-scalar",
         Scene::Logic(false) => "ps4-logic-short",
         Scene::Logic(true) => "ps4-logic-wide",
         Scene::Indexed => "ps4-indexed",

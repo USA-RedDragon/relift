@@ -41,7 +41,7 @@ impl Catalog {
                 let Some(first) = words.next() else { continue };
                 if !matches!(
                     first >> 25,
-                    0 | 0x1b..=0x1d | 0x3e | 0x3f | 0x5f | 0x68 | 0x69 | 0x6c
+                    0 | 0x1b..=0x1d | 0x3e | 0x3f | 0x42 | 0x58..=0x5b | 0x5f | 0x68 | 0x69 | 0x6c
                 ) {
                     continue;
                 }
