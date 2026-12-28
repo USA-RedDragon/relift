@@ -52,6 +52,9 @@ struct rl_teak_cpu {
     uint16_t waits[6], download, observe, pins;
     bool extended_miu;
     uint16_t cru[32], cru_match;
+    uint16_t sio_control, sio_divider, sio_enable, sio_status;
+    unsigned sio_ticks, sio_guard;
+    bool sio_unread;
     bool configured, relocated;
     const char *stop;
 };
@@ -64,6 +67,40 @@ static inline void rl_teak_miu_reset(rl_teak_cpu *c)
     c->waits[1] = 0xfff;
     c->mode = 0x14;
     c->download = 4;
+}
+
+static inline void rl_teak_sio_tick(rl_teak_cpu *c)
+{
+    if (c->sio_ticks) {
+        if (--c->sio_ticks) return;
+        c->sio_status = c->sio_unread ? 3 : 1;
+        c->sio_unread = true;
+        rl_teak_icu_trigger(&c->icu, 0x2000);
+    } else if (c->sio_guard) --c->sio_guard;
+}
+
+static inline bool rl_teak_sio_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uint16_t *word)
+{
+    if (offset == 0x58) {
+        if (write) return false;
+        *word = c->sio_status;
+        c->sio_status = 0;
+        return true;
+    }
+    if (write && c->sio_ticks) return false;
+    if (offset == 0x54) {
+        unsigned bits = c->sio_control >> 12;
+        if (!write || c->sio_guard || !bits || !c->sio_enable || (c->sio_control & 0x26) != 2) return false;
+        unsigned a = c->sio_divider & 127, b = c->sio_divider >> 8;
+        unsigned divisor = (a ? a : 1) * (b ? b : 1);
+        c->sio_ticks = (bits + 3) * divisor;
+        c->sio_guard = (divisor + 1) / 2;
+        return true;
+    }
+    uint16_t *reg = offset == 0x50 ? &c->sio_control : offset == 0x52 ? &c->sio_divider : &c->sio_enable;
+    if (write) *reg = *word & (offset == 0x50 ? 0xf03f : offset == 0x52 ? 0x7f7f : 1);
+    else *word = *reg;
+    return true;
 }
 
 static inline bool rl_teak_cru_fetch(rl_teak_cpu *c, uint32_t address)
@@ -104,6 +141,7 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
 {
     if (offset & 1) return false;
     if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
+    if (c->extended_miu && offset >= 0x50 && offset <= 0x58) return rl_teak_sio_mmio(c, offset, write, value);
     if (offset == 0xd8 && !write && c->host_status) {
         *value = c->host_status(c->dma.opaque);
         return true;
@@ -338,6 +376,7 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
     }
     if (!c->stop) {
         rl_teak_icu_tick(&c->icu);
+        if (c->sio_ticks || c->sio_guard) rl_teak_sio_tick(c);
         for (unsigned i = 0; i < 2; ++i) rl_teak_timer_tick(&c->timers[i], &c->icu, i, false);
     }
     return c->stop;

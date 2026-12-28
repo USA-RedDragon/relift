@@ -121,6 +121,12 @@ TEST(teak_cru_fetch_match)
     run_port(code, sizeof code / sizeof code[0], 0xc000, 0x817c, 4, 0xffff, 0xfe00);
 }
 
+TEST(teak_sio_master_transfer_done)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d56, 0x7d54, 0, 0, 0, 0, 0x6d58, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 1, 0x8050, 0x1002, 0xffff, 1);
+}
+
 TEST(teak_timer_divided_reload)
 {
     const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d20, 0, 0x6d28, 0x0400, 0x7d07, 0x57f0};

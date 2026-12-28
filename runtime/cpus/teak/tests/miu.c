@@ -8,7 +8,31 @@ int main(void)
     assert(!rl_teak_mmio(&c, 0x118, false, &value));
     assert(!rl_teak_mmio(&c, 0x10c, false, &value));
     assert(!rl_teak_mmio(&c, 0x140, true, &value));
+    assert(!rl_teak_mmio(&c, 0x50, true, &value));
     rl_teak_miu_reset(&c);
+    rl_teak_icu_reset_sampled(&c.icu);
+    rl_teak_data_write(&c, 0x8050, 0xffff);
+    rl_teak_data_write(&c, 0x8052, 0xffff);
+    rl_teak_data_write(&c, 0x8056, 0xffff);
+    assert(rl_teak_data_read(&c, 0x8050) == 0xf03f);
+    assert(rl_teak_data_read(&c, 0x8052) == 0x7f7f);
+    assert(rl_teak_data_read(&c, 0x8056) == 1);
+    assert(!rl_teak_mmio(&c, 0x54, true, &value));
+    assert(!rl_teak_mmio(&c, 0x54, false, &value));
+    rl_teak_data_write(&c, 0x8050, 0xf002);
+    rl_teak_data_write(&c, 0x8052, 0x0203);
+    for (unsigned n = 0; n < 2; ++n) {
+        rl_teak_data_write(&c, 0x8054, 0x42);
+        assert(!rl_teak_mmio(&c, 0x54, true, &value));
+        for (unsigned i = 0; i < 107; ++i) rl_teak_sio_tick(&c);
+        assert(!rl_teak_data_read(&c, 0x8058));
+        rl_teak_sio_tick(&c);
+        assert(c.icu.request & 0x2000);
+        assert(rl_teak_data_read(&c, 0x8058) == 1 + 2 * n);
+        assert(!rl_teak_data_read(&c, 0x8058));
+        assert(!rl_teak_mmio(&c, 0x54, true, &value));
+        for (unsigned i = 0; i < 3; ++i) rl_teak_sio_tick(&c);
+    }
     rl_teak_data_write(&c, 0x8144, 7);
     rl_teak_data_write(&c, 0x8146, 0xffff);
     assert(rl_teak_data_read(&c, 0x8146) == 0x803f);
