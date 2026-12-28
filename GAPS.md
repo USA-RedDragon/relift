@@ -48,7 +48,7 @@ Use an authored test and synthetic inputs. Report the model and board revision, 
 | Game Boy Advance | Bus contention and prefetch edges, BIOS timing and display green swap | The [console timing test vectors](runtime/guests/gba/tests/console_timing.h) and public cases under [GBA coverage](docs/coverage/gba/). Add a hardware routine for the chosen unmeasured edge. |
 | Nintendo 64 and 64DD | Joybus accessory replies, CPU and RSP interlocks, RDP/VI and audio timing, and drive command and buffer-manager IRQ order | Use the public tests listed under [N64 coverage](docs/coverage/n64/) and the [synthetic runtime fixtures](runtime/guests/n64/tests/). A fixture for the host does not by itself run on a console. [Open coverage rows](#open-coverage-rows). |
 | Genesis / Mega Drive | Serial port edges, unread-byte and TH interrupt order, delayed controller replies, VDP boundary behavior, bus ownership and FM timing | [Build the serial/IRQ cartridge](docs/coverage/genesis/probes/serial-irq.md) for serial and TH. The [Genesis test inventory](docs/coverage/genesis/) distinguishes other host fixtures from hardware evidence. [All rows that need a console](#rows-that-need-a-console-57-rows-medium-per-group). |
-| Sega CD / Mega-CD | Fast forward, rewind and track skip responses, CD-DA rate and de-emphasis, decoder errors and ASIC dot timing on authored media | [What to measure for each Sega CD item](#sega-cd-drive-audio-and-graphics-timing-medium-needs-a-console). The synthetic boot and disc fixtures in `relift/tests/e2e_segacd.rs` are host tests; a physical drive test needs authored media with known tracks and the corresponding command routine. |
+| Sega CD / Mega-CD | Fast forward, rewind and track skip responses, CD-DA rate and de-emphasis, decoder errors and ASIC dot timing on authored media | [What each Sega CD row needs](#sega-cd-non-bios-hardware-and-input-gaps). The synthetic boot and disc fixtures in `relift/tests/e2e_segacd.rs` are host tests; a physical drive test needs authored media with known tracks and the corresponding command routine. |
 | Nintendo DS and DSi | DS rendering underflow and wireless timing; DSi clock switches, NDMA contention, slot IRQs, camera and audio FIFO timing, and storage/SDIO latency | [DS coverage and suite inventory](docs/coverage/nds/) and `runtime/guests/nds/tests/` provide public test references and host fixtures. Prepare a console version for the selected DSi edge. |
 | Nintendo 3DS | Port and session ordering, timer pulses, initial thread affinity and own-process heap aliases; PICA200 behavior at command boundaries | [3DS hardware verification cases](docs/coverage/3ds/NEEDS-HARDWARE.md) and `relift/tests/e2e_3ds_geometry.rs`. Report inaccessible calls as such; use ordinary authorized homebrew. |
 | Neo Geo Pocket | `CPIR`/`CPDR` interrupt ordering and work RAM sentinels across HALT | Use the [Neo Geo Pocket coverage notes](docs/coverage/ngp/notes.tsv) and the fixtures described in its section below. A console timing sweep is still needed. |
@@ -1627,21 +1627,25 @@ Use a source-authored guest program and change one input at a time. Record conso
 - Read first: `docs/coverage/segacd/notes.tsv` and `relift/tests/e2e_segacd.rs`.
 - Verify: Extend the synthetic disc with a statically discoverable load and call after boot; retain a stop for an unknown target. Test CDC error bits and CD-DA separately using independent documented or measured answers.
 
-#### Sega CD drive, audio and graphics timing (medium; needs a console)
+#### Sega CD non-BIOS hardware and input gaps
 
-- Missing: No public source gives exact answers for these items, so they stay partial until someone measures them on a console that can run an authored disc.
-  - Graphics ASIC (`asic.busy`): when, within the 5 clocks of each dot, the chip reads the stamp map and stamp and reads and writes the image, and when it reads the four trace vector words of a line.
-  - Fast forward and rewind (`cmd:0x8`, `cmd:0x9`): how far the drive moves per 75 Hz tick and which status it returns. Relift steps a fixed number of sectors.
-  - Track skip (`cmd:0xa`): how far the head moves and what the drive reports meanwhile. Relift sets the tracking status but does not move the disc position.
-  - CD-DA rate and de-emphasis (`cdda.rate`, `cdda.deemphasis`): the exact output of the LC7883 converter's filters. Relift applies the nominal 50/15 microsecond curve and does not model the converter's interpolation.
-- Why: Software that writes to Word RAM during a graphics operation, or that scans through a disc, can depend on the timing. The audio items change the sound slightly.
-- Where: `runtime/guests/segacd/asic.c`, `runtime/guests/segacd/cdd.c` and `runtime/guests/segacd/cdda.c`.
-- Read first: the partial rows in `docs/coverage/segacd/notes.tsv`.
-- Verify, on a console with authored programs and discs:
-  - ASIC: sweep a Sub CPU write, one clock at a time, across the trace vector near the start of a line and across a map entry, a stamp pixel and an image pixel around one dot. Record the finished image, the busy flag and the level 1 interrupt.
-  - Fast forward and rewind: record the position and status on successive 75 Hz ticks in both directions, on data and audio tracks and across track and lead boundaries.
-  - Track skip: send positive, negative and zero parameters and record the actual change in position as well as the status.
-  - CD-DA: play a known stereo impulse and step at every rate and de-emphasis setting. Record the converter's digital input and clocks together with its analog output.
+These are the open device rows, not BIOS calls. A model that can return a status code does not, by itself, establish when the drive sends it. No subcode row is open in this inventory.
+
+| Table | Row | Blocker | Exact observation or input needed |
+|---|---|---|---|
+| `commands` | `cmd:0x8` | Console | Record scan-forward sector position and the full checked response on successive 75 Hz drive ticks, beginning at command receipt. Include data and audio tracks, a track crossing, lead-out and transition back to play or pause. The current fixed-sector step is a model, not a measured speed. |
+| `commands` | `cmd:0x9` | Console | Record the same fields while scanning backward, including first tick, a backward track crossing, lead-in clamp and transition back to play or pause. Verify reverse independently rather than negating the forward trace. |
+| `commands` | `cmd:0xa` | Console | Send the host CDD track-skip packet with positive, negative and zero parameters. Record actual radial/sector displacement and response on each tick through completion. The mechanism-controller jump command in the JVC manual is a different interface. |
+| `commands` | `status:0x8` | Console | Capture which drive fault emits Functional Error, the complete checked response before and after the fault, and the recovery path. Distinguish it from checksum, command error, no-disc and disc-end reports. |
+| `commands` | `status:0xf` | Console | Identify the actual diagnostic entry or response that emits Test, then capture the full checked packet, whether it persists, and the transition out. Do not assume a trigger from an unused command number. |
+| `modes` | `asic.busy` | Console | Sweep a Sub CPU Word RAM write one clock at a time across the five clocks of a dot and across the line start. Change map, stamp, image and each of the four trace-vector words independently; record the first changed pixel, busy clear and level-1 IRQ. |
+| `modes` | `cdda.deemphasis` | Console | Feed a known stereo impulse and step at every DEF setting; record converter input clocks and framed samples with the analog output on a board with a named DAC. The nominal 50/15 µs curve is implemented; exact filter taps, rounding and state on switching remain unknown. |
+| `modes` | `cdda.rate` | Console | With drive input timing unchanged, toggle the rate bit and compare clocked input, DAC interpolation and output impulse/step response before and after this transition. Phase or filter effects must not be mistaken for doubled transport speed. |
+| `registers` | `cdc:0xc` | Correction source | Need sync/length fault and post-P/Q correction outcomes for typed sectors, including corrected and uncorrectable cases. Read CRCOK and the other STAT0 flags after each block. A mismatched raw EDC alone cannot tell how the hardware's corrected input looked. |
+| `registers` | `cdc:0xd` | Correction source | Need independent post-correction C2 erasure information for each header/subheader byte, plus known unaffected and erased cases on the same sector. Compare the resulting STAT1 byte; ordinary disc images lack these flags. |
+| `registers` | `cdc:0xe` | Correction source | Need a source with C2/decoder correction outcomes, then a register trace varying NOCOR and DECEN over data Mode 1, Mode 2/XA forms and an error case. Record STAT2's decoded mode and form bits; previewing raw sector bytes is not a full corrected decode. |
+
+Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf), [JVC X’Eye Technical Manual](https://consolemods.org/wiki/images/b/b0/JVC_X%27Eye_Technical_Manual.pdf), and the Sanyo LC8950/LC8951 Design Manual §§11.13–11.14 and appendix E, cited in `docs/coverage/segacd/notes.tsv`. Keep hardware observations and media that carries erasure/correction data distinct from synthetic test input.
 
 ### SNES / Super Famicom (`snes`)
 
