@@ -22,6 +22,8 @@ enum {
 };
 
 #define LX_MNT_MAX 128
+#define LX_MNT_ROOT_ID 0x80000001ull
+#define LX_MNT_ROOT_OLD 21u
 
 /** @brief The mount flags a mount keeps, as MS_ flags. */
 enum {

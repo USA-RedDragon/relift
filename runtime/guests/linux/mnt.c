@@ -39,7 +39,6 @@ enum {
     MNT_FORCE = 1,
     MNT_DETACH = 2,
     MNT_EXPIRE = 4,
-    FIRST_OLD_ID = 21,
     TMPFS_DEFAULT_MODE = 01777,
 };
 
@@ -275,8 +274,8 @@ void lx_mnt_init(const char *program)
     R = hio_shared_alloc(sizeof *R);
     T->procs = 1;
     T->owner = hio_pid();
-    T->next_id = 0x80000001ull;
-    T->next_old = FIRST_OLD_ID;
+    T->next_id = LX_MNT_ROOT_ID;
+    T->next_old = LX_MNT_ROOT_OLD;
     T->next_sb = 1;
     T->next_peer = 1;
     char base[PATH_CAP], name[64];
@@ -409,25 +408,6 @@ static mnt_ent *add(const char *point, uint8_t kind, const char *backing, uint32
     return e;
 }
 
-/** @brief The Linux name of the host file system holding path, from its statfs magic. */
-static const char *host_fstype(const char *path)
-{
-    l_statfs sf;
-    if (hio_statfs(-1, path, &sf) < 0)
-        return "ext4";
-    switch (sf.f_type) {
-    case 0x9123683e: return "btrfs";
-    case 0x58465342: return "xfs";
-    case 0x01021994: return "tmpfs";
-    case 0x794c7630: return "overlay";
-    case 0x9fa0: return "proc";
-    case 0x62656572: return "sysfs";
-    case 0x5346544e: return "ntfs3";
-    default: return "ext4";
-    }
-}
-
-/** @brief Turns the table on: the guest root and, under a guest root, the host views, all locked as mounts a user namespace inherits. */
 /** @brief Fills an empty table with its first mounts (the guest root, and under a guest root the host views) without turning it on. Under the lock. */
 static void populate(void)
 {
@@ -442,7 +422,7 @@ static void populate(void)
         mnt_ent *e = s ? add("/", LX_MNT_ROOT, root, s->id) : NULL;
         if (e) {
             e->locked = 1;
-            copy(e->fstype, sizeof e->fstype, host_fstype(root));
+            copy(e->fstype, sizeof e->fstype, "relift");
             copy(e->source, sizeof e->source, "relift");
         }
         static const char *const views[][2] = { { "/proc", "proc" }, { "/dev", "devtmpfs" }, { "/sys", "sysfs" }, { "/tmp", "tmpfs" }, { "/run", "tmpfs" } };
@@ -1284,9 +1264,7 @@ size_t lx_mnt_render(char *buf, size_t cap, bool info)
         mount_opts(f, opts, sizeof opts);
         snprintf(sup, sizeof sup, "%s%s", ((s ? s->flags : 0) & LX_MS_RDONLY) || e->forced_ro ? "ro" : "rw", s ? s->data : "");
         if (info) {
-            l_stat st;
-            uint64_t dev = hio_stat(HIO_CWD, e->backing, false, &st) == 0 ? st.st_dev : 0;
-            snprintf(line, sizeof line, "%u %u %u:%u ", e->old, e->parent_old, (unsigned)((dev >> 8) & 0xfff), (unsigned)((dev & 0xff) | ((dev >> 12) & 0xfff00)));
+            snprintf(line, sizeof line, "%u %u 0:0 ", e->old, e->parent_old);
             at = put(buf, at, cap, "%s", line);
             at = put_escaped(buf, at, cap, e->root);
             at = put(buf, at, cap, "%s", " ");

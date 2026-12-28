@@ -34,9 +34,6 @@ int64_t hfa_open_path(int dir, const char *path, bool nofollow);
  */
 int64_t hfa_fileattr(bool set, int fd, const char *path, bool nofollow, hfa_attr *a);
 
-/** @brief The host mount id of host descriptor fd or path (as hfa_fileattr), the unique 64-bit one when unique is set: 0 or -errno; -ENOSYS on a host without Linux mount ids. */
-int64_t hfa_mnt_id(int fd, const char *path, bool follow, bool unique, uint64_t *id);
-
 /** @brief fanotify_init(2) on the host for a group the caller has already checked: the host descriptor or -errno; -ENOSYS on a host without fanotify, as a kernel built without it. */
 int64_t hfa_fanotify_init(uint32_t flags, uint32_t event_f_flags);
 

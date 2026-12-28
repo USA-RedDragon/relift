@@ -2194,6 +2194,50 @@ static int64_t guest_slurp(rl_ctx *c, const char *path, char *buf, size_t cap)
     return (int64_t)n;
 }
 
+TEST(guest_file_handles_and_statx_use_listmount_ids)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint64_t req[4] = { 24, ~0ull, 0, 0 };
+    memcpy(at(M), req, sizeof req);
+    CHECK_EQ(S4(c, NR_listmount, M, M + 64, 1, 0), 1);
+    memcpy(&req[1], at(M + 64), 8);
+    req[2] = 2;
+    memcpy(at(M), req, sizeof req);
+    CHECK_EQ(S4(c, NR_statmount, M, M + 256, 512, 0), 0);
+    uint32_t old;
+    memcpy(&old, at(M + 256 + 56), 4);
+    uint64_t path = str(M + 1024, ".");
+    for (unsigned unique = 0; unique < 2; ++unique) {
+        uint64_t expected = unique ? req[1] : old;
+        uint32_t len = 128, mask, want = unique ? 0x4000 : 0x1000;
+        uint64_t id = 0;
+        memcpy(at(M + 64), &len, 4);
+        CHECK_EQ(sys(c, NR_name_to_handle_at, CWD, path, M + 64, M + 224, unique), 0);
+        memcpy(&id, at(M + 224), unique ? 8 : 4);
+        CHECK_EQ(id, expected);
+        CHECK_EQ(sys(c, NR_statx, CWD, path, 0, want, M + 256), 0);
+        memcpy(&mask, at(M + 256), 4);
+        memcpy(&id, at(M + 256 + 144), 8);
+        CHECK_EQ(mask & 0x5000, want);
+        CHECK_EQ(id, expected);
+    }
+}
+
+TEST(guest_proc_mounts_use_guest_root_metadata_before_activation)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    char buf[4096];
+    CHECK(guest_slurp(c, "/proc/self/mountinfo", buf, sizeof buf) > 0);
+    CHECK(strstr(buf, "21 1 0:0 / / ") == buf);
+    CHECK(strstr(buf, " - relift relift ") != NULL);
+    CHECK(guest_slurp(c, "/proc/mounts", buf, sizeof buf) > 0);
+    CHECK(strstr(buf, "relift / relift ") == buf);
+}
+
 /** @brief The guest's mount calls in a child where the guest has CAP_SYS_ADMIN: bind, tmpfs, remount, move, propagation and umount work in relift's view and the host's mounts do not change. The exit status counts failed checks. */
 static int guest_mount_child(t_scoped_dir *d)
 {

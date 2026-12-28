@@ -1086,7 +1086,7 @@ static int64_t proc_view(const char *path, uint32_t flags)
     char norm[PATH_CAP], own[32];
     if (!normalize(path, norm, sizeof norm) || (flags & L_O_ACCMODE) != L_O_RDONLY)
         return PROC_HOST;
-    if ((lx_mnt_active() || lx.root) && !strcmp(norm, "/proc/mounts"))
+    if (!strcmp(norm, "/proc/mounts"))
         return (flags & L_O_PATH) ? -L_EINVAL : mount_view(false, flags);
     if (strncmp(norm, "/proc/", 6) != 0)
         return PROC_HOST;
@@ -1100,7 +1100,7 @@ static int64_t proc_view(const char *path, uint32_t flags)
         rest += strlen(own);
     else
         return PROC_HOST;
-    if ((lx_mnt_active() || lx.root) && (!strcmp(rest, "mountinfo") || !strcmp(rest, "mounts")))
+    if (!strcmp(rest, "mountinfo") || !strcmp(rest, "mounts"))
         return (flags & L_O_PATH) ? -L_EINVAL : mount_view(!strcmp(rest, "mountinfo"), flags);
     bool stat = strcmp(rest, "stat") == 0;
     if (!stat && strcmp(rest, "status") != 0)
@@ -1729,6 +1729,8 @@ static int64_t sys_statx(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint8_t x[256];
     memset(x, 0, sizeof x);
     uint32_t mask = 0x7ffu;
+    if (!hit.id && (a[3] & (STATX_MNT_ID | STATX_MNT_ID_UNIQUE)))
+        hit = (lx_mnt_hit){ .id = LX_MNT_ROOT_ID, .old = LX_MNT_ROOT_OLD };
     if (hit.id) {
         bool unique = ((uint32_t)a[3] & STATX_MNT_ID_UNIQUE) != 0;
         mask |= unique ? STATX_MNT_ID_UNIQUE : STATX_MNT_ID;

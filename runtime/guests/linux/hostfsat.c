@@ -25,8 +25,6 @@ enum {
     NR_FILE_GETATTR = 468,
     NR_FILE_SETATTR = 469,
     H_AT_EMPTY_PATH = 0x1000,
-    H_STATX_MNT_ID = 0x1000,
-    H_STATX_MNT_ID_UNIQUE = 0x4000,
 };
 
 /** @brief struct fsxattr of FS_IOC_FSGETXATTR. */
@@ -85,20 +83,6 @@ int64_t hfa_fileattr(bool set, int fd, const char *path, bool nofollow, hfa_attr
     if (errno != ENOSYS)
         return fail();
     return by_ioctl(set, fd, path, a);
-}
-
-int64_t hfa_mnt_id(int fd, const char *path, bool follow, bool unique, uint64_t *id)
-{
-    struct statx sx;
-    memset(&sx, 0, sizeof sx);
-    unsigned mask = unique ? H_STATX_MNT_ID_UNIQUE : H_STATX_MNT_ID;
-    long r = fd >= 0 ? syscall(SYS_statx, fd, "", H_AT_EMPTY_PATH, mask, &sx) : syscall(SYS_statx, AT_FDCWD, path, follow ? 0 : AT_SYMLINK_NOFOLLOW, mask, &sx);
-    if (r < 0)
-        return fail();
-    if (!(sx.stx_mask & mask))
-        return -L_ENOSYS;
-    *id = sx.stx_mnt_id;
-    return 0;
 }
 
 int64_t hfa_fanotify_init(uint32_t flags, uint32_t event_f_flags)
@@ -175,16 +159,6 @@ int64_t hfa_fanotify_mark(int fd, uint32_t flags, uint64_t mask, int dirfd, cons
     (void)mask;
     (void)dirfd;
     (void)path;
-    return -L_ENOSYS;
-}
-
-int64_t hfa_mnt_id(int fd, const char *path, bool follow, bool unique, uint64_t *id)
-{
-    (void)fd;
-    (void)path;
-    (void)follow;
-    (void)unique;
-    (void)id;
     return -L_ENOSYS;
 }
 

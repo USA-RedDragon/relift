@@ -63,9 +63,6 @@ static const uint64_t XFLAG_HASATTR = 0x80000000u;
 /** @brief Unique mount IDs start above MNT_UNIQUE_ID_OFFSET. */
 static const uint64_t MNT_UNIQUE_ID_OFFSET = 0x80000000u;
 
-/** @brief The id of the one mount a host without Linux mount ids shows: the guest root. */
-static const uint64_t ROOT_MNT = 0x80000001ull;
-
 /** @brief LSMT_ROOT, listmount's id for the whole mount namespace. */
 static const uint64_t LSMT_ROOT_ID = ~0ull;
 
@@ -399,9 +396,6 @@ static int64_t slot_of(uint64_t dev, uint64_t ino, const char *path)
     return r;
 }
 
-/** @brief The guest root's mount id where the host keeps none, and the old-style one. */
-static uint64_t fallback_mnt_id(bool unique) { return unique ? ROOT_MNT : 1; }
-
 /** @brief name_to_handle_at(2): the flags, the path, then the handle's size (EINVAL past 128, EOVERFLOW with the size needed). */
 static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
@@ -438,8 +432,8 @@ static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     lx_mnt_hit hit = lx_mnt_last();
     if (lx_mnt_active() && (t.fd >= 0 ? lx_mnt_fd_hit(t.fd, &hit) : hit.id != 0))
         mnt = unique ? hit.id : hit.old;
-    else if (hfa_mnt_id(t.fd, t.path, follow, unique, &mnt) < 0)
-        mnt = fallback_mnt_id(unique);
+    else
+        mnt = unique ? LX_MNT_ROOT_ID : LX_MNT_ROOT_OLD;
     bool fits = bytes >= HANDLE_BYTES;
     uint8_t h[8 + HANDLE_BYTES];
     memset(h, 0, sizeof h);
@@ -611,7 +605,7 @@ static int64_t own_mnt(uint64_t id)
 {
     if (id <= MNT_UNIQUE_ID_OFFSET)
         return -L_EINVAL;
-    return id == ROOT_MNT ? 0 : -L_ENOENT;
+    return id == LX_MNT_ROOT_ID ? 0 : -L_ENOENT;
 }
 
 static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -642,10 +636,10 @@ static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     if (r[1] != LSMT_ROOT_ID)
         return own_mnt(r[1]) < 0 ? own_mnt(r[1]) : 0;
-    bool after = r[2] == 0 || ((flags & LISTMOUNT_REVERSE) ? r[2] > ROOT_MNT : r[2] < ROOT_MNT);
+    bool after = r[2] == 0 || ((flags & LISTMOUNT_REVERSE) ? r[2] > LX_MNT_ROOT_ID : r[2] < LX_MNT_ROOT_ID);
     if (!nr || !after)
         return 0;
-    return lx_put_u64s(a[1], &ROOT_MNT, 1) ? 1 : -L_EFAULT;
+    return lx_put_u64s(a[1], &(uint64_t){ LX_MNT_ROOT_ID }, 1) ? 1 : -L_EFAULT;
 }
 
 static void statmount_u32(uint8_t *o, uint32_t v)
@@ -698,9 +692,9 @@ static int64_t render_statmount(const lx_mnt_view *m, uint64_t mask, uint64_t bu
     if (done & FS_TYPE)
         PUT_STR(36, m && m->kind != LX_MNT_ROOT && m->kind != LX_MNT_BIND ? m->fstype : "relift");
     if (done & MNT_BASIC) {
-        statmount_u64(o + 40, m ? m->id : ROOT_MNT);
-        statmount_u64(o + 48, m ? m->parent : ROOT_MNT);
-        statmount_u32(o + 56, m ? m->old : 1);
+        statmount_u64(o + 40, m ? m->id : LX_MNT_ROOT_ID);
+        statmount_u64(o + 48, m ? m->parent : LX_MNT_ROOT_ID);
+        statmount_u32(o + 56, m ? m->old : LX_MNT_ROOT_OLD);
         statmount_u32(o + 60, m ? m->parent_old : 1);
         statmount_u64(o + 64, m ? statmount_attr(m->flags) : 0);
         statmount_u64(o + 72, m ? m->prop : 1u << 18);
