@@ -10,6 +10,9 @@
 #include "runner.h"
 
 #include <string.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
 
 #define TEXT 0x00100000u
 #define LOG 0x00200000u
@@ -587,7 +590,7 @@ static uint64_t ipc_shared_pages_client(rl_ctx *c, uint8_t *mem)
     ctr_write32(tls + 4u, (length << 4) | 0xEu);
     ctr_write32(tls + 8u, src);
     if (svc(c, 0x32) || c->r[0] != CTR_OK || ctr_read32(tls) != 0x00010002u ||
-        ctr_read32(tls + 4u) != ((length << 4) | 0xEu) ||
+        ctr_read32(tls + 4u) != ((length << 4) | 0xEu) || ctr_read32(tls + 8u) != ctr_read32(LOG + 0xAB8u) ||
         ctr_read32(src) != 0x456789ABu || ctr_read32(src + length - 4u) != 0x12345678u)
         return RL_PENDING;
     ctr_write32(LOG + 0xAB0u, 1);
@@ -641,6 +644,16 @@ static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
     ctr_write32(src + length - 4u, 0x12345678u);
     if (ctr_read32(src) != 0x456789ABu || ctr_read32(dst + length - 4u) != 0x12345678u ||
         ctr_read32(src - 4u) != 0xDEADBEEFu || ctr_query_memory(src, q) != CTR_OK || q[2] != 3)
+        return RL_PENDING;
+    ctr_write32(LOG + 0xAB8u, dst);
+    ctr_lock();
+    ctr_p.vm_ready = false;
+    uint32_t close_result = ctr_handle_close(server);
+    ctr_p.vm_ready = true;
+    ctr_guest_session *pending = ctr_handle_kind(ctr_self(c), server, CTR_K_GUEST_SERVER);
+    bool retained = close_result == CTR_INVALID_ADDRESS_STATE && pending && pending->mapped_count == 1;
+    ctr_unlock();
+    if (!retained)
         return RL_PENDING;
     c->r[2] = 0;
     c->r[3] = server;
@@ -1502,6 +1515,20 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(ctr_read32(LOG), 1);
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
 }
+
+#if defined(__linux__)
+TEST(guest_memory_propagates_host_transfer_failure)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t value = 0x12345678u;
+    CHECK_EQ(rl_vm_set(&ctr_p.vm, LOG, CTR_PAGE, RL_VM_R, ctr_tag(CTR_MS_PRIVATE, CTR_PERM_R), RL_VM_KEEP), 0);
+    CHECK_EQ(munmap((uint8_t *)ctr_p.vm.base + LOG, CTR_PAGE), 0);
+    CHECK(ctr_mem_ok(LOG, sizeof value, false));
+    CHECK(!ctr_read(LOG, &value, sizeof value));
+    CHECK_EQ(value, 0x12345678u);
+}
+#endif
 
 TEST(guest_ipc_complete_shared_pages_alias_storage_before_reply)
 {

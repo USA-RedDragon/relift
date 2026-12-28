@@ -459,7 +459,7 @@ void ctr_timers_kick(void);
 /** @brief The command buffer of thread t. */
 static inline uint32_t ctr_cmdbuf(const ctr_thread *t) { return t->tls + CTR_CMDBUF; }
 /** @brief Disconnects a guest session endpoint when its last handle or owning reference goes away. */
-void ctr_guest_session_disconnect(ctr_obj *o);
+bool ctr_guest_session_disconnect(ctr_obj *o);
 /** @brief Closes a server port without closing accepted sessions. */
 void ctr_guest_port_close(ctr_obj *o);
 /** @brief svcSendSyncRequest on session s from t. Returns RL_OK or RL_PENDING (a stop). */

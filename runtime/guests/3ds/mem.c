@@ -173,6 +173,8 @@ bool ctr_mem_ok(uint32_t addr, uint32_t size, bool write)
     uint64_t a = addr & ~(uint64_t)(CTR_PAGE - 1u);
     if (!size)
         return true;
+    if (!ctr_p.vm_ready || end > (uint64_t)UINT32_MAX + 1u)
+        return false;
     while (a < end) {
         rl_vm_block b = rl_vm_query(&ctr_p.vm, a);
         if (!(b.perm & RL_VM_R) || (write && !(b.perm & RL_VM_W)))
@@ -184,18 +186,12 @@ bool ctr_mem_ok(uint32_t addr, uint32_t size, bool write)
 
 bool ctr_read(uint32_t addr, void *dst, uint32_t size)
 {
-    if (!ctr_mem_ok(addr, size, false))
-        return false;
-    rl_vm_kernel_read(&ctr_p.vm, dst, addr, size);
-    return true;
+    return !size || (ctr_mem_ok(addr, size, false) && rl_vm_kernel_read_checked(&ctr_p.vm, dst, addr, size) == 0);
 }
 
 bool ctr_write(uint32_t addr, const void *src, uint32_t size)
 {
-    if (!ctr_mem_ok(addr, size, true))
-        return false;
-    rl_vm_kernel_write(&ctr_p.vm, addr, src, size);
-    return true;
+    return !size || (ctr_mem_ok(addr, size, true) && rl_vm_kernel_write_checked(&ctr_p.vm, addr, src, size) == 0);
 }
 
 uint32_t ctr_read32(uint32_t addr)
@@ -278,7 +274,6 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
             if (ctr_write(m->target, data, size))
                 return true;
         }
-        ctr_ipc_unmap(m);
         return false;
     }
     return false;
@@ -288,10 +283,11 @@ bool ctr_ipc_unmap(const ctr_ipc_mapping *m)
 {
     uint32_t page = m->target & ~(CTR_PAGE - 1u);
     uint32_t span = m->shared_owner ? m->descriptor >> 4 : CTR_PAGE;
-    bool ok = ctr_p.vm_ready && rl_vm_set(&ctr_p.vm, page, span, RL_VM_NONE,
-                                         ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) == 0;
+    if (!ctr_p.vm_ready || rl_vm_set(&ctr_p.vm, page, span, RL_VM_NONE,
+                                   ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+        return false;
     ctr_obj_unref(m->shared_owner);
-    return ok;
+    return true;
 }
 
 enum { OP_FREE = 1, OP_RESERVE = 2, OP_COMMIT = 3, OP_MAP = 4, OP_UNMAP = 5, OP_PROTECT = 6, OP_LINEAR = 0x10000 };

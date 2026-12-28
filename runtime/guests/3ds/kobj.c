@@ -140,22 +140,22 @@ uint32_t ctr_handle_close(uint32_t h)
     if (i == 0 || i >= ctr_p.handle_cap || !ctr_p.handles[i] || ctr_p.gens[i] != (h >> 15))
         return CTR_INVALID_HANDLE;
     ctr_obj *o = ctr_p.handles[i];
+    if (o->kind == CTR_K_GUEST_CLIENT || o->kind == CTR_K_GUEST_SERVER || o->kind == CTR_K_PORT_SERVER) {
+        uint32_t j = 1;
+        while (j < ctr_p.handle_cap && (j == i || ctr_p.handles[j] != o))
+            j++;
+        if (j == ctr_p.handle_cap) {
+            if (o->kind == CTR_K_PORT_SERVER)
+                ctr_guest_port_close(o);
+            else if (!ctr_guest_session_disconnect(o))
+                return CTR_INVALID_ADDRESS_STATE;
+        }
+    }
     ctr_p.handles[i] = NULL;
     ctr_p.handle_count--;
     ctr_p.gens[i] = (uint16_t)(ctr_p.gens[i] + 1u);
     if (!(ctr_p.gens[i] & 0xFFFF))
         ctr_p.gens[i] = 1;
-    if (o->kind == CTR_K_GUEST_CLIENT || o->kind == CTR_K_GUEST_SERVER || o->kind == CTR_K_PORT_SERVER) {
-        uint32_t j = 1;
-        while (j < ctr_p.handle_cap && ctr_p.handles[j] != o)
-            j++;
-        if (j == ctr_p.handle_cap) {
-            if (o->kind == CTR_K_PORT_SERVER)
-                ctr_guest_port_close(o);
-            else
-                ctr_guest_session_disconnect(o);
-        }
-    }
     ctr_obj_unref(o);
     return CTR_OK;
 }

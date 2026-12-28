@@ -300,4 +300,10 @@ and has an unmapped page on each side. Host configurations where the VM
 cannot create the shared view, private full pages, mixed full/fragment
 ranges, unreturned or nonmatching replies and PXI remain named stops. In
 particular, a reply omitting a mapping descriptor does not claim success with
-an unmap: the documented retention behavior is not implemented.
+an unmap: the documented retention behavior is not implemented. Guest TLS
+and payload ranges are checked before host copies; a failed checked transfer
+stops rather than reporting success. Public sources do not give a result
+code for the rejected mapped-buffer cases. Last-handle disconnect retains
+an unreleased mapping and its backing instead of reporting successful close.
+Guard pages are inaccessible; their QueryMemory state is not confirmed on
+hardware.

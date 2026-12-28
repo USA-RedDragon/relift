@@ -10,6 +10,7 @@
  */
 #include "ctr.h"
 #include "dsp.h"
+#include "relift/finish.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -533,7 +534,10 @@ static int svc_arbitrate(rl_ctx *c, ctr_thread *t)
 static int svc_close_handle(rl_ctx *c, ctr_thread *t)
 {
     (void)t;
-    c->r[0] = ctr_handle_close(c->r[0]);
+    uint32_t result = ctr_handle_close(c->r[0]);
+    if (result == CTR_INVALID_ADDRESS_STATE)
+        return stop(c, "svcCloseHandle: guest IPC mappings could not be released");
+    c->r[0] = result;
     return RL_OK;
 }
 
@@ -792,18 +796,17 @@ static int svc_connect(rl_ctx *c, ctr_thread *t)
 
 static bool clear_guest_ipc_maps(ctr_guest_session *s)
 {
-    bool ok = true;
     while (s->mapped_count) {
-        const ctr_ipc_mapping *m = &s->mapped[--s->mapped_count];
+        const ctr_ipc_mapping *m = &s->mapped[s->mapped_count - 1u];
         if (!ctr_ipc_unmap(m))
-            ok = false;
+            return false;
+        s->mapped_count--;
     }
-    return ok;
+    return true;
 }
 
 static void finish_guest_ipc(ctr_guest_session *s, uint32_t result)
 {
-    clear_guest_ipc_maps(s);
     ctr_thread *request = s->request;
     if (request) {
         s->request = request->ipc_next;
@@ -819,15 +822,17 @@ static void finish_guest_ipc(ctr_guest_session *s, uint32_t result)
         ctr_wake(request, result, -1);
 }
 
-void ctr_guest_session_disconnect(ctr_obj *o)
+bool ctr_guest_session_disconnect(ctr_obj *o)
 {
     ctr_guest_session *s = (ctr_guest_session *)o;
     ctr_guest_session *peer = s->peer;
     if (!peer)
-        return;
+        return true;
+    ctr_guest_session *server = o->kind == CTR_K_GUEST_SERVER ? s : peer;
+    if (!clear_guest_ipc_maps(server))
+        return false;
     s->peer = NULL;
     peer->peer = NULL;
-    ctr_guest_session *server = o->kind == CTR_K_GUEST_SERVER ? s : peer;
     while (server->request)
         finish_guest_ipc(server, CTR_SESSION_CLOSED);
     ctr_obj_signaled(&server->o);
@@ -846,6 +851,13 @@ void ctr_guest_session_disconnect(ctr_obj *o)
         server->next_pending = NULL;
         ctr_obj_unref(&server->o);
     }
+    return true;
+}
+
+static void drop_guest_session(ctr_obj *o)
+{
+    if (!ctr_guest_session_disconnect(o))
+        rl_stop("3ds", "discarding a session with live IPC mappings");
 }
 
 static uint32_t new_guest_session(ctr_guest_session **server, ctr_guest_session **client)
@@ -859,8 +871,8 @@ static uint32_t new_guest_session(ctr_guest_session **server, ctr_guest_session 
     }
     (*server)->peer = *client;
     (*client)->peer = *server;
-    (*server)->o.drop = ctr_guest_session_disconnect;
-    (*client)->o.drop = ctr_guest_session_disconnect;
+    (*server)->o.drop = drop_guest_session;
+    (*client)->o.drop = drop_guest_session;
     return CTR_OK;
 }
 
@@ -1016,7 +1028,11 @@ static bool guest_ipc_mapped(uint32_t d)
 
 static uint32_t guest_ipc_read(const ctr_thread *from, uint32_t cmd[GUEST_IPC_WORDS])
 {
-    const uint32_t addr = ctr_cmdbuf(from), hdr = ctr_read32(addr);
+    const uint32_t addr = ctr_cmdbuf(from);
+    uint32_t head;
+    if (!ctr_read(addr, &head, sizeof head))
+        return 0;
+    const uint32_t hdr = rl_guest_order32(head);
     const uint32_t first = 1u + ctr_ipc_normal(hdr), end = first + ctr_ipc_translate(hdr);
     if (end > GUEST_IPC_WORDS || ctr_ipc_id(hdr) == 0xFFFFu || !ctr_read(addr, cmd, end * 4u))
         return 0;
@@ -1054,15 +1070,18 @@ static bool prepare_guest_ipc_maps(ctr_guest_session *s, uint32_t *cmd, uint32_t
                 const ctr_ipc_mapping *m = &s->mapped[maps];
                 if (m->target != address || m->descriptor != d ||
                     !ctr_mem_ok(address, d >> 4, false) ||
-                    (!m->shared_owner && (d & 4u) && !ctr_mem_ok(m->source, d >> 4, true)))
+                    ((d & 4u) && !ctr_mem_ok(m->source, d >> 4, true)))
                     return false;
             } else {
                 if (s->mapped_count >= CTR_IPC_MAP_MAX)
                     return false;
                 ctr_ipc_mapping *m = &s->mapped[s->mapped_count];
-                if (!ctr_ipc_map(m, address, d))
+                *m = (ctr_ipc_mapping){0};
+                bool ok = ctr_ipc_map(m, address, d);
+                if (m->target)
+                    s->mapped_count++;
+                if (!ok)
                     return false;
-                s->mapped_count++;
                 cmd[i] = m->target;
             }
             maps++;
@@ -1092,8 +1111,12 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
         }
         const uint32_t slot = (d >> 10) & 0xFu, size = d >> 14;
         const uint32_t entry = to->tls + 0x180u + 8u * slot;
-        const uint32_t target = ctr_read32(entry + 4u);
-        if ((ctr_read32(entry) >> 14) < size || !ctr_mem_ok(cmd[i], size, false) || !ctr_mem_ok(target, size, true))
+        uint32_t words[2];
+        if (!ctr_read(entry, words, sizeof words))
+            return false;
+        const uint32_t target = rl_guest_order32(words[1]);
+        if ((rl_guest_order32(words[0]) >> 14) < size || !ctr_mem_ok(cmd[i], size, false) ||
+            !ctr_mem_ok(target, size, true))
             return false;
         static_target[i++] = target;
         if (size > max_size)
@@ -1135,8 +1158,10 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
             uint32_t source = cmd[i], target = 0;
             ctr_obj *o = source ? ctr_handle_get(from, source) : NULL;
             if (o && ctr_handle_add(o, &target) == CTR_OK && (d & 0x10u) &&
-                source != CTR_CUR_THREAD && source != CTR_CUR_PROCESS)
-                ctr_handle_close(source);
+                source != CTR_CUR_THREAD && source != CTR_CUR_PROCESS && ctr_handle_close(source) != CTR_OK) {
+                ctr_handle_close(target);
+                goto fail;
+            }
             cmd[i] = target;
         }
     }
@@ -1149,8 +1174,8 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
 
 fail:
     free(buffer);
-    if (!reply)
-        clear_guest_ipc_maps(s);
+    if (!reply && !clear_guest_ipc_maps(s))
+        rl_log(RL_LOG_ERROR, "3ds", "retaining guest IPC mappings that could not be released");
     return false;
 }
 
