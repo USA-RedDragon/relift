@@ -21,6 +21,7 @@ pub mod overlay;
 pub mod params;
 pub mod rom;
 pub mod synth;
+pub mod tlf;
 
 pub use banner::Banner;
 pub use dsi::DsiHeader;
