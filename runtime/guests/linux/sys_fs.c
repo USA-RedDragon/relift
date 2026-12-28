@@ -502,40 +502,56 @@ int64_t lx_fs_fstat32(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return stat_fd_as((int)a[0], a[1], put_stat32);
 }
 
-/** @brief Writes st as i386's packed struct statfs64 after checking the size argument against its 84 bytes. */
-static int64_t put_statfs64(uint64_t size, uint64_t addr, int64_t rc, const l_statfs *st)
+/** @brief Serializes 32-bit statfs64, packed or with ABI tail padding. */
+static int64_t put_statfs64(bool aligned, uint64_t addr, int64_t rc, const l_statfs *st)
 {
     if (rc < 0)
         return rc;
-    uint8_t o[84];
+    uint8_t o[88] = { 0 };
     uint32_t w0[2] = { (uint32_t)st->f_type, (uint32_t)st->f_bsize };
     uint64_t q[5] = { st->f_blocks, st->f_bfree, st->f_bavail, st->f_files, st->f_ffree };
     uint32_t w1[9] = { (uint32_t)st->f_fsid[0], (uint32_t)st->f_fsid[1], (uint32_t)st->f_namelen, (uint32_t)st->f_frsize, (uint32_t)st->f_flags, 0, 0, 0, 0 };
-    (void)size;
     memcpy(o, w0, 8);
     memcpy(o + 8, q, 40);
     memcpy(o + 48, w1, 36);
-    return lx_put_as(addr, o, "2w5q9w") ? 0 : -L_EFAULT;
+    return lx_put_as(addr, o, aligned ? "2w5q10w" : "2w5q9w") ? 0 : -L_EFAULT;
+}
+
+static int64_t statfs64_word32(const uint64_t a[6], bool fd, bool aligned)
+{
+    if ((uint32_t)a[1] != (aligned ? 88u : 84u))
+        return -L_EINVAL;
+    l_statfs st;
+    int64_t rc = fd ? lx_statfs_fd((int)a[0], &st) : lx_statfs_path(a[0], &st);
+    return put_statfs64(aligned, a[2], rc, &st);
 }
 
 int64_t lx_fs_statfs64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    if ((uint32_t)a[1] != 84)
-        return -L_EINVAL;
-    l_statfs st;
-    return put_statfs64(a[1], a[2], lx_statfs_path(a[0], &st), &st);
+    return statfs64_word32(a, false, false);
 }
 
 int64_t lx_fs_fstatfs64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    if ((uint32_t)a[1] != 84)
-        return -L_EINVAL;
-    l_statfs st;
-    return put_statfs64(a[1], a[2], lx_statfs_fd((int)a[0], &st), &st);
+    return statfs64_word32(a, true, false);
+}
+
+int64_t lx_fs_statfs64_aligned(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return statfs64_word32(a, false, true);
+}
+
+int64_t lx_fs_fstatfs64_aligned(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return statfs64_word32(a, true, true);
 }
 
 /** @brief i386's sendfile(2) with a 32-bit offset: the shared sendfile on a 64-bit copy of it, written back; an offset past 2 GiB - 1 is EOVERFLOW as the kernel gives it. */

@@ -372,6 +372,7 @@ int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count);
 /** @brief Handlers of the file system calls only x86-64 and i386 have, with their arguments as those take them; arch_x64.c and arch_i386.c run them through lx_io_call, but lx_fs_getdents and lx_fs_readdir directly, since they take lx_big themselves. */
 lx_sys_fn lx_fs_select, lx_fs_old_select, lx_fs_getdents, lx_fs_readdir, lx_fs_ustat, lx_fs_oldstat, lx_fs_oldlstat, lx_fs_oldfstat;
 lx_sys_fn lx_fs_stat32, lx_fs_lstat32, lx_fs_fstat32, lx_fs_statfs64, lx_fs_fstatfs64, lx_fs_sendfile32, lx_fs_uselib;
+lx_sys_fn lx_fs_statfs64_aligned, lx_fs_fstatfs64_aligned;
 
 /** @brief openat2(2); flags_in turns the architecture's O_ values in open_how into the generic ones (NULL for none). */
 int64_t lx_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6], uint32_t (*flags_in)(uint32_t));

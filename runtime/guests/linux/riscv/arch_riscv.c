@@ -1,6 +1,7 @@
 #include "abi_riscv.h"
 #include "arch.h"
 #include "gorder.h"
+#include "linux_priv.h"
 #include "lxmisc.h"
 #include "sys_fs.h"
 
@@ -138,6 +139,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 37: return lx_dispatch(c, mem, NR_linkat, a);
     case 39: return lx_dispatch(c, mem, NR_umount2, a);
     case 40: return lx_dispatch(c, mem, NR_mount, a);
+    case 43:
+        return RISCV_XLEN == 32 ? lx_io_call(lx_fs_statfs64_aligned, c, mem, a) : lx_dispatch(c, mem, NR_statfs, a);
+    case 44:
+        return RISCV_XLEN == 32 ? lx_io_call(lx_fs_fstatfs64_aligned, c, mem, a) : lx_dispatch(c, mem, NR_fstatfs, a);
     case 46: {
         if (RISCV_XLEN == 64)
             return lx_dispatch(c, mem, NR_ftruncate, a);

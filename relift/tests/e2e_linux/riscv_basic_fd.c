@@ -44,6 +44,8 @@
 #define N_LINKAT 37
 #define N_FACCESSAT 48
 #define N_FCHMODAT 53
+#define N_STATFS 43
+#define N_FSTATFS 44
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -108,6 +110,8 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_LINKAT 265
 #define N_FACCESSAT 269
 #define N_FCHMODAT 268
+#define N_STATFS 137
+#define N_FSTATFS 138
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -329,6 +333,45 @@ static long hard_link_calls(void)
     return 0;
 }
 
+struct fs_info {
+    unsigned long type, bsize;
+    unsigned long long blocks, bfree, bavail, files, ffree;
+    unsigned int fsid[2];
+    unsigned long namelen, frsize, flags, spare[4];
+};
+
+static long file_system_info(void)
+{
+    static const char dir[] = ".";
+    static struct { struct fs_info info; unsigned char guard; } by_path, by_fd;
+    by_path.guard = 55;
+    by_fd.guard = 56;
+    long fd = call4(N_OPENAT, -100, (long)dir, 0200000, 0);
+    if (fd < 0)
+        return 55;
+#if __SIZEOF_LONG__ == 4
+    _Static_assert(sizeof(struct fs_info) == 88, "statfs64 ABI size");
+    if (call4(N_STATFS, (long)dir, 84, (long)&by_path, 0) != -22 ||
+        call4(N_STATFS, (long)dir, sizeof by_path.info, (long)&by_path, 0))
+        return 56;
+    if (call4(N_FSTATFS, fd, 84, (long)&by_fd, 0) != -22 ||
+        call4(N_FSTATFS, fd, sizeof by_fd.info, (long)&by_fd, 0))
+        return 57;
+#else
+    _Static_assert(sizeof(struct fs_info) == 120, "statfs ABI size");
+    if (call4(N_STATFS, (long)dir, (long)&by_path, 0, 0))
+        return 56;
+    if (call4(N_FSTATFS, fd, (long)&by_fd, 0, 0))
+        return 57;
+#endif
+    const struct fs_info *p = &by_path.info, *f = &by_fd.info;
+    if (!p->type || p->type != f->type || !p->bsize || p->bsize != f->bsize ||
+        p->blocks != f->blocks || !p->namelen || p->namelen != f->namelen ||
+        by_path.guard != 55 || by_fd.guard != 56)
+        return 58;
+    return call4(N_CLOSE, fd, 0, 0, 0) == 0 ? 0 : 59;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -370,7 +413,9 @@ static long run(void)
         rc = descriptor_calls();
     if (!rc)
         rc = offset_calls();
-    return rc ? rc : hard_link_calls();
+    if (!rc)
+        rc = hard_link_calls();
+    return rc ? rc : file_system_info();
 }
 
 __attribute__((noreturn)) void _start(void)
