@@ -329,7 +329,8 @@ int64_t rl_orbis_sys_sigaltstack(rl_orbis_call *k)
     return 0;
 }
 
-static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e, const rl_orbis_fault *fault)
+static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e, const rl_orbis_fault *fault,
+                        const uint32_t return_mask[4])
 {
     if (sig_ignored(e, sig))
         return;
@@ -340,6 +341,8 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     }
     signal_context u = {0};
     save_context(&u, c, t);
+    if (return_mask)
+        memcpy(u.mask, return_mask, sizeof u.mask);
     if (fault) {
         u.trap = fault->trap;
         u.error = fault->error;
@@ -347,7 +350,7 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
             u.address = fault->address;
     }
     uint32_t saved[4];
-    memcpy(saved, t->mask, sizeof saved);
+    memcpy(saved, u.mask, sizeof saved);
     for (int i = 0; i < 4; i++)
         t->mask[i] |= e.mask[i];
     if (!(e.flags & FB_SA_NODEFER))
@@ -420,7 +423,7 @@ bool rl_orbis_signal_fault(rl_ctx *c, const rl_orbis_fault *fault)
     if (t->retry_pc == c->pc && t->retry_address == address && t->retry_signal == sig)
         rl_orbis_stop("orbis-signal-unrepaired", "guest signal %u recurred after sigreturn", sig);
     uint64_t pc = c->pc;
-    deliver_one(c, t, sig, e, fault);
+    deliver_one(c, t, sig, e, fault, NULL);
     t->retry_pc = pc;
     t->retry_address = address;
     t->retry_signal = c->pc == pc ? sig : 0;
@@ -526,7 +529,9 @@ void rl_orbis_signal_finish(rl_orbis_call *k)
         sig_entry e = { .handler = k->wait_signal.handler, .flags = k->wait_signal.flags };
         memcpy(e.mask, k->wait_signal.mask, sizeof e.mask);
         k->wait_signal.number = 0;
-        deliver_one(k->c, rl_orbis_self(), sig, e, NULL);
+        const uint32_t *return_mask = k->wait_signal.has_return_mask ? k->wait_signal.return_mask : NULL;
+        k->wait_signal.has_return_mask = false;
+        deliver_one(k->c, rl_orbis_self(), sig, e, NULL, return_mask);
     }
 }
 
@@ -580,21 +585,18 @@ int64_t rl_orbis_sys_sigsuspend(rl_orbis_call *k)
     rl_orbis_thread *t = rl_orbis_self();
     if (!t)
         return -RL_ORBIS_ESRCH;
-    uint32_t temporary[4], previous[4];
+    uint32_t temporary[4];
     if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof temporary, RL_VM_R) ||
         !rl_orbis_read_sigset(k->a[0], temporary))
         return -RL_ORBIS_EFAULT;
     clear_bit(temporary, SIGKILL_NUM);
     clear_bit(temporary, SIGSTOP_NUM);
     rl_mutex_lock(&g_sig_lock);
-    memcpy(previous, t->mask, sizeof previous);
+    memcpy(k->wait_signal.return_mask, t->mask, sizeof t->mask);
+    k->wait_signal.has_return_mask = true;
     memcpy(t->mask, temporary, sizeof temporary);
     while (!take_signal(t, k, 1))
         (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, -1);
-    rl_mutex_unlock(&g_sig_lock);
-    rl_orbis_signal_finish(k);
-    rl_mutex_lock(&g_sig_lock);
-    memcpy(t->mask, previous, sizeof previous);
     rl_mutex_unlock(&g_sig_lock);
     return -RL_ORBIS_EINTR;
 }

@@ -8945,6 +8945,79 @@ TEST(orbis_ps4_altstack_program_disable) { altstack_program(false, 2); }
 TEST(orbis_ps5_altstack_program_disable) { altstack_program(true, 2); }
 TEST(orbis_ps4_altstack_program_carry) { altstack_program(false, 3); }
 TEST(orbis_ps5_altstack_program_carry) { altstack_program(true, 3); }
+
+static uint64_t suspend_frame_handler(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t u = c->r[RL_X64_RDX], out = DATA + 0x3c0;
+    const uint32_t previous = (UINT32_C(1) << 29) | (UINT32_C(1) << 30);
+    const uint32_t live = (UINT32_C(1) << 28) | (UINT32_C(1) << 29);
+    const uint32_t chosen[4] = { UINT32_C(1) << 26, 0, 0, 0 };
+    if (!u || rl_orbis_ld64(u) != previous || rl_orbis_ld64(u + 72) != RL_ORBIS_EINTR ||
+        !(rl_orbis_ld64(u + 192) & 1))
+        return rl_guest_fatal(c, "test", "sigsuspend frame must save old mask and EINTR");
+    c->r[RL_X64_RDX] = out;
+    raw_process_call(340, 0, 0, false, 0);
+    if (rl_orbis_ld64(out) != live || !rl_orbis_write(u, chosen, sizeof chosen))
+        return rl_guest_fatal(c, "test", "sigsuspend handler mask or return mask was not preserved");
+    return pop64(c, mem);
+}
+
+static void suspend_frame_checks(rl_ctx *c)
+{
+    const uint64_t p = DATA + 0x300;
+    const uint32_t previous[4] = { (UINT32_C(1) << 29) | (UINT32_C(1) << 30), 0, 0, 0 };
+    const uint32_t temporary[4] = { UINT32_C(1) << 28, 0, 0, 0 };
+    const uint64_t action[4] = { CODE + 0x300, 0x40, 0, 0 };
+    CHECK(rl_orbis_write(p, previous, sizeof previous));
+    CHECK(rl_orbis_write(p + 16, temporary, sizeof temporary));
+    CHECK(rl_orbis_write(p + 32, action, sizeof action));
+    c->r[RL_X64_RDX] = 0;
+    raw_process_call(416, 30, p + 32, false, 0);
+    raw_process_call(340, 3, p, false, 0);
+    CHECK_EQ(H1("raise", 30), 0);
+    raw_process_call(343, p + 64, 0, false, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 64), UINT32_C(1) << 29);
+    raw_process_call(341, p + 16, 0, true, RL_ORBIS_EINTR);
+    c->r[RL_X64_RDX] = p + 64;
+    raw_process_call(340, 0, 0, false, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 64), UINT32_C(1) << 26);
+}
+
+static uint64_t suspend_frame_program_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_c = c;
+    suspend_frame_checks(c);
+    c->r[RL_X64_RAX] = 1;
+    c->r[RL_X64_RDI] = t_stopped() ? 26 : 27;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+}
+
+static int run_suspend_frame_program(void *arg)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    const rl_fn_entry fns[] = {
+        { CODE, 0x10, 0, suspend_frame_program_entry },
+        { CODE + 0x300, 0x10, 0, suspend_frame_handler },
+    };
+    g_unit.fns = fns;
+    g_unit.fn_count = sizeof fns / sizeof *fns;
+    p.gfx10 = *(const bool *)arg;
+    return rl_orbis_run(&p);
+}
+
+static void suspend_frame_program(bool ps5)
+{
+    char log[4096];
+    const int rc = in_child(run_suspend_frame_program, &ps5, log, sizeof log);
+    if (rc != 27)
+        fputs(log, stderr);
+    CHECK_EQ(rc, 27);
+}
+
+TEST(orbis_ps4_signal_model_suspend_frame) { suspend_frame_program(false); }
+TEST(orbis_ps5_signal_model_suspend_frame) { suspend_frame_program(true); }
 #endif
 
 TEST(orbis_ps5_raw_process_identity) { raw_process_identity(true); }
