@@ -8,6 +8,11 @@
 #define N_MMAP 222
 #define N_MPROTECT 226
 #define N_MUNMAP 215
+#define N_BRK 214
+#define N_MREMAP 216
+#define N_MSYNC 227
+#define N_MINCORE 232
+#define N_MADVISE 233
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -36,6 +41,11 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_MMAP 9
 #define N_MPROTECT 10
 #define N_MUNMAP 11
+#define N_BRK 12
+#define N_MREMAP 25
+#define N_MSYNC 26
+#define N_MINCORE 27
+#define N_MADVISE 28
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -51,6 +61,34 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 static long call4(long nr, long p0, long p1, long p2, long p3)
 {
     return call6(nr, p0, p1, p2, p3, 0, 0);
+}
+
+static long memory_calls(void)
+{
+    long heap = call4(N_BRK, 0, 0, 0, 0);
+    if (heap <= 0 || call4(N_BRK, heap + 4096, 0, 0, 0) != heap + 4096)
+        return 12;
+    *(volatile char *)(heap + 4095) = 'h';
+    if (*(volatile char *)(heap + 4095) != 'h' || call4(N_BRK, heap, 0, 0, 0) != heap)
+        return 13;
+    long map = call6(N_MMAP, 0, 4096, 3, 0x22, -1, 0);
+    if (map < 0 && map >= -4095)
+        return 14;
+    *(volatile char *)map = 'm';
+    long area = call4(N_MREMAP, map, 4096, 8192, 1);
+    if ((area < 0 && area >= -4095) || *(volatile char *)area != 'm')
+        return 15;
+    *(volatile char *)(area + 4096) = 'p';
+    unsigned char residency[2] = { 0, 0 };
+    if (call4(N_MINCORE, area, 8192, (long)residency, 0) || !(residency[0] & 1) || !(residency[1] & 1))
+        return 16;
+    if (call4(N_MSYNC, area, 8192, 5, 0) != -22 || call4(N_MSYNC, area, 8192, 4, 0))
+        return 17;
+    if (call4(N_MADVISE, area + 4096, 4096, 4, 0) || *(volatile char *)(area + 4096) != 0 || *(volatile char *)area != 'm')
+        return 18;
+    if (call4(N_MUNMAP, area, 8192, 0, 0) || call4(N_MINCORE, area, 8192, (long)residency, 0) != -12)
+        return 19;
+    return 0;
 }
 
 static long run(void)
@@ -87,7 +125,7 @@ static long run(void)
         return 10;
     if (*(volatile const char *)map != 'n' || call4(N_MUNMAP, map, 4096, 0, 0))
         return 11;
-    return 0;
+    return memory_calls();
 }
 
 __attribute__((noreturn)) void _start(void)

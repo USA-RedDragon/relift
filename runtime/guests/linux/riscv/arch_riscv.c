@@ -1,6 +1,7 @@
 #include "abi_riscv.h"
 #include "arch.h"
 #include "gorder.h"
+#include "lxmisc.h"
 
 #ifdef RL_LINUX_RV32
 #define RISCV_NAME "riscv32"
@@ -132,7 +133,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
     case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
+    case 214: return lx_dispatch(c, mem, NR_brk, a);
     case 215: return lx_dispatch(c, mem, NR_munmap, a);
+    case 216: return lx_dispatch(c, mem, NR_mremap, a);
     case 220:
         if (a[0] & ~(UINT64_C(0xff) | L_CLONE_SETTLS))
             return -L_ENOSYS;
@@ -146,6 +149,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return lx_dispatch(c, mem, NR_mmap, b);
     }
     case 226: return lx_dispatch(c, mem, NR_mprotect, a);
+    case 227: return lx_dispatch(c, mem, NR_msync, a);
+    case 232: return lx_dispatch(c, mem, NR_mincore, a);
+    case 233: return lx_dispatch(c, mem, NR_madvise, a);
     default: break;
     }
     if (RISCV_XLEN == 32) {
