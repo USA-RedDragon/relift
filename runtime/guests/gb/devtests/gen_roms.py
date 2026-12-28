@@ -1053,6 +1053,32 @@ def serial_clock_irq(cgb):
     return cartridge([(0x150, code + PASS), (0x58, serial_handler), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def serial_external_timeout(cgb):
+    """A disconnected external-clock transfer waits until the game clears start."""
+    wait = write(0xFF04, 0) + bytes([0xF0, 4, 0xFE, 0x80, 0x20, 0xFA])
+    fixed = 0x7C if cgb else 0x7E
+
+    def transfer(fast, data):
+        mode = 2 if fast else 0
+        external = 0x80 | mode
+        code = (write(0xFF0F, 0) + write(0xFF01, data) + write(0xFF02, external)
+                + wait + load(0xFF02) + check(external | fixed)
+                + load(0xFF01) + check(data) + load(0xFF0F) + check(0xE0))
+        code += (write(0xFF02, mode) + wait + load(0xFF02) + check(mode | fixed)
+                 + load(0xFF01) + check(data) + load(0xFF0F) + check(0xE0))
+        code += (write(0xFF01, data ^ 0xFF) + write(0xFF02, 0x81 | mode) + wait
+                 + load(0xFF02) + check(1 | mode | fixed) + load(0xFF01) + check(0xFF)
+                 + load(0xFF0F) + check(0xE8))
+        return code
+
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0) + write(0xFFFF, 8)
+    code += transfer(False, 0xA5)
+    if cgb:
+        code += transfer(True, 0x53) + cgb_double_speed() + transfer(False, 0x7D) + transfer(True, 0x18)
+    failure = bytes([0x47, 0x0E, 2, 0x40, 0x18, 0xFE])
+    return cartridge([(0x150, code + PASS), (FAIL_AT, failure)], cgb=cgb)
+
+
 def wram_echo(cgb):
     failures = []
 
@@ -1586,6 +1612,8 @@ ROMS = {
     "key1.gbc": lambda: speed_switch_key1(True),
     "serial-clock.gb": lambda: serial_clock_irq(False),
     "serial-clock.gbc": lambda: serial_clock_irq(True),
+    "serial-external-timeout.gb": lambda: serial_external_timeout(False),
+    "serial-external-timeout.gbc": lambda: serial_external_timeout(True),
     "dmg-scratch.gb": lambda: cgb_scratch(False, False),
     "cgb-scratch.gb": lambda: cgb_scratch(False),
     "cgb-scratch.gbc": lambda: cgb_scratch(True),

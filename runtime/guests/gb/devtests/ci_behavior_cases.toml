@@ -1454,6 +1454,36 @@ timeout_frames = 12
 timeout_cycles = 842688
 
 [[case]]
+id = "hw-serial-external-timeout-dmg"
+rom = "serial-external-timeout.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-serial-external-timeout-cgbe"
+rom = "serial-external-timeout.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-serial-external-timeout-agb"
+rom = "serial-external-timeout.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
 id = "ppu-lcdc0-cgb-compat"
 rom = "ppu-lcdc0-monochrome.gb"
 mode = "dmg"
