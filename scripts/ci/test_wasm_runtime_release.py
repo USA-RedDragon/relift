@@ -33,7 +33,7 @@ class RuntimeRelease(unittest.TestCase):
         self.runtime = self.root / 'runtime'
         host = self.runtime / 'host/wasm'
         host.mkdir(parents=True)
-        for name in ('console-sources.txt', 'console-gb-sources.txt', 'nds-sources.txt'):
+        for name in ('console-sources.txt', 'console-gb-sources.txt', 'nds-sources.txt', 'sms-sources.txt'):
             shutil.copyfile(ROOT / 'runtime/host/wasm' / name, host / name)
         abi = self.runtime / 'core/include/relift/abi_core.h'
         abi.parent.mkdir(parents=True)
@@ -244,6 +244,10 @@ echo devices > "$lib/librelift_gb_devices.a"
         sources = (self.runtime / 'host/wasm/console-sources.txt').read_text().splitlines()
         sources += cli_array(shared, 'console_sources(runtime).chain(')
         sources += cli_array(plan, 'sources: &[')
+        if roster := re.search(r'list: include_str!\("../../../../runtime/host/wasm/([^/]+\.txt)"\)', plan):
+            sources += (self.runtime / 'host/wasm' / roster[1]).read_text().splitlines()
+        if guest == 'sms':
+            self.assertIn('guests/genesis/run/ports_gen.c', sources)
         for pattern in cli_array(plan, 'globs: &['):
             for path in sorted((ROOT / 'runtime').glob(pattern)):
                 relative = path.relative_to(ROOT / 'runtime')

@@ -20,8 +20,9 @@ CONSOLE = {
     'link_libs': ['wasi-emulated-getpid', 'wasi-emulated-mman', 'wasi-emulated-signal'],
     'include_extra': [],
 }
+CONSOLE_HOST_SOURCES = ['host/wasm/support.c', 'host/wasm/fiber.c', 'host/wasm/channel.c']
 CONSOLE_SOURCES = [
-    'host/wasm/support.c', 'host/wasm/fiber.c', 'host/wasm/channel.c',
+    *CONSOLE_HOST_SOURCES,
     'core/desc.c', 'core/dispatch.c', 'core/crash.c', 'core/sched.c',
     'core/sync.c', 'core/finish.c', 'core/thread.c',
 ]
@@ -61,8 +62,8 @@ GUESTS = {
         **CONSOLE,
         'include': ['core', 'core/include', 'cpus/z80', 'cpus/z80/include',
                     'guests/sms', 'guests/sms/run', 'guests/sms/run/include', 'third_party/emu2149'],
-        'sources': [*CONSOLE_SOURCES, 'cpus/z80/z80.c', 'third_party/emu2149/emu2149.c',
-                    'guests/sms/run/pad.c', 'guests/sms/run/run.c', 'host/wasm/sms.c'],
+        'sources': CONSOLE_HOST_SOURCES,
+        'source_roster': 'sms-sources.txt',
         'globs': ['guests/sms/*.c'],
     },
     'n64': {
@@ -133,6 +134,8 @@ with tempfile.TemporaryDirectory() as tmp:
     sources = [runtime / src for name in spec.get('roster', [])
                for src in (wasm_host / name).read_text().splitlines()]
     sources.extend(runtime / src for src in spec.get('sources', []))
+    if source_roster := spec.get('source_roster'):
+        sources.extend(runtime / src for src in (wasm_host / source_roster).read_text().splitlines())
     for pattern in spec.get('globs', []):
         sources.extend(sorted(runtime.glob(pattern)))
     for i, src in enumerate(sources):
