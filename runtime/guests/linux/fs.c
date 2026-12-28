@@ -2360,6 +2360,9 @@ static int64_t sys_readlinkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
+    int32_t size = (int32_t)a[3];
+    if (size <= 0)
+        return -L_EINVAL;
     char path[PATH_CAP], out[PATH_CAP];
     int64_t rc = path_arg(a[1], path);
     if (rc < 0)
@@ -2367,8 +2370,8 @@ static int64_t sys_readlinkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     char norm[PATH_CAP];
     if (lx.prog && normalize(path, norm, sizeof norm) && strcmp(norm, "/proc/self/exe") == 0) {
         size_t n = strlen(lx.prog->exec_path);
-        if (n > a[3])
-            n = a[3];
+        if (n > (size_t)size)
+            n = (size_t)size;
         return lx_put(a[2], lx.prog->exec_path, n) ? (int64_t)n : -L_EFAULT;
     }
     int dir;
@@ -2386,8 +2389,8 @@ static int64_t sys_readlinkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         out[n] = 0;
         n = (int64_t)guest_name(out, (size_t)n);
     }
-    if ((uint64_t)n > a[3])
-        n = (int64_t)a[3];
+    if (n > size)
+        n = size;
     return lx_put(a[2], out, (uint64_t)n) ? n : -L_EFAULT;
 }
 

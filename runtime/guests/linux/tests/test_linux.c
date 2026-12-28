@@ -1747,6 +1747,8 @@ TEST(a_guest_root_holds_the_programs_paths_and_the_kernel_views_stay_the_hosts)
     CHECK(memcmp(cstr(buf), "/bin/prog", 9) == 0);
 #endif
     put_str(at, "abs");
+    CHECK_EQ(sys(c, NR_readlinkat, (uint64_t)(int64_t)L_AT_FDCWD, at, buf, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_readlinkat, 0, 0, 0, UINT32_MAX, 0, 0), -L_EINVAL);
     CHECK_EQ(sys(c, NR_readlinkat, (uint64_t)(int64_t)L_AT_FDCWD, at, buf, 256, 0, 0), 13);
     CHECK(memcmp(cstr(buf), "/usr/lib/real", 13) == 0);
     put_str(at, "/usr/lib/made");
