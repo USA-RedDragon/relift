@@ -286,7 +286,7 @@ static const char *const g_imports[] = {
     "_sceKernelSetThreadDtors",
     "sceLibcHeapGetTraceInfo",
     "sceKernelGetModuleInfoFromAddr",
-    "memcpy", "memset", "strcmp", "strlen", "strncat", "strncmp", "strncpy", "strstr",
+    "memcpy", "memset", "strcmp", "strlen", "printf", "snprintf", "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "sceNpWebApi2Initialize",
@@ -10898,6 +10898,122 @@ TEST(orbis_json2_value_scalars_return_guest_references_and_preserve_padding)
     CHECK_EQ(H1("_ZNK3sce4Json5Value7getRealEv", DATA + 128), DATA + 144);
     CHECK_EQ(rl_orbis_ld64(DATA + 144), UINT64_C(0x4004000000000000));
 }
+
+TEST(orbis_snprintf_uses_sysv_registers_stack_and_precise_output_bounds)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const char fmt[] = "%#08x:%*.*s:%+lld:%hhd:%hhu:%#o:%c:%%:%p";
+    const char expected[] = "0x000abc:abc  :-9223372036854775808:-1:255:011:Z:%:0x1234";
+    CHECK(rl_orbis_write(DATA, fmt, sizeof fmt));
+    CHECK(rl_orbis_write(DATA + 0x3ffd, "abc", 3));
+    uint64_t stack[] = { 0, DATA + 0x3ffd, UINT64_C(0x8000000000000000), 255, 511, 9, 'Z', 0x1234 };
+    CHECK(rl_orbis_write(DATA + 256, stack, sizeof stack));
+    rl_ctx c = {0};
+    c.r[RL_X64_RSP] = DATA + 264;
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x78b743c3a974fdb5));
+    CHECK(h && !strcmp(h->name, "snprintf"));
+    rl_orbis_call k = { .c = &c, .mem = rl_orbis_mem(), .a = { 0, 0, DATA, 0xabc, (uint32_t)-5, 3 } };
+    CHECK_EQ(h->fn(&k), sizeof expected - 1);
+    k.a[0] = DATA + 128;
+    for (size_t n = 1; n <= sizeof expected; ++n) {
+        char out[sizeof expected + 1];
+        memset(out, 0x5a, sizeof out);
+        CHECK(rl_orbis_write(k.a[0], out, sizeof out));
+        k.a[1] = n;
+        CHECK_EQ(h->fn(&k), sizeof expected - 1);
+        CHECK(rl_orbis_read(k.a[0], out, sizeof out));
+        CHECK(!memcmp(out, expected, n - 1));
+        CHECK_EQ(out[n - 1], 0);
+        CHECK_EQ(out[n], 0x5a);
+    }
+    const char lengths[] = "%hd %ld %zu %jd %td %08.3u %.0d %#.0o";
+    const char want[] = "-1 -2 0 3 -4      012  0";
+    uint64_t words[] = { 0, 3, (uint64_t)-4, 12, 0, 0 };
+    CHECK(rl_orbis_write(DATA, lengths, sizeof lengths));
+    CHECK(rl_orbis_write(DATA + 256, words, sizeof words));
+    k.a[3] = 65535;
+    k.a[4] = (uint64_t)-2;
+    k.a[5] = 0;
+    CHECK_EQ(h->fn(&k), sizeof want - 1);
+    char actual[sizeof want];
+    CHECK(rl_orbis_read(k.a[0], actual, sizeof actual));
+    CHECK(!memcmp(actual, want, sizeof want));
+    const rl_orbis_hle *p = rl_orbis_hle_find(UINT64_C(0x85cb90803e775313));
+    CHECK(p && !strcmp(p->name, "printf"));
+    CHECK(rl_orbis_write(DATA, "%*s", 4));
+    k.a[0] = DATA;
+    k.a[1] = 123;
+    k.a[2] = DATA;
+    CHECK_EQ(p->fn(&k), 123);
+}
+
+#ifndef _WIN32
+static unsigned format_case;
+
+static uint64_t format_entry(rl_ctx *c, uint8_t *mem)
+{
+    const char *formats[] = { "%d,%u,%d,%lld", "%d,%u,%d,%lld", "SENSITIVE%n", "SENSITIVE%ls", "SENSITIVE%Lf", "SENSITIVE%Q" };
+    const char *s = formats[format_case];
+    uint64_t saved = c->r[RL_X64_RSP], pc = rl_orbis_ld64(SLOTS), sp = DATA + (format_case == 1 ? 0x3ff8 : 0x208);
+    uint64_t frame[] = { CODE + 4, UINT64_C(0x100000001), 77 };
+    uint64_t check[3];
+    char out[32];
+    rl_fn call = rl_orbis_miss(c, pc);
+    if (!call || !rl_orbis_write(sp, frame, format_case == 1 ? 8 : sizeof frame) ||
+        !rl_orbis_write(DATA + 128, s, strlen(s) + 1))
+        return 94;
+    c->pc = pc;
+    c->r[RL_X64_RSP] = sp;
+    c->r[RL_X64_RDI] = DATA + 256;
+    c->r[RL_X64_RSI] = sizeof out;
+    c->r[RL_X64_RDX] = DATA + 128;
+    c->r[RL_X64_RCX] = 1;
+    c->r[RL_X64_R8] = 2;
+    c->r[RL_X64_R9] = 3;
+    const char expected[] = "1,2,3,4294967297";
+    if (call(c, mem) != frame[0] || c->r[RL_X64_RSP] != sp + 8 || c->r[RL_X64_RAX] != sizeof expected - 1 ||
+        !rl_orbis_read(sp, check, sizeof check) || memcmp(check, frame, sizeof frame) ||
+        !rl_orbis_read(DATA + 256, out, sizeof out) || memcmp(out, expected, sizeof expected))
+        return 95;
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int format_child(void *arg)
+{
+    format_case = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0x78b743c3a974fdb5), "libSceLibcInternal", "libSceLibcInternal" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, 2, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, format_entry };
+    rl_unit unit = g_unit;
+    unit.fns = &entry;
+    unit.fn_count = 1;
+    const rl_unit *units[] = { &unit };
+    program.units = units;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_snprintf_stack_arguments_follow_the_popped_return_address)
+{
+    const char *reason[] = { "", "stack", "conversion n", "conversion s", "conversion f", "conversion Q" };
+    for (unsigned i = 0; i < sizeof reason / sizeof *reason; ++i) {
+        char log[4096];
+        CHECK_EQ(in_child(format_child, &i, log, sizeof log), i ? 70 : 43);
+        CHECK(!strstr(log, "SENSITIVE"));
+        if (i)
+            CHECK(strstr(log, reason[i]));
+    }
+}
+#endif
 
 TEST(orbis_webapi2_owns_offline_contexts_without_a_network)
 {

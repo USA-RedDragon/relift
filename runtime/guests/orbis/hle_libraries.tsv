@@ -159,6 +159,8 @@ memcpy	libSceLibcInternal	ps5
 memset	libSceLibcInternal	ps5
 strcmp	libSceLibcInternal	ps5
 strlen	libSceLibcInternal	ps5
+printf	libSceLibcInternal	ps5
+snprintf	libSceLibcInternal	ps5
 strncat	libSceLibcInternal	ps5
 strncmp	libSceLibcInternal	ps5
 strncpy	libSceLibcInternal	ps5

@@ -124,6 +124,8 @@ memcpy
 memset
 strcmp
 strlen
+printf
+snprintf
 strncat
 strncmp
 strncpy
