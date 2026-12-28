@@ -16,6 +16,20 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_setgroups, 5114
+.equ SYS_sethostname, 5165
+.equ SYS_setdomainname, 5166
+.equ SYS_acct, 5158
+.equ SYS_reboot, 5164
+.equ SYS_syslog, 5101
+.equ SYS_vhangup, 5150
+.equ SYS_unshare, 5262
+.equ SYS_init_module, 5168
+.equ SYS_finit_module, 5307
+.equ SYS_delete_module, 5169
+.equ SYS_kexec_load, 5270
+.equ SYS_bpf, 5315
+.equ SYS_personality, 5132
 .equ SYS_tgkill, 5225
 .equ SYS_mount, 5160
 .equ SYS_umount2, 5161
@@ -120,6 +134,20 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_setgroups, 6114
+.equ SYS_sethostname, 6165
+.equ SYS_setdomainname, 6166
+.equ SYS_acct, 6158
+.equ SYS_reboot, 6164
+.equ SYS_syslog, 6101
+.equ SYS_vhangup, 6150
+.equ SYS_unshare, 6266
+.equ SYS_init_module, 6168
+.equ SYS_finit_module, 6312
+.equ SYS_delete_module, 6169
+.equ SYS_kexec_load, 6274
+.equ SYS_bpf, 6319
+.equ SYS_personality, 6132
 .equ SYS_tgkill, 6229
 .equ SYS_mount, 6160
 .equ SYS_umount2, 6161
@@ -229,6 +257,20 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_setgroups, 4081
+.equ SYS_sethostname, 4074
+.equ SYS_setdomainname, 4121
+.equ SYS_acct, 4051
+.equ SYS_reboot, 4088
+.equ SYS_syslog, 4103
+.equ SYS_vhangup, 4111
+.equ SYS_unshare, 4303
+.equ SYS_init_module, 4128
+.equ SYS_finit_module, 4348
+.equ SYS_delete_module, 4129
+.equ SYS_kexec_load, 4311
+.equ SYS_bpf, 4355
+.equ SYS_personality, 4136
 .equ SYS_tgkill, 4266
 .equ SYS_mount, 4021
 .equ SYS_umount, 4022
@@ -775,6 +817,76 @@ mq_done:
     ADD $5, $sp, 1848
     call SYS_capset
     check $2, 0
+    lw $8, 1848($sp)
+    check $8, 0
+    lw $8, 1860($sp)
+    check $8, 0
+    .macro refused nr, error, absent=0
+    addiu $2, $zero, \nr
+    syscall
+    check $7, 1
+    .if \absent
+    addiu $8, $zero, 89
+    bne $2, $8, 1f
+    nop
+    addiu $22, $zero, 1
+    b 2f
+    nop
+1:
+    .endif
+    check $2, \error
+2:
+    .endm
+    addiu $4, $zero, 0
+    addiu $5, $zero, 0
+    refused SYS_setgroups, 1
+    PTR $4, mount_dir
+    addiu $5, $zero, 65
+    refused SYS_sethostname, 1
+    PTR $4, mount_dir
+    addiu $5, $zero, 65
+    refused SYS_setdomainname, 1
+    PTR $4, mount_dir
+    refused SYS_acct, 1
+    addiu $4, $zero, 0
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    addiu $7, $zero, 0
+    refused SYS_reboot, 1
+    addiu $4, $zero, 1
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    refused SYS_syslog, 1
+    refused SYS_vhangup, 1
+    addiu $4, $zero, 1
+    refused SYS_unshare, 22
+    addiu $4, $zero, 0
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    refused SYS_init_module, 1, 1
+    addiu $4, $zero, -1
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    refused SYS_finit_module, 1, 1
+    PTR $4, mount_dir
+    addiu $5, $zero, 0
+    refused SYS_delete_module, 1, 1
+    addiu $4, $zero, 0
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    addiu $7, $zero, 0
+    refused SYS_kexec_load, 1, 1
+    addiu $4, $zero, -1
+    addiu $5, $zero, 0
+    addiu $6, $zero, 8192
+    refused SYS_bpf, 7, 1
+    addiu $4, $zero, -1
+    call SYS_personality
+    move $17, $2
+    addiu $4, $zero, -1
+    call SYS_personality
+    bne $17, $2, fail
+    nop
     addiu $4, $zero, 15
     PTR $5, task_name
     move $6, $zero
