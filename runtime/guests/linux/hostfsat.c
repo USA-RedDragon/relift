@@ -22,8 +22,6 @@
 int lx_errno(int e);
 
 enum {
-    NR_STATMOUNT = 457,
-    NR_LISTMOUNT = 458,
     NR_FILE_GETATTR = 468,
     NR_FILE_SETATTR = 469,
     H_AT_EMPTY_PATH = 0x1000,
@@ -101,14 +99,6 @@ int64_t hfa_mnt_id(int fd, const char *path, bool follow, bool unique, uint64_t 
         return -L_ENOSYS;
     *id = sx.stx_mnt_id;
     return 0;
-}
-
-int64_t hfa_statmount(const void *req, void *buf, size_t size, uint32_t flags) { return syscall(NR_STATMOUNT, req, buf, size, flags) < 0 ? fail() : 0; }
-
-int64_t hfa_listmount(const void *req, uint64_t *ids, size_t nr, uint32_t flags)
-{
-    long r = syscall(NR_LISTMOUNT, req, ids, nr, flags);
-    return r < 0 ? fail() : r;
 }
 
 int64_t hfa_fanotify_init(uint32_t flags, uint32_t event_f_flags)
@@ -195,24 +185,6 @@ int64_t hfa_mnt_id(int fd, const char *path, bool follow, bool unique, uint64_t 
     (void)follow;
     (void)unique;
     (void)id;
-    return -L_ENOSYS;
-}
-
-int64_t hfa_statmount(const void *req, void *buf, size_t size, uint32_t flags)
-{
-    (void)req;
-    (void)buf;
-    (void)size;
-    (void)flags;
-    return -L_ENOSYS;
-}
-
-int64_t hfa_listmount(const void *req, uint64_t *ids, size_t nr, uint32_t flags)
-{
-    (void)req;
-    (void)ids;
-    (void)nr;
-    (void)flags;
     return -L_ENOSYS;
 }
 

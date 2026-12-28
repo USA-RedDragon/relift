@@ -60,7 +60,7 @@ enum {
 /** @brief FS_XFLAG_HASATTR, which file_getattr reports and file_setattr ignores. */
 static const uint64_t XFLAG_HASATTR = 0x80000000u;
 
-/** @brief The lowest unique mount id (MNT_UNIQUE_ID_OFFSET); smaller ids are no unique ids. */
+/** @brief Unique mount IDs start above MNT_UNIQUE_ID_OFFSET. */
 static const uint64_t MNT_UNIQUE_ID_OFFSET = 0x80000000u;
 
 /** @brief The id of the one mount a host without Linux mount ids shows: the guest root. */
@@ -606,10 +606,10 @@ static int64_t mnt_req(uint64_t addr, uint64_t r[4])
     return (r[0] >> 32) ? -L_EINVAL : 0;
 }
 
-/** @brief The mount id checks of a host without Linux mount ids: below the unique ids is EINVAL, any but the guest root's ENOENT. */
+/** @brief The mount id checks before guest table activation: below the unique ids is EINVAL, any but the guest root's ENOENT. */
 static int64_t own_mnt(uint64_t id)
 {
-    if (id < MNT_UNIQUE_ID_OFFSET)
+    if (id <= MNT_UNIQUE_ID_OFFSET)
         return -L_EINVAL;
     return id == ROOT_MNT ? 0 : -L_ENOENT;
 }
@@ -630,44 +630,22 @@ static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = mnt_req(a[0], r);
     if (rc < 0)
         return rc;
+    if (r[3])
+        return -L_ENOENT;
     if (lx_mnt_active()) {
-        if (r[3])
-            return -L_ENOENT;
         uint64_t parent = r[1] == LSMT_ROOT_ID ? 0 : r[1];
-        if (r[1] != LSMT_ROOT_ID && parent < MNT_UNIQUE_ID_OFFSET)
+        if (r[1] != LSMT_ROOT_ID && parent <= MNT_UNIQUE_ID_OFFSET)
             return -L_EINVAL;
         uint64_t guest_ids[LX_MNT_MAX];
         rc = lx_mnt_list(parent, r[2], (flags & LISTMOUNT_REVERSE) != 0, guest_ids, (size_t)nr);
         return rc > 0 && !lx_put_u64s(a[1], guest_ids, (size_t)rc) ? -L_EFAULT : rc;
     }
-    uint64_t *ids = nr ? malloc(nr * 8) : NULL;
-    if (nr && !ids)
-        return -L_ENOMEM;
-    rc = hfa_listmount(r, ids, nr, flags);
-    if (rc > 0 && !lx_put_u64s(a[1], ids, (size_t)rc))
-        rc = -L_EFAULT;
-    free(ids);
-    if (rc != -L_ENOSYS)
-        return rc;
     if (r[1] != LSMT_ROOT_ID)
         return own_mnt(r[1]) < 0 ? own_mnt(r[1]) : 0;
     bool after = r[2] == 0 || ((flags & LISTMOUNT_REVERSE) ? r[2] > ROOT_MNT : r[2] < ROOT_MNT);
     if (!nr || !after)
         return 0;
     return lx_put_u64s(a[1], &ROOT_MNT, 1) ? 1 : -L_EFAULT;
-}
-
-/** @brief The Linux name of a file system type from its statfs magic. */
-static const char *fs_name(int64_t magic)
-{
-    switch (magic) {
-    case 0xef53: return "ext4";
-    case 0x5346544e: return "ntfs3";
-    case 0x9123683e: return "btrfs";
-    case 0x58465342: return "xfs";
-    case 0x01021994: return "tmpfs";
-    default: return "relift";
-    }
 }
 
 static void statmount_u32(uint8_t *o, uint32_t v)
@@ -694,16 +672,9 @@ static uint64_t statmount_attr(uint32_t flags)
     return attr;
 }
 
-/** @brief Serializes a guest mount snapshot, or the lone guest root on a host without Linux mount IDs. */
+/** @brief Serializes a guest mount snapshot, or the lone guest root before table activation. */
 static int64_t render_statmount(const lx_mnt_view *m, uint64_t mask, uint64_t buf, uint64_t size)
 {
-    const char *backing = m ? m->backing : lx.root ? lx.root : "/";
-    l_stat st;
-    l_statfs sf;
-    if (hio_stat(HIO_CWD, backing, false, &st) < 0)
-        memset(&st, 0, sizeof st);
-    if (hio_statfs(-1, backing, &sf) < 0)
-        memset(&sf, 0, sizeof sf);
     enum { SB_BASIC = 1, MNT_BASIC = 2, PROP_FROM = 4, MNT_ROOT = 8, MNT_POINT = 0x10, FS_TYPE = 0x20, NS_ID = 0x40, MNT_OPTS = 0x80, SB_SOURCE = 0x200, SUPPORTED = 0x1000 };
     const uint64_t have = SB_BASIC | MNT_BASIC | PROP_FROM | MNT_ROOT | MNT_POINT | FS_TYPE | MNT_OPTS | SB_SOURCE | SUPPORTED | (m ? 0 : NS_ID);
     uint8_t o[STATMOUNT_HEADER + sizeof m->point + sizeof m->root + sizeof m->fstype + sizeof m->options + sizeof m->source] = { 0 };
@@ -721,13 +692,11 @@ static int64_t render_statmount(const lx_mnt_view *m, uint64_t mask, uint64_t bu
     if (done & MNT_OPTS)
         PUT_STR(4, m ? m->options : "rw");
     if (done & SB_BASIC) {
-        statmount_u32(o + 16, (uint32_t)((st.st_dev >> 8) & 0xfff));
-        statmount_u32(o + 20, (uint32_t)((st.st_dev & 0xff) | ((st.st_dev >> 12) & 0xfff00)));
-        statmount_u64(o + 24, m && m->kind == LX_MNT_TMPFS ? 0x01021994u : (uint64_t)sf.f_type);
+        statmount_u64(o + 24, m && m->kind == LX_MNT_TMPFS ? 0x01021994u : 0);
         statmount_u32(o + 32, m ? m->sb_flags : 0);
     }
     if (done & FS_TYPE)
-        PUT_STR(36, m ? m->fstype : fs_name(sf.f_type));
+        PUT_STR(36, m && m->kind != LX_MNT_ROOT && m->kind != LX_MNT_BIND ? m->fstype : "relift");
     if (done & MNT_BASIC) {
         statmount_u64(o + 40, m ? m->id : ROOT_MNT);
         statmount_u64(o + 48, m ? m->parent : ROOT_MNT);
@@ -768,30 +737,16 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if (a[2] && !lx_ok(a[1], a[2], RL_VM_W))
         return -L_EFAULT;
+    if (r[3])
+        return -L_ENOENT;
     if (lx_mnt_active()) {
-        if (r[3])
-            return -L_ENOENT;
-        if (r[1] < MNT_UNIQUE_ID_OFFSET)
+        if (r[1] <= MNT_UNIQUE_ID_OFFSET)
             return -L_EINVAL;
         lx_mnt_view view;
         if (!lx_mnt_inspect(r[1], &view))
             return -L_ENOENT;
         return render_statmount(&view, r[2], a[1], a[2]);
     }
-    size_t size = a[2] > MAX_RW ? MAX_RW : (size_t)a[2];
-    void *buf = size ? malloc(size) : NULL;
-    if (size && !buf)
-        return -L_ENOMEM;
-    rc = hfa_statmount(r, buf, size, 0);
-    if (rc == 0) {
-        uint32_t used;
-        memcpy(&used, buf, 4);
-        if (!lx_put(a[1], buf, used < size ? used : size))
-            rc = -L_EFAULT;
-    }
-    free(buf);
-    if (rc != -L_ENOSYS)
-        return rc;
     if (r[1] == LSMT_ROOT_ID)
         return -L_ENOENT;
     if ((rc = own_mnt(r[1])) < 0)
