@@ -255,6 +255,7 @@ isa-mips64r2	partial	ld lw lh lhu lwu sh sw sd	aligned access is tested in both 
 isa-mips64r2	partial	syscall	the startup fixtures exercise write, exit and exit_group; unsupported syscall numbers and a syscall in a delay slot stop by name
 isa-mips64r2	partial	add addi sub dadd daddi dsub	the arithmetic fixtures exercise results without overflow; signed overflow stops instead of delivering a guest signal
 syscalls-riscv32	n/a	18 42	the kernel returns ENOSYS for this number at all times
+syscalls-riscv32	n/a	462	the kernel excludes mseal on 32-bit; the lifted rv32 fixture checks ENOSYS and confirms that the mapping was not sealed
 syscalls-riscv64	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-x86_64	partial	203	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
 syscalls-x86_64	partial	206 207 208 209 210 333	reads, writes and flushes complete when they are submitted, so io_cancel finds only waiting POLL requests; IOCB_FLAG_RESFD needs a host eventfd, which only Linux and Android hosts have (EINVAL elsewhere)

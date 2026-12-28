@@ -235,6 +235,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 76: return lx_dispatch(c, mem, NR_splice, a);
     case 77: return lx_dispatch(c, mem, NR_tee, a);
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
+    case 81: return lx_dispatch(c, mem, NR_sync, a);
     case 82: return lx_dispatch(c, mem, NR_fsync, a);
     case 83: return lx_dispatch(c, mem, NR_fdatasync, a);
     case 84: {
@@ -302,11 +303,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 227: return lx_dispatch(c, mem, NR_msync, a);
     case 228: return lx_dispatch(c, mem, NR_mlock, a);
     case 229: return lx_dispatch(c, mem, NR_munlock, a);
+    case 230: return lx_dispatch(c, mem, NR_mlockall, a);
+    case 231: return lx_dispatch(c, mem, NR_munlockall, a);
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
+    case 234: return lx_dispatch(c, mem, NR_remap_file_pages, a);
     case 267: return lx_dispatch(c, mem, NR_syncfs, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
     case 279: return lx_dispatch(c, mem, NR_memfd_create, a);
+    case 283: return lx_dispatch(c, mem, NR_membarrier, a);
     case 284: return lx_dispatch(c, mem, NR_mlock2, a);
     case 285: return lx_dispatch(c, mem, NR_copy_file_range, a);
     case 286:
@@ -352,6 +357,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
             return -L_ENOSYS;
         return lx_dispatch(c, mem, NR_wait4, a);
     case 292: return lx_dispatch(c, mem, NR_io_pgetevents, a);
+    case 462: return lx_dispatch(c, mem, NR_mseal, a);
     default: return -L_ENOSYS;
     }
 }

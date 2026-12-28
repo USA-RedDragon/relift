@@ -160,6 +160,11 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 }
 #endif
 
+static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
+{
+    return call6(nr, p0, p1, p2, p3, p4, 0);
+}
+
 static long call4(long nr, long p0, long p1, long p2, long p3)
 {
     return call6(nr, p0, p1, p2, p3, 0, 0);
@@ -909,6 +914,80 @@ static long aio_calls(void)
     return 0;
 }
 
+#if __SIZEOF_LONG__ == 4
+static long mseal_32bit(void)
+{
+    long addr = call6(N_MMAP, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095 || call4(462, addr, 4096, 0, 0) != -38 ||
+        call4(N_MPROTECT, addr, 4096, 1, 0) || call4(N_MUNMAP, addr, 4096, 0, 0))
+        return 144;
+    return 0;
+}
+#endif
+
+static long vm_calls(void)
+{
+#if defined(__riscv)
+    enum { sync = 81, msync = 227, mincore = 232, lockall = 230, unlockall = 231,
+           remap_pages = 234, membarrier = 283 };
+#else
+    enum { sync = 162, msync = 26, mincore = 27, lockall = 151, unlockall = 152,
+           remap_pages = 216, membarrier = 324 };
+#endif
+    if (call4(sync, -1, -1, -1, -1))
+        return 130;
+    if (call4(lockall, 4, 0, 0, 0) != -22 || call4(lockall, 2, 0, 0, 0))
+        return 131;
+    long addr = call6(N_MMAP, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 132;
+    volatile char *p = (volatile char *)addr;
+    *p = 'a';
+    if (call4(msync, addr, 4096, 6, 0) != -16 || call4(unlockall, -1, 0, 0, 0) ||
+        call4(msync, addr, 4096, 6, 0) || call4(msync, addr + 1, 1, 4, 0) != -22)
+        return 133;
+    unsigned char residency[2] = { 0, 0xa7 };
+    if (call4(mincore, addr, 1, (long)residency, 0) || !(residency[0] & 1) || residency[1] != 0xa7 ||
+        call4(mincore, addr + 1, 1, (long)residency, 0) != -22 || call4(N_MUNMAP, addr, 4096, 0, 0))
+        return 134;
+    if (call4(mincore, addr, 1, (long)residency, 0) != -12)
+        return 135;
+    static const char file[] = "vm-sync-file";
+    static const char first[4096] = "a", second[4096] = "b";
+    long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
+    if (fd < 0 || call4(N_WRITE, fd, (long)first, sizeof first, 0) != sizeof first ||
+        call4(N_WRITE, fd, (long)second, sizeof second, 0) != sizeof second)
+        return 136;
+    addr = call6(N_MMAP, 0, 4096, 3, 1, fd, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 137;
+    p = (volatile char *)addr;
+    if (*p != 'a' || call5(remap_pages, addr, 4096, 1, 1, 0) != -22 || *p != 'a' ||
+        call5(remap_pages, addr, 4096, 0, 1, 0) || *p != 'b')
+        return 138;
+    *p = 'x';
+    if (call4(msync, addr, 4096, 4, 0) || call4(N_MUNMAP, addr, 4096, 0, 0))
+        return 139;
+    addr = call6(N_MMAP, 0, 8192, 1, 1, fd, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 140;
+    p = (volatile char *)addr;
+    if (p[0] != 'a' || p[4096] != 'x' || call4(N_MUNMAP, addr, 8192, 0, 0) || call4(N_CLOSE, fd, 0, 0, 0))
+        return 141;
+    if ((call4(membarrier, 0, 0, 0, 0) & 24) != 24 || call4(membarrier, 0, 1, 0, 0) != -22 ||
+        call4(membarrier, 8, 0, 0, 0) != -1 || call4(membarrier, 16, 0, 0, 0) || call4(membarrier, 8, 0, 0, 0))
+        return 142;
+#if __SIZEOF_LONG__ == 8
+    addr = call6(N_MMAP, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 143;
+    if (call4(462, addr, 4096, 1, 0) != -22 || call4(462, addr, 4096, 0, 0) ||
+        call4(N_MPROTECT, addr, 4096, 1, 0) != -1 || call4(N_MUNMAP, addr, 4096, 0, 0) != -1)
+        return 144;
+#endif
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -980,7 +1059,12 @@ static long run(void)
         return 112;
     if (rc || transfer || wait)
         return rc ? rc : transfer ? transfer : wait;
-    return aio_calls();
+    rc = aio_calls();
+#if __SIZEOF_LONG__ == 4
+    if (!rc)
+        rc = mseal_32bit();
+#endif
+    return rc ? rc : vm_calls();
 }
 
 #if defined(__x86_64__)
