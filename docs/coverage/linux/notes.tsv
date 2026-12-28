@@ -3,6 +3,66 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-mips-o32	partial	4399 4400 4401 4402	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
+syscalls-mips-n32	partial	6066 6067 6068 6069	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
+syscalls-mips-n64	partial	5066 5067 5068 5069	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
+syscalls-mips-o32	partial	4395 4396 4397 4398	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
+syscalls-mips-n32	partial	6028 6029 6030 6065	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
+syscalls-mips-n64	partial	5028 5029 5030 5065	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
+syscalls-mips-o32	partial	4393 4394 4420	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
+syscalls-mips-n32	partial	6062 6063 6064 6215 6420	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
+syscalls-mips-n64	partial	5062 5063 5064 5214	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
+syscalls-mips-o32	partial	4037 4195 4196 4197 4266 4421	Self-directed SIGUSR1, mask and pending bits, process and thread delivery and timed consumption. No general signal translation.
+syscalls-mips-n32	partial	6014 6060 6125 6126 6229 6421	Self-directed SIGUSR1, mask and pending bits, process and thread delivery and timed consumption. No general signal translation.
+syscalls-mips-n64	partial	5014 5060 5125 5126 5225	Self-directed SIGUSR1, mask and pending bits, process and thread delivery and timed consumption. No general signal translation.
+syscalls-mips-o32	partial	4271 4272 4273 4274 4276 4418 4419	One exclusive queue unlinked while open, nonblocking flag exchange and immediate priority transfer. No contended deadlines tested.
+syscalls-mips-n32	partial	6234 6235 6236 6237 6239 6418 6419	One exclusive queue unlinked while open, nonblocking flag exchange and immediate priority transfer. No contended deadlines tested.
+syscalls-mips-n64	partial	5230 5231 5232 5233 5235	One exclusive queue unlinked while open, nonblocking flag exchange and immediate priority transfer. No contended deadlines tested.
+syscalls-mips-o32	partial	4275	Only deregistration with a null event; notification requests stop.
+syscalls-mips-n32	partial	6238	Only deregistration with a null event; notification requests stop.
+syscalls-mips-n64	partial	5234	Only deregistration with a null event; notification requests stop.
+syscalls-mips-o32	partial	4257 4258 4259 4260 4261 4408 4409	Monotonic timer with null event, disarmed records, zero overruns and deletion. Explicit notification events stop; no expiry tested.
+syscalls-mips-n32	partial	6220 6221 6222 6223 6224 6408 6409	Monotonic timer with null event, disarmed records, zero overruns and deletion. Explicit notification events stop; no expiry tested.
+syscalls-mips-n64	partial	5216 5217 5218 5219 5220	Monotonic timer with null event, disarmed records, zero overruns and deletion. Explicit notification events stop; no expiry tested.
+syscalls-mips-o32	partial	4305	Two bytes at offset zero and all three sync flags. No large offsets or independent flag checks.
+syscalls-mips-n32	partial	6268	Two bytes at offset zero and all three sync flags. No large offsets or independent flag checks.
+syscalls-mips-n64	partial	5264	Two bytes at offset zero and all three sync flags. No large offsets or independent flag checks.
+syscalls-mips-o32	partial	4437	Regular file with O_CLOEXEC and a 24-byte open_how. No resolution policies tested; unknown flags stop.
+syscalls-mips-n32	partial	6437	Regular file with O_CLOEXEC and a 24-byte open_how. No resolution policies tested; unknown flags stop.
+syscalls-mips-n64	partial	5437	Regular file with O_CLOEXEC and a 24-byte open_how. No resolution policies tested; unknown flags stop.
+syscalls-mips-o32	partial	4314 4315	Round trip the current process priority without changing it. No other targets or classes tested.
+syscalls-mips-n32	partial	6277 6278	Round trip the current process priority without changing it. No other targets or classes tested.
+syscalls-mips-n64	partial	5273 5274	Round trip the current process priority without changing it. No other targets or classes tested.
+syscalls-mips-o32	partial	4424 4434 4438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
+syscalls-mips-n32	partial	6424 6434 6438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
+syscalls-mips-n64	partial	5424 5434 5438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
+syscalls-ppc32	partial	294	Hard link using dirfd and AT_FDCWD with zero flags and invalid source descriptor. AT_EMPTY_PATH is not supported.
+syscalls-ppc32	partial	451	Big-endian ranges, guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
+syscalls-ppc32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
+syscalls-riscv32	partial	0 1 2 3 416	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
+syscalls-riscv32	partial	30 31	Current priority round trip and invalid selector. No priority change or other target tested.
+syscalls-riscv32	partial	33	FIFO creation and duplicate name on Linux. No device nodes tested.
+syscalls-riscv32	partial	45	Regular file above 4 GiB and negative length; no other file types tested.
+syscalls-riscv32	partial	54 55	Both owner IDs unchanged, including descriptor errors. No ownership changes tested.
+syscalls-riscv32	partial	75 76 77	Nonblocking file-to-pipe splice with offset, pipe duplication and a single user vector. No blocking, gifted pages or other endpoints tested.
+syscalls-riscv32	partial	279	Writable anonymous file with CLOEXEC and sealing allowed, plus invalid flags. No seals or huge pages tested.
+syscalls-riscv32	partial	413 414 441	Pipe readiness and zero timeouts without a signal mask. No blocking or atomic mask changes tested.
+syscalls-riscv32	partial	452	Mode change by empty path and invalid flags. No symbolic link behavior tested.
+syscalls-riscv32	partial	19 20 21 22 59	Nonblocking pipe, event counter and epoll readiness with data token. Not all flags or wake modes tested.
+syscalls-riscv32	partial	25 29 436	Descriptor flags, FIONREAD and closing one descriptor without flags. Other commands and range modes not tested.
+syscalls-riscv32	partial	56 61 276 291 439	Fixture paths, directory record names, no-replace rename, selected statx fields and access checks. Not all policies, fields or flags tested.
+syscalls-riscv64	partial	0 1 2 3 4 292	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
+syscalls-riscv64	partial	30 31	Current priority round trip and invalid selector. No priority change or other target tested.
+syscalls-riscv64	partial	33	FIFO creation and duplicate name on Linux. No device nodes tested.
+syscalls-riscv64	partial	45	Regular file above 4 GiB and negative length; no other file types tested.
+syscalls-riscv64	partial	54 55	Both owner IDs unchanged, including descriptor errors. No ownership changes tested.
+syscalls-riscv64	partial	75 76 77	Nonblocking file-to-pipe splice with offset, pipe duplication and a single user vector. No blocking, gifted pages or other endpoints tested.
+syscalls-riscv64	partial	279	Writable anonymous file with CLOEXEC and sealing allowed, plus invalid flags. No seals or huge pages tested.
+syscalls-riscv64	partial	72 73 441	Pipe readiness and zero timeouts without a signal mask. No blocking or atomic mask changes tested.
+syscalls-riscv64	partial	452	Mode change by empty path and invalid flags. No symbolic link behavior tested.
+syscalls-riscv64	partial	19 20 21 22 59	Nonblocking pipe, event counter and epoll readiness with data token. Not all flags or wake modes tested.
+syscalls-riscv64	partial	25 29 436	Descriptor flags, FIONREAD and closing one descriptor without flags. Other commands and range modes not tested.
+syscalls-riscv64	partial	56 61 276 291 439	Fixture paths, directory record names, no-replace rename, selected statx fields and access checks. Not all policies, fields or flags tested.
 syscalls-riscv32	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
 syscalls-riscv64	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
 syscalls-mips-o32	partial	4335 4343	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
