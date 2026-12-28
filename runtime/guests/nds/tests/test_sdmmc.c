@@ -740,6 +740,55 @@ TEST(a_larger_card_is_sdhc_with_block_addresses)
     CHECK(resp(t, 0) & 0x80000000u);
 }
 
+TEST(sdhc_read_and_write_commands_share_the_same_sector_addresses)
+{
+    ndst *t = machine(true);
+    ramdev *disk = ram(1024, true);
+    disk->b.sectors = 0x800000u;
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &disk->b), 0);
+    CHECK(sd_init(t) & 0x40000000u);
+    const unsigned lba = 513;
+    memset(disk->data + (lba - 1u) * 512u, 0x2D, 512);
+    memset(disk->data + (lba + 2u) * 512u, 0x6B, 512);
+    CHECK(cmd(t, 24, lba) & TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0x2000u + i);
+    advance(t, 20000);
+    CHECK(status(t) & DATAEND);
+    CHECK_EQ(get16(disk->data + lba * 512u), 0x2000u);
+    CHECK(cmd(t, 17, lba) & RXRDY);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(r7(t, SD(0x30), 2), 0x2000u + i);
+
+    w7(t, SD(0x08), 2, 0x100);
+    w7(t, SD(0x0A), 2, 2);
+    CHECK(cmd(t, 25, lba) & TXRQ);
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned i = 0; i < 256; i++)
+            w7(t, SD(0x30), 2, 0x3400u + b * 0x100u + i);
+        advance(t, 20000);
+        CHECK_EQ(status(t) & DATAEND, b ? DATAEND : 0);
+        if (!b)
+            CHECK(status(t) & TXRQ);
+    }
+    CHECK_EQ(disk->write_calls, 3);
+    for (unsigned i = 0; i < 256; i++) {
+        CHECK_EQ(get16(disk->data + (lba - 1u) * 512u + i * 2), 0x2D2Du);
+        CHECK_EQ(get16(disk->data + (lba + 2u) * 512u + i * 2), 0x6B6Bu);
+    }
+    w7(t, SD(0x0A), 2, 2);
+    CHECK(cmd(t, 18, lba) & RXRDY);
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned i = 0; i < 256; i++) {
+            uint32_t expected = 0x3400u + b * 0x100u + i;
+            CHECK_EQ(r7(t, SD(0x30), 2), expected);
+            CHECK_EQ(get16(disk->data + (lba + b) * 512u + i * 2), expected);
+        }
+        advance(t, 20000);
+    }
+    CHECK(status(t) & DATAEND);
+}
+
 TEST(port_select_reaches_the_emmc_and_its_ext_csd)
 {
     ndst *t = machine(true);
