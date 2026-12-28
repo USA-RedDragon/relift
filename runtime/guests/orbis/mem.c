@@ -728,6 +728,7 @@ static const char *raw_protect(uint64_t addr, uint64_t size, uint32_t prot, int6
         return "mprotect: unmodeled protection flags";
     pthread_mutex_lock(&g_lock);
     const uint64_t end = addr + size;
+    uint64_t tag = 0;
     for (uint64_t p = addr; p < end;) {
         const rl_vm_block b = rl_vm_query(&g_vm, p);
         if (!b.tag) {
@@ -735,13 +736,15 @@ static const char *raw_protect(uint64_t addr, uint64_t size, uint32_t prot, int6
             pthread_mutex_unlock(&g_lock);
             return NULL;
         }
-        if (b.tag != RL_ORBIS_TAG_MMAP) {
+        if ((tag && b.tag != tag) ||
+            (b.tag != RL_ORBIS_TAG_MMAP && (b.tag != RL_ORBIS_TAG_FILE || (prot & ~RL_ORBIS_PROT_READ)))) {
             pthread_mutex_unlock(&g_lock);
             return "mprotect: raw protection for this backing is not modeled";
         }
+        tag = b.tag;
         p = b.addr + b.size;
     }
-    *result = size && rl_vm_set(&g_vm, addr, size, perm_of(prot), RL_ORBIS_TAG_MMAP, RL_VM_KEEP) ? -RL_ORBIS_ENOMEM : 0;
+    *result = size && rl_vm_set(&g_vm, addr, size, perm_of(prot), tag, RL_VM_KEEP) ? -RL_ORBIS_ENOMEM : 0;
     pthread_mutex_unlock(&g_lock);
     return NULL;
 }

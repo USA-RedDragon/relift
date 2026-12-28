@@ -11704,6 +11704,51 @@ static void raw_vm_mapping_contract(bool ps5)
 TEST(orbis_ps4_raw_vm_mapping_contract) { raw_vm_mapping_contract(false); }
 TEST(orbis_ps5_raw_vm_mapping_contract) { raw_vm_mapping_contract(true); }
 
+static void raw_vm_file_read_protect(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-vm-file-protectXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/two-pages", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fputc('a', f), 'a');
+    CHECK_EQ(fseek(f, RL_ORBIS_PAGE, SEEK_SET), 0);
+    CHECK_EQ(fputc('b', f), 'b');
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch();
+    CHECK(rl_orbis_write(s, "/app0/two-pages", sizeof "/app0/two-pages"));
+    CHECK(raw_io_result(5, s, 0, 0, 0, 3));
+    const uint64_t map[6] = { 0, 2 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ, RL_ORBIS_MAP_PRIVATE, 3, 0 };
+    CHECK_EQ(raw_vm_call(477, map), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t base = g_c->r[RL_X64_RAX], second = base + RL_ORBIS_PAGE;
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    uint8_t byte;
+    CHECK(rl_orbis_read(second, &byte, 1));
+    CHECK_EQ(byte, 'b');
+    const uint64_t deny[6] = { second, 1, 0 };
+    CHECK_EQ(raw_vm_call(74, deny), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK(!rl_orbis_guest_accessible(second, 1, RL_VM_R));
+    CHECK(rl_orbis_guest_accessible(base, 1, RL_VM_R));
+    const uint64_t recover[6] = { second, 1, RL_ORBIS_PROT_READ };
+    CHECK_EQ(raw_vm_call(74, recover), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK(rl_orbis_guest_accessible(second, 1, RL_VM_R));
+    CHECK(!rl_orbis_guest_accessible(second, 1, RL_VM_W));
+    CHECK(rl_orbis_read(second, &byte, 1));
+    CHECK_EQ(byte, 'b');
+    raw_process_call(73, base, 2 * RL_ORBIS_PAGE, false, 0);
+    CHECK(!rl_orbis_mapped(base, 1));
+    CHECK(!rl_orbis_mapped(second, 1));
+}
+
+TEST(orbis_ps4_raw_vm_file_read_protect) { raw_vm_file_read_protect(false); }
+TEST(orbis_ps5_raw_vm_file_read_protect) { raw_vm_file_read_protect(true); }
+
 static void raw_vm_unmap_contract(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);
