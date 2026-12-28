@@ -24,7 +24,10 @@ struct Survey {
 }
 
 fn spec_id(inst: &Inst) -> String {
-    let enc = inst.encoding().name;
+    row_id(inst.encoding().name, inst.op().opcode)
+}
+
+fn row_id(enc: &str, opcode: u16) -> String {
     let base = match enc {
         "ENC_FLAT_GLBL" => "global".to_string(),
         "ENC_FLAT_SCRATCH" => "scratch".to_string(),
@@ -32,7 +35,7 @@ fn spec_id(inst: &Inst) -> String {
         _ if enc.starts_with("MIMG_NSA") => "mimg".to_string(),
         _ => enc.split('_').next().unwrap_or(enc).to_lowercase(),
     };
-    format!("{base}:{:#04x}", inst.op().opcode)
+    format!("{base}:{opcode:#04x}")
 }
 
 fn lane_bound(inst: &Inst) -> bool {
@@ -62,6 +65,9 @@ fn survey() -> Survey {
     };
     let extra = [
         "3e020702",
+        "3e0c06ff 40400000",
+        "d51f0007 000206ff 40400000",
+        "d5410008 041206ff 40400000",
         "d51f0001 02020702",
         "d5410001 04120702",
         "40020702 40400000",
@@ -164,6 +170,42 @@ fn row(path: &str, head: &str, ids: &BTreeSet<String>, tail: &str) {
         return;
     }
     panic!("{path}: the row starting {head:?} is stale; rerun with RELIFT_BLESS=1");
+}
+
+/// Require an accepted vector for each encoding, not each modifier
+/// combination. AMD RDNA 1.0 ISA §6.2.5 Table 21 excludes OPSEL on
+/// the 32-bit arithmetic and compare literals in the survey; the plain
+/// literal encoding must still decode and lower.
+#[test]
+fn whole_rows_lower_every_declared_encoding() {
+    let s = survey();
+    let path = format!("{}/../../{NOTES}", env!("CARGO_MANIFEST_DIR"));
+    let notes = std::fs::read_to_string(path).expect(NOTES);
+    let partial: BTreeSet<_> = notes
+        .lines()
+        .filter_map(|line| line.strip_prefix(NOTE_ROW))
+        .filter_map(|line| line.split_once('\t'))
+        .flat_map(|(ids, _)| ids.split_whitespace())
+        .collect();
+    let table = Isa::Ps5.table();
+    let mut missing = Vec::new();
+    for enc in table.encodings {
+        for &(opcode, index) in enc.ops {
+            let id = row_id(enc.name, opcode);
+            if !s.ids.contains(&id) || partial.contains(id.as_str()) {
+                continue;
+            }
+            let name = table.ops[usize::from(index)].name;
+            if !s
+                .lowered
+                .get(enc.name)
+                .is_some_and(|ops| ops.contains(name))
+            {
+                missing.push(format!("{id} {name} {}", enc.name));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "missing forms: {missing:#?}");
 }
 
 #[test]
