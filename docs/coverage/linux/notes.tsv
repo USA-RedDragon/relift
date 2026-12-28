@@ -3,6 +3,9 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-mips-o32	partial	4021 4022 4052 4087 4115 4131 4216 4429 4430 4431 4432 4433 4442 4443	Only unprivileged refusal and argument validation tested. No successful mount, swap or quota operations verified.
+syscalls-mips-n32	partial	6151 6160 6161 6162 6163 6172 6429 6430 6431 6432 6433 6442 6443	Only unprivileged refusal and argument validation tested. No successful mount, swap or quota operations verified.
+syscalls-mips-n64	partial	5151 5160 5161 5162 5163 5172 5429 5430 5431 5432 5433 5442 5443	Only unprivileged refusal and argument validation tested. No successful mount, swap or quota operations verified.
 syscalls-mips-o32	partial	4198 4332	SI_QUEUE SIGUSR1 to self and the current thread with sigval read back by timed wait. Other targets, signals and codes stop.
 syscalls-mips-n32	partial	6127 6295	SI_QUEUE SIGUSR1 to self and the current thread with sigval read back by timed wait. Other targets, signals and codes stop.
 syscalls-mips-n64	partial	5127 5291	SI_QUEUE SIGUSR1 to self and the current thread with sigval read back by timed wait. Other targets, signals and codes stop.

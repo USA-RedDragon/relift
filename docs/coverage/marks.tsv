@@ -2,6 +2,9 @@
 # source: relift: each row is a `coverage:` mark of the code in the file; the status derives from the file as from an in-source mark
 # scope: added by hand with the code that handles the ids; relift-coverage check fails on a row whose file does not exist
 file	kind	table	ids
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4021 4022 4052 4087 4115 4131 4216 4429 4430 4431 4432 4433 4442 4443
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6151 6160 6161 6162 6163 6172 6429 6430 6431 6432 6433 6442 6443
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5151 5160 5161 5162 5163 5172 5429 5430 5431 5432 5433 5442 5443
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4198 4332
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6127 6295
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5127 5291
