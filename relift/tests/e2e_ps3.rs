@@ -115,7 +115,7 @@ fn a_drawing_program_links_the_shader_translator_and_draws() {
     assert!(!log.contains("not linked"), "{log}");
     if log.contains("no host Vulkan device") && std::env::var_os("RELIFT_VK_REQUIRE").is_none() {
         std::fs::remove_dir_all(root).expect("cleanup");
-        relift_build::skip_optional_test(&format!("this host has no Vulkan device\n{log}"));
+        relift_build::skip_optional_test("this host has no Vulkan device");
         return;
     }
     let got = std::fs::read_to_string(&out)
