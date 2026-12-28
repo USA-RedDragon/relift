@@ -73,6 +73,8 @@ pub struct Header {
     pub partition_id: u64,
     /// Maker code.
     pub maker_code: String,
+    /// Exact maker-code bytes from the header.
+    pub maker_code_raw: [u8; 2],
     /// Version.
     pub version: u16,
     /// Program ID.
@@ -81,6 +83,8 @@ pub struct Header {
     pub logo_hash: [u8; 32],
     /// Product code.
     pub product_code: String,
+    /// Exact product-code bytes from the header, including any padding.
+    pub product_code_raw: [u8; 16],
     /// Extended header SHA-256.
     pub exheader_hash: [u8; 32],
     /// Extended header size.
@@ -155,14 +159,18 @@ impl<'a> Ncch<'a> {
             return Err(Error::Encrypted);
         }
         let unit = flags.unit_size();
+        let maker_code_raw = array_at(bytes, "NCCH maker code", 0x110)?;
+        let product_code_raw = array_at(bytes, "NCCH product code", 0x150)?;
         let header = Header {
             content_size: u64::from(u32_at(bytes, "NCCH header", 0x104)?) * unit,
             partition_id: u64_at(bytes, "NCCH header", 0x108)?,
-            maker_code: ascii(slice(bytes, "NCCH header", 0x110, 2)?),
+            maker_code: ascii(&maker_code_raw),
+            maker_code_raw,
             version: u16_at(bytes, "NCCH header", 0x112)?,
             program_id: TitleId(u64_at(bytes, "NCCH header", 0x118)?),
             logo_hash: array_at(bytes, "NCCH header", 0x130)?,
-            product_code: ascii(slice(bytes, "NCCH header", 0x150, 16)?),
+            product_code: ascii(&product_code_raw),
+            product_code_raw,
             exheader_hash: array_at(bytes, "NCCH header", 0x160)?,
             exheader_size: u32_at(bytes, "NCCH header", 0x180)?,
             flags,

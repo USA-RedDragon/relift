@@ -373,16 +373,24 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
             stack: relift_3ds::program::STACK_3DSX,
             priority: relift_3ds::program::MAIN_PRIORITY,
             services: None,
+            identity: None,
         },
         Input::Cxi => {
             let ncch = relift_3ds_formats::Ncch::parse(&p.bytes)?;
             let h = ncch.exheader()?.ok_or("the NCCH has no extended header")?;
             let local = &h.access.local;
+            let header = ncch.header();
             Process {
                 entry,
                 stack: h.system.stack_size,
                 priority: i32::from(local.priority),
                 services: Some(local.services.clone()),
+                identity: Some(relift_3ds::program::ProgramIdentity {
+                    program_id: header.program_id.0,
+                    product_code: header.product_code_raw,
+                    maker_code: u16::from_le_bytes(header.maker_code_raw),
+                    remaster_version: h.system.remaster,
+                }),
             }
         }
     })
@@ -393,6 +401,7 @@ struct Process {
     stack: u32,
     priority: i32,
     services: Option<Vec<String>>,
+    identity: Option<relift_3ds::program::ProgramIdentity>,
 }
 
 fn save_identity(input: Input, bytes: &[u8]) -> Result<String, BoxError> {
@@ -608,6 +617,7 @@ pub fn build(
                 proc_info.services.as_deref(),
                 romfs.as_deref(),
                 font.as_ref(),
+                proc_info.identity.as_ref(),
             ),
         ),
     ] {
@@ -863,13 +873,14 @@ mod tests {
             None,
             None,
             Some(&font),
+            None,
         );
         assert!(
             with.contains("rl_3ds_user_font, 0x4000u, font_pointers, 2u, 2u"),
             "{with}"
         );
         assert!(with.contains("\"project-id\", units,"), "{with}");
-        assert!(with.contains(", &font };"), "{with}");
+        assert!(with.contains(", &font, NULL };"), "{with}");
         let without = relift_3ds::program::program_c(
             ("t", "project-id"),
             &lifted,
@@ -880,9 +891,10 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert!(
-            without.contains(", NULL, rl_3ds_uploads, NULL };"),
+            without.contains(", NULL, rl_3ds_uploads, NULL, NULL };"),
             "{without}"
         );
         assert!(!without.contains("rl_3ds_user_font"));

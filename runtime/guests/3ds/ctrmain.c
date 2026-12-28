@@ -106,6 +106,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     ctr_process_init();
     ctr_services_install();
     ctr_p.uploads = p->uploads;
+    ctr_p.identity = p->identity;
     ctr_p.allowed = p->services;
     ctr_p.allowed_count = p->service_count;
     ctr_p.debug_out = g_debug_file ? debug_out : NULL;

@@ -403,6 +403,18 @@ fn c_string(s: &str) -> String {
     out
 }
 
+/// Launch identity carried by a decrypted NCCH, not inferred from a host path.
+pub struct ProgramIdentity {
+    /// Program ID from the NCCH header.
+    pub program_id: u64,
+    /// The raw, fixed-width product code.
+    pub product_code: [u8; 16],
+    /// The raw maker code as a little-endian word.
+    pub maker_code: u16,
+    /// Remaster version from the ExHeader's system information.
+    pub remaster_version: u16,
+}
+
 /// `program.c`: the program's description for `rl_3ds_main` and `main`.
 /// `entry` is the main thread's entry, `services` the service access list
 /// (`None` for any name, as the Homebrew Launcher gives a 3DSX), `romfs`
@@ -419,6 +431,7 @@ pub fn program_c(
     services: Option<&[String]>,
     romfs: Option<&str>,
     font: Option<&UserFont>,
+    identity: Option<&ProgramIdentity>,
 ) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"ctrmain.h\"\n",
@@ -484,9 +497,27 @@ pub fn program_c(
         }
         None => "NULL",
     };
+    let identity_ref = if let Some(identity) = identity {
+        let _ = writeln!(
+            s,
+            "static const rl_3ds_identity identity = {{ .program_id = UINT64_C(0x{:016x}), .product_code = {{",
+            identity.program_id
+        );
+        for byte in identity.product_code {
+            let _ = write!(s, " {byte:#04x}u,");
+        }
+        let _ = writeln!(
+            s,
+            " }}, .maker_code = {:#06x}u, .remaster_version = {:#06x}u }};",
+            identity.maker_code, identity.remaster_version
+        );
+        "&identity"
+    } else {
+        "NULL"
+    };
     let _ = write!(
         s,
-        "extern const rl_3ds_dsp rl_3ds_uploads[];\nstatic const rl_3ds_program prog = {{ {}, {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, rl_3ds_uploads, {font_ref} }};\n\
+        "extern const rl_3ds_dsp rl_3ds_uploads[];\nstatic const rl_3ds_program prog = {{ {}, {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, rl_3ds_uploads, {font_ref}, {identity_ref} }};\n\
          extern int relift_info_main(void);\n\
          int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_3ds_main(&prog, argc, argv));\n}}\n",
         c_string(title),

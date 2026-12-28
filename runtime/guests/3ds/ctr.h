@@ -364,6 +364,7 @@ typedef struct ctr_process {
     const ctr_service *const *services;
     uint32_t service_count;
     ctr_srv_notifications notifications;
+    const rl_3ds_identity *identity;
     const char *const *allowed;
     uint32_t allowed_count;
     uint32_t y2r_coefficients[4];

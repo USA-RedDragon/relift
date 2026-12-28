@@ -35,6 +35,7 @@ ipc	partial	cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011	trimming round t
 ipc	partial	cam:u:0x0039 cam:u:0x003A	paired initialization and finalization of software-only configuration; hardware and unpaired lifecycle behavior are not modeled
 ipc	partial	fs:USER:File:0x0802	ordinary reads and bounded reads within subfile ranges work; reads beyond the declared subfile range stop by name
 ipc	partial	fs:USER:File:0x080C	ordinary file handles can be cloned; cloning a subfile remains a named stop because the reference flattens the view while 3dbrew describes a clone
+ipc	partial	fs:USER:0x082E	returns exact NCCH product metadata for the foreground process; missing metadata, zero product or maker codes, and other process IDs stop by name
 ipc	partial	cam:u:0x0012	centers nonnegative dimensions; negative dimensions stop because 3dbrew documents signed fields and Azahar reads unsigned fields
 ipc	partial	APT:U:0x0002	fresh foreground initialization returns event handles; reinitialization after Finalize stops because event reuse and pending-signal semantics are not settled
 ipc	partial	srv::0x000C srv::0x000D	queue delivery through the notification semaphore works; publishing after receives that skipped semaphore waits stops if the semaphore is saturated while the queue has space

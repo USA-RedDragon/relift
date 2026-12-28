@@ -1596,6 +1596,24 @@ static int fs_is_sdmc_detected(ctr_call *k) { return word(k, 1); }
 static int fs_is_sdmc_writable(ctr_call *k) { return word(k, 1); }
 static int fs_card_slot_is_inserted(ctr_call *k) { return word(k, 0); }
 
+static int fs_product_info(ctr_call *k)
+{
+    if (k->cmd[0] != 0x082E0040u)
+        return ctr_unsupported(k, "expected a process ID");
+    if (k->cmd[1] != ctr_p.pid)
+        return ctr_unsupported(k, "product metadata for another process");
+    const rl_3ds_identity *id = ctr_p.identity;
+    static const uint8_t empty[16];
+    if (!id || !id->maker_code || memcmp(id->product_code, empty, sizeof empty) == 0)
+        return ctr_unsupported(k, "NCCH product metadata is unavailable");
+    for (unsigned i = 0; i < 4; i++) {
+        const uint8_t *p = id->product_code + 4u * i;
+        k->cmd[2 + i] = p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    }
+    k->cmd[6] = id->maker_code | (uint32_t)id->remaster_version << 16;
+    return ctr_reply(k, CTR_OK, 6);
+}
+
 static int fs_create_ext_save_data(ctr_call *k)
 {
     uint32_t lo = k->cmd[2], hi = k->cmd[3];
@@ -1643,7 +1661,7 @@ static int fs_set_priority(ctr_call *k)
 
 static int fs_get_priority(ctr_call *k) { return word(k, F.priority); }
 
-/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0821 fs:USER:0x0849 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
+/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0821 fs:USER:0x082E fs:USER:0x0849 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
 static const ctr_cmd fs_cmds[] = {
     { 0x0801, "Initialize", ok },
     { 0x0802, "OpenFile", fs_open_file },
@@ -1665,7 +1683,7 @@ static const ctr_cmd fs_cmds[] = {
     { 0x0817, "IsSdmcDetected", fs_is_sdmc_detected },
     { 0x0818, "IsSdmcWritable", fs_is_sdmc_writable },
     { 0x0821, "CardSlotIsInserted", fs_card_slot_is_inserted },
-    { 0x082E, "GetProductInfo", NULL },
+    { 0x082E, "GetProductInfo", fs_product_info },
     { 0x082F, "GetProgramLaunchInfo", NULL },
     { 0x0849, "GetArchiveResource", fs_archive_resource },
     { 0x0851, "CreateExtSaveData", fs_create_ext_save_data },

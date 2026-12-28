@@ -23,6 +23,7 @@
 #if !defined(_WIN32)
 #include <sys/stat.h>
 #include <unistd.h>
+#include "stop_report.h"
 #endif
 
 #define TEXT 0x00100000u
@@ -50,6 +51,7 @@ static uint64_t entry_apt_finalize(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_process_resources(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_fs_open_views(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_fs_product_missing(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
@@ -59,6 +61,7 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 16, 4, RL_FN_MAY_UNWIND, entry_cam_trim },
     { TEXT + 24, 4, RL_FN_MAY_UNWIND, entry_process_resources },
     { TEXT + 28, 4, RL_FN_MAY_UNWIND, entry_fs_open_views },
+    { TEXT + 32, 4, RL_FN_MAY_UNWIND, entry_fs_product_missing },
 };
 
 static bool boot(void)
@@ -626,6 +629,35 @@ static void run_process_teardown(unsigned software_stop)
 
 TEST(process_exit_releases_session_and_handle_references) { run_process_teardown(0); }
 TEST(process_exit_releases_session_and_handle_references_at_a_named_stop) { run_process_teardown(1); }
+
+static uint64_t entry_fs_product_missing(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t fs = service(c, "fs:USER");
+    if (!fs)
+        return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+    c->r[1] = CTR_CUR_PROCESS;
+    if (svc(c, 0x35) != RL_OK || c->r[0] != CTR_OK)
+        return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+    const uint32_t cmd[] = { 0x082E0040u, c->r[1] };
+    int status = send_request(c, fs, cmd, 2);
+    return status == RL_OK ? (uint64_t)svc(c, 0x03) : (uint64_t)status;
+}
+
+#if !defined(_WIN32)
+static void run_fs_product_missing(void)
+{
+    uint32_t code = UINT32_MAX;
+    if (!boot() || ctr_run_main(TEXT + 32, 0x30, &code) != 0)
+        _Exit(98);
+    _Exit((int)code);
+}
+
+TEST(fs_product_identity_names_missing_metadata)
+{
+    check_stop_report(run_fs_product_missing, "3ds", "NCCH product metadata is unavailable");
+}
+#endif
 
 TEST(fs_card_slot_is_empty_in_the_launch_profile)
 {

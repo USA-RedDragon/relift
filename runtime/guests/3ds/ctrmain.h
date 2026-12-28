@@ -44,6 +44,12 @@ typedef struct rl_3ds_dsp {
     uint8_t invalid;
 } rl_3ds_dsp;
 
+typedef struct rl_3ds_identity {
+    uint64_t program_id;
+    uint8_t product_code[16];
+    uint16_t maker_code, remaster_version;
+} rl_3ds_identity;
+
 /** @brief What program.c gives rl_3ds_main. */
 typedef struct rl_3ds_program {
     /** @brief The title, for reports. */
@@ -68,6 +74,7 @@ typedef struct rl_3ds_program {
     const rl_3ds_dsp *uploads;
     /** @brief The user's shared font, or NULL for relift's own. */
     const rl_3ds_font *font;
+    const rl_3ds_identity *identity;
 } rl_3ds_program;
 
 /**

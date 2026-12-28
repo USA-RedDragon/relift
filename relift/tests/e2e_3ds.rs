@@ -114,6 +114,111 @@ impl Arm {
 
 const DATA: u32 = 0x0010_1000;
 
+const PRODUCT_CODE: &[u8; 16] = b"CTR-P-TEST\0tail!";
+const PRODUCT_ID: u64 = 0x0004_0000_10ab_cd00;
+const PRODUCT_DATA: u32 = 0x0010_2000;
+
+fn product_info_cxi() -> Vec<u8> {
+    use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch};
+    let mut a = Arm::default();
+    a.mov32(0, PRODUCT_DATA + 8);
+    a.mov32(1, 6);
+    a.0.push(0xEF00_003D);
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, PRODUCT_DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"fs:U"),
+            u32::from_le_bytes(*b"SER\0"),
+            7,
+            0,
+        ],
+    );
+    a.0.push(0xE597_600C);
+    a.mov32(1, 0xFFFF_8001);
+    a.0.push(0xEF00_0035);
+    a.mov32(0, 0x082e_0040);
+    a.0.extend([0xE587_0000, 0xE587_1004, 0xE1A0_0006, 0xEF00_0032]);
+    a.0.push(0xE1A0_0007);
+    a.mov32(1, 28);
+    a.0.extend([0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
+    let mut code: Vec<u8> = a.0.into_iter().flat_map(u32::to_le_bytes).collect();
+    let text_len = u32::try_from(code.len()).expect("short fixture code");
+    code.resize(0x2000, 0);
+    let data = b"srv:\0\0\0\0ready\n";
+    code.extend_from_slice(data);
+    let mut image = ncch(&NcchSpec {
+        exheader: Some(ExHeaderSpec {
+            program_id: PRODUCT_ID,
+            text: (0x0010_0000, text_len),
+            rodata: (0x0010_1000, 4),
+            data: (PRODUCT_DATA, data.len() as u32),
+            ..Default::default()
+        }),
+        code,
+        ..Default::default()
+    });
+    image[0x110..0x112].copy_from_slice(b"ZX");
+    image[0x118..0x120].copy_from_slice(&PRODUCT_ID.to_le_bytes());
+    image[0x150..0x160].copy_from_slice(PRODUCT_CODE);
+    image
+}
+
+#[test]
+fn fs_product_identity_survives_cxi_import_and_guest_dispatch() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-3ds-product-info");
+    let project = root.join("metadata");
+    std::fs::create_dir_all(&project).expect("project directory");
+    let image = root.join("metadata.cxi");
+    relift_cache::write_if_changed(&image, &product_info_cxi()).expect("authored CXI");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let imported = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("image path"),
+        ],
+    );
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    let built = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "4", "build"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let host = cache.join("projects/metadata/build/host");
+    let out = relift_proc::command(host.join(format!("metadata{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .env("RELIFT_REPORT_DIR", root.join("reports"))
+        .output()
+        .expect("the imported CXI runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.stdout.starts_with(b"ready\n"), "{err}");
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let mut expected = b"ready\n".to_vec();
+    expected.extend(0x082e_0180u32.to_le_bytes());
+    expected.extend(0u32.to_le_bytes());
+    expected.extend_from_slice(PRODUCT_CODE);
+    expected.extend_from_slice(b"ZX\x03\0");
+    assert_eq!(out.stdout, expected, "{err}");
+    let source = std::fs::read_to_string(host.join("c/program.c")).expect("generated program.c");
+    assert!(source.contains(".program_id = UINT64_C(0x0004000010abcd00)"));
+}
+
 fn thread_info_program() -> Vec<u8> {
     let mut a = Arm::default();
     a.mov32(6, 0);
