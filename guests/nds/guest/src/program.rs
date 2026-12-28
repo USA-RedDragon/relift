@@ -1328,7 +1328,10 @@ mod tests {
             android.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
             "{android}"
         );
-        assert!(android.contains("args, 0u, save, NULL, NULL }"), "{android}");
+        assert!(
+            android.contains("args, 0u, save, NULL, NULL }"),
+            "{android}"
+        );
         assert!(!android.contains("rl_android_flush"), "{android}");
         assert!(
             android.contains("return rl_finish_main(status);"),
