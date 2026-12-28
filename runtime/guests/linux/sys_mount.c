@@ -40,6 +40,8 @@ enum {
     UMOUNT_NOFOLLOW = 8,
     SWAP_FLAGS = 0x7ffff,
     FSMOUNT_CLOEXEC = 1,
+    FSMOUNT_ATTR_FLAGS = LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC,
+    MOVE_MOUNT_F_EMPTY_PATH = 4,
     MOVE_MOUNT_FLAGS = 0x377,
     AT_NOFOLLOW = 0x100,
     AT_NO_AUTOMOUNT = 0x800,
@@ -253,17 +255,26 @@ typedef struct fs_context {
     uint32_t lock;
     uint32_t mode;
     bool ready;
+    bool taken;
 } fs_context;
 
-static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
+typedef struct detached_mount {
+    uint32_t lock;
+    uint32_t mode;
+    uint32_t flags;
+    bool attached;
+} detached_mount;
 
-static void context_lock(fs_context *ctx)
+static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
+static void detached_destroy(void *mount) { hio_shared_free(mount, sizeof(detached_mount)); }
+
+static void object_lock(uint32_t *lock)
 {
-    while (__atomic_exchange_n(&ctx->lock, 1, __ATOMIC_ACQUIRE))
+    while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE))
         hio_yield();
 }
 
-static void context_unlock(fs_context *ctx) { __atomic_store_n(&ctx->lock, 0, __ATOMIC_RELEASE); }
+static void object_unlock(uint32_t *lock) { __atomic_store_n(lock, 0, __ATOMIC_RELEASE); }
 
 /** @brief Creates a guest tmpfs recipe; no host file-system context is opened. */
 static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -319,7 +330,7 @@ static int64_t context_config(fs_context *ctx, uint32_t cmd, uint64_t key, uint6
     } else if (cmd != FSCONFIG_CMD_CREATE && cmd != FSCONFIG_CMD_CREATE_EXCL) {
         return -L_ENOTSUP;
     }
-    context_lock(ctx);
+    object_lock(&ctx->lock);
     int64_t rc = 0;
     if (ctx->ready)
         rc = -L_EBUSY;
@@ -327,7 +338,7 @@ static int64_t context_config(fs_context *ctx, uint32_t cmd, uint64_t key, uint6
         ctx->mode = mode;
     else
         ctx->ready = true;
-    context_unlock(ctx);
+    object_unlock(&ctx->lock);
     return rc;
 }
 
@@ -378,7 +389,7 @@ static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc < 0 ? rc : context_config(object, cmd, key, value);
 }
 
-/** @brief fsmount(2): the flags, the privilege, the attributes, then the context. */
+/** @brief Takes a sealed tmpfs context and returns an unattached guest mount. Its empty filesystem is materialized when first attached. */
 static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -386,8 +397,33 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[1], attr = (uint32_t)a[2];
     if (flags & ~(uint32_t)FSMOUNT_CLOEXEC)
         return -L_EINVAL;
-    (void)attr;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    if (attr & ~(uint32_t)FSMOUNT_ATTR_FLAGS)
+        return -L_EINVAL;
+    void *object = NULL;
+    int64_t rc = lx_fd_get_object((int32_t)a[0], LX_FD_FS_CONTEXT, &object);
+    if (rc < 0)
+        return rc;
+    fs_context *ctx = object;
+    object_lock(&ctx->lock);
+    if (!ctx->ready || ctx->taken) {
+        rc = ctx->taken ? -L_EBUSY : -L_EINVAL;
+        object_unlock(&ctx->lock);
+        return rc;
+    }
+    detached_mount *mount = hio_shared_alloc(sizeof *mount);
+    if (!mount) {
+        object_unlock(&ctx->lock);
+        return -L_ENOMEM;
+    }
+    mount->mode = ctx->mode;
+    mount->flags = attr;
+    rc = lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, (flags & FSMOUNT_CLOEXEC) != 0);
+    if (rc >= 0)
+        ctx->taken = true;
+    object_unlock(&ctx->lock);
+    return rc;
 }
 
 static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory)
@@ -426,7 +462,44 @@ static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char 
     return rc;
 }
 
-/** @brief Moves an attached mount between ordinary guest paths without consulting the host mount API. */
+/** @brief Attaches an empty tmpfs once, and leaves it detached if resolving or mounting the target fails. */
+static int64_t attach_detached(const uint64_t a[6])
+{
+    char source[PATH_CAP];
+    int64_t rc = lx_cstr(a[1], source, sizeof source);
+    if (rc < 0)
+        return rc;
+    if (source[0])
+        return refused();
+    void *object = NULL;
+    rc = lx_fd_get_object((int32_t)a[0], LX_FD_DETACHED_MOUNT, &object);
+    if (rc < 0)
+        return rc;
+    if ((rc = lx_mnt_activate()) < 0)
+        return rc;
+    char target[PATH_CAP];
+    bool directory = false;
+    rc = named_mount_path((int32_t)a[2], a[3], false, target, &directory);
+    if (rc < 0)
+        return rc;
+    if (!directory)
+        return -L_ENOTDIR;
+    detached_mount *mount = object;
+    object_lock(&mount->lock);
+    if (mount->attached) {
+        object_unlock(&mount->lock);
+        return -L_EINVAL;
+    }
+    char options[32];
+    snprintf(options, sizeof options, "mode=%04o", mount->mode);
+    rc = lx_mnt_new("tmpfs", "none", target, mount->flags, options);
+    if (!rc)
+        mount->attached = true;
+    object_unlock(&mount->lock);
+    return rc;
+}
+
+/** @brief Moves an attached mount by path or attaches a detached tmpfs by descriptor. */
 static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -436,6 +509,8 @@ static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[4];
     if (flags & ~(uint32_t)MOVE_MOUNT_FLAGS)
         return -L_EINVAL;
+    if (flags == MOVE_MOUNT_F_EMPTY_PATH)
+        return attach_detached(a);
     if (flags)
         return refused();
     int32_t fromfd = (int32_t)a[0], tofd = (int32_t)a[2];

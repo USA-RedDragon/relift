@@ -1570,7 +1570,7 @@ static int privileged_child(t_scoped_dir *d)
     if (context >= 0)
         S1(c, NR_close, context);
     bad += failed(sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM, "sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM", __LINE__);
-    bad += failed(sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM, "sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM", __LINE__);
+    bad += failed(sys(c, NR_fsmount, 9999, 0, 0, 0, 0) != -L_EBADF, "fsmount accepted an unopened context", __LINE__);
     bad += failed(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 4) != -L_EPERM, "move_mount with F_EMPTY_PATH is not supported", __LINE__);
     uint64_t attr[4] = { 1, 0, 0, 0 };
     memcpy(at(M + 0x200), attr, 32);
@@ -2352,6 +2352,50 @@ static int guest_mount_child(t_scoped_dir *d)
     EXPECT(strcmp(before, after) == 0);
 #undef EXPECT
     return bad;
+}
+
+TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    CHECK_EQ(lx_mnt_activate(), 0);
+    const uint64_t fs = str(M, "tmpfs"), key = str(M + 0x40, "mode"), value = str(M + 0x80, "0700");
+    const uint64_t dst = str(M + 0xc0, "target"), miss = str(M + 0x100, "missing"), empty = str(M + 0x140, "");
+    CHECK_EQ(S4(c, NR_mkdirat, (uint64_t)-100, dst, 0755, 0), 0);
+    char before[16384], after[16384];
+    int64_t n = guest_slurp(c, "/proc/self/mountinfo", before, sizeof before);
+    CHECK(n > 0 && (size_t)n < sizeof before - 1);
+    int64_t ctx = S2(c, NR_fsopen, fs, 1);
+    CHECK(ctx >= 0);
+    CHECK_EQ(S4(c, NR_fsmount, ctx, 1, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 1, key, value, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 6, 0, 0, 0), 0);
+    int64_t fsfd = S4(c, NR_fsmount, ctx, 1, 0, 0);
+    CHECK(fsfd >= 0);
+    CHECK_EQ(S2(c, NR_fcntl, fsfd, L_F_GETFD), L_FD_CLOEXEC);
+    CHECK_EQ(S4(c, NR_fsmount, ctx, 1, 0, 0), -L_EBUSY);
+    CHECK_EQ(S1(c, NR_close, ctx), 0);
+    CHECK_EQ(guest_slurp(c, "/proc/self/mountinfo", after, sizeof after), n);
+    CHECK(memcmp(before, after, (size_t)n) == 0);
+    CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, miss, 4), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, dst, 4), 0);
+    CHECK_EQ(S1(c, NR_close, fsfd), 0);
+    CHECK_EQ(S4(c, NR_newfstatat, (uint64_t)-100, dst, M + 0x200, 0), 0);
+    l_stat st;
+    memcpy(&st, at(M + 0x200), sizeof st);
+    CHECK_EQ(st.st_mode & 07777, 0700);
+    int64_t fd = gopen(c, "target/file", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, str(M + 0x400, "abc"), 3, 0), 3);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    char bytes[8];
+    CHECK_EQ(guest_slurp(c, "target/file", bytes, sizeof bytes), 3);
+    CHECK(memcmp(bytes, "abc", 3) == 0);
+    CHECK_EQ(S2(c, NR_umount2, dst, 0), 0);
+    CHECK_EQ(gopen(c, "target/file", L_O_RDONLY), -L_ENOENT);
 }
 
 TEST(a_guests_mounts_live_in_relifts_view_and_never_reach_the_host)
