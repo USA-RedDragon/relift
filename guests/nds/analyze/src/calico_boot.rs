@@ -78,6 +78,15 @@ fn arm9(entry: u32, base: u32, image: &[u8]) -> Option<Arm9<'_>> {
     }
     let off = src.checked_sub(base)? as usize;
     let crt0 = image.get(off..off.checked_add(size as usize)?)?;
+    let report = early_report(entry, boot, false);
+    let reset = report.functions.get(&at_copy(entry, 0))?;
+    if ![0x94, 0xa4, 0xb4, 0xcc, 0xe8].into_iter().all(|off| {
+        entry
+            .checked_add(off)
+            .is_some_and(|addr| reset.instructions.contains_key(&at_copy(addr, 0)))
+    }) {
+        return None;
+    }
     Some(Arm9 {
         boot,
         crt0,
@@ -123,10 +132,7 @@ fn at_copy(addr: u32, copy: u16) -> Loc {
     }
 }
 
-pub(super) fn arm9_early(u: &Unit) -> Option<UnitReport> {
-    let entry = u.roots.first()?.addr;
-    let b = arm9(entry, u.base, &u.bytes)?;
-    let start = Instant::now();
+fn early_report(entry: u32, boot: &[u8], sync_root: bool) -> Report {
     let sync = ARM9_LOW_IRQ_MIRROR - ARM9_LOW_IRQ;
     let early = Nds {
         cpu: Cpu::Arm9,
@@ -137,18 +143,29 @@ pub(super) fn arm9_early(u: &Unit) -> Option<UnitReport> {
         reset: None,
         dynamic_mode: false,
     };
-    let report = discover(
+    let mut roots = vec![at_copy(entry, 0)];
+    if sync_root {
+        roots.push(at_copy(sync, 1));
+    }
+    discover(
         &early,
         &Config {
             options: Options::default(),
-            roots: vec![at_copy(entry, 0), at_copy(sync, 1)],
+            roots,
             loads: vec![
-                copy(entry, entry, entry, b.boot),
-                copy(entry + 0x94, entry + 0xf8, sync, &b.boot[0xf8..0x16c]),
+                copy(entry, entry, entry, boot),
+                copy(entry + 0x94, entry + 0xf8, sync, &boot[0xf8..0x16c]),
             ],
             ..Config::default()
         },
-    );
+    )
+}
+
+pub(super) fn arm9_early(u: &Unit) -> Option<UnitReport> {
+    let entry = u.roots.first()?.addr;
+    let b = arm9(entry, u.base, &u.bytes)?;
+    let start = Instant::now();
+    let report = early_report(entry, b.boot, true);
     Some(UnitReport {
         id: u.id,
         sha256: None,
@@ -159,4 +176,80 @@ pub(super) fn arm9_early(u: &Unit) -> Option<UnitReport> {
         report,
         resumes: BTreeMap::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(image: &mut [u8], offset: usize, words: &[u32]) {
+        for (slot, word) in image[offset..].chunks_exact_mut(4).zip(words) {
+            slot.copy_from_slice(&word.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn startup_copy_windows_must_be_reachable_from_reset() {
+        let entry = 0x0201_2000;
+        let trampoline = 0x0200_1000;
+        let mut image: Vec<_> = (0..0x78)
+            .flat_map(|_| 0xE1A0_0000u32.to_le_bytes())
+            .collect();
+        put(&mut image, 0, &[0xea00_0009, 0x3944_4f4d, 0x0028_0001]);
+        put(
+            &mut image,
+            0x94,
+            &[
+                0xe28f_005c,
+                0xe59f_10e4,
+                0xe3a0_2074,
+                0xe490_3004,
+                0xe481_3004,
+                0xe252_2004,
+                0x1aff_fffb,
+            ],
+        );
+        put(
+            &mut image,
+            0xb4,
+            &[
+                0xe59f_00c8,
+                0xe59f_50cc,
+                0xe12f_ff30,
+                0xe28f_c024,
+                0xe89c_0007,
+                0xe8b0_5ae8,
+                0xe8a1_5ae8,
+                0xe151_0002,
+                0x1aff_fffb,
+            ],
+        );
+        put(
+            &mut image,
+            0xe4,
+            &[
+                0xe59f_e0a4,
+                0xe59f_f0a4,
+                entry + 0x198,
+                trampoline,
+                trampoline + 0x20,
+                0xe12f_ff1e,
+            ],
+        );
+        put(
+            &mut image,
+            0x180,
+            &[
+                0xe12f_ff1e,
+                ARM9_LOW_IRQ_MIRROR - ARM9_LOW_IRQ,
+                0,
+                0,
+                trampoline,
+                trampoline,
+            ],
+        );
+        assert!(arm9(entry, entry, &image).is_some());
+        put(&mut image, 0x2c, &[0xea00_0053]);
+        assert!(arm9(entry, entry, &image).is_none());
+    }
 }
