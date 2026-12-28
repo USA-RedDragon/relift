@@ -165,6 +165,26 @@ static long run(void)
     if (call4(N_READ, fd, (long)buf, 1, 0) || call4(N_READ, out, (long)buf, 3, 0) != 3 || buf[0] ||
         buf[1] != 'r' || buf[2] != 'e' || call4(N_CLOSE, out, 0, 0, 0))
         return 28;
+#if defined(__powerpc__)
+    const long sendfile64 = 226;
+#else
+    const long sendfile64 = 40;
+#endif
+    static const char sent[] = "sent";
+    out = call4(N_OPENAT, -100, (long)sent, 0102, 0600);
+    if (out < 0)
+        return 29;
+    from = -1;
+    if (call4(sendfile64, out, fd, (long)&from, 1) != -22 || from != -1)
+        return 30;
+    from = 1;
+    if (call4(sendfile64, out, fd, (long)&from, 1) != 1 || from != 2)
+        return 31;
+    if (call4(N_CLOSE, out, 0, 0, 0) || call4(N_READ, fd, (long)buf, 1, 0))
+        return 32;
+    out = call4(N_OPENAT, -100, (long)sent, 0, 0);
+    if (out < 0 || call4(N_READ, out, (long)buf, 2, 0) != 1 || buf[0] != 'e' || call4(N_CLOSE, out, 0, 0, 0))
+        return 33;
     return call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
 }
 

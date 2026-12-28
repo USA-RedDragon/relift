@@ -129,6 +129,7 @@ enum {
     PPC_futex = 221,
     PPC_sched_setaffinity = 222,
     PPC_sched_getaffinity = 223,
+    PPC_sendfile64 = 226,
     PPC_set_tid_address = 232,
     PPC_exit_group = 234,
     PPC_epoll_create = 236,
