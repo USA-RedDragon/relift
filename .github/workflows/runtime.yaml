@@ -89,4 +89,6 @@ jobs:
           for zone in America/Chicago Asia/Tokyo Europe/London; do
             test -r "/usr/share/zoneinfo/$zone" || { echo "missing $zone zoneinfo" >&2; exit 1; }
           done
+          RELIFT_PS1_TESTS=$(bash scripts/ci/runtime-ps1-references.sh)
+          export RELIFT_PS1_TESTS
           scripts/ci/runtime-tests.sh ${{ matrix.part }}

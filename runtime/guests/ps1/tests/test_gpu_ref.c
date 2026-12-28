@@ -9,13 +9,14 @@
  * only over its 320x240 display: outside it the image holds VRAM contents
  * its program never drew). ps1-tests does
  * not say how the images were made; they stand as the project's reference
- * output. Without the checkout the tests pass without checking.
+ * output. Without the checkout CI fails and local runs report the missing reference.
  */
 #include "runner.h"
 
 #include "ps1.h"
 #include "png.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,7 +60,7 @@ static void clear_color(rl_ps1 *m, uint32_t c)
 
 /**
  * @brief Compares VRAM with the image; returns the number of differing
- * pixels (printing the first few), or -1 when the checkout is not there.
+ * pixels (printing the first few). Reports absent references to the runner.
  */
 static long compare_in(rl_ps1 *m, const char *name, uint32_t rw, uint32_t rh);
 
@@ -69,13 +70,19 @@ static long compare(rl_ps1 *m, const char *name) { return compare_in(m, name, 10
 static long compare_in(rl_ps1 *m, const char *name, uint32_t rw, uint32_t rh)
 {
     const char *root = getenv("RELIFT_PS1_TESTS");
-    if (!root || !*root)
-        return -1;
     char path[1024];
-    snprintf(path, sizeof path, "%s/gpu/%s/vram.png", root, name);
-    FILE *f = fopen(path, "rb");
-    if (!f)
-        return -1;
+    bool configured = root && *root;
+    int size = snprintf(path, sizeof path, "%s/gpu/%s/vram.png", configured ? root : "$RELIFT_PS1_TESTS", name);
+    if (!T_CHECK_SETUP(size > 0 && (size_t)size < sizeof path))
+        return 0;
+    FILE *f = configured ? fopen(path, "rb") : NULL;
+    if (!f) {
+        if (!configured || errno == ENOENT || errno == ENOTDIR)
+            (void)T_CI_PREREQUISITE(path, false);
+        else
+            t_fail(__FILE__, __LINE__, path, 0, 0, 0);
+        return 0;
+    }
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
     fseek(f, 0, SEEK_SET);
@@ -138,7 +145,8 @@ TEST(gpu_reference_triangle)
     gp0(m, 0xE1000600u);
     triangle(m, 160, 360, 240);
     long bad = compare(m, "triangle");
-    CHECK(bad <= 0);
+    if (!t_stopped())
+        CHECK_EQ(bad, 0);
     rl_ps1_destroy(m);
 }
 
@@ -171,7 +179,8 @@ TEST(gpu_reference_quad)
             quad(m, rgb(k * (x & 1), k * ((x >> 1) & 1), k * ((x >> 2) & 1)), s);
         }
     long bad = compare(m, "quad");
-    CHECK(bad <= 0);
+    if (!t_stopped())
+        CHECK_EQ(bad, 0);
     rl_ps1_destroy(m);
 }
 
@@ -192,6 +201,7 @@ TEST(gpu_reference_transparency)
         }
     }
     long bad = compare_in(m, "transparency", 320, 240);
-    CHECK(bad <= 0);
+    if (!t_stopped())
+        CHECK_EQ(bad, 0);
     rl_ps1_destroy(m);
 }
