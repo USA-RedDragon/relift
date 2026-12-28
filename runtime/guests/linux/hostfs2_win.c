@@ -348,7 +348,7 @@ int64_t hio_pidfd_open(int32_t pid)
     return rc < 0 ? rc : fds[0];
 }
 
-void *hio_shared_alloc(size_t n) { return calloc(1, n); }
+void *hio_shared_alloc(size_t n, int *fd) { return *fd < 0 ? calloc(1, n) : NULL; }
 
 void hio_shared_free(void *p, size_t n)
 {

@@ -88,8 +88,8 @@ int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v);
  */
 int64_t hio_pidfd_open(int32_t pid);
 
-/** @brief Zeroed memory of n bytes that a forked child shares with its parent (anonymous MAP_SHARED; plain memory on Windows, which does not fork), or NULL. */
-void *hio_shared_alloc(size_t n);
+/** @brief Maps n shared bytes using an inherited backing descriptor, or creates one if *fd is -1. The caller owns the descriptor on success. */
+void *hio_shared_alloc(size_t n, int *fd);
 /** @brief Frees this process's view of n bytes from hio_shared_alloc; NULL is allowed. */
 void hio_shared_free(void *p, size_t n);
 

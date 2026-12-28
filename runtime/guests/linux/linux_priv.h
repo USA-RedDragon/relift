@@ -27,6 +27,7 @@ typedef struct lx_fd_object {
     struct lx_fd_object *next, **prev;
     void *data;
     void (*destroy)(void *data);
+    int backing;
     unsigned type;
     unsigned refs;
 } lx_fd_object;
@@ -251,8 +252,8 @@ int64_t lx_host_path(const char *path, char *out, size_t cap);
 int64_t lx_host_path_at(const char *path, char *out, size_t cap, bool follow);
 /** @brief The host directory descriptor a *at call's dirfd stands for (HIO_CWD for AT_FDCWD or an absolute path): 0 or -EBADF. */
 int lx_dir_arg(int64_t dirfd, const char *path, int *host);
-/** @brief Fills keep with the guest descriptors an execve passes on (open, not close-on-exec, host backed): pairs of guest number and host descriptor; returns the count. */
-int lx_fs_exec_fds(int (*keep)[2], int cap);
+/** @brief Records the descriptor map and private mount backings inherited by the new image. */
+int lx_fs_exec_fds(int (*keep)[2], char *state, size_t cap);
 /** @brief Ends the calling thread: clears its tid word, wakes its waiters, leaves the list. */
 void lx_thread_end(lx_thread *t);
 /** @brief Waits until the other threads have ended. */
@@ -413,7 +414,8 @@ int64_t lx_fd_install(int host, bool cloexec);
 /** @brief Installs a host descriptor and its record layout with lx_big held. */
 int64_t lx_fd_install_records_locked(int64_t host, bool cloexec, uint8_t records);
 /** @brief Installs an owned guest object; destroy is called on failure or last close. */
-int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec);
+int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec, int backing, int min);
+bool lx_mount_restore(int fd, unsigned type, int backing);
 /** @brief Gets a typed object pinned by the current syscall's I/O scope. */
 int64_t lx_fd_get_object(int fd, unsigned type, void **data);
 /** @brief Whether an open or in-flight file refers to the mount; requires lx_big. */
@@ -441,7 +443,7 @@ int lx_host_fd(int fd);
 int64_t lx_fill_from_file(int host, uint64_t addr, uint64_t len, uint64_t off);
 
 /** @brief Sets up the descriptors: guest 0, 1 and 2 are the host's. */
-void lx_fs_init(void);
+bool lx_fs_init(void);
 /** @brief Closes what the process has open. */
 void lx_fs_shutdown(void);
 

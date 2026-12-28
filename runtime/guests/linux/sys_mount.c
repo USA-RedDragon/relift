@@ -258,7 +258,7 @@ typedef struct fs_context {
     uint32_t lock;
     uint32_t mode;
     uint64_t picked_id;
-    const void *picked_table;
+    uint64_t picked_table;
     int readonly;
     bool ready;
     bool taken;
@@ -270,8 +270,11 @@ typedef struct detached_mount {
     uint32_t mode;
     uint32_t flags;
     uint64_t attached_id;
-    void *clone;
+    bool cloned;
+    uint64_t snapshot[];
 } detached_mount;
+
+static size_t detached_size(void) { return sizeof(detached_mount) + lx_mnt_clone_size(); }
 
 static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
 
@@ -284,14 +287,30 @@ uint64_t lx_detached_id(const void *data)
 void lx_detached_ref(void *data, bool acquire)
 {
     const detached_mount *mount = data;
-    lx_mnt_clone_ref(mount->clone, acquire);
+    if (mount->cloned)
+        lx_mnt_clone_ref(mount->snapshot, acquire);
 }
 
 static void detached_destroy(void *data)
 {
-    detached_mount *mount = data;
-    lx_mnt_drop_clone(mount->clone);
-    hio_shared_free(mount, sizeof *mount);
+    lx_detached_ref(data, false);
+    hio_shared_free(data, detached_size());
+}
+
+bool lx_mount_restore(int fd, unsigned type, int backing)
+{
+    bool context = type == LX_FD_FS_CONTEXT;
+    if (!context && type != LX_FD_DETACHED_MOUNT)
+        return false;
+    void *data = hio_shared_alloc(context ? sizeof(fs_context) : detached_size(), &backing);
+    if (!data)
+        return false;
+    if (fd == LX_MAX_FDS) {
+        detached_destroy(data);
+        hio_close(backing);
+        return true;
+    }
+    return lx_fd_install_object(type, data, context ? context_destroy : detached_destroy, false, backing, fd) == fd;
 }
 
 static void object_lock(uint32_t *lock)
@@ -318,11 +337,12 @@ static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if (strcmp(name, "tmpfs"))
         return -L_ENODEV;
-    fs_context *ctx = hio_shared_alloc(sizeof *ctx);
+    int backing = -1;
+    fs_context *ctx = hio_shared_alloc(sizeof *ctx, &backing);
     if (!ctx)
         return -L_ENOMEM;
     ctx->mode = 01777;
-    return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSOPEN_CLOEXEC) != 0);
+    return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSOPEN_CLOEXEC) != 0, backing, 0);
 }
 
 static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory);
@@ -347,17 +367,18 @@ static int64_t sys_fspick(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc < 0)
         return rc;
     uint64_t id;
-    const void *table;
+    uint64_t table;
     rc = lx_mnt_pick_tmpfs(path, &id, &table);
     if (rc < 0)
         return rc;
-    fs_context *ctx = hio_shared_alloc(sizeof *ctx);
+    int backing = -1;
+    fs_context *ctx = hio_shared_alloc(sizeof *ctx, &backing);
     if (!ctx)
         return -L_ENOMEM;
     ctx->picked_id = id;
     ctx->picked_table = table;
     ctx->readonly = -1;
-    return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSPICK_CLOEXEC) != 0);
+    return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSPICK_CLOEXEC) != 0, backing, 0);
 }
 
 static int64_t context_config(fs_context *ctx, uint32_t cmd, uint64_t key, uint64_t value)
@@ -505,14 +526,15 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         object_unlock(&ctx->lock);
         return rc;
     }
-    detached_mount *mount = hio_shared_alloc(sizeof *mount);
+    int backing = -1;
+    detached_mount *mount = hio_shared_alloc(detached_size(), &backing);
     if (!mount) {
         object_unlock(&ctx->lock);
         return -L_ENOMEM;
     }
     mount->mode = ctx->mode;
     mount->flags = attr;
-    rc = lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, (flags & FSMOUNT_CLOEXEC) != 0);
+    rc = lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, (flags & FSMOUNT_CLOEXEC) != 0, backing, 0);
     if (rc >= 0)
         ctx->taken = true;
     object_unlock(&ctx->lock);
@@ -566,15 +588,19 @@ int64_t lx_open_tree_clone(int32_t dirfd, uint64_t addr, bool follow, bool cloex
     rc = named_mount_path(dirfd, addr, follow, path, NULL);
     if (rc < 0)
         return rc;
-    detached_mount *mount = hio_shared_alloc(sizeof *mount);
+    int backing = -1;
+    detached_mount *mount = hio_shared_alloc(detached_size(), &backing);
     if (!mount)
         return -L_ENOMEM;
-    rc = lx_mnt_clone_tmpfs(path, &mount->clone);
+    rc = lx_mnt_clone_tmpfs(path, mount->snapshot);
     if (rc < 0) {
         detached_destroy(mount);
+        if (backing >= 0)
+            hio_close(backing);
         return rc;
     }
-    return lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, cloexec);
+    mount->cloned = true;
+    return lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, cloexec, backing, 0);
 }
 
 /** @brief Attaches a detached tmpfs once, or leaves it detached if the target fails. */
@@ -607,8 +633,8 @@ static int64_t attach_detached(const uint64_t a[6])
     }
     char options[32];
     snprintf(options, sizeof options, "mode=%04o", mount->mode);
-    rc = mount->clone ? lx_mnt_attach_clone(mount->clone, target, &mount->attached_id)
-                      : lx_mnt_new("tmpfs", "none", target, mount->flags, options, &mount->attached_id);
+    rc = mount->cloned ? lx_mnt_attach_clone(mount->snapshot, target, &mount->attached_id)
+                       : lx_mnt_new("tmpfs", "none", target, mount->flags, options, &mount->attached_id);
     object_unlock(&mount->lock);
     return rc;
 }

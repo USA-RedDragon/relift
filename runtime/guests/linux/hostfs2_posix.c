@@ -47,10 +47,39 @@ static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
 
 static int dirfd_of(int dir) { return dir == HIO_CWD ? AT_FDCWD : dir; }
 
-void *hio_shared_alloc(size_t n)
+void *hio_shared_alloc(size_t n, int *fd)
 {
-    void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? NULL : p;
+    int h = *fd;
+    if (h < 0) {
+        int64_t created = hio_memfd("relift-mount", 0);
+        if (created < 0)
+            return NULL;
+        h = (int)created;
+        if (h < 3) {
+            int moved = fcntl(h, F_DUPFD_CLOEXEC, 3);
+            close(h);
+            if (moved < 0)
+                return NULL;
+            h = moved;
+        }
+        if (ftruncate(h, (off_t)n) < 0) {
+            close(h);
+            return NULL;
+        }
+    } else {
+        struct stat st;
+        if (fstat(h, &st) || !S_ISREG(st.st_mode) || st.st_size != (off_t)n || st.st_nlink ||
+            fcntl(h, F_SETFD, FD_CLOEXEC) < 0)
+            return NULL;
+    }
+    void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, h, 0);
+    if (p == MAP_FAILED) {
+        if (*fd < 0)
+            close(h);
+        return NULL;
+    }
+    *fd = h;
+    return p;
 }
 
 void hio_shared_free(void *p, size_t n)

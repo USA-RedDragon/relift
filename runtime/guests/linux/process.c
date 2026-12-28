@@ -430,15 +430,9 @@ static int64_t exec_self(uint64_t args, uint64_t env)
         else
             free(envp[i]);
     envp[ne] = NULL;
-    int keep[LX_MAX_FDS][2];
-    int n = lx_fs_exec_fds(keep, LX_MAX_FDS);
-    if (n < 0) {
-        free_strings(argv);
-        free_strings(envp);
-        return n;
-    }
+    int keep[LX_MAX_FDS + 2][2];
     lx_mutex_lock(&lx_exec_policy);
-    size_t cap = 256 + (size_t)n * 6 + lx_filter_save(&lx_cur()->px, NULL);
+    size_t cap = 320 + LX_MAX_FDS * 32 + 2 * PATH_CAP + lx_filter_save(&lx_cur()->px, NULL);
     char *state = malloc(cap);
     if (!state) {
         lx_mutex_unlock(&lx_exec_policy);
@@ -455,9 +449,14 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     at += (size_t)lx_itimer_save(state + at, cap - at);
     at += (size_t)snprintf(state + at, cap - at, ";sc=");
     at += lx_filter_save(&lx_cur()->px, state + at);
-    at += (size_t)snprintf(state + at, cap - at, ";fds=");
-    for (int i = 0; i < n && at < cap; i++)
-        at += (size_t)snprintf(state + at, cap - at, i ? ",%d" : "%d", keep[i][0]);
+    int n = lx_fs_exec_fds(keep, state + at, cap - at);
+    if (n < 0) {
+        lx_mutex_unlock(&lx_exec_policy);
+        free(state);
+        free_strings(argv);
+        free_strings(envp);
+        return n;
+    }
     envp[ne++] = state;
     envp[ne] = NULL;
     lx_robust_exit_all();

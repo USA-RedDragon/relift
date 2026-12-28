@@ -1430,6 +1430,83 @@ TEST(move_mount_relocates_an_attached_guest_mount)
 }
 
 #if defined(__linux__)
+TEST(exec_keeps_mount_objects_and_their_aliases)
+{
+    bool resumed = getenv("RELIFT_LINUX_EXEC") != NULL;
+    T_SCOPED_DIR(d);
+    rl_linux_program self = prog;
+    self.exec_path = ".";
+    if (!resumed) {
+        CHECK(t_scoped_dir_make(&d, "relift-fs-XXXXXX"));
+        CHECK_EQ(chdir(d.path), 0);
+    }
+    rl_ctx *c = NULL;
+    CHECK_EQ(lx_start(&self, 1, g_args, &c), 0);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    uint64_t src = str(M + 512, "src"), dir = str(M + 576, "dst"), clone = str(M + 640, "clone");
+    if (resumed) {
+        CHECK_EQ(S2(c, NR_fcntl, 32, L_F_GETFD), 0);
+        CHECK_EQ(S2(c, NR_fcntl, 3, L_F_GETFD), -L_EBADF);
+        CHECK_EQ(S2(c, NR_fcntl, 4, L_F_GETFD), -L_EBADF);
+        CHECK_EQ(S2(c, NR_fcntl, 5, L_F_GETFD), -L_EBADF);
+        CHECK_EQ(S2(c, NR_fcntl, 9, L_F_GETFD), -L_EBADF);
+        CHECK(lx.fds[32].object && lx.fds[32].object == lx.fds[33].object);
+        CHECK(lx.fds[34].object && lx.fds[34].object == lx.fds[35].object);
+        CHECK(lx.fds[8].mount_id != 0);
+        CHECK_EQ(S2(c, NR_umount2, src, 0), -L_EBUSY);
+        CHECK_EQ(sys(c, NR_fsconfig, 32, 6, 0, 0, 0), 0);
+        CHECK_EQ(S1(c, NR_close, 32), 0);
+        CHECK(S2(c, NR_fsmount, 33, 0) >= 0);
+        uint64_t empty = str(M + 64, "");
+        CHECK_EQ(sys(c, NR_move_mount, 34, empty, CWD, dir, 4), 0);
+        CHECK_EQ(sys(c, NR_move_mount, 35, empty, CWD, dir, 4), -L_EINVAL);
+        CHECK_EQ(sys(c, NR_move_mount, 7, empty, CWD, clone, 4), 0);
+        CHECK_EQ(sys(c, NR_fsconfig, 6, 7, 0, 0, 0), 0);
+        CHECK_EQ(gopen(c, "clone/file", L_O_WRONLY), -L_EROFS);
+        CHECK_EQ(S4(c, NR_close_range, 3, 35, 0, 0), 0);
+        lx_mnt_exit();
+        return;
+    }
+    uint64_t fs = str(M, "tmpfs");
+    CHECK_EQ(S2(c, NR_fsopen, fs, 1), 3);
+    CHECK_EQ(S2(c, NR_fsopen, fs, 1), 4);
+    CHECK_EQ(sys(c, NR_fsconfig, 4, 6, 0, 0, 0), 0);
+    CHECK_EQ(S2(c, NR_fsmount, 4, 1), 5);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, src, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, dir, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, clone, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, src, fs, 0, 0), 0);
+    CHECK_EQ(S1(c, NR_close, gopen(c, "src/file", L_O_CREAT | L_O_WRONLY)), 0);
+    CHECK_EQ(S4(c, NR_fspick, CWD, src, 0, 0), 6);
+    CHECK_EQ(sys(c, NR_fsconfig, 6, 0, str(M + 64, "ro"), 0, 0), 0);
+    CHECK_EQ(S4(c, NR_open_tree, CWD, src, 1, 0), 7);
+    CHECK_EQ(gopen(c, "src/file", L_O_RDONLY), 8);
+    CHECK_EQ(S4(c, NR_open_tree, CWD, src, 1 | L_O_CLOEXEC, 0), 9);
+    for (int i = 32; i < 36; i++)
+        CHECK_EQ(S4(c, NR_dup3, i < 34 ? 3 : 5, i, 0, 0), i);
+    int64_t pid = S1(c, NR_clone, L_SIGCHLD);
+    CHECK(pid >= 0);
+    if (!pid) {
+        uint64_t args[] = { str(M, "linux_tests"), 0, str(M + 64, "RELIFT_TEST_ONE=exec_keeps_mount_objects_and_their_aliases"), 0 };
+        if (!lx_put_u64s(M + 256, args, 4))
+            _exit(98);
+        S4(c, NR_execve, str(M + 160, "/proc/self/exe"), M + 256, M + 272, 0);
+        _exit(99);
+    }
+    int status;
+    CHECK_EQ(waitpid((pid_t)pid, &status, 0), pid);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK_EQ(S2(c, NR_fsmount, 3, 0), -L_EBUSY);
+    CHECK_EQ(S4(c, NR_close_range, 3, 35, 0, 0), 0);
+    CHECK_EQ(gopen(c, "src/file", L_O_WRONLY), -L_EROFS);
+    CHECK_EQ(S2(c, NR_umount2, clone, 0), 0);
+    CHECK_EQ(S2(c, NR_umount2, dir, 0), 0);
+    CHECK_EQ(S2(c, NR_umount2, src, 0), 0);
+}
+
 TEST(event_descriptors_do_not_replace_a_live_filesystem_context)
 {
     T_SCOPED_DIR(d);

@@ -79,6 +79,7 @@ typedef struct mnt_clone {
 
 /** @brief The table, in memory shared across fork. */
 typedef struct mnt_table {
+    uint64_t identity;
     uint32_t on;
     uint32_t lock;
     uint32_t procs;
@@ -96,6 +97,7 @@ typedef struct mnt_table {
 
 /** @brief How many mount tables use each tmpfs backing, shared by every process of the program (fork) whatever namespace it is in: a namespace copy shares its file systems, as the kernel's does, so a backing goes only when no table uses it. */
 typedef struct mnt_registry {
+    uint64_t next_table;
     uint32_t lock;
     uint32_t refs[MNT_REG];
 } mnt_registry;
@@ -104,6 +106,7 @@ uint32_t *lx_mnt_on;
 
 static mnt_table *T;
 static mnt_registry *R;
+static int table_fd = -1, registry_fd = -1;
 static char g_cwd[PATH_CAP];
 static bool g_cwd_set;
 static lx_mutex g_cwd_lock = LX_MUTEX_INIT;
@@ -271,14 +274,34 @@ static void sweep(void)
     hio_dir_close(d);
 }
 
-void lx_mnt_init(const char *program)
+void lx_mnt_backings(int *table, int *registry)
+{
+    *table = table_fd;
+    *registry = registry_fd;
+}
+
+bool lx_mnt_init(const char *program, int table, int registry)
 {
     if (T)
-        return;
-    T = hio_shared_alloc(sizeof *T);
+        return table < 0;
+    bool restore = table >= 0;
+    T = hio_shared_alloc(sizeof *T, &table);
     if (!T)
-        return;
-    R = hio_shared_alloc(sizeof *R);
+        return false;
+    R = hio_shared_alloc(sizeof *R, &registry);
+    if (!R) {
+        hio_shared_free(T, sizeof *T);
+        T = NULL;
+        if (table >= 0)
+            hio_close(table);
+        return false;
+    }
+    table_fd = table;
+    registry_fd = registry;
+    lx_mnt_on = &T->on;
+    if (restore)
+        return true;
+    T->identity = ++R->next_table;
     T->procs = 1;
     T->owner = hio_pid();
     T->next_id = LX_MNT_ROOT_ID;
@@ -292,9 +315,9 @@ void lx_mnt_init(const char *program)
     name[n] = 0;
     if (rl_settings_local_user_dir(base, sizeof base, "relift"))
         snprintf(T->tmpbase, sizeof T->tmpbase, "%s/linux-mounts/%s", base, name);
-    lx_mnt_on = &T->on;
     if (T->tmpbase[0])
         sweep();
+    return true;
 }
 
 void lx_mnt_forked(void)
@@ -822,7 +845,7 @@ int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *d
     return 0;
 }
 
-int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table)
+int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, uint64_t *table)
 {
     lock();
     int i = top_at(path);
@@ -833,7 +856,7 @@ int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table)
             result = -L_EPERM;
         } else {
             *id = e->id;
-            *table = T;
+            *table = T->identity;
             result = 0;
         }
     }
@@ -841,9 +864,9 @@ int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table)
     return result;
 }
 
-int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, const void *table, int readonly)
+int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, uint64_t table, int readonly)
 {
-    if (T != table)
+    if (!T || T->identity != table)
         return -L_ESTALE_;
     lock();
     mnt_sb *s = NULL;
@@ -896,11 +919,11 @@ int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear)
     return 0;
 }
 
-int64_t lx_mnt_clone_tmpfs(const char *path, void **out)
+size_t lx_mnt_clone_size(void) { return sizeof(mnt_clone); }
+
+int64_t lx_mnt_clone_tmpfs(const char *path, void *out)
 {
-    mnt_clone *clone = hio_shared_alloc(sizeof *clone);
-    if (!clone)
-        return -L_ENOMEM;
+    mnt_clone *clone = out;
     int64_t rc = -L_EPERM;
     lock();
     int i = top_at(path);
@@ -914,14 +937,11 @@ int64_t lx_mnt_clone_tmpfs(const char *path, void **out)
                 clone->entry = *e;
                 clone->sb = *s;
                 reg_ref(s->reg);
-                *out = clone;
                 rc = 0;
             }
         }
     }
     unlock();
-    if (rc < 0)
-        hio_shared_free(clone, sizeof *clone);
     return rc;
 }
 
@@ -969,14 +989,6 @@ void lx_mnt_clone_ref(const void *data, bool acquire)
         reg_ref(clone->sb.reg);
     else if (reg_drop(clone->sb.reg))
         rm_tree(clone->sb.dir);
-}
-
-void lx_mnt_drop_clone(void *data)
-{
-    if (data) {
-        lx_mnt_clone_ref(data, false);
-        hio_shared_free(data, sizeof(mnt_clone));
-    }
 }
 
 int64_t lx_mnt_move(const char *src, const char *dst)
@@ -1122,9 +1134,35 @@ static void renumber(void)
     }
 }
 
-void *lx_mnt_copy_new(void) { return T ? hio_shared_alloc(sizeof *T) : NULL; }
+typedef struct mnt_copy {
+    mnt_table *table;
+    int fd;
+} mnt_copy;
 
-void lx_mnt_copy_free(void *copy) { hio_shared_free(copy, sizeof *T); }
+void *lx_mnt_copy_new(void)
+{
+    mnt_copy *copy = T ? malloc(sizeof *copy) : NULL;
+    if (!copy)
+        return NULL;
+    copy->fd = -1;
+    copy->table = hio_shared_alloc(sizeof *T, &copy->fd);
+    if (!copy->table) {
+        free(copy);
+        return NULL;
+    }
+    return copy;
+}
+
+void lx_mnt_copy_free(void *data)
+{
+    mnt_copy *copy = data;
+    if (copy) {
+        hio_shared_free(copy->table, sizeof *T);
+        if (copy->fd >= 0)
+            hio_close(copy->fd);
+        free(copy);
+    }
+}
 
 int64_t lx_mnt_unshare(void *copy)
 {
@@ -1137,9 +1175,10 @@ int64_t lx_mnt_unshare(void *copy)
         unlock();
         return 0;
     }
-    mnt_table *n = copy ? copy : lx_mnt_copy_new();
-    if (!n)
+    mnt_copy *next = copy ? copy : lx_mnt_copy_new();
+    if (!next)
         return -L_ENOMEM;
+    mnt_table *n = next->table;
     lock();
     memcpy(n, T, sizeof *n);
     for (int i = 0; i < MNT_MAX; i++)
@@ -1150,6 +1189,14 @@ int64_t lx_mnt_unshare(void *copy)
     n->lock = 0;
     n->procs = 1;
     n->owner = hio_pid();
+    reg_lock();
+    n->identity = ++R->next_table;
+    reg_unlock();
+    if (table_fd >= 0)
+        hio_close(table_fd);
+    hio_shared_free(T, sizeof *T);
+    table_fd = next->fd;
+    free(next);
     T = n;
     lx_mnt_on = &T->on;
     lock();

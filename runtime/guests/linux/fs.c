@@ -58,13 +58,92 @@ static bool passed(const char *list, int fd)
     return false;
 }
 
-void lx_fs_init(void)
+static bool restore_mounts(const char *p, int backing)
+{
+    while (*p && *p != ';') {
+        if (*p++ != ',')
+            return false;
+        char *end;
+        unsigned long fd = strtoul(p, &end, 10);
+        if (end == p || *end != ':' || fd > LX_MAX_FDS)
+            return false;
+        p = end + 1;
+        unsigned long type = strtoul(p, &end, 10);
+        if (end == p || *end != ':')
+            return false;
+        p = end + 1;
+        uint64_t value = strtoull(p, &end, 16);
+        if (end == p)
+            return false;
+        p = end;
+        if (type == 0) {
+            if (fd >= LX_MAX_FDS || lx.fds[fd].host < 0)
+                return false;
+            lx.fds[fd].mount_id = value;
+            continue;
+        }
+        if (type != LX_FD_FS_CONTEXT && type != LX_FD_DETACHED_MOUNT)
+            return false;
+        if (fd == LX_MAX_FDS) {
+            if (type != LX_FD_DETACHED_MOUNT || value != fd || !lx_mount_restore((int)fd, (unsigned)type, backing++))
+                return false;
+            continue;
+        }
+        lx_fd *file = &lx.fds[fd];
+        if (file->host >= 0 || file->object || value > fd)
+            return false;
+        if (value == fd) {
+            if (!lx_mount_restore((int)fd, (unsigned)type, backing++))
+                return false;
+        } else {
+            lx_fd_object *object = lx.fds[value].object;
+            if (!object || object->type != type)
+                return false;
+            file->object = object;
+            object->refs++;
+        }
+    }
+    if (!*p)
+        return true;
+    if (strncmp(p, ";cwd=", 5))
+        return false;
+    p += 5;
+    char cwd[PATH_CAP];
+    size_t n = 0;
+    while (*p) {
+        if (!p[1] || n == sizeof cwd - 1)
+            return false;
+        char byte[] = { p[0], p[1], 0 };
+        char *end;
+        unsigned long value = strtoul(byte, &end, 16);
+        if (*end || !value || value > 255)
+            return false;
+        cwd[n++] = (char)value;
+        p += 2;
+    }
+    cwd[n] = 0;
+    lx_mnt_set_cwd(cwd);
+    return true;
+}
+
+bool lx_fs_init(void)
 {
     root_init();
-    lx_mnt_init(lx.prog ? lx.prog->name : NULL);
     for (int i = 0; i < LX_MAX_FDS; i++)
         lx.fds[i].host = -1;
     const char *exec = getenv("RELIFT_LINUX_EXEC");
+    const char *mounts = exec ? strstr(exec, ";mnt=") : NULL;
+    int base = -1;
+    if (mounts) {
+        char *end;
+        long first = strtol(mounts + 5, &end, 10);
+        if (first < 3 || first > LX_MAX_FDS)
+            return false;
+        base = (int)first;
+        mounts = end;
+    }
+    if (!lx_mnt_init(lx.prog ? lx.prog->name : NULL, base, mounts ? base + 1 : -1))
+        return false;
     const char *list = exec ? strstr(exec, "fds=") : NULL;
     if (list)
         list += 4;
@@ -84,8 +163,11 @@ void lx_fs_init(void)
         if (h >= 0) {
             hio_close((int)v);
             lx.fds[v].host = (int)h;
+        } else if (mounts) {
+            return false;
         }
     }
+    return !mounts || restore_mounts(mounts, base + 2);
 }
 
 static int64_t host_path(const char *guest, char *out, size_t cap, bool follow);
@@ -117,6 +199,8 @@ static void put_object(lx_fd_object *object)
                 object->next->prev = object->prev;
         }
         object->destroy(object->data);
+        if (object->backing >= 0)
+            hio_close(object->backing);
         free(object);
     }
 }
@@ -181,16 +265,18 @@ int64_t lx_fd_install(int host, bool cloexec)
     return r;
 }
 
-int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec)
+int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec, int backing, int min)
 {
     lx_fd_object *object = malloc(sizeof *object);
     if (!object) {
         destroy(data);
+        if (backing >= 0)
+            hio_close(backing);
         return -L_ENOMEM;
     }
-    *object = (lx_fd_object){ .data = data, .destroy = destroy, .type = type, .refs = 1 };
+    *object = (lx_fd_object){ .data = data, .destroy = destroy, .type = type, .refs = 1, .backing = backing };
     lx_mutex_lock(&lx_big);
-    int64_t fd = alloc_fd(-1, 0, cloexec);
+    int64_t fd = alloc_fd(-1, min, cloexec);
     if (fd >= 0) {
         lx.fds[fd].object = object;
         if (type == LX_FD_DETACHED_MOUNT) {
@@ -396,24 +482,83 @@ lx_fd *lx_io_fd(int fd)
     return file;
 }
 
-int lx_fs_exec_fds(int (*keep)[2], int cap)
+static int object_leader(const lx_fd_object *object)
 {
-    int n = 0;
-    lx_mutex_lock(&lx_big);
-    for (int i = 0; i < LX_MAX_FDS && n < cap; i++) {
+    int first = -1;
+    for (int i = 0; i < LX_MAX_FDS; i++) {
+        if (lx.fds[i].object != object)
+            continue;
+        if (!lx.fds[i].cloexec)
+            return i;
+        if (first < 0)
+            first = i;
+    }
+    return first;
+}
+
+static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
+{
+    int n = 0, base = 3;
+    size_t at = (size_t)snprintf(state, cap, ";fds=");
+    for (int i = 0; i < LX_MAX_FDS; i++) {
         if (lx.fds[i].host < 0 || lx.fds[i].cloexec)
             continue;
         lx_fd *file = pin_locked(i);
-        if (!file) {
-            n = -L_ENOMEM;
-            break;
-        }
+        if (!file)
+            return -L_ENOMEM;
+        if (at >= cap)
+            return -L_E2BIG;
+        at += (size_t)snprintf(state + at, cap - at, n ? ",%d" : "%d", i);
         keep[n][0] = i;
-        keep[n][1] = file->host;
-        n++;
+        keep[n++][1] = file->host;
+        if (i >= base)
+            base = i + 1;
     }
+    if (at >= cap)
+        return -L_E2BIG;
+    at += (size_t)snprintf(state + at, cap - at, ";mnt=%d", base);
+    lx_mnt_backings(&keep[n][1], &keep[n + 1][1]);
+    keep[n++][0] = base++;
+    keep[n++][0] = base++;
+    for (int i = 0; i < LX_MAX_FDS; i++) {
+        lx_fd *slot = &lx.fds[i];
+        if (!slot->object && (slot->cloexec || slot->host < 0 || !slot->mount_id))
+            continue;
+        if (at >= cap)
+            return -L_E2BIG;
+        if (!slot->object) {
+            at += (size_t)snprintf(state + at, cap - at, ",%d:0:%llx", i, (unsigned long long)slot->mount_id);
+            continue;
+        }
+        int leader = object_leader(slot->object);
+        if (slot->cloexec && (leader != i || slot->object->type != LX_FD_DETACHED_MOUNT))
+            continue;
+        if (leader == i) {
+            if (!pin_locked(i))
+                return -L_ENOMEM;
+            keep[n][0] = base++;
+            keep[n++][1] = slot->object->backing;
+        }
+        int fd = slot->cloexec ? LX_MAX_FDS : i;
+        at += (size_t)snprintf(state + at, cap - at, ",%d:%u:%x", fd, slot->object->type, (unsigned)(slot->cloexec ? fd : leader));
+    }
+    char cwd[PATH_CAP];
+    if (lx_mnt_cwd(cwd, sizeof cwd)) {
+        if (at >= cap)
+            return -L_E2BIG;
+        at += (size_t)snprintf(state + at, cap - at, ";cwd=");
+        for (const unsigned char *p = (const unsigned char *)cwd; *p && at < cap; p++)
+            at += (size_t)snprintf(state + at, cap - at, "%02x", (unsigned)*p);
+    }
+    return at < cap ? n : -L_E2BIG;
+}
+
+int lx_fs_exec_fds(int (*keep)[2], char *state, size_t cap)
+{
+    lx_mutex_lock(&lx_big);
+    int result = save_exec_fds(keep, state, cap);
     lx_mutex_unlock(&lx_big);
-    return n;
+    return result;
 }
 
 static int64_t drop_fd(int fd)

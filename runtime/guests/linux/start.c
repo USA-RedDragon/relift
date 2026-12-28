@@ -473,7 +473,8 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
     lx.dynamic = module_of(p, RL_LINUX_INTERPRETER) != NULL;
     if (lx.mmap_floor >= lx.mmap_top)
         return log_fail("the address space is too small");
-    lx_fs_init();
+    if (!lx_fs_init())
+        return log_fail("cannot initialize file descriptors and mount state");
     lx_signal_init();
     lx_arch_install_hooks();
     if (lx_arch_map_extra() != 0)

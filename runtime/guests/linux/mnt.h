@@ -51,7 +51,8 @@ extern uint32_t *lx_mnt_on;
 static inline bool lx_mnt_active(void) { return lx_mnt_on && __atomic_load_n(lx_mnt_on, __ATOMIC_RELAXED) != 0; }
 
 /** @brief Makes the table's shared memory (fork shares it) and removes tmpfs backings a crashed run of the program left. */
-void lx_mnt_init(const char *program);
+bool lx_mnt_init(const char *program, int table, int registry);
+void lx_mnt_backings(int *table, int *registry);
 
 /** @brief In a forked child: one more process shares the table. */
 void lx_mnt_forked(void);
@@ -97,15 +98,14 @@ int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bo
 int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data, uint64_t *attached_id);
 int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data);
 /** @brief Captures a named tmpfs mount identity for reconfiguration. */
-int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table);
+int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, uint64_t *table);
 /** @brief Applies a superblock read-only change to the captured mount; requires lx_big. */
-int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, const void *table, int readonly);
+int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, uint64_t table, int readonly);
 /** @brief Captures a reference to a detached clone of a named tmpfs root. */
-int64_t lx_mnt_clone_tmpfs(const char *path, void **out);
+int64_t lx_mnt_clone_tmpfs(const char *path, void *out);
+size_t lx_mnt_clone_size(void);
 /** @brief Attaches the captured tmpfs clone to the current guest namespace. */
 int64_t lx_mnt_attach_clone(const void *clone, const char *dst, uint64_t *attached_id);
-/** @brief Releases a detached clone and its backing reference. */
-void lx_mnt_drop_clone(void *clone);
 /** @brief Changes a detached clone's registry count without unmapping the local snapshot. */
 void lx_mnt_clone_ref(const void *clone, bool acquire);
 /** @brief Creates a detached mount descriptor for the supported open_tree clone form. */
