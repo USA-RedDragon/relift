@@ -58,6 +58,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x25a86c9e1e0a2a48ull, "madvise", h_madvise, NULL, RL_ORBIS_HLE_BOTH },
     { 0x293fe14e9fc2875eull, "sceAgcAcbAcquireMem", h_sceAgcAcbAcquireMem, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x2a22443c4591c946ull, "sigaction", h_sigaction, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x2bb465ad3908fe6cull, "sceNetPoolDestroy", h_sceNetPoolDestroy, "libSceNet", RL_ORBIS_HLE_PS5 },
     { 0x2bf8d785bb76827eull, "pthread_mutex_trylock", h_pthread_mutex_trylock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x2c715746b9533c3full, "sceAgcDcbSetCxRegisterDirect", h_sceAgcDcbSetCxRegisterDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x2d79664ba3ef25d5ull, "sceSigninDialogTerminate", h_sceSigninDialogTerminate, "libSceSigninDialog", RL_ORBIS_HLE_PS5 },

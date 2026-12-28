@@ -169,7 +169,7 @@ static const char *const g_imports[] = {
     "sceAmprCommandBufferSetBuffer", "sceAmprCommandBufferWriteAddress_04_00",
     "sceNetCtlCheckCallback", "sceNetCtlGetInfo", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
     "sceNetErrnoLoc", "sceNetGetSockInfo", "sceNetInetPton", "sceNetSocketClose",
-    "sceNetPoolCreate", "sceNetRecv", "sceNetSend", "sceNetCtlGetResult",
+    "sceNetPoolCreate", "sceNetPoolDestroy", "sceNetRecv", "sceNetSend", "sceNetCtlGetResult",
     "sceNpGetAccountIdA", "sceNpGetState",
     "sceNpGetAccountCountryA", "sceNpCheckCallback", "sceNpGameIntentInitialize", "sceRtcGetCurrentNetworkTick",
     "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
@@ -10650,6 +10650,39 @@ TEST(orbis_ps5_agc_acb_indirect_dispatch_builder_reads_a_full_address)
                 UINT64_C(0xa3a3a3a3a3a3a3a3), UINT64_C(0xa4a4a4a4a4a4a4a4), UINT64_C(0xa5a5a5a5a5a5a5a5)), first);
     CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
     CHECK(run_agc_acb_dispatch(first, xyz));
+}
+
+TEST(orbis_offline_network_pools_have_independent_local_lifetimes)
+{
+    g_c = boot(NULL);
+    CHECK(g_c);
+    uint64_t name = scratch();
+    CHECK(name && rl_orbis_write(name, "offline", 8));
+    CHECK_EQ(H3("sceNetPoolCreate", name, 0, 0), UINT32_C(0x80410116));
+    CHECK_EQ(H3("sceNetPoolCreate", name, UINT32_MAX, 0), UINT32_C(0x80410116));
+    uint64_t first = H3("sceNetPoolCreate", name, 0x40000, 0);
+    uint64_t second = H3("sceNetPoolCreate", name, 4096, 0);
+    CHECK((int32_t)first > 0 && (int32_t)second > 0 && first != second);
+    uint64_t ssl = H1("sceSslInit", 0x40000);
+    uint64_t http = H6("sceHttp2Init", first, ssl, 0x40000, 1, 0, 0);
+    CHECK((int32_t)http > 0);
+    CHECK_EQ(H1("sceHttp2Term", http), 0);
+    CHECK_EQ(H1("sceNetPoolDestroy", first), 0);
+    CHECK_EQ(H1("sceNetPoolDestroy", first), UINT32_C(0x80410109));
+    CHECK_EQ(H1("sceNetPoolDestroy", second), 0);
+    uint64_t live[32];
+    for (unsigned i = 0; i < 32; ++i) {
+        live[i] = H3("sceNetPoolCreate", name, 4096, 0);
+        CHECK((int32_t)live[i] > 0);
+    }
+    CHECK_EQ(H3("sceNetPoolCreate", name, 4096, 0), UINT32_C(0x80410117));
+    CHECK_EQ(H1("sceNetPoolDestroy", live[0]), 0);
+    uint64_t next = H3("sceNetPoolCreate", name, 4096, 0);
+    CHECK((int32_t)next > 0 && next != live[0]);
+    rl_orbis_offline_web_reset();
+    CHECK_EQ(H1("sceNetPoolDestroy", next), UINT32_C(0x80410109));
+    CHECK_EQ(H1("sceNetCtlGetState", name), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), name), 0);
 }
 
 TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)

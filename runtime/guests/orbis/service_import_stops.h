@@ -20,7 +20,6 @@ static const struct {
     { UINT64_C(0x78fc3f92a6667a5a), "libSceMsgDialog.native", "sceMsgDialogTerminate" },
     { UINT64_C(0xe9f202dd72adda4d), "libSceMsgDialog.native", "sceMsgDialogUpdateStatus" },
     { UINT64_C(0xe8e7346cbb0861ed), "libSceNet", "sceNetGetMacAddress" },
-    { UINT64_C(0x2bb465ad3908fe6c), "libSceNet", "sceNetPoolDestroy" },
     { UINT64_C(0x0b85200c71cfbddc), "libSceNet", "sceNetResolverCreate" },
     { UINT64_C(0x9099581f9b8c0162), "libSceNet", "sceNetResolverDestroy" },
     { UINT64_C(0x35df7559a5a61b6c), "libSceNet", "sceNetResolverStartNtoa" },

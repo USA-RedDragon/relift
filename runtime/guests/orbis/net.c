@@ -123,9 +123,70 @@ static uint64_t net_error(uint32_t error, const char *name)
     return UINT32_C(0x80410100) + error;
 }
 
+enum { NET_POOL_SLOTS = 32 };
+static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct net_pool {
+    uint32_t id, size;
+} pools[NET_POOL_SLOTS];
+static uint32_t next_pool = 0xbb9;
+
+void rl_orbis_net_pool_reset(void)
+{
+    pthread_mutex_lock(&pool_lock);
+    memset(pools, 0, sizeof pools);
+    next_pool = 0xbb9;
+    pthread_mutex_unlock(&pool_lock);
+}
+
+static struct net_pool *net_pool_find(uint32_t id)
+{
+    for (unsigned i = 0; i < NET_POOL_SLOTS; ++i)
+        if (pools[i].id == id)
+            return pools + i;
+    return NULL;
+}
+
+bool rl_orbis_net_pool_live(uint32_t id)
+{
+    pthread_mutex_lock(&pool_lock);
+    const struct net_pool *slot = id ? net_pool_find(id) : NULL;
+    bool live = slot && slot->size;
+    pthread_mutex_unlock(&pool_lock);
+    return live;
+}
+
 uint64_t h_sceNetPoolCreate(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-net", "sceNetPoolCreate", "local network pools are not modeled");
+    const char *api = "sceNetPoolCreate";
+    int32_t size = (int32_t)k->a[1];
+    if (size <= 0)
+        return net_error(NET_EINVAL, api);
+    char name[256];
+    if ((uint32_t)k->a[2] || !k->a[0] || !rl_orbis_read_cstr(k->a[0], name, sizeof name))
+        rl_orbis_stop("orbis-net", "%s: name=%s flags=%s", api, !k->a[0] ? "null" : "provided",
+                      (uint32_t)k->a[2] ? "nonzero" : "zero");
+    pthread_mutex_lock(&pool_lock);
+    struct net_pool *slot = net_pool_find(0);
+    uint32_t id = 0;
+    if (slot && next_pool <= INT32_MAX) {
+        id = next_pool++;
+        *slot = (struct net_pool){id, (uint32_t)size};
+    }
+    pthread_mutex_unlock(&pool_lock);
+    if (!id)
+        return net_error(23, api);
+    return id;
+}
+
+uint64_t h_sceNetPoolDestroy(rl_orbis_call *k)
+{
+    uint32_t id = (uint32_t)k->a[0];
+    pthread_mutex_lock(&pool_lock);
+    struct net_pool *slot = id ? net_pool_find(id) : NULL;
+    if (slot)
+        *slot = (struct net_pool){0};
+    pthread_mutex_unlock(&pool_lock);
+    return slot ? 0 : net_error(NET_EBADF, "sceNetPoolDestroy");
 }
 
 uint64_t h_sceNetRecv(rl_orbis_call *k)

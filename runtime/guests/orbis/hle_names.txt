@@ -269,6 +269,7 @@ sceNetErrnoLoc
 sceNetGetSockInfo
 sceNetInetPton
 sceNetPoolCreate
+sceNetPoolDestroy
 sceNetRecv
 sceNetSend
 sceNetSocketClose

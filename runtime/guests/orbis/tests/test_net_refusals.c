@@ -84,7 +84,9 @@ TEST(orbis_net_refusals_do_not_invent_pool_handles)
     CHECK(h != NULL);
     CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
     CHECK(h->library && !strcmp(h->library, "libSceNet"));
+    CHECK_EQ(rl_orbis_init(NULL), 0);
     check_stop(h, (rl_orbis_call){ .a = { data, 0x4000, 0 } });
+    check_stop(h, (rl_orbis_call){ .a = { data, 0x4000, 1 } });
 }
 
 TEST(orbis_net_refusals_do_not_simulate_a_connected_receive)

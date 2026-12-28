@@ -37,6 +37,7 @@ void rl_orbis_offline_web_reset(void)
     g_ssl_pool = NULL;
     g_http2_next = HTTP2_FIRST_CONTEXT;
     pthread_mutex_unlock(&g_offline_lock);
+    rl_orbis_net_pool_reset();
 }
 
 static _Noreturn void web_stop(rl_orbis_call *k, const char *api, const char *why)
@@ -65,7 +66,7 @@ uint64_t h_sceSslInit(rl_orbis_call *k)
 uint64_t h_sceHttp2Init(rl_orbis_call *k)
 {
     const char *api = "sceHttp2Init";
-    if ((uint32_t)k->a[0] || (uint32_t)k->a[1] != SSL_CONTEXT_ID ||
+    if (((uint32_t)k->a[0] && !rl_orbis_net_pool_live((uint32_t)k->a[0])) || (uint32_t)k->a[1] != SSL_CONTEXT_ID ||
         k->a[2] != OFFLINE_POOL_BYTES || (uint32_t)k->a[3] != 1)
         web_stop(k, api, "inputs are outside the measured offline profile");
     uint32_t id = 0;
