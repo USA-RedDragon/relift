@@ -186,7 +186,7 @@ TEST(dsi_dsp_binds_only_the_current_upload)
 {
     static const rl_teak_image images[2] = {0};
     static const rl_teak_word words[] = {{0, 0}, {1, 0}};
-    static const rl_teak_upload choices[] = {{images, words, 1, NULL}, {images + 1, words, 2, NULL}, {0}};
+    static const rl_teak_upload choices[] = {{images, words, 1, NULL, "FAT[3]"}, {images + 1, words, 2, NULL, "ARM9+0x48"}, {0}};
     ndst *t = ports();
     t->m->teak_images = choices;
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
@@ -226,4 +226,93 @@ TEST(dsi_dsp_btdmp_controls_do_not_run_in_reset)
     (void)r7(t, 0x04000500, 4);
     CHECK(!rl_nds_stop_reason(t->m));
     CHECK_EQ(cpu->btdmp[0].count, 2);
+}
+static void mapped_upload(bool full)
+{
+    static const rl_teak_image images[2] = {0};
+    static const rl_teak_word words[] = {{0, 0x1234}, {1, 0x5678}};
+    static const rl_teak_upload choices[] = {{images, words, 1, NULL, "FAT[3]"}, {images + 1, words, 2, NULL, "ARM9+0x48"}, {0}};
+    ndst *t = ports();
+    t->m->teak_images = choices;
+    rl_nds_dsi_set_mbk(t->m, 7, RL_NDS_ARM9, 0x80000);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x80);
+    w9(t, 0x03000000, 4, full ? 0x56781234 : 0xdead1234);
+    CHECK_EQ(t->m->nwram[0x40001], 0x12);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 8, 2, 0);
+    (void)r9(t, P + 12, 2);
+    if (full) {
+        CHECK(!rl_nds_stop_reason(t->m));
+        CHECK(t->m->dd.dsp.image == images + 1);
+    } else {
+        CHECK(rl_nds_stop_reason(t->m));
+        CHECK(!t->m->dd.dsp.image);
+    }
+}
+
+TEST(dsi_dsp_mapped_full_before_release) { mapped_upload(true); }
+TEST(dsi_dsp_mapped_false_prefix) { mapped_upload(false); }
+
+TEST(dsi_dsp_zero_tail_is_ambiguous)
+{
+    static const rl_teak_image images[2] = {0};
+    static const rl_teak_word words[] = {{0, 0x1234}, {1, 0}};
+    static const rl_teak_upload choices[] = {{images, words, 1, NULL, "FAT[3]"}, {images + 1, words, 2, NULL, "ARM9+0x48"}, {0}};
+    ndst *t = ports();
+    t->m->teak_images = choices;
+    rl_nds_dsi_set_mbk(t->m, 7, RL_NDS_ARM9, 0x80000);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x80);
+    for (unsigned i = 0; i < 0x8000; i += 4) w9(t, 0x03000000 + i, 4, 0);
+    w9(t, 0x03000000, 2, 0x1234);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 8, 2, 0);
+    (void)r9(t, P + 12, 2);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "teak.image.ambiguous"));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "FAT[3] (words=1)"));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "ARM9+0x48 (words=2)"));
+    CHECK(!t->m->dd.dsp.image);
+}
+
+TEST(dsi_dsp_zero_fill_is_not_a_program)
+{
+    static const rl_teak_word words[] = {{0, 0}};
+    static const rl_teak_upload choices[] = {{NULL, words, 1, "unselected zero candidate", "ARM9+0x70"}, {0}};
+    ndst *t = ports();
+    t->m->teak_images = choices;
+    rl_nds_dsi_set_mbk(t->m, 7, RL_NDS_ARM9, 0x80000);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x80);
+    for (unsigned i = 0; i < 0x8000; i += 4) w9(t, 0x03000000 + i, 4, 0);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 8, 2, 0);
+    (void)r9(t, P + 12, 2);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "no ahead-of-time Teak image"));
+}
+
+TEST(dsi_dsp_short_fifo_replaces_nonzero_tail)
+{
+    static const rl_teak_image images[2] = {0};
+    static const rl_teak_word words[] = {{0, 0x1234}, {1, 0x5678}};
+    static const rl_teak_upload choices[] = {{images, words, 1, NULL, "FAT[3]"}, {images + 1, words, 2, NULL, "ARM9+0x48"}, {0}};
+    ndst *t = ports();
+    t->m->teak_images = choices;
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    for (unsigned k = 0; k < 2; ++k) {
+        w9(t, P + 8, 2, 0x5003);
+        w9(t, P + 4, 2, 0);
+        w9(t, P, 2, 0x1234);
+        if (!k) w9(t, P, 2, 0x5678);
+        ndst_both(t, (k + 1) * 1024);
+        w9(t, P + 8, 2, 0);
+        (void)r9(t, P + 12, 2);
+        CHECK_EQ(t->m->nwram[0x40002], 0x78);
+        CHECK(!rl_nds_stop_reason(t->m));
+        CHECK(t->m->dd.dsp.image == images + (1 - k));
+        w9(t, P + 8, 2, 1);
+    }
 }

@@ -587,6 +587,7 @@ typedef struct nds_camera {
 } nds_camera;
 
 void nds_dsp_reset(rl_nds *m);
+void nds_dsp_store(rl_nds *m, unsigned offset, unsigned size);
 void nds_dsp_sample(rl_nds *m, int16_t pair[2]);
 void nds_dsp_clock(rl_nds *m, uint64_t now);
 uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now);
@@ -618,8 +619,7 @@ typedef struct nds_dsidev {
     struct nds_dsp {
         rl_teak_cpu cpu;
         const rl_teak_image *image;
-        uint32_t seen[0x20000 / 32];
-        unsigned uploaded, pages;
+        unsigned pages;
         uint8_t mapping[8];
         rl_event event;
         uint16_t cfg, addr;
@@ -627,6 +627,11 @@ typedef struct nds_dsidev {
         unsigned head, tail, written, filled, left;
         bool posted;
     } dsp;
+    struct nds_teak_writes {
+        uint32_t seen[0x40000 / 32];
+        uint32_t fifo[0x20000 / 32];
+        bool bound;
+    } teak_writes;
     nds_i2c i2c;
     nds_tsc tsc;
     nds_mic mic;
@@ -881,6 +886,9 @@ static inline void nds_watch_store(rl_nds *m, const uint8_t *p, unsigned size)
 {
     uintptr_t in = (uintptr_t)p - (uintptr_t)m->main;
     if (in >= RL_NDS_DSI_MAIN_SIZE) {
+        uintptr_t code = (uintptr_t)p - (uintptr_t)(m->nwram + 0x40000);
+        if (code < 0x40000 && m->teak_images)
+            nds_dsp_store(m, (unsigned)code, size);
         uintptr_t vid = (uintptr_t)p - (uintptr_t)m->pal;
         if (vid < NDS_VID_SPAN && m->render)
             nds_disp_log_store(m, (uint32_t)vid, size);

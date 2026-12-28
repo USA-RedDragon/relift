@@ -1,5 +1,5 @@
 use relift_stage::BoxError;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -46,41 +46,62 @@ impl Program<'_> {
     }
 }
 
-type Images = BTreeSet<std::collections::BTreeMap<u32, u16>>;
+type Images = BTreeMap<BTreeMap<u32, u16>, String>;
 
-fn scan(images: &mut Images, bytes: &[u8]) {
+fn scan(images: &mut Images, bytes: &[u8], origin: &str, start: usize) {
     for (at, tag) in bytes.windows(4).enumerate() {
         if tag == b"TLF0"
             && let Some(code) = relift_nds_formats::tlf::discover(&bytes[at..])
         {
-            images.insert(code);
+            images
+                .entry(code)
+                .or_insert_with(|| format!("{origin}+{:#x}", start + at));
         }
     }
 }
 
 fn emit(dir: &Path, parsed: &relift_nds_formats::Rom<'_>) -> Result<Vec<PathBuf>, BoxError> {
-    let mut images: Images = (0..parsed.fat.len())
-        .filter_map(|i| parsed.file_bytes(u32::try_from(i).ok()?).ok())
-        .filter_map(relift_nds_formats::tlf::discover)
-        .collect();
+    let mut images = Images::new();
+    for i in 0..parsed.fat.len() {
+        if let Ok(bytes) = parsed.file_bytes(u32::try_from(i)?)
+            && let Some(code) = relift_nds_formats::tlf::discover(bytes)
+        {
+            images.entry(code).or_insert_with(|| format!("FAT[{i}]"));
+        }
+    }
     let arm9 = parsed.arm9()?;
     let mut start = 0;
-    for block in &arm9.autoloads {
-        scan(&mut images, &arm9.image[start..block.range.start]);
-        scan(&mut images, arm9.autoload_data(block));
+    for (i, block) in arm9.autoloads.iter().enumerate() {
+        scan(
+            &mut images,
+            &arm9.image[start..block.range.start],
+            "ARM9",
+            start,
+        );
+        scan(
+            &mut images,
+            arm9.autoload_data(block),
+            &format!("autoload[{i}]"),
+            0,
+        );
         start = block.range.end;
     }
-    scan(&mut images, &arm9.image[start..]);
+    scan(&mut images, &arm9.image[start..], "ARM9", start);
     if let Some((_, bytes)) = parsed.twl_binary(relift_nds_formats::Cpu::Arm9)? {
-        scan(&mut images, bytes);
+        scan(&mut images, bytes, "ARM9i", 0);
     }
-    for overlay in &parsed.overlays9 {
-        scan(&mut images, &parsed.overlay_data(overlay)?);
+    for (i, overlay) in parsed.overlays9.iter().enumerate() {
+        scan(
+            &mut images,
+            &parsed.overlay_data(overlay)?,
+            &format!("overlay9[{i}]"),
+            0,
+        );
     }
     let mut files = Vec::new();
     let mut index = String::from("#include <relift/teak/dispatch.h>\n");
     let mut entries = String::new();
-    for (k, words) in images.iter().enumerate() {
+    for (k, (words, origin)) in images.iter().enumerate() {
         let symbol = format!("rl_nds_teak_{k}");
         writeln!(index, "static const rl_teak_word {symbol}_code[] = {{")?;
         for (address, word) in words {
@@ -106,7 +127,7 @@ fn emit(dir: &Path, parsed: &relift_nds_formats::Rom<'_>) -> Result<Vec<PathBuf>
                 eprintln!("{diagnostic}; upload will stop");
                 writeln!(
                     entries,
-                    "    {{0, {symbol}_code, {}, {diagnostic:?}}},",
+                    "    {{0, {symbol}_code, {}, {diagnostic:?}, {origin:?}}},",
                     words.len()
                 )?;
                 continue;
@@ -131,7 +152,7 @@ fn emit(dir: &Path, parsed: &relift_nds_formats::Rom<'_>) -> Result<Vec<PathBuf>
         writeln!(index, "extern const rl_teak_image {symbol};")?;
         writeln!(
             entries,
-            "    {{&{symbol}, {symbol}_code, {}, 0}},",
+            "    {{&{symbol}, {symbol}_code, {}, 0, {origin:?}}},",
             words.len()
         )?;
     }
@@ -139,7 +160,7 @@ fn emit(dir: &Path, parsed: &relift_nds_formats::Rom<'_>) -> Result<Vec<PathBuf>
         let dst = dir.join("teak_images.c");
         writeln!(
             index,
-            "const rl_teak_upload rl_nds_teak_images[] = {{\n{entries}    {{0,0,0,0}}\n}};"
+            "const rl_teak_upload rl_nds_teak_images[] = {{\n{entries}    {{0,0,0,0,0}}\n}};"
         )?;
         relift_cache::write_if_changed(&dst, index.as_bytes())?;
         files.push(dst);
@@ -192,6 +213,11 @@ mod tests {
         .unwrap();
         assert!(files.iter().any(|p| p.ends_with("teak_0/table.c")));
         assert!(!root.join("teak_1").exists());
+        assert!(
+            std::fs::read_to_string(root.join("teak_images.c"))
+                .unwrap()
+                .contains("autoload[0]+0x0")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -300,6 +326,13 @@ mod tests {
             files.iter().any(|p| p.ends_with("teak_0/table.c")),
             matches!(case, "mixed" | "dma" | "embedded")
         );
+        if case == "embedded" {
+            for name in ["ARM9+0x2a3", "ARM9i+0x1b", "overlay9[0]+0x1b"] {
+                assert!(manifest.contains(name), "{name}: {manifest}");
+            }
+        } else if case == "mixed" {
+            assert!(manifest.contains("FAT["));
+        }
         assert!(!dir.join("teak_2").exists());
         if matches!(case, "mixed" | "embedded") {
             let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();

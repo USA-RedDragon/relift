@@ -90,6 +90,84 @@ static void upload(ndst *t)
     CHECK_EQ(t->m->nwram[0x48008], 0xcc);
 }
 
+static void padded_upload(bool extra)
+{
+    ndst *t = boot();
+    CHECK(t);
+    rl_nds_dsi_set_ext(t->m, t->m->dsi.ext9, t->m->dsi.ext7 | 0x02000000);
+    rl_nds_dsi_set_mbk(t->m, 6, RL_NDS_ARM9, 0);
+    rl_nds_dsi_set_mbk(t->m, 7, RL_NDS_ARM9, 0x403000);
+    rl_nds_dsi_set_mbk(t->m, 8, RL_NDS_ARM9, 0x803040);
+    memset(t->m->nwram + 0x40000, 0xaa, 0x80000);
+    for (unsigned i = 2; i <= 5; ++i)
+        rl_nds_dsi_set_mbk(t->m, i, RL_NDS_ARM9, i & 1 ? 0x9c989490 : 0x8c888480);
+    for (unsigned i = 0; i < 0x80000; i += 4) w9(t, 0x03000000 + i, 4, 0);
+    CHECK_EQ(t->m->nwram[0x7ffff], 0);
+    CHECK_EQ(t->m->nwram[0xbffff], 0);
+    const uint32_t code[] = {0x6dc20480, 0x05037dc0, 0x04007dcc, 0x57f07d07};
+    for (unsigned i = 0; i < 4; ++i) w9(t, 0x03000000 + 4 * i, 4, code[i]);
+    if (extra) w9(t, 0x0303ffff, 1, 1);
+    for (unsigned i = 2; i <= 5; ++i)
+        rl_nds_dsi_set_mbk(t->m, i, RL_NDS_ARM9, i & 1 ? 0x9e9a9692 : 0x8e8a8682);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, DSP + 32, 2, 0x3648);
+    w9(t, DSP + 8, 2, 0x200);
+    ndst_both(t, 2048);
+    (void)r9(t, DSP + 12, 2);
+    if (extra) {
+        CHECK(rl_nds_stop_reason(t->m));
+        CHECK(strstr(rl_nds_stop_reason(t->m), "no ahead-of-time Teak image"));
+        return;
+    }
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x3648);
+    CHECK_EQ(t->m->nwram[0x8000e], 3);
+}
+
+TEST(teak_compiled_zero_then_copy) { padded_upload(false); }
+TEST(teak_compiled_nonzero_padding) { padded_upload(true); }
+
+static void mixed_upload(bool complete)
+{
+    ndst *t = boot();
+    CHECK(t);
+    w9(t, 0x04004004, 4, 0x10006);
+    rl_nds_dsi_set_ext(t->m, t->m->dsi.ext9, t->m->dsi.ext7 | 0x02000000);
+    rl_nds_dsi_set_mbk(t->m, 6, RL_NDS_ARM9, 0);
+    rl_nds_dsi_set_mbk(t->m, 7, RL_NDS_ARM9, 0x80000);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x8000);
+    w9(t, 0x03000000, 4, 0x6dc20480);
+    w9(t, 0x03000004, 2, 0x7dc0);
+    w9(t, 0x03000006, 1, 0x03);
+    if (complete) w9(t, 0x03000007, 1, 0x05);
+    else t->m->nwram[0x48007] = 5;
+    CHECK_EQ(r9(t, 0x03000004, 4), 0x05037dc0);
+    CHECK_EQ(t->m->nwram[0x48000], 0x80);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x8200);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x82);
+    w9(t, DSP + 8, 2, 0x5003);
+    w9(t, DSP + 4, 2, 4);
+    const uint16_t tail[] = {0x7dcc, 0x0400, 0x7d07, 0x57f0};
+    for (unsigned i = 0; i < 4; ++i) w9(t, DSP, 2, tail[i]);
+    ndst_both(t, 1024);
+    CHECK_EQ(r9(t, DSP + 12, 2) & 258, 256);
+    w9(t, DSP + 32, 2, 0x5147);
+    w9(t, DSP + 8, 2, 0x200);
+    ndst_both(t, 2048);
+    if (!complete) {
+        CHECK(rl_nds_stop_reason(t->m));
+        CHECK(strstr(rl_nds_stop_reason(t->m), "no ahead-of-time Teak image"));
+        CHECK(!t->m->dd.dsp.image);
+        return;
+    }
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x5147);
+    CHECK_EQ(t->m->nwram[0x8000e], 3);
+}
+
+TEST(teak_compiled_mixed_upload) { mixed_upload(true); }
+TEST(teak_compiled_stale_byte) { mixed_upload(false); }
+
 TEST(teak_compiled_host_mailbox)
 {
     ndst *t = boot();

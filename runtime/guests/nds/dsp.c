@@ -3,6 +3,7 @@
  */
 #include "nds_int.h"
 
+#include <stdio.h>
 #include <string.h>
 
 typedef struct nds_dsp port;
@@ -67,16 +68,36 @@ void nds_dsp_clock(rl_nds *m, uint64_t now)
  */
 static void irq(rl_nds *m, uint64_t now) { nds_irq_set(m, RL_NDS_ARM9, 1u << 24, now); }
 
-static bool memory(void *opaque, bool program, bool write, uint32_t address, uint16_t *value)
+void nds_dsp_store(rl_nds *m, unsigned offset, unsigned size)
 {
-    rl_nds *m = opaque;
+    struct nds_teak_writes *w = &m->dd.teak_writes;
+    if (w->bound) memset(w, 0, sizeof *w);
+    for (unsigned i = 0; i < size && offset < 0x40000; ++i, ++offset) {
+        uint32_t bit = 1u << (offset % 32);
+        unsigned word = offset / 2;
+        uint32_t mark = 1u << (word % 32);
+        if (m->dsi.slot[4 + offset / 0x8000] & 2) w->fifo[word / 32] |= mark;
+        else w->fifo[word / 32] &= ~mark;
+        w->seen[offset / 32] |= bit;
+    }
+}
+
+static uint8_t *mapped(rl_nds *m, bool program, uint32_t address)
+{
     uint8_t *bytes = NULL;
     for (unsigned i = 0; i < 8; ++i) {
         unsigned slot = m->dsi.slot[(program ? 4 : 12) + i];
         if ((slot & 0x82) != 0x82 || ((slot >> 2) & 7) != (address >> 14)) continue;
-        if (bytes) return false;
+        if (bytes) return NULL;
         bytes = m->nwram + (program ? 0x40000 : 0x80000) + i * 0x8000 + (address & 0x3fff) * 2;
     }
+    return bytes;
+}
+
+static bool memory(void *opaque, bool program, bool write, uint32_t address, uint16_t *value)
+{
+    rl_nds *m = opaque;
+    uint8_t *bytes = mapped(m, program, address);
     if (!bytes) return false;
     if (write) {
         nds_watch_store(m, bytes, 2);
@@ -101,17 +122,27 @@ static bool external(void *opaque, bool write, uint32_t address, unsigned width,
     return true;
 }
 
-static bool matches(rl_nds *m, const rl_teak_upload *u)
+static bool required_word(const rl_nds *m, unsigned offset)
 {
-    port *p = &m->dd.dsp;
-    if (p->uploaded && p->uploaded != u->count) return false;
+    if (!(m->dd.teak_writes.seen[offset / 32] & (3u << (offset % 32)))) return false;
+    unsigned word = offset / 2;
+    const uint8_t *bytes = m->nwram + 0x40000 + offset;
+    return bytes[0] || bytes[1] || (m->dd.teak_writes.fifo[word / 32] & (1u << (word % 32)));
+}
+
+static bool matches(rl_nds *m, const rl_teak_upload *u, unsigned count)
+{
+    if (!count || count > u->count) return false;
+    unsigned explained = 0;
     for (size_t i = 0; i < u->count; ++i) {
-        uint32_t a = u->code[i].address;
-        if (a >= 0x20000 || (p->uploaded && !(p->seen[a / 32] & (1u << (a % 32))))) return false;
-        uint16_t word;
-        if (!memory(m, true, false, u->code[i].address, &word) || word != u->code[i].word) return false;
+        const uint8_t *bytes = mapped(m, true, u->code[i].address);
+        if (!bytes || (bytes[0] | bytes[1] << 8) != u->code[i].word) return false;
+        unsigned offset = (unsigned)(bytes - (m->nwram + 0x40000));
+        uint32_t mask = 3u << (offset % 32);
+        if ((m->dd.teak_writes.seen[offset / 32] & mask) != mask) return false;
+        if (required_word(m, offset)) ++explained;
     }
-    return u->count != 0;
+    return explained == count;
 }
 
 static unsigned code_slot(unsigned slot, unsigned pages)
@@ -123,11 +154,20 @@ static unsigned code_slot(unsigned slot, unsigned pages)
 static bool bind_image(rl_nds *m)
 {
     port *p = &m->dd.dsp;
+    unsigned count = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        if ((m->dsi.slot[4 + i] & 0x82) != 0x82) continue;
+        for (unsigned j = 0; j < 0x8000; j += 2)
+            if (required_word(m, i * 0x8000 + j)) ++count;
+    }
     const rl_teak_upload *best = NULL;
     for (const rl_teak_upload *u = m->teak_images; u && u->code; ++u) {
-        if (!matches(m, u)) continue;
+        if (!matches(m, u, count)) continue;
         if (best) {
-            nds_stop(m, "teak.image.ambiguous");
+            char why[256];
+            snprintf(why, sizeof why, "teak.image.ambiguous: %.64s (words=%zu) vs %.64s (words=%zu)",
+                     best->origin ? best->origin : "unknown", best->count, u->origin ? u->origin : "unknown", u->count);
+            nds_stop(m, why);
             return false;
         }
         best = u;
@@ -140,6 +180,7 @@ static bool bind_image(rl_nds *m)
         nds_stop(m, best->stop);
         return false;
     }
+    m->dd.teak_writes.bound = true;
     p->image = best->image;
     p->pages = 0;
     for (size_t i = 0; i < best->count; ++i) p->pages |= 1u << (best->code[i].address >> 14);
@@ -208,12 +249,6 @@ static uint16_t word(rl_nds *m, unsigned space, unsigned a, bool write, uint16_t
     }
     a |= (uint32_t)m->dd.dsp.cpu.dma.regs[0][write ? 3 : 1] << 16;
     if (!memory(m, space == 5, write, a, &value)) nds_stop(m, "DSi DSP: transfer to unmapped WRAM");
-    else if (space == 5 && write) {
-        port *p = &m->dd.dsp;
-        uint32_t bit = 1u << (a % 32);
-        if (!(p->seen[a / 32] & bit)) ++p->uploaded;
-        p->seen[a / 32] |= bit;
-    }
     return value;
 }
 
@@ -327,8 +362,6 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         if ((p->cfg & 1) && !(value & 1) && !bind_image(m)) return;
         if (!(p->cfg & 1) && (value & 1)) {
             p->image = NULL;
-            memset(p->seen, 0, sizeof p->seen);
-            p->uploaded = 0;
             p->cpu = (rl_teak_cpu){.apbp = p->cpu.apbp, .host_status = host_status,
                                    .dma = {.opaque = m, .memory = memory, .bus = external}};
             p->cpu.btdmp[0].external = true;

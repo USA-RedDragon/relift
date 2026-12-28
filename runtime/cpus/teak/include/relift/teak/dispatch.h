@@ -34,6 +34,7 @@ typedef struct rl_teak_upload {
     const rl_teak_word *code;
     size_t count;
     const char *stop;
+    const char *origin;
 } rl_teak_upload;
 
 struct rl_teak_cpu {
