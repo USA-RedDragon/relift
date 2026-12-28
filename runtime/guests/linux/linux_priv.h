@@ -34,6 +34,11 @@ typedef struct lx_fd_object {
 
 enum { LX_FD_FS_CONTEXT = 1, LX_FD_DETACHED_MOUNT };
 
+typedef struct lx_ns_token {
+    uint64_t id;
+    uint32_t type;
+} lx_ns_token;
+
 typedef struct lx_fd {
     struct lx_open *inflight;
     /** @brief The host descriptor, -1 when the slot is free or the file is virtual. */
@@ -41,6 +46,7 @@ typedef struct lx_fd {
     /** @brief Guest mount traversed when opening this descriptor, or zero when not mounted. */
     uint64_t mount_id;
     bool at_mount_root;
+    lx_ns_token ns;
     /** @brief An open description for a guest-only kernel object, retained across dup. */
     lx_fd_object *object;
     /** @brief The file of the program this descriptor reads, NULL for a host file. */

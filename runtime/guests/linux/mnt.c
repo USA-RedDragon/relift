@@ -1174,6 +1174,16 @@ void lx_mnt_copy_free(void *data)
     }
 }
 
+uint64_t lx_mnt_new_namespace_id(void)
+{
+    if (!R)
+        return 0;
+    reg_lock();
+    uint64_t id = ++R->next_table;
+    reg_unlock();
+    return id;
+}
+
 uint64_t lx_mnt_namespace_id(void)
 {
     return T ? __atomic_load_n(&T->identity, __ATOMIC_ACQUIRE) : 0;
@@ -1186,10 +1196,7 @@ int64_t lx_mnt_unshare(void *copy)
     if (__atomic_load_n(&T->procs, __ATOMIC_ACQUIRE) <= 1) {
         lx_mnt_copy_free(copy);
         lock();
-        reg_lock();
-        uint64_t id = ++R->next_table;
-        reg_unlock();
-        __atomic_store_n(&T->identity, id, __ATOMIC_RELEASE);
+        __atomic_store_n(&T->identity, lx_mnt_new_namespace_id(), __ATOMIC_RELEASE);
         renumber();
         unlock();
         return 0;
@@ -1208,9 +1215,7 @@ int64_t lx_mnt_unshare(void *copy)
     n->lock = 0;
     n->procs = 1;
     n->owner = hio_pid();
-    reg_lock();
-    n->identity = ++R->next_table;
-    reg_unlock();
+    n->identity = lx_mnt_new_namespace_id();
     if (table_fd >= 0)
         hio_close(table_fd);
     hio_shared_free(T, sizeof *T);

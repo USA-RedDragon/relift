@@ -11,6 +11,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum { LX_NS_MOUNT = 0x20000, LX_NS_UTS = 0x04000000 };
+uint64_t lx_ns_current_id(uint32_t type);
+uint64_t lx_uts_namespace_id(void);
+void lx_uts_namespace_restore(uint64_t id);
+
 /** @brief asm-generic/unistd.h numbers of the calls sys_*.c handle. */
 enum rl_linux_nr_proc {
     NR_capget = 90,

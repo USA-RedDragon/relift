@@ -23,6 +23,7 @@
 #include <string.h>
 
 enum {
+    CAP_SYS_CHROOT = 18,
     CAP_SYS_ADMIN = 21,
     C_NEWTIME = 0x80,
     C_NEWNS = 0x20000,
@@ -40,6 +41,16 @@ enum {
     BPF_ATTR = 168,
     BPF_CMDS = 38,
 };
+
+static uint64_t uts_namespace;
+
+uint64_t lx_uts_namespace_id(void) { return __atomic_load_n(&uts_namespace, __ATOMIC_ACQUIRE); }
+void lx_uts_namespace_restore(uint64_t id) { __atomic_store_n(&uts_namespace, id, __ATOMIC_RELEASE); }
+
+uint64_t lx_ns_current_id(uint32_t type)
+{
+    return type == LX_NS_MOUNT ? lx_mnt_namespace_id() : lx_uts_namespace_id();
+}
 
 static bool multi_threaded(void)
 {
@@ -79,10 +90,34 @@ static int64_t sys_unshare(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         rl_report_unknown(0x4c58554e5348ull, "linux", "unshare of 0x%llx in a process with several threads: they share one descriptor table and working directory", (unsigned long long)f);
         return -L_EINVAL;
     }
-    return (f & C_NEWNS) ? lx_mnt_unshare(NULL) : 0;
+    int64_t rc = (f & C_NEWNS) ? lx_mnt_unshare(NULL) : 0;
+    if (rc == 0 && (f & C_NEWUTS))
+        lx_uts_namespace_restore(lx_mnt_new_namespace_id());
+    return rc;
 }
 
 static bool own_pid(int32_t pid) { return pid > 0 && (pid == lx.pid || lx_signal_find_thread(pid)); }
+
+static bool shares_ns_state(void)
+{
+    lx_mutex_lock(&lx_big);
+    bool shared = lx.threads && lx.threads->next;
+    lx_mutex_unlock(&lx_big);
+    return shared;
+}
+
+static int64_t install_ns(uint32_t type, bool copied_fs)
+{
+    if (type == C_NEWUSER)
+        return -L_EINVAL;
+    if (type == C_NEWTIME && shares_ns_state())
+        return -L_EUSERS;
+    if (!lx_cred_capable(CAP_SYS_ADMIN) || (type == C_NEWNS && !lx_cred_capable(CAP_SYS_CHROOT)))
+        return -L_EPERM;
+    if (type == C_NEWNS && !copied_fs && shares_ns_state())
+        return -L_EINVAL;
+    return 0;
+}
 
 static int64_t setns_in(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
@@ -97,21 +132,37 @@ static int64_t setns_in(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (pid > 0) {
         if (!type || (type & ~(uint32_t)C_NEW_ALL))
             return -L_EINVAL;
-        if (!lx_cred_capable(CAP_SYS_ADMIN) || !own_pid(pid))
+        if (!own_pid(pid))
             return -L_EPERM;
-        return (type & C_NEWUSER) ? -L_EINVAL : 0;
+        static const uint32_t order[] = { C_NEWUSER, C_NEWNS, C_NEWUTS, C_NEWIPC, C_NEWPID, C_NEWCGROUP, C_NEWNET, C_NEWTIME };
+        for (size_t i = 0; i < sizeof order / sizeof order[0]; ++i) {
+            if (type & order[i]) {
+                int64_t rc = install_ns(order[i], type != C_NEWNS);
+                if (rc < 0)
+                    return rc;
+            }
+        }
+        return 0;
     }
-    int64_t t = file->host >= 0 ? hns_type(file->host) : -L_EINVAL;
+    if (file->host < 0)
+        return -L_EINVAL;
+    int64_t t = file->ns.type ? (int64_t)file->ns.type : hns_type(file->host);
     if (t < 0)
         return t;
     if (type && type != (uint64_t)t)
         return -L_EINVAL;
-    if (!lx_cred_capable(CAP_SYS_ADMIN))
+    if (t == C_NEWNS || t == C_NEWUTS) {
+        int64_t rc = install_ns((uint32_t)t, false);
+        if (rc || !file->ns.type)
+            return rc ? rc : -L_EPERM;
+        if (file->ns.id == lx_ns_current_id((uint32_t)t))
+            return 0;
+        rl_report_unknown(0x4c585345544e53ull, "linux", "setns cannot rejoin an older guest namespace");
         return -L_EPERM;
-    bool own = hns_own(file->host);
-    if (t == C_NEWUSER)
-        return own ? -L_EINVAL : -L_EPERM;
-    return own ? 0 : -L_EPERM;
+    }
+    if (t == C_NEWTIME && shares_ns_state())
+        return -L_EUSERS;
+    return hns_own(file->host) ? install_ns((uint32_t)t, false) : -L_EPERM;
 }
 
 static int64_t sys_setns(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return lx_io_call(setns_in, c, mem, a); }

@@ -150,6 +150,7 @@ typedef struct lx_mnt_view {
 
 /** @brief Copies the active guest table's mount ID into view, or returns false if not present. */
 uint64_t lx_mnt_namespace_id(void);
+uint64_t lx_mnt_new_namespace_id(void);
 bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view);
 
 /** @brief Enumerates mount IDs in one guest subtree (parent=0 for the table), excluding the parent and the cursor. */

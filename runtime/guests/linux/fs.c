@@ -13,6 +13,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "hostns.h"
 #include "mnt.h"
 
 #include <errno.h>
@@ -59,7 +60,7 @@ static bool passed(const char *list, int fd)
     return false;
 }
 
-enum { MOUNT_STATE_PATH = 0, MOUNT_STATE_ROOT = 3 };
+enum { MOUNT_STATE_PATH = 0, MOUNT_STATE_ROOT = 3, MOUNT_STATE_NS_MOUNT = 4, MOUNT_STATE_NS_UTS = 5 };
 
 static bool restore_mounts(const char *p, int backing)
 {
@@ -84,6 +85,12 @@ static bool restore_mounts(const char *p, int backing)
                 return false;
             lx.fds[fd].mount_id = value;
             lx.fds[fd].at_mount_root = type == MOUNT_STATE_ROOT;
+            continue;
+        }
+        if (type == MOUNT_STATE_NS_MOUNT || type == MOUNT_STATE_NS_UTS) {
+            if (fd >= LX_MAX_FDS || lx.fds[fd].host < 0)
+                return false;
+            lx.fds[fd].ns = (lx_ns_token){ value, type == MOUNT_STATE_NS_MOUNT ? LX_NS_MOUNT : LX_NS_UTS };
             continue;
         }
         if (type != LX_FD_FS_CONTEXT && type != LX_FD_DETACHED_MOUNT)
@@ -243,6 +250,7 @@ int64_t lx_dup_cloexec(int fd)
         lx.fds[g].records = records;
         lx.fds[g].mount_id = file->mount_id;
         lx.fds[g].at_mount_root = file->at_mount_root;
+        lx.fds[g].ns = file->ns;
     }
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
@@ -527,15 +535,25 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
     keep[n++][0] = base++;
     for (int i = 0; i < LX_MAX_FDS; i++) {
         lx_fd *slot = &lx.fds[i];
-        if (!slot->object && (slot->cloexec || slot->host < 0 || !slot->mount_id))
-            continue;
-        if (at >= cap)
-            return -L_E2BIG;
         if (!slot->object) {
-            at += (size_t)snprintf(state + at, cap - at, ",%d:%d:%llx", i, slot->at_mount_root ? MOUNT_STATE_ROOT : MOUNT_STATE_PATH,
-                                   (unsigned long long)slot->mount_id);
+            if (slot->cloexec || slot->host < 0)
+                continue;
+            if (slot->mount_id) {
+                if (at >= cap)
+                    return -L_E2BIG;
+                at += (size_t)snprintf(state + at, cap - at, ",%d:%d:%llx", i, slot->at_mount_root ? MOUNT_STATE_ROOT : MOUNT_STATE_PATH,
+                                       (unsigned long long)slot->mount_id);
+            }
+            if (slot->ns.type) {
+                if (at >= cap)
+                    return -L_E2BIG;
+                at += (size_t)snprintf(state + at, cap - at, ",%d:%d:%llx", i, slot->ns.type == LX_NS_MOUNT ? MOUNT_STATE_NS_MOUNT : MOUNT_STATE_NS_UTS,
+                                       (unsigned long long)slot->ns.id);
+            }
             continue;
         }
+        if (at >= cap)
+            return -L_E2BIG;
         int leader = object_leader(slot->object);
         if (slot->cloexec && (leader != i || slot->object->type != LX_FD_DETACHED_MOUNT))
             continue;
@@ -1352,25 +1370,36 @@ static int64_t mount_view(bool info, uint32_t flags)
     return alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
 }
 
-static int64_t proc_view(const char *path, uint32_t flags)
+static const char *proc_own_rest(const char *norm)
 {
-    char norm[PATH_CAP], own[32];
+    if (strncmp(norm, "/proc/", 6) != 0)
+        return NULL;
+    const char *rest = norm + 6;
+    if (strncmp(rest, "self/", 5) == 0)
+        return rest + 5;
+    if (strncmp(rest, "thread-self/", 12) == 0)
+        return rest + 12;
+    char own[32];
+    snprintf(own, sizeof own, "%d/", (int)lx.pid);
+    return strncmp(rest, own, strlen(own)) == 0 ? rest + strlen(own) : NULL;
+}
+
+static int64_t proc_view(const char *path, uint32_t flags, lx_ns_token *ns)
+{
+    char norm[PATH_CAP];
     if (!normalize(path, norm, sizeof norm) || (flags & L_O_ACCMODE) != L_O_RDONLY)
         return PROC_HOST;
     if (!strcmp(norm, "/proc/mounts"))
         return (flags & L_O_PATH) ? -L_EINVAL : mount_view(false, flags);
-    if (strncmp(norm, "/proc/", 6) != 0)
+    const char *rest = proc_own_rest(norm);
+    if (!rest)
         return PROC_HOST;
-    const char *rest = norm + 6;
-    snprintf(own, sizeof own, "%d/", (int)lx.pid);
-    if (strncmp(rest, "self/", 5) == 0)
-        rest += 5;
-    else if (strncmp(rest, "thread-self/", 12) == 0)
-        rest += 12;
-    else if (strncmp(rest, own, strlen(own)) == 0)
-        rest += strlen(own);
-    else
-        return PROC_HOST;
+    if (strcmp(rest, "ns/mnt") == 0)
+        ns->type = LX_NS_MOUNT;
+    else if (strcmp(rest, "ns/uts") == 0)
+        ns->type = LX_NS_UTS;
+    if (ns->type)
+        ns->id = lx_ns_current_id(ns->type);
     if (!strcmp(rest, "mountinfo") || !strcmp(rest, "mounts"))
         return (flags & L_O_PATH) ? -L_EINVAL : mount_view(!strcmp(rest, "mountinfo"), flags);
     bool stat = strcmp(rest, "stat") == 0;
@@ -1509,7 +1538,8 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     int64_t miss;
     if (loader_miss(c, path, &miss))
         return miss;
-    int64_t synth = proc_view(path, flags);
+    lx_ns_token ns = { 0 };
+    int64_t synth = proc_view(path, flags, &ns);
     if (synth != PROC_HOST) {
         if (!expected || synth < 0)
             return synth;
@@ -1562,6 +1592,8 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     int64_t fd = alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
     if (fd >= 0 && expected && path_only)
         lx.fds[fd].records = LX_RECORDS_OPATH;
+    if (fd >= 0 && ns.type && hns_type((int)h) == ns.type && hns_own((int)h))
+        lx.fds[fd].ns = ns;
     if (fd >= 0 && lx_mnt_active()) {
         lx_mnt_hit hit = lx_mnt_last();
         lx.fds[fd].mount_id = hit.id;
@@ -2182,6 +2214,7 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             lx.fds[g].records = records;
             lx.fds[g].mount_id = lx.fds[fd].mount_id;
             lx.fds[g].at_mount_root = lx.fds[fd].at_mount_root;
+            lx.fds[g].ns = lx.fds[fd].ns;
         }
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
@@ -2243,6 +2276,7 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx.fds[g].records = records;
         lx.fds[g].mount_id = lx.fds[(int)a[0]].mount_id;
         lx.fds[g].at_mount_root = lx.fds[(int)a[0]].at_mount_root;
+        lx.fds[g].ns = lx.fds[(int)a[0]].ns;
     }
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
@@ -2279,7 +2313,7 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         drop_fd(to);
     uint8_t records = lx.fds[from].records;
     lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records,
-                        .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root };
+                        .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root, .ns = lx.fds[from].ns };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (records == LX_RECORDS_SIGNALFD)

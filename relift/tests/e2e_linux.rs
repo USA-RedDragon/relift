@@ -245,7 +245,28 @@ fn attached_mount_descriptor_attributes_match_native_linux() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn setns_validates_own_namespace_install_and_rejects_old_guest_descriptors() {
+    compare_private_namespace_fixture(
+        "linux-setns-install",
+        include_bytes!("e2e_linux/setns-install.c"),
+        b"setns install checks: ok\nnative old descriptors rejoined: ok\n",
+        Some(b"setns install checks: ok\nguest old descriptors refused: ok\n"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
+    compare_private_namespace_fixture(name, source_bytes, expected, None);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compare_private_namespace_fixture(
+    name: &str,
+    source_bytes: &[u8],
+    expected_native: &[u8],
+    expected_lifted: Option<&[u8]>,
+) {
     let (Some(clang), Some(unshare)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("unshare"),
@@ -259,15 +280,18 @@ fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
         uid.stdout, b"0\n",
         "mount oracle requires a non-root launcher"
     );
-    let private = [
+    let mut private = vec![
         "--user",
         "--map-root-user",
         "--mount",
         "--propagation",
         "private",
     ];
+    if expected_lifted.is_some() {
+        private.extend(["--uts", "--time", "--fork"]);
+    }
     let probe = relift_proc::command(&unshare)
-        .args(private)
+        .args(&private)
         .arg("true")
         .output()
         .unwrap();
@@ -296,13 +320,13 @@ fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
     let native_dir = root.join("native");
     std::fs::create_dir(&native_dir).unwrap();
     let oracle = relift_proc::command(&unshare)
-        .args(private)
+        .args(&private)
         .arg(&guest)
         .current_dir(native_dir)
         .output()
         .unwrap();
     assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
-    assert_eq!(oracle.stdout, expected);
+    assert_eq!(oracle.stdout, expected_native, "native namespace result");
     let (exe, _) = built(
         &root.join("project"),
         &guest,
@@ -312,9 +336,12 @@ fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
     );
     let lifted_dir = root.join("lifted");
     std::fs::create_dir(&lifted_dir).unwrap();
-    let lifted = relift_proc::command(&unshare)
-        .args(private)
-        .arg(exe)
+    let mut command = relift_proc::command(&unshare);
+    command.args(&private).arg(exe);
+    if expected_lifted.is_some() {
+        command.arg("lifted");
+    }
+    let lifted = command
         .current_dir(&lifted_dir)
         .env("RELIFT_CPU_EXEC", "lifted")
         .env("RELIFT_LINUX_ROOT", &lifted_dir)
@@ -325,7 +352,11 @@ fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
         oracle.status.code(),
         "lifted: {lifted:?}"
     );
-    assert_eq!(lifted.stdout, oracle.stdout);
+    assert_eq!(
+        lifted.stdout,
+        expected_lifted.unwrap_or(expected_native),
+        "lifted namespace result"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 

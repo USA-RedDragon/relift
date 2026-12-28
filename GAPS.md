@@ -587,6 +587,12 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.
 
+#### Joining previous or foreign Linux namespaces (medium)
+
+- Missing: `setns` accepts the current namespace through supported descriptors or own pidfds, but a valid descriptor of an older guest mount or UTS namespace returns `EPERM` instead of restoring it. Foreign namespaces and the mount join's root and cwd reset are not modeled.
+- Where: `runtime/guests/linux/sys_ns.c` and the guest mount table.
+- Verify: compare joining current and older descriptors with native Linux inside a private user and mount namespace; verify filesystem state after a supported join without exporting host namespace IDs.
+
 #### More dynamic x86 corpus answers (small each)
 
 - Missing: x86-64 has native expected files for `processes`, `sockets`, `dlopen_lib` and `shared_lib`. The other dynamic-only cases (`cxx_throw_lib`, `iconv_plugins`, `nss_files`) still lack x86-64 expected files, and the dynamic-only set lacks i386 expected files. `coroutines` and `sig_async` use ARM64 registers and need x86 equivalents.

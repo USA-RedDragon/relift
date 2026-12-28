@@ -220,6 +220,7 @@ enum rl_linux_errno {
     L_ELOOP = 40,
     L_ENODATA = 61,
     L_EOVERFLOW = 75,
+    L_EUSERS = 87,
     L_ENOTSUP = 95,
     L_ESTALE = 116,
     L_ENOTSOCK = 88,
