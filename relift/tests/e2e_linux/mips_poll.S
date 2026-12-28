@@ -25,6 +25,11 @@
 .equ SYS_memfd_create, 5314
 .equ SYS_write, 5001
 .equ SYS_poll, 5007
+.equ SYS_vmsplice, 5266
+.equ SYS_tee, 5265
+.equ SYS_splice, 5263
+.equ SYS_sendfile, 5039
+.equ SYS_copy_file_range, 5320
 .equ SYS__newselect, 5022
 .equ SYS_pselect6, 5260
 .equ SYS_ppoll, 5261
@@ -58,6 +63,12 @@
 .equ SYS_memfd_create, 6318
 .equ SYS_write, 6001
 .equ SYS_poll, 6007
+.equ SYS_vmsplice, 6270
+.equ SYS_tee, 6269
+.equ SYS_splice, 6267
+.equ SYS_sendfile, 6039
+.equ SYS_sendfile64, 6219
+.equ SYS_copy_file_range, 6324
 .equ SYS__newselect, 6022
 .equ SYS_pselect6, 6264
 .equ SYS_pselect6_time64, 6413
@@ -95,6 +106,12 @@
 .equ SYS_memfd_create, 4354
 .equ SYS_write, 4004
 .equ SYS_poll, 4188
+.equ SYS_vmsplice, 4307
+.equ SYS_tee, 4306
+.equ SYS_splice, 4304
+.equ SYS_sendfile, 4207
+.equ SYS_sendfile64, 4237
+.equ SYS_copy_file_range, 4360
 .equ SYS__newselect, 4142
 .equ SYS_pselect6, 4301
 .equ SYS_pselect6_time64, 4413
@@ -394,6 +411,120 @@ _start:
     call SYS_read
     lbu $8, 77($sp)
     check $8, 76
+    call SYS_pipe
+    move $20, $2
+    move $21, $3
+    ADD $8, $sp, 76
+    addiu $9, $zero, 1
+#if ABI_BITS == 64
+    sd $8, 352($sp)
+    sd $9, 360($sp)
+#else
+    sw $8, 352($sp)
+    sw $9, 356($sp)
+#endif
+    move $4, $17
+    ADD $5, $sp, 352
+    addiu $6, $zero, 1
+    move $7, $zero
+    call SYS_vmsplice
+    check $2, 1
+    move $4, $16
+    move $5, $21
+    addiu $6, $zero, 1
+    move $7, $zero
+    call SYS_tee
+    check $2, 1
+    .macro verify_byte fd
+    sb $zero, 77($sp)
+    move $4, \fd
+    ADD $5, $sp, 77
+    addiu $6, $zero, 1
+    call SYS_read
+    check $2, 1
+    lbu $8, 77($sp)
+    check $8, 76
+    .endm
+    verify_byte $20
+    .macro transfer_one nr, src, dst
+    move $4, \src
+    move $5, $zero
+    move $6, \dst
+    move $7, $zero
+    addiu $8, $zero, 1
+    move $9, $zero
+    sw $8, 16($sp)
+    sw $9, 20($sp)
+    call \nr
+    check $2, 1
+    .endm
+    transfer_one SYS_splice, $16, $21
+    verify_byte $20
+    move $4, $20
+    call SYS_close
+    move $4, $21
+    call SYS_close
+    .macro new_memfd fd
+    PTR $4, dot
+    move $5, $zero
+    call SYS_memfd_create
+    move \fd, $2
+    .endm
+    new_memfd $20
+    new_memfd $21
+    move $4, $20
+    ADD $5, $sp, 76
+    addiu $6, $zero, 1
+    call SYS_write
+    check $2, 1
+    .macro send_one nr, fd, width
+    sw $zero, 368($sp)
+    sw $zero, 372($sp)
+    addiu $8, $zero, -1
+    sw $8, 368 + \width($sp)
+    move $4, $17
+    move $5, \fd
+    ADD $6, $sp, 368
+    addiu $7, $zero, 1
+    call \nr
+    check $2, 1
+#ifdef __MIPSEB__
+    lw $8, 368 + \width - 4($sp)
+#else
+    lw $8, 368($sp)
+#endif
+    check $8, 1
+    lw $8, 368 + \width($sp)
+    check $8, -1
+    verify_byte $16
+    .endm
+#if ABI_BITS == 64
+    send_one SYS_sendfile, $20, 8
+#else
+    send_one SYS_sendfile, $20, 4
+    send_one SYS_sendfile64, $20, 8
+#endif
+    move $4, $20
+    ADD $5, $sp, 384
+    sw $zero, 384($sp)
+    sw $zero, 388($sp)
+    move $6, $21
+    move $7, $zero
+    addiu $8, $zero, 1
+    move $9, $zero
+    sw $8, 16($sp)
+    sw $9, 20($sp)
+    call SYS_copy_file_range
+    check $2, 1
+#if ABI_BITS == 64
+    send_one SYS_sendfile, $21, 8
+#else
+    send_one SYS_sendfile64, $21, 8
+#endif
+    move $4, $20
+    call SYS_close
+    move $4, $21
+    call SYS_close
     move $4, $16
     call SYS_close
     move $4, $17

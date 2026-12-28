@@ -10,7 +10,7 @@
 #include <string.h>
 
 enum mips_args {
-    MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
+    MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
@@ -141,6 +141,12 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4331, 6294, 5290}, NR_pwritev, MARG_VECTOR},
         {{4351, 6315, 5311}, NR_renameat2, MARG_FIVE},
         {{4439, 6439, 5439}, NR_faccessat2, MARG_DIRECT},
+        {{4307, 6270, 5266}, NR_vmsplice, MARG_DIRECT},
+        {{4306, 6269, 5265}, NR_tee, MARG_DIRECT},
+        {{4304, 6267, 5263}, NR_splice, MARG_SIX},
+        {{4207, 6039, 5039}, NR_sendfile, MARG_SEND_FILE},
+        {{4237, 6219, 0}, NR_sendfile, MARG_DIRECT},
+        {{4360, 6324, 5320}, NR_copy_file_range, MARG_SIX},
         {{4142, 6022, 5022}, NR_pselect6, MARG_SELECT},
         {{4301, 6264, 5260}, NR_pselect6, MARG_PSELECT},
         {{4413, 6413, 0}, NR_pselect6, MARG_PSELECT64},
@@ -261,12 +267,12 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = packed ? words[j] : abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    bool pselect = shape == MARG_PSELECT || shape == MARG_PSELECT64;
-    if (!packed && abi == LX_MIPS_O32 && (pselect || shape == MARG_SELECT || shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
+    bool six = shape == MARG_PSELECT || shape == MARG_PSELECT64 || shape == MARG_SIX;
+    if (!packed && abi == LX_MIPS_O32 && (six || shape == MARG_SELECT || shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
         shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
         uint32_t stack[2] = {0};
-        if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (pselect || shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
+        if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (six || shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
             *result = -L_EFAULT;
             return true;
         }
@@ -517,6 +523,12 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         }
         lx_ts32 = shape == MARG_POLL && abi != LX_MIPS_N64;
         break;
+    case MARG_SEND_FILE:
+        if (abi != LX_MIPS_N64) {
+            *result = lx_mips_file_result(c, lx_arch_name, lx_fs_sendfile32(c, mem, args));
+            return true;
+        }
+        break;
     case MARG_SELECT:
         *result = lx_mips_file_result(c, lx_arch_name, lx_fs_select(c, mem, args));
         return true;
@@ -609,6 +621,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             args[3] |= args[4] << 32;
         break;
     case MARG_DIRECT:
+    case MARG_SIX:
     case MARG_FIVE:
     case MARG_REMAP:
         break;
