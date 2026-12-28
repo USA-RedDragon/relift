@@ -106,6 +106,27 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
                 }
                 state.scc.then_some(())?;
             }
+            "S_CBRANCH_EXECZ" => {
+                let offset = i.field("SIMM16")? as i16;
+                let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
+                let join = starts.binary_search(&target).ok()?;
+                let body = p.get(k + 1..join)?;
+                if body.is_empty()
+                    || !body.iter().all(|i| {
+                        matches!(i.name(), "V_MOV_B32" | "S_NOP")
+                            && matches!(
+                                i.encoding().name,
+                                "ENC_VOP1" | "VOP1_INST_LITERAL" | "ENC_SOPP"
+                            )
+                    })
+                    || !matches!(p[join].name(), "S_MOV_B32" | "S_MOV_B64")
+                    || p[join].field("SDST") != Some(EXEC_LO)
+                    || state.masks & (1 << EXEC_LO) == 0
+                {
+                    return None;
+                }
+                edge(join, state)?;
+            }
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
             _ => state.step(i)?,
         }
