@@ -1582,7 +1582,9 @@ impl Tx {
             );
         let half_mad = rdna && matches!(name, "V_MAD_U32_U16" | "V_MAD_I32_I16");
         let narrow_compare = compare::accepts(i)
-            && (self.kat || (self.waves.is_some() && self.stage == super::Stage::Compute));
+            && (self.kat
+                || self.projected_masks
+                || (self.waves.is_some() && self.stage == super::Stage::Compute));
         if narrow_compare && sdwa && (get("SRC0_SEL") < 4 || get("SRC1_SEL") < 4) {
             return unsupported(i, "unverified SDWA byte compare");
         }

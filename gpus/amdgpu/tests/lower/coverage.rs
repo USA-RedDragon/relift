@@ -146,7 +146,7 @@ const MARKS: &str = "docs/coverage/marks.tsv";
 const MARK_ROW: &str = "gpus/amdgpu/src/lower.rs\tcoverage\tps5/isa\t";
 const NOTES: &str = "docs/coverage/ps5/notes.tsv";
 const NOTE_ROW: &str = "isa\tpartial\t";
-const NOTE: &str = "Legacy VS uses projected masks only for proven lane-local programs; dense single-instance non-indexed VS can run packed wave32/64 with full POS0, PARAM0 and PARAM1. Observable indexed or instanced packing, NGG and general pixel waves remain unproven.";
+const NOTE: &str = "Lane-local predicate uses can project individual lanes; observing guest placement still requires a native launch map and stops where unproven. Dense single-instance non-indexed VS can run packed wave32/64 with full POS0, PARAM0 and PARAM1. Indexed or instanced packing, NGG and general pixel waves remain unproven.";
 
 fn row(path: &str, head: &str, ids: &BTreeSet<String>, tail: &str) {
     let full = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));

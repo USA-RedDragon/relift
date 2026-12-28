@@ -203,6 +203,7 @@ impl State {
             | "VOP2_INST_LITERAL"
             | "ENC_VOPC"
             | "VOPC_INST_LITERAL"
+            | "VOPC_VOP_SDWA_SDST_ENC"
             | "ENC_VOP3"
             | "VOP3_INST_LITERAL"
             | "VOP3_SDST_ENC"
@@ -275,11 +276,15 @@ impl State {
         let name = i.name();
         let cmp = name.starts_with("V_CMP");
         let carry = name.contains("_CO_");
-        let extended = i.encoding().name.contains("VOP3");
+        let encoding = i.encoding().name;
+        let extended = encoding.contains("VOP3");
+        let sdwa = encoding == "VOPC_VOP_SDWA_SDST_ENC";
         let dest = if name.starts_with("V_CMPX_") {
             Some(EXEC_LO)
         } else if cmp || carry {
-            Some(if !extended {
+            Some(if sdwa && i.field("SD")? == 1 {
+                i.field("SDST")?
+            } else if !extended {
                 VCC_LO
             } else if cmp {
                 i.field("VDST")?
@@ -303,7 +308,15 @@ impl State {
             let c = i.field(field)?;
             if operand.format == "NUM_M64" {
                 mask = c;
-            } else if !matches!(field, "VSRC1" | "LITERAL") && c < 256 {
+            } else if if sdwa {
+                match field {
+                    "VSRC0" => i.field("S0")? == 1,
+                    "VSRC1" => i.field("S1")? == 1,
+                    _ => return None,
+                }
+            } else {
+                !matches!(field, "VSRC1" | "LITERAL") && c < 256
+            } {
                 let wide = operand.bits == 64;
                 self.read(i, c, wide)?.uniform.then_some(())?;
                 if self.wide

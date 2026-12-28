@@ -100,6 +100,7 @@ pub(super) struct Tx {
     lds_marks: Option<[u32; 3]>,
     pub(super) wave64: bool,
     pub(super) wide_ballot: bool,
+    pub(super) projected_masks: bool,
     lane_array: Option<u32>,
     indexed_bank: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
@@ -213,6 +214,7 @@ impl Tx {
             lds_marks: None,
             wave64: o.wave64 && o.workgroup.is_some(),
             wide_ballot: o.wave64,
+            projected_masks: false,
             lane_array: None,
             indexed_bank: None,
             sregs: BTreeMap::new(),
@@ -1980,7 +1982,14 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             name.starts_with("V_CMP") || name.contains("_CO_")
         });
     let projected =
-        projects_masks && super::projection::prove(p, true, o.stage == Stage::Pixel).is_some();
+        projects_masks && super::projection::prove(p, o.wave64, o.stage == Stage::Pixel).is_some();
+    let needs_projection = projects_masks
+        && p.iter().zip(&live).any(|(i, &l)| {
+            l && super::valu::compare::accepts(i) && super::ps5_zero_ballot(i).is_none()
+        });
+    if needs_projection && !projected {
+        return form("ps5: observable guest wave placement requires a launch map");
+    }
     if o.wave64 && !point && !projected {
         if projects_masks {
             return form("ps5: observable guest wave placement requires a launch map");
@@ -2025,6 +2034,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         }
     };
     let mut t = Tx::new(o);
+    t.projected_masks = projected;
     if let Variant::Distance(reg, cull) = variant {
         t.distance = Some((reg, cull));
     }

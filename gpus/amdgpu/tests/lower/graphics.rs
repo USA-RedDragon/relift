@@ -28,14 +28,13 @@ fn ps5_graphics_float_compares_project_to_predicates() {
             (vop3(0x22, 6, [v(8), v(10), 0]), 6),
         ] {
             let compare = |rhs| {
-                let code = vec![
+                vec![
                     vop1(1, 8, 128),
                     vop1(1, 9, 128),
                     vop1(1, 10, rhs),
                     vop1(1, 11, 128),
                     cmp.clone(),
-                ];
-                code
+                ]
             };
             for rhs in [128, 129] {
                 let mut code = compare(if rhs == 128 { 128 } else { 255 });
