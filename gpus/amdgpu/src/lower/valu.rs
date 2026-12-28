@@ -7,6 +7,12 @@ use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
 use crate::Inst;
 use relift_gpu_nv::spirv::{glsl, op};
 
+pub(super) fn half_round(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
+        && matches!(i.op().opcode, 475..=478)
+}
+
 /// Where a vector instruction's source comes from.
 #[derive(Clone, Copy)]
 enum Src {
@@ -1331,12 +1337,147 @@ impl Tx {
         })
     }
 
-    /// RDNA 2 VOP3 opcode 785 concatenates halfwords, without FP conversion.
-    /// gfx1036 preserves literal high bits, NaN payloads and signed zero.
-    fn pack_f16(&mut self, i: &Inst) -> Res<()> {
+    fn half_source(&mut self, i: &Inst, code: u32) -> Res<Src> {
         const INLINE: [u32; 9] = [
             0x3800, 0xb800, 0x3c00, 0xbc00, 0x4000, 0xc000, 0x4400, 0xc400, 0x3118,
         ];
+        match code {
+            240..=248 => Ok(Src::Uniform(self.cu(INLINE[(code - 240) as usize]))),
+            _ => self.vsrc(i, code),
+        }
+    }
+
+    /// RDNA 2 VOP1 91–94, VOP3 forms. A binary16 value has fractional
+    /// mantissa bits below bit 25 - exponent for biased exponents 15..24.
+    /// gfx1036 quiets signaling NaNs only in IEEE mode.
+    fn integral_half(&mut self, name: &str, value: u32) -> u32 {
+        let zero = self.cu(0);
+        let one = self.cu(1);
+        let unit = self.cu(0x3c00);
+        let sign = self.opk(op::BITWISE_AND, value, 0x8000);
+        let mut mag = self.opk(op::BITWISE_AND, value, 0x7fff);
+        if self.half_mode & 0x40 == 0 {
+            let tiny = self.testk(op::U_LESS_THAN, mag, 0x400);
+            mag = self.sel(tiny, zero, mag);
+        }
+        let exp = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 10);
+        let large = self.testk(op::U_GREATER_THAN_EQUAL, exp, 25);
+        let small = self.testk(op::U_LESS_THAN, exp, 15);
+        let top = self.cu(25);
+        let distance = self.op(op::I_SUB, top, exp);
+        let shift = self.sel(large, zero, distance);
+        let step = self.op(op::SHIFT_LEFT_LOGICAL, one, shift);
+        let mask = self.opk(op::I_SUB, step, 1);
+        let rem = self.op(op::BITWISE_AND, mag, mask);
+        let rem = self.sel(small, mag, rem);
+        let base = self.op(op::I_SUB, mag, rem);
+        let mut result = match name {
+            "V_TRUNC_F16" => base,
+            "V_RNDNE_F16" => {
+                let twice = self.opk(op::SHIFT_LEFT_LOGICAL, rem, 1);
+                let tie = self.test(op::I_EQUAL, twice, step);
+                let odd_bit = self.op(op::BITWISE_AND, base, step);
+                let odd = self.testk(op::I_NOT_EQUAL, odd_bit, 0);
+                let tie_up = self.and_b(tie, odd);
+                let above = self.test(op::U_GREATER_THAN, twice, step);
+                let up = self.or_b(above, tie_up);
+                let next = self.op(op::I_ADD, base, step);
+                let rounded = self.sel(up, next, base);
+                let over_half = self.testk(op::U_GREATER_THAN, mag, 0x3800);
+                let below_one = self.sel(over_half, unit, zero);
+                self.sel(small, below_one, rounded)
+            }
+            _ => {
+                let direction = if name == "V_FLOOR_F16" { 0x8000 } else { 0 };
+                let away = self.testk(op::I_EQUAL, sign, direction);
+                let fractional = self.testk(op::I_NOT_EQUAL, rem, 0);
+                let up = self.and_b(away, fractional);
+                let next = self.op(op::I_ADD, base, step);
+                let next = self.sel(small, unit, next);
+                self.sel(up, next, base)
+            }
+        };
+        if self.ieee {
+            let nan = self.testk(op::U_GREATER_THAN, mag, 0x7c00);
+            let quiet = self.opk(op::BITWISE_OR, mag, 0x200);
+            result = self.sel(nan, quiet, result);
+        }
+        self.op(op::BITWISE_OR, sign, result)
+    }
+
+    /// RDNA 2 §6.2.2: output scaling precedes saturation. A nonzero
+    /// rounded integer is normal even after division by two.
+    fn modify_integral_half(&mut self, v: u32, scale: u32, clamp: bool) -> u32 {
+        let mut result = v;
+        let zero = self.cu(0);
+        let mag = self.opk(op::BITWISE_AND, v, 0x7fff);
+        if !self.ieee && self.half_mode & 0x80 == 0 && scale != 0 {
+            let delta = if scale == 3 {
+                0u32.wrapping_sub(1024)
+            } else {
+                scale << 10
+            };
+            let scaled = self.opk(op::I_ADD, mag, delta);
+            let inf = self.cu(0x7c00);
+            let limited = self.ext(self.u32t, glsl::U_MIN, &[scaled, inf]);
+            let sign = self.opk(op::BITWISE_AND, v, 0x8000);
+            let signed = self.op(op::BITWISE_OR, sign, limited);
+            let special = self.testk(op::U_GREATER_THAN_EQUAL, mag, 0x7c00);
+            let nonzero = self.sel(special, v, signed);
+            let is_zero = self.testk(op::I_EQUAL, mag, 0);
+            result = self.sel(is_zero, zero, nonzero);
+        }
+        if clamp {
+            let one = self.cu(0x3c00);
+            let upper = self.ext(self.u32t, glsl::U_MIN, &[result, one]);
+            let negative = self.testk(op::U_GREATER_THAN, result, 0x7fff);
+            let saturated = self.sel(negative, zero, upper);
+            let nan = self.testk(op::U_GREATER_THAN, mag, 0x7c00);
+            let on_nan = if self.dx10_clamp == Some(true) {
+                zero
+            } else {
+                v
+            };
+            result = self.sel(nan, on_nan, saturated);
+        }
+        result
+    }
+
+    fn round_half(&mut self, i: &Inst) -> Res<()> {
+        let clamp = self.vfield(i, "CLAMP")? != 0;
+        if clamp && self.dx10_clamp.is_none() {
+            return unsupported(i, "unknown DX10_CLAMP");
+        }
+        let scale = self.vfield(i, "OMOD")?;
+        let abs = self.vfield(i, "ABS")?;
+        let neg = self.vfield(i, "NEG")?;
+        if abs | neg > 1 || self.vfield(i, "OP_SEL")? != 0 {
+            return unsupported(i, "reserved VOP1 modifiers");
+        }
+        let word = Subword::new(i, 4)?;
+        let arg = Arg {
+            src: self.half_source(i, self.vfield(i, "SRC0")?)?,
+            select: word,
+            sext: false,
+            abs: false,
+            neg: false,
+        };
+        let dst = self.vfield(i, "VDST")?;
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let raw = t.arg(arg, lane);
+            let magnitude = t.opk(op::BITWISE_AND, raw, !(abs << 15));
+            let value = t.opk(op::BITWISE_XOR, magnitude, neg << 15);
+            let rounded = t.integral_half(i.name(), value);
+            let result = t.modify_integral_half(rounded, scale, clamp);
+            word.store(t, dst, lane, result, 2);
+            Ok(())
+        })
+    }
+
+    /// RDNA 2 VOP3 opcode 785 concatenates halfwords, without FP conversion.
+    /// gfx1036 preserves literal high bits, NaN payloads and signed zero.
+    fn pack_f16(&mut self, i: &Inst) -> Res<()> {
         let sel = self.vfield(i, "OP_SEL")?;
         let abs = self.vfield(i, "ABS")?;
         let neg = self.vfield(i, "NEG")?;
@@ -1347,10 +1488,7 @@ impl Tx {
         let mut args = Vec::new();
         for (k, field) in ["SRC0", "SRC1"].into_iter().enumerate() {
             let code = self.vfield(i, field)?;
-            let src = match code {
-                240..=248 => Src::Uniform(self.cu(INLINE[(code - 240) as usize])),
-                _ => self.vsrc(i, code)?,
-            };
+            let src = self.half_source(i, code)?;
             args.push(Arg {
                 src,
                 select: Subword::new(i, 4 + (sel >> k & 1))?,
@@ -1374,6 +1512,9 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if half_round(i) {
+            return self.round_half(i);
+        }
         if i.isa == crate::Isa::Ps5 && i.name() == "V_PACK_B32_F16" {
             return self.pack_f16(i);
         }

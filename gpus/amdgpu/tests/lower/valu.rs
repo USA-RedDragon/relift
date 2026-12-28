@@ -5,6 +5,71 @@
 use crate::common::*;
 
 #[test]
+fn ps5_round_half_preserves_the_other_word() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, lower_ps5_live_v1};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xff7e_bbaa;
+    w.splat(2, 0x4100_be00);
+    for (op, lo, hi) in [
+        (475, 0xc000, 0x4000),
+        (476, 0xbc00, 0x4200),
+        (477, 0xbc00, 0x4000),
+        (478, 0xc000, 0x4000),
+    ] {
+        for (src, expected) in [(258, lo), (255, hi)] {
+            let result = 0x4100_0000 | expected;
+            let mut words = vop3m(op, 2, [src, 0, 0], 0, 0, 0);
+            if src == 255 {
+                words.push(0xabcd_4100);
+            }
+            let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+            let binary = Isa::Ps5.lower(&p, &options()).unwrap();
+            spirv_val(&binary);
+            let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+            for l in 0..32 {
+                let active = w.s[EXEC_LO as usize] >> l & 1 != 0;
+                assert_eq!(out.v[2][l], if active { result } else { w.v[2][l] });
+            }
+            let o = Options::compute_wave(8, [32, 1, 1], 0, 0);
+            spirv_val(&lower_ps5_live_v1(&p, &o).unwrap());
+        }
+    }
+}
+
+#[test]
+fn ps5_half_rounding_observes_input_denorms_and_ieee() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 1;
+    w.splat(2, 0x8001);
+    w.splat(3, 0x7c01);
+    let p = Isa::Ps5
+        .decode_all(&prog(&[
+            vop3m(475, 4, [258, 0, 0], 0, 0, 0),
+            vop3m(478, 5, [259, 0, 0], 0, 0, 0),
+        ]))
+        .unwrap();
+    for mode in [0, 0x40] {
+        for ieee in [false, true] {
+            let mut o = options();
+            o.float_mode = mode;
+            o.ieee = ieee;
+            let binary = Isa::Ps5.lower(&p, &o).unwrap();
+            let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+            assert_eq!(
+                out.v[4][0] & 0xffff,
+                if mode == 0 { 0x8000 } else { 0xbc00 }
+            );
+            assert_eq!(out.v[5][0] & 0xffff, if ieee { 0x7e01 } else { 0x7c01 });
+        }
+    }
+}
+
+#[test]
 fn ps5_pack_half_selects_bits_before_modifiers() {
     use relift_gpu_amdgpu::lower::{Lower, Options, lower_ps5_live_v1};
     use relift_gpu_amdgpu::{Decode, Isa};

@@ -84,6 +84,8 @@ pub(super) struct Tx {
     inits: Vec<(u32, u32)>,
     lane_var: Option<u32>,
     pub ieee: bool,
+    pub half_mode: u8,
+    pub dx10_clamp: Option<bool>,
     pub input_denorm: bool,
     pub output_denorm: bool,
     pub point: bool,
@@ -195,6 +197,8 @@ impl Tx {
             inits: Vec::new(),
             lane_var: None,
             ieee: o.ieee,
+            half_mode: o.float_mode,
+            dx10_clamp: o.dx10_clamp,
             input_denorm: o.float_mode & 0x10 != 0,
             output_denorm: o.float_mode & 0x20 != 0,
             point: false,
@@ -1885,6 +1889,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             if i.name() == "S_CODE_END"
                 || ((i.name().contains("_F64") || i.name().contains("_F16"))
                     && i.name() != "V_PACK_B32_F16"
+                    && !super::valu::half_round(i)
                     && super::ps5_zero_ballot(i).is_none())
                 || i.name().starts_with("V_PK_")
             {
@@ -2309,6 +2314,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                             | "S_INST_PREFETCH"
                     ))
                 || super::ps5_zero_ballot(i).is_some()
+                || super::valu::half_round(i)
                 || (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
                 || matches!(
                     i.name(),
