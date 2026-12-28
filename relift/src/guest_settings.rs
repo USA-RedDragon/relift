@@ -231,7 +231,10 @@ mod tests {
             assert_eq!(guest, "n64");
             assert_eq!(setting.ui.audience, relift_info::Audience::Debug);
             assert_eq!(setting.default, json!("controller"));
-            assert_eq!(property(&setting)["enum"], json!(["controller", "keyboard"]));
+            assert_eq!(
+                property(&setting)["enum"],
+                json!(["controller", "keyboard"])
+            );
         }
     }
 
