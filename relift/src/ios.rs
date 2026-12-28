@@ -855,7 +855,7 @@ pub fn package(b: &IosBuild, c: &Contents<'_>, ui: &mut Ui) -> Result<PathBuf, B
     for (n, png) in &home.icons {
         relift_cache::write_if_changed(&app.join(n), png)?;
     }
-    crate::runtime_notices::stage_dir(&app.join("Relift.Licenses"))?;
+    crate::runtime_notices::stage_dir_from_program(&app.join("Relift.Licenses"), false, c.exe)?;
     let how = sign(b, &app, &dir.join("sign"))?;
     ui.done(row, Line::new().text(format!("{} ({how})", b.bundle_id)));
     Ok(app)

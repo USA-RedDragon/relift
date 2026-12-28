@@ -747,7 +747,22 @@ pub(crate) fn compile_layers(
         cross.map_or(env!("RELIFT_TARGET"), cross::Build::triple),
         zig,
     );
-    if cross.is_none() && command.is_none() && extras.window.is_some() {
+    let component_lib = rt_real.join("lib");
+    let device_archive = libraries.iter().chain(extra_libs).find(|lib| {
+        [false, true].into_iter().any(|msvc| {
+            lib.file_name()
+                .is_some_and(|name| name == relift_stage::device_library_name(msvc))
+        })
+    });
+    if let Some(archive) = device_archive
+        .filter(|lib| lib.parent().and_then(Path::parent) == Some(component_lib.as_path()))
+    {
+        crate::runtime_notices::beside_linked_devices(&exe, screenfx_llvm, &component_lib, || {
+            Ok(relift_stage::sha256_hex(&std::fs::read(archive)?))
+        })?;
+    } else if device_archive.is_some()
+        || cross.is_none() && command.is_none() && extras.window.is_some()
+    {
         crate::runtime_notices::beside(&exe, screenfx_llvm)?;
     }
     ui.done(row, Line::new().text(noun(n as u64, "file")));

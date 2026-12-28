@@ -3521,7 +3521,7 @@ pub fn run_build(
     )?;
     if !packaged {
         if cfg!(windows) && !dev && built.cross.is_none() && guest.key != "windows" {
-            crate::runtime_notices::beside(&built.exe, built.screenfx_llvm)?;
+            crate::runtime_notices::finish_beside(&built.exe, built.screenfx_llvm)?;
         }
         return Ok(());
     }
@@ -3713,7 +3713,7 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
         return Ok(());
     }
     if cfg!(windows) && mac.is_none() {
-        crate::runtime_notices::beside(req.exe, req.screenfx_llvm)?;
+        crate::runtime_notices::finish_beside(req.exe, req.screenfx_llvm)?;
         return Ok(());
     }
     let request = crate::appimage::Request {

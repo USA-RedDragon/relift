@@ -366,6 +366,7 @@ fn write_licenses(
     bundled: &[Bundled],
     switch: bool,
     screenfx_llvm: bool,
+    exe: &Path,
 ) -> Result<(), BoxError> {
     let dir = root.join("usr/share/licenses").join(slug);
     std::fs::create_dir_all(&dir)?;
@@ -373,7 +374,7 @@ fn write_licenses(
         &dir.join("BUNDLED.txt"),
         licenses_file(name, bundled, switch).as_bytes(),
     )?;
-    crate::runtime_notices::stage_dir_for(&dir, screenfx_llvm)?;
+    crate::runtime_notices::stage_dir_from_program(&dir, screenfx_llvm, exe)?;
     relift_cache::write_if_changed(
         &dir.join("type2-runtime-LICENSE"),
         crate::appimage_runtime::LICENSE.as_bytes(),
@@ -464,6 +465,7 @@ pub fn layout(req: &Request, info: &Info, dir: &Path) -> Result<Packaged, BoxErr
         &bundled,
         platform == "switch",
         req.screenfx_llvm,
+        req.exe,
     )?;
     let run = dir.join("AppRun");
     relift_cache::write_if_changed(
@@ -798,6 +800,48 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn appdir_forwards_the_builds_device_notices() {
+        let root = std::env::temp_dir().join(format!(
+            "relift-appimage-device-notices-{}",
+            crate::appimage_runtime::unique()
+        ));
+        crate::paths::private_dir(&root).unwrap();
+        let exe = root.join("test-game");
+        let mut stub = [0; 64];
+        stub[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        relift_cache::write_if_changed(&exe, &stub).unwrap();
+        let licenses = root.join("licenses");
+        crate::runtime_notices::stage_dir(&licenses).unwrap();
+        let file = licenses.join("runtime-NOTICES");
+        let baseline = std::fs::read_to_string(&file).unwrap();
+        let full = baseline.replace(
+            "---- End of relift runtime notices ----\n",
+            &format!(
+                "{}License: MIT\n\nTarget: x86_64-unknown-linux-gnu\n\n---- End of relift runtime notices ----\n",
+                crate::runtime_notices::DEVICE_SECTION
+            ),
+        );
+        relift_cache::write_if_changed(&file, full.as_bytes()).unwrap();
+        let req = Request {
+            screenfx_llvm: false,
+            name: "my game",
+            exe: &exe,
+            import: None,
+            shaders: &[],
+            fonts: None,
+        };
+        let out = root.join("AppDir");
+        layout(&req, &Info::new("0"), &out).unwrap();
+        let actual = std::fs::read(out.join("usr/share/licenses/my-game/runtime-NOTICES")).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(
+            actual == full.as_bytes(),
+            "AppDir dropped the device notices"
+        );
     }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

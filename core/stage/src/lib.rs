@@ -24,6 +24,7 @@ pub use mods::{HookCpu, HookMods, RomIdentity, RomPatches, RootModule};
 pub use runtime::{Fetch, Libraries, LibraryCtx, RuntimeCtx, RuntimeExtra};
 
 pub mod gb_devices;
+pub use gb_devices::device_library_name;
 pub use wasi::{WasiHost, WasiRuntime, stopped_at_c};
 
 /// The error every stage operation returns.

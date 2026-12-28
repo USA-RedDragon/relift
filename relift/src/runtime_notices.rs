@@ -13,16 +13,21 @@ const NOTO_CJK_OFL: (&str, &[u8]) = (
     include_bytes!("../licenses/NotoCJK-LICENSE"),
 );
 
+const AGGREGATE: (&str, &[u8]) = (
+    "runtime-NOTICES",
+    include_bytes!("../licenses/runtime-NOTICES"),
+);
+const AGGREGATE_END: &str = "---- End of relift runtime notices ----\n";
+/// The device component's heading in the runtime notice format.
+pub(crate) const DEVICE_SECTION: &str = include_str!("../licenses/runtime-device-heading.txt");
+
 const FILES: &[(&str, &[u8])] = &[
     ("relift-LICENSE", include_bytes!("../../LICENSE")),
     (
         "screenfx-NOTICES",
         include_bytes!("../../gpus/screenfx/NOTICE"),
     ),
-    (
-        "runtime-NOTICES",
-        include_bytes!("../licenses/runtime-NOTICES"),
-    ),
+    AGGREGATE,
     GAME_FONT_RECEIPT,
     NOTO_CJK_OFL,
     (
@@ -221,6 +226,127 @@ pub(crate) fn stage_dir_for(dir: &Path, screenfx_llvm: bool) -> io::Result<()> {
     Ok(())
 }
 
+fn device_extension(dir: &Path) -> io::Result<Option<String>> {
+    require_kind(dir, true)?;
+    let notice = dir.join(AGGREGATE.0);
+    require_kind(&notice, false)?;
+    use std::io::Read as _;
+    const LIMIT: u64 = 2 * 1024 * 1024;
+    let mut bytes = String::new();
+    match std::fs::File::open(&notice) {
+        Ok(file) => file.take(LIMIT).read_to_string(&mut bytes)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if bytes.len() as u64 >= LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "oversize runtime notice",
+        ));
+    }
+    let heading = format!("\n{DEVICE_SECTION}");
+    let Some((_, extension)) = bytes.split_once(heading.as_str()) else {
+        return Ok(None);
+    };
+    if !bytes.starts_with("Relift runtime source-component notices\nRuntime notice format: 1\n")
+        || !extension.ends_with(AGGREGATE_END)
+        || extension.contains(DEVICE_SECTION)
+        || bytes.contains('\0')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid device archive notice",
+        ));
+    }
+    Ok(Some(extension.to_owned()))
+}
+
+fn program_dir(exe: &Path) -> io::Result<std::path::PathBuf> {
+    Ok(exe
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the program has no folder"))?
+        .join("licenses"))
+}
+
+fn combine(extension: &str) -> Vec<u8> {
+    let mut bytes = AGGREGATE
+        .1
+        .strip_suffix(AGGREGATE_END.as_bytes())
+        .expect("embedded runtime notice footer")
+        .to_vec();
+    bytes.extend_from_slice(DEVICE_SECTION.as_bytes());
+    bytes.extend_from_slice(extension.as_bytes());
+    bytes
+}
+
+/// Uses the installed runtime component's own device notice only if it
+/// identifies the exact archive that just linked. Older components can
+/// contain the common notices without the device section.
+pub(crate) fn beside_linked_devices(
+    exe: &Path,
+    screenfx_llvm: bool,
+    component_lib: &Path,
+    archive_sha256: impl FnOnce() -> io::Result<String>,
+) -> io::Result<()> {
+    let dir = program_dir(exe)?;
+    stage_dir_for(&dir, screenfx_llvm)?;
+    if let Some(extension) = device_extension(component_lib)? {
+        let archive_sha256 = archive_sha256()?;
+        let header = extension
+            .split("\n===== ")
+            .next()
+            .expect("device notice header");
+        if !header
+            .lines()
+            .any(|line| line.strip_prefix("Archive SHA-256: ") == Some(archive_sha256.as_str()))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "device notice does not match the linked archive",
+            ));
+        }
+        write_files(&dir, &[(AGGREGATE.0, &combine(&extension))])?;
+    }
+    Ok(())
+}
+
+/// Package the notices staged with the linked program, keeping the rest of
+/// the common notice collection and the platform-specific additions intact.
+pub(crate) fn stage_dir_from_program(
+    dir: &Path,
+    screenfx_llvm: bool,
+    exe: &Path,
+) -> io::Result<()> {
+    let extension = device_extension(&program_dir(exe)?)?;
+    stage_dir_for(dir, screenfx_llvm)?;
+    if let Some(extension) = extension {
+        write_files(dir, &[(AGGREGATE.0, &combine(&extension))])?;
+    }
+    Ok(())
+}
+
+pub(crate) fn stage_for_program(
+    screenfx_llvm: bool,
+    exe: Option<&Path>,
+    mut put: impl FnMut(&str, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    let extension = if let Some(exe) = exe {
+        device_extension(&program_dir(exe)?)?.map(|s| combine(&s))
+    } else {
+        None
+    };
+    stage_for(screenfx_llvm, |name, bytes| {
+        put(
+            name,
+            if name == AGGREGATE.0 {
+                extension.as_deref().unwrap_or(bytes)
+            } else {
+                bytes
+            },
+        )
+    })
+}
+
 pub fn stage_font_dir(dir: &Path) -> io::Result<()> {
     write_files(dir, &[GAME_FONT_RECEIPT, NOTO_CJK_OFL])
 }
@@ -254,6 +380,10 @@ pub(crate) fn beside(exe: &Path, screenfx_llvm: bool) -> io::Result<()> {
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the program has no folder"))?;
     stage_dir_for(&dir.join("licenses"), screenfx_llvm)
+}
+
+pub(crate) fn finish_beside(exe: &Path, screenfx_llvm: bool) -> io::Result<()> {
+    stage_dir_from_program(&program_dir(exe)?, screenfx_llvm, exe)
 }
 
 #[cfg(test)]
@@ -305,6 +435,35 @@ mod tests {
             b"keep me",
             "staging must not truncate a hard link"
         );
+    }
+
+    #[test]
+    fn device_extension_is_bound_to_the_linked_archive() {
+        let root = Scratch(
+            std::env::temp_dir().join(format!("relift-device-notice-{}", std::process::id(),)),
+        );
+        let lib = root.0.join("runtime/lib");
+        stage_dir(&lib).unwrap();
+        let exe = root.0.join("game/game");
+        let digest = "a".repeat(64);
+        let extension = format!("License: MIT\n\nArchive SHA-256: {digest}\n\n{AGGREGATE_END}");
+        let notice = combine(&extension);
+        relift_cache::write_if_changed(&lib.join(AGGREGATE.0), &notice).unwrap();
+        let err = beside_linked_devices(&exe, false, &lib, || Ok("b".repeat(64))).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        beside_linked_devices(&exe, false, &lib, || Ok(digest)).unwrap();
+        let dir = program_dir(&exe).unwrap();
+        assert_eq!(fs::read(dir.join(AGGREGATE.0)).unwrap(), notice);
+        let mut sink = BTreeMap::new();
+        stage_for_program(false, Some(&exe), |name, bytes| {
+            assert!(sink.insert(name.to_owned(), bytes.to_vec()).is_none());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sink[AGGREGATE.0], notice);
+        stage_dir(&lib).unwrap();
+        beside_linked_devices(&exe, false, &lib, || unreachable!("no device section")).unwrap();
+        assert_eq!(fs::read(dir.join(AGGREGATE.0)).unwrap(), AGGREGATE.1);
     }
 
     #[test]

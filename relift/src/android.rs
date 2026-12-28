@@ -1046,8 +1046,12 @@ fn compiled_resources(w: &Path) -> Result<Vec<(String, Vec<u8>)>, BoxError> {
     Ok(out)
 }
 
-fn add_runtime_notices(z: &mut zip::Zip, screenfx_llvm: bool) -> std::io::Result<()> {
-    crate::runtime_notices::stage_for(screenfx_llvm, |name, bytes| {
+fn add_runtime_notices(
+    z: &mut zip::Zip,
+    screenfx_llvm: bool,
+    exe: Option<&Path>,
+) -> std::io::Result<()> {
+    crate::runtime_notices::stage_for_program(screenfx_llvm, exe, |name, bytes| {
         z.add(&format!("assets/licenses/{name}"), bytes.to_vec());
         Ok(())
     })
@@ -1057,7 +1061,7 @@ fn add_runtime_notices(z: &mut zip::Zip, screenfx_llvm: bool) -> std::io::Result
 fn apk_assets_contain_the_exact_runtime_notices() {
     for linked in [false, true] {
         let mut apk = zip::Zip::default();
-        add_runtime_notices(&mut apk, linked).unwrap();
+        add_runtime_notices(&mut apk, linked, None).unwrap();
         let bytes = apk.finish().unwrap();
         let entries = zip::entries(&bytes).unwrap();
         crate::runtime_notices::assert_staged_notices(linked, |file| {
@@ -1173,7 +1177,7 @@ pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result
     for (name, text) in a.deps.adrenotools.iter().flat_map(|t| &t.licenses) {
         z.add(&format!("assets/licenses/{name}.txt"), std::fs::read(text)?);
     }
-    add_runtime_notices(&mut z, a.screenfx_llvm)?;
+    add_runtime_notices(&mut z, a.screenfx_llvm, Some(a.program))?;
     let unaligned = w.join("unaligned.apk");
     relift_cache::write_if_changed(&unaligned, &z.finish()?)?;
     let aligned = w.join("aligned.apk");
