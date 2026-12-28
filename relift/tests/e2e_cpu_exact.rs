@@ -20,7 +20,7 @@ const OPS: usize = 198;
 
 fn tools() -> bool {
     if !cfg!(target_arch = "x86_64") {
-        eprintln!("not run: needs an x86-64 host");
+        relift_build::skip_optional_test("needs an x86-64 host");
         return false;
     }
     if ["zig", "clang"]

@@ -1505,8 +1505,8 @@ fn pe_libraries_run_inside_a_native_host() {
 #[test]
 fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
     if cfg!(target_os = "macos") {
-        eprintln!(
-            "not run: the dynamic program needs a glibc arm64 Linux cross toolchain and sysroot, which a Linux host has"
+        relift_build::skip_optional_test(
+            "the dynamic program needs a glibc arm64 Linux cross toolchain and sysroot, which a Linux host has",
         );
         return;
     }
@@ -1584,7 +1584,7 @@ const LIFT_PEAK_MIB: u64 = 250;
 #[test]
 fn lifting_glibc_stays_under_its_memory_bound() {
     if !cfg!(target_os = "linux") {
-        eprintln!("not run: the peak is read from /proc, which only Linux has");
+        relift_build::skip_optional_test("the peak is read from /proc, which only Linux has");
         return;
     }
     if relift_build::find_tool("aarch64-linux-gnu-gcc").is_none() {

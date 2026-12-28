@@ -17,7 +17,7 @@ struct Run {
 
 fn tools() -> bool {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        eprintln!("not run: relift diff drives gdb, which has no arm64 macOS port");
+        relift_build::skip_optional_test("relift diff drives gdb, which has no arm64 macOS port");
         return false;
     }
     for t in ["clang", "gdb"] {

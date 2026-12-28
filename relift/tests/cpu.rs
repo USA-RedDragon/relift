@@ -121,7 +121,7 @@ fn android_rejects_explicit_desktop_cpu_tuning() {
 #[test]
 fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
     if !cfg!(target_arch = "x86_64") {
-        eprintln!("not run: needs an x86-64 host");
+        relift_build::skip_optional_test("needs an x86-64 host");
         return;
     }
     if relift_build::find_tool("clang").is_none() {
@@ -213,7 +213,7 @@ fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
 #[test]
 fn a_build_for_this_computer_names_it_and_runs() {
     if !cfg!(target_arch = "x86_64") {
-        eprintln!("not run: needs an x86-64 host");
+        relift_build::skip_optional_test("needs an x86-64 host");
         return;
     }
     if relift_build::find_tool("clang").is_none() {
@@ -340,7 +340,7 @@ fn path_without_ninja(root: &Path) -> std::ffi::OsString {
 /// CPU were once linked because the driver looked only at file times).
 fn another_cpu_compiles_every_lifted_object_again(ninja: bool) {
     if !cfg!(all(target_arch = "x86_64", unix)) {
-        eprintln!("not run: needs an x86-64 Unix host");
+        relift_build::skip_optional_test("needs an x86-64 Unix host");
         return;
     }
     if relift_build::find_tool("clang").is_none() {

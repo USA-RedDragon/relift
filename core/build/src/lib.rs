@@ -1627,8 +1627,21 @@ pub fn build_with_env(
 /// the file `RELIFT_SKIP_LOG` names, if any, since cargo hides a passing
 /// test's output. The test returns after it.
 pub fn skip_test(why: &str) {
+    skip_from_env(why, true);
+}
+
+/// Reports a known host or fixture limitation without failing strict CI.
+pub fn skip_optional_test(why: &str) {
+    skip_from_env(why, false);
+}
+
+fn skip_from_env(why: &str, required: bool) {
     let log = std::env::var_os("RELIFT_SKIP_LOG").map(PathBuf::from);
-    skip_with(why, std::env::var_os("RELIFT_CI").is_some(), log.as_deref());
+    skip_with(
+        why,
+        required && std::env::var_os("RELIFT_CI").is_some(),
+        log.as_deref(),
+    );
 }
 
 /// [`skip_test`] with the environment it reads given: `ci` (RELIFT_CI set)
