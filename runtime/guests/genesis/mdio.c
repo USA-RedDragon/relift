@@ -48,7 +48,7 @@ void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expa
 
 void md_io_connect(md_io *io, unsigned port, md_io_device device)
 {
-    if (port >= 3)
+    if (port >= 3 || (port == 2 && io->no_ext_connector))
         return;
     md_io_port *p = &io->port[port];
     p->device = (uint8_t)device;
@@ -448,7 +448,7 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
 
 void md_io_drive(md_io *io, unsigned port, uint64_t now, uint8_t mask, uint8_t levels)
 {
-    if (port >= 3)
+    if (port >= 3 || (port == 2 && io->no_ext_connector))
         return;
     md_io_port *p = &io->port[port];
     uint8_t old = p->data_lines;

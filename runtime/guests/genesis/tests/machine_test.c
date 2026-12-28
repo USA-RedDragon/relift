@@ -40,6 +40,55 @@ TEST(md_machine_model3_va2_tas_writes_back_only_the_selected_byte)
     md_machine_free(&machine);
 }
 
+static void check_ext_connector(bool model3)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
+    CHECK(md_console_declare());
+    char *args[] = {"fixture", "--relift-set", "genesis.ext.device=pad3", "--relift-set",
+                    model3 ? "genesis.model3_va2=true" : "genesis.model3_va2=false"};
+    rl_settings_args(5, args);
+    CHECK_EQ(md_start(&machine, &cfg), 0);
+    md_accessories accessories;
+    md_accessories_attach(&accessories, &machine.io);
+    md_io_set_buttons(&machine.io, 0, MD_PAD_UP);
+    md_io_set_buttons(&machine.io, 2, MD_PAD_UP);
+    CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xa10003u) & 1u, 0u);
+    CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xa10007u) & 1u, model3 ? 1u : 0u);
+
+    md_bus_write8(&machine.bus, 0, 0xa1000du, 0x80u);
+    CHECK_EQ(md_bus_read8(&machine.bus, 0, 0xa1000du), 0x80u);
+    md_io_drive(&machine.io, 2, 1, 0x40u, 0u);
+    CHECK_EQ(md_bus_read8(&machine.bus, 1, 0xa10007u) & 0x40u, model3 ? 0x40u : 0u);
+    CHECK_EQ(md_io_irq_at(&machine.io, 1), !model3);
+    md_io_ack_external(&machine.io);
+    md_io_drive(&machine.io, 2, 2, 0, 0);
+
+    md_bus_write8(&machine.bus, 3, 0xa1001fu, 0x28u);
+    CHECK_EQ(md_bus_read8(&machine.bus, 3, 0xa1001fu), 0x28u);
+    uint64_t start = 4;
+    md_io_drive(&machine.io, 2, start, 0x20u, 0u);
+    for (unsigned i = 0; i < 8; i++)
+        md_io_drive(&machine.io, 2, start + (i + 1) * (uint64_t)MD_MCLK_NTSC / 4800u, 0x20u,
+                    (0x96u >> i) & 1u ? 0x20u : 0u);
+    md_io_drive(&machine.io, 2, start + 9ull * MD_MCLK_NTSC / 4800u, 0x20u, 0x20u);
+    uint64_t end = start + (19ull * MD_MCLK_NTSC + 9599u) / 9600u;
+    CHECK_EQ(md_bus_read8(&machine.bus, end, 0xa1001fu), model3 ? 0x28u : 0x2au);
+    if (!model3)
+        CHECK_EQ(md_bus_read8(&machine.bus, end, 0xa1001du), 0x96u);
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_early_console_ext_connector_receives_device_and_serial_signals)
+{
+    check_ext_connector(false);
+}
+
+TEST(md_machine_model3_va2_keeps_the_ext_uart_but_cannot_connect_a_device)
+{
+    check_ext_connector(true);
+}
+
 TEST(md_machine_power_on_seed_reaches_work_and_sound_ram_but_not_cartridge_storage)
 {
     uint8_t save[128] = {0x7c};

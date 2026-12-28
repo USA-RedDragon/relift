@@ -408,6 +408,7 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
         .ym_read = ym_read, .ym_write = ym_write, .io_read = io_read, .io_write = io_write, .z80_restart = restart};
     uint32_t hz = cfg->pal ? MD_MCLK_PAL : MD_MCLK_NTSC;
     md_io_reset(&m->io, hz, !cfg->japan, cfg->pal, !x, cfg->tmss);
+    m->io.no_ext_connector = cfg->model3_va2;
     md_io_connect(&m->io, 0, MD_IO_PAD6);
     md_io_connect(&m->io, 1, MD_IO_PAD6);
     md_psg_reset(&s->psg);

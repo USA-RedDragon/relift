@@ -131,6 +131,7 @@ typedef struct md_io {
     bool overseas;
     bool pal;
     bool no_expansion;
+    bool no_ext_connector;
     bool model;
     /** @brief The master clock rate, for the pad's timeout. */
     uint32_t mclk;

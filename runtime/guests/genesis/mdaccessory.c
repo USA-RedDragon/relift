@@ -40,6 +40,7 @@ void md_accessories_attach(md_accessories *a, md_io *io)
             device = MD_IO_NONE;
         md_io_connect(io, port, device);
         md_io_port *p = &io->port[port];
+        device = (md_io_device)p->device;
         if (device == MD_IO_PRINTER) {
             printer = true;
             p->printer_byte = printer_byte;
