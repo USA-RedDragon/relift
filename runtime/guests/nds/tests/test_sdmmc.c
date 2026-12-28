@@ -236,6 +236,33 @@ TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
     CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
 }
 
+TEST(sd_explicit_read_without_a_data_packet_times_out_after_the_response)
+{
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    sd_init(t);
+    const uint32_t data_timeout = 1u << 19;
+    const uint32_t nrcs = 1u << 20;
+    const uint32_t events = RESPEND | DATAEND | RXRDY | TXRQ | CMDTIMEOUT | data_timeout;
+    w7(t, SD(0x20), 4, ~data_timeout);
+    w7(t, SD(0x28), 2, 0x00F0);
+    ack(t, 0xFFFFFFFFu);
+    w7(t, SD(0x04), 4, 1u << 16);
+    w7(t, SD(0x00), 2, 0x1C0D);
+    advance(t, 800);
+    CHECK_EQ(status(t) & events, RESPEND);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x2000);
+    advance(t, 300);
+    CHECK_EQ(status(t) & events, RESPEND);
+    advance(t, 500);
+    CHECK_EQ(status(t) & events, RESPEND | data_timeout);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x2000 | nrcs);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & events, RESPEND);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x2000);
+}
+
 TEST(sd_clock_gates_command_and_data_completion)
 {
     ndst *t = machine(true);

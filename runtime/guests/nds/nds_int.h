@@ -532,9 +532,10 @@ typedef struct nds_sdmmc {
     bool timeout;
     uint32_t rval[4];
     rl_event ev_cmd;
-    /** @brief The data block in flight: its end tick (NDS_NEVER when none). */
+    /** @brief The pending data block or read-start timeout, with its deadline (NDS_NEVER when none). */
     uint64_t data_at;
     rl_event ev_data;
+    bool read_timeout;
     /** @brief The data transfer: its card, direction, the blocks left (0 for no limit), the next sector or byte address. */
     bool active, reading, last;
     uint8_t xcard;

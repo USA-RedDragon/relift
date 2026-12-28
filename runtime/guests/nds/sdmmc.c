@@ -49,6 +49,9 @@ enum {
     SD_RCA = 0x0001,
     CMD_SDCLK = 104,
     TIMEOUT_SDCLK = 0x30 + 0x290,
+    CMD_RESPONSE_MASK = 0x700,
+    CMD_RESPONSE_48 = 0x400,
+    CMD_READ_DATA = 0x1800,
 };
 
 enum { ST_IDLE, ST_READY, ST_IDENT, ST_STBY, ST_TRAN, ST_DATA, ST_RCV, ST_PRG, ST_DIS };
@@ -608,6 +611,12 @@ static void data_fire(rl_sched *sch, rl_event *e, uint64_t when)
     rl_nds *m = e->opaque;
     nds_sdmmc *s = sd(m);
     s->data_at = NDS_NEVER;
+    if (s->read_timeout) {
+        s->read_timeout = false;
+        s->err |= ERR_NRCS;
+        flag(m, IRQ_DATATIMEOUT, when);
+        return;
+    }
     if (!s->active)
         return;
     if (s->reading) {
@@ -665,6 +674,12 @@ static void cmd_fire(rl_sched *sch, rl_event *e, uint64_t when)
         else
             s->irq_stat |= IRQ_TXRQ;
         ndma_check(m, when);
+    } else if (s->rkind == R_32 && (s->cmd & (CMD_RESPONSE_MASK | CMD_READ_DATA)) == (CMD_RESPONSE_48 | CMD_READ_DATA)) {
+        unsigned rto = (s->option >> 4) & 0xF;
+        uint64_t clocks = rto == 15 ? 0x100u : 0x2000u << rto;
+        s->read_timeout = true;
+        s->xcard = s->cmdcard;
+        post(m, &s->ev_data, &s->data_at, when + clocks * sdclk(s, true));
     }
     irq_update(m, when);
 }
@@ -707,6 +722,7 @@ static void soft_reset(rl_nds *m)
     s->full = false;
     s->active = false;
     s->timeout = false;
+    s->read_timeout = false;
     cancel(m, &s->ev_cmd, &s->cmd_at);
     cancel(m, &s->ev_data, &s->data_at);
 }
@@ -920,6 +936,10 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
             flag(m, IRQ_ILA, t);
             return;
         }
+        if (s->read_timeout) {
+            cancel(m, &s->ev_data, &s->data_at);
+            s->read_timeout = false;
+        }
         s->cmd = w;
         s->err = ERR_ALWAYS;
         unsigned n = s->port & 1;
@@ -1087,6 +1107,10 @@ int rl_nds_dsi_attach_storage(rl_nds *m, int slot, rl_nds_blockdev *d)
         s->timeout = false;
     }
     bool abort_data = had && s->active && s->xcard == slot;
+    if (had && s->read_timeout && s->xcard == slot) {
+        cancel(m, &s->ev_data, &s->data_at);
+        s->read_timeout = false;
+    }
     if (abort_data) {
         cancel(m, &s->ev_data, &s->data_at);
         s->active = false;
