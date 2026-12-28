@@ -1,6 +1,7 @@
 """Check typed uses and local symbols, not C spellings. See ownership.md."""
 
 from collections import defaultdict
+from functools import cache
 import json
 import mmap
 import os
@@ -30,7 +31,17 @@ def units(root):
                 yield (relative / name).as_posix()
 
 
-def compiler(unit):
+@cache
+def teak_include(root):
+    flags = subprocess.check_output(
+        ["make", "--no-print-directory", "-s", "charter-teak-include"],
+        cwd=root,
+        text=True,
+    )
+    return shlex.split(flags)
+
+
+def compiler(root, unit):
     args = [
         "clang",
         "-std=gnu11",
@@ -99,6 +110,8 @@ def compiler(unit):
     }.get(guest)
     if cpu:
         args += [f"-Icpus/{cpu}", f"-Icpus/{cpu}/include"]
+    if guest in {"nds", "3ds"}:
+        args += teak_include(root)
     if guest in {"sms", "vectrex"}:
         args += ["-Ithird_party/emu2149"]
     if guest == "vectrex":
@@ -124,7 +137,7 @@ def compiler(unit):
 
 def dependencies(root, unit):
     result = subprocess.run(
-        [*compiler(unit), "-MM", "-MG", "-MT", "unit", unit],
+        [*compiler(root, unit), "-MM", "-MG", "-MT", "unit", unit],
         cwd=root,
         capture_output=True,
         text=True,
@@ -150,7 +163,7 @@ def linkage(root, unit):
     with tempfile.TemporaryDirectory() as work:
         obj = Path(work) / "owner.o"
         subprocess.run(
-            [*compiler(unit), "-O0", "-c", unit, "-o", obj],
+            [*compiler(root, unit), "-O0", "-c", unit, "-o", obj],
             cwd=root,
             check=True,
             capture_output=True,
@@ -578,7 +591,7 @@ def inspect(root, unit, graph):
         with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as ast:
             result = subprocess.run(
                 [
-                    *compiler(unit),
+                    *compiler(root, unit),
                     "-fsyntax-only",
                     "-ferror-limit=0",
                     "-Xclang",

@@ -5,11 +5,20 @@ import sys
 import tempfile
 import unittest
 
+from ownership import dependencies
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeOwnershipTest(unittest.TestCase):
+    def test_teak_dependency_resolves_in_both_guests(self):
+        for unit in ("guests/nds/run/tests/test_run.c", "guests/3ds/srv_dsp.c"):
+            with self.subTest(unit=unit):
+                paths, error = dependencies(ROOT, unit)
+                self.assertFalse(error, error)
+                self.assertIn("cpus/teak/include/relift/teak/dispatch.h", paths)
+
     def test_native_owners_pass_type_and_linkage_checks(self):
         owners = [
             "core/window.c",

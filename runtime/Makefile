@@ -240,8 +240,9 @@ PS3_INC := $(PPC_INC) -Iguests/ps3 -Igpuapi/vk/gen $(if $(NV40_LIB),-DRL_PS3_NV4
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 XBOX360_INC := $(PPC_INC) -Iguests/xbox360
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
-NDS_INC := $(ARM32_INC) -Icpus/teak/include -Iguests/nds -Iguests/nds/mbedtls_cfg -Ithird_party/mbedtls/include
-CTR_INC := $(ARM32_INC) -Icpus/teak/include -Iguests/3ds -Iguests/3ds/include -I../gpus/picac/include
+TEAK_INC := -Icpus/teak/include
+NDS_INC := $(ARM32_INC) $(TEAK_INC) -Iguests/nds -Iguests/nds/mbedtls_cfg -Ithird_party/mbedtls/include
+CTR_INC := $(ARM32_INC) $(TEAK_INC) -Iguests/3ds -Iguests/3ds/include -I../gpus/picac/include
 VITA_INC := $(ARM32_INC) -Iguests/vita -Iguests/vita/include
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
 VK_INC := $(SWITCH_INC) -Iguests/switch/vk -Igpuapi/vk -Igpuapi/vk/gen -Iguests/switch/nvn -Ithird_party/zstd $(ZSTD_DEFS)
@@ -3006,6 +3007,10 @@ check-hid-snapshot:
 
 charter:
 	$(PYTHON) charter/check.py
+
+.PHONY: charter-teak-include
+charter-teak-include:
+	@printf '%s\n' '$(TEAK_INC)'
 
 WASI_ZIG ?= zig
 WASI_LINUX_BUILD := $(BUILD)/wasi-linux
