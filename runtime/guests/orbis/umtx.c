@@ -4,52 +4,47 @@
  */
 #include "orbis_int.h"
 
-#include <errno.h>
-#include <time.h>
+#include <relift/mutex.h>
 
 typedef struct word_wait {
     uint64_t addr;
+    rl_cond changed;
     bool ready;
     struct word_wait *next;
 } word_wait;
 
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+static rl_mutex lock = RL_MUTEX_INIT;
 static word_wait *head;
 
 void rl_orbis_word_wake(uint64_t addr, int count)
 {
-    pthread_mutex_lock(&lock);
-    bool notify = false;
+    rl_mutex_lock(&lock);
     for (word_wait *w = head; w; w = w->next) {
         if (!w->ready && w->addr == addr) {
-            notify = w->ready = true;
+            w->ready = true;
+            rl_cond_signal(&w->changed);
             if (count <= 1)
                 break;
             count--;
         }
     }
-    if (notify)
-        pthread_cond_broadcast(&changed);
-    pthread_mutex_unlock(&lock);
+    rl_mutex_unlock(&lock);
 }
 
-static int deadline(uint64_t addr, struct timespec *until)
+static int wait_budget(uint64_t addr, uint64_t *budget)
 {
     int64_t ts[2];
     if (!rl_orbis_guest_accessible(addr, sizeof ts, RL_VM_R) || !rl_orbis_read(addr, ts, sizeof ts))
         return RL_ORBIS_EFAULT;
-    if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000 || !timespec_get(until, TIME_UTC))
+    if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000)
         return RL_ORBIS_EINVAL;
-    long ns = until->tv_nsec + (long)ts[1];
-    if (ts[0] > INT64_MAX - until->tv_sec - 1)
+    if ((uint64_t)ts[0] > (UINT64_MAX - (uint64_t)ts[1]) / 1000000000)
         return RL_ORBIS_EINVAL;
-    until->tv_sec += ts[0] + ns / 1000000000;
-    until->tv_nsec = ns % 1000000000;
+    *budget = (uint64_t)ts[0] * 1000000000 + (uint64_t)ts[1];
     return 0;
 }
 
-static int wait_word(uint64_t addr, size_t width, uint64_t expected, const struct timespec *until)
+static int wait_word(uint64_t addr, size_t width, uint64_t expected, bool timed, uint64_t budget)
 {
     if (addr % width || !rl_orbis_guest_accessible(addr, width, RL_VM_R))
         return RL_ORBIS_EFAULT;
@@ -69,15 +64,23 @@ static int wait_word(uint64_t addr, size_t width, uint64_t expected, const struc
     word_wait **p = &head;
     while (*p)
         p = &(*p)->next;
+    rl_cond_init(&waiter.changed);
     *p = &waiter;
-    int rc = 0;
-    while (!waiter.ready && !rc)
-        rc = until ? pthread_cond_timedwait(&changed, &lock, until) : pthread_cond_wait(&changed, &lock);
+    uint64_t start = timed ? rl_clock_ns() : 0;
+    while (!waiter.ready) {
+        uint64_t elapsed = timed ? rl_clock_ns() - start : 0;
+        if (timed && elapsed >= budget)
+            break;
+        uint64_t remaining = budget - elapsed;
+        int64_t wait = remaining > 1000000000 ? 1000000000 : (int64_t)remaining;
+        (void)rl_cond_wait(&waiter.changed, &lock, timed ? wait : -1);
+    }
+    rl_cond_destroy(&waiter.changed);
     p = &head;
     while (*p != &waiter)
         p = &(*p)->next;
     *p = waiter.next;
-    return waiter.ready ? 0 : rc == ETIMEDOUT ? RL_ORBIS_ETIMEDOUT : RL_ORBIS_EINVAL;
+    return waiter.ready ? 0 : RL_ORBIS_ETIMEDOUT;
 }
 
 int64_t rl_orbis_sys_umtx(const rl_orbis_call *k)
@@ -89,12 +92,12 @@ int64_t rl_orbis_sys_umtx(const rl_orbis_call *k)
     }
     if (op != 2 && op != 11 && op != 15)
         rl_orbis_stop("orbis-syscall", "unsupported _umtx_op operation %u", op);
-    struct timespec until;
-    int ec = k->a[4] ? deadline(k->a[4], &until) : 0;
+    uint64_t budget = 0;
+    int ec = k->a[4] ? wait_budget(k->a[4], &budget) : 0;
     if (ec)
         return -ec;
-    pthread_mutex_lock(&lock);
-    ec = wait_word(k->a[0], op == 2 ? 8 : 4, k->a[2], k->a[4] ? &until : NULL);
-    pthread_mutex_unlock(&lock);
+    rl_mutex_lock(&lock);
+    ec = wait_word(k->a[0], op == 2 ? 8 : 4, k->a[2], k->a[4] != 0, budget);
+    rl_mutex_unlock(&lock);
     return -ec;
 }
