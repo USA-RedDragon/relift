@@ -498,6 +498,25 @@ TEST(dsp_event_counters_use_only_programmed_pulses)
     rl_audio_set_backend(NULL);
 }
 
+static void compare_frame(rl_ctx *c, const audio_client *client, const uint8_t *upload, uint32_t size)
+{
+    int16_t reference[320];
+    memcpy(reference, captured, sizeof reference);
+    memset(captured, 0, sizeof captured);
+    call(c, client->dsp, (uint32_t[]){ 0x120000 });
+    uint32_t h = load_probe(c, upload, size);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, client->irq });
+    uint32_t event = call(c, h, (uint32_t[]){ 0x160000 });
+    call(c, h, (uint32_t[]){ 0x170040, 0x2000 });
+    c->r[0] = event;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    CHECK_EQ(writes, 2u);
+    CHECK(!memcmp(captured, reference, sizeof reference));
+    irq_wait(c, client->irq);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
 TEST(dsp_lifted_frame_matches_mixer_for_signed_mono_at_unity_gain)
 {
     if (!T_FIXTURE(boot()))
@@ -518,23 +537,43 @@ TEST(dsp_lifted_frame_matches_mixer_for_signed_mono_at_unity_gain)
     CHECK_EQ(writes, 1u);
     CHECK_EQ(captured[4], 1);
     CHECK_EQ(captured[319], -79);
-    int16_t reference[320];
-    memcpy(reference, captured, sizeof reference);
-    memset(captured, 0, sizeof captured);
-    call(c, client.dsp, (uint32_t[]){ 0x120000 });
-    uint32_t h = load_probe(c, upload_11, sizeof upload_11);
-    CHECK(h);
-    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, client.irq });
-    uint32_t event = call(c, h, (uint32_t[]){ 0x160000 });
-    call(c, h, (uint32_t[]){ 0x170040, 0x2000 });
-    c->r[0] = event;
-    CHECK_EQ(svc(c, 0x18), RL_OK);
-    CHECK_EQ(writes, 2u);
-    CHECK(!memcmp(captured, reference, sizeof reference));
-    irq_wait(c, client.irq);
-    call(c, h, (uint32_t[]){ 0x120000 });
-    rl_audio_set_backend(NULL);
+    compare_frame(c, &client, upload_11, sizeof upload_11);
 }
+
+TEST(dsp_lifted_frame_matches_panned_pcm16_and_half_rate_pcm8_loops)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    audio_client client = { 0 };
+    start(c, &client);
+    CHECK(client.ready);
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    CHECK_EQ(va, CTR_LINEAR_BASE);
+    ctr_write32(va, 0xfff00020);
+    ctr_write32(va + 4, 0x80007fff);
+    ctr_write32(va + 8, 0x81557fab);
+    uint32_t v = client.vars[1];
+    voice(v, 0x20000000, 4, 5, 0x3f800000);
+    ctr_write32(v + 8, 0);
+    ctr_write32(v + 188, 0x10002);
+    voice(v + 192, 0x20000008, 2, 2, 0x3f000000);
+    ctr_write32(v + 192 + 4, 0);
+    ctr_write32(v + 192 + 8, 0x3f800000);
+    ctr_write32(v + 192 + 188, 0x10002);
+    frame(c, &client, 4);
+    CHECK_EQ(writes, 1u);
+    static const int16_t left[] = {32, -16, 32767, -32768};
+    static const int16_t right[] = {32512, -32512};
+    for (unsigned i = 0; i < 160; ++i) {
+        CHECK_EQ(captured[2*i], i < 2 ? 0 : left[(i - 2) % 4]);
+        CHECK_EQ(captured[2*i+1], i < 4 ? 0 : right[((i - 4) / 2) % 2]);
+    }
+    compare_frame(c, &client, upload_23, sizeof upload_23);
+}
+
 
 TEST(dsp_if_possible_requires_all_bytes_and_keeps_the_cursor)
 {

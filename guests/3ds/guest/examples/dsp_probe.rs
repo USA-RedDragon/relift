@@ -91,7 +91,12 @@ fn stopped(reachable: bool) -> Vec<u8> {
 }
 
 fn handshake(flags: u8, body: &[(u16, u16)]) -> Vec<u8> {
+    handshake_with_data(flags, body, &[])
+}
+
+fn handshake_with_data(flags: u8, body: &[(u16, u16)], extra: &[u16]) -> Vec<u8> {
     let mut data = vec![0; 0x110];
+    data[16..16 + extra.len()].copy_from_slice(extra);
     data[0] = 1;
     data[1] = 0x20;
     data[5] = 4;
@@ -168,6 +173,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         frame.extend([(sample, 0x82c6); 2]);
     }
     frame.extend([(5, 0x80c8), (6, 0x80cc)]);
+    let mut panned = vec![
+        (1, 0x80e2),
+        (0, 0x80e6),
+        (0, 0x8184),
+        (8, 0x81c2),
+        (9, 0x81c4),
+        (5, 0x81c8),
+        (5, 0x81ce),
+        (11, 0x81d0),
+        (12, 0x81da),
+        (13, 0x81de),
+        (2, 0x80e2),
+        (16, 0x81c0),
+        (17, 0x81c4),
+        (11, 0x81ce),
+        (13, 0x81de),
+        (0, 0x82be),
+    ];
+    for i in 0..160_u16 {
+        let left = if i < 2 { 2 } else { 0x200 + (i - 2) % 4 };
+        let right = if i < 4 { 2 } else { 0x210 + ((i - 4) & 2) };
+        panned.extend([(left, 0x82c6), (right, 0x82c6)]);
+    }
+    panned.extend([(5, 0x80c8), (6, 0x80cc)]);
     let mut long = vec![(0, 0x82be)];
     long.extend([(0, 0x82c6); 322]);
     long.extend([(5, 0x80c8), (6, 0x80cc)]);
@@ -201,6 +230,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("handler.cdc", fixture::autonomous(&fixture::interrupt())),
         ("trap.cdc", stopped(true)),
         ("operand.cdc", stopped(false)),
+        ("pan.cdc", handshake_with_data(3, &panned, &[9, 0x210])),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
