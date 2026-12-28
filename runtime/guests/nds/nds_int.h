@@ -617,7 +617,8 @@ typedef struct nds_dsidev {
     struct nds_dsp {
         rl_teak_cpu cpu;
         const rl_teak_image *image;
-        uint8_t mapping[16];
+        unsigned pages;
+        uint8_t mapping[8];
         rl_event event;
         uint16_t cfg, addr;
         uint16_t tx[16], rx[16], tx_addr[16], tx_space[16];

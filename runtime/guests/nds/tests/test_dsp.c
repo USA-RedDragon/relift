@@ -181,3 +181,18 @@ TEST(dsi_dsp_fifo_uses_independent_channel_zero_address_halves)
     CHECK_EQ(t->m->nwram[0x88000], 0x76);
     CHECK(!rl_nds_stop_reason(t->m));
 }
+
+TEST(dsi_dsp_prefers_a_strict_superset_of_matching_code)
+{
+    static const rl_teak_image images[2] = {0};
+    static const rl_teak_word words[] = {{0, 0}, {1, 0}};
+    static const rl_teak_upload choices[] = {{images, words, 1}, {images + 1, words, 2}, {0}};
+    ndst *t = ports();
+    t->m->teak_images = choices;
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 8, 2, 0);
+    (void)r9(t, P + 12, 2);
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK(t->m->dd.dsp.image == images + 1);
+}

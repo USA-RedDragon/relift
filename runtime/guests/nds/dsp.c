@@ -86,28 +86,52 @@ static bool external(void *opaque, bool write, uint32_t address, unsigned width,
     return true;
 }
 
+static bool matches(rl_nds *m, const rl_teak_upload *u)
+{
+    for (size_t i = 0; i < u->count; ++i) {
+        uint16_t word;
+        if (!memory(m, true, false, u->code[i].address, &word) || word != u->code[i].word) return false;
+    }
+    return u->count != 0;
+}
+
+static bool includes(const rl_teak_upload *whole, const rl_teak_upload *part)
+{
+    if (part->count >= whole->count) return false;
+    size_t j = 0;
+    for (size_t i = 0; i < part->count; ++i) {
+        while (j < whole->count && whole->code[j].address < part->code[i].address) ++j;
+        if (j == whole->count || whole->code[j].address != part->code[i].address) return false;
+    }
+    return true;
+}
+
+static unsigned code_slot(unsigned slot, unsigned pages)
+{
+    unsigned page = (slot >> 2) & 7;
+    return (slot & 0x82) == 0x82 && (pages & (1u << page)) ? page + 1 : 0;
+}
+
 static bool bind_image(rl_nds *m)
 {
     port *p = &m->dd.dsp;
-    for (const rl_teak_upload *u = m->teak_images; u && u->image; ++u) {
-        size_t i = 0;
-        for (; i < u->count; ++i) {
-            uint16_t word;
-            if (!memory(m, true, false, u->code[i].address, &word) || word != u->code[i].word) break;
-        }
-        if (i != u->count || !i) continue;
-        if (p->image) {
-            p->image = NULL;
-            nds_stop(m, "teak.image.ambiguous");
-            return false;
-        }
-        p->image = u->image;
-    }
-    if (!p->image) {
+    const rl_teak_upload *best = NULL;
+    for (const rl_teak_upload *u = m->teak_images; u && u->image; ++u)
+        if ((!best || u->count > best->count) && matches(m, u)) best = u;
+    if (!best) {
         nds_stop(m, "DSi DSP: no ahead-of-time Teak image for reset release");
         return false;
     }
-    memcpy(p->mapping, m->dsi.slot + 4, sizeof p->mapping);
+    for (const rl_teak_upload *u = m->teak_images; u->image; ++u) {
+        if (u != best && matches(m, u) && !includes(best, u)) {
+            nds_stop(m, "teak.image.ambiguous");
+            return false;
+        }
+    }
+    p->image = best->image;
+    p->pages = 0;
+    for (size_t i = 0; i < best->count; ++i) p->pages |= 1u << (best->code[i].address >> 14);
+    for (unsigned i = 0; i < 8; ++i) p->mapping[i] = (uint8_t)code_slot(m->dsi.slot[4 + i], p->pages);
     return true;
 }
 
@@ -115,9 +139,11 @@ static void execute(rl_nds *m, uint64_t now)
 {
     port *p = &m->dd.dsp;
     rl_teak_cpu *c = &p->cpu;
-    if (memcmp(p->mapping, m->dsi.slot + 4, sizeof p->mapping)) {
-        nds_stop(m, "teak.image.remapped");
-        return;
+    for (unsigned i = 0; i < 8; ++i) {
+        if (p->mapping[i] != code_slot(m->dsi.slot[4 + i], p->pages)) {
+            nds_stop(m, "teak.image.remapped");
+            return;
+        }
     }
     const rl_teak_mailbox *out = &c->apbp.to_host;
     unsigned old = out->full, sem = out->semaphore;
