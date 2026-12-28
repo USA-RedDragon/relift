@@ -234,6 +234,33 @@ TEST(teak_compiled_wait_for_reply)
     CHECK_EQ(r9(t, DSP + 12, 2) & 0x400, 0);
 }
 
+TEST(teak_compiled_bidirectional_semaphores)
+{
+    ndst *t = boot();
+    CHECK(t);
+    upload(t);
+    w9(t, DSP + 16, 2, 0x12ab);
+    w9(t, DSP + 17, 1, 0x40);
+    CHECK_EQ(r9(t, DSP + 16, 2), 0x40ab);
+    tx_reg(t, 0x80cc, 0x8000);
+    ndst_both(t, 1152);
+    CHECK_EQ(r9(t, DSP + 28, 2), 0x8000);
+    w9(t, DSP + 32, 2, 0x4e17);
+    w9(t, DSP + 8, 2, 0);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x4e17);
+    CHECK_EQ(r9(t, DSP + 28, 2), 3);
+    w9(t, DSP + 24, 2, 1);
+    CHECK_EQ(r9(t, DSP + 28, 2), 2);
+    CHECK_EQ(r9(t, DSP + 16, 2), 0x40ab);
+    w9(t, DSP + 24, 2, 2);
+    CHECK_EQ(r9(t, DSP + 28, 2), 0);
+    CHECK_EQ(r9(t, DSP + 12, 2) & 512, 0);
+    w9(t, DSP + 16, 2, 0);
+    CHECK_EQ(r9(t, DSP + 16, 2), 0);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
 TEST(teak_compiled_host_mailbox)
 {
     ndst *t = boot();

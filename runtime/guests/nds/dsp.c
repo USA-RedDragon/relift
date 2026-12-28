@@ -21,6 +21,8 @@ void nds_dsp_reset(rl_nds *m)
     memset(p, 0, sizeof *p);
     p->event = (rl_event){.fire = transfer, .opaque = m};
     p->cpu.host_status = host_status;
+    p->cpu.apbp.to_host.replace_semaphore = true;
+    p->cpu.apbp.to_dsp.replace_semaphore = true;
     p->cpu.btdmp[0].external = true;
     p->cpu.dma.opaque = m;
     p->cpu.dma.memory = memory;
@@ -375,7 +377,7 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         break;
     }
     case 16:
-        rl_teak_signal(&p->cpu, (uint16_t)(v & mask));
+        rl_teak_signal(&p->cpu, value);
         break;
     case 20:
         if (out->semaphore & out->mask & ~value)

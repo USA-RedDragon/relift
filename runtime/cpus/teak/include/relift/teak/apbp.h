@@ -11,7 +11,7 @@
 typedef struct {
     uint16_t data[3], semaphore, mask;
     uint8_t full, irq_disable;
-    bool signaled;
+    bool signaled, replace_semaphore;
 } rl_teak_mailbox;
 
 typedef struct {
@@ -36,6 +36,11 @@ static inline bool rl_teak_mailbox_recv(rl_teak_mailbox *box, unsigned slot, uin
 
 static inline bool rl_teak_mailbox_signal(rl_teak_mailbox *box, uint16_t bits)
 {
+    if (box->replace_semaphore) {
+        box->semaphore = bits;
+        box->signaled = (bits & ~box->mask) != 0;
+        return box->signaled;
+    }
     box->semaphore |= bits;
     bool raise = (box->semaphore & ~box->mask) != 0;
     box->signaled |= raise;

@@ -218,6 +218,26 @@ TEST(dsi_dsp_reset_hpi_sees_live_command_and_reply)
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
+TEST(dsi_dsp_semaphore_overwrite_and_ack)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 16, 2, 0xf);
+    hpi_write(t, 0x80cc, 0xf0);
+    hpi_write(t, 0x80cc, 0x5);
+    CHECK_EQ(hpi_read(t, 0x80cc, 1024), 5);
+    CHECK_EQ(r9(t, P + 28, 2), 5);
+    hpi_write(t, 0x80d0, 3);
+    CHECK_EQ(hpi_read(t, 0x80d2, 2048), 12);
+    CHECK_EQ(r9(t, P + 28, 2), 5);
+    w9(t, P + 24, 2, 4);
+    CHECK_EQ(hpi_read(t, 0x80cc, 3072), 1);
+    CHECK_EQ(hpi_read(t, 0x80d2, 4096), 12);
+    w9(t, P + 16, 2, 0);
+    CHECK_EQ(hpi_read(t, 0x80d6, 5120) & 512, 0);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
 TEST(dsi_dsp_clear_is_not_a_second_signal)
 {
     ndst *t = ports();
