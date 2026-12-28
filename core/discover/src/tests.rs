@@ -1275,3 +1275,30 @@ fn mapped_irq_call_keeps_writes_in_and_after_a_subroutine() {
         }
     }
 }
+
+#[test]
+fn joined_jump_keeps_the_known_path_through_a_shared_predecessor() {
+    for (left, right) in [(0x110, 0x120), (0x120, 0x110)] {
+        let mut t = Toy::new();
+        t.branch(0x100, left, right);
+        t.put(0x110, |b| (b, Next::Const(0x130), Flow::Jump));
+        t.put(0x120, |mut b| {
+            let v = b.konst(Width::W16, 0x300);
+            b.set(R0, v);
+            (b, Next::Const(0x130), Flow::Jump)
+        });
+        t.put(0x130, |b| (b, Next::Const(0x140), Flow::Jump));
+        t.put(0x140, |mut b| {
+            let x = b.get(R0);
+            (b, Next::Dynamic(x), Flow::Jump)
+        });
+        let mut e = Engine::new(&t, vec![], Limits { steps: 100_000 });
+        e.root(0x100, "reset");
+        e.run();
+        assert!(!e.truncated);
+        assert!(e.indirect[&0x140].unresolved());
+        assert!(e.indirect[&0x140].proven.is_empty());
+        assert_eq!(e.indirect[&0x140].targets, BTreeSet::from([0x300]));
+        assert!(e.found.contains_key(&0x300));
+    }
+}

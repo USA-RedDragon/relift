@@ -636,7 +636,7 @@ impl<M: Map> Sources<'_, M> {
             if paths.len() < self.map.distinct_states() as usize {
                 self.engine
                     .wl
-                    .push_back((fid, pc, paths.len() as u32, false));
+                    .push_back((fid, pc, paths.len() as u32, false, None));
                 paths.push(Snapshot {
                     regs: st.regs,
                     mem: st.mem.into_iter().collect(),
@@ -647,7 +647,7 @@ impl<M: Map> Sources<'_, M> {
                 && !self
                     .engine
                     .states
-                    .contains_key(&(fid, pc, ANY_DEPTH, false))
+                    .contains_key(&(fid, pc, ANY_DEPTH, false, None))
             {
                 for old in paths {
                     for (v, seen) in st.regs.iter_mut().zip(&old.regs) {
@@ -660,8 +660,11 @@ impl<M: Map> Sources<'_, M> {
                 }
             }
         }
-        self.engine
-            .enqueue::<false>((fid, pc, ANY_DEPTH, false), st, self.map.widen_after());
+        self.engine.enqueue::<false>(
+            (fid, pc, ANY_DEPTH, false, None),
+            st,
+            self.map.widen_after(),
+        );
     }
 }
 /// Lifetime of immutable lifts keyed by source and full block address.
@@ -756,7 +759,7 @@ pub fn discover<M: Map>(
                     return w.report;
                 }
                 w.report.steps += 1;
-                let (fid, pc, depth, _) = k;
+                let (fid, pc, depth, ..) = k;
                 let (source, path) = w.contexts[fid];
                 let m = path.m;
                 w.note(m.bank);

@@ -182,7 +182,7 @@ struct PtrWatch {
 /// A state's place: frame, block address and the stack depth it is kept
 /// apart by ([`ANY_DEPTH`] when the stack pointer is not a known offset).
 /// Separate finite register targets from unknown ones at jumps and RAM pointer stores.
-type SKey = (Fid, u64, u32, bool);
+type SKey = (Fid, u64, u32, bool, Option<u64>);
 
 /// The depth of states whose stack pointer is not a known offset.
 const ANY_DEPTH: u32 = u32::MAX;
@@ -390,6 +390,12 @@ impl<'a> Engine<'a> {
     }
 
     fn push(&mut self, fid: Fid, pc: u64, ctx: State) -> bool {
+        self.incoming(fid, pc, ctx, None)
+    }
+
+    /// Keep unconditional jumps separate at their destination. Otherwise an unknown
+    /// arm can erase another arm's constant before either block is evaluated.
+    fn incoming(&mut self, fid: Fid, pc: u64, ctx: State, from: Option<u64>) -> bool {
         let depth = match ctx.regs[usize::from(self.arch.sp())] {
             Val::Sp(o) => o,
             _ => ANY_DEPTH,
@@ -434,7 +440,7 @@ impl<'a> Engine<'a> {
                     .iter()
                     .any(|i| matches!(i.op, Op::Set(s, _) if s == r))
         });
-        self.enqueue::<true>((fid, pc, depth, finite), ctx, MAX_VISITS)
+        self.enqueue::<true>((fid, pc, depth, finite, from), ctx, MAX_VISITS)
     }
 
     fn enqueue<const SYMBOLIC: bool>(&mut self, k: SKey, ctx: State, widen_after: u16) -> bool {
@@ -540,18 +546,27 @@ impl<'a> Engine<'a> {
         any
     }
 
+    /// Consume a frontier in key order, independently of queue order. New
+    /// edges belong to the next frontier. Widening, context admission and
+    /// publication of seeds must see the same sequence of transfers.
     fn drain(&mut self) {
-        while let Some(k) = self.wl.pop_front() {
-            let (fid, pc, _, _) = k;
-            let Some(ctx) = self.states.get(&k).cloned() else {
-                continue;
-            };
-            if self.steps == self.limits.steps {
-                self.truncated = true;
-                break;
+        let mut frontier = Vec::new();
+        while !self.wl.is_empty() {
+            frontier.extend(self.wl.drain(..));
+            frontier.sort_unstable();
+            frontier.dedup();
+            for k in frontier.drain(..) {
+                let (fid, pc, ..) = k;
+                let Some(ctx) = self.states.get(&k).cloned() else {
+                    continue;
+                };
+                if self.steps == self.limits.steps {
+                    self.truncated = true;
+                    return;
+                }
+                self.block(fid, pc, ctx);
+                self.steps += 1;
             }
-            self.block(fid, pc, ctx);
-            self.steps += 1;
         }
     }
 
@@ -631,7 +646,7 @@ impl<'a> Engine<'a> {
                         continue;
                     }
                     self.labels.insert(n);
-                    self.push(fid, n, st);
+                    self.incoming(fid, n, st, Some(pc));
                     return;
                 }
                 (
