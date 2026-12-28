@@ -2660,6 +2660,36 @@ static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + WTERMSIG(st);
 }
 
+static int gnm_array_access(void *arg)
+{
+    const uint64_t base = DATA, size = DATA + RL_ORBIS_PAGE, dcb = size + RL_ORBIS_PAGE;
+    const uint32_t bytes = 4, nop = 0x80000000;
+    if (rl_orbis_init_space(NULL, false) ||
+        rl_orbis_map_fixed(base, 3 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) ||
+        !rl_orbis_write(base, &dcb, sizeof dcb) || !rl_orbis_write(size, &bytes, sizeof bytes) ||
+        !rl_orbis_write(dcb, &nop, sizeof nop))
+        return 1;
+    unsigned which = *(unsigned *)arg;
+    if (which && rl_orbis_protect(which == 1 ? base : size, RL_ORBIS_PAGE, 0))
+        return 2;
+    rl_orbis_call k = { .a = { 1, base, size } };
+    rl_orbis_program program = { 0 };
+    return (int)rl_orbis_gnm_submit(&program, &k);
+}
+
+TEST(orbis_gnm_rejects_unreadable_submit_arrays)
+{
+    char out[4096];
+    for (unsigned i = 0; i < 3; ++i) {
+        int rc = in_child(gnm_array_access, &i, out, sizeof out);
+        if (!i) {
+            CHECK_EQ(rc, 0);
+        } else {
+            CHECK(rc != 0 && strstr(out, "orbis-gnm") && strstr(out, "unreadable submit array"));
+        }
+    }
+}
+
 typedef struct ampr_guard {
     const char *nid, *reason;
     uint64_t args[6];

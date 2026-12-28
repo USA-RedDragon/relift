@@ -24,7 +24,8 @@ static const rl_orbis_graphics *shader(const rl_orbis_program *program, uint64_t
     for (size_t i = 0; i < program->graphics_count; ++i) {
         const rl_orbis_graphics *s = program->graphics + i;
         if (s->stage == stage && s->source == addr && s->code_bytes && s->code_bytes <= sizeof words &&
-            rl_orbis_read(addr, words, s->code_bytes) && !memcmp(words, s->code, s->code_bytes))
+            rl_orbis_guest_accessible(addr, s->code_bytes, RL_VM_R) && rl_orbis_read(addr, words, s->code_bytes) &&
+            !memcmp(words, s->code, s->code_bytes))
             return s;
     }
     return NULL;
@@ -104,8 +105,12 @@ uint64_t rl_orbis_gnm_submit(const rl_orbis_program *program, rl_orbis_call *k)
 {
     uint64_t base;
     uint32_t bytes;
-    if (!program || (uint32_t)k->a[0] != 1 || k->a[3] || k->a[4] || !rl_orbis_read(k->a[1], &base, 8) ||
-        !rl_orbis_read(k->a[2], &bytes, 4) || !bytes || ((bytes | base) & 3) || !rl_orbis_guest_accessible(base, bytes, RL_VM_R))
+    if (!program || (uint32_t)k->a[0] != 1 || k->a[3] || k->a[4])
+        rl_orbis_stop("orbis-gnm", "expected one direct command buffer without CCB");
+    if (!rl_orbis_guest_accessible(k->a[1], sizeof base, RL_VM_R) || !rl_orbis_guest_accessible(k->a[2], sizeof bytes, RL_VM_R) ||
+        !rl_orbis_read(k->a[1], &base, sizeof base) || !rl_orbis_read(k->a[2], &bytes, sizeof bytes))
+        rl_orbis_stop("orbis-gnm", "unreadable submit array");
+    if (!bytes || ((bytes | base) & 3) || !rl_orbis_guest_accessible(base, bytes, RL_VM_R))
         rl_orbis_stop("orbis-gnm", "expected one mapped direct command buffer without CCB");
     rl_orbis_pm4_profile profile = rl_orbis_pm4_gfx7;
     memset(profile.handlers, 0, sizeof profile.handlers);
