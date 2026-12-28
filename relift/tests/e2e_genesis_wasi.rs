@@ -19,6 +19,10 @@ fn cartridge() -> Vec<u8> {
 }
 
 fn run_wasi(image_data: &[u8], witness: &str, case: &str) {
+    run_wasi_with_board(image_data, witness, case, None);
+}
+
+fn run_wasi_with_board(image_data: &[u8], witness: &str, case: &str, board: Option<&[u8]>) {
     if relift_build::find_tool("zig").is_none() {
         relift_build::skip_test("zig is not on PATH");
         return;
@@ -28,6 +32,9 @@ fn run_wasi(image_data: &[u8], witness: &str, case: &str) {
     std::fs::create_dir_all(&project).unwrap();
     let image = root.join("red.md");
     relift_cache::write_if_changed(&image, image_data).unwrap();
+    if let Some(bytes) = board {
+        relift_cache::write_if_changed(&root.join("red.md.board.toml"), bytes).unwrap();
+    }
     let cache = root.join("cache").display().to_string();
     let out = tiny::relift(
         &project,
@@ -94,6 +101,16 @@ fn run_wasi(image_data: &[u8], witness: &str, case: &str) {
 #[test]
 fn genesis_wasi_cartridge() {
     run_wasi(&cartridge(), "genesis.mjs", "red");
+}
+
+#[test]
+fn floating_m3_keeps_the_lifted_genesis_cartridge() {
+    run_wasi_with_board(
+        &cartridge(),
+        "genesis.mjs",
+        "m3-floating",
+        Some(b"m3 = \"floating\"\n"),
+    );
 }
 
 fn jump_to(code: &mut Vec<u16>, branch: u16, target: usize) {
