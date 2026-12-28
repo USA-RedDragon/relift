@@ -360,6 +360,10 @@ runtime/guests/genesis/bus.c	coverage	genesis/registers	z80:ram z80:bank z80:psg
 runtime/guests/genesis/mdio.c	coverage	genesis/modes	controllers.reading-the-buttons controllers.button-layout controllers.button-layout.3-button-controller controllers.6-button-controller controllers.button-layout.6-button-controller controllers.troubleshooting.b-and-c-also-trigger-a-and-start controllers.troubleshooting.the-x-and-z-buttons-are-swapped hardware-issues.peripherals-etc.backwards-compatibility-with-6-button-controllers io-ports.what-ports-are-there io-ports.basic-usage controllers controllers.checking-if-there-s-a-controller
 runtime/guests/genesis/tests/mdio_test.c	coverage-test	genesis/modes	controllers.button-layout controllers.troubleshooting.b-and-c-also-trigger-a-and-start controllers.troubleshooting.the-x-and-z-buttons-are-swapped
 runtime/guests/genesis/mdio.c	coverage	genesis/modes	mouse mouse.reading-the-mouse mouse.mega-mouse-vs-sega-mouse peripheral-id.how-to-get-the-id
+guests/genesis/stage/src/lib.rs	coverage	genesis/modes	cartridge-slot.the-m3-signal
+runtime/guests/sms/sms.c	coverage	genesis/modes	hardware-issues.peripherals-etc.3-button-compatibility-with-master-system-games
+relift/tests/e2e_genesis_m3.rs	coverage-test	genesis/modes	cartridge-slot.the-m3-signal hardware-issues.peripherals-etc.3-button-compatibility-with-master-system-games
+relift/tests/e2e_genesis_wasi.rs	coverage-test	genesis/modes	cartridge-slot.the-m3-signal
 runtime/guests/genesis/mdaccessory.c	coverage	genesis/modes	mouse.moving-the-cursor-around mouse.click-and-double-click mouse.left-handed-mouse
 runtime/host/wasm/tests/genesis-mouse.mjs	coverage-test	genesis/modes	mouse.moving-the-cursor-around mouse.click-and-double-click mouse.left-handed-mouse
 runtime/host/tests/segacd-mouse-proof.sh	coverage-test	genesis/modes	mouse.moving-the-cursor-around mouse.click-and-double-click mouse.left-handed-mouse

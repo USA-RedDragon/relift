@@ -198,7 +198,7 @@ guests/genesis/formats	genesis	Hardware: CPU, memory, system
 guests/genesis/formats	genesis	Input	
 guests/genesis/guest	genesis	M68000 instructions	
 guests/genesis/guest	genesis	Z80 opcodes	
-guests/genesis/stage	-		the relift command's import, build and run of the guest, no platform part
+guests/genesis/stage	genesis	Cartridge and mappers	Cartridge board strap selects the boot guest
 guests/genesis/tools	-		command line tool over the formats crate
 guests/gba/analyze	-		function discovery tool for lifting, no platform part
 guests/gba/formats	gba	Cartridge and backup	
@@ -564,6 +564,7 @@ runtime/guests/segacd	segacd	CD drive and controller
 runtime/guests/segacd	segacd	Graphics: ASIC	
 runtime/guests/segacd	segacd	Hardware: Word RAM, interrupts, timer	
 runtime/guests/segacd	segacd	Registers: gate array	
+runtime/guests/sms	genesis	Hardware: CPU, memory, system	Genesis board running a pulled-low /M3 cartridge
 runtime/guests/sms	sms	Audio: PSG and FM	
 runtime/guests/sms	sms	Cartridge and mappers	
 runtime/guests/sms	sms	Graphics: VDP	
