@@ -247,6 +247,50 @@ TEST(csnd_publishes_channel_and_capture_records_at_supplied_offsets)
     call(c, h, (uint32_t[]){0x20000});
 }
 
+TEST(mic_map_resets_only_the_selected_cursor_and_retains_the_handle)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "mic:u"), block, out[16];
+    c->r[0] = 3;
+    c->r[1] = 0;
+    c->r[2] = CTR_PAGE;
+    c->r[3] = 3;
+    CHECK_EQ(svc(c, 0x1e), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    block = c->r[1];
+    ctr_memblock *b = ctr_handle_kind(ctr_self(c), block, CTR_K_MEMBLOCK);
+    CHECK(b);
+    c->r[0] = block;
+    c->r[1] = CTR_SHARED_BASE;
+    c->r[2] = 3;
+    c->r[3] = CTR_PERM_DONTCARE;
+    CHECK_EQ(svc(c, 0x1f), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t last = CTR_SHARED_BASE + CTR_PAGE - 4;
+    ctr_write32(last, 0x11223344);
+    ctr_write32(last - 4, 0x55667788);
+    uint32_t args[] = {0x10042, CTR_PAGE + 1, 0, block};
+    CHECK_EQ(request(c, h, args, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_INVALID_SIZE);
+    CHECK_EQ(ctr_read32(last), 0x11223344);
+    args[1] = CTR_PAGE;
+    CHECK_EQ(request(c, h, args, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0x10040);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(ctr_read32(last), 0);
+    CHECK_EQ(ctr_read32(last - 4), 0x55667788);
+    CHECK_EQ(request(c, h, args, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_INVALID_COMBINATION);
+    CHECK_EQ(ctr_handle_close(block), CTR_OK);
+    call(c, h, (uint32_t[]){0x30140, 1, 0, 0, 4, 0});
+    ctr_mic_tick(16384);
+    CHECK_EQ(ctr_read32(last), 4);
+    call(c, h, (uint32_t[]){0x20000});
+    CHECK_EQ(ctr_memblock_unmap(b, CTR_SHARED_BASE), CTR_OK);
+}
+
 TEST(mic_writes_through_private_mapping_and_follows_unmap)
 {
     if (!T_FIXTURE(boot()))
