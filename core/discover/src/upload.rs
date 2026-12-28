@@ -480,7 +480,18 @@ pub fn recover<M: Map>(
     map: &dyn Fn() -> M,
     writes: Option<&mut BTreeSet<Access>>,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
-    recover_inner(arch, eng, nregs, map, writes, false, None)
+    recover_inner(arch, eng, nregs, map, writes, (false, true), None)
+}
+
+/// Recovers writer images without substituting zero for uninitialized RAM.
+pub fn recover_definite<M: Map>(
+    arch: &dyn Arch,
+    eng: &Engine<'_>,
+    nregs: usize,
+    map: &dyn Fn() -> M,
+    writes: &mut BTreeSet<Access>,
+) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
+    recover_inner(arch, eng, nregs, map, Some(writes), (false, false), None)
 }
 
 /// Recovers only device-signalled releases using definite RAM contents.
@@ -491,7 +502,7 @@ pub fn recover_at_release<M: Map>(
     nregs: usize,
     map: &dyn Fn() -> M,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
-    recover_inner(arch, eng, nregs, map, None, true, None)
+    recover_inner(arch, eng, nregs, map, None, (true, false), None)
 }
 
 /// Recovers the same release images as [`recover_at_release`], also recording
@@ -504,7 +515,7 @@ pub fn recover_at_release_with_failures<M: Map>(
     map: &dyn Fn() -> M,
     failures: &mut ReleaseFailures,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
-    recover_inner(arch, eng, nregs, map, None, true, Some(failures))
+    recover_inner(arch, eng, nregs, map, None, (true, false), Some(failures))
 }
 
 #[derive(Default)]
@@ -580,7 +591,7 @@ fn recover_inner<M: Map>(
     nregs: usize,
     map: &dyn Fn() -> M,
     mut writes: Option<&mut BTreeSet<Access>>,
-    release_only: bool,
+    (release_only, allow_ram_zero): (bool, bool),
     failures: Option<&mut ReleaseFailures>,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
     let frames: BTreeSet<Fid> = eng.writers.values().flatten().copied().collect();
@@ -606,7 +617,7 @@ fn recover_inner<M: Map>(
         let mut ok = false;
         for ram_zero in [false, true]
             .into_iter()
-            .take(if release_only { 1 } else { 2 })
+            .take(if allow_ram_zero { 2 } else { 1 })
         {
             let (m, why, steps, end) = run_one(
                 arch,

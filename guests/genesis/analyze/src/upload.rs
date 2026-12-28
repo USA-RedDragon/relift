@@ -157,11 +157,11 @@ pub(crate) fn recover(
     writes: &mut BTreeSet<Access>,
 ) -> (Vec<Run>, Vec<Upload<Moment>>) {
     let rom = arch.bytes();
-    upload::recover(
+    upload::recover_definite(
         arch,
         eng,
         regs::DECLS.len(),
         &|| Genesis { rom, vdp: 0 },
-        Some(writes),
+        writes,
     )
 }

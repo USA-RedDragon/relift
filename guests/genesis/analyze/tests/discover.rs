@@ -340,6 +340,27 @@ fn compressed_z80_upload_is_recovered_by_running_the_decoder() {
 }
 
 #[test]
+fn z80_upload_uses_length_initialized_in_work_ram_by_startup() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x33FC, 0x000E, 0x00FF,
+            0x2000, 0x4EB9, 0, 0x1000, 0x4E72, 0x2700,
+        ],
+    );
+    c.words(
+        0x1000,
+        &[
+            0x3039, 0x00FF, 0x2000, 0x41F9, 0, 0x5000, 0x43F9, 0x00A0, 0, 0x12D8, 0x51C8, 0xFFFC,
+            0x33FC, 0, 0x00A1, 0x1100, 0x4E75,
+        ],
+    );
+    c.raw(0x5000, &Z80);
+    z80_checks(&run(&c), &Z80);
+}
+
+#[test]
 fn saved_registers_on_the_stack_keep_the_return_address() {
     let mut c = cart();
     c.words(RESET, &[0x4EB9, 0x0000, 0x1500])
