@@ -51,7 +51,7 @@ fn decode() {
     w(&mut r, id::COLORBUFFER_FORMAT, 2 << 16);
     w(&mut r, id::FRAMEBUFFER_DIM, 240 | 399 << 12 | 1 << 24);
     w(&mut r, id::COLORBUFFER_LOC, 0x1800_0000 >> 3);
-    w(&mut r, id::EARLYDEPTH_TEST2, 1);
+    w(&mut r, id::EARLYDEPTH_TEST1, 1);
     w(&mut r, id::EARLYDEPTH_FUNC, 3);
     let m = Merger::of(&r);
     assert!(m.blend && m.mode == 0);

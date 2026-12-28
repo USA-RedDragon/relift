@@ -131,13 +131,14 @@ fn depth_transform_gate_is_independent_of_w_buffering() {
 #[test]
 fn early_depth_is_not_silently_replaced_by_ordinary_depth() {
     use relift_gpu_pica::regs::id as rid;
-    for enable in [rid::EARLYDEPTH_TEST1, rid::EARLYDEPTH_TEST2] {
+    for second_gate in [0, 1] {
         let mut l = Vec::new();
         cmd(&mut l, rid::EARLYDEPTH_FUNC, &[2]);
         cmd(&mut l, rid::EARLYDEPTH_DATA, &[0xabcdef]);
-        cmd(&mut l, enable, &[1]);
+        cmd(&mut l, rid::EARLYDEPTH_TEST1, &[1]);
+        cmd(&mut l, rid::EARLYDEPTH_TEST2, &[second_gate]);
         l.extend(list(3, 0));
-        cmd(&mut l, enable, &[0]);
+        cmd(&mut l, rid::EARLYDEPTH_TEST1, &[0]);
         cmd(&mut l, id::DRAWARRAYS, &[1]);
         let seen = run(&l);
         assert_eq!(seen.len(), 2);
@@ -145,7 +146,7 @@ fn early_depth_is_not_silently_replaced_by_ordinary_depth() {
             seen[0].as_ref().expect_err("early depth must stop"),
             "output merger: early depth buffer (function 2, clear 0xabcdef)"
         );
-        assert!(seen[1].is_ok());
+        assert!(seen[1].is_ok(), "TEST2 alone must not stop: {:?}", seen[1]);
     }
 }
 

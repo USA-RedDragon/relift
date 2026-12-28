@@ -102,6 +102,7 @@ enum Kind {
     /// the less-than test, into a D16 depth buffer.
     Depth16,
     DepthOffset(u32),
+    EarlyDepthTest2(bool),
 }
 
 const RGBA4: u32 = 4;
@@ -385,7 +386,11 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x117, cf << 16 | [2, 1, 0, 0, 0][cf as usize]);
     l.one(0x116, if kind == Kind::Depth16 { 0 } else { 3 });
     l.one(0x11E, (H - 1) << 12 | W);
-    let depth_access = if kind == Kind::Depth16 { 3 } else { 0 };
+    let depth_access = if matches!(kind, Kind::Depth16 | Kind::EarlyDepthTest2(_)) {
+        3
+    } else {
+        0
+    };
     l.put(0x112, &[0xF, 0xF, depth_access, depth_access], true);
     l.one(0x107, if kind == Kind::Depth16 { 0x1F11 } else { 0xF00 });
     if let Kind::Blend(_) | Kind::FlushBlend = kind {
@@ -412,6 +417,15 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         | Kind::FlushBlend
         | Kind::Narrow(_)
         | Kind::Depth16 => {}
+        Kind::EarlyDepthTest2(on) => {
+            l.one(0x107, 0x1F11);
+            l.one(0x061, 3);
+            l.one(0x062, 1);
+            l.one(0x06A, 0x200000);
+            l.one(0x063, 1);
+            l.one(0x062, 0);
+            l.one(0x118, u32::from(on));
+        }
         Kind::DepthOffset(mode) => {
             l.one(0x06D, mode);
             l.put(0x04C, &[1, 0, f24(0.75)], true);
@@ -760,6 +774,19 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     assert_eq!((info.width, info.height), (400, 480));
     px.truncate(400 * 240 * 3);
     Some(px)
+}
+
+#[test]
+fn early_depth_test2_alone_draws_like_disabled() {
+    let Some(off) = draw("earlydepth-off", SHADER, Kind::EarlyDepthTest2(false)) else {
+        return;
+    };
+    let on = draw("earlydepth-test2", SHADER, Kind::EarlyDepthTest2(true))
+        .expect("the same renderer is available for both cases");
+    assert_eq!(on, off);
+    let pixels = on.as_chunks::<3>().0;
+    let red = pixels.iter().filter(|&&p| p == [255, 0, 0]).count();
+    assert!((47_800..48_200).contains(&red), "red pixels: {red}");
 }
 
 #[test]

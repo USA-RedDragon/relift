@@ -122,8 +122,7 @@ impl Merger {
             depth_func: f(dm, 4, 3),
             color_mask: [8, 9, 10, 11].map(|b| dm >> b & 1 != 0),
             depth_write: dm >> 12 & 1 != 0,
-            early_depth: r.get(id::EARLYDEPTH_TEST1) & 1 != 0
-                || r.get(id::EARLYDEPTH_TEST2) & 1 != 0,
+            early_depth: r.get(id::EARLYDEPTH_TEST1) & 1 != 0,
             early_func: f(r.get(id::EARLYDEPTH_FUNC), 0, 2),
             early_clear: r.get(id::EARLYDEPTH_DATA) & 0xff_ffff,
             color_read: r.get(id::COLORBUFFER_READ) & 15 != 0,
