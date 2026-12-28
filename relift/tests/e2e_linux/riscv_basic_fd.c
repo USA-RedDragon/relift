@@ -58,6 +58,8 @@
 #define N_MLOCK 228
 #define N_MUNLOCK 229
 #define N_MLOCK2 284
+#define N_READAHEAD 213
+#define N_FADVISE 223
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -136,6 +138,8 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_MLOCK 149
 #define N_MUNLOCK 150
 #define N_MLOCK2 325
+#define N_READAHEAD 187
+#define N_FADVISE 221
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -534,6 +538,41 @@ static long memory_lock_calls(void)
     return 0;
 }
 
+static long fadvise(long fd, unsigned long long offset, unsigned long long len, long advice)
+{
+#if __SIZEOF_LONG__ == 4
+    return call6(N_FADVISE, fd, (long)offset, (long)(offset >> 32), (long)len, (long)(len >> 32), advice);
+#else
+    return call4(N_FADVISE, fd, (long)offset, (long)len, advice);
+#endif
+}
+
+static long readahead(long fd, unsigned long long offset)
+{
+#if __SIZEOF_LONG__ == 4
+    return call4(N_READAHEAD, fd, (long)offset, (long)(offset >> 32), 4096);
+#else
+    return call4(N_READAHEAD, fd, (long)offset, 4096, 0);
+#endif
+}
+
+static long file_advice_calls(void)
+{
+    static const char name[] = "advice-fixture", value[] = "p";
+    const unsigned long long offset = (1ULL << 32) + 4096;
+    long fd = call4(N_OPENAT, -100, (long)name, 0102, 0600);
+    if (fd < 0 || position_io(N_PWRITE64, fd, value, offset) != 1)
+        return 78;
+    if (fadvise(fd, offset, 4096, 2) != 0 || fadvise(fd, offset, ~0ULL, 2) != -22 || fadvise(fd, offset, 4096, 99) != -22)
+        return 79;
+    if (readahead(fd, offset) || readahead(-1, offset) != -9)
+        return 80;
+    char b = 1;
+    if (call4(N_READ, fd, (long)&b, 1, 0) != 1 || b != 0 || position_io(N_PREAD64, fd, &b, offset) != 1 || b != 'p')
+        return 81;
+    return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 82 : 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -585,7 +624,9 @@ static long run(void)
         rc = copy_calls();
     if (!rc)
         rc = allocation_calls();
-    return rc ? rc : memory_lock_calls();
+    if (!rc)
+        rc = memory_lock_calls();
+    return rc ? rc : file_advice_calls();
 }
 
 #if defined(__x86_64__)

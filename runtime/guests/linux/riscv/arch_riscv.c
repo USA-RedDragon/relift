@@ -227,6 +227,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_prctl:
     case NR_seccomp: return lx_dispatch(c, mem, nr, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
+    case 213: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_readahead, a);
+        uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1], a[3] };
+        return lx_dispatch(c, mem, NR_readahead, b);
+    }
     case 214: return lx_dispatch(c, mem, NR_brk, a);
     case 215: return lx_dispatch(c, mem, NR_munmap, a);
     case 216: return lx_dispatch(c, mem, NR_mremap, a);
@@ -249,6 +255,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         memcpy(b, a, sizeof b);
         b[5] = (uint64_t)(uint32_t)b[5] * L_PAGE;
         return lx_dispatch(c, mem, NR_mmap, b);
+    }
+    case 223: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_fadvise64, a);
+        uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1],
+                         ((uint64_t)(uint32_t)a[4] << 32) | (uint32_t)a[3], a[5] };
+        return lx_dispatch(c, mem, NR_fadvise64, b);
     }
     case 226: return lx_dispatch(c, mem, NR_mprotect, a);
     case 227: return lx_dispatch(c, mem, NR_msync, a);
