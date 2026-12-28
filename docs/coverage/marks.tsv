@@ -468,6 +468,8 @@ runtime/guests/orbis/dialogs.c	coverage	ps5/libraries	libSceCommonDialog libSceI
 runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info
 runtime/guests/orbis/sce_time.c	coverage	orbis/syscalls	116 232
 runtime/guests/orbis/sce_time.c	coverage	ps5/syscalls	116 232
+runtime/guests/orbis/hle.c	coverage	orbis/syscalls	0 198
+runtime/guests/orbis/hle.c	coverage	ps5/syscalls	0 198
 runtime/guests/orbis/thread.c	coverage	orbis/syscalls	432
 runtime/guests/orbis/thread.c	coverage	ps5/syscalls	432
 runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info vibration light-bar trigger-effects

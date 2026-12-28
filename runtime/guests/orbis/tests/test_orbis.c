@@ -6701,6 +6701,62 @@ static void raw_thr_self_contract(bool ps5)
 TEST(orbis_ps5_raw_thr_self_stores_the_current_id) { raw_thr_self_contract(true); }
 TEST(orbis_ps4_raw_thr_self_stores_the_current_id) { raw_thr_self_contract(false); }
 
+static int indirect_syscall(uint32_t entry, uint32_t target, uint64_t a0, uint64_t timeout, uint64_t stack)
+{
+    g_c->r[RL_X64_RAX] = entry;
+    g_c->r[RL_X64_RDI] = target;
+    g_c->r[RL_X64_RSI] = a0;
+    g_c->r[RL_X64_RDX] = 0;
+    g_c->r[RL_X64_R10] = 0;
+    g_c->r[RL_X64_R8] = 0;
+    g_c->r[RL_X64_R9] = timeout;
+    g_c->r[RL_X64_RSP] = stack;
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void indirect_syscall_contract(bool ps5, uint32_t entry)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t guest_sp = g_c->r[RL_X64_RSP];
+    const uint64_t out = DATA + 0x100;
+    const uint64_t stack = DATA + 0x200;
+    const uint64_t timeout = DATA + 0x300;
+    CHECK_EQ(indirect_syscall(entry, 432, out, 0, UINT64_MAX), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK(rl_orbis_ld64(out) >= 10002 && rl_orbis_ld64(out) <= INT32_MAX);
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    CHECK(rl_orbis_write(out + 16, handler, sizeof handler));
+    CHECK_EQ(H3("sigaction", 12, out + 16, 0), 0);
+    g_handler_hits = 0;
+    CHECK_EQ(indirect_syscall(entry, entry, 0, 0, guest_sp), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_ENOSYS);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 12);
+    const uint64_t zero[2] = { 0, 0 };
+    const uint64_t frame[2] = { UINT64_MAX, 0 };
+    CHECK(rl_orbis_write(timeout, zero, sizeof zero));
+    CHECK(rl_orbis_write(stack, frame, sizeof frame));
+    CHECK_EQ(indirect_syscall(entry, 522, 0, timeout, stack), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK(rl_orbis_write(stack + 8, &timeout, sizeof timeout));
+    CHECK_EQ(indirect_syscall(entry, 522, 0, timeout, stack), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_ENOSYS);
+    CHECK_EQ(indirect_syscall(entry, 522, 0, timeout, UINT64_MAX - 3), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+}
+
+TEST(orbis_ps5_indirect_syscall) { indirect_syscall_contract(true, 0); }
+TEST(orbis_ps4_indirect_syscall) { indirect_syscall_contract(false, 0); }
+TEST(orbis_ps5_indirect_syscall_quad) { indirect_syscall_contract(true, 198); }
+TEST(orbis_ps4_indirect_syscall_quad) { indirect_syscall_contract(false, 198); }
+
 static int raw_pread(uint64_t fd, uint64_t out, uint64_t count, uint64_t offset)
 {
     g_c->r[RL_X64_RAX] = 475;

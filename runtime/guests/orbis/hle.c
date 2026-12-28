@@ -873,7 +873,9 @@ uint64_t rl_orbis_call_guest(rl_ctx *c, uint64_t fn, uint64_t a0, uint64_t a1, u
     uint64_t sp = (saved_sp - 256) & ~15ull;
     uint64_t ra = rl_orbis_host_return();
     sp -= 8;
-    (void)rl_orbis_write(sp, &ra, 8);
+    if (saved_sp < 272 || !rl_orbis_guest_accessible(sp, sizeof ra, RL_VM_W) ||
+        !rl_orbis_write(sp, &ra, sizeof ra))
+        rl_orbis_stop("orbis-stack", "cannot write the guest callback return slot");
     c->r[RL_X64_RSP] = sp;
     c->r[RL_X64_RDI] = a0;
     c->r[RL_X64_RSI] = a1;
@@ -963,10 +965,30 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         atomic_fetch_add_explicit(&syscall_counts[nr], 1, memory_order_relaxed);
 #endif
     int64_t result;
-    switch (nr) {
+    uint32_t target = nr;
+    if (nr == 0 || nr == 198) {
+        target = (uint32_t)k.a[0];
+        memmove(k.a, k.a + 1, sizeof k.a - sizeof k.a[0]);
+        k.a[5] = 0;
+        /** FreeBSD amd64 takes a sixth indirect argument after the veneer return address.
+         * pselect is the only currently supported six-argument target. */
+        if (target == 522) {
+            uint64_t sp = c->r[RL_X64_RSP];
+            const size_t word = sizeof k.a[5];
+            if (sp > UINT64_MAX - word || !rl_orbis_guest_accessible(sp + word, word, RL_VM_R) ||
+                !rl_orbis_read(sp + word, &k.a[5], word)) {
+                result = -RL_ORBIS_EFAULT;
+                goto completed;
+            }
+        }
+    }
+    switch (target) {
+    case 0: case 198:
+        result = -RL_ORBIS_ENOSYS;
+        break;
     case 20: case 24: case 25: case 39: case 43: case 47: case 60: case 79: case 81: case 117:
     case 194: case 195: case 253: case 328: case 330: case 331: case 332: case 333: case 334: case 360: case 361: {
-        const char *stop = rl_orbis_proc_syscall(&k, nr, &result);
+        const char *stop = rl_orbis_proc_syscall(&k, target, &result);
         if (stop)
             return rl_guest_fatal(c, "orbis-syscall", "%s", stop);
         break;
@@ -1028,10 +1050,19 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     default:
     unsupported:
         return rl_guest_fatal(c, "orbis-syscall", "unimplemented syscall %" PRIu32 " at guest pc %#" PRIx64,
-                              (uint32_t)c->r[RL_X64_RAX], c->pc);
+                              target, c->pc);
     }
+completed:
     c->cf = result < 0;
     c->r[RL_X64_RAX] = (uint64_t)(result < 0 ? -result : result);
+    if (target == 0 || target == 198) {
+        enum { ORBIS_SIGSYS = 12 };
+        rl_orbis_thread *t = rl_orbis_self();
+        if (t) {
+            (void)rl_orbis_signal_post(t, ORBIS_SIGSYS, false);
+            rl_orbis_signals_deliver(c);
+        }
+    }
     rl_orbis_signal_finish(&k);
     return rl_orbis_pending(c) ? RL_PENDING : RL_OK;
 }
