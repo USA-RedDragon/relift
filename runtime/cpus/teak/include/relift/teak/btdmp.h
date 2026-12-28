@@ -11,11 +11,17 @@
 typedef struct {
     uint16_t fifo[16], clock_config, enable;
     unsigned head, count;
+    bool external;
+    uint16_t control, setup[4];
 } rl_teak_btdmp;
 
 static inline bool rl_teak_btdmp_read(const rl_teak_btdmp *p, uint16_t offset, uint16_t *value)
 {
     switch (offset) {
+    case 0x20: *value = p->control; break;
+    case 0x24: case 0x26: case 0x28: case 0x2a:
+        *value = p->setup[(offset - 0x24) / 2];
+        break;
     case 0x22: *value = p->clock_config; break;
     case 0x3e: *value = p->enable; break;
     case 0x42: *value = !p->count ? 16 : p->count == 16 ? 8 : 0; break;
@@ -28,17 +34,23 @@ static inline bool rl_teak_btdmp_read(const rl_teak_btdmp *p, uint16_t offset, u
 static inline bool rl_teak_btdmp_write(rl_teak_btdmp *p, uint16_t offset, uint16_t value)
 {
     switch (offset) {
+    case 0x20: p->control = value; break;
+    case 0x24: case 0x26: case 0x28: case 0x2a:
+        p->setup[(offset - 0x24) / 2] = offset == 0x26 ? value & 3 : value;
+        break;
     case 0x22: p->clock_config = value; break;
     case 0x3e:
-        if (value > 1) return false;
-        p->enable = value;
+        if (!p->external && value > 1) return false;
+        p->enable = p->external ? value & 0x8000 : value;
         break;
     case 0x46:
         if (p->count == 16) return false;
         p->fifo[(p->head + p->count) % 16] = value;
         ++p->count;
         break;
-    case 0x4a: p->head = p->count = 0; break;
+    case 0x4a:
+        if (!p->external || (value & 4)) p->head = p->count = 0;
+        break;
     default: return false;
     }
     return true;

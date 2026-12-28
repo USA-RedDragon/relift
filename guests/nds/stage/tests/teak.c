@@ -177,4 +177,109 @@ TEST(teak_pending_mail_survives_core_reset)
     CHECK_EQ(r9(t, DSP + 36, 2), 0x4abc);
     CHECK(!rl_nds_stop_reason(t->m));
 }
+
+static void tx_reg(ndst *t, unsigned addr, unsigned value)
+{
+    w9(t, DSP + 8, 2, 0x1001);
+    w9(t, DSP + 4, 2, addr);
+    w9(t, DSP, 2, value);
+}
+
+static const int16_t source[] = {32767, -32768, 400, -800, 280, -136, 18, -48, 3, -3, -4, 4, 62, 82, -512, 1024};
+
+static void start_audio(ndst *t)
+{
+    CHECK(t);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w7(t, 0x04004700, 2, 0x8000);
+    CHECK_EQ(r7(t, 0x04004700, 2), 0x8000);
+    w9(t, DSP + 8, 2, 3);
+    w9(t, DSP + 4, 2, 0);
+    for (unsigned i = 0; i < 16; ++i) w9(t, DSP, 2, (uint16_t)source[i]);
+    ndst_both(t, 128);
+    w9(t, DSP + 8, 2, 0x5003);
+    w9(t, DSP + 4, 2, 0);
+    for (unsigned i = 0; i < 16; ++i) {
+        w9(t, DSP, 2, 0x0400);
+        w9(t, DSP, 2, 0x6d00 + i);
+        w9(t, DSP, 2, 0x0482);
+        w9(t, DSP, 2, 0x7dc6);
+        ndst_both(t, 160 + i * 32);
+    }
+    w9(t, DSP, 2, 0x57f0);
+    tx_reg(t, 0x82a0, 0x010f);
+    tx_reg(t, 0x82a2, 0x1004);
+    tx_reg(t, 0x82be, 0x8000);
+    ndst_both(t, 768);
+    w9(t, DSP + 8, 2, 0);
+    ndst_both(t, 1536);
+    (void)r9(t, DSP + 12, 2);
+    CHECK(!rl_nds_stop_reason(t->m));
+    rl_teak_cpu *cpu = &t->m->dd.dsp.cpu;
+    CHECK_EQ(rl_teak_data_read(cpu, 0x82c2), 8);
+}
+
+TEST(teak_audio_reset_after_playback)
+{
+    ndst *t = boot();
+    start_audio(t);
+    int16_t pcm[2];
+    ndst_both(t, RL_NDS_AUDIO_TICKS);
+    (void)r7(t, 0x04000500, 4);
+    CHECK_EQ(rl_nds_audio_take(t->m, pcm, 1), 1);
+    CHECK_EQ(pcm[0], 32767);
+    CHECK_EQ(pcm[1], -32768);
+    w9(t, DSP + 8, 2, 1);
+    tx_reg(t, 0x82a2, 0x1004);
+    tx_reg(t, 0x82be, 0x8000);
+    tx_reg(t, 0x82c6, 42);
+    tx_reg(t, 0x82c6, 43);
+    for (unsigned i = 2; i <= 6; ++i) {
+        ndst_both(t, i * RL_NDS_AUDIO_TICKS);
+        (void)r7(t, 0x04000500, 4);
+        CHECK_EQ(rl_nds_audio_take(t->m, pcm, 1), 1);
+        CHECK_EQ(pcm[0], 0);
+        CHECK_EQ(pcm[1], 0);
+        CHECK_EQ(t->m->dd.dsp.cpu.btdmp[0].count, 2);
+        CHECK(!rl_nds_stop_reason(t->m));
+    }
+}
+
+TEST(teak_audio_unsupported_running_clock)
+{
+    ndst *t = boot();
+    start_audio(t);
+    w7(t, 0x04004700, 2, 0);
+    w7(t, 0x04004700, 2, 0xa000);
+    ndst_both(t, RL_NDS_AUDIO_TICKS);
+    (void)r7(t, 0x04000500, 4);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "unsupported BTDMP0 clock"));
+    CHECK_EQ(t->m->dd.dsp.cpu.btdmp[0].count, 16);
+}
+
+TEST(teak_lifted_fifo_reaches_dsi_pcm)
+{
+    ndst *t = boot();
+    start_audio(t);
+    rl_teak_cpu *cpu = &t->m->dd.dsp.cpu;
+    for (unsigned i = 0; i < 9; ++i) {
+        if (i == 1) w7(t, 0x04004700, 2, 0x8004);
+        if (i == 2) w7(t, 0x04004700, 2, 0x8008);
+        if (i == 3) w7(t, 0x04004700, 2, 0x8000);
+        ndst_both(t, (i + 1) * RL_NDS_AUDIO_TICKS);
+        (void)r7(t, 0x04000500, 4);
+        int16_t pcm[2];
+        CHECK_EQ(rl_nds_audio_take(t->m, pcm, 1), 1);
+        CHECK_EQ(pcm[0], i == 8 || i == 2 ? 0 : i == 1 ? 200 : source[i * 2]);
+        CHECK_EQ(pcm[1], i == 8 || i == 2 ? 0 : i == 1 ? -400 : source[i * 2 + 1]);
+        CHECK_EQ(cpu->icu.request & 0x800, i == 7 ? 0x800 : 0);
+        if (i == 7) rl_teak_data_write(cpu, 0x8202, 0x800);
+    }
+    CHECK_EQ(rl_teak_data_read(cpu, 0x82c2), 16);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
 #endif

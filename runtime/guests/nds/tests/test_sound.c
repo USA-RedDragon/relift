@@ -97,6 +97,40 @@ TEST(dsi_nitro_output_follows_sound_enable_and_mix_ratio)
     CHECK_EQ(pcm[0], 0);
 }
 
+static void hpi_tx(ndst *t, uint16_t address, uint16_t value)
+{
+    w9(t, 0x04004308, 2, 0x1001);
+    w9(t, 0x04004304, 2, address);
+    w9(t, 0x04004300, 2, value);
+}
+
+TEST(dsi_nitro_samples_are_unchanged_with_dsp_held_in_reset)
+{
+    ndst *t = ndst_new();
+    rl_nds_set_dsi(t->m, true);
+    for (unsigned i = 0; i < 8; ++i) w9(t, DATA + 2 * i, 2, 0xc000);
+    channel(t, 0, DATA, TMR_ONE, 0, 4);
+    w7(t, SND(0), 4, cnt(VOL_MAX, 0, 0, PCM16 | LOOP | START));
+    int16_t pcm[16];
+    CHECK_EQ(frames(t, 5 * T, pcm, 8), 5);
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        if (phase) {
+            w9(t, 0x04004004, 4, 0x10006);
+            hpi_tx(t, 0x82a2, 0x1004);
+            hpi_tx(t, 0x82be, 0x8000);
+            hpi_tx(t, 0x82c6, 42);
+            hpi_tx(t, 0x82c6, 43);
+        }
+        for (int i = 0; i <= 8; ++i) {
+            w7(t, 0x04004700, 2, 0x8000 | i);
+            CHECK_EQ(frames(t, (6 + phase * 9 + i) * T, pcm, 8), 1);
+            CHECK_EQ(pcm[0], -0x800 * i);
+            CHECK_EQ(pcm[1], 0);
+            CHECK(!rl_nds_stop_reason(t->m));
+        }
+    }
+}
+
 TEST(sound_pcm16_starts_after_three_samples_and_ends_one_shot)
 {
     ndst *t = ndst_new();

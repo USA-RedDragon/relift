@@ -310,7 +310,7 @@ static int16_t host_sample(const nds_sound *s, int32_t level)
     return (int16_t)(v < -0x8000 ? -0x8000 : v > 0x7FFF ? 0x7FFF : v);
 }
 
-/** @brief GBATEK SNDEXCNT and GPIO Data Out: scale the NITRO contribution before the output gate; DSP is silent. */
+/** @brief GBATEK SNDEXCNT and GPIO Data Out: mix NITRO and BTDMP0 before the output gate. */
 static void output(rl_nds *m)
 {
     nds_sound *s = &m->snd;
@@ -324,12 +324,12 @@ static void output(rl_nds *m)
     if (m->dsi.on) {
         uint16_t ext = m->dd.mic.sndex;
         int gain = ext & 15;
-        if (!(ext & 0x8000) || !(m->dd.gpio.in & 0x80))
-            gain = 0;
-        if (gain > 8)
-            gain = 8;
-        l = (int16_t)(l * gain / 8);
-        r = (int16_t)(r * gain / 8);
+        int16_t pair[2] = {0};
+        nds_dsp_sample(m, pair);
+        if (gain > 8) gain = 8;
+        l = (int16_t)((l * gain + pair[0] * (8 - gain)) / 8);
+        r = (int16_t)((r * gain + pair[1] * (8 - gain)) / 8);
+        if (!(ext & 0x8000) || !(m->dd.gpio.in & 0x80)) l = r = 0;
     }
     s->made++;
     if (s->n == NDS_SND_RING) {

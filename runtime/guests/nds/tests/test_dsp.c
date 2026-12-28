@@ -204,3 +204,26 @@ TEST(dsi_dsp_binds_only_the_current_upload)
         w9(t, P + 8, 2, 1);
     }
 }
+
+TEST(dsi_dsp_btdmp_controls_do_not_run_in_reset)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    rl_teak_cpu *cpu = &t->m->dd.dsp.cpu;
+    rl_teak_data_write(cpu, 0x82be, 1);
+    CHECK_EQ(rl_teak_data_read(cpu, 0x82be), 0);
+    rl_teak_data_write(cpu, 0x82c6, 123);
+    rl_teak_data_write(cpu, 0x82ca, 0);
+    CHECK_EQ(rl_teak_data_read(cpu, 0x82c2), 0);
+    rl_teak_data_write(cpu, 0x82ca, 4);
+    CHECK_EQ(rl_teak_data_read(cpu, 0x82c2), 16);
+    w7(t, 0x04004700, 2, 0xa000);
+    rl_teak_data_write(cpu, 0x82a2, 0x1004);
+    rl_teak_data_write(cpu, 0x82be, 0x8000);
+    rl_teak_data_write(cpu, 0x82c6, 42);
+    rl_teak_data_write(cpu, 0x82c6, 43);
+    ndst_both(t, RL_NDS_AUDIO_TICKS);
+    (void)r7(t, 0x04000500, 4);
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(cpu->btdmp[0].count, 2);
+}

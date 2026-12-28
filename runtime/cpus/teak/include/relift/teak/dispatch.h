@@ -67,7 +67,8 @@ static inline void rl_teak_signal(rl_teak_cpu *c, uint16_t bits)
 static inline bool rl_teak_audio(rl_teak_cpu *c, unsigned channel, int16_t stereo[2])
 {
     if (channel >= 2 || !rl_teak_btdmp_pop(&c->btdmp[channel], stereo)) return false;
-    if (!c->btdmp[channel].count) rl_teak_icu_trigger(&c->icu, 0x0800);
+    const rl_teak_btdmp *tx = &c->btdmp[channel];
+    if (!tx->count && (!tx->external || (tx->control & 0xf00))) rl_teak_icu_trigger(&c->icu, 0x0800);
     return true;
 }
 

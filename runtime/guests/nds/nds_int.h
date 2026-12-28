@@ -587,6 +587,7 @@ typedef struct nds_camera {
 } nds_camera;
 
 void nds_dsp_reset(rl_nds *m);
+void nds_dsp_sample(rl_nds *m, int16_t pair[2]);
 void nds_dsp_clock(rl_nds *m, uint64_t now);
 uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now);
 void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);

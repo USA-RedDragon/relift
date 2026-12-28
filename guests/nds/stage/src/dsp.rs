@@ -142,6 +142,15 @@ mod tests {
         ] {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
+        let mut audio = bytes[..20].to_vec();
+        for i in 0..16u16 {
+            for word in [0x0400, 0x6d00 | i, 0x0482, 0x7dc6] {
+                audio.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        audio.extend_from_slice(&0x57f0u16.to_le_bytes());
+        let size = u16::try_from(audio.len() - 20).unwrap();
+        audio[10..12].copy_from_slice(&size.to_le_bytes());
         let root = std::env::temp_dir().join(format!("rl-teak-{}", std::process::id()));
         let dir = root.join("c");
         std::fs::create_dir_all(&dir).unwrap();
@@ -158,6 +167,7 @@ mod tests {
             ..Default::default()
         };
         if case == "mixed" {
+            spec.files.push(("pcm.tlf".into(), audio));
             spec.files.push(("a.tlf".into(), bytes.clone()));
             spec.files.push(("b.tlf".into(), bytes));
         }
@@ -191,16 +201,13 @@ mod tests {
             files.iter().any(|p| p.ends_with("teak_0/table.c")),
             case == "mixed"
         );
-        assert!(!dir.join("teak_1").exists());
+        assert!(!dir.join("teak_2").exists());
         if case == "mixed" {
-            let table = std::fs::read_to_string(dir.join("teak_0/table.c")).unwrap();
-            assert!(table.contains("rl_nds_teak_0_pc_7"));
+            let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();
+            assert!(table.contains("rl_nds_teak_1_pc_7"));
             let emitted = std::fs::read_to_string(dir.join("program.c")).unwrap();
-            assert!(
-                emitted.contains(
-                    "rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"
-                )
-            );
+            assert!(emitted
+                .contains("rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"));
         }
         assert!(!files.iter().any(|path| path.ends_with("unit.c")));
         #[cfg(target_os = "linux")]
