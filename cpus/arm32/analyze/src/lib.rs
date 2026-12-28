@@ -101,6 +101,7 @@ mod image;
 mod loc;
 mod platform;
 mod report;
+mod resume;
 mod val;
 
 pub use analysis::discover;
@@ -112,3 +113,4 @@ pub use report::{
     CopyKind, Edge, EdgeKind, Function, Limit, Origin, RamCopy, RegionCoverage, Report, Swi, Table,
     Unresolved, UnresolvedKind,
 };
+pub use resume::{banked_saved_pc, is_cpsr_control_write};

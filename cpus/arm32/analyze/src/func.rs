@@ -750,6 +750,9 @@ fn run_with<'a>(
     };
     r.add(entry, entry_state);
     r.explore();
+    if probe.is_none() && env.image.platform.dynamic_caller_mode(entry) {
+        r.resume_contexts();
+    }
     r.finish()
 }
 
@@ -984,6 +987,51 @@ impl Run<'_> {
                 continue;
             };
             self.step(key.0, &st);
+        }
+    }
+
+    fn resume_contexts(&mut self) {
+        let mut added = BTreeSet::new();
+        loop {
+            let resumes: Vec<_> = self
+                .out
+                .body
+                .keys()
+                .filter_map(|&at| {
+                    let to = crate::resume::banked_saved_pc(at, &|addr| {
+                        let l = Loc { addr, ..at };
+                        self.out
+                            .body
+                            .contains_key(&l)
+                            .then(|| self.env.image.fetch(l))
+                            .flatten()
+                    })?;
+                    if self.out.body.contains_key(&to)
+                        || self.env.entries.contains(&to)
+                        || !self.env.image.platform.owns(to.addr)
+                        || self.env.image.fetch(to).is_none()
+                        || self
+                            .out
+                            .data
+                            .iter()
+                            .any(|&(a, n)| to.addr.wrapping_sub(a) < u32::from(n))
+                        || !added.insert(to)
+                    {
+                        return None;
+                    }
+                    let mut st = self.merged.get(&at)?.clone();
+                    st.forget_reachable_locals();
+                    st.clobber((1 << SP) | (1 << LR), false);
+                    Some((to, st))
+                })
+                .collect();
+            if resumes.is_empty() {
+                break;
+            }
+            for (to, st) in resumes {
+                self.add(to, st);
+            }
+            self.explore();
         }
     }
 
