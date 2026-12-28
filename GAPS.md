@@ -814,6 +814,19 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### Nintendo 3DS (`3ds`)
 
+#### I/O blocks visible to applications (check first)
+
+An ordinary ARM11 application does not inherit a system module's I/O mappings. A [process mapping](https://www.3dbrew.org/wiki/Memory_layout) needs permission in its [extended header](https://www.3dbrew.org/wiki/NCCH/Extended_Header). These are physical bases from the [I/O overview](https://www.3dbrew.org/wiki/IO_Registers), not guest pointers. All remain open in [registers.tsv](docs/coverage/3ds/registers.tsv).
+
+- Not reachable from ARM11: ARM9 only: 0x10000000, 0x10001000, 0x10002000, 0x10003000, 0x10004000, 0x10006000, 0x10008000, 0x10009000, 0x1000A000, 0x1000B000, 0x1000C000, 0x1000D800, 0x10010000, 0x10011000, 0x10012000, 0x10018000.
+- Not reachable from applications: Boot11 or Kernel11 DMA: 0x10200000, 0x10206000.
+- No ordinary application register path: privileged modules, system buses or legacy mode: 0x10100000, 0x10101000, 0x10110000, 0x10111000, 0x10122000, 0x10140000, 0x10141000, 0x10142000, 0x10143000, 0x10144000, 0x10145000, 0x10160000, 0x10161000, 0x10163000, 0x10164000, 0x10165000, 0x10170000, 0x10171000, 0x10174000, 0x10178000, 0x10201000, 0x1020F000, 0x10300000.
+- Owner, mirror or application route unknown: 0x10121000, 0x10123000, 0x10172000, 0x10173000, 0x10175000, 0x10176000, 0x10177000, 0x10204000.
+- Service operations only, not raw register access: 0x10102000, 0x10103000, 0x10120000, 0x10130000, 0x10131000, 0x10132000, 0x10146000, 0x10147000, 0x10148000, 0x10162000, 0x10203000, 0x10207000.
+- Register requests through gsp::Gpu only; LCD Fill Color and GPU subsets do not establish a whole block: 0x10202000, 0x10400000.
+
+For the service-only group, the routes in address order are Y2R, CSND, camera, three New 3DS MVD blocks, HID, IR GPIO, IR and gyro I2C, microphone, DSP and another New 3DS MVD block. Check the corresponding IPC contract before adding code in `runtime/guests/3ds/`. Test from a client through the service, including readback or output. For the two GSP blocks, exercise HWRegs and check scan-out or GPU effects. A successful service call does not prove raw register semantics.
+
 #### PICA200 texture, geometry and display edges (large; needs console captures for ordering)
 
 - Missing: 3DSX and NCCH/CXI are read and can feed ARM11 discovery and a running guest. Vulkan rendering already covers ordinary draws, cube sampling and tested point-mode geometry. Projected and shadow textures and gas operations still stop; geometry register and EMIT ordering and display timing are incomplete or unverified.
