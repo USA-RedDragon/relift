@@ -14,6 +14,7 @@
 #include <string.h>
 
 static ctr_event *semaphore, *irq;
+static ctr_event *pipe_irq[8];
 static enum { EMPTY, LIFTED, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
 static bool ack, pipes;
 static uint16_t pipe_base;
@@ -76,6 +77,17 @@ static const char *advance(void)
         const char *error = rl_teak_step(&cpu, image);
         if (error)
             return error;
+        rl_teak_mailbox *reply = &cpu.apbp.to_host;
+        if (pipes && (reply->full & 4) && (reply->semaphore & 0x8000)) {
+            uint16_t slot = 0;
+            rl_teak_mailbox_recv(reply, 2, &slot);
+            rl_teak_mailbox_clear(reply, 0x8000);
+            if (slot >= 16)
+                return "DSP1 invalid notification slot";
+            if (pipe_irq[slot / 2])
+                ctr_event_signal(pipe_irq[slot / 2]);
+            return NULL;
+        }
         int16_t pair[2];
         if (rl_teak_audio(&cpu, 0, pair))
             return ctr_dsp_output(pair, 1);
@@ -198,6 +210,11 @@ static void detach(void)
 static int unload(ctr_call *k)
 {
     detach();
+    for (unsigned i = 0; i < 8; ++i) {
+        if (pipe_irq[i])
+            ctr_obj_unref(&pipe_irq[i]->o);
+        pipe_irq[i] = NULL;
+    }
     image = NULL;
     pipes = false;
     cpu = (rl_teak_cpu){0};
@@ -213,6 +230,26 @@ static int unload(ctr_call *k)
 
 static int interrupt(ctr_call *k)
 {
+    if (pipes && k->cmd[0] == 0x150082 && k->cmd[1] == 2 && k->cmd[2] < 8 && !k->cmd[3]) {
+        ctr_event **target = &pipe_irq[k->cmd[2]];
+        if (!k->cmd[4]) {
+            if (*target)
+                ctr_obj_unref(&(*target)->o);
+            *target = NULL;
+            return ctr_reply(k, CTR_OK, 1);
+        }
+        if (k->r.handle_count != 1 || k->r.handles[0]->kind != CTR_K_EVENT ||
+            k->r.handles[0] == (ctr_obj *)semaphore)
+            return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+        unsigned count = 0;
+        for (unsigned i = 0; i < 8; ++i)
+            count += pipe_irq[i] != NULL;
+        if (*target || count >= 6)
+            return ctr_reply(k, CTR_LIMIT, 1);
+        *target = (ctr_event *)k->r.handles[0];
+        ctr_obj_ref(&(*target)->o);
+        return ctr_reply(k, CTR_OK, 1);
+    }
     if (k->cmd[0] != 0x150082 || k->cmd[1] != 2 || k->cmd[2] != 2 || k->cmd[3])
         return ctr_unsupported(k, "interrupt other than audio pipe 2");
     if (!k->cmd[4]) {

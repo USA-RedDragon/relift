@@ -455,6 +455,33 @@ TEST(dsp_event_delivers_mask_after_direct_semaphore_clear)
     rl_audio_set_backend(NULL);
 }
 
+TEST(dsp_pipe_interrupt_accepts_both_notification_orders)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_9, sizeof upload_9);
+    CHECK(h);
+    uint32_t events[6];
+    for (unsigned i = 0; i < 6; ++i) {
+        c->r[1] = CTR_RESET_STICKY;
+        CHECK_EQ(svc(c, 0x17), RL_OK);
+        events[i] = c->r[1];
+        call(c, h, (uint32_t[]){ 0x150082, 2, i, 0, events[i] });
+    }
+    uint32_t out[16];
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x150082, 2, 6, 0, events[0] }, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_LIMIT);
+    for (unsigned i = 0; i < 2; ++i) {
+        call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+        irq_wait(c, events[2]);
+    }
+    CHECK_EQ(writes, 0u);
+    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, 0 });
+    call(c, h, (uint32_t[]){ 0x150082, 2, 6, 0, events[2] });
+    call(c, h, (uint32_t[]){ 0x120000 });
+}
+
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)
 {
     if (!T_FIXTURE(boot()))
