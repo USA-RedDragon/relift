@@ -112,6 +112,36 @@ fn point_size_export_is_dead_only_for_triangle_rasterization() {
 }
 
 #[test]
+fn static_route_selects_layer_and_viewport() {
+    for (control, kind, value) in [
+        (0x01240000, 3, 1),
+        (0x01280000, 4, 2 << 16),
+        (0x012c0000, 5, 0x10001),
+    ] {
+        let mut words = vec![
+            0x7e080280, 0x7e1002ff, value, 0xf80000cf, END[1], 0xf80008d4, 0x08080808,
+        ];
+        words.extend_from_slice(&END[2..]);
+        let c = catalog_positions(&words, 0, 2, 0x44, control);
+        assert_eq!(c.entries.len(), 2);
+        for key in c.entries.keys() {
+            assert_eq!(
+                key.requirements >> 16,
+                kind | ((value & 255) << 3) | ((value >> 16) << 11)
+            );
+        }
+        for bad in [0x100, 0x100000, if kind == 3 { 0x10000 } else { 0x8000 }] {
+            words[2] = bad;
+            assert!(
+                catalog_positions(&words, 0, 2, 0x44, control)
+                    .entries
+                    .is_empty()
+            );
+        }
+    }
+}
+
+#[test]
 fn dynamic_position_distances() {
     let mut words = vec![0x7e080280, 0xf80000cf, END[1], 0xf80008d1, END[1] & 255];
     words.extend_from_slice(&END[2..]);
@@ -155,7 +185,7 @@ fn constant_position_exports_require_the_exact_control_and_value() {
             assert_eq!(key.requirements, previous.requirements | (flag << 16));
             assert_eq!(&spv, old);
         }
-        for invalid in [0x7e100281, 0x7e1002f3, 0x7e120200 | value] {
+        for invalid in [0x7e1002c1, 0x7e1002f3, 0x7e120200 | value] {
             words[1] = invalid;
             if mask == 1 {
                 let dynamic = catalog_positions(&words, 0, 2, 0x44, control);

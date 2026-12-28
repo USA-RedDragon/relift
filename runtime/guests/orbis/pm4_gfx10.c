@@ -314,7 +314,7 @@ static bool uconfig(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 /** @brief Invert the viewport transform documented by Mesa RADV's
  * radv_get_viewport_xform. Reject nonfinite inputs and derived bounds. */
-static void viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+static void viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r, unsigned vp)
 {
     uint32_t vte = rl_orbis_pm4_reg(p, 0xA206);
     if (!vte)
@@ -326,7 +326,7 @@ static void viewport(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_ras
     static const char *const field[] = { "XSCALE", "XOFFSET", "YSCALE", "YOFFSET", "ZSCALE", "ZOFFSET" };
     float v[6];
     for (unsigned i = 0; i < 6; i++) {
-        uint32_t bits = rl_orbis_pm4_reg(p, 0xA10F + i);
+        uint32_t bits = rl_orbis_pm4_reg(p, 0xA10F + vp * 6 + i);
         memcpy(&v[i], &bits, sizeof bits);
         if (!isfinite(v[i]))
             rl_orbis_pm4_fail(p, k, "nonfinite PA_CL_VPORT_%s", field[i]);
@@ -348,7 +348,7 @@ static uint32_t scissor_edge(uint32_t word, int32_t offset)
     return edge < 0 ? 0 : (uint32_t)edge;
 }
 
-static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r, unsigned vp)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
     if (mode & 16)
@@ -370,7 +370,7 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
         r->x += (float)dx;
         r->y += (float)dy;
     }
-    const uint32_t regs[] = { 0xA00C, 0xA081, 0xA090, 0xA094 };
+    const uint32_t regs[] = { 0xA00C, 0xA081, 0xA090, 0xA094 + vp * 2 };
     const char *const names[] = { "SCREEN", "WINDOW", "GENERIC", "VPORT" };
     r->right = r->bottom = UINT32_MAX;
     for (unsigned i = 0; i < (mode & 2 ? 4u : 3u); i++) {
@@ -396,7 +396,7 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
         r->bottom = r->top;
 }
 
-static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r)
+static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r, unsigned vp)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA205), clip = rl_orbis_pm4_reg(p, 0xA204);
     /** @brief Mesa d31140da gfx103.json and radv_cmd_buffer.c:13719 map bit 19 to LAST_VERTEX_EXT. */
@@ -452,12 +452,12 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     r->cull_back = (mode & 2) != 0;
     r->clockwise = (mode & 4) != 0;
     r->dx_clip = (clip & (1u << 19)) != 0;
-    viewport(p, k, r);
+    viewport(p, k, r, vp);
     if (r->depth_clamp && (!r->viewport_enabled || !r->dx_clip || r->min_depth != 0 || r->max_depth != 1 ||
         (rl_orbis_pm4_reg(p, 0xA003) & 0x10000) || rl_orbis_pm4_reg(p, 0xA0B4) ||
         rl_orbis_pm4_reg(p, 0xA0B5) != 0x3F800000))
         rl_orbis_pm4_fail(p, k, "ZCLIP_DISABLE requires unit viewport clamp");
-    scissor(p, k, r);
+    scissor(p, k, r, vp);
 }
 
 /** @brief Single-level 2D surfaces. Mesa ac_descriptors.c combines
@@ -561,8 +561,13 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         bytes = c->format == RL_ORBIS_R8 ? 1 : 2;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
-    if ((view >> 13) != slice || slice > last || size >> 28)
+    unsigned end = view >> 13;
+    uint32_t out = rl_orbis_pm4_reg(p, 0xA207);
+    bool layer = (out == 0x01240000 || out == 0x012C0000) && !(rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13));
+    if (end < slice || end > last || size >> 28 || (end != slice && !layer))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
+    else
+        c->extra_layers = end - slice;
     uint32_t attrib = rl_orbis_pm4_reg(p, base + 5);
     if (attrib & (7u << 12))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB.NUM_SAMPLES", i);
@@ -621,6 +626,39 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (stride * (last + 1) > (UINT64_C(1) << 48) - c->image.address)
         rl_orbis_pm4_fail(p, k, "CB_COLOR%u_VIEW slice address overflow", i);
     c->image.address += stride * slice;
+}
+
+/** @brief Mesa d31140da ac_descriptors.c:1377 and radv_cmd_buffer.c:4530,4602.
+ * A constant POS1.z uses one relative slice and one viewport/scissor pair
+ * for the entire draw. Resolve before overlap checks or memory access. */
+bool rl_orbis_gfx10_route(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d, unsigned layer, unsigned vp)
+{
+    if (layer && (d->depth.test || d->depth.stencil_test))
+        return rl_orbis_pm4_fail(p, k, "VS layer requires color-only draw");
+    for (unsigned i = 0; i < 8; i++) {
+        rl_orbis_color *c = &d->color[i];
+        if (!c->image.bytes_per_pixel)
+            continue;
+        if (layer > c->extra_layers)
+            return rl_orbis_pm4_fail(p, k, "VS layer outside CB_COLOR%u_VIEW", i);
+        c->image.address += (uint64_t)c->image.pitch * c->image.storage_rows * layer;
+        c->extra_layers = 0;
+    }
+    if (vp) {
+        if (vp > 15 || d->raster.depth_clamp || !d->raster.viewport_enabled)
+            return rl_orbis_pm4_fail(p, k, "VS viewport requires enabled unclamped transform");
+        const uint8_t *written = p->written[RL_PM4_CONTEXT];
+        unsigned first = p->profile->ranges[RL_PM4_CONTEXT].first;
+        for (unsigned i = 0; i < 6; i++)
+            if (!written[0xA10F + 6 * vp + i - first])
+                return rl_orbis_pm4_fail(p, k, "missing viewport transform %u", vp);
+        if ((rl_orbis_pm4_reg(p, 0xA292) & 2) &&
+            (!written[0xA094 + 2 * vp - first] || !written[0xA095 + 2 * vp - first]))
+            return rl_orbis_pm4_fail(p, k, "missing viewport scissor %u", vp);
+        d->raster = (rl_orbis_raster){ 0 };
+        raster(p, k, &d->raster, vp);
+    }
+    return !p->error[0];
 }
 
 /** @brief Mesa gfx103.json and radv_graphics_state.h: only operations with direct Vulkan semantics. */
@@ -742,7 +780,7 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
     if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP)
         rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE");
-    raster(p, k, &d->raster);
+    raster(p, k, &d->raster, 0);
     attachments(p, k, d);
     if ((rl_orbis_pm4_reg(p, 0xA205) & 0x3800u) && (!d->depth.test || d->depth.image.bytes_per_pixel != 4))
         rl_orbis_pm4_fail(p, k, "PA_SU_POLY_OFFSET requires D32");

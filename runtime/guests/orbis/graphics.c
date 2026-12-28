@@ -61,10 +61,13 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
         issue(pair, "unsupported VS constant position requirements");
         return;
     }
+    if (((flags & RL_ORBIS_VS_LAYER) && kind != 3 && kind != 5) ||
+        ((flags & RL_ORBIS_VS_VIEWPORT) && kind != 4 && kind != 5))
+        issue(pair, "VS route incompatible with POS1 controls");
     uint32_t layout = (flags >> 8) & 63;
     uint32_t count = layout ? layout - 1 : (flags & param ? 2 : 0);
     if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | RL_ORBIS_VS_PARAM1 |
-                   RL_ORBIS_VS_POINT_SIZE | RL_ORBIS_VS_CONSTANT_POS | 0x3F00u)) ||
+                   RL_ORBIS_VS_POINT_SIZE | RL_ORBIS_VS_CONSTANT_POS | RL_ORBIS_VS_LAYER | RL_ORBIS_VS_VIEWPORT | 0x3F00u)) ||
         count > 32 || (count < 2 && (flags & RL_ORBIS_VS_PARAM1)) ||
         (!!count != !!(flags & RL_ORBIS_GS_PARAM0)) || (!count && (flags & RL_ORBIS_GS_PARAM0_ZW)) ||
         (!layout && count && (flags & param) != param))

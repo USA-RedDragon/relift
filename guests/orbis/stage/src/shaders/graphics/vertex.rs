@@ -75,12 +75,12 @@ fn image_binding(p: &[Inst], users: u32) -> Result<bool, String> {
 /// is POS1.x. GFX10 packs layer and viewport together in POS1.z. Elide
 /// only a private, adjacent constant producer on an unbranched path.
 fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, String> {
-    let (kind, mask, source, reason) = match control {
+    let (kind, mask, mut source, reason) = match control {
         0x00400101 => (1, 1, 242, "VS clip distance requires +1.0"),
         0x00400100 => (2, 1, 242, "VS cull distance requires +1.0"),
-        0x01240000 => (3, 4, 128, "VS layer requires zero"),
-        0x01280000 => (4, 4, 128, "VS viewport index requires zero"),
-        0x012c0000 => (5, 4, 128, "VS layer and viewport require zero"),
+        0x01240000 => (3, 4, 128, "VS requires constant layer 0..255"),
+        0x01280000 => (4, 4, 128, "VS requires constant viewport 0..15"),
+        0x012c0000 => (5, 4, 128, "VS requires constant layer and viewport"),
         _ => return Err("VS PA_CL_VS_OUT_CNTL unsupported position outputs".into()),
     };
     let pos = program
@@ -93,6 +93,25 @@ fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, Strin
     } else {
         extra.raw[1] >> 16 & 255
     };
+    let mut route = 0;
+    if mask == 4 && pos != 0 {
+        let producer = program[pos - 1];
+        source = producer.raw[0] & 511;
+        let value = match source {
+            128..=192 => source - 128,
+            255 if producer.words() == 2 => producer.raw[1],
+            _ => return Err(reason.into()),
+        };
+        let allowed = match kind {
+            3 => 0xff,
+            4 => 0xf0000,
+            _ => 0xf00ff,
+        };
+        if value & !allowed != 0 {
+            return Err(reason.into());
+        }
+        route = ((value & 255) << 19) | ((value >> 16) << 27);
+    }
     if pos == 0
         || program[pos].raw[0] != 0xf80000cf
         || extra.raw[0] != 0xf80008d0 | mask
@@ -112,7 +131,7 @@ fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, Strin
         .map_err(|e| e.to_string())?;
     program.remove(pos + 1);
     program.remove(pos - 1);
-    Ok(kind << 16)
+    Ok((kind << 16) | route)
 }
 
 /// The draw disables stream-out and admits at most two interpolators.

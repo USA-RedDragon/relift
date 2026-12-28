@@ -1452,7 +1452,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (rl_ld32(mem, DATA + 0x64) == 5)
+                if (rl_ld32(mem, DATA + 0x64) == 6)
+                    expected = x >= 3 && x < 8 && y >= 2 && y < 13 ? 0xFFFF00FFu : 0;
+                else if (rl_ld32(mem, DATA + 0x64) == 5)
                     expected = 0;
                 else if (rl_ld32(mem, DATA + 0x64) == 4)
                     expected = x < 8 ? 0 : 0xFFFF00FFu;
@@ -4499,6 +4501,45 @@ static void submit_graphics(enum graphics_feature feature)
                 fprintf(stderr, "distance %u: %s", n, out);
             CHECK_EQ(rc, 33);
         }
+        segs[1].size = 0x8000;
+        g_data[0x58] = 1;
+        g_data[0x64] = 6;
+        uint32_t routed[sizeof extra_vs / 4 + 1];
+        memcpy(routed, extra_vs, pos * 4);
+        routed[pos] = 0x7E1002FF;
+        routed[pos + 1] = 0x00010001;
+        memcpy(routed + pos + 2, extra_vs + pos + 1, sizeof extra_vs - 4 * (pos + 1));
+        routed[pos + 4] = 0xF80008D4;
+        routed[pos + 5] = 0x08080808;
+        pair[0] = variants[1];
+        pair[0].code = routed;
+        pair[0].code_bytes = sizeof routed;
+        pair[0].requirements |= RL_ORBIS_VS_PARAM1 | (5u << 16) | (1u << 19) | (1u << 27);
+        memcpy(g_data + (SHADER - DATA), routed, sizeof routed);
+        point_state[5] = controls[4];
+        memcpy(tail, point_state, sizeof point_state);
+        tail += sizeof point_state;
+        uint32_t route[] = {
+            0xC0016900, 0x318, (DATA + 0x4000) >> 8, 0xC0016900, 0x31B, 2 << 13,
+            0xC0016900, 0x3B8, (1 << 24) | 2, 0xC0016900, 0x292, 2,
+            0xC0066900, 0x115, 0x40800000, 0x40800000, 0x41000000, 0x41000000, 0x3F800000, 0,
+            0xC0026900, 0x96, 0x80020003, 0x000D000C,
+        };
+        size += sizeof route / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &size, 4);
+        memcpy(tail, route, sizeof route);
+        memcpy(tail + sizeof route, commands + count - 11, 44);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "routed: %s", out);
+        CHECK_EQ(rc, 33);
+        route[5] = 0;
+        memcpy(tail, route, sizeof route);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "layer outside CB_COLOR0_VIEW"));
+        route[5] = 2 << 13;
+        route[21] = 0x98;
+        memcpy(tail, route, sizeof route);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing viewport scissor"));
         return;
     }
 #include "unorm_spv.inc"

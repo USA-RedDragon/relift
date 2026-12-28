@@ -1518,6 +1518,14 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         pair->pixel = pair->diagnostic_pixel;
     }
     bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
+    rl_orbis_pm4_draw routed;
+    if (!error && !ngg && pair->vertex && (pair->vertex->requirements & RL_ORBIS_VS_CONSTANT_POS)) {
+        uint32_t flags = pair->vertex->requirements;
+        routed = *d;
+        if (!rl_orbis_gfx10_route(p, k, &routed, (flags & RL_ORBIS_VS_LAYER) >> 19, (flags & RL_ORBIS_VS_VIEWPORT) >> 27))
+            return false;
+        d = &routed;
+    }
     bool packed = !ngg && pair->vertex && (pair->vertex->requirements & RL_ORBIS_VS_PACKED);
     if (packed && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->restart))
         return rl_orbis_pm4_fail(p, k, "packed VS requires non-indexed draw: vertex order is observable");
@@ -1729,6 +1737,9 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
 {
     if (!programs || p->profile != &rl_orbis_pm4_gfx10)
         return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
+    for (unsigned i = 0; i < 8; i++)
+        if (d->color[i].extra_layers)
+            return rl_orbis_pm4_fail(p, k, "unresolved CB_COLOR%u_VIEW layer route", i);
     return execute(programs, p, k, d);
 }
 

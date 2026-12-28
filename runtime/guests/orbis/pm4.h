@@ -118,7 +118,7 @@ static inline unsigned rl_orbis_color_count(uint32_t format)
 
 typedef struct rl_orbis_color {
     rl_orbis_attachment image;
-    unsigned write_mask;
+    unsigned write_mask, extra_layers;
     bool srgb, swap_rb, blend;
     enum { RL_ORBIS_RGBA8, RL_ORBIS_R32F, RL_ORBIS_RG32F, RL_ORBIS_RA32F, RL_ORBIS_RGBA16F, RL_ORBIS_RGBA16_UNORM,
            RL_ORBIS_RGBA16_UINT, RL_ORBIS_RGBA16_SINT, RL_ORBIS_RG16F, RL_ORBIS_RG16_UINT, RL_ORBIS_RGBA16_SNORM,
@@ -244,6 +244,9 @@ struct rl_orbis_pm4 {
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */
 extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
+
+/** @brief Project a statically proven VS route onto a single Vulkan draw. */
+bool rl_orbis_gfx10_route(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d, unsigned layer, unsigned vp);
 
 /** @brief A command processor for profile, with its register file zeroed; NULL when out of memory. */
 rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb);
