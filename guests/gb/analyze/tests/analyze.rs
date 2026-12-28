@@ -224,6 +224,36 @@ fn mbc6_discovers_the_two_rom_windows_independently() {
 }
 
 #[test]
+fn mbc1_discovers_only_valid_reachable_lower_vectors() {
+    let mut cart = Cart::new(1, 6)
+        .put(0, 0x150, &[0xc3, 0x00, 0x40])
+        .put(1, 0x4000, &[0xf3, 0x3e, 1, 0xea, 0x00, 0x40])
+        .put(
+            0x21,
+            0x4006,
+            &[0x3e, 1, 0xea, 0x00, 0x60, 0xcd, 0x00, 0x02, 0x18, 0xfe],
+        );
+    let base = 0x20 * ROM_BANK_SIZE;
+    cart.rom[base + 0x200..base + 0x20a]
+        .copy_from_slice(&[0x3e, 6, 0xea, 0xff, 0xff, 0xfb, 0x00, 0x00, 0xf3, 0xc9]);
+    cart.rom[base + 0x40] = 0xd9;
+    cart.rom[base + 0x48] = 0xd3;
+    cart.rom[base + 0x50] = 0xd9;
+    cart.rom[base + 0x58] = 0xd9;
+    let r = cart.analyze();
+    assert!(r.remapped_lower && has(&r, 0x20, 0x0200));
+    assert!(has(&r, 0x20, 0x50));
+    for addr in [0x40, 0x48, 0x58] {
+        assert!(!has(&r, 0x20, addr));
+    }
+    assert!(
+        r.unresolved
+            .iter()
+            .any(|u| u.kind == UnresolvedKind::InvalidVector && u.detail == "IRQ vector 20:0048")
+    );
+}
+
+#[test]
 fn reset_state_maps_bank_one() {
     let r = Cart::new(0x19, 0x02)
         .put(0, 0x150, &[0xCD, 0x00, 0x40, 0xC9])

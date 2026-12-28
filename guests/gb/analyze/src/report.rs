@@ -43,6 +43,8 @@ pub enum UnresolvedKind {
     Illegal,
     /// An instruction runs past the end of its bank window.
     RunsOffWindow,
+    /// A mapped interrupt or RST vector did not validate as code.
+    InvalidVector,
     /// A location the image does not hold.
     OutsideRom,
 }
@@ -65,6 +67,7 @@ impl UnresolvedKind {
             UnresolvedKind::ContextDepth => "context-depth",
             UnresolvedKind::Illegal => "illegal-opcode",
             UnresolvedKind::RunsOffWindow => "runs-off-window",
+            UnresolvedKind::InvalidVector => "invalid-vector",
             UnresolvedKind::OutsideRom => "outside-rom",
         }
     }

@@ -187,6 +187,12 @@ fn header_checksum_matches_the_documented_formula() {
 fn multicart_is_found_only_when_the_layout_says_so() {
     let multi = synth::mbc1_multicart();
     assert!(is_mbc1_multicart(&multi));
+    let mut two_headers = multi.clone();
+    two_headers[0x80104..0x80134].fill(0);
+    two_headers[0xC0104..0xC0134].fill(0);
+    assert!(is_mbc1_multicart(&two_headers));
+    two_headers[0x104..0x134].fill(0);
+    assert!(!is_mbc1_multicart(&two_headers));
     assert_eq!(
         Cartridge::parse(&multi).expect("valid").mapper(),
         MapperKind::Mbc1M

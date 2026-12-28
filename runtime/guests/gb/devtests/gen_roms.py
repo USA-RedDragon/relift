@@ -1440,7 +1440,73 @@ def register_pcm(cgb_header, color_hardware):
 
 
 
+def mbc1_lower_execution(layout):
+    logo = bytes.fromhex(
+        "CE ED 66 66 CC 0D 00 0B 03 73 00 83 00 0C 00 0D 00 08 11 1F 88 89 00 0E "
+        "DC CC 6E E6 DD DD D9 99 BB BB 67 63 6E 0E EC CC DD DC 99 9F BB B9 33 3E"
+    )
+    multi = layout == "multi"
+    size, step = (64, 16) if multi else (128, 32)
+    rom = bytearray(size * 0x4000)
+    rom[:0x8000] = cartridge([(0x150, bytes.fromhex("C3 00 41"))], cgb=True)
+    rom[0x147:0x14A] = bytes((1, 5 if multi else 6, 0))
+    opcodes = (0xAF, 0x3C, 0x3D, 0x2F)
+    results = (0x00, 0xA1, 0x9F, 0x5F)
+    main = bytearray.fromhex("F3 31 FE DF")
+
+    def expect(v):
+        return bytes((0x0E, v, 0xFE, v, 0xC2, 0, 0x7F))
+
+    def end_of_bank(n):
+        return (
+            bytes.fromhex("01 52 51 11 54 53 21 00 C0 CD FF 3F")
+            + load(0xC000)
+            + expect(0x51 + n)
+        )
+
+    if layout == "hidden":
+        main += write(0x4000, 1)
+        main += load(0xFF00) + bytes.fromhex("6F 26 60 3E 01 77 CD 00 02")
+    else:
+        for select in range(4):
+            main += write(0x4000, select)
+            if layout != "ordinary":
+                main += write(0x6000, 1)
+            n = select if layout != "ordinary" else 0
+            main += load(0x0000) + expect(opcodes[n])
+            main += load(0x3FFF) + expect(0x70 + n)
+            main += bytes.fromhex("CD 00 02") + expect(results[n])
+            main += load(0xFF80) + expect(0xB0 + n)
+            main += end_of_bank(n)
+            main += write(0x6000, 0) + load(0x0000) + expect(opcodes[0])
+            main += load(0x3FFF) + expect(0x70) + end_of_bank(0)
+    main += PASS
+    for n in range(4):
+        b = n * step * 0x4000
+        rom[b:b + 2] = bytes((opcodes[n], 0xC9))
+        rom[b + 0x3FFF] = 0x70 + n
+        vector = write(0xFF80, 0xB0 + n) + bytes((0xD9,))
+        rom[b + 0x50:b + 0x50 + len(vector)] = vector
+        code = write(0xFF80, 0) + write(0xFFFF, 4) + write(0xFF0F, 4)
+        code += bytes.fromhex("FB 00 F3 3E A0 C3 00 00")
+        rom[b + 0x200:b + 0x200 + len(code)] = code
+        rom[b + 0x4000] = 0xC9
+        rom[b + 0x4100:b + 0x4100 + len(main)] = main
+        rom[b + 0x7F00:b + 0x7F04] = bytes.fromhex("47 40 18 FE")
+        if n == 1 and multi:
+            rom[b + 0x104:b + 0x134] = logo
+    rom[0x104:0x134] = logo
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 255
+    total = (sum(rom) - rom[0x14E] - rom[0x14F]) & 65535
+    rom[0x14E:0x150] = total.to_bytes(2, "big")
+    return bytes(rom)
+
+
 ROMS = {
+    "register-mbc1-lower-large.gbc": lambda: mbc1_lower_execution("large"),
+    "register-mbc1-lower-multi.gbc": lambda: mbc1_lower_execution("multi"),
+    "register-mbc1-lower-ordinary.gbc": lambda: mbc1_lower_execution("ordinary"),
+    "register-mbc1-lower-hidden.gbc": lambda: mbc1_lower_execution("hidden"),
     "register-pcm-mono.gb": lambda: register_pcm(False, False),
     "register-pcm-compat.gb": lambda: register_pcm(False, True),
     "register-pcm-native.gbc": lambda: register_pcm(True, True),

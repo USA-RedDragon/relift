@@ -79,17 +79,10 @@ impl Cartridge {
     }
 }
 
-/// Whether a 1 MiB MBC1 image holds several games: a multicart has the
-/// logo at the start of at least two of the banks `$10`, `$20` and `$30`
-/// (each game's own header), which a single game never does.
+/// Whether a 1 MiB MBC1 image has a Nintendo logo in its base header and
+/// at a second 256 KiB subcartridge header boundary.
 #[must_use]
 pub fn is_mbc1_multicart(rom: &[u8]) -> bool {
-    if rom.len() != 64 * ROM_BANK_SIZE {
-        return false;
-    }
-    let hits = [0x10, 0x20, 0x30]
-        .into_iter()
-        .filter(|b| rom_bank(rom, *b).is_some_and(|bank| bank[LOGO_START..][..LOGO.len()] == LOGO))
-        .count();
-    hits >= 2
+    let logo = |b| rom_bank(rom, b).is_some_and(|bank| bank[LOGO_START..][..LOGO.len()] == LOGO);
+    rom.len() == 64 * ROM_BANK_SIZE && logo(0) && [0x10, 0x20, 0x30].into_iter().any(logo)
 }

@@ -157,6 +157,9 @@ pub(crate) enum Store {
 pub(crate) struct Outcome {
     pub body: BTreeMap<Loc, u8>,
     pub calls: Vec<CallSite>,
+    pub irq_vectors: BTreeSet<Loc>,
+    pub mbc1_mode_probe: bool,
+    pub mbc1_mapped_lower: bool,
     pub exits: Vec<(u16, State)>,
     pub escapes: Vec<(Val, Val, State)>,
     pub unresolved: Vec<(Unresolved, Dep)>,
@@ -289,6 +292,14 @@ fn is_ram(addr: u16) -> bool {
 }
 
 fn pin(model: &BankModel, loc: Loc, st: &mut State) {
+    if model.mbc1_lower()
+        && loc.addr < 0x4000
+        && loc.bank != 0
+        && let Some(shift) = model.lower_shift()
+    {
+        st.cart_selector = Bv::Known(1);
+        st.hi = Bv::Known(loc.bank >> shift);
+    }
     if loc.is_window() && !model.uses_shared_mapping() {
         if model.split_rom() {
             let shift = BankModel::mbc6_window_shift(loc.addr);
@@ -418,7 +429,7 @@ impl<'a> Run<'a> {
     }
 
     fn flow(&self, st: &State, addr: u16) -> Result<Loc, (UnresolvedKind, bool)> {
-        if addr < 0x4000 && !self.env.model.uses_shared_mapping() {
+        if addr < 0x4000 && !self.env.model.remapped_lower() {
             return Ok(Loc::fixed(addr));
         }
         match st.window_bank(self.env.model, addr) {
@@ -464,6 +475,24 @@ impl<'a> Run<'a> {
                 false,
             );
             return;
+        }
+        if self.env.model.mbc1_lower() {
+            if self.irq_vectors(loc, &st) {
+                st.kill_all();
+            }
+            if matches!(
+                ins.opcode.mnemonic,
+                Mnemonic::Di | Mnemonic::Ei | Mnemonic::Reti
+            ) {
+                self.out.entry_dep = true;
+            }
+            st.irq = match (ins.opcode.mnemonic, st.irq) {
+                (Mnemonic::Di, _) => Some(0),
+                (Mnemonic::Ei, Some(2)) => Some(2),
+                (Mnemonic::Ei, _) => Some(1),
+                (Mnemonic::Reti, _) | (_, Some(1)) => Some(2),
+                _ => st.irq,
+            };
         }
         let len = ins.length();
         if self.record_body {
@@ -601,6 +630,45 @@ impl<'a> Run<'a> {
         self.fall(loc, end, s);
     }
 
+    fn irq_vectors(&mut self, site: Loc, st: &State) -> bool {
+        let WindowBank::Known(bank) = st.window_bank(self.env.model, 0) else {
+            return false;
+        };
+        if bank == 0 {
+            return st.irq == Some(2) && st.irq_mask != Some(0);
+        }
+        self.out.mbc1_mapped_lower = true;
+        if st.irq.is_none() && matches!(self.mode, Mode::Alone) {
+            self.out.entry_dep = true;
+        }
+        if st.irq != Some(2) {
+            return false;
+        }
+        let mask = st.irq_mask.unwrap_or(0x1f);
+        let mut reaches = false;
+        for i in 0..5 {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            let vector = Loc {
+                bank,
+                addr: 0x40 + i * 8,
+            };
+            if verify(self.env.image, self.env.known, vector) {
+                self.out.irq_vectors.insert(vector);
+                reaches = true;
+            } else {
+                self.unresolved(
+                    site,
+                    UnresolvedKind::InvalidVector,
+                    format!("IRQ vector {vector}"),
+                    false,
+                );
+            }
+        }
+        reaches
+    }
+
     fn branch_states(&self, st: &State, cond: Option<Cond>) -> (Option<State>, Option<State>) {
         let Some(c) = cond else {
             return (Some(*st), None);
@@ -697,7 +765,9 @@ impl<'a> Run<'a> {
             });
             return;
         }
-        if self.env.model.uses_shared_mapping() {
+        if self.env.model.uses_shared_mapping()
+            || self.env.model.mbc1_lower() && n < 0x4000 && !loc.is_window()
+        {
             match self.flow(&st, n) {
                 Ok(t) => self.enter(t, st),
                 Err((_, true))
@@ -708,6 +778,18 @@ impl<'a> Run<'a> {
                 Err((k, dep)) => self.unresolved(loc, k, format!("falls into ${n:04X}"), dep),
             }
             return;
+        }
+        if self.env.model.lower_shift().is_some()
+            && loc.is_window()
+            && n < 0x8000
+            && let WindowBank::Known(bank) = st.window_bank(self.env.model, n)
+            && bank != loc.bank
+        {
+            self.out.mbc1_mode_probe = true;
+            if self.env.model.mbc1_lower() {
+                self.enter(Loc { addr: n, bank }, st);
+                return;
+            }
         }
         if !loc.is_window() && n >= 0x4000 {
             match self.flow(&st, n) {
@@ -764,7 +846,9 @@ impl<'a> Run<'a> {
                         self.branches.push((loc, t));
                         self.enter(t, st);
                     }
-                    Err((UnresolvedKind::UnknownBank, false)) if self.env.model.few().is_some() => {
+                    Err((UnresolvedKind::UnknownBank, false))
+                        if addr >= 0x4000 && self.env.model.few().is_some() =>
+                    {
                         for bank in self.env.model.few().into_iter().flatten() {
                             let t = Loc { bank, addr };
                             self.branches.push((loc, t));
@@ -800,8 +884,23 @@ impl<'a> Run<'a> {
                     return;
                 }
                 match self.flow(&st, addr) {
+                    Ok(t)
+                        if kind == CallKind::Rst
+                            && self.env.model.mbc1_lower()
+                            && t.bank != 0
+                            && !verify(self.env.image, self.env.known, t) =>
+                    {
+                        self.unresolved(
+                            loc,
+                            UnresolvedKind::InvalidVector,
+                            format!("RST vector {t}"),
+                            false,
+                        );
+                    }
                     Ok(t) => self.call(loc, t, kind, ret, st),
-                    Err((UnresolvedKind::UnknownBank, false)) if self.env.model.few().is_some() => {
+                    Err((UnresolvedKind::UnknownBank, false))
+                        if addr >= 0x4000 && self.env.model.few().is_some() =>
+                    {
                         for bank in self.env.model.few().into_iter().flatten() {
                             self.call(loc, Loc { bank, addr }, kind, ret, st);
                         }
@@ -1112,6 +1211,9 @@ impl<'a> Run<'a> {
         self.out.cell_deps.extend(o.cell_deps.iter().copied());
         self.out.shadows.extend(o.shadows.iter().copied());
         self.out.inlined.extend(o.inlined.iter().copied());
+        self.out.irq_vectors.extend(o.irq_vectors.iter().copied());
+        self.out.mbc1_mode_probe |= o.mbc1_mode_probe;
+        self.out.mbc1_mapped_lower |= o.mbc1_mapped_lower;
         self.out.stores.extend(o.stores.iter().cloned());
         self.out.ram.extend(o.ram.iter().copied());
         self.out.dyn_writes.extend(o.dyn_writes.iter().copied());
@@ -1561,7 +1663,7 @@ impl<'a> Run<'a> {
     }
 
     fn rom_byte(&self, bank: u16, addr: u16) -> Option<u8> {
-        let bank = if addr < 0x4000 && !self.env.model.uses_shared_mapping() {
+        let bank = if addr < 0x4000 && !self.env.model.remapped_lower() {
             0
         } else {
             bank
@@ -1590,7 +1692,7 @@ impl<'a> Run<'a> {
         let Base::Rom(bank) = s.base else {
             return Vec::new();
         };
-        let tloc = if s.off < 0x4000 && !self.env.model.uses_shared_mapping() {
+        let tloc = if s.off < 0x4000 && !self.env.model.remapped_lower() {
             Loc::fixed(s.off)
         } else {
             Loc { bank, addr: s.off }
@@ -1695,7 +1797,7 @@ impl<'a> Run<'a> {
 
     fn overlaps_code(&self, bank: u16, a: u16) -> bool {
         let l = |addr: u16| {
-            if addr < 0x4000 && !self.env.model.uses_shared_mapping() {
+            if addr < 0x4000 && !self.env.model.remapped_lower() {
                 Loc::fixed(addr)
             } else {
                 Loc { bank, addr }
@@ -1757,6 +1859,14 @@ impl<'a> Run<'a> {
     }
 
     fn write_event(&mut self, at: Loc, st: &State, w: Write) {
+        if let Write::Mbc1Mode(mode) = w {
+            self.out.mbc1_mode_probe |= mode != Some(0);
+            if self.env.model.mbc1_lower() {
+                self.out.touches = true;
+                self.out.impure = true;
+            }
+            return;
+        }
         self.out.impure = true;
         match w {
             Write::Bank(b) => {
@@ -1778,6 +1888,8 @@ impl<'a> Run<'a> {
             Write::Ram { addr, val } => self.ram_store(at, st, addr, val),
             Write::Param => self.out.store_dep = true,
             Write::Mapper => self.out.touches = true,
+            Write::Mbc1Mode(_) => unreachable!(),
+            Write::IrqMask => self.out.entry_dep = true,
             Write::Unknown => {}
         }
     }
@@ -1799,14 +1911,7 @@ impl<'a> Run<'a> {
                 if let Elem::Const { value, .. } = e
                     && (0x150..0x8000).contains(&value)
                 {
-                    let target = if value < 0x4000 {
-                        Some(Loc::fixed(value))
-                    } else {
-                        match st.window_bank(self.env.model, value) {
-                            WindowBank::Known(bank) => Some(Loc { bank, addr: value }),
-                            _ => None,
-                        }
-                    };
+                    let target = self.flow(st, value).ok();
                     self.out.taken.push(AddressTaken {
                         site: at,
                         value,
@@ -1933,7 +2038,10 @@ impl<'a> Run<'a> {
         self.branches.dedup();
         let body = &self.out.body;
         for &(from, to) in &self.branches {
-            if to.bank != from.bank && from.is_window() || to.addr > from.addr {
+            if to.bank != from.bank && (from.is_window() || self.env.model.mbc1_lower())
+                || to > from
+                || to.addr > from.addr
+            {
                 continue;
             }
             let mut reads = false;

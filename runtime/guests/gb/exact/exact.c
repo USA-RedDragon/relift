@@ -628,7 +628,9 @@ int rl_gbx_stage(rl_startup *tx, rlgbd *h, const rl_gb_program *p, bool dmg)
     g->rom_len = p->rom_len;
     g->dmg = dmg;
     g->mbc1 = p->rom_len > 0x147 && p->rom[0x147] >= 1 && p->rom[0x147] <= 3;
-    g->remapped_lower = rlgbd_remaps_lower_window(h) != 0;
+    g->remapped_lower = p->remapped_lower != 0;
+    if (g->remapped_lower && !g->mbc1 && !rlgbd_remaps_lower_window(h))
+        return -1;
     static rl_fn_entry window[WINDOW_END];
     static rl_unit unit;
     uint32_t base = g->remapped_lower ? 0 : WINDOW;

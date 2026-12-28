@@ -298,6 +298,24 @@ pub fn build(
             }
         )),
     );
+    let refused: std::collections::BTreeSet<_> = report
+        .unresolved
+        .iter()
+        .filter(|u| u.kind == relift_gb_analyze::UnresolvedKind::InvalidVector)
+        .map(|u| &u.detail)
+        .collect();
+    for vector in refused {
+        ui.note(&Line::new().text(format!("not lifted: {vector} did not validate as code")));
+    }
+    if rom.len() == 0x100000 && matches!(rom.get(0x147), Some(1..=3)) {
+        ui.note(
+            &Line::new().text(if relift_gb_formats::cartridge::is_mbc1_multicart(&rom) {
+                "MBC1M: Nintendo logos at subcartridge header boundaries"
+            } else {
+                "MBC1: no matching Nintendo subcartridge header; using the regular layout"
+            }),
+        );
+    }
     ui.begin(row, "lift");
     let image_id = relift_stage::sha256(&rom);
     let mods = tk.hook_mods(HookCpu::Sm83, &["rom"])?;
@@ -426,6 +444,7 @@ pub fn build(
                     title: &name,
                     model: &p.model,
                     save,
+                    remapped_lower: report.remapped_lower,
                     entry: tk.entry(),
                     learn: &if wasi {
                         String::new()

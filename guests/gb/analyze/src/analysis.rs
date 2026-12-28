@@ -117,10 +117,7 @@ fn analyze_once(rom: &[u8], seen: &[Loc]) -> Result<Report, AnalyzeError> {
     crate::state::reset_pools();
     let mut limits: FxMap<Loc, usize> = FxMap::default();
     for _ in 0..MAX_RESTARTS {
-        let mut d = Driver::new(model, Image::new(rom), &limits);
-        d.seed(rom, seen);
-        d.solve();
-        d.switch_roots();
+        let d = Driver::discover(model, rom, seen, &limits);
         let fences = d.fences();
         if fences.is_empty() {
             return Ok(d.report(rom, name, banks));
@@ -130,14 +127,42 @@ fn analyze_once(rom: &[u8], seen: &[Loc]) -> Result<Report, AnalyzeError> {
             *m = (*m).min(n);
         }
     }
-    let mut d = Driver::new(model, Image::new(rom), &limits);
-    d.seed(rom, seen);
-    d.solve();
-    d.switch_roots();
-    Ok(d.report(rom, name, banks))
+    Ok(Driver::discover(model, rom, seen, &limits).report(rom, name, banks))
 }
 
 impl<'a> Driver<'a> {
+    fn discover(
+        model: BankModel,
+        rom: &'a [u8],
+        seen: &[Loc],
+        limits: &'a FxMap<Loc, usize>,
+    ) -> Self {
+        let run = |model| {
+            let mut d = Self::new(model, Image::new(rom), limits);
+            d.seed(rom, seen);
+            d.solve();
+            d.switch_roots();
+            d
+        };
+        let d = run(model);
+        if model.lower_shift().is_some()
+            && (seen.iter().any(|l| l.addr < 0x4000 && l.bank != 0)
+                || d.outcomes().any(|o| o.mbc1_mode_probe))
+        {
+            let mapped = run(model.with_mbc1_lower());
+            if mapped.outcomes().any(|o| o.mbc1_mapped_lower) {
+                return mapped;
+            }
+        }
+        d
+    }
+
+    fn outcomes(&self) -> impl Iterator<Item = &Outcome> {
+        self.results
+            .values()
+            .flat_map(|(alone, root)| std::iter::once(alone).chain(root.iter()))
+    }
+
     fn new(model: BankModel, image: Image<'a>, limits: &'a FxMap<Loc, usize>) -> Driver<'a> {
         Driver {
             model,
@@ -365,6 +390,8 @@ impl Driver<'_> {
         start.lo = reset.lo;
         start.hi = reset.hi;
         start.cart_selector = reset.cart_selector;
+        start.irq = reset.irq;
+        start.irq_mask = reset.irq_mask;
         let entry = if let crate::state::WindowBank::Known(bank) =
             start.window_bank(&self.model, 0x100)
             && self.model.uses_shared_mapping()
@@ -403,7 +430,9 @@ impl Driver<'_> {
             } else {
                 l.addr < 0x4000
                     && (l.bank == 0
-                        || self.model.uses_shared_mapping() && usize::from(l.bank) < banks)
+                        || self.model.uses_shared_mapping() && usize::from(l.bank) < banks
+                        || self.model.mbc1_lower()
+                            && (1..=3).any(|hi| self.model.lower_bank(hi) == Some(l.bank)))
             };
             if !inside || self.roots.contains_key(&l) {
                 continue;
@@ -469,8 +498,10 @@ impl Driver<'_> {
             self.table_log.extend(o.tables.iter().copied());
         }
         let mut new_calls = Vec::new();
+        let mut irq_vectors = BTreeSet::new();
         let mut changed_cells = Vec::new();
         for o in std::iter::once(&alone).chain(root.iter()) {
+            irq_vectors.extend(o.irq_vectors.iter().copied());
             for c in &o.calls {
                 new_calls.push((c.target, Origin::Call(c.kind)));
             }
@@ -501,6 +532,14 @@ impl Driver<'_> {
                         }
                     }
                 }
+            }
+        }
+        for vector in irq_vectors {
+            if let std::collections::btree_map::Entry::Vacant(e) = self.roots.entry(vector) {
+                let mut st = State::symbolic();
+                st.irq = Some(0);
+                e.insert(st);
+                self.add_entry(vector, Origin::Root);
             }
         }
         for (t, o) in new_calls {
@@ -841,7 +880,7 @@ impl Driver<'_> {
             unreached_pointers,
             mapper,
             banks,
-            remapped_lower: self.model.uses_shared_mapping(),
+            remapped_lower: self.model.remapped_lower(),
             functions,
             edges,
             coverage,

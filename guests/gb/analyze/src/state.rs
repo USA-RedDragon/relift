@@ -384,6 +384,8 @@ pub(crate) struct State {
     pub lo: Bv,
     pub hi: Bv,
     pub cart_selector: Bv,
+    pub irq: Option<u8>,
+    pub irq_mask: Option<u8>,
     pub sp: Option<i16>,
     stack: Frame,
     pub cells: Stored,
@@ -416,6 +418,8 @@ impl State {
             lo: Bv::Unknown,
             hi: Bv::Unknown,
             cart_selector: Bv::Unknown,
+            irq: None,
+            irq_mask: None,
             sp: Some(0),
             stack: Frame::TOP,
             cells: Stored::NONE,
@@ -438,6 +442,8 @@ impl State {
             lo: Bv::Known(lo),
             hi: Bv::Known(u16::from(hi)),
             cart_selector: Bv::Known(model.reset_selector()),
+            irq: Some(0),
+            irq_mask: Some(0),
             ..State::blank()
         }
     }
@@ -482,6 +488,12 @@ impl State {
         }
         if self.hi != other.hi {
             self.hi = Bv::Unknown;
+        }
+        if self.irq != other.irq {
+            self.irq = None;
+        }
+        if self.irq_mask != other.irq_mask {
+            self.irq_mask = None;
         }
         if self.cart_selector != other.cart_selector {
             self.cart_selector = Bv::Unknown;
@@ -658,6 +670,16 @@ impl State {
                 _ => WindowBank::Unknown,
             };
         }
+        if addr < 0x4000 && model.mbc1_lower() {
+            return match (self.cart_selector, self.hi) {
+                (Bv::Known(1), Bv::Known(hi)) => model
+                    .lower_bank(hi)
+                    .map_or(WindowBank::Unknown, WindowBank::Known),
+                (Bv::Known(1), Bv::Entry | Bv::Param) | (Bv::Param, _) => WindowBank::Param,
+                (Bv::Known(1), _) => WindowBank::Unknown,
+                _ => WindowBank::Known(0),
+            };
+        }
         let known = |b: Bv| match b {
             Bv::Known(v) => Some(v),
             _ => None,
@@ -771,6 +793,10 @@ pub(crate) enum Write {
     Bank(BankWrite),
     /// A write through the cartridge's shared mapper.
     Mapper,
+    /// The MBC1 mode-bit value, used to detect the need for lower-window discovery.
+    Mbc1Mode(Option<u8>),
+    /// A write to IE in a remappable lower-window analysis.
+    IrqMask,
     /// A store to a RAM address, with the value and the value stored on
     /// this path just before at the other byte of the word at `addr - 1`
     /// and `addr + 1`.
@@ -849,7 +875,7 @@ pub(crate) struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn rom_byte(&self, bank: u16, addr: u16) -> Option<u8> {
-        let bank = if addr < 0x4000 && !self.model.uses_shared_mapping() {
+        let bank = if addr < 0x4000 && !self.model.remapped_lower() {
             0
         } else {
             bank
@@ -873,7 +899,7 @@ impl Ctx<'_> {
     }
 
     fn load_rom(&self, st: &State, s: Sym) -> Val {
-        let bank = if s.off < 0x4000 && !self.model.uses_shared_mapping() {
+        let bank = if s.off < 0x4000 && !self.model.remapped_lower() {
             Some(0)
         } else {
             match st.window_bank(self.model, s.off) {
@@ -1486,6 +1512,22 @@ fn store(cx: &Ctx<'_>, st: &mut State, a: Addr, v: Val, events: &mut Vec<Write>)
         if before != st.cart_selector {
             events.push(Write::Mapper);
         }
+    }
+    if let Addr::Abs(0xffff) = a
+        && cx.model.mbc1_lower()
+    {
+        st.irq_mask = v.konst().map(|v| v & 0x1f);
+        events.push(Write::IrqMask);
+    }
+    if let Addr::Abs(0x6000..=0x7fff) = a
+        && cx.model.lower_shift().is_some()
+    {
+        let mode = v.konst().map(|v| v & 1);
+        if cx.model.mbc1_lower() {
+            st.cart_selector = mode.map_or(Bv::Param, |n| Bv::Known(u16::from(n)));
+        }
+        events.push(Write::Mbc1Mode(mode));
+        return;
     }
     if let Addr::Abs(x) = a
         && let Some(shift) = cx.model.mbc6_flash_port(x)

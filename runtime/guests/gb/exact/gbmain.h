@@ -89,6 +89,8 @@ typedef struct rl_gb_program {
     uint32_t live_count;
     /** @brief Optional hook-only bundled mod table. */
     const rl_mods *mods;
+    /** @brief The lift emitted code for a remappable lower ROM window. */
+    uint8_t remapped_lower;
 } rl_gb_program;
 
 /**

@@ -912,6 +912,8 @@ pub struct Program<'a> {
     /// code to, which the next build reads ([`read_learned`]); empty for
     /// none.
     pub learn: &'a str,
+    /// Whether discovery emitted bank-aware lower-window code.
+    pub remapped_lower: bool,
 }
 
 /// The configured save filename, or a native ROM path whose extension is replaced at launch.
@@ -1408,9 +1410,14 @@ pub fn program_c_with_mods(
             "    char save[sizeof {save} + sizeof \".sav\"];\n    if (!rl_file_save_path_adjacent(save, sizeof save, {save}, \".sav\"))\n        save[0] = '\\0';"
         );
     }
+    let lower = if p.remapped_lower {
+        "    prog.remapped_lower = 1;\n"
+    } else {
+        ""
+    };
     let _ = write!(
         t,
-        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u, {} }};\n    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u, {} }};\n{lower}    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         units.iter().filter(listed).count(),
         c_string(p.title),
         c_string(p.model),
@@ -1578,6 +1585,7 @@ mod tests {
                 save: Save::File(""),
                 entry: Entry::Main,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(
@@ -1797,6 +1805,7 @@ mod tests {
                 save: Save::File(""),
                 entry: Entry::Main,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(
@@ -1942,6 +1951,7 @@ mod tests {
                 save: Save::File(""),
                 entry: Entry::Main,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(prog.contains("{ 0xc000u, 0xc3u, gb_ram_c000 },"), "{prog}");
@@ -1965,6 +1975,7 @@ mod tests {
                 save: Save::File("a.sav"),
                 entry: Entry::Main,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(
@@ -1989,6 +2000,7 @@ mod tests {
                 save: Save::BesideRom("/a.b/Some ??- Game.gbc"),
                 entry: Entry::Main,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(
@@ -2017,6 +2029,7 @@ mod tests {
                 save: Save::File("a.sav"),
                 entry: Entry::Android,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(c.contains("int SDL_main(int argc, char **argv)"), "{c}");
@@ -2046,6 +2059,7 @@ mod tests {
                 save: Save::File("a.sav"),
                 entry: Entry::Ios,
                 learn: "",
+                remapped_lower: false,
             },
         );
         assert!(c.contains("int rl_ios_main(int argc, char **argv)"), "{c}");

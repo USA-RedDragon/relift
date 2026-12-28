@@ -51,6 +51,7 @@ pub struct BankModel {
     banks: usize,
     ram_banks: usize,
     shared: Option<RomMapping>,
+    mbc1_lower: bool,
 }
 
 impl BankModel {
@@ -75,6 +76,7 @@ impl BankModel {
                 banks,
                 ram_banks: 0,
                 shared: None,
+                mbc1_lower: false,
             }),
             _ => None,
         }
@@ -99,6 +101,7 @@ impl BankModel {
             banks,
             ram_banks: 0,
             shared: None,
+            mbc1_lower: false,
         }
     }
 
@@ -111,6 +114,34 @@ impl BankModel {
 
     pub(crate) fn uses_shared_mapping(&self) -> bool {
         self.shared.is_some()
+    }
+
+    pub(crate) fn with_mbc1_lower(self) -> Self {
+        Self {
+            mbc1_lower: true,
+            ..self
+        }
+    }
+
+    pub(crate) fn mbc1_lower(&self) -> bool {
+        self.mbc1_lower
+    }
+
+    pub(crate) fn lower_shift(&self) -> Option<u32> {
+        match self.kind {
+            Some(MapperKind::Mbc1) if self.banks > 32 => Some(5),
+            Some(MapperKind::Mbc1M) if self.banks > 16 => Some(4),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn lower_bank(&self, hi: u16) -> Option<u16> {
+        let bank = (usize::from(hi & 3) << self.lower_shift()?) % self.banks;
+        Some(bank as u16)
+    }
+
+    pub(crate) fn remapped_lower(&self) -> bool {
+        self.uses_shared_mapping() || self.mbc1_lower
     }
 
     pub(crate) fn shared_bank(id: u16, addr: u16) -> Option<u16> {

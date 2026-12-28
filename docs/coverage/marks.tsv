@@ -934,6 +934,7 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd
 runtime/guests/gb/devtests/ci_rustyboi_cases.toml	coverage-test	gb/modes	dma.oam-dma-transfer.oam-dma-transfer
 runtime/guests/gb/devtests/ci_cases.toml	coverage-test	gb/modes	dma.vdma.source-and-destination
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0x8000 0xFF68 0xFF69 0xFF6A 0xFF6B
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0x0000
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-functions.sgb-clock-speed
 runtime/guests/gb/tests/test_frame_pacing.c	coverage-test	gb/modes	sgb.sgb-functions.sgb-clock-speed
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd0A sgb.cmd0B sgb.cmd15 sgb.cmd16 sgb.sgb-color-palettes.system-color-palette-memory sgb.sgb-vram-transfer.vram-transfers sgb.sgb-vram-transfer.transfer-data sgb.sgb-vram-transfer.preparing-the-display

@@ -4834,3 +4834,52 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-upload-atf-attr-set.png"]
 timeout_frames = 88
+
+[[case]]
+id = "reg-mbc1-lower-large"
+rom = "register-mbc1-lower-large.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+no_learn = true
+
+[[case]]
+id = "reg-mbc1-lower-multi"
+rom = "register-mbc1-lower-multi.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+no_learn = true
+
+[[case]]
+id = "reg-mbc1-lower-ordinary"
+rom = "register-mbc1-lower-ordinary.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+no_learn = true
+
+[[case]]
+id = "reg-mbc1-lower-hidden"
+rom = "register-mbc1-lower-hidden.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+no_learn = true
+expect_stop = "MBC1 maps another bank at 0x0000"
