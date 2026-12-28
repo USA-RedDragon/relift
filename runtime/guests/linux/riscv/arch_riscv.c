@@ -136,6 +136,10 @@ static int64_t positional_vector(rl_ctx *c, uint8_t *mem, uint32_t nr, const uin
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
+    case 0: return lx_dispatch(c, mem, NR_io_setup, a);
+    case 1: return lx_dispatch(c, mem, NR_io_destroy, a);
+    case 2: return lx_dispatch(c, mem, NR_io_submit, a);
+    case 3: return lx_dispatch(c, mem, NR_io_cancel, a);
     case 5: return lx_dispatch(c, mem, NR_setxattr, a);
     case 6: return lx_dispatch(c, mem, NR_lsetxattr, a);
     case 7: return lx_dispatch(c, mem, NR_fsetxattr, a);
@@ -160,6 +164,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 27: return lx_dispatch(c, mem, NR_inotify_add_watch, a);
     case 28: return lx_dispatch(c, mem, NR_inotify_rm_watch, a);
     case 29: return lx_dispatch(c, mem, NR_ioctl, a);
+    case 30: return lx_dispatch(c, mem, NR_ioprio_set, a);
+    case 31: return lx_dispatch(c, mem, NR_ioprio_get, a);
     case 33: return lx_dispatch(c, mem, NR_mknodat, a);
     case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
@@ -331,10 +337,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         case 95: return a[4] ? -L_ENOSYS : lx_dispatch(c, mem, NR_waitid, a);
         case 413: return lx_dispatch(c, mem, NR_pselect6, a);
         case 414: return lx_dispatch(c, mem, NR_ppoll, a);
+        case 416: return lx_dispatch(c, mem, NR_io_pgetevents, a);
         default: return -L_ENOSYS;
         }
     }
     switch (nr) {
+    case 4: return lx_dispatch(c, mem, NR_io_getevents, a);
     case 72: return lx_dispatch(c, mem, NR_pselect6, a);
     case 73: return lx_dispatch(c, mem, NR_ppoll, a);
     case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
@@ -343,6 +351,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         if (a[3])
             return -L_ENOSYS;
         return lx_dispatch(c, mem, NR_wait4, a);
+    case 292: return lx_dispatch(c, mem, NR_io_pgetevents, a);
     default: return -L_ENOSYS;
     }
 }

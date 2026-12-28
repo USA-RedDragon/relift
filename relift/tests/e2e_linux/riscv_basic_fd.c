@@ -854,6 +854,61 @@ static long file_wait_calls(void)
     return 0;
 }
 
+static long aio_calls(void)
+{
+#if defined(__riscv)
+    enum { setup = 0, destroy = 1, getevents = 4, submit = 2, cancel = 3, ioprio_set = 30, ioprio_get = 31 };
+#if __riscv_xlen == 32
+    enum { pgetevents = 416 };
+#else
+    enum { pgetevents = 292 };
+#endif
+#else
+    enum { setup = 206, destroy = 207, getevents = 208, submit = 209, cancel = 210, pgetevents = 333, ioprio_set = 251, ioprio_get = 252 };
+#endif
+    unsigned long ctx = 0;
+    if (call4(setup, 0, (long)&ctx, 0, 0) != -22 || ctx || call4(setup, 8, (long)&ctx, 0, 0) || !ctx)
+        return 109;
+    static const char file[] = "aio-source", data[] = "aio";
+    long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
+    if (fd < 0)
+        return 120;
+    struct {
+        unsigned long long token;
+        unsigned keys[2];
+        unsigned short opcode, priority;
+        unsigned fd;
+        unsigned long long ptr, len, off, reserved;
+        unsigned flags, resfd;
+    } req = { .token = 0x123456789abcdeffULL, .opcode = 1, .fd = (unsigned)fd, .ptr = (unsigned long)data, .len = 3, .off = 1 };
+    _Static_assert(sizeof req == 64, "Linux iocb ABI");
+    void *list[] = { &req };
+    if (call4(submit, ctx, 1, (long)list, 0) != 1)
+        return 121;
+    unsigned long long ev[4];
+#if defined(__riscv) && __riscv_xlen == 32
+    long completed = call6(pgetevents, ctx, 1, 1, (long)ev, 0, 0);
+#else
+    long completed = call6(getevents, ctx, 1, 1, (long)ev, 0, 0);
+#endif
+    if (completed != 1 || ev[0] != req.token || ev[1] != (unsigned long)&req || ev[2] != 3 || ev[3])
+        return 122;
+    char got[4];
+    if (call4(N_READ, fd, (long)got, sizeof got, 0) != 4 || got[0] || got[1] != 'a' || got[2] != 'i' || got[3] != 'o')
+        return 123;
+    long long quick[2] = { 0, 0 };
+    if (call6(pgetevents, ctx, 1, 1, (long)ev, (long)quick, 0))
+        return 124;
+    if (call4(cancel, ctx, (long)&req, (long)ev, 0) != -22 || call4(destroy, ctx, 0, 0, 0) ||
+        call4(destroy, ctx, 0, 0, 0) != -22 || call4(N_CLOSE, fd, 0, 0, 0))
+        return 125;
+    long priority = call4(ioprio_get, 1, 0, 0, 0);
+    if (priority < 0 || call4(ioprio_set, 1, 0, priority, 0) || call4(ioprio_get, 1, 0, 0, 0) != priority ||
+        call4(ioprio_get, 0, 0, 0, 0) != -22 || call4(ioprio_set, 0, 0, 0, 0) != -22)
+        return 126;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -923,7 +978,9 @@ static long run(void)
     long wait = rc ? 0 : file_wait_calls();
     if (transfer && wait)
         return 112;
-    return rc ? rc : transfer ? transfer : wait;
+    if (rc || transfer || wait)
+        return rc ? rc : transfer ? transfer : wait;
+    return aio_calls();
 }
 
 #if defined(__x86_64__)
