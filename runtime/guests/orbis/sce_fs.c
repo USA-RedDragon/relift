@@ -823,7 +823,6 @@ static int open_path(rl_orbis_call *k, const char *api)
             host_flags |= O_EXCL;
         if (flags & FB_O_APPEND)
             host_flags |= O_APPEND;
-#ifndef _WIN32
         const bool guarded_create = k->raw && (flags & FB_O_CREAT) && e == RL_ORBIS_ENOENT;
         if (k->raw && (flags & FB_O_CREAT)) {
             if (guarded_create)
@@ -831,13 +830,10 @@ static int open_path(rl_orbis_call *k, const char *api)
             else
                 host_flags &= ~O_CREAT;
         }
-#endif
         e = 0;
         h = fs_host_file_mode(parent, leaf, host_flags, (unsigned)k->a[2] & 0777);
-#ifndef _WIN32
         if (h < 0 && guarded_create && !(flags & FB_O_EXCL) && errno == EEXIST)
             e = RL_ORBIS_EAGAIN;
-#endif
     }
     if (!e && h < 0)
         e = guest_errno(errno);

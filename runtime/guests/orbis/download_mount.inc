@@ -193,9 +193,19 @@ static fs_handle download_directory(int *error)
         download_announced = true;
         rl_log(RL_LOG_INFO, "orbis-fs", "compatibility assumption: positive downloadDataSize enables persistent /download0; no console quota is emulated");
     }
+#ifdef _WIN32
+    HANDLE dir;
+    if (!DuplicateHandle(GetCurrentProcess(), download_root, GetCurrentProcess(), &dir, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        *error = fs_win_error(GetLastError());
+        return FS_HANDLE_INVALID;
+    }
+    *error = 0;
+    return dir;
+#else
     fs_handle dir = fs_host_directory(download_root, ".");
     *error = errno;
     return dir;
+#endif
 }
 
 static bool is_download0(const char *path)

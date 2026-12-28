@@ -2640,7 +2640,6 @@ static void make_unit(void)
     g_unit.name = "orbis-test";
 }
 
-#ifndef _WIN32
 static const uint8_t g_msg[] = "hello\n";
 static const uint8_t g_tdata[4] = { 1, 2, 3, 4 };
 
@@ -2680,6 +2679,7 @@ static void fill_segments(rl_orbis_segment segs[2])
     segs[1] = (rl_orbis_segment){ DATA, 0x4000, g_data, sizeof g_data, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE };
 }
 
+#ifndef _WIN32
 /** @brief Runs fn in a forked child with stdout and stderr in a pipe; the output and how the child ended. */
 static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
 {
@@ -12295,6 +12295,46 @@ static void raw_open_create_race(bool checked_exists, bool exclusive)
 TEST(orbis_ps5_raw_open_create_race_removed) { raw_open_create_race(true, false); }
 TEST(orbis_ps5_raw_open_create_race_appeared) { raw_open_create_race(false, false); }
 TEST(orbis_ps5_raw_open_create_race_exclusive) { raw_open_create_race(false, true); }
+#endif
+
+#ifdef _WIN32
+TEST(orbis_ps5_raw_win_open_ordinary_dispositions)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-win-openXXXXXX"));
+    char save[PATH_MAX];
+    CHECK(_fullpath(save, dir.path, sizeof save) != NULL);
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", save), RL_SETTING_OK);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    const uint64_t p = scratch(), data = p + 64, st = p + 128;
+    CHECK(rl_orbis_write(p, "/download0/ordinary", sizeof "/download0/ordinary"));
+    CHECK(rl_orbis_write(data, "kept", 4));
+    const bool missing = raw_io_result(5, p, 2, 0600, 0, -RL_ORBIS_ENOENT);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_ENOENT);
+    CHECK(missing);
+    CHECK(raw_io_result(5, p, 0x202, 0600, 0, 3));
+    CHECK(raw_io_result(4, 3, data, 4, 0, 4));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(raw_io_result(5, p, 0xe02, 0600, 0, -RL_ORBIS_EEXIST));
+    CHECK(raw_io_result(188, p, st, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(st + 72), 4);
+    CHECK(raw_io_result(5, p, 0x202, 0600, 0, 3));
+    CHECK(raw_io_result(3, 3, data, 4, 0, 4));
+    char bytes[4];
+    CHECK(rl_orbis_read(data, bytes, sizeof bytes));
+    CHECK(!memcmp(bytes, "kept", sizeof bytes));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(raw_io_result(5, p, 0x402, 0, 0, 3));
+    CHECK(raw_io_result(3, 3, data, 4, 0, 0));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(raw_io_result(188, p, st, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(st + 72), 0);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
 #endif
 
 #if !defined(_WIN32) && defined(SEEK_DATA) && defined(SEEK_HOLE)
