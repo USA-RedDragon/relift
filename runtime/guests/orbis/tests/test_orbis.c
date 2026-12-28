@@ -12691,6 +12691,35 @@ static void raw_signal_request(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a
     CHECK_EQ(g_c->r[RL_X64_RAX], error);
 }
 
+static void raw_sigaction_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const uint64_t handler = CODE + 0x300;
+    const uint32_t flags_and_mask[6] = { 2, 0x10500, 0x10, 0x20, 0x40, 0xa5a5a5a5 };
+    const uint64_t sent = UINT64_C(0xfedcba9876543210);
+    CHECK(rl_orbis_write(p, &handler, sizeof handler));
+    CHECK(rl_orbis_write(p + 8, flags_and_mask, sizeof flags_and_mask));
+    CHECK(rl_orbis_write(p + 96, &sent, sizeof sent));
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    raw_signal_request(416, 0, UINT64_MAX, 0, RL_ORBIS_EFAULT);
+    raw_signal_request(416, 0, 0, 0, RL_ORBIS_EINVAL);
+    raw_signal_request(416, 9, p, 0, RL_ORBIS_EINVAL);
+    raw_signal_request(416, UINT64_C(0xfeedbeef0000000a), p, CODE, RL_ORBIS_EFAULT);
+    raw_signal_request(416, 10, 0, p + 64, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 64), handler);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), p + 72), 2);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), p + 76), 0x400);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), p + 88), 0x40);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), p + 92), 0);
+    CHECK_EQ(rl_orbis_ld64(p + 96), sent);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_sigaction_contract) { raw_sigaction_contract(false); }
+TEST(orbis_ps5_raw_sigaction_contract) { raw_sigaction_contract(true); }
+
 static void raw_sigprocmask_contract(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);

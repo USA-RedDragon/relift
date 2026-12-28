@@ -27,7 +27,7 @@ syscalls	partial	209	POSIX readiness and caught guest peer signal EINTR; POLLINI
 syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified
 syscalls	partial	522 690	real POSIX readiness with timeouts and null masks; non-null masks return ENOSYS, guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
 syscalls	partial	272	SCE import only; enumerates regular files and subdirectories on SCE-opened app0 directories, excluding dot entries and symlinks; no guest directory seek
-syscalls	partial	416	HLE sigaction registers handlers for self-raised or guest peer signals; raw dispatch, full action flags and guest signal frames are absent
+syscalls	partial	416	Raw action registration and queries use the BSD mask layout; alternate stacks, extended signal records, and discarding pending signals are not modeled.
 syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
 syscalls	partial	433	Only the peer broadcast selector and simple caught or ignored signals; numeric thread IDs and other dispositions are unsupported
 syscalls	partial	477	a shared writable file mapping is refused

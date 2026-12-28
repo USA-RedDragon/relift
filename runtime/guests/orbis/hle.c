@@ -1018,6 +1018,12 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 240: result = rl_orbis_sys_nanosleep(&k); break;
     case 340: result = rl_orbis_sys_sigprocmask(&k); break;
     case 343: result = rl_orbis_sys_sigpending(&k); break;
+    case 416: {
+        const char *stop = rl_orbis_sys_sigaction(&k, &result);
+        if (stop)
+            return rl_guest_fatal(c, "orbis-signal", "%s", stop);
+        break;
+    }
     case 432: result = rl_orbis_sys_thr_self(&k); break;
     case 433:
         if (k.a[0] != UINT64_MAX)
