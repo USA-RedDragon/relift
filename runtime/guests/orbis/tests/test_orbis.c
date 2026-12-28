@@ -11297,6 +11297,61 @@ TEST(orbis_ps5_raw_vm_indirect_mmap_reads_file_offset)
     CHECK_EQ(H1("close", fd), 0);
 }
 
+static void raw_confined_path_contract(bool ps5, bool do_stat)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-raw-pathXXXXXX"));
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/payload", dir.path);
+    FILE *f = fopen(host, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abc", 1, 3, f), 3);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), out = p + 129;
+    CHECK(rl_orbis_write(p, "/app0/payload", sizeof "/app0/payload"));
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    if (do_stat) {
+        const uint8_t guard = 0x5a;
+        CHECK(rl_orbis_write(out - 1, &guard, 1));
+        CHECK(rl_orbis_write(out + 120, &guard, 1));
+        CHECK(raw_io_result(188, p, out, 0, 0, 0));
+        CHECK_EQ(rl_orbis_ld64(out + 72), 3);
+        uint8_t byte;
+        CHECK(rl_orbis_read(out - 1, &byte, 1));
+        CHECK_EQ(byte, guard);
+        CHECK(rl_orbis_read(out + 120, &byte, 1));
+        CHECK_EQ(byte, guard);
+        CHECK(raw_io_result(188, p, CODE, 0, 0, -RL_ORBIS_EFAULT));
+        CHECK(raw_io_result(188, 0, out, 0, 0, -RL_ORBIS_EFAULT));
+    } else {
+        g_c->r[RL_X64_RAX] = 5;
+        g_c->r[RL_X64_RDI] = p;
+        g_c->r[RL_X64_RSI] = UINT64_C(0xfeedbeef00000000);
+        g_c->r[RL_X64_RDX] = 0;
+        g_c->cf = 1;
+        CHECK_EQ(rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL), RL_OK);
+        CHECK_EQ(g_c->cf, 0);
+        const uint64_t fd = g_c->r[RL_X64_RAX];
+        CHECK(fd >= 3 && fd < 1024);
+        CHECK(raw_io_result(3, fd, out, 3, 0, 3));
+        char got[3];
+        CHECK(rl_orbis_read(out, got, sizeof got));
+        CHECK(!memcmp(got, "abc", sizeof got));
+        CHECK(raw_io_result(6, fd, 0, 0, 0, 0));
+        CHECK(raw_io_result(5, 0, 0, 0, 0, -RL_ORBIS_EFAULT));
+    }
+    CHECK(rl_orbis_write(p, "/app0/missing", sizeof "/app0/missing"));
+    CHECK(raw_io_result(do_stat ? 188 : 5, p, do_stat ? out : 0, 0, 0, -RL_ORBIS_ENOENT));
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_confined_path_open) { raw_confined_path_contract(false, false); }
+TEST(orbis_ps5_raw_confined_path_open) { raw_confined_path_contract(true, false); }
+TEST(orbis_ps4_raw_confined_path_stat) { raw_confined_path_contract(false, true); }
+TEST(orbis_ps5_raw_confined_path_stat) { raw_confined_path_contract(true, true); }
+
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
 {
     T_SCOPED_DIR(dir);

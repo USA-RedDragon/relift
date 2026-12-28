@@ -572,31 +572,30 @@ static int download_writable_file(int fd, bool truncate)
     return 0;
 }
 
-uint64_t h_sceKernelOpen(rl_orbis_call *k)
+static int open_path(rl_orbis_call *k, const char *api)
 {
-    const char *api = "sceKernelOpen";
     char path[PATH_BYTES];
     int e = sce_file_path(k->a[0], path, api);
     if (e)
-        return rl_orbis_sce_error(e);
+        return -e;
     bool download = is_download0(path);
     unsigned flags = (uint32_t)k->a[1];
     const unsigned write = FB_O_ACCMODE | FB_O_APPEND | FB_O_CREAT | FB_O_TRUNC;
     const unsigned known = write | FB_O_EXCL | FB_O_NONBLOCK | FB_O_DIRECTORY | FB_O_CLOEXEC | FB_O_NOFOLLOW;
     if ((flags & FB_O_ACCMODE) == FB_O_ACCMODE || (flags & ~known) ||
         ((flags & FB_O_EXCL) && !(flags & FB_O_CREAT)))
-        return rl_orbis_sce_error(named_error(api, "unsupported open flags", RL_ORBIS_EINVAL));
+        return -named_error(api, "unsupported open flags", RL_ORBIS_EINVAL);
     bool writable = (flags & FB_O_ACCMODE) != 0;
     if (!download && (flags & write))
-        return rl_orbis_sce_error(named_error(api, "app0 is read-only", RL_ORBIS_EROFS));
+        return -named_error(api, "app0 is read-only", RL_ORBIS_EROFS);
     if (download && !writable && (flags & (FB_O_TRUNC | FB_O_APPEND)))
-        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+        return -RL_ORBIS_EINVAL;
     fs_handle parent;
     const char *leaf;
     bool directory;
     e = resolve(path, api, &parent, &leaf, &directory);
     if (e)
-        return rl_orbis_sce_error(e);
+        return -e;
     uint8_t b[STAT_BYTES] = { 0 };
     e = copy_path_stat(parent, leaf, b);
     int h = -1;
@@ -625,7 +624,7 @@ uint64_t h_sceKernelOpen(rl_orbis_call *k)
         e = guest_errno(errno);
     fs_host_close(parent);
     if (e)
-        return rl_orbis_sce_error(e);
+        return -e;
     e = copy_stat(fd_handle(h), b, true);
     if (!e && (directory || (flags & FB_O_DIRECTORY)) && stat_type(b) != 040000)
         e = RL_ORBIS_ENOTDIR;
@@ -641,9 +640,17 @@ uint64_t h_sceKernelOpen(rl_orbis_call *k)
     if (fd < 0) {
         free(d);
         close(h);
-        return rl_orbis_sce_error(e ? e : RL_ORBIS_EMFILE);
+        return -(e ? e : RL_ORBIS_EMFILE);
     }
-    return (uint64_t)fd;
+    return fd;
+}
+
+int64_t rl_orbis_sys_open(rl_orbis_call *k) { return open_path(k, "sys_open"); }
+
+uint64_t h_sceKernelOpen(rl_orbis_call *k)
+{
+    int fd = open_path(k, "sceKernelOpen");
+    return fd < 0 ? rl_orbis_sce_error(-fd) : (uint64_t)fd;
 }
 
 uint64_t h__open(rl_orbis_call *k)
@@ -691,6 +698,8 @@ uint64_t h_stat(rl_orbis_call *k)
     int e = path_stat(k, "stat");
     return e ? rl_orbis_fail(e) : 0;
 }
+
+int64_t rl_orbis_sys_stat(rl_orbis_call *k) { return -path_stat(k, "sys_stat"); }
 
 int64_t rl_orbis_sys_fstat(rl_orbis_call *k)
 {

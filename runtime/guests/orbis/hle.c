@@ -1075,11 +1075,13 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 116: result = rl_orbis_sys_gettimeofday(&k); break;
     case 3: result = rl_orbis_sys_transfer(&k, false, false, false); break;
     case 4: result = rl_orbis_sys_transfer(&k, true, false, false); break;
+    case 5: result = rl_orbis_sys_open(&k); break;
     case 41: result = rl_orbis_sys_dup(&k, false); break;
     case 90: result = rl_orbis_sys_dup(&k, true); break;
     case 92: result = rl_orbis_sys_fcntl(&k); break;
     case 120: result = rl_orbis_sys_transfer(&k, false, true, false); break;
     case 121: result = rl_orbis_sys_transfer(&k, true, true, false); break;
+    case 188: result = rl_orbis_sys_stat(&k); break;
     case 189: result = rl_orbis_sys_fstat(&k); break;
     case 289: result = rl_orbis_sys_transfer(&k, false, true, true); break;
     case 475: result = rl_orbis_sys_pread(&k); break;

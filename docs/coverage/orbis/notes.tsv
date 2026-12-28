@@ -12,7 +12,7 @@ syscalls	partial	194 195	descriptor ceiling query and unchanged limit only; unen
 syscalls	partial	328 330 332 333	queries report virtual thread policy and existing priority metadata, not exact console scheduling
 syscalls	partial	334	unknown PID returns ESRCH; valid target stops because no virtual round-robin quantum is modeled
 syscalls	n/a	537 589	the wiki says these always return ENOSYS on retail consoles (devkit only at most)
-syscalls	partial	5	only the read-only /app0 folder opens; every other absolute path is refused
+syscalls	partial	5 188	Raw open and stat use the confined /app0 policy. Other mounts, general symlink and open flag behavior, and console filesystem metadata are not modeled.
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
 syscalls	partial	289 476	Raw positioned I/O preserves the descriptor cursor on POSIX and for access-checked, reopenable Windows files under Wine. Native Windows execution is unverified; direct-memory and device behavior are not claimed.
