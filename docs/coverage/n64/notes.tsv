@@ -9,7 +9,8 @@ modes	partial	vr4300.quirk.load-delay	Known constant successors and already-boun
 modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers is kept; hazards between COP0 writes and reads are not
 modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
 modes	partial	rsp.pipeline-timing	A cycle model exists; the GAPS entry tracks the stalls it does not cover
-modes	partial	rdp.crash	Renderer validation faults stop subsequent list consumption and suppress Sync Full; hardware hazard and freeze timing remain unmodeled
+modes	partial	rdp.timing	List fetch, freeze, TMEM backpressure, free-running clock and the independently resettable counters are modeled; per-command and contention timing remain unverified
+modes	partial	rdp.crash	Lifted FILL tests verify freeze and no Sync Full IRQ for depth-test and 4-bit target validation faults; a 16-bit FILL control draws and raises the IRQ. Other faults and hardware freeze timing remain open
 modes	partial	rdp.exactness	The renderer evaluates single-cycle LODFrac, copy TexLOD and non-dithered 8-bit copy alpha compare; bit-exact LOD, first-cycle combined RGBA and memory color, two-cycle alpha compare and Texel1 lookahead, and noise are not verified
 modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
 modes	partial	vi.pixel-advance	Passed to the renderer with VI_CTRL; the software path ignores it
@@ -23,7 +24,7 @@ modes	partial	pif.boot.reset	A bound cartridge reset button raises Pre-NMI, wait
 modes	partial	vr4300.irq.pre-nmi	Guest handler observes IP4 on a bound cartridge reset press; assertion under SI contention is not measured
 modes	partial	pif.boot.cic-6105	Boot variant known; the checksum check is not computed
 modes	partial	pif.boot.cic-7102	Boot variant known; the checksum check is not computed
-modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
+modes	partial	pif.boot.cic-8303	Disk-only and supplied-IPL launches have synthetic fixtures, and the runner selects the disk variant; those fixtures do not validate console boot-chip behavior
 modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
 modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartridge on its own region's console
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement

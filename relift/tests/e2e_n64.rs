@@ -724,7 +724,27 @@ fn rdp_readback(name: &str, rom: &[u8]) -> Option<Vec<u8>> {
 fn the_rdp_worker_reports_a_fault_and_suppresses_the_guest_sync_irq() {
     let mut dl = VI_DL;
     dl[5] = 0x10;
-    let Some((root, host)) = build("e2e-n64-rdp-fault", &vi_rom_with(&dl, true), &[]) else {
+    check_rdp_worker_sync(
+        "e2e-n64-rdp-fault",
+        &dl,
+        Some("Attempted to use Fill mode with depth test."),
+    );
+}
+
+#[test]
+fn rdp_four_bit_fill_suppresses_sync_full_but_sixteen_bit_fill_completes() {
+    check_rdp_worker_sync("e2e-n64-rdp-16bpp-fill", &VI_DL, None);
+    let mut dl = VI_DL;
+    dl[0] &= !(3 << 19);
+    check_rdp_worker_sync(
+        "e2e-n64-rdp-4bpp-fill",
+        &dl,
+        Some("Attempted to use Fill mode on 4bpp surface."),
+    );
+}
+
+fn check_rdp_worker_sync(name: &str, dl: &[u32], fault: Option<&str>) {
+    let Some((root, host)) = build(name, &vi_rom_with(dl, true), &[]) else {
         return;
     };
     let dump = root.join("fault").display().to_string();
@@ -743,14 +763,15 @@ fn the_rdp_worker_reports_a_fault_and_suppresses_the_guest_sync_irq() {
     let rdram = std::fs::read(root.join("fault.rdram")).expect("the RDRAM dump");
     let word = |a: usize| u32::from_be_bytes(rdram[a..a + 4].try_into().expect("word"));
     assert_eq!(word(0x34_0008), 0x539C, "guest reached the fault check");
-    assert_eq!(word(0x34_0000) & 0x22, 0x22, "RDP froze");
-    assert_eq!(word(0x34_0004) & 0x20, 0, "DP IRQ stayed low");
-    assert_eq!(
-        err.matches("Attempted to use Fill mode with depth test.")
-            .count(),
-        1,
-        "the worker's first fault is reported exactly once: {err}"
-    );
+    if let Some(fault) = fault {
+        assert_eq!(err.matches(fault).count(), 1, "first RDP fault: {err}");
+        assert_eq!(word(0x34_0000) & 0x22, 0x22, "RDP froze: {err}");
+        assert_eq!(word(0x34_0004) & 0x20, 0, "DP IRQ stayed low");
+    } else {
+        assert_eq!(word(0x34_0000) & 0x02, 0, "valid FILL did not freeze");
+        assert_eq!(word(0x34_0004) & 0x20, 0x20, "valid SyncFull raised DP IRQ");
+        assert_eq!(rdp_pixel(&rdram, 4), 0x0843, "valid FILL drew the pixel");
+    }
 }
 
 /// A disk-only title whose boot code stores `0x42` at `0x80300000` and

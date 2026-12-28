@@ -489,6 +489,9 @@ static void dp_schedule(rl_n64 *m)
         rl_sched_post(m->s, &m->dp.event, tick_at(m->dp.cycle + next));
 }
 
+/** @brief Advances list fetch, execution and busy counters to the given RSP cycle.
+ * coverage: n64/modes rdp.timing
+ */
 static void dp_advance(rl_n64 *m, uint64_t at)
 {
     if (!m->dp.pipe_busy && !dp_words(m) && !m->dp.tmem_left) {
