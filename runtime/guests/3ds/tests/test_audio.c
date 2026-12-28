@@ -631,6 +631,20 @@ TEST(dsp_long_notification_flushes_the_last_pair)
     rl_audio_set_backend(NULL);
 }
 
+TEST(dsp_failed_command_restores_wrapped_pipe_input)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_14, sizeof upload_14), out[16];
+    CHECK(h);
+    ctr_write32(BUF + 0x800, 0xdeadbeef);
+    CHECK(request(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10402, BUF + 0x800 }, 5, out) != RL_OK);
+    CHECK_EQ(ctr_read32(0x1ff400e6) & 65535, 0);
+    CHECK_EQ(ctr_read32(0x1ff400e0) & 65535, 0);
+    CHECK_EQ(ctr_read32(0x1ff40078) & 65535, 6);
+}
+
 TEST(dsp_failed_command_does_not_publish_a_read)
 {
     if (!T_FIXTURE(boot()))
@@ -670,6 +684,60 @@ TEST(dsp_handshake_publishes_wrapping_pipe_rings)
         CHECK_EQ(ctr_read32(base + 0x78) & 65535, 0x8006);
         call(c, h, (uint32_t[]){ 0x120000 });
     }
+}
+
+TEST(dsp_ahbm_narrow_transfers_at_mapped_edges)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va + 8, 0xdeadbeef);
+    uint32_t h = load_probe(c, upload_15, sizeof upload_15);
+    CHECK(h);
+    CHECK_EQ(ctr_read32(va + 8), 0xdeadbe23);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    CHECK_EQ(ctr_control_memory(0x10003, CTR_LINEAR_END - 0x1000, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(CTR_LINEAR_END - 4, 0xfedc1234);
+    h = load_probe(c, upload_16, sizeof upload_16);
+    CHECK(h);
+    CHECK_EQ((uint16_t)captured[0], 0xfedc);
+    CHECK_EQ(captured[1], 0);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
+static void rejected_dma(const uint8_t *bytes, uint32_t n)
+{
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP"), out[16];
+    ctr_p.uploads = rl_3ds_uploads;
+    CHECK(ctr_write(BUF, bytes, n));
+    rl_audio_set_backend(&backend);
+    CHECK(request(c, h, (uint32_t[]){ 0x1100C2, n, 255, 255, (n << 4) | 10, BUF }, 6, out) != RL_OK);
+    CHECK_EQ(writes, 0u);
+    rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_dma_rejects_read_only_destination)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va + 8, 0xdeadbeef);
+    CHECK_EQ(ctr_control_memory(6, va, 0, 0x1000, 1, &va), CTR_OK);
+    rejected_dma(upload_5, sizeof upload_5);
+    CHECK_EQ(ctr_read32(va + 8), 0xdeadbeef);
+}
+
+TEST(dsp_dma_rejects_one_past_fcram)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rejected_dma(upload_17, sizeof upload_17);
 }
 
 TEST(dsp_dma_writes_stereo_to_linear_memory_without_clobbering_neighbours)

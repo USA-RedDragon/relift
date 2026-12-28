@@ -37,18 +37,20 @@ fn copy(code: &mut Vec<u16>, source: u16, target: u16) {
     ]);
 }
 
-fn bus(write: bool) -> Vec<u8> {
+fn bus(write: bool, config: u16, address: u32) -> Vec<u8> {
+    let lo = address as u16;
+    let hi = (address >> 16) as u16;
     let mut code = Vec::new();
     let mut data = Vec::new();
     for (target, value) in [
-        (0x80e2, 0x20),
+        (0x80e2, config),
         (0x80e4, if write { 0x100 } else { 0 }),
         (0x80e6, 1),
         (0x8184, 1),
-        (0x81c0, if write { 32 } else { 8 }),
-        (0x81c2, if write { 0 } else { 0x2000 }),
-        (0x81c4, if write { 8 } else { 32 }),
-        (0x81c6, if write { 0x2000 } else { 0 }),
+        (0x81c0, if write { 32 } else { lo }),
+        (0x81c2, if write { 0 } else { hi }),
+        (0x81c4, if write { lo } else { 32 }),
+        (0x81c6, if write { hi } else { 0 }),
         (0x81c8, 2),
         (0x81da, if write { 0x470 } else { 0x407 }),
         (0x81de, 0x40c0),
@@ -152,8 +154,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("special.cdc", fixture::standard(3)),
         ("left.cdc", fixture::upload(0xf4)),
         ("right.cdc", fixture::upload(0x34)),
-        ("bus.cdc", bus(false)),
-        ("write.cdc", bus(true)),
+        ("bus.cdc", bus(false, 0x20, 0x20000008)),
+        ("write.cdc", bus(true, 0x20, 0x20000008)),
         ("pipe.cdc", handshake(1, &commands)),
         ("cfg.cdc", handshake(3, &commands)),
         ("sem.cdc", handshake(1, &[sem, sem].concat())),
@@ -169,6 +171,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("long.cdc", handshake(1, &long)),
         ("blocked.cdc", handshake(1, &[(0, 2)])),
+        ("byte.cdc", bus(true, 0, 0x20000008)),
+        ("half.cdc", bus(false, 0x10, 0x27fffffe)),
+        ("end.cdc", bus(false, 0x20, 0x28000000)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
