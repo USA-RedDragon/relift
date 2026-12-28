@@ -190,6 +190,7 @@ enum {
     PPC_clone3 = 435,
     PPC_close_range = 436,
     PPC_faccessat2 = 439,
+    PPC_mount_setattr = 442,
     PPC_fchmodat2 = 452,
 };
 

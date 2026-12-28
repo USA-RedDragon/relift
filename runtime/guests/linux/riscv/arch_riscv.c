@@ -283,6 +283,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 433: return lx_dispatch(c, mem, NR_fspick, a);
     case 436: return lx_dispatch(c, mem, NR_close_range, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
+    case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
     default: break;
     }
     if (RISCV_XLEN == 32) {
