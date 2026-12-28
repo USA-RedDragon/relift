@@ -1521,3 +1521,153 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 timeout_cycles = 842688
+
+[[case]]
+id = "apu-pulse-clock-dmg0"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "dmg0"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-dmg"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-mgb"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "mgb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-sgb"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "sgb"
+local = true
+protocol = "audio_period"
+periods = "4205"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-sgb2"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "sgb2"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgb0"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "cgb0"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgb0-native"
+rom = "apu-pulse-clock-cgb.gbc"
+mode = "cgb"
+hardware = "cgb0"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgbb"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "cgbb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgbb-native"
+rom = "apu-pulse-clock-cgb.gbc"
+mode = "cgb"
+hardware = "cgbb"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgb"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "cgb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgb-native"
+rom = "apu-pulse-clock-cgb.gbc"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgbe"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "cgbe"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-cgbe-native"
+rom = "apu-pulse-clock-cgb.gbc"
+mode = "cgb"
+hardware = "cgbe"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-agb"
+rom = "apu-pulse-clock.gb"
+mode = "dmg"
+hardware = "agb"
+local = true
+protocol = "audio_period"
+periods = "4307"
+timeout_frames = 24
+
+[[case]]
+id = "apu-pulse-clock-agb-native"
+rom = "apu-pulse-clock-cgb.gbc"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "audio_period"
+periods = "4307,4307"
+timeout_frames = 24

@@ -752,7 +752,24 @@ def oam_dma_double_speed():
     return cartridge([(0x150, main + PASS), (0x1800, bytes(range(160))), *failures, (FAIL_AT, FAIL)], cgb=True)
 
 
+def apu_pulse_clock(cgb=False):
+    """Pan Docs Audio and AUD2LOW: the CH2 period is 4096 master dots at $780."""
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    for addr, value in ((0xFF26, 0), (0xFF26, 0x80), (0xFF24, 0x77), (0xFF25, 0x22),
+                        (0xFF16, 0x80), (0xFF17, 0xF0), (0xFF18, 0x80), (0xFF19, 0x87)):
+        main += write(addr, value)
+    main += bytes.fromhex("40 01 00 20 cd 00 03 40")
+    if cgb:
+        main += write(0xFF4D, 1) + bytes.fromhex("10 00 f0 4d e6 80") + check(0x80)
+        main += bytes.fromhex("40 01 00 40 cd 00 03 40")
+    main += bytes.fromhex("18 fe")
+    return cartridge([(0x150, main), (0x300, bytes.fromhex("0b 78 b1 20 fb c9")),
+                      (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
+
+
 ROMS = {
+    "apu-pulse-clock.gb": apu_pulse_clock,
+    "apu-pulse-clock-cgb.gbc": lambda: apu_pulse_clock(True),
     "oam-dma-double-speed.gbc": oam_dma_double_speed,
     "wram-echo.gb": lambda: wram_echo(False),
     "wram-echo.gbc": lambda: wram_echo(True),

@@ -13,7 +13,8 @@
 //! - `protocol`: `run`, `mem`, `mooneye`, `mooneye_ed`, `serial`,
 //!   `serial_text`, `blargg_mem`, `png`, `png_fixed`, `png_layout`,
 //!   `png_shootout`, `sram`, `region_dump`, `gambatte_hex`, `gambatte_audio`
-//!   or `gambatte_png`.
+//!   or `gambatte_png`; `audio_period` uses `periods`, a comma-separated
+//!   list of expected periods in hundredths of a host audio sample.
 //! - `frames`: the budget in frames (default 15); `cycles`: the budget in
 //!   cycles (the cap of the mooneye protocols, default 250000000; the budget
 //!   of `run` when `frames` is absent).
@@ -104,6 +105,9 @@ enum Kind {
     },
     AudioEdges {
         signs: Vec<[i8; 2]>,
+    },
+    AudioPeriod {
+        periods: Vec<u64>,
     },
 }
 
@@ -311,6 +315,7 @@ impl Case {
         let mut audible = false;
         let mut gains = None;
         let mut signs = None;
+        let mut periods = None;
         let mut printer = false;
         for line in spec.lines() {
             let line = line.trim();
@@ -344,6 +349,13 @@ impl Case {
                 "audible" => audible = v == "true",
                 "gains" => gains = Some(parse_stereo_gains(v)?),
                 "edge_signs" => signs = Some(parse_edge_signs(v)?),
+                "periods" => {
+                    let values = v.split(',').map(num).collect::<Result<Vec<_>, _>>()?;
+                    if values.iter().any(|p| !(100..=1_000_000).contains(p)) {
+                        return Err("audio periods must be 1 to 10000 samples".into());
+                    }
+                    periods = Some(values);
+                }
                 "cart" => lazy = v == "lazy_sram_cs",
                 "mode" => {}
                 "device" if v == "printer" => printer = true,
@@ -421,6 +433,9 @@ impl Case {
             "audio_stereo" => Kind::Stereo {
                 gains: gains.ok_or("audio_stereo needs gains")?,
             },
+            "audio_period" => Kind::AudioPeriod {
+                periods: periods.ok_or("audio_period needs periods in centisamples")?,
+            },
             other => return Err(format!("unknown protocol {other:?}")),
         };
         match kind {
@@ -430,7 +445,10 @@ impl Case {
         }
         if matches!(
             kind,
-            Kind::Audio { .. } | Kind::Stereo { .. } | Kind::AudioEdges { .. }
+            Kind::Audio { .. }
+                | Kind::Stereo { .. }
+                | Kind::AudioEdges { .. }
+                | Kind::AudioPeriod { .. }
         ) {
             m.gb.ext_set_audio(true);
         }
@@ -657,6 +675,7 @@ impl Case {
             Kind::Shootout { .. } => self.poll_shootout(m, post),
             Kind::Stereo { .. } => self.poll_stereo(m, pc),
             Kind::AudioEdges { .. } => self.poll_audio_edges(m, pc),
+            Kind::AudioPeriod { .. } => self.poll_audio_period(m, pc),
             Kind::Sram { .. } | Kind::Region { .. } => {
                 let budget = self.frames.max(DUMP_MIN_FRAMES) * CYCLES_PER_FRAME;
                 if self.cycles >= budget {
@@ -670,6 +689,68 @@ impl Case {
                 self.poll_gambatte(m, post)
             }
         }
+    }
+
+    fn poll_audio_period(&mut self, m: &mut Rlgbd, pc: u16) -> Verdict {
+        let Kind::AudioPeriod { periods } = &self.kind else {
+            return Verdict::Fail;
+        };
+        if self.cycles >= self.frames * CYCLES_PER_FRAME {
+            return self.fail(format!(
+                "audio period checkpoint {} timed out",
+                self.frame_index
+            ));
+        }
+        if m.gb.read_memory(pc) != 0x40 {
+            return Verdict::Continue;
+        }
+        let samples = m.gb.ext_take_samples();
+        let marker = self.frame_index as usize;
+        self.frame_index += 1;
+        if marker.is_multiple_of(2) {
+            return Verdict::Continue;
+        }
+        let periods_seen = marker / 2;
+        let expected = periods[periods_seen];
+        let wave = samples
+            .windows(5)
+            .skip(128)
+            .map(|w| w.iter().map(|&(l, _)| f64::from(l)).sum::<f64>() / 5.0)
+            .collect::<Vec<_>>();
+        let center = wave.iter().sum::<f64>() / wave.len() as f64;
+        let energy = wave.iter().map(|s| (s - center).powi(2)).sum::<f64>();
+        if wave.len() < 1024 || !energy.is_finite() || energy < 0.001 {
+            return self.fail(format!(
+                "audio period phase {periods_seen} has no sustained left-channel signal"
+            ));
+        }
+        let wanted = expected.div_ceil(100) as usize;
+        let lo = (wanted / 2).max(2);
+        let hi = (wanted + wanted / 2).min(wave.len() / 4).max(lo);
+        if hi >= wave.len() {
+            return self.fail(format!(
+                "audio period phase {periods_seen} exceeds the capture window"
+            ));
+        }
+        let mismatch = |lag| {
+            wave.iter()
+                .zip(&wave[lag..])
+                .take(wave.len() - hi)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                / energy
+        };
+        let (lag, loss) = (lo..=hi)
+            .map(|lag| (lag, mismatch(lag)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap_or((0, f64::INFINITY));
+        if loss >= 0.2 || (100 * lag as u64).abs_diff(expected) > 50 {
+            return self.fail(format!("audio period phase {periods_seen}: {lag} samples, mismatch {loss:.4}, expected {expected} centisamples"));
+        }
+        if periods_seen + 1 == periods.len() {
+            return self.pass();
+        }
+        Verdict::Continue
     }
 
     fn poll_stereo(&mut self, m: &mut Rlgbd, pc: u16) -> Verdict {
