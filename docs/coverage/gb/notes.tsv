@@ -110,8 +110,6 @@ registers	partial	0xFF69	Lifted native tests cover data and ignored Mode 3 write
 registers	partial	0xFF6A	Lifted native tests cover readable index, masking and increment across 63 with the data window open and blocked. Non-CGB checks invariance across writes, not the documented exact FF read.
 registers	partial	0xFF6B	Lifted native tests cover independent object data, Mode 3 gating and wrap. Compatibility currently reads FF; documented Non-CGB data access without auto-increment is not proved.
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
-registers	partial	0xFF76	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
-registers	partial	0xFF77	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
 modes	partial	apu.ch1	Sweep, envelope, duty, period, retrigger covered; add negate-clear/overflow and live-envelope revision matrix.
 modes	partial	apu.ch2	Period, duty, retrigger and envelope covered; add edge-aligned length enable and live-envelope revision matrix.
 modes	partial	apu.ch3	Add distinct 16-byte DMG/CGB active access/aliasing matrix and DMG retrigger collision timing.

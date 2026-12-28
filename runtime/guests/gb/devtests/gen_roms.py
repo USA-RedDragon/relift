@@ -1285,7 +1285,53 @@ def register_irq_readback(cgb, double):
 
 
 
+def register_pcm(cgb_header, color_hardware):
+    """Pan Docs Audio Details: read-only PCM12 and PCM34 channel nibbles."""
+    failures = []
+
+    def expect(value):
+        slot = len(failures) + 1
+        at = 0x5000 + slot * 8
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
+
+    def observe(addr, value):
+        return bytes([0x01, 0, 4]) + load(addr) + bytes([0xFE, value, 0x28, 5, 0x0B, 0x78, 0xB1, 0x20, 0xF4]) + expect(value)
+
+    code = bytearray([0xF3])
+    for phase in range(1 + cgb_header):
+        if phase:
+            code += write(0xFF4D, 1) + bytes([0x10, 0]) + load(0xFF4D) + expect(0xFE)
+        code += write(0xFF26, 0) + write(0xFF26, 0x80)
+        empty = 0 if color_hardware else 0xFF
+        for addr in (0xFF76, 0xFF77):
+            code += load(addr) + expect(empty) + write(addr, 0x69) + load(addr) + expect(empty)
+        for duty, env, lo, hi, volume in ((0xFF11, 0xFF12, 0xFF13, 0xFF14, 0x50),
+                                         (0xFF16, 0xFF17, 0xFF18, 0xFF19, 0xA0)):
+            code += write(duty, 0xC0) + write(env, volume) + write(lo, 0) + write(hi, 0x80)
+        code += write(0xFF1A, 0)
+        for i in range(16):
+            code += write(0xFF30 + i, 0x33)
+        code += write(0xFF1A, 0x80) + write(0xFF1C, 0x20)
+        code += write(0xFF1D, 0xF0) + write(0xFF1E, 0x87)
+        code += write(0xFF21, 0xC0) + write(0xFF22, 0x71) + write(0xFF23, 0x80)
+        if not color_hardware:
+            code += load(0xFF76) + expect(0xFF) + load(0xFF77) + expect(0xFF)
+            continue
+        code += observe(0xFF76, 0xA5) + write(0xFF76, 0x96) + load(0xFF76) + expect(0xA5)
+        code += observe(0xFF77, 0xC3) + write(0xFF77, 0x69) + load(0xFF77) + expect(0xC3)
+        code += write(0xFF12, 0) + observe(0xFF76, 0xA0)
+        code += write(0xFF17, 0) + load(0xFF76) + expect(0)
+        code += write(0xFF1A, 0) + observe(0xFF77, 0xC0)
+        code += write(0xFF21, 0) + load(0xFF77) + expect(0)
+    return cartridge([(0x150, code + PASS), *failures], cgb=cgb_header)
+
+
+
 ROMS = {
+    "register-pcm-mono.gb": lambda: register_pcm(False, False),
+    "register-pcm-compat.gb": lambda: register_pcm(False, True),
+    "register-pcm-native.gbc": lambda: register_pcm(True, True),
     "register-irq.gb": lambda: register_irq_readback(False, False),
     "register-irq-ss.gbc": lambda: register_irq_readback(True, False),
     "register-irq-ds.gbc": lambda: register_irq_readback(True, True),
