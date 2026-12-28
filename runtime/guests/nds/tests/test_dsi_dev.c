@@ -286,6 +286,39 @@ static uint32_t tsc(ndst *t, bool hold, uint8_t v)
     return r7(t, SPIDATA, 2);
 }
 
+static uint8_t spi_pm(ndst *t, uint8_t cmd, uint8_t value)
+{
+    w7(t, SPICNT, 2, 0x8800);
+    w7(t, SPIDATA, 1, cmd);
+    advance(t, 140);
+    w7(t, SPICNT, 2, 0x8000);
+    w7(t, SPIDATA, 1, value);
+    advance(t, 140);
+    return (uint8_t)r7(t, SPIDATA, 1);
+}
+
+TEST(dsi_spi_powerman_registers_follow_twl_decode)
+{
+    static const struct {
+        uint8_t reg, write, expected;
+    } cases[] = {
+        {0, 0x00, 0x01}, {0, 0x0E, 0x0F}, {2, 0x00, 0xFF}, {3, 0x00, 0xFF},
+        {4, 0x0F, 0x43}, {8, 0x0C, 0x00}, {0x18, 0x0C, 0x00},
+        {0x10, 0x08, 0x08}, {0, 0x05, 0x05},
+    };
+    ndst *t = dsi();
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        spi_pm(t, cases[i].reg, cases[i].write);
+        CHECK_EQ(spi_pm(t, cases[i].reg | 0x80, 0), cases[i].expected);
+    }
+    CHECK_EQ(spi_pm(t, 0x90, 0) & 0x0C, 0x04);
+    CHECK_EQ(spi_pm(t, 0x82, 0), 0xFF);
+    CHECK(!rl_nds_dsi_reset_requested(t->m));
+    spi_pm(t, 0x10, 0x07);
+    CHECK_EQ(spi_pm(t, 0x90, 0), 0x06);
+    CHECK(rl_nds_dsi_reset_requested(t->m));
+}
+
 TEST(tsc_compatibility_returns_full_scale_on_unwired_channels)
 {
     ndst *t = dsi();

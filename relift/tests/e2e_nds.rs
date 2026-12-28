@@ -457,9 +457,9 @@ const DSI_ARM7_C: &str = r#"
 #define R16(a) (*(volatile unsigned short *)(a))
 
 #ifdef CODEC_PROBE
-static unsigned spi(unsigned hold, unsigned value)
+static unsigned spi(unsigned device, unsigned hold, unsigned value)
 {
-    R16(0x040001C0) = hold ? 0x8A00 : 0x8200;
+    R16(0x040001C0) = 0x8000 | (device << 8) | (hold ? 0x800 : 0);
     R8(0x040001C2) = value;
     while (R16(0x040001C0) & 0x80)
         ;
@@ -475,15 +475,17 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     (void)*(volatile unsigned *)0x04100000;
     *(volatile unsigned *)0x02100010 = 0x100u | R8(0x04004C00);
 #ifdef CODEC_PROBE
-    spi(1, 0);
-    spi(0, 0);
-    spi(1, 0x7F);
-    unsigned reset = spi(0, 0);
-    spi(1, 0x7E);
-    spi(0, 0x94);
-    spi(1, 0x7F);
-    unsigned written = spi(0, 0);
-    *(volatile unsigned *)0x02100014 = (reset << 8) | written;
+    spi(0, 1, 0x82);
+    unsigned mic_amp = spi(0, 0, 0);
+    spi(2, 1, 0);
+    spi(2, 0, 0);
+    spi(2, 1, 0x7F);
+    unsigned reset = spi(2, 0, 0);
+    spi(2, 1, 0x7E);
+    spi(2, 0, 0x94);
+    spi(2, 1, 0x7F);
+    unsigned written = spi(2, 0, 0);
+    *(volatile unsigned *)0x02100014 = (mic_amp << 16) | (reset << 8) | written;
 #endif
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0x00;
@@ -797,7 +799,7 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
         assert!(out.status.success(), "{console}: {stdout}{err}");
         assert!(err.contains("unfound 0"), "{console}: {err}");
         assert!(
-            stdout.contains("peek 0x02100014 = 0x00001494"),
+            stdout.contains("peek 0x02100014 = 0x00ff1494"),
             "{console}: {stdout}{err}"
         );
         (peeks(&stdout), format!("{stdout}{err}"))

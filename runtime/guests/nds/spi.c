@@ -133,18 +133,44 @@ void nds_spi_power_off(rl_nds *m, uint64_t now)
         s->off_fn(s->off_user, now);
 }
 
+// coverage: nds/dsi tsc.pm.spi
 static uint8_t power_byte(nds_spi *s, unsigned pos, uint8_t in, uint64_t now)
 {
     if (pos == 0) {
         s->op = in;
         return 0;
     }
-    unsigned reg = (s->op & 0x7Fu) & 7u;
-    if (s->op & 0x80)
+    const bool twl = s->m->dsi.on;
+    const bool dsi = twl || s->m->dsi.ntr;
+    unsigned reg = s->op & (dsi ? 0x7Fu : 7u);
+    if (dsi && reg == 0x10) {
+        if (s->op & 0x80)
+            return (s->pm[0] & 0x0Cu) | s->pm10;
+        if (pos == 1) {
+            s->pm[0] = (uint8_t)((s->pm[0] & ~0x0Cu) | (in & 0x0Cu));
+            s->pm10 = in & 2u;
+            if (in & 1u)
+                s->m->dd.i2c.reset_req = true;
+        }
+        return 0;
+    }
+    if (dsi && reg > 4)
+        return 0;
+    if (s->op & 0x80) {
+        if (twl && (reg == 2 || reg == 3))
+            return UINT8_MAX;
+        if (twl && reg == 0)
+            return s->pm[0] | 1u;
         return reg == 1 ? 0 : s->pm[reg];
+    }
     static const uint8_t mask[8] = {0x7F, 0, 0x01, 0x03, 0x0F, 0, 0, 0};
-    if (pos == 1 && mask[reg])
-        s->pm[reg] = (uint8_t)((reg == 4 ? 0x40 : 0) | (in & mask[reg]));
+    unsigned writable = mask[reg];
+    if (twl && (reg == 2 || reg == 3))
+        writable = 0;
+    else if (dsi && reg == 4)
+        writable = 3;
+    if (pos == 1 && writable)
+        s->pm[reg] = (uint8_t)((reg == 4 ? 0x40 : 0) | (in & writable));
     if (pos == 1 && reg == 0 && (in & 0x40))
         nds_spi_power_off(s->m, now);
     return 0;
