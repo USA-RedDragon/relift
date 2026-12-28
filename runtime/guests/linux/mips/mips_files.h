@@ -10,6 +10,7 @@
 #include <string.h>
 
 enum mips_args {
+    MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -71,6 +72,15 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4009, 6084, 5084}, NR_linkat, MARG_TWO_PATHS},
         {{4010, 6085, 5085}, NR_unlinkat, MARG_UNLINK},
         {{4012, 6078, 5078}, NR_chdir, MARG_DIRECT},
+        {{4030, 6130, 5130}, NR_lx_utime, MARG_DIRECT},
+        {{4267, 6230, 5226}, NR_lx_utimes, MARG_DIRECT},
+        {{4292, 6255, 5251}, NR_lx_futimesat, MARG_DIRECT},
+        {{4202, 6090, 5090}, NR_fchownat, MARG_CHOWN},
+        {{4095, 6091, 5091}, NR_fchown, MARG_DIRECT},
+        {{4016, 6092, 5092}, NR_fchownat, MARG_LCHOWN},
+        {{4291, 6254, 5250}, NR_fchownat, MARG_FIVE},
+        {{4366, 6330, 5326}, NR_statx, MARG_FIVE},
+        {{4008, 6083, 5083}, NR_openat, MARG_CREAT},
         {{4015, 6088, 5088}, NR_fchmodat, MARG_AT},
         {{4033, 6020, 5020}, NR_faccessat, MARG_AT},
         {{4038, 6080, 5080}, NR_renameat, MARG_TWO_PATHS},
@@ -497,6 +507,20 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     }
     case MARG_PGRP:
         args[0] = 0;
+        break;
+    case MARG_CREAT:
+        args[3] = args[1];
+        args[2] = L_O_CREAT | L_O_TRUNC | L_O_WRONLY;
+        args[1] = args[0];
+        args[0] = cwd;
+        break;
+    case MARG_CHOWN:
+    case MARG_LCHOWN:
+        args[4] = shape == MARG_LCHOWN ? 0x100 : 0;
+        args[3] = args[2];
+        args[2] = args[1];
+        args[1] = args[0];
+        args[0] = cwd;
         break;
     case MARG_AT:
         args[3] = args[2];
