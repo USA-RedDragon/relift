@@ -60,6 +60,180 @@ struct State {
     wide: bool,
 }
 
+fn scalar_registers(reg: u32, words: u32) -> u128 {
+    let end = reg.saturating_add(words).min(128);
+    (reg..end).fold(0, |bits, n| if n == NULL { bits } else { bits | 1 << n })
+}
+
+fn compare_destination(i: &Inst) -> Option<u32> {
+    if i.name().starts_with("V_CMPX_") {
+        Some(EXEC_LO)
+    } else if !i.name().starts_with("V_CMP_") {
+        None
+    } else if i.encoding().name.contains("VOP3") {
+        i.field("VDST")
+    } else if i.encoding().name.contains("SDWA") && i.field("SD") == Some(1) {
+        i.field("SDST")
+    } else {
+        Some(VCC_LO)
+    }
+}
+
+fn comparison_scalar_inputs(i: &Inst) -> u128 {
+    let enc = i.encoding().name;
+    let sdwa = enc.contains("SDWA");
+    let dpp = enc.contains("DPP");
+    let mut bits = 0;
+    for operand in i
+        .op()
+        .operands
+        .iter()
+        .filter(|o| o.input && o.format != "NUM_M64")
+    {
+        let Some(field) = operand.field else { continue };
+        let Some(reg) = i.field(field) else { continue };
+        let words = u32::from(operand.bits).div_ceil(32).max(1);
+        bits |= match field {
+            "SSRC0" | "SSRC1" | "SSRC2" | "SOFFSET" => scalar_input(reg, words),
+            "SRC0" | "SRC1" | "SRC2" if !sdwa && !dpp => scalar_input(reg, words),
+            "VSRC0" if sdwa && i.field("S0") == Some(1) => scalar_input(reg, words),
+            "VSRC1" if sdwa && i.field("S1") == Some(1) => scalar_input(reg, words),
+            "SADDR" => scalar_registers(reg, 2),
+            "SBASE" => scalar_registers(reg * 2, 2),
+            "SRSRC" => scalar_registers(reg * 4, words.max(4)),
+            "SSAMP" => scalar_registers(reg * 4, 4),
+            "SDST" if enc.contains("SOP") => scalar_registers(reg, words),
+            _ => 0,
+        };
+    }
+    bits
+}
+
+fn scalar_input(reg: u32, words: u32) -> u128 {
+    match reg {
+        251 => scalar_registers(VCC_LO, 1),
+        252 => scalar_registers(EXEC_LO, 1),
+        _ => scalar_registers(reg, words),
+    }
+}
+
+pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
+    let mut offsets = vec![0];
+    for i in p {
+        offsets.push(offsets.last().copied().unwrap_or_default() + i.words());
+    }
+    let mut reach = vec![None; p.len() + 1];
+    let mut work = vec![0usize];
+    reach[0] = Some((0u128, false));
+    while let Some(k) = work.pop() {
+        let Some(i) = p.get(k) else { continue };
+        let Some((mut mask, mut scc)) = reach[k] else {
+            continue;
+        };
+        let name = i.name();
+        let enc = i.encoding().name;
+        let scalar = enc.contains("SOP1")
+            || enc.contains("SOP2")
+            || enc.contains("SOPC")
+            || enc.contains("SOPK");
+        let tainted = comparison_scalar_inputs(i) & mask != 0
+            || scc
+                && i.op()
+                    .operands
+                    .iter()
+                    .filter(|o| o.input)
+                    .filter_map(|o| o.field)
+                    .any(|f| i.field(f) == Some(253))
+            || scc
+                && (name.starts_with("S_CSELECT_")
+                    || name.starts_with("S_ADDC_")
+                    || name.starts_with("S_SUBB_"));
+        if !scalar && tainted {
+            return true;
+        }
+        if match name {
+            "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ" => mask & (1 << VCC_LO) != 0,
+            "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ" => mask & (1 << EXEC_LO) != 0,
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => scc,
+            _ => false,
+        } {
+            return true;
+        }
+        if let Some(dst) = ps5_zero_ballot(i) {
+            mask &= !scalar_registers(dst, 1);
+        } else if let Some(dst) = compare_destination(i) {
+            mask |= scalar_registers(dst, 1);
+        } else if scalar {
+            if let Some(dst) = i.field("SDST") {
+                let words = i
+                    .op()
+                    .operands
+                    .iter()
+                    .find(|o| o.output && o.field == Some("SDST"))
+                    .map_or(1, |o| u32::from(o.bits).div_ceil(32).max(1));
+                let written = scalar_registers(dst, words);
+                if matches!(name, "S_MOV_B32" | "S_MOV_B64") {
+                    let src = i.field("SSRC0").unwrap_or(128);
+                    let mut copy = 0;
+                    for n in 0..words {
+                        if (src < 128 || n == 0) && scalar_input(src + n, 1) & mask != 0 {
+                            copy |= scalar_registers(dst + n, 1);
+                        }
+                    }
+                    mask = (mask & !written) | copy;
+                } else if name.contains("SAVEEXEC") || name.contains("WREXEC") {
+                    let exec = scalar_registers(EXEC_LO, 1);
+                    let old_exec = mask & exec != 0;
+                    if old_exec {
+                        mask |= written;
+                    } else {
+                        mask &= !written;
+                    }
+                    if tainted {
+                        mask |= exec;
+                    }
+                } else if tainted {
+                    mask |= written;
+                } else if !name.starts_with("S_CMOV_") {
+                    mask &= !written;
+                }
+            }
+            if name.starts_with("S_CMP") {
+                scc = tainted;
+            } else if tainted && !name.starts_with("S_MOV_") {
+                scc = true;
+            }
+        }
+        let mut edge = |dest: usize| {
+            let old = reach[dest];
+            let mut joined = old.unwrap_or_default();
+            joined.0 |= mask;
+            joined.1 |= scc;
+            if old != Some(joined) {
+                reach[dest] = Some(joined);
+                work.push(dest);
+            }
+        };
+        if name == "S_ENDPGM" || name == "S_CODE_END" {
+            continue;
+        }
+        if name == "S_BRANCH" || name.starts_with("S_CBRANCH_") {
+            if let Some(to) = i
+                .field("SIMM16")
+                .and_then(|n| offsets[k + 1].checked_add_signed((n as i16).into()))
+                .and_then(|at| offsets.binary_search(&at).ok())
+            {
+                edge(to);
+            }
+            if name == "S_BRANCH" {
+                continue;
+            }
+        }
+        edge(k + 1);
+    }
+    false
+}
+
 pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;

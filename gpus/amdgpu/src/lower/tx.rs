@@ -2025,7 +2025,13 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         && p[..p.len().saturating_sub(1)]
             .iter()
             .all(|i| !is_branch(i.name()) && i.name() != "S_ENDPGM");
-    if (needs_projection || position_discard) && !projected {
+    let observes_mask = projects_masks
+        && !o.wave64
+        && !point
+        && !quad
+        && !projected
+        && super::projection::observes_compare_mask(p);
+    if (needs_projection || position_discard || observes_mask) && !projected {
         return form("ps5: observable guest wave placement requires a launch map");
     }
     if o.wave64 && !point && !projected {
