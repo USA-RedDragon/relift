@@ -14,6 +14,7 @@
 pub mod bcfnt;
 mod bytes;
 pub mod cro;
+pub mod dsp;
 pub mod error;
 pub mod exefs;
 pub mod exheader;
