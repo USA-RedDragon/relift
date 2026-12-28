@@ -768,3 +768,5 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xF
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xD000 0xFF70
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.rendering.mode-3-length ppu.pixel-fifo.the-window ppu.window.window-rendering-criteria apu.audio.apu apu.audio.volume-envelope
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.audio.apu apu.audio-details.channels apu.audio-details.mixer apu.audio-details.dacs apu.audio-details.game-boy-advance-audio
+guests/gb/devices/src/lib.rs	coverage	gb/modes	dma.vdma.tricks
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	dma.vdma.tricks

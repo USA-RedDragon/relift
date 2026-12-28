@@ -1836,3 +1836,47 @@ protocol = "audio_period"
 periods = "4307,4307"
 audio_samples = "2953,2953"
 timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-tricks-cgbe-ss"
+rom = "vdma-tricks-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 24
+timeout_cycles = 1685376
+
+[[case]]
+id = "hw-vdma-tricks-cgbe-ds"
+rom = "vdma-tricks-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 24
+timeout_cycles = 1685376
+
+[[case]]
+id = "hw-vdma-tricks-agb-ss"
+rom = "vdma-tricks-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 24
+timeout_cycles = 1685376
+
+[[case]]
+id = "hw-vdma-tricks-agb-ds"
+rom = "vdma-tricks-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 24
+timeout_cycles = 1685376

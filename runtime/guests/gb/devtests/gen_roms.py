@@ -793,7 +793,62 @@ def apu_pulse_lcd(cgb=False, intervals=4, double_intervals=4):
                       (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
 
 
+def vdma_tricks(double):
+    """Pan Docs VDMA: continue past 128 tiles, repeat a source, retarget HDMA and VBK."""
+    def addresses(src, dst):
+        return b"".join(write(0xFF51 + i, v) for i, v in enumerate((src >> 8, src & 255, dst >> 8, dst & 255)))
+
+    def same_bytes(dst, src, n):
+        return (
+            bytes([0x21, dst & 255, dst >> 8, 0x11, src & 255, src >> 8, 0x01, n & 255, n >> 8])
+            + bytes([0x1A, 0xBE, 0xC2, FAIL_AT & 255, FAIL_AT >> 8, 0x13, 0x23, 0x0B, 0x78, 0xB1, 0x20, 0xF4])
+        )
+
+    def exact_region(addr, data):
+        return b"".join(load(addr + i) + check(v) for i, v in enumerate(data))
+
+    def line(n):
+        return bytes([0xF0, 0x44, 0xFE, n, 0x20, 0xFA])
+
+    def fill_bank(bank, a, b):
+        return (
+            write(0xFF4F, bank) + fill_pairs(0xC900, 8, a, b) + addresses(0xC900, 0x8000)
+            + bytes([0x01, 0x00, 0x02, 0xAF, 0xE0, 0x55, 0xE0, 0x52, 0x0B, 0x78, 0xB1, 0x20, 0xF6])
+        )
+
+    def bank_contents(bank, a, b):
+        return (
+            write(0xFF4F, bank) + bytes([0x21, 0, 0x80, 0x01, 0, 0x10])
+            + bytes([0x2A]) + check(a) + bytes([0x2A]) + check(b)
+            + bytes([0x0B, 0x78, 0xB1, 0x20, 0xEF])
+        )
+
+    data = bytes(0xA5 ^ (i & 15) ^ (i >> 4) for i in range(130 * 16))
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    if double:
+        main += write(0xFF00, 0x30) + write(0xFFFF, 0) + write(0xFF4D, 1) + bytes([0x10, 0])
+        main += load(0xFF4D) + check(0xFE)
+    main += write(0xFF4F, 0) + copy(0x2000, 0xC000, len(data)) + addresses(0xC000, 0x8000)
+    main += write(0xFF80, 1) + write(0xFF55, 127) + write(0xFF55, 1)
+    main += same_bytes(0x8000, 0x2000, len(data))
+    main += write(0xFF80, 2) + fill_bank(0, 0x96, 0x69) + fill_bank(1, 0x3C, 0xC3)
+    main += bank_contents(0, 0x96, 0x69) + bank_contents(1, 0x3C, 0xC3)
+    main += write(0xFF80, 3) + write(0xFF4F, 0) + write(0xFF40, 0x91) + line(144)
+    main += addresses(0xC020, 0x8800) + write(0xFF55, 0x81)
+    main += line(1) + load(0xFF55) + check(0) + write(0xFF4F, 1)
+    main += line(2) + load(0xFF55) + check(0xFF)
+    main += addresses(0xC240, 0x8820) + write(0xFF55, 0x80)
+    main += line(144) + write(0xFF40, 0) + load(0xFF55) + check(0xFF)
+    main += exact_region(0x8800, bytes([0x3C, 0xC3] * 8) + data[0x30:0x40] + data[0x240:0x250])
+    main += write(0xFF4F, 0)
+    main += exact_region(0x8800, data[0x20:0x30] + bytes([0x96, 0x69] * 16))
+    fail = bytes([0xF0, 0x80, 0x57, 0x40, 0x18, 0xFE])
+    return cartridge([(0x150, main + PASS), (0x2000, data), (FAIL_AT, fail)], cgb=True)
+
+
 ROMS = {
+    "vdma-tricks-ss.gbc": lambda: vdma_tricks(False),
+    "vdma-tricks-ds.gbc": lambda: vdma_tricks(True),
     "apu-pulse-lcd.gb": apu_pulse_lcd,
     "apu-pulse-lcd-cgb.gbc": lambda: apu_pulse_lcd(True),
     "apu-pulse-clock.gb": apu_pulse_clock,
