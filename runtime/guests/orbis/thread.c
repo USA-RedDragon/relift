@@ -443,14 +443,19 @@ int rl_orbis_sys_thr_exit(rl_orbis_call *k)
         rl_orbis_stop("orbis-syscall", "thr_exit: expected a thr_new worker");
     uint64_t addr = k->a[0];
     if (addr) {
-        if (addr % 8 || !rl_orbis_guest_accessible(addr, 8, RL_VM_W))
-            rl_orbis_stop("orbis-syscall", "thr_exit: expected an aligned writable state word");
         rl_vm *vm = rl_orbis_vm();
         pthread_mutex_lock(&vm->lock);
-        rl_vm_block b = rl_vm_query(vm, addr);
-        if (b.tag && (b.perm & RL_VM_W))
-            __atomic_store_n((uint64_t *)(vm->base + addr), 1, __ATOMIC_RELEASE);
+        bool published = false;
+        if (!(addr % 8) && addr <= vm->size - 8) {
+            rl_vm_block b = rl_vm_query(vm, addr);
+            if (b.tag && (b.perm & RL_VM_W)) {
+                __atomic_store_n((uint64_t *)(vm->base + addr), 1, __ATOMIC_RELEASE);
+                published = true;
+            }
+        }
         pthread_mutex_unlock(&vm->lock);
+        if (!published)
+            rl_orbis_stop("orbis-syscall", "thr_exit: expected an aligned writable state word");
         rl_orbis_word_wake(addr, INT32_MAX);
     }
     return rl_pend_exit_thread(k->c);

@@ -6380,7 +6380,7 @@ static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
         return rl_guest_fatal(c, "test", "raw child could not get its ID");
     c->r[RL_X64_RAX] = 431;
-    c->r[RL_X64_RDI] = DATA + 0x918;
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x930) ? CODE : DATA + 0x918;
     return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
 }
 
@@ -6415,10 +6415,11 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
     return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
 }
 
-static void raw_thread_contract(bool ps5)
+static void raw_thread_contract(bool ps5, bool read_only)
 {
     rl_orbis_segment segs[2];
     fill_segments(segs);
+    g_data[0x930] = read_only;
     rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
     const rl_fn_entry entries[] = { { CODE, 0x30, 0, raw_thread_program }, { CODE + 0x100, 0x18, 0, raw_thread_worker } };
     g_unit.fns = entries;
@@ -6427,13 +6428,20 @@ static void raw_thread_contract(bool ps5)
     run_args a = { &p, NULL };
     char out[4096];
     int status = in_child(run_it, &a, out, sizeof out);
-    if (status != 43)
-        fprintf(stderr, "%s", out);
-    CHECK_EQ(status, 43);
+    if (read_only) {
+        CHECK_EQ(status, 70);
+        CHECK(strstr(out, "thr_exit: expected an aligned writable state word") != NULL);
+    } else {
+        if (status != 43)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(status, 43);
+    }
 }
 
-TEST(orbis_ps4_raw_thread_start_and_exit) { raw_thread_contract(false); }
-TEST(orbis_ps5_raw_thread_start_and_exit) { raw_thread_contract(true); }
+TEST(orbis_ps4_raw_thread_start_and_exit) { raw_thread_contract(false, false); }
+TEST(orbis_ps5_raw_thread_start_and_exit) { raw_thread_contract(true, false); }
+TEST(orbis_ps4_raw_thread_rejects_read_only_exit_state) { raw_thread_contract(false, true); }
+TEST(orbis_ps5_raw_thread_rejects_read_only_exit_state) { raw_thread_contract(true, true); }
 
 TEST(orbis_ps5_thread_stack_guard_stops_with_the_detected_failure)
 {
