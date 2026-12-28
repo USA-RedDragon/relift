@@ -297,6 +297,41 @@ pub fn lift_with_disk(
     lift_with_ipl(rom, (disks, &[]), report, image_id, hooks)
 }
 
+fn unambiguous_word(
+    report: &Report,
+    rom: &[u8],
+    sources: (&[Vec<u8>], &[u8]),
+    streams: &[Vec<u8>],
+    address: u64,
+) -> Option<u32> {
+    let phys = address as u32 & PHYS;
+    let mut word = None;
+    let mut exact = false;
+    for u in &report.units {
+        let seg = report.segments.get(u.segment as usize)?;
+        let Some(link) = u.link.or(seg.link) else {
+            continue;
+        };
+        let Some(delta) = phys.checked_sub(link & PHYS) else {
+            continue;
+        };
+        if delta + 4 > u.len {
+            continue;
+        }
+        if u.reloc != 0 {
+            return None;
+        }
+        let bytes = source_bytes(rom, sources, streams, seg.source);
+        let candidate = be32(bytes, u.offset as usize + delta as usize)?;
+        if word.is_some_and(|old| old != candidate) {
+            return None;
+        }
+        word = Some(candidate);
+        exact |= sext(link).wrapping_add(u64::from(delta)) == address;
+    }
+    if exact { word } else { None }
+}
+
 /// [`lift_with_disk`] for a 64DD title with the user's IPL ROM: `sources`
 /// are the disks' data and the IPL image that [`Source::Disk`] and
 /// [`Source::Ipl`] name.
@@ -314,6 +349,7 @@ pub fn lift_with_ipl(
         .map(|s| s.kind.decode(&rom[s.offset..]).unwrap_or_default())
         .collect();
     let fe = N64;
+    let successors = std::cell::RefCell::new(BTreeMap::new());
     let mut out = Lifted::default();
     for (si, seg) in report.segments.iter().enumerate() {
         let si = si as u32;
@@ -352,11 +388,17 @@ pub fn lift_with_ipl(
                     0
                 };
                 let mut r = fe.lift_run(pc, w, slot, |at| {
-                    let delta = at.checked_sub(sext(u.link.unwrap_or(link)))?;
-                    if delta + 4 > u64::from(u.len) {
-                        return None;
+                    let start = sext(u.link.unwrap_or(link));
+                    if let Some(delta) = at.checked_sub(start)
+                        && delta < u64::from(u.len)
+                        && delta + 4 <= u64::from(u.len)
+                    {
+                        return be32(bytes, u.offset as usize + delta as usize);
                     }
-                    be32(bytes, u.offset as usize + delta as usize)
+                    *successors
+                        .borrow_mut()
+                        .entry(at)
+                        .or_insert_with(|| unambiguous_word(report, rom, sources, &streams, at))
                 });
                 if let Ok(b) = &mut r {
                     dispatch_exit(b, |t| runs.together(pc, t));
@@ -957,6 +999,72 @@ mod tests {
             "{c}"
         );
         assert!(!c.contains("rc = n64_s0_80001100(c, mem)"), "{c}");
+    }
+
+    #[test]
+    fn a_load_in_a_call_slot_stalls_for_a_known_cross_run_consumer() {
+        fn charge(consumer: u32) -> u64 {
+            let mut r = two_runs();
+            for (at, word) in [
+                (0x1004, 0x8c83_0000u32),
+                (0x1100, consumer),
+                (0x1104, 0x03e0_0008),
+                (0x1108, 0),
+            ] {
+                r[at..at + 4].copy_from_slice(&word.to_be_bytes());
+            }
+            let report = relift_n64_analyze::analyze_with(
+                &r,
+                relift_n64_analyze::Options {
+                    cic: Some(Cic::C6102),
+                },
+            )
+            .expect("analyzes");
+            let runs: Vec<_> = report.units.iter().map(|u| u.link).collect();
+            assert_eq!(runs, [Some(0x8000_1000), Some(0x8000_1100)]);
+            let lifted = lift(&r, &report, [0; 32]);
+            assert!(lifted.unlifted.is_empty());
+            let c: String = lifted.units[0]
+                .output
+                .files
+                .iter()
+                .map(|f| f.text.as_str())
+                .collect();
+            assert!(c.contains("rl_indirect(c, UINT64_C(0xffffffff80001100))"));
+            c.match_indices("budget -= INT64_C(")
+                .map(|(at, key)| {
+                    c[at + key.len()..]
+                        .split_once(')')
+                        .expect("clock literal")
+                        .0
+                        .parse::<u64>()
+                        .expect("decimal clock literal")
+                })
+                .sum()
+        }
+        let independent = charge(0x24a2_0001);
+        assert!(independent > 0);
+        assert_eq!(charge(0x2462_0001), independent + 1);
+    }
+
+    #[test]
+    fn cross_run_timing_refuses_conflicting_overlay_words() {
+        let r = two_runs();
+        let mut report = relift_n64_analyze::analyze_with(
+            &r,
+            relift_n64_analyze::Options {
+                cic: Some(Cic::C6102),
+            },
+        )
+        .expect("analyzes");
+        let target = sext(0x8000_1100);
+        let original = unambiguous_word(&report, &r, (&[], &[]), &[], target);
+        assert_eq!(original, Some(0x03e0_0008));
+        let mut overlay = report.units[1];
+        overlay.offset = report.units[0].offset;
+        overlay.len = 4;
+        report.units.push(overlay);
+        assert_eq!(unambiguous_word(&report, &r, (&[], &[]), &[], target), None);
     }
 
     #[test]

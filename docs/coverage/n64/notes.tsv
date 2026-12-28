@@ -5,7 +5,7 @@ table	status	ids	note
 modes	n/a	vr4300.cp0.7 vr4300.cp0.21 vr4300.cp0.22 vr4300.cp0.23 vr4300.cp0.24 vr4300.cp0.25 vr4300.cp0.31	Unused in the VR4300; a read returns the latch
 modes	n/a	vr4300.exc.14 vr4300.exc.16 vr4300.exc.17 vr4300.exc.18 vr4300.exc.19 vr4300.exc.20 vr4300.exc.21 vr4300.exc.22 vr4300.exc.24 vr4300.exc.25 vr4300.exc.26 vr4300.exc.27 vr4300.exc.28 vr4300.exc.29 vr4300.exc.30 vr4300.exc.31	The VR4300 assigns no exception to this code
 modes	n/a	vr4300.vector.cache-error	No cache errors occur on the console
-modes	partial	vr4300.quirk.load-delay	Known same-run successors only; JR/JALR slots and unbound successors omit the stall. COP1 false matches and paired-register aliases are unmeasured. Charged at load retirement, before a possible event or interrupt, rather than consumer issue.
+modes	partial	vr4300.quirk.load-delay	Known same-run and unambiguous cross-run constant successors are charged. Dynamic JR/JALR slots and unbound or ambiguous successors omit the stall. COP1 false matches and paired-register aliases are unmeasured. Charged at load retirement, before a possible event or interrupt, rather than consumer issue.
 modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers is kept; hazards between COP0 writes and reads are not
 modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
 modes	partial	rsp.pipeline-timing	A cycle model exists; the GAPS entry tracks the stalls it does not cover
