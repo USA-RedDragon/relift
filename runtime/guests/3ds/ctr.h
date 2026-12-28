@@ -337,6 +337,7 @@ typedef struct ctr_process {
     uint32_t service_count;
     const char *const *allowed;
     uint32_t allowed_count;
+    const rl_3ds_dsp *uploads;
     /** @brief Where OutputDebugString text goes besides the log (NULL for the log only). */
     void (*debug_out)(const char *s, size_t n);
     uint32_t pid;

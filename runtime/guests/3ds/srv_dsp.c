@@ -8,13 +8,18 @@
 #include "services.h"
 #include "dsp.h"
 #include <relift/datacheck.h>
+#include <relift/teak/dispatch.h>
+#include <stdlib.h>
 #include <string.h>
 
 static ctr_event *semaphore, *irq;
-static enum { EMPTY, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
+static enum { EMPTY, LIFTED, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
 static bool ack;
 static uint16_t mask, counter;
 static unsigned cursor;
+static rl_teak_cpu cpu;
+static const rl_teak_image *image;
+static uint16_t program[0x20000];
 
 /** @brief Word offsets in the 3dbrew DSP Memory Region order. Placement inside
  * each region is ours; clients obtain it from pipe 2, not a fixed symbol map.
@@ -31,46 +36,76 @@ static uint32_t word(const uint8_t *p)
     return rl_guest_order32(w);
 }
 
-/** @brief 3dbrew DSP Binary. Layout matching is our inference, not proof,
- * that an upload implements standard audio. No firmware is executed, saved
- * or authenticated. Check segment hashes, then require the ndsp protocol.
- */
-static const char *candidate(const uint8_t *p, uint32_t n)
+const rl_3ds_dsp *ctr_dsp_identify(const uint8_t *upload, uint32_t size)
 {
-    if (n < 0x300 || n > 0x80300 || memcmp(p + 0x100, "DSP1", 4) || word(p + 0x104) != n)
-        return "DSP1 magic or size";
-    unsigned count = p[0x10E], flags = p[0x10F];
-    if (!count || count > 10 || !p[0x108] || !p[0x109] || (flags & ~3u) || !(flags & 1) ||
-        word(p + 0x118) || word(p + 0x11C))
-        return "DSP1 memory layout, segment count or startup flags";
-    if ((flags & 2) && (p[0x10D] != 2 || word(p + 0x110) > 0x10000 - 0x10A || word(p + 0x114) != 0x214))
-        return "DSP1 special filter segment";
-    bool code = false, data = false;
-    for (unsigned i = 0; i < count; i++) {
-        const uint8_t *r = p + 0x120 + i * 48;
-        uint32_t off = word(r), addr = word(r + 4), size = word(r + 8), kind = r[15];
-        uint32_t limit = kind ? 0x10000 : 0x20000;
-        if (kind > 2 || !size || (size & 1) || off < 0x300 || off > n || size > n - off ||
-            addr >= limit || size / 2 > limit - addr)
-            return "DSP1 segment type or bounds";
-        for (unsigned page = addr >> 14; page <= (addr + size / 2 - 1) >> 14; page++)
-            if (!(p[0x108 + (kind == 2)] & (1u << page)))
-                return "DSP1 segment outside RAM mask";
-        for (unsigned j = 0; j < i; j++) {
-            const uint8_t *q = p + 0x120 + j * 48;
-            if ((off < word(q) + word(q + 8) && word(q) < off + size) ||
-                ((kind == 2) == (q[15] == 2) && addr < word(q + 4) + word(q + 8) / 2 && word(q + 4) < addr + size / 2))
-                return "DSP1 overlapping segments";
-        }
-        char hex[65];
-        rl_data_sha256(p + off, size, hex);
-        for (unsigned j = 0; j < 64; j++)
-            if (hex[j] != "0123456789abcdef"[(r[16 + j/2] >> (j & 1 ? 0 : 4)) & 15])
-                return "DSP1 segment digest";
-        code |= kind != 2 && !addr;
-        data |= kind == 2;
+    if (!ctr_p.uploads || size < 0x300 || size > 0x80300)
+        return NULL;
+    char digest[65];
+    rl_data_sha256(upload, size, digest);
+    for (const rl_3ds_dsp *p = ctr_p.uploads; p->digest; ++p)
+        if (p->size == size && !strcmp(digest, p->digest))
+            return p;
+    return NULL;
+}
+
+/** @brief Execute a bounded slice to the first complete stereo pair. This is
+ * a synchronization point, not a claim about DSP or DAC clock rates. */
+static const char *advance(void)
+{
+    for (unsigned i = 0; i < 65536; ++i) {
+        const char *error = rl_teak_step(&cpu, image);
+        if (error)
+            return error;
+        int16_t pair[2];
+        if (rl_teak_audio(&cpu, 0, pair))
+            return ctr_dsp_output(pair, 1);
     }
-    return code && data ? NULL : "DSP1 missing entry or data segment";
+    return "DSP1 instruction budget before BTDMP0 stereo pair";
+}
+
+/** @brief Only immutable copies that match a fully validated import reach
+ * here. The component supplies initial data, never native code pointers. */
+static const char *start_component(const uint8_t *p, uint32_t n)
+{
+    const rl_3ds_dsp *selected = ctr_dsp_identify(p, n);
+    if (!selected)
+        return "DSP1 upload not found at import or changed";
+    if (memcmp(p + 0x100, "DSP1", 4) || word(p + 0x104) != n || !p[0x10e] || p[0x10e] > 10)
+        return "DSP1 header";
+    unsigned flags = p[0x10f];
+    if (!selected->image) {
+        bool data = false;
+        for (unsigned i = 0; i < p[0x10e]; ++i)
+            data |= p[0x12f + 48 * i] == 2;
+        if ((flags != 1 && flags != 3) || !data)
+            return "DSP1 unsupported startup handshake";
+        rl_log(RL_LOG_INFO, "3ds", "DSP1 imported startup handshake uses relift audio mixer");
+        phase = LOADED;
+        return NULL;
+    }
+    if (flags || RL_HOST_BE)
+        return "DSP1 unsupported startup flags or data byte order";
+    uint16_t *data = (uint16_t *)((uint8_t *)ctr_p.vm.base + 0x1ff40000u);
+    memset(program, 0, sizeof program);
+    for (unsigned i = 0; i < 8; ++i)
+        if (p[0x109] & (1u << i))
+            memset(data + i * 0x4000, 0, 0x8000);
+    for (unsigned i = 0; i < p[0x10e]; ++i) {
+        const uint8_t *seg = p + 0x120 + 48 * i;
+        uint32_t off = word(seg), dest = word(seg + 4), size = word(seg + 8);
+        uint32_t limit = seg[15] ? 0x10000 : 0x20000;
+        if (seg[15] > 2 || off < 0x300 || off > n || !size || (size & 1) || size > n - off ||
+            dest >= limit || size / 2 > limit - dest)
+            return "DSP1 segment bounds";
+        memcpy((seg[15] == 2 ? data : program) + dest, p + off, size);
+    }
+    cpu = (rl_teak_cpu){ .program = program, .program_words = 0x20000,
+                         .data = data, .data_words = 0x20000 };
+    image = selected->image;
+    const char *error = advance();
+    if (!error)
+        phase = LIFTED;
+    return error;
 }
 
 static int load(ctr_call *k)
@@ -79,14 +114,16 @@ static int load(ctr_call *k)
     if (phase != EMPTY || k->r.normal != 3 || !ctr_in_mapped(k, 0, &addr, &size) ||
         size != k->cmd[1] || k->r.mapped[0].perm != CTR_PERM_R || k->cmd[2] != 255 || k->cmd[3] != 255)
         return ctr_unsupported(k, "DSP1 upload descriptor, masks or order");
-    const uint8_t *p = (const uint8_t *)ctr_p.vm.base + addr;
-    const char *error = candidate(p, size);
+    if (size < 0x300 || size > 0x80300)
+        return ctr_unsupported(k, "DSP1 upload size");
+    uint8_t *copy = malloc(size);
+    if (!copy)
+        return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    memcpy(copy, (const uint8_t *)ctr_p.vm.base + addr, size);
+    const char *error = start_component(copy, size);
+    free(copy);
     if (error)
         return ctr_unsupported(k, "%s", error);
-    char digest[65];
-    rl_data_sha256(p, size, digest);
-    rl_log(RL_LOG_INFO, "3ds", "DSP1 %s replaced by relift audio mixer", digest);
-    phase = LOADED;
     k->cmd[2] = 1;
     ctr_reply(k, CTR_OK, 2);
     ctr_reply_mapped(k, 0);
@@ -110,6 +147,8 @@ static void detach(void)
 static int unload(ctr_call *k)
 {
     detach();
+    image = NULL;
+    cpu = (rl_teak_cpu){0};
     ctr_dsp_close();
     if (semaphore)
         ctr_obj_unref(&semaphore->o);
@@ -162,6 +201,11 @@ static int write_pipe(ctr_call *k)
 
 static int set_sem(ctr_call *k)
 {
+    if (phase == LIFTED && k->r.normal == 1 && k->cmd[1] <= UINT16_MAX) {
+        rl_teak_signal(&cpu, (uint16_t)k->cmd[1]);
+        const char *error = advance();
+        return error ? ctr_unsupported(k, "%s", error) : ctr_reply(k, CTR_OK, 1);
+    }
     if (k->r.normal != 1 || !irq || k->cmd[1] != 0x4000)
         return ctr_unsupported(k, "audio pipe semaphore or missing IRQ");
     if (phase == INIT) {
@@ -208,6 +252,14 @@ static int read_pipe(ctr_call *k)
 
 static int receive(ctr_call *k)
 {
+    if (phase == LIFTED && k->r.normal == 1 && k->cmd[1] < 3) {
+        unsigned slot = k->cmd[1];
+        uint16_t value = (cpu.apbp.to_host.full >> slot) & 1;
+        if (k->r.id == 1 && !rl_teak_mailbox_recv(&cpu.apbp.to_host, slot, &value))
+            return ctr_unsupported(k, "DSP1 empty reply register");
+        k->cmd[2] = value;
+        return ctr_reply(k, CTR_OK, 2);
+    }
     if (k->r.normal != 1 || k->cmd[1] || (k->r.id == 1 && !ack))
         return ctr_unsupported(k, "expected register 0 shutdown acknowledgement");
     k->cmd[2] = ack;
@@ -238,7 +290,7 @@ static int convert(ctr_call *k)
 {
     if (k->r.normal != 1 || k->cmd[1] >= 0x20000)
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
-    if (phase != EMPTY) {
+    if (phase != EMPTY && phase != LIFTED) {
         unsigned i = 1;
         while (i < 16 && layout[i] != (uint16_t)k->cmd[1])
             i++;

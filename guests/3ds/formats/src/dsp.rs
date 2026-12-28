@@ -66,7 +66,12 @@ impl<'a> Component<'a> {
         {
             return Err(Error::Malformed("DSP1 size, count or reserved fields"));
         }
-        if header[0x10f] & !1 != 0 {
+        if !matches!(header[0x10f], 0 | 1 | 3)
+            || (header[0x10f] == 3
+                && (header[0x10d] != 2
+                    || u32_at(header, "DSP1", 0x110)? > 0x10000 - 0x10a
+                    || u32_at(header, "DSP1", 0x114)? != 0x214))
+        {
             return Err(Error::Unsupported("DSP1 special segment or unknown flags"));
         }
         let mut segments: Vec<Segment<'_>> = Vec::new();

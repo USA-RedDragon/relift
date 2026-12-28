@@ -5,6 +5,10 @@
 #include "ctr.h"
 #include "dsp.h"
 #include <relift/audio.h>
+#include <relift/datacheck.h>
+#ifdef CTR_DSP_PROBE
+#include "uploads.h"
+#endif
 #include "runner.h"
 
 #include <string.h>
@@ -153,6 +157,29 @@ static void component(void)
     };
     ctr_write(BUF + 0x130, digest, sizeof digest);
     ctr_write(BUF + 0x160, digest, sizeof digest);
+#ifdef CTR_DSP_PROBE
+    ctr_p.uploads = rl_3ds_uploads;
+#else
+    static char hash[65];
+    static const rl_3ds_dsp uploads[] = { {hash, 0x308, NULL}, {NULL, 0, NULL} };
+    rl_data_sha256((const uint8_t *)ctr_p.vm.base + BUF, 0x308, hash);
+    ctr_p.uploads = uploads;
+#endif
+}
+
+TEST(dsp_identity_includes_header_and_total_size)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    component();
+    const uint8_t *bytes = (const uint8_t *)ctr_p.vm.base + BUF;
+    CHECK(ctr_dsp_identify(bytes, 0x308));
+    CHECK(!ctr_dsp_identify(bytes, 0x306));
+    ctr_write32(BUF, 1);
+    CHECK(!ctr_dsp_identify(bytes, 0x308));
+    ctr_write32(BUF, 0);
+    ctr_write32(BUF + 0x304, 1);
+    CHECK(!ctr_dsp_identify(bytes, 0x308));
 }
 
 static uint32_t call(rl_ctx *c, uint32_t dsp, const uint32_t *cmd)
@@ -250,8 +277,9 @@ static rl_audio_out *capture_open(uint32_t rate, uint32_t channels)
 static void capture_write(rl_audio_out *o, const int16_t *pcm, uint32_t frames)
 {
     CHECK(o == &sink);
-    CHECK_EQ(frames, 160u);
-    memcpy(captured, pcm, sizeof captured);
+    CHECK(frames == 160 || frames == 1);
+    if (frames == 160 || frames == 1)
+        memcpy(captured, pcm, frames * 2 * sizeof *pcm);
     writes++;
 }
 
@@ -394,3 +422,29 @@ TEST(csnd_plays_a_linked_channel_list_and_only_acknowledges_its_head)
     call(c, h, (uint32_t[]){ 0x20000 });
     rl_audio_set_backend(NULL);
 }
+#ifdef CTR_DSP_PROBE
+TEST(dsp_lifted_components_write_distinct_pairs_and_keep_the_handshake_path)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP");
+    ctr_p.uploads = rl_3ds_uploads;
+    const uint8_t *uploads[] = { upload_0, upload_1, upload_2, upload_3 };
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t n = i < 2 ? sizeof upload_0 : sizeof upload_2;
+        CHECK(ctr_write(BUF, uploads[i], n));
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0x1100C2, n, 255, 255, (n << 4) | 10, BUF }), 1u);
+        if (i < 2) {
+            CHECK_EQ(writes, 0u);
+        } else {
+            CHECK_EQ(writes, i - 1);
+            CHECK_EQ(captured[0], 18);
+            CHECK_EQ(captured[1], i == 2 ? -12 : 52);
+        }
+        call(c, h, (uint32_t[]){ 0x120000 });
+    }
+    rl_audio_set_backend(NULL);
+}
+#endif

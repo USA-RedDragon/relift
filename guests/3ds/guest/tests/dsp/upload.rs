@@ -1,0 +1,45 @@
+use sha2::{Digest, Sha256};
+
+pub fn upload(right: u8) -> Vec<u8> {
+    let words = [
+        0x0482,
+        0x0501,
+        0x7dbe,
+        0x0512,
+        0x7dc6,
+        0x0500 | u16::from(right),
+        0x7dc6,
+        0x0000,
+    ];
+    let mut file = vec![0; 0x300];
+    file.extend(words.into_iter().flat_map(u16::to_le_bytes));
+    file[0x100..0x104].copy_from_slice(b"DSP1");
+    file[0x104..0x108].copy_from_slice(&0x310_u32.to_le_bytes());
+    file[0x108] = 1;
+    file[0x10e] = 1;
+    file[0x120..0x124].copy_from_slice(&0x300_u32.to_le_bytes());
+    file[0x128] = 16;
+    let digest = Sha256::digest(&file[0x300..]);
+    file[0x130..0x150].copy_from_slice(&digest);
+    file
+}
+
+pub fn standard(flags: u8) -> Vec<u8> {
+    let mut file = vec![0; 0x308];
+    file[0x100..0x104].copy_from_slice(b"DSP1");
+    file[0x104..0x108].copy_from_slice(&0x308_u32.to_le_bytes());
+    file[0x108..0x10a].fill(255);
+    file[0x10e] = 2;
+    file[0x10f] = flags;
+    if flags == 3 {
+        file[0x10d] = 2;
+        file[0x114..0x118].copy_from_slice(&0x214_u32.to_le_bytes());
+    }
+    for (base, off, kind) in [(0x120, 0x300_u32, 0), (0x150, 0x304, 2)] {
+        file[base..base + 4].copy_from_slice(&off.to_le_bytes());
+        file[base + 8] = 4;
+        file[base + 15] = kind;
+        file[base + 16..base + 48].copy_from_slice(&Sha256::digest([0; 4]));
+    }
+    file
+}

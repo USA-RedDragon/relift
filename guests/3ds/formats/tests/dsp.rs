@@ -45,6 +45,20 @@ fn unaligned_embedded_program_and_data() {
 }
 
 #[test]
+fn standard_special_segment_is_not_a_program_overlay() {
+    let mut file = fixture();
+    file[0x10f] = 3;
+    file[0x10d] = 2;
+    file[0x114..0x118].copy_from_slice(&0x214_u32.to_le_bytes());
+    assert!(Component::parse(&file).is_ok());
+    file[0x10d] = 0;
+    assert!(Component::parse(&file).is_err());
+    file[0x10d] = 2;
+    file[0x110..0x114].copy_from_slice(&0xff00_u32.to_le_bytes());
+    assert!(Component::parse(&file).is_err());
+}
+
+#[test]
 fn malformed_candidates_never_become_roots() {
     for (i, byte) in [
         (0x10e, 11),

@@ -297,12 +297,17 @@ const char *ctr_dsp_mix(uint32_t bank, const uint16_t *layout)
         planar[(i & 1)*160 + i/2] = rl_guest_order16((uint16_t)pcm[i]);
     }
     ctr_write(next + 2 * layout[6], planar, sizeof planar);
+    return ctr_dsp_output(pcm, 160);
+}
+
+const char *ctr_dsp_output(const int16_t *pcm, uint32_t frames)
+{
     if (!output) {
         output = rl_audio_open(32728, 2);
         if (!output)
             return "dsp::DSP cannot open audio output";
         rl_audio_pause(output, false);
     }
-    rl_audio_write(output, pcm, 160);
+    rl_audio_write(output, pcm, frames);
     return NULL;
 }

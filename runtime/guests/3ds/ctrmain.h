@@ -33,6 +33,14 @@ typedef struct rl_3ds_font {
     uint32_t region;
 } rl_3ds_font;
 
+/** @brief An import-pinned upload. The image is a Teak dispatcher table or
+ * NULL for an audio component with the standard startup handshake. */
+typedef struct rl_3ds_dsp {
+    const char *digest;
+    uint32_t size;
+    const void *image;
+} rl_3ds_dsp;
+
 /** @brief What program.c gives rl_3ds_main. */
 typedef struct rl_3ds_program {
     /** @brief The title, for reports. */
@@ -53,6 +61,8 @@ typedef struct rl_3ds_program {
     uint32_t service_count;
     /** @brief The host file holding the program's level 3 RomFS image, or NULL for none. */
     const char *romfs;
+    /** @brief Terminated by a NULL digest. */
+    const rl_3ds_dsp *uploads;
     /** @brief The user's shared font, or NULL for relift's own. */
     const rl_3ds_font *font;
 } rl_3ds_program;

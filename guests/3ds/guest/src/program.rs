@@ -486,7 +486,7 @@ pub fn program_c(
     };
     let _ = write!(
         s,
-        "static const rl_3ds_program prog = {{ {}, {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, {font_ref} }};\n\
+        "extern const rl_3ds_dsp rl_3ds_uploads[];\nstatic const rl_3ds_program prog = {{ {}, {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, rl_3ds_uploads, {font_ref} }};\n\
          extern int relift_info_main(void);\n\
          int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_3ds_main(&prog, argc, argv));\n}}\n",
         c_string(title),

@@ -60,12 +60,18 @@ const CXI_FILE: &str = "program.cxi";
 /// What the program compiles: the core, the ARM32 layer and the 3DS kernel.
 pub const CTR_LAYERS: Layers = Layers {
     dirs: &["core", "cpus/arm32", "guests/3ds"],
-    lifted_inc: &["core/include", "cpus/arm32/include", "guests/3ds/include"],
+    lifted_inc: &[
+        "core/include",
+        "cpus/arm32/include",
+        "cpus/teak/include",
+        "guests/3ds/include",
+    ],
     rt_inc: &[
         "core/include",
         "core",
         "cpus/arm32/include",
         "cpus/arm32",
+        "cpus/teak/include",
         "guests/3ds",
         "guests/3ds/include",
     ],
@@ -199,6 +205,10 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let input = kind_of(&bytes).ok_or_else(|| format!("{}: not a 3DSX or CXI", path.display()))?;
     let program = units(input, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let upload_count = relift_3ds::dsp::upload_count(&bytes)?;
+    if upload_count != 0 {
+        ui.summary(&Line::new().text(format!("  DSP1 components: {upload_count}")));
+    }
     let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(input.file()), &bytes)?;
@@ -475,6 +485,33 @@ pub fn build(
         )?;
         dirs.push(u.dir.clone());
     }
+    let uploads = relift_3ds::dsp::components(&p.bytes)?;
+    for upload in uploads.values() {
+        let Some(image) = &upload.program else {
+            continue;
+        };
+        let dir = cdir.join(&upload.symbol);
+        std::fs::create_dir_all(&dir)?;
+        dirs.push(upload.symbol.clone());
+        let table = dir.join("table.c");
+        relift_cache::write_if_changed(&table, image.table.as_bytes())?;
+        files.push(table);
+        relift_cache::write_if_changed(
+            &dir.join(relift_emit::PRELUDE_NAME),
+            relift_emit::PRELUDE.as_bytes(),
+        )?;
+        let output = upload.emit();
+        if output.undefined != 0 {
+            return Err("DSP1: undefined instruction in emitted image".into());
+        }
+        for f in output.files {
+            let path = dir.join(&f.name);
+            relift_cache::write_if_changed(&path, f.text.as_bytes())?;
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
+        }
+    }
     for e in std::fs::read_dir(&cdir)?.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if e.path().is_dir() && !dirs.contains(&n) {
@@ -558,6 +595,7 @@ pub fn build(
     };
     for (n, text) in [
         ("data.c", relift_3ds::program::data_c(&segs)),
+        ("uploads.c", relift_3ds::dsp::registry(&uploads)),
         (
             "program.c",
             relift_3ds::program::program_c(
@@ -843,7 +881,10 @@ mod tests {
             None,
             None,
         );
-        assert!(without.contains(", NULL, NULL };"), "{without}");
+        assert!(
+            without.contains(", NULL, rl_3ds_uploads, NULL };"),
+            "{without}"
+        );
         assert!(!without.contains("rl_3ds_user_font"));
     }
 
