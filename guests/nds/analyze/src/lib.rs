@@ -30,6 +30,7 @@ use relift_cpu_arm32_analyze::{BiosCall, Config, Dma, Kind, Options, Platform, P
 use relift_nds_formats::checksum::sha256;
 use relift_nds_formats::{Cpu, Rom, StaticUnit};
 
+mod calico_boot;
 pub mod resume;
 
 pub use relift_cpu_arm32_analyze::{
@@ -480,6 +481,18 @@ impl Program {
                 done[i].resumes = r;
             }
         }
+        for (i, u) in self.units.iter().enumerate() {
+            if u.id == UnitId::Static(Cpu::Arm9)
+                && self
+                    .platform(i)
+                    .and_then(|p| calico_boot::arm9_roots(u, &p))
+                    .is_some()
+                && let Some(early) = calico_boot::arm9_early(u)
+            {
+                progress(&early);
+                done.push(early);
+            }
+        }
         done
     }
 
@@ -623,12 +636,17 @@ impl Program {
         let u = &self.units[i];
         let start = Instant::now();
         let report = self.platform(i).map_or_else(Report::default, |p| {
-            let config = Config {
+            let mut config = Config {
                 options: OPTIONS,
                 roots: u.roots.clone(),
                 seeds: seeds.iter().copied().collect(),
                 ..Config::default()
             };
+            if u.id == UnitId::Static(Cpu::Arm9)
+                && let Some(roots) = calico_boot::arm9_roots(u, &p)
+            {
+                config.roots = roots;
+            }
             discover(&p, &config)
         });
         UnitReport {
@@ -684,13 +702,14 @@ fn arm_pool_ends(base: u32, bytes: &[u8], ends: &mut BTreeSet<u32>) {
 /// slot.
 fn processor(s: &StaticUnit<'_>) -> Processor {
     if s.is_calico() {
-        let mut segments: Vec<_> = s
-            .autoloads
-            .iter()
-            .rev()
-            .filter(|a| a.size != 0 && !(s.cpu == Cpu::Arm9 && a.addr == 0x02FF_0000))
-            .map(|a| (a.addr, s.autoload_data(a).to_vec()))
-            .collect();
+        let mut segments: Vec<_> = calico_boot::arm9_crt0(s).into_iter().collect();
+        segments.extend(
+            s.autoloads
+                .iter()
+                .rev()
+                .filter(|a| a.size != 0 && !(s.cpu == Cpu::Arm9 && a.addr == 0x02FF_0000))
+                .map(|a| (a.addr, s.autoload_data(a).to_vec())),
+        );
         segments.push((s.base, s.image.clone()));
         let irq_vector = match s.cpu {
             Cpu::Arm9 => 0x02FF_0000 + DTCM_IRQ,
