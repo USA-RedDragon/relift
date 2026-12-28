@@ -24,7 +24,7 @@ mod analysis;
 mod eval;
 mod image;
 mod report;
-mod val;
+use relift_discover::word as val;
 
 pub use analysis::{Config, analyze, analyze_from, in_rom_window, io_map, options};
 pub use image::{

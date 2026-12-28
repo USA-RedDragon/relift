@@ -144,3 +144,13 @@ fn analyze(rom: &[u8], config: Config) -> relift_ngp_analyze::Report {
         },
     )
 }
+
+#[test]
+fn signed_table_offsets_wrap_at_the_cartridge_address_width() {
+    use relift_ngp_analyze::Abs;
+    let offsets = Abs::T.masked(0xff).sext(0xff, 0xff_ffff);
+    let addresses = Abs::K(0x40).add(&offsets, 0xff_ffff);
+    assert_eq!(addresses.small_range(255), None);
+    let expected = (0..256).map(|i| (0xff_ffc0 + i) & 0xff_ffff).collect();
+    assert_eq!(addresses.small_range(256), Some(expected));
+}

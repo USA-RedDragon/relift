@@ -16,6 +16,7 @@ pub mod loaded;
 mod sym;
 pub mod upload;
 pub mod val;
+pub mod word;
 
 #[cfg(test)]
 mod tests;

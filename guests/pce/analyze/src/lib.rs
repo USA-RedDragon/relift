@@ -20,7 +20,7 @@ mod analysis;
 mod eval;
 mod image;
 mod report;
-mod val;
+use relift_discover::word as val;
 
 pub use analysis::{Config, analyze, io_map, io_map_for, options, options_for};
 pub use eval::{Frame, Mprs, State};

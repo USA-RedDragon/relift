@@ -253,3 +253,12 @@ fn analyze(rom: &[u8], config: Config) -> Report {
         },
     )
 }
+
+#[test]
+fn logical_table_offsets_wrap_before_page_selection() {
+    use relift_pce_analyze::Abs;
+    let offsets = Abs::of([0, 2, 4, 6]);
+    let addresses = Abs::K(0xfffc).add(&offsets, 0xffff);
+    assert_eq!(addresses, Abs::of([0xfffc, 0xfffe, 0, 2]));
+    assert_eq!(addresses.shr(13), Abs::of([0, 7]));
+}

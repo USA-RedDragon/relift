@@ -190,3 +190,11 @@ fn analyze(rom: &[u8], config: Config) -> relift_ws_formats::Result<Report> {
         },
     )
 }
+
+#[test]
+fn segment_and_offset_wrap_to_the_twenty_bit_bus() {
+    use relift_ws_analyze::Abs;
+    let segments = Abs::of([0xffff, 0x4000]);
+    let targets = segments.shl(4).add(&Abs::K(0x20), 0xf_ffff);
+    assert_eq!(targets, Abs::of([0x10, 0x4_0020]));
+}
