@@ -9,6 +9,40 @@ const VS: &[u32] = &[
 ];
 const PS: &[u32] = &[0x7e0202f2, 0x7e040280, 0xf800180f, 0x01020201, 0xbf810000];
 
+/// AMD Sea Islands ISA 1.3 chapter 13: SOPP, VOP1, VOP3a and DS.
+#[test]
+fn gfx7_nops_preserve_lanes_and_consume_their_own_words() {
+    for opcode in [
+        &[0xbf800000][..],
+        &[0xbf800007],
+        &[0x7e000000],
+        &[0xd3000000, 0],
+        &[0xd8500000, 0],
+        &[0xd8500000, 0xbf810000],
+    ] {
+        for (code, pixel) in [(VS, false), (PS, true)] {
+            let expected = lower(code, pixel).unwrap();
+            let mut end = code.to_vec();
+            *end.last_mut().unwrap() = 0xbf81ffff;
+            assert_eq!(lower(&end, pixel).unwrap(), expected);
+            for index in 0..=code.len() - 3 {
+                let mut padded = code.to_vec();
+                padded.splice(index..index, opcode.iter().copied());
+                assert_eq!(
+                    relift_gpu_amdgpu::gfx7::program_words(&padded),
+                    Some(padded.len())
+                );
+                assert_eq!(lower(&padded, pixel).unwrap(), expected);
+            }
+            if opcode.len() == 2 {
+                let mut short = code.to_vec();
+                short.insert(code.len() - 3, opcode[0]);
+                assert!(lower(&short, pixel).is_err());
+            }
+        }
+    }
+}
+
 #[test]
 fn gfx7_two_per_lane_vcc_selections_and_red() {
     for (code, pixel) in [(VS, false), (PS, true)] {

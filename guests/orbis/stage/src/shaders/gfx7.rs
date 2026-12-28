@@ -39,17 +39,15 @@ impl Catalog {
                     .take(64)
                     .map(u32::from_le_bytes);
                 let Some(first) = words.next() else { continue };
-                if !matches!(first >> 25, 0 | 0x3e | 0x3f) {
+                if !matches!(first >> 25, 0 | 0x3e | 0x3f | 0x5f | 0x69 | 0x6c) {
                     continue;
                 }
-                let mut code = vec![first];
-                for op in words {
-                    code.push(op);
-                    if op == 0xbf810000 {
-                        break;
-                    }
-                }
-                let [.., export, _, 0xbf810000] = code[..] else {
+                let mut code: Vec<_> = std::iter::once(first).chain(words).collect();
+                let Some(len) = relift_gpu_amdgpu::gfx7::program_words(&code) else {
+                    continue;
+                };
+                code.truncate(len);
+                let [.., export, _, _] = code[..] else {
                     continue;
                 };
                 let pixel = export == 0xf800180f;

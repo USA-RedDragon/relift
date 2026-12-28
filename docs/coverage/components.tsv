@@ -97,6 +97,7 @@ cpus/z80	samcoupe	Z80 opcodes
 cpus/z80	enterprise	Z80 opcodes	
 cpus/z80	ticalc	Z80 opcodes	
 cpus/z80/analyze	-		build-time code discovery over Z80 instructions, no platform part
+gpus/amdgpu	orbis	GCN shader instructions	Sea Islands decoder and lowering
 gpus/amdgpu	ps5	PS5 shader instructions	PS5 decoder and lowering
 gpus/apigen	-		generator of the Vulkan forwarding tables, a tool
 gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture	

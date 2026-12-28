@@ -23,10 +23,37 @@ fn source(m: &mut Module, v: &[u32; 256], src: u32) -> Result<u32, String> {
     Ok(m.c_u32(bits))
 }
 
+/// Sea Islands ch. 13. SOPP repeats encode delay only; no NOP reads
+/// a register, changes EXEC, or issues a memory operation.
+fn nop_words(word: u32) -> usize {
+    if word >> 16 == 0xbf80 || word & 0xfe01fe00 == 0x7e000000 {
+        1
+    } else if word >> 17 == 0xd3000000 >> 17 || word >> 18 == 0xd8500000 >> 18 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Bound discovery at an instruction boundary, not an ignored operand word.
+pub fn program_words(code: &[u32]) -> Option<usize> {
+    let mut i = 0;
+    while let Some(&word) = code.get(i) {
+        if word >> 16 == 0xbf81 {
+            return Some(i + 1);
+        }
+        i += match word {
+            0xf800180f | 0xf80008cf => 2,
+            _ => nop_words(word).max(1),
+        };
+    }
+    None
+}
+
 /// Lower a complete wave64 program with one full POS0 or valid-mask MRT0
 /// export. Vertex v0 is the unadjusted vertex index for auto-index draws.
 pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
-    let [body @ .., export, channels, 0xbf810000] = code else {
+    let [body @ .., export, channels, 0xbf810000..=0xbf81ffff] = code else {
         return Err("gfx7: expected final export and s_endpgm".into());
     };
     if *export != if pixel { 0xf800180f } else { 0xf80008cf } {
@@ -62,7 +89,16 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         v[0] = m.emit(op::LOAD, uint, &[index]);
     }
     inst(&mut m.head, op::ENTRY_POINT, &entry);
-    for &word in body {
+    let mut words = body.iter();
+    while let Some(&word) = words.next() {
+        match nop_words(word) {
+            1 => continue,
+            2 => {
+                words.next().ok_or("gfx7: truncated two-word nop")?;
+                continue;
+            }
+            _ => {}
+        }
         let dst = (word >> 17) as u8 as usize;
         let src1 = (word >> 9) as u8;
         let a = source(&mut m, &v, word & 511)?;

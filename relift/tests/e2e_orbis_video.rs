@@ -61,7 +61,10 @@ fn image(triangle: bool) -> Vec<u8> {
         );
         words(
             0x200,
-            &[0x7e0202f2, 0x7e040280, 0xf800180f, 0x01020201, 0xbf810000],
+            &[
+                0xbf800007, 0x7e0202f2, 0x7e000000, 0xd3000000, 0, 0x7e040280, 0xd8500000, 0,
+                0xf800180f, 0x01020201, 0xbf810000,
+            ],
         );
         let x = 960f32.to_bits();
         let y = 540f32.to_bits();
