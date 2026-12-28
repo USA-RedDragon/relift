@@ -13,7 +13,7 @@
 
 /** @brief v_mov_b32 v4, s2; global_store_dword v0, v4, s[0:1]; s_endpgm */
 static const uint32_t code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
-static uint32_t mem[RL_ORBIS_PAGE / 4 + 1];
+static uint32_t mem[2 * RL_ORBIS_PAGE / 4];
 static unsigned window_reads;
 static bool rd(uint64_t a, void *dst, size_t n)
 {
@@ -387,7 +387,7 @@ TEST(orbis_compute_mec_indirect_vulkan_publishes_before_completion)
     CHECK(rl_orbis_compute_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
-    const char *const refusals[] = { NULL, "unsupported MEC DISPATCH_INDIRECT", "not mapped", "compute live view requires one workgroup" };
+    const char *const refusals[] = { NULL, "unsupported MEC DISPATCH_INDIRECT", "not mapped", "compute live view requires nonzero workgroup counts" };
     for (unsigned i = 0; i < sizeof refusals / sizeof refusals[0]; ++i) {
         memset(mem, 0, sizeof mem);
         memcpy(mem + 512, shader, sizeof shader);
@@ -396,7 +396,7 @@ TEST(orbis_compute_mec_indirect_vulkan_publishes_before_completion)
         mem[5] = 2;
         mem[6] = 37;
         mem[7] = 0xddccbbaa;
-        mem[128] = i == 3 ? 2 : 1;
+        mem[128] = i == 3 ? 0 : 1;
         mem[129] = mem[130] = 1;
         const uint32_t commands[] = {
             SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
@@ -437,8 +437,9 @@ struct view_shape {
     bool wave64;
 };
 
-static void run_view_shape(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
-                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base, struct view_shape shape)
+static void run_view_grid(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base, struct view_shape shape,
+                          uint32_t nx, uint32_t ny, uint32_t nz)
 {
     const rl_orbis_compute kernel = {
         .code = c->code, .code_bytes = c->code_bytes, .spv = c->spv, .spv_bytes = c->spv_bytes,
@@ -459,9 +460,15 @@ static void run_view_shape(const struct view_live_case *c, const uint32_t sgpr[8
     p->write = view_write;
     CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
-    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = shape.wave64 ? 0x41 : 0x8041 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = nx, .y = ny, .z = nz, .initiator = shape.wave64 ? 0x41 : 0x8041 };
     view_writes = 0;
-    CHECK_EQ(rl_orbis_compute_dispatch(&kernel, p, &packet, &d), failure == NULL);
+    uint64_t start = rl_clock_ns();
+    bool ok = rl_orbis_compute_dispatch(&kernel, p, &packet, &d);
+    uint64_t elapsed = rl_clock_ns() - start;
+    if (ok)
+        fprintf(stderr, "compute grid %ux%ux%u: %llu ns, %llu ns/group\n", nx, ny, nz,
+                (unsigned long long)elapsed, (unsigned long long)(elapsed / nx / ny / nz));
+    CHECK_EQ(ok, failure == NULL);
     CHECK_EQ(view_writes, failure ? 0 : 1);
     CHECK_EQ(memcmp(mem + base / 4, expected, bytes), 0);
     if (failure) {
@@ -469,6 +476,12 @@ static void run_view_shape(const struct view_live_case *c, const uint32_t sgpr[8
         CHECK(strstr(p->error, failure) != NULL);
     }
     rl_orbis_pm4_free(p);
+}
+
+static void run_view_shape(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
+                               const uint32_t *expected, size_t bytes, const char *failure, uint32_t base, struct view_shape shape)
+{
+    run_view_grid(c, sgpr, initial, expected, bytes, failure, base, shape, 1, 1, 1);
 }
 
 static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], const uint32_t *initial,
@@ -480,20 +493,24 @@ static void run_view_at(const struct view_live_case *c, const uint32_t sgpr[8], 
 static void check_ids(const struct view_live_case *c, struct view_shape shape)
 {
     const uint32_t sgpr[8] = { 4096 };
-    uint32_t input[64 * 8], expected[64 * 8];
+    uint32_t input[8][64 * 8], expected[8][64 * 8];
     memset(input, 0xa5, sizeof input);
     memcpy(expected, input, sizeof input);
-    size_t at = 0;
-    for (uint32_t z = 0; z < shape.threads[2]; ++z) {
-        for (uint32_t y = 0; y < shape.threads[1]; ++y) {
-            for (uint32_t x = 0; x < shape.threads[0]; ++x) {
-                const uint32_t ids[] = { x, y, z, 0, 0, 0 };
-                memcpy(expected + at, ids, sizeof ids);
-                at += 8;
+    for (uint32_t group = 0; group < 8; ++group) {
+        size_t at = 0;
+        for (uint32_t z = 0; z < shape.threads[2]; ++z) {
+            for (uint32_t y = 0; y < shape.threads[1]; ++y) {
+                for (uint32_t x = 0; x < shape.threads[0]; ++x) {
+                    const uint32_t ids[] = { x, y, z, group & 1, (group >> 1) & 1, group >> 2 };
+                    memcpy(expected[group] + at, ids, sizeof ids);
+                    at += 8;
+                }
             }
         }
     }
-    run_view_shape(c, sgpr, input, expected, sizeof input, NULL, sgpr[0], shape);
+    run_view_shape(c, sgpr, input[0], expected[0], sizeof input[0], NULL, sgpr[0], shape);
+    run_view_grid(c, sgpr, input[0], input[0], 7 * sizeof input[0], "compute live view miss", sgpr[0], shape, 2, 2, 2);
+    run_view_grid(c, sgpr, input[0], expected[0], sizeof input, NULL, sgpr[0], shape, 2, 2, 2);
 }
 
 TEST(orbis_compute_live_view_writes_only_active_xyz_lanes)
@@ -617,6 +634,17 @@ TEST(orbis_compute_live_view_executes_scalar_and_atomic_buffer_forms)
     const uint32_t pair[] = { 7, 0 };
     run_view_at(&atomic93, args, pair, pair, sizeof *pair, "compute live view miss", args[0]);
     run_view_at(&atomic93, args, pair, (const uint32_t[]){ 11, 7 }, sizeof pair, NULL, args[0]);
+    const struct view_shape one = { { 1, 1, 1 }, 0x90, true };
+    run_view_grid(&atomic93, args, pair, pair, sizeof *pair, "compute live view miss", args[0], one, 2, 3, 4);
+    run_view_grid(&atomic93, args, pair, (const uint32_t[]){ 103, 99 }, sizeof pair, NULL, args[0], one, 2, 3, 4);
+    args[0] = 16;
+    args[4] = 20;
+    for (uint32_t n = 1; n <= 4096; n *= 64) {
+        const uint32_t expected[] = { 7 + 4 * n, 3 + 4 * n };
+        run_view_grid(&atomic93, args, pair, expected, sizeof pair, NULL, args[0], one, n, 1, 1);
+    }
+    args[0] = RL_ORBIS_PAGE - 4;
+    args[4] = RL_ORBIS_PAGE;
     args[6] = 0;
     args[7] = 0x80000001;
     const uint32_t floats[] = { 1, 0 };

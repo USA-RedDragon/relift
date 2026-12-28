@@ -152,8 +152,8 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
     uint32_t remaining = wave32 ? 32 : 64;
     if (live && (!native || k->wave64 == wave32))
         return "compute live view wave width mismatch";
-    if (live && (d->x != 1 || d->y != 1 || d->z != 1))
-        return "compute live view requires one workgroup";
+    if (live && (!d->x || !d->y || !d->z))
+        return "compute live view requires nonzero workgroup counts";
     if (native) {
         if (d->initiator != (1u | 1u << 6) && !wave32)
             return "unsupported native COMPUTE_DISPATCH_INITIATOR controls";
@@ -161,7 +161,7 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
             return "unsupported native wave32 COMPUTE_NUM_THREAD_X (expected 2..64)";
         if (!live && !wave32 && local_x > 32)
             return "unsupported native wave64 COMPUTE_NUM_THREAD_X (expected 1..32)";
-        if (!d->x || d->x > 65535 || d->y != 1 || d->z != 1)
+        if (!live && (!d->x || d->x > 65535 || d->y != 1 || d->z != 1))
             return "unsupported native workgroup counts (expected X=1..65535 and Y=Z=1)";
     } else {
         if (d->header != 0xc0031502u && d->header != 0xc0011602u)
@@ -267,6 +267,42 @@ static void destroy(rlvk_retired *entry)
     free(j);
 }
 
+/** @brief X-fast serial execution is one legal order for groups that do not
+ * race. Both buffers, including the sticky fault record, are shared across
+ * groups. A failed attempt discards the whole grid; retry starts at (0,0,0).
+ */
+static bool record_grid(const job *j, rlvk_handle cmd, const rl_orbis_pm4_dispatch *d)
+{
+    const rlvk_dev *v = j->v;
+    typedef void(RLVK_CALL *dispatch_fn)(rlvk_handle, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+    dispatch_fn dispatch = (dispatch_fn)v->gipa(v->instance, "vkCmdDispatchBase");
+    if (!dispatch)
+        return false;
+    VkBufferMemoryBarrier buffers[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        buffers[i] = (VkBufferMemoryBarrier){
+            .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+            .srcAccessMask = RLVK_ACCESS_SHADER_WRITE_BIT,
+            .dstAccessMask = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT,
+            .srcQueueFamilyIndex = RLVK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = RLVK_QUEUE_FAMILY_IGNORED,
+            .buffer = (VkBuffer)j->buf[i].buffer,
+            .size = j->buf[i].size,
+        };
+    }
+    for (uint32_t z = 0; z < d->z; ++z) {
+        for (uint32_t y = 0; y < d->y; ++y) {
+            for (uint32_t x = 0; x < d->x; ++x) {
+                if (x || y || z)
+                    v->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                            0, 0, NULL, 2, buffers, 0, NULL);
+                dispatch(cmd, x, y, z, 1, 1, 1);
+            }
+        }
+    }
+    return true;
+}
+
 static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
                     const uint32_t *abi, const void *memory, rlvk_handle *cmd)
 {
@@ -302,6 +338,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         rl_vkdev_result(v->vkCreateShaderModule(dev, &sm, NULL, &j->module)))
         return false;
     rlvk_compute_pipeline_create_info cp = { .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+                                             .flags = k->view_abi ? VK_PIPELINE_CREATE_DISPATCH_BASE_BIT : 0,
                                              .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                         .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
                                                         .module = j->module,
@@ -347,7 +384,12 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         return false;
     v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->pipeline);
     v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->layout, 0, 1, &set, 0, NULL);
-    v->vkCmdDispatch(*cmd, d->x, d->y, d->z);
+    if (k->view_abi) {
+        if (!record_grid(j, *cmd, d))
+            return false;
+    } else {
+        v->vkCmdDispatch(*cmd, d->x, d->y, d->z);
+    }
     rlvk_memory_barrier barrier = { .sType = RLVK_ST_MEMORY_BARRIER,
                                     .srcAccessMask = RLVK_ACCESS_SHADER_WRITE_BIT,
                                     .dstAccessMask = RLVK_ACCESS_HOST_READ_BIT };
