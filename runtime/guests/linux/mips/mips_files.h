@@ -10,6 +10,7 @@
 #include <string.h>
 
 enum mips_args {
+    MARG_AIO_GET, MARG_AIO_PGET, MARG_AIO_PGET64,
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
     MARG_DIRENT, MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
@@ -433,6 +434,13 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4237, 6219, 0}, NR_sendfile, MARG_DIRECT},
         {{4360, 6324, 5320}, NR_copy_file_range, MARG_SIX},
         {{4142, 6022, 5022}, NR_pselect6, MARG_SELECT},
+        {{4241, 6200, 5200}, NR_io_setup, MARG_DIRECT},
+        {{4242, 6201, 5201}, NR_io_destroy, MARG_DIRECT},
+        {{4243, 6202, 5202}, NR_io_getevents, MARG_AIO_GET},
+        {{4244, 6203, 5203}, NR_io_submit, MARG_DIRECT},
+        {{4245, 6204, 5204}, NR_io_cancel, MARG_DIRECT},
+        {{4368, 6332, 5328}, NR_io_pgetevents, MARG_AIO_PGET},
+        {{4416, 6416, 0}, NR_io_pgetevents, MARG_AIO_PGET64},
         {{4301, 6264, 5260}, NR_pselect6, MARG_PSELECT},
         {{4413, 6413, 0}, NR_pselect6, MARG_PSELECT64},
         {{4188, 6007, 5007}, NR_poll_ms, MARG_DIRECT},
@@ -618,8 +626,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = packed ? words[j] : abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    bool six = shape == MARG_PSELECT || shape == MARG_PSELECT64 || shape == MARG_SIX || shape == MARG_VECTOR2;
-    if (!packed && abi == LX_MIPS_O32 && (six || shape == MARG_SELECT || shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
+    bool six = shape == MARG_AIO_PGET || shape == MARG_AIO_PGET64 ||
+        shape == MARG_PSELECT || shape == MARG_PSELECT64 || shape == MARG_SIX || shape == MARG_VECTOR2;
+    if (!packed && abi == LX_MIPS_O32 && (six || shape == MARG_AIO_GET || shape == MARG_SELECT || shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
         shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         shape == MARG_MQ_TIME || shape == MARG_MQ_TIME64 ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
@@ -915,6 +924,16 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_SELECT:
         *result = lx_mips_file_result(c, lx_arch_name, lx_io_call(lx_fs_select, c, mem, args));
         return true;
+    case MARG_AIO_GET:
+    case MARG_AIO_PGET:
+    case MARG_AIO_PGET64:
+        if (shape != MARG_AIO_GET && args[5]) {
+            rl_guest_stop_at(c, "MIPS io_pgetevents", c->pc - 4, "unsupported MIPS io_pgetevents signal mask");
+            *result = LX_PENDING;
+            return true;
+        }
+        lx_ts32 = shape != MARG_AIO_PGET64 && abi != LX_MIPS_N64;
+        break;
     case MARG_PSELECT:
     case MARG_PSELECT64:
         if (args[5]) {

@@ -155,6 +155,8 @@ wide_fixture!(file_extra, "mips_extra.S", b"Y", 58);
 wide_fixture!(file_threads, "mips_threads.S", b"Y", 56);
 
 wide_fixture!(handlers, "mips_handlers.S", b"H", 62);
+
+wide_fixture!(file_aio, "mips_aio.S", b"A", 63);
 wide_fixture!(file_fcntl, "mips_fcntl.S", b"J", 44, Some(b"file"));
 wide_fixture!(file_stat, "mips_stat.S", b"K", 45, Some(b"file"));
 wide_fixture!(file_clock, "mips_clock.S", b"L", 46, Some(b"file"));
@@ -249,6 +251,8 @@ fn check_fixture(
             .arg(&image));
         if case == "mlock_refused" {
             assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
+        } else if case == "file_aio" && oracle.stdout == b"Q" {
+            assert_eq!(stdout, b"A");
         } else if case == "file_proc" && oracle.stdout == b"Q" {
             assert_eq!(stdout, b"Y");
         } else if n64 || case != "file_poll" || oracle.stdout != b"Q" {

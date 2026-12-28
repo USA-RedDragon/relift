@@ -765,6 +765,18 @@ mod handlers {
     }
 }
 
+mod file_aio {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_aio.S"), b"A", 63);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_aio.S"), b"A", 63);
+    }
+}
+
 mod file_fcntl {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(
@@ -1005,6 +1017,8 @@ fn check_source(
         let qemu_sendfile = source_bytes == include_bytes!("mips_poll.S") && oracle.stdout == b"Q";
         if source_bytes == include_bytes!("mips_mlock_refused.S") {
             assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
+        } else if source_bytes == include_bytes!("mips_aio.S") && oracle.stdout == b"Q" {
+            assert_eq!(stdout, b"A");
         } else if source_bytes == include_bytes!("mips_proc.S") && oracle.stdout == b"Q" {
             assert_eq!(stdout, b"Y");
         } else if !qemu_trap && !qemu_repeat_sc && !qemu_sendfile {
