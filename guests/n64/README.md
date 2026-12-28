@@ -132,7 +132,10 @@ and at least half a second of emulated time. This models the basic path from
 [Developer News 1.5](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-05.html),
 not reset delays caused by SI contention. It does not reset 64DD sessions.
 
-Set `n64.p4.device=keyboard` to use the Randnet keyboard on native port 4.
+Set `n64.p3.device=keyboard` or `n64.p4.device=keyboard` to use the Randnet
+keyboard on native port 3 or 4. Both default to `controller`. The keys go in
+the settings file, not the Controls menu. `relift settings --guest n64` lists
+the port 3 setting and its values.
 It reports common held keys using the [documented key matrix](https://n64brew.dev/wiki/Keyboard)
 and the [measured Joybus packet](https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation/n64-specific/randnet-keyboard).
 LED output and the full Japanese key layout are not emulated.

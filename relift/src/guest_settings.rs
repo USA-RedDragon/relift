@@ -40,6 +40,24 @@ pub fn section_for(key: &str, game: Vec<Setting>) -> relift_info::Settings {
     match key {
         "switch" | "switch2" => game_settings::switch_section(game),
         "gb" | "gbc" => game_settings::gb_section(game),
+        "n64" => {
+            let mut settings = game_settings::section(game);
+            settings.runtime.push(Setting {
+                key: "n64.p3.device".into(),
+                label: "Port 3 device".into(),
+                description: "Native Nintendo 64 port 3: controller or Randnet keyboard".into(),
+                apply: relift_info::Apply::Live,
+                default: json!("controller"),
+                kind: SettingKind::Enum {
+                    choices: ["controller", "keyboard"].map(String::from).into(),
+                },
+                ui: relift_info::SettingUi {
+                    audience: relift_info::Audience::Debug,
+                    ..Default::default()
+                },
+            });
+            settings
+        }
         "nds" => game_settings::nds_section(game),
         "vectrex" => game_settings::vectrex_section(game),
         _ => game_settings::section(game),
@@ -196,6 +214,24 @@ mod tests {
                 .filter_map(Value::as_str)
                 .collect();
             assert_eq!(tables, crate::projectfile::PROJECT_TABLES);
+        }
+    }
+
+    #[test]
+    fn n64_port_three_keyboard_is_documented_but_hidden() {
+        for guest in guest_names() {
+            let Some(setting) = settings_for(guest)
+                .unwrap()
+                .into_iter()
+                .find(|setting| setting.key == "n64.p3.device")
+            else {
+                assert_ne!(guest, "n64");
+                continue;
+            };
+            assert_eq!(guest, "n64");
+            assert_eq!(setting.ui.audience, relift_info::Audience::Debug);
+            assert_eq!(setting.default, json!("controller"));
+            assert_eq!(property(&setting)["enum"], json!(["controller", "keyboard"]));
         }
     }
 

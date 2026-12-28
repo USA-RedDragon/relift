@@ -31,7 +31,7 @@ modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartri
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
 modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC1M, MBC2, MBC3 with clock and MBC5 work through SI with isolated battery saves. Native MBC6 and HuC1 use the shared Game Boy cartridge, with tested ROM/SRAM banking. Power-on bank zero, uniform B000 replies and ignored address-check bits match the published PAL test sequence. MBC6 durable flash and physical reset timing remain open
 modes	partial	pif.pad.mouse	Native and Chromium WASI tests cover identity, signed motion, capture and release; physical clipping, reset and timing remain unverified
-modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys and the Asterisk, Zenkaku/Hankaku, Kana Lock and Bar keys to the Randnet matrix; other ports and physical LED output are not modeled
+modes	partial	pif.pad.keyboard	Native ports 3 and 4 report a keyboard and maps common host keys and the Asterisk, Zenkaku/Hankaku, Kana Lock and Bar keys to the Randnet matrix; physical scan order, LED output/reset transitions and reply timing are unverified
 modes	partial	pif.pad.train	Native input tests cover settled and inter-detent brake replies; physical contact timing, debounce and Joybus latency remain unverified
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements

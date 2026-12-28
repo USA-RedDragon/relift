@@ -289,10 +289,10 @@ struct rl_n64 {
         n64_pad pad[4];
         n64_pak pak[4];
         uint64_t keyboard_keys[4];
-        uint8_t keyboard_leds;
+        uint8_t keyboard_leds[4];
         bool pad_ports;
         uint8_t pad1_device;
-        bool pad_keyboard;
+        uint8_t pad_keyboard;
     } pif;
 
     struct {

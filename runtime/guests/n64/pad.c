@@ -39,9 +39,16 @@ enum { PAD_STANDARD, PAD_MOUSE, PAD_TRAIN };
 static const char *const devices[] = {"controller", "mouse", "train"};
 static const rl_setting_def device = {.key = "n64.p1.device", .type = RL_SETTING_ENUM, .choices = devices,
                                       .nchoices = sizeof devices / sizeof devices[0], .apply = RL_APPLY_LIVE};
-static const char *const devices_p4[] = {"controller", "keyboard"};
-static const rl_setting_def device_p4 = {.key = "n64.p4.device", .type = RL_SETTING_ENUM, .choices = devices_p4,
-                                         .nchoices = 2, .apply = RL_APPLY_LIVE};
+static const char *const controller_only[] = {"controller"};
+static const char *const keyboard_devices[] = {"controller", "keyboard"};
+static const rl_setting_def aux_devices[] = {
+    {.key = "n64.p2.device", .type = RL_SETTING_ENUM, .choices = controller_only,
+     .nchoices = 1, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p3.device", .type = RL_SETTING_ENUM, .choices = keyboard_devices,
+     .nchoices = 2, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p4.device", .type = RL_SETTING_ENUM, .choices = keyboard_devices,
+     .nchoices = 2, .apply = RL_APPLY_LIVE},
+};
 
 enum {
     STICK_MAX = 85,
@@ -142,8 +149,7 @@ void rl_n64_pad_remove(rl_n64 *m, unsigned port)
         return;
     rl_n64_pak_disconnect(m, port);
     memset(&m->pif.pad[port], 0, sizeof m->pif.pad[port]);
-    if (port == 3)
-        m->pif.keyboard_leds = 0;
+    m->pif.keyboard_leds[port] = 0;
     publish(port, false, 0, 0, 0);
 }
 
@@ -205,7 +211,7 @@ void rl_n64_p1_declare(void) { rl_settings_declare(&device, 1); }
 void rl_n64_pad_declare(void)
 {
     rl_n64_p1_declare();
-    rl_settings_declare(&device_p4, 1);
+    rl_settings_declare(aux_devices, sizeof aux_devices / sizeof aux_devices[0]);
     bool added = !rl_ports_control_count(port_ids[0]) && rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
     static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL};
     static const rl_port_decl system = {"n64_system", "Nintendo 64 console", 1, &reset};
@@ -257,10 +263,12 @@ static void sample_ports(rl_n64 *m)
         sample_port(m, 0, &snapshot);
     else if (m->pif.pad1_device == PAD_TRAIN)
         sample_train(&m->pif.pad[0], &snapshot);
+    if (m->pif.pad_keyboard)
+        memcpy(m->pif.keyboard_keys, snapshot.keys, sizeof m->pif.keyboard_keys);
     for (unsigned i = 1; i < 4; ++i) {
-        if (i == 3 && m->pif.pad_keyboard)
-            memcpy(m->pif.keyboard_keys, snapshot.keys, sizeof m->pif.keyboard_keys);
-        else if (snapshot.pads[i].connected)
+        if (m->pif.pad_keyboard & (1u << i))
+            continue;
+        if (snapshot.pads[i].connected)
             sample_port(m, i, &snapshot);
         else if (m->pif.pad[i].present)
             rl_n64_pad_remove(m, i);
@@ -279,7 +287,7 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
         if (m->pif.pad1_device == PAD_MOUSE)
             rl_mouse_hid_request(false);
         m->pif.pad1_device = PAD_STANDARD;
-        m->pif.pad_keyboard = false;
+        m->pif.pad_keyboard = 0;
         for (unsigned i = 0; i < 4; ++i)
             rl_n64_pad_remove(m, i);
     }
@@ -316,11 +324,14 @@ void rl_n64_pad_refresh(rl_n64 *m)
 {
     if (m->pif.pad_ports) {
         set_p1_device(m, rl_setting_enum(device.key));
-        bool keyboard = rl_setting_enum(device_p4.key) == 1;
-        if (m->pif.pad_keyboard != keyboard) {
-            rl_n64_pad_remove(m, 3);
-            m->pif.pad_keyboard = keyboard;
-            m->pif.pad[3].present = keyboard;
+        for (unsigned port = 2; port < 4; ++port) {
+            uint8_t bit = (uint8_t)(1u << port);
+            bool keyboard = rl_setting_enum(aux_devices[port - 1].key) == 1;
+            if (((m->pif.pad_keyboard & bit) != 0) == keyboard)
+                continue;
+            rl_n64_pad_remove(m, port);
+            m->pif.pad_keyboard ^= bit;
+            m->pif.pad[port].present = keyboard;
         }
         sample_ports(m);
     }
@@ -357,7 +368,7 @@ static bool keyboard_key_down(const rl_n64 *m, unsigned key)
     return (m->pif.keyboard_keys[key / 64] & (UINT64_C(1) << (key % 64))) != 0;
 }
 
-static unsigned keyboard_comm(rl_n64 *m, const uint8_t *in, unsigned send, unsigned recv, uint8_t *out)
+static unsigned keyboard_comm(rl_n64 *m, unsigned port, const uint8_t *in, unsigned send, unsigned recv, uint8_t *out)
 {
     if (send == 1 && (in[0] == 0 || in[0] == 0xFF)) {
         out[0] = 0;
@@ -367,7 +378,7 @@ static unsigned keyboard_comm(rl_n64 *m, const uint8_t *in, unsigned send, unsig
     }
     if (send != 2 || in[0] != 0x13)
         return 0;
-    m->pif.keyboard_leds = in[1] & (KEYBOARD_LED_NUM | KEYBOARD_LED_CAPS | KEYBOARD_LED_POWER);
+    m->pif.keyboard_leds[port] = in[1] & (KEYBOARD_LED_NUM | KEYBOARD_LED_CAPS | KEYBOARD_LED_POWER);
     out[6] = keyboard_key_down(m, KEYBOARD_HOME_USAGE) ? KEYBOARD_STATUS_HOME : 0;
     uint8_t pressed[3];
     unsigned count = 0;
@@ -444,8 +455,8 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
         output[2] = output[3] = 0;
         return 1u | (recv > 4 ? 2u : 0u);
     }
-    if (port == 3 && m->pif.pad_keyboard)
-        return keyboard_comm(m, input, send, recv, output);
+    if (m->pif.pad_keyboard & (1u << port))
+        return keyboard_comm(m, port, input, send, recv, output);
     bool valid = false, over = false;
 
     /* coverage: n64/registers joybus:0xFF */

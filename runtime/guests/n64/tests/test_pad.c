@@ -289,29 +289,68 @@ static void keyboard_fixture_destroy(rl_n64 *m)
     rl_settings_reset();
 }
 
+TEST(n64_randnet_keyboard_answers_id_on_port_three)
+{
+    static const uint8_t rom[0x2000];
+    rl_input_snapshot snapshot = {0};
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_setting_enum("n64.p3.device"), 0u);
+    CHECK_EQ(rl_setting_enum("n64.p4.device"), 0u);
+    CHECK_EQ(rl_settings_set("n64.p1.device", "keyboard"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set("n64.p2.device", "keyboard"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set("n64.p3.device", "keyboard"), RL_SETTING_OK);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_input_set_source(pads_source, &snapshot);
+    rl_n64_pad_use_ports(m, true);
+    uint8_t b[64] = {0, 0, 1, 3, 0, 0, 0, 0, 0xFE};
+    b[63] = 1;
+    rl_n64_rdram_put(m, 0, b, 64);
+    rl_n64_pif_dma_write(m, 0x1FC007C0u, 0);
+    rl_n64_pif_dma_read(m, 0x1FC007C0u, 0x1000);
+    rl_n64_rdram_get(m, 0x1000, b, 64);
+    CHECK_EQ(b[3], 3u);
+    CHECK_EQ(b[5], 0u);
+    CHECK_EQ(b[6], 2u);
+    CHECK_EQ(b[7], 0u);
+    CHECK_EQ(rl_settings_set("n64.p4.device", "keyboard"), RL_SETTING_OK);
+    rl_n64_pad_refresh(m);
+    const uint8_t poll_three[] = {0x13, 5};
+    const uint8_t poll_four[] = {0x13, 2};
+    CHECK_EQ(rl_n64_pad_comm(m, 2, 2, 7, poll_three, b), 1u);
+    CHECK_EQ(rl_n64_pad_comm(m, 3, 2, 7, poll_four, b), 1u);
+    CHECK_EQ(m->pif.keyboard_leds[2], 5u);
+    CHECK_EQ(m->pif.keyboard_leds[3], 2u);
+    CHECK_EQ(rl_settings_set("n64.p3.device", "controller"), RL_SETTING_OK);
+    rl_n64_pad_refresh(m);
+    CHECK_EQ(m->pif.keyboard_leds[2], 0u);
+    CHECK_EQ(m->pif.keyboard_leds[3], 2u);
+    keyboard_fixture_destroy(m);
+}
+
 TEST(n64_randnet_keyboard_latches_poll_led_bits)
 {
     rl_input_snapshot snapshot = {0};
     uint8_t b[64];
     rl_n64 *m = keyboard_fixture(&snapshot);
     CHECK(m);
-    CHECK_EQ(m->pif.keyboard_leds, 0);
+    CHECK_EQ(m->pif.keyboard_leds[3], 0);
     const uint8_t led_writes[] = {4, 2, 1, 0xFF, 0xF8};
     for (unsigned i = 0; i < sizeof led_writes; ++i) {
         keyboard_joybus(m, 0x13, led_writes[i], 2, 7, b);
         CHECK_EQ(b[4], 7);
-        CHECK_EQ(m->pif.keyboard_leds, led_writes[i] & 7);
+        CHECK_EQ(m->pif.keyboard_leds[3], led_writes[i] & 7);
         const uint8_t idle[7] = {0};
         CHECK(!memcmp(b + 7, idle, sizeof idle));
     }
     keyboard_joybus(m, 0x13, 7, 2, 7, b);
     keyboard_joybus(m, 0x13, 0, 1, 7, b);
     CHECK_EQ(b[4], 0x87);
-    CHECK_EQ(m->pif.keyboard_leds, 7);
+    CHECK_EQ(m->pif.keyboard_leds[3], 7);
     keyboard_joybus(m, 0, 0, 1, 3, b);
-    CHECK_EQ(m->pif.keyboard_leds, 7);
+    CHECK_EQ(m->pif.keyboard_leds[3], 7);
     rl_n64_pad_use_ports(m, false);
-    CHECK_EQ(m->pif.keyboard_leds, 0);
+    CHECK_EQ(m->pif.keyboard_leds[3], 0);
     keyboard_fixture_destroy(m);
 }
 
