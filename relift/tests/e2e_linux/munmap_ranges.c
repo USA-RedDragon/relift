@@ -109,6 +109,23 @@ static int ranges(void)
         return 133;
     if (three(unmap, a, -1L, 0) != -22 || three(unmap, a, -page + 1L, 0) != -22)
         return 134;
+#if defined(__powerpc__)
+    enum { prctl = 171 };
+#elif defined(__riscv)
+    enum { prctl = 167 };
+#elif defined(__x86_64__)
+    enum { prctl = 157 };
+#endif
+    long empty = call(prctl, 0x53564d41, 0, a, 0, 0, 0);
+    long page_name = call(prctl, 0x53564d41, 0, a, page, 0, 0);
+#if defined(__x86_64__)
+    if ((empty || page_name) && (empty != -22 || page_name != -22))
+#else
+    if (empty || page_name)
+#endif
+        return 142;
+    if (call(prctl, 0x53564d41, 0, a, -1L, 0, 0) != -22 || call(prctl, 0x53564d41, 0, a, -page, 0, 0) != -22)
+        return 143;
     if (three(protect, a, 5 * page, rw) || p[0] != 37 || p[4 * page] != 41)
         return 122;
     if (three(unmap, a + page, page + 1, 0) || three(protect, a + page, 1, rw) != -12 ||

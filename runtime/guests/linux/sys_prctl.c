@@ -367,8 +367,11 @@ static int64_t set_vma(const uint64_t a[6])
         if (!vma_name_ok(name))
             return -L_EINVAL;
     }
-    uint64_t end = start + lx_page_up(len);
-    if (end < start)
+    uint64_t size = lx_page_up(len);
+    if (lx_arch_word == 4)
+        size = (uint32_t)size;
+    uint64_t end = start + size;
+    if ((len && !size) || end < start || (lx_arch_word == 4 && end > UINT32_MAX))
         return -L_EINVAL;
     if (end == start)
         return 0;
