@@ -50,6 +50,8 @@ pub const RDRAM_END: u64 = 0x80_0000;
 pub const CALL: &str = "n64.call";
 /// The intrinsic of a read of Count.
 pub const COUNT: &str = "n64.count";
+/// The intrinsic that issues a Wired register write.
+pub const WIRED: &str = "n64.wired";
 /// The intrinsic that ends the budget after a CP0 write the runtime must
 /// see; the block's sync point then calls `rl_n64_cp0_sync`.
 pub const CP0_SYNC: &str = "n64.cp0_sync";
@@ -290,10 +292,21 @@ struct Shape {
 fn reshape(b: &mut Block, s: &Shape) {
     let old = std::mem::take(&mut b.insts);
     let mut map: Vec<Value> = Vec::with_capacity(old.len());
+    let mut slot_runs = None;
     for inst in old {
         let m = |v: &Value| map[v.index()];
         let op = match inst.op {
             Op::Get(r) if r == regs::CP0_COUNT => Op::intrinsic(COUNT, Vec::new()),
+            Op::Set(r, v) if r == regs::CP0_WIRED => {
+                let mut args = vec![m(&v)];
+                args.extend(slot_runs);
+                Op::intrinsic(WIRED, args)
+            }
+            Op::TickIf(run, n) => {
+                let run = m(&run);
+                slot_runs = Some(run);
+                Op::TickIf(run, n)
+            }
             Op::Tick(n) => {
                 if s.eret {
                     let t = konst(b, Width::W1, 1);
@@ -581,6 +594,10 @@ impl Frontend for N64 {
             }
             (ICACHE, [pc]) => format!("rl_mips_icache(c, (uint64_t)({pc}))"),
             (COUNT, []) => "rl_mips_count(c)".into(),
+            (WIRED, [v]) => format!("rl_mips_write_wired(c, (uint32_t)({v}))"),
+            (WIRED, [v, run]) => {
+                format!("(({run}) ? rl_mips_write_wired(c, (uint32_t)({v})) : (void)0)")
+            }
             (CALL, [ret]) => format!("rl_mips_call(c, (uint64_t)({ret}))"),
             (CP0_SYNC, []) => "rl_n64_cp0_break(c)".into(),
             _ => return None,

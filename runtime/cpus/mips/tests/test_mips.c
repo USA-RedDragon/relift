@@ -305,6 +305,23 @@ TEST(mips_random_counts_down_to_wired)
     CHECK_EQ(rl_mips_random(c), 31);
 }
 
+TEST(mips_wired_write_defers_random_restart_even_when_unchanged)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    spend(c, 5);
+    rl_mips_write_wired(c, 20);
+    CHECK_EQ(c->cp0_wired, 20);
+    CHECK_EQ(rl_mips_random(c), 26);
+    spend(c, 1);
+    CHECK_EQ(rl_mips_random(c), 31);
+    spend(c, 11);
+    rl_mips_write_wired(c, 20);
+    CHECK_EQ(rl_mips_random(c), 20);
+    spend(c, 1);
+    CHECK_EQ(rl_mips_random(c), 31);
+}
+
 /** @brief Writes TLB entry i: a 4 KiB page pair at vpn2 (EntryHi with ASID) to pfn0 and pfn1 with flags (C, D, V, G). */
 static void map(rl_ctx *c, unsigned i, uint64_t hi, uint64_t lo0, uint64_t lo1, uint64_t mask)
 {

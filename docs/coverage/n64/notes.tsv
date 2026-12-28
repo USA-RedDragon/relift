@@ -6,7 +6,8 @@ modes	n/a	vr4300.cp0.7 vr4300.cp0.21 vr4300.cp0.22 vr4300.cp0.23 vr4300.cp0.24 v
 modes	n/a	vr4300.exc.14 vr4300.exc.16 vr4300.exc.17 vr4300.exc.18 vr4300.exc.19 vr4300.exc.20 vr4300.exc.21 vr4300.exc.22 vr4300.exc.24 vr4300.exc.25 vr4300.exc.26 vr4300.exc.27 vr4300.exc.28 vr4300.exc.29 vr4300.exc.30 vr4300.exc.31	The VR4300 assigns no exception to this code
 modes	n/a	vr4300.vector.cache-error	No cache errors occur on the console
 modes	partial	vr4300.quirk.load-delay	Lifted cached LB/ADDIU checks source and encoded destination matches against an independent pair. Unbound and shadow returns, guarded slow paths, COP1 aliases and exact interrupt ordering remain open.
-modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers is kept; hazards between COP0 writes and reads are not
+modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers and Wired-to-Random restart hazard are modeled; Count and other COP0 readbacks and IRQ ordering remain open
+modes	partial	vr4300.quirk.sign-extension	Lifted non-sign-extended MULT and matching-divisor-sign DIV vectors verify complete HI/LO words; mismatched divisor sign bits remain unverified
 modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
 modes	partial	rsp.pipeline-timing	Lifted DPC clock probes cover one-cycle SLL and the two-cycle LW-to-SLL dependency penalty; further scalar and vector hazards remain open.
 modes	partial	rdp.timing	List fetch, freeze, TMEM backpressure, free-running clock and the independently resettable counters are modeled; per-command and contention timing remain unverified

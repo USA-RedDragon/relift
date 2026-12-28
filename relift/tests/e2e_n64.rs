@@ -339,6 +339,78 @@ fn vr4300_cop1_load_dependency_uses_the_guest_register_bank() {
 }
 
 #[test]
+fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let cases: [(u32, [u64; 2], [u64; 2]); 5] = [
+        (
+            0x18,
+            [0x0000_0001_2000_0003, 0xA5A5_A5A4_0000_0005],
+            [0x7FFF_FFF9, 0xFFFF_FFFF_A000_000F],
+        ),
+        (
+            0x18,
+            [0xFEDC_BA98_8000_0001, 0x0123_4562_0000_000B],
+            [0xFFFF_FFFF_F37C_048F, 0xFFFF_FFFF_8000_000B],
+        ),
+        (
+            0x1A,
+            [0xABCD_EF01_8000_0011, 0x0000_0003_0000_0005],
+            [0xFFFF_FFFF_8000_0011, 0],
+        ),
+        (
+            0x1A,
+            [0x1234_5678_0000_002F, 0xFFFF_FFFF_FFFF_FFF1],
+            [2, 0xFFFF_FFFF_FFFF_FFFD],
+        ),
+        (0x1A, [0x89AB_CDEF_0000_0028, 7], [5, 5]),
+    ];
+    let mut boot = vec![lui(T0, 0x8000), lui(T5, 0xA034)];
+    for (case, &(op, input, _)) in cases.iter().enumerate() {
+        let slot = u16::try_from(case * 16).unwrap();
+        let addr = 0x1C00 + slot;
+        for (k, operand) in input.into_iter().enumerate() {
+            let at = usize::from(addr) + k * 8;
+            image[at..at + 8].copy_from_slice(&operand.to_be_bytes());
+        }
+        boot.extend([
+            i(0x37, T0, T1, addr),
+            i(0x37, T0, T2, addr + 8),
+            T1 << 21 | T2 << 16 | op,
+            T3 << 11 | 0x10,
+            T4 << 11 | 0x12,
+            i(0x3F, T5, T3, slot),
+            i(0x3F, T5, T4, slot + 8),
+        ]);
+    }
+    boot.extend([ori(T6, 0, 0x4C29), sw(T6, 80, T5), bne(0, T5, -1), NOP]);
+    let end = 0x1000 + boot.len() * 4;
+    let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    image[end..0x1C00].fill(0);
+    let Some((root, _)) = build_and_run("e2e-n64-signed-hilo", &image) else {
+        return;
+    };
+    let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    let ram = &ram[0x34_0000..];
+    assert_eq!(
+        &ram[80..84],
+        &0x4C29u32.to_be_bytes(),
+        "all HI/LO probes ran"
+    );
+    let actual: [[u64; 2]; 5] = std::array::from_fn(|case| {
+        let at = case * 16;
+        let word = |offset| u64::from_be_bytes(ram[offset..offset + 8].try_into().expect("word"));
+        [word(at), word(at + 8)]
+    });
+    assert_eq!(actual, cases.map(|(_, _, expect)| expect), "HI/LO cases");
+}
+
+#[test]
 fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
     let r = rom();
     let Some((root, host)) = build("e2e-n64-trace", &r, &[("RELIFT_N64_TRACE", "1")]) else {
@@ -381,6 +453,73 @@ fn an_n64_build_records_the_digest_of_the_embedded_normalized_rom() {
         program_c.contains("&rl_n64_embedded_rom"),
         "launcher does not use the embedded identity"
     );
+}
+
+#[test]
+fn vr4300_wired_write_preserves_random_for_one_instruction() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let mtc0_wired = |src| i(0x10, 4, src, 6 << 11);
+    let mfc0_random = |dst| i(0x10, 0, dst, 1 << 11);
+    let mut boot = vec![lui(T5, 0xA034), ori(T0, 0, 20)];
+    for (case, (new_wired, gap)) in [(5, 0), (5, 1), (20, 1)].into_iter().enumerate() {
+        boot.extend([ori(T1, 0, new_wired), ori(T4, 0, 2)]);
+        let start = boot.len();
+        boot.push(mtc0_wired(T0));
+        boot.extend([NOP; 11]);
+        boot.extend([mfc0_random(T2), NOP, NOP, mtc0_wired(T1)]);
+        boot.extend(std::iter::repeat_n(NOP, gap));
+        boot.extend([mfc0_random(T3), addiu(T4, T4, -1)]);
+        let back = -i16::try_from(boot.len() + 1 - start).unwrap();
+        let slot = u16::try_from(case * 8).unwrap();
+        boot.extend([
+            bne(T4, 0, back),
+            NOP,
+            sw(T2, slot, T5),
+            sw(T3, slot + 4, T5),
+        ]);
+    }
+    while !boot.len().is_multiple_of(8) {
+        boot.push(NOP);
+    }
+    boot.extend([
+        mtc0_wired(T0),
+        NOP,
+        NOP,
+        NOP,
+        i(0x14, 0, T0, 1),
+        mtc0_wired(T0),
+        NOP,
+        mfc0_random(T2),
+        sw(T2, 28, T5),
+        ori(T6, 0, 0x6D31),
+        sw(T6, 24, T5),
+        bne(0, T5, -1),
+        NOP,
+    ]);
+    let end = 0x1000 + boot.len() * 4;
+    let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    image[end..0x2000].fill(0);
+    let Some((root, _)) = build_and_run("e2e-n64-wired-random", &image) else {
+        return;
+    };
+    let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    let word = |offset: usize| {
+        let at = 0x34_0000 + offset;
+        u32::from_be_bytes(ram[at..at + 4].try_into().expect("word"))
+    };
+    assert_eq!(word(24), 0x6D31, "all Random probes ran");
+    assert_eq!(
+        [word(0), word(4), word(8), word(12), word(16), word(20)],
+        [21, 29, 21, 31, 21, 31],
+        "Wired-to-Random readback"
+    );
+    assert_eq!(word(28), 27, "annulled Wired write did not restart Random");
 }
 
 #[test]

@@ -14,18 +14,32 @@
 static uint64_t cycle(const rl_ctx *c) { return c->time.deadline - (uint64_t)c->time.budget; }
 
 /* coverage: n64/modes vr4300.cp0.1 */
-uint64_t rl_mips_random(rl_ctx *c)
+enum { WIRED_MASK = 63, RANDOM_PREVIOUS_SHIFT = 8 };
+
+static uint64_t random_at(rl_ctx *c, uint64_t now)
 {
-    uint64_t now = cycle(c);
-    if ((uint32_t)c->cp0_wired != c->wired_seen) {
-        c->wired_seen = (uint32_t)c->cp0_wired;
+    uint32_t wired = (uint32_t)c->cp0_wired & WIRED_MASK;
+    if (wired != (c->wired_state & WIRED_MASK)) {
+        c->wired_state = wired;
         c->wired_cycle = now;
     }
+    if (now + 1u == c->wired_cycle)
+        return c->wired_state >> RANDOM_PREVIOUS_SHIFT;
     uint64_t n = now - c->wired_cycle;
-    uint64_t wired = c->cp0_wired & 63u;
     if (wired > 31u)
         return (31u - n) & 63u;
     return 31u - n % (32u - wired);
+}
+
+uint64_t rl_mips_random(rl_ctx *c) { return random_at(c, cycle(c)); }
+
+void rl_mips_write_wired(rl_ctx *c, uint32_t v)
+{
+    uint64_t now = cycle(c);
+    uint32_t previous = (uint32_t)random_at(c, now);
+    c->cp0_wired = v & WIRED_MASK;
+    c->wired_state = (uint32_t)c->cp0_wired | (previous << RANDOM_PREVIOUS_SHIFT);
+    c->wired_cycle = now + 1u;
 }
 
 /** @brief The odd-page select bit and the offset mask of a page mask. */

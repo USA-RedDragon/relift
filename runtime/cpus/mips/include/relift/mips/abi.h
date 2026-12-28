@@ -323,12 +323,12 @@ struct rl_ctx {
     uint64_t count_cycle;
     /** @brief Count at the last timer check, not wrapped. */
     uint64_t count_last;
-    /** @brief The cycle Wired was last written at (Random counts from it). */
+    /** @brief The first cycle of the current Wired range. */
     uint64_t wired_cycle;
-    /** @brief The values of cp0_count and cp0_wired the runtime last saw, to notice guest writes. */
+    /** @brief The value of cp0_count the runtime last saw. */
     uint32_t count_seen;
-    /** @brief See count_seen. */
-    uint32_t wired_seen;
+    /** @brief The Wired setting and Random readback before its effective cycle. */
+    uint32_t wired_state;
     /** @brief Interrupt entries whose handler has not returned yet. */
     uint32_t irq_open;
     /** @brief Open entries of shadow. */
@@ -658,6 +658,8 @@ RL_RUNTIME_API uint32_t rl_mips_fcmp(uint32_t cond, uint32_t fmt, uint32_t fcr31
 
 /** @brief The intrinsic mips_random(): the CP0 Random register now, counting down from 31 to Wired. */
 RL_RUNTIME_API uint64_t rl_mips_random(rl_ctx *c);
+/** @brief Issues a CP0 Wired write; Random keeps the old range for the following instruction. */
+RL_RUNTIME_API void rl_mips_write_wired(rl_ctx *c, uint32_t v);
 /** @brief The intrinsic mips_tlb(op, run): TLBR (0), TLBWI (1), TLBWR (2) or TLBP (3) when run is 1. */
 RL_RUNTIME_API void rl_mips_tlb(rl_ctx *c, uint32_t op, uint32_t run);
 /** @brief The intrinsic mips_cache(op, vaddr, run): CACHE with operation op at vaddr when run is 1: the cache's tags and its cycles (cache.c), then the cache hook. */

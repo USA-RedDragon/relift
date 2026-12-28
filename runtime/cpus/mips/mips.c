@@ -92,7 +92,7 @@ uint64_t rl_mips_reset(rl_ctx *c)
     c->cp0_wired = 0;
     /* coverage: n64/modes vr4300.cp0.16 */
     c->cp0_config = UINT64_C(0x7006E463);
-    c->wired_seen = 0;
+    c->wired_state = 0;
     c->wired_cycle = cycle(c);
     rl_mips_set_count(c, 0);
     return RL_MIPS_RESET_VECTOR;
