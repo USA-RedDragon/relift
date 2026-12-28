@@ -11143,6 +11143,110 @@ TEST(orbis_mmap_munmap_and_madvise_follow_the_freebsd_calls)
     CHECK_EQ(H2("munmap", CODE, RL_ORBIS_PAGE), (uint64_t)-1);
 }
 
+static int raw_vm_call(uint32_t nr, const uint64_t args[6])
+{
+    g_c->r[RL_X64_RAX] = nr;
+    g_c->r[RL_X64_RDI] = args[0];
+    g_c->r[RL_X64_RSI] = args[1];
+    g_c->r[RL_X64_RDX] = args[2];
+    g_c->r[RL_X64_R10] = args[3];
+    g_c->r[RL_X64_R8] = args[4];
+    g_c->r[RL_X64_R9] = args[5];
+    g_c->cf = 1;
+    return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_vm_mapping_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = H6("mmap", 0, 3 * RL_ORBIS_PAGE, 3,
+                          RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON, UINT64_MAX, 0);
+    CHECK(p != UINT64_MAX);
+    const uint64_t mid = p + RL_ORBIS_PAGE;
+    const uint64_t invalid_protect[6] = { mid, UINT64_MAX, RL_ORBIS_PROT_READ };
+    CHECK_EQ(raw_vm_call(74, invalid_protect), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINVAL);
+    const uint64_t read_only[6] = { mid, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ };
+    CHECK_EQ(raw_vm_call(74, read_only), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK(rl_orbis_guest_accessible(mid, 1, RL_VM_R));
+    CHECK(!rl_orbis_guest_accessible(mid, 1, RL_VM_W));
+    CHECK(rl_orbis_guest_accessible(p, 1, RL_VM_W));
+    CHECK(rl_orbis_guest_accessible(mid + RL_ORBIS_PAGE, 1, RL_VM_W));
+    raw_process_call(73, mid, 1, false, 0);
+    raw_process_call(73, mid, 1, false, 0);
+    raw_process_call(73, mid, 0, true, RL_ORBIS_EINVAL);
+    CHECK(!rl_orbis_mapped(mid, 1));
+    CHECK(rl_orbis_mapped(mid + RL_ORBIS_PAGE, 1));
+    const uint64_t fixed[6] = { mid, 1, 3,
+        RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON | RL_ORBIS_MAP_FIXED, UINT64_MAX, 0 };
+    CHECK_EQ(raw_vm_call(477, fixed), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], mid);
+    CHECK(rl_orbis_guest_accessible(mid, 1, RL_VM_W));
+    CHECK_EQ(rl_orbis_ld64(mid), 0);
+}
+
+TEST(orbis_ps4_raw_vm_mapping_contract) { raw_vm_mapping_contract(false); }
+TEST(orbis_ps5_raw_vm_mapping_contract) { raw_vm_mapping_contract(true); }
+
+static void raw_vm_unmap_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = H6("mmap", 0, 2 * RL_ORBIS_PAGE, 3,
+                          RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON, UINT64_MAX, 0);
+    CHECK(p != UINT64_MAX);
+    raw_process_call(73, p, 0, true, RL_ORBIS_EINVAL);
+    raw_process_call(73, p, UINT64_MAX, true, RL_ORBIS_EINVAL);
+    raw_process_call(73, p, 1, false, 0);
+    CHECK(!rl_orbis_mapped(p, 1));
+    CHECK(rl_orbis_mapped(p + RL_ORBIS_PAGE, 1));
+    raw_process_call(73, p, RL_ORBIS_PAGE, false, 0);
+}
+
+TEST(orbis_ps4_raw_vm_unmap_contract) { raw_vm_unmap_contract(false); }
+TEST(orbis_ps5_raw_vm_unmap_contract) { raw_vm_unmap_contract(true); }
+
+TEST(orbis_ps5_raw_vm_indirect_mmap_reads_file_offset)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-vm-offsetXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/two-pages", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fputc('a', f), 'a');
+    CHECK_EQ(fseek(f, RL_ORBIS_PAGE, SEEK_SET), 0);
+    CHECK_EQ(fputc('b', f), 'b');
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, true);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), sp = g_c->r[RL_X64_RSP];
+    CHECK(rl_orbis_write(s, "/app0/two-pages", sizeof "/app0/two-pages"));
+    const uint64_t fd = H3("open", s, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    const uint64_t args[6] = { 477, 0, 1, RL_ORBIS_PROT_READ, RL_ORBIS_MAP_PRIVATE, fd };
+    const uint64_t frame[2] = { 0, RL_ORBIS_PAGE };
+    CHECK(rl_orbis_write(s + 64, frame, sizeof frame));
+    g_c->r[RL_X64_RSP] = UINT64_MAX;
+    CHECK_EQ(raw_vm_call(198, args), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    g_c->r[RL_X64_RSP] = s + 64;
+    CHECK_EQ(raw_vm_call(198, args), RL_OK);
+    g_c->r[RL_X64_RSP] = sp;
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t mapped = g_c->r[RL_X64_RAX];
+    uint8_t byte = 0;
+    CHECK(rl_orbis_read(mapped, &byte, 1));
+    CHECK_EQ(byte, 'b');
+    CHECK_EQ(H1("close", fd), 0);
+}
+
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
 {
     T_SCOPED_DIR(dir);

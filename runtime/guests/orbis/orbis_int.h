@@ -251,6 +251,8 @@ enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
 int rl_orbis_direct_release(uint64_t offset, uint64_t size);
 void rl_orbis_direct_reset(void);
+/** @brief Dispatches raw BSD mapping operations; returns a named stop for unmodeled variants. */
+const char *rl_orbis_sys_vm(rl_orbis_call *k, uint32_t nr, int64_t *result);
 int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);
 int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char **kind, const char **reason);
 bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need);

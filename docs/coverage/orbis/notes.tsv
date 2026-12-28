@@ -23,7 +23,8 @@ syscalls	partial	522	real POSIX readiness with timeouts and null masks; non-null
 syscalls	partial	416	Raw action registration and queries use the BSD mask layout; alternate stacks, extended signal records, and discarding pending signals are not modeled.
 syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
 syscalls	partial	433	Only the peer broadcast selector and simple caught or ignored signals; numeric thread IDs and other dispositions are unsupported
-syscalls	partial	477	a shared writable file mapping is refused
+syscalls	partial	73	Raw ordinary guest mappings can be removed; partial direct views and other unmodeled backings are not supported.
+syscalls	partial	477	Raw anonymous and aligned private-file mappings work; shared file backing, unaligned file offsets, and unmodeled flags stop.
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 syscalls	partial	232	only realtime and monotonic clock IDs are supported; elapsed libkernel clocks share the guest monotonic clock and stop when it is frozen. GetProcessTime instead measures host process CPU time, including relift service threads, so it can run ahead of console CPU time; orbdata derives this interpretation from libkernel without identifying firmware/profile, and no console sleep test verifies it

@@ -693,6 +693,85 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
     return rc;
 }
 
+static const char *raw_mmap(rl_orbis_call *k, int64_t *result)
+{
+    const uint32_t prot = (uint32_t)k->a[2], flags = (uint32_t)k->a[3];
+    const uint32_t allowed = RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_FIXED | RL_ORBIS_MAP_ANON;
+    const uint32_t cpu = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_EXEC;
+    const int fd = (int32_t)k->a[4];
+    const int64_t off = (int64_t)k->a[5];
+    const bool anon = (flags & RL_ORBIS_MAP_ANON) != 0;
+    if ((flags & ~allowed) || (prot & ~cpu))
+        return "mmap: unmodeled mapping or protection flags";
+    const uint32_t sharing = flags & (RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE);
+    if (!k->a[1] || sharing == (RL_ORBIS_MAP_SHARED | RL_ORBIS_MAP_PRIVATE) ||
+        (anon ? fd != -1 || off != 0 : !sharing || off < 0)) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    if (!anon && fd < 0) {
+        *result = -RL_ORBIS_EBADF;
+        return NULL;
+    }
+    if (!anon && (sharing == RL_ORBIS_MAP_SHARED || (uint64_t)off % RL_ORBIS_PAGE))
+        return "mmap: shared file backing or unaligned file offset is not modeled";
+    uint64_t out = 0;
+    const int e = rl_orbis_mmap(k->a[0], k->a[1], (int)prot, (int)flags, fd, off, &out);
+    *result = e ? -e : (int64_t)out;
+    return NULL;
+}
+
+static const char *raw_protect(uint64_t addr, uint64_t size, uint32_t prot, int64_t *result)
+{
+    const uint32_t cpu = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_EXEC;
+    if (prot & ~cpu)
+        return "mprotect: unmodeled protection flags";
+    pthread_mutex_lock(&g_lock);
+    const uint64_t end = addr + size;
+    for (uint64_t p = addr; p < end;) {
+        const rl_vm_block b = rl_vm_query(&g_vm, p);
+        if (!b.tag) {
+            *result = -RL_ORBIS_EINVAL;
+            pthread_mutex_unlock(&g_lock);
+            return NULL;
+        }
+        if (b.tag != RL_ORBIS_TAG_MMAP) {
+            pthread_mutex_unlock(&g_lock);
+            return "mprotect: raw protection for this backing is not modeled";
+        }
+        p = b.addr + b.size;
+    }
+    *result = size && rl_vm_set(&g_vm, addr, size, perm_of(prot), RL_ORBIS_TAG_MMAP, RL_VM_KEEP) ? -RL_ORBIS_ENOMEM : 0;
+    pthread_mutex_unlock(&g_lock);
+    return NULL;
+}
+
+const char *rl_orbis_sys_vm(rl_orbis_call *k, uint32_t nr, int64_t *result)
+{
+    if (nr == 477)
+        return raw_mmap(k, result);
+    const uint64_t offset = k->a[0] % RL_ORBIS_PAGE;
+    const uint64_t addr = k->a[0] - offset, len = k->a[1];
+    if ((nr == 73 && !len) || len > UINT64_MAX - offset - (RL_ORBIS_PAGE - 1)) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    const uint64_t size = page_up(len + offset);
+    if (!fixed_user_range(addr, size)) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    if (nr == 74)
+        return raw_protect(addr, size, (uint32_t)k->a[2], result);
+    const int e = rl_orbis_munmap(addr, size);
+    if (e == RL_ORBIS_EOPNOTSUPP)
+        return "munmap: unsupported partial direct view unmap";
+    if (e == RL_ORBIS_EIO)
+        return "munmap: could not discard the direct view";
+    *result = e == RL_ORBIS_FIXED_RANGE ? -RL_ORBIS_EINVAL : -e;
+    return NULL;
+}
+
 int rl_orbis_madvise(uint64_t addr, uint64_t len, int advice)
 {
     if (addr % RL_ORBIS_PAGE || advice < 0 || advice > 9)

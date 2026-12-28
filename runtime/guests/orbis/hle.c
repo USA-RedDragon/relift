@@ -1007,9 +1007,8 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         target = (uint32_t)k.a[0];
         memmove(k.a, k.a + 1, sizeof k.a - sizeof k.a[0]);
         k.a[5] = 0;
-        /** FreeBSD amd64 takes a sixth indirect argument after the veneer return address.
-         * pselect is the only currently supported six-argument target. */
-        if (target == 522) {
+        /** FreeBSD amd64 takes a sixth indirect argument after the veneer return address. */
+        if (target == 477 || target == 522) {
             uint64_t sp = c->r[RL_X64_RSP];
             const size_t word = sizeof k.a[5];
             if (sp > UINT64_MAX - word || !rl_orbis_guest_accessible(sp + word, word, RL_VM_R) ||
@@ -1035,6 +1034,12 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     }
     case 6: result = -rl_orbis_fd_close((int32_t)k.a[0]); break;
     case 32: result = rl_orbis_sys_getsockname(&k); break;
+    case 73: case 74: case 477: {
+        const char *stop = rl_orbis_sys_vm(&k, target, &result);
+        if (stop)
+            return rl_guest_fatal(c, "orbis-memory", "%s", stop);
+        break;
+    }
     case 89: result = rl_orbis_fd_limit(); break;
     case 93: result = rl_orbis_sys_select(&k, false); break;
     case 95: result = rl_orbis_fd_sync((int32_t)k.a[0]); break;
