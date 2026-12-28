@@ -1176,3 +1176,14 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 3560
 timeout_cycles = 249997440
+
+[[case]]
+id = "apu-noise-width-lockup-cgb"
+rom = "apu-length-trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mem"
+addr = 49443
+expect = 1
+timeout_frames = 64

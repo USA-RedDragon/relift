@@ -209,7 +209,7 @@ def cgb_video_gate(cgb):
 
 
 def apu_length_trigger():
-    """Pan Docs Audio: maximum length intervals and trigger gating by DAC state."""
+    """Pan Docs Audio: length maxima, DAC trigger gating, wave shifts and LFSR lock-up."""
     status = load(0xFF26) + bytes([0xE6, 0x8F])
 
     def record(bit, value):
@@ -244,14 +244,25 @@ def apu_length_trigger():
     wave += write(0xFF1C, 0x20) + write(0xFF1D, 0xFE) + write(0xFF1E, 0x87) + bytes(128)
     for level, value in ((0x20, 13), (0x40, 6), (0x60, 3), (0, 0)):
         wave += write(0xFF1C, level) + bytes(16) + load(0xFF77) + bytes([0xE6, 15]) + check(value)
-    wave += PASS
+    wave += PASS[:-2] + bytes([0xC3, 0, 7])
+
+    def repeat(count, body):
+        return bytes([0x06, count]) + body + bytes([0x05, 0x20, -(len(body) + 3) & 0xFF])
+
+    noise_out = load(0xFF77) + bytes([0xE6, 0xF0])
+    noise = write(0xC123, 0) + reset + write(0xFF21, 0xB0) + write(0xFF22, 0x41) + write(0xFF23, 0x80)
+    noise += repeat(17, bytes(60)) + noise_out + check(0xB0) + write(0xFF22, 0x49)
+    noise += repeat(0, bytes(49) + noise_out + check(0xB0))
+    noise += write(0xFF23, 0x80) + noise_out + check(0)
+    noise += repeat(9, bytes(60)) + noise_out + check(0xB0)
+    noise += write(0xC123, 1) + bytes([0x18, 0xFE])
     wait_div_falls = bytes([
         0xF0, 0x04, 0xCB, 0x67, 0x28, 0xFA,
         0xF0, 0x04, 0xCB, 0x67, 0x20, 0xFA,
         0x0B, 0x78, 0xB1, 0x20, 0xEF, 0xC9,
     ])
     assert len(main) <= 0x400 - 0x150
-    return cartridge([(0x150, main), (0x400, wait_div_falls), (0x500, wave), (FAIL_AT, FAIL)], cgb=True)
+    return cartridge([(0x150, main), (0x400, wait_div_falls), (0x500, wave), (0x700, noise), (FAIL_AT, FAIL)], cgb=True)
 
 
 def ppu_oam_mode_access():
