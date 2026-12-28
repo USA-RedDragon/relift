@@ -173,8 +173,10 @@ static uint32_t sram_index(const md_bus *b, uint32_t addr)
 
 static uint16_t rom_word(const md_bus *b, uint32_t off, uint16_t open)
 {
-    if (!b->cart.rom || off >= b->cart.rom_size || b->cart.rom_size - off < 2u)
+    if (!b->cart.rom || off >= b->cart.rom_size)
         return open;
+    if (b->cart.rom_size - off == 1u)
+        return (uint16_t)((uint16_t)b->cart.rom[off] << 8 | (open & 0xffu));
     return be16(b->cart.rom + off);
 }
 

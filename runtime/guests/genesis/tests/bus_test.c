@@ -194,6 +194,24 @@ TEST(md_bus_time_routes_every_cartridge_select_access_with_its_byte_lanes)
     CHECK_EQ(log.writes, 2u);
 }
 
+TEST(md_bus_preserves_the_final_byte_of_an_odd_length_cartridge)
+{
+    boot(0x100001u, false, false);
+    rom[0x0ffffeu] = 0xab;
+    rom[0x0fffffu] = 0xcd;
+    rom[0x100000u] = 0x92;
+    rom[0x100001u] = 0x38;
+    CHECK_EQ(md_bus_read16(&b, 0, 0x0ffffeu), 0xabcdu);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x100002u), 0x4e71u);
+    CHECK_EQ(md_bus_read8(&b, 0, 0x100001u), 0x71u);
+    CHECK_EQ(md_bus_read8(&b, 0, 0x100000u), 0x92u);
+    CHECK_EQ(md_bus_read16(&b, 0, 0x100000u), 0x9271u);
+
+    b.z80_bank = 0x20u;
+    CHECK_EQ(md_bus_z80_read(&b, 0, 0x8000u), 0x92u);
+    CHECK_EQ(md_bus_z80_read(&b, 0, 0x8001u), 0x71u);
+}
+
 TEST(md_bus_time_bank_writes_only_switch_banks_on_a_banked_cartridge)
 {
     boot(0x100000, false, false);
