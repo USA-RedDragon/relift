@@ -338,6 +338,28 @@ static uint64_t sx(uint64_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 /** @brief A 64-bit argument passed in a register pair, high word first, starting at an odd register (r5 and r6 for the third argument pair). */
 static uint64_t pair(uint64_t hi, uint64_t lo) { return (hi << 32) | (lo & 0xffffffffu); }
 
+static int64_t ppc_stat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    l_stat st;
+    int64_t rc = a[2] == PPC_fstat ? lx_stat_fd((int)a[0], &st) :
+        lx_stat_at(L_AT_FDCWD, a[0], a[2] == PPC_lstat ? L_AT_SYMLINK_NOFOLLOW : 0, &st);
+    if (rc < 0)
+        return rc;
+    if (st.st_ino > UINT32_MAX || st.st_nlink > UINT16_MAX || (uint64_t)st.st_size > INT32_MAX)
+        return -L_EOVERFLOW;
+    uint32_t w[18] = {
+        (uint32_t)st.st_dev, (uint32_t)st.st_ino, st.st_mode, 0, st.st_uid, st.st_gid,
+        (uint32_t)st.st_rdev, (uint32_t)st.st_size, (uint32_t)st.st_blksize, (uint32_t)st.st_blocks,
+        (uint32_t)st.st_atime_sec, (uint32_t)st.st_atime_ns, (uint32_t)st.st_mtime_sec, (uint32_t)st.st_mtime_ns,
+        (uint32_t)st.st_ctime_sec, (uint32_t)st.st_ctime_ns, 0, 0,
+    };
+    uint16_t links = (uint16_t)st.st_nlink;
+    memcpy((uint8_t *)w + 12, &links, sizeof links);
+    return lx_put_as(a[1], w, "3w2h14w") ? 0 : -L_EFAULT;
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     uint64_t b[6];
@@ -402,6 +424,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_oldstat: return lx_io_call(lx_fs_oldstat, c, mem, a);
     case PPC_oldlstat: return lx_io_call(lx_fs_oldlstat, c, mem, a);
     case PPC_oldfstat: return lx_io_call(lx_fs_oldfstat, c, mem, a);
+    case PPC_stat:
+    case PPC_lstat:
+    case PPC_fstat:
+        b[2] = nr;
+        return lx_io_call(ppc_stat, c, mem, b);
     case PPC_stat64:
     case PPC_lstat64:
         id = NR_newfstatat;

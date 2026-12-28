@@ -573,6 +573,77 @@ static long vm_calls(void)
     return 0;
 }
 
+static long stat_calls(void)
+{
+#if defined(__powerpc__)
+    enum { stat_nr = 106, lstat_nr = 107, fstat_nr = 108, statx_nr = 383, large = 0200000 };
+    struct stat_record {
+        unsigned dev, ino, mode;
+        unsigned short links, pad;
+        unsigned uid, gid, rdev;
+        int size;
+        unsigned blksize, blocks, atime, ansec, mtime, mnsec, ctime, cnsec, spare[2];
+    };
+    _Static_assert(sizeof(struct stat_record) == 72, "PowerPC Linux stat ABI");
+    _Static_assert(__builtin_offsetof(struct stat_record, uid) == 16, "PowerPC uid ABI");
+    _Static_assert(__builtin_offsetof(struct stat_record, size) == 28, "PowerPC size ABI");
+#else
+    enum { stat_nr = 4, lstat_nr = 6, fstat_nr = 5, statx_nr = 332, large = 0 };
+    struct stat_record {
+        unsigned long dev, ino, links;
+        unsigned mode, uid, gid, pad;
+        unsigned long rdev;
+        long size, blksize, blocks, atime, ansec, mtime, mnsec, ctime, cnsec, spare[3];
+    };
+    _Static_assert(sizeof(struct stat_record) == 144, "x86-64 Linux stat ABI");
+#endif
+    static const char file[] = "compat-stat-file", link[] = "compat-stat-link", missing[] = "compat-stat-missing";
+    static const char inches[] = "123";
+    long fd = call4(N_OPENAT, -100, (long)file, 0102 | large, 0600);
+    if (fd < 0 || call4(N_WRITE, fd, (long)inches, 3, 0) != 3)
+        return 145;
+#if defined(__powerpc__)
+    const long symlink_nr = 83;
+#else
+    const long symlink_nr = 88;
+#endif
+    if (call4(symlink_nr, (long)file, (long)link, 0, 0))
+        return 145;
+    struct { unsigned mask, blksize; unsigned long long attributes; unsigned links, uid, gid; unsigned short mode, pad;
+             unsigned long long ino, size; unsigned char rest[208]; } sx;
+    _Static_assert(sizeof sx == 256, "statx ABI");
+    struct { struct stat_record st; unsigned guard; } a, b, l;
+    a.guard = b.guard = l.guard = 0xa17ff8ef;
+    if (call5(statx_nr, -100, (long)file, 0, 0x7ff, (long)&sx))
+        return 146;
+    long expected = sizeof(long) == 4 && sx.ino > 0xffffffffULL ? -75 : 0;
+    if (call4(stat_nr, (long)link, (long)&a.st, 0, 0) != expected)
+        return 147;
+    if (call4(fstat_nr, fd, (long)&b.st, 0, 0) != expected || a.guard != 0xa17ff8ef || b.guard != 0xa17ff8ef)
+        return 148;
+    if (!expected && (a.st.ino != sx.ino || b.st.ino != sx.ino || a.st.mode != sx.mode || b.st.mode != sx.mode ||
+        a.st.size != 3 || b.st.size != 3 || a.st.links != sx.links || a.st.uid != sx.uid || a.st.gid != sx.gid ||
+        a.st.blksize != sx.blksize || a.st.pad || a.st.spare[0] || a.st.spare[1] || (unsigned long)a.st.mnsec >= 1000000000UL))
+        return 149;
+    if (call5(statx_nr, -100, (long)link, 0x100, 0x7ff, (long)&sx))
+        return 150;
+    expected = sizeof(long) == 4 && sx.ino > 0xffffffffULL ? -75 : 0;
+    if (call4(lstat_nr, (long)link, (long)&l.st, 0, 0) != expected || l.guard != 0xa17ff8ef ||
+        (!expected && (l.st.ino != sx.ino || (l.st.mode & 0170000) != 0120000 || l.st.size != sizeof file - 1)))
+        return 151;
+    if (call4(stat_nr, (long)missing, (long)&a.st, 0, 0) != -2 || call4(fstat_nr, -1, (long)&b.st, 0, 0) != -9)
+        return 152;
+#if defined(__powerpc__)
+    if (call4(193, (long)file, 0, 1, 8192) || call4(fstat_nr, fd, (long)&b.st, 0, 0) != -75 || b.guard != 0xa17ff8ef)
+        return 153;
+#else
+    const long end = (1ULL << 32) + 8192;
+    if (call4(76, (long)file, end, 0, 0) || call4(fstat_nr, fd, (long)&b.st, 0, 0) || b.st.size != end || b.guard != 0xa17ff8ef)
+        return 153;
+#endif
+    return call4(N_CLOSE, fd, 0, 0, 0) ? 154 : 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -688,7 +759,9 @@ static long run(void)
         rc = legacy_select_calls();
     if (!rc)
         rc = aio_calls();
-    return rc ? rc : vm_calls();
+    if (!rc)
+        rc = vm_calls();
+    return rc ? rc : stat_calls();
 }
 
 #if defined(__x86_64__)

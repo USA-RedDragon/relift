@@ -220,6 +220,27 @@ TEST(ppc_legacy_stat_and_dirent_records_are_big_endian)
     CHECK_EQ(sys(c, PPC_close, f, 0, 0, 0, 0, 0), 0);
 }
 
+TEST(ppc_native_stat_record_uses_32_bit_mode_and_ids)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA), "/ppc-fixture/prog", sizeof "/ppc-fixture/prog");
+    const uint32_t out = DATA + 0x100;
+    memset(at(out), 0xff, 73);
+    CHECK_EQ(sys(c, 106, DATA, out, 0, 0, 0, 0), 0);
+    CHECK_EQ(be32(out + 4), 0x1000);
+    CHECK_EQ(be32(out + 8), L_S_IFREG | 0755);
+    CHECK_EQ(be32(out + 12), 0x00010000);
+    CHECK_EQ(be32(out + 16), 0);
+    CHECK_EQ(be32(out + 20), 0);
+    CHECK_EQ(be32(out + 28), sizeof image);
+    CHECK_EQ(be32(out + 32), 4096);
+    CHECK_EQ(be32(out + 64), 0);
+    CHECK_EQ(be32(out + 68), 0);
+    CHECK_EQ(at(out + 72)[0], 0xff);
+    CHECK_EQ(sys(c, 106, DATA, 1, 0, 0, 0, 0), -L_EFAULT);
+}
+
 TEST(ppc_llseek_takes_its_offset_in_two_words_and_writes_a_big_endian_result)
 {
     rl_ctx *c = boot();
