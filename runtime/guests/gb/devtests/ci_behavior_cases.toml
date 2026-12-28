@@ -1387,3 +1387,115 @@ local = true
 protocol = "png_layout"
 refs = ["ppu-lcdc0-monochrome.png"]
 timeout_frames = 6
+
+[[case]]
+id = "hw-wram-echo-dmg"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-compat"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-cgb"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-hdma-countdown-ss"
+rom = "hdma-countdown-ss.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-hdma-countdown-ds"
+rom = "hdma-countdown-ds.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-joypad-vector-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,3:-,5:Up,8:-"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-cgb"
+rom = "joypad-vector.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,3:-,5:Up,8:-"
+timeout_frames = 64
+
+[[case]]
+id = "hw-key1-dmg"
+rom = "key1.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-key1-compat"
+rom = "key1.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-key1-cgb"
+rom = "key1.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688

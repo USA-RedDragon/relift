@@ -631,7 +631,117 @@ def serial_clock_irq(cgb):
     return cartridge([(0x150, code + PASS), (0x58, serial_handler), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def wram_echo(cgb):
+    failures = []
+
+    def wram_check(value):
+        slot = len(failures) + 1
+        at = 0x5000 + slot * 8
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
+
+    code = bytearray([0xF3])
+    for normal, echo in ((0xC000, 0xE000), (0xCFFF, 0xEFFF)):
+        code += write(normal, 0xA6) + load(echo) + wram_check(0xA6)
+        code += write(echo, 0x59) + load(normal) + wram_check(0x59)
+    banks = range(1, 8) if cgb else (1,)
+    for bank in banks:
+        code += write(0xFF70, 0xA0 | bank) + load(0xFF70) + wram_check(0xF8 | bank if cgb else 0xFF)
+        for addr in (0xD000, 0xDDFF, 0xDE00, 0xDFFF):
+            code += write(addr, bank + (addr & 0xFF) % 29 + (addr >> 8 & 0xF))
+    for bank in banks:
+        code += write(0xFF70, bank if cgb else 7)
+        for addr in (0xD000, 0xDDFF, 0xDE00, 0xDFFF):
+            expect = bank + (addr & 0xFF) % 29 + (addr >> 8 & 0xF)
+            code += load(addr) + wram_check(expect)
+            if addr <= 0xDDFF:
+                echo = addr + 0x2000
+                code += load(echo) + wram_check(expect)
+                code += write(echo, expect ^ 0xFF) + load(addr) + wram_check(expect ^ 0xFF)
+        code += load(0xE000) + wram_check(0x59) + load(0xCFFF) + wram_check(0x59)
+    code += wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFE00, 0xB2) + load(0xFE00) + wram_check(0xB2) + load(0xDE00) + wram_check(21 if cgb else 15)
+    code += write(0xFF70, 0) + load(0xFF70) + wram_check(0xF8 if cgb else 0xFF)
+    code += load(0xD000) + wram_check(0xFE) + load(0xDFFF) + wram_check(39)
+    code += write(0xFF70, 1) + load(0xD000) + wram_check(0xFE)
+    return cartridge([(0x150, code + PASS), *failures], cgb=cgb)
+
+
+def hdma_countdown(double):
+    failures = []
+
+    def hdma_check(value):
+        slot = len(failures) + 1
+        at = 0x5000 + slot * 8
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
+
+    def line(n):
+        return bytes([0xF0, 0x44, 0xFE, n, 0x20, 0xFA])
+
+    def length(value):
+        return load(0xFF55) + hdma_check(value)
+
+    def begin(dst):
+        return (
+            write(0xFF51, 0xC0) + write(0xFF52, 0x07)
+            + write(0xFF53, dst >> 8) + write(0xFF54, (dst & 0xFF) | 0x0E)
+            + write(0xFF55, 0x83) + length(3)
+        )
+
+    def region(addr, data):
+        return b"".join(load(addr + i) + hdma_check(x) for i, x in enumerate(data))
+
+    data = bytes(range(0xA0, 0xE0))
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    if double:
+        code += write(0xFF4D, 1) + bytes([0x10, 0]) + load(0xFF4D) + hdma_check(0xFE)
+    code += wait_stat(1) + write(0xFF40, 0)
+    code += copy(0x3000, 0xC000, len(data))
+    code += fill_pairs(0x8800, 32, 0x44, 0x55)
+    code += write(0xFF40, 0x91) + line(144) + begin(0x8800)
+    code += line(150) + length(3)
+    for ly, left in enumerate((2, 1, 0, 0xFF), 1):
+        code += line(ly) + length(left)
+    code += line(144) + region(0x8800, data)
+    return cartridge([(0x150, code + PASS), (0x3000, data), *failures], cgb=True)
+
+
+def joypad_edge_irq(cgb):
+    joy_handler = bytes([0xF5, 0xF0, 0, 0xE6, 0xF, 0xE0, 0x80, 0xF1, 0xD9])
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF]) + write(0xFF00, 0x10) + write(0xFF80, 0)
+    code += write(0xFFFF, 0x10) + write(0xFF0F, 0) + bytes([0xFB, 0x00, 0x76])
+    code += load(0xFF80) + check(0x0E) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
+    code += write(0xFF00, 0x30) + write(0xFF80, 0)
+    code += (wait_stat(0) + wait_stat(1)) * 4
+    code += load(0xFF80) + check(0) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
+    code += write(0xFF00, 0x20) + bytes([0x00, 0x00])
+    code += load(0xFF80) + check(0x0B) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
+    code += wait_stat(1) + write(0xFF40, 0) + fill_pairs(0xFE00, 0x50, 0x6D, 0x92)
+    return cartridge([(0x150, code + bytes([0x18, 0xFE])), (0x60, joy_handler), (FAIL_AT, bytes([0x18, 0xFE]))], cgb=cgb)
+
+
+def speed_switch_key1(cgb):
+    code = bytearray([0xF3])
+    for value, low in ((0xFE, 0x7E), (0xFF, 0x7F), (0x00, 0x7E), (0x01, 0x7F)):
+        code += write(0xFF4D, value) + load(0xFF4D) + check(low if cgb else 0xFF)
+    if cgb:
+        code += bytes([0x10, 0]) + load(0xFF4D) + check(0xFE)
+        code += write(0xFF4D, 0xFF) + load(0xFF4D) + check(0xFF)
+        code += bytes([0x10, 0]) + load(0xFF4D) + check(0x7E)
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL)], cgb=cgb)
+
+
 ROMS = {
+    "wram-echo.gb": lambda: wram_echo(False),
+    "wram-echo.gbc": lambda: wram_echo(True),
+    "hdma-countdown-ss.gbc": lambda: hdma_countdown(False),
+    "hdma-countdown-ds.gbc": lambda: hdma_countdown(True),
+    "joypad-vector.gb": lambda: joypad_edge_irq(False),
+    "joypad-vector.gbc": lambda: joypad_edge_irq(True),
+    "joypad-vector.oam": lambda: bytes([0x6D, 0x92] * 80),
+    "key1.gb": lambda: speed_switch_key1(False),
+    "key1.gbc": lambda: speed_switch_key1(True),
     "serial-clock.gb": lambda: serial_clock_irq(False),
     "serial-clock.gbc": lambda: serial_clock_irq(True),
     "dmg-scratch.gb": lambda: cgb_scratch(False, False),
