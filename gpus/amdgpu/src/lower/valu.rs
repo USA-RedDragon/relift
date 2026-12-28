@@ -2,6 +2,8 @@
 //! VOPC and VOP3, including the VOP3B carry forms), one lane at a time
 //! under EXEC.
 
+pub(super) mod double;
+
 use super::salu::cmp_op;
 use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
 use crate::Inst;
@@ -1512,6 +1514,9 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if double::accepts(i) {
+            return self.unary_double(i);
+        }
         if half_round(i) {
             return self.round_half(i);
         }

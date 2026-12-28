@@ -5,6 +5,52 @@
 use crate::common::*;
 
 #[test]
+fn ps5_double_round_and_split_cover_register_pairs_and_literals() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xff7e_bbaa;
+    w.splat(2, 1);
+    w.splat(3, 0x3ff8_0000);
+    for (op, register, literal) in [
+        (23, 1.0f64.to_bits(), (-1.0f64).to_bits()),
+        (24, 2.0f64.to_bits(), (-1.0f64).to_bits()),
+        (25, 2.0f64.to_bits(), (-2.0f64).to_bits()),
+        (26, 1.0f64.to_bits(), (-2.0f64).to_bits()),
+        (60, 1, 1),
+        (61, 0.75f64.to_bits() + 1, (-0.875f64).to_bits()),
+    ] {
+        for (src, expected) in [(258, register), (255, literal)] {
+            for wide in [false, true] {
+                let mut words = if wide {
+                    vop3m(op + 384, 2, [src, 0, 0], 0, 0, 0)
+                } else {
+                    vec![0x7e04_0000 | op << 9 | src]
+                };
+                if src == 255 {
+                    words.push(0xbffc_0000);
+                }
+                let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+                let binary = Isa::Ps5.lower(&p, &options()).unwrap();
+                spirv_val(&binary);
+                let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+                for l in 0..32 {
+                    let active = w.s[EXEC_LO as usize] >> l & 1 != 0;
+                    let low = if active { expected as u32 } else { 1 };
+                    let high = if active && op != 60 {
+                        (expected >> 32) as u32
+                    } else {
+                        0x3ff8_0000
+                    };
+                    assert_eq!((out.v[2][l], out.v[3][l]), (low, high));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_round_half_preserves_the_other_word() {
     use relift_gpu_amdgpu::lower::{Lower, Options, lower_ps5_live_v1};
     use relift_gpu_amdgpu::{Decode, Isa};

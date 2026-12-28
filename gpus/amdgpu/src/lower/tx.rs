@@ -1890,6 +1890,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 || ((i.name().contains("_F64") || i.name().contains("_F16"))
                     && i.name() != "V_PACK_B32_F16"
                     && !super::valu::half_round(i)
+                    && !super::valu::double::accepts(i)
                     && super::ps5_zero_ballot(i).is_none())
                 || i.name().starts_with("V_PK_")
             {
