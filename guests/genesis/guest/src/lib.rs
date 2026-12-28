@@ -7,7 +7,7 @@ mod z80;
 use std::collections::BTreeMap;
 
 use relift_emit::{Alternatives, Function, Insn, Options, Output};
-use relift_genesis_analyze::{Config, analyze, z80_upload_code};
+use relift_genesis_analyze::{Code, Config, analyze, z80_resume_code, z80_upload_code};
 use relift_ir::Block;
 use sha2::{Digest, Sha256};
 
@@ -160,14 +160,52 @@ pub fn lift_z80_uploads<'a>(
     uploads: impl IntoIterator<Item = (&'a [u8], &'a [bool])>,
     image_id: [u8; 32],
 ) -> Result<Option<Unit>, String> {
-    let mut images = Vec::new();
-    for (bytes, mask) in uploads {
-        let code = z80_upload_code(
-            bytes.try_into().map_err(|_| "Z80 upload must be 8 KiB")?,
-            mask.try_into()
-                .map_err(|_| "Z80 upload mask must be 8 KiB")?,
-            Config::default(),
-        );
+    lift_z80_sequence(
+        uploads.into_iter().map(|(bytes, mask)| Z80Upload {
+            bytes,
+            mask,
+            resume_from: None,
+        }),
+        image_id,
+    )
+}
+
+/// An observed Z80 release image and, for a bus resume, its prior image in this replay.
+pub struct Z80Upload<'a> {
+    pub bytes: &'a [u8],
+    pub mask: &'a [bool],
+    pub resume_from: Option<usize>,
+}
+
+/// Lift one sequence of release images, without joining unrelated replay runs.
+///
+/// # Errors
+/// An image or mask is not 8 KiB, a resume index does not precede its image, or emission fails.
+pub fn lift_z80_sequence<'a>(
+    uploads: impl IntoIterator<Item = Z80Upload<'a>>,
+    image_id: [u8; 32],
+) -> Result<Option<Unit>, String> {
+    let mut images: Vec<(&[u8], Code)> = Vec::new();
+    for Z80Upload {
+        bytes,
+        mask,
+        resume_from,
+    } in uploads
+    {
+        let bytes = bytes.try_into().map_err(|_| "Z80 upload must be 8 KiB")?;
+        let mask = mask
+            .try_into()
+            .map_err(|_| "Z80 upload mask must be 8 KiB")?;
+        let config = Config::default();
+        let code = match resume_from {
+            Some(index) => {
+                let (_, previous) = images
+                    .get(index)
+                    .ok_or("Z80 resume must follow its prior image")?;
+                z80_resume_code(bytes, mask, previous, config)
+            }
+            None => z80_upload_code(bytes, mask, config),
+        };
         images.push((bytes, code));
     }
     if !images

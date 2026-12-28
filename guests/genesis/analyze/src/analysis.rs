@@ -225,7 +225,7 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
         let hi = up.mask.iter().rposition(|b| *b);
         let extent = lo.zip(hi).map(|(l, h)| (l as u16, h as u16 + 1));
         let sha256 = hex(&Sha256::digest(&up.bytes));
-        let (code, smc) = z80_code(&up.bytes, &up.mask, &mailbox, config);
+        let (code, smc) = z80_code(&up.bytes, &up.mask, &mailbox, None, config);
         rep.images.push(Image {
             bytes: up.bytes,
             written,
@@ -243,7 +243,19 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
 /// Walk a captured 8 KiB Z80 RAM image with its mask of known upload bytes.
 #[must_use]
 pub fn z80_upload_code(bytes: &[u8; 0x2000], mask: &[bool; 0x2000], config: Config) -> Code {
-    z80_code(bytes, mask, &HashSet::new(), config).0
+    z80_code(bytes, mask, &HashSet::new(), None, config).0
+}
+
+/// Walk a resumed upload from instruction boundaries proved in the preceding image.
+/// Registers and the stack contents are unknown at the pause.
+#[must_use]
+pub fn z80_resume_code(
+    bytes: &[u8; 0x2000],
+    mask: &[bool; 0x2000],
+    previous: &Code,
+    config: Config,
+) -> Code {
+    z80_code(bytes, mask, &HashSet::new(), Some(previous), config).0
 }
 
 /// The most patched variants of a Z80 image the walk tries.
@@ -254,6 +266,8 @@ fn z80_walk(
     image: &Rc<[u8]>,
     valid: &Rc<[bool]>,
     vol: &HashSet<u16>,
+    roots: &BTreeSet<u32>,
+    resumed: bool,
     config: Config,
 ) -> (Code, BTreeMap<(u16, u8), BTreeSet<u32>>) {
     let arch = Z80::new(image.clone(), valid.clone(), vol.clone());
@@ -265,8 +279,16 @@ fn z80_walk(
         },
     );
     e.watch_writes(0x4000, 1, 0);
-    e.root(0, "vector:reset");
-    e.root(0x38, "vector:im1");
+    for &pc in roots {
+        e.root(
+            pc,
+            match pc {
+                0x38 => "vector:im1",
+                0 if !resumed => "vector:reset",
+                _ => "upload:resume",
+            },
+        );
+    }
     e.run();
     let mut stores: BTreeMap<(u16, u8), BTreeSet<u32>> = BTreeMap::new();
     for (k, vs) in &e.stores {
@@ -277,8 +299,7 @@ fn z80_walk(
                 .extend(vs.iter().copied());
         }
     }
-    let roots: BTreeSet<u32> = [0, 0x38].into_iter().collect();
-    (code_of(&arch, &e, &roots), stores)
+    (code_of(&arch, &e, roots), stores)
 }
 
 /// The Z80 code of an image: walked once to find the bytes the driver
@@ -290,6 +311,7 @@ fn z80_code(
     bytes: &[u8],
     mask: &[bool],
     mailbox: &HashSet<u16>,
+    previous: Option<&Code>,
     config: Config,
 ) -> (Code, BTreeSet<u16>) {
     let image: Rc<[u8]> = Rc::from(bytes);
@@ -297,14 +319,19 @@ fn z80_code(
     if mask.iter().zip(bytes).all(|(m, b)| !*m || *b == 0) {
         return (Code::default(), BTreeSet::new());
     }
-    let (_, first) = z80_walk(&image, &valid, mailbox, config);
+    let roots = previous.map_or_else(
+        || BTreeSet::from([0, 0x38]),
+        |code| code.instructions.keys().copied().chain([0x38]).collect(),
+    );
+    let resumed = previous.is_some();
+    let (_, first) = z80_walk(&image, &valid, mailbox, &roots, resumed, config);
     let mut vol = mailbox.clone();
     vol.extend(
         first
             .keys()
             .flat_map(|(a, n)| (0..u16::from(*n)).map(move |k| (a + k) & 0x1FFF)),
     );
-    let (mut code, mut stores) = z80_walk(&image, &valid, &vol, config);
+    let (mut code, mut stores) = z80_walk(&image, &valid, &vol, &roots, resumed, config);
     let mut tried: BTreeSet<(u16, u8, u32)> = BTreeSet::new();
     let mut smc = BTreeSet::new();
     let bytes_of = |code: &Code| -> BTreeSet<u16> {
@@ -341,7 +368,7 @@ fn z80_code(
         }
         put(&mut patched, a, n, v);
         let pimg: Rc<[u8]> = Rc::from(patched);
-        let (c, st) = z80_walk(&pimg, &valid, &vol, config);
+        let (c, st) = z80_walk(&pimg, &valid, &vol, &roots, resumed, config);
         for (k, l) in c.instructions {
             code.instructions.entry(k).or_insert(l);
         }

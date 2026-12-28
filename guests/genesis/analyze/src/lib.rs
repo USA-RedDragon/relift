@@ -33,5 +33,5 @@ mod upload;
 
 use relift_discover::{engine, eval};
 
-pub use analysis::{Config, analyze, vector_name, z80_upload_code};
+pub use analysis::{Config, analyze, vector_name, z80_resume_code, z80_upload_code};
 pub use report::{Access, Code, Image, Moment, Open, Report, Run, Site, Stop, WriteSpan};

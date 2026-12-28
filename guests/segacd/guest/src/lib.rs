@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use relift_emit::Output;
-use relift_genesis::{lift_z80_uploads, m68k};
+use relift_genesis::{Z80Upload, lift_z80_sequence, m68k};
 use relift_segacd_analyze::{
     BIOS_LEN, Code, Config, Moment, Report, Z80Moment, analyze_boot_media,
 };
@@ -185,12 +185,23 @@ fn lift_programs(
         main_id,
         guarded && !ip.is_empty(),
     )?;
-    let z80 = lift_z80_uploads(
+    let mut previous_by_run = BTreeMap::new();
+    let z80 = lift_z80_sequence(
         report
             .z80_uploads
             .iter()
             .filter(|upload| upload.moment != Z80Moment::End)
-            .map(|upload| (upload.bytes.as_slice(), upload.mask.as_slice())),
+            .enumerate()
+            .map(|(index, upload)| {
+                let previous = previous_by_run.insert(upload.run, index);
+                Z80Upload {
+                    bytes: &upload.bytes,
+                    mask: &upload.mask,
+                    resume_from: (upload.moment == Z80Moment::BusRelease)
+                        .then_some(previous)
+                        .flatten(),
+                }
+            }),
         main_id,
     )?
     .map(|unit| unit.output);
