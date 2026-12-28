@@ -165,6 +165,8 @@ fn a_miss_in_mbc6_flash_names_the_flash_and_learns_nothing() {
         rom_size: 0x02,
         ..synth::Spec::default()
     });
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
     let code = [0x3e, 8, 0xea, 0, 0x28, 0x21, 0, 0x42, 0xe9];
     rom[0x150..0x150 + code.len()].copy_from_slice(&code);
     synth::fix_checksums(&mut rom);
