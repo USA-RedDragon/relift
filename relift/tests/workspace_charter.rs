@@ -1861,7 +1861,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-vectrex-analyze",
         why: "build-time Vectrex code discovery over the lifted 6809 IR: the cartridge banks, RAM and a user's system ROM as one 64 KiB space from the cartridge entries and the system vectors, calls, returns, jump tables, code copied to RAM, the RAM vectors and PB6 bank writes; analysis only",
-        normal: &["relift-cpu-m6809", "relift-ir", "relift-vectrex-formats"],
+        normal: &[
+            "relift-cpu-m6809",
+            "relift-discover",
+            "relift-ir",
+            "relift-vectrex-formats",
+        ],
         dev: NONE,
         build: NONE,
     },

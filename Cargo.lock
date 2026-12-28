@@ -5498,6 +5498,7 @@ name = "relift-vectrex-analyze"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-m6809",
+ "relift-discover",
  "relift-ir",
  "relift-vectrex-formats",
 ]

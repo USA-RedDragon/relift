@@ -25,7 +25,8 @@
 mod eval;
 mod image;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use relift_discover::engine::agenda::{Agenda, PathState};
+use std::collections::{BTreeMap, BTreeSet};
 
 use relift_cpu_m6809::{ENTRY, Group, HALF, LiftError, OTHER, decode, lift_bytes};
 use relift_ir::{Block, Flow, Next};
@@ -214,18 +215,34 @@ struct Pos {
     key: u64,
 }
 
-struct Seen {
-    states: Vec<State>,
-    joined: Option<State>,
+impl PathState for State {
+    type Snapshot = Self;
+    const LATEST: bool = false;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        *self = self.join(saved);
+    }
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        let next = self.join(&incoming);
+        if *self == next {
+            return false;
+        }
+        *self = next;
+        true
+    }
 }
-
 struct Walk<'a> {
     img: &'a Image,
-    cfg: Config,
-    seen: BTreeMap<Pos, Seen>,
-    work: VecDeque<(Pos, State)>,
+    agenda: Agenda<Pos, State, Pos>,
     report: Report,
-    returns_pending: Vec<Pos>,
     unknown_return: bool,
     slots_wanted: BTreeSet<u16>,
 }
@@ -243,44 +260,13 @@ impl Walk<'_> {
         })
     }
 
-    fn push(&mut self, at: Pos, st: State) {
-        let limit = self.cfg.states;
-        let seen = self.seen.entry(at).or_insert(Seen {
-            states: Vec::new(),
-            joined: None,
-        });
-        if let Some(j) = &seen.joined {
-            let n = j.join(&st);
-            if n == *j {
-                return;
-            }
-            seen.joined = Some(n.clone());
-            self.work.push_back((at, n));
-            return;
-        }
-        if seen.states.contains(&st) {
-            return;
-        }
-        if seen.states.len() < limit {
-            seen.states.push(st.clone());
-            self.work.push_back((at, st));
-            return;
-        }
-        let mut j = st;
-        for s in &seen.states {
-            j = j.join(s);
-        }
-        seen.joined = Some(j.clone());
-        self.work.push_back((at, j));
-    }
-
     fn resume(&mut self, from: Loc, ret: u64, st: &State) {
         let addr = (ret & 0xFFFF) as u16;
         let Some(p) = self.pos(addr, st) else {
             self.report.miss(from, Miss::BankUnknown(addr));
             return;
         };
-        self.push(p, State::unknown(st.bank));
+        self.agenda.push(p, State::unknown(st.bank));
     }
 
     fn target(&mut self, from: Loc, flow: Flow, t: u64, st: &State) {
@@ -289,7 +275,7 @@ impl Walk<'_> {
         }
         if matches!(t & !0xFFFF, HALF | OTHER) {
             let bank = self.pos(from.addr, st).map_or(from.bank, |p| p.bank);
-            self.push(Pos { bank, key: t }, st.clone());
+            self.agenda.push(Pos { bank, key: t }, st.clone());
             return;
         }
         let a = (t & 0xFFFF) as u16;
@@ -332,7 +318,7 @@ impl Walk<'_> {
                 addr: a,
             });
         }
-        self.push(p, st.clone());
+        self.agenda.push(p, st.clone());
     }
 
     fn bytes(&self, pos: Pos, st: &State) -> Vec<u8> {
@@ -365,7 +351,7 @@ impl Walk<'_> {
                         bank: 0,
                         addr: slot,
                     });
-                    self.push(
+                    self.agenda.push(
                         Pos {
                             bank: 0,
                             key: u64::from(slot),
@@ -384,12 +370,7 @@ impl Walk<'_> {
     }
 
     fn run(&mut self) {
-        while let Some((pos, st)) = self.work.pop_front() {
-            if self.report.steps >= self.cfg.steps {
-                self.report.truncated = true;
-                return;
-            }
-            self.report.steps += 1;
+        while let Some((pos, st)) = self.agenda.pop() {
             let addr = (pos.key & 0xFFFF) as u16;
             let at = Loc {
                 bank: pos.bank,
@@ -430,7 +411,7 @@ impl Walk<'_> {
                     bank: self.pos(addr, &st).map_or(pos.bank, |p| p.bank),
                     key: ret & 0xFFFF,
                 };
-                self.returns_pending.push(p);
+                self.agenda.defer(p);
                 self.report.returns.insert(Loc {
                     bank: p.bank,
                     addr: p.key as u16,
@@ -466,11 +447,8 @@ impl Walk<'_> {
 pub fn analyze(img: &Image, extra: &[Loc], cfg: Config) -> Report {
     let mut w = Walk {
         img,
-        cfg,
-        seen: BTreeMap::new(),
-        work: VecDeque::new(),
+        agenda: Agenda::new(cfg.states, true, u16::MAX, cfg.steps as u64),
         report: Report::default(),
-        returns_pending: Vec::new(),
         unknown_return: false,
         slots_wanted: BTreeSet::new(),
     };
@@ -497,7 +475,7 @@ pub fn analyze(img: &Image, extra: &[Loc], cfg: Config) -> Report {
             continue;
         }
         w.report.functions.insert(loc);
-        w.push(
+        w.agenda.push(
             Pos {
                 bank: loc.bank,
                 key: u64::from(loc.addr),
@@ -507,23 +485,21 @@ pub fn analyze(img: &Image, extra: &[Loc], cfg: Config) -> Report {
     }
     loop {
         w.run();
-        if w.report.truncated {
+        if w.agenda.truncated() || !w.unknown_return {
             break;
         }
-        let mut more = false;
-        if w.unknown_return {
-            for p in std::mem::take(&mut w.returns_pending) {
-                if !w.seen.contains_key(&p) {
-                    let bank = img.banked().then_some(p.bank);
-                    w.push(p, State::unknown(bank));
-                    more = true;
-                }
+        for p in w.agenda.ready() {
+            if !w.agenda.seen(p) {
+                w.agenda
+                    .push(p, State::unknown(img.banked().then_some(p.bank)));
             }
         }
-        if !more && w.work.is_empty() {
+        if !w.agenda.pending() {
             break;
         }
     }
+    w.report.steps = w.agenda.steps() as usize;
+    w.report.truncated = w.agenda.truncated();
     for slot in std::mem::take(&mut w.slots_wanted) {
         if !w.report.ram_vectors.contains_key(&slot) {
             w.report.miss(

@@ -5,7 +5,7 @@
 //! code pointers stored to RAM (flow-insensitively, replayed into every
 //! site that loads the same cell) and pointers the callers pass.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use relift_ir::{Flow, Next, Op};
@@ -16,6 +16,7 @@ pub use crate::evidence::Risks;
 use crate::sym::{Expr, Facts};
 use crate::val::{self, Tab, Val};
 
+pub mod agenda;
 pub mod mapped;
 
 /// The constant argument slots of a call context.
@@ -202,9 +203,7 @@ pub struct Engine<'a> {
     fids: HashMap<(u32, Sig), Fid>,
     pub funcs: BTreeMap<u32, String>,
     nctx: HashMap<u32, HashSet<Sig>>,
-    states: HashMap<SKey, State>,
-    visits: HashMap<SKey, u16>,
-    wl: VecDeque<SKey>,
+    agenda: agenda::Agenda<SKey, State, ()>,
     depths: HashMap<(Fid, u64), Vec<u32>>,
     labels: HashSet<u64>,
     pub found: BTreeMap<u32, u8>,
@@ -262,9 +261,7 @@ impl<'a> Engine<'a> {
             fids: HashMap::new(),
             funcs: BTreeMap::new(),
             nctx: HashMap::new(),
-            states: HashMap::new(),
-            visits: HashMap::new(),
-            wl: VecDeque::new(),
+            agenda: agenda::Agenda::new(0, false, MAX_VISITS, limits.steps),
             depths: HashMap::new(),
             labels: HashSet::new(),
             found: BTreeMap::new(),
@@ -440,56 +437,22 @@ impl<'a> Engine<'a> {
                     .iter()
                     .any(|i| matches!(i.op, Op::Set(s, _) if s == r))
         });
-        self.enqueue::<true>((fid, pc, depth, finite, from), ctx, MAX_VISITS)
-    }
-
-    fn enqueue<const SYMBOLIC: bool>(&mut self, k: SKey, ctx: State, widen_after: u16) -> bool {
-        use std::collections::hash_map::Entry;
-        match self.states.entry(k) {
-            Entry::Occupied(mut slot) => {
-                let old = slot.get();
-                let v = self.visits.entry(k).or_insert(0);
-                if !SYMBOLIC {
-                    *v = v.saturating_add(1);
-                    let st = slot.get_mut();
-                    let mut changed = false;
-                    for (x, y) in st.regs.iter_mut().zip(&ctx.regs) {
-                        if x == y {
-                            continue;
-                        }
-                        let n = if *v > widen_after {
-                            val::widen(x, y)
-                        } else {
-                            x.join(y)
-                        };
-                        if *x != n {
-                            *x = n;
-                            changed = true;
-                        }
-                    }
-                    let before = st.mem.len();
-                    st.mem.retain(|loc, v| ctx.mem.get(loc) == Some(v));
-                    if !changed && st.mem.len() == before {
-                        return false;
-                    }
-                } else {
-                    let nc = old.meet(&ctx, *v + 1 > widen_after);
-                    if nc == *old {
-                        *v += 1;
-                        return false;
-                    }
-                    if nc.regs != old.regs || nc.mem != old.mem {
-                        *v += 1;
-                    }
-                    slot.insert(nc);
+        self.agenda.push_with(
+            (fid, pc, depth, finite, from),
+            ctx,
+            |old, ctx, v, widen_after| {
+                let nc = old.meet(&ctx, *v + 1 > widen_after);
+                if nc == *old {
+                    *v += 1;
+                    return false;
                 }
-            }
-            Entry::Vacant(slot) => {
-                slot.insert(ctx);
-            }
-        }
-        self.wl.push_back(k);
-        true
+                if nc.regs != old.regs || nc.mem != old.mem {
+                    *v += 1;
+                }
+                *old = nc;
+                true
+            },
+        )
     }
 
     pub fn run(&mut self) {
@@ -551,15 +514,11 @@ impl<'a> Engine<'a> {
     /// publication of seeds must see the same sequence of transfers.
     fn drain(&mut self) {
         let mut frontier = Vec::new();
-        while !self.wl.is_empty() {
-            frontier.extend(self.wl.drain(..));
-            frontier.sort_unstable();
-            frontier.dedup();
+        while self.agenda.pending() {
+            self.agenda.frontier(&mut frontier);
             for k in frontier.drain(..) {
                 let (fid, pc, ..) = k;
-                let Some(ctx) = self.states.get(&k).cloned() else {
-                    continue;
-                };
+                let ctx = self.agenda.latest(k);
                 if self.steps == self.limits.steps {
                     self.truncated = true;
                     return;

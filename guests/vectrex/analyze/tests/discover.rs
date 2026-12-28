@@ -292,3 +292,20 @@ fn a_synthetic_system_rom_adds_its_vectors_as_roots() {
         assert!(r.functions.contains(&loc(v)), "{v:04x}");
     }
 }
+
+#[test]
+fn unknown_return_resumes_only_after_the_callee_and_respects_the_budget() {
+    let b = header_len();
+    let mut code = ext(0xBD, b + 5).to_vec();
+    code.extend([0x20, 0xFE, 0x39]);
+    let img = Image::new(&cart(&code, 0x2000), None).unwrap();
+    for states in [0, 1, 4] {
+        let cut = analyze(&img, &[], Config { states, steps: 2 });
+        assert!(cut.truncated);
+        assert_eq!(cut.steps, 2);
+        assert_eq!(found(&cut), [b, b + 5]);
+        let full = analyze(&img, &[], Config { states, steps: 10 });
+        assert!(!full.truncated);
+        assert_eq!(found(&full), [b, b + 3, b + 5]);
+    }
+}

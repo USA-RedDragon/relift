@@ -399,9 +399,49 @@ impl<M: Map> Bus<'_, M> {
 }
 /// A separate path is never updated in place. Keep its memory sorted
 /// without retaining a whole tree of partially filled nodes per visit.
-struct Snapshot {
+pub struct Snapshot {
     regs: Vec<Val>,
     mem: Vec<(Loc, Val)>,
+}
+impl agenda::PathState for State {
+    type Snapshot = Snapshot;
+    fn save(self) -> Snapshot {
+        Snapshot {
+            regs: self.regs,
+            mem: self.mem.into_iter().collect(),
+        }
+    }
+    fn load(saved: &Snapshot) -> State {
+        saved.state()
+    }
+    fn matches(&self, saved: &Snapshot) -> bool {
+        saved.matches(self)
+    }
+    fn include(&mut self, old: &Snapshot) {
+        for (v, seen) in self.regs.iter_mut().zip(&old.regs) {
+            if v != seen {
+                *v = Val::Top;
+            }
+        }
+        self.mem
+            .retain(|k, v| old.mem.iter().any(|(a, b)| a == k && b == v));
+    }
+    fn merge(&mut self, ctx: State, widen: bool) -> bool {
+        let mut changed = false;
+        for (x, y) in self.regs.iter_mut().zip(&ctx.regs) {
+            if x == y {
+                continue;
+            }
+            let n = if widen { val::widen(x, y) } else { x.join(y) };
+            if *x != n {
+                *x = n;
+                changed = true;
+            }
+        }
+        let before = self.mem.len();
+        self.mem.retain(|loc, v| ctx.mem.get(loc) == Some(v));
+        changed || self.mem.len() != before
+    }
 }
 impl Snapshot {
     fn matches(&self, st: &State) -> bool {
@@ -548,11 +588,11 @@ impl Pointers {
         }
     }
 }
+type Continuation = (u64, u32, Option<u32>, Option<usize>);
 struct Sources<'a, M> {
     map: &'a M,
-    engine: Engine<'a>,
+    agenda: agenda::Agenda<(Fid, u64), State, Continuation>,
     contexts: Vec<(u32, Path)>,
-    distinct: HashMap<(Fid, u64), Vec<Snapshot>>,
     report: Report,
     ambient: Option<Option<u32>>,
     modes: BTreeSet<u32>,
@@ -615,7 +655,7 @@ impl<M: Map> Sources<'_, M> {
             self.enqueue(pc, path, st)
         }
     }
-    fn enqueue(&mut self, pc: u64, mut path: Path, mut st: State) {
+    fn enqueue(&mut self, pc: u64, mut path: Path, st: State) {
         path.address = self.map.address_latch(&st.regs);
         let Some(src) = self.map.source(pc, path.m.bank) else {
             return;
@@ -628,43 +668,7 @@ impl<M: Map> Sources<'_, M> {
                 self.contexts.push((src, path));
                 self.contexts.len() - 1
             });
-        if self.map.distinct_states() != 0 {
-            let paths = self.distinct.entry((fid, pc)).or_default();
-            if paths.iter().any(|s| s.matches(&st)) {
-                return;
-            }
-            if paths.len() < self.map.distinct_states() as usize {
-                self.engine
-                    .wl
-                    .push_back((fid, pc, paths.len() as u32, false, None));
-                paths.push(Snapshot {
-                    regs: st.regs,
-                    mem: st.mem.into_iter().collect(),
-                });
-                return;
-            }
-            if self.map.join_history()
-                && !self
-                    .engine
-                    .states
-                    .contains_key(&(fid, pc, ANY_DEPTH, false, None))
-            {
-                for old in paths {
-                    for (v, seen) in st.regs.iter_mut().zip(&old.regs) {
-                        if v != seen {
-                            *v = Val::Top;
-                        }
-                    }
-                    st.mem
-                        .retain(|k, v| old.mem.iter().any(|(a, b)| a == k && b == v));
-                }
-            }
-        }
-        self.engine.enqueue::<false>(
-            (fid, pc, ANY_DEPTH, false, None),
-            st,
-            self.map.widen_after(),
-        );
+        self.agenda.push((fid, pc), st);
     }
 }
 /// Lifetime of immutable lifts keyed by source and full block address.
@@ -704,15 +708,13 @@ pub fn discover<M: Map>(
         ];
         let mut w = Sources {
             map,
-            engine: Engine::new(
-                map,
-                Vec::new(),
-                Limits {
-                    steps: limits.steps,
-                },
+            agenda: agenda::Agenda::new(
+                map.distinct_states() as usize,
+                map.join_history(),
+                map.widen_after(),
+                limits.steps,
             ),
             contexts: Vec::new(),
-            distinct: HashMap::new(),
             report: Report::default(),
             ambient: None,
             modes: BTreeSet::new(),
@@ -743,7 +745,6 @@ pub fn discover<M: Map>(
         }
         let mut links = Links::default();
         let mut calls = BTreeSet::new();
-        let mut continuations = BTreeSet::new();
         let mut queued = BTreeSet::new();
         let mut handler_code = BTreeSet::new();
         let mut banks = BTreeSet::new();
@@ -752,14 +753,7 @@ pub fn discover<M: Map>(
         let mut entered = BTreeSet::new();
         let mut pointers = Pointers::default();
         loop {
-            while let Some(k) = w.engine.wl.pop_front() {
-                if w.report.steps == limits.steps {
-                    w.report.truncated = true;
-                    w.report.keys = w.engine.states.len();
-                    return w.report;
-                }
-                w.report.steps += 1;
-                let (fid, pc, depth, ..) = k;
+            while let Some(((fid, pc), state)) = w.agenda.pop() {
                 let (source, path) = w.contexts[fid];
                 let m = path.m;
                 w.note(m.bank);
@@ -820,16 +814,7 @@ pub fn discover<M: Map>(
                     next: &mut next,
                     exposed: &mut exposed,
                 };
-                let mut done = eval::transfer::<false>(
-                    map,
-                    &f.block,
-                    if depth == ANY_DEPTH {
-                        w.engine.states[&k].clone()
-                    } else {
-                        w.distinct[&(fid, pc)][depth as usize].state()
-                    },
-                    &mut bus,
-                );
+                let mut done = eval::transfer::<false>(map, &f.block, state, &mut bus);
                 for (range, value) in &bus.stores {
                     pointers.record(map, range, *value, &mut done.state);
                 }
@@ -882,7 +867,7 @@ pub fn discover<M: Map>(
 
                     if let Some(s) = map.source(ret, m.bank) {
                         if map.continuation_roots() && queued.insert((ret, s, m.handler)) {
-                            continuations.insert((ret, s, m.bank, m.handler));
+                            w.agenda.defer((ret, s, m.bank, m.handler));
                         }
                         w.report.returns.insert(Site {
                             source: s,
@@ -993,6 +978,12 @@ pub fn discover<M: Map>(
                     }
                 }
             }
+            w.report.steps = w.agenda.steps();
+            if w.agenda.truncated() {
+                w.report.truncated = true;
+                w.report.keys = w.agenda.joins();
+                return w.report;
+            }
             pointers.resolve(&mut w);
             let mut modes = Vec::new();
             if map.separate_interrupt_banks() {
@@ -1037,8 +1028,10 @@ pub fn discover<M: Map>(
                     }
                 }
             }
-            if w.engine.wl.is_empty() {
-                for (pc, source, bank, handler) in std::mem::take(&mut continuations) {
+            {
+                let mut ready = w.agenda.ready();
+                ready.sort_unstable();
+                for (pc, source, bank, handler) in ready {
                     let site = Site {
                         addr: pc as u32,
                         source,
@@ -1064,7 +1057,7 @@ pub fn discover<M: Map>(
                     }
                 }
             }
-            if w.engine.wl.is_empty() {
+            if !w.agenda.pending() {
                 break;
             }
         }
@@ -1079,7 +1072,7 @@ pub fn discover<M: Map>(
                         old.bank == new.bank && old.all == new.all && new.written.is_disjoint(live)
                     }))
         {
-            w.report.keys = w.engine.states.len();
+            w.report.keys = w.agenda.joins();
             return w.report;
         }
         effects = next;
