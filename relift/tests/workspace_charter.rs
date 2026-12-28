@@ -2754,7 +2754,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-ws-analyze",
         why: "build-time WonderSwan code discovery over the lifted V30MZ IR: the reset jump, near and far calls through the ROM bank windows and their bank registers, vectors stored to the interrupt vector table, bounded jump tables and code copied to internal RAM; analysis only",
-        normal: &["relift-cpu-x86-v30mz", "relift-ir", "relift-ws-formats"],
+        normal: &[
+            "relift-cpu-x86-v30mz",
+            "relift-discover",
+            "relift-ir",
+            "relift-ws-formats",
+        ],
         dev: NONE,
         build: NONE,
     },

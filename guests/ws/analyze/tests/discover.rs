@@ -165,3 +165,14 @@ fn code_in_a_window_with_an_unknown_bank_goes_to_the_stop_report() {
     let r = run(&rom);
     assert_eq!(r.count(&[UnresolvedKind::Bank]), 1, "{:?}", r.unresolved);
 }
+
+#[test]
+fn a_zero_budget_counts_distinct_pending_interrupt_roots() {
+    let rom = cart(2, &[(0, &[0xEB, 0xFE])]);
+    let roots = [0xFFFF_0000, 0x4000_0000, 0x4000_0000];
+    let r = relift_ws_analyze::analyze_from(&rom, &roots, Config { budget: 0 }).expect("footer");
+    assert!(r.stats.truncated);
+    assert_eq!(r.stats.runs, 0);
+    assert_eq!(r.stats.steps, 0);
+    assert_eq!(r.stats.keys, 2);
+}

@@ -5724,6 +5724,7 @@ name = "relift-ws-analyze"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-x86-v30mz",
+ "relift-discover",
  "relift-ir",
  "relift-ws-formats",
 ]
