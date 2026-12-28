@@ -1,5 +1,6 @@
 #include "hle_handlers.h"
 #include "orbis_int.h"
+#include "pm4.h"
 #include "wave_report.h"
 
 #include "fault_exit.h"
@@ -625,50 +626,47 @@ static uint64_t append_empty_indirect_regs(rl_orbis_call *k, uint32_t header, co
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
 
-/** @brief Kyty 4733b7e1 Graphics.cpp:1874 gives the table/count order, not the packet.
- * obSCEne de5efc40 report-20261013-172400:19438-19471,24642-24653,25036-25045
- * gives the direct address, pair count and five-word layout. Compose these fields
- * for readable tables consumed by GFX10 LOAD_CONTEXT_REG_INDEX. */
-uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k)
+/** @brief Kyty 4733b7e1 Graphics.cpp:1874,1899,1924 gives table/count order.
+ * obSCEne de5efc40 report-20261013-172400:19438-19471,24642-24653,
+ * 24775-24809,25036-25101 establishes the five-word headers, direct
+ * address and pair count. Validate offsets in the consumer's register space. */
+static uint64_t append_indirect_regs(rl_orbis_call *k, uint32_t header, rl_orbis_pm4_space space, const char *name)
 {
-    const char *name = "sceAgcDcbSetCxRegistersIndirect";
     uint64_t dcb = k->a[0], table = k->a[1];
     uint32_t count = (uint32_t)k->a[2];
     if (!count)
-        return append_empty_indirect_regs(k, 0xc0039f00u, name);
+        return append_empty_indirect_regs(k, header, name);
     if (count > 0x3fff)
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "context pair count exceeds packet field");
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "register pair count exceeds packet field");
     size_t bytes = count * 8;
     uint64_t builder[4];
     if (!table || (table & 3) || table > (UINT64_C(1) << 48) - bytes || !rl_orbis_guest_accessible(table, bytes, RL_VM_R) ||
         !dcb || !rl_orbis_guest_accessible(dcb, sizeof builder, RL_VM_R) || !rl_orbis_read(dcb, builder, sizeof builder) ||
         prim_overlap(dcb, sizeof builder, table, bytes) || prim_overlap(builder[2], 20, table, bytes) ||
         prim_overlap(dcb, sizeof builder, builder[2], 20))
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid or overlapping context table");
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid or overlapping register table");
     for (unsigned i = 0; i < count; ++i) {
         uint32_t offset;
-        if (!rl_orbis_read(table + 8 * i, &offset, sizeof offset) || offset >= 0x2000)
-            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid context register offset");
+        if (!rl_orbis_read(table + 8 * i, &offset, sizeof offset) || offset >= rl_orbis_pm4_gfx10.ranges[space].count)
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid indirect register offset");
     }
-    uint32_t packet[] = { 0xc0039f00u, (uint32_t)table, (uint32_t)(table >> 32), 0x80000000u, count };
+    uint32_t packet[] = { header, (uint32_t)table, (uint32_t)(table >> 32), 0x80000000u, count };
     return append_dcb(dcb, packet, sizeof packet, name);
 }
 
-
-/** @brief The empty five-word form observed in obSCEne de5efc40,
- * report-20261013-172400.log:24775-24788.
- */
-uint64_t h_sceAgcDcbSetShRegistersIndirect(rl_orbis_call *k)
+uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k)
 {
-    return append_empty_indirect_regs(k, 0xc0036300u, "sceAgcDcbSetShRegistersIndirect");
+    return append_indirect_regs(k, 0xc0039f00u, RL_PM4_CONTEXT, "sceAgcDcbSetCxRegistersIndirect");
 }
 
-/** @brief The empty five-word form observed in obSCEne de5efc40,
- * report-20261013-172400.log:24796-24809.
- */
+uint64_t h_sceAgcDcbSetShRegistersIndirect(rl_orbis_call *k)
+{
+    return append_indirect_regs(k, 0xc0036300u, RL_PM4_SH, "sceAgcDcbSetShRegistersIndirect");
+}
+
 uint64_t h_sceAgcDcbSetUcRegistersIndirect(rl_orbis_call *k)
 {
-    return append_empty_indirect_regs(k, 0xc0036400u, "sceAgcDcbSetUcRegistersIndirect");
+    return append_indirect_regs(k, 0xc0036400u, RL_PM4_UCONFIG, "sceAgcDcbSetUcRegistersIndirect");
 }
 
 static void read_indirect_packet(uint64_t at, uint32_t header, uint32_t packet[5], const char *name)

@@ -8184,6 +8184,43 @@ TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
 }
 #endif
 
+static void populated_draw_registers(const char *name, uint32_t header, uint32_t base, uint32_t offset)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t at = INSTANCE_WORDS, table = at + 64;
+    const uint64_t builder[] = { at, at + 20, at, at + 20 };
+    const uint32_t pairs[] = { offset, 4, offset + 1, 9 };
+    const uint32_t packet[] = { header, (uint32_t)table, (uint32_t)(table >> 32), 0x80000000, 2 };
+    uint32_t got[5];
+    CHECK(rl_orbis_write(INSTANCE_DCB, builder, sizeof builder));
+    CHECK(rl_orbis_write(table, pairs, sizeof pairs));
+    CHECK_EQ(H3(name, INSTANCE_DCB, table, 2), at);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), at + sizeof packet);
+    CHECK(rl_orbis_read(at, got, sizeof got));
+    CHECK(!memcmp(got, packet, sizeof packet));
+    CHECK(rl_orbis_read(table, got, sizeof pairs));
+    CHECK(!memcmp(got, pairs, sizeof pairs));
+    const uint32_t updated = 17;
+    CHECK(rl_orbis_write(table + 4, &updated, sizeof updated));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    bool ok = rl_orbis_pm4_run(p, at, 5) && rl_orbis_pm4_reg(p, base + offset) == updated &&
+              rl_orbis_pm4_reg(p, base + offset + 1) == 9;
+    rl_orbis_pm4_free(p);
+    CHECK(ok);
+}
+
+TEST(orbis_ps5_agc_populated_shader_pairs)
+{
+    populated_draw_registers("sceAgcDcbSetShRegistersIndirect", 0xc0036300, 0x2c00, 0xc8);
+}
+
+TEST(orbis_ps5_agc_populated_uconfig_pairs)
+{
+    populated_draw_registers("sceAgcDcbSetUcRegistersIndirect", 0xc0036400, 0xc000, 0x242);
+}
+
 TEST(orbis_ps5_agc_populated_context_pairs_round_trip)
 {
     g_c = boot(NULL);
@@ -8209,27 +8246,41 @@ TEST(orbis_ps5_agc_populated_context_pairs_round_trip)
 }
 
 #ifndef _WIN32
-static int invalid_cx_table(void *arg)
+typedef struct invalid_register_case {
+    const char *name;
+    uint32_t limit, mode;
+} invalid_register_case;
+
+static int invalid_register_table(void *arg)
 {
-    unsigned mode = *(unsigned *)arg;
+    const invalid_register_case *c = arg;
+    unsigned mode = c->mode;
     g_c = boot(NULL);
     if (!g_c)
         return 92;
     const uint64_t at = INSTANCE_WORDS;
     const uint64_t builder[] = { at, at + 20, at, at + 20 };
     const uint64_t tables[] = { 0, at + 65, DATA + RL_ORBIS_PAGE - 8, at + 64, at, INSTANCE_DCB, at + 64 };
-    const uint32_t pairs[] = { 0x191, 0x400, 0x2000, 0 };
+    const uint32_t pairs[] = { 0x191, 0x400, c->limit, 0 };
     if (!rl_orbis_write(INSTANCE_DCB, builder, sizeof builder) || !rl_orbis_write(at + 64, pairs, sizeof pairs))
         return 93;
-    return (int)H3("sceAgcDcbSetCxRegistersIndirect", INSTANCE_DCB, tables[mode], mode == 3 ? 0x4000 : 2);
+    return (int)H3(c->name, INSTANCE_DCB, tables[mode], mode == 3 ? 0x4000 : 2);
 }
 
 TEST(orbis_ps5_agc_invalid_context_tables_stop)
 {
-    for (unsigned mode = 0; mode < 7; ++mode) {
-        char out[4096];
-        CHECK_EQ(in_child(invalid_cx_table, &mode, out, sizeof out), 70);
-        CHECK(strstr(out, "sceAgcDcbSetCxRegistersIndirect"));
+    invalid_register_case cases[] = {
+        { "sceAgcDcbSetCxRegistersIndirect", 0x2000, 0 },
+        { "sceAgcDcbSetShRegistersIndirect", 0x400, 0 },
+        { "sceAgcDcbSetUcRegistersIndirect", 0x4000, 0 },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        for (unsigned mode = 0; mode < 7; ++mode) {
+            char out[4096];
+            cases[i].mode = mode;
+            CHECK_EQ(in_child(invalid_register_table, &cases[i], out, sizeof out), 70);
+            CHECK(strstr(out, cases[i].name));
+        }
     }
 }
 #endif
