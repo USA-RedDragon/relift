@@ -498,8 +498,16 @@ pub fn generate() -> String {
     out.push_str("        _ => false,\n    }\n}\n");
     for (part, arms) in partitions {
         let names = || arms.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-        let next = if names().any(|name| name == "next") { "next" } else { "_next" };
-        let word = if names().any(|name| name == "w") { "w" } else { "_w" };
+        let next = if names().any(|name| name == "next") {
+            "next"
+        } else {
+            "_next"
+        };
+        let word = if names().any(|name| name == "w") {
+            "w"
+        } else {
+            "_w"
+        };
         writeln!(out, "\n#[inline(never)]\nfn control_{part}(b: &mut Builder, id: usize, {word}: u128, {next}: &mut Next) -> bool {{\n    match id {{").unwrap();
         out.push_str(&arms);
         out.push_str("        _ => return false,\n    }\n    true\n}\n");
