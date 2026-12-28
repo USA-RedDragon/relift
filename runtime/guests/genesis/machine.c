@@ -368,7 +368,18 @@ uint64_t md_main_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 static uint8_t tas(void *opaque, uint32_t addr)
 {
     md_machine *m = opaque;
-    uint8_t value = md_bus_tas(&m->bus, main_now(m), addr, m->state->cfg.model3_va2);
+    uint64_t now = main_now(m);
+    bool write_back = m->state->cfg.model3_va2;
+    uint8_t value;
+    if (external_decoder(&m->bus, addr & 0xfffffeu)) {
+        bool odd = (addr & 1u) != 0;
+        uint16_t word = main_read_cycle(m, now, addr, !odd, odd);
+        value = odd ? (uint8_t)word : (uint8_t)(word >> 8);
+        if (write_back)
+            main_write_cycle(m, now, addr, !odd, odd, (uint16_t)((value | 0x80u) * 0x0101u));
+    } else {
+        value = md_bus_tas(&m->bus, now, addr, write_back);
+    }
     md_machine_charge(m);
     return value;
 }

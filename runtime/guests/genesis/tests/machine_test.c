@@ -783,3 +783,79 @@ TEST(md_machine_cartridge_does_not_complete_a_cycle_without_dtack)
 {
     check_cart_decoder(false);
 }
+
+static bool tas_cart_read(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t *data)
+{
+    (void)now;
+    cart_decoder_trace *trace = opaque;
+    trace->reads++;
+    trace->read_addr = addr;
+    trace->read_lanes = (uint8_t)((upper ? 2 : 0) | (lower ? 1 : 0));
+    *data = 0xd03cu;
+    return trace->accept;
+}
+
+static bool tas_cart_write(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    (void)now;
+    cart_decoder_trace *trace = opaque;
+    trace->writes++;
+    trace->write_addr = addr;
+    trace->write_lanes = (uint8_t)((upper ? 2 : 0) | (lower ? 1 : 0));
+    trace->reg = (uint8_t)data;
+    return true;
+}
+
+static RL_LIFTED(tas_cart_main)
+{
+    const uint8_t old = rl_m68k_tas(c, mem, 0xb00043u);
+    md_main_write(c, mem, 0xff0040u, 1, old);
+    md_main_write(c, mem, 0xff0041u, 1, 0x91u);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, 0x200))
+            return RL_PENDING;
+    }
+}
+
+static void check_tas_cart(bool accept, bool write_back)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, tas_cart_main}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "main"};
+    const rl_unit *a[] = {&main};
+    cart_decoder_trace trace = {.accept = accept};
+    const md_cart_decode decode = {.opaque = &trace, .read = tas_cart_read, .write = tas_cart_write};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom, .decode = &decode}, .model3_va2 = write_back,
+        .main_units = a, .main_count = 1, .frame = stop_decoder_fixture, .user = &trace};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(trace.frames, 1);
+    CHECK_EQ(trace.reads, 1);
+    CHECK_EQ(trace.read_addr, 0xb00042u);
+    CHECK_EQ(trace.read_lanes, 1);
+    CHECK_EQ(trace.writes, accept && write_back ? 1 : 0);
+    if (accept && write_back) {
+        CHECK_EQ(trace.write_addr, 0xb00042u);
+        CHECK_EQ(trace.write_lanes, 1);
+        CHECK_EQ(trace.reg, 0xbcu);
+    }
+    CHECK_EQ(machine.bus.ram[0x40], accept ? 0x3cu : 0u);
+    CHECK_EQ(machine.bus.ram[0x41], accept ? 0x91u : 0u);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_cartridge_tas_reads_without_writing_on_the_default_board)
+{
+    check_tas_cart(true, false);
+}
+
+TEST(md_machine_cartridge_tas_writes_only_the_selected_lane_on_va2)
+{
+    check_tas_cart(true, true);
+}
+
+TEST(md_machine_cartridge_tas_waits_for_dtack_before_any_write)
+{
+    check_tas_cart(false, true);
+}
