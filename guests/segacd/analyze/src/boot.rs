@@ -17,7 +17,7 @@ use relift_cpu_m68k::{RESET, STOP, TAS, regs};
 use relift_discover::upload::{self, Bytes, Map, ReleaseFailures, Upload};
 use relift_ir::interp::State;
 
-use crate::arch::{BIOS_LEN, M68k, MAIN_WORD_RAM, PRG_RAM_LEN, PRG_WINDOW};
+use crate::arch::{BIOS_LEN, IP_BASE, M68k, MAIN_WORD_RAM, PRG_RAM_LEN, PRG_WINDOW};
 use crate::engine::Engine;
 
 pub use relift_discover::upload::Run;
@@ -78,12 +78,13 @@ enum Event {
 
 struct Boot<'r> {
     bios: &'r [u8],
+    ip: Option<(u32, &'r [u8])>,
     gate: [u8; 0x40],
     bank: Option<u32>,
     vdp: u8,
     z80: bool,
-    z80_bus_request: bool,
-    z80_reset_released: bool,
+    z80_bus_request: Option<bool>,
+    z80_reset_released: Option<bool>,
 }
 
 impl Boot<'_> {
@@ -94,8 +95,12 @@ impl Boot<'_> {
         Some((self.bank? * 0x2_0000 + (a - PRG_WINDOW.0)) as usize)
     }
 
-    fn z80_granted(&self) -> bool {
-        self.z80_bus_request && self.z80_reset_released
+    fn z80_grant(&self) -> Option<bool> {
+        match (self.z80_bus_request, self.z80_reset_released) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), Some(true)) => Some(true),
+            _ => None,
+        }
     }
 }
 
@@ -156,7 +161,7 @@ impl Map for Boot<'_> {
 
     fn window(&self, a: u32) -> Option<usize> {
         if self.z80 {
-            return (self.z80_granted() && z80_ram(a)).then_some((a & 0x1FFF) as usize);
+            return (self.z80_grant() == Some(true) && z80_ram(a)).then_some((a & 0x1FFF) as usize);
         }
         self.bank_offset(a)
     }
@@ -199,23 +204,49 @@ impl Map for Boot<'_> {
 
     fn device_read_at(&mut self, pc: u32, a: u32, startup: bool) -> Option<u8> {
         if self.z80 && a & 0xFFFF00 == 0xA1_1100 {
-            let bytes = self.bios.get(pc as usize..)?;
-            return (a & 1 == 0 && relift_cpu_m68k::absolute_byte_test(bytes, a, 0))
-                .then_some(u8::from(!self.z80_granted()));
+            let bytes = if let Some((_, ip)) = self.ip
+                && pc >= IP_BASE
+            {
+                ip.get((pc - IP_BASE) as usize..)?
+            } else {
+                self.bios.get(pc as usize..)?
+            };
+            if a & 1 == 0 && relift_cpu_m68k::absolute_byte_test(bytes, a, 0) {
+                return self.z80_grant().map(|grant| u8::from(!grant));
+            }
+            return None;
         }
         if startup { None } else { self.device_read(a) }
     }
 
-    fn startup(&self) -> Option<(u32, u32)> {
+    fn startup(&self) -> Option<(u32, Option<u32>)> {
+        if let Some((entry, _)) = self.ip {
+            return Some((entry, None));
+        }
         if !self.z80 {
             return None;
         }
         let sp = u32::from_be_bytes(self.bios.get(..4)?.try_into().ok()?);
         let pc = u32::from_be_bytes(self.bios.get(4..8)?.try_into().ok()?) & 0xFF_FFFF;
-        Some((pc, sp))
+        Some((pc, Some(sp)))
+    }
+
+    fn startup_only(&self) -> bool {
+        self.ip.is_some()
+    }
+
+    fn startup_ram(&self, write: &mut dyn FnMut(u32, u8)) {
+        if let Some((_, ip)) = self.ip {
+            for (i, &byte) in ip.iter().take(0x1_0000).enumerate() {
+                write(IP_BASE + i as u32, byte);
+            }
+        }
     }
 
     fn startup_regs(&self) -> &[usize] {
+        if self.ip.is_some() {
+            return &[];
+        }
         const KNOWN: &[usize] = &[
             regs::S.0 as usize,
             regs::IPL.0 as usize,
@@ -229,13 +260,13 @@ impl Map for Boot<'_> {
             let active = v & 1 != 0;
             match a & 0xFFFF01 {
                 0xA1_1100 => {
-                    let released = self.z80_granted() && !active;
-                    self.z80_bus_request = active;
+                    let released = self.z80_grant() == Some(true) && !active;
+                    self.z80_bus_request = Some(active);
                     return released.then_some(Event::Z80(Z80Moment::BusRelease));
                 }
                 0xA1_1200 => {
-                    let released = !self.z80_reset_released && active;
-                    self.z80_reset_released = active;
+                    let released = self.z80_reset_released == Some(false) && active;
+                    self.z80_reset_released = Some(active);
                     return released.then_some(Event::Z80(Z80Moment::ResetRelease));
                 }
                 _ => {}
@@ -297,12 +328,13 @@ impl Map for Boot<'_> {
 fn boot(bios: &[u8], bank: Option<u32>, z80: bool) -> Boot<'_> {
     Boot {
         bios,
+        ip: None,
         gate: [0; 0x40],
         bank,
         vdp: 0,
         z80,
-        z80_bus_request: false,
-        z80_reset_released: false,
+        z80_bus_request: Some(false),
+        z80_reset_released: Some(false),
     }
 }
 
@@ -332,13 +364,23 @@ pub(crate) fn recover_z80(
     arch: &M68k,
     eng: &Engine<'_>,
     bios: &[u8],
+    ip: Option<(u32, &[u8])>,
     failures: &mut ReleaseFailures,
 ) -> (Vec<Run>, Vec<Upload<Z80Moment>>) {
     let (runs, ups) = upload::recover_at_release_with_failures(
         arch,
         eng,
         regs::DECLS.len(),
-        &|| boot(bios, Some(0), true),
+        &|| {
+            let mut m = boot(bios, Some(0), true);
+            if ip.is_some() {
+                m.ip = ip;
+                m.bank = None;
+                m.z80_bus_request = None;
+                m.z80_reset_released = None;
+            }
+            m
+        },
         failures,
     );
     let ups = ups

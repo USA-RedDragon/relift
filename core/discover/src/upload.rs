@@ -62,9 +62,15 @@ pub trait Map {
         if startup { None } else { self.device_read(a) }
     }
     /// An optional startup entry to replay even if an isolated writer succeeds.
-    fn startup(&self) -> Option<(u32, u32)> {
+    fn startup(&self) -> Option<(u32, Option<u32>)> {
         None
     }
+    /// Require replay from the supplied entry, never from isolated writer frames.
+    fn startup_only(&self) -> bool {
+        false
+    }
+    /// Install the bytes known to be in RAM upon entering the supplied entry.
+    fn startup_ram(&self, _write: &mut dyn FnMut(u32, u8)) {}
     /// Setup slots with defined values on fresh startup, aside from the vector stack.
     fn startup_regs(&self) -> &[usize] {
         &[]
@@ -393,7 +399,7 @@ fn run_one<M: Map>(
         .map(|(_, sp)| sp);
     let mut known = startup_sp.map(|_| {
         let mut known = vec![false; nregs];
-        known[usize::from(arch.sp())] = true;
+        known[usize::from(arch.sp())] = startup_sp.is_some_and(|sp| sp.is_some());
         for &r in cell.borrow().map.startup_regs() {
             known[r] = true;
         }
@@ -410,8 +416,11 @@ fn run_one<M: Map>(
             .start(&mut st, &mut |a, b| writes.push((a, b)));
         let mut m = cell.borrow_mut();
         if let Some(sp) = startup_sp {
-            st.regs[usize::from(arch.sp())] = u128::from(sp);
+            if let Some(sp) = sp {
+                st.regs[usize::from(arch.sp())] = u128::from(sp);
+            }
             writes.clear();
+            m.map.startup_ram(&mut |a, b| writes.push((a, b)));
         }
         for (a, b) in writes {
             let d = m.map.addr(a);
@@ -640,17 +649,23 @@ fn recover_inner<M: Map>(
     let mut runs = Vec::new();
     let mut ups: Vec<Upload<M::Moment>> = Vec::new();
     let mut seen: BTreeSet<(Fid, bool)> = BTreeSet::new();
-    let mut work: Vec<_> = frames
-        .into_iter()
-        .map(|f| (f, 0, Vec::new(), false))
-        .collect();
+    let initial = map();
+    let startup_only = initial.startup_only();
+    let mut work: Vec<_> = if startup_only {
+        Vec::new()
+    } else {
+        frames
+            .into_iter()
+            .map(|f| (f, 0, Vec::new(), false))
+            .collect()
+    };
     let by_frame = |fid: Fid| {
         let f = &eng.frames[fid];
         (f.entry, &f.sig)
     };
     work.sort_unstable_by_key(|(fid, _, _, _)| std::cmp::Reverse(by_frame(*fid)));
-    if !work.is_empty()
-        && let Some((entry, _)) = map().startup()
+    if !sites.is_empty()
+        && let Some((entry, _)) = initial.startup()
         && let Some(frame) = eng
             .frame_of
             .get(&entry)
@@ -682,7 +697,9 @@ fn recover_inner<M: Map>(
             );
             let rejected =
                 m.zw == 0 || !m.zpcs.is_subset(&sites) || (release_only && m.snaps.is_empty());
-            if !startup && let Some(trace) = &mut trace {
+            if (!startup || startup_only)
+                && let Some(trace) = &mut trace
+            {
                 trace.record(fid, end, &m, rejected);
             }
             if rejected {

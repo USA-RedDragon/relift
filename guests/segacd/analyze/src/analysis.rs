@@ -351,6 +351,7 @@ pub fn analyze_boot_media(
     let roots = vector_roots(&main, false);
     let (eng, rounds) = walk(&main, &roots, Some((0xA0_0000, 0x2_0000, 0x3_FFFF)), config);
     let starts: BTreeSet<u32> = roots.iter().map(|r| r.0).collect();
+    let mut z80_failures = Default::default();
     let mut rep = Report {
         main: code_of(&main, &eng, &starts),
         main_data_refs: eng.datarefs(),
@@ -370,9 +371,9 @@ pub fn analyze_boot_media(
             Some((0xA0_0000, 0xA0_0000, 0xA0_FFFF)),
             config,
         );
-        let mut failures = Default::default();
-        (rep.z80_runs, rep.z80_uploads) = boot::recover_z80(&main, &sound, bios, &mut failures);
-        rep.z80_writer_failure_counts = crate::report::Z80ReplayFailureCounts::count(&failures);
+        (rep.z80_runs, rep.z80_uploads) =
+            boot::recover_z80(&main, &sound, bios, None, &mut z80_failures);
+        rep.z80_writer_failure_counts = crate::report::Z80ReplayFailureCounts::count(&z80_failures);
         rep.z80_writer_sites.extend(sound.writers.keys().copied());
         rep.z80_candidate_writer_sites.extend(
             rep.z80_uploads
@@ -434,6 +435,33 @@ pub fn analyze_boot_media(
         let main = M68k::main_with_ip(Rc::from(bios), Rc::from(ip));
         let (extra, _) = walk(&main, &extended, None, config);
         rep.main = code_of(&main, &extra, &extended.iter().map(|r| r.0).collect());
+        if let Some(entry) = ip_root {
+            let (sound, _) = walk(
+                &main,
+                &[(entry, "disc:ip".into())],
+                Some((0xA0_0000, 0xA0_0000, 0xA0_FFFF)),
+                config,
+            );
+            if !sound.writers.is_empty() {
+                let mut failures = Default::default();
+                let (runs, mut uploads) =
+                    boot::recover_z80(&main, &sound, bios, Some((entry, ip)), &mut failures);
+                for up in &mut uploads {
+                    up.run += rep.z80_runs.len();
+                }
+                rep.z80_writer_sites.extend(sound.writers.keys().copied());
+                rep.z80_candidate_writer_sites
+                    .extend(uploads.iter().flat_map(|u| u.writer_sites.iter().copied()));
+                rep.z80_runs.extend(runs);
+                rep.z80_uploads.extend(uploads);
+                for (site, reasons) in failures {
+                    z80_failures.entry(site).or_default().extend(reasons);
+                }
+                z80_failures.retain(|site, _| !rep.z80_candidate_writer_sites.contains(site));
+                rep.z80_writer_failure_counts =
+                    crate::report::Z80ReplayFailureCounts::count(&z80_failures);
+            }
+        }
     }
     let written = up.mask.iter().filter(|b| **b).count();
     let lo = up.mask.iter().position(|b| *b);

@@ -780,6 +780,10 @@ fn handoff_disc() -> Vec<u8> {
 }
 
 fn handoff_rom(overwrite: bool) -> Vec<u8> {
+    handoff_rom_with_ip_words(overwrite, 32)
+}
+
+fn handoff_rom_with_ip_words(overwrite: bool, ip_words: u16) -> Vec<u8> {
     let mut rom = trap_rom(false);
     let target = words_find(&rom[0x1200..0x1300], &[0x4eb8, 0x6030, 0x60fe]);
     emit_words(
@@ -799,9 +803,35 @@ fn handoff_rom(overwrite: bool) -> Vec<u8> {
         main.extend([0x303c, words - 1, 0x32d8, 0x51c8, 0xfffc]);
     }
     main.extend([
-        0x13fc, 1, 0xa1, 0x2001, 0x0cb9, 0x4d41, 0x494e, 0xa1, 0x2020, 0x66f4, 0x13fc, 3, 0xa1,
-        0x2001, 0x41f9, 2, 0x6400, 0x43f9, 0xff, 0x600, 0x303c, 31, 0x32d8, 0x51c8, 0xfffc, 0x13fc,
-        1, 0xa1, 0x2001,
+        0x13fc,
+        1,
+        0xa1,
+        0x2001,
+        0x0cb9,
+        0x4d41,
+        0x494e,
+        0xa1,
+        0x2020,
+        0x66f4,
+        0x13fc,
+        3,
+        0xa1,
+        0x2001,
+        0x41f9,
+        2,
+        0x6400,
+        0x43f9,
+        0xff,
+        0x600,
+        0x303c,
+        ip_words - 1,
+        0x32d8,
+        0x51c8,
+        0xfffc,
+        0x13fc,
+        1,
+        0xa1,
+        0x2001,
     ]);
     if overwrite {
         main.extend([0x33fc, 0x60fe, 0xff, 0x600]);
@@ -834,6 +864,80 @@ fn disc_boot_runs_the_loaded_main_ip_and_sub_callbacks() {
         &ram[0x1000..0x100a],
         &[0x12, 0x30, 0x12, 0x31, 0x12, 0x32, 0x12, 0x33, 0xab, 0xcd]
     );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn disc_sound_programs(unknown: bool) -> Vec<u8> {
+    let mut image = handoff_disc();
+    emit_words(&mut image, 0x34, &[0, 0x240]);
+    let ip = &mut image[0xc00..0xe40];
+    ip.fill(0);
+    let first = [0x3e, 0xa7, 0x32, 0, 1, 0x18, 0xfe];
+    let second = [0x06, 0xdc, 0x78, 0x32, 1, 1, 0x18, 0xfe];
+    let mut main = vec![0x7000, 0x7200];
+    main.extend(REQUEST_Z80_BUS);
+    main.extend(RELEASE_Z80_RESET);
+    main.extend(WAIT_FOR_Z80_BUS);
+    main.extend([0x13fc, 0, 0x00a0, 0x0100, 0x13fc, 0, 0x00a0, 0x0101]);
+    for (offset, driver, marker, dest) in [
+        (0x200usize, first.as_slice(), 0x0100, 0x1000),
+        (0x210, second.as_slice(), 0x0101, 0x1001),
+    ] {
+        ip[offset..offset + driver.len()].copy_from_slice(driver);
+        main.extend([
+            0x41f9,
+            0x00ff,
+            0x0600 + offset as u16,
+            0x43f9,
+            0x00a0,
+            0,
+            0x303c,
+            driver.len() as u16 - 1,
+            0x12d8,
+            0x51c8,
+            0xfffc,
+        ]);
+        main.extend(ASSERT_Z80_RESET);
+        main.extend(RELEASE_Z80_RESET);
+        main.extend(RELEASE_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_PROGRESS);
+        main.extend(REQUEST_Z80_BUS);
+        main.extend(WAIT_FOR_Z80_BUS);
+        read_z80_marker(&mut main, marker, dest);
+    }
+    if unknown {
+        main.extend([0x13f9, 0x00a1, 0x0003, 0x00a0, 0]);
+        main.extend(ASSERT_Z80_RESET);
+        main.extend(RELEASE_Z80_RESET);
+    }
+    main.extend(RELEASE_Z80_BUS);
+    main.push(0x60fe);
+    assert!(main.len() * 2 < 0x200);
+    emit_words(ip, 0, &main);
+    image
+}
+
+#[test]
+fn disc_ip_uploads_two_z80_programs_at_one_address_and_stops_on_an_unknown_version() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let rom = handoff_rom_with_ip_words(false, 0x120);
+    let root = tiny::scratch("e2e-segacd-ip-sound");
+    let image = root.join("sound.iso");
+    relift_cache::write_if_changed(&image, &disc_sound_programs(false)).unwrap();
+    let ram = run_probe(&root, &image, &rom);
+    assert_eq!(&ram[0x1000..0x1002], &[0xa7, 0xdc]);
+    std::fs::remove_dir_all(&root).unwrap();
+
+    let root = tiny::scratch("e2e-segacd-ip-sound-unknown");
+    let image = root.join("unknown.iso");
+    relift_cache::write_if_changed(&image, &disc_sound_programs(true)).unwrap();
+    let out = execute_probe(&root, &image, &rom);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "an unproved version ran: {err}");
+    assert!(err.contains("unlifted Z80 upload at 0x0000"), "{err}");
     std::fs::remove_dir_all(&root).unwrap();
 }
 

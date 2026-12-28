@@ -113,10 +113,10 @@ impl Map for Genesis<'_> {
         if startup { None } else { self.device_read(a) }
     }
 
-    fn startup(&self) -> Option<(u32, u32)> {
+    fn startup(&self) -> Option<(u32, Option<u32>)> {
         let sp = u32::from_be_bytes(self.rom.get(..4)?.try_into().ok()?);
         let pc = u32::from_be_bytes(self.rom.get(4..8)?.try_into().ok()?) & 0xFF_FFFF;
-        Some((pc, sp))
+        Some((pc, Some(sp)))
     }
 
     fn startup_regs(&self) -> &[usize] {
