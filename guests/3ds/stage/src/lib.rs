@@ -275,7 +275,7 @@ fn bounded_cxi(cx: &[u8]) -> Result<&[u8], BoxError> {
 fn executable(input: Input, bytes: &[u8]) -> Result<(Input, &[u8]), BoxError> {
     match input {
         Input::Cci => Ok((Input::Cxi, cci_partition(bytes)?.cxi)),
-        Input::Cia => Ok((Input::Cxi, bounded_cxi(cia::boot_content(bytes)?)?)),
+        Input::Cia => Ok((Input::Cxi, bounded_cxi(cia::parse(bytes)?.boot)?)),
         Input::X3dsx | Input::Cxi => Ok((input, bytes)),
     }
 }
@@ -307,8 +307,15 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     } else {
         None
     };
+    let cia = if input == Input::Cia {
+        Some(cia::parse(&bytes).map_err(contextual)?)
+    } else {
+        None
+    };
     let (kind, inner) = if let Some(card) = &cci {
         (Input::Cxi, card.cxi)
+    } else if let Some(archive) = &cia {
+        (Input::Cxi, bounded_cxi(archive.boot).map_err(contextual)?)
     } else {
         executable(input, &bytes).map_err(contextual)?
     };
@@ -336,6 +343,17 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
+    if let Some(meta) = cia.and_then(|archive| archive.meta) {
+        let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
+        let icon = meta.icon.as_ref().map_or_else(
+            || "no icon".to_owned(),
+            |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
+        );
+        ui.summary(&Line::new().text(format!(
+            "  CIA metadata: core version {}, {deps} dependencies, {icon}",
+            meta.core_version
+        )));
+    }
     if let Some(card) = cci {
         ui.summary(&Line::new().text(format!(
             "  CCI media ID {:016x}, media unit {} bytes",
@@ -927,6 +945,29 @@ mod tests {
         cia[ticket_title] ^= 1;
         rejects(&cia, "CIA ticket and title metadata disagree on title ID")?;
         cia[ticket_title] ^= 1;
+
+        let mut with_meta = cia.clone();
+        let meta_at = with_meta.len().next_multiple_of(0x40);
+        let icon = relift_3ds_formats::synth::smdh(&Default::default());
+        let meta_size = 0x400 + icon.len();
+        with_meta[0x14..0x18].copy_from_slice(&u32::try_from(meta_size)?.to_le_bytes());
+        with_meta.resize(meta_at + meta_size, 0);
+        with_meta[meta_at..meta_at + 8].copy_from_slice(&0x0004_0030_0000_8802u64.to_le_bytes());
+        with_meta[meta_at + 0x300..meta_at + 0x304].copy_from_slice(&2u32.to_le_bytes());
+        with_meta[meta_at + 0x400..].copy_from_slice(&icon);
+        assert_eq!(&units(input, &with_meta)?.units[0].text.bytes, &text);
+        let meta = cia::parse(&with_meta)?.meta.ok_or("missing CIA footer")?;
+        assert_eq!(meta.dependencies[0], 0x0004_0030_0000_8802);
+        assert!(meta.dependencies[1..].iter().all(|&id| id == 0));
+        assert_eq!(meta.core_version, 2);
+        assert_eq!(meta.icon, Some(relift_3ds_formats::Smdh::parse(&icon)?));
+        let mut no_icon = with_meta[..meta_at + 0x400].to_vec();
+        no_icon[0x14..0x18].copy_from_slice(&0x400u32.to_le_bytes());
+        assert_eq!(&units(input, &no_icon)?.units[0].text.bytes, &text);
+        assert!(cia::parse(&no_icon)?.meta.is_some_and(|m| m.icon.is_none()));
+        with_meta[meta_at + 0x400] ^= 1;
+        rejects(&with_meta, "invalid CIA metadata icon")?;
+
         cia[records_at + 7] = 1;
         rejects(&cia, "encrypted CIA content 0x0007")?;
         Ok(())

@@ -75,7 +75,46 @@ fn layout(
     if used == limit { selected } else { None }
 }
 
-pub(crate) fn boot_content(bytes: &[u8]) -> Result<&[u8], BoxError> {
+pub(crate) struct Meta {
+    pub dependencies: [u64; 48],
+    pub core_version: u32,
+    pub icon: Option<relift_3ds_formats::Smdh>,
+}
+
+fn optional_meta(bytes: &[u8]) -> Result<Option<Meta>, BoxError> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    let icon_data = bytes.get(0x400..).ok_or("truncated CIA metadata footer")?;
+    let mut dependencies = [0; 48];
+    for (slot, raw) in dependencies
+        .iter_mut()
+        .zip(bytes[..0x180].as_chunks::<8>().0)
+    {
+        *slot = u64::from_le_bytes(*raw);
+    }
+    let core_version = u32::from_le_bytes(field(bytes, 0x300)?);
+    let icon = match icon_data.len() {
+        0 => None,
+        relift_3ds_formats::smdh::SIZE => Some(
+            relift_3ds_formats::Smdh::parse(icon_data)
+                .map_err(|e| format!("invalid CIA metadata icon: {e}"))?,
+        ),
+        _ => return Err("invalid CIA metadata icon size".into()),
+    };
+    Ok(Some(Meta {
+        dependencies,
+        core_version,
+        icon,
+    }))
+}
+
+pub(crate) struct Archive<'a> {
+    pub boot: &'a [u8],
+    pub meta: Option<Meta>,
+}
+
+pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
     if !recognizes(bytes) || bytes[6] != 0 {
         return Err("unsupported CIA header type or version".into());
     }
@@ -92,7 +131,7 @@ pub(crate) fn boot_content(bytes: &[u8]) -> Result<&[u8], BoxError> {
     let tmd = metadata(section(bytes, &mut at, tmd_size)?)?;
     let contents = section(bytes, &mut at, content_size)
         .map_err(|_| "CIA content section exceeds file bounds")?;
-    section(bytes, &mut at, meta_size)?;
+    let footer = section(bytes, &mut at, meta_size)?;
     if field::<8>(ticket, 0x9C)? != field::<8>(tmd, 0x4C)? {
         return Err("CIA ticket and title metadata disagree on title ID".into());
     }
@@ -144,5 +183,8 @@ pub(crate) fn boot_content(bytes: &[u8]) -> Result<&[u8], BoxError> {
             );
         }
     };
-    Ok(&contents[selected])
+    Ok(Archive {
+        boot: &contents[selected],
+        meta: optional_meta(footer)?,
+    })
 }
