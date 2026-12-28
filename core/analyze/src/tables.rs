@@ -768,6 +768,20 @@ fn resolve_with(
                             };
                             tested = q;
                         }
+                        if !was_known
+                            && bounds(at)
+                                .get(&r)
+                                .is_none_or(|&v| v >= u128::from(MAX_ENTRIES))
+                            && check.iter().any(|cmp| tail::compares_index(cmp, tested))
+                        {
+                            let [cmp, edge] = check.as_slice() else {
+                                break 'chk None;
+                            };
+                            let (reg, _, high) = tail::upper(cmp, edge, enter, 0)?;
+                            break 'chk (reg == tested && high < u128::from(MAX_ENTRIES))
+                                .then_some(high as u64)
+                                .and_then(|n| n.checked_add(1));
+                        }
                         let check_base = seeded(&known(check[0].pc));
                         let mut bound = None;
                         for idx in 0..=MAX_ENTRIES {

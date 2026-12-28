@@ -46,30 +46,40 @@ fn comparison(k: &Known<'_>, branch: &Block) -> Option<Arc<Block>> {
     Some(cmp.clone())
 }
 
-/// Borrow from zero-extended x minus a constant, with an optional
-/// equality flag allowing the equal case on the same edge.
-fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u32, u128)> {
-    for i in &cmp.insts {
-        let Op::Set(f, v) = i.op else { continue };
+fn borrows(cmp: &Block) -> impl Iterator<Item = (Reg, Reg, u32, u128)> + '_ {
+    cmp.insts.iter().filter_map(|i| {
+        let Op::Set(f, v) = i.op else { return None };
         let Op::Extract(d, n) = cmp.insts[v.index()].op else {
-            continue;
+            return None;
         };
         let Op::Bin(BinOp::Sub, x, y) = cmp.insts[d.index()].op else {
-            continue;
+            return None;
         };
         let Op::Concat(z, a) = cmp.insts[x.index()].op else {
-            continue;
+            return None;
         };
-        let Some((r, w)) = low_of(cmp, a) else {
-            continue;
-        };
-        let Some(c) = const_of(cmp, y) else { continue };
-        if w < bits
-            || u32::from(n) != w
+        let (r, w) = low_of(cmp, a)?;
+        let c = const_of(cmp, y)?;
+        if u32::from(n) != w
             || cmp.width_of(a)?.bits() != w
             || const_of(cmp, z) != Some(0)
             || c >= 1u128 << w
         {
+            return None;
+        }
+        Some((f, r, w, c))
+    })
+}
+
+pub(super) fn compares_index(cmp: &Block, index: Reg) -> bool {
+    borrows(cmp).any(|(_, r, _, _)| r == index)
+}
+
+/// Borrow from zero-extended x minus a constant, with an optional
+/// equality flag allowing the equal case on the same edge.
+pub(super) fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u32, u128)> {
+    for (f, r, w, c) in borrows(cmp) {
+        if w < bits {
             continue;
         }
         if flag_target(branch, f, None) == Some(to) {

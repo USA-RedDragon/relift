@@ -47,25 +47,30 @@ fn only_a_reachable_source_can_force_call_and_address_roots() {
             let address = f
                 .get(&(e + 120))
                 .is_some_and(|o| o.kind == EntryKind::AddressTaken);
-            println!(
-                "proven={proven} inputs={inputs} slots={slots} call={call} address={address} functions={}",
-                f.len()
-            );
+            assert_eq!(f.len(), if inputs == 0 { 1 } else { 3 });
             assert_eq!(slots, if proven { 4 } else { 256 });
             assert_eq!(call, inputs != 0);
             assert_eq!(address, inputs != 0);
         }
     }
 }
-fn guard(op: u8, taken: bool, replace: bool, bypass: bool) -> (usize, usize) {
-    let mut code = vec![0x0f, 0xb6, 0x17];
+fn guard(width: u8, op: u8, taken: bool, replace: bool, bypass: bool) -> (usize, usize) {
+    let mut code = match width {
+        8 => vec![0x0f, 0xb6, 0x17],
+        16 => vec![0x0f, 0xb7, 0x17],
+        _ => vec![],
+    };
     if bypass && taken {
         code.extend([0x83, 0xf8, 1, 0x72, 22]);
     } else if bypass {
         code.extend([0x85, 0xc0, 0x74, 25]);
     }
     code.resize(if replace { 24 } else { 27 }, 0x90);
-    code.extend([0x80, 0xfa, 4]);
+    match width {
+        8 => code.extend([0x80, 0xfa, 4]),
+        16 => code.extend([0x66, 0x83, 0xfa, 4]),
+        _ => code.extend([0x48, 0x83, 0xfa, 4]),
+    };
     if replace {
         code.extend([0x0f, 0xb6, 0x16]);
     }
@@ -117,7 +122,15 @@ fn only_unsigned_upper_edges_on_the_unchanged_byte_narrow_the_table() {
         (0x75, true, false, false, 256),
         (0x74, false, false, false, 256),
     ];
-    let actual = rows.map(|(op, taken, replace, bypass, _)| guard(op, taken, replace, bypass));
-    println!("guards={actual:?}");
+    let actual = rows.map(|(op, taken, replace, bypass, _)| guard(8, op, taken, replace, bypass));
+    assert!(actual.iter().all(|r| r.1 == 1));
     assert_eq!(actual.map(|(slots, _)| slots), rows.map(|r| r.4));
+}
+#[test]
+fn signed_or_punctured_wide_domains_do_not_prove_a_table_prefix() {
+    for width in [16, 64] {
+        let actual =
+            [0x77, 0x73, 0x7f, 0x7d, 0x74].map(|op| guard(width, op, false, false, false).0);
+        assert_eq!(actual, [5, 4, 0, 0, 0], "{width}");
+    }
 }
