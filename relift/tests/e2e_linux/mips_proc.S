@@ -37,6 +37,10 @@
 .equ SYS_umask, 5093
 .equ SYS_getrandom, 5313
 .equ SYS_getrlimit, 5095
+.equ SYS_sched_setaffinity, 5195
+.equ SYS_sched_setattr, 5309
+.equ SYS_setpriority, 5138
+.equ SYS_setrlimit, 5155
 .equ SYS_prlimit64, 5297
 .equ SYS_sysinfo, 5097
 .equ SYS_times, 5098
@@ -83,6 +87,10 @@
 .equ SYS_umask, 6093
 .equ SYS_getrandom, 6317
 .equ SYS_getrlimit, 6095
+.equ SYS_sched_setaffinity, 6195
+.equ SYS_sched_setattr, 6313
+.equ SYS_setpriority, 6138
+.equ SYS_setrlimit, 6155
 .equ SYS_prlimit64, 6302
 .equ SYS_sysinfo, 6097
 .equ SYS_times, 6098
@@ -132,6 +140,10 @@
 .equ SYS_umask, 4060
 .equ SYS_getrandom, 4353
 .equ SYS_getrlimit, 4076
+.equ SYS_sched_setaffinity, 4239
+.equ SYS_sched_setattr, 4349
+.equ SYS_setpriority, 4097
+.equ SYS_setrlimit, 4075
 .equ SYS_prlimit64, 4338
 .equ SYS_sysinfo, 4116
 .equ SYS_times, 4043
@@ -257,6 +269,11 @@ _start:
     call SYS_sched_getaffinity
     blez $2, fail
     nop
+    move $4, $zero
+    move $5, $2
+    ADD $6, $sp, 768
+    call SYS_sched_setaffinity
+    check $2, 0
     ADD $4, $sp, 536
     ADD $5, $sp, 540
     move $6, $zero
@@ -277,6 +294,16 @@ _start:
     lw $8, 564($sp)
     bne $8, $17, fail
     nop
+    move $4, $zero
+    ADD $5, $sp, 560
+    move $6, $zero
+    call SYS_sched_setattr
+    check $2, 0
+    move $4, $zero
+    move $5, $zero
+    lw $6, 576($sp)
+    call SYS_setpriority
+    check $2, 0
     .macro interval nr, len
     move $4, $zero
     ADD $5, $sp, 640
@@ -311,6 +338,10 @@ _start:
     addiu $4, $zero, 5
     ADD $5, $sp, 128
     call SYS_getrlimit
+    addiu $4, $zero, 5
+    ADD $5, $sp, 128
+    call SYS_setrlimit
+    check $2, 0
     addiu $4, $zero, 0
     addiu $5, $zero, 5
     addiu $6, $zero, 0

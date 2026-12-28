@@ -433,6 +433,8 @@ static int64_t sys_sched_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     if (lx_guest_big)
         for (int i = 2; i < 12; i += 2) {
+            if (i == 4)
+                continue;
             uint32_t t = w[i];
             w[i] = w[i + 1];
             w[i + 1] = t;
