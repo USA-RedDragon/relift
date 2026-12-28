@@ -124,12 +124,45 @@ static int ranges(void)
     return three(unmap, a, 5 * page, 0) ? 126 : 0;
 }
 
+static int advice_ranges(void)
+{
+#if defined(__powerpc__)
+    enum { advise = 205 };
+#elif defined(__riscv)
+    enum { advise = 233 };
+#elif defined(__x86_64__)
+    enum { advise = 28 };
+#endif
+    enum { page = 4096, rw = 3, anon = 0x20, priv = 2, dontneed = 4 };
+    long a = call(map, 0, 2 * page, rw, anon | priv, -1, 0);
+    if ((unsigned long)a >= (unsigned long)-4095)
+        return 135;
+    volatile unsigned char *p = (volatile unsigned char *)a;
+    p[0] = 55;
+    p[page] = 91;
+    long r = three(advise, a, -1L, dontneed);
+    if (p[0] != 55 || p[page] != 91)
+        return 136;
+    if (r != -22)
+        return 137;
+    r = three(advise, a, -page, dontneed);
+    if (p[0] != 55 || p[page] != 91)
+        return 138;
+    if (r != -22)
+        return 139;
+    if (three(advise, a, 1, dontneed) || p[0] || p[page] != 91)
+        return 140;
+    return three(unmap, a, 2 * page, 0) ? 141 : 0;
+}
+
 #if defined(__x86_64__)
 __attribute__((force_align_arg_pointer))
 #endif
 __attribute__((noreturn)) void _start(void)
 {
     int r = ranges();
+    if (!r)
+        r = advice_ranges();
     three(quit, r ? r : descriptor(), 0, 0);
     __builtin_unreachable();
 }

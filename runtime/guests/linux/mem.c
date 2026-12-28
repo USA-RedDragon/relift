@@ -558,15 +558,16 @@ int64_t lx_sys_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if ((addr & (L_PAGE - 1)) != 0)
         return -L_EINVAL;
     uint64_t size = lx_page_up(len);
-    if (len && !size)
-        return -L_EINVAL;
-    if (addr + size < addr)
+    if (lx_arch_word == 4)
+        size = (uint32_t)size;
+    uint64_t end = addr + size;
+    if ((len && !size) || end < addr || (lx_arch_word == 4 && end > UINT32_MAX))
         return -L_EINVAL;
     if (advice == 100 || advice == 101)
         return -L_EPERM;
     if (size == 0)
         return 0;
-    uint64_t end = addr + size, at = addr;
+    uint64_t at = addr;
     int64_t unmapped = 0;
     while (at < end) {
         if (!in_space(at, 1))
