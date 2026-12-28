@@ -15,6 +15,60 @@ fn wave_with_memory() -> Wave {
 }
 
 #[test]
+fn ps5_global_x2_atomic_exchange_writes_both_words_and_preserves_old_pair() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{ABI_BINDING, ABI_FAULT, Lower, MEMORY_BINDING, Options},
+    };
+    use relift_gpu_spvi::{Memory, group::run_workgroup};
+
+    let o = Options::compute_wave(4, [1, 1, 1], 0, 0);
+    let old = 0xabcdef01_23456789u64;
+    let operand = 0x81234567_fedcba98u64;
+    let sentinel = 0x13579bdf_2468ace0u64;
+    for glc in [0, 1] {
+        let mut ins = global(80, 6, 0, 4, 0, 0);
+        ins[0] |= glc << 16;
+        let words = prog(&[
+            vop1(1, 4, 2),
+            vop1(1, 5, 3),
+            vec![vop1(1, 6, 255)[0], sentinel as u32],
+            vec![vop1(1, 7, 255)[0], (sentinel >> 32) as u32],
+            ins,
+            global(28, 0, 0, 6, 0, 8),
+            global(28, 0, 0, 7, 0, 12),
+        ]);
+        let p = Isa::Ps5.decode_all(&words).unwrap();
+        let shader = Isa::Ps5.lower(&p, &o).expect("64-bit global exchange");
+        spirv_val(&shader);
+        let mut e = env();
+        e.uniforms.insert((0, ABI_BINDING), 0x10000);
+        e.uniforms.insert((0, MEMORY_BINDING), 0x100000);
+        let mut mem = Memory {
+            regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![0; 16])],
+        };
+        mem.write(0x10008, 8, operand);
+        mem.write(0x100000, 8, old);
+        let mut done = run_workgroup(
+            &shader,
+            &e,
+            &Memory { regions: vec![] },
+            mem,
+            [1, 1, 1],
+            1,
+            1_000_000,
+        )
+        .unwrap();
+        assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+        assert_eq!(done.mem.read(0x100000, 8), operand);
+        assert_eq!(
+            done.mem.read(0x100008, 8),
+            if glc == 1 { old } else { sentinel }
+        );
+    }
+}
+
+#[test]
 fn ps5_global_integer_atomics() {
     use relift_gpu_amdgpu::lower::Lower;
     use relift_gpu_amdgpu::{Decode, Isa};
