@@ -1530,13 +1530,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
         uint64_t texture = rl_ld32(mem, DATA + 0x50);
+        uint32_t first = rl_ld32(mem, DATA + 0x58) ? 0x5000 : 0x1000;
         for (unsigned y = 0; y < 8; y++)
             for (unsigned x = 0; x < 8; x++)
                 rl_st32(mem, DATA + 0x2000 + y * 256 + x * 4, 0xFF880000u | (y << 13) | (x << 5));
         for (unsigned pass = 0; pass < 2; pass++) {
             if (pass) {
-                rl_st32(mem, texture, (DATA + 0x1000) >> 8);
-                rl_st32(mem, rl_ld32(mem, DATA + 0x54), (DATA + 0x3000) >> 8);
+                rl_st32(mem, texture, (DATA + first) >> 8);
+                uint32_t base = first == 0x5000 ? 0x2000 : 0x3000;
+                rl_st32(mem, rl_ld32(mem, DATA + 0x54), (DATA + base) >> 8);
             }
             rl_st32(mem, FENCE, 0);
             c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
@@ -1551,7 +1553,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         v -= v != 0;
                     }
                     uint32_t expected = 0xFF880000u | (v << 13) | (u << 5);
-                    uint64_t at = DATA + (pass ? 0x3000 : 0x1000) + y * 256 + x * 4;
+                    uint64_t at = DATA + (pass ? 0x3000 : first) + y * 256 + x * 4;
+                    if (first == 0x5000 && (rl_ld32(mem, DATA + 0x4000 + y * 256 + x * 4) ||
+                                            rl_ld32(mem, DATA + 0x6000 + y * 256 + x * 4)))
+                        done = false;
                     if (rl_ld32(mem, at) != (x < 16 ? expected : 0))
                         done = false;
                 }
@@ -5977,7 +5982,17 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(view + sizeof slice, commands + prefix, 44);
     image[0x58] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    /** @brief PrimCode exports instance zero as the relative layer. Read slice
+     * one after the fence, update its source, redraw and sample that slice
+     * from another submission. Both adjacent slices must stay untouched. */
     slice[5] = 1 | (2 << 13);
+    memcpy(view, slice, sizeof slice);
+    target_address = DATA + (uint32_t)(view - image) + 8;
+    memcpy(image + 0x50, &texture, 4);
+    memcpy(image + 0x54, &target_address, 4);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    memset(image + 0x50, 0, 8);
+    slice[5] = 2 | (1 << 13);
     memcpy(view, slice, sizeof slice);
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VIEW slice"));
     slice[5] = 3 | (3 << 13);
