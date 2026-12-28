@@ -1002,6 +1002,85 @@ TEST(dsp_source_wrap_cannot_select_the_mixer)
     refused_layout(upload_24, sizeof upload_24, "DSP1 segment source bounds");
 }
 
+TEST(dsp_normal_build_runs_initialized_bidirectional_pipe)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_29, sizeof upload_29);
+    CHECK(h);
+    CHECK_EQ(call(c, h, (uint32_t[]){0xf0080, 2, 0}), 4u);
+    ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
+    ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x800);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x1000c0, 2, 0, 4}), 4u);
+    CHECK_EQ(ctr_read32(BUF + 0x800), 0xabcd1234);
+    CHECK_EQ(call(c, h, (uint32_t[]){0xf0080, 2, 0}), 0u);
+    ctr_write32(BUF, 0x1234abcd);
+    call(c, h, (uint32_t[]){0xd0082, 2, 4, 0x10402, BUF});
+    CHECK_EQ(ctr_read32(0x1ff400c8), 0x1234abcd);
+    call(c, h, (uint32_t[]){0x70040, 0x4000});
+    CHECK_EQ(writes, 1u);
+    for (unsigned i = 0; i < 320; ++i)
+        CHECK_EQ(captured[i], i < 160 ? 18 : -12);
+    call(c, h, (uint32_t[]){0x120000});
+    rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_lifted_and_mixer_pipe_table_replies_match)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    ctr_p.uploads = rl_3ds_uploads;
+    const rl_3ds_dsp *image = ctr_dsp_identify(upload_30, sizeof upload_30);
+    CHECK(image && image->image);
+    uint8_t logged = 0;
+    rl_3ds_dsp mixer[] = {*image, {0}};
+    mixer[0].image = NULL;
+    mixer[0].reported = &logged;
+    uint32_t h = service(c, "dsp::DSP"), reply[2][16];
+    uint8_t expected[32];
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        ctr_p.uploads = pass ? rl_3ds_uploads : mixer;
+        CHECK(ctr_write(BUF, upload_30, sizeof upload_30));
+        uint32_t n = sizeof upload_30;
+        CHECK_EQ(call(c, h, (uint32_t[]){0x1100c2, n, 255, 255, (n << 4) | 10, BUF}), 1);
+        c->r[1] = CTR_RESET_STICKY;
+        CHECK_EQ(svc(c, 0x17), RL_OK);
+        uint32_t irq = c->r[1];
+        call(c, h, (uint32_t[]){0x150082, 2, 2, 0, irq});
+        ctr_write32(BUF + 0x600, 0);
+        call(c, h, (uint32_t[]){0xd0082, 2, 4, 0x10402, BUF + 0x600});
+        call(c, h, (uint32_t[]){0x70040, 0x4000});
+        irq_wait(c, irq);
+        CHECK_EQ(call(c, h, (uint32_t[]){0xf0080, 2, 0}), 32);
+        for (unsigned i = 0; i < 2; ++i) {
+            uint32_t out[16], len = i ? 30 : 2;
+            ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
+            ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x700 + 2 * i);
+            CHECK_EQ(request(c, h, (uint32_t[]){0x1000c0, 2, 0, len}, 4, out), RL_OK);
+            CHECK_EQ(out[2], len);
+            if (!pass)
+                memcpy(reply[i], out, 5 * sizeof *out);
+            else
+                CHECK_EQ(memcmp(reply[i], out, 5 * sizeof *out), 0);
+        }
+        uint8_t bytes[32];
+        CHECK(ctr_read(BUF + 0x700, bytes, sizeof bytes));
+        if (!pass)
+            memcpy(expected, bytes, sizeof bytes);
+        else
+            CHECK_EQ(memcmp(expected, bytes, sizeof bytes), 0);
+        call(c, h, (uint32_t[]){0x70040, 0x4000});
+        call(c, h, (uint32_t[]){0x120000});
+        CHECK_EQ(ctr_handle_close(irq), CTR_OK);
+    }
+    CHECK_EQ(writes, 2);
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_normal_build_runs_code_only_repeated_writes)
 {
     if (!T_FIXTURE(boot()))

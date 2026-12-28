@@ -266,6 +266,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("events.cdc", fixture::autonomous(&fixture::event_stream())),
         ("echo.cdc", component(&echo, &[1, 0, 0x90])),
         ("slots.cdc", component(&slots, &[1, 11, 12, 13])),
+        ("initialized.cdc", fixture::initialized_pipe(false)),
+        ("table.cdc", fixture::initialized_pipe(true)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

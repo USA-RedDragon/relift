@@ -118,3 +118,44 @@ pub fn standard(flags: u8) -> Vec<u8> {
     }
     file
 }
+
+pub fn initialized_pipe(table: bool) -> Vec<u8> {
+    let mut code = stream();
+    code.splice(5..12, []);
+    if table {
+        let frame = code[8..code.len() - 1].to_vec();
+        code.splice(8..8, [0x6dca]);
+        code.pop();
+        code.extend([0x6dca, 0x6dca]);
+        code.extend(frame);
+        code.push(0x57f0);
+    } else {
+        code.splice(8..8, [0x6dca, 0x6dca]);
+    }
+    let mut file = autonomous(&code);
+    let mut data = [0_u16; 0x68 - 0x34];
+    data[..10].copy_from_slice(&[0x60, 8, 0, 4, 4, 0x64, 8, 0, 0, 5]);
+    data[0x60 - 0x34] = 0x1234;
+    data[0x61 - 0x34] = 0xabcd;
+    let mut data = data.to_vec();
+    if table {
+        data.resize(0x78 - 0x34, 0);
+        data[..10].copy_from_slice(&[0x60, 40, 0, 32, 4, 0x74, 8, 0, 0, 5]);
+        data[0x60 - 0x34..0x70 - 0x34].copy_from_slice(&[
+            15, 0x8000, 0x8020, 0x8920, 0x89c0, 0x8b40, 0x8bc0, 0x9400, 0x9600, 0xa000, 0xa400,
+            0xa800, 0xac00, 0xb000, 0xb400, 0xb800,
+        ]);
+    }
+    let off = u32::try_from(file.len()).unwrap();
+    file.extend(data.into_iter().flat_map(u16::to_le_bytes));
+    let size = u32::try_from(file.len()).unwrap();
+    file[0x104..0x108].copy_from_slice(&size.to_le_bytes());
+    file[0x10e] = 2;
+    file[0x150..0x154].copy_from_slice(&off.to_le_bytes());
+    file[0x154] = 0x34;
+    file[0x158..0x15c].copy_from_slice(&(size - off).to_le_bytes());
+    file[0x15f] = 2;
+    let digest = Sha256::digest(&file[off as usize..]);
+    file[0x160..0x180].copy_from_slice(&digest);
+    file
+}

@@ -199,6 +199,11 @@ static const char *start_component(const uint8_t *p, uint32_t n)
     }
     cpu = (rl_teak_cpu){ .program = program, .program_words = 0x20000,
                          .data = data, .data_words = 0x20000, .dma = { .bus = fcram } };
+    if (selected->reported && !*selected->reported) {
+        rl_log(RL_LOG_INFO, "3ds", "DSP1 upload %zu uses lifted Teak: %s",
+               (size_t)(selected - ctr_p.uploads), flags ? "emitted pipe program" : "emitted direct program");
+        *selected->reported = 1;
+    }
     image = selected->image;
     const char *error = flags ? startup() : advance();
     if (!error)

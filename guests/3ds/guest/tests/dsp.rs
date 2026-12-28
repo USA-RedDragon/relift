@@ -363,3 +363,20 @@ fn distinct_uploads_in_program_and_romfs_are_lifted_once() {
         }
     }
 }
+
+#[test]
+fn initialized_rings_must_fit_and_stay_separate() {
+    for table in [true, false] {
+        let file = fixture::initialized_pipe(table);
+        assert!(accepted(file.clone()));
+        let off = u32::from_le_bytes(file[0x150..0x154].try_into().unwrap()) as usize;
+        for (index, value) in [(0, 0x34), (2, 0), (8, 5), (10, 0x60), (12, 10), (18, 4)] {
+            let mut bad = file.clone();
+            bad[off + index] = value;
+            use sha2::{Digest, Sha256};
+            let hash = Sha256::digest(&bad[off..]);
+            bad[0x160..0x180].copy_from_slice(&hash);
+            assert!(!accepted(bad));
+        }
+    }
+}

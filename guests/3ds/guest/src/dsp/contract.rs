@@ -1,4 +1,4 @@
-//! Proof for code-only DSP1 streams, not a decoder or an execution path.
+//! Proof for bounded DSP1 streams, not a decoder or an execution path.
 //! The accepted forms include direct calls, returns and fixed software interrupts from
 //! cpus/teak/gen/teak.sail. Reject any other effect before emission.
 
@@ -15,6 +15,8 @@ struct Stream {
     literal: Option<u8>,
     replies: usize,
     descriptor: [u8; 5],
+    initialized: bool,
+    consumed: bool,
     slot: Option<u8>,
     enabled: bool,
     vector: Option<u16>,
@@ -40,7 +42,9 @@ impl Stream {
                 {
                     self.replies += 1
                 }
-                0x34..=0x38 if value < 128 => self.descriptor[usize::from(addr - 0x34)] = value,
+                0x34..=0x38 if value < 128 && !self.initialized => {
+                    self.descriptor[usize::from(addr - 0x34)] = value;
+                }
                 0x80c8 if self.replies == 3 && value == 0x20 => {
                     let [base, capacity, read, write, slot] = self.descriptor;
                     if base < 0x60 || read > write || write >= capacity || slot != 4 {
@@ -178,6 +182,16 @@ impl Stream {
                 0x7d if matches!(arg, 0x24 | 0x34) && self.page == Some(0x80) => {
                     self.events(arg, &mut words)?;
                 }
+                0x6d if arg == 0xca
+                    && self.initialized
+                    && self.page == Some(0x80)
+                    && self.replies == 4
+                    && self.samples == 0
+                    && self.slot.is_none() =>
+                {
+                    self.literal = None;
+                    self.consumed = true;
+                }
                 0x7d => self.store(arg, 1)?,
                 0x0c if words.next() == Some(0x7dc6) => self.store(0xc6, usize::from(arg) + 1)?,
                 0x0c | 0x0d | 0x5c | 0x5d => return Err("DSP1 unproved repeat body or count"),
@@ -233,6 +247,9 @@ impl Stream {
         if !graph.entries.is_subset(&graph.visited) {
             return Err("DSP1 unreachable call region");
         }
+        if self.initialized && !self.consumed {
+            return Err(MIXER);
+        }
         if self.frames == 0 || self.slot.is_some() || self.samples != 0 {
             return Err("DSP1 missing frame boundary");
         }
@@ -248,13 +265,18 @@ struct Graph<'a> {
 }
 
 pub(super) fn verify(c: &Component<'_>) -> Check {
-    if c.segments().iter().any(|s| s.address() >= 0x1ff4_0000) {
-        return Err(MIXER);
-    }
     let mut segments: Vec<_> = c.segments().iter().collect();
     segments.sort_unstable_by_key(|s| s.address());
     let mut code = Vec::new();
+    let mut stream = Stream::default();
     for seg in segments {
+        if seg.address() >= 0x1ff4_0000 {
+            if stream.initialized || seg.address() != 0x1ff4_0068 || c.bytes()[0x10f] != 1 {
+                return Err(MIXER);
+            }
+            stream = initialized(seg.bytes())?;
+            continue;
+        }
         if (seg.address() - 0x1ff0_0000) as usize != code.len() * 2 {
             return Err("DSP1 noncontiguous program");
         }
@@ -284,5 +306,34 @@ pub(super) fn verify(c: &Component<'_>) -> Check {
             return Err("DSP1 special segment overlaps reserved or unmapped data");
         }
     }
-    Stream::default().check(&code)
+    stream.check(&code)
+}
+
+fn initialized(data: &[u8]) -> Result<Stream, &'static str> {
+    let mut words = data
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes);
+    let mut rings = [[0; 5]; 2];
+    let mut end = 0x60;
+    for (id, ring) in [4, 5].into_iter().zip(&mut rings) {
+        for word in ring.iter_mut() {
+            *word = u8::try_from(words.next().ok_or(MIXER)?).map_err(|_| MIXER)?;
+        }
+        let [base, capacity, read, write, slot] = *ring;
+        if slot != id || usize::from(base) < end || read > write || write >= capacity {
+            return Err(MIXER);
+        }
+        end = usize::from(base) + usize::from(capacity).div_ceil(2);
+    }
+    if end > 0xc0 || data.len() != (end - 0x34) * 2 {
+        return Err(MIXER);
+    }
+    Ok(Stream {
+        initialized: true,
+        descriptor: rings[0],
+        ..Stream::default()
+    })
 }
