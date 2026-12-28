@@ -1498,10 +1498,35 @@ fn lifted_programs_exit_through_the_kernel() {
             (vec!["import", input.to_str().unwrap()], 0),
             (vec!["build"], 0),
             (vec!["run"], i32::from(status)),
+            (
+                vec!["run", "--", "--relift-set", "picture.aa=off"],
+                i32::from(status),
+            ),
+            (
+                vec!["run", "--", "--relift-set", "picture.aa=invalid"],
+                i32::from(status),
+            ),
+            (
+                vec!["run", "--", "--relift-set", "missing.orbis=1"],
+                i32::from(status),
+            ),
         ] {
             let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
             cmd.extend(args);
-            let out = tiny::relift(&project, &cmd);
+            let out =
+                tiny::relift_env(&project, &cmd, &[("XDG_DATA_HOME", root.to_str().unwrap())]);
+            let log = String::from_utf8_lossy(&out.stderr);
+            if cmd.contains(&"run") {
+                eprintln!("PS5={ps5} {cmd:?}: {log}");
+                assert_eq!(
+                    log.contains("unknown setting; ignored"),
+                    cmd.contains(&"missing.orbis=1")
+                );
+                assert_eq!(
+                    log.contains("picture.aa:") && log.contains("; ignored"),
+                    cmd.contains(&"picture.aa=invalid")
+                );
+            }
             assert_eq!(
                 out.status.code(),
                 Some(want),

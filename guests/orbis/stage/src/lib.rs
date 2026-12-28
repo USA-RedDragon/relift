@@ -666,10 +666,12 @@ extern int relift_info_main(void);
         0
     };
     c.push_str(
-        r#"int main(int argc, char **argv)
+        r#"#include <relift/settings.h>
+int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--relift-info") == 0)
         return rl_finish_main(relift_info_main());
+    rl_settings_args(argc, argv);
 "#,
     );
     c.push_str(select);
