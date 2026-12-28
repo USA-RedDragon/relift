@@ -457,8 +457,8 @@ runtime/guests/orbis/sce_fs.c	coverage	ps5/syscalls	3 188 272 475
 runtime/guests/orbis/kernel.c	coverage	ps5/syscalls	1 73 75 240 331 340 343 416 477
 runtime/guests/orbis/sce_memory.c	coverage	orbis/syscalls	74 547 572
 runtime/guests/orbis/sce_memory.c	coverage	ps5/syscalls	74 547 572
-runtime/guests/orbis/proc.c	coverage	orbis/syscalls	20 24 25 39 43 47 60 79 81 117 194 195 207 253 328 330 332 333 334 360 361
-runtime/guests/orbis/proc.c	coverage	ps5/syscalls	20 24 25 39 43 47 60 79 81 117 194 195 207 253 328 330 332 333 334 360 361
+runtime/guests/orbis/proc.c	coverage	orbis/syscalls	20 24 25 39 43 47 60 79 81 117 194 195 202 207 253 328 330 332 333 334 360 361
+runtime/guests/orbis/proc.c	coverage	ps5/syscalls	20 24 25 39 43 47 60 79 81 117 194 195 202 207 253 328 330 332 333 334 360 361
 runtime/guests/orbis/readiness.c	coverage	orbis/syscalls	93 252 522
 runtime/guests/orbis/readiness.c	coverage	ps5/syscalls	93 522 690
 runtime/guests/orbis/audio_out.c	coverage	ps5/libraries	libSceAudioOut

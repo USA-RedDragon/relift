@@ -1018,7 +1018,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         memmove(k.a, k.a + 1, sizeof k.a - sizeof k.a[0]);
         k.a[5] = 0;
         /** FreeBSD amd64 takes a sixth indirect argument after the veneer return address. */
-        if (target == 477 || target == 522) {
+        if (target == 202 || target == 477 || target == 522) {
             uint64_t sp = c->r[RL_X64_RSP];
             const size_t word = sizeof k.a[5];
             if (sp > UINT64_MAX - word || !rl_orbis_guest_accessible(sp + word, word, RL_VM_R) ||
@@ -1036,7 +1036,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         result = -RL_ORBIS_ENOSYS;
         break;
     case 20: case 24: case 25: case 39: case 43: case 47: case 60: case 79: case 81: case 117:
-    case 194: case 195: case 207: case 253: case 328: case 330: case 331: case 332: case 333: case 334: case 360: case 361: {
+    case 194: case 195: case 202: case 207: case 253: case 328: case 330: case 331: case 332: case 333: case 334: case 360: case 361: {
         const char *stop = rl_orbis_proc_syscall(&k, target, &result);
         if (stop)
             return rl_guest_fatal(c, "orbis-syscall", "%s", stop);

@@ -8783,6 +8783,32 @@ static void raw_readiness_call(uint32_t nr, uint64_t a, uint64_t b, uint64_t c, 
     CHECK_EQ(g_c->r[RL_X64_RAX], value);
 }
 
+static void raw_sysctl_pagesize(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t name = scratch(), size = name + 8, out = name + 16;
+    const uint32_t mib[] = { 6, 7 };
+    CHECK(rl_orbis_write(name, mib, sizeof mib));
+    rl_st64(rl_orbis_mem(), size, 0);
+    raw_readiness_call(202, name, 2, 0, size, 0, 0, 0, false);
+    CHECK_EQ(rl_orbis_ld64(size), 4);
+    rl_st64(rl_orbis_mem(), out, UINT64_MAX);
+    raw_readiness_call(202, name, 2, out, size, 0, 0, 0, false);
+    CHECK_EQ(rl_orbis_ld64(out), UINT64_C(0xffffffff00004000));
+    rl_st64(rl_orbis_mem(), size, 2);
+    rl_st64(rl_orbis_mem(), out, UINT64_MAX);
+    raw_readiness_call(202, name, 2, out, size, 0, 0, RL_ORBIS_ENOMEM, true);
+    CHECK_EQ(rl_orbis_ld64(size), 2);
+    CHECK_EQ(rl_orbis_ld64(out), UINT64_C(0xffffffffffff4000));
+    raw_readiness_call(202, name, 1, out, size, 0, 0, RL_ORBIS_EINVAL, true);
+    raw_readiness_call(202, name, 2, CODE, size, 0, 0, RL_ORBIS_EFAULT, true);
+    raw_readiness_call(202, name, 2, out, size, name, 4, RL_ORBIS_EPERM, true);
+}
+
+TEST(orbis_ps4_raw_sysctl_page_size) { raw_sysctl_pagesize(false); }
+TEST(orbis_ps5_raw_sysctl_page_size) { raw_sysctl_pagesize(true); }
+
 static void raw_timed_wait_pending_signal(bool ps5, uint32_t nr)
 {
     g_c = boot_profile(NULL, ps5);

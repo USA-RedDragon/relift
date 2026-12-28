@@ -3,6 +3,7 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 syscalls	partial	20 24 25 39 43 47 79 81 360 361	Call and argument handling follow FreeBSD. Returned IDs are relift's own virtual values and are not measured on console.
+syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
 syscalls	partial	97	Unbound blocking IPv4 UDP sockets with protocol zero or explicit UDP; ordinary close releases them. Other families, types, flags and protocols stop; socket I/O and readiness are not wired. See ../ps5/socket-syscall-notes.md.
 syscalls	partial	32 104	BSD IPv4 address output and exact localhost bind work for the modeled UDP descriptors; other families and non-loopback bind stop. See ../ps5/socket-syscall-notes.md.

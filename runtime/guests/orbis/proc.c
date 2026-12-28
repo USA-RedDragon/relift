@@ -97,6 +97,36 @@ static int64_t sched_query(uint32_t nr, int32_t pid, uint64_t addr)
     return copy_out(addr, &sched.priority, sizeof sched.priority);
 }
 
+/** @brief FreeBSD eec2228f kern_sysctl.c sys___sysctl and sysctl_old_user;
+ * kern_mib.c exposes CTL_HW.HW_PAGESIZE as a read-only int.
+ */
+static const char *sysctl_query(const rl_orbis_call *k, int64_t *result)
+{
+    uint32_t name[24], count = (uint32_t)k->a[1];
+    uint64_t old = k->a[2], lenp = k->a[3], capacity = 0;
+    const uint32_t page = RL_ORBIS_PAGE;
+    if (count < 2 || count > 24) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    *result = -RL_ORBIS_EFAULT;
+    if (!copy_in(k->a[0], name, count * sizeof *name) || (lenp && !copy_in(lenp, &capacity, sizeof capacity)) ||
+        (old && capacity && !rl_orbis_guest_accessible(old, capacity, RL_VM_W)) ||
+        (k->a[4] && k->a[5] && !rl_orbis_guest_accessible(k->a[4], k->a[5], RL_VM_R)))
+        return NULL;
+    if (count != 2 || name[0] != 6 || name[1] != 7)
+        return "__sysctl: unsupported MIB";
+    if (k->a[4]) {
+        *result = -RL_ORBIS_EPERM;
+        return NULL;
+    }
+    uint64_t used = old && capacity < sizeof page ? capacity : sizeof page;
+    if ((old && used && copy_out(old, &page, used)) || (lenp && copy_out(lenp, &used, sizeof used)))
+        return NULL;
+    *result = used < sizeof page ? -RL_ORBIS_ENOMEM : 0;
+    return NULL;
+}
+
 const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result)
 {
     const uint32_t a = (uint32_t)k->a[0];
@@ -107,6 +137,7 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     default: break;
     }
     switch (nr) {
+    case 202: return sysctl_query(k, result);
     case 207:
         if (a != 0 && a != PROC_PID) {
             *result = -RL_ORBIS_ESRCH;

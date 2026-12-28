@@ -11,6 +11,7 @@ isa	partial	vop1:0x27	DPP16, DPP8, literal forms lack full lowering and exact cr
 isa	partial	vop1:0x42 vop1:0x43 vop1:0x44	DPP16, DPP8, SDWA forms lack full lowering and exact cross-lane graphics results.
 isa	partial	vop2:0x03 vop2:0x0f vop2:0x10 vop2:0x13 vop2:0x25	DPP8 forms lack full lowering and exact cross-lane graphics results.
 syscalls	partial	20 24 25 39 43 47 79 81 360 361	Call and argument handling follow FreeBSD. Returned IDs are relift's own virtual values and are not measured on console.
+syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
 syscalls	partial	97	Unbound blocking IPv4 UDP sockets with protocol zero or explicit UDP; ordinary close releases them. Other families, types, flags and protocols stop; socket I/O and readiness are not wired. See socket-syscall-notes.md.
 syscalls	partial	32 104	BSD IPv4 address output and exact localhost bind work for the modeled UDP descriptors; other families and non-loopback bind stop. See socket-syscall-notes.md.
