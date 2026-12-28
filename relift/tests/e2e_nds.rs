@@ -530,16 +530,23 @@ fn dsi_image(arm9: &[u8], arm9i: &[u8], arm7: &[u8], unit: u8) -> Vec<u8> {
 }
 
 fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
-    dsi_project_variant(root, unit, false)
+    dsi_project_sources(root, unit, DSI_ARM9_C, DSI_ARM7_C, &DSI_PEEKS, false)
 }
 
-fn dsi_project_variant(root: &Path, unit: u8, probe_codec: bool) -> (PathBuf, String) {
+fn dsi_project_sources(
+    root: &Path,
+    unit: u8,
+    arm9_c: &str,
+    arm7_c: &str,
+    addresses: &[u32],
+    probe_codec: bool,
+) -> (PathBuf, String) {
     let src = root.join("src");
     std::fs::create_dir_all(&src).expect("the source dir is creatable");
     let arm9 = binary(
         &src,
         "arm9",
-        DSI_ARM9_C,
+        arm9_c,
         "armv5te-none-eabi",
         "arm946e-s",
         0x0200_0000,
@@ -552,15 +559,10 @@ fn dsi_project_variant(root: &Path, unit: u8, probe_codec: bool) -> (PathBuf, St
         "arm946e-s",
         0x0240_0000,
     );
-    let arm7_input = if probe_codec {
-        format!("#define CODEC_PROBE\n{DSI_ARM7_C}")
-    } else {
-        DSI_ARM7_C.to_owned()
-    };
     let arm7 = binary(
         &src,
         "arm7",
-        &arm7_input,
+        arm7_c,
         "armv4t-none-eabi",
         "arm7tdmi",
         0x0380_0000,
@@ -612,37 +614,152 @@ fn dsi_project_variant(root: &Path, unit: u8, probe_codec: bool) -> (PathBuf, St
     assert!(stderr.contains("Nintendo DSi"), "{stderr}");
     let manifest = project.join("relift.toml");
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
-    let peek = if probe_codec {
-        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010, 0x02100014]"
-    } else {
-        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010]"
-    };
-    let text = text.replace("peek = []", peek);
+    let addresses = addresses
+        .iter()
+        .map(|a| format!("{a:#010x}"))
+        .collect::<Vec<_>>();
+    let text = text.replace("peek = []", &format!("peek = [{}]", addresses.join(", ")));
     relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
     (project, cache)
 }
 
+const DSI_PEEKS: [u32; 5] = [
+    0x0210_0000,
+    0x0210_0004,
+    0x0210_0008,
+    0x0210_000C,
+    0x0210_0010,
+];
+const CAMERA_PEEKS: [u32; 4] = [0x0210_0080, 0x0210_0084, 0x0210_0088, 0x0210_008C];
+
 fn peeks(stdout: &str) -> Vec<u32> {
-    [
-        0x0210_0000u32,
-        0x0210_0004,
-        0x0210_0008,
-        0x0210_000C,
-        0x0210_0010,
-    ]
-    .iter()
-    .map(|a| {
-        let key = format!("peek {a:#010x} = 0x");
-        let at = stdout
-            .find(&key)
-            .unwrap_or_else(|| panic!("{key}: {stdout}"));
-        u32::from_str_radix(
-            stdout[at + key.len()..].split_whitespace().next().unwrap(),
-            16,
-        )
-        .unwrap()
-    })
-    .collect()
+    read_peeks(stdout, &DSI_PEEKS)
+}
+
+fn read_peeks(stdout: &str, addresses: &[u32]) -> Vec<u32> {
+    addresses
+        .iter()
+        .map(|a| {
+            let key = format!("peek {a:#010x} = 0x");
+            let at = stdout
+                .find(&key)
+                .unwrap_or_else(|| panic!("{key}: {stdout}"));
+            u32::from_str_radix(
+                stdout[at + key.len()..].split_whitespace().next().unwrap(),
+                16,
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+const CAMERA_ARM9_C: &str = r#"
+#define R16(a) (*(volatile unsigned short *)(a))
+#define R32(a) (*(volatile unsigned *)(a))
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    R32(0x04004008) |= 1u << 17;
+    R16(0x04004200) = 0x22;
+    R16(0x04004004) |= 0x104;
+    R32(0x02100080) = 0xCAFE;
+    for (;;)
+        __asm__ volatile("mcr p15, 0, %0, c7, c0, 4" ::"r"(0));
+}
+"#;
+
+const CAMERA_ARM7_C: &str = r#"
+#define R8(a) (*(volatile unsigned char *)(a))
+#define R16(a) (*(volatile unsigned short *)(a))
+#define R32(a) (*(volatile unsigned *)(a))
+
+__attribute__((noinline)) static unsigned transfer(unsigned op, unsigned data)
+{
+    R16(0x04004500) = (unsigned short)(((op | 0x80) << 8) | data);
+    while (R8(0x04004501) & 0x80)
+        ;
+    return R8(0x04004500);
+}
+
+__attribute__((noinline)) static void address(unsigned dev, unsigned reg)
+{
+    transfer(2, dev);
+    transfer(0, reg >> 8);
+    transfer(0, reg & 255);
+}
+
+__attribute__((noinline)) static void write_sensor(unsigned dev, unsigned reg, unsigned data)
+{
+    address(dev, reg);
+    transfer(0, data >> 8);
+    transfer(1, data & 255);
+}
+
+__attribute__((noinline)) static unsigned read_sensor(unsigned dev, unsigned reg)
+{
+    address(dev, reg);
+    transfer(2, dev | 1);
+    unsigned high = transfer(0x30, 0);
+    return (high << 8) | transfer(0x21, 0);
+}
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    while (R32(0x02100080) != 0xCAFE)
+        ;
+    write_sensor(0x78, 0x0018, 0x0028);
+    write_sensor(0x7A, 0x0018, 0x0028);
+    write_sensor(0x78, 0x3210, 0xFFFF);
+    R32(0x02100084) = read_sensor(0x78, 0x3210);
+    R32(0x02100088) = read_sensor(0x7A, 0x3210);
+    R32(0x0210008C) = read_sensor(0x7A, 0x3642);
+    R16(0x040001C0) = 0x8800;
+    R16(0x040001C2) = 0;
+    while (R16(0x040001C0) & 0x80)
+        ;
+    R16(0x040001C0) = 0x8000;
+    R16(0x040001C2) = 0x40;
+    for (;;)
+        R8(0x04000301) = 0x80;
+}
+"#;
+
+#[test]
+fn dsi_camera_register_fields_from_lifted_arm7() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi-camera");
+    let (project, cache) =
+        dsi_project_sources(&root, 2, CAMERA_ARM9_C, CAMERA_ARM7_C, &CAMERA_PEEKS, false);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 3 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "2000000",
+            "--console",
+            "dsi",
+        ])
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stderr.contains("unfound 0"), "{stderr}");
+    assert_eq!(
+        read_peeks(&stdout, &CAMERA_PEEKS),
+        [0xCAFE, 0x05B8, 0x01B0, 0x025C]
+    );
 }
 
 #[test]
@@ -652,7 +769,9 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
         return;
     }
     let root = tiny::scratch("e2e-nds-dsi");
-    let (project, cache) = dsi_project_variant(&root, 2, true);
+    let arm7_codec = format!("#define CODEC_PROBE\n{DSI_ARM7_C}");
+    let addresses = [DSI_PEEKS.as_slice(), &[0x0210_0014]].concat();
+    let (project, cache) = dsi_project_sources(&root, 2, DSI_ARM9_C, &arm7_codec, &addresses, true);
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");

@@ -20,6 +20,55 @@ enum { FRAME = RL_NDS_TICK_HZ / 30, ENABLE = 0x8000, CTRL_ERROR = 16, EXT_CAMERA
 
 static void scan(rl_sched *sched, rl_event *event, uint64_t when);
 
+/**
+ * @brief Documented reset values and writable fields from GBATEK MT9V113 SYSCTL, RX_SS, CORE, SOC1 and SOC2.
+ * coverage: nds/dsi i2c.camera.soc1 i2c.camera.soc2
+ */
+static const struct {
+    uint16_t addr, initial, mask;
+} sensor_fields[] = {
+    {0x0000, 0x2280, 0},
+    {0x0010, 0x0366, 0x3FFF},
+    {0x001E, 0x0400, 0x0777},
+    {0x0022, 0x0438, 0xFFFF},
+    {0x0024, 0, 0},
+    {0x0028, 1, 1},
+    {0x0102, 0x01FF, 0x03FF},
+    {0x0104, 0x01FF, 0x03FF},
+    {0x0106, 0x01FF, 0x03FF},
+    {0x0108, 0x01FF, 0x03FF},
+    {0x3000, 0x2280, 0},
+    {0x3002, 0x0004, 0x07FF},
+    {0x3004, 0x0004, 0x07FF},
+    {0x3006, 0x04BB, 0x07FF},
+    {0x3008, 0x064B, 0x07FF},
+    {0x300A, 0x0512, 0xFFFF},
+    {0x300C, 0x0886, 0xFFFF},
+    {0x3012, 0x0010, 0xFFFF},
+    {0x3014, 0x00F6, 0xFFFF},
+    {0x3028, 0x000B, 0x007F},
+    {0x302A, 0x000B, 0x007F},
+    {0x302C, 0x000B, 0x007F},
+    {0x302E, 0x000B, 0x007F},
+    {0x3030, 0x000B, 0x007F},
+    {0x3032, 0x0100, 0x0700},
+    {0x3034, 0x0100, 0x0700},
+    {0x3036, 0x0100, 0x0700},
+    {0x3038, 0x0100, 0x0700},
+    {0x3056, 0x022C, 0x0FFF},
+    {0x3058, 0x022C, 0x0FFF},
+    {0x305A, 0x022C, 0x0FFF},
+    {0x305C, 0x022C, 0x0FFF},
+    {0x3210, 0x01B0, 0x05B8},
+    {0x322C, 0x0800, 0x0FFF},
+    {0x322E, 0x0800, 0x0FFF},
+    {0x326C, 0x0A08, 0x7FFF},
+    {0x3580, 0x1300, 0xFFFF},
+    {0x3582, 0x0E00, 0xFFFF},
+    {0x3642, 0x025C, 0x07FF},
+    {0x3644, 0x0324, 0x07FF},
+};
+
 static uint16_t get(const nds_sensor *s, unsigned a)
 {
     return (uint16_t)(s->mcu[a & 0x7FFF] << 8 | s->mcu[(a + 1) & 0x7FFF]);
@@ -40,8 +89,8 @@ void nds_camera_reset(rl_nds *m)
     c->event = (rl_event){.fire = scan, .opaque = m};
     for (unsigned i = 0; i < 2; i++) {
         nds_sensor *s = &c->sensor[i];
-        s->reg[0] = 0x2280;
-        s->reg[8] = 0x366;
+        for (size_t j = 0; j < sizeof sensor_fields / sizeof sensor_fields[0]; j++)
+            s->reg[sensor_fields[j].addr / 2] = sensor_fields[j].initial;
         s->reg[9] = 0xF5;
         s->reg[10] = 0x21F9;
         s->reg[12] = 0x4029;
@@ -98,6 +147,22 @@ static uint16_t access_word(nds_sensor *s, bool write, uint16_t v)
         return 0;
     }
     if (write && a) {
+        if (a == 0x301A || a == 0x3022) {
+            uint16_t status = s->reg[0x301A / 2];
+            uint16_t flags = a == 0x3022 ? v & 0x101 : (uint16_t)((v >> 9 & 1) | (v >> 7 & 0x100));
+            if (a == 0x301A)
+                status = (uint16_t)((v & 0x55FB) | (status & 4));
+            s->reg[0x3022 / 2] = flags;
+            s->reg[0x301A / 2] = (uint16_t)((status & ~0x8200) | (flags & 1) << 9 | (flags & 0x100) << 7);
+            return s->reg[a / 2];
+        }
+        for (size_t i = 0; i < sizeof sensor_fields / sizeof sensor_fields[0]; i++) {
+            if (a == sensor_fields[i].addr) {
+                unsigned mask = sensor_fields[i].mask;
+                v = (uint16_t)((s->reg[a / 2] & ~mask) | (v & mask));
+                break;
+            }
+        }
         if (a == 0x18) {
             v = (uint16_t)((v & 0x3F) | ((v & 1) << 14));
             s->reg[0x301A / 2] = (uint16_t)((s->reg[0x301A / 2] & ~4) | (v & 1 ? 0 : 4));
