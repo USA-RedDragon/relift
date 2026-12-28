@@ -34,6 +34,7 @@
 .equ SYS_utimensat, 5275
 .equ SYS_close_range, 5436
 .equ SYS_syncfs, 5301
+.equ SYS_setns, 5303
 #elif ABI_BITS == 32
 #define PTR la
 #define ADD daddiu
@@ -69,6 +70,7 @@
 .equ SYS_utimensat_time64, 6412
 .equ SYS_close_range, 6436
 .equ SYS_syncfs, 6306
+.equ SYS_setns, 6308
 #else
 #define PTR la
 #define ADD addiu
@@ -105,6 +107,7 @@
 .equ SYS_utimensat_time64, 4412
 .equ SYS_close_range, 4436
 .equ SYS_syncfs, 4342
+.equ SYS_setns, 4344
 #endif
 .macro call nr
     addiu $2, $zero, \nr
@@ -138,6 +141,18 @@ _start:
     move $6, $zero
     call SYS_open
     move $16, $2
+    addiu $4, $zero, -1
+    move $5, $zero
+    addiu $2, $zero, SYS_setns
+    syscall
+    check $7, 1
+    check $2, 9
+    move $4, $16
+    move $5, $zero
+    addiu $2, $zero, SYS_setns
+    syscall
+    check $7, 1
+    check $2, 22
     move $4, $16
     move $5, $zero
 #if ABI_BITS

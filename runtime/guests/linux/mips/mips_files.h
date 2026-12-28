@@ -518,6 +518,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4103, 6101, 5101}, NR_syslog, MARG_DIRECT},
         {{4111, 6150, 5150}, NR_vhangup, MARG_DIRECT},
         {{4303, 6266, 5262}, NR_unshare, MARG_DIRECT},
+        {{4344, 6308, 5303}, NR_setns, MARG_DIRECT},
         {{4128, 6168, 5168}, NR_init_module, MARG_DIRECT},
         {{4348, 6312, 5307}, NR_finit_module, MARG_DIRECT},
         {{4129, 6169, 5169}, NR_delete_module, MARG_DIRECT},
