@@ -549,6 +549,10 @@ runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/audio	QOQtbeDqsT4 b+uA
 runtime/guests/orbis/pad.c	coverage	ps5/libraries	libScePad
 runtime/guests/orbis/http2_offline.c	coverage	ps5/libraries	libSceSsl libSceHttp2
 runtime/guests/orbis/avplayer.c	coverage	ps5/libraries	libSceAvPlayer
+runtime/guests/orbis/net.c	coverage	orbis/syscalls	32 97 104
+runtime/guests/orbis/net.c	coverage	ps5/syscalls	32 97 104
+runtime/guests/orbis/thread.c	coverage	orbis/syscalls	433
+runtime/guests/orbis/thread.c	coverage	ps5/syscalls	433
 cpus/sm83/src/lift/alu.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.the-carry-flag-c-or-cy
 cpus/sm83/src/lift/alu.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.the-zero-flag-z
 cpus/sm83/src/lift/load.rs	coverage	gb/modes	cpu.cpu-registers-and-flags.the-flags-register-lower-8-bits-of-af-register
