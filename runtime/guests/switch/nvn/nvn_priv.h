@@ -2294,6 +2294,8 @@ uint64_t nvn_event_word(uint64_t event);
 /** @brief A submit's deferred bind arrays as the game's memory held them at the submit: n binds, each its command and
  * the offset of its count * 16 bytes in bytes (nvn_cmd.c deferred_take). */
 typedef struct nvn_deferred_snap {
+    struct nvn_deferred_reports *reports;
+    bool producer;
     struct nvn_indirect_snap *indirect;
     const nvn_cmd **e;
     uint64_t *at;
@@ -2305,6 +2307,11 @@ typedef struct nvn_deferred_snap {
 extern _Thread_local const nvn_deferred_snap *nvn_deferred_now;
 void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s);
 void nvn_deferred_drop(nvn_deferred_snap *snap);
+void nvn_deferred_producer(nvn_deferred_snap *snap);
+bool nvn_counters_have_reports(void);
+void nvn_deferred_publish(uint64_t submit, uint32_t pos, uint64_t addr, uint64_t value, uint64_t ticks, unsigned skip);
+bool nvn_deferred_overlay(const nvn_deferred_snap *snap, uint32_t i, uint64_t submit, uint32_t pos, uint8_t **out);
+uint64_t nvn_deferred_address(const nvn_deferred_snap *snap, uint32_t i);
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */
 void nvn_vk_pump(rl_ctx *c, const uint8_t *mem);
 /** @brief The batch number a fence made now is met at: the batch being recorded, else the last one submitted. */
@@ -2312,7 +2319,7 @@ uint64_t nvn_vk_fence_seq(void);
 /** @brief Runs command set s on relift's Vulkan device for queue (nvn_vk.c). Returns RL_OK, or RL_PENDING after a stop. */
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s);
 int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s,
-                     struct nvn_sched_item **prepared, uint32_t n);
+                     struct nvn_sched_item **prepared, uint32_t n, nvn_deferred_snap *snap);
 /**
  * @brief The guest context the last replayed command ran with: always the guest thread that pumped it (a submit, a
  * queue sync or a pump), whichever thread had queued it, since replay may call driver code on that context.

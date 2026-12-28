@@ -16662,6 +16662,7 @@ void nvn_unlock(void)
 /** @brief A submitted command set being replayed: its replay state and the syncs its fences signal when it finishes. */
 typedef struct vk_run {
     replay r;
+    nvn_deferred_snap deferred;
     /**
      * @brief The submitted set the run holds (NULL for a queue sync), released when the run finishes. r.s is not it:
      * the replay points r.s at the set of the command it runs, which is a called set's inside a CALL_COMMAND.
@@ -18421,6 +18422,8 @@ static void finish_runs(nvn_sched_run *done)
         vk_run *u = done->user;
         for (uint32_t i = 0; i < u->r.nsyncs; i++)
             nvn_sync_signal(u->r.syncs[i]);
+        if (u->deferred.n || u->deferred.producer)
+            nvn_deferred_drop(&u->deferred);
         nvn_cmdset_release(u->held);
         free(u);
         nvn_sched_run_free(done);
@@ -18508,11 +18511,11 @@ static void run_unlock(bool queued)
 
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
-    return nvn_vk_run_items(c, mem, queue, s, NULL, 0);
+    return nvn_vk_run_items(c, mem, queue, s, NULL, 0, NULL);
 }
 
 int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s,
-                     struct nvn_sched_item **prepared, uint32_t n)
+                     struct nvn_sched_item **prepared, uint32_t n, nvn_deferred_snap *snap)
 {
     nvn_warm_activity(false);
 #if defined(RL_CHECKS) && !defined(_WIN32)
@@ -18545,7 +18548,10 @@ int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cm
         run_unlock(queued);
         return rc;
     }
+    bool produces = false;
     for (uint32_t i = 0; i < n; i++) {
+        if (items[i].e->op == NVN_CMD_REPORT_VALUE || items[i].e->op == NVN_CMD_REPORT_COUNTER)
+            produces = true;
         if (items[i].e->op == NVN_CMD_FENCE_SYNC)
             nvn_sync_fenced(items[i].e->x[1]);
         if (items[i].e->op == NVN_CMD_SIGNAL_EVENT || items[i].e->op == NVN_CMD_WAIT_EVENT ||
@@ -18566,6 +18572,14 @@ int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cm
     }
     static uint64_t submits;
     u->r = (replay){ .c = c, .mem = mem, .s = s, .st = st, .queue = queue, .submit = ++submits };
+    if (snap && (snap->n || snap->producer)) {
+        u->deferred = *snap;
+        u->deferred.indirect = NULL;
+        u->r.deferred = &u->deferred;
+        *snap = (nvn_deferred_snap){ .indirect = snap->indirect };
+    }
+    if (produces)
+        nvn_deferred_producer(&u->deferred);
     u->items = items;
     u->nitems = n;
     u->held = s;

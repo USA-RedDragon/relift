@@ -130,7 +130,8 @@ typedef struct event {
     uint16_t skip; /* bytes superseded by later writes, protected by rq.mu */
     uint64_t probe_gpu; /* unique pool alias at dispatch, not a lookup from the reports thread */
     /** @brief The take the replay that recorded it read as (RELIFT_NVN_REPLAY_WRITES: its write's place). */
-    uint64_t take;
+    uint64_t take, submit;
+    uint32_t pos;
 } event;
 
 /**
@@ -158,6 +159,9 @@ static struct rslot {
     /** @brief The GPU timestamps of the slot's last batch's reports, for nvn_counters_async_check. */
     uint64_t last_ts[EVENTS];
 } rps[NVN_SLOTS];
+
+_Static_assert(NVN_SLOTS <= 32, "report slot mask");
+static uint32_t report_slots_live;
 
 /**
  * @brief The counters of a replay range prepared on another thread (nvn_counters_ctx_use): the queries its draws
@@ -369,6 +373,7 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
         } else {
             nvn_publish((nvn_guest_view){ 0 }, e->addr, 16, value, ticks);
         }
+        nvn_deferred_publish(e->submit, e->pos, e->addr, value, ticks, skip);
         pthread_mutex_lock(&rq.mu);
         rq.publishing = NULL;
         pthread_cond_broadcast(&rq.cv);
@@ -457,6 +462,8 @@ static void claim_or_wait(uint32_t s)
         /* Keep the event list alive until publication finishes. Readers under rq.mu can then
          * check exact report ranges even while another thread owns this completion. */
         rps[s].n = rps[s].nprobe = 0;
+        if (rps[s].report_hi)
+            __atomic_fetch_and(&report_slots_live, ~(1u << s), __ATOMIC_RELEASE);
         __atomic_store_n(&rps[s].report_hi, 0, __ATOMIC_RELEASE);
         rps[s].done = true;
         pthread_cond_broadcast(&rq.cv);
@@ -632,6 +639,8 @@ static void publish_event(event e)
         __atomic_store_n(&rps[rec].report_hi, 0, __ATOMIC_RELEASE);
     }
     if (e.report) {
+        if (!rps[rec].report_hi)
+            __atomic_fetch_or(&report_slots_live, 1u << rec, __ATOMIC_RELEASE);
         if (e.addr < rps[rec].report_lo)
             __atomic_store_n(&rps[rec].report_lo, e.addr, __ATOMIC_RELEASE);
         if (e.addr + 16 > rps[rec].report_hi)
@@ -800,6 +809,7 @@ void nvn_counters_abandon(void)
 {
     pthread_mutex_lock(&rq.mu);
     rps[rec].n = rps[rec].nprobe = 0;
+    __atomic_fetch_and(&report_slots_live, ~(1u << rec), __ATOMIC_RELEASE);
     __atomic_store_n(&rps[rec].report_hi, 0, __ATOMIC_RELEASE);
     rps[rec].queued = false;
     rps[rec].claimed = false;
@@ -976,10 +986,7 @@ bool nvn_counters_probe_record(replay *r, const nvn_store_probe *p)
 
 bool nvn_counters_have_reports(void)
 {
-    for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (__atomic_load_n(&rps[s].report_hi, __ATOMIC_ACQUIRE))
-            return true;
-    return false;
+    return __atomic_load_n(&report_slots_live, __ATOMIC_ACQUIRE) != 0;
 }
 
 /** A shader range is a bound, not a coverage mask. Transfer a live report word
@@ -1166,7 +1173,7 @@ void nvn_counters_batch_begin(VkCommandBuffer cb)
 }
 
 /** @brief One logical CPU write at the already resolved VM address. */
-static void report_write(uint64_t at, uint64_t value)
+static void report_write(const replay *r, uint64_t at, uint64_t value)
 {
     uint8_t b[16];
     rl_st64(b, 0, value);
@@ -1175,11 +1182,14 @@ static void report_write(uint64_t at, uint64_t value)
         nvn_replay_write(NVN_RW_REPORT, (nvn_guest_view){ 0 }, at, b, sizeof b);
     else
         nvn_copy((nvn_guest_view){ 0 }, at, b, sizeof b);
+    nvn_deferred_publish(r->submit, r->pos, at, value, rl_ld64(b, 8), 0);
 }
 
 /** @brief Queue one four-word report or, without timestamp queries, write it after the preceding work. */
 static int emit_report(replay *r, event e, bool counted)
 {
+    e.submit = r->submit;
+    e.pos = r->pos;
     /* Resolve before any reservation, including the skip mask of older reports.
      * All queued ranges and both publication paths use this absolute address. */
     if (!nvn_guest_range(nvn_guest(r->mem), e.addr, 16, &e.addr))
@@ -1190,7 +1200,7 @@ static int emit_report(replay *r, event e, bool counted)
             return nvn_vk_range_fail("a replay range's counter report is written at once (replayed in place)");
         }
         cc_would |= 1u << NVN_CC_REPORT;
-        report_write(e.addr, occ_value());
+        report_write(r, e.addr, occ_value());
         return RL_OK;
     }
     if (t_cc) {
@@ -1218,7 +1228,7 @@ static int emit_report(replay *r, event e, bool counted)
     }
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
-    report_write(e.addr, value);
+    report_write(r, e.addr, value);
     return RL_OK;
 }
 
@@ -1249,6 +1259,7 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
             return nvn_vk_stop(r, "the host device failed a submit");
         nvn_span_touch(at, sizeof words);
         nvn_replay_write(NVN_RW_REPORT, view, at, words, sizeof words);
+        nvn_deferred_publish(r->submit, r->pos, at, 0, 0, 0);
         return RL_OK;
     }
     bool counted = type != 0 && type != NVN_COUNTER_TIMESTAMP_TOP;

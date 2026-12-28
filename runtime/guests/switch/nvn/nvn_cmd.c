@@ -1395,11 +1395,147 @@ static void unmark_fences(async_submit *a)
     free(a->fences);
 }
 
+typedef struct deferred_update {
+    struct deferred_update *next;
+    uint64_t submit, addr;
+    uint32_t pos;
+    unsigned skip;
+    uint8_t bytes[16];
+} deferred_update;
+
+typedef struct nvn_deferred_reports {
+    struct nvn_deferred_reports *next, *prev;
+    deferred_update *updates;
+    uint32_t n;
+    bool failed;
+    _Atomic bool changed;
+    struct {
+        uint64_t addr, size;
+    } ranges[];
+} deferred_reports;
+
+static _Atomic uint32_t report_producers;
+static _Thread_local bool selected_report;
+
+void nvn_deferred_producer(nvn_deferred_snap *snap)
+{
+    if (!snap->producer) {
+        snap->producer = true;
+        atomic_fetch_add(&report_producers, 1);
+    }
+}
+
+static pthread_mutex_t deferred_mu = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic(deferred_reports *) deferred_head;
+
+static void deferred_remove(deferred_reports *p)
+{
+    pthread_mutex_lock(&deferred_mu);
+    if (p->prev)
+        p->prev->next = p->next;
+    else
+        deferred_head = p->next;
+    if (p->next)
+        p->next->prev = p->prev;
+    pthread_mutex_unlock(&deferred_mu);
+    while (p->updates) {
+        deferred_update *u = p->updates;
+        p->updates = u->next;
+        free(u);
+    }
+    free(p);
+}
+
+static bool before_bind(const deferred_update *u, uint64_t submit, uint32_t pos)
+{
+    return u->submit < submit || (u->submit == submit && u->pos < pos);
+}
+
+void nvn_deferred_publish(uint64_t submit, uint32_t pos, uint64_t addr, uint64_t value, uint64_t ticks, unsigned skip)
+{
+    if (!deferred_head || (skip & 0xffffu) == 0xffffu)
+        return;
+    pthread_mutex_lock(&deferred_mu);
+    for (deferred_reports *p = deferred_head; p; p = p->next) {
+        uint32_t i = 0;
+        while (i < p->n && (addr >= p->ranges[i].addr + p->ranges[i].size || addr + 16 <= p->ranges[i].addr))
+            i++;
+        if (i == p->n)
+            continue;
+        deferred_update *u = malloc(sizeof *u);
+        if (u) {
+            deferred_update **link = &p->updates;
+            while (*link && before_bind(*link, submit, pos))
+                link = &(*link)->next;
+            *u = (deferred_update){ .next = *link, .submit = submit, .pos = pos, .addr = addr, .skip = skip };
+            rl_st64(u->bytes, 0, value);
+            rl_st64(u->bytes, 8, ticks);
+            *link = u;
+        } else
+            p->failed = true;
+        atomic_store(&p->changed, true);
+    }
+    pthread_mutex_unlock(&deferred_mu);
+}
+
+uint64_t nvn_deferred_address(const nvn_deferred_snap *snap, uint32_t i) { return snap->reports->ranges[i].addr; }
+
+bool nvn_deferred_overlay(const nvn_deferred_snap *snap, uint32_t i, uint64_t submit, uint32_t pos, uint8_t **out)
+{
+    deferred_reports *p = snap->reports;
+    if (!atomic_load(&p->changed))
+        return true;
+    uint64_t addr = p->ranges[i].addr, size = p->ranges[i].size;
+    pthread_mutex_lock(&deferred_mu);
+    bool ok = !p->failed;
+    for (const deferred_update *u = p->updates; ok && u && before_bind(u, submit, pos); u = u->next) {
+        if (u->addr >= addr + size || u->addr + 16 <= addr)
+            continue;
+        if (!*out) {
+            *out = malloc((size_t)size);
+            if (!*out) {
+                ok = false;
+                break;
+            }
+            memcpy(*out, snap->bytes + snap->at[i], (size_t)size);
+        }
+        for (unsigned k = 0; k < 16; k++) {
+            uint64_t off = u->addr + k - addr;
+            if (off < size && !(u->skip & (1u << k)))
+                (*out)[off] = u->bytes[k];
+        }
+    }
+    pthread_mutex_unlock(&deferred_mu);
+    return ok;
+}
+
 static bool deferred_op(uint32_t op)
 {
     return op == NVN_CMD_BIND_TEXTURES_DEFERRED || op == NVN_CMD_BIND_IMAGES_DEFERRED ||
            op == NVN_CMD_BIND_SEPARATE_TEXTURES_DEFERRED || op == NVN_CMD_BIND_SEPARATE_SAMPLERS_DEFERRED ||
            op == NVN_CMD_BIND_UNIFORM_BUFFERS_DEFERRED || op == NVN_CMD_BIND_STORAGE_BUFFERS_DEFERRED;
+}
+
+void nvn_deferred_drop(nvn_deferred_snap *snap)
+{
+    if (snap->producer)
+        atomic_fetch_sub(&report_producers, 1);
+    if (snap->reports)
+        deferred_remove(snap->reports);
+    else
+        free(snap->at);
+    if (snap->refs)
+        nvn_sched_items_release(snap->refs, snap->n);
+    free(snap->indirect);
+    free(snap->refs);
+    *snap = (nvn_deferred_snap){ 0 };
+}
+
+static bool capture_deferred(const nvn_cmd *e)
+{
+    if (e->op == NVN_CMD_REPORT_VALUE || e->op == NVN_CMD_REPORT_COUNTER)
+        selected_report = true;
+    return deferred_op(e->op) && e->x[3] && e->x[4] && e->x[3] <= 0x1000u;
 }
 
 /**
@@ -1408,42 +1544,54 @@ static bool deferred_op(uint32_t op)
  * returns, so a replay on the render thread that read them later bound the next frame's handles (missing geometry).
  * The reference recompiler takes them at submit the same way (design only).
  */
-void nvn_deferred_drop(nvn_deferred_snap *snap)
-{
-    if (snap->refs)
-        nvn_sched_items_release(snap->refs, snap->n);
-    free(snap->indirect);
-    free(snap->refs);
-    free(snap->e);
-    free(snap->at);
-    free(snap->bytes);
-    *snap = (nvn_deferred_snap){ 0 };
-}
-
-static bool capture_deferred(const nvn_cmd *e)
-{
-    return deferred_op(e->op) && e->x[3] && e->x[4] && e->x[3] <= 0x1000u;
-}
-
 void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s)
 {
     *snap = (nvn_deferred_snap){ .indirect = nvn_indirect_take(mem, s) };
     uint64_t bad;
-    if (nvn_sched_select(s, &snap->refs, &snap->n, &bad, capture_deferred) || !snap->n)
+    selected_report = false;
+    if (nvn_sched_select(s, &snap->refs, &snap->n, &bad, capture_deferred))
+        return;
+    if (selected_report)
+        nvn_deferred_producer(snap);
+    if (!snap->n)
         return;
     uint64_t bytes = 0;
     for (uint32_t i = 0; i < snap->n; i++)
         bytes += snap->refs[i].e->x[3] * 16;
-    if (bytes > SIZE_MAX || !(snap->e = malloc((size_t)snap->n * sizeof *snap->e)) ||
-        !(snap->at = malloc((size_t)snap->n * sizeof *snap->at)) || !(snap->bytes = malloc((size_t)bytes))) {
+    bool track = atomic_load(&report_producers) || nvn_counters_have_reports();
+    uint64_t extra = track ? sizeof(deferred_reports) + (uint64_t)snap->n * sizeof *snap->reports->ranges : 0;
+    uint64_t total = extra + (uint64_t)snap->n * (sizeof *snap->at + sizeof *snap->e) + bytes;
+    uint8_t *block = total <= SIZE_MAX ? malloc((size_t)total) : NULL;
+    if (!block) {
         nvn_deferred_drop(snap);
         return;
+    }
+    snap->at = (uint64_t *)(block + extra);
+    snap->e = (const nvn_cmd **)(snap->at + snap->n);
+    snap->bytes = (uint8_t *)(snap->e + snap->n);
+    if (track) {
+        deferred_reports *p = (deferred_reports *)block;
+        *p = (deferred_reports){ .n = snap->n };
+        snap->reports = p;
+        atomic_init(&p->changed, false);
+        for (uint32_t i = 0; i < p->n; i++) {
+            const nvn_cmd *e = snap->refs[i].e;
+            p->ranges[i].addr = nvn_gpu_guest(e->x[4]);
+            p->ranges[i].size = e->x[3] * 16;
+        }
+        pthread_mutex_lock(&deferred_mu);
+        p->next = deferred_head;
+        if (p->next)
+            p->next->prev = p;
+        deferred_head = p;
+        pthread_mutex_unlock(&deferred_mu);
     }
     uint64_t offset = 0;
     for (uint32_t i = 0; i < snap->n; i++) {
         const nvn_cmd *e = snap->refs[i].e;
         uint64_t len = e->x[3] * 16;
-        const void *data = nvn_rd("deferred bind snapshot", mem, nvn_gpu_guest(e->x[4]), len);
+        uint64_t guest = track ? snap->reports->ranges[i].addr : nvn_gpu_guest(e->x[4]);
+        const void *data = nvn_rd("deferred bind snapshot", mem, guest, len);
         if (!data) {
             nvn_deferred_drop(snap);
             return;
@@ -1458,8 +1606,8 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
 static void async_submit_run(void *arg)
 {
     async_submit *a = arg;
-    nvn_deferred_now = a->snap.n || a->snap.indirect ? &a->snap : NULL;
-    int rc = nvn_vk_run_items(a->c, a->mem, a->queue, a->s, a->called ? &a->items : NULL, a->n);
+    nvn_deferred_now = a->snap.indirect ? &a->snap : NULL;
+    int rc = nvn_vk_run_items(a->c, a->mem, a->queue, a->s, a->called ? &a->items : NULL, a->n, &a->snap);
     nvn_deferred_now = NULL;
     nvn_deferred_drop(&a->snap);
     unmark_fences(a);

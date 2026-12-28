@@ -1425,6 +1425,61 @@ TEST(nvn_ab_flips_settings_joined_by_plus_together)
     }
 }
 
+TEST(nvn_async_deferred_binding_observes_a_report_from_the_previous_submit)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x100, queue = heap + 0x800;
+    uint64_t pool = heap + 0x1000, storage = heap + 0x100000;
+    CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(gpu != storage);
+    rl_st32(t_mem(), storage + 0x40, 41);
+    rl_st32(t_mem(), storage + 0x50, 97);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferReportValue, cb, 53, gpu + 0x40, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t producer = c->x[0];
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    c->x[4] = gpu + 0x40;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBindTexturesDeferred, cb, 0, 0, 3), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t consumer = c->x[0];
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    nvn_rt_ahead_force(1);
+    atomic_store(&tex_gate, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", tex_hold, NULL));
+    int first = nvn_cmd_submit(c, t_mem(), queue, producer);
+    int second = nvn_cmd_submit(c, t_mem(), queue, consumer);
+    uint32_t before = rl_ld32(t_mem(), storage + 0x40);
+    rl_st32(t_mem(), storage + 0x50, 101);
+    atomic_store(&tex_gate, 1);
+    nvn_async_drain();
+    nvn_rt_ahead_force(-1);
+    nvn_render_thread_force(-1);
+    CHECK_EQ(first, RL_OK);
+    CHECK_EQ(second, RL_OK);
+    CHECK_EQ(before, 41u);
+    nvn_lock();
+    CHECK(nvn_vk_settle());
+    nvn_vk_span_snap();
+    nvn_unlock();
+    nvn_cmdset_free(producer);
+    nvn_cmdset_free(consumer);
+    CHECK_EQ(rl_ld32(t_mem(), storage + 0x40), 53u);
+    int qi = nvn_vk_span_queue(queue);
+    CHECK(qi >= 0);
+    uint32_t n;
+    const uint32_t *handles = nvn_vk_span_handles(qi, &n);
+    CHECK(n > 12);
+    CHECK_EQ(handles[12], 97u);
+    CHECK_EQ(handles[8], 53u);
+}
+
 TEST(nvn_reused_fences_in_called_sets_are_pending_before_replay)
 {
     nvn_probes probes;

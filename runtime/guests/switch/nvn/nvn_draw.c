@@ -8603,8 +8603,10 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "%s of %u slots", nvn_cmd_name(e->op), count);
     if (count && !addr)
         return nvn_vk_stop(r, "%s without its array", nvn_cmd_name(e->op));
-    const nvn_deferred_snap *snap = nvn_deferred_now;
-    if (count && snap && defer_fast_on()) {
+    const nvn_deferred_snap *snap = r->deferred ? r->deferred : nvn_deferred_now;
+    bool fast = count && snap && defer_fast_on();
+    uint32_t at = UINT32_MAX;
+    if (fast) {
         /* the snapshot's binds are in flatten order, the order the replay reaches them: the next one is at the
          * cursor; a search finds any other (the same entry the search below finds, or one copied from the same
          * address at the same moment) */
@@ -8614,7 +8616,6 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
             cur_snap = snap;
             cur = 0;
         }
-        uint32_t at = UINT32_MAX;
         if (cur < snap->n && snap->e[cur] == e) {
             at = cur;
             defer_cursor_hits++;
@@ -8626,12 +8627,32 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
                 }
             defer_searched++;
         }
-        if (at != UINT32_MAX) {
+        if (at != UINT32_MAX)
             cur = at + 1;
-            nvn_stat_add(&nvn_ab_engaged, 1);
-            const uint8_t *v = snap->bytes + snap->at[at];
-            if (single != NVN_CMD_BIND_TEXTURE)
-                return bind_slots(r, e, single, e->x[2], count, v);
+    } else if (count && snap) {
+        for (uint32_t i = 0; i < snap->n; i++)
+            if (snap->e[i] == e) {
+                at = i;
+                break;
+            }
+    }
+    if (at != UINT32_MAX) {
+        nvn_stat_add(&nvn_ab_engaged, 1);
+        const uint8_t *v = snap->bytes + snap->at[at];
+        uint8_t *overlay = NULL;
+        if (snap->reports) {
+            uint64_t guest = nvn_deferred_address(snap, at), len = (uint64_t)count * 16;
+            if ((nvn_vk_range_worker() || nvn_counters_have_reports()) && nvn_counters_report_due(guest, len) &&
+                !nvn_draw_indirect_settle(r, guest, len))
+                return nvn_vk_stop(r, "the host device failed a submit");
+            if (!nvn_deferred_overlay(snap, at, r->submit, r->pos, &overlay))
+                return nvn_vk_stop(r, "out of memory preserving a deferred bind report");
+        }
+        if (!fast || single != NVN_CMD_BIND_TEXTURE || overlay) {
+            int rc = bind_slots(r, e, single, e->x[2], count, overlay ? overlay : v);
+            free(overlay);
+            return rc;
+        } else {
             /* nvn_draw_cmd's NVN_CMD_BIND_TEXTURE case for each slot, without building and dispatching a command */
             uint32_t s = (uint32_t)e->x[1];
             nvn_gfx *st = r->st;
@@ -8647,11 +8668,6 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
             return RL_OK;
         }
     }
-    for (uint32_t i = 0; count && snap && i < snap->n; i++)
-        if (snap->e[i] == e) {
-            nvn_stat_add(&nvn_ab_engaged, 1);
-            return bind_slots(r, e, single, e->x[2], count, snap->bytes + snap->at[i]);
-        }
     if (count && !nvn_draw_indirect_settle(r, nvn_gpu_guest(addr), (uint64_t)count * 16))
         return nvn_vk_stop(r, "the host device failed a submit");
     const uint8_t *slots = count ? nvn_rd("deferred bind array", r->mem, nvn_gpu_guest(addr), (uint64_t)count * 16) : NULL;

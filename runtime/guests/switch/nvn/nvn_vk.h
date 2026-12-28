@@ -1103,6 +1103,7 @@ typedef struct replay {
      * flattened set, and that command's line number in the order file (0 when no frame is traced).
      */
     uint64_t queue, submit, seq;
+    const nvn_deferred_snap *deferred;
     uint32_t pos;
     vimg *depth_storage[16];
     uint32_t ndepth_storage;
@@ -3182,7 +3183,6 @@ static inline bool nvn_counters_store_range(replay *r, uint64_t guest, uint64_t 
 {
     return nvn_counters_store_span(r, guest, size, 0, 0);
 }
-bool nvn_counters_have_reports(void);
 /** Snapshot a directly bound, GPU-produced store address for this slot's earlier reports. */
 typedef struct nvn_store_probe {
     VkBuffer buf;

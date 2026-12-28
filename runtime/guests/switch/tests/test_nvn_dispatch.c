@@ -899,12 +899,60 @@ TEST(nvn_xfb_mirrored_counts_move_on_the_device_in_command_order)
     CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
 }
 
-/**
- * An indirect draw's count and records read on the CPU hold what the GPU would read when the draw runs: a write
- * recorded into the open batch submits and waits for it; a write in a batch already submitted and maybe still running
- * is waited for, leaving the open batch open; bytes no recorded or running work writes are read at once, with no
- * submit. Each read finds the value the device wrote.
- */
+TEST(nvn_deferred_binding_orders_published_reports_by_submit_and_position)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), storage = heap + 0x100000;
+    if (!T_NEED_NVN_READY())
+        return;
+    CHECK(nvn_pool_make(heap, storage, 0x40000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(heap);
+    CHECK(gpu != storage);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_cmdset *set = calloc(1, sizeof *set + sizeof(nvn_cmd));
+    CHECK(set);
+    set->refs = 1;
+    set->n = 1;
+    set->cmds[0] = (nvn_cmd){ .op = NVN_CMD_BIND_TEXTURES_DEFERRED, .x = { 0, 0, 0, 3, gpu + 0x40 } };
+    rl_st32(t_mem(), storage + 0x40, 41);
+    rl_st32(t_mem(), storage + 0x50, 97);
+    nvn_deferred_snap snap, producer = { 0 };
+    nvn_deferred_producer(&producer);
+    nvn_deferred_take(&snap, t_mem(), set);
+    nvn_deferred_drop(&producer);
+    CHECK_EQ(snap.n, 1u);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    const uint32_t reports[][3] = { { 4, 1, 71 }, { 3, 2, 53 }, { 2, 8, 47 }, { 3, 4, 83 } };
+    nvn_lock();
+    for (unsigned i = 0; i < 4; i++) {
+        r.submit = reports[i][0];
+        r.pos = reports[i][1];
+        const nvn_cmd value = { .op = NVN_CMD_REPORT_VALUE, .x = { 0, reports[i][2], gpu + 0x40 } };
+        CHECK_EQ(nvn_vk_cmd(&r, &value), RL_OK);
+        CHECK(nvn_vk_flush(&r));
+        CHECK_EQ(rl_ld32(t_mem(), storage + 0x40), reports[i][2]);
+    }
+    rl_st32(t_mem(), storage + 0x40, 101);
+    rl_st32(t_mem(), storage + 0x50, 103);
+    nvn_deferred_now = &snap;
+    const uint32_t binds[][3] = { { 3, 3, 53 }, { 2, 1, 41 }, { 3, 1, 47 }, { 3, 5, 83 }, { 4, 2, 71 } };
+    uint32_t seen[5];
+    for (unsigned i = 0; i < 5; i++) {
+        r.submit = binds[i][0];
+        r.pos = binds[i][1];
+        CHECK_EQ(nvn_vk_cmd(&r, set->cmds), RL_OK);
+        seen[i] = rl_ld32(st.bank2[0], NVN_BANK2_TEXTURES);
+        CHECK_EQ(rl_ld32(st.bank2[0], NVN_BANK2_TEXTURES + 16), 97u);
+    }
+    nvn_deferred_now = NULL;
+    nvn_unlock();
+    nvn_deferred_drop(&snap);
+    nvn_cmdset_release(set);
+    for (unsigned i = 0; i < 5; i++)
+        CHECK_EQ(seen[i], binds[i][2]);
+}
+
 TEST(nvn_live_deferred_binding_observes_an_earlier_pending_report)
 {
     rl_ctx *c = t_boot(NULL);
@@ -963,6 +1011,12 @@ TEST(nvn_mesh_count_observes_an_earlier_pending_report)
 
 }
 
+/**
+ * An indirect draw's count and records read on the CPU hold what the GPU would read when the draw runs: a write
+ * recorded into the open batch submits and waits for it; a write in a batch already submitted and maybe still running
+ * is waited for, leaving the open batch open; bytes no recorded or running work writes are read at once, with no
+ * submit. Each read finds the value the device wrote.
+ */
 TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
 {
     rl_ctx *c = t_boot(NULL);
