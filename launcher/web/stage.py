@@ -84,7 +84,8 @@ def verify_pack(root, manifest, guest):
             if manifest['runtime'] != 'lib/librelift_runtime.a':
                 raise ValueError(f'{root}: invalid runtime archive path')
             required.append(manifest['runtime'])
-        if guest == 'gb':
+        n64_cart = guest == 'n64' and '-DRL_N64_GB_CART' in manifest['defines']
+        if guest == 'gb' or n64_cart:
             if manifest.get('devices') != 'lib/librelift_gb_devices.a':
                 raise ValueError(f'{root}: invalid GB devices archive path')
             required.append(manifest['devices'])

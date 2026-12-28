@@ -2,9 +2,10 @@
 
 Usage: wasm-runtime-pack.py GUEST RUNTIME_DIR DEVICES_A OUT_DIR VERSION [ZIG]
 Writes OUT_DIR/relift-runtime-GUEST-wasm32/ with include/ (the headers the lifted C
-includes), lib/librelift_runtime.a, lib/<devices>.a (GB only) and manifest.json
+includes), lib/librelift_runtime.a, optional lib/<devices>.a and manifest.json
 (guest, version, target, path, size, sha256 per file), then OUT_DIR/relift-runtime-GUEST-wasm32.tar.zst.
-Use - for DEVICES_A on all guests except gb.
+GB requires DEVICES_A; N64 enables Transfer Pak cartridge support when supplied.
+Use - for DEVICES_A otherwise.
 """
 import hashlib
 import json
@@ -91,8 +92,12 @@ GUESTS = {
 guest, runtime, devices, out, version = sys.argv[1:6]
 zig = sys.argv[6] if len(sys.argv) > 6 else 'zig'
 spec = GUESTS[guest]
-if (devices == '-') != (guest != 'gb'):
-    raise SystemExit('DEVICES_A must be an archive for gb and - for all other guests')
+if (guest == 'gb' and devices == '-') or (guest not in {'gb', 'n64'} and devices != '-'):
+    raise SystemExit('DEVICES_A is required for gb, optional for n64 and - for other guests')
+if guest == 'n64' and devices != '-':
+    if Path(devices).name != 'librelift_gb_devices.a':
+        raise SystemExit('N64 DEVICES_A must be named librelift_gb_devices.a')
+    spec = {**spec, 'defines': [*spec['defines'], '-DRL_N64_GB_CART']}
 runtime, out = Path(runtime).resolve(), Path(out).resolve()
 include_dirs = spec['include'] + spec['include_extra']
 if guest == 'nds':

@@ -240,6 +240,22 @@ echo devices > "$lib/librelift_gb_devices.a"
     def test_n64_matches_cli_without_cargo(self):
         self.check_console('n64')
 
+    def test_n64_explicit_devices_archive_selects_cartridge_runtime(self):
+        devices = self.root / 'librelift_gb_devices.a'
+        devices.write_bytes(b'optional archive')
+        out = self.root / 'opt-in'
+        cmd = ['python3', str(self.ci / 'wasm-runtime-pack.py'), 'n64',
+               str(self.runtime), str(devices), str(out), '1.2.3', str(self.root / 'zig')]
+        result = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pack = out / 'relift-runtime-n64-wasm32'
+        manifest = json.loads((pack / 'manifest.json').read_text())
+        self.assertIn('-DRL_N64_GB_CART', manifest['defines'])
+        self.assertEqual(manifest['devices'], 'lib/librelift_gb_devices.a')
+        self.assertEqual((pack / manifest['devices']).read_bytes(), devices.read_bytes())
+        self.assertIn(manifest['devices'], {file['path'] for file in manifest['files']})
+        self.assertIn('-DRL_N64_GB_CART', (self.root / 'commands').read_text())
+
     def test_sms_matches_cli_without_cargo(self):
         self.check_console('sms')
 
