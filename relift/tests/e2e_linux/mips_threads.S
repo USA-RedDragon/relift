@@ -63,9 +63,21 @@ wait_set:
     j fail
     nop
 ready:
+    bne $8, $2, fail
+    move $19, $2
+    ADD $4, $16, 12
+    move $5, $zero
+    move $6, $zero
+    PTR $7, timeout
+    addiu $2, $zero, FUTEX
+    syscall
+    bne $7, $zero, fail
+    nop
+    bne $2, $zero, fail
+    nop
     ADD $4, $16, 4
     move $5, $zero
-    move $6, $2
+    move $6, $19
     PTR $7, timeout
     addiu $2, $zero, FUTEX
     syscall
@@ -113,6 +125,23 @@ child:
     rdhwr $8, $29
     bne $8, $17, child_fail
     nop
+    lui $19, 16
+wake:
+    ADD $4, $16, 12
+    addiu $5, $zero, 1
+    addiu $6, $zero, 1
+    move $7, $zero
+    addiu $2, $zero, FUTEX
+    syscall
+    bne $7, $zero, child_fail
+    addiu $8, $zero, 1
+    beq $2, $8, released
+    addiu $19, $19, -1
+    bne $19, $zero, wake
+    nop
+    j child_fail
+    nop
+released:
     addiu $8, $zero, 77
     sw $8, 8($16)
 child_fail:

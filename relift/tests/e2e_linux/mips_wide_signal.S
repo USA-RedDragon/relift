@@ -38,7 +38,11 @@ send:
     daddu $4, $16, $zero
     addiu $5, $zero, 16
     addiu $19, $zero, 0
-    call TKILL
+    addiu $2, $zero, TKILL
+    syscall
+resume:
+    bne $7, $zero, fail
+    nop
     addiu $8, $zero, 42
     bne $19, $8, fail
     addiu $18, $18, 1
@@ -66,6 +70,27 @@ handler:
     bne $5, $8, fail
     daddiu $8, $sp, 152
     bne $6, $8, fail
+    lw $9, 4($5)
+    addiu $8, $zero, -6
+    bne $9, $8, fail
+    nop
+#if ABI_BITS == 64
+    lw $9, 16($5)
+#else
+    lw $9, 12($5)
+#endif
+    bne $9, $16, fail
+    nop
+    ADDR $8, resume
+    ld $9, GPRS + 576($sp)
+    bne $9, $8, fail
+    nop
+    ld $9, GPRS + 600($sp)
+    bne $9, $zero, fail
+    nop
+    ld $9, GPRS + 608($sp)
+    bne $9, $zero, fail
+    nop
     ld $9, GPRS + 29 * 8($sp)
     bne $17, $9, fail
     addiu $8, $zero, 42

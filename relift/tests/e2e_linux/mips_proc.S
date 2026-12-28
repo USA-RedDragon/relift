@@ -143,16 +143,70 @@ _start:
     nop
     bne $8, $9, fail
     nop
+    addiu $8, $zero, -1
+    sw $8, 192($sp)
+    sw $8, 196($sp)
+    sw $8, 352($sp)
+    sw $8, 356($sp)
+    sw $8, 384($sp)
+    sw $8, 388($sp)
+    sw $8, 392($sp)
+    sw $8, 396($sp)
     ADD $4, $sp, 192
     call SYS_sysinfo
+#if ABI_BITS == 64
+    ld $8, 192($sp)
+#else
+    lw $8, 192($sp)
+#endif
+    slt $9, $8, $zero
+    check $9, 0
     ADD $4, $sp, 352
     call SYS_times
+#if ABI_BITS == 64
+    ld $8, 352($sp)
+#else
+    lw $8, 352($sp)
+#endif
+    slt $9, $8, $zero
+    check $9, 0
     ADD $4, $sp, 384
     addiu $5, $zero, 0
     call SYS_gettimeofday
+#if ABI_BITS == 64
+    ld $8, 384($sp)
+    ld $9, 392($sp)
+#else
+    lw $8, 384($sp)
+    lw $9, 388($sp)
+#endif
+    slt $8, $zero, $8
+    check $8, 1
+    lui $8, 15
+    ori $8, $8, 0x4240
+    sltu $9, $9, $8
+    check $9, 1
+    .macro poison
+    addiu $8, $zero, -1
+    sw $8, 408($sp)
+    sw $8, 412($sp)
+    sw $8, 416($sp)
+    sw $8, 420($sp)
+    .endm
+    poison
     addiu $4, $zero, 1
     ADD $5, $sp, 408
     call SYS_clock_getres
+#if ABI_BITS == 64
+    ld $8, 408($sp)
+    ld $9, 416($sp)
+#else
+    lw $8, 408($sp)
+    lw $9, 412($sp)
+#endif
+    check $8, 0
+    slt $9, $zero, $9
+    check $9, 1
     sw $zero, 440($sp)
     sw $zero, 444($sp)
     sw $zero, 448($sp)
@@ -170,7 +224,22 @@ _start:
 #if ABI_BITS != 64
     addiu $4, $zero, 1
     ADD $5, $sp, 408
+    poison
     call SYS_clock_getres_time64
+    lw $8, 408($sp)
+    check $8, 0
+    lw $8, 412($sp)
+    check $8, 0
+#ifdef __MIPSEB__
+    lw $8, 416($sp)
+    lw $9, 420($sp)
+#else
+    lw $8, 420($sp)
+    lw $9, 416($sp)
+#endif
+    check $8, 0
+    slt $9, $zero, $9
+    check $9, 1
     addiu $4, $zero, 1
     addiu $5, $zero, 0
     ADD $6, $sp, 440

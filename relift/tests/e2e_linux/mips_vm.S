@@ -94,7 +94,15 @@ _start:
     addiu $6, $zero, 4096
     addiu $7, $zero, 0
     call SYS_mremap
-    move $16, $2
+    bne $2, $16, fail
+    nop
+    ADD $4, $16, 4096
+    addiu $5, $zero, 4096
+    ADD $6, $sp, 128
+    addiu $2, $zero, SYS_mincore
+    syscall
+    check $7, 1
+    check $2, 12
     lbu $8, 0($16)
     check $8, 42
     move $4, $16

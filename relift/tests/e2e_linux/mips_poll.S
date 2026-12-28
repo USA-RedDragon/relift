@@ -75,22 +75,44 @@ _start:
     sw $zero, 104($sp)
     sw $zero, 108($sp)
     sw $zero, 16($sp)
+    sh $zero, 86($sp)
+    addiu $9, $zero, 1234
+#if ABI_BITS != 64
+    sw $9, 100($sp)
+#elif defined(__MIPSEB__)
+    sw $9, 108($sp)
+#else
+    sw $9, 104($sp)
+#endif
     ADD $4, $sp, 80
     addiu $5, $zero, 1
     ADD $6, $sp, 96
     addiu $7, $zero, 0
     addiu $8, $zero, 0
     call SYS_ppoll
-#if ABI_BITS != 64
     check $2, 1
+    lhu $8, 86($sp)
+    check $8, 1
+#if ABI_BITS != 64
+    sh $zero, 86($sp)
+    sw $zero, 96($sp)
+    sw $zero, 100($sp)
+    addiu $9, $zero, 2345
+#ifdef __MIPSEB__
+    sw $9, 108($sp)
+#else
+    sw $9, 104($sp)
+#endif
     ADD $4, $sp, 80
     addiu $5, $zero, 1
     ADD $6, $sp, 96
     addiu $7, $zero, 0
     addiu $8, $zero, 0
     call SYS_ppoll_time64
-#endif
     check $2, 1
+    lhu $8, 86($sp)
+    check $8, 1
+#endif
     move $4, $16
     ADD $5, $sp, 77
     addiu $6, $zero, 1
@@ -106,6 +128,18 @@ _start:
     call SYS_pipe2
     lw $16, 80($sp)
     lw $17, 84($sp)
+    move $4, $16
+    addiu $5, $zero, 3
+#if ABI_BITS == 64
+    call 5070
+#elif ABI_BITS == 32
+    call 6070
+#else
+    call 4055
+#endif
+    andi $8, $2, 128
+    check $8, 128
+    sb $zero, 77($sp)
     move $4, $17
     ADD $5, $sp, 76
     addiu $6, $zero, 1
@@ -115,6 +149,8 @@ _start:
     addiu $6, $zero, 1
     call SYS_read
     check $2, 1
+    lbu $8, 77($sp)
+    check $8, 76
     move $4, $16
     call SYS_close
     move $4, $17

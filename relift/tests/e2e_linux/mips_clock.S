@@ -54,6 +54,11 @@ _start:
     addiu $9, $zero, 109
     expect $8, $9
     .macro clock nr, nsec, bytes
+    addiu $8, $zero, -1
+    sw $8, 0($sp)
+    sw $8, 4($sp)
+    sw $8, 8($sp)
+    sw $8, 12($sp)
     addiu $8, $zero, 55
     sw $8, \bytes($sp)
     addiu $4, $zero, 0
@@ -73,14 +78,22 @@ _start:
     .endm
 #ifdef CLOCK32
     clock CLOCK32, 4, 8
+    lw $8, 0($sp)
+    slt $8, $zero, $8
+    addiu $9, $zero, 1
+    expect $8, $9
 #endif
 #ifdef __MIPSEB__
     clock CLOCK64, 12, 16
+    lw $8, 0($sp)
+    expect $8, $zero
     lw $8, 8($sp)
     expect $8, $zero
     lw $8, 4($sp)
 #else
     clock CLOCK64, 8, 16
+    lw $8, 4($sp)
+    expect $8, $zero
     lw $8, 12($sp)
     expect $8, $zero
     lw $8, 0($sp)

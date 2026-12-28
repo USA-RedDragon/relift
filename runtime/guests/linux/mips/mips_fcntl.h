@@ -14,8 +14,7 @@ static inline int64_t lx_mips_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6]
     case L_F_GETFL:
         break;
     case L_F_SETFD:
-        if (a[2] & ~(uint64_t)L_FD_CLOEXEC)
-            goto bad_flags;
+        args[2] &= L_FD_CLOEXEC;
         break;
     case L_F_SETFL: {
         uint32_t flags;

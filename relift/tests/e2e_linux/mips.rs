@@ -926,7 +926,8 @@ fn check_source(
         let qemu_trap = source_bytes == include_bytes!("mips_fault_signal.S")
             && exit_nr == 4246
             && oracle.stdout == b"Q";
-        if !qemu_trap {
+        let qemu_repeat_sc = source_bytes == include_bytes!("mips_llsc.S") && oracle.stdout == b"Q";
+        if !qemu_trap && !qemu_repeat_sc {
             assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         }
         assert_eq!(oracle.status.code(), status, "{oracle:?}");

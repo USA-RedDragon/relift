@@ -148,9 +148,27 @@ _start:
     call SYS_getdents64
     beq $2, $zero, fail
     nop
-    lhu $8, 144($sp)
+    sltiu $9, $2, 1025
+    check $9, 1
+    ADD $10, $sp, 128
+record:
+    sltiu $9, $2, 20
+    check $9, 0
+    lhu $8, 16($10)
     sltiu $9, $8, 20
     check $9, 0
+    sltu $9, $2, $8
+    check $9, 0
+    andi $9, $8, 7
+    check $9, 0
+    subu $2, $2, $8
+#if ABI_BITS
+    daddu $10, $10, $8
+#else
+    addu $10, $10, $8
+#endif
+    bne $2, $zero, record
+    nop
     PTR $4, base
     call SYS_chdir
     PTR $4, up
@@ -204,6 +222,12 @@ _start:
     addiu $6, $zero, 128
     call SYS_readlink
     check $2, 5
+    lbu $8, 128($sp)
+    check $8, 115
+    lbu $8, 132($sp)
+    check $8, 110
+    sw $zero, 128($sp)
+    sb $zero, 132($sp)
     PTR $4, base
     call SYS_unlink
     PTR $4, src
@@ -216,6 +240,12 @@ _start:
     addiu $7, $zero, 128
     call SYS_readlinkat
     check $2, 5
+    lbu $8, 128($sp)
+    check $8, 115
+    lbu $8, 132($sp)
+    check $8, 110
+    sw $zero, 128($sp)
+    sb $zero, 132($sp)
     PTR $4, base
     call SYS_unlink
     addiu $4, $zero, 1

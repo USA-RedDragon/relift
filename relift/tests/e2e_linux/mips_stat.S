@@ -33,42 +33,63 @@
 .endm
 _start:
     ADRADD $sp, $sp, -512
-    .macro path reg
+    .macro path reg, label=filename
 #if ABI_BITS == 64
-    dla \reg, filename
+    dla \reg, \label
 #else
-    la \reg, filename
+    la \reg, \label
 #endif
     .endm
-    .macro check mode, size, bytes
+    .macro poison mode, size, bytes
+    sw $zero, \mode($sp)
+    sw $zero, \size($sp)
+    addiu $8, $zero, 71
+    sw $8, \bytes($sp)
+    .endm
+    .macro check mode, size, bytes, kind=0x8000, length=4
     expect $7, $zero
     expect $2, $zero
     lw $8, \mode($sp)
     andi $9, $8, 0xf000
-    ori $8, $zero, 0x8000
+    ori $8, $zero, \kind
     expect $9, $8
     lw $8, \size($sp)
-    addiu $9, $zero, 4
+    addiu $9, $zero, \length
     expect $8, $9
     lw $8, \bytes($sp)
     addiu $9, $zero, 71
     expect $8, $9
     .endm
     .macro status nr, file, mode, size, bytes
-    addiu $8, $zero, 71
-    sw $8, \bytes($sp)
-    .if \file
+    poison \mode, \size, \bytes
+    .if \file == 2
+    path $4, alias
+    .elseif \file
     addiu $4, $zero, 0
     .else
     path $4
     .endif
     ADRADD $5, $sp, 0
     call \nr
+    .if \file == 2
+    check \mode, \size, \bytes, 0xa000, 5
+    .else
     check \mode, \size, \bytes
+    .endif
     .endm
+    path $4
+    path $5, alias
+#if ABI_BITS == 64
+    call 5086
+#elif ABI_BITS == 32
+    call 6086
+#else
+    call 4083
+#endif
+    expect $7, $zero
 #ifndef ABI_BITS
     status 4106, 0, 20, 48, 144
-    status 4107, 0, 20, 48, 144
+    status 4107, 2, 20, 48, 144
     status 4108, 1, 20, 48, 144
 #endif
 #ifdef __MIPSEB__
@@ -77,14 +98,24 @@ _start:
 #define SIZE_LO 56
 #endif
     status STAT, 0, 24, SIZE_LO, 104
-    status LSTAT, 0, 24, SIZE_LO, 104
+    status LSTAT, 2, 24, SIZE_LO, 104
     status FSTAT, 1, 24, SIZE_LO, 104
+    poison 24, SIZE_LO, 104
     addiu $4, $zero, -100
-    path $5
+    path $5, alias
     ADRADD $6, $sp, 0
     addiu $7, $zero, 0x100
     call STATAT
-    check 24, SIZE_LO, 104
+    check 24, SIZE_LO, 104, 0xa000, 5
+    path $4, alias
+#if ABI_BITS == 64
+    call 5085
+#elif ABI_BITS == 32
+    call 6085
+#else
+    call 4010
+#endif
+    expect $7, $zero
     addiu $4, $zero, -1
     ADRADD $5, $sp, 0
     call FSTAT
@@ -108,3 +139,5 @@ fail:
 .section .rodata
 filename:
     .asciz "stdin"
+alias:
+    .asciz "stat-link"

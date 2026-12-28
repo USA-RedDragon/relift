@@ -22,12 +22,15 @@ __attribute__((noreturn)) void _start(void)
 {
     static const char greeting[] = "read: ";
     long long stat[13], time[2];
+    stat[7] = -1;
+    time[0] = time[1] = -1;
     long fd = call(Open, (long)"stdin", 0, 0);
     long data = call(Brk, 0, 0, 0);
     int ok = fd >= 0 && call(Fstat, fd, (long)stat, 0) == 0 && stat[7] == 4 &&
-        call(Clock, 0, (long)time, 0) == 0 && time[0] > 0 &&
+        call(Clock, 0, (long)time, 0) == 0 && time[0] > 0 && time[1] >= 0 && time[1] < 1000000000 &&
         data > 0 && call(Brk, data + 4096, 0, 0) == data + 4096 &&
         call(Read, fd, data, 4) == 4 && call(Close, fd, 0, 0) == 0 &&
+        call(Read, fd, data, 1) == -1 &&
         call(WRITE_NR, 1, (long)greeting, sizeof greeting - 1) == sizeof greeting - 1 &&
         call(WRITE_NR, 1, data, 4) == 4;
     call(EXIT_NR, ok ? 47 : 99, 0, 0);

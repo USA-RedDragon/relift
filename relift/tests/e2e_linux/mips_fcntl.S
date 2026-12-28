@@ -43,12 +43,20 @@ _start:
     control 30, 1, 0
     addiu $8, $zero, 1
     expect $2, $8
+    control 30, 2, 2
+    expect $2, $zero
+    control 30, 1, 0
+    expect $2, $zero
+    control 0, 3, 0
+    move $16, $2
     control 30, 4, 0x80
     expect $2, $zero
     control 0, 3, 0
-    andi $9, $2, 0x83
-    addiu $8, $zero, 0x80
-    expect $9, $8
+    ori $8, $16, 0x80
+    expect $2, $8
+    control 0, 4, 0
+    control 30, 3, 0
+    expect $2, $16
     control 0, 1030, 31
     addiu $8, $zero, 31
     expect $2, $8
