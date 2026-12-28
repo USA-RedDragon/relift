@@ -2582,13 +2582,10 @@ static int newns_nomem_child(t_scoped_dir *d)
         return 90;
     const uint32_t ids[3] = { 0, 0, 0 };
     lx_cred_seed(ids, ids, NULL, 0, true);
-    char statm[128];
-    if (slurp("/proc/self/statm", statm, sizeof statm) <= 0)
-        return 91;
     struct rlimit lim;
     if (getrlimit(RLIMIT_AS, &lim))
         return 92;
-    lim.rlim_cur = (rlim_t)strtoull(statm, NULL, 10) * (rlim_t)sysconf(_SC_PAGESIZE) + (64u << 10);
+    lim.rlim_cur = 0;
     if (setrlimit(RLIMIT_AS, &lim))
         return 93;
     int64_t pid = sys(c, NR_clone, 0x20000 | 17, 0, 0, 0, 0);
