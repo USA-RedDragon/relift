@@ -379,9 +379,8 @@ RSP_SRCS := $(wildcard cpus/rsp/*.c)
 RSP_HDRS := $(CORE_HDRS) $(wildcard cpus/rsp/include/relift/rsp/*.h cpus/rsp/*.h)
 SWITCH_SRCS := $(wildcard guests/switch/*.c)
 SWITCH_HDRS := $(ARM64_HDRS) $(wildcard guests/switch/*.h) gpuapi/vk/vk.h
-GB_SRCS := $(filter-out guests/gb/gbdev.c,$(wildcard guests/gb/*.c))
+GB_SRCS := $(addprefix guests/gb/,gameid.c ports_gen.c touchpad.c)
 GB_HDRS := $(CORE_HDRS) $(wildcard guests/gb/*.h)
-GBDEV_SRCS := guests/gb/gbdev.c guests/gb/devtests/lockstep.c
 GBA_SRCS := $(wildcard guests/gba/*.c guests/gba/bios/*.c guests/gba/ppu/*.c)
 GBA_HDRS := $(CORE_HDRS) $(wildcard guests/gba/*.h guests/gba/bios/*.h guests/gba/ppu/*.h)
 NDS_MBEDTLS := sha1 bignum bignum_core constant_time platform platform_util
@@ -650,7 +649,6 @@ RSP_OBJS := $(call obj,$(RSP_SRCS))
 SWITCH_OBJS := $(call obj,$(SWITCH_SRCS))
 VK_OBJS := $(call obj,$(VK_SRCS)) $(if $(XLATE_LIB),,$(BUILD)/obj/third_party/zstd/zstddeclib.o)
 GB_OBJS := $(call obj,$(GB_SRCS))
-GBDEV_OBJS := $(call obj,$(GBDEV_SRCS))
 GBX_OBJS := $(call obj,$(GBX_SRCS))
 GB_TEST_OBJS := $(call obj,$(GB_TEST_SRCS))
 GBA_OBJS := $(call obj,$(GBA_SRCS))
@@ -863,7 +861,6 @@ SPU_LIB := $(BUILD)/librelift_spu.a
 RSP_LIB := $(BUILD)/librelift_rsp.a
 SWITCH_LIB := $(BUILD)/librelift_switch.a
 VK_LIB := $(BUILD)/librelift_switch_vk.a
-GB_LIB := $(BUILD)/librelift_gb.a
 GBA_LIB := $(BUILD)/librelift_gba.a
 GBX_LIB := $(BUILD)/librelift_gb_exact.a
 GBAR_LIB := $(BUILD)/librelift_gba_run.a
@@ -1064,13 +1061,7 @@ SCHED_BENCH_OBJS := $(call obj,core/tests/bench/sched_bench.c)
 SCHED_BENCH := $(BUILD)/sched_bench$(EXE)
 PORTABLE := $(CRASH_TEST) $(FIBER_TESTS) $(SCHED_BENCH)
 
-# The Game Boy devices come from a Rust static library (guests/gb/devices):
-#   cargo build --release --features interpreter --manifest-path guests/gb/devices/Cargo.toml
-#   make GBDEV_LIB=<target dir>/release/librelift_gb_devices.a gbdev-lockstep GBDEV_ROMS="a.gb b.gbc"
 GBDEV_LIB ?=
-GBDEV_ROMS ?=
-GBDEV_FRAMES ?= 60
-GBDEV_LOCKSTEP := $(BUILD)/gb_lockstep
 
 # The device comparison against the rustyboi oracle (check/oracle/rustyboi):
 #   check/oracle/rustyboi/build.sh
@@ -1084,8 +1075,8 @@ GBCMP_OBJS := $(call obj,$(GBCMP_SRCS))
 GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
 .PHONY: host-check
-.PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter print-ldlibs gdb-test sched-bench vk-present clean
-all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(XBOX360_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(XBOX_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
+.PHONY: compile-check compile-check-test all libs test portable gb-devcmp test-portable charter print-ldlibs gdb-test sched-bench vk-present clean
+all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(XBOX360_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(XBOX_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
 all: $(JOBJ_LIB)
@@ -1137,7 +1128,7 @@ all: $(VIC2_CHIPS_LIB)
 all: $(MFP_CHIPS_LIB)
 all: $(ATARIST_LIB)
 all: $(SEGACD_LIB)
-libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(XBOX360_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
+libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(XBOX360_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 libs: $(TLCS900H_LIB)
 libs: $(M68K_LIB)
 libs: $(JOBJ_LIB)
@@ -1196,7 +1187,7 @@ portable: $(PORTABLE)
 jobj_tests: $(JOBJ_TESTS)
 
 .PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-3ds cross-vita cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds cross-tests-3ds cross-tests-vita
-cross-gb: $(CORE_LIB) $(SM83_LIB) $(GB_LIB) $(GBX_LIB)
+cross-gb: $(CORE_LIB) $(SM83_LIB) $(GBX_LIB)
 cross-gba: $(CORE_LIB) $(ARM32_LIB) $(GBA_LIB) $(GBAR_LIB)
 cross-sms: $(CORE_LIB) $(Z80_LIB) $(SMS_LIB) $(SMSR_LIB)
 cross-n64: $(CORE_LIB) $(MIPS_LIB) $(RSP_LIB) $(N64_LIB) $(N64R_LIB)
@@ -1878,10 +1869,6 @@ $(NDS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(NDS_HDRS) $(RUNNER_HDRS) $(NDS_TEST_HD
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(NDS_INC) $(RUNNER_INC) $(CFLAGS) -Iguests/nds/tests -c $< -o $@
 
-$(GBDEV_OBJS): $(BUILD)/obj/%.o: %.c $(GB_HDRS)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_BASE) $(GB_INC) $(CFLAGS) -c $< -o $@
-
 $(GBCMP_OBJS): $(BUILD)/obj/%.o: %.c guests/gb/devtests/sm83.h ../check/oracle/rustyboi/rbo.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) -Iguests/gb/devtests -I../check/oracle/rustyboi $(CFLAGS) -c $< -o $@
@@ -2078,9 +2065,8 @@ $(SPU_LIB): $(SPU_OBJS)
 $(RSP_LIB): $(RSP_OBJS)
 $(SWITCH_LIB): $(SWITCH_OBJS)
 $(VK_LIB): $(VK_OBJS)
-$(GB_LIB): $(GB_OBJS)
 $(GBA_LIB): $(GBA_OBJS)
-$(GBX_LIB): $(GBX_OBJS)
+$(GBX_LIB): $(GBX_OBJS) $(GB_OBJS)
 $(GBAR_LIB): $(GBAR_OBJS)
 $(SMSR_LIB): $(SMSR_OBJS)
 $(LINUX_LIB): $(LINUX_OBJS)
@@ -2104,7 +2090,7 @@ $(NDS_LIB): $(NDS_OBJS)
 $(CTR_LIB): $(CTR_OBJS)
 $(NDSR_LIB): $(NDSR_OBJS)
 $(STATIC): $(RT_OBJS)
-$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(XBOX360_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(XBOX_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(GC_LIB) $(GCR_LIB) $(STATIC):
+$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(XBOX360_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(XBOX_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(GC_LIB) $(GCR_LIB) $(STATIC):
 	@rm -f $@
 	$(AR) rcs $@ $^
 
@@ -2349,13 +2335,6 @@ $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS
 $(XBOX_TESTS): $(XBOX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS) $(XBOX_OBJS) $(XBOX_MBEDTLS_OBJS)
 $(CTR_TESTS): $(CTR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(CTR_OBJS)
 $(VITA_TESTS): $(VITA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(VITA_OBJS)
-$(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)
-	$(if $(GBDEV_LIB),,$(error set GBDEV_LIB to librelift_gb_devices.a))
-	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ $(GBDEV_LIB) -o $@ $(LDLIBS) -lm -ldl
-
-gbdev-lockstep: $(GBDEV_LOCKSTEP)
-	$(GBDEV_LOCKSTEP) --frames $(GBDEV_FRAMES) $(GBDEV_ROMS)
-
 $(GBCMP): $(GBCMP_OBJS)
 	$(if $(GBORACLE_LIB),,$(error set GBORACLE_LIB to librelift_gb_oracle.a))
 	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ $(GBORACLE_LIB) -o $@ $(LDLIBS) -lm -ldl
