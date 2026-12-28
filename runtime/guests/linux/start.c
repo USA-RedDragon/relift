@@ -17,6 +17,7 @@
 #include "linux_priv.h"
 #include "lxmisc.h"
 #include "sys_keys.h"
+#include "sys_fs.h"
 #include "arch.h"
 #include "compat.h"
 #include "gdbstub.h"
@@ -317,6 +318,8 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     default: break;
     }
     /* coverage:end */
+    if (nr == NR_mount || nr == NR_umount2 || nr == NR_mount_setattr)
+        return locked(lx_sys_mount_call(nr), c, mem, a);
     lx_sys_fn *f = lx_fs_call(nr);
     if (!f)
         f = lx_event_call(nr);

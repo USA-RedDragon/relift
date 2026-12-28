@@ -555,32 +555,13 @@ int64_t lx_mnt_st_flags(const lx_mnt_hit *hit)
     return (f & (LX_MS_NOATIME | LX_MS_STRICTATIME)) ? st : st | ST_RELATIME;
 }
 
-/** @brief Whether a guest descriptor or the working directory is at or below the mount (the kernel's busy check): writers_only counts only descriptors open for writing. The backing is named as the host names an open descriptor's path, so the two compare whatever spelling the backing was made with (separators, links). Under the lock. */
+/** @brief Mount liveness from the guest's cwd and files, with lx_big and the mount table locked. */
 static bool busy(const mnt_ent *e, bool writers_only)
 {
-    if (!writers_only && g_cwd_set && under(e->point, g_cwd))
+    char cwd[PATH_CAP];
+    if (!writers_only && lx_mnt_cwd(cwd, sizeof cwd) && under(e->point, cwd))
         return true;
-    char p[PATH_CAP], canon[PATH_CAP];
-    const char *root = e->backing;
-    int64_t bd = hio_open(HIO_CWD, e->backing, L_O_RDONLY | L_O_DIRECTORY, 0);
-    if (bd >= 0) {
-        if (hio_fd_path((int)bd, canon, sizeof canon) >= 0)
-            root = canon;
-        hio_close((int)bd);
-    }
-    for (int fd = 0; fd < LX_MAX_FDS; fd++) {
-        int h = lx.fds[fd].host;
-        if (h < 0)
-            continue;
-        if (writers_only) {
-            int64_t f = hio_get_status_flags(h);
-            if (f < 0 || (f & L_O_ACCMODE) == L_O_RDONLY)
-                continue;
-        }
-        if (hio_fd_path(h, p, sizeof p) >= 0 && (under(root, p) || under(e->backing, p)))
-            return true;
-    }
-    return false;
+    return lx_fs_mount_busy(e->id, writers_only);
 }
 
 /** @brief Releases a file system when no mount uses it: a tmpfs's backing goes. Under the lock. */

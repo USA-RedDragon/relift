@@ -95,17 +95,20 @@ static int64_t iov_get(uint64_t addr, uint64_t cnt, uint64_t (*v)[2], uint64_t *
 
 int64_t lx_dup_cloexec(int fd)
 {
-    int h = lx_host_fd(fd);
-    if (h < 0)
+    const lx_fd *file = lx_io_fd(fd);
+    if (!file || file->host < 0)
         return -L_EBADF;
+    int h = file->host;
     int64_t n = hio_dup(h, 0);
     if (n < 0)
         return n;
     lx_mutex_lock(&lx_big);
-    uint8_t records = fd >= 0 && fd < LX_MAX_FDS ? lx.fds[fd].records : 0;
+    uint8_t records = file->records;
     int64_t g = alloc_fd((int)n, 0, true);
-    if (g >= 0)
+    if (g >= 0) {
         lx.fds[g].records = records;
+        lx.fds[g].mount_id = file->mount_id;
+    }
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
@@ -157,6 +160,27 @@ typedef struct io_scope {
 
 static _Thread_local io_scope *current_io;
 static lx_open *active;
+
+static bool holds_mount(const lx_fd *file, uint64_t id, bool writers_only)
+{
+    if (file->mount_id != id || file->host < 0)
+        return false;
+    if (!writers_only)
+        return true;
+    int64_t flags = hio_get_status_flags(file->host);
+    return flags >= 0 && (flags & L_O_ACCMODE) != L_O_RDONLY;
+}
+
+bool lx_fs_mount_busy(uint64_t id, bool writers_only)
+{
+    for (int fd = 0; fd < LX_MAX_FDS; fd++)
+        if (holds_mount(&lx.fds[fd], id, writers_only))
+            return true;
+    for (const lx_open *o = active; o; o = o->next)
+        if (holds_mount(&o->file, id, writers_only))
+            return true;
+    return false;
+}
 
 static int64_t dispose(lx_fd *file)
 {
@@ -1220,7 +1244,10 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     int64_t h = hio_open(dir, hp, flags, (flags & L_O_CREAT) ? mode : 0);
     if (h < 0)
         return h;
-    return alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
+    int64_t fd = alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
+    if (fd >= 0 && lx_mnt_active())
+        lx.fds[fd].mount_id = lx_mnt_last().id;
+    return fd;
 }
 
 /** @brief close_range(2): closes the descriptors first to last, or with CLOSE_RANGE_CLOEXEC (4) marks them close-on-exec; CLOSE_RANGE_UNSHARE (2) has nothing to unshare. */
@@ -1815,8 +1842,10 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return n;
         uint8_t records = lx.fds[fd].records;
         int64_t g = alloc_fd((int)n, (int)a[2], (uint32_t)a[1] == L_F_DUPFD_CLOEXEC);
-        if (g >= 0)
+        if (g >= 0) {
             lx.fds[g].records = records;
+            lx.fds[g].mount_id = lx.fds[fd].mount_id;
+        }
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
         else if (g >= 0 && records == LX_RECORDS_SIGNALFD)
@@ -1870,8 +1899,10 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return n;
     uint8_t records = lx.fds[(int)a[0]].records;
     int64_t g = alloc_fd((int)n, 0, false);
-    if (g >= 0)
+    if (g >= 0) {
         lx.fds[g].records = records;
+        lx.fds[g].mount_id = lx.fds[(int)a[0]].mount_id;
+    }
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (g >= 0 && records == LX_RECORDS_SIGNALFD)
@@ -1897,7 +1928,7 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (lx.fds[to].host >= 0 || lx.fds[to].virt || lx.fds[to].vdir)
         drop_fd(to);
     uint8_t records = lx.fds[from].records;
-    lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = (a[2] & L_O_CLOEXEC) != 0, .records = records };
+    lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = (a[2] & L_O_CLOEXEC) != 0, .records = records, .mount_id = lx.fds[from].mount_id };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (records == LX_RECORDS_SIGNALFD)

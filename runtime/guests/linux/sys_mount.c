@@ -206,9 +206,7 @@ static int64_t sys_umount2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 int64_t lx_fs_umount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
-    (void)c;
-    (void)mem;
-    return umount_path(a[0], 0);
+    return lx_dispatch(c, mem, NR_umount2, (const uint64_t[6]){ a[0] });
 }
 
 /** @brief pivot_root(2): both directories looked up, the new root first, then the privilege; then the guest's mount table pivots (lx_mnt_pivot). */

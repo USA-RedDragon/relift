@@ -27,6 +27,8 @@ typedef struct lx_fd {
     struct lx_open *inflight;
     /** @brief The host descriptor, -1 when the slot is free or the file is virtual. */
     int host;
+    /** @brief Guest mount traversed when opening this descriptor, or zero when not mounted. */
+    uint64_t mount_id;
     /** @brief The file of the program this descriptor reads, NULL for a host file. */
     const rl_linux_module *virt;
     /** @brief The read position in a virtual file. */
@@ -376,6 +378,8 @@ lx_sys_fn *lx_net_call(uint32_t nr);
 int64_t lx_sock_write(int fd, int h, const uint8_t *buf, uint64_t n);
 /** @brief Puts host descriptor host in the lowest free guest slot (takes lx_big); the guest descriptor, or -EMFILE (closing host). */
 int64_t lx_fd_install(int host, bool cloexec);
+/** @brief Whether an open or in-flight file refers to the mount; requires lx_big. */
+bool lx_fs_mount_busy(uint64_t id, bool writers_only);
 /** @brief Closes guest descriptor fd (takes lx_big). */
 void lx_fd_close(int fd);
 /** @brief The guest's name for a host path in place (the guest root's prefix taken off); the new length. */

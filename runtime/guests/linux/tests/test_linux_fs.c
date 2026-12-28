@@ -2380,7 +2380,9 @@ static int guest_flags_child(t_scoped_dir *d)
     EXPECT(S4(c, NR_execve, str(M, "t/x"), 0, 0, 0) == -L_EACCES);
     EXPECT(S4(c, NR_execve, str(M, "t/none"), 0, 0, 0) == -L_ENOENT);
     EXPECT(sys6(c, NR_mmap, 0, 4096, 1 | 4, 2, f, 0) == -L_EPERM);
-    EXPECT(sys6(c, NR_mmap, 0, 4096, 1, 2, f, 0) > 0);
+    int64_t map = sys6(c, NR_mmap, 0, 4096, 1, 2, f, 0);
+    EXPECT(map > 0);
+    EXPECT(S2(c, NR_munmap, map, 4096) == 0);
     uint8_t sx[256];
     memset(at(M + 0x400), 0, 256);
     EXPECT(sys6(c, NR_statx, (uint64_t)-100, str(M, "t/x"), 0, 0x7ff, M + 0x400, 0) == 0);
@@ -2407,16 +2409,23 @@ static int guest_flags_child(t_scoped_dir *d)
     memcpy(&parent_id, sx + 144, 8);
     EXPECT(parent_id != old_id);
 #if !defined(_WIN32)
+    int64_t outside = gopen(c, "/dev/null", L_O_RDWR);
+    EXPECT(outside >= 0);
     int64_t n = gopen(c, "t/n", L_O_CREAT | L_O_WRONLY);
     S1(c, NR_close, n);
     EXPECT(sys(c, NR_mount, str(M, "/dev/null"), str(M + 0x40, "t/n"), 0, 0x1000, 0) == 0);
     n = gopen(c, "t/n", L_O_RDWR);
     EXPECT(n >= 0);
+    int64_t keep = S1(c, NR_dup, n);
+    EXPECT(keep >= 0);
     S1(c, NR_close, n);
+    EXPECT(S2(c, NR_umount2, str(M, "t/n"), 0) == -L_EBUSY);
+    S1(c, NR_close, keep);
     EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "t/n"), 0, 0x20 | 0x1000 | 4, 0) == 0);
     EXPECT(gopen(c, "t/n", L_O_RDWR) == -L_EACCES);
     EXPECT(gopen(c, "t/n", L_O_RDONLY) == -L_EACCES);
     EXPECT(S2(c, NR_umount2, str(M, "t/n"), 0) == 0);
+    S1(c, NR_close, outside);
 #endif
     S1(c, NR_close, f);
     EXPECT(S2(c, NR_umount2, str(M, "t"), 0) == 0);
