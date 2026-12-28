@@ -48,8 +48,8 @@ fn ctr_program_formats_count_reads_but_not_unsupported_structures() {
         ("cro.header", Status::Implemented),
         ("cro.aot", Status::Missing),
         ("romfs.ivfc.hashes", Status::Missing),
-        ("cia.index", Status::Missing),
-        ("ncsd.partitions", Status::Missing),
+        ("cia.index", Status::Partial),
+        ("ncsd.partitions", Status::Partial),
     ] {
         let row = table.rows.iter().find(|row| row.entry.id == id).unwrap();
         assert_eq!(row.status, status, "{id}");
