@@ -258,6 +258,7 @@ export async function relift_git_project(url) {
  * originals maps slots to staged project-relative names, never to picker paths.
  */
 let n64Build;
+const N64_TRANSFER_PAGE = 15, N64_TRANSFER_LABEL = 16, N64_TRANSFER_THEME = 17;
 
 async function n64ProgramKey(bytes) {
   if (!crypto.subtle) return;
@@ -311,6 +312,7 @@ function finishRun(run) {
   run.finished = true;
   run.n64Picker?.remove();
   run.n64Picker = null;
+  run.detachTransferTheme?.();
   run.launch = null;
   clearTimeout(run.stopTimer);
   run.worker.terminate();
@@ -336,25 +338,23 @@ export function relift_run(program, files) {
     if (data.relativeMouse) run.relativeMouse = true;
     if (data.eventsDrained) flushMouse(run);
     if (S.run === run && data.openURL) openNoticeLink(data.openURL);
-    if (S.run === run && transfer && typeof data.n64Controls === 'boolean') {
-      if (data.n64Controls && !run.n64Picker) {
-        const dismiss = () => {
-          run.n64Picker?.remove();
-          run.n64Picker = null;
-          document.querySelector('canvas')?.focus();
-        };
-        run.n64Picker = transfer.makeTransferPicker(transferContext.saveKey, selected, () => {
-          for (const code of ['F1', 'F12']) {
-            run.events.push(keyMessage({ code }, true, 0));
-            run.events.push(keyMessage({ code }, false, 0));
-          }
-          dismiss();
-        }, prepare, dismiss);
-      } else if (!data.n64Controls && run.n64Picker) {
-        run.n64Picker.remove();
+    if (S.run === run && transfer && Number.isInteger(data.transferPort) && data.transferPort >= 0 && data.transferPort < 4 && !run.n64Picker) {
+      const dismiss = () => {
+        run.n64Picker?.remove();
         run.n64Picker = null;
         document.querySelector('canvas')?.focus();
-      }
+      };
+      const navigate = page => {
+        run.events.push(encode(N64_TRANSFER_PAGE, page));
+        dismiss();
+      };
+      run.n64Picker = transfer.makeTransferPicker(transferContext.saveKey, selected, data.transferPort, () => {
+        for (const code of ['F1', 'F12']) {
+          run.events.push(keyMessage({ code }, true, 0));
+          run.events.push(keyMessage({ code }, false, 0));
+        }
+        dismiss();
+      }, prepare, navigate, updateTransferRow);
     }
     if (data.error) console.error('program failed', data.error);
     if (data.playBlocked) run.startError = data.playBlocked;
@@ -364,6 +364,17 @@ export function relift_run(program, files) {
   const bytes = new Uint8Array(program);
   // Copy wasm-backed inputs now, but don't let a restart read /data until the old worker drains.
   const message = { bytes, sab, ring: engine.ring.sab, events: events.data.buffer, files: files.map(([n, b]) => [n, new Uint8Array(b)]) };
+  function updateTransferRow(port, file) {
+    const text = new Uint8Array(143);
+    const { written } = new TextEncoder().encodeInto(`Transfer Pak · ${file?.name ?? 'No cartridge chosen'}`, text);
+    for (let at = 0; at < written; at += 12) {
+      const bytes = text.subarray(at, at + 12);
+      const event = encode(N64_TRANSFER_LABEL);
+      event.set([port, at, bytes.length], 9);
+      event.set(bytes, 12);
+      run.events.push(event);
+    }
+  }
   run.launch = async () => {
     run.launch = null;
     try {
@@ -399,6 +410,13 @@ export function relift_run(program, files) {
       if (runtimePack && transferContext?.guest === 'n64') {
         transfer = await import(new URL('n64-transfer-picker.js', document.baseURI).href);
         selected = await transfer.transferCartridges(transferContext.saveKey);
+        message.transferPicker = true;
+        const theme = window.matchMedia('(prefers-color-scheme: dark)');
+        const updateTheme = () => run.events.push(encode(N64_TRANSFER_THEME, Number(theme.matches)));
+        theme.addEventListener('change', updateTheme);
+        run.detachTransferTheme = () => theme.removeEventListener('change', updateTheme);
+        updateTheme();
+        selected.forEach((file, port) => { if (file) updateTransferRow(port, file); });
         let response;
         prepare = () => response ??= Promise.resolve().then(transferContext.optionalProgram).catch(error => {
           response = undefined;

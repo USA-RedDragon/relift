@@ -1007,7 +1007,7 @@ static int page_rows(const char *page, row *rows, int max)
         e[n++] = (entry){ .order = -2, .screenfx = SCREENFX_STRENGTH };
     }
     for (uint32_t i = 0; i < g.nextras && n < ROWS_MAX; i++)
-        if (g.extras[i].page && !strcmp(g.extras[i].page, page))
+        if (g.extras[i].page && !g.extras[i].before_bindings && !strcmp(g.extras[i].page, page))
             e[n++] = (entry){ .order = g.extras[i].order, .x = &g.extras[i] };
     qsort(e, (size_t)n, sizeof e[0], by_order);
     int k = 0;
@@ -1169,6 +1169,18 @@ const char *rl_menu_extra_shortcut(const char **action)
 static int controls_rows(row *rows, int max)
 {
     int k = 0;
+    for (uint32_t i = 0; i < g.nextras && k < max; i++) {
+        const rl_menu_extra *x = &g.extras[i];
+        if (!x->before_bindings || !x->page || strcmp(x->page, "Controls"))
+            continue;
+        row *r = &rows[k++];
+        memset(r, 0, sizeof *r);
+        r->kind = K_EXTRA;
+        r->col = -2;
+        sentence(r->id, sizeof r->id, x->id);
+        sentence(r->title, sizeof r->title, x->title);
+        sentence(r->sub, sizeof r->sub, x->sub);
+    }
     if (pr->no_bind_head) {
         g.player = 1;
     } else {
@@ -1692,7 +1704,17 @@ static void activate(const row *r, int index)
                 }
             }
         } else {
-            host_action(r->id);
+            void (*activate)(const char *) = NULL;
+            for (uint32_t i = 0; i < g.nextras; i++)
+                if (g.extras[i].activate && g.extras[i].id && !strcmp(r->id, g.extras[i].id))
+                    activate = g.extras[i].activate;
+            if (activate) {
+                pthread_mutex_unlock(&g.lock);
+                activate(r->id);
+                pthread_mutex_lock(&g.lock);
+            } else {
+                host_action(r->id);
+            }
         }
         break;
     case K_SUBPAGE:
@@ -2201,18 +2223,29 @@ int rl_menu_state(void)
     return s;
 }
 
-bool rl_menu_controls_page(void)
+bool rl_menu_open_settings_page(const char *page)
 {
     pthread_mutex_lock(&g.lock);
-    bool active = false;
-    if (g.state == RL_MENU_SETTINGS && !g.compact && !g.dialog && !*g.choice_key && !(g.home && portrait())) {
+    bool found = false;
+    if (g.state == RL_MENU_SETTINGS && !g.compact && !g.dialog) {
         const char *names[PAGES_MAX];
         const int count = pages(names, PAGES_MAX);
-        const char *name = *g.sub ? g.sub : g.page >= 0 && g.page < count ? names[g.page] : "";
-        active = !strcmp(name, "Controls");
+        for (int i = 0; i < count; i++) {
+            if (strcmp(page, names[i]))
+                continue;
+            g.page = i;
+            g.home = g.sidebar = false;
+            g.sub[0] = g.choice_key[0] = 0;
+            g.focus = 0;
+            g.scroll = 0;
+            view_changed();
+            wake();
+            found = true;
+            break;
+        }
     }
-    pthread_mutex_unlock(&g.lock);
-    return active;
+    after();
+    return found;
 }
 
 bool rl_menu_compact(void)

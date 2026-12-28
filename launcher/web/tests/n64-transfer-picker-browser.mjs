@@ -11,7 +11,7 @@ const [, , stock, optional, cartridge, out, missingColor, readColor, rom] = proc
 assert.ok(rom, 'usage: n64-transfer-picker-browser.mjs STOCK.wasm DEVICE.wasm CART.gbc OUT ABSENT_RGB READ_RGB SOURCE.z64');
 const web = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const page = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><canvas tabindex="0" style="position:fixed;inset:0;width:100%;height:100%"></canvas><script type="module">
-import {relift_build,relift_run,relift_run_view,relift_set_running,relift_run_frame,relift_run_stop} from './bridge.js';
+import {relift_build,relift_run,relift_run_view,relift_run_overlay,relift_set_running,relift_run_frame,relift_run_stop} from './bridge.js';
 window.start = async () => {
   const canvas = document.querySelector('canvas');
   canvas.focus();
@@ -34,6 +34,25 @@ window.start = async () => {
   const run = window.run = relift_run(bytes, []);
   relift_run_view(run, 0, 0, innerWidth, innerHeight, 1);
   relift_set_running(true);
+  const ctx = canvas.getContext('2d');
+  const overlay = document.createElement('canvas');
+  window.paintControls = true;
+  requestAnimationFrame(function paint() {
+    let p;
+    while ((p = relift_run_overlay(run))) {
+      overlay.width = p.width;
+      overlay.height = p.height;
+      if (p.w && p.h) overlay.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(p.rgba), p.w, p.h), p.x, p.y);
+    }
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      relift_run_view(run, 0, 0, innerWidth, innerHeight, 1);
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (overlay.width && overlay.height) ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
+    requestAnimationFrame(paint);
+  });
   window.color = () => {
     const frame = relift_run_frame(run);
     if (!frame) return '';
@@ -105,19 +124,31 @@ async function click(text) {
   await cdp('Input.dispatchMouseEvent', {type:'mousePressed', button:'left', clickCount:1, x, y});
   await cdp('Input.dispatchMouseEvent', {type:'mouseReleased', button:'left', clickCount:1, x, y});
 }
+async function guestPage(page) {
+  const before = await evaluate('run.seen?.count ?? 0');
+  await evaluate(`import('/events.js').then(({encode}) => run.events.push(encode(15, ${page})))`);
+  await until(`(run.seen?.count ?? 0) > ${before}`, 'Native Settings did not render');
+}
+async function openController() {
+  await key('Enter', 13);
+  await until(visible('Choose cartridge') + ' || ' + visible('Change cartridge'), 'Native Controls did not open its Controller 1 row');
+}
 async function openControls() {
   const before = await evaluate('run.seen?.count ?? 0');
   await key('F1', 112);
   await until(`(run.seen?.count ?? 0) > ${before}`, 'F1 did not open the actual running game menu');
   await key('Enter', 13);
-  for (let i = 0; i < 7 && !await evaluate(`!!(${visible('Controller 1')})`); i++) {
-    const count = await evaluate('run.seen?.count ?? 0');
-    await key('PageDown', 34);
-    await until(`(run.seen?.count ?? 0) > ${count} || !!(${visible('Controller 1')})`, 'No menu overlay after navigation');
-  }
-  await until(visible('Controller 1'), 'N64 in-game Controls does not offer Controller 1');
-  for (const n of [2, 3, 4]) assert.equal(await evaluate(`!!(${visible(`Controller ${n}`)})`), true);
-  await click('Controller 1');
+  await guestPage(3);
+  await openController();
+}
+async function tab(name, page) {
+  if (await evaluate(`!!(${visible('Back to Controls')})`)) await click('Back to Controls');
+  await guestPage(page);
+  const expected = await evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(document.querySelector('canvas').toDataURL()))))`);
+  await guestPage(3);
+  await openController();
+  await click(name);
+  await until(`document.querySelector('canvas').toDataURL() === ${JSON.stringify(expected)}`, `${name} did not open the real native page`);
 }
 let navigation = 0;
 async function launch(color) {
@@ -150,6 +181,30 @@ try {
   await launch(missingColor);
   assert.equal(requests.filter(([,p]) => p === '/optional.wasm').length, 0, 'Empty selection must never fetch the optional program');
   await openControls();
+  for (const [name, page] of [['Graphics',0],['Sound',1],['About',2],['Controls',3]]) await tab(name, page);
+  const savedBindings = async () => evaluate(`(async () => {
+    const {dataScope, loadData} = await import('/data.js');
+    const raw = await (await fetch('/stock.wasm')).arrayBuffer();
+    const scope = await dataScope(await WebAssembly.compile(raw), raw);
+    return [...await loadData(scope)].map(([name, data]) => [name, new TextDecoder().decode(data)]);
+  })()`);
+  await guestPage(3);
+  for (let i = 0; i < 5; i++) {
+    const count = await evaluate('run.seen.count');
+    await key('ArrowDown', 40);
+    await until(`run.seen.count > ${count}`, 'Binding row navigation did not redraw');
+  }
+  await key('Enter', 13);
+  await key('KeyV', 86);
+  let binding = '';
+  for (let i = 0; i < 15 && !binding.includes('key:v'); i++) {
+    binding = JSON.stringify(await savedBindings());
+    if (!binding.includes('key:v')) await evaluate(`new Promise(r => requestAnimationFrame(r))`);
+  }
+  assert.match(binding, /bind\.p1\.a/);
+  assert.match(binding, /key:v/);
+  await guestPage(3);
+  await openController();
   await choose(cartridge, 'Choose cartridge');
   await until(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`, 'Selected cartridge filename did not appear');
   await launch(readColor);
@@ -168,10 +223,9 @@ try {
       await until(`getComputedStyle(document.querySelector('.rl-n64-transfer')).getPropertyValue('--bg').trim() === ${JSON.stringify(color)}`, 'Incorrect picker theme');
       await shot(`${size}-${theme}-detail`);
       await click('Back to Controls');
-      await until(visible('Controller 4'), 'Controller list did not return');
-      assert.match(await evaluate(`(${visible('Controller 2')}).textContent`), /No cartridge chosen/);
+      await guestPage(3);
       await shot(`${size}-${theme}-list`);
-      await click('Controller 1');
+      await openController();
     }
   }
   await click('Remove');

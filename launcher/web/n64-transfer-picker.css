@@ -14,7 +14,8 @@
 .rl-n64-transfer .layout { display:grid;grid-template-columns:170px minmax(0,1fr) }
 .rl-n64-transfer nav { padding:16px 10px;border-right:1px solid var(--line) }
 .rl-n64-transfer nav span, .rl-n64-transfer nav button { display:block;width:100%;text-align:left;padding:11px 14px }
-.rl-n64-transfer nav button { background:var(--soft);color:var(--text);border:0;border-left:4px solid var(--accent);border-radius:12px;font-weight:650 }
+.rl-n64-transfer nav button { background:transparent;color:var(--text);border:0;border-radius:12px }
+.rl-n64-transfer nav button[aria-current] { background:var(--soft);border-left:4px solid var(--accent);font-weight:650 }
 .rl-n64-transfer .choice { padding:16px 20px 20px;min-width:0 }
 .rl-n64-transfer h1 { margin:0 0 14px;font-size:24px;line-height:1.2 }
 .rl-n64-transfer h2 { margin:0;font-size:18px }

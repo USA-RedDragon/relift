@@ -56,9 +56,8 @@ export async function usableTransferCartridge(file) {
 const panel = `<main><section class="mock" aria-label="Nintendo 64 settings">
   <header class="top"><div><strong>Nintendo 64</strong><div class="sub">Settings</div></div><button class="action" data-back-game type="button">Back to game</button></header>
   <div class="layout">
-    <nav aria-label="Settings pages"><span>Graphics</span><span>Sound</span><button data-controls aria-current="page" type="button">Controls</button><span>About</span></nav>
-    <section class="choice" data-list aria-labelledby="n64-transfer-controls"><h1 id="n64-transfer-controls">Controls</h1><div class="ports" data-ports></div></section>
-    <section class="choice detail" data-detail aria-labelledby="n64-transfer-controller" hidden>
+    <nav aria-label="Settings pages"><button type="button">Graphics</button><button type="button">Sound</button><button aria-current="page" type="button">Controls</button><button type="button">About</button></nav>
+    <section class="choice detail" aria-labelledby="n64-transfer-controller">
       <h1><button class="back" data-back aria-label="Back to Controls" type="button">‹</button><span id="n64-transfer-controller"></span></h1>
       <div class="card"><h2>Transfer Pak</h2><p class="name" data-selected aria-live="polite"></p><div class="actions"><button class="action" data-pick type="button">Choose cartridge</button><button class="quiet" data-remove type="button" hidden>Remove</button></div><p class="error" data-problem role="alert" hidden>This file isn’t a usable Game Boy or Game Boy Color cartridge.</p></div>
       <p class="hint">Using a Transfer Pak adds about 0.7 MB to the game’s download.</p>
@@ -67,7 +66,7 @@ const panel = `<main><section class="mock" aria-label="Nintendo 64 settings">
   </div>
 </section><input type="file" accept=".gb,.gbc" hidden></main>`;
 
-export function makeTransferPicker(key, selected, backToGame, prepare, dismiss) {
+export function makeTransferPicker(key, selected, port, backToGame, prepare, navigate, update) {
   const ui = document.createElement('div');
   ui.className = 'rl-n64-transfer';
   ui.setAttribute('popover', 'manual');
@@ -78,59 +77,30 @@ export function makeTransferPicker(key, selected, backToGame, prepare, dismiss) 
   ui.prepend(css);
   const $ = query => ui.querySelector(query);
   const pick = $('[data-pick]'), remove = $('[data-remove]'), input = $('input'), problem = $('[data-problem]');
-  const rows = [];
-  let current = -1, busy = false;
+  let busy = false;
+  $('#n64-transfer-controller').textContent = `Controller ${port + 1}`;
 
   function redraw() {
-    for (const [port, {value}] of rows.entries()) value.textContent = `Transfer Pak · ${selected[port]?.name ?? 'No cartridge chosen'}`;
-    if (current < 0) return;
-    const file = selected[current];
+    const file = selected[port];
     $('[data-selected]').textContent = file?.name ?? 'No cartridge chosen';
     pick.textContent = file ? 'Change cartridge' : 'Choose cartridge';
     remove.hidden = !file;
   }
-  function list() {
-    const old = current;
-    current = -1;
-    $('[data-detail]').hidden = true;
-    $('[data-list]').hidden = false;
-    if (old >= 0) rows[old].button.focus();
-  }
-  for (let port = 0; port < 4; port++) {
-    const button = document.createElement('button');
-    button.className = 'port';
-    button.type = 'button';
-    const name = document.createElement('span'), value = document.createElement('small'), arrow = document.createElement('b');
-    name.textContent = `Controller ${port + 1}`;
-    arrow.textContent = '›';
-    arrow.setAttribute('aria-hidden', 'true');
-    button.append(name, value, arrow);
-    button.onclick = () => {
-      current = port;
-      $('[data-list]').hidden = true;
-      $('[data-detail]').hidden = false;
-      problem.hidden = true;
-      $('#n64-transfer-controller').textContent = name.textContent;
-      redraw();
-      $('[data-back]').focus();
-    };
-    $('[data-ports]').append(button);
-    rows.push({button, value});
-  }
-  async function change(port, file) {
-    if (busy || port < 0) return;
+  async function change(file) {
+    if (busy) return;
     busy = pick.disabled = remove.disabled = true;
     ui.setAttribute('aria-busy', 'true');
     try {
       if (file && !await usableTransferCartridge(file)) {
-        if (current === port) problem.hidden = false;
+        problem.hidden = false;
         return;
       }
       if (file) await prepare();
       if (!ui.isConnected) return;
       await transaction('readwrite', s => file ? s.put(file, [key, port]) : s.delete([key, port]));
       selected[port] = file;
-      if (current === port) problem.hidden = true;
+      problem.hidden = true;
+      update(port, file);
       redraw();
     } catch (error) { console.error('Transfer Pak storage', error); }
     finally {
@@ -138,23 +108,24 @@ export function makeTransferPicker(key, selected, backToGame, prepare, dismiss) 
       ui.removeAttribute('aria-busy');
     }
   }
-  let choosing = -1;
   pick.onclick = () => {
-    choosing = current;
     input.value = '';
     input.click();
   };
-  input.onchange = () => { if (input.files[0]) void change(choosing, input.files[0]); };
-  remove.onclick = () => void change(current);
-  $('[data-back]').onclick = list;
-  $('[data-controls]').onclick = () => { if (current >= 0) list(); else dismiss(); };
+  input.onchange = () => { if (input.files[0]) void change(input.files[0]); };
+  remove.onclick = () => void change();
+  $('[data-back]').onclick = () => navigate(3);
+  for (const button of ui.querySelectorAll('nav button')) {
+    const page = ['Graphics', 'Sound', 'About', 'Controls'].indexOf(button.textContent);
+    button.onclick = () => navigate(page);
+  }
   $('[data-back-game]').onclick = backToGame;
   ui.onkeydown = e => {
-    if (e.key === 'Escape') { e.preventDefault(); if (current >= 0) list(); else dismiss(); }
+    if (e.key === 'Escape') { e.preventDefault(); navigate(3); }
   };
   redraw();
   document.body.append(ui);
   if (typeof ui.showPopover === 'function') ui.showPopover();
-  rows[0].button.focus();
+  $('[data-back]').focus();
   return ui;
 }

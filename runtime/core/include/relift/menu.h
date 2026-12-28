@@ -65,6 +65,9 @@ typedef struct rl_menu_extra {
     const char *title, *sub, *sub2;
     /** @brief A pill such as "Next start", or NULL. */
     const char *pill;
+    /** @brief Place this interactive row ahead of the Controls binding editor. */
+    bool before_bindings;
+    void (*activate)(const char *id);
 } rl_menu_extra;
 
 /** @brief What the host does for the menu. Any member may be NULL. */
@@ -138,7 +141,7 @@ RL_RUNTIME_API void rl_menu_open(int what, bool launcher);
 RL_RUNTIME_API void rl_menu_close(void);
 /** @brief What shows (enum rl_menu_state). */
 RL_RUNTIME_API int rl_menu_state(void);
-RL_RUNTIME_API bool rl_menu_controls_page(void);
+RL_RUNTIME_API bool rl_menu_open_settings_page(const char *page);
 /** @brief Monotonic nanoseconds excluding time spent in the pause/settings menu. */
 RL_RUNTIME_API uint64_t rl_menu_game_clock_ns(void);
 /** @brief True when a screen opened before the game started is showing (launcher mode). */

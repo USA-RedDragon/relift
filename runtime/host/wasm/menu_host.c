@@ -24,7 +24,42 @@ static uint64_t now_ns(void)
     return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
 
-static void event(const uint8_t e[16]) { rl_menu_wire_event(e, now_ns()); }
+enum { TRANSFER_PAGE = 15, TRANSFER_LABEL = 16, TRANSFER_THEME = 17 };
+static bool transfer_picker;
+static char transfer_labels[4][144];
+static rl_menu_extra transfer_rows[4];
+static const char *const transfer_ids[] = {"n64-transfer-1", "n64-transfer-2", "n64-transfer-3", "n64-transfer-4"};
+
+static void event(const uint8_t e[16])
+{
+    if (transfer_picker && e[0] == TRANSFER_THEME) {
+        rl_menu_set_dark(e[4] != 0);
+        return;
+    }
+    if (transfer_picker && e[0] == TRANSFER_PAGE) {
+        static const char *const pages[] = {"Graphics", "Sound", "About", "Controls"};
+        if (e[4] < sizeof pages / sizeof *pages)
+            rl_menu_open_settings_page(pages[e[4]]);
+        return;
+    }
+    if (transfer_picker && e[0] == TRANSFER_LABEL) {
+        const unsigned port = e[1], at = e[2], len = e[3];
+        if (port < 4 && len <= 12 && at + len < sizeof transfer_labels[port]) {
+            memcpy(transfer_labels[port] + at, e + 4, len);
+            transfer_labels[port][at + len] = 0;
+            rl_menu_set_extras(transfer_rows, 4);
+        }
+        return;
+    }
+    rl_menu_wire_event(e, now_ns());
+}
+
+static void transfer_action(const char *id)
+{
+    for (uint8_t i = 0; i < 4; i++)
+        if (!strcmp(id, transfer_ids[i]))
+            rl_channel_transfer_picker(i);
+}
 
 void rl_wasm_menu_save(void (*save)(void)) { rl_channel_on_flush(save); }
 
@@ -111,7 +146,20 @@ void rl_wasm_menu_start(const char *id, const char *name, int argc, char **argv)
     rl_settings_set_app("relift");
     rl_settings_set_game(id);
     rl_settings_args(argc, argv);
+    transfer_picker = false;
+    if (!strcmp(id, "n64"))
+        for (int i = 1; i < argc; i++)
+            transfer_picker |= !strcmp(argv[i], "--relift-n64-transfer-picker");
     rl_menu_set_host(&g_host);
+    if (transfer_picker) {
+        static const char *const titles[] = {"Controller 1", "Controller 2", "Controller 3", "Controller 4"};
+        for (unsigned i = 0; i < 4; i++) {
+            snprintf(transfer_labels[i], sizeof transfer_labels[i], "Transfer Pak · No cartridge chosen");
+            transfer_rows[i] = (rl_menu_extra){ .page = "Controls", .id = transfer_ids[i], .title = titles[i],
+                                               .sub = transfer_labels[i], .before_bindings = true, .activate = transfer_action };
+        }
+        rl_menu_set_extras(transfer_rows, 4);
+    }
     rl_menu_load_notices("/assets/licenses/runtime-NOTICES");
     rl_touchpad_set_host(&g_tp_host);
     rl_menu_set_host_kind(RL_HOST_DESKTOP, true);

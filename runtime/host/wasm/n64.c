@@ -128,19 +128,11 @@ static bool next_keys(rl_n64 *m)
                                    RL_N64_PAD_C_UP, RL_N64_PAD_C_DOWN, RL_N64_PAD_C_LEFT, RL_N64_PAD_C_RIGHT};
     static const char *const controls[] = {"a", "b", "z", "start", "right", "left", "up", "down", "r", "l",
                                           "c_up", "c_down", "c_left", "c_right"};
-    static bool picker_open;
-    bool paused;
     uint32_t mask;
     do {
         if (!rl_channel_keys(&mask))
             return false;
-        paused = rl_wasm_menu_frame();
-        const bool controls = paused && rl_menu_controls_page();
-        if (controls != picker_open) {
-            picker_open = controls;
-            rl_channel_n64_controls(controls);
-        }
-    } while (paused);
+    } while (rl_wasm_menu_frame());
     mask |= rl_wasm_pad_bits(controls, sizeof map / sizeof *map);
     uint16_t buttons = 0;
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++)

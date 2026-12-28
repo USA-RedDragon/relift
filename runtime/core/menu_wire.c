@@ -11,6 +11,7 @@
 #include <relift/touchpad.h>
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 static rl_menu_repeat g_repeat;
@@ -26,6 +27,21 @@ static void put16(uint8_t *p, int i, uint32_t v)
 {
     p[i * 2] = (uint8_t)v;
     p[i * 2 + 1] = (uint8_t)(v >> 8);
+}
+
+#include <relift/input_names.h>
+
+static void capture_key_usage(unsigned usage)
+{
+    const char *name = NULL;
+#define X(kind, text, code) if (!strcmp(#kind, "KEY") && usage == (unsigned)(code)) name = text;
+    RL_INPUT_NAMES(X)
+#undef X
+    if (name) {
+        char token[48];
+        snprintf(token, sizeof token, "key:%s", name);
+        rl_menu_capture(token);
+    }
 }
 
 /* USB HID usages and tokens from input_names.h. Insert and Page Up/Down are navigation only. */
@@ -246,6 +262,10 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
         if (open)
             rl_menu_wheel((float)a / 100.0f);
         break;
+    case RL_WIRE_HID_KEY:
+        if (open && b && a > 0 && a < 256 && rl_menu_input_owner() == RL_OWNER_BIND)
+            capture_key_usage((unsigned)a);
+        break;
     case RL_WIRE_KEY:
         if (a > RL_WIRE_KEY_NONE && a < RL_WIRE_KEY_COUNT) {
             unsigned physical = (uint32_t)c >> RL_WIRE_KEY_PHYSICAL_SHIFT & 255u;
@@ -256,6 +276,10 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
                     g_raw.keys[usage / 64] |= bit;
                 else
                     g_raw.keys[usage / 64] &= ~bit;
+            }
+            if (open && b && usage && a != RL_WIRE_KEY_ESCAPE && rl_menu_input_owner() == RL_OWNER_BIND) {
+                capture_key_usage(usage);
+                break;
             }
             if (measuring || rl_ports_binding_uses(shortcuts(), keys[a].token, -1))
                 g_repeat.deadline = 0;

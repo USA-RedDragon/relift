@@ -34,7 +34,7 @@ bool rl_channel_timing(uint32_t hz);
 bool rl_channel_overlay(const uint8_t *payload, size_t size);
 /** @brief Requests that the page open a UTF-8 HTTPS URL ('U' message, without NUL). */
 bool rl_channel_open_url(const char *url);
-bool rl_channel_n64_controls(bool open);
+bool rl_channel_transfer_picker(uint8_t port);
 /** @brief Sends where the picture goes inside the overlay's window ('P': four u16 x, y, w, h in window pixels; zeros: the host's own fit). */
 bool rl_channel_picture(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 /** @brief Blocks for the next input message; false at the host's end of input. */

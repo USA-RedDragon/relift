@@ -286,14 +286,23 @@ static float layout_controls(row *rows, int n, int pi, float x, float y, float c
     float cardw = wide ? floorf((cw - CARD_GAP) * 0.48f) : cw;
     card_plan cp = plan_card((unsigned)rows[pi].art, cardw, wide, uh, k);
     float top = y;
-    for (int i = 0; i < n; i++)
+    int leading = 0;
+    while (leading < n && rows[leading].kind == K_EXTRA && rows[leading].col == -2) {
+        row *r = &rows[leading++];
+        r->x = x;
+        r->y = top;
+        r->w = cw;
+        r->h = row_height(r, cw, k);
+        top += r->h + 18;
+    }
+    for (int i = leading; i < n; i++)
         if (rows[i].kind == K_TABS) {
             rows[i].x = x;
-            rows[i].y = y;
+            rows[i].y = top;
             rows[i].w = cw;
             rows[i].h = 70;
-            rows[i].pin = true;
-            top = y + 70 + 30;
+            rows[i].pin = leading == 0;
+            top += 70 + 30;
             break;
         }
     row *pic = &rows[pi];
@@ -301,11 +310,11 @@ static float layout_controls(row *rows, int n, int pi, float x, float y, float c
     pic->y = top;
     pic->w = cardw;
     pic->h = cp.h;
-    pic->pin = true;
+    pic->pin = leading == 0;
     pic->col = cp.mode;
     float rx = wide ? x + cardw + CARD_GAP : x, rw = wide ? cw - cardw - CARD_GAP : cw;
     float cy = wide ? top : top + cp.h + 30;
-    for (int i = 0; i < n; i++) {
+    for (int i = leading; i < n; i++) {
         row *r = &rows[i];
         if (r->kind == K_TABS || r->kind == K_PICTURE)
             continue;
