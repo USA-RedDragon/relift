@@ -908,6 +908,7 @@ TEST(nvn_xfb_mirrored_counts_move_on_the_device_in_command_order)
 TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
 {
     rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
@@ -917,6 +918,7 @@ TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
     CHECK(gpu != at);
+    CHECK(!nvn_mirror_guest(at, size));
     void *buf = NULL;
     uint64_t off = 0;
     CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu), 16, &buf, &off));
