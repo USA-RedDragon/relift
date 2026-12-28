@@ -19,6 +19,9 @@
 .equ SYS_sched_setparam, 5139
 .equ SYS_sched_setscheduler, 5141
 .equ SYS_getuid, 5100
+.equ SYS_capget, 5123
+.equ SYS_capset, 5124
+.equ SYS_prctl, 5153
 .equ SYS_setuid, 5103
 .equ SYS_setgid, 5104
 .equ SYS_setreuid, 5111
@@ -69,6 +72,9 @@
 .equ SYS_sched_setparam, 6139
 .equ SYS_sched_setscheduler, 6141
 .equ SYS_getuid, 6100
+.equ SYS_capget, 6123
+.equ SYS_capset, 6124
+.equ SYS_prctl, 6153
 .equ SYS_setuid, 6103
 .equ SYS_setgid, 6104
 .equ SYS_setreuid, 6111
@@ -122,6 +128,9 @@
 .equ SYS_sched_setparam, 4158
 .equ SYS_sched_setscheduler, 4160
 .equ SYS_getuid, 4024
+.equ SYS_capget, 4204
+.equ SYS_capset, 4205
+.equ SYS_prctl, 4192
 .equ SYS_setuid, 4023
 .equ SYS_setgid, 4046
 .equ SYS_setreuid, 4070
@@ -172,6 +181,43 @@
 _start:
     ADD $sp, $sp, -2048
     call SYS_getppid
+    lui $8, 0x2008
+    ori $8, $8, 0x0522
+    sw $8, 1840($sp)
+    sw $zero, 1844($sp)
+    addiu $8, $zero, -1
+    sw $8, 1872($sp)
+    ADD $4, $sp, 1840
+    ADD $5, $sp, 1848
+    call SYS_capget
+    check $2, 0
+    lw $8, 1872($sp)
+    check $8, -1
+    ADD $4, $sp, 1840
+    ADD $5, $sp, 1848
+    call SYS_capset
+    check $2, 0
+    addiu $4, $zero, 15
+    PTR $5, task_name
+    move $6, $zero
+    move $7, $zero
+    move $8, $zero
+    sw $zero, 16($sp)
+    call SYS_prctl
+    check $2, 0
+    addiu $4, $zero, 16
+    ADD $5, $sp, 1880
+    move $6, $zero
+    move $7, $zero
+    move $8, $zero
+    call SYS_prctl
+    check $2, 0
+    lbu $8, 1880($sp)
+    check $8, 109
+    lbu $8, 1883($sp)
+    check $8, 115
+    lbu $8, 1884($sp)
+    check $8, 0
     .macro ids nr
     ADD $4, $sp, 512
     ADD $5, $sp, 516
@@ -477,3 +523,5 @@ fail:
     addiu $2, $zero, EXIT_NR
     syscall
 .size _start, .-_start
+.section .rodata
+task_name: .asciz "mips"

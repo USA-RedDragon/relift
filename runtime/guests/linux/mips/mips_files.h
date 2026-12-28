@@ -11,7 +11,7 @@
 
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
-    MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
+    MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -197,6 +197,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4158, 6139, 5139}, NR_sched_setparam, MARG_DIRECT},
         {{4160, 6141, 5141}, NR_sched_setscheduler, MARG_DIRECT},
         {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
+        {{4204, 6123, 5123}, NR_capget, MARG_DIRECT},
+        {{4205, 6124, 5124}, NR_capset, MARG_DIRECT},
+        {{4192, 6153, 5153}, NR_prctl, MARG_TASK_NAME},
         {{4023, 6103, 5103}, NR_setuid, MARG_DIRECT},
         {{4046, 6104, 5104}, NR_setgid, MARG_DIRECT},
         {{4070, 6111, 5111}, NR_setreuid, MARG_DIRECT},
@@ -560,6 +563,13 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     }
     case MARG_PGRP:
         args[0] = 0;
+        break;
+    case MARG_TASK_NAME:
+        if (args[0] != 15 && args[0] != 16) {
+            rl_guest_stop_at(c, "MIPS prctl", c->pc - 4, "unsupported MIPS prctl operation %llu", (unsigned long long)args[0]);
+            *result = LX_PENDING;
+            return true;
+        }
         break;
     case MARG_CREAT:
         args[3] = args[1];
