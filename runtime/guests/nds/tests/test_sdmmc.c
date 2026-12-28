@@ -288,6 +288,8 @@ TEST(sd_backend_read_failure_reports_an_error_without_publishing_a_block)
     CHECK_EQ(r7(t, SD(0x30), 2), 0x0807);
 }
 
+static void data32(ndst *t);
+
 TEST(sd_second_read_block_failure_does_not_publish_more_data)
 {
     ndst *t = machine(true);
