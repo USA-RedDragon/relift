@@ -134,6 +134,7 @@ const char *rl_orbis_sys_timer(const rl_orbis_call *k, uint32_t nr, int64_t *res
 void rl_orbis_process_set_args(int argc, uint64_t argv);
 void rl_orbis_proc_reset(void);
 bool rl_orbis_proc_sched(bool caller, rl_orbis_sched *out);
+int rl_orbis_proc_setprio(bool caller, int32_t priority);
 const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result);
 
 /** @brief Keys a process holds. */

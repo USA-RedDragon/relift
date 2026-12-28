@@ -622,20 +622,44 @@ int rl_orbis_thread_attrs_get(uint64_t handle, rl_orbis_thread_attrs *out)
     return live ? 0 : RL_ORBIS_ESRCH;
 }
 
-bool rl_orbis_proc_sched(bool caller, rl_orbis_sched *out)
+static rl_orbis_thread *proc_sched_target(bool caller)
 {
-    pthread_mutex_lock(&g_lock);
-    const rl_orbis_thread *t = t_self;
+    rl_orbis_thread *t = t_self;
     if (!caller) {
         t = g_threads;
         while (t && !t->is_main)
             t = t->next;
     }
-    const bool live = t && !t->finished;
-    if (live)
+    return t && !t->finished ? t : NULL;
+}
+
+bool rl_orbis_proc_sched(bool caller, rl_orbis_sched *out)
+{
+    pthread_mutex_lock(&g_lock);
+    const rl_orbis_thread *t = proc_sched_target(caller);
+    const bool live = t != NULL;
+    if (t)
         *out = t->sched;
     pthread_mutex_unlock(&g_lock);
     return live;
+}
+
+int rl_orbis_proc_setprio(bool caller, int32_t priority)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = proc_sched_target(caller);
+    int error = RL_ORBIS_ESRCH;
+    if (t) {
+        if (priority < RL_ORBIS_PRIO_MIN || priority > RL_ORBIS_PRIO_MAX) {
+            error = t->sched.policy == 2 ? RL_ORBIS_EINVAL : RL_ORBIS_EPERM;
+        } else {
+            t->sched.priority = priority;
+            priority_hint(t->rt, priority);
+            error = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return error;
 }
 
 int rl_orbis_thread_sched_get(uint64_t handle, rl_orbis_sched *out)

@@ -127,6 +127,43 @@ static const char *sysctl_query(const rl_orbis_call *k, int64_t *result)
     return NULL;
 }
 
+static const char *proc_nice(uint32_t nr, uint32_t which, uint32_t who, int64_t *result)
+{
+    enum { NICE_PROCESS = 0, NICE_GROUP = 1, NICE_USER = 2 };
+    switch (which) {
+    case NICE_PROCESS: case NICE_GROUP:
+        if (who && who != PROC_PID) {
+            *result = -RL_ORBIS_ESRCH;
+            return NULL;
+        }
+        break;
+    case NICE_USER:
+        if (who && who != PROC_UID) {
+            *result = -RL_ORBIS_ESRCH;
+            return NULL;
+        }
+        break;
+    default:
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    return nr == 96 ? "setpriority: guest nice policy is not modeled" : "getpriority: guest nice value is not modeled";
+}
+
+static int64_t sched_modify(const rl_orbis_call *k, uint32_t nr, uint32_t pid)
+{
+    int32_t priority;
+    if (!copy_in(k->a[nr == 327 ? 1 : 2], &priority, sizeof priority))
+        return -RL_ORBIS_EFAULT;
+    if (pid && pid != PROC_PID)
+        return -RL_ORBIS_ESRCH;
+    if (nr == 329) {
+        rl_orbis_sched current;
+        return rl_orbis_proc_sched(pid == 0, &current) ? -RL_ORBIS_EPERM : -RL_ORBIS_ESRCH;
+    }
+    return -rl_orbis_proc_setprio(pid == 0, priority);
+}
+
 static const char *wait_without_children(const rl_orbis_call *k, bool wait6, int64_t *result)
 {
     enum { WAIT_NOHANG = 1, WAIT_STOPPED = 2, WAIT_CONTINUED = 4, WAIT_NOWAIT = 8, WAIT_EXITED = 16, WAIT_TRAPPED = 32 };
@@ -155,6 +192,10 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     switch (nr) {
     case 7: return wait_without_children(k, false, result);
     case 677: return wait_without_children(k, true, result);
+    case 96: case 100: return proc_nice(nr, a, (uint32_t)k->a[1], result);
+    case 327: case 329:
+        *result = sched_modify(k, nr, a);
+        return NULL;
     case 82: {
         const int32_t group = (int32_t)k->a[1];
         if (group < 0)

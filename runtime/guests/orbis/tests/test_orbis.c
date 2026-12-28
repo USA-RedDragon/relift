@@ -14963,6 +14963,42 @@ TEST(orbis_ps4_raw_proc_next_getsid) { raw_process_group_followup(false, 310); }
 TEST(orbis_ps5_raw_proc_next_getsid) { raw_process_group_followup(true, 310); }
 TEST(orbis_ps5_raw_proc_next_wait6) { raw_process_group_followup(true, 677); }
 
+static void raw_sched_followup(bool ps5, uint32_t nr)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const uint32_t priority = 444;
+    CHECK(rl_orbis_write(p, &priority, sizeof priority));
+    if (nr == 96 || nr == 100) {
+        raw_signal_request(nr, 0, 2, 0, RL_ORBIS_ESRCH);
+        raw_signal_request(nr, 3, 0, 0, RL_ORBIS_EINVAL);
+        const uint64_t args[6] = { 0, 0, 0 };
+        CHECK_EQ(raw_vm_call(nr, args), RL_PENDING);
+    } else if (nr == 327) {
+        raw_signal_request(327, 0, p, 0, 0);
+        raw_signal_request(328, 0, p + 16, 0, 0);
+        CHECK_EQ(rl_orbis_ld64(p + 16), priority);
+        raw_signal_request(327, 2, p, 0, RL_ORBIS_ESRCH);
+        raw_signal_request(327, 2, UINT64_MAX, 0, RL_ORBIS_EFAULT);
+    } else {
+        raw_signal_request(329, 0, 1, p, RL_ORBIS_EPERM);
+        raw_signal_request(329, 2, 1, p, RL_ORBIS_ESRCH);
+        raw_signal_request(329, 2, 1, UINT64_MAX, RL_ORBIS_EFAULT);
+        raw_signal_request(328, 0, p + 16, 0, 0);
+        CHECK_EQ(rl_orbis_ld64(p + 16), RL_ORBIS_PRIO_DEFAULT);
+    }
+}
+
+TEST(orbis_ps4_raw_sched_next_setpriority) { raw_sched_followup(false, 96); }
+TEST(orbis_ps5_raw_sched_next_setpriority) { raw_sched_followup(true, 96); }
+TEST(orbis_ps4_raw_sched_next_getpriority) { raw_sched_followup(false, 100); }
+TEST(orbis_ps5_raw_sched_next_getpriority) { raw_sched_followup(true, 100); }
+TEST(orbis_ps4_raw_sched_next_setparam) { raw_sched_followup(false, 327); }
+TEST(orbis_ps5_raw_sched_next_setparam) { raw_sched_followup(true, 327); }
+TEST(orbis_ps4_raw_sched_next_setscheduler) { raw_sched_followup(false, 329); }
+TEST(orbis_ps5_raw_sched_next_setscheduler) { raw_sched_followup(true, 329); }
+
 static void raw_sigprocmask_contract(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);

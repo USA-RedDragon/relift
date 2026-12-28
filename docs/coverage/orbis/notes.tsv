@@ -39,6 +39,8 @@ syscalls	partial	442 443	Guest-local wake tokens and interruptible suspension; s
 syscalls	partial	456	Signal zero checks the virtual process without delivering a signal. Nonzero delivery requires queued payloads, limits and siginfo.
 syscalls	partial	7	Childless virtual process returns ECHILD without output writes, with ordinary option validation. Child lifecycle and Linux clone waits are not modeled.
 syscalls	partial	82 147 310	Known absent targets and virtual-group errors are implemented. Session identity, successful topology changes and additional processes are not modeled.
+syscalls	partial	96 100	Invalid selectors and absent virtual targets produce errors. Live nice values and their mutation policy are not modeled.
+syscalls	partial	327 329	Setparam updates the existing guest scheduler record; the ordinary guest cannot select a new scheduler policy. Console priority ranges, privileged policy changes and native scheduling equivalence are not verified.
 syscalls	partial	464	Raw naming updates a live guest thread's stored label. Native process listings, tracing and debugger records are not modeled.
 syscalls	partial	481	Raw signal zero checks live threads in the virtual guest process. Nonzero delivery and cross-process permission checks are not modeled.
 syscalls	partial	433	Signal zero checks published guest IDs. Peer broadcast handles caught and ignored signals. Directed nonzero delivery to an individual thread is unsupported.
