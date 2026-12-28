@@ -7792,8 +7792,8 @@ TEST(orbis_ps5_agc_create_prim_state_writes_only_measured_register_pairs)
     CHECK(g_c != NULL);
     agc_prim_shader();
     const uint64_t cx = DATA + 0xa00, uc = DATA + 0xc00;
-    const uint32_t topologies[] = { 4, 17 };
-    const uint32_t output_types[] = { 2, 4 };
+    const uint32_t topologies[] = { 1, 2, 4, 5, 6, 7, 9, 17 };
+    const uint32_t output_types[] = { 0, 1, 2, 2, 2, 3, 2, 4 };
     for (unsigned i = 0; i < sizeof topologies / sizeof topologies[0]; ++i) {
         uint32_t got_cx[16], got_uc[16];
         memset(got_cx, 0xa5, sizeof got_cx);

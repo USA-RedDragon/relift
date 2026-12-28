@@ -213,27 +213,37 @@ static bool prim_overlap(uint64_t a, uint64_t an, uint64_t b, uint64_t bn)
 }
 
 /** @brief Native obSCEne de5efc40, agc.c:4394-4497 and report-20261013-172400.log:23254-23287.
- * Sentinel observations cover the described ES, null HS and topologies 4 and 17 only.
+ * Zeroed output observations cover eight topologies for this ES and null HS;
+ * the sentinel observations cover 4 and 17 only.
  * GFX10 context and uconfig register identities agree with Kyty 4733b7e1 (MIT) and Mesa gfx103.json. */
 uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
 {
     const uint64_t cx = k->a[0], uc = k->a[1], shader = k->a[3];
     const uint32_t topology = (uint32_t)k->a[4];
-    if (k->a[2] || (topology != 4 && topology != 17))
-        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured HS or topology");
+    uint32_t output;
+    switch (k->a[2] ? 0 : topology) {
+    case 1: output = 0; break;
+    case 2: output = 1; break;
+    case 4: case 5: case 6: case 9: output = 2; break;
+    case 7: output = 3; break;
+    case 17: output = 4; break;
+    default: rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured HS or topology");
+    }
 
     agc_shader_header h;
     uint32_t specials[12];
     const uint32_t measured_specials[] = { 0, 0, 0, 0, 1, 0x90000, 0, 0, 0, 0, 0x262, 0 };
     if (!shader || (shader & 7) || !rl_orbis_guest_accessible(shader, sizeof h, RL_VM_R) ||
         !rl_orbis_read(shader, &h, sizeof h) || h.magic != 0x34333231 || h.version != 24 || h.stage != 2 ||
-        h.size != 304 || !h.code || !h.length || h.special_size != sizeof specials ||
+        h.size != 304 || !h.code || !h.length || (h.length & 3) || (h.code & UINT64_C(0xffff0000000000ff)) ||
+        h.cx_count || h.input_count || h.output_count || h.sh_count != 10 || h.sh != shader + 144 ||
+        h.user != shader + 224 || h.special_size != sizeof specials ||
         h.specials != shader + sizeof h || !rl_orbis_guest_accessible(shader, h.size, RL_VM_R) ||
         !rl_orbis_guest_accessible(h.code, h.length, RL_VM_R) || !rl_orbis_read(h.specials, specials, sizeof specials) ||
         memcmp(specials, measured_specials, sizeof specials))
         rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured shader specials");
 
-    const uint32_t cx_pairs[] = { 0, 0, 0x29b, topology == 4 ? 2 : 4 };
+    const uint32_t cx_pairs[] = { 0, 0, 0x29b, output };
     const uint32_t uc_pairs[] = { 0, 0, 0x262, 0, 0x242, topology };
     if (!cx || !uc || ((cx | uc) & 3) || !rl_orbis_guest_accessible(cx, sizeof cx_pairs, RL_VM_W) ||
         !rl_orbis_guest_accessible(uc, sizeof uc_pairs, RL_VM_W) || prim_overlap(cx, sizeof cx_pairs, uc, sizeof uc_pairs) ||
