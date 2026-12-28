@@ -120,12 +120,14 @@ TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
         CHECK_EQ(rl_n64_read(t.m, a + 0x24, 4), 0x500u);
     }
     for (unsigned off = 0x10; off <= 0x20; off += 4) {
+        const uint32_t broadcast = off == 0x14 ? 0x0200 : off == 0x1C ? 0x0040C0E0 : 0x1234;
+        const uint32_t selected = off == 0x14 ? 0x0300 : off == 0x1C ? 0x0040C0E0 : 0xABCD;
         rl_n64_write(t.m, base + 0x80000 + off, 4, 0x1234);
         CHECK_EQ(rl_n64_read(t.m, base + 0x80000 + off, 4), 0);
         rl_n64_write(t.m, base + 0x800 + off, 4, 0xabcd);
-        CHECK_EQ(rl_n64_read(t.m, base + off, 4), 0x1234);
-        CHECK_EQ(rl_n64_read(t.m, base + 0xc00 + off, 4), 0xabcd);
-        CHECK_EQ(rl_n64_read(t.m, base + 0x1800 + off, 4), 0x1234);
+        CHECK_EQ(rl_n64_read(t.m, base + off, 4), broadcast);
+        CHECK_EQ(rl_n64_read(t.m, base + 0xc00 + off, 4), selected);
+        CHECK_EQ(rl_n64_read(t.m, base + 0x1800 + off, 4), broadcast);
     }
     rl_n64_write(t.m, base + 8, 4, 0x20);
     CHECK_EQ(rl_n64_read(t.m, base + 8, 4), 0x03030223);
@@ -145,6 +147,42 @@ TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
     CHECK_EQ(rl_n64_read(t.m, base + 0x2000, 4), 0);
     rl_n64_write(t.m, 0x0470000cu, 4, 0x14);
     CHECK_EQ(rl_n64_read(t.m, base + 0x2000, 4), 0xb4190010u);
+    mach_free(&t);
+}
+
+TEST(n64_rdram_refrow_fields_are_per_chip)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_boot_info b = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &b);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x2000u);
+    const uint32_t ref = 0x03F00014u, next = ref + 0x800u, broadcast = ref + 0x80000u;
+    rl_n64_write(t.m, broadcast, 4, 0xAA55FFAAu);
+    CHECK_EQ(rl_n64_read(t.m, broadcast, 4), 0);
+    CHECK_EQ(rl_n64_read(t.m, ref, 4), 0xAA000300u);
+    CHECK_EQ(rl_n64_read(t.m, next, 4), 0xAA000300u);
+    rl_n64_write(t.m, next, 4, 0x550802FFu);
+    CHECK_EQ(rl_n64_read(t.m, ref, 4), 0xAA000300u);
+    CHECK_EQ(rl_n64_read(t.m, next, 4), 0x54080200u);
+    mach_free(&t);
+}
+
+TEST(n64_rdram_specfunc_does_not_replace_minimum_intervals)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_boot_info b = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &b);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x2000u);
+    const uint32_t min = 0x03F0001Cu, next = min + 0x800u, broadcast = min + 0x80000u;
+    const uint64_t chip0 = rl_n64_read(t.m, min, 4), chip1 = rl_n64_read(t.m, next, 4);
+    CHECK_EQ(chip0, 0x0040C0E0u);
+    CHECK_EQ(chip1, 0x0040C0E0u);
+    rl_n64_write(t.m, min, 4, 0xE0E0E0E0u);
+    CHECK_EQ(rl_n64_read(t.m, min, 4), chip0);
+    rl_n64_write(t.m, broadcast, 4, 1);
+    CHECK_EQ(rl_n64_read(t.m, min, 4), chip0);
+    CHECK_EQ(rl_n64_read(t.m, next, 4), chip1);
+    CHECK_EQ(rl_n64_read(t.m, broadcast, 4), 0);
     mach_free(&t);
 }
 

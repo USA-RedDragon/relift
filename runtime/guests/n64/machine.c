@@ -57,7 +57,15 @@ void rl_n64_mi_lower(rl_n64 *m, uint32_t bits)
 
 uint32_t rl_n64_irq_pending(const rl_n64 *m) { return m->mi.intr & m->mi.mask; }
 
-enum { RDRAM_CHIP_SIZE = 0x200000u, RDRAM_REGS_BASE = 0x03f00000u, RI_ACK = 1u, RI_OVER = 4u };
+enum {
+    RDRAM_CHIP_SIZE = 0x200000u,
+    RDRAM_REGS_BASE = 0x03f00000u,
+    RDRAM_MIN_INTERVAL = 0x0040c0e0u,
+    RI_ACK = 1u,
+    RI_OVER = 4u,
+};
+
+#define RDRAM_REFROW_MASK UINT32_C(0xfe080300)
 
 rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
 {
@@ -317,6 +325,8 @@ static uint32_t rdram_read(rl_n64 *m, uint32_t a)
         return r[2] | 0x03030203u;
     if (k == 3)
         return r[3] ^ 0xc0c0c0c0u;
+    if (k == 7)
+        return RDRAM_MIN_INTERVAL;
     return r[k];
 }
 
@@ -344,7 +354,12 @@ static void rdram_write(rl_n64 *m, uint32_t a, uint32_t v)
                 continue;
             data = (v << 16) | (v >> 16);
         }
-        r[k] = k == 2 ? data & 0x38381838u : data;
+        if (k == 2)
+            r[k] = data & 0x38381838u;
+        else if (k == 5)
+            r[k] = data & RDRAM_REFROW_MASK;
+        else if (k != 7)
+            r[k] = data;
     }
 }
 

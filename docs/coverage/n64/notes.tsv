@@ -40,7 +40,9 @@ registers	partial	0x00000000	User builds still use 8 MiB. The internal 4 MiB mac
 registers	partial	0x03F00004	Device IDs select the chip register file; plain lifted RAM accesses still use a fixed mapping
 registers	partial	0x03F00008	Write delay gates register writes and the boot repeat; no effect on data transfer timing
 registers	partial	0x03F0000C	Enable gates register reads and enumeration; analog current calibration is not modeled
-registers	partial	0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020	Per-chip readback and broadcast writes; no refresh, timing or address remapping effect
+registers	partial	0x03F00010 0x03F00018 0x03F00020	Per-chip readback and broadcast writes; no refresh, timing or address remapping effect
+registers	partial	0x03F00014	Selected and broadcast writes latch only RefRow bank and row bits; no manual or VI refresh counter updates
+registers	partial	0x03F0001C	MinInterval reads the documented modeled chip minima independently of writes; SpecFunc command effects and per-chip minima are not modeled
 registers	partial	0x04040010	Single-step halts at each instruction including branch slots; io_full is never set and sporadic conditional branch misdecisions under single-step are unmeasured
 registers	partial	0x04080000	Writing PC discards the held pipeline and delayed branch. Running reads return a sampled PC rather than hardware garbage; running writes are uncharacterized
 registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no program does one
