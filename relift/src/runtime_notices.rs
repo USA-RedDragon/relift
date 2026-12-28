@@ -99,6 +99,10 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../runtime/third_party/emu2149/LICENSE"),
     ),
     (
+        "libatrac9-LICENSE",
+        include_bytes!("../../runtime/third_party/libatrac9/LICENSE"),
+    ),
+    (
         "mbedtls-LICENSE",
         include_bytes!("../../runtime/third_party/mbedtls/LICENSE"),
     ),
@@ -560,6 +564,7 @@ mod tests {
             "fsr3-LICENSE",
             "zstd-LICENSE",
             "emu2149-LICENSE",
+            "libatrac9-LICENSE",
             "mbedtls-LICENSE",
             "dav1d-LICENSE",
         ]);

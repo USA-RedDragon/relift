@@ -93,6 +93,10 @@ CFLAGS_BASE := -std=c11 $(OPT) -g $(WARN) $(TARGET_FLAGS) $(CPU_FLAGS) $(ARCH_FL
 	-MMD -MP
 LDLIBS := $(if $(or $(WINDOWS),$(ANDROID)),,-lpthread) $(if $(WINDOWS),,-lm) $(if $(WINDOWS),-lws2_32)
 HOST_SRCS := host/fault_access.c
+ifeq ($(ATRAC9),1)
+HOST_SRCS += host/atrac9_lib.c $(wildcard third_party/libatrac9/src/*.c)
+CFLAGS_BASE += -DRL_HOST_ATRAC9
+endif
 ifeq ($(AUDIO),real)
 HOST_SRCS += host/audio_sdl3.c host/opus_libopus.c
 CFLAGS_BASE += -DRL_HOST_AUDIO -DRL_HOST_OPUS $(shell pkg-config --cflags opus sdl3)

@@ -165,6 +165,10 @@
       "runtime/third_party/emu2149/LICENSE": "e0db14654c1f977ec384c3fad3baf6e1f4d21c8369946823bbb6d4e06ebc372b",
       "runtime/third_party/emu2149/NOTICE": "55faf4f44616cb6a49236938cd520fe82ec138b59594e0fabf91d2735b4415f0"
     },
+    "LibAtrac9": {
+      "runtime/third_party/libatrac9/LICENSE": "cdb280ff931233bdefef0dfdd1d884217d97cb24a96530a41ce7848790df86f7",
+      "runtime/third_party/libatrac9/NOTICE": "d3de70b5943b48a1a39b2ccffcb6404c17f680680c85b71b82c82e5279ada12a"
+    },
     "Mbed TLS": {
       "runtime/third_party/mbedtls/LICENSE": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b"
     },

@@ -3346,6 +3346,53 @@ relift uses it under the MIT license for the MSX sound chip
 runtime's warning set, and is exempt from the no-comments guard
 (.gitattributes: runtime/third_party/** linguist-vendored).
 
+===== LibAtrac9 =====
+Group: Other game notices
+License: MIT
+Link: LibAtrac9 source | https://github.com/Thealexbarney/LibAtrac9/tree/efca2e3af35562a09a9bb6deed90e45b4b824dc4
+Source in relift: runtime/third_party/libatrac9/LICENSE
+Source in relift: runtime/third_party/libatrac9/NOTICE
+
+MIT License
+
+Copyright (c) 2018 Alex Barney
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+LibAtrac9 C decoder, Copyright (c) 2018 Alex Barney, MIT (see LICENSE).
+
+Upstream: https://github.com/Thealexbarney/LibAtrac9
+Revision: efca2e3af35562a09a9bb6deed90e45b4b824dc4
+Archive: https://codeload.github.com/Thealexbarney/LibAtrac9/tar.gz/efca2e3af35562a09a9bb6deed90e45b4b824dc4
+SHA-256: 84463f04d92692f14c9a77fb36fb3d521222e4acabed50d21e8cac7536158db7
+
+The original import is the root LICENSE and the 28 files under C/src,
+placed in src/. The upstream license is clear; the author does not state
+the origin of the literal Huffman and band-extension constants. IMDCT
+and Huffman lookup tables are generated at initialization.
+
+Local changes: bound the bit reader, propagate errors from reads and
+skips, validate table indices and superframe state, initialize shared
+tables once, and avoid undefined shifts and out-of-range conversions.
+The optional host backend decodes complete superframes into private PCM
+and does not commit partial output when an input is rejected.
+
 ===== Mbed TLS =====
 Group: Other game notices
 License: Apache-2.0 (dual-licensed with GPL-2.0-or-later; relift uses it under Apache-2.0)
