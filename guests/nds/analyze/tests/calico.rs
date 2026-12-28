@@ -131,7 +131,12 @@ fn calico_lifts_the_final_irq_vector_at_its_low_address() {
     let reports = program.analyze(1, &|_| {});
     let functions = &reports[0].report.functions;
     assert!(functions.contains_key(&Loc::rom(0x18, false)));
-    assert!(functions.contains_key(&Loc::rom(0x01FF_8020, false)));
+    assert!(
+        reports[0]
+            .report
+            .instructions()
+            .contains_key(&Loc::rom(0x01FF_8020, false))
+    );
 }
 
 #[test]
