@@ -16,6 +16,8 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_set_robust_list, 5268
+.equ SYS_get_robust_list, 5269
 .equ SYS_process_vm_readv, 5304
 .equ SYS_process_vm_writev, 5305
 .equ SYS_pidfd_open, 5434
@@ -101,6 +103,8 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_set_robust_list, 6272
+.equ SYS_get_robust_list, 6273
 .equ SYS_process_vm_readv, 6309
 .equ SYS_process_vm_writev, 6310
 .equ SYS_pidfd_open, 6434
@@ -191,6 +195,8 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_set_robust_list, 4309
+.equ SYS_get_robust_list, 4310
 .equ SYS_process_vm_readv, 4345
 .equ SYS_process_vm_writev, 4346
 .equ SYS_pidfd_open, 4434
@@ -342,6 +348,47 @@ vm_unavailable:
     check $2, 89
     addiu $22, $zero, 1
 vm_done:
+#if ABI_BITS == 64
+#define ROBUST_BYTES 24
+#define LOAD_HEAD ld
+#define SAVE_HEAD sd
+#else
+#define ROBUST_BYTES 12
+#define LOAD_HEAD lw
+#define SAVE_HEAD sw
+#endif
+    ADD $4, $sp, 256
+    SAVE_HEAD $4, 256($sp)
+#if ABI_BITS == 64
+    sd $zero, 264($sp)
+    sd $zero, 272($sp)
+#else
+    sw $zero, 260($sp)
+    sw $zero, 264($sp)
+#endif
+    addiu $5, $zero, ROBUST_BYTES
+    addiu $2, $zero, SYS_set_robust_list
+    syscall
+    beqz $7, robust_read
+    nop
+    check $2, 89
+    addiu $22, $zero, 1
+    b robust_done
+    nop
+robust_read:
+    move $4, $zero
+    ADD $5, $sp, 288
+    ADD $6, $sp, 296
+    call SYS_get_robust_list
+    LOAD_HEAD $8, 288($sp)
+    ADD $9, $sp, 256
+    bne $8, $9, fail
+    LOAD_HEAD $8, 296($sp)
+    check $8, ROBUST_BYTES
+    move $4, $zero
+    addiu $5, $zero, ROBUST_BYTES
+    call SYS_set_robust_list
+robust_done:
     move $2, $16
     PTR $16, queue_name
     move $8, $2

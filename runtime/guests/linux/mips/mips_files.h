@@ -328,6 +328,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4196, 6125, 5125}, NR_rt_sigpending, MARG_SIGNAL_MASK},
         {{4345, 6309, 5304}, NR_process_vm_readv, MARG_SIX},
         {{4346, 6310, 5305}, NR_process_vm_writev, MARG_SIX},
+        {{4309, 6272, 5268}, NR_set_robust_list, MARG_DIRECT},
+        {{4310, 6273, 5269}, NR_get_robust_list, MARG_DIRECT},
         {{4434, 6434, 5434}, NR_pidfd_open, MARG_PIDFD},
         {{4438, 6438, 5438}, NR_pidfd_getfd, MARG_DIRECT},
         {{4424, 6424, 5424}, NR_pidfd_send_signal, MARG_PIDFD_SIGNAL},
