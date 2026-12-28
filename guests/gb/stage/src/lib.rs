@@ -952,6 +952,43 @@ mod tests {
     }
 
     #[test]
+    fn mmm01_prefers_the_effective_menu_header_for_identity_and_save() {
+        use relift_gb_formats::synth::{Spec, rom};
+
+        let mut front = rom(&Spec {
+            title: "SUBGAME".into(),
+            rom_size: 3,
+            ..Spec::default()
+        });
+        let mut menu = rom(&Spec {
+            title: "MENU".into(),
+            cgb: 0x80,
+            cart_type: 0x0D,
+            rom_size: 3,
+            ram_size: 3,
+            ..Spec::default()
+        });
+        menu[0x14C] = 7;
+        menu[0x14D] = relift_gb_formats::checksum::header_checksum(&menu);
+        let offset = front.len() - 0x8000;
+        front[offset..offset + 0x150].copy_from_slice(&menu[..0x150]);
+        for image in [front.clone(), [&front[offset..], &front[..offset]].concat()] {
+            let (id, save) = from_gb(&image).unwrap();
+            assert_eq!(id.names["default"], "MENU");
+            assert_eq!(title(&image), "MENU");
+            assert_eq!(id.version.as_deref(), Some("7"));
+            assert_eq!(default_model(&image), "cgb");
+            assert_eq!(rom_identity(&image).unwrap().platform, "gbc");
+            assert_eq!((save.kind.as_str(), save.size), ("raw", Some(0x8000)));
+        }
+        front[offset + 0x104] ^= 1;
+        let (id, save) = from_gb(&front).unwrap();
+        assert_eq!(id.names["default"], "SUBGAME");
+        assert_eq!(default_model(&front), "dmg");
+        assert_eq!(save.kind, "none");
+    }
+
+    #[test]
     fn a_header_without_a_known_name_or_the_logo_is_not_a_rom() {
         let d = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../target/tmp")
