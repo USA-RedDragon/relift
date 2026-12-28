@@ -12,6 +12,7 @@
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_module.h"
 #include "tc.h"
+#include "xfb_replay_shaders.h"
 
 #include <relift/settings.h>
 #include <math.h>
@@ -963,6 +964,131 @@ TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
     CHECK(nvn_vk_recording());
     CHECK_EQ(nvn_vk_submitted(), before);
     CHECK(nvn_vk_flush(&r));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
+static PFN_vkWaitForFences indirect_wait;
+static _Thread_local VkFence redirect_fence;
+static _Thread_local VkSemaphore redirect_gate;
+
+static VkResult release_redirect(VkDevice dev, uint32_t n, const VkFence *fences, VkBool32 all, uint64_t timeout)
+{
+    if (redirect_gate && n == 1 && fences[0] == redirect_fence) {
+        VkSemaphoreSignalInfo signal = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
+                                         .semaphore = redirect_gate, .value = 2 };
+        VkResult rc = VK(vkSignalSemaphore)(dev, &signal);
+        if (rc != VK_SUCCESS)
+            return rc;
+        redirect_gate = 0;
+    }
+    return indirect_wait(dev, n, fences, all, timeout);
+}
+
+TEST(nvn_indirect_draw_rechecks_a_redirect_after_waiting_for_an_older_writer)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_SUBMIT_THREAD", "0", 1), 0);
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("timeline signals", g.timeline_ok))
+        return;
+    for (unsigned i = 0; i < 10000 && !nvn_vk_test_probe_done(); i++)
+        rl_sleep_ns(1000000);
+    CHECK(nvn_vk_test_probe_done());
+    uint64_t arg = at + 0x40000, args = heap + 0x200;
+    char list[64];
+    snprintf(list, sizeof list, "0x%llx:0x%llx", (unsigned long long)arg, (unsigned long long)(4 * hp));
+    nvn_mirror_pools_force(list);
+    CHECK(nvn_pool_make(pool, at, 4 * hp, 0));
+    CHECK(nvn_pool_make(args, arg, 4 * hp, 0));
+    CHECK(nvn_mirror_guest(arg, 16));
+    CHECK(!nvn_mirror_guest(at, 4 * hp));
+    uint64_t gpu = nvn_pool_gpu(pool), input = nvn_pool_gpu(args);
+    CHECK_EQ((gpu + 0x300) >> 32, (gpu + 0x104) >> 32);
+    char dir[PATH_MAX], path[PATH_MAX + 16];
+    CHECK(t_mkdtemp(dir, sizeof dir, "redirect-XXXXXX"));
+    snprintf(path, sizeof path, "%s/table.rlspv", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(xfb_spv, 1, sizeof xfb_spv, f), sizeof xfb_spv);
+    CHECK_EQ(fclose(f), 0);
+    uint8_t iface[sizeof xfb_spi];
+    memcpy(iface, xfb_spi, sizeof iface);
+    CHECK_EQ(rl_ld32(iface, 92), NVN_IFACE_GLOBAL_STORE);
+    rl_st32(iface, 96, 1);
+    rl_st32(iface, 100, 0);
+    snprintf(path, sizeof path, "%s/table.rlspi", dir);
+    f = fopen(path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(iface, 1, sizeof iface, f), sizeof iface);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(nvn_shader_added_read(dir) > 0);
+    CHECK_EQ(remove(path), 0);
+    snprintf(path, sizeof path, "%s/table.rlspv", dir);
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(remove(dir), 0);
+    uint64_t code = heap + 0x2000, ctl = heap + 0x3000;
+    static const uint8_t end[16] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03, 7 };
+    memcpy(t_mem() + code, end, sizeof end);
+    for (int i = 0; i < 3; i++)
+        rl_st32(t_mem(), ctl + 0x58 + 4 * i, 1);
+    t_mem()[ctl + 0xba] = 16;
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    st.code[NVN_STAGE_COMPUTE] = code;
+    st.control[NVN_STAGE_COMPUTE] = ctl;
+    st.consts[NVN_STAGE_COMPUTE].addr = arg;
+    st.consts[NVN_STAGE_COMPUTE].size = 16;
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    rl_st64(t_mem(), arg, gpu + 0x300);
+    rl_st32(t_mem(), arg + 8, 7);
+    rl_st32(t_mem(), at + 0x104, UINT32_MAX);
+    nvn_lock();
+    CHECK(nvn_mirror_sync(&r, false));
+    VkSemaphoreTypeCreateInfo type = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                       .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
+    VkSemaphoreCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type };
+    VkSemaphore sem;
+    CHECK_EQ(VK(vkCreateSemaphore)(g.dev, &info, NULL, &sem), VK_SUCCESS);
+    indirect_wait = VK(vkWaitForFences);
+    g.fns.f[VKG_vkWaitForFences] = (void (*)(void))release_redirect;
+    const nvn_cmd base = { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, gpu + 0x100, 4, 3 } };
+    const nvn_cmd change = { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, input, 4, (uint32_t)(gpu + 0x104) } };
+    CHECK_EQ(nvn_vk_cmd(&r, &base), RL_OK);
+    CHECK_EQ(nvn_vk_cmd(&r, &change), RL_OK);
+    nvn_vk_hold_next_submit(sem, 1);
+    CHECK(nvn_vk_submit(&r));
+    uint64_t first = nvn_vk_submitted();
+    const nvn_cmd dispatch = { .op = NVN_CMD_DISPATCH_COMPUTE, .x = { 0, 1, 1, 1 } };
+    CHECK_EQ(nvn_vk_cmd(&r, &dispatch), RL_OK);
+    CHECK_EQ(nvn_vk_submitted(), first);
+    redirect_fence = g.fence;
+    redirect_gate = sem;
+    nvn_vk_hold_next_submit(sem, 2);
+    CHECK(nvn_vk_submit(&r));
+    CHECK(nvn_vk_finished() < first);
+    CHECK(g.unused_while_pending);
+    VkSemaphoreSignalInfo ready = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
+                                    .semaphore = sem, .value = 1 };
+    CHECK_EQ(VK(vkSignalSemaphore)(g.dev, &ready), VK_SUCCESS);
+    CHECK(nvn_vk_pending_write(at + 0x100, 20));
+    CHECK(nvn_draw_indirect_settle(&r, at + 0x100, 20));
+    nvn_indirect_draw record;
+    nvn_indirect_record(r.mem + at + 0x100, true, &record);
+    bool pending = nvn_vk_pending_write(at + 0x100, 20);
+    CHECK(nvn_vk_settle());
+    g.fns.f[VKG_vkWaitForFences] = (void (*)(void))indirect_wait;
+    VK(vkDestroySemaphore)(g.dev, sem, NULL);
+    nvn_unlock();
+    CHECK_EQ(record.instances, 7u);
+    CHECK(!pending);
+    CHECK_EQ(rl_ld32(r.mem, at + 0x100), 3u);
+    CHECK_EQ(rl_ld32(r.mem, at + 0x104), 7u);
+    c->x[0] = args;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
 }

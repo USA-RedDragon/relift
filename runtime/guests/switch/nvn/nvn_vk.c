@@ -7190,8 +7190,7 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
      * words instead (ws_holder), and is asked again: that wait is the one the read makes anyway when those words are
      * written by a batch that may write anywhere. */
     for (uint32_t round = 0;; round++) {
-        uint64_t held = 0;
-        seq = 0;
+        uint64_t held = 0, conditional = 0;
         for (uint32_t s = 0; s < NVN_SLOTS; s++) {
             const write_set *w = &pending[s].w;
             if (!pending[s].on || !(all ? w->all : writes_into_read(w, lo, hi)))
@@ -7202,11 +7201,12 @@ static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
                              : 0;
             if (h && h < pending[s].seq) {
                 held = held > h ? held : h;
+                conditional = conditional > pending[s].seq ? conditional : pending[s].seq;
                 continue;
             }
             seq = seq > pending[s].seq ? seq : pending[s].seq;
         }
-        if (seq || !held)
+        if (seq >= conditional)
             break;
         if (!(wait_all_on() ? wait_submitted() : wait_through(held)))
             return false;
