@@ -180,7 +180,19 @@ def progress(data, released):
     return {0: "Sub not released", 1: "Sub released"}.get(released, "unavailable")
 
 
-def run_result(data, returncode, stop, released=None, termination=None):
+WAIT_LABELS = ("unclassified", "Main communication flag", "Sub communication flag", "both communication flags",
+               "CDC", "CDD", "timer", "PRG-RAM", "other")
+
+
+def read_poll(path):
+    with path.open("rb") as f:
+        tail = f.read(4)
+    if len(tail) != 3 or tail[0] != 1 or any(label >= len(WAIT_LABELS) for label in tail[1:]):
+        return None
+    return WAIT_LABELS[tail[1]], WAIT_LABELS[tail[2]]
+
+
+def run_result(data, returncode, stop, released=None, termination=None, waits=None):
     result = verdict(data)
     completed = (len(data) >= REPORT_AT + 16 and
                  struct.unpack_from(">H", data, REPORT_AT + 14)[0] == DONE and result != "not run")
@@ -191,7 +203,13 @@ def run_result(data, returncode, stop, released=None, termination=None):
             stop = ("stop\tnormal exit without completion", "progress\t" + progress(data, released))
             if termination is not None:
                 run_end, sub_end = termination
-                stop += (f"run_end\t{run_end}", f"sub_end\t{sub_end}", "sub_wait\tunclassified")
+                stop += (f"run_end\t{run_end}", f"sub_end\t{sub_end}")
+                if run_end == "frame limit" and waits is not None:
+                    main, sub = waits
+                    sub = sub if sub_end == "still running" else "unclassified"
+                    stop += (f"main_wait\t{main}", f"sub_wait\t{sub}")
+                else:
+                    stop += ("sub_wait\tunclassified",)
     return ("fail" if returncode and result == "pass" else result), stop
 
 
@@ -250,8 +268,10 @@ def run(bios, relift, timeout):
             stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags, writers))]
             stop = stops[0] if len(stops) == 1 else ()
             report = project / "ram.bin"
+            tails = list(reports.glob("segacd-poll-tail-*"))
+            waits = read_poll(tails[0]) if len(tails) == 1 else None
             return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop, released,
-                              termination)
+                              termination, waits)
         except subprocess.TimeoutExpired:
             return "not run", ("stop\ttimeout",)
         except OSError:

@@ -196,6 +196,7 @@ static void main_irq2(void *user)
 static void sub_reset(void *user)
 {
     segacd_machine *m = user;
+    m->sub_poll.matches = 0;
     m->sub_reset_pending = true;
     if (m->sub_cpu)
         rl_sched_break(m->sub_cpu);
@@ -204,6 +205,7 @@ static void sub_reset(void *user)
 static void peripheral_reset(void *user)
 {
     segacd_machine *m = user;
+    m->sub_poll.matches = 0;
     segacd_cdc_reset(&m->cdc);
     segacd_disc_ops disc = m->cdd.disc;
     bool loaded = m->cdd.loaded;
@@ -393,6 +395,8 @@ void segacd_machine_free(segacd_machine *m)
 
 void segacd_machine_power(segacd_machine *m, bool reset)
 {
+    m->main_poll.matches = 0;
+    m->sub_poll.matches = 0;
     segacd_gate_power(&m->gate, reset);
     segacd_asic_init(&m->asic, m->gate.word, asic_irq, m);
     segacd_pcm_reset(&m->pcm);
@@ -423,16 +427,113 @@ void segacd_machine_insert_disc(segacd_machine *m, const segacd_disc_ops *disc)
     segacd_cdd_insert(&m->cdd, &m->disc);
 }
 
+static void poll_read(segacd_poll_tail *tail, uint32_t address, bool upper, bool lower, uint16_t value)
+{
+    address &= 0xFFFFFEu;
+    value &= (uint16_t)((upper ? 0xFF00u : 0u) | (lower ? 0xFFu : 0u));
+    uint8_t lanes = (uint8_t)((upper ? 2u : 0u) | (lower ? 1u : 0u));
+    if (tail->address != address || tail->lanes != lanes || tail->value != value)
+        *tail = (segacd_poll_tail){address, value, lanes, 1};
+    else if (tail->matches != UINT8_MAX)
+        tail->matches++;
+}
+
+static uint16_t poll_word(const uint8_t *image, uint32_t at)
+{
+    return (uint16_t)((uint16_t)image[at] << 8 | image[at + 1]);
+}
+
+static bool poll_branch(unsigned cond, bool negative, bool zero)
+{
+    switch (cond) {
+    case 2: case 6: return !zero;
+    case 3: case 7: return zero;
+    case 4: case 8: return true;
+    case 5: case 9: return false;
+    case 10: case 12: return !negative;
+    case 11: case 13: return negative;
+    case 14: return !negative && !zero;
+    case 15: return negative || zero;
+    default: return false;
+    }
+}
+
+static bool poll_loop(const uint8_t *image, uint32_t size, uint64_t pc, const segacd_poll_tail *tail)
+{
+    if (!image || size < 6 || pc > size - 2u || (pc & 1u))
+        return false;
+    for (uint32_t d = 0; d <= 6 && d <= pc; d += 2) {
+        uint32_t at = (uint32_t)pc - d;
+        uint16_t op = poll_word(image, at);
+        uint16_t form = (uint16_t)(op & 0xF1FFu);
+        uint8_t size_code;
+        if ((form >= 0x1038u && form <= 0x3039u) && (form & 0x0FFEu) == 0x0038u)
+            size_code = (op >> 12) == 1 ? 0 : (op >> 12) == 3 ? 1 : 2;
+        else if ((op & 0xFF3Eu) == 0x4A38u)
+            size_code = (uint8_t)(op >> 6 & 3u);
+        else
+            continue;
+        uint32_t len = (op & 1u) ? 6u : 4u;
+        if (size_code > 1 || len + 2u > size - at || (d != 0 && d != len))
+            continue;
+        uint32_t address = poll_word(image, at + 2u);
+        if (len == 6)
+            address = address << 16 | poll_word(image, at + 4u);
+        else if (address & 0x8000u)
+            address |= 0xFF0000u;
+        if ((address & 0xFFFFFEu) != tail->address || (size_code == 0 ? ((address & 1u) ? 1 : 2) : 3) != tail->lanes)
+            continue;
+        uint16_t branch = poll_word(image, at + len);
+        if ((branch & 0xF000u) != 0x6000u || (branch & 0x0F00u) < 0x0200u)
+            continue;
+        int32_t displacement = (int8_t)(branch & 0xFFu);
+        if (displacement == 0 && len + 4u <= size - at)
+            displacement = (int16_t)poll_word(image, at + len + 2u);
+        uint16_t top = size_code == 1 || tail->lanes == 2 ? 0x8000u : 0x80u;
+        if (displacement == -(int32_t)(len + 2u) &&
+            poll_branch((branch >> 8) & 15u, (tail->value & top) != 0, tail->value == 0))
+            return true;
+    }
+    return false;
+}
+
+uint8_t segacd_machine_poll_label(const segacd_machine *m, bool sub, const uint8_t *cart, uint32_t size)
+{
+    const segacd_poll_tail *tail = sub ? &m->sub_poll : &m->main_poll;
+    const rl_sched_cpu *cpu = sub ? m->sub_cpu : m->main_cpu;
+    uint64_t pc;
+    if (!m->cfg.prg_trace || tail->matches < 32 || !cpu || !rl_sched_sync_pc(cpu, &pc) ||
+        !poll_loop(sub ? m->sub_mem : cart, sub ? SEGACD_PRG_BYTES : size, pc, tail))
+        return 0;
+    uint32_t addr = tail->address;
+    if (addr == (sub ? 0xFF800Eu : 0xA1200Eu))
+        return tail->lanes == 2 ? 1 : tail->lanes == 1 ? 2 : 3;
+    uint32_t base = sub ? 0xFF8000u : 0xA12000u;
+    if (addr >= base + 4u && addr <= base + 10u && (sub || addr == base + 4u || addr == base + 8u))
+        return 4;
+    if (sub && addr >= 0xFF8034u && addr <= 0xFF804Au)
+        return 5;
+    if (addr == base + 12u || (sub && addr == 0xFF8030u))
+        return 6;
+    if ((sub && addr < SEGACD_PRG_BYTES) || (!sub && addr >= 0x420000u && addr < 0x440000u))
+        return 7;
+    return 8;
+}
+
 uint16_t segacd_machine_sub_read(segacd_machine *m, uint32_t addr, bool upper, bool lower)
 {
     uint16_t v = segacd_gate_sub_read(&m->gate, addr & 0xFFFFFEu, upper, lower, m->sub_open);
     m->sub_open = v;
+    if (m->cfg.prg_trace)
+        poll_read(&m->sub_poll, addr, upper, lower, v);
     poll_lines(m);
     return v;
 }
 
 bool segacd_machine_sub_write(segacd_machine *m, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
+    if (m->cfg.prg_trace)
+        m->sub_poll.matches = 0;
     addr &= 0xFFFFFEu;
     if (!segacd_gate_sub_write(&m->gate, addr, upper, lower, data))
         return false;
@@ -623,6 +724,7 @@ static uint64_t sub_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
         return RL_NO_IRQ;
     }
     rl_sched_sync(m->sched, rl_device_bit(&m->dev), rl_sched_now(k));
+    m->sub_poll.matches = 0;
     segacd_gate_lower_sub_irq(&m->gate, level);
     if (level == SEGACD_IRQ_CDD) {
         m->cdd.irq.pending = false;
@@ -776,7 +878,10 @@ static uint16_t exp_read(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     segacd_machine *m = opaque;
     uint32_t a = window(m, addr);
     main_sync(m, now, (a & ~(7u << 18)) > 0x01FFFFu);
-    return segacd_gate_main_read(&m->gate, a, open);
+    uint16_t v = segacd_gate_main_read(&m->gate, a, open);
+    if (m->cfg.prg_trace)
+        poll_read(&m->main_poll, addr, upper, lower, v);
+    return v;
 }
 
 static void exp_write(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
@@ -784,6 +889,8 @@ static void exp_write(void *opaque, uint64_t now, uint32_t addr, bool upper, boo
     segacd_machine *m = opaque;
     uint32_t a = window(m, addr);
     main_sync(m, now, true);
+    if (m->cfg.prg_trace)
+        m->main_poll.matches = 0;
     segacd_gate_main_write(&m->gate, a, upper, lower, data);
     uint32_t w = a & ~(7u << 18) & ~1u;
     if (w >= 0x020000u && w <= 0x03FFFFu && m->gate.request)
@@ -792,11 +899,11 @@ static void exp_write(void *opaque, uint64_t now, uint32_t addr, bool upper, boo
 
 static uint16_t exp_read_io(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t open)
 {
-    (void)upper;
-    (void)lower;
     segacd_machine *m = opaque;
     main_sync(m, now, true);
     uint16_t v = segacd_gate_main_io_read(&m->gate, addr, open);
+    if (m->cfg.prg_trace)
+        poll_read(&m->main_poll, addr, upper, lower, v);
     poll_lines(m);
     return v;
 }
@@ -805,6 +912,8 @@ static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, 
 {
     segacd_machine *m = opaque;
     main_sync(m, now, true);
+    if (m->cfg.prg_trace)
+        m->main_poll.matches = 0;
     bool held = sub_held(m);
     segacd_gate_main_io_write(&m->gate, addr, upper, lower, data);
     poll_lines(m);

@@ -250,7 +250,19 @@ static int attach(void *opaque, rl_sched *s, rl_sched_cpu *main_cpu)
 
 static int spawn(void *opaque) { return segacd_machine_spawn(&((segacd_run *)opaque)->cd); }
 
-static void frame_limit(void *opaque) { ((segacd_run *)opaque)->frame_limit_seen = true; }
+static uint8_t sub_execution(const segacd_machine *cd);
+
+static void frame_limit(void *opaque)
+{
+    segacd_run *run = opaque;
+    run->frame_limit_seen = true;
+    if (!run->prg_trace)
+        return;
+    const segacd_program *p = run->program;
+    const uint8_t labels[] = {1, segacd_machine_poll_label(&run->cd, false, p->cart, p->cart_size),
+        sub_execution(&run->cd) == TRACE_SUB_RUNNING ? segacd_machine_poll_label(&run->cd, true, NULL, 0) : 0};
+    rl_report_write_private("segacd-poll-tail", (const char *)labels, sizeof labels);
+}
 
 static uint8_t sub_execution(const segacd_machine *cd)
 {

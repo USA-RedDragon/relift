@@ -67,6 +67,23 @@ class StopTest(unittest.TestCase):
         data[-2:] = b"\xa5\x5a"
         self.assertEqual(run_result(data, 0, ()), ("fail", ()))
 
+    def test_poll_record_is_a_version_and_two_allowlisted_labels(self):
+        from mode1_probe import read_poll, run_result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "poll"
+            for data in (b"", b"\x02\x02\x01", b"\x01\x02\xff", b"\x01\x02\x01X"):
+                path.write_bytes(data)
+                self.assertIsNone(read_poll(path))
+            path.write_bytes(b"\x01\x02\x01")
+            waits = read_poll(path)
+        self.assertEqual(waits, ("Sub communication flag", "Main communication flag"))
+        _, lines = run_result(b"", 0, (), 1, ("frame limit", "STOP waiting for interrupt"), waits)
+        self.assertEqual(lines[-2:], ("main_wait\tSub communication flag", "sub_wait\tunclassified"))
+        _, lines = run_result(b"", 0, (), 1, ("guest stop", "still running"), waits)
+        self.assertEqual(lines[-1], "sub_wait\tunclassified")
+        self.assertFalse(any(line.startswith("main_wait\t") for line in lines))
+
     def test_image_limit_counts_only_selected_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             images = [Path(tmp) / f"private-{n}.bin" for n in range(3)]

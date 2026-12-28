@@ -87,6 +87,13 @@ struct rl_md_expansion;
 #define SEGACD_MIX_RATE SEGACD_CDDA_RATE
 #define SEGACD_PRG_TRACE_BYTES 0x6000u
 
+typedef struct segacd_poll_tail {
+    uint32_t address;
+    uint16_t value;
+    uint8_t lanes;
+    uint8_t matches;
+} segacd_poll_tail;
+
 /** @brief What the machine needs from the console around it. */
 typedef struct segacd_machine_config {
     /** @brief Passed to main_irq2. */
@@ -152,6 +159,8 @@ typedef struct segacd_machine {
     int sub_rc;
     bool sub_entered;
     bool sub_done;
+    segacd_poll_tail main_poll;
+    segacd_poll_tail sub_poll;
 
     /** @brief The mixer: output frames made, PCM samples taken, and the PCM sample held. */
     uint64_t mix_frames;
@@ -161,6 +170,7 @@ typedef struct segacd_machine {
 
 /** @brief Clears the machine and wires the devices; no disc, sub CPU held. Allocates sub_mem. Returns 0 or -1. ints.opaque is m. */
 int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg);
+uint8_t segacd_machine_poll_label(const segacd_machine *m, bool sub, const uint8_t *cart, uint32_t size);
 /** @brief Frees what init and attach allocated. Call after rl_sched_destroy of the scheduler it was attached to. */
 void segacd_machine_free(segacd_machine *m);
 /** @brief Power on (reset false) or a console reset (true): every device and the timeline position. */

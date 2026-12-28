@@ -212,6 +212,85 @@ fn sega_cd_distinguishes_frame_limit_from_sub_execution_state() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn sega_cd_labels_both_frame_limit_pollers_without_raw_values() {
+    authored_poll_tail(true);
+}
+
+#[test]
+fn sega_cd_leaves_alternating_reads_and_progress_writes_unclassified() {
+    authored_poll_tail(false);
+}
+
+fn authored_poll_tail(stable: bool) {
+    if relift_build::find_tool("python3").is_none() {
+        relift_build::skip_test("python3 is required");
+        return;
+    }
+    let root = tiny::scratch(if stable {
+        "e2e-segacd-poll-tail"
+    } else {
+        "e2e-segacd-poll-progress"
+    });
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
+    let firmware = root.join("authored-poll.bin");
+    let sub: &[u16] = if stable {
+        &[0x1039, 0x00ff, 0x800e, 0x67f8]
+    } else {
+        &[0x1039, 0x00ff, 0x800e, 0x13c0, 0x0000, 0x3000, 0x67f2]
+    };
+    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(Some(sub))).unwrap();
+    let out = relift_proc::command("python3")
+        .args([
+            "-c",
+            r#"
+import importlib.util
+import sys
+spec = importlib.util.spec_from_file_location("probe", sys.argv[1])
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+stable = sys.argv[2] == "stable"
+original = probe.cartridge
+
+def cartridge():
+    rom = original()
+    release = probe.words(0x33fc, 0, 0xa1, 0x2002, 0x13fc, 1, 0xa1, 0x2001)
+    assert rom.count(release) == 1
+    offset = rom.index(release) + len(release)
+    read_flag = (0x1039, 0x00a1, 0x200f)
+    poll = probe.words(*read_flag, 0x67f8) if stable else probe.words(*read_flag, 0x1039, 0x00a1, 0x2020, 0x67f2)
+    rom[offset:offset + len(poll)] = poll
+    return rom
+
+probe.cartridge = cartridge
+sys.argv = [sys.argv[1], *sys.argv[3:]]
+raise SystemExit(probe.main())
+"#,
+        ])
+        .arg(script)
+        .arg(if stable { "stable" } else { "progress" })
+        .args(["--relift", env!("CARGO_BIN_EXE_relift")])
+        .arg(firmware)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stderr.is_empty());
+    let text = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(
+        text.contains("run_end\tframe limit\nsub_end\tstill running\n"),
+        "{text}"
+    );
+    let (main, sub) = if stable {
+        ("Sub communication flag", "Main communication flag")
+    } else {
+        ("unclassified", "unclassified")
+    };
+    assert!(text.contains(&format!("main_wait\t{main}\n")), "{text}");
+    assert!(text.contains(&format!("sub_wait\t{sub}\n")), "{text}");
+    assert!(!text.contains("800e") && !text.contains("200f"), "{text}");
+}
+
 fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {
     let mut image = vec![0; 0x20000];
     emit_words(&mut image, 0, &[0x00ff, 0xff00, 0x0000, 0x0200]);
