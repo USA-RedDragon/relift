@@ -122,7 +122,7 @@ fn clang(cc: &Path, args: &[String]) {
 #[test]
 fn the_c_fp_core_matches_the_rust_one_bit_for_bit() {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let mut cases: Vec<(u8, u64, u64, u64, u8)> = Vec::new();

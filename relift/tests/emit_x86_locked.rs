@@ -58,7 +58,7 @@ fn forms() -> Vec<Vec<u8>> {
 /// against `header` with `-fsyntax-only`; the number of forms that lifted.
 fn compile_locked(fe: &(dyn Frontend + Sync), wide: bool, cpu: &str, name: &str) -> usize {
     let Some(cc) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return usize::MAX;
     };
     let mut prefixes: Vec<Vec<u8>> = vec![vec![0xF0], vec![0xF0, 0x66]];
