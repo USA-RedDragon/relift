@@ -343,24 +343,29 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
-    if let Some(meta) = cia.and_then(|archive| archive.meta) {
-        let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
-        let icon = meta.icon.as_ref().map_or_else(
-            || "no icon".to_owned(),
-            |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
-        );
-        ui.summary(&Line::new().text(format!(
-            "  CIA metadata: core version {}, {deps} dependencies, {icon}",
-            meta.core_version
-        )));
+    if let Some(archive) = cia {
+        if let Some(reason) = archive.meta_notice {
+            ui.note(&Line::new().text(format!("  Skipped optional CIA metadata: {reason}")));
+        }
+        if let Some(meta) = archive.meta {
+            let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
+            let icon = meta.icon.as_ref().map_or_else(
+                || "no icon".to_owned(),
+                |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
+            );
+            ui.detail(&Line::new().text(format!(
+                "  CIA metadata: core version {}, {deps} dependencies, {icon}",
+                meta.core_version
+            )));
+        }
     }
     if let Some(card) = cci {
-        ui.summary(&Line::new().text(format!(
+        ui.detail(&Line::new().text(format!(
             "  CCI media ID {:016x}, media unit {} bytes",
             card.media_id, card.media_unit
         )));
         if card.partition_id != 0 && card.partition_id != card.ncch_id {
-            ui.summary(&Line::new().text(format!(
+            ui.detail(&Line::new().text(format!(
                 "  CCI partition zero ID {:016x} differs from NCCH ID {:016x}",
                 card.partition_id, card.ncch_id
             )));
@@ -965,8 +970,35 @@ mod tests {
         no_icon[0x14..0x18].copy_from_slice(&0x400u32.to_le_bytes());
         assert_eq!(&units(input, &no_icon)?.units[0].text.bytes, &text);
         assert!(cia::parse(&no_icon)?.meta.is_some_and(|m| m.icon.is_none()));
-        with_meta[meta_at + 0x400] ^= 1;
-        rejects(&with_meta, "invalid CIA metadata icon")?;
+        let mut invalid_icon = with_meta.clone();
+        invalid_icon[meta_at + 0x400] ^= 1;
+        let mut odd_size = with_meta.clone();
+        odd_size.push(0);
+        odd_size[0x14..0x18].copy_from_slice(&u32::try_from(meta_size + 1)?.to_le_bytes());
+        let mut short_footer = with_meta[..meta_at + 0x300].to_vec();
+        short_footer[0x14..0x18].copy_from_slice(&0x300u32.to_le_bytes());
+        let mut refused = Vec::new();
+        for (malformed, reason) in [
+            (invalid_icon, "invalid CIA metadata icon"),
+            (odd_size, "invalid CIA metadata icon size"),
+            (short_footer, "truncated CIA metadata footer"),
+        ] {
+            match units(input, &malformed) {
+                Ok(imported) => {
+                    assert_eq!(&imported.units[0].text.bytes, &text);
+                    let archive = cia::parse(&malformed)?;
+                    assert!(archive.meta.is_none());
+                    let notice = archive.meta_notice.ok_or("missing CIA metadata notice")?;
+                    assert!(notice.to_string().starts_with(reason), "{notice}");
+                }
+                Err(err) => refused.push(format!("import must tolerate {reason}: {err}")),
+            }
+        }
+        assert!(refused.is_empty(), "{}", refused.join("\n"));
+        rejects(
+            &with_meta[..with_meta.len() - 1],
+            "CIA range exceeds its section",
+        )?;
 
         cia[records_at + 7] = 1;
         rejects(&cia, "encrypted CIA content 0x0007")?;

@@ -112,6 +112,7 @@ fn optional_meta(bytes: &[u8]) -> Result<Option<Meta>, BoxError> {
 pub(crate) struct Archive<'a> {
     pub boot: &'a [u8],
     pub meta: Option<Meta>,
+    pub meta_notice: Option<BoxError>,
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
@@ -183,8 +184,13 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
             );
         }
     };
+    let (meta, meta_notice) = match optional_meta(footer) {
+        Ok(meta) => (meta, None),
+        Err(reason) => (None, Some(reason)),
+    };
     Ok(Archive {
         boot: &contents[selected],
-        meta: optional_meta(footer)?,
+        meta,
+        meta_notice,
     })
 }
