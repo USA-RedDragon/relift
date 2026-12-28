@@ -82,7 +82,7 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
         return true;
     }
     if (offset >= 0xc0 && offset < 0xe0) return rl_teak_apbp_mmio(&c->apbp, offset - 0xc0, write, value);
-    if (offset >= 0xe0 && offset <= 0xf2) return rl_teak_ahbm_mmio(&c->dma, offset, write, value);
+    if (offset >= 0xe0 && offset <= 0xfe) return rl_teak_ahbm_mmio(&c->dma, offset, write, value);
     if (c->dma.channel_status && !write && rl_teak_dma_status(&c->dma, offset, value)) return true;
     if (c->dma.channel_status && offset == 0x186) {
         if (!write) *value = c->dma.pause;

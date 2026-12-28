@@ -22,8 +22,8 @@ static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
     ndst_both(t, 256);
     tx_reg(t, 0x81be, 3);
     tx_reg(t, 0x8184, 8);
-    tx_reg(t, 0x80e2, 0x10 | (burst >> 1));
-    tx_reg(t, 0x80e4, write ? 0x100 : 0);
+    tx_reg(t, 0x80e2, 0x10 | (burst >> 1) | (burst > 1));
+    tx_reg(t, 0x80e4, (write ? 0x100 : 0) | (burst > 1 ? 0x200 : 0));
     tx_reg(t, 0x80e6, 8);
     tx_reg(t, 0x81c0, write ? 0x20 : RAM & 0xffff);
     tx_reg(t, 0x81c2, write ? 0 : RAM >> 16);

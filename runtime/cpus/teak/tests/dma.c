@@ -28,7 +28,29 @@ int main(void)
     uint16_t value = 0;
     assert(!rl_teak_mmio(&c, 0x186, true, &value));
     assert(!rl_teak_mmio(&c, 0x18c, false, &value));
+    value = 0x25;
+    assert(!rl_teak_mmio(&c, 0xe2, true, &value));
+    value = 0x200;
+    assert(!rl_teak_mmio(&c, 0xe4, true, &value));
+    assert(!rl_teak_mmio(&c, 0xfa, false, &value));
     c.dma.channel_status = true;
+    writer(&c, 0xf4, 0xffff);
+    writer(&c, 0xfa, 0x4321);
+    writer(&c, 0xfe, 0x1234);
+    assert(rl_teak_data_read(&c, 0x80f4) == 0xfc00);
+    assert(rl_teak_data_read(&c, 0x80fc) == 0x4321);
+    assert(rl_teak_data_read(&c, 0x80fe) == 0x1234);
+    writer(&c, 0xfc, 0xabcd);
+    assert(rl_teak_data_read(&c, 0x80fa) == 0xabcd);
+    assert(!rl_teak_mmio(&c, 0xf6, false, &value));
+    for (unsigned i = 0xe2; i <= 0xee; i += 6) {
+        writer(&c, i, 0x25);
+        writer(&c, i + 2, 0x200);
+        writer(&c, i + 4, 0xff00);
+        assert(rl_teak_data_read(&c, 0x8000 + i) == 0x25);
+        assert(rl_teak_data_read(&c, 0x8002 + i) == 0x200);
+        assert(!rl_teak_data_read(&c, 0x8004 + i));
+    }
     writer(&c, 0x1be, 3);
     writer(&c, 0x184, 8);
     writer(&c, 0x1cc, 0);

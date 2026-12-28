@@ -18,6 +18,7 @@ typedef struct {
     uint16_t active, enable, pause, queued, ended, regs[8][16];
     uint16_t last[2], addresses[8][4];
     rl_teak_ahbm ports[3];
+    uint16_t aux[3];
     rl_teak_bus_fn bus;
     rl_teak_memory_fn memory;
     void *opaque;
@@ -30,16 +31,24 @@ static inline bool rl_teak_ahbm_mmio(rl_teak_dma *dma, unsigned offset, bool wri
         *word = (dma->ports[0].used || dma->ports[1].used || dma->ports[2].used) ? 4 : 0;
         return true;
     }
+    if (dma->channel_status && (offset == 0xf4 || offset == 0xfa || offset == 0xfc || offset == 0xfe)) {
+        uint16_t *reg = &dma->aux[offset == 0xf4 ? 0 : offset == 0xfe ? 2 : 1];
+        if (write) *reg = offset == 0xf4 ? *word & 0xfc00 : *word;
+        else *word = *reg;
+        return true;
+    }
     if (offset < 0xe2 || offset > 0xf2 || (offset & 1)) return false;
     rl_teak_ahbm *port = &dma->ports[(offset - 0xe2) / 6];
     unsigned field = (offset - 0xe2) % 6;
     uint16_t *target = field == 0 ? &port->config : field == 2 ? &port->direction : &port->channels;
     if (!write) *word = *target;
     else {
-        if (port->used && *target != *word) return false;
-        if (!field && ((*word & ~0x36u) || (*word & 6) == 6 || (*word & 48) == 48)) return false;
-        if (field == 2 && (*word & ~0x100u)) return false;
-        *target = *word;
+        uint16_t bits = field == 4 && dma->channel_status ? *word & 255 : *word;
+        if (port->used && *target != bits) return false;
+        unsigned config = dma->channel_status ? 0x37 : 0x36;
+        if (!field && ((bits & ~config) || (bits & 6) == 6 || (bits & 48) == 48)) return false;
+        if (field == 2 && (bits & ~(dma->channel_status ? 0x300u : 0x100u))) return false;
+        *target = bits;
     }
     return true;
 }
@@ -77,7 +86,7 @@ static inline const char *rl_teak_ahbm_transfer(rl_teak_dma *dma, bool write, ui
                                                  bool wide, uint32_t *value, unsigned remaining)
 {
     rl_teak_ahbm *port = rl_teak_dma_port(dma);
-    if (!dma->bus || !port || !!port->direction != write) return "teak.dma.external";
+    if (!dma->bus || !port || !!(port->direction & 0x100) != write) return "teak.dma.external";
     unsigned width = 1u << ((port->config >> 4) & 3);
     unsigned burst = rl_teak_burst(port);
     if (write) {
