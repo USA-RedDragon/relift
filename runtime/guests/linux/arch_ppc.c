@@ -625,6 +625,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_sendfile: return lx_io_call(lx_fs_sendfile32, c, mem, a);
     case PPC_sendfile64: id = NR_sendfile; break;
     case PPC_copy_file_range: id = NR_copy_file_range; break;
+    case PPC_splice: id = NR_splice; break;
+    case PPC_tee: id = NR_tee; break;
+    case PPC_vmsplice: id = NR_vmsplice; break;
     case PPC_readahead:
         id = NR_readahead;
         b[1] = pair(a[2], a[3]);

@@ -225,6 +225,38 @@ static long vector_file_calls(void)
     return 0;
 }
 
+static long pipe_transfer_calls(void)
+{
+#if defined(__powerpc__)
+    enum { pipe2 = 317, splice = 283, tee = 284, vmsplice = 285 };
+#else
+    enum { pipe2 = 293, splice = 275, tee = 276, vmsplice = 278 };
+#endif
+    static const char filename[] = "splice-source", text[] = "xyz";
+    long fd = call4(N_OPENAT, -100, (long)filename, 0102, 0600);
+    int a[2], b[2];
+    if (fd < 0 || call4(N_WRITE, fd, (long)text, 3, 0) != 3 || call4(pipe2, (long)a, 04000, 0, 0) || call4(pipe2, (long)b, 04000, 0, 0))
+        return 55;
+    long long off = 1;
+    if (call6(splice, fd, (long)&off, a[1], 0, 2, 2) != 2 || off != 3)
+        return 56;
+    if (call4(tee, a[0], b[1], 2, 2) != 2)
+        return 57;
+    char x[2], y[2];
+    if (call4(N_READ, a[0], (long)x, 2, 0) != 2 || call4(N_READ, b[0], (long)y, 2, 0) != 2 ||
+        x[0] != 'y' || x[1] != 'z' || y[0] != 'y' || y[1] != 'z')
+        return 58;
+    if (call4(tee, a[0], b[1], 2, 2) != -11)
+        return 59;
+    struct vec vec = { x, 2 };
+    if (call4(vmsplice, b[1], (long)&vec, 1, 2) != 2 || call4(N_READ, b[0], (long)y, 2, 0) != 2 || y[0] != 'y' || y[1] != 'z')
+        return 60;
+    if (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, a[0], 0, 0, 0) || call4(N_CLOSE, a[1], 0, 0, 0) ||
+        call4(N_CLOSE, b[0], 0, 0, 0) || call4(N_CLOSE, b[1], 0, 0, 0))
+        return 61;
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -326,7 +358,9 @@ static long run(void)
     rc = memory_lock_calls();
     if (!rc)
         rc = file_allocation_calls();
-    return rc ? rc : vector_file_calls();
+    if (!rc)
+        rc = vector_file_calls();
+    return rc ? rc : pipe_transfer_calls();
 }
 
 #if defined(__x86_64__)
