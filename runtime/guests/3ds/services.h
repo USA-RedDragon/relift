@@ -40,6 +40,10 @@ extern const ctr_service ctr_srv_hid_spvr;
 extern const ctr_service ctr_srv_irrst;
 extern const ctr_service ctr_srv_iruser;
 extern const ctr_service ctr_srv_iru;
+typedef struct ctr_ir_lines {
+    uint8_t gpio, io_state, ier;
+} ctr_ir_lines;
+const ctr_ir_lines *ctr_ir_state(void);
 bool ctr_ir_attach(ctr_session *s);
 void ctr_ir_tick(uint64_t now);
 extern const ctr_service ctr_srv_fs_user;

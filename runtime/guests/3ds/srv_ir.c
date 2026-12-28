@@ -18,7 +18,26 @@ static struct {
     ctr_memblock *rx;
     uint64_t deadline;
     uint8_t rate;
+    bool automatic;
+    ctr_ir_lines lines;
 } ir;
+
+const ctr_ir_lines *ctr_ir_state(void)
+{
+    return &ir.lines;
+}
+
+static void sleep_mode(bool enabled)
+{
+    ir.lines.io_state = enabled;
+    ir.lines.ier = enabled ? 16 : 0;
+}
+
+static void transfer(bool active)
+{
+    if (ir.automatic)
+        sleep_mode(!active);
+}
 
 typedef struct extra_pad {
     ctr_session *owner;
@@ -73,6 +92,7 @@ static void shutdown_port(void)
     cancel_receive();
     ir.deadline = 0;
     ir.owner = NULL;
+    ir.lines = (ctr_ir_lines){0};
     if (ir.sent)
         ctr_obj_unref(&ir.sent->o);
     if (ir.received)
@@ -142,6 +162,7 @@ void ctr_ir_tick(uint64_t now)
     sample_pad(now);
     if (ir.deadline && now >= ir.deadline) {
         ir.deadline = 0;
+        transfer(false);
         ctr_event_signal(ir.sent);
     }
 }
@@ -159,8 +180,10 @@ static int send_data(ctr_call *k)
     else if (!ctr_in_mapped(k, 0, &addr, &len) || len != size || k->r.mapped[0].perm != CTR_PERM_R ||
              !ctr_read(addr, bytes, size))
         result = CTR_INVALID_ADDRESS;
-    else
+    else {
+        transfer(true);
         ir.deadline = ctr_ticks() + (CTR_TICK_HZ * size * 10 * divisor[ir.rate - 3] + 1151999) / 1152000;
+    }
     ctr_reply(k, result, 1);
     ctr_reply_mapped(k, 0);
     return 0;
@@ -182,6 +205,7 @@ static int receive_data(ctr_call *k)
         return ctr_unsupported(k, "variable receive timeout");
     ctr_obj_ref(&b->o);
     ir.rx = b;
+    transfer(true);
     return ctr_reply(k, CTR_OK, 1);
 }
 
@@ -210,7 +234,8 @@ static int copy_handles(ctr_call *k, ctr_obj *first, ctr_obj *second)
 static int command(ctr_call *k)
 {
     unsigned id = k->r.id;
-    unsigned args = id == 3 ? 0x42 : id == 5 ? 0xc2 : id == 9 ? 0x40 : 0;
+    bool setter = id == 9 || id == 11 || id == 17 || id == 18;
+    unsigned args = id == 3 ? 0x42 : id == 5 ? 0xc2 : setter ? 0x40 : 0;
     if (k->cmd[0] != ((id << 16) | args))
         return ctr_reply(k, CTR_WRONG_ARG, 1);
     if (id == 1) {
@@ -222,6 +247,7 @@ static int command(ctr_call *k)
             return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
         ir.owner = k->s;
         ir.rate = 6;
+        ir.automatic = true;
         return ctr_reply(k, CTR_OK, 1);
     }
     if (ir.owner != k->s)
@@ -233,12 +259,16 @@ static int command(ctr_call *k)
     case 4:
         if (ir.rx)
             return ctr_unsupported(k, "waiting for send while receiving");
+        if (ir.deadline)
+            transfer(false);
         ir.deadline = 0;
         return ctr_reply(k, CTR_OK, 1);
     case 5: return receive_data(k);
     case 6:
         if (ir.deadline)
             return ctr_unsupported(k, "waiting for receive while sending");
+        if (ir.rx)
+            transfer(false);
         cancel_receive();
         break;
     case 7:
@@ -254,6 +284,21 @@ static int command(ctr_call *k)
         return ctr_reply(k, CTR_OK, 1);
     }
     case 10: value = ir.rate; break;
+    case 11:
+    case 17:
+    case 18:
+        value = id == 17 ? (uint8_t)k->cmd[1] : k->cmd[1];
+        if (value > 1)
+            return ctr_reply(k, CTR_INVALID_ENUM, 1);
+        if (id == 11)
+            ir.lines.gpio = value ? 0x10 : 0;
+        else if (id == 17)
+            ir.automatic = value != 0;
+        else
+            sleep_mode(value != 0);
+        return ctr_reply(k, CTR_OK, 1);
+    case 12: value = (ir.lines.gpio >> 5) & 1; break;
+    case 16: break;
     case 13:
     case 14: {
         ctr_event **event = id == 13 ? &ir.sent : &ir.received;
@@ -282,9 +327,14 @@ static const ctr_cmd commands[] = {
     { 0x0008, "GetSendState", command },
     { 0x0009, "SetBitRate", command },
     { 0x000A, "GetBitRate", command },
+    { 0x000B, "SetIRLEDState", command },
+    { 0x000C, "GetIRLEDRecvState", command },
     { 0x000D, "GetSendFinishedEvent", command },
     { 0x000E, "GetRecvFinishedEvent", command },
     { 0x000F, "GetTransferState", command },
+    { 0x0010, "GetErrorStatus", command },
+    { 0x0011, "SetSleepModeActive", command },
+    { 0x0012, "SetSleepModeState", command },
 };
 /// coverage:end
 

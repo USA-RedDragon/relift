@@ -6,6 +6,9 @@ ipc	partial	ir:USER:0x0001 ir:USER:0x0002 ir:USER:0x0018	disconnected local or s
 ipc	partial	ir:USER:0x0003 ir:USER:0x0004	reset packet indices and count only; no in-flight peer transfers
 ipc	partial	ir:USER:0x000A ir:USER:0x000B ir:USER:0x000C	stable disconnected event handles only; no peer signaling or measured reset behavior
 ipc	partial	ir:USER:0x001A	stores the machine ID byte in disconnected status only; effects in a connection are not implemented
+ipc	partial	ir:u:0x000B ir:u:0x000C	GPIO transmit latch and disconnected receive bit only; no measured LED cutoff or incoming pulses
+ipc	partial	ir:u:0x0011 ir:u:0x0012	local IOState and IER latches only; no I2C sleep or peer completion, out-of-range error replies assumed
+ipc	partial	ir:u:0x0010	no errors on disconnected port; no hardware faults or interruption by system sleep
 ipc	partial	ir:u:0x0001 ir:u:0x0002 ir:u:0x0009	local initialization, shutdown and divisor only; no I2C failure, sleep or hardware reset path
 ipc	partial	ir:u:0x0004 ir:u:0x0006	cancel matching disconnected transfer; opposite direction stops by name pending Ready behavior on hardware
 ipc	partial	ir:rst:0x0003	stops local samples only; no hardware power-down or calibration state

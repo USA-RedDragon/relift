@@ -73,6 +73,52 @@ TEST(iruser_shared_status_and_empty_queues_stay_disconnected)
     CHECK_EQ(ctr_handle_close(handle), CTR_OK);
 }
 
+TEST(iru_led_and_sleep_controls_are_independent)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "ir:u"), out[16], handle;
+    CHECK(h);
+    call(c, h, (uint32_t[]){0x10000});
+    uint32_t set[] = {0xb0040, 1};
+    CHECK_EQ(request(c, h, set, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0xb0040);
+    CHECK_EQ(out[1], CTR_OK);
+    const ctr_ir_lines *lines = ctr_ir_state();
+    CHECK_EQ(lines->gpio, 0x10);
+    CHECK_EQ(call(c, h, (uint32_t[]){0xc0000}), 0);
+    call(c, h, (uint32_t[]){0xb0040, 0});
+    CHECK_EQ(lines->gpio, 0);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x100000}), 0);
+    call(c, h, (uint32_t[]){0x120040, 1});
+    call(c, h, (uint32_t[]){0x110040, 0});
+    CHECK_EQ(ctr_memblock_create(0, CTR_PAGE, 3, 3, &handle), CTR_OK);
+    uint32_t rx[] = {0x500c2, CTR_PAGE, 8, 0, 0, handle};
+    call(c, h, rx);
+    CHECK_EQ(lines->io_state, 1);
+    CHECK_EQ(lines->ier, 16);
+    call(c, h, (uint32_t[]){0x60000});
+    call(c, h, (uint32_t[]){0x110040, 1});
+    call(c, h, rx);
+    CHECK_EQ(lines->io_state, 0);
+    CHECK_EQ(lines->ier, 0);
+    call(c, h, (uint32_t[]){0x60000});
+    CHECK_EQ(lines->io_state, 1);
+    CHECK_EQ(lines->ier, 16);
+    call(c, h, (uint32_t[]){0x120040, 0});
+    CHECK_EQ(lines->io_state, 0);
+    CHECK_EQ(lines->ier, 0);
+    call(c, h, (uint32_t[]){0x120040, 1});
+    call(c, h, (uint32_t[]){0x30042, 3, 0x3a, BUF});
+    CHECK_EQ(lines->ier, 0);
+    ctr_ir_tick(ctr_ticks() + CTR_TICK_HZ);
+    CHECK_EQ(lines->ier, 16);
+    CHECK_EQ(lines->io_state, 1);
+    CHECK_EQ(ctr_handle_close(handle), CTR_OK);
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+}
+
 TEST(iru_rate_and_session_lifetime)
 {
     if (!T_FIXTURE(boot()))
