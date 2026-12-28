@@ -64,6 +64,8 @@ syscalls-ppc32	partial	294	Hard link using dirfd and AT_FDCWD with zero flags an
 syscalls-ppc32	partial	451	Big-endian ranges, guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
 syscalls-ppc32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
 syscalls-riscv32	partial	0 1 2 3 416	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
+syscalls-riscv32	partial	235 236 237 238 239 450	One virtual node: bind an anonymous mapping, read and reset thread policy, read mapping policy and allowed mask, set home node 0, query resident and unmapped pages, and request same-node moves. No migration between nodes or other-process policy tested.
+syscalls-riscv64	partial	235 236 237 238 239 450	One virtual node: bind an anonymous mapping, read and reset thread policy, read mapping policy and allowed mask, set home node 0, query resident and unmapped pages, and request same-node moves. No migration between nodes or other-process policy tested.
 syscalls-riscv32	partial	30 31	Current priority round trip and invalid selector. No priority change or other target tested.
 syscalls-riscv32	partial	33	FIFO creation and duplicate name on Linux. No device nodes tested.
 syscalls-riscv32	partial	45	Regular file above 4 GiB and negative length; no other file types tested.

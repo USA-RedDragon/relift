@@ -154,6 +154,26 @@ fn rv64_uses_shared_basic_file_descriptors() {
     check_basic_file_descriptors(64);
 }
 
+#[test]
+fn rv32_uses_shared_numa_policy() {
+    check_numa_policy(32);
+}
+
+#[test]
+fn rv64_uses_shared_numa_policy() {
+    check_numa_policy(64);
+}
+
+fn check_numa_policy(xlen: u8) {
+    check_source(
+        xlen,
+        "numa-policy",
+        ("c", include_str!("numa_policy.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_basic_file_descriptors(xlen: u8) {
     check_source(
         xlen,
@@ -202,9 +222,15 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             .current_dir(&oracle_dir)
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(status), "native: {out:?}");
+        if name == "numa-policy" && out.status.code() == Some(169) {
+            eprintln!("native NUMA calls unavailable");
+        } else {
+            assert_eq!(out.status.code(), Some(status), "native: {out:?}");
+        }
         assert_eq!(out.stdout, stdout, "native: {out:?}");
-        std::fs::remove_file(oracle_dir.join("basic-fd-fixture")).unwrap();
+        if name == "basic-fd" {
+            std::fs::remove_file(oracle_dir.join("basic-fd-fixture")).unwrap();
+        }
     }
     let (target, march, abi) = if xlen == 64 {
         ("--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64")
@@ -230,7 +256,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    if name != "seccomp" && name != "basic-fd" {
+    if !matches!(name, "seccomp" | "basic-fd" | "numa-policy") {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
                 .current_dir(&root)

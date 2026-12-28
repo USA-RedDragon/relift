@@ -308,6 +308,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 234: return lx_dispatch(c, mem, NR_remap_file_pages, a);
+    case 235: return lx_dispatch(c, mem, NR_mbind, a);
+    case 236: return lx_dispatch(c, mem, NR_get_mempolicy, a);
+    case 237: return lx_dispatch(c, mem, NR_set_mempolicy, a);
+    case 238: return lx_dispatch(c, mem, NR_migrate_pages, a);
+    case 239: return lx_dispatch(c, mem, NR_move_pages, a);
     case 264: return lx_dispatch(c, mem, NR_name_to_handle_at, a);
     case 265: return lx_dispatch(c, mem, NR_open_by_handle_at, a);
     case 267: return lx_dispatch(c, mem, NR_syncfs, a);
@@ -330,6 +335,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     case 441: return lx_dispatch(c, mem, NR_epoll_pwait2, a);
     case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
+    case 450: return lx_dispatch(c, mem, NR_set_mempolicy_home_node, a);
     case 451: return lx_dispatch(c, mem, NR_cachestat, a);
     case 452: return lx_dispatch(c, mem, NR_fchmodat2, a);
     case 457: return lx_dispatch(c, mem, NR_statmount, a);
