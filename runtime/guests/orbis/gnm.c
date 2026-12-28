@@ -121,16 +121,30 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         return rl_orbis_pm4_fail(p, k, "unsupported CI draw packet or source select");
     }
     static const struct { unsigned reg, value; } required[] = {
-        {0xc242, 4}, {0xa08e, 15}, {0xa08f, 15}, {0xa1c3, 4}, {0xa1c5, 9}, {0xa202, 0xcc0010},
+        {0xc242, 4}, {0xa08f, 15}, {0xa1c3, 4}, {0xa1c5, 9}, {0xa202, 0xcc0010},
         {0xa204, 1u << 19}, {0xa206, 0x43f}, {0xa31c, 0xea8}, {0x2c4a, 1}, {0xa113, 0x3f800000},
     };
     for (size_t i = 0; i < sizeof required / sizeof required[0]; ++i)
         if (rl_orbis_pm4_reg(p, required[i].reg) != required[i].value)
             return rl_orbis_pm4_fail(p, k, "unsupported CI register %#x", required[i].reg);
-    uint32_t br = rl_orbis_pm4_reg(p, 0xa00d), width = br & 0xffff, height = br >> 16;
+    /** @brief Mesa gfx7.json PA_SC_SCREEN_SCISSOR_TL/BR bound rasterization,
+     * not storage. Require a full-target viewport, cross-checked against the slice. */
+    uint32_t mask = rl_orbis_pm4_reg(p, 0xa08e);
+    if (!mask || mask > 15)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI CB_TARGET_MASK %#x", mask);
+    uint32_t scale[] = { rl_orbis_pm4_reg(p, 0xa10f), rl_orbis_pm4_reg(p, 0xa111) };
+    float half[2];
+    memcpy(half, scale, sizeof half);
+    if (!(half[0] >= 0.5f && half[0] <= 8192 && half[1] >= 0.5f && half[1] <= 8192))
+        return rl_orbis_pm4_fail(p, k, "unsupported CI viewport scale");
+    uint32_t width = (uint32_t)(half[0] * 2), height = (uint32_t)(half[1] * 2);
+    uint32_t tl = rl_orbis_pm4_reg(p, 0xa00c), br = rl_orbis_pm4_reg(p, 0xa00d);
+    uint32_t left = tl & 0xffff, top = tl >> 16, right = br & 0xffff, bottom = br >> 16;
+    if (left >= right || top >= bottom || right > width || bottom > height)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI screen scissor %#x..%#x", tl, br);
     uint32_t tiles = rl_orbis_pm4_reg(p, 0xa319);
     uint32_t pitch = (tiles + 1) * 8;
-    if (tiles > 2047 || !width || !height || width > pitch || height > 16384 || (height & 7) ||
+    if (tiles > 2047 || width > pitch || (height & 7) ||
         rl_orbis_pm4_reg(p, 0xa31a) != pitch * height / 64 - 1)
         return rl_orbis_pm4_fail(p, k, "unsupported CI linear pitch, scissor or slice");
     float extents[] = {width * 0.5f, height * 0.5f};
@@ -180,8 +194,9 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     d.instances = 1;
     d.primitive = RL_ORBIS_PRIM_TRIANGLES;
     d.raster = (rl_orbis_raster){ .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
-                                    .height = height, .max_depth = 1, .right = width, .bottom = height };
-    d.color[0] = (rl_orbis_color){ .write_mask = 15, .srgb = true, .swap_rb = true,
+                                    .height = height, .max_depth = 1, .left = left, .top = top,
+                                    .right = right, .bottom = bottom };
+    d.color[0] = (rl_orbis_color){ .write_mask = mask, .srgb = true, .swap_rb = true,
         .image = { .address = addr, .width = width, .height = height, .pitch = pitch * 4,
                    .bytes_per_pixel = 4, .storage_rows = height } };
     /** @brief Mesa gfx7.json CB_BLEND0_CONTROL: ONE plus ONE, shared alpha. */
@@ -209,7 +224,7 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         case 0xa00f: case 0xa010: case 0xa012: case 0xa014: case 0xa016: case 0xa017: case 0xa200:
         case 0x2c0a: case 0x2c0b: case 0x2c0c: case 0x2c0d: case 0x2c0e: case 0x2c0f: case 0x2c10:
         case 0x2c4b: case 0x2c4c: case 0x2c4d: case 0x2c4e: case 0x2c4f: case 0x2c50: case 0x2c51:
-        case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00d: case 0xa08e: case 0xa08f:
+        case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00c: case 0xa00d: case 0xa08e: case 0xa08f:
         case 0xa10f: case 0xa110: case 0xa111: case 0xa112: case 0xa113: case 0xa1c3: case 0xa1c5:
         case 0xa202: case 0xa204: case 0xa206: case 0xa318: case 0xa319: case 0xa31a: case 0xa31c:
             continue;
@@ -227,7 +242,7 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
             continue;
         case 0xa011: case 0xa013: case 0xa015:
         case 0x2c11: case 0x2c12: case 0x2c13: case 0x2c15: case 0x2c17:
-        case 0x2c09: case 0x2c49: case 0xa00c: case 0xa114:
+        case 0x2c09: case 0x2c49: case 0xa114:
         case 0xa31b: case 0xa31d:
             if (!k->body[i])
                 continue;

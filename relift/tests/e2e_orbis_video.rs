@@ -19,6 +19,8 @@ enum Scene {
     Texture,
     Filter,
     Blend,
+    Mask,
+    Scissor,
     Depth,
 }
 
@@ -204,7 +206,11 @@ fn image(scene: Scene) -> Vec<u8> {
     code.extend([
         0xb8,
         0,
-        if scene == Scene::Blend { 255 } else { 0 },
+        if matches!(scene, Scene::Blend | Scene::Mask) {
+            255
+        } else {
+            0
+        },
         if triangle { 0 } else { 255 },
         255,
         0xba,
@@ -278,12 +284,20 @@ fn image(scene: Scene) -> Vec<u8> {
             0,
             0xc0026900,
             0x8e,
-            15,
+            if scene == Scene::Mask { 1 } else { 15 },
             15,
             0xc0026900,
             0xc,
-            0,
-            (HEIGHT << 16) | WIDTH,
+            if scene == Scene::Scissor {
+                (73 << 16) | 117
+            } else {
+                0
+            },
+            if scene == Scene::Scissor {
+                (719 << 16) | 1291
+            } else {
+                (HEIGHT << 16) | WIDTH
+            },
             0xc0066900,
             0x10f,
             x,
@@ -308,6 +322,9 @@ fn image(scene: Scene) -> Vec<u8> {
             0x206,
             0x43f,
         ];
+        if scene == Scene::Mask {
+            words(0x200, &[0x7e0202f2, 0xf800180f, 0x01010101, 0xbf810000]);
+        }
         if scene == Scene::Blend {
             packets.extend([0xc0016900, 0x1e0, 0x40000101]);
         }
@@ -527,6 +544,16 @@ fn ps4_gnm_filter() {
 }
 
 #[test]
+fn ps4_gnm_mask() {
+    show(Scene::Mask);
+}
+
+#[test]
+fn ps4_gnm_scissor() {
+    show(Scene::Scissor);
+}
+
+#[test]
 fn ps4_gnm_blend() {
     show(Scene::Blend);
 }
@@ -550,6 +577,8 @@ fn show(scene: Scene) {
         Scene::Texture => "ps4-texture",
         Scene::Filter => "ps4-filter",
         Scene::Blend => "ps4-blend",
+        Scene::Mask => "ps4-mask",
+        Scene::Scissor => "ps4-scissor",
         Scene::Depth => "ps4-depth",
     });
     let project = root.join("game");
@@ -611,9 +640,12 @@ fn show(scene: Scene) {
                 !triangle || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
             let expected = match (red, scene) {
                 (_, Scene::Depth) if (x, y) == (21, 11) => [0, 0, 0],
-                (false, Scene::Blend) => [0, 255, 0],
+                (_, Scene::Scissor) if !(117..1291).contains(&x) || !(73..719).contains(&y) => {
+                    [0, 0, 0]
+                }
+                (false, Scene::Blend | Scene::Mask) => [0, 255, 0],
                 (false, _) => [0, 0, 0],
-                (true, Scene::Blend) => [255, 255, 0],
+                (true, Scene::Blend | Scene::Mask) => [255, 255, 0],
                 (true, Scene::Filter) => [0, 0, 188],
                 (true, Scene::Texture) => [0, 255, 0],
                 (true, _) => [255, 0, 0],
