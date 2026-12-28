@@ -282,6 +282,9 @@ static const char *const g_imports[] = {
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
     "sceAudioOut2Initialize",
+    "sceAudioOut2ContextCreate",
+    "sceAudioOut2ContextQueryMemory",
+    "sceAudioOut2ContextResetParam",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceCoredumpRegisterCoredumpHandler",
@@ -7224,7 +7227,7 @@ TEST(orbis_ps5_audio2_init_once_per_process)
 static void check_selected_import_reports(const char *only)
 {
     static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
-        { "sceAudioOut2ContextResetParam", "libSceAudioOut2", UINT64_C(0xb7962b8b3b9fa507) },
+        { "sceAudioOut2PortCreate", "libSceAudioOut2", UINT64_C(0x24adb06a664fcf03) },
         { "sceAjmInitialize", "libSceAjm", UINT64_C(0x765fb87874b352ee) },
         { "sceAcmContextCreate", "libSceAcm", UINT64_C(0x6485e59f62b75cc9) },
         { "sceSaveDataMount3", "libSceSaveData_native", UINT64_C(0x64fe1eeeb9733949) },
@@ -10915,6 +10918,35 @@ TEST(orbis_ps5_audioout_single_descriptor_batch_submits_pcm)
     CHECK_EQ(rc, 43);
 }
 #endif
+
+TEST(orbis_ps5_audio2_context_measured_layout_and_handle)
+{
+    g_c = boot(NULL);
+    CHECK(g_c);
+    uint64_t p = scratch(), work = rl_orbis_kernel_alloc(0x80000);
+    CHECK(p && work);
+    CHECK_EQ(H0("sceAudioOut2Initialize"), 0);
+    uint32_t words[18];
+    memset(words, 0xcc, sizeof words);
+    CHECK(rl_orbis_write(p, words, sizeof words));
+    CHECK_EQ(H1("sceAudioOut2ContextResetParam", p + 4), 0);
+    const uint32_t defaults[16] = {8, 0, 0, 1, 256};
+    CHECK(rl_orbis_read(p, words, sizeof words));
+    CHECK_EQ(words[0], 0xccccccccu);
+    CHECK(!memcmp(words + 1, defaults, sizeof defaults));
+    CHECK_EQ(words[17], 0xccccccccu);
+    const uint32_t requested[6] = {4, 72, 0, 2, 256, 1};
+    CHECK(rl_orbis_write(p + 4, requested, sizeof requested));
+    CHECK_EQ(H2("sceAudioOut2ContextQueryMemory", p + 4, p + 80), 0);
+    CHECK_EQ(rl_orbis_ld64(p + 80), 0x45698);
+    CHECK(rl_orbis_write(p + 88, words, 8));
+    CHECK_EQ(H6("sceAudioOut2ContextCreate", p + 4, work, 0x45698, p + 88, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(p + 88), 0);
+    const uint32_t alternate[16] = {20, 512, 0, 1, 512, 1};
+    CHECK(rl_orbis_write(p + 4, alternate, sizeof alternate));
+    CHECK_EQ(H2("sceAudioOut2ContextQueryMemory", p + 4, p + 80), 0);
+    CHECK_EQ(rl_orbis_ld64(p + 80), 0x78e9c);
+}
 
 TEST(orbis_audioout_writes_stereo_pcm_and_paces_each_port)
 {

@@ -227,6 +227,9 @@ scePthreadRwlockTimedwrlock
 scePthreadSelf
 scePthreadYield
 sceAudioOut2Initialize
+sceAudioOut2ContextCreate
+sceAudioOut2ContextQueryMemory
+sceAudioOut2ContextResetParam
 sceAudioOutOpen
 sceAudioOutOutput
 sceAudioOutOutputs

@@ -646,11 +646,8 @@ static const struct {
     const char *name;
 } detail_imports[] = {
     { UINT64_C(0x3c4db31cca8b487b), 0, "sceAudioOut2ContextAdvance" },
-    { UINT64_C(0xd31ea8d555406126), 0, "sceAudioOut2ContextCreate" },
     { UINT64_C(0xa27e991fb01ba35d), 0, "sceAudioOut2ContextDestroy" },
     { UINT64_C(0x68823d8799e58bd5), 0, "sceAudioOut2ContextPush" },
-    { UINT64_C(0xa439a67bb0609ba1), 0, "sceAudioOut2ContextQueryMemory" },
-    { UINT64_C(0xb7962b8b3b9fa507), 0, "sceAudioOut2ContextResetParam" },
     { UINT64_C(0xe1dab6adb956960d), 0, "sceAudioOut2ContextSetAttributes" },
     { UINT64_C(0x1b560e2832585f66), 0, "sceAudioOut2GetSpeakerArrayMemorySize" },
     { UINT64_C(0x0c89b3d85b7d1368), 0, "sceAudioOut2GetSpeakerInfo" },

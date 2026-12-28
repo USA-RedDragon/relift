@@ -15,6 +15,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdatomic.h>
+#include <string.h>
 #include <time.h>
 
 #define AUDIO_INVALID_PORT UINT64_C(0x80260003)
@@ -83,8 +84,92 @@ uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k)
     return atomic_exchange(&audio2_initialized, true) ? UINT32_C(0x80268004) : 0;
 }
 
+static pthread_mutex_t audio2_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t audio2_frames;
+static const uint32_t audio2_default[16] = {8, 0, 0, 1, 256};
+static const uint32_t audio2_first[16] = {4, 72, 0, 2, 256, 1};
+static const uint32_t audio2_second[16] = {20, 512, 0, 1, 512, 1};
+
+static bool audio2_access(uint64_t addr, size_t len, uint32_t permission)
+{
+    return addr && addr <= UINT64_MAX - len && rl_orbis_guest_accessible(addr, len, permission);
+}
+
+static bool audio2_store(uint64_t addr, const void *src, size_t len)
+{
+    return audio2_access(addr, len, RL_VM_W) && rl_orbis_write(addr, src, len);
+}
+
+static _Noreturn void audio2_shape(const char *name, const uint32_t p[16])
+{
+    rl_orbis_stop("orbis-audioout2", "%s: fields=[%u,%u,%u,%u,%u,%u] default-tail=%s", name,
+                  p[0], p[1], p[2], p[3], p[4], p[5], memcmp(p + 6, audio2_default + 6, 40) ? "no" : "yes");
+}
+
+static void audio2_params(const char *name, uint64_t addr, uint32_t p[16])
+{
+    if (!atomic_load(&audio2_initialized) || !audio2_access(addr, 64, RL_VM_R) || !rl_orbis_read(addr, p, 64))
+        rl_orbis_stop("orbis-audioout2", "%s: uninitialized or unreadable parameters", name);
+    if (RL_HOST_BE)
+        for (unsigned i = 0; i < 16; ++i)
+            p[i] = __builtin_bswap32(p[i]);
+}
+
+uint64_t h_sceAudioOut2ContextResetParam(rl_orbis_call *k)
+{
+    uint32_t p[16];
+    for (unsigned i = 0; i < 16; ++i)
+        p[i] = RL_HOST_BE ? __builtin_bswap32(audio2_default[i]) : audio2_default[i];
+    if (!atomic_load(&audio2_initialized) || !audio2_store(k->a[0], p, sizeof p))
+        rl_orbis_stop("orbis-audioout2", "sceAudioOut2ContextResetParam: uninitialized or unwritable parameters");
+    return 0;
+}
+
+uint64_t h_sceAudioOut2ContextQueryMemory(rl_orbis_call *k)
+{
+    const char *name = "sceAudioOut2ContextQueryMemory";
+    uint32_t p[16];
+    audio2_params(name, k->a[0], p);
+    uint64_t size;
+    if (!memcmp(p, audio2_first, sizeof p))
+        size = 0x45698;
+    else if (!memcmp(p, audio2_second, sizeof p))
+        size = 0x78e9c;
+    else
+        audio2_shape(name, p);
+    if (RL_HOST_BE)
+        size = __builtin_bswap64(size);
+    if (!audio2_store(k->a[1], &size, sizeof size))
+        audio2_shape(name, p);
+    return 0;
+}
+
+uint64_t h_sceAudioOut2ContextCreate(rl_orbis_call *k)
+{
+    const char *name = "sceAudioOut2ContextCreate";
+    uint32_t p[16];
+    audio2_params(name, k->a[0], p);
+    const uint64_t buf = k->a[1], size = k->a[2], out = k->a[3], handle = 0;
+    bool match = !memcmp(p, audio2_first, sizeof p) && size == 0x45698;
+    if (!match || (buf & 15) || !audio2_access(buf, size, RL_VM_RW) ||
+        (out < buf ? buf - out < 8 : out - buf < size) ||
+        (k->a[0] < buf ? buf - k->a[0] < sizeof p : k->a[0] - buf < size))
+        audio2_shape(name, p);
+    pthread_mutex_lock(&audio2_lock);
+    bool ok = !audio2_frames && audio2_store(out, &handle, sizeof handle);
+    if (ok)
+        audio2_frames = p[4];
+    pthread_mutex_unlock(&audio2_lock);
+    if (!ok)
+        audio2_shape(name, p);
+    return 0;
+}
+
 void rl_orbis_audio_out_reset(void)
 {
+    pthread_mutex_lock(&audio2_lock);
+    audio2_frames = 0;
+    pthread_mutex_unlock(&audio2_lock);
     atomic_store(&audio2_initialized, false);
     pthread_once(&g_once, setup_ports);
     for (size_t i = 0; i < PORTS; i++) {
