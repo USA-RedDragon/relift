@@ -343,21 +343,18 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
-    if let Some(archive) = cia {
-        if let Some(reason) = archive.meta_notice {
-            ui.note(&Line::new().text(format!("  Skipped optional CIA metadata: {reason}")));
-        }
-        if let Some(meta) = archive.meta {
-            let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
-            let icon = meta.icon.as_ref().map_or_else(
-                || "no icon".to_owned(),
-                |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
-            );
-            ui.detail(&Line::new().text(format!(
-                "  CIA metadata: core version {}, {deps} dependencies, {icon}",
-                meta.core_version
-            )));
-        }
+    if let Some(archive) = cia
+        && let Some(meta) = archive.meta
+    {
+        let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
+        let icon = meta.icon.as_ref().map_or_else(
+            || "no icon".to_owned(),
+            |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
+        );
+        ui.detail(&Line::new().text(format!(
+            "  CIA metadata: core version {}, {deps} dependencies, {icon}",
+            meta.core_version
+        )));
     }
     if let Some(card) = cci {
         ui.detail(&Line::new().text(format!(
@@ -1014,28 +1011,25 @@ mod tests {
         odd_size[0x14..0x18].copy_from_slice(&u32::try_from(meta_size + 1)?.to_le_bytes());
         let mut short_footer = with_meta[..meta_at + 0x300].to_vec();
         short_footer[0x14..0x18].copy_from_slice(&0x300u32.to_le_bytes());
-        let mut refused = Vec::new();
-        for (malformed, reason) in [
-            (invalid_icon, "invalid CIA metadata icon"),
-            (odd_size, "invalid CIA metadata icon size"),
-            (short_footer, "truncated CIA metadata footer"),
-        ] {
-            match units(input, &malformed) {
-                Ok(imported) => {
-                    assert_eq!(&imported.units[0].text.bytes, &text);
-                    let archive = cia::parse(&malformed)?;
-                    assert!(archive.meta.is_none());
-                    let notice = archive.meta_notice.ok_or("missing CIA metadata notice")?;
-                    assert!(notice.to_string().starts_with(reason), "{notice}");
-                }
-                Err(err) => refused.push(format!("import must tolerate {reason}: {err}")),
-            }
-        }
-        assert!(refused.is_empty(), "{}", refused.join("\n"));
-        rejects(
+        let errors_expected = "The CIA's info section is damaged or incomplete.";
+        let malformed = [
+            invalid_icon.as_slice(),
+            odd_size.as_slice(),
+            short_footer.as_slice(),
             &with_meta[..with_meta.len() - 1],
-            "CIA range exceeds its section",
-        )?;
+        ];
+        let mismatches: Vec<_> = malformed
+            .into_iter()
+            .enumerate()
+            .filter_map(|(case, bytes)| match units(input, bytes) {
+                Ok(_) => Some(format!("case {case}: unexpectedly imported")),
+                Err(err) if err.to_string() != errors_expected => {
+                    Some(format!("case {case}: {err}"))
+                }
+                Err(_) => None,
+            })
+            .collect();
+        assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 
         cia[records_at + 7] = 1;
         rejects(&cia, "encrypted CIA content 0x0007")?;

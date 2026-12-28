@@ -112,7 +112,6 @@ fn optional_meta(bytes: &[u8]) -> Result<Option<Meta>, BoxError> {
 pub(crate) struct Archive<'a> {
     pub boot: &'a [u8],
     pub meta: Option<Meta>,
-    pub meta_notice: Option<BoxError>,
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
@@ -132,7 +131,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
     let tmd = metadata(section(bytes, &mut at, tmd_size)?)?;
     let contents = section(bytes, &mut at, content_size)
         .map_err(|_| "CIA content section exceeds file bounds")?;
-    let footer = section(bytes, &mut at, meta_size)?;
+    let damaged_info = "The CIA's info section is damaged or incomplete.";
+    let footer = section(bytes, &mut at, meta_size).map_err(|_| damaged_info)?;
     if field::<8>(ticket, 0x9C)? != field::<8>(tmd, 0x4C)? {
         return Err("CIA ticket and title metadata disagree on title ID".into());
     }
@@ -184,13 +184,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
             );
         }
     };
-    let (meta, meta_notice) = match optional_meta(footer) {
-        Ok(meta) => (meta, None),
-        Err(reason) => (None, Some(reason)),
-    };
     Ok(Archive {
         boot: &contents[selected],
-        meta,
-        meta_notice,
+        meta: optional_meta(footer).map_err(|_| damaged_info)?,
     })
 }
