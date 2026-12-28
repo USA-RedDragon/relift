@@ -482,6 +482,17 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_mkdirat;
         b[0] = sx(a[0]);
         break;
+    case PPC_mknod:
+        id = NR_mknodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case PPC_mknodat:
+        id = NR_mknodat;
+        b[0] = sx(a[0]);
+        break;
     case PPC_unlink:
     case PPC_rmdir:
         id = NR_unlinkat;
@@ -551,6 +562,20 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[3] = 0;
         break;
     case PPC_fchmod: id = NR_fchmod; break;
+    case PPC_chown:
+    case PPC_lchown:
+        id = NR_fchownat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        b[4] = nr == PPC_lchown ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case PPC_fchown: id = NR_fchown; break;
+    case PPC_fchownat:
+        id = NR_fchownat;
+        b[0] = sx(a[0]);
+        break;
     case PPC_fchmodat:
         id = NR_fchmodat;
         b[0] = sx(a[0]);

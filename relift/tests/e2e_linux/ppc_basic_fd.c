@@ -341,6 +341,43 @@ static long path_mutation_calls(void)
     return call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, dir, 0, 0, 0) ? 76 : 0;
 }
 
+static long mode_owner_calls(void)
+{
+#if defined(__powerpc__)
+    enum { mknod = 14, mknodat = 288, chown = 181, lchown = 16, fchown = 95, fchownat = 289, symlink = 83, statx_nr = 383 };
+#else
+    enum { mknod = 133, mknodat = 259, chown = 92, lchown = 94, fchown = 93, fchownat = 260, symlink = 88, statx_nr = 332 };
+#endif
+    static const char dot[] = ".", a[] = "fifo_a", b[] = "fifo_b", link[] = "dangling", none[] = "no-source";
+    long dir = call4(N_OPENAT, -100, (long)dot, O_DIRECTORY, 0);
+    if (dir < 0 || call4(mknod, (long)a, 010600, 0, 0) || call4(mknod, (long)a, 010600, 0, 0) != -17)
+        return 77;
+    if (call4(mknodat, dir, (long)b, 010600, 0) || call4(mknodat, -2, (long)none, 010600, 0) != -9)
+        return 78;
+    unsigned char info[256];
+    if (call5(statx_nr, dir, (long)b, 0, 1, (long)info))
+        return 79;
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    if ((info[28] & 0xf0) != 0x10)
+        return 79;
+#else
+    if ((info[29] & 0xf0) != 0x10)
+        return 79;
+#endif
+    if (call4(chown, (long)a, -1, -1, 0) || call4(chown, (long)none, -1, -1, 0) != -2)
+        return 80;
+    if (call4(symlink, (long)none, (long)link, 0, 0) || call4(lchown, (long)link, -1, -1, 0) ||
+        call4(chown, (long)link, -1, -1, 0) != -2)
+        return 81;
+    if (call4(fchown, dir, -1, -1, 0) || call4(fchown, -1, -1, -1, 0) != -9)
+        return 82;
+    if (call5(fchownat, dir, (long)link, -1, -1, 0x100) ||
+        call5(fchownat, dir, (long)link, -1, -1, 0) != -2 ||
+        call5(fchownat, -100, (long)a, -1, -1, 0))
+        return 83;
+    return call4(N_CLOSE, dir, 0, 0, 0) ? 84 : 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -446,7 +483,9 @@ static long run(void)
         rc = vector_file_calls();
     if (!rc)
         rc = pipe_transfer_calls();
-    return rc ? rc : path_mutation_calls();
+    if (!rc)
+        rc = path_mutation_calls();
+    return rc ? rc : mode_owner_calls();
 }
 
 #if defined(__x86_64__)
