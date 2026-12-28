@@ -303,8 +303,13 @@ def main():
     parser.add_argument("--timeout", type=int, default=580)
     parser.add_argument("--stop-report", type=Path)
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--backup-ram", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--backup-ram", action="store_true")
+    group.add_argument("--cd-bios", action="store_true")
+    parser.add_argument("--case", action="append", default=[])
     args = parser.parse_args()
+    if args.case and not args.cd_bios:
+        parser.error("--case requires --cd-bios")
     if args.stop_report is not None:
         stop = read_stop(args.stop_report)
         print("\n".join(stop or ("stop\tno valid report",)))
@@ -313,11 +318,19 @@ def main():
         return 2
     cli = shutil.which(args.relift)
     relift = str(Path(cli).resolve()) if cli else None
+    images = args.bios[:args.limit] or [None]
+    if args.cd_bios:
+        from mode1_calls import run_group
+        from mode1_cd_calls import CASES
+        if any(name not in CASES for name in args.case):
+            parser.error("unknown CD-BIOS call")
+        return run_group([(name, build()) for name, build in CASES.items() if not args.case or name in args.case],
+                         images, relift, args.timeout)
     if args.backup_ram:
         from mode1_calls import backup_ram
-        return backup_ram(args.bios[:args.limit] or [None], relift, args.timeout)
+        return backup_ram(images, relift, args.timeout)
     counts = Counter()
-    for image in args.bios[:args.limit] or [None]:
+    for image in images:
         result, stop = run(image, relift, args.timeout)
         counts[result] += 1
         print(f"{CASE}\t{result}")

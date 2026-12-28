@@ -75,17 +75,20 @@ class Program:
         self.selected = True
         self.status(ACTIVE)
 
-    def call(self, selector, a0=None, a1=None, *, d1=None, carry=None):
+    def call(self, selector, a0=None, a1=None, *, d1=None, carry=None, entry=0x5F16):
         if a0 is not None:
             self.emit(0x41F8, a0)
         if a1 is not None:
             self.emit(0x43F8, a1)
         if d1 is not None:
             self.emit(0x223C, d1 >> 16, d1)
-        self.emit(0x7000 | selector)
+        if 0 <= selector < 128:
+            self.emit(0x7000 | selector)
+        else:
+            self.emit(0x303C, selector)
         if carry is not None:
             self.emit(0x023C if carry else 0x003C, 0xFE if carry else 1)
-        self.emit(0x4EB8, 0x5F16)
+        self.emit(0x4EB8, entry)
         if carry is not None:
             self.branch_on_mismatch(0x6400 if carry else 0x6500)
 
@@ -126,9 +129,10 @@ class Program:
         self.branch_on_mismatch()
         self.call(BRMSERCH, FILE, carry=True)
 
-    def finish(self):
-        self.guards(SCRATCH, 0x640, verify=True)
-        self.guards(DISPLAY, 12, verify=True)
+    def finish(self, guarded_backup=True):
+        if guarded_backup:
+            self.guards(SCRATCH, 0x640, verify=True)
+            self.guards(DISPLAY, 12, verify=True)
         targets = {}
         for result in (PASSED, FAILED, NOT_RUN):
             targets[result] = len(self.code)
@@ -241,11 +245,15 @@ def report_call(data, returncode, stop, _released, termination):
     return "stop: incomplete", ()
 
 
-def backup_ram(images, relift, timeout):
+def run_group(cases, images, relift, timeout):
     verdicts = set()
     for image in images:
-        for selector, name in enumerate(NAMES):
-            result, _ = run(image, relift, timeout, module=backup_program(selector), report_result=report_call)
+        for name, module in cases:
+            result, _ = run(image, relift, timeout, module=module, report_result=report_call)
             verdicts.add(result)
             print(f"{name}\t{result}", flush=True)
     return 1 if "fail" in verdicts else 2 if verdicts - {"pass"} else 0
+
+
+def backup_ram(images, relift, timeout):
+    return run_group([(name, backup_program(selector)) for selector, name in enumerate(NAMES)], images, relift, timeout)
