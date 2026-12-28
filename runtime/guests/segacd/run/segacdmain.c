@@ -26,6 +26,7 @@ typedef struct segacd_run {
     unsigned phase;
     bool take_audio;
     uint8_t *prg_trace;
+    segacd_cdd_trace cdd_trace;
     bool prg_trace_written;
     bool frame_limit_seen;
     bool sub_stop_seen;
@@ -285,6 +286,9 @@ static void stop(void *opaque)
     segacd_machine *cd = &run->cd;
     if (run->prg_trace && !run->prg_trace_written) {
         run->prg_trace_written = true;
+        if (cd->cfg.cdd_trace)
+            rl_report_write_private("segacd-cdd-samples", (const char *)run->cdd_trace.flags,
+                                    sizeof run->cdd_trace.flags);
         run->prg_trace[SEGACD_PRG_TRACE_BYTES] = cd->sub_released;
         run->prg_trace[SEGACD_PRG_TRACE_BYTES + 1u] = run->frame_limit_seen ? 1u : run->sub_stop_seen ? 2u : 0u;
         run->prg_trace[SEGACD_PRG_TRACE_BYTES + 2u] = sub_execution(cd);
@@ -343,6 +347,9 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         .later_base = program->later_base, .later_end = program->later_end,
         .sub_exit = program->sub_code ? sub_exit : NULL, .prg_trace = run->prg_trace,
         .mode1_guard = program->cart && program->sub_code};
+    if (run->prg_trace && program->cart_size >= 0x160u &&
+        memcmp(program->cart + 0x150u, "RELIFT CDD PROBE", 16) == 0)
+        cd_cfg.cdd_trace = &run->cdd_trace;
     if (segacd_machine_init(&run->cd, &cd_cfg)) {
         if (run->disc)
             fclose(run->disc);

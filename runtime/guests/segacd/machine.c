@@ -249,6 +249,12 @@ static void cdd_write(void *user, uint32_t address, bool upper, bool lower, uint
 {
     segacd_machine *m = user;
     segacd_cdd_io_write(&m->cdd, address & 0x1FFu, data, upper, lower);
+    segacd_cdd_trace *trace = m->cfg.cdd_trace;
+    if (trace && trace->active && lower && (address & 0x1FEu) == 0x04Au) {
+        const uint8_t *command = m->cdd.command;
+        trace->flags[trace->active - 1u][1] = command[0] == SEGACD_CDD_CMD_REQUEST &&
+            command[3] == SEGACD_CDD_REQ_ABSOLUTE && segacd_cdd_checksum_ok(command);
+    }
     poll_lines(m);
 }
 
@@ -825,6 +831,9 @@ static uint64_t sub_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     m->sub_poll = (segacd_poll_tail){0};
     segacd_gate_lower_sub_irq(&m->gate, level);
     if (level == SEGACD_IRQ_CDD) {
+        segacd_cdd_trace *trace = m->cfg.cdd_trace;
+        if (trace && trace->active)
+            trace->flags[trace->active - 1u][2] = 1;
         m->cdd.irq.pending = false;
         m->cdd_line = false;
     }
@@ -1026,6 +1035,19 @@ static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     }
     bool held = sub_held(m);
     segacd_gate_main_io_write(&m->gate, addr, upper, lower, data);
+    segacd_cdd_trace *trace = m->cfg.cdd_trace;
+    if (trace && addr == 0xA12010u && upper && lower && data == m->gate.status[0]) {
+        if (!trace->active && data >= 0x6D11u && data <= 0x6D13u && !trace->flags[data - 0x6D11u][0]) {
+            trace->active = (uint8_t)(data - 0x6D10u);
+            trace->sector = m->cdd.sector;
+        } else if (trace->active && data == 0x6D20u + trace->active) {
+            uint8_t *flags = trace->flags[trace->active - 1u];
+            flags[0] = 1;
+            flags[3] = m->cdd.sector > trace->sector;
+            flags[4] = m->cdd.sector == trace->sector;
+            trace->active = 0;
+        }
+    }
     poll_lines(m);
     bool now_held = sub_held(m);
     if (held && !now_held) {

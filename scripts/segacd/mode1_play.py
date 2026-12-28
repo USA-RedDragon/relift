@@ -1,14 +1,57 @@
-"""Probe CD audio transport on the authored second track (Mega-CD BIOS Manual §§3-M and 3-B)."""
+"""Probe CD audio transport on the authored second track (Mega-CD BIOS Manual §§3-M and 3-B).
 
-from mode1_calls import SCRATCH
+Track 2 covers 00:04:15 through 00:05:31. Check its first partial second,
+frames 15 through 74, so both absolute reports are in one second and the
+frame comparison cannot wrap. One 2048-tick stopwatch interval spans four
+or five 434-tick drive frames (runtime/guests/segacd/cdd.h). Six intervals
+allow the short seek and leave room for two moving samples and a pause.
+After STOP the model resets the position and rereads the TOC; allow the
+first five frames beyond 00:02:00 instead of requiring one precise frame.
+"""
+
+from mode1_calls import PAD_MASKS, SCRATCH
 from mode1_cd_calls import CDBCHK, CdProgram
-from mode1_toc import DRVINIT, media_main
+from mode1_toc import DRVINIT, media_main, prepare
 
 MSCPLAY = 0x11
 MSCSTOP = 2
 MSCPAUSEON = 3
 MSCPAUSEOFF = 4
 PAUSE_TAG = 0xC3
+
+
+def stage_playback(project):
+    prepare(project)
+    path = project / "probe-cart.bin"
+    image = bytearray(path.read_bytes())
+    image[0x150:0x160] = b"RELIFT CDD PROBE"
+    path.write_bytes(image)
+
+
+def observe_samples(reports, mask, verdict):
+    if verdict == "stop: frame limit":
+        return "not run: timeout during playback"
+    if verdict != "pass":
+        return verdict
+    paths = list(reports.glob("segacd-cdd-samples-*"))
+    if len(paths) != 1:
+        return "not run: missing CDD samples"
+    with paths[0].open("rb") as stream:
+        data = stream.read(16)
+    if len(data) != 15 or any(value > 1 for value in data):
+        return "not run: invalid CDD samples"
+    count = (1, 1, 2, 3)[PAD_MASKS.index(mask)]
+    for index in range(count):
+        done, fresh, irq, advancing, held = data[5 * index:5 * index + 5]
+        if not done:
+            return "not run: incomplete CDD sample"
+        if not fresh:
+            return "not run: stale CDD packet"
+        if not irq:
+            return "not run: missing CDD interrupt"
+        if (advancing, held) != (index != 1, index == 1):
+            return "fail"
+    return verdict
 
 
 class Playback(CdProgram):
@@ -28,8 +71,11 @@ class Playback(CdProgram):
     def movement(self, state, cause):
         self.sample(state, cause)
         self.emit(0x3802)
+        interval = {MSCPLAY: 1, PAUSE_TAG: 2, MSCPAUSEOFF: 3}[cause]
+        self.status(0x6D10 | interval)
         self.wait_for_update()
         self.sample(state, cause)
+        self.status(0x6D20 | interval)
         self.emit(0xB444)
         self.branch_on_mismatch(0x6300 if state == 1 else 0x6600)
 
@@ -54,8 +100,11 @@ def play_case(selected):
         p.cd(MSCSTOP)
         p.wait_for_update()
         p.cd(CDBCHK, carry=False)
-        p.emit(0x3438, 0x8038, 0x0242, 0x0F00, 0x6708, 0x0C42, 0x0900)
-        p.branch_on_mismatch()
+        for addr, expected in ((0x8038, 0x0400), (0x803A, 0), (0x803C, 2)):
+            p.emit(0x3438, addr)
+            p.reg(2, expected)
+        p.emit(0x3438, 0x803E, 0x0C42, 0x0005)
+        p.branch_on_mismatch(0x6200)
     if selected in (MSCPAUSEON, MSCPAUSEOFF):
         if selected == MSCPAUSEON:
             p.start()
@@ -72,4 +121,5 @@ def play_case(selected):
 
 if __name__ == "__main__":
     names = (("MSCPLAY", MSCPLAY), ("MSCSTOP", MSCSTOP), ("MSCPAUSEON", MSCPAUSEON), ("MSCPAUSEOFF", MSCPAUSEOFF))
-    raise SystemExit(media_main(__doc__, [(name, play_case(selector)) for name, selector in names]))
+    cases = [(name, play_case(selector)) for name, selector in names]
+    raise SystemExit(media_main(__doc__, cases, stage=stage_playback, observe=observe_samples))

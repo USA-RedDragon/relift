@@ -5,6 +5,9 @@ import sys
 import tempfile
 import unittest
 
+from mode1_calls import mux_module, run_selected
+from mode1_play import MSCPAUSEON, play_case, stage_playback
+from mode1_probe import build_probe, isolated_options, stage_inputs
 from test_mode1_cd_calls import authored_firmware, drive_command
 
 
@@ -33,6 +36,26 @@ def fixture(mutation):
 
 
 class PlaybackProbe(unittest.TestCase):
+    def test_observation_does_not_change_ram(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            image = root / "authored.bin"
+            image.write_bytes(fixture(None))
+            module = mux_module([("MSCPAUSEON", play_case(MSCPAUSEON))])
+            project = stage_inputs(root, image, module, multiplex=True)
+            stage_playback(project)
+            opts, _ = isolated_options(root, project, 160)
+            exe = build_probe(os.environ["SEGACD_TEST_RELIFT"], root, opts)
+            self.assertIsNotNone(exe)
+            for trace in (False, True):
+                case = root / str(trace)
+                self.assertEqual(run_selected(exe, case, 0, 160, trace=trace), "pass")
+                reports = list((case / "reports").glob("segacd-cdd-samples-*"))
+                self.assertEqual(len(reports), int(trace))
+                if trace:
+                    self.assertEqual(reports[0].read_bytes(), bytes((1, 1, 1, 1, 0, 1, 1, 1, 0, 1)) + bytes(5))
+            self.assertTrue((root / "True/ram.bin").read_bytes() == (root / "False/ram.bin").read_bytes())
+
     def test_transitions_require_actual_track_and_movement(self):
         names = ("MSCPLAY", "MSCSTOP", "MSCPAUSEON", "MSCPAUSEOFF")
         setup = "not run: setup mismatch in MSCPLAY"

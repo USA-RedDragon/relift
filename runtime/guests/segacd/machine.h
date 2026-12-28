@@ -95,6 +95,12 @@ typedef struct segacd_poll_tail {
     bool wrote;
 } segacd_poll_tail;
 
+typedef struct segacd_cdd_trace {
+    uint8_t flags[3][5];
+    uint8_t active;
+    int32_t sector;
+} segacd_cdd_trace;
+
 /** @brief What the machine needs from the console around it. */
 typedef struct segacd_machine_config {
     /** @brief Passed to main_irq2. */
@@ -109,6 +115,7 @@ typedef struct segacd_machine_config {
     /** @brief Pass a pending Sub process exit status to the host machine. */
     void (*sub_exit)(void *user, int code);
     uint8_t *prg_trace;
+    segacd_cdd_trace *cdd_trace;
     bool mode1_guard;
 } segacd_machine_config;
 
