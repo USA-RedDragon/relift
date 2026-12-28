@@ -328,3 +328,42 @@ fn a_guess_inside_an_instruction_keeps_its_own_decode() {
     assert_eq!(stats.ambiguous, 2);
     assert!(stats.owners.is_empty());
 }
+
+#[test]
+fn an_external_decode_does_not_decide_a_register_case() {
+    let mut code = vec![0x89, 0xf6, 0x48, 0x8d, 0x0d];
+    code.extend((0x4000i32 - 9).to_le_bytes());
+    code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0]);
+    code.extend([0xb8, 0xc3, 0, 0, 0, 0xc3, 0xc3, 0xeb, 0xf8]);
+    for readonly in [false, true] {
+        let p = from_code(code.clone(), &[18, 19, 24], 25, readonly);
+        let e = p.entry();
+        let mut d = discover(&p);
+        d.layout.functions.remove(&(e + 18));
+        let fe = relift_orbis::frontend(&p, false);
+        let mut module = d.module.clone();
+        module.roots.push(relift_guest::Root {
+            addr: e + 25,
+            kind: relift_guest::RootKind::Hint,
+            name: None,
+        });
+        let other = relift_analyze::outline_with(&fe, &module, &mut |_| {});
+        let neighbor = other.functions[&(e + 25)].clone();
+        assert!(neighbor.contains(e + 19));
+        d.layout.functions.insert(e + 25, neighbor.clone());
+        let old = d.layout.functions.clone();
+        let added = d.add_continuations(&p, false, None);
+        assert_eq!(added.owners.contains_key(&(e + 18)), readonly);
+        assert!(!d.layout.functions.contains_key(&(e + 19)));
+        assert!(!d.layout.functions.contains_key(&(e + 24)));
+        assert!(
+            old.iter()
+                .all(|(pc, o)| d.layout.functions.get(pc) == Some(o))
+        );
+        if readonly {
+            let copy = &d.layout.functions[&(e + 18)];
+            assert!(copy.tables.is_empty());
+            assert_eq!(copy.pcs().collect::<Vec<_>>(), [e + 18, e + 23]);
+        }
+    }
+}

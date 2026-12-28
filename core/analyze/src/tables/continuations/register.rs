@@ -188,11 +188,11 @@ pub fn register_continuations(
             stats.incomplete_sites += 1;
             continue;
         };
-        if layout.functions.values().any(|o| {
-            o.end > r.start
-                && o.pcs().next().is_some_and(|p| p < r.end)
-                && super::conflicts(o, r, &blocks)
-        }) {
+        if layout
+            .functions
+            .range(r.clone())
+            .any(|(_, o)| super::conflicts(o, r, &blocks))
+        {
             stats.ambiguous += 1;
             continue;
         }
