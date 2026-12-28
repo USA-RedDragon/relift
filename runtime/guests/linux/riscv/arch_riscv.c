@@ -301,6 +301,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 437: return lx_dispatch(c, mem, NR_openat2, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
+    case 457: return lx_dispatch(c, mem, NR_statmount, a);
+    case 458: return lx_dispatch(c, mem, NR_listmount, a);
     case 463: return lx_dispatch(c, mem, NR_setxattrat, a);
     case 464: return lx_dispatch(c, mem, NR_getxattrat, a);
     case 465: return lx_dispatch(c, mem, NR_listxattrat, a);

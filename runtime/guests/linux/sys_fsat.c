@@ -610,7 +610,15 @@ static int64_t mnt_req(uint64_t addr, uint64_t r[4])
     int64_t rc = struct_in(r, 32, addr, size);
     if (rc < 0)
         return rc;
-    return (r[0] >> 32) ? -L_EINVAL : 0;
+    uint32_t header[2];
+    memcpy(header, r, sizeof header);
+    if (lx_g32(header[1]))
+        return -L_EINVAL;
+    header[0] = lx_g32(header[0]);
+    memcpy(r, header, sizeof header);
+    for (size_t i = 1; i < 4; ++i)
+        r[i] = lx_g64(r[i]);
+    return 0;
 }
 
 /** @brief The mount id checks before guest table activation: below the unique ids is EINVAL, any but the guest root's ENOENT. */
