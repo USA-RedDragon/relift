@@ -1862,6 +1862,45 @@ TEST(open_process_repeated_lookup_returns_independently_owned_handles)
     CHECK_EQ(c->r[1], pid);
 }
 
+TEST(process_list_writes_only_running_process_ids_up_to_capacity)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x35), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t pid = c->r[1], buf = LOG + 0x20u, sentinel = 0x498C7A36u;
+    ctr_write32(buf, sentinel);
+    ctr_write32(buf + 4u, sentinel);
+    c->r[1] = buf;
+    c->r[2] = 0;
+    CHECK_EQ(svc(c, 0x65), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], 0);
+    CHECK_EQ(ctr_read32(buf), sentinel);
+    c->r[1] = buf;
+    c->r[2] = 2;
+    CHECK_EQ(svc(c, 0x65), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], 1);
+    CHECK_EQ(ctr_read32(buf), pid);
+    CHECK_EQ(ctr_read32(buf + 4u), sentinel);
+}
+
+TEST(process_list_rejects_an_unwritable_result_pointer)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = TEXT;
+    c->r[2] = 1;
+    CHECK_EQ(svc(c, 0x65), RL_OK);
+    CHECK_EQ(c->r[0], 0xD8E007F6u);
+}
+
 TEST(system_memory_info_stops_for_an_undocumented_region)
 {
     if (!T_FIXTURE(boot()))

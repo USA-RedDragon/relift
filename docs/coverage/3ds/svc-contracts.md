@@ -141,6 +141,25 @@ and [3dbrew SVC](https://www.3dbrew.org/wiki/SVC) for ABI and query results;
 for the two missing-ID error values only. Those values have not been
 independently verified against hardware.
 
+## 0x65 GetProcessList
+
+`r1` holds the output PID array, and `r2` holds its signed element
+capacity. `r0` gives the result and `r1` the number of PIDs written.
+Relift writes its one application PID only when capacity is positive.
+With no capacity a mapped output address is still required, but no bytes
+are written. For a positive capacity the entire PID must fit in writable
+guest memory. The regression checks the count, PID, adjacent sentinel
+and invalid output pointer. System and other application processes are
+not enumerated. `GetThreadList` is still unimplemented: the public ABI
+names its last parameter but does not establish all valid domains or
+enumeration behavior.
+
+Sources: [libctru wrapper](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s),
+[SVC signatures](https://www.3dbrew.org/wiki/SVC), and
+[Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
+for the bounded loop and invalid-pointer result; the full writable-span
+check is relift's VM safety rule, not a hardware result oracle.
+
 ## 0x2A GetSystemInfo: memory region selector
 
 [3dbrew](https://www.3dbrew.org/wiki/SVC#GetSystemInfo) documents type

@@ -14,6 +14,7 @@ svc	partial	0x2B	current application process and selectors 0, 2 and 4–20; unkn
 svc	partial	0x2D	connects to srv: or a guest-created named port in the same relift process; unknown ports stop with a report
 svc	partial	0x47 0x48 0x4A	private and named in-process ports, bounded session queue and accept; malformed and closed-port edge cases are partial
 svc	partial	0x33 0x34 0x7D	current process only; special and exited-thread reopen cases and full per-page flags are not modelled
+svc	partial	0x65	bounded enumeration of the current application process only; no system or additional application processes
 svc	partial	0x49	paired in-process guest session handles, one synchronous request in flight
 svc	partial	0x32 0x4F	guest IPC supports queued sessions, handle/PID and static translation, private single-page fragments and full pages with optional partial edges from a live mapped backing; unbacked whole pages, stale writeback ranges, cross-backing buffers, unmatched replies and PXI stop
 svc	partial	0x70	R/RW private heap protection and single-threaded non-executable heap alias map/unmap through a real current-process handle; other cases stop
