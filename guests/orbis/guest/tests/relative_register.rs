@@ -587,3 +587,46 @@ fn prior_zero_clears_the_unchecked_high_half() {
     assert_eq!(prior_bound(&[0x85, 0xc0, 0x74, 2, 0x89, 0xfe]), 0);
     assert_eq!(prior_bound(&[0x89, 0xfe, 0x48, 0x89, 0xc6]), 0);
 }
+fn shifted_slots(prefix: &[u8], op: &[u8]) -> Vec<u64> {
+    let mut code = prefix.to_vec();
+    code.extend([0x83, 0xff, 2, 0x77, 48]);
+    code.extend(op);
+    code.extend([0x84, 0xc0, 0x74, 32, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - code.len() as i32 - 4).to_le_bytes());
+    code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0]);
+    let jump = code.len() as u64 - 2;
+    code.resize(96, 0xc3);
+    let p = from_code(code, &[64, 68, 72, 76], 96, true);
+    let e = p.entry();
+    discover(&p).layout.functions[&e]
+        .tables
+        .get(&(e + jump))
+        .into_iter()
+        .flatten()
+        .map(|t| t - e)
+        .collect()
+}
+#[test]
+fn copies_and_offsets_keep_only_the_guarded_slots() {
+    assert_eq!(shifted_slots(&[], &[0x89, 0xfe]), [64, 68, 72]);
+    assert_eq!(
+        shifted_slots(&[], &[0x89, 0xfe, 0x83, 0xc6, 1]),
+        [68, 72, 76]
+    );
+    assert_eq!(
+        shifted_slots(&[0x83, 0xff, 1, 0x72, 48], &[0x89, 0xfe, 0x83, 0xee, 1]),
+        [64, 68]
+    );
+}
+#[test]
+fn a_truncated_guard_or_wrapping_offset_cannot_prove_slots() {
+    for op in [
+        &[0x48, 0x89, 0xfe][..],
+        &[0x89, 0xc6],
+        &[0x89, 0xfe, 0x83, 0xee, 1],
+        &[0x89, 0xfe, 0x83, 0xc6, 0xff],
+        &[0x89, 0xfe, 0x01, 0xc6],
+    ] {
+        assert!(shifted_slots(&[], op).is_empty());
+    }
+}

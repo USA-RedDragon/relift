@@ -827,41 +827,46 @@ fn resolve_with(
                             tail::copied(all, b, enter, r)
                                 .or_else(|| tail::guarded(all, enter, r))
                                 .or_else(|| tail::shared(all, b, enter, r, ranged?))
+                                .map(|n| 0..n)
+                                .or_else(|| tail::shifted(all, enter, r))
                         } else if at == enter && foreign.iter().all(|(i, _, _)| *i == 0) {
-                            tail::joined(all, enter, r, ranged?)
+                            tail::joined(all, enter, r, ranged?).map(|n| 0..n)
                         } else {
                             None
                         }
                     })
-                    .filter(|&n| ranged.is_none_or(|m| n < m))
+                    .filter(|slots| ranged.is_none_or(|m| slots.end < m))
             } else {
                 None
             };
             let Some(bound) = (if was_known {
                 checked
             } else {
-                checked.or(copied).or(ranged).or_else(|| {
-                    if skip != 0
-                        || crossed
-                        || !foreign.is_empty()
-                        || attempt == sliced.len()
-                        || body_pcs.iter().any(|p| (all.external)(*p))
-                    {
-                        return None;
-                    }
-                    tail::count(
-                        all,
-                        branch.as_deref()?,
-                        enter,
-                        r,
-                        bounds(at).get(&r).copied(),
-                    )
-                })
+                checked
+                    .or_else(|| copied.as_ref().map(|slots| slots.end))
+                    .or(ranged)
+                    .or_else(|| {
+                        if skip != 0
+                            || crossed
+                            || !foreign.is_empty()
+                            || attempt == sliced.len()
+                            || body_pcs.iter().any(|p| (all.external)(*p))
+                        {
+                            return None;
+                        }
+                        tail::count(
+                            all,
+                            branch.as_deref()?,
+                            enter,
+                            r,
+                            bounds(at).get(&r).copied(),
+                        )
+                    })
             }) else {
                 continue;
             };
             let mut targets = Vec::new();
-            for idx in 0..bound {
+            for idx in copied.clone().unwrap_or(0..bound) {
                 reset(&mut st, &body_base, r, idx);
                 let Some(t) = run_seq(&body, &mut st, &mut mem, fe) else {
                     continue 'cand;

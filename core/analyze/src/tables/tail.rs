@@ -383,3 +383,98 @@ pub(super) fn joined(k: &Known<'_>, at: u64, index: Reg, range: u64) -> Option<u
     }
     Some(largest)
 }
+
+/// Track one register through a unique chain of copies and constant offsets.
+/// An opposing unsigned guard must exclude underflow before subtraction.
+pub(super) fn shifted(k: &Known<'_>, mut at: u64, mut index: Reg) -> Option<std::ops::Range<u64>> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut width = None;
+    let mut offsets = Vec::new();
+    let mut high = None;
+    let mut low = 0;
+    while seen.insert(at) {
+        let ps = predecessors(k, at)?;
+        let [(pc, b)] = ps.as_slice() else {
+            return None;
+        };
+        if let Some(cmp) = comparison(k, b)
+            && let Some(bits) = width
+        {
+            let Next::Select {
+                taken, not_taken, ..
+            } = b.exit.next
+            else {
+                return None;
+            };
+            let other = if taken == at { not_taken } else { taken };
+            if let Some((r, w, n)) = upper(&cmp, b, at, bits)
+                && r == index
+                && w == bits
+            {
+                high = Some(high.map_or(n, |h: u128| h.min(n)));
+            }
+            if let Some((r, w, n)) = upper(&cmp, b, other, bits)
+                && r == index
+                && w == bits
+            {
+                low = low.max(n.checked_add(1)?);
+            }
+            if let Some(mut hi) = high {
+                let mut lo = low;
+                let mut underflow = false;
+                for &delta in offsets.iter().rev() {
+                    hi = hi.checked_add_signed(delta)?;
+                    if hi >= 1u128 << bits {
+                        return None;
+                    }
+                    let Some(min) = lo.checked_add_signed(delta) else {
+                        underflow = true;
+                        break;
+                    };
+                    lo = min;
+                }
+                if !underflow {
+                    return (lo <= hi && hi < u128::from(MAX_ENTRIES))
+                        .then_some(lo as u64..hi as u64 + 1);
+                }
+            }
+        }
+        let mut defs = b.insts.iter().filter_map(|i| match i.op {
+            Op::Set(r, v) if r == index => Some(v),
+            _ => None,
+        });
+        if let Some(mut v) = defs.next() {
+            if high.is_some()
+                || low != 0
+                || defs.next().is_some()
+                || !matches!(b.exit.next, Next::Const(_))
+            {
+                return None;
+            }
+            while let Op::Ext(relift_ir::ExtKind::Zero, x) = b.insts[v.index()].op {
+                v = x;
+            }
+            let bits = b.width_of(v)?.bits();
+            if bits > 64 || width.is_some_and(|w| w != bits) {
+                return None;
+            }
+            width = Some(bits);
+            if let Op::Bin(op @ (BinOp::Add | BinOp::Sub), x, y) = b.insts[v.index()].op {
+                let n = i128::try_from(const_of(b, y)?).ok()?;
+                offsets.push(if op == BinOp::Add { n } else { -n });
+                v = x;
+            }
+            let (r, w) = low_of(b, v)?;
+            if w != bits
+                || b.insts
+                    .iter()
+                    .any(|i| matches!(i.op,Op::Set(d,_) if d==r && d!=index))
+            {
+                return None;
+            }
+            index = r;
+        }
+        at = *pc;
+    }
+    None
+}
