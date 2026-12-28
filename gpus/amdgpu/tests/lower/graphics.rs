@@ -24,13 +24,25 @@ fn ps5_wave64_graphics_compare_selects_only_the_current_lane() {
         let code = prog(&[
             vop1(1, 3, if vertex { v(0) } else { 129 }),
             vopc(194, 129, 3),
-            vop2(1, 4, 128, 243),
+            vop1(1, 5, 242),
+            vop2(1, 4, 128, 5),
             exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [4; 4]),
         ]);
         let p = Isa::Ps5.decode_all(&code).unwrap();
         let mut o = Options::graphics(stage, 0, 0);
         o.wave64 = true;
         let spv = Isa::Ps5.lower(&p, &o).expect("lane-local wave64 shader");
+        let observes = prog(&[
+            vopc(194, 129, 3),
+            vop1(1, 4, VCC_LO),
+            exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [4; 4]),
+        ]);
+        let observes = Isa::Ps5.decode_all(&observes).unwrap();
+        assert!(matches!(
+            Isa::Ps5.lower(&observes, &o),
+            Err(LowerError::Unsupported(reason))
+                if reason == "ps5: observable guest wave placement requires a launch map"
+        ));
         spirv_val(&spv);
         for id in [0, 1] {
             let inv = Invocation {
@@ -44,7 +56,10 @@ fn ps5_wave64_graphics_compare_selects_only_the_current_lane() {
                 outputs: vec![(if vertex { builtin(3, 0) } else { out_loc(0) }, 4)],
             };
             let out = execute_module(&spv, &o, &inv, [0; 3], 0);
-            assert_eq!(out.outputs[0], [if !vertex || id == 1 { ONE } else { 0 }; 4]);
+            assert_eq!(
+                out.outputs[0],
+                [if !vertex || id == 1 { ONE } else { 0 }; 4]
+            );
         }
     }
 }

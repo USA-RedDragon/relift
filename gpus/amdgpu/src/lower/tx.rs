@@ -1971,12 +1971,20 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     if !matches!(o.stage, Stage::Compute | Stage::Vertex | Stage::Pixel) {
         return form("gfx10_3: only compute, vertex and pixel programs");
     }
-    let projected = !o.known_answer
+    let projects_masks = !o.known_answer
         && o.workgroup.is_none()
         && matches!(o.stage, Stage::Vertex | Stage::Pixel)
-        && p.iter().any(|i| super::ps5_zero_ballot(i).is_some())
-        && super::projection::prove(p, true, o.stage == Stage::Pixel).is_some();
+        && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5)
+        && p.iter().any(|i| {
+            let name = i.name();
+            name.starts_with("V_CMP") || name.contains("_CO_")
+        });
+    let projected =
+        projects_masks && super::projection::prove(p, true, o.stage == Stage::Pixel).is_some();
     if o.wave64 && !point && !projected {
+        if projects_masks {
+            return form("ps5: observable guest wave placement requires a launch map");
+        }
         if o.workgroup.is_none() || p.first().is_none_or(|i| i.isa != crate::Isa::Ps5) {
             return form("gfx10_3: unsupported wave64 workgroup program");
         }
