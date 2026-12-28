@@ -9,6 +9,7 @@
 #include <string.h>
 
 enum mips_args {
+    MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
     MARG_ADVISE, MARG_AHEAD,
     MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
@@ -38,6 +39,20 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         uint16_t call;
         enum mips_args shape;
     } calls[] = {
+        {{4183, 6040, 5040}, NR_socket, MARG_SOCKET},
+        {{4184, 6052, 5052}, NR_socketpair, MARG_SOCKET},
+        {{4178, 0, 0}, NR_sendto, MARG_SHORT_MSG},
+        {{4175, 0, 0}, NR_recvfrom, MARG_SHORT_MSG},
+        {{4182, 6047, 5047}, NR_shutdown, MARG_DIRECT},
+        {{4172, 6050, 5050}, NR_getsockname, MARG_DIRECT},
+        {{4171, 6051, 5051}, NR_getpeername, MARG_DIRECT},
+        {{4180, 6043, 5043}, NR_sendto, MARG_MSG},
+        {{4176, 6044, 5044}, NR_recvfrom, MARG_MSG},
+        {{4169, 6048, 5048}, NR_bind, MARG_DIRECT},
+        {{4170, 6041, 5041}, NR_connect, MARG_DIRECT},
+        {{4174, 6049, 5049}, NR_listen, MARG_DIRECT},
+        {{4168, 6042, 5042}, NR_accept, MARG_DIRECT},
+        {{4334, 6297, 5293}, NR_accept4, MARG_ACCEPT},
         {{4002, 6056, 5056}, NR_clone, MARG_FORK},
         {{4007, 0, 0}, NR_wait4, MARG_WAITPID},
         {{4114, 6059, 5059}, NR_wait4, MARG_WAIT4},
@@ -154,6 +169,42 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = stack[1];
     }
     switch (shape) {
+    case MARG_SOCKET:
+    case MARG_ACCEPT: {
+        unsigned slot = shape == MARG_SOCKET ? 1 : 3;
+        uint64_t type = shape == MARG_SOCKET ? args[slot] & 15 : 0;
+        uint64_t flags = args[slot] ^ type;
+        if ((flags & ~UINT64_C(0x80080)) || (shape == MARG_SOCKET &&
+            ((args[0] != 1 && args[0] != 2 && args[0] != 10) || (type != 1 && type != 2)))) {
+            rl_guest_stop_at(c, "MIPS socket", c->pc - 4, "unsupported MIPS socket arguments 0x%llx, 0x%llx",
+                             (unsigned long long)args[0], (unsigned long long)args[slot]);
+            *result = LX_PENDING;
+            return true;
+        }
+        args[slot] = (type ? 3 - type : 0) | ((flags & 0x80) ? L_O_NONBLOCK : 0) |
+                     ((flags & 0x80000) ? L_O_CLOEXEC : 0);
+        break;
+    }
+    case MARG_SHORT_MSG:
+    case MARG_MSG:
+        if (args[3] & ~UINT64_C(0x4147)) {
+            rl_guest_stop_at(c, "MIPS socket", c->pc - 4, "unsupported MIPS message flags 0x%llx", (unsigned long long)args[3]);
+            *result = LX_PENDING;
+            return true;
+        }
+        if (shape == MARG_SHORT_MSG) {
+            args[4] = 0;
+            args[5] = 0;
+        } else if (abi == LX_MIPS_O32) {
+            uint32_t tail[2];
+            if (!lx_get_u32s(lx_arch_sp(c) + 16, tail, 2)) {
+                *result = -L_EFAULT;
+                return true;
+            }
+            args[4] = tail[0];
+            args[5] = tail[1];
+        }
+        break;
     case MARG_ADVISE:
     case MARG_AHEAD:
         if (abi == LX_MIPS_O32) {

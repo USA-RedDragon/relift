@@ -682,6 +682,18 @@ mod process_wait {
     }
 }
 
+mod socket_io {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_socket.S"), b"S", 62);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_socket.S"), b"S", 62);
+    }
+}
+
 mod file_extra {
     #[test]
     fn o32_be() {
