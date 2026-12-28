@@ -22,6 +22,7 @@ sceAgcDcbRewind	libSceAgc	ps5
 sceAgcDcbSetBaseIndirectArgs	libSceAgc	ps5
 sceAgcDcbDrawIndexIndirect	libSceAgc	ps5
 sceAgcDcbDrawIndexIndirectGetSize	libSceAgc	ps5
+sceAgcDcbDmaData	libSceAgc	ps5
 sceAgcDcbDmaDataGetSize	libSceAgc	ps5
 sceAgcCbQueueEndOfPipeActionGetSize	libSceAgc	ps5
 sceAgcAcbJumpGetSize	libSceAgc	ps5

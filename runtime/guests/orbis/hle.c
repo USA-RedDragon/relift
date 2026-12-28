@@ -837,7 +837,6 @@ static void stop_graphics_query(const char *name, const uint64_t args[6])
         { "sceAgcCondExecPatchSetEnd", "draw skip origin" },
         { "sceAgcDcbAtomicMemGetSize", "atomic reservation inputs" },
         { "sceAgcDcbContextStateOp_0100", "context operation and packet payload" },
-        { "sceAgcDcbDmaData", "DMA transfer and stack operands" },
         { "sceAgcDcbEventWriteGetSize", "event reservation" },
         { "sceAgcDcbSetIndexSize_0600", "width and restart encoding" },
         { "sceAgcDcbWaitRegMem", "draw compare and mask" },

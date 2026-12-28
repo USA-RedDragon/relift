@@ -4480,6 +4480,7 @@ sceAgcDcbCondExec	relift
 sceAgcDcbCondExecGetSize	relift
 sceAgcDcbDispatchIndirect	relift
 sceAgcDcbDispatchIndirectGetSize	relift
+sceAgcDcbDmaData	relift
 sceAgcDcbDmaDataGetSize	relift
 sceAgcDcbDrawIndex	relift
 sceAgcDcbDrawIndexAuto	relift

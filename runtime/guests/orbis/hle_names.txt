@@ -14,6 +14,7 @@ sceAgcDcbRewind
 sceAgcDcbSetBaseIndirectArgs
 sceAgcDcbDrawIndexIndirect
 sceAgcDcbDrawIndexIndirectGetSize
+sceAgcDcbDmaData
 sceAgcDcbDmaDataGetSize
 sceAgcCbQueueEndOfPipeActionGetSize
 sceAgcAcbJumpGetSize

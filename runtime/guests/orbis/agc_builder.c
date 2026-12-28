@@ -676,6 +676,35 @@ uint64_t h_sceAgcDcbDrawIndexIndirectGetSize(rl_orbis_call *k)
     return measured_reservation(k, "sceAgcDcbDrawIndexIndirectGetSize", 0, 20);
 }
 
+/** @brief Zero-length DMA_DATA only. obSCEne de5efc40 agc.c:22488-22494,
+ * 22727-22728,22785-22801 and report-20261013-172400:23501-23518,
+ * 23802-23808,23851-23857. The isolated all-ones argument 7 probe changes
+ * words 2 and 3, not the transfer length. No mapped DMA is inferred. */
+uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbDmaData";
+    unsigned nonzero = 0, small = 0;
+    for (unsigned i = 1; i < 6; ++i) {
+        nonzero += k->a[i] != 0;
+        small += k->a[i] != 0 && k->a[i] <= 255;
+    }
+    if (nonzero && !(nonzero == 1 && k->a[1] == 0x1000)) {
+        char reason[96];
+        snprintf(reason, sizeof reason, "unverified DMA register operands; nonzero=%u small=%u", nonzero, small);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, reason);
+    }
+    uint64_t stack[6];
+    if (!rl_orbis_import_stack_read(k, stack, sizeof stack))
+        rl_orbis_stop("orbis-agc", "%s: unreadable DMA stack operands", name);
+    unsigned occupied = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        occupied += stack[i] != 0;
+    if (occupied && !(occupied == 1 && stack[1] == UINT64_MAX && !nonzero))
+        rl_orbis_stop("orbis-agc", "%s: unverified DMA stack operands; nonzero=%u", name, occupied);
+    const uint32_t packet[] = { 0xc0055000u, 0, (uint32_t)stack[1], (uint32_t)(stack[1] >> 32), 0, 0, 0 };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
 uint64_t h_sceAgcDcbDmaDataGetSize(rl_orbis_call *k)
 {
     return measured_reservation(k, "sceAgcDcbDmaDataGetSize", 0, 28);

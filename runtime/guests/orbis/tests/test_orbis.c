@@ -195,6 +195,7 @@ static const char *const g_imports[] = {
     "sceAgcDcbSetBaseIndirectArgs",
     "sceAgcDcbDrawIndexIndirect",
     "sceAgcDcbDrawIndexIndirectGetSize",
+    "sceAgcDcbDmaData",
     "sceAgcDcbDmaDataGetSize",
     "sceAgcCbQueueEndOfPipeActionGetSize",
     "sceAgcAcbJumpGetSize",
@@ -8701,6 +8702,30 @@ TEST(orbis_ps5_agc_import_stack_acquire)
         .stack = { UINT64_C(0x1234567800000000), 0x190, 0x200 },
         .packet = { 0xc0065800 }, .words = 8 };
     check_stack_packet("sceAgcDcbAcquireMem", &t);
+}
+
+TEST(orbis_ps5_agc_dma_placeholder_has_no_transfer)
+{
+    stack_packet_case t = { .a = { INSTANCE_DCB }, .stack = { [6] = 0x123456789 },
+        .packet = { 0xc0055000 }, .words = 7, .decode_error = "opcode 0x50" };
+    check_stack_packet("sceAgcDcbDmaData", &t);
+    t.a[1] = 0x1000;
+    check_stack_packet("sceAgcDcbDmaData", &t);
+    t.a[1] = 0;
+    t.stack[1] = UINT64_MAX;
+    t.packet[2] = t.packet[3] = UINT32_MAX;
+    check_stack_packet("sceAgcDcbDmaData", &t);
+#ifndef _WIN32
+    t.stack[1] = 0;
+    stack_packet_run run = { "sceAgcDcbDmaData", &t };
+    for (unsigned i = 0; i < 6; ++i) {
+        t.stack[i] = 1;
+        char out[2048];
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcDcbDmaData: unverified DMA stack operands; nonzero=1") != NULL);
+        t.stack[i] = 0;
+    }
+#endif
 }
 
 TEST(orbis_ps5_agc_import_stack_release)
