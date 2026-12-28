@@ -35,6 +35,19 @@ fn compile(root: &Path, clang: &Path, lld: &Path, target: &str, opts: &[&str], l
 
 #[test]
 fn mremap_zero_duplicates_shared_mappings() {
+    check("linux-mremap-zero", include_bytes!("mremap_zero.c"), false);
+}
+
+#[test]
+fn mips_scheduler_priority_limits() {
+    check(
+        "linux-mips-scheduler-limits",
+        include_bytes!("sched_priority_mips.c"),
+        true,
+    );
+}
+
+fn check(scratch: &str, fixture: &[u8], mips_only: bool) {
     let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -42,14 +55,16 @@ fn mremap_zero_duplicates_shared_mappings() {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
-    let root = tiny::scratch("linux-mremap-zero");
-    relift_cache::write_if_changed(&root.join("fixture.c"), include_bytes!("mremap_zero.c"))
-        .unwrap();
+    let root = tiny::scratch(scratch);
+    relift_cache::write_if_changed(&root.join("fixture.c"), fixture).unwrap();
     let elf = |name: &str, flags: &[&str], link: &[&str]| {
         compile(&root, &clang, &lld, name, flags, link);
         if matches!(name, "x64" | "i386") {
             let native = relift_proc::command(root.join(name)).output().unwrap();
             assert_eq!(native.status.code(), Some(0), "native {name}: {native:?}");
+        }
+        if mips_only && name == "x64" {
+            return;
         }
         let (lifted, _) = built(
             &root.join(format!("project-{name}")),
@@ -62,28 +77,30 @@ fn mremap_zero_duplicates_shared_mappings() {
         assert_eq!(out.status.code(), Some(0), "lifted {name}: {out:?}");
     };
     elf("x64", &["--target=x86_64-linux-gnu", "-mno-sse"], &[]);
-    elf("i386", &["--target=i386-linux-gnu"], &[]);
-    elf(
-        "arm",
-        &["--target=armv6-linux-gnueabi", "-marm", "-mfloat-abi=soft"],
-        &[],
-    );
-    elf("arm64", &["--target=aarch64-linux-gnu"], &[]);
-    elf(
-        "ppc32",
-        &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],
-        &[],
-    );
-    elf(
-        "rv32",
-        &["--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32"],
-        &["--no-relax"],
-    );
-    elf(
-        "rv64",
-        &["--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64"],
-        &["--no-relax"],
-    );
+    if !mips_only {
+        elf("i386", &["--target=i386-linux-gnu"], &[]);
+        elf(
+            "arm",
+            &["--target=armv6-linux-gnueabi", "-marm", "-mfloat-abi=soft"],
+            &[],
+        );
+        elf("arm64", &["--target=aarch64-linux-gnu"], &[]);
+        elf(
+            "ppc32",
+            &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],
+            &[],
+        );
+        elf(
+            "rv32",
+            &["--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32"],
+            &["--no-relax"],
+        );
+        elf(
+            "rv64",
+            &["--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64"],
+            &["--no-relax"],
+        );
+    }
     for (endian, o32, wide) in [
         ("be", "--target=mips-linux-gnu", "--target=mips64-linux-gnu"),
         (
