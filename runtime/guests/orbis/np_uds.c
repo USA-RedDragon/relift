@@ -1,20 +1,126 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include "user_service.h"
+
+static pthread_mutex_t uds_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct uds_state {
+    uint64_t pool_size, event;
+    uint32_t handles, contexts;
+    bool initialized;
+} uds;
+
+void rl_orbis_uds_reset(void)
+{
+    pthread_mutex_lock(&uds_lock);
+    uds = (struct uds_state){0};
+    pthread_mutex_unlock(&uds_lock);
+}
+
+static _Noreturn void uds_stop(const char *name)
+{
+    rl_orbis_stop("orbis-np-uds", "%s: unsupported local UDS state or arguments", name);
+}
 
 uint64_t h_sceNpUniversalDataSystemInitialize(rl_orbis_call *k)
 {
-    for (unsigned i = 0; i < 6; ++i)
-        if (k->a[i])
-            rl_orbis_stop_import_args(k->a, "orbis-np-uds", "sceNpUniversalDataSystemInitialize", "guest pool contract is not verified");
-    return UINT32_C(0x80553118);
+    const char *name = "sceNpUniversalDataSystemInitialize";
+    if (!(k->a[0] | k->a[1] | k->a[2] | k->a[3] | k->a[4] | k->a[5]))
+        return UINT32_C(0x80553118);
+    if (!k->a[0] || (k->a[0] & 7) || !rl_orbis_guest_accessible(k->a[0], 16, RL_VM_R) ||
+        rl_orbis_ld64(k->a[0]) != 16)
+        uds_stop(name);
+    uint64_t size = rl_orbis_ld64(k->a[0] + 8);
+    if (size != 0x40000)
+        uds_stop(name);
+    pthread_mutex_lock(&uds_lock);
+    bool repeat = uds.initialized;
+    if (!repeat) {
+        uds.initialized = true;
+        uds.pool_size = size;
+    }
+    pthread_mutex_unlock(&uds_lock);
+    return repeat ? UINT32_C(0x80553118) : 0;
+}
+
+static uint64_t uds_id(rl_orbis_call *k, bool context, const char *name)
+{
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], 4, RL_VM_W))
+        uds_stop(name);
+    pthread_mutex_lock(&uds_lock);
+    uint32_t *count = context ? &uds.contexts : &uds.handles;
+    if (!uds.initialized || *count == UINT16_MAX) {
+        pthread_mutex_unlock(&uds_lock);
+        uds_stop(name);
+    }
+    if (context && !rl_orbis_user_service_initialized()) {
+        pthread_mutex_unlock(&uds_lock);
+        return UINT32_C(0x80960002);
+    }
+    uint32_t id = (context ? 0x40000u : 0x20000u) + *count + 1;
+    if (RL_HOST_BE)
+        id = __builtin_bswap32(id);
+    bool ok = rl_orbis_write(k->a[0], &id, sizeof id);
+    if (ok)
+        ++*count;
+    pthread_mutex_unlock(&uds_lock);
+    if (!ok)
+        uds_stop(name);
+    return 0;
 }
 
 uint64_t h_sceNpUniversalDataSystemCreateContext(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-np-uds", "sceNpUniversalDataSystemCreateContext", "local UDS lifecycle is not implemented");
+    const char *name = "sceNpUniversalDataSystemCreateContext";
+    if ((uint32_t)k->a[1] != RL_ORBIS_LOCAL_USER_ID || (uint32_t)k->a[2] || k->a[3])
+        uds_stop(name);
+    return uds_id(k, true, name);
 }
 
 uint64_t h_sceNpUniversalDataSystemCreateHandle(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-np-uds", "sceNpUniversalDataSystemCreateHandle", "local UDS lifecycle is not implemented");
+    return uds_id(k, false, "sceNpUniversalDataSystemCreateHandle");
+}
+
+static uint64_t uds_invalid_context(rl_orbis_call *k, bool post, const char *name)
+{
+    uint32_t handle = (uint32_t)k->a[1];
+    pthread_mutex_lock(&uds_lock);
+    bool invalid = uds.initialized && !(uint32_t)k->a[0] && handle > 0x20000 && handle <= 0x20000 + uds.handles &&
+                   (post ? uds.event && k->a[2] == uds.event && !k->a[3] : !k->a[2]);
+    pthread_mutex_unlock(&uds_lock);
+    if (!invalid)
+        uds_stop(name);
+    return UINT32_C(0x80553104);
+}
+
+uint64_t h_sceNpUniversalDataSystemRegisterContext(rl_orbis_call *k)
+{
+    return uds_invalid_context(k, false, "sceNpUniversalDataSystemRegisterContext");
+}
+
+uint64_t h_sceNpUniversalDataSystemCreateEvent(rl_orbis_call *k)
+{
+    const char *name = "sceNpUniversalDataSystemCreateEvent";
+    char event[sizeof "activityTerminate"];
+    if (!k->a[0] || k->a[1] || !k->a[2] || k->a[3] || !rl_orbis_guest_accessible(k->a[2], 8, RL_VM_W) ||
+        !rl_orbis_guest_accessible(k->a[0], sizeof event, RL_VM_R) || !rl_orbis_read(k->a[0], event, sizeof event) ||
+        memcmp(event, "activityTerminate", sizeof event))
+        uds_stop(name);
+    pthread_mutex_lock(&uds_lock);
+    if (!uds.initialized || uds.event) {
+        pthread_mutex_unlock(&uds_lock);
+        uds_stop(name);
+    }
+    uds.event = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
+    uint64_t out = RL_HOST_BE ? __builtin_bswap64(uds.event) : uds.event;
+    bool ok = out && rl_orbis_write(k->a[2], &out, sizeof out);
+    pthread_mutex_unlock(&uds_lock);
+    if (!ok)
+        uds_stop(name);
+    return 0;
+}
+
+uint64_t h_sceNpUniversalDataSystemPostEvent(rl_orbis_call *k)
+{
+    return uds_invalid_context(k, true, "sceNpUniversalDataSystemPostEvent");
 }

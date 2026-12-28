@@ -74,3 +74,42 @@ TEST(orbis_uds_does_not_invent_a_handle_without_a_pool)
 {
     check_no_output("sceNpUniversalDataSystemCreateHandle", 0);
 }
+
+static uint64_t uds_invoke(const char *name, uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+{
+    const rl_orbis_hle *h = uds_find(name);
+    rl_orbis_call k = { .a = {a, b, c, d} };
+    return h ? h->fn(&k) : UINT64_MAX;
+}
+
+TEST(orbis_uds_retains_the_local_pool_across_reinitialization_without_posting)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t param = data + RL_ORBIS_PAGE - 16;
+    rl_st64(rl_orbis_mem(), param, 16);
+    rl_st64(rl_orbis_mem(), param + 8, 0x40000);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemInitialize", param, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemInitialize", param, 0, 0, 0), UINT32_C(0x80553118));
+    CHECK(rl_orbis_write(data, &marker, sizeof marker));
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateContext", data, 1, 0, 0), UINT32_C(0x80960002));
+    CHECK_EQ(rl_orbis_ld64(data), marker);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateHandle", data, 0, 0, 0), 0);
+    uint32_t handle = (uint32_t)rl_orbis_ld64(data);
+    CHECK(handle && rl_orbis_ld64(data) >> 32 == marker >> 32);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemRegisterContext", 0, handle, 0, 0), UINT32_C(0x80553104));
+    const char event[] = "activityTerminate";
+    CHECK(rl_orbis_write(data + 32, event, sizeof event));
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateEvent", data + 32, 0, data + 8, 0), 0);
+    uint64_t object = rl_orbis_ld64(data + 8);
+    CHECK(object);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemPostEvent", 0, handle, object, 0), UINT32_C(0x80553104));
+    CHECK_EQ(uds_invoke("sceUserServiceInitialize", 0, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateContext", data, 1, 0, 0), 0);
+    uint32_t context = (uint32_t)rl_orbis_ld64(data);
+    CHECK(context && context != handle && rl_orbis_ld64(data) >> 32 == marker >> 32);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateContext", data, 1, 0, 0), 0);
+    CHECK((uint32_t)rl_orbis_ld64(data) != context);
+    check_uds_stop("sceNpUniversalDataSystemRegisterContext", context, handle);
+    CHECK_EQ(rl_orbis_ld64(param + 8), 0x40000);
+}
