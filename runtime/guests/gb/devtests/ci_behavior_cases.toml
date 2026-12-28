@@ -3218,6 +3218,116 @@ marker = 64
 timeout_cycles = 842688
 
 [[case]]
+id = "cgb-header-mode-dmg-cgb"
+rom = "cgb-header-mode-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-dmg-cgbe"
+rom = "cgb-header-mode-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-dmg-agb"
+rom = "cgb-header-mode-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-dual-cgb"
+rom = "cgb-header-mode-dual.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-dual-cgbe"
+rom = "cgb-header-mode-dual.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-dual-agb"
+rom = "cgb-header-mode-dual.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-color-cgb"
+rom = "cgb-header-mode-color.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-color-cgbe"
+rom = "cgb-header-mode-color.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-color-agb"
+rom = "cgb-header-mode-color.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-dual-on-dmg-dmg"
+rom = "cgb-header-mode-dual-on-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "cgb-header-mode-color-on-dmg-dmg"
+rom = "cgb-header-mode-color-on-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
 id = "ppu-vram-bank-register-cgb-dmg"
 rom = "vram-bank-register-compat.gb"
 local = true

@@ -1403,6 +1403,37 @@ def apu_envelope_paces(cgb=False, altered=False):
     return cartridge([(0x150, main + bytes.fromhex("18 fe")), (0x1800, delay), (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
 
 
+def cgb_header_mode_rom(header, color_hardware):
+    """Check three enhancement gates and ordinary execution on monochrome hardware."""
+    native = bool(header & 0x80 and color_hardware)
+    failures = []
+
+    def expect(value):
+        slot = len(failures) + 1
+        at = FAIL_AT + slot * 8
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
+
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF4F, 1) + load(0xFF4F) + expect(0xFF if native or not color_hardware else 0xFE)
+    code += write(0xFF4F, 0) + load(0xFF4F) + expect(0xFE if color_hardware else 0xFF)
+    code += write(0xFF4D, 1) + load(0xFF4D) + expect(0x7F if native else 0xFF)
+    code += write(0xFF4D, 0) + load(0xFF4D) + expect(0x7E if native else 0xFF)
+    data = bytes(range(0x61, 0x71))
+    code += copy(0x3000, 0xC000, len(data))
+    code += fill_pairs(0x8000, 8, 0x23, 0x45)
+    for addr, value in zip(range(0xFF51, 0xFF56), (0xC0, 0, 0, 0, 0)):
+        code += write(addr, value)
+    for i, byte in enumerate(data):
+        code += load(0x8000 + i) + expect(byte if native else (0x23, 0x45)[i & 1])
+    rom = bytearray(cartridge([(0x150, code + PASS), (0x3000, data), *failures]))
+    rom[0x143] = header
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 0xFF
+    total = (sum(rom) - rom[0x14E] - rom[0x14F]) & 0xFFFF
+    rom[0x14E:0x150] = total.to_bytes(2, "big")
+    return bytes(rom)
+
+
 def vram_bank_register_rom(cgb, compat=False):
     """Exercise all VBK write values, bank isolation and the compatibility lock."""
     code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
@@ -1723,6 +1754,11 @@ ROMS = {
     "register-irq.gb": lambda: register_irq_readback(False, False),
     "register-irq-ss.gbc": lambda: register_irq_readback(True, False),
     "register-irq-ds.gbc": lambda: register_irq_readback(True, True),
+    "cgb-header-mode-dmg.gb": lambda: cgb_header_mode_rom(0x00, True),
+    "cgb-header-mode-dual.gb": lambda: cgb_header_mode_rom(0x80, True),
+    "cgb-header-mode-color.gb": lambda: cgb_header_mode_rom(0xC0, True),
+    "cgb-header-mode-dual-on-dmg.gb": lambda: cgb_header_mode_rom(0x80, False),
+    "cgb-header-mode-color-on-dmg.gb": lambda: cgb_header_mode_rom(0xC0, False),
     "vram-bank-register.gb": lambda: vram_bank_register_rom(False),
     "vram-bank-register-compat.gb": lambda: vram_bank_register_rom(False, True),
     "vram-bank-register.gbc": lambda: vram_bank_register_rom(True),
