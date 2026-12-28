@@ -217,6 +217,7 @@ bool rl_orbis_apr_file_known(uint32_t id);
 const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset);
 /** @brief Validates and registers the program's static TLS templates before thread allocation. */
 bool rl_orbis_configure_tls(const rl_orbis_program *p);
+_Noreturn void rl_orbis_stop_interpolants(const uint64_t a[6], const char *name);
 void rl_orbis_defaults_reset(void);
 void rl_orbis_check_defaults_guard(uint64_t addr);
 /** @brief Whether the whole range is backed by private, non-aliasing guest pages. */

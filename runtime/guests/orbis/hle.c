@@ -823,6 +823,8 @@ static const char *detail_import_name(const bound *b)
 
 static void stop_module_query(const char *name, const uint64_t args[6])
 {
+    if (!strcmp(name, "sceAgcCreateInterpolantMapping_10000"))
+        rl_orbis_stop_interpolants(args, name);
     if (!strncmp(name, "sceKernelAprSubmitCommandBuffer", sizeof "sceKernelAprSubmitCommandBuffer" - 1) ||
         !strcmp(name, "sceKernelAprWaitCommandBuffer"))
         rl_orbis_stop("orbis-apr", "%s: unsupported submit or wait variant", name);

@@ -1020,6 +1020,41 @@ static uint64_t coredump_register_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t interpolant_probe(rl_ctx *c, uint8_t *mem)
+{
+    unsigned mode = rl_ld8(mem, DATA + 0x48);
+    uint64_t vs = DATA + 0x1000, ps = DATA + 0x1200;
+    for (uint64_t base = vs; base <= ps; base += 0x200) {
+        rl_st64(mem, base, UINT64_C(0x1834333231));
+        rl_st32(mem, base + 64, 0x100);
+        rl_st8(mem, base + 90, base == vs ? 2 : 1);
+    }
+    if (mode) {
+        rl_st16(mem, vs + 86, 2);
+        rl_st32(mem, ps + 80, 2);
+        rl_st64(mem, vs + 56, vs + 96);
+        rl_st64(mem, ps + 48, mode == 2 ? ps + 252 : ps + 96);
+        rl_st32(mem, vs + 96, 17);
+        rl_st32(mem, vs + 100, 0x112);
+        rl_st32(mem, ps + 96, 0x400012);
+        rl_st32(mem, ps + 100, 17);
+        rl_st64(mem, ps + 24, ps + 104);
+        rl_st8(mem, ps + 91, 2);
+        rl_st32(mem, ps + 104, 0x1b6);
+        rl_st32(mem, ps + 108, 0x8002);
+        rl_st32(mem, ps + 112, 0x1b3);
+        rl_st32(mem, ps + 116, 2);
+    }
+    c->r[RL_X64_RDI] = DATA + 0x800;
+    c->r[RL_X64_RSI] = mode == 3 ? UINT64_MAX : vs;
+    c->r[RL_X64_RDX] = ps;
+    c->r[RL_X64_RCX] = DATA + 0xa00;
+    c->r[RL_X64_R8] = DATA + 0xb00;
+    c->r[RL_X64_R9] = 4;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x150, CODE + 0x140);
+    return rl_guest_fatal(c, "test", "unverified interpolant mapping returned");
+}
+
 static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
 {
     c->r[RL_X64_RDI] = DATA + 0x800;
@@ -2552,6 +2587,7 @@ static const rl_fn_entry g_fns[] = {
     { TRACE_ENTRY, 8, 0, heap_trace_probe },
     { MODULE_QUERY_ENTRY, 8, 0, module_handle_probe },
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
+    { CODE + 0x140, 0x20, 0, interpolant_probe },
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
     { CODE + 0x240, 0x38, 0, exit_thread_probe_fn }, { CODE + 0x280, 0x18, 0, exit_worker_fn },
@@ -6657,6 +6693,36 @@ TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
 TEST(orbis_registered_video_status_stops_with_local_argument_detail)
 {
     check_video_scanout(NULL, false, 0, false, false, 6);
+}
+
+TEST(orbis_interpolant_stop_reports_only_bounded_semantic_counts_privately)
+{
+    const char *details[] = {
+        "interpolants: out=0 in=0 matched=0 ordered=0 flat=0",
+        "interpolants: out=2 in=2 matched=2 ordered=0 flat=1 control=1 vertex=2 primitive=0 barycentric=1",
+        "unverified pixel input table",
+        "unverified vertex header",
+    };
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        g_data[0x48] = mode;
+        rl_orbis_import imports[] = { { SLOT_MISSING, UINT64_C(0x75b3a559da696f8a), "libSceAgc", "libSceAgc" } };
+        rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+        p.gfx10 = true;
+        p.entry = CODE + 0x140;
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "interpolants-XXXXXX"));
+        run_args a = { &p, dir.path };
+        char out[16384], text[16384];
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+        private_gpu_report(dir.path, text, sizeof text);
+        CHECK(strstr(text, "sceAgcCreateInterpolantMapping_10000") != NULL);
+        CHECK(strstr(text, details[mode]) != NULL);
+        CHECK(strstr(out, "interpolants:") == NULL);
+        CHECK(strstr(text, "1200400011000000") == NULL);
+        CHECK(strstr(text, "argument r9=") != NULL);
+    }
 }
 
 static void check_selected_import_reports(const char *only)

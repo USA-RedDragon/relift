@@ -4,6 +4,7 @@
 
 #include "fault_exit.h"
 #include "agc_defaults.inc"
+#include <stdio.h>
 
 static uint64_t defaults_base[2];
 static pthread_mutex_t defaults_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -133,6 +134,64 @@ typedef struct agc_shader_user {
 } agc_shader_user;
 
 _Static_assert(sizeof(agc_shader_header) == 96 && sizeof(agc_shader_user) == 56, "AGC header layout");
+
+static bool interpolant_header(uint64_t base, unsigned stage, agc_shader_header *h)
+{
+    return base && !(base & 7) && rl_orbis_guest_accessible(base, sizeof *h, RL_VM_R) &&
+           rl_orbis_read(base, h, sizeof *h) && h->magic == 0x34333231 && h->version == 24 && h->stage == stage &&
+           h->size >= sizeof *h && h->size <= UINT64_MAX - base && rl_orbis_guest_accessible(base, h->size, RL_VM_R);
+}
+
+static bool interpolant_table(uint64_t base, uint32_t size, uint64_t addr, size_t bytes, uint32_t *dst)
+{
+    return !bytes || (!(addr & 3) && addr >= base + sizeof(agc_shader_header) && addr <= base + size &&
+                      bytes <= base + size - addr && rl_orbis_read(addr, dst, bytes));
+}
+
+/** @brief obSCEne de5efc40 census.c:2351-2369 and report-20261013-172400:26445-26448
+ * establish eight identity pairs for empty semantics, not the write extent. Interpret
+ * v24 semantic fields per Kyty 4733b7e1 Shader.h:957-995 for private diagnostics only. */
+_Noreturn void rl_orbis_stop_interpolants(const uint64_t a[6], const char *name)
+{
+    agc_shader_header vs, ps;
+    uint32_t outputs[32], inputs[32], cx[2 * UINT8_MAX];
+    if (!interpolant_header(a[1], 2, &vs))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex header");
+    if (!interpolant_header(a[2], 1, &ps))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel header");
+    if (vs.output_count > 32 || ps.input_count > 32)
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "semantic count exceeds 32");
+    if (!interpolant_table(a[1], vs.size, vs.outputs, 4 * vs.output_count, outputs))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex output table");
+    if (!interpolant_table(a[2], ps.size, ps.inputs, 4 * ps.input_count, inputs))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel input table");
+    if (!interpolant_table(a[2], ps.size, ps.cx, 8 * ps.cx_count, cx))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel context table");
+    unsigned matched = 0, ordered = 0, flat = 0;
+    for (unsigned i = 0; i < ps.input_count; ++i) {
+        flat += (inputs[i] >> 22) & 1;
+        ordered += i < vs.output_count && (uint8_t)inputs[i] == (uint8_t)outputs[i];
+        for (unsigned j = 0; j < vs.output_count; ++j) {
+            if ((uint8_t)inputs[i] == (uint8_t)outputs[j]) {
+                ++matched;
+                break;
+            }
+        }
+    }
+    unsigned controls = 0, vertex = 0, primitive = 0, enables = 0;
+    for (unsigned i = 0; i < ps.cx_count; ++i) {
+        if (cx[2 * i] == 0x1b6) {
+            ++controls;
+            vertex = cx[2 * i + 1] & 63;
+            primitive = (cx[2 * i + 1] >> 9) & 31;
+        }
+        enables += cx[2 * i] == 0x1b3 && (cx[2 * i + 1] & 127);
+    }
+    char detail[192];
+    snprintf(detail, sizeof detail, "interpolants: out=%u in=%u matched=%u ordered=%u flat=%u control=%u vertex=%u primitive=%u barycentric=%u",
+             (unsigned)vs.output_count, ps.input_count, matched, ordered, flat, controls, vertex, primitive, enables);
+    rl_orbis_stop_import_args_detail(a, "orbis-import-abi", name, "unverified interpolant mapping and record extent", detail);
+}
 
 typedef struct shader_ranges {
     uint64_t base, size;
