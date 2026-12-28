@@ -1294,6 +1294,45 @@ def mmm01_banked():
     return rom
 
 
+def ems_banked():
+    """The configure latch remaps the lower ROM while the upper ROM keeps its OR mask."""
+    rom = bytearray(b"\xff" * 0x40000)
+
+    def put(bank, addr, code):
+        at = bank * 0x4000 + (addr & 0x3FFF)
+        rom[at:at + len(code)] = code
+
+    def call(addr):
+        return bytes([0xCD, addr & 0xFF, addr >> 8])
+
+    for bank, addr in [(0, 0x300), (1, 0x4300), (8, 0x300), (8, 0x4300), (11, 0x4300)]:
+        put(bank, addr, bytes([0x3E, bank | 0x40, 0xC9]))
+    for bank in [0, 8]:
+        put(bank, FAIL_AT, FAIL)
+    menu = (
+        bytes([0xF3, 0x31, 0xFE, 0xDF])
+        + call(0x300) + check(0x40) + call(0x4300) + check(0x41)
+        + write(0x0000, 0x0A) + write(0x4000, 2) + write(0xA000, 0x2C)
+        + write(0x2000, 8) + write(0x7000, 0) + call(0x300) + check(0x40)
+        + write(0x1000, 0xA5) + write(0x7000, 0)
+    )
+    game = (
+        call(0x300) + check(0x48) + call(0x4300) + check(0x48)
+        + write(0x1000, 0x98) + write(0x2000, 3) + write(0x7000, 0)
+        + call(0x300) + check(0x48) + call(0x4300) + check(0x4B)
+        + load(0xA000) + check(0x2C) + write(0x4000, 1) + load(0xA000) + check(0xFF)
+        + PASS
+    )
+    put(0, 0x100, bytes([0xC3, 0x50, 0x01]))
+    put(0, 0x104, bytes([62] * 23 + [66] + [164] * 23 + [182]))
+    put(0, 0x134, b"RLCONFIG\0")
+    put(0, 0x143, bytes([0, 0, 0, 0, 0x1B, 3, 3, 0xE1, 0, 0]))
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 0x19) & 0xFF
+    put(0, 0x150, menu + bytes([0xC3, FAIL_AT & 0xFF, FAIL_AT >> 8]))
+    put(8, 0x150 + len(menu), game)
+    return rom
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1305,6 +1344,7 @@ def main():
         "m161_remapped.gb": lambda: remapped_rom(m161=True),
         "m161_unknown_bank.gb": lambda: remapped_rom(m161=True, unknown=True),
         "wisdom_tree_remapped.gb": lambda: remapped_rom(m161=False),
+        "ems_banked.gb": ems_banked,
         "mmm01_banked.gb": mmm01_banked,
     })
     for name, make in ROMS.items():

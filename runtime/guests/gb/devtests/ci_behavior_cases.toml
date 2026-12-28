@@ -40,6 +40,16 @@ marker = 64
 timeout_frames = 4
 
 [[case]]
+id = "relift:ems-banked:dmg"
+rom = "ems_banked.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
 id = "mooneye:mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing:dmg"
 rom = "mooneye-test-suite/acceptance/ppu/intr_2_mode0_timing.gb"
 mode = "dmg"

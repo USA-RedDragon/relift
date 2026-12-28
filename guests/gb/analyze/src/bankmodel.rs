@@ -106,6 +106,8 @@ impl BankModel {
     // coverage: gb/registers m161:0x0000 wisdomtree:0x0000
     // coverage: gb/modes map.mmm01
     // coverage: gb/registers mmm01:0x0000 mmm01:0x2000 mmm01:0x4000 mmm01:0x6000 mmm01:0xA000
+    // coverage: gb/modes map.ems
+    // coverage: gb/registers ems:0x1000 ems:0x2000 ems:0x7000
     pub(crate) fn shared(mapping: RomMapping) -> Self {
         Self {
             shared: Some(mapping),

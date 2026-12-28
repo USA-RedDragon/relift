@@ -6,6 +6,7 @@ modes	n/a	boot.logo	the boot ROM is never run, by project rule; the post-boot st
 modes	partial	model.sgb	rlgbd_new_with selects SGB/SGB2 and the pinned device core handles JOYP packets; lifted MLT_REQ is tested, not all packets or presentation
 modes	partial	map.mbc6	code in both ROM windows and across their boundary is tested; code in cartridge flash stops by name
 modes	partial	map.mmm01	lifted code starts in the tail pair and verifies lock, ROM and SRAM banking; the mapper has not been tested on hardware
+modes	partial	map.ems	lifted code verifies configure mode, both ROM windows and independent SRAM; Pan Docs describes the board model as unverified
 modes	partial	map.wisdom-tree	lifted code crosses both remapped windows under address-selected writes; the device does not model indeterminate startup or the upper address-select lines described by Pan Docs
 modes	partial	map.magic-values-for-detection-of-multicarts-in-emul	shared device detection selects M161 and the Wisdom Tree marker; the remaining proposed multicart markers are not covered here
 registers	partial	wisdomtree:0x0000	lifted code verifies the in-range address latch and physical bank wrapping; writes in the upper ROM window and the full eight address bits are not verified
