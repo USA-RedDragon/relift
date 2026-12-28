@@ -1414,7 +1414,7 @@ static uint8_t y2r_oracle_clamp(int component)
     return (uint8_t)(component < 0 ? 0 : component > 255 ? 255 : component);
 }
 
-static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned rotation, unsigned blocks)
+static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned height, unsigned rotation, unsigned blocks)
 {
     unsigned row = y % 8u;
     unsigned tile = x / 8u;
@@ -1424,7 +1424,8 @@ static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned rotation, unsig
         v = x % 8u;
     } else if (rotation == 2) {
         u = 7u - x % 8u;
-        v = 7u - row;
+        unsigned remaining = height - (y - row);
+        v = (remaining < 8u ? remaining : 8u) - 1u - row;
         tile = 1u - tile;
     } else if (rotation == 3) {
         u = row;
@@ -1441,33 +1442,37 @@ static unsigned y2r_oracle_slot(unsigned x, unsigned y, unsigned rotation, unsig
     return y / 8u * 128u + tile * 64u + morton;
 }
 
-static uint32_t y2r_encoder(unsigned format, uint8_t r, uint8_t g, uint8_t b)
+static uint32_t y2r_encoder(unsigned format, uint8_t alpha, uint8_t r, uint8_t g, uint8_t b)
 {
     switch (format) {
-    case 0: return 0xA5u | (uint32_t)b << 8 | (uint32_t)g << 16 | (uint32_t)r << 24;
+    case 0: return alpha | (uint32_t)b << 8 | (uint32_t)g << 16 | (uint32_t)r << 24;
     case 1: return b | (uint32_t)g << 8 | (uint32_t)r << 16;
-    case 2: return ((uint32_t)r / 8u << 11) | ((uint32_t)g / 8u << 6) | ((uint32_t)b / 8u << 1) | 1u;
+    case 2: return ((uint32_t)r / 8u << 11) | ((uint32_t)g / 8u << 6) | ((uint32_t)b / 8u << 1) | (uint32_t)(alpha >= 128u);
     default: return ((uint32_t)r / 8u << 11) | ((uint32_t)g / 4u << 5) | ((uint32_t)b / 8u);
     }
 }
 
 static void y2r_pixel_matrix(rl_ctx *c)
 {
-    static const uint32_t shape[][2] = { { 0x001A0040u, 16u }, { 0x001C0040u, 16u }, { 0x00220040u, 0xA5u } };
+    unsigned height = ctr_read32(BUF);
+    uint8_t alpha = height % 2u ? 0x7Fu : 0x80u;
+    const uint32_t shape[][2] = { { 0x001A0040u, 16u }, { 0x001C0040u, height }, { 0x00220040u, alpha } };
     static const uint32_t coeffs[] = { 0x001E0100u, 0x01000100u, 0x01000100u, 0xFC000100u, 0xFE000800u };
     static const uint8_t sizes[] = { 4, 3, 2, 2 };
     uint32_t svc_y2r = service(c, "y2r:u");
     CHECK(svc_y2r != 0);
-    uint8_t planes[3][512], packed[512];
-    uint8_t got[1152], expected[1152];
+    uint8_t planes[3][768], packed[768];
+    uint8_t got[2048], expected[2048];
     for (unsigned i = 0; i < sizeof shape / sizeof shape[0]; i++)
         CHECK(y2r_pixel_request(c, svc_y2r, shape[i], 2));
     CHECK(y2r_pixel_request(c, svc_y2r, coeffs, 5));
     for (unsigned input = 0; input < 5; input++) {
         unsigned component_bytes = input == 2 || input == 3 ? 2u : 1u;
-        unsigned chroma_height = (input & 1u) ? 8u : 16u;
+        if ((input & 1u) && height % 2u)
+            continue;
+        unsigned chroma_height = (input & 1u) ? height / 2u : height;
         memset(planes, 0xDF, sizeof planes);
-        for (unsigned y = 0; y < 16; y++) {
+        for (unsigned y = 0; y < height; y++) {
             for (unsigned x = 0; x < 16; x++) {
                 unsigned p = 16u * y + x;
                 planes[0][component_bytes * p] = y2r_oracle_y(x, y);
@@ -1485,46 +1490,50 @@ static void y2r_pixel_matrix(rl_ctx *c)
         for (unsigned output = 0; output < 4; output++) {
             for (unsigned rotation = 0; rotation < 4; rotation++) {
                 for (unsigned blocks = 0; blocks < 2; blocks++) {
+                    if (height % 8u && (blocks || (rotation & 1u)))
+                        continue;
                     uint32_t selectors[][2] = { { 0x00010040u, input }, { 0x00030040u, output },
                                                { 0x00050040u, rotation }, { 0x00070040u, blocks } };
                     for (unsigned i = 0; i < 4; i++)
                         CHECK(y2r_pixel_request(c, svc_y2r, selectors[i], 2));
                     if (input == 4) {
-                        for (unsigned row = 0; row < 16; row++)
-                            CHECK(ctr_write(BUF + 0x1000u + row * 35u, packed + row * 32u, 32u));
-                        uint32_t batch[] = { 0x00130102u, BUF + 0x1000u, 512u, 32u, 3u, 0, CTR_CUR_PROCESS };
+                        for (unsigned at = 0; at < height * 32u; at += 8u)
+                            CHECK(ctr_write(BUF + 0x1000u + at / 8u * 11u, packed + at, 8u));
+                        uint32_t batch[] = { 0x00130102u, BUF + 0x1000u, height * 32u, 8u, 3u, 0, CTR_CUR_PROCESS };
                         CHECK(y2r_pixel_request(c, svc_y2r, batch, 7));
                     } else {
                         for (unsigned p = 0; p < 3; p++) {
                             unsigned width = component_bytes * (p == 0 ? 16u : 8u);
-                            unsigned height = p == 0 ? 16u : chroma_height;
-                            uint32_t addr = BUF + 0x1000u + p * 0x400u;
-                            for (unsigned row = 0; row < height; row++)
-                                CHECK(ctr_write(addr + row * (width + 3u), planes[p] + row * width, width));
-                            uint32_t plane[] = { 0x00100102u + (p << 16), addr, width * height,
-                                                 width, 3u, 0, CTR_CUR_PROCESS };
+                            unsigned rows = p == 0 ? height : chroma_height;
+                            unsigned unit = component_bytes * (p == 1 ? 2u : 4u);
+                            unsigned gap = p + 2u;
+                            uint32_t addr = BUF + 0x1000u + p * 0x1000u;
+                            for (unsigned at = 0; at < rows * width; at += unit)
+                                CHECK(ctr_write(addr + at / unit * (unit + gap), planes[p] + at, unit));
+                            uint32_t plane[] = { 0x00100102u + (p << 16), addr, width * rows,
+                                                 unit, gap, 0, CTR_CUR_PROCESS };
                             CHECK(y2r_pixel_request(c, svc_y2r, plane, 7));
                         }
                     }
                     unsigned size = sizes[output];
-                    unsigned unit = size * 16u;
-                    uint32_t dst[] = { 0x00180102u, BUF + 0x2000u, size * 256u, unit, 5u, 0, CTR_CUR_PROCESS };
+                    unsigned unit = size * 8u;
+                    uint32_t dst[] = { 0x00180102u, BUF + 0x4000u, size * height * 16u, unit, 5u, 0, CTR_CUR_PROCESS };
                     const uint32_t start[] = { 0x00260000u };
                     CHECK(y2r_pixel_request(c, svc_y2r, dst, 7));
                     memset(got, 0xA7, sizeof got);
-                    CHECK(ctr_write(BUF + 0x2000u, got, sizeof got));
+                    CHECK(ctr_write(BUF + 0x4000u, got, sizeof got));
                     CHECK(y2r_pixel_request(c, svc_y2r, start, 1));
-                    CHECK(ctr_read(BUF + 0x2000u, got, sizeof got));
+                    CHECK(ctr_read(BUF + 0x4000u, got, sizeof got));
                     memset(expected, 0xA7, sizeof expected);
-                    for (unsigned y = 0; y < 16; y++) {
+                    for (unsigned y = 0; y < height; y++) {
                         for (unsigned x = 0; x < 16; x++) {
                             int luma = y2r_oracle_y(x, y);
                             int u = y2r_oracle_u(x / 2u, (input & 1u) ? y / 2u : y);
                             int v = y2r_oracle_v(x / 2u, (input & 1u) ? y / 2u : y);
-                            uint32_t color = y2r_encoder(output, y2r_oracle_clamp(luma + v - 32),
+                            uint32_t color = y2r_encoder(output, alpha, y2r_oracle_clamp(luma + v - 32),
                                                         y2r_oracle_clamp(luma - v - u + 64),
                                                         y2r_oracle_clamp(luma + u - 16));
-                            unsigned pos = y2r_oracle_slot(x, y, rotation, blocks) * size;
+                            unsigned pos = y2r_oracle_slot(x, y, height, rotation, blocks) * size;
                             for (unsigned b = 0; b < size; b++)
                                 expected[pos / unit * (unit + 5u) + pos % unit + b] = (uint8_t)(color >> (8u * b));
                         }
@@ -1543,14 +1552,20 @@ static uint64_t entry_y2r_pixels(rl_ctx *c, uint8_t *mem)
     return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
 }
 
-TEST(y2r_pixel_matrix_from_integer_coefficient_oracle)
+static void run_y2r_pixel_matrix(unsigned height)
 {
     if (!T_FIXTURE(boot()))
         return;
+    ctr_write32(BUF, height);
     uint32_t code = UINT32_MAX;
     CHECK_EQ(ctr_run_main(TEXT + 44, 0x30, &code), 0);
     CHECK_EQ(code, 0);
 }
+
+TEST(y2r_pixel_matrix_from_integer_coefficient_oracle) { run_y2r_pixel_matrix(16); }
+TEST(y2r_pixel_matrix_three_full_strips_with_subline_dma_units) { run_y2r_pixel_matrix(24); }
+TEST(y2r_pixel_matrix_even_linear_tail) { run_y2r_pixel_matrix(18); }
+TEST(y2r_pixel_matrix_odd_yuv422_linear_tail) { run_y2r_pixel_matrix(17); }
 
 static void y2r_reply(const uint32_t *out, uint32_t header, uint32_t result, const uint32_t *coefficients)
 {

@@ -44,10 +44,10 @@ ipc	partial	gsp::Gpu:0x001A	success-only; relay flag bit zero, VRAM/framebuffer 
 ipc	partial	gsp::Gpu:0x001B	success-only; no GPU core state is reset (3dbrew GSPGPU:ResetGpuCore)
 ipc	partial	gsp::Gpu:0x001C	success-only; no stored force-off field or later 3D LED effect (3dbrew GSPGPU:SetLedForceOff)
 ipc	partial	gsp::Gpu:0x001E	success-only; does not check the two priority bounds or affect session and queue priorities (3dbrew GSPGPU:SetInternalPriorities)
-ipc	partial	y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008	all documented selectors round-trip and are used in conversion for full eight-line strips; defaults, undocumented selectors and remaining geometry are not established
+ipc	partial	y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008	documented selectors round-trip and drive full strips plus supported linear tails; defaults, undocumented selectors and remaining geometry are not established
 ipc	partial	y2r:u:0x0010 y2r:u:0x0011 y2r:u:0x0012 y2r:u:0x0013 y2r:u:0x0018	positive whole-unit transfers within the running process; negative stride and exact hardware completion behavior are not established
 ipc	partial	y2r:u:0x001A y2r:u:0x001B y2r:u:0x001C y2r:u:0x001D y2r:u:0x0022 y2r:u:0x0023	configured width, lines and byte alpha round-trip; reset defaults, height 1024 and upper alpha bits remain unsupported
-ipc	partial	y2r:u:0x0026	synchronous conversion of full eight-line strips with explicitly set registers; Azahar rounding is not independently confirmed, and partial strips, dithering and completion timing are not implemented
+ipc	partial	y2r:u:0x0026	synchronous full strips and linear 0/180-degree tails with explicit registers; remaining tail layouts, fractional rounding, dithering and completion timing are not established
 ipc	partial	y2r:u:0x001F	raw coefficient reads work after a write; the zero bank before the first write follows Azahar only and is not console-verified
 ipc	partial	y2r:u:0x0020	selects presets 0–3; invalid byte results follow Azahar only, and nonzero upper bits stop because the hardware enum width is unverified
 ipc	partial	y2r:u:0x0021	returns all four documented presets; full-word invalid-selector bounds and error behavior follow Azahar only
