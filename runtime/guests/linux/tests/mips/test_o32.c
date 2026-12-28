@@ -497,6 +497,19 @@ TEST(mips_o32_epoll_does_not_ignore_a_signal_mask)
     CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
 }
 
+TEST(mips_o32_external_queued_signal_stops_before_delivery)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t info = (c->r[29] - 256) & ~7u;
+    memset(rl_mem_base() + info, 0, 128);
+    rl_st32(rl_mem_base(), info, RL_LINUX_MIPS_BIG ? __builtin_bswap32(16) : 16);
+    rl_st32(rl_mem_base(), info + 4, UINT32_MAX);
+    CHECK_EQ(syscall_o32(c, 4198, INT32_MAX, 16, info, 0), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
+}
+
 TEST(mips_o32_unknown_socket_option_stops_before_dispatch)
 {
     rl_ctx *c = boot();
