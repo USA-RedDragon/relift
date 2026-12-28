@@ -1334,6 +1334,38 @@ mod native_ps5 {
     }
 
     #[test]
+    fn whole_repaired_loop() {
+        let mut code = Vec::new();
+        rip(&mut code, &[0x48, 0x8d, 5], 96);
+        rip(&mut code, &[0x48, 0x89, 5], 0x4000);
+        code.extend([0xbf, 8, 0, 0, 0]);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x4000);
+        code.extend([0x31, 0xd2]);
+        rip(&mut code, &[0xff, 0x15], 0x4040);
+        code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+        code.extend([0xbb, 3, 0, 0, 0, 0xb8, 74, 0, 0, 0]);
+        code.extend([0x31, 0xd2, 0x31, 0xc9, 0xf7, 0xf1, 0xff, 0xcb, 0x75, 0xf1]);
+        rip(&mut code, &[0x83, 0x3d], 0x4020 - 1);
+        code.extend([3, 0x74, 2, 15, 11, 0x89, 0xc7]);
+        rip(&mut code, &[0xff, 0x15], 0x4048);
+        code.resize(96, 0xcc);
+        rip(&mut code, &[0xff, 5], 0x4020);
+        code.extend([0x48, 0xc7, 0x42, 48, 2, 0, 0, 0, 0xc3]);
+        let mut data = [0; 64];
+        data[8] = 0x40;
+        let bytes = synth::build_split(
+            &Spec {
+                code,
+                imports: vec![kernel(&["sigaction", "_exit"])],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &data,
+        );
+        check_whole("whole-repair-loop", &bytes, None);
+    }
+
+    #[test]
     fn whole_signal_translation() {
         for (name, sig, fault, code, trap, stop) in [
             ("divide", 8, 0, 2, 18, None),

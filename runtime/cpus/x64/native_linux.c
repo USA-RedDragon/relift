@@ -187,7 +187,9 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
                 f->stop->error = (uint64_t)g[REG_ERR];
                 f->stop->address = (uintptr_t)info->si_addr;
                 f->stop->event = RL_X64_IMAGE_FAULT;
-                if (sig == SIGURG) {
+                if (sig == SIGTRAP && f->stop->trace_retry && info->si_code == TRAP_TRACE) {
+                    f->stop->event = RL_X64_IMAGE_RETIRED;
+                } else if (sig == SIGURG) {
                     f->stop->event = RL_X64_IMAGE_INTERRUPT;
                 } else if (sig == SIGSYS && info->si_code == 2) {
                     f->ctx->r[0] = (uint32_t)info->si_syscall;
@@ -211,6 +213,8 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
                 g[registers[i]] = (greg_t)f->ctx->r[i];
             g[REG_RIP] = (greg_t)f->ctx->pc;
             g[REG_EFL] = (greg_t)rl_x64_rflags(f->ctx);
+            if (f->stop && f->stop->trace_retry)
+                g[REG_EFL] |= 0x100;
             uc->uc_sigmask = f->guest_mask;
             if (f->stop)
                 *f->guest = 1;

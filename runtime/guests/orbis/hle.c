@@ -966,7 +966,11 @@ static void report_crossings(void)
 
 static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
 {
-    rl_x64_image_stop stop = {.watch = rl_orbis_signal_image_watch};
+    rl_orbis_thread *self = rl_orbis_self();
+    rl_x64_image_stop stop = {
+        .watch = rl_orbis_signal_image_watch,
+        .trace_retry = self && self->retry_signal && self->retry_pc == c->pc && !self->signal_depth,
+    };
     if (!rl_orbis_guest_accessible(c->pc, 1, RL_VM_X))
         rl_stop("orbis-native-fault", "entry outside executable guest memory");
     int entered = rl_x64_native_image(c, &stop);
@@ -975,7 +979,10 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
     if (entered)
         rl_stop("native-x64-unavailable", "need FSGSBASE, AVX state, signal delivery and Syscall User Dispatch");
     atomic_fetch_add_explicit(&crossings, 1, memory_order_relaxed);
-    rl_orbis_thread *self = rl_orbis_self();
+    if (stop.event == RL_X64_IMAGE_RETIRED && self) {
+        self->retry_signal = 0;
+        return c->pc;
+    }
     if (self && self->signal_depth &&
         (c->r[RL_X64_RSP] >= self->handler_top || c->r[RL_X64_RSP] < self->handler_bottom))
         rl_stop("orbis-signal-escape", "left the guest signal stack without sigreturn");
@@ -984,9 +991,8 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
         return rl_orbis_pending(c) ? RL_PENDING : c->pc;
     }
     if (stop.event == RL_X64_IMAGE_SYSCALL || (stop.event == RL_X64_IMAGE_FETCH && in_stubs(c->pc))) {
-        rl_orbis_thread *t = rl_orbis_self();
-        if (t)
-            t->retry_signal = 0;
+        if (self && !self->signal_depth)
+            self->retry_signal = 0;
     }
     if (stop.event == RL_X64_IMAGE_SYSCALL) {
         c->r[RL_X64_RCX] = c->pc;
