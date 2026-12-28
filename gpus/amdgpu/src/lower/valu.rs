@@ -1136,9 +1136,21 @@ impl Tx {
             return self.permlanex16(i);
         }
         let wide_shift = matches!(name, "V_LSHLREV_B64" | "V_LSHRREV_B64" | "V_ASHRREV_I64");
-        let half_add = name == "V_ADD_NC_U16"
-            && i.isa == crate::Isa::Ps5
-            && (self.kat || self.waves.is_some());
+        let rdna = matches!(i.isa, crate::Isa::Ps5 | crate::Isa::Gfx10_3);
+        let half_result = rdna
+            && matches!(
+                name,
+                "V_ADD_NC_U16"
+                    | "V_ADD_NC_I16"
+                    | "V_SUB_NC_U16"
+                    | "V_SUB_NC_I16"
+                    | "V_MUL_LO_U16"
+                    | "V_MAX_U16"
+                    | "V_MAX_I16"
+                    | "V_MIN_U16"
+                    | "V_MIN_I16"
+            );
+        let half_mad = rdna && matches!(name, "V_MAD_U32_U16" | "V_MAD_I32_I16");
         let half_cmp = i.isa == crate::Isa::Ps5
             && (self.kat || self.waves.is_some())
             && match name {
@@ -1150,14 +1162,14 @@ impl Tx {
                 }
                 _ => false,
             };
-        if half_add
+        if (half_result || half_mad)
             && (!vop3
                 || !matches!(get("OP_SEL"), 0 | 8)
                 || abs | neg | get("OMOD") | get("CLAMP") != 0)
         {
-            return unsupported(i, "16-bit add modifiers");
+            return unsupported(i, "16-bit integer modifiers");
         }
-        if vop3 && !half_add && get("OP_SEL") != 0 {
+        if vop3 && !half_result && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
         let mad_double = vop3
@@ -1385,9 +1397,29 @@ impl Tx {
             };
             let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
             let bit = match out {
-                Out::Value if half_add => {
-                    let sum = t.op(op::I_ADD, x[0], x[1]);
-                    Subword::new(i, 4 + (get("OP_SEL") >> 3))?.store(t, vdst, lane, sum, 2);
+                Out::Value if half_result || half_mad => {
+                    let low = Subword::new(i, 4)?;
+                    let signed = name.ends_with("_I16");
+                    let a = low.extract(t, x[0], signed);
+                    let b = low.extract(t, x[1], signed);
+                    let value = match name {
+                        "V_SUB_NC_U16" | "V_SUB_NC_I16" => t.op(op::I_SUB, a, b),
+                        "V_MUL_LO_U16" => t.op(op::I_MUL, a, b),
+                        "V_MAX_U16" => t.ext(t.u32t, glsl::U_MAX, &[a, b]),
+                        "V_MAX_I16" => t.ext(t.u32t, glsl::S_MAX, &[a, b]),
+                        "V_MIN_U16" => t.ext(t.u32t, glsl::U_MIN, &[a, b]),
+                        "V_MIN_I16" => t.ext(t.u32t, glsl::S_MIN, &[a, b]),
+                        "V_MAD_U32_U16" | "V_MAD_I32_I16" => {
+                            let product = t.op(op::I_MUL, a, b);
+                            t.op(op::I_ADD, product, x[2])
+                        }
+                        _ => t.op(op::I_ADD, a, b),
+                    };
+                    if half_result {
+                        Subword::new(i, 4 + (get("OP_SEL") >> 3))?.store(t, vdst, lane, value, 2);
+                    } else {
+                        t.set_vreg(vdst, lane, value);
+                    }
                     None
                 }
                 Out::Value if wide_shift => {

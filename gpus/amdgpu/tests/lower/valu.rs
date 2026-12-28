@@ -667,6 +667,43 @@ fn wide_integer_masks() {
     assert!(lower_with(&prog(&[vopc(226, v(255), 7)]), &options()).is_err());
 }
 #[test]
+fn half_integer_arithmetic() {
+    let mut w = Wave::new();
+    w.v[2] = I;
+    w.v[3] = rot(&I, 5);
+    w.v[4] = rot(&I, 11);
+    let mut refused = Vec::new();
+    for op in [772, 773, 777, 778, 779, 780, 781, 782, 883, 885] {
+        let code = prog(&[vop3(op, 4, [v(2), v(3), if op >= 883 { v(4) } else { 0 }])]);
+        if let Err(e) = lower_with(&code, &options()) {
+            refused.push(e);
+            continue;
+        }
+        let out = run(&code, &w);
+        for l in 0..32 {
+            let (a, b, acc) = (w.v[2][l] as u16, w.v[3][l] as u16, w.v[4][l]);
+            let (x, y) = (a as i16, b as i16);
+            let low = match op {
+                772 | 782 => a.wrapping_sub(b),
+                773 => a.wrapping_mul(b),
+                777 => a.max(b),
+                778 => x.max(y) as u16,
+                779 => a.min(b),
+                780 => x.min(y) as u16,
+                _ => a.wrapping_add(b),
+            };
+            let want = match op {
+                883 => acc.wrapping_add(u32::from(a) * u32::from(b)),
+                885 => acc.wrapping_add((i32::from(x) * i32::from(y)) as u32),
+                _ => acc & 0xffff0000 | u32::from(low),
+            };
+            assert_eq!(out.v[4][l], want, "opcode {op} lane {l}");
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
 fn packed_pixel_integer_math() {
     let mut w = Wave::new();
     w.v[2] = I;
