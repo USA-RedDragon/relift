@@ -1081,7 +1081,7 @@ static bool prepare_guest_ipc_maps(ctr_guest_session *s, uint32_t *cmd, uint32_t
                 const ctr_ipc_mapping *m = &s->mapped[maps];
                 if (m->target != address || m->descriptor != d ||
                     !ctr_mem_ok(address, d >> 4, false) ||
-                    ((d & 4u) && !ctr_mem_ok(m->source, d >> 4, true)))
+                    ((d & 4u) && !ctr_ipc_can_copy_back(m)))
                     return false;
             } else {
                 if (s->mapped_count >= CTR_IPC_MAP_MAX)
@@ -1151,11 +1151,8 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
         if (guest_ipc_mapped(d)) {
             if (reply) {
                 const ctr_ipc_mapping *m = &s->mapped[mapped++];
-                if (!m->shared_owner && (d & 4u)) {
-                    uint8_t data[CTR_PAGE];
-                    if (!ctr_read(m->target, data, d >> 4) || !ctr_write(m->source, data, d >> 4))
-                        goto fail;
-                }
+                if ((d & 4u) && !ctr_ipc_copy_back(m))
+                    goto fail;
             }
             i++;
             continue;

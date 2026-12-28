@@ -334,6 +334,12 @@ static ctr_memblock *ipc_shared_source(uint32_t source, uint32_t size)
     return NULL;
 }
 
+static bool ipc_copy_edge(uint32_t dst, uint32_t src, uint32_t size)
+{
+    uint8_t data[CTR_PAGE];
+    return !size || (ctr_read(src, data, size) && ctr_write(dst, data, size));
+}
+
 bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
 {
     const uint32_t base = IPC_MAP_BASE, end = CTR_HEAP_BASE;
@@ -341,47 +347,68 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
     if (ctr_p.vm.host_page != CTR_PAGE || !size || size > end - base - 2u * CTR_PAGE ||
         (uint64_t)source + size > UINT32_MAX || !ctr_mem_ok(source, size, (descriptor & 0xFu) == 0xCu))
         return false;
+    uint32_t head = offset ? CTR_PAGE - offset : 0;
+    if (head > size)
+        head = size;
+    const uint32_t tail = (size - head) & (CTR_PAGE - 1u);
+    const uint32_t middle = size - head - tail;
     ctr_memblock *shared = NULL;
-    uint8_t data[CTR_PAGE];
-    if (!offset && !(size & (CTR_PAGE - 1u))) {
+    if (middle) {
         shared = ipc_shared_source(source, size);
         if (!shared)
             return false;
-    } else if (source >= base || !offset || size > CTR_PAGE - offset ||
-               !all_state(source, size, CTR_MS_PRIVATE) || !ctr_read(source, data, size)) {
+    } else if (source >= base || !offset || tail || !all_state(source, size, CTR_MS_PRIVATE)) {
         return false;
     }
-    const uint32_t span = shared ? size : CTR_PAGE;
+    const uint32_t span = page_up(offset + size);
     for (uint32_t guard = base; guard + span + 2u * CTR_PAGE <= end; guard += CTR_PAGE) {
         if (!all_state(guard, span + 2u * CTR_PAGE, CTR_MS_FREE))
             continue;
-        uint32_t page = guard + CTR_PAGE;
-        if (shared) {
-            if (rl_vm_map_shm_range(&ctr_p.vm, page, span, &shared->shm, source - shared->mapped) != 0)
-                return false;
-            ctr_obj_ref(&shared->o);
-            *m = (ctr_ipc_mapping){source, page, descriptor, &shared->o};
-            if (rl_vm_set(&ctr_p.vm, page, span, RL_VM_RW,
-                          ctr_tag(CTR_MS_SHARED, CTR_PERM_R | CTR_PERM_W), RL_VM_KEEP) == 0)
-                return true;
-        } else {
-            if (map(page, span, CTR_MS_SHARED, CTR_PERM_R | CTR_PERM_W) != 0)
-                return false;
-            *m = (ctr_ipc_mapping){source, page + offset, descriptor, NULL};
-            if (ctr_write(m->target, data, size))
-                return true;
-        }
-        return false;
+        const uint32_t page = guard + CTR_PAGE, target = page + offset;
+        const uint32_t last = size - tail, rw = CTR_PERM_R | CTR_PERM_W;
+        ctr_obj *owner = shared ? &shared->o : NULL;
+        if (owner)
+            ctr_obj_ref(owner);
+        *m = (ctr_ipc_mapping){ .source = source, .target = target, .descriptor = descriptor,
+                                .span = span, .head = head, .tail = tail, .shared_owner = owner };
+        if (head && map(page, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
+            return false;
+        if (tail && map(target + last, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
+            return false;
+        if (shared && (rl_vm_map_shm_range(&ctr_p.vm, target + head, middle, &shared->shm,
+                                          source + head - shared->mapped) != 0 ||
+                       rl_vm_set(&ctr_p.vm, target + head, middle, RL_VM_RW,
+                                 ctr_tag(CTR_MS_SHARED, rw), RL_VM_KEEP) != 0))
+            return false;
+        return ipc_copy_edge(target, source, head) && ipc_copy_edge(target + last, source + last, tail);
     }
     return false;
 }
 
+bool ctr_ipc_can_copy_back(const ctr_ipc_mapping *m)
+{
+    const uint32_t size = m->descriptor >> 4;
+    if (!ctr_mem_ok(m->source, size, true))
+        return false;
+    if (m->shared_owner && (m->head || m->tail)) {
+        const ctr_memblock *current = ipc_shared_source(m->source, size);
+        return current && &current->o == m->shared_owner;
+    }
+    return true;
+}
+
+bool ctr_ipc_copy_back(const ctr_ipc_mapping *m)
+{
+    const uint32_t last = (m->descriptor >> 4) - m->tail;
+    return ipc_copy_edge(m->source, m->target, m->head) &&
+           ipc_copy_edge(m->source + last, m->target + last, m->tail);
+}
+
 bool ctr_ipc_unmap(const ctr_ipc_mapping *m)
 {
-    uint32_t page = m->target & ~(CTR_PAGE - 1u);
-    uint32_t span = m->shared_owner ? m->descriptor >> 4 : CTR_PAGE;
-    if (!ctr_p.vm_ready || rl_vm_set(&ctr_p.vm, page, span, RL_VM_NONE,
-                                   ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+    const uint32_t page = m->target & ~(CTR_PAGE - 1u);
+    if (!ctr_p.vm_ready || rl_vm_set(&ctr_p.vm, page, m->span, RL_VM_NONE,
+                                    ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
         return false;
     ctr_obj_unref(m->shared_owner);
     return true;

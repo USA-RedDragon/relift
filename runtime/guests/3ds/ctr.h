@@ -145,7 +145,7 @@ typedef struct ctr_guest_port ctr_guest_port;
 #define CTR_IPC_MAP_MAX 31u
 
 typedef struct ctr_ipc_mapping {
-    uint32_t source, target, descriptor;
+    uint32_t source, target, descriptor, span, head, tail;
     ctr_obj *shared_owner;
 } ctr_ipc_mapping;
 
@@ -381,6 +381,8 @@ ctr_thread *ctr_self(rl_ctx *c);
 int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size);
 bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor);
 bool ctr_ipc_unmap(const ctr_ipc_mapping *m);
+bool ctr_ipc_can_copy_back(const ctr_ipc_mapping *m);
+bool ctr_ipc_copy_back(const ctr_ipc_mapping *m);
 /** @brief Releases initial image backing handles, leaving existing VM views intact. */
 void ctr_mem_release_private_backings(void);
 /** @brief Frees the address space. */
