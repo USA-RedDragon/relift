@@ -16,6 +16,14 @@ sceAgcAcbJumpGetSize	libSceAgc	ps5
 sceAgcDcbJumpGetSize	libSceAgc	ps5
 sceAgcDcbCondExecGetSize	libSceAgc	ps5
 sceAgcDcbRewindGetSize	libSceAgc	ps5
+sceAgcDcbSetIndexCountGetSize	libSceAgc	ps5
+sceAgcDcbSetUcRegisterDirectGetSize	libSceAgc	ps5
+sceAgcAcbDispatchIndirectGetSize	libSceAgc	ps5
+sceAgcDcbDispatchIndirectGetSize	libSceAgc	ps5
+sceAgcDcbDrawIndirectGetSize	libSceAgc	ps5
+sceAgcDcbSetCxRegistersIndirectGetSize	libSceAgc	ps5
+sceAgcDcbSetShRegistersIndirectGetSize	libSceAgc	ps5
+sceAgcDcbSetUcRegistersIndirectGetSize	libSceAgc	ps5
 sceAgcGetDataPacketPayloadAddress_0090	libSceAgc	ps5
 sceAgcCbNop	libSceAgc	ps5
 sceAgcAcbAcquireMem	libSceAgc	ps5

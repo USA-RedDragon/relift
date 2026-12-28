@@ -186,6 +186,14 @@ static const char *const g_imports[] = {
     "sceAgcDcbJumpGetSize",
     "sceAgcDcbCondExecGetSize",
     "sceAgcDcbRewindGetSize",
+    "sceAgcDcbSetIndexCountGetSize",
+    "sceAgcDcbSetUcRegisterDirectGetSize",
+    "sceAgcAcbDispatchIndirectGetSize",
+    "sceAgcDcbDispatchIndirectGetSize",
+    "sceAgcDcbDrawIndirectGetSize",
+    "sceAgcDcbSetCxRegistersIndirectGetSize",
+    "sceAgcDcbSetShRegistersIndirectGetSize",
+    "sceAgcDcbSetUcRegistersIndirectGetSize",
     "sceAgcGetDataPacketPayloadAddress_0090",
     "sceAgcCbNop",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
@@ -8272,6 +8280,40 @@ static int unmeasured_agc_size(void *arg)
     return (int)H1((const char *)arg, 3);
 }
 #endif
+
+#ifndef _WIN32
+static int unmeasured_agc_packet_size(void *arg)
+{
+    return (int)H6((const char *)arg, 0, 0, 0, 0, 0, 1);
+}
+#endif
+
+TEST(orbis_ps5_agc_first_frame_reservations)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const struct { const char *name; unsigned arg, bytes; } sizes[] = {
+        { "sceAgcDcbSetIndexCountGetSize", 3, 8 },
+        { "sceAgcDcbSetUcRegisterDirectGetSize", 0, 12 },
+        { "sceAgcAcbDispatchIndirectGetSize", 0, 16 },
+        { "sceAgcDcbDispatchIndirectGetSize", 0, 12 },
+        { "sceAgcDcbDrawIndirectGetSize", 0, 20 },
+        { "sceAgcDcbSetCxRegistersIndirectGetSize", 0, 20 },
+        { "sceAgcDcbSetShRegistersIndirectGetSize", 0, 20 },
+        { "sceAgcDcbSetUcRegistersIndirectGetSize", 0, 20 },
+    };
+    for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; ++i) {
+        const char *name = sizes[i].name;
+        CHECK_EQ(H1(name, sizes[i].arg), sizes[i].bytes);
+        const rl_orbis_hle *entry = rl_orbis_hle_find(table_nid(name));
+        CHECK(entry && entry->profiles == RL_ORBIS_HLE_PS5 && entry->library && !strcmp(entry->library, "libSceAgc"));
+#ifndef _WIN32
+        char msg[4096];
+        CHECK_EQ(in_child(unmeasured_agc_packet_size, (void *)name, msg, sizeof msg), 70);
+        CHECK(strstr(msg, name) && strstr(msg, "unmeasured reservation inputs"));
+#endif
+    }
+}
 
 TEST(orbis_ps5_agc_measured_reservations)
 {

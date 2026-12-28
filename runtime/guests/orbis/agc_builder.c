@@ -258,10 +258,10 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
 /** @brief obSCEne de5efc40 agc.c:22378,22476; report-20261013-172400.log:
  * 23441-23454, 23561-23564, 23624-23627, 23668-23671, 23762-23765, 24462-24465.
  * Only the measured six-register tuples are known, not the declared arities. */
-static uint64_t measured_reservation(rl_orbis_call *k, const char *name, uint64_t bytes)
+static uint64_t measured_reservation(rl_orbis_call *k, const char *name, uint64_t first, uint64_t bytes)
 {
     for (unsigned i = 0; i < 6; ++i)
-        if (k->a[i])
+        if (k->a[i] != (i ? 0 : first))
             rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured reservation inputs");
     return bytes;
 }
@@ -276,28 +276,71 @@ uint64_t h_sceAgcCbNopGetSize(rl_orbis_call *k)
 
 uint64_t h_sceAgcCbQueueEndOfPipeActionGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcCbQueueEndOfPipeActionGetSize", 32);
+    return measured_reservation(k, "sceAgcCbQueueEndOfPipeActionGetSize", 0, 32);
 }
 
 uint64_t h_sceAgcAcbJumpGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcAcbJumpGetSize", 16);
+    return measured_reservation(k, "sceAgcAcbJumpGetSize", 0, 16);
 }
 
 uint64_t h_sceAgcDcbJumpGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcDcbJumpGetSize", 16);
+    return measured_reservation(k, "sceAgcDcbJumpGetSize", 0, 16);
 }
 
 uint64_t h_sceAgcDcbCondExecGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcDcbCondExecGetSize", 20);
+    return measured_reservation(k, "sceAgcDcbCondExecGetSize", 0, 20);
 }
 
 uint64_t h_sceAgcDcbRewindGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcDcbRewindGetSize", 8);
+    return measured_reservation(k, "sceAgcDcbRewindGetSize", 0, 8);
 }
+/** @brief obSCEne de5efc40 agc.c:22378 calls each size query with five trailing zeros.
+ * report-20261013-172400.log:23522,23541,24269,24487,24527,24598,24771,24792
+ * records the full six-register tuples and the corresponding packet byte counts. */
+uint64_t h_sceAgcDcbSetIndexCountGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbSetIndexCountGetSize", 3, 8);
+}
+
+uint64_t h_sceAgcDcbSetUcRegisterDirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbSetUcRegisterDirectGetSize", 0, 12);
+}
+
+uint64_t h_sceAgcAcbDispatchIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcAcbDispatchIndirectGetSize", 0, 16);
+}
+
+uint64_t h_sceAgcDcbDispatchIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbDispatchIndirectGetSize", 0, 12);
+}
+
+uint64_t h_sceAgcDcbDrawIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbDrawIndirectGetSize", 0, 20);
+}
+
+uint64_t h_sceAgcDcbSetCxRegistersIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbSetCxRegistersIndirectGetSize", 0, 20);
+}
+
+uint64_t h_sceAgcDcbSetShRegistersIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbSetShRegistersIndirectGetSize", 0, 20);
+}
+
+uint64_t h_sceAgcDcbSetUcRegistersIndirectGetSize(rl_orbis_call *k)
+{
+    return measured_reservation(k, "sceAgcDcbSetUcRegistersIndirectGetSize", 0, 20);
+}
+
 
 static uint64_t reserve_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, size_t reserved, const char *name)
 {
