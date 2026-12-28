@@ -210,9 +210,18 @@ fn generated_operations_are_bridges() {
             b.active = name
                 .strip_prefix("stage_")
                 .map(|s| s.split_once('_').unwrap().0.parse().unwrap());
+            if name == "interrupt" {
+                b.active = Some(usize::MAX);
+            }
             b.visit_item_fn(f);
         }
     }
+    let irq = b
+        .forms
+        .remove(&usize::MAX)
+        .expect("missing interrupt template");
+    assert!(irq.contains("teak_irq_vector") && irq.contains("teak_store_if"));
+    println!("interrupt transport: {irq:?}");
     assert_eq!(b.forms.len(), 437);
     let ops: BTreeSet<_> = b.forms.values().flatten().collect();
     println!(
@@ -232,4 +241,51 @@ fn rejects_state() {
 fn rejects_spaced_intrinsic() {
     Bridge::default()
         .visit_expr(&syn::parse_str(r#"b.intrinsic( "teak_context", &[], None)"#).unwrap());
+}
+#[test]
+fn interrupt_wrapper_only_builds_and_finishes_the_block() {
+    #[derive(Default)]
+    struct Wrapper(Vec<String>);
+    impl<'a> Visit<'a> for Wrapper {
+        fn visit_expr_call(&mut self, e: &'a syn::ExprCall) {
+            self.0.push(path(&e.func));
+            visit::visit_expr_call(self, e);
+        }
+        fn visit_expr_method_call(&mut self, e: &'a syn::ExprMethodCall) {
+            let name = e.method.to_string();
+            if name == "intrinsic" {
+                let Expr::Lit(lit) = &e.args[0] else { panic!() };
+                let Lit::Str(s) = &lit.lit else { panic!() };
+                assert_eq!(s.value(), "teak_irq_return");
+            }
+            self.0.push(name);
+            visit::visit_expr_method_call(self, e);
+        }
+        fn visit_macro(&mut self, _: &'a syn::Macro) {
+            panic!("unexpected interrupt macro");
+        }
+    }
+    let file = syn::parse_file(include_str!("../src/lift/mod.rs")).unwrap();
+    let mut wrapper = Wrapper::default();
+    for item in file.items {
+        if let Item::Fn(f) = item
+            && f.sig.ident == "lift_interrupt"
+        {
+            wrapper.visit_item_fn(&f);
+        }
+    }
+    assert_eq!(
+        wrapper.0,
+        [
+            "relift_ir::Builder::new",
+            "registers",
+            "Vec::new",
+            "Next::Dynamic",
+            "intrinsic",
+            "Some",
+            "control::interrupt",
+            "set",
+            "finish"
+        ]
+    );
 }

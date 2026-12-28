@@ -11,7 +11,6 @@ typedef struct {
     uint16_t routes[4];
     uint32_t vectors[16];
     uint16_t pending;
-    uint32_t pending_vector;
     uint32_t vector;
 } rl_teak_icu;
 
@@ -24,14 +23,13 @@ static inline void rl_teak_icu_trigger(rl_teak_icu *icu, uint16_t sources) {
     for (unsigned source = 0; source < 16; ++source) {
         if (vectored & (1u << source)) {
             icu->pending |= 8;
-            icu->pending_vector = icu->vectors[source];
+            icu->vector = icu->vectors[source];
         }
     }
 }
 
 static inline void rl_teak_icu_latch(rl_teak_icu *icu, uint64_t *regs) {
     regs[RL_TEAK_STT2] |= icu->pending;
-    if (icu->pending & 8) icu->vector = icu->pending_vector;
     icu->pending = 0;
 }
 
