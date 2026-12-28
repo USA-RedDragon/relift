@@ -1112,7 +1112,14 @@ uint64_t nds_dma_access(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, b
 #define NDS_EXT_NDMA 0x10000u
 
 /** @brief NDMA start modes that have a source in the machine (the same numbers on both CPUs; HBLANK is the ARM9's). */
-enum { NDS_NDMA_TIMER0 = 0, NDS_NDMA_CARD = 4, NDS_NDMA_VBLANK = 6, NDS_NDMA_HBLANK = 7, NDS_NDMA_GXFIFO = 0xA };
+enum {
+    NDS_NDMA_TIMER0 = 0,
+    NDS_NDMA_CARD = 4,
+    NDS_NDMA_VBLANK = 6,
+    NDS_NDMA_HBLANK = 7,
+    NDS_NDMA_DISPSYNC = 8,
+    NDS_NDMA_GXFIFO = 0xA,
+};
 
 static inline bool nds_ndma_has(uint32_t off) { return off >= 0x4100u && off < 0x4174u; }
 /** @brief Power-on state of both NDMA engines. */
@@ -1125,6 +1132,7 @@ uint32_t nds_ndma_read(rl_nds *m, unsigned cpu, uint32_t off);
 void nds_ndma_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
 /** @brief The start source mode of cpu fires at tick: every armed channel of that mode runs one logical block. */
 void nds_ndma_start(rl_nds *m, unsigned cpu, unsigned mode, uint64_t tick);
+void nds_ndma_stop(rl_nds *m, unsigned cpu, unsigned mode);
 /** @brief True when a channel of cpu is enabled with start mode mode. */
 bool nds_ndma_waits(const rl_nds *m, unsigned cpu, unsigned mode);
 

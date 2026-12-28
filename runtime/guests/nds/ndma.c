@@ -249,6 +249,19 @@ void nds_ndma_start(rl_nds *m, unsigned cpu, unsigned mode, uint64_t tick)
     }
 }
 
+void nds_ndma_stop(rl_nds *m, unsigned cpu, unsigned mode)
+{
+    nds_ndma *d = &m->ndma[cpu];
+    for (unsigned i = 0; i < 4; i++) {
+        nds_ndma_ch *c = &d->ch[i];
+        if ((c->cnt & cnt_enable) && mode_of(c) == mode) {
+            c->cnt &= ~cnt_enable;
+            c->armed = c->active = false;
+        }
+    }
+    repost(m, d);
+}
+
 bool nds_ndma_waits(const rl_nds *m, unsigned cpu, unsigned mode)
 {
     const nds_ndma *d = &m->ndma[cpu];

@@ -16,7 +16,7 @@
  */
 #include "nds_int.h"
 
-enum { E_LINE = 0, E_HBLANK = NDS_HBLANK_TICKS };
+enum { E_LINE = 0, E_HBLANK = NDS_HBLANK_TICKS, SYNC_START = 2, SYNC_STOP = NDS_VISIBLE + SYNC_START };
 
 uint64_t nds_lcd_pos(const rl_nds *m, uint64_t t)
 {
@@ -30,10 +30,13 @@ static unsigned lyc(const nds_lcd *l, unsigned cpu) { return (unsigned)(l->stat[
 /** @brief True when a DMA channel starts at the edge (line, dot): VBlank at line 192, HBlank on lines 0 to 191 (ARM9 only). */
 static bool dma_edge(const rl_nds *m, unsigned line, unsigned dot)
 {
-    if (dot == E_LINE)
+    if (dot == E_LINE) {
+        if (m->dsi.on && line >= SYNC_START && line <= SYNC_STOP && nds_ndma_waits(m, RL_NDS_ARM9, NDS_NDMA_DISPSYNC))
+            return true;
         return line == NDS_VISIBLE &&
                (nds_dma_waits(m, RL_NDS_ARM9, NDS_DMA9_VBLANK) || nds_dma_waits(m, RL_NDS_ARM7, NDS_DMA7_VBLANK) ||
                 nds_ndma_waits(m, RL_NDS_ARM9, NDS_NDMA_VBLANK) || nds_ndma_waits(m, RL_NDS_ARM7, NDS_NDMA_VBLANK));
+    }
     return line < NDS_VISIBLE &&
            (nds_dma_waits(m, RL_NDS_ARM9, NDS_DMA9_HBLANK) || nds_ndma_waits(m, RL_NDS_ARM9, NDS_NDMA_HBLANK));
 }
@@ -89,6 +92,12 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
         uint32_t r = requests(m, cpu, line, dot);
         if (r)
             nds_irq_set(m, cpu, r, when);
+    }
+    if (dot == E_LINE && m->dsi.on) {
+        if (line >= SYNC_START && line < SYNC_STOP)
+            nds_ndma_start(m, RL_NDS_ARM9, NDS_NDMA_DISPSYNC, when);
+        else if (line == SYNC_STOP)
+            nds_ndma_stop(m, RL_NDS_ARM9, NDS_NDMA_DISPSYNC);
     }
     if (dot == E_LINE && line == NDS_VISIBLE) {
         nds_dma_start(m, RL_NDS_ARM9, NDS_DMA9_VBLANK, when);

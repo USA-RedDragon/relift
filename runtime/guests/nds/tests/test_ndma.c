@@ -45,6 +45,29 @@ static void seed(ndst *t, uint32_t base, unsigned n)
         w9(t, base + 4 * i, 4, 0x01010101u * (i + 1));
 }
 
+TEST(ndma_display_sync_uses_arm9_scanlines_two_through_193)
+{
+    ndst *t = dsi();
+    const uint32_t dst = 0x02006000u, word = 0x75B4E19Au;
+    w9(t, NDMA(0, DAD), 4, dst);
+    w9(t, NDMA(0, TCNT), 4, 193);
+    w9(t, NDMA(0, WCNT), 4, 1);
+    w9(t, NDMA(0, FDATA), 4, word);
+    w9(t, NDMA(0, CNT), 4, ON | (8u << 24) | (3u << 13));
+    for (unsigned line = 1, completed = 0; line < 196; line++) {
+        run_to(t, line * RL_NDS_LINE_TICKS - 2);
+        CHECK_EQ(r9(t, dst + 4u * completed, 4), 0);
+        CHECK_EQ(r9(t, NDMA(0, CNT), 4) & ON, line <= 194 ? ON : 0);
+        run_to(t, line * RL_NDS_LINE_TICKS + 128);
+        if (line >= 2 && line <= 193) {
+            CHECK_EQ(r9(t, dst + 4u * completed, 4), word);
+            completed++;
+        }
+        CHECK_EQ(r9(t, dst + 4u * completed, 4), 0);
+        CHECK_EQ(r9(t, NDMA(0, CNT), 4) & ON, line < 194 ? ON : 0);
+    }
+}
+
 TEST(ndma_registers_are_closed_in_ds_mode_and_without_ext_bit_16)
 {
     ndst *t = ndst_new();
