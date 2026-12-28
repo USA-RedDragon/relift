@@ -47,8 +47,8 @@ fn build(case: &str, target: Option<&str>) -> (PathBuf, PathBuf) {
     let project = root.join("sample");
     std::fs::create_dir_all(&project).unwrap();
     let image = root.join("slot.md");
-    std::fs::write(&image, cartridge()).unwrap();
-    std::fs::write(root.join("slot.md.board.toml"), b"m3 = \"low\"\n").unwrap();
+    relift_cache::write_if_changed(&image, &cartridge()).unwrap();
+    relift_cache::write_if_changed(&root.join("slot.md.board.toml"), b"m3 = \"low\"\n").unwrap();
     let cache = root.join("cache");
     let cache_arg = cache.to_str().unwrap();
     let imported = tiny::relift(
@@ -103,7 +103,7 @@ fn build(case: &str, target: Option<&str>) -> (PathBuf, PathBuf) {
 
 fn native_samples(program: &Path, root: &Path, mask: u32) -> [u8; 5] {
     let script = root.join("input.tsv");
-    std::fs::write(&script, format!("0 {mask:x}\n")).unwrap();
+    relift_cache::write_if_changed(&script, format!("0 {mask:x}\n").as_bytes()).unwrap();
     let ram = root.join("ram.bin");
     let out = relift_proc::command(program)
         .args(["--headless", "--frames", "4", "--dump-ram"])
