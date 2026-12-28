@@ -755,7 +755,8 @@ static uint32_t status(const nds_sdmmc *s)
     if (c->dev && !c->dev->readonly)
         v |= 1u << 7;
     v |= 1u << 10;
-    if (!(s->active && !s->reading && s->data_at != NDS_NEVER))
+    bool busy = s->xcard == (s->port & 1) && s->active && !s->reading && s->data_at != NDS_NEVER;
+    if (!busy)
         v |= 1u << 23;
     v |= s->cmd_at == NDS_NEVER ? 1u << 29 : 1u << 30;
     return v;

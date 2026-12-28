@@ -898,6 +898,28 @@ TEST(sd_card_insert_and_soft_reset_set_and_clear_the_irq_flags)
     CHECK_EQ(status(t) & 0x20, 0);
 }
 
+TEST(sd_data0_busy_belongs_to_the_selected_port)
+{
+    ndst *t = machine(true);
+    ramdev *sd = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &ram(8192, false)->b), 0);
+    sd_init(t);
+    CHECK_EQ(cmd(t, 24, 0) & (RESPEND | TXRQ), RESPEND | TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0x47B2);
+    const uint32_t data0 = 1u << 23;
+    CHECK_EQ(status(t) & data0, 0);
+    w7(t, SD(0x02), 2, 0x401);
+    CHECK_EQ(status(t) & data0, data0);
+    w7(t, SD(0x02), 2, 0x400);
+    CHECK_EQ(status(t) & data0, 0);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & (data0 | DATAEND), data0 | DATAEND);
+    CHECK_EQ(sd->write_calls, 1);
+    CHECK_EQ(get16(sd->data), 0x47B2);
+}
+
 TEST(sd_write_protect_bits_report_each_backend_with_opposite_polarity)
 {
     ndst *t = machine(true);
