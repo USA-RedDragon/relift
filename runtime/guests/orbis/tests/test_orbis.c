@@ -1363,6 +1363,13 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             for (unsigned x = 0; x < 64; x++) {
                 uint32_t off = y * 256 + x * 4;
                 unsigned slice = rl_ld32(mem, DATA + 0x58);
+                if (slice && rl_ld32(mem, DATA + 0x50) == 0xD32) {
+                    for (unsigned i = 0; i < 4; i++) {
+                        uint32_t depth = rl_ld32(mem, DATA + 0x7000 + i * 0x1000 + off);
+                        if (depth != (i == slice + 1 && x < 16 ? 0x3F000000u : 0))
+                            done = false;
+                    }
+                }
                 uint32_t value = rl_ld32(mem, DATA + (slice ? 0x4000 + slice * 0x1000 : 0x1000) + off);
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
@@ -4579,6 +4586,31 @@ static void submit_graphics(enum graphics_feature feature)
         dynamic[8] = 0x100000;
         memcpy(tail, dynamic, sizeof dynamic);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported POS1.z route bits"));
+        dynamic[8] = 2;
+        memcpy(tail, dynamic, sizeof dynamic);
+        tail += sizeof dynamic;
+        segs[1].size = 0xC000;
+        uint32_t zbase = (DATA + 0x7000) >> 8, marker = 0xD32;
+        memcpy(g_data + 0x50, &marker, 4);
+        uint32_t depth[] = {
+            0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3, 0xC0016900, 7, (15 << 16) | 15,
+            0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase, 0xC0026900, 0x113, 0, 0x3F000000,
+            0xC0016900, 2, 1 | (3 << 13),
+        };
+        size += sizeof depth / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &size, 4);
+        memcpy(tail + sizeof depth, commands + count - 11, 44);
+        memcpy(tail, depth, sizeof depth);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "depth route: %s", out);
+        CHECK_EQ(rc, 33);
+        depth[21] = 1 | (2 << 13);
+        memcpy(tail, depth, sizeof depth);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "layer outside DB_DEPTH_VIEW"));
+        depth[21] = 1 | (3 << 13) | (1 << 24);
+        memcpy(tail, depth, sizeof depth);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "DB_DEPTH_VIEW"));
         return;
     }
 #include "unorm_spv.inc"

@@ -138,7 +138,7 @@ typedef struct rl_orbis_depth {
     rl_orbis_attachment image;
     bool test, write, zrange_precision, bounds;
     float bounds_min, bounds_max;
-    unsigned compare;
+    unsigned compare, extra_layers;
 } rl_orbis_depth;
 
 /** @brief A draw as the callbacks see it. */

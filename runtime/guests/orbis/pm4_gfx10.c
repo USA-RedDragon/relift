@@ -633,8 +633,13 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
  * for the entire draw. Resolve before overlap checks or memory access. */
 bool rl_orbis_gfx10_route(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d, unsigned layer, unsigned vp)
 {
-    if (layer && (d->depth.test || d->depth.stencil_test))
-        return rl_orbis_pm4_fail(p, k, "VS layer requires color-only draw");
+    if (d->depth.test) {
+        if (layer > d->depth.extra_layers)
+            return rl_orbis_pm4_fail(p, k, "VS layer outside DB_DEPTH_VIEW");
+        rl_orbis_attachment *z = &d->depth.image;
+        z->address += (uint64_t)z->pitch * z->storage_rows * layer;
+        d->depth.extra_layers = 0;
+    }
     for (unsigned i = 0; i < 8; i++) {
         rl_orbis_color *c = &d->color[i];
         if (!c->image.bytes_per_pixel)
@@ -749,15 +754,27 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     info &= ~0x800001F0u;
     if (info != 1 && info != 3)
         rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO format or control %#x", info);
-    if (rl_orbis_pm4_reg(p, 0xA002) || (size & 0xC000C000u))
+    /** @brief Mesa gfx103.json DB_DEPTH_VIEW and ac_descriptors.c:1080-1088.
+     * Single-mip linear Z uses the same aligned row pitch in each slice. */
+    uint32_t view = rl_orbis_pm4_reg(p, 0xA002), first = view & 8191;
+    uint32_t last = ((view >> 13) & 2047) | ((view >> 30) << 11);
+    if ((view & 0x3F000000u) || (size & 0xC000C000u) || first > last)
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW or DB_DEPTH_SIZE_XY");
+    if (view && (mode || (ctrl & 1)))
+        rl_orbis_pm4_fail(p, k, "unsupported tiled or stencil DB_DEPTH_VIEW");
     d->depth.test = true;
     d->depth.write = (ctrl & 4) != 0;
     d->depth.compare = (ctrl >> 4) & 7;
     uint32_t lo = rl_orbis_pm4_reg(p, 0xA012), hi = rl_orbis_pm4_reg(p, 0xA01A);
     if (d->depth.write && (lo != rl_orbis_pm4_reg(p, 0xA014) || hi != rl_orbis_pm4_reg(p, 0xA01C)))
         rl_orbis_pm4_fail(p, k, "separate DB_Z_WRITE_BASE unsupported");
-    surface(p, k, &d->depth.image, lo, hi, 1 + (size & 0x3FFF), 1 + (size >> 16), info == 1 ? 2 : 4, mode);
+    if (!surface(p, k, &d->depth.image, lo, hi, 1 + (size & 0x3FFF), 1 + (size >> 16), info == 1 ? 2 : 4, mode))
+        return;
+    uint64_t stride = (uint64_t)d->depth.image.pitch * d->depth.image.storage_rows;
+    if (stride * (last + 1) > (UINT64_C(1) << 48) - d->depth.image.address)
+        rl_orbis_pm4_fail(p, k, "DB_DEPTH_VIEW slice address overflow");
+    d->depth.image.address += stride * first;
+    d->depth.extra_layers = last - first;
     if (ctrl & 1) {
         if (info != 3 || mode != RL_ORBIS_64KB_Z_X || rl_orbis_pm4_reg(p, 0xA011) != 0x181)
             rl_orbis_pm4_fail(p, k, "STENCIL_ENABLE requires D32 Z_X and DB_STENCIL_INFO S8 Z_X");

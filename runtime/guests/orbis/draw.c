@@ -1752,6 +1752,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
 {
     if (!programs || p->profile != &rl_orbis_pm4_gfx10)
         return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
+    if (d->depth.extra_layers)
+        return rl_orbis_pm4_fail(p, k, "unresolved DB_DEPTH_VIEW layer route");
     for (unsigned i = 0; i < 8; i++)
         if (d->color[i].extra_layers)
             return rl_orbis_pm4_fail(p, k, "unresolved CB_COLOR%u_VIEW layer route", i);
