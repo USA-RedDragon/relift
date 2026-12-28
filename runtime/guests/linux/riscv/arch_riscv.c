@@ -135,6 +135,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
     case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
+    case 39: return lx_dispatch(c, mem, NR_umount2, a);
     case 49: return lx_dispatch(c, mem, NR_chdir, a);
     case 50: return lx_dispatch(c, mem, NR_fchdir, a);
     case 56: return lx_dispatch(c, mem, NR_openat, a);
@@ -192,6 +193,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
     case 291: return lx_dispatch(c, mem, NR_statx, a);
+    case 429: return lx_dispatch(c, mem, NR_move_mount, a);
+    case 430: return lx_dispatch(c, mem, NR_fsopen, a);
+    case 431: return lx_dispatch(c, mem, NR_fsconfig, a);
+    case 432: return lx_dispatch(c, mem, NR_fsmount, a);
+    case 433: return lx_dispatch(c, mem, NR_fspick, a);
     case 436: return lx_dispatch(c, mem, NR_close_range, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     default: break;
