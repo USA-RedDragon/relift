@@ -116,7 +116,7 @@ async function shot(name) {
   await writeFile(resolve(output, name + '.png'), Buffer.from(data, 'base64'));
 }
 async function key(code) {
-  const windowsVirtualKeyCode = { F1: 112, Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40 }[code];
+  const windowsVirtualKeyCode = { F1: 112, Tab: 9, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[code];
   const prior = await evaluate('proof.overlays');
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode });
@@ -156,7 +156,10 @@ try {
   await key('Escape');
   await key('ArrowDown');
   await key('Enter');
-  for (let i = 0; i < 4; i++) await key('ArrowDown');
+  for (let i = 0; i < 6; i++) await key('ArrowDown');
+  await shot('desktop-controller-2-choices-light');
+  await key('ArrowUp');
+  await key('ArrowUp');
   await key('Enter');
   await key('F1');
   await until('!proof.opened && proof.gameFrames > 8', 'resume and flush saved choices');
@@ -172,7 +175,11 @@ try {
     await key('Enter');
     await shot(`phone-chooser-${color}`);
   }
-  console.log('Chrome: defaults, independent saved selections, restart IDs, desktop and phone captures in both schemes');
+  for (let i = 0; i < 8; i++) await key('ArrowDown');
+  await key('Enter');
+  await key('Escape');
+  await shot('phone-ea-four-way-play-dark');
+  console.log('Chrome: defaults, independent saved selections, restart IDs, EA paired rows, desktop and phone captures in both schemes');
 } finally {
   await send('Browser.close', {}, true).catch(() => chrome.kill());
   await exited;

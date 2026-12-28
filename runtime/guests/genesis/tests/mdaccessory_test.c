@@ -76,6 +76,37 @@ TEST(md_controller_choices_are_independent_and_persist_for_the_next_start)
     CHECK_EQ(io.port[0].device, MD_IO_SPORTS_PAD_RELATIVE);
     CHECK_EQ(io.port[1].device, MD_IO_MOUSE);
     md_accessories_free(&accessories, &io);
+
+    rl_report_info("guest", "genesis");
+    CHECK(rl_menu_show_page("Controls"));
+    CHECK(menu_choose("Controller 2"));
+    char title[192], rows[64][128];
+    uint32_t count = rl_menu_test_rows(title, sizeof title, rows, 64);
+    CHECK(!strcmp(title, "Controller 2"));
+    bool printer = false, ea = false;
+    for (uint32_t i = 0; i < count; i++) {
+        printer |= !strcmp(rows[i], "Thermal Printer");
+        ea |= !strcmp(rows[i], "EA 4-Way Play");
+    }
+    CHECK(printer && !ea);
+    CHECK(rl_menu_show_page("Controls"));
+    CHECK(menu_choose("Controller 1"));
+    CHECK(menu_choose("EA 4-Way Play"));
+    rl_setting_text("genesis.p1.device", RL_SOURCE_ENV, selected, sizeof selected);
+    CHECK(!strcmp(selected, "ea-tap"));
+    CHECK(rl_menu_show_page("Controls"));
+    rl_menu_view(960, 600, 0);
+    uint32_t w, h;
+    int32_t dirty[4];
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    count = rl_menu_test_rows(title, sizeof title, rows, 64);
+    CHECK(count >= 2 && !strcmp(rows[0], "Controller 1") && !strcmp(rows[1], "Controller 2"));
+    CHECK_EQ(rl_menu_test_focus(), 0);
+    rl_menu_nav(RL_MENU_DOWN);
+    CHECK(rl_menu_test_focus() > 1);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_test_rows(title, sizeof title, rows, 64);
+    CHECK(!strcmp(title, "Controls"));
 }
 
 TEST(md_io_accessories_take_startup_settings_and_feed_host_keys_and_pointer)
