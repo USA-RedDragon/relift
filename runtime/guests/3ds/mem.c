@@ -391,17 +391,19 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
             continue;
         const uint32_t page = guard + CTR_PAGE, target = page + offset;
         const uint32_t last = size - tail, rw = CTR_PERM_R | CTR_PERM_W;
+        const uint32_t backing_offset = shared ? source - shared->mapped : 0;
         ctr_obj *owner = shared ? &shared->o : NULL;
         if (owner)
             ctr_obj_ref(owner);
         *m = (ctr_ipc_mapping){ .source = source, .target = target, .descriptor = descriptor,
-                                .span = span, .head = head, .tail = tail, .shared_owner = owner };
+                                .span = span, .head = head, .tail = tail,
+                                .backing_offset = backing_offset, .shared_owner = owner };
         if (head && map(page, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
             return ipc_map_abort(m, "cannot allocate IPC head page");
         if (tail && map(target + last, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
             return ipc_map_abort(m, "cannot allocate IPC tail page");
         if (middle && rl_vm_map_shm_range(&ctr_p.vm, target + head, middle, &shared->shm,
-                                         source + head - shared->mapped) != 0)
+                                         backing_offset + head) != 0)
             return ipc_map_abort(m, "cannot alias IPC whole pages");
         if (middle && rl_vm_set(&ctr_p.vm, target + head, middle, RL_VM_RW,
                                 ctr_tag(CTR_MS_SHARED, rw), RL_VM_KEEP) != 0)
@@ -422,7 +424,7 @@ bool ctr_ipc_can_copy_back(const ctr_ipc_mapping *m)
         return false;
     if (m->shared_owner && (m->head || m->tail)) {
         const ctr_memblock *current = ipc_shared_source(m->source, size);
-        return current && &current->o == m->shared_owner;
+        return current && &current->o == m->shared_owner && m->source - current->mapped == m->backing_offset;
     }
     return true;
 }

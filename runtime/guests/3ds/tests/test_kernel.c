@@ -2623,6 +2623,37 @@ TEST(guest_ipc_mixed_reply_accepts_a_shared_mapping_after_last_handle_close)
     CHECK(ctr_ipc_unmap(&later));
 }
 
+TEST(guest_ipc_mixed_reply_rejects_a_changed_offset_in_the_same_shared_block)
+{
+    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    uint32_t h;
+    CHECK_EQ(ctr_memblock_create(0, 4u * CTR_PAGE, 3, 3, &h), CTR_OK);
+    ctr_memblock *b = ctr_handle_kind(NULL, h, CTR_K_MEMBLOCK);
+    CHECK(b);
+    const uint32_t base = CTR_SHARED_BASE, moved = base + CTR_PAGE;
+    const uint32_t src = base + 2u * CTR_PAGE - 4u, size = CTR_PAGE + 8u;
+    CHECK_EQ(ctr_memblock_map(b, base, 3), CTR_OK);
+    ctr_write32(src, 0x11223344u);
+    ctr_write32(src - CTR_PAGE, 0x55667788u);
+    ctr_ipc_mapping m = {0};
+    CHECK(ctr_ipc_map(&m, src, (size << 4) | 0xEu));
+    CHECK_EQ(ctr_memblock_unmap(b, base), CTR_OK);
+    CHECK_EQ(ctr_memblock_map(b, base, 3), CTR_OK);
+    CHECK(ctr_ipc_can_copy_back(&m));
+    CHECK_EQ(ctr_memblock_unmap(b, base), CTR_OK);
+    CHECK_EQ(ctr_memblock_map(b, moved, 3), CTR_OK);
+    CHECK(ctr_mem_ok(src, size, true));
+    CHECK_EQ(ctr_read32(src), 0x55667788u);
+    CHECK_EQ(ctr_read32(src + CTR_PAGE), 0x11223344u);
+    ctr_write32(m.target, 0xDEADBEEFu);
+    const bool valid = ctr_ipc_can_copy_back(&m);
+    CHECK(ctr_ipc_unmap(&m));
+    CHECK(!valid);
+    CHECK_EQ(ctr_read32(src), 0x55667788u);
+    CHECK_EQ(ctr_read32(src + CTR_PAGE), 0x11223344u);
+}
+
 TEST(guest_ipc_mixed_reply_accepts_surviving_pages_after_an_unrelated_heap_free)
 {
     if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)

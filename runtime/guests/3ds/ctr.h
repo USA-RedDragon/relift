@@ -146,6 +146,7 @@ typedef struct ctr_guest_port ctr_guest_port;
 
 typedef struct ctr_ipc_mapping {
     uint32_t source, target, descriptor, span, head, tail;
+    uint32_t backing_offset;
     ctr_obj *shared_owner;
     const char *failure;
 } ctr_ipc_mapping;
