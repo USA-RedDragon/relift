@@ -40,6 +40,17 @@ marker = 64
 timeout_frames = 4
 
 [[case]]
+id = "relift:mmm01-menu-first:dmg"
+rom = "mmm01_menu_first.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
 id = "relift:ems-banked:dmg"
 rom = "ems_banked.gb"
 local = true

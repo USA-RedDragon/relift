@@ -172,7 +172,7 @@ def one_rom(args, index, rom, cases):
             hw = case.get("hardware", case["mode"])
             t1 = time.monotonic()
             run_args = [game, "--case", sp, "--model", hw, "--stats"]
-            if case.get("expect_stop"):
+            if case.get("expect_stop") or case.get("no_learn"):
                 run_args.append("--no-learn")
             crc, cso, cse = run(run_args, env)
             print(f"{cid}: {kind} build {built:.0f}s run {time.monotonic() - t1:.0f}s", file=sys.stderr, flush=True)

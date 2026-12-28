@@ -117,6 +117,14 @@ cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	addiu 
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	add addi addu sub subu dadd daddi daddu dsub dsubu
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	and andi or ori xor xori nor slt sltu slti sltiu
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	sllv sra srav srl srlv dsllv dsra dsra32 dsrav dsrl dsrlv
+guests/gb/analyze/src/bankmodel.rs	coverage	gb/modes	map.m161 map.wisdom-tree map.magic-values-for-detection-of-multicarts-in-emul
+guests/gb/analyze/src/bankmodel.rs	coverage	gb/registers	m161:0x0000 wisdomtree:0x0000
+guests/gb/analyze/src/bankmodel.rs	coverage	gb/modes	map.mmm01
+guests/gb/analyze/src/bankmodel.rs	coverage	gb/registers	mmm01:0x0000 mmm01:0x2000 mmm01:0x4000 mmm01:0x6000 mmm01:0xA000
+guests/gb/analyze/src/bankmodel.rs	coverage	gb/modes	map.ems
+guests/gb/analyze/src/bankmodel.rs	coverage	gb/registers	ems:0x1000 ems:0x2000 ems:0x7000
+guests/gb/devices/src/case.rs	coverage	gb/modes	cgb.ir.rp-register cgb.ir.communication-types cgb.ir.communication-protocol
+guests/gb/devices/src/case.rs	coverage	gb/registers	huc1:0x0000 huc1:0xA000 huc3:io0x0E
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	rotr rotrv drotr drotr32 drotrv
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	lb lbu lh lhu lwu sb sh sw sd
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	lwl lwr swl swr ldl ldr sdl sdr

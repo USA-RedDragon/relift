@@ -1294,6 +1294,11 @@ def mmm01_banked():
     return rom
 
 
+def mmm01_menu_first():
+    rom = mmm01_banked()
+    return rom[-0x8000:] + rom[:-0x8000]
+
+
 def ems_banked():
     """The configure latch remaps the lower ROM while the upper ROM keeps its OR mask."""
     rom = bytearray(b"\xff" * 0x40000)
@@ -1372,6 +1377,7 @@ def main():
         "ir_huc3.gb": lambda: infrared_port(0xFE),
         "ems_banked.gb": ems_banked,
         "mmm01_banked.gb": mmm01_banked,
+        "mmm01_menu_first.gb": mmm01_menu_first,
     })
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:

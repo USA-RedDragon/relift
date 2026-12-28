@@ -521,8 +521,6 @@ impl Case {
             if !matches!(kind, Kind::Mooneye { .. }) {
                 return Err("scripted infrared requires a mooneye case".into());
             }
-            // coverage: gb/modes cgb.ir.rp-register cgb.ir.communication-types cgb.ir.communication-protocol
-            // coverage: gb/registers huc1:0x0000 huc1:0xA000 huc3:io0x0E
             let peer =
                 m.gb.attach_scripted_ir(port)
                     .ok_or_else(|| "case infrared port is not available".to_string())?;
