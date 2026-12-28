@@ -80,6 +80,16 @@ fn rv32_scheduler_queries_and_yield_match_linux() {
 }
 
 #[test]
+fn rv64_process_and_credential_queries_match_linux() {
+    check_program(64, "ids", include_str!("riscv_ids.S"), b"riscv ids\n", 13);
+}
+
+#[test]
+fn rv32_process_and_credential_queries_match_linux() {
+    check_program(32, "ids", include_str!("riscv_ids.S"), b"riscv ids\n", 13);
+}
+
+#[test]
 fn rv32_statx_writes_the_fixed_width_layout() {
     check_program(
         32,

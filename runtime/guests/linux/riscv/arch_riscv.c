@@ -149,6 +149,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 214: return lx_dispatch(c, mem, NR_brk, a);
     case 215: return lx_dispatch(c, mem, NR_munmap, a);
     case 216: return lx_dispatch(c, mem, NR_mremap, a);
+    case NR_getresuid:
+    case NR_getresgid:
+    case NR_getppid:
+    case NR_getuid:
+    case NR_geteuid:
+    case NR_getgid:
+    case NR_getegid:
+    case NR_gettid: return lx_dispatch(c, mem, nr, a);
     case 220:
         if (a[0] & ~(UINT64_C(0xff) | L_CLONE_SETTLS))
             return -L_ENOSYS;
