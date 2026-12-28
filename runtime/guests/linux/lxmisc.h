@@ -280,7 +280,7 @@ void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind);
 /** @brief Under lx_big, after mremap moved [old, old + size) to at: its locks, policies and flags move with it. */
 void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size);
 /** @brief Under lx_big, after a shared map put host file host from off at [addr, addr + size): remap_file_pages and MADV_REMOVE use it. */
-void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off);
+int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off);
 /** @brief Under lx_big, after mremap grew a mapping by [addr, addr + size): the new pages take the state of the page at from (its locks only when keep_lock). */
 void lx_vma_extend(uint64_t addr, uint64_t size, uint64_t from, bool keep_lock);
 /** @brief Under lx_big, after pages of [addr, addr + size) became mapped: locks the host pages of its locked ranges. */

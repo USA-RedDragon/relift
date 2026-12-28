@@ -334,8 +334,11 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP);
     } else if (!anon) {
         int64_t rc = lx_fill_from_file(host, at, len, off);
+        if (rc == 0 && !shared)
+            rc = lx_vma_file(at, size, host, off);
         if (rc < 0) {
             rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+            lx_vma_unmapped(at, size);
             return rc;
         }
         if (prot != (L_PROT_READ | L_PROT_WRITE))

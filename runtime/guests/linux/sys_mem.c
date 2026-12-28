@@ -1534,11 +1534,11 @@ int lx_futex_key_at(uint64_t addr, lx_futex_key *key)
     return 0;
 }
 
-void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
+int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
 {
     int64_t d = hio_dup(host, 3);
     if (d < 0)
-        return;
+        return d;
     size_t i = 0;
     while (i < g_nfiles && g_files[i].host >= 0)
         i++;
@@ -1546,7 +1546,7 @@ void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
         vfile *g = realloc(g_files, (g_nfiles + 1) * sizeof *g);
         if (!g) {
             hio_close((int)d);
-            return;
+            return -L_ENOMEM;
         }
         g_files = g;
         g_nfiles++;
@@ -1554,11 +1554,12 @@ void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
     g_files[i].host = (int)d;
     g_files[i].refs = 0;
     vop op = { .lo = addr, .set_file = true, .file = (int)i, .off = off };
-    vapply(addr, addr + size, &op);
+    int64_t rc = vapply(addr, addr + size, &op);
     if (g_files[i].refs == 0 && g_files[i].host >= 0) {
         hio_close(g_files[i].host);
         g_files[i].host = -1;
     }
+    return rc;
 }
 
 uint64_t lx_vma_advice_end(uint64_t addr, uint64_t end, int advice)
@@ -1568,6 +1569,18 @@ uint64_t lx_vma_advice_end(uint64_t addr, uint64_t end, int advice)
         return run_end(addr, end, V_SEALED | V_FILE | V_SHARED | V_LOCKED);
     default: return end;
     }
+}
+
+/** @brief Discards private changes and reloads an eager file mapping from its pinned backing. */
+static int64_t refill_private(const vseg *seg, uint64_t at, uint64_t size, uint32_t perm)
+{
+    if (rl_vm_set(&lx.vm, at, size, RL_VM_NONE, 1, RL_VM_DISCARD) ||
+        rl_vm_set(&lx.vm, at, size, RL_VM_R | RL_VM_W, 1, RL_VM_KEEP))
+        return -L_ENOMEM;
+    int64_t rc = lx_fill_from_file(g_files[seg->file].host, at, size, seg->off + (at - seg->lo));
+    if (rl_vm_set(&lx.vm, at, size, perm, 1, RL_VM_KEEP))
+        return -L_ENOMEM;
+    return rc;
 }
 
 int64_t lx_vma_advise(uint64_t addr, uint64_t size, int advice, uint32_t perm)
@@ -1593,8 +1606,15 @@ int64_t lx_vma_advise(uint64_t addr, uint64_t size, int advice, uint32_t perm)
             uint64_t e = run_end(at, end, V_SHARED | V_GUARD);
             if (e > t.hi && t.file >= 0)
                 e = t.hi;
-            if (!(t.flags & V_SHARED))
-                lx_vma_zero(at, e - at, perm);
+            if (!(t.flags & V_SHARED)) {
+                if ((t.flags & V_FILE) && t.file >= 0) {
+                    int64_t rc = refill_private(&t, at, e - at, perm);
+                    if (rc < 0)
+                        return rc;
+                } else {
+                    lx_vma_zero(at, e - at, perm);
+                }
+            }
             at = e;
         }
         return 0;

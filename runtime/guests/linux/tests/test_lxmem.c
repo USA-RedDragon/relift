@@ -14,6 +14,7 @@
 #include "runner.h"
 #include "sys_fs.h"
 
+#include <stdio.h>
 #include <string.h>
 #ifndef _WIN32
 #include <unistd.h>
@@ -152,6 +153,37 @@ TEST(msync_and_mincore_check_flags_alignment_and_holes)
     CHECK_EQ(at(vec)[1], 1);
     CHECK(at(vec)[2] <= 1);
     CHECK_EQ(at(vec)[3], 9);
+}
+
+TEST(madvise_reloads_private_file_pages_after_the_mapping_fd_closes)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    T_SCOPED_DIR(d);
+    CHECK(t_scoped_dir_make(&d, "relift-madvise-XXXXXX"));
+    char path[sizeof d.path + 16];
+    snprintf(path, sizeof path, "%s/data", d.path);
+    int64_t h = hio_open(HIO_CWD, path, L_O_RDWR | L_O_CREAT | L_O_EXCL, 0600);
+    CHECK(h >= 0);
+    CHECK_EQ(hio_ftruncate((int)h, 3 * P), 0);
+    CHECK_EQ(hio_pwrite((int)h, "s", 1, P), 1);
+    CHECK_EQ(hio_pwrite((int)h, "t", 1, 2 * P), 1);
+    int64_t fd = lx_fd_install((int)h, false);
+    CHECK(fd >= 0);
+    int64_t a = sys(c, NR_mmap, 0, 2 * P, RW, 2, fd, P);
+    CHECK(a > 0);
+    CHECK_EQ(sys(c, NR_close, fd, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(at(a)[0], 's');
+    CHECK_EQ(at(a + P)[0], 't');
+    at(a)[0] = 'A';
+    at(a + P)[0] = 'B';
+    CHECK_EQ(sys(c, NR_mprotect, a + P, P, L_PROT_READ, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_madvise, a + P, P, 4, 0, 0, 0), 0);
+    CHECK_EQ(at(a)[0], 'A');
+    CHECK_EQ(at(a + P)[0], 't');
+    CHECK_EQ(sys(c, NR_madvise, a, P, 4, 0, 0, 0), 0);
+    CHECK_EQ(at(a)[0], 's');
+    CHECK_EQ(sys(c, NR_munmap, a, 2 * P, 0, 0, 0, 0), 0);
 }
 
 TEST(madvise_takes_the_kernels_advice_values_and_refuses_what_a_range_cannot_take)
