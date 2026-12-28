@@ -46,6 +46,7 @@ enum {
     AT_EMPTY = 0x1000,
     AT_RECURSIVE = 0x8000,
     MOUNT_ATTR_SIZE0 = 32,
+    FSOPEN_CLOEXEC = 1,
     FSCONFIG_SET_FLAG = 0,
     FSCONFIG_SET_STRING = 1,
     FSCONFIG_SET_BINARY = 2,
@@ -248,13 +249,43 @@ static int64_t sys_swapoff(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return refused();
 }
 
-/** @brief fsopen(2): the kernel checks CAP_SYS_ADMIN first; relift makes no file system contexts, so it is refused. */
+typedef struct fs_context {
+    uint32_t lock;
+    uint32_t mode;
+    bool ready;
+} fs_context;
+
+static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
+
+static void context_lock(fs_context *ctx)
+{
+    while (__atomic_exchange_n(&ctx->lock, 1, __ATOMIC_ACQUIRE))
+        hio_yield();
+}
+
+static void context_unlock(fs_context *ctx) { __atomic_store_n(&ctx->lock, 0, __ATOMIC_RELEASE); }
+
+/** @brief Creates a guest tmpfs recipe; no host file-system context is opened. */
 static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    (void)a;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    uint32_t flags = (uint32_t)a[1];
+    if (flags & ~(uint32_t)FSOPEN_CLOEXEC)
+        return -L_EINVAL;
+    char name[64];
+    int64_t rc = lx_cstr(a[0], name, sizeof name);
+    if (rc < 0)
+        return rc;
+    if (strcmp(name, "tmpfs"))
+        return -L_ENODEV;
+    fs_context *ctx = hio_shared_alloc(sizeof *ctx);
+    if (!ctx)
+        return -L_ENOMEM;
+    ctx->mode = 01777;
+    return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSOPEN_CLOEXEC) != 0);
 }
 
 /** @brief fspick(2): the kernel checks CAP_SYS_ADMIN first; refused as fsopen. */
@@ -266,15 +297,41 @@ static int64_t sys_fspick(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return refused();
 }
 
-/** @brief The file system context of guest descriptor fd: -EBADF when it is not open; relift makes no contexts, so any open descriptor is not one (-EINVAL). */
-static int64_t context_of(int fd)
+static int64_t context_config(fs_context *ctx, uint32_t cmd, uint64_t key, uint64_t value)
 {
-    if (lx_host_fd(fd) < 0 && !lx_virt_fd(fd) && !lx_vdir_fd(fd))
-        return -L_EBADF;
-    return -L_EINVAL;
+    uint32_t mode = 0;
+    if (cmd == FSCONFIG_SET_STRING) {
+        char name[64], text[64];
+        int64_t rc = lx_cstr(key, name, sizeof name);
+        if (rc < 0 || (rc = lx_cstr(value, text, sizeof text)) < 0)
+            return rc;
+        if (strcmp(name, "mode"))
+            return -L_ENOTSUP;
+        if (!text[0])
+            return -L_EINVAL;
+        for (const char *p = text; *p; p++) {
+            if (*p < '0' || *p > '7')
+                return -L_EINVAL;
+            mode = (mode << 3) | (uint32_t)(*p - '0');
+            if (mode > 07777)
+                return -L_EINVAL;
+        }
+    } else if (cmd != FSCONFIG_CMD_CREATE && cmd != FSCONFIG_CMD_CREATE_EXCL) {
+        return -L_ENOTSUP;
+    }
+    context_lock(ctx);
+    int64_t rc = 0;
+    if (ctx->ready)
+        rc = -L_EBUSY;
+    else if (cmd == FSCONFIG_SET_STRING)
+        ctx->mode = mode;
+    else
+        ctx->ready = true;
+    context_unlock(ctx);
+    return rc;
 }
 
-/** @brief fsconfig(2): the descriptor's sign, the command's key, value and aux, the descriptor, then the command on the host. */
+/** @brief Validates the command and applies the supported tmpfs context options. */
 static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -316,7 +373,9 @@ static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     default:
         return -L_ENOTSUP;
     }
-    return context_of(fd);
+    void *object = NULL;
+    int64_t rc = lx_fd_get_object(fd, LX_FD_FS_CONTEXT, &object);
+    return rc < 0 ? rc : context_config(object, cmd, key, value);
 }
 
 /** @brief fsmount(2): the flags, the privilege, the attributes, then the context. */

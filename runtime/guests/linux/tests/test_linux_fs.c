@@ -1363,6 +1363,36 @@ TEST(move_mount_relocates_an_attached_guest_mount)
     CHECK_EQ(gopen(c, "dest/probe", L_O_RDONLY), -L_ENOENT);
 }
 
+TEST(tmpfs_context_is_shared_by_its_duplicated_descriptors)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    const uint64_t fs = str(M, "tmpfs"), key = str(M + 0x40, "mode"), value = str(M + 0x80, "0700");
+    CHECK_EQ(S2(c, NR_fsopen, fs, 2), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_fsopen, 8, 0), -L_EFAULT);
+    int64_t ctx = S2(c, NR_fsopen, fs, 1);
+    CHECK(ctx >= 0);
+    CHECK_EQ(S2(c, NR_fcntl, ctx, L_F_GETFD), L_FD_CLOEXEC);
+    int64_t alias = S1(c, NR_dup, ctx);
+    CHECK(alias >= 0 && alias != ctx);
+    CHECK_EQ(S2(c, NR_fcntl, alias, L_F_GETFD), 0);
+    CHECK_EQ(S1(c, NR_close, ctx), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 1, key, value, 0), -L_EBADF);
+    CHECK_EQ(sys(c, NR_fsconfig, alias, 1, key, value, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, alias, 6, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, alias, 1, key, value, 0), -L_EBUSY);
+    int64_t copy = S4(c, NR_fcntl, alias, L_F_DUPFD_CLOEXEC, 10, 0);
+    CHECK(copy >= 10);
+    CHECK_EQ(S2(c, NR_fcntl, copy, L_F_GETFD), L_FD_CLOEXEC);
+    CHECK_EQ(S4(c, NR_dup3, copy, copy + 1, 0, 0), copy + 1);
+    CHECK_EQ(S1(c, NR_close, alias), 0);
+    CHECK_EQ(S4(c, NR_close_range, copy, copy + 1, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, copy + 1, 1, key, value, 0), -L_EBADF);
+}
+
 TEST(mount_family_answers_an_unprivileged_caller_as_the_kernel_does)
 {
     T_SCOPED_DIR(d);
@@ -1535,7 +1565,10 @@ static int privileged_child(t_scoped_dir *d)
     bad += failed(S2(c, NR_pivot_root, DIR, DIR) != 0, "S2(c, NR_pivot_root, DIR, DIR) != 0", __LINE__);
     bad += failed(S2(c, NR_swapon, F, 0) != -L_EPERM, "S2(c, NR_swapon, F, 0) != -L_EPERM", __LINE__);
     bad += failed(S1(c, NR_swapoff, F) != -L_EPERM, "S1(c, NR_swapoff, F) != -L_EPERM", __LINE__);
-    bad += failed(S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM, "S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM", __LINE__);
+    int64_t context = S2(c, NR_fsopen, TMPFS, 0);
+    bad += failed(context < 0, "guest tmpfs context did not open", __LINE__);
+    if (context >= 0)
+        S1(c, NR_close, context);
     bad += failed(sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM, "sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM", __LINE__);
     bad += failed(sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM, "sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM", __LINE__);
     bad += failed(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 4) != -L_EPERM, "move_mount with F_EMPTY_PATH is not supported", __LINE__);

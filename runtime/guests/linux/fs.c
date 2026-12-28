@@ -93,12 +93,43 @@ static size_t guest_name(char *path, size_t len);
 static int64_t sys_close(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 static int64_t iov_get(uint64_t addr, uint64_t cnt, uint64_t (*v)[2], uint64_t *total, uint32_t need);
 
+static bool fd_open(const lx_fd *file)
+{
+    return file->host >= 0 || file->virt || file->vdir || file->object;
+}
+
+static void put_object(lx_fd_object *object)
+{
+    if (object && !--object->refs) {
+        object->destroy(object->data);
+        free(object);
+    }
+}
+
+static int64_t duplicate_object(const lx_fd *file, int min, bool cloexec)
+{
+    int64_t fd = alloc_fd(-1, min, cloexec);
+    if (fd >= 0) {
+        lx.fds[fd].object = file->object;
+        file->object->refs++;
+    }
+    return fd;
+}
+
 int64_t lx_dup_cloexec(int fd)
 {
     const lx_fd *file = lx_io_fd(fd);
-    if (!file || file->host < 0)
+    if (!file)
         return -L_EBADF;
+    if (file->object) {
+        lx_mutex_lock(&lx_big);
+        int64_t duplicate = duplicate_object(file, 0, true);
+        lx_mutex_unlock(&lx_big);
+        return duplicate;
+    }
     int h = file->host;
+    if (h < 0)
+        return -L_EBADF;
     int64_t n = hio_dup(h, 0);
     if (n < 0)
         return n;
@@ -123,6 +154,35 @@ int64_t lx_fd_install(int host, bool cloexec)
     int64_t r = alloc_fd(host, 0, cloexec);
     lx_mutex_unlock(&lx_big);
     return r;
+}
+
+int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec)
+{
+    lx_fd_object *object = malloc(sizeof *object);
+    if (!object) {
+        destroy(data);
+        return -L_ENOMEM;
+    }
+    *object = (lx_fd_object){ .data = data, .destroy = destroy, .type = type, .refs = 1 };
+    lx_mutex_lock(&lx_big);
+    int64_t fd = alloc_fd(-1, 0, cloexec);
+    if (fd >= 0)
+        lx.fds[fd].object = object;
+    lx_mutex_unlock(&lx_big);
+    if (fd < 0)
+        put_object(object);
+    return fd;
+}
+
+int64_t lx_fd_get_object(int fd, unsigned type, void **data)
+{
+    const lx_fd *file = lx_io_fd(fd);
+    if (!file || !fd_open(file))
+        return -L_EBADF;
+    if (!file->object || file->object->type != type)
+        return -L_EINVAL;
+    *data = file->object->data;
+    return 0;
 }
 
 void lx_fd_close(int fd)
@@ -187,6 +247,7 @@ static int64_t dispose(lx_fd *file)
     if (file->dir)
         hio_dir_close(file->dir);
     free(file->vdir);
+    put_object(file->object);
     if (file->records == LX_RECORDS_SIGNALFD && file->host >= 0)
         lx_signalfd_drop(file->host);
     if (file->records == LX_RECORDS_PIDFD && file->host >= 0)
@@ -263,7 +324,7 @@ static lx_fd *pin_locked(int fd)
         }
     }
     lx_open *o = slot->inflight;
-    if (!o && (slot->host >= 0 || slot->virt || slot->vdir)) {
+    if (!o && fd_open(slot)) {
         o = malloc(sizeof *o);
         if (o) {
             *o = (lx_open){ .file = *slot, .fd = fd, .prev = &active, .next = active };
@@ -349,7 +410,7 @@ int lx_host_fd(int fd)
 static int64_t alloc_fd(int host, int min, bool cloexec)
 {
     for (int i = min < 0 ? 0 : min; i < LX_MAX_FDS; i++)
-        if (lx.fds[i].host < 0 && !lx.fds[i].virt && !lx.fds[i].vdir) {
+        if (!fd_open(&lx.fds[i])) {
             lx.fds[i] = (lx_fd){ .host = host, .cloexec = cloexec };
             return i;
         }
@@ -1257,7 +1318,7 @@ static int64_t sys_close_range(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if ((flags & ~6u) || first > last)
         return -L_EINVAL;
     for (uint32_t fd = first; fd < LX_MAX_FDS && fd <= last; fd++) {
-        if (lx.fds[fd].host < 0 && !lx.fds[fd].virt && !lx.fds[fd].vdir)
+        if (!fd_open(&lx.fds[fd]))
             continue;
         if (flags & 4)
             lx.fds[fd].cloexec = true;
@@ -1275,7 +1336,7 @@ static int64_t sys_close(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (fd < 0 || fd >= LX_MAX_FDS)
         return -L_EBADF;
     lx_fd *slot = &lx.fds[fd];
-    if (slot->host < 0 && !slot->virt && !slot->vdir)
+    if (!fd_open(slot))
         return -L_EBADF;
     return drop_fd(fd);
 }
@@ -1829,14 +1890,20 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     int fd = (int)a[0];
-    int h = lx_host_fd(fd);
-    if (h < 0)
+    lx_fd *file = lx_io_fd(fd);
+    if (!file || (file->host < 0 && !file->object))
         return -L_EBADF;
-    switch ((uint32_t)a[1]) {
+    uint32_t cmd = (uint32_t)a[1];
+    int h = file->host;
+    if (h < 0 && cmd != L_F_DUPFD && cmd != L_F_DUPFD_CLOEXEC && cmd != L_F_GETFD && cmd != L_F_SETFD)
+        return -L_EBADF;
+    switch (cmd) {
     case L_F_DUPFD:
     case L_F_DUPFD_CLOEXEC: {
         if ((int64_t)a[2] < 0 || a[2] >= LX_MAX_FDS)
             return -L_EINVAL;
+        if (file->object)
+            return duplicate_object(file, (int)a[2], cmd == L_F_DUPFD_CLOEXEC);
         int64_t n = hio_dup(h, 0);
         if (n < 0)
             return n;
@@ -1891,7 +1958,10 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    int h = lx_host_fd((int)a[0]);
+    const lx_fd *file = lx_io_fd((int)a[0]);
+    if (file && file->object)
+        return duplicate_object(file, 0, false);
+    int h = file ? file->host : -1;
     if (h < 0)
         return -L_EBADF;
     int64_t n = hio_dup(h, 0);
@@ -1915,20 +1985,29 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     int from = (int)a[0], to = (int)a[1];
-    int h = lx_host_fd(from);
-    if (h < 0)
+    const lx_fd *file = lx_io_fd(from);
+    if (!file || (file->host < 0 && !file->object))
         return -L_EBADF;
     if (from == to || (a[2] & ~(uint64_t)L_O_CLOEXEC))
         return -L_EINVAL;
     if (to < 0 || to >= LX_MAX_FDS)
         return -L_EBADF;
+    bool cloexec = (a[2] & L_O_CLOEXEC) != 0;
+    if (file->object) {
+        file->object->refs++;
+        if (fd_open(&lx.fds[to]))
+            drop_fd(to);
+        lx.fds[to] = (lx_fd){ .host = -1, .cloexec = cloexec, .object = file->object };
+        return to;
+    }
+    int h = file->host;
     int64_t n = hio_dup(h, 0);
     if (n < 0)
         return n;
-    if (lx.fds[to].host >= 0 || lx.fds[to].virt || lx.fds[to].vdir)
+    if (fd_open(&lx.fds[to]))
         drop_fd(to);
     uint8_t records = lx.fds[from].records;
-    lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = (a[2] & L_O_CLOEXEC) != 0, .records = records, .mount_id = lx.fds[from].mount_id };
+    lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records, .mount_id = lx.fds[from].mount_id };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (records == LX_RECORDS_SIGNALFD)

@@ -23,12 +23,23 @@
 #define LX_MAX_FDS 1024
 
 /** @brief What an open descriptor is. */
+typedef struct lx_fd_object {
+    void *data;
+    void (*destroy)(void *data);
+    unsigned type;
+    unsigned refs;
+} lx_fd_object;
+
+enum { LX_FD_FS_CONTEXT = 1, LX_FD_DETACHED_MOUNT };
+
 typedef struct lx_fd {
     struct lx_open *inflight;
     /** @brief The host descriptor, -1 when the slot is free or the file is virtual. */
     int host;
     /** @brief Guest mount traversed when opening this descriptor, or zero when not mounted. */
     uint64_t mount_id;
+    /** @brief An open description for a guest-only kernel object, retained across dup. */
+    lx_fd_object *object;
     /** @brief The file of the program this descriptor reads, NULL for a host file. */
     const rl_linux_module *virt;
     /** @brief The read position in a virtual file. */
@@ -378,6 +389,10 @@ lx_sys_fn *lx_net_call(uint32_t nr);
 int64_t lx_sock_write(int fd, int h, const uint8_t *buf, uint64_t n);
 /** @brief Puts host descriptor host in the lowest free guest slot (takes lx_big); the guest descriptor, or -EMFILE (closing host). */
 int64_t lx_fd_install(int host, bool cloexec);
+/** @brief Installs an owned guest object; destroy is called on failure or last close. */
+int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec);
+/** @brief Gets a typed object pinned by the current syscall's I/O scope. */
+int64_t lx_fd_get_object(int fd, unsigned type, void **data);
 /** @brief Whether an open or in-flight file refers to the mount; requires lx_big. */
 bool lx_fs_mount_busy(uint64_t id, bool writers_only);
 /** @brief Closes guest descriptor fd (takes lx_big). */
