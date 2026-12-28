@@ -4670,3 +4670,23 @@ protocol = "sram"
 refs = ["gbc-hw-tests/dma/hdma_valid_sources/real_gba.sav"]
 cart = "lazy_sram_cs"
 timeout_frames = 30
+
+[[case]]
+id = "hw-sgb-color-black-backdrop-sgb"
+rom = "sgb-color-black-backdrop.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-color-black-backdrop.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-color-black-backdrop-sgb2"
+rom = "sgb-color-black-backdrop.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-color-black-backdrop.png"]
+timeout_frames = 16

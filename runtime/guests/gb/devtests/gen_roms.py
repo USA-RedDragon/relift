@@ -732,14 +732,15 @@ def sgb_retail_png(case):
     return raster_png(b"".join(color * 2 for color in colors) * 20 * 144, channels=3)
 
 
-SGB_COLOR_CASES = ("identity", "high-bit", "remapped")
+SGB_COLOR_CASES = ("identity", "high-bit", "remapped", "black-backdrop")
 SGB_COLOR_WORDS = (0x7C41, 0x081F, 0x03E2, 0x7C20, 0x7FE0, 0x007F, 0x7C03)
 
 
 def sgb_color_rom(case):
     """Apply two screen palettes to scrolled background and crossing sprites."""
     flags = 0x8000 if case == "high-bit" else 0
-    pal = struct.pack("<B7H x", 1, *(word | flags for word in SGB_COLOR_WORDS))
+    words = (0,) + SGB_COLOR_WORDS[1:] if case == "black-backdrop" else SGB_COLOR_WORDS
+    pal = struct.pack("<B7H x", 1, *(word | flags for word in words))
     div = bytes([0x31, 0x11, 8]) + bytes(13)
     main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
     main += fill_pairs(0x8000, 8, 0x55, 0x33)
@@ -747,7 +748,7 @@ def sgb_color_rom(case):
         main += fill_pairs(addr, 128, 0, 0)
     main += fill_pairs(0xFE00, 80, 0, 0) + copy(0x2100, 0xFE00, 8)
     main += write(0xFF42, 0) + write(0xFF43, 3)
-    shade_maps = (0x1B, 0x78, 0x9C) if case == "remapped" else (0xE4,) * 3
+    shade_maps = {"remapped": (0x1B, 0x78, 0x9C), "black-backdrop": (0x1B, 0x1B, 0x1B)}.get(case, (0xE4,) * 3)
     for addr, value in enumerate(shade_maps, 0xFF47):
         main += write(addr, value)
     main += bytes([0x21, 0, 0x20, 0xCD, 0, 0x30, 0x21, 0x10, 0x20, 0xCD, 0, 0x30])
@@ -758,9 +759,11 @@ def sgb_color_rom(case):
 
 def sgb_color_png(case):
     """Use independent RGB bytes, sprite positions, and display shade maps."""
-    pal0 = ((8, 16, 255), (255, 0, 16), (16, 255, 0), (0, 8, 255))
+    backdrop = (0, 0, 0) if case == "black-backdrop" else (8, 16, 255)
+    pal0 = (backdrop, (255, 0, 16), (16, 255, 0), (0, 8, 255))
     pal1 = (pal0[0], (0, 255, 255), (255, 24, 0), (24, 0, 255))
-    bg, obj0, obj1 = ((3, 2, 1, 0), (0, 2, 3, 1), (0, 3, 1, 2)) if case == "remapped" else ((0, 1, 2, 3),) * 3
+    bg, obj0, obj1 = {"remapped": ((3, 2, 1, 0), (0, 2, 3, 1), (0, 3, 1, 2)),
+                      "black-backdrop": ((3, 2, 1, 0),) * 3}.get(case, ((0, 1, 2, 3),) * 3)
 
     def pixel(x, y):
         palette = pal0 if x < 64 else pal1

@@ -943,3 +943,5 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	serial.
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFFFF
 runtime/guests/gb/devtests/ci_rustyboi_cases.toml	coverage-test	gb/registers	0xFF0F 0xFFFF
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF76 0xFF77
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-color-palettes.using-game-boy-bgp-obp-registers
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-color-palettes.using-game-boy-bgp-obp-registers
