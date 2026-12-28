@@ -93,8 +93,11 @@ static uint16_t apbp(rl_nds *m, unsigned a, bool write, uint16_t value, uint64_t
     case 0xD2:
         return p->outgoing;
     default:
-        nds_stop(m, "DSi DSP: unsupported MMIO transfer outside APBP");
-        return 0;
+        if (!rl_teak_mmio(&p->cpu, (uint16_t)a, write, &value))
+            nds_stop(m, "DSi DSP: unsupported MMIO transfer outside APBP");
+        else if (p->cpu.stop)
+            nds_stop(m, p->cpu.stop);
+        return value;
     }
 }
 
@@ -104,7 +107,7 @@ static uint16_t apbp(rl_nds *m, unsigned a, bool write, uint16_t value, uint64_t
 static uint16_t word(rl_nds *m, unsigned space, unsigned a, bool write, uint16_t value, uint64_t now)
 {
     if (space == 1)
-        return apbp(m, a & 0x3FF, write, value, now);
+        return apbp(m, a & 0x7FF, write, value, now);
     if (space != 0 && space != 5) {
         nds_stop(m, "DSi DSP: unsupported transfer space");
         return 0;

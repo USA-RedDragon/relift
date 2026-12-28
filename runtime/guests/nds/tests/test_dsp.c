@@ -91,3 +91,24 @@ TEST(dsi_dsp_host_data_fifo_uses_mapped_words_and_signals_arm9)
         CHECK_EQ(r9(t, P, 2), 0xAB00 + n);
     CHECK_EQ(r9(t, P + 12, 2) & 0x60, 0);
 }
+
+TEST(dsi_dsp_extended_hpi_reads_and_writes_both_timer_register_banks)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 8, 2, 0x1001);
+    w9(t, P + 4, 2, 0x8024);
+    w9(t, P, 2, 0x2602);
+    w9(t, P + 4, 2, 0x8034);
+    w9(t, P, 2, 0x3517);
+    ndst_both(t, 1024);
+    w9(t, P + 4, 2, 0x8024);
+    w9(t, P + 8, 2, 0x1011);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, P, 2), 0x2602);
+    w9(t, P + 4, 2, 0x8034);
+    w9(t, P + 8, 2, 0x1011);
+    ndst_both(t, 3072);
+    CHECK_EQ(r9(t, P, 2), 0x3517);
+    CHECK(!rl_nds_stop_reason(t->m));
+}

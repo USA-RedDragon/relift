@@ -10,6 +10,7 @@
 #include "nds.h"
 #include "nds_dev.h"
 #include "slot1.h"
+#include <relift/teak/dispatch.h>
 
 /** @brief A tick that never comes. */
 #define NDS_NEVER UINT64_MAX
@@ -614,6 +615,7 @@ typedef struct nds_dsidev {
     nds_sdio sdio;
     nds_camera camera;
     struct nds_dsp {
+        rl_teak_cpu cpu;
         rl_event event;
         uint16_t cfg, addr, outgoing, incoming, mask, dsp_mask, cmd[3], reply[3], flags;
         uint16_t tx[16], rx[16], tx_addr[16], tx_space[16];

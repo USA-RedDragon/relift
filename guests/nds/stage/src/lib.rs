@@ -96,12 +96,14 @@ pub const NDS_LAYERS: Layers = Layers {
     lifted_inc: &[
         "core/include",
         "cpus/arm32/include",
+        "cpus/teak/include",
         "guests/nds/run/include",
     ],
     rt_inc: &[
         "core/include",
         "core",
         "cpus/arm32/include",
+        "cpus/teak/include",
         "cpus/arm32",
         "guests/nds",
         "guests/nds/run",

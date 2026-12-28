@@ -240,7 +240,7 @@ PS3_INC := $(PPC_INC) -Iguests/ps3 -Igpuapi/vk/gen $(if $(NV40_LIB),-DRL_PS3_NV4
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 XBOX360_INC := $(PPC_INC) -Iguests/xbox360
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
-NDS_INC := $(ARM32_INC) -Iguests/nds -Iguests/nds/mbedtls_cfg -Ithird_party/mbedtls/include
+NDS_INC := $(ARM32_INC) -Icpus/teak/include -Iguests/nds -Iguests/nds/mbedtls_cfg -Ithird_party/mbedtls/include
 CTR_INC := $(ARM32_INC) -Icpus/teak/include -Iguests/3ds -Iguests/3ds/include -I../gpus/picac/include
 VITA_INC := $(ARM32_INC) -Iguests/vita -Iguests/vita/include
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
@@ -389,7 +389,7 @@ CTR_SRCS := $(wildcard guests/3ds/*.c)
 VITA_SRCS := $(wildcard guests/vita/*.c)
 CTR_HDRS := $(ARM32_HDRS) $(wildcard cpus/teak/include/relift/teak/*.h guests/3ds/*.h guests/3ds/include/relift/3ds/*.h ../gpus/picac/include/*.h)
 VITA_HDRS := $(ARM32_HDRS) $(wildcard guests/vita/*.h guests/vita/include/relift/vita/*.h)
-NDS_HDRS := $(ARM32_HDRS) $(wildcard guests/nds/*.h)
+NDS_HDRS := $(ARM32_HDRS) $(wildcard cpus/teak/include/relift/teak/*.h guests/nds/*.h)
 GBX_INC := $(SM83_INC) -Iguests/gb -Iguests/gb/exact -Iguests/gb/exact/include
 GBX_SRCS := $(wildcard guests/gb/exact/*.c)
 GBX_HDRS := $(SM83_HDRS) $(wildcard guests/gb/*.h guests/gb/exact/*.h guests/gb/exact/include/relift/gb/*.h)
