@@ -702,6 +702,55 @@ fn rsp_dpc_clock_distinguishes_independent_sll_from_a_load_consumer() {
 }
 
 #[test]
+fn rsp_dpc_clock_distinguishes_published_dependency_rules() {
+    let clock = |dst| i(0x10, 0, dst, 12 << 11);
+    let v = |op: u32, vd: u32, vs: u32, vt: u32, e: u32| {
+        (0x25 << 25) | (e << 21) | (vt << 16) | (vs << 11) | (vd << 6) | op
+    };
+    let mtc2 = (0x12 << 26) | (4 << 21) | (T4 << 16) | (4 << 11) | (2 << 7);
+    let tail = v(0x28, 20, 30, 31, 0);
+    let probes: &[&[u32]] = &[
+        &[lw(T1, 0, 0), NOP, NOP, sw(T4, 48, 0)],
+        &[lw(T1, 0, 0), NOP, sw(T4, 48, 0), NOP],
+        &[mtc2, v(0x30, 1, 12, 2, 7), tail],
+        &[mtc2, v(0x30, 1, 4, 2, 7), tail],
+        &[v(0x28, 4, 30, 31, 0), v(0x28, 6, 5, 31, 0), tail],
+        &[v(0x28, 4, 30, 31, 0), v(0x28, 6, 4, 31, 0), tail],
+    ];
+    let mut code = vec![ori(T4, 0, 0x5961)];
+    for (probe, body) in probes.iter().enumerate() {
+        code.push(clock(S0));
+        code.extend([NOP; 4]);
+        code.extend(*body);
+        code.extend([NOP; 4]);
+        code.push(clock(S1));
+        code.extend([
+            (S1 << 21) | (S0 << 16) | (S2 << 11) | 0x23,
+            sw(S2, u16::try_from(4 + probe * 4).unwrap(), 0),
+        ]);
+    }
+    code.extend([0xD, NOP]);
+    let Some((root, err)) = build_and_run("e2e-n64-rsp-dependencies", &rsp_rom_with(&code)) else {
+        return;
+    };
+    let stats = err
+        .lines()
+        .find(|line| line.starts_with("relift-n64: rsp "))
+        .unwrap_or_else(|| panic!("missing RSP stats: {err}"));
+    assert!(
+        stats.contains("breaks 1,") && stats.contains("misses 0,"),
+        "{stats}"
+    );
+    let ram = std::fs::read(root.join("dump.dmem")).expect("the DMEM dump");
+    let word = |at: usize| u32::from_be_bytes(ram[at..at + 4].try_into().unwrap());
+    assert_eq!(word(48), 0x5961, "the timed stores ran");
+    let delta = |a, b| word(a).wrapping_sub(word(b)) & 0xFF_FFFF;
+    assert_eq!(delta(8, 4), 1, "load/store at a two-cycle separation");
+    assert_eq!(delta(16, 12), 1, "VRCP e4 falsely conflicts; e12 does not");
+    assert_eq!(delta(24, 20), 3, "vector results take four cycles");
+}
+
+#[test]
 fn rsp_single_step_splits_the_branch_from_its_delay_slot() {
     let mut rom = rsp_rom();
     let ucode = [
