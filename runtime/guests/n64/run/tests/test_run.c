@@ -290,6 +290,7 @@ TEST(n64_internal_four_mib_boot_leaves_expansion_unmapped)
 
 static uint64_t reset_pressed_at, reset_release_at, reset_boot_at;
 static unsigned reset_entries, reset_irqs;
+static uint32_t reset_reentered_word;
 
 static void reset_input(void *user, rl_input_snapshot *input)
 {
@@ -317,6 +318,7 @@ static uint64_t reset_guest_test(rl_ctx *c, uint8_t *mem)
 {
     if (++reset_entries == 2) {
         reset_boot_at = rl_sched_cycles(run.k);
+        reset_reentered_word = cpu_rdram_word(&run, K1(0x300000));
         return RL_OK;
     }
     c->cp0_status = 0x34005001u;
@@ -345,6 +347,9 @@ TEST(n64_reset_button_interrupts_then_reboots_after_release)
         reset_pressed_at = reset_boot_at = reset_entries = reset_irqs = 0;
         reset_release_at = releases[i];
         CHECK_EQ(boot(fns, 2), 0);
+        uint32_t retained = 0x93A6C01Du ^ i;
+        reset_reentered_word = 0;
+        rl_n64_write(mach, 0x300000u, 4, retained);
         rl_input_set_source(reset_input, &run);
         CHECK_EQ(rl_n64_run_start(&run), RL_OK);
         rl_input_set_source(NULL, NULL);
@@ -358,6 +363,7 @@ TEST(n64_reset_button_interrupts_then_reboots_after_release)
         CHECK(reset_boot_at < earliest + RL_N64_HZ / 60u);
         CHECK_EQ(run.c->r[21], 1u);
         CHECK_EQ(rl_n64_read(mach, 0x30Cu, 4), 1u);
+        CHECK_EQ(reset_reentered_word, retained);
     }
     rl_ports_reset();
     rl_settings_reset();
