@@ -1362,9 +1362,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         for (unsigned y = 0; y < 16; y++) {
             for (unsigned x = 0; x < 64; x++) {
                 uint32_t off = y * 256 + x * 4;
-                bool slice = rl_ld32(mem, DATA + 0x58) != 0;
-                uint32_t value = rl_ld32(mem, DATA + (slice ? 0x5000 : 0x1000) + off);
-                if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + 0x6000 + off)))
+                unsigned slice = rl_ld32(mem, DATA + 0x58);
+                uint32_t value = rl_ld32(mem, DATA + (slice ? 0x4000 + slice * 0x1000 : 0x1000) + off);
+                if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
                 if (kind == 35) {
@@ -4540,6 +4540,40 @@ static void submit_graphics(enum graphics_feature feature)
         route[21] = 0x98;
         memcpy(tail, route, sizeof route);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing viewport scissor"));
+        route[21] = 0x96;
+        memcpy(tail, route, sizeof route);
+        tail += sizeof route;
+        extra_vs[pos] = 0x7E100201;
+        extra_vs[pos + 3] = 0xF80008D4;
+        extra_vs[pos + 4] = 0x08080808;
+        pair[0].code = extra_vs;
+        pair[0].code_bytes = sizeof extra_vs;
+        pair[0].user_sgprs = 2;
+        pair[0].requirements = variants[1].requirements | RL_ORBIS_VS_PARAM1 | 0x800D0000u;
+        memcpy(g_data + (SHADER - DATA), extra_vs, sizeof extra_vs);
+        uint32_t dynamic[] = { 0xC0026900, 0x94, 0x80000000, 0x00100010, 0xC0037600, 0x4B, 4, 0xFFFFFFFF, 0x10001 };
+        size += sizeof dynamic / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &size, 4);
+        memcpy(tail + sizeof dynamic, commands + count - 11, 44);
+        memcpy(tail, dynamic, sizeof dynamic);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "uniform route: %s", out);
+        CHECK_EQ(rc, 33);
+        dynamic[8] = 2;
+        g_data[0x58] = 2;
+        g_data[0x64] = 0;
+        memcpy(tail, dynamic, sizeof dynamic);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        dynamic[8] = 3;
+        memcpy(tail, dynamic, sizeof dynamic);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "layer outside CB_COLOR0_VIEW"));
+        dynamic[8] = 0x20001;
+        memcpy(tail, dynamic, sizeof dynamic);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing viewport transform"));
+        dynamic[8] = 0x100000;
+        memcpy(tail, dynamic, sizeof dynamic);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported POS1.z route bits"));
         return;
     }
 #include "unorm_spv.inc"

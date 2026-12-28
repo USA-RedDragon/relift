@@ -61,6 +61,11 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
         issue(pair, "unsupported VS constant position requirements");
         return;
     }
+    if (flags & RL_ORBIS_VS_USER_ROUTE) {
+        if (kind < 3 || (flags & 0x7F000000u))
+            issue(pair, "invalid VS route user SGPR");
+        flags &= ~(RL_ORBIS_VS_USER_ROUTE | RL_ORBIS_VS_LAYER);
+    }
     if (((flags & RL_ORBIS_VS_LAYER) && kind != 3 && kind != 5) ||
         ((flags & RL_ORBIS_VS_VIEWPORT) && kind != 4 && kind != 5))
         issue(pair, "VS route incompatible with POS1 controls");

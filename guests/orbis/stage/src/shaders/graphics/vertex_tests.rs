@@ -112,6 +112,23 @@ fn point_size_export_is_dead_only_for_triangle_rasterization() {
 }
 
 #[test]
+fn uniform_route_preserves_user_data() {
+    let mut words = vec![
+        0x7e080280, 0x7e100201, 0xf80000cf, END[1], 0xf80008d4, 0x08080808,
+    ];
+    words.extend_from_slice(&END[2..]);
+    let catalog = |w: &[u32], users| catalog_positions(w, users, 2, 0x44, 0x012c0000);
+    let c = catalog(&words, 2);
+    assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+    for k in c.entries.keys() {
+        assert_eq!(k.requirements >> 16, 0x800d);
+    }
+    assert!(catalog(&words, 1).entries.is_empty());
+    words[0] = 0xbe810380;
+    assert!(catalog(&words, 2).entries.is_empty());
+}
+
+#[test]
 fn static_route_selects_layer_and_viewport() {
     for (control, kind, value) in [
         (0x01240000, 3, 1),

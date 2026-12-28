@@ -74,7 +74,7 @@ fn image_binding(p: &[Inst], users: u32) -> Result<bool, String> {
 /// Mesa ac_nir_prerast_utils.c: without a misc vector the first distance
 /// is POS1.x. GFX10 packs layer and viewport together in POS1.z. Elide
 /// only a private, adjacent constant producer on an unbranched path.
-fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, String> {
+fn uniform_position(program: &mut Vec<Inst>, control: u32, users: u32) -> Result<u32, String> {
     let (kind, mask, mut source, reason) = match control {
         0x00400101 => (1, 1, 242, "VS clip distance requires +1.0"),
         0x00400100 => (2, 1, 242, "VS cull distance requires +1.0"),
@@ -98,6 +98,21 @@ fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, Strin
         let producer = program[pos - 1];
         source = producer.raw[0] & 511;
         let value = match source {
+            s if s < users => {
+                use relift_gpu_amdgpu::table::Kind;
+                if !program[..pos - 1].iter().all(|i| {
+                    i.name().starts_with("V_")
+                        && !i.name().starts_with("V_CMPX_")
+                        && i.op()
+                            .operands
+                            .iter()
+                            .all(|op| !op.output || matches!(op.kind, Kind::Vgpr | Kind::Vcc))
+                }) {
+                    return Err("VS route requires untouched user SGPR and EXEC".into());
+                }
+                route = (1 << 31) | (s << 19);
+                0
+            }
             128..=192 => source - 128,
             255 if producer.words() == 2 => producer.raw[1],
             _ => return Err(reason.into()),
@@ -110,7 +125,7 @@ fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, Strin
         if value & !allowed != 0 {
             return Err(reason.into());
         }
-        route = ((value & 255) << 19) | ((value >> 16) << 27);
+        route |= ((value & 255) << 19) | ((value >> 16) << 27);
     }
     if pos == 0
         || program[pos].raw[0] != 0xf80000cf
@@ -251,7 +266,7 @@ impl Catalog {
         let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
         let mut distance = None;
         let position = match extra {
-            Some(control) => match constant_position(&mut program, control) {
+            Some(control) => match uniform_position(&mut program, control, users) {
                 Ok(flag) => flag,
                 Err(_) if matches!(control, 0x00400100 | 0x00400101) => {
                     let pos = program

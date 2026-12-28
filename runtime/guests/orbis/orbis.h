@@ -311,6 +311,8 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_VS_CONSTANT_POS 0x70000u
 #define RL_ORBIS_VS_LAYER 0x07F80000u
 #define RL_ORBIS_VS_VIEWPORT 0x78000000u
+/** @brief POS1.z comes from the draw user SGPR indexed in bits 19..23. */
+#define RL_ORBIS_VS_USER_ROUTE 0x80000000u
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */

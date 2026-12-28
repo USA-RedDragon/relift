@@ -1521,8 +1521,20 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     rl_orbis_pm4_draw routed;
     if (!error && !ngg && pair->vertex && (pair->vertex->requirements & RL_ORBIS_VS_CONSTANT_POS)) {
         uint32_t flags = pair->vertex->requirements;
+        unsigned layer = (flags & RL_ORBIS_VS_LAYER) >> 19, vp = (flags & RL_ORBIS_VS_VIEWPORT) >> 27;
+        if (flags & RL_ORBIS_VS_USER_ROUTE) {
+            unsigned reg = 0x2C4C + layer;
+            if (layer >= pair->vertex->user_sgprs || !p->written[RL_PM4_SH][reg - p->profile->ranges[RL_PM4_SH].first])
+                return rl_orbis_pm4_fail(p, k, "missing VS route user SGPR %u", layer);
+            uint32_t route = rl_orbis_pm4_reg(p, reg), ctrl = rl_orbis_pm4_reg(p, 0xA207);
+            uint32_t allowed = ((ctrl & (1u << 18)) ? 0x7FF : 0) | ((ctrl & (1u << 19)) ? 0xF0000 : 0);
+            if (route & ~allowed)
+                return rl_orbis_pm4_fail(p, k, "unsupported POS1.z route bits %#x", route & ~allowed);
+            layer = route & 0x7FF;
+            vp = route >> 16;
+        }
         routed = *d;
-        if (!rl_orbis_gfx10_route(p, k, &routed, (flags & RL_ORBIS_VS_LAYER) >> 19, (flags & RL_ORBIS_VS_VIEWPORT) >> 27))
+        if (!rl_orbis_gfx10_route(p, k, &routed, layer, vp))
             return false;
         d = &routed;
     }
