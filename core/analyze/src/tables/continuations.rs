@@ -109,6 +109,17 @@ fn decode(l: &mut Lifter<'_>, range: &Range<u64>) -> Option<BTreeMap<u64, Arc<Bl
     }
     (pc == range.end).then_some(blocks)
 }
+fn conflicts(o: &Outline, range: &Range<u64>, blocks: &BTreeMap<u64, Arc<Block>>) -> bool {
+    if o.kind == EntryKind::AddressTaken
+        && range.contains(&o.entry)
+        && !blocks.contains_key(&o.entry)
+    {
+        return false;
+    }
+    o.pcs()
+        .any(|pc| range.contains(&pc) && !blocks.contains_key(&pc))
+}
+
 fn table(fe: &dyn Frontend, blocks: &BTreeMap<u64, Arc<Block>>, site: u64) -> Option<u64> {
     let mut body = vec![blocks.get(&site)?.clone()];
     let mut next = site;
@@ -246,10 +257,10 @@ pub fn continuations_for(
             continue;
         };
         if overlap
-            || layout.functions.range(range.clone()).any(|(_, o)| {
-                o.pcs()
-                    .any(|pc| range.contains(&pc) && !blocks.contains_key(&pc))
-            })
+            || layout
+                .functions
+                .range(range.clone())
+                .any(|(_, o)| conflicts(o, range, &blocks))
         {
             stats.ambiguous += 1;
             continue;

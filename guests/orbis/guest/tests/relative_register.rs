@@ -302,3 +302,29 @@ fn each_relative_jump_can_precede_other_reachable_code() {
         }
     }
 }
+
+#[test]
+fn a_guess_inside_an_instruction_keeps_its_own_decode() {
+    use relift_analyze::EntryKind;
+    let mut code = vec![0x48, 0x8d, 0x15];
+    code.extend(19i32.to_le_bytes());
+    code.extend([0x89, 0xf6, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - 16).to_le_bytes());
+    code.extend([
+        0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0, 0xb8, 0xc3, 0, 0, 0, 0xc3,
+    ]);
+    let p = from_code(code, &[25, 26], 31, true);
+    let e = p.entry();
+    let mut d = discover(&p);
+    let guess = &d.layout.functions[&(e + 26)];
+    assert_eq!(guess.kind, EntryKind::AddressTaken);
+    assert_eq!(guess.pcs().collect::<Vec<_>>(), [e + 26]);
+    assert!(d.layout.functions.contains_key(&(e + 25)));
+    assert!(d.layout.functions[&e].tables.is_empty());
+    assert!(d.unresolved.contains(&(e + 23)));
+    d.layout.functions.remove(&(e + 25));
+    d.layout.functions.get_mut(&(e + 26)).unwrap().kind = EntryKind::Called;
+    let stats = d.add_continuations(&p, false, None);
+    assert_eq!(stats.ambiguous, 2);
+    assert!(stats.owners.is_empty());
+}

@@ -191,8 +191,7 @@ pub fn register_continuations(
         if layout.functions.values().any(|o| {
             o.end > r.start
                 && o.pcs().next().is_some_and(|p| p < r.end)
-                && o.pcs()
-                    .any(|pc| r.contains(&pc) && !blocks.contains_key(&pc))
+                && super::conflicts(o, r, &blocks)
         }) {
             stats.ambiguous += 1;
             continue;
