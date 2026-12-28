@@ -134,17 +134,37 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     ],
 };
 
-/// Whether `path` is a decrypted Nintendo DS cartridge image: a file whose
-/// header has a correct CRC and whose name ends in `.nds`, or whose logo
-/// checks.
+/// Whether `path` is a Nintendo DS image: a file with a correct header CRC
+/// and either a known image extension with matching metadata or a valid logo.
+///
+/// coverage: nds/dsi dsiware.srl
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    let named = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("nds"));
-    relift_stage::header::<{ relift_nds_formats::header::HEADER_LEN }>(path)
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let named = extension.eq_ignore_ascii_case("nds");
+    if relift_stage::header::<{ relift_nds_formats::header::HEADER_LEN }>(path)
         .is_some_and(|(rom, _)| is_rom_image(&rom, named))
+    {
+        return true;
+    }
+    if !extension.eq_ignore_ascii_case("app") && !extension.eq_ignore_ascii_case("srl") {
+        return false;
+    }
+    relift_stage::header::<{ relift_nds_formats::dsi::DSI_HEADER_LEN }>(path).is_some_and(
+        |(rom, _)| {
+            is_rom_image(&rom, true)
+                && relift_nds_formats::DsiHeader::parse(&rom)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|h| {
+                        matches!(h.unit_code, 2 | 3)
+                            && matches!(
+                                h.title_id.0 >> 32,
+                                0x0003_0004 | 0x0003_0005 | 0x0003_0015 | 0x0003_0017
+                            )
+                    })
+        },
+    )
 }
 
 /// Whether `rom` is a cartridge image: its header decodes with a correct

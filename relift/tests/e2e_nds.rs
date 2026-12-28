@@ -535,9 +535,15 @@ fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
     );
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
-    let nds: PathBuf = root.join("dsi.nds");
-    relift_cache::write_if_changed(&nds, &dsi_image(&arm9, &arm9i, &arm7, unit))
-        .expect("the image is writable");
+    let mut image = dsi_image(&arm9, &arm9i, &arm7, unit);
+    let nds = if unit == 3 {
+        put32(&mut image, 0x230, 0x5445_5354);
+        put32(&mut image, 0x234, 0x0003_0004);
+        root.join("00000001.app")
+    } else {
+        root.join("dsi.nds")
+    };
+    relift_cache::write_if_changed(&nds, &image).expect("the image is writable");
     let cache = root.join("cache").display().to_string();
     let out = tiny::relift(
         &project,
@@ -650,13 +656,35 @@ fn a_dsi_enhanced_image_boots_as_a_ds_when_the_project_says_so() {
 }
 
 #[test]
-fn a_dsi_exclusive_image_refuses_ds_mode() {
+fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
     if !tools() {
         relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
         return;
     }
     let root = tiny::scratch("e2e-nds-dsi-exclusive");
     let (project, cache) = dsi_project(&root, 3);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 3 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "200000000",
+        ])
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stderr.contains("unfound 0"), "{stderr}");
+    assert_eq!(peeks(&stdout), [0x51, 3, 1, 0x9A1D]);
     let manifest = project.join("relift.toml");
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
     let text = text.replace("[nds]\n", "[nds]\nconsole = \"ds\"\n");
