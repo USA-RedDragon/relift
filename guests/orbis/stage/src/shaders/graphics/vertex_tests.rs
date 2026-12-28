@@ -74,7 +74,7 @@ fn legacy_vertex_routes_mask_observers_only() {
         assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
         for (key, (_, spv)) in c.entries {
             assert_eq!(key.stage, 3);
-            assert_eq!(key.requirements, if packed { 26 } else { 10 });
+            assert_eq!(key.requirements, if packed { 90 } else { 74 });
             if packed {
                 assert_eq!(spv[1], 0x07230203);
                 assert_eq!(spv[spv[0] as usize + 1], 0x07230203);
@@ -109,7 +109,7 @@ fn vertex_branch_loads_a_bounded_descriptor() {
     let c = catalog(&[&body[..], &END].concat(), 4);
     assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
     for key in c.entries.keys() {
-        assert_eq!(key.requirements, 30);
+        assert_eq!(key.requirements, 94);
         let raw = key.raw.unwrap();
         assert_eq!((raw.pair, raw.size_word), (1, 3));
     }
@@ -216,7 +216,7 @@ fn new_image_vertex_direct_load() {
     ]);
     let c = catalog(&p, 8);
     assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
-    assert!(c.entries.keys().all(|k| k.requirements == 58));
+    assert!(c.entries.keys().all(|k| k.requirements == 122));
     assert!(catalog(&p, 7).entries.is_empty());
     for (k, word) in [
         (0, 0xbe800380),

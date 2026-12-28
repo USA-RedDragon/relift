@@ -281,6 +281,7 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_DISCARD 16384u
 #define RL_ORBIS_PS_PROJECTED 32768u
 #define RL_ORBIS_PS_QUAD_PERMUTE 65536u
+#define RL_ORBIS_PS_PARAM1 131072u
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,
@@ -304,6 +305,7 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_GS_PARAM0_ZW 8u
 #define RL_ORBIS_VS_PACKED 16u
 #define RL_ORBIS_VS_IMAGE 32u
+#define RL_ORBIS_VS_PARAM1 64u
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */

@@ -206,10 +206,12 @@ fn defined_moves(
         if flat
             && i.name() == "V_INTERP_MOV_F32"
             && i.encoding().name == "ENC_VINTRP"
-            && i.field("ATTR") == Some(0)
+            && matches!(i.field("ATTR"), Some(0 | 1))
             && i.field("VSRC") == Some(2)
         {
-            if i.field("ATTRCHAN").is_some_and(|c| c >= 2) {
+            if i.field("ATTR") == Some(1) {
+                flags |= 0x20000;
+            } else if i.field("ATTRCHAN").is_some_and(|c| c >= 2) {
                 flags |= PARAM0_ZW;
             }
             defined[(i.raw[0] >> 18 & 255) as usize] = true;
@@ -326,7 +328,7 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
             || p2.name() != "V_INTERP_P2_F32"
             || p1.encoding().name != "ENC_VINTRP"
             || p2.encoding().name != "ENC_VINTRP"
-            || p1.field("ATTR") != Some(0)
+            || !matches!(p1.field("ATTR"), Some(0 | 1))
             || p1.field("VSRC") != Some(0)
             || p2.raw[0] != (p1.raw[0] | 0x10001)
         {
@@ -337,7 +339,9 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
             return Err("interpolation overwrites I/J".into());
         }
         defined[dst] = true;
-        if p1.field("ATTRCHAN").is_some_and(|c| c >= 2) {
+        if p1.field("ATTR") == Some(1) {
+            flags |= 0x20000;
+        } else if p1.field("ATTRCHAN").is_some_and(|c| c >= 2) {
             flags |= PARAM0_ZW;
         }
     }
@@ -484,7 +488,7 @@ impl Catalog {
         if !discard && persp && inputs & 0x2000 != 0 {
             return Err("pixel ANCILLARY input unsupported".into());
         }
-        if !discard && (flat || persp) && (inputs != 2 || ctx[&0x1b6] & 31 != 1) {
+        if !discard && (flat || persp) && (inputs != 2 || !matches!(ctx[&0x1b6] & 31, 1 | 2)) {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
@@ -550,6 +554,13 @@ impl Catalog {
             independent(&program, users, colour, wave == 64)
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
+        let second = requirements & 0x20000 != 0;
+        if (flat || persp)
+            && (ctx[&0x1b6] & !0x8000 != 1 + u32::from(second)
+                || second && requirements & (512 | 4096) != 0)
+        {
+            return Err("PS interpolation count".into());
+        }
         if requirements & (2048 | 65536) != 0 && (ctx[&0x1b6] != 1 || ctx[&0x1b8] != 0) {
             return Err("pixel quad raster state".into());
         }

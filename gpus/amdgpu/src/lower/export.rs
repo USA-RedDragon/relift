@@ -393,8 +393,8 @@ impl Tx {
         if a > 32 {
             return unsupported(i, "ATTR");
         }
-        if self.flat_param0 && (a != 0 || name != "V_INTERP_MOV_F32" || vsrc != 2) {
-            return unsupported(i, "flat PARAM0 requires ATTR0 P0");
+        if self.flat_param0 && (a > 1 || name != "V_INTERP_MOV_F32" || vsrc != 2) {
+            return unsupported(i, "flat interpolation requires ATTR0 or ATTR1 P0");
         }
         let mov_sel = match (name, vsrc) {
             ("V_INTERP_MOV_F32", 0) => Some(1),

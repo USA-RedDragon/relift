@@ -53,7 +53,8 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
     uint32_t param = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
     uint32_t layout = flags >> 8;
     uint32_t count = layout ? layout - 1 : (flags & param ? 2 : 0);
-    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | 0x3F00u)) || count > 32 ||
+    if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | RL_ORBIS_VS_PARAM1 | 0x3F00u)) ||
+        count > 32 || (count < 2 && (flags & RL_ORBIS_VS_PARAM1)) ||
         (!!count != !!(flags & RL_ORBIS_GS_PARAM0)) || (!count && (flags & RL_ORBIS_GS_PARAM0_ZW)) ||
         (!layout && count && (flags & param) != param))
         issue(pair, "unsupported VS requirements");
@@ -297,7 +298,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
     bool vertex = select_stage(program, p, pair, stage);
     if (pixel && vertex) {
         /** @brief Mesa gfx103.json and radv_shader_graphics.c: PARAM0 offset
-         * zero, one interpolator, perspective center enabled only. */
+         * zero, PARAM1 offset one, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
@@ -368,15 +369,20 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         uint32_t mode = ps & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0);
         if (param != !!mode || (!param && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
             issue(pair, "mismatched PARAM0 stages");
+        bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
+        if (second && (!param || stage != 3 || !(gs & RL_ORBIS_VS_PARAM1)))
+            issue(pair, "PARAM1 missing");
         if (param) {
-            if ((stage == 2 && !(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH)) || (ps & ~(mode | RL_ORBIS_PS_PARAM0_ZW)) ||
+            if ((stage == 2 && !(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH)) || (ps & ~(mode | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1)) ||
                 (mode != RL_ORBIS_PS_FLAT_PARAM0 && mode != RL_ORBIS_PS_PERSP_PARAM0))
                 issue(pair, "PARAM0 requirements");
             if ((ps & RL_ORBIS_PS_PARAM0_ZW) && !(gs & RL_ORBIS_GS_PARAM0_ZW))
                 issue(pair, "PARAM0_ZW missing");
             if (rl_orbis_pm4_reg(p, 0xA191) != (mode == RL_ORBIS_PS_FLAT_PARAM0 ? 1u << 10 : 0))
                 issue(pair, "SPI_PS_INPUT_CNTL_0");
-            if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != 1)
+            if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 ? 1025u : 1u))
+                issue(pair, "SPI_PS_INPUT_CNTL_1");
+            if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
             if (pair->pixel->ps_input_addr != (discard ? 0x2002u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");

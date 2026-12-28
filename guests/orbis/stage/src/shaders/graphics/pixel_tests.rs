@@ -32,6 +32,11 @@ fn catalog_bary(
     mode: u32,
     bary: u32,
 ) -> Result<Catalog, String> {
+    catalog_inputs(words, colour, [ena, addr, users, mode, bary, 1])
+}
+
+fn catalog_inputs(words: &[u32], colour: u32, fields: [u32; 6]) -> Result<Catalog, String> {
+    let [ena, addr, users, mode, bary, control] = fields;
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
     blob[32..40].copy_from_slice(&112i64.to_le_bytes());
@@ -47,7 +52,7 @@ fn catalog_bary(
         0x1b4,
         addr,
         0x1b6,
-        1,
+        control,
         0x1b8,
         bary,
         8,
@@ -65,6 +70,32 @@ fn catalog_bary(
     let mut catalog = Catalog::default();
     catalog.lower(&[(0, &blob)], 0, 256, &blob[..96], &data)?;
     Ok(catalog)
+}
+
+#[test]
+fn two_live_parameters_require_two_inputs() {
+    let flat = [
+        0xbefc0304, 0xc80a0002, 0xc80e0702, 0xf8001803, 0x0302, 0xbf810000,
+    ];
+    let center = [
+        0xbefc0304, 0xc8080000, 0xc8090001, 0xc80c0700, 0xc80d0701, 0xf8001803, 0x0302, 0xbf810000,
+    ];
+    for (words, mode) in [(&flat[..], 64), (&center[..], 256)] {
+        for wave in [0u32, 0x8000] {
+            let build = |n: u32| catalog_inputs(words, 2, [2, 2, 4, 0xc0000, 0, wave | n]);
+            let c = build(2).unwrap();
+            let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+            assert_eq!(key.requirements, mode | 0x20000);
+            for location in 0..=1 {
+                assert!(
+                    spv.windows(4)
+                        .any(|w| w[0] == 0x40047 && w[2..] == [30, location])
+                );
+            }
+            assert!(build(1).is_err());
+            assert!(build(3).is_err());
+        }
+    }
 }
 
 #[test]

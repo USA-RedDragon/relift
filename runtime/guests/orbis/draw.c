@@ -1582,7 +1582,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     }
     uint32_t point = RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE;
     uint32_t unknown = req & ~(point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D | RL_ORBIS_PS_NO_LIVE_INPUTS);
-    if (unknown & ~(RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
+    if (unknown & ~(RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1))
         rl_orbis_pm4_fail(p, k, "unknown pixel requirement bits %#x", unknown);
     bool volume = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D);
     if ((req & RL_ORBIS_PS_3D) && !volume)

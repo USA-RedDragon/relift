@@ -4179,6 +4179,33 @@ static void submit_graphics(enum graphics_feature feature)
                 }
             }
         }
+#include "two_params.inc"
+        pair[0] = variants[1];
+        pair[0].requirements |= RL_ORBIS_VS_PARAM1;
+        g_data[0x64] = 0;
+        pair[1].code = PairCode;
+        pair[1].code_bytes = sizeof PairCode;
+        pair[1].spv = PairPixel;
+        pair[1].spv_bytes = sizeof PairPixel;
+        pair[1].requirements = RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM1;
+        memcpy(g_data + (SHADER - DATA) + 0x200, PairCode, sizeof PairCode);
+        memcpy(g_data + (WORDS - DATA) + 4, commands + 1, 4);
+        memcpy(tail - sizeof state, state, sizeof state);
+        uint32_t link[] = { 0xC0016900, 0x192, 1025, 0xC0016900, 0x1B6, 0x8002 };
+        uint32_t size = count + (sizeof state + sizeof link) / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &size, 4);
+        memcpy(tail, link, sizeof link);
+        memcpy(tail + sizeof link, commands + count - 11, 44);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        pair[0].requirements &= ~RL_ORBIS_VS_PARAM1;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PARAM1 missing"));
+        pair[0].requirements |= RL_ORBIS_VS_PARAM1;
+        link[2] = 1024;
+        memcpy(tail, link, sizeof link);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_INPUT_CNTL_1"));
         return;
     }
 #include "unorm_spv.inc"

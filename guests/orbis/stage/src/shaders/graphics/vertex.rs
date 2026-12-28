@@ -108,11 +108,14 @@ fn exports(program: &mut Vec<Inst>, config: u32) -> Result<u32, String> {
         }
         seen |= 1 << index;
         if index == 0 {
-            channels = match mask {
+            channels |= match mask {
                 3 => 2,
                 15 => 10,
                 _ => return Err("VS PARAM0 requires XY or XYZW".into()),
             };
+        }
+        if index == 1 && mask == 15 {
+            channels |= 64;
         }
         if let Some(arg) = args.get_mut(index as usize) {
             for k in 0..4 {
@@ -130,7 +133,7 @@ fn exports(program: &mut Vec<Inst>, config: u32) -> Result<u32, String> {
     }
     program.push(end);
     check_vertex_exports(program).map_err(|e| e.to_string())?;
-    Ok(if count == 2 && channels == 10 {
+    Ok(if count == 2 && channels & 10 == 10 {
         channels
     } else {
         channels | ((count + 1) << 8)
