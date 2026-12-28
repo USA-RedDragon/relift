@@ -841,6 +841,44 @@ TEST(mic_half_full_starts_an_ndma_block_of_eight_words)
         CHECK_EQ(r7(t, 0x03800200u + 4 * i, 4), 0);
 }
 
+TEST(mic_ndma_copies_successive_signed_eight_word_blocks)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    tsc_write1(t, 1, 0x2E, 3);
+    tsc_write1(t, 0, 0x51, 0x80);
+    tsc_write1(t, 0, 0x52, 0);
+    unsigned n = 0;
+    rl_nds_dsi_set_mic_source(t->m, mic_fifo_ramp, &n);
+    const uint32_t destination = 0x03800200u;
+    const uint32_t control = 0x80000000u | 0xCu << 24 | 2u << 13 | 3u << 16;
+    for (unsigned i = 0; i < 17; ++i)
+        w7(t, destination + i * 4, 4, 0xDEADBEEFu);
+    w7(t, NDMA7(0), 4, MIC_DATA);
+    w7(t, NDMA7(1), 4, destination);
+    w7(t, NDMA7(2), 4, 16);
+    w7(t, NDMA7(3), 4, 8);
+    w7(t, NDMA7(6), 4, control);
+    mic_start(t, 0x8002);
+    for (unsigned block = 0; block < 2; ++block) {
+        advance(t, (block ? 14 : 15) * 2048);
+        unsigned first = 8 * block;
+        CHECK_EQ(r7(t, destination + first * 4, 4), 0xDEADBEEFu);
+        CHECK_EQ(r7(t, NDMA7(6), 4) & 0x80000000u, 0x80000000u);
+        advance(t, 2 * 2048);
+        const uint32_t busy = r7(t, NDMA7(6), 4) & 0x80000000u;
+        CHECK_EQ(n, 17 + 16 * block);
+        for (unsigned i = first; i < first + 8; ++i) {
+            uint32_t lo = 0x1200u + 2 * i;
+            uint32_t hi = (0u - lo - 1u) & 0xFFFFu;
+            CHECK_EQ(r7(t, destination + i * 4, 4), lo | hi << 16);
+        }
+        CHECK_EQ(r7(t, destination + (first + 8) * 4, 4), 0xDEADBEEFu);
+        CHECK_EQ(busy, block ? 0 : 0x80000000u);
+    }
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
 TEST(gpio_reads_the_pins_and_a_falling_edge_raises_if2)
 {
     ndst *t = dsi();

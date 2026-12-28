@@ -764,13 +764,15 @@ fn dsi_camera_register_fields_from_lifted_arm7() {
     );
 }
 
-const MIC_FIFO_PEEKS: [u32; 6] = [
+const MIC_FIFO_PEEKS: [u32; 8] = [
     0x0210_0090,
     0x0210_0094,
     0x0210_0098,
     0x0210_009C,
     0x0210_00A0,
     0x0210_00A4,
+    0x0210_00A8,
+    0x0210_00AC,
 ];
 
 const MIC_FIFO_ARM7_C: &str = r#"
@@ -803,6 +805,23 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     MIC_CNT = 0x1000;
     R32(0x021000A0) = MIC_CNT & 0xF00;
     R32(0x021000A4) = data;
+    volatile unsigned *const dma = (volatile unsigned *)0x02100100;
+    for (unsigned i = 0; i < 17; ++i)
+        dma[i] = 0xDEADBEEF;
+    R32(0x04004104) = 0x04004604;
+    R32(0x04004108) = 0x02100100;
+    R32(0x0400410C) = 16;
+    R32(0x04004110) = 8;
+    R32(0x0400411C) = 0x8C034000;
+    MIC_CNT = 0x8002;
+    while (R32(0x0400411C) & 0x80000000)
+        ;
+    unsigned copied = 0;
+    for (unsigned i = 0; i < 16; ++i)
+        copied |= dma[i];
+    R32(0x021000A8) = copied;
+    R32(0x021000AC) = dma[16];
+    MIC_CNT = 0;
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0;
     while (R16(0x040001C0) & 0x80)
@@ -855,7 +874,7 @@ fn dsi_mic_fifo_flags_from_lifted_arm7() {
     assert!(stderr.contains("turned the console off"), "{stderr}");
     assert_eq!(
         read_peeks(&stdout, &MIC_FIFO_PEEKS),
-        [0x100, 0x200, 0xE00, 0x900, 0x100, 0]
+        [0x100, 0x200, 0xE00, 0x900, 0x100, 0, 0, 0xDEAD_BEEF]
     );
 }
 
