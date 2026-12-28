@@ -112,6 +112,8 @@ macro_rules! wide_fixture {
     };
 }
 
+wide_fixture!(wide_signal, "mips_wide_signal.S", b"S", 49);
+wide_fixture!(wide_tls, "mips_wide_tls.S", b"T", 50);
 wide_fixture!(logic, "mips64r2_logic.S", b"mips logic\n", 29);
 wide_fixture!(shifts, "mips64r2_shifts.S", b"mips shifts\n", 30);
 wide_fixture!(rotates, "mips64r2_rotates.S", b"mips rotates\n", 31);
@@ -135,7 +137,13 @@ wide_fixture!(vectors, "mips_vectors.S", b"cdab", 42, Some(b"abcd"));
 wide_fixture!(file_fcntl, "mips_fcntl.S", b"J", 44, Some(b"file"));
 wide_fixture!(file_stat, "mips_stat.S", b"K", 45, Some(b"file"));
 wide_fixture!(file_clock, "mips_clock.S", b"L", 46, Some(b"file"));
-wide_fixture!(file_program, "mips_file.c", b"read: file", 47, Some(b"file"));
+wide_fixture!(
+    file_program,
+    "mips_file.c",
+    b"read: file",
+    47,
+    Some(b"file")
+);
 wide_fixture!(file_ioctl, "mips_ioctl.S", b"I", 43, Some(b"file"));
 wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
