@@ -7,6 +7,7 @@
 #include "ctrsvc.h"
 #include "services.h"
 #include "dsp.h"
+#include "gsp.h"
 #include <relift/datacheck.h>
 #include <relift/teak/dispatch.h>
 #include <stdlib.h>
@@ -20,6 +21,21 @@ static unsigned cursor;
 static rl_teak_cpu cpu;
 static const rl_teak_image *image;
 static uint16_t program[0x20000];
+
+/** @brief ARM11 FCRAM (3dbrew Memory layout), through the process's linear
+ * mapping. AHBM addresses are bytes, not DSP RAM word indices. */
+static bool fcram(void *opaque, bool write, uint32_t pa, unsigned width, uint32_t *value)
+{
+    (void)opaque;
+    if (write || (width != 1 && width != 2 && width != 4) || (pa & (width - 1)) ||
+        pa < CTR_FCRAM_PHYS || pa - CTR_FCRAM_PHYS > CTR_LINEAR_END - CTR_LINEAR_BASE - width)
+        return false;
+    uint32_t word_le = 0;
+    if (!ctr_read(ctr_gsp_to_virt(pa), &word_le, width))
+        return false;
+    *value = rl_guest_order32(word_le);
+    return true;
+}
 
 /** @brief Word offsets in the 3dbrew DSP Memory Region order. Placement inside
  * each region is ours; clients obtain it from pipe 2, not a fixed symbol map.
@@ -100,7 +116,7 @@ static const char *start_component(const uint8_t *p, uint32_t n)
         memcpy((seg[15] == 2 ? data : program) + dest, p + off, size);
     }
     cpu = (rl_teak_cpu){ .program = program, .program_words = 0x20000,
-                         .data = data, .data_words = 0x20000 };
+                         .data = data, .data_words = 0x20000, .dma = { .bus = fcram } };
     image = selected->image;
     const char *error = advance();
     if (!error)

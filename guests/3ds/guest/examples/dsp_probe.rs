@@ -7,6 +7,59 @@ use relift_3ds::dsp::{components, registry};
 use relift_3ds_formats::synth::{self, X3dsxSpec};
 use std::{fs, path::PathBuf};
 
+fn component(code: &[u16], data: &[u16]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let mut file = vec![0; 0x300];
+    file[0x100..0x104].copy_from_slice(b"DSP1");
+    file[0x108..0x10a].fill(255);
+    file[0x10e] = 2;
+    for (base, kind, words) in [(0x120, 0, code), (0x150, 2, data)] {
+        let bytes: Vec<_> = words.iter().copied().flat_map(u16::to_le_bytes).collect();
+        let offset = u32::try_from(file.len()).unwrap();
+        let len = u32::try_from(bytes.len()).unwrap();
+        file[base..base + 4].copy_from_slice(&offset.to_le_bytes());
+        file[base + 8..base + 12].copy_from_slice(&len.to_le_bytes());
+        file[base + 15] = kind;
+        file[base + 16..base + 48].copy_from_slice(&Sha256::digest(&bytes));
+        file.extend(bytes);
+    }
+    let size = u32::try_from(file.len()).unwrap();
+    file[0x104..0x108].copy_from_slice(&size.to_le_bytes());
+    file
+}
+
+fn copy(code: &mut Vec<u16>, source: u16, target: u16) {
+    code.extend([
+        0x0400 | (source >> 8),
+        0x6d00 | (source & 255),
+        0x0400 | (target >> 8),
+        0x7d00 | (target & 255),
+    ]);
+}
+
+fn bus() -> Vec<u8> {
+    let mut code = Vec::new();
+    let mut data = Vec::new();
+    for (target, value) in [
+        (0x80e2, 0x20),
+        (0x80e6, 1),
+        (0x8184, 1),
+        (0x81c0, 8),
+        (0x81c2, 0x2000),
+        (0x81c4, 32),
+        (0x81c8, 2),
+        (0x81da, 0x407),
+        (0x81de, 0x40c0),
+        (0x82be, 1),
+    ] {
+        copy(&mut code, u16::try_from(data.len()).unwrap(), target);
+        data.push(value);
+    }
+    copy(&mut code, 32, 0x82c6);
+    copy(&mut code, 33, 0x82c6);
+    component(&code, &data)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = PathBuf::from(
         std::env::args_os()
@@ -18,6 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("special.cdc", fixture::standard(3)),
         ("left.cdc", fixture::upload(0xf4)),
         ("right.cdc", fixture::upload(0x34)),
+        ("bus.cdc", bus()),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
