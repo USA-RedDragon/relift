@@ -97,6 +97,13 @@ void *hio_shared_alloc(size_t n, int *fd);
 /** @brief Frees this process's view of n bytes from hio_shared_alloc; NULL is allowed. */
 void hio_shared_free(void *p, size_t n);
 
+typedef enum { HIO_BYTE_LOCK, HIO_BYTE_TRY, HIO_BYTE_UNLOCK, HIO_BYTE_BUSY } hio_byte_op;
+enum { HIO_AIO_LEDGER_OFFSET = 65536, HIO_AIO_LEDGER_SIZE = 262148 };
+int64_t hio_lock_byte(int fd, uint32_t byte, hio_byte_op op);
+void *hio_shared_registry(size_t n, int *fd);
+int64_t hio_aio_owner(int fd);
+int64_t hio_aio_ledger(int fd, bool create, void **pages);
+
 /** @brief Whether host process pid is still running (a process the caller may not signal counts as running). */
 bool hio_pid_alive(int32_t pid);
 

@@ -102,6 +102,8 @@ typedef struct mnt_registry {
     uint32_t refs[MNT_REG];
 } mnt_registry;
 
+_Static_assert(sizeof(mnt_registry) <= HIO_AIO_LEDGER_OFFSET, "AIO ledger must not overlap mount registry");
+
 uint32_t *lx_mnt_on;
 
 static mnt_table *T;
@@ -288,7 +290,7 @@ bool lx_mnt_init(const char *program, int table, int registry)
     T = hio_shared_alloc(sizeof *T, &table);
     if (!T)
         return false;
-    R = hio_shared_alloc(sizeof *R, &registry);
+    R = hio_shared_registry(sizeof *R, &registry);
     if (!R) {
         hio_shared_free(T, sizeof *T);
         T = NULL;

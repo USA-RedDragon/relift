@@ -238,7 +238,7 @@ bool hio_realpath(const char *path, char *buf, size_t n);
  * nothing changed yet (exe is not executable); a failure after the
  * descriptors moved ends the process.
  */
-int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const int (*keep)[2], int n);
+int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const int (*keep)[2], int n, void (*commit)(void));
 /**
  * @brief Routes the host signals a Linux guest takes from outside (hangup,
  * interrupt, quit, the user signals, terminate, child and window change)

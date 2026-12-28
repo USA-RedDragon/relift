@@ -47,7 +47,62 @@ static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
 
 static int dirfd_of(int dir) { return dir == HIO_CWD ? AT_FDCWD : dir; }
 
-void *hio_shared_alloc(size_t n, int *fd)
+int64_t hio_lock_byte(int fd, uint32_t byte, hio_byte_op op)
+{
+#if defined(__linux__)
+    struct flock f = {
+        .l_type = op == HIO_BYTE_UNLOCK ? F_UNLCK : F_WRLCK,
+        .l_whence = SEEK_SET, .l_start = (off_t)byte, .l_len = 1,
+    };
+    int cmd = op == HIO_BYTE_BUSY ? F_OFD_GETLK : op == HIO_BYTE_LOCK ? F_OFD_SETLKW : F_OFD_SETLK;
+    int rc;
+    do {
+        rc = fcntl(fd, cmd, &f);
+    } while (rc < 0 && errno == EINTR);
+    return rc < 0 ? fail() : op == HIO_BYTE_BUSY && f.l_type != F_UNLCK;
+#else
+    (void)fd;
+    (void)byte;
+    (void)op;
+    return -L_ENOSYS;
+#endif
+}
+
+int64_t hio_aio_owner(int fd)
+{
+#if defined(__linux__)
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+    int owner = open(path, O_RDWR | O_CLOEXEC);
+    return owner < 0 ? fail() : owner;
+#else
+    (void)fd;
+    return -L_ENOSYS;
+#endif
+}
+
+int64_t hio_aio_ledger(int fd, bool create, void **pages)
+{
+    const off_t extent = HIO_AIO_LEDGER_OFFSET + HIO_AIO_LEDGER_SIZE;
+    struct stat st;
+    if (fstat(fd, &st) != 0)
+        return fail();
+    if (st.st_size != extent) {
+        if (st.st_size > HIO_AIO_LEDGER_OFFSET)
+            return -L_EIO;
+        if (!create)
+            return 1;
+        if (ftruncate(fd, extent) != 0)
+            return fail();
+    }
+    void *p = mmap(NULL, HIO_AIO_LEDGER_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, HIO_AIO_LEDGER_OFFSET);
+    if (p == MAP_FAILED)
+        return fail();
+    *pages = p;
+    return 0;
+}
+
+static void *shared_alloc(size_t n, int *fd, bool registry)
 {
     int h = *fd;
     if (h < 0) {
@@ -68,7 +123,8 @@ void *hio_shared_alloc(size_t n, int *fd)
         }
     } else {
         struct stat st;
-        if (fstat(h, &st) || !S_ISREG(st.st_mode) || st.st_size != (off_t)n || st.st_nlink ||
+        if (fstat(h, &st) || !S_ISREG(st.st_mode) || st.st_nlink ||
+            (st.st_size != (off_t)n && (!registry || st.st_size != HIO_AIO_LEDGER_OFFSET + HIO_AIO_LEDGER_SIZE)) ||
             fcntl(h, F_SETFD, FD_CLOEXEC) < 0)
             return NULL;
     }
@@ -81,6 +137,9 @@ void *hio_shared_alloc(size_t n, int *fd)
     *fd = h;
     return p;
 }
+
+void *hio_shared_alloc(size_t n, int *fd) { return shared_alloc(n, fd, false); }
+void *hio_shared_registry(size_t n, int *fd) { return shared_alloc(n, fd, true); }
 
 void hio_shared_free(void *p, size_t n)
 {

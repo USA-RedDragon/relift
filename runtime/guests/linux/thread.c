@@ -95,10 +95,12 @@ void lx_threads_fork(int step)
     case RL_FORK_PREPARE:
         lx_mutex_lock(&lx_exec_policy);
         lx_mutex_lock(&lx_big);
+        lx_aio_budget_fork(true);
         lx_mutex_lock(&fx_lock);
         break;
     case RL_FORK_PARENT:
         lx_mutex_unlock(&fx_lock);
+        lx_aio_budget_fork(false);
         lx_mutex_unlock(&lx_big);
         lx_mutex_unlock(&lx_exec_policy);
         break;

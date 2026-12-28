@@ -49,6 +49,25 @@ fn eventfd_rejects_oversized_writes() {
 }
 
 #[test]
+fn aio_setup_context_reuse_matches_linux() {
+    check_static("aio-setup", include_bytes!("aio-setup.c"), "-mno-sse");
+}
+
+#[test]
+fn aio_setup_argument_limits_match_linux() {
+    check_static(
+        "aio-setup-limits",
+        include_bytes!("aio-setup.c"),
+        "-DSETUP_LIMITS",
+    );
+}
+
+#[test]
+fn aio_setup_quota_follows_guest_process_lifetime() {
+    check_static("aio-quota", include_bytes!("aio-quota.c"), "-mno-sse");
+}
+
+#[test]
 fn aio_ring_mapping_matches_linux() {
     check_static("aio-ring", include_bytes!("aio-ring.c"), "-mno-sse");
 }
@@ -188,3 +207,182 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     assert_eq!(out.status.code(), oracle.status.code(), "lifted: {out:?}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn check_aio_setup_abi(name: &str, target: &str, numbers: (u32, u32, u32), flags: &[&str]) {
+    let (Some(clang), Some(lld)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("ld.lld"),
+    ) else {
+        relift_build::skip_test("no clang with ld.lld on PATH");
+        return;
+    };
+    let root = super::tiny::scratch(&format!("aio-setup-{name}"));
+    let source = root.join("fixture.c");
+    let image = root.join("fixture");
+    let object = root.join("fixture.o");
+    relift_cache::write_if_changed(&source, include_bytes!("aio-setup.c")).unwrap();
+    let build =
+        |target: &str, (setup, destroy, exit): (u32, u32, u32), flags: &[&str], limits: bool| {
+            let out = relift_proc::command(&clang)
+                .args([
+                    "-O2",
+                    "-fno-pie",
+                    "-fno-pic",
+                    "-fno-stack-protector",
+                    "-fno-builtin",
+                    "-c",
+                ])
+                .arg(format!("--target={target}"))
+                .arg(format!("-DNR_SETUP={setup}"))
+                .arg(format!("-DNR_DESTROY={destroy}"))
+                .arg(format!("-DNR_EXIT={exit}"))
+                .args(limits.then_some("-DSETUP_LIMITS"))
+                .args(flags)
+                .arg(&source)
+                .arg("-o")
+                .arg(&object)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name}: fixture compile: {out:?}");
+            let out = relift_proc::command(&lld)
+                .args(["-static", "-e", "_start", "--no-relax"])
+                .arg(&object)
+                .arg("-o")
+                .arg(&image)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name}: fixture link: {out:?}");
+        };
+    for limits in [false, true] {
+        build("x86_64-linux-gnu", (206, 207, 231), &["-mno-sse"], limits);
+        let oracle = relift_proc::command(&image).output().unwrap();
+        assert!(oracle.status.success(), "{name}: kernel oracle: {oracle:?}");
+        build(target, numbers, flags, limits);
+        let tag = if limits { "limits" } else { "contexts" };
+        let (exe, _) = super::built(
+            &root.join(tag),
+            &image,
+            root.join("cache").to_str().unwrap(),
+            (false, false, true),
+            None,
+        );
+        let lifted = relift_proc::command(exe).output().unwrap();
+        assert_eq!(
+            lifted.status.code(),
+            oracle.status.code(),
+            "{name}/{tag}: {lifted:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+macro_rules! aio_setup_abi {
+    ($name:ident, $target:literal, $setup:literal, $destroy:literal, $exit:literal $(, $flag:literal)* $(,)?) => {
+        #[test]
+        fn $name() {
+            check_aio_setup_abi(stringify!($name), $target, ($setup, $destroy, $exit), &[$($flag),*]);
+        }
+    };
+}
+
+aio_setup_abi!(
+    aio_setup_arm,
+    "armv5te-linux-gnueabi",
+    243,
+    244,
+    248,
+    "-marm"
+);
+aio_setup_abi!(aio_setup_arm64, "aarch64-linux-gnu", 0, 1, 94);
+aio_setup_abi!(aio_setup_i386, "i386-linux-gnu", 245, 246, 252, "-mno-sse");
+aio_setup_abi!(aio_setup_ppc32, "powerpc-linux-gnu", 227, 228, 234);
+aio_setup_abi!(
+    aio_setup_riscv32,
+    "riscv32-linux-gnu",
+    0,
+    1,
+    94,
+    "-march=rv32im",
+    "-mabi=ilp32"
+);
+aio_setup_abi!(
+    aio_setup_riscv64,
+    "riscv64-linux-gnu",
+    0,
+    1,
+    94,
+    "-march=rv64im",
+    "-mabi=lp64"
+);
+aio_setup_abi!(
+    aio_setup_mips_o32_be,
+    "mips-linux-gnu",
+    4241,
+    4242,
+    4246,
+    "-mabi=32",
+    "-march=mips32r2",
+    "-mno-abicalls",
+    "-msoft-float",
+    "-G0"
+);
+aio_setup_abi!(
+    aio_setup_mips_o32_le,
+    "mipsel-linux-gnu",
+    4241,
+    4242,
+    4246,
+    "-mabi=32",
+    "-march=mips32r2",
+    "-mno-abicalls",
+    "-msoft-float",
+    "-G0"
+);
+aio_setup_abi!(
+    aio_setup_mips_n32_be,
+    "mips64-linux-gnu",
+    6200,
+    6201,
+    6205,
+    "-mabi=n32",
+    "-march=mips64r2",
+    "-mno-abicalls",
+    "-msoft-float",
+    "-G0"
+);
+aio_setup_abi!(
+    aio_setup_mips_n32_le,
+    "mips64el-linux-gnu",
+    6200,
+    6201,
+    6205,
+    "-mabi=n32",
+    "-march=mips64r2",
+    "-mno-abicalls",
+    "-msoft-float",
+    "-G0"
+);
+aio_setup_abi!(
+    aio_setup_mips_n64_be,
+    "mips64-linux-gnu",
+    5200,
+    5201,
+    5205,
+    "-mabi=64",
+    "-march=mips64r2",
+    "-mno-abicalls",
+    "-msoft-float",
+    "-G0"
+);
+aio_setup_abi!(
+    aio_setup_mips_n64_le,
+    "mips64el-linux-gnu",
+    5200,
+    5201,
+    5205,
+    "-mabi=64",
+    "-march=mips64r2",
+    "-mno-abicalls",
+    "-msoft-float",
+    "-G0"
+);

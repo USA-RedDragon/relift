@@ -361,7 +361,31 @@ int64_t hio_pidfd_open(int32_t pid)
     return rc < 0 ? rc : fds[0];
 }
 
+int64_t hio_lock_byte(int fd, uint32_t byte, hio_byte_op op)
+{
+    (void)fd;
+    (void)byte;
+    (void)op;
+    return -L_ENOSYS;
+}
+
 void *hio_shared_alloc(size_t n, int *fd) { return *fd < 0 ? calloc(1, n) : NULL; }
+
+void *hio_shared_registry(size_t n, int *fd) { return hio_shared_alloc(n, fd); }
+
+int64_t hio_aio_owner(int fd)
+{
+    (void)fd;
+    return -L_ENOSYS;
+}
+
+int64_t hio_aio_ledger(int fd, bool create, void **pages)
+{
+    (void)fd;
+    (void)create;
+    (void)pages;
+    return -L_ENOSYS;
+}
 
 void hio_shared_free(void *p, size_t n)
 {

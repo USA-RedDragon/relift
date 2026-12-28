@@ -193,7 +193,7 @@ static int fd_limit(void)
     return 1 << 16;
 }
 
-int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const int (*keep)[2], int n)
+int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const int (*keep)[2], int n, void (*commit)(void))
 {
     if (access(exe, X_OK) != 0)
         return fail();
@@ -220,6 +220,8 @@ int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const 
     /* No way back from here: descriptors are renumbered. On failure use
      * _exit directly: runtime FILEs (including stderr) can now name guest
      * files, so neither logging nor finalizers may touch them. */
+    if (commit)
+        commit();
     int lim = fd_limit();
 #if defined(__linux__) && defined(SYS_close_range)
     bool ranged = syscall(SYS_close_range, 0u, ~0u, 4u /* CLOSE_RANGE_CLOEXEC */) == 0;

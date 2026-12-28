@@ -1377,6 +1377,58 @@ static int64_t mount_view(bool info, uint32_t flags)
     return alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
 }
 
+static int64_t proc_aio_view(bool maximum, uint32_t flags)
+{
+    if (flags & L_O_DIRECTORY)
+        return -L_ENOTDIR;
+    if ((flags & (L_O_CREAT | L_O_EXCL)) == (L_O_CREAT | L_O_EXCL))
+        return -L_EEXIST;
+    if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & L_O_TRUNC))
+        return -L_EACCES;
+    if (flags & L_O_PATH)
+        return -L_EINVAL;
+    int64_t value = lx_aio_usage(maximum);
+    if (value < 0)
+        return value;
+    char buf[24];
+    int len = snprintf(buf, sizeof buf, "%lld\n", (long long)value);
+    int p[2];
+    int64_t rc = hio_pipe(p);
+    if (rc < 0)
+        return rc;
+    int64_t written = hio_write(p[1], buf, (size_t)len);
+    hio_close(p[1]);
+    if (written != len) {
+        hio_close(p[0]);
+        return written < 0 ? written : -L_EIO;
+    }
+    return alloc_fd(p[0], 0, (flags & L_O_CLOEXEC) != 0);
+}
+
+static int64_t proc_aio_at(int dir, const char *path, uint32_t flags)
+{
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    bool maximum = strcmp(name, "aio-max-nr") == 0;
+    if (!maximum && strcmp(name, "aio-nr") != 0)
+        return PROC_HOST;
+    char full[PATH_CAP], norm[PATH_CAP];
+    if (path[0] != '/') {
+        int64_t n = dir == HIO_CWD ? hio_getcwd(full, sizeof full) : hio_fd_path(dir, full, sizeof full);
+        if (n < 0)
+            return PROC_HOST;
+        size_t len = strlen(full), rest = strlen(path);
+        if (len + 1 + rest >= sizeof full)
+            return PROC_HOST;
+        full[len++] = '/';
+        memcpy(full + len, path, rest + 1);
+        path = full;
+    }
+    if (!normalize(path, norm, sizeof norm) || strcmp(norm, maximum ? "/proc/sys/fs/aio-max-nr" : "/proc/sys/fs/aio-nr"))
+        return PROC_HOST;
+    return proc_aio_view(maximum, flags);
+}
+
 static const char *proc_own_rest(const char *norm)
 {
     if (strncmp(norm, "/proc/", 6) != 0)
@@ -1394,7 +1446,13 @@ static const char *proc_own_rest(const char *norm)
 static int64_t proc_view(const char *path, uint32_t flags, lx_ns_token *ns)
 {
     char norm[PATH_CAP];
-    if (!normalize(path, norm, sizeof norm) || (flags & L_O_ACCMODE) != L_O_RDONLY)
+    if (!normalize(path, norm, sizeof norm))
+        return PROC_HOST;
+    if (!strcmp(norm, "/proc/sys/fs/aio-nr"))
+        return proc_aio_view(false, flags);
+    if (!strcmp(norm, "/proc/sys/fs/aio-max-nr"))
+        return proc_aio_view(true, flags);
+    if ((flags & L_O_ACCMODE) != L_O_RDONLY)
         return PROC_HOST;
     if (!strcmp(norm, "/proc/mounts"))
         return (flags & L_O_PATH) ? -L_EINVAL : mount_view(false, flags);
@@ -1557,6 +1615,13 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     rc = host_path(path, hp, sizeof hp, !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL));
     if (rc < 0)
         return rc;
+    synth = proc_aio_at(dir, hp, flags);
+    if (synth != PROC_HOST) {
+        if (!expected || synth < 0)
+            return synth;
+        sys_close(c, NULL, (uint64_t[6]){ (uint64_t)synth });
+        return -L_ESTALE;
+    }
     if (!path_only && lx_mnt_dev_ok() < 0) {
         l_stat st;
         uint32_t t = hio_stat(dir, hp, (flags & L_O_NOFOLLOW) != 0, &st) == 0 ? (st.st_mode & L_S_IFMT) : 0;

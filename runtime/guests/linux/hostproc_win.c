@@ -91,8 +91,9 @@ bool hio_realpath(const char *path, char *buf, size_t n)
     return r > 0 && r < n && GetFileAttributesA(buf) != INVALID_FILE_ATTRIBUTES;
 }
 
-int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const int (*keep)[2], int n)
+int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const int (*keep)[2], int n, void (*commit)(void))
 {
+    (void)commit;
     (void)exe;
     (void)argv;
     (void)envp;

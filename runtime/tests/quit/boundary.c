@@ -334,7 +334,7 @@ int main(int argc, char **argv)
         char *exec_argv[] = { argv[0], oversized, NULL };
         char *exec_envp[] = { NULL };
         const int keep[][2] = { { 3, 4 }, { STDERR_FILENO, 4 } };
-        hio_exec(argv[0], exec_argv, exec_envp, keep, !strcmp(argv[1], "exec-after-remap") ? 1 : 2);
+        hio_exec(argv[0], exec_argv, exec_envp, keep, !strcmp(argv[1], "exec-after-remap") ? 1 : 2, NULL);
         return 7; /* Only a failure after committing the remap may exit 127. */
     }
 #endif

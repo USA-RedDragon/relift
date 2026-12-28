@@ -481,7 +481,7 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     lx_robust_exit_all();
     lx_ipc_exec();
     stop_helper();
-    rc = hio_exec(g_self, argv, envp, (const int (*)[2])keep, n);
+    rc = hio_exec(g_self, argv, envp, (const int (*)[2])keep, n, lx_aio_exec_commit);
     lx_mutex_unlock(&lx_exec_policy);
     start_helper();
     free_strings(argv);

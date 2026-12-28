@@ -15,12 +15,14 @@
 #include "gorder.h"
 #include "hostfs2.h"
 #include "linux_priv.h"
+#include "mnt.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 enum {
-    AIO_CTX_MAX = 64,
+    AIO_MAX_NR = 65536,
+    AIO_LEGACY_CTX_MAX = 64,
     AIO_POLL_MAX = 256,
     RING_HEADER = 32,
     EVENT_BYTES = 32,
@@ -60,6 +62,7 @@ typedef struct aio_poll {
 typedef struct aio_ctx {
     uint64_t ring;
     uint64_t ring_bytes, generation;
+    uint32_t slot, lease;
     uint32_t nr;
     uint32_t cap;
     rl_shm pages;
@@ -69,10 +72,200 @@ typedef struct aio_ctx {
     aio_poll poll[AIO_POLL_MAX];
 } aio_ctx;
 
-static aio_ctx ctxs[AIO_CTX_MAX];
+typedef struct aio_family {
+    uint32_t end;
+    uint32_t charge[AIO_MAX_NR];
+} aio_family;
+
+_Static_assert(sizeof(aio_family) == HIO_AIO_LEDGER_SIZE, "AIO backing size");
+
+#if defined(__linux__)
+static const bool native_aio = true;
+#else
+static const bool native_aio = false;
+#endif
+
+static aio_family *family;
+static int family_fd = -1;
+static lx_mutex budget_lock = LX_MUTEX_INIT;
+static uint64_t owned[AIO_MAX_NR / 64];
+static bool budget_retired;
+static aio_ctx **ctxs;
+static uint32_t ctx_slots, first_free;
 static lx_mutex aio_lock = LX_MUTEX_INIT;
 static lx_cond drained = LX_COND_INIT;
 static uint64_t next_generation;
+
+static int64_t lease_op(uint32_t byte, hio_byte_op op)
+{
+    return family_fd < 0 ? 0 : hio_lock_byte(family_fd, byte, op);
+}
+
+static int64_t budget_attach(bool create)
+{
+    int table, registry;
+    lx_mnt_backings(&table, &registry);
+    int64_t fd = hio_aio_owner(registry);
+    if (fd < 0)
+        return -L_ENOMEM;
+    int64_t rc = hio_lock_byte((int)fd, 0, HIO_BYTE_LOCK);
+    if (rc < 0) {
+        hio_close((int)fd);
+        return -L_ENOMEM;
+    }
+    void *pages;
+    rc = hio_aio_ledger((int)fd, create, &pages);
+    if (rc != 0) {
+        hio_close((int)fd);
+        return rc > 0 ? rc : -L_ENOMEM;
+    }
+    family = pages;
+    family_fd = (int)fd;
+    return 0;
+}
+
+static int64_t budget_enter(bool create)
+{
+    if (!native_aio)
+        return -L_ENOSYS;
+    lx_mutex_lock(&budget_lock);
+    int64_t rc = budget_retired ? -L_EAGAIN :
+        family ? lease_op(0, HIO_BYTE_LOCK) : budget_attach(create);
+    if (rc != 0)
+        lx_mutex_unlock(&budget_lock);
+    return rc;
+}
+
+static void budget_leave(void)
+{
+    lease_op(0, HIO_BYTE_UNLOCK);
+    lx_mutex_unlock(&budget_lock);
+}
+
+static bool own_lease(uint32_t i)
+{
+    return (owned[i / 64] & (UINT64_C(1) << (i % 64))) != 0;
+}
+
+static int64_t budget_scan(uint32_t *open)
+{
+    uint32_t total = 0;
+    *open = family->end;
+    for (uint32_t i = 0; i < family->end; i++) {
+        uint32_t n = __atomic_load_n(&family->charge[i], __ATOMIC_ACQUIRE);
+        if (n && !own_lease(i)) {
+            int64_t busy = lease_op(i + 1, HIO_BYTE_BUSY);
+            if (busy < 0)
+                return busy;
+            if (!busy) {
+                __atomic_store_n(&family->charge[i], 0, __ATOMIC_RELEASE);
+                n = 0;
+            }
+        }
+        if (!n && *open == family->end)
+            *open = i;
+        total += n;
+    }
+    return total;
+}
+
+int64_t lx_aio_usage(bool maximum)
+{
+    if (maximum)
+        return native_aio ? AIO_MAX_NR : -L_ENOSYS;
+    int64_t rc = budget_enter(false);
+    if (rc != 0)
+        return rc < 0 ? rc : 0;
+    uint32_t unused;
+    rc = budget_scan(&unused);
+    budget_leave();
+    return rc;
+}
+
+static int64_t budget_take(uint32_t n, uint32_t *lease)
+{
+    int64_t rc = budget_enter(true);
+    if (rc < 0)
+        return rc;
+    uint32_t i;
+    rc = budget_scan(&i);
+    if (rc >= 0) {
+        if ((uint64_t)rc + n > AIO_MAX_NR || i >= AIO_MAX_NR) {
+            rc = -L_EAGAIN;
+        } else {
+            rc = lease_op(i + 1, HIO_BYTE_TRY);
+            if (!rc) {
+                if (i == family->end)
+                    family->end++;
+                owned[i / 64] |= UINT64_C(1) << (i % 64);
+                __atomic_store_n(&family->charge[i], n, __ATOMIC_RELEASE);
+                *lease = i;
+            }
+        }
+    }
+    budget_leave();
+    return rc;
+}
+
+static void budget_clear(uint32_t i)
+{
+    if (own_lease(i)) {
+        __atomic_store_n(&family->charge[i], 0, __ATOMIC_RELEASE);
+        owned[i / 64] &= ~(UINT64_C(1) << (i % 64));
+        lease_op(i + 1, HIO_BYTE_UNLOCK);
+    }
+}
+
+static void budget_drop(uint32_t i)
+{
+    if (budget_enter(false) == 0) {
+        budget_clear(i);
+        budget_leave();
+    }
+}
+
+void lx_aio_exec_commit(void)
+{
+    lx_mutex_lock(&budget_lock);
+    budget_retired = true;
+    if (family && lease_op(0, HIO_BYTE_LOCK) == 0) {
+        for (uint32_t i = 0; i < family->end; i++)
+            budget_clear(i);
+        lease_op(0, HIO_BYTE_UNLOCK);
+    }
+    lx_mutex_unlock(&budget_lock);
+}
+
+static void free_context(aio_ctx *x)
+{
+    uint32_t slot = x->slot;
+    ctxs[slot] = NULL;
+    if (slot < first_free)
+        first_free = slot;
+    rl_shm_destroy(&x->pages);
+    free(x);
+}
+
+static aio_ctx *new_context(void)
+{
+    while (first_free < ctx_slots && ctxs[first_free])
+        first_free++;
+    if (first_free == ctx_slots) {
+        if (ctx_slots >= (native_aio ? AIO_MAX_NR : AIO_LEGACY_CTX_MAX))
+            return NULL;
+        uint32_t n = ctx_slots ? ctx_slots * 2 : 16;
+        aio_ctx **v = realloc(ctxs, n * sizeof *v);
+        if (!v)
+            return NULL;
+        memset(v + ctx_slots, 0, (n - ctx_slots) * sizeof *v);
+        ctxs = v;
+        ctx_slots = n;
+    }
+    aio_ctx *x = calloc(1, sizeof *x);
+    if (x)
+        x->slot = first_free;
+    return x;
+}
 
 /** @brief The context whose id (its ring's guest address) is id, made by this process, or NULL. Under aio_lock. */
 static aio_ctx *find(uint64_t id)
@@ -81,10 +274,10 @@ static aio_ctx *find(uint64_t id)
     lx_mutex_lock(&lx_big);
     bool readable = id && lx_get_u32(id, &slot);
     lx_mutex_unlock(&lx_big);
-    if (!readable || slot >= AIO_CTX_MAX)
+    if (!readable || slot >= ctx_slots)
         return NULL;
-    aio_ctx *x = &ctxs[slot];
-    return x->ring == id && !x->dying ? x : NULL;
+    aio_ctx *x = ctxs[slot];
+    return x && x->ring == id && !x->dying ? x : NULL;
 }
 
 static uint32_t ring_word(const aio_ctx *x, unsigned i)
@@ -144,17 +337,23 @@ static void cancel_polls(aio_ctx *x, bool signal)
 
 static void discard_contexts(bool child)
 {
-    for (int i = 0; i < AIO_CTX_MAX; i++) {
-        aio_ctx *x = &ctxs[i];
-        if (!x->ring)
+    for (uint32_t i = 0; i < ctx_slots; i++) {
+        aio_ctx *x = ctxs[i];
+        if (!x || (!child && x->dying))
             continue;
         x->dying = true;
         cancel_polls(x, !child);
-        if (child || !x->active) {
-            rl_shm_destroy(&x->pages);
-            x->ring = 0;
-        }
+        if (child || !x->active)
+            free_context(x);
     }
+}
+
+void lx_aio_budget_fork(bool prepare)
+{
+    if (prepare)
+        lx_mutex_lock(&budget_lock);
+    else
+        lx_mutex_unlock(&budget_lock);
 }
 
 void lx_aio_fork(int step)
@@ -168,13 +367,26 @@ void lx_aio_fork(int step)
         static const lx_cond empty = LX_COND_INIT;
         aio_lock = fresh;
         drained = empty;
+        if (family_fd >= 0) {
+            hio_close(family_fd);
+            hio_shared_free(family, sizeof *family);
+        }
+        family_fd = -1;
+        family = NULL;
+        budget_lock = fresh;
+        budget_retired = false;
+        memset(owned, 0, sizeof owned);
         discard_contexts(true);
+        free(ctxs);
+        ctxs = NULL;
+        ctx_slots = first_free = 0;
     }
 }
 
 void lx_aio_exit(void)
 {
     lx_mutex_lock(&aio_lock);
+    lx_aio_exec_commit();
     discard_contexts(false);
     lx_mutex_unlock(&aio_lock);
 }
@@ -398,46 +610,66 @@ static int64_t sys_io_setup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EFAULT;
     if (old || !nr_events)
         return -L_EINVAL;
-    if (nr_events > 0x10000000u)
+    uint32_t floor = 4 * hio_cpu_count();
+    uint64_t want = 2ull * (nr_events > floor ? nr_events : floor);
+    if (native_aio) {
+        want = (uint32_t)want;
+        if (want > 0x10000000u / EVENT_BYTES)
+            return -L_EINVAL;
+        if (!want || nr_events > AIO_MAX_NR)
+            return -L_EAGAIN;
+    } else if (nr_events > 0x10000000u) {
         return -L_EINVAL;
-    uint64_t want = (uint64_t)(nr_events > 4 * hio_cpu_count() ? nr_events : 4 * hio_cpu_count()) * 2 + 2;
-    uint64_t bytes = lx_page_up(RING_HEADER + want * EVENT_BYTES);
+    }
+    uint64_t bytes = lx_page_up(RING_HEADER + (want + 2) * EVENT_BYTES);
     uint64_t mask = lx.vm.host_page - 1;
-    bytes = (bytes + mask) & ~mask;
-    uint32_t nr = (uint32_t)((bytes - RING_HEADER) / EVENT_BYTES);
+    uint64_t mapped = (bytes + mask) & ~mask;
+    uint32_t nr = (uint32_t)(((native_aio ? bytes : mapped) - RING_HEADER) / EVENT_BYTES);
+    bytes = mapped;
+
     lx_mutex_lock(&aio_lock);
-    int slot = 0;
-    while (slot < AIO_CTX_MAX && ctxs[slot].ring)
-        slot++;
-    if (slot == AIO_CTX_MAX) {
-        lx_mutex_unlock(&aio_lock);
-        return -L_EAGAIN;
+    aio_ctx *x = new_context();
+    int64_t rc = -L_ENOMEM;
+    if (!x) {
+        if (!native_aio && first_free == AIO_LEGACY_CTX_MAX)
+            rc = -L_EAGAIN;
+        goto out;
     }
-    rl_shm pages;
-    if (rl_shm_create(&pages, bytes) != 0) {
-        lx_mutex_unlock(&aio_lock);
-        return -L_ENOMEM;
+    if (rl_shm_create(&x->pages, bytes) != 0)
+        goto free_slot;
+    uint64_t ring = lx_guest_share(&x->pages, bytes, true);
+    if (!ring)
+        goto free_pages;
+    if (native_aio) {
+        rc = budget_take(nr_events, &x->lease);
+        if (rc < 0)
+            goto unmap;
     }
-    uint64_t ring = lx_guest_share(&pages, bytes, true);
-    if (!ring) {
-        rl_shm_destroy(&pages);
-        lx_mutex_unlock(&aio_lock);
-        return -L_ENOMEM;
-    }
-    aio_ctx *x = &ctxs[slot];
-    *x = (aio_ctx){ .ring = ring, .ring_bytes = bytes, .generation = ++next_generation, .pages = pages, .nr = nr, .cap = nr - 1 < nr_events * 2 ? nr - 1 : nr_events * 2 };
-    const uint32_t head[8] = { (uint32_t)slot, nr, 0, 0, RING_MAGIC, 1, 0, RING_HEADER };
+    x->ring = ring;
+    x->ring_bytes = bytes;
+    x->generation = ++next_generation;
+    x->nr = nr;
+    x->cap = nr - 1 < nr_events * 2 ? nr - 1 : nr_events * 2;
+    const uint32_t head[8] = { x->slot, nr, 0, 0, RING_MAGIC, 1, 0, RING_HEADER };
     for (unsigned i = 0; i < 8; i++)
         set_ring_word(x, i, head[i]);
     if (!lx_put_ptr(a[1], ring)) {
-        x->ring = 0;
-        rl_shm_destroy(&x->pages);
-        lx_guest_unshare(ring, bytes);
-        lx_mutex_unlock(&aio_lock);
-        return -L_EFAULT;
+        budget_drop(x->lease);
+        rc = -L_EFAULT;
+        goto unmap;
     }
+    ctxs[x->slot] = x;
+    rc = 0;
+    goto out;
+unmap:
+    lx_guest_unshare(ring, bytes);
+free_pages:
+    rl_shm_destroy(&x->pages);
+free_slot:
+    free(x);
+out:
     lx_mutex_unlock(&aio_lock);
-    return 0;
+    return rc;
 }
 
 static int64_t sys_io_destroy(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -452,12 +684,12 @@ static int64_t sys_io_destroy(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     uint64_t ring = x->ring, bytes = x->ring_bytes;
     x->dying = true;
+    budget_drop(x->lease);
     cancel_polls(x, true);
     while (x->active)
         lx_cond_wait(&drained, &aio_lock, -1);
-    rl_shm_destroy(&x->pages);
     lx_guest_unshare(ring, bytes);
-    x->ring = 0;
+    free_context(x);
     lx_mutex_unlock(&aio_lock);
     return 0;
 }
@@ -534,8 +766,9 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
     lx_mutex_lock(&aio_lock);
     aio_ctx *x = find(id);
     uint64_t generation = x ? x->generation : 0;
+    uint32_t slot = x ? x->slot : UINT32_MAX;
     lx_mutex_unlock(&aio_lock);
-    if (!x)
+    if (slot == UINT32_MAX)
         return -L_EINVAL;
     if (min_nr > nr || min_nr < 0 || nr < 0)
         return -L_EINVAL;
@@ -546,7 +779,8 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
     int64_t got = 0, rc = 0;
     for (;;) {
         lx_mutex_lock(&aio_lock);
-        if (x->generation != generation || !x->ring || x->dying) {
+        x = ctxs[slot];
+        if (!x || x->generation != generation || x->dying) {
             lx_mutex_unlock(&aio_lock);
             rc = got ? 0 : -L_EINVAL;
             break;

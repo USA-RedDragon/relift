@@ -353,6 +353,9 @@ void lx_guest_unshare(uint64_t addr, uint64_t size);
 void lx_aio_fork(int step);
 /** @brief Cancel pending polls and release their references on process exit. */
 void lx_aio_exit(void);
+void lx_aio_budget_fork(bool prepare);
+int64_t lx_aio_usage(bool maximum);
+void lx_aio_exec_commit(void);
 /** @brief Unmaps what lx_guest_alloc returned. */
 void lx_guest_free(uint64_t addr, uint64_t size);
 

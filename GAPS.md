@@ -647,6 +647,11 @@ Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x
 - Where: `runtime/guests/linux/sys_ns.c` and the guest mount table.
 - Verify: compare joining current and older descriptors with native Linux inside a private user and mount namespace; verify filesystem state after a supported join without exporting host namespace IDs.
 
+#### Native AIO host limits (small)
+
+- Host refusal: macOS, Windows, and browser WASI retain the legacy AIO paths, but return `ENOSYS` for the new family quota sysctls. Linux and Android account within the guest process family and expose read-only quota snapshots; the guest cannot change `aio-max-nr`.
+- Where: `runtime/guests/linux/sys_aio.c` and `runtime/guests/linux/fs.c`.
+
 #### More dynamic x86 corpus answers (small each)
 
 - Missing: x86-64 has native expected files for `processes`, `sockets`, `dlopen_lib` and `shared_lib`. The other dynamic-only cases (`cxx_throw_lib`, `iconv_plugins`, `nss_files`) still lack x86-64 expected files, and the dynamic-only set lacks i386 expected files. `coroutines` and `sig_async` use ARM64 registers and need x86 equivalents.
