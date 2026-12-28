@@ -183,6 +183,32 @@ fn genesis_wasi_keyboard_reports_make_break_and_shifted_ascii() {
     run_wasi(&keyboard_cartridge(), "genesis-keyboard.mjs", "saturn");
 }
 
+#[test]
+fn genesis_wasi_keyboard_converts_scancodes_to_us_ascii() {
+    let Some(python) = relift_build::find_tool("python3") else {
+        relift_build::skip_test(
+            "python3 is not on PATH to assemble the synthetic keyboard cartridge",
+        );
+        return;
+    };
+    let root = tiny::scratch("genesis-keyboard-ascii-source");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("keyboard.md");
+    let built = relift_proc::command(python)
+        .arg("../runtime/host/wasm/tests/genesis-keyboard-ascii.py")
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let bytes = std::fs::read(&image).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    run_wasi(&bytes, "genesis-keyboard-ascii.mjs", "us-ascii");
+}
+
 fn mouse_cartridge(case: &str) {
     let Some(python) = relift_build::find_tool("python3") else {
         relift_build::skip_test("python3 is not on PATH to assemble the synthetic mouse cartridge");
