@@ -177,7 +177,7 @@ XATTR_CALL(sys_lremovexattr, 'r', 'l')
 XATTR_CALL(sys_fremovexattr, 'r', 'f')
 
 /** @brief sendfile(2): copies through a buffer, from the offset at a[2] (updated) or the input's position, with the output's write rules. */
-int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count)
+int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count, int64_t limit)
 {
     int in = lx_host_fd(in_fd);
     if (in < 0 || lx_host_fd(out_fd) < 0)
@@ -186,6 +186,13 @@ int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count)
     if (offp && off < 0)
         return -L_EINVAL;
     uint64_t want = count > 0x7ffff000u ? 0x7ffff000u : count;
+    if (offp && want) {
+        if (off >= limit)
+            return -L_EOVERFLOW;
+        uint64_t left = (uint64_t)(limit - off);
+        if (want > left)
+            want = left;
+    }
     enum { CHUNK = 1 << 16 };
     uint8_t *buf = malloc(CHUNK);
     if (!buf)
@@ -227,7 +234,7 @@ static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t off = 0;
     if (a[2] && !lx_get_u64(a[2], (uint64_t *)&off))
         return -L_EFAULT;
-    int64_t r = lx_sendfile_run((int)a[0], (int)a[1], a[2] ? &off : NULL, a[3]);
+    int64_t r = lx_sendfile_run((int)a[0], (int)a[1], a[2] ? &off : NULL, a[3], INT64_MAX);
     if (a[2] && r != -L_EBADF && !(r == -L_EINVAL && off < 0) && !lx_put_u64(a[2], (uint64_t)off))
         return -L_EFAULT;
     return r;

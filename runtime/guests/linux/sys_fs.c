@@ -554,22 +554,20 @@ int64_t lx_fs_fstatfs64_aligned(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return statfs64_word32(a, true, true);
 }
 
-/** @brief i386's sendfile(2) with a 32-bit offset: the shared sendfile on a 64-bit copy of it, written back; an offset past 2 GiB - 1 is EOVERFLOW as the kernel gives it. */
+/** @brief Legacy sendfile(2) with a signed guest-endian 32-bit offset. */
 int64_t lx_fs_sendfile32(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
     if (!a[2])
-        return lx_sendfile_run((int)a[0], (int)a[1], NULL, (uint32_t)a[3]);
+        return lx_sendfile_run((int)a[0], (int)a[1], NULL, (uint32_t)a[3], INT64_MAX);
     uint32_t o32;
     if (!lx_get_u32s(a[2], &o32, 1))
         return -L_EFAULT;
     int64_t off = (int32_t)o32;
-    int64_t r = lx_sendfile_run((int)a[0], (int)a[1], &off, (uint32_t)a[3]);
+    int64_t r = lx_sendfile_run((int)a[0], (int)a[1], &off, (uint32_t)a[3], INT32_MAX);
     if (r == -L_EBADF || off < 0)
         return r;
-    if (off > 0x7fffffff)
-        return -L_EOVERFLOW;
     o32 = (uint32_t)off;
     return lx_put_u32s(a[2], &o32, 1) ? r : -L_EFAULT;
 }

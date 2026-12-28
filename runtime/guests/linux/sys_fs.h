@@ -367,7 +367,7 @@ int64_t lx_stat_fd(int fd, l_stat *st);
 int64_t lx_select(int n, const uint64_t sets[3], int64_t timeout_ns, int64_t *left);
 
 /** @brief sendfile(2) from guest descriptor in_fd to out_fd, from *offp (updated) or the input's position when offp is NULL: bytes or -errno. */
-int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count);
+int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count, int64_t limit);
 
 /** @brief Handlers of the file system calls only x86-64 and i386 have, with their arguments as those take them; arch_x64.c and arch_i386.c run them through lx_io_call, but lx_fs_getdents and lx_fs_readdir directly, since they take lx_big themselves. */
 lx_sys_fn lx_fs_select, lx_fs_old_select, lx_fs_getdents, lx_fs_readdir, lx_fs_ustat, lx_fs_oldstat, lx_fs_oldlstat, lx_fs_oldfstat;
