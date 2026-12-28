@@ -103,7 +103,10 @@ int64_t lx_mnt_pick_memory_fs(const char *path, uint64_t *id, uint64_t *table);
 /** @brief Applies a superblock read-only change to the captured mount; requires lx_big. */
 int64_t lx_mnt_reconfigure_memory_fs(uint64_t id, uint64_t table, int readonly);
 /** @brief Captures a reference to a detached clone of a named tmpfs root. */
-int64_t lx_mnt_clone_tmpfs(const char *path, void *out);
+int64_t lx_mnt_clone_tree(const char *path, bool recursive, void *out);
+int64_t lx_mnt_new_detached(bool ramfs, uint32_t mode, uint32_t flags, void *out);
+int64_t lx_mnt_clone_map(const void *clone, const char *path, char *out, size_t cap, lx_mnt_hit *hit);
+int64_t lx_mnt_map_from(uint64_t id, const char *path, char *out, size_t cap, lx_mnt_hit *hit);
 size_t lx_mnt_clone_size(void);
 /** @brief Attaches the captured tmpfs clone to the current guest namespace. */
 int64_t lx_mnt_attach_clone(const void *clone, const char *dst, uint64_t *attached_id);
@@ -111,7 +114,8 @@ void lx_mnt_clone_set_attrs(void *clone, uint32_t set, uint32_t clear);
 /** @brief Changes a detached clone's registry count without unmapping the local snapshot. */
 void lx_mnt_clone_ref(const void *clone, bool acquire);
 /** @brief Creates a detached mount descriptor for the supported open_tree clone form. */
-int64_t lx_open_tree_clone(int32_t dirfd, uint64_t path, bool follow, bool cloexec);
+int64_t lx_open_tree_clone(int32_t dirfd, uint64_t path, bool follow, bool cloexec, bool recursive, bool empty);
+int64_t lx_detached_map(void *data, const char *path, char *out, size_t cap, lx_mnt_hit *hit);
 int64_t lx_mnt_move(const char *src, const char *dst);
 int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear);
 int64_t lx_mnt_set_basic_attrs_by_id(uint64_t id, uint32_t set, uint32_t clear);

@@ -894,7 +894,7 @@ static int64_t map_guest(const char *done, char *out, size_t cap, lx_mnt_hit *hi
     return 0;
 }
 
-static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, char *resolved)
+static int64_t mnt_walk_from(const char *guest, char *out, size_t cap, bool follow, char *resolved, void *detached)
 {
     char abs[PATH_CAP], rest[PATH_CAP], done[PATH_CAP], host[PATH_CAP], target[PATH_CAP];
     if (guest[0] == '/') {
@@ -903,7 +903,7 @@ static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, c
         strcpy(abs, guest);
     } else {
         char cwd[PATH_CAP];
-        const char *base = base_of(guest);
+        const char *base = detached ? "/" : base_of(guest);
         if (base)
             snprintf(cwd, sizeof cwd, "%s", base);
         else if (!lx_mnt_cwd(cwd, sizeof cwd))
@@ -950,7 +950,7 @@ static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, c
         bool last = strspn(p, "/") == strlen(p);
         if (last && !follow)
             continue;
-        int64_t rc = map_guest(done, host, sizeof host, &hit, &memo);
+        int64_t rc = detached ? lx_detached_map(detached, done, host, sizeof host, &hit) : map_guest(done, host, sizeof host, &hit, &memo);
         if (rc < 0)
             return rc;
         l_stat st;
@@ -964,6 +964,8 @@ static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, c
         target[n] = 0;
         char next[PATH_CAP];
         size_t tail = strlen(p);
+        if (target[0] == '/')
+            detached = NULL;
         dlen = target[0] == '/' ? 0 : mark;
         done[dlen] = 0;
         if ((size_t)n + 1 + tail >= sizeof next)
@@ -980,7 +982,7 @@ static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, c
     }
     if (resolved)
         strcpy(resolved, done);
-    int64_t rc = map_guest(done, out, cap, &hit, &memo);
+    int64_t rc = detached ? lx_detached_map(detached, done, out, cap, &hit) : map_guest(done, out, cap, &hit, &memo);
     if (rc < 0)
         return rc;
     lx_mnt_note(&hit);
@@ -992,6 +994,11 @@ static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, c
         out[n + 1] = 0;
     }
     return 0;
+}
+
+static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, char *resolved)
+{
+    return mnt_walk_from(guest, out, cap, follow, resolved, NULL);
 }
 
 int64_t lx_mnt_resolve(const char *guest, bool follow, char *resolved, char *host, size_t cap) { return mnt_walk(guest, host, cap, follow, resolved); }
@@ -1561,14 +1568,19 @@ static int64_t truncate_read_handle(int dir, const char *path, uint32_t flags, c
 static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode_arg, const l_stat *expected)
 {
     int dir;
-    int64_t rc = dir_arg(dirfd, path, &dir);
-    if (rc < 0)
+    void *detached = NULL;
+    bool from_tree = path[0] && path[0] != '/' && dirfd != L_AT_FDCWD &&
+                     lx_fd_get_object((int32_t)dirfd, LX_FD_DETACHED_MOUNT, &detached) == 0;
+    int64_t rc = 0;
+    if (from_tree)
+        dir = HIO_CWD;
+    else if ((rc = dir_arg(dirfd, path, &dir)) < 0)
         return rc;
     bool path_only = (flags & L_O_PATH) != 0;
     if (path_only)
         flags &= L_O_PATH | L_O_DIRECTORY | L_O_NOFOLLOW | L_O_CLOEXEC;
     uint32_t mode = mode_arg & ~lx.umask;
-    const rl_linux_module *vm = module_at(path);
+    const rl_linux_module *vm = from_tree ? NULL : module_at(path);
     if (vm) {
         if (expected)
             return -L_ESTALE;
@@ -1584,7 +1596,7 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         }
         return fd;
     }
-    if (vdir_exists(path) && !root_real(path)) {
+    if (!from_tree && vdir_exists(path) && !root_real(path)) {
         if (expected)
             return -L_ESTALE;
         if (path_only)
@@ -1605,10 +1617,10 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         return fd;
     }
     int64_t miss;
-    if (loader_miss(c, path, &miss))
+    if (!from_tree && loader_miss(c, path, &miss))
         return miss;
     lx_ns_token ns = { 0 };
-    int64_t synth = proc_view(path, flags, &ns);
+    int64_t synth = from_tree ? PROC_HOST : proc_view(path, flags, &ns);
     if (synth != PROC_HOST) {
         if (!expected || synth < 0)
             return synth;
@@ -1616,7 +1628,8 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         return -L_ESTALE;
     }
     char hp[PATH_CAP];
-    rc = host_path(path, hp, sizeof hp, !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL));
+    bool follow = !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL);
+    rc = from_tree ? mnt_walk_from(path, hp, sizeof hp, follow, NULL, detached) : host_path(path, hp, sizeof hp, follow);
     if (rc < 0)
         return rc;
     synth = proc_aio_at(dir, hp, flags);
@@ -2161,7 +2174,16 @@ static int64_t stat_of(int64_t dirfd, uint64_t path_addr, uint64_t flags, l_stat
 static int64_t stat_path(int64_t dirfd, const char *path, uint64_t flags, l_stat *st)
 {
     int64_t rc;
-    if (path[0] == 0 && (flags & L_AT_EMPTY_PATH)) {
+    bool empty = !path[0] && (flags & L_AT_EMPTY_PATH);
+    void *detached;
+    if ((empty || (path[0] && path[0] != '/')) && (int32_t)dirfd != L_AT_FDCWD &&
+        lx_fd_get_object((int32_t)dirfd, LX_FD_DETACHED_MOUNT, &detached) == 0) {
+        char hp[PATH_CAP];
+        bool follow = (flags & L_AT_SYMLINK_NOFOLLOW) == 0;
+        rc = mnt_walk_from(empty ? "." : path, hp, sizeof hp, follow, NULL, detached);
+        return rc < 0 ? rc : hio_stat(HIO_CWD, hp, !follow, st);
+    }
+    if (empty) {
         if ((int)dirfd == L_AT_FDCWD)
             return hio_stat(HIO_CWD, ".", false, st);
         const rl_linux_module *vm = lx_virt_fd((int)dirfd);

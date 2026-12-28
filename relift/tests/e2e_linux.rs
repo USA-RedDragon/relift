@@ -249,6 +249,16 @@ fn attached_mount_descriptor_attributes_match_native_linux() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
+fn detached_tree_paths_and_nested_mounts_match_native_linux() {
+    compare_mount_fixture(
+        "linux-detached-tree",
+        include_bytes!("e2e_linux/mount-detached-tree.c"),
+        b"detached tree paths and child mounts: ok\n",
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
 fn setns_validates_own_namespace_install_and_rejects_old_guest_descriptors() {
     compare_private_namespace_fixture(
         "linux-setns-install",

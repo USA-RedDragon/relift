@@ -2676,6 +2676,12 @@ TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
     CHECK_EQ(S1(c, NR_close, ctx), 0);
     CHECK_EQ(guest_slurp(c, "/proc/self/mountinfo", after, sizeof after), n);
     CHECK(memcmp(before, after, (size_t)n) == 0);
+    uint64_t unattached = str(M + 0x180, "unattached");
+    int64_t early = S4(c, NR_openat, fsfd, unattached, L_O_CREAT | L_O_WRONLY, 0600);
+    CHECK(early >= 0);
+    CHECK_EQ(S4(c, NR_write, early, str(M + 0x440, "C"), 1, 0), 1);
+    CHECK_EQ(S1(c, NR_close, early), 0);
+    CHECK_EQ(gopen(c, "target/unattached", L_O_RDONLY), -L_ENOENT);
     CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, miss, 4), -L_ENOENT);
     CHECK_EQ(sys(c, NR_move_mount, fsfd, empty, (uint64_t)-100, dst, 4), 0);
     int64_t copy = S1(c, NR_dup, fsfd);
@@ -2694,6 +2700,8 @@ TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
     char bytes[8];
     CHECK_EQ(guest_slurp(c, "target/file", bytes, sizeof bytes), 3);
     CHECK(memcmp(bytes, "abc", 3) == 0);
+    CHECK_EQ(guest_slurp(c, "target/unattached", bytes, sizeof bytes), 1);
+    CHECK_EQ(bytes[0], 'C');
     CHECK_EQ(S2(c, NR_umount2, dst, 0), 0);
     CHECK_EQ(gopen(c, "target/file", L_O_RDONLY), -L_ENOENT);
 }
@@ -2847,6 +2855,96 @@ TEST(open_tree_clone_attaches_the_original_guest_mount_after_move)
     CHECK_EQ(guest_slurp(c, "saved/file", data, sizeof data), 4);
     CHECK_EQ(S2(c, NR_umount2, src, 0), 0);
     CHECK_EQ(S2(c, NR_umount2, saved, 0), 0);
+}
+
+TEST(detached_tree_remains_addressable_and_carries_nested_mounts)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = {0, 0, 0};
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    uint64_t src = str(M, "src"), dst = str(M + 0x40, "dst"), type = str(M + 0x80, "tmpfs");
+    uint64_t file = str(M + 0xc0, "file"), empty = str(M + 0x100, ""), sub = str(M + 0x140, "src/sub");
+    uint64_t leaf = str(M + 0x180, "sub/leaf"), data = str(M + 0x1c0, "A");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, src, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, dst, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, src, type, 0, 0), 0);
+    int64_t fd = gopen(c, "src/file", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, data, 1, 0), 1);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    int64_t tree = S4(c, NR_open_tree, CWD, src, 1 | L_O_CLOEXEC, 0);
+    CHECK(tree >= 0);
+    fd = S4(c, NR_openat, tree, file, L_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, sub, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, sub, type, 0, 0), 0);
+    fd = gopen(c, "src/sub/leaf", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, data, 1, 0), 1);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    tree = S4(c, NR_open_tree, CWD, src, 1 | L_O_CLOEXEC | 0x8000, 0);
+    CHECK(tree >= 0);
+    fd = S4(c, NR_openat, tree, leaf, L_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    uint64_t buf = M + 0x200, ids_out[3];
+    CHECK_EQ(sys(c, NR_statx, CWD, src, 0, 0x4000, buf), 0);
+    memcpy(&ids_out[0], at(buf + 144), 8);
+    CHECK_EQ(sys(c, NR_statx, tree, empty, L_AT_EMPTY_PATH, 0x4000, buf), 0);
+    memcpy(&ids_out[1], at(buf + 144), 8);
+    CHECK_EQ(sys(c, NR_statx, tree, leaf, 0, 0x4000, buf), 0);
+    memcpy(&ids_out[2], at(buf + 144), 8);
+    CHECK(ids_out[0] && ids_out[1] && ids_out[2]);
+    CHECK(ids_out[0] != ids_out[1] && ids_out[1] != ids_out[2]);
+    CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, dst, 4), 0);
+    CHECK_EQ(sys(c, NR_statx, CWD, dst, 0, 0x4000, buf), 0);
+    uint64_t id;
+    memcpy(&id, at(buf + 144), 8);
+    CHECK_EQ(id, ids_out[1]);
+    CHECK_EQ(sys(c, NR_statx, CWD, str(M + 0x340, "dst/sub/leaf"), 0, 0x4000, buf), 0);
+    memcpy(&id, at(buf + 144), 8);
+    CHECK_EQ(id, ids_out[2]);
+    uint64_t moved = str(M + 0x500, "moved"), moved_sub = str(M + 0x540, "moved/sub");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, moved, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_move_mount, CWD, dst, CWD, moved, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, moved_sub, type, 0, 0), 0);
+    fd = gopen(c, "moved/sub/top", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    fd = S4(c, NR_openat, tree, str(M + 0x580, "sub/top"), L_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    CHECK_EQ(S2(c, NR_umount2, moved_sub, 0), 0);
+    CHECK_EQ(sys(c, NR_move_mount, CWD, moved, CWD, dst, 0), 0);
+    char out[8];
+    CHECK_EQ(guest_slurp(c, "dst/sub/leaf", out, sizeof out), 1);
+    CHECK_EQ(out[0], 'A');
+    int64_t subdir = S4(c, NR_openat, CWD, sub, L_O_PATH | L_O_DIRECTORY, 0);
+    CHECK(subdir >= 0);
+    tree = S4(c, NR_open_tree, subdir, empty, 1 | L_O_CLOEXEC | L_AT_EMPTY_PATH, 0);
+    CHECK(tree >= 0);
+    fd = S4(c, NR_openat, tree, str(M + 0x380, "leaf"), L_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    CHECK_EQ(S1(c, NR_close, subdir), 0);
+    uint64_t plain = str(M + 0x400, "src/plain");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, plain, 0755, 0), 0);
+    fd = gopen(c, "src/plain/marker", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    tree = S4(c, NR_open_tree, CWD, plain, 1 | L_O_CLOEXEC, 0);
+    CHECK(tree >= 0);
+    fd = S4(c, NR_openat, tree, str(M + 0x440, "marker"), L_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S4(c, NR_openat, tree, str(M + 0x480, "../file"), L_O_RDONLY, 0), -L_ENOENT);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
 }
 
 TEST(detached_move_follows_target_symlink_only_when_requested)

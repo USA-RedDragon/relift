@@ -529,7 +529,6 @@ static int64_t install_path(const at_target *t, bool nofollow, bool cloexec)
     return g;
 }
 
-/** @brief The flag checks of open_tree and open_tree_attr: unknown flags are EINVAL, AT_RECURSIVE needs OPEN_TREE_CLONE; a clone or a new namespace makes a detached mount, which is refused here. The supported named tmpfs clone is handled separately. */
 static int64_t tree_flags(uint32_t flags)
 {
     if (flags & ~(uint32_t)(AT_EMPTY | AT_NO_AUTOMOUNT | AT_RECURSIVE | AT_NOFOLLOW | OPEN_TREE_CLONE | OPEN_TREE_NAMESPACE | OPEN_TREE_CLOEXEC))
@@ -553,14 +552,10 @@ static int64_t sys_open_tree(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     uint32_t flags = (uint32_t)a[2];
-    if (!strcmp(lx_arch_name, "ppc") || !strcmp(lx_arch_name, "riscv32") || !strcmp(lx_arch_name, "riscv64")) {
-        if (flags == (OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC))
-            return lx_mnt_active() ? lx_open_tree_clone((int32_t)a[0], a[1], true, true) : -L_EPERM;
-        int64_t rc = tree_flags(flags);
-        return rc == -L_EINVAL ? rc : -L_EPERM;
-    }
-    if ((flags & OPEN_TREE_CLONE) && !(flags & ~(uint32_t)(OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | AT_NOFOLLOW)))
-        return lx_open_tree_clone((int32_t)a[0], a[1], (flags & AT_NOFOLLOW) == 0, (flags & OPEN_TREE_CLOEXEC) != 0);
+    if ((flags & OPEN_TREE_CLONE) &&
+        !(flags & ~(uint32_t)(OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | AT_NOFOLLOW | AT_RECURSIVE | AT_EMPTY | AT_NO_AUTOMOUNT)))
+        return lx_open_tree_clone((int32_t)a[0], a[1], (flags & AT_NOFOLLOW) == 0, (flags & OPEN_TREE_CLOEXEC) != 0,
+                                  (flags & AT_RECURSIVE) != 0, (flags & AT_EMPTY) != 0);
     int64_t rc = tree_flags(flags);
     return rc < 0 ? rc : open_tree_path((int32_t)a[0], a[1], flags);
 }

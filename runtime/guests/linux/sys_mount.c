@@ -269,11 +269,7 @@ typedef struct fs_context {
 
 typedef struct detached_mount {
     uint32_t lock;
-    uint32_t mode;
-    uint32_t flags;
     uint64_t attached_id;
-    bool cloned;
-    bool ramfs;
     uint64_t snapshot[];
 } detached_mount;
 
@@ -290,8 +286,7 @@ uint64_t lx_detached_id(const void *data)
 void lx_detached_ref(void *data, bool acquire)
 {
     const detached_mount *mount = data;
-    if (mount->cloned)
-        lx_mnt_clone_ref(mount->snapshot, acquire);
+    lx_mnt_clone_ref(mount->snapshot, acquire);
 }
 
 static void detached_destroy(void *data)
@@ -348,6 +343,18 @@ static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     ctx->ramfs = ramfs;
     ctx->mode = ramfs ? 0755 : 01777;
     return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSOPEN_CLOEXEC) != 0, backing, 0);
+}
+
+int64_t lx_detached_map(void *data, const char *path, char *out, size_t cap, lx_mnt_hit *hit)
+{
+    detached_mount *mount = data;
+    object_lock(&mount->lock);
+    uint64_t id = lx_detached_id(mount);
+    int64_t rc = id ? lx_mnt_map_from(id, path, out, cap, hit) : -L_ENOENT;
+    if (rc == -L_ENOENT)
+        rc = lx_mnt_clone_map(mount->snapshot, path, out, cap, hit);
+    object_unlock(&mount->lock);
+    return rc;
 }
 
 static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory);
@@ -508,7 +515,6 @@ static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return ctx->picked_id ? context_reconfigure(ctx, cmd, key) : context_config(ctx, cmd, key, value);
 }
 
-/** @brief Takes a sealed memory-filesystem context and returns an unattached guest mount. Its empty filesystem is materialized when first attached. */
 static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -537,9 +543,14 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         object_unlock(&ctx->lock);
         return -L_ENOMEM;
     }
-    mount->mode = ctx->mode;
-    mount->ramfs = ctx->ramfs;
-    mount->flags = attr;
+    rc = lx_mnt_new_detached(ctx->ramfs, ctx->mode, attr, mount->snapshot);
+    if (rc < 0) {
+        detached_destroy(mount);
+        if (backing >= 0)
+            hio_close(backing);
+        object_unlock(&ctx->lock);
+        return rc;
+    }
     rc = lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, (flags & FSMOUNT_CLOEXEC) != 0, backing, 0);
     if (rc >= 0)
         ctx->taken = true;
@@ -547,12 +558,10 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc;
 }
 
-static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory)
+static int64_t named_mount_text(int32_t dirfd, const char *text, bool follow, char guest[PATH_CAP], bool *directory)
 {
-    char text[PATH_CAP], path[PATH_CAP], host[PATH_CAP];
-    int64_t rc = lx_cstr(addr, text, sizeof text);
-    if (rc < 0)
-        return rc;
+    char path[PATH_CAP], host[PATH_CAP];
+    int64_t rc;
     if (!text[0])
         return -L_ENOENT;
     const char *start = text;
@@ -583,29 +592,38 @@ static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char 
     return rc;
 }
 
-int64_t lx_open_tree_clone(int32_t dirfd, uint64_t addr, bool follow, bool cloexec)
+static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory)
+{
+    char text[PATH_CAP];
+    int64_t rc = lx_cstr(addr, text, sizeof text);
+    return rc < 0 ? rc : named_mount_text(dirfd, text, follow, guest, directory);
+}
+
+int64_t lx_open_tree_clone(int32_t dirfd, uint64_t addr, bool follow, bool cloexec, bool recursive, bool empty)
 {
     if (!lx_cred_capable(CAP_SYS_ADMIN))
         return refused();
     int64_t rc = lx_mnt_activate();
     if (rc < 0)
         return rc;
-    char path[PATH_CAP];
-    rc = named_mount_path(dirfd, addr, follow, path, NULL);
+    char path[PATH_CAP], text[PATH_CAP];
+    rc = lx_cstr(addr, text, sizeof text);
+    if (rc < 0)
+        return rc;
+    rc = named_mount_text(dirfd, !*text && empty ? "." : text, follow, path, NULL);
     if (rc < 0)
         return rc;
     int backing = -1;
     detached_mount *mount = hio_shared_alloc(detached_size(), &backing);
     if (!mount)
         return -L_ENOMEM;
-    rc = lx_mnt_clone_tmpfs(path, mount->snapshot);
+    rc = lx_mnt_clone_tree(path, recursive, mount->snapshot);
     if (rc < 0) {
         detached_destroy(mount);
         if (backing >= 0)
             hio_close(backing);
         return rc;
     }
-    mount->cloned = true;
     return lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, cloexec, backing, 0);
 }
 
@@ -637,10 +655,7 @@ static int64_t attach_detached(const uint64_t a[6], bool follow_target)
         object_unlock(&mount->lock);
         return -L_EINVAL;
     }
-    char options[32];
-    snprintf(options, sizeof options, "mode=%04o", mount->mode);
-    rc = mount->cloned ? lx_mnt_attach_clone(mount->snapshot, target, &mount->attached_id)
-                                              : lx_mnt_new(mount->ramfs ? "ramfs" : "tmpfs", "none", target, mount->flags, options, &mount->attached_id);
+    rc = lx_mnt_attach_clone(mount->snapshot, target, &mount->attached_id);
     object_unlock(&mount->lock);
     return rc;
 }
@@ -694,7 +709,7 @@ static int64_t set_fd_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear)
         return rc;
     detached_mount *mount = data;
     object_lock(&mount->lock);
-    if (!mount->cloned || lx_detached_id(mount))
+    if (lx_detached_id(mount))
         rc = refused();
     else
         lx_mnt_clone_set_attrs(mount->snapshot, set, clear);

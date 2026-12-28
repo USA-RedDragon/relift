@@ -72,9 +72,16 @@ typedef struct mnt_sb {
 } mnt_sb;
 
 /** @brief A detached clone retains an independent reference to the tmpfs backing. */
-typedef struct mnt_clone {
+typedef struct mnt_clone_entry {
+    uint64_t id;
+    uint32_t old;
     mnt_ent entry;
     mnt_sb sb;
+} mnt_clone_entry;
+
+typedef struct mnt_clone {
+    uint32_t count;
+    mnt_clone_entry nodes[MNT_MAX];
 } mnt_clone;
 
 /** @brief The table, in memory shared across fork. */
@@ -84,8 +91,6 @@ typedef struct mnt_table {
     uint32_t lock;
     uint32_t procs;
     int32_t owner;
-    uint64_t next_id;
-    uint32_t next_old;
     uint32_t next_sb;
     uint32_t next_peer;
     uint32_t count;
@@ -98,6 +103,8 @@ typedef struct mnt_table {
 /** @brief How many mount tables use each tmpfs backing, shared by every process of the program (fork) whatever namespace it is in: a namespace copy shares its file systems, as the kernel's does, so a backing goes only when no table uses it. */
 typedef struct mnt_registry {
     uint64_t next_table;
+    uint64_t next_id;
+    uint32_t next_old;
     uint32_t lock;
     uint32_t refs[MNT_REG];
 } mnt_registry;
@@ -306,8 +313,8 @@ bool lx_mnt_init(const char *program, int table, int registry)
     T->identity = ++R->next_table;
     T->procs = 1;
     T->owner = hio_pid();
-    T->next_id = LX_MNT_ROOT_ID;
-    T->next_old = LX_MNT_ROOT_OLD;
+    R->next_id = LX_MNT_ROOT_ID;
+    R->next_old = LX_MNT_ROOT_OLD;
     T->next_sb = 1;
     T->next_peer = 1;
     char base[PATH_CAP], name[64];
@@ -395,6 +402,14 @@ static uint32_t effective(const mnt_ent *e)
     return e->flags | (s ? s->flags & LX_MS_RDONLY : 0) | (e->forced_ro ? LX_MS_RDONLY : 0);
 }
 
+static void assign_mount_id(uint64_t *id, uint32_t *old)
+{
+    reg_lock();
+    *id = R->next_id++;
+    *old = R->next_old++;
+    reg_unlock();
+}
+
 static int free_slot(void)
 {
     for (int i = 0; i < MNT_MAX; i++)
@@ -427,9 +442,8 @@ static mnt_ent *add(const char *point, uint8_t kind, const char *backing, uint32
     g_dirty = true;
     T->live[T->count++] = (uint8_t)slot;
     e->kind = kind;
-    e->id = T->next_id++;
+    assign_mount_id(&e->id, &e->old);
     e->over = e->id;
-    e->old = T->next_old++;
     e->parent = parent >= 0 ? T->e[parent].id : e->id;
     e->parent_old = parent >= 0 ? T->e[parent].old : 1;
     e->sb = sb;
@@ -489,17 +503,9 @@ int64_t lx_mnt_activate(void)
     return 0;
 }
 
-int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
+static int64_t map_entry(const mnt_ent *e, const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
 {
-    lock();
-    int i = covering(guest);
-    if (i < 0) {
-        unlock();
-        *hit = (lx_mnt_hit){ 0 };
-        return copy(out, cap, guest) ? 0 : -L_ENAMETOOLONG;
-    }
-    const mnt_ent *e = &T->e[i];
-    *hit = (lx_mnt_hit){ .id = e->id, .old = e->old, .flags = effective(e), .kind = e->kind, .at_root = !strcmp(guest, e->point) };
+    *hit = (lx_mnt_hit){ .id = e->id, .old = e->old, .flags = effective(e), .kind = e->kind, .at_root = !strcmp(e->point, guest) };
     size_t plen = strlen(e->point);
     const char *rest = plen == 1 ? guest : guest + plen;
     bool host_root = e->backing[0] == '/' && !e->backing[1];
@@ -511,8 +517,66 @@ int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
         memcpy(out, e->backing, blen);
         memcpy(out + blen, rest, rlen + 1);
     }
-    unlock();
     return fits ? 0 : -L_ENAMETOOLONG;
+}
+
+int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
+{
+    lock();
+    int i = covering(guest);
+    int64_t rc;
+    if (i >= 0) {
+        rc = map_entry(&T->e[i], guest, out, cap, hit);
+    } else {
+        *hit = (lx_mnt_hit){ 0 };
+        rc = copy(out, cap, guest) ? 0 : -L_ENAMETOOLONG;
+    }
+    unlock();
+    return rc;
+}
+
+int64_t lx_mnt_map_from(uint64_t id, const char *path, char *out, size_t cap, lx_mnt_hit *hit)
+{
+    lock();
+    const mnt_ent *entry = NULL;
+    for (uint32_t i = 0; i < T->count; ++i) {
+        const mnt_ent *e = &T->e[T->live[i]];
+        if (e->id == id) {
+            entry = e;
+            break;
+        }
+    }
+    if (!entry) {
+        unlock();
+        return -L_ENOENT;
+    }
+    char guest[PATH_CAP];
+    const char *head = !strcmp(entry->point, "/") ? "" : entry->point;
+    int n = snprintf(guest, sizeof guest, "%s%s", head, *head && !strcmp(path, "/") ? "" : path);
+    if (n < 0 || (size_t)n >= sizeof guest) {
+        unlock();
+        return -L_ENAMETOOLONG;
+    }
+    for (uint32_t depth = 0; depth < T->count; ++depth) {
+        const mnt_ent *child = NULL;
+        size_t size = 0;
+        for (uint32_t i = 0; i < T->count; ++i) {
+            const mnt_ent *e = &T->e[T->live[i]];
+            if (e == entry || e->parent != entry->id || !under(e->point, guest))
+                continue;
+            size_t len = strlen(e->point);
+            if (!child || len < size || (len == size && e->over > child->over)) {
+                child = e;
+                size = len;
+            }
+        }
+        if (!child)
+            break;
+        entry = child;
+    }
+    int64_t rc = map_entry(entry, guest, out, cap, hit);
+    unlock();
+    return rc;
 }
 
 bool lx_mnt_guest_name(const char *host, char *out, size_t cap)
@@ -927,69 +991,235 @@ int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear)
 
 size_t lx_mnt_clone_size(void) { return sizeof(mnt_clone); }
 
-int64_t lx_mnt_clone_tmpfs(const char *path, void *out)
+static bool clone_backing(const mnt_ent *e, const mnt_sb *s)
+{
+    return s && s->tmpfs && s->reg && !e->locked && !(e->prop & MS_UNBINDABLE);
+}
+
+static bool clone_contains(const mnt_clone *clone, uint64_t id)
+{
+    for (uint32_t i = 0; i < clone->count; ++i)
+        if (clone->nodes[i].entry.id == id)
+            return true;
+    return false;
+}
+
+static void clone_add(mnt_clone *clone, const mnt_ent *e, const mnt_sb *s, const char *point)
+{
+    mnt_clone_entry *node = &clone->nodes[clone->count++];
+    assign_mount_id(&node->id, &node->old);
+    node->entry = *e;
+    node->sb = *s;
+    copy(node->entry.point, sizeof node->entry.point, point);
+    reg_ref(s->reg);
+}
+
+int64_t lx_mnt_clone_tree(const char *path, bool recursive, void *out)
 {
     mnt_clone *clone = out;
-    int64_t rc = -L_EPERM;
     lock();
-    int i = top_at(path);
-    if (i >= 0) {
-        const mnt_ent *e = &T->e[i];
-        const mnt_sb *s = sb_of(e->sb);
-        if (s && s->tmpfs && !strcmp(e->fstype, "tmpfs") && !e->locked && !(e->prop & MS_UNBINDABLE)) {
-            if (!s->reg) {
-                rc = -L_ENOSPC;
-            } else {
-                clone->entry = *e;
-                clone->sb = *s;
-                reg_ref(s->reg);
-                rc = 0;
+    int root = covering(path);
+    const mnt_ent *e = root >= 0 ? &T->e[root] : NULL;
+    const mnt_sb *s = e ? sb_of(e->sb) : NULL;
+    if (!e || !clone_backing(e, s)) {
+        unlock();
+        return -L_EPERM;
+    }
+    mnt_ent origin = *e;
+    size_t point_len = !strcmp(e->point, "/") ? 0 : strlen(e->point);
+    const char *suffix = path + point_len;
+    if (suffix[0] && strcmp(suffix, "/")) {
+        int back_len = snprintf(origin.backing, sizeof origin.backing, "%s%s", e->backing, suffix);
+        int root_len = snprintf(origin.root, sizeof origin.root, "%s%s", strcmp(e->root, "/") ? e->root : "", suffix);
+        if (back_len < 0 || (size_t)back_len >= sizeof origin.backing || root_len < 0 || (size_t)root_len >= sizeof origin.root) {
+            unlock();
+            return -L_ENAMETOOLONG;
+        }
+    }
+    clone_add(clone, &origin, s, "/");
+    size_t prefix = !strcmp(path, "/") ? 0 : strlen(path);
+    int64_t rc = 0;
+    for (uint32_t todo = 0; recursive && todo < clone->count && !rc; ++todo) {
+        uint64_t parent = clone->nodes[todo].entry.id;
+        for (int i = 0; i < MNT_MAX; ++i) {
+            const mnt_ent *child = &T->e[i];
+            if (!child->used || child->parent != parent || !under(path, child->point) ||
+                (child->prop & MS_UNBINDABLE) || clone_contains(clone, child->id))
+                continue;
+            const mnt_sb *sb = sb_of(child->sb);
+            if (!clone_backing(child, sb)) {
+                rc = -L_EPERM;
+                break;
             }
+            clone_add(clone, child, sb, child->point[prefix] ? child->point + prefix : "/");
         }
     }
     unlock();
+    if (rc) {
+        lx_mnt_clone_ref(clone, false);
+        clone->count = 0;
+    }
     return rc;
+}
+
+int64_t lx_mnt_new_detached(bool ramfs, uint32_t mode, uint32_t flags, void *out)
+{
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    mnt_clone *clone = out;
+    mnt_clone_entry node = { 0 };
+    mnt_ent *e = &node.entry;
+    mnt_sb *s = &node.sb;
+    char base[MNT_PATH];
+    lock();
+    copy(base, sizeof base, T->tmpbase);
+    int n = snprintf(s->dir, sizeof s->dir, "%s/%d-%u", base, (int)T->owner, T->next_sb++);
+    unlock();
+    if (!*base)
+        return -L_ENOMEM;
+    if (n < 0 || (size_t)n >= sizeof s->dir)
+        return -L_ENAMETOOLONG;
+    s->reg = reg_new();
+    if (!s->reg)
+        return -L_ENOSPC;
+    rc = mkdirs(base);
+    if (rc >= 0)
+        rc = hio_mkdir(HIO_CWD, s->dir, 0700);
+    if (rc < 0) {
+        reg_drop(s->reg);
+        return rc;
+    }
+    rc = hio_chmod(HIO_CWD, s->dir, mode);
+    if (rc < 0) {
+        reg_drop(s->reg);
+        rm_tree(s->dir);
+        return rc;
+    }
+    s->tmpfs = 1;
+    if (mode != (ramfs ? 0755u : TMPFS_DEFAULT_MODE))
+        snprintf(s->data, sizeof s->data, "mode=%o", mode);
+    e->kind = LX_MNT_TMPFS;
+    e->flags = flags;
+    copy(e->point, sizeof e->point, "/");
+    copy(e->root, sizeof e->root, "/");
+    copy(e->backing, sizeof e->backing, s->dir);
+    copy(e->fstype, sizeof e->fstype, ramfs ? "ramfs" : "tmpfs");
+    copy(e->source, sizeof e->source, "none");
+    assign_mount_id(&node.id, &node.old);
+    clone->nodes[0] = node;
+    clone->count = 1;
+    return 0;
+}
+
+int64_t lx_mnt_clone_map(const void *data, const char *path, char *out, size_t cap, lx_mnt_hit *hit)
+{
+    const mnt_clone *clone = data;
+    if (!clone->count)
+        return -L_EINVAL;
+    const mnt_clone_entry *best = &clone->nodes[0];
+    size_t best_len = 1;
+    for (uint32_t i = 1; i < clone->count; ++i) {
+        const mnt_clone_entry *node = &clone->nodes[i];
+        size_t len = strlen(node->entry.point);
+        if (under(node->entry.point, path) &&
+            (len > best_len || (len == best_len && node->entry.over > best->entry.over))) {
+            best = node;
+            best_len = len;
+        }
+    }
+    const mnt_ent *e = &best->entry;
+    *hit = (lx_mnt_hit){ .id = best->id, .old = best->old, .kind = e->kind,
+        .flags = e->flags | (best->sb.flags & LX_MS_RDONLY) | (e->forced_ro ? LX_MS_RDONLY : 0) };
+    const char *suffix = best_len == 1 ? (path[1] ? path : "") : path + best_len;
+    int n = snprintf(out, cap, "%s%s", e->backing, suffix);
+    return n < 0 || (size_t)n >= cap ? -L_ENAMETOOLONG : 0;
+}
+
+static mnt_sb *sb_registry(uint32_t reg)
+{
+    for (int i = 0; i < MNT_MAX; ++i)
+        if (T->s[i].id && T->s[i].reg == reg)
+            return &T->s[i];
+    return NULL;
 }
 
 int64_t lx_mnt_attach_clone(const void *data, const char *dst, uint64_t *attached_id)
 {
     const mnt_clone *clone = data;
-    if (strlen(dst) >= MNT_PATH)
+    size_t dst_len = strlen(dst);
+    if (dst_len >= MNT_PATH)
         return -L_ENAMETOOLONG;
     lock();
-    mnt_sb *s = NULL;
-    for (int i = 0; i < MNT_MAX; i++)
-        if (T->s[i].id && T->s[i].reg == clone->sb.reg) {
-            s = &T->s[i];
-            break;
+    uint32_t slots = 0, superblocks = 0, needed = 0;
+    for (int i = 0; i < MNT_MAX; ++i) {
+        slots += !T->e[i].used;
+        superblocks += !T->s[i].id;
+    }
+    if (!clone->count || clone->count > slots) {
+        unlock();
+        return -L_ENOSPC;
+    }
+    for (uint32_t i = 0; i < clone->count; ++i) {
+        const mnt_clone_entry *node = &clone->nodes[i];
+        if (i && strcmp(node->entry.point, "/") && dst_len + strlen(node->entry.point) >= MNT_PATH) {
+            unlock();
+            return -L_ENAMETOOLONG;
         }
-    if (!s && free_slot() >= 0) {
-        s = new_sb();
-        if (s) {
+        bool already = sb_registry(node->sb.reg) != NULL;
+        for (uint32_t k = 0; k < i && !already; ++k)
+            already = clone->nodes[k].sb.reg == node->sb.reg;
+        needed += !already;
+    }
+    if (needed > superblocks) {
+        unlock();
+        return -L_ENOSPC;
+    }
+    mnt_ent *added[MNT_MAX];
+    for (uint32_t i = 0; i < clone->count; ++i) {
+        const mnt_clone_entry *node = &clone->nodes[i];
+        const mnt_ent *from = &node->entry;
+        mnt_sb *s = sb_registry(node->sb.reg);
+        if (!s) {
+            s = new_sb();
             uint32_t id = s->id;
-            *s = clone->sb;
+            *s = node->sb;
             s->id = id;
             reg_ref(s->reg);
         }
-    }
-    const mnt_ent *from = &clone->entry;
-    mnt_ent *e = s ? add(dst, from->kind, from->backing, s->id) : NULL;
-    if (e) {
+        char point[MNT_PATH];
+        if (!i || !strcmp(from->point, "/"))
+            copy(point, sizeof point, dst);
+        else
+            snprintf(point, sizeof point, "%s%s", dst_len == 1 ? "" : dst, from->point);
+        mnt_ent *e = add(point, from->kind, from->backing, s->id);
+        added[i] = e;
+        e->id = node->id;
+        e->old = node->old;
         e->flags = from->flags;
         e->forced_ro = from->forced_ro;
         copy(e->root, sizeof e->root, from->root);
         copy(e->fstype, sizeof e->fstype, from->fstype);
         copy(e->source, sizeof e->source, from->source);
-        __atomic_store_n(attached_id, e->id, __ATOMIC_RELEASE);
+        for (uint32_t k = 0; i && k < i; ++k)
+            if (clone->nodes[k].entry.id == from->parent) {
+                e->parent = added[k]->id;
+                e->parent_old = added[k]->old;
+                break;
+            }
     }
+    __atomic_store_n(attached_id, added[0]->id, __ATOMIC_RELEASE);
     unlock();
-    return e ? 0 : -L_ENOSPC;
+    return 0;
 }
 
 void lx_mnt_clone_set_attrs(void *data, uint32_t set, uint32_t clear)
 {
     mnt_clone *clone = data;
-    clone->entry.flags = (clone->entry.flags & ~clear) | set;
+    if (clone->count) {
+        mnt_ent *e = &clone->nodes[0].entry;
+        e->flags = (e->flags & ~clear) | set;
+    }
 }
 
 void lx_mnt_clone_ref(const void *data, bool acquire)
@@ -997,10 +1227,13 @@ void lx_mnt_clone_ref(const void *data, bool acquire)
     const mnt_clone *clone = data;
     if (!clone)
         return;
-    if (acquire)
-        reg_ref(clone->sb.reg);
-    else if (reg_drop(clone->sb.reg))
-        rm_tree(clone->sb.dir);
+    for (uint32_t i = 0; i < clone->count; ++i) {
+        const mnt_sb *s = &clone->nodes[i].sb;
+        if (acquire)
+            reg_ref(s->reg);
+        else if (reg_drop(s->reg))
+            rm_tree(s->dir);
+    }
 }
 
 int64_t lx_mnt_move(const char *src, const char *dst)
@@ -1125,8 +1358,7 @@ static void renumber(void)
         mnt_ent *e = &T->e[i];
         if (!e->used)
             continue;
-        e->id = T->next_id++;
-        e->old = T->next_old++;
+        assign_mount_id(&e->id, &e->old);
     }
     for (int i = 0; i < MNT_MAX; i++) {
         mnt_ent *e = &T->e[i];
