@@ -957,6 +957,19 @@ Use authored, authorized homebrew and record model, firmware, access permissions
 
 **Service requests**
 
+- `APT:U:0x002B`: Check the pending-mailbox result, origin-slot selection, and state left by a repeated or abandoned HOME prepare. This is a named stop on an explicit guest request; relift's host menu does not send it.
+- `APT:U:0x000C`: For a foreground-to-HOME capture request, record the response command, sender, byte count, handle descriptor and lifetime. Compare an absent destination and an occupied mailbox, including notification and retained state.
+- `APT:U:0x0040`: Compare exact replies and retained capture bytes at lengths 0, 1, 31, 32 and 33 and after a new prepare. [3dbrew](https://3dbrew.org/wiki/APT:SendCaptureBufferInfo) describes a capped copy; [Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/service/apt/apt.cpp#L1095-L1107) requires a full structure.
+- `APT:U:0x002C`: Compare the result and retained state with no prepare, an aborted prepare and a successful handoff. Record wake-by-pause sender, payload and handle on return, and the ordering of cancel versus order-to-close when the suspended application is closed.
+- `APT:U:0x0002`: Check event identity and pending signals or parameters through Finalize then Initialize, and exact occupied-slot and invalid-attribute results.
+- `APT:U:0x000D`: Measure original versus copied length and output bytes on a short receive, ownership and consumption when output fails, and exact empty-mailbox and wrong-recipient replies.
+- `APT:U:0x000E`: Compare the handle descriptor and lifetime across two glances then a receive. Record exact short/empty/wrong-recipient replies and whether a failed output consumes DSP signals 8/9.
+- `cfg:u:0x0001`: Check authorized block IDs, sizes and read permissions. For an absent, denied or wrong-size block, record the exact result and whether the destination changes.
+- `fs:USER:0x080C`: Check exact unknown-archive, invalid lowpath, caller-permission and absent-media results, including reply words and whether a handle is published on failure. Use read-only authored fixtures; no save changes.
+- `gsp::Gpu:0x0008`: Check zero-byte, unmapped and crossing linear spans and distinguish invalid, wrong-kind and foreign-process handles, recording exact result precedence.
+- `ndm:u:0x0001`: Check lock-owner arbitration, daemon changes and exact results for an invalid mode, repeated entry and competing PID.
+- `ndm:u:0x0002`: Check owner release and daemon-resume order, and exact no-owner, non-owner, locked and repeated-leave results.
+
 - `srv::0x000C`, `srv::0x000D`: Measure semaphore saturation when notifications have been removed without consuming wait permits, including the returned recipient count for `0x000D`. See [SRV notifications](docs/coverage/3ds/SRV-NOTIFICATIONS.md).
 
 - `csnd:SND:0x0003`: Check playback status +8 with a nonzero sentinel across idle, mid-buffer, buffer switch and stop. Measure PSG noise seed/taps/rate/restart phase, square levels and capture input route, first sample, wrap/stop, cursor and completion as separate tests (see table above).
@@ -1005,8 +1018,8 @@ Use authored, authorized homebrew and record model, firmware, access permissions
 - `ir:USER:0x0018`: Check invalid packet counts and block permissions, partial initialization and shared ownership on failure.
 - `ir:USER:0x0019`: Distinguish count from index with two queued packets. Verify empty and excessive-release results.
 - `ir:USER:0x001A`: Identify when a changed ID affects outgoing frames and whether connected changes fail.
-- `ir:rst:0x0002`: Check raw mode values and flags against calibrated readings. Separate sample rate from reply format.
-- `ir:rst:0x0003`: Does shutdown reset calibration or clear the event? Check repeated shutdown result separately from power-off delay.
+- `ir:rst:0x0002`: Check raw ring samples and C-stick PAD flags against calibrated readings, separate event timing from packet shape, and record exact invalid-period and repeated-initialize results and effects.
+- `ir:rst:0x0003`: Check pending samples and event state at shutdown, power and calibration state on restart, and exact pre-initialize and repeated-shutdown results separately from power-off delay.
 - `ir:rst:0x0004`: Identify source of returned byte and behavior when its backing record is missing.
 - `ir:rst:0x0005`: Identify state byte and transition that changes it.
 - `ir:rst:0x0006`: Identify packed pair, byte order and reset values.
