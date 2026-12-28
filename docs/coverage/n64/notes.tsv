@@ -64,7 +64,7 @@ registers	n/a	0x1FC007FF:0x10	Sent only by the PIF-ROM boot code, which relift d
 registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot, which relift does not run
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
 registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and Transfer Pak transfers work, including MBC1M bank selection; full mapper support and physical timing remain unverified
-registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Block aliases, masked control reads, empty-block reads, both stop bits and independent write protection are tested; original cartridge status, empty writes, completion and calibration remain unverified
+registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Injected battery and crystal bits compose with the stopped flag in info/read/write; block aliases, masked control reads, empty-block reads, both stop bits and independent write protection are tested; original-cartridge absence and fault transitions, empty writes, completion and calibration remain unverified
 registers	partial	joybus:0x13	Randnet poll latches three LED bits and reports held matrix keys, Home status and four-key rollover; physical packet ordering and timing are not verified
 registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
 registers	n/a	joybus:0x0F	Unknown to the spec; no device uses it

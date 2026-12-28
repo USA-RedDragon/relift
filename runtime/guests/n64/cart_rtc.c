@@ -94,6 +94,12 @@ static uint64_t wall_seconds(void)
 
 static bool stopped(const n64_cart_rtc *rtc) { return (rtc->block[0][1] & 6u) != 0; }
 
+static uint8_t rtc_status(const n64_cart_rtc *rtc)
+{
+    return (uint8_t)((stopped(rtc) ? 0x80u : 0u) | (rtc->crystal_failed ? 2u : 0u) |
+                     (rtc->battery_failed ? 1u : 0u));
+}
+
 static uint64_t guest_seconds(const rl_n64 *m)
 {
     const n64_cart_rtc *rtc = &m->cart.rtc;
@@ -121,7 +127,7 @@ unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t 
         return 0;
     prepare(m);
     n64_cart_rtc *rtc = &m->cart.rtc;
-    uint8_t status = stopped(rtc) ? 0x80 : 0;
+    uint8_t status = rtc_status(rtc);
     unsigned block = send >= 2 ? input[1] & 3u : 3u;
     switch (input[0]) {
     case 6:
@@ -165,7 +171,7 @@ unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t 
             rtc->seconds = seconds;
             rtc->tick = rl_n64_now(m);
         }
-        output[0] = stopped(rtc) ? 0x80 : 0;
+        output[0] = rtc_status(rtc);
         rl_n64_cart_touch(m, SAVE_RTC);
         return 1u | (recv > 1 ? 2u : 0u);
     default:

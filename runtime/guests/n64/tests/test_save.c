@@ -118,6 +118,39 @@ static void eeprom_block(mach *t, const uint8_t *cmd, unsigned n, uint8_t *reply
     rl_n64_rdram_get(t->m, 0x2000 + 4, reply, n);
 }
 
+TEST(n64_cartridge_joybus_rtc_reports_independent_health_bits)
+{
+    mach t;
+    mach_new(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "true"), RL_SETTING_OK);
+    const uint8_t info[6] = {1, 3, 6};
+    const uint8_t read[13] = {2, 9, 7, 3};
+    uint8_t control[13] = {10, 1, 8, 0, 3};
+    uint8_t reply[13];
+    for (unsigned stopped = 0; stopped < 2; ++stopped) {
+        control[5] = (uint8_t)(stopped * 4u);
+        eeprom_block(&t, control, sizeof control, reply);
+        for (unsigned faults = 0; faults < 4; ++faults) {
+            t.m->cart.rtc.battery_failed = (faults & 1u) != 0;
+            t.m->cart.rtc.crystal_failed = (faults & 2u) != 0;
+            unsigned expected = stopped * 0x80u | faults;
+            eeprom_block(&t, info, sizeof info, reply);
+            CHECK_EQ(reply[1], 3u);
+            CHECK_EQ(reply[3], 0u);
+            CHECK_EQ(reply[4], 0x10u);
+            CHECK_EQ(reply[5], expected);
+            eeprom_block(&t, read, sizeof read, reply);
+            CHECK_EQ(reply[1], 9u);
+            CHECK_EQ(reply[12], expected);
+            eeprom_block(&t, control, sizeof control, reply);
+            CHECK_EQ(reply[1], 1u);
+            CHECK_EQ(reply[12], expected);
+        }
+    }
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "false"), RL_SETTING_OK);
+    mach_free(&t);
+}
+
 TEST(n64_cartridge_joybus_rtc_reads_aliases_and_the_empty_block)
 {
     mach t;

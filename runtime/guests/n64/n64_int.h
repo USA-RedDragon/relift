@@ -130,7 +130,7 @@ typedef struct n64_pak {
 typedef struct n64_cart_rtc {
     uint8_t block[2][8];
     uint64_t seconds, tick;
-    bool initialized;
+    bool initialized, battery_failed, crystal_failed;
 } n64_cart_rtc;
 
 /** @brief The PI device a cartridge bus access reaches. */
