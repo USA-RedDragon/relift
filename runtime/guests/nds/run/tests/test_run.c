@@ -1397,6 +1397,42 @@ TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_ds_mode_when_asked)
     rl_nds_run_free(&r);
 }
 
+TEST(dsi_handover_limits_console_id_to_system_base_tools)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 0x80000007u, "auto"), 0);
+    rl_nds_run_free(&r);
+    static const struct {
+        uint32_t title_high;
+        bool allowed;
+    } cases[] = {
+        {0, false},
+        {0x00030004, false},
+        {0x00030005, false},
+        {0x00030015, true},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        make_dsi_rom(2, 0x80000007u);
+        put32(g_dsi_rom + 0x234, cases[i].title_high);
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        const uint64_t id = 0xA5C31B92D4E6087Full;
+        rl_nds_dsi_set_console_id(r.m, id);
+        const uint32_t rom = 0x04004000u, port = 0x04004D00u;
+        rl_nds_write(r.m, RL_NDS_ARM7, rom, 4, 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, rom, 4) & 0x400u, cases[i].allowed ? 0 : 0x400u);
+        for (unsigned size = 1; size <= 4; size *= 2) {
+            uint32_t mask = UINT32_MAX >> (32 - size * 8);
+            for (unsigned off = 0; off < 8; off += size) {
+                uint32_t expected = cases[i].allowed ? (uint32_t)(id >> (off * 8)) & mask : 0;
+                CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, port + off, size), expected);
+                CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, port + off, size), 0);
+            }
+        }
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, port + 8, 2), 0);
+        rl_nds_run_free(&r);
+    }
+}
+
 TEST(nds_run_checks_dsi_boot_areas_before_copying_any_binary)
 {
     static rl_nds_run r;

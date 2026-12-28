@@ -807,6 +807,9 @@ static uint32_t dsi_ext7(const rl_nds_program *p)
  */
 static void dsi_settings(rl_nds *m, const rl_nds_program *p)
 {
+    uint32_t title_type = hdr32(p, 0x234);
+    if (title_type != 0x00030015u && title_type != 0x00030017u)
+        rl_nds_write(m, RL_NDS_ARM7, 0x04004000u, 4, NDS_ROM_NOID);
     rl_nds_dsi_set_ext(m, 0x8307F100u, dsi_ext7(p));
     for (unsigned n = 1; n <= 5; n++)
         rl_nds_dsi_set_mbk(m, n, RL_NDS_ARM9, hdr32(p, 0x180 + 4 * (n - 1)));
