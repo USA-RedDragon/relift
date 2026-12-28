@@ -84,6 +84,7 @@ syscalls-ppc32	partial	13 43 78 162 246 247 248 306 311 312 403 406 407 410 411	
 syscalls-ppc32	partial	10 12 15 33 38 39 40 60 85 94 182 292 293 296 297 298 383	Legacy and dirfd-relative pathname calls on regular files, directories and symlinks; guarded getcwd, statx modes, mode changes and umask. Other filesystem policies and statx fields not covered.
 syscalls-ppc32	partial	41 63 167 238 281 303 314 315 316 318 414 436	Descriptor duplication and close-range, eventfd counters, time32/time64 poll readiness and guarded epoll records, and inotify name records. Does not cover blocking signal masks or close-range unshare.
 syscalls-ppc32	partial	99 100 195 196 202 252 253 291 452	Guarded stat and statfs records, symlink handling, directory names and types, and fchmodat2 empty-path and no-follow behavior. Legacy statfs counts are compared when representable.
+syscalls-ppc32	partial	19 118 145 146 179 180 360	Seek, guarded vectored I/O and positional offsets beyond 4 GiB on a sparse memfd, plus sync and write-seal checks. No file-backed persistence or huge-page memfds tested.
 syscalls-ppc32	partial	451	Big-endian ranges, guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
 syscalls-ppc32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
 syscalls-riscv32	partial	0 1 2 3 416	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
