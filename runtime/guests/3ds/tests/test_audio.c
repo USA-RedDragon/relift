@@ -408,7 +408,7 @@ typedef struct audio_client {
     uint32_t dsp, irq, sem, vars[15];
 } audio_client;
 
-static void start(rl_ctx *c, audio_client *a)
+static void table_start(rl_ctx *c, audio_client *a)
 {
     uint32_t h = a->dsp = service(c, "dsp::DSP");
     if (!h || !ctr_service_find("dsp::DSP")->command_name(0x11))
@@ -427,6 +427,46 @@ static void start(rl_ctx *c, audio_client *a)
     irq_wait(c, a->irq);
     ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
     ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x500);
+    a->ready = true;
+}
+
+TEST(dsp_table_reads_follow_byte_cursor_and_preserve_short_requests)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    audio_client a = {0};
+    table_start(c, &a);
+    CHECK(a.ready);
+    uint32_t h = a.dsp, out[16];
+    uint32_t size[] = {0xf0080, 2, 0};
+    CHECK_EQ(call(c, h, size), 32);
+    ctr_write32(BUF + 0x500, 0xfeedface);
+    CHECK_EQ(request(c, h, (uint32_t[]){0x1000c0, 2, 0, 3}, 4, out), RL_OK);
+    CHECK_EQ(out[2], 3);
+    CHECK_EQ(ctr_read32(BUF + 0x500), 0xfe00000f);
+    CHECK_EQ(call(c, h, size), 29);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x1000c0, 2, 0, 30}), 0);
+    CHECK_EQ(call(c, h, size), 29);
+    CHECK_EQ(ctr_read32(BUF + 0x500), 0xfe00000f);
+    CHECK_EQ(request(c, h, (uint32_t[]){0xe00c0, 2, 0, 3}, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0xe0042);
+    CHECK_EQ(ctr_read32(BUF + 0x500), 0xfe802080);
+    CHECK_EQ(call(c, h, size), 26);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x1000c0, 2, 0, 26}), 26);
+    CHECK_EQ(call(c, h, size), 0);
+    call(c, h, (uint32_t[]){0x70040, 0x4000});
+    CHECK_EQ(call(c, h, size), 0);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x1000c0, 2, 0, 2}), 0);
+    call(c, h, (uint32_t[]){0x120000});
+}
+
+static void start(rl_ctx *c, audio_client *a)
+{
+    table_start(c, a);
+    if (!a->ready)
+        return;
+    uint32_t h = a->dsp;
     CHECK_EQ(call(c, h, (uint32_t[]){ 0x1000C0, 2, 0, 2 }), 2u);
     CHECK_EQ(ctr_read32(BUF + 0x500), 15u);
     CHECK_EQ(call(c, h, (uint32_t[]){ 0x1000C0, 2, 0, 30 }), 30u);

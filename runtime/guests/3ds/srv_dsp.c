@@ -449,19 +449,26 @@ static int read_pipe(ctr_call *k)
 {
     if (pipes)
         return transfer(k, false);
-    if (phase != TABLE || k->cmd[1] != 2 || k->cmd[2] != 0 || k->r.normal != (k->r.id == 15 ? 2u : 3u))
+    if (k->cmd[1] != 2 || k->cmd[2] != 0 || phase == EMPTY || phase == LIFTED)
         return ctr_unsupported(k, "expected audio address table read on pipe 2");
-    unsigned n = sizeof layout - cursor;
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, k->r.id == 15 ? 2 : 3, 0))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    unsigned available = phase == TABLE ? sizeof layout - cursor : 0;
     if (k->r.id == 15) {
-        k->cmd[2] = n;
+        k->cmd[2] = available;
         return ctr_reply(k, CTR_OK, 2);
     }
-    if (k->cmd[3] != (cursor ? 30u : 2u) || !n)
-        return ctr_unsupported(k, "expected address count then 15 DSP words");
-    n = k->cmd[3];
-    uint16_t words[16];
-    for (unsigned i = 0; i < n / 2; i++)
-        words[i] = rl_guest_order16(layout[cursor / 2 + i]);
+    unsigned n = (uint16_t)k->cmd[3];
+    if (n > available) {
+        if (k->r.id == 14)
+            return ctr_unsupported(k, "DSP blocking audio table read");
+        n = 0;
+    }
+    uint8_t words[sizeof layout];
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned pos = cursor + i;
+        words[i] = (uint8_t)(layout[pos / 2] >> (8 * (pos & 1)));
+    }
     k->cmd[2] = n;
     ctr_reply(k, CTR_OK, k->r.id == 14 ? 1 : 2);
     if (!ctr_reply_static_out(k, 0, words, n))
