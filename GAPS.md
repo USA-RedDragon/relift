@@ -963,6 +963,9 @@ Software prerequisites also block four rows below: `dsp::DSP:0x0001` and `dsp::D
 | `csnd:SND:0x000C` | Determine whether reset clears channel and capture leases, queued commands and status bytes, and whether another open session is affected. |
 | `dsp::DSP:0x0001` | Measure missing-producer timeout and wakeup on teardown for a blocked mailbox read. |
 | `dsp::DSP:0x0003` | Determine full-command wait, cancellation and timeout errors. |
+| `dsp::DSP:0x000D` | Record what a write blocked by a full ring returns when the DSP drains it or is unloaded; compare exact-full and partially available writes. |
+| `dsp::DSP:0x000E` | Record when an empty or short blocking read completes, whether it transfers a partial buffer, and what unload returns to the waiter. |
+| `dsp::DSP:0x0011` | Establish standard startup acknowledgement and error results for mismatched masks and unsupported component layouts before declaring the entire loader covered. |
 | `dsp::DSP:0x0005` | Identify FIFO target selector, input descriptor and count units; distinguish a partial write from the full-buffer result. |
 | `dsp::DSP:0x0006` | Identify FIFO target selector, output descriptor and count units; distinguish empty/short results, actual count and stalls. |
 | `dsp::DSP:0x0018` | Determine accepted aliases and errors for non-linear process pages. |

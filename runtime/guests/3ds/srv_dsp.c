@@ -132,6 +132,8 @@ static const char *startup(void)
         if (!rl_teak_mailbox_recv(&cpu.apbp.to_host, next < 3 ? next : 2, &reply))
             continue;
         if (next == 3) {
+            if (reply > 0x10000u - 16u * 5u)
+                return "DSP1 pipe descriptor table range";
             if (irq) {
                 pipe_irq[2] = irq;
                 ctr_obj_ref(&irq->o);
@@ -198,7 +200,7 @@ static const char *start_component(const uint8_t *p, uint32_t n)
         /** CFG block 0x70000 is unavailable; DSP Binary specifies zero fill. */
         memset(data + dest, 0, 0x214);
     }
-    cpu = (rl_teak_cpu){ .program = program, .program_words = 0x20000,
+    cpu = (rl_teak_cpu){ .program = program, .program_words = 0x20000, .immutable_program = true,
                          .data = data, .data_words = 0x20000, .dma = { .bus = fcram } };
     if (selected->reported && !*selected->reported) {
         rl_log(RL_LOG_INFO, "3ds", "DSP1 upload %zu uses lifted Teak: %s",

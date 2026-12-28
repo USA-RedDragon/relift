@@ -67,6 +67,7 @@ pub fn prepare(symbol: &str, words: &BTreeMap<u32, u16>, roots: &[u32]) -> Resul
     }
     let mut table = String::from("#include <relift/teak/dispatch.h>\n");
     let mut entries = String::new();
+    let mut rejected = String::new();
     let mut blocks = Vec::new();
     let mut stops = BTreeMap::new();
     for (&address, &word) in words {
@@ -80,6 +81,18 @@ pub fn prepare(symbol: &str, words: &BTreeMap<u32, u16>, roots: &[u32]) -> Resul
             Ok(b) => b,
             Err(reason) => {
                 stops.insert(address, reason.to_owned());
+                let length = decode(word).map_or(1, |(_, _, width)| width);
+                let guarded = if length == 2 && address & PC != PC && len == 2 {
+                    2
+                } else {
+                    1
+                };
+                let extension = if guarded == 2 { pair[1] } else { 0 };
+                writeln!(
+                    rejected,
+                    "    {{{address}, {{{word}, {extension}}}, {guarded}, \"{reason}\"}},"
+                )
+                .unwrap();
                 continue;
             }
         };
@@ -110,9 +123,22 @@ pub fn prepare(symbol: &str, words: &BTreeMap<u32, u16>, roots: &[u32]) -> Resul
         "static const rl_teak_entry {symbol}_entries[] = {{\n{entries}}};"
     )
     .unwrap();
+    let stops_init = if stops.is_empty() {
+        String::new()
+    } else {
+        writeln!(
+            table,
+            "static const rl_teak_rejection {symbol}_rejections[] = {{\n{rejected}}};"
+        )
+        .unwrap();
+        format!(
+            ", .rejections = {symbol}_rejections, .rejection_count = {}",
+            stops.len()
+        )
+    };
     writeln!(
         table,
-        "const rl_teak_image {symbol} = {{{symbol}_entries, {count}, {symbol}_irq}};"
+        "const rl_teak_image {symbol} = {{.entries = {symbol}_entries, .count = {count}, .interrupt = {symbol}_irq{stops_init}}};"
     )
     .unwrap();
     Ok(Image {

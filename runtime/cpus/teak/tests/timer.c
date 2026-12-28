@@ -14,7 +14,7 @@ int main(void)
     uint16_t p = 0;
     rl_teak_cpu c = {.program = &p, .program_words = 1};
     const rl_teak_entry entry = {0, {0, 0}, 1, retire};
-    const rl_teak_image image = {&entry, 1, retire};
+    const rl_teak_image image = {.entries = &entry, .count = 1, .interrupt = retire};
     rl_teak_data_write(&c, 0x8024, 2);
     assert(!c.stop);
     rl_teak_data_write(&c, 0x8020, 0x604);

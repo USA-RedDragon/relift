@@ -230,6 +230,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     bounds[0x150..0x154].copy_from_slice(&u32::MAX.to_le_bytes());
     let mut overlap = fixture::standard(1);
     overlap[0x150..0x154].copy_from_slice(&0x300_u32.to_le_bytes());
+    let direct = |code: &[u16]| {
+        let mut bytes = fixture::autonomous(code);
+        bytes[0x10f] = 0;
+        bytes
+    };
     let files = [
         ("standard.cdc", fixture::standard(1)),
         ("special.cdc", fixture::standard(3)),
@@ -272,6 +277,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "signed-pcm.cdc",
             fixture::autonomous(&fixture::signed_pcm_stream()),
         ),
+        ("reached.cdc", direct(&[0x0400, 0x0020, 0x57f0])),
+        ("extension.cdc", direct(&[0x0037, 0x0020, 0x57f0])),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
@@ -282,6 +289,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         files[6..15]
             .iter()
             .chain(&files[21..24])
+            .chain(&files[32..])
             .any(|(_, data)| bytes == data)
     })?;
     assert_eq!(images.len(), files.len());

@@ -108,7 +108,12 @@ fn check_entries(
     Ok(())
 }
 
-fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<String, Upload>) {
+fn collect(
+    input: &[u8],
+    lift: &impl Fn(&[u8]) -> bool,
+    images: &mut BTreeMap<String, Upload>,
+    general: bool,
+) {
     for (bytes, parsed) in relift_3ds_formats::dsp::candidates(input) {
         let c = match parsed {
             Ok(c) => c,
@@ -141,8 +146,9 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
         }
         let symbol = format!("ctr_dsp_image_{}", images.len());
         let handshake = c.bytes()[0x10f] != 0;
-        let checked = handshake && !lift(c.bytes());
-        let proof = checked.then(|| contract::verify(&c));
+        let selected = lift(c.bytes());
+        let general = general || (!handshake && selected);
+        let proof = (handshake && (general || !selected)).then(|| contract::verify(&c));
         if let Some(Err(reason @ contract::MIXER)) = proof {
             images.insert(
                 hash,
@@ -163,10 +169,17 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
                 words.insert(pc, u16::from_le_bytes(*bytes));
             }
         }
-        let prepared = prepare(&symbol, &words, &c.roots(&[6, 14, 22])).and_then(|image| {
-            check_entries(&words, &image, proof)?;
-            if let Some(result) = proof {
-                result?;
+        let roots = if general {
+            vec![0]
+        } else {
+            c.roots(&[6, 14, 22])
+        };
+        let prepared = prepare(&symbol, &words, &roots).and_then(|image| {
+            if !general {
+                check_entries(&words, &image, proof)?;
+                if let Some(result) = proof {
+                    result?;
+                }
             }
             Ok(image)
         });
@@ -192,11 +205,17 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
 /// # Errors
 /// The executable or its filesystem is malformed. Lift failures are recorded per upload.
 pub fn components(file: &[u8]) -> Result<BTreeMap<String, Upload>, String> {
-    components_with_handshake(file, |_| false)
+    let mut images = BTreeMap::new();
+    visit_files(file, |bytes| {
+        collect(bytes, &|_| false, &mut images, true);
+        Ok(())
+    })?;
+    Ok(images)
 }
 
-/// Select exact handshake uploads for lift attempts at build time. The selector
-/// cannot bypass executable-entry validation. No running image changes backend.
+/// Fixture selection for legacy handshake contracts and explicitly selected
+/// direct AOT streams. Selection cannot reinterpret a rejected instruction.
+/// No running image changes backend.
 ///
 /// # Errors
 /// Returns the same discovery errors as [`components`].
@@ -206,7 +225,7 @@ pub fn components_with_handshake(
 ) -> Result<BTreeMap<String, Upload>, String> {
     let mut images = BTreeMap::new();
     visit_files(file, |bytes| {
-        collect(bytes, &lift, &mut images);
+        collect(bytes, &lift, &mut images, false);
         Ok(())
     })?;
     Ok(images)

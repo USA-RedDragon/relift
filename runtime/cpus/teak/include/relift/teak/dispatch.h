@@ -19,9 +19,18 @@ typedef struct {
 } rl_teak_entry;
 
 typedef struct {
+    uint32_t address;
+    uint16_t words[2];
+    uint8_t length;
+    const char *reason;
+} rl_teak_rejection;
+
+typedef struct {
     const rl_teak_entry *entries;
     size_t count;
     rl_teak_fn interrupt;
+    const rl_teak_rejection *rejections;
+    size_t rejection_count;
 } rl_teak_image;
 
 typedef struct {
@@ -58,7 +67,7 @@ struct rl_teak_cpu {
     uint16_t sio_control, sio_divider, sio_enable, sio_status;
     unsigned sio_ticks, sio_guard;
     bool sio_unread;
-    bool configured, relocated;
+    bool configured, relocated, immutable_program;
     const char *stop;
 };
 
@@ -462,12 +471,35 @@ static inline uint16_t rl_teak_program_read(rl_teak_cpu *c, uint32_t address)
 static inline void rl_teak_program_write(rl_teak_cpu *c, uint32_t address, uint16_t value)
 {
     if (c->stop) return;
+    if (c->immutable_program) {
+        c->stop = "teak.program.immutable";
+        return;
+    }
     if (c->dma.memory) {
         if (!c->dma.memory(c->dma.opaque, true, true, address, &value)) c->stop = "teak.program.range";
         return;
     }
     if (!c->program || address >= c->program_words) c->stop = "teak.program.range";
     else c->program[address] = value;
+}
+
+static inline const char *rl_teak_rejected(rl_teak_cpu *c, const rl_teak_image *image, uint32_t address)
+{
+    size_t lo = 0, hi = image->rejection_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (image->rejections[mid].address < address) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo == image->rejection_count || image->rejections[lo].address != address)
+        return "teak.image.missing";
+    const rl_teak_rejection *entry = &image->rejections[lo];
+    for (unsigned i = 0; i < entry->length; ++i) {
+        uint16_t actual = rl_teak_program_read(c, address + i);
+        if (c->stop) return c->stop;
+        if (entry->words[i] != actual) return "teak.image.changed";
+    }
+    return entry->reason;
 }
 
 static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *image)
@@ -484,7 +516,8 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
         if (image->entries[mid].address < address) lo = mid + 1;
         else hi = mid;
     }
-    if (lo == image->count || image->entries[lo].address != address) return c->stop = "teak.image.missing";
+    if (lo == image->count || image->entries[lo].address != address)
+        return c->stop = rl_teak_rejected(c, image, address);
     const rl_teak_entry *entry = &image->entries[lo];
     if (!entry->run || entry->length < 1 || entry->length > 2) return c->stop = "teak.image.unsupported";
     if (c->pc + entry->length > 0x40000) return c->stop = "teak.fetch.pc-range";

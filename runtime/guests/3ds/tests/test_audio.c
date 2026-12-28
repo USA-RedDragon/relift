@@ -8,6 +8,7 @@
 #include <relift/audio.h>
 #include <relift/datacheck.h>
 #ifdef CTR_DSP_PROBE
+#include <relift/teak/dispatch.h>
 #include "uploads.h"
 #endif
 #include "runner.h"
@@ -1485,6 +1486,42 @@ TEST(dsp_reachable_trap_uses_mixer_but_an_extension_still_runs)
     CHECK_EQ(captured[1], 52);
     call(c, h, (uint32_t[]){ 0x120000 });
     rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_reached_aot_stop_is_distinct_from_its_extension)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_p.uploads = rl_3ds_uploads;
+    const rl_3ds_dsp *reached = ctr_dsp_identify(upload_32, sizeof upload_32);
+    const rl_3ds_dsp *operand = ctr_dsp_identify(upload_33, sizeof upload_33);
+    CHECK(reached && reached->image && !reached->reason);
+    CHECK(operand && operand->image && !operand->reason);
+    uint16_t code[] = {0x0400, 0x0020, 0x57f0};
+    rl_teak_cpu c = {.program = code, .program_words = 3, .immutable_program = true};
+    CHECK(!rl_teak_step(&c, reached->image));
+    CHECK_EQ(c.pc, 1);
+    const char *reason = rl_teak_step(&c, reached->image);
+    CHECK(reason && strcmp(reason, "teak.trap") == 0);
+    c.stop = NULL;
+    code[1] = 0;
+    reason = rl_teak_step(&c, reached->image);
+    CHECK(reason && strcmp(reason, "teak.image.changed") == 0);
+    c.stop = NULL;
+    rl_teak_program_write(&c, 0, 0);
+    CHECK(c.stop && strcmp(c.stop, "teak.program.immutable") == 0);
+    CHECK_EQ(code[0], 0x0400);
+    c.stop = NULL;
+    c.pc = 0;
+    code[0] = 0x0037;
+    code[1] = 0x0020;
+    CHECK(!rl_teak_step(&c, operand->image));
+    CHECK_EQ(c.pc, 2);
+    CHECK(!rl_teak_step(&c, operand->image));
+    CHECK_EQ(c.pc, 2);
+    c.pc = 3;
+    reason = rl_teak_step(&c, operand->image);
+    CHECK(reason && strcmp(reason, "teak.image.missing") == 0);
 }
 
 static void refused_layout(const uint8_t *bytes, uint32_t n, const char *reason)

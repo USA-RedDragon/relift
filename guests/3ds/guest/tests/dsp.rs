@@ -1,8 +1,16 @@
-use relift_3ds::{dsp::components, program::sha256_hex};
+use relift_3ds::{
+    dsp::{Upload, components as general_components, components_with_handshake},
+    program::sha256_hex,
+};
 use relift_3ds_formats::synth::{self, NcchSpec, X3dsxSpec};
+use std::collections::BTreeMap;
 #[path = "dsp/upload.rs"]
 mod fixture;
 use fixture::upload;
+
+fn components(file: &[u8]) -> Result<BTreeMap<String, Upload>, String> {
+    components_with_handshake(file, |_| false)
+}
 
 #[test]
 fn selector_cannot_admit_an_executable_stop_or_disqualify_an_operand() {
@@ -25,6 +33,26 @@ fn selector_cannot_admit_an_executable_stop_or_disqualify_an_operand() {
         } else {
             assert!(image.reason.as_ref().unwrap().contains("teak."));
         }
+    }
+}
+
+#[test]
+fn general_aot_image_retains_reached_stop_candidates() {
+    for (words, stop_word) in [([0x0400, 0x0020, 0x57f0], 1), ([0x0037, 0x0020, 0x57f0], 1)] {
+        let mut bytes = fixture::autonomous(&words);
+        bytes[0x10f] = 0;
+        let file = synth::ncch(&NcchSpec {
+            romfs: vec![("aot".into(), bytes)],
+            ..Default::default()
+        });
+        let images = general_components(&file).unwrap();
+        let upload = images.values().next().unwrap();
+        let image = upload
+            .program
+            .as_ref()
+            .expect("general AOT image was refused before its first instruction");
+        assert_eq!(image.stops[&stop_word], "teak.trap");
+        assert!(image.table.contains("teak.trap"));
     }
 }
 
