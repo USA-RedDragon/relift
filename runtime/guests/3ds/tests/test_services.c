@@ -504,6 +504,53 @@ TEST(boss_cleanup_reports_absent_data_and_tasks)
     CHECK_EQ(request(c, other, remove, 2, out), RL_PENDING);
 }
 
+TEST(boss_lookups_return_missing_ids_in_an_empty_store)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t user = service(c, "boss:U"), out[16];
+    CHECK(user != 0);
+    uint32_t init[] = { 0x00010082u, 0, 0, 0x20, 0 };
+    CHECK_EQ(request(c, user, init, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    ctr_write(BUF, "job", 4);
+    static const struct {
+        uint32_t cmd[7], reply, result;
+    } cases[] = {
+        { { 0x00190042u, 4, 0x4A, BUF }, 0x00190082u, 0xC8A0F833u },
+        { { 0x001A0042u, 4, 0x4A, BUF }, 0x001A0082u, 0xC8A0F833u },
+        { { 0x001B0042u, 4, 0x4A, BUF }, 0x001B0082u, 0xC8A0F833u },
+        { { 0x00210042u, 4, 0x4A, BUF }, 0x00210102u, 0xC8A0F833u },
+        { { 0x00220042u, 4, 0x4A, BUF }, 0x00220102u, 0xC8A0F833u },
+        { { 0x002300C2u, 4, 1, 7, 0x4A, BUF }, 0x00230082u, 0xC8A0F833u },
+        { { 0x00240082u, 4, 7, 0x4A, BUF }, 0x00240082u, 0xC8A0F833u },
+        { { 0x00250082u, 4, 7, 0x4A, BUF }, 0x00250042u, 0xC8A0F833u },
+        { { 0x00340042u, 4, 0x4A, BUF }, 0x00340082u, 0xC8A0F833u },
+        { { 0x002700C2u, 42, 0, 8, 0x8C, BUF + 8 }, 0x00270042u, 0xC8A0F843u },
+        { { 0x00280102u, 42, 0, 0, 8, 0x8C, BUF + 8 }, 0x002800C2u, 0xC8A0F843u },
+        { { 0x002A0040u, 42 }, 0x002A0080u, 0xC8A0F843u },
+        { { 0x002C0040u, 42 }, 0x002C0080u, 0xC8A0F843u },
+        { { 0x002D0040u, 42 }, 0x002D00C0u, 0xC8A0F843u },
+    };
+    ctr_write32(BUF + 8, 0x12345678u);
+    ctr_write32(BUF + 12, 0xABCDEF12u);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const uint32_t *cmd = cases[i].cmd;
+        uint32_t n = ctr_ipc_normal(cmd[0]), x = ctr_ipc_translate(cmd[0]);
+        CHECK_EQ(request(c, user, cmd, 1 + n + x, out), RL_OK);
+        CHECK_EQ(out[0], cases[i].reply);
+        CHECK_EQ(out[1], cases[i].result);
+        if (x) {
+            uint32_t pos = 1 + ctr_ipc_normal(out[0]);
+            CHECK_EQ(out[pos], cmd[n + 1]);
+            CHECK_EQ(out[pos + 1], cmd[n + 2]);
+        }
+        CHECK_EQ(ctr_read32(BUF + 8), 0x12345678u);
+        CHECK_EQ(ctr_read32(BUF + 12), 0xABCDEF12u);
+    }
+}
+
 TEST(soc_nonblocking_flags_belong_to_each_open_socket)
 {
     if (!T_FIXTURE(boot()))

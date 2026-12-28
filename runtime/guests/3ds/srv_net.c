@@ -168,21 +168,104 @@ static int boss_initialize(ctr_call *k)
  * https://3dbrew.org/wiki/BOSSU:UnregisterTask uses a step ID and the same mapped task ID.
  * No tasks are registered on this offline console: https://3dbrew.org/wiki/BOSS_Services#Errors.
  */
-static int boss_task(ctr_call *k)
+static int boss_missing_task(ctr_call *k, uint32_t normal)
 {
-    bool state = k->cmd[0] == 0x00200082u;
     uint32_t n = k->cmd[1];
     uint8_t end;
-    bool unregister = k->cmd[0] == 0x000C0082u && k->cmd[2] <= 0xFF;
-    if (k->s->state != &ctr_p || (!state && !unregister && k->cmd[0] != 0x001E0042u) ||
-        k->r.mapped_count != 1 ||
+    if (k->s->state != &ctr_p || k->r.mapped_count != 1 ||
         k->r.mapped[0].perm != 1 || n < 2 || n != k->r.mapped[0].size ||
         !ctr_read(k->r.mapped[0].addr + n - 1, &end, 1) || end)
         return ctr_unsupported(k, "expected an initialized BOSS session and terminated task ID");
-    if (state)
-        k->cmd[2] = k->cmd[3] = k->cmd[4] = 0;
-    ctr_reply(k, 0xC8A0F833u, state ? 4 : 1);
+    for (uint32_t i = 2; i <= normal; i++)
+        k->cmd[i] = 0;
+    ctr_reply(k, 0xC8A0F833u, normal);
     ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int boss_task(ctr_call *k)
+{
+    uint32_t h = k->cmd[0];
+    bool state = h == 0x00200082u;
+    bool unregister = h == 0x000C0082u && k->cmd[2] <= 0xFF;
+    if (!state && !unregister && h != 0x001E0042u)
+        return ctr_unsupported(k, "expected an initialized BOSS session and terminated task ID");
+    return boss_missing_task(k, state ? 4 : 1);
+}
+
+/** @brief BOSSU:GetTaskInterval, GetTaskCount, GetTaskServiceStatus, GetTaskResult,
+ * GetTaskCommErrorCode, GetTaskStatus, GetTaskError, GetTaskInfo and GetTaskPriority.
+ * An empty store has no entry to populate the scalar or context-property outputs.
+ * See the per-command request/reply layouts and the BOSS Services error table on 3dbrew. */
+static int boss_query_task(ctr_call *k)
+{
+    if (k->s->service == &ctr_srv_boss_u) {
+        switch (k->cmd[0]) {
+        case 0x00190042u:
+        case 0x001A0042u:
+        case 0x001B0042u:
+        case 0x00340042u:
+            return boss_missing_task(k, 2);
+        case 0x00210042u:
+        case 0x00220042u:
+            return boss_missing_task(k, 4);
+        case 0x002300C2u:
+            if (k->cmd[2] <= 1 && k->cmd[3] <= 0xFF)
+                return boss_missing_task(k, 2);
+            break;
+        case 0x00240082u:
+            if (k->cmd[2] <= 0xFF)
+                return boss_missing_task(k, 2);
+            break;
+        case 0x00250082u:
+            if (k->cmd[2] <= 0xFF)
+                return boss_missing_task(k, 1);
+            break;
+        }
+    }
+    return ctr_unsupported(k, "expected an initialized BOSS session and terminated task ID");
+}
+
+/** @brief BOSSU:GetNsDataHeaderInfo, ReadNsData, GetNsDataAdditionalInfo,
+ * GetNsDataNewFlag and GetNsDataLastUpdate. An absent NS Data ID does not
+ * write to the caller's buffer. See 3dbrew's BOSS Services error table. */
+static int boss_query_data(ctr_call *k)
+{
+    uint32_t h = k->cmd[0], normal = 0, size = 0;
+    if (k->s->service != &ctr_srv_boss_u || k->s->state != &ctr_p)
+        return ctr_ipc_unknown(k->c, k->s, h);
+    switch (h) {
+    case 0x002700C2u: {
+        static const uint32_t sizes[] = { 8, 4, 4, 4, 4, 4, 0x20 };
+        uint32_t type = k->cmd[2];
+        if (type < sizeof sizes / sizeof sizes[0] && k->cmd[3] == sizes[type]) {
+            normal = 1;
+            size = k->cmd[3];
+        }
+        break;
+    }
+    case 0x00280102u:
+        if (k->cmd[3] <= INT32_MAX && k->cmd[4]) {
+            normal = 3;
+            size = k->cmd[4];
+        }
+        break;
+    case 0x002A0040u:
+    case 0x002C0040u:
+        normal = 2;
+        break;
+    case 0x002D0040u:
+        normal = 3;
+        break;
+    }
+    if (!normal || (size && (k->r.mapped_count != 1 || k->r.mapped[0].perm != 2 ||
+                             k->r.mapped[0].size != size)))
+        return ctr_ipc_unknown(k->c, k->s, h);
+    for (uint32_t i = 2; i <= normal; i++)
+        k->cmd[i] = 0;
+    ctr_reply(k, 0xC8A0F843u, normal);
+    if (size)
+        ctr_reply_mapped(k, 0);
     return 0;
 }
 
@@ -196,14 +279,30 @@ static int boss_delete_data(ctr_call *k)
 }
 
 /// coverage: 3ds/ipc boss:U:0x0001 boss:U:0x000C boss:U:0x001E boss:U:0x0020 boss:U:0x0026
+/// coverage: 3ds/ipc boss:U:0x0019 boss:U:0x001A boss:U:0x001B boss:U:0x0021 boss:U:0x0022 boss:U:0x0023 boss:U:0x0024 boss:U:0x0025 boss:U:0x0034
+/// coverage: 3ds/ipc boss:U:0x0027 boss:U:0x0028 boss:U:0x002A boss:U:0x002C boss:U:0x002D
 static const ctr_cmd boss_cmds[] = {
     { 0x0001, "InitializeSession", boss_initialize },
     { 0x0002, "SetStorageInfo", NULL },
     { 0x000B, "RegisterTask", NULL },
     { 0x000C, "UnregisterTask", boss_task },
+    { 0x0019, "GetTaskInterval", boss_query_task },
+    { 0x001A, "GetTaskCount", boss_query_task },
+    { 0x001B, "GetTaskServiceStatus", boss_query_task },
     { 0x001E, "CancelTask", boss_task },
     { 0x0020, "GetTaskState", boss_task },
+    { 0x0021, "GetTaskResult", boss_query_task },
+    { 0x0022, "GetTaskCommErrorCode", boss_query_task },
+    { 0x0023, "GetTaskStatus", boss_query_task },
+    { 0x0024, "GetTaskError", boss_query_task },
+    { 0x0025, "GetTaskInfo", boss_query_task },
     { 0x0026, "DeleteNsData", boss_delete_data },
+    { 0x0027, "GetNsDataHeaderInfo", boss_query_data },
+    { 0x0028, "ReadNsData", boss_query_data },
+    { 0x002A, "GetNsDataAdditionalInfo", boss_query_data },
+    { 0x002C, "GetNsDataNewFlag", boss_query_data },
+    { 0x002D, "GetNsDataLastUpdate", boss_query_data },
+    { 0x0034, "GetTaskPriority", boss_query_task },
     { 0x0401, "InitializeSessionPrivileged", boss_initialize },
 };
 
