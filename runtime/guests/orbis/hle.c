@@ -823,6 +823,8 @@ static const char *detail_import_name(const bound *b)
 
 static void stop_module_query(const char *name, const uint64_t args[6])
 {
+    if (!strcmp(name, "sceAgcDcbContextStateOp_0100"))
+        rl_orbis_stop_import_args(args, "orbis-agc", name, "unverified context operation and packet payload");
     if (!strcmp(name, "sceAgcCreateInterpolantMapping_10000"))
         rl_orbis_stop_interpolants(args, name);
     if (!strncmp(name, "sceKernelAprSubmitCommandBuffer", sizeof "sceKernelAprSubmitCommandBuffer" - 1) ||

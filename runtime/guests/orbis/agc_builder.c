@@ -467,6 +467,36 @@ static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, co
     return reserve_dcb(dcb, words, bytes, bytes, name);
 }
 
+/** @brief Both empty probes returned null without advancing the writer.
+ * obSCEne de5efc40 agc.c:22401,22426-22432,23845-23853;
+ * report-20261013-172400:24453-24458. No populated layout is implied. */
+uint64_t h_sceAgcCbSetShRegistersDirect(rl_orbis_call *k)
+{
+    const char *name = "sceAgcCbSetShRegistersDirect";
+    uint64_t writer[4];
+    if ((k->a[1] != 0 && k->a[1] != 0x1000) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured direct SH register arguments");
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof writer, RL_VM_R) ||
+        !rl_orbis_read(k->a[0], writer, sizeof writer) || !writer[0] || writer[2] != writer[0] ||
+        writer[1] != writer[3] || writer[1] <= writer[0] || ((writer[0] | writer[1]) & 3) ||
+        !rl_orbis_guest_accessible(writer[0], writer[1] - writer[0], RL_VM_W))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid empty SH writer");
+    return 0;
+}
+
+/** @brief obSCEne de5efc40 agc.c:27458-27575 probes three successful tuples
+ * for the exact versioned NID. report-20261013-172400:25211-25235 gives
+ * SET_UCONFIG_REG_INDEX and a twelve-byte advance, not a general mode rule. */
+uint64_t h_sceAgcDcbSetIndexSize_0600(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbSetIndexSize_0600";
+    const uint32_t values[] = { 0x400, 0x441, 0x480 };
+    if (k->a[2] > 2 || k->a[1] != (uint64_t)(k->a[2] == 1) || k->a[3] || k->a[4] || k->a[5])
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured index size or policy tuple");
+    const uint32_t packet[] = { 0xc0017a00, 0x20000243, values[k->a[2]] };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
 /** @brief Type 1 points past two command words. Implementation reference only:
  * Kyty 4733b7e1 (MIT), LibGraphicsDriver.cpp and Graphics.cpp:1699-1713. */
 uint64_t h_sceAgcGetDataPacketPayloadAddress_0090(rl_orbis_call *k)

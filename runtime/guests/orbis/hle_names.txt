@@ -1,5 +1,7 @@
 sceAgcCreateShader
 sceAgcCreatePrimState
+sceAgcDcbSetIndexSize_0600
+sceAgcCbSetShRegistersDirect
 sceAgcGetRegisterDefaults2
 sceAgcGetRegisterDefaults2Internal
 sceAgcCbNopGetSize

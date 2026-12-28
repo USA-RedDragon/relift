@@ -97,6 +97,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x50ad939760d6527bull, "sceKernelClose", h_sceKernelClose, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x510193c38c5195c3ull, "sceAgcDcbSetUcRegistersIndirectGetSize", h_sceAgcDcbSetUcRegistersIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x5135f325b5a18531ull, "scePthreadAttrSetstacksize", h_scePthreadAttrSetstacksize, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x5196d08d8030c173ull, "sceAgcCbSetShRegistersDirect", h_sceAgcCbSetShRegistersDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x51b42861ac0eb1f6ull, "sceAvPlayerIsActive", h_sceAvPlayerIsActive, "libSceAvPlayer", RL_ORBIS_HLE_PS5 },
     { 0x5209492198c6b2c3ull, "sceAgcDriverSubmitDcb", h_sceAgcDriverSubmitDcb, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x529dfa3d393af3b1ull, "sceVideoOutOpen", h_sceVideoOutOpen, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
@@ -367,6 +368,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xfabdeb305c08b55eull, "sceKernelPread", h_sceKernelPread, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xfaee9d2922d6336aull, "sceAgcDcbStallCommandBufferParserGetSize", h_sceAgcDcbStallCommandBufferParserGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xfc738e0a7d09638full, "sceAgcDcbSetShRegistersIndirect", h_sceAgcDcbSetShRegistersIndirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0xfca47359e915d76dull, "sceAgcDcbSetIndexSize_0600", h_sceAgcDcbSetIndexSize_0600, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xfcece7d05d401518ull, "sceVideoOutDeleteFlipEvent", h_sceVideoOutDeleteFlipEvent, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xfd6adea6bb6ed10bull, "scePthreadAttrSetdetachstate", h_scePthreadAttrSetdetachstate, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xfdf03eed99460d0bull, "scePthreadAttrGetstacksize", h_scePthreadAttrGetstacksize, "libkernel", RL_ORBIS_HLE_PS5 },
@@ -377,4 +379,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 370;
+const size_t rl_orbis_hle_count = 372;

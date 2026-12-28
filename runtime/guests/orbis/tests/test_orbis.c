@@ -181,6 +181,8 @@ static const char *const g_imports[] = {
     "sceAgcAcbEventWrite", "sceAgcAcbEventWriteGetSize", "sceAgcDcbEventWrite",
     "sceAgcCreateShader",
     "sceAgcCreatePrimState",
+    "sceAgcDcbSetIndexSize_0600",
+    "sceAgcCbSetShRegistersDirect",
     "sceAgcGetRegisterDefaults2",
     "sceAgcGetRegisterDefaults2Internal",
     "sceAgcCbNopGetSize",
@@ -6853,6 +6855,7 @@ static void check_selected_import_reports(const char *only)
         { "_sceKernelSetThreadAtexitCount", "libkernel", UINT64_C(0xa41ff2199da743da) },
         { "_sceKernelSetThreadAtexitReport", "libkernel", UINT64_C(0x5a109cd70dc48522) },
         { "getrusage", "libkernel", UINT64_C(0x8479594149e5c523) },
+        { "sceAgcDcbContextStateOp_0100", "libSceAgc", UINT64_C(0xaa3ed066982bf54c) },
         { "sceAgcDcbSetIndexSize_0600", "libSceAgc", UINT64_C(0xfca47359e915d76d) },
         { "sceAmprAmmCommandBufferUnmapToPrt", "libSceAmpr", UINT64_C(0xdc0d97e8e087b670) },
         { "_ZN3sce4Json5Value11referObjectEv", "libSceJson2", UINT64_C(0xfcdc4493b5cb9036) },
@@ -6967,6 +6970,8 @@ static void check_selected_import_reports(const char *only)
             text[fread(text, 1, sizeof text - 1, f)] = 0;
             fclose(f);
             CHECK(strstr(text, cases[i].name) != NULL);
+            if (!strcmp(cases[i].name, "sceAgcDcbContextStateOp_0100"))
+                CHECK(strstr(text, "unverified context operation and packet payload"));
             CHECK(strstr(text, "argument rdi=0x0000000000404800 bytes=") != NULL);
             CHECK(strstr(text, expected) != NULL);
             CHECK(strstr(text, rtc_set_time ? "argument rsi=0x0000000000000001 unreadable\n" :
@@ -8228,6 +8233,38 @@ TEST(orbis_ps5_agc_invalid_context_tables_stop)
     }
 }
 #endif
+
+TEST(orbis_ps5_agc_empty_direct_sh_emits_no_packet)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t at = INSTANCE_WORDS, guard = UINT64_C(0xababababcdcdcdcd);
+    const uint64_t record[] = { at, at + 32, at, at + 32 };
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK(rl_orbis_write(at, &guard, sizeof guard));
+    for (unsigned i = 0; i <= 1; ++i) {
+        CHECK_EQ(H3("sceAgcCbSetShRegistersDirect", INSTANCE_DCB, i * 0x1000, 0), 0);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), at);
+        CHECK_EQ(rl_orbis_ld64(at), guard);
+    }
+}
+
+TEST(orbis_ps5_agc_index_size_0600_emits_measured_packets)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t at = INSTANCE_WORDS;
+    const uint64_t record[] = { at, at + 12, at, at + 12 };
+    const uint32_t values[] = { 0x400, 0x441, 0x480 };
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        CHECK_EQ(H6("sceAgcDcbSetIndexSize_0600", INSTANCE_DCB, i == 1, i, 0, 0, 0), at);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), at + 12);
+        uint32_t got[3], expected[] = { 0xc0017a00, 0x20000243, values[i] };
+        CHECK(rl_orbis_read(at, got, sizeof got));
+        CHECK(!memcmp(got, expected, sizeof got));
+    }
+}
 
 TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet)
 {

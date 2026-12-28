@@ -4470,6 +4470,7 @@ sceAgcCbNopGetSize	relift
 sceAgcCbQueueEndOfPipeActionGetSize	relift
 sceAgcCbReleaseMem	relift
 sceAgcCbSetShRegisterRangeDirect	relift
+sceAgcCbSetShRegistersDirect	relift
 sceAgcCreatePrimState	relift
 sceAgcCreateShader	relift
 sceAgcDcbAcquireMem	relift
@@ -4490,6 +4491,7 @@ sceAgcDcbSetCxRegistersIndirectGetSize	relift
 sceAgcDcbSetIndexBuffer	relift
 sceAgcDcbSetIndexCount	relift
 sceAgcDcbSetIndexCountGetSize	relift
+sceAgcDcbSetIndexSize_0600	relift
 sceAgcDcbSetNumInstances	relift
 sceAgcDcbSetShRegistersIndirect	relift
 sceAgcDcbSetShRegistersIndirectGetSize	relift
