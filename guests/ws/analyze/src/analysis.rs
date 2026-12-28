@@ -600,13 +600,6 @@ impl<'a> Driver<'a> {
                 continue;
             }
             let m = mask_of(width);
-            let mut points: Vec<u64> = vec![0, m];
-            for c in &consts {
-                let c = c & m;
-                points.extend([c.wrapping_sub(1) & m, c, (c + 1) & m]);
-            }
-            points.sort_unstable();
-            points.dedup();
             let side_of = |v: u64| -> Option<u64> {
                 let mut s = t.pre.clone();
                 s.regs[leaf.index()] = Abs::K(v);
@@ -615,31 +608,9 @@ impl<'a> Driver<'a> {
                     _ => None,
                 }
             };
-            let outcomes: Option<Vec<u64>> = points.iter().map(|p| side_of(*p)).collect();
-            let Some(outcomes) = outcomes else {
+            let Some(ranges) = relift_discover::bounds::partition(&consts, m, side_of) else {
                 continue;
             };
-            let mut ranges: BTreeMap<u64, Vec<(u64, u64)>> = BTreeMap::new();
-            let mut ok = true;
-            for i in 0..points.len() {
-                ranges
-                    .entry(outcomes[i])
-                    .or_default()
-                    .push((points[i], points[i]));
-                if i + 1 < points.len() && points[i + 1] > points[i] + 1 {
-                    if outcomes[i] != outcomes[i + 1] {
-                        ok = false;
-                        break;
-                    }
-                    ranges
-                        .entry(outcomes[i])
-                        .or_default()
-                        .push((points[i] + 1, points[i + 1] - 1));
-                }
-            }
-            if !ok || ranges.len() < 2 {
-                continue;
-            }
             let mut out = BTreeMap::new();
             for (side, rs) in ranges {
                 let size: u64 = rs.iter().map(|(a, b)| b - a + 1).sum();

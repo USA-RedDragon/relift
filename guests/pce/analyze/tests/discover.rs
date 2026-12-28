@@ -262,3 +262,15 @@ fn logical_table_offsets_wrap_before_page_selection() {
     assert_eq!(addresses, Abs::of([0xfffc, 0xfffe, 0, 2]));
     assert_eq!(addresses.shr(13), Abs::of([0, 7]));
 }
+
+#[test]
+fn a_two_value_compare_partitions_both_sides() {
+    let mut main = setup(0xF8);
+    main.extend([0xA5, 0x10, 0xC9, 0x02, 0xB0, 0x02]);
+    let low = main.len() as u32;
+    main.extend([0x80, 0xFE, 0x80, 0xFE]);
+    let r = plain(&card(4, &[(0, &main)], [0xE000; 5]));
+    assert!(r.found(low));
+    assert!(r.found(low + 2));
+    assert!(r.stats.bounded > 0);
+}

@@ -9,6 +9,7 @@
 //! lifted blocks. It knows no CPU and no guest.
 
 pub mod arch;
+pub mod bounds;
 pub mod engine;
 pub mod eval;
 mod evidence;

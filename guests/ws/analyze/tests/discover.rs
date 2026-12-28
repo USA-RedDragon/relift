@@ -198,3 +198,12 @@ fn segment_and_offset_wrap_to_the_twenty_bit_bus() {
     let targets = segments.shl(4).add(&Abs::K(0x20), 0xf_ffff);
     assert_eq!(targets, Abs::of([0x10, 0x4_0020]));
 }
+
+#[test]
+fn a_two_value_compare_partitions_both_sides() {
+    let code = [0xE4, 0x20, 0x3C, 0x02, 0x73, 0x02, 0xEB, 0xFE, 0xEB, 0xFE];
+    let r = run(&cart(2, &[(0, &code)]));
+    assert!(found(&r, 0x4000_0006, 6));
+    assert!(found(&r, 0x4000_0008, 8));
+    assert!(r.stats.bounded > 0);
+}

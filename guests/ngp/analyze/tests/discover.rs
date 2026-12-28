@@ -154,3 +154,14 @@ fn signed_table_offsets_wrap_at_the_cartridge_address_width() {
     let expected = (0..256).map(|i| (0xff_ffc0 + i) & 0xff_ffff).collect();
     assert_eq!(addresses.small_range(256), Some(expected));
 }
+
+#[test]
+fn a_two_value_compare_partitions_both_sides() {
+    let code = [
+        0xC1, 0x00, 0x40, 0x21, 0xC9, 0xCF, 0x02, 0x6F, 0x02, 0x68, 0xFE, 0x68, 0xFE,
+    ];
+    let r = analyze(&cart(&[(START, &code)]), Config::default());
+    assert!(found(&r, START + 9));
+    assert!(found(&r, START + 11));
+    assert!(r.stats.bounded > 0);
+}
