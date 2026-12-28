@@ -194,6 +194,71 @@ fn run_traced(host: &std::path::Path, trace: &std::path::Path) -> bool {
 }
 
 #[test]
+fn vr4300_cached_integer_load_interlocks_are_visible_in_count() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let mut boot = vec![
+        lui(T0, 0x8040),
+        lui(T1, 0x3A00),
+        sw(T1, 0, T0),
+        i(0x20, T0, T1, 0),
+        ori(T4, 0, 0x5B),
+        lui(T5, 0xA034),
+    ];
+    let count = |dst| i(0x10, 0, dst, 9 << 11);
+    let subu = |dst: u32, lhs: u32, rhs: u32| lhs << 21 | rhs << 16 | dst << 11 | 0x23;
+    let probes = [addiu(T2, T4, 0), addiu(T2, T1, 0), addiu(T1, T4, 0)];
+    for (probe, consumer) in probes.into_iter().enumerate() {
+        let at = u16::try_from(probe * 8).expect("fits");
+        while !boot.len().is_multiple_of(8) {
+            boot.push(NOP);
+        }
+        boot.extend([count(S0), NOP]);
+        for _ in 0..32 {
+            boot.extend([i(0x20, T0, T1, 0), consumer]);
+        }
+        boot.extend([count(S1), NOP, subu(S1, S1, S0), sw(S1, at, T5)]);
+        boot.push(sw(if probe == 2 { T1 } else { T2 }, at + 4, T5));
+    }
+    boot.extend([ori(T6, 0, 0x539C), sw(T6, 24, T5), bne(0, T5, -1), NOP]);
+    let end = 0x1000 + 4 * boot.len();
+    let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    image[end..0x2000].fill(0);
+
+    let Some((root, host)) = build("e2e-n64-integer-interlock", &image, &[]) else {
+        return;
+    };
+    let dump = root.join("interlock");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--no-audio", "--frames", "1", "--dump"])
+        .arg(&dump)
+        .output()
+        .expect("the program runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ram = std::fs::read(dump.with_extension("rdram")).expect("the RDRAM dump");
+    let word = |offset: usize| {
+        let at = 0x34_0000 + offset;
+        u32::from_be_bytes(ram[at..at + 4].try_into().expect("word"))
+    };
+    assert_eq!(word(24), 0x539C, "all timing probes ran");
+    assert_eq!([word(4), word(12), word(20)], [0x5B, 0x3A, 0x5B]);
+    assert_eq!(
+        [word(8), word(16)],
+        [word(0) + 16; 2],
+        "source and encoded destination interlocks"
+    );
+}
+
+#[test]
 fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
     let r = rom();
     let Some((root, host)) = build("e2e-n64-trace", &r, &[("RELIFT_N64_TRACE", "1")]) else {
@@ -263,6 +328,10 @@ fn code_loaded_by_pi_dma_builds_binds_and_runs() {
 /// halt, then DMEM word 0 copied to `0x80300000`, a loop) and the routine,
 /// which stores `0x1234` at DMEM 0 and breaks.
 fn rsp_rom() -> Vec<u8> {
+    rsp_rom_with(&[ori(1, 0, 0x1234), sw(1, 0, 0), 0x0000_000D, NOP])
+}
+
+fn rsp_rom_with(ucode: &[u32]) -> Vec<u8> {
     let mut rom = synth::rom(&synth::Spec {
         entry: 0x8000_1000,
         ..synth::Spec::default()
@@ -273,7 +342,7 @@ fn rsp_rom() -> Vec<u8> {
         sw(T1, 0, T0),
         ori(T1, 0, 0x1800),
         sw(T1, 4, T0),
-        ori(T1, 0, 0xF),
+        ori(T1, 0, u16::try_from(ucode.len() * 4 - 1).expect("fits")),
         sw(T1, 8, T0),
         lw(T2, 0x18, T0),
         bne(T2, 0, -2),
@@ -291,7 +360,7 @@ fn rsp_rom() -> Vec<u8> {
         bne(0, T0, -1),
         NOP,
     ];
-    let ucode = [ori(1, 0, 0x1234), sw(1, 0, 0), 0x0000_000D, NOP];
+
     for (k, w) in boot.iter().enumerate() {
         rom[0x1000 + 4 * k..0x1004 + 4 * k].copy_from_slice(&w.to_be_bytes());
     }
@@ -300,6 +369,57 @@ fn rsp_rom() -> Vec<u8> {
         rom[0x1800 + 4 * k..0x1804 + 4 * k].copy_from_slice(&w.to_be_bytes());
     }
     rom
+}
+
+#[test]
+fn rsp_dpc_clock_distinguishes_independent_sll_from_a_load_consumer() {
+    let clock = |dst| i(0x10, 0, dst, 12 << 11);
+    let sll = |src: u32| (src << 16) | (T2 << 11) | (5 << 6);
+    let mut code = vec![ori(T4, 0, 0x1234), sw(T4, 0, 0), ori(T4, 0, 0x2468), NOP];
+    for (probe, body) in [
+        &[sll(T4)][..],
+        &[lw(T1, 0, 0), sll(T4)][..],
+        &[lw(T1, 0, 0), sll(T1)][..],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = u16::try_from(4 + 8 * probe).expect("fits");
+        code.push(clock(S0));
+        code.extend([NOP; 4]);
+        code.extend(body);
+        code.extend([NOP; 4]);
+        code.push(clock(S1));
+        code.extend([
+            (S1 << 21) | (S0 << 16) | (S2 << 11) | 0x23,
+            sw(S2, at, 0),
+            sw(T2, at + 4, 0),
+        ]);
+    }
+    code.extend([0xD, NOP]);
+    let Some((root, err)) = build_and_run("e2e-n64-rsp-interlock", &rsp_rom_with(&code)) else {
+        return;
+    };
+    let stats = err
+        .lines()
+        .find(|line| line.starts_with("relift-n64: rsp "));
+    let stats = stats.unwrap_or_else(|| panic!("missing RSP stats: {err}"));
+    assert!(
+        stats.contains("breaks 1,") && stats.contains("misses 0,"),
+        "{stats}"
+    );
+    let binds = stats
+        .split_once(" binds ")
+        .and_then(|(_, tail)| tail.split_once(','))
+        .and_then(|(count, _)| count.parse::<u64>().ok());
+    assert!(binds.is_some_and(|count| count > 0), "{stats}");
+    let ram = std::fs::read(root.join("dump.dmem")).expect("the DMEM dump");
+    let word = |at: usize| u32::from_be_bytes(ram[at..at + 4].try_into().expect("word"));
+    let cycles = |at| word(at).wrapping_sub(9) & 0xFF_FFFF;
+    assert_eq!([word(8), word(16), word(24)], [0x48D00, 0x48D00, 0x24680]);
+    assert_eq!(cycles(4), 1, "unpaired SLL calibration");
+    assert_eq!(cycles(12), 2, "independent LW and SLL");
+    assert_eq!(cycles(20), 4, "two-cycle LW-to-SLL stall");
 }
 
 #[test]
