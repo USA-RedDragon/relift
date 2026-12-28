@@ -586,3 +586,4 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.rendering.obj-penalty-algorit
 guests/gb/devices/src/lib.rs	coverage	gb/modes	cpu.reducing-power-consumption.using-the-halt-instruction
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio.frequency apu.audio-details.pulse-channels-ch1-ch2 apu.audio-details.noise-channel-ch4 ppu.pixel-fifo.object-fetch-canceling ppu.scrolling.mid-frame-behavior
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.audio.frequency apu.audio-details.pulse-channels-ch1-ch2 apu.audio-details.noise-channel-ch4 ppu.pixel-fifo.object-fetch-canceling ppu.scrolling.mid-frame-behavior
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.using-lcdc

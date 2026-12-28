@@ -149,6 +149,7 @@ def vram_mode_access():
 
 
 def lcdc_mode3_write():
+    # coverage-test: gb/modes ppu.lcdc.using-lcdc
     def trial(value):
         return (
             wait_stat(0) + wait_stat(3) + write(0xFF40, value) + load(0xFF40) + check(value)
