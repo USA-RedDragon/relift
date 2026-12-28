@@ -322,11 +322,13 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
                     c->stop = "teak.dma.repeat";
                     return true;
                 }
-                if ((*value & 0xff) != 0xc0 && (*value & 0xff) != 0xc4) {
+                if ((*value & 0xc0) && (*value & 0xc0) != 0xc0) {
                     c->stop = "teak.dma.control";
                     return true;
                 }
+                *reg = *value & 255;
                 c->stop = rl_teak_dma_start(&c->dma, c->data, c->data_words, &c->icu);
+                return true;
             } else if (*value & 0x8000) {
                 c->dma.queued &= (uint16_t)~bit;
                 c->dma.enable &= (uint16_t)~bit;

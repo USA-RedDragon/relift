@@ -179,6 +179,7 @@ static inline const char *rl_teak_dma_run(rl_teak_dma *dma, uint16_t *data, size
         --transfers;
         unsigned axis = 0;
         while (axis < 3 && ++count[axis] >= size[axis]) count[axis++] = 0;
+        if (dma->channel_status && (r[15] & ((1u << axis) - 1))) rl_teak_icu_trigger(icu, 0x8000);
         if (axis == 3) break;
         addr[0] += r[7 + 2 * axis];
         addr[1] += r[8 + 2 * axis];
@@ -195,7 +196,6 @@ static inline const char *rl_teak_dma_run(rl_teak_dma *dma, uint16_t *data, size
     dma->last[1] = snapshot[1] = r[2];
     snapshot[2] = r[1];
     snapshot[3] = r[3];
-    rl_teak_icu_trigger(icu, 0x8000);
     return NULL;
 }
 

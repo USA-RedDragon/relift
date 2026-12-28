@@ -449,6 +449,8 @@ Public descriptions and emulator implementations do not substitute for unreporte
 #### DSi device compatibility and timing (large, needs hardware)
 
 - Missing: measured timing and reset effects for DSi device behavior. The runtime boots DSi-mode code and models extended memory, NDMA, storage, camera and other devices. Bus stalls, clock transitions, slot IRQ edges, camera FIFO and trim timing, and DSP host-port timing remain incomplete. The DSi runs recognized, ahead-of-time lifted Teak uploads. Serial master transfers model completion and overrun, but there is no SIO peer or RX readback, and the TX payload is not stored.
+- DSP AHBM: Relift carries out bursts across a 1 KiB boundary as one burst; libteak avoids crossings, and the DSi's behavior on a violation is unknown.
+- DSP DMA: The synchronous engine merges coincident dimension ends into one interrupt; exact console pulse counts are unverified.
 - Why: a successful DSi-mode boot does not verify peripherals or interrupt ordering.
 - Where: `guests/nds/`, `runtime/guests/nds/{scfg,ndma,sdmmc,camera,dsp}.c` and their tests.
 - Read first: the DSi section of GBATEK and `docs/coverage/nds/notes.tsv`.

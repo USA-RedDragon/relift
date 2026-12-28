@@ -20,8 +20,27 @@ static void writer(rl_teak_cpu *c, uint16_t addr, uint16_t value)
     assert(!c->stop);
 }
 
+static void boundary_irq(unsigned words, unsigned mask, bool irq)
+{
+    uint16_t data[8] = {1};
+    rl_teak_cpu c = {.data = data, .data_words = words, .dma = {.channel_status = true}};
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        writer(&c, 0x1c8 + 2 * axis, 2);
+        writer(&c, 0x1d0 + 4 * axis, 1);
+    }
+    rl_teak_data_write(&c, 0x81de, 0x40c0 | mask);
+    assert(c.stop && !strcmp(c.stop, "teak.dma.range"));
+    assert(data[words - 1] == 1 && !data[words]);
+    assert(c.icu.request == (irq ? 0x8000 : 0));
+}
+
 int main(void)
 {
+    boundary_irq(1, 1, false);
+    boundary_irq(2, 1, true);
+    boundary_irq(2, 2, false);
+    boundary_irq(4, 2, true);
+    boundary_irq(4, 4, false);
     uint16_t data[64] = {0x1122, 0x3344, 0x5566, 0x7788};
     uint8_t bytes[64] = {0};
     rl_teak_cpu c = {.data = data, .data_words = 64, .dma = {.bus = transfer, .opaque = bytes}};
@@ -56,7 +75,7 @@ int main(void)
     writer(&c, 0x1cc, 0);
     assert(rl_teak_data_read(&c, 0x81cc) == 1);
     writer(&c, 0x186, 8);
-    writer(&c, 0x1de, 0x40c0);
+    writer(&c, 0x1de, 0x40c4);
     assert(!c.icu.request && rl_teak_data_read(&c, 0x8184) == 8);
     writer(&c, 0x1de, 0x8000);
     writer(&c, 0x186, 0);
@@ -69,7 +88,7 @@ int main(void)
     writer(&c, 0x1d2, 1);
     writer(&c, 0x1d4, 3);
     writer(&c, 0x186, 8);
-    writer(&c, 0x1de, 0x40c0);
+    writer(&c, 0x1de, 0x40c4);
     assert(!data[8] && !c.icu.request);
     writer(&c, 0x1be, 1);
     writer(&c, 0x186, 0);
@@ -99,7 +118,7 @@ int main(void)
         assert(!probe.icu.request && !probe.dma.ports[0].used);
         assert(data[8] == 0x1122 && !bytes[8] && !bytes[9]);
     }
-    writer(&c, 0x1de, 0x40c0);
+    writer(&c, 0x1de, 0x40c4);
     assert(!memcmp(bytes + 8, "\x22\x11\x44\x33\x66\x55\x88\x77", 8));
     assert(c.icu.request == 0x8000 && !c.dma.ports[0].used);
     writer(&c, 0xe4, 0);
@@ -112,7 +131,7 @@ int main(void)
         writer(&probe, 0x1c4, 24);
         writer(&probe, 0x1da, 7);
         rl_teak_cpu boundary = probe;
-        writer(&probe, 0x1de, 0x40c0);
+        writer(&probe, 0x1de, 0x40c4);
         assert(data[24] == 0x1122 && probe.icu.request == 0x8000 && probe.dma.ports[0].used == 3);
         assert(rl_teak_data_read(&probe, 0x80e0) == 4);
         writer(&probe, 0x202, 0x8000);
@@ -132,7 +151,7 @@ int main(void)
             assert(!data[25] && !stride.icu.request && stride.dma.ports[0].used == 3);
         }
         bytes[10] = 0;
-        writer(&probe, 0x1de, 0x40c0);
+        writer(&probe, 0x1de, 0x40c4);
         assert(data[25] == 0x3344 && probe.icu.request == 0x8000 && probe.dma.ports[0].used == 2);
         bytes[10] = 0x44;
         writer(&boundary, 0x1c0, 62);
@@ -145,7 +164,7 @@ int main(void)
     writer(&c, 0x1c4, 21);
     writer(&c, 0x1ca, 1);
     writer(&c, 0x1da, 0x407);
-    writer(&c, 0x1de, 0x40c0);
+    writer(&c, 0x1de, 0x40c4);
     assert(data[20] == 0x1122 && data[21] == 0x3344);
     writer(&c, 0x202, 0x8000);
     writer(&c, 0x1c0, 64);

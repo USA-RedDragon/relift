@@ -1,6 +1,6 @@
 #define RAM 0x02004100u
 
-static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t addr, unsigned width)
+static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t addr, unsigned width, uint16_t control)
 {
     CHECK(t);
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
@@ -8,7 +8,7 @@ static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t 
     w9(t, 0x04004004, 4, 0x10006);
     w9(t, DSP + 8, 2, 3);
     w9(t, DSP + 4, 2, 0);
-    w9(t, DSP, 2, 0x40c0);
+    w9(t, DSP, 2, control);
     w9(t, DSP + 4, 2, 0x20);
     for (unsigned i = 0; i < 9; ++i) {
         w9(t, RAM + 2 * i, 2, write ? 0xaaaa : 0x9750 + i);
@@ -26,8 +26,9 @@ static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t 
     }
     tx_reg(t, 0x81be, 3);
     tx_reg(t, 0x8184, 8);
-    tx_reg(t, 0x80e2, width | (burst >> 1) | (burst > 1));
-    tx_reg(t, 0x80e4, (write ? 0x100 : 0) | (burst > 1 ? 0x200 : 0));
+    bool incr = burst > 1 || control == 0x4000;
+    tx_reg(t, 0x80e2, width | (burst >> 1) | incr);
+    tx_reg(t, 0x80e4, (write ? 0x100 : 0) | (incr ? 0x200 : 0));
     tx_reg(t, 0x80e6, 8);
     tx_reg(t, 0x81c0, write ? 0x20 : addr & 0xffff);
     tx_reg(t, 0x81c2, write ? 0 : addr >> 16);
@@ -36,7 +37,7 @@ static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t 
     tx_reg(t, 0x81c8, n);
     tx_reg(t, 0x81ce, write ? 1 : 2);
     tx_reg(t, 0x81d0, write ? 2 : 1);
-    tx_reg(t, 0x81da, write ? 0x70 : 7);
+    tx_reg(t, 0x81da, (write ? 0x70 : 7) | (control == 0x4000 ? 0x200 : 0));
     ndst_both(t, 512);
     CHECK_EQ(r9(t, DSP + 12, 2) & 258, 256);
     CHECK(!rl_nds_stop_reason(t->m));
@@ -48,7 +49,7 @@ static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t 
 
 static void dma_external(ndst *t, unsigned burst, unsigned n, bool write, uint32_t addr)
 {
-    dma_width(t, burst, n, write, addr, 0x10);
+    dma_width(t, burst, n, write, addr, 0x10, 0x40c4);
 }
 
 static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
@@ -120,7 +121,7 @@ static void denied_burst(uint32_t addr, bool write, unsigned width, const char *
     CHECK_EQ(r9(t, 0x04000210, 4), 0x123456);
     CHECK_EQ(r9(t, 0x02fffffc, 4), 0xabcdef12);
     CHECK_EQ(r9(t, 0x03000000, 4), 0x12345678);
-    dma_width(t, 4, 4, write, addr, width);
+    dma_width(t, 4, 4, write, addr, width, 0x40c4);
     CHECK_EQ(r9(t, 0x04000210, 4), 0x123456);
     CHECK_EQ(r9(t, 0x02fffffc, 4), 0xabcdef12);
     CHECK_EQ(r9(t, 0x03000000, 4), 0x12345678);
@@ -185,6 +186,43 @@ static void verify_dma(ndst *t, unsigned n, bool write)
     }
 }
 
+static void dimension_irq(uint16_t mask)
+{
+    ndst *t = boot();
+    dma_width(t, 1, 2, false, RAM, 0x10, 0x40c0 | mask);
+    CHECK(!rl_nds_stop_reason(t->m));
+    verify_dma(t, 2, false);
+    CHECK_EQ(t->m->nwram[0x80010], 8);
+    CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x8000, mask ? 0x8000 : 0);
+}
+
+TEST(teak_dma_irq_none) { dimension_irq(0); }
+TEST(teak_dma_irq_size0) { dimension_irq(1); }
+TEST(teak_dma_irq_size1) { dimension_irq(2); }
+TEST(teak_dma_irq_size2) { dimension_irq(4); }
+
+TEST(teak_dma_libteak_start)
+{
+    ndst *t = boot();
+    dma_width(t, 1, 2, false, RAM, 0x10, 0x4000);
+    CHECK(!rl_nds_stop_reason(t->m));
+    verify_dma(t, 2, false);
+    CHECK_EQ(t->m->nwram[0x80010], 8);
+    CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x8000, 0);
+}
+
+TEST(teak_dma_zero_and_one_length)
+{
+    for (unsigned n = 0; n <= 1; ++n) {
+        ndst *t = boot();
+        dma_width(t, 1, n, false, RAM, 0x10, 0x4000);
+        CHECK(!rl_nds_stop_reason(t->m));
+        CHECK_EQ(t->m->nwram[0x80010], 8);
+        CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 4), 0xaaaa9750);
+        CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x8000, 0);
+    }
+}
+
 static void full_dma(unsigned burst, bool write)
 {
     ndst *t = boot();
@@ -226,7 +264,7 @@ static void tail(bool jump)
     CHECK_EQ(rl_teak_data_read(cpu, 0x80e0), 4);
     for (unsigned i = 4; i < 8; ++i) w9(t, RAM + 2 * i, 2, 0xdead);
     w9(t, DSP + 8, 2, 0x1000);
-    const uint16_t writes[][2] = {{0x8202, 0x8000}, {0x81c0, jump ? 0x410a : 0x4108}, {0x81c4, 0x24}, {0x81de, 0x40c0}};
+    const uint16_t writes[][2] = {{0x8202, 0x8000}, {0x81c0, jump ? 0x410a : 0x4108}, {0x81c4, 0x24}, {0x81de, 0x40c4}};
     for (unsigned i = 0; i < 4; ++i) {
         w9(t, DSP + 4, 2, writes[i][0]);
         w9(t, DSP, 2, writes[i][1]);
