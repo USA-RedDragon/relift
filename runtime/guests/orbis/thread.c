@@ -281,6 +281,21 @@ static rl_orbis_thread *find(uint64_t handle)
     return NULL;
 }
 
+bool rl_orbis_guest_thread_live(uint64_t id)
+{
+    if (!id || id > INT32_MAX)
+        return false;
+    bool live = false;
+    pthread_mutex_lock(&g_lock);
+    for (rl_orbis_thread *t = g_threads; t; t = t->next)
+        if (t->guest_tid == id && !t->finished && !t->raw_exiting) {
+            live = true;
+            break;
+        }
+    pthread_mutex_unlock(&g_lock);
+    return live;
+}
+
 int64_t rl_orbis_signal_peers(int32_t sig)
 {
     if (sig < 0 || sig > 128)
@@ -442,6 +457,7 @@ int rl_orbis_sys_thr_exit(rl_orbis_call *k)
     if (!t_self || !t_self->raw_thread)
         rl_orbis_stop("orbis-syscall", "thr_exit: expected a thr_new worker");
     uint64_t addr = k->a[0];
+    pthread_mutex_lock(&g_lock);
     if (addr) {
         rl_vm *vm = rl_orbis_vm();
         pthread_mutex_lock(&vm->lock);
@@ -449,15 +465,22 @@ int rl_orbis_sys_thr_exit(rl_orbis_call *k)
         if (!(addr % 8) && addr <= vm->size - 8) {
             rl_vm_block b = rl_vm_query(vm, addr);
             if (b.tag && (b.perm & RL_VM_W)) {
+                t_self->raw_exiting = true;
                 __atomic_store_n((uint64_t *)(vm->base + addr), 1, __ATOMIC_RELEASE);
                 published = true;
             }
         }
         pthread_mutex_unlock(&vm->lock);
-        if (!published)
+        if (!published) {
+            pthread_mutex_unlock(&g_lock);
             rl_orbis_stop("orbis-syscall", "thr_exit: expected an aligned writable state word");
-        rl_orbis_word_wake(addr, INT32_MAX);
+        }
+    } else {
+        t_self->raw_exiting = true;
     }
+    pthread_mutex_unlock(&g_lock);
+    if (addr)
+        rl_orbis_word_wake(addr, INT32_MAX);
     return rl_pend_exit_thread(k->c);
 }
 

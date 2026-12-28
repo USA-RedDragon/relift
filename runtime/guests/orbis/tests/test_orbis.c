@@ -6375,6 +6375,15 @@ static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
 {
     if (c->r[RL_X64_RDI] != 0x12345678 || c->r[RL_X64_RSP] != DATA + 0x3fe8 || c->fs_base != DATA + 0x1000)
         return rl_guest_fatal(c, "test", "wrong thread argument, stack or FS base");
+    if (rl_ld64(mem, DATA + 0x938)) {
+        c->r[RL_X64_RAX] = 454;
+        c->r[RL_X64_RDI] = DATA + 0x940;
+        c->r[RL_X64_RSI] = 2;
+        c->r[RL_X64_RDX] = 0;
+        c->r[RL_X64_R8] = DATA + 0x920;
+        if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+            return rl_guest_fatal(c, "test", "raw child did not receive release word");
+    }
     c->r[RL_X64_RAX] = 432;
     c->r[RL_X64_RDI] = DATA + 0x910;
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
@@ -6395,11 +6404,29 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RSI] = sizeof param + 1;
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || !c->cf || c->r[RL_X64_RAX] != RL_ORBIS_EINVAL)
         return rl_guest_fatal(c, "test", "bad thread record size accepted");
+    rl_st64(mem, DATA + 0x920, 2);
+    const uint64_t mode = rl_ld64(mem, DATA + 0x938);
     c->r[RL_X64_RAX] = 455;
     c->r[RL_X64_RSI] = sizeof param;
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf || c->r[RL_X64_RAX])
         return rl_guest_fatal(c, "test", "thr_new failed");
-    rl_st64(mem, DATA + 0x920, 2);
+    const uint64_t id = rl_ld64(mem, DATA + 0x908);
+    if (mode == 1) {
+        c->r[RL_X64_RAX] = 433;
+        c->r[RL_X64_RDI] = id;
+        c->r[RL_X64_RSI] = 0;
+        if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf || c->r[RL_X64_RAX])
+            return rl_guest_fatal(c, "test", "published raw child ID is not live");
+    }
+    if (mode) {
+        __atomic_store_n((uint64_t *)(mem + DATA + 0x940), 1, __ATOMIC_RELEASE);
+        c->r[RL_X64_RAX] = 454;
+        c->r[RL_X64_RDI] = DATA + 0x940;
+        c->r[RL_X64_RSI] = 3;
+        c->r[RL_X64_RDX] = 1;
+        if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+            return rl_guest_fatal(c, "test", "could not wake raw child");
+    }
     c->r[RL_X64_RAX] = 454;
     c->r[RL_X64_RDI] = DATA + 0x918;
     c->r[RL_X64_RSI] = 2;
@@ -6407,19 +6434,26 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_R8] = DATA + 0x920;
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
         return rl_guest_fatal(c, "test", "child exit did not wake the parent");
-    uint64_t id = rl_ld64(mem, DATA + 0x900);
-    bool ok = id && id == rl_ld64(mem, DATA + 0x908) && id == rl_ld64(mem, DATA + 0x910) &&
+    if (mode == 2) {
+        c->r[RL_X64_RAX] = 433;
+        c->r[RL_X64_RDI] = id;
+        c->r[RL_X64_RSI] = 0;
+        if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || !c->cf || c->r[RL_X64_RAX] != RL_ORBIS_ESRCH)
+            return rl_guest_fatal(c, "test", "raw child remains live after exit word");
+    }
+    bool ok = id && id == rl_ld64(mem, DATA + 0x900) && id == rl_ld64(mem, DATA + 0x910) &&
               rl_ld64(mem, DATA + 0x918) == 1;
     c->r[RL_X64_RAX] = 1;
     c->r[RL_X64_RDI] = ok ? 43 : 44;
     return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
 }
 
-static void raw_thread_contract(bool ps5, bool read_only)
+static void raw_thread_contract(bool ps5, bool read_only, unsigned mode)
 {
     rl_orbis_segment segs[2];
     fill_segments(segs);
     g_data[0x930] = read_only;
+    g_data[0x938] = mode;
     rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
     const rl_fn_entry entries[] = { { CODE, 0x30, 0, raw_thread_program }, { CODE + 0x100, 0x18, 0, raw_thread_worker } };
     g_unit.fns = entries;
@@ -6438,10 +6472,14 @@ static void raw_thread_contract(bool ps5, bool read_only)
     }
 }
 
-TEST(orbis_ps4_raw_thread_start_and_exit) { raw_thread_contract(false, false); }
-TEST(orbis_ps5_raw_thread_start_and_exit) { raw_thread_contract(true, false); }
-TEST(orbis_ps4_raw_thread_rejects_read_only_exit_state) { raw_thread_contract(false, true); }
-TEST(orbis_ps5_raw_thread_rejects_read_only_exit_state) { raw_thread_contract(true, true); }
+TEST(orbis_ps4_raw_thread_start_and_exit) { raw_thread_contract(false, false, 0); }
+TEST(orbis_ps5_raw_thread_start_and_exit) { raw_thread_contract(true, false, 0); }
+TEST(orbis_ps4_raw_thread_rejects_read_only_exit_state) { raw_thread_contract(false, true, 0); }
+TEST(orbis_ps5_raw_thread_rejects_read_only_exit_state) { raw_thread_contract(true, true, 0); }
+TEST(orbis_ps4_raw_thread_signal_liveness_created) { raw_thread_contract(false, false, 1); }
+TEST(orbis_ps5_raw_thread_signal_liveness_created) { raw_thread_contract(true, false, 1); }
+TEST(orbis_ps4_raw_thread_signal_liveness_exited) { raw_thread_contract(false, false, 2); }
+TEST(orbis_ps5_raw_thread_signal_liveness_exited) { raw_thread_contract(true, false, 2); }
 
 TEST(orbis_ps5_thread_stack_guard_stops_with_the_detected_failure)
 {
@@ -14003,6 +14041,31 @@ static void raw_sigaction_contract(bool ps5)
 
 TEST(orbis_ps4_raw_sigaction_contract) { raw_sigaction_contract(false); }
 TEST(orbis_ps5_raw_sigaction_contract) { raw_sigaction_contract(true); }
+
+static void raw_thread_signal_liveness(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t out = scratch();
+    CHECK_EQ(raw_thr_self(out), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t id = rl_orbis_ld64(out);
+    CHECK(id > 0);
+    CHECK(id < INT32_MAX);
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    raw_signal_request(433, id, 0, 0, 0);
+    raw_signal_request(433, id + 1, 0, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(433, 0, 0, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(433, id | (1ull << 32), 0, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(433, UINT64_MAX, 0, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(343, out + 32, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(out + 32), 0);
+    CHECK_EQ(rl_orbis_ld64(out + 40), 0);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_thread_signal_liveness) { raw_thread_signal_liveness(false); }
+TEST(orbis_ps5_raw_thread_signal_liveness) { raw_thread_signal_liveness(true); }
 
 static void raw_sigprocmask_contract(bool ps5)
 {

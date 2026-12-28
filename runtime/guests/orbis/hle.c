@@ -1083,9 +1083,12 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 455: result = rl_orbis_sys_thr_new(&k); break;
     case 454: result = rl_orbis_sys_umtx(&k); break;
     case 433:
-        if (k.a[0] != UINT64_MAX)
+        if (k.a[0] == UINT64_MAX)
+            result = rl_orbis_signal_peers((int32_t)k.a[1]);
+        else if (!(uint32_t)k.a[1])
+            result = rl_orbis_guest_thread_live(k.a[0]) ? 0 : -RL_ORBIS_ESRCH;
+        else
             goto unsupported;
-        result = rl_orbis_signal_peers((int32_t)k.a[1]);
         break;
     case 116: result = rl_orbis_sys_gettimeofday(&k); break;
     case 3: result = rl_orbis_sys_transfer(&k, false, false, false); break;

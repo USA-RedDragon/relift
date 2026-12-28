@@ -151,7 +151,7 @@ struct rl_orbis_thread {
     /** @brief What the routine returned. */
     uint64_t result;
     /** @brief Whether it ended, was detached, or is the main thread. */
-    bool finished, detached, is_main, spawned, joining, raw_thread;
+    bool finished, detached, is_main, spawned, joining, raw_thread, raw_exiting;
     /** @brief Name supplied when the thread was created. */
     char name[RL_ORBIS_THREAD_NAME];
     /** @brief Scheduler parameters visible to the guest. */
@@ -190,6 +190,7 @@ const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result);
 /** @brief Returns the mask of signals pending for the caller (raw trap). */
 int64_t rl_orbis_sys_sigpending(rl_orbis_call *k);
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
+bool rl_orbis_guest_thread_live(uint64_t id);
 int64_t rl_orbis_signal_peers(int32_t sig);
 bool rl_orbis_signal_take(rl_orbis_call *k);
 void rl_orbis_signal_watch(void (*wake)(void *), void *arg);
