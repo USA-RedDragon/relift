@@ -3,6 +3,9 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-mips-o32	partial	4141	Legacy directory record lengths, alignment and count on a reopened directory. No inode overflow, offsets or short reads tested.
+syscalls-mips-n32	partial	6076	Legacy directory record lengths, alignment and count on a reopened directory. No inode overflow, offsets or short reads tested.
+syscalls-mips-n64	partial	5076	Legacy directory record lengths, alignment and count on a reopened directory. No inode overflow, offsets or short reads tested.
 syscalls-ppc32	partial	345 346	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
 syscalls-riscv32	partial	264 265	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
 syscalls-riscv32	partial	451	Guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
