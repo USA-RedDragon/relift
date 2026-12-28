@@ -1423,6 +1423,36 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  gb-rustyboi-corpus:
+    name: Manifest-selected Game Boy corpus (${{ matrix.part }})
+    needs: tests-relift-linux-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-e2e-build
+          path: ${{ runner.temp }}/linux-e2e-build
+      - name: Install the pinned toolchain for the device library
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+      - name: Run the shard using the shared CLI and this checkout's runtime
+        env:
+          GB_CORPUS_RELIFT: ${{ runner.temp }}/linux-e2e-build/relift
+        run: |
+          chmod +x "$GB_CORPUS_RELIFT"
+          scripts/ci/gb-corpus.sh "rustyboi-${{ matrix.part }}"
+
   gb-cdev:
     name: Game Boy devices against the rustyboi oracle
     runs-on: ubuntu-latest

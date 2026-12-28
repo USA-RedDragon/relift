@@ -8,15 +8,29 @@
 
 part=${1:-all}
 target=${CARGO_TARGET_DIR:-target}
-cargo build --locked -p relift
+cli=(--relift "$target/debug/relift")
+case "$part" in
+  rustyboi-*)
+    if [ -n "${GB_CORPUS_RELIFT:-}" ]; then
+      test -x "$GB_CORPUS_RELIFT"
+      cli=(--relift "$GB_CORPUS_RELIFT" --runtime-dir "$ROOT/runtime")
+    else
+      cargo build --locked -p relift
+    fi
+    ;;
+  *) cargo build --locked -p relift ;;
+esac
 if [ "$part" != gdb ]; then
   only=()
   case "$part" in
     behavior-*) only=(--cases runtime/guests/gb/devtests/ci_behavior_cases.toml --part "${part#behavior-}");;
+    rustyboi-*)
+      python3 -I scripts/ci/test_gb_rustyboi_manifest.py
+      only=(--rustyboi-select runtime/guests/gb/devtests/ci_rustyboi_cases.toml --part "${part#rustyboi-}");;
     all) ;;
     *) only=(--part "$part");;
   esac
-  python3 -I runtime/guests/gb/devtests/ci_corpus.py --relift "$target/debug/relift" \
+  python3 -I runtime/guests/gb/devtests/ci_corpus.py "${cli[@]}" \
     --roms "$CI_WORK/gb-roms" --fetch --work "$CI_WORK/gb-work" --jobs "${CI_JOBS:-4}" "${only[@]}"
 fi
 if [ "$part" = gdb ] || [ "$part" = all ]; then

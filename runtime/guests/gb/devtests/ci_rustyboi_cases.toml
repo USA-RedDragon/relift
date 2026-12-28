@@ -1,0 +1,14 @@
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/acceptance/timer/[a-z0-9_]+\.gb'
+expect = 26
+
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/(acceptance|misc)/boot_(regs|hwio)-[A-Za-z0-9]+\.gb'
+expect = 11
+
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/acceptance/oam_dma/[a-zA-Z0-9_-]+\.gb'
+expect = 5

@@ -21,9 +21,11 @@ import hashlib
 import os
 import re
 import resource
+import runpy
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import urllib.request
@@ -36,21 +38,19 @@ VERDICT = re.compile(r"relift-gb: (pass|fail|unsupported): (.*)")
 STATS = re.compile(r"relift-gb stats: (.*)")
 
 
-def fetch(roms):
+def fetch(roms, members=None):
     os.makedirs(roms, exist_ok=True)
-    if os.path.isfile(os.path.join(roms, "README.md")):
+    if members is None and os.path.isfile(os.path.join(roms, "README.md")):
         return
-    zpath = os.path.join(roms, "release.zip")
-    urllib.request.urlretrieve(RELEASE, zpath)
-    h = hashlib.sha256()
-    with open(zpath, "rb") as f:
-        for blk in iter(lambda: f.read(1 << 20), b""):
-            h.update(blk)
-    if h.hexdigest() != RELEASE_SHA256:
-        sys.exit(f"{RELEASE}: sha256 {h.hexdigest()}, expected {RELEASE_SHA256}")
-    with zipfile.ZipFile(zpath) as z:
-        z.extractall(roms)
-    os.remove(zpath)
+    with tempfile.TemporaryDirectory(dir=roms) as tmp:
+        zpath = os.path.join(tmp, "release.zip")
+        urllib.request.urlretrieve(RELEASE, zpath)
+        with open(zpath, "rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        if digest != RELEASE_SHA256:
+            sys.exit(f"{RELEASE}: sha256 {digest}, expected {RELEASE_SHA256}")
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(roms, members=members)
 
 
 def spec(case, roms):
@@ -107,7 +107,10 @@ def one_rom(args, index, rom, cases):
     proj = os.path.join(args.work, "projects", name)
     os.makedirs(proj, exist_ok=True)
     path = os.path.join(args.local, rom) if cases[0].get("local") else os.path.join(args.roms, rom)
-    import_rc, import_so, import_se = run([args.relift, "-q", "import", path], env, proj, BUILD_CPU_SECONDS)
+    cli = [args.relift, "-q"]
+    if args.runtime_dir:
+        cli.extend(["--runtime-dir", args.runtime_dir])
+    import_rc, import_so, import_se = run(cli + ["import", path], env, proj, BUILD_CPU_SECONDS)
     game = os.path.join(args.work, "cache", "projects", name, "build", "host", name)
     results = []
     for dev in (False, True):
@@ -115,7 +118,7 @@ def one_rom(args, index, rom, cases):
         t0 = time.monotonic()
         rc, so, se = import_rc, import_so, import_se
         if rc == 0:
-            rc, so, se = run([args.relift, "-q", "build"] + (["--dev"] if dev else []), env, proj, BUILD_CPU_SECONDS)
+            rc, so, se = run(cli + ["build"] + (["--dev"] if dev else []), env, proj, BUILD_CPU_SECONDS)
             if rc == 0:
                 rc, so, se = run([sys.executable, "-I", os.path.join(HERE, "../../../../scripts/ci/check_gb_device_symbols.py"),
                                   os.environ.get("NM", "nm"), game], env)
@@ -163,10 +166,13 @@ def dealt(roms, cost, parts):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--relift", required=True)
+    ap.add_argument("--runtime-dir", type=os.path.abspath, help="use this runtime checkout with a relocated CLI")
     ap.add_argument("--roms", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--fetch", action="store_true")
-    ap.add_argument("--cases", default=os.path.join(HERE, "ci_cases.toml"))
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--cases")
+    source.add_argument("--rustyboi-select", help="TOML selectors for pinned Rustyboi manifests")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--only", help="run only the cases whose id this regular expression finds")
     ap.add_argument("--part", help="PART/PARTS: run only the ROMs dealt to part PART of PARTS")
@@ -174,12 +180,17 @@ def main():
     args.relift = os.path.abspath(args.relift)
     args.roms = os.path.abspath(args.roms)
     args.work = os.path.abspath(args.work)
-    if args.fetch:
-        fetch(args.roms)
     args.local = os.path.join(args.work, "local-roms")
-    subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_roms.py"), args.local], check=True)
-    with open(args.cases, "rb") as f:
-        cases = tomllib.load(f)["case"]
+    if args.rustyboi_select:
+        adapter = runpy.run_path(os.path.join(HERE, "ci_rustyboi_manifest.py"))
+        with open(args.rustyboi_select, "rb") as f:
+            cases = adapter["selected_cases"](tomllib.load(f)["select"])
+    else:
+        if args.fetch:
+            fetch(args.roms)
+        subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_roms.py"), args.local], check=True)
+        with open(args.cases or os.path.join(HERE, "ci_cases.toml"), "rb") as f:
+            cases = tomllib.load(f)["case"]
     if args.only:
         cases = [c for c in cases if re.search(args.only, c["id"])]
     by_rom = {}
@@ -192,11 +203,20 @@ def main():
 
     if args.part:
         part, parts = (int(n) for n in args.part.split("/"))
+        if not 1 <= part <= parts:
+            ap.error("--part requires 1 <= PART <= PARTS")
         with open(os.path.join(HERE, "ci_costs.toml"), "rb") as f:
             costs = tomllib.load(f)
         median = sorted(costs.values())[len(costs) // 2]
         mine = dealt(list(by_rom), lambda r: costs.get(r, median), parts)[part - 1]
         by_rom = {r: by_rom[r] for r in mine}
+    if not by_rom:
+        ap.error("no ROMs selected")
+    if args.rustyboi_select:
+        if args.fetch:
+            fetch(args.roms, sorted(by_rom))
+        for rom in by_rom:
+            size(rom)
     first = sorted(by_rom)[0]
     results = one_rom(args, 0, first, by_rom.pop(first))
 
