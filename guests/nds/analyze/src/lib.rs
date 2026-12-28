@@ -353,6 +353,9 @@ impl Program {
             } else if twl {
                 raw_twl.push(cpu);
             }
+            if s.is_calico() {
+                p.segments = calico_segments(&p.segments);
+            }
             let mut roots = vec![Loc::rom(s.entry, false)];
             if s.is_calico()
                 && cpu == Cpu::Arm9
@@ -701,6 +704,56 @@ fn arm_pool_ends(base: u32, bytes: &[u8], ends: &mut BTreeSet<u32>) {
             }
         }
     }
+}
+
+/// Final Calico addresses can overlap their original load image. Give scans
+/// and instruction fetches the same unambiguous owner for every byte.
+fn calico_segments(segments: &[(u32, Vec<u8>)]) -> Vec<(u32, Vec<u8>)> {
+    let mut edges = Vec::with_capacity(2 * segments.len());
+    for (index, (base, data)) in segments
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, d))| !d.is_empty())
+    {
+        let base = u64::from(*base);
+        edges.push((base, true, index));
+        edges.push(((base + data.len() as u64).min(1 << 32), false, index));
+    }
+    edges.sort_unstable();
+    let mut active = BTreeSet::new();
+    let mut slices: Vec<(usize, u64, u64)> = Vec::new();
+    let mut prev = 0;
+    for (addr, start, index) in edges {
+        if addr > prev
+            && let Some(&owner) = active.first()
+        {
+            if let Some(last) = slices.last_mut()
+                && last.0 == owner
+                && last.2 == prev
+            {
+                last.2 = addr;
+            } else {
+                slices.push((owner, prev, addr));
+            }
+        }
+        if start {
+            active.insert(index);
+        } else {
+            active.remove(&index);
+        }
+        prev = addr;
+    }
+    slices
+        .into_iter()
+        .map(|(owner, start, end)| {
+            let (base, bytes) = &segments[owner];
+            let base = u64::from(*base);
+            (
+                start as u32,
+                bytes[(start - base) as usize..(end - base) as usize].to_vec(),
+            )
+        })
+        .collect()
 }
 
 /// The code a processor's runs share, from its static binary: the binary

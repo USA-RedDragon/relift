@@ -110,10 +110,62 @@ fn calico_lifts_the_final_irq_vector_at_its_low_address() {
     put(&mut image, 0x4098, &[0xEA7F_E000, 0, RET]);
     put(&mut image, 0x40B0, &[0x01FF_8000, 0x01FF_8024, 0x01FF_8024]);
     let rom = Rom::parse(&image).unwrap();
-    let reports = Program::read(&rom).unwrap().analyze(1, &|_| {});
+    let program = Program::read(&rom).unwrap();
+    assert!(
+        program.processors[0]
+            .segments
+            .iter()
+            .any(|(a, data)| *a == 0x18 && data == &0xEA7F_E000u32.to_le_bytes()),
+        "{:?}",
+        program.processors[0]
+            .segments
+            .iter()
+            .map(|(a, b)| (*a, b.len()))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        program.units[0].roots.contains(&Loc::rom(0x18, false)),
+        "{:?}",
+        program.units[0].roots
+    );
+    let reports = program.analyze(1, &|_| {});
     let functions = &reports[0].report.functions;
     assert!(functions.contains_key(&Loc::rom(0x18, false)));
     assert!(functions.contains_key(&Loc::rom(0x01FF_8020, false)));
+}
+
+#[test]
+fn calico_relocated_data_table_names_arm_and_thumb_entries() {
+    let mut image = authored();
+    image[0x4000..0x4100].fill(0);
+    put(&mut image, 0x24, &[0x0200_8080]);
+    put(&mut image, 0x2C, &[0x100]);
+    put(
+        &mut image,
+        0x4080,
+        &[
+            0xEA00_0009,
+            0x3944_4F4D,
+            0x0028_0001,
+            0x0200_8010,
+            0x0200_8070,
+            0x0200_807C,
+        ],
+    );
+    put(&mut image, 0x40AC, &[RET]);
+    put(
+        &mut image,
+        0x4010,
+        &[0xE3A0_002A, RET, 0, 0x4770_202B, 0xFFFF_FFFF],
+    );
+    put(&mut image, 0x4060, &[0x0200_7FC0, 0x0200_7FCD, 0x0200_7FD0]);
+    put(&mut image, 0x4070, &[0x0200_7FC0, 0x0200_8020, 0x0200_8020]);
+    let rom = Rom::parse(&image).unwrap();
+    let reports = Program::read(&rom).unwrap().analyze(1, &|_| {});
+    let functions = &reports[0].report.functions;
+    assert!(functions.contains_key(&Loc::rom(0x0200_7FC0, false)));
+    assert!(functions.contains_key(&Loc::rom(0x0200_7FCC, true)));
+    assert!(!functions.contains_key(&Loc::rom(0x0200_7FD0, false)));
 }
 
 #[test]
