@@ -102,6 +102,26 @@ pub struct Run {
     pub rom_reads: Vec<(u32, u32)>,
 }
 
+/// Concrete evidence from an attempt to recover a release image.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ReleaseFailure {
+    /// A decoded RAM byte had not been initialized in the replay.
+    MissingRamContents(u32),
+    /// The device or unmapped-address read at this decoded address had no modeled value.
+    UnknownOrUnmodeledDeviceRead(u32),
+    /// The attempt returned without a release image for this writer.
+    ReturnedWithoutRelease,
+    /// The attempt exhausted its instruction budget.
+    StepLimit,
+    /// A changed release image was omitted at the snapshot cap.
+    SnapshotCap,
+    /// No more specific cause was established.
+    Other,
+}
+
+/// Evidence per uncovered static writer site; a site can have several reasons.
+pub type ReleaseFailures = BTreeMap<u32, BTreeSet<ReleaseFailure>>;
+
 /// A recovered image with when it was taken and the run that made it.
 #[derive(Clone, Debug)]
 pub struct Upload<M> {
@@ -132,6 +152,13 @@ struct Snapshot<M> {
     writer_sites: BTreeSet<u32>,
 }
 
+#[derive(Default)]
+struct ReleaseMachineTrace {
+    read_failure: Option<ReleaseFailure>,
+    pending_sites: BTreeSet<u32>,
+    capped_sites: BTreeSet<u32>,
+}
+
 struct Machine<M: Map> {
     map: M,
     ram: Vec<Option<u8>>,
@@ -148,6 +175,7 @@ struct Machine<M: Map> {
     abort: Option<String>,
     pc: u32,
     zpcs: BTreeSet<u32>,
+    failure_trace: Option<ReleaseMachineTrace>,
     writes: Option<BTreeSet<Access>>,
 }
 
@@ -187,13 +215,25 @@ impl<M: Map> Bytes for Machine<M> {
             if self.trace_release {
                 self.ramreads.insert(a);
             }
-            return self.ram[i].or(self.ram_zero.then_some(0));
+            let byte = self.ram[i].or(self.ram_zero.then_some(0));
+            if byte.is_none()
+                && let Some(trace) = &mut self.failure_trace
+            {
+                trace.read_failure = Some(ReleaseFailure::MissingRamContents(a));
+            }
+            return byte;
         }
         if let Some(i) = self.map.window(a) {
             self.zread += 1;
             return self.win[i];
         }
-        self.map.device_read(a)
+        let byte = self.map.device_read(a);
+        if byte.is_none()
+            && let Some(trace) = &mut self.failure_trace
+        {
+            trace.read_failure = Some(ReleaseFailure::UnknownOrUnmodeledDeviceRead(a));
+        }
+        byte
     }
 
     fn wbyte(&mut self, a: u32, v: u8) {
@@ -209,19 +249,33 @@ impl<M: Map> Bytes for Machine<M> {
                 }
                 self.last_write = Some(i);
             }
+            if let Some(trace) = &mut self.failure_trace {
+                trace.pending_sites.insert(self.pc);
+            }
             self.win[i] = Some(v);
             self.zw += 1;
             self.zpcs.insert(self.pc);
             return;
         }
-        if let Some(m) = self.map.device_write(a, v)
-            && self.zw > 0
-            && (!self.trace_release || self.snaps.len() < RELEASE_SNAPSHOTS)
-            && self.snaps.last().is_none_or(|s| s.window != self.win)
-        {
-            self.snaps.push(self.snapshot(m));
-            self.write_runs = 0;
-            self.last_write = None;
+        if let Some(m) = self.map.device_write(a, v) {
+            let at_cap = self.trace_release && self.snaps.len() >= RELEASE_SNAPSHOTS;
+            if self.zw > 0 && !at_cap && self.snaps.last().is_none_or(|s| s.window != self.win) {
+                self.snaps.push(self.snapshot(m));
+                self.write_runs = 0;
+                self.last_write = None;
+            }
+            if let Some(trace) = &mut self.failure_trace {
+                if at_cap
+                    && !trace.pending_sites.is_empty()
+                    && let Some(last) = self.snaps.last()
+                    && last.window != self.win
+                {
+                    trace
+                        .capped_sites
+                        .extend(self.zpcs.difference(&last.writer_sites));
+                }
+                trace.pending_sites.clear();
+            }
         }
     }
 }
@@ -297,8 +351,8 @@ fn run_one<M: Map>(
     entry: u32,
     args: &[(u16, u32)],
     ram_zero: bool,
-    (record, trace_release): (bool, bool),
-) -> (Machine<M>, String, u64) {
+    (record, trace_release, trace_failures): (bool, bool, bool),
+) -> (Machine<M>, String, u64, ReleaseFailure) {
     let sent = map.sentinel();
     let cell = RefCell::new(Machine {
         ram: vec![None; map.ram_len()],
@@ -316,6 +370,7 @@ fn run_one<M: Map>(
         abort: None,
         pc: entry,
         zpcs: BTreeSet::new(),
+        failure_trace: trace_failures.then(ReleaseMachineTrace::default),
         writes: record.then(BTreeSet::new),
     });
     let mut st = State::new(nregs);
@@ -337,48 +392,62 @@ fn run_one<M: Map>(
     }
     let mut pc = u64::from(entry);
     let mut steps = 0u64;
-    let why = loop {
+    let (why, end) = loop {
         if pc == sent {
-            break "returned".to_string();
+            break (
+                "returned".to_string(),
+                ReleaseFailure::ReturnedWithoutRelease,
+            );
         }
         if steps >= STEPS {
-            break "step-limit".to_string();
+            break ("step-limit".to_string(), ReleaseFailure::StepLimit);
         }
         steps += 1;
         let Some(ins) = arch.lift(pc) else {
-            break format!("no code at {pc:06x}");
+            break (format!("no code at {pc:06x}"), ReleaseFailure::Other);
         };
-        cell.borrow_mut().pc = pc as u32;
+        {
+            let mut m = cell.borrow_mut();
+            m.pc = pc as u32;
+            if let Some(trace) = &mut m.failure_trace {
+                trace.read_failure = None;
+            }
+        }
         let mut mem = Bus(&cell);
         let mut ints = Bus(&cell);
         match interp::run(&ins.block, &mut st, &mut mem, &mut ints) {
             Err(e) => {
-                let why = cell
-                    .borrow_mut()
-                    .abort
-                    .take()
-                    .unwrap_or_else(|| e.to_string());
+                let mut m = cell.borrow_mut();
+                let why = m.abort.take().unwrap_or_else(|| e.to_string());
+                let end = m
+                    .failure_trace
+                    .as_ref()
+                    .and_then(|t| t.read_failure)
+                    .unwrap_or(ReleaseFailure::Other);
                 if why == "stopped" {
-                    break why;
+                    break (why, end);
                 }
-                break format!("{why} at {pc:06x}");
+                break (format!("{why} at {pc:06x}"), end);
             }
             Ok(o) => {
                 if let Flow::Trap(c) = o.flow {
-                    break format!("exception site {c:#x} at {pc:06x}");
+                    break (
+                        format!("exception site {c:#x} at {pc:06x}"),
+                        ReleaseFailure::Other,
+                    );
                 }
                 if Some(o.next) == arch.halt() {
-                    break format!("halted at {pc:06x}");
+                    break (format!("halted at {pc:06x}"), ReleaseFailure::Other);
                 }
                 let next = cell.borrow().map.next(o.next);
                 if next == pc && ins.kind == Kind::Bra {
-                    break "halt-loop".to_string();
+                    break ("halt-loop".to_string(), ReleaseFailure::Other);
                 }
                 pc = next;
             }
         }
     };
-    (cell.into_inner(), why, steps)
+    (cell.into_inner(), why, steps, end)
 }
 
 fn ranges(s: &BTreeSet<u32>) -> Vec<(u32, u32)> {
@@ -411,7 +480,7 @@ pub fn recover<M: Map>(
     map: &dyn Fn() -> M,
     writes: Option<&mut BTreeSet<Access>>,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
-    recover_inner(arch, eng, nregs, map, writes, false)
+    recover_inner(arch, eng, nregs, map, writes, false, None)
 }
 
 /// Recovers only device-signalled releases using definite RAM contents.
@@ -422,7 +491,87 @@ pub fn recover_at_release<M: Map>(
     nregs: usize,
     map: &dyn Fn() -> M,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
-    recover_inner(arch, eng, nregs, map, None, true)
+    recover_inner(arch, eng, nregs, map, None, true, None)
+}
+
+/// Recovers the same release images as [`recover_at_release`], also recording
+/// failures linked by an observed store, a static writer frame, or an actual
+/// caller retry. A frame-level reason need not explain a writer it never ran.
+pub fn recover_at_release_with_failures<M: Map>(
+    arch: &dyn Arch,
+    eng: &Engine<'_>,
+    nregs: usize,
+    map: &dyn Fn() -> M,
+    failures: &mut ReleaseFailures,
+) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
+    recover_inner(arch, eng, nregs, map, None, true, Some(failures))
+}
+
+#[derive(Default)]
+struct ReleaseTrace {
+    attempted: BTreeMap<Fid, (ReleaseFailure, BTreeSet<u32>)>,
+    retries: BTreeMap<Fid, Vec<Fid>>,
+    observed: ReleaseFailures,
+}
+
+impl ReleaseTrace {
+    fn record<M: Map>(&mut self, fid: Fid, end: ReleaseFailure, m: &Machine<M>, rejected: bool) {
+        let frame_end = if end == ReleaseFailure::ReturnedWithoutRelease && !m.snaps.is_empty() {
+            ReleaseFailure::Other
+        } else {
+            end
+        };
+        self.attempted.insert(fid, (frame_end, m.zpcs.clone()));
+        if let Some(trace) = &m.failure_trace {
+            for &site in &trace.pending_sites {
+                self.observed.entry(site).or_default().insert(end);
+            }
+            for &site in &trace.capped_sites {
+                self.observed
+                    .entry(site)
+                    .or_default()
+                    .insert(ReleaseFailure::SnapshotCap);
+            }
+        }
+        if rejected && !m.snaps.is_empty() {
+            for &site in &m.zpcs {
+                self.observed
+                    .entry(site)
+                    .or_default()
+                    .insert(ReleaseFailure::Other);
+            }
+        }
+    }
+
+    fn finish(mut self, eng: &Engine<'_>, covered: &BTreeSet<u32>) -> ReleaseFailures {
+        self.observed
+            .retain(|site, _| eng.writers.contains_key(site) && !covered.contains(site));
+        for (&site, frames) in &eng.writers {
+            if covered.contains(&site) {
+                continue;
+            }
+            let reasons = self.observed.entry(site).or_default();
+            let mut work: Vec<_> = frames.iter().copied().collect();
+            let mut seen = BTreeSet::new();
+            while let Some(fid) = work.pop() {
+                if !seen.insert(fid) {
+                    continue;
+                }
+                if let Some((end, observed)) = self.attempted.get(&fid)
+                    && !observed.contains(&site)
+                {
+                    reasons.insert(*end);
+                }
+                if let Some(next) = self.retries.get(&fid) {
+                    work.extend(next);
+                }
+            }
+            if reasons.is_empty() {
+                reasons.insert(ReleaseFailure::Other);
+            }
+        }
+        self.observed
+    }
 }
 
 fn recover_inner<M: Map>(
@@ -432,6 +581,7 @@ fn recover_inner<M: Map>(
     map: &dyn Fn() -> M,
     mut writes: Option<&mut BTreeSet<Access>>,
     release_only: bool,
+    failures: Option<&mut ReleaseFailures>,
 ) -> (Vec<Run>, Vec<Upload<M::Moment>>) {
     let frames: BTreeSet<Fid> = eng.writers.values().flatten().copied().collect();
     let sites: BTreeSet<u32> = eng.writers.keys().copied().collect();
@@ -447,6 +597,7 @@ fn recover_inner<M: Map>(
     work.sort_unstable_by_key(|(fid, _, _)| std::cmp::Reverse(by_frame(*fid)));
     let mut done_images = BTreeMap::new();
     let mut failed = Vec::new();
+    let mut trace = failures.is_some().then(ReleaseTrace::default);
     while let Some((fid, depth, callers)) = work.pop() {
         if !seen.insert(fid) {
             continue;
@@ -457,16 +608,21 @@ fn recover_inner<M: Map>(
             .into_iter()
             .take(if release_only { 1 } else { 2 })
         {
-            let (m, why, steps) = run_one(
+            let (m, why, steps, end) = run_one(
                 arch,
                 map(),
                 nregs,
                 fr.entry,
                 &fr.sig,
                 ram_zero,
-                (writes.is_some(), release_only),
+                (writes.is_some(), release_only, trace.is_some()),
             );
-            if m.zw == 0 || !m.zpcs.is_subset(&sites) || (release_only && m.snaps.is_empty()) {
+            let rejected =
+                m.zw == 0 || !m.zpcs.is_subset(&sites) || (release_only && m.snaps.is_empty());
+            if let Some(trace) = &mut trace {
+                trace.record(fid, end, &m, rejected);
+            }
+            if rejected {
                 continue;
             }
             let ended = matches!(
@@ -530,11 +686,21 @@ fn recover_inner<M: Map>(
             let mut callers_of = eng.callers_of(fid);
             callers_of.sort_unstable_by_key(|(cf, site)| (std::cmp::Reverse(by_frame(*cf)), *site));
             for (cf, site) in callers_of {
+                if let Some(trace) = &mut trace {
+                    trace.retries.entry(fid).or_default().push(cf);
+                }
                 let mut c = callers.clone();
                 c.push(site);
                 work.push((cf, depth + 1, c));
             }
         }
+    }
+    if let Some((failures, trace)) = failures.zip(trace) {
+        let covered = ups
+            .iter()
+            .flat_map(|u| u.writer_sites.iter().copied())
+            .collect();
+        *failures = trace.finish(eng, &covered);
     }
     runs.extend(failed);
     (runs, ups)

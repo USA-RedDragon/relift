@@ -129,6 +129,99 @@ pub struct LaterProgram {
     pub bytes: Vec<u8>,
 }
 
+/// Counts of uncovered writer sites linked to each typed replay outcome.
+/// A writer contributes at most once per outcome but can contribute to several.
+#[derive(Clone, Debug, Default)]
+pub struct Z80ReplayFailureCounts {
+    reasons: [usize; 7],
+    device_reads: [usize; 6],
+}
+
+fn device_read_category(a: u32) -> usize {
+    match a {
+        0xC0_0000..=0xDF_FFFF if (a & 0x07_00FC) == 4 => 0,
+        0xA1_0000..=0xA1_00FF if (a & 0x1E) == 0 => 4,
+        0xA1_0000..=0xA1_00FF => 1,
+        0xA1_2000..=0xA1_20FF => 2,
+        0xA1_1100..=0xA1_11FF => 3,
+        _ => 5,
+    }
+}
+
+impl Z80ReplayFailureCounts {
+    pub(crate) fn count(failures: &relift_discover::upload::ReleaseFailures) -> Self {
+        use relift_discover::upload::ReleaseFailure;
+
+        let mut counts = Self::default();
+        for reasons in failures.values() {
+            let mut present = [false; 7];
+            let mut devices = [false; 6];
+            for reason in reasons {
+                let index = match *reason {
+                    ReleaseFailure::MissingRamContents(a) if a >= 0xE0_0000 => 0,
+                    ReleaseFailure::MissingRamContents(a)
+                        if (crate::arch::MAIN_WORD_RAM.0..crate::arch::MAIN_WORD_RAM.1)
+                            .contains(&a) =>
+                    {
+                        1
+                    }
+                    ReleaseFailure::UnknownOrUnmodeledDeviceRead(a) => {
+                        devices[device_read_category(a)] = true;
+                        2
+                    }
+                    ReleaseFailure::ReturnedWithoutRelease => 3,
+                    ReleaseFailure::StepLimit => 4,
+                    ReleaseFailure::SnapshotCap => 5,
+                    ReleaseFailure::MissingRamContents(_) | ReleaseFailure::Other => 6,
+                };
+                present[index] = true;
+            }
+            for (count, present) in counts.reasons.iter_mut().zip(present) {
+                *count += usize::from(present);
+            }
+            for (count, present) in counts.device_reads.iter_mut().zip(devices) {
+                *count += usize::from(present);
+            }
+        }
+        counts
+    }
+
+    /// Fixed public category names and their counts, including zeroes.
+    pub fn counts(&self) -> impl Iterator<Item = (&'static str, usize)> {
+        [
+            "missing_work_ram_contents",
+            "missing_word_ram_contents",
+            "unknown_or_unmodeled_device_read",
+            "returned_without_release",
+            "step_limit",
+            "snapshot_cap",
+            "unknown_blocked_or_other",
+        ]
+        .into_iter()
+        .zip(self.reasons)
+    }
+
+    /// Failed device reads grouped by decoded port, never by address.
+    pub fn device_read_counts(&self) -> impl Iterator<Item = (&'static str, usize)> {
+        [
+            "vdp_status",
+            "controller",
+            "gate_array",
+            "z80_busreq_or_grant",
+            "version_register",
+            "other",
+        ]
+        .into_iter()
+        .zip(self.device_reads)
+    }
+
+    /// Missing Work RAM proves no upstream store or algorithm.
+    #[must_use]
+    pub fn work_ram_unknown_write_provenance(&self) -> usize {
+        self.reasons[0]
+    }
+}
+
 /// The discovery of one Mega-CD BIOS.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -148,6 +241,8 @@ pub struct Report {
     pub z80_writer_sites: BTreeSet<u32>,
     /// Writer sites seen by at least one replay reaching a Z80 release.
     pub z80_candidate_writer_sites: BTreeSet<u32>,
+    /// Evidence counts for writer sites absent from all retained release images.
+    pub z80_writer_failure_counts: Z80ReplayFailureCounts,
     /// Sound RAM images observed when the Z80 was released.
     pub z80_uploads: Vec<relift_discover::upload::Upload<crate::Z80Moment>>,
     /// The sub BIOS image, when a run made one.

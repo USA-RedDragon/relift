@@ -14,7 +14,7 @@
 //! no run makes an image that way is the power-on bank 0 assumed.
 
 use relift_cpu_m68k::{RESET, STOP, TAS, regs};
-use relift_discover::upload::{self, Bytes, Map, Upload};
+use relift_discover::upload::{self, Bytes, Map, ReleaseFailures, Upload};
 use relift_ir::interp::State;
 
 use crate::arch::{BIOS_LEN, M68k, MAIN_WORD_RAM, PRG_RAM_LEN, PRG_WINDOW};
@@ -306,9 +306,15 @@ pub(crate) fn recover_z80(
     arch: &M68k,
     eng: &Engine<'_>,
     bios: &[u8],
+    failures: &mut ReleaseFailures,
 ) -> (Vec<Run>, Vec<Upload<Z80Moment>>) {
-    let (runs, ups) =
-        upload::recover_at_release(arch, eng, regs::DECLS.len(), &|| boot(bios, Some(0), true));
+    let (runs, ups) = upload::recover_at_release_with_failures(
+        arch,
+        eng,
+        regs::DECLS.len(),
+        &|| boot(bios, Some(0), true),
+        failures,
+    );
     let ups = ups
         .into_iter()
         .filter_map(|u| match u.moment {

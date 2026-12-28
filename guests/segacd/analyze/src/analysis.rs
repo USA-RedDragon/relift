@@ -370,7 +370,9 @@ pub fn analyze_boot_media(
             Some((0xA0_0000, 0xA0_0000, 0xA0_FFFF)),
             config,
         );
-        (rep.z80_runs, rep.z80_uploads) = boot::recover_z80(&main, &sound, bios);
+        let mut failures = Default::default();
+        (rep.z80_runs, rep.z80_uploads) = boot::recover_z80(&main, &sound, bios, &mut failures);
+        rep.z80_writer_failure_counts = crate::report::Z80ReplayFailureCounts::count(&failures);
         rep.z80_writer_sites.extend(sound.writers.keys().copied());
         rep.z80_candidate_writer_sites.extend(
             rep.z80_uploads

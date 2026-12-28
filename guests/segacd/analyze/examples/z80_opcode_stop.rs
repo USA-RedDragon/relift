@@ -49,6 +49,13 @@ fn pc_class(pc: u16, initial_mask: &[bool]) -> &'static str {
     }
 }
 
+fn json_counts(counts: impl Iterator<Item = (&'static str, usize)>) -> String {
+    counts
+        .map(|(name, count)| format!("\"{name}\":{count}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn inspect(rom: &[u8], stop: &str, snapshot: Option<&[u8]>) -> Option<String> {
     let pc = report_pc(stop)?;
     if rom.len() != BIOS_LEN as usize || snapshot.is_some_and(|ram| ram.len() != ZRAM_LEN) {
@@ -77,6 +84,9 @@ fn inspect(rom: &[u8], stop: &str, snapshot: Option<&[u8]>) -> Option<String> {
         .z80_writer_sites
         .difference(&report.z80_candidate_writer_sites)
         .count();
+    let failures = &report.z80_writer_failure_counts;
+    let failure_counts = json_counts(failures.counts());
+    let device_counts = json_counts(failures.device_read_counts());
     let (matching, differing) = snapshot.map_or((0, 0), |ram| {
         let matching = distinct
             .iter()
@@ -97,6 +107,8 @@ fn inspect(rom: &[u8], stop: &str, snapshot: Option<&[u8]>) -> Option<String> {
             "\"boot_rom_reanalysis\":{{\"pc_class\":\"{}\",",
             "\"reset_release_candidates\":{},\"bus_release_candidates\":{},\"distinct_candidates\":{},",
             "\"writer_sites_without_candidate_evidence\":{},",
+            "\"writer_failure_reason_counts_can_overlap\":true,\"writer_failure_reason_counts\":{{{}}},",
+            "\"failed_device_read_writer_counts\":{{{}}},\"missing_work_ram_with_unknown_write_provenance\":{},",
             "\"snapshot_supplied\":{},\"snapshot_matching_candidates\":{},\"snapshot_differing_candidates\":{}}}}}"
         ),
         class,
@@ -104,6 +116,9 @@ fn inspect(rom: &[u8], stop: &str, snapshot: Option<&[u8]>) -> Option<String> {
         bus_releases,
         distinct.len(),
         unsupported_writers,
+        failure_counts,
+        device_counts,
+        failures.work_ram_unknown_write_provenance(),
         usize::from(snapshot.is_some()),
         matching,
         differing
@@ -193,6 +208,127 @@ mod tests {
             "\"reset_release_candidates\":1,\"bus_release_candidates\":1,\"distinct_candidates\":2,",
             "\"writer_sites_without_candidate_evidence\":1,"
         )), "{line}");
+        assert!(line.contains("\"unknown_blocked_or_other\":1"), "{line}");
+    }
+
+    #[test]
+    fn step_limited_replay_reports_the_bound() {
+        let rom = boot_rom_with(&[
+            0x33fc, 0x0100, 0x00a1, 0x1100, 0x33fc, 0x0100, 0x00a1, 0x1200, 0x13fc, 0x00c9, 0x00a0,
+            9, 0x6002, 0x4e71, 0x60fa,
+        ]);
+        let line = inspect(&rom, &report(9), None).unwrap();
+        assert!(
+            line.contains("\"writer_sites_without_candidate_evidence\":1"),
+            "{line}"
+        );
+        assert!(line.contains("\"step_limit\":1"), "{line}");
+    }
+
+    #[test]
+    fn failed_replay_reads_classify_missing_contents_and_unmodeled_devices() {
+        for (hi, lo, reason) in [
+            (0x00ff, 0x3ace, "missing_work_ram_contents"),
+            (0x0020, 0x3ace, "missing_word_ram_contents"),
+            (0x00a1, 0x3ace, "unknown_or_unmodeled_device_read"),
+        ] {
+            let rom = boot_rom_with(&[
+                0x1039, hi, lo, 0x33fc, 0x0100, 0x00a1, 0x1100, 0x33fc, 0x0100, 0x00a1, 0x1200,
+                0x13c0, 0x00a0, 9, 0x33fc, 0, 0x00a1, 0x1100, 0x4e75,
+            ]);
+            let line = inspect(&rom, &report(9), None).unwrap();
+            assert!(
+                line.contains("\"writer_sites_without_candidate_evidence\":1"),
+                "{line}"
+            );
+            assert!(line.contains(&format!("\"{reason}\":1")), "{line}");
+            assert!(!line.contains("3ace"), "{line}");
+        }
+    }
+
+    #[test]
+    fn failed_device_read_categories_use_the_decoded_port() {
+        for (hi, lo, category) in [
+            (0x00c0, 0x0104, "vdp_status"),
+            (0x00a1, 0x0023, "controller"),
+            (0x00a1, 0x2043, "gate_array"),
+            (0x00a1, 0x1102, "z80_busreq_or_grant"),
+            (0x00a1, 0x0021, "version_register"),
+            (0x00a1, 0x3ace, "other"),
+        ] {
+            let rom = boot_rom_with(&[0x1039, hi, lo, 0x13fc, 0x00c9, 0x00a0, 9, 0x4e75]);
+            let line = inspect(&rom, &report(9), None).unwrap();
+            assert!(
+                line.contains("\"unknown_or_unmodeled_device_read\":1"),
+                "{line}"
+            );
+            assert!(line.contains(&format!("\"{category}\":1")), "{line}");
+        }
+    }
+
+    #[test]
+    fn missing_work_ram_does_not_prove_write_provenance() {
+        let rom = boot_rom_with(&[0x1039, 0x00ff, 0x3ace, 0x13fc, 0x00c9, 0x00a0, 9, 0x4e75]);
+        let line = inspect(&rom, &report(9), None).unwrap();
+        assert!(line.contains("\"missing_work_ram_contents\":1"), "{line}");
+        assert!(
+            line.contains("\"missing_work_ram_with_unknown_write_provenance\":1"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn returned_replay_without_release_has_a_typed_reason() {
+        let rom = boot_rom_with(&[
+            0x33fc, 0x0100, 0x00a1, 0x1100, 0x33fc, 0x0100, 0x00a1, 0x1200, 0x13fc, 0x00c9, 0x00a0,
+            9, 0x4e75,
+        ]);
+        let line = inspect(&rom, &report(9), None).unwrap();
+        assert!(
+            line.contains("\"writer_sites_without_candidate_evidence\":1"),
+            "{line}"
+        );
+        assert!(line.contains("\"returned_without_release\":1"), "{line}");
+    }
+
+    #[test]
+    fn caller_replay_can_add_a_second_reason_for_one_writer() {
+        let mut rom = boot_rom_with(&[
+            0x33fc, 0x0100, 0x00a1, 0x1100, 0x33fc, 0x0100, 0x00a1, 0x1200, 0x4eb9, 0, 0x0300,
+            0x1039, 0x0020, 0x3ace, 0x33fc, 0, 0x00a1, 0x1100, 0x4e75,
+        ]);
+        for (chunk, word) in rom[0x300..]
+            .chunks_exact_mut(2)
+            .zip([0x13fc_u16, 0x00c9, 0x00a0, 9, 0x4e75])
+        {
+            chunk.copy_from_slice(&word.to_be_bytes());
+        }
+        let line = inspect(&rom, &report(9), None).unwrap();
+        assert!(
+            line.contains("\"writer_sites_without_candidate_evidence\":1"),
+            "{line}"
+        );
+        assert!(line.contains("\"returned_without_release\":1"), "{line}");
+        assert!(line.contains("\"missing_word_ram_contents\":1"), "{line}");
+    }
+
+    #[test]
+    fn capped_replay_counts_only_writers_at_omitted_changed_releases() {
+        let mut words = vec![0x33fc, 0x0100, 0x00a1, 0x1200];
+        for byte in (1..=64).chain([64, 65]) {
+            words.extend([
+                0x33fc, 0x0100, 0x00a1, 0x1100, 0x13fc, byte, 0x00a0, 9, 0x33fc, 0, 0x00a1, 0x1100,
+            ]);
+        }
+        words.push(0x4e75);
+        let line = inspect(&boot_rom_with(&words), &report(9), None).unwrap();
+        assert!(line.contains("\"bus_release_candidates\":64"), "{line}");
+        assert!(
+            line.contains("\"writer_sites_without_candidate_evidence\":2"),
+            "{line}"
+        );
+        assert!(line.contains("\"snapshot_cap\":2"), "{line}");
+        assert!(line.contains("\"returned_without_release\":0"), "{line}");
     }
 
     #[test]
@@ -208,6 +344,13 @@ mod tests {
                 "\"boot_rom_reanalysis\":{\"pc_class\":\"inside_initial_written_span\",",
                 "\"reset_release_candidates\":0,\"bus_release_candidates\":1,\"distinct_candidates\":1,",
                 "\"writer_sites_without_candidate_evidence\":0,",
+                "\"writer_failure_reason_counts_can_overlap\":true,\"writer_failure_reason_counts\":{",
+                "\"missing_work_ram_contents\":0,\"missing_word_ram_contents\":0,",
+                "\"unknown_or_unmodeled_device_read\":0,\"returned_without_release\":0,",
+                "\"step_limit\":0,\"snapshot_cap\":0,\"unknown_blocked_or_other\":0},",
+                "\"failed_device_read_writer_counts\":{\"vdp_status\":0,\"controller\":0,\"gate_array\":0,",
+                "\"z80_busreq_or_grant\":0,\"version_register\":0,\"other\":0},",
+                "\"missing_work_ram_with_unknown_write_provenance\":0,",
                 "\"snapshot_supplied\":1,\"snapshot_matching_candidates\":1,\"snapshot_differing_candidates\":0}}"
             )
         );
