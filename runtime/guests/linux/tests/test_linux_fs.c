@@ -271,6 +271,22 @@ TEST(pipe2_nonblock_failure_on_either_end_closes_both_without_publishing)
 }
 #endif
 
+TEST(close_range_unshare_must_not_modify_the_shared_table)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = S4(c, NR_openat, L_AT_FDCWD, str(M, "unshare"), L_O_CREAT | L_O_RDWR, 0600);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_close_range, fd, fd, 6, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_fcntl, fd, L_F_GETFD, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_close_range, fd, fd, 2, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_fcntl, fd, L_F_GETFD, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_close_range, fd, fd, 4, 0), 0);
+    CHECK_EQ(S4(c, NR_fcntl, fd, L_F_GETFD, 0, 0), 1);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+}
+
 TEST(sync_syncfs_and_sync_file_range_check_their_arguments)
 {
     T_SCOPED_DIR(d);

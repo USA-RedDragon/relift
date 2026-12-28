@@ -1491,11 +1491,11 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     return fd;
 }
 
-/** @brief close_range(2): closes the descriptors first to last, or with CLOSE_RANGE_CLOEXEC (4) marks them close-on-exec; CLOSE_RANGE_UNSHARE (2) has nothing to unshare. */
+/** @brief close_range(2): closes the descriptors first to last, or with CLOSE_RANGE_CLOEXEC (4) marks them close-on-exec; CLOSE_RANGE_UNSHARE (2) returns EINVAL because independent per-thread descriptor tables are unsupported. */
 static int64_t sys_close_range(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     uint32_t first = (uint32_t)a[0], last = (uint32_t)a[1], flags = (uint32_t)a[2];
-    if ((flags & ~6u) || first > last)
+    if ((flags & ~4u) || first > last)
         return -L_EINVAL;
     for (uint32_t fd = first; fd < LX_MAX_FDS && fd <= last; fd++) {
         if (!fd_open(&lx.fds[fd]))
