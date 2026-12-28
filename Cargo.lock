@@ -3767,6 +3767,7 @@ name = "relift-gba"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-arm32",
+ "relift-discover",
  "relift-emit",
  "relift-gba-analyze",
  "relift-guest",
@@ -4474,6 +4475,7 @@ name = "relift-nds"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-arm32",
+ "relift-discover",
  "relift-emit",
  "relift-guest",
  "relift-ir",

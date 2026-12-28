@@ -15,10 +15,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use relift_discover::landings;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_gba_analyze::{CopyKind, EdgeKind, Loc, Report};
 use relift_guest::{Entry, LiftFailure};
-use relift_ir::{Block, Flow, Next};
+use relift_ir::{Block, Next};
 
 use crate::frontend::{Gba, RAW_THUMB, device_map};
 
@@ -104,53 +105,6 @@ fn raw(img: &[u8], base: u32, l: Loc) -> u64 {
         .rev()
         .fold(0u64, |a, b| (a << 8) | u64::from(*b));
     if l.thumb { v | RAW_THUMB } else { v }
-}
-
-/// The instructions of a function that neither its entry nor its jump
-/// tables reach by falling through or by constant branches: where its
-/// computed jumps can land inside it (the analysis follows them; the
-/// emitter turns each into a case of the jump's switch, with dispatch for
-/// any other target). A block that only branches to itself is a landing.
-fn landings(
-    blocks: &BTreeMap<u64, (Result<Block, LiftFailure>, u64)>,
-    entry: u32,
-    tables: &BTreeMap<u64, Vec<u64>>,
-) -> Vec<u64> {
-    let succ = |pc: u64| -> Vec<u64> {
-        let Some((Ok(b), _)) = blocks.get(&pc) else {
-            return Vec::new();
-        };
-        let mut out = match b.exit.next {
-            Next::Const(t) => vec![t],
-            Next::Select {
-                taken, not_taken, ..
-            } => vec![taken, not_taken],
-            Next::Dynamic(_) => Vec::new(),
-        };
-        if !matches!(b.exit.flow, Flow::Jump)
-            || b.insts
-                .iter()
-                .any(|i| matches!(i.op, relift_ir::Op::Guard(..)))
-        {
-            out.push(pc + u64::from(b.len));
-        }
-        out
-    };
-    let mut reached: BTreeSet<u64> = tables.values().flatten().copied().collect();
-    reached.insert(u64::from(entry));
-    let mut todo: Vec<u64> = reached.iter().copied().collect();
-    while let Some(pc) = todo.pop() {
-        for t in succ(pc) {
-            if blocks.contains_key(&t) && reached.insert(t) {
-                todo.push(t);
-            }
-        }
-    }
-    blocks
-        .keys()
-        .copied()
-        .filter(|pc| !reached.contains(pc))
-        .collect()
 }
 
 type Lifts = Vec<(u64, Result<Block, LiftFailure>, u64)>;
@@ -665,6 +619,22 @@ mod tests {
         assert!(c.contains("gba_t_080000d2"), "{c}");
         assert!(c.contains("rl_gba_swi_trap(c, mem, 0x105u)"), "{c}");
         assert!(c.contains("rl_arm32_call(c,"), "{c}");
+    }
+
+    #[test]
+    fn table_targets_reach_their_direct_successors() {
+        let base = ROM_BASE;
+        let words = [0xe12f_ff10u32, 0xea00_0000, 0xeaff_fffe, 0xeaff_fffe];
+        let img: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        let fe = Gba::with_calls(BTreeSet::new());
+        let mut blocks = BTreeMap::new();
+        for pc in (base..base + 16).step_by(4) {
+            let block = fe.lift_at(&img, base, pc, false).unwrap();
+            blocks.insert(u64::from(pc), (Ok::<_, LiftFailure>(block), 0));
+        }
+        let start = u64::from(base);
+        let tables = BTreeMap::from([(start, vec![start + 4])]);
+        assert_eq!(landings(&blocks, base, &tables), [start + 8]);
     }
 
     #[test]

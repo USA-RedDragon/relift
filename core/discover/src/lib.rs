@@ -12,11 +12,14 @@ pub mod arch;
 pub mod engine;
 pub mod eval;
 mod evidence;
+mod landings;
 pub mod loaded;
 mod sym;
 pub mod upload;
 pub mod val;
 pub mod word;
+
+pub use landings::landings;
 
 #[cfg(test)]
 mod tests;

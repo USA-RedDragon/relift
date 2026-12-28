@@ -24,9 +24,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use relift_discover::landings;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::LiftFailure;
-use relift_ir::{Block, Flow, Next};
+use relift_ir::{Block, Next};
 use relift_nds_analyze::{EdgeKind, Loc, Program as Units, Report, UnitId, UnitReport};
 use relift_nds_formats::Cpu;
 use relift_nds_formats::checksum::{hex, sha256};
@@ -236,48 +237,6 @@ pub fn hook_address(unit: &relift_nds_analyze::Unit, module: &str, offset: u64) 
 /// instructions (address, whether it returns), the hooks by instruction.
 pub type HookSource<'a> =
     &'a (dyn Fn(UnitId, u64, &[(u64, bool)]) -> BTreeMap<u64, Vec<relift_emit::Hook>> + Sync);
-
-/// The instructions of a function that neither its entry nor its jump
-/// tables reach by falling through or by constant branches: where its
-/// computed jumps can land inside it. A block that only branches to itself
-/// is a landing.
-fn landings(blocks: &Blocks, entry: u32, tables: &BTreeMap<u64, Vec<u64>>) -> Vec<u64> {
-    let succ = |pc: u64| -> Vec<u64> {
-        let Some((Ok(b), _)) = blocks.get(&pc) else {
-            return Vec::new();
-        };
-        let mut out = match b.exit.next {
-            Next::Const(t) => vec![t],
-            Next::Select {
-                taken, not_taken, ..
-            } => vec![taken, not_taken],
-            Next::Dynamic(_) => Vec::new(),
-        };
-        if !matches!(b.exit.flow, Flow::Jump)
-            || b.insts
-                .iter()
-                .any(|i| matches!(i.op, relift_ir::Op::Guard(..)))
-        {
-            out.push(pc + u64::from(b.len));
-        }
-        out
-    };
-    let mut reached: BTreeSet<u64> = tables.values().flatten().copied().collect();
-    reached.insert(u64::from(entry));
-    let mut todo: Vec<u64> = reached.iter().copied().collect();
-    while let Some(pc) = todo.pop() {
-        for t in succ(pc) {
-            if blocks.contains_key(&t) && reached.insert(t) {
-                todo.push(t);
-            }
-        }
-    }
-    blocks
-        .keys()
-        .copied()
-        .filter(|pc| !reached.contains(pc))
-        .collect()
-}
 
 /// A function to emit: entry, instructions, span, jump tables and the
 /// places a suspended thread resumes at inside it.
@@ -1017,6 +976,19 @@ mod tests {
         let units = Units::read(&rom).expect("reads");
         let reports = units.analyze(1, &|_| {});
         lift(&units, &reports, [0; 32], None)
+    }
+
+    #[test]
+    fn conditional_branch_reaches_both_arms_but_not_the_gap() {
+        let base = 0x0200_0000;
+        let img = arm(&[0x1a00_0001, 0xeaff_fffe, 0xeaff_fffe, 0xeaff_fffe]);
+        let fe = Nds::new(Cpu::Arm9);
+        let mut blocks = Blocks::new();
+        for pc in (base..base + 16).step_by(4) {
+            let block = fe.lift_at(&img, base, pc, false, None).unwrap();
+            blocks.insert(u64::from(pc), (Ok(block), 0));
+        }
+        assert_eq!(landings(&blocks, base, &BTreeMap::new()), [0x0200_0008]);
     }
 
     #[test]

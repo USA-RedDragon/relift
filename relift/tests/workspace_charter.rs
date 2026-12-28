@@ -3192,6 +3192,7 @@ const CHARTERS: &[Charter] = &[
         why: "the Game Boy Advance guest: the ARMv4T frontend for the runtime's GBA layer and a ROM lifted and emitted as one unit, over discovery and the C emitter",
         normal: &[
             "relift-cpu-arm32",
+            "relift-discover",
             "relift-emit",
             "relift-gba-analyze",
             "relift-guest",
@@ -3371,6 +3372,7 @@ const CHARTERS: &[Charter] = &[
         why: "the Nintendo DS guest: the frontend of both CPUs for the runtime's NDS layer and a cartridge's units lifted and emitted, over discovery and the C emitter",
         normal: &[
             "relift-cpu-arm32",
+            "relift-discover",
             "relift-emit",
             "relift-guest",
             "relift-ir",

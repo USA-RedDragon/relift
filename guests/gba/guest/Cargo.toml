@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-cpu-arm32 = { workspace = true }
+relift-discover = { workspace = true }
 relift-emit = { workspace = true }
 relift-gba-analyze = { workspace = true }
 relift-guest = { workspace = true }
