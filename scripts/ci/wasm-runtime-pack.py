@@ -93,6 +93,16 @@ spec = GUESTS[guest]
 if (devices == '-') != (guest != 'gb'):
     raise SystemExit('DEVICES_A must be an archive for gb and - for all other guests')
 runtime, out = Path(runtime).resolve(), Path(out).resolve()
+include_dirs = spec['include'] + spec['include_extra']
+if guest == 'nds':
+    flags = subprocess.check_output(['make', '-s', '--no-print-directory', 'charter-teak-include'],
+                                    cwd=runtime, text=True).split()
+    if len(flags) != 1 or not flags[0].startswith('-I') or len(flags[0]) == 2:
+        raise SystemExit('charter-teak-include did not return one Teak include directory')
+    teak = flags[0][2:]
+    if not (runtime / teak).is_dir():
+        raise SystemExit(f'missing Teak include directory: {teak}')
+    include_dirs.insert(include_dirs.index('cpus/arm32'), teak)
 devices = None if devices == '-' else Path(devices).resolve()
 name = f'relift-runtime-{guest}-wasm32'
 root = out / name
@@ -107,7 +117,7 @@ notice = root / 'licenses/runtime-NOTICES'
 if not notice.is_file() or notice.stat().st_size == 0:
     raise SystemExit(f'missing or empty packaged notice: {notice}')
 
-for inc in spec['include'] + spec['include_extra']:
+for inc in include_dirs:
     for h in (runtime / inc).rglob('*.h'):
         dest = root / 'include' / h.relative_to(runtime)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +126,7 @@ for inc in spec['include'] + spec['include_extra']:
 flags = ['-target', 'wasm32-wasi', '-mcpu=generic', '-mtail-call', '-std=gnu11', '-O2', '-ffp-contract=off', *spec['defines']]
 # Zig defaults to DWARF, including absolute SDK header paths. Also remap __FILE__.
 flags += ['-g0', f'-ffile-prefix-map={runtime}=/relift/src/runtime']
-flags += ['-I' + str(runtime / i) for i in spec['include'] + spec['include_extra']]
+flags += ['-I' + str(runtime / i) for i in include_dirs]
 with tempfile.TemporaryDirectory() as tmp:
     objects = []
     wasm_host = Path(__file__).resolve().parents[2] / 'runtime/host/wasm'
@@ -141,7 +151,7 @@ for p in sorted(root.rglob('*')):
         files.append({'path': str(p.relative_to(root)), 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
 (root / 'manifest.json').write_text(json.dumps({
     'guest': guest, 'version': version, 'target': 'wasm32-wasip1',
-    'include': 'include', 'include_dirs': spec['include'] + spec['include_extra'],
+    'include': 'include', 'include_dirs': include_dirs,
     'link_libs': spec.get('link_libs', []),
     **({'runtime': 'lib/librelift_runtime.a'} if objects else {}),
     **({'devices': 'lib/' + devices.name} if devices is not None else {}),

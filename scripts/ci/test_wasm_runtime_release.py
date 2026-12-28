@@ -269,6 +269,11 @@ echo devices > "$lib/librelift_gb_devices.a"
     def test_nds_matches_cli_without_cargo(self):
         nds = (ROOT / 'guests/nds/stage/src/lib.rs').read_text()
         wasm = (ROOT / 'relift/src/wasm_c.rs').read_text()
+        teak_header = 'cpus/teak/include/relift/teak/dispatch.h'
+        for name in ('Makefile', 'tests/multicpu/rules.mk', teak_header):
+            target = self.runtime / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / 'runtime' / name, target)
         roster = 'host/wasm/nds-sources.txt'
         self.assertIn(f'include_str!("../../../../runtime/{roster}")', nds)
         sources = (ROOT / 'runtime' / roster).read_text().splitlines()
@@ -291,6 +296,7 @@ echo devices > "$lib/librelift_gb_devices.a"
         defines = [f for f in cli_array(wasm, 'Host::Jspi => cc.args([') if f.startswith('-D')]
         self.assertEqual(pack['defines'], defines)
         self.assertEqual(pack['include_dirs'], cli_array(nds, 'rt_inc: &['))
+        self.assertIn(f'include/{teak_header}', {file['path'] for file in pack['files']})
         commands = (self.root / 'commands').read_text().splitlines()
         for command in commands:
             self.assertEqual([arg for arg in command.split() if arg.startswith('-D')], defines)
