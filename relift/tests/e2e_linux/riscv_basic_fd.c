@@ -55,6 +55,9 @@
 #define N_FALLOCATE 47
 #define N_SYNC_FILE_RANGE 84
 #define N_SYNCFS 267
+#define N_MLOCK 228
+#define N_MUNLOCK 229
+#define N_MLOCK2 284
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -130,6 +133,9 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_FALLOCATE 285
 #define N_SYNC_FILE_RANGE 277
 #define N_SYNCFS 306
+#define N_MLOCK 149
+#define N_MUNLOCK 150
+#define N_MLOCK2 325
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -465,6 +471,26 @@ static long allocation_calls(void)
     return 0;
 }
 
+static long memory_lock_calls(void)
+{
+    long map = call6(N_MMAP, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)map >= (unsigned long)-4095)
+        return 73;
+    long rc = call4(N_MLOCK, map, 4096, 0, 0);
+    if (rc)
+        return rc < 0 && rc >= -125 ? 100 - rc : 77;
+    volatile char *byte = (volatile char *)map;
+    *byte = 'x';
+    if (call4(N_MADVISE, map, 4096, 4, 0) != -22 || *byte != 'x' || call4(N_MUNLOCK, map, 4096, 0, 0))
+        return 74;
+    if (call4(N_MLOCK2, map, 4096, 2, 0) != -22 || call4(N_MLOCK2, map, 4096, 1, 0) ||
+        call4(N_MADVISE, map, 4096, 4, 0) != -22 || call4(N_MUNLOCK, map, 4096, 0, 0))
+        return 75;
+    if (call4(N_MADVISE, map, 4096, 4, 0) || *byte != 0 || call4(N_MUNMAP, map, 4096, 0, 0))
+        return 76;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -514,7 +540,9 @@ static long run(void)
         rc = positioned_vector_calls();
     if (!rc)
         rc = copy_calls();
-    return rc ? rc : allocation_calls();
+    if (!rc)
+        rc = allocation_calls();
+    return rc ? rc : memory_lock_calls();
 }
 
 #if defined(__x86_64__)
