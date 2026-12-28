@@ -51,7 +51,10 @@ pub(crate) fn unit<'a>(
                 return Err(format!("Z80 code leaves sound RAM at {addr:#x}"));
             }
             let bytes = std::array::from_fn(|i| image[(addr as usize + i) & 0x1fff]);
-            let bits = opcode_mask(&bytes).map_err(|e| e.to_string())?;
+            let mut bits = opcode_mask(&bytes).map_err(|e| e.to_string())?;
+            if matches!(bytes[0], 0xDD | 0xFD) {
+                bits |= 0b10;
+            }
             let mask = u32::from_le_bytes(std::array::from_fn(|i| {
                 if bits & (1 << i) != 0 { 255 } else { 0 }
             }));

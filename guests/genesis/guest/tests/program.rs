@@ -58,6 +58,34 @@ fn z80_upload_replacement_keeps_both_versions_at_reset() {
 }
 
 #[test]
+fn z80_lone_index_prefix_guards_the_lookahead_byte() {
+    for index in [0xDD, 0xFD] {
+        let mut lone = [0; 0x2000];
+        let mut indexed = [0; 0x2000];
+        let mut mask = [false; 0x2000];
+        lone[..5].copy_from_slice(&[index, 0xED, 0x44, 0x76, 0]);
+        indexed[..5].copy_from_slice(&[index, 0x21, 0xFF, 0x1F, 0x76]);
+        mask[..5].fill(true);
+        let unit = lift_z80_uploads([(&lone[..], &mask[..]), (&indexed[..], &mask[..])], [0; 32])
+            .expect("lone and indexed prefix guards do not overlap")
+            .unwrap();
+        let source = unit
+            .output
+            .files
+            .iter()
+            .map(|file| file.text.as_str())
+            .collect::<String>();
+        assert!(source.contains(&format!(
+            "(z80_op & UINT32_C(0xffff)) == UINT32_C(0xed{index:02x})"
+        )));
+        assert!(source.contains(&format!(
+            "(z80_op & UINT32_C(0xffff)) == UINT32_C(0x21{index:02x})"
+        )));
+        assert!(source.contains("md_z80_opcode_miss(0)"));
+    }
+}
+
+#[test]
 fn emits_both_buses_from_a_driver_upload() {
     let mut cart = Cart::new();
     cart.vector(1, 0x400).words(
