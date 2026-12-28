@@ -3,6 +3,15 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-riscv32	partial	37 48 53	Regular files relative to AT_FDCWD: hard links with zero flags, existence checks and mode changes. Directories, symlink flags and AT_EMPTY_PATH are not covered.
+syscalls-riscv32	partial	46 62 67 68 82 83	Sparse regular file above 4 GiB: truncate, seek and positioned byte transfers. Sync calls are checked for success, not durability.
+isa-mips32r2	partial	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt	Finite single-precision operands in even registers only. No double arithmetic, legacy NaN handling, FCSR exceptions or signal-frame preservation is established.
+syscalls-riscv64	partial	37 48 53	Regular files relative to AT_FDCWD: hard links with zero flags, existence checks and mode changes. Directories, symlink flags and AT_EMPTY_PATH are not covered.
+syscalls-riscv64	partial	46 62 67 68 82 83	Sparse regular file above 4 GiB: truncate, seek and positioned byte transfers. Sync calls are checked for success, not durability.
+isa-mips64r2	partial	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt	Finite single-precision operands in even registers only. No double arithmetic, legacy NaN handling, FCSR exceptions or signal-frame preservation is established.
+syscalls-mips-o32	partial	4014 4290 4316 4320 4342 4412 4436	Regular-file creation and final size are checked. Timestamp updates, syncfs and close_range are checked for success only; no descriptor-table unsharing is established.
+syscalls-mips-n32	partial	6131 6253 6279 6283 6306 6412 6436	Regular-file creation and final size are checked. Timestamp updates, syncfs and close_range are checked for success only; no descriptor-table unsharing is established.
+syscalls-mips-n64	partial	5131 5249 5275 5279 5301 5436	Regular-file creation and final size are checked. Timestamp updates, syncfs and close_range are checked for success only; no descriptor-table unsharing is established.
 # Arm pciconfig_iobase (271) stays missing: it always returns ENOSYS, assumed to be the kernel fallback for a platform without an I/O base service
 syscalls-arm	partial	272 273	no native Arm kernel oracle; models PCI_SYSCALL without initial-namespace CAP_SYS_ADMIN, including all-ones stores for denied reads, never accesses host hardware
 syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times

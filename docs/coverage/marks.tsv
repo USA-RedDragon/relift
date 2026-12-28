@@ -2,6 +2,15 @@
 # source: relift: each row is a `coverage:` mark of the code in the file; the status derives from the file as from an in-source mark
 # scope: added by hand with the code that handles the ids; relift-coverage check fails on a row whose file does not exist
 file	kind	table	ids
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	37 48 53
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	46 62 67 68 82 83
+cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	37 48 53
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	46 62 67 68 82 83
+cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4014 4290 4316 4320 4342 4412 4436
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6131 6253 6279 6283 6306 6412 6436
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5131 5249 5275 5279 5301 5436
 cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	ll sc
 runtime/guests/nds/sdmmc.c	coverage	nds/dsi	sdmmc.reg.cmd sdmmc.reg.response
 runtime/guests/nds/sdmmc.c	coverage	nds/registers	arm7:0x04004800 arm7:0x0400480C
