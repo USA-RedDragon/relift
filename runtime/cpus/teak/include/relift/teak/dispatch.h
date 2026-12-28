@@ -151,10 +151,10 @@ static inline bool rl_teak_pmu_recoverable(const rl_teak_cpu *c)
     for (unsigned i = 0; i < 2; ++i) {
         const rl_teak_timer *t = &c->timers[i];
         unsigned bit = 0x100u << i;
-        unsigned mode = (t->config >> 2) & 3;
+        unsigned mode = rl_teak_timer_mode(t);
         bool scheduled = t->count || mode == 2 || (mode == 1 && (t->start[0] || t->start[1]));
         if (scheduled) busy |= bit;
-        if (!(asleep & bit) && scheduled && !(t->config & 0x1100) && mode != 3) wake |= c->pmu[8 + i];
+        if (!(asleep & bit) && scheduled && !((t->config | t->forced) & 0x1100) && mode != 3) wake |= c->pmu[8 + i];
     }
     return !(asleep & busy & ~wake);
 }
@@ -252,10 +252,11 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
         if (offset >= 0x20 && offset < 0x40) {
             unsigned i = (offset >> 4) & 1;
             if (c->pmu[3] & (0x100u << i)) return false;
-            rl_teak_timer timer = c->timers[i];
+            rl_teak_timer timer = c->timers[i], peer = c->timers[i ^ 1];
             rl_teak_icu icu = c->icu;
             if (rl_teak_timer_mmio(c->timers, &c->icu, offset, true, value) && rl_teak_pmu_recoverable(c)) return true;
             c->timers[i] = timer;
+            c->timers[i ^ 1] = peer;
             c->icu = icu;
             return false;
         }

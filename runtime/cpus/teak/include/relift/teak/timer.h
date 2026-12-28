@@ -4,7 +4,7 @@
 #include <relift/teak/icu.h>
 
 typedef struct {
-    uint16_t config, start[2], visible[2], pwm[2];
+    uint16_t config, forced, start[2], visible[2], pwm[2];
     uint8_t phase;
     bool divided;
     uint32_t count;
@@ -16,9 +16,15 @@ static inline void rl_teak_timers_divided(rl_teak_timer *timers)
     timers[1].divided = true;
 }
 
+static inline unsigned rl_teak_timer_mode(const rl_teak_timer *timer)
+{
+    unsigned mode = (timer->config >> 2) & 7;
+    return mode == 7 ? 0 : mode;
+}
+
 static inline void rl_teak_timer_publish(rl_teak_timer *timer)
 {
-    if (!(timer->config & 0x200)) return;
+    if (!((timer->config | timer->forced) & 0x200)) return;
     timer->visible[0] = (uint16_t)timer->count;
     timer->visible[1] = (uint16_t)(timer->count >> 16);
 }
@@ -31,8 +37,8 @@ static inline void rl_teak_timer_reload(rl_teak_timer *timer)
 
 static inline void rl_teak_timer_tick(rl_teak_timer *timer, rl_teak_icu *icu, unsigned index, bool event)
 {
-    unsigned mode = (timer->config >> 2) & 3;
-    if ((timer->config & 0x100) || (mode == 3) != event) return;
+    unsigned mode = rl_teak_timer_mode(timer);
+    if (((timer->config | timer->forced) & 0x100) || (mode == 3) != event) return;
     if (!event && timer->divided) {
         static const uint8_t divisors[] = {1, 2, 4, 16};
         if (timer->config & 0x1000) return;
@@ -55,14 +61,20 @@ static inline bool rl_teak_timer_mmio(rl_teak_timer *timers, rl_teak_icu *icu,
     rl_teak_timer *timer = &timers[index];
     unsigned reg = offset & 15;
     if (reg == 0) {
-        if (!write) *word = timer->config;
+        if (!write) *word = timer->config | timer->forced;
         else {
-            unsigned allowed = timer->divided ? 0x170f : 0x70c;
+            unsigned allowed = timer->divided ? 0x371f : 0x70c;
+            if ((*word & 0x10) && (*word & 0x1c) != 0x1c) return false;
             if (*word & ~allowed) return false;
-            if (timer->divided && (*word & 12) == 12 && (*word & 0x1003)) return false;
+            if (timer->divided && (*word & 0x1c) == 12 && (*word & 0x1003)) return false;
             if (((timer->config ^ *word) & 0x1003) || (*word & 0x400)) timer->phase = 0;
             timer->config = *word & ~0x400u;
-            if (timer->divided) rl_teak_timer_publish(timer);
+            if (timer->divided) {
+                rl_teak_timer *peer = &timers[index ^ 1];
+                peer->forced = (*word & 0x2000) ? (uint16_t)(0x200u >> index) : 0;
+                rl_teak_timer_publish(peer);
+                rl_teak_timer_publish(timer);
+            }
             if ((*word & 0x400) && (*word & 12) != 8) rl_teak_timer_reload(timer);
         }
     } else if (reg == 2) {
