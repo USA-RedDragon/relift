@@ -592,3 +592,7 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.aud
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin ppu.oam.writing-data-to-oam ppu.rendering.terminology
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.rendering.terminology
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio.triggering apu.audio-details.channels
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.lcdc.using-lcdc
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	apu.audio.triggering apu.audio-details.channels
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin ppu.oam.writing-data-to-oam
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.rendering.terminology

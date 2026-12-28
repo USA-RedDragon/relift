@@ -149,7 +149,6 @@ def vram_mode_access():
 
 
 def lcdc_mode3_write():
-    # coverage-test: gb/modes ppu.lcdc.using-lcdc
     def trial(value):
         return (
             wait_stat(0) + wait_stat(3) + write(0xFF40, value) + load(0xFF40) + check(value)
@@ -211,7 +210,6 @@ def cgb_video_gate(cgb):
 
 def apu_length_trigger():
     """Pan Docs Audio: maximum length intervals and trigger gating by DAC state."""
-    # coverage-test: gb/modes apu.audio.triggering apu.audio-details.channels
     status = load(0xFF26) + bytes([0xE6, 0x8F])
 
     def record(bit, value):
@@ -253,7 +251,6 @@ def apu_length_trigger():
 
 def ppu_oam_mode_access():
     """Pan Docs: CPU OAM reads and writes during all four LCD modes."""
-    # coverage-test: gb/modes ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin ppu.oam.writing-data-to-oam
     failures = []
     oam = 0xFE9E
 
@@ -275,7 +272,6 @@ def ppu_oam_mode_access():
 
 def ppu_frame_cadence():
     """Pan Docs Rendering: VBlank-to-VBlank is 70224 dots at either CPU speed."""
-    # coverage-test: gb/modes ppu.rendering.terminology
     timer = write(0xFF07, 0) + write(0xFF05, 0) + write(0xFF06, 0) + write(0xFF07, 5)
     irq = write(0xFFFF, 1) + write(0xFF0F, 0) + bytes([0xFB, 0])
 
