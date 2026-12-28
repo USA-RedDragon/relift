@@ -15,6 +15,12 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
         return a[1] == 1 && a[2] == 0x123456789abcdef0ULL && a[3] == 0x23456789abcdef01ULL ? 47 : -1;
     if (nr == NR_sync_file_range)
         return a[1] == 0x123456789abcdef0ULL && a[2] == 0x23456789abcdef01ULL && a[3] == 5 ? 84 : -1;
+    if (nr == NR_readahead)
+        return a[1] == 0x123456789abcdef0ULL && a[2] == 4093 ? 213 : -1;
+    if (nr == NR_fadvise64)
+        return a[1] == 0x123456789abcdef0ULL && a[2] == 0x23456789abcdef01ULL && a[3] == 3 ? 223 : -1;
+    if (nr == NR_mount_setattr)
+        return a[1] == 29 && a[2] == 0 && a[3] == 31 && a[4] == 32 ? 442 : -1;
     abort();
 }
 
@@ -57,12 +63,22 @@ int main(void)
     if (lx_arch_syscall(NULL, NULL, 43, (uint64_t[6]){ 123, 88, 456 }) ||
         lx_arch_syscall(NULL, NULL, 44, (uint64_t[6]){ 7, 88, 456 }))
         return 43;
+    const uint64_t advice[6] = { 17, 0x9abcdef0, 0x12345678, 0xabcdef01, 0x23456789, 3 };
+    const uint64_t ahead[6] = { 17, 0x9abcdef0, 0x12345678, 4093 };
     const uint64_t allocate[6] = { 17, 1, 0x9abcdef0, 0x12345678, 0xabcdef01, 0x23456789 };
     const uint64_t sync[6] = { 17, 0x9abcdef0, 0x12345678, 0xabcdef01, 0x23456789, 5 };
 #else
+    const uint64_t advice[6] = { 17, 0x123456789abcdef0ULL, 0x23456789abcdef01ULL, 3 };
+    const uint64_t ahead[6] = { 17, 0x123456789abcdef0ULL, 4093 };
     const uint64_t allocate[6] = { 17, 1, 0x123456789abcdef0ULL, 0x23456789abcdef01ULL };
     const uint64_t sync[6] = { 17, 0x123456789abcdef0ULL, 0x23456789abcdef01ULL, 5 };
 #endif
+    if (lx_arch_syscall(NULL, NULL, 223, advice) != 223)
+        return 223;
+    if (lx_arch_syscall(NULL, NULL, 213, ahead) != 213)
+        return 213;
+    if (lx_arch_syscall(NULL, NULL, 442, (uint64_t[6]){ 17, 29, 0, 31, 32 }) != 442)
+        return 42;
     if (lx_arch_syscall(NULL, NULL, 47, allocate) != 47)
         return 47;
     return lx_arch_syscall(NULL, NULL, 84, sync) == 84 ? 0 : 84;

@@ -94,6 +94,15 @@ static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2
     return c->cr[3] ? -(int64_t)c->r[3] : (int64_t)(int32_t)c->r[3];
 }
 
+TEST(ppc_mount_setattr_checks_the_fifth_argument_before_accessing_guest_memory)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, 442, 0, 0, 0, 0, 31, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, 442, 0, 0, 0, 0, L_PAGE + 1, 0), -L_E2BIG);
+    CHECK_EQ(sys(c, 442, 0, 0, 1, 0, L_PAGE + 1, 0), -L_EINVAL);
+}
+
 TEST(ppc_the_initial_stack_is_big_endian_with_the_ppc_auxiliary_vector)
 {
     rl_ctx *c = boot();
