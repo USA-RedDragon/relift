@@ -1363,6 +1363,24 @@ TEST(move_mount_relocates_an_attached_guest_mount)
     CHECK_EQ(gopen(c, "dest/probe", L_O_RDONLY), -L_ENOENT);
 }
 
+#if defined(__linux__)
+TEST(event_descriptors_do_not_replace_a_live_filesystem_context)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    int64_t ctx = S2(c, NR_fsopen, str(M, "tmpfs"), 0);
+    CHECK(ctx >= 0);
+    int64_t event = S2(c, NR_eventfd2, 0, 0);
+    CHECK(event >= 0 && event != ctx);
+    CHECK_EQ(S1(c, NR_close, event), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, ctx, 6, 0, 0, 0), 0);
+    CHECK_EQ(S1(c, NR_close, ctx), 0);
+}
+#endif
+
 TEST(tmpfs_context_is_shared_by_its_duplicated_descriptors)
 {
     T_SCOPED_DIR(d);

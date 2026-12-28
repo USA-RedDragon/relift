@@ -403,6 +403,8 @@ lx_sys_fn *lx_net_call(uint32_t nr);
 int64_t lx_sock_write(int fd, int h, const uint8_t *buf, uint64_t n);
 /** @brief Puts host descriptor host in the lowest free guest slot (takes lx_big); the guest descriptor, or -EMFILE (closing host). */
 int64_t lx_fd_install(int host, bool cloexec);
+/** @brief Installs a host descriptor and its record layout with lx_big held. */
+int64_t lx_fd_install_records_locked(int64_t host, bool cloexec, uint8_t records);
 /** @brief Installs an owned guest object; destroy is called on failure or last close. */
 int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec);
 /** @brief Gets a typed object pinned by the current syscall's I/O scope. */

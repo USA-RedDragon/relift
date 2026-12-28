@@ -148,6 +148,16 @@ int64_t lx_dup_cloexec(int fd)
     return g;
 }
 
+int64_t lx_fd_install_records_locked(int64_t host, bool cloexec, uint8_t records)
+{
+    if (host < 0)
+        return host;
+    int64_t fd = alloc_fd((int)host, 0, cloexec);
+    if (fd >= 0)
+        lx.fds[fd].records = records;
+    return fd;
+}
+
 int64_t lx_fd_install(int host, bool cloexec)
 {
     lx_mutex_lock(&lx_big);
