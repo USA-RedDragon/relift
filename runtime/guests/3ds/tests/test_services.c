@@ -429,6 +429,75 @@ TEST(cfg_translates_country_info_in_both_directions)
     CHECK_EQ(out[2], 0x6E030000u);
 }
 
+static void cfg_rejects_packet(const uint32_t *req, uint32_t n)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t cfg = service(c, "cfg:i"), out[16];
+    CHECK(cfg != 0);
+    CHECK(ctr_write(BUF, "X", 1));
+    CHECK_EQ(request(c, cfg, req, n, out), RL_PENDING);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+    for (uint32_t i = 0; i < n; i++)
+        CHECK_EQ(out[i], req[i]);
+    CHECK_EQ(ctr_read32(BUF) & 0xFFu, 'X');
+}
+
+TEST(cfg_translate_country_info_rejects_unexpected_translate_word)
+{
+    const uint32_t req[] = { 0x00080081u, 0x6E030000u, 1, 0xCu };
+    cfg_rejects_packet(req, 4);
+}
+
+TEST(cfg_country_code_string_rejects_short_packet)
+{
+    const uint32_t req[] = { 0x00090001u, 0xCu, 49 };
+    cfg_rejects_packet(req, 3);
+}
+
+TEST(cfg_country_code_id_rejects_unexpected_translate_word)
+{
+    const uint32_t req[] = { 0x000A0041u, 'U' | 'S' << 8, 0xCu };
+    cfg_rejects_packet(req, 3);
+}
+
+TEST(cfg_get_config_info_blk2_rejects_short_packet)
+{
+    const uint32_t req[] = { 0x00010080u, 1, 0x000A0002u, 0x1Cu, BUF };
+    cfg_rejects_packet(req, 5);
+}
+
+TEST(cfg_get_config_info_system_rejects_extra_normal_word)
+{
+    const uint32_t req[] = { 0x040100C2u, 1, 0x000A0002u, 0, 0x1Cu, BUF };
+    cfg_rejects_packet(req, 6);
+}
+
+TEST(cfg_get_config_info_internal_rejects_extra_translate_words)
+{
+    const uint32_t req[] = { 0x08010084u, 1, 0x000A0002u, 0x1Cu, BUF, 0, 0 };
+    cfg_rejects_packet(req, 7);
+}
+
+TEST(cfg_block_does_not_write_through_input_mapping)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t cfg = service(c, "cfg:u"), out[16];
+    CHECK(cfg != 0);
+    CHECK(ctr_write(BUF, "X", 1));
+    const uint32_t req[] = { 0x00010082u, 1, 0x000A0002u, 0x1Au, BUF };
+    CHECK_EQ(request(c, cfg, req, 5, out), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(out[0], 0x00010040u);
+    CHECK_EQ(out[1], CTR_INVALID_ADDRESS);
+    CHECK_EQ(ctr_read32(BUF) & 0xFFu, 'X');
+}
+
 TEST(cfg_answers_the_blocks_libctru_reads)
 {
     if (!T_FIXTURE(boot()))

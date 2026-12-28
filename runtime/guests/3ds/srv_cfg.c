@@ -70,12 +70,13 @@ static bool block(uint32_t id, uint8_t *out, uint32_t size)
 static int get_block(ctr_call *k)
 {
     uint32_t size = k->cmd[1], id = k->cmd[2], addr = 0, len = 0;
-    if (!ctr_in_mapped(k, 0, &addr, &len) || len < size)
+    if (!ctr_in_mapped(k, 0, &addr, &len) || len < size || !(k->r.mapped[0].perm & CTR_PERM_W))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     uint8_t data[0x100];
     if (size > sizeof data || !block(id, data, size))
         return ctr_unsupported(k, "config block 0x%08x of %u bytes", id, size);
-    ctr_write(addr, data, size);
+    if (!ctr_write(addr, data, size))
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     ctr_reply(k, CTR_OK, 1);
     ctr_reply_mapped(k, 0);
     return 0;
@@ -135,8 +136,6 @@ static uint16_t country_code(unsigned id)
 
 static int translate_country_info(ctr_call *k)
 {
-    if (k->cmd[0] != 0x00080080u)
-        return ctr_ipc_unknown(k->c, k->s, k->cmd[0]);
     uint32_t info = k->cmd[1];
     uint8_t direction = (uint8_t)k->cmd[2];
     if (info >= 0x6E030000u && info <= 0x6E070000u && !(info & 0xFFFFu)) {
@@ -153,22 +152,19 @@ static int country(ctr_call *k)
 {
     const uint32_t not_found = 0xD90103FAu;
     uint16_t value = (uint16_t)k->cmd[1];
-    if (k->cmd[0] == 0x00090040u) {
+    if (k->r.id == 0x0009u) {
         if (value >= 0xBB || !countries[value][0])
             return ctr_reply(k, not_found, 2);
         return word(k, country_code(value));
     }
-    if (k->cmd[0] == 0x000A0040u) {
-        if (value) {
-            for (unsigned id = 1; id < 0xBB; id++) {
-                if (country_code(id) == value)
-                    return word(k, id);
-            }
+    if (value) {
+        for (unsigned id = 1; id < 0xBB; id++) {
+            if (country_code(id) == value)
+                return word(k, id);
         }
-        k->cmd[2] = 0xFF;
-        return ctr_reply(k, not_found, 2);
     }
-    return ctr_unsupported(k, "unknown country string result or unsupported packet");
+    k->cmd[2] = 0xFF;
+    return ctr_reply(k, not_found, 2);
 }
 
 /// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x000B
@@ -188,7 +184,32 @@ static const ctr_cmd cfg_cmds[] = {
     { 0x0801, "GetConfigInfoBlk8", get_block },
 };
 
-CTR_SERVICE_TABLE(cfg, cfg_cmds)
+static int cfg_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
+{
+    uint32_t header = cmd[0], id = ctr_ipc_id(header), expected = header;
+    switch (id) {
+    case 0x0001:
+    case 0x0401:
+    case 0x0801:
+        expected = ctr_ipc_header(id, 2, 2);
+        break;
+    case 0x0008:
+        expected = ctr_ipc_header(id, 2, 0);
+        break;
+    case 0x0009:
+    case 0x000A:
+        expected = ctr_ipc_header(id, 1, 0);
+        break;
+    }
+    if (header != expected)
+        return ctr_ipc_unknown(c, s, header);
+    return ctr_dispatch(c, s, cmd, cfg_cmds, sizeof cfg_cmds / sizeof cfg_cmds[0]);
+}
+
+static const char *cfg_name(uint32_t id)
+{
+    return ctr_cmd_name(cfg_cmds, sizeof cfg_cmds / sizeof cfg_cmds[0], id);
+}
 
 const ctr_service ctr_srv_cfg_u = { "cfg:u", cfg_handle, cfg_name };
 const ctr_service ctr_srv_cfg_s = { "cfg:s", cfg_handle, cfg_name };
