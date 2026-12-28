@@ -110,8 +110,14 @@ typedef struct md_cart_audio {
     void (*sample)(void *opaque, uint64_t master, int16_t *left, int16_t *right);
 } md_cart_audio;
 
+typedef struct md_cart_reset {
+    void *opaque;
+    void (*changed)(void *opaque, bool mres_asserted, bool vres_asserted);
+} md_cart_reset;
+
 /** @brief The cartridge as the bus sees it. */
 typedef struct md_cart {
+    const md_cart_reset *reset;
     /** @brief The ROM image, big endian words; it must outlive the bus. */
     const uint8_t *rom;
     uint32_t rom_size;

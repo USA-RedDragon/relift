@@ -57,6 +57,8 @@ struct md_machine {
 
 int md_machine_init(md_machine *m, const md_machine_config *cfg);
 int md_machine_run(md_machine *m);
+void md_machine_reset_button(md_machine *m, bool pressed);
+void md_machine_cart_vres(md_machine *m, bool asserted);
 /** @brief Stop all CPUs from a scheduled guest fiber and return result from md_machine_run. */
 void md_machine_finish(md_machine *m, int result);
 uint64_t md_machine_master_of(const md_machine *m, uint64_t tick);

@@ -20,9 +20,9 @@ static uint8_t arbitrate(void *opaque)
     md_state *s = m->state;
     rl_sched_cpu *k = m->z80_cpu;
     rl_sched_order(k);
-    if (!md_bus_z80_runs(&m->bus)) {
+    if (!md_machine_z80_runs(m)) {
         rl_sched_set_mask(k, 1ull << MD_Z80_RUN);
-        while (!md_bus_z80_runs(&m->bus)) {
+        while (!md_machine_z80_runs(m)) {
             rl_sched_lower(m->sched, MD_Z80_RUN);
             if (!rl_sched_halt(k))
                 rl_stop("genesis", "Z80 bus hold with no release event");

@@ -7,6 +7,7 @@
 #define MD_Z80_INT 16u
 #define MD_Z80_RESET 17u
 #define MD_Z80_RUN 18u
+#define MD_MAIN_RESET 19u
 
 typedef struct md_state {
     md_machine_config cfg;
@@ -26,8 +27,19 @@ typedef struct md_state {
     uint8_t zmem[65536];
     uint64_t release;
     bool restart, zint, irq2;
+    bool reset_button, cart_vres, main_reset;
     int result;
 } md_state;
+
+static inline bool md_machine_vres(const md_machine *m)
+{
+    return m->state->reset_button || m->state->cart_vres;
+}
+
+static inline bool md_machine_z80_runs(const md_machine *m)
+{
+    return !md_machine_vres(m) && md_bus_z80_runs(&m->bus);
+}
 
 int md_z80_init(md_machine *m);
 void md_z80_body(rl_sched_cpu *cpu, void *arg);

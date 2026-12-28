@@ -176,6 +176,8 @@ typedef struct rl_m68k_ints {
      * bit 7 set unless the bus refuses the write. NULL does it on guest memory.
      */
     uint8_t (*tas)(void *opaque, uint32_t addr);
+    uint8_t (*reset_requested)(void *opaque);
+    uint64_t reset_wake_mask;
 } rl_m68k_ints;
 
 /**

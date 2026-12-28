@@ -379,6 +379,124 @@ TEST(md_machine_running_68000_takes_rx_autovector)
 
 extern const rl_unit md_test_z80;
 
+typedef struct {
+    unsigned edges[8], count, frames;
+    uint8_t boots_while_held, sound_before, sound_while_held;
+} reset_trace;
+
+static void observe_reset(void *opaque, bool mres, bool vres)
+{
+    reset_trace *trace = opaque;
+    if (trace->count < sizeof trace->edges / sizeof trace->edges[0])
+        trace->edges[trace->count] = (unsigned)mres * 2u + (unsigned)vres;
+    trace->count++;
+}
+
+static RL_LIFTED(button_boot)
+{
+    uint8_t boots = (uint8_t)md_main_read(c, mem, 0xff0040, 1);
+    md_main_write(c, mem, 0xff0040, 1, (uint8_t)(boots + 1u));
+    rl_m68k_stop(c, mem, 7);
+    return rl_sync(c, mem, 0x202) ? RL_PENDING : RL_OK;
+}
+
+static bool press_reset_after_frame(void *opaque, md_machine *m, const int16_t *pcm, size_t n)
+{
+    (void)pcm;
+    (void)n;
+    reset_trace *trace = opaque;
+    if (++trace->frames == 1) {
+        md_machine_reset_button(m, true);
+        return false;
+    }
+    if (trace->frames == 2) {
+        trace->boots_while_held = m->bus.ram[0x40];
+        md_machine_reset_button(m, false);
+        return false;
+    }
+    return true;
+}
+
+TEST(md_machine_button_resets_stopped_cpu_using_only_vres)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, button_boot}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "reset"};
+    const rl_unit *units[] = {&main};
+    reset_trace trace = {0};
+    const md_cart_reset pins = {.opaque = &trace, .changed = observe_reset};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom, .reset = &pins},
+        .main_units = units, .main_count = 1, .frame = press_reset_after_frame, .user = &trace};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_bus_write8(&machine.bus, 0, 0xa10009u, 0x40u);
+    md_bus_write16(&machine.bus, 0, 0xc00004u, 0x8144u);
+    md_bus_write8(&machine.bus, 0, 0xc00011u, 0x95u);
+    md_ym_write(&machine.state->ym, 0, 0, 0x2b);
+    md_ym_write(&machine.state->ym, 0, 1, 0x80);
+    CHECK(machine.state->ym.s.dac_enable);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(machine.bus.ram[0x40], 2);
+    CHECK_EQ(trace.boots_while_held, 1);
+    CHECK_EQ(trace.count, 4);
+    CHECK_EQ(trace.edges[0], 3);
+    CHECK_EQ(trace.edges[1], 0);
+    CHECK_EQ(trace.edges[2], 1);
+    CHECK_EQ(trace.edges[3], 0);
+    CHECK_EQ(md_bus_read8(&machine.bus, machine.vdp.clock, 0xa10009u), 0x40u);
+    CHECK(machine.vdp.io.display);
+    CHECK(machine.vdp.io.mode5);
+    CHECK_EQ(machine.state->psg.s.tone[0].volume, 5);
+    CHECK(!machine.state->ym.s.dac_enable);
+    md_machine_free(&machine);
+}
+
+static bool drive_cart_vres_after_frame(void *opaque, md_machine *m, const int16_t *pcm, size_t n)
+{
+    (void)pcm;
+    (void)n;
+    reset_trace *trace = opaque;
+    switch (++trace->frames) {
+    case 1:
+        trace->sound_before = m->bus.zram[1];
+        md_machine_cart_vres(m, true);
+        md_machine_reset_button(m, true);
+        md_machine_reset_button(m, false);
+        md_bus_z80_write(&m->bus, m->vdp.clock, 1, 0);
+        return false;
+    case 2:
+        trace->sound_while_held = m->bus.zram[1];
+        md_machine_cart_vres(m, false);
+        return false;
+    default:
+        return true;
+    }
+}
+
+TEST(md_machine_cart_vres_holds_reset_after_button_release)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, button_boot}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "reset"};
+    const rl_unit *units[] = {&main}, *sound[] = {&md_test_z80};
+    reset_trace trace = {0};
+    const md_cart_reset pins = {.opaque = &trace, .changed = observe_reset};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom, .reset = &pins},
+        .main_units = units, .main_count = 1, .z80_units = sound, .z80_count = 1,
+        .frame = drive_cart_vres_after_frame, .user = &trace};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_bus_z80_write(&machine.bus, 0, 0, 0x42);
+    md_bus_write16(&machine.bus, 0, 0xa11200, 0x0100);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(trace.sound_before, 0x43);
+    CHECK_EQ(trace.sound_while_held, 0);
+    CHECK_EQ(machine.bus.zram[1], 0x43);
+    CHECK_EQ(machine.bus.ram[0x40], 2);
+    CHECK_EQ(trace.count, 4);
+    CHECK_EQ(trace.edges[2], 1);
+    CHECK_EQ(trace.edges[3], 0);
+    md_machine_free(&machine);
+}
+
 static RL_LIFTED(reset)
 {
     md_main_write(c, mem, 0xff0000, 4, 0x12345678);

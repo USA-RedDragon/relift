@@ -110,7 +110,7 @@ static void zint(void *opaque, bool line)
     md_machine *m = opaque;
     m->state->zint = line;
     if (line) {
-        if (md_bus_z80_runs(&m->bus))
+        if (md_machine_z80_runs(m))
             rl_sched_stall(m->z80_cpu, rl_sched_cycles_to_inline(m->z80_cpu, m->vdp.clock * m->ticks_per_master));
         rl_sched_raise(m->sched, MD_Z80_INT);
     } else {
@@ -216,7 +216,7 @@ static void io_write(void *opaque, uint64_t now, uint32_t reg, uint8_t data)
 
 static void release(md_machine *m, uint64_t tick)
 {
-    if (md_bus_z80_runs(&m->bus)) {
+    if (md_machine_z80_runs(m)) {
         m->state->release = tick;
         rl_sched_raise(m->sched, MD_Z80_RUN);
     } else {
@@ -240,6 +240,59 @@ static void restart(void *opaque, uint64_t now)
     m->state->restart = true;
     rl_sched_raise(m->sched, MD_Z80_RESET);
     release(m, now * m->ticks_per_master);
+}
+
+static void reset_pins(md_machine *m, bool mres, bool vres)
+{
+    const md_cart_reset *pins = m->bus.cart.reset;
+    if (pins && pins->changed)
+        pins->changed(pins->opaque, mres, vres);
+}
+
+static void update_vres(md_machine *m, bool previously_asserted)
+{
+    bool asserted = md_machine_vres(m);
+    if (asserted == previously_asserted)
+        return;
+    if (asserted) {
+        m->state->main_reset = true;
+        rl_sched_lower(m->sched, MD_MAIN_RESET);
+        rl_sched_break(m->main_cpu);
+        restart(m, md_machine_master_of(m, rl_sched_time(m->sched)));
+    } else {
+        rl_sched_raise(m->sched, MD_MAIN_RESET);
+        release(m, rl_sched_time(m->sched));
+    }
+    reset_pins(m, false, asserted);
+}
+
+void md_machine_reset_button(md_machine *m, bool pressed)
+{
+    bool prev = md_machine_vres(m);
+    m->state->reset_button = pressed;
+    update_vres(m, prev);
+}
+
+void md_machine_cart_vres(md_machine *m, bool asserted)
+{
+    bool prev = md_machine_vres(m);
+    m->state->cart_vres = asserted;
+    update_vres(m, prev);
+}
+
+static uint8_t main_reset_requested(void *opaque)
+{
+    md_machine *m = opaque;
+    if (!m->state->main_reset)
+        return false;
+    while (md_machine_vres(m)) {
+        rl_sched_set_mask(m->main_cpu, 1ull << MD_MAIN_RESET);
+        if (!rl_sched_halt(m->main_cpu))
+            return false;
+    }
+    m->state->main_reset = false;
+    rl_sched_lower(m->sched, MD_MAIN_RESET);
+    return true;
 }
 
 void md_machine_charge(md_machine *m)
@@ -425,7 +478,9 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
     s->main_thread = rl_thread_alloc();
     if (!s->mem || !s->main_thread || !s->main_ints || rl_cpu_table_build(0, cfg->main_units, cfg->main_count, &s->main_table))
         goto fail;
-    *s->main_ints = (rl_m68k_ints){.opaque = m, .ack = ack, .tas = tas};
+    *s->main_ints = (rl_m68k_ints){.opaque = m, .ack = ack, .tas = tas, .reset_requested = main_reset_requested,
+        .reset_wake_mask = 1ull << MD_MAIN_RESET};
+    rl_sched_route(m->sched, MD_MAIN_RESET, rl_sched_index(m->main_cpu));
     rl_dispatch_own(s->main_thread->ctx, s->main_table.table, s->main_table.lo, s->main_table.count);
     if (rl_m68k_attach(m->main_cpu, s->main_thread, s->main_ints))
         goto fail;
@@ -470,6 +525,8 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
         x->bind(x->opaque, m);
     if (x && x->attach && x->attach(x->opaque, m->sched, m->main_cpu))
         goto fail;
+    reset_pins(m, true, true);
+    reset_pins(m, false, false);
     return 0;
 fail:
     md_machine_free(m);

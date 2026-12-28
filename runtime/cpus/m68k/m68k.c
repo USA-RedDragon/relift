@@ -41,11 +41,17 @@ uint64_t rl_m68k_lines_at(uint8_t base, uint8_t ipl, uint8_t nmi_edge)
 
 uint64_t rl_m68k_lines(uint8_t ipl, uint8_t nmi_edge) { return rl_m68k_lines_at(0, ipl, nmi_edge); }
 
+static uint64_t wake_mask(const rl_ctx *c, uint8_t ipl)
+{
+    return rl_m68k_lines_at(c->line_base, ipl, c->nmi_edge) |
+           (c->ints ? c->ints->reset_wake_mask : 0);
+}
+
 static void update_mask(rl_ctx *c, uint8_t ipl)
 {
     rl_sched_cpu *k = clock_of(c);
     if (k)
-        rl_sched_set_mask(k, rl_m68k_lines_at(c->line_base, ipl, c->nmi_edge));
+        rl_sched_set_mask(k, wake_mask(c, ipl));
 }
 
 static void route_lines(rl_sched_cpu *k, uint8_t base)
@@ -113,7 +119,7 @@ void rl_m68k_stop(rl_ctx *c, uint8_t *mem, uint8_t mask)
         rl_sched_break(k);
         return;
     }
-    rl_sched_set_mask(k, rl_m68k_lines_at(c->line_base, mask, c->nmi_edge));
+    rl_sched_set_mask(k, wake_mask(c, mask));
     c->pstate = 1;
     int woke = rl_sched_halt(k);
     if (!woke) {
@@ -146,6 +152,15 @@ uint8_t rl_m68k_tas(rl_ctx *c, uint8_t *mem, uint32_t addr)
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
+    const rl_m68k_ints *m = c->ints;
+    if (m && m->reset_requested && m->reset_requested(m->opaque)) {
+        c->pstate = c->nmi_edge = 0;
+        c->ipl = 7;
+        update_mask(c, c->ipl);
+        c->pc = entry_of(c, 0);
+        c->pend = (rl_pending){.kind = RL_PEND_REDIRECT, .pc = c->pc, .sp = RL_SP_NONE};
+        return RL_IRQ_REDIRECT;
+    }
     if (!deliverable(c, c->ipl)) {
         update_mask(c, c->ipl);
         return RL_NO_IRQ;
@@ -153,7 +168,6 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     uint32_t level = c->irq_level;
     if (level == 7u)
         c->nmi_edge = 0;
-    const rl_m68k_ints *m = c->ints;
     uint32_t v = m && m->ack ? m->ack(m->opaque, level) : c->irq_vector;
     if (v == RL_M68K_AUTOVECTOR)
         v = RL_M68K_AUTOVECTOR_BASE + level;
@@ -201,7 +215,7 @@ int rl_m68k_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_m68k_ints *int
     t->ctx->ints = ints;
     if (t->ctx->line_base)
         route_lines(k, t->ctx->line_base);
-    rl_sched_set_mask(k, rl_m68k_lines_at(t->ctx->line_base, t->ctx->ipl, t->ctx->nmi_edge));
+    update_mask(t->ctx, t->ctx->ipl);
     rl_sched_set_irq(k, irq_enter);
     rl_sched_set_irq_return(k, irq_return);
     return 0;
