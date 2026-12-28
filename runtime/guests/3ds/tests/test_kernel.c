@@ -1572,6 +1572,149 @@ TEST(guest_memory_propagates_host_transfer_failure)
 }
 #endif
 
+static uint32_t heap_page_desc(void) { return (CTR_PAGE << 4) | 0xEu; }
+
+TEST(heap_commit_protect_free_and_recommit_keep_accounting_and_zero_fill)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t out, src = CTR_HEAP_BASE;
+    uint64_t initial = ctr_p.committed;
+    CHECK_EQ(ctr_control_memory(3, src, 0, CTR_PAGE, 3, &out), CTR_OK);
+    CHECK_EQ(out, src);
+    CHECK_EQ(ctr_p.committed, initial + CTR_PAGE);
+    CHECK_EQ(ctr_read32(src), 0);
+    ctr_write32(src, 0x12345678u);
+    CHECK_EQ(ctr_control_memory(6, src, 0, CTR_PAGE, 1, &out), CTR_OK);
+    CHECK_EQ(ctr_p.committed, initial + CTR_PAGE);
+    CHECK(!ctr_mem_ok(src, 4, true));
+    CHECK_EQ(ctr_read32(src), 0x12345678u);
+    CHECK_EQ(ctr_control_memory(1, src, 0, CTR_PAGE, 0, &out), CTR_OK);
+    CHECK_EQ(ctr_p.committed, initial);
+    CHECK(!ctr_mem_ok(src, 4, false));
+    CHECK_EQ(ctr_control_memory(3, src, 0, CTR_PAGE, 3, &out), CTR_OK);
+    CHECK_EQ(ctr_p.committed, initial + CTR_PAGE);
+    CHECK_EQ(ctr_read32(src), 0);
+}
+
+TEST(heap_free_recommit_and_rebind_never_reuse_a_live_ipc_receivers_backing)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    if (ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    CHECK(caller());
+    uint32_t out, src = CTR_HEAP_BASE, dst = CTR_SHARED_BASE;
+    ctr_ipc_mapping old = {0}, current = {0}, rejected = {0};
+    CHECK_EQ(ctr_control_memory(3, src, 0, CTR_PAGE, 3, &out), CTR_OK);
+    ctr_write32(src, 0x11u);
+    CHECK(ctr_ipc_map(&old, src, heap_page_desc()));
+    CHECK_EQ(ctr_control_memory(1, src, 0, CTR_PAGE, 0, &out), CTR_OK);
+    CHECK(!ctr_ipc_map(&rejected, src, heap_page_desc()));
+    CHECK_EQ(ctr_read32(old.target), 0x11u);
+    CHECK_EQ(ctr_control_memory(3, src, 0, CTR_PAGE, 3, &out), CTR_OK);
+    CHECK_EQ(ctr_read32(src), 0);
+    CHECK(ctr_ipc_map(&current, src, heap_page_desc()));
+    ctr_write32(src, 0x22u);
+    CHECK_EQ(ctr_read32(current.target), 0x22u);
+    CHECK_EQ(ctr_read32(old.target), 0x11u);
+    CHECK(ctr_heap_alias_change(4, dst, src, CTR_PAGE, 3));
+    CHECK(!ctr_ipc_map(&rejected, src, heap_page_desc()));
+    CHECK(!ctr_ipc_map(&rejected, dst, heap_page_desc()));
+    ctr_write32(dst, 0x33u);
+    CHECK_EQ(ctr_read32(current.target), 0x22u);
+    CHECK_EQ(ctr_read32(old.target), 0x11u);
+    CHECK(ctr_heap_alias_change(5, dst, src, CTR_PAGE, 0));
+    CHECK_EQ(ctr_read32(src), 0x33u);
+    CHECK(!ctr_ipc_map(&rejected, src, heap_page_desc()));
+    CHECK(ctr_ipc_unmap(&current));
+    CHECK(ctr_ipc_unmap(&old));
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+enum alias_failure { ALIAS_OK, ALIAS_CREATE, ALIAS_READ, ALIAS_MAP_DST, ALIAS_MAP_SRC, ALIAS_SET_DST, ALIAS_SET_SRC };
+static enum alias_failure alias_fault;
+
+static bool fail_alias_once(enum alias_failure step)
+{
+    if (alias_fault != step)
+        return false;
+    alias_fault = ALIAS_OK;
+    return true;
+}
+
+int __real_rl_shm_create(rl_shm *, uint64_t);
+int __wrap_rl_shm_create(rl_shm *, uint64_t);
+int __wrap_rl_shm_create(rl_shm *s, uint64_t size)
+{
+    return fail_alias_once(ALIAS_CREATE) ? -1 : __real_rl_shm_create(s, size);
+}
+
+int __real_rl_vm_kernel_read_checked(rl_vm *, void *, uint64_t, uint64_t);
+int __wrap_rl_vm_kernel_read_checked(rl_vm *, void *, uint64_t, uint64_t);
+int __wrap_rl_vm_kernel_read_checked(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
+{
+    return src == CTR_HEAP_BASE && fail_alias_once(ALIAS_READ) ? -1 :
+           __real_rl_vm_kernel_read_checked(vm, dst, src, size);
+}
+
+int __real_rl_vm_map_shm(rl_vm *, uint64_t, uint64_t, const rl_shm *);
+int __wrap_rl_vm_map_shm(rl_vm *, uint64_t, uint64_t, const rl_shm *);
+int __wrap_rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+{
+    if ((addr == CTR_SHARED_BASE && fail_alias_once(ALIAS_MAP_DST)) ||
+        (addr == CTR_HEAP_BASE && fail_alias_once(ALIAS_MAP_SRC)))
+        return -1;
+    return __real_rl_vm_map_shm(vm, addr, size, s);
+}
+
+int __real_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
+int __wrap_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
+int __wrap_rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
+{
+    if (((tag & 0xffu) == CTR_MS_ALIAS && fail_alias_once(ALIAS_SET_DST)) ||
+        ((tag & 0xffu) == CTR_MS_ALIASED && fail_alias_once(ALIAS_SET_SRC)))
+        return -1;
+    return __real_rl_vm_set(vm, addr, size, perm, tag, content);
+}
+
+TEST(heap_rebind_failure_never_publishes_a_stale_ipc_backing)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    if (ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    CHECK(caller());
+    const uint32_t src0 = CTR_HEAP_BASE, dst0 = CTR_SHARED_BASE;
+    for (enum alias_failure step = ALIAS_CREATE; step <= ALIAS_SET_SRC; ++step) {
+        uint32_t out;
+        ctr_ipc_mapping old = {0}, fresh = {0};
+        CHECK_EQ(ctr_control_memory(3, src0, 0, CTR_PAGE, 3, &out), CTR_OK);
+        ctr_write32(src0, 0x11u);
+        CHECK(ctr_ipc_map(&old, src0, heap_page_desc()));
+        alias_fault = step;
+        bool mapped = ctr_heap_alias_change(4, dst0, src0, CTR_PAGE, 3);
+        enum alias_failure remaining = alias_fault;
+        alias_fault = ALIAS_OK;
+        CHECK_EQ(remaining, ALIAS_OK);
+        CHECK(!mapped);
+        CHECK(!ctr_mem_ok(dst0, 4, false));
+        CHECK(ctr_mem_ok(src0, 4, true));
+        uint32_t value;
+        CHECK(ctr_read(src0, &value, sizeof value));
+        CHECK_EQ(rl_guest_order32(value), 0x11u);
+        CHECK(ctr_write(src0, &(uint32_t){rl_guest_order32(0x22u)}, sizeof value));
+        if (ctr_ipc_map(&fresh, src0, heap_page_desc())) {
+            CHECK_EQ(ctr_read32(fresh.target), 0x22u);
+            CHECK(ctr_ipc_unmap(&fresh));
+        }
+        CHECK_EQ(ctr_read32(old.target), step == ALIAS_SET_SRC ? 0x11u : 0x22u);
+        CHECK(ctr_ipc_unmap(&old));
+        CHECK_EQ(ctr_control_memory(1, src0, 0, CTR_PAGE, 0, &out), CTR_OK);
+    }
+}
+#endif
+
 TEST(guest_ipc_complete_shared_pages_alias_storage_before_reply)
 {
     if (!T_FIXTURE(boot()))

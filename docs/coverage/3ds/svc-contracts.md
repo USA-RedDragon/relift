@@ -306,7 +306,10 @@ acquire backing before guest access. Thread creation uses the caller's stack
 pointer without remapping it; only the backing of the underlying allocation
 makes it an IPC source. Freeing or explicitly rebinding part of an allocation
 retires its backing from future IPC lookup; an already mapped receiver
-continues to own its original backing. Unsupported host mappings retain the
+continues to own its original backing. Heap alias creation retires the old
+backing as soon as the source host view changes. If source retagging then
+fails, the original permissions are restored to the new view without
+republishing the retired backing, and the destination is discarded. Unsupported host mappings retain the
 ordinary allocation but cannot be used as full-page IPC sources. Linear,
 executable, unbacked and partly retired sources, mixed full/fragment ranges,
 unreturned or nonmatching replies and PXI remain named stops. In

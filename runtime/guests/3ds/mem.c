@@ -403,13 +403,16 @@ static bool heap_alias_map(uint32_t dst, uint32_t src, uint32_t size, uint32_t p
         return false;
     }
     if (rl_vm_kernel_read_checked(&ctr_p.vm, a->shm.host, src, size) != 0 ||
-        rl_vm_map_shm(&ctr_p.vm, dst, size, &a->shm) != 0 ||
-        rl_vm_map_shm(&ctr_p.vm, src, size, &a->shm) != 0 ||
-        rl_vm_set(&ctr_p.vm, src, size, RL_VM_NONE, ctr_tag(CTR_MS_ALIASED, 0), RL_VM_KEEP) != 0 ||
-        rl_vm_set(&ctr_p.vm, dst, size, vm_perm(perm), ctr_tag(CTR_MS_ALIAS, perm), RL_VM_KEEP) != 0) {
-        rl_shm_destroy(&a->shm);
-        free(a);
-        return false;
+        rl_vm_map_shm(&ctr_p.vm, dst, size, &a->shm) != 0)
+        goto fail;
+    if (rl_vm_set(&ctr_p.vm, dst, size, vm_perm(perm), ctr_tag(CTR_MS_ALIAS, perm), RL_VM_KEEP) != 0 ||
+        rl_vm_map_shm(&ctr_p.vm, src, size, &a->shm) != 0)
+        goto discard_dst;
+    forget_private_backings(src, size);
+    if (rl_vm_set(&ctr_p.vm, src, size, RL_VM_NONE, ctr_tag(CTR_MS_ALIASED, 0), RL_VM_KEEP) != 0) {
+        if (rl_vm_host_reapply(&ctr_p.vm, src, size) != 0)
+            rl_stop("3ds", "cannot restore private heap protection after remap");
+        goto discard_dst;
     }
     a->dst = dst;
     a->src = src;
@@ -417,6 +420,14 @@ static bool heap_alias_map(uint32_t dst, uint32_t src, uint32_t size, uint32_t p
     a->next = ctr_p.heap_aliases;
     ctr_p.heap_aliases = a;
     return true;
+
+discard_dst:
+    if (rl_vm_set(&ctr_p.vm, dst, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+        rl_stop("3ds", "cannot discard failed heap alias destination");
+fail:
+    rl_shm_destroy(&a->shm);
+    free(a);
+    return false;
 }
 
 static bool heap_alias_unmap(uint32_t dst, uint32_t src, uint32_t size)
@@ -444,12 +455,8 @@ bool ctr_heap_alias_change(uint32_t op, uint32_t dst, uint32_t src, uint32_t siz
         src < CTR_HEAP_BASE || (uint64_t)src + size > ctr_p.stack_bottom ||
         dst < CTR_SHARED_BASE || (uint64_t)dst + size > CTR_SHARED_END)
         return false;
-    if (op == OP_MAP) {
-        if (!heap_alias_map(dst, src, size, perm))
-            return false;
-        forget_private_backings(src, size);
-        return true;
-    }
+    if (op == OP_MAP)
+        return heap_alias_map(dst, src, size, perm);
     return op == OP_UNMAP && !perm && heap_alias_unmap(dst, src, size);
 }
 

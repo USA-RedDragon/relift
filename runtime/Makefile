@@ -2216,6 +2216,11 @@ $(PPC_TESTS): $(PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS)
 $(SPU_TESTS): $(SPU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SPU_OBJS)
 ifneq ($(findstring linux,$(MACHINE)),)
 $(BUILD)/obj/guests/macos/tests/test_macos.o: override CFLAGS += -DRL_MAC_TEST_WRAP_PROTECT
+ifneq ($(findstring linux,$(MACHINE)),)
+ifneq ($(findstring android,$(MACHINE)),android)
+TEST_WRAP_LDLIBS_$(CTR_TESTS) := -Wl,--wrap=rl_shm_create,--wrap=rl_vm_kernel_read_checked,--wrap=rl_vm_map_shm,--wrap=rl_vm_set
+endif
+endif
 TEST_WRAP_LDLIBS_$(LINUX_TESTS) := -Wl,--wrap=calloc
 TEST_WRAP_LDLIBS_$(MACOS_TESTS) := -Wl,--wrap=calloc -Wl,--wrap=mprotect
 TEST_WRAP_LDLIBS_$(WIIU_TESTS) := -Wl,--wrap=rl_wiiu_threads_init
