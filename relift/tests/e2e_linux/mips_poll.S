@@ -25,6 +25,8 @@
 .equ SYS_memfd_create, 5314
 .equ SYS_write, 5001
 .equ SYS_poll, 5007
+.equ SYS__newselect, 5022
+.equ SYS_pselect6, 5260
 .equ SYS_ppoll, 5261
 .equ SYS_read, 5000
 .equ SYS_close, 5003
@@ -56,6 +58,9 @@
 .equ SYS_memfd_create, 6318
 .equ SYS_write, 6001
 .equ SYS_poll, 6007
+.equ SYS__newselect, 6022
+.equ SYS_pselect6, 6264
+.equ SYS_pselect6_time64, 6413
 .equ SYS_ppoll, 6265
 .equ SYS_read, 6000
 .equ SYS_close, 6003
@@ -90,6 +95,9 @@
 .equ SYS_memfd_create, 4354
 .equ SYS_write, 4004
 .equ SYS_poll, 4188
+.equ SYS__newselect, 4142
+.equ SYS_pselect6, 4301
+.equ SYS_pselect6_time64, 4413
 .equ SYS_ppoll, 4302
 .equ SYS_read, 4003
 .equ SYS_close, 4006
@@ -300,6 +308,41 @@ _start:
     addiu $6, $zero, 0
     call SYS_poll
     check $2, 1
+    .macro select_ready nr
+    addiu $4, $16, 1
+    ADD $5, $sp, 112
+    move $6, $zero
+    move $7, $zero
+    ADD $8, $sp, 96
+    move $9, $zero
+    sw $8, 16($sp)
+    sw $zero, 20($sp)
+    sw $zero, 96($sp)
+    sw $zero, 100($sp)
+    sw $zero, 104($sp)
+    sw $zero, 108($sp)
+    addiu $18, $zero, 1
+    sllv $18, $18, $16
+#if ABI_BITS == 64
+    sd $18, 112($sp)
+#else
+    sw $18, 112($sp)
+#endif
+    call \nr
+    check $2, 1
+#if ABI_BITS == 64
+    ld $8, 112($sp)
+#else
+    lw $8, 112($sp)
+#endif
+    bne $8, $18, fail
+    nop
+    .endm
+    select_ready SYS__newselect
+    select_ready SYS_pselect6
+#if ABI_BITS != 64
+    select_ready SYS_pselect6_time64
+#endif
     lhu $8, 86($sp)
     check $8, 1
     sw $zero, 96($sp)
