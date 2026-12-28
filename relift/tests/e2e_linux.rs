@@ -380,6 +380,13 @@ fn ppc32_uses_shared_path_modes() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_uses_shared_fd_events() {
+    let fixture = include_bytes!("e2e_linux/fd_events.c");
+    check_ppc32_c_fixture("linux-ppc-fd-events", fixture);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),

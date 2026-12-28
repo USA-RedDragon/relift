@@ -224,6 +224,26 @@ fn check_path_modes(xlen: u8) {
     );
 }
 
+#[test]
+fn rv32_uses_shared_fd_events() {
+    check_fd_events(32);
+}
+
+#[test]
+fn rv64_uses_shared_fd_events() {
+    check_fd_events(64);
+}
+
+fn check_fd_events(xlen: u8) {
+    check_source(
+        xlen,
+        "fd-events",
+        ("c", include_str!("fd_events.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_numa_policy(xlen: u8) {
     check_source(
         xlen,
@@ -318,7 +338,13 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
     assert!(out.status.success(), "{out:?}");
     if !matches!(
         name,
-        "seccomp" | "basic-fd" | "numa-policy" | "socket-calls" | "process-ids" | "path-modes"
+        "seccomp"
+            | "basic-fd"
+            | "numa-policy"
+            | "socket-calls"
+            | "process-ids"
+            | "path-modes"
+            | "fd-events"
     ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
