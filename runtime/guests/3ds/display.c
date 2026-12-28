@@ -181,6 +181,7 @@ static int body(void *arg)
             break;
         }
         ctr_csnd_tick(ticks);
+        ctr_mic_tick(ticks);
         if (!top && !ctr_p.exiting)
             ctr_gsp_vblank();
         ctr_unlock();
@@ -214,6 +215,7 @@ static int body(void *arg)
 cleanup:
     ctr_lock();
     ctr_csnd_close();
+    ctr_mic_close();
     ctr_dsp_close();
     r->code = ctr_p.exit_code;
     ctr_unlock();

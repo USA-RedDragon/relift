@@ -3,6 +3,7 @@
  * @brief Authored IPC probes using libctru's command headers and kernel events.
  */
 #include "ctr.h"
+#include "services.h"
 #include "dsp.h"
 #include <relift/audio.h>
 #include <relift/datacheck.h>
@@ -11,6 +12,7 @@
 #endif
 #include "runner.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define TEXT 0x00100000u
@@ -190,6 +192,111 @@ static uint32_t call(rl_ctx *c, uint32_t dsp, const uint32_t *cmd)
         return 0;
     }
     return ctr_ipc_translate(out[0]) && ctr_ipc_normal(out[0]) == 1 ? out[3] : out[2];
+}
+
+static rl_audio_input source;
+static unsigned opens, closes;
+
+static rl_audio_input *input_open(void)
+{
+    opens++;
+    return &source;
+}
+
+static void input_close(rl_audio_input *in)
+{
+    CHECK(in == &source);
+    closes++;
+}
+
+static uint32_t input_read(rl_audio_input *in, uint32_t rate, int16_t *pcm, uint32_t count)
+{
+    if (in != &source || rate != CTR_TICK_HZ / 8192) {
+        t_fail(__FILE__, __LINE__, "capture stream or rate", rate, CTR_TICK_HZ / 8192, 1);
+        return 0;
+    }
+    for (uint32_t i = 0; i < count; i++)
+        pcm[i] = (int16_t)(i ? 0x1234 : -256);
+    return count;
+}
+
+static const rl_audio_backend mic_backend = {
+    .name = "3ds-mic", .input_open = input_open, .input_read = input_read, .input_close = input_close
+};
+
+TEST(mic_records_into_a_bounded_guest_window)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t m = service(c, "mic:u");
+    CHECK(m);
+    if (!m)
+        return;
+    CHECK_EQ(service(c, "mic:u"), 0);
+    c->r[0] = c->r[3] = 3;
+    c->r[1] = BUF;
+    c->r[2] = CTR_PAGE;
+    CHECK_EQ(svc(c, 0x1e), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t block = c->r[1], out[16];
+    call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, block});
+    CHECK_EQ(ctr_handle_close(block), CTR_OK);
+    call(c, m, (uint32_t[]){0x80040, 27});
+    CHECK_EQ(call(c, m, (uint32_t[]){0x90000}), 27);
+    call(c, m, (uint32_t[]){0xD0040, 2});
+    CHECK(call(c, m, (uint32_t[]){0xE0000}));
+    call(c, m, (uint32_t[]){0xA0040, 0});
+    CHECK_EQ(call(c, m, (uint32_t[]){0xB0000}), 0);
+    CHECK_EQ(request(c, m, (uint32_t[]){0x30140, 1, 0, 4, CTR_PAGE - 4, 0}, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_INVALID_SIZE);
+    CHECK_EQ(call(c, m, (uint32_t[]){0x60000}), 0);
+    uint32_t event = call(c, m, (uint32_t[]){0x70000});
+    CHECK(event);
+    call(c, m, (uint32_t[]){0x30140, 0xff000001, 0x12340000, 4, 8, 0x100});
+    CHECK_EQ(call(c, m, (uint32_t[]){0x60000}), 1);
+    call(c, m, (uint32_t[]){0x40040, 1});
+    ctr_mic_tick(32768);
+    CHECK_EQ(ctr_read32(BUF + CTR_PAGE - 4), 8);
+    CHECK_EQ(ctr_read32(BUF + 4), UINT32_MAX);
+    CHECK_EQ(ctr_read32(BUF + 8), 0);
+    ctr_event *e = ctr_handle_kind(ctr_self(c), event, CTR_K_EVENT);
+    CHECK(e && e->signaled);
+    ctr_mic_tick(32768);
+    CHECK_EQ(ctr_read32(BUF + CTR_PAGE - 4), 12);
+    CHECK_EQ(ctr_read32(BUF + 8), UINT32_MAX);
+    CHECK_EQ(ctr_read32(BUF + 12), 0);
+    CHECK_EQ(call(c, m, (uint32_t[]){0x60000}), 0);
+    call(c, m, (uint32_t[]){0x30140, 0x100, 0xff00, 16, 3, 0x101});
+    ctr_mic_tick(32768);
+    CHECK_EQ(ctr_read32(BUF + 16), 0xffffff);
+    CHECK_EQ(ctr_read32(BUF + CTR_PAGE - 4), 17);
+    call(c, m, (uint32_t[]){0x50000});
+    ctr_mic_tick(8192);
+    CHECK_EQ(ctr_read32(BUF + CTR_PAGE - 4), 17);
+    const char *opt = getenv("RELIFT_3DS_MIC");
+    bool capture = opt && !strcmp(opt, "true");
+    opens = closes = 0;
+    rl_audio_set_backend(&mic_backend);
+    call(c, m, (uint32_t[]){0xA0040, 1});
+    CHECK_EQ(call(c, m, (uint32_t[]){0xB0000}), 1);
+    const uint32_t samples[] = {0x927f, 0x92347f00, 0x12ff, 0x1234ff00};
+    const uint32_t silent[] = {0x8080, 0x80008000, 0, 0};
+    for (unsigned format = 0; format < 4; format++) {
+        ctr_write32(BUF + 32, 0);
+        call(c, m, (uint32_t[]){0x30140, format, 0, 32, 2 + (format & 1) * 2, 0});
+        ctr_mic_tick(16384);
+        CHECK_EQ(ctr_read32(BUF + 32), capture ? samples[format] : silent[format]);
+    }
+    CHECK_EQ(opens, capture ? 4 : 0);
+    CHECK_EQ(closes, opens);
+    rl_audio_set_backend(NULL);
+    call(c, m, (uint32_t[]){0x20000});
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+    m = service(c, "mic:u");
+    CHECK(m);
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
 }
 
 static void irq_wait(rl_ctx *c, uint32_t irq)

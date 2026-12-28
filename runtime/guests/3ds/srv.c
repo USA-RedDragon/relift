@@ -7,7 +7,7 @@
  * program with a report naming it, and a name outside the program's
  * service access list gets the console's error.
  */
-#include "ctr.h"
+#include "services.h"
 
 #include <string.h>
 
@@ -249,6 +249,12 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         ctr_session *ss = ctr_session_new(svc);
         if (!ss) {
             cmd[1] = CTR_OUT_OF_MEMORY;
+            ctr_ipc_reply(cmd, id, 1, NULL, 0);
+            return 0;
+        }
+        if (svc == &ctr_srv_mic && !ctr_mic_attach(ss)) {
+            ctr_obj_unref(&ss->o);
+            cmd[1] = CTR_LIMIT;
             ctr_ipc_reply(cmd, id, 1, NULL, 0);
             return 0;
         }

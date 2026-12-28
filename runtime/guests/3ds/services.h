@@ -9,6 +9,10 @@
 
 extern const ctr_service ctr_srv_dsp;
 extern const ctr_service ctr_srv_csnd;
+extern const ctr_service ctr_srv_mic;
+bool ctr_mic_attach(ctr_session *s);
+void ctr_mic_tick(uint64_t ticks);
+void ctr_mic_close(void);
 void ctr_csnd_tick(uint64_t ticks);
 void ctr_csnd_close(void);
 extern const ctr_service ctr_srv_gsp_gpu;
