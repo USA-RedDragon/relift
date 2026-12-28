@@ -5,6 +5,11 @@
 #define ADD daddiu
 .equ SYS_pipe, 5021
 .equ SYS_timerfd_create, 5280
+.equ SYS_timer_create, 5216
+.equ SYS_timer_settime, 5217
+.equ SYS_timer_gettime, 5218
+.equ SYS_timer_getoverrun, 5219
+.equ SYS_timer_delete, 5220
 .equ SYS_timerfd_gettime, 5281
 .equ SYS_timerfd_settime, 5282
 .equ SYS_getitimer, 5035
@@ -41,6 +46,13 @@
 #define ADD daddiu
 .equ SYS_pipe, 6021
 .equ SYS_timerfd_create, 6284
+.equ SYS_timer_create, 6220
+.equ SYS_timer_settime, 6221
+.equ SYS_timer_gettime, 6222
+.equ SYS_timer_getoverrun, 6223
+.equ SYS_timer_delete, 6224
+.equ SYS_timer_gettime64, 6408
+.equ SYS_timer_settime64, 6409
 .equ SYS_timerfd_gettime, 6285
 .equ SYS_timerfd_settime, 6286
 .equ SYS_timerfd_gettime64, 6410
@@ -83,6 +95,13 @@
 #define WRITE_NR 4004
 .equ SYS_pipe, 4042
 .equ SYS_timerfd_create, 4321
+.equ SYS_timer_create, 4257
+.equ SYS_timer_settime, 4258
+.equ SYS_timer_gettime, 4259
+.equ SYS_timer_getoverrun, 4260
+.equ SYS_timer_delete, 4261
+.equ SYS_timer_gettime64, 4408
+.equ SYS_timer_settime64, 4409
 .equ SYS_timerfd_gettime, 4322
 .equ SYS_timerfd_settime, 4323
 .equ SYS_timerfd_gettime64, 4410
@@ -308,6 +327,20 @@ _start:
 #endif
     move $4, $18
     call SYS_close
+    addiu $4, $zero, 1
+    move $5, $zero
+    ADD $6, $sp, 352
+    call SYS_timer_create
+    lw $18, 352($sp)
+    timer_pair SYS_timer_settime, SYS_timer_gettime, TS_BYTES
+#if ABI_BITS != 64
+    timer_pair SYS_timer_settime64, SYS_timer_gettime64, 32
+#endif
+    move $4, $18
+    call SYS_timer_getoverrun
+    check $2, 0
+    move $4, $18
+    call SYS_timer_delete
     call SYS_pipe
     move $16, $2
     move $17, $3

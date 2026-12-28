@@ -14,7 +14,7 @@ enum mips_args {
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
     MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
-    MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
+    MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
@@ -238,6 +238,13 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4188, 6007, 5007}, NR_poll_ms, MARG_DIRECT},
         {{4302, 6265, 5261}, NR_ppoll, MARG_POLL},
         {{4414, 6414, 0}, NR_ppoll, MARG_POLL64},
+        {{4257, 6220, 5216}, NR_timer_create, MARG_PTIMER},
+        {{4258, 6221, 5217}, NR_timer_settime, MARG_TIME},
+        {{4259, 6222, 5218}, NR_timer_gettime, MARG_TIME},
+        {{4260, 6223, 5219}, NR_timer_getoverrun, MARG_DIRECT},
+        {{4261, 6224, 5220}, NR_timer_delete, MARG_DIRECT},
+        {{4408, 6408, 0}, NR_timer_gettime, MARG_DIRECT},
+        {{4409, 6409, 0}, NR_timer_settime, MARG_DIRECT},
         {{4321, 6284, 5280}, NR_timerfd_create, MARG_TIMERFD},
         {{4322, 6285, 5281}, NR_timerfd_gettime, MARG_TIME},
         {{4323, 6286, 5282}, NR_timerfd_settime, MARG_TIME},
@@ -592,6 +599,13 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         }
         if (args[4]) {
             rl_guest_stop_at(c, "MIPS epoll", c->pc - 4, "unsupported MIPS epoll signal mask");
+            *result = LX_PENDING;
+            return true;
+        }
+        break;
+    case MARG_PTIMER:
+        if (args[1]) {
+            rl_guest_stop_at(c, "MIPS timer_create", c->pc - 4, "unsupported MIPS timer notification event");
             *result = LX_PENDING;
             return true;
         }
