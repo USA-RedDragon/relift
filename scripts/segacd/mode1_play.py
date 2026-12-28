@@ -29,6 +29,11 @@ def stage_playback(project):
 
 
 def observe_samples(reports, mask, verdict):
+    count = (1, 1, 2, 3)[PAD_MASKS.index(mask)]
+    return check_motion(reports, verdict, (True, False, True)[:count])
+
+
+def check_motion(reports, verdict, motion):
     if verdict == "stop: frame limit":
         return "not run: timeout during playback"
     if verdict != "pass":
@@ -40,8 +45,7 @@ def observe_samples(reports, mask, verdict):
         data = stream.read(16)
     if len(data) != 15 or any(value > 1 for value in data):
         return "not run: invalid CDD samples"
-    count = (1, 1, 2, 3)[PAD_MASKS.index(mask)]
-    for index in range(count):
+    for index, moving in enumerate(motion):
         done, fresh, irq, advancing, held = data[5 * index:5 * index + 5]
         if not done:
             return "not run: incomplete CDD sample"
@@ -49,7 +53,7 @@ def observe_samples(reports, mask, verdict):
             return "not run: stale CDD packet"
         if not irq:
             return "not run: missing CDD interrupt"
-        if (advancing, held) != (index != 1, index == 1):
+        if (advancing, held) != (moving, not moving):
             return "fail"
     return verdict
 
