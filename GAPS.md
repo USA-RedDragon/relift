@@ -1589,6 +1589,8 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 Every runtime stop that exits with status 70 now writes a stop report. The [stop guard](scripts/ci/runtime-stops.py) checks the exit paths, and child-process tests check the reports. The address-table guard-slot gap below limits how much address detail a report can contain, not whether one is written.
 
+- Linux programs on Windows hosts: attribute lists are empty, and extended-attribute reads and changes return `EOPNOTSUPP`. `mkdir` ignores the requested mode, `chmod` only changes the read-only attribute, the `readlink` backend always returns `EINVAL`, `access` checks existence and the read-only attribute rather than POSIX permissions, `chdir` reports host errors as `ENOENT`, and `RENAME_EXCHANGE` uses three moves rather than one atomic exchange. See `runtime/guests/linux/{hostfsx_win,hostio_win,hostfs2_win}.c`.
+
 ### Switch NVN: a target-less draw that something observes (small, needs a source)
 
 - Missing: A console example of a draw with no target, viewport or scissor that has an observable effect. The replacement stops when it cannot infer a render area from any of the three.
