@@ -1557,6 +1557,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
+- Console: Whether a constant read can cross adjacent mappings is unknown. Relift restricts new wide anchors to one locked span; compare `S_LOAD_DWORDX8/X16` sentinels and faults across a page in one allocation versus two adjacent allocations with identical rights.
+
 - Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Only the first four consecutive mode-one `sceAgcDcbSetFlip` calls on the primary port were measured. The fifth stops because later calls in the public probe change modes and ports, leaving the context counter’s wrap behavior unknown. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.
 - Console: Lane-local predicate support does not establish guest wave placement; observable placement remains partial. Packed indexed and multi-instance legacy vertex draws stop when wave placement is observable. A native PS5 trace must establish wave boundaries, lane IDs, entry EXEC, VertexID/InstanceID, duplicate-index reuse and export routing across reordered indices, base offsets, restart, and partial waves.
 - GDS ownership and reset on PS5 are unknown. On an authorized PS5, preload a unique GDS sentinel and compare reads across successive dispatches, distinct queues and contexts, and context/process teardown and recreation; record which boundary preserves, isolates, or clears the bytes.

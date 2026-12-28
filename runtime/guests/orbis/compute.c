@@ -484,6 +484,8 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
         uint64_t at = addr + (uint64_t)(int64_t)k->displacement;
         if (addr >= (UINT64_C(1) << 48) || at >= (UINT64_C(1) << 48) || at % 4)
             return "compute live view anchor wraps or is misaligned";
+        if (k->anchor_bytes > (UINT64_C(1) << 48) - at)
+            return "compute scalar read wraps";
         k->view_anchor = at;
         k->base = at;
         return NULL;
@@ -574,6 +576,12 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         uint64_t page = anchor & ~(RL_ORBIS_PAGE - 1);
         if (page > lo)
             lo = page;
+        if (k->anchor_bytes) {
+            if (k->view_abi != 2 || !k->pointer_pair || (k->anchor_bytes != 32 && k->anchor_bytes != 64) ||
+                k->anchor_bytes > end - anchor)
+                return rl_orbis_pm4_fail(p, packet, "compute wide scalar read outside locked span");
+            page = (anchor + k->anchor_bytes - 1) & ~(RL_ORBIS_PAGE - 1);
+        }
         if (page + RL_ORBIS_PAGE < hi)
             hi = page + RL_ORBIS_PAGE;
     }

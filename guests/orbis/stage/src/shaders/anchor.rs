@@ -71,7 +71,7 @@ fn preserves(i: &Inst, pair: u32) -> Proof<()> {
 
 /// This proves only the anchor, not dispatch or the addresses of later
 /// accesses. Each is still guarded by live-v2. Admission changes no coverage row.
-pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32)> {
+pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32, u32)> {
     let n = program
         .iter()
         .position(|i| {
@@ -85,12 +85,12 @@ pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32)> 
     if first.name().contains("BRANCH") {
         return Err("control_flow");
     }
-    if !matches!(
-        first.name(),
-        "S_LOAD_DWORD" | "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4"
-    ) {
-        return Err("unsupported_first_access");
-    }
+    let anchor_bytes = match first.name() {
+        "S_LOAD_DWORD" | "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4" => 0,
+        "S_LOAD_DWORDX8" => 32,
+        "S_LOAD_DWORDX16" => 64,
+        _ => return Err("unsupported_first_access"),
+    };
     if first.field("SOFFSET") != Some(125) {
         return Err("dynamic_offset");
     }
@@ -102,7 +102,7 @@ pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32)> 
     if offset < 0 || offset % 4 != 0 {
         return Err("invalid_displacement");
     }
-    if n != 0 {
+    if n != 0 || anchor_bytes != 0 {
         for i in &program[..n] {
             prefix(i, users, pair)?;
         }
@@ -118,5 +118,5 @@ pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32)> 
             preserves(i, pair)?;
         }
     }
-    Ok((pair, offset))
+    Ok((pair, offset, anchor_bytes))
 }

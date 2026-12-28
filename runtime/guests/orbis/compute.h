@@ -40,6 +40,8 @@ typedef struct rl_orbis_compute {
     uint32_t view_abi;
     /** @brief Bound address before the mapping lock expands base and bytes. */
     uint64_t view_anchor;
+    /** @brief Complete initial scalar read required before running a wide-load kernel. */
+    uint32_t anchor_bytes;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

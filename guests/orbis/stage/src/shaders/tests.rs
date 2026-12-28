@@ -114,6 +114,54 @@ fn prefixed_chain(pair: u32) -> Vec<u32> {
     shader
 }
 
+fn wide_chain(pair: u32, words: u32) -> Vec<u32> {
+    let mut code = vec![
+        0xbf800000,
+        if words == 8 { 0xf40c0400 } else { 0xf4100400 } | (pair / 2),
+        0xfa000010,
+        0xbf8c0000,
+    ];
+    code.extend(&CHAIN[6..]);
+    code[5] = 0x80000000 | (((16 + words - 4) / 4) << 16);
+    code[8] = code[5];
+    code
+}
+
+#[test]
+fn wide_scalar_anchor_checks_every_destination_word_even_at_entry() {
+    for (pair, words) in [(0, 8), (14, 16)] {
+        let code = wide_chain(pair, words);
+        for start in [0, 1] {
+            let catalog = referenced_catalog(&code[start..], &[([1; 3], 0xa0, Some(true))]);
+            assert_eq!(catalog.len(), 1, "wide scalar read");
+            let (_, k) = catalog.first_key_value().unwrap();
+            assert_eq!((k.pair, k.first, k.view_abi), (pair, 16, 2));
+            let mut c = String::new();
+            emit(&catalog, &mut c).unwrap();
+            assert!(c.contains(&format!(".anchor_bytes = {}", words * 4)));
+            let mut clobber = code.clone();
+            clobber[1] &= !0x1fc0;
+            if pair == 14 {
+                clobber[1] |= 0x100;
+            }
+            let check = |shader: &[u32], reason| {
+                let (_, p) = reachable(&bytes(shader)).unwrap();
+                assert_eq!(live_view_root(&p, 16), Err(reason));
+                assert!(referenced_catalog(shader, &[([1; 3], 0xa0, Some(true))]).is_empty());
+            };
+            check(&clobber[start..], "modified_pair");
+            let mut extra = code.clone();
+            extra.splice(4..4, [0xf4040900 | ((14 - pair) / 2), 0xfa000010]);
+            check(&extra[start..], "multiple_roots");
+            for (off, cause) in [(0xfa000011, "invalid_displacement"), (16, "dynamic_offset")] {
+                let mut bad = code.clone();
+                bad[2] = off;
+                check(&bad[start..], cause);
+            }
+        }
+    }
+}
+
 #[test]
 fn prefixed_scalar_load_uses_its_exact_user_pair() {
     for pair in [0, 14] {
@@ -174,7 +222,7 @@ fn prefixed_load_rejects_nontrivial_effects_and_competing_bindings() {
     }
     for (idx, op, reason) in [
         (3, 0xf4040501, "nonuser_pair"),
-        (3, 0xf40c0500, "unsupported_first_access"),
+        (3, 0xf4200500, "unsupported_first_access"),
         (4, 0xfa000011, "invalid_displacement"),
         (4, 0xfa100000, "invalid_displacement"),
         (4, 0x00000010, "dynamic_offset"),

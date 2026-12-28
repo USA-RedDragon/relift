@@ -133,6 +133,7 @@ struct Kernel {
     pair: u32,
     raw: bool,
     first: i32,
+    anchor_bytes: u32,
     bytes: i32,
     group_stride: u32,
     recipe: Option<recipe::Recipe>,
@@ -293,8 +294,9 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
         .map_err(|_| Refusal::Translation)?;
     let users = options.user_sgprs;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
-    let (pair, first) = if !raw {
-        direct_store_root(&program).ok_or(Refusal::NoDirectStoreRoot)?
+    let (pair, first, anchor_bytes) = if !raw {
+        let (pair, first) = direct_store_root(&program).ok_or(Refusal::NoDirectStoreRoot)?;
+        (pair, first, 0)
     } else if buffer_window(&program, users).is_err() {
         live_view_root(&program, users).map_err(Refusal::NoLiveViewRoot)?
     } else {
@@ -306,6 +308,7 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
         pair,
         raw,
         first,
+        anchor_bytes,
         bytes: 0,
         group_stride: 0,
         recipe: None,
@@ -459,6 +462,7 @@ fn add(
             pair,
             raw,
             first,
+            anchor_bytes: 0,
             bytes,
             group_stride,
             recipe: recipe.map(|(_, _, _, ops)| ops),
@@ -698,11 +702,14 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         } else {
             String::new()
         };
-        let view = if k.view_abi == 0 {
+        let mut view = if k.view_abi == 0 {
             String::new()
         } else {
             format!(", .view_abi = {}", k.view_abi)
         };
+        if k.anchor_bytes != 0 {
+            write!(view, ", .anchor_bytes = {}", k.anchor_bytes)?;
+        }
         writeln!(
             rows,
             "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .rsrc2 = {:#x}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {}, .group_store = {}, .threads = {{ {}, {}, {} }}, .wave64 = {}, .group_stride = {}{recipe}{view} }},",
