@@ -1,6 +1,8 @@
 //! AMD Sea Islands §§3, 6, 8, 13. CI CMPX writes the mask pair and
 //! EXEC, unlike RDNA2. Share the private wave register file and ballot
 //! accumulation, not the RDNA2 decoder or instruction definitions.
+mod buffer;
+
 use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
 use crate::gfx7::{float, packed};
 
@@ -130,7 +132,17 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
     full[63] = true;
     let mut words = body.iter().copied();
     while let Some(word) = words.next() {
-        if word & 0xff80ff00 == 0xbe800400 {
+        if word >> 27 == 24 {
+            let literal = if word & 511 == 255 {
+                let Some(value) = words.next() else {
+                    return stop("missing SMRD literal");
+                };
+                Some(value)
+            } else {
+                None
+            };
+            buffer::load(&mut t, word, literal, &mut scalar, &mut full)?;
+        } else if word & 0xff80ff00 == 0xbe800400 {
             let src = word & 255;
             let dst = (word >> 16) & 127;
             if !src.is_multiple_of(2)
@@ -203,6 +215,11 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 return stop("unsupported buffer store operands");
             }
             store(&mut t, first as u32)?;
+        } else if word >> 26 == 0x38 {
+            let Some(args) = words.next() else {
+                return stop("truncated MUBUF");
+            };
+            buffer::atomic(&mut t, word, args, &scalar, &vector)?;
         } else if word != 0xbf8c0000 {
             return stop("unsupported instruction");
         }

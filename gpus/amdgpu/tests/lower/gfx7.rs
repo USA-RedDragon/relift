@@ -139,6 +139,243 @@ fn gfx7_valu_integer_forms() {
 }
 /// Sea Islands §§3, 6, 8: CMPX writes both the destination and EXEC.
 /// Restore EXEC after saving it, then publish both pairs to every lane.
+/// Sea Islands 7.1–7.2: SBASE s[4:5] holds a byte address. IMM counts
+/// dwords; the register and trailing literal give byte offsets.
+#[test]
+fn gfx7_smem_forms() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    let mut abi = [0; ABI_WORDS as usize];
+    abi[..7].copy_from_slice(&[0x10000, 16 << 16, 64, 0x77fac, 0x10400, 0, 11]);
+    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+    let inv = Invocation {
+        abi,
+        mem: (0..320).collect(),
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for op in 0u32..=4 {
+        let count = 1 << op;
+        for offset in [0x102, 6, 255] {
+            let mut words = vec![0xc0040400u32 | (op << 22) | offset];
+            if offset == 255 {
+                words.push(9);
+            }
+            words.push(0xbf8c0000);
+            for i in 0..4 {
+                words.push(0x7e080200 | (i << 17) | (8 + i * (count - 1) / 3));
+            }
+            words.extend([0xe0782000, 0x80000400, 0xbf8c0000, 0xbf810000]);
+            let spv = relift_gpu_amdgpu::gfx7::compute_wave(&words).unwrap();
+            spirv_val(&spv);
+            let ran = execute_module(&spv, &opts, &inv, [0; 3], 0);
+            assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+            let expected = [0, 1, 2, 3].map(|i| 258 + i * (count - 1) / 3);
+            for &chunk in ran.mem[..256].as_chunks::<4>().0 {
+                assert_eq!(chunk, expected);
+            }
+            assert_eq!(&ran.mem[256..], &inv.mem[256..]);
+        }
+    }
+}
+
+/// Sea Islands 8.1 and ch. 13. Distinct addresses per lane, both GLC
+/// settings, both widths and both successful and failed compare-swaps.
+#[test]
+fn gfx7_buffer_rmw() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    let mut abi = [0; ABI_WORDS as usize];
+    abi[..7].copy_from_slice(&[0x10000, 16 << 16, 64, 0x77fac, 0x10400, 0, 0]);
+    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+    let mut mem = vec![0xdeadbeef; 768];
+    mem[256..264].copy_from_slice(&[0x10800, 16 << 16, 63, 0x77fac, 3, 0, u32::MAX, u32::MAX]);
+    for i in 0..64 {
+        let old = [u64::MAX, 0, 1, 3, 4, 0xffffffff, 0x8000000000000000][i % 7];
+        mem[512 + 4 * i] = old as u32;
+        mem[513 + 4 * i] = (old >> 32) as u32;
+    }
+    let inv = Invocation {
+        abi,
+        mem,
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for wide in [false, true] {
+        for op in (0..=13).filter(|&op| op != 4) {
+            for glc in [false, true] {
+                let opcode = (if wide { 0x50u32 } else { 0x30 }) + op;
+                let words = [
+                    0xc0c40500,
+                    0xbf8c0000,
+                    0x7e08020c,
+                    if wide { 0x7e0a020d } else { 0x7e0a020e },
+                    0x7e0c020e,
+                    0x7e0e020f,
+                    0xe0002000 | (opcode << 18) | (u32::from(glc) << 14),
+                    0x80020400,
+                    0xbf8c0000,
+                    0xe0782000,
+                    0x80000400,
+                    0xbf8c0000,
+                    0xbf810000,
+                ];
+                let spv = relift_gpu_amdgpu::gfx7::compute_wave(&words).unwrap();
+                spirv_val(&spv);
+                let ran = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+                let mut expected = inv.mem.clone();
+                for i in 0..64 {
+                    let p = 512 + 4 * i;
+                    let mask = if wide { u64::MAX } else { u64::from(u32::MAX) };
+                    let x = (u64::from(inv.mem[p]) | (u64::from(inv.mem[p + 1]) << 32)) & mask;
+                    let signed = if wide { x as i64 } else { i64::from(x as i32) };
+                    let result = match op {
+                        0 => 3,
+                        1 if x == mask => 3,
+                        1 => x,
+                        2 => x.wrapping_add(3),
+                        3 => x.wrapping_sub(3),
+                        5 => signed.min(3) as u64,
+                        6 => x.min(3),
+                        7 => signed.max(3) as u64,
+                        8 => x.max(3),
+                        9 => x & 3,
+                        10 => x | 3,
+                        11 => x ^ 3,
+                        12 if x >= 3 => 0,
+                        12 => x + 1,
+                        13 if x == 0 || x > 3 => 3,
+                        13 => x - 1,
+                        _ => unreachable!(),
+                    };
+                    if i < 63 {
+                        expected[p] = result as u32;
+                        if wide {
+                            expected[p + 1] = (result >> 32) as u32;
+                        }
+                    }
+                    let ret = if !glc {
+                        3
+                    } else if i < 63 {
+                        x
+                    } else {
+                        0
+                    };
+                    expected[4 * i..4 * i + 4].copy_from_slice(&[
+                        ret as u32,
+                        if wide { (ret >> 32) as u32 } else { u32::MAX },
+                        u32::MAX,
+                        u32::MAX,
+                    ]);
+                }
+                assert_eq!(ran.mem, expected, "opcode {opcode:x} glc {glc}");
+            }
+        }
+    }
+}
+
+#[test]
+fn gfx7_compute_memory_boundaries() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options, fault};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    let mut abi = [0; ABI_WORDS as usize];
+    abi[..7].copy_from_slice(&[0x10000, 0, 16, 0, 1, 0, 0]);
+    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+    let mut inv = Invocation {
+        abi,
+        mem: vec![0; 256],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let run = |inv: &Invocation, flag: u32, args: u32| {
+        let words = [
+            0x7e020204,
+            0x7e040205,
+            0xe0c80000 | flag,
+            args,
+            0xbf8c0000,
+            0xbf810000,
+        ];
+        let spv = compute_wave(&words).unwrap();
+        spirv_val(&spv);
+        execute_module(&spv, &opts, inv, [0; 3], 0)
+    };
+    for (flags, args, slot) in [
+        (4, 0x88000100, Some(3)),
+        (8, 0x88000100, None),
+        (0, 0x80000100, Some(0)),
+    ] {
+        let ran = run(&inv, flags, args);
+        let mut expected = inv.mem.clone();
+        if let Some(i) = slot {
+            expected[i] = 64;
+        }
+        assert_eq!(ran.mem, expected);
+        assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+    }
+    inv.abi[1] = 0x80100000;
+    inv.abi[2] = 64;
+    inv.abi[3] = 1 << 19;
+    let ran = run(&inv, 0x2004, 0x80000100);
+    let mut expected = inv.mem.clone();
+    for i in 0..64 {
+        expected[(i / 8) * 32 + 8 + i % 8] = 1;
+    }
+    assert_eq!(ran.mem, expected);
+    assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+    inv.abi[3] = 1 << 23;
+    let ran = run(&inv, 0x8000, 0x80000101);
+    assert_eq!(ran.mem, inv.mem);
+    assert_eq!(ran.abi[ABI_FAULT as usize], fault::RESOURCE);
+    let mut addr64 = Invocation {
+        abi: inv.abi,
+        mem: inv.mem.clone(),
+        inputs: vec![],
+        outputs: vec![],
+    };
+    addr64.abi[..6].copy_from_slice(&[0x100, 0, 0, 0, 0x10008, 0]);
+    let ran = run(&addr64, 0x8000, 0x80000101);
+    assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+    assert_eq!(ran.mem[2], 0);
+    assert_eq!(ran.mem[66], 64 * 0x10008);
+    inv.abi[0] = 0x10400;
+    inv.abi[1] = 0;
+    inv.abi[3] = 0;
+    let ran = run(&inv, 0, 0x80000100);
+    assert_eq!(ran.mem, inv.mem);
+    assert_eq!(ran.abi[ABI_FAULT as usize], fault::OUTSIDE);
+    for word in [
+        0xc00404ff,
+        0xc0448500,
+        0xc0840500 | (2 << 15),
+        0xc0040800,
+        0xc0040480,
+    ] {
+        assert!(compute_wave(&[word, 0xbf810000]).is_err(), "{word:x}");
+    }
+    for (word, args) in [
+        (0xe0c8a000, 0x80000000),
+        (0xe0c90000, 0x80000000),
+        (0xe0c80000, 0x80200000),
+        (0xe0c80000, 0x80010000),
+        (0xe0c80000, 0x8000ff00),
+        (0xe0c80000, 0x07000000),
+    ] {
+        assert!(
+            compute_wave(&[word, args, 0xbf810000]).is_err(),
+            "{word:x} {args:x}"
+        );
+    }
+}
+
 #[test]
 fn gfx7_compute_masks() {
     use super::common::{Invocation, execute_module};
