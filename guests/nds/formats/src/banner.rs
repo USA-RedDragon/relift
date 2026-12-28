@@ -64,6 +64,8 @@ impl Banner {
 
     /// Read from the start of a banner, ignoring any trailing ROM data.
     /// Unknown versions, truncated data and failed CRCs yield `None`.
+    ///
+    /// coverage: nds/dsi cartridge.icon.version cartridge.icon.anim
     #[must_use]
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let version = u16_at(bytes, 0)?;
