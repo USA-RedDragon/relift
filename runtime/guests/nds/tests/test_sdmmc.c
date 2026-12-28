@@ -383,12 +383,13 @@ TEST(sd_second_read_block_failure_does_not_publish_more_data)
     sd_init(t);
     data32(t);
     w7(t, SD(0x08), 2, 0x100);
-    w7(t, SD(0x0A), 2, 2);
-    w7(t, SD(0x108), 2, 2);
+    w7(t, SD(0x0A), 2, 3);
+    w7(t, SD(0x108), 2, 3);
     const uint32_t timeout = 1u << 19;
     const uint32_t events = RESPEND | DATAEND | RXRDY | TXRQ | CMDTIMEOUT | timeout;
     w7(t, SD(0x20), 4, ~timeout);
     CHECK_EQ(cmd(t, 18, 0) & events, RESPEND | RXRDY);
+    CHECK_EQ(r7(t, SD(0x108), 2), 3);
     for (unsigned i = 0; i < 127; ++i) {
         uint32_t byte = i * 4u & 0xFFu;
         CHECK_EQ(r7(t, SD(0x10C), 4), byte * 0x01010101u + 0x03020100u);
@@ -396,13 +397,20 @@ TEST(sd_second_read_block_failure_does_not_publish_more_data)
     sd->fail_read = true;
     ack(t, RXRDY);
     CHECK_EQ(r7(t, SD(0x10C), 4), 0xFFFEFDFCu);
+    CHECK_EQ(r7(t, SD(0x108), 2), 2);
     advance(t, 20000);
     CHECK_EQ(status(t) & events, RESPEND | timeout);
     CHECK_EQ(r7(t, SD(0x100), 2) & 0x100, 0);
     CHECK_EQ(r7(t, SD(0x2C), 4), 0x102000);
     CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    sd->fail_read = false;
+    ack(t, RESPEND | timeout);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, 0);
+    CHECK_EQ(r7(t, SD(0x108), 2), 2);
+    CHECK_EQ(r7(t, SD(0x100), 2) & 0x100, 0);
     CHECK_EQ(cmd(t, 13, 1u << 16) & events, RESPEND);
-    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+    CHECK_EQ(resp(t, 0), 0x00080900u);
 }
 
 TEST(sd_explicit_read_without_a_data_packet_times_out_after_the_response)
@@ -583,6 +591,60 @@ TEST(multi_block_write_and_read_through_fifo32_with_the_automatic_stop)
     w7(t, SD(0x104), 2, 4);
     cmd(t, ACMD | 22, 0);
     CHECK_EQ(r7(t, SD(0x10C), 4), 0x03000000u);
+}
+
+TEST(sd_fifo32_multiblock_write_counts_only_committed_blocks_after_error)
+{
+    ndst *t = machine(true);
+    ramdev *sd = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    sd_init(t);
+    data32(t);
+    w7(t, SD(0x08), 2, 0x100);
+    w7(t, SD(0x0A), 2, 3);
+    w7(t, SD(0x108), 2, 3);
+    const uint32_t timeout = 1u << 19;
+    const uint32_t events = RESPEND | RXRDY | DATAEND | TXRQ | CMDTIMEOUT | timeout;
+    w7(t, SD(0x20), 4, ~timeout);
+    CHECK_EQ(cmd(t, 25, 512) & events, RESPEND | TXRQ);
+    CHECK_EQ(r7(t, SD(0x108), 2), 3);
+    ack(t, TXRQ);
+    for (unsigned i = 0; i < 128; i++)
+        w7(t, SD(0x10C), 4, 0xC8220000u | i);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, RESPEND | TXRQ);
+    CHECK_EQ(r7(t, SD(0x108), 2), 2);
+    CHECK_EQ(sd->write_calls, 1);
+    for (unsigned i = 0; i < 128; i++)
+        CHECK_EQ(get32(sd->data + 512 + i * 4), 0xC8220000u | i);
+    ack(t, TXRQ);
+    sd->fail_write = true;
+    for (unsigned i = 0; i < 128; i++)
+        w7(t, SD(0x10C), 4, 0xD8A30000u | i);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, RESPEND | timeout);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x202000u);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    sd->fail_write = false;
+    ack(t, RESPEND | timeout);
+    for (unsigned i = 0; i < 128; i++)
+        w7(t, SD(0x10C), 4, 0xE9340000u | i);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, 0);
+    CHECK_EQ(r7(t, SD(0x108), 2), 2);
+    CHECK_EQ(sd->write_calls, 1);
+    for (unsigned i = 0; i < 128; i++) {
+        CHECK_EQ(get32(sd->data + 512 + i * 4), 0xC8220000u | i);
+        CHECK_EQ(get32(sd->data + 1024 + i * 4), 0);
+        CHECK_EQ(get32(sd->data + 1536 + i * 4), 0);
+    }
+    CHECK_EQ(cmd(t, 13, 1u << 16) & events, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x00080900u);
+    CHECK_EQ(cmd(t, 55, 1u << 16) & events, RESPEND);
+    w7(t, SD(0x26), 2, 4);
+    w7(t, SD(0x104), 2, 4);
+    CHECK_EQ(cmd(t, ACMD | 22, 0) & events, RESPEND | RXRDY | DATAEND);
+    CHECK_EQ(r7(t, SD(0x10C), 4), 0x01000000u);
 }
 
 TEST(sdmmc_fifo32_block_counter_is_a_progress_gauge_not_a_transfer_limit)

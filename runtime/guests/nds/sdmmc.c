@@ -45,6 +45,7 @@ enum {
     CSR_BLOCK_LEN = 1u << 29,
     CSR_WP = 1u << 26,
     CSR_ILLEGAL = 1u << 22,
+    CSR_ERROR = 1u << 19,
     CSR_READY = 1u << 8,
     CSR_APP = 1u << 5,
     SD_RCA = 0x0001,
@@ -562,8 +563,10 @@ static bool read_block(rl_nds *m)
         uint64_t byte = c->block ? s->addr * 512u : s->addr;
         uint64_t lba = byte / 512u;
         uint32_t skip = (uint32_t)(byte % 512u), count = (skip + s->len + 511u) / 512u;
-        if (!c->dev || c->dev->read(c->dev, lba, count, sec) != 0)
+        if (!c->dev || c->dev->read(c->dev, lba, count, sec) != 0) {
+            c->errors |= CSR_ERROR;
             return false;
+        }
         s->emmc_block = s->xcard == 1 && lba < c->dev->sectors && count <= c->dev->sectors - lba;
         memcpy(s->buf, sec + skip, s->len);
         s->addr += c->block ? (s->len + 511u) / 512u : s->len;
@@ -583,6 +586,7 @@ static bool write_block(rl_nds *m, uint64_t t)
     uint64_t lba = byte / 512u;
     uint32_t skip = (uint32_t)(byte % 512u), count = (skip + s->len + 511u) / 512u;
     bool ok = c->dev && !c->dev->readonly && in_range(c, s->addr, s->len);
+    uint32_t error = ok ? CSR_ERROR : c->dev && c->dev->readonly ? CSR_WP : CSR_ADDRESS;
     if (ok && (skip || s->len % 512u))
         ok = c->dev->read(c->dev, lba, count, sec) == 0;
     if (ok) {
@@ -590,7 +594,7 @@ static bool write_block(rl_nds *m, uint64_t t)
         ok = c->dev->write(c->dev, lba, count, sec) == 0;
     }
     if (!ok) {
-        c->errors |= c->dev && c->dev->readonly ? CSR_WP : CSR_ADDRESS;
+        c->errors |= error;
         return false;
     }
     c->written++;
