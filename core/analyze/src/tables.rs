@@ -710,7 +710,11 @@ fn resolve_with(
                             let Some((prev, b)) = block_at(back) else {
                                 break;
                             };
-                            if !falls_into(&b, back) || writes(&b, r) {
+                            if !falls_into(&b, back)
+                                || writes(&b, r)
+                                || (all.external)(back)
+                                || (all.preds)(back).iter().any(|(p, _)| *p != prev)
+                            {
                                 break;
                             }
                             let needed = reads(&check);
@@ -772,6 +776,17 @@ fn resolve_with(
                                 break 'chk None;
                             };
                             if after != enter {
+                                if !was_known
+                                    && let Some(&limit) = bounds(at).get(&r)
+                                    && limit < u128::from(MAX_ENTRIES)
+                                {
+                                    for later in idx + 1..=limit as u64 {
+                                        reset(st, &check_base, tested, later);
+                                        if run_seq(&check, st, mem, fe)? == enter {
+                                            break 'chk None;
+                                        }
+                                    }
+                                }
                                 bound = Some(idx);
                                 break;
                             }
