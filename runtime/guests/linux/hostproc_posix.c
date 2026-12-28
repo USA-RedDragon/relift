@@ -287,6 +287,17 @@ int64_t hio_signal_pipe(void)
     return g_sig_pipe[0];
 }
 
+int hio_spawn_blocked(struct rl_thread *thread, void (*body)(struct rl_thread *))
+{
+    sigset_t all, old;
+    sigfillset(&all);
+    if (pthread_sigmask(SIG_BLOCK, &all, &old) != 0)
+        return -1;
+    int rc = rl_thread_spawn(thread, body);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    return rc;
+}
+
 void hio_signal_accept(void)
 {
     sigset_t set;

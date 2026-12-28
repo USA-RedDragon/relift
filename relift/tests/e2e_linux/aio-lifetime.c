@@ -60,7 +60,49 @@ static void release(void)
         finish(83);
 }
 
-#ifdef BLOCKING
+#ifdef ASYNC_POLL
+__attribute__((noreturn)) void _start(void)
+{
+    setup();
+    struct poll_entry { int fd; short events, result; } notifier = { poll_req.counter, 1, 0 };
+    if (counter(poll_req.counter) != -11)
+        finish(101);
+    int wrong[2];
+    if (call(293, (long)wrong, 0, 0, 0, 0, 0) ||
+        call(3, poll_req.fd, 0, 0, 0, 0, 0) ||
+        call(33, wrong[0], poll_req.fd, 0, 0, 0, 0) != poll_req.fd ||
+        call(1, wrong[1], (long)"x", 1, 0, 0, 0) != 1)
+        finish(102);
+    if (call(7, (long)&notifier, 1, 0, 0, 0, 0) != 0)
+        finish(103);
+    long kid = call(57, 0, 0, 0, 0, 0, 0);
+    if (kid < 0)
+        finish(104);
+    if (!kid) {
+        if (call(208, ctx, 0, 1, (long)event, 0, 0) != -22)
+            finish(105);
+        release();
+        finish(0);
+    }
+    unsigned status = 0;
+    if (call(61, kid, (long)&status, 0, 0, 0, 0) != kid || status)
+        finish(106);
+    long ready = call(7, (long)&notifier, 1, 1000, 0, 0, 0);
+    if (ready != 1 || !(notifier.result & 1))
+        finish(107);
+    if (counter(poll_req.counter) != 1)
+        finish(110);
+    if (reap((long)event) != 1)
+        finish(111);
+    if (event[0] != 71 || event[1] != (long)&poll_req)
+        finish(112);
+    if (event[2] != 1 && event[2] != 65)
+        finish(120 + (event[2] & 127));
+    if (counter(poll_req.counter) != -11)
+        finish(113);
+    finish(call(207, ctx, 0, 0, 0, 0, 0) ? 109 : 0);
+}
+#elif defined(BLOCKING)
 static volatile int phase;
 static char byte;
 static struct request read_req = { .tag = 72, .buf = (unsigned long)&byte, .size = 1 };

@@ -41,6 +41,9 @@ enum {
     POLLWRNORM_ = 0x100,
     POLLPRI_ = 2,
     EP_WAIT_TICK_NS = 1000000,
+    AIO_EPOLL_ADD = 1,
+    AIO_EPOLL_DEL = 2,
+    AIO_EPOLL_ONESHOT = 1u << 30,
 };
 
 /** @brief The magic number of struct aio_ring. */
@@ -52,7 +55,7 @@ static const int64_t RESTART_NOINTR = -513;
 /** @brief A POLL request that waits for its descriptor. */
 typedef struct aio_poll {
     uint64_t iocb;
-    uint64_t data;
+    uint64_t data, ticket;
     int fd;
     uint32_t events;
     int resfd;
@@ -94,7 +97,11 @@ static aio_ctx **ctxs;
 static uint32_t ctx_slots, first_free;
 static lx_mutex aio_lock = LX_MUTEX_INIT;
 static lx_cond drained = LX_COND_INIT;
-static uint64_t next_generation;
+static uint64_t next_generation, next_poll_ticket;
+static struct rl_thread *poll_worker;
+static void *poll_waker;
+static int poll_ep = -1;
+static bool poll_running, poll_paused, poll_joining, poll_forking, poll_failed;
 
 static int64_t lease_op(uint32_t byte, hio_byte_op op)
 {
@@ -224,7 +231,7 @@ static void budget_drop(uint32_t i)
     }
 }
 
-void lx_aio_exec_commit(void)
+static void budget_retire(void)
 {
     lx_mutex_lock(&budget_lock);
     budget_retired = true;
@@ -320,6 +327,8 @@ static void post(aio_ctx *x, uint64_t data, uint64_t obj, int64_t res, int resfd
 
 static void release_poll(aio_poll *p)
 {
+    if (poll_ep >= 0 && p->ticket)
+        hio_epoll_ctl(poll_ep, AIO_EPOLL_DEL, p->fd, 0, 0);
     hio_close(p->fd);
     if (p->resfd >= 0)
         hio_close(p->resfd);
@@ -333,6 +342,188 @@ static void cancel_polls(aio_ctx *x, bool signal)
             post(x, p->data, p->iocb, 0, p->resfd);
         release_poll(p);
     }
+}
+
+static uint32_t poll_result(uint32_t ready, uint32_t requested)
+{
+    uint32_t mask = ready & (requested | L_POLLERR | L_POLLHUP);
+    if (mask & L_POLLIN)
+        mask |= POLLRDNORM_;
+    if (mask & L_POLLOUT)
+        mask |= POLLWRNORM_;
+    return mask;
+}
+
+static void complete_ready(const hio_epoll_event *event)
+{
+    uint32_t slot = (uint32_t)event->data & (AIO_MAX_NR - 1u);
+    aio_ctx *x = slot < ctx_slots ? ctxs[slot] : NULL;
+    if (!x || x->dying)
+        return;
+    for (int i = 0; i < x->npoll; i++) {
+        aio_poll *p = &x->poll[i];
+        if (p->ticket != event->data)
+            continue;
+        post(x, p->data, p->iocb, poll_result(event->events, p->events), p->resfd);
+        release_poll(p);
+        *p = x->poll[--x->npoll];
+        return;
+    }
+}
+
+static void fail_all_polls(int64_t error)
+{
+    for (uint32_t i = 0; i < ctx_slots; i++) {
+        aio_ctx *x = ctxs[i];
+        if (!x || x->dying)
+            continue;
+        while (x->npoll) {
+            aio_poll *p = &x->poll[--x->npoll];
+            post(x, p->data, p->iocb, error, p->resfd);
+            release_poll(p);
+        }
+    }
+}
+
+static void poll_worker_main(struct rl_thread *thread)
+{
+    (void)thread;
+    lx_mutex_lock(&aio_lock);
+    while (!poll_paused) {
+        lx_mutex_unlock(&aio_lock);
+        hio_epoll_event events[32];
+        int64_t n = hio_epoll_wait(poll_ep, events, 32, -1, poll_waker);
+        lx_mutex_lock(&aio_lock);
+        if (poll_paused)
+            break;
+        if (n == -L_EINTR) {
+            hio_waker_clear(poll_waker);
+            continue;
+        }
+        if (n < 0) {
+            fail_all_polls(n);
+            poll_failed = true;
+            break;
+        }
+        for (int64_t i = 0; i < n; i++)
+            complete_ready(&events[i]);
+    }
+    lx_mutex_unlock(&aio_lock);
+}
+
+static void poll_close(void)
+{
+    if (poll_ep >= 0)
+        hio_close(poll_ep);
+    if (poll_waker)
+        hio_waker_free(poll_waker);
+    rl_thread_free(poll_worker);
+    poll_ep = -1;
+    poll_waker = NULL;
+    poll_worker = NULL;
+    poll_failed = false;
+}
+
+static int64_t prepare_poll(void)
+{
+    if (poll_paused)
+        return -L_EAGAIN;
+    if (poll_failed) {
+        rl_thread_join(poll_worker);
+        poll_running = false;
+        poll_close();
+    }
+    if (poll_ep >= 0)
+        return 0;
+    int64_t fd = hio_epoll_create();
+    if (fd < 0)
+        return fd;
+    poll_ep = (int)fd;
+    poll_waker = hio_waker_new();
+    poll_worker = rl_thread_alloc();
+    if (poll_waker && poll_worker)
+        return 0;
+    poll_close();
+    return -L_ENOMEM;
+}
+
+static int64_t arm_poll(aio_ctx *x, aio_poll *p)
+{
+    if (poll_forking) {
+        x->active++;
+        while (poll_forking && !x->dying)
+            lx_cond_wait(&drained, &aio_lock, -1);
+        if (!--x->active)
+            lx_cond_broadcast(&drained);
+        if (x->dying)
+            return -L_EINVAL;
+        if (x->npoll >= AIO_POLL_MAX)
+            return -L_EAGAIN;
+    }
+    p->fd = (int)hio_dup(p->fd, 0);
+    if (p->fd < 0)
+        return p->fd;
+    if (p->resfd >= 0) {
+        p->resfd = (int)hio_dup(p->resfd, 0);
+        if (p->resfd < 0) {
+            hio_close(p->fd);
+            return p->resfd;
+        }
+    }
+    if (!native_aio) {
+        x->poll[x->npoll++] = *p;
+        return 0;
+    }
+    int64_t rc = prepare_poll();
+    if (rc < 0) {
+        release_poll(p);
+        return rc;
+    }
+    uint64_t ticket = (++next_poll_ticket << 16) | x->slot;
+    if (!ticket)
+        ticket = (++next_poll_ticket << 16) | x->slot;
+    rc = hio_epoll_ctl(poll_ep, AIO_EPOLL_ADD, p->fd, p->events | AIO_EPOLL_ONESHOT, ticket);
+    if (rc < 0) {
+        if (!poll_running)
+            poll_close();
+        release_poll(p);
+        return rc;
+    }
+    p->ticket = ticket;
+    if (!poll_running && hio_spawn_blocked(poll_worker, poll_worker_main) != 0) {
+        poll_close();
+        release_poll(p);
+        return -L_EAGAIN;
+    }
+    poll_running = true;
+    x->poll[x->npoll++] = *p;
+    return 0;
+}
+
+static void stop_poll(bool close)
+{
+    while (poll_joining)
+        lx_cond_wait(&drained, &aio_lock, -1);
+    poll_paused = true;
+    if (poll_running) {
+        poll_joining = true;
+        hio_waker_kick(poll_waker);
+        lx_mutex_unlock(&aio_lock);
+        rl_thread_join(poll_worker);
+        lx_mutex_lock(&aio_lock);
+        poll_running = poll_joining = false;
+        lx_cond_broadcast(&drained);
+    }
+    if (close)
+        poll_close();
+}
+
+void lx_aio_exec_commit(void)
+{
+    lx_mutex_lock(&aio_lock);
+    stop_poll(true);
+    budget_retire();
+    lx_mutex_unlock(&aio_lock);
 }
 
 static void discard_contexts(bool child)
@@ -360,7 +551,22 @@ void lx_aio_fork(int step)
 {
     if (step == RL_FORK_PREPARE) {
         lx_mutex_lock(&aio_lock);
+        poll_forking = true;
+        stop_poll(false);
     } else if (step == RL_FORK_PARENT) {
+        poll_forking = poll_paused = false;
+        if (poll_failed)
+            poll_close();
+        if (poll_worker) {
+            hio_waker_clear(poll_waker);
+            if (hio_spawn_blocked(poll_worker, poll_worker_main) == 0) {
+                poll_running = true;
+            } else {
+                fail_all_polls(-L_EAGAIN);
+                poll_close();
+            }
+        }
+        lx_cond_broadcast(&drained);
         lx_mutex_unlock(&aio_lock);
     } else {
         static const lx_mutex fresh = LX_MUTEX_INIT;
@@ -376,6 +582,8 @@ void lx_aio_fork(int step)
         budget_lock = fresh;
         budget_retired = false;
         memset(owned, 0, sizeof owned);
+        poll_close();
+        poll_forking = poll_paused = false;
         discard_contexts(true);
         free(ctxs);
         ctxs = NULL;
@@ -386,7 +594,8 @@ void lx_aio_fork(int step)
 void lx_aio_exit(void)
 {
     lx_mutex_lock(&aio_lock);
-    lx_aio_exec_commit();
+    stop_poll(true);
+    budget_retire();
     discard_contexts(false);
     lx_mutex_unlock(&aio_lock);
 }
@@ -413,30 +622,24 @@ static uint32_t poll_now(const aio_poll *p)
     int64_t r = hio_poll(h, p->events, 0);
     if (r < 0)
         return L_POLLERR;
-    uint32_t m = (uint32_t)r & (p->events | L_POLLERR | L_POLLHUP);
-    if (m & L_POLLIN)
-        m |= POLLRDNORM_;
-    if (m & L_POLLOUT)
-        m |= POLLWRNORM_;
-    return m;
+    return poll_result((uint32_t)r, p->events);
 }
 
-/** @brief Completes every ready POLL request of x: how many. Under aio_lock. */
-static int poll_progress(aio_ctx *x)
+static void advance_legacy_polls(aio_ctx *x)
 {
-    int done = 0;
+    if (native_aio)
+        return;
     for (int i = 0; i < x->npoll;) {
-        uint32_t m = poll_now(&x->poll[i]);
-        if (!m) {
+        aio_poll *p = &x->poll[i];
+        uint32_t ready = poll_now(p);
+        if (!ready) {
             i++;
             continue;
         }
-        post(x, x->poll[i].data, x->poll[i].iocb, m, x->poll[i].resfd);
-        release_poll(&x->poll[i]);
-        x->poll[i] = x->poll[--x->npoll];
-        done++;
+        post(x, p->data, p->iocb, ready, p->resfd);
+        release_poll(p);
+        *p = x->poll[--x->npoll];
     }
-    return done;
 }
 
 /** @brief A host eventfd for IOCB_FLAG_RESFD from guest descriptor fd: its host descriptor, or -EINVAL when it is not an eventfd (-EBADF when not open). */
@@ -579,19 +782,8 @@ static int64_t submit_one(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint32_t m = poll_now(&p);
         if (m)
             post(x, data, at, m, resfd);
-        else {
-            p.fd = (int)hio_dup(h, 0);
-            if (p.fd < 0)
-                return p.fd;
-            if (resfd >= 0) {
-                p.resfd = (int)hio_dup(resfd, 0);
-                if (p.resfd < 0) {
-                    hio_close(p.fd);
-                    return p.resfd;
-                }
-            }
-            x->poll[x->npoll++] = p;
-        }
+        else
+            return arm_poll(x, &p);
         return 0;
     }
     default:
@@ -710,7 +902,7 @@ static int64_t sys_io_submit(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     if (nr > (int64_t)x->cap)
         nr = x->cap;
-    poll_progress(x);
+    advance_legacy_polls(x);
     int64_t done = 0, rc = 0;
     for (; done < nr && !x->dying; done++) {
         uint64_t iocb;
@@ -785,7 +977,7 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
             rc = got ? 0 : -L_EINVAL;
             break;
         }
-        poll_progress(x);
+        advance_legacy_polls(x);
         uint32_t head = ring_word(x, 2) % x->nr;
         int64_t batch = 0;
         while (got + batch < nr && head != x->tail) {

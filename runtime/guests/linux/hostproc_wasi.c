@@ -81,6 +81,13 @@ int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const 
 
 int64_t hio_signal_pipe(void) { return -L_ENOSYS; }
 
+int hio_spawn_blocked(struct rl_thread *thread, void (*body)(struct rl_thread *))
+{
+    (void)thread;
+    (void)body;
+    return -1;
+}
+
 void hio_signal_accept(void) {}
 
 void hio_die_by_signal(int sig) { (void)sig; }

@@ -90,10 +90,10 @@ void lx_threads_fork(int step)
 {
     static const lx_mutex fresh_mutex = LX_MUTEX_INIT;
     static const lx_cond fresh_cond = LX_COND_INIT;
-    lx_aio_fork(step);
     switch (step) {
     case RL_FORK_PREPARE:
         lx_mutex_lock(&lx_exec_policy);
+        lx_aio_fork(step);
         lx_mutex_lock(&lx_big);
         lx_aio_budget_fork(true);
         lx_mutex_lock(&fx_lock);
@@ -102,9 +102,11 @@ void lx_threads_fork(int step)
         lx_mutex_unlock(&fx_lock);
         lx_aio_budget_fork(false);
         lx_mutex_unlock(&lx_big);
+        lx_aio_fork(step);
         lx_mutex_unlock(&lx_exec_policy);
         break;
     default: {
+        lx_aio_fork(step);
         lx_exec_policy = fresh_mutex;
         lx_big = fresh_mutex;
         fx_lock = fresh_mutex;

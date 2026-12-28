@@ -73,6 +73,15 @@ fn aio_ring_mapping_matches_linux() {
 }
 
 #[test]
+fn aio_poll_notifies_without_reap_after_fork_and_reuse() {
+    check_static(
+        "aio-async-poll",
+        include_bytes!("aio-lifetime.c"),
+        "-DASYNC_POLL",
+    );
+}
+
+#[test]
 fn aio_lifetime_matches_linux() {
     check_static("aio-lifetime", include_bytes!("aio-lifetime.c"), "-mno-sse");
 }
@@ -190,8 +199,8 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     let image = root.join(name);
     relift_cache::write_if_changed(&fixture, source).unwrap();
     let mut args = vec![arg];
-    let no_sse =
-        matches!(arg, "-DMASKED" | "-DVECTOR" | "-DBLOCKING") || arg.starts_with("-DEVENT_VECTOR=");
+    let no_sse = matches!(arg, "-DMASKED" | "-DVECTOR" | "-DBLOCKING" | "-DASYNC_POLL")
+        || arg.starts_with("-DEVENT_VECTOR=");
     args.extend(no_sse.then_some("-mno-sse"));
     super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
     let oracle = relift_proc::command(&image).output().unwrap();

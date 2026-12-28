@@ -248,6 +248,8 @@ int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const 
  * makes a new pipe.
  */
 int64_t hio_signal_pipe(void);
+struct rl_thread;
+int hio_spawn_blocked(struct rl_thread *thread, void (*body)(struct rl_thread *));
 /** @brief Lets the calling thread (the one that reads the signal pipe) take the routed signals. */
 void hio_signal_accept(void);
 /** @brief Ends the process with host signal sig at its default action, as the kernel does for a fatal signal, without a host core dump. */
