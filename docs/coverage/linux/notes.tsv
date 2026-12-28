@@ -3,6 +3,22 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-ppc32	partial	345 346	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
+syscalls-riscv32	partial	264 265	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
+syscalls-riscv32	partial	451	Guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
+syscalls-riscv32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
+syscalls-riscv64	partial	264 265	Synthetic process-local handles. Renaming the file can make a handle stale and the mount descriptor does not select a filesystem.
+syscalls-riscv64	partial	451	Guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
+syscalls-riscv64	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
+syscalls-mips-o32	partial	4099 4100 4255 4256	Path and descriptor block size, name length and output bounds. Not all counts or overflow cases tested.
+syscalls-mips-o32	partial	4206	Alternate stack registration, query and disable. Delivery on that stack and autodisarm not tested.
+syscalls-mips-o32	partial	4309 4310	Registration and query for the caller. No cross-process owner death tested.
+syscalls-mips-n32	partial	6134 6135 6217 6218	Path and descriptor block size, name length and output bounds. Not all counts or overflow cases tested.
+syscalls-mips-n32	partial	6129	Alternate stack registration, query and disable. Delivery on that stack and autodisarm not tested.
+syscalls-mips-n32	partial	6272 6273	Registration and query for the caller. No cross-process owner death tested.
+syscalls-mips-n64	partial	5134 5135	Path and descriptor block size, name length and output bounds. Not all counts or overflow cases tested.
+syscalls-mips-n64	partial	5129	Alternate stack registration, query and disable. Delivery on that stack and autodisarm not tested.
+syscalls-mips-n64	partial	5268 5269	Registration and query for the caller. No cross-process owner death tested.
 syscalls-mips-o32	partial	4345 4346	One four-byte vector in each direction within the calling process. Other processes cannot be copied.
 syscalls-mips-n32	partial	6309 6310	One four-byte vector in each direction within the calling process. Other processes cannot be copied.
 syscalls-mips-n64	partial	5304 5305	One four-byte vector in each direction within the calling process. Other processes cannot be copied.
