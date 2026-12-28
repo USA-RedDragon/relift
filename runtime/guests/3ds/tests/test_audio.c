@@ -141,6 +141,74 @@ static const rl_audio_backend mic_backend = {
     .name = "3ds-mic", .input_open = input_open, .input_read = input_read, .input_close = input_close
 };
 
+TEST(csnd_cache_commands_require_linear_ranges)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "csnd:SND"), va, out[16];
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, CTR_PAGE, 3, &va), CTR_OK);
+    for (unsigned id = 9; id <= 11; ++id) {
+        uint32_t args[] = {id << 16 | 0x82, va, CTR_PAGE, 0, CTR_CUR_PROCESS};
+        CHECK_EQ(request(c, h, args, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        args[1] = BUF;
+        CHECK_EQ(request(c, h, args, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_INVALID_POINTER);
+        args[1] = ctr_p.profile->linear_base + ctr_p.profile->linear_size - CTR_PAGE;
+        CHECK_EQ(request(c, h, args, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        ++args[2];
+        CHECK_EQ(request(c, h, args, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_INVALID_POINTER);
+        args[2] = UINT32_MAX;
+        CHECK_EQ(request(c, h, args, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_INVALID_POINTER);
+        args[4] = h;
+        CHECK_EQ(request(c, h, args, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_INVALID_HANDLE);
+    }
+}
+
+TEST(csnd_sessions_own_distinct_init_handles_and_offsets)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t first = service(c, "csnd:SND"), second = service(c, "csnd:SND");
+    CHECK(first && second && first != second);
+    const uint32_t init[] = {0x10140, 0x21d4, 0x2000, 0x2008, 0x2188, 0x2198};
+    const uint32_t small[] = {0x10140, 0x2c0, 0x100, 0x108, 0x228, 0x238};
+    uint32_t a[16], b[16];
+    CHECK_EQ(request(c, first, init, 6, a), RL_OK);
+    CHECK_EQ(a[1], CTR_OK);
+    CHECK_EQ(request(c, second, small, 6, b), RL_OK);
+    CHECK_EQ(b[1], CTR_OK);
+    CHECK_EQ(b[0], 0x10043);
+    CHECK_EQ(b[2], 0x4000000);
+    CHECK(ctr_handle_kind(ctr_self(c), b[3], CTR_K_MUTEX));
+    CHECK(a[3] != b[3]);
+    ctr_memblock *x = ctr_handle_kind(ctr_self(c), a[4], CTR_K_MEMBLOCK);
+    ctr_memblock *y = ctr_handle_kind(ctr_self(c), b[4], CTR_K_MEMBLOCK);
+    CHECK(x && y && x != y);
+    CHECK_EQ(x->size, 3 * CTR_PAGE);
+    CHECK_EQ(y->size, CTR_PAGE);
+    uint32_t mem = CTR_SHARED_BASE;
+    CHECK_EQ(ctr_memblock_map(y, mem, 3), CTR_OK);
+    CHECK_EQ(ctr_read32(mem + 0x108), 0);
+    CHECK_EQ(ctr_handle_close(first), CTR_OK);
+    CHECK_EQ(call(c, second, (uint32_t[]){0x50000}), 0xffffff00);
+    ctr_write32(mem, 0x300ffff);
+    ctr_write32(mem + 0x108, 0xaabbccdd);
+    call(c, second, (uint32_t[]){0x30040, 0});
+    CHECK_EQ(ctr_read32(mem + 0x108), 0xaabbcc00);
+    call(c, second, (uint32_t[]){0x20000});
+    CHECK_EQ(ctr_memblock_unmap(y, mem), CTR_OK);
+    CHECK_EQ(request(c, second, init, 6, b), RL_OK);
+    CHECK_EQ(b[1], CTR_OK);
+    CHECK_EQ(ctr_handle_close(second), CTR_OK);
+}
+
 TEST(csnd_publishes_channel_and_capture_records_at_supplied_offsets)
 {
     if (!T_FIXTURE(boot()))
@@ -752,6 +820,112 @@ static void sound_list(rl_ctx *c, uint32_t h, const uint32_t list[][8], unsigned
     }
     call(c, h, (uint32_t[]){0x30040, 0});
     CHECK_EQ(ctr_read32(CTR_SHARED_BASE + 4), 1);
+}
+
+static void pair_play(unsigned close_first, bool exit_process, bool reinitialize)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h[2], out[16], mem[2] = {CTR_SHARED_BASE, CTR_SHARED_BASE + CTR_PAGE};
+    ctr_memblock *blocks[2];
+    const uint32_t init[] = {0x10140, 0x1000, 0x100, 0x108, 0x288, 0x298};
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va, 0x0201);
+    rl_audio_set_backend(&backend);
+    for (unsigned i = 0; i < 2; ++i) {
+        h[i] = service(c, "csnd:SND");
+        CHECK_EQ(request(c, h[i], init, 6, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        blocks[i] = ctr_handle_kind(ctr_self(c), out[4], CTR_K_MEMBLOCK);
+        CHECK(blocks[i]);
+        CHECK_EQ(ctr_memblock_map(blocks[i], mem[i], 3), CTR_OK);
+        CHECK_EQ(call(c, h[i], (uint32_t[]){0x50000}), 0xffffff00);
+        CHECK_EQ(call(c, h[i], (uint32_t[]){0x70000}), i);
+        ctr_write32(mem[i], 0xeffff);
+        ctr_write32(mem[i] + 8, 0x08004408 + i);
+        ctr_write32(mem[i] + 12, 0x8000u << (16 * i));
+        ctr_write32(mem[i] + 20, 0x20000000 + i);
+        ctr_write32(mem[i] + 24, 0x20000000 + i);
+        ctr_write32(mem[i] + 28, 1);
+        call(c, h[i], (uint32_t[]){0x30040, 0});
+    }
+    CHECK_EQ(request(c, h[0], (uint32_t[]){0x80040, 1}, 2, out), RL_OK);
+    CHECK(out[1]);
+    uint64_t ticks = CTR_TICK_HZ * 160 / 32728 + 1;
+    ctr_csnd_tick(ticks);
+    CHECK_EQ(captured[0], 256);
+    CHECK_EQ(captured[1], 512);
+    if (reinitialize) {
+        call(c, h[0], (uint32_t[]){0x20000});
+        ctr_csnd_tick(ticks);
+        CHECK_EQ(captured[0], 256);
+        CHECK_EQ(captured[1], 512);
+        CHECK_EQ(request(c, h[0], init, 6, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        ctr_memblock *replacement = ctr_handle_kind(ctr_self(c), out[4], CTR_K_MEMBLOCK);
+        CHECK(replacement && replacement != blocks[0]);
+        ctr_write32(mem[0] + 0x108, 0x11223344);
+        mem[0] += 2 * CTR_PAGE;
+        CHECK_EQ(ctr_memblock_map(replacement, mem[0], 3), CTR_OK);
+        ctr_write32(mem[0], 0x300ffff);
+        call(c, h[0], (uint32_t[]){0x30040, 0});
+        CHECK_EQ(ctr_read32(mem[0] + 0x108), 1);
+        CHECK_EQ(ctr_read32(CTR_SHARED_BASE + 0x108), 0x11223344);
+        CHECK_EQ(request(c, h[0], (uint32_t[]){0x70000}, 1, out), RL_OK);
+        CHECK_EQ(out[1], CTR_LIMIT);
+        ctr_csnd_tick(ticks);
+        CHECK_EQ(captured[0], 256);
+        CHECK_EQ(captured[1], 512);
+    }
+    if (exit_process) {
+        ctr_lock();
+        ctr_obj_ref(&blocks[0]->o);
+        ctr_obj_ref(&blocks[1]->o);
+        ctr_process_exit(0);
+        CHECK(ctr_p.exited);
+        ctr_csnd_tick(ticks);
+        CHECK_EQ(writes, 2);
+        for (unsigned i = 0; i < 2; ++i) {
+            CHECK_EQ(blocks[i]->o.refs, 1);
+            ctr_obj_unref(&blocks[i]->o);
+        }
+        ctr_unlock();
+    } else {
+        unsigned survivor = 1 - close_first;
+        CHECK_EQ(ctr_handle_close(h[close_first]), CTR_OK);
+        ctr_csnd_tick(ticks);
+        CHECK_EQ(writes, reinitialize ? 5u : 3u);
+        CHECK_EQ(captured[close_first], 0);
+        CHECK_EQ(captured[survivor], 256 << survivor);
+        CHECK_EQ(call(c, h[survivor], (uint32_t[]){0x70000}), close_first);
+        ctr_write32(mem[survivor], 0x300ffff);
+        call(c, h[survivor], (uint32_t[]){0x30040, 0});
+        CHECK_EQ(ctr_read32(mem[survivor] + 0x108 + 12 * survivor), 1);
+        CHECK_EQ(ctr_handle_close(h[survivor]), CTR_OK);
+        ctr_csnd_tick(ticks);
+        CHECK_EQ(writes, reinitialize ? 5u : 3u);
+    }
+    rl_audio_set_backend(NULL);
+}
+
+TEST(csnd_first_session_closes_while_second_plays) { pair_play(0, false, false); }
+TEST(csnd_second_session_closes_while_first_plays) { pair_play(1, false, false); }
+TEST(csnd_process_exit_releases_both_sessions) { pair_play(0, true, false); }
+
+TEST(csnd_shutdown_preserves_playback_until_disconnect) { pair_play(0, false, true); }
+
+TEST(csnd_shutdown_without_a_block_is_idempotent)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "csnd:SND");
+    call(c, h, (uint32_t[]){0x20000});
+    call(c, h, (uint32_t[]){0x10140, 0x21d4, 0x2000, 0x2008, 0x2188, 0x2198});
+    call(c, h, (uint32_t[]){0x20000});
+    call(c, h, (uint32_t[]){0x20000});
 }
 
 TEST(csnd_ima_first_block_and_loop_use_distinct_states_at_half_rate)

@@ -1,13 +1,15 @@
 /**
  * @file srv_csnd.c
  * @brief Older sound service (3dbrew CSND Shared Memory; libctru csndPlaySound).
- * Assume channels 8..31 for the application. Schedule a first 160-frame block
+ * Clients share channels 8..31 (Azahar CSND_SND::AcquireSoundChannels).
+ * The session that starts a channel owns its teardown. Schedule a first 160-frame block
  * on start, then catch up at each LCD tick. This is not cycle-accurate CSND.
  */
 #include "ctrsvc.h"
 #include "services.h"
 #include "gsp.h"
 #include <relift/audio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHANNEL_MASK 0xFFFFFF00u
@@ -24,16 +26,20 @@ typedef struct channel {
 } channel;
 
 static channel channels[32];
-static ctr_memblock *shared;
-static uint32_t limit, info, capture_info;
-static bool acquired;
-static bool leased[2];
+typedef struct sound_client {
+    ctr_memblock *shared;
+    ctr_mutex *mutex;
+    uint32_t limit, info, capture_info, direct, mask;
+} sound_client;
+
+static sound_client *owners[32], *leased[2];
 static rl_audio_out *out;
 static uint64_t remainder;
 
 static void reset(void)
 {
     memset(channels, 0, sizeof channels);
+    memset(owners, 0, sizeof owners);
     rl_audio_close(out);
     out = NULL;
     remainder = 0;
@@ -42,42 +48,87 @@ static void reset(void)
 void ctr_csnd_close(void)
 {
     reset();
-    if (shared)
-        ctr_obj_unref(&shared->o);
-    shared = NULL;
-    leased[0] = leased[1] = false;
-    acquired = false;
+    leased[0] = leased[1] = NULL;
 }
 
+/** @brief Drop the session buffers, not the playing voices.
+ * Azahar 004fe74d073ca02a7cbc146871a9fbbf158de6ec,
+ * src/core/hle/service/csnd/csnd_snd.cpp:601:
+ * "Channels keep playing and stay acquired, as in real hardware."
+ */
+static void shutdown_client(sound_client *client)
+{
+    if (client->shared) {
+        ctr_obj_unref(&client->shared->o);
+        ctr_obj_unref(&client->mutex->o);
+        client->shared = NULL;
+        client->mutex = NULL;
+    }
+}
+
+static void disconnect(ctr_obj *o)
+{
+    sound_client *client = ((ctr_session *)o)->state;
+    shutdown_client(client);
+    for (unsigned i = 0; i < 2; ++i)
+        if (leased[i] == client)
+            leased[i] = NULL;
+    bool remaining = false;
+    for (unsigned i = 8; i < 32; ++i) {
+        if (owners[i] == client) {
+            channels[i] = (channel){0};
+            owners[i] = NULL;
+        }
+        remaining |= owners[i] != NULL;
+    }
+    if (!remaining)
+        reset();
+    free(client);
+}
+
+/** @brief 3dbrew CSND:Initialize, 0x00010140: size and four offsets;
+ * reply includes "Mutex handle" and "Shared memory block handle" (0x04000000).
+ */
 static int initialize(ctr_call *k)
 {
     uint32_t *p = k->cmd;
-    if (shared || p[0] != 0x10140 || p[1] > 0x20000 || p[2] > 0x10000 || p[2] < 32 || (p[2] & 31) ||
-        p[3] > p[1] || p[4] > p[1] || p[5] > p[1] || p[2] + 8 > p[3] || p[3] + 384 > p[4] ||
-        p[4] + 16 > p[5] || p[5] + 60 > p[1])
+    sound_client *client = k->s->state;
+    if ((client && client->shared) || p[0] != 0x10140 || p[1] > 0x20000 || p[2] > 0x10000 ||
+        p[2] < 32 || (p[2] & 31) || p[3] > p[1] || p[4] > p[1] || p[5] > p[1] ||
+        p[2] + 8 > p[3] || p[3] + 24 * 12 > p[4] || p[4] + 16 > p[5] || p[5] + 60 > p[1])
         return ctr_reply(k, CTR_INVALID_SIZE, 1);
+    if (!client) {
+        client = calloc(1, sizeof *client);
+        if (!client)
+            return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+        k->s->state = client;
+        k->s->o.drop = disconnect;
+    }
     ctr_mutex *mutex = ctr_obj_new(CTR_K_MUTEX, sizeof *mutex);
     if (!mutex)
         return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
-    shared = ctr_memblock_kernel((p[1] + CTR_PAGE - 1) & ~(CTR_PAGE - 1), 3, 3);
+    ctr_memblock *shared = ctr_memblock_kernel((p[1] + CTR_PAGE - 1) & ~(CTR_PAGE - 1), 3, 3);
     if (!shared) {
         ctr_obj_unref(&mutex->o);
         return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
     }
     uint32_t lock = 0, memory = 0;
     uint32_t result = ctr_handle_add(&mutex->o, &lock);
-    ctr_obj_unref(&mutex->o);
     if (result == CTR_OK)
         result = ctr_handle_add(&shared->o, &memory);
     if (result != CTR_OK) {
         if (lock)
             ctr_handle_close(lock);
-        ctr_csnd_close();
+        ctr_obj_unref(&mutex->o);
+        ctr_obj_unref(&shared->o);
         return ctr_reply(k, result, 1);
     }
-    limit = p[2];
-    info = p[3];
-    capture_info = p[4];
+    client->shared = shared;
+    client->mutex = mutex;
+    client->limit = p[2];
+    client->info = p[3];
+    client->capture_info = p[4];
+    client->direct = p[5];
     p[0] = ctr_ipc_header(1, 1, 3);
     p[1] = CTR_OK;
     p[2] = 0x4000000;
@@ -88,20 +139,25 @@ static int initialize(ctr_call *k)
 
 static int control(ctr_call *k)
 {
-    if (!shared)
+    sound_client *client = k->s->state;
+    if (k->cmd[0] != (uint32_t)k->r.id << 16)
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    if (k->r.id == 2) {
+        if (client)
+            shutdown_client(client);
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    if (!client || !client->shared)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
     if (k->r.id == 5) {
-        acquired = true;
-        k->cmd[2] = CHANNEL_MASK;
+        client->mask = CHANNEL_MASK;
+        k->cmd[2] = client->mask;
         return ctr_reply(k, CTR_OK, 2);
     }
-    if (k->r.id == 2)
-        ctr_csnd_close();
-    else {
+    if (k->r.id == 6)
+        client->mask = 0;
+    else
         reset();
-        if (k->r.id == 6)
-            acquired = false;
-    }
     return ctr_reply(k, CTR_OK, 1);
 }
 
@@ -109,30 +165,32 @@ static int control(ctr_call *k)
  * are distinct from playback channel allocation and capture list commands. */
 static int capture_unit(ctr_call *k)
 {
-    if (!shared)
+    sound_client *client = k->s->state;
+    if (!client || !client->shared)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
     if (k->cmd[0] == 0x70000) {
         for (unsigned i = 0; i < 2; ++i) {
             if (leased[i])
                 continue;
-            leased[i] = true;
+            leased[i] = client;
             k->cmd[2] = i;
             return ctr_reply(k, CTR_OK, 2);
         }
         return ctr_reply(k, CTR_LIMIT, 1);
     }
-    if (k->cmd[0] != 0x80040 || k->cmd[1] >= 2 || !leased[k->cmd[1]])
+    if (k->cmd[0] != 0x80040 || k->cmd[1] >= 2 || leased[k->cmd[1]] != client)
         return ctr_reply(k, CTR_WRONG_ARG, 1);
-    leased[k->cmd[1]] = false;
+    leased[k->cmd[1]] = NULL;
     return ctr_reply(k, CTR_OK, 1);
 }
 
 static int cache(ctr_call *k)
 {
-    if (k->r.handle_count != 1 || k->r.handles[0] != &ctr_p.o)
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, 2, 2) || k->cmd[3] ||
+        k->r.handle_count != 1 || k->r.handles[0] != &ctr_p.o)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
-    if (k->r.normal != 2 || !ctr_mem_ok(k->cmd[1], k->cmd[2], false))
-        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    if (!ctr_linear_range(k->cmd[1], k->cmd[2]))
+        return ctr_reply(k, CTR_INVALID_POINTER, 1);
     return ctr_reply(k, CTR_OK, 1);
 }
 
@@ -283,7 +341,7 @@ static const char *render(void)
 
 void ctr_csnd_tick(uint64_t ticks)
 {
-    if (!running())
+    if (ctr_p.exiting || !running())
         return;
     remainder += ticks * 32728;
     while (running() && remainder >= 160 * CTR_TICK_HZ) {
@@ -296,37 +354,39 @@ void ctr_csnd_tick(uint64_t ticks)
     }
 }
 
-static void status(uint32_t mem)
+static void status(const sound_client *client, uint32_t mem)
 {
     for (unsigned i = 8; i < 32; i++) {
         const channel *c = &channels[i];
-        uint32_t addr = mem + info + (i - 8) * 12;
+        uint32_t addr = mem + client->info + (i - 8) * 12;
         uint8_t playing = c->playing;
         uint8_t state[] = {(uint8_t)c->predictor, (uint8_t)(c->predictor >> 8), c->step};
         ctr_write(addr, &playing, 1);
         ctr_write(addr + 4, state, sizeof state);
     }
     for (unsigned i = 0; i < 2; ++i) {
-        if (!leased[i])
+        if (leased[i] != client)
             continue;
-        uint32_t addr = mem + capture_info + 8 * i;
+        uint32_t addr = mem + client->capture_info + 8 * i;
         uint8_t idle = 0;
         ctr_write(addr, &idle, 1);
         ctr_write32(addr + 4, 0);
     }
 }
 
-static const char *command(uint32_t mem, uint32_t a, unsigned id)
+static const char *command(sound_client *client, uint32_t mem, uint32_t a, unsigned id)
 {
     if (id == 0x300) {
-        status(mem);
+        status(client, mem);
         return NULL;
     }
     uint32_t flags = ctr_read32(a + 8), param = ctr_read32(a + 12);
     unsigned index = flags & 31;
-    if (index < 8)
+    if (!(client->mask & (1u << index)))
         return "unallocated sound channel";
     channel *c = &channels[index];
+    if (!owners[index] || id == 14 || id == 15 || (id <= 1 && param && !c->playing))
+        owners[index] = client;
     switch (id) {
     case 0:
         if (!param)
@@ -381,7 +441,7 @@ static const char *command(uint32_t mem, uint32_t a, unsigned id)
             c->loop_predictor = old.loop_predictor;
             c->reload = old.reload;
         }
-        status(mem);
+        status(client, mem);
         break;
     }
     default: return "unimplemented sound command";
@@ -391,17 +451,19 @@ static const char *command(uint32_t mem, uint32_t a, unsigned id)
 
 static int execute(ctr_call *k)
 {
-    if (!shared || !shared->mapped || !acquired || k->r.normal != 1)
+    sound_client *client = k->s->state;
+    ctr_memblock *shared = client ? client->shared : NULL;
+    if (!shared || !shared->mapped || !client->mask || k->r.normal != 1)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
     uint32_t mem = shared->mapped, first = k->cmd[1], off = first;
     if (!ctr_mem_ok(mem, shared->size, true))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     bool active = running();
     for (unsigned i = 0;; i++) {
-        if (off >= limit || off % 32 || i >= limit / 32)
+        if (off >= client->limit || off % 32 || i >= client->limit / 32)
             return ctr_unsupported(k, "bad sound command link 0x%x", off);
         uint32_t header = ctr_read32(mem + off);
-        const char *error = command(mem, mem + off, header >> 16);
+        const char *error = command(client, mem, mem + off, header >> 16);
         if (error)
             return ctr_unsupported(k, "command 0x%x: %s", header >> 16, error);
         off = header & 65535;
