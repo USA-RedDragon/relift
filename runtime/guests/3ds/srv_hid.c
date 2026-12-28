@@ -394,4 +394,6 @@ static int hid_dispatch(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 
 static const char *hid_name(uint32_t id) { return ctr_cmd_name(hid_cmds, sizeof hid_cmds / sizeof hid_cmds[0], id); }
 
+/// coverage: 3ds/ipc hid:SPVR:*
+const ctr_service ctr_srv_hid_spvr = { "hid:SPVR", hid_dispatch, hid_name };
 const ctr_service ctr_srv_hid_user = { "hid:USER", hid_dispatch, hid_name };

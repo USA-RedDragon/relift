@@ -36,6 +36,7 @@ extern const ctr_service ctr_srv_uds;
 extern const ctr_service ctr_srv_soc_u;
 extern const ctr_service ctr_srv_http_c;
 extern const ctr_service ctr_srv_hid_user;
+extern const ctr_service ctr_srv_hid_spvr;
 extern const ctr_service ctr_srv_fs_user;
 extern const ctr_service ctr_srv_cam_u;
 
