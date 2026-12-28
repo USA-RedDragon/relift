@@ -982,10 +982,11 @@ bool rl_n64_dd_boot(rl_n64 *m, const rl_n64_dd_boot_copy *copies, uint32_t count
         if (c->offset > RL_N64_DD_DISK_SIZE || c->len > RL_N64_DD_DISK_SIZE - c->offset)
             return false;
         uint32_t dram = c->dram & 0x1FFFFFFFu;
+        if (dram > m->rdram_size || c->len > m->rdram_size - dram)
+            return false;
         rl_n64_rdram_put(m, dram, d->disk + c->offset, c->len);
         rl_n64_code_written(m, dram, c->len);
     }
-    uint8_t size[4] = {0x00, 0x80, 0x00, 0x00};
-    rl_n64_rdram_put(m, 0x318u, size, 4);
+    rl_n64_wr32(m, 0x318u, m->rdram_size);
     return true;
 }

@@ -138,8 +138,6 @@ TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
     rl_n64_write(t.m, base + 12, 4, 0x82000000u);
     CHECK_EQ(rl_n64_read(t.m, base + 12, 4), 0x42c0c0c0u);
     CHECK_EQ(rl_n64_read(t.m, 0x04700008u, 4), 0x1e);
-    rl_n64_write(t.m, 0x0470001cu, 4, 0x1234);
-    CHECK_EQ(rl_n64_read(t.m, 0x0470001cu, 4), 0xff);
     rl_n64_write(t.m, base + 4, 4, 8u << 26);
     CHECK_EQ(rl_n64_read(t.m, base, 4), 0);
     CHECK_EQ(rl_n64_read(t.m, base + 0x2004, 4), 8u << 26);
@@ -147,6 +145,39 @@ TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
     CHECK_EQ(rl_n64_read(t.m, base + 0x2000, 4), 0);
     rl_n64_write(t.m, 0x0470000cu, 4, 0x14);
     CHECK_EQ(rl_n64_read(t.m, base + 0x2000, 4), 0xb4190010u);
+    mach_free(&t);
+}
+
+TEST(n64_ri_overrange_is_sticky_and_peek_has_no_side_effect)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t error = 0x04700018u, load = 0x04700008u;
+    uint64_t peek = UINT64_MAX;
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 0);
+    bool mapped = rl_n64_peek(t.m, 0x00800000u, 4, &peek);
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 0);
+    CHECK_EQ(rl_n64_read(t.m, 0x00800000u, 4), 0);
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 4);
+    CHECK(mapped);
+    CHECK_EQ(peek, 0);
+    CHECK_EQ(rl_n64_read(t.m, load, 4) & 1u, 0);
+    rl_n64_write(t.m, error, 4, 0);
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 0);
+    rl_n64_write(t.m, 0x03EFFFFCu, 4, 0x12345678u);
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 4);
+    rl_n64_write(t.m, error, 4, UINT32_MAX);
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 0);
+    (void)rl_n64_read(t.m, 0x03F00000u, 4);
+    CHECK_EQ(rl_n64_read(t.m, error, 4), 0);
+    mach_free(&t);
+}
+
+TEST(n64_ri_bank_status_write_sets_dirty_and_clears_valid)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t bank = 0x0470001Cu;
+    rl_n64_write(t.m, bank, 4, 0x1234);
+    CHECK_EQ(rl_n64_read(t.m, bank, 4), 0xFF00u);
     mach_free(&t);
 }
 

@@ -143,6 +143,7 @@ struct rl_n64 {
     const uint8_t *rom;
     size_t rom_len;
     uint8_t *rdram;
+    uint32_t rdram_size;
     /**
      * @brief The CPU's data cache as the rest of the machine sees it (see
      * rl_n64_set_dcache): the tag words (NULL: no cache), and for each line
@@ -412,22 +413,50 @@ static inline uint8_t *rl_n64_wr_line(rl_n64 *m, uint32_t a)
 }
 
 /** @brief The guest byte of RDRAM at address a (wrapping). */
-static inline uint8_t rl_n64_rd8(const rl_n64 *m, uint32_t a) { return rl_n64_rd_line(m, a)[(a ^ 3u) & 15u]; }
+static inline uint8_t rl_n64_rd8(const rl_n64 *m, uint32_t a)
+{
+    return (a & (RL_N64_RDRAM_SIZE - 1u)) < m->rdram_size ? rl_n64_rd_line(m, a)[(a ^ 3u) & 15u] : 0;
+}
 /** @brief Writes the guest byte v of RDRAM at address a (wrapping). */
-static inline void rl_n64_wr8(rl_n64 *m, uint32_t a, uint8_t v) { rl_n64_wr_line(m, a)[(a ^ 3u) & 15u] = v; }
+static inline void rl_n64_wr8(rl_n64 *m, uint32_t a, uint8_t v)
+{
+    if ((a & (RL_N64_RDRAM_SIZE - 1u)) < m->rdram_size)
+        rl_n64_wr_line(m, a)[(a ^ 3u) & 15u] = v;
+}
 /** @brief The 32-bit word of RDRAM at a (a multiple of 4). */
 static inline uint32_t rl_n64_rd32(const rl_n64 *m, uint32_t a)
 {
+    if ((a & (RL_N64_RDRAM_SIZE - 1u)) >= m->rdram_size)
+        return 0;
     uint32_t w;
     memcpy(&w, rl_n64_rd_line(m, a) + (a & 12u), 4);
     return w;
 }
 /** @brief Writes the 32-bit word v of RDRAM at a (a multiple of 4). */
-static inline void rl_n64_wr32(rl_n64 *m, uint32_t a, uint32_t v) { memcpy(rl_n64_wr_line(m, a) + (a & 12u), &v, 4); }
+static inline void rl_n64_wr32(rl_n64 *m, uint32_t a, uint32_t v)
+{
+    if ((a & (RL_N64_RDRAM_SIZE - 1u)) < m->rdram_size)
+        memcpy(rl_n64_wr_line(m, a) + (a & 12u), &v, 4);
+}
 /** @brief The guest byte of RDRAM at a as the CPU sees it (wrapping). */
-static inline uint8_t rl_n64_cpu_rd8(const rl_n64 *m, uint32_t a) { return m->rdram[(a ^ 3u) & (RL_N64_RDRAM_SIZE - 1u)]; }
+static inline uint8_t rl_n64_cpu_rd8(const rl_n64 *m, uint32_t a)
+{
+    a &= RL_N64_RDRAM_SIZE - 1u;
+    return a < m->rdram_size ? m->rdram[a ^ 3u] : 0;
+}
 /** @brief Writes the guest byte v of RDRAM at a as the CPU does (wrapping). */
-static inline void rl_n64_cpu_wr8(rl_n64 *m, uint32_t a, uint8_t v) { m->rdram[(a ^ 3u) & (RL_N64_RDRAM_SIZE - 1u)] = v; }
+static inline void rl_n64_cpu_wr8(rl_n64 *m, uint32_t a, uint8_t v)
+{
+    a &= RL_N64_RDRAM_SIZE - 1u;
+    if (a < m->rdram_size)
+        m->rdram[a ^ 3u] = v;
+}
+
+/** @brief A machine with a selected installed RDRAM size; accepts 4 or 8 MiB. */
+rl_n64 *rl_n64_create_with_rdram(const uint8_t *rom, size_t rom_len, uint32_t size);
+
+/** @brief Installed RDRAM without an Expansion Pak. */
+#define RL_N64_RDRAM_BASE_SIZE 0x400000u
 
 /** @brief Sets bits of MI_INTR. */
 void rl_n64_mi_raise(rl_n64 *m, uint32_t bits);

@@ -98,7 +98,7 @@ static unsigned held_lines(rl_n64 *m, bool swap)
         if (!(t & RL_N64_DCACHE_VALID) || !((t & RL_N64_DCACHE_DIRTY) || m->dc.stale[i]))
             continue;
         uint32_t a = (t & RL_N64_DCACHE_TAG) | (i << 4 & 0xFF0u);
-        if (a < lo || a >= hi || a >= RL_N64_RDRAM_SIZE)
+        if (a < lo || a >= hi || a >= m->rdram_size)
             continue;
         n++;
         if (swap) {

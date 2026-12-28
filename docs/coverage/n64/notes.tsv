@@ -34,7 +34,7 @@ modes	partial	pif.pad.train	Native port 1 reports train buttons and settled leve
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
 modes	partial	save.flashram-id	Returns selectable Macronix and Matsushita ID words and burst patterns; model-specific address and timing effects are not verified
-registers	partial	0x00000000	Always 8 MiB (the Expansion Pak size); no 4 MiB console size, no RI-driven sizing, no bank error flags, no RDRAM address swizzle
+registers	partial	0x00000000	User builds still use 8 MiB. The internal 4 MiB machine reports installed capacity and rejects absent CPU-bus addresses in the runner test; direct lifted access, RI-driven remapping, address swizzle, and sparse register-like leakage remain open
 registers	partial	0x03F00004	Device IDs select the chip register file; plain lifted RAM accesses still use a fixed mapping
 registers	partial	0x03F00008	Write delay gates register writes and the boot repeat; no effect on data transfer timing
 registers	partial	0x03F0000C	Enable gates register reads and enumeration; analog current calibration is not modeled
@@ -50,8 +50,8 @@ registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
 registers	partial	0x04700008	Current load and mixed-bit readback; no analog calibration
 registers	partial	0x0470000C	Gates register access, not direct CPU RAM accesses
 registers	partial	0x04700010	Stored; boot value set; no refresh timing
-registers	partial	0x04700018	Write clears the latch; no error or over-range flags are set
-registers	partial	0x0470001C	Write resets the bank latch; active bank status is not computed
+registers	partial	0x04700018	The CPU bus latches Over in addresses from 8 MiB through 0x03EFFFFF; the internal 4 MiB machine also latches Ack on its absent expansion bank. Any write clears the latch. DMA faults and bank-desynchronization NAck remain unmodeled
+registers	partial	0x0470001C	Any write sets all dirty bits and clears all valid bits (0xFF00); active rows and bank desynchronization are not tracked
 registers	partial	0x04800008 0x04800014	Shared latch transfers use the last direct PIF address; exact busy and interrupt behavior needs hardware measurement
 registers	partial	0x1FC00000	Reads give 0; the console's PIF boot is not run, the runtime sets what it leaves
 registers	partial	0x1FC00800	PIF RAM aliases are readable and writable across the 1 MiB SI window; ROM aliases share the zero-filled boot replacement

@@ -242,6 +242,34 @@ static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem)
 
 static int boot(const rl_fn_entry *fns, uint32_t n) { return boot_with(fns, n, false); }
 
+static uint32_t cpu_rdram_word(rl_n64_run *r, uint64_t address)
+{
+    return (uint32_t)rl_mips_swap(rl_n64_cpu_read(r->c, rl_n64_rdram(r->m), address, 4), 4);
+}
+
+TEST(n64_internal_four_mib_boot_leaves_expansion_unmapped)
+{
+    static const uint8_t cartridge[0x2000];
+    CHECK_EQ(rl_core_init(&test_guest, rl_mips_cpu()), 0);
+    rl_n64 *m = rl_n64_create_with_rdram(cartridge, sizeof cartridge, 0x400000u);
+    CHECK(m);
+    rl_n64_run small;
+    CHECK_EQ(rl_n64_run_init(&small, m, 6102, 0x80001000u), 0);
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x318)), 0x400000u);
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x03F00800)), 0xB4190010u);
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x03F01000)), 0);
+    uint8_t *mem = rl_n64_rdram(m);
+    rl_n64_cpu_write(small.c, mem, K1(0x100000), 4, rl_mips_swap(0x12345678u, 4));
+    rl_n64_cpu_write(small.c, mem, K1(0x500000), 4, rl_mips_swap(0xABCDEF01u, 4));
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x500000)), 0);
+    CHECK_EQ(cpu_rdram_word(&small, K0(0x500000)), 0);
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x100000)), 0x12345678u);
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x04700018)), 1);
+    CHECK_EQ(cpu_rdram_word(&small, K1(0x04700008)) & 1u, 1);
+    rl_n64_run_free(&small);
+    rl_n64_destroy(m);
+}
+
 static uint64_t reset_pressed_at, reset_release_at, reset_boot_at;
 static unsigned reset_entries, reset_irqs;
 

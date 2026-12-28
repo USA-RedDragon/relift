@@ -194,7 +194,7 @@ static bool matches(rl_n64 *m, uint32_t i)
     uint32_t p = phys(r->link);
     if (in_sp(r->link))
         return fnv(m->spmem + (p & 0x1FFFu), r->len) == r->hash;
-    if (p + r->len > RL_N64_RDRAM_SIZE)
+    if (p >= m->rdram_size || r->len > m->rdram_size - p)
         return false;
     uint64_t h = 0xCBF29CE484222325ull;
     for (uint32_t k = 0; k < r->len; k++)

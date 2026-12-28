@@ -57,11 +57,21 @@ void rl_n64_mi_lower(rl_n64 *m, uint32_t bits)
 
 uint32_t rl_n64_irq_pending(const rl_n64 *m) { return m->mi.intr & m->mi.mask; }
 
+enum { RDRAM_CHIP_SIZE = 0x200000u, RDRAM_REGS_BASE = 0x03f00000u, RI_ACK = 1u, RI_OVER = 4u };
+
 rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
 {
+    return rl_n64_create_with_rdram(rom, rom_len, RL_N64_RDRAM_SIZE);
+}
+
+rl_n64 *rl_n64_create_with_rdram(const uint8_t *rom, size_t rom_len, uint32_t size)
+{
+    if (size != RL_N64_RDRAM_BASE_SIZE && size != RL_N64_RDRAM_SIZE)
+        return NULL;
     rl_n64 *m = calloc(1, sizeof *m);
     if (!m)
         return NULL;
+    m->rdram_size = size;
     m->rdram_block = calloc(1, RL_N64_RDRAM_SIZE + RL_N64_RDRAM_ALIGN);
     if (m->rdram_block)
         m->rdram = (uint8_t *)(((uintptr_t)m->rdram_block + RL_N64_RDRAM_ALIGN - 1u) & ~(uintptr_t)(RL_N64_RDRAM_ALIGN - 1u));
@@ -72,7 +82,7 @@ rl_n64 *rl_n64_create(const uint8_t *rom, size_t rom_len)
         free(m);
         return NULL;
     }
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < m->rdram_size / RDRAM_CHIP_SIZE; ++i) {
         m->rdram_regs[i][0] = 0xb4190010u;
         m->rdram_regs[i][2] = 0x20u;
         m->rdram_regs[i][9] = 0x500u;
@@ -137,7 +147,7 @@ uint8_t *rl_n64_rdram(rl_n64 *m) { return m->rdram; }
 static uint8_t *dline_ram(rl_n64 *m, uint32_t index, uint32_t t)
 {
     uint32_t a = (t & RL_N64_DCACHE_TAG) | (index << 4 & 0xFF0u);
-    return a < RL_N64_RDRAM_SIZE ? m->rdram + a : NULL;
+    return a < m->rdram_size ? m->rdram + a : NULL;
 }
 
 void rl_n64_set_dcache(rl_n64 *m, const uint32_t *tags)
@@ -252,7 +262,7 @@ static void mi_write(rl_n64 *m, unsigned i, uint32_t v)
 static uint32_t *rdram_select(rl_n64 *m, uint32_t a)
 {
     bool disabled = false;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < m->rdram_size / RDRAM_CHIP_SIZE; ++i) {
         uint32_t *r = m->rdram_regs[i];
         if (!(r[3] & 0x02000000u)) {
             if (disabled)
@@ -294,7 +304,7 @@ static void rdram_write(rl_n64 *m, uint32_t a, uint32_t v)
         return;
     uint32_t *selected = rdram_select(m, a);
     unsigned k = (a >> 2) & 15u;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < m->rdram_size / RDRAM_CHIP_SIZE; ++i) {
         uint32_t *r = m->rdram_regs[i];
         if (!(a & 0x80000u) && r != selected)
             continue;
@@ -442,7 +452,7 @@ static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
         r &= 7u;
         if (r == 2)
             m->ri.loaded = true;
-        m->ri.regs[r] = r == 6 ? 0 : r == 7 ? 0xffu : v;
+        m->ri.regs[r] = r == 6 ? 0 : r == 7 ? 0xff00u : v;
         return;
     case 0x048:
         rl_n64_si_write(m, a, v);
@@ -502,10 +512,10 @@ static bool peek_word(rl_n64 *m, uint32_t a, uint32_t *out)
 bool rl_n64_peek(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t *out)
 {
     paddr &= 0x1FFFFFFFu;
-    if (paddr < RL_N64_RDRAM_SIZE) {
+    if (paddr < RDRAM_REGS_BASE) {
         uint64_t v = 0;
         for (uint32_t i = 0; i < size; i++)
-            v = v << 8 | rl_n64_cpu_rd8(m, paddr + i);
+            v = v << 8 | (paddr + i < m->rdram_size ? rl_n64_cpu_rd8(m, paddr + i) : 0u);
         *out = v;
         return true;
     }
@@ -536,13 +546,23 @@ bool rl_n64_peek(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t *out)
     return true;
 }
 
+static void probe_rdram(rl_n64 *m, uint32_t paddr, uint32_t size)
+{
+    uint32_t last = paddr + size - 1u;
+    if (paddr < RL_N64_RDRAM_SIZE && last >= m->rdram_size && m->rdram_size < RL_N64_RDRAM_SIZE)
+        m->ri.regs[6] |= RI_ACK;
+    if (last >= RL_N64_RDRAM_SIZE)
+        m->ri.regs[6] |= RI_OVER;
+}
+
 uint64_t rl_n64_read(rl_n64 *m, uint32_t paddr, uint32_t size)
 {
     paddr &= 0x1FFFFFFFu;
-    if (paddr < RL_N64_RDRAM_SIZE) {
+    if (paddr < RDRAM_REGS_BASE) {
+        probe_rdram(m, paddr, size);
         uint64_t v = 0;
         for (uint32_t i = 0; i < size; i++)
-            v = v << 8 | rl_n64_cpu_rd8(m, paddr + i);
+            v = v << 8 | (paddr + i < m->rdram_size ? rl_n64_cpu_rd8(m, paddr + i) : 0u);
         return v;
     }
     rl_n64_sp_catch_up(m, rl_n64_now(m));
@@ -558,8 +578,9 @@ uint64_t rl_n64_read(rl_n64 *m, uint32_t paddr, uint32_t size)
 void rl_n64_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t value)
 {
     paddr &= 0x1FFFFFFFu;
-    if (paddr < RL_N64_RDRAM_SIZE) {
-        for (uint32_t i = 0; i < size; i++)
+    if (paddr < RDRAM_REGS_BASE) {
+        probe_rdram(m, paddr, size);
+        for (uint32_t i = 0; i < size && paddr + i < m->rdram_size; i++)
             rl_n64_cpu_wr8(m, paddr + i, (uint8_t)(value >> (8u * (size - 1u - i))));
         return;
     }
@@ -616,7 +637,7 @@ bool rl_n64_pif_boot(rl_n64 *m)
 void rl_n64_boot(rl_n64 *m, const rl_n64_boot_info *b)
 {
     pif_state(m);
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < m->rdram_size / RDRAM_CHIP_SIZE; ++i) {
         m->rdram_regs[i][1] = i << 27;
         m->rdram_regs[i][2] = 8;
         m->rdram_regs[i][3] = 0x02000000u;
@@ -627,8 +648,8 @@ void rl_n64_boot(rl_n64 *m, const rl_n64_boot_info *b)
         len = 0;
     else if (m->rom_len - 0x1000u < len)
         len = (uint32_t)(m->rom_len - 0x1000u);
-    if (dram + len > RL_N64_RDRAM_SIZE)
-        len = dram < RL_N64_RDRAM_SIZE ? RL_N64_RDRAM_SIZE - dram : 0;
+    if (dram + len > m->rdram_size)
+        len = dram < m->rdram_size ? m->rdram_size - dram : 0;
     rl_n64_rdram_put(m, dram, m->rom + 0x1000u, len);
     rl_n64_code_loaded(m, 0, 0x1000u, dram, len);
     m->pi.dram = (dram + len) & 0xFFFFFEu;
@@ -639,5 +660,5 @@ void rl_n64_boot(rl_n64 *m, const rl_n64_boot_info *b)
     rl_n64_wr32(m, 0x308u, 0xB0000000u);
     rl_n64_wr32(m, 0x30Cu, 0);
     rl_n64_wr32(m, 0x314u, 0);
-    rl_n64_wr32(m, (b->cic == 6105 ? 0x3F0u : 0x318u), RL_N64_RDRAM_SIZE);
+    rl_n64_wr32(m, (b->cic == 6105 ? 0x3F0u : 0x318u), m->rdram_size);
 }
