@@ -54,6 +54,7 @@ enum kind {
     K_LABEL,
     K_BANNER,
     K_HERO,
+    K_GAME_PREVIEW,
     K_PICTURE
 };
 
@@ -77,6 +78,9 @@ typedef struct rl_menu_row {
     int col;
     /** @brief K_PICTURE: the enum rl_pad_model of the picture. */
     int art;
+    uint32_t preview_w, preview_h;
+    float preview_max_h;
+    bool preview_card;
     /** @brief Stays where it is when the page scrolls (the controls page's tabs and picture). */
     bool pin;
     /** @brief Layout in content units (before scrolling). */
@@ -121,6 +125,11 @@ typedef struct rl_menu_pitem {
 
 enum { PI_RESUME, PI_SETTINGS, PI_CONSOLE, PI_FULL, PI_LEAVE, PI_DISKS, PI_BACK, PI_DISK = 100 };
 
+typedef struct rl_menu_preview_image {
+    uint8_t *rgb;
+    uint32_t w, h;
+} rl_menu_preview_image;
+
 /** @brief The menu's state. */
 struct rl_menu_model {
     pthread_mutex_t lock;
@@ -136,6 +145,8 @@ struct rl_menu_model {
     char name[256], line[256];
     uint8_t *icon;
     uint32_t iw, ih;
+    const rl_menu_picture_preview *preview;
+    rl_menu_preview_image picture[2];
     uint32_t w, h;
     float scale;
     int state;

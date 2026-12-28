@@ -14,6 +14,7 @@
 #include <relift/upscale.h>
 #include <relift/padart.h>
 #include <relift/ports.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 
 #include "menu_int.h"
@@ -2970,6 +2971,216 @@ TEST(menu_graphics_cards_render_and_open_ordered_choices_at_both_sizes)
     }
     rl_wu_reset_fonts();
     cleanup();
+}
+
+TEST(menu_gb_border_keeps_all_graphics_rows_and_a_focused_screen_fit)
+{
+    static const rl_setting_def fixtures[] = {
+        { .key = "video.sgb_border", .type = RL_SETTING_BOOL, .label = "Super Game Boy border",
+          .page = "Picture", .def_int = 1, .apply = RL_APPLY_LIVE, .scope = RL_SCOPE_DEVICE },
+        { .key = "video.gb_color_correction", .type = RL_SETTING_BOOL, .label = "Color correction",
+          .page = "Picture", .def_int = 1, .apply = RL_APPLY_LIVE },
+    };
+    static const rl_menu_picture_preview preview = {
+        .choice = "video.sgb_border", .secondary = "video.gb_color_correction",
+        .absent_help = "No border", .normal_caption = "Normal", .expanded_caption = "Expanded",
+    };
+    const uint32_t sizes[][2] = {{1200, 850}, {390, 844}};
+    for (size_t s = 0; s < sizeof sizes / sizeof *sizes; s++) {
+        fresh(false, "gb_border_graphics");
+        rl_report_info("guest", "gb");
+        CHECK_EQ(rl_settings_declare(fixtures, 2), 2);
+        rl_menu_view(sizes[s][0], sizes[s][1], 0);
+        rl_menu_open(RL_MENU_SETTINGS, false);
+        CHECK(rl_menu_show_page("Graphics"));
+        look();
+        char baseline[64][128], values[64][128] = {{0}};
+        int focus[64];
+        const uint32_t count = g_n;
+        CHECK(count > 3 && count < 64);
+        memcpy(baseline, g_rows, sizeof baseline);
+        for (uint32_t i = 0; i < count; i++) {
+            (void)rl_menu_test_row_value(baseline[i], values[i], sizeof values[i]);
+            focus[i] = rl_menu_test_focus();
+            rl_menu_nav(RL_MENU_DOWN);
+        }
+        CHECK(rl_menu_show_page("Picture"));
+        look();
+        char picture[64][128], picture_focus[64][128];
+        uint32_t picture_count = 0, picture_focus_count = 0;
+        for (uint32_t i = 0; i < g_n; i++)
+            if (strcmp(g_rows[i], "Super Game Boy border"))
+                snprintf(picture[picture_count++], sizeof picture[0], "%s", g_rows[i]);
+        int prev = -1;
+        for (uint32_t i = 0; i < g_n; i++) {
+            int row = rl_menu_test_focus();
+            if (row == prev)
+                break;
+            if (row >= 0 && (uint32_t)row < g_n && strcmp(g_rows[row], "Super Game Boy border"))
+                snprintf(picture_focus[picture_focus_count++], sizeof picture_focus[0], "%s", g_rows[row]);
+            prev = row;
+            rl_menu_nav(RL_MENU_DOWN);
+        }
+        rl_menu_set_picture_preview(&preview);
+        CHECK(rl_menu_show_page("Graphics"));
+        look();
+        CHECK_EQ(g_n, count);
+        for (uint32_t i = 0; i < count; i++) {
+            char value[128] = "";
+            CHECK(!strcmp(g_rows[i], baseline[i]));
+            (void)rl_menu_test_row_value(baseline[i], value, sizeof value);
+            CHECK(!strcmp(value, values[i]));
+            CHECK_EQ(rl_menu_test_focus(), focus[i]);
+            rl_menu_nav(RL_MENU_DOWN);
+        }
+        CHECK(rl_menu_show_page("Picture"));
+        for (uint32_t i = 0; i < picture_count; i++)
+            CHECK(find(picture[i]) >= 0);
+        prev = -1;
+        bool visited[64] = {0};
+        for (uint32_t i = 0; i < g_n; i++) {
+            int row = rl_menu_test_focus();
+            if (row == prev)
+                break;
+            for (uint32_t j = 0; row >= 0 && (uint32_t)row < g_n && j < picture_focus_count; j++)
+                if (!strcmp(g_rows[row], picture_focus[j]))
+                    visited[j] = true;
+            prev = row;
+            rl_menu_nav(RL_MENU_DOWN);
+        }
+        for (uint32_t i = 0; i < picture_focus_count; i++)
+            CHECK(visited[i]);
+        CHECK(rl_menu_show_page("Picture"));
+        CHECK_EQ(find("Screen fit..."), 2);
+        rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(find("Screen fit"), 0);
+        CHECK_EQ(find("Picture"), 1);
+        CHECK_EQ(g_n, 3);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(find("Integer scaling"), 1);
+        rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(rl_setting_enum("picture.filter"), RL_POST_FILTER_INTEGER);
+        CHECK_EQ(find("Screen fit"), 0);
+        rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(find("Super Game Boy border"), 0);
+        rl_menu_set_picture_preview(NULL);
+        cleanup();
+    }
+}
+
+TEST(menu_gb_picture_keeps_the_full_integer_preview_at_browser_scale)
+{
+    static const rl_setting_def fixture = {
+        .key = "video.sgb_border", .type = RL_SETTING_BOOL, .label = "Super Game Boy border",
+        .page = "Picture", .def_int = 1, .apply = RL_APPLY_LIVE, .scope = RL_SCOPE_DEVICE,
+    };
+    static const rl_menu_picture_preview preview = {
+        .choice = "video.sgb_border", .secondary = "video.gb_color_correction",
+        .absent_help = "This game has not uploaded a border.", .normal_caption = "Game Boy picture only.",
+        .expanded_caption = "Game Boy picture inside the border. Border artwork may cover parts of the picture.",
+    };
+    static uint8_t rgb[256 * 224 * 3];
+    const uint32_t sizes[][2] = {{1200, 850}, {390, 844}};
+    for (size_t s = 0; s < sizeof sizes / sizeof *sizes; s++) {
+        for (size_t i = 0; i < sizeof rgb; i += 3) {
+            rgb[i] = 201;
+            rgb[i + 1] = 7;
+            rgb[i + 2] = 247;
+        }
+        static const rl_setting_def secondary = {
+            .key = "video.gb_color_correction", .type = RL_SETTING_BOOL, .label = "Color correction",
+            .help = "The colors as the console's screen shows them.", .page = "Picture", .def_int = 1, .apply = RL_APPLY_LIVE,
+        };
+        fresh(false, "gb_preview_raster");
+        CHECK_EQ(rl_settings_declare(&fixture, 1), 1);
+        CHECK_EQ(rl_settings_declare(&secondary, 1), 1);
+        rl_menu_set_picture_preview(&preview);
+        rl_menu_publish_picture(rgb, 160, 144, rgb, 256, 224);
+        uint32_t w = sizes[s][0], h = sizes[s][1];
+        rl_menu_view(w, h, (float)(w < h ? w : h) / 1080.0f);
+        rl_menu_open(RL_MENU_SETTINGS, false);
+        CHECK(rl_menu_show_page("Picture"));
+        int32_t dirty[4];
+        const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
+        CHECK(pixels);
+        uint32_t width = 0, rows = 0;
+        for (uint32_t y = 0; y < h; y++) {
+            uint32_t row = 0;
+            for (uint32_t x = 0; x < w; x++) {
+                const uint8_t *p = pixels + ((size_t)y * w + x) * 4;
+                row += p[0] == 201 && p[1] == 7 && p[2] == 247 && p[3] == 255;
+            }
+            if (row) {
+                if (!width)
+                    width = row;
+                CHECK_EQ(row, width);
+                rows++;
+            }
+        }
+        CHECK(width == 256 || width == 512);
+        CHECK_EQ(rows, width / 256 * 224);
+        if (s == 0) {
+            CHECK(rl_menu_show_page("Graphics"));
+            rl_menu_publish_picture(rgb, 160, 144, NULL, 0, 0);
+            CHECK(rl_menu_show_page("Picture"));
+            pixels = rl_menu_pixels(&w, &h, dirty);
+            CHECK(pixels);
+            uint32_t visible = 0;
+            for (size_t i = 0; i < (size_t)w * h * 4; i += 4)
+                visible += pixels[i] == 201 && pixels[i + 1] == 7 && pixels[i + 2] == 247 && pixels[i + 3] == 255;
+            CHECK_EQ(visible, 320 * 288);
+        }
+        rl_menu_set_picture_preview(NULL);
+        cleanup();
+    }
+}
+TEST(menu_gb_phone_preview_choices_keep_description_and_value_apart)
+{
+    static const rl_setting_def fixture = {
+        .key = "video.sgb_border", .type = RL_SETTING_BOOL, .label = "Super Game Boy border",
+        .help = "Shows the border drawn by the game.",
+        .page = "Picture", .def_int = 1, .apply = RL_APPLY_LIVE, .scope = RL_SCOPE_DEVICE,
+    };
+    static const rl_menu_picture_preview preview = {
+        .choice = "video.sgb_border", .secondary = "video.gb_color_correction",
+        .absent_help = "This game has not uploaded a border.",
+        .normal_caption = "Game Boy picture only.", .expanded_caption = "Game Boy picture inside the border.",
+    };
+    static const uint8_t normal[160 * 144 * 3], bordered[256 * 224 * 3];
+    for (int dark = 0; dark < 2; dark++) {
+        for (int host = 0; host < 2; host++) {
+            fresh(false, "gb_phone_choice_rects");
+            CHECK_EQ(rl_settings_declare(&fixture, 1), 1);
+            rl_menu_set_picture_preview(&preview);
+            rl_menu_view(390, 844, host ? 390.0f / 1080 : 0);
+            rl_menu_set_dark(dark != 0);
+            rl_menu_open(RL_MENU_SETTINGS, false);
+            CHECK(rl_menu_show_page("Picture"));
+            for (int state = 0; state < 3; state++) {
+                if (state == 1)
+                    rl_menu_publish_picture(normal, 160, 144, bordered, 256, 224);
+                if (state == 2) {
+                    rl_menu_nav(RL_MENU_DOWN);
+                    rl_menu_nav(RL_MENU_ACCEPT);
+                    CHECK_EQ(find("Screen fit"), 0);
+                }
+                uint32_t w, h;
+                int32_t dirty[4];
+                CHECK(rl_menu_pixels(&w, &h, dirty));
+                rl_menu_controls_info info;
+                rl_menu_test_controls(&info);
+                CHECK(info.label[2] > info.label[0] && info.label[3] > info.label[1]);
+                CHECK(info.control[2] > info.control[0] && info.control[3] > info.control[1]);
+                CHECK(info.control[1] >= info.label[3] + 2);
+            }
+            rl_menu_set_picture_preview(NULL);
+            cleanup();
+        }
+    }
 }
 
 TEST(menu_picture_shows_unavailable_screenfx_without_values)

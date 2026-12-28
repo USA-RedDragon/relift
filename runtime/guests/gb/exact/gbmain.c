@@ -11,6 +11,8 @@
 #include "gbmain.h"
 #include "exact_int.h"
 #include "frame_pacing.h"
+#include "picture.h"
+#include "png.h"
 #include "sm83.h"
 
 #include <relift/audio.h>
@@ -90,6 +92,7 @@ typedef struct host {
     int audio_peak;
     rl_control_ref pad[8];
     rl_pacing_frame_clock frame_clock;
+    rl_gb_picture picture;
 } host;
 
 static uint64_t now_ns(void)
@@ -262,6 +265,25 @@ static void publish_pad(uint8_t mask)
     rl_pad_publish(0, &st);
 }
 
+static void present_picture(host *H)
+{
+    uint32_t w, h;
+    const uint8_t *rgb = rl_gb_picture_get(&H->picture, H->h, true, &w, &h);
+    if (w == RL_GB_SGB_W)
+        rl_touchpad_set_picture(w, h, rl_post_integer(true));
+    else
+        rl_touchpad_set_picture(0, 0, false);
+    rl_window_present_rgb(H->win, rgb, w, h);
+}
+
+static bool write_picture(host *H, const char *path)
+{
+    uint32_t w, h;
+    const uint8_t *rgb = rl_gb_picture_get(&H->picture, H->h, false, &w, &h);
+    return w == RL_GB_SGB_W ? rl_png_write_rgb24(path, w, h, rgb, (size_t)w * 3)
+                            : rlgbd_write_png(H->h, path) == 0;
+}
+
 static void on_frame(host *H)
 {
     rl_frame_presented();
@@ -269,11 +291,11 @@ static void on_frame(host *H)
     if (H->png_dir && H->png_every && H->frames % H->png_every == 0) {
         char path[4096];
         snprintf(path, sizeof path, "%s/frame%06u.png", H->png_dir, H->frames);
-        if (rlgbd_write_png(H->h, path) != 0)
+        if (!write_picture(H, path))
             rl_log(RL_LOG_WARN, "gb", "could not write %s", path);
     }
     if (H->win)
-        rl_window_present_rgb(H->win, rlgbd_frame_rgb(H->h), 160, 144);
+        present_picture(H);
     rl_ports_script_frame(H->frames);
     if ((H->live && !H->in_case) || H->scripted) {
         uint8_t mask = 0;
@@ -369,7 +391,7 @@ static int verdict_report(host *H, int code)
 static void hold_frame(host *H)
 {
     while (!__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE)) {
-        rl_window_present_rgb(H->win, rlgbd_frame_rgb(H->h), 160, 144);
+        present_picture(H);
         struct timespec d = {0, 50000000L};
         nanosleep(&d, NULL);
     }
@@ -503,6 +525,8 @@ static int run_body(void *arg)
     if (b) {
         H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", 160 * 4, 144 * 4);
         H->live = H->win != NULL;
+        if (H->live)
+            rl_menu_set_picture_preview(rl_gb_picture_preview());
     }
     if (H->audio && H->win) {
         H->out = rl_audio_open(RLGBD_AUDIO_RATE, 2);
@@ -533,6 +557,7 @@ static int run_body(void *arg)
     H->out = NULL;
     if (H->win) {
         b->close(H->win);
+        rl_menu_set_picture_preview(NULL);
         H->win = NULL;
     }
     return code;
@@ -774,7 +799,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
         fprintf(stderr, "relift-gb: could not write %s\n", H.wav);
         ret = ret ? ret : 1;
     }
-    if (H.png && rlgbd_write_png(H.h, H.png) != 0) {
+    if (H.png && !write_picture(&H, H.png)) {
         fprintf(stderr, "relift-gb: could not write %s\n", H.png);
         ret = ret ? ret : 1;
     }

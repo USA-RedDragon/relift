@@ -7,6 +7,7 @@
 #include "menu_int.h"
 
 #include <relift/settings.h>
+#include <relift/post.h>
 
 #include <relift/padart.h>
 #include <relift/padview.h>
@@ -187,11 +188,51 @@ static int binding_lines(const row *r, float w, float k, int i, char lines[LINES
     return wrap(binding_text(r, i), i == 0 ? 34 : 32, binding_width(w, i), k, lines, LINES_MAX);
 }
 
+static float preview_image_width(const row *r, float w, float k)
+{
+    float width = fminf(w - 48, (float)r->preview_w * 2 / k);
+    if (width <= 0 || !r->preview_w || !r->preview_h)
+        return 0;
+    float one = (float)r->preview_w / k;
+    if (r->preview_max_h > 0) {
+        float fit = r->preview_max_h * (float)r->preview_w / (float)r->preview_h;
+        width = fminf(width, fmaxf(one, fit));
+    }
+    float whole = floorf(width / one + 0.0001f);
+    return whole >= 1 ? whole * one : width;
+}
+
+static float preview_background_height(const row *r, float w, float k)
+{
+    float height = r->preview_w ? preview_image_width(r, w, k) * (float)r->preview_h / (float)r->preview_w : 0;
+    return fmaxf(150, height + 32);
+}
+
+static float preview_copy_height(const row *r, float w, float k)
+{
+    char lines[LINES_MAX][LINE_LEN];
+    return 92 + (float)wrap(r->sub, 28, w, k, lines, LINES_MAX) * 36;
+}
+
+static float preview_help_width(const row *r, float w, float k)
+{
+    return w - 48 - (r->stack_value ? 0 : tw(r->value, 32, false, k) + 56);
+}
+
 /** @brief The height of a row at width w (units), laid out like the mockups' row(). */
 static float row_height(const row *r, float w, float k)
 {
     char l[LINES_MAX][LINE_LEN];
     const float binding_height = 70;
+    if (r->preview_card) {
+        if (r->kind == K_PAGE)
+            return 88;
+        float width = preview_help_width(r, w, k);
+        int title = wrap(r->title, 34, width, k, l, LINES_MAX);
+        int help = wrap(r->sub, 28, width, k, l, LINES_MAX);
+        float value = r->stack_value ? (focusable(r) && r->kind != K_BOOL ? 64 : 44) : 0;
+        return 48 + (float)title * 40 + (float)help * 36 + value;
+    }
     if (leading_choice(r))
         return tw(r->title, 40, false, k) + tw(r->value, 34, false, k) + 156 <= w ? 112 : 154;
     switch (r->kind) {
@@ -220,6 +261,8 @@ static float row_height(const row *r, float w, float k)
     }
     case K_BUTTON:
         return 90;
+    case K_GAME_PREVIEW:
+        return preview_copy_height(r, w, k) + preview_background_height(r, w, k);
     case K_PICTURE:
         return r->h;
     case K_HERO:
@@ -931,8 +974,83 @@ static void edit_hint(const dc *d, float x, float y, float width)
     }
 }
 
+static void draw_preview_card(const dc *d, const row *r, int index, bool focus)
+{
+    float x = r->x, y = r->y, w = r->w, h = r->h;
+    if (r->kind == K_PAGE) {
+        float width = tw(r->title, 32, false, d->k) + 52;
+        button(d, x, y, width, h, r->title, false, focus, 32);
+        add_hit(d, x, y, width, h, H_ROW, index);
+        return;
+    }
+    rect(d, x, y, w, h, 24, d->c->card, 1, d->c->acc, focus ? 4 : 0);
+    char lines[LINES_MAX][LINE_LEN];
+    float width = preview_help_width(r, w, d->k), cy = y + 44;
+    int title = wrap(r->title, 34, width, d->k, lines, LINES_MAX);
+    for (int i = 0; i < title; i++, cy += 40)
+        text(d, x + 24, cy, lines[i], 34, d->c->text, AL, false);
+    int help = wrap(r->sub, 28, width, d->k, lines, LINES_MAX);
+    for (int i = 0; i < help; i++, cy += 36)
+        text(d, x + 24, cy, lines[i], 28, d->c->sub, AL, false);
+    if (focusable(r))
+        add_hit(d, x, y, w, h, H_ROW, index);
+    if (focusable(r) && r->kind != K_BOOL) {
+        float fill = tw(r->value, 32, false, d->k) + 56;
+        float bx = r->stack_value ? x + 24 : x + w - fill - 20;
+        float by = r->stack_value ? cy : y + (h - 56) / 2;
+        if (focus && r->stack_value && help) {
+            g_info.label[0] = (x + 24) * d->k;
+            g_info.label[1] = (cy - 36 * (float)help - 19.6f + d->dy) * d->k;
+            g_info.label[2] = g_info.label[0] + width * d->k;
+            g_info.label[3] = (cy - 36 + 19.6f + d->dy) * d->k;
+            g_info.control[0] = bx * d->k;
+            g_info.control[1] = (by + d->dy) * d->k;
+            g_info.control[2] = (bx + fill) * d->k;
+            g_info.control[3] = (by + 56 + d->dy) * d->k;
+        }
+        rect(d, bx, by, fill, 56, 14, d->c->card2, 1, d->c->line, 2);
+        text(d, bx + 14, by + 28, r->value, 32, d->c->text, AL, false);
+        chevron(d, bx + fill - 18, by + 28, d->c->sub, false);
+    } else if (r->stack_value) {
+        text(d, x + 24, cy, r->value, 32, d->c->acc, AL, false);
+    } else {
+        text(d, x + w - 24, y + h / 2, r->value, 32, d->c->acc, AR, false);
+    }
+}
+
+static void draw_game_preview(const dc *d, const row *r)
+{
+    const rl_menu_preview_image *img = &M->picture[r->on];
+    float k = d->k, x = r->x, y = r->y, w = r->w;
+    float bg = preview_background_height(r, w, k);
+    text(d, x, y + 21, r->title, 34, d->c->text, AL, true);
+    rect(d, x, y + 52, w, bg, 0, 0x090a0c, 1, 0, 0);
+    if (img->w && img->h) {
+        float width = preview_image_width(r, w, k), height = width * (float)img->h / (float)img->w;
+        int32_t dw = (int32_t)lroundf(width * k), dh = (int32_t)lroundf(height * k);
+        int32_t left = (int32_t)((x + (w - width) / 2) * k);
+        int32_t top = (int32_t)((y + d->dy + 52 + (bg - height) / 2) * k);
+        for (int32_t j = top < 0 ? -top : 0; j < dh && top + j < (int32_t)M->cv.h; j++) {
+            for (int32_t i = left < 0 ? -left : 0; i < dw && left + i < (int32_t)M->cv.w; i++) {
+                size_t src = ((size_t)j * img->h / (uint32_t)dh * img->w + (size_t)i * img->w / (uint32_t)dw) * 3;
+                size_t dst = ((size_t)(top + j) * M->cv.w + (uint32_t)(left + i)) * 4;
+                memcpy(M->cv.px + dst, img->rgb + src, 3);
+                M->cv.px[dst + 3] = 255;
+            }
+        }
+    }
+    char lines[LINES_MAX][LINE_LEN];
+    int n = wrap(r->sub, 28, w, k, lines, LINES_MAX);
+    for (int i = 0; i < n; i++)
+        text(d, x, y + bg + 82 + (float)i * 36, lines[i], 28, d->c->sub, AL, false);
+}
+
 static void draw_row(const dc *d, const row *r, int index, bool focus)
 {
+    if (r->preview_card) {
+        draw_preview_card(d, r, index, focus);
+        return;
+    }
     const pal *c = d->c;
     float x = r->x, y = r->y, w = r->w, h = r->h, k = d->k;
     char l[LINES_MAX][LINE_LEN];
@@ -994,6 +1112,9 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
         (void)players;
         return;
     }
+    case K_GAME_PREVIEW:
+        draw_game_preview(d, r);
+        return;
     case K_PICTURE:
         draw_card(d, r);
         return;
@@ -1247,6 +1368,29 @@ static void draw_pause(float k, float uw, float uh)
     }
 }
 
+static int game_preview_row(const row *rows, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (rows[i].kind == K_GAME_PREVIEW)
+            return i;
+    return -1;
+}
+
+static float fit_game_preview(row *rows, int n, int preview, float foot, float k)
+{
+    if (preview < 0)
+        return 0;
+    row *r = &rows[preview];
+    float old_h = r->h;
+    float room = foot - r->y - preview_copy_height(r, r->w, k) - 56;
+    r->preview_max_h = fmaxf(1, room);
+    r->h = row_height(r, r->w, k);
+    float dy = r->h - old_h;
+    for (int i = preview + 1; i < n; i++)
+        rows[i].y += dy;
+    return dy;
+}
+
 /** @brief The settings screen on a landscape window: the top bar, the pages, the rows, the hints. */
 static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const char *title, bool two_ok)
 {
@@ -1268,12 +1412,14 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     const char *msg = M->launcher ? "Changes apply when the game starts."
                       : any_next ? "Next start: applies the next time you start the game. Everything else changes right away."
                                  : "Changes apply right away.";
-    if (*M->choice_key)
+    int preview = game_preview_row(rows, n);
+    if (*M->choice_key || preview >= 0)
         msg = NULL;
     char ml[LINES_MAX][LINE_LEN];
     int nm = msg ? wrap(msg, 30, cw - 20, k, ml, LINES_MAX) : 0;
     ty += (float)nm * 42 + (nm ? 20 : 0);
     layout(rows, n, cx, ty, cw, ncols, k);
+    fit_game_preview(rows, n, preview, foot, k);
     float sy = scroll_top(rows, n, ty);
     float right = cx, bottom = sy;
     for (int i = 0; i < n; i++) {
@@ -1311,6 +1457,12 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)M->h, c->bg, 1);
     fill_px(0, 0, (int32_t)(sw * k), (int32_t)M->h, c->bg, 1);
     float fade = foot - 120;
+    if (preview >= 0) {
+        const row *r = &rows[preview];
+        float end = r->y + r->h - M->scroll;
+        if (end <= foot)
+            fade = fmaxf(fade, end);
+    }
     if (!M->sidebar && M->focus >= 0 && M->focus < n) {
         const row *r = &rows[M->focus];
         fade = fmaxf(fade, r->y + r->h - (r->pin ? 0 : M->scroll) + 4);
@@ -1427,6 +1579,7 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
     if (device_hint)
         foot -= 58;
     float bottom = layout(rows, n, 40, cy0, uw - 80, 1, k);
+    bottom += fit_game_preview(rows, n, game_preview_row(rows, n), foot, k);
     float sy = scroll_top(rows, n, cy0);
     float view = foot - sy - (editing ? 24 : 0);
     if (M->focus >= 0 && M->focus < n && !rows[M->focus].pin) {
@@ -2304,6 +2457,8 @@ static void p_draw_pause(rl_menu_model *m)
     draw_pause(k, uw, uh);
 }
 
+static float g_settings_scale;
+
 static void p_draw_settings(rl_menu_model *m, row *rows, int n, const char *title, bool two_ok)
 {
     M = m;
@@ -2313,6 +2468,15 @@ static void p_draw_settings(rl_menu_model *m, row *rows, int n, const char *titl
     g_rows = rows;
     g_nrows = n;
     float uw, uh, k = unit(&uw, &uh);
+    int preview = game_preview_row(rows, n);
+    if (uw >= uh && preview >= 0) {
+        const row *r = &rows[preview];
+        float image = r->preview_w && !r->on ? 2.0f * r->preview_h : (float)r->preview_h;
+        k = fminf(k, fmaxf(0.5f, ((float)M->h - image) / 1040));
+        uw = (float)M->w / k;
+        uh = (float)M->h / k;
+    }
+    g_settings_scale = k;
     if (M->graphics)
         draw_graphics(rows, n, title);
     else if (portrait())
@@ -2335,7 +2499,7 @@ static int p_hit(const rl_menu_model *m, float x, float y, int *index)
 static float p_slider_at(const rl_menu_model *m, const row *r, float x)
 {
     M = (rl_menu_model *)m;
-    float k = unit(&(float){ 0 }, &(float){ 0 });
+    float k = g_settings_scale;
     float x0 = (r->x + 44) * k, x1 = (r->x + r->w - 44) * k;
     return (x - x0) / (x1 - x0);
 }

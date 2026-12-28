@@ -725,6 +725,16 @@ typedef struct {
     uint32_t count;
 } picker;
 
+static bool focused_screen_fit(void)
+{
+    return g.preview && !g.launcher && !strcmp(g.sub, "Graphics");
+}
+
+static bool preview_choice(const char *key)
+{
+    return g.preview && (!strcmp(g.preview->choice, key) || (focused_screen_fit() && !strcmp(key, "picture.filter")));
+}
+
 static void choices(const rl_setting_def *d, picker *p)
 {
     if (d->type == RL_SETTING_ENUM) {
@@ -732,15 +742,19 @@ static void choices(const rl_setting_def *d, picker *p)
         for (uint32_t i = 0; i < p->count; i++) {
             uint32_t choice = rl_settings_choice_at(d->key, i);
             sentence(p->id[i], sizeof p->id[i], d->choices[choice]);
-            rl_menu_choice_title(d, choice, p->label[i], sizeof p->label[i]);
+            if (focused_screen_fit() && !strcmp(d->key, "picture.filter") && d->choice_labels)
+                sentence(p->label[i], sizeof p->label[i], d->choice_labels[choice]);
+            else
+                rl_menu_choice_title(d, choice, p->label[i], sizeof p->label[i]);
         }
     } else if ((p->count = runtime_choices(d->key, p->id, p->label, CHOICES_MAX))) {
         return;
-    } else if (g.graphics && d->type == RL_SETTING_BOOL) {
+    } else if (d->type == RL_SETTING_BOOL && (g.graphics || (g.preview && !strcmp(d->key, g.preview->choice)))) {
         p->count = 2;
         for (uint32_t i = 0; i < 2; i++) {
-            sentence(p->id[i], 128, i ? "true" : "false");
-            sentence(p->label[i], 128, i ? "On" : "Off");
+            bool on = g.graphics ? i != 0 : i == 0;
+            sentence(p->id[i], 128, on ? "true" : "false");
+            sentence(p->label[i], 128, on ? "On" : "Off");
         }
     } else if (g.graphics && (d->type == RL_SETTING_INT || d->type == RL_SETTING_FLOAT)) {
         bool integer = d->type == RL_SETTING_INT;
@@ -979,15 +993,73 @@ static bool owner_on(const rl_setting_def *d)
 
 static int controller_port(const char *key);
 
+static int picture_preview_rows(row *rows, int max, bool picture)
+{
+    const rl_menu_picture_preview *p = g.preview;
+    bool uploaded = g.picture[1].w != 0;
+    bool expanded = uploaded && rl_setting_bool(p->choice);
+    const char *const keys[] = {p->choice, p->secondary};
+    int n = 0;
+    if (picture) {
+        for (int i = 0; i < 2 && n < max; i++) {
+            const rl_setting_def *d = rl_settings_def(keys[i]);
+            if (!d)
+                continue;
+            row *r = &rows[n++];
+            setting_row(r, d);
+            r->preview_card = true;
+            r->stack_value = portrait();
+            if (i == 0) {
+                r->kind = K_STRCHOICE;
+                sentence(r->value, sizeof r->value, r->on ? "On" : "Off");
+                sentence(r->sub, sizeof r->sub, uploaded ? d->help : p->absent_help);
+                r->npills = 0;
+            } else {
+                sentence(r->value, sizeof r->value, r->on ? "On" : "Off");
+                r->npills = 0;
+            }
+        }
+    } else {
+        const rl_setting_def *d = rl_settings_def("picture.filter");
+        if (d && n < max) {
+            row *r = &rows[n++];
+            setting_row(r, d);
+            uint32_t choice = rl_setting_enum(d->key);
+            sentence(r->value, sizeof r->value, choice < d->nchoices ? d->choice_labels[choice] : r->sub);
+            r->preview_card = true;
+            r->stack_value = portrait();
+            sentence(r->sub, sizeof r->sub, "How the picture fills the window.");
+            r->sub2[0] = 0;
+        }
+    }
+    if (n < max) {
+        row *r = &rows[n++];
+        *r = (row){ .kind = K_PAGE, .col = -1, .preview_card = true };
+        sentence(r->id, sizeof r->id, picture ? "Graphics" : "Picture");
+        sentence(r->title, sizeof r->title, picture ? "Screen fit..." : "Picture");
+    }
+    if (n < max) {
+        row *r = &rows[n++];
+        *r = (row){ .kind = K_GAME_PREVIEW, .col = -1, .on = expanded,
+                    .preview_w = g.picture[expanded].w, .preview_h = g.picture[expanded].h };
+        sentence(r->title, sizeof r->title, "Picture preview");
+        sentence(r->sub, sizeof r->sub, expanded ? p->expanded_caption : p->normal_caption);
+    }
+    return n;
+}
+
 /** @brief The rows of a page (settings and host rows in order; a section's heading above its first row). */
 static int page_rows(const char *page, row *rows, int max)
 {
+    bool picture = !g.launcher && !strcmp(page, "Picture");
+    bool preview = picture && g.preview;
     entry e[ROWS_MAX];
     int n = 0;
     size_t count = rl_settings_count();
-    bool picture = !g.launcher && !strcmp(page, "Picture");
     for (size_t i = 0; i < count && n < ROWS_MAX; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
+        if (preview && (!strcmp(d->key, g.preview->choice) || !strcmp(d->key, g.preview->secondary)))
+            continue;
         const char *p = page_of(d);
         char sv[1][128], sl[1][128];
         if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) && controller_port(d->key) < 0 &&
@@ -1012,7 +1084,7 @@ static int page_rows(const char *page, row *rows, int max)
         if (g.extras[i].page && !g.extras[i].before_bindings && !strcmp(g.extras[i].page, page))
             e[n++] = (entry){ .order = g.extras[i].order, .x = &g.extras[i] };
     qsort(e, (size_t)n, sizeof e[0], by_order);
-    int k = 0;
+    int k = preview ? picture_preview_rows(rows, max, true) : 0;
     const char *section = NULL;
     for (int i = 0; i < n && k < max; i++) {
         const char *s = e[i].d && e[i].d->section && *e[i].d->section ? e[i].d->section : NULL;
@@ -1323,7 +1395,8 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
 {
     int k = 0;
     int port = controller_port(d->key);
-    bool layer = port < 0 && all_layer() && d->scope == RL_SCOPE_GAME && !to_all;
+    bool preview = preview_choice(d->key);
+    bool layer = !preview && port < 0 && all_layer() && d->scope == RL_SCOPE_GAME && !to_all;
     char v[256], allv[256];
     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
     rl_setting_text(d->key, RL_SOURCE_ALL_GAMES, allv, sizeof allv);
@@ -1338,9 +1411,12 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
     char intro[LINE_LEN];
     if (to_all)
         snprintf(intro, sizeof intro, "Used by every game that doesn't choose its own.");
-    else
-        snprintf(intro, sizeof intro, "%s%s", d->help ? d->help : "", d->help && *d->help ? "." : "");
-    if (!g.graphics && *intro && k < max)
+    else {
+        const char *help = d->help ? d->help : "";
+        size_t len = strlen(help);
+        snprintf(intro, sizeof intro, "%s%s", help, len && help[len - 1] != '.' ? "." : "");
+    }
+    if (!g.graphics && !preview && *intro && k < max)
         note_row(&rows[k++], K_NOTE, intro, NULL);
     const char *allword = allv;
     for (uint32_t i = 0; i < n; i++)
@@ -1371,7 +1447,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         sentence(r->id, sizeof r->id, cv[i]);
         sentence(r->title, sizeof r->title, cl[i]);
         uint32_t choice = rl_settings_choice_at(d->key, i);
-        if (d->choice_help && d->type == RL_SETTING_ENUM && choice < d->nchoices && d->choice_help[choice])
+        if (!preview && d->choice_help && d->type == RL_SETTING_ENUM && choice < d->nchoices && d->choice_help[choice])
             sentence(r->sub, sizeof r->sub, d->choice_help[choice]);
         char why[256];
         const char *reason = d->type == RL_SETTING_ENUM ? rl_menu_choice_unavailable(d, choice, why, sizeof why) : NULL;
@@ -1386,6 +1462,8 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
             sentence(r->sub, sizeof r->sub, d->help);
         bool mine = (int)i == active;
         r->selected = mine && (g.graphics || to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
+        if (preview)
+            continue;
         if (!to_all && mine) {
             const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") ? rl_upscale_fallback_notice(choice) : NULL;
             if (notice && !r->locked)
@@ -1417,7 +1495,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
     }
     if (port >= 0 && k < max)
         note_row(&rows[k++], K_DEVICE_HINT, "Takes effect next start.", NULL);
-    else if (!g.graphics && !g.launcher && k < max)
+    else if (!preview && !g.graphics && !g.launcher && k < max)
         note_row(&rows[k++], K_NOTE,
                  d->apply == RL_APPLY_LIVE ? "Changes right away." : "Takes effect next start.", NULL);
     return k;
@@ -1481,6 +1559,8 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     }
     if (*g.sub) {
         snprintf(title, tn, "%s", g.sub);
+        if (focused_screen_fit())
+            return picture_preview_rows(rows, max, false);
         if (!strcmp(g.sub, "Controls")) {
             *two_col_ok = true;
             return controls_rows(rows, max);
@@ -1494,7 +1574,7 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
         sentence(g.summary, sizeof g.summary, g.launcher ? "Changes apply when the game starts." :
                  rl_wu_has_font() ? "Changes apply right away unless marked “Next start.”" :
                                     "Changes apply right away unless marked \"Next start.\"");
-    *two_col_ok = !g.graphics;
+    *two_col_ok = !g.graphics && !(g.preview && !strcmp(p, "Picture"));
     if (!strcmp(p, "Controls"))
         return controls_rows(rows, max);
     if (!strcmp(p, "About"))
@@ -1538,7 +1618,7 @@ static bool focusable(const row *r)
          (r->d && !strcmp(r->d->key, SCREENFX_STRENGTH))) && r->locked)
         return false;
     return r->kind != K_NOTE && r->kind != K_DEVICE_HINT && r->kind != K_LABEL && r->kind != K_BANNER && r->kind != K_HERO &&
-           r->kind != K_BINDHEAD && r->kind != K_PICTURE && !(r->kind == K_PLAIN && !r->d);
+           r->kind != K_BINDHEAD && r->kind != K_PICTURE && r->kind != K_GAME_PREVIEW && !(r->kind == K_PLAIN && !r->d);
 }
 
 /* ---- actions (lock held; settings are written after it is released) */
@@ -1664,16 +1744,32 @@ static void open_choice(const char *key, bool all)
     g.choice_all = all;
     g.choice_focus = g.focus;
     g.choice_scroll = g.scroll;
-    g.focus = g.graphics ? -1 : 0;
+    g.focus = g.graphics || preview_choice(key) ? -1 : 0;
     g.scroll = 0;
     g.sidebar = false;
+}
+
+static void preview_home(void)
+{
+    if (!g.preview || g.launcher)
+        return;
+    const char *names[PAGES_MAX];
+    int n = pages(names, PAGES_MAX);
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(names[i], "Picture")) {
+            g.page = i;
+            g.home = false;
+            break;
+        }
+    }
 }
 
 static void close_choice(void)
 {
     bool controller = controller_port(g.choice_key) >= 0;
-    g.focus = g.graphics || controller || !strcmp(g.choice_key, SCREENFX_PRESET) ? g.choice_focus : 0;
-    g.scroll = g.graphics || controller ? g.choice_scroll : 0;
+    bool preview = preview_choice(g.choice_key);
+    g.focus = g.graphics || controller || preview || !strcmp(g.choice_key, SCREENFX_PRESET) ? g.choice_focus : 0;
+    g.scroll = g.graphics || controller || preview ? g.choice_scroll : 0;
     g.choice_key[0] = 0;
 }
 
@@ -1762,10 +1858,17 @@ static void activate(const row *r, int index)
         g.scroll = 0;
         break;
     case K_PAGE: {
+        if (r->preview_card) {
+            snprintf(g.sub, sizeof g.sub, "%s", !strcmp(r->id, "Graphics") ? r->id : "");
+            g.focus = 0;
+            g.scroll = 0;
+            view_changed();
+            break;
+        }
         const char *names[PAGES_MAX];
         int np = pages(names, PAGES_MAX);
         for (int i = 0; i < np; i++)
-            if (!strcmp(page_title(names[i]), r->title))
+            if ((*r->id && !strcmp(names[i], r->id)) || (!*r->id && !strcmp(page_title(names[i]), r->title)))
                 g.page = i;
         g.home = false;
         g.focus = 0;
@@ -1800,7 +1903,7 @@ static void activate(const row *r, int index)
             queue(key, NULL, false);
         else
             queue(key, r->id, r->to_all);
-        if (controller_port(key) < 0 && (g.graphics || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
+        if (controller_port(key) < 0 && (g.graphics || preview_choice(key) || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
             close_choice();
         break;
     }
@@ -1973,6 +2076,7 @@ static void pause_choose(int id)
         g.sidebar = false;
         g.focus = 0;
         g.home = true;
+        preview_home();
         wake();
         break;
     case PI_CONSOLE:
@@ -2054,7 +2158,7 @@ static void remember_focus(row *rows, int n)
     for (int i = 0; i < n && g.nfocus < ROWS_MAX; i++)
         if (focusable(&rows[i]))
             g.focusable[g.nfocus++] = i;
-    if (g.graphics && *g.choice_key && g.focus < 0) {
+    if (*g.choice_key && (g.graphics || preview_choice(g.choice_key)) && g.focus < 0) {
         for (int i = 0; i < n; i++)
             if (focusable(&rows[i]) && (rows[i].selected || (rows[i].npills && rows[i].pills[0] == PL_USE))) {
                 g.focus = i;
@@ -2190,6 +2294,45 @@ void rl_menu_set_host_kind(uint32_t host_bit, bool keyboard)
     pthread_mutex_unlock(&g.lock);
 }
 
+void rl_menu_set_picture_preview(const rl_menu_picture_preview *preview)
+{
+    pthread_mutex_lock(&g.lock);
+    for (size_t i = 0; i < 2; i++) {
+        free(g.picture[i].rgb);
+        g.picture[i] = (rl_menu_preview_image){0};
+    }
+    g.preview = preview;
+    pthread_mutex_unlock(&g.lock);
+}
+
+static void picture_copy(rl_menu_preview_image *dst, const uint8_t *rgb, uint32_t w, uint32_t h)
+{
+    if (!rgb || !w || !h || w > 1024 || h > 1024) {
+        free(dst->rgb);
+        *dst = (rl_menu_preview_image){0};
+        return;
+    }
+    size_t bytes = (size_t)w * h * 3;
+    if (w != dst->w || h != dst->h) {
+        uint8_t *next = realloc(dst->rgb, bytes);
+        if (!next)
+            return;
+        *dst = (rl_menu_preview_image){next, w, h};
+    }
+    memcpy(dst->rgb, rgb, bytes);
+}
+
+void rl_menu_publish_picture(const uint8_t *normal, uint32_t nw, uint32_t nh,
+                             const uint8_t *expanded, uint32_t ew, uint32_t eh)
+{
+    pthread_mutex_lock(&g.lock);
+    if (g.preview) {
+        picture_copy(&g.picture[0], normal, nw, nh);
+        picture_copy(&g.picture[1], expanded, ew, eh);
+    }
+    pthread_mutex_unlock(&g.lock);
+}
+
 void rl_menu_set_game(const char *name, const char *line, const uint8_t *rgba, uint32_t width, uint32_t height)
 {
     pthread_mutex_lock(&g.lock);
@@ -2259,6 +2402,8 @@ void rl_menu_open(int what, bool launcher)
     g.compact = false;
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
+    if (g.state == RL_MENU_SETTINGS)
+        preview_home();
     view_changed();
     wake();
     after();

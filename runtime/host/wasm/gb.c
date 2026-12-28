@@ -10,6 +10,9 @@
 #include "exact_int.h"
 #include "gbmain.h"
 #include "menu_host.h"
+#include "picture.h"
+#include "present.h"
+#include <relift/post.h>
 #include "sm83.h"
 #include <relift/touchpad.h>
 extern const struct rl_touchpad_guest *rl_gb_touchpad(void);
@@ -22,6 +25,7 @@ extern const uint32_t rl_gb_ports_count;
 #include <sys/stat.h>
 
 static rlgbd *device;
+static rl_gb_picture picture;
 static const rl_mods *mods;
 static rl_ctx cpu;
 static uint8_t mem[65536];
@@ -117,14 +121,22 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
         strcpy(game_id, "gb");
         strcpy(game_name, "Game Boy");
     }
-    bool dmg = !strcmp(p->model, "dmg");
-    if (!dmg && strcmp(p->model, "cgb"))
+    uint32_t model;
+    if (!strcmp(p->model, "dmg"))
+        model = 0;
+    else if (!strcmp(p->model, "cgb"))
+        model = 1;
+    else if (!strcmp(p->model, "sgb"))
+        model = 7;
+    else if (!strcmp(p->model, "sgb2"))
+        model = 8;
+    else
         return 1;
-    rlgbd *next = rlgbd_new(dmg ? 0 : 1, p->rom, p->rom_len);
+    rlgbd *next = rlgbd_new(model, p->rom, p->rom_len);
     if (!next)
         return 1;
     rl_startup *tx = rl_startup_begin();
-    if (rl_gbx_stage(tx, next, p, dmg) != 0) {
+    if (rl_gbx_stage(tx, next, p, model != 1) != 0) {
         rl_startup_abort(tx);
         rlgbd_free(next);
         return 1;
@@ -145,6 +157,32 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
 }
 
 extern int rl_wasi_boot(void);
+
+__attribute__((export_name("relift_device_settings"))) void relift_device_settings(void) {}
+
+static bool picture_place(uint32_t w, uint32_t h, bool integer)
+{
+    static int32_t previous[4];
+    if (rl_touchpad_wanted()) {
+        memset(previous, 0, sizeof previous);
+        return true;
+    }
+    uint32_t vw, vh;
+    rl_touchpad_view_size(&vw, &vh);
+    int32_t rect[4] = {0};
+    if (integer) {
+        rl_present_rect at;
+        rl_present_place(w, h, vw, vh, true, &at);
+        rect[0] = (int32_t)at.x;
+        rect[1] = (int32_t)at.y;
+        rect[2] = (int32_t)at.w;
+        rect[3] = (int32_t)at.h;
+    }
+    if (!memcmp(previous, rect, sizeof rect))
+        return true;
+    memcpy(previous, rect, sizeof rect);
+    return rl_channel_picture((uint16_t)rect[0], (uint16_t)rect[1], (uint16_t)rect[2], (uint16_t)rect[3]);
+}
 
 __attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return 160; }
 __attribute__((export_name("relift_height"))) uint32_t relift_height(void) { return 144; }
@@ -170,14 +208,12 @@ static bool send_audio(void)
 }
 
 /** One frame: apply the key mask, run to the next frame boundary, return its RGB pixels. */
-static const uint8_t *step(uint32_t pad)
+static bool step(uint32_t pad)
 {
     rlgbd_set_buttons(device, (uint8_t)pad);
     deadline = rlgbd_now(device) + 4194304;
     cpu.pend = (rl_pending){0};
-    if (rl_gbx_run(&cpu, mem, cpu.pc) != FRAME)
-        return NULL;
-    return rlgbd_frame_rgb(device);
+    return rl_gbx_run(&cpu, mem, cpu.pc) == FRAME;
 }
 
 int main(int argc, char **argv)
@@ -187,7 +223,10 @@ int main(int argc, char **argv)
         return rl_finish_main(1);
     rl_touchpad_declare(rl_gb_touchpad());
     rl_wasm_input_declare(rl_gb_ports, rl_gb_ports_count);
+    rl_gb_picture_declare_settings();
     rl_wasm_menu_start(game_id, game_name, argc, argv);
+    rl_menu_set_picture_preview(rl_gb_picture_preview());
+    rlgbd_set_color_correction(device, rl_setting_bool("video.gb_color_correction"));
     if (rl_mods_attach(mods, NULL, NULL, NULL))
         return rl_finish_main(1);
     if (!start_battery())
@@ -199,8 +238,15 @@ int main(int argc, char **argv)
     while (rl_channel_keys(&pad)) {
         if (rl_wasm_menu_frame())
             continue;
-        const uint8_t *rgb = step(pad | rl_wasm_touch_mask() | rl_wasm_pad_bits(controls, 8));
-        if (!rgb || !rl_channel_video(160, 144, rgb) || !send_audio()) {
+        uint32_t w = 0, h = 0;
+        bool completed = step(pad | rl_wasm_touch_mask() | rl_wasm_pad_bits(controls, 8));
+        const uint8_t *rgb = completed ? rl_gb_picture_get(&picture, device, true, &w, &h) : NULL;
+        bool integer = rl_setting_enum("picture.filter") == RL_POST_FILTER_INTEGER;
+        if (w == RL_GB_SGB_W)
+            rl_touchpad_set_picture(w, h, integer);
+        else
+            rl_touchpad_set_picture(0, 0, false);
+        if (!rgb || !picture_place(w, h, integer) || !rl_channel_video((uint16_t)w, (uint16_t)h, rgb) || !send_audio()) {
             status = !rgb && cpu.pend.kind == RL_PEND_EXIT_PROCESS && cpu.pend.code ? (int)cpu.pend.code :
                      (int)rl_stop_code(&cpu, "gb", "%s", rgb ? "cannot send video or audio" : "frame did not complete");
             break;
@@ -216,5 +262,6 @@ int main(int argc, char **argv)
     /* Worker stop and normal end of input both arrive as channel EOF. */
     if (!flush_battery() && !status)
         status = 1;
+    rl_menu_set_picture_preview(NULL);
     return rl_finish_main(status);
 }

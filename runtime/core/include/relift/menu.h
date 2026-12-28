@@ -124,6 +124,17 @@ RL_RUNTIME_API void rl_menu_set_extras(const rl_menu_extra *rows, uint32_t count
 /** @brief What the host can do (RL_CAP_* of settings.h): settings that need more do not show. Default: all. */
 RL_RUNTIME_API void rl_menu_set_caps(uint32_t caps);
 RL_RUNTIME_API void rl_menu_set_host_kind(uint32_t host_bit, bool keyboard);
+/** @brief Copy and setting keys for a guest's Picture preview. */
+typedef struct rl_menu_picture_preview {
+    const char *choice, *secondary, *absent_help, *normal_caption, *expanded_caption;
+} rl_menu_picture_preview;
+
+/** @brief Set a guest's Picture page preview (static descriptor), or clear it with NULL. */
+RL_RUNTIME_API void rl_menu_set_picture_preview(const rl_menu_picture_preview *preview);
+/** @brief Copies the two possible RGB888 inputs for the preview, without retaining guest pointers. */
+RL_RUNTIME_API void rl_menu_publish_picture(const uint8_t *normal, uint32_t nw, uint32_t nh,
+                                            const uint8_t *expanded, uint32_t ew, uint32_t eh);
+
 /** @brief The game's name and one line (platform and version) from its own data, and its icon (RGBA8 rows) or NULL. */
 RL_RUNTIME_API void rl_menu_set_game(const char *name, const char *line, const uint8_t *rgba, uint32_t width,
                                      uint32_t height);

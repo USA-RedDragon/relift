@@ -921,13 +921,23 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "video.sgb_border" => ui(
+            Audience::Player,
+            "Picture",
+            0,
+            &[],
+            Scope::Device,
+            "Shows the border drawn by the game.",
+            &[],
+            &[],
+        ),
         "video.gb_color_correction" => ui(
             Audience::Player,
             "Picture",
             10,
             &[],
             Scope::Game,
-            "The colors as the console's screen shows them",
+            "The colors as the console's screen shows them.",
             &[],
             &[],
         ),
@@ -2330,6 +2340,14 @@ pub fn runtime_settings() -> Vec<Setting> {
 #[must_use]
 pub fn gb_settings() -> Vec<Setting> {
     vec![Setting {
+        key: "video.sgb_border".into(),
+        label: "Super Game Boy border".into(),
+        description: "Shows the border drawn by the game.".into(),
+        apply: Apply::Live,
+        default: Value::Bool(true),
+        kind: SettingKind::Bool,
+        ui: runtime_ui("video.sgb_border"),
+    }, Setting {
         key: "video.gb_color_correction".into(),
         label: "Color correction".into(),
         description: "Shows the colours as the LCD of the console does. Off: the plain expansion of the 5-bit channels the game writes".into(),
@@ -3936,14 +3954,19 @@ shown_when = "layout=Custom"
     }
 
     #[test]
-    fn a_game_boy_section_adds_the_colour_correction_after_the_runtime_ones() {
+    fn a_game_boy_section_adds_the_picture_settings_after_the_runtime_ones() {
         let gb = gb_section(Vec::new());
         let plain = section(Vec::new());
-        assert_eq!(gb.runtime.len(), plain.runtime.len() + 1);
         assert_eq!(gb.runtime[..plain.runtime.len()], plain.runtime[..]);
-        let last = gb.runtime.last().unwrap();
-        assert_eq!(last.key, "video.gb_color_correction");
-        assert_eq!(last.default, Value::Bool(true));
+        let [border, correction] = &gb.runtime[plain.runtime.len()..] else {
+            panic!("expected both Game Boy picture settings");
+        };
+        assert_eq!(border.key, "video.sgb_border");
+        assert_eq!(border.default, Value::Bool(true));
+        assert_eq!(border.ui.scope, Scope::Device);
+        assert_eq!(border.apply, Apply::Live);
+        assert_eq!(correction.key, "video.gb_color_correction");
+        assert_eq!(correction.default, Value::Bool(true));
     }
 
     #[test]

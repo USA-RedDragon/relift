@@ -1,16 +1,19 @@
 // The program's /data folder in the browser's private storage (OPFS), read before a run and
 // written as the program changes files.
 const LEGACY = 'relift-data';
+const DEVICE = 'relift-settings-device';
+const deviceSettings = /^\/data\/relift\/settings\.json(?:\.tmp)?$/;
 const settings = /^\/data\/(?:relift\/(?:games\/[^/]+\/)?)?settings\.json(?:\.tmp)?$/;
 
 // Use a sibling of the legacy tree, never a child: older launchers walk that tree recursively.
 // Unmarked GB programs still use their settings; never guess which cartridge owns a legacy save.
 export async function dataScope(module, bytes) {
-  const keys = WebAssembly.Module.exports(module)
-    .filter(({ name }) => name.startsWith('relift_save_') && name !== 'relift_save_flush');
+  const exports = WebAssembly.Module.exports(module);
+  const keys = exports.filter(({ name }) => name.startsWith('relift_save_') && name !== 'relift_save_flush');
   const [key] = keys;
   if (keys.length === 1 && key.kind === 'function' && /^relift_save_v1_(?:gb|gba|n64|nds|sms|genesis)_[0-9a-f]{64}$/.test(key.name)) {
-    return { root: key.name, legacy: false };
+    const shared = exports.some(({ name, kind }) => name === 'relift_device_settings' && kind === 'function');
+    return { root: key.name, legacy: false, ...(shared && { device: true }) };
   }
   // Without a unique marker only this exact executable may reuse its own saves.
   let root = null;
@@ -22,11 +25,12 @@ export async function dataScope(module, bytes) {
 }
 
 function rootFor(path, scope) {
+  if (scope.device && deviceSettings.test(path)) return DEVICE;
   return scope.legacy && settings.test(path) ? LEGACY : scope.root;
 }
 
 function dataRoots(scope) {
-  return [scope.root, scope.legacy && LEGACY].filter(Boolean);
+  return [scope.root, scope.legacy && LEGACY, scope.device && DEVICE].filter(Boolean);
 }
 
 export function withPlayData(scope, play) {
