@@ -11997,6 +11997,10 @@ int __wrap_openat(int dir, const char *name, int flags, ...)
     }
     if (g_open_swap == 1 && !strcmp(name, "before-open"))
         g_open_swap = renameat(dir, "replacement", dir, name) ? -1 : 2;
+    if (g_open_swap == 3 && !strcmp(name, "checked-leaf"))
+        g_open_swap = renameat(dir, name, dir, "saved-leaf") ? -1 : 2;
+    if (g_open_swap == 4 && !strcmp(name, "checked-leaf"))
+        g_open_swap = renameat(dir, "saved-leaf", dir, name) ? -1 : 2;
     return __real_openat(dir, name, flags, mode);
 }
 
@@ -12033,6 +12037,43 @@ static void raw_open_checks_identity(bool ps5)
 
 TEST(orbis_ps4_raw_open_checks_identity) { raw_open_checks_identity(false); }
 TEST(orbis_ps5_raw_open_checks_identity) { raw_open_checks_identity(true); }
+
+static void raw_open_create_race(bool checked_exists, bool exclusive)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-create-raceXXXXXX"));
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    const uint64_t p = scratch();
+    const char *seed = checked_exists ? "/download0/checked-leaf" : "/download0/saved-leaf";
+    CHECK(rl_orbis_write(p, seed, strlen(seed) + 1));
+    CHECK(rl_orbis_write(p + 64, "held", 4));
+    CHECK(raw_io_result(5, p, 0xa02, 0600, 0, 3));
+    CHECK(raw_io_result(4, 3, p + 64, 4, 0, 4));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(rl_orbis_write(p, "/download0/checked-leaf", sizeof "/download0/checked-leaf"));
+    g_open_swap = checked_exists ? 3 : 4;
+    const int expected = checked_exists ? RL_ORBIS_ENOENT : exclusive ? RL_ORBIS_EEXIST : RL_ORBIS_EAGAIN;
+    const bool result = raw_io_result(5, p, exclusive ? 0xe02 : 0x602, 0600, 0, -expected);
+    const int swap = g_open_swap;
+    g_open_swap = 0;
+    CHECK_EQ(swap, 2);
+    if (checked_exists) {
+        CHECK(raw_io_result(188, p, p + 128, 0, 0, -RL_ORBIS_ENOENT));
+        CHECK(rl_orbis_write(p, "/download0/saved-leaf", sizeof "/download0/saved-leaf"));
+    }
+    CHECK(raw_io_result(188, p, p + 128, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p + 128 + 72), 4);
+    CHECK(result);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
+TEST(orbis_ps5_raw_open_create_race_removed) { raw_open_create_race(true, false); }
+TEST(orbis_ps5_raw_open_create_race_appeared) { raw_open_create_race(false, false); }
+TEST(orbis_ps5_raw_open_create_race_exclusive) { raw_open_create_race(false, true); }
 #endif
 
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
