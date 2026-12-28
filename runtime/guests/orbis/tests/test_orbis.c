@@ -8809,6 +8809,64 @@ static void raw_sysctl_pagesize(bool ps5)
 TEST(orbis_ps4_raw_sysctl_page_size) { raw_sysctl_pagesize(false); }
 TEST(orbis_ps5_raw_sysctl_page_size) { raw_sysctl_pagesize(true); }
 
+typedef struct umtx_waker {
+    uint64_t addr;
+    atomic_bool done;
+    bool failed;
+} umtx_waker;
+
+static void *raw_wake_word(void *arg)
+{
+    umtx_waker *w = arg;
+    rl_ctx c = { 0 };
+    for (unsigned i = 0; i < 1000 && !atomic_load(&w->done); ++i) {
+        c.r[RL_X64_RAX] = 454;
+        c.r[RL_X64_RDI] = w->addr;
+        c.r[RL_X64_RSI] = 16;
+        c.r[RL_X64_RDX] = 1;
+        if (rl_x64_trap(&c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL) != RL_OK || c.cf || c.r[RL_X64_RAX]) {
+            w->failed = true;
+            break;
+        }
+        rl_sleep_ns(1000000);
+    }
+    return NULL;
+}
+
+static void raw_umtx_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t word = scratch(), ts = word + 8;
+    rl_st64(rl_orbis_mem(), word, UINT64_C(0x100000007));
+    rl_st64(rl_orbis_mem(), ts, 0);
+    rl_st64(rl_orbis_mem(), ts + 8, 0);
+    raw_readiness_call(454, word, 2, 7, 0, ts, 0, 0, false);
+    raw_readiness_call(454, word, 11, 7, 0, ts, 0, RL_ORBIS_ETIMEDOUT, true);
+    raw_readiness_call(454, word, 15, 7, 0, ts, 0, RL_ORBIS_ETIMEDOUT, true);
+    raw_readiness_call(454, word, 3, 1, 0, 0, 0, 0, false);
+    rl_st64(rl_orbis_mem(), ts + 8, 1000000000);
+    raw_readiness_call(454, word, 2, 7, 0, ts, 0, RL_ORBIS_EINVAL, true);
+    rl_st64(rl_orbis_mem(), ts + 8, 0);
+    rl_st64(rl_orbis_mem(), ts, 2);
+    umtx_waker w = { .addr = word };
+    pthread_t peer;
+    CHECK_EQ(pthread_create(&peer, NULL, raw_wake_word, &w), 0);
+    g_c->r[RL_X64_RAX] = 454;
+    g_c->r[RL_X64_RSI] = 15;
+    int status = rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+    atomic_store(&w.done, true);
+    CHECK_EQ(pthread_join(peer, NULL), 0);
+    CHECK(!w.failed);
+    CHECK_EQ(status, RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(rl_orbis_ld64(word), UINT64_C(0x100000007));
+}
+
+TEST(orbis_ps4_raw_umtx_word) { raw_umtx_contract(false); }
+TEST(orbis_ps5_raw_umtx_word) { raw_umtx_contract(true); }
+
 static void raw_timed_wait_pending_signal(bool ps5, uint32_t nr)
 {
     g_c = boot_profile(NULL, ps5);

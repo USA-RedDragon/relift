@@ -25,6 +25,7 @@ syscalls	partial	416	Raw action registration and queries use the BSD mask layout
 syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
 syscalls	partial	433	Only the peer broadcast selector and simple caught or ignored signals; numeric thread IDs and other dispositions are unsupported
 syscalls	partial	73	Raw ordinary guest mappings can be removed; partial direct views and other unmodeled backings are not supported.
+syscalls	partial	454	Aligned private word waits and wakes only (2, 3, 11, 15, 16). No shared aliases, signal interruption or lock operations.
 syscalls	partial	477	Raw anonymous and aligned private-file mappings work; shared file backing, unaligned file offsets, and unmodeled flags stop.
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop

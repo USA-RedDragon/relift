@@ -1077,6 +1077,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         break;
     }
     case 432: result = rl_orbis_sys_thr_self(&k); break;
+    case 454: result = rl_orbis_sys_umtx(&k); break;
     case 433:
         if (k.a[0] != UINT64_MAX)
             goto unsupported;
