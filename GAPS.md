@@ -889,6 +889,112 @@ For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](ht
 - Read first: [console verification cases](docs/coverage/3ds/NEEDS-HARDWARE.md) and [SVC contracts](docs/coverage/3ds/svc-contracts.md).
 - Verify: Record model, firmware, registers and results for each accessible SVC probe. Add isolated audio fixtures for each newly supported operation; keep inaccessible calls as named stops.
 
+#### Console-dependent coverage rows
+
+Use authored, authorized homebrew and record model, firmware, access permissions, request and reply, and observable state. A failed service lookup does not establish the behavior of a privileged request. The 63 raw I/O rows above are on hold, not requested console probes. For kernel and audio/input details see [kernel cases](docs/coverage/3ds/NEEDS-HARDWARE.md), and the service tables. Use the [PICA200 console captures](https://github.com/PabloMK7/pica200-kats/tree/ca6a1988f0406383e8d06238b1fa03f5445536dc) as controls, not as evidence for uncovered combinations.
+
+**PICA200 and display**
+
+- `gpuext:0x10400400`, `gpuext:0x10400424`, `gpuext:0x10400500`, `gpuext:0x10400524`: Separate HTotal and VTotal frame dividers at the standard pixel clock; frame-boundary updates only, no per-scanline timing or phase registers.
+- `gpuext:0x10400474`, `gpuext:0x10400574`: PDC enable gates scanout and VBlank; the VBlank mask gates only interrupts. Bit 16 (possible output enable), HBlank and error interrupts are not modeled.
+- `gpuext:0x10400478`, `gpuext:0x10400578`: Framebuffer selection and write-one acknowledgement of VBlank IRQ status; no FIFO reset, HBlank or error status, or separate current-buffer latch.
+- `pica:0x0061`, `pica:0x0062`, `pica:0x0063`, `pica:0x006A`, `pica:0x008B`, `pica:0x00E4`, `pica:0x00E5`, `pica:0x0118`, `pica:0x0120`, `pica:0x0121`, `pica:0x0122`, `pica:0x0123`, `pica:0x0124`, `pica:0x0125`, `pica:0x0126`, `pica:0x0130`: Exact register effect/precision/ordering across documented modes is not established by current captures.
+- `pica:0x0080`: 2D and cube sampling; projected and shadow textures stop.
+- `pica:0x0083`, `pica:0x0093`, `pica:0x009B`: Nearest and linear mip filters and documented wrap modes 0-3; undocumented wrap encodings 4-7 stop.
+- `pica:0x00E0`: Combiner buffer updates and fog, not gas accumulation; fog mode 7 stops.
+- `pica:0x0100`: Ordinary color operations; gas and shadow fragment operations stop.
+- `pica:0x0252`, `pica:0x0254`: geometry subdivision mode: MISC0 = 1 and MISC1 (2 Loop, 3 Catmull-Clark) select the variable-size input layout of the loaded geometry program; what the unit does in that mode with no program loaded is undocumented and not modelled.
+- `pica:0x0289`, `pica:0x028B`, `pica:0x028C`: geometry input layout: the point- and variable-mode register order and the EMIT slot order (0,1,2 or 0,2,1 by winding) are assumed, not yet confirmed by a hardware capture or homebrew test.
+
+**Service requests**
+
+- `srv::0x000C`, `srv::0x000D`: Measure semaphore saturation when notifications have been removed without consuming wait permits, including the returned recipient count for `0x000D`. See [SRV notifications](docs/coverage/3ds/SRV-NOTIFICATIONS.md).
+
+- `csnd:SND:0x0003`: Compare channel status +8 after a block change and status dump: [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) describes an address; [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/csnd/csnd_snd.cpp) writes zero.
+- `csnd:SND:0x0004`: Determine direct packet layout and ordering relative to a pending shared command list.
+- `csnd:SND:0x000C`: Determine whether reset clears channel and capture leases, queued commands and status bytes.
+- `dsp::DSP:0x0005`: Identify FIFO input descriptor, count units and behavior when full.
+- `dsp::DSP:0x0006`: Identify FIFO output descriptor and short-read count or stall result.
+- `dsp::DSP:0x001A`: Record I2S1 coefficient order, signed scale, history reset and saturation.
+- `dsp::DSP:0x001B`: Record I2S2 coefficient order and whether it shares I2S1 history.
+- `dsp::DSP:0x001C`: Establish EQ stage order and rounding between stages.
+- `dsp::DSP:0x001D`: Check permitted SPI2 read ranges, length encoding and error descriptor.
+- `dsp::DSP:0x001E`: Check permitted SPI2 write ranges and refusal behavior without probing undocumented hardware writes.
+- `dsp::DSP:0x0020`: Compare output on speakers and jack with forcing on and off. Check whether the reported insertion bit changes and what an invalid value returns.
+- `hid:USER:0x0001`: Does the service ignore, sign-extend or reject high halves? CFG stores s16, not evidence of IPC narrowing.
+- `hid:USER:0x0002`: Which CFG copy is reloaded? Check result with no calibration and whether an active contact changes immediately.
+- `hid:USER:0x0003`, `hid:USER:0x0004`, `hid:USER:0x0005`, `hid:USER:0x0006`, `hid:USER:0x0007`, `hid:USER:0x0008`, `hid:USER:0x0009`, `hid:USER:0x000F`, `hid:USER:0x0010`: No operation identified. Establish the accepted header, reply and state change; do not infer it from adjacent IDs.
+- `hid:USER:0x000B`: Determine arguments, initial accumulator state and repeated-start error.
+- `hid:USER:0x000C`: Confirm whether this ends calibration and whether stopping without a start commits or discards data.
+- `hid:USER:0x000D`: Confirm setter, coefficient order and invalid-range result.
+- `hid:USER:0x000E`: Record returned coefficient widths, units and state before calibration.
+- `ir:USER:0x0001`: Check non-shared buffer ownership and duplicate-init error, including failure before publication.
+- `ir:USER:0x0002`: Does a pending connection signal before teardown? Check repeated finalize and event lifetime.
+- `ir:USER:0x0003`: Does clearing RX discard a partially received packet and reset the receive error?.
+- `ir:USER:0x0004`: Does clearing TX cancel the active packet, queued packets or both? Check completion signal.
+- `ir:USER:0x0005`: Record timeout and event order without a peer, including cancellation.
+- `ir:USER:0x0006`: Determine which device IDs can fail synchronously and how failed attempts update trying status.
+- `ir:USER:0x0007`: Establish scan order, timeout, role selection and cancellation reply.
+- `ir:USER:0x0008`: Establish accepted roles and how no match is distinguished from a pending request.
+- `ir:USER:0x0009`: Check idle disconnect result and which status bytes and events change on failure.
+- `ir:USER:0x000A`: Compare the copied receive handle before init and after finalize. Does identity survive a session change?.
+- `ir:USER:0x000B`: Test send handle retrieval outside initialization and signal retention across a failed send.
+- `ir:USER:0x000C`: Check pre-init status handle and whether an unsuccessful connection attempt signals it.
+- `ir:USER:0x000D`: Distinguish no connection from TX queue full; check result and whether either signals completion.
+- `ir:USER:0x000E`: Verify mapped-buffer release and returned descriptor on a large failed send.
+- `ir:USER:0x000F`: Establish output descriptor, actual length field and empty queue result.
+- `ir:USER:0x0010`: Check mapped output on short buffers and whether truncation consumes the packet.
+- `ir:USER:0x0011`: Is RX error returned as result or payload, and does reading clear it?.
+- `ir:USER:0x0012`: Is TX error returned as result or payload, and does reading clear it?.
+- `ir:USER:0x0013`: Verify status width and idle, connecting and failed codes against shared byte changes.
+- `ir:USER:0x0014`: Check trying-state value after timeout and whether a query clears it.
+- `ir:USER:0x0015`: Identify RX free/used word order and whether descriptor storage counts.
+- `ir:USER:0x0016`: Identify TX free/used units and treatment of an in-flight send.
+- `ir:USER:0x0017`: Record disconnected role value and which transition changes it.
+- `ir:USER:0x0018`: Check invalid packet counts and block permissions, partial initialization and shared ownership on failure.
+- `ir:USER:0x0019`: Distinguish count from index with two queued packets. Verify empty and excessive-release results.
+- `ir:USER:0x001A`: Identify when a changed ID affects outgoing frames and whether connected changes fail.
+- `ir:rst:0x0002`: Check raw mode values and flags against calibrated readings. Separate sample rate from reply format.
+- `ir:rst:0x0003`: Does shutdown reset calibration or clear the event? Check repeated shutdown result separately from power-off delay.
+- `ir:rst:0x0004`: Identify source of returned byte and behavior when its backing record is missing.
+- `ir:rst:0x0005`: Identify state byte and transition that changes it.
+- `ir:rst:0x0006`: Identify packed pair, byte order and reset values.
+- `ir:rst:0x0007`: Establish C-stick parameters, valid ranges, result on invalid input and persistence.
+- `ir:rst:0x0008`: Identify effects of the two bytes and whether the operation commits calibration.
+- `ir:rst:0x0009`: Determine which saved or current pair is returned and in which reply words.
+- `ir:u:0x0001`: Measure duplicate initialization, unavailable transceiver and wake-up failure results.
+- `ir:u:0x0002`: Check outstanding transfers and retained event state after shutdown or power failure.
+- `ir:u:0x0003`: Determine when hardware accepts a second send and what happens if cancelled before drain.
+- `ir:u:0x0004`: Does waiting for TX during RX return Ready, block or cancel? Record result.
+- `ir:u:0x0005`: Check nonzero variable-length mode, minimum accepted length and termination on a short burst.
+- `ir:u:0x0006`: Check wait during TX and count returned on cancellation of a partial receive.
+- `ir:u:0x0007`: Does the count advance per byte or completed frame? Check reset and rollover.
+- `ir:u:0x0009`: Establish invalid divisor and active-transfer rate-change errors, including hardware refusal.
+- `ir:u:0x000B`: Measure transmit latch cutoff and whether a second write rearms it.
+- `ir:u:0x000C`: Confirm receive polarity with an independent light source and whether the bit is latched.
+- `ir:u:0x000E`: Verify which receive boundary signals, and signal state after cancel and retry.
+- `ir:u:0x0010`: Check fault bit meanings and whether a read clears sleep interruption.
+- `ir:u:0x0011`: Determine invalid mode result and IER changes on real sleep entry during a transfer.
+- `ir:u:0x0012`: Determine invalid state result and whether waking restores an interrupted operation.
+- `mic:u:0x0008`: Determine gain mapping and clipping threshold on a known input.
+- `mic:u:0x000C`: Record fixed-point IIR rounding, saturation and history on restart.
+- `mic:u:0x000D`: Measure clamp transfer curve independently of gain.
+- `mic:u:0x0010`: Resolve version versus inverted zero flag: compare subsequent service behavior for zero and two different nonzero inputs.
+
+**Kernel calls**
+
+- `0x0D`, `0x0F`: Old 3DS initial thread core settings only; non-full affinity counts or invalid buffers stop; mutation and New 3DS core settings are not modelled.
+- `0x13`, `0x14`: recursive ownership, release and waiting-thread priority donation are implemented; exact hardware resource-limit and invalid-state results remain unverified.
+- `0x17`, `0x18`, `0x19`, `0x1A`, `0x1B`: event and timer lifecycle is implemented; pulse event semantics and precise hardware timing are unverified.
+- `0x2D`: connects to srv: or a guest-created named port in the same relift process; unknown ports stop with a report.
+- `0x32`, `0x4F`: guest IPC supports queued sessions, handle/PID and static translation, private single-page fragments and full pages with optional partial edges from a live mapped backing; unbacked whole pages, stale writeback ranges, cross-backing buffers, unmatched replies and PXI stop.
+- `0x33`, `0x34`, `0x7D`: current process only; special and exited-thread reopen cases and full per-page flags are not modelled.
+- `0x3E`, `0x66`, `0x71`, `0x72`: Exact argument/result and firmware/permission matrix remain unverified.
+- `0x47`, `0x48`, `0x4A`: private and named in-process ports, bounded session queue and accept; malformed and closed-port edge cases are partial.
+- `0x49`: paired in-process guest session handles, one synchronous request in flight.
+- `0x65`: bounded enumeration of the current application process only; no system or additional application processes.
+- `0x70`: R/RW private heap protection and single-threaded non-executable heap alias map/unmap through a real current-process handle; other cases stop.
+
 ### Atari 2600 (`a2600`)
 
 #### Cartridge-to-console build (large; hardware comparison later)
