@@ -13,6 +13,7 @@ enum Scene {
     Triangle,
     Indexed,
     Fetch,
+    Texture,
 }
 
 fn image(scene: Scene) -> Vec<u8> {
@@ -133,6 +134,35 @@ fn image(scene: Scene) -> Vec<u8> {
             0x206,
             0x43f,
         ];
+        if scene == Scene::Texture {
+            words(
+                0x200,
+                &[
+                    0x7e0002f1, 0x7e0202f0, 0xf09c0f00, 0x00400400, 0xbf8c0000, 0xf800180f,
+                    0x07060504, 0xbf810000,
+                ],
+            );
+            words(0x800, &[0xff0000ff; 64 * 3]);
+            words(0x904, &[0xff00ff00]);
+            packets.extend([
+                0xc00e7600,
+                0x0a,
+                0x41,
+                12 << 1,
+                (attributes + 0x800) >> 8,
+                10 << 20,
+                2 | (2 << 14),
+                0x90800fac,
+                63 << 13,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ]);
+        }
         if scene == Scene::Fetch {
             words(
                 0x100,
@@ -250,6 +280,11 @@ fn ps4_gnm_fetch() {
     show(Scene::Fetch);
 }
 
+#[test]
+fn ps4_gnm_texture() {
+    show(Scene::Texture);
+}
+
 fn show(scene: Scene) {
     let triangle = scene != Scene::Clear;
     let root = tiny::scratch(match scene {
@@ -257,6 +292,7 @@ fn show(scene: Scene) {
         Scene::Triangle => "ps4-triangle",
         Scene::Indexed => "ps4-indexed",
         Scene::Fetch => "ps4-fetch",
+        Scene::Texture => "ps4-texture",
     });
     let project = root.join("game");
     let capture = root.join("capture");
@@ -311,7 +347,12 @@ fn show(scene: Scene) {
             let sample_x = if scene == Scene::Fetch { WIDTH - 1 - x } else { x };
             let red = !triangle
                 || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
-            let wrong = p[..3] != [if red { 255 } else { 0 }, 0, 0];
+            let expected = match (red, scene) {
+                (false, _) => [0, 0, 0],
+                (true, Scene::Texture) => [0, 255, 0],
+                (true, _) => [255, 0, 0],
+            };
+            let wrong = p[..3] != expected;
             if wrong && first.is_none() {
                 first = Some((x, y, red, p[..3].to_vec()));
             }

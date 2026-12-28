@@ -44,6 +44,12 @@ pub fn has_fetch(code: &[u32]) -> bool {
     code.first() == Some(&0xbe862104)
 }
 
+/// One 256-bit T# at s[0:7] and one S# at s[8:11] for a terminal
+/// IMAGE_SAMPLE_LZ followed by S_WAITCNT 0, MRT0 and S_ENDPGM.
+pub fn has_sample(code: &[u32]) -> bool {
+    matches!(code, [.., 0xf09c0f00, _, 0xbf8c0000, 0xf800180f, _, _])
+}
+
 /// Bound discovery at an instruction boundary, not an ignored operand word.
 pub fn program_words(code: &[u32]) -> Option<usize> {
     let mut i = 0;
@@ -53,7 +59,7 @@ pub fn program_words(code: &[u32]) -> Option<usize> {
             return (end <= code.len()).then_some(end);
         }
         i += match word {
-            0xf800180f | 0xf80008cf => 2,
+            0xf800180f | 0xf80008cf | 0xf09c0f00 => 2,
             _ => nop_words(word).max(1),
         };
     }
@@ -84,6 +90,36 @@ fn fetch(m: &mut Module, entry: &mut Vec<u32>, v: &mut [u32; 256], dst: usize) {
     for i in 0..4 {
         v[dst + i] = m.emit(op::COMPOSITE_EXTRACT, uint, &[value, i as u32]);
     }
+}
+
+fn sample(m: &mut Module, entry: &mut Vec<u32>, v: &mut [u32; 256], args: u32) -> Result<(), String> {
+    let src = args as u8;
+    let dst = (args >> 8) as u8;
+    if args >> 16 != 0x40 || src == 255 || dst > 252 {
+        return Err("gfx7: unsupported IMAGE_SAMPLE_LZ operands".into());
+    }
+    let float = m.t_f32();
+    let uint = m.t_u32();
+    let image = m.t_image([float, 1, 0, 0, 0, 1, 0]);
+    let combined = m.t_sampled_image(image);
+    let ptr = m.t_ptr(0, combined);
+    let var = m.global(ptr, 0);
+    m.deco(var, 34, &[1]);
+    m.deco(var, 33, &[3]);
+    entry.push(var);
+    let resource = m.emit(op::LOAD, combined, &[var]);
+    let x = m.bitcast(float, reg(v, src)?);
+    let y = m.bitcast(float, reg(v, src + 1)?);
+    let xy = m.t_vec(float, 2);
+    let uv = m.emit(op::COMPOSITE_CONSTRUCT, xy, &[x, y]);
+    let zero = m.c_f32(0);
+    let rgba = m.t_vec(float, 4);
+    let texel = m.emit(op::IMAGE_SAMPLE_EXPLICIT_LOD, rgba, &[resource, uv, 2, zero]);
+    for i in 0..4 {
+        let channel = m.emit(op::COMPOSITE_EXTRACT, float, &[texel, i]);
+        v[usize::from(dst) + i as usize] = m.bitcast(uint, channel);
+    }
+    Ok(())
 }
 
 /// Lower a complete wave64 program with one full POS0 or valid-mask MRT0
@@ -139,7 +175,6 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             fetch(&mut m, &mut entry, &mut v, dst);
         }
     }
-    inst(&mut m.head, op::ENTRY_POINT, &entry);
     let mut words = body.iter();
     while let Some(&word) = words.next() {
         match nop_words(word) {
@@ -149,6 +184,14 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 continue;
             }
             _ => {}
+        }
+        if word == 0xf09c0f00 && pixel && words.len() == 2 {
+            let operands = words.next().ok_or("gfx7: missing MIMG operands")?;
+            if words.next() != Some(&0xbf8c0000) {
+                return Err("gfx7: expected full wait after sample".into());
+            }
+            sample(&mut m, &mut entry, &mut v, *operands)?;
+            continue;
         }
         let dst = (word >> 17) as u8 as usize;
         let src1 = (word >> 9) as u8;
@@ -164,6 +207,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             return Err(format!("gfx7: unsupported instruction {word:#x}"));
         }
     }
+    inst(&mut m.head, op::ENTRY_POINT, &entry);
     let mut rgba = [0; 4];
     for (value, index) in rgba.iter_mut().zip(channels.to_le_bytes()) {
         *value = m.bitcast(float, reg(&v, index)?);

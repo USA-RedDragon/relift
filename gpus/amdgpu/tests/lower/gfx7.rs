@@ -66,6 +66,21 @@ fn gfx7_fetch_subroutine() {
     }
 }
 
+/// Sea Islands table 12.12: sample base level, all four channels.
+#[test]
+fn gfx7_sample_level_zero() {
+    let code = [
+        0x7e0002f0, 0x7e0202f0, 0xf09c0f00, 0x00400400, 0xbf8c0000, 0xf800180f, 0x07060504,
+        0xbf810000,
+    ];
+    spirv_val(&lower(&code, true).unwrap());
+    for (index, bit) in [(2, 8), (2, 12), (2, 15), (2, 18), (3, 16), (3, 21), (4, 0)] {
+        let mut bad = code;
+        bad[index] ^= 1 << bit;
+        assert!(lower(&bad, true).is_err());
+    }
+}
+
 #[test]
 fn gfx7_two_per_lane_vcc_selections_and_red() {
     for (code, pixel) in [(VS, false), (PS, true)] {

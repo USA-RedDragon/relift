@@ -84,7 +84,13 @@ impl Catalog {
                 "    {{ .source = {:#x}ull, .stage = {}, .wave_size = 64, .user_sgprs = {}, .code = ci_code{i}, .code_bytes = sizeof ci_code{i}, .spv = ci_spv{i}, .spv_bytes = sizeof ci_spv{i} }},",
                 s.pc,
                 if s.pixel { 1 } else { 3 },
-                if relift_gpu_amdgpu::gfx7::has_fetch(&s.code) { 6 } else { 0 }
+                if relift_gpu_amdgpu::gfx7::has_fetch(&s.code) {
+                    6
+                } else if relift_gpu_amdgpu::gfx7::has_sample(&s.code) {
+                    12
+                } else {
+                    0
+                }
             )?;
         }
         writeln!(c, "}};")?;

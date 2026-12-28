@@ -5,6 +5,7 @@
 #include "draw.h"
 #include "orbis_int.h"
 #include "vkdev.h"
+#include "vkg_types.h"
 
 bool rl_orbis_ci_require(void)
 {
@@ -43,6 +44,27 @@ static bool index_type(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->header != 0xc0002a00 || k->body[0] != 0)
         return rl_orbis_pm4_fail(p, k, "expected CI 16-bit little-endian indices");
     state->stride = 2;
+    return true;
+}
+
+/** @brief Sea Islands tables 8.11 and 8.12. AMD CI AddrLib selects tile
+ * index 8 for linear aligned. Zero S# selects normalized point and wrap.
+ */
+static bool texture_2d(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_texture *texture)
+{
+    uint32_t base = rl_orbis_pm4_reg(p, 0x2c0c), size = rl_orbis_pm4_reg(p, 0x2c0e);
+    uint32_t shape = rl_orbis_pm4_reg(p, 0x2c10);
+    uint32_t width = 1 + (size & 0x3fff), height = 1 + ((size >> 14) & 0x3fff);
+    uint32_t pitch = 1 + ((shape >> 13) & 0x3fff);
+    if (!base || rl_orbis_pm4_reg(p, 0x2c0d) != (10u << 20) || (size >> 28) ||
+        rl_orbis_pm4_reg(p, 0x2c0f) != 0x90800fac || (shape & 0xf8001fff) || pitch < width || pitch % 64)
+        return rl_orbis_pm4_fail(p, k, "CI requires linear aligned 2D RGBA8 UNORM level zero");
+    uint64_t addr = (uint64_t)base << 8;
+    if (!rl_orbis_guest_accessible(addr, (uint64_t)pitch * height * 4, RL_VM_R))
+        return rl_orbis_pm4_fail(p, k, "unreadable CI texture");
+    *texture = (rl_orbis_texture){ .combined = true, .sampled_format = VK_FORMAT_R8G8B8A8_UNORM, .depth = 1,
+        .image = { .address = addr, .width = width, .height = height, .pitch = pitch * 4,
+                   .bytes_per_pixel = 4, .storage_rows = height } };
     return true;
 }
 
@@ -117,6 +139,16 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         abi[0][35] = desc & 0xffff;
         pair.abi = abi;
     }
+    rl_orbis_texture texture;
+    if (rl_orbis_pm4_reg(p, 0x2c0b) != ps->user_sgprs << 1 ||
+        rl_orbis_pm4_reg(p, 0x2c0a) != (ps->user_sgprs ? 0x41u : 0u))
+        return rl_orbis_pm4_fail(p, k, "unsupported CI PS resource registers");
+    if (ps->user_sgprs) {
+        if (!texture_2d(p, k, &texture))
+            return false;
+        pair.texture = &texture;
+        pair.abi = abi;
+    }
     d.instances = 1;
     d.primitive = RL_ORBIS_PRIM_TRIANGLES;
     d.raster = (rl_orbis_raster){ .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
@@ -137,12 +169,14 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     for (unsigned i = 1; i < k->count; ++i) {
         unsigned reg = first + i - 1;
         switch (reg) {
+        case 0x2c0a: case 0x2c0b: case 0x2c0c: case 0x2c0d: case 0x2c0e: case 0x2c0f: case 0x2c10:
         case 0x2c4b: case 0x2c4c: case 0x2c4d: case 0x2c4e: case 0x2c4f: case 0x2c50: case 0x2c51:
         case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00d: case 0xa08e: case 0xa08f:
         case 0xa10f: case 0xa110: case 0xa111: case 0xa112: case 0xa113: case 0xa1c3: case 0xa1c5:
         case 0xa202: case 0xa204: case 0xa206: case 0xa318: case 0xa319: case 0xa31a: case 0xa31c:
             continue;
-        case 0x2c09: case 0x2c0a: case 0x2c0b: case 0x2c49: case 0xa00c: case 0xa114:
+        case 0x2c11: case 0x2c12: case 0x2c13: case 0x2c14: case 0x2c15: case 0x2c16: case 0x2c17:
+        case 0x2c09: case 0x2c49: case 0xa00c: case 0xa114:
         case 0xa31b: case 0xa31d:
             if (!k->body[i])
                 continue;
