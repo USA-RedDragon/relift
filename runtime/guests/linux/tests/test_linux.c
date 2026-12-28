@@ -1323,9 +1323,15 @@ TEST(fchmodat2_chown_xattrs_sendfile_and_pselect6)
     put_str(m, file);
     put_str(m + 0x200, "user.relift");
     put_str(m + 0x300, "value");
+    CHECK_EQ(sys(c, NR_setxattr, m, m + 0x200, 0, 65537, 0, 0), -L_E2BIG);
+    CHECK_EQ(sys(c, NR_lsetxattr, m, m + 0x200, 0, 65537, 4, 0), -L_EINVAL);
     int64_t sr = sys(c, NR_setxattr, m, m + 0x200, m + 0x300, 5, 0, 0);
     CHECK(sr == 0 || sr == -L_ENOTSUP);
     if (sr == 0) {
+        put_str(m + 0x400, "guarded");
+        CHECK_EQ(sys(c, NR_getxattr, m, m + 0x200, m + 0x401, 4, 0, 0), -L_ERANGE);
+        CHECK_EQ(sys(c, NR_listxattr, m, m + 0x401, 1, 0, 0, 0), -L_ERANGE);
+        CHECK(memcmp(cstr(m + 0x400), "guarded", 8) == 0);
         CHECK_EQ(sys(c, NR_getxattr, m, m + 0x200, m + 0x400, 64, 0, 0), 5);
         CHECK(memcmp(cstr(m + 0x400), "value", 5) == 0);
         CHECK_EQ(sys(c, NR_getxattr, m, m + 0x200, 0, 0, 0, 0), 5);

@@ -588,9 +588,23 @@ static long xattr_calls(void)
         if (call6(nr, arg, (long)key, (long)value, 3, 1, 0) ||
             call6(nr, arg, (long)key, (long)value, 3, 1, 0) != -17)
             return 84 + form;
+        if (call6(nr, arg, (long)key, 0, 65537, 0, 0) != -7 ||
+            call6(nr, arg, (long)key, 0, 65537, 4, 0) != -22)
+            return 106 + form;
+        if (call6(nr, arg, (long)key, (long)value, 3, 4, 0) != -22 ||
+            call6(nr, arg, (long)key, (long)value, 3, 2, 0))
+            return 97 + form;
         char b[128];
-        if (call4(nr + 3, arg, (long)key, 0, 0) != 3 || call4(nr + 3, arg, (long)key, (long)b, 2) != -34 ||
-            call4(nr + 3, arg, (long)key, (long)b, sizeof b) != 3 || b[0] != 'x' || b[1] != 'y' || b[2] != 'z')
+        for (unsigned j = 0; j < sizeof b; j++)
+            b[j] = '!';
+        if (call4(nr + 3, arg, (long)key, 0, 0) != 3 || call4(nr + 3, arg, (long)key, (long)(b + 1), 2) != -34 ||
+            call4(nr + 6, arg, (long)(b + 1), 1, 0) != -34)
+            return 100 + form;
+        for (unsigned j = 0; j < sizeof b; j++)
+            if (b[j] != '!')
+                return 103 + form;
+        if (call4(nr + 3, arg, (long)key, (long)(b + 1), 3) != 3 || b[0] != '!' || b[1] != 'x' ||
+            b[2] != 'y' || b[3] != 'z' || b[4] != '!')
             return 87 + form;
         long size = call4(nr + 6, arg, (long)b, sizeof b, 0);
         int found = 0;

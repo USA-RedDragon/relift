@@ -135,6 +135,10 @@ static int64_t xattr(char what, char on, const uint64_t a[6])
     }
     uint64_t vaddr = what == 'l' ? a[1] : a[2];
     uint64_t size = what == 'l' ? a[2] : what == 'r' ? 0 : a[3];
+    if (what == 's' && ((uint32_t)a[4] & ~UINT32_C(3)))
+        return -L_EINVAL;
+    if (what == 's' && size > XATTR_MAX)
+        return -L_E2BIG;
     if (size > XATTR_MAX)
         size = XATTR_MAX;
     void *buf = size ? malloc(size) : NULL;
