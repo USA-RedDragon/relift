@@ -315,6 +315,7 @@ TEST(cfg_country_code_table_round_trips_and_rejects_gaps)
         uint32_t code[] = { 0x00090040u, id };
         CHECK_EQ(request(c, cfg, code, 2, out), RL_OK);
         if (out[1] != CTR_OK) {
+            CHECK_EQ(out[0], 0x00090080u);
             CHECK_EQ(out[1], 0xD90103FAu);
             CHECK(id != 1 && id != 49 && id != 186);
             continue;

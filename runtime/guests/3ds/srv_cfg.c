@@ -155,7 +155,7 @@ static int country(ctr_call *k)
     uint16_t value = (uint16_t)k->cmd[1];
     if (k->cmd[0] == 0x00090040u) {
         if (value >= 0xBB || !countries[value][0])
-            return ctr_reply(k, not_found, 1);
+            return ctr_reply(k, not_found, 2);
         return word(k, country_code(value));
     }
     if (k->cmd[0] == 0x000A0040u) {
@@ -171,7 +171,8 @@ static int country(ctr_call *k)
     return ctr_unsupported(k, "unknown country string result or unsupported packet");
 }
 
-/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x0008 cfg:u:0x0009 cfg:u:0x000A cfg:u:0x000B
+/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x000B
+/// coverage: 3ds/ipc cfg:u:0x0008 cfg:u:0x0009 cfg:u:0x000A
 static const ctr_cmd cfg_cmds[] = {
     { 0x0001, "GetConfigInfoBlk2", get_block },
     { 0x0002, "SecureInfoGetRegion", secure_info_get_region },
