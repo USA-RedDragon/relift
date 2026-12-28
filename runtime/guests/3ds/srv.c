@@ -14,7 +14,12 @@
 enum {
     SRV_REGISTER_CLIENT = 0x1,
     SRV_ENABLE_NOTIFICATION = 0x2,
+    SRV_REGISTER_SERVICE = 0x3,
+    SRV_UNREGISTER_SERVICE = 0x4,
     SRV_GET_SERVICE_HANDLE = 0x5,
+    SRV_REGISTER_PORT = 0x6,
+    SRV_UNREGISTER_PORT = 0x7,
+    SRV_GET_PORT = 0x8,
     SRV_SUBSCRIBE = 0x9,
     SRV_UNSUBSCRIBE = 0xA,
     SRV_RECEIVE_NOTIFICATION = 0xB,
@@ -92,6 +97,142 @@ static int notification_reply(uint32_t *cmd, uint32_t normal, uint32_t result)
     cmd[1] = result;
     ctr_ipc_reply(cmd, ctr_ipc_id(cmd[0]), normal, NULL, 0);
     return 0;
+}
+
+static uint32_t registry_name(const uint32_t *cmd, char name[9])
+{
+    uint32_t n = cmd[3];
+    if (!n || n > 8)
+        return 0xD9006405u;
+    name_of(cmd[1], cmd[2], n, name);
+    return memchr(name, 0, n) ? 0xD9006407u : CTR_OK;
+}
+
+static ctr_srv_port_entry *registry_find(const char *name, bool named)
+{
+    for (uint32_t i = 0; i < ctr_p.srv_port_count; ++i) {
+        ctr_srv_port_entry *e = &ctr_p.srv_ports[i];
+        if (e->named == named && strcmp(e->name, name) == 0)
+            return e;
+    }
+    return NULL;
+}
+
+void ctr_srv_ports_wake(void)
+{
+    if (ctr_p.exiting)
+        return;
+    for (ctr_thread *t = ctr_p.threads; t; t = t->next)
+        if (t->srv_port_waiting)
+            ctr_wake(t, CTR_OK, 0);
+}
+
+void ctr_srv_ports_close(void)
+{
+    while (ctr_p.srv_port_count)
+        ctr_obj_unref(&ctr_p.srv_ports[--ctr_p.srv_port_count].client->o);
+}
+
+static void registry_wait(ctr_thread *t)
+{
+    t->srv_port_waiting = true;
+    t->wn = 0;
+    t->wdone = false;
+    t->warb = NULL;
+    ctr_block(t, 0);
+    t->srv_port_waiting = false;
+}
+
+static int registry_handle_reply(uint32_t *cmd, uint32_t result, uint32_t descriptor, uint32_t handle)
+{
+    cmd[0] = ctr_ipc_header(ctr_ipc_id(cmd[0]), 1, 2);
+    cmd[1] = result;
+    cmd[2] = descriptor;
+    cmd[3] = handle;
+    return 0;
+}
+
+static int registry_register(ctr_thread *t, uint32_t *cmd, ctr_obj *given, bool named)
+{
+    char name[9] = {0};
+    uint32_t sh = 0, ch = 0, result = registry_name(cmd, name);
+    if (result == CTR_OK && (registry_find(name, named) || (!named && ctr_service_find(name))))
+        result = 0xD9001BFCu;
+    if (result == CTR_OK && ctr_p.srv_port_count + ctr_p.service_count >= 0xA0u)
+        result = 0xD86067F3u;
+    if (result == CTR_OK && named && (!given || given->kind != CTR_K_PORT_CLIENT))
+        result = CTR_INVALID_HANDLE;
+    if (result == CTR_OK && !named) {
+        const char unnamed[9] = {0};
+        if (ctr_guest_port_create(unnamed, cmd[4], &sh, &ch) != CTR_OK)
+            result = 0xD9001BFCu;
+        else
+            given = ctr_handle_get(t, ch);
+    }
+    if (result == CTR_OK) {
+        ctr_obj_ref(given);
+        ctr_srv_port_entry *entry = &ctr_p.srv_ports[ctr_p.srv_port_count++];
+        *entry = (ctr_srv_port_entry){ .client = (ctr_guest_port *)given, .named = named };
+        memcpy(entry->name, name, sizeof name);
+        ctr_srv_ports_wake();
+    }
+    if (ch)
+        ctr_handle_close(ch);
+    return named ? notification_reply(cmd, 1, result) : registry_handle_reply(cmd, result, 0x10u, sh);
+}
+
+static int registry_unregister(uint32_t *cmd, bool named)
+{
+    char name[9];
+    uint32_t result = registry_name(cmd, name);
+    if (result == CTR_OK) {
+        ctr_srv_port_entry *e = registry_find(name, named);
+        if (e) {
+            ctr_obj_unref(&e->client->o);
+            *e = ctr_p.srv_ports[--ctr_p.srv_port_count];
+            ctr_srv_ports_wake();
+        } else {
+            result = !named && ctr_service_find(name) ? CTR_SRV_NOT_REGISTERED : 0xD8801BFAu;
+        }
+    }
+    return notification_reply(cmd, 1, result);
+}
+
+static int registry_get_port(ctr_thread *t, uint32_t *cmd)
+{
+    char name[9];
+    uint32_t handle = 0, result = registry_name(cmd, name);
+    bool wait = (uint8_t)cmd[4] != 0;
+    if (result == CTR_OK && !allowed(name))
+        result = CTR_SRV_NOT_REGISTERED;
+    if (result == CTR_OK) {
+        ctr_srv_port_entry *entry = registry_find(name, true);
+        while (!entry && wait) {
+            registry_wait(t);
+            entry = registry_find(name, true);
+        }
+        if (!entry)
+            result = 0xD8801BFAu;
+        else if (!wait)
+            result = ctr_handle_add(&entry->client->o, &handle);
+    }
+    return registry_handle_reply(cmd, result, 0, handle);
+}
+
+static int registry_connect(ctr_thread *t, uint32_t *cmd, const char *name, ctr_srv_port_entry *port)
+{
+    uint32_t handle = 0, result;
+    bool wait = !(cmd[4] & 1u);
+    for (;;) {
+        if (port) {
+            result = ctr_guest_port_connect(port->client, &handle);
+            if (!wait || result != 0xD0401834u)
+                break;
+        }
+        registry_wait(t);
+        port = registry_find(name, false);
+    }
+    return registry_handle_reply(cmd, result, 0x10u, handle);
 }
 
 static int enable_notification(ctr_session *s, uint32_t *cmd)
@@ -236,6 +377,25 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     case SRV_PUBLISH_AND_GET_SUBSCRIBER:
         ctr_ipc_req_free(&r);
         return cmd[0] == 0x000D0040u ? publish_notification(c, s, cmd, true) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_REGISTER_SERVICE:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x00030100u ? registry_register(t, cmd, NULL, false) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_UNREGISTER_SERVICE:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x000400C0u ? registry_unregister(cmd, false) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_REGISTER_PORT: {
+        int result = cmd[0] == 0x000600C2u && cmd[4] == 0
+                         ? registry_register(t, cmd, r.handle_count ? r.handles[0] : NULL, true)
+                         : ctr_ipc_unknown(c, s, cmd[0]);
+        ctr_ipc_req_free(&r);
+        return result;
+    }
+    case SRV_UNREGISTER_PORT:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x000700C0u ? registry_unregister(cmd, true) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_GET_PORT:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x00080100u ? registry_get_port(t, cmd) : ctr_ipc_unknown(c, s, cmd[0]);
     case SRV_GET_SERVICE_HANDLE: {
         ctr_ipc_req_free(&r);
         char name[9];
@@ -245,6 +405,9 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
             ctr_ipc_reply(cmd, id, 1, NULL, 0);
             return 0;
         }
+        ctr_srv_port_entry *port = registry_find(name, false);
+        if (port)
+            return registry_connect(t, cmd, name, port);
         const ctr_service *svc = ctr_service_find(name);
         if (!svc)
             return missing(c, name, "GetServiceHandle");

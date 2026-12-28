@@ -57,6 +57,8 @@ static uint64_t entry_y2r_transfer(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_y2r_pixels(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_mvd_size(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_mvd_waiter(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_srv_dynamic(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_srv_dynamic_waiter(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
@@ -72,6 +74,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 44, 4, RL_FN_MAY_UNWIND, entry_y2r_pixels },
     { TEXT + 48, 4, RL_FN_MAY_UNWIND, entry_mvd_size },
     { TEXT + 52, 4, RL_FN_MAY_UNWIND, entry_mvd_waiter },
+    { TEXT + 56, 4, RL_FN_MAY_UNWIND, entry_srv_dynamic },
+    { TEXT + 60, 4, RL_FN_MAY_UNWIND, entry_srv_dynamic_waiter },
 };
 
 static bool boot_model(bool new_prod)
@@ -317,6 +321,163 @@ static uint32_t srv_note_connect(rl_ctx *c)
     if (request_running(c, h, reg, 3, out) != RL_OK || out[0] != 0x00010040u || out[1] != CTR_OK)
         return 0;
     return h;
+}
+
+static const uint32_t srv_dynamic_name = 0x6E796C72u;
+
+static uint32_t srv_dynamic_close(rl_ctx *c, uint32_t handle)
+{
+    c->r[0] = handle;
+    return svc(c, 0x23) == RL_OK ? c->r[0] : UINT32_MAX;
+}
+
+static uint64_t entry_srv_dynamic_waiter(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t srv = srv_note_connect(c), out[16];
+    if (ctr_p.exiting)
+        return RL_PENDING;
+    if (!srv)
+        return (uint64_t)svc(c, 0x09);
+    const uint32_t get[] = { 0x00050100u, srv_dynamic_name, 0, 4, 0 };
+    ctr_write32(BUF + 0x30u, 1);
+    if (request_running(c, srv, get, 5, out) != RL_OK)
+        return RL_PENDING;
+    ctr_write32(BUF + 0x34u, out[0]);
+    ctr_write32(BUF + 0x38u, out[1]);
+    if (out[1] == CTR_OK)
+        ctr_write32(BUF + 0x3Cu, srv_dynamic_close(c, out[3]));
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t entry_srv_dynamic(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t srv = srv_note_connect(c), out[16];
+    if (ctr_p.exiting)
+        return RL_PENDING;
+    if (!srv)
+        return (uint64_t)svc(c, 0x03);
+    if (ctr_read32(BUF + 0x80u)) {
+        c->r[2] = 0;
+        c->r[3] = 1;
+        if (svc(c, 0x47) != RL_OK)
+            return RL_PENDING;
+        if (c->r[0] != CTR_OK)
+            return (uint64_t)svc(c, 0x03);
+        uint32_t reg[] = { 0x000600C2u, srv_dynamic_name, 0, 4, 0, c->r[2] };
+        uint32_t make[] = { 0x00080100u, srv_dynamic_name, 0, 4, 0 };
+        uint32_t remove[] = { 0x000700C0u, srv_dynamic_name, 0, 4 };
+        if (request_running(c, srv, reg, 6, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF, out[0]);
+        ctr_write32(BUF + 4, out[1]);
+        if (out[1] != CTR_OK)
+            return (uint64_t)svc(c, 0x03);
+        if (request_running(c, srv, reg, 6, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 8, out[1]);
+        if (srv_dynamic_close(c, reg[5]) != CTR_OK)
+            return (uint64_t)svc(c, 0x03);
+        if (request_running(c, srv, make, 5, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x0Cu, out[0]);
+        ctr_write32(BUF + 0x10u, out[1]);
+        c->r[1] = out[3];
+        if (svc(c, 0x48) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x14u, c->r[0]);
+        if (request_running(c, srv, remove, 4, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x18u, out[0]);
+        ctr_write32(BUF + 0x1Cu, out[1]);
+        if (request_running(c, srv, make, 5, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x20u, out[1]);
+    } else {
+        const uint32_t reg[] = { 0x00030100u, srv_dynamic_name, 0, 4, 1 };
+        const uint32_t get[] = { 0x00050100u, srv_dynamic_name, 0, 4, 1 };
+        const uint32_t remove[] = { 0x000400C0u, srv_dynamic_name, 0, 4 };
+        if (request_running(c, srv, reg, 5, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF, out[0]);
+        ctr_write32(BUF + 4, out[1]);
+        if (out[1] != CTR_OK || !out[3])
+            return (uint64_t)svc(c, 0x03);
+        if (request_running(c, srv, reg, 5, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 8, out[1]);
+        if (request_running(c, srv, get, 5, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x0Cu, out[0]);
+        ctr_write32(BUF + 0x10u, out[1]);
+        if (out[1] != CTR_OK || !out[3])
+            return (uint64_t)svc(c, 0x03);
+        uint32_t client = out[3];
+        if (request_running(c, srv, get, 5, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x14u, out[1]);
+        c->r[0] = 0x28;
+        c->r[1] = TEXT + 60;
+        c->r[2] = 0;
+        c->r[3] = CTR_STACK_TOP - 0x4000u;
+        c->r[4] = 0;
+        if (svc(c, 0x08) != RL_OK)
+            return RL_PENDING;
+        if (c->r[0] != CTR_OK)
+            return (uint64_t)svc(c, 0x03);
+        uint32_t worker = c->r[1];
+        ctr_write32(BUF + 0x28u, ctr_read32(BUF + 0x30u) == 1 && ctr_read32(BUF + 0x34u) == 0);
+        if (srv_dynamic_close(c, client) != CTR_OK)
+            return (uint64_t)svc(c, 0x03);
+        c->r[0] = worker;
+        c->r[2] = 100000000;
+        c->r[3] = 0;
+        if (svc(c, 0x24) != RL_OK)
+            return RL_PENDING;
+        if (c->r[0] != CTR_OK)
+            return (uint64_t)svc(c, 0x03);
+        if (request_running(c, srv, remove, 4, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x18u, out[0]);
+        ctr_write32(BUF + 0x1Cu, out[1]);
+        if (request_running(c, srv, remove, 4, out) != RL_OK)
+            return RL_PENDING;
+        ctr_write32(BUF + 0x20u, out[1]);
+    }
+    ctr_write32(BUF + 0x24u, 0x53525621u);
+    return (uint64_t)svc(c, 0x03);
+}
+
+TEST(srv_guest_registers_a_service_and_unblocks_a_second_client)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 56, 0x30, &code), 0);
+    CHECK_EQ(code, 0u);
+    CHECK_EQ(ctr_read32(BUF + 0x24u), 0x53525621u);
+    const uint32_t expected[] = { 0x00030042u, 0, 0xD9001BFCu, 0x00050042u, 0, 0xD0401834u, 0x00040040u, 0, 0xD8801BFAu };
+    for (uint32_t i = 0; i < sizeof expected / sizeof expected[0]; ++i)
+        CHECK_EQ(ctr_read32(BUF + 4 * i), expected[i]);
+    CHECK_EQ(ctr_read32(BUF + 0x28u), 1u);
+    CHECK_EQ(ctr_read32(BUF + 0x34u), 0x00050042u);
+    CHECK_EQ(ctr_read32(BUF + 0x38u), CTR_OK);
+    CHECK_EQ(ctr_read32(BUF + 0x3Cu), CTR_OK);
+}
+
+TEST(srv_guest_registers_and_removes_a_shared_client_port)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF + 0x80u, 1);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 56, 0x30, &code), 0);
+    CHECK_EQ(code, 0u);
+    CHECK_EQ(ctr_read32(BUF + 0x24u), 0x53525621u);
+    const uint32_t expected[] = { 0x00060040u, 0, 0xD9001BFCu, 0x00080042u, 0, 0, 0x00070040u, 0, 0xD8801BFAu };
+    for (uint32_t i = 0; i < sizeof expected / sizeof expected[0]; ++i)
+        CHECK_EQ(ctr_read32(BUF + 4 * i), expected[i]);
 }
 
 static uint32_t srv_note_enable(rl_ctx *c, uint32_t h)

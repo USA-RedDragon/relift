@@ -888,6 +888,10 @@ For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](ht
 - Read first: [3DS coverage notes](docs/coverage/3ds/notes.tsv).
 - Verify: Use authored command lists to isolate each sampler and geometry mode; compare output and emission order with console captures, and test scanout timing separately from rendered pixels.
 
+#### Service-manager registry scope
+
+- Partial: `srv:` `0x0004` and `0x0007` remove names owned by the foreground program; cross-process ownership rules and process-death cleanup beyond that program are not modeled. `0x0008` uses the foreground program's service access list; retail system-PID exemptions and the blocking-by-name path are not fully verified. Current Luma omits the ACL check, unlike the [original service-manager source](https://github.com/TuxSH/3ds_sm/blob/2a402476d3781d062fc069596ac45150ba6b6efd/source/services.c). See [registry behavior and sources](docs/coverage/3ds/SRV-PORTS.md).
+
 #### Kernel contracts and audio services (medium per group; needs console captures)
 
 - Missing: In-process threads, synchronization, IPC and common services run. Reply/receive ordering, endpoint closure, pulse timers and heap aliases still have unverified edges. CSND and the standard DSP audio pipe cover subsets, not capture or custom DSP behavior.

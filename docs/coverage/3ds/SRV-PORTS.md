@@ -1,0 +1,13 @@
+# Foreground service and named-port registration
+
+`srv:` tracks anonymous service ports and registered client ports in separate name spaces. The anonymous service name is registered with `srv:`; it is not a named kernel port reachable through `svcConnectToPort`. The registered name keeps a reference to the client endpoint. The caller gets the new server handle for `0003` and a copied client handle for `0008` with flags zero.
+
+| ID | Public wire | Evidence and boundary |
+|---|---|---|
+| `0003` | [RegisterService](https://3dbrew.org/wiki/SRV:RegisterService) | Creates an anonymous pair, returns the server with a move descriptor and enforces the supplied limit. A duplicate name is rejected. |
+| `0004` | [UnregisterService](https://3dbrew.org/wiki/SRV:UnregisterService) | Removes the registered service name and client reference; an absent name returns the published not-found result. The single foreground PID cannot exercise ownership rejection between two processes. |
+| `0006` | [RegisterPort](https://3dbrew.org/wiki/SRV:RegisterPort) | Registers a copied client port. Closing the sending handle does not remove the registry's reference. A duplicate name is rejected. |
+| `0007` | [UnregisterPort](https://3dbrew.org/wiki/SRV:UnregisterPort) | Removes the named registration, not the caller's other handles. Cross-PID ownership is not modeled. |
+| `0008` | [GetPort](https://3dbrew.org/wiki/SRV:GetPort) | Flags zero return a copied client handle or not-found. A nonzero flag waits for the name and returns no handle. The running fixture covers the immediate modes; a retail multi-process ACL and admission order are not claimed. |
+
+The [3dbrew service manager notes](https://3dbrew.org/wiki/Services) describe the foreground access list and built-in PID exemption. The [current Luma service manager](https://github.com/LumaTeam/Luma3DS/blob/78d2a27cc92220bde8365caa48e3291363f2e253/sysmodules/sm/source/services.c) documents that it removed access-list checks; its [original standalone source](https://github.com/TuxSH/3ds_sm/blob/2a402476d3781d062fc069596ac45150ba6b6efd/source/services.c) retains the checks. Relift checks its existing foreground access list and does not grant the built-in system exemptions or simulate cross-process ownership. The [fixed Luma reply dispatcher](https://github.com/LumaTeam/Luma3DS/blob/78d2a27cc92220bde8365caa48e3291363f2e253/sysmodules/sm/source/srv.c) documents reply descriptors. The relift foreground registry keeps missing-service diagnostics for `0005` where no service or registration is known; it waits for a free slot on a known full dynamic service when the nonblocking flag is clear. Two scheduled guest threads exercise both busy outcomes and close-to-wake behavior.

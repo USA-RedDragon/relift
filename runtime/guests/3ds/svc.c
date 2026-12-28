@@ -759,8 +759,6 @@ static int svc_thread_info(rl_ctx *c, ctr_thread *t)
     return RL_OK;
 }
 
-static uint32_t connect_guest_port(ctr_guest_port *port, uint32_t *handle);
-
 static ctr_guest_port *find_guest_port(const char *name)
 {
     for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
@@ -792,7 +790,7 @@ static int svc_connect(rl_ctx *c, ctr_thread *t)
         ctr_guest_port *port = find_guest_port(name);
         if (port) {
             uint32_t h = 0;
-            c->r[0] = connect_guest_port(port, &h);
+            c->r[0] = ctr_guest_port_connect(port, &h);
             c->r[1] = h;
             return RL_OK;
         }
@@ -857,6 +855,7 @@ bool ctr_guest_session_disconnect(ctr_obj *o)
         ctr_guest_port *port = server->port;
         server->port = NULL;
         port->active--;
+        ctr_srv_ports_wake();
         ctr_obj_unref(&port->o);
     }
     if (server->queued_on) {
@@ -909,6 +908,7 @@ void ctr_guest_port_close(ctr_obj *o)
         ctr_obj_unref(&session->o);
     }
     ctr_obj_signaled(o);
+    ctr_srv_ports_wake();
     ctr_obj_unref(&client->o);
 }
 
@@ -932,11 +932,23 @@ static int svc_create_guest_port(rl_ctx *c, ctr_thread *t)
         if (!n || n == sizeof name || strcmp(name, "srv:") == 0 || find_guest_port(name))
             return stop(c, "svcCreatePort: empty, overlong, duplicate or reserved name");
     }
+    uint32_t sh, ch;
+    c->r[0] = ctr_guest_port_create(name, limit, &sh, &ch);
+    c->r[1] = sh;
+    c->r[2] = ch;
+    return RL_OK;
+}
+
+uint32_t ctr_guest_port_create(const char name[9], uint32_t limit, uint32_t *out_server, uint32_t *out_client)
+{
+    *out_server = *out_client = 0;
+    if (!limit || limit > INT16_MAX)
+        return CTR_WRONG_ARG;
     ctr_guest_port *server = ctr_obj_new(CTR_K_PORT_SERVER, sizeof *server);
     ctr_guest_port *client = ctr_obj_new(CTR_K_PORT_CLIENT, sizeof *client);
     uint32_t sh = 0, ch = 0, result = CTR_OUT_OF_MEMORY;
     if (server && client) {
-        memcpy(server->name, name, sizeof name);
+        memcpy(server->name, name, sizeof server->name);
         client->limit = limit;
         client->peer = server;
         server->peer = client;
@@ -950,13 +962,12 @@ static int svc_create_guest_port(rl_ctx *c, ctr_thread *t)
     }
     ctr_obj_unref(server ? &server->o : NULL);
     ctr_obj_unref(client ? &client->o : NULL);
-    c->r[0] = result;
-    c->r[1] = result == CTR_OK ? sh : 0;
-    c->r[2] = ch;
-    return RL_OK;
+    *out_server = result == CTR_OK ? sh : 0;
+    *out_client = ch;
+    return result;
 }
 
-static uint32_t connect_guest_port(ctr_guest_port *port, uint32_t *handle)
+uint32_t ctr_guest_port_connect(ctr_guest_port *port, uint32_t *handle)
 {
     if (!port->peer)
         return CTR_SESSION_CLOSED;
@@ -990,7 +1001,7 @@ static int svc_session_to_port(rl_ctx *c, ctr_thread *t)
     uint32_t h = 0;
     if (port && !port->peer)
         return stop(c, "svcCreateSessionToPort: server port closed");
-    c->r[0] = port ? connect_guest_port(port, &h) : CTR_INVALID_HANDLE;
+    c->r[0] = port ? ctr_guest_port_connect(port, &h) : CTR_INVALID_HANDLE;
     c->r[1] = h;
     return RL_OK;
 }

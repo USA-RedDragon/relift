@@ -414,6 +414,7 @@ static void finish_process_exit(void)
         ctr_release_handles();
     }
     ctr_mem_release_backings();
+    ctr_srv_ports_close();
     if (ctr_p.notifications.semaphore) {
         ctr_obj_unref(&ctr_p.notifications.semaphore->o);
         ctr_p.notifications.semaphore = NULL;

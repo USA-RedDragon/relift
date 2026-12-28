@@ -277,6 +277,7 @@ struct ctr_thread {
     uint32_t ipc_received;
     ctr_thread *ipc_next;
     bool mvd_waiting;
+    bool srv_port_waiting;
     /** @brief The wait: its objects, whether all must be ready, the index of the one that was, its result. */
     ctr_obj *wobj[CTR_WAIT_MAX];
     int32_t wn;
@@ -321,6 +322,12 @@ typedef struct ctr_srv_notifications {
     uint32_t pending[16];
     unsigned subscriptions, head, count;
 } ctr_srv_notifications;
+
+typedef struct ctr_srv_port_entry {
+    ctr_guest_port *client;
+    char name[9];
+    bool named;
+} ctr_srv_port_entry;
 
 typedef struct ctr_runtime_profile {
     rl_3ds_model model;
@@ -375,6 +382,8 @@ typedef struct ctr_process {
     const ctr_service *const *services;
     uint32_t service_count;
     ctr_srv_notifications notifications;
+    ctr_srv_port_entry srv_ports[0xA0];
+    uint32_t srv_port_count;
     const rl_3ds_identity *identity;
     const char *const *allowed;
     uint32_t allowed_count;
@@ -516,6 +525,10 @@ static inline uint32_t ctr_cmdbuf(const ctr_thread *t) { return t->tls + CTR_CMD
 bool ctr_guest_session_disconnect(ctr_obj *o);
 /** @brief Closes a server port without closing accepted sessions. */
 void ctr_guest_port_close(ctr_obj *o);
+uint32_t ctr_guest_port_create(const char name[9], uint32_t limit, uint32_t *server, uint32_t *client);
+uint32_t ctr_guest_port_connect(ctr_guest_port *port, uint32_t *handle);
+void ctr_srv_ports_wake(void);
+void ctr_srv_ports_close(void);
 /** @brief svcSendSyncRequest on session s from t. Returns RL_OK or RL_PENDING (a stop). */
 int ctr_ipc_request(rl_ctx *c, ctr_thread *t, ctr_session *s, uint32_t *result);
 /** @brief A new client session to service. */
