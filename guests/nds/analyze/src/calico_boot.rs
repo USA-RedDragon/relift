@@ -134,6 +134,7 @@ pub(super) fn arm9_early(u: &Unit) -> Option<UnitReport> {
         irq_vector: 0,
         external: Vec::new(),
         owns: None,
+        reset: None,
         dynamic_mode: false,
     };
     let report = discover(

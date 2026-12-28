@@ -176,8 +176,8 @@ fn calico_relocated_data_table_names_arm_and_thumb_entries() {
 #[test]
 fn calico_keeps_both_modes_in_a_cpsr_reading_arm7_function() {
     let code = 0x0380_0100;
-    let irq = Loc::rom(code + 0x30, false);
-    let normal = Loc::rom(code + 0x38, false);
+    let irq = Loc::rom(code + 0x34, false);
+    let normal = Loc::rom(code + 0x3C, false);
     let mut image = authored();
     put(&mut image, 0x3C, &[0x100]);
     put(&mut image, 0x4124, &[0xE51F_F004, code]);
@@ -194,24 +194,26 @@ fn calico_keeps_both_modes_in_a_cpsr_reading_arm7_function() {
             0,
             0,
             0,
+            0xE92D_4000,
             0xE10F_3000,
             0xE203_301F,
             0xE353_0012,
             0x1A00_0001,
             0xE3A0_002A,
-            RET,
+            0xE8BD_8000,
             0xE3A0_0055,
-            RET,
+            0xE8BD_8000,
             0xFFFF_FFFF,
+            code + 0x20,
         ],
     );
-    put(&mut image, 0x41D0, &[code, code + 68, code + 68]);
+    put(&mut image, 0x41D0, &[code, code + 76, code + 76]);
     let rom = Rom::parse(&image).unwrap();
     let reports = Program::read(&rom).unwrap().analyze(1, &|_| {});
     let instructions = reports[1].report.instructions();
     assert!(instructions.contains_key(&normal));
     assert!(instructions.contains_key(&irq));
-    assert!(!instructions.contains_key(&Loc::rom(code + 0x40, false)));
+    assert!(!instructions.contains_key(&Loc::rom(code + 0x44, false)));
 }
 
 #[test]

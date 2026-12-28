@@ -192,12 +192,13 @@ pub struct Nds<'a> {
     irq_vector: u32,
     external: Vec<(u32, u32)>,
     owns: Option<(u32, u32)>,
+    reset: Option<Loc>,
     dynamic_mode: bool,
 }
 
 impl Platform for Nds<'_> {
-    fn dynamic_caller_mode(&self) -> bool {
-        self.dynamic_mode
+    fn dynamic_caller_mode(&self, entry: Loc) -> bool {
+        self.dynamic_mode && self.reset != Some(entry)
     }
 
     fn image_writable(&self) -> bool {
@@ -443,6 +444,11 @@ impl Program {
             irq_vector: p.irq_vector,
             external,
             owns,
+            reset: self
+                .units
+                .iter()
+                .find(|o| o.id == UnitId::Static(p.cpu))
+                .and_then(|o| o.roots.first().copied()),
             dynamic_mode: p.dynamic_mode,
         })
     }
@@ -850,6 +856,7 @@ mod bios_copy_tests {
             irq_vector: 0,
             external: Vec::new(),
             owns: None,
+            reset: None,
             dynamic_mode: false,
         };
         let cfg = Config {

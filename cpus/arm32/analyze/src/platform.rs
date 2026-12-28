@@ -2,6 +2,8 @@
 
 use relift_cpu_arm32::decode::Profile;
 
+use crate::loc::Loc;
+
 /// What a memory address holds, as discovery sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
@@ -119,7 +121,7 @@ pub trait Platform {
 
     /// Whether independently resumed code can observe a different processor
     /// mode from the mode of the discovered callers.
-    fn dynamic_caller_mode(&self) -> bool {
+    fn dynamic_caller_mode(&self, _entry: Loc) -> bool {
         false
     }
 
