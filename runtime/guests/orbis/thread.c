@@ -360,6 +360,15 @@ const char *rl_orbis_thr_kill2(uint64_t id, int32_t sig, int64_t *result)
     return NULL;
 }
 
+int64_t rl_orbis_signal_thread(uint64_t id, int32_t sig)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find_guest_thread(id);
+    int result = t ? rl_orbis_signal_post(t, sig, true) : RL_ORBIS_ESRCH;
+    pthread_mutex_unlock(&g_lock);
+    return -result;
+}
+
 int64_t rl_orbis_signal_peers(int32_t sig)
 {
     if (sig < 0 || sig > 128)

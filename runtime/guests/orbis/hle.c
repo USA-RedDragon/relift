@@ -966,7 +966,7 @@ static void report_crossings(void)
 
 static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
 {
-    rl_x64_image_stop stop = {0};
+    rl_x64_image_stop stop = {.watch = rl_orbis_signal_image_watch};
     if (!rl_orbis_guest_accessible(c->pc, 1, RL_VM_X))
         rl_stop("orbis-native-fault", "entry outside executable guest memory");
     int entered = rl_x64_native_image(c, &stop);
@@ -975,6 +975,10 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
     if (entered)
         rl_stop("native-x64-unavailable", "need FSGSBASE, AVX state, signal delivery and Syscall User Dispatch");
     atomic_fetch_add_explicit(&crossings, 1, memory_order_relaxed);
+    if (stop.event == RL_X64_IMAGE_INTERRUPT) {
+        rl_orbis_signals_deliver(c);
+        return rl_orbis_pending(c) ? RL_PENDING : c->pc;
+    }
     if (stop.event == RL_X64_IMAGE_SYSCALL || (stop.event == RL_X64_IMAGE_FETCH && in_stubs(c->pc))) {
         rl_orbis_thread *t = rl_orbis_self();
         if (t)
@@ -1277,6 +1281,8 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
             result = rl_orbis_signal_peers((int32_t)k.a[1]);
         else if (!(uint32_t)k.a[1])
             result = rl_orbis_guest_thread_live(k.a[0]) ? 0 : -RL_ORBIS_ESRCH;
+        else if (g_agc && g_agc->whole_image)
+            result = rl_orbis_signal_thread(k.a[0], (int32_t)k.a[1]);
         else
             goto unsupported;
         break;

@@ -1334,6 +1334,62 @@ mod native_ps5 {
     }
 
     #[test]
+    fn whole_signal_peer() {
+        let mut code = Vec::new();
+        rip(&mut code, &[0x48, 0x8d, 5], 256);
+        rip(&mut code, &[0x48, 0x89, 5], 0x4000);
+        code.extend([0xbf, 30, 0, 0, 0]);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x4000);
+        code.extend([0x31, 0xd2]);
+        rip(&mut code, &[0xff, 0x15], 0x4040);
+        code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+        rip(&mut code, &[0x48, 0x8d, 0x3d], 0x4020);
+        code.extend([0xb8, 0xb0, 1, 0, 0, 15, 5, 0x85, 0xc0, 0x74, 2, 15, 11]);
+        rip(&mut code, &[0x48, 0x8d, 0x3d], 0x4028);
+        code.extend([0x31, 0xf6]);
+        rip(&mut code, &[0x48, 0x8d, 0x15], 160);
+        code.extend([0x31, 0xc9, 0x45, 0x31, 0xc0]);
+        rip(&mut code, &[0xff, 0x15], 0x4048);
+        code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+        rip(&mut code, &[0xff, 5], 0x4030);
+        code.extend([0xb9, 0, 0, 0, 4, 0xf3, 0x90, 0xe2, 0xfc, 15, 11]);
+        code.resize(160, 0xcc);
+        code.extend([0xb9, 0, 0, 0, 4, 0xf3, 0x90]);
+        rip(&mut code, &[0x83, 0x3d], 0x4030 - 1);
+        code.extend([0, 0xe1, 0xf5, 0x75, 2, 15, 11]);
+        rip(&mut code, &[0x48, 0x8b, 0x3d], 0x4020);
+        code.extend([0xbe, 30, 0, 0, 0, 0xb8, 0xb1, 1, 0, 0, 15, 5]);
+        code.extend([0x85, 0xc0, 0x74, 2, 15, 11, 0xc3]);
+        code.resize(256, 0xcc);
+        code.extend([0x83, 0xff, 30, 0x74, 2, 15, 11]);
+        code.extend([0x83, 0x3e, 30, 0x74, 2, 15, 11]);
+        rip(&mut code, &[0x48, 0x8d, 5], 320);
+        code.extend([0x48, 0x89, 0x82, 176, 0, 0, 0, 0xc3]);
+        code.resize(320, 0xcc);
+        rip(&mut code, &[0x48, 0x8b, 0x3d], 0x4028);
+        code.extend([0x31, 0xf6]);
+        rip(&mut code, &[0xff, 0x15], 0x4050);
+        code.extend([0x85, 0xc0, 0x74, 2, 15, 11, 0xbf, 37, 0, 0, 0]);
+        rip(&mut code, &[0xff, 0x15], 0x4058);
+        let mut data = [0; 64];
+        data[8] = 0x40;
+        let bytes = synth::build_split(
+            &Spec {
+                code,
+                imports: vec![kernel(&[
+                    "sigaction",
+                    "scePthreadCreate",
+                    "scePthreadJoin",
+                    "_exit",
+                ])],
+                ps5_tags: true,
+                ..Spec::default()
+            },
+            &data,
+        );
+        check_whole("whole-peer", &bytes, None);
+    }
+    #[test]
     fn whole_nested_service_callback() {
         let mut code = Vec::new();
         for _ in 0..2 {

@@ -171,8 +171,10 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
     native_frame *f = active;
     ucontext_t *uc = context;
     greg_t *g = uc->uc_mcontext.gregs;
+    if (sig == SIGURG && (!f || !f->running || !f->stop || info->si_code != SI_TKILL))
+        return;
     if (f && ((sig == SIGILL && info->si_code == ILL_ILLOPN) || (sig == SIGSYS && f->running) ||
-              (f->stop && f->running && info->si_code > 0))) {
+              (f->stop && f->running && (info->si_code > 0 || sig == SIGURG)))) {
         if (f->running) {
             selector = 0;
             f->missed = !f->stop && sig == SIGSYS;
@@ -183,7 +185,9 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
                 f->stop->signal_code = info->si_code;
                 f->stop->address = (uintptr_t)info->si_addr;
                 f->stop->event = RL_X64_IMAGE_FAULT;
-                if (sig == SIGSYS && info->si_code == 2) {
+                if (sig == SIGURG) {
+                    f->stop->event = RL_X64_IMAGE_INTERRUPT;
+                } else if (sig == SIGSYS && info->si_code == 2) {
                     f->ctx->r[0] = (uint32_t)info->si_syscall;
                     f->stop->event = RL_X64_IMAGE_SYSCALL;
                 } else if (sig == SIGSEGV && (g[REG_ERR] & 16) && f->stop->address == f->ctx->pc) {
@@ -257,7 +261,7 @@ __asm__(".pushsection .text\n"
         "movq 16(%rbx),%rax; wrfsbase %rax; movq 24(%rbx),%rax; wrgsbase %rax\n"
         "2: popq %rbx; ret\n.popsection");
 
-static const int faults[] = { SIGILL, SIGSYS, SIGSEGV, SIGBUS, SIGFPE, SIGTRAP };
+static const int faults[] = { SIGILL, SIGSYS, SIGSEGV, SIGBUS, SIGFPE, SIGTRAP, SIGURG };
 
 static int image_actions(bool install)
 {
@@ -268,7 +272,9 @@ static int image_actions(bool install)
         native_action a = {image_redirect, SA_SIGINFO | SA_ONSTACK | 0x04000000, native_restorer, ~0UL};
         for (size_t i = 0; i < n; i++) {
             int sig = faults[i];
-            if (sigaction(sig, NULL, &prior_image[sig]) || syscall(SYS_rt_sigaction, sig, &a, NULL, 8UL)) {
+            if (sigaction(sig, NULL, &prior_image[sig]) ||
+                (sig == SIGURG && prior_image[sig].sa_handler != SIG_DFL && prior_image[sig].sa_handler != SIG_IGN) ||
+                syscall(SYS_rt_sigaction, sig, &a, NULL, 8UL)) {
                 rc = -1;
                 n = i;
                 break;
@@ -322,6 +328,11 @@ static void x87_image(rl_ctx *c, uint8_t *v, bool load)
 }
 
 /** @brief Borrow signal facilities only for the native interval, never for a service call. */
+static void wake_image(void *target)
+{
+    (void)pthread_kill(*(pthread_t *)target, SIGURG);
+}
+
 static int enter(native_frame *f, unsigned mask)
 {
     _Alignas(64) uint8_t host[832] = {0}, vector[832] = {0};
@@ -367,11 +378,25 @@ static int enter(native_frame *f, unsigned mask)
         stack.ss_size = sizeof slot->space;
     }
     int result = -1;
+    pthread_t target = pthread_self();
+    sigset_t saved_mask = f->host_mask;
     if (sigaltstack(&stack, &old))
         goto slot_out;
     if (slot) {
         if (image_actions(true))
             goto stack_out;
+        if (f->stop->watch) {
+            sigaddset(&f->host_mask, SIGURG);
+            if (sigprocmask(SIG_SETMASK, &f->host_mask, NULL)) {
+                (void)image_actions(false);
+                goto stack_out;
+            }
+            if (f->stop->watch(wake_image, &target)) {
+                f->stop->event = RL_X64_IMAGE_INTERRUPT;
+                result = 0;
+                goto image_out;
+            }
+        }
         goto installed;
     }
     if (syscall(SYS_rt_sigaction, SIGILL, &action, NULL, 8UL))
@@ -400,7 +425,13 @@ installed:
             result = 0;
         }
     }
+image_out:
     if (slot) {
+        if (f->stop->watch) {
+            (void)f->stop->watch(NULL, NULL);
+            if (sigprocmask(SIG_SETMASK, &saved_mask, NULL))
+                result = -1;
+        }
         if (image_actions(false))
             result = -1;
         goto stack_out;

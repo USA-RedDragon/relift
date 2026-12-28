@@ -193,7 +193,8 @@ int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
     const sig_entry e = g_sig[sig];
     int error = 0;
     if (!sig_ignored(e, (unsigned)sig)) {
-        if (peer && (e.handler == SIG_DFL_VALUE || (e.flags & ~(FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER)))) {
+        if (peer && (e.handler == SIG_DFL_VALUE ||
+                     (e.flags & ~(FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO | FB_SA_ONSTACK)))) {
             error = RL_ORBIS_EOPNOTSUPP;
         } else {
             set_bit(t->pending, (unsigned)sig);
@@ -417,6 +418,23 @@ bool rl_orbis_signal_take(rl_orbis_call *k)
     const bool caught = take_signal(t, k, 1);
     rl_mutex_unlock(&g_sig_lock);
     return caught;
+}
+
+bool rl_orbis_signal_image_watch(void (*wake)(void *), void *arg)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return false;
+    rl_mutex_lock(&g_sig_lock);
+    t->signal_wake = wake;
+    t->signal_wake_arg = arg;
+    bool ready = false;
+    if (wake) {
+        for (size_t i = 0; i < 4; i++)
+            ready |= ((t->pending[i] | g_process_pending[i]) & ~t->mask[i]) != 0;
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    return ready;
 }
 
 void rl_orbis_signal_watch(void (*wake)(void *), void *arg)

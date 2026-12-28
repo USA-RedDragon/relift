@@ -18,10 +18,11 @@ RL_RUNTIME_API int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
 RL_RUNTIME_API int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_t size);
 
 /** @brief Reason a trusted native image returned to its host stack. */
-typedef enum { RL_X64_IMAGE_FAULT, RL_X64_IMAGE_FETCH, RL_X64_IMAGE_SYSCALL } rl_x64_image_event;
+typedef enum { RL_X64_IMAGE_FAULT, RL_X64_IMAGE_FETCH, RL_X64_IMAGE_SYSCALL, RL_X64_IMAGE_INTERRUPT } rl_x64_image_event;
 typedef struct {
     rl_x64_image_event event;
     int signal_number, signal_code;
+    bool (*watch)(void (*wake)(void *), void *arg);
     uint64_t address;
 } rl_x64_image_stop;
 
