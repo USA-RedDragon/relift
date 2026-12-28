@@ -29,6 +29,8 @@ enum {
     GPU_WRITE_HW_REG_REPEAT = 0x03,
     GPU_READ_HW_REGS = 0x04,
     GPU_SET_BUFFER_SWAP = 0x05,
+    GPU_SET_COMMAND_LIST = 0x06,
+    GPU_REQUEST_DMA = 0x07,
     GPU_FLUSH_DATA_CACHE = 0x08,
     GPU_INVALIDATE_DATA_CACHE = 0x09,
     GPU_SET_LCD_FORCE_BLACK = 0x0B,
@@ -790,6 +792,15 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
             return 0;
         }
         buffer_swap(screen, cmd + 2);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    }
+    case GPU_SET_COMMAND_LIST:
+    case GPU_REQUEST_DMA: {
+        uint32_t expected = id == GPU_SET_COMMAND_LIST ? 0x00060082u : 0x000700C2u;
+        ctr_ipc_req_free(&r);
+        if (cmd[0] != expected)
+            return ctr_ipc_unknown(c, s, cmd[0]);
         reply(cmd, id, CTR_OK);
         return 0;
     }

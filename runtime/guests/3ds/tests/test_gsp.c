@@ -500,6 +500,90 @@ static void on_list(const ctr_gsp_cmdlist *l, void *user)
     g_seen_count++;
 }
 
+static void retired_gsp_probe(rl_ctx *c)
+{
+    uint32_t ev = 0, registration = 0, out[12];
+    uint32_t gpu = registered(c, &ev, &registration);
+    CHECK(gpu && ev);
+    CHECK_EQ(registration, 0x2A07u);
+    CHECK(!event_set(c, ev));
+    uint32_t src = linear(0x1000), dst = src + 0x800u;
+    CHECK(src != 0);
+    const uint32_t payload[] = { 0x1EA5B473u, 0xA8B54711u, 0u, 0u };
+    const uint32_t guard[] = { 0xFACECDBAu, 0x22446688u, 0x91A3557Du, 0xC0FFEE17u };
+    CHECK(ctr_write(src, payload, sizeof payload));
+    CHECK(ctr_write(dst, guard, sizeof guard));
+    const uint32_t pending_list[8] = { 0x01000101u, src, sizeof payload, 1u };
+    const uint32_t pending_dma[8] = { 0x01000100u, src, dst, 8u };
+    submit(pending_list);
+    submit(pending_dma);
+    uint8_t before[0x1000], after[sizeof before];
+    CHECK(ctr_read(SHM, before, sizeof before));
+
+    g_seen_count = 0;
+    ctr_gsp_set_cmdlist_hook(on_list, NULL);
+    const uint32_t list[] = { 0x00060082u, src, sizeof payload, (sizeof payload << 14u) | 2u, src };
+    const uint32_t dma[] = { 0x000700C2u, src, dst, 8u, 0u, CTR_CUR_PROCESS };
+    bool is_dma = ctr_read32(BUF) != 0;
+    CHECK_EQ(request(c, gpu, is_dma ? dma : list, is_dma ? 6u : 5u, out), RL_OK);
+    CHECK_EQ(out[0], is_dma ? 0x00070040u : 0x00060040u);
+    CHECK_EQ(out[1], 0u);
+    uint32_t ram[4];
+    CHECK(ctr_read(src, ram, sizeof ram));
+    CHECK_EQ(memcmp(ram, payload, sizeof ram), 0);
+    CHECK(ctr_read(dst, ram, sizeof ram));
+    CHECK_EQ(memcmp(ram, guard, sizeof ram), 0);
+    CHECK(ctr_read(SHM, after, sizeof after));
+    CHECK_EQ(memcmp(before, after, sizeof before), 0);
+    CHECK_EQ(g_seen_count, 0);
+    CHECK_EQ(ctr_gsp_cmdlists(NULL), 0u);
+    CHECK(!event_set(c, ev));
+
+    const uint32_t trigger[] = { 0x000C0000u };
+    CHECK_EQ(request(c, gpu, trigger, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(g_seen_count, 1);
+    CHECK_EQ(ctr_gsp_cmdlists(NULL), 1u);
+    CHECK(event_set(c, ev));
+    CHECK_EQ(shm8(0xC), CTR_IRQ_P3D);
+    CHECK_EQ(shm8(0xD), CTR_IRQ_DMA);
+    CHECK(ctr_read(dst, ram, sizeof ram));
+    CHECK_EQ(ram[0], payload[0]);
+    CHECK_EQ(ram[1], payload[1]);
+    CHECK_EQ(ram[2], guard[2]);
+    CHECK_EQ(ram[3], guard[3]);
+    ctr_write32(BUF + 4u, 0x47535052u);
+}
+
+static uint64_t entry_retired_gsp(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    retired_gsp_probe(c);
+    ctr_gsp_set_cmdlist_hook(NULL, NULL);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_retired_gsp(uint32_t mode)
+{
+    static const rl_fn_entry fn = { TEXT, 4, RL_FN_MAY_UNWIND, entry_retired_gsp };
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fns = &fn, .fn_count = 1,
+        .name = "3ds-gsp-retired",
+    };
+    const rl_unit *const units[] = { &unit };
+    if (!T_FIXTURE(boot()))
+        return;
+    CHECK_EQ(rl_units_register(units, 1), 0);
+    ctr_write32(BUF, mode);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT, 0x30, &code), 0);
+    CHECK_EQ(code, 0u);
+    CHECK_EQ(ctr_read32(BUF + 4u), 0x47535052u);
+}
+
+TEST(gsp_retired_command_list) { run_retired_gsp(0); }
+TEST(gsp_retired_dma) { run_retired_gsp(1); }
+
 TEST(a_command_list_goes_to_the_hook_and_signals_p3d)
 {
     if (!T_FIXTURE(boot()))
