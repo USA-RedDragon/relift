@@ -4690,3 +4690,43 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-color-black-backdrop.png"]
 timeout_frames = 16
+
+[[case]]
+id = "hw-vdma-capture-gdma-timing-fine-cgbe"
+rom = "gbc-hw-tests/dma/gdma_timing_fine/gdma_timing_fine.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/gdma_timing_fine/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 64
+
+[[case]]
+id = "hw-vdma-capture-gdma-timing-fine-agb"
+rom = "gbc-hw-tests/dma/gdma_timing_fine/gdma_timing_fine.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/gdma_timing_fine/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 64
+
+[[case]]
+id = "hw-vdma-capture-gdma-timing-coarse-cgbe"
+rom = "gbc-hw-tests/dma/gdma_timing_coarse/gdma_timing_coarse.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/gdma_timing_coarse/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 128
+
+[[case]]
+id = "hw-vdma-capture-gdma-timing-coarse-agb"
+rom = "gbc-hw-tests/dma/gdma_timing_coarse/gdma_timing_coarse.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/gdma_timing_coarse/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 128
