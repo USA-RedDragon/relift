@@ -22,6 +22,7 @@ static channel channels[32];
 static ctr_memblock *shared;
 static uint32_t limit, info;
 static bool acquired;
+static bool leased[2];
 static rl_audio_out *out;
 static uint64_t remainder;
 
@@ -39,6 +40,7 @@ void ctr_csnd_close(void)
     if (shared)
         ctr_obj_unref(&shared->o);
     shared = NULL;
+    leased[0] = leased[1] = false;
     acquired = false;
 }
 
@@ -81,6 +83,28 @@ static int control(ctr_call *k)
         if (k->r.id == 6)
             acquired = false;
     }
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/** @brief 3dbrew CSND:AcquireCapUnit and ReleaseCapUnit. Reservations
+ * are distinct from playback channel allocation and capture list commands. */
+static int capture_unit(ctr_call *k)
+{
+    if (!shared)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (k->cmd[0] == 0x70000) {
+        for (unsigned i = 0; i < 2; ++i) {
+            if (leased[i])
+                continue;
+            leased[i] = true;
+            k->cmd[2] = i;
+            return ctr_reply(k, CTR_OK, 2);
+        }
+        return ctr_reply(k, CTR_LIMIT, 1);
+    }
+    if (k->cmd[0] != 0x80040 || k->cmd[1] >= 2 || !leased[k->cmd[1]])
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    leased[k->cmd[1]] = false;
     return ctr_reply(k, CTR_OK, 1);
 }
 
@@ -255,6 +279,8 @@ static const ctr_cmd commands[] = {
     { 0x0003, "ExecuteCommands", execute },
     { 0x0005, "AcquireSoundChannels", control },
     { 0x0006, "ReleaseSoundChannels", control },
+    { 0x0007, "AcquireCapUnit", capture_unit },
+    { 0x0008, "ReleaseCapUnit", capture_unit },
     { 0x0009, "FlushDataCache", cache },
     { 0x000A, "StoreDataCache", cache },
     { 0x000B, "InvalidateDataCache", cache },

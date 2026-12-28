@@ -5,7 +5,9 @@ table	status	ids	note
 ipc	partial	mic:u:0x0001	requires a writable buffer with a single retained shared backing; private copies and unbacked address ranges are unsupported
 ipc	partial	mic:u:0x0008 mic:u:0x000D	gain and clamp settings read back but analog processing is not modeled
 ipc	partial	csnd:SND:0x0001 csnd:SND:0x0003 csnd:SND:0x0005 csnd:SND:0x000C	libctru shared lists with PCM8/16, channels 8..31, no capture, IMA or PSG; playback advances in blocks at display ticks
-ipc	partial	dsp::DSP:0x0001 dsp::DSP:0x0002 dsp::DSP:0x0007 dsp::DSP:0x000C dsp::DSP:0x000D dsp::DSP:0x000E dsp::DSP:0x000F dsp::DSP:0x0010 dsp::DSP:0x0011 dsp::DSP:0x0015 dsp::DSP:0x0017	standard audio pipe 2 startup, alternating ndsp frames and shutdown only; layout and segment hashes checked, not firmware execution or authentication; custom commands stop
+ipc	partial	dsp::DSP:0x0001 dsp::DSP:0x0003	direct command delivery requires a lifted image; empty reads and full writes stop rather than wait
+ipc	partial	dsp::DSP:0x0018 dsp::DSP:0x0019	checked linear heap and VRAM mappings only, not all physical aliases
+ipc	partial	dsp::DSP:0x0007 dsp::DSP:0x000D dsp::DSP:0x000E dsp::DSP:0x000F dsp::DSP:0x0010 dsp::DSP:0x0011 dsp::DSP:0x0015 dsp::DSP:0x0017	verified DSP1 subset executes lifted; standard components remain on the mixer with pipe 2 handshake only; not firmware authentication
 ipc	partial	ndm:u:0x0001 ndm:u:0x0002 ndm:u:0x0004 ndm:u:0x0005 ndm:u:0x0006 ndm:u:0x0007 ndm:u:0x0008 ndm:u:0x0009 ndm:u:0x000A ndm:u:0x000B ndm:u:0x000D ndm:u:0x000E ndm:u:0x000F ndm:u:0x0017	Single offline process: process lock and nested disable counts, immediate transitions, no active daemons or MAC filters.
 svc	partial	0x0D 0x0F	Old 3DS initial thread core settings only; non-full affinity counts or invalid buffers stop; mutation and New 3DS core settings are not modelled
 svc	partial	0x0E 0x10	returns the documented error-only result on modern NATIVE_FIRM; firmware before 8.0.0-18 affinity setters are not modelled

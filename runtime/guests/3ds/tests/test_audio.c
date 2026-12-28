@@ -224,6 +224,49 @@ static const rl_audio_backend mic_backend = {
     .name = "3ds-mic", .input_open = input_open, .input_read = input_read, .input_close = input_close
 };
 
+TEST(csnd_capture_units_are_exclusive_and_reusable)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "csnd:SND"), out[16];
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x10140, 0x21D4, 0x2000, 0x2008, 0x2188, 0x2198 });
+    uint32_t a = call(c, h, (uint32_t[]){ 0x70000 });
+    uint32_t b = call(c, h, (uint32_t[]){ 0x70000 });
+    CHECK(a < 2 && b < 2 && a != b);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x70000 }, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_LIMIT);
+    call(c, h, (uint32_t[]){ 0x80040, a });
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x80040, a }, 2, out), RL_OK);
+    CHECK(out[1]);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x70000 }), a);
+    call(c, h, (uint32_t[]){ 0x20000 });
+}
+
+TEST(dsp_reports_memory_and_mailbox_state)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP");
+    CHECK(h);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x210000 }), 0);
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x180040, va + 12 }), 0x2000000c);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x190040, 0x2000000c }), va + 12);
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0x40040, i }), 1);
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0x20040, i }), 0);
+    }
+    call(c, h, (uint32_t[]){ 0xA0040, 0x80 });
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x80000 }), 0);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0xB0000 }), 0);
+    call(c, h, (uint32_t[]){ 0x90040, 0x80 });
+    call(c, h, (uint32_t[]){ 0x120000 });
+}
+
 TEST(mic_capture_stays_on_the_original_heap_pages)
 {
     if (!T_FIXTURE(boot()))
@@ -432,6 +475,8 @@ TEST(dsp_pipe_negotiates_two_banks_and_frame_interrupts)
     audio_client a = { 0 };
     start(c, &a);
     CHECK(a.ready);
+    CHECK_EQ(call(c, a.dsp, (uint32_t[]){ 0x210000 }), 1);
+    CHECK_EQ(call(c, a.dsp, (uint32_t[]){ 0xC0040, 0x1ffff }), 0x1ff7fffe);
     frame(c, &a, 4);
     frame(c, &a, 5);
     ctr_write32(BUF + 0x400, 1);
@@ -950,6 +995,35 @@ TEST(dsp_normal_build_runs_code_only_repeated_writes)
     for (unsigned i = 0; i < 320; ++i)
         CHECK_EQ(captured[i], i < 160 ? 18 : -12);
     call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_direct_mailbox_echoes_a_command_and_sets_masked_bits)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_27, sizeof upload_27);
+    CHECK(h);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x40040, 1 }), 1);
+    call(c, h, (uint32_t[]){ 0xA0040, 0x80 });
+    call(c, h, (uint32_t[]){ 0x30080, 1, 0x1234 });
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x40040, 1 }), 0);
+    call(c, h, (uint32_t[]){ 0x70040, 1 });
+    CHECK_EQ(writes, 2);
+    CHECK_EQ(captured[0], 0x1234);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x40040, 1 }), 1);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x20040, 1 }), 1);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x10040, 1 }), 0x1234);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x20040, 1 }), 0);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x80000 }), 0x90);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0xB0000 }), 1);
+    call(c, h, (uint32_t[]){ 0x90040, 0x10 });
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x80000 }), 0x80);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0xB0000 }), 0);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x80000 }), 0);
     rl_audio_set_backend(NULL);
 }
 

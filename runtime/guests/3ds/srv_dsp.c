@@ -16,7 +16,7 @@
 static ctr_event *semaphore, *irq;
 static ctr_event *pipe_irq[8];
 static enum { EMPTY, LIFTED, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
-static bool ack, pipes, pending;
+static bool pipes, pending;
 static void detach(void);
 static uint16_t pipe_base;
 static uint16_t mask, counter;
@@ -257,7 +257,6 @@ static int unload(ctr_call *k)
     if (semaphore)
         ctr_obj_unref(&semaphore->o);
     semaphore = NULL;
-    ack = false;
     phase = EMPTY;
     mask = 0;
     return ctr_reply(k, CTR_OK, 1);
@@ -402,7 +401,8 @@ static int write_pipe(ctr_call *k)
             memset((uint8_t *)ctr_p.vm.base + 0x1FF50000 + i * 0x20000, 0, 0x8000);
     } else if (state == 1 && phase == ACTIVE) {
         phase = FINISHED;
-        ack = true;
+        if (!rl_teak_mailbox_send(&cpu.apbp.to_host, 0, 1))
+            return ctr_unsupported(k, "DSP shutdown acknowledgement busy");
     } else {
         return ctr_unsupported(k, "pipe 2 state %u at step %d", state, phase);
     }
@@ -470,22 +470,50 @@ static int read_pipe(ctr_call *k)
     return 0;
 }
 
-static int receive(ctr_call *k)
+/** @brief 3dbrew DSP Services and DSP Registers: reply reads consume the
+ * update flag, status queries do not. A command latches until a DSP read. */
+static int mailbox(ctr_call *k)
 {
-    if (phase == LIFTED && k->r.normal == 1 && k->cmd[1] < 3) {
-        unsigned slot = k->cmd[1];
-        uint16_t value = (cpu.apbp.to_host.full >> slot) & 1;
-        if (k->r.id == 1 && !rl_teak_mailbox_recv(&cpu.apbp.to_host, slot, &value))
+    unsigned id = k->r.id, slot = k->cmd[1];
+    if (k->cmd[0] != ((id << 16) | (id == 3 ? 128u : 64u)) || slot >= 3)
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    rl_teak_mailbox *reply = &cpu.apbp.to_host;
+    uint16_t value;
+    switch (id) {
+    case 1:
+        if (!rl_teak_mailbox_recv(reply, slot, &value))
             return ctr_unsupported(k, "DSP1 empty reply register");
         k->cmd[2] = value;
+        break;
+    case 2: k->cmd[2] = (reply->full >> slot) & 1; break;
+    case 3:
+        if (phase != LIFTED)
+            return ctr_unsupported(k, "DSP1 direct command without lifted component");
+        if (!rl_teak_send(&cpu, slot, (uint16_t)k->cmd[2]))
+            return ctr_unsupported(k, "DSP1 command register busy");
+        return ctr_reply(k, CTR_OK, 1);
+    default: k->cmd[2] = !(cpu.apbp.to_dsp.full & (1u << slot)); break;
+    }
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int reply_semaphore(ctr_call *k)
+{
+    rl_teak_mailbox *reply = &cpu.apbp.to_host;
+    unsigned id = k->r.id;
+    if (id == 8 || id == 11) {
+        if (k->cmd[0] != id << 16)
+            return ctr_reply(k, CTR_WRONG_ARG, 1);
+        k->cmd[2] = id == 8 ? reply->semaphore : reply->signaled;
         return ctr_reply(k, CTR_OK, 2);
     }
-    if (k->r.normal != 1 || k->cmd[1] || (k->r.id == 1 && !ack))
-        return ctr_unsupported(k, "expected register 0 shutdown acknowledgement");
-    k->cmd[2] = ack;
-    if (k->r.id == 1)
-        ack = false;
-    return ctr_reply(k, CTR_OK, 2);
+    if (k->cmd[0] != ((id << 16) | 64u))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    if (id == 10)
+        reply->mask = (uint16_t)k->cmd[1];
+    else
+        rl_teak_mailbox_clear(reply, (uint16_t)k->cmd[1]);
+    return ctr_reply(k, CTR_OK, 1);
 }
 
 const char *ctr_dsp_wait(const ctr_obj *obj)
@@ -526,14 +554,28 @@ static int convert(ctr_call *k)
 {
     if (k->r.normal != 1 || k->cmd[1] >= 0x20000)
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
-    if (phase != EMPTY && phase != LIFTED) {
-        unsigned i = 1;
-        while (i < 16 && layout[i] != (uint16_t)k->cmd[1])
-            i++;
-        if (phase != TABLE || cursor != sizeof layout || i == 16)
-            return ctr_unsupported(k, "unknown audio shared-memory address or step");
-    }
     k->cmd[2] = 0x1FF40000u + 2 * k->cmd[1];
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int address(ctr_call *k)
+{
+    if (k->r.normal != 1 || ctr_ipc_translate(k->cmd[0]))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    uint32_t addr = k->cmd[1];
+    bool physical = k->r.id == 0x18;
+    uint32_t result = physical ? ctr_gsp_to_phys(addr) : ctr_gsp_to_virt(addr);
+    if (!result || !ctr_mem_ok(physical ? addr : result, 1, false))
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    k->cmd[2] = result;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int occupied(ctr_call *k)
+{
+    if (k->cmd[0] != 0x210000)
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    k->cmd[2] = phase != EMPTY;
     return ctr_reply(k, CTR_OK, 2);
 }
 
@@ -558,9 +600,15 @@ static int get_event(ctr_call *k)
 
 /// coverage:region 3ds/ipc kind=entries prefix=dsp::DSP:
 static const ctr_cmd dsp_cmds[] = {
-    { 0x0001, "RecvData", receive },
-    { 0x0002, "RecvDataIsReady", receive },
+    { 0x0001, "RecvData", mailbox },
+    { 0x0002, "RecvDataIsReady", mailbox },
+    { 0x0003, "SendData", mailbox },
+    { 0x0004, "SendDataIsEmpty", mailbox },
     { 0x0007, "SetSemaphore", set_sem },
+    { 0x0008, "GetSemaphore", reply_semaphore },
+    { 0x0009, "ClearSemaphore", reply_semaphore },
+    { 0x000A, "MaskSemaphore", reply_semaphore },
+    { 0x000B, "CheckSemaphoreRequest", reply_semaphore },
     { 0x000C, "ConvertProcessAddressFromDspDram", convert },
     { 0x000D, "WriteProcessPipe", write_pipe },
     { 0x000E, "ReadPipe", read_pipe },
@@ -573,6 +621,9 @@ static const ctr_cmd dsp_cmds[] = {
     { 0x0015, "RegisterInterruptEvents", interrupt },
     { 0x0016, "GetSemaphoreEventHandle", get_event },
     { 0x0017, "SetSemaphoreMask", set_mask },
+    { 0x0018, "GetPhysicalAddress", address },
+    { 0x0019, "GetVirtualAddress", address },
+    { 0x0021, "GetIsDspOccupied", occupied },
 };
 /// coverage:end
 

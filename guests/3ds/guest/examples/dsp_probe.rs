@@ -200,6 +200,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut long = vec![(0, 0x82be)];
     long.extend([(0, 0x82c6); 322]);
     long.extend([(5, 0x80c8), (6, 0x80cc)]);
+    let mut echo = Vec::new();
+    for (src, dst) in [
+        (0, 0x82be),
+        (1, 0x82c6),
+        (1, 0x82c6),
+        (0x80c6, 0x80c4),
+        (2, 0x80cc),
+        (0x80c4, 0x82c6),
+        (1, 0x82c6),
+    ] {
+        copy(&mut echo, src, dst);
+    }
     let mut bounds = fixture::standard(1);
     bounds[0x150..0x154].copy_from_slice(&u32::MAX.to_le_bytes());
     let mut overlap = fixture::standard(1);
@@ -238,6 +250,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("bounds.cdc", bounds),
         ("overlap.cdc", overlap),
         ("events.cdc", fixture::autonomous(&fixture::event_stream())),
+        ("echo.cdc", component(&echo, &[1, 0, 0x90])),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
