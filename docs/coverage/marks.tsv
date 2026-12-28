@@ -993,3 +993,5 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	map.mbc1m
 guests/gb/devices/src/lib.rs	coverage	gb/registers	camera:0x0000 camera:0x4000
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc3:0x0000 camera:0x0000 camera:0x4000
+guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc6:0x1000
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc6:0x1000

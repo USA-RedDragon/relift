@@ -2137,7 +2137,9 @@ def mbc6_flash_protect():
     code = write(0x2800, 8) + write(0x0C00, 1)
     code += program(0, 0x5A) + check_page(0, 0xFF)
     code += program(0, 0x3C, True) + check_page(0, 0xFF, True)
-    code += program(16, 0x69) + check_page(16, 0x69)
+    for page in range(16, 128, 16):
+        value = 0x60 + (page >> 4)
+        code += program(page, value) + check_page(page, value)
     code += write(0x1000, 0x81)
     code += program(0, 0x5A) + check_page(0, 0x5A)
     code += program(0, 0x3C, True) + check_page(0, 0x3C, True)
@@ -2145,8 +2147,14 @@ def mbc6_flash_protect():
     code += prologue(0x80) + unlock() + write(bank, 0) + write(base, 0x30) + wait_status()
     code += check_page(0, 0x5A)
     code += prologue(0x60) + prologue(0x04) + wait_status() + check_page(0, 0x3C, True)
-    code += prologue(0x80) + unlock() + write(bank, 16) + write(base, 0x30) + wait_status()
-    code += check_page(16, 0xFF)
+    for page in range(16, 128, 16):
+        code += check_page(page, 0x60 + (page >> 4))
+        code += prologue(0x80) + unlock() + write(bank, page) + write(base, 0x30) + wait_status()
+        code += check_page(page, 0xFF)
+    code += write(0x1000, 0xFF)
+    code += prologue(0x80) + unlock() + write(bank, 0) + write(base, 0x30) + wait_status()
+    code += check_page(0, 0xFF)
+    code += prologue(0x60) + prologue(0x04) + wait_status() + check_page(0, 0xFF, True)
     assert 0x150 + 4 + len(code) + len(PASS) < FAIL_AT
     return mapper_data(0x20, 3, code)
 
