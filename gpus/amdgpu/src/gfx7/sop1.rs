@@ -19,7 +19,7 @@ fn quads(m: &mut Module, a: u32, expand: bool) -> u32 {
     result
 }
 
-fn search(m: &mut Module, code: u8, mut pair: [u32; 2], wide: bool) -> u32 {
+pub(super) fn search(m: &mut Module, code: u8, mut pair: [u32; 2], wide: bool) -> u32 {
     let u = m.t_u32();
     let flag = m.t_bool();
     let zero = m.c_u32(0);
@@ -63,23 +63,16 @@ fn search(m: &mut Module, code: u8, mut pair: [u32; 2], wide: bool) -> u32 {
     found
 }
 
-pub(super) fn emit(
+pub(super) fn operand(
     m: &mut Module,
-    word: u32,
-    s: &mut [u32; 104],
+    s: &[u32; 104],
+    src: u8,
     literal: Option<u32>,
-    scc: &mut Option<u32>,
-) -> Result<(), String> {
-    let code = (word >> 8) as u8;
-    let src = word as u8;
-    let dst = ((word >> 16) & 127) as usize;
-    let pair = code <= 24 && code.is_multiple_of(2) || code == 45;
-    let wide = matches!(code, 4 | 6 | 8 | 10 | 12 | 28 | 30 | 45);
-    if wide && !dst.is_multiple_of(2) {
-        return Err("gfx7: odd scalar pair destination".into());
-    }
+    scc: Option<u32>,
+    pair: bool,
+    signed: bool,
+) -> Result<[u32; 2], String> {
     let u = m.t_u32();
-    let flag = m.t_bool();
     let zero = m.c_u32(0);
     let one = m.c_u32(1);
     let mut a = match src {
@@ -100,12 +93,35 @@ pub(super) fn emit(
                         .wrapping_shr(32) as u32,
                 )
             }
-            255 if code == 24 => m.c_u32((literal.unwrap() as i32 >> 31) as u32),
+            255 if signed => m.c_u32((literal.unwrap() as i32 >> 31) as u32),
             _ => zero,
         }
     } else {
         zero
     };
+    Ok([a, b])
+}
+
+pub(super) fn emit(
+    m: &mut Module,
+    word: u32,
+    s: &mut [u32; 104],
+    literal: Option<u32>,
+    scc: &mut Option<u32>,
+) -> Result<(), String> {
+    let code = (word >> 8) as u8;
+    let src = word as u8;
+    let dst = ((word >> 16) & 127) as usize;
+    let pair = code <= 24 && code.is_multiple_of(2) || code == 45;
+    let wide = matches!(code, 4 | 6 | 8 | 10 | 12 | 28 | 30 | 45);
+    if wide && !dst.is_multiple_of(2) {
+        return Err("gfx7: odd scalar pair destination".into());
+    }
+    let u = m.t_u32();
+    let flag = m.t_bool();
+    let zero = m.c_u32(0);
+    let one = m.c_u32(1);
+    let [a, b] = operand(m, s, src, literal, *scc, pair, code == 24)?;
     let mut result = [a, b];
     if matches!(code, 17..=24) {
         result[0] = search(m, code, result, pair);
@@ -157,6 +173,7 @@ pub(super) fn emit(
                         changed
                     }
                 }
+                52 => super::sop2::emit(m, 44, a, zero, scc)?,
                 45 if i == 1 => zero,
                 44 | 45 => {
                     let lo = quads(m, a, false);

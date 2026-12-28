@@ -16,6 +16,7 @@ enum Scene {
     Compare(u32),
     Valu(bool),
     Unary(u32),
+    Wide(u32),
     FloatCompare(bool, u32),
     Integer(u32, u32, usize),
     Indexed,
@@ -719,7 +720,11 @@ fn image(scene: Scene) -> Vec<u8> {
             }
         } else if matches!(
             scene,
-            Scene::Compare(_) | Scene::Unary(_) | Scene::Valu(_) | Scene::FloatCompare(..)
+            Scene::Compare(_)
+                | Scene::Wide(_)
+                | Scene::Unary(_)
+                | Scene::Valu(_)
+                | Scene::FloatCompare(..)
         ) {
             let pairs = [
                 (0, 0),
@@ -729,7 +734,7 @@ fn image(scene: Scene) -> Vec<u8> {
                 (1, 0xffffffff),
             ];
             let count = match scene {
-                Scene::Valu(_) | Scene::Unary(_) => 40,
+                Scene::Valu(_) | Scene::Unary(_) | Scene::Wide(_) => 40,
                 Scene::FloatCompare(..) => 48,
                 _ => 15,
             };
@@ -743,6 +748,7 @@ fn image(scene: Scene) -> Vec<u8> {
                     }
                     Scene::Valu(vertex) => valu(i, vertex),
                     Scene::Unary(part) => unary(i, part),
+                    Scene::Wide(part) => wide(i, part),
                     Scene::FloatCompare(vertex, part) => float_compare(i, vertex, part),
                     _ => unreachable!(),
                 };
@@ -966,6 +972,184 @@ fn unary(stripe: u32, part: u32) -> Vec<u32> {
     code
 }
 
+/// Sea Islands ch. 13. Four triples of logic ops, shifts and mask,
+/// bit comparisons, scalar immediates, and short/long vector encodings.
+fn wide(stripe: u32, part: u32) -> Vec<u32> {
+    let group = stripe / 5;
+    let form = stripe % 5 + 5 * part;
+    let (lhs, rhs, sa, sb): (u64, u64, u32, u32) = match form {
+        0 => (0xabcdef018080ffff, 0x111111110000001f, 0, 2),
+        1 => (0x80000000, 0x123400000020, 255, 2),
+        2 => (0x80000000ffffffff, 0xbf81003f, 0, 255),
+        3 => (0xbf810000, 0xbf810000, 255, 255),
+        4 => (u64::MAX, 63, 193, 191),
+        5 => (0, 0, 128, 128),
+        6 => (32, 32, 160, 160),
+        7 => (1f64.to_bits(), 1f64.to_bits(), 242, 242),
+        8 => (1, 1, 253, 253),
+        _ => (0x100000000, 0xaaaaaaaa00000041, 0, 2),
+    };
+    let cond = form.is_multiple_of(2);
+    let mut code = vec![
+        0xbe8003ff,
+        lhs as u32,
+        0xbe8103ff,
+        (lhs >> 32) as u32,
+        0xbe8203ff,
+        rhs as u32,
+        0xbe8303ff,
+        (rhs >> 32) as u32,
+        0xbe8603f2,
+    ];
+    let init = if cond { 0xbf008080 } else { 0xbf008180 };
+    let short = |v: u64, src| if src == 242 { 1f32.to_bits() } else { v as u32 };
+    let x = short(lhs, sa);
+    let y = short(rhs, sb);
+    if group < 5 {
+        let add = x.overflowing_add(y as i16 as u32).0;
+        let cases = [
+            (11, if cond { lhs } else { rhs }),
+            (15, lhs & rhs),
+            (17, lhs | rhs),
+            (19, lhs ^ rhs),
+            (21, lhs & !rhs),
+            (23, lhs | !rhs),
+            (25, !(lhs & rhs)),
+            (27, !(lhs | rhs)),
+            (29, !(lhs ^ rhs)),
+            (31, lhs.wrapping_shl(y)),
+            (33, lhs.wrapping_shr(y)),
+            (
+                35,
+                ((if sa == 255 {
+                    x as i32 as i64
+                } else {
+                    lhs as i64
+                })
+                .wrapping_shr(y)) as u64,
+            ),
+            (37, (1u64.wrapping_shl(x) - 1).wrapping_shl(y)),
+        ];
+        for &(op, value) in &cases[(3 * group) as usize..(3 * group + 3).min(13) as usize] {
+            code.extend([init, 0x80040000 | (op << 23) | (sb << 8) | sa]);
+            if sa == 255 || sb == 255 {
+                code.push(if sa == 255 { x } else { y });
+            }
+            let flag = if op == 11 || op == 37 {
+                cond
+            } else {
+                value != 0
+            };
+            code.extend([
+                if flag { 0x85068006 } else { 0x85060680 },
+                0xbf00ff04,
+                value as u32,
+                0x85068006,
+                0xbf00ff05,
+                (value >> 32) as u32,
+                0x85068006,
+            ]);
+        }
+        if group == 4 {
+            let k = y as i16 as u32;
+            for (op, value, flag) in [
+                (0, k, cond),
+                (2, if cond { k } else { x }, cond),
+                (15, add, (x as i32).overflowing_add(k as i32).1),
+            ] {
+                code.extend([
+                    0xbe8403ff,
+                    x,
+                    init,
+                    0xb0040000 | (op << 23) | (y & 65535),
+                    if flag { 0x85068006 } else { 0x85060680 },
+                    0xbf00ff04,
+                    value,
+                    0x85068006,
+                ]);
+            }
+        }
+    } else if group == 5 {
+        for op in 12..16 {
+            let bit = if op < 14 {
+                x.wrapping_shr(y) & 1
+            } else {
+                lhs.wrapping_shr(y) as u32 & 1
+            };
+            code.extend([init, 0xbf000000 | (op << 16) | (sb << 8) | sa]);
+            if sa == 255 || sb == 255 {
+                code.push(if sa == 255 { x } else { y });
+            }
+            code.push(if bit == op & 1 {
+                0x85068006
+            } else {
+                0x85060680
+            });
+        }
+        code.extend([init, 0xbe843400 | sa]);
+        if sa == 255 {
+            code.push(x);
+        }
+        code.extend([
+            if x != 0 { 0x85068006 } else { 0x85060680 },
+            0xbf00ff04,
+            (x as i32).unsigned_abs(),
+            0x85068006,
+        ]);
+    } else {
+        code.extend([0x7e000206, 0x7e020280, 0x7e0402ff, x, 0x7e0602ff, y, init]);
+        let opposite = if x >> 31 == 0 { x } else { !x };
+        for (op, bits) in [
+            (0x1b9, x.leading_zeros()),
+            (0x1ba, x.trailing_zeros()),
+            (0x1bb, opposite.leading_zeros()),
+            (
+                0x109,
+                ((x << 8) as i32 >> 8).wrapping_mul((y << 8) as i32 >> 8) as u32,
+            ),
+            (0x10b, (x & 0xffffff).wrapping_mul(y & 0xffffff)),
+        ] {
+            let unary = op >= 0x180;
+            let src = if form == 0 || (group == 7 && sa == 255) || sa == 253 {
+                0x102
+            } else {
+                sa
+            };
+            if group == 7 {
+                code.extend([
+                    0xd0000004 | (op << 17),
+                    src | if unary { 0 } else { 0x103 << 9 },
+                ]);
+            } else {
+                code.push(if unary {
+                    0x7e080000 | ((op - 0x180) << 9) | src
+                } else {
+                    ((op - 0x100) << 25) | 0x80600 | src
+                });
+                if src == 255 {
+                    code.push(x);
+                }
+            }
+            code.extend([
+                0x7d0408ff,
+                if unary && bits == 32 { u32::MAX } else { bits },
+                0x00000080,
+            ]);
+        }
+        code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+        return code;
+    }
+    code.extend([0x7e000206, 0x7e020280, 0xf800180f, 0x00010100, 0xbf810000]);
+    assert!(code.len() <= 64);
+    code
+}
+
+#[test]
+fn ps4_gnm_wide() {
+    show(Scene::Wide(0));
+    show(Scene::Wide(1));
+}
+
 #[test]
 fn ps4_gnm_unary() {
     show(Scene::Unary(0));
@@ -1082,6 +1266,8 @@ fn show(scene: Scene) {
         Scene::FloatCompare(..) => "ps4-float-compare",
         Scene::Valu(true) => "ps4-valu-vs",
         Scene::Unary(0) => "ps4-unary",
+        Scene::Wide(0) => "ps4-wide",
+        Scene::Wide(_) => "ps4-wide-more",
         Scene::Unary(_) => "ps4-unary-more",
         Scene::Valu(false) => "ps4-valu-ps",
         Scene::Compare(_) => "ps4-compare",

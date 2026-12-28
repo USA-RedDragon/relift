@@ -65,11 +65,11 @@ pub fn has_sample(code: &[u32]) -> bool {
 }
 
 fn scalar_move(word: u32) -> bool {
-    word & 0xff800000 == 0xbe800000 && matches!((word >> 8) as u8, 3..=30 | 44 | 45)
+    word & 0xff800000 == 0xbe800000 && matches!((word >> 8) as u8, 3..=30 | 44 | 45 | 52)
 }
 
 fn scalar_pair(word: u32) -> bool {
-    matches!(word >> 16, 0xbf00..=0xbf0b) || matches!(word >> 23, 0x100..=0x12c)
+    matches!(word >> 16, 0xbf00..=0xbf0f) || matches!(word >> 23, 0x100..=0x12c)
 }
 
 /// Sea Islands ch. 12. Both SOPC and SOPK use EQ, LG, GT, GE, LT,
@@ -99,6 +99,19 @@ fn logic(m: &mut Module, opcode: u32, a: u32, b: Option<u32>) -> Result<u32, Str
         0x181 => a,
         0x1b7 => m.emit(op::NOT, uint, &[a]),
         0x1b8 => m.emit(op::BIT_REVERSE, uint, &[a]),
+        0x1b9..=0x1bb => sop1::search(m, [21, 19, 23][(opcode - 0x1b9) as usize], [a, a], false),
+        0x109 | 0x10b => {
+            let extract = if opcode == 0x109 {
+                op::BIT_FIELD_S_EXTRACT
+            } else {
+                op::BIT_FIELD_U_EXTRACT
+            };
+            let zero = m.c_u32(0);
+            let width = m.c_u32(24);
+            let [x, y] = [a, b.ok_or("gfx7: missing multiplicand")?]
+                .map(|v| m.emit(extract, uint, &[v, zero, width]));
+            m.emit(op::I_MUL, uint, &[x, y])
+        }
         0x11b..=0x11d => {
             let op = [op::BITWISE_AND, op::BITWISE_OR, op::BITWISE_XOR][(opcode - 0x11b) as usize];
             m.emit(
@@ -375,6 +388,23 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             continue;
         }
         let index = ((word >> 16) & 127) as usize;
+        if matches!(word >> 23, 0x160 | 0x162 | 0x16f) {
+            if index >= s.len() || (index < 12 && has_sample(code)) {
+                return Err("gfx7: unsupported immediate destination".into());
+            }
+            if saved == Some(index & !1) {
+                saved = None;
+            }
+            masks[index / 2] = None;
+            let immediate = m.c_u32(word as i16 as u32);
+            s[index] = match word >> 23 {
+                0x160 => immediate,
+                _ if s[index] == 0 => return Err("gfx7: undefined immediate destination".into()),
+                0x162 => m.select(uint, scc.ok_or("gfx7: undefined SCC")?, immediate, s[index]),
+                _ => sop2::emit(&mut m, 2, s[index], immediate, &mut scc)?,
+            };
+            continue;
+        }
         if matches!(word >> 23, 0x163..=0x16d) {
             let op = (word >> 23) - 0x163;
             let a = source(&mut m, &v, &s, index as u32)?;
@@ -395,12 +425,36 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             } else {
                 None
             };
-            let mut operand = |src: u8| match (src, extra) {
-                (255, Some(bits)) => Ok(m.c_u32(bits)),
-                _ => source(&mut m, &v, &s, u32::from(src)),
-            };
-            let a = operand(word as u8)?;
-            let b = operand((word >> 8) as u8)?;
+            let opcode = (word >> 23) & 127;
+            let sopc = word >> 16 >= 0xbf00;
+            let wide = !sopc
+                && matches!(
+                    opcode,
+                    11 | 15 | 17 | 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 | 35 | 37
+                );
+            let first = sop1::operand(
+                &mut m,
+                &s,
+                word as u8,
+                extra,
+                scc,
+                if sopc {
+                    index >= 14
+                } else {
+                    wide && opcode != 37
+                },
+                opcode == 35,
+            )?;
+            let second = sop1::operand(
+                &mut m,
+                &s,
+                (word >> 8) as u8,
+                extra,
+                scc,
+                wide && opcode < 30,
+                false,
+            )?;
+            let (a, b) = (first[0], second[0]);
             if word >> 30 == 2 && word >> 23 <= 0x12c {
                 if index >= s.len() || (index < 12 && has_sample(code)) {
                     return Err("gfx7: unsupported scalar destination".into());
@@ -409,7 +463,17 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                     saved = None;
                 }
                 masks[index / 2] = None;
-                s[index] = sop2::emit(&mut m, (word >> 23) & 127, a, b, &mut scc)?;
+                if wide {
+                    if !index.is_multiple_of(2) {
+                        return Err("gfx7: odd scalar pair destination".into());
+                    }
+                    s[index..index + 2]
+                        .copy_from_slice(&sop2::wide(&mut m, opcode, first, second, &mut scc)?);
+                } else {
+                    s[index] = sop2::emit(&mut m, opcode, a, b, &mut scc)?;
+                }
+            } else if index >= 12 {
+                scc = Some(sop2::test_bit(&mut m, index, first, b));
             } else {
                 scc = Some(compare(&mut m, index as u32, a, b));
             }
@@ -467,7 +531,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         };
         if word >> 25 == 0x3f {
             v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
-        } else if matches!(word >> 25, 0x11..=0x1e | 0x22) {
+        } else if matches!(word >> 25, 9 | 11 | 0x11..=0x1e | 0x22) {
             v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;
         } else if word >> 25 == 0 {
             let bit = masks[vopc::VCC / 2].ok_or("gfx7: undefined VCC")?;

@@ -3,6 +3,103 @@
 
 use relift_gpu_nv::spirv::{Module, op};
 
+/// Sea Islands table 13-5: a shift reads six bits. Keep both
+/// SPIR-V shift counts below 32, even for the unselected half.
+fn shift(m: &mut Module, code: u32, [lo, hi]: [u32; 2], n: u32) -> [u32; 2] {
+    let u = m.t_u32();
+    let flag = m.t_bool();
+    let zero = m.c_u32(0);
+    let mask = m.c_u32(31);
+    let bit = m.c_u32(32);
+    let half = m.emit(op::BITWISE_AND, u, &[n, bit]);
+    let large = m.emit(op::I_NOT_EQUAL, flag, &[half, zero]);
+    let r = m.emit(op::BITWISE_AND, u, &[n, mask]);
+    let neg = m.emit(op::I_SUB, u, &[zero, r]);
+    let back = m.emit(op::BITWISE_AND, u, &[neg, mask]);
+    let boundary = m.emit(op::I_EQUAL, flag, &[r, zero]);
+    let left = code == 31;
+    let (a, b, forward, reverse) = if left {
+        (lo, hi, op::SHIFT_LEFT_LOGICAL, op::SHIFT_RIGHT_LOGICAL)
+    } else {
+        (hi, lo, op::SHIFT_RIGHT_LOGICAL, op::SHIFT_LEFT_LOGICAL)
+    };
+    let signed = code == 35;
+    let fill = if signed {
+        m.emit(op::SHIFT_RIGHT_ARITHMETIC, u, &[a, mask])
+    } else {
+        zero
+    };
+    let outer = m.emit(
+        if signed {
+            op::SHIFT_RIGHT_ARITHMETIC
+        } else {
+            forward
+        },
+        u,
+        &[a, r],
+    );
+    let inner = m.emit(forward, u, &[b, r]);
+    let carry = m.emit(reverse, u, &[a, back]);
+    let carry = m.select(u, boundary, zero, carry);
+    let combined = m.emit(op::BITWISE_OR, u, &[inner, carry]);
+    let x = m.select(u, large, fill, outer);
+    let y = m.select(u, large, outer, combined);
+    if left { [x, y] } else { [y, x] }
+}
+
+pub(super) fn test_bit(m: &mut Module, code: usize, a: [u32; 2], b: u32) -> u32 {
+    let u = m.t_u32();
+    let flag = m.t_bool();
+    let one = m.c_u32(1);
+    let zero = m.c_u32(0);
+    let value = if code >= 14 {
+        shift(m, 33, a, b)[0]
+    } else {
+        let mask = m.c_u32(31);
+        let n = m.emit(op::BITWISE_AND, u, &[mask, b]);
+        m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[a[0], n])
+    };
+    let bit = m.emit(op::BITWISE_AND, u, &[value, one]);
+    m.emit(
+        op::I_EQUAL,
+        flag,
+        &[bit, if code & 1 == 0 { zero } else { one }],
+    )
+}
+
+pub(super) fn wide(
+    m: &mut Module,
+    code: u32,
+    a: [u32; 2],
+    b: [u32; 2],
+    scc: &mut Option<u32>,
+) -> Result<[u32; 2], String> {
+    let u = m.t_u32();
+    let flag = m.t_bool();
+    let zero = m.c_u32(0);
+    let result = match code {
+        37 => {
+            let one = m.c_u32(1);
+            let [lo, hi] = shift(m, 31, [one, zero], a[0]);
+            let borrow = m.emit(op::I_EQUAL, flag, &[lo, zero]);
+            let carry = m.select(u, borrow, one, zero);
+            let low = m.emit(op::I_SUB, u, &[lo, one]);
+            let high = m.emit(op::I_SUB, u, &[hi, carry]);
+            return Ok(shift(m, 31, [low, high], b[0]));
+        }
+        31 | 33 | 35 => shift(m, code, a, b[0]),
+        _ => [
+            emit(m, code - 1, a[0], b[0], scc)?,
+            emit(m, code - 1, a[1], b[1], scc)?,
+        ],
+    };
+    if code != 11 {
+        let combined = m.emit(op::BITWISE_OR, u, &result);
+        *scc = Some(m.emit(op::I_NOT_EQUAL, flag, &[combined, zero]));
+    }
+    Ok(result)
+}
+
 pub(super) fn emit(
     m: &mut Module,
     code: u32,

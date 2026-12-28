@@ -311,7 +311,23 @@ fn gfx7_scalar_integer_forms() {
             spirv_val(&lower(&code, true).unwrap());
         }
     }
-    for op in [4, 5, 11, 12, 13, 15, 37, 41] {
+    for op in [11, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37] {
+        let instruction = 0x80000000 | (op << 23);
+        let mut code = vec![
+            0xbe800381,
+            0xbe810382,
+            0xbf008080,
+            instruction,
+            0x7e000201,
+            0xf800180f,
+            0,
+            0xbf810000,
+        ];
+        spirv_val(&lower(&code, true).unwrap());
+        code[3] |= 1 << 16;
+        assert!(lower(&code, true).is_err());
+    }
+    for op in [4, 5, 11, 12, 13, 41] {
         let mut code = PS.to_vec();
         code.insert(0, 0x80008180 | (op << 23));
         assert!(lower(&code, true).is_err());
