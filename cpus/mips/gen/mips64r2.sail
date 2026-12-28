@@ -1,5 +1,9 @@
 $relift profile mips64r2
 
+union clause ast = MIPS64_RDHWR_USERLOCAL : regno
+function clause decode (0b011111 @ 0b00000 @ rt : regno @ 0b11101 @ 0b00000 @ 0b111011) = Some(MIPS64_RDHWR_USERLOCAL(rt))
+function clause execute (MIPS64_RDHWR_USERLOCAL(rt)) = wGPR(rt) = CP0UserLocal
+
 val MIPS_Branch : bits(64) -> unit
 function execute_branch(pc) = MIPS_Branch(pc)
 

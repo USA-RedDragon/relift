@@ -20,6 +20,11 @@ impl St {
         self.core.in_delay()
     }
 
+    pub(super) fn reg(&mut self, b: &mut Builder, name: &str) -> Value {
+        let reg = regs::file().find(name).expect("Sail register has a slot");
+        self.core.get(b, reg)
+    }
+
     pub(super) fn gpr(&mut self, b: &mut Builder, n: u8) -> Value {
         if n == 0 {
             b.konst(Width::W64, 0)

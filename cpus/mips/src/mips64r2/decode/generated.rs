@@ -7,6 +7,8 @@
 /// A MIPS64r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `RDHWR`.
+    Rdhwr,
     /// `ROTR`.
     Rotr,
     /// `ROTRV`.
@@ -163,18 +165,19 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "ROTR", "ROTRV", "DROTR", "DROTR32", "DROTRV", "DADDIU", "DADDU", "DADDI", "DADD", "ADD",
-    "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR",
-    "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32",
-    "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN",
-    "MOVZ", "J", "JAL", "JR", "JALR", "BEQ", "BNE", "BLTZ", "BGEZ", "BGTZ", "BLEZ", "SYSCALL",
-    "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR", "SWL",
-    "SWR", "LDL", "LDR", "SDL", "SDR",
+    "RDHWR", "ROTR", "ROTRV", "DROTR", "DROTR32", "DROTRV", "DADDIU", "DADDU", "DADDI", "DADD",
+    "ADD", "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI",
+    "NOR", "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL",
+    "DSRL32", "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU",
+    "MOVN", "MOVZ", "J", "JAL", "JR", "JALR", "BEQ", "BNE", "BLTZ", "BGEZ", "BGTZ", "BLEZ",
+    "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR",
+    "SWL", "SWR", "LDL", "LDR", "SDL", "SDR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Rdhwr, 0xffe0ffff, 0x7c00e83b, "base"),
     (Encoding::Rotr, 0xffe0003f, 0x00200002, "base"),
     (Encoding::Rotrv, 0xfc0007ff, 0x00000046, "base"),
     (Encoding::Drotr, 0xffe0003f, 0x0020003a, "base"),

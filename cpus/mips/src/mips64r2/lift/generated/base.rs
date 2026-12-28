@@ -11,6 +11,17 @@ use crate::mips64r2::lift::{
 };
 use relift_ir::{BinOp, Builder, CmpOp, Width};
 
+/// `Rdhwr`.
+///
+/// Cut: SYS, wGPR.
+fn rdhwr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let v2 = st.reg(b, "CP0UserLocal");
+    st.set_gpr(b, (s1) as u8, v2, None);
+    Ok(())
+}
+
 /// `Rotr`.
 ///
 /// Cut: rGPR, wGPR.
@@ -1928,6 +1939,7 @@ fn sdr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Rdhwr => rdhwr,
         Encoding::Rotr => rotr,
         Encoding::Rotrv => rotrv,
         Encoding::Drotr => drotr,

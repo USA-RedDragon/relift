@@ -225,9 +225,10 @@ pub static MIPS64R2: Profile = Profile {
         ("LDR", &["LDR"], "base"),
         ("SDL", &["SDL"], "base"),
         ("SDR", &["SDR"], "base"),
+        ("MIPS64_RDHWR_USERLOCAL", &["RDHWR"], "base"),
         ("SYSCALL", &["SYSCALL"], "base"),
     ],
-    has_slot: |_| false,
+    has_slot: |name| name == "CP0UserLocal",
 };
 
 impl Profile {

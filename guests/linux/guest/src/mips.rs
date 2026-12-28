@@ -247,6 +247,7 @@ impl Frontend for Mips {
             regs::HI if self.o32() => "c->hi".into(),
             regs::LO if self.o32() => "c->lo".into(),
             regs::USER_LOCAL if self.o32() => "c->userlocal".into(),
+            mips64r2::regs::USER_LOCAL if !self.o32() => "c->userlocal".into(),
             _ => format!("c->r[{}]", reg.index()),
         })
     }
