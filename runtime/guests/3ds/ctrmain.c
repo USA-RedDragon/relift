@@ -19,6 +19,29 @@
 
 static FILE *g_debug_file;
 
+static const char *const g_stereo_modes[] = { "off", "full", "half" };
+static const rl_setting_def g_stereo_settings[] = {
+    {
+        .key = "video.ctr_stereo",
+        .type = RL_SETTING_ENUM,
+        .label = "3DS stereo output",
+        .description = "Off uses the normal window; full sends two 1920×1080 eyes; half packs them into 1920×1080",
+        .choices = g_stereo_modes,
+        .nchoices = sizeof g_stereo_modes / sizeof g_stereo_modes[0],
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "video.ctr_depth",
+        .type = RL_SETTING_INT,
+        .label = "3DS slider position",
+        .description = "Position of the guest's 3D slider in percent when stereo output is enabled",
+        .def_int = 100,
+        .min_int = 0,
+        .max_int = 100,
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+};
+
 static void debug_out(const char *s, size_t n)
 {
     if (g_debug_file) {
@@ -123,7 +146,11 @@ static int run_program(const rl_3ds_program *p, const rl_3ds_launch *new_launch,
     if (!rl_cfg()->loaded)
         rl_config_load();
     rl_settings_set_game(p->project);
+    if (rl_settings_declare(g_stereo_settings, sizeof g_stereo_settings / sizeof g_stereo_settings[0]) < 0)
+        return fail("cannot register the stereo settings");
     rl_settings_args(argc, argv);
+    screens.stereo = (ctr_stereo_mode)rl_setting_enum("video.ctr_stereo");
+    screens.depth = (float)rl_setting_int("video.ctr_depth") / 100.0f;
     ctr_pica_require();
     static const rl_guest_desc guest = { .name = "3ds", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)

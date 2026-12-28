@@ -34,6 +34,8 @@
 #include <string.h>
 #include <time.h>
 
+enum { STEREO_FULL_WIDTH = 3840, STEREO_HEIGHT = 1080, CTR_SLIDER_OFFSET = 0x80 };
+
 static const uint32_t g_sizes[RL_SCREENS][2] = { { CTR_TOP_W, CTR_SCREEN_H }, { CTR_BOTTOM_W, CTR_SCREEN_H } };
 
 typedef struct run {
@@ -54,6 +56,11 @@ typedef struct run {
     bool lit;
     rl_screens_picture plan;
     uint8_t *picture;
+    uint8_t *stereo_picture;
+    uint8_t right[CTR_TOP_W * CTR_SCREEN_H * 3];
+    uint8_t lit_right[CTR_TOP_W * CTR_SCREEN_H * 3];
+    uint32_t stereo_width, eye_content_width, eye_content_x;
+    bool has_right, lit_has_right;
     bool quit;
 } run;
 
@@ -91,12 +98,76 @@ static void frames_of(run *r, rl_screens_frame frames[RL_SCREENS])
     frames[1] = (rl_screens_frame){ r->bottom, CTR_BOTTOM_W, CTR_SCREEN_H };
 }
 
-static void dump(run *r, const char *path)
+static bool read_frames(run *r)
+{
+    bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
+    r->has_right = false;
+    if (r->stereo_picture && r->o->depth > 0.0f) {
+        ctr_gsp_screen top;
+        ctr_gsp_screen_get(0, &top);
+        if (top.stereo && top.right && top.right != top.left)
+            r->has_right = ctr_lcd_frame(0, CTR_EYE_RIGHT, r->right, NULL);
+    }
+    return ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit || r->has_right;
+}
+
+static void compose_stereo(run *r)
 {
     rl_screens_frame frames[RL_SCREENS];
     frames_of(r, frames);
-    rl_screens_compose(&r->plan, frames, r->picture);
-    if (!rl_png_write_rgb24(path, r->plan.width, r->plan.height, r->picture, (size_t)r->plan.width * 3u))
+    uint32_t xmap[STEREO_HEIGHT];
+    for (uint32_t x = 0; x < r->eye_content_width; x++)
+        xmap[x] = x * r->plan.width / r->eye_content_width;
+    for (uint32_t eye = 0; eye < 2; eye++) {
+        if (eye && r->has_right)
+            frames[0] = (rl_screens_frame){ r->right, CTR_TOP_W, CTR_SCREEN_H };
+        if (!eye || r->has_right)
+            rl_screens_compose(&r->plan, frames, r->picture);
+        uint32_t at = eye * (r->stereo_width / 2u) + r->eye_content_x;
+        for (uint32_t y = 0; y < STEREO_HEIGHT; y++) {
+            uint32_t sy = y * r->plan.height / STEREO_HEIGHT;
+            const uint8_t *src = r->picture + (size_t)sy * r->plan.width * 3u;
+            uint8_t *dst = r->stereo_picture + ((size_t)y * r->stereo_width + at) * 3u;
+            for (uint32_t x = 0; x < r->eye_content_width; x++)
+                memcpy(dst + x * 3u, src + xmap[x] * 3u, 3u);
+        }
+    }
+}
+
+static rl_screens_pen stereo_touch(run *r, const rl_input_snapshot *s)
+{
+    rl_screens_pen pen = { 0 };
+    if (!(s->pointer.buttons & (1u << RL_PTR_LEFT)))
+        return pen;
+    pen.active = true;
+    uint32_t x, y;
+    if (!rl_window_frame_point(r->win, s->pointer.x, s->pointer.y, &x, &y))
+        return pen;
+    x %= r->stereo_width / 2u;
+    if (x < r->eye_content_x || x - r->eye_content_x >= r->eye_content_width || y >= STEREO_HEIGHT)
+        return pen;
+    x = (x - r->eye_content_x) * r->plan.width / r->eye_content_width;
+    y = y * r->plan.height / STEREO_HEIGHT;
+    uint32_t screen;
+    pen.down = rl_screens_hit(&r->plan, g_sizes, x, y, &screen, &pen.x, &pen.y) && screen == 1;
+    return pen;
+}
+
+static void dump(run *r, const char *path)
+{
+    const uint8_t *picture = r->picture;
+    uint32_t width = r->plan.width, height = r->plan.height;
+    if (r->stereo_picture) {
+        compose_stereo(r);
+        picture = r->stereo_picture;
+        width = r->stereo_width;
+        height = STEREO_HEIGHT;
+    } else {
+        rl_screens_frame frames[RL_SCREENS];
+        frames_of(r, frames);
+        rl_screens_compose(&r->plan, frames, r->picture);
+    }
+    if (!rl_png_write_rgb24(path, width, height, picture, (size_t)width * 3u))
         fprintf(stderr, "relift-3ds: could not write %s\n", path);
 }
 
@@ -110,24 +181,34 @@ static void frame(run *r, uint64_t n)
     }
     ctr_shared_page_update();
     ctr_gsp_vblank();
-    bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
-    lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit;
+    bool lit = read_frames(r);
     ctr_unlock();
     if (lit) {
         memcpy(r->lit_top, r->top, sizeof r->top);
         memcpy(r->lit_bottom, r->bottom, sizeof r->bottom);
         r->lit_top_w = r->top_w;
+        r->lit_has_right = r->has_right;
+        if (r->has_right)
+            memcpy(r->lit_right, r->right, sizeof r->right);
         r->lit = true;
     }
     rl_frame_presented();
     if (r->win) {
-        rl_screens_frame frames[RL_SCREENS];
-        frames_of(r, frames);
-        rl_screens_config cfg = { .layout = RL_SCREENS_AUTO, .displays = RL_SCREENS_DISPLAYS_AUTO };
-        rl_screens_present(r->win, &cfg, frames);
-        rl_input_snapshot s;
-        rl_input_sample(&s);
-        ctr_hid_pen(rl_screens_touch(r->win, &s));
+        if (r->stereo_picture) {
+            compose_stereo(r);
+            rl_window_present_rgb(r->win, r->stereo_picture, r->stereo_width, STEREO_HEIGHT);
+            rl_input_snapshot s;
+            rl_input_sample(&s);
+            ctr_hid_pen(stereo_touch(r, &s));
+        } else {
+            rl_screens_frame frames[RL_SCREENS];
+            frames_of(r, frames);
+            rl_screens_config cfg = { .layout = RL_SCREENS_AUTO, .displays = RL_SCREENS_DISPLAYS_AUTO };
+            rl_screens_present(r->win, &cfg, frames);
+            rl_input_snapshot s;
+            rl_input_sample(&s);
+            ctr_hid_pen(rl_screens_touch(r->win, &s));
+        }
     }
     const ctr_display_opts *o = r->o;
     if (o->png_dir && o->png_every && n % o->png_every == 0) {
@@ -141,11 +222,24 @@ static int body(void *arg)
 {
     run *r = arg;
     const rl_window_backend *b = rl_window_backend_current();
-    if (b && b->present_rgb && !r->o->headless)
-        r->win = b->open(r->o->title && *r->o->title ? r->o->title : "relift", CTR_TOP_W * 2u, CTR_SCREEN_H * 4u);
-    if (r->win)
+    if (b && b->present_rgb && !r->o->headless) {
+        uint32_t w = r->stereo_picture ? r->stereo_width / 4u : CTR_TOP_W * 2u;
+        uint32_t h = r->stereo_picture ? STEREO_HEIGHT / 4u : CTR_SCREEN_H * 4u;
+        r->win = b->open(r->o->title && *r->o->title ? r->o->title : "relift", w, h);
+    }
+    if (r->win && !r->stereo_picture)
         rl_screens_declare(g_sizes, 1);
     ctr_lock();
+    if (r->stereo_picture) {
+        uint32_t bits;
+        memcpy(&bits, &r->o->depth, sizeof bits);
+        bits = rl_guest_order32(bits);
+        if (rl_vm_kernel_write_checked(&ctr_p.vm, CTR_SHARED_PAGE + CTR_SLIDER_OFFSET, &bits, sizeof bits) != 0) {
+            ctr_unlock();
+            r->status = -1;
+            goto cleanup;
+        }
+    }
     ctr_thread *t = NULL;
     if (ctr_thread_create(r->entry, 0, CTR_STACK_TOP, r->prio, 0, &t) != CTR_OK || ctr_thread_start(t) != 0) {
         ctr_unlock();
@@ -203,13 +297,15 @@ static int body(void *arg)
     ctr_unlock();
     if (r->o->png) {
         ctr_lock();
-        bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
-        lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit;
+        bool lit = read_frames(r);
         ctr_unlock();
         if (!lit && r->lit) {
             memcpy(r->top, r->lit_top, sizeof r->top);
             memcpy(r->bottom, r->lit_bottom, sizeof r->bottom);
             r->top_w = r->lit_top_w;
+            r->has_right = r->lit_has_right;
+            if (r->has_right)
+                memcpy(r->right, r->lit_right, sizeof r->right);
         }
         dump(r, r->o->png);
     }
@@ -239,6 +335,17 @@ int ctr_display_run(const ctr_display_opts *o, uint32_t entry, int32_t prio, uin
     r.picture = calloc((size_t)r.plan.width * r.plan.height, 3u);
     if (!r.picture)
         return -1;
+    if (o->stereo != CTR_STEREO_OFF) {
+        uint32_t squeeze = o->stereo == CTR_STEREO_HALF ? 2u : 1u;
+        r.stereo_width = STEREO_FULL_WIDTH / squeeze;
+        r.eye_content_width = r.plan.width * STEREO_HEIGHT / (r.plan.height * squeeze);
+        r.eye_content_x = (r.stereo_width / 2u - r.eye_content_width) / 2u;
+        r.stereo_picture = calloc((size_t)r.stereo_width * STEREO_HEIGHT, 3u);
+        if (!r.stereo_picture) {
+            free(r.picture);
+            return -1;
+        }
+    }
     g_run = &r;
     rl_settings_declare_runtime();
     if (o->headless)
@@ -247,6 +354,7 @@ int ctr_display_run(const ctr_display_opts *o, uint32_t entry, int32_t prio, uin
     int w = rl_window_main(body, &r);
     rl_window_set_events(NULL, NULL);
     g_run = NULL;
+    free(r.stereo_picture);
     free(r.picture);
     r.picture = NULL;
     *code = r.code;

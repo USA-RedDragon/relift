@@ -11,10 +11,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef enum ctr_stereo_mode { CTR_STEREO_OFF, CTR_STEREO_FULL, CTR_STEREO_HALF } ctr_stereo_mode;
+
 /** @brief The run's options. */
 typedef struct ctr_display_opts {
     /** @brief The window's title. */
     const char *title;
+    ctr_stereo_mode stereo;
+    float depth;
     /** @brief No window, even when the host has a display. */
     bool headless;
     /** @brief --png: both screens stacked at the end of the run. */

@@ -1481,6 +1481,226 @@ fn gsp_program() -> Vec<u8> {
     })
 }
 
+fn stereo_program() -> Vec<u8> {
+    const RIGHT: u32 = FB_TOP + 0x10_0000;
+    let fill =
+        |fb, start, end, color| [(phys(fb) + start) >> 3, (phys(fb) + end) >> 3, color, 0x101];
+    let fills = [
+        fill(FB_TOP, 0, TOP_BYTES, 0x0000_00ff),
+        fill(FB_TOP, 100 * 720, 200 * 720, 0x0000_ff00),
+        fill(FB_BOTTOM, 0, BOTTOM_BYTES, 0x00ff_0000),
+        fill(RIGHT, 0, TOP_BYTES, 0x0000_00ff),
+        fill(RIGHT, 88 * 720, 188 * 720, 0x0000_ff00),
+        fill(RIGHT, 100 * 720, 200 * 720, 0x0000_ff00),
+    ];
+    let mut data = vec![u32::from_le_bytes(*b"srv:"), 0];
+    data.extend(fills.into_iter().flatten());
+    let mut a = Arm::default();
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Gpu"),
+            8,
+            0,
+        ],
+    );
+    a.0.push(0xE597_600C);
+    for (k, at) in [
+        (0, 0x40_0010),
+        (1, 0x40_0020),
+        (2, 0x40_0010),
+        (3, 0x40_0010),
+    ] {
+        a.request(6, &[0x0001_0082, at, 16, 16 << 14 | 2, DATA + 8 + 16 * k]);
+    }
+    a.mov32(4, 0x1ff8_1080);
+    a.0.extend([0xE1A0_0004, 0xE3A0_1004, 0xEF00_003D]);
+    a.mov32(5, 0x3f80_0000);
+    a.0.extend([0xE594_4000, 0xE154_0005]);
+    a.request(6, &[0x0001_0082, 0x40_0020, 16, 16 << 14 | 2]);
+    let send = a.0.split_off(a.0.len() - 2);
+    a.mov32(0, DATA + 8 + 16 * 4);
+    a.0.extend([0x1280_0010, 0xE587_0010]);
+    a.0.extend(send);
+    a.request(6, &[0x0005_0200, 0, 0, FB_TOP, RIGHT, 720, 0x21, 0, 0]);
+    let send = a.0.split_off(a.0.len() - 2);
+    a.mov32(5, 0x3f00_0000);
+    a.0.extend([0xE154_0005, 0x03A0_0000, 0x0587_0010]);
+    a.0.extend(send);
+    a.request(
+        6,
+        &[0x0005_0200, 1, 0, FB_BOTTOM, FB_BOTTOM, 720, 0x01, 0, 0],
+    );
+    a.mov32(0, 1_000_000_000);
+    a.mov32(1, 0);
+    a.0.extend([0xEF00_000A, 0xEAFF_FFFD]);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn authored_3ds_stereo_has_exact_eye_pixels_at_zero_and_maximum() {
+    if let Some(path) = std::env::var_os("RELIFT_EXPORT_3DS_STEREO_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), &stereo_program())
+            .expect("export authored fixture");
+    }
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (project, cache) = launch_model_fixture("e2e-3ds-stereo", &stereo_program(), "3dsx", None);
+    model_build(&project, &cache, false);
+    let program = cache.join(format!(
+        "projects/sample/build/host/sample{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let root = project.parent().expect("scratch directory");
+    let settings = root.join("stereo.json");
+    relift_cache::write_if_changed(
+        &settings,
+        br#"{"video.ctr_stereo":"half","video.ctr_depth":100}"#,
+    )
+    .expect("settings file");
+    let capture = |args: &[&str], slider: f32| {
+        let path = root.join("stereo.png");
+        let _ = std::fs::remove_file(&path);
+        let out = relift_proc::command(&program)
+            .args(["--headless", "--frames", "8", "--debug-out", "-", "--png"])
+            .arg(&path)
+            .args(args)
+            .env("RELIFT_REPORT_DIR", root.join("reports"))
+            .output()
+            .expect("the authored guest runs");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            out.stdout,
+            slider.to_le_bytes(),
+            "the guest 3D slider float"
+        );
+        std::fs::read(path).expect("the capture was written")
+    };
+    let legacy = capture(&[], 0.0);
+    assert_eq!(
+        legacy,
+        capture(
+            &[
+                "--relift-set",
+                "video.ctr_stereo=off",
+                "--relift-set",
+                "video.ctr_depth=100"
+            ],
+            0.0
+        )
+    );
+    if let Some(path) = std::env::var_os("RELIFT_EXPORT_3DS_LEGACY_PNG") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), &legacy)
+            .expect("export legacy capture");
+    }
+    for (args, width, disparity, slider) in [
+        (
+            &[
+                "--relift-set",
+                "video.ctr_stereo=full",
+                "--relift-set",
+                "video.ctr_depth=0",
+            ][..],
+            3840,
+            0,
+            0.0,
+        ),
+        (
+            &[
+                "--relift-set",
+                "video.ctr_stereo=full",
+                "--relift-set",
+                "video.ctr_depth=50",
+            ][..],
+            3840,
+            0,
+            0.5,
+        ),
+        (
+            &[
+                "--relift-set",
+                "video.ctr_stereo=full",
+                "--relift-set",
+                "video.ctr_depth=100",
+            ][..],
+            3840,
+            12,
+            1.0,
+        ),
+        (
+            &[
+                "--relift-settings",
+                settings.to_str().expect("settings path"),
+            ][..],
+            1920,
+            12,
+            1.0,
+        ),
+    ] {
+        let bytes = capture(args, slider);
+        let mut png = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .expect("PNG info");
+        let mut px = vec![0; png.output_buffer_size().expect("PNG size")];
+        let info = png.next_frame(&mut px).expect("PNG image");
+        assert_eq!(
+            (info.width, info.height),
+            (width, 1080),
+            "stereo capture dimensions"
+        );
+        assert_eq!(info.color_type, png::ColorType::Rgb);
+        let eye_width = width / 2;
+        let factor = 3840 / width;
+        let left = (eye_width - 900 / factor) / 2;
+        for (i, actual) in px[..info.buffer_size()]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            let x = u32::try_from(i).expect("image pixels") % width;
+            let y = u32::try_from(i).expect("image pixels") / width;
+            let local = x % eye_width;
+            let wanted = if (left..left + 900 / factor).contains(&local) {
+                let sx = (local - left) * 400 / (900 / factor);
+                let shift = if x < eye_width { 0 } else { disparity };
+                if y < 540 {
+                    if (100 - shift..200 - shift).contains(&sx) {
+                        [0, 255, 0]
+                    } else {
+                        [0, 0, 255]
+                    }
+                } else if (40..360).contains(&sx) {
+                    [255, 0, 0]
+                } else {
+                    [0, 0, 0]
+                }
+            } else {
+                [0, 0, 0]
+            };
+            assert_eq!(
+                *actual, wanted,
+                "{width} disparity {disparity}: pixel ({x}, {y})"
+            );
+        }
+    }
+}
+
 /// The capture the program should leave: the top screen above the bottom
 /// one, which is centred, on black.
 fn gsp_expected() -> Vec<u8> {
