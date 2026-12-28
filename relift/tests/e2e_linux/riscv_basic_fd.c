@@ -447,6 +447,13 @@ static long copy_calls(void)
     if (in < 0 || out < 0 || call4(N_WRITE, in, (long)data, 5, 0) != 5 || seek_to(in, 0, 0, 0))
         return 64;
     unsigned long long from = 1, to = 2;
+    long alias = call4(N_OPENAT, -100, (long)source, 2, 0);
+    char original[5];
+    if (alias < 0 || call6(N_COPY_FILE_RANGE, in, (long)&from, alias, (long)&to, 3, 0) != -22 ||
+        from != 1 || to != 2 || call4(N_READ, alias, (long)original, 5, 0) != 5 ||
+        original[0] != 'a' || original[1] != 'b' || original[2] != 'c' || original[3] != 'd' || original[4] != 'e' ||
+        call4(N_CLOSE, alias, 0, 0, 0))
+        return 92;
     if (call4(N_SENDFILE, out, in, (long)&from, 2) != 2 || from != 3)
         return 65;
     if (call6(N_COPY_FILE_RANGE, in, (long)&from, out, (long)&to, 2, 0) != 2 || from != 5 || to != 4)
