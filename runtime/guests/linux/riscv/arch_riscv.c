@@ -121,6 +121,18 @@ void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
 }
 void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 
+/** @brief RV32 has two 32-bit offset words; RV64 passes the full offset in one register. */
+static int64_t positional_vector(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+{
+    uint32_t id = nr == 69 ? NR_preadv : nr == 70 ? NR_pwritev : nr == 286 ? NR_preadv2 : NR_pwritev2;
+    if (RISCV_XLEN == 64)
+        return lx_dispatch(c, mem, id, a);
+    uint64_t b[6];
+    memcpy(b, a, sizeof b);
+    b[3] = ((uint64_t)(uint32_t)a[4] << 32) | (uint32_t)a[3];
+    return lx_dispatch(c, mem, id, b);
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
@@ -178,6 +190,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         uint64_t b[6] = { a[0], a[1], a[2], ((uint64_t)(uint32_t)a[4] << 32) | (uint32_t)a[3] };
         return lx_dispatch(c, mem, id, b);
     }
+    case 69:
+    case 70: return positional_vector(c, mem, nr, a);
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
     case 82: return lx_dispatch(c, mem, NR_fsync, a);
     case 83: return lx_dispatch(c, mem, NR_fdatasync, a);
@@ -226,6 +240,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
+    case 286:
+    case 287: return positional_vector(c, mem, nr, a);
     case 291: return lx_dispatch(c, mem, NR_statx, a);
     case 429: return lx_dispatch(c, mem, NR_move_mount, a);
     case 430: return lx_dispatch(c, mem, NR_fsopen, a);

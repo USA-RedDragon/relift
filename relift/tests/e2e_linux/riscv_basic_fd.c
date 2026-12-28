@@ -46,6 +46,10 @@
 #define N_FCHMODAT 53
 #define N_STATFS 43
 #define N_FSTATFS 44
+#define N_PREADV 69
+#define N_PWRITEV 70
+#define N_PREADV2 286
+#define N_PWRITEV2 287
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -112,6 +116,10 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_FCHMODAT 268
 #define N_STATFS 137
 #define N_FSTATFS 138
+#define N_PREADV 295
+#define N_PWRITEV 296
+#define N_PREADV2 327
+#define N_PWRITEV2 328
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -372,6 +380,31 @@ static long file_system_info(void)
     return call4(N_CLOSE, fd, 0, 0, 0) == 0 ? 0 : 59;
 }
 
+static long vector_io(long nr, long fd, const void *vec, unsigned long long off)
+{
+    return call6(nr, fd, (long)vec, 2, (long)off, (long)(off >> 32), 0);
+}
+
+static long positioned_vector_calls(void)
+{
+    static const char name[] = "vector-fd-fixture", p[] = "a", q[] = "bc";
+    const unsigned long long offset = (1ULL << 32) + 19;
+    long fd = call4(N_OPENAT, -100, (long)name, 0102, 0600);
+    long out[2][2] = { { (long)p, 1 }, { (long)q, 2 } };
+    if (fd < 0 || vector_io(N_PWRITEV, fd, out, offset) != 3)
+        return 60;
+    char a = 0, b[2];
+    long in[2][2] = { { (long)&a, 1 }, { (long)b, 2 } };
+    if (vector_io(N_PREADV, fd, in, offset) != 3 || a != 'a' || b[0] != 'b' || b[1] != 'c' ||
+        call4(N_READ, fd, (long)&a, 1, 0) != 1 || a != 0)
+        return 61;
+    if (seek_to(fd, offset + 3, 0, offset + 3) || vector_io(N_PWRITEV2, fd, out, ~0ULL) != 3 ||
+        seek_to(fd, offset + 3, 0, offset + 3) || vector_io(N_PREADV2, fd, in, ~0ULL) != 3 ||
+        a != 'a' || b[0] != 'b' || b[1] != 'c' || call4(N_READ, fd, (long)&a, 1, 0) != 0)
+        return 62;
+    return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 63 : 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -415,9 +448,14 @@ static long run(void)
         rc = offset_calls();
     if (!rc)
         rc = hard_link_calls();
-    return rc ? rc : file_system_info();
+    if (!rc)
+        rc = file_system_info();
+    return rc ? rc : positioned_vector_calls();
 }
 
+#if defined(__x86_64__)
+__attribute__((force_align_arg_pointer))
+#endif
 __attribute__((noreturn)) void _start(void)
 {
     call4(N_EXIT, run(), 0, 0, 0);
