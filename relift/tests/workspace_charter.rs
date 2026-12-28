@@ -3259,7 +3259,7 @@ const CHARTERS: &[Charter] = &[
             "relift-n64-analyze",
             "relift-n64-formats",
         ],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {

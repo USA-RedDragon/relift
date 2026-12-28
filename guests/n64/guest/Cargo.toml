@@ -19,6 +19,9 @@ relift-ir = { workspace = true }
 relift-n64-analyze = { workspace = true }
 relift-n64-formats = { workspace = true }
 
+[dev-dependencies]
+relift-cache = { workspace = true }
+
 [lints]
 workspace = true
 

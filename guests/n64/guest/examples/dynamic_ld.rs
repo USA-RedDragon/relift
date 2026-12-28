@@ -1,5 +1,6 @@
 use std::{env, fs, path::PathBuf};
 
+use relift_cache::write_if_changed;
 use relift_emit::{Function, Insn, Options};
 use relift_ir::Flow;
 use relift_n64::frontend::{N64, fetch_check, io_map};
@@ -85,8 +86,8 @@ fn main() {
     let output = relift_emit::emit(&N64, &functions, &[], &opts);
     assert_eq!(output.undefined, 0);
     fs::create_dir_all(&dir).expect("directory");
-    fs::write(dir.join("rom.z64"), cartridge).expect("authored cartridge");
+    write_if_changed(&dir.join("rom.z64"), &cartridge).expect("authored cartridge");
     for file in output.files {
-        fs::write(dir.join(file.name), file.text).expect("emitted file");
+        write_if_changed(&dir.join(file.name), file.text.as_bytes()).expect("emitted file");
     }
 }

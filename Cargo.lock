@@ -4397,6 +4397,7 @@ version = "0.0.0"
 name = "relift-n64"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-cpu-mips",
  "relift-cpu-rsp",
  "relift-emit",
