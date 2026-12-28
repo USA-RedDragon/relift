@@ -535,9 +535,13 @@ TEST(dsp_lifted_frame_matches_mixer_for_signed_mono_at_unity_gain)
     ctr_write32(client.vars[1] + 8, 0x3f800000);
     frame(c, &client, 4);
     CHECK_EQ(writes, 1u);
-    CHECK_EQ(captured[4], 1);
-    CHECK_EQ(captured[319], -79);
     compare_frame(c, &client, upload_11, sizeof upload_11);
+    for (int i = 2; i < 160; ++i) {
+        int magnitude = i / 2;
+        int expected = i & 1 ? -magnitude : magnitude;
+        CHECK_EQ(captured[2*i], expected);
+        CHECK_EQ(captured[2*i+1], expected);
+    }
 }
 
 TEST(dsp_lifted_frame_matches_panned_pcm16_and_half_rate_pcm8_loops)
