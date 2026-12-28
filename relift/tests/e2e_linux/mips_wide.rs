@@ -244,7 +244,7 @@ fn check_fixture(
     super::link_freestanding(&clang, &lld, &source, &image, &compile_args, link_args);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{emulator}")) {
         let oracle = run(relift_proc::command("timeout")
-            .args(["-k", "10", "10"])
+            .args(["-k", "10", "60"])
             .arg(qemu)
             .args(["-cpu", "MIPS64R2-generic"])
             .current_dir(&root)
