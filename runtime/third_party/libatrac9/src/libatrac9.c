@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-void* Atrac9GetHandle()
+void* Atrac9GetHandle(void)
 {
 	return calloc(1, sizeof(Atrac9Handle));
 }

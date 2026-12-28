@@ -127,7 +127,7 @@ static const unsigned char BaseCurve[48] =
 	29, 29, 30, 30, 30, 30
 };
 
-void GenerateGradientCurves()
+void GenerateGradientCurves(void)
 {
 	const int baseLength = sizeof(BaseCurve) / sizeof(BaseCurve[0]);	
 

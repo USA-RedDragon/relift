@@ -18,7 +18,7 @@ static At9Status ReadConfigData(ConfigData* config);
 static At9Status InitFrame(Atrac9Handle* handle);
 static At9Status InitBlock(Block* block, Frame* parentFrame, int blockIndex);
 static At9Status InitChannel(Channel* channel, Block* parentBlock, int channelIndex);
-static void InitHuffmanCodebooks();
+static void InitHuffmanCodebooks(void);
 static void InitHuffmanSet(const HuffmanCodebook* codebooks, int count);
 static void GenerateTrigTables(int sizeBits);
 static void GenerateShuffleTable(int sizeBits);
@@ -135,7 +135,7 @@ static At9Status InitChannel(Channel* channel, Block* parentBlock, int channelIn
 	return ERR_SUCCESS;
 }
 
-static void InitHuffmanCodebooks()
+static void InitHuffmanCodebooks(void)
 {
 	InitHuffmanSet(HuffmanScaleFactorsUnsigned, sizeof(HuffmanScaleFactorsUnsigned) / sizeof(HuffmanCodebook));
 	InitHuffmanSet(HuffmanScaleFactorsSigned, sizeof(HuffmanScaleFactorsSigned) / sizeof(HuffmanCodebook));
