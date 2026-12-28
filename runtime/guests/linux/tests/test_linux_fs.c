@@ -2774,6 +2774,37 @@ TEST(open_tree_clone_attaches_the_original_guest_mount_after_move)
     CHECK_EQ(S2(c, NR_umount2, saved, 0), 0);
 }
 
+TEST(detached_move_follows_target_symlink_only_when_requested)
+{
+    if (!need_links())
+        return;
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    uint64_t source = str(M, "source"), target = str(M + 0x40, "target"), link = str(M + 0x80, "link");
+    uint64_t type = str(M + 0xc0, "tmpfs"), empty = str(M + 0x100, "");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, source, 0700, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, target, 0700, 0), 0);
+    CHECK_EQ(symlink("target", "link"), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, source, type, 0, 0), 0);
+    int64_t fd = gopen(c, "source/marker", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, str(M + 0x140, "X"), 1, 0), 1);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    int64_t tree = S4(c, NR_open_tree, CWD, source, 1 | L_O_CLOEXEC, 0);
+    CHECK(tree >= 0);
+    CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, link, 4), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, link, 4 | 0x10), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    char data[8];
+    CHECK_EQ(guest_slurp(c, "target/marker", data, sizeof data), 1);
+    CHECK_EQ(data[0], 'X');
+    CHECK_EQ(S2(c, NR_umount2, target, 0), 0);
+    CHECK_EQ(S2(c, NR_umount2, source, 0), 0);
+}
+
 TEST(open_tree_releases_tmpfs_backing_after_the_last_detached_fd_closes)
 {
     T_SCOPED_DIR(d);

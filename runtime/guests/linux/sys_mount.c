@@ -45,6 +45,7 @@ enum {
     FSPICK_FLAGS = 0xf,
     FSMOUNT_ATTR_FLAGS = LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC,
     MOVE_MOUNT_F_EMPTY_PATH = 4,
+    MOVE_MOUNT_T_SYMLINKS = 0x10,
     MOVE_MOUNT_FLAGS = 0x377,
     AT_NOFOLLOW = 0x100,
     AT_NO_AUTOMOUNT = 0x800,
@@ -604,7 +605,7 @@ int64_t lx_open_tree_clone(int32_t dirfd, uint64_t addr, bool follow, bool cloex
 }
 
 /** @brief Attaches a detached tmpfs once, or leaves it detached if the target fails. */
-static int64_t attach_detached(const uint64_t a[6])
+static int64_t attach_detached(const uint64_t a[6], bool follow_target)
 {
     char source[PATH_CAP];
     int64_t rc = lx_cstr(a[1], source, sizeof source);
@@ -620,11 +621,11 @@ static int64_t attach_detached(const uint64_t a[6])
         return rc;
     char target[PATH_CAP];
     bool directory = false;
-    rc = named_mount_path((int32_t)a[2], a[3], false, target, &directory);
+    rc = named_mount_path((int32_t)a[2], a[3], follow_target, target, &directory);
     if (rc < 0)
         return rc;
     if (!directory)
-        return -L_ENOTDIR;
+        return -L_EINVAL;
     detached_mount *mount = object;
     object_lock(&mount->lock);
     if (lx_detached_id(mount)) {
@@ -649,8 +650,8 @@ static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t flags = (uint32_t)a[4];
     if (flags & ~(uint32_t)MOVE_MOUNT_FLAGS)
         return -L_EINVAL;
-    if (flags == MOVE_MOUNT_F_EMPTY_PATH)
-        return attach_detached(a);
+    if ((flags & MOVE_MOUNT_F_EMPTY_PATH) && !(flags & ~(uint32_t)(MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_SYMLINKS)))
+        return attach_detached(a, (flags & MOVE_MOUNT_T_SYMLINKS) != 0);
     if (flags)
         return refused();
     int32_t fromfd = (int32_t)a[0], tofd = (int32_t)a[2];

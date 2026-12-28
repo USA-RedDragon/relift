@@ -207,6 +207,92 @@ fn io_uring_unavailable_leaves_synchronous_io_usable() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
+fn detached_mount_target_symlinks_match_native_linux() {
+    let (Some(clang), Some(unshare)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("unshare"),
+    ) else {
+        relift_build::skip_test("no clang or unshare on PATH");
+        return;
+    };
+    let uid = relift_proc::command("id").arg("-u").output().unwrap();
+    assert!(uid.status.success(), "{uid:?}");
+    assert_ne!(
+        uid.stdout, b"0\n",
+        "mount oracle requires a non-root launcher"
+    );
+    let private = [
+        "--user",
+        "--map-root-user",
+        "--mount",
+        "--propagation",
+        "private",
+    ];
+    let probe = relift_proc::command(&unshare)
+        .args(private)
+        .arg("true")
+        .output()
+        .unwrap();
+    if !probe.status.success() {
+        relift_build::skip_test(&format!("no private user and mount namespaces: {probe:?}"));
+        return;
+    }
+    let root = tiny::scratch("linux-detached-mount");
+    let source = root.join("mount-detached.c");
+    relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/mount-detached.c")).unwrap();
+    let guest = root.join("guest");
+    let compiled = relift_proc::command(&clang)
+        .args([
+            "-O2",
+            "-nostdlib",
+            "-static",
+            "-fno-stack-protector",
+            "-fno-builtin",
+        ])
+        .arg(&source)
+        .arg("-o")
+        .arg(&guest)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let native_dir = root.join("native");
+    std::fs::create_dir(&native_dir).unwrap();
+    let oracle = relift_proc::command(&unshare)
+        .args(private)
+        .arg(&guest)
+        .current_dir(native_dir)
+        .output()
+        .unwrap();
+    assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
+    assert_eq!(oracle.stdout, b"detached move through target symlink: ok\n");
+    let (exe, _) = built(
+        &root.join("project"),
+        &guest,
+        root.join("cache").to_str().unwrap(),
+        (false, false, true),
+        None,
+    );
+    let lifted_dir = root.join("lifted");
+    std::fs::create_dir(&lifted_dir).unwrap();
+    let lifted = relift_proc::command(&unshare)
+        .args(private)
+        .arg(exe)
+        .current_dir(&lifted_dir)
+        .env("RELIFT_CPU_EXEC", "lifted")
+        .env("RELIFT_LINUX_ROOT", &lifted_dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        lifted.status.code(),
+        oracle.status.code(),
+        "lifted: {lifted:?}"
+    );
+    assert_eq!(lifted.stdout, oracle.stdout);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
 fn ppc32_basic_file_mutations_match_the_native_kernel() {
     check_ppc32_c_fixture(
         "linux-ppc-basic-fd",
