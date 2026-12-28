@@ -13,9 +13,11 @@ fn cartridge() -> Vec<u8> {
     let poll = code.len() as u16;
     let samples = [
         (0x3f, 0xdc, 0x3f, 0x2f),
-        (0x3f, 0xdd, 0x0f, 0x07),
+        (0x3f, 0xdd, 0xcf, 0xc7),
         (0x05, 0xdc, 0x3f, 0x23),
-        (0x05, 0xdd, 0x0f, 0x04),
+        (0x05, 0xdd, 0xcf, 0x04),
+        (0xa5, 0xdc, 0x3f, 0x2f),
+        (0xa5, 0xdd, 0xcf, 0xc7),
     ];
     let mut branches = Vec::new();
     for (i, (control, port, mask, _)) in samples.into_iter().enumerate() {
@@ -101,7 +103,7 @@ fn build(case: &str, target: Option<&str>) -> (PathBuf, PathBuf) {
     (root, program)
 }
 
-fn native_samples(program: &Path, root: &Path, mask: u32) -> [u8; 5] {
+fn native_samples(program: &Path, root: &Path, mask: u32) -> [u8; 7] {
     let script = root.join("input.tsv");
     relift_cache::write_if_changed(&script, format!("0 {mask:x}\n").as_bytes()).unwrap();
     let ram = root.join("ram.bin");
@@ -118,16 +120,20 @@ fn native_samples(program: &Path, root: &Path, mask: u32) -> [u8; 5] {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    std::fs::read(ram).unwrap()[..5].try_into().unwrap()
+    std::fs::read(ram).unwrap()[..7].try_into().unwrap()
 }
 
 #[test]
 fn m3_cartridge_native_reads_two_genesis_pads_as_lifted_sms() {
     let (root, program) = build("e2e-genesis-m3-native", None);
     let pressed = native_samples(&program, &root, PADS);
-    assert_eq!(pressed, [0x5a, 0x2f, 0x07, 0x23, 0x04]);
+    assert_eq!(pressed, [0x5a, 0x2f, 0xc7, 0x23, 0x04, 0x2f, 0xc7]);
     let idle = native_samples(&program, &root, 0);
-    assert_eq!(idle, [0x5a, 0x3f, 0x0f, 0x33, 0x0c]);
+    assert_eq!(idle, [0x5a, 0x3f, 0xcf, 0x33, 0x0c, 0x3f, 0xcf]);
+    let both_b = native_samples(&program, &root, (1 << 4) | (1 << 12));
+    assert_eq!(both_b, [0x5a, 0x2f, 0xcb, 0x33, 0x0c, 0x2f, 0xcb]);
+    let both_c = native_samples(&program, &root, (1 << 5) | (1 << 13));
+    assert_eq!(both_c, [0x5a, 0x1f, 0xc7, 0x33, 0x0c, 0x1f, 0xc7]);
     std::fs::remove_dir_all(root).unwrap();
 }
 
