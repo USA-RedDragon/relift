@@ -818,12 +818,20 @@ fn resolve_with(
                 && all.copied.is_some()
                 && attempt == 0
                 && !crossed
-                && foreign.is_empty()
                 && !body_pcs.iter().any(|p| (all.external)(*p))
             {
                 branch
                     .as_ref()
-                    .and_then(|b| tail::copied(all, b, enter, r))
+                    .and_then(|b| {
+                        if foreign.is_empty() {
+                            tail::copied(all, b, enter, r)
+                                .or_else(|| tail::shared(all, b, enter, r, ranged?))
+                        } else if at == enter && foreign.iter().all(|(i, _, _)| *i == 0) {
+                            tail::joined(all, enter, r, ranged?)
+                        } else {
+                            None
+                        }
+                    })
                     .filter(|&n| ranged.is_none_or(|m| n < m))
             } else {
                 None

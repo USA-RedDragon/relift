@@ -397,3 +397,118 @@ fn only_a_nonreturning_interrupt_drops_the_loop_back_edge() {
         assert!(d.add_continuations(&p, false, None).owners.is_empty());
     }
 }
+fn shared_flags(prefix: &[u8], first: u8, last: u8) -> Program {
+    let mut code = prefix.to_vec();
+    code.extend([first, 32 - prefix.len() as u8 - 2]);
+    code.resize(32, 0xc3);
+    code.extend([last, 16, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - 41).to_le_bytes());
+    code.extend([0x48, 0x63, 0x14, 0x91, 0x48, 1, 0xca, 0xff, 0xe2]);
+    code.resize(128, 0xc3);
+    code.extend([0x89, 0xf6, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4400i32 - 137).to_le_bytes());
+    code.extend([
+        0x48, 0x63, 4, 0xb1, 0x48, 1, 0xc8, 0xff, 0xe0, 0xb8, 0xc3, 0, 0, 0, 0xc3, 0xc3,
+    ]);
+    let mut words: Vec<i32> = (0..256).map(|i| 52 + i % 24).collect();
+    words[4] = 147;
+    words.extend([146, 152, 256].map(|target| target - 0x400));
+    let data = words
+        .iter()
+        .flat_map(|i| (i - 0x4000).to_le_bytes())
+        .collect::<Vec<_>>();
+    Program::parse(&file(code, &data, &[(0, 128), (128, 128)], true)).unwrap()
+}
+
+#[test]
+fn noncontiguous_branches_can_share_an_unsigned_comparison() {
+    for prefix in [
+        &[0x0f, 0xb6, 0x17, 0x83, 0xfa, 4][..],
+        &[0x81, 0xe2, 0xff, 0, 0, 0, 0x83, 0xfa, 4],
+        &[0x0f, 0xb6, 0x17, 0x80, 0xfa, 4],
+    ] {
+        let p = shared_flags(prefix, 0x75, 0x73);
+        let e = p.entry();
+        let d = discover(&p);
+        assert_eq!(d.layout.functions[&e].tables[&(e + 48)].len(), 4);
+        assert!(!d.layout.functions[&e].contains(e + 147));
+        assert!(d.unresolved.contains(&(e + 144)));
+        assert!(d.layout.functions.contains_key(&(e + 146)));
+        assert!(d.layout.functions.contains_key(&(e + 152)));
+    }
+}
+
+#[test]
+fn a_shared_comparison_needs_the_same_index_flags_and_path() {
+    let byte = &[0x0f, 0xb6, 0x17, 0x80, 0xfa, 4][..];
+    for (prefix, first, last) in [
+        (
+            &[0x0f, 0xb6, 0x17, 0x80, 0xfa, 4, 0x85, 0xc0][..],
+            0x75,
+            0x73,
+        ),
+        (
+            &[0x0f, 0xb6, 0x17, 0x80, 0xfa, 4, 0x0f, 0xb6, 0x16],
+            0x75,
+            0x73,
+        ),
+        (&[0x0f, 0xb6, 0x17, 0x74, 27, 0x80, 0xfa, 4], 0x75, 0x73),
+        (byte, 0x73, 0x74),
+        (byte, 0x76, 0x7a),
+        (&[0x0f, 0xb6, 0x17, 0x83, 0xf9, 4], 0x75, 0x73),
+        (byte, 0x75, 0x7d),
+        (&[0x0f, 0xb7, 0x17, 0x80, 0xfa, 4], 0x75, 0x73),
+    ] {
+        let p = shared_flags(prefix, first, last);
+        let d = discover(&p);
+        let e = p.entry();
+        assert!(
+            d.layout.functions[&e]
+                .tables
+                .get(&(e + 48))
+                .is_none_or(|v| v.len() > 4)
+        );
+    }
+}
+
+fn joined_index(third: bool, rewrite: bool, back: bool, polarity: u8) -> usize {
+    let mut code = vec![0x0f, 0xb6, 0xd1, 0x84, 0xdb, 0x74, 17];
+    if third {
+        code.extend([0x7a, 39]);
+    }
+    code.extend([0x80, 0xf9, 3, 0x73, 9]);
+    if rewrite {
+        code.extend([0x0f, 0xb6, 0xd7]);
+    }
+    code.extend([0xeb, 42 - code.len() as u8]);
+    code.resize(24, 0xc3);
+    code.extend([0x80, 0xf9, 5, 0x73, 9]);
+    code.resize(44, 0x90);
+    code[29..31].copy_from_slice(&[0xeb, 17]);
+    code[38] = 0xc3;
+    code.extend([0x84, 0xc0, polarity, 16, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - 55).to_le_bytes());
+    code.extend([0x48, 0x63, 0x14, 0x91, 0x48, 1, 0xca, 0xff, 0xe2]);
+    code.resize(96, 0xc3);
+    if back {
+        code[72..74].copy_from_slice(&[0xeb, 230]);
+    }
+    let words: Vec<_> = (0..256).map(|i| 72 + i % 12).collect();
+    let p = from_code(code, &words, 96, true);
+    let e = p.entry();
+    discover(&p).layout.functions[&e].tables[&(e + 62)].len()
+}
+
+#[test]
+fn joining_guarded_copies_uses_the_larger_bound() {
+    for branch in [0x74, 0x75] {
+        assert_eq!(joined_index(false, false, false, branch), 5);
+    }
+}
+
+#[test]
+fn all_edges_into_a_join_need_a_proof() {
+    assert_eq!(joined_index(true, false, false, 0x74), 256);
+    assert_eq!(joined_index(false, true, false, 0x74), 256);
+    assert_eq!(joined_index(false, false, true, 0x74), 256);
+}

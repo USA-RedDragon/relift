@@ -88,6 +88,32 @@ fn upper(cmp: &Block, branch: &Block, to: u64, bits: u32) -> Option<(Reg, u32, u
     None
 }
 
+/// The last branch can still read a comparison across another branch,
+/// even if the two are not adjacent in memory. Require a unique path,
+/// no intervening writes, and a comparison covering the entire index.
+pub(super) fn shared(
+    k: &Known<'_>,
+    branch: &Block,
+    enter: u64,
+    index: Reg,
+    range: u64,
+) -> Option<u64> {
+    if !matches!(predecessors(k, enter)?.as_slice(), [(p, _)] if *p == branch.pc)
+        || !matches!(branch.exit.next, Next::Select { taken, not_taken, .. } if taken != not_taken)
+        || branch.insts.iter().any(|i| matches!(i.op, Op::Set(..)))
+    {
+        return None;
+    }
+    let ps = predecessors(k, branch.pc)?;
+    let [(_, first)] = ps.as_slice() else {
+        return None;
+    };
+    let cmp = comparison(k, first)?;
+    let bits = u64::BITS - (range - 1).leading_zeros();
+    let (r, _, high) = upper(&cmp, branch, enter, bits)?;
+    (r == index).then_some(u64::try_from(high).ok()?.checked_add(1)?)
+}
+
 #[derive(Clone, Default, PartialEq)]
 struct Difference {
     terms: BTreeMap<Reg, u128>,
@@ -293,4 +319,38 @@ pub(super) fn copied(k: &Known<'_>, branch: &Block, to: u64, index: Reg) -> Opti
         }
     }
     defined.then_some(high as u64 + 1)
+}
+/// Each incoming edge must independently bound the unchanged index. A
+/// branch testing a different value need not be the guarding branch.
+/// Stop at another join, an index definition, or a cycle without a proof.
+pub(super) fn joined(k: &Known<'_>, at: u64, index: Reg, range: u64) -> Option<u64> {
+    let paths = predecessors(k, at)?;
+    if paths.len() < 2 {
+        return None;
+    }
+    let mut largest = 0;
+    for (_, mut b) in paths {
+        let mut to = at;
+        let mut left = RUN_BACK;
+        loop {
+            if left == 0 || super::writes(&b, index) {
+                return None;
+            }
+            left -= 1;
+            if matches!(b.exit.next, Next::Select { .. })
+                && let Some(bound) =
+                    copied(k, &b, to, index).or_else(|| shared(k, &b, to, index, range))
+            {
+                largest = largest.max(bound);
+                break;
+            }
+            to = b.pc;
+            let ps = predecessors(k, to)?;
+            let [(_, prev)] = ps.as_slice() else {
+                return None;
+            };
+            b = prev.clone();
+        }
+    }
+    Some(largest)
 }
