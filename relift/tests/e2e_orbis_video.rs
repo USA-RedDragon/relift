@@ -15,6 +15,8 @@ enum Scene {
     Indexed,
     Fetch,
     Texture,
+    Filter,
+    Blend,
     Depth,
 }
 
@@ -91,7 +93,14 @@ fn image(scene: Scene) -> Vec<u8> {
     call(&mut code, 1);
     code.push(0xbf);
     code.extend(pixels.to_le_bytes());
-    code.extend([0xb8, 0, 0, if triangle { 0 } else { 255 }, 255, 0xba]);
+    code.extend([
+        0xb8,
+        0,
+        if scene == Scene::Blend { 255 } else { 0 },
+        if triangle { 0 } else { 255 },
+        255,
+        0xba,
+    ]);
     code.extend(HEIGHT.to_le_bytes());
     let row = code.len();
     code.push(0xb9);
@@ -185,7 +194,11 @@ fn image(scene: Scene) -> Vec<u8> {
             0x206,
             0x43f,
         ];
-        if scene == Scene::Texture {
+        if scene == Scene::Blend {
+            packets.extend([0xc0016900, 0x1e0, 0x40000101]);
+        }
+        if matches!(scene, Scene::Texture | Scene::Filter) {
+            let filter = scene == Scene::Filter;
             words(
                 0x200,
                 &[
@@ -195,6 +208,9 @@ fn image(scene: Scene) -> Vec<u8> {
             );
             words(0x800, &[0xff0000ff; 64 * 3]);
             words(0x904, &[0xff00ff00]);
+            if filter {
+                words(0x900, &[0xff000000]);
+            }
             packets.extend([
                 0xc00e7600,
                 0x0a,
@@ -202,15 +218,15 @@ fn image(scene: Scene) -> Vec<u8> {
                 12 << 1,
                 (attributes + 0x800) >> 8,
                 10 << 20,
-                2 | (2 << 14),
-                0x90800fac,
+                2 | (if filter { 1 } else { 2 } << 14),
+                if filter { 0x90800f2e } else { 0x90800fac },
                 63 << 13,
                 0,
                 0,
                 0,
+                if filter { 2 } else { 0 },
                 0,
-                0,
-                0,
+                if filter { 5 << 20 } else { 0 },
                 0,
             ]);
         }
@@ -371,6 +387,16 @@ fn ps4_gnm_texture() {
 }
 
 #[test]
+fn ps4_gnm_filter() {
+    show(Scene::Filter);
+}
+
+#[test]
+fn ps4_gnm_blend() {
+    show(Scene::Blend);
+}
+
+#[test]
 fn ps4_gnm_depth() {
     show(Scene::Depth);
 }
@@ -385,6 +411,8 @@ fn show(scene: Scene) {
         Scene::Indexed => "ps4-indexed",
         Scene::Fetch => "ps4-fetch",
         Scene::Texture => "ps4-texture",
+        Scene::Filter => "ps4-filter",
+        Scene::Blend => "ps4-blend",
         Scene::Depth => "ps4-depth",
     });
     let project = root.join("game");
@@ -446,7 +474,10 @@ fn show(scene: Scene) {
                 !triangle || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
             let expected = match (red, scene) {
                 (_, Scene::Depth) if (x, y) == (21, 11) => [0, 0, 0],
+                (false, Scene::Blend) => [0, 255, 0],
                 (false, _) => [0, 0, 0],
+                (true, Scene::Blend) => [255, 255, 0],
+                (true, Scene::Filter) => [0, 0, 188],
                 (true, Scene::Texture) => [0, 255, 0],
                 (true, _) => [255, 0, 0],
             };
