@@ -50,7 +50,44 @@ fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
     })
 }
 
+/// RDNA 2 §9.4. GLOBAL atomics use DATA for the operand (followed
+/// by the comparison for CMPSWAP), and a distinct VDST for GLC.
+fn global_atomic(i: &Inst) -> Option<u16> {
+    if i.isa != crate::Isa::Ps5 {
+        return None;
+    }
+    Some(match i.name() {
+        "GLOBAL_ATOMIC_SWAP" => op::ATOMIC_EXCHANGE,
+        "GLOBAL_ATOMIC_CMPSWAP" => op::ATOMIC_COMPARE_EXCHANGE,
+        "GLOBAL_ATOMIC_ADD" | "GLOBAL_ATOMIC_SUB" => op::ATOMIC_I_ADD,
+        "GLOBAL_ATOMIC_SMIN" => op::ATOMIC_S_MIN,
+        "GLOBAL_ATOMIC_UMIN" => op::ATOMIC_U_MIN,
+        "GLOBAL_ATOMIC_SMAX" => op::ATOMIC_S_MAX,
+        "GLOBAL_ATOMIC_UMAX" => op::ATOMIC_U_MAX,
+        "GLOBAL_ATOMIC_AND" => op::ATOMIC_AND,
+        "GLOBAL_ATOMIC_OR" => op::ATOMIC_OR,
+        "GLOBAL_ATOMIC_XOR" => op::ATOMIC_XOR,
+        _ => return None,
+    })
+}
+
+/// RDNA §5.2 and §9.1: aligned SGPR pairs, including VCC and EXEC.
+/// TTMP pairs belong to privileged trap handlers, not user shaders.
+fn global_pair(saddr: u32) -> bool {
+    (saddr <= super::tx::VCC_LO || saddr == EXEC_LO) && saddr.is_multiple_of(2)
+}
+
 pub(super) fn live_global(i: &Inst) -> bool {
+    if let Some(opcode) = global_atomic(i) {
+        let address = match i.field("SADDR") {
+            Some(NULL | 0x7f) => i.field("ADDR").is_some_and(|v| v < 255),
+            Some(s) => global_pair(s),
+            None => false,
+        };
+        return address
+            && i.field("LDS") == Some(0)
+            && (opcode != op::ATOMIC_COMPARE_EXCHANGE || i.field("DATA").is_some_and(|v| v < 255));
+    }
     let Ok(k) = kind(i, "GLOBAL_") else {
         return false;
     };
@@ -129,7 +166,17 @@ impl Tx {
     }
 
     fn global(&mut self, i: &Inst) -> Res<()> {
-        let k = kind(i, "GLOBAL_")?;
+        let atomic = global_atomic(i);
+        let k = if atomic.is_some() {
+            Kind {
+                load: false,
+                size: 4,
+                count: 1,
+                signed: false,
+            }
+        } else {
+            kind(i, "GLOBAL_")?
+        };
         if self.mfield(i, "LDS")? != 0 {
             return unsupported(i, "LDS");
         }
@@ -142,9 +189,15 @@ impl Tx {
         } else {
             self.mfield(i, "DATA")?
         };
+        if atomic == Some(op::ATOMIC_COMPARE_EXCHANGE) && data == 255 {
+            return unsupported(i, "comparison crosses VGPR range");
+        }
         let base = if saddr == NULL || saddr == 0x7f {
+            if vaddr == 255 {
+                return unsupported(i, "address crosses VGPR range");
+            }
             None
-        } else if saddr < 106 && saddr % 2 == 0 {
+        } else if global_pair(saddr) {
             let lo = self.sreg(saddr);
             let hi = self.sreg(saddr + 1);
             Some(self.pair(lo, hi))
@@ -173,6 +226,36 @@ impl Tx {
             } else {
                 yes
             };
+            if let Some(opcode) = atomic {
+                let (ok, word) = t.checked(a, 4, valid);
+                let ok = t.writable(word, ok);
+                let dst = t.mfield(i, "VDST")?;
+                let glc = i.field("GLC") == Some(1);
+                let zero = t.cu(0);
+                let value = t.vreg(data, lane);
+                let cmp = (opcode == op::ATOMIC_COMPARE_EXCHANGE).then(|| t.vreg(data + 1, lane));
+                if glc {
+                    t.set_vreg(dst, lane, zero);
+                }
+                return t.when(ok, |t| {
+                    let p = t.window_ptr(word);
+                    let old = if let Some(cmp) = cmp {
+                        let scope = t.cu(1);
+                        t.m.emit(opcode, t.u32t, &[p, scope, zero, zero, value, cmp])
+                    } else {
+                        let x = if i.name() == "GLOBAL_ATOMIC_SUB" {
+                            t.op(op::I_SUB, zero, value)
+                        } else {
+                            value
+                        };
+                        t.atomic(opcode, p, x)
+                    };
+                    if glc {
+                        t.set_vreg(dst, lane, old);
+                    }
+                    Ok(())
+                });
+            }
             if t.live_view && k.load && k.count > 1 {
                 let align = t.cu(4);
                 let bytes = t.cu64(u64::from(k.count) * 4);

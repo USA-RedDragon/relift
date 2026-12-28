@@ -14,6 +14,112 @@ fn wave_with_memory() -> Wave {
     w
 }
 
+#[test]
+fn ps5_global_integer_atomics() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let mut w = wave_with_memory();
+    w.s[EXEC_LO as usize] = 0xf5ffffff;
+    w.s[8] = 8;
+    w.splat(3, 0);
+    for l in 0..32 {
+        w.v[2][l] = 4 * l as u32 + 8;
+        w.v[4][l] = (l as u32).wrapping_mul(0x9e3779b9);
+        w.v[5][l] = w.mem[l] ^ (l as u32 & 1);
+    }
+    for op in [48, 49, 50, 51, 53, 54, 55, 56, 57, 58, 59] {
+        for glc in [0, 1] {
+            let base = if glc == 0 { NULL } else { 8 };
+            let mut ins = global(op, 5, 2, 4, base, -8 - 8 * glc as i32);
+            ins[0] |= glc << 16 | 1 << 17 | 1 << 12;
+            let p = Isa::Ps5.decode_all(&prog(&[ins])).unwrap();
+            let shader = Isa::Ps5.lower(&p, &options()).unwrap();
+            spirv_val(&shader);
+            let out = run_module(&relift_gpu_spvi::Module::parse(&shader), &w);
+            assert_eq!(out.fault, 0);
+            for l in 0..32 {
+                let on = w.s[EXEC_LO as usize] >> l & 1 != 0;
+                let x = w.v[4][l];
+                let old = w.mem[l];
+                let new = match op {
+                    48 => x,
+                    49 if w.v[5][l] != old => old,
+                    49 => x,
+                    50 => old.wrapping_add(x),
+                    51 => old.wrapping_sub(x),
+                    53 => (old as i32).min(x as i32) as u32,
+                    54 => old.min(x),
+                    55 => (old as i32).max(x as i32) as u32,
+                    56 => old.max(x),
+                    57 => old & x,
+                    58 => old | x,
+                    _ => old ^ x,
+                };
+                let result = if on && glc == 1 { old } else { w.v[5][l] };
+                assert_eq!(out.v[5][l], result, "op {op} lane {l}");
+                assert_eq!(out.mem[l], if on { new } else { old }, "op {op} lane {l}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ps5_global_atomic_addresses() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, lower_ps5_live_v1};
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let live = Options::compute_wave(8, [1, 1, 1], 0, 0);
+    for base in [VCC_LO, 8, NULL, 127, EXEC_LO] {
+        for offset in [-2048, 2047] {
+            for glc in [0, 1] {
+                let mut w = wave_with_memory();
+                w.s[EXEC_LO as usize] = 5;
+                w.s[127] = 0;
+                let b = match base {
+                    NULL | 127 => 0,
+                    EXEC_LO => 5,
+                    _ => {
+                        w.s[base as usize] = 16;
+                        w.s[base as usize + 1] = 0;
+                        16
+                    }
+                };
+                w.splat(3, 0);
+                w.splat(4, 7);
+                let delta = b + offset;
+                w.v[2][0] = (4096 - delta) as u32;
+                w.v[2][1] = (4100 - delta) as u32;
+                w.v[2][2] = (KAT_MEMORY_BYTES as i32 - delta) as u32;
+                let mut ins = global(50, 5, 2, 4, base, offset);
+                ins[0] |= glc << 16;
+                let p = Isa::Ps5.decode_all(&prog(&[ins])).unwrap();
+                let shader = Isa::Ps5.lower(&p, &options()).unwrap();
+                spirv_val(&shader);
+                let out = run_module(&relift_gpu_spvi::Module::parse(&shader), &w);
+                assert_eq!(out.fault, fault::OUTSIDE);
+                if glc == 1 {
+                    w.v[5][0] = w.mem[1024];
+                    w.v[5][2] = 0;
+                }
+                w.mem[1024] += 7;
+                assert_eq!(out.mem, w.mem);
+                assert_eq!(out.v[5], w.v[5]);
+                spirv_val(&lower_ps5_live_v1(&p, &live).unwrap());
+            }
+        }
+    }
+    for ins in [
+        global(50, 5, 2, 4, 108, 0),
+        global(50, 5, 2, 4, 9, 0),
+        global(50, 5, 255, 4, 127, 0),
+        global(50, 5, 255, 4, NULL, 0),
+        global(49, 5, 2, 255, 8, 0),
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[ins])).unwrap();
+        assert!(Isa::Ps5.lower(&p, &options()).is_err());
+        assert!(lower_ps5_live_v1(&p, &live).is_err());
+    }
+}
+
 fn byte_at(mem: &[u32], addr: u32) -> u32 {
     mem[(addr / 4) as usize] >> (8 * (addr % 4)) & 0xff
 }
