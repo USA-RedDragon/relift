@@ -432,6 +432,29 @@ static uint32_t load_probe(rl_ctx *c, const uint8_t *bytes, uint32_t n)
     return h;
 }
 
+TEST(dsp_event_delivers_mask_after_direct_semaphore_clear)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_8, sizeof upload_8);
+    CHECK(h);
+    uint32_t event = call(c, h, (uint32_t[]){ 0x160000 });
+    call(c, h, (uint32_t[]){ 0x170040, 0x2000 });
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ(captured[0], 0x4000);
+    CHECK_EQ(captured[1], 0);
+    c->r[0] = event;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    CHECK_EQ(writes, 2u);
+    CHECK_EQ(captured[0], 0x2000);
+    CHECK_EQ(captured[1], 0);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)
 {
     if (!T_FIXTURE(boot()))

@@ -66,7 +66,7 @@ fn bus(write: bool) -> Vec<u8> {
     component(&code, &data)
 }
 
-fn pipes(flags: u8) -> Vec<u8> {
+fn handshake(flags: u8, body: &[(u16, u16)]) -> Vec<u8> {
     let mut data = vec![0; 0x110];
     data[0] = 1;
     data[1] = 0x20;
@@ -79,9 +79,9 @@ fn pipes(flags: u8) -> Vec<u8> {
         copy(&mut code, 0, target);
     }
     copy(&mut code, 1, 0x80c8);
-    copy(&mut code, 0x80ca, 2);
-    copy(&mut code, 0x80ca, 3);
-    copy(&mut code, 0x80ca, 4);
+    for &(source, target) in body {
+        copy(&mut code, source, target);
+    }
     let mut file = component(&code, &data);
     file[0x10f] = flags;
     if flags == 3 {
@@ -98,6 +98,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .nth(1)
             .ok_or("expected output directory")?,
     );
+    let commands = [(0x80ca, 2), (0x80ca, 3), (0x80ca, 4)];
+    let sem = [
+        (0, 0x82be),
+        (0x80d2, 0x82c6),
+        (0x80d2, 0x80d0),
+        (0x80d2, 0x82c6),
+    ];
     let files = [
         ("standard.cdc", fixture::standard(1)),
         ("special.cdc", fixture::standard(3)),
@@ -105,8 +112,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("right.cdc", fixture::upload(0x34)),
         ("bus.cdc", bus(false)),
         ("write.cdc", bus(true)),
-        ("pipe.cdc", pipes(1)),
-        ("cfg.cdc", pipes(3)),
+        ("pipe.cdc", handshake(1, &commands)),
+        ("cfg.cdc", handshake(3, &commands)),
+        ("sem.cdc", handshake(1, &[sem, sem].concat())),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

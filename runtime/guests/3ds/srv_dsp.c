@@ -336,6 +336,10 @@ static int set_sem(ctr_call *k)
 
 static int set_mask(ctr_call *k)
 {
+    if (phase == LIFTED && k->r.normal == 1 && k->cmd[1] <= UINT16_MAX) {
+        mask = (uint16_t)k->cmd[1];
+        return ctr_reply(k, CTR_OK, 1);
+    }
     if (k->r.normal != 1 || k->cmd[1] != 0x2000)
         return ctr_unsupported(k, "non-frame semaphore mask");
     mask = 0x2000;
@@ -389,6 +393,12 @@ bool ctr_dsp_doorbell(const ctr_event *e) { return e == semaphore; }
 
 const char *ctr_dsp_signal(void)
 {
+    if (phase == LIFTED) {
+        if (!mask)
+            return NULL;
+        rl_teak_signal(&cpu, mask);
+        return advance();
+    }
     if (phase != ACTIVE || !mask || !irq || irq->due)
         return "dsp::DSP frame semaphore outside audio handshake";
     uint32_t bank = 0x1FF50000u + (counter & 1) * 0x20000u;
