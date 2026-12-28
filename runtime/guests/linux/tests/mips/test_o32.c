@@ -70,6 +70,15 @@ static int syscall_o32(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_
     return rl_mips_trap(c, rl_mem_base(), 0);
 }
 
+#if defined(__linux__)
+#include "../mlock_refusal.h"
+
+TEST(mlock_host_refusal_keeps_prior_locks_and_guest_quota)
+{
+    check_lock_refusal(boot(), 4154, 4155, 4218);
+}
+#endif
+
 TEST(mips_o32_startup_stack_uses_guest_byte_order)
 {
     rl_ctx *c = boot();

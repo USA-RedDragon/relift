@@ -85,6 +85,15 @@ static int64_t sys(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2
     return rc == RL_PENDING ? INT64_MIN : (int64_t)r.r[RL_X64_RAX];
 }
 
+#if defined(__linux__)
+#include "../mlock_refusal.h"
+
+TEST(mlock_host_refusal_keeps_prior_locks_and_guest_quota)
+{
+    check_lock_refusal(boot(), 149, 150, 28);
+}
+#endif
+
 TEST(x64_memory_calls_reach_the_shared_handlers)
 {
     rl_ctx *c = boot();

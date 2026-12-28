@@ -83,6 +83,16 @@ static int64_t sys(uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t 
     return (int32_t)c->r[0];
 }
 
+#if defined(__linux__)
+#include "../mlock_refusal.h"
+
+TEST(mlock_host_refusal_keeps_prior_locks_and_guest_quota)
+{
+    start();
+    check_lock_refusal(ctx(), 150, 151, 220);
+}
+#endif
+
 TEST(arm_svc_reads_r7_and_returns_in_r0)
 {
     start();

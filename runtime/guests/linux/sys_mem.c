@@ -396,11 +396,29 @@ static int64_t do_mlock(uint64_t start, uint64_t len, uint32_t flags)
         locked -= count_flag(start, start + len, V_LOCKED) / L_PAGE;
     if (locked > limit)
         return -L_ENOMEM;
-    int64_t r = apply_lock(start, len, flags);
-    if (r < 0)
-        return r;
-    r = host_lock(start, start + len, true);
-    return r == -L_ENOMEM || r == -L_EAGAIN || r == -L_EPERM ? -L_EAGAIN : r;
+    uint64_t end = start + len;
+    if (end < start)
+        return -L_EINVAL;
+    if (!len)
+        return 0;
+    if (!all_mapped(start, end))
+        return -L_ENOMEM;
+    int64_t r = host_lock(start, end, true);
+    if (r == -L_ENOMEM || r == -L_EAGAIN || r == -L_EPERM)
+        r = -L_EAGAIN;
+    if (!r) {
+        vop op = { .set = flags, .clear = V_LOCKED | V_ONFAULT };
+        r = vapply(start, end, &op);
+    }
+    if (r < 0) {
+        for (uint64_t at = start; at < end;) {
+            uint64_t next = run_end(at, end, V_LOCKED);
+            if (!(seg_at(at).flags & V_LOCKED))
+                host_lock(at, next, false);
+            at = next;
+        }
+    }
+    return r;
 }
 
 static int64_t sys_mlock(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

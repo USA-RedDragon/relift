@@ -97,6 +97,15 @@ static uint64_t fresh(rl_ctx *c, uint64_t pages, uint32_t prot)
 
 static uint8_t *at(uint64_t a) { return rl_mem_base() + a; }
 
+#if defined(__linux__)
+#include "mlock_refusal.h"
+
+TEST(mlock_host_refusal_keeps_prior_locks_and_guest_quota)
+{
+    check_lock_refusal(boot(), 228, 229, 233);
+}
+#endif
+
 TEST(mlock_family_counts_pages_against_rlimit_memlock_and_needs_every_page_mapped)
 {
     rl_ctx *c = boot();
