@@ -3250,3 +3250,113 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 40
 timeout_cycles = 2808960
+
+[[case]]
+id = "relift:mbc2-ram-echoes:dmg"
+rom = "mbc2_ram_echoes.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc3-rtc-aliases:dmg"
+rom = "mbc3_rtc_aliases.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc5-sram-banks:dmg"
+rom = "mbc5_sram_banks.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:huc1-ram-select:dmg"
+rom = "huc1_ram_select.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:huc3-ram-select:dmg"
+rom = "huc3_ram_select.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:huc3-rtc-mailbox:dmg"
+rom = "huc3_rtc_mailbox.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc1-ram-wrap:dmg"
+rom = "mbc1_ram_wrap.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc1-ram-absent:dmg"
+rom = "mbc1_ram_absent.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc6-sram-windows:dmg"
+rom = "mbc6_sram_windows.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc7-reserved:dmg"
+rom = "mbc7_reserved.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4

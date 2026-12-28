@@ -1361,6 +1361,132 @@ def infrared_port(kind):
     return rom
 
 
+def mapper_data(kind, ram, body, *, banks=2, data=()):
+    init = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    rom = bytearray(cartridge([(0x150, init + body + PASS), (FAIL_AT, FAIL)]))
+    rom.extend(bytes((banks - 2) * 0x4000))
+    for at, value in data:
+        rom[at] = value
+    rom[0x147:0x14A] = bytes([kind, banks.bit_length() - 2, ram])
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 0x19) & 0xFF
+    rom[0x14E:0x150] = (sum(rom[:0x14E] + rom[0x150:]) & 0xFFFF).to_bytes(2, "big")
+    return rom
+
+
+def mbc2_ram_echoes():
+    def nibble(addr, value):
+        return load(addr) + bytes([0xE6, 0x0F]) + check(value)
+
+    code = (write(0x2000, 0xFA) + write(0xA000, 0xB4) + write(0xA1FF, 0xCD)
+            + write(0x2100, 0xF3) + load(0x4300) + check(3))
+    for i in range(16):
+        code += nibble(0xA000 + i * 0x200, 4) + nibble(0xA1FF + i * 0x200, 0xD)
+    code += write(0xBFFF, 0xE7) + nibble(0xA1FF, 7)
+    code += write(0x3E00, 0xFB) + load(0xA000) + check(0xFF) + write(0xA1FF, 1)
+    code += write(0x0000, 0x0A) + nibble(0xA1FF, 7) + load(0x4300) + check(3)
+    code += write(0x0100, 0xF0) + load(0x4300) + check(1)
+    return mapper_data(0x05, 0, code, banks=16, data=[(0x4300, 1), (0xC300, 3)])
+
+
+def mbc3_rtc_aliases():
+    latch = write(0x6000, 0) + write(0x6000, 1)
+    addresses = (0xA000, 0xB000, 0xBFFF)
+    values = (0x14, 0x25, 0x16, 0xA2, 0x41)
+    code = write(0x0000, 0x0A) + write(0x4000, 0x0C) + write(0xBFFF, 0x40)
+    for i, value in enumerate(values):
+        code += write(0x4000, 8 + i) + write(addresses[i % 3], value)
+    code += latch
+    for i, value in enumerate(values):
+        code += write(0x4000, 8 + i) + b"".join(load(addr) + check(value) for addr in addresses)
+    code += write(0x0000, 0) + write(0xA000, 0) + load(0xBFFF) + check(0xFF)
+    code += write(0x0000, 0x0A) + latch + load(0xBFFF) + check(0x41)
+    return mapper_data(0x10, 3, code)
+
+
+def mbc5_sram_banks():
+    code = write(0x0000, 0xFA)
+    for i in range(16):
+        code += write(0x4000, i) + write(0xA000, 0x10 + i) + write(0xBFFF, 0xA0 + i)
+    code += write(0x0000, 0x05) + load(0xBFFF) + check(0xFF) + write(0xBFFF, 0)
+    code += write(0x0000, 0x0A)
+    for i in reversed(range(16)):
+        code += write(0x4000, i) + load(0xA000) + check(0x10 + i) + load(0xBFFF) + check(0xA0 + i)
+    return mapper_data(0x1A, 4, code)
+
+
+def huc_ram_select(kind):
+    code = write(0x0000, 0x0A if kind == 0xFE else 0x00)
+    for i in range(4):
+        code += write(0x4000, i) + write(0xA000, 0x20 + i) + write(0xBFFF, 0x40 + i)
+    code += write(0x2000, 2) + load(0x4300) + check(2)
+    code += write(0x6000, 1) + load(0x4300) + check(2) + load(0xBFFF) + check(0x43)
+    if kind == 0xFE:
+        code += write(0, 0) + write(0xBFFF, 0) + load(0xBFFF) + check(0x43)
+        code += write(0, 0x0A)
+    for i in reversed(range(4)):
+        code += write(0x4000, i) + load(0xA000) + check(0x20 + i) + load(0xBFFF) + check(0x40 + i)
+    return mapper_data(kind, 3, code, banks=4, data=[(0x4300, 1), (0x8300, 2)])
+
+
+def huc3_rtc_mailbox():
+    def stage(command):
+        return write(0x0000, 0xBB) + write(0xBFFF, command)
+
+    def commit(flag=0):
+        return write(0x0000, 0x0D) + write(0xB111, flag)
+
+    def response(command, value):
+        return (write(0x0000, 0x0C) + load(0xA000) + bytes([0xE6, 0x7F])
+                + check((command << 4) | value))
+
+    code = stage(0xD0) + commit() + stage(0xC7) + commit()
+    code += stage(0xB6) + commit() + stage(0xBA) + commit()
+    code += stage(0x47) + commit() + stage(0x91) + response(1, 0)
+    code += commit(1) + response(1, 0) + commit() + response(1, 6)
+    code += write(0, 0x0D) + load(0xBFFF) + bytes([0xE6, 1]) + check(1)
+    code += stage(0x10) + response(1, 6) + commit() + response(1, 0xA)
+    code += write(0, 0x0A) + write(0xBFFF, 0x84) + load(0xBFFF) + check(0x84)
+    return mapper_data(0xFE, 3, code)
+
+
+def mbc1_unmapped_ram(ram):
+    code = write(0x0000, 0x0A) + write(0x6000, 1) + write(0x4000, 0)
+    code += write(0xA000, 0x4B) + write(0xBFFF, 0x27) + write(0x4000, 3)
+    if ram:
+        code += load(0xA000) + check(0x4B) + load(0xBFFF) + check(0x27)
+        code += write(0xBFFF, 0x96) + write(0x4000, 0) + load(0xBFFF) + check(0x96)
+    else:
+        code += load(0xA000) + check(0xFF) + load(0xBFFF) + check(0xFF)
+    code += write(0x0000, 0) + load(0xA000) + check(0xFF) + load(0xBFFF) + check(0xFF)
+    return mapper_data(2 if ram else 1, ram, code)
+
+
+def mbc6_sram_windows():
+    code = write(0x0000, 0x0A) + write(0x0800, 7)
+    for i in range(8):
+        code += write(0x0400, i) + write(0xA000, 0x40 + i) + write(0xAFFF, 0x60 + i)
+    code += load(0xB000) + check(0x47) + load(0xBFFF) + check(0x67) + write(0x0400, 2)
+    for i in reversed(range(8)):
+        code += write(0x0800, i) + load(0xB000) + check(0x40 + i) + load(0xBFFF) + check(0x60 + i)
+        code += load(0xA000) + check(0x42)
+    code += write(0x0000, 0) + write(0xA000, 0) + write(0xB000, 0)
+    code += load(0xA000) + check(0xFF) + load(0xB000) + check(0xFF)
+    code += write(0x0000, 0x0A) + load(0xA000) + check(0x42) + load(0xB000) + check(0x40)
+    return mapper_data(0x20, 3, code)
+
+
+def mbc7_reserved():
+    code = write(0x0000, 0x0A) + load(0xA060) + check(0xFF)
+    code += write(0x0000, 0) + write(0x4000, 0x40) + load(0xA060) + check(0xFF)
+    code += write(0x0000, 0x0A)
+    for addr in (0xA060, 0xAB6F, 0xAF60):
+        code += load(addr) + check(0)
+    for addr in (0xA070, 0xA090, 0xAFFF, 0xB000, 0xBFFF):
+        code += write(addr, 0x55) + load(addr) + check(0xFF)
+    code += load(0xA060) + check(0) + write(0x4000, 0) + load(0xA060) + check(0xFF)
+    return mapper_data(0x22, 0, code)
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1378,6 +1504,16 @@ def main():
         "ems_banked.gb": ems_banked,
         "mmm01_banked.gb": mmm01_banked,
         "mmm01_menu_first.gb": mmm01_menu_first,
+        "mbc2_ram_echoes.gb": mbc2_ram_echoes,
+        "mbc3_rtc_aliases.gb": mbc3_rtc_aliases,
+        "mbc5_sram_banks.gb": mbc5_sram_banks,
+        "huc1_ram_select.gb": lambda: huc_ram_select(0xFF),
+        "huc3_ram_select.gb": lambda: huc_ram_select(0xFE),
+        "huc3_rtc_mailbox.gb": huc3_rtc_mailbox,
+        "mbc1_ram_wrap.gb": lambda: mbc1_unmapped_ram(2),
+        "mbc1_ram_absent.gb": lambda: mbc1_unmapped_ram(0),
+        "mbc6_sram_windows.gb": mbc6_sram_windows,
+        "mbc7_reserved.gb": mbc7_reserved,
     })
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:
