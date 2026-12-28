@@ -898,6 +898,30 @@ TEST(sd_card_insert_and_soft_reset_set_and_clear_the_irq_flags)
     CHECK_EQ(status(t) & 0x20, 0);
 }
 
+TEST(sd_held_reset_keeps_stop_and_card_options_at_their_defaults)
+{
+    ndst *t = machine(true);
+    w7(t, SD(0xE0), 2, 0);
+    w7(t, SD(0x08), 2, 0x101);
+    w7(t, SD(0x24), 2, 0x701);
+    w7(t, SD(0x28), 2, 0x8042);
+    w7(t, SD(0x0A), 2, 7);
+    CHECK_EQ(r7(t, SD(0x08), 2), 0);
+    CHECK_EQ(r7(t, SD(0x24), 2), 0x201);
+    CHECK_EQ(r7(t, SD(0x28), 2), 0x40EE);
+    CHECK_EQ(r7(t, SD(0x0A), 2), 7);
+    w7(t, SD(0xE0), 2, 1);
+    CHECK_EQ(r7(t, SD(0x08), 2), 0);
+    CHECK_EQ(r7(t, SD(0x24), 2), 0x201);
+    CHECK_EQ(r7(t, SD(0x28), 2), 0x40EE);
+    w7(t, SD(0x08), 2, 0x101);
+    w7(t, SD(0x24), 2, 0x701);
+    w7(t, SD(0x28), 2, 0x8042);
+    CHECK_EQ(r7(t, SD(0x08), 2), 0x101);
+    CHECK_EQ(r7(t, SD(0x24), 2), 0x701);
+    CHECK_EQ(r7(t, SD(0x28), 2), 0xC042);
+}
+
 TEST(ds_mode_has_no_sdmmc_or_aes_registers)
 {
     ndst *t = machine(false);

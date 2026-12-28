@@ -944,7 +944,8 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
         s->param = (s->param & 0xFFFFu) | (uint32_t)w << 16;
         return;
     case 0x808:
-        s->stop = w & 0x101;
+        if (s->soft)
+            s->stop = w & 0x101;
         return;
     case 0x80A:
         s->blkcnt16 = w;
@@ -966,7 +967,7 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
         irq_update(m, t);
         return;
     case 0x824:
-        s->clk = w & 0x7FF;
+        s->clk = w & (s->soft ? 0x7FF : 0x2FF);
         return;
     case 0x826:
         s->blklen16 = w & 0x3FF;
@@ -974,7 +975,8 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
             s->blklen16 = 0x200;
         return;
     case 0x828:
-        s->option = w & 0x80FF;
+        if (s->soft)
+            s->option = w & 0x80FF;
         return;
     case 0x830:
         if (!data32(s))
