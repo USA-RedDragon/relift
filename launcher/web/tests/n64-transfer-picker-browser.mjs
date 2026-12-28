@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const [, , stock, optional, cartridge, out, missingColor, readColor] = process.argv;
+assert.ok(readColor, 'usage: n64-transfer-picker-browser.mjs STOCK.wasm DEVICE.wasm CART.gbc OUT ABSENT_RGB READ_RGB');
+const web = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const page = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><canvas tabindex="0" style="position:fixed;inset:0;width:100%;height:100%"></canvas><script type="module">
+import {relift_run,relift_run_view,relift_set_running,relift_run_frame,relift_run_stop} from './bridge.js';
+window.start = async () => {
+  const canvas = document.querySelector('canvas');
+  canvas.focus();
+  const paths = window.RELIFT_PACKS = {runtimes:{n64:'/stock.wasm'}, n64TransferPak:'/optional.wasm'};
+  const metadata = {guest:'n64', saveKey:'transfer-picker-proof', optionalProgram:async () => new Uint8Array(await (await fetch(paths.n64TransferPak)).arrayBuffer())};
+  const bytes = new Uint8Array(await (await fetch(paths.runtimes.n64)).arrayBuffer());
+  const run = window.run = await relift_run(bytes, [], metadata);
+  relift_run_view(run, 0, 0, innerWidth, innerHeight, 1);
+  relift_set_running(true);
+  window.color = () => {
+    const frame = relift_run_frame(run);
+    if (!frame) return '';
+    const at = 3 * ((frame.h >> 1) * frame.w + (frame.w >> 1));
+    return Array.from(frame.rgb.subarray(at, at + 3)).map(n => n.toString(16).padStart(2, '0')).join('');
+  };
+  window.stop = () => { relift_set_running(false); relift_run_stop(run); };
+};
+</script>`;
+const requests = [];
+const server = createServer((req, res) => {
+  const name = new URL(req.url, 'http://localhost').pathname;
+  requests.push([req.method, name]);
+  try {
+    const headers = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp'};
+    const asset = name === '/stock.wasm' ? stock : name === '/optional.wasm' ? optional : resolve(web, '.' + name);
+    const type = name === '/' ? 'text/html' : name.endsWith('.wasm') ? 'application/wasm' :
+      name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
+    assert.ok(name === '/' || asset === stock || asset === optional || asset.startsWith(web + '/'));
+    const content = name === '/' ? page : readFileSync(asset);
+    res.writeHead(200, {...headers, 'Content-Type':type, 'Cache-Control':'no-store'}).end(content);
+  } catch { res.writeHead(404).end(); }
+});
+const profile = mkdtempSync(join(tmpdir(), 'tpak-'));
+const bad = join(profile, 'invalid.gbc');
+writeFileSync(bad, 'authored invalid cartridge');
+mkdirSync(out, {recursive:true});
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const url = `http://127.0.0.1:${server.address().port}/?runtest`;
+const browser = spawn(process.env.CHROMIUM || 'chromium', ['--headless', '--disable-background-networking', '--remote-debugging-pipe', '--no-first-run', `--user-data-dir=${profile}`, 'about:blank'], {stdio:['ignore', 'ignore', 'inherit', 'pipe', 'pipe']});
+const exited = once(browser, 'exit');
+const watchdog = setTimeout(() => browser.kill('SIGKILL'), 90000);
+const pending = new Map();
+let seq = 0, remainder = '', sessionId;
+browser.stdio[4].setEncoding('utf8').on('data', data => {
+  const messages = (remainder + data).split('\0');
+  remainder = messages.pop();
+  for (const line of messages) {
+    const reply = JSON.parse(line);
+    if (pending.has(reply.id)) { pending.get(reply.id)(reply); pending.delete(reply.id); }
+  }
+});
+async function cdp(method, params = {}) {
+  const id = ++seq;
+  const done = new Promise(reply => pending.set(id, reply));
+  browser.stdio[3].write(JSON.stringify({id, method, params, sessionId}) + '\0');
+  const r = await Promise.race([done, exited.then(() => { throw Error('Chromium exited during ' + method); })]);
+  if (r.error) throw Error(JSON.stringify(r.error));
+  return r.result;
+}
+async function evaluate(expression) {
+  const r = await cdp('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
+  if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+  return r.result.value;
+}
+const until = (expression, label, ms = 8000) => evaluate(`new Promise((yes,no) => {
+  const deadline = performance.now() + ${ms};
+  (function wait() { if (${expression}) yes(true); else if (performance.now() > deadline) no(Error(${JSON.stringify(label)})); else setTimeout(wait, 20); })();
+})`);
+async function key(key, windowsVirtualKeyCode) {
+  await cdp('Input.dispatchKeyEvent', {type:'rawKeyDown', key, code:key, windowsVirtualKeyCode});
+  await cdp('Input.dispatchKeyEvent', {type:'keyUp', key, code:key, windowsVirtualKeyCode});
+}
+const visible = text => `[...document.querySelectorAll('button')].find(b => b.getClientRects().length && (b.textContent.trim() === ${JSON.stringify(text)} || b.firstElementChild?.textContent === ${JSON.stringify(text)} || b.getAttribute('aria-label') === ${JSON.stringify(text)}))`;
+async function click(text) {
+  await until(visible(text), `Missing visible ${text} button`);
+  const [x, y] = await evaluate(`(() => { const r = (${visible(text)}).getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2]; })()`);
+  await cdp('Input.dispatchMouseEvent', {type:'mousePressed', button:'left', clickCount:1, x, y});
+  await cdp('Input.dispatchMouseEvent', {type:'mouseReleased', button:'left', clickCount:1, x, y});
+}
+async function openControls() {
+  const before = await evaluate('run.seen?.count ?? 0');
+  await key('F1', 112);
+  await until(`(run.seen?.count ?? 0) > ${before}`, 'F1 did not open the actual running game menu');
+  await key('Enter', 13);
+  for (let i = 0; i < 7 && !await evaluate(`!!(${visible('Controller 1')})`); i++) {
+    const count = await evaluate('run.seen?.count ?? 0');
+    await key('ArrowDown', 40);
+    await until(`(run.seen?.count ?? 0) > ${count} || !!(${visible('Controller 1')})`, 'No menu overlay after navigation');
+  }
+  await until(visible('Controller 1'), 'N64 in-game Controls does not offer Controller 1');
+  for (const n of [2, 3, 4]) assert.equal(await evaluate(`!!(${visible(`Controller ${n}`)})`), true);
+  await click('Controller 1');
+}
+let navigation = 0;
+async function launch(color) {
+  if (navigation) {
+    await evaluate('stop()');
+    await until('run.finished', 'Previous running guest did not release browser storage');
+  }
+  const next = `${url}&launch=${++navigation}`;
+  await cdp('Page.navigate', {url:next});
+  await until(`location.href === ${JSON.stringify(next)} && typeof window.start === "function"`, 'Browser bridge did not load');
+  await evaluate('start()');
+  await until(`color() === ${JSON.stringify(color)}`, `Authored N64 VI pixel was not ${color}`, 15000);
+}
+async function choose(path, label) {
+  await cdp('Page.setInterceptFileChooserDialog', {enabled:true});
+  await click(label);
+  const {root} = await cdp('DOM.getDocument');
+  const {nodeId} = await cdp('DOM.querySelector', {nodeId:root.nodeId, selector:'input[type=file][accept*=".gb"]'});
+  assert.ok(nodeId, 'The production chooser must use a real Game Boy file input');
+  await cdp('DOM.setFileInputFiles', {nodeId, files:[resolve(path)]});
+}
+async function shot(name) {
+  const {data} = await cdp('Page.captureScreenshot', {format:'png'});
+  writeFileSync(join(out, `${name}.png`), Buffer.from(data, 'base64'));
+}
+try {
+  const {targetId} = await cdp('Target.createTarget', {url:'about:blank'});
+  ({sessionId} = await cdp('Target.attachToTarget', {targetId, flatten:true}));
+  await cdp('Emulation.setDeviceMetricsOverride', {width:1080,height:760,deviceScaleFactor:1,mobile:false});
+  await launch(missingColor);
+  assert.equal(requests.filter(([,p]) => p === '/optional.wasm').length, 0, 'Empty selection must never fetch the optional program');
+  await openControls();
+  await choose(cartridge, 'Choose cartridge');
+  await until(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`, 'Selected cartridge filename did not appear');
+  await launch(readColor);
+  await openControls();
+  await until(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`, 'The selected cartridge did not survive reload');
+  await choose(bad, 'Change cartridge');
+  const rejection = 'This file isn’t a usable Game Boy or Game Boy Color cartridge.';
+  await until(`[...document.querySelectorAll('[role=alert]')].some(e => e.getClientRects().length && e.textContent.trim() === ${JSON.stringify(rejection)})`, 'The invalid cartridge did not produce the approved error text');
+  assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`), true, 'An invalid file must not replace the valid cartridge');
+  for (const [size, width, height, mobile] of [['desktop',1080,760,false],['phone',390,760,true]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile});
+    for (const theme of ['light', 'dark']) {
+      await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:theme}]});
+      await shot(`${size}-${theme}`);
+    }
+  }
+  await click('Remove');
+  await until(visible('Choose cartridge'), 'Remove did not clear this controller');
+  const before = requests.filter(([,p]) => p === '/optional.wasm').length;
+  assert.ok(before > 0, 'The chosen cartridge must actually trigger optional program ingress');
+  await launch(missingColor);
+  assert.equal(requests.filter(([,p]) => p === '/optional.wasm').length, before, 'A cleared selection must return to the stock program');
+  assert.ok(requests.every(([verb]) => verb === 'GET'), 'No cartridge upload');
+  console.log('Chromium N64 Transfer Pak: stock/no cartridge, chosen cartridge survives reload and is read by the lifted guest, invalid replacement rejected, cleared run stock again');
+} finally {
+  browser.stdio[3].end(JSON.stringify({id:0, method:'Browser.close'}) + '\0');
+  await exited.catch(() => {});
+  clearTimeout(watchdog);
+  server.close();
+  rmSync(profile, {recursive:true, force:true});
+}
