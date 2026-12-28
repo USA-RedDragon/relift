@@ -1,6 +1,7 @@
 /** @brief Observe the real RISC-V decoder at the dispatch boundary, before a symmetric range check can hide swapped fields. */
 #include "arch.h"
 #include "gorder.h"
+#include "lxmisc.h"
 #include "sys_fs.h"
 
 #include <stdlib.h>
