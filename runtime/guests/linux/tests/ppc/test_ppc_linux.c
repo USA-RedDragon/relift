@@ -284,3 +284,49 @@ TEST(ppc_a_signal_frame_holds_the_registers_big_endian_and_restores_them)
     CHECK_EQ(c->f[31], 0x400921FB54442D18ull);
     CHECK_EQ(mask, 0x8000000000000001ull);
 }
+
+TEST(ppc_statfs_reports_host_counts_in_big_endian_words_and_doublewords)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA), ".", 2);
+    l_statfs ref;
+    CHECK_EQ(hio_statfs(-1, ".", &ref), 0);
+    int64_t fd = sys(c, PPC_openat, (uint32_t)-100, DATA, 0, 0, 0, 0);
+    CHECK(fd >= 0);
+    uint32_t out = DATA + 128;
+    for (int by_fd = 0; by_fd < 2; by_fd++) {
+        uint32_t obj = by_fd ? (uint32_t)fd : DATA;
+        uint32_t nr = by_fd ? PPC_fstatfs64 : PPC_statfs64;
+        memset(at(out), 0x55, 96);
+        CHECK_EQ(sys(c, nr, obj, 84, out, 0, 0, 0), -L_EINVAL);
+        CHECK_EQ(sys(c, nr, obj, 88, out, 0, 0, 0), 0);
+        CHECK_EQ(be32(out), (uint32_t)ref.f_type);
+        CHECK_EQ(be32(out + 4), (uint32_t)ref.f_bsize);
+        CHECK_EQ(be64(out + 8), ref.f_blocks);
+        CHECK(be64(out + 16) <= ref.f_blocks);
+        CHECK(be64(out + 24) <= be64(out + 16));
+        CHECK(be64(out + 40) <= be64(out + 32));
+        CHECK_EQ(be32(out + 48), (uint32_t)ref.f_fsid[0]);
+        CHECK_EQ(be32(out + 52), (uint32_t)ref.f_fsid[1]);
+        CHECK_EQ(be32(out + 56), (uint32_t)ref.f_namelen);
+        CHECK_EQ(be32(out + 60), (uint32_t)ref.f_frsize);
+        for (uint32_t i = 68; i < 88; i += 4)
+            CHECK_EQ(be32(out + i), 0);
+        CHECK_EQ(be32(out + 88), 0x55555555);
+        memset(at(out), 0x55, 68);
+        int64_t rc = sys(c, by_fd ? PPC_fstatfs : PPC_statfs, obj, out, 0, 0, 0, 0);
+        if (ref.f_blocks > UINT32_MAX || (ref.f_files != UINT64_MAX && ref.f_files > UINT32_MAX)) {
+            CHECK_EQ(rc, -L_EOVERFLOW);
+            continue;
+        }
+        CHECK_EQ(rc, 0);
+        CHECK_EQ(be32(out + 4), (uint32_t)ref.f_bsize);
+        CHECK_EQ(be32(out + 8), (uint32_t)ref.f_blocks);
+        CHECK_EQ(be32(out + 36), (uint32_t)ref.f_namelen);
+        CHECK_EQ(be32(out + 40), (uint32_t)ref.f_frsize);
+        CHECK_EQ(be32(out + 60), 0);
+        CHECK_EQ(be32(out + 64), 0x55555555);
+    }
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+}
