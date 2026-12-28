@@ -856,6 +856,8 @@ static int dsi_load(rl_nds *m, const rl_nds_program *p)
  * RAM, SCFG and MBK from the header, the ARM9i and ARM7i binaries after the
  * two main ones, and the boot RAM at 0x02FFxxxx instead. Runs before the
  * machine is attached to the scheduler, whose clocks have not started.
+ *
+ * coverage: nds/dsi cartridge.hdr.ntrarea modes.ram.restrict
  */
 static int boot_memory(rl_nds_run *r)
 {
