@@ -704,6 +704,41 @@ fn half_integer_arithmetic() {
 }
 
 #[test]
+fn packed_integer_conversions() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let mut w = Wave::new();
+    w.v[2] = I;
+    w.v[3] = rot(&I, 5);
+    w.s[EXEC_LO as usize] = 0x7ffefffd;
+    for op in [874, 875] {
+        for clamp in [0, 1] {
+            let mut inst = vop3(op, 3, [v(2), v(3), 0]);
+            inst[0] |= clamp << 15;
+            let code = prog(&[inst]);
+            let mut o = options();
+            o.float_mode = 0xc0;
+            let p = Isa::Ps5.decode_all(&code).unwrap();
+            let shader = Isa::Ps5.lower(&p, &o).unwrap();
+            spirv_val(&shader);
+            let out = run_module(&relift_gpu_spvi::Module::parse(&shader), &w);
+            for l in 0..32 {
+                let convert = |x: u32| match op {
+                    874 => x.min(65535),
+                    _ => (x as i32).clamp(-32768, 32767) as u16 as u32,
+                };
+                let want = if w.s[EXEC_LO as usize] >> l & 1 == 0 {
+                    w.v[3][l]
+                } else {
+                    convert(w.v[2][l]) | convert(w.v[3][l]) << 16
+                };
+                assert_eq!(out.v[3][l], want, "op {op} lane {l}");
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_integer_clamp() {
     let mut w = Wave::new();
     w.v[2] = I;

@@ -575,11 +575,14 @@ impl Tx {
             | "V_CVT_PK_I16_I32"
             | "V_CVT_PKNORM_I16_F32"
             | "V_CVT_PKNORM_U16_F32" => {
-                if self.stage != super::Stage::Pixel
-                    || self.kat
-                    || i.words() != 2
-                    || i.raw[0] & 0xff00 != 0
-                    || !matches!(i.raw[1] >> 18, 0 | 128)
+                let integer = i.isa == crate::Isa::Ps5
+                    && matches!(name, "V_CVT_PK_U16_U32" | "V_CVT_PK_I16_I32");
+                if !integer
+                    && (self.stage != super::Stage::Pixel
+                        || self.kat
+                        || i.words() != 2
+                        || i.raw[0] & 0xff00 != 0
+                        || !matches!(i.raw[1] >> 18, 0 | 128))
                 {
                     return unsupported(i, "packed pixel conversion modifiers or stage");
                 }
@@ -1315,7 +1318,12 @@ impl Tx {
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
-        if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add {
+        let integer_pack =
+            i.isa == crate::Isa::Ps5 && matches!(name, "V_CVT_PK_U16_U32" | "V_CVT_PK_I16_I32");
+        if integer_pack && get("OMOD") != 0 {
+            return unsupported(i, "OMOD on packed integers");
+        }
+        if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack {
             return unsupported(i, "CLAMP");
         }
         match name {
