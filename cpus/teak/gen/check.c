@@ -2,11 +2,10 @@
 #include <relift/teak/sequence.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern const rl_fn cases[65538];
-extern const uint32_t sequential[65538];
 uint64_t teak_regs[RL_TEAK_SLOTS];
-uint32_t teak_next;
 static unsigned target, accesses, word;
 void teak_check_loop(unsigned invalid) { if (invalid) abort(); }
 void teak_check_minus_modulo(unsigned unsupported) { if (unsupported) { fprintf(stderr,"%04x unsupported modulo\n",word); abort(); } }
@@ -38,7 +37,7 @@ _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (v
 void rl_preempt(rl_ctx *c) { (void)c; fprintf(stderr,"%04x preempt\n",word); abort(); }
 
 int main(void) {
-    unsigned rows = 0;
+    unsigned rows = 0, paged = 0;
     static uint8_t mem[16];
     while (scanf("%u", &word) == 1) {
         if (word > 65537 || !cases[word]) return 1;
@@ -48,7 +47,6 @@ int main(void) {
         for (unsigned i = 0; i < 2 * slots + 1; i++) if (scanf("%llu", &values[i]) != 1) return 2;
         for (unsigned i = 0; i < slots; i++) teak_regs[i] = values[i];
         if (scanf("%u", &accesses) != 1) return 5;
-        teak_next = rl_teak_sequence(teak_regs, sequential[word]);
         target = 0;
         if (cases[word](&c, mem) != RL_OK || target != values[2 * slots]) { fprintf(stderr,"%04x pc expected %llu got %u\n",word,values[2*slots],target); return 3; }
         for (unsigned i = 0; i < slots; i++) {
@@ -58,8 +56,17 @@ int main(void) {
             }
         }
         if (accesses) return 6;
+        if (word == 0x5dd1) {
+            uint32_t address = 0;
+            if (rl_teak_fetch(teak_regs, target, 0, &address) || address != 0x40001) return 7;
+            if (strcmp(rl_teak_fetch(teak_regs, target, 1, &address), "teak.interrupt.pending")) return 8;
+            if (strcmp(rl_teak_fetch(teak_regs, 0x40000, 0, &address), "teak.fetch.pc-range")) return 9;
+            teak_regs[RL_TEAK_PRPAGE] = 0xa55a;
+            if (strcmp(rl_teak_fetch(teak_regs, target, 0, &address), "teak.fetch.page-range")) return 10;
+            ++paged;
+        }
         ++rows;
     }
     printf("%u states compared\n", rows);
-    return rows != 146507;
+    return rows != 146507 || paged != 8;
 }

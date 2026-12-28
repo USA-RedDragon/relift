@@ -39,7 +39,6 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
-            "teak_next_pc" => Some("teak_next".into()),
             "teak_check_loop"
             | "teak_read_if"
             | "teak_store_if"
@@ -216,6 +215,7 @@ fn main() {
                 65536 => 3,
                 65537 => 7,
                 0 => 2,
+                0x5dd1 => 0,
                 _ => u64::from(word) * 4,
             };
             writeln!(inputs, "{case} {word} {id} {imm} {length} {pc}").unwrap();
@@ -262,11 +262,6 @@ fn main() {
     table.push_str("const rl_fn cases[65538] = {\n");
     for (word, _) in &blocks {
         writeln!(table, "    [{word}] = control_{word},").unwrap();
-    }
-    table.push_str("};\n");
-    table.push_str("const uint32_t sequential[65538] = {\n");
-    for (word, b) in &blocks {
-        writeln!(table, "    [{word}] = {},", b.pc + u64::from(b.len)).unwrap();
     }
     table.push_str("};\n");
     relift_cache::write_if_changed(&dir.join("cases.c"), table.as_bytes()).unwrap();

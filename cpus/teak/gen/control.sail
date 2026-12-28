@@ -33,10 +33,7 @@ val DataWrite : (bits(16), bits(16)) -> unit
 val Offset : (bits(16), bits(16)) -> bits(16)
 val Paged : (bits(8), bits(8)) -> bits(16)
 register FLAGS : bits(16)
-val Branch : (bits(18), bits(1), bits(4), bits(96), bits(96), bits(16)) -> unit
-val branch : (bits(18), bits(1), bits(4)) -> unit
-function branch(address, relative, cc) = Branch(address, relative, cc, 0x004 @ 0x003 @ 0x002 @ 0x002 @ 0x003 @ 0x001 @ 0x001 @ 0x000,
-    0x400 @ 0x200 @ 0x200 @ 0x100 @ 0x0c0 @ 0x020 @ 0x010 @ 0x008, 0x309d)
+val branch : (bits(32), bits(1), bits(4)) -> unit
 
 val AlmPage : (bits(4), bits(8), bits(1)) -> unit
 val AlmStep : (bits(4), bits(3), bits(2), bits(1)) -> unit
@@ -153,7 +150,7 @@ val ProgramJump : (bits(2), bits(1)) -> unit
 
 val Bank : bits(6) -> unit
 val BankAddress : (bits(2), bits(2), bits(2)) -> unit
-val CallDirect : (bits(18), bits(1), bits(4)) -> unit
+val CallDirect : (bits(32), bits(1), bits(4)) -> unit
 val CallAcc : (bits(1), bits(1)) -> unit
 val Context : bits(1) -> unit
 val ReturnPc : (bits(4), bits(2), bits(8)) -> unit
@@ -192,8 +189,8 @@ function clause execute(T232_mov_r6(x)) = R6 = x
 function clause execute(T233_mov_repc(x)) = REPC = x
 function clause execute(T234_mov_stepi0(x)) = STEPI0 = x
 function clause execute(T235_mov_stepj0(x)) = STEPJ0 = x
-function clause execute(T104_br(low, high, cc)) = branch(high @ low, 0b0, cc)
-function clause execute(T105_brr(off, cc)) = branch(sign_extend(off, 18), 0b1, cc)
+function clause execute(T104_br(low, high, cc)) = branch(zero_extend(high @ low, 32), 0b0, cc)
+function clause execute(T105_brr(off, cc)) = branch(sign_extend(off, 32), 0b1, cc)
 function clause execute(T200_mov_sv(x)) = SV = DataRead(Paged(PAGE, x))
 function clause execute(T227_mov_sv_to(x)) = DataWrite(Paged(PAGE, x), SV)
 function clause execute(T261_mov_repc_to(x, _, _, _)) = DataWrite(Offset(R7, x), REPC)
@@ -581,10 +578,10 @@ function clause execute(T097_bankr()) = BankAddress(0b00, 0b00, 0b00)
 function clause execute(T098_bankr(a)) = BankAddress(0b01, 0b0 @ a, 0b00)
 function clause execute(T099_bankr(a, b)) = BankAddress(0b10, 0b0 @ a, b)
 function clause execute(T100_bankr(a)) = BankAddress(0b11, 0b00, a)
-function clause execute(T107_call(a, b, c)) = CallDirect(b @ a, 0b0, c)
+function clause execute(T107_call(a, b, c)) = CallDirect(zero_extend(b @ a, 32), 0b0, c)
 function clause execute(T108_calla(a)) = CallAcc(a, 0b0)
 function clause execute(T109_calla(a)) = CallAcc(a, 0b1)
-function clause execute(T110_callr(a, b)) = CallDirect(sign_extend(a, 18), 0b1, b)
+function clause execute(T110_callr(a, b)) = CallDirect(sign_extend(a, 32), 0b1, b)
 function clause execute(T111_cntx_s()) = Context(0b0)
 function clause execute(T112_cntx_r()) = Context(0b1)
 function clause execute(T113_ret(a)) = ReturnPc(a, 0b00, 0x00)

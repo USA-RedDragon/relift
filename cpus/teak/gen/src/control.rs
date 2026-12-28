@@ -12,57 +12,74 @@ struct Teak;
 
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
-        let method = match name {
-            "ProgramJump" => "program_jump",
-            "CallDirect" => "call_direct",
-            "CallAcc" => "call_acc",
-            "ReturnPc" => "return_pc",
-            "BlockRepeat" => "block_repeat",
-            "RepeatOne" => "repeat_one",
-            "RepeatFrame" => "repeat_frame",
-            "LeaveLoop" => "leave_loop",
-            _ => "",
-        };
-        if !method.is_empty() {
-            g.used_cut.insert("Arithmetic");
-            let params = args
-                .iter()
-                .map(|a| g.sx(a))
-                .collect::<R<Vec<_>>>()?
-                .join(", ");
-            let extra = if matches!(
-                method,
-                "program_jump" | "call_direct" | "call_acc" | "return_pc" | "block_repeat"
-            ) {
-                ", next"
-            } else {
-                ""
-            };
-            g.effect(format!("alu::State::new(b).{method}({params}{extra});"));
-            return Ok(Some(V::Unit));
-        }
         match name {
+            "SetPc" => {
+                let v = g.dx(&args[0])?;
+                g.effect(format!("*next = Next::Dynamic({v});"));
+                Ok(Some(V::Unit))
+            }
+            "DirectExit" => {
+                let addr = g.sx(&args[0])?;
+                let rel = g.sx(&args[1])?;
+                let cond = g.dx(&args[2])?;
+                let always = g.sx(&args[3])?;
+                g.effect(format!(
+                    "*next = transfer(b, *next, {addr}, {rel}, {cond}, {always});"
+                ));
+                Ok(Some(V::Unit))
+            }
+            "BeginGuard" => {
+                let c = g.dx(&args[0])?;
+                g.effect(format!("let guard = ({c}, b.writes.clone());"));
+                Ok(Some(V::Unit))
+            }
+            "EndGuard" => {
+                g.effect("b.merge(guard);".to_string());
+                Ok(Some(V::Unit))
+            }
+            "CheckLoop" => {
+                let c = g.dx(&args[0])?;
+                g.effect(format!("b.intrinsic(\"teak_check_loop\", &[{c}], None);"));
+                Ok(Some(V::Unit))
+            }
+            "LoadIf" => {
+                let c = g.dx(&args[0])?;
+                let a = g.dx(&args[1])?;
+                Ok(Some(g.dy(
+                    K::Bits(16),
+                    format!("b.intrinsic(\"teak_read_if\", &[{c}, {a}], Some(Width::W16))"),
+                )))
+            }
+            "StoreIf" => {
+                let c = g.dx(&args[0])?;
+                let a = g.dx(&args[1])?;
+                let v = g.dx(&args[2])?;
+                g.effect(format!(
+                    "b.intrinsic(\"teak_store_if\", &[{c}, {a}, {v}], None);"
+                ));
+                Ok(Some(V::Unit))
+            }
             "WriteAddress" => {
                 let i = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 g.effect(format!(
                     "b.set([AR0, AR1, ARP0, ARP1, ARP2, ARP3][{i} as usize], {v});"
                 ));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "WriteBus" => {
                 let i = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 g.effect(format!("write_slot(b, {i}, {v});"));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
-            "NextWord" => return Ok(Some(g.dy(K::Bits(32), "b.next_word(*next)".to_string()))),
+            "NextWord" => Ok(Some(g.dy(K::Bits(32), "b.next_word(*next)".to_string()))),
             "ProgramRead" => {
                 let a = g.dx(&args[0])?;
-                return Ok(Some(g.dy(
+                Ok(Some(g.dy(
                     K::Bits(16),
                     format!("b.intrinsic(\"teak_program_read\", &[{a}], Some(Width::W16))"),
-                )));
+                )))
             }
             "ProgramWrite" => {
                 let a = g.dx(&args[0])?;
@@ -70,63 +87,65 @@ impl Cpu for Teak {
                 g.effect(format!(
                     "b.intrinsic(\"teak_program_write\", &[{a}, {v}], None);"
                 ));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "MoveSource" => {
                 let r = g.sx(&args[0])?;
-                return Ok(Some(g.dy(K::Bits(16), format!("move_read(b, {r})"))));
+                Ok(Some(g.dy(K::Bits(16), format!("move_read(b, {r})"))))
             }
             "MoveDestination" => {
                 let r = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 g.effect(format!("move_write(b, {r}, {v});"));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "ReadAr" => {
                 let r = g.sx(&args[0])?;
-                return Ok(Some(
-                    g.dy(K::Bits(16), format!("b.get([AR0, AR1][{r} as usize])")),
-                ));
+                Ok(Some(g.dy(
+                    K::Bits(16),
+                    format!("b.get([AR0, AR1][{r} as usize])"),
+                )))
             }
             "CheckOffset" => {
                 let v = g.dx(&args[0])?;
                 g.effect(format!(
                     "b.intrinsic(\"teak_check_minus_modulo\", &[{v}], None);"
                 ));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "ReadArp" => {
                 let r = g.sx(&args[0])?;
-                return Ok(Some(g.dy(
+                Ok(Some(g.dy(
                     K::Bits(16),
                     format!("b.get([ARP0, ARP1, ARP2, ARP3][{r} as usize])"),
-                )));
+                )))
             }
             "ReadRn" => {
                 let r = g.sx(&args[0])?;
-                return Ok(Some(
+                Ok(Some(
                     g.dy(K::Bits(16), format!("b.get(alu::RN[{r} as usize])")),
-                ));
+                ))
             }
             "WriteRn" => {
                 let r = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 g.effect(format!("b.set(alu::RN[{r} as usize], {v});"));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "reverseWord" => {
                 let x = g.dx(&args[0])?;
-                return Ok(Some(
+                Ok(Some(
                     g.dy(K::Bits(16), format!("b.un(UnOp::BitReverse, {x})")),
-                ));
+                ))
             }
             "leadingZeros" => {
                 let x = g.dx(&args[0])?;
                 let wide = g.dy(K::Bits(64), format!("b.un(UnOp::Clz, {x})"));
                 let count = g.dx(&wide)?;
-                return Ok(Some(
-                    g.dy(K::Bits(16), format!("b.trunc({count}, Width::new(16))")),
-                ));
+                Ok(Some(g.dy(
+                    K::Bits(16),
+                    format!("b.trunc({count}, Width::new(16))"),
+                )))
             }
             "ProductParts" => {
                 let i = g.sx(&args[0])?;
@@ -139,7 +158,7 @@ impl Cpu for Teak {
                         )
                     })
                     .collect();
-                return Ok(Some(V::tuple(fields)));
+                Ok(Some(V::tuple(fields)))
             }
             "WriteBusFlags" => {
                 let i = g.sx(&args[0])?;
@@ -147,74 +166,52 @@ impl Cpu for Teak {
                 let f = g.dx(&args[2])?;
                 g.effect(format!("b.set(FLAGS, {f});"));
                 g.effect(format!("write_slot(b, {i}, {v});"));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "ReadAcc" => {
                 let i = g.sx(&args[0])?;
-                return Ok(Some(
+                Ok(Some(
                     g.dy(K::Bits(64), format!("b.get(alu::ACC[{i} as usize])")),
-                ));
+                ))
             }
             "WriteAcc" => {
                 let i = g.sx(&args[0])?;
                 let v = g.dx(&args[1])?;
                 g.effect(format!("b.set(alu::ACC[{i} as usize], {v});"));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
             "ReadBus" => {
                 let i = g.sx(&args[0])?;
-                return Ok(Some(g.dy(K::Bits(16), format!("read_slot(b, {i})"))));
+                Ok(Some(g.dy(K::Bits(16), format!("read_slot(b, {i})"))))
             }
             "DataRead" => {
                 let addr = g.dx(&args[0])?;
                 g.used_cut.insert("DataRead");
-                return Ok(Some(g.dy(K::Bits(16), format!("data_read(b, {addr})"))));
+                Ok(Some(g.dy(K::Bits(16), format!("data_read(b, {addr})"))))
             }
             "DataWrite" => {
                 let addr = g.dx(&args[0])?;
                 let val = g.dx(&args[1])?;
                 g.used_cut.insert("DataWrite");
                 g.effect(format!("data_write(b, {addr}, {val});"));
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
-            "BusInput" => return Ok(Some(g.dy(K::Bits(16), "input".to_string()))),
+            "BusInput" => Ok(Some(g.dy(K::Bits(16), "input".to_string()))),
             "BusOutput" => {
                 let v = g.dx(&args[0])?;
                 g.effect(v.to_string());
-                return Ok(Some(V::Unit));
+                Ok(Some(V::Unit))
             }
-            "Branch" => (),
-            _ => return Ok(None),
+            _ => Ok(None),
         }
-        let [
-            address,
-            relative,
-            cc,
-            V::Bits(_, lo),
-            V::Bits(_, hi),
-            V::Bits(_, invert),
-        ] = args
-        else {
-            panic!("branch arguments")
-        };
-        g.used_cut.insert("Branch");
-        let addr = g.sx(address)?;
-        let rel = g.sx(relative)?;
-        let code = g.sx(cc)?;
-        g.effect(format!("let table = [{lo:#x}u128, {hi:#x}u128];"));
-        g.effect(format!(
-            "let mask = table[({code} >> 3) as usize] >> (12 * ({code} & 7)) & 0xfff;"
-        ));
-        g.effect(format!("let clear = {invert:#x}u128 >> {code} & 1 != 0;"));
-        g.effect(format!(
-            "*next = branch(b, *next, {addr}, {rel}, mask, clear);"
-        ));
-        Ok(Some(V::Unit))
     }
 
     fn read_reg(g: &mut Gen<'_, Self>, name: &str) -> Option<R<V>> {
         let width = match name {
             "P0" | "P1" => 32,
+            "REP" | "LOOP0START" | "LOOP0END" | "LOOP0HIGH" | "LOOP1START" | "LOOP1END"
+            | "LOOP1HIGH" | "LOOP2START" | "LOOP2END" | "LOOP2HIGH" | "LOOP3START" | "LOOP3END"
+            | "LOOP3HIGH" => 16,
             "A1S" | "B1S" => 64,
             "AR0" | "AR1" | "ARP0" | "ARP1" | "ARP2" | "ARP3" | "R0B" | "R1B" | "R4B" | "R7B"
             | "STEPIB" | "STEPJB" | "MODIB" | "MODJB" | "STEPI0B" | "STEPJ0B" | "REPCS"
@@ -375,6 +372,7 @@ pub fn generate() -> String {
     model.load_text(include_str!("../moves.sail"));
     model.load_text(include_str!("../pairs.sail"));
     model.load_text(include_str!("../banks.sail"));
+    model.load_text(include_str!("../sequence.sail"));
     let mut out = String::from(
         "use super::*;\nuse relift_ir::{BinOp, CmpOp, UnOp};\n\npub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) -> bool {\n    let w = u128::from(word);\n    match id {\n",
     );
@@ -498,6 +496,31 @@ pub fn generate() -> String {
     out.push_str("        _ => return false,\n    }\n    true\n}\n");
     out.push_str(&helpers);
     generate_bus(&mut model, &mut out);
+    let row = model
+        .decode_rows("encdec16", 16)
+        .unwrap()
+        .into_iter()
+        .find(|r| matches!(&r.value,Expr::Call(name,_) if name=="T000_nop"))
+        .unwrap();
+    model.define(
+        "control",
+        vec![(
+            row.raw.clone(),
+            row.clause(Expr::Call("Sequence".into(), vec![])),
+        )],
+    );
+    let op = stage::clauses(&model, "control", 16)
+        .into_iter()
+        .next()
+        .unwrap();
+    let template = stage::template::<Teak>(&model, &Control(op, 16)).unwrap();
+    out.push_str("\npub(super) fn sequence(b: &mut Builder, next: &mut Next) {\n");
+    for line in template.lines {
+        if let Line::Stmt(s) = line {
+            writeln!(out, "    {s}").unwrap();
+        }
+    }
+    out.push_str("}\n");
     out.replace("=> {\n        }", "=> {}")
 }
 
@@ -660,6 +683,101 @@ fn stack_and_banks_are_staged_from_sail() {
     ] {
         assert!(
             !templates.contains(&format!("State::new(b).{name}")),
+            "{name}"
+        );
+    }
+}
+#[test]
+fn templates_use_only_bridge_primitives() {
+    let text = include_str!("../../src/lift/control.rs");
+    let bridge = [
+        "control",
+        "sequence",
+        "read_slot",
+        "write_slot",
+        "move_read",
+        "move_write",
+        "data_read",
+        "data_write",
+        "write",
+        "transfer",
+        "Next::Dynamic",
+        "Width::new",
+        "Some",
+        "u128::from",
+        "rt::lshr",
+        "rt::sext",
+        "rt::shl",
+        "b.and",
+        "b.bin",
+        "b.cmp",
+        "b.concat",
+        "b.extract",
+        "b.get",
+        "b.intrinsic",
+        "b.konst",
+        "b.merge",
+        "b.next_word",
+        "b.not",
+        "b.or",
+        "b.select",
+        "b.set",
+        "b.sext",
+        "b.trunc",
+        "b.un",
+        "b.writes.clone",
+        "b.zext",
+        "b.add",
+        "b.sub",
+        "b.xor",
+        "b.mul",
+        "b.bit",
+        "b.shl",
+        "b.lshr",
+        "b.ashr",
+    ];
+    let stages: std::collections::BTreeSet<_> = text
+        .lines()
+        .filter_map(|s| s.strip_prefix("fn stage_"))
+        .map(|s| s.split_once('(').unwrap().0)
+        .collect();
+    for (at, _) in text.match_indices('(') {
+        let prefix = text[..at].trim_end();
+        let name = prefix
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.' | ':'))
+            .next()
+            .unwrap();
+        if name.is_empty()
+            || bridge.contains(&name)
+            || name
+                .strip_prefix("stage_")
+                .is_some_and(|s| stages.contains(s))
+            || matches!(name, "if" | "match" | "pub" | "else" | "return")
+        {
+            continue;
+        }
+        if let Some((operand, "wrapping_add" | "wrapping_sub")) = name.split_once('.')
+            && (operand.starts_with("0x")
+                || operand
+                    .strip_prefix('s')
+                    .is_some_and(|s| s.parse::<u32>().is_ok()))
+        {
+            continue;
+        }
+        panic!("unapproved operation: {name}");
+    }
+    for arg in text.split("b.intrinsic(\"").skip(1) {
+        let name = arg.split_once('"').unwrap().0;
+        assert!(
+            matches!(
+                name,
+                "teak_read_if"
+                    | "teak_store_if"
+                    | "teak_check_loop"
+                    | "teak_check_minus_modulo"
+                    | "teak_program_read"
+                    | "teak_program_write"
+            ),
             "{name}"
         );
     }

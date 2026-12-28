@@ -32,6 +32,16 @@ impl Builder {
             self.writes.push((reg, v));
         }
     }
+    fn merge(&mut self, (condition, before): (relift_ir::Value, Vec<(Reg, relift_ir::Value)>)) {
+        let updates = std::mem::replace(&mut self.writes, before);
+        for (r, v) in updates {
+            let old = self.get(r);
+            if old != v {
+                let merged = self.select(condition, v, old);
+                self.set(r, merged);
+            }
+        }
+    }
     fn next_word(&mut self, next: Next) -> relift_ir::Value {
         match next {
             Next::Const(x) => self.konst(Width::W32, x.into()),
@@ -590,26 +600,6 @@ fn data_write(b: &mut Builder, addr: relift_ir::Value, val: relift_ir::Value) {
     b.intrinsic("teak_data_write", &[addr, val], None);
 }
 
-fn branch(
-    b: &mut Builder,
-    next: Next,
-    address: u128,
-    relative: u128,
-    mask: u128,
-    clear: bool,
-) -> Next {
-    let flags = b.get(FLAGS);
-    let test = b.konst(Width::W16, mask);
-    let bits = b.and(flags, test);
-    let zero = b.konst(Width::W16, 0);
-    let op = if clear {
-        relift_ir::CmpOp::Eq
-    } else {
-        relift_ir::CmpOp::Ne
-    };
-    let cond = b.cmp(op, bits, zero);
-    transfer(b, next, address, relative, cond, mask == 0)
-}
 fn transfer(
     b: &mut Builder,
     next: Next,
@@ -620,7 +610,8 @@ fn transfer(
 ) -> Next {
     match next {
         Next::Const(not_taken) => {
-            let taken = (address as u64 + relative as u64 * not_taken) & 0x3ffff;
+            let taken =
+                u64::from((address as u32).wrapping_add(relative as u32 * not_taken as u32));
             if always {
                 Next::Const(taken)
             } else {
@@ -634,9 +625,7 @@ fn transfer(
         Next::Dynamic(pc) => {
             let mut target = b.konst(Width::W32, address);
             if relative != 0 {
-                let mask = b.konst(Width::W32, 0x3ffff);
-                let sum = b.add(pc, target);
-                target = b.and(sum, mask);
+                target = b.add(pc, target);
             }
             Next::Dynamic(if always {
                 target
@@ -664,8 +653,8 @@ pub fn lift_words(pc: u32, words: &[u16]) -> Result<Block, u16> {
     build(pc, words, false)
 }
 
-/// Emit a runtime step. The dispatcher supplies the result of rl_teak_sequence
-/// through teak_next_pc before entering the compiled instruction.
+/// Lift a full step including repeat sequencing. The result is an unpaged PC;
+/// bind it with the updated PRPAGE through rl_teak_fetch before dispatch.
 pub fn lift_sequenced(pc: u32, words: &[u16]) -> Result<Block, u16> {
     build(pc, words, true)
 }
@@ -682,11 +671,10 @@ fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
         ir: relift_ir::Builder::new(registers(), Width::W32, u64::from(pc)),
         writes: Vec::new(),
     };
-    let mut next = if sequenced {
-        Next::Dynamic(b.intrinsic("teak_next_pc", &[], Some(Width::W32)))
-    } else {
-        Next::Const(u64::from(pc.wrapping_add(len as u32) & 0x3ffff))
-    };
+    let mut next = Next::Const(u64::from(pc.wrapping_add(len as u32)));
+    if sequenced {
+        control::sequence(&mut b, &mut next);
+    }
     if crate::named_stop_words(words).is_some() {
         return Err(word);
     }

@@ -1,6 +1,5 @@
 #include <stdint.h>
 extern uint64_t teak_regs[102];
-extern uint32_t teak_next;
 uint16_t teak_program_read(uint32_t addr);
 void teak_program_write(uint32_t addr, uint16_t value);
 uint16_t teak_read_if(unsigned active, uint16_t addr);
