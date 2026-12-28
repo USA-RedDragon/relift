@@ -38,6 +38,37 @@ fn rom() -> Vec<u8> {
     rom
 }
 
+#[test]
+fn genesis_m3_cartridge_import_selects_sms_on_the_genesis_board() {
+    let root = tiny::scratch("e2e-genesis-m3");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("source.md");
+    relift_cache::write_if_changed(&image, &rom()).unwrap();
+    relift_cache::write_if_changed(&root.join("source.md.board.toml"), b"m3 = \"low\"\n").unwrap();
+    let cache = root.join("cache");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache.to_str().unwrap(),
+            "import",
+            "--guest",
+            "genesis",
+            image.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(project.join("relift.toml")).unwrap();
+    assert!(manifest.contains("guest = \"sms\""), "{manifest}");
+    assert!(manifest.contains("board = \"genesis\""), "{manifest}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// An exec trace of every instruction of [`CODE`].
 fn trace() -> String {
     let mut t = String::from("cpu\tpc\tregion\toffset\tfirst_frame\tcount\tbytes\n");

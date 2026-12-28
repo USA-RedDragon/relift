@@ -656,6 +656,17 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
 /// [`program_c`] with the shared runtime bundled-mod table when present.
 #[must_use]
 pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String {
+    program_c_with_board(p, l, bundled, false)
+}
+
+/// [`program_c_with_mods`] with the Genesis slot's board wiring when `/M3` is low.
+#[must_use]
+pub fn program_c_with_board(
+    p: &Program<'_>,
+    l: &Lifted,
+    bundled: bool,
+    genesis_slot: bool,
+) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"smsmain.h\"\n",
     );
@@ -791,9 +802,14 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         }
         let _ = write!(bios, ", carts, {carts}u, {}u", l.entries_m1_extra);
     }
+    let board = if genesis_slot {
+        ", .genesis_slot = true"
+    } else {
+        ""
+    };
     let _ = write!(
         s,
-        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open}, {mods}{bios} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
+        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open}, {mods}{bios}{board} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
         c_string(p.title),
         l.ram_groups.len(),
     );

@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use relift_progress::{Line, Paint, duration, noun};
 use relift_sms::frontend::UnitTag;
 use relift_sms::program::{self, Console, Region};
-use relift_sms_formats::{Cartridge, System, banks};
+use relift_sms_formats::{Cartridge, System, SystemSource, banks};
 
 use relift_stage::{
     BoxError, Built, HookCpu, Layers, Package, Stage, Toolkit, Ui, WasiHost, WasiRuntime,
@@ -60,6 +60,50 @@ pub const STAGE: Stage = Stage {
     mod_includes: Some(SMS_LAYERS.lifted_inc),
 };
 
+/// The SMS import operation for an asserted Genesis cartridge slot strap.
+pub const GENESIS_SLOT: Stage = Stage {
+    import: |tk, p, _, ui| import_cartridge(tk, p, true, ui),
+    ..STAGE
+};
+
+/// Read the cartridge board's `/M3` strap, which is not recorded in the ROM bytes.
+///
+/// `cart.md.board.toml` may declare `m3 = "low"` to boot `cart.md` on the SMS
+/// bus. `m3 = "floating"` or no descriptor leaves normal import selection intact.
+/// The pin is sampled at import; the staged program never switches CPUs at runtime.
+///
+/// # Errors
+/// The descriptor cannot be read, is malformed, or is not a supported strap declaration.
+pub fn genesis_slot(path: &Path) -> Result<bool, BoxError> {
+    use std::io::Read;
+
+    if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["md", "gen", "bin", "smd", "sms"]
+            .iter()
+            .any(|ext| e.eq_ignore_ascii_case(ext))
+    }) {
+        return Ok(false);
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".board.toml");
+    let name = PathBuf::from(name);
+    let file = match std::fs::File::open(&name) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    let mut text = String::new();
+    file.take(1025).read_to_string(&mut text)?;
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", name.display()))?;
+    match (table.len(), table.get("m3").and_then(toml::Value::as_str)) {
+        (1, Some("low")) if text.len() <= 1024 => Ok(true),
+        (1, Some("floating")) if text.len() <= 1024 => Ok(false),
+        _ => Err(format!("{}: invalid Genesis /M3 board descriptor", name.display()).into()),
+    }
+}
+
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.bin";
 
@@ -76,6 +120,7 @@ use relift_sms::LIFTED_OPT;
 
 const SMS_LAYERS: Layers = Layers {
     dirs: &LAYERS,
+    files: &["guests/genesis/run/ports_gen.c"],
     lifted_inc: &["core/include", "cpus/z80/include", "guests/sms/run/include"],
     rt_inc: &[
         "core/include",
@@ -134,6 +179,10 @@ fn console_of(c: &Cartridge) -> &'static str {
     }
 }
 
+fn valid_genesis_slot_cart(c: &Cartridge) -> bool {
+    c.system == Some((System::Sms, SystemSource::Header)) && c.layout.rom_start() == 0
+}
+
 /// `relift import` of the ROM at `path` into the project in the working
 /// directory.
 ///
@@ -142,9 +191,35 @@ fn console_of(c: &Cartridge) -> &'static str {
 /// The ROM cannot be read or its layout is not a cartridge's, or the
 /// import directory or `relift.toml` cannot be written.
 pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
-    let image = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    import_cartridge(tk, path, false, ui)
+}
+
+fn import_cartridge(
+    tk: &mut dyn Toolkit,
+    path: &Path,
+    genesis_slot: bool,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    use std::io::Read;
+
+    let mut image = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .take(MAX_IMAGE + 1)
+        .read_to_end(&mut image)?;
     let ext = path.extension().and_then(|e| e.to_str());
     let cart = Cartridge::parse(&image, ext).map_err(|e| format!("{}: {e}", path.display()))?;
+    let manifest = Path::new("relift.toml");
+    if genesis_slot {
+        if !valid_genesis_slot_cart(&cart) || ext.is_some_and(|e| e.eq_ignore_ascii_case("smd")) {
+            return Err("Genesis /M3 low requires a raw Master System cartridge".into());
+        }
+        if manifest.try_exists()? && tk.merged(manifest)?.contains_key("game") {
+            return Err(
+                "Genesis /M3 cartridge import requires a project without a [game] table".into(),
+            );
+        }
+    }
     let rom = &image[cart.layout.rom_start()..];
     let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
@@ -157,15 +232,19 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
         .unwrap_or("game")
         .to_string();
     let console = console_of(&cart);
+    let board = if genesis_slot {
+        "board = \"genesis\"\n"
+    } else {
+        ""
+    };
     let text = format!(
-        "# The project file, written by relift import.\n\n[game]\nguest = \"sms\"\nconsole = \"{console}\"\nregion = \"ntsc-u\"\nmapper = \"{}\"\ncopier_header = {}\ntitle = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n",
+        "# The project file, written by relift import.\n\n[game]\nguest = \"sms\"\nconsole = \"{console}\"\n{board}region = \"ntsc-u\"\nmapper = \"{}\"\ncopier_header = {}\ntitle = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n",
         cart.mapper.kind.name(),
         cart.layout.rom_start(),
         quote(&title),
         quote(&out.display().to_string()),
         quote(&source.display().to_string()),
     );
-    let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_bios(tk, manifest, &out)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
@@ -203,6 +282,7 @@ struct Project {
     exec_trace: Option<PathBuf>,
     bios: Option<Bios>,
     m1_wait: bool,
+    genesis_slot: bool,
 }
 
 /// The BIOS a build lifts and carries.
@@ -354,6 +434,19 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
             .into());
         }
     };
+    let genesis_slot = match g.get("board") {
+        None => false,
+        Some(board) if board.as_str() == Some("genesis") && console == Console::Ms => true,
+        Some(_) => {
+            return Err("SMS project board metadata does not match a Genesis /M3 cartridge".into());
+        }
+    };
+    if genesis_slot {
+        let cart = Cartridge::parse(&rom, None).map_err(|e| format!("game.rom: {e}"))?;
+        if !valid_genesis_slot_cart(&cart) {
+            return Err("Genesis /M3 low requires a raw Master System cartridge".into());
+        }
+    }
     let region = match s("region").as_deref() {
         Some("ntsc-j") => Region::NtscJ,
         Some("pal") => Region::Pal,
@@ -398,6 +491,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         rom,
         bios,
         m1_wait,
+        genesis_slot,
         title: s("title").unwrap_or_default(),
         console,
         region,
@@ -631,7 +725,7 @@ pub fn build(
         ("rom.c", program::rom_c(&p.rom)),
         (
             "program.c",
-            program::program_c_with_mods(&prog_desc, &lifted, !mods.is_empty()),
+            program::program_c_with_board(&prog_desc, &lifted, !mods.is_empty(), p.genesis_slot),
         ),
     ] {
         let path = cdir.join(n);
@@ -666,7 +760,7 @@ pub fn build(
             screenfx_llvm: false,
         });
     }
-    let ports = relift_input::native_ports(platform)?;
+    let ports = relift_input::native_ports(if p.genesis_slot { "genesis" } else { platform })?;
     let mut doc = tk.document(&p.title, platform, game_settings.clone(), &ports);
     mods_section.bundled = mods.bundled_keys();
     doc.mods = mods_section;
@@ -731,6 +825,7 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
         "third_party/emu2149/emu2149.c",
         "guests/sms/run/pad.c",
         "guests/sms/run/run.c",
+        "guests/genesis/run/ports_gen.c",
         "host/wasm/sms.c",
     ],
     list: "",

@@ -714,7 +714,7 @@ static int read_inputs(host *H, const char *path)
         unsigned mask = negative ? 0u - (unsigned)value : (unsigned)value;
         bool restore = H->input_count && frame < H->input_end;
         uint32_t next = restore ? input_at(H, frame + 1) : 0;
-        if (!H->cv)
+        if (!H->cv && !H->p->genesis_slot)
             mask = (uint8_t)mask;
         if (!input_set(H, frame, mask) || (restore && !input_set(H, frame + 1, next))) {
             free(line);

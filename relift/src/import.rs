@@ -237,9 +237,16 @@ pub fn run(
     (sysroot, extra): (Option<&Path>, &[String]),
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
-    let guest = match guest {
-        None => crate::guests::of_input(dump),
-        Some(key) => {
+    let genesis_slot = relift_sms_stage::genesis_slot(dump)?;
+    let guest = match (genesis_slot, guest) {
+        (true, None | Some("genesis")) => {
+            crate::guests::by_key("sms").ok_or("SMS stage missing")?
+        }
+        (true, Some(_)) => {
+            return Err("Genesis /M3 board metadata does not match the selected guest".into());
+        }
+        (false, None) => crate::guests::of_input(dump),
+        (false, Some(key)) => {
             let guest =
                 crate::guests::by_key(key).ok_or_else(|| format!("unknown guest `{key}`"))?;
             if !guest.is_input(dump) {
@@ -277,6 +284,15 @@ pub fn run(
     }
     if let Some(data) = system_data {
         return guest.import_system_data(settings, dump, &data, ui);
+    }
+    if genesis_slot {
+        return crate::toolkit::import(
+            &relift_sms_stage::GENESIS_SLOT,
+            settings,
+            dump,
+            (sysroot, extra),
+            ui,
+        );
     }
     guest.import(settings, dump, (sysroot, extra), ui)
 }
