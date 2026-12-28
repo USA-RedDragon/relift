@@ -1583,6 +1583,55 @@ def mbc6_b_writes():
     return mapper_data(0x20, 3, code)
 
 
+def mbc3_short_sram_wrap():
+    code = write(0, 0x0A) + write(0xA000, 0x31) + write(0xBFFF, 0x46)
+    for bank in (1, 2, 3):
+        code += write(0x4000, bank) + load(0xA000) + check(0x31) + load(0xBFFF) + check(0x46)
+    code += write(0xA000, 0x74) + write(0xBFFF, 0x89) + write(0x4000, 0)
+    code += load(0xA000) + check(0x74) + load(0xBFFF) + check(0x89)
+    code += write(0, 0) + write(0xA000, 0x99) + load(0xA000) + check(0xFF)
+    code += write(0, 0x0A) + load(0xA000) + check(0x74)
+    return mapper_data(0x12, 2, code)
+
+
+def huc_reserved_window(kind):
+    rtc = kind == 0xFE
+    ram_mode = 0x0A if rtc else 0
+    ports = (0x6000, 0x6001, 0x60FF, 0x6100, 0x6200, 0x6400, 0x6800, 0x7000, 0x7FFF)
+    code = write(0, ram_mode) + write(0x4000, 1) + write(0xA000, 0x19) + write(0xBFFF, 0x24)
+    code += write(0x4000, 2) + write(0xA000, 0x63) + write(0xBFFF, 0x7C) + write(0x2000, 3)
+    for i, addr in enumerate(ports):
+        value = 1 if rtc else (1 + 29 * i) & 0xFF
+        code += write(addr, value) + load(0x4300) + check(0x79)
+        code += load(0xA000) + check(0x63) + load(0xBFFF) + check(0x7C)
+    if rtc:
+        code += write(0, 0x0B) + write(0xA000, 0x62) + write(0, 0x0D) + write(0xA000, 0xFE)
+        code += write(0, 0x0C)
+        for addr in ports:
+            code += write(addr, 1) + load(0xA000) + bytes([0xE6, 0x7F]) + check(0x61)
+    code += write(0, 0x0E) + write(0xA000, 1)
+    for addr in ports:
+        code += write(addr, 1) + load(0xBFFF) + check(0xC1)
+    code += write(0, ram_mode) + load(0xA000) + check(0x63) + load(0xBFFF) + check(0x7C)
+    code += load(0x4300) + check(0x79)
+    code += write(0x4000, 1) + load(0xA000) + check(0x19) + load(0xBFFF) + check(0x24)
+    return mapper_data(kind, 3, code, banks=4, data=[(0x4300, 0x15), (0xC300, 0x79)])
+
+
+def mbc7_enable_eeprom_port():
+    def pins(expect):
+        return load(0xA080) + bytes([0xE6, 0xC2]) + check(expect)
+
+    code = b""
+    for first, second in ((0x0000, 0x4000), (0x1FFF, 0x5FFF)):
+        code += write(first, 0x0A) + write(second, 0x40) + write(0xA080, 0x80) + pins(0x80)
+        for gate, on in ((first, 0x0A), (second, 0x40)):
+            code += write(gate, 0) + load(0xAF8F) + check(0xFF) + write(0xAF8F, 0x02)
+            code += write(gate, on) + pins(0x80)
+        code += write(0xAF8F, 2) + pins(2)
+    return mapper_data(0x22, 0, code)
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1615,6 +1664,10 @@ def main():
         "mbc7_first_gate_write.gb": lambda: mbc7_single_enable_write(False),
         "mbc7_second_gate_write.gb": lambda: mbc7_single_enable_write(True),
         "mbc7_all_unused_groups.gb": mbc7_all_unused_groups,
+        "mbc3_short_sram_wrap.gb": mbc3_short_sram_wrap,
+        "huc1_reserved_window.gb": lambda: huc_reserved_window(0xFF),
+        "huc3_reserved_window.gb": lambda: huc_reserved_window(0xFE),
+        "mbc7_enable_eeprom_port.gb": mbc7_enable_eeprom_port,
         "mbc2_startup_and_bank_bits.gb": mbc2_startup_and_bank_bits,
         "mbc5_ram_wrap.gb": lambda: mbc5_unmapped_sram(3),
         "mbc5_ram_absent.gb": lambda: mbc5_unmapped_sram(0),

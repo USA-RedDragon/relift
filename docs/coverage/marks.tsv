@@ -915,3 +915,4 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc2:0xA200 mbc3:0xA000-0xBFF
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc2:0x0000 mbc2:0x0100 mbc2:0xA000 mbc2:0xA200 mbc3:0xA000-0xBFFF mbc5:0x0000 mbc5:0xA000 mbc6:0xA000 mbc6:0xB000 mbc6:0x0000 mbc6:0x0400 mbc6:0x0800 mbc7:0x0000 mbc7:0x4000 mbc7:0xA060 mbc7:0xA090 mbc7:0xB000 huc1:0x4000 huc1:0x6000 huc3:0x0000 huc3:0xA000 huc3:0x4000 huc3:0x6000 huc3:io0x0B huc3:io0x0C huc3:io0x0D
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/registers	huc1:0x6000 huc3:0x0000 huc3:0x6000 huc3:0xA000 mbc2:0x0000 mbc2:0x0100 mbc5:0xA000 mbc6:0x0400 mbc6:0xA000 mbc6:0xB000 mbc7:0x0000 mbc7:0x4000 mbc7:0xA090
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	map.huc1 map.huc3 map.mbc2 map.mbc6 map.mbc7 map.mbcs.mbc-unmapped-ram-bank-access
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/registers	mbc3:0xA000

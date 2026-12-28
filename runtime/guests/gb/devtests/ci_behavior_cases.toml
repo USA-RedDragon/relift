@@ -3472,3 +3472,49 @@ hardware = "dmg"
 protocol = "mooneye"
 marker = 64
 timeout_frames = 4
+
+[[case]]
+id = "relift:mbc3-short-sram-wrap:dmg"
+rom = "mbc3_short_sram_wrap.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:huc1-reserved-window:dmg"
+rom = "huc1_reserved_window.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+device = "ir-cart"
+
+[[case]]
+id = "relift:huc3-reserved-window:dmg"
+rom = "huc3_reserved_window.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+device = "ir-cart"
+
+[[case]]
+id = "relift:mbc7-enable-eeprom-port:dmg"
+rom = "mbc7_enable_eeprom_port.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
