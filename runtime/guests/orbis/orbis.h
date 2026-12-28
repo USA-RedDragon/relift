@@ -262,6 +262,7 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_TEXTURE 2u
 #define RL_ORBIS_PS_NO_LIVE_INPUTS 4u
 #define RL_ORBIS_PS_3D 8u
+#define RL_ORBIS_PS_2D_ARRAY (1u << 29)
 #define RL_ORBIS_PS_COMBINED_SAMPLER 16u
 /** @brief GFX10 32_AR exports red and alpha in X and Y, both proven defined. */
 #define RL_ORBIS_PS_AR_TO_RG 32u

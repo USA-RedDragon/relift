@@ -2,6 +2,35 @@ use super::Catalog;
 
 mod multiplier_tests;
 
+#[test]
+fn nsa_array_requires_a_distinct_layered_binding() {
+    let words = [
+        0xbe90_047e,
+        0xbefe_0a7e,
+        0x100c_040c,
+        0x100a_060d,
+        0x7e08_020e,
+        0x1014_060e,
+        0x1016_040e,
+        0xf080_0a2b,
+        0x0040_0806,
+        0x405,
+        0xbf8c_3f70,
+        0xbefe_0410,
+        0x5e00_1308,
+        0x5e02_170a,
+        0xf800_1c0f,
+        0xffff_0100,
+        0xbf81_0000,
+    ];
+    let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
+    assert_eq!(
+        c.entries.first_key_value().unwrap().0.requirements,
+        19 | (1 << 29)
+    );
+    assert!(catalog(&words, 4, 0x302, 0x302, 14).is_err());
+}
+
 fn compile(words: &[u32]) -> Result<usize, String> {
     launch(words, 9, 2, 2)
 }

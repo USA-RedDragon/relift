@@ -641,6 +641,7 @@ impl Catalog {
             match i.field("DIM") {
                 Some(1) => POSITION_TEXTURE_COMBINED,
                 Some(2) => POSITION_TEXTURE_COMBINED | VOLUME,
+                Some(5) if i.raw[0] == 0xf080_0a2b => POSITION_TEXTURE_COMBINED | (1 << 29),
                 _ => return Err("IMAGE_SAMPLE dimension".into()),
             }
         } else {

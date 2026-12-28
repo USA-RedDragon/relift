@@ -17,7 +17,7 @@ enum { RL_ORBIS_CI_DEPTH_1D = 0x105 };
 
 typedef struct rl_orbis_texture {
     rl_orbis_attachment image;
-    bool combined, linear, volume;
+    bool combined, linear, volume, array;
     unsigned clamp_x, clamp_y, clamp_z;
     uint32_t sampled_format, block_format, tail_x, tail_y;
     uint32_t depth, selectors;

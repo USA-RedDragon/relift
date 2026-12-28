@@ -6803,6 +6803,30 @@ static void submit_graphics(enum graphics_feature feature)
                 memcpy(image + 0x2800 + y * 256 + x * 4, &pixel, 4);
             }
         }
+        uint32_t array[sizeof Volume / sizeof *Volume];
+        memcpy(array, Volume, sizeof array);
+        CHECK(array[62] == 0x90019 && array[65] == 2 && array[67] == 0);
+        array[65] = 1;
+        array[67] = 1;
+        stages[1].spv = array;
+        stages[1].requirements ^= RL_ORBIS_PS_3D | (1u << 29);
+        filtered[13] = 0xD0000FAC;
+        filtered[14] = 1;
+        filtered[18] = (1 << 27) | 18;
+        filtered[20] = 0;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        image[0x5C] = 3;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "2D array: 256 pixels matched across two layers\n");
+        filtered[14] = (2 << 16) | 1;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "BASE_ARRAY exceeds last slice"));
+        filtered[14] = 1;
+        filtered[13] |= 27 << 20;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "array slice stride"));
+        stages[1].spv = Volume;
+        stages[1].requirements ^= RL_ORBIS_PS_3D | (1u << 29);
         filtered[13] = 0xA0000FAC;
         filtered[14] = 1;
         filtered[18] = (1 << 27) | 146;
