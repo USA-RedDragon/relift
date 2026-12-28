@@ -69,10 +69,13 @@ const rl_3ds_dsp *ctr_dsp_identify(const uint8_t *upload, uint32_t size)
     return NULL;
 }
 
-/** @brief Execute a bounded slice to the first complete stereo pair. This is
- * a synchronization point, not a claim about DSP or DAC clock rates. */
+/** @brief A pipe notification ends the slice, not a presumed clock ratio.
+ * Batch at most one libctru NDSP buffer per write. Raw components without
+ * the pipe protocol still yield at the first complete stereo pair. */
 static const char *advance(void)
 {
+    int16_t pcm[320];
+    unsigned frames = 0;
     for (unsigned i = 0; i < 65536; ++i) {
         const char *error = rl_teak_step(&cpu, image);
         if (error)
@@ -84,15 +87,28 @@ static const char *advance(void)
             rl_teak_mailbox_clear(reply, 0x8000);
             if (slot >= 16)
                 return "DSP1 invalid notification slot";
+            if (frames) {
+                error = ctr_dsp_output(pcm, frames);
+                if (error)
+                    return error;
+            }
             if (pipe_irq[slot / 2])
                 ctr_event_signal(pipe_irq[slot / 2]);
             return NULL;
         }
-        int16_t pair[2];
-        if (rl_teak_audio(&cpu, 0, pair))
-            return ctr_dsp_output(pair, 1);
+        if (rl_teak_audio(&cpu, 0, pcm + 2 * frames)) {
+            if (!pipes)
+                return ctr_dsp_output(pcm, 1);
+            if (++frames == 160) {
+                error = ctr_dsp_output(pcm, frames);
+                if (error)
+                    return error;
+                frames = 0;
+            }
+        }
     }
-    return "DSP1 instruction budget before BTDMP0 stereo pair";
+    return pipes ? "DSP1 instruction budget before pipe notification" :
+                   "DSP1 instruction budget before BTDMP0 stereo pair";
 }
 
 /** @brief 3dbrew DSP Binary: three acknowledgements, then the DSP data

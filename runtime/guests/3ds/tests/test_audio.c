@@ -498,6 +498,44 @@ TEST(dsp_event_counters_use_only_programmed_pulses)
     rl_audio_set_backend(NULL);
 }
 
+TEST(dsp_lifted_frame_matches_mixer_for_signed_mono_at_unity_gain)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    audio_client client = { 0 };
+    start(c, &client);
+    CHECK(client.ready);
+    uint32_t va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    CHECK_EQ(va, CTR_LINEAR_BASE);
+    for (unsigned i = 0; i < 80; ++i)
+        ctr_write32(va + 4*i, ((0xffffu - i) << 16) | (i + 1));
+    voice(client.vars[1], 0x20000000, 160, 5, 0x3f800000);
+    ctr_write32(client.vars[1] + 8, 0x3f800000);
+    frame(c, &client, 4);
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ(captured[4], 1);
+    CHECK_EQ(captured[319], -79);
+    int16_t reference[320];
+    memcpy(reference, captured, sizeof reference);
+    memset(captured, 0, sizeof captured);
+    call(c, client.dsp, (uint32_t[]){ 0x120000 });
+    uint32_t h = load_probe(c, upload_11, sizeof upload_11);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, client.irq });
+    uint32_t event = call(c, h, (uint32_t[]){ 0x160000 });
+    call(c, h, (uint32_t[]){ 0x170040, 0x2000 });
+    c->r[0] = event;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    CHECK_EQ(writes, 2u);
+    CHECK(!memcmp(captured, reference, sizeof reference));
+    irq_wait(c, client.irq);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)
 {
     if (!T_FIXTURE(boot()))

@@ -73,6 +73,7 @@ fn handshake(flags: u8, body: &[(u16, u16)]) -> Vec<u8> {
     data[5] = 4;
     data[6] = 0x8000;
     data[7] = 0x60c;
+    data[8..14].copy_from_slice(&[0x2000, 0x200, 158, 2, 0x407, 0x40c0]);
     data[0x34..0x3e].copy_from_slice(&[0x60, 8, 6, 0x8002, 4, 0x70, 8, 6, 6, 5]);
     data[0x63] = 0x0123;
     data[0x60] = 0xfedc;
@@ -107,6 +108,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (0x80d2, 0x82c6),
         (0x80d2, 0x80d0),
         (0x80d2, 0x82c6),
+        (5, 0x80c8),
+        (6, 0x80cc),
     ];
     let timers = [
         (0, 0x82be),
@@ -119,7 +122,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (0, 0x8032),
         (0x8028, 0x82c6),
         (0x8038, 0x82c6),
+        (5, 0x80c8),
+        (6, 0x80cc),
     ];
+    let mut frame = vec![
+        (1, 0x80e2),
+        (0, 0x80e6),
+        (0, 0x8184),
+        (8, 0x81c2),
+        (9, 0x81c4),
+        (10, 0x81c8),
+        (5, 0x81ce),
+        (11, 0x81d0),
+        (12, 0x81da),
+        (13, 0x81de),
+        (0, 0x82be),
+    ];
+    for sample in 0x1fe..0x29e {
+        frame.extend([(sample, 0x82c6); 2]);
+    }
+    frame.extend([(5, 0x80c8), (6, 0x80cc)]);
     let files = [
         ("standard.cdc", fixture::standard(1)),
         ("special.cdc", fixture::standard(3)),
@@ -135,6 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             handshake(1, &[(5, 0x80c8), (6, 0x80cc), (6, 0x80cc), (5, 0x80c8)]),
         ),
         ("timers.cdc", handshake(1, &timers)),
+        ("frame.cdc", handshake(3, &frame)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
