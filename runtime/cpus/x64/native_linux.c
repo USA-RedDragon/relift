@@ -34,6 +34,9 @@ int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
 #if defined(RL_NATIVE_EXEC) && !defined(RL_NO_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
 #include <asm/prctl.h>
 #include <cpuid.h>
+#include <asm/hwcap2.h>
+#include <sys/auxv.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -108,12 +111,17 @@ typedef struct {
     uintptr_t gate;
     volatile sig_atomic_t running;
     volatile sig_atomic_t missed;
+    rl_x64_image_stop *stop;
+    volatile sig_atomic_t *guest;
 } native_frame;
 
 static _Thread_local native_frame *active;
 static _Thread_local volatile unsigned char selector;
 static atomic_flag busy = ATOMIC_FLAG_INIT;
 static struct sigaction previous, previous_sys;
+static struct sigaction prior_image[NSIG];
+static pthread_mutex_t action_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uint image_users;
 
 /** @brief x86-64 kernel sigaction layout: use our own sigreturn PC, not a libc address range. */
 typedef struct {
@@ -158,16 +166,29 @@ static void capture(rl_ctx *c, const greg_t *g)
     c->of = flags >> 11 & 1;
 }
 
-static void redirect(int sig, siginfo_t *info, void *context)
+static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *context)
 {
     native_frame *f = active;
     ucontext_t *uc = context;
     greg_t *g = uc->uc_mcontext.gregs;
-    if (f && ((sig == SIGILL && info->si_code == ILL_ILLOPN) || (sig == SIGSYS && f->running))) {
+    if (f && ((sig == SIGILL && info->si_code == ILL_ILLOPN) || (sig == SIGSYS && f->running) ||
+              (f->stop && f->running && info->si_code > 0))) {
         if (f->running) {
             selector = 0;
-            f->missed = sig == SIGSYS;
+            f->missed = !f->stop && sig == SIGSYS;
             capture(f->ctx, g);
+            if (f->stop) {
+                *f->guest = 0;
+                f->stop->signal_number = sig;
+                f->stop->address = (uintptr_t)info->si_addr;
+                f->stop->event = RL_X64_IMAGE_FAULT;
+                if (sig == SIGSYS && info->si_code == 2) {
+                    f->ctx->r[0] = (uint32_t)info->si_syscall;
+                    f->stop->event = RL_X64_IMAGE_SYSCALL;
+                } else if (sig == SIGSEGV && (g[REG_ERR] & 16) && f->stop->address == f->ctx->pc) {
+                    f->stop->event = RL_X64_IMAGE_FETCH;
+                }
+            }
             for (int i = 0; i <= REG_EFL; ++i)
                 g[i] = f->host[i];
             uc->uc_sigmask = f->host_mask;
@@ -184,12 +205,14 @@ static void redirect(int sig, siginfo_t *info, void *context)
             g[REG_RIP] = (greg_t)f->ctx->pc;
             g[REG_EFL] = (greg_t)rl_x64_rflags(f->ctx);
             uc->uc_sigmask = f->guest_mask;
+            if (f->stop)
+                *f->guest = 1;
             f->running = 1;
             selector = 1;
             return;
         }
     }
-    const struct sigaction *prior = sig == SIGSYS ? &previous_sys : &previous;
+    const struct sigaction *prior = image_users ? &prior_image[sig] : sig == SIGSYS ? &previous_sys : &previous;
     if (prior->sa_handler == SIG_DFL) {
         sigaction(sig, prior, NULL);
         raise(sig);
@@ -211,12 +234,101 @@ static int service(unsigned mask, rl_ctx *c, uint8_t *mem, uint64_t arg, int (*d
     return result;
 }
 
+/** @brief Linux delivers each synchronous guest fault on one owned stack. Its
+ * aligned header is reachable before either host thread register is usable. */
+typedef struct {
+    uint64_t host_fs, host_gs, guest_fs, guest_gs;
+    volatile sig_atomic_t guest;
+    atomic_bool used;
+    uint8_t space[65472];
+} image_stack;
+
+static _Alignas(65536) union { image_stack stack; uint8_t bytes[65536]; } image_stacks[128] __attribute__((used));
+_Static_assert(sizeof(image_stacks) == 8388608 && offsetof(image_stack, guest) == 32, "entry layout");
+extern void image_redirect(int, siginfo_t *, void *);
+__asm__(".pushsection .text\n"
+        "image_redirect: leaq image_stacks(%rip),%rax; movq %rsp,%rcx; subq %rax,%rcx\n"
+        "cmpq $8388608,%rcx; jae redirect; pushq %rbx; movq %rsp,%rbx; andq $-65536,%rbx\n"
+        "cmpl $0,32(%rbx); je 1f\n"
+        "rdfsbase %rax; movq %rax,16(%rbx); rdgsbase %rax; movq %rax,24(%rbx)\n"
+        "movq (%rbx),%rax; wrfsbase %rax; movq 8(%rbx),%rax; wrgsbase %rax\n"
+        "1: call redirect; cmpl $0,32(%rbx); je 2f\n"
+        "movq 16(%rbx),%rax; wrfsbase %rax; movq 24(%rbx),%rax; wrgsbase %rax\n"
+        "2: popq %rbx; ret\n.popsection");
+
+static const int faults[] = { SIGILL, SIGSYS, SIGSEGV, SIGBUS, SIGFPE, SIGTRAP };
+
+static int image_actions(bool install)
+{
+    int rc = 0;
+    pthread_mutex_lock(&action_lock);
+    size_t n = sizeof faults / sizeof faults[0];
+    if (install && !image_users++) {
+        native_action a = {image_redirect, SA_SIGINFO | SA_ONSTACK | 0x04000000, native_restorer, ~0UL};
+        for (size_t i = 0; i < n; i++) {
+            int sig = faults[i];
+            if (sigaction(sig, NULL, &prior_image[sig]) || syscall(SYS_rt_sigaction, sig, &a, NULL, 8UL)) {
+                rc = -1;
+                n = i;
+                break;
+            }
+        }
+    }
+    if ((!install || rc) && image_users == 1) {
+        while (n) {
+            int sig = faults[--n];
+            if (sigaction(sig, &prior_image[sig], NULL))
+                rc = -1;
+        }
+    }
+    if (!install || rc)
+        --image_users;
+    pthread_mutex_unlock(&action_lock);
+    return rc;
+}
+
+static void x87_image(rl_ctx *c, uint8_t *v, bool load)
+{
+    if (load) {
+        memcpy(v, &c->fcw, 2);
+        memcpy(v + 2, &c->fsw, 2);
+        memcpy(v + 6, &c->fop, 2);
+        memcpy(v + 8, &c->fip, 8);
+        memcpy(v + 16, &c->fdp, 8);
+    } else {
+        memcpy(&c->fcw, v, 2);
+        memcpy(&c->fsw, v + 2, 2);
+        memcpy(&c->fop, v + 6, 2);
+        memcpy(&c->fip, v + 8, 8);
+        memcpy(&c->fdp, v + 16, 8);
+        c->ftw = 0;
+    }
+    for (unsigned i = 0; i < 8; i++) {
+        unsigned p = ((c->fsw >> 11) + i) & 7;
+        if (load) {
+            v[4] |= (uint8_t)((((c->ftw >> (2 * p)) & 3) != 3) << p);
+            memcpy(v + 32 + 16 * i, &c->st[p], 10);
+        } else {
+            c->st[p] = 0;
+            memcpy(&c->st[p], v + 32 + 16 * i, 10);
+            uint64_t significand = (uint64_t)c->st[p];
+            unsigned exponent = (unsigned)(c->st[p] >> 64) & 0x7fff;
+            unsigned tag = !(v[4] & (1u << p)) ? 3 : !exponent && !significand ? 1 :
+                           !exponent || exponent == 0x7fff || !(significand >> 63) ? 2 : 0;
+            c->ftw |= (uint16_t)(tag << (2 * p));
+        }
+    }
+}
+
 /** @brief Borrow signal facilities only for the native interval, never for a service call. */
 static int enter(native_frame *f, unsigned mask)
 {
     _Alignas(64) uint8_t host[832] = {0}, vector[832] = {0};
     rl_ctx *c = f->ctx;
-    mask &= 6;
+    if (f->stop)
+        x87_image(c, vector, true);
+    else
+        mask &= 6;
     __asm__ volatile("fxsave64 %0" : "+m"(host));
     uint32_t allowed;
     memcpy(&allowed, host + 28, 4);
@@ -232,16 +344,40 @@ static int enter(native_frame *f, unsigned mask)
         return -1;
     const unsigned long restorer = 0x04000000;
     native_action action = {redirect, SA_SIGINFO | SA_ONSTACK | restorer, native_restorer, ~0UL};
-    if (sigaction(SIGILL, NULL, &previous) || sigaction(SIGSYS, NULL, &previous_sys))
+    if (!f->stop && (sigaction(SIGILL, NULL, &previous) || sigaction(SIGSYS, NULL, &previous_sys)))
         return -1;
     stack_t old, stack = {.ss_sp = alternate, .ss_size = sizeof(alternate)};
-    if (sigaltstack(&stack, &old))
-        return -1;
+    image_stack *slot = NULL;
+    if (f->stop) {
+        for (size_t i = 0; i < sizeof image_stacks / sizeof image_stacks[0]; i++) {
+            if (!atomic_exchange(&image_stacks[i].stack.used, true)) {
+                slot = &image_stacks[i].stack;
+                break;
+            }
+        }
+        if (!slot)
+            return -2;
+        __asm__ volatile("rdfsbase %0; rdgsbase %1" : "=r"(slot->host_fs), "=r"(slot->host_gs));
+        slot->guest_fs = c->fs_base;
+        slot->guest_gs = c->gs_base;
+        slot->guest = 0;
+        f->guest = &slot->guest;
+        stack.ss_sp = slot->space;
+        stack.ss_size = sizeof slot->space;
+    }
     int result = -1;
+    if (sigaltstack(&stack, &old))
+        goto slot_out;
+    if (slot) {
+        if (image_actions(true))
+            goto stack_out;
+        goto installed;
+    }
     if (syscall(SYS_rt_sigaction, SIGILL, &action, NULL, 8UL))
         goto stack_out;
     if (syscall(SYS_rt_sigaction, SIGSYS, &action, NULL, 8UL))
         goto ill_out;
+installed:
     if (!prctl(PR_SET_SYSCALL_USER_DISPATCH, 1UL, (uintptr_t)native_restored, 1UL, &selector)) {
         active = f;
         __asm__ volatile("leaq 1f(%%rip), %%rcx; movq %%rcx, %0; "
@@ -251,6 +387,11 @@ static int enter(native_frame *f, unsigned mask)
                          : "rcx", "memory");
         active = NULL;
         if (!prctl(PR_SET_SYSCALL_USER_DISPATCH, 0UL, 0UL, 0UL, 0UL) && !f->missed) {
+            if (slot) {
+                x87_image(c, vector, false);
+                c->fs_base = slot->guest_fs;
+                c->gs_base = slot->guest_gs;
+            }
             memcpy(&c->mxcsr, vector + 24, 4);
             memcpy(c->xmm, vector + 160, 256);
             if (mask & 4)
@@ -258,13 +399,62 @@ static int enter(native_frame *f, unsigned mask)
             result = 0;
         }
     }
+    if (slot) {
+        if (image_actions(false))
+            result = -1;
+        goto stack_out;
+    }
     if (sigaction(SIGSYS, &previous_sys, NULL))
         result = -1;
 ill_out:
     if (sigaction(SIGILL, &previous, NULL))
         result = -1;
 stack_out:
-    return sigaltstack(&old, NULL) ? -1 : result;
+    if (sigaltstack(&old, NULL))
+        result = -1;
+slot_out:
+    if (slot)
+        atomic_store(&slot->used, false);
+    return result;
+}
+
+const char *rl_x64_image_profile(unsigned *different)
+{
+    unsigned a, b, ec, d;
+    *different = 0;
+    if (state_mask() != 7 || !(getauxval(AT_HWCAP2) & HWCAP2_FSGSBASE))
+        return "OSXSAVE/AVX/FSGSBASE";
+    if (!__get_cpuid(1, &a, &b, &ec, &d) || (ec & 0x30401000u) != 0x30401000u)
+        return "AVX/F16C/FMA/MOVBE";
+    if (!__get_cpuid_count(7, 0, &a, &b, &ec, &d) || (b & 0x20000128u) != 0x20000128u)
+        return "AVX2/BMI1/BMI2/SHA";
+    if (!__get_cpuid(0x80000001u, &a, &b, &ec, &d) || !(ec & 64))
+        return "SSE4a";
+    if (!__get_cpuid(0x80000008u, &a, &b, &ec, &d) || !(b & 1))
+        return "CLZERO";
+    for (unsigned i = 0; i < 8192; i++) {
+        uint32_t bits = 0x3f800000u + (i << 11), rp, sp;
+        __asm__ volatile("movd %2, %%xmm0; rcpss %%xmm0, %%xmm1; rsqrtss %%xmm0, %%xmm0; "
+                         "movd %%xmm1, %0; movd %%xmm0, %1"
+                         : "=r"(rp), "=r"(sp) : "r"(bits) : "xmm0", "xmm1");
+        if (rp != rl_x86_zen2_rcp_f32(bits))
+            *different |= 1;
+        if (sp != rl_x86_zen2_rsqrt_f32(bits))
+            *different |= 2;
+    }
+    return NULL;
+}
+
+int rl_x64_native_image(rl_ctx *c, rl_x64_image_stop *stop)
+{
+    unsigned mask = state_mask();
+    if (mask != 7 || !(getauxval(AT_HWCAP2) & HWCAP2_FSGSBASE) || !c || !stop || active)
+        return -1;
+    native_frame frame = {.ctx = c, .stop = stop};
+    sigfillset(&frame.guest_mask);
+    for (size_t i = 0; i < sizeof faults / sizeof faults[0]; i++)
+        sigdelset(&frame.guest_mask, faults[i]);
+    return enter(&frame, mask);
 }
 
 static int execute(native_frame *f, unsigned mask, uint8_t *mem, const rl_x64_native_site *sites, size_t count,

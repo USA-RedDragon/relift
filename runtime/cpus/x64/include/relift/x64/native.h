@@ -17,6 +17,22 @@ RL_RUNTIME_API int rl_x64_native_leaf(rl_ctx *c, uint8_t *mem, uint64_t target,
 /** @brief Map whole immutable pages of the main executable RX at a vacant guest address, or return -1. */
 RL_RUNTIME_API int rl_x64_native_view(uint64_t addr, const uint8_t *image, size_t size);
 
+/** @brief Reason a trusted native image returned to its host stack. */
+typedef enum { RL_X64_IMAGE_FAULT, RL_X64_IMAGE_FETCH, RL_X64_IMAGE_SYSCALL } rl_x64_image_event;
+typedef struct {
+    rl_x64_image_event event;
+    int signal_number;
+    uint64_t address;
+} rl_x64_image_stop;
+
+/** @brief Check required host features and compare reciprocal curves with Zen 2. */
+RL_RUNTIME_API const char *rl_x64_image_profile(unsigned *different);
+
+/** @brief Run a trusted linked image to one synchronous boundary. Requires SUD and kernel FSGSBASE.
+ * Return zero on a boundary, -2 on alternate stack exhaustion and -1 on other bridge failures.
+ */
+RL_RUNTIME_API int rl_x64_native_image(rl_ctx *c, rl_x64_image_stop *stop);
+
 /** @brief A planned UD2 at host address pc; next skips the whole original instruction. */
 typedef struct {
     uint64_t pc;
