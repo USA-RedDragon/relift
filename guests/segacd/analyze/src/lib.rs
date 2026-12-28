@@ -32,7 +32,8 @@ mod sub_table;
 use relift_discover::{engine, eval};
 
 pub use analysis::{
-    Config, analyze, analyze_boot, analyze_boot_media, analyze_mode1, analyze_with_sp, vector_name,
+    Config, analyze, analyze_boot, analyze_boot_media, analyze_mode1, analyze_mode1_cartridge,
+    analyze_with_sp, vector_name,
 };
 pub use arch::{BIOS_LEN, IP_BASE, JUMP_TABLE, PRG_RAM_LEN, SP_BASE};
 pub use boot::Z80Moment;

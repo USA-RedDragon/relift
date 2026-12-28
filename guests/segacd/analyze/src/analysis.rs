@@ -338,7 +338,13 @@ pub fn analyze_boot(
 /// Discover a cartridge boot and its proved Sub startup table versions.
 #[must_use]
 pub fn analyze_mode1(bios: &[u8], config: Config, sp: &[u8]) -> Report {
-    analyze_boot_inner(bios, config, (&[], 0), (sp, 0), &|_| None, true)
+    analyze_mode1_cartridge(bios, config, sp, &[])
+}
+
+/// Discover Sub startup with command evidence from the cartridge that actually runs.
+#[must_use]
+pub fn analyze_mode1_cartridge(bios: &[u8], config: Config, sp: &[u8], cart: &[u8]) -> Report {
+    analyze_boot_inner(bios, config, (&[], 0), (sp, 0), &|_| None, Some(cart))
 }
 
 /// Discover boot and later programs whose Sub loader proves a Mode 1 sector DMA.
@@ -359,7 +365,7 @@ pub fn analyze_boot_media(
         (ip, ip_entry),
         (sp, sp_entry),
         data_sector,
-        false,
+        None,
     )
 }
 
@@ -369,7 +375,7 @@ fn analyze_boot_inner(
     (ip, ip_entry): (&[u8], u32),
     (sp, sp_entry): (&[u8], u32),
     data_sector: &dyn Fn(u32) -> Option<[u8; 2048]>,
-    mode1: bool,
+    cartridge: Option<&[u8]>,
 ) -> Report {
     let main = M68k::main(Rc::from(bios));
     let roots = vector_roots(&main, false);
@@ -545,10 +551,12 @@ fn analyze_boot_inner(
         if sp_entry >= 0x20 && sp_entry & 1 == 0 && (sp_entry as usize) < sp.len() - 1 {
             sroots.push((SP_BASE + sp_entry, "disc:sp-entry".into()));
         }
-        if mode1 && up.moment == Moment::SubRelease {
+        if let Some(cart) = cartridge
+            && up.moment == Moment::SubRelease
+        {
             let startup = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
             rep.sub_stubs =
-                crate::sub_table::recover(&startup, &bytes, &mask, &mut rep.sub_stub_counts);
+                crate::sub_table::recover(&startup, &bytes, &mask, cart, &mut rep.sub_stub_counts);
             rep.sub_stubs.retain(|&pc, _| {
                 let at = pc as usize;
                 let new = !mask[at..at + 6].contains(&true);
@@ -580,7 +588,7 @@ fn analyze_boot_inner(
         .filter(|(_, name)| name.starts_with("disc:sp-"))
         .map(|(pc, _)| *pc)
         .collect();
-    if !mode1
+    if cartridge.is_none()
         && let Some((load, entry)) = crate::cdc_load::discover(sp, &rep.sub.instructions, &sp_roots)
     {
         let range = load.destination_range();

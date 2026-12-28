@@ -138,3 +138,108 @@ fn mode1_cartridge_preserves_the_recovered_prg_image_outside_the_module() {
         "cartridge PRG-RAM differs from the analyzed image"
     );
 }
+
+fn command_cartridge(tail: &[u16]) -> Vec<u8> {
+    let mut cart = vec![0; 0x1000];
+    write_words(&mut cart, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    cart[0x100..0x110].copy_from_slice(b"SEGA GENESIS    ");
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001, 0x41f9, 0, 0x1000];
+    for bank in 0..4 {
+        main.extend([
+            0x33fc,
+            bank << 6,
+            0xa1,
+            0x2002,
+            0x43f9,
+            0x42,
+            0,
+            0x303c,
+            0xffff,
+            0x32d8,
+            0x51c8,
+            0xfffc,
+        ]);
+    }
+    main.extend([0x33fc, 0, 0xa1, 0x2002]);
+    main.extend_from_slice(tail);
+    write_words(&mut cart, 0x200, &main);
+    cart
+}
+
+fn command_upload() -> Vec<u8> {
+    let mut rom = overlapping_boot_rom();
+    write_words(
+        &mut rom,
+        0xa00,
+        &[
+            0x7000, 0x3039, 0x00ff, 0x8012, 0x31fc, 0x4ef9, 0x5f28, 0x21c0, 0x5f2a, 0x4ef8, 0x5f28,
+        ],
+    );
+    write_words(&mut rom, 0xb00, &[0x4e75]);
+    rom
+}
+
+#[test]
+fn mode1_uses_only_a_stable_cartridge_command_for_sub_startup() {
+    let cart = command_cartridge(&[
+        0x33fc, 0x0300, 0xa1, 0x2012, 0x13fc, 1, 0xa1, 0x2001, 0x60fe,
+    ]);
+    let (bios, _) = lift_mode1(&command_upload(), cart, &[0; 0x40]).unwrap();
+    assert_eq!(
+        bios.report.sub_stubs,
+        std::collections::BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])]),
+        "{:?}",
+        bios.report.sub_stub_counts
+    );
+}
+
+#[test]
+fn mode1_refuses_partial_and_cross_port_command_reads() {
+    let cart = command_cartridge(&[
+        0x33fc, 0x0300, 0xa1, 0x2012, 0x33fc, 0x0300, 0xa1, 0x2014, 0x13fc, 1, 0xa1, 0x2001, 0x60fe,
+    ]);
+    for opcode in [0x1039, 0x2039] {
+        let mut upload = command_upload();
+        write_words(&mut upload, 0xa02, &[opcode]);
+        let (bios, _) = lift_mode1(&upload, cart.clone(), &[0; 0x40]).unwrap();
+        assert!(bios.report.sub_stubs.is_empty());
+        assert_eq!(
+            bios.report
+                .sub_stub_counts
+                .get("hardware or external input"),
+            Some(&1)
+        );
+    }
+}
+
+#[test]
+fn mode1_refuses_unproved_main_commands() {
+    let publish = [0x33fc, 0x0300, 0xa1, 0x2012];
+    let release = [0x13fc, 1, 0xa1, 0x2001];
+    let idle = [0x60fe];
+    for tail in [
+        [&release[..], &publish, &idle].concat(),
+        [&[0x13fc, 3, 0xa1, 0x2012][..], &release, &idle].concat(),
+        [&[0x33fc, 0x0300, 0xa1, 0x2022][..], &release, &idle].concat(),
+        [&publish[..], &[0x13fc, 2, 0xa1, 0x2001], &release, &idle].concat(),
+        [
+            &publish[..],
+            &release,
+            &[0x4a79, 0xa1, 0x2020, 0x67f8],
+            &publish,
+            &idle,
+        ]
+        .concat(),
+        [&publish[..], &release, &[0x4ed0]].concat(),
+    ] {
+        let (bios, _) =
+            lift_mode1(&command_upload(), command_cartridge(&tail), &[0; 0x40]).unwrap();
+        assert!(bios.report.sub_stubs.is_empty());
+        assert_eq!(
+            bios.report
+                .sub_stub_counts
+                .get("hardware or external input"),
+            Some(&1)
+        );
+    }
+}

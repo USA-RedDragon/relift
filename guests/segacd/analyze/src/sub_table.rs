@@ -10,7 +10,50 @@ use crate::arch::{Arch, M68k, PRG_RAM_LEN, SP_BASE};
 
 pub(crate) const BASE: u32 = 0x5ee0;
 
+fn cartridge_commands(cart: &[u8]) -> Option<[Option<u16>; 8]> {
+    if cart.len() != 0x1000 {
+        return None;
+    }
+    let pc = u32::from_be_bytes(cart[4..8].try_into().ok()?) as usize;
+    if pc & 1 != 0 {
+        return None;
+    }
+    let words: Vec<_> = cart
+        .get(pc..)?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_be_bytes)
+        .collect();
+    let mut code = words.strip_prefix(&[0x13fc, 2, 0xa1, 0x2001, 0x41f9, 0, 0x1000])?;
+    for bank in 0..4 {
+        code = code.strip_prefix(&[0x33fc, bank << 6, 0xa1, 0x2002])?;
+        code = code.strip_prefix(&[0x43f9, 0x42, 0, 0x303c, 0xffff, 0x32d8, 0x51c8, 0xfffc])?;
+    }
+    code = code.strip_prefix(&[0x33fc, 0, 0xa1, 0x2002])?;
+    let mut commands = [None; 8];
+    while let [0x33fc, value, 0xa1, port @ 0x2010..=0x201f, rest @ ..] = code {
+        if port & 1 != 0 {
+            return None;
+        }
+        commands[usize::from((port - 0x2010) / 2)] = Some(*value);
+        code = rest;
+    }
+    code = code.strip_prefix(&[0x13fc, 1, 0xa1, 0x2001])?;
+    let start = code.len();
+    while let [0x33f9, 0xa1, src @ 0x2020..=0x202f, 0xff, dst, rest @ ..] = code {
+        if (src | dst) & 1 != 0 {
+            return None;
+        }
+        code = rest;
+    }
+    let back = u8::try_from(2 * (start - code.len() + 1)).ok()?;
+    (back <= 128 && *code.first()? == 0x6000 | u16::from(back.wrapping_neg())).then_some(commands)
+}
+
 struct SubBoot<'a> {
+    commands: [Option<u16>; 8],
     image: &'a [u8],
     mask: &'a [bool],
     devices: StartupDevices,
@@ -139,6 +182,17 @@ impl Map for SubBoot<'_> {
     fn device_read(&mut self, _: u32) -> Option<u8> {
         None
     }
+    fn device_read_at(&mut self, pc: u32, addr: u32, startup: bool) -> Option<u8> {
+        if !startup || !(0xff8010..=0xff801f).contains(&addr) {
+            return None;
+        }
+        let opcode = u16::from_be_bytes([self.byte(pc)?, self.byte(pc + 1)?]);
+        if opcode & 0xf1ff != 0x3039 || self.long(pc + 2)? != addr & !1 {
+            return None;
+        }
+        let command = self.commands[((addr - 0xff8010) / 2) as usize]?;
+        Some(command.to_be_bytes()[(addr & 1) as usize])
+    }
     fn device_write(&mut self, _: u32, _: u8) -> Option<()> {
         None
     }
@@ -197,6 +251,7 @@ pub(crate) fn recover(
     arch: &M68k,
     image: &[u8],
     mask: &[bool],
+    cart: &[u8],
     counts: &mut BTreeMap<&'static str, usize>,
 ) -> BTreeMap<u32, [u8; 6]> {
     let Some(prefix) = startup_prefix(
@@ -204,6 +259,7 @@ pub(crate) fn recover(
         SubBoot {
             image,
             mask,
+            commands: cartridge_commands(cart).unwrap_or_default(),
             devices: StartupDevices::default(),
         },
         regs::DECLS.len(),
@@ -288,7 +344,7 @@ mod tests {
         let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
         let mut counts = BTreeMap::new();
         assert_eq!(
-            recover(&arch, &bytes, &mask, &mut counts),
+            recover(&arch, &bytes, &mask, &[], &mut counts),
             BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])])
         );
         assert_eq!(
@@ -324,7 +380,7 @@ mod tests {
         }
         let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
         let mut counts = BTreeMap::new();
-        let table = recover(&arch, &bytes, &mask, &mut counts);
+        let table = recover(&arch, &bytes, &mask, &[], &mut counts);
         (table, counts)
     }
 

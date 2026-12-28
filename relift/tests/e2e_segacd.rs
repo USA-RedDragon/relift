@@ -113,6 +113,7 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
 enum SubTableFixture {
     Idle(&'static [u16]),
     Complete,
+    Command,
     UnknownCount,
     UnknownSource,
     Overwrite,
@@ -125,7 +126,9 @@ fn sub_built_call_table_firmware(case: SubTableFixture) -> Vec<u8> {
     let mut init = vec![
         0x41f8, 0x6000, 0x2248, 0xd3e8, 0x0018, 0x2449, 0x47f8, 0x5f28,
     ];
-    if case == SubTableFixture::UnknownCount {
+    if case == SubTableFixture::Command {
+        init.extend([0x7000, 0x3039, 0x00ff, 0x8012, 0x0c40, 3, 0x6702, 0x60fe]);
+    } else if case == SubTableFixture::UnknownCount {
         init.extend([0x7000, 0x3039, 0x00ff, 0x8010, 0x5640]);
     } else {
         init.push(0x7003);
@@ -176,19 +179,49 @@ fn sub_built_call_table_firmware(case: SubTableFixture) -> Vec<u8> {
 
 #[test]
 fn sega_cd_reaches_probe_through_sub_written_indirect_call_table() {
+    check_sub_callback(SubTableFixture::Complete, "e2e-segacd-sub-table");
+}
+
+#[test]
+fn sega_cd_builds_sub_table_from_pre_release_cartridge_command() {
+    check_sub_callback(SubTableFixture::Command, "e2e-segacd-sub-command");
+}
+
+fn check_sub_callback(case: SubTableFixture, name: &str) {
     if relift_build::find_tool("python3").is_none() {
         relift_build::skip_test("python3 is required");
         return;
     }
-    let root = tiny::scratch("e2e-segacd-sub-table");
+    let root = tiny::scratch(name);
     let firmware = root.join("authored-table.bin");
-    relift_cache::write_if_changed(
-        &firmware,
-        &sub_built_call_table_firmware(SubTableFixture::Complete),
-    )
-    .unwrap();
+    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(case)).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
-    let result = relift_proc::command("python3")
+    let mut command = relift_proc::command("python3");
+    if case == SubTableFixture::Command {
+        command.args([
+            "-c",
+            r#"
+import importlib.util
+import sys
+spec = importlib.util.spec_from_file_location("probe", sys.argv[1])
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+original = probe.cartridge
+
+def cartridge():
+    rom = original()
+    release = probe.words(0x13fc, 1, 0xa1, 0x2001)
+    assert rom.count(release) == 1
+    write = probe.words(0x33fc, 3, 0xa1, 0x2012)
+    return rom.replace(release, write + release)[:len(rom)]
+
+probe.cartridge = cartridge
+sys.argv = sys.argv[1:]
+raise SystemExit(probe.main())
+"#,
+        ]);
+    }
+    let result = command
         .arg(script)
         .args(["--relift", env!("CARGO_BIN_EXE_relift")])
         .arg(firmware)
