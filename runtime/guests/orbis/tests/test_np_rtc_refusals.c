@@ -102,12 +102,12 @@ TEST(orbis_np_local_state_writes_only_one_i32_and_refuses_unknown_inputs)
     CHECK_EQ(rl_orbis_ld64(data), (sentinel & UINT64_C(0xffffffff00000000)) | 1);
 }
 
-TEST(orbis_np_rtc_refusals_check_callback_does_not_claim_to_dispatch)
+TEST(orbis_np_check_callback_accepts_an_empty_queue)
 {
     const rl_orbis_hle *h = service_find("sceNpCheckCallback");
     CHECK(h != NULL);
     CHECK(h->library && !strcmp(h->library, "libSceNpManager"));
-    check_stop(h, (rl_orbis_call){ 0 });
+    CHECK_EQ(h->fn(&(rl_orbis_call){ 0 }), 0);
 }
 
 static uint64_t wall_tick(struct timespec time)

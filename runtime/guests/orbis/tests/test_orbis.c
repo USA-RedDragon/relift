@@ -159,6 +159,12 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceNpRegisterStateCallbackA",
+    "sceNpUnregisterStateCallbackA",
+    "sceNpRegisterNpReachabilityStateCallback",
+    "sceNpUnregisterNpReachabilityStateCallback",
+    "sceNpRegisterPremiumEventCallback",
+    "sceNpUnregisterPremiumEventCallback",
     "sceRandomGetRandomNumber",
     "sceAmprAmmGiveDirectMemory",
     "sceAmprAprCommandBufferConstructor",
@@ -10688,6 +10694,44 @@ TEST(orbis_offline_network_pools_have_independent_local_lifetimes)
     CHECK_EQ(H1("sceNetPoolDestroy", next), UINT32_C(0x80410109));
     CHECK_EQ(H1("sceNetCtlGetState", name), 0);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), name), 0);
+}
+
+TEST(orbis_np_check_delivers_initial_signed_out_state_once_and_only_while_registered)
+{
+    g_c = boot(NULL);
+    CHECK(g_c);
+    CHECK_EQ(rl_orbis_protect(CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    g_c->r[RL_X64_RSP] = DATA + 0x3f00;
+    CHECK_EQ(H2("sceNpRegisterStateCallbackA", 0, 0), UINT32_C(0x80550003));
+    CHECK_EQ(H2("sceNpRegisterStateCallbackA", AV_ALLOC, 77), 1);
+    CHECK_EQ(H2("sceNpRegisterStateCallbackA", AV_ALLOC, 88), UINT32_C(0x80550008));
+    CHECK_EQ(H2("sceNpRegisterStateCallbackA", AV_FREE, 99), 2);
+    CHECK_EQ(H1("sceNpUnregisterStateCallbackA", 2), 0);
+    CHECK_EQ(H1("sceNpUnregisterStateCallbackA", 2), UINT32_C(0x80550009));
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG), 0);
+    CHECK_EQ(H0("sceNpCheckCallback"), 0);
+    CHECK_EQ(H0("sceNpCheckCallback"), 0);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG), 1);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 8), 1);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 16), 1);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 24), 77);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 32), 0);
+    CHECK_EQ(H1("sceNpUnregisterStateCallbackA", 1), 0);
+    for (unsigned i = 1; i <= 8; ++i)
+        CHECK_EQ(H2("sceNpRegisterStateCallbackA", CODE + i * 16, 0), i);
+    CHECK_EQ(H2("sceNpRegisterStateCallbackA", AV_FREE, 0), UINT32_C(0x8055001d));
+    for (unsigned i = 1; i <= 8; ++i)
+        CHECK_EQ(H1("sceNpUnregisterStateCallbackA", i), 0);
+    CHECK_EQ(H2("sceNpRegisterNpReachabilityStateCallback", AV_ALLOC, 99), 0);
+    CHECK_EQ(H2("sceNpRegisterNpReachabilityStateCallback", AV_FREE, 0), UINT32_C(0x80550008));
+    CHECK_EQ(H2("sceNpRegisterPremiumEventCallback", AV_FREE, 0), 0);
+    CHECK_EQ(H0("sceNpCheckCallback"), 0);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG), 2);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 16), 0);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 24), 99);
+    CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 32), 0);
+    CHECK_EQ(H0("sceNpUnregisterNpReachabilityStateCallback"), 0);
+    CHECK_EQ(H0("sceNpUnregisterPremiumEventCallback"), 0);
 }
 
 TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)

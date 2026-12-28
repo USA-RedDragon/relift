@@ -29,9 +29,115 @@ uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k)
     return UINT32_C(0x80550003);
 }
 
+enum { NP_STATE_SLOTS = 8, NP_REACH = NP_STATE_SLOTS, NP_PREMIUM, NP_SLOTS };
+
+static pthread_mutex_t callback_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct np_slot {
+    uint64_t fn, userdata, ticket;
+} callbacks[NP_SLOTS];
+static uint64_t next_ticket;
+static bool dispatching;
+
+void rl_orbis_np_callbacks_reset(void)
+{
+    pthread_mutex_lock(&callback_lock);
+    memset(callbacks, 0, sizeof callbacks);
+    next_ticket = 0;
+    dispatching = false;
+    pthread_mutex_unlock(&callback_lock);
+}
+
+static uint64_t register_callback(rl_orbis_call *k, unsigned first, unsigned end, const char *api)
+{
+    if (!k->a[0])
+        return UINT32_C(0x80550003);
+    if (!rl_orbis_guest_accessible(k->a[0], 1, RL_VM_X))
+        rl_orbis_stop("orbis-np", "%s: callback is not executable", api);
+    pthread_mutex_lock(&callback_lock);
+    unsigned slot = end;
+    for (unsigned i = first; i < end; ++i) {
+        if (callbacks[i].fn && (first || callbacks[i].fn == k->a[0])) {
+            pthread_mutex_unlock(&callback_lock);
+            return UINT32_C(0x80550008);
+        }
+        if (!callbacks[i].fn && slot == end)
+            slot = i;
+    }
+    if (slot < end)
+        callbacks[slot] = (struct np_slot){k->a[0], k->a[1], first == NP_PREMIUM ? 0 : ++next_ticket};
+    pthread_mutex_unlock(&callback_lock);
+    if (slot == end)
+        return UINT32_C(0x8055001d);
+    return first ? 0 : slot + 1;
+}
+
+static uint64_t unregister_callback(unsigned slot)
+{
+    pthread_mutex_lock(&callback_lock);
+    bool present = callbacks[slot].fn != 0;
+    callbacks[slot] = (struct np_slot){0};
+    pthread_mutex_unlock(&callback_lock);
+    return present ? 0 : UINT32_C(0x80550009);
+}
+
+uint64_t h_sceNpRegisterStateCallbackA(rl_orbis_call *k)
+{
+    return register_callback(k, 0, NP_STATE_SLOTS, "sceNpRegisterStateCallbackA");
+}
+
+uint64_t h_sceNpUnregisterStateCallbackA(rl_orbis_call *k)
+{
+    uint32_t id = (uint32_t)k->a[0];
+    if (!id || id > NP_STATE_SLOTS)
+        rl_orbis_stop("orbis-np", "sceNpUnregisterStateCallbackA: id outside 1..8");
+    return unregister_callback(id - 1);
+}
+
+uint64_t h_sceNpRegisterNpReachabilityStateCallback(rl_orbis_call *k)
+{
+    return register_callback(k, NP_REACH, NP_REACH + 1, "sceNpRegisterNpReachabilityStateCallback");
+}
+
+uint64_t h_sceNpUnregisterNpReachabilityStateCallback(rl_orbis_call *k)
+{
+    (void)k;
+    return unregister_callback(NP_REACH);
+}
+
+uint64_t h_sceNpRegisterPremiumEventCallback(rl_orbis_call *k)
+{
+    return register_callback(k, NP_PREMIUM, NP_PREMIUM + 1, "sceNpRegisterPremiumEventCallback");
+}
+
+uint64_t h_sceNpUnregisterPremiumEventCallback(rl_orbis_call *k)
+{
+    (void)k;
+    return unregister_callback(NP_PREMIUM);
+}
+
 uint64_t h_sceNpCheckCallback(rl_orbis_call *k)
 {
-    rl_orbis_stop_import_args(k->a, "orbis-np", "sceNpCheckCallback", "NP callback dispatch is not modeled");
+    pthread_mutex_lock(&callback_lock);
+    if (dispatching) {
+        pthread_mutex_unlock(&callback_lock);
+        return 0;
+    }
+    dispatching = true;
+    uint64_t through = next_ticket;
+    for (unsigned i = 0; i <= NP_REACH; ++i) {
+        struct np_slot cb = callbacks[i];
+        if (!cb.ticket || cb.ticket > through)
+            continue;
+        callbacks[i].ticket = 0;
+        pthread_mutex_unlock(&callback_lock);
+        (void)rl_orbis_call_guest(k->c, cb.fn, RL_ORBIS_LOCAL_USER_ID, i == NP_REACH ? 0 : 1, cb.userdata);
+        pthread_mutex_lock(&callback_lock);
+        if (rl_common(k->c)->pend.kind != RL_PEND_NONE)
+            break;
+    }
+    dispatching = false;
+    pthread_mutex_unlock(&callback_lock);
+    return 0;
 }
 
 uint64_t h_sceNpGetAccountIdA(rl_orbis_call *k)

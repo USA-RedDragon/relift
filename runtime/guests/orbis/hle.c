@@ -1967,6 +1967,7 @@ static int run_program(void *arg)
     rl_orbis_flex_names_reset();
     rl_orbis_direct_reset();
     rl_orbis_fs_reset();
+    rl_orbis_np_callbacks_reset();
     rl_orbis_user_service_reset();
     rl_orbis_ajm_reset();
     rl_orbis_audio_out_reset();
