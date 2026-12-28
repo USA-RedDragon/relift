@@ -173,12 +173,16 @@ pub enum Encoding {
     Lhu,
     /// `LW`.
     Lw,
+    /// `LL`.
+    Ll,
     /// `SB`.
     Sb,
     /// `SH`.
     Sh,
     /// `SW`.
     Sw,
+    /// `SC`.
+    Sc,
     /// `LWL`.
     Lwl,
     /// `LWR`.
@@ -199,8 +203,8 @@ pub(crate) const NAMES: &[&str] = &[
     "MFLO", "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ",
     "BEQL", "BNE", "BNEL", "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL",
     "BGEZALL", "BGTZ", "BGTZL", "BLEZ", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ",
-    "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "SB",
-    "SH", "SW", "LWL", "LWR", "SWL", "SWR", "SYNC",
+    "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "LL",
+    "SB", "SH", "SW", "SC", "LWL", "LWR", "SWL", "SWR", "SYNC",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
@@ -289,9 +293,11 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Lh, 0xfc000000, 0x84000000, "base"),
     (Encoding::Lhu, 0xfc000000, 0x94000000, "base"),
     (Encoding::Lw, 0xfc000000, 0x8c000000, "base"),
+    (Encoding::Ll, 0xfc000000, 0xc0000000, "base"),
     (Encoding::Sb, 0xfc000000, 0xa0000000, "base"),
     (Encoding::Sh, 0xfc000000, 0xa4000000, "base"),
     (Encoding::Sw, 0xfc000000, 0xac000000, "base"),
+    (Encoding::Sc, 0xfc000000, 0xe0000000, "base"),
     (Encoding::Lwl, 0xfc000000, 0x88000000, "base"),
     (Encoding::Lwr, 0xfc000000, 0x98000000, "base"),
     (Encoding::Swl, 0xfc000000, 0xa8000000, "base"),

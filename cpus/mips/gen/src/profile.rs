@@ -143,8 +143,8 @@ pub static MIPS32R2: Profile = Profile {
             &["TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU"],
             "base",
         ),
-        ("Load", &["LB", "LBU", "LH", "LHU", "LW"], "base"),
-        ("Store", &["SB", "SH", "SW"], "base"),
+        ("Load", &["LB", "LBU", "LH", "LHU", "LW", "LL"], "base"),
+        ("Store", &["SB", "SH", "SW", "SC"], "base"),
         ("LWL", &["LWL"], "base"),
         ("LWR", &["LWR"], "base"),
         ("SWL", &["SWL"], "base"),
@@ -280,6 +280,7 @@ impl Profile {
                 "Some(Load(H, true,  false, base, rt, offset))",
                 "Some(Load(H, false, false, base, rt, offset))",
                 "Some(Load(W, true,  false, base, rt, offset))",
+                "Some(Load(W, true,  true, base, rt, offset))",
             ]
             .iter()
             .any(|prefix| body.starts_with(prefix)),
@@ -287,6 +288,7 @@ impl Profile {
                 "Some(Store(B, false, base, rt, offset))",
                 "Some(Store(H, false, base, rt, offset))",
                 "Some(Store(W, false, base, rt, offset))",
+                "Some(Store(W, true, base, rt, offset))",
             ]
             .iter()
             .any(|prefix| body.starts_with(prefix)),

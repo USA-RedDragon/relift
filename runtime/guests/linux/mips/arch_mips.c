@@ -168,7 +168,7 @@ void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
     for (unsigned i = 0; i < 4; ++i)
         c->r[4 + i] = (uint32_t)a[i];
 }
-void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
+void lx_arch_sys_begin(rl_ctx *c) { c->excl.armed = false; }
 
 static int64_t signal_stop(rl_ctx *c, const char *reason)
 {

@@ -3,6 +3,34 @@
 
 #include <relift/abi_core.h>
 #include <relift/memory_le.h>
+#include <stdbool.h>
+
+typedef struct rl_mips_excl {
+    uint32_t addr, value;
+    bool armed;
+} rl_mips_excl;
+
+enum { RL_ORD_PLAIN = 0 };
+
+static inline uint64_t rl_ldx(rl_mips_excl *m, const uint8_t *mem, uint32_t addr, unsigned size, int order)
+{
+    (void)size;
+    (void)order;
+    m->value = __atomic_load_n((const uint32_t *)(mem + addr), __ATOMIC_RELAXED);
+    m->addr = addr;
+    m->armed = true;
+    return m->value;
+}
+
+static inline uint32_t rl_stx(rl_mips_excl *m, uint8_t *mem, uint32_t addr, unsigned size, uint64_t value, int order)
+{
+    (void)size;
+    (void)order;
+    bool held = m->armed && m->addr == addr;
+    m->armed = false;
+    return !held || !__atomic_compare_exchange_n((uint32_t *)(mem + addr), &m->value, (uint32_t)value, false,
+                                                 __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
 
 struct rl_ctx {
     uint32_t r[32];
@@ -15,6 +43,7 @@ struct rl_ctx {
     uint64_t disp_count;
     uint32_t userlocal;
     uint32_t signal_frame;
+    rl_mips_excl excl;
 };
 
 _Static_assert(offsetof(rl_ctx, disp_count) - offsetof(rl_ctx, pend) == offsetof(rl_ctx_common, disp_count), "MIPS common layout");

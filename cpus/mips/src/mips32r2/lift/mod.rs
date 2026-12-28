@@ -92,7 +92,7 @@ impl Profile for St {
     }
 
     fn slot_ok(enc: Encoding) -> Result<(), LiftError> {
-        if enc.has_delay_slot() || enc == Encoding::Syscall {
+        if enc.has_delay_slot() || matches!(enc, Encoding::Syscall | Encoding::Ll | Encoding::Sc) {
             Err(LiftError::InDelaySlot(enc))
         } else {
             Ok(())

@@ -289,7 +289,7 @@ impl Frontend for Mips {
     }
 
     fn monitor(&self) -> &'static str {
-        "0"
+        "&c->excl"
     }
 
     fn fp(

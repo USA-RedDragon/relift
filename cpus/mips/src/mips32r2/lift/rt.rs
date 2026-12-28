@@ -100,16 +100,33 @@ impl St {
         b: &mut Builder,
         addr: Value,
         n: u32,
-        _: bool,
+        linked: bool,
         g: Option<Value>,
     ) -> Value {
         let addr = b.trunc(addr, Width::W32);
         let width = Width::new(8 * n);
-        if let Some(g) = self.core.guard(b, g) {
+        if linked {
+            debug_assert!(self.core.guard(b, g).is_none());
+            b.load_exclusive(addr, width, self.endian, Order::Plain)
+        } else if let Some(g) = self.core.guard(b, g) {
             b.intrinsic(LOAD_PART[n as usize - 1], &[g, addr], Some(width))
         } else {
             b.load(addr, width, self.endian, Order::Plain)
         }
+    }
+
+    pub(super) fn store_cond(
+        &self,
+        b: &mut Builder,
+        addr: Value,
+        n: u32,
+        value: Value,
+        g: Option<Value>,
+    ) -> Value {
+        debug_assert!(self.core.guard(b, g).is_none());
+        let addr = b.trunc(addr, Width::W32);
+        let value = b.trunc(value, Width::new(8 * n));
+        b.store_exclusive(addr, value, self.endian, Order::Plain)
     }
 
     pub(super) fn store(

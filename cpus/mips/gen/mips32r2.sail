@@ -1,5 +1,9 @@
 $relift profile mips32r2
 
+$relift patch execute CP0LLBit  = 0b1; ==> ();
+$relift patch execute CP0LLAddr = pAddr; ==> ();
+$relift patch execute CP0LLBit[0] & (CP0LLAddr == pAddr) ==> true
+
 val MIPS_Branch : bits(64) -> unit
 function execute_branch(pc) = MIPS_Branch(pc)
 
