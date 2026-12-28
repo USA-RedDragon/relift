@@ -1645,6 +1645,14 @@ Use a source-authored guest program and change one input at a time. Record conso
 - Read first: `docs/coverage/segacd/notes.tsv` and `relift/tests/e2e_segacd.rs`.
 - Verify: Extend the synthetic disc with a statically discoverable load and call after boot; retain a stop for an unknown target. Test CDC error bits and CD-DA separately using independent documented or measured answers.
 
+#### Cartridge BIOS calls: limits of authored media
+
+- `MSCPLAY`, `MSCPLAY1`, `MSCPLAYR`, `MSCPLAYT`, `MSCPAUSEON`, `MSCPAUSEOFF`, `MSCSTOP`, `FDRSET` and `FDRCHG`: track position and volume registers do not measure audible CD-DA output. An independent audio capture is missing.
+- `DRVINIT`, `DRVOPEN`, `MSCSEEK`, `MSCSEEKT`, `MSCSEEK1` and `ROMSEEK`: emulated frame windows cannot establish physical tray travel or seek latency without a measured drive trace.
+- `ROMREAD`, `ROMREADN`, `ROMREADE`, `CDCSTART`, `CDCSTAT`, `CDCREAD`, `CDCTRN` and `CDCACK`: known sector bytes and transfer guards do not establish real error correction. That needs independently observed damaged-sector input and correction results.
+- `CBTCHKDISC` and `CBTCHKSTAT`: a cartridge with an authored data track cannot demonstrate original disc security checks or the Mode 2 boot handoff. Those require an intact original disc, matching firmware and an observed handoff.
+- `CDBTOCWRITE`: the public description names an end marker but does not give its numeric value. Reading an actual TOC with `CDBTOCREAD` does not establish the write format.
+
 #### Sega CD non-BIOS hardware and input gaps
 
 These are the open device rows, not BIOS calls. A model that can return a status code does not, by itself, establish when the drive sends it. No subcode row is open in this inventory.
