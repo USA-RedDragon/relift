@@ -613,6 +613,35 @@ TEST(the_nand_check_takes_a_plain_mbr_and_fat_and_refuses_random_bytes)
     ram_close(&good->b);
 }
 
+TEST(sd_truncated_host_image_does_not_publish_a_zero_block)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_truncated_sd_XXXXXX"));
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/sd.img", dir.path);
+    uint8_t data[1024];
+    memset(data, 0x6C, sizeof data);
+    CHECK(rl_file_save_complete(rl_file_save_write(path, data, sizeof data)));
+    char err[256] = "";
+    rl_nds_blockdev *dev = rl_nds_blockdev_open(path, RL_NDS_STORAGE_SD, err, sizeof err);
+    CHECK(dev != NULL);
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, dev), 0);
+    sd_init(t);
+    CHECK_EQ(cmd(t, 17, 512) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(r7(t, SD(0x30), 2), 0x6C6Cu);
+    FILE *short_image = fopen(path, "wb");
+    CHECK(short_image != NULL);
+    CHECK_EQ(fwrite(data, 1, 512, short_image), 512);
+    CHECK_EQ(fclose(short_image), 0);
+    const uint32_t data_timeout = 1u << 19;
+    const uint32_t events = RESPEND | DATAEND | RXRDY | CMDTIMEOUT | data_timeout;
+    CHECK_EQ(cmd(t, 17, 512) & events, RESPEND | data_timeout);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x102000u);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL), 0);
+}
+
 TEST(an_image_file_is_read_and_written_in_place)
 {
     T_SCOPED_DIR(dir);

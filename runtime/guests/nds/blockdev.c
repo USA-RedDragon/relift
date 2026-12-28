@@ -41,7 +41,7 @@ static int image_read(rl_nds_blockdev *d, uint64_t lba, uint32_t count, uint8_t 
     while (got < want) {
         ssize_t r = pread(f->fd, out + got, want - got, (off_t)(lba * 512u + got));
         if (r <= 0)
-            return r == 0 ? 0 : -1;
+            return -1;
         got += (size_t)r;
     }
     return 0;
