@@ -12,7 +12,7 @@ modes	n/a	saturn-keyboard.converting-scancodes-into-ascii	the peripheral deliver
 registers	n/a	vdp:r14	unused on retail consoles: they only address the 128 KiB VRAM mode, which is not fitted
 modes	partial	io-ports.external-interrupt	a running 68000 verifies falling TH as input and the controller, VDP and CPU gates; the request latch, duplicate delivery and acknowledge ordering need the phase 9 console trace (probes/serial-irq.md)
 modes	partial	io-ports.serial-mode io-ports.serial-mode.sending-bytes-in-serial-mode io-ports.serial-mode.receiving-bytes-in-serial-mode	all three virtual UARTs are timed; status-read arming, error and receive clear details still need hardware evidence (probes/serial-irq.md)
-modes	partial	printer printer.using-the-printer	shift and strobe and the raster sink are covered; physical busy timing and printer compatibility are not verified
+modes	partial	printer	virtual detection, busy, shift/strobe and raster output are covered; printer-dependent command acceptance and electrical timing are not verified
 modes	partial	peripheral-id peripheral-id.known-peripheral-ids	pad, mouse, Sega multitap and printer IDs are exercised; other devices in the table are not all modeled
 modes	partial	hardware-issues.peripherals-etc.backwards-compatibility-with-6-button-controllers	holding MODE at power-on makes a directly connected wired six-button pad use the ordinary three-button protocol in native and WASI; the infrared pad and its MODE+X+C startup combination are not modeled
 modes	partial	kabuto-hardware-notes.the-mighty-debug-register kabuto-hardware-notes.the-mighty-debug-register.debug-register-bits	layer masking, sprite phase controls and PSG selection work; undocumented test signals are not modeled

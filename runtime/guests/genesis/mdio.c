@@ -444,6 +444,11 @@ static uint8_t printer_lines(md_io_port *p, uint8_t host)
         p->printer_pins = 7;
         return 0x78;
     }
+    if (p->printer_busy && p->printer_busy(p->printer_user)) {
+        p->printer_bits = 0;
+        p->printer_pins = host;
+        return 0x7f;
+    }
     uint8_t rising = (uint8_t)(host & ~p->printer_pins);
     if ((rising & 2u) && (host & p->printer_pins & 4u)) {
         p->printer_shift = (uint8_t)((unsigned)p->printer_shift << 1 | (host & 1u));
@@ -456,7 +461,7 @@ static uint8_t printer_lines(md_io_port *p, uint8_t host)
         p->printer_bits = 0;
     }
     p->printer_pins = host;
-    return 0x77;
+    return p->printer_busy && p->printer_busy(p->printer_user) ? 0x7f : 0x77;
 }
 
 static uint8_t saturn_pad_lines(uint16_t buttons, uint8_t host)

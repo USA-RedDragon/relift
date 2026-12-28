@@ -108,6 +108,7 @@ typedef struct md_io_port {
     uint8_t paddle_position, paddle_sample;
     uint64_t paddle_sample_cycle;
     void (*printer_byte)(void *, uint8_t);
+    bool (*printer_busy)(const void *);
     void *printer_user;
 } md_io_port;
 

@@ -57,6 +57,12 @@ bool md_accessories_declare(void)
     return rl_settings_declare(options, sizeof options / sizeof options[0]) >= 0;
 }
 
+static bool printer_busy(const void *opaque)
+{
+    const rl_mdprinter *printer = opaque;
+    return printer->failed_page || printer->allocation_failed;
+}
+
 static void printer_byte(void *printer, uint8_t data)
 {
     rl_mdprinter_feed(printer, data);
@@ -80,6 +86,7 @@ void md_accessories_attach(md_accessories *a, md_io *io)
         if (device == MD_IO_PRINTER) {
             printer = true;
             p->printer_byte = printer_byte;
+            p->printer_busy = printer_busy;
             p->printer_user = &a->printer;
         }
         if (device == MD_IO_SEGA_TAP || device == MD_IO_EA_TAP) {
@@ -250,6 +257,7 @@ void md_accessories_free(md_accessories *a, md_io *io)
         if (io->port[i].printer_user == &a->printer) {
             io->port[i].printer_user = NULL;
             io->port[i].printer_byte = NULL;
+            io->port[i].printer_busy = NULL;
         }
     rl_mdprinter_reset(&a->printer);
 }

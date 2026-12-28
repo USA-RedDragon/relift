@@ -542,6 +542,52 @@ TEST(md_machine_guest_form_feed_ejects_ten_distinct_rasters)
     md_machine_free(&machine);
 }
 
+static RL_LIFTED(printer_busy_after_storage_failure)
+{
+    const uint32_t port = 0xa10005;
+    md_main_write(c, mem, port, 1, 0xff);
+    md_main_write(c, mem, port + 6, 1, 7);
+    md_main_write(c, mem, ACCESSORY_LOG, 1, md_main_read(c, mem, port, 1) & 8u);
+    static const uint8_t page[] = {0x1b, 'L', 1, 0, 0x80, 0x0c};
+    for (unsigned i = 0; i < sizeof page; ++i)
+        printer_send(c, mem, page[i]);
+    md_main_write(c, mem, ACCESSORY_LOG + 1, 1, md_main_read(c, mem, port, 1) & 8u);
+    for (unsigned i = 0; i < sizeof page; ++i)
+        printer_send(c, mem, page[i]);
+    md_main_write(c, mem, ACCESSORY_LOG + 2, 1, md_main_read(c, mem, port, 1) & 8u);
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_printer_busy_blocks_strobes_when_output_is_unavailable)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, printer_busy_after_storage_failure}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "printer flow",
+    };
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "relift-printer-backpressure-XXXXXX"));
+    char blocked[1024];
+    CHECK(rl_file_save_path_in(blocked, sizeof blocked, dir.path, "unavailable"));
+    CHECK(rl_file_save_complete(rl_file_save_write(blocked, "x", 1)));
+    md_accessories accessories;
+    start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=printer", &accessories);
+    accessories.printer.output_dir = blocked;
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG + 1), 8);
+    CHECK_EQ(accessory_result(ACCESSORY_LOG + 2), 8);
+    CHECK_EQ(accessories.printer.pages, 1);
+    CHECK(!md_accessories_flush(&accessories, blocked));
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
 static uint8_t probe_nibble(rl_ctx *c, uint8_t *mem, uint32_t port, uint8_t select)
 {
     md_main_write(c, mem, port, 1, select);
