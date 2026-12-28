@@ -30,6 +30,7 @@ overlays() {
     r3000a) echo "cpus/mips/gen/r3000a.sail,cpus/mips/gen/gte.sail" ;;
     r5900) echo "cpus/mips/gen/r5900.sail,cpus/mips/gen/r5900-mmi.sail,cpus/mips/gen/r5900-fpu.sail,cpus/mips/gen/vu.sail,cpus/mips/gen/r5900-cop0.sail" ;;
     allegrex) echo "cpus/mips/gen/allegrex.sail,cpus/mips/gen/allegrex-fpu.sail,cpus/mips/gen/vfpu.sail,cpus/mips/gen/vfpu-b.sail" ;;
+    mips32r2|mips64r2) echo "cpus/mips/gen/$1.sail,cpus/mips/gen/mipsr2-fpu.sail" ;;
     *) echo "cpus/mips/gen/$1.sail" ;;
     esac
 }

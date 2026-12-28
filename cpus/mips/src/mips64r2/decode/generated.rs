@@ -7,6 +7,24 @@
 /// A MIPS64r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `MFC1`.
+    Mfc1,
+    /// `MTC1`.
+    Mtc1,
+    /// `ADD.S`.
+    AddS,
+    /// `SUB.S`.
+    SubS,
+    /// `MUL.S`.
+    MulS,
+    /// `DIV.S`.
+    DivS,
+    /// `ABS.S`.
+    AbsS,
+    /// `MOV.S`.
+    MovS,
+    /// `NEG.S`.
+    NegS,
     /// `RDHWR`.
     Rdhwr,
     /// `ROTR`.
@@ -165,18 +183,28 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "RDHWR", "ROTR", "ROTRV", "DROTR", "DROTR32", "DROTRV", "DADDIU", "DADDU", "DADDI", "DADD",
-    "ADD", "ADDI", "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI",
-    "NOR", "XOR", "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL",
-    "DSRL32", "DSRLV", "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU",
-    "MOVN", "MOVZ", "J", "JAL", "JR", "JALR", "BEQ", "BNE", "BLTZ", "BGEZ", "BGTZ", "BLEZ",
-    "SYSCALL", "LB", "LBU", "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR",
-    "SWL", "SWR", "LDL", "LDR", "SDL", "SDR",
+    "MFC1", "MTC1", "ADD.S", "SUB.S", "MUL.S", "DIV.S", "ABS.S", "MOV.S", "NEG.S", "RDHWR", "ROTR",
+    "ROTRV", "DROTR", "DROTR32", "DROTRV", "DADDIU", "DADDU", "DADDI", "DADD", "ADD", "ADDI",
+    "ADDU", "ADDIU", "DSUBU", "DSUB", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR",
+    "XORI", "LUI", "DSLL", "DSLL32", "DSLLV", "DSRA", "DSRA32", "DSRAV", "DSRL", "DSRL32", "DSRLV",
+    "SLL", "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ",
+    "J", "JAL", "JR", "JALR", "BEQ", "BNE", "BLTZ", "BGEZ", "BGTZ", "BLEZ", "SYSCALL", "LB", "LBU",
+    "LH", "LHU", "LW", "LWU", "LD", "SB", "SH", "SW", "SD", "LWL", "LWR", "SWL", "SWR", "LDL",
+    "LDR", "SDL", "SDR",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Mfc1, 0xffe007ff, 0x44000000, "base"),
+    (Encoding::Mtc1, 0xffe007ff, 0x44800000, "base"),
+    (Encoding::AddS, 0xffe0003f, 0x46000000, "base"),
+    (Encoding::SubS, 0xffe0003f, 0x46000001, "base"),
+    (Encoding::MulS, 0xffe0003f, 0x46000002, "base"),
+    (Encoding::DivS, 0xffe0003f, 0x46000003, "base"),
+    (Encoding::AbsS, 0xffff003f, 0x46000005, "base"),
+    (Encoding::MovS, 0xffff003f, 0x46000006, "base"),
+    (Encoding::NegS, 0xffff003f, 0x46000007, "base"),
     (Encoding::Rdhwr, 0xffe0ffff, 0x7c00e83b, "base"),
     (Encoding::Rotr, 0xffe0003f, 0x00200002, "base"),
     (Encoding::Rotrv, 0xfc0007ff, 0x00000046, "base"),

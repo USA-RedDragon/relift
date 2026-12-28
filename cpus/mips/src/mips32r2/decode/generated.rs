@@ -7,6 +7,24 @@
 /// A MIPS32r2 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `MFC1`.
+    Mfc1,
+    /// `MTC1`.
+    Mtc1,
+    /// `ADD.S`.
+    AddS,
+    /// `SUB.S`.
+    SubS,
+    /// `MUL.S`.
+    MulS,
+    /// `DIV.S`.
+    DivS,
+    /// `ABS.S`.
+    AbsS,
+    /// `MOV.S`.
+    MovS,
+    /// `NEG.S`.
+    NegS,
     /// `CLZ`.
     Clz,
     /// `CLO`.
@@ -197,19 +215,29 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
-    "CLZ", "CLO", "RDHWR", "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADD", "ADDI",
-    "ADDU", "ADDIU", "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL",
-    "SLLV", "SRA", "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ", "MFHI",
-    "MFLO", "MTHI", "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ",
-    "BEQL", "BNE", "BNEL", "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL",
-    "BGEZALL", "BGTZ", "BGTZL", "BLEZ", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ",
-    "TNE", "TEQI", "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "LL",
-    "SB", "SH", "SW", "SC", "LWL", "LWR", "SWL", "SWR", "SYNC",
+    "MFC1", "MTC1", "ADD.S", "SUB.S", "MUL.S", "DIV.S", "ABS.S", "MOV.S", "NEG.S", "CLZ", "CLO",
+    "RDHWR", "EXT", "INS", "WSBH", "SEB", "SEH", "ROTR", "ROTRV", "ADD", "ADDI", "ADDU", "ADDIU",
+    "SUB", "SUBU", "AND", "ANDI", "OR", "ORI", "NOR", "XOR", "XORI", "LUI", "SLL", "SLLV", "SRA",
+    "SRAV", "SRL", "SRLV", "SLT", "SLTI", "SLTU", "SLTIU", "MOVN", "MOVZ", "MFHI", "MFLO", "MTHI",
+    "MTLO", "MUL", "MULT", "MULTU", "DIV", "DIVU", "J", "JAL", "JR", "JALR", "BEQ", "BEQL", "BNE",
+    "BNEL", "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL", "BGEZALL", "BGTZ",
+    "BGTZL", "BLEZ", "BLEZL", "SYSCALL", "TGE", "TGEU", "TLT", "TLTU", "TEQ", "TNE", "TEQI",
+    "TNEI", "TGEI", "TGEIU", "TLTI", "TLTIU", "LB", "LBU", "LH", "LHU", "LW", "LL", "SB", "SH",
+    "SW", "SC", "LWL", "LWR", "SWL", "SWR", "SYNC",
 ];
 
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Mfc1, 0xffe007ff, 0x44000000, "base"),
+    (Encoding::Mtc1, 0xffe007ff, 0x44800000, "base"),
+    (Encoding::AddS, 0xffe0003f, 0x46000000, "base"),
+    (Encoding::SubS, 0xffe0003f, 0x46000001, "base"),
+    (Encoding::MulS, 0xffe0003f, 0x46000002, "base"),
+    (Encoding::DivS, 0xffe0003f, 0x46000003, "base"),
+    (Encoding::AbsS, 0xffff003f, 0x46000005, "base"),
+    (Encoding::MovS, 0xffff003f, 0x46000006, "base"),
+    (Encoding::NegS, 0xffff003f, 0x46000007, "base"),
     (Encoding::Clz, 0xfc0007ff, 0x70000020, "base"),
     (Encoding::Clo, 0xfc0007ff, 0x70000021, "base"),
     (Encoding::Rdhwr, 0xffe0ffff, 0x7c00e83b, "base"),

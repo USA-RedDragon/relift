@@ -3,6 +3,21 @@
 
 #include <relift/abi_core.h>
 #include <relift/memory_le.h>
+#include <string.h>
+
+static inline float rl_mips_float(uint32_t bits)
+{
+    float f;
+    memcpy(&f, &bits, sizeof f);
+    return f;
+}
+
+static inline uint32_t rl_mips_bits(float f)
+{
+    uint32_t bits;
+    memcpy(&bits, &f, sizeof bits);
+    return bits;
+}
 #include <stdbool.h>
 
 typedef struct rl_mips_excl {
@@ -41,6 +56,7 @@ struct rl_ctx {
     RL_PTR(rl_fn *, disp_table);
     uint64_t disp_lo;
     uint64_t disp_count;
+    uint32_t f[32];
     uint32_t userlocal;
     uint32_t signal_frame;
     rl_mips_excl excl;

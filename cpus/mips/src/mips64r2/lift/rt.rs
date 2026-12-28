@@ -25,6 +25,31 @@ impl St {
         self.core.get(b, reg)
     }
 
+    pub(super) fn fpr(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.core.get(b, regs::fpr(n))
+    }
+
+    pub(super) fn set_fpr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        self.core.set(b, regs::fpr(n), v, g);
+    }
+
+    pub(super) fn fp(
+        &mut self,
+        b: &mut Builder,
+        op: u32,
+        fmt: u32,
+        x: Value,
+        y: Value,
+        _: Option<Value>,
+    ) -> Value {
+        debug_assert_eq!(fmt, 0x10);
+        let (op, width) =
+            crate::vr4300::lift::rt::fp_op(op, false, Width::W32).expect("Sail single operation");
+        let args = [b.trunc(x, width), b.trunc(y, width)];
+        let result = b.fp(op, &args[..op.arity()], width);
+        b.zext(result, Width::W64)
+    }
+
     pub(super) fn gpr(&mut self, b: &mut Builder, n: u8) -> Value {
         if n == 0 {
             b.konst(Width::W64, 0)

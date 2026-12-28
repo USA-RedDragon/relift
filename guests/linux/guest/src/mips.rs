@@ -10,7 +10,9 @@ const EF_MIPS32R2_O32: u32 = 0x7000_1000;
 const EF_MIPS64R2_N32: u32 = 0x8000_0020;
 const EF_MIPS64R2_N64: u32 = 0x8000_0000;
 const EF_MIPS_LINK_FLAGS: u32 = 7;
+const MIPS_ABI_FP_DOUBLE: u8 = 1;
 const MIPS_ABI_FP_SOFT: u8 = 3;
+const MIPS_ABI_FP_XX: u8 = 5;
 const TRAP_PC: &str = "mips.linux.trap_pc";
 const WIDE_INTRINSICS: &[IntrinsicSig] = &wide_intrinsics();
 const fn intrinsic(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
@@ -49,14 +51,17 @@ pub(crate) fn validate_executable(object: &Object) -> Result<(), &'static str> {
         _ => return Err("not a supported MIPS ELF machine"),
     };
     if object.flags & !EF_MIPS_LINK_FLAGS != expected
-        || object.mips_fp_abi != Some(MIPS_ABI_FP_SOFT)
+        || !matches!(
+            object.mips_fp_abi,
+            Some(MIPS_ABI_FP_SOFT | MIPS_ABI_FP_DOUBLE | MIPS_ABI_FP_XX)
+        )
         || object.kind != Kind::Fixed
         || object.interpreter.is_some()
         || object.dynamic.is_some()
         || object.tls.is_some()
     {
         return Err(
-            "MIPS currently requires a fixed-address MIPS32r2 o32 or MIPS64r2 n32/n64 soft-float executable without TLS",
+            "MIPS currently requires a fixed-address MIPS32r2 o32 or MIPS64r2 n32/n64 executable with supported FP ABI and without TLS",
         );
     }
     Ok(())
@@ -248,6 +253,12 @@ impl Frontend for Mips {
             regs::LO if self.o32() => "c->lo".into(),
             regs::USER_LOCAL if self.o32() => "c->userlocal".into(),
             mips64r2::regs::USER_LOCAL if !self.o32() => "c->userlocal".into(),
+            _ if self.o32() && reg.index() >= regs::FPR_BASE => {
+                format!("c->f[{}]", reg.index() - regs::FPR_BASE)
+            }
+            _ if !self.o32() && reg.index() >= mips64r2::regs::FPR_BASE => {
+                format!("c->f[{}]", reg.index() - mips64r2::regs::FPR_BASE)
+            }
             _ => format!("c->r[{}]", reg.index()),
         })
     }
@@ -295,13 +306,25 @@ impl Frontend for Mips {
 
     fn fp(
         &self,
-        _: FpOp,
+        op: FpOp,
         _: Width,
-        _: Width,
-        _: &[String],
+        to: Width,
+        args: &[String],
         _: &dyn Fn(Reg) -> String,
     ) -> Option<String> {
-        None
+        let (32, [x, y]) = (to.bits(), args) else {
+            return None;
+        };
+        let sign = match op {
+            FpOp::Add => "+",
+            FpOp::Sub => "-",
+            FpOp::Mul => "*",
+            FpOp::Div => "/",
+            _ => return None,
+        };
+        Some(format!(
+            "rl_mips_bits(rl_mips_float({x}) {sign} rl_mips_float({y}))"
+        ))
     }
 
     fn fp_state(&self) -> Vec<Reg> {

@@ -11,6 +11,156 @@ use crate::mips32r2::lift::{
 };
 use relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};
 
+/// `Mfc1`.
+///
+/// Cut: rFPR, wGPR.
+fn mfc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let v3 = st.fpr(b, (s2) as u8);
+    let v4 = b.extract(v3, 0, Width::new(32));
+    let v5 = b.sext(v4, Width::new(64));
+    st.set_gpr(b, (s1) as u8, v5, None);
+    Ok(())
+}
+
+/// `Mtc1`.
+///
+/// Cut: rGPR, wFPR.
+fn mtc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let v3 = st.gpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(32));
+    let v5 = b.konst(Width::new(32), 0x0);
+    let v6 = b.concat(v5, v4);
+    st.set_fpr(b, (s2) as u8, v6, None);
+    Ok(())
+}
+
+/// `AddS`.
+///
+/// Cut: MIPS_Fp, rFPR, wFPR.
+fn adds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.fpr(b, (s2) as u8);
+    let v5 = st.fpr(b, (s1) as u8);
+    let v6 = st.fp(b, 0x0, 0x10, v4, v5, None);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    let v8 = b.konst(Width::new(32), 0x0);
+    let v9 = b.concat(v8, v7);
+    st.set_fpr(b, (s3) as u8, v9, None);
+    Ok(())
+}
+
+/// `SubS`.
+///
+/// Cut: MIPS_Fp, rFPR, wFPR.
+fn subs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.fpr(b, (s2) as u8);
+    let v5 = st.fpr(b, (s1) as u8);
+    let v6 = st.fp(b, 0x1, 0x10, v4, v5, None);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    let v8 = b.konst(Width::new(32), 0x0);
+    let v9 = b.concat(v8, v7);
+    st.set_fpr(b, (s3) as u8, v9, None);
+    Ok(())
+}
+
+/// `MulS`.
+///
+/// Cut: MIPS_Fp, rFPR, wFPR.
+fn muls(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.fpr(b, (s2) as u8);
+    let v5 = st.fpr(b, (s1) as u8);
+    let v6 = st.fp(b, 0x2, 0x10, v4, v5, None);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    let v8 = b.konst(Width::new(32), 0x0);
+    let v9 = b.concat(v8, v7);
+    st.set_fpr(b, (s3) as u8, v9, None);
+    Ok(())
+}
+
+/// `DivS`.
+///
+/// Cut: MIPS_Fp, rFPR, wFPR.
+fn divs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 16) & 0x1f;
+    let s2: u128 = (w >> 11) & 0x1f;
+    let s3: u128 = (w >> 6) & 0x1f;
+    let v4 = st.fpr(b, (s2) as u8);
+    let v5 = st.fpr(b, (s1) as u8);
+    let v6 = st.fp(b, 0x3, 0x10, v4, v5, None);
+    let v7 = b.extract(v6, 0, Width::new(32));
+    let v8 = b.konst(Width::new(32), 0x0);
+    let v9 = b.concat(v8, v7);
+    st.set_fpr(b, (s3) as u8, v9, None);
+    Ok(())
+}
+
+/// `AbsS`.
+///
+/// Cut: MIPS_Fp, rFPR, wFPR.
+fn abss(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 11) & 0x1f;
+    let s2: u128 = (w >> 6) & 0x1f;
+    let v3 = st.fpr(b, (s1) as u8);
+    let v4 = st.fpr(b, (0x0u128) as u8);
+    let v5 = st.fp(b, 0x5, 0x10, v3, v4, None);
+    let v6 = b.extract(v5, 0, Width::new(32));
+    let v7 = b.konst(Width::new(32), 0x0);
+    let v8 = b.concat(v7, v6);
+    st.set_fpr(b, (s2) as u8, v8, None);
+    Ok(())
+}
+
+/// `MovS`.
+///
+/// Cut: rFPR, wFPR.
+fn movs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 11) & 0x1f;
+    let s2: u128 = (w >> 6) & 0x1f;
+    let v3 = st.fpr(b, (s1) as u8);
+    let v4 = b.extract(v3, 0, Width::new(32));
+    let v5 = b.konst(Width::new(32), 0x0);
+    let v6 = b.concat(v5, v4);
+    st.set_fpr(b, (s2) as u8, v6, None);
+    Ok(())
+}
+
+/// `NegS`.
+///
+/// Cut: MIPS_Fp, rFPR, wFPR.
+fn negs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    let w = u128::from(word);
+    let s1: u128 = (w >> 11) & 0x1f;
+    let s2: u128 = (w >> 6) & 0x1f;
+    let v3 = st.fpr(b, (s1) as u8);
+    let v4 = st.fpr(b, (0x0u128) as u8);
+    let v5 = st.fp(b, 0x7, 0x10, v3, v4, None);
+    let v6 = b.extract(v5, 0, Width::new(32));
+    let v7 = b.konst(Width::new(32), 0x0);
+    let v8 = b.concat(v7, v6);
+    st.set_fpr(b, (s2) as u8, v8, None);
+    Ok(())
+}
+
 /// `Clz`.
 ///
 /// Cut: rGPR, wGPR.
@@ -2113,6 +2263,15 @@ fn sync(_: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Mfc1 => mfc1,
+        Encoding::Mtc1 => mtc1,
+        Encoding::AddS => adds,
+        Encoding::SubS => subs,
+        Encoding::MulS => muls,
+        Encoding::DivS => divs,
+        Encoding::AbsS => abss,
+        Encoding::MovS => movs,
+        Encoding::NegS => negs,
         Encoding::Clz => clz,
         Encoding::Clo => clo,
         Encoding::Rdhwr => rdhwr,

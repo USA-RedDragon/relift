@@ -130,6 +130,15 @@ pub static MIPS32R2: Profile = Profile {
         ),
         ("SYSCALL", &["SYSCALL"], "base"),
         ("SYNC", &["SYNC"], "base"),
+        ("MFC1", &["MFC1"], "base"),
+        ("MTC1", &["MTC1"], "base"),
+        (
+            "MIPS_FP_S",
+            &[
+                "ADD.S", "SUB.S", "MUL.S", "DIV.S", "ABS.S", "MOV.S", "NEG.S",
+            ],
+            "base",
+        ),
         ("MIPS32_RDHWR_USERLOCAL", &["RDHWR"], "base"),
         ("MOVN", &["MOVN"], "base"),
         ("MOVZ", &["MOVZ"], "base"),
@@ -225,6 +234,15 @@ pub static MIPS64R2: Profile = Profile {
         ("LDR", &["LDR"], "base"),
         ("SDL", &["SDL"], "base"),
         ("SDR", &["SDR"], "base"),
+        ("MFC1", &["MFC1"], "base"),
+        ("MTC1", &["MTC1"], "base"),
+        (
+            "MIPS_FP_S",
+            &[
+                "ADD.S", "SUB.S", "MUL.S", "DIV.S", "ABS.S", "MOV.S", "NEG.S",
+            ],
+            "base",
+        ),
         ("MIPS64_RDHWR_USERLOCAL", &["RDHWR"], "base"),
         ("SYSCALL", &["SYSCALL"], "base"),
     ],

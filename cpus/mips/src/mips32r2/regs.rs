@@ -6,14 +6,14 @@ pub const HI: Reg = Reg(32);
 pub const LO: Reg = Reg(33);
 pub const USER_LOCAL: Reg = Reg(34);
 
-static DECLS: LazyLock<[RegDecl; 35]> = LazyLock::new(|| {
+static DECLS: LazyLock<[RegDecl; 67]> = LazyLock::new(|| {
     NAMES.map(|name| RegDecl {
         name,
         width: Width::W32,
     })
 });
 
-static NAMES: [&str; 35] = [
+static NAMES: [&str; 67] = [
     "r0",
     "r1",
     "r2",
@@ -49,6 +49,38 @@ static NAMES: [&str; 35] = [
     "HI",
     "LO",
     "CP0UserLocal",
+    "f0",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
+    "f13",
+    "f14",
+    "f15",
+    "f16",
+    "f17",
+    "f18",
+    "f19",
+    "f20",
+    "f21",
+    "f22",
+    "f23",
+    "f24",
+    "f25",
+    "f26",
+    "f27",
+    "f28",
+    "f29",
+    "f30",
+    "f31",
 ];
 
 static FILE: LazyLock<RegFile> = LazyLock::new(|| RegFile::new("mips32r2", &*DECLS));
@@ -59,4 +91,9 @@ pub fn file() -> &'static RegFile {
 
 pub fn gpr(n: u8) -> Reg {
     Reg(u16::from(n))
+}
+pub const FPR_BASE: usize = 35;
+
+pub fn fpr(n: u8) -> Reg {
+    Reg(FPR_BASE as u16 + u16::from(n))
 }

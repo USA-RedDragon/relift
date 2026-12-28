@@ -465,7 +465,7 @@ impl St {
 /// The IR operation and result width of COP1 operation `op` on operands of
 /// width `w` (integers when `int_src`), or `None` for one the overlay does
 /// not send here.
-fn fp_op(op: u32, int_src: bool, w: Width) -> Option<(FpOp, Width)> {
+pub(crate) fn fp_op(op: u32, int_src: bool, w: Width) -> Option<(FpOp, Width)> {
     let to_int = |r: FpRound, wide: bool| {
         Some((FpOp::ToSInt(r), if wide { Width::W64 } else { Width::W32 }))
     };

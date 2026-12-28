@@ -369,6 +369,7 @@ void lx_arch_redirect(rl_ctx *c, uint64_t resume) { c->pc = resume; }
 int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])
 {
     memcpy(n->r, c->r, sizeof n->r);
+    memcpy(n->f, c->f, sizeof n->f);
     n->r[2] = 0;
     n->r[7] = 0;
     n->pc = c->pc;
