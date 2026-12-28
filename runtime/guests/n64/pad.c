@@ -142,6 +142,8 @@ void rl_n64_pad_remove(rl_n64 *m, unsigned port)
         return;
     rl_n64_pak_disconnect(m, port);
     memset(&m->pif.pad[port], 0, sizeof m->pif.pad[port]);
+    if (port == 3)
+        m->pif.keyboard_leds = 0;
     publish(port, false, 0, 0, 0);
 }
 
@@ -308,6 +310,15 @@ void rl_n64_pad_refresh(rl_n64 *m)
     rl_n64_pak_refresh(m);
 }
 
+enum {
+    KEYBOARD_HOME_USAGE = 74,
+    KEYBOARD_LED_NUM = 0x01,
+    KEYBOARD_LED_CAPS = 0x02,
+    KEYBOARD_LED_POWER = 0x04,
+    KEYBOARD_STATUS_HOME = 0x01,
+    KEYBOARD_STATUS_ROLLOVER = 0x10,
+};
+
 /** @brief USB usages to compressed matrix positions, from https://n64brew.dev/wiki/Keyboard. */
 static const uint8_t key_matrix[256] = {
     [4] = 0xB6, 0x57, 0x37, 0x36, 0x40, 0x46, 0x56, 0x66, 0x63, 0x76, 0x72, 0x62,
@@ -316,13 +327,20 @@ static const uint8_t key_matrix[256] = {
     [40] = 0xB3, 0x87, 0xB5, 0xB0, 0x41, 0x35, 0x52, 0xA3, 0x25, 0xE3,
     [52] = 0x33, 0xA5, 0x71, 0x61, 0x51, 0xD4,
     [58] = 0x90, 0x80, 0x97, 0x86, 0x96, 0x81, 0x91, 0x82, 0x92, 0x83, 0x02, 0x95,
-    [74] = 0xEF, 0x07, 0x00, 0x05, 0x06, 0x24, 0x04, 0x14, 0x03, 0x84,
+    [75] = 0x07, 0x00, 0x05, 0x06, 0x24, 0x04, 0x14, 0x03, 0x84,
+    [85] = 0x42,
     [101] = 0x94,
-    [138] = 0xC1, 0xE1,
+    [136] = 0xE5, 0xF4, 0xC1, 0xE1,
+    [148] = 0xB4,
     [224] = 0xF6, 0xC0, 0xE7, 0xD6, [229] = 0xC5,
 };
 
-static unsigned keyboard_comm(const rl_n64 *m, const uint8_t *in, unsigned send, unsigned recv, uint8_t *out)
+static bool keyboard_key_down(const rl_n64 *m, unsigned key)
+{
+    return (m->pif.keyboard_keys[key / 64] & (UINT64_C(1) << (key % 64))) != 0;
+}
+
+static unsigned keyboard_comm(rl_n64 *m, const uint8_t *in, unsigned send, unsigned recv, uint8_t *out)
 {
     if (send == 1 && (in[0] == 0 || in[0] == 0xFF)) {
         out[0] = 0;
@@ -332,14 +350,16 @@ static unsigned keyboard_comm(const rl_n64 *m, const uint8_t *in, unsigned send,
     }
     if (send != 2 || in[0] != 0x13)
         return 0;
+    m->pif.keyboard_leds = in[1] & (KEYBOARD_LED_NUM | KEYBOARD_LED_CAPS | KEYBOARD_LED_POWER);
+    out[6] = keyboard_key_down(m, KEYBOARD_HOME_USAGE) ? KEYBOARD_STATUS_HOME : 0;
     uint8_t pressed[3];
     unsigned count = 0;
     for (unsigned key = 0; key < sizeof key_matrix; ++key) {
         uint8_t code = key_matrix[key];
-        if (!code || !(m->pif.keyboard_keys[key / 64] & (UINT64_C(1) << (key % 64))))
+        if (!code || !keyboard_key_down(m, key))
             continue;
         if (count == sizeof pressed) {
-            out[6] = 0x10;
+            out[6] |= KEYBOARD_STATUS_ROLLOVER;
             return 1u | (recv > 7 ? 2u : 0u);
         }
         unsigned i = count++;

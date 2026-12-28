@@ -29,7 +29,7 @@ modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartri
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
 modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC2, MBC3 with clock and MBC5 work through SI, with per-cartridge and per-port battery saves; reset status follows the ares byte model, but the cadence and short-block clearing have not been measured
 modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
-modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys to the Randnet matrix; Japanese-only keys and LED outputs are not fully modeled
+modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys and the Asterisk, Zenkaku/Hankaku, Kana Lock and Bar keys to the Randnet matrix; other ports and physical LED output are not modeled
 modes	partial	pif.pad.train	Native port 1 reports train buttons and settled lever positions; transient lever states and physical packet timing are not modeled
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
@@ -61,7 +61,7 @@ registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot,
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
 registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and mapper-free Transfer Pak transfers work; mapper and timing behavior are not covered
 registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Clock commands support status and three blocks; write completion and calibration effects are not hardware-verified
-registers	partial	joybus:0x13	Randnet poll reports held matrix keys and four-key rollover; LED control and physical packet ordering are not verified
+registers	partial	joybus:0x13	Randnet poll latches three LED bits and reports held matrix keys, Home status and four-key rollover; physical packet ordering and timing are not verified
 registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
 registers	n/a	joybus:0x0F	Unknown to the spec; no device uses it
 registers	n/a	joybus:0x14.gba joybus:0x15	GameCube and GBA link command; no N64 device answers it

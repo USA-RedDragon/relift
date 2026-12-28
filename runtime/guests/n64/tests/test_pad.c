@@ -173,12 +173,14 @@ TEST(n64_startup_binding_override_reaches_auxiliary_joybus_port)
     rl_settings_reset();
 }
 
-static void keyboard_joybus(rl_n64 *m, uint8_t command, uint8_t send, uint8_t recv, uint8_t b[64])
+static void keyboard_joybus(rl_n64 *m, uint8_t command, uint8_t arg, uint8_t send, uint8_t recv, uint8_t b[64])
 {
     memset(b, 0, 64);
     b[3] = send;
     b[4] = recv;
     b[5] = command;
+    if (send == 2)
+        b[6] = arg;
     b[5u + send + recv] = 0xFE;
     b[63] = 1;
     rl_n64_rdram_put(m, 0, b, 64);
@@ -197,22 +199,22 @@ TEST(n64_randnet_keyboard_reports_matrix_positions_and_rollover)
     rl_input_snapshot snapshot = {0};
     rl_input_set_source(pads_source, &snapshot);
     rl_n64_pad_use_ports(m, true);
-    keyboard_joybus(m, 0, 1, 3, b);
+    keyboard_joybus(m, 0, 0, 1, 3, b);
     const uint8_t id[] = {0, 2, 0};
     CHECK(!memcmp(b + 6, id, sizeof id));
     snapshot.keys[0] = (UINT64_C(1) << 4) | (UINT64_C(1) << 5);
-    keyboard_joybus(m, 0x13, 2, 7, b);
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
     const uint8_t held[] = {7, 8, 13, 7, 0, 0, 0};
     CHECK(!memcmp(b + 7, held, sizeof held));
     snapshot.keys[0] |= (UINT64_C(1) << 6) | (UINT64_C(1) << 7);
-    keyboard_joybus(m, 0x13, 2, 7, b);
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
     const uint8_t rollover[] = {0, 0, 0, 0, 0, 0, 0x10};
     CHECK(!memcmp(b + 7, rollover, sizeof rollover));
     snapshot.keys[0] = 0;
-    keyboard_joybus(m, 0x13, 2, 7, b);
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
     const uint8_t idle[7] = {0};
     CHECK(!memcmp(b + 7, idle, sizeof idle));
-    keyboard_joybus(m, 2, 1, 3, b);
+    keyboard_joybus(m, 2, 0, 1, 3, b);
     CHECK_EQ(b[4], 0x83);
     rl_input_set_source(NULL, NULL);
     rl_n64_destroy(m);
@@ -254,4 +256,102 @@ TEST(n64_train_controller_encodes_levers_and_buttons_without_stick_data)
     rl_n64_destroy(m);
     rl_ports_reset();
     rl_settings_reset();
+}
+
+static rl_n64 *keyboard_fixture(rl_input_snapshot *snapshot)
+{
+    static const uint8_t rom[0x2000];
+    rl_n64_declare_settings(NULL);
+    if (rl_settings_set("n64.p4.device", "keyboard") != RL_SETTING_OK)
+        return NULL;
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    if (m) {
+        rl_input_set_source(pads_source, snapshot);
+        rl_n64_pad_use_ports(m, true);
+    }
+    return m;
+}
+
+static void keyboard_fixture_destroy(rl_n64 *m)
+{
+    rl_input_set_source(NULL, NULL);
+    rl_n64_destroy(m);
+    rl_ports_reset();
+    rl_settings_reset();
+}
+
+TEST(n64_randnet_keyboard_latches_poll_led_bits)
+{
+    rl_input_snapshot snapshot = {0};
+    uint8_t b[64];
+    rl_n64 *m = keyboard_fixture(&snapshot);
+    CHECK(m);
+    CHECK_EQ(m->pif.keyboard_leds, 0);
+    const uint8_t led_writes[] = {4, 2, 1, 0xFF, 0xF8};
+    for (unsigned i = 0; i < sizeof led_writes; ++i) {
+        keyboard_joybus(m, 0x13, led_writes[i], 2, 7, b);
+        CHECK_EQ(b[4], 7);
+        CHECK_EQ(m->pif.keyboard_leds, led_writes[i] & 7);
+        const uint8_t idle[7] = {0};
+        CHECK(!memcmp(b + 7, idle, sizeof idle));
+    }
+    keyboard_joybus(m, 0x13, 7, 2, 7, b);
+    keyboard_joybus(m, 0x13, 0, 1, 7, b);
+    CHECK_EQ(b[4], 0x87);
+    CHECK_EQ(m->pif.keyboard_leds, 7);
+    keyboard_joybus(m, 0, 0, 1, 3, b);
+    CHECK_EQ(m->pif.keyboard_leds, 7);
+    rl_n64_pad_use_ports(m, false);
+    CHECK_EQ(m->pif.keyboard_leds, 0);
+    keyboard_fixture_destroy(m);
+}
+
+TEST(n64_randnet_keyboard_reports_japanese_matrix_positions)
+{
+    rl_input_snapshot snapshot = {0};
+    uint8_t b[64];
+    rl_n64 *m = keyboard_fixture(&snapshot);
+    CHECK(m);
+    static const struct {
+        unsigned usage;
+        uint8_t x, y;
+    } keys[] = {
+        {85, 6, 3}, {148, 13, 5}, {136, 16, 6}, {137, 17, 5}, {138, 14, 2}, {139, 16, 2},
+    };
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+        unsigned usage = keys[i].usage;
+        snapshot.keys[usage / 64] = UINT64_C(1) << (usage % 64);
+        keyboard_joybus(m, 0x13, 0, 2, 7, b);
+        CHECK_EQ(b[7], keys[i].x);
+        CHECK_EQ(b[8], keys[i].y);
+        const uint8_t unused[5] = {0};
+        CHECK(!memcmp(b + 9, unused, sizeof unused));
+        snapshot.keys[usage / 64] = 0;
+    }
+    keyboard_fixture_destroy(m);
+}
+
+TEST(n64_randnet_keyboard_home_is_a_status_bit_not_a_matrix_key)
+{
+    rl_input_snapshot snapshot = {0};
+    uint8_t b[64];
+    rl_n64 *m = keyboard_fixture(&snapshot);
+    CHECK(m);
+    snapshot.keys[1] = UINT64_C(1) << (74 - 64);
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
+    CHECK_EQ(b[13], 1);
+    const uint8_t home[] = {0, 0, 0, 0, 0, 0, 1};
+    CHECK(!memcmp(b + 7, home, sizeof home));
+    snapshot.keys[0] = 0x70;
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
+    const uint8_t three[] = {5, 8, 7, 8, 13, 7, 1};
+    CHECK(!memcmp(b + 7, three, sizeof three));
+    snapshot.keys[0] = 0xF0;
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
+    const uint8_t rollover[] = {0, 0, 0, 0, 0, 0, 0x11};
+    CHECK(!memcmp(b + 7, rollover, sizeof rollover));
+    snapshot.keys[1] = 0;
+    keyboard_joybus(m, 0x13, 0, 2, 7, b);
+    CHECK_EQ(b[13], 0x10);
+    keyboard_fixture_destroy(m);
 }
