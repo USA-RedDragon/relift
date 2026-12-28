@@ -178,7 +178,7 @@ fn a_cartridge_boots_as_usual_and_the_disk_is_one_more_source() {
 
 #[test]
 fn analyzing_nothing_is_an_error() {
-    assert!(order::check(|| analyze_disk(None, None, opts())).is_err());
+    assert!(analyze_disk(None, None, opts()).is_err());
 }
 
 const SECOND: u32 = 0x8030_0000;

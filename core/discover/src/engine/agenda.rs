@@ -16,22 +16,30 @@ pub trait PathState: Clone {
     const RETIRE: bool = false;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Order {
+    Forward,
+    Requested,
+    Reversed,
+}
+
 thread_local! {
-    static REVERSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ORDER: std::cell::Cell<Order> = const { std::cell::Cell::new(Order::Forward) };
 }
 
 /// Compare two fresh analyses, reversing queue removal before any frontier ordering.
 pub fn check_order<T>(run: impl Fn() -> T, compare: impl FnOnce(&T, &T)) -> T {
-    struct Restore(bool);
+    struct Restore(Order);
     impl Drop for Restore {
         fn drop(&mut self) {
-            REVERSE.set(self.0);
+            ORDER.set(self.0);
         }
     }
-    let reset = Restore(REVERSE.replace(false));
+    let reset = Restore(ORDER.replace(Order::Forward));
     let fifo = run();
-    REVERSE.set(true);
+    ORDER.set(Order::Requested);
     let lifo = run();
+    assert!(ORDER.get() == Order::Reversed, "no reversed agenda");
     drop(reset);
     compare(&fifo, &lifo);
     fifo
@@ -67,7 +75,13 @@ impl<K: Clone + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
             deferred: Vec::new(),
             distinct,
             history,
-            reverse: REVERSE.get(),
+            reverse: match ORDER.get() {
+                Order::Forward => false,
+                Order::Requested | Order::Reversed => {
+                    ORDER.set(Order::Reversed);
+                    true
+                }
+            },
             widen_after,
             limit,
             steps: 0,
@@ -264,6 +278,25 @@ mod tests {
         }
         assert!(!q.pending());
         assert_eq!(q.steps(), 8);
+    }
+
+    #[test]
+    #[should_panic(expected = "no reversed agenda")]
+    fn order_check_rejects_a_missing_agenda() {
+        super::check_order(|| (), |_, _| {});
+    }
+
+    #[test]
+    #[should_panic(expected = "no reversed agenda")]
+    fn order_check_rejects_an_unscoped_worker() {
+        super::check_order(
+            || {
+                std::thread::spawn(|| Agenda::<u8, Bits, ()>::new(2, true, u16::MAX, 20))
+                    .join()
+                    .unwrap()
+            },
+            |_, _| {},
+        );
     }
 
     #[test]
