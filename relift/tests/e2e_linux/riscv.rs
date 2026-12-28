@@ -338,6 +338,26 @@ fn check_signal_queue(xlen: u8) {
     );
 }
 
+#[test]
+fn rv32_uses_shared_memory_maps() {
+    check_memory_maps(32);
+}
+
+#[test]
+fn rv64_uses_shared_memory_maps() {
+    check_memory_maps(64);
+}
+
+fn check_memory_maps(xlen: u8) {
+    check_source(
+        xlen,
+        "memory-maps",
+        ("c", include_str!("memory_maps.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_numa_policy(xlen: u8) {
     check_source(
         xlen,
@@ -441,6 +461,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             | "process-settings"
             | "process-lifecycle"
             | "signal-queue"
+            | "memory-maps"
     ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)

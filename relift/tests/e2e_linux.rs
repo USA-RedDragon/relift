@@ -501,6 +501,13 @@ fn ppc32_uses_shared_signal_queue() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_uses_shared_memory_maps() {
+    let fixture = include_bytes!("e2e_linux/memory_maps.c");
+    check_ppc32_c_fixture("linux-ppc-memory-maps", fixture);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
