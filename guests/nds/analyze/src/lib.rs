@@ -147,6 +147,8 @@ pub struct Processor {
     pub segments: Vec<(u32, Vec<u8>)>,
     /// The IRQ handler slot.
     pub irq_vector: u32,
+    /// Whether a saved context may enter in a different CPU mode.
+    pub dynamic_mode: bool,
 }
 
 /// The units of a program, read from a ROM.
@@ -190,9 +192,14 @@ pub struct Nds<'a> {
     irq_vector: u32,
     external: Vec<(u32, u32)>,
     owns: Option<(u32, u32)>,
+    dynamic_mode: bool,
 }
 
 impl Platform for Nds<'_> {
+    fn dynamic_caller_mode(&self) -> bool {
+        self.dynamic_mode
+    }
+
     fn image_writable(&self) -> bool {
         true
     }
@@ -436,6 +443,7 @@ impl Program {
             irq_vector: p.irq_vector,
             external,
             owns,
+            dynamic_mode: p.dynamic_mode,
         })
     }
 
@@ -787,6 +795,7 @@ fn processor(s: &StaticUnit<'_>) -> Processor {
             cpu: s.cpu,
             segments,
             irq_vector,
+            dynamic_mode: s.cpu == Cpu::Arm7,
         };
     }
     let mut segments = vec![(s.base, s.image.clone())];
@@ -809,6 +818,7 @@ fn processor(s: &StaticUnit<'_>) -> Processor {
         cpu: s.cpu,
         segments,
         irq_vector,
+        dynamic_mode: false,
     }
 }
 
@@ -840,6 +850,7 @@ mod bios_copy_tests {
             irq_vector: 0,
             external: Vec::new(),
             owns: None,
+            dynamic_mode: false,
         };
         let cfg = Config {
             roots: vec![Loc::rom(base, false)],

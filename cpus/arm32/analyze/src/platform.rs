@@ -117,6 +117,12 @@ pub trait Platform {
         Vec::new()
     }
 
+    /// Whether independently resumed code can observe a different processor
+    /// mode from the mode of the discovered callers.
+    fn dynamic_caller_mode(&self) -> bool {
+        false
+    }
+
     /// Whether `addr` is code of another unit, analyzed in a run of its
     /// own: a call there returns and keeps what the procedure call
     /// standard keeps.

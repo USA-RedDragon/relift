@@ -38,6 +38,7 @@ fn overlay_discovery_emits_the_shared_helper_only_in_its_static_unit() {
                 cpu: Arm9,
                 segments: vec![(STATIC, static_bytes.clone())],
                 irq_vector: 0x027e_3ffc,
+                dynamic_mode: false,
             }],
             units: vec![
                 Unit {

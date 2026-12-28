@@ -174,6 +174,87 @@ fn calico_relocated_data_table_names_arm_and_thumb_entries() {
 }
 
 #[test]
+fn calico_keeps_both_modes_in_a_cpsr_reading_arm7_function() {
+    let code = 0x0380_0100;
+    let irq = Loc::rom(code + 0x30, false);
+    let normal = Loc::rom(code + 0x38, false);
+    let mut image = authored();
+    put(&mut image, 0x3C, &[0x100]);
+    put(&mut image, 0x4124, &[0xE51F_F004, code]);
+    put(&mut image, 0x410C, &[0x0238_0080, 0x0238_00D0, 0x0238_00DC]);
+    put(
+        &mut image,
+        0x4180,
+        &[
+            0xE92D_4000,
+            0xEB00_0005,
+            0xE8BD_8000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0xE10F_3000,
+            0xE203_301F,
+            0xE353_0012,
+            0x1A00_0001,
+            0xE3A0_002A,
+            RET,
+            0xE3A0_0055,
+            RET,
+            0xFFFF_FFFF,
+        ],
+    );
+    put(&mut image, 0x41D0, &[code, code + 68, code + 68]);
+    let rom = Rom::parse(&image).unwrap();
+    let reports = Program::read(&rom).unwrap().analyze(1, &|_| {});
+    let instructions = reports[1].report.instructions();
+    assert!(instructions.contains_key(&normal));
+    assert!(instructions.contains_key(&irq));
+    assert!(!instructions.contains_key(&Loc::rom(code + 0x40, false)));
+}
+
+#[test]
+fn calico_recovers_a_saved_arm7_pc_with_a_banked_context() {
+    let code = 0x0380_0100;
+    let resume = Loc::rom(code + 0x20, false);
+    for banked_save in [true, false] {
+        let mut image = authored();
+        put(&mut image, 0x3C, &[0x100]);
+        put(&mut image, 0x4124, &[0xE51F_F004, code]);
+        put(&mut image, 0x410C, &[0x0238_0080, 0x0238_00D0, 0x0238_00DC]);
+        put(
+            &mut image,
+            0x4180,
+            &[
+                0xE10F_C000,
+                0xE28F_2014,
+                0xE3A0_3012,
+                0xE321_F0D3,
+                if banked_save {
+                    0xE940_7FF0
+                } else {
+                    0xE1A0_0000
+                },
+                0xE880_200C,
+                0xE121_F00C,
+                0xE3A0_0044,
+                0xE3A0_0022,
+                RET,
+            ],
+        );
+        put(&mut image, 0x41D0, &[code, code + 40, code + 40]);
+        let rom = Rom::parse(&image).unwrap();
+        let reports = Program::read(&rom).unwrap().analyze(1, &|_| {});
+        assert!(reports[1].report.instructions().contains_key(&resume));
+        assert_eq!(
+            reports[1].resumes.get(&resume).copied(),
+            banked_save.then(|| Loc::rom(code, false))
+        );
+    }
+}
+
+#[test]
 fn calico_rejects_malformed_load_lists_by_name() {
     for (at, value, twl, list) in [
         (0x4000 + 20, 0x0200_805A, false, "MOD9 NTR"),

@@ -1095,7 +1095,25 @@ impl<'a> Driver<'a> {
                     }
                     _ => {}
                 }
-                func::run(&env, f, st, &self.no_tables)
+                let sensitive = edges_only
+                    && !self.roots.contains_key(&f)
+                    && self.image.platform.dynamic_caller_mode()
+                    && st.regs[regs::M.index()].k().is_some();
+                let run = func::run(&env, f, st.clone(), &self.no_tables);
+                if sensitive
+                    && run.body.keys().any(|l| {
+                        !l.thumb
+                            && self
+                                .image
+                                .fetch(*l)
+                                .is_some_and(|w| w & 0x0FFF_0FFF == 0x010F_0000)
+                    })
+                {
+                    st.regs[regs::M.index()] = Abs::Top;
+                    func::run(&env, f, st, &self.no_tables)
+                } else {
+                    run
+                }
             };
             self.absorb(f, run);
         }
