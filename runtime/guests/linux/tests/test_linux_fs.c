@@ -1848,6 +1848,20 @@ TEST(file_handles_open_the_same_file_and_need_cap_dac_read_search)
     CHECK_EQ(S4(c, NR_open_by_handle_at, mfd, FH, L_O_RDONLY, 0), -L_EPERM);
 }
 
+TEST(statx_rejects_invalid_request_bits_before_resolving_the_path)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint64_t dot = str(M, "."), missing = str(M + 16, "missing-statx-fixture"), out = M + 0x100;
+    CHECK_EQ(sys(c, NR_statx, CWD, dot, 0, 0x80000000u, out), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_statx, CWD, missing, 0, 0x80000000u, out), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_statx, CWD, missing, 0x6000, 0, out), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_statx, CWD, missing, 0x40000000u, 0, out), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_statx, CWD, missing, 0x4000, 0, out), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_statx, CWD, dot, 0x2000, 0, out), 0);
+}
+
 TEST(open_tree_gives_a_path_descriptor_and_never_clones_a_mount)
 {
     T_SCOPED_DIR(d);

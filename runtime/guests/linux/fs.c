@@ -1817,7 +1817,13 @@ static uint32_t dev_minor(uint64_t d) { return (uint32_t)((d & 0xff) | ((d >> 12
 #define STATX_LAYOUT "2wq3w2h4qq2wq2wq2wq2w4wq2w12q"
 
 /** @brief statx's mount id bits: the old-style id, or the unique 64-bit one when it was asked for. */
-enum { STATX_MNT_ID = 0x1000, STATX_MNT_ID_UNIQUE = 0x4000 };
+enum {
+    STATX_MNT_ID = 0x1000,
+    STATX_MNT_ID_UNIQUE = 0x4000,
+    STATX_NO_AUTOMOUNT = 0x800,
+    STATX_SYNC_TYPE = 0x6000,
+};
+#define STATX_RESERVED UINT32_C(0x80000000)
 
 static void put32(uint8_t *b, size_t o, uint32_t v) { memcpy(b + o, &v, 4); }
 static void put64(uint8_t *b, size_t o, uint64_t v) { memcpy(b + o, &v, 8); }
@@ -1832,10 +1838,14 @@ static int64_t sys_statx(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
+    uint32_t flags = (uint32_t)a[2], request = (uint32_t)a[3];
+    if ((request & STATX_RESERVED) || (flags & STATX_SYNC_TYPE) == STATX_SYNC_TYPE ||
+        (flags & ~(uint32_t)(STATX_SYNC_TYPE | STATX_NO_AUTOMOUNT | L_AT_EMPTY_PATH | L_AT_SYMLINK_NOFOLLOW)))
+        return -L_EINVAL;
     l_stat st;
     lx_mnt_hit hit = { 0 };
     lx_mnt_note(&hit);
-    int64_t rc = stat_of((int64_t)(int32_t)a[0], a[1], a[2], &st);
+    int64_t rc = stat_of((int64_t)(int32_t)a[0], a[1], flags, &st);
     if (rc < 0)
         return rc;
     if (lx_mnt_active()) {
