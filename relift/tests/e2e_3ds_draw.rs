@@ -361,18 +361,35 @@ fn cube_texels() -> Vec<u32> {
         .collect()
 }
 
-fn shadow_texels() -> impl Iterator<Item = u32> {
-    (0..64).map(|i| {
-        u32::from_be_bytes(if i & 16 == 0 {
-            [97, 0, 0, 128]
-        } else {
-            [173, 0, 0, 192]
+fn shadow_texels(mode: u8) -> Vec<u32> {
+    if mode >= 3 {
+        return (0..6)
+            .flat_map(|face| {
+                let density = 19 + 24 * face;
+                let depth = if face == 3 { 128 } else { 192 };
+                std::iter::repeat_n(u32::from_be_bytes([density, 0, 0, depth]), 64)
+            })
+            .collect();
+    }
+    (0..64)
+        .map(|i| {
+            u32::from_be_bytes(if i & 16 == 0 {
+                [97, 0, 0, 128]
+            } else {
+                [173, 0, 0, 192]
+            })
         })
-    })
+        .collect()
 }
 
 fn shadow_probe(l: &mut List, mode: u8) {
     l.one(0x080, 1);
+    if mode >= 3 {
+        cube(l);
+        l.one(0x083, 4 << 28 | 1 << 20);
+        l.one(0x08B, if mode == 4 { 0x20_0000 } else { 0 });
+        return;
+    }
     l.put(
         0x082,
         &[8 << 16 | 8, 2 << 28 | 1 << 20, 0, phys(BLOB + TEX_AT) >> 3],
@@ -534,6 +551,23 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
+    if matches!(kind, Kind::ShadowProbe(3..=4)) {
+        return (0..6)
+            .flat_map(|face| {
+                let x0 = face as f32 / 3.0 - 1.0;
+                let x1 = (face + 1) as f32 / 3.0 - 1.0;
+                let quad = [[x0, -1.0], [x1, -1.0], [x0, 1.0], [x1, 1.0]];
+                let mut dir = [0.0f32; 3];
+                dir[face / 2] = if face % 2 == 0 { 0.625 } else { -0.625 };
+                [0, 1, 2, 2, 1, 3].map(|i| {
+                    let [x, y] = quad[i];
+                    [x, y, -0.5, 1.0, dir[0], dir[1], dir[2], 1.0]
+                })
+            })
+            .flatten()
+            .map(f32::to_bits)
+            .collect();
+    }
     if let Kind::ShadowProbe(mode) = kind {
         let quad = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
         return [0, 1, 2, 2, 1, 3]
@@ -679,9 +713,9 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(probe_texels());
     }
-    if matches!(kind, Kind::ShadowProbe(_)) {
+    if let Kind::ShadowProbe(mode) = kind {
         blob.resize(TEX_AT as usize / 4, 0);
-        blob.extend(shadow_texels());
+        blob.extend(shadow_texels(mode));
     }
     if let Some(bg) = kind.background() {
         assert!(
@@ -836,6 +870,29 @@ fn shadow_2d_nearest_projects_and_compares_packed_depth() {
         let pixels = top.as_chunks::<3>().0;
         let n = |v| pixels.iter().filter(|&&p| p == [v; 3]).count();
         assert_eq!((n(97), n(173), n(0)), (low, high, 96_000 - low - high));
+    }
+}
+
+#[test]
+fn shadow_cube_nearest_compares_against_all_six_major_axes() {
+    for mode in [3, 4] {
+        let Some(top) = draw(
+            &format!("shadow-cube-{mode}"),
+            SHADER_CUBE,
+            Kind::ShadowProbe(mode),
+        ) else {
+            return;
+        };
+        let pixels = top.as_chunks::<3>().0;
+        for face in 0..6 {
+            let density = if face == 3 && mode == 3 {
+                0
+            } else {
+                19 + 24 * face
+            };
+            let n = pixels.iter().filter(|&&p| p == [density; 3]).count();
+            assert_eq!(n, 16_000, "mode {mode} face {face}");
+        }
     }
 }
 

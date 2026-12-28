@@ -602,8 +602,8 @@ impl<'a> Gen<'a> {
 
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
         let kind = if unit == 0 { self.c.tex0_kind } else { 0 };
-        let cube = kind == 1;
-        if kind > 3 {
+        let cube = matches!(kind, 1 | 4);
+        if kind > 4 {
             return Err(Unsupported(format!(
                 "texture unit 0 type {}",
                 self.c.tex0_kind
@@ -633,10 +633,21 @@ impl<'a> Gen<'a> {
             let input = self.input(LOC_TEXCOORD0_W);
             self.vec_comp(input, STORAGE_INPUT, 0)
         });
+        let mut depth = q;
         let st = if cube {
             let wv = self.input(LOC_TEXCOORD0_W);
             let w = self.m.emit(op::LOAD, v4, &[wv]);
             let v3 = self.m.t_vec(self.f32t, 3);
+            if kind == 4 {
+                let s = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[t, 0]);
+                let t = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[t, 1]);
+                let q = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[w, 0]);
+                let s = self.abs(s);
+                let t = self.abs(t);
+                let q = self.abs(q);
+                let st = self.max(s, t);
+                depth = Some(self.max(st, q));
+            }
             self.m.emit(op::VECTOR_SHUFFLE, v3, &[t, w, 0, 1, 4])
         } else {
             let uv = self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1]);
@@ -672,7 +683,7 @@ impl<'a> Gen<'a> {
             }
         }
         let rgba = self.unorm4(comps);
-        Ok(if let (2, Some(q)) = (kind, q) {
+        Ok(if let Some(q) = depth.filter(|_| matches!(kind, 2 | 4)) {
             self.shadow_nearest(q, rgba)
         } else {
             rgba

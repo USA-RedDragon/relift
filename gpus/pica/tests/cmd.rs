@@ -572,12 +572,12 @@ fn a_cube_texture_carries_six_faces() {
         assert_eq!(&f[4 * 56..4 * 57], &[255; 4], "face {k} texel 0");
         assert_eq!(&f[..4], c, "face {k}");
     }
-    for kind in [4u32, 5] {
+    for kind in [2u32, 4, 5] {
         let mut pre = Vec::new();
         cmd(
             &mut pre,
             TEXUNIT0,
-            &[0, 8 << 16 | 8, kind << 28, 0, face(0)],
+            &[0, 8 << 16 | 8, kind << 28 | 1 << 1, 0, face(0)],
         );
         let e = textured(&pre, &tex).expect_err("refused");
         assert!(e.contains(&format!("type {kind}")), "{e}");

@@ -564,8 +564,13 @@ fn fragment_forms() {
         };
         spirv_val(&frag::shader(&shadow).expect("nearest 2D shadow texture"));
     }
-    for kind in [4, 5] {
-        cube.tex0_kind = kind;
-        assert!(refused(&cube), "type {kind}");
-    }
+    spirv_val(
+        &frag::shader(&Config {
+            tex0_kind: 4,
+            ..shadow
+        })
+        .expect("nearest cube shadow texture"),
+    );
+    cube.tex0_kind = 5;
+    assert!(refused(&cube), "type 5");
 }
