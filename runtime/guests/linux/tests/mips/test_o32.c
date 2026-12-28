@@ -5,6 +5,12 @@
 #include "mips_mman.h"
 #include "mips_open.h"
 #include "runner.h"
+#if defined(__linux__)
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#endif
 
 #ifndef RL_LINUX_MIPS_BIG
 #define RL_LINUX_MIPS_BIG 0
@@ -98,6 +104,40 @@ TEST(mips_o32_write_reports_count_and_positive_errno)
     CHECK_EQ(memcmp(data, image, sizeof data), 0);
     CHECK_EQ(hio_close(pipefd[0]), 0);
 }
+
+#if defined(__linux__)
+TEST(mips_o32_tty_reports_control_chars_and_size)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int tty = posix_openpt(O_RDWR | O_NOCTTY);
+    CHECK(tty >= 0);
+    struct termios term;
+    CHECK_EQ(tcgetattr(tty, &term), 0);
+    term.c_cc[VMIN] = 7;
+    term.c_cc[VEOF] = 5;
+    term.c_lflag |= IEXTEN;
+    term.c_lflag &= ~(tcflag_t)TOSTOP;
+    CHECK_EQ(tcsetattr(tty, TCSANOW, &term), 0);
+    const struct winsize size = { .ws_row = 45, .ws_col = 132 };
+    CHECK_EQ(ioctl(tty, TIOCSWINSZ, &size), 0);
+    int64_t fd = lx_fd_install(tty, false);
+    CHECK(fd >= 0);
+    uint32_t addr = c->r[29] - 64;
+    uint8_t *mem = rl_mem_base();
+    memset(mem + addr, 0x55, 41);
+    CHECK_EQ(syscall_o32(c, 4054, (uint32_t)fd, 0x540d, addr, 0), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(word(mem, addr + 12) & 0x8100, 0x100);
+    CHECK_EQ(mem[addr + 21], 7);
+    CHECK_EQ(mem[addr + 33], 5);
+    CHECK_EQ(mem[addr + 39], 0);
+    CHECK_EQ(mem[addr + 40], 0x55);
+    CHECK_EQ(syscall_o32(c, 4054, (uint32_t)fd, 0x40087468, addr, 0), RL_OK);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(word(mem, addr), RL_LINUX_MIPS_BIG ? (45u << 16) + 132 : (132u << 16) + 45);
+}
+#endif
 
 TEST(mips_o32_exit_ends_main_thread_with_low_status_byte)
 {
