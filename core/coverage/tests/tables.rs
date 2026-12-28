@@ -47,7 +47,7 @@ fn ctr_program_formats_count_reads_but_not_unsupported_structures() {
         ("ncch.exefs", Status::Implemented),
         ("cro.header", Status::Implemented),
         ("cro.aot", Status::Missing),
-        ("romfs.ivfc.hashes", Status::Missing),
+        ("romfs.ivfc.hashes", Status::Implemented),
         ("cia.header", Status::Implemented),
         ("cia.index", Status::Implemented),
         ("cia.contents", Status::Partial),

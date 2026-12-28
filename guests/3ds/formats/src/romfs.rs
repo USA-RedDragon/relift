@@ -7,6 +7,8 @@
 
 use std::collections::HashSet;
 
+use sha2::{Digest, Sha256};
+
 use crate::bytes::{align_up, slice, u32_at, u64_at, utf16};
 use crate::error::{Error, Result};
 
@@ -62,6 +64,100 @@ pub struct Ivfc {
     pub levels: [(u64, u64, u32); 3],
     /// Optional info size.
     pub optional_info_size: u32,
+}
+
+impl Ivfc {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        if slice(bytes, "IVFC magic", 0, 4)? != b"IVFC" {
+            return Err(Error::BadMagic("IVFC"));
+        }
+        if u32_at(bytes, "IVFC header", 4)? != 0x10000 {
+            return Err(Error::Unsupported("IVFC type is not 0x10000"));
+        }
+        let mut levels = [(0, 0, 0); 3];
+        for (i, level) in levels.iter_mut().enumerate() {
+            let at = 0xC + 0x18 * i as u64;
+            *level = (
+                u64_at(bytes, "IVFC level", at)?,
+                u64_at(bytes, "IVFC level", at + 8)?,
+                u32_at(bytes, "IVFC level", at + 16)?,
+            );
+        }
+        Ok(Self {
+            master_hash_size: u32_at(bytes, "IVFC header", 8)?,
+            levels,
+            optional_info_size: u32_at(bytes, "IVFC header", 0x58)?,
+        })
+    }
+
+    fn level3_start(self) -> Result<u64> {
+        let block_log2 = self.levels[2].2;
+        if !(9..=24).contains(&block_log2) {
+            return Err(Error::Malformed("IVFC level 3 block size is out of range"));
+        }
+        Ok(align_up(
+            MASTER_HASH_AT + u64::from(self.master_hash_size),
+            1 << block_log2,
+        ))
+    }
+}
+
+pub(crate) fn ivfc_checks(bytes: &[u8]) -> Result<Option<[bool; 3]>> {
+    if !bytes.starts_with(b"IVFC") {
+        return Ok(None);
+    }
+    let ivfc = Ivfc::parse(bytes)?;
+    if ivfc.master_hash_size == 0 {
+        return Ok(None);
+    }
+    let invalid = || Error::Malformed("IVFC checksum layout");
+    let mut extents = [(0, 0, 0); 3];
+    let mut next_logical = 0u64;
+    for ((logical, size, exponent), extent) in ivfc.levels.into_iter().zip(&mut extents) {
+        if size == 0 || logical != next_logical {
+            return Err(invalid());
+        }
+        let block = 1u64.checked_shl(exponent).ok_or_else(invalid)?;
+        let padded = size.checked_next_multiple_of(block).ok_or_else(invalid)?;
+        next_logical = logical.checked_add(padded).ok_or_else(invalid)?;
+        let block = usize::try_from(block).map_err(|_| invalid())?;
+        *extent = (size, padded, block);
+    }
+
+    let mut data = [&[][..]; 3];
+    let mut start = ivfc.level3_start()?;
+    for i in [2, 0, 1] {
+        let (_, padded, _) = extents[i];
+        data[i] = slice(bytes, "IVFC level blocks", start, padded)?;
+        start = start.checked_add(padded).ok_or_else(invalid)?;
+    }
+    let master = slice(
+        bytes,
+        "IVFC master checksum table",
+        MASTER_HASH_AT,
+        u64::from(ivfc.master_hash_size),
+    )?;
+    let hashes = [
+        master,
+        &data[0][..extents[0].0 as usize],
+        &data[1][..extents[1].0 as usize],
+    ];
+    let mut matched = [true; 3];
+    for i in 0..matched.len() {
+        let block = extents[i].2;
+        if (data[i].len() / block).checked_mul(32) != Some(hashes[i].len()) {
+            return Err(invalid());
+        }
+    }
+    for i in 0..matched.len() {
+        for (block, stored) in data[i]
+            .chunks_exact(extents[i].2)
+            .zip(hashes[i].as_chunks::<32>().0)
+        {
+            matched[i] &= <[u8; 32]>::from(Sha256::digest(block)) == *stored;
+        }
+    }
+    Ok(Some(matched))
 }
 
 /// A parsed RomFS.
@@ -120,38 +216,15 @@ impl<'a> RomFs<'a> {
     ///
     /// The header is inconsistent or the level 3 lies outside the image.
     pub fn parse_ivfc(bytes: &'a [u8]) -> Result<Self> {
-        if slice(bytes, "IVFC magic", 0, 4)? != b"IVFC" {
-            return Err(Error::BadMagic("IVFC"));
-        }
-        if u32_at(bytes, "IVFC header", 4)? != 0x10000 {
-            return Err(Error::Unsupported("IVFC type is not 0x10000"));
-        }
-        let master_hash_size = u32_at(bytes, "IVFC header", 8)?;
-        let mut levels = [(0, 0, 0); 3];
-        for (i, l) in levels.iter_mut().enumerate() {
-            let at = 0xC + 0x18 * i as u64;
-            *l = (
-                u64_at(bytes, "IVFC level", at)?,
-                u64_at(bytes, "IVFC level", at + 8)?,
-                u32_at(bytes, "IVFC level", at + 16)?,
-            );
-        }
-        let optional_info_size = u32_at(bytes, "IVFC header", 0x58)?;
-        let block_log2 = levels[2].2;
-        if !(9..=24).contains(&block_log2) {
-            return Err(Error::Malformed("IVFC level 3 block size is out of range"));
-        }
-        let start = align_up(
-            MASTER_HASH_AT + u64::from(master_hash_size),
-            1 << block_log2,
-        );
-        let level3 = slice(bytes, "RomFS level 3", start, levels[2].1)?;
+        let ivfc = Ivfc::parse(bytes)?;
+        let level3 = slice(
+            bytes,
+            "RomFS level 3",
+            ivfc.level3_start()?,
+            ivfc.levels[2].1,
+        )?;
         let mut me = Self::parse_level3(level3)?;
-        me.ivfc = Some(Ivfc {
-            master_hash_size,
-            levels,
-            optional_info_size,
-        });
+        me.ivfc = Some(ivfc);
         Ok(me)
     }
 

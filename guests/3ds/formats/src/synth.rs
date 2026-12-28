@@ -267,29 +267,49 @@ pub fn romfs_level3(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
 
 /// Wrap a level 3 image in an IVFC container.
 pub fn romfs_ivfc(level3: &[u8]) -> Vec<u8> {
+    const BLOCK: usize = 0x1000;
+
+    fn padded(data: &[u8]) -> Vec<u8> {
+        let mut data = data.to_vec();
+        pad_to(&mut data, BLOCK);
+        data
+    }
+
+    fn block_hashes(data: &[u8]) -> Vec<u8> {
+        data.as_chunks::<BLOCK>()
+            .0
+            .iter()
+            .flat_map(|chunk| sha(chunk))
+            .collect()
+    }
+
+    let data3 = padded(level3);
+    let hashes2 = block_hashes(&data3);
+    let data2 = padded(&hashes2);
+    let hashes1 = block_hashes(&data2);
+    let data1 = padded(&hashes1);
+    let master = block_hashes(&data1);
+
     let mut out = vec![0u8; 0x60];
     out[..4].copy_from_slice(b"IVFC");
     put32(&mut out, 4, 0x10000);
-    put32(&mut out, 8, 0x20);
-    let l3 = align_up(level3.len() as u64, 0x1000);
+    put32(&mut out, 8, master.len() as u32);
+    put32(&mut out, 0x58, 0x5C);
     let levels = [
-        (0u64, 0x1000u64),
-        (0x1000, 0x1000),
-        (0x2000, level3.len() as u64),
+        (0, hashes1.len()),
+        (data1.len(), hashes2.len()),
+        (data1.len() + data2.len(), level3.len()),
     ];
-    for (i, (off, size)) in levels.iter().enumerate() {
-        put64(&mut out, 0xC + 0x18 * i, *off);
-        put64(&mut out, 0x14 + 0x18 * i, *size);
-        put32(&mut out, 0x1C + 0x18 * i, 12);
+    for (i, (off, size)) in levels.into_iter().enumerate() {
+        put64(&mut out, 0xC + 0x18 * i, off as u64);
+        put64(&mut out, 0x14 + 0x18 * i, size as u64);
+        put32(&mut out, 0x1C + 0x18 * i, BLOCK.ilog2());
     }
-    out.extend(sha(&[0; 0x1000]));
-    pad_to(&mut out, 0x1000);
-    out.extend(level3);
-    pad_to(&mut out, 0x1000);
-    out.resize(
-        out.len() + 0x2000 + l3 as usize - align_up(level3.len() as u64, 0x1000) as usize,
-        0,
-    );
+    out.extend(master);
+    pad_to(&mut out, BLOCK);
+    out.extend(data3);
+    out.extend(data1);
+    out.extend(data2);
     out
 }
 

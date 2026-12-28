@@ -298,6 +298,16 @@ impl<'a> Ncch<'a> {
             .transpose()
     }
 
+    /// Compare the three RomFS digest layers when this NCCH contains an IVFC tree.
+    ///
+    /// # Errors
+    /// A checksum table or hashed block lies outside the RomFS or has inconsistent bounds.
+    pub fn romfs_checks(&self) -> Result<Option<[bool; 3]>> {
+        self.header.romfs.map_or(Ok(None), |region| {
+            crate::romfs::ivfc_checks(self.slice_of("RomFS", region)?)
+        })
+    }
+
     /// The `.code` of the ExeFS, decompressed when the extended header says
     /// it is compressed.
     ///

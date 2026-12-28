@@ -322,13 +322,28 @@ fn import_units(
     if input == Input::Cxi {
         use relift_3ds_formats::Error;
 
-        for (name, check) in relift_3ds_formats::Ncch::parse(bytes)?.region_checks() {
+        let ncch = relift_3ds_formats::Ncch::parse(bytes)?;
+        for (name, check) in ncch.region_checks() {
             match check {
                 Ok(Some(false)) => mismatches.push(name),
                 Err(Error::Range { what, .. } | Error::Malformed(what)) => mismatches.push(what),
                 Err(_) => mismatches.push(name),
                 Ok(_) => {}
             }
+        }
+        match ncch.romfs_checks() {
+            Ok(Some(matched)) => mismatches.extend(
+                matched
+                    .into_iter()
+                    .zip([
+                        "RomFS IVFC master",
+                        "RomFS IVFC level 1",
+                        "RomFS IVFC level 2",
+                    ])
+                    .filter_map(|(matched, label)| (!matched).then_some(label)),
+            ),
+            Ok(None) => {}
+            Err(_) => mismatches.push("RomFS checksum table"),
         }
     }
     Ok((program, mismatches))
@@ -1078,6 +1093,106 @@ mod tests {
                 assert_eq!(lines, [note, "Unverified checksums: logo, RomFS"]);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn cxi_import_reports_each_romfs_ivfc_hash_level() -> Result<(), BoxError> {
+        use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch, words};
+        use relift_stage::sha256;
+
+        let text = words(&[0xE12F_FF1E]);
+        let mut code = vec![0; 0x2100];
+        code[..text.len()].copy_from_slice(&text);
+        let mut image = ncch(&NcchSpec {
+            exheader: Some(ExHeaderSpec {
+                text: (0x0010_0000, 4),
+                ..Default::default()
+            }),
+            code,
+            romfs: vec![("multi-block.bin".to_owned(), vec![0x72; 0x1100])],
+            ..Default::default()
+        });
+        const BLOCK: usize = 0x1000;
+        let romfs = usize::try_from(u32::from_le_bytes(image[0x1B0..0x1B4].try_into()?))? * 0x200;
+        let ivfc = &mut image[romfs..];
+        assert_eq!(ivfc.len(), 5 * BLOCK);
+        for (at, value) in [(0x14, 32u64), (0x2C, 64), (0x3C, 2 * BLOCK as u64)] {
+            ivfc[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        for (hash, data) in [
+            (4 * BLOCK, BLOCK),
+            (4 * BLOCK + 32, 2 * BLOCK),
+            (3 * BLOCK, 4 * BLOCK),
+            (0x60, 3 * BLOCK),
+        ] {
+            let digest = sha256(&ivfc[data..data + BLOCK]);
+            ivfc[hash..hash + 32].copy_from_slice(&digest);
+        }
+        let digest = sha256(&ivfc[..0x200]);
+        image[0x1E0..0x200].copy_from_slice(&digest);
+        let (program, mismatches) = import_units(Input::Cxi, &image)?;
+        assert_eq!(&program.units[0].text.bytes, &text);
+        assert!(mismatches.is_empty());
+
+        let mut reports = Vec::new();
+        for (damaged, expect) in [
+            (3 * BLOCK + 0x800, "RomFS IVFC master"),
+            (4 * BLOCK + 0x800, "RomFS IVFC level 1"),
+            (2 * BLOCK + 0x80, "RomFS IVFC level 2"),
+        ] {
+            let mut bad = image.clone();
+            bad[romfs + damaged] ^= 1;
+            let (program, mismatches) = import_units(Input::Cxi, &bad)?;
+            assert_eq!(&program.units[0].text.bytes, &text);
+            if mismatches != [expect] {
+                reports.push(format!("expected {expect}, got {mismatches:?}"));
+            }
+        }
+        let mut truncated = image.clone();
+        truncated.truncate(romfs + 4 * BLOCK);
+        let units = u32::try_from((truncated.len() - romfs) / 0x200)?;
+        truncated[0x1B4..0x1B8].copy_from_slice(&units.to_le_bytes());
+        let content_units = u32::try_from(truncated.len() / 0x200)?;
+        truncated[0x104..0x108].copy_from_slice(&content_units.to_le_bytes());
+        assert_eq!(relift_3ds::dsp::upload_count(&truncated)?, 0);
+        let (program, mismatches) = import_units(Input::Cxi, &truncated)?;
+        assert_eq!(&program.units[0].text.bytes, &text);
+        if mismatches != ["RomFS checksum table"] {
+            reports.push(format!(
+                "expected a truncated RomFS checksum table, got {mismatches:?}"
+            ));
+        }
+
+        for (field, value) in [(0x0C, u64::MAX), (0x14, u64::MAX), (0x1C, 64)] {
+            let mut bad = image.clone();
+            bad[romfs + field..romfs + field + 8].copy_from_slice(&value.to_le_bytes());
+            let digest = sha256(&bad[romfs..romfs + 0x200]);
+            bad[0x1E0..0x200].copy_from_slice(&digest);
+            let (program, mismatches) = import_units(Input::Cxi, &bad)?;
+            assert_eq!(&program.units[0].text.bytes, &text);
+            assert_eq!(relift_3ds::dsp::upload_count(&bad)?, 0);
+            assert_eq!(mismatches, ["RomFS checksum table"]);
+        }
+
+        let mut zero_master = image.clone();
+        zero_master[romfs + 8..romfs + 12].fill(0);
+        let digest = sha256(&zero_master[romfs..romfs + 0x200]);
+        zero_master[0x1E0..0x200].copy_from_slice(&digest);
+        let (program, mismatches) = import_units(Input::Cxi, &zero_master)?;
+        assert_eq!(&program.units[0].text.bytes, &text);
+        assert!(mismatches.is_empty());
+        assert_eq!(relift_3ds::dsp::upload_count(&zero_master)?, 0);
+
+        let mut empty = image;
+        empty[0x1B4..0x1BC].fill(0);
+        empty.truncate(romfs);
+        let content_units = u32::try_from(empty.len() / 0x200)?;
+        empty[0x104..0x108].copy_from_slice(&content_units.to_le_bytes());
+        let (program, mismatches) = import_units(Input::Cxi, &empty)?;
+        assert_eq!(&program.units[0].text.bytes, &text);
+        assert!(mismatches.is_empty());
+        assert!(reports.is_empty(), "{}", reports.join("\n"));
         Ok(())
     }
 
