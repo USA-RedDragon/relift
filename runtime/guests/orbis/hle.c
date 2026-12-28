@@ -55,10 +55,6 @@ static size_t g_nbound;
 static const rl_orbis_program *g_agc;
 static const rl_orbis_program *g_gnm;
 
-uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
-{
-    return rl_orbis_gnm_submit(g_gnm, k);
-}
 static _Atomic uint64_t g_thread_dtor;
 static atomic_bool g_module_info_warned;
 static pthread_mutex_t heap_trace_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -66,6 +62,14 @@ static uint64_t heap_trace_storage;
 static const rl_orbis_program *g_data_faults;
 static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
+
+uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_submit);
+    uint64_t result = rl_orbis_gnm_submit(g_gnm, k);
+    pthread_mutex_unlock(&g_submit);
+    return result;
+}
 
 static bool data_fault(const rl_fault *f)
 {

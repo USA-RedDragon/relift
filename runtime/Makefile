@@ -919,6 +919,9 @@ NES_DMA_SCRIPT := $(BUILD)/nes_dma_script
 NES_MAPPER_SCRIPT := $(BUILD)/nes_mapper_script
 PCE_TESTS := $(BUILD)/pce_tests
 ORBIS_TESTS := $(BUILD)/orbis_tests
+ifneq ($(findstring linux,$(MACHINE)),)
+$(ORBIS_TESTS): private TEST_LDFLAGS += -Wl,--wrap=pthread_mutex_lock,--wrap=rl_orbis_gnm_submit,--wrap=rl_orbis_wave_end
+endif
 ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
 INTV_TESTS := $(BUILD)/intv_tests
 TICALC_TESTS := $(BUILD)/ticalc_tests

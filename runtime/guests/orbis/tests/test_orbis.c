@@ -2660,6 +2660,121 @@ static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + WTERMSIG(st);
 }
 
+#ifdef __linux__
+#include <sched.h>
+
+static _Thread_local bool g_first_submit;
+static _Atomic(pthread_mutex_t *) g_submit_gate;
+static atomic_bool g_submit_inside, g_submit_contended, g_submit_overlap;
+static pthread_t g_submit_worker;
+static bool g_exit_during_submit;
+static const rl_orbis_hle *g_submit_import;
+
+int __real_pthread_mutex_lock(pthread_mutex_t *lock);
+int __wrap_pthread_mutex_lock(pthread_mutex_t *lock);
+uint64_t __real_rl_orbis_gnm_submit(const rl_orbis_program *p, rl_orbis_call *k);
+uint64_t __wrap_rl_orbis_gnm_submit(const rl_orbis_program *p, rl_orbis_call *k);
+void __real_rl_orbis_wave_end(void);
+void __wrap_rl_orbis_wave_end(void);
+
+/** @brief Release the paused submit only after a contender reaches its still-owned lock. */
+int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)
+{
+    if (g_first_submit && !g_submit_gate)
+        g_submit_gate = lock;
+    else if (g_submit_inside && g_submit_gate == lock) {
+        int r = pthread_mutex_trylock(lock);
+        if (!r)
+            pthread_mutex_unlock(lock);
+        if (r == EBUSY)
+            g_submit_contended = true;
+        else
+            g_submit_overlap = true;
+    }
+    return __real_pthread_mutex_lock(lock);
+}
+
+uint64_t __wrap_rl_orbis_gnm_submit(const rl_orbis_program *p, rl_orbis_call *k)
+{
+    if (!g_first_submit) {
+        if (g_submit_inside)
+            g_submit_overlap = true;
+        return __real_rl_orbis_gnm_submit(p, k);
+    }
+    g_first_submit = false;
+    uint64_t result = __real_rl_orbis_gnm_submit(p, k);
+    g_submit_inside = true;
+    while (!g_submit_contended && !g_submit_overlap)
+        sched_yield();
+    g_submit_inside = false;
+    return result;
+}
+
+void __wrap_rl_orbis_wave_end(void)
+{
+    if (g_submit_inside)
+        g_submit_overlap = true;
+    __real_rl_orbis_wave_end();
+}
+
+static void *submit_nop(void *arg)
+{
+    g_first_submit = arg != NULL;
+    rl_orbis_call k = { .a = { 1, DCB, DCB + 8 } };
+    return g_submit_import->fn(&k) ? &g_submit_worker : NULL;
+}
+
+static uint64_t submit_entry(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, DCB, WORDS);
+    rl_st32(mem, DCB + 8, 4);
+    rl_st32(mem, WORDS, 0x80000000);
+    if (pthread_create(&g_submit_worker, NULL, submit_nop, &g_submit_worker))
+        return rl_guest_fatal(c, "test", "cannot start GNM worker");
+    while (!g_submit_inside)
+        sched_yield();
+    if (!g_exit_during_submit && submit_nop(NULL))
+        return rl_guest_fatal(c, "test", "second GNM submit failed");
+    c->pend.kind = RL_PEND_RETURN;
+    return RL_PENDING;
+}
+
+static int run_submit_race(void *arg)
+{
+    alarm(10);
+    g_exit_during_submit = arg != NULL;
+    g_submit_import = rl_orbis_hle_find(table_nid("sceGnmSubmitCommandBuffers"));
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, submit_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    void *result;
+    if (!g_submit_import || rl_orbis_run(&p) != 1 || pthread_join(g_submit_worker, &result) || result)
+        return 1;
+    return g_submit_overlap ? 2 : g_submit_contended ? 0 : 3;
+}
+
+TEST(orbis_gnm_serializes_submits)
+{
+    char out[4096];
+    int rc = in_child(run_submit_race, NULL, out, sizeof out);
+    if (rc)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(rc, 0);
+}
+
+TEST(orbis_gnm_serializes_exit)
+{
+    char out[4096];
+    int rc = in_child(run_submit_race, out, out, sizeof out);
+    if (rc)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(rc, 0);
+}
+#endif
+
 static int gnm_array_access(void *arg)
 {
     const uint64_t base = DATA, size = DATA + RL_ORBIS_PAGE, dcb = size + RL_ORBIS_PAGE;
