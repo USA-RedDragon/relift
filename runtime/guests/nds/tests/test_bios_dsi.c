@@ -103,6 +103,67 @@ static bool digest_is(ndst *t, u32 a, const char *hex)
 
 static const char ABC_SHA1[] = "a9993e364706816aba3e25717850c26c9cd0d89d";
 
+static u32 ignored_lz_callback(void *user, u32 fn, const u32 args[4])
+{
+    return r9(user, args[0], fn == 0 ? 4 : 1);
+}
+
+TEST(dsi_bios_ignores_reserved_calls_and_mirrors_their_numbers)
+{
+    ndst *t = dsi();
+    rl_nds_bios_hooks hooks = {.call = ignored_lz_callback, .user = t};
+    const u32 original[] = {RAM, RAM + 0x20, 0x12345678u, RAM + 0x100};
+    const unsigned ignored[] = {0x12, 0x2B, 0x52, 0x6B, 0x92, 0xEB};
+    w9(t, RAM, 4, 0x00000210u);
+    w9(t, RAM + 4, 4, 0x00BBAA00u);
+    w9(t, original[3] + 8, 4, 1);
+    w9(t, original[1], 2, 0xCDEFu);
+    for (unsigned cpu = 0; cpu < 2; cpu++) {
+        for (unsigned i = 0; i < sizeof ignored / sizeof ignored[0]; i++) {
+            u32 r[4];
+            memcpy(r, original, sizeof r);
+            CHECK_EQ(call(t, cpu, ignored[i], r, &hooks, NULL), RL_NDS_SWI_OK);
+            CHECK(memcmp(r, original, sizeof r) == 0);
+            CHECK_EQ(r9(t, original[1], 2), 0xCDEFu);
+        }
+    }
+    rl_nds_set_dsi(t->m, false);
+    u32 r[4];
+    memcpy(r, original, sizeof r);
+    CHECK_EQ(swi9(t, 0x2B, r, NULL), RL_NDS_SWI_INVALID);
+    CHECK_EQ(call(t, RL_NDS_ARM9, 0x12, r, &hooks, NULL), RL_NDS_SWI_OK);
+    CHECK_EQ(r9(t, original[1], 2), 0xBBAAu);
+}
+
+TEST(dsi_bios_callback_lz77_swi_01_writes_odd_byte_tail)
+{
+    ndst *t = dsi();
+    rl_nds_bios_hooks hooks = {.call = ignored_lz_callback, .user = t};
+    w9(t, RAM, 4, 0x00000310u);
+    w9(t, RAM + 4, 4, 0xCCBBAA00u);
+    w9(t, RAM + 0x108, 4, 1);
+    for (unsigned cpu = 0; cpu < 2; cpu++) {
+        u32 r[4] = {RAM, RAM + 0x20, 0, RAM + 0x100};
+        w9(t, r[1], 4, 0xDEADBEEFu);
+        CHECK_EQ(call(t, cpu, 0x01, r, &hooks, NULL), RL_NDS_SWI_OK);
+        CHECK_EQ(r[0], 3);
+        CHECK_EQ(r9(t, RAM + 0x20, 4), 0xDECCBBAAu);
+    }
+}
+
+TEST(dsi_bios_undefined_calls_hang_instead_of_using_the_ds_table)
+{
+    ndst *t = dsi();
+    const unsigned undefined[] = {0x00, 0x0A, 0x0F, 0x2A, 0x2C, 0x7F, 0xC0};
+    for (unsigned cpu = 0; cpu < 2; cpu++) {
+        for (unsigned i = 0; i < sizeof undefined / sizeof undefined[0]; i++) {
+            u32 r[4] = {0};
+            rl_nds_bios_reset reset;
+            CHECK_EQ(call(t, cpu, undefined[i], r, NULL, &reset), RL_NDS_SWI_HANG);
+        }
+    }
+}
+
 TEST(ds_mode_has_no_rsa_or_sha1_calls_and_keeps_its_numbers)
 {
     ndst *t = ndst_new();

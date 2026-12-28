@@ -61,7 +61,7 @@ void nds_bios_work(const nds_bios_env *e, nds_bios_kind k, uint32_t units);
 void nds_bios_cpu_set(const nds_bios_env *e, uint32_t r[4]);
 void nds_bios_cpu_fast_set(const nds_bios_env *e, uint32_t r[4]);
 void nds_bios_bit_unpack(const nds_bios_env *e, uint32_t r[4]);
-void nds_bios_lz77(const nds_bios_env *e, uint32_t r[4], bool callback);
+void nds_bios_lz77(const nds_bios_env *e, uint32_t r[4], bool callback, bool write_halfwords);
 void nds_bios_huff(const nds_bios_env *e, uint32_t r[4]);
 void nds_bios_rl(const nds_bios_env *e, uint32_t r[4], bool callback);
 void nds_bios_diff8(const nds_bios_env *e, uint32_t r[4]);

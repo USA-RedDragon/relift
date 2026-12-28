@@ -93,7 +93,7 @@ static bool direct_refused(const nds_bios_env *e, uint32_t len, uint32_t src)
     return len == 0 || (e->cpu == RL_NDS_ARM7 && (src >> 25) == 0);
 }
 
-void nds_bios_lz77(const nds_bios_env *e, uint32_t r[4], bool cb)
+void nds_bios_lz77(const nds_bios_env *e, uint32_t r[4], bool cb, bool write_halfwords)
 {
     uint32_t fn[5] = {0};
     reader s = {.e = e, .callback = cb, .src = r[0]};
@@ -113,7 +113,7 @@ void nds_bios_lz77(const nds_bios_env *e, uint32_t r[4], bool cb)
     if (cb)
         s.src = r[0] + 4;
     uint32_t len = hdr >> 8;
-    sink k = {.e = e, .half = cb, .dst = r[1]};
+    sink k = {.e = e, .half = write_halfwords, .dst = r[1]};
     if (!cb && direct_refused(e, len, s.src))
         return;
     uint32_t left = len;

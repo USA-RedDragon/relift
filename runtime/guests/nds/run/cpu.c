@@ -662,8 +662,7 @@ int rl_nds_swi_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         stop_halted(k);
         break;
     case RL_NDS_SWI_HANG:
-        return rl_guest_fatal(c, "nds", "%s SWI 0x%02x never returns on the console (a division by zero, or Halt with IME clear)", cpu_name(k),
-                              number);
+        return rl_guest_fatal(c, "nds", "%s SWI 0x%02x never returns on the console", cpu_name(k), number);
     case RL_NDS_SWI_RESET:
         return soft_reset(k, &reset);
     case RL_NDS_SWI_INVALID:

@@ -320,11 +320,15 @@ static void swi_soft_reset(const nds_bios_env *e, rl_nds_bios_reset *out)
     out->sp_svc = arm9 ? 0x00803FC0u : 0x0380FFDCu;
 }
 
-/** @brief Whether number is a function on cpu (GBATEK's summary: the rest jumps to 0). */
+/** @brief Whether cpu's BIOS dispatches the number, including intentional no-ops. */
 static bool valid(unsigned cpu, unsigned n, bool dsi)
 {
-    if (dsi && ((n >= 0x20 && n <= 0x29) || n == 0x02 || n == 0x19))
-        return true;
+    if (dsi) {
+        if (n == 0 || n == 0x0F)
+            return false;
+        if ((n >= 0x20 && n <= 0x29) || n == 0x01 || n == 0x02 || n == 0x19 || n == 0x2B)
+            return true;
+    }
     static const uint32_t nds9 = 1u << 0x00 | 1u << 0x03 | 1u << 0x04 | 1u << 0x05 | 1u << 0x06 | 1u << 0x09 | 1u << 0x0B | 1u << 0x0C |
                                  1u << 0x0D | 1u << 0x0E | 1u << 0x0F | 1u << 0x10 | 1u << 0x11 | 1u << 0x12 | 1u << 0x13 | 1u << 0x14 |
                                  1u << 0x15 | 1u << 0x16 | 1u << 0x18 | 1u << 0x1F;
@@ -347,7 +351,7 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
         number &= 0x3Fu;
     if (!valid(cpu, number, dsi))
         /* coverage: nds/modes swi.other */
-        return RL_NDS_SWI_INVALID;
+        return dsi ? RL_NDS_SWI_HANG : RL_NDS_SWI_INVALID;
     nds_bios_cycles(&e, RL_NDS_BIOS_CALL_CYCLES);
     switch (number) {
     case 0x00:
@@ -417,11 +421,14 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
         break;
     case 0x11:
         /* coverage: nds/modes swi.arm9.0x11 swi.arm7.0x11 */
-        nds_bios_lz77(&e, r, false);
+        nds_bios_lz77(&e, r, false, false);
         break;
     case 0x12:
         /* coverage: nds/modes swi.arm9.0x12 swi.arm7.0x12 */
-        nds_bios_lz77(&e, r, true);
+        if (!dsi)
+            nds_bios_lz77(&e, r, true, true);
+        break;
+    case 0x2B:
         break;
     case 0x13:
         /* coverage: nds/modes swi.arm9.0x13 swi.arm7.0x13 */
@@ -461,9 +468,12 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
         /* coverage: nds/modes swi.arm7.0x1D */
         nds_bios_boot_procs(&e, r);
         return RL_NDS_SWI_UNKNOWN_RESULT;
+    case 0x01:
+        nds_bios_lz77(&e, r, true, false);
+        break;
     case 0x02:
     case 0x19:
-        nds_bios_lz77(&e, r, true);
+        nds_bios_lz77(&e, r, true, true);
         break;
     case 0x20:
     case 0x21:
