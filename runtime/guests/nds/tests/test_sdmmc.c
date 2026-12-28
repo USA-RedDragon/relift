@@ -492,6 +492,39 @@ TEST(sd_init_sequence_answers_with_relifts_card_registers)
     CHECK(resp(t, 0) & 1u << 5);
 }
 
+TEST(sd_irq_mask_preserves_pending_flags_and_edges_across_halves)
+{
+    const uint32_t allowed = 0x8B7F031Du;
+    const uint32_t events = RESPEND | DATAEND | RXRDY;
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b), 0);
+    sd_init(t);
+    w7(t, SD(0x20), 4, UINT32_MAX);
+    CHECK_EQ(r7(t, SD(0x20), 4), allowed);
+    for (unsigned bit = 0; bit < 32; bit++) {
+        const uint32_t mask = 1u << bit;
+        w7(t, SD(0x20), 4, mask);
+        CHECK_EQ(r7(t, SD(0x20), 4), allowed & mask);
+    }
+    w7(t, SD(0x20), 4, UINT32_MAX);
+    w7(t, IF2, 4, NDS_IE2_SDMMC);
+    CHECK_EQ(cmd(t, 17, 0) & events, events);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    w7(t, SD(0x20), 2, UINT16_MAX & ~RESPEND);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    w7(t, IF2, 4, NDS_IE2_SDMMC);
+    w7(t, SD(0x22), 2, UINT16_MAX & ~(RXRDY >> 16));
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    CHECK_EQ(status(t) & events, events);
+    ack(t, RESPEND);
+    CHECK_EQ(status(t) & events, DATAEND | RXRDY);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    w7(t, SD(0x22), 2, UINT16_MAX);
+    w7(t, SD(0x22), 2, UINT16_MAX & ~(RXRDY >> 16));
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    CHECK_EQ(status(t) & events, DATAEND | RXRDY);
+}
+
 TEST(a_command_while_one_is_busy_is_an_illegal_access)
 {
     ndst *t = machine(true);
