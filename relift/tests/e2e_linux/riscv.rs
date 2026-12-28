@@ -58,6 +58,28 @@ fn rv32_clone_preserves_parent_tls_and_installs_child_tls() {
 }
 
 #[test]
+fn rv64_scheduler_queries_and_yield_match_linux() {
+    check_program(
+        64,
+        "sched",
+        include_str!("riscv_sched.S"),
+        b"riscv sched\n",
+        12,
+    );
+}
+
+#[test]
+fn rv32_scheduler_queries_and_yield_match_linux() {
+    check_program(
+        32,
+        "sched",
+        include_str!("riscv_sched.S"),
+        b"riscv sched\n",
+        12,
+    );
+}
+
+#[test]
 fn rv32_statx_writes_the_fixed_width_layout() {
     check_program(
         32,
