@@ -152,6 +152,7 @@ sceHttp2Term	libSceHttp2	ps5
 sceSysmoduleIsLoaded	libSceSysmodule	ps5
 sceSysmoduleLoadModule	libSceSysmodule	ps5
 sceSysmoduleUnloadModule	libSceSysmodule	ps5
+sceNetCtlGetInfo	libSceNetCtl	ps5
 sceNetCtlGetState	libSceNetCtl	ps5
 sceNetCtlGetResult	libSceNetCtl	ps5
 sceNetCtlRegisterCallback	libSceNetCtl	ps5

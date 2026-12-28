@@ -260,6 +260,7 @@ sceAvPlayerIsActive
 sceAvPlayerPostInit
 sceAvPlayerStop
 sceAvPlayerStreamCount
+sceNetCtlGetInfo
 sceNetCtlGetState
 sceNetCtlGetResult
 sceNetCtlRegisterCallback

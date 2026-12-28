@@ -24,7 +24,6 @@ static const struct {
     { UINT64_C(0x0b85200c71cfbddc), "libSceNet", "sceNetResolverCreate" },
     { UINT64_C(0x9099581f9b8c0162), "libSceNet", "sceNetResolverDestroy" },
     { UINT64_C(0x35df7559a5a61b6c), "libSceNet", "sceNetResolverStartNtoa" },
-    { UINT64_C(0xa1bbb17538b0905f), "libSceNetCtl", "sceNetCtlGetInfo" },
     { UINT64_C(0x704ef022ca97759f), "libSceNpAuth", "sceNpAuthAbortRequest" },
     { UINT64_C(0x37e9abec68d3bebf), "libSceNpAuth", "sceNpAuthCreateAsyncRequest" },
     { UINT64_C(0x1fcc06f4193f9cf7), "libSceNpAuth", "sceNpAuthDeleteRequest" },

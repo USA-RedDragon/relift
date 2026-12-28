@@ -259,6 +259,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x9f67c3e00fa96fe8ull, "sceAgcCbSetShRegisterRangeDirect", h_sceAgcCbSetShRegisterRangeDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x9fcf2fc770b99d6full, "gettimeofday", h_gettimeofday, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xa10c921147e05d10ull, "sceSaveDataSetupSaveDataMemory2", h_sceSaveDataSetupSaveDataMemory2, "libSceSaveData_native", RL_ORBIS_HLE_PS5 },
+    { 0xa1bbb17538b0905full, "sceNetCtlGetInfo", h_sceNetCtlGetInfo, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
     { 0xa226fbe85ff5d9f9ull, "sceKernelLseek", h_sceKernelLseek, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xa27358f41ca7fd6full, "scePthreadJoin", h_scePthreadJoin, NULL, RL_ORBIS_HLE_BOTH },
     { 0xa2ed7a579861e6c8ull, "sceAgcDcbCondExecGetSize", h_sceAgcDcbCondExecGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
