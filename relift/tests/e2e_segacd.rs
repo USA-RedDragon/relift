@@ -331,31 +331,64 @@ fn sega_cd_distinguishes_frame_limit_from_sub_execution_state() {
 
 #[test]
 fn sega_cd_labels_both_frame_limit_pollers_without_raw_values() {
-    authored_poll_tail(true);
+    authored_poll_tail("stable", &[0x1039, 0x00ff, 0x800e, 0x67f8], true);
 }
 
 #[test]
 fn sega_cd_leaves_alternating_reads_and_progress_writes_unclassified() {
-    authored_poll_tail(false);
+    authored_poll_tail(
+        "progress",
+        &[0x1039, 0x00ff, 0x800e, 0x13c0, 0, 0x3000, 0x67f2],
+        false,
+    );
 }
 
-fn authored_poll_tail(stable: bool) {
+#[test]
+fn sega_cd_labels_absolute_bit_poll() {
+    authored_poll_tail("bit", &[0x0839, 0, 0x00ff, 0x800e, 0x67f6], true);
+}
+
+#[test]
+fn sega_cd_labels_immediate_compare_poll() {
+    authored_poll_tail("cmp", &[0x0c39, 0, 0x00ff, 0x800e, 0x67f6], true);
+}
+
+#[test]
+fn sega_cd_labels_stable_address_register_poll() {
+    authored_poll_tail("reg", &[0x41f9, 0x00ff, 0x800e, 0x1010, 0x67fc], true);
+}
+
+#[test]
+fn sega_cd_labels_poll_with_two_nops() {
+    authored_poll_tail(
+        "nops",
+        &[0x1039, 0x00ff, 0x800e, 0x4e71, 0x4e71, 0x67f4],
+        true,
+    );
+}
+
+#[test]
+fn sega_cd_rejects_unproved_poll_address_form() {
+    authored_poll_tail(
+        "address",
+        &[0x41f9, 0x00ff, 0x800e, 0x1028, 0, 0x67fa],
+        true,
+    );
+}
+
+#[test]
+fn sega_cd_rejects_poll_without_conditional_back_edge() {
+    authored_poll_tail("branch", &[0x1039, 0x00ff, 0x800e, 0x60f8], true);
+}
+
+fn authored_poll_tail(name: &str, sub: &'static [u16], stable: bool) {
     if relift_build::find_tool("python3").is_none() {
         relift_build::skip_test("python3 is required");
         return;
     }
-    let root = tiny::scratch(if stable {
-        "e2e-segacd-poll-tail"
-    } else {
-        "e2e-segacd-poll-progress"
-    });
+    let root = tiny::scratch(&format!("e2e-segacd-poll-{name}"));
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
     let firmware = root.join("authored-poll.bin");
-    let sub: &[u16] = if stable {
-        &[0x1039, 0x00ff, 0x800e, 0x67f8]
-    } else {
-        &[0x1039, 0x00ff, 0x800e, 0x13c0, 0x0000, 0x3000, 0x67f2]
-    };
     relift_cache::write_if_changed(
         &firmware,
         &sub_built_call_table_firmware(SubTableFixture::Idle(sub)),
@@ -402,13 +435,36 @@ raise SystemExit(probe.main())
         text.contains("run_end\tframe limit\nsub_end\tstill running\n"),
         "{text}"
     );
-    let (main, sub) = if stable {
-        ("Sub communication flag", "Main communication flag")
+    let main = if stable {
+        "Sub communication flag"
     } else {
-        ("unclassified", "unclassified")
+        "unclassified"
+    };
+    let reason = match name {
+        "address" => Some("address not absolute"),
+        "branch" => Some("branch not found"),
+        "progress" => Some("write seen in the loop"),
+        _ => None,
+    };
+    let sub = if reason.is_none() {
+        "Main communication flag"
+    } else {
+        "unclassified"
     };
     assert!(text.contains(&format!("main_wait\t{main}\n")), "{text}");
     assert!(text.contains(&format!("sub_wait\t{sub}\n")), "{text}");
+    if !stable {
+        assert!(
+            text.contains("main_wait_reason\tno repeated read\n"),
+            "{text}"
+        );
+    }
+    if let Some(reason) = reason {
+        assert!(
+            text.contains(&format!("sub_wait_reason\t{reason}\n")),
+            "{text}"
+        );
+    }
     assert!(!text.contains("800e") && !text.contains("200f"), "{text}");
 }
 

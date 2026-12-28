@@ -190,9 +190,16 @@ WAIT_LABELS = ("unclassified", "Main communication flag", "Sub communication fla
 def read_poll(path):
     with path.open("rb") as f:
         tail = f.read(4)
-    if len(tail) != 3 or tail[0] != 1 or any(label >= len(WAIT_LABELS) for label in tail[1:]):
+    if len(tail) != 3 or tail[0] not in (1, 2):
         return None
-    return WAIT_LABELS[tail[1]], WAIT_LABELS[tail[2]]
+    reasons = ("no repeated read", "address not absolute", "write seen in the loop", "branch not found")
+    limit = len(WAIT_LABELS) + (len(reasons) if tail[0] == 2 else 0)
+    if any(label >= limit for label in tail[1:]):
+        return None
+    labels = tuple(WAIT_LABELS[label] if label < len(WAIT_LABELS) else "unclassified" for label in tail[1:])
+    if tail[0] == 1:
+        return labels
+    return (*labels, *(reasons[label - len(WAIT_LABELS)] if label >= len(WAIT_LABELS) else None for label in tail[1:]))
 
 
 def run_result(data, returncode, stop, released=None, termination=None, waits=None):
@@ -208,9 +215,13 @@ def run_result(data, returncode, stop, released=None, termination=None, waits=No
                 run_end, sub_end = termination
                 stop += (f"run_end\t{run_end}", f"sub_end\t{sub_end}")
                 if run_end == "frame limit" and waits is not None:
-                    main, sub = waits
+                    main, sub, *reasons = waits
                     sub = sub if sub_end == "still running" else "unclassified"
                     stop += (f"main_wait\t{main}", f"sub_wait\t{sub}")
+                    if reasons and reasons[0]:
+                        stop += (f"main_wait_reason\t{reasons[0]}",)
+                    if reasons and reasons[1] and sub_end == "still running":
+                        stop += (f"sub_wait_reason\t{reasons[1]}",)
                 else:
                     stop += ("sub_wait\tunclassified",)
     return ("fail" if returncode and result == "pass" else result), stop

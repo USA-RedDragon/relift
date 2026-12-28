@@ -439,6 +439,11 @@ int md_machine_run(md_machine *m)
     return m->state->result;
 }
 
+const rl_ctx *md_machine_main_context(const md_machine *m)
+{
+    return m && m->state && m->state->main_thread ? m->state->main_thread->ctx : NULL;
+}
+
 void md_machine_free(md_machine *m)
 {
     md_state *s = m->state;

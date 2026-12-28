@@ -92,6 +92,7 @@ typedef struct segacd_poll_tail {
     uint16_t value;
     uint8_t lanes;
     uint8_t matches;
+    bool wrote;
 } segacd_poll_tail;
 
 /** @brief What the machine needs from the console around it. */
@@ -171,7 +172,8 @@ typedef struct segacd_machine {
 
 /** @brief Clears the machine and wires the devices; no disc, sub CPU held. Allocates sub_mem. Returns 0 or -1. ints.opaque is m. */
 int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg);
-uint8_t segacd_machine_poll_label(const segacd_machine *m, bool sub, const uint8_t *cart, uint32_t size);
+uint8_t segacd_machine_poll_label(const segacd_machine *m, bool sub, const uint8_t *cart, uint32_t size,
+                                  const rl_ctx *main_ctx);
 /** @brief Frees what init and attach allocated. Call after rl_sched_destroy of the scheduler it was attached to. */
 void segacd_machine_free(segacd_machine *m);
 /** @brief Power on (reset false) or a console reset (true): every device and the timeline position. */

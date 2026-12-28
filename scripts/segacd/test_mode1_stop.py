@@ -72,7 +72,7 @@ class StopTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "poll"
-            for data in (b"", b"\x02\x02\x01", b"\x01\x02\xff", b"\x01\x02\x01X"):
+            for data in (b"", b"\x03\x02\x01", b"\x01\x02\xff", b"\x01\x02\x01X"):
                 path.write_bytes(data)
                 self.assertIsNone(read_poll(path))
             path.write_bytes(b"\x01\x02\x01")
