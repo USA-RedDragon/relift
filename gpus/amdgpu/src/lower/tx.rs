@@ -575,7 +575,7 @@ impl Tx {
         self.opk(op::I_ADD, lane, KAT_VGPR + 32 * n)
     }
 
-    fn indexed_ptr(&mut self, reg: u32, lane: u32) -> u32 {
+    pub(super) fn indexed_ptr(&mut self, reg: u32, lane: u32) -> u32 {
         let base = self.opk(op::SHIFT_LEFT_LOGICAL, reg, if self.wave64 { 6 } else { 5 });
         let index = self.op(op::I_ADD, base, lane);
         if self.kat {

@@ -1035,7 +1035,7 @@ impl Tx {
                 )
         } else if unary {
             matches!(
-                i.op().opcode, 1 | 5..=8 | 12..=13 | 17..=20 | 33..=37 | 39 | 43 | 55..=59
+                i.op().opcode, 1 | 5..=8 | 12..=13 | 17..=20 | 33..=37 | 39 | 43 | 55..=59 | 66..=68
             )
         } else {
             matches!(
@@ -1096,6 +1096,27 @@ impl Tx {
         let b = i.raw[0] >> 9 & 255;
         let d = self.vfield(i, "VDST")?;
         let zero = self.cu(0);
+        let relative = match i.name() {
+            "V_MOVRELD_B32" | "V_MOVRELS_B32" | "V_MOVRELSD_B32" => {
+                let m = self.sreg(124);
+                let read = i.name() != "V_MOVRELD_B32";
+                let write = i.name() != "V_MOVRELS_B32";
+                let last = (if read { a } else { 0 }).max(if write { d } else { 0 });
+                let ok = self.testk(op::U_LESS_THAN, m, 256 - last);
+                let from = if read {
+                    self.opk(op::I_ADD, m, a)
+                } else {
+                    self.cu(a)
+                };
+                let to = if write {
+                    self.opk(op::I_ADD, m, d)
+                } else {
+                    self.cu(d)
+                };
+                Some((from, to, ok))
+            }
+            _ => None,
+        };
         self.masked_lanes(enabled, upper, |t, l| {
             let col = t.opk(op::BITWISE_AND, l, 15);
             let first = t.testk(op::U_LESS_THAN, col, 8);
@@ -1113,6 +1134,24 @@ impl Tx {
             if !fi {
                 let active = t.source_active(exec, src);
                 fetch = t.and_b(fetch, active);
+            }
+            if let Some((from, to, ok)) = relative {
+                let bits = t.selk(ok, 0, super::fault::VGPR);
+                t.fault(bits);
+                return t.when(ok, |t| {
+                    let source = t.indexed_ptr(from, src);
+                    let value = t.ld(source);
+                    let fallback = if bound {
+                        zero
+                    } else {
+                        let dest = t.indexed_ptr(to, l);
+                        t.ld(dest)
+                    };
+                    let value = t.sel(fetch, value, fallback);
+                    let p = t.staged_lane(l);
+                    t.st(p, value);
+                    Ok(())
+                });
             }
             let x = t.vreg(a, src);
             let x = t.sel(fetch, x, zero);
@@ -1138,6 +1177,13 @@ impl Tx {
         self.masked_lanes(enabled, upper, |t, l| {
             let p = t.staged_lane(l);
             let r = t.ld(p);
+            if let Some((_, to, ok)) = relative {
+                return t.when(ok, |t| {
+                    let dest = t.indexed_ptr(to, l);
+                    t.st(dest, r);
+                    Ok(())
+                });
+            }
             t.set_vreg(d, l, r);
             Ok(())
         })

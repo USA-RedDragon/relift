@@ -129,6 +129,28 @@ fn dpp16_scan_and_masks() {
 }
 
 #[test]
+fn dpp_relative_moves_select_before_writing() {
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xff7ebbaa;
+    w.s[M0 as usize] = 2;
+    w.v[2] = std::array::from_fn(|l| 100 + l as u32);
+    for (src, control, xor) in [(234, 0x05397700, 7), (250, 0xff054000, 15)] {
+        for (op, dst, from) in [(66, 0, 2), (67, 2, 0), (68, 0, 0)] {
+            let words = [vop1(op, dst, src)[0], control | from];
+            let out = sdwa(words, &w);
+            assert_eq!(out.fault, 0);
+            for l in 0..32 {
+                let active = w.s[EXEC_LO as usize] >> l & 1 != 0;
+                assert_eq!(out.v[2][l], w.v[2][if active { l ^ xor } else { l }]);
+            }
+            w.s[M0 as usize] = 256;
+            assert_ne!(sdwa(words, &w).fault, 0);
+            w.s[M0 as usize] = 2;
+        }
+    }
+}
+
+#[test]
 fn dpp_fetch_and_bounds_match_gfx1036() {
     let mut w = Wave::new();
     w.s[EXEC_LO as usize] = 0xff7ebbaa;
