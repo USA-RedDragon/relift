@@ -639,6 +639,18 @@ mod file_proc {
     }
 }
 
+mod file_threads {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_threads.S"), b"Y", 56);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_threads.S"), b"Y", 56);
+    }
+}
+
 mod file_fcntl {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(
