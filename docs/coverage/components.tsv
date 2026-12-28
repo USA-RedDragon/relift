@@ -491,6 +491,7 @@ runtime/guests/gc	gc	Registers: Hollywood, MI, PI, EXI, DI
 runtime/guests/gc	gc	Wii IOS and IPC	
 runtime/guests/linux	linux	arm64 syscalls	
 runtime/guests/linux	linux	Arm EABI syscalls	
+runtime/guests/linux	linux	PowerPC 32-bit syscalls	Linux PPC32 syscall dispatch
 runtime/guests/linux	linux	i386 syscalls	
 runtime/guests/linux	linux	x86-64 syscalls	
 runtime/guests/linux	linux	MIPS o32 syscalls	Linux o32 syscall dispatch

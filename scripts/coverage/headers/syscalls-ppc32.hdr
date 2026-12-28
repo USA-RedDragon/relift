@@ -1,0 +1,4 @@
+# title: Linux system calls of the 32-bit PowerPC ABI
+# source: Linux kernel arch/powerpc/kernel/syscalls/syscall.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/arch/powerpc/kernel/syscalls/syscall.tbl (abis common, nospu and 32), tag {linux.tag}
+# scope: Every number named for the 32-bit PowerPC ABI. Reviewed selectors have explicit coverage marks; named calls remain missing absent a mark, except numbers that always return ENOSYS.
+id	name	group

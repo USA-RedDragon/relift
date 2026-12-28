@@ -360,6 +360,12 @@ static int64_t ppc_stat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_put_as(a[1], w, "3w2h14w") ? 0 : -L_EFAULT;
 }
 
+/// coverage: linux/syscalls-ppc32 1 3 4 5 6 8 9 14 16 18 20 28 36 42 54 55 82 83 84 89 91 92 93 95
+/// coverage: linux/syscalls-ppc32 104 105 125 133 140 141 142 144 148 150 151 152 153 172 181 186 191 192 193 194 197 204 205 206
+/// coverage: linux/syscalls-ppc32 209 210 211 212 213 214 215 216 217 218 219 220 226 227 228 229 230 231 233 236 237 239 254
+/// coverage: linux/syscalls-ppc32 273 274 275 276 277 280 283 284 285 286 287 288 289 307 308 309 317 320 321 348 357 365
+/// coverage: linux/syscalls-ppc32 378 379 380 381 388 413 416 437 439 441 463 464 465 466
+/// coverage: linux/syscalls-ppc32 106 107 108 355 356
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     uint64_t b[6];

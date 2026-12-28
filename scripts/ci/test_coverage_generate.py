@@ -34,6 +34,17 @@ class Parsers(unittest.TestCase):
         rows = gen.linux_rows("syscalls-mips-n32", "v0", fetch, ({"fork": "process"}, {}))
         self.assertEqual(rows, [("6003", "fork", "process")])
 
+    def test_powerpc32_selects_common_nospu_and_32_bit_rows(self):
+        tbl = ("0\tcommon\trestart_syscall\tsys_restart_syscall\n"
+               "20\tnospu\tgetpid\tsys_getpid\n"
+               "82\t32\tselect\tsys_old_select\n"
+               "82\t64\tselect\tsys_ni_syscall\n"
+               "123\tspu\tunused_spu_call\tsys_ni_syscall\n")
+        fetch = Fixed({"arch/powerpc/kernel/syscalls/syscall.tbl": tbl})
+        rows = gen.linux_rows("syscalls-ppc32", "v0", fetch, ({"select": "file"}, {}))
+        self.assertEqual([(nr, name) for nr, name, _ in rows],
+                         [("0", "restart_syscall"), ("20", "getpid"), ("82", "select")])
+
     def test_linux_group_overrides_beat_names(self):
         tbl = "0\tcommon\tmseal\t\tsys_mseal\n"
         fetch = Fixed({"arch/x86/entry/syscalls/syscall_64.tbl": tbl})

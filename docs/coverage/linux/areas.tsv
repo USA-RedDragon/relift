@@ -8,6 +8,7 @@ arm64 syscalls	os	syscalls-arm64	*	Kernel calls
 i386 syscalls	os	syscalls-i386	*	Kernel calls
 x86-64 syscalls	os	syscalls-x86_64	*	Kernel calls
 Arm EABI syscalls	os	syscalls-arm	*	Kernel calls
+PowerPC 32-bit syscalls	os	syscalls-ppc32	*	Kernel calls
 MIPS o32 syscalls	os	syscalls-mips-o32	*	Kernel calls
 MIPS n32 syscalls	os	syscalls-mips-n32	*	Kernel calls
 MIPS n64 syscalls	os	syscalls-mips-n64	*	Kernel calls
