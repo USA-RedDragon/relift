@@ -4776,6 +4776,26 @@ refs = ["sgb-upload-palette-selected.png"]
 timeout_frames = 35
 
 [[case]]
+id = "hw-sgb-upload-palette-renderless-sgb"
+rom = "sgb-upload-palette.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png_fixed"
+refs = ["sgb-upload-palette-selected.png"]
+timeout_frames = 35
+
+[[case]]
+id = "hw-sgb-upload-palette-renderless-sgb2"
+rom = "sgb-upload-palette.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png_fixed"
+refs = ["sgb-upload-palette-selected.png"]
+timeout_frames = 35
+
+[[case]]
 id = "hw-sgb-upload-atf-stored-sgb"
 rom = "sgb-upload-atf.gb"
 local = true
