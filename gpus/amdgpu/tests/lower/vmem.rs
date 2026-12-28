@@ -69,6 +69,462 @@ fn ps5_global_x2_atomic_exchange_writes_both_words_and_preserves_old_pair() {
 }
 
 #[test]
+fn ps5_global_x2_integer_ops_cover_wrap_and_signed_order() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{ABI_BINDING, ABI_FAULT, Lower, MEMORY_BINDING, Options},
+    };
+    use relift_gpu_spvi::{Memory, group::run_workgroup};
+
+    let o = Options::compute_wave(6, [1, 1, 1], 0, 0);
+    let cases = [
+        (81, 0x8765_4321_0abc_def0u64, 9, 0x8765_4321_0abc_def0u64, 9),
+        (
+            81,
+            0x8765_4321_0abc_def0,
+            9,
+            0x8765_4320_0abc_def0,
+            0x8765_4321_0abc_def0,
+        ),
+        (82, u64::MAX, 4, 0, 3),
+        (83, 2, 5, 0, u64::MAX - 2),
+        (85, 1 << 63, 23, 0, 1 << 63),
+        (86, 1 << 63, 23, 0, 23),
+        (87, 1 << 63, 23, 0, 23),
+        (88, 1 << 63, 23, 0, 1 << 63),
+        (
+            89,
+            0x1fe0_1345_ff92_0000,
+            0xff00_0000_ff00_ff00,
+            0,
+            0x1f00_0000_ff00_0000,
+        ),
+        (
+            90,
+            0x1fe0_1345_ff92_0000,
+            0xff00_0000_ff00_ff00,
+            0,
+            0xffe0_1345_ff92_ff00,
+        ),
+        (
+            91,
+            0x1fe0_1345_ff92_0000,
+            0xff00_0000_ff00_ff00,
+            0,
+            0xe0e0_1345_0092_ff00,
+        ),
+        (92, 1 << 32, 1 << 32, 0, 0),
+        (92, 1 << 32, (1 << 32) + 1, 0, (1 << 32) + 1),
+        (93, 0, 1 << 32, 0, 1 << 32),
+        (93, 9, 8, 0, 8),
+        (93, 1 << 32, 1 << 32, 0, (1 << 32) - 1),
+    ];
+    let sentinel = 0x1357_9bdf_2468_ace0u64;
+    for (opcode, old, value, compare, expected) in cases {
+        for glc in [0, 1] {
+            let mut ins = global(opcode, 8, 0, 4, 0, 0);
+            ins[0] |= glc << 16;
+            let words = prog(&[
+                vop1(1, 4, 2),
+                vop1(1, 5, 3),
+                vop1(1, 6, 4),
+                vop1(1, 7, 5),
+                vec![vop1(1, 8, 255)[0], sentinel as u32],
+                vec![vop1(1, 9, 255)[0], (sentinel >> 32) as u32],
+                ins,
+                global(28, 0, 0, 8, 0, 8),
+                global(28, 0, 0, 9, 0, 12),
+            ]);
+            let p = Isa::Ps5.decode_all(&words).unwrap();
+            let shader = Isa::Ps5
+                .lower(&p, &o)
+                .unwrap_or_else(|e| panic!("GLOBAL X2 opcode {opcode}, GLC {glc}: {e}"));
+            spirv_val(&shader);
+            let mut e = env();
+            e.uniforms.insert((0, ABI_BINDING), 0x10000);
+            e.uniforms.insert((0, MEMORY_BINDING), 0x100000);
+            let mut mem = Memory {
+                regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![0; 16])],
+            };
+            mem.write(0x10008, 8, value);
+            mem.write(0x10010, 8, compare);
+            mem.write(0x100000, 8, old);
+            let mut done = run_workgroup(
+                &shader,
+                &e,
+                &Memory { regions: vec![] },
+                mem,
+                [1, 1, 1],
+                1,
+                1_000_000,
+            )
+            .unwrap();
+            assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+            assert_eq!(
+                done.mem.read(0x100000, 8),
+                expected,
+                "GLOBAL X2 opcode {opcode}, GLC {glc}"
+            );
+            assert_eq!(
+                done.mem.read(0x100008, 8),
+                if glc == 1 { old } else { sentinel }
+            );
+        }
+    }
+}
+#[test]
+fn ps5_global_x2_float_ops_match_native_rdna2_edge_values() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{ABI_BINDING, ABI_FAULT, Lower, MEMORY_BINDING, Options},
+    };
+    use relift_gpu_spvi::{Memory, group::run_workgroup};
+
+    let cases: &[(u32, u8, u64, u64, u64, u64)] = &[
+        (
+            94,
+            0x00,
+            0x0000000000000000,
+            0x0000000000000000,
+            0x0000000000000000,
+            0x0000000000000000,
+        ),
+        (
+            94,
+            0x00,
+            0x0000000000000001,
+            0x3ff0000000000000,
+            0x0000000000000001,
+            0x3ff0000000000000,
+        ),
+        (
+            94,
+            0x00,
+            0x7ff0000000000001,
+            0x12345678aaaaaaaa,
+            0x7ff0000000000001,
+            0x7ff0000000000001,
+        ),
+        (
+            94,
+            0x00,
+            0x0000000000000000,
+            0x8000000000000000,
+            0x8000000000000000,
+            0x8000000000000000,
+        ),
+        (
+            94,
+            0x00,
+            0x0000000000000001,
+            0xbff0000000000000,
+            0x8000000000000001,
+            0xbff0000000000000,
+        ),
+        (
+            94,
+            0x00,
+            0x0000000000000001,
+            0xffffffffffffffff,
+            0x0000000000000000,
+            0xffffffffffffffff,
+        ),
+        (
+            94,
+            0xc0,
+            0x0000000000000000,
+            0x0000000000000000,
+            0x0000000000000000,
+            0x0000000000000000,
+        ),
+        (
+            94,
+            0xc0,
+            0x0000000000000001,
+            0x3ff0000000000000,
+            0x0000000000000001,
+            0x3ff0000000000000,
+        ),
+        (
+            94,
+            0xc0,
+            0x7ff0000000000001,
+            0x12345678aaaaaaaa,
+            0x7ff0000000000001,
+            0x7ff0000000000001,
+        ),
+        (
+            94,
+            0xc0,
+            0x0000000000000000,
+            0x8000000000000000,
+            0x8000000000000000,
+            0x8000000000000000,
+        ),
+        (
+            94,
+            0xc0,
+            0x0000000000000001,
+            0xbff0000000000000,
+            0x8000000000000001,
+            0x0000000000000001,
+        ),
+        (
+            94,
+            0xc0,
+            0x0000000000000001,
+            0xffffffffffffffff,
+            0x0000000000000000,
+            0x0000000000000001,
+        ),
+        (
+            95,
+            0x00,
+            0x8000000000000000,
+            0x8010000000000000,
+            0x8000000000000000,
+            0x8010000000000000,
+        ),
+        (
+            95,
+            0x00,
+            0x0000000000000001,
+            0x3ff0000000000000,
+            0x0000000000000001,
+            0x0000000000000000,
+        ),
+        (
+            95,
+            0x00,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+        ),
+        (
+            95,
+            0x00,
+            0x7ff0000000000001,
+            0x12345678aaaaaaaa,
+            0x7ff0000000000001,
+            0x7ff8000000000001,
+        ),
+        (
+            95,
+            0x00,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+        ),
+        (
+            95,
+            0x00,
+            0x8000000000000000,
+            0x7ff0000000000000,
+            0x0000000000000000,
+            0x8000000000000000,
+        ),
+        (
+            95,
+            0xc0,
+            0x8000000000000000,
+            0x8010000000000000,
+            0x8000000000000000,
+            0x8010000000000000,
+        ),
+        (
+            95,
+            0xc0,
+            0x0000000000000001,
+            0x3ff0000000000000,
+            0x0000000000000001,
+            0x0000000000000001,
+        ),
+        (
+            95,
+            0xc0,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+        ),
+        (
+            95,
+            0xc0,
+            0x7ff0000000000001,
+            0x12345678aaaaaaaa,
+            0x7ff0000000000001,
+            0x7ff8000000000001,
+        ),
+        (
+            95,
+            0xc0,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+        ),
+        (
+            95,
+            0xc0,
+            0x8000000000000000,
+            0x7ff0000000000000,
+            0x0000000000000000,
+            0x8000000000000000,
+        ),
+        (
+            96,
+            0x00,
+            0x8000000000000000,
+            0x8010000000000000,
+            0x8000000000000000,
+            0x8000000000000000,
+        ),
+        (
+            96,
+            0x00,
+            0x0000000000000001,
+            0x3ff0000000000000,
+            0x0000000000000001,
+            0x3ff0000000000000,
+        ),
+        (
+            96,
+            0x00,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+        ),
+        (
+            96,
+            0x00,
+            0x7ff0000000000001,
+            0x12345678aaaaaaaa,
+            0x7ff0000000000001,
+            0x7ff8000000000001,
+        ),
+        (
+            96,
+            0x00,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+        ),
+        (
+            96,
+            0x00,
+            0x8000000000000000,
+            0x7ff0000000000000,
+            0x0000000000000000,
+            0x7ff0000000000000,
+        ),
+        (
+            96,
+            0xc0,
+            0x8000000000000000,
+            0x8010000000000000,
+            0x8000000000000000,
+            0x8000000000000000,
+        ),
+        (
+            96,
+            0xc0,
+            0x0000000000000001,
+            0x3ff0000000000000,
+            0x0000000000000001,
+            0x3ff0000000000000,
+        ),
+        (
+            96,
+            0xc0,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+            0x7ff0000000000000,
+        ),
+        (
+            96,
+            0xc0,
+            0x7ff0000000000001,
+            0x12345678aaaaaaaa,
+            0x7ff0000000000001,
+            0x7ff8000000000001,
+        ),
+        (
+            96,
+            0xc0,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+            0x7ff8000000000999,
+        ),
+        (
+            96,
+            0xc0,
+            0x8000000000000000,
+            0x7ff0000000000000,
+            0x0000000000000000,
+            0x7ff0000000000000,
+        ),
+    ];
+    let sentinel = 0x1357_9bdf_2468_ace0u64;
+    for &(opcode, mode, old, value, compare, expected) in cases {
+        let mut o = Options::compute_wave(6, [1, 1, 1], 0, 0);
+        o.float_mode = mode;
+        for glc in [0, 1] {
+            let mut ins = global(opcode, 8, 0, 4, 0, 0);
+            ins[0] |= glc << 16;
+            let words = prog(&[
+                vop1(1, 4, 2),
+                vop1(1, 5, 3),
+                vop1(1, 6, 4),
+                vop1(1, 7, 5),
+                vec![vop1(1, 8, 255)[0], sentinel as u32],
+                vec![vop1(1, 9, 255)[0], (sentinel >> 32) as u32],
+                ins,
+                global(28, 0, 0, 8, 0, 8),
+                global(28, 0, 0, 9, 0, 12),
+            ]);
+            let p = Isa::Ps5.decode_all(&words).unwrap();
+            let shader = Isa::Ps5
+                .lower(&p, &o)
+                .unwrap_or_else(|e| panic!("GLOBAL X2 opcode {opcode}, GLC {glc}: {e}"));
+            let mut e = env();
+            e.uniforms.insert((0, ABI_BINDING), 0x10000);
+            e.uniforms.insert((0, MEMORY_BINDING), 0x100000);
+            let mut mem = Memory {
+                regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![0; 16])],
+            };
+            mem.write(0x10008, 8, value);
+            mem.write(0x10010, 8, compare);
+            mem.write(0x100000, 8, old);
+            let mut done = run_workgroup(
+                &shader,
+                &e,
+                &Memory { regions: vec![] },
+                mem,
+                [1, 1, 1],
+                1,
+                1_000_000,
+            )
+            .unwrap();
+            assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+            assert_eq!(
+                done.mem.read(0x100000, 8),
+                expected,
+                "GLOBAL X2 opcode {opcode}, GLC {glc}"
+            );
+            assert_eq!(
+                done.mem.read(0x100008, 8),
+                if glc == 1 { old } else { sentinel }
+            );
+        }
+    }
+}
+#[test]
 fn ps5_global_integer_atomics() {
     use relift_gpu_amdgpu::lower::Lower;
     use relift_gpu_amdgpu::{Decode, Isa};
