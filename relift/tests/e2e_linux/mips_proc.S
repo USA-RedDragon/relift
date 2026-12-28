@@ -16,6 +16,19 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_mount, 5160
+.equ SYS_umount2, 5161
+.equ SYS_pivot_root, 5151
+.equ SYS_swapon, 5162
+.equ SYS_swapoff, 5163
+.equ SYS_fsopen, 5430
+.equ SYS_fspick, 5433
+.equ SYS_fsconfig, 5431
+.equ SYS_fsmount, 5432
+.equ SYS_move_mount, 5429
+.equ SYS_mount_setattr, 5442
+.equ SYS_quotactl, 5172
+.equ SYS_quotactl_fd, 5443
 .equ SYS_rt_sigqueueinfo, 5127
 .equ SYS_rt_tgsigqueueinfo, 5291
 .equ SYS_sigaltstack, 5129
@@ -106,6 +119,19 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_mount, 6160
+.equ SYS_umount2, 6161
+.equ SYS_pivot_root, 6151
+.equ SYS_swapon, 6162
+.equ SYS_swapoff, 6163
+.equ SYS_fsopen, 6430
+.equ SYS_fspick, 6433
+.equ SYS_fsconfig, 6431
+.equ SYS_fsmount, 6432
+.equ SYS_move_mount, 6429
+.equ SYS_mount_setattr, 6442
+.equ SYS_quotactl, 6172
+.equ SYS_quotactl_fd, 6443
 .equ SYS_rt_sigqueueinfo, 6127
 .equ SYS_rt_tgsigqueueinfo, 6295
 .equ SYS_sigaltstack, 6129
@@ -201,6 +227,20 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_mount, 4021
+.equ SYS_umount, 4022
+.equ SYS_umount2, 4052
+.equ SYS_pivot_root, 4216
+.equ SYS_swapon, 4087
+.equ SYS_swapoff, 4115
+.equ SYS_fsopen, 4430
+.equ SYS_fspick, 4433
+.equ SYS_fsconfig, 4431
+.equ SYS_fsmount, 4432
+.equ SYS_move_mount, 4429
+.equ SYS_mount_setattr, 4442
+.equ SYS_quotactl, 4131
+.equ SYS_quotactl_fd, 4443
 .equ SYS_rt_sigqueueinfo, 4198
 .equ SYS_rt_tgsigqueueinfo, 4332
 .equ SYS_sigaltstack, 4206
@@ -341,6 +381,86 @@ _start:
     check $2, 4
     .endm
     move $22, $zero
+    .macro mount_error nr, expected
+    addiu $2, $zero, \nr
+    syscall
+    check $7, 1
+    .if (\nr == SYS_quotactl) || (\nr == SYS_quotactl_fd)
+    addiu $8, $zero, 89
+    bne $2, $8, 1f
+    nop
+    addiu $22, $zero, 1
+    b 2f
+    nop
+1:
+    .endif
+    check $2, \expected
+2:
+    .endm
+    addiu $4, $zero, 0
+    PTR $5, mount_dir
+    addiu $6, $zero, 0
+    addiu $7, $zero, 0
+    addiu $8, $zero, 0
+    sw $8, 16($sp)
+    mount_error SYS_mount, 1
+#if !ABI_BITS
+    PTR $4, mount_dir
+    mount_error SYS_umount, 1
+#endif
+    PTR $4, mount_dir
+    addiu $5, $zero, 16
+    mount_error SYS_umount2, 22
+    PTR $4, mount_dir
+    PTR $5, mount_dir
+    mount_error SYS_pivot_root, 1
+    PTR $4, mount_dir
+    addiu $5, $zero, 0
+    mount_error SYS_swapon, 1
+    PTR $4, mount_dir
+    mount_error SYS_swapoff, 1
+    PTR $4, mount_dir
+    addiu $5, $zero, 0
+    mount_error SYS_fsopen, 1
+    addiu $4, $zero, -100
+    PTR $5, mount_dir
+    addiu $6, $zero, 0
+    mount_error SYS_fspick, 1
+    addiu $4, $zero, -1
+    addiu $5, $zero, 0
+    PTR $6, mount_dir
+    addiu $7, $zero, 0
+    addiu $8, $zero, 0
+    sw $8, 16($sp)
+    mount_error SYS_fsconfig, 22
+    addiu $4, $zero, -1
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    mount_error SYS_fsmount, 1
+    addiu $4, $zero, -100
+    PTR $5, mount_dir
+    addiu $6, $zero, -100
+    PTR $7, mount_dir
+    addiu $8, $zero, 0
+    sw $8, 16($sp)
+    mount_error SYS_move_mount, 1
+    addiu $4, $zero, -100
+    PTR $5, mount_dir
+    addiu $6, $zero, 0
+    addiu $7, $zero, 0
+    addiu $8, $zero, 0
+    sw $8, 16($sp)
+    mount_error SYS_mount_setattr, 22
+    addiu $4, $zero, 255
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    addiu $7, $zero, 0
+    mount_error SYS_quotactl, 22
+    addiu $4, $zero, -1
+    addiu $5, $zero, 0
+    addiu $6, $zero, 0
+    addiu $7, $zero, 0
+    mount_error SYS_quotactl_fd, 9
     addiu $8, $zero, 124
     sw $8, 116($sp)
     sw $zero, 120($sp)
@@ -1101,6 +1221,7 @@ fail:
     syscall
 .size _start, .-_start
 .section .rodata
+mount_dir: .asciz "."
 task_name: .asciz "mips"
 .balign 8
 sem_timeout: .dword 0, 0

@@ -19,7 +19,7 @@ enum mips_args {
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
     MARG_OPEN_HOW, MARG_ADVISE, MARG_AHEAD,
-    MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
+    MARG_UMOUNT, MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
@@ -278,6 +278,20 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4118, 6072, 5072}, NR_fsync, MARG_DIRECT},
         {{4133, 6079, 5079}, NR_fchdir, MARG_DIRECT},
         {{4143, 6071, 5071}, NR_flock, MARG_DIRECT},
+        {{4021, 6160, 5160}, NR_mount, MARG_FIVE},
+        {{4022, 0, 0}, NR_umount2, MARG_UMOUNT},
+        {{4052, 6161, 5161}, NR_umount2, MARG_DIRECT},
+        {{4216, 6151, 5151}, NR_pivot_root, MARG_DIRECT},
+        {{4087, 6162, 5162}, NR_swapon, MARG_DIRECT},
+        {{4115, 6163, 5163}, NR_swapoff, MARG_DIRECT},
+        {{4430, 6430, 5430}, NR_fsopen, MARG_DIRECT},
+        {{4433, 6433, 5433}, NR_fspick, MARG_DIRECT},
+        {{4431, 6431, 5431}, NR_fsconfig, MARG_FIVE},
+        {{4432, 6432, 5432}, NR_fsmount, MARG_DIRECT},
+        {{4429, 6429, 5429}, NR_move_mount, MARG_FIVE},
+        {{4442, 6442, 5442}, NR_mount_setattr, MARG_FIVE},
+        {{4131, 6172, 5172}, NR_quotactl, MARG_DIRECT},
+        {{4443, 6443, 5443}, NR_quotactl_fd, MARG_DIRECT},
         {{4099, 6134, 5134}, NR_statfs, MARG_STATFS},
         {{4100, 6135, 5135}, NR_fstatfs, MARG_STATFS},
         {{4255, 6217, 0}, NR_statfs, MARG_STATFS64},
@@ -652,6 +666,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             if (shape == MARG_ADVISE)
                 args[2] = a[2];
         }
+        break;
+    case MARG_UMOUNT:
+        args[1] = 0;
         break;
     case MARG_FORK:
         memset(args, 0, sizeof args);
