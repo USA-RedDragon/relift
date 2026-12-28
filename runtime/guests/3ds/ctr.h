@@ -146,6 +146,7 @@ typedef struct ctr_guest_port ctr_guest_port;
 
 typedef struct ctr_ipc_mapping {
     uint32_t source, target, descriptor;
+    ctr_obj *shared_owner;
 } ctr_ipc_mapping;
 
 /** @brief One endpoint; the server tracks the client and receiving threads of its active request. */
@@ -365,8 +366,8 @@ ctr_thread *ctr_self(rl_ctx *c);
 /** @{ */
 /** @brief Reserves the address space and maps config memory, the shared page and the segments. Returns 0 or -1. */
 int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size);
-bool ctr_ipc_partial_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor);
-bool ctr_ipc_partial_unmap(const ctr_ipc_mapping *m);
+bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor);
+bool ctr_ipc_unmap(const ctr_ipc_mapping *m);
 /** @brief Frees the address space. */
 void ctr_mem_fini(void);
 /** @brief svcControlMemory: op, addr0, addr1, size, perm; the address in *out. */

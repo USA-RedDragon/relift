@@ -578,6 +578,84 @@ static uint64_t ipc_mapped_server(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint64_t ipc_shared_pages_client(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const uint32_t src = CTR_SHARED_BASE + CTR_PAGE, length = 2u * CTR_PAGE;
+    uint32_t tls = ctr_cmdbuf(ctr_self(c));
+    ctr_write32(tls, 0x00010002u);
+    ctr_write32(tls + 4u, (length << 4) | 0xEu);
+    ctr_write32(tls + 8u, src);
+    if (svc(c, 0x32) || c->r[0] != CTR_OK || ctr_read32(tls) != 0x00010002u ||
+        ctr_read32(tls + 4u) != ((length << 4) | 0xEu) ||
+        ctr_read32(src) != 0x456789ABu || ctr_read32(src + length - 4u) != 0x12345678u)
+        return RL_PENDING;
+    ctr_write32(LOG + 0xAB0u, 1);
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const uint32_t src = CTR_SHARED_BASE + CTR_PAGE, length = 2u * CTR_PAGE;
+    const uint32_t list = LOG + 0xAB4u;
+    c->r[0] = 3;
+    c->r[1] = 0;
+    c->r[2] = 3u * CTR_PAGE;
+    c->r[3] = 3;
+    if (svc(c, 0x1E) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    const uint32_t block = c->r[1];
+    c->r[0] = block;
+    c->r[1] = CTR_SHARED_BASE;
+    c->r[2] = 3;
+    if (svc(c, 0x1F) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    ctr_write32(src - 4u, 0xDEADBEEFu);
+    ctr_write32(src, 0xBADC0DEu);
+    ctr_write32(src + length - 4u, 0xABCDEF01u);
+    if (svc(c, 0x49) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    uint32_t server = c->r[1];
+    ctr_write32(list, server);
+    c->r[0] = 0x28;
+    c->r[1] = TEXT + 0xFA0u;
+    c->r[3] = CTR_STACK_TOP - CTR_PAGE;
+    c->r[4] = 0;
+    if (svc(c, 0x08) || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    uint32_t worker = c->r[1];
+    c->r[1] = list;
+    c->r[2] = 1;
+    c->r[3] = 0;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0)
+        return RL_PENDING;
+    uint32_t tls = ctr_cmdbuf(ctr_self(c)), dst = ctr_read32(tls + 8u), q[4];
+    if (ctr_read32(tls) != 0x00010002u || ctr_read32(tls + 4u) != ((length << 4) | 0xEu) ||
+        dst < 0x04001000u || dst >= CTR_HEAP_BASE - length || (dst & (CTR_PAGE - 1u)) ||
+        ctr_mem_ok(dst - CTR_PAGE, 1, false) || ctr_mem_ok(dst + length, 1, false) ||
+        ctr_query_memory(dst, q) != CTR_OK || q[2] != 3 ||
+        ctr_read32(dst) != 0xBADC0DEu || ctr_read32(dst + length - 4u) != 0xABCDEF01u)
+        return RL_PENDING;
+    ctr_write32(dst, 0x456789ABu);
+    ctr_write32(src + length - 4u, 0x12345678u);
+    if (ctr_read32(src) != 0x456789ABu || ctr_read32(dst + length - 4u) != 0x12345678u ||
+        ctr_read32(src - 4u) != 0xDEADBEEFu || ctr_query_memory(src, q) != CTR_OK || q[2] != 3)
+        return RL_PENDING;
+    c->r[2] = 0;
+    c->r[3] = server;
+    if (svc(c, 0x4F) || c->r[0] != CTR_OK || ctr_mem_ok(dst, 1, false) ||
+        ctr_mem_ok(dst + length - 1u, 1, false) || !ctr_mem_ok(src, length, true))
+        return RL_PENDING;
+    c->r[0] = worker;
+    c->r[2] = 100000000u;
+    c->r[3] = 0;
+    if (svc(c, 0x24) || c->r[0] != CTR_OK || ctr_read32(LOG + 0xAB0u) != 1)
+        return RL_PENDING;
+    log_ch('S');
+    return (uint64_t)svc(c, 0x03);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -597,6 +675,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xF00u, 4, RL_FN_MAY_UNWIND, ipc_static_client },
     { TEXT + 0xF40u, 4, RL_FN_MAY_UNWIND, ipc_mapped_client },
     { TEXT + 0xF80u, 4, RL_FN_MAY_UNWIND, ipc_mapped_server },
+    { TEXT + 0xFA0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_client },
+    { TEXT + 0xFC0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_server },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -1421,6 +1501,18 @@ TEST(guest_session_copies_a_request_and_reply_between_threads)
     CHECK_EQ(code, 0);
     CHECK_EQ(ctr_read32(LOG), 1);
     CHECK_EQ(ctr_read32(LOG + 4), 'I');
+}
+
+TEST(guest_ipc_complete_shared_pages_alias_storage_before_reply)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 0xFC0u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[8];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "S"));
 }
 
 TEST(guest_ipc_mapped_buffers_preserve_queued_and_interleaved_requests)

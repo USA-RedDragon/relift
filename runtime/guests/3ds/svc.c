@@ -795,7 +795,7 @@ static bool clear_guest_ipc_maps(ctr_guest_session *s)
     bool ok = true;
     while (s->mapped_count) {
         const ctr_ipc_mapping *m = &s->mapped[--s->mapped_count];
-        if (!ctr_ipc_partial_unmap(m))
+        if (!ctr_ipc_unmap(m))
             ok = false;
     }
     return ok;
@@ -1053,13 +1053,14 @@ static bool prepare_guest_ipc_maps(ctr_guest_session *s, uint32_t *cmd, uint32_t
                     return false;
                 const ctr_ipc_mapping *m = &s->mapped[maps];
                 if (m->target != address || m->descriptor != d ||
-                    !ctr_mem_ok(address, d >> 4, false) || ((d & 4u) && !ctr_mem_ok(m->source, d >> 4, true)))
+                    !ctr_mem_ok(address, d >> 4, false) ||
+                    (!m->shared_owner && (d & 4u) && !ctr_mem_ok(m->source, d >> 4, true)))
                     return false;
             } else {
                 if (s->mapped_count >= CTR_IPC_MAP_MAX)
                     return false;
                 ctr_ipc_mapping *m = &s->mapped[s->mapped_count];
-                if (!ctr_ipc_partial_map(m, address, d))
+                if (!ctr_ipc_map(m, address, d))
                     return false;
                 s->mapped_count++;
                 cmd[i] = m->target;
@@ -1116,7 +1117,7 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
         if (guest_ipc_mapped(d)) {
             if (reply) {
                 const ctr_ipc_mapping *m = &s->mapped[mapped++];
-                if (d & 4u) {
+                if (!m->shared_owner && (d & 4u)) {
                     uint8_t data[CTR_PAGE];
                     if (!ctr_read(m->target, data, d >> 4) || !ctr_write(m->source, data, d >> 4))
                         goto fail;

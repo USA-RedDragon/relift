@@ -291,8 +291,13 @@ loaded private data area, on hosts with 4 KiB pages. Each active request keeps
 its own mapping; another session can receive a separate mapping before the
 first replies, and clients queued behind an active request do not get a
 mapping until their request is received. A matching reply copies back just the
-specified bytes in output modes and drops that request's mapping. Full-page or
-multi-page aliases, buffers outside the loaded private area, unreturned or
-nonmatching reply descriptors and PXI descriptors remain named stops. In
+specified bytes in output modes and drops that request's mapping. For aligned
+full-page ranges from a live memory-block handle with true shared backing,
+the receiver instead aliases that backing at the same offset. Writes are
+visible to both views before reply; reply drops the alias without copying
+anything to the original virtual address. The mapping remains non-executable
+and has an unmapped page on each side. Host configurations where the VM
+cannot create the shared view, private full pages, mixed full/fragment
+ranges, unreturned or nonmatching replies and PXI remain named stops. In
 particular, a reply omitting a mapping descriptor does not claim success with
 an unmap: the documented retention behavior is not implemented.
