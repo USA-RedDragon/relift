@@ -136,6 +136,7 @@
 .globl _start
 .type _start, @function
 _start:
+    addiu $23, $zero, 89
     ADD $sp, $sp, -2048
     addiu $4, $zero, 3
     addiu $5, $zero, -1
@@ -520,6 +521,79 @@ _start:
     send_one SYS_sendfile, $21, 8
 #else
     send_one SYS_sendfile64, $21, 8
+    new_memfd $22
+    move $4, $20
+    PTR $5, dot
+    addiu $6, $zero, 2
+    lui $7, 0x7fff
+    ori $7, $7, 0xfffe
+#if ABI_BITS == 32
+    call 6017
+#else
+#ifdef __MIPSEB__
+    sw $zero, 16($sp)
+    sw $7, 20($sp)
+#else
+    sw $7, 16($sp)
+    sw $zero, 20($sp)
+#endif
+    call 4201
+#endif
+    check $2, 2
+    lui $19, 0x7fff
+    ori $19, $19, 0xffff
+    addiu $8, $19, -1
+    sw $8, 400($sp)
+    addiu $8, $zero, 1234
+    sw $8, 404($sp)
+    move $4, $22
+    move $5, $20
+    ADD $6, $sp, 400
+    addiu $7, $zero, 2
+    call SYS_sendfile
+    addiu $18, $zero, 1
+    beq $2, $18, clipped
+    nop
+    check $2, 2
+    addiu $18, $zero, 2
+    addiu $23, $zero, 81
+    lw $8, 400($sp)
+    lui $9, 0x8000
+    bne $8, $9, fail
+    nop
+    b position
+    nop
+clipped:
+    lw $8, 400($sp)
+    bne $8, $19, fail
+    lw $8, 404($sp)
+    check $8, 1234
+    move $4, $22
+    move $5, $20
+    ADD $6, $sp, 400
+    addiu $7, $zero, 1
+    addiu $2, $zero, SYS_sendfile
+    syscall
+    check $7, 1
+    check $2, 79
+    lw $8, 400($sp)
+    bne $8, $19, fail
+    nop
+position:
+    lw $8, 404($sp)
+    check $8, 1234
+    move $4, $22
+    move $5, $zero
+    addiu $6, $zero, 1
+#if ABI_BITS == 32
+    call 6008
+#else
+    call 4019
+#endif
+    bne $2, $18, fail
+    nop
+    move $4, $22
+    call SYS_close
 #endif
     move $4, $20
     call SYS_close
@@ -564,8 +638,7 @@ _start:
     addiu $4, $zero, 1
     ADD $5, $sp, 64
     addiu $6, $zero, 1
-    addiu $8, $zero, 89
-    sb $8, 64($sp)
+    sb $23, 64($sp)
     call WRITE_NR
     addiu $4, $zero, 54
     call EXIT_NR
