@@ -264,7 +264,7 @@ static void tap_packet(md_io_port *p)
 
 static void keypad_packet(md_io_port *p)
 {
-    static const uint8_t used[] = {0xC0, 0, 0xA0, 0xD0, 0xFF, 0x83, 9, 6, 0, 0x81};
+    static const uint8_t used[] = {0xC0, 0, 0xA0, 0xD0, 0xFF, 0x83, 9, 6, 0, 0x21};
     for (unsigned i = 0; i < sizeof used; i++) {
         uint8_t keys = p->keypad[i] & used[i];
         p->nibbles.data[2 * i] = keys & 15u;

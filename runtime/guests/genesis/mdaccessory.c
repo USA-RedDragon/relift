@@ -108,7 +108,7 @@ static void keypad_sample(uint8_t data[10], const rl_input_snapshot *s)
         {0x62, 4, 1}, {0x59, 4, 2}, {0x5A, 4, 4}, {0x5B, 4, 8}, {0x5C, 4, 16},
         {0x5D, 4, 32}, {0x5E, 4, 64}, {0x5F, 4, 128}, {0x60, 5, 1}, {0x61, 5, 2},
         {0x57, 5, 0x80}, {0x4E, 6, 8}, {0x55, 6, 1}, {0x52, 7, 4}, {0x4F, 7, 2},
-        {0x51, 9, 0x80}, {0x50, 9, 1},
+        {0x51, 9, 0x20}, {0x50, 9, 1},
     };
     memset(data, 0, 10);
     for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)

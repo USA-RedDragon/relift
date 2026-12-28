@@ -288,7 +288,7 @@ TEST(md_io_ten_key_pad_sends_low_nibble_first_and_masks_unwired_bits)
 {
     boot();
     md_io_connect(&io, 1, MD_IO_TEN_KEY);
-    const uint8_t sample[] = {0x80, 0, 0, 0, 0x15, 0x81, 0x09, 0x04, 0, 0x81};
+    const uint8_t sample[] = {0x80, 0, 0, 0, 0x15, 0x81, 0x09, 0x04, 0, 0x21};
     for (unsigned i = 0; i < sizeof sample; i++)
         io.port[1].keypad[i] = sample[i];
     io.port[1].keypad[8] = 0xFF;
