@@ -611,6 +611,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_recvmsg: id = NR_recvmsg; break;
     case PPC_shutdown: id = NR_shutdown; break;
     case PPC_sendfile: id = NR_sendfile; break;
+    case PPC_copy_file_range: id = NR_copy_file_range; break;
     case PPC_clone3: id = NR_clone3; break;
     case PPC_close_range: id = NR_close_range; break;
     case PPC_memfd_create: id = NR_memfd_create; break;

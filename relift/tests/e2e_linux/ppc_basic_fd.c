@@ -146,7 +146,26 @@ static long run(void)
     long rc = xattr_calls(filename, fd);
     if (!rc)
         rc = xattrat_calls(filename, fd);
-    return rc ? rc : call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
+    if (rc)
+        return rc;
+#if defined(__powerpc__)
+    const long copy_range = 379;
+#else
+    const long copy_range = 326;
+#endif
+    static const char output[] = "copy";
+    long out = call4(N_OPENAT, -100, (long)output, 0102, 0600);
+    if (out < 0)
+        return 25;
+    long long from = 0, to = 1;
+    if (call6(copy_range, fd, (long)&from, out, (long)&to, 2, 1) != -22 || from || to != 1)
+        return 26;
+    if (call6(copy_range, fd, (long)&from, out, (long)&to, 2, 0) != 2 || from != 2 || to != 3)
+        return 27;
+    if (call4(N_READ, fd, (long)buf, 1, 0) || call4(N_READ, out, (long)buf, 3, 0) != 3 || buf[0] ||
+        buf[1] != 'r' || buf[2] != 'e' || call4(N_CLOSE, out, 0, 0, 0))
+        return 28;
+    return call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
 }
 
 #if defined(__x86_64__)

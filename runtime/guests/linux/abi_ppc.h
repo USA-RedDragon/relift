@@ -182,6 +182,7 @@ enum {
     PPC_accept4 = 344,
     PPC_getrandom = 359,
     PPC_memfd_create = 360,
+    PPC_copy_file_range = 379,
     PPC_statx = 383,
     PPC_rseq = 387,
     PPC_clock_gettime64 = 403,
