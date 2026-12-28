@@ -8,9 +8,11 @@ const IMAGE: &[u8] = include_bytes!("tiny/ldrro.bin");
 
 #[test]
 fn loader_fixture_matches_source() {
-    if let Some(matches) = tiny::matches_source("ldrro", IMAGE) {
-        assert!(matches);
-    }
+    let Some(matches) = tiny::matches_source("ldrro", IMAGE) else {
+        relift_build::skip_test("no llvm-mc or llvm-objcopy for the loader assembly fixture");
+        return;
+    };
+    assert!(matches);
 }
 
 fn registration(nro: &[u8]) -> Vec<u8> {

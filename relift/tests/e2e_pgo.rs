@@ -81,7 +81,7 @@ fn a_profile_build_runs_the_same_and_reuses_its_objects() {
         || relift_build::find_tool("llvm-profdata").is_none()
         || !profile_runtime(&root)
     {
-        eprintln!("skipped: no clang with a profile runtime, or no llvm-profdata, on PATH");
+        relift_build::skip_test("no clang with a profile runtime, or no llvm-profdata, on PATH");
         return;
     }
     let project = tiny::dump(&root);
@@ -143,7 +143,7 @@ fn a_profile_build_runs_the_same_and_reuses_its_objects() {
 fn a_profile_that_is_not_one_is_refused() {
     let root = tiny::scratch("e2e-pgo-bad");
     let Some(clang) = relift_build::find_tool("clang") else {
-        eprintln!("skipped: no clang on PATH");
+        relift_build::skip_test("no clang on PATH");
         return;
     };
     let clang = clang.to_str().expect("UTF-8 clang path");
@@ -177,7 +177,9 @@ fn a_profile_that_is_not_one_is_refused() {
 #[test]
 fn default_zig_generates_and_uses_a_profile_with_the_managed_pair() {
     let Ok(pair) = std::env::var("RELIFT_TEST_ZIG_PGO_DIR") else {
-        eprintln!("skipped: RELIFT_TEST_ZIG_PGO_DIR does not name the installed profiler pair");
+        relift_build::skip_optional_test(
+            "RELIFT_TEST_ZIG_PGO_DIR does not name the installed profiler pair",
+        );
         return;
     };
     let pair = Path::new(&pair);
