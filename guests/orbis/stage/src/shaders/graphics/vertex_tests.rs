@@ -72,6 +72,30 @@ fn vertex_parameter_count_matches_config() {
 }
 
 #[test]
+fn direct_vertex_preserves_dense_extra_parameters_only_with_full_exports() {
+    let mut words = vec![0x7e080280];
+    words.extend(&END[..6]);
+    words.extend([0xf800022f, 0x07030504, 0xbf810000]);
+    let c = catalog_config(&words, 0, 4);
+    assert_eq!(c.entries.len(), 2, "{:?}", c.omitted);
+    for (key, (_, shader)) in &c.entries {
+        assert_ne!(key.requirements & 0x4000, 0);
+        assert!(
+            shader
+                .windows(4)
+                .any(|i| i[0] == 0x40047 && i[2..] == [30, 2])
+        );
+    }
+    for (slot, value) in [(7, 0xf8000223), (0, 0x7e08027e)] {
+        let mut limited = words.clone();
+        limited[slot] = value;
+        let c = catalog_config(&limited, 0, 4);
+        assert_eq!(c.entries.len(), 2);
+        assert!(c.entries.keys().all(|key| key.requirements & 0x4000 == 0));
+    }
+}
+
+#[test]
 fn point_size_export_is_dead_only_for_triangle_rasterization() {
     for entry in [0x7e080280, 0x7e08027e] {
         let mut words = vec![entry, 0xf80000cf, END[1], 0xf80008d1, 7];

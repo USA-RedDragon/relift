@@ -5961,6 +5961,16 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(rc == 33 || unsupported);
         fprintf(stderr, "GFX10 perspective PARAM0: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
         if (feature == GFX_PERSPECTIVE) {
+            center[1].requirements |= 3u << 19;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_PS_IN_CONTROL"));
+            rg[15] = 3;
+            memcpy(regs, rg, sizeof rg);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(unsupported ? rc > 0 && strstr(out, "perspective PARAM0 requires") : rc == 33);
+            fprintf(stderr, "GFX10 three declared, one live: %s\n", rc == 33 ? "256 RG32F pixels matched" : "device refusal");
+            rg[15] = 1;
+            memcpy(regs, rg, sizeof rg);
+            center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
             /** @brief Do not expose a different PerVertexKHR order to P0/P10/P20 on odd strip triangles. */
             uint32_t strip[] = { 0xC0017A00, 0x10000242, RL_ORBIS_PRIM_TRIANGLE_STRIP, 0xC0016900, 0x205, 1u << 19 };
             uint8_t *end = regs + sizeof rg;

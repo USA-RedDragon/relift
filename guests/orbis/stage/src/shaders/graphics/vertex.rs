@@ -149,9 +149,8 @@ fn uniform_position(program: &mut Vec<Inst>, control: u32, users: u32) -> Result
     Ok((kind << 16) | route)
 }
 
-/// The draw disables stream-out and admits at most two interpolators.
-/// Keep the three-vector interface: fill only
-/// unobservable channels from POS0 and discard unused parameter exports.
+/// Canonical three-vector interface for the wave prepass and narrow draws.
+/// A direct VS may retain the original dense suffix once this check succeeds.
 /// A branch must still reach the start of this uninterrupted suffix.
 fn exports(program: &mut Vec<Inst>, config: u32, point: bool) -> Result<u32, String> {
     let count = match config {
@@ -294,6 +293,14 @@ impl Catalog {
             },
             None => 0,
         };
+        let dense = (position == 0
+            && !point
+            && matches!(ctx.get(&0x1b1), Some(4..=60))
+            && program
+                .iter()
+                .filter(|i| i.name() == "EXP")
+                .all(|i| i.field("EN") == Some(15)))
+        .then(|| program.clone());
         let flags = position
             | exports(
                 &mut program,
@@ -313,8 +320,9 @@ impl Catalog {
                 && program
                     .iter()
                     .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
-            let projected = (!image && vertex_lane_local(&program, wave == 64))
-                .then(|| Isa::Ps5.lower(&program, &o))
+            let direct = dense.as_deref().unwrap_or(&program);
+            let projected = (!image && vertex_lane_local(direct, wave == 64))
+                .then(|| Isa::Ps5.lower(direct, &o))
                 .and_then(Result::ok);
             let (spv, packed) = if let Some((reg, cull)) = distance {
                 if projected.is_none() {
@@ -344,6 +352,11 @@ impl Catalog {
                 colour: 0,
                 wave,
                 requirements: flags
+                    | if dense.is_some() && !packed {
+                        0x4000
+                    } else {
+                        0
+                    }
                     | if image { 32 } else { 0 }
                     | if packed { 16 } else { 0 }
                     | if raw.is_some() { 4 } else { 0 },

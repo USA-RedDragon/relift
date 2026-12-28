@@ -286,6 +286,8 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_QUAD_PERMUTE 65536u
 #define RL_ORBIS_PS_PARAM1 131072u
 #define RL_ORBIS_PS_MULTIPLIER 262144u
+#define RL_ORBIS_PS_DECLARED_PARAMS (31u << 19)
+#define RL_ORBIS_PS_LAST_EXTRA_PARAM (31u << 24)
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,
@@ -311,6 +313,7 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_VS_IMAGE 32u
 #define RL_ORBIS_VS_PARAM1 64u
 #define RL_ORBIS_VS_POINT_SIZE 128u
+#define RL_ORBIS_VS_DENSE_PARAMS 0x4000u
 /** @brief POS1 control: clip, cull, constant layer, constant viewport or both indices. */
 #define RL_ORBIS_VS_CONSTANT_POS 0x70000u
 #define RL_ORBIS_VS_LAYER 0x07F80000u

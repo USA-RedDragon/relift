@@ -124,7 +124,53 @@ fn two_live_parameters_require_two_inputs() {
                 );
             }
             assert!(build(1).is_err());
-            assert!(build(3).is_err());
+            if mode == 64 {
+                assert!(build(3).is_err());
+            } else {
+                let three = build(3).unwrap();
+                let key = three.entries.first_key_value().unwrap().0;
+                assert_eq!(key.requirements, mode | 0x20000 | (3 << 19));
+            }
+        }
+    }
+}
+
+#[test]
+fn center_preserves_declared_count_independently_of_live_attributes() {
+    for wave in [0, 0x8000] {
+        for attr in [0, 2, 3] {
+            let words = [
+                0xbefc0304,
+                0xc8080000,
+                0xc8090001,
+                0xc80c0300 | (attr << 10),
+                0xc80d0301 | (attr << 10),
+                0xf8001803,
+                0x0302,
+                0xbf810000,
+            ];
+            let build = |n, addr| catalog_inputs(&words, 2, [addr, addr, 4, 0xc0000, 0, wave | n]);
+            let catalog = build(4, 2).unwrap();
+            let (key, (_, shader)) = catalog.entries.first_key_value().unwrap();
+            assert_eq!((key.requirements >> 19) & 31, 4);
+            for addr in [0x302, 0x1002, 0x8002] {
+                let extra = build(4, addr).unwrap();
+                let (extra_key, (_, extra_shader)) = extra.entries.first_key_value().unwrap();
+                assert_eq!(extra_key.inputs, addr);
+                assert_eq!(extra_shader, shader);
+            }
+            assert!(build(4, 0x10002).is_err());
+            assert!(build(4, 3).is_err());
+            assert!(
+                shader
+                    .windows(4)
+                    .any(|i| i[0] == 0x40047 && i[2..] == [30, attr])
+            );
+            assert!(build(attr, 2).is_err());
+            assert!(build(4 | 0x40, 2).is_err());
+            for other in [1, 4, 16, 32, 64] {
+                assert!(build(4, other).is_err());
+            }
         }
     }
 }

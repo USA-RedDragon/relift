@@ -349,7 +349,7 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
             || p2.name() != "V_INTERP_P2_F32"
             || p1.encoding().name != "ENC_VINTRP"
             || p2.encoding().name != "ENC_VINTRP"
-            || !matches!(p1.field("ATTR"), Some(0 | 1))
+            || !matches!(p1.field("ATTR"), Some(0..=30))
             || p1.field("VSRC") != Some(0)
             || p2.raw[0] != (p1.raw[0] | 0x10001)
         {
@@ -360,10 +360,11 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
             return Err("interpolation overwrites I/J".into());
         }
         defined[dst] = true;
-        if p1.field("ATTR") == Some(1) {
-            flags |= 0x20000;
-        } else if p1.field("ATTRCHAN").is_some_and(|c| c >= 2) {
-            flags |= PARAM0_ZW;
+        match p1.field("ATTR") {
+            Some(0) if p1.field("ATTRCHAN").is_some_and(|c| c >= 2) => flags |= PARAM0_ZW,
+            Some(1) => flags |= 0x20000,
+            Some(attr @ 2..=30) => flags = flags.max((attr << 24) | (flags & 0xffffff)),
+            _ => {}
         }
     }
     for c in 0..4 {
@@ -559,7 +560,15 @@ impl Catalog {
         if !discard && persp && inputs & 0x2000 != 0 {
             return Err("pixel ANCILLARY input unsupported".into());
         }
-        if !discard && (flat || persp) && (inputs != 2 || !matches!(ctx[&0x1b6] & 31, 1 | 2)) {
+        let declared = ctx[&0x1b6] & !0x8000;
+        let extended = persp
+            && !flat
+            && !discard
+            && !quad_join
+            && inputs & !0xdf80 == 2
+            && (1..=31).contains(&declared)
+            && (inputs != 2 || declared > 2);
+        if !extended && !discard && (flat || persp) && (inputs != 2 || !matches!(declared, 1 | 2)) {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
@@ -623,6 +632,16 @@ impl Catalog {
             };
         let requirements = if multiplier.is_some() {
             256 | 128 | 262144 | 8192
+        } else if extended {
+            if joined.is_some() || ctx[&0x1b8] != 0 {
+                return Err("PS extended center launch".into());
+            }
+            let flags = perspective(&program, users, colour, mode)?;
+            let last = (flags >> 24).max(u32::from(flags & 0x20000 != 0));
+            if last >= declared {
+                return Err("PS interpolation count".into());
+            }
+            flags | (declared << 19)
         } else if let Some((_, body)) = &joined {
             if pixel::prove(body, users, colour, true)? != 256 {
                 return Err("pixel guarded center parameter".into());
@@ -649,8 +668,10 @@ impl Catalog {
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
         let second = requirements & 0x20000 != 0;
-        if (flat || persp)
-            && (ctx[&0x1b6] & !0x8000 != 1 + u32::from(second)
+        if !extended
+            && (flat || persp)
+            && (requirements >> 24 != 0
+                || declared != 1 + u32::from(second)
                 || second && requirements & (512 | 4096) != 0)
         {
             return Err("PS interpolation count".into());
@@ -684,7 +705,13 @@ impl Catalog {
             let mut options = Options::graphics(
                 Stage::Pixel,
                 users,
-                if sample.is_some() || persp { inputs } else { 0 },
+                if extended {
+                    2
+                } else if sample.is_some() || persp {
+                    inputs
+                } else {
+                    0
+                },
             );
             options.float_mode = (mode >> 12) as u8;
             options.ieee = mode & (1 << 23) != 0;

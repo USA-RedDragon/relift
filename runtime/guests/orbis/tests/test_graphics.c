@@ -224,6 +224,33 @@ TEST(orbis_graphics_exact_variants)
     rl_orbis_graphics_pair pair;
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     CHECK(pair.pixel == catalog && pair.vertex == catalog + 1);
+    catalog[1].requirements = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_VS_PARAM1 | 0x4000u | (5u << 8);
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | (4u << 19) | (3u << 24);
+    catalog[0].ps_input_addr = 0x302;
+    set(p, 0xA1B3, 0x302);
+    set(p, 0xA1B4, 0x302);
+    set(p, 0xA1B6, 4);
+    set(p, 0xA1C3, 4);
+    set(p, 0xA1B1, 6);
+    for (unsigned i = 0; i < 4; ++i)
+        set(p, 0xA191 + i, i);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    for (unsigned i = 0; i < 4; ++i) {
+        set(p, 0xA191 + i, i ^ 1);
+        CHECK(rl_orbis_graphics_select(&program, p, &pair));
+        set(p, 0xA191 + i, i);
+    }
+    catalog[1].requirements &= ~0x4000u;
+    CHECK(rl_orbis_graphics_select(&program, p, &pair));
+    catalog[1].requirements = catalog[0].requirements = 0;
+    catalog[0].ps_input_addr = 17;
+    set(p, 0xA1B3, 17);
+    set(p, 0xA1B4, 17);
+    set(p, 0xA1B6, 0);
+    set(p, 0xA1C3, 0);
+    set(p, 0xA1B1, 0);
+    for (unsigned i = 0; i < 4; ++i)
+        set(p, 0xA191 + i, 0);
     set(p, 0x2C0B, 6);
     const char *reason = rl_orbis_graphics_select(&program, p, &pair);
     CHECK(reason && !strstr(reason, "fnv1a64") && !strstr(reason, " at 0x") && strstr(reason, "pixel") && strstr(reason, "USER_SGPR"));

@@ -72,7 +72,10 @@ static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pai
     uint32_t layout = (flags >> 8) & 63;
     uint32_t count = layout ? layout - 1 : (flags & param ? 2 : 0);
     if ((flags & ~(param | RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE | RL_ORBIS_VS_PARAM1 |
-                   RL_ORBIS_VS_POINT_SIZE | RL_ORBIS_VS_CONSTANT_POS | RL_ORBIS_VS_LAYER | RL_ORBIS_VS_VIEWPORT | 0x3F00u)) ||
+                   RL_ORBIS_VS_POINT_SIZE | RL_ORBIS_VS_CONSTANT_POS | RL_ORBIS_VS_LAYER | RL_ORBIS_VS_VIEWPORT |
+                   RL_ORBIS_VS_DENSE_PARAMS | 0x3F00u)) ||
+        ((flags & RL_ORBIS_VS_DENSE_PARAMS) && (count < 3 || count > 31 || !(flags & RL_ORBIS_VS_PARAM1) ||
+                                                (flags & (RL_ORBIS_VS_PACKED | RL_ORBIS_VS_IMAGE)) || point || kind)) ||
         count > 32 || (count < 2 && (flags & RL_ORBIS_VS_PARAM1)) ||
         (!!count != !!(flags & RL_ORBIS_GS_PARAM0)) || (!count && (flags & RL_ORBIS_GS_PARAM0_ZW)) ||
         (!layout && count && (flags & param) != param))
@@ -343,6 +346,21 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
             single_sample_state(p, pair, false);
             ps &= ~(RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP);
         }
+        unsigned declared = (ps & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
+        unsigned last = (ps & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
+        if ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
+                                           RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW))) {
+            ps &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
+            if (!declared || !(ps & RL_ORBIS_PS_PERSP_PARAM0) ||
+                (last && last < 2) || last >= declared || ((ps & RL_ORBIS_PS_PARAM1) && declared < 2) ||
+                (pair->pixel->ps_input_addr & ~0xDF80u) != 2 || rl_orbis_pm4_reg(p, 0xA1B8))
+                issue(pair, "extended center launch");
+            if (last && (stage != 3 || !(gs & RL_ORBIS_VS_DENSE_PARAMS) || ((gs >> 8) & 63) <= last + 1))
+                issue(pair, "missing dense VS parameters");
+            for (unsigned i = 2; i <= last; i++)
+                if (rl_orbis_pm4_reg(p, 0xA191 + i) != i)
+                    issue(pair, "extended SPI_PS_INPUT_CNTL");
+        }
         uint32_t projected = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0;
         uint32_t texture = RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
         uint32_t signature = ps & ~RL_ORBIS_PS_PARAM0_ZW;
@@ -422,9 +440,9 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                 issue(pair, "SPI_PS_INPUT_CNTL_0");
             if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 ? 1025u : 1u))
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
-            if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (second ? 2u : 1u))
+            if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
-            if (pair->pixel->ps_input_addr != (discard ? 0x2002u : 2u))
+            if (!declared && pair->pixel->ps_input_addr != (discard ? 0x2002u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }
     }

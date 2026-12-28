@@ -1768,6 +1768,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
+    req &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
     bool projected_sample = (req & (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE)) ==
                             (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE);
     if (req & RL_ORBIS_PS_PROJECTED)
