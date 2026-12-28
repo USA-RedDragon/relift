@@ -47,6 +47,8 @@ ipc	partial	APT:U:0x0044	without game.font the shared font is relift's own, Lati
 ipc	partial	fs:USER:0x0803 fs:USER:0x080C	the RomFS, SD card, save data and extra data archives; any other archive stops with a report
 ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops with a report
 formats	partial	ncch.hashes	checks plaintext regions on demand; oversized declared hash spans are clamped to the actual region, not rejected
+formats	partial	ncsd.header	reads game-card flags and media units to bound CCI imports; does not expose media identity or other header metadata
+formats	partial	ncsd.partitions	validates the eight extent entries; does not interpret all partition type flags or IDs
 gpu	partial	pica:0x0080	2D and cube sampling; projected and shadow textures stop
 gpu	partial	pica:0x0081 pica:0x0091 pica:0x0099	2D clamp-to-border supports transparent black, opaque black and opaque white; custom RGBA stops the draw
 gpu	partial	pica:0x0083 pica:0x0093 pica:0x009B	Nearest and linear mip filters and documented wrap modes 0-3; undocumented wrap encodings 4-7 stop

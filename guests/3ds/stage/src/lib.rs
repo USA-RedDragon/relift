@@ -1,4 +1,4 @@
-//! The Nintendo 3DS stage: `relift import` of a decrypted 3DSX or CXI,
+//! The Nintendo 3DS stage: `relift import` of a 3DSX, decrypted CXI or plaintext CCI,
 //! and `relift build` and `relift run` of it on this host.
 //!
 //! The import copies the file into the project's import directory and
@@ -29,7 +29,7 @@ use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 pub const STAGE: Stage = Stage {
     key: "3ds",
     label: "Nintendo 3DS",
-    input: "a decrypted 3DSX or CXI",
+    input: "a 3DSX, decrypted CXI, or CCI with a decrypted executable partition",
     dev_build: true,
     package: Package::Never,
     sysroot: false,
@@ -127,6 +127,7 @@ pub enum Input {
     X3dsx,
     /// A decrypted CXI (an executable NCCH).
     Cxi,
+    Cci,
 }
 
 impl Input {
@@ -134,6 +135,7 @@ impl Input {
         match self {
             Input::X3dsx => X3DSX_FILE,
             Input::Cxi => CXI_FILE,
+            Input::Cci => "program.cci",
         }
     }
 
@@ -141,6 +143,7 @@ impl Input {
         match self {
             Input::X3dsx => "3dsx",
             Input::Cxi => "cxi",
+            Input::Cci => "cci",
         }
     }
 }
@@ -152,16 +155,18 @@ pub fn kind_of(head: &[u8]) -> Option<Input> {
     if head.starts_with(b"3DSX") {
         return Some(Input::X3dsx);
     }
-    (head.get(0x100..0x104) == Some(b"NCCH")).then_some(Input::Cxi)
+    match head.get(0x100..0x104) {
+        Some(b"NCCH") => Some(Input::Cxi),
+        Some(b"NCSD") => Some(Input::Cci),
+        _ => None,
+    }
 }
 
-/// Whether `path` is a 3DS program relift imports: a 3DSX, or an NCCH
-/// whose name ends in `.cxi`, `.app` or `.ncch` (a CCI or CIA holds other
-/// headers first and is not taken).
+/// Whether the path names a recognized 3DS program image.
 #[must_use]
 pub fn is_input(path: &Path) -> bool {
     let named = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["cxi", "app", "ncch", "3dsx"]
+        ["cxi", "app", "ncch", "3dsx", "cci", "3ds"]
             .iter()
             .any(|x| e.eq_ignore_ascii_case(x))
     });
@@ -186,10 +191,68 @@ fn quote(s: &str) -> String {
     toml::Value::String(s.into()).to_string()
 }
 
+fn cci_partition(bytes: &[u8]) -> Result<&[u8], BoxError> {
+    let h = bytes.get(..0x200).ok_or("truncated NCSD header")?;
+    if &h[0x100..0x104] != b"NCSD" || h[0x18C] != 1 || !matches!(h[0x18D], 1 | 2) {
+        return Err("NCSD is not a CTR game-card image".into());
+    }
+    let unit = 1u64
+        .checked_shl(9 + u32::from(h[0x18E]))
+        .ok_or("invalid NCSD media unit")?;
+    let size = u64::from(u32::from_le_bytes(h[0x104..0x108].try_into()?))
+        .checked_mul(unit)
+        .ok_or("NCSD media size overflows")?;
+    let mut occupied: Vec<std::ops::Range<u64>> = Vec::new();
+    let mut selected = None;
+    for (index, entry) in h[0x120..0x160].as_chunks::<8>().0.iter().enumerate() {
+        let offset = u64::from(u32::from_le_bytes(entry[..4].try_into()?));
+        let length = u64::from(u32::from_le_bytes(entry[4..].try_into()?));
+        if offset == 0 && length == 0 {
+            continue;
+        }
+        let start = offset.checked_mul(unit).ok_or("NCSD offset overflows")?;
+        let end = offset
+            .checked_add(length)
+            .and_then(|n| n.checked_mul(unit))
+            .ok_or("NCSD partition end overflows")?;
+        if start < 0x4000 || start == end || end > size || end > bytes.len() as u64 {
+            return Err("NCSD partition is outside the card image".into());
+        }
+        if occupied.iter().any(|p| start < p.end && p.start < end) {
+            return Err("NCSD partitions overlap".into());
+        }
+        if index == 0 {
+            selected = Some(&bytes[usize::try_from(start)?..usize::try_from(end)?]);
+        }
+        occupied.push(start..end);
+    }
+    let cx = selected.ok_or("NCSD has no executable partition zero")?;
+    let ncch = relift_3ds_formats::Ncch::parse(cx)?;
+    let header = ncch.header();
+    if !header.flags.is_executable() {
+        return Err("NCSD partition zero is not an executable NCCH".into());
+    }
+    let size = usize::try_from(header.content_size)?;
+    if size < 0x200 {
+        return Err("invalid NCCH content size in partition zero".into());
+    }
+    cx.get(..size)
+        .ok_or_else(|| "NCCH content exceeds partition zero".into())
+}
+
+fn executable(input: Input, bytes: &[u8]) -> Result<(Input, &[u8]), BoxError> {
+    if input == Input::Cci {
+        return Ok((Input::Cxi, cci_partition(bytes)?));
+    }
+    Ok((input, bytes))
+}
+
 fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxError> {
-    Ok(match input {
-        Input::X3dsx => relift_3ds::program::import_3dsx(bytes)?,
-        Input::Cxi => relift_3ds::program::import_cxi(bytes)?,
+    let (input, bytes) = executable(input, bytes)?;
+    Ok(if input == Input::X3dsx {
+        relift_3ds::program::import_3dsx(bytes)?
+    } else {
+        relift_3ds::program::import_cxi(bytes)?
     })
 }
 
@@ -203,9 +266,10 @@ fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxE
 /// written.
 pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let input = kind_of(&bytes).ok_or_else(|| format!("{}: not a 3DSX or CXI", path.display()))?;
+    let input =
+        kind_of(&bytes).ok_or_else(|| format!("{}: not a 3DSX, CXI or CCI", path.display()))?;
     let program = units(input, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let upload_count = relift_3ds::dsp::upload_count(&bytes)?;
+    let upload_count = relift_3ds::dsp::upload_count(executable(input, &bytes)?.1)?;
     if upload_count != 0 {
         ui.summary(&Line::new().text(format!("  DSP1 components: {upload_count}")));
     }
@@ -335,8 +399,11 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let input = match format {
         "3dsx" => Input::X3dsx,
         "cxi" => Input::Cxi,
+        "cci" => Input::Cci,
         other => {
-            return Err(format!("relift.toml: game.format {other:?} is not 3dsx or cxi").into());
+            return Err(
+                format!("relift.toml: game.format {other:?} is not 3dsx, cxi or cci").into(),
+            );
         }
     };
     let file = tk.cartridge(g, input.file(), None)?;
@@ -346,11 +413,18 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         .map(PathBuf::from)
         .ok_or("relift.toml has no game.import_dir")?;
     let font = read_font(tk.system_file("font").as_deref(), g, &dir)?;
+    let image_id = tk.verify(&file, &file.bytes)?;
+    let (input, inner) = executable(input, &file.bytes)?;
+    let bytes = if inner.len() == file.bytes.len() {
+        file.bytes
+    } else {
+        inner.to_vec()
+    };
     Ok(Project {
         font,
-        image_id: tk.verify(&file, &file.bytes)?,
+        image_id,
         input,
-        bytes: file.bytes,
+        bytes,
         title: g
             .get("title")
             .and_then(toml::Value::as_str)
@@ -393,6 +467,7 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
                 }),
             }
         }
+        Input::Cci => return Err("expected a selected CCI executable partition".into()),
     })
 }
 
@@ -692,6 +767,54 @@ mod tests {
         let c = relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
         assert_eq!(kind_of(&c), Some(Input::Cxi));
         assert_eq!(kind_of(&[0u8; 0x200]), None);
+    }
+
+    #[test]
+    fn a_plain_cci_imports_only_its_bounded_executable_partition() -> Result<(), BoxError> {
+        use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch, words};
+
+        let text = words(&[0xE12F_FF1E]);
+        let mut code = vec![0; 0x2100];
+        code[..text.len()].copy_from_slice(&text);
+        let inner = ncch(&NcchSpec {
+            exheader: Some(ExHeaderSpec {
+                text: (0x0010_0000, 4),
+                ..Default::default()
+            }),
+            code,
+            ..Default::default()
+        });
+        let units_count = u32::try_from(inner.len().div_ceil(0x400))?;
+        let mut cci = vec![0; 0x4000];
+        cci[0x100..0x104].copy_from_slice(b"NCSD");
+        cci[0x104..0x108].copy_from_slice(&(16 + units_count + 10).to_le_bytes());
+        cci[0x110] = 1;
+        cci[0x120..0x124].copy_from_slice(&16u32.to_le_bytes());
+        cci[0x124..0x128].copy_from_slice(&units_count.to_le_bytes());
+        cci[0x18C] = 1;
+        cci[0x18D] = 1;
+        cci[0x18E] = 1;
+        cci[0x190..0x198].copy_from_slice(&inner[0x108..0x110]);
+        cci.extend_from_slice(&inner);
+        cci.resize(0x4000 + usize::try_from(units_count)? * 0x400, 0);
+        let input = kind_of(&cci).ok_or("NCSD magic was not detected")?;
+        let imported = units(input, &cci)?;
+        assert_eq!(&imported.units[0].text.bytes, &text);
+
+        let mut clipped = cci.clone();
+        clipped[0x124..0x128].copy_from_slice(&(units_count - 1).to_le_bytes());
+        assert!(units(input, &clipped).is_err());
+
+        let mut overlap = cci.clone();
+        let first = overlap[0x120..0x128].to_vec();
+        overlap[0x111] = 1;
+        overlap[0x128..0x130].copy_from_slice(&first);
+        assert!(units(input, &overlap).is_err());
+
+        cci[0x4000 + 0x18F] = 0;
+        let err = units(input, &cci).expect_err("encrypted execution must be refused");
+        assert!(err.to_string().contains("encrypted"), "{err}");
+        Ok(())
     }
 
     #[test]
