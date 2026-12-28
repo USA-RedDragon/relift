@@ -16,6 +16,55 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_wave32_stops_only_actual_comparison_mask_observers() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    for (stage, inputs, sampler) in [
+        (Stage::Vertex, 0, false),
+        (Stage::Pixel, 0, false),
+        (Stage::Pixel, 2, true),
+    ] {
+        let vertex = stage == Stage::Vertex;
+        let export = exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [4; 4]);
+        let mut o = Options::graphics(stage, 0, inputs);
+        o.combined_sampler = sampler;
+        let lower = |code: &[Vec<u32>]| {
+            let p = Isa::Ps5.decode_all(&prog(code)).unwrap();
+            Isa::Ps5.lower(&p, &o)
+        };
+        let cmp = vopc(194, 129, 0);
+        let implicit = [cmp.clone(), vop1(1, 4, VCC_LO), export.clone()];
+        let copied = [
+            cmp.clone(),
+            sop1(3, 8, VCC_LO),
+            vop1(1, 4, 8),
+            export.clone(),
+        ];
+        let killed = [
+            cmp.clone(),
+            sop1(3, 8, VCC_LO),
+            sop1(3, 8, 128),
+            vop1(1, 4, 8),
+            export.clone(),
+        ];
+        let consumed = [
+            cmp.clone(),
+            vop1(1, 5, 242),
+            vop2(1, 4, 128, 5),
+            export.clone(),
+        ];
+        for code in [&implicit[..], &copied[..]] {
+            assert!(
+                matches!(lower(code), Err(LowerError::Unsupported(reason)) if reason.contains("observable guest wave placement"))
+            );
+        }
+        for code in [&killed[..], &consumed[..]] {
+            spirv_val(&lower(code).expect("no comparison mask read as data"));
+        }
+    }
+}
+
+#[test]
 fn ps5_projected_pixel_discard_uses_own_position_not_helper_mask() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
