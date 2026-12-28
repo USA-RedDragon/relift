@@ -1461,7 +1461,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [behavior-1/4, behavior-2/4, behavior-3/4, behavior-4/4, rustyboi-1/4, rustyboi-2/4, rustyboi-3/4, rustyboi-4/4]
+        part: [behavior-1/4, behavior-2/4, behavior-3/4, behavior-4/4, behavior-mbc5, rustyboi-1/4, rustyboi-2/4, rustyboi-3/4, rustyboi-4/4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

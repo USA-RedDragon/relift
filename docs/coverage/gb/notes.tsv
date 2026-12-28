@@ -111,8 +111,6 @@ modes	partial	irq.serial	Lifted tests cover internal-clock $58 dispatch on DMG a
 modes	partial	map.mbc3	Clock and mapper cases exist, but latch semantics differ from the documented sequence and no direct combined RAMG/RTC select and invalid-selector matrix for timerless versus timer carts was identified.
 registers	partial	mbc3:0x4000	Eight SRAM selections and RTC exercise are evidenced separately; add a permanent selector matrix for ordinary MBC3 invalid 04-07, all RTC targets 08-0C, invalid 0D-0F and unused high bits.
 registers	partial	mbc3:0x6000	Pin deliberately latches on any write, not only the documented 00 then 01 sequence. Add hardware-backed positive sequence plus repeated 01/other-value negatives to adjudicate the difference before marking full.
-registers	partial	mbc5:0x2000	ABI changes a low selector to 3 and lifted test uses small banks; add 00/80/FF selectors and prove low-byte writes preserve bit 8.
-registers	partial	mbc5:0x3000	Need 512-bank fixture comparing banks 0/100 and FF/1FF, mask upper seven bits, and preserve the low byte.
 modes	partial	ppu.cgbdmg	Header compatibility gate is not title/hash/key selection evidence. Add exact CGB-compat frames for known Nintendo title, fallback, and override when exposed.
 modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX and verify remaining dots to next mode 2.
 modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/10-entry checks and explicit first-line exception after LCD on.
@@ -137,7 +135,6 @@ modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers M
 registers	partial	0xA000	Lifted cartridges exercise wrapped MBC1 RAM, disabled RAM, a board without SRAM and types $08/$09 with unbanked RAM. The no-cartridge case remains untested.
 modes	partial	map.mbc6	Lifted code tests both ROM and SRAM windows, data through both flash muxes, and flash write protection. Flash execution still stops by name.
 registers	partial	mbc7:0xA080	Lifted code verifies serial command framing, selected word data, protection, erase, and finished-ready. Minimum programming busy duration is not modeled or tested.
-modes	partial	map.mbc5	Lifted tests establish sixteen non-rumble SRAM banks, rumble-bit isolation, and motor output on the native and browser host paths. Full nine-bit ROM bank selection remains unproved.
 modes	partial	map.mbcs.address-and-data-masking	lifted MBC2 masks ROM data and RAM nibble writes, and MBC5 masks its RAM-enable key; other address and data lines still need dedicated probes
 modes	partial	map.huc3	Lifted ROM, SRAM, RTC mailbox, invalid routes and digital infrared are tested; no speaker or MCU busy duration is implemented.
 modes	partial	map.mbc7	Lifted ROM banking, independent register gates, unused groups, and EEPROM commands are tested. EEPROM busy duration and host tilt input remain unproved.

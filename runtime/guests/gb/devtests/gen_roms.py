@@ -2831,6 +2831,26 @@ def mbc5_unmapped_sram(ram):
     return mapper_data(0x1A if ram else 0x19, ram, code)
 
 
+def mbc5_sparse_rom():
+    """Pan Docs MBC5: separate eight-bit low and one-bit high ROM selectors, including bank zero."""
+    def read_pair(low, high):
+        return load(0x6000) + check(low) + load(0x7FFE) + check(0x51 + high)
+
+    code = write(0x3000, 0) + write(0x2000, 1) + read_pair(1, 0)
+    for high in (0x00, 0x01, 0x02, 0x7F, 0xFE, 0xFF):
+        for reg in (0x3000, 0x3FFF):
+            code += write(0x2000, 0xFF) + write(reg, high) + read_pair(0xFF, high & 1)
+            code += write(0x2FFF, 0) + read_pair(0, high & 1)
+            code += write(0x2FFF, 0x80) + read_pair(0x80, high & 1)
+            code += write(0x2000, 0xFF) + read_pair(0xFF, high & 1)
+    code += write(0x3FFF, 0) + write(0x2FFF, 1) + read_pair(1, 0)
+    code += load(0x2000) + check(0) + load(0x3FFE) + check(0x51)
+    markers = [(bank * 0x4000 + offset, value)
+               for bank in (0, 1, 0x80, 0xFF, 0x100, 0x180, 0x1FF)
+               for offset, value in ((0x2000, bank & 0xFF), (0x3FFE, 0x51 + (bank >> 8)))]
+    return mapper_data(0x19, 0, code, banks=512, data=markers)
+
+
 def mbc5_wrapped_ram(kind, ram):
     """Pan Docs: disconnected SRAM bank lines wrap; on rumble boards bit 3 is not a bank line."""
     bank_count = {2: 1, 3: 4}[ram]
@@ -2975,6 +2995,7 @@ def main():
         "mbc7_second_gate_write.gb": lambda: mbc7_single_enable_write(True),
         "mbc7_all_unused_groups.gb": mbc7_all_unused_groups,
         "mbc3_short_sram_wrap.gb": mbc3_short_sram_wrap,
+        "cart-mbc5-sparse-rom.gb": mbc5_sparse_rom,
         "cart-mbc5-wrap-plain-8k.gb": lambda: mbc5_wrapped_ram(0x1A, 2),
         "cart-mbc5-wrap-rumble-8k.gb": lambda: mbc5_wrapped_ram(0x1D, 2),
         "cart-mbc5-wrap-rumble-32k.gb": lambda: mbc5_wrapped_ram(0x1D, 3),

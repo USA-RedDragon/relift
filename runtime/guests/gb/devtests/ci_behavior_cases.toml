@@ -6602,3 +6602,13 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "cart-mbc5-sparse-rom"
+rom = "cart-mbc5-sparse-rom.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true

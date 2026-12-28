@@ -23,7 +23,8 @@ esac
 if [ "$part" != gdb ]; then
   only=()
   case "$part" in
-    behavior-*) only=(--cases runtime/guests/gb/devtests/ci_behavior_cases.toml --part "${part#behavior-}");;
+    behavior-mbc5) only=(--cases runtime/guests/gb/devtests/ci_behavior_cases.toml --only '^cart-mbc5-sparse-rom$');;
+    behavior-*) only=(--cases runtime/guests/gb/devtests/ci_behavior_cases.toml --only '^(?!cart-mbc5-sparse-rom$)' --part "${part#behavior-}");;
     rustyboi-*)
       python3 -I scripts/ci/test_gb_rustyboi_manifest.py
       only=(--rustyboi-select runtime/guests/gb/devtests/ci_rustyboi_cases.toml --part "${part#rustyboi-}");;
