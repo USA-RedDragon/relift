@@ -3,11 +3,32 @@
 #include <relift/settings.h>
 #include <string.h>
 
+enum md_board_profile {
+    MD_BOARD_MD1_VA0_VA5, MD_BOARD_MD1_VA4_SAMSUNG,
+    MD_BOARD_MD1_VA6, MD_BOARD_MD1_VA65, MD_BOARD_MD1_VA68, MD_BOARD_MD1_VA7_JAPAN,
+    MD_BOARD_MD1_VA7_TAIWAN, MD_BOARD_MD1_VA7_EXPORT, MD_BOARD_MD2, MD_BOARD_GENESIS3_VA1, MD_BOARD_GENESIS3_VA2,
+};
+
+static const char *const board_profiles[] = {
+    [MD_BOARD_MD1_VA0_VA5] = "md1-va0-va5",
+    [MD_BOARD_MD1_VA4_SAMSUNG] = "md1-va4-samsung",
+    [MD_BOARD_MD1_VA6] = "md1-va6",
+    [MD_BOARD_MD1_VA65] = "md1-va65",
+    [MD_BOARD_MD1_VA68] = "md1-va68",
+    [MD_BOARD_MD1_VA7_JAPAN] = "md1-va7-japan",
+    [MD_BOARD_MD1_VA7_TAIWAN] = "md1-va7-taiwan",
+    [MD_BOARD_MD1_VA7_EXPORT] = "md1-va7-export",
+    [MD_BOARD_MD2] = "md2",
+    [MD_BOARD_GENESIS3_VA1] = "genesis3-va1",
+    [MD_BOARD_GENESIS3_VA2] = "genesis3-va2",
+};
+
 bool md_console_declare(void)
 {
     static const rl_setting_def options[] = {
-        {.key = "genesis.model3_va2", .type = RL_SETTING_BOOL, .label = "Genesis 3 VA2 TAS writes",
-         .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG, .def_int = 0},
+        {.key = "genesis.board", .type = RL_SETTING_ENUM, .label = "Genesis board",
+         .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG, .def_int = MD_BOARD_MD1_VA0_VA5,
+         .choices = board_profiles, .nchoices = sizeof board_profiles / sizeof board_profiles[0]},
         {.key = "genesis.ram_seed", .type = RL_SETTING_INT, .label = "Power-on CPU RAM seed (0 clears RAM)",
          .apply = RL_APPLY_START, .audience = RL_AUDIENCE_DEBUG, .min_int = 0, .max_int = INT32_MAX, .def_int = 0},
     };
@@ -22,7 +43,12 @@ int md_start(md_machine *m, const md_machine_config *cfg)
     if (rl_core_init(&guest, rl_m68k_cpu()))
         return 1;
     md_machine_config resolved = *cfg;
-    resolved.model3_va2 = rl_setting_bool("genesis.model3_va2");
+    uint32_t board = rl_setting_enum("genesis.board");
+    resolved.model3_va2 = board == MD_BOARD_GENESIS3_VA2;
+    resolved.no_ext_connector = resolved.no_ext_connector || board == MD_BOARD_MD1_VA4_SAMSUNG ||
+                                board == MD_BOARD_MD1_VA65 || board == MD_BOARD_MD1_VA68 ||
+                                board == MD_BOARD_MD1_VA7_TAIWAN || board == MD_BOARD_MD1_VA7_EXPORT ||
+                                board == MD_BOARD_MD2 || board == MD_BOARD_GENESIS3_VA1;
     resolved.ram_seed = (uint32_t)rl_setting_int("genesis.ram_seed");
     return md_machine_init(m, &resolved);
 }

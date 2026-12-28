@@ -28,7 +28,7 @@ typedef struct md_machine_expansion {
 typedef struct md_machine_config {
     md_cart cart;
     bool pal, tmss, japan;
-    bool model3_va2;
+    bool model3_va2, no_ext_connector;
     uint32_t ram_seed;
     const md_machine_expansion *expansion;
     const rl_unit *const *main_units;

@@ -14,8 +14,9 @@ TEST(md_machine_68000_tas_does_not_write_on_the_default_console)
 {
     md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
     CHECK(md_console_declare());
-    const rl_setting_def *def = rl_settings_def("genesis.model3_va2");
-    CHECK(def && def->apply == RL_APPLY_START && def->audience == RL_AUDIENCE_DEBUG && !rl_setting_bool(def->key));
+    const rl_setting_def *def = rl_settings_def("genesis.board");
+    CHECK(def && def->apply == RL_APPLY_START && def->audience == RL_AUDIENCE_DEBUG && rl_setting_enum(def->key) == 0u);
+    CHECK(!rl_settings_def("genesis.model3_va2"));
     CHECK_EQ(md_start(&machine, &cfg), 0);
     md_bus_write16(&machine.bus, 0, 0xff0040, 0x1a05);
     rl_ctx *ctx = machine.state->main_thread->ctx;
@@ -28,7 +29,7 @@ TEST(md_machine_model3_va2_tas_writes_back_only_the_selected_byte)
 {
     md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
     CHECK(md_console_declare());
-    char *args[] = {"fixture", "--relift-set", "genesis.model3_va2=true"};
+    char *args[] = {"fixture", "--relift-set", "genesis.board=genesis3-va2"};
     rl_settings_args(3, args);
     CHECK_EQ(md_start(&machine, &cfg), 0);
     md_bus_write16(&machine.bus, 0, 0xff0040, 0x1a05);
@@ -46,7 +47,7 @@ static void check_ext_connector(bool model3)
     md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
     CHECK(md_console_declare());
     char *args[] = {"fixture", "--relift-set", "genesis.ext.device=pad3", "--relift-set",
-                    model3 ? "genesis.model3_va2=true" : "genesis.model3_va2=false"};
+                    model3 ? "genesis.board=genesis3-va2" : "genesis.board=md1-va0-va5"};
     rl_settings_args(5, args);
     CHECK_EQ(md_start(&machine, &cfg), 0);
     md_accessories accessories;

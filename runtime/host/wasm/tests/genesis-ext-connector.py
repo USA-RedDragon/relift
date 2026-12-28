@@ -1,0 +1,23 @@
+"""Create a 68000 cartridge that records front/EXT pad and UART bus reads."""
+
+from pathlib import Path
+from struct import iter_unpack, pack_into
+import sys
+
+rom = bytearray(0x8000)
+pack_into('>II', rom, 0, 0xfffff0, 0x200)
+rom[0x100:0x200] = b' ' * 256
+rom[0x100:0x110] = b'SEGA MEGA DRIVE '
+rom[0x150:0x159] = b'EXT TRACE'
+pack_into('>IIII', rom, 0x1a0, 0, len(rom) - 1, 0xff0000, 0xffffff)
+rom[0x1f0] = ord('U')
+code = [0x46fc, 0x2700, 0x33fc, 0x8144, 0xc0, 4, 0x33fc, 0x0100, 0xa1, 0x1100]
+for control, data in ((9, 3), (13, 7)):
+    code.extend((0x13fc, 0x40, 0xa1, control, 0x13fc, 0, 0xa1, data))
+code.extend((0x13fc, 0x28, 0xa1, 0x1f, *([0x4e71] * 24)))
+for slot, address in enumerate((3, 7, 0x1f)):
+    code.extend((0x1039, 0xa1, address, 0x0200, 0x3f if slot < 2 else 0xff, 0x13c0, 0xff, 0x108 + slot))
+code.extend((0x23fc, 0xc4d3, 0x68f5, 0xff, 0x0100, 0x23fc, 0xae19, 0x627b, 0xff, 0x0104, 0x60fe))
+pack_into(f'>{len(code)}H', rom, 0x200, *code)
+pack_into('>H', rom, 0x18e, sum(word for word, in iter_unpack('>H', rom[0x200:])) & 0xffff)
+Path(sys.argv[1]).write_bytes(rom)

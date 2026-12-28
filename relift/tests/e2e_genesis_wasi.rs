@@ -209,6 +209,30 @@ fn genesis_wasi_keyboard_converts_scancodes_to_us_ascii() {
     run_wasi(&bytes, "genesis-keyboard-ascii.mjs", "us-ascii");
 }
 
+#[test]
+fn genesis_wasi_routes_only_fitted_ext_connector() {
+    let Some(python) = relift_build::find_tool("python3") else {
+        relift_build::skip_test("python3 is not on PATH for the EXT connector cartridge");
+        return;
+    };
+    let root = tiny::scratch("genesis-ext-connector-source");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("ext.md");
+    let built = relift_proc::command(python)
+        .arg("../runtime/host/wasm/tests/genesis-ext-connector.py")
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let bytes = std::fs::read(&image).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    run_wasi(&bytes, "genesis-ext-connector.mjs", "ext");
+}
+
 fn mouse_cartridge(case: &str) {
     let Some(python) = relift_build::find_tool("python3") else {
         relift_build::skip_test("python3 is not on PATH to assemble the synthetic mouse cartridge");

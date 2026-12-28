@@ -377,6 +377,8 @@ runtime/guests/genesis/mdio.c	coverage	genesis/registers	0xa10000 0xa10002 0xa10
 runtime/guests/genesis/tests/vdp_test.c	coverage-test	genesis/modes	kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.horizontal-border-for-plane-a-b
 runtime/guests/genesis/machine.c	coverage	genesis/registers	0xc00011 0xc00013
 runtime/guests/genesis/machine.c	coverage	genesis/modes	hardware-issues.emulation-issues.many-emulators-initialize-memory-on-boot
+runtime/guests/genesis/run/console.c	coverage	genesis/modes	hardware-issues.peripherals-etc.modem-port-availability
+relift/tests/e2e_genesis_wasi.rs	coverage-test	genesis/modes	hardware-issues.peripherals-etc.modem-port-availability
 runtime/guests/genesis/tests/machine_test.c	coverage-test	genesis/modes	hardware-issues.emulation-issues.many-emulators-initialize-memory-on-boot
 cpus/m68k/sail/m68000.sail	coverage	genesis/modes	hardware-issues.emulation-issues.68000-can-t-do-word-or-longword-accesses-on-odd-addresses
 relift/tests/e2e_genesis.rs	coverage-test	genesis/modes	hardware-issues.emulation-issues.68000-can-t-do-word-or-longword-accesses-on-odd-addresses
