@@ -1,5 +1,6 @@
 /* Exercise the SDL event loop with a virtual pad and deterministic monotonic time. */
 #include "core.h"
+#include "menu_int.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 
@@ -275,6 +276,49 @@ static void configured_binding_toggles_without_leaking_held_inputs(void)
     handle(&f1);
     tick(5500);
     assert(rl_menu_state() == RL_MENU_CLOSED);
+}
+
+static void vertical_stick_capture_matches_gameplay(void)
+{
+    static const rl_control_decl controls[] = { { "a", RL_CONTROL_BUTTON, "gamepad:south" } };
+    static const rl_port_decl port = { "p1", "pad", 1, controls };
+    rl_ports_reset();
+    rl_ports_declare(&port, 1);
+    const struct { SDL_GamepadAxis axis; const char *binding; } cases[] = {
+        { SDL_GAMEPAD_AXIS_LEFTY, "gamepad:south,gamepad:left_y+" },
+        { SDL_GAMEPAD_AXIS_RIGHTY, "gamepad:south,gamepad:right_y+" },
+    };
+    SDL_Joystick *joystick = SDL_GetGamepadJoystick(g_pads[0]);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        assert(SDL_SetJoystickVirtualAxis(joystick, cases[i].axis, -32768));
+        tick(5510 + 100 * i);
+        rl_input_snapshot sample;
+        rl_input_sample(&sample);
+        assert((i ? sample.pads[0].ry : sample.pads[0].ly) == 32767);
+        assert(SDL_SetJoystickVirtualAxis(joystick, cases[i].axis, 0));
+        tick(5520 + 100 * i);
+
+        rl_menu_open(RL_MENU_SETTINGS, false);
+        assert(rl_menu_show_page("Controls"));
+        char title[64], rows[32][128];
+        unsigned count = rl_menu_test_rows(title, sizeof title, rows, 32);
+        unsigned row = 0;
+        while (row < count && strcmp(rows[row], "A"))
+            row++;
+        assert(row < count);
+        for (unsigned step = 0; step < count && rl_menu_test_focus() != (int)row; step++)
+            rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        assert(rl_menu_capturing());
+        assert(SDL_SetJoystickVirtualAxis(joystick, cases[i].axis, -32768));
+        tick(5530 + 100 * i);
+        assert(!rl_menu_capturing());
+        assert(!strcmp(rl_setting_binding("bind.p1.a"), cases[i].binding));
+        rl_menu_close();
+        assert(SDL_SetJoystickVirtualAxis(joystick, cases[i].axis, 0));
+        tick(5540 + 100 * i);
+    }
+    rl_ports_reset();
 }
 
 static void fallback_draws_pause_menu(void)
@@ -593,6 +637,7 @@ int main(void)
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     assert(id);
@@ -603,6 +648,7 @@ int main(void)
     tick(2900);
     rl_menu_close();
     configured_binding_toggles_without_leaking_held_inputs();
+    vertical_stick_capture_matches_gameplay();
     fallback_draws_pause_menu();
     compile_card_survives_a_requested_pad_without_pixels();
     fullscreen_monitor_and_shortcuts();

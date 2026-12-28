@@ -60,6 +60,18 @@ static inline int rl_menu_stick(rl_menu_repeat *r, uint64_t source, int x, int y
     return rl_menu_press(r, nav, source, now);
 }
 
+/** @brief Quantize a vertical stick in gameplay coordinates (positive up). */
+static inline int rl_menu_stick_y_direction(int y) { return y > 20000 ? 1 : y < -20000 ? -1 : 0; }
+
+/** @brief Capture a signed vertical direction, or ignore neutral. */
+static inline void rl_menu_capture_stick_y(bool right, int direction)
+{
+    if (direction > 0)
+        rl_menu_capture(right ? "gamepad:right_y+" : "gamepad:left_y+");
+    else if (direction < 0)
+        rl_menu_capture(right ? "gamepad:right_y-" : "gamepad:left_y-");
+}
+
 /** @brief The keys the menu reads, whatever the host calls them (SDL keycodes, DOM codes); RL_NAVKEY_OTHER: none. */
 enum rl_nav_key {
     RL_NAVKEY_OTHER = 0,

@@ -2188,10 +2188,12 @@ static void bind_event(const SDL_Event *e)
         if (g_capture_back_down && pad_token(e->gbutton.button, token, sizeof token))
             rl_menu_capture_held(token, SDL_GetTicksNS() - g_capture_back_down);
         g_capture_back_down = 0;
-    } else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e->gaxis.value > 16384) {
-        if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER)
+    } else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY || e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY)
+            rl_menu_capture_stick_y(e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY, rl_menu_stick_y_direction(-(int)e->gaxis.value));
+        else if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER && e->gaxis.value > 16384)
             rl_menu_capture("gamepad:left_trigger");
-        else if (e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+        else if (e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER && e->gaxis.value > 16384)
             rl_menu_capture("gamepad:right_trigger");
     }
 }

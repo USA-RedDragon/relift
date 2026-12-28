@@ -18,6 +18,7 @@
 
 #include "menu_int.h"
 #include "menu_input.h"
+#include "menu_wire.h"
 #include "png.h"
 #include "zip.h"
 #include "present.h"
@@ -1126,6 +1127,54 @@ static void focus_button_a(void)
     CHECK(a >= 0);
     for (int i = 0; i < 10 && rl_menu_test_focus() != a; i++)
         rl_menu_nav(RL_MENU_DOWN);
+}
+
+static void wire_stick(int x, int left, int right)
+{
+    const uint8_t event[16] = { RL_WIRE_AXES, 0, 0, 0,
+                              (uint8_t)x, (uint8_t)((unsigned)x >> 8), x < 0 ? 255 : 0, x < 0 ? 255 : 0,
+                              (uint8_t)left, (uint8_t)((unsigned)left >> 8), left < 0 ? 255 : 0, left < 0 ? 255 : 0,
+                              (uint8_t)right, (uint8_t)((unsigned)right >> 8), right < 0 ? 255 : 0, right < 0 ? 255 : 0 };
+    rl_menu_wire_event(event, 0);
+}
+
+TEST(wire_captures_both_vertical_sticks_in_gameplay_polarity)
+{
+    fresh(true, "stick_y_capture");
+    focus_button_a();
+    const struct { int left, right; const char *binding; } cases[] = {
+        { -30000, 0, "key:l,key:space,gamepad:east,gamepad:left_y+" },
+        { 30000, 0, "key:l,key:space,gamepad:east,gamepad:left_y-" },
+        { 0, -30000, "key:l,key:space,gamepad:east,gamepad:right_y+" },
+        { 0, 30000, "key:l,key:space,gamepad:east,gamepad:right_y-" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK(rl_menu_capturing());
+        wire_stick(0, -500, 500);
+        CHECK(rl_menu_capturing());
+        wire_stick(0, cases[i].left, cases[i].right);
+        CHECK(!rl_menu_capturing());
+        CHECK(!strcmp(rl_setting_binding("bind.p1.a"), cases[i].binding));
+    }
+    wire_stick(0, 0, 0);
+    cleanup();
+}
+
+TEST(wire_rebind_ignores_an_unchanged_held_stick)
+{
+    fresh(true, "stick_y_held");
+    wire_stick(0, -31000, 0);
+    focus_button_a();
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    wire_stick(22000, -31000, 0);
+    CHECK(rl_menu_capturing());
+    wire_stick(22000, -31000, -30000);
+    CHECK(!rl_menu_capturing());
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:l,key:space,gamepad:east,gamepad:right_y+"));
+    wire_stick(0, 0, 0);
+    cleanup();
 }
 
 TEST(menu_measurement_claims_navigation_until_the_last_sample)

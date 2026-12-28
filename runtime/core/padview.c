@@ -197,7 +197,7 @@ void rl_padview_pad_word(unsigned model, const char *token, char *out, size_t si
     if ((same(token, n, "left_x") || same(token, n, "right_x") || same(token, n, "left_y") || same(token, n, "right_y")) &&
         role >= 0 && model < RL_PAD_MODEL_COUNT && rl_pad_role_id(model, (unsigned)role)) {
         bool vertical = token[n - 1] == 'y';
-        const char *side = sign == '-' ? (vertical ? " up" : " left") : sign == '+' ? (vertical ? " down" : " right") : "";
+        const char *side = sign == '+' ? (vertical ? " up" : " right") : sign == '-' ? (vertical ? " down" : " left") : "";
         char b2[40];
         snprintf(out, size, "%s%s", label_of(rl_pad_role_id(model, (unsigned)role), b2, sizeof b2), side);
         return;

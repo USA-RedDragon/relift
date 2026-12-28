@@ -301,14 +301,27 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
                 pad(a, b != 0, now_ms);
         }
         break;
-    case RL_WIRE_AXES:
+    case RL_WIRE_AXES: {
         if (a < -32767 || a > 32767 || b < -32767 || b > 32767 || c < -32767 || c > 32767)
             break;
+        int old_left = rl_menu_stick_y_direction(g_raw.pads[0].ly);
+        int old_right = rl_menu_stick_y_direction(g_raw.pads[0].ry);
         g_raw.pads[0].connected = true;
         g_raw.pads[0].lx = (int16_t)a;
         g_raw.pads[0].ly = (int16_t)-b;
         g_raw.pads[0].ry = (int16_t)-c;
-        if (open && !measuring) {
+        if (rl_menu_input_owner() == RL_OWNER_BIND) {
+            g_repeat.deadline = 0;
+            int left = rl_menu_stick_y_direction(g_raw.pads[0].ly), right = rl_menu_stick_y_direction(g_raw.pads[0].ry);
+            if (left == old_left)
+                left = 0;
+            if (right == old_right)
+                right = 0;
+            if (right * g_raw.pads[0].ry > left * g_raw.pads[0].ly)
+                rl_menu_capture_stick_y(true, right);
+            else
+                rl_menu_capture_stick_y(false, left);
+        } else if (open && !measuring) {
             const char *text = shortcuts();
             if (rl_ports_binding_uses(text, "gamepad:left_x", 0))
                 a = 0;
@@ -324,6 +337,7 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
                 rl_menu_nav(nav);
         }
         break;
+    }
     default:
         break;
     }

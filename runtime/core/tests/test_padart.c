@@ -397,8 +397,6 @@ TEST(padview_words_use_the_names_of_the_pad_in_the_picture)
     CHECK(!strcmp(w, "ZL"));
     rl_padview_pad_word(RL_PAD_XBOXONE, "left_x-", w, sizeof w);
     CHECK(!strcmp(w, "Left stick left"));
-    rl_padview_pad_word(RL_PAD_XBOXONE, "right_y+", w, sizeof w);
-    CHECK(!strcmp(w, "Right stick down"));
     rl_padview_pad_word(RL_PAD_XBOXONE, "left_stick", w, sizeof w);
     CHECK(!strcmp(w, "Left stick press"));
     rl_padview_pad_word(RL_PAD_DUALSENSE, "back", w, sizeof w);
@@ -413,4 +411,18 @@ TEST(padview_words_use_the_names_of_the_pad_in_the_picture)
     CHECK(!w[0]);
     for (unsigned m = 0; m < RL_PAD_MODEL_COUNT; m++)
         CHECK(rl_padview_name(m)[0] != 0);
+}
+
+TEST(padview_vertical_stick_words_follow_runtime_polarity)
+{
+    const struct { const char *token; const char *word; } cases[] = {
+        { "left_y+", "Left stick up" }, { "left_y-", "Left stick down" },
+        { "right_y+", "Right stick up" }, { "right_y-", "Right stick down" },
+        { "right_y", "Right stick" }, { "right_x+", "Right stick right" },
+    };
+    char w[64];
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_padview_pad_word(RL_PAD_XBOXONE, cases[i].token, w, sizeof w);
+        CHECK(!strcmp(w, cases[i].word));
+    }
 }
