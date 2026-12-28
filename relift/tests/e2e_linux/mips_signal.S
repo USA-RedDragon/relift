@@ -45,7 +45,15 @@ send:
     mtlo $s0
     addu $a0, $s4, $zero
     addiu $a1, $zero, SIGUSR1
-    addiu $v0, $zero, SYS_TKILL
+    beq $18, $zero, deliver
+    addiu $2, $zero, SYS_TKILL
+    addiu $8, $zero, 2
+    beq $18, $8, deliver
+    addiu $2, $zero, 4037
+    move $5, $20
+    addiu $6, $zero, 16
+    addiu $2, $zero, 4266
+deliver:
     syscall
 returned:
     cfc1 $8, $31
@@ -72,7 +80,7 @@ returned:
     addiu $t1, $zero, 44
     bne $t0, $t1, fail
     addiu $s2, $s2, 1
-    addiu $t0, $zero, 2
+    addiu $t0, $zero, 3
     bne $s2, $t0, send
     nop
     lui $a1, %hi(message)
@@ -114,7 +122,10 @@ handler:
     lw $t1, 0($a1)
     bne $t1, $t0, fail
     lw $t1, 4($a1)
+    addiu $10, $zero, 2
     addiu $t0, $zero, -6
+    subu $10, $10, $18
+    movz $t0, $zero, $10
     bne $t1, $t0, fail
     lw $t1, 8($a1)
     bne $t1, $zero, fail

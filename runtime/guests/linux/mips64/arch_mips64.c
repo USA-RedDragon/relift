@@ -354,7 +354,7 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
 {
     (void)mem;
     uint32_t signo = sig == L_SIGFPE ? L_SIGFPE : MIPS_SIGUSR1;
-    if ((sig != L_SIGFPE && (sig != L_SIGUSR1 || p->code != L_SI_TKILL)) || p->full || act->flags != L_SA_SIGINFO ||
+    if ((sig != L_SIGFPE && (sig != L_SIGUSR1 || (p->code != L_SI_TKILL && p->code != L_SI_USER))) || p->full || act->flags != L_SA_SIGINFO ||
         lx_cur()->altstack_size || lx_cur()->blocked || c->signal_frame)
         return -1;
     uint8_t out[FRAME_BYTES] = {0};

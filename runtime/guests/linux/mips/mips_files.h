@@ -11,7 +11,7 @@
 
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
-    MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
+    MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -214,6 +214,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
         {{4204, 6123, 5123}, NR_capget, MARG_DIRECT},
         {{4205, 6124, 5124}, NR_capset, MARG_DIRECT},
+        {{4037, 6060, 5060}, NR_kill, MARG_SIGNAL},
+        {{4266, 6229, 5225}, NR_tgkill, MARG_SIGNAL},
         {{4192, 6153, 5153}, NR_prctl, MARG_TASK_NAME},
         {{4023, 6103, 5103}, NR_setuid, MARG_DIRECT},
         {{4046, 6104, 5104}, NR_setgid, MARG_DIRECT},
@@ -593,6 +595,17 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             *result = LX_PENDING;
             return true;
         }
+        break;
+    }
+    case MARG_SIGNAL: {
+        unsigned index = calls[i].call == NR_tgkill ? 2 : 1;
+        uint32_t sig = (uint32_t)args[index];
+        if ((sig && sig != 16) || (index == 1 && (int32_t)args[0] != lx.pid)) {
+            rl_guest_stop_at(c, "MIPS signal", c->pc - 4, "unsupported MIPS syscall %u pid %d signal %u", nr, (int32_t)args[0], sig);
+            *result = LX_PENDING;
+            return true;
+        }
+        args[index] = sig ? L_SIGUSR1 : 0;
         break;
     }
     case MARG_TASK_NAME:
