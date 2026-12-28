@@ -17,6 +17,11 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <linux/stat.h>
+#include <sys/syscall.h>
+#include <sys/sysmacros.h>
+#endif
 #ifdef _WIN32
 #include <io.h>
 #else
@@ -406,14 +411,50 @@ static int put_stat(const struct stat *st, uint8_t b[STAT_BYTES], bool path)
     return 0;
 }
 
+#if defined(__linux__) && defined(SYS_statx)
+static bool copy_linux_stat(fs_handle h, const char *leaf, uint8_t b[STAT_BYTES], bool path, int *error)
+{
+    struct statx sx;
+    const int flags = AT_SYMLINK_NOFOLLOW | (leaf ? 0 : AT_EMPTY_PATH);
+    if (syscall(SYS_statx, h, leaf ? leaf : "", flags, STATX_BASIC_STATS | STATX_BTIME, &sx) ||
+        (sx.stx_mask & STATX_BASIC_STATS) != STATX_BASIC_STATS)
+        return false;
+    const struct stat st = {
+        .st_dev = makedev(sx.stx_dev_major, sx.stx_dev_minor), .st_ino = sx.stx_ino,
+        .st_mode = sx.stx_mode, .st_nlink = sx.stx_nlink, .st_uid = sx.stx_uid, .st_gid = sx.stx_gid,
+        .st_rdev = makedev(sx.stx_rdev_major, sx.stx_rdev_minor),
+        .st_atim = { sx.stx_atime.tv_sec, sx.stx_atime.tv_nsec },
+        .st_mtim = { sx.stx_mtime.tv_sec, sx.stx_mtime.tv_nsec },
+        .st_ctim = { sx.stx_ctime.tv_sec, sx.stx_ctime.tv_nsec },
+        .st_size = sx.stx_size, .st_blocks = sx.stx_blocks, .st_blksize = sx.stx_blksize,
+    };
+    *error = put_stat(&st, b, path);
+    if (!*error && (sx.stx_mask & STATX_BTIME)) {
+        put64(b + 104, (uint64_t)sx.stx_btime.tv_sec);
+        put64(b + 112, sx.stx_btime.tv_nsec);
+    }
+    return true;
+}
+#endif
+
 static int copy_stat(fs_handle h, uint8_t b[STAT_BYTES], bool path)
 {
+#if defined(__linux__) && defined(SYS_statx)
+    int error;
+    if (copy_linux_stat(h, NULL, b, path, &error))
+        return error;
+#endif
     struct stat st;
     return fstat(h, &st) ? guest_errno(errno) : put_stat(&st, b, path);
 }
 
 static int copy_path_stat(fs_handle parent, const char *leaf, uint8_t b[STAT_BYTES])
 {
+#if defined(__linux__) && defined(SYS_statx)
+    int error;
+    if (copy_linux_stat(parent, leaf, b, true, &error))
+        return error;
+#endif
     struct stat st;
     return fstatat(parent, leaf, &st, AT_SYMLINK_NOFOLLOW) ? guest_errno(errno) : put_stat(&st, b, true);
 }

@@ -38,7 +38,9 @@
 #include <time.h>
 
 #if defined(__linux__)
+#include <linux/stat.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #endif
 
 #ifdef _WIN32
@@ -11930,6 +11932,35 @@ TEST(orbis_ps4_raw_path_symlink_open) { raw_path_symlink_contract(false, false);
 TEST(orbis_ps5_raw_path_symlink_open) { raw_path_symlink_contract(true, false); }
 TEST(orbis_ps4_raw_path_symlink_stat) { raw_path_symlink_contract(false, true); }
 TEST(orbis_ps5_raw_path_symlink_stat) { raw_path_symlink_contract(true, true); }
+#endif
+
+#if defined(__linux__) && defined(SYS_statx)
+static void raw_file_birthtime(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-btimeXXXXXX"));
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/data", dir.path);
+    FILE *f = fopen(host, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fclose(f), 0);
+    struct statx st = { 0 };
+    const bool known = syscall(SYS_statx, AT_FDCWD, host, 0, STATX_BTIME, &st) == 0 && (st.stx_mask & STATX_BTIME);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), out = p + 128;
+    CHECK(rl_orbis_write(p, "/app0/data", sizeof "/app0/data"));
+    CHECK(raw_io_result(5, p, 0, 0, 0, 3));
+    for (unsigned nr = 188; nr <= 189; ++nr) {
+        CHECK(raw_io_result(nr, nr == 188 ? p : 3, out, 0, 0, 0));
+        CHECK_EQ(rl_orbis_ld64(out + 104), known ? (uint64_t)st.stx_btime.tv_sec : 0);
+        CHECK_EQ(rl_orbis_ld64(out + 112), known ? st.stx_btime.tv_nsec : 0);
+    }
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_raw_file_birthtime) { raw_file_birthtime(false); }
+TEST(orbis_ps5_raw_file_birthtime) { raw_file_birthtime(true); }
 #endif
 
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
