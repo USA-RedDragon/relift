@@ -227,3 +227,54 @@ fn keypad_cartridge() -> Vec<u8> {
 fn genesis_wasi_keypad_enter_is_independent_of_main_enter() {
     run_wasi(&keypad_cartridge(), "genesis-keypad.mjs", "keypad");
 }
+
+fn saturn_controls_cartridge() -> Vec<u8> {
+    let mut rom = cartridge();
+    let mut code = vec![
+        0x46fc, 0x2700, 0x33fc, 0x8144, 0x00c0, 4, 0x207c, 0x00a1, 0x0005, 0x13fc, 0x0060, 0x00a1,
+        0x000b, 0x10bc, 0x0060,
+    ];
+    let poll = code.len();
+    for slot in 0..13 {
+        code.extend([0x10bc, if slot % 2 == 0 { 0x20 } else { 0 }]);
+        code.extend([0x4e71; 54]);
+        if (7..=10).contains(&slot) {
+            let reg = slot - 6;
+            code.extend([0x1010 | reg << 9, 0x0200 | reg, 0x000f]);
+        }
+    }
+    code.extend([0x10bc, 0x0060]);
+    for (locks, state, high, low, rgb) in [
+        (4, 0xe, 1, 4, 0x00e),
+        (4, 7, 1, 4, 0x0e0),
+        (3, 0xe, 1, 1, 0xe00),
+        (3, 7, 1, 1, 0xeee),
+        (7, 0xe, 7, 8, 0x0ee),
+        (0, 7, 7, 8, 0xe0e),
+    ] {
+        let first = code.len();
+        for (reg, value) in [locks, state, high, low].into_iter().enumerate() {
+            code.extend([0x0c01 + reg as u16, value, 0x6600, 0]);
+        }
+        color(&mut code, rgb);
+        jump_to(&mut code, 0x6000, poll);
+        for reg in 0..4 {
+            let branch = first + reg * 4 + 3;
+            code[branch] = ((code.len() - branch) * 2) as u16;
+        }
+    }
+    jump_to(&mut code, 0x6000, poll);
+    for (word, dst) in code.into_iter().zip(rom[0x200..].as_chunks_mut::<2>().0) {
+        *dst = word.to_be_bytes();
+    }
+    rom
+}
+
+#[test]
+fn genesis_wasi_saturn_keyboard_reports_ctrl_alt_f11_and_locks() {
+    run_wasi(
+        &saturn_controls_cartridge(),
+        "genesis-saturn-controls.mjs",
+        "saturn-controls",
+    );
+}
