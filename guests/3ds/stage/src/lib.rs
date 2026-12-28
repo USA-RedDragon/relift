@@ -197,10 +197,23 @@ fn quote(s: &str) -> String {
     toml::Value::String(s.into()).to_string()
 }
 
+struct CciPartition {
+    slot: usize,
+    filesystem: u8,
+    kind: u8,
+    id: u64,
+    extent: std::ops::Range<u64>,
+}
+
 struct Cci<'a> {
     cxi: &'a [u8],
     media_id: u64,
     media_unit: u32,
+    media_size: u64,
+    card_type: u8,
+    additional_header_size: u32,
+    sector_zero_offset: u32,
+    partitions: Vec<CciPartition>,
     partition_id: u64,
     ncch_id: u64,
 }
@@ -222,7 +235,7 @@ fn cci_partition(bytes: &[u8]) -> Result<Cci<'_>, BoxError> {
     let size = u64::from(u32::from_le_bytes(h[0x104..0x108].try_into()?))
         .checked_mul(unit)
         .ok_or("NCSD media size overflows")?;
-    let mut occupied: Vec<std::ops::Range<u64>> = Vec::new();
+    let mut partitions: Vec<CciPartition> = Vec::new();
     let mut selected = None;
     for (index, entry) in h[0x120..0x160].as_chunks::<8>().0.iter().enumerate() {
         let offset = u64::from(u32::from_le_bytes(entry[..4].try_into()?));
@@ -238,13 +251,23 @@ fn cci_partition(bytes: &[u8]) -> Result<Cci<'_>, BoxError> {
         if start < 0x4000 || start == end || end > size || end > bytes.len() as u64 {
             return Err("NCSD partition is outside the card image".into());
         }
-        if occupied.iter().any(|p| start < p.end && p.start < end) {
+        if partitions
+            .iter()
+            .any(|p| start < p.extent.end && p.extent.start < end)
+        {
             return Err("NCSD partitions overlap".into());
         }
         if index == 0 {
             selected = Some(&bytes[usize::try_from(start)?..usize::try_from(end)?]);
         }
-        occupied.push(start..end);
+        let id_at = 0x190 + 8 * index;
+        partitions.push(CciPartition {
+            slot: index,
+            filesystem: h[0x110 + index],
+            kind: h[0x118 + index],
+            id: u64::from_le_bytes(h[id_at..id_at + 8].try_into()?),
+            extent: start..end,
+        });
     }
     let cx = selected.ok_or("NCSD has no executable partition zero")?;
     let cxi = bounded_cxi(cx)?;
@@ -253,6 +276,11 @@ fn cci_partition(bytes: &[u8]) -> Result<Cci<'_>, BoxError> {
         cxi,
         media_id,
         media_unit,
+        media_size: size,
+        card_type: h[0x18D],
+        additional_header_size: u32::from_le_bytes(h[0x180..0x184].try_into()?),
+        sector_zero_offset: u32::from_le_bytes(h[0x184..0x188].try_into()?),
+        partitions,
         partition_id,
         ncch_id,
     })
@@ -287,6 +315,34 @@ fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxE
     } else {
         relift_3ds::program::import_cxi(bytes)?
     })
+}
+
+fn report_cci(out: &mut relift_progress::Reporter<impl std::io::Write>, card: &Cci<'_>) {
+    out.detail(&Line::new().text(format!(
+        "  CCI media ID {:016x}, media unit {} bytes",
+        card.media_id, card.media_unit
+    )));
+    out.detail(&Line::new().text(format!(
+        "  CCI card type {}, declared media size {} bytes, additional header size {}, sector zero offset {}",
+        card.card_type, card.media_size, card.additional_header_size, card.sector_zero_offset,
+    )));
+    for p in &card.partitions {
+        out.detail(&Line::new().text(format!(
+            "  CCI partition {}: filesystem {}, ID {:016x}, offset {}, length {}, type tag {:02x}",
+            p.slot,
+            p.filesystem,
+            p.id,
+            p.extent.start,
+            p.extent.end - p.extent.start,
+            p.kind,
+        )));
+    }
+    if card.partition_id != 0 && card.partition_id != card.ncch_id {
+        out.detail(&Line::new().text(format!(
+            "  CCI partition zero ID {:016x} differs from NCCH ID {:016x}",
+            card.partition_id, card.ncch_id
+        )));
+    }
 }
 
 fn report_cia(
@@ -455,16 +511,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
         report_cia(ui, archive);
     }
     if let Some(card) = cci {
-        ui.detail(&Line::new().text(format!(
-            "  CCI media ID {:016x}, media unit {} bytes",
-            card.media_id, card.media_unit
-        )));
-        if card.partition_id != 0 && card.partition_id != card.ncch_id {
-            ui.detail(&Line::new().text(format!(
-                "  CCI partition zero ID {:016x} differs from NCCH ID {:016x}",
-                card.partition_id, card.ncch_id
-            )));
-        }
+        report_cci(ui, &card);
     }
     let text_len = program.units.first().map_or(0, |u| u.text.bytes.len());
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
@@ -1680,6 +1727,56 @@ mod tests {
         assert_eq!(card.media_id.to_le_bytes(), inner[0x108..0x110]);
         let imported = units(input, &cci)?;
         assert_eq!(&imported.units[0].text.bytes, &text);
+
+        let mut companion = cci.clone();
+        let start = companion.len();
+        companion.extend_from_slice(&ncch(&NcchSpec {
+            exheader: None,
+            extra: vec![("sample".to_owned(), vec![0x39; 32])],
+            romfs: Vec::new(),
+            ..Default::default()
+        }));
+        companion.resize(companion.len().next_multiple_of(0x400), 0);
+        let length = companion.len() - start;
+        companion[0x112] = 1;
+        companion[0x11A] = 0x47;
+        companion[0x180..0x184].copy_from_slice(&0x288u32.to_le_bytes());
+        companion[0x184..0x188].copy_from_slice(&0x200u32.to_le_bytes());
+        companion[0x130..0x134].copy_from_slice(&u32::try_from(start / 0x400)?.to_le_bytes());
+        companion[0x134..0x138].copy_from_slice(&u32::try_from(length / 0x400)?.to_le_bytes());
+        companion[0x1A0..0x1A8].copy_from_slice(&0x0123_4567_89AB_CDEFu64.to_le_bytes());
+        assert_eq!(&units(input, &companion)?.units[0].text.bytes, &text);
+        let card = cci_partition(&companion)?;
+        let mut report = Vec::new();
+        {
+            let mut out = relift_progress::Reporter::new(
+                &mut report,
+                Box::new(relift_progress::ManualClock::new()),
+                relift_progress::Mode::Plain,
+                false,
+                100,
+                relift_progress::Verbosity::Verbose,
+            );
+            report_cci(&mut out, &card);
+        }
+        let report = String::from_utf8(report)?;
+        let media_size = (16 + u64::from(units_count) + 10) * 0x400;
+        assert!(
+            report.contains(&format!("CCI card type 1, declared media size {media_size} bytes, additional header size 648, sector zero offset 512"))
+                && report.contains(&format!("CCI partition 2: filesystem 1, ID 0123456789abcdef, offset {start}, length {length}, type tag 47"))
+                && !report.contains("CCI partition 1:"),
+            "{report}"
+        );
+
+        let mut clipped_companion = companion;
+        clipped_companion.pop();
+        let error =
+            units(input, &clipped_companion).expect_err("a secondary extent must fit the file");
+        assert!(
+            error
+                .to_string()
+                .contains("partition is outside the card image")
+        );
 
         let mut mismatched = cci.clone();
         mismatched[0x190] ^= 1;
