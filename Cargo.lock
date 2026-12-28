@@ -3109,6 +3109,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-teak-frontend"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-teak",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-cpu-teak-gen"
 version = "0.0.0"
 dependencies = [

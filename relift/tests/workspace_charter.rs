@@ -563,6 +563,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-cpu-teak-frontend",
+        why: "prepare word-addressed Teak program images and shared frontend bindings for the handheld DSPs",
+        normal: &["relift-cpu-teak", "relift-guest", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-cpu-rsp",
         why: "the RSP (N64 signal processor) decoder and lifter, its vector unit over the IR's lane operations; no guest uses it yet",
         normal: &["relift-ir"],
