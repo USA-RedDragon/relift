@@ -2319,6 +2319,121 @@ TEST(soc_refuses_wildcard_bind)
     CHECK_EQ(request(c, soc, bind, 7, out), RL_PENDING);
 }
 
+static rl_net_sock *soc_stream_fixture(rl_ctx *c, uint32_t soc, rl_net_sock *server, uint32_t *fd)
+{
+    uint16_t port = 0;
+    if (!soc_init_fixture(c, soc) || !rl_net_local(server, NULL, &port) || !port)
+        return NULL;
+    *fd = soc_open_fixture(c, soc, true);
+    uint32_t out[16];
+    const uint32_t nonblock[] = { 0x001300C2u, *fd, 4, 4, 0x20, 0 };
+    if (!*fd || request(c, soc, nonblock, 6, out) != RL_OK || out[1] || out[2])
+        return NULL;
+    const uint8_t addr[] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, 127, 0, 0, 1 };
+    if (!ctr_write(BUF + CTR_PAGE, addr, sizeof addr))
+        return NULL;
+    const uint32_t connect[] = { 0x00060084u, *fd, 8, 0x20, 0, 0x20002, BUF + CTR_PAGE };
+    if (request(c, soc, connect, 7, out) != RL_OK || out[1] || (out[2] && (int32_t)out[2] != -26))
+        return NULL;
+    const uint8_t events[] = { RL_NET_IN };
+    uint8_t got[1];
+    return rl_net_poll(&server, events, got, 1, 500) == 1 ? rl_net_tcp_accept(server, NULL, NULL) : NULL;
+}
+
+static int soc_stream_read(rl_ctx *c, uint32_t soc, uint32_t fd, uint32_t len, uint32_t flags, uint32_t *out)
+{
+    const uint32_t payload = BUF + 2 * CTR_PAGE, addr = BUF + CTR_PAGE;
+    bool mapped = len >= 0x2000;
+    receive_buffer(c, 0, mapped ? addr : payload, mapped ? 0 : len);
+    if (!mapped)
+        receive_buffer(c, 1, addr, 0);
+    const uint32_t pkt[] = { mapped ? 0x00070104u : 0x00080102u, fd, len, flags, 0, 0x20, 0,
+                             len << 4 | 12u, payload };
+    return request(c, soc, pkt, mapped ? 9 : 7, out);
+}
+
+static int soc_stream_write(rl_ctx *c, uint32_t soc, uint32_t fd, uint32_t len, uint32_t *out)
+{
+    const uint32_t payload = BUF + 2 * CTR_PAGE, addr = BUF + CTR_PAGE;
+    bool mapped = len >= 0x2000;
+    const uint32_t bytes = mapped ? len << 4 | 10u : len << 14 | 0x802u;
+    const uint32_t pkt[] = { mapped ? 0x00090106u : 0x000A0106u, fd, len, 0, 0, 0x20, 0,
+        mapped ? 0x402u : bytes, mapped ? addr : payload, mapped ? bytes : 0x402u, mapped ? payload : addr };
+    return request(c, soc, pkt, 11, out);
+}
+
+static void soc_stream_io(bool reset, bool backpressure)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_net_sock *server = rl_net_tcp_listen(0x7F000001u, 0, 1);
+    CHECK(server != NULL);
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), fd = 0, out[16];
+    rl_net_sock *peer = soc_stream_fixture(c, soc, server, &fd);
+    CHECK(peer != NULL);
+    rl_net_close(server);
+    const uint8_t expected[] = { 1, 2, 3, 4, 5, 6 };
+    uint8_t buffer[0x2000] = {0};
+    const uint8_t events[] = { RL_NET_IN };
+    uint8_t got[1];
+    const uint32_t payload = BUF + 2 * CTR_PAGE;
+    if (backpressure) {
+        CHECK(ctr_write(payload, buffer, sizeof buffer));
+        bool short_write = false, would_block = false;
+        for (unsigned i = 0; i < 4096 && !would_block; i++) {
+            CHECK_EQ(soc_stream_write(c, soc, fd, sizeof buffer, out), RL_OK);
+            CHECK_EQ(out[1], CTR_OK);
+            int32_t count = (int32_t)out[2];
+            would_block = count == -6;
+            CHECK(would_block || (count > 0 && (uint32_t)count <= sizeof buffer));
+            short_write |= count > 0 && (uint32_t)count < sizeof buffer;
+        }
+        CHECK(short_write);
+        CHECK(would_block);
+    } else {
+        CHECK(ctr_write(payload, expected, sizeof expected));
+        CHECK_EQ(soc_stream_write(c, soc, fd, sizeof expected, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], sizeof expected);
+        CHECK_EQ(rl_net_poll(&peer, events, got, 1, 500), 1);
+        if (!reset) {
+            CHECK_EQ(rl_net_recv(peer, buffer, 2), 2);
+            CHECK_EQ(rl_net_recv(peer, buffer + 2, 4), 4);
+            CHECK(memcmp(buffer, expected, sizeof expected) == 0);
+            CHECK_EQ(rl_net_send(peer, expected, 3), 3);
+            CHECK_EQ(soc_stream_read(c, soc, fd, 2, 2, out), RL_OK);
+            CHECK_EQ(out[2], 2u);
+            CHECK(ctr_read(payload, buffer, 2));
+            CHECK(memcmp(buffer, expected, 2) == 0);
+            CHECK_EQ(soc_stream_read(c, soc, fd, 2, 0, out), RL_OK);
+            CHECK_EQ(out[2], 2u);
+            CHECK(ctr_read(payload, buffer, 2));
+            CHECK(memcmp(buffer, expected, 2) == 0);
+            CHECK_EQ(soc_stream_read(c, soc, fd, 8, 4, out), RL_OK);
+            CHECK_EQ(out[2], 1u);
+            CHECK_EQ(out[3], 1u);
+            CHECK(ctr_read(payload, buffer, 1));
+            CHECK_EQ(buffer[0], expected[2]);
+        }
+        rl_net_close(peer);
+        peer = NULL;
+        int32_t count = -6;
+        for (unsigned i = 0; i < 64 && count == -6; i++) {
+            CHECK_EQ(soc_stream_read(c, soc, fd, sizeof buffer, 0, out), RL_OK);
+            CHECK_EQ(out[1], CTR_OK);
+            count = (int32_t)out[2];
+        }
+        CHECK_EQ(count, reset ? -15 : 0);
+    }
+    rl_net_close(peer);
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+}
+
+TEST(soc_stream_peek_short_read_and_eof) { soc_stream_io(false, false); }
+TEST(soc_stream_reports_connection_reset) { soc_stream_io(true, false); }
+TEST(soc_stream_reports_a_short_send_under_backpressure) { soc_stream_io(false, true); }
+
 static uint32_t soc_bound_udp_fixture(rl_ctx *c, uint32_t soc, uint16_t *port)
 {
     uint32_t fd = soc_open_fixture(c, soc, false), out[16];

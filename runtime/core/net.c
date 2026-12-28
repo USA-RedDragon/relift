@@ -401,16 +401,21 @@ int rl_net_error(rl_net_sock *s)
 
 static long result(long n) { return n >= 0 ? n : (would_block() ? RL_NET_AGAIN : RL_NET_FAILED); }
 
-long rl_net_send(rl_net_sock *s, const void *data, size_t len)
-{
-    return result((long)send(s->fd, (const char *)data, (int)len, SEND_FLAGS));
-}
-
-static long datagram_result(long n, int *error)
+static long transfer_result(long n, int *error)
 {
     if (error)
         *error = n < 0 ? socket_error() : 0;
     return result(n);
+}
+
+long rl_net_send_error(rl_net_sock *s, const void *data, size_t len, bool urgent, int *error)
+{
+    return transfer_result((long)send(s->fd, (const char *)data, (int)len, SEND_FLAGS | (urgent ? MSG_OOB : 0)), error);
+}
+
+long rl_net_send(rl_net_sock *s, const void *data, size_t len)
+{
+    return rl_net_send_error(s, data, len, false, NULL);
 }
 
 long rl_net_sendto_error(rl_net_sock *s, const void *data, size_t len, uint32_t ip, uint16_t port, int *error)
@@ -431,10 +436,10 @@ long rl_net_sendto_error(rl_net_sock *s, const void *data, size_t len, uint32_t 
         hdr->cmsg_len = CMSG_LEN(sizeof(struct in_pktinfo));
         struct in_pktinfo pkt = { .ipi_ifindex = (int)s->tx_index, .ipi_spec_dst.s_addr = htonl(s->tx_ip) };
         memcpy(CMSG_DATA(hdr), &pkt, sizeof pkt);
-        return datagram_result((long)sendmsg(s->fd, &msg, SEND_FLAGS), error);
+        return transfer_result((long)sendmsg(s->fd, &msg, SEND_FLAGS), error);
     }
 #endif
-    return datagram_result((long)sendto(s->fd, (const char *)data, (int)len, SEND_FLAGS,
+    return transfer_result((long)sendto(s->fd, (const char *)data, (int)len, SEND_FLAGS,
                                         (struct sockaddr *)&sa, sizeof sa), error);
 }
 
@@ -443,14 +448,23 @@ long rl_net_sendto(rl_net_sock *s, const void *data, size_t len, uint32_t ip, ui
     return rl_net_sendto_error(s, data, len, ip, port, NULL);
 }
 
-long rl_net_recv(rl_net_sock *s, void *buf, size_t cap) { return result((long)recv(s->fd, (char *)buf, (int)cap, 0)); }
+long rl_net_recv_error(rl_net_sock *s, void *buf, size_t cap, bool urgent, bool peek, int *error)
+{
+    int flags = (urgent ? MSG_OOB : 0) | (peek ? MSG_PEEK : 0);
+    return transfer_result((long)recv(s->fd, (char *)buf, (int)cap, flags), error);
+}
+
+long rl_net_recv(rl_net_sock *s, void *buf, size_t cap)
+{
+    return rl_net_recv_error(s, buf, cap, false, false, NULL);
+}
 
 long rl_net_recvfrom_error(rl_net_sock *s, void *buf, size_t cap, uint32_t *ip, uint16_t *port, int *error)
 {
     struct sockaddr_in sa;
     sock_len len = sizeof sa;
     memset(&sa, 0, sizeof sa);
-    long n = datagram_result((long)recvfrom(s->fd, (char *)buf, (int)cap, 0, (struct sockaddr *)&sa, &len), error);
+    long n = transfer_result((long)recvfrom(s->fd, (char *)buf, (int)cap, 0, (struct sockaddr *)&sa, &len), error);
     if (n >= 0) {
         if (ip)
             *ip = ntohl(sa.sin_addr.s_addr);

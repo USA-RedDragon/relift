@@ -150,6 +150,7 @@ static int socket_errno(int error)
     case ENOTCONN: return -56;
     case ENOTSOCK: return -59;
     case EOPNOTSUPP: return -63;
+    case EPIPE: return -66;
     case ETIMEDOUT: return -76;
     default: return 1;
     }
@@ -477,6 +478,66 @@ static int datagram_receive(ctr_call *k, struct soc_socket *slot, bool mapped, u
         ctr_reply_mapped(k, 0);
     return 0;
 }
+static int socket_transfer_reply(ctr_call *k, bool receive, bool mapped, int value)
+{
+    k->cmd[2] = (uint32_t)value;
+    if (receive && !mapped)
+        k->cmd[3] = value < 0 ? 0u : (uint32_t)value;
+    return ctr_reply(k, CTR_OK, receive && !mapped ? 3 : 2);
+}
+
+static int stream_transfer(ctr_call *k, struct soc_socket *slot, bool receive, bool mapped, uint32_t len,
+                           uint32_t address)
+{
+    uint32_t name_len = k->cmd[4], flags = k->cmd[3];
+    rl_net_sock *host = slot->endpoint->host;
+    unsigned name_slot = mapped ? 0u : 1u;
+    uint32_t ip = 0, supplied = 0, size = 0;
+    uint16_t port = 0;
+    if (receive) {
+        if (k->r.static_count || (name_len && (name_len != 28 || !socket_output(k, name_slot, 28))))
+            return ctr_unsupported(k, "expected an optional writable stream peer address");
+        if (name_len) {
+            int error = rl_net_name(host, true, &ip, &port);
+            if (error)
+                return socket_host_result(k, error);
+            if (!loopback(ip))
+                return ctr_unsupported(k, "stream receive requires a loopback peer");
+        }
+    } else if (name_len || k->r.static_count != (mapped ? 1u : 2u) ||
+               !ctr_in_static(k, 1, &supplied, &size) || size != 0) {
+        return ctr_unsupported(k, "connected stream send requires no destination");
+    }
+    uint8_t *buf = malloc(len);
+    if (!buf)
+        return socket_host_result(k, ENOMEM);
+    if (!receive && !ctr_read(address, buf, len)) {
+        free(buf);
+        return ctr_unsupported(k, "stream payload is not readable");
+    }
+    int error = 0;
+    bool urgent = (flags & 1u) != 0, peek = (flags & 2u) != 0;
+    long count = receive ? rl_net_recv_error(host, buf, len, urgent, peek, &error)
+                         : rl_net_send_error(host, buf, len, urgent, &error);
+    int value = count >= 0 ? (int)count : socket_errno(error);
+    if (count < 0 && value >= 0) {
+        free(buf);
+        return ctr_unsupported(k, "unmapped host stream error");
+    }
+    socket_transfer_reply(k, receive, mapped, value);
+    if (count >= 0 && receive) {
+        uint32_t n = (uint32_t)count;
+        bool copied = !n || (mapped ? ctr_write(address, buf, n) : ctr_reply_static_out(k, 0, buf, n));
+        if (!copied || (name_len && !write_socket_address(k, name_slot, ip, port))) {
+            free(buf);
+            return ctr_unsupported(k, "stream transfer output is not writable");
+        }
+    }
+    free(buf);
+    if (mapped)
+        ctr_reply_mapped(k, 0);
+    return 0;
+}
 #endif
 
 static int socket_datagram(ctr_call *k)
@@ -494,11 +555,16 @@ static int socket_datagram(ctr_call *k)
     struct soc_socket *slot = socket_at(k->cmd[1]);
     if (!slot)
         return ctr_reply(k, 0xD8E07007u, 1);
-    if (slot->type != 2 || (!receive && !(slot->flags & 4u)) || k->cmd[3])
-        return ctr_unsupported(k, "expected an IPv4 datagram with no message flags and nonblocking send");
+    bool stream = slot->type == 1;
+    uint32_t flags = k->cmd[3];
+    if (stream ? ((flags & ~(receive ? 7u : 5u)) || (!(slot->flags & 4u) && !(flags & 4u)))
+               : ((!receive && !(slot->flags & 4u)) || flags))
+        return ctr_unsupported(k, "unsupported socket transfer flags or blocking mode");
     uint32_t address = 0, len = k->cmd[2];
     if (!len || len > (mapped ? 65507u : 0x2000u) || !datagram_payload(k, receive, mapped, len, &address))
-        return ctr_unsupported(k, "expected an IPv4 datagram payload matching the IPC buffer");
+        return ctr_unsupported(k, "expected payload matching the socket IPC buffer");
+    if (stream)
+        return stream_transfer(k, slot, receive, mapped, len, address);
     if (receive)
         return datagram_receive(k, slot, mapped, len, address);
     return datagram_send(k, slot, mapped, len, address);

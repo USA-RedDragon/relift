@@ -72,12 +72,14 @@ RL_RUNTIME_API int rl_net_error(rl_net_sock *s);
 
 /** @brief Sends on a connected socket; bytes sent, or RL_NET_AGAIN or RL_NET_FAILED. */
 RL_RUNTIME_API long rl_net_send(rl_net_sock *s, const void *data, size_t len);
+RL_RUNTIME_API long rl_net_send_error(rl_net_sock *s, const void *data, size_t len, bool urgent, int *error);
 /** @brief Sends a datagram to ip:port; bytes sent, or RL_NET_AGAIN or RL_NET_FAILED. */
 RL_RUNTIME_API long rl_net_sendto(rl_net_sock *s, const void *data, size_t len, uint32_t ip, uint16_t port);
 RL_RUNTIME_API long rl_net_sendto_error(rl_net_sock *s, const void *data, size_t len, uint32_t ip, uint16_t port,
                                        int *error);
 /** @brief Receives up to cap bytes; 0 when the peer closed, or RL_NET_AGAIN or RL_NET_FAILED. */
 RL_RUNTIME_API long rl_net_recv(rl_net_sock *s, void *buf, size_t cap);
+RL_RUNTIME_API long rl_net_recv_error(rl_net_sock *s, void *buf, size_t cap, bool urgent, bool peek, int *error);
 /** @brief Receives one datagram and its sender; bytes, or RL_NET_AGAIN or RL_NET_FAILED. */
 RL_RUNTIME_API long rl_net_recvfrom(rl_net_sock *s, void *buf, size_t cap, uint32_t *ip, uint16_t *port);
 RL_RUNTIME_API long rl_net_recvfrom_error(rl_net_sock *s, void *buf, size_t cap, uint32_t *ip, uint16_t *port,
