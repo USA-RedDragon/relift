@@ -572,7 +572,7 @@ fn a_cube_texture_carries_six_faces() {
         assert_eq!(&f[4 * 56..4 * 57], &[255; 4], "face {k} texel 0");
         assert_eq!(&f[..4], c, "face {k}");
     }
-    for kind in [2u32, 4, 5] {
+    for kind in [4u32, 5] {
         let mut pre = Vec::new();
         cmd(
             &mut pre,

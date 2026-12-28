@@ -103,6 +103,7 @@ enum Kind {
     Depth16,
     DepthOffset(u32),
     EarlyDepthTest2(bool),
+    ShadowProbe(u8),
 }
 
 const RGBA4: u32 = 4;
@@ -360,6 +361,34 @@ fn cube_texels() -> Vec<u32> {
         .collect()
 }
 
+fn shadow_texels() -> impl Iterator<Item = u32> {
+    (0..64).map(|i| {
+        u32::from_be_bytes(if i & 16 == 0 {
+            [97, 0, 0, 128]
+        } else {
+            [173, 0, 0, 192]
+        })
+    })
+}
+
+fn shadow_probe(l: &mut List, mode: u8) {
+    l.one(0x080, 1);
+    l.put(
+        0x082,
+        &[8 << 16 | 8, 2 << 28 | 1 << 20, 0, phys(BLOB + TEX_AT) >> 3],
+        true,
+    );
+    l.one(
+        0x08B,
+        u32::from(mode != 1) | if mode == 2 { 0x20_0000 } else { 0 },
+    );
+    l.one(0x08E, 0);
+    l.put(0x0C0, &[3 | 3 << 16, 0, 0, 0, 0], true);
+    for base in [0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8] {
+        l.put(base, &[0xF | 0xF << 16, 0, 0, 0, 0], true);
+    }
+}
+
 fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     let s = relift_gpu_pica::parse(shbin).expect("picasso's SHBIN parses");
     let d = &s.dvles[0];
@@ -430,6 +459,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
             l.one(0x06D, mode);
             l.put(0x04C, &[1, 0, f24(0.75)], true);
         }
+        Kind::ShadowProbe(mode) => shadow_probe(&mut l, mode),
         Kind::Procedural => proctex(&mut l),
         Kind::BorderProbe(unit, mode) => border_probe(&mut l, unit, mode),
         Kind::Cube => cube(&mut l),
@@ -500,6 +530,19 @@ fn vertices(kind: Kind) -> Vec<u32> {
                     let [dx, dy, dz] = cube_dir(x, y, w);
                     [x, y, -0.5, 1.0, dx, dy, dz, 1.0]
                 })
+            })
+            .map(f32::to_bits)
+            .collect();
+    }
+    if let Kind::ShadowProbe(mode) = kind {
+        let quad = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
+        return [0, 1, 2, 2, 1, 3]
+            .into_iter()
+            .flat_map(|i| {
+                let [x, y] = quad[i];
+                let s = x * 0.25 + if mode == 1 { 0.375 } else { 0.5 };
+                let q = if mode == 2 { -0.625 } else { 0.625 };
+                [x, y, -0.5, 1.0, s, 0.5, q, 1.0]
             })
             .map(f32::to_bits)
             .collect();
@@ -635,6 +678,10 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     if matches!(kind, Kind::BorderProbe(_, _)) {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(probe_texels());
+    }
+    if matches!(kind, Kind::ShadowProbe(_)) {
+        blob.resize(TEX_AT as usize / 4, 0);
+        blob.extend(shadow_texels());
     }
     if let Some(bg) = kind.background() {
         assert!(
@@ -774,6 +821,22 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     assert_eq!((info.width, info.height), (400, 480));
     px.truncate(400 * 240 * 3);
     Some(px)
+}
+
+#[test]
+fn shadow_2d_nearest_projects_and_compares_packed_depth() {
+    for (mode, low, high) in [(0, 0, 48_000), (1, 0, 60_000), (2, 48_000, 48_000)] {
+        let Some(top) = draw(
+            &format!("shadow-{mode}"),
+            SHADER_CUBE,
+            Kind::ShadowProbe(mode),
+        ) else {
+            return;
+        };
+        let pixels = top.as_chunks::<3>().0;
+        let n = |v| pixels.iter().filter(|&&p| p == [v; 3]).count();
+        assert_eq!((n(97), n(173), n(0)), (low, high, 96_000 - low - high));
+    }
 }
 
 #[test]

@@ -107,6 +107,7 @@ pub struct Config {
     pub tex_wide_lod: u8,
     /// Texture unit 0's type (0 2D, 1 cube, 3 projection).
     pub tex0_kind: u8,
+    pub tex0_shadow_projected: bool,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
     /// The lighting code's state (default when lighting is off).
@@ -146,6 +147,7 @@ impl Config {
                 a | (u8::from(t.enabled && lod_bias(t.lod_bias).unsigned_abs() > 512) << i)
             }),
             tex0_kind: s.tex[0].kind,
+            tex0_shadow_projected: s.tex[0].enabled && s.tex[0].kind == 2 && s.tex0_shadow & 1 == 0,
             tex2_uses_coord1: s.tex_config.tex2_uses_coord1,
             lighting: s.lighting.enabled,
             light: if s.lighting.enabled {
@@ -197,7 +199,8 @@ impl Config {
             tex | u32::from(self.tex0_kind) << 4
                 | u32::from(self.tex2_uses_coord1) << 8
                 | custom_border << 9
-                | u32::from(self.tex_wide_lod) << 12,
+                | u32::from(self.tex_wide_lod) << 12
+                | u32::from(self.tex0_shadow_projected) << 15,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -294,6 +297,7 @@ pub fn data(s: &FragState) -> Vec<u32> {
     put(DATA_PARAMS, 0, u32::from(s.alpha_test.reference));
     put(DATA_PARAMS, 1, u32::from(s.fog.linear_slope));
     put(DATA_PARAMS, 2, u32::from(s.fog.linear_offset));
+    put(DATA_PARAMS, 3, s.tex0_shadow & 0xFF_FFFE);
     for (i, &e) in s.fog.lut.iter().enumerate().take(128) {
         put(DATA_FOG_LUT + i as u32 / 4, i % 4, e & 0xff_ffff);
     }
@@ -577,10 +581,29 @@ impl<'a> Gen<'a> {
         }
     }
 
+    fn shadow_nearest(&mut self, q: u32, [r, g, b, a]: Rgba) -> Rgba {
+        let q = self.abs(q);
+        let one = self.cf(1.0);
+        let q = self.min(q, one);
+        let scale = self.cf(16_777_215.0);
+        let q = self.f2(op::F_MUL, q, scale);
+        let q = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[q]);
+        let b = self.uk(op::SHIFT_LEFT_LOGICAL, b, 8);
+        let a = self.uk(op::SHIFT_LEFT_LOGICAL, a, 16);
+        let d = self.u2(op::BITWISE_OR, g, b);
+        let d = self.u2(op::BITWISE_OR, d, a);
+        let bias = self.data(DATA_PARAMS, 3);
+        let biased = self.u2(op::I_ADD, d, bias);
+        let pass = self.b2(op::U_GREATER_THAN_EQUAL, biased, q);
+        let zero = self.m.c_u32(0);
+        let density = self.m.emit(op::SELECT, self.u32t, &[pass, r, zero]);
+        [density; 4]
+    }
+
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
         let kind = if unit == 0 { self.c.tex0_kind } else { 0 };
         let cube = kind == 1;
-        if !matches!(kind, 0 | 1 | 3) {
+        if kind > 3 {
             return Err(Unsupported(format!(
                 "texture unit 0 type {}",
                 self.c.tex0_kind
@@ -606,6 +629,10 @@ impl<'a> Gen<'a> {
         let v4 = self.m.t_vec(self.f32t, 4);
         let v2 = self.m.t_vec(self.f32t, 2);
         let t = self.m.emit(op::LOAD, v4, &[tc]);
+        let q = matches!(kind, 2 | 3).then(|| {
+            let input = self.input(LOC_TEXCOORD0_W);
+            self.vec_comp(input, STORAGE_INPUT, 0)
+        });
         let st = if cube {
             let wv = self.input(LOC_TEXCOORD0_W);
             let w = self.m.emit(op::LOAD, v4, &[wv]);
@@ -613,9 +640,7 @@ impl<'a> Gen<'a> {
             self.m.emit(op::VECTOR_SHUFFLE, v3, &[t, w, 0, 1, 4])
         } else {
             let uv = self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1]);
-            if kind == 3 {
-                let q = self.input(LOC_TEXCOORD0_W);
-                let q = self.vec_comp(q, STORAGE_INPUT, 0);
+            if let Some(q) = q.filter(|_| kind == 3 || self.c.tex0_shadow_projected) {
                 let qq = self.m.emit(op::COMPOSITE_CONSTRUCT, v2, &[q, q]);
                 self.m.emit(op::F_DIV, v2, &[uv, qq])
             } else {
@@ -646,7 +671,12 @@ impl<'a> Gen<'a> {
                 *v = self.f2(op::F_ADD, *v, part);
             }
         }
-        Ok(self.unorm4(comps))
+        let rgba = self.unorm4(comps);
+        Ok(if let (2, Some(q)) = (kind, q) {
+            self.shadow_nearest(q, rgba)
+        } else {
+            rgba
+        })
     }
 
     fn lut_buffer(&mut self) -> u32 {

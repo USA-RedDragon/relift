@@ -471,6 +471,7 @@ pub struct FragState {
     pub alpha_test: AlphaTest,
     pub tex_config: TexConfig,
     pub tex: [TexUnit; 3],
+    pub tex0_shadow: u32,
     pub lighting: Lighting,
     pub proctex: ProcTex,
 }
@@ -607,6 +608,7 @@ impl FragState {
             alpha_test,
             tex_config,
             tex,
+            tex0_shadow: r.get(id::TEXUNIT0_SHADOW),
             lighting,
             proctex: ProcTex::of(r),
         }

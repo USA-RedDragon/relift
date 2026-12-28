@@ -861,6 +861,24 @@ impl Gpu {
     ) -> Result<Texture, String> {
         let faces: u32 = match unit.kind {
             0 | 3 => 1,
+            2 if unit.format == 0
+                && !unit.mag_linear
+                && !unit.min_linear
+                && !unit.mip_linear
+                && unit.max_level == 0
+                && unit.min_level == 0
+                && unit.lod_bias == 0
+                && unit.wrap_s == 0
+                && unit.wrap_t == 0 =>
+            {
+                1
+            }
+            2 => {
+                return Err(
+                    "texture unit 0 type 2 requires nearest RGBA8 level zero with edge clamp"
+                        .into(),
+                );
+            }
             1 => 6,
             k => {
                 return Err(format!(

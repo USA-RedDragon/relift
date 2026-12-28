@@ -552,7 +552,19 @@ fn fragment_forms() {
         ..cube
     };
     spirv_val(&frag::shader(&projected).expect("wide biased projected texture"));
-    for kind in [2, 4, 5] {
+    let shadow = Config {
+        tex0_kind: 2,
+        tex_wide_lod: 0,
+        ..cube
+    };
+    for projected in [false, true] {
+        let shadow = Config {
+            tex0_shadow_projected: projected,
+            ..shadow
+        };
+        spirv_val(&frag::shader(&shadow).expect("nearest 2D shadow texture"));
+    }
+    for kind in [4, 5] {
         cube.tex0_kind = kind;
         assert!(refused(&cube), "type {kind}");
     }
