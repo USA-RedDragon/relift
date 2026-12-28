@@ -82,6 +82,7 @@ syscalls-mips-o32	partial	4055 4220	descriptor duplication, close-on-exec and st
 syscalls-mips-o32	partial	4293	regular files with AT_SYMLINK_NOFOLLOW are tested; flags beyond no-follow and empty-path stop by name
 syscalls-mips-o32	partial	4263 4403	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-o32	partial	4054	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
+syscalls-mips-n32	partial	6013 6192 6211	SIGUSR1 via tkill with SA_SIGINFO, empty masks, ordinary return and explicit rt_sigreturn are tested; no nested handlers or alternate stacks.
 syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 6240 6281	the kernel returns ENOSYS for this number at all times
 syscalls-mips-n32	partial	6009 6010	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-n32	partial	6002 6251	file access and common converted open flags are tested; unmapped flags and errno values stop by name
@@ -91,6 +92,7 @@ syscalls-mips-n32	partial	6070 6212	descriptor duplication, close-on-exec and st
 syscalls-mips-n32	partial	6256	regular files with AT_SYMLINK_NOFOLLOW are tested; flags beyond no-follow and empty-path stop by name
 syscalls-mips-n32	partial	6226 6403	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-n32	partial	6015	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
+syscalls-mips-n64	partial	5013 5192 5211	SIGUSR1 via tkill with SA_SIGINFO, empty masks, ordinary return and explicit rt_sigreturn are tested; no nested handlers or alternate stacks.
 syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
 syscalls-mips-n64	partial	5009 5010	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-n64	partial	5002 5247	file access and common converted open flags are tested; unmapped flags and errno values stop by name
@@ -101,6 +103,7 @@ syscalls-mips-n64	partial	5252	regular files with AT_SYMLINK_NOFOLLOW are tested
 syscalls-mips-n64	partial	5222	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-n64	partial	5015	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
 isa-mips32r2	partial	ll sc	word reservations are tested for one thread, including mismatches and reuse; delay slots and competing writers are not covered
+isa-mips64r2	partial	rdhwr	Only register 29 (UserLocal) is tested.
 isa-mips64r2	partial	bne	the startup fixtures exercise the not-taken path; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	beq bltz bgez bgtz blez	taken and untaken paths with ordinary delay slots are tested in both byte orders; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	j jal jr jalr	direct and indirect calls and returns with ordinary delay slots are tested; alternate JALR link registers, hazard barriers and a transfer or syscall in the delay slot stop by name
