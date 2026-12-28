@@ -1297,3 +1297,83 @@ protocol = "png_fixed"
 refs = ["ppu-window-black.png"]
 timeout_frames = 30
 timeout_cycles = 2106720
+
+[[case]]
+id = "sgb-direct-pal01-sgb"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-direct-01.png"]
+timeout_frames = 18
+
+[[case]]
+id = "sgb-direct-pal01-sgb2"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-direct-01.png"]
+timeout_frames = 18
+
+[[case]]
+id = "sgb-direct-pal23-sgb"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-direct-09.png"]
+timeout_frames = 23
+
+[[case]]
+id = "sgb-direct-pal23-sgb2"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-direct-09.png"]
+timeout_frames = 23
+
+[[case]]
+id = "sgb-direct-pal03-sgb"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-direct-11.png"]
+timeout_frames = 28
+
+[[case]]
+id = "sgb-direct-pal03-sgb2"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-direct-11.png"]
+timeout_frames = 28
+
+[[case]]
+id = "sgb-direct-pal12-sgb"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-direct-19.png"]
+timeout_frames = 33
+
+[[case]]
+id = "sgb-direct-pal12-sgb2"
+rom = "sgb-direct-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-direct-19.png"]
+timeout_frames = 33

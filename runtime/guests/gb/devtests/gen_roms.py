@@ -321,6 +321,53 @@ def ppu_frame_cadence():
     return cartridge([(0x150, main), (0x40, vblank_irq), (0x50, timer_irq), (FAIL_AT, FAIL)], cgb=True)
 
 
+SGB_DIRECT = (
+    (0x01, 0, 1, 0x0000, (0x001F, 0x03E0, 0x7C00), (0x03FF, 0x7FE0, 0x7C1F)),
+    (0x09, 2, 3, 0x7FFF, (0x7C1F, 0x03FF, 0x7FE0), (0x03E0, 0x7C00, 0x001F)),
+    (0x11, 0, 3, 0x001F, (0x7FE0, 0x7C1F, 0x03FF), (0x7C00, 0x001F, 0x03E0)),
+    (0x19, 1, 2, 0x03E0, (0x7C00, 0x03FF, 0x001F), (0x03E0, 0x7FE0, 0x7C1F)),
+)
+
+
+def sgb_direct_palettes():
+    """Paint four adjacent cells with palettes 0–3 and expose all four shades."""
+    frames = bytes([0xF0, 0x44, 0xFE, 144, 0x38, 0xFA, 0xF0, 0x44, 0xFE, 144, 0x30, 0xFA])
+    main = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    main += fill_pairs(0x8000, 8, 0, 0) + fill_pairs(0x8010, 8, 0x55, 0x33)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 0, 0)
+    main += fill_pairs(0x9800, 2, 1, 1)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4) + write(0xFF40, 0x91)
+    main += sgb_packet(bytes([0x39, 0, 0, 4, 0, 0, 0x1B] + [0] * 9)) + frames * 5
+    for header in (0x01, 0x09):
+        main += sgb_packet(bytes([header] + [0] * 15)) + frames * 5
+    for header, _, _, backdrop, left, right in SGB_DIRECT:
+        main += sgb_packet(struct.pack("<B7H x", header, backdrop, *left, *right)) + frames * 5
+    return cartridge([(0x150, main + bytes([0x18, 0xFE]))], sgb_flag=3, licensee=0x33)
+
+
+def sgb_direct_references(out):
+    """Pan Docs PALxx pairs, shared color zero and $E4 shade mapping."""
+    def chunk(kind, data):
+        payload = kind + data
+        return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload))
+
+    def rgb(value):
+        return bytes(255 if value & mask else 0 for mask in (0x001F, 0x03E0, 0x7C00))
+
+    colors = [(0, 0, 0)] * 4
+    for header, first, second, backdrop, left, right in SGB_DIRECT:
+        colors[first], colors[second] = left, right
+        bg = rgb(backdrop)
+        tiles = b"".join((bg + b"".join(map(rgb, shades))) * 2 for shades in colors)
+        top = b"\0" + tiles + bg * 128
+        bottom = b"\0" + bg * 160
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 160, 144, 8, 2, 0, 0, 0))
+        png += chunk(b"IDAT", zlib.compress(top * 8 + bottom * 136)) + chunk(b"IEND", b"")
+        with open(os.path.join(out, f"sgb-direct-{header:02x}.png"), "wb") as f:
+            f.write(png)
+
+
 ROMS = {
     "apu-length-trigger.gb": apu_length_trigger,
     "ppu-oam-mode-access.gb": ppu_oam_mode_access,
@@ -331,6 +378,7 @@ ROMS = {
     "vram-mode-access.gb": vram_mode_access,
     "lcdc-mode3-write.gb": lcdc_mode3_write,
     "sgb-header-enabled.gb": sgb_header_gate,
+    "sgb-direct-palettes.gb": sgb_direct_palettes,
     "sgb-header-no-flag.gb": lambda: sgb_header_gate(flag=0),
     "sgb-header-old-licensee.gb": lambda: sgb_header_gate(licensee=1),
     "nr52-power-cycle.gb": nr52_power_cycle,
@@ -355,6 +403,7 @@ def main():
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
+    sgb_direct_references(out)
     for name, level in (("ppu-bg-white.png", 255), ("ppu-window-black.png", 0)):
         with open(os.path.join(out, name), "wb") as f:
             f.write(solid_png(level))
