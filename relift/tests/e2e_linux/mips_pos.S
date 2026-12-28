@@ -5,6 +5,8 @@
 #define ADD daddiu
 .equ SYS_read, 5000
 .equ SYS_open, 5002
+.equ SYS_statfs, 5134
+.equ SYS_fstatfs, 5135
 .equ SYS_sync_file_range, 5264
 .equ SYS_ioprio_set, 5273
 .equ SYS_ioprio_get, 5274
@@ -30,6 +32,10 @@
 #define ADD daddiu
 .equ SYS_read, 6000
 .equ SYS_open, 6002
+.equ SYS_statfs, 6134
+.equ SYS_fstatfs, 6135
+.equ SYS_statfs64, 6217
+.equ SYS_fstatfs64, 6218
 .equ SYS_sync_file_range, 6268
 .equ SYS_ioprio_set, 6277
 .equ SYS_ioprio_get, 6278
@@ -56,6 +62,10 @@
 #define WRITE_NR 4004
 .equ SYS_read, 4003
 .equ SYS_open, 4005
+.equ SYS_statfs, 4099
+.equ SYS_fstatfs, 4100
+.equ SYS_statfs64, 4255
+.equ SYS_fstatfs64, 4256
 .equ SYS_sync_file_range, 4305
 .equ SYS_ioprio_set, 4314
 .equ SYS_ioprio_get, 4315
@@ -100,6 +110,56 @@ _start:
     addiu $6, $zero, 384
     call SYS_open
     move $16, $2
+    .macro fs_pair path, desc, bytes, nameoff
+    addiu $8, $zero, 78
+    sw $8, 512 + \bytes($sp)
+    sw $8, 768 + \bytes($sp)
+    PTR $4, file
+    .if \bytes == 96
+    addiu $5, $zero, 96
+    ADD $6, $sp, 512
+    .else
+    ADD $5, $sp, 512
+    .endif
+    call \path
+    move $4, $16
+    .if \bytes == 96
+    addiu $5, $zero, 96
+    ADD $6, $sp, 768
+    .else
+    ADD $5, $sp, 768
+    .endif
+    call \desc
+    lw $8, 512 + \bytes($sp)
+    check $8, 78
+    lw $8, 768 + \bytes($sp)
+    check $8, 78
+#if ABI_BITS == 64
+    ld $8, 520($sp)
+    ld $9, 776($sp)
+    ld $10, 512 + \nameoff($sp)
+    ld $11, 768 + \nameoff($sp)
+#else
+    lw $8, 516($sp)
+    lw $9, 772($sp)
+    lw $10, 512 + \nameoff($sp)
+    lw $11, 768 + \nameoff($sp)
+#endif
+    bne $8, $9, fail
+    nop
+    blez $8, fail
+    nop
+    bne $10, $11, fail
+    nop
+    blez $10, fail
+    nop
+    .endm
+#if ABI_BITS == 64
+    fs_pair SYS_statfs, SYS_fstatfs, 128, 72
+#else
+    fs_pair SYS_statfs, SYS_fstatfs, 68, 40
+    fs_pair SYS_statfs64, SYS_fstatfs64, 96, 64
+#endif
     addiu $9, $zero, 86
     sb $9, 80($sp)
 .macro scalar nr, addr

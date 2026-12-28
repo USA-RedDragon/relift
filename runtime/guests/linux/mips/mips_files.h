@@ -12,7 +12,7 @@
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
-    MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
+    MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
@@ -121,6 +121,40 @@ static inline int64_t mips_signal_wait(rl_ctx *c, const uint64_t args[6])
     }
 }
 
+static inline int64_t mips_statfs(bool wide, bool large, bool fd, const uint64_t args[6])
+{
+    if (large && (uint32_t)args[1] != 96)
+        return -L_EINVAL;
+    l_statfs st;
+    int64_t rc = fd ? lx_statfs_fd((int)args[0], &st) : lx_statfs_path(args[0], &st);
+    if (rc < 0)
+        return rc;
+    uint64_t counts[5] = {st.f_blocks, st.f_bfree, st.f_files, st.f_ffree, st.f_bavail};
+    if (wide) {
+        uint64_t out[16] = {(uint64_t)st.f_type, (uint64_t)st.f_bsize, (uint64_t)st.f_frsize};
+        memcpy(out + 3, counts, sizeof counts);
+        memcpy(out + 8, st.f_fsid, sizeof st.f_fsid);
+        out[9] = (uint64_t)st.f_namelen;
+        out[10] = (uint64_t)st.f_flags;
+        return lx_put_as(args[1], out, "8q2w7q") ? 0 : -L_EFAULT;
+    }
+    uint32_t out[24] = {(uint32_t)st.f_type, (uint32_t)st.f_bsize, (uint32_t)st.f_frsize};
+    unsigned id = large ? 14 : 8;
+    memcpy(out + id, st.f_fsid, sizeof st.f_fsid);
+    out[id + 2] = (uint32_t)st.f_namelen;
+    out[id + 3] = (uint32_t)st.f_flags;
+    if (large) {
+        memcpy(out + 4, counts, sizeof counts);
+        return lx_put_as(args[2], out, "4w5q10w") ? 0 : -L_EFAULT;
+    }
+    for (unsigned i = 0; i < 5; ++i) {
+        if (counts[i] > UINT32_MAX && !((i == 2 || i == 3) && counts[i] == UINT64_MAX))
+            return -L_EOVERFLOW;
+        out[3 + i] = (uint32_t)counts[i];
+    }
+    return lx_put_u32s(args[1], out, 17) ? 0 : -L_EFAULT;
+}
+
 static inline int64_t mips_altstack(bool wide, const uint64_t args[6])
 {
     struct {
@@ -224,6 +258,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4118, 6072, 5072}, NR_fsync, MARG_DIRECT},
         {{4133, 6079, 5079}, NR_fchdir, MARG_DIRECT},
         {{4143, 6071, 5071}, NR_flock, MARG_DIRECT},
+        {{4099, 6134, 5134}, NR_statfs, MARG_STATFS},
+        {{4100, 6135, 5135}, NR_fstatfs, MARG_STATFS},
+        {{4255, 6217, 0}, NR_statfs, MARG_STATFS64},
+        {{4256, 6218, 0}, NR_fstatfs, MARG_STATFS64},
         {{4305, 6268, 5264}, NR_sync_file_range, MARG_ADVISE},
         {{4314, 6277, 5273}, NR_ioprio_set, MARG_DIRECT},
         {{4315, 6278, 5274}, NR_ioprio_get, MARG_DIRECT},
@@ -553,6 +591,11 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             args[5] = tail[1];
         }
         break;
+    case MARG_STATFS:
+    case MARG_STATFS64:
+        *result = lx_mips_file_result(c, lx_arch_name, mips_statfs(abi == LX_MIPS_N64,
+                                      shape == MARG_STATFS64, calls[i].call == NR_fstatfs, args));
+        return true;
     case MARG_OPEN_HOW: {
         uint64_t how[3];
         uint32_t flags;
