@@ -16,10 +16,29 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_false_float_masks_lower_in_wave_compute() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ps5_live_v1};
+
+    for op in [0x20, 0x30, 0xc8, 0xd8] {
+        for cmp in [
+            vec![0x7c000f02 | op << 17],
+            vec![0xd400000a | op << 16, 0x902],
+        ] {
+            let p = Isa::Ps5.decode_all(&prog(&[cmp])).unwrap();
+            for lanes in [32, 64] {
+                let mut o = Options::compute_wave(8, [lanes, 1, 1], 0, 0);
+                o.wave64 = lanes == 64;
+                spirv_val(&lower_ps5_live_v1(&p, &o).unwrap());
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_false_ballot_overwrites_only_the_guest_mask() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
-    for op in [0, 0x80, 0xa0, 0xc0, 0xe0] {
+    for op in [0, 0x20, 0x80, 0xa0, 0xc0, 0xc8, 0xe0] {
         for (cmp, dst) in [
             (vec![0x7c000f02 | op << 17], 106),
             (vec![0xd400000a | op << 16, 0x902], 10),
@@ -75,7 +94,7 @@ fn ps5_false_ballot_overwrites_only_the_guest_mask() {
 #[test]
 fn ps5_false_cmpx_replaces_exec_but_not_vcc() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
-    for op in [0x10, 0x90, 0xb0, 0xd0, 0xf0] {
+    for op in [0x10, 0x30, 0x90, 0xb0, 0xd0, 0xd8, 0xf0] {
         for cmp in [
             vec![0x7c000f02 | op << 17],
             vec![0xd400000a | op << 16, 0x902],

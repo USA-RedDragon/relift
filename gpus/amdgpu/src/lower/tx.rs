@@ -1883,8 +1883,8 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 todo.push(k + 1);
             }
             if i.name() == "S_CODE_END"
-                || i.name().contains("_F64")
-                || i.name().contains("_F16")
+                || ((i.name().contains("_F64") || i.name().contains("_F16"))
+                    && super::ps5_zero_ballot(i).is_none())
                 || i.name().starts_with("V_PK_")
             {
                 return unsupported(i, "wave compute");

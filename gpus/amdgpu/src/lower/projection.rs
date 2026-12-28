@@ -11,13 +11,25 @@ pub fn ps5_zero_ballot(i: &Inst) -> Option<u32> {
     }
     if matches!(
         i.name(),
-        "V_CMPX_F_F32" | "V_CMPX_F_I32" | "V_CMPX_F_U32" | "V_CMPX_F_I64" | "V_CMPX_F_U64"
+        "V_CMPX_F_F16"
+            | "V_CMPX_F_F32"
+            | "V_CMPX_F_F64"
+            | "V_CMPX_F_I32"
+            | "V_CMPX_F_U32"
+            | "V_CMPX_F_I64"
+            | "V_CMPX_F_U64"
     ) {
         return Some(EXEC_LO);
     }
     if !matches!(
         i.name(),
-        "V_CMP_F_F32" | "V_CMP_F_I32" | "V_CMP_F_U32" | "V_CMP_F_I64" | "V_CMP_F_U64"
+        "V_CMP_F_F16"
+            | "V_CMP_F_F32"
+            | "V_CMP_F_F64"
+            | "V_CMP_F_I32"
+            | "V_CMP_F_U32"
+            | "V_CMP_F_I64"
+            | "V_CMP_F_U64"
     ) {
         return None;
     }
