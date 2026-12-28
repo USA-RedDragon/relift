@@ -371,33 +371,70 @@ const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
         *result = timed ? -RL_ORBIS_EFAULT : RL_ORBIS_EFAULT;
         return NULL;
     }
-    if (timed && (!k->a[2] || timeout[0] || timeout[1] || k->a[1]))
-        return "sigtimedwait: only zero-time polls without siginfo are modeled";
+    if (timed && k->a[1])
+        return "sigtimedwait: siginfo is not modeled";
     clear_bit(set, SIGKILL_NUM);
     clear_bit(set, SIGSTOP_NUM);
+    const bool deadline = timed && k->a[2];
+    const bool valid = timeout[1] >= 0 && timeout[1] < 1000000000;
+    uint64_t budget = 0;
+    if (valid && timeout[0] >= 0) {
+        const uint64_t ns = (uint64_t)timeout[1];
+        const uint64_t sec = (uint64_t)timeout[0];
+        budget = sec > (UINT64_MAX - ns) / 1000000000 ? UINT64_MAX : sec * 1000000000 + ns;
+    }
+    const uint64_t start = deadline ? rl_clock_ns() : 0;
     int32_t found = 0;
     rl_mutex_lock(&g_sig_lock);
-    for (unsigned sig = 1; sig <= NSIG_GUEST; ++sig) {
-        if (!signal_pending(t, sig) || sig_ignored(g_sig[sig], sig))
-            continue;
-        if (has_bit(set, sig)) {
-            signal_remove(t, sig);
-            found = (int32_t)sig;
+    for (;;) {
+        for (unsigned sig = 1; sig <= NSIG_GUEST; ++sig) {
+            if (!signal_pending(t, sig) || sig_ignored(g_sig[sig], sig))
+                continue;
+            if (has_bit(set, sig)) {
+                signal_remove(t, sig);
+                found = (int32_t)sig;
+                break;
+            }
+            if (!has_bit(t->mask, sig)) {
+                (void)take_signal(t, k, sig);
+                break;
+            }
+        }
+        if (found)
             break;
-        }
-        if (!has_bit(t->mask, sig)) {
+        if (k->wait_signal.number) {
+            const bool restart = !deadline && (k->wait_signal.flags & FB_SA_RESTART);
             rl_mutex_unlock(&g_sig_lock);
-            return timed ? "sigtimedwait: interruption by another signal is not modeled"
-                         : "sigwait: interruption by another signal is not modeled";
+            if (!restart) {
+                *result = timed ? -RL_ORBIS_EINTR : RL_ORBIS_EINTR;
+                return NULL;
+            }
+            rl_orbis_signal_finish(k);
+            if (rl_orbis_pending(k->c)) {
+                *result = timed ? -RL_ORBIS_EINTR : RL_ORBIS_EINTR;
+                return NULL;
+            }
+            rl_mutex_lock(&g_sig_lock);
+            continue;
         }
+        int64_t wait = -1;
+        if (deadline) {
+            const uint64_t elapsed = rl_clock_ns() - start;
+            if (!valid || elapsed >= budget) {
+                rl_mutex_unlock(&g_sig_lock);
+                *result = valid ? -RL_ORBIS_EAGAIN : -RL_ORBIS_EINVAL;
+                return NULL;
+            }
+            const uint64_t remaining = budget - elapsed;
+            wait = remaining > 1000000000 ? 1000000000 : (int64_t)remaining;
+        }
+        (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, wait);
     }
     rl_mutex_unlock(&g_sig_lock);
     if (timed) {
-        *result = found ? found : -RL_ORBIS_EAGAIN;
+        *result = found;
         return NULL;
     }
-    if (!found)
-        return "sigwait: blocking for a signal is not modeled";
     *result = !k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof found, RL_VM_W) ||
                       !rl_orbis_write(k->a[1], &found, sizeof found)
                   ? RL_ORBIS_EFAULT : 0;
