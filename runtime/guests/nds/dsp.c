@@ -22,7 +22,6 @@ void nds_dsp_reset(rl_nds *m)
     p->cpu.dma.memory = memory;
     p->cpu.dma.bus = external;
     p->cfg = 1;
-    p->flags = 0x1C00;
 }
 
 static bool clocked(const rl_nds *m) { return m->dsi.rst && (m->dsi.clk9 & 2); }
@@ -120,40 +119,22 @@ static void execute(rl_nds *m, uint64_t now)
         nds_stop(m, "teak.image.remapped");
         return;
     }
-    rl_teak_mailbox *in = &c->apbp.to_dsp, *out = &c->apbp.to_host;
-    in->mask = p->dsp_mask;
-    in->full &= (uint8_t)(p->flags >> 13);
-    out->full = (uint8_t)(~(p->flags >> 10) & 7);
-    out->mask = p->mask;
-    out->semaphore = p->incoming;
-    memcpy(out->data, p->reply, sizeof p->reply);
-    for (unsigned i = 0; i < 3; ++i) {
-        if (!(p->flags & (0x2000u << i))) continue;
-        if (in->full & (1u << i)) in->data[i] = p->cmd[i];
-        else rl_teak_send(c, i, p->cmd[i]);
-    }
-    if (p->outgoing != in->semaphore) {
-        in->semaphore = 0;
-        rl_teak_signal(c, p->outgoing);
-    }
-    unsigned old = out->full;
+    const rl_teak_mailbox *out = &c->apbp.to_host;
+    unsigned old = out->full, sem = out->semaphore;
     const char *why = rl_teak_step(c, p->image);
     if (why) {
         nds_stop(m, why);
         return;
     }
-    if (((out->full & ~old) & (p->cfg >> 9)) || (out->semaphore & ~p->incoming & ~p->mask)) irq(m, now);
-    p->flags = (uint16_t)((in->full << 13) | ((out->full ^ 7) << 10));
-    p->dsp_mask = in->mask;
-    p->outgoing = in->semaphore;
-    p->incoming = out->semaphore;
-    memcpy(p->reply, out->data, sizeof p->reply);
+    if (((out->full & ~old) & (p->cfg >> 9)) || (out->semaphore & ~sem & ~out->mask)) irq(m, now);
 }
 
 static uint16_t status(const port *p)
 {
-    return (uint16_t)(p->flags | (p->left ? 1 : 0) | (p->written ? 2 : 256) | (p->filled == 16 ? 32 : 0) |
-                      (p->filled ? 64 : 0) | (p->written == 16 ? 128 : 0) | (p->incoming & ~p->mask ? 512 : 0));
+    const rl_teak_apbp *bus = &p->cpu.apbp;
+    unsigned flags = (bus->to_dsp.full << 13) | ((bus->to_host.full ^ 7) << 10);
+    return (uint16_t)(flags | (p->left ? 1 : 0) | (p->written ? 2 : 256) | (p->filled == 16 ? 32 : 0) |
+                      (p->filled ? 64 : 0) | (p->written == 16 ? 128 : 0) | (bus->to_host.semaphore & ~bus->to_host.mask ? 512 : 0));
 }
 
 /**
@@ -162,46 +143,16 @@ static uint16_t status(const port *p)
 static uint16_t apbp(rl_nds *m, unsigned a, bool write, uint16_t value, uint64_t now)
 {
     port *p = &m->dd.dsp;
-    if (a >= 0xC0 && a < 0xCC && !(a & 1)) {
-        unsigned i = (a - 0xC0) / 4;
-        if (a & 2) {
-            if (!write)
-                p->flags &= (uint16_t)~(0x2000u << i);
-            return p->cmd[i];
-        }
-        if (write) {
-            p->reply[i] = value;
-            p->flags &= (uint16_t)~(0x400u << i);
-            if (p->cfg & (0x200u << i))
-                irq(m, now);
-        }
-        return p->reply[i];
+    if (!rl_teak_mmio(&p->cpu, (uint16_t)a, write, &value)) {
+        nds_stop(m, "DSi DSP: unsupported MMIO transfer");
+    } else if (p->cpu.stop) {
+        nds_stop(m, p->cpu.stop);
+    } else if (write && a >= 0xc0 && a < 0xcc && !(a & 3)) {
+        if (p->cfg & (0x200u << ((a - 0xc0) / 4))) irq(m, now);
+    } else if (write && a == 0xcc && (value & ~p->cpu.apbp.to_host.mask)) {
+        irq(m, now);
     }
-    switch (a) {
-    case 0xCC:
-        if (write) {
-            p->incoming = value;
-            if (value & ~p->mask)
-                irq(m, now);
-        }
-        return p->incoming;
-    case 0xCE:
-        if (write)
-            p->dsp_mask = value;
-        return p->dsp_mask;
-    case 0xD0:
-        if (write)
-            p->outgoing &= (uint16_t)~value;
-        return 0;
-    case 0xD2:
-        return p->outgoing;
-    default:
-        if (!rl_teak_mmio(&p->cpu, (uint16_t)a, write, &value))
-            nds_stop(m, "DSi DSP: unsupported MMIO transfer outside APBP");
-        else if (p->cpu.stop)
-            nds_stop(m, p->cpu.stop);
-        return value;
-    }
+    return value;
 }
 
 /**
@@ -215,6 +166,7 @@ static uint16_t word(rl_nds *m, unsigned space, unsigned a, bool write, uint16_t
         nds_stop(m, "DSi DSP: unsupported transfer space");
         return 0;
     }
+    a |= (uint32_t)m->dd.dsp.cpu.dma.regs[0][write ? 3 : 1] << 16;
     if (!memory(m, space == 5, write, a, &value)) nds_stop(m, "DSi DSP: transfer to unmapped WRAM");
     return value;
 }
@@ -257,14 +209,15 @@ uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now)
     if (!clocked(m) || !(m->dsi.ext9 & (1u << 18)))
         return 0;
     port *p = &m->dd.dsp;
+    rl_teak_mailbox *in = &p->cpu.apbp.to_dsp, *out = &p->cpu.apbp.to_host;
     unsigned r = off & 63;
     if (r >= 32 && r <= 52) {
         unsigned i = (r - 32) / 8;
         if (!(r & 4))
-            return p->cmd[i];
+            return in->data[i];
         if (!peek)
-            p->flags |= (uint16_t)(0x400u << i);
-        return p->reply[i];
+            out->full &= (uint8_t)~(1u << i);
+        return out->data[i];
     }
     switch (r) {
     case 0: {
@@ -283,11 +236,11 @@ uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now)
     case 12:
         return status(p);
     case 16:
-        return p->outgoing;
+        return in->semaphore;
     case 20:
-        return p->mask;
+        return out->mask;
     case 28:
-        return p->incoming;
+        return out->semaphore;
     default:
         return 0;
     }
@@ -302,6 +255,7 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
     if (!clocked(m) || !(m->dsi.ext9 & (1u << 18)) || !(mask & 0xFFFF))
         return;
     port *p = &m->dd.dsp;
+    rl_teak_mailbox *in = &p->cpu.apbp.to_dsp, *out = &p->cpu.apbp.to_host;
     unsigned r = off & 63;
     uint16_t value = (uint16_t)((v & mask) | (nds_dsp_read(m, off, true, now) & ~mask));
     switch (r) {
@@ -326,29 +280,32 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         if ((p->cfg & 1) && !(value & 1) && !bind_image(m)) return;
         if (!(p->cfg & 1) && (value & 1)) {
             p->image = NULL;
-            p->cpu = (rl_teak_cpu){.dma = {.opaque = m, .memory = memory, .bus = external}};
+            p->cpu = (rl_teak_cpu){.apbp = p->cpu.apbp,
+                                   .dma = {.opaque = m, .memory = memory, .bus = external}};
         }
         p->cfg = value;
         p->left = value & 16 ? length[(value >> 2) & 3] : 0;
         break;
     }
     case 16:
-        p->outgoing = value;
+        rl_teak_signal(&p->cpu, (uint16_t)(v & mask));
         break;
     case 20:
-        if (p->incoming & p->mask & ~value)
+        if (out->semaphore & out->mask & ~value)
             irq(m, now);
-        p->mask = value;
+        out->mask = value;
+        rl_teak_mailbox_clear(out, 0);
         break;
     case 24:
-        p->incoming &= (uint16_t)~value;
+        rl_teak_mailbox_clear(out, value);
         break;
     case 32:
     case 40:
-    case 48:
-        p->cmd[(r - 32) / 8] = value;
-        p->flags |= (uint16_t)(0x2000u << ((r - 32) / 8));
+    case 48: {
+        unsigned slot = (r - 32) / 8;
+        if (!rl_teak_send(&p->cpu, slot, value)) in->data[slot] = value;
         break;
+    }
     default:
         return;
     }

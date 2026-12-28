@@ -112,3 +112,72 @@ TEST(dsi_dsp_extended_hpi_reads_and_writes_both_timer_register_banks)
     CHECK_EQ(r9(t, P, 2), 0x3517);
     CHECK(!rl_nds_stop_reason(t->m));
 }
+
+static uint16_t hpi_read(ndst *t, unsigned addr, unsigned tick)
+{
+    w9(t, P + 4, 2, addr);
+    w9(t, P + 8, 2, 0x1011);
+    ndst_both(t, tick);
+    return (uint16_t)r9(t, P, 2);
+}
+
+static void hpi_write(ndst *t, unsigned addr, unsigned value)
+{
+    w9(t, P + 8, 2, 0x1001);
+    w9(t, P + 4, 2, addr);
+    w9(t, P, 2, value);
+}
+
+TEST(dsi_dsp_reset_hpi_sees_live_command_and_reply)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 32, 2, 0xabcd);
+    hpi_write(t, 0x80c4, 0x4567);
+    CHECK_EQ(hpi_read(t, 0x80d6, 1024), 0x140);
+    CHECK_EQ(hpi_read(t, 0x80d8, 2048), 0x2800);
+    CHECK_EQ(hpi_read(t, 0x80c2, 3072), 0xabcd);
+    CHECK_EQ(r9(t, P + 44, 2), 0x4567);
+    CHECK_EQ(hpi_read(t, 0x80d8, 4096), 0);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(dsi_dsp_clear_is_not_a_second_signal)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 16, 2, 3);
+    CHECK_EQ(hpi_read(t, 0x80d8, 1024), 0x200);
+    CHECK_EQ(hpi_read(t, 0x8200, 2048), 0x4000);
+    hpi_write(t, 0x8202, 0x4000);
+    hpi_write(t, 0x80d0, 1);
+    CHECK_EQ(hpi_read(t, 0x8200, 3072), 0);
+    CHECK_EQ(r9(t, P + 16, 2), 2);
+    hpi_write(t, 0x80d0, 2);
+    CHECK_EQ(hpi_read(t, 0x80d6, 4096), 0);
+    CHECK_EQ(r9(t, P + 16, 2), 0);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(dsi_dsp_fifo_uses_independent_channel_zero_address_halves)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x9282);
+    t->m->nwram[0x80000] = 0x77;
+    hpi_write(t, 0x81c6, 1);
+    w9(t, P + 4, 2, 0);
+    w9(t, P + 8, 2, 1);
+    w9(t, P, 2, 0x9876);
+    ndst_both(t, 1024);
+    w9(t, P + 8, 2, 17);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, P, 2), 0x77);
+    hpi_write(t, 0x81c2, 1);
+    w9(t, P + 4, 2, 0);
+    w9(t, P + 8, 2, 17);
+    ndst_both(t, 3072);
+    CHECK_EQ(r9(t, P, 2), 0x9876);
+    CHECK_EQ(t->m->nwram[0x88000], 0x76);
+    CHECK(!rl_nds_stop_reason(t->m));
+}

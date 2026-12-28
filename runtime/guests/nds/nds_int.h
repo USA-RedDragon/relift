@@ -619,7 +619,7 @@ typedef struct nds_dsidev {
         const rl_teak_image *image;
         uint8_t mapping[16];
         rl_event event;
-        uint16_t cfg, addr, outgoing, incoming, mask, dsp_mask, cmd[3], reply[3], flags;
+        uint16_t cfg, addr;
         uint16_t tx[16], rx[16], tx_addr[16], tx_space[16];
         unsigned head, tail, written, filled, left;
         bool posted;
