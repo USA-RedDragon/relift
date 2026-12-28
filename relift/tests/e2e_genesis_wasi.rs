@@ -164,3 +164,32 @@ fn keyboard_cartridge() -> Vec<u8> {
 fn genesis_wasi_keyboard_reports_make_break_and_shifted_ascii() {
     run_wasi(&keyboard_cartridge(), "genesis-keyboard.mjs");
 }
+
+fn keypad_cartridge() -> Vec<u8> {
+    let mut rom = cartridge();
+    let mut code = vec![
+        0x46fc, 0x2700, 0x33fc, 0x8144, 0x00c0, 4, 0x207c, 0x00a1, 0x0005, 0x13fc, 0x0060, 0x00a1,
+        0x000b, 0x10bc, 0x0060,
+    ];
+    let poll = code.len();
+    for nibble in 0..8 {
+        code.extend([0x10bc, if nibble % 2 == 0 { 0x20 } else { 0 }]);
+    }
+    code.extend([0x1010, 0x10bc, 0x0060, 0x0200, 8]);
+    let branch = code.len() + 1;
+    code.extend([0x6700, 0]);
+    color(&mut code, 0x000e);
+    jump_to(&mut code, 0x6000, poll);
+    code[branch] = ((code.len() - branch) * 2) as u16;
+    color(&mut code, 0);
+    jump_to(&mut code, 0x6000, poll);
+    for (word, dst) in code.into_iter().zip(rom[0x200..].as_chunks_mut::<2>().0) {
+        *dst = word.to_be_bytes();
+    }
+    rom
+}
+
+#[test]
+fn genesis_wasi_keypad_enter_is_independent_of_main_enter() {
+    run_wasi(&keypad_cartridge(), "genesis-keypad.mjs");
+}

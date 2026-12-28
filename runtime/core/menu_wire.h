@@ -21,7 +21,7 @@ enum rl_wire_kind {
     RL_WIRE_POINTER = 3,
     /** @brief The wheel: a is dy times 100 (down positive). */
     RL_WIRE_WHEEL = 4,
-    /** @brief A key (enum rl_wire_key in a, c 1 with Shift), b 1 down, 0 up. */
+    /** @brief A menu key index in a, b 1 down or 0 up, c key flags and optional physical HID usage in bits 8..15. */
     RL_WIRE_KEY = 5,
     /** @brief The first standard-layout gamepad: a W3C button index 0..16, b 1 down, 0 up. */
     RL_WIRE_PAD = 6,
@@ -32,8 +32,15 @@ enum rl_wire_kind {
     /** @brief The devices: a 1 when the page has a touch screen, b the number of gamepads connected. */
     RL_WIRE_DEVICE = 9,
     RL_WIRE_RAW_PAD = 10,
-    /** @brief A physical USB keyboard usage in a, b 1 down or 0 up. */
+    /** @brief A physical USB keyboard usage in a, b 1 down or 0 up, c key flags. */
     RL_WIRE_HID_KEY = 11
+};
+
+/** @brief Key flags in c: menu Shift in bit 0, snapshot lock bits in 4..6. */
+enum rl_wire_key_flags {
+    RL_WIRE_KEY_SHIFT = 1u,
+    RL_WIRE_KEY_LOCK_MASK = 0x70u,
+    RL_WIRE_KEY_PHYSICAL_SHIFT = 8u,
 };
 
 /** @brief The keys of RL_WIRE_KEY (an index of this list, not a DOM code, so the page owns one small table). */

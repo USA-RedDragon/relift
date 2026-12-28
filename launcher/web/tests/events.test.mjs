@@ -109,9 +109,21 @@ test('overlay messages assemble into one picture, a close message drops it, a pi
 test('menu keys retain indexes of the wire list', () => {
   assert.deepEqual(decode(keyMessage({ code: 'F1' }, true)), [KIND.key, 1, 1, 0]);
   assert.deepEqual(decode(keyMessage({ code: 'Escape', shiftKey: true }, false)), [KIND.key, 2, 0, 1]);
-  assert.deepEqual(decode(keyMessage({ code: 'NumpadEnter' }, true)).slice(0, 2), [KIND.key, 4]);
-  assert.equal(keyMessage({ code: 'F11' }, true), null);
   assert.deepEqual(decode(keyMessage({ code: 'F12' }, true)), [KIND.key, 16, 1, 0]);
+});
+
+test('physical keypad Enter preserves its HID usage and the menu action', () => {
+  for (const down of [true, false]) {
+    assert.deepEqual(decode(keyMessage({ code: 'Enter' }, down)), [5, 4, Number(down), 0]);
+    assert.deepEqual(decode(keyMessage({ code: 'NumpadEnter' }, down)), [5, 4, Number(down), 88 << 8]);
+  }
+});
+
+test('accessories receive F11 and a real DOM lock snapshot on both routes', () => {
+  const getModifierState = key => key === 'CapsLock' || key === 'ScrollLock';
+  assert.deepEqual(decode(keyMessage({ code: 'F11', getModifierState }, true)), [11, 68, 1, 0x50]);
+  assert.deepEqual(decode(keyMessage({ code: 'Enter', shiftKey: true, getModifierState }, false)), [5, 4, 0, 0x51]);
+  assert.deepEqual(decode(keyMessage({ code: 'NumLock', getModifierState: key => key === 'NumLock' }, false)), [11, 83, 0, 0x20]);
 });
 
 test('accessory keys use USB HID without aliasing left and right modifiers', () => {

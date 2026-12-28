@@ -39,12 +39,16 @@ static void key_event(const uint8_t event[16])
     uint32_t kind = event_word(event);
     uint32_t usage = event_word(event + 4);
     uint32_t down = event_word(event + 8);
-    if (kind == RL_WIRE_KEY && usage < RL_WIRE_KEY_COUNT)
-        usage = menu_hid[usage];
-    else if (kind != RL_WIRE_HID_KEY)
+    uint32_t flags = event_word(event + 12);
+    if (kind == RL_WIRE_KEY && usage < RL_WIRE_KEY_COUNT) {
+        uint32_t physical = flags >> RL_WIRE_KEY_PHYSICAL_SHIFT & 255u;
+        usage = physical ? physical : menu_hid[usage];
+    } else if (kind != RL_WIRE_HID_KEY) {
         return;
+    }
     if (usage == 0 || usage >= 256 || down > 1)
         return;
+    snapshot.modifiers = flags & RL_WIRE_KEY_LOCK_MASK;
     uint64_t bit = UINT64_C(1) << (usage % 64);
     if (down)
         snapshot.keys[usage / 64] |= bit;

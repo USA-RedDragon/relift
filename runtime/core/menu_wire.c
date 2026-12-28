@@ -233,7 +233,8 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
         break;
     case RL_WIRE_KEY:
         if (a > RL_WIRE_KEY_NONE && a < RL_WIRE_KEY_COUNT) {
-            unsigned usage = keys[a].usage;
+            unsigned physical = (uint32_t)c >> RL_WIRE_KEY_PHYSICAL_SHIFT & 255u;
+            unsigned usage = physical ? physical : keys[a].usage;
             if (usage) {
                 uint64_t bit = 1ull << (usage % 64);
                 if (b)
@@ -244,7 +245,7 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
             if (measuring || rl_ports_binding_uses(shortcuts(), keys[a].token, -1))
                 g_repeat.deadline = 0;
             else
-                key(a, b != 0, c != 0, now_ms);
+                key(a, b != 0, ((uint32_t)c & RL_WIRE_KEY_SHIFT) != 0, now_ms);
         }
         break;
     case RL_WIRE_PAD:

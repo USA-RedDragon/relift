@@ -4,7 +4,7 @@
 const { read_pad, forwardPad, forwardRawPad } = await import(new URL('pads.js', document.baseURI).href);
 const { shared, once } = await import(new URL('shared.js', document.baseURI).href);
 const S = shared();
-const { EventRing, encode, KIND, pointerMessage, deviceMessage, viewMessage, keyMessage } = await import(new URL('events.js', document.baseURI).href);
+const { EventRing, encode, KIND, pointerMessage, deviceMessage, viewMessage, keyMessage, keyLockFlags } = await import(new URL('events.js', document.baseURI).href);
 const { engine, installTestHook } = await import(new URL('audio.js', document.baseURI).href);
 const { openNoticeLink } = await import(new URL('notice-link.js', document.baseURI).href);
 
@@ -378,7 +378,7 @@ function releasePad(run) {
 }
 function releaseKeys(run) {
   for (const code of run.releasing ?? []) {
-    if (!run.events.push(keyMessage({ code }, false))) return;
+    if (!run.events.push(keyMessage({ code }, false, run.keyLocks))) return;
     run.releasing.delete(code);
   }
 }
@@ -400,7 +400,8 @@ once('forward', () => {
   for (const [type, down] of [['keydown', true], ['keyup', false]]) {
     addEventListener(type, (e) => {
       if (!S.run || S.blurred || e.repeat) return;
-      const message = keyMessage(e, down);
+      S.run.keyLocks = keyLockFlags(e);
+      const message = keyMessage(e, down, S.run.keyLocks);
       if (!message) return;
       releaseKeys(S.run);
       const held = S.run.menuKeys ??= new Set();

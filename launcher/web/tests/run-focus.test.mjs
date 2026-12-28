@@ -11,6 +11,27 @@ globalThis.addEventListener = page.addEventListener.bind(page);
 await import('../bridge.js');
 const { relift_run_keys } = await import('../bridge.js?snippet');
 
+test('DOM forwarding distinguishes both Enters through blur and preserves lock state', () => {
+  const run = shared().run = { ctl: new Int32Array(new SharedArrayBuffer(20)), events: new EventRing(new SharedArrayBuffer(EventRing.bytes(8))) };
+  const down = (code) => page.dispatchEvent(Object.assign(new Event('keydown'), {
+    code, getModifierState: key => key === 'NumLock',
+  }));
+  down('Enter');
+  down('NumpadEnter');
+  page.dispatchEvent(new Event('blur'));
+  const drained = run.events.drain();
+  const data = new DataView(drained.buffer);
+  const events = [];
+  for (let at = 8; at < drained.length; at += 24) {
+    events.push(Array.from({ length: 4 }, (_, i) => data.getInt32(at + 4 * i, true)));
+  }
+  page.dispatchEvent(new Event('focus'));
+  assert.deepEqual(events, [
+    [KIND.key, 4, 1, 0x20], [KIND.key, 4, 1, 0x5820],
+    [KIND.key, 4, 0, 0x20], [KIND.key, 4, 0, 0x5820],
+  ]);
+});
+
 test('hide and pagehide request a guest save without stopping play', () => {
   const run = shared().run = { ctl: new Int32Array(new SharedArrayBuffer(20)), events: new EventRing(new SharedArrayBuffer(EventRing.bytes(16))) };
   document.hidden = true;

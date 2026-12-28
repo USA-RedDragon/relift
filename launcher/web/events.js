@@ -94,17 +94,26 @@ const HID_CODES = new Map([
   ...Array.from('1234567890', (digit, i) => [`Numpad${digit}`, i + 89]),
   ...['Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash'].map((code, i) => [code, i + 45]),
   ...['Semicolon', 'Quote', 'Backquote', 'Comma', 'Period', 'Slash', 'CapsLock'].map((code, i) => [code, i + 51]),
-  ...Array.from({ length: 9 }, (_, i) => [`F${i + 2}`, i + 59]),
+  ...Array.from({ length: 10 }, (_, i) => [`F${i + 2}`, i + 59]),
   ...['NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'NumpadAdd'].map((code, i) => [code, i + 83]),
   ...['ControlLeft', 'ShiftLeft', 'AltLeft', 'MetaLeft', 'ControlRight', 'ShiftRight', 'AltRight', 'MetaRight'].map((code, i) => [code, i + 224]),
   ['PrintScreen', 70], ['ScrollLock', 71], ['Pause', 72], ['Home', 74], ['Delete', 76], ['End', 77],
   ['NumpadDecimal', 99], ['ContextMenu', 101],
 ]);
 
-/** The menu keeps its original key indexes; other recognized keys carry physical USB usages. */
-export function keyMessage(e, down) {
+export function keyLockFlags(e) {
+  return (e.getModifierState?.('CapsLock') ? 0x10 : 0) |
+    (e.getModifierState?.('NumLock') ? 0x20 : 0) |
+    (e.getModifierState?.('ScrollLock') ? 0x40 : 0);
+}
+
+/** The menu keeps its original key indexes; an alternate usage distinguishes keypad Enter. */
+export function keyMessage(e, down, locks = keyLockFlags(e)) {
   const index = KEYS.indexOf(e.code === 'NumpadEnter' ? 'Enter' : e.code);
-  if (index > 0) return encode(KIND.key, index, down ? 1 : 0, e.shiftKey ? 1 : 0);
+  if (index > 0) {
+    const physical = e.code === 'NumpadEnter' ? 88 << 8 : 0;
+    return encode(KIND.key, index, down ? 1 : 0, locks | physical | (e.shiftKey ? 1 : 0));
+  }
   const usage = HID_CODES.get(e.code);
-  return usage ? encode(KIND.hidKey, usage, down ? 1 : 0) : null;
+  return usage ? encode(KIND.hidKey, usage, down ? 1 : 0, locks) : null;
 }
