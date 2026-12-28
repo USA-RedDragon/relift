@@ -119,7 +119,6 @@ relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
 relift-ws-formats = { path = "guests/ws/formats" }
 relift-ws-analyze = { path = "guests/ws/analyze" }
-relift-ws = { path = "guests/ws/guest" }
 relift-3ds-stage = { path = "guests/3ds/stage" }
 relift-gb-stage = { path = "guests/gb/stage" }
 relift-gc-stage = { path = "guests/gc/stage" }
@@ -137,7 +136,6 @@ relift-a2600-formats = { path = "guests/a2600/formats" }
 relift-apple2-formats = { path = "guests/apple2/formats" }
 relift-intv-formats = { path = "guests/intv/formats" }
 relift-intv-analyze = { path = "guests/intv/analyze" }
-relift-intv = { path = "guests/intv/guest" }
 relift-atarist-formats = { path = "guests/atarist/formats" }
 relift-atarist-analyze = { path = "guests/atarist/analyze" }
 relift-a5200-formats = { path = "guests/a5200/formats" }
@@ -163,7 +161,6 @@ relift-supervision-analyze = { path = "guests/supervision/analyze" }
 relift-supervision = { path = "guests/supervision/guest" }
 relift-supervision-stage = { path = "guests/supervision/stage" }
 relift-ql-formats = { path = "guests/ql/formats" }
-relift-ticalc-analyze = { path = "guests/ticalc/analyze" }
 relift-ticalc-formats = { path = "guests/ticalc/formats" }
 relift-nes-formats = { path = "guests/nes/formats" }
 relift-sms = { path = "guests/sms/guest" }
@@ -194,7 +191,6 @@ relift-pokemini-analyze = { path = "guests/pokemini/analyze" }
 relift-pokemini = { path = "guests/pokemini/guest" }
 relift-pokemini-stage = { path = "guests/pokemini/stage" }
 relift-snes-formats = { path = "guests/snes/formats" }
-relift-snes-analyze = { path = "guests/snes/analyze" }
 relift-emit = { path = "core/emit" }
 relift-emit-check = { path = "core/emit-check" }
 relift-guest = { path = "core/guest" }

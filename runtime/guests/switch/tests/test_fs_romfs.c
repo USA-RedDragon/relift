@@ -894,6 +894,7 @@ TEST(button_prompts_layer_in_front_of_the_base_with_no_data_mods)
 TEST(mods_folder_forms_and_wrong_title)
 {
     char root[512], one[512], rel[128], tid[17];
+    char absolute[sizeof root + sizeof "/contents/0100000000000999"];
     make_root(root, sizeof root);
     make_root(one, sizeof one);
     snprintf(tid, sizeof tid, "%016llx", (unsigned long long)hos.cfg.program_id);
@@ -902,10 +903,10 @@ TEST(mods_folder_forms_and_wrong_title)
     put(root, "contents/0100000000000999/romfs/y", "y");
     CHECK_EQ(rl_hos_mods_set(root, hos.cfg.program_id), 1);
     CHECK_EQ(rl_hos_mods_info(0)->layout, RL_MOD_ATMOSPHERE);
-    snprintf(rel, sizeof rel, "%s/contents", root);
-    CHECK_EQ(rl_hos_mods_set(rel, hos.cfg.program_id), 1);
-    snprintf(rel, sizeof rel, "%s/contents/0100000000000999", root);
-    CHECK_EQ(rl_hos_mods_set(rel, hos.cfg.program_id), 0);
+    snprintf(absolute, sizeof absolute, "%s/contents", root);
+    CHECK_EQ(rl_hos_mods_set(absolute, hos.cfg.program_id), 1);
+    snprintf(absolute, sizeof absolute, "%s/contents/0100000000000999", root);
+    CHECK_EQ(rl_hos_mods_set(absolute, hos.cfg.program_id), 0);
     CHECK_EQ(rl_hos_mods_set("/nonexistent-relift-mod", hos.cfg.program_id), 0);
     put(one, "romfs/z", "z");
     CHECK_EQ(rl_hos_mods_set(one, hos.cfg.program_id), 1);
