@@ -2347,3 +2347,153 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 8
 timeout_cycles = 561792
+
+[[case]]
+id = "apu-envelope-dmg0"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "dmg0"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-dmg"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-mgb"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "mgb"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-sgb"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "sgb"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4295454
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-sgb2"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "sgb2"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgb0"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "cgb0"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgbb"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "cgbb"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgb"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "cgb"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgbe"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "cgbe"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-agb"
+rom = "apu-envelope-paces.gb"
+mode = "dmg"
+hardware = "agb"
+local = true
+protocol = "audio_envelope"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgb0-native"
+rom = "apu-envelope-paces-cgb.gbc"
+mode = "cgb"
+hardware = "cgb0"
+local = true
+protocol = "audio_envelope_cgb"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgbb-native"
+rom = "apu-envelope-paces-cgb.gbc"
+mode = "cgb"
+hardware = "cgbb"
+local = true
+protocol = "audio_envelope_cgb"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgb-native"
+rom = "apu-envelope-paces-cgb.gbc"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "audio_envelope_cgb"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-cgbe-native"
+rom = "apu-envelope-paces-cgb.gbc"
+mode = "cgb"
+hardware = "cgbe"
+local = true
+protocol = "audio_envelope_cgb"
+clock_hz = 4194304
+timeout_frames = 720
+
+[[case]]
+id = "apu-envelope-agb-native"
+rom = "apu-envelope-paces-cgb.gbc"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "audio_envelope_cgb"
+clock_hz = 4194304
+timeout_frames = 720

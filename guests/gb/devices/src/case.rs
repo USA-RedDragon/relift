@@ -16,6 +16,8 @@
 //!   or `gambatte_png`; `audio_period` uses `periods`, a comma-separated
 //!   list of expected periods in hundredths of a host audio sample, and an
 //!   optional corresponding list of expected window sizes in `audio_samples`.
+//!   `audio_envelope` and `audio_envelope_cgb` use a reference `clock_hz`
+//!   for 64 Hz envelope transition timing, with the latter testing both speeds.
 //! - `frames`: the budget in frames (default 15); `cycles`: the budget in
 //!   cycles (the cap of the mooneye protocols, default 250000000; the budget
 //!   of `run` when `frames` is absent).
@@ -110,6 +112,10 @@ enum Kind {
     AudioPeriod {
         periods: Vec<u64>,
         audio_samples: Option<Vec<u64>>,
+    },
+    Envelope {
+        trials: usize,
+        clock_hz: u32,
     },
 }
 
@@ -319,6 +325,7 @@ impl Case {
         let mut signs = None;
         let mut periods = None;
         let mut audio_samples = None;
+        let mut clock_hz = None;
         let mut printer = false;
         for line in spec.lines() {
             let line = line.trim();
@@ -364,6 +371,13 @@ impl Case {
                 }
                 "cart" => lazy = v == "lazy_sram_cs",
                 "mode" => {}
+                "clock_hz" => {
+                    let hz = num(v)?;
+                    if !matches!(hz, 4194304 | 4295454) {
+                        return Err(format!("invalid GB clock_hz: {hz}"));
+                    }
+                    clock_hz = Some(hz as u32);
+                }
                 "device" if v == "printer" => printer = true,
                 "device" => return Err(format!("unknown case device {v:?}")),
                 other => return Err(format!("unknown spec key {other:?}")),
@@ -451,6 +465,10 @@ impl Case {
                     audio_samples,
                 }
             }
+            "audio_envelope" | "audio_envelope_cgb" => Kind::Envelope {
+                trials: if protocol == "audio_envelope" { 20 } else { 40 },
+                clock_hz: clock_hz.ok_or("audio_envelope needs clock_hz")?,
+            },
             other => return Err(format!("unknown protocol {other:?}")),
         };
         match kind {
@@ -464,8 +482,12 @@ impl Case {
                 | Kind::Stereo { .. }
                 | Kind::AudioEdges { .. }
                 | Kind::AudioPeriod { .. }
+                | Kind::Envelope { .. }
         ) {
             m.gb.ext_set_audio(true);
+        }
+        if matches!(kind, Kind::Envelope { .. }) {
+            m.gb.set_channel_tap(true);
         }
         if lazy && m.flags & crate::NEW_LAZY_SRAM_CS == 0 {
             m.gb.set_cart_sram_cs_lazy(true);
@@ -691,6 +713,7 @@ impl Case {
             Kind::Stereo { .. } => self.poll_stereo(m, pc),
             Kind::AudioEdges { .. } => self.poll_audio_edges(m, pc),
             Kind::AudioPeriod { .. } => self.poll_audio_period(m, pc),
+            Kind::Envelope { trials, clock_hz } => self.poll_envelope(m, pc, *trials, *clock_hz),
             Kind::Sram { .. } | Kind::Region { .. } => {
                 let budget = self.frames.max(DUMP_MIN_FRAMES) * CYCLES_PER_FRAME;
                 if self.cycles >= budget {
@@ -704,6 +727,107 @@ impl Case {
                 self.poll_gambatte(m, post)
             }
         }
+    }
+
+    fn poll_envelope(&mut self, m: &mut Rlgbd, pc: u16, trials: usize, clock_hz: u32) -> Verdict {
+        if self.cycles >= self.frames * CYCLES_PER_FRAME {
+            return self.fail(format!(
+                "envelope checkpoint {} timed out",
+                self.frame_index
+            ));
+        }
+        if m.gb.read_memory(pc) != 0x40 {
+            return Verdict::Continue;
+        }
+        m.gb.ext_take_samples();
+        let records = m.gb.drain_channel_tap();
+        let marker = self.frame_index as usize;
+        self.frame_index += 1;
+        if marker.is_multiple_of(2) {
+            return Verdict::Continue;
+        }
+        let trial = marker / 2;
+        let arm = trial % 20;
+        if arm >= 16 {
+            let want = [0, 15, 7, 3][arm - 16];
+            let Some(samples) = records.get(120..640) else {
+                return self.fail(format!(
+                    "wave volume {arm} capture too short: {} samples",
+                    records.len()
+                ));
+            };
+            let (min, max) = samples
+                .iter()
+                .map(|record| record.levels[2])
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), sample| {
+                    (low.min(sample), high.max(sample))
+                });
+            let actual = (max - min) * 7.5;
+            if !actual.is_finite() || (actual - want as f32).abs() >= 0.5 {
+                return self.fail(format!(
+                    "wave volume {} captured span {actual:.2}, expected {want}",
+                    arm - 16
+                ));
+            }
+            return if trial + 1 == trials {
+                self.pass()
+            } else {
+                Verdict::Continue
+            };
+        }
+        let pace = arm % 8;
+        let up = arm / 8 == 1;
+        let want: &[u8] = match (pace == 0, up) {
+            (true, false) => &[2],
+            (true, true) => &[13],
+            (false, false) => &[2, 1],
+            (false, true) => &[13, 14, 15],
+        };
+        let per_step = 44100.0 * 65536.0 / f64::from(clock_hz);
+        let edge_slop = 2.0 + 44100.0 * (8192.0 + 16.0 * 256.0) / f64::from(clock_hz);
+        if records.len() < ((3 * pace + 3) as f64 * per_step) as usize {
+            return self.fail(format!(
+                "envelope trial {trial} capture too short: {} samples",
+                records.len()
+            ));
+        }
+        for channel in [0, 1, 3] {
+            let mut runs: Vec<(u8, usize, usize)> = Vec::new();
+            for (i, sample) in records.iter().enumerate().skip(120) {
+                let code = ((1.0 - sample.levels[channel]) * 7.5).round();
+                if !(0.0..=15.0).contains(&code) {
+                    return self.fail(format!(
+                        "envelope trial {trial} CH{} invalid DAC level",
+                        channel + 1
+                    ));
+                }
+                if code == 0.0 {
+                    continue;
+                }
+                let code = code as u8;
+                if let Some(run) = runs.last_mut().filter(|run| run.0 == code) {
+                    run.2 = i;
+                } else {
+                    runs.push((code, i, i));
+                }
+            }
+            if !runs.iter().map(|run| run.0).eq(want.iter().copied()) {
+                return self.fail(format!(
+                    "envelope trial {trial} CH{} observed {runs:?}, expected {want:?}",
+                    channel + 1
+                ));
+            }
+            if pace == 0 {
+                continue;
+            }
+            let expect = pace as f64 * per_step;
+            let first = runs[1].1 as f64;
+            let next = if up { runs[2].1 } else { runs[1].2 } as f64;
+            if (first - expect).abs() > edge_slop || ((next - first) - expect).abs() > edge_slop {
+                return self.fail(format!("envelope trial {trial} CH{} transitions {first:.0}/{next:.0}, expected steps of {expect:.0} samples", channel + 1));
+            }
+        }
+        Verdict::Continue
     }
 
     fn poll_audio_period(&mut self, m: &mut Rlgbd, pc: u16) -> Verdict {

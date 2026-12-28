@@ -776,3 +776,4 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	dma.vdma.tricks
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	dma.vdma.tricks
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	irq.joypad
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	irq.interrupts.interrupt-priorities irq.interrupts.nested-interrupt-handling
+runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	apu.audio.volume-envelope

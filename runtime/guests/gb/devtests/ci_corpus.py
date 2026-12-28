@@ -97,7 +97,7 @@ def spec(case, roms):
         lines.append(f"frames={case['timeout_frames']}")
     if "timeout_cycles" in case:
         lines.append(f"cycles={case['timeout_cycles']}")
-    for k in ("marker", "addr", "expect"):
+    for k in ("marker", "addr", "expect", "clock_hz"):
         if k in case:
             lines.append(f"{k}={case[k]:#x}")
     for k in ("capture", "pass_text", "region", "input", "expect_hex", "cart", "mode", "gains", "edge_signs", "periods", "audio_samples"):

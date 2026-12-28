@@ -889,7 +889,36 @@ def irq_nested_both_priorities(cgb):
     return cartridge([(0x150, main), (0x58, bytes([0xC3, 0, 3])), (0x300, serial), (0x40, vblank), (0x3F20, failure), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def apu_envelope_paces(cgb=False, altered=False):
+    """Pan Docs: each nonzero envelope pace applies one step every n 64-Hz clocks."""
+    main = bytes.fromhex("f3 31 fe df")
+    for double in range(2 if cgb else 1):
+        if double:
+            main += write(0xFF4D, 1) + bytes.fromhex("10 00 f0 4d e6 80") + check(0x80)
+        for add in (False, True):
+            for pace in range(8):
+                val = ((13 if add else 2) << 4) | (8 if add else 0) | pace
+                bad = altered and double == 0 and add and pace == 2
+                main += write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+                for addr, value in ((0xFF10, 0), (0xFF11, 0x80), (0xFF12, val), (0xFF13, 0), (0xFF14, 0x87),
+                                    (0xFF16, 0x80), (0xFF17, val + int(bad)), (0xFF18, 0), (0xFF19, 0x87),
+                                    (0xFF21, val), (0xFF22, 0x50), (0xFF23, 0x80)):
+                    main += write(addr, value)
+                main += bytes([0x40, 0x16, (3 * pace + 4) * 8, 0x0E, 0x20 if double else 0x10])
+                main += bytes.fromhex("cd 00 18 40")
+        main += write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+        main += b"".join(write(addr, 0xF0) for addr in range(0xFF30, 0xFF40))
+        for volume in range(4):
+            main += write(0xFF1A, 0) + write(0xFF1C, volume << 5) + write(0xFF1A, 0x80)
+            main += write(0xFF1D, 0) + write(0xFF1E, 0x86)
+            main += bytes([0x40, 0x16, 8, 0x0E, 0x20 if double else 0x10]) + bytes.fromhex("cd 00 18 40")
+    delay = bytes.fromhex("f0 04 a1 28 fb f0 04 a1 20 fb 15 20 f3 c9")
+    return cartridge([(0x150, main + bytes.fromhex("18 fe")), (0x1800, delay), (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
+
+
 ROMS = {
+    "apu-envelope-paces.gb": apu_envelope_paces,
+    "apu-envelope-paces-cgb.gbc": lambda: apu_envelope_paces(True),
     "irq-masked-pending.gb": lambda: irq_pending_masks(False),
     "irq-masked-pending.gbc": lambda: irq_pending_masks(True),
     "irq-nested-higher.gb": lambda: irq_nested_both_priorities(False),
