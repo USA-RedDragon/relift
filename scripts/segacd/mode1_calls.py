@@ -1,7 +1,7 @@
 """Authored Mode 1 probes for Sega Mega-CD BIOS Manual §7-1, pp. 38–43.
 
 Only fixture data and checks are generated here. Each invocation uses an empty
-and disposable internal backup RAM image. These cases neither load nor boot a disc.
+and disposable internal backup RAM image. The backup RAM cases neither load nor boot a disc.
 """
 
 from pathlib import Path
@@ -293,10 +293,11 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
         return "pass"
     selector = status & 0xFF
     setup = status & 0xFF00
-    if setup == SETUP_MISMATCH and selector < len(NAMES):
-        return f"not run: setup mismatch in {NAMES[selector]}"
-    if setup == SETUP and selector < len(NAMES):
-        return f"not run: setup stopped at {kind or 'incomplete'} in {NAMES[selector]}"
+    name = NAMES[selector] if selector < len(NAMES) else {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x80: "CDBCHK"}.get(selector)
+    if setup == SETUP_MISMATCH and name:
+        return f"not run: setup mismatch in {name}"
+    if setup == SETUP and name:
+        return f"not run: setup stopped at {kind or 'incomplete'} in {name}"
     if status == ENTERED:
         return f"not run: setup stopped at {kind or 'incomplete'}"
     if status not in (ACTIVE, PASSED):
@@ -321,7 +322,7 @@ def run_selected(exe, root, mask, timeout):
     return report_call(data, code, stop, released, termination, bad_report, mask, waits)
 
 
-def image_results(cases, image, relift, timeout, module):
+def image_results(cases, image, relift, timeout, module, prepare=None):
     if image is None or not image.is_file():
         yield from ["not run: no firmware"] * len(cases)
         return
@@ -332,6 +333,8 @@ def image_results(cases, image, relift, timeout, module):
         with tempfile.TemporaryDirectory(prefix="segacd-mode1-group-") as directory:
             root = Path(directory)
             project = stage_inputs(root, image, module, multiplex=True)
+            if prepare:
+                prepare(project)
             opts, _ = isolated_options(root, project, timeout)
             try:
                 exe = build_probe(relift, root, opts)
@@ -352,11 +355,11 @@ def image_results(cases, image, relift, timeout, module):
         yield from ["not run: I/O error"] * len(cases)
 
 
-def run_group(cases, images, relift, timeout):
+def run_group(cases, images, relift, timeout, prepare=None):
     verdicts = set()
     module = mux_module(cases)
     for image in images:
-        for (name, _), result in zip(cases, image_results(cases, image, relift, timeout, module)):
+        for (name, _), result in zip(cases, image_results(cases, image, relift, timeout, module, prepare)):
             verdicts.add(result)
             print(f"{name}\t{result}", flush=True)
     return 1 if "fail" in verdicts else 2 if verdicts - {"pass"} else 0
