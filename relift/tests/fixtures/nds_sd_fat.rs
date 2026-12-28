@@ -24,7 +24,7 @@ fn lifted_arm7_walks_sd_fat_and_reads_updated_second_cluster_after_reopen() {
     put32(&mut data, 0, 0x2255_9988);
     put32(&mut data, 32768, 0x1122_3344);
     put32(&mut data, 32768 + 508, 0xDEAD_BEEF);
-    std::fs::write(&seed, &data).expect("synthetic file seed");
+    relift_cache::write_if_changed(&seed, &data).expect("synthetic file seed");
     let addresses = [
         0x0210_0040,
         0x0210_0044,
@@ -52,7 +52,7 @@ fn lifted_arm7_walks_sd_fat_and_reads_updated_second_cluster_after_reopen() {
     );
     let executable = root.join("cache/projects/sample/build/host/sample");
     let settings = root.join("settings.json");
-    std::fs::write(&settings, b"{}").expect("private empty settings");
+    relift_cache::write_if_changed(&settings, b"{}").expect("private empty settings");
     let sd_setting = format!("dsi.sd={}", sd.display());
     for expected_before in [0x1122_3344, 0x1122_3399] {
         let out = relift_proc::command(&executable)
