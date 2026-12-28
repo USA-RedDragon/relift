@@ -72,6 +72,7 @@ fn handshake(flags: u8, body: &[(u16, u16)]) -> Vec<u8> {
     data[1] = 0x20;
     data[5] = 4;
     data[6] = 0x8000;
+    data[7] = 0x60c;
     data[0x34..0x3e].copy_from_slice(&[0x60, 8, 6, 0x8002, 4, 0x70, 8, 6, 6, 5]);
     data[0x63] = 0x0123;
     data[0x60] = 0xfedc;
@@ -107,6 +108,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (0x80d2, 0x80d0),
         (0x80d2, 0x82c6),
     ];
+    let timers = [
+        (0, 0x82be),
+        (5, 0x8024),
+        (1, 0x8034),
+        (7, 0x8020),
+        (7, 0x8030),
+        (0, 0x8022),
+        (0, 0x8032),
+        (0, 0x8032),
+        (0x8028, 0x82c6),
+        (0x8038, 0x82c6),
+    ];
     let files = [
         ("standard.cdc", fixture::standard(1)),
         ("special.cdc", fixture::standard(3)),
@@ -121,6 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "irq.cdc",
             handshake(1, &[(5, 0x80c8), (6, 0x80cc), (6, 0x80cc), (5, 0x80c8)]),
         ),
+        ("timers.cdc", handshake(1, &timers)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

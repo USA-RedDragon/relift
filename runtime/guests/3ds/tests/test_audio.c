@@ -482,6 +482,22 @@ TEST(dsp_pipe_interrupt_accepts_both_notification_orders)
     call(c, h, (uint32_t[]){ 0x120000 });
 }
 
+TEST(dsp_event_counters_use_only_programmed_pulses)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_10, sizeof upload_10);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ(captured[0], 3);
+    CHECK_EQ(captured[1], 30);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)
 {
     if (!T_FIXTURE(boot()))
