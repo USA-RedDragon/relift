@@ -116,8 +116,31 @@ void rl_gba_destroy(rl_gba *g) { puts("destroy"); }
 static int run_main(void) { const rl_gba_program p = {.mods = &mods}; return rl_gba_main(&p, 0, NULL); }
 #else
 #include "n64main.h"
+#include <relift/menu.h>
+#include <relift/n64/run.h>
+#include <relift/settings.h>
 const rl_port_decl rl_n64_ports[1];
 const uint32_t rl_n64_ports_count;
+int rl_dd_insert(uint32_t disk) { abort(); }
+int rl_n64_dd_attach(rl_n64 *m, const uint8_t *ipl, size_t len) { abort(); }
+int rl_n64_dd_insert(rl_n64 *m, uint8_t *disk, const uint8_t *errors) { abort(); }
+int rl_n64_dd_swap(rl_n64 *m, uint8_t *disk, const uint8_t *errors, uint64_t delay) { abort(); }
+bool rl_n64_dd_swapping(const rl_n64 *m) { return false; }
+void rl_n64_dd_swap_hook(rl_n64 *m, void (*hook)(void *, rl_n64 *), void *user) { abort(); }
+bool rl_n64_dd_dirty(const rl_n64 *m) { return false; }
+int rl_n64_dd_save_load(rl_n64 *m, const char *path, uint64_t time) { abort(); }
+int rl_n64_dd_save_write(rl_n64 *m, const char *path, uint64_t time) { abort(); }
+bool rl_n64_dd_save_name(char *out, size_t size, const char *first, const char *sha) { abort(); }
+int rl_n64_run_init_disk(rl_n64_run *r, rl_n64 *m, const rl_n64_dd_boot_copy *copies,
+                         uint32_t count, uint32_t entry) { abort(); }
+void rl_menu_set_disks(uint32_t (*count)(uint32_t *), void (*insert)(uint32_t))
+{
+    assert(!count && !insert);
+}
+const char *rl_setting_str(const char *key) { return NULL; }
+void rl_n64_p1_declare(void) {}
+bool rl_n64_p1_mouse_sync(rl_n64 *m) { return false; }
+void rl_wasm_mouse_mode(bool enabled) { assert(!enabled); }
 bool rl_n64_is_pal(const rl_n64 *m) { return false; }
 int rl_n64_save_load(rl_n64 *m, const char *base) { return 0; }
 bool rl_n64_save_dirty(const rl_n64 *m) { return false; }
