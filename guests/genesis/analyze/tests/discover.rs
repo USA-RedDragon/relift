@@ -851,3 +851,29 @@ fn step_limit_retries_the_caller_without_inventing_an_end_image() {
     assert_eq!(report.images.len(), 1);
     assert_eq!(report.images[0].moment, Moment::BusRelease);
 }
+
+#[test]
+fn joined_jump_preserves_a_known_arm_and_the_unknown_miss() {
+    for swap in [false, true] {
+        let mut c = cart();
+        c.words(RESET, &[0x4a00, 0x660c]);
+        for (base, known) in [(0x304, swap), (0x310, !swap)] {
+            let mut arm = if known {
+                vec![0x207c, 0, 0x400]
+            } else {
+                vec![0x4e71; 3]
+            };
+            arm.push(0x6000 | (0x320 - base - 8) as u16);
+            c.words(base, &arm);
+        }
+        c.words(0x320, &[0x600e]).words(0x330, &[0x4ed0]);
+        c.words(0x400, &[0x4e71; 43]).words(0x456, &STOP_MASKED);
+        let r = run(&c);
+        let count = (0..44).filter(|i| found(&r, 0x400 + 2 * i)).count();
+        assert!(!r.m68k.truncated);
+        assert_eq!(count, 44);
+        assert_eq!(open_sites(&r), [0x330]);
+        assert!(r.m68k.indirect[&0x330].unresolved());
+        assert!(r.m68k.indirect[&0x330].proven.is_empty());
+    }
+}

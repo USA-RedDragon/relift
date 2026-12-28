@@ -428,6 +428,15 @@ impl<'a> Engine<'a> {
                 }
                 Next::Select { .. } => return false,
             };
+            let x = match b.insts[x.index()].op {
+                Op::Bin(relift_ir::BinOp::And, v, mask)
+                    if matches!(b.exit.next, Next::Dynamic(_))
+                        && matches!(b.insts[mask.index()].op, Op::Const(_)) =>
+                {
+                    v
+                }
+                _ => x,
+            };
             let Op::Get(r) = b.insts[x.index()].op else {
                 return false;
             };
