@@ -380,3 +380,33 @@ fn an_intellicart_bank_is_followed_when_known_and_reported_when_not() {
     assert_eq!(misses(&r, 0x5020), Some(vec![Miss::Banked(0x6010)]));
     assert_eq!(misses(&r, 0x5032), Some(vec![Miss::Switch(6)]));
 }
+#[test]
+fn isr_discovery_spends_the_remaining_step_budget() {
+    let mut c = Cart::new();
+    c.header(0x5020, 0x5010, 0);
+    c.put(
+        0x5020,
+        &code(&[
+            mvii(0x5100, R0),
+            mvo(R0, 0x100),
+            swap(R0),
+            mvo(R0, 0x101),
+            spin(),
+        ]),
+    );
+    c.put(0x5100, &code(&[mvii(1, R1), movr(R5, R7)]));
+    let img = c.image(None);
+    let cfg = Config {
+        states: 0,
+        steps: 7,
+    };
+    let full = analyze(&img, &[], cfg);
+    assert_eq!(full.steps, 7);
+    assert!(!full.truncated);
+    assert!(has(&full, 0x5102));
+    let short = analyze(&img, &[], Config { steps: 6, ..cfg });
+    assert_eq!(short.steps, 6);
+    assert!(short.truncated);
+    assert!(has(&short, 0x5100));
+    assert!(!has(&short, 0x5102));
+}

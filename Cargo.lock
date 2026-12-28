@@ -4095,6 +4095,7 @@ name = "relift-intv-analyze"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-cp1610",
+ "relift-discover",
  "relift-intv-formats",
  "relift-ir",
 ]

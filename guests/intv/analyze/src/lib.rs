@@ -37,9 +37,10 @@
 mod eval;
 mod image;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use relift_cpu_cp1610::{Cp1610, ENTRY, Entry, Options, SyncPolicy, lift_words, regs};
+use relift_discover::engine::agenda::{Agenda, PathState};
 use relift_ir::Flow;
 
 pub use eval::{ISR_VECTOR, Note, State, Step, Val, step};
@@ -190,17 +191,35 @@ impl Report {
     }
 }
 
-struct Seen {
-    states: Vec<State>,
-    joined: Option<State>,
+impl PathState for State {
+    type Snapshot = Self;
+    const LATEST: bool = false;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        *self = self.join(saved);
+    }
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        let next = self.join(&incoming);
+        if *self == next {
+            return false;
+        }
+        *self = next;
+        true
+    }
 }
 
 struct Walk<'a> {
     img: &'a Image,
     opts: Options,
-    cfg: Config,
-    seen: BTreeMap<u64, Seen>,
-    work: VecDeque<(u64, State)>,
+    agenda: Agenda<u64, State, ()>,
     report: Report,
 }
 
@@ -225,40 +244,9 @@ fn interrupt_root(isr: Option<u16>) -> State {
 }
 
 impl Walk<'_> {
-    fn push(&mut self, at: u64, st: State) {
-        let limit = self.cfg.states;
-        let seen = self.seen.entry(at).or_insert(Seen {
-            states: Vec::new(),
-            joined: None,
-        });
-        if let Some(j) = &seen.joined {
-            let n = j.join(&st);
-            if n == *j {
-                return;
-            }
-            seen.joined = Some(n.clone());
-            self.work.push_back((at, n));
-            return;
-        }
-        if seen.states.contains(&st) {
-            return;
-        }
-        if seen.states.len() < limit {
-            seen.states.push(st.clone());
-            self.work.push_back((at, st));
-            return;
-        }
-        let mut j = st;
-        for s in &seen.states {
-            j = j.join(s);
-        }
-        seen.joined = Some(j.clone());
-        self.work.push_back((at, j));
-    }
-
     fn root(&mut self, at: u64, seed: Seed, st: State) {
         self.report.entries.entry(at).or_insert(seed);
-        self.push(at, st);
+        self.agenda.push(at, st);
     }
 
     fn target(&mut self, from: u64, t: u64, st: &State, flow: Flow) {
@@ -278,7 +266,7 @@ impl Walk<'_> {
                 if flow == Flow::Return {
                     self.report.returns.insert(a);
                 }
-                self.push(t, st.clone());
+                self.agenda.push(t, st.clone());
             }
             Fetch::Absent => self.report.miss(from, Miss::NoCode(a)),
             Fetch::Page(_) => self.report.miss(from, Miss::Page(a)),
@@ -313,12 +301,7 @@ impl Walk<'_> {
     }
 
     fn run(&mut self) {
-        while let Some((pc, st)) = self.work.pop_front() {
-            if self.report.steps >= self.cfg.steps {
-                self.report.truncated = true;
-                return;
-            }
-            self.report.steps += 1;
+        while let Some((pc, st)) = self.agenda.pop() {
             let entry = pc & !0xFFFF == ENTRY;
             let words = if entry {
                 Vec::new()
@@ -376,9 +359,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
     let mut w = Walk {
         img,
         opts: options(),
-        cfg,
-        seen: BTreeMap::new(),
-        work: VecDeque::new(),
+        agenda: Agenda::new(cfg.states, true, u16::MAX, cfg.steps as u64),
         report: Report {
             header: img.header(),
             ..Report::default()
@@ -405,7 +386,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
     let mut bare = false;
     loop {
         w.run();
-        if w.report.truncated {
+        if w.agenda.truncated() {
             break;
         }
         let new: Vec<u16> = w.report.isrs.difference(&seeded).copied().collect();
@@ -426,7 +407,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
                 w.report.system.insert(*i);
             }
         }
-        if w.work.is_empty() && seeded.is_empty() && img.has_system() && !bare {
+        if !w.agenda.pending() && seeded.is_empty() && img.has_system() && !bare {
             bare = true;
             w.root(
                 Entry::Interrupt.addr(),
@@ -434,9 +415,11 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
                 interrupt_root(None),
             );
         }
-        if w.work.is_empty() {
+        if !w.agenda.pending() {
             break;
         }
     }
+    w.report.steps = w.agenda.steps() as usize;
+    w.report.truncated = w.agenda.truncated();
     w.report
 }

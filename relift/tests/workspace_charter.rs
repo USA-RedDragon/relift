@@ -1482,7 +1482,12 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-intv-analyze",
         why: "build-time Intellivision code discovery over the lifted CP1610 IR: the system ROM entries when given, the cartridge header's start and code after the title, ISR addresses written to $100/$101, calls returning where the link register leads, Mattel page flips and Intellicart banks with known values; analysis only",
-        normal: &["relift-cpu-cp1610", "relift-intv-formats", "relift-ir"],
+        normal: &[
+            "relift-cpu-cp1610",
+            "relift-discover",
+            "relift-intv-formats",
+            "relift-ir",
+        ],
         dev: NONE,
         build: NONE,
     },

@@ -15,6 +15,7 @@ doctest = false
 
 [dependencies]
 relift-cpu-cp1610 = { workspace = true }
+relift-discover = { workspace = true }
 relift-intv-formats = { workspace = true }
 relift-ir = { workspace = true }
 
