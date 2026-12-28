@@ -2,8 +2,6 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
-modes	partial	vdp.mode1	drawn as backdrop only on the SMS VDP; the SG-1000's TMS9918A has text mode
-modes	partial	vdp.mode3	drawn as backdrop only on the SMS VDP
 modes	partial	vdp.invalid	treated as mode 4 with 192 lines; per-combination glitches of the real VDP are not modeled
 modes	partial	vdp.rev	only the 192-line restriction and the color widening of Game Gear modes; other revision quirks are unchecked
 modes	partial	sys.bios	a BIOS image can run as the BIOS (mapper = bios); the usual start skips it to the post-BIOS state

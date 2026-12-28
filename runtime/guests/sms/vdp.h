@@ -102,6 +102,7 @@ typedef struct sms_vdp {
     bool external_sync;
     bool left_clip;
     uint8_t backdrop;
+    uint8_t foreground;
 
     bool line_enable;
     bool line_pending;

@@ -181,6 +181,26 @@ static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsi
         o->priority = 0;
 }
 
+static uint8_t text_color(const sms_vdp *v, unsigned x, unsigned y)
+{
+    if (x < 8 || x >= 248)
+        return v->backdrop;
+    x -= 8;
+    uint32_t name = ((uint32_t)v->name_table << 10) + (y >> 3) * 40u + x / 6u;
+    uint8_t pattern = vram_at(v, name);
+    uint32_t address = ((uint32_t)v->pattern_table << 11) | (uint32_t)pattern << 3 | (y & 7u);
+    return (vram_at(v, address) & (0x80u >> (x % 6u))) && v->foreground ? v->foreground : v->backdrop;
+}
+
+static uint8_t multicolor(const sms_vdp *v, unsigned x, unsigned y)
+{
+    uint8_t pattern = vram_at(v, tms_name(v, x, y));
+    uint32_t address = ((uint32_t)v->pattern_table << 11) | (uint32_t)pattern << 3 | ((y >> 2) & 7u);
+    uint8_t pair = vram_at(v, address);
+    uint8_t color = (x & 4u) ? pair & 15u : pair >> 4;
+    return color ? color : v->backdrop;
+}
+
 /* coverage: sms/modes vdp.mode1 vdp.mode3 */
 static void background(const sms_vdp *v, unsigned x, unsigned y, bg_out *o)
 {
@@ -190,9 +210,15 @@ static void background(const sms_vdp *v, unsigned x, unsigned y, bg_out *o)
         /* coverage: sms/modes vdp.mode0 */
         graphics1(v, x, y, o);
         return;
+    case 0x1:
+        o->color = text_color(v, x, y);
+        return;
     case 0x2:
         /* coverage: sms/modes vdp.mode2 */
         graphics2(v, x, y, o);
+        return;
+    case 0x4:
+        o->color = multicolor(v, x, y);
         return;
     case 0x8:
     case 0xA:
@@ -223,6 +249,8 @@ static void sprite_setup(sms_vdp *v, unsigned voffset)
     int vlimit = (int)(((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31;
     for (unsigned k = 0; k < 8; k++)
         v->objects[k].y = 0xD0;
+    if (v->video_mode == 1)
+        return;
     if (!(v->video_mode & 8u)) {
         uint32_t attr = (uint32_t)(v->sprite_attr & 0x7Fu) << 7;
         for (unsigned index = 0; index < 32; index++) {
@@ -389,6 +417,7 @@ static uint8_t sprite(sms_vdp *v, unsigned x, unsigned y)
     switch (v->video_mode) {
     case 0x0:
     case 0x2:
+    case 0x4:
         return sprite_tms(v, x, y);
     case 0x8:
     case 0xA:
@@ -742,6 +771,7 @@ static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
     case 0x7:
         /* coverage: sms/registers vdp:r7 */
         v->backdrop = data & 15u;
+        v->foreground = data >> 4;
         return;
     case 0x8:
         /* coverage: sms/registers vdp:r8 */

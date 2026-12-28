@@ -274,6 +274,7 @@ runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header.region.5 mem.header.re
 runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
+runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.mode1 vdp.mode3
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x10 ym2413:0x16 ym2413:0x17 ym2413:0x18
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x20 ym2413:0x26 ym2413:0x27 ym2413:0x28
 runtime/guests/wiiu/ax.c	coverage	wiiu/os	rpl:sndcore2

@@ -149,6 +149,104 @@ TEST(vdp_frame_edge_is_the_start_of_line_240)
     CHECK_EQ(sms_vdp_frame_edge(&v), line_pos(240 + 262));
 }
 
+static void legacy_scene(unsigned revision, sms_vdp_mode mode, uint8_t r1, uint8_t r7)
+{
+    reset(mode);
+    sms_vdp_reset(&v, mode, (uint8_t)revision, false);
+    reg(0, 0);
+    reg(1, r1);
+    reg(2, 4);
+    reg(3, 0x40);
+    reg(4, 1);
+    reg(5, 0x30);
+    reg(6, 5);
+    reg(7, r7);
+    reg(8, 19);
+    reg(9, 11);
+}
+
+static void legacy_sprites(uint16_t table)
+{
+    vram_at(table);
+    for (unsigned i = 0; i < 5; ++i) {
+        sms_vdp_data_write(&v, 0xFF);
+        sms_vdp_data_write(&v, (uint8_t)(24 + i * 8));
+        sms_vdp_data_write(&v, 1);
+        sms_vdp_data_write(&v, 15);
+    }
+    sms_vdp_data_write(&v, 0xD0);
+    vram_at(0x2808);
+    for (unsigned i = 0; i < 8; ++i)
+        sms_vdp_data_write(&v, 0xFF);
+}
+
+TEST(vdp_legacy_text_fetches_six_columns_and_disables_sprites)
+{
+    for (unsigned profile = 0; profile < 4; ++profile) {
+        const sms_vdp_mode mode = profile < 2 ? SMS_VDP_MS : (sms_vdp_mode)(profile - 1);
+        uint16_t foreground = mode == SMS_VDP_MS ? 0x30 : 0xF00;
+        uint16_t backdrop = mode == SMS_VDP_MS ? 0x03 : 0x00F;
+        legacy_scene(profile == 0 ? 1u : 2u, mode, 0x50, 0x59);
+        vram_at(0x1000);
+        sms_vdp_data_write(&v, 1);
+        sms_vdp_data_write(&v, 2);
+        vram_at(0x1000 + 39);
+        sms_vdp_data_write(&v, 1);
+        sms_vdp_data_write(&v, 2);
+        vram_at(0x0808);
+        sms_vdp_data_write(&v, 0x87);
+        vram_at(0x0810);
+        sms_vdp_data_write(&v, 0x44);
+        legacy_sprites(0x1800);
+        sms_vdp_run(&v, line_pos(9));
+        CHECK_EQ(v.pixels[8], foreground);
+        CHECK_EQ(v.pixels[7], backdrop);
+        CHECK_EQ(v.pixels[9], backdrop);
+        CHECK_EQ(v.pixels[13], foreground);
+        CHECK_EQ(v.pixels[14], backdrop);
+        CHECK_EQ(v.pixels[15], foreground);
+        CHECK_EQ(v.pixels[24], backdrop);
+        CHECK_EQ(v.pixels[247], foreground);
+        CHECK_EQ(v.pixels[248], backdrop);
+        CHECK_EQ(v.pixels[8 * SMS_VDP_W + 9], foreground);
+        CHECK_EQ(sms_vdp_status(&v) & 0x60u, 0);
+    }
+}
+
+TEST(vdp_legacy_multicolor_fetches_four_dot_blocks_and_four_sprites)
+{
+    for (unsigned profile = 0; profile < 4; ++profile) {
+        const sms_vdp_mode mode = profile < 2 ? SMS_VDP_MS : (sms_vdp_mode)(profile - 1);
+        uint16_t green = mode == SMS_VDP_MS ? 0x0C : 0x0F0;
+        uint16_t blue = mode == SMS_VDP_MS ? 0x30 : 0xF00;
+        uint16_t red = mode == SMS_VDP_MS ? 0x03 : 0x00F;
+        legacy_scene(profile == 0 ? 1u : 2u, mode, 0x48, 0x09);
+        vram_at(0x1000);
+        sms_vdp_data_write(&v, 1);
+        vram_at(0x1020);
+        sms_vdp_data_write(&v, 1);
+        vram_at(0x0808);
+        sms_vdp_data_write(&v, 0x35);
+        sms_vdp_data_write(&v, 0x50);
+        sms_vdp_data_write(&v, 0x93);
+        legacy_sprites(0x1800);
+        sms_vdp_run(&v, line_pos(9));
+        CHECK_EQ(v.pixels[0], green);
+        CHECK_EQ(v.pixels[3], green);
+        CHECK_EQ(v.pixels[4], blue);
+        CHECK_EQ(v.pixels[7], blue);
+        CHECK_EQ(v.pixels[3 * SMS_VDP_W], green);
+        CHECK_EQ(v.pixels[4 * SMS_VDP_W], blue);
+        CHECK_EQ(v.pixels[4 * SMS_VDP_W + 4], red);
+        CHECK_EQ(v.pixels[8 * SMS_VDP_W], red);
+        CHECK_EQ(v.pixels[8 * SMS_VDP_W + 4], green);
+        for (unsigned i = 0; i < 4; ++i)
+            CHECK_EQ(v.pixels[24 + i * 8], mode == SMS_VDP_MS ? 0x3F : 0xFFF);
+        CHECK_EQ(v.pixels[56], red);
+        CHECK_EQ(sms_vdp_status(&v) & 0x7Fu, 0x44);
+    }
+}
+
 TEST(vdp_mode_4_draws_a_tile_with_its_palette)
 {
     reset(SMS_VDP_MS);
