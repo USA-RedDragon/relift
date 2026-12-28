@@ -101,6 +101,8 @@ TEST(md_controller_choices_are_independent_and_persist_for_the_next_start)
     CHECK(rl_menu_pixels(&w, &h, dirty));
     count = rl_menu_test_rows(title, sizeof title, rows, 64);
     CHECK(count >= 2 && !strcmp(rows[0], "Controller 1") && !strcmp(rows[1], "Controller 2"));
+    for (uint32_t i = 2; i < count; i++)
+        CHECK(strcmp(rows[i], "Controller 1") && strcmp(rows[i], "Controller 2"));
     CHECK_EQ(rl_menu_test_focus(), 0);
     rl_menu_nav(RL_MENU_DOWN);
     CHECK(rl_menu_test_focus() > 1);

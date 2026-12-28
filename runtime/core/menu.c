@@ -977,6 +977,8 @@ static bool owner_on(const rl_setting_def *d)
     return rl_settings_def(key) && rl_setting_bool(key);
 }
 
+static int controller_port(const char *key);
+
 /** @brief The rows of a page (settings and host rows in order; a section's heading above its first row). */
 static int page_rows(const char *page, row *rows, int max)
 {
@@ -988,7 +990,7 @@ static int page_rows(const char *page, row *rows, int max)
         const rl_setting_def *d = rl_settings_def_at(i);
         const char *p = page_of(d);
         char sv[1][128], sl[1][128];
-        if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) &&
+        if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) && controller_port(d->key) < 0 &&
             (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) &&
             (strcmp(d->key, "video.weak_laptop") || rl_gpu_integrated()) &&
             (strcmp(d->key, "video.save_pipeline_list") || rl_pipeline_list_available()) && owner_on(d)) {
