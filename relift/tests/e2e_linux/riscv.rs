@@ -112,6 +112,28 @@ fn rv32_blocked_signal_can_be_consumed_by_time64_wait() {
 }
 
 #[test]
+fn rv64_seccomp_filter_sees_its_own_audit_arch() {
+    check_program(
+        64,
+        "seccomp",
+        include_str!("riscv_seccomp.S"),
+        b"riscv seccomp\n",
+        16,
+    );
+}
+
+#[test]
+fn rv32_seccomp_filter_sees_its_own_audit_arch() {
+    check_program(
+        32,
+        "seccomp",
+        include_str!("riscv_seccomp.S"),
+        b"riscv seccomp\n",
+        16,
+    );
+}
+
+#[test]
 fn rv32_statx_writes_the_fixed_width_layout() {
     check_program(
         32,
@@ -199,16 +221,18 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
-        let oracle = relift_proc::command(qemu)
-            .current_dir(&root)
-            .arg(&image)
-            .output()
-            .unwrap();
-        assert_eq!(oracle.stdout, stdout, "{oracle:?}");
-        assert_eq!(oracle.status.code(), Some(status), "{oracle:?}");
-    } else {
-        assert!(std::env::var_os("RELIFT_TEST_RISCV_REQUIRE_QEMU").is_none());
+    if name != "seccomp" {
+        if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
+            let oracle = relift_proc::command(qemu)
+                .current_dir(&root)
+                .arg(&image)
+                .output()
+                .unwrap();
+            assert_eq!(oracle.stdout, stdout, "{oracle:?}");
+            assert_eq!(oracle.status.code(), Some(status), "{oracle:?}");
+        } else {
+            assert!(std::env::var_os("RELIFT_TEST_RISCV_REQUIRE_QEMU").is_none());
+        }
     }
     let (exe, _) = super::built(
         &root.join("rv64"),

@@ -206,10 +206,26 @@ static int64_t install(lx_px *px, lx_filter *f, bool sync)
     return 0;
 }
 
+static uint32_t audit_arch(void)
+{
+    if (!strcmp(lx_arch_name, "x86_64"))
+        return 0xc000003e;
+    if (!strcmp(lx_arch_name, "i386"))
+        return 0x40000003;
+    if (!strcmp(lx_arch_name, "arm"))
+        return 0x40000028;
+    if (!strcmp(lx_arch_name, "aarch64"))
+        return 0xc00000b7;
+    if (!strcmp(lx_arch_name, "riscv32"))
+        return 0x400000f3;
+    if (!strcmp(lx_arch_name, "riscv64"))
+        return 0xc00000f3;
+    return 0;
+}
+
 int64_t lx_seccomp(uint32_t op, uint32_t flags, uint64_t arg)
 {
-    if ((flags && (op != 1 || flags != TSYNC)) || (strcmp(lx_arch_name, "x86_64") && strcmp(lx_arch_name, "i386") &&
-                  strcmp(lx_arch_name, "arm") && strcmp(lx_arch_name, "aarch64")))
+    if ((flags && (op != 1 || flags != TSYNC)) || !audit_arch())
         return -L_EINVAL;
     lx_px *px = &lx_cur()->px;
     if (op == 2) {
@@ -352,20 +368,11 @@ bad:
     return false;
 }
 
-static uint32_t audit_arch(void)
-{
-    if (lx_arch_name[0] == 'x')
-        return 0xc000003e;
-    if (lx_arch_name[0] == 'i')
-        return 0x40000003;
-    return lx_arch_word == 8 ? 0xc00000b7 : 0x40000028;
-}
-
 static bool strict_allows(uint32_t arch, uint32_t nr)
 {
     if (arch == 0xc000003e)
         return nr == 0 || nr == 1 || nr == 60 || nr == 15;
-    if (arch == 0xc00000b7)
+    if (arch == 0xc00000b7 || arch == 0x400000f3 || arch == 0xc00000f3)
         return nr == 63 || nr == 64 || nr == 93 || nr == 139;
     return nr == 3 || nr == 4 || nr == 1 || nr == 119;
 }
