@@ -456,6 +456,17 @@ const DSI_ARM7_C: &str = r#"
 #define R8(a) (*(volatile unsigned char *)(a))
 #define R16(a) (*(volatile unsigned short *)(a))
 
+#ifdef CODEC_PROBE
+static unsigned spi(unsigned hold, unsigned value)
+{
+    R16(0x040001C0) = hold ? 0x8A00 : 0x8200;
+    R8(0x040001C2) = value;
+    while (R16(0x040001C0) & 0x80)
+        ;
+    return R8(0x040001C2);
+}
+#endif
+
 __attribute__((section(".text.start"), noreturn)) void _start(void)
 {
     R16(0x04000184) = 0xC008;
@@ -463,6 +474,17 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
         ;
     (void)*(volatile unsigned *)0x04100000;
     *(volatile unsigned *)0x02100010 = 0x100u | R8(0x04004C00);
+#ifdef CODEC_PROBE
+    spi(1, 0);
+    spi(0, 0);
+    spi(1, 0x7F);
+    unsigned reset = spi(0, 0);
+    spi(1, 0x7E);
+    spi(0, 0x94);
+    spi(1, 0x7F);
+    unsigned written = spi(0, 0);
+    *(volatile unsigned *)0x02100014 = (reset << 8) | written;
+#endif
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0x00;
     while (R16(0x040001C0) & 0x80)
@@ -508,6 +530,10 @@ fn dsi_image(arm9: &[u8], arm9i: &[u8], arm7: &[u8], unit: u8) -> Vec<u8> {
 }
 
 fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
+    dsi_project_variant(root, unit, false)
+}
+
+fn dsi_project_variant(root: &Path, unit: u8, probe_codec: bool) -> (PathBuf, String) {
     let src = root.join("src");
     std::fs::create_dir_all(&src).expect("the source dir is creatable");
     let arm9 = binary(
@@ -526,10 +552,15 @@ fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
         "arm946e-s",
         0x0240_0000,
     );
+    let arm7_input = if probe_codec {
+        format!("#define CODEC_PROBE\n{DSI_ARM7_C}")
+    } else {
+        DSI_ARM7_C.to_owned()
+    };
     let arm7 = binary(
         &src,
         "arm7",
-        DSI_ARM7_C,
+        &arm7_input,
         "armv4t-none-eabi",
         "arm7tdmi",
         0x0380_0000,
@@ -537,6 +568,10 @@ fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let mut image = dsi_image(&arm9, &arm9i, &arm7, unit);
+    if probe_codec {
+        image[0x1BF] |= 1;
+        relift_nds_formats::synth::fix_crcs(&mut image);
+    }
     let import = if unit == 3 {
         let name = 0x5445_5354u32;
         let kind = 0x0003_0004u32;
@@ -577,10 +612,12 @@ fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
     assert!(stderr.contains("Nintendo DSi"), "{stderr}");
     let manifest = project.join("relift.toml");
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
-    let text = text.replace(
-        "peek = []",
-        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010]",
-    );
+    let peek = if probe_codec {
+        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010, 0x02100014]"
+    } else {
+        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C, 0x02100010]"
+    };
+    let text = text.replace("peek = []", peek);
     relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
     (project, cache)
 }
@@ -615,7 +652,7 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
         return;
     }
     let root = tiny::scratch("e2e-nds-dsi");
-    let (project, cache) = dsi_project(&root, 2);
+    let (project, cache) = dsi_project_variant(&root, 2, true);
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
@@ -640,6 +677,10 @@ fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(out.status.success(), "{console}: {stdout}{err}");
         assert!(err.contains("unfound 0"), "{console}: {err}");
+        assert!(
+            stdout.contains("peek 0x02100014 = 0x00001494"),
+            "{console}: {stdout}{err}"
+        );
         (peeks(&stdout), format!("{stdout}{err}"))
     };
     for console in ["dsi", "auto"] {
