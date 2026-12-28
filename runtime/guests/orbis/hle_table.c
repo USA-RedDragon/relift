@@ -127,6 +127,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x5ecf617620fbb000ull, "pthread_setschedparam", h_pthread_setschedparam, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5ff366e4a2d111e8ull, "sceAgcDriverRegisterOwner", h_sceAgcDriverRegisterOwner, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x6121d10512e7da92ull, "_writev", h__writev, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x6147aa9324fb9844ull, "sceAgcDcbSetFlip", h_sceAgcDcbSetFlip, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x622054b73fe91a47ull, "sceHttp2Term", h_sceHttp2Term, "libSceHttp2", RL_ORBIS_HLE_PS5 },
     { 0x6277605ea41557b7ull, "scePadReadState", h_scePadReadState, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x630d23292aa8a7e1ull, "sceAgcDcbDrawIndexAuto", h_sceAgcDcbDrawIndexAuto, "libSceAgc", RL_ORBIS_HLE_PS5 },
@@ -392,4 +393,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 385;
+const size_t rl_orbis_hle_count = 386;

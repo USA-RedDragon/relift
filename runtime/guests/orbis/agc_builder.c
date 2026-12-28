@@ -1105,6 +1105,27 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
     return at;
 }
 
+/** @brief obSCEne de5efc40 agc.c:24173 and report-20261013-172400:24669-24707.
+ * The 64-bit flip argument is the WRITE_DATA payload. Leave NOP data untouched. */
+uint64_t h_sceAgcDcbSetFlip(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbSetFlip";
+    if (k->a[2] > 1 || k->a[3] != 1 || k->a[5])
+        rl_orbis_stop("orbis-agc", "%s: expected buffer zero or one, mode one and no flags", name);
+    uint32_t index = (uint32_t)k->a[2];
+    uint32_t seq = rl_orbis_videoout_flip_sequence(k->a[1], index);
+    if (!seq)
+        rl_orbis_stop("orbis-agc", "%s: expected a registered primary buffer and observed encoder sequence", name);
+    uint64_t marker = k->a[4];
+    const uint32_t words[] = {
+        0xc0027904, 0x342, 0xc7010101 + 8 * index, 0,
+        0xc0043704, 0x06010000, 0xc343, 0, (uint32_t)marker, (uint32_t)(marker >> 32),
+        0xc0064900, 0x06200504, 0x42010000, 0x800040a0 + 8 * index, 0xc, 1, 0, 0x08000100 | seq,
+        0xc02c1000,
+    };
+    return reserve_dcb(k->a[0], words, sizeof words, RL_ORBIS_AGC_FLIP_DWORDS * 4u, name);
+}
+
 /** @brief obSCEne de5efc40 agc.c:24680, report-20261013-172400:24822-24870.
  * The primary wait writes 64 bytes and reserves another 64 as NOP payload. */
 uint64_t h_sceAgcDcbWaitUntilSafeForRendering(rl_orbis_call *k)

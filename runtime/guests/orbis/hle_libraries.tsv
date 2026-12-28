@@ -34,6 +34,7 @@ sceAgcDcbSetUcRegisterDirectGetSize	libSceAgc	ps5
 sceAgcAcbDispatchIndirectGetSize	libSceAgc	ps5
 sceAgcDcbDispatchIndirectGetSize	libSceAgc	ps5
 sceAgcDcbDrawIndirectGetSize	libSceAgc	ps5
+sceAgcDcbSetFlip	libSceAgc	ps5
 sceAgcDcbWaitUntilSafeForRendering	libSceAgc	ps5
 sceAgcDcbSetCxRegistersIndirectGetSize	libSceAgc	ps5
 sceAgcDcbSetShRegistersIndirectGetSize	libSceAgc	ps5

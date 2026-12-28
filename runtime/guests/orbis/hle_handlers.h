@@ -107,6 +107,7 @@ uint64_t h_sceAgcDcbSetBaseIndirectArgs(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetCxRegisterDirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetCxRegistersIndirectGetSize(rl_orbis_call *k);
+uint64_t h_sceAgcDcbSetFlip(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetIndexBuffer(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetIndexCount(rl_orbis_call *k);
 uint64_t h_sceAgcDcbSetIndexCountGetSize(rl_orbis_call *k);

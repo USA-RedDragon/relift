@@ -4488,6 +4488,7 @@ sceAgcDcbDrawIndexIndirect	relift
 sceAgcDcbDrawIndexIndirectGetSize	relift
 sceAgcDcbDrawIndirect	relift
 sceAgcDcbDrawIndirectGetSize	relift
+sceAgcDcbSetFlip	relift
 sceAgcDcbWaitUntilSafeForRendering	relift
 sceAgcDcbEventWrite	relift
 sceAgcDcbJump	relift

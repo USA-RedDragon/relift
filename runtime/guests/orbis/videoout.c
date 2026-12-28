@@ -47,7 +47,7 @@ static struct {
     pthread_t worker;
     bool started, shutdown, open, registered;
     uint64_t generation, opened_ns, vblank, count, marker;
-    uint32_t current_index, flip_head, flip_count;
+    uint32_t current_index, flip_head, flip_count, encoded_flips;
     video_flip flips[MAX_FLIPS];
     const char *title;
     video_buffer buffers[MAX_BUFFERS];
@@ -503,6 +503,19 @@ bool rl_orbis_videoout_first_buffer(uint32_t index)
                  !port.count && !port.flip_count;
     pthread_mutex_unlock(&port_lock);
     return ready;
+}
+
+/** @brief The encoder advances across builders, not on submission or retirement.
+ * Restrict the context suffix to the first four measured mode-one calls. */
+uint32_t rl_orbis_videoout_flip_sequence(uint64_t handle, uint32_t index)
+{
+    pthread_mutex_lock(&port_lock);
+    uint32_t sequence = 0;
+    if (handle == PRIMARY_HANDLE && port.open && !port.shutdown && port.registered && index < MAX_BUFFERS &&
+        port.buffers[index].addr && port.encoded_flips < 4)
+        sequence = ++port.encoded_flips;
+    pthread_mutex_unlock(&port_lock);
+    return sequence;
 }
 
 uint32_t rl_orbis_videoout_command_flip(uint32_t index, uint64_t marker)
