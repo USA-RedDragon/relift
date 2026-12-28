@@ -442,13 +442,13 @@ fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
         a.0.push(0xE597_000C | rd << 12);
     }
     fn report(a: &mut Arm, word: &mut u32, rd: u32) {
-        a.0.push(0xE588_0000 | rd << 12 | *word * 4);
+        a.0.push(0xE588_0000 | (rd << 12) | (*word * 4));
         *word += 1;
     }
     fn reply(a: &mut Arm, word: &mut u32, handle: u32, request: &[u32], count: u32) {
         a.request(handle, request);
         for i in 0..count {
-            a.0.push(0xE597_0000 | i * 4);
+            a.0.push(0xE597_0000 | (i * 4));
             report(a, word, 0);
         }
     }
