@@ -30,6 +30,8 @@ enum {
     MIPS_NR_CLOSE = 4006,
     MIPS_NR_LSEEK = 4019,
     MIPS_NR_LLSEEK = 4140,
+    MIPS_NR_READV = 4145,
+    MIPS_NR_WRITEV = 4146,
     MIPS_NR_BRK = 4045,
     MIPS_NR_MUNMAP = 4091,
     MIPS_NR_MPROTECT = 4125,
@@ -256,6 +258,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case MIPS_NR_CLOSE: return lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, NR_close, a));
     case MIPS_NR_LSEEK: return sys_seek(c, mem, a, false);
     case MIPS_NR_LLSEEK: return sys_seek(c, mem, a, true);
+    case MIPS_NR_READV:
+    case MIPS_NR_WRITEV:
+        return lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, nr == MIPS_NR_READV ? NR_readv : NR_writev, a));
     case MIPS_NR_BRK: return lx_dispatch(c, mem, NR_brk, a);
     case MIPS_NR_MUNMAP: return lx_dispatch(c, mem, NR_munmap, a);
     case MIPS_NR_MPROTECT:

@@ -132,6 +132,8 @@ enum {
     MIPS_NR_MPROTECT = MIPS_SYSCALL_BASE + 10,
     MIPS_NR_MUNMAP = MIPS_SYSCALL_BASE + 11,
     MIPS_NR_BRK = MIPS_SYSCALL_BASE + 12,
+    MIPS_NR_READV = MIPS_SYSCALL_BASE + 18,
+    MIPS_NR_WRITEV = MIPS_SYSCALL_BASE + 19,
     MIPS_NR_OPENAT = MIPS_SYSCALL_BASE + (RL_LINUX_MIPS_N32 ? 251 : 247),
 };
 
@@ -166,6 +168,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return lx_mips_openat(c, mem, MIPS_NAME, (uint32_t)a[0], vm_word(a[1]), (uint32_t)a[2], (uint32_t)a[3]);
     case MIPS_NR_CLOSE:
         return lx_mips_file_result(c, MIPS_NAME, lx_dispatch(c, mem, NR_close, a));
+    case MIPS_NR_READV:
+    case MIPS_NR_WRITEV: {
+        const uint64_t args[6] = {a[0], vm_word(a[1]), vm_word(a[2])};
+        return lx_mips_file_result(c, MIPS_NAME, lx_dispatch(c, mem, nr == MIPS_NR_READV ? NR_readv : NR_writev, args));
+    }
     case MIPS_NR_LSEEK: {
         uint32_t whence = (uint32_t)a[2];
         if (whence == 3 || whence == 4) {
