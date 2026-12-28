@@ -10,6 +10,8 @@
 #include <string.h>
 
 enum mips_args {
+    MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
+    MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
     MARG_ADVISE, MARG_AHEAD,
@@ -119,6 +121,19 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4188, 6007, 5007}, NR_poll_ms, MARG_DIRECT},
         {{4302, 6265, 5261}, NR_ppoll, MARG_POLL},
         {{4414, 6414, 0}, NR_ppoll, MARG_POLL64},
+        {{4319, 6282, 5278}, NR_eventfd2, MARG_EVENT},
+        {{4325, 6288, 5284}, NR_eventfd2, MARG_EVENT2},
+        {{4248, 6207, 5207}, NR_epoll_create1, MARG_EP_CREATE},
+        {{4326, 6289, 5285}, NR_epoll_create1, MARG_EP_CREATE1},
+        {{4249, 6208, 5208}, NR_epoll_ctl, MARG_DIRECT},
+        {{4250, 6209, 5209}, NR_epoll_pwait, MARG_EP_WAIT},
+        {{4313, 6276, 5272}, NR_epoll_pwait, MARG_EP_MASK},
+        {{4441, 6441, 5441}, NR_epoll_pwait2, MARG_EP_MASK},
+        {{4284, 6247, 5243}, NR_inotify_init1, MARG_IN_INIT},
+        {{4329, 6292, 5288}, NR_inotify_init1, MARG_IN_INIT1},
+        {{4285, 6248, 5244}, NR_inotify_add_watch, MARG_DIRECT},
+        {{4286, 6249, 5245}, NR_inotify_rm_watch, MARG_DIRECT},
+        {{4354, 6318, 5314}, NR_memfd_create, MARG_MEMFD},
         {{4042, 6021, 5021}, NR_pipe2, MARG_PIPE},
         {{4328, 6291, 5287}, NR_pipe2, MARG_PIPE2},
         {{4186, 6116, 5116}, NR_getresuid, MARG_DIRECT},
@@ -377,6 +392,54 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             args[4] = stack[0];
             args[5] = stack[1];
         }
+        break;
+    }
+    case MARG_EVENT:
+        args[1] = 0;
+        break;
+    case MARG_IN_INIT:
+        args[0] = 0;
+        break;
+    case MARG_EP_CREATE:
+        if ((int32_t)args[0] <= 0) {
+            *result = -L_EINVAL;
+            return true;
+        }
+        args[0] = 0;
+        break;
+    case MARG_EP_WAIT:
+        args[4] = 0;
+        args[5] = 0;
+        break;
+    case MARG_EP_MASK:
+        if (abi == LX_MIPS_O32) {
+            uint32_t ptr;
+            if (!lx_get_u32(lx_arch_sp(c) + 16, &ptr)) {
+                *result = -L_EFAULT;
+                return true;
+            }
+            args[4] = ptr;
+        }
+        if (args[4]) {
+            rl_guest_stop_at(c, "MIPS epoll", c->pc - 4, "unsupported MIPS epoll signal mask");
+            *result = LX_PENDING;
+            return true;
+        }
+        break;
+    case MARG_EVENT2:
+    case MARG_EP_CREATE1:
+    case MARG_IN_INIT1:
+    case MARG_MEMFD: {
+        unsigned slot = shape == MARG_EVENT2 || shape == MARG_MEMFD ? 1 : 0;
+        uint64_t flags = args[slot];
+        uint64_t allowed = shape == MARG_MEMFD ? 3 : shape == MARG_EP_CREATE1 ? 0x80000 : shape == MARG_EVENT2 ? 0x80081 : 0x80080;
+        if (flags & ~allowed) {
+            rl_guest_stop_at(c, "MIPS descriptor flags", c->pc - 4, "unsupported MIPS syscall %u flags 0x%llx", nr, (unsigned long long)flags);
+            *result = LX_PENDING;
+            return true;
+        }
+        if (flags & 0x80)
+            args[slot] = (flags & ~UINT64_C(0x80)) | L_O_NONBLOCK;
         break;
     }
     case MARG_PIPE: {

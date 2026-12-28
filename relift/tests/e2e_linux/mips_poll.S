@@ -4,6 +4,19 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_pipe, 5021
+.equ SYS_eventfd, 5278
+.equ SYS_eventfd2, 5284
+.equ SYS_epoll_create, 5207
+.equ SYS_epoll_create1, 5285
+.equ SYS_epoll_ctl, 5208
+.equ SYS_epoll_wait, 5209
+.equ SYS_epoll_pwait, 5272
+.equ SYS_epoll_pwait2, 5441
+.equ SYS_inotify_init, 5243
+.equ SYS_inotify_init1, 5288
+.equ SYS_inotify_add_watch, 5244
+.equ SYS_inotify_rm_watch, 5245
+.equ SYS_memfd_create, 5314
 .equ SYS_write, 5001
 .equ SYS_poll, 5007
 .equ SYS_ppoll, 5261
@@ -14,6 +27,19 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_pipe, 6021
+.equ SYS_eventfd, 6282
+.equ SYS_eventfd2, 6288
+.equ SYS_epoll_create, 6207
+.equ SYS_epoll_create1, 6289
+.equ SYS_epoll_ctl, 6208
+.equ SYS_epoll_wait, 6209
+.equ SYS_epoll_pwait, 6276
+.equ SYS_epoll_pwait2, 6441
+.equ SYS_inotify_init, 6247
+.equ SYS_inotify_init1, 6292
+.equ SYS_inotify_add_watch, 6248
+.equ SYS_inotify_rm_watch, 6249
+.equ SYS_memfd_create, 6318
 .equ SYS_write, 6001
 .equ SYS_poll, 6007
 .equ SYS_ppoll, 6265
@@ -26,6 +52,19 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_pipe, 4042
+.equ SYS_eventfd, 4319
+.equ SYS_eventfd2, 4325
+.equ SYS_epoll_create, 4248
+.equ SYS_epoll_create1, 4326
+.equ SYS_epoll_ctl, 4249
+.equ SYS_epoll_wait, 4250
+.equ SYS_epoll_pwait, 4313
+.equ SYS_epoll_pwait2, 4441
+.equ SYS_inotify_init, 4284
+.equ SYS_inotify_init1, 4329
+.equ SYS_inotify_add_watch, 4285
+.equ SYS_inotify_rm_watch, 4286
+.equ SYS_memfd_create, 4354
 .equ SYS_write, 4004
 .equ SYS_poll, 4188
 .equ SYS_ppoll, 4302
@@ -50,6 +89,100 @@
 .type _start, @function
 _start:
     ADD $sp, $sp, -2048
+    addiu $4, $zero, 3
+    addiu $5, $zero, -1
+    call SYS_eventfd
+    move $4, $2
+    call SYS_close
+    addiu $4, $zero, 2
+    lui $5, 8
+    ori $5, $5, 129
+    call SYS_eventfd2
+    move $18, $2
+    addiu $4, $zero, 1
+    call SYS_epoll_create
+    move $4, $2
+    call SYS_close
+    lui $4, 8
+    call SYS_epoll_create1
+    move $19, $2
+    addiu $8, $zero, 1
+    sw $8, 128($sp)
+    addiu $8, $zero, 1234
+    sw $8, 136($sp)
+    addiu $8, $zero, 5678
+    sw $8, 140($sp)
+    move $4, $19
+    addiu $5, $zero, 1
+    move $6, $18
+    ADD $7, $sp, 128
+    call SYS_epoll_ctl
+    .macro wait_event nr
+    move $4, $19
+    ADD $5, $sp, 160
+    addiu $6, $zero, 1
+    move $7, $zero
+    move $8, $zero
+    addiu $9, $zero, 16
+    sw $zero, 16($sp)
+    sw $9, 20($sp)
+    sw $zero, 168($sp)
+    sw $zero, 172($sp)
+    sw $9, 176($sp)
+    call \nr
+    check $2, 1
+    lw $8, 160($sp)
+    check $8, 1
+    lw $8, 168($sp)
+    check $8, 1234
+    lw $8, 172($sp)
+    check $8, 5678
+    lw $8, 176($sp)
+    check $8, 16
+    .endm
+    wait_event SYS_epoll_wait
+    wait_event SYS_epoll_pwait
+    wait_event SYS_epoll_pwait2
+    move $4, $18
+    ADD $5, $sp, 192
+    addiu $6, $zero, 8
+    call SYS_read
+    check $2, 8
+#ifdef __MIPSEB__
+    lw $8, 196($sp)
+    lw $9, 192($sp)
+#else
+    lw $8, 192($sp)
+    lw $9, 196($sp)
+#endif
+    check $8, 1
+    check $9, 0
+    move $4, $18
+    call SYS_close
+    move $4, $19
+    call SYS_close
+    addiu $4, $zero, -1
+    call SYS_inotify_init
+    move $4, $2
+    call SYS_close
+    lui $4, 8
+    ori $4, $4, 128
+    call SYS_inotify_init1
+    move $18, $2
+    move $4, $18
+    PTR $5, dot
+    addiu $6, $zero, 256
+    call SYS_inotify_add_watch
+    move $4, $18
+    move $5, $2
+    call SYS_inotify_rm_watch
+    move $4, $18
+    call SYS_close
+    PTR $4, dot
+    addiu $5, $zero, 1
+    call SYS_memfd_create
+    move $4, $2
+    call SYS_close
     call SYS_pipe
     move $16, $2
     move $17, $3
@@ -168,3 +301,5 @@ fail:
     addiu $2, $zero, EXIT_NR
     syscall
 .size _start, .-_start
+.section .rodata
+dot: .asciz "."
