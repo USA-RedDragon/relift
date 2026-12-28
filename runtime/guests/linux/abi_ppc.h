@@ -26,6 +26,7 @@ enum {
     PPC_chmod = 15,
     PPC_lseek = 19,
     PPC_getpid = 20,
+    PPC_mount = 21,
     PPC_getuid = 24,
     PPC_pause = 29,
     PPC_access = 33,

@@ -136,6 +136,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
     case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
     case 39: return lx_dispatch(c, mem, NR_umount2, a);
+    case 40: return lx_dispatch(c, mem, NR_mount, a);
     case 46: {
         if (RISCV_XLEN == 64)
             return lx_dispatch(c, mem, NR_ftruncate, a);

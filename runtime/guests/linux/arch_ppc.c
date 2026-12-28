@@ -418,6 +418,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     case PPC_fchdir: id = NR_fchdir; break;
     case PPC_umount2: id = NR_umount2; break;
+    case PPC_mount: id = NR_mount; break;
     case PPC_move_mount: id = NR_move_mount; break;
     case PPC_fsopen: id = NR_fsopen; break;
     case PPC_fsconfig: id = NR_fsconfig; break;
