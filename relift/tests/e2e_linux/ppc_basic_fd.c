@@ -129,6 +129,27 @@ static long memory_lock_calls(void)
     return 0;
 }
 
+static long file_advice_calls(long fd)
+{
+#if defined(__powerpc__)
+    if (call6(233, fd, 0, 1, 8192, 4096, 2) || call6(233, fd, 0, 1, 8192, 4096, 99) != -22)
+        return 46;
+    if (call6(254, fd, 2, 1, 8192, 0, 4096) || call6(254, fd, 2, 1, 8192, -1, -1) != -22)
+        return 47;
+    if (call5(191, fd, 0, 1, 8192, 4096) || call5(191, -1, 0, 1, 8192, 4096) != -9)
+        return 48;
+#else
+    const long offset = (long)((1ULL << 32) + 8192);
+    if (call4(221, fd, offset, 4096, 2) || call4(221, fd, offset, 4096, 99) != -22)
+        return 46;
+    if (call4(221, fd, offset, 4096, 2) || call4(221, fd, offset, -1, 2) != -22)
+        return 47;
+    if (call4(187, fd, offset, 4096, 0) || call4(187, -1, offset, 4096, 0) != -9)
+        return 48;
+#endif
+    return 0;
+}
+
 static long file_allocation_calls(void)
 {
     static const char file[] = "allocated";
@@ -151,7 +172,8 @@ static long file_allocation_calls(void)
     if (call4(285, fd, 0, -1, 4096) != -22)
         return 44;
 #endif
-    return call4(N_CLOSE, fd, 0, 0, 0) ? 45 : 0;
+    long rc = file_advice_calls(fd);
+    return rc ? rc : call4(N_CLOSE, fd, 0, 0, 0) ? 45 : 0;
 }
 
 static long run(void)
