@@ -244,6 +244,26 @@ fn check_fd_events(xlen: u8) {
     );
 }
 
+#[test]
+fn rv32_uses_shared_fs_records() {
+    check_fs_records(32);
+}
+
+#[test]
+fn rv64_uses_shared_fs_records() {
+    check_fs_records(64);
+}
+
+fn check_fs_records(xlen: u8) {
+    check_source(
+        xlen,
+        "fs-records",
+        ("c", include_str!("fs_records.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_numa_policy(xlen: u8) {
     check_source(
         xlen,
@@ -342,6 +362,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             | "path-modes"
             | "fd-events"
             | "unmap-and-positioned-io"
+            | "fs-records"
     ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
