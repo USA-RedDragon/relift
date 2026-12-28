@@ -127,6 +127,22 @@ static const char *sysctl_query(const rl_orbis_call *k, int64_t *result)
     return NULL;
 }
 
+static const char *wait_without_children(const rl_orbis_call *k, bool wait6, int64_t *result)
+{
+    enum { WAIT_NOHANG = 1, WAIT_STOPPED = 2, WAIT_CONTINUED = 4, WAIT_NOWAIT = 8, WAIT_EXITED = 16, WAIT_TRAPPED = 32 };
+    const uint32_t known = WAIT_NOHANG | WAIT_STOPPED | WAIT_CONTINUED | WAIT_NOWAIT | WAIT_EXITED | WAIT_TRAPPED;
+    const uint32_t events = WAIT_STOPPED | WAIT_CONTINUED | WAIT_EXITED | WAIT_TRAPPED;
+    const uint32_t compat = UINT32_C(0x80000000);
+    const uint32_t options = (uint32_t)k->a[wait6 ? 3 : 2];
+    if ((options & ~(known | compat)) || (wait6 && !(options & events)))
+        *result = -RL_ORBIS_EINVAL;
+    else if (options & compat)
+        return wait6 ? "wait6: Linux clone waits are not modeled" : "wait4: Linux clone waits are not modeled";
+    else
+        *result = -RL_ORBIS_ECHILD;
+    return NULL;
+}
+
 const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result)
 {
     const uint32_t a = (uint32_t)k->a[0];
@@ -137,6 +153,28 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     default: break;
     }
     switch (nr) {
+    case 7: return wait_without_children(k, false, result);
+    case 677: return wait_without_children(k, true, result);
+    case 82: {
+        const int32_t group = (int32_t)k->a[1];
+        if (group < 0)
+            *result = -RL_ORBIS_EINVAL;
+        else if (a && a != PROC_PID)
+            *result = -RL_ORBIS_ESRCH;
+        else if (group && group != PROC_PID)
+            *result = -RL_ORBIS_EPERM;
+        else
+            return "setpgid: virtual session leadership is not modeled";
+        return NULL;
+    }
+    case 147:
+        *result = -RL_ORBIS_EPERM;
+        return NULL;
+    case 310:
+        if (!a || a == PROC_PID)
+            return "getsid: virtual session ID is not modeled";
+        *result = -RL_ORBIS_ESRCH;
+        return NULL;
     case 37: {
         const uint32_t sig = (uint32_t)k->a[1];
         if (sig > 128) {

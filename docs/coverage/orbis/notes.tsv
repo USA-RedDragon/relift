@@ -35,6 +35,8 @@ syscalls	partial	341	Temporary-mask suspension and caught-signal interruption us
 syscalls	partial	346	Consumes a selected pending signal and returns its number when siginfo output is omitted. Siginfo copyout and complete queue/restart behavior are not modeled.
 syscalls	partial	442 443	Guest-local wake tokens and interruptible suspension; self-wake coalescing and zero timeout are verified, not peer wake races, full restart behavior or hardware timeout rounding.
 syscalls	partial	456	Signal zero checks the virtual process without delivering a signal. Nonzero delivery requires queued payloads, limits and siginfo.
+syscalls	partial	7	Childless virtual process returns ECHILD without output writes, with ordinary option validation. Child lifecycle and Linux clone waits are not modeled.
+syscalls	partial	82 147 310	Known absent targets and virtual-group errors are implemented. Session identity, successful topology changes and additional processes are not modeled.
 syscalls	partial	464	Raw naming updates a live guest thread's stored label. Native process listings, tracing and debugger records are not modeled.
 syscalls	partial	481	Raw signal zero checks live threads in the virtual guest process. Nonzero delivery and cross-process permission checks are not modeled.
 syscalls	partial	433	Signal zero checks published guest thread IDs and rejects exited workers. The peer broadcast selector supports simple caught or ignored signals; individual nonzero delivery and other dispositions remain unsupported.
