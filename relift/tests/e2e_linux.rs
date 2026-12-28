@@ -387,6 +387,15 @@ fn ppc32_uses_shared_fd_events() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_unmaps_rounded_ranges_and_preserves_positioned_io() {
+    check_ppc32_c_fixture(
+        "linux-ppc-unmap-and-positioned-io",
+        include_bytes!("e2e_linux/munmap_ranges.c"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),

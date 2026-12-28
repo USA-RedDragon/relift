@@ -268,6 +268,26 @@ fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i3
     check_source(xlen, name, ("S", assembly), stdout, status);
 }
 
+#[test]
+fn rv32_unmaps_rounded_ranges_and_preserves_positioned_io() {
+    check_unmap_and_positioned_io(32);
+}
+
+#[test]
+fn rv64_unmaps_rounded_ranges_and_preserves_positioned_io() {
+    check_unmap_and_positioned_io(64);
+}
+
+fn check_unmap_and_positioned_io(xlen: u8) {
+    check_source(
+        xlen,
+        "unmap-and-positioned-io",
+        ("c", include_str!("munmap_ranges.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
@@ -345,6 +365,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             | "process-ids"
             | "path-modes"
             | "fd-events"
+            | "unmap-and-positioned-io"
     ) {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
