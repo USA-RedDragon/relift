@@ -16,6 +16,57 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_graphics_execz_skips_only_lane_gated_writes() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    for stage in [Stage::Vertex, Stage::Pixel] {
+        let vertex = stage == Stage::Vertex;
+        let export = |reg| exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [reg; 4]);
+        let mut o = Options::graphics(stage, 0, 0);
+        o.wave64 = true;
+        for id in [0, 1] {
+            let src = if vertex { v(0) } else { 128 + id };
+            let prefix = [
+                vop1(1, 3, src),
+                vop1(1, 4, 128),
+                sop1(4, 8, EXEC_LO),
+                vopc(210, 129, 3),
+                sopp(8, 1),
+            ];
+            let mut code = prefix.to_vec();
+            code.extend([vop1(1, 4, 242), sop1(4, EXEC_LO, 8), export(4)]);
+            let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+            let spv = Isa::Ps5.lower(&p, &o).expect("lane-local EXECZ region");
+            spirv_val(&spv);
+            let inv = Invocation {
+                abi: abi(&[], 0),
+                mem: vec![0; 4],
+                inputs: if vertex {
+                    vec![(builtin(1, 42), vec![id]), (builtin(1, 43), vec![0])]
+                } else {
+                    vec![]
+                },
+                outputs: vec![(if vertex { builtin(3, 0) } else { out_loc(0) }, 4)],
+            };
+            let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(out.outputs[0], [if id == 1 { ONE } else { 0 }; 4]);
+
+            let mut observed = prefix.to_vec();
+            observed.extend([
+                sop1(3, 10, 242),
+                sop1(4, EXEC_LO, 8),
+                vop1(1, 4, 10),
+                export(4),
+            ]);
+            let p = Isa::Ps5.decode_all(&prog(&observed)).unwrap();
+            assert!(
+                matches!(Isa::Ps5.lower(&p, &o), Err(LowerError::Unsupported(reason)) if reason.contains("observable guest wave placement"))
+            );
+        }
+    }
+}
+
+#[test]
 fn ps5_graphics_float_compares_project_to_predicates() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
