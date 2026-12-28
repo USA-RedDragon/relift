@@ -2,6 +2,59 @@ use super::common::*;
 use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Lower, Options, Stage};
 use relift_gpu_amdgpu::{Decode, Isa};
 
+#[test]
+fn recorded_vertex_separates_exec_and_publication() {
+    use relift_gpu_amdgpu::lower::lower_ps5_recorded_vertex_batch;
+    for width in [32, 64] {
+        let mut o = Options::compute_wave(0, [width, 1, 1], 0, 0);
+        o.stage = Stage::Vertex;
+        o.wave64 = width == 64;
+        let code = prog(&[
+            vopc(193, int(0), 0),
+            vop1(1, 4, VCC_LO),
+            vop1(1, 5, if width == 64 { VCC_HI } else { int(0) }),
+            vop1(1, 6, EXEC_LO),
+            vop1(1, 7, if width == 64 { EXEC_HI } else { int(0) }),
+            exp(12, 15, true, false, [0; 4]),
+            exp(32, 15, false, false, [4, 5, 6, 7]),
+            exp(33, 15, false, false, [0; 4]),
+        ]);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let spv = lower_ps5_recorded_vertex_batch(&p, &o).unwrap();
+        spirv_val(&spv);
+        let mut inv = Invocation {
+            abi: [0; ABI_WORDS as usize],
+            mem: vec![0xdead_beef; (12 * width) as usize],
+            inputs: vec![],
+            outputs: vec![],
+        };
+        inv.abi[32] = width;
+        let upper = u32::from(width == 64) << 31;
+        let mut launch = vec![0b1011, upper, 0b1010, upper, 0b1000, upper];
+        launch.extend((0..width).rev().map(|i| i + 100));
+        let out = execute_bound(&spv, &o, &inv, [0; 3], 0, &launch);
+        assert_eq!(out.abi[ABI_FAULT as usize], 0);
+        for (lane, &record) in out.mem.as_chunks::<12>().0.iter().enumerate() {
+            if lane == 3 || lane == 63 {
+                let id = 100 + width - 1 - lane as u32;
+                assert_eq!(
+                    record,
+                    [id, id, id, id, 0b1010, upper, 0b1010, upper, id, id, id, id]
+                );
+            } else {
+                assert_eq!(record, [0xdead_beef; 12], "non-publishing lane {lane}");
+            }
+        }
+        launch[4] |= 1 << 2;
+        let out = execute_bound(&spv, &o, &inv, [0; 3], 0, &launch);
+        assert_eq!(
+            out.abi[ABI_FAULT as usize],
+            relift_gpu_amdgpu::lower::fault::VERTEX_EXPORT
+        );
+        assert_eq!(out.mem, inv.mem);
+    }
+}
+
 fn program(width: u32) -> Vec<u32> {
     let half = (width / 2) as i32;
     prog(&[

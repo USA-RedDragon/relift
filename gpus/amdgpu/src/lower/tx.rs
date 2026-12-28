@@ -1665,7 +1665,11 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
 }
 
 mod vertex_batch;
-pub use vertex_batch::{check_exports as check_vertex_exports, vertex_reader};
+mod wave_launch;
+pub use vertex_batch::{
+    check_exports as check_vertex_exports, lower_ps5_recorded_vertex_batch, vertex_reader,
+};
+pub use wave_launch::{WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS};
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if let (Stage::Vertex, Some(group)) = (o.stage, o.workgroup) {
@@ -1857,12 +1861,13 @@ enum Variant {
     Point,
     Joined,
     Live,
-    VertexBatch,
+    VertexBatch { recorded: bool },
     Guarded,
 }
 
 fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
-    let packed = matches!(variant, Variant::VertexBatch);
+    let packed = matches!(variant, Variant::VertexBatch { .. });
+    let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
     let live_view = matches!(variant, Variant::Live | Variant::Guarded);
@@ -2106,7 +2111,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         t.indexed_bank = Some(var);
     }
     let batch = if packed {
-        Some(vertex_batch::Batch::begin(&mut t, o.user_sgprs)?)
+        Some(vertex_batch::Batch::begin(&mut t, o.user_sgprs, recorded)?)
     } else {
         None
     };

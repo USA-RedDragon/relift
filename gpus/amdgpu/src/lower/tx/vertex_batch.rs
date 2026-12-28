@@ -1,3 +1,4 @@
+use super::wave_launch::WaveLaunch;
 use super::{
     BUILTIN_VERTEX_INDEX, DECO_ARRAY_STRIDE, DECO_BINDING, DECO_BLOCK, DECO_DESCRIPTOR_SET,
     DECO_OFFSET, EXEC_LO, Inst, LowerError, Options, Res, STORAGE_BUFFER, STORAGE_INPUT,
@@ -10,6 +11,10 @@ use crate::{
 };
 
 pub(super) fn lower(p: &[Inst], o: &Options, group: Workgroup) -> Res<Vec<u32>> {
+    lower_batch(p, o, group, false)
+}
+
+fn lower_batch(p: &[Inst], o: &Options, group: Workgroup, recorded: bool) -> Res<Vec<u32>> {
     if o.known_answer
         || o.user_sgprs > 32
         || o.combined_sampler
@@ -26,7 +31,19 @@ pub(super) fn lower(p: &[Inst], o: &Options, group: Workgroup) -> Res<Vec<u32>> 
     check_exports(p)?;
     let mut options = o.clone();
     options.stage = Stage::Compute;
-    translate(p, &options, Variant::VertexBatch)
+    translate(p, &options, Variant::VertexBatch { recorded })
+}
+
+/// Translate a vertex batch using one trusted launch record per compute workgroup.
+/// Binding `WAVE_LAUNCH_BINDING` contains resident, entry EXEC and publish masks
+/// as three low/high pairs, followed by one vertex ID per guest lane. The output
+/// record index is the workgroup ordinal times wave width plus the guest lane.
+/// This entry point does not infer lane placement from a Vulkan draw.
+pub fn lower_ps5_recorded_vertex_batch(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    match o.workgroup {
+        Some(group) if o.stage == Stage::Vertex => lower_batch(p, o, group, true),
+        _ => Err(LowerError::Unsupported("PS5 recorded vertex launch".into())),
+    }
 }
 
 /// RDNA 2 ISA §11.1: require one complete POS0 and two complete parameters
@@ -71,7 +88,7 @@ pub fn check_exports(p: &[Inst]) -> Res<()> {
 
 pub(super) struct Batch {
     base: u32,
-    resident: [u32; 2],
+    publish: [u32; 2],
     records: u32,
 }
 
@@ -98,7 +115,7 @@ fn word(t: &mut Tx, records: u32, id: u32, k: u32) -> u32 {
 }
 
 impl Batch {
-    pub(super) fn begin(t: &mut Tx, users: u32) -> Res<Self> {
+    pub(super) fn begin(t: &mut Tx, users: u32, recorded: bool) -> Res<Self> {
         t.waves = Some(1);
         for k in 0..users {
             let value = t.load_word(ABI_USER_SGPR + k);
@@ -109,32 +126,25 @@ impl Batch {
         let id = t.m.emit(op::LOAD, ty, &[var]);
         let x = t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[id, 0]);
         let base = t.opk(op::I_MUL, x, t.width());
-        let count = t.load_word(ABI_BASE_INSTANCE);
-        let mut resident = [t.cu(0); 2];
-        for half in 0..t.width() / 32 {
-            let first = t.opk(op::I_ADD, base, 32 * half);
-            let present = t.test(op::U_LESS_THAN, first, count);
-            let n = t.op(op::I_SUB, count, first);
-            let full = t.testk(op::U_GREATER_THAN_EQUAL, n, 32);
-            let shift = t.opk(op::BITWISE_AND, n, 31);
-            let one = t.cu(1);
-            let tail = t.op(op::SHIFT_LEFT_LOGICAL, one, shift);
-            let tail = t.opk(op::I_SUB, tail, 1);
-            let all = t.cu(u32::MAX);
-            let mask = t.sel(full, all, tail);
-            let zero = t.cu(0);
-            let mask = t.sel(present, mask, zero);
-            t.set_sreg(EXEC_LO + half, mask);
-            resident[half as usize] = mask;
-        }
-        t.lanes(resident[0], |t, lane| {
-            let id = t.op(op::I_ADD, base, lane);
-            t.set_vreg(0, lane, id);
-            Ok(())
-        })?;
+        let launch = if recorded {
+            let (launch, source) = WaveLaunch::recorded(t, x);
+            launch.begin(t, |t, lane| {
+                let id = source.vertex_id(t, lane);
+                t.set_vreg(0, lane, id);
+            })?;
+            launch
+        } else {
+            let count = t.load_word(ABI_BASE_INSTANCE);
+            let launch = WaveLaunch::dense(t, base, count);
+            launch.begin(t, |t, lane| {
+                let id = t.op(op::I_ADD, base, lane);
+                t.set_vreg(0, lane, id);
+            })?;
+            launch
+        };
         Ok(Self {
             base,
-            resident,
+            publish: launch.publish,
             records: records(t),
         })
     }
@@ -147,7 +157,7 @@ impl Batch {
             _ => return unsupported(i, "dense vertex export"),
         };
         let exec = t.sreg(EXEC_LO);
-        t.masked_lanes(self.resident[0], Some(self.resident[1]), |t, lane| {
+        t.masked_lanes(self.publish[0], Some(self.publish[1]), |t, lane| {
             let active = t.source_active(exec, lane);
             let missing = t.selk(active, 0, fault::VERTEX_EXPORT);
             t.fault(missing);

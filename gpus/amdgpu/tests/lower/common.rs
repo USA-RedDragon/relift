@@ -333,6 +333,10 @@ pub fn execute_bound(
     env.uniforms.insert((set, MEMORY_BINDING), mem_at);
     if o.stage == relift_gpu_amdgpu::lower::Stage::Vertex && o.workgroup.is_some() {
         env.uniforms.insert((set, 2), mem_at);
+        env.uniforms.insert(
+            (set, relift_gpu_amdgpu::lower::WAVE_LAUNCH_BINDING),
+            0x20_0000,
+        );
     }
     let mut regions = vec![(abi_at, bytes(&inv.abi)), (mem_at, bytes(&inv.mem))];
     if !guest.is_empty() {
