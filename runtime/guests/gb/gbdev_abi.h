@@ -147,6 +147,7 @@ uint32_t rlgbd_rom_bank(rlgbd *h);
 uint32_t rlgbd_rom_bank_at(rlgbd *h, uint16_t addr);
 /** @brief The ROM bank mapped at 0x0000-0x3FFF now (non-zero only for MBC1 in banking mode 1). */
 uint32_t rlgbd_rom_bank0(rlgbd *h);
+uint8_t rlgbd_remaps_lower_window(rlgbd *h);
 /** @brief 1 while a CGB runs at double speed (KEY1 bit 7), else 0. */
 /* coverage: gb/modes cpu.speed */
 uint8_t rlgbd_double_speed(rlgbd *h);

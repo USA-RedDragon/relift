@@ -200,6 +200,8 @@ pub struct Report {
     pub mapper: &'static str,
     /// The number of ROM banks.
     pub banks: usize,
+    /// Whether lower-window instructions are qualified by physical bank.
+    pub remapped_lower: bool,
     /// All functions, by entry.
     pub functions: BTreeMap<Loc, Function>,
     /// Edges found.

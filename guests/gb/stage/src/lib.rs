@@ -313,6 +313,10 @@ pub fn build(
             if off < 0x4000 && !map.split() {
                 return None;
             }
+            if let Some(bank) = unit.checked_sub(relift_gb::program::LOWER_BANK_BASE) {
+                let page = 0x4000;
+                return (u64::from(bank) == off / page).then_some(off % page);
+            }
             let page = map.bank_bytes() as u64;
             let pc = if map.split() && entry >= 0x6000 {
                 0x6000
@@ -836,6 +840,18 @@ mod tests {
                 .iter()
                 .any(|f| f == "-gline-tables-only")
         );
+    }
+
+    #[test]
+    fn mapper_and_devices_share_the_non_interpreter_pin() {
+        let host: toml::Table = toml::from_str(include_str!("../../../../Cargo.toml")).unwrap();
+        let devices: toml::Table =
+            toml::from_str(include_str!("../../devices/Cargo.toml")).unwrap();
+        let host = &host["workspace"]["dependencies"]["rustyboi-core"];
+        let devices = &devices["dependencies"]["rustyboi-core"];
+        assert_eq!(host, devices);
+        assert_eq!(host["default-features"].as_bool(), Some(false));
+        assert!(host.get("features").is_none());
     }
 
     #[test]

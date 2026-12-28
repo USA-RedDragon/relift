@@ -93,18 +93,26 @@ const MAX_CONFLICT_ROUNDS: usize = 4;
 
 fn analyze_once(rom: &[u8], seen: &[Loc]) -> Result<Report, AnalyzeError> {
     let banks = rom.len().div_ceil(RomMap::for_rom(rom).bank_bytes()).max(1);
-    let (name, model) = match Cartridge::parse(rom) {
-        Ok(cart) => {
-            let kind = cart.mapper();
-            (
-                kind.name(),
-                BankModel::new(kind, banks)
-                    .unwrap_or_else(|| BankModel::opaque(banks))
-                    .with_ram_banks(cart.header.layout.ram_banks),
-            )
+    crate::bankmodel::reset_mappings();
+    let shared = rustyboi_core_lib::cartridge::Cartridge::probe_rom_mapping(rom)
+        .ok()
+        .flatten();
+    let (name, model) = if let Some(mapping) = shared {
+        (mapping.name(), BankModel::shared(mapping))
+    } else {
+        match Cartridge::parse(rom) {
+            Ok(cart) => {
+                let kind = cart.mapper();
+                (
+                    kind.name(),
+                    BankModel::new(kind, banks)
+                        .unwrap_or_else(|| BankModel::opaque(banks))
+                        .with_ram_banks(cart.header.layout.ram_banks),
+                )
+            }
+            Err(FormatError::UnknownCartridgeType(_)) => ("unknown", BankModel::opaque(banks)),
+            Err(e) => return Err(AnalyzeError::Format(e)),
         }
-        Err(FormatError::UnknownCartridgeType(_)) => ("unknown", BankModel::opaque(banks)),
-        Err(e) => return Err(AnalyzeError::Format(e)),
     };
     crate::state::reset_pools();
     let mut limits: FxMap<Loc, usize> = FxMap::default();
@@ -357,19 +365,35 @@ impl Driver<'_> {
         start.lo = reset.lo;
         start.hi = reset.hi;
         start.cart_selector = reset.cart_selector;
-        self.roots.insert(Loc::fixed(0x100), start);
-        self.add_entry(Loc::fixed(0x100), Origin::Root);
+        let entry = if let crate::state::WindowBank::Known(bank) =
+            start.window_bank(&self.model, 0x100)
+            && self.model.uses_shared_mapping()
+        {
+            Loc { bank, addr: 0x100 }
+        } else {
+            Loc::fixed(0x100)
+        };
+        self.roots.insert(entry, start);
+        self.add_entry(entry, Origin::Root);
         for v in VECTORS {
-            let used = rom.get(usize::from(v)).is_some_and(|b| {
-                *b != 0xFF && !relift_cpu_sm83::BASE[usize::from(*b)].is_illegal()
-            });
+            let site = Loc {
+                bank: entry.bank,
+                addr: v,
+            };
+            let used = self
+                .image
+                .fetch(site)
+                .and_then(|bytes| bytes.first())
+                .is_some_and(|b| {
+                    *b != 0xFF && !relift_cpu_sm83::BASE[usize::from(*b)].is_illegal()
+                });
             if used {
                 let mut s = State::symbolic();
                 s.regs = [Val::Top; 7];
                 s.lo = Bv::Unknown;
                 s.hi = Bv::Unknown;
-                self.roots.insert(Loc::fixed(v), s);
-                self.add_entry(Loc::fixed(v), Origin::Root);
+                self.roots.insert(site, s);
+                self.add_entry(site, Origin::Root);
             }
         }
         let banks = rom.len().div_ceil(self.image.map.bank_bytes());
@@ -377,7 +401,9 @@ impl Driver<'_> {
             let inside = if l.is_window() {
                 usize::from(l.bank) < banks
             } else {
-                l.bank == 0 && l.addr < 0x4000
+                l.addr < 0x4000
+                    && (l.bank == 0
+                        || self.model.uses_shared_mapping() && usize::from(l.bank) < banks)
             };
             if !inside || self.roots.contains_key(&l) {
                 continue;
@@ -815,6 +841,7 @@ impl Driver<'_> {
             unreached_pointers,
             mapper,
             banks,
+            remapped_lower: self.model.uses_shared_mapping(),
             functions,
             edges,
             coverage,

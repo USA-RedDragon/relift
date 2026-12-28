@@ -1207,6 +1207,46 @@ def raster_png(pixels, *, channels):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
+def remapped_rom(*, m161, unknown=False):
+    banks = 16 if m161 else 8
+    rom = bytearray(b"\xff" * (banks * 0x4000))
+
+    def put(bank, addr, code):
+        at = bank * 0x4000 + (addr & 0x3FFF)
+        rom[at:at + len(code)] = code
+
+    def jump(addr):
+        return bytes([0xC3, addr & 0xFF, addr >> 8])
+
+    def call(addr):
+        return bytes([0xCD, addr & 0xFF, addr >> 8])
+
+    put(0, 0x100, jump(0x150))
+    put(0, 0x134, bytes.fromhex("54 45 54 52 49 53 20 53 45 54") if m161 else b"RLGBPAIR")
+    put(0, 0x143, bytes([0, 0, 0, 0, 0x10 if m161 else 0xC0, 3 if m161 else 2, 0, 0 if m161 else 0xD1, 0]))
+    check_pair = lambda a, b: call(0x300) + check(a) + call(0x4300) + check(b)
+    initial_write = write(0x2000, 0xFB) if m161 else write(0x0003, 0xA5)
+    if unknown:
+        initial_write = write(0xFF00, 0x30) + load(0xFF00) + bytes([0xEA, 0x00, 0x20])
+    start = bytes([0xF3, 0x31, 0xFE, 0xDF]) + check_pair(0x10, 0x11) + initial_write
+    put(0, 0x150, start + jump(FAIL_AT))
+    follow = 0x150 + len(start)
+    rest = check_pair(0x66, 0x77) + load(0xA000) + check(0xFF)
+    rest += write(0x6000, 1) if m161 else write(0x0005, 0)
+    put(6, follow, rest + (check_pair(0x66, 0x77) + PASS if m161 else jump(FAIL_AT)))
+    if not m161:
+        put(2, follow + len(rest), check_pair(0x22, 0x33) + PASS)
+    if unknown:
+        put(14, follow, PASS)
+    for bank, value in [(0, 0x10), (1, 0x11), (2, 0x22), (3, 0x33), (6, 0x66), (7, 0x77)]:
+        put(bank, 0x4300 if bank & 1 else 0x300, bytes([0x3E, value, 0xC9]))
+    for bank in [0, 2, 6]:
+        put(bank, FAIL_AT, FAIL)
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 0x19) & 0xFF
+    rom[0x14E:0x150] = (sum(rom[:0x14E] + rom[0x150:]) & 0xFFFF).to_bytes(2, "big")
+    return rom
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1214,6 +1254,11 @@ def main():
     for mode in ("dmg", "cgb"):
         write_rgb_png(os.path.join(out, f"ppu-layers-{mode}.png"),
                       lambda x, y: ppu_layers_reference(x, y, mode == "cgb"))
+    ROMS.update({
+        "m161_remapped.gb": lambda: remapped_rom(m161=True),
+        "m161_unknown_bank.gb": lambda: remapped_rom(m161=True, unknown=True),
+        "wisdom_tree_remapped.gb": lambda: remapped_rom(m161=False),
+    })
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())

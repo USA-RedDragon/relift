@@ -37,7 +37,8 @@
 #define SHADOW_MAX 256u
 #define WINDOW 0x4000u
 #define WINDOW_END 0x8000u
-#define BANKS 512u
+#define LOWER_BANK_BASE 1024u
+#define BANKS (2u * LOWER_BANK_BASE)
 
 static const uint8_t g_len[256] = {
     1, 3, 1, 1, 1, 1, 2, 1, 3, 1, 1, 1, 1, 1, 2, 1, 2, 3, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1,
@@ -52,7 +53,7 @@ static const uint8_t g_len[256] = {
 
 typedef struct gbx {
     rlgbd *h;
-    bool dmg, mbc1;
+    bool dmg, mbc1, remapped_lower;
     bool rumble;
     const uint8_t *rom;
     size_t rom_len;
@@ -153,9 +154,11 @@ static void report_where(uint64_t a, char *buf, size_t n)
  */
 static int report_find(uint64_t a, rl_fn_hit *out)
 {
-    if (a < WINDOW || a >= WINDOW_END)
+    if (a >= WINDOW_END || (a < WINDOW && !G.remapped_lower))
         return -1;
     uint32_t bank = G.h ? rlgbd_rom_bank_at(G.h, (uint16_t)a) : 1u;
+    if (a < WINDOW && bank < LOWER_BANK_BASE)
+        bank += LOWER_BANK_BASE;
     const rl_unit *u = bank < BANKS ? G.bank_units[bank] : NULL;
     for (uint32_t k = 0; u && k < u->map_count; k++) {
         const rl_fn_map *m = u->maps[k];
@@ -284,13 +287,17 @@ void rl_gbx_set_poll(rl_gbx_poll_fn *fn, void *user)
 static rl_fn bank_fn(uint32_t bank, uint16_t pc)
 {
     rl_fn *t = bank < BANKS ? G.banks[bank] : NULL;
-    return t ? t[pc - WINDOW] : NULL;
+    return t ? t[pc & (WINDOW - 1)] : NULL;
 }
 
 static rl_fn lifted_at(uint16_t pc)
 {
-    if (pc < WINDOW)
-        return rl_dispatch_find(pc);
+    if (pc < WINDOW) {
+        if (!G.remapped_lower)
+            return rl_dispatch_find(pc);
+        uint32_t bank = rlgbd_rom_bank0(G.h);
+        return bank < LOWER_BANK_BASE ? bank_fn(bank + LOWER_BANK_BASE, pc) : NULL;
+    }
     if (pc < WINDOW_END)
         return bank_fn(rlgbd_rom_bank_at(G.h, pc), pc);
     return G.ram_n[pc - WINDOW_END] ? ram_fn : NULL;
@@ -391,10 +398,10 @@ static int add_halt_bug(gbx *g, uint32_t bank, uint16_t pc, rl_fn fn)
         t = &g->hb_fixed;
         i = pc;
     } else {
-        if (bank >= BANKS || pc < WINDOW || pc >= WINDOW_END)
+        if (bank >= BANKS || pc >= WINDOW_END || (bank >= LOWER_BANK_BASE) != (pc < WINDOW))
             return -1;
         t = &g->hb[bank];
-        i = pc - WINDOW;
+        i = pc & (WINDOW - 1);
     }
     if (!*t) {
         *t = calloc(WINDOW, sizeof(rl_fn));
@@ -409,7 +416,7 @@ static int add_live(gbx *g, uint32_t bank, uint16_t pc, uint16_t op, rl_fn fn)
 {
     uint32_t b = bank == UINT32_MAX ? BANKS : bank;
     bool edge = pc == WINDOW_END && op >= 0x100;
-    if (!fn || op >= 0x200 || b > BANKS || (pc >= WINDOW_END && !edge) || (b == BANKS) != (pc < WINDOW))
+    if (!fn || op >= 0x200 || b > BANKS || (pc >= WINDOW_END && !edge) || (b >= LOWER_BANK_BASE) != (pc < WINDOW))
         return -1;
     uint32_t i = pc < WINDOW ? pc : pc - WINDOW;
     if (!g->live[b]) {
@@ -434,7 +441,9 @@ static int add_live(gbx *g, uint32_t bank, uint16_t pc, uint16_t op, rl_fn fn)
 /** @brief The live form with key op (the opcode, plus 0x100 when the fetch left pc) at pc in the ROM mapped now, or NULL. */
 static rl_fn live_at(uint16_t pc, uint16_t op)
 {
-    uint32_t b = pc < WINDOW ? BANKS : rlgbd_rom_bank_at(G.h, pc < WINDOW_END ? pc : WINDOW_END - 1);
+    uint32_t b = pc < WINDOW ? rlgbd_rom_bank0(G.h) : rlgbd_rom_bank_at(G.h, pc < WINDOW_END ? pc : WINDOW_END - 1);
+    if (pc < WINDOW)
+        b = G.remapped_lower && b > 0 && b < LOWER_BANK_BASE ? b + LOWER_BANK_BASE : BANKS;
     if (b > BANKS || !G.live[b] || (pc < WINDOW && G.mbc1 && rlgbd_rom_bank0(G.h) != 0))
         return NULL;
     uint32_t i = pc < WINDOW ? pc : pc - WINDOW;
@@ -466,8 +475,13 @@ static rl_fn halt_bug_at(uint16_t pc)
             }
         return NULL;
     }
-    if (pc < WINDOW)
-        return G.hb_fixed && !(G.mbc1 && rlgbd_rom_bank0(G.h) != 0) ? G.hb_fixed[pc] : NULL;
+    if (pc < WINDOW) {
+        uint32_t b = rlgbd_rom_bank0(G.h);
+        if (b == 0)
+            return G.hb_fixed ? G.hb_fixed[pc] : NULL;
+        return G.remapped_lower && b < LOWER_BANK_BASE && G.hb[b + LOWER_BANK_BASE]
+            ? G.hb[b + LOWER_BANK_BASE][pc] : NULL;
+    }
     if (pc < WINDOW_END) {
         uint32_t b = rlgbd_rom_bank_at(G.h, pc);
         return b < BANKS && G.hb[b] ? G.hb[b][pc - WINDOW] : NULL;
@@ -488,12 +502,16 @@ static int add_sled(rl_startup *tx, gbx *g, uint32_t bank, uint16_t start, uint1
     if (bank == UINT32_MAX) {
         if (end > WINDOW)
             return -1;
-        for (uint32_t a = start; a < end; a++)
-            if (!rl_startup_find(tx, a) && rl_startup_set(tx, a, sled_fn) != 0)
-                return -1;
-        return 0;
+        if (!g->remapped_lower) {
+            for (uint32_t a = start; a < end; a++)
+                if (!rl_startup_find(tx, a) && rl_startup_set(tx, a, sled_fn) != 0)
+                    return -1;
+            return 0;
+        }
+        bank = LOWER_BANK_BASE;
     }
-    if (bank >= BANKS || start < WINDOW || end > WINDOW_END)
+    uint32_t base = bank >= LOWER_BANK_BASE ? 0 : WINDOW;
+    if (bank >= BANKS || start < base || end > base + WINDOW)
         return -1;
     if (!g->banks[bank]) {
         g->banks[bank] = calloc(WINDOW, sizeof(rl_fn));
@@ -501,15 +519,18 @@ static int add_sled(rl_startup *tx, gbx *g, uint32_t bank, uint16_t start, uint1
             return -1;
     }
     for (uint32_t a = start; a < end; a++)
-        if (!g->banks[bank][a - WINDOW])
-            g->banks[bank][a - WINDOW] = sled_fn;
+        if (!g->banks[bank][a - base])
+            g->banks[bank][a - base] = sled_fn;
     return 0;
 }
 
 static int add_unit(rl_startup *tx, gbx *g, const rl_unit *u, uint32_t bank)
 {
-    if (bank == UINT32_MAX)
-        return rl_startup_units(tx, &u, 1);
+    if (bank == UINT32_MAX) {
+        if (!g->remapped_lower)
+            return rl_startup_units(tx, &u, 1);
+        bank = LOWER_BANK_BASE;
+    }
     if (bank >= BANKS)
         return -1;
     if (rl_startup_maps(tx, &u, 1) != 0)
@@ -520,12 +541,13 @@ static int add_unit(rl_startup *tx, gbx *g, const rl_unit *u, uint32_t bank)
             return -1;
     }
     rl_fn *slots = g->banks[bank];
+    uint32_t base = bank >= LOWER_BANK_BASE ? 0 : WINDOW;
     for (uint32_t i = 0; i < u->fn_count; i++) {
         const rl_fn_entry *e = &u->fns[i];
         uint64_t end = e->guest_addr + ((e->flags & RL_FN_RANGE) && e->guest_size > 1 ? e->guest_size : 1);
         for (uint64_t a = e->guest_addr; a < end; a++)
-            if (a >= WINDOW && a < WINDOW_END && !slots[a - WINDOW])
-                slots[a - WINDOW] = e->fn;
+            if (a >= base && a < base + WINDOW && !slots[a - base])
+                slots[a - base] = e->fn;
     }
     g->bank_units[bank] = u;
     return 0;
@@ -606,14 +628,16 @@ int rl_gbx_stage(rl_startup *tx, rlgbd *h, const rl_gb_program *p, bool dmg)
     g->rom_len = p->rom_len;
     g->dmg = dmg;
     g->mbc1 = p->rom_len > 0x147 && p->rom[0x147] >= 1 && p->rom[0x147] <= 3;
-    static rl_fn_entry window[WINDOW];
+    g->remapped_lower = rlgbd_remaps_lower_window(h) != 0;
+    static rl_fn_entry window[WINDOW_END];
     static rl_unit unit;
-    for (uint32_t i = 0; i < WINDOW; i++)
-        window[i] = (rl_fn_entry){.guest_addr = WINDOW + i, .guest_size = 1, .flags = RL_FN_FRAGMENT | RL_FN_MAY_UNWIND, .fn = window_fn};
+    uint32_t base = g->remapped_lower ? 0 : WINDOW;
+    for (uint32_t i = base; i < WINDOW_END; i++)
+        window[i - base] = (rl_fn_entry){.guest_addr = i, .guest_size = 1, .flags = RL_FN_FRAGMENT | RL_FN_MAY_UNWIND, .fn = window_fn};
     memset(&unit, 0, sizeof unit);
     unit.abi_version = RL_ABI_VERSION;
     unit.ctx_size = sizeof(rl_ctx);
-    unit.fn_count = WINDOW;
+    unit.fn_count = WINDOW_END - base;
     unit.fns = window;
     unit.name = "gb-window";
     const rl_unit *list[] = {&unit};
@@ -747,9 +771,10 @@ static int boundary_miss(const rl_ctx *c, uint16_t pc, uint8_t op)
             if (rlgbd_dma_conflict(G.h, (uint16_t)(pc + i)))
                 return RL_GBX_DMA;
     if (pc < WINDOW) {
-        if (G.mbc1 && rlgbd_rom_bank0(G.h) != 0)
+        uint32_t bank = rlgbd_rom_bank0(G.h);
+        if (!G.remapped_lower && G.mbc1 && bank != 0)
             return RL_GBX_BANK0;
-        if (op != rom_byte(0, pc))
+        if (op != rom_byte(G.remapped_lower ? bank : 0, pc))
             return RL_GBX_FETCH;
     } else if (pc < WINDOW_END) {
         uint32_t bank = rlgbd_rom_bank_at(G.h, pc);
@@ -852,7 +877,15 @@ static int enter_frame(uint16_t ret, uint32_t bank)
     return 0;
 }
 
-static uint32_t mapped_at(uint16_t pc) { return pc >= WINDOW && pc < WINDOW_END ? rlgbd_rom_bank_at(G.h, pc) + 1 : 0; }
+static uint32_t mapped_at(uint16_t pc)
+{
+    if (pc >= WINDOW_END)
+        return 0;
+    if (pc < WINDOW) {
+        return G.remapped_lower ? rlgbd_rom_bank0(G.h) + LOWER_BANK_BASE + 1 : 0;
+    }
+    return rlgbd_rom_bank_at(G.h, pc) + 1;
+}
 
 static int call_guest(rl_ctx *c, uint8_t *mem, uint16_t pc, uint16_t ret)
 {
@@ -976,8 +1009,11 @@ int rl_gb_sync(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t info)
         break;
     }
     uint32_t bank = RL_GB_SYNC_BANK(info);
-    if ((info & RL_GB_SYNC_CHECK) && pc >= WINDOW && pc < WINDOW_END && rlgbd_rom_bank_at(G.h, pc) != bank - 1)
-        return redirect(c, pc, RL_GBX_BANK);
+    if ((info & RL_GB_SYNC_CHECK) && pc < WINDOW_END) {
+        bool check = pc < WINDOW ? bank == 0 || bank > LOWER_BANK_BASE : bank > 0 && bank <= LOWER_BANK_BASE;
+        if (check && mapped_at(pc) != bank)
+            return redirect(c, pc, RL_GBX_BANK);
+    }
     return boundary(c, mem, pc);
 }
 

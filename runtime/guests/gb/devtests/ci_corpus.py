@@ -171,7 +171,10 @@ def one_rom(args, index, rom, cases):
                 f.write(spec(case, args.local if case.get("local") else args.roms))
             hw = case.get("hardware", case["mode"])
             t1 = time.monotonic()
-            crc, cso, cse = run([game, "--case", sp, "--model", hw, "--stats"], env)
+            run_args = [game, "--case", sp, "--model", hw, "--stats"]
+            if case.get("expect_stop"):
+                run_args.append("--no-learn")
+            crc, cso, cse = run(run_args, env)
             print(f"{cid}: {kind} build {built:.0f}s run {time.monotonic() - t1:.0f}s", file=sys.stderr, flush=True)
             m = VERDICT.search(cso)
             verdict = m.group(1) if m else "crash"
@@ -181,6 +184,11 @@ def one_rom(args, index, rom, cases):
                 verdict, detail = "stopped", stop.group(1) if stop else cse.strip()[-300:]
             elif crc != 0 and verdict == "pass":
                 verdict, detail = "error", f"the program printed pass but exited with {crc}: {detail}"
+            if expected := case.get("expect_stop"):
+                if verdict == "stopped" and expected in detail:
+                    verdict = "pass"
+                else:
+                    verdict, detail = "fail", f"expected a stop naming {expected}, got {verdict}: {detail}"
             s = STATS.search(cse)
             results.append((cid, kind, verdict, detail, s.group(1) if s else ""))
     shutil.rmtree(proj, ignore_errors=True)

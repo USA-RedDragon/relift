@@ -648,6 +648,16 @@ impl State {
     }
 
     pub(crate) fn window_bank(&self, model: &BankModel, addr: u16) -> WindowBank {
+        if model.uses_shared_mapping() {
+            return match self.cart_selector {
+                Bv::Known(id) => {
+                    BankModel::shared_bank(id, addr).map_or(WindowBank::Unknown, WindowBank::Known)
+                }
+                Bv::Entry => WindowBank::Entry,
+                Bv::Param => WindowBank::Param,
+                _ => WindowBank::Unknown,
+            };
+        }
         let known = |b: Bv| match b {
             Bv::Known(v) => Some(v),
             _ => None,
@@ -759,6 +769,8 @@ pub(crate) struct BankWrite {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Write {
     Bank(BankWrite),
+    /// A write through the cartridge's shared mapper.
+    Mapper,
     /// A store to a RAM address, with the value and the value stored on
     /// this path just before at the other byte of the word at `addr - 1`
     /// and `addr + 1`.
@@ -837,12 +849,14 @@ pub(crate) struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn rom_byte(&self, bank: u16, addr: u16) -> Option<u8> {
-        let loc = if addr < 0x4000 {
-            Loc::fixed(addr)
+        let bank = if addr < 0x4000 && !self.model.uses_shared_mapping() {
+            0
         } else {
-            Loc { bank, addr }
+            bank
         };
-        self.image.fetch(loc).and_then(|b| b.first().copied())
+        self.image
+            .fetch(Loc { bank, addr })
+            .and_then(|b| b.first().copied())
     }
 
     /// The byte at `addr` in the current mapping.
@@ -859,7 +873,7 @@ impl Ctx<'_> {
     }
 
     fn load_rom(&self, st: &State, s: Sym) -> Val {
-        let bank = if s.off < 0x4000 {
+        let bank = if s.off < 0x4000 && !self.model.uses_shared_mapping() {
             Some(0)
         } else {
             match st.window_bank(self.model, s.off) {
@@ -1459,6 +1473,20 @@ fn store_bank(cx: &Ctx<'_>, st: &mut State, reg: BankReg, v: Val, events: &mut V
 }
 
 fn store(cx: &Ctx<'_>, st: &mut State, a: Addr, v: Val, events: &mut Vec<Write>) {
+    if cx.model.uses_shared_mapping() {
+        let before = st.cart_selector;
+        st.cart_selector = match (a, before) {
+            (Addr::Abs(x), Bv::Known(id)) if x < 0x8000 => {
+                BankModel::shared_write(id, x, v.konst()).map_or(Bv::Unknown, Bv::Known)
+            }
+            (Addr::Abs(x), Bv::Entry) if x < 0x8000 => Bv::Param,
+            (Addr::Sym(_) | Addr::Unknown, _) => Bv::Unknown,
+            _ => before,
+        };
+        if before != st.cart_selector {
+            events.push(Write::Mapper);
+        }
+    }
     if let Addr::Abs(x) = a
         && let Some(shift) = cx.model.mbc6_flash_port(x)
     {

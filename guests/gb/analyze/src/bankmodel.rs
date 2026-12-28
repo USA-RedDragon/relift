@@ -1,6 +1,31 @@
 //! Which writes select the ROM bank, and which bank a register pair names.
 
 use relift_gb_formats::MapperKind;
+use rustyboi_core_lib::cartridge::RomMapping;
+use std::cell::RefCell;
+
+thread_local! {
+    static MAPPINGS: RefCell<Vec<RomMapping>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn reset_mappings() {
+    MAPPINGS.with_borrow_mut(Vec::clear);
+}
+
+fn record(mapping: RomMapping) -> Option<u16> {
+    MAPPINGS.with_borrow_mut(|pool| {
+        if let Some(i) = pool.iter().position(|&each| each == mapping) {
+            return u16::try_from(i).ok();
+        }
+        let i = u16::try_from(pool.len()).ok()?;
+        pool.push(mapping);
+        Some(i)
+    })
+}
+
+fn snapshot(id: u16) -> Option<RomMapping> {
+    MAPPINGS.with_borrow(|pool| pool.get(usize::from(id)).copied())
+}
 
 /// The most banks for which a window address of an unknown bank is tried
 /// in every bank.
@@ -25,6 +50,7 @@ pub struct BankModel {
     kind: Option<MapperKind>,
     banks: usize,
     ram_banks: usize,
+    shared: Option<RomMapping>,
 }
 
 impl BankModel {
@@ -48,6 +74,7 @@ impl BankModel {
                 kind: Some(kind),
                 banks,
                 ram_banks: 0,
+                shared: None,
             }),
             _ => None,
         }
@@ -71,7 +98,29 @@ impl BankModel {
             kind: None,
             banks,
             ram_banks: 0,
+            shared: None,
         }
+    }
+
+    // coverage: gb/modes map.m161 map.wisdom-tree map.magic-values-for-detection-of-multicarts-in-emul
+    // coverage: gb/registers m161:0x0000 wisdomtree:0x0000
+    pub(crate) fn shared(mapping: RomMapping) -> Self {
+        Self {
+            shared: Some(mapping),
+            ..Self::opaque(mapping.bank_count())
+        }
+    }
+
+    pub(crate) fn uses_shared_mapping(&self) -> bool {
+        self.shared.is_some()
+    }
+
+    pub(crate) fn shared_bank(id: u16, addr: u16) -> Option<u16> {
+        u16::try_from(snapshot(id)?.bank_at(addr)?).ok()
+    }
+
+    pub(crate) fn shared_write(id: u16, addr: u16, value: Option<u8>) -> Option<u16> {
+        record(snapshot(id)?.after_write(addr, value)?)
     }
 
     pub(crate) fn with_ram_banks(self, ram_banks: usize) -> Self {
@@ -87,6 +136,9 @@ impl BankModel {
     /// The register a write to `addr` selects, if any.
     #[must_use]
     pub fn classify(&self, addr: u16) -> Option<BankReg> {
+        if self.uses_shared_mapping() {
+            return None;
+        }
         let Some(kind) = self.kind else {
             return (0x2000..=0x3FFF).contains(&addr).then_some(BankReg::Lo);
         };
@@ -141,7 +193,13 @@ impl BankModel {
     }
 
     pub(crate) fn reset_selector(&self) -> u16 {
-        if self.split_rom() { 0b0101 } else { 0 }
+        if let Some(mapping) = self.shared {
+            record(mapping).unwrap_or(0)
+        } else if self.split_rom() {
+            0b0101
+        } else {
+            0
+        }
     }
 
     pub(crate) fn tama5_port(&self, addr: u16) -> Option<bool> {

@@ -289,7 +289,7 @@ fn is_ram(addr: u16) -> bool {
 }
 
 fn pin(model: &BankModel, loc: Loc, st: &mut State) {
-    if loc.is_window() {
+    if loc.is_window() && !model.uses_shared_mapping() {
         if model.split_rom() {
             let shift = BankModel::mbc6_window_shift(loc.addr);
             if st.cart_selector != Bv::Entry {
@@ -418,7 +418,7 @@ impl<'a> Run<'a> {
     }
 
     fn flow(&self, st: &State, addr: u16) -> Result<Loc, (UnresolvedKind, bool)> {
-        if addr < 0x4000 {
+        if addr < 0x4000 && !self.env.model.uses_shared_mapping() {
             return Ok(Loc::fixed(addr));
         }
         match st.window_bank(self.env.model, addr) {
@@ -695,6 +695,18 @@ impl<'a> Run<'a> {
                 site: loc,
                 target: n,
             });
+            return;
+        }
+        if self.env.model.uses_shared_mapping() {
+            match self.flow(&st, n) {
+                Ok(t) => self.enter(t, st),
+                Err((_, true))
+                    if st.cart_selector == Bv::Entry && loc.is_window() == (n >= 0x4000) =>
+                {
+                    self.enter(Loc { addr: n, ..loc }, st);
+                }
+                Err((k, dep)) => self.unresolved(loc, k, format!("falls into ${n:04X}"), dep),
+            }
             return;
         }
         if !loc.is_window() && n >= 0x4000 {
@@ -1549,12 +1561,12 @@ impl<'a> Run<'a> {
     }
 
     fn rom_byte(&self, bank: u16, addr: u16) -> Option<u8> {
-        let loc = if addr < 0x4000 {
-            Loc::fixed(addr)
+        let bank = if addr < 0x4000 && !self.env.model.uses_shared_mapping() {
+            0
         } else {
-            Loc { bank, addr }
+            bank
         };
-        self.env.image.fetch(loc)?.first().copied()
+        self.env.image.fetch(Loc { bank, addr })?.first().copied()
     }
 
     /// The entries of the table of words at `s`.
@@ -1578,7 +1590,7 @@ impl<'a> Run<'a> {
         let Base::Rom(bank) = s.base else {
             return Vec::new();
         };
-        let tloc = if s.off < 0x4000 {
+        let tloc = if s.off < 0x4000 && !self.env.model.uses_shared_mapping() {
             Loc::fixed(s.off)
         } else {
             Loc { bank, addr: s.off }
@@ -1683,7 +1695,7 @@ impl<'a> Run<'a> {
 
     fn overlaps_code(&self, bank: u16, a: u16) -> bool {
         let l = |addr: u16| {
-            if addr < 0x4000 {
+            if addr < 0x4000 && !self.env.model.uses_shared_mapping() {
                 Loc::fixed(addr)
             } else {
                 Loc { bank, addr }
@@ -1765,6 +1777,7 @@ impl<'a> Run<'a> {
             }
             Write::Ram { addr, val } => self.ram_store(at, st, addr, val),
             Write::Param => self.out.store_dep = true,
+            Write::Mapper => self.out.touches = true,
             Write::Unknown => {}
         }
     }

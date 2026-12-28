@@ -13,6 +13,7 @@ band = "2"
 [dependencies]
 relift-cpu-sm83 = { workspace = true }
 relift-gb-formats = { workspace = true }
+rustyboi-core = { workspace = true }
 relift-proc = { workspace = true }
 
 [lints]

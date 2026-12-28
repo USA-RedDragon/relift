@@ -925,8 +925,13 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gb-analyze",
-        why: "Game Boy function discovery across mapper banks, over the SM83 decoder and the cartridge format; decode and control flow only",
-        normal: &["relift-cpu-sm83", "relift-gb-formats", "relift-proc"],
+        why: "Game Boy function discovery across mapper banks, using the SM83 decoder and the device mapper state; decode and control flow only",
+        normal: &[
+            "relift-cpu-sm83",
+            "relift-gb-formats",
+            "relift-proc",
+            "rustyboi-core",
+        ],
         dev: NONE,
         build: NONE,
     },

@@ -2,11 +2,10 @@
 
 use core::fmt;
 
-/// Where an instruction lives. `$0000-$3FFF` is always bank 0; an address
-/// in `$4000-$7FFF` carries the bank mapped there.
+/// Where an instruction lives: the physical ROM bank and the CPU address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Loc {
-    /// The ROM bank: 0 for the fixed window.
+    /// The physical bank mapped at this address.
     pub bank: u16,
     /// The CPU address.
     pub addr: u16,

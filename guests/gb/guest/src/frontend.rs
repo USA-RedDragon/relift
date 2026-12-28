@@ -61,6 +61,7 @@ pub struct Gb {
     inner: Sm83,
     window: BTreeSet<(u64, u64)>,
     live: bool,
+    remapped_lower: bool,
 }
 
 impl Default for Gb {
@@ -87,9 +88,6 @@ pub fn sync_info(b: &Block, window: &BTreeSet<(u64, u64)>) -> u32 {
         Flow::Return => SYNC_RETURN,
         Flow::Jump | Flow::Trap(_) => SYNC_JUMP,
     };
-    let Some(k) = b.bank else {
-        return kind;
-    };
     let targets = match b.exit.next {
         Next::Const(t) => vec![t],
         Next::Select {
@@ -97,9 +95,8 @@ pub fn sync_info(b: &Block, window: &BTreeSet<(u64, u64)>) -> u32 {
         } => vec![taken, not_taken],
         Next::Dynamic(_) => Vec::new(),
     };
-    let direct = targets
-        .iter()
-        .any(|&t| (0x4000..0x8000).contains(&t) && window.contains(&(k, t)));
+    let Some(k) = b.bank else { return kind };
+    let direct = targets.iter().any(|&t| window.contains(&(k, t)));
     kind | if direct { SYNC_CHECK } else { 0 } | ((((k as u32) + 1) & 0xFFF) << SYNC_BANK_SHIFT)
 }
 
@@ -121,7 +118,13 @@ impl Gb {
             },
             window,
             live: false,
+            remapped_lower: false,
         }
+    }
+
+    pub(crate) fn with_remapped_lower(mut self, enabled: bool) -> Self {
+        self.remapped_lower = enabled;
+        self
     }
 
     /// The frontend that lifts code at any address as code in RAM is
@@ -268,10 +271,11 @@ impl Frontend for Gb {
     }
 
     fn sync_call(&self, b: &Block, next: &str) -> Option<String> {
-        Some(format!(
-            "rl_gb_sync(c, mem, {next}, UINT32_C({:#x}))",
-            sync_info(b, &self.window)
-        ))
+        let mut info = sync_info(b, &self.window);
+        if self.remapped_lower && !self.live && b.bank.is_none() && b.pc < 0x4000 {
+            info |= SYNC_CHECK | ((crate::program::LOWER_BANK_BASE + 1) << SYNC_BANK_SHIFT);
+        }
+        Some(format!("rl_gb_sync(c, mem, {next}, UINT32_C({info:#x}))"))
     }
 
     fn sync_always(&self) -> bool {

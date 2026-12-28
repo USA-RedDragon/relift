@@ -102,7 +102,9 @@ impl RomMap {
     /// File offset of `addr`, given the physical bank mapped at that address.
     #[must_use]
     pub fn offset(self, bank: usize, addr: u16) -> Option<usize> {
-        if self.split && (0x4000..0x8000).contains(&addr) {
+        if addr < 0x4000 {
+            Some(bank * ROM_BANK_SIZE + usize::from(addr))
+        } else if self.split && (0x4000..0x8000).contains(&addr) {
             Some(bank * self.bank_bytes() + usize::from(addr & 0x1fff))
         } else {
             rom_offset(bank, addr)

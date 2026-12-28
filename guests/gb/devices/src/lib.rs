@@ -440,6 +440,14 @@ impl Rlgbd {
             .map_or(0, |c| (c.rom_bases().0 / 0x4000) as u32)
     }
 
+    /// Whether the cartridge can move a different ROM bank into the lower window.
+    pub fn remaps_lower_window(&self) -> bool {
+        self.gb
+            .cartridge()
+            .and_then(Cartridge::rom_mapping)
+            .is_some()
+    }
+
     /// Whether a CGB runs at double speed (KEY1 bit 7); false where KEY1 does
     /// not exist (the original hardware, or a CGB running a cartridge without
     /// color support, where it reads 0xFF).
@@ -1119,6 +1127,15 @@ pub unsafe extern "C" fn rlgbd_rom_bank_at(h: *mut Rlgbd, addr: u16) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlgbd_rom_bank0(h: *mut Rlgbd) -> u32 {
     me(h).rom_bank0()
+}
+
+/// Whether a cartridge can remap the lower ROM window.
+///
+/// # Safety
+/// `h` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_remaps_lower_window(h: *mut Rlgbd) -> u8 {
+    u8::from(me(h).remaps_lower_window())
 }
 
 /// The size of the battery save, a raw `.sav` file: the cartridge RAM, then

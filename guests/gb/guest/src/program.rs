@@ -29,6 +29,9 @@ pub const FILLER_RUN: usize = 8;
 /// The bank of a unit of the fixed window in [`Unit::bank`].
 pub const FIXED: u32 = u32::MAX;
 
+/// The first emitted unit ID reserved for the banks of the lower ROM window.
+pub const LOWER_BANK_BASE: u32 = 1024;
+
 /// One lifted unit: the fixed window or one switchable bank.
 #[derive(Clone, Debug)]
 pub struct Unit {
@@ -112,11 +115,7 @@ pub fn lift_live(live: &[(Loc, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
             && k & 0xFF != 0xCB
             && (k < 0x100 || l.addr & 0x3FFF != 0 || edge)
         {
-            let key = if l.addr < 0x4000 {
-                FIXED
-            } else {
-                u32::from(l.bank)
-            };
+            let key = if edge { u32::from(l.bank) } else { unit_key(l) };
             by.entry((key, l.addr)).or_default().insert(k);
         }
     }
@@ -231,6 +230,8 @@ pub struct Learned {
 fn unit_key(l: Loc) -> u32 {
     if l.is_window() {
         u32::from(l.bank)
+    } else if l.addr < 0x4000 && l.bank != 0 {
+        LOWER_BANK_BASE + u32::from(l.bank)
     } else {
         FIXED
     }
@@ -249,7 +250,7 @@ fn bytes_at(rom: &[u8], l: Loc) -> Option<&[u8]> {
 /// The host name of the function at `l`.
 #[must_use]
 pub fn host_name(l: Loc) -> String {
-    if l.is_window() {
+    if unit_key(l) != FIXED {
         format!("gb_b{:03x}_{:04x}", l.bank, l.addr)
     } else {
         format!("gb_f_{:04x}", l.addr)
@@ -271,6 +272,7 @@ fn lift_function(
     lifted: &mut Lifted,
     foreign: &mut BTreeMap<Loc, u8>,
     sleds: &mut BTreeSet<(u32, u16)>,
+    remapped_lower: bool,
 ) -> Lifts {
     let own = unit_key(f.entry);
     let bank = (own != FIXED).then_some(u64::from(own));
@@ -279,7 +281,7 @@ fn lift_function(
     let mut todo: Vec<(Loc, u64)> = Vec::new();
     let mut run: (Option<(Loc, u8)>, usize) = (None, 0);
     for (&l, &len) in &f.body {
-        if unit_key(l) != own && l.is_window() {
+        if unit_key(l) != own && (remapped_lower || l.is_window()) {
             lifted.foreign += 1;
             foreign.insert(l, len);
             continue;
@@ -425,14 +427,14 @@ fn lift_halt_bug(
                     continue;
                 }
                 let (key, end) = if *pc < 0x4000 {
-                    (FIXED, 0x4000)
+                    (key, 0x4000)
                 } else {
                     (key, u32::from(map.end(*pc as u16)))
                 };
                 let stop = matches!(b.exit.flow, Flow::Trap(code) if code >> 16 == 0x10);
                 for k in 1..=if stop { 2 } else { 1 } {
                     let at = (*pc as u16).wrapping_add(k);
-                    if u32::from(at) < end && (key == FIXED || at >= 0x4000) {
+                    if u32::from(at) < end {
                         sites.insert((key, at));
                     }
                 }
@@ -442,7 +444,11 @@ fn lift_halt_bug(
     let mut units: Vec<Vec<(u32, u16, Blocks)>> = Vec::new();
     for (key, at) in sites {
         let l = Loc {
-            bank: if key == FIXED { 0 } else { key as u16 },
+            bank: if key == FIXED {
+                0
+            } else {
+                (key % LOWER_BANK_BASE) as u16
+            },
             addr: at,
         };
         let Some(bytes) = halt_bug_bytes(rom, l) else {
@@ -750,7 +756,15 @@ pub fn lift_with_hooks(
         if !f.entry.is_window() && f.entry.addr >= 0x8000 {
             continue;
         }
-        let l = lift_function(&fe, rom, f, &mut lifted, &mut foreign, &mut sleds);
+        let l = lift_function(
+            &fe,
+            rom,
+            f,
+            &mut lifted,
+            &mut foreign,
+            &mut sleds,
+            report.remapped_lower,
+        );
         if l.blocks.is_empty() {
             continue;
         }
@@ -760,11 +774,27 @@ pub fn lift_with_hooks(
             .push((f.entry, l));
     }
     for (entry, f) in homes(&groups, &foreign) {
-        let l = lift_function(&fe, rom, &f, &mut lifted, &mut BTreeMap::new(), &mut sleds);
+        let l = lift_function(
+            &fe,
+            rom,
+            &f,
+            &mut lifted,
+            &mut BTreeMap::new(),
+            &mut sleds,
+            report.remapped_lower,
+        );
         groups.entry(unit_key(entry)).or_default().push((entry, l));
     }
     for (entry, f) in superset(rom, &groups, keys) {
-        let l = lift_function(&fe, rom, &f, &mut lifted, &mut BTreeMap::new(), &mut sleds);
+        let l = lift_function(
+            &fe,
+            rom,
+            &f,
+            &mut lifted,
+            &mut BTreeMap::new(),
+            &mut sleds,
+            report.remapped_lower,
+        );
         if !l.blocks.is_empty() {
             groups.entry(unit_key(entry)).or_default().push((entry, l));
         }
@@ -790,13 +820,13 @@ pub fn lift_with_hooks(
                 std::iter::once((u64::from(*k), u64::from(e.addr))).chain(
                     l.blocks
                         .iter()
-                        .filter(|(pc, ..)| (0x4000..0x8000).contains(pc))
+                        .filter(|(pc, ..)| *pc < 0x8000)
                         .map(move |(pc, ..)| (u64::from(*k), *pc)),
                 )
             })
         })
         .collect();
-    let fe = Gb::with_window(window);
+    let fe = Gb::with_window(window).with_remapped_lower(report.remapped_lower);
     let order: Vec<u32> = std::iter::once(FIXED)
         .chain(groups.keys().copied().filter(|&k| k != FIXED))
         .collect();
@@ -1507,6 +1537,7 @@ mod tests {
             &mut lifted,
             &mut BTreeMap::new(),
             &mut BTreeSet::new(),
+            false,
         );
         assert!(
             l.blocks.iter().any(|(pc, ..)| *pc == 0x15C),
