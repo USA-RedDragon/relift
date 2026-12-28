@@ -45,9 +45,9 @@ syscalls-mips-n64	partial	5028 5029 5030 5065	One private page attached without 
 syscalls-mips-o32	partial	4393 4394 4420	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
 syscalls-mips-n32	partial	6062 6063 6064 6215 6420	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
 syscalls-mips-n64	partial	5062 5063 5064 5214	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
-syscalls-mips-o32	partial	4037 4195 4196 4197 4266 4421	Self-directed SIGUSR1, mask and pending bits, process and thread delivery and timed consumption. No general signal translation.
-syscalls-mips-n32	partial	6014 6060 6125 6126 6229 6421	Self-directed SIGUSR1, mask and pending bits, process and thread delivery and timed consumption. No general signal translation.
-syscalls-mips-n64	partial	5014 5060 5125 5126 5225	Self-directed SIGUSR1, mask and pending bits, process and thread delivery and timed consumption. No general signal translation.
+syscalls-mips-o32	partial	4037 4195 4196 4197 4266 4421	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
+syscalls-mips-n32	partial	6014 6060 6125 6126 6229 6421	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
+syscalls-mips-n64	partial	5014 5060 5125 5126 5225	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
 syscalls-mips-o32	partial	4271 4272 4273 4274 4276 4418 4419	One exclusive queue unlinked while open, nonblocking flag exchange and immediate priority transfer. No contended deadlines tested.
 syscalls-mips-n32	partial	6234 6235 6236 6237 6239 6418 6419	One exclusive queue unlinked while open, nonblocking flag exchange and immediate priority transfer. No contended deadlines tested.
 syscalls-mips-n64	partial	5230 5231 5232 5233 5235	One exclusive queue unlinked while open, nonblocking flag exchange and immediate priority transfer. No contended deadlines tested.
@@ -66,9 +66,9 @@ syscalls-mips-n64	partial	5437	Regular file with O_CLOEXEC and a 24-byte open_ho
 syscalls-mips-o32	partial	4314 4315	Round trip the current process priority without changing it. No other targets or classes tested.
 syscalls-mips-n32	partial	6277 6278	Round trip the current process priority without changing it. No other targets or classes tested.
 syscalls-mips-n64	partial	5273 5274	Round trip the current process priority without changing it. No other targets or classes tested.
-syscalls-mips-o32	partial	4424 4434 4438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
-syscalls-mips-n32	partial	6424 6434 6438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
-syscalls-mips-n64	partial	5424 5434 5438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
+syscalls-mips-o32	partial	4424 4434 4438	Self descriptor, signal zero and blocked SIGUSR2 with null information, and duplication of stdout. Explicit information and nonzero signals to other processes stop.
+syscalls-mips-n32	partial	6424 6434 6438	Self descriptor, signal zero and blocked SIGUSR2 with null information, and duplication of stdout. Explicit information and nonzero signals to other processes stop.
+syscalls-mips-n64	partial	5424 5434 5438	Self descriptor, signal zero and blocked SIGUSR2 with null information, and duplication of stdout. Explicit information and nonzero signals to other processes stop.
 syscalls-ppc32	partial	294	Hard link using dirfd and AT_FDCWD with zero flags and invalid source descriptor. AT_EMPTY_PATH is not supported.
 syscalls-ppc32	partial	258 259 260 261 301 450	One virtual node: bind an anonymous mapping, read and reset thread policy, read the mapping policy and allowed mask, set home node 0, query resident and unmapped pages, and request same-node moves. Big-endian masks, mode, page pointers and status verified. No migration between nodes or other-process policy tested.
 syscalls-ppc32	partial	305 313	Legacy creation ignores the fourth register; signalfd4 validates mask length and flags. Nonblocking reads return a guarded big-endian 128-byte queued-signal record. Blocking, mask replacement and other payload types not tested for PowerPC.
@@ -265,7 +265,7 @@ syscalls-mips-o32	partial	4055 4220	descriptor duplication, close-on-exec and st
 syscalls-mips-o32	partial	4293	regular files with AT_SYMLINK_NOFOLLOW are tested; flags beyond no-follow and empty-path stop by name
 syscalls-mips-o32	partial	4263 4403	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-o32	partial	4054	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
-syscalls-mips-n32	partial	6013 6192 6211	Arithmetic SIGFPE and SIGUSR1 via tkill with SA_SIGINFO, empty masks, ordinary return and explicit rt_sigreturn are tested; no nested handlers or alternate stacks.
+syscalls-mips-n32	partial	6013 6192 6211	Arithmetic SIGFPE and SIGUSR1 via tkill with SA_SIGINFO, empty masks, ordinary return and explicit rt_sigreturn, plus blocked SIGUSR2 via tkill. No nested handlers tested.
 syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 6240 6281	the kernel returns ENOSYS for this number at all times
 syscalls-mips-n32	partial	6009 6010	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-n32	partial	6002 6251	file access and common converted open flags are tested; unmapped flags and errno values stop by name
@@ -275,7 +275,7 @@ syscalls-mips-n32	partial	6070 6212	descriptor duplication, close-on-exec and st
 syscalls-mips-n32	partial	6256	regular files with AT_SYMLINK_NOFOLLOW are tested; flags beyond no-follow and empty-path stop by name
 syscalls-mips-n32	partial	6226 6403	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-n32	partial	6015	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
-syscalls-mips-n64	partial	5013 5192 5211	Arithmetic SIGFPE and SIGUSR1 via tkill with SA_SIGINFO, empty masks, ordinary return and explicit rt_sigreturn are tested; no nested handlers or alternate stacks.
+syscalls-mips-n64	partial	5013 5192 5211	Arithmetic SIGFPE and SIGUSR1 via tkill with SA_SIGINFO, empty masks, ordinary return and explicit rt_sigreturn, plus blocked SIGUSR2 via tkill. No nested handlers tested.
 syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
 syscalls-mips-n64	partial	5009 5010	data protections, anonymous and file mappings, and fixed-noreplace are tested; unmapped flags and executable protections stop by name
 syscalls-mips-n64	partial	5002 5247	file access and common converted open flags are tested; unmapped flags and errno values stop by name
@@ -423,7 +423,7 @@ isa-mips32r2	partial	add addi sub	A signed overflow stops the program by name in
 isa-mips32r2	partial	beq bne bltz bltzal bgez bgezal bgtz blez j jal jr jalr	A branch, jump or system call in the delay slot stops by name.
 isa-mips32r2	partial	rdhwr	Only selector 29 reads the Linux thread pointer; all other hardware register selectors stop by name.
 syscalls-mips-o32	partial	4193	Normal-stack return, floating-point state and interior trap retry are tested. No alternate stack, DSP or delay-slot fault coverage.
-syscalls-mips-o32	partial	4236	Only sending SIGUSR1 to the calling thread is tested; other signal numbers stop by name.
+syscalls-mips-o32	partial	4236	Calling-thread SIGUSR1 and blocked SIGUSR2 only. No external thread or other signal delivery tested.
 syscalls-ppc32	n/a	17 31 32 35 44 53 56 58 98 101 110 112 113 123 127 130 134 137 149 166 168 187 188 201 225 235 363 453	the pinned 32-bit PowerPC table gives these names no kernel entry other than ENOSYS
 syscalls-ppc32	n/a	462	the kernel excludes mseal on 32-bit; the lifted 32-bit fixture checks ENOSYS
 syscalls-ppc32	partial	14 288	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host
