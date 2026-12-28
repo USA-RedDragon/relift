@@ -239,11 +239,10 @@ fn build(
     if whole
         && (lifted
             || release
-            || !program.ps5
             || encrypted != 0
             || !cfg!(all(target_os = "linux", target_arch = "x86_64")))
     {
-        return Err("native-x64-whole: requires native-only development build of decrypted PS5 modules on Linux x86-64".into());
+        return Err("native-x64-whole: requires native-only development build of decrypted PS4 or PS5 modules on Linux x86-64".into());
     }
     let mut native = requested && !data_imports && !whole;
     if requested && data_imports && !whole {
@@ -284,7 +283,7 @@ fn build(
             std::fs::create_dir_all(&cdir)?;
             shaders.whole(p)?;
             imports.extend(p.imports.iter().cloned());
-            ui.done(row, Line::new().text("using linked PS5 image"));
+            ui.done(row, Line::new().text("using linked Orbis image"));
             continue;
         }
         let unit = cdir.join(&name);

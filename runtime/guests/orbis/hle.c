@@ -123,9 +123,16 @@ int32_t rl_orbis_module_handle(uint64_t addr)
     return index < INT32_MAX ? (int32_t)(index + 1) : 0;
 }
 
+static const rl_orbis_program *whole_program(void)
+{
+    const rl_orbis_program *p = g_agc ? g_agc : g_gnm;
+    return p && p->whole_image ? p : NULL;
+}
+
 bool rl_orbis_image_entry(uint64_t addr)
 {
-    return g_agc && g_agc->whole_image && rl_orbis_find_image(g_agc, addr) && rl_orbis_guest_accessible(addr, 1, RL_VM_X);
+    const rl_orbis_program *p = whole_program();
+    return p && rl_orbis_find_image(p, addr) && rl_orbis_guest_accessible(addr, 1, RL_VM_X);
 }
 
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
@@ -1031,8 +1038,9 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
         if (c->pc == rl_orbis_thread_return_address())
             return thread_return(c, mem);
     }
-    for (size_t i = 0; i < g_agc->missing_data_count; ++i) {
-        const rl_orbis_missing_data *d = &g_agc->missing_data[i];
+    const rl_orbis_program *p = whole_program();
+    for (size_t i = 0; i < p->missing_data_count; ++i) {
+        const rl_orbis_missing_data *d = &p->missing_data[i];
         if (stop.address - d->addr < d->size)
             rl_stop("orbis-data", "%s", d->message);
     }
@@ -1058,7 +1066,7 @@ static void map_image(const rl_orbis_program *p)
     const char *mode = getenv("RELIFT_ORBIS_HOST_FP");
     bool permit = mode && !strcmp(mode, "1");
     rl_report_info("RELIFT_ORBIS_HOST_FP", permit ? "1" : "0");
-    const char *missing = rl_x64_image_profile(&different);
+    const char *missing = rl_x64_image_profile(p->gfx10, &different);
     if (missing)
         rl_stop("native-x64-feature", "missing %s", missing);
     const char *families[] = {"none", "RCP", "RSQRT", "RCP/RSQRT"};
@@ -1092,7 +1100,7 @@ rl_fn rl_orbis_miss(rl_ctx *c, uint64_t target)
     if (target == rl_orbis_thread_return_address())
         return thread_return;
 #if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
-    if (g_agc && g_agc->whole_image)
+    if (whole_program())
         return whole_step;
 #endif
     rl_fn f = rl_dispatch_find(target);
@@ -1200,6 +1208,16 @@ static void start_syscall_counts(void)
 
 static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
+    if (code == RL_X64_FAULT_BASE + 6 && g_gnm && !g_gnm->whole_image) {
+        rl_orbis_fault fault = {4, 5, 1, c->pc, 0};
+        if (rl_orbis_signal_fault(c, &fault)) {
+            if (!rl_orbis_pending(c))
+                rl_x64_ret_elsewhere(c, c->pc, fault.address);
+            return RL_PENDING;
+        }
+    }
+#endif
     if (code != RL_X64_TRAP_SYSCALL)
         return rl_guest_fatal(c, "orbis-trap", "trap %#x at guest pc %#" PRIx64, code, c->pc);
     rl_orbis_call k = { .c = c, .mem = mem, .a = {
@@ -1322,7 +1340,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
             result = rl_orbis_signal_peers((int32_t)k.a[1]);
         else if (!(uint32_t)k.a[1])
             result = rl_orbis_guest_thread_live(k.a[0]) ? 0 : -RL_ORBIS_ESRCH;
-        else if (g_agc && g_agc->whole_image)
+        else if (whole_program())
             result = rl_orbis_signal_thread(k.a[0], (int32_t)k.a[1]);
         else
             goto unsupported;

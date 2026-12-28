@@ -410,7 +410,12 @@ bool rl_orbis_signal_fault(rl_ctx *c, const rl_orbis_fault *fault)
     rl_mutex_unlock(&g_sig_lock);
     if (!caught)
         return false;
-    if (!rl_orbis_image_entry(e.handler) || (e.flags & ~(FB_SA_ONSTACK | FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO)))
+    bool valid = rl_orbis_image_entry(e.handler);
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
+    if (!valid && !rl_orbis_is_ps5() && rl_dispatch_find_ctx(c, e.handler) && rl_orbis_guest_accessible(e.handler, 1, RL_VM_X))
+        valid = true;
+#endif
+    if (!valid || (e.flags & ~(FB_SA_ONSTACK | FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO)))
         rl_orbis_stop("orbis-signal", "unsupported handler for guest signal %u", sig);
     if (t->retry_pc == c->pc && t->retry_address == address && t->retry_signal == sig)
         rl_orbis_stop("orbis-signal-unrepaired", "guest signal %u recurred after sigreturn", sig);

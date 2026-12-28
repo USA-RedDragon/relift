@@ -456,18 +456,22 @@ slot_out:
     return result;
 }
 
-const char *rl_x64_image_profile(unsigned *different)
+const char *rl_x64_image_profile(bool zen2, unsigned *different)
 {
     unsigned a, b, ec, d;
     *different = 0;
     if (state_mask() != 7 || !(getauxval(AT_HWCAP2) & HWCAP2_FSGSBASE))
         return "OSXSAVE/AVX/FSGSBASE";
-    if (!__get_cpuid(1, &a, &b, &ec, &d) || (ec & 0x30401000u) != 0x30401000u)
-        return "AVX/F16C/FMA/MOVBE";
-    if (!__get_cpuid_count(7, 0, &a, &b, &ec, &d) || (b & 0x20000128u) != 0x20000128u)
-        return "AVX2/BMI1/BMI2/SHA";
+    unsigned basic = zen2 ? 0x30401000u : 0x30400000u;
+    unsigned extended = zen2 ? 0x20000128u : 8u;
+    if (!__get_cpuid(1, &a, &b, &ec, &d) || (ec & basic) != basic)
+        return zen2 ? "AVX/F16C/FMA/MOVBE" : "AVX/F16C/MOVBE";
+    if (!__get_cpuid_count(7, 0, &a, &b, &ec, &d) || (b & extended) != extended)
+        return zen2 ? "AVX2/BMI1/BMI2/SHA" : "BMI1";
     if (!__get_cpuid(0x80000001u, &a, &b, &ec, &d) || !(ec & 64))
         return "SSE4a";
+    if (!zen2)
+        return NULL;
     if (!__get_cpuid(0x80000008u, &a, &b, &ec, &d) || !(b & 1))
         return "CLZERO";
     for (unsigned i = 0; i < 8192; i++) {

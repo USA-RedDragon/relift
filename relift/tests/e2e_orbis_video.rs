@@ -417,7 +417,7 @@ fn float_compare(stripe: u32, vertex: bool, part: u32) -> Vec<u32> {
     code
 }
 
-fn image(scene: Scene) -> Vec<u8> {
+fn image(scene: Scene, parity: bool) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
     let addresses = attributes + 64;
@@ -460,7 +460,46 @@ fn image(scene: Scene) -> Vec<u8> {
         code.extend([0xff, 0x15]);
         code.extend((slots + 8 * index - code.len() as u32 - 4).to_le_bytes());
     };
-    let mut code = vec![0x53, 0xbf, 255, 0, 0, 0, 0x31, 0xf6, 0x31, 0xd2, 0x31, 0xc9];
+    let mut code = Vec::new();
+    if parity {
+        let rip = |code: &mut Vec<u8>, op: &[u8], target: i32| {
+            code.extend(op);
+            code.extend((target - code.len() as i32 - 4).to_le_bytes());
+        };
+        data[0x3008] = 0x40;
+        rip(&mut code, &[0x48, 0x8d, 5], 160);
+        rip(&mut code, &[0x48, 0x89, 5], 0x7000);
+        code.extend([0xbf, 4, 0, 0, 0]);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x7000);
+        code.extend([0x31, 0xd2]);
+        call(&mut code, 7);
+        code.extend([0x64, 0x48, 0x8b, 0x0c, 0x25, 0, 0, 0, 0]);
+        rip(&mut code, &[0x48, 0x8d, 0x3d], 0x7020);
+        code.extend([0x31, 0xf6, 0x45, 0x31, 0xc0]);
+        rip(&mut code, &[0x48, 0x8d, 0x15], 128);
+        call(&mut code, 8);
+        rip(&mut code, &[0x48, 0x8b, 0x3d], 0x7020);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x7028);
+        call(&mut code, 9);
+        rip(&mut code, &[0x8b, 0x3d], 0x7028);
+        code.extend([0x83, 0xff, 37]);
+        rip(&mut code, &[0x0f, 0x84], 224);
+        code.extend([0xbf, 91, 0, 0, 0]);
+        call(&mut code, 5);
+        code.resize(128, 0xcc);
+        code.extend([0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0x48, 0x39, 0xf8]);
+        code.extend([0x74, 2, 15, 11, 0x31, 0xc0, 0xc3]);
+        code.resize(160, 0xcc);
+        code.extend([
+            0x83, 0xff, 4, 0x74, 2, 15, 11, 0x83, 0x3e, 4, 0x74, 2, 15, 11,
+        ]);
+        rip(&mut code, &[0x48, 0x8d, 5], 208);
+        code.extend([0x48, 0x89, 0x82, 176, 0, 0, 0, 0xc3]);
+        code.resize(208, 0xcc);
+        code.extend([0xb8, 37, 0, 0, 0, 0xc3]);
+        code.resize(224, 0xcc);
+    }
+    code.extend([0x53, 0xbf, 255, 0, 0, 0, 0x31, 0xf6, 0x31, 0xd2, 0x31, 0xc9]);
     call(&mut code, 0);
     code.extend([0x89, 0xc3, 0x89, 0xdf, 0x31, 0xf6, 0xba]);
     code.extend(addresses.to_le_bytes());
@@ -791,7 +830,7 @@ fn image(scene: Scene) -> Vec<u8> {
         code.push(0xba);
         code.extend((attributes + 0xe8).to_le_bytes());
         code.extend([0x31, 0xc9, 0x45, 0x31, 0xc0]);
-        call(&mut code, 7);
+        call(&mut code, if parity { 10 } else { 7 });
     }
     code.extend([0x89, 0xdf, 0x31, 0xf6, 0xba, 1, 0, 0, 0, 0xb9, 42, 0, 0, 0]);
     call(&mut code, 2);
@@ -842,6 +881,11 @@ fn image(scene: Scene) -> Vec<u8> {
                         3,
                         &["sceGnmSubmitCommandBuffers"],
                     ));
+                }
+                if parity {
+                    for name in ["sigaction", "scePthreadCreate", "scePthreadJoin"] {
+                        libs[1].funcs.push(name.into());
+                    }
                 }
                 libs
             },
@@ -1605,10 +1649,26 @@ fn ps4_gnm_depth() {
     show(Scene::Depth);
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ps4_whole_thread_fault_triangle() {
+    let native = render(Scene::Triangle, Some(true));
+    if native.is_empty() {
+        return;
+    }
+    let lifted = render(Scene::Triangle, Some(false));
+    assert!(native == lifted, "native and lifted frames differ");
+}
+
 fn show(scene: Scene) {
+    render(scene, None);
+}
+
+fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let root = tiny::scratch(match scene {
         Scene::Clear => "ps4-clear",
+        Scene::Triangle if parity.is_some() => "ps4-whole-triangle",
         Scene::Triangle => "ps4-triangle",
         Scene::Integer(..) => "ps4-scalar-integer",
         Scene::Scalar(_) => "ps4-scalar",
@@ -1642,28 +1702,59 @@ fn show(scene: Scene) {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&capture).unwrap();
     let input = root.join("eboot.bin");
-    relift_cache::write_if_changed(&input, &image(scene)).unwrap();
+    relift_cache::write_if_changed(&input, &image(scene, parity.is_some())).unwrap();
     let cache = root.join("cache");
     for args in [
         vec!["import", input.to_str().unwrap()],
-        vec!["build"],
+        match parity {
+            Some(true) => vec!["build", "--dev", "--emit.exec", "native"],
+            Some(false) => vec!["build", "--dev", "--emit.exec", "lifted"],
+            None => vec!["build"],
+        },
         vec!["run", "--", "--relift-set", "picture.aa=off"],
     ] {
         let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
         cmd.extend(args);
-        let out = tiny::relift_env(
-            &project,
-            &cmd,
-            &[
-                ("XDG_DATA_HOME", root.to_str().unwrap()),
-                ("RELIFT_SHARPENING", "off"),
-                ("RELIFT_VIDEO", "offscreen"),
-                ("RELIFT_PICTURE_FILTER", "integer"),
-                ("RELIFT_UPSCALER", "off"),
-                ("RELIFT_PRESENT_CAPTURE", capture.to_str().unwrap()),
-            ],
-        );
+        let env = [
+            ("XDG_DATA_HOME", root.to_str().unwrap()),
+            (
+                "RELIFT_ORBIS_WHOLE",
+                if parity == Some(true) { "1" } else { "0" },
+            ),
+            ("RELIFT_SHARPENING", "off"),
+            ("RELIFT_VIDEO", "offscreen"),
+            ("RELIFT_PICTURE_FILTER", "integer"),
+            ("RELIFT_UPSCALER", "off"),
+            ("RELIFT_PRESENT_CAPTURE", capture.to_str().unwrap()),
+        ];
+        let out = if parity.is_some() && cmd.contains(&"run") {
+            let mut game = relift_proc::command(cache.join("projects/game/build/host/game"));
+            if let Some(icd) = [
+                "/usr/share/vulkan/icd.d/lvp_icd.json",
+                "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json",
+            ]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).is_file())
+            {
+                game.env("VK_DRIVER_FILES", icd)
+                    .env("VK_ICD_FILENAMES", icd)
+                    .env("VK_LOADER_LAYERS_DISABLE", "~implicit~");
+            }
+            game.current_dir(&project)
+                .envs(env)
+                .args(["--relift-set", "picture.aa=off"])
+                .output()
+                .unwrap()
+        } else {
+            tiny::relift_env(&project, &cmd, &env)
+        };
         let log = String::from_utf8_lossy(&out.stderr);
+        if parity == Some(true) && cmd.contains(&"run") && log.contains("native-x64-feature") {
+            assert_eq!(out.status.code(), Some(70), "{out:?}");
+            std::fs::remove_dir_all(root).unwrap();
+            relift_build::skip_test(&format!("native PS4 host requirements: {log}"));
+            return Vec::new();
+        }
         assert!(
             out.status.success(),
             "{cmd:?}: {log}{}",
@@ -1671,6 +1762,9 @@ fn show(scene: Scene) {
         );
         if cmd.contains(&"run") {
             eprintln!("{log}");
+            if let Some(native) = parity {
+                assert_eq!(log.contains("native-x64-crossings:"), native);
+            }
         }
     }
     let file = std::fs::File::open(capture.join("present-000001-d000001.png")).unwrap();
@@ -1737,4 +1831,5 @@ fn show(scene: Scene) {
     eprintln!("PS4 VideoOut capture: {WIDTH}x{HEIGHT}, {bad} RGB pixel mismatches");
     assert_eq!(bad, 0, "unexpected pixels {first:?}");
     std::fs::remove_dir_all(root).unwrap();
+    bytes
 }

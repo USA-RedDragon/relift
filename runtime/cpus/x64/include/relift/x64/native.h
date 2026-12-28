@@ -29,7 +29,7 @@ typedef struct {
 } rl_x64_image_stop;
 
 /** @brief Check required host features and compare reciprocal curves with Zen 2. */
-RL_RUNTIME_API const char *rl_x64_image_profile(unsigned *different);
+RL_RUNTIME_API const char *rl_x64_image_profile(bool zen2, unsigned *different);
 
 /** @brief Run a trusted linked image to one synchronous boundary. Requires SUD and kernel FSGSBASE.
  * Return zero on a boundary, -2 on alternate stack exhaustion and -1 on other bridge failures.

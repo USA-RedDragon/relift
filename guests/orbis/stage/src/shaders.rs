@@ -70,6 +70,9 @@ impl Shaders {
     }
 
     pub(super) fn whole(&mut self, p: &Program) -> Result<(), BoxError> {
+        if !p.ps5 {
+            return self.ci.discover(p);
+        }
         discover(
             p,
             &mut self.compute,
