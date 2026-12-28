@@ -92,7 +92,12 @@ fn fetch(m: &mut Module, entry: &mut Vec<u32>, v: &mut [u32; 256], dst: usize) {
     }
 }
 
-fn sample(m: &mut Module, entry: &mut Vec<u32>, v: &mut [u32; 256], args: u32) -> Result<(), String> {
+fn sample(
+    m: &mut Module,
+    entry: &mut Vec<u32>,
+    v: &mut [u32; 256],
+    args: u32,
+) -> Result<(), String> {
     let src = args as u8;
     let dst = (args >> 8) as u8;
     if args >> 16 != 0x40 || src == 255 || dst > 252 {
@@ -114,7 +119,11 @@ fn sample(m: &mut Module, entry: &mut Vec<u32>, v: &mut [u32; 256], args: u32) -
     let uv = m.emit(op::COMPOSITE_CONSTRUCT, xy, &[x, y]);
     let zero = m.c_f32(0);
     let rgba = m.t_vec(float, 4);
-    let texel = m.emit(op::IMAGE_SAMPLE_EXPLICIT_LOD, rgba, &[resource, uv, 2, zero]);
+    let texel = m.emit(
+        op::IMAGE_SAMPLE_EXPLICIT_LOD,
+        rgba,
+        &[resource, uv, 2, zero],
+    );
     for i in 0..4 {
         let channel = m.emit(op::COMPOSITE_EXTRACT, float, &[texel, i]);
         v[usize::from(dst) + i as usize] = m.bitcast(uint, channel);

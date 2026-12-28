@@ -344,9 +344,13 @@ fn show(scene: Scene) {
         .filter(|(i, p)| {
             let x = *i as u32 % WIDTH;
             let y = *i as u32 / WIDTH;
-            let sample_x = if scene == Scene::Fetch { WIDTH - 1 - x } else { x };
-            let red = !triangle
-                || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
+            let sample_x = if scene == Scene::Fetch {
+                WIDTH - 1 - x
+            } else {
+                x
+            };
+            let red =
+                !triangle || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
             let expected = match (red, scene) {
                 (false, _) => [0, 0, 0],
                 (true, Scene::Texture) => [0, 255, 0],
