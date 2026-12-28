@@ -11,7 +11,7 @@ fn detects_raw_dsiware_but_not_unrelated_app_or_truncated_srl() {
     fs::create_dir_all(&dir).unwrap();
     let detect = |name, bytes| {
         let path = dir.join(name);
-        fs::write(&path, bytes).unwrap();
+        relift_cache::write_if_changed(&path, bytes).unwrap();
         let recognized = is_rom(&path);
         fs::remove_file(path).unwrap();
         recognized
@@ -62,7 +62,7 @@ fn tmd_selects_the_matching_cleartext_boot_content_by_index() {
     });
     let app = content.join("00000042.app");
     let path = content.join("title.tmd");
-    fs::write(&app, &srl).unwrap();
+    relift_cache::write_if_changed(&app, &srl).unwrap();
     let mut tmd = vec![0; 0x1E4 + 2 * 0x24];
     tmd[..4].copy_from_slice(&0x0001_0001u32.to_be_bytes());
     tmd[0x18C..0x194].copy_from_slice(&0x0003_0004_4153_594Eu64.to_be_bytes());
@@ -75,18 +75,18 @@ fn tmd_selects_the_matching_cleartext_boot_content_by_index() {
         tmd[record + 8..record + 16].copy_from_slice(&(srl.len() as u64).to_be_bytes());
     }
     let mut found = Vec::new();
-    fs::write(&path, &tmd).unwrap();
+    relift_cache::write_if_changed(&path, &tmd).unwrap();
     found.push(is_rom(&path));
     for (offset, value) in [(0x1E1, 1), (0x193, 0), (0x20D, 1), (0x217, 1)] {
         let mut bad = tmd.clone();
         bad[offset] = value;
-        fs::write(&path, &bad).unwrap();
+        relift_cache::write_if_changed(&path, &bad).unwrap();
         found.push(is_rom(&path));
     }
-    fs::write(&path, &tmd[..tmd.len() - 1]).unwrap();
+    relift_cache::write_if_changed(&path, &tmd[..tmd.len() - 1]).unwrap();
     found.push(is_rom(&path));
     fs::remove_file(app).unwrap();
-    fs::write(&path, &tmd).unwrap();
+    relift_cache::write_if_changed(&path, &tmd).unwrap();
     found.push(is_rom(&path));
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(found, [true, false, false, false, false, false, false]);
