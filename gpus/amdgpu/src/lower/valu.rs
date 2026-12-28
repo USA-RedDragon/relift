@@ -1088,6 +1088,7 @@ impl Tx {
         if name == "V_PERMLANEX16_B32" {
             return self.permlanex16(i);
         }
+        let wide_shift = matches!(name, "V_LSHLREV_B64" | "V_LSHRREV_B64" | "V_ASHRREV_I64");
         let half_add = name == "V_ADD_NC_U16"
             && i.isa == crate::Isa::Ps5
             && (self.kat || self.waves.is_some());
@@ -1181,7 +1182,7 @@ impl Tx {
                 6
             };
             let wide = o.bits == 64
-                && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64") || name == "V_LSHRREV_B64");
+                && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64") || wide_shift);
             let src = match f {
                 _ if wide && sdwa => return unsupported(i, "wide SDWA"),
                 _ if wide && (f == "VSRC1" || code >= 256) => {
@@ -1327,13 +1328,18 @@ impl Tx {
                     Subword::new(i, 4 + (get("OP_SEL") >> 3))?.store(t, vdst, lane, sum, 2);
                     None
                 }
-                Out::Value if name == "V_LSHRREV_B64" => {
+                Out::Value if wide_shift => {
                     if vdst == 255 {
                         return unsupported(i, "VGPR pair crosses register file");
                     }
                     let sh = t.opk(op::BITWISE_AND, x[0], 63);
                     let sh = t.zext(sh);
-                    let r = t.op64(op::SHIFT_RIGHT_LOGICAL, x[1], sh);
+                    let opcode = match name {
+                        "V_LSHLREV_B64" => op::SHIFT_LEFT_LOGICAL,
+                        "V_LSHRREV_B64" => op::SHIFT_RIGHT_LOGICAL,
+                        _ => op::SHIFT_RIGHT_ARITHMETIC,
+                    };
+                    let r = t.op64(opcode, x[1], sh);
                     let lo = t.lo(r);
                     let hi = t.hi(r);
                     t.set_vreg(vdst, lane, lo);

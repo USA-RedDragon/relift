@@ -674,11 +674,19 @@ fn wide_reverse_shift() {
     for l in 0..32 {
         w.v[4][l] = [0, 1, 31, 32, 33, 63, 64, 127][l % 8];
     }
-    let out = run(&prog(&[vop3(768, 2, [v(4), v(2), 0])]), &w);
-    for l in 0..32 {
-        let want = 0xabcdef0012345678u64 >> (w.v[4][l] & 63);
-        assert_eq!(out.v[2][l], want as u32);
-        assert_eq!(out.v[3][l], (want >> 32) as u32);
+    for op in [767, 768, 769] {
+        let out = run(&prog(&[vop3(op, 2, [v(4), v(2), 0])]), &w);
+        for l in 0..32 {
+            let x = 0xabcdef0012345678u64;
+            let n = w.v[4][l] & 63;
+            let want = match op {
+                767 => x << n,
+                768 => x >> n,
+                _ => ((x as i64) >> n) as u64,
+            };
+            assert_eq!(out.v[2][l], want as u32);
+            assert_eq!(out.v[3][l], (want >> 32) as u32);
+        }
     }
 }
 
