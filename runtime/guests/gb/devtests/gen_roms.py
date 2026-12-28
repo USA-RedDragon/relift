@@ -995,13 +995,75 @@ ROMS = {
 }
 
 
+def stat_usage_tiles(x, y):
+    return 1 if (x + 2 * y) % 4 < 2 else 0
+
+
+def stat_interrupt_usage(cgb=False, timing=False):
+    """Pan Docs STAT uses: scroll split, window sprite suppression, LYC=0 in VBlank."""
+    def jump(address):
+        return bytes([0xC3, address & 255, address >> 8])
+
+    def branch(value, address):
+        return bytes([0xFE, value, 0xCA, address & 255, address >> 8])
+
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += copy(0x1000, 0x8000, 48) + copy(0x1100, 0x9800, 1024)
+    main += fill_pairs(0x9C00, 0x80, 1, 1) + fill_pairs(0x9D00, 0x80, 1, 1)
+    main += fill_pairs(0x9E00, 0x80, 1, 1) + fill_pairs(0x9F00, 0x80, 1, 1)
+    main += fill_pairs(0xFE00, 80, 0, 0) + copy(0x1500, 0xFE00, 8)
+    main += write(0xFF47, 0xE4) + write(0xFF48, 0xE0)
+    if cgb:
+        for index, data in ((0xFF68, (255, 127, 0, 0, 0, 0, 0, 0)), (0xFF6A, (0, 0, 255, 127))):
+            main += write(index, 0x80) + b"".join(write(index + 1, value) for value in data)
+    main += write(0xFF4A, 96) + write(0xFF4B, 7) + write(0xFF45, 47)
+    main += write(0xFF41, 0x40) + write(0xFF0F, 0) + write(0xFFFF, 3) + write(0xFF40, 0xF3)
+    main += bytes([0xFB, 0, 0x76, 0x18, 0xFD])
+    vblank = bytes([0xF5]) + write(0xFF43, 0) + write(0xFF42, 0)
+    vblank += write(0xFF40, 0xF3) + write(0xFF45, 0) + bytes([0xF1, 0xD9])
+    stat = bytes([0xF5]) + load(0xFF45) + branch(47, 0x400) + branch(96, 0x480)
+    if timing:
+        stat += load(0xFF41) + bytes([0xE6, 3, 0x47]) + load(0xFF44) + bytes([0x4F])
+        stat += bytes([0x78, 0xFE, 1, 0xC2, 0x20, 0x3F, 0x79, 0xB7, 0xC2, 0x20, 0x3F]) + PASS
+    else:
+        stat += write(0xFF45, 47) + bytes([0xF1, 0xD9])
+    scroll = wait_stat(0) + write(0xFF43, 8) + write(0xFF42, 8)
+    scroll += write(0xFF45, 96) + bytes([0xF1, 0xD9])
+    window = write(0xFF40, 0xF1) + bytes([0xF1, 0xD9])
+    tiles = bytes(16) + bytes([255] * 16) + bytes([255, 0] * 8)
+    background = bytes(stat_usage_tiles(x, y) for y in range(32) for x in range(32))
+    objects = bytes([40, 24, 2, 0, 120, 24, 2, 0])
+    return cartridge([(0x40, jump(0x300)), (0x48, jump(0x380)), (0x150, main),
+                      (0x300, vblank), (0x380, stat), (0x400, scroll), (0x480, window),
+                      (0x1000, tiles), (0x1100, background), (0x1500, objects),
+                      (FAIL_AT, FAIL), (0x3F20, bytes([0x16, 0x53, 0x40, 0x18, 0xFE]))], cgb=cgb)
+
+
+def stat_usage_png():
+    """Derive the raster from the authored tiles, OAM and programmed line thresholds."""
+    def pixel(x, y):
+        if y >= 96:
+            return 0
+        if 16 <= x < 24 and 24 <= y < 32:
+            return 255
+        offset = 8 if y >= 48 else 0
+        return 0 if stat_usage_tiles((x + offset) // 8, (y + offset) // 8) else 255
+
+    return grayscale_png(bytes(pixel(x, y) for y in range(144) for x in range(160)))
+
+
 def solid_png(level):
     """A 160x144 grayscale oracle for the authored WY boundary case."""
+    return grayscale_png(bytes([level]) * (160 * 144))
+
+
+def grayscale_png(pixels):
     def chunk(kind, contents):
         return struct.pack(">I", len(contents)) + kind + contents + struct.pack(">I", zlib.crc32(kind + contents))
 
     header = struct.pack(">IIBBBBB", 160, 144, 8, 0, 0, 0, 0)
-    rows = (bytes([0]) + bytes([level]) * 160) * 144
+    assert len(pixels) == 160 * 144
+    rows = b"".join(b"\0" + pixels[i : i + 160] for i in range(0, len(pixels), 160))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
@@ -1016,6 +1078,13 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    for name, make in (("stat-usage.gb", stat_interrupt_usage),
+                       ("stat-usage.gbc", lambda: stat_interrupt_usage(cgb=True)),
+                       ("stat-usage-timing.gb", lambda: stat_interrupt_usage(timing=True)),
+                       ("stat-usage-timing.gbc", lambda: stat_interrupt_usage(cgb=True, timing=True)),
+                       ("stat-usage.png", stat_usage_png)):
+        with open(os.path.join(out, name), "wb") as f:
+            f.write(make())
     for name, level in (("ppu-bg-white.png", 255), ("ppu-window-black.png", 0)):
         with open(os.path.join(out, name), "wb") as f:
             f.write(solid_png(level))

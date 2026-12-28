@@ -2641,3 +2641,223 @@ region = "oam"
 refs = ["joypad-usage.oam"]
 input = "2:A,4:A+Right,6:Right,8:-,12:Up"
 timeout_frames = 64
+
+[[case]]
+id = "hw-stat-usage-raster-dmg"
+rom = "stat-usage.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-cgb"
+rom = "stat-usage.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-cgb"
+rom = "stat-usage-timing.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-dmg0-dmg"
+rom = "stat-usage.gb"
+local = true
+mode = "dmg"
+hardware = "dmg0"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-dmg0-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "dmg0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-mgb-dmg"
+rom = "stat-usage.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-mgb-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-sgb-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-sgb2-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-cgb0-cgb"
+rom = "stat-usage.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-cgb0-cgb"
+rom = "stat-usage-timing.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-cgbb-cgb"
+rom = "stat-usage.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-cgbb-cgb"
+rom = "stat-usage-timing.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-cgbe-cgb"
+rom = "stat-usage.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-cgbe-cgb"
+rom = "stat-usage-timing.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-raster-agb-cgb"
+rom = "stat-usage.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png_fixed"
+refs = ["stat-usage.png"]
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-agb-cgb"
+rom = "stat-usage-timing.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-cgb-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
+
+[[case]]
+id = "hw-stat-usage-timing-agb-dmg"
+rom = "stat-usage-timing.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 10
+timeout_cycles = 702240
