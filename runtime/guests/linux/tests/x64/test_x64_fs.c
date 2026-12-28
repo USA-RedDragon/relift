@@ -665,6 +665,20 @@ static bool make_handle_file(const char *path, char value)
     return close(fd) == 0 && ok;
 }
 
+TEST(x64_file_handle_read_only_truncation_preserves_access_mode)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK(make_handle_file("named", 'a'));
+    CHECK_EQ(reopen_fixture(c, "named"), 0);
+    int64_t fd = S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY | L_O_TRUNC);
+    CHECK(fd >= 0);
+    CHECK_EQ(S3(c, X64_read, fd, M + 0x300, 1), 0);
+    CHECK_EQ(S3(c, X64_write, fd, M + 0x300, 1), -L_EBADF);
+    CHECK_EQ(S1(c, X64_close, fd), 0);
+}
+
 TEST(x64_file_handle_reopen_rejects_replacement_and_rename)
 {
     T_SCOPED_DIR(d);
@@ -679,6 +693,7 @@ TEST(x64_file_handle_reopen_rejects_replacement_and_rename)
     CHECK_EQ(S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY), -116);
     CHECK(make_handle_file("named", 'b'));
     CHECK_EQ(S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_WRONLY | L_O_TRUNC), -116);
+    CHECK_EQ(S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY | L_O_TRUNC), -116);
     fd = S4(c, X64_openat, CWD, str(M, "named"), L_O_RDONLY, 0);
     CHECK(fd >= 0);
     CHECK_EQ(S3(c, X64_read, fd, M + 0x300, 1), 1);
