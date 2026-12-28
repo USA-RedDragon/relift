@@ -1,5 +1,6 @@
 """The deployable site must include the registered offline worker, not just the page."""
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -101,6 +102,68 @@ class StageShell(unittest.TestCase):
                 stage.stage(args)
             for guest in ('gba', 'n64'):
                 packs.assert_any_call(f'{guest}-src', site / f'packs/runtime-{guest}', guest)
+
+    def test_transfer_pak_stage_preserves_stock_and_advertises_only_the_optional_slot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            wasm, _ = launcher(pkg)
+
+            def fixture(name, version, cart):
+                root = pkg / name
+                files = {}
+                for path in ('include/guests/n64/header.h', 'lib/librelift_runtime.a', 'licenses/runtime-NOTICES'):
+                    files[path] = path.encode()
+                devices = 'lib/librelift_gb_devices.a'
+                if cart:
+                    files[devices] = b'devices fixture'
+                manifest = {'guest': 'n64', 'target': 'wasm32-wasip1', 'version': version,
+                            'include': 'include', 'include_dirs': ['guests/n64'], 'runtime': 'lib/librelift_runtime.a',
+                            'defines': ['-DRL_N64_GB_CART'] if cart else [], 'files': []}
+                if cart:
+                    manifest['devices'] = devices
+                for path, data in files.items():
+                    file = root / path
+                    file.parent.mkdir(exist_ok=True, parents=True)
+                    file.write_bytes(data)
+                    manifest['files'].append({'path': path, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
+                (root / 'manifest.json').write_text(json.dumps(manifest))
+                return root
+
+            stock = fixture('stock', '1.0.0', False)
+            variant = fixture('variant', '1.0.1', True)
+            actual_stage_pack = stage.stage_pack
+
+            def stage_n64(root, dest, guest=None, **options):
+                if guest == 'n64':
+                    return actual_stage_pack(root, dest, guest, **options)
+
+            def publish(name, **options):
+                args = SimpleNamespace(site=pkg / name, pkg=pkg, cli=wasm, toolchain=None, runtime_n64=stock,
+                                       runtime_gb=None, runtime_nds=None, **options)
+                with patch.object(stage, 'stage_pack', side_effect=stage_n64), patch('subprocess.run'):
+                    stage.stage(args)
+                return args.site
+
+            default = publish('default')
+            self.assertFalse((default / 'packs/runtime-n64-transfer-pak').exists())
+            baseline = (stage.WEB / 'index.html').read_bytes().replace(
+                b'__COMPILER_SHA256__', hashlib.sha256(wasm.read_bytes()).hexdigest().encode())
+            self.assertEqual((default / 'index.html').read_bytes(), baseline)
+            chosen = publish('chosen', runtime_n64_transfer_pak=variant)
+            page = (chosen / 'index.html').read_text()
+            self.assertIn('n64TransferPak: "./packs/runtime-n64-transfer-pak"', page)
+            self.assertIn('n64: "./packs/runtime-n64"', page)
+            self.assertNotEqual((chosen / 'sw.js').read_bytes(), (default / 'sw.js').read_bytes())
+            for slot, source in (('runtime-n64', stock), ('runtime-n64-transfer-pak', variant)):
+                self.assertEqual((chosen / 'packs' / slot / 'manifest.json').read_bytes(),
+                                 (source / 'manifest.json').read_bytes())
+            self.assertEqual((chosen / 'packs/runtime-n64-transfer-pak/lib/librelift_gb_devices.a').read_bytes(),
+                             b'devices fixture')
+            with self.assertRaisesRegex(ValueError, 'expected.*Transfer Pak'):
+                publish('not-transfer-pak', runtime_n64_transfer_pak=stock)
+            same = fixture('same-version', '1.0.0', True)
+            with self.assertRaisesRegex(ValueError, 'distinct.*version'):
+                publish('same-version-site', runtime_n64_transfer_pak=same)
 
     def test_offline_worker_ships_beside_index(self):
         with tempfile.TemporaryDirectory() as root:

@@ -105,6 +105,44 @@ class BrowserRelease(unittest.TestCase):
         for selection in expected.values():
             self.assertIn((selection.tag, selection.asset), self.requests)
 
+    def test_optional_transfer_pak_uses_separate_signed_n64_pin(self):
+        import release
+
+        tag = 'runtime-n64-v3.1.1'
+        tags = dict(TAGS, **{'n64-transfer-pak': tag})
+        for bad in (TAGS['n64'], 'main', 'runtime-gb-v3.1.1'):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'release tag|distinct'):
+                release.fetch_inputs(self.fetch_dir, dict(TAGS, **{'n64-transfer-pak': bad}), self.pin, self.fetch)
+        self.assertEqual(self.requests, [])
+        expected = release.selections(tags)
+        optional = expected['n64-transfer-pak']
+        self.assertEqual((optional.tag, optional.version, optional.asset, optional.release_guest, optional.guest),
+                         (tag, '3.1.1', 'runtime-n64-wasm32.tar.zst', 'n64', 'n64'))
+        for selection in expected.values():
+            self.source_release(selection)
+        inputs = release.fetch_inputs(self.fetch_dir, tags, self.pin, self.fetch)
+        self.assertEqual(inputs['n64-transfer-pak'].parent.name, tag)
+        self.assertEqual(inputs['n64'].parent.name, TAGS['n64'])
+        self.assertIn((tag, 'manifest.json.sig'), self.requests)
+        self.assertIn((tag, optional.asset), self.requests)
+
+    def test_transfer_pak_slot_is_bound_to_the_site_component_list(self):
+        import release
+
+        site = self.fixture_site()
+        tags = dict(TAGS, **{'n64-transfer-pak': 'runtime-n64-v3.1.1'})
+        optional = site / 'packs/runtime-n64-transfer-pak/manifest.json'
+        with self.assertRaisesRegex(ValueError, 'staged site is missing.*runtime-n64-transfer-pak'):
+            release.seal(site, TAG, tags)
+        optional.parent.mkdir()
+        optional.write_text('variant manifest')
+        with self.assertRaisesRegex(ValueError, 'unexpected.*runtime-n64-transfer-pak'):
+            release.seal(site, TAG, TAGS)
+        release.seal(site, TAG, tags)
+        self.sign(site)
+        release.verify(site, TAG, self.pin)
+        self.assertEqual(json.loads((site / 'manifest.json').read_text())['components'], tags)
+
     def test_wrong_tag_fails_before_network(self):
         import release
 

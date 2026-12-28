@@ -9,7 +9,7 @@
 # Both write DIR/manifest.json (every asset's size and sha256, the ABI) and
 # DIR/SHA256SUMS, then check them against the files.
 set -euo pipefail
-usage='usage: release-components.sh cli-version TAG | cli|runtime|runtime-wasm TAG OUTPUT-DIRECTORY'
+usage='usage: release-components.sh cli-version TAG | cli|runtime TAG OUTPUT-DIRECTORY | runtime-wasm TAG OUTPUT-DIRECTORY [--n64-transfer-pak]'
 mode=${1:?"$usage"}
 tag=${2:?"$usage"}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -29,6 +29,17 @@ PY
   fi
 fi
 out=${3:?"$usage"}
+n64_transfer_pak=0
+if [[ ${4:-} == --n64-transfer-pak ]]; then
+  [[ $# == 4 && $mode == runtime-wasm && $tag == runtime-n64-v* ]] || {
+    echo '--n64-transfer-pak requires an N64 runtime-wasm release' >&2
+    exit 2
+  }
+  n64_transfer_pak=1
+elif [[ $mode == runtime-wasm ]] && (( $# > 3 )); then
+  echo "$usage" >&2
+  exit 2
+fi
 abi_header=$root/runtime/core/include/relift/abi_core.h
 # Every asset lists GitHub's address first; MIRROR_BASE (an https address, set once a mirror
 # exists) adds the mirror's address second.
@@ -148,9 +159,10 @@ case $mode in
     guest=${BASH_REMATCH[1]}
     pack_guest=$guest
     test -s "$out/manifest.json" || { echo "run the runtime mode first" >&2; exit 1; }
-    case $guest in
-      gb)
+    case $guest:$n64_transfer_pak in
+      gb:0|n64:1)
         target=$(mktemp -d -p "${RUNNER_TEMP:-$out}")
+        trap 'rm -rf -- "$target"' EXIT
         # Panic locations survive stripping. Remap dependencies too, not just the final crate.
         # Cargo's encoded form keeps each prefix intact even when it contains spaces.
         if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
@@ -183,13 +195,13 @@ case $mode in
         "$strip" --strip-debug --remove-section=.llvmbc --remove-section=.llvmcmd "$devices"
         python3 -I "$root/scripts/ci/check_wasm_archive.py" "$devices"
         ;;
-      gba|n64|nds|sms) devices=- ;;
-      linux) pack_guest=library; devices=- ;;
+      gba:0|n64:0|nds:0|sms:0) devices=- ;;
+      linux:0) pack_guest=library; devices=- ;;
       *) echo "no wasm32 runtime pack for $guest yet" >&2; exit 1 ;;
     esac
     python3 -I "$root/scripts/ci/wasm-runtime-pack.py" "$pack_guest" "$root/runtime" \
       "$devices" "$out" "${tag#*-v}"
-    if [[ $guest == gb ]]; then rm -rf "$target"; fi
+    if [[ $devices != - ]]; then rm -rf -- "$target"; trap - EXIT; fi
     rm -rf "$out/relift-runtime-$pack_guest-wasm32"
     mv "$out/relift-runtime-$pack_guest-wasm32.tar.zst" "$out/runtime-$guest-wasm32.tar.zst"
     # Run after `runtime`: the manifest is written again with the same targets plus this asset.

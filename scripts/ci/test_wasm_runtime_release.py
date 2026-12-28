@@ -60,7 +60,7 @@ esac
         path.write_text('#!/bin/sh\nset -eu\n' + script)
         path.chmod(0o755)
 
-    def release(self, guest, pack_guest=None, *, configured_strip=True):
+    def release(self, guest, pack_guest=None, *, configured_strip=True, options=()):
         pack_guest = pack_guest or guest
         out = self.root / 'out'
         out.mkdir()
@@ -71,7 +71,7 @@ esac
         if not configured_strip:
             env.pop('LLVM_STRIP')
         subprocess.run(['bash', self.ci / 'release-components.sh', 'runtime-wasm',
-                        f'runtime-{guest}-v1.2.3-vendor.1', out], cwd=self.root, env=env, check=True)
+                        f'runtime-{guest}-v1.2.3-vendor.1', out, *options], cwd=self.root, env=env, check=True)
         release = json.loads((out / 'manifest.json').read_text())
         self.assertEqual(release['targets'], ['linux-x64'])
         archive = f'runtime-{guest}-wasm32.tar.zst'
@@ -261,6 +261,29 @@ echo devices > "$lib/librelift_gb_devices.a"
 
     def test_n64_matches_cli_without_cargo(self):
         self.check_console('n64')
+
+    def test_n64_release_builds_transfer_pak_devices_only_when_requested(self):
+        self.tool('cargo', '''
+[ "$*" = "build --release --locked --quiet --no-default-features --target wasm32-wasip1 --manifest-path $PWD/guests/gb/devices/Cargo.toml" ]
+lib=$CARGO_TARGET_DIR/wasm32-wasip1/release
+mkdir -p "$lib"
+echo devices > "$lib/librelift_gb_devices.a"
+''')
+        pack = self.release('n64', options=('--n64-transfer-pak',))
+        self.assertIn('-DRL_N64_GB_CART', pack['defines'])
+        self.assertEqual(pack['devices'], 'lib/librelift_gb_devices.a')
+        archive = self.root / 'out/runtime-n64-wasm32.tar.zst'
+        for path, data in ((pack['devices'], b'devices\n'),
+                           ('licenses/runtime-NOTICES', b'notice\ndevices wasm32-wasip1\n')):
+            member = 'relift-runtime-n64-wasm32/' + path
+            self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive, member]), data)
+
+    def test_n64_release_flag_rejects_other_guests(self):
+        result = subprocess.run(['bash', self.ci / 'release-components.sh', 'runtime-wasm',
+                                 'runtime-gba-v1.2.3', self.root / 'out', '--n64-transfer-pak'],
+                                cwd=self.root, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('--n64-transfer-pak requires an N64 runtime-wasm release', result.stderr)
 
     def test_n64_explicit_devices_archive_selects_cartridge_runtime(self):
         devices = self.root / 'librelift_gb_devices.a'

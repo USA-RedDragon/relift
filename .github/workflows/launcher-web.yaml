@@ -19,6 +19,10 @@ on:
         description: Published runtime-n64-v tag
         required: true
         type: string
+      n64_transfer_pak_tag:
+        description: Optional separate published runtime-n64-v tag with Transfer Pak support
+        required: false
+        type: string
       nds_tag:
         description: Published runtime-nds-v tag
         required: true
@@ -107,16 +111,19 @@ jobs:
           GB_TAG: ${{ inputs.gb_tag }}
           GBA_TAG: ${{ inputs.gba_tag }}
           N64_TAG: ${{ inputs.n64_tag }}
+          N64_TRANSFER_PAK_TAG: ${{ inputs.n64_transfer_pak_tag }}
           NDS_TAG: ${{ inputs.nds_tag }}
           SMS_TAG: ${{ inputs.sms_tag }}
           LINUX_TAG: ${{ inputs.linux_tag }}
           TOOLCHAIN_TAG: ${{ inputs.toolchain_tag }}
           TMPDIR: ${{ runner.temp }}
         run: |
+          variant=()
+          if [[ -n $N64_TRANSFER_PAK_TAG ]]; then variant+=(--n64-transfer-pak-tag "$N64_TRANSFER_PAK_TAG"); fi
           python3 -B launcher/web/release.py stage "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site" \
             --pkg "$RUNNER_TEMP/browser-pkg" --cli-tag "$CLI_TAG" --gb-tag "$GB_TAG" \
             --gba-tag "$GBA_TAG" --n64-tag "$N64_TAG" \
-            --nds-tag "$NDS_TAG" --sms-tag "$SMS_TAG" --linux-tag "$LINUX_TAG" --toolchain-tag "$TOOLCHAIN_TAG"
+            --nds-tag "$NDS_TAG" --sms-tag "$SMS_TAG" --linux-tag "$LINUX_TAG" --toolchain-tag "$TOOLCHAIN_TAG" "${variant[@]}"
       - name: Scan both the staged payloads and their metadata before upload
         run: |
           python3 -B launcher/web/check_paths.py "$RUNNER_TEMP/browser-site"

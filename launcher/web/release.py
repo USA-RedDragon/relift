@@ -29,6 +29,7 @@ TARGET = 'wasm32-wasip1'
 RUNTIMES = {'gb': 'runtime', 'gba': 'runtime-gba', 'n64': 'runtime-n64', 'nds': 'runtime-nds',
             'linux': 'runtime-library', 'sms': 'runtime-sms'}
 PACKS = {**RUNTIMES, 'toolchain': 'toolchain'}
+N64_TRANSFER_PAK = 'n64-transfer-pak'
 REQUIRED = (*stage.ASSETS, 'index.html', 'sw.js', 'pkg/relift-launcher.js', 'pkg/relift-launcher_bg.wasm',
             'packs/relift.wasm', f'packs/{NOTICE}', *(f'packs/{p}/manifest.json' for p in PACKS.values()),
             'packs/toolchain/bin/clang.wasm', 'packs/toolchain/bin/wasm-ld.wasm')
@@ -57,15 +58,19 @@ def tag_version(tag, prefix):
 
 
 def selections(tags):
-    if set(tags) != {'cli', *PACKS}:
+    if set(tags) - {N64_TRANSFER_PAK} != {'cli', *PACKS}:
         raise ValueError('select one tag each for CLI, GB, GBA, N64, NDS, SMS, Linux and LLVM toolchain')
     cli = tag_version(tags['cli'], 'cli-wasi')
     result = {'cli': Selection(tags['cli'], cli, 'cli-wasi', 'relift-wasm32-wasip1.wasm')}
-    for guest in RUNTIMES:
-        tag = tags[guest]
+    runtime_labels = (*RUNTIMES, N64_TRANSFER_PAK) if N64_TRANSFER_PAK in tags else RUNTIMES
+    for label in runtime_labels:
+        guest = 'n64' if label == N64_TRANSFER_PAK else label
+        tag = tags[label]
         version = tag_version(tag, f'runtime-{guest}')
         inner = release_manifest.WASM_PACK_GUESTS[guest]
-        result[guest] = Selection(tag, version, 'runtime', f'runtime-{guest}-wasm32.tar.zst',
+        if label == N64_TRANSFER_PAK and tag == tags['n64']:
+            raise ValueError('N64 and N64 Transfer Pak need distinct release tags')
+        result[label] = Selection(tag, version, 'runtime', f'runtime-{guest}-wasm32.tar.zst',
                                   guest, f'relift-runtime-{inner}-wasm32', inner)
     tag = tags['toolchain']
     version = tag_version(tag, 'toolchain-llvm-wasm')
@@ -227,7 +232,13 @@ def site_files(site):
 def site_metadata(paths, tag, tags):
     version = tag_version(tag, COMPONENT)
     selections(tags)
-    if missing := set(REQUIRED) - paths.keys():
+    required = set(REQUIRED)
+    optional_prefix = f'packs/{stage.N64_TRANSFER_PAK}/'
+    if N64_TRANSFER_PAK in tags:
+        required.add(optional_prefix + 'manifest.json')
+    elif any(name.startswith(optional_prefix) for name in paths):
+        raise ValueError(f'unexpected staged pack {stage.N64_TRANSFER_PAK} without a release tag')
+    if missing := required - paths.keys():
         raise ValueError(f'staged site is missing {", ".join(sorted(missing))}')
     assets = []
     for name in sorted(paths.keys() - METADATA):
@@ -271,6 +282,7 @@ def stage_site(site, pkg, tag, tags, pin, fetch=download):
         stage.stage(SimpleNamespace(site=site, pkg=pkg, cli=inputs['cli'], runtime_gb=inputs['gb'],
                                     runtime_gba=inputs['gba'], runtime_n64=inputs['n64'],
                                     runtime_nds=inputs['nds'], runtime_sms=inputs['sms'], runtime_library=inputs['linux'],
+                                    runtime_n64_transfer_pak=inputs.get(N64_TRANSFER_PAK),
                                     toolchain=inputs['toolchain']))
         stage.copy(inputs['notice'], site / 'packs' / NOTICE)
     seal(site, tag, tags)
@@ -324,6 +336,7 @@ def main():
     build.add_argument('--pkg', required=True, type=Path)
     for name in ('cli', *PACKS):
         build.add_argument(f'--{name}-tag', required=True)
+    build.add_argument(f'--{N64_TRANSFER_PAK}-tag')
     commands.choices['verify'].add_argument('--signed', action='store_true')
     args = parser.parse_args()
     try:
@@ -333,6 +346,8 @@ def main():
             print(tag_version(args.tag, COMPONENT))
         elif args.command == 'stage':
             tags = {name: getattr(args, f'{name}_tag') for name in ('cli', *PACKS)}
+            if args.n64_transfer_pak_tag is not None:
+                tags[N64_TRANSFER_PAK] = args.n64_transfer_pak_tag
             stage_site(args.site, args.pkg, args.tag, tags, os.environ['MANIFEST_PUBLIC_KEY_HEX'])
         elif args.command == 'verify':
             verify(args.site, args.tag, os.environ['MANIFEST_PUBLIC_KEY_HEX'] if args.signed else None)

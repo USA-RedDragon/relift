@@ -25,7 +25,7 @@ async function build(root, options = {}) {
         if (clang) calls.push(clang);
         if (log) logs.push(log);
         if (done || (options.interrupt && logs.filter(s => s.startsWith('compiled ')).length === options.interrupt)) {
-          resolve({ calls, logs, program: done?.program });
+          resolve({ calls, logs, program: done?.program, n64TransferPak: done?.n64TransferPak });
         }
       });
     });
@@ -50,6 +50,22 @@ test('a new worker reuses closed objects, counts them and links identical Wasm a
   assert.deepEqual(resumed.logs.filter(s => s.startsWith('progress: ')), control.logs.filter(s => s.startsWith('progress: ')));
   assert.ok(resumed.logs.includes('resume: saved'));
   assert.deepEqual(resumed.program, control.program);
+  assert.deepEqual(await partials(root), []);
+});
+
+test('Transfer Pak success is marked and preserves the stock build checkpoint', async t => {
+  const root = await storage(t);
+  await build(root, { n64: true, interrupt: 2 });
+  const stockObjects = await partials(root);
+  assert.equal(stockObjects.length, 2);
+  const optional = await build(root, { n64: true, n64TransferPak: true });
+  assert.equal(optional.n64TransferPak, true);
+  assert.equal(optional.calls.length, 3);
+  assert.ok(WebAssembly.validate(optional.program));
+  assert.deepEqual(await partials(root), stockObjects);
+  const stock = await build(root, { n64: true, n64TransferPak: false });
+  assert.equal(stock.n64TransferPak, undefined);
+  assert.equal(stock.calls.length, 1);
   assert.deepEqual(await partials(root), []);
 });
 

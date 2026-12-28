@@ -25,6 +25,20 @@ pack releases as-is. You do not need new CLI, runtime, or LLVM releases to
 cut a new browser release. Publish a `cli-wasi-v` release first if no chosen
 CLI release carries the WASI asset and its notices yet.
 
+To include the optional N64 Transfer Pak runtime, select a separate signed
+`runtime-n64-v` release with `n64_transfer_pak_tag` (`--n64-transfer-pak-tag`
+for `release.py stage`). It must have a different version from `n64_tag` and
+contain the Transfer Pak WASI pack. From the corresponding pinned source
+tag, prepare its artifacts without publishing:
+
+```sh
+scripts/ci/release-components.sh runtime "$tag" "$out"
+scripts/ci/release-components.sh runtime-wasm "$tag" "$out" --n64-transfer-pak
+```
+
+This builds the locked GB devices archive for WASI. The normal runtime release
+command and automatic release workflow do not select this mode.
+
 Before dispatching, configure the `MIRROR_BASE` HTTPS R2 custom domain to
 serve the `launcher-web-v…/` paths publicly from the same bucket as the
 release mirror. Apply these response headers to the browser paths, including
@@ -43,7 +57,7 @@ point to `MIRROR_BASE/<launcher-web-tag>/index.html`.
 Deployment uses the existing `MANIFEST_SIGNING_KEY` secret and the same R2
 secrets used by component releases. Both workflow artifact handoffs are
 scanned with `relift-keyguard`. The staged site also passes the home-path
-scan. Its signed `manifest.json` names the seven source tags and binds the
+scan. Its signed `manifest.json` names the selected source tags and binds the
 SHA-256 and size of every site payload, including nested files; `SHA256SUMS`
 lists the same payloads. The mirror step scans the entire signed tree before
 upload, refuses a nonempty tag prefix, and compares every public object to
@@ -114,6 +128,14 @@ Use a new directory under an existing trusted parent, outside the inputs.
 use `packs/runtime-gba/`, `packs/runtime-n64/` and `packs/runtime-nds/`, respectively.
 All use `packs/toolchain/` with `bin/clang.wasm` and `bin/wasm-ld.wasm`.
 Local staging can omit `--runtime-gba` or `--runtime-n64` if that console is not needed.
+
+For a self-hosted N64 Transfer Pak site, keep `--runtime-n64` set to the
+stock pack and pass the separate trusted pack directory with
+`--runtime-n64-transfer-pak`. Staging preserves both input manifests and
+advertises `window.RELIFT_PACKS.n64TransferPak` only when the second pack is
+present. The build worker selects that URL only for an N64 build message
+with `n64TransferPak: true` and includes `n64TransferPak: true` in its `done`
+payload on success. Stock N64 builds never fetch the second pack.
 
 For a Linux AArch64 library, build a header-only pack with
 `python3 scripts/ci/wasm-runtime-pack.py library runtime - out 0.0.0`

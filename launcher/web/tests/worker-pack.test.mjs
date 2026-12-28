@@ -39,6 +39,54 @@ for (const [name, guest] of [['demo.gba', 'gba'], ['demo.Z64', 'n64'], ['demo.v6
 const digest = async (bytes) => Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
 const settle = () => new Promise(setImmediate);
 
+for (const enabled of [true, false, undefined]) {
+  test(`N64 Transfer Pak request ${enabled} selects only its runtime and cache`, async (t) => {
+    const bytes = Uint8Array.of(enabled === true ? 1 : 2);
+    const devices = 'lib/librelift_gb_devices.a';
+    const archive = { path: devices, size: 1, sha256: await digest(bytes) };
+    const packs = { toolchain: '/tc', runtimes: { n64: '/n64' }, n64TransferPak: '/tpak', relift: '/relift' };
+    const base = enabled === true ? '/tpak' : '/n64';
+    const requests = [];
+    const directories = [];
+    const dir = {
+      getDirectoryHandle: async (name) => { directories.push(name); return dir; },
+      getFileHandle: async () => { throw new DOMException('Not cached', 'NotFoundError'); },
+    };
+    const { build, replies } = await startBuild(t, async (url) => {
+      requests.push(url);
+      if (url === '/tc/manifest.json') return Response.json({ files: [] });
+      if (url === `${base}/manifest.json`) return Response.json({ guest: 'n64', target: 'wasm32-wasip1',
+        version: '1.0.0', defines: enabled === true ? ['-DRL_N64_GB_CART'] : [],
+        ...(enabled === true ? { devices } : {}), files: [enabled === true ? archive : { ...archive, path: 'lib/runtime.a' }] });
+      if (url.startsWith(`${base}/lib/`)) return new Response(bytes);
+      return new Response(null, { status: 503 });
+    }, { getDirectory: async () => dir }, 1, { packs, rom: { name: 'demo.Z64' }, n64TransferPak: enabled });
+    await build;
+    assert.deepEqual(requests, ['/tc/manifest.json', `${base}/manifest.json`,
+      `${base}/${enabled === true ? devices : 'lib/runtime.a'}`, '/relift'], replies.at(-1).error);
+    assert.ok(directories.includes(`${enabled === true ? 'transfer-pak-n64' : 'n64'}-1.0.0`), directories);
+    assert.ok(!directories.includes(`${enabled === true ? 'n64' : 'transfer-pak-n64'}-1.0.0`), directories);
+  });
+}
+
+for (const [name, guest, base, expected, requests] of [
+  ['missing pack', 'n64', undefined, /No browser.*Transfer Pak/, []],
+  ['non-N64 project', 'gba', '/tpak', /requires an N64 game/, []],
+  ['stock manifest in optional slot', 'n64', '/tpak', /Expected an N64 Transfer Pak runtime/, ['/tc/manifest.json', '/tpak/manifest.json']],
+  ['stock URL in optional slot', 'n64', '/n64', /distinct.*runtime pack/, []],
+]) test(`Transfer Pak build rejects ${name} without falling back`, async (t) => {
+  const seen = [];
+  const packs = { toolchain: '/tc', runtimes: { n64: '/n64', gba: '/gba' }, n64TransferPak: base, relift: '/relift' };
+  const { build, replies } = await startBuild(t, async (url) => {
+    seen.push(url);
+    return Response.json({ guest, target: 'wasm32-wasip1', version: '1.0.0', defines: [], files: [] });
+  }, {}, 1, { packs, projectFiles: [{ path: 'relift.toml', bytes: Uint8Array.of(1) }],
+    projectGuest: guest, n64TransferPak: true });
+  await build;
+  assert.match(replies.at(-1).error, expected);
+  assert.deepEqual(seen, requests);
+});
+
 for (const asset of ['relift.wasm', 'pack file']) test(`${asset} reports arriving bytes before EOF and throttles fast chunks`, async (t) => {
   const bytes = Uint8Array.of(1, 2, 3, 4);
   const header = { path: 'resource/header.h', size: bytes.length, sha256: await digest(bytes) };

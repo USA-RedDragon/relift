@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Tree } from '../wasi-host.js';
 
-const { root, interrupt, input, compiler, clang, failWrite } = workerData;
+const { root, interrupt, input, compiler, clang, failWrite, n64 } = workerData;
+const devices = 'lib/librelift_gb_devices.a';
+const n64Pack = { guest: 'n64', target: 'wasm32-wasip1', version: '1.0.0',
+  defines: [], include_dirs: [], runtime: 'rt.a' };
 const wasm = version => Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 0, 3, 1, 120, version);
 const tool = wasm(clang);
 const notices = Uint8Array.of(1);
@@ -15,8 +18,12 @@ globalThis.fetch = async url => {
     case '/cli': return new Response(wasm(compiler));
     case '/tc/tool': return new Response(tool);
     case '/tc/manifest.json': return Response.json({ clang: 'tool', wasm_ld: 'tool', files: [entry('tool', tool)] });
+    case '/tpak/lib/librelift_gb_devices.a':
+    case '/tpak/licenses/runtime-NOTICES':
     case '/rt/licenses/runtime-NOTICES': return new Response(notices);
-    case '/rt/manifest.json': return Response.json({ guest: 'nds', defines: [], include_dirs: [], runtime: 'rt.a', files: [entry('licenses/runtime-NOTICES', notices)] });
+    case '/tpak/manifest.json': return Response.json({ ...n64Pack, devices, defines: ['-DRL_N64_GB_CART'],
+      files: [entry('licenses/runtime-NOTICES', notices), entry(devices, notices)] });
+    case '/rt/manifest.json': return Response.json({ ...n64Pack, guest: n64 ? 'n64' : 'nds', files: [entry('licenses/runtime-NOTICES', notices)] });
     default: throw new Error(url);
   }
 };
@@ -78,7 +85,9 @@ globalThis.postMessage = reply => {
 };
 await import('../worker.js');
 await onmessage({ data: {
-  op: 'build', id: 1, sab, packs: { relift: '/cli', toolchain: '/tc', runtime: '/rt' },
+  op: 'build', id: 1, sab, packs: { relift: '/cli', toolchain: '/tc', runtime: '/rt',
+    ...(n64 ? { runtimes: { n64: '/rt' }, n64TransferPak: '/tpak' } : {}) },
+  ...(n64 ? { projectGuest: 'n64', n64TransferPak: workerData.n64TransferPak } : {}),
   projectFiles: [{ path: 'relift.toml', bytes: Uint8Array.of(1) }, { path: 'cart.nds', bytes: Uint8Array.of(input) }],
   originals: { 'game.rom': 'cart.nds' },
 } });

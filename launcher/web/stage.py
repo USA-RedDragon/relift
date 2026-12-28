@@ -13,6 +13,7 @@ from serve import open_regular
 
 
 WEB = Path(__file__).absolute().parent
+N64_TRANSFER_PAK = 'runtime-n64-transfer-pak'
 ASSETS = ('manifest.webmanifest', 'audio.js', 'bridge.js', 'build.js', 'data.js',
           'events.js', 'git.js', 'git-pack.js', 'notice-link.js', 'notices.js', 'pads.js', 'preflight.js', 'run-worker.js', 'save-worker.js',
           'shared.js', 'slice-worker.js', 'wasi-host.js', 'worker.js',
@@ -119,9 +120,10 @@ def stage_pack(root, dest, guest=None):
         check_path(path)
         copy(root / path, dest / path)
     verify_pack(dest, manifest, guest)
+    return manifest
 
 
-def stage_index(site):
+def stage_index(site, n64_transfer_pak=False):
     stream, _ = open_regular(WEB / 'index.html')
     with stream:
         template = stream.read()
@@ -130,6 +132,12 @@ def stage_index(site):
         raise ValueError('expected one compiler SHA-256 marker in index.html')
     with (site / 'packs/relift.wasm').open('rb') as compiler:
         digest = hashlib.file_digest(compiler, 'sha256').hexdigest()
+    if n64_transfer_pak:
+        assignment = b'window.RELIFT_PACKS = {\n'
+        if template.count(assignment) != 1:
+            raise ValueError('expected one pack configuration in index.html')
+        option = f'  n64TransferPak: "./packs/{N64_TRANSFER_PAK}",\n'.encode('ascii')
+        template = template.replace(assignment, assignment + option)
     with (site / 'index.html').open('xb') as page:
         page.write(template.replace(marker, digest.encode('ascii')))
 
@@ -192,16 +200,30 @@ def stage(args):
     subprocess.run(['node', WEB / 'tools/preflight.mjs', packs / 'relift.wasm', '--check'], check=True)
     stage_pack(args.runtime_gb, packs / 'runtime', 'gb')
     stage_pack(args.runtime_nds, packs / 'runtime-nds', 'nds')
+    stock_n64 = None
     for guest in ('gba', 'n64', 'sms', 'genesis'):
         if source := getattr(args, f'runtime_{guest}', None):
-            stage_pack(source, packs / f'runtime-{guest}', guest)
+            manifest = stage_pack(source, packs / f'runtime-{guest}', guest)
+            if guest == 'n64':
+                stock_n64 = manifest
+    transfer_pak = getattr(args, 'runtime_n64_transfer_pak', None)
+    if transfer_pak is not None:
+        if stock_n64 is None or '-DRL_N64_GB_CART' in stock_n64['defines']:
+            raise ValueError('the Transfer Pak variant needs a stock N64 runtime pack')
+        manifest = stage_pack(transfer_pak, packs / N64_TRANSFER_PAK, 'n64')
+        if '-DRL_N64_GB_CART' not in manifest['defines']:
+            raise ValueError(f'{transfer_pak}: expected an N64 Transfer Pak runtime pack')
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}', manifest['version']):
+            raise ValueError(f'{transfer_pak}: invalid Transfer Pak runtime version')
+        if manifest['version'] == stock_n64['version']:
+            raise ValueError('N64 Transfer Pak and stock runtime packs need distinct versions')
     stage_pack(args.toolchain, packs / 'toolchain')
     if getattr(args, 'runtime_library', None):
         stage_pack(args.runtime_library, packs / 'runtime-library', 'library')
         reactor = 'sysroot/lib/wasm32-wasip1/crt1-reactor.o'
         if not (packs / 'toolchain' / reactor).stat().st_size:
             raise ValueError(f'empty reactor startup object: {reactor}')
-    stage_index(site)
+    stage_index(site, transfer_pak is not None)
     stage_worker(site)
 
 
@@ -210,6 +232,7 @@ def main():
     parser.add_argument('site', type=Path, help='new directory in a trusted parent')
     parser.add_argument('--pkg', type=Path, required=True, help='wasm-bindgen web output')
     parser.add_argument('--cli', type=Path, required=True, help='CLI Wasm file')
+    parser.add_argument(f'--{N64_TRANSFER_PAK}', type=Path, help='optional N64 Transfer Pak runtime pack')
     parser.add_argument('--runtime-library', type=Path, help='optional Linux AArch64 embed headers pack')
     for guest in ('gba', 'n64', 'sms', 'genesis'):
         parser.add_argument(f'--runtime-{guest}', type=Path, help=f'optional {guest.upper()} runtime pack')

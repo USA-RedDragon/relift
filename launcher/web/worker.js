@@ -146,14 +146,24 @@ async function packFile(base, cacheParts, entry, cache, admission, reportBytes) 
   return bytes;
 }
 
-async function loadPack(base, into, mount, cache, progress, reportBytes, { only, guest }) {
+async function loadPack(base, into, mount, cache, progress, reportBytes, { only, guest, transferPak }) {
   const manifest = JSON.parse(new TextDecoder().decode(await download(`${base}/manifest.json`, reportBytes)));
   progress();
   if (guest && (manifest.guest !== guest || manifest.target !== 'wasm32-wasip1')) {
     throw new Error(`Expected a ${guest} runtime pack for wasm32-wasip1.`);
   }
+  if (transferPak) {
+    const devices = 'lib/librelift_gb_devices.a';
+    if (typeof manifest.version !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(manifest.version) ||
+        !Array.isArray(manifest.defines) || !manifest.defines.includes('-DRL_N64_GB_CART') ||
+        manifest.devices !== devices || !Array.isArray(manifest.files) ||
+        !manifest.files.some(entry => entry?.path === devices && Number.isSafeInteger(entry.size) && entry.size > 0)) {
+      throw new Error('Expected an N64 Transfer Pak runtime pack with a GB devices archive.');
+    }
+  }
   const version = manifest.version ?? manifest.guest ?? 'pack';
-  const cacheParts = ['packs', guest ? `${guest}-${version}` : version];
+  const namespace = transferPak ? 'transfer-pak-n64' : guest;
+  const cacheParts = ['packs', namespace ? `${namespace}-${version}` : version];
   const admission = persistCache(cache.write, (signal) => reservePack(cache, manifest.files, signal));
   const wanted = manifest.files.filter((f) => !only || only(f.path));
   const queue = [...wanted];
@@ -292,7 +302,7 @@ function stageProject(tree, files, originals = {}) {
   for (const { path, bytes } of staged) tree.write(`/w/${path}`, bytes);
 }
 
-async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest, originals, packs, sab, jobs }) {
+async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest, originals, packs, sab, jobs, n64TransferPak }) {
   const say = (log) => postMessage({ id, log });
   const progress = () => postMessage({ id, progress: true });
   const reportBytes = downloadProgress(id);
@@ -329,8 +339,15 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
     if (['gen', 'md', 'smd'].includes(source)) guest = 'genesis';
   }
   const runtimes = packs.runtimes ?? { gb: packs.runtime };
-  const runtimeBase = runtimes[guest];
-  if (typeof runtimeBase !== 'string' || !runtimeBase) throw new Error(`No browser runtime pack configured for ${guest}.`);
+  const transferPak = n64TransferPak === true;
+  if (transferPak && guest !== 'n64') throw new Error('Transfer Pak requires an N64 game.');
+  const runtimeBase = transferPak ? packs.n64TransferPak : runtimes[guest];
+  if (typeof runtimeBase !== 'string' || !runtimeBase) {
+    throw new Error(`No browser runtime pack configured for ${transferPak ? 'N64 Transfer Pak' : guest}.`);
+  }
+  if (transferPak && runtimeBase === runtimes.n64) {
+    throw new Error('Transfer Pak requires a distinct N64 runtime pack.');
+  }
   const cache = { read: cacheReadBudget(), write: new AbortController(), free: Infinity };
   say('Preparing tools');
   const tc = await loadPack(packs.toolchain, tree, '/tc', cache, progress, reportBytes, {
@@ -338,7 +355,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   });
   const toolchain = tc.manifest;
   const { manifest: runtime } = await loadPack(runtimeBase, tree, '/runtime', cache, progress, reportBytes, {
-    guest: packs.runtimes ? guest : undefined,
+    guest: packs.runtimes || transferPak ? guest : undefined, transferPak,
   });
   const labels = { gb: 'Game Boy', gba: 'Game Boy Advance', n64: 'Nintendo 64', nds: 'Nintendo DS', sms: 'Master System' };
   say(`runtime: ${labels[runtime.guest] ?? runtime.guest} runtime ${runtime.version} · ${runtime.target} pack`);
@@ -354,7 +371,8 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   const lld = await module('lld:' + toolchain.files.find(f => f.path === toolchain.wasm_ld)?.sha256, bin(toolchain.wasm_ld));
   progress();
   if (projectFiles === undefined) tree.write(`/w/${rom.name}`, new Uint8Array(rom.bytes));
-  const scope = await sha256(tree.read('/w/relift.toml') ?? tree.read(`/w/${rom.name}`));
+  const sourceScope = await sha256(tree.read('/w/relift.toml') ?? tree.read(`/w/${rom.name}`));
+  const scope = transferPak ? `transfer-pak-n64-${sourceScope}` : sourceScope;
   const compile = lock => buildProgram({
     modules: { relift, clang, lld }, tree, rom: rom?.name, originals, log: say, gate, jobs,
     checkpoint: lock ? (generated, flags) => checkpoints(tree, scope, generated, flags, compilerSha256, originals, say) : undefined,
@@ -369,7 +387,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
     for (const disk of disks) await placeDisk(scoped, await sha256(disk), disk);
   }
   const notices = tree.read('/runtime/licenses/runtime-NOTICES');
-  return { program, notices, compilerSha256 };
+  return { program, notices, compilerSha256, ...(transferPak ? { n64TransferPak: true } : {}) };
 }
 
 // Review is where the user agrees to get the tools. Before that, the browser
