@@ -259,6 +259,119 @@ fn setns_validates_own_namespace_install_and_rejects_old_guest_descriptors() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn io_uring_ring_uapi_x86_64() {
+    compare_io_uring_fixture("x86_64");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn io_uring_ring_uapi_aarch64() {
+    compare_io_uring_fixture("aarch64");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compare_io_uring_fixture(arch: &str) {
+    let Some(clang) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("io_uring fixture needs clang");
+        return;
+    };
+    let root = tiny::scratch(&format!("linux-io-uring-{arch}"));
+    let source = root.join("ring.c");
+    relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/io-uring-ring.c")).unwrap();
+    let compile = |target: &str| {
+        let program = root.join(target);
+        let mut cc = relift_proc::command(&clang);
+        if target == "aarch64" {
+            cc.args(["--target=aarch64-linux-gnu", "-fuse-ld=lld"]);
+        }
+        let out = cc
+            .args([
+                "-O2",
+                "-nostdlib",
+                "-static",
+                "-fno-builtin",
+                "-fno-stack-protector",
+            ])
+            .arg(&source)
+            .arg("-o")
+            .arg(&program)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "compile {target}: {out:?}");
+        program
+    };
+    let native_program = compile("x86_64");
+    let native = relift_proc::command(&native_program)
+        .env_remove("RELIFT_TEST_LINUX_IO_URING")
+        .output()
+        .unwrap();
+    assert_eq!(native.status.code(), Some(0), "native x86-64: {native:?}");
+    assert_eq!(native.stdout, b"io_uring ring lifecycle: ok\n");
+    let program = if arch == "x86_64" {
+        native_program
+    } else {
+        compile(arch)
+    };
+    let compiler = root.join("ring-test-clang");
+    relift_cache::write_if_changed(
+        &compiler,
+        b"#!/bin/sh\nfor arg; do\n  if [ \"$arg\" = -c ]; then\n    exec \"$RELIFT_TEST_RING_CC\" -DRELIFT_LINUX_IO_URING_TEST_BUILD=1 \"$@\"\n  fi\ndone\nexec \"$RELIFT_TEST_RING_CC\" \"$@\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&compiler, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let (exe, _) = built_with_env(
+        &root.join("project"),
+        &program,
+        root.join("cache").to_str().unwrap(),
+        (false, false, true),
+        None,
+        &[
+            ("RELIFT_TOOLCHAIN_CLANG", compiler.to_str().unwrap()),
+            ("RELIFT_TEST_RING_CC", clang.to_str().unwrap()),
+        ],
+    );
+    let check_disabled = |exe: &Path, value: Option<&str>| {
+        let mut cmd = relift_proc::command(exe);
+        cmd.arg("disabled").env("RELIFT_CPU_EXEC", "lifted");
+        if let Some(v) = value {
+            cmd.env("RELIFT_TEST_LINUX_IO_URING", v);
+        } else {
+            cmd.env_remove("RELIFT_TEST_LINUX_IO_URING");
+        }
+        let disabled = cmd.output().unwrap();
+        assert_eq!(disabled.status.code(), Some(0), "disabled: {disabled:?}");
+        assert_eq!(disabled.stdout, b"io_uring unavailable by default: ok\n");
+    };
+    check_disabled(&exe, None);
+    check_disabled(&exe, Some("01"));
+    let lifted = relift_proc::command(&exe)
+        .arg("emitted")
+        .env("RELIFT_CPU_EXEC", "lifted")
+        .env("RELIFT_TEST_LINUX_IO_URING", "1")
+        .output()
+        .unwrap();
+    assert_eq!(lifted.status.code(), Some(0), "lifted {arch}: {lifted:?}");
+    assert_eq!(lifted.stdout, native.stdout);
+    assert!(
+        String::from_utf8_lossy(&lifted.stderr).contains("io_uring: fork with a live ring"),
+        "missing expected fork refusal: {lifted:?}"
+    );
+    if arch == "x86_64" {
+        let (ordinary, _) = built(
+            &root.join("ordinary"),
+            &program,
+            root.join("ordinary-cache").to_str().unwrap(),
+            (false, false, true),
+            None,
+        );
+        check_disabled(&ordinary, Some("1"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
     compare_private_namespace_fixture(name, source_bytes, expected, None);
 }
@@ -558,6 +671,24 @@ fn built(
     (trampoline, cold, dev): (bool, bool, bool),
     sysroot: Option<&str>,
 ) -> (std::path::PathBuf, String) {
+    built_with_env(
+        project,
+        program,
+        cache,
+        (trampoline, cold, dev),
+        sysroot,
+        &[],
+    )
+}
+
+fn built_with_env(
+    project: &Path,
+    program: &Path,
+    cache: &str,
+    (trampoline, cold, dev): (bool, bool, bool),
+    sysroot: Option<&str>,
+    extra_env: &[(&str, &str)],
+) -> (std::path::PathBuf, String) {
     std::fs::create_dir_all(project).expect("the project dir is creatable");
     let image = program.display().to_string();
     let mut args = vec!["--cache-dir", cache, "import"];
@@ -578,15 +709,13 @@ fn built(
     if dev {
         args.push("--dev");
     }
-    let out = tiny::relift_env(
-        project,
-        &args,
-        &[
-            ("RELIFT_EMIT_TRAMPOLINE", forced),
-            ("RELIFT_EMIT_COLD", if cold { "true" } else { "false" }),
-            ("RELIFT_TEST_SEED", "off"),
-        ],
-    );
+    let mut env = vec![
+        ("RELIFT_EMIT_TRAMPOLINE", forced),
+        ("RELIFT_EMIT_COLD", if cold { "true" } else { "false" }),
+        ("RELIFT_TEST_SEED", "off"),
+    ];
+    env.extend_from_slice(extra_env);
+    let out = tiny::relift_env(project, &args, &env);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
     assert!(!stderr.contains("missed"), "{stderr}");

@@ -247,6 +247,11 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (bti && !lx_arch_has_guarded_pages(lx.prog))
         return -L_EINVAL;
     int fd = (int)a[4];
+#if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+    void *ring;
+    if (!(flags & L_MAP_ANONYMOUS) && lx_fd_get_object(fd, LX_FD_IO_URING, &ring) == 0)
+        return lx_uring_mmap_locked(c, mem, a, ring);
+#endif
     uint32_t type = (uint32_t)flags & L_MAP_TYPE;
     if (len == 0 || (off & (L_PAGE - 1)) != 0)
         return -L_EINVAL;

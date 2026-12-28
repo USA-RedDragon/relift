@@ -191,6 +191,11 @@ static uint64_t put_words(uint64_t at, const uint64_t *w, uint64_t n)
 
 static int build_stack(rl_ctx *c, const rl_linux_program *p, int argc, char **argv)
 {
+#if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+    lx_uring_init();
+#else
+    hio_unsetenv(LX_URING_TEST_ENV);
+#endif
     uint64_t top = lx.stack_hi;
     if (lx_map(lx.stack_lo, top - lx.stack_lo, L_PROT_READ | L_PROT_WRITE) != 0)
         return log_fail("cannot map the stack");
@@ -284,6 +289,14 @@ static int64_t locked(lx_sys_fn *f, rl_ctx *c, uint8_t *mem, const uint64_t a[6]
 int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     int64_t r;
+#if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+    switch (nr) {
+    case NR_io_uring_setup: return lx_uring_setup(c, mem, a);
+    case NR_io_uring_enter: return locked(lx_uring_enter, c, mem, a);
+    case NR_io_uring_register: return locked(lx_uring_register, c, mem, a);
+    default: break;
+    }
+#endif
     /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_brk: return locked(lx_sys_brk, c, mem, a);

@@ -213,6 +213,17 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
         return -L_EAGAIN;
     }
     lx_threads_fork(RL_FORK_PREPARE);
+#if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+    if (!lx_uring_fork_locked()) {
+        lx_threads_fork(RL_FORK_PARENT);
+        lx_mnt_copy_free(mounts);
+        if (vfork) {
+            hio_close(vp[0]);
+            hio_close(vp[1]);
+        }
+        return -L_ENOTSUP;
+    }
+#endif
     lx_fd_mount_refs(true);
     rl_vm_fork(&lx.vm, RL_FORK_PREPARE);
     rl_log_fork(RL_FORK_PREPARE);
@@ -428,7 +439,8 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     }
     size_t ne = 0;
     for (size_t i = 0; envp[i]; i++)
-        if (strncmp(envp[i], EXEC_ENV "=", sizeof EXEC_ENV) != 0)
+        if (strncmp(envp[i], EXEC_ENV "=", sizeof EXEC_ENV) != 0 &&
+            strncmp(envp[i], LX_URING_TEST_ENV "=", sizeof LX_URING_TEST_ENV) != 0)
             envp[ne++] = envp[i];
         else
             free(envp[i]);

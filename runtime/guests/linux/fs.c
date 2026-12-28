@@ -557,6 +557,8 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
             }
             continue;
         }
+        if (slot->object->type == LX_FD_IO_URING)
+            continue;
         if (at >= cap)
             return -L_E2BIG;
         int leader = object_leader(slot->object);

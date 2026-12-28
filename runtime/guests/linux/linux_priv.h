@@ -32,7 +32,8 @@ typedef struct lx_fd_object {
     unsigned refs;
 } lx_fd_object;
 
-enum { LX_FD_FS_CONTEXT = 1, LX_FD_DETACHED_MOUNT };
+#define LX_URING_TEST_ENV "RELIFT_TEST_LINUX_IO_URING"
+enum { LX_FD_FS_CONTEXT = 1, LX_FD_DETACHED_MOUNT, LX_FD_IO_URING };
 
 typedef struct lx_ns_token {
     uint64_t id;
@@ -328,6 +329,12 @@ uint64_t lx_find_free(uint64_t size);
 
 /** @brief One system call: arguments a[0..5], the result or -errno. */
 typedef int64_t lx_sys_fn(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+#if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+void lx_uring_init(void);
+lx_sys_fn lx_uring_setup, lx_uring_enter, lx_uring_register;
+int64_t lx_uring_mmap_locked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], const void *data);
+bool lx_uring_fork_locked(void);
+#endif
 
 /**
  * @brief Maps size bytes (page rounded) of zeroed read-write guest memory in
