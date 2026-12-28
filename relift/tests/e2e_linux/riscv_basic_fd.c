@@ -50,6 +50,8 @@
 #define N_PWRITEV 70
 #define N_PREADV2 286
 #define N_PWRITEV2 287
+#define N_SENDFILE 71
+#define N_COPY_FILE_RANGE 285
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -120,6 +122,8 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_PWRITEV 296
 #define N_PREADV2 327
 #define N_PWRITEV2 328
+#define N_SENDFILE 40
+#define N_COPY_FILE_RANGE 326
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -405,6 +409,30 @@ static long positioned_vector_calls(void)
     return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 63 : 0;
 }
 
+static long copy_calls(void)
+{
+    static const char source[] = "copy-source", dest[] = "copy-dest", data[] = "abcde";
+    long in = call4(N_OPENAT, -100, (long)source, 0102, 0600);
+    long out = call4(N_OPENAT, -100, (long)dest, 0102, 0600);
+    if (in < 0 || out < 0 || call4(N_WRITE, in, (long)data, 5, 0) != 5 || seek_to(in, 0, 0, 0))
+        return 64;
+    unsigned long long from = 1, to = 2;
+    if (call4(N_SENDFILE, out, in, (long)&from, 2) != 2 || from != 3)
+        return 65;
+    if (call6(N_COPY_FILE_RANGE, in, (long)&from, out, (long)&to, 2, 0) != 2 || from != 5 || to != 4)
+        return 66;
+    char bytes[4];
+    if (call4(N_READ, in, (long)bytes, 1, 0) != 1 || bytes[0] != 'a' ||
+        call4(N_READ, out, (long)bytes, 2, 0) != 2 || bytes[0] != 'd' || bytes[1] != 'e' ||
+        seek_to(out, 0, 0, 0) || call4(N_READ, out, (long)bytes, 4, 0) != 4 ||
+        bytes[0] != 'b' || bytes[1] != 'c' || bytes[2] != 'd' || bytes[3] != 'e')
+        return 67;
+    if (call4(N_CLOSE, in, 0, 0, 0) || call4(N_CLOSE, out, 0, 0, 0) ||
+        call4(N_UNLINKAT, -100, (long)source, 0, 0) || call4(N_UNLINKAT, -100, (long)dest, 0, 0))
+        return 68;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -450,7 +478,9 @@ static long run(void)
         rc = hard_link_calls();
     if (!rc)
         rc = file_system_info();
-    return rc ? rc : positioned_vector_calls();
+    if (!rc)
+        rc = positioned_vector_calls();
+    return rc ? rc : copy_calls();
 }
 
 #if defined(__x86_64__)

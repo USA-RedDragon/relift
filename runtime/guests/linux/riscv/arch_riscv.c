@@ -192,6 +192,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case 69:
     case 70: return positional_vector(c, mem, nr, a);
+    case 71: return lx_dispatch(c, mem, NR_sendfile, a);
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
     case 82: return lx_dispatch(c, mem, NR_fsync, a);
     case 83: return lx_dispatch(c, mem, NR_fdatasync, a);
@@ -240,6 +241,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
+    case 285: return lx_dispatch(c, mem, NR_copy_file_range, a);
     case 286:
     case 287: return positional_vector(c, mem, nr, a);
     case 291: return lx_dispatch(c, mem, NR_statx, a);
