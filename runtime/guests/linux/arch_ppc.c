@@ -920,6 +920,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[1] = 0;
         break;
     case PPC_eventfd2: id = NR_eventfd2; break;
+    case PPC_signalfd:
+        b[3] = 0;
+        id = NR_signalfd4;
+        break;
+    case PPC_signalfd4: id = NR_signalfd4; break;
     case PPC_inotify_init:
         id = NR_inotify_init1;
         b[0] = 0;

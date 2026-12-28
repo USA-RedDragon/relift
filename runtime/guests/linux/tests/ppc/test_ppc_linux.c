@@ -364,6 +364,63 @@ TEST(ppc_shared_move_pages_writes_guest_status)
     CHECK_EQ(at(status + 4)[0], 0x5a);
 }
 
+TEST(ppc_shared_signalfd_reads_a_big_endian_record)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t mask = DATA + 0x100, in = DATA + 0x200, out = DATA + 0x300;
+    wbe32(mask, 1u << 9);
+    wbe32(mask + 4, 0);
+    CHECK_EQ(sys(c, PPC_rt_sigprocmask, 0, mask, 0, 8, 0, 0), 0);
+    uint64_t args[6] = { (uint64_t)-1, mask, 8, L_O_NONBLOCK };
+    int64_t fd = lx_dispatch(c, rl_mem_base(), NR_signalfd4, args);
+    CHECK(fd >= 0);
+    CHECK_EQ(sys(c, PPC_read, (uint32_t)fd, out, 128, 0, 0, 0), -L_EAGAIN);
+    memset(at(in), 0, 128);
+    wbe32(in, 10);
+    wbe32(in + 8, (uint32_t)-1);
+    wbe32(in + 12, 0x12345678);
+    wbe32(in + 16, 0x76543210);
+    wbe32(in + 20, 0x89abcdef);
+    lx_signal_post_info(NULL, 10, at(in));
+    memset(at(out), 0x5a, 129);
+    CHECK_EQ(sys(c, PPC_read, (uint32_t)fd, out, 127, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, PPC_read, (uint32_t)fd, out, 128, 0, 0, 0), 128);
+    static const uint8_t expected[128] = {
+        [3] = 10, [8] = 0xff, 0xff, 0xff, 0xff,
+        [12] = 0x12, 0x34, 0x56, 0x78, [16] = 0x76, 0x54, 0x32, 0x10,
+        [44] = 0x89, 0xab, 0xcd, 0xef, [52] = 0x89, 0xab, 0xcd, 0xef,
+    };
+    CHECK_EQ(be32(out), 10);
+    CHECK(memcmp(at(out), expected, sizeof expected) == 0);
+    CHECK_EQ(at(out + 128)[0], 0x5a);
+    CHECK_EQ(sys(c, PPC_read, (uint32_t)fd, out, 128, 0, 0, 0), -L_EAGAIN);
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+}
+
+TEST(ppc_signalfd_selectors_keep_the_three_and_four_argument_abis)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t mask = DATA + 0x100, out = DATA + 0x200;
+    wbe32(mask, 1u << 9);
+    wbe32(mask + 4, 0);
+    CHECK_EQ(sys(c, PPC_rt_sigprocmask, 0, mask, 0, 8, 0, 0), 0);
+    int64_t fd = sys(c, 305, (uint32_t)-1, mask, 8, (uint32_t)-1, 0, 0);
+    int64_t invalid_size = sys(c, 313, (uint32_t)-1, mask, 4, 0, 0, 0);
+    unsigned absent = (fd == -L_ENOSYS) | ((invalid_size == -L_ENOSYS) << 1);
+    CHECK_EQ(absent, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(invalid_size, -L_EINVAL);
+    CHECK_EQ(sys(c, 313, (uint32_t)-1, mask, 8, 1, 0, 0), -L_EINVAL);
+    fd = sys(c, 313, (uint32_t)-1, mask, 8, L_O_NONBLOCK | L_O_CLOEXEC, 0, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(sys(c, PPC_fcntl, (uint32_t)fd, L_F_GETFD, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, PPC_read, (uint32_t)fd, out, 128, 0, 0, 0), -L_EAGAIN);
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+}
+
 TEST(ppc_shared_file_handle_writes_and_reads_the_big_endian_header)
 {
     T_SCOPED_DIR(d);

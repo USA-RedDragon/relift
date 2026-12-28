@@ -68,6 +68,7 @@ syscalls-mips-n32	partial	6424 6434 6438	Self descriptor, signal zero with null 
 syscalls-mips-n64	partial	5424 5434 5438	Self descriptor, signal zero with null information and duplication of stdout. Nonzero signals and explicit information stop.
 syscalls-ppc32	partial	294	Hard link using dirfd and AT_FDCWD with zero flags and invalid source descriptor. AT_EMPTY_PATH is not supported.
 syscalls-ppc32	partial	258 259 260 261 301 450	One virtual node: bind an anonymous mapping, read and reset thread policy, read the mapping policy and allowed mask, set home node 0, query resident and unmapped pages, and request same-node moves. Big-endian masks, mode, page pointers and status verified. No migration between nodes or other-process policy tested.
+syscalls-ppc32	partial	305 313	Legacy creation ignores the fourth register; signalfd4 validates mask length and flags. Nonblocking reads return a guarded big-endian 128-byte queued-signal record. Blocking, mask replacement and other payload types not tested for PowerPC.
 syscalls-ppc32	partial	451	Big-endian ranges, guarded cache counts beyond EOF and errors. No dirty or writeback accounting tested.
 syscalls-ppc32	partial	468 469	Path and descriptor attributes with the nodump flag, size and tail checks. Other attributes are host-dependent.
 syscalls-riscv32	partial	0 1 2 3 416	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
