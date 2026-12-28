@@ -140,8 +140,6 @@ RL_RUNTIME_API void rl_menu_set_game(const char *name, const char *line, const u
                                      uint32_t height);
 /** @brief The theme: dark or light. */
 RL_RUNTIME_API void rl_menu_set_dark(bool dark);
-/** @brief Overrides the palette only on Controls and its device-choice lists. */
-RL_RUNTIME_API void rl_menu_set_controls_dark(bool dark);
 /**
  * @brief The window's size in pixels and its scale: the pixels of one unit of the approved phone mockups (a phone is
  * 1080 units across). 0 picks the desktop scale from the height (0.6 at 1080 lines, at least 0.5).

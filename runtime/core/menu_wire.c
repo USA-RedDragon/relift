@@ -187,6 +187,11 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
 {
     uint64_t now_ms = now_ns / 1000000u;
     int32_t kind = get(event, 0), a = get(event, 1), b = get(event, 2), c = get(event, 3);
+    if (kind == RL_WIRE_THEME) {
+        if (a == 0 || a == 1)
+            rl_menu_set_dark(a != 0);
+        return;
+    }
     bool open = rl_menu_state() != RL_MENU_CLOSED;
     bool measuring = rl_input_measuring();
     if (measuring) {

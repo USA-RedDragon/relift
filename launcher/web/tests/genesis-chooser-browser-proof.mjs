@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const [, , browser, program, output, webDir] = process.argv;
+const [, , browser, program, output, webDir, mode] = process.argv;
 const web = new URL('file://' + resolve(webDir) + '/');
 const html = `<!doctype html><meta charset="utf-8"><title>Shared runtime menu browser proof</title>
 <style>html,body{margin:0;overflow:hidden}canvas{position:absolute;inset:0;width:100vw;height:100vh}#overlay{pointer-events:none}</style>
@@ -156,42 +156,58 @@ async function controls() {
 try {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
-  assert.deepEqual(await load(1024, 640, 'light'), [0, 0, 255], 'default six-button pad IDs');
-  await controls();
-  await until('proof.palette().light > 1000', 'light Genesis Controls palette');
-  await shot('desktop-controls-light');
-  await key('Enter');
-  await shot('desktop-chooser-light');
-  for (let i = 0; i < 3; i++) await key('ArrowDown');
-  await key('Enter');
-  await key('Escape');
-  await key('ArrowDown');
-  await key('Enter');
-  for (let i = 0; i < 6; i++) await key('ArrowDown');
-  await shot('desktop-controller-2-choices-light');
-  await key('ArrowUp');
-  await key('ArrowUp');
-  await key('Enter');
-  await key('F1');
-  await until('!proof.opened && proof.gameFrames > 8', 'resume and flush saved choices');
-  assert.deepEqual(await load(1024, 640, 'dark'), [0, 255, 0], 'Sports Pad and Mega Mouse IDs after reload');
-  await controls();
-  await until('proof.palette().dark > 1000', 'dark Genesis Controls palette');
-  await shot('desktop-controls-dark');
-  await key('Enter');
-  await shot('desktop-chooser-dark');
-  for (const color of ['light', 'dark']) {
-    assert.deepEqual(await load(390, 844, color), [0, 255, 0]);
-    await controls();
-    await shot(`phone-controls-${color}`);
+  if (mode === '--theme-only') {
+    await load(1024, 640, 'dark');
+    await key('F1');
+    await until('proof.opened && proof.overlays > 0', 'real pause sheet');
     await key('Enter');
-    await shot(`phone-chooser-${color}`);
+    await until('proof.palette().dark > 1000', 'initial dark menu');
+    const frame = await evaluate('proof.gameFrames');
+    await scheme('light');
+    await until('proof.palette().light > 1000', 'live light theme did not repaint the open menu');
+    await shot('live-theme-light');
+    await scheme('dark');
+    await until('proof.palette().dark > 1000', 'live dark theme did not repaint the open menu');
+    await shot('live-theme-dark');
+    assert.equal(await evaluate('proof.gameFrames'), frame, 'theme changes must not advance guest frames');
+  } else {
+    assert.deepEqual(await load(1024, 640, 'light'), [0, 0, 255], 'default six-button pad IDs');
+    await controls();
+    await until('proof.palette().light > 1000', 'light Genesis Controls palette');
+    await shot('desktop-controls-light');
+    await key('Enter');
+    await shot('desktop-chooser-light');
+    for (let i = 0; i < 3; i++) await key('ArrowDown');
+    await key('Enter');
+    await key('Escape');
+    await key('ArrowDown');
+    await key('Enter');
+    for (let i = 0; i < 6; i++) await key('ArrowDown');
+    await shot('desktop-controller-2-choices-light');
+    await key('ArrowUp');
+    await key('ArrowUp');
+    await key('Enter');
+    await key('F1');
+    await until('!proof.opened && proof.gameFrames > 8', 'resume and flush saved choices');
+    assert.deepEqual(await load(1024, 640, 'dark'), [0, 255, 0], 'Sports Pad and Mega Mouse IDs after reload');
+    await controls();
+    await until('proof.palette().dark > 1000', 'dark Genesis Controls palette');
+    await shot('desktop-controls-dark');
+    await key('Enter');
+    await shot('desktop-chooser-dark');
+    for (const color of ['light', 'dark']) {
+      assert.deepEqual(await load(390, 844, color), [0, 255, 0]);
+      await controls();
+      await shot(`phone-controls-${color}`);
+      await key('Enter');
+      await shot(`phone-chooser-${color}`);
+    }
+    for (let i = 0; i < 8; i++) await key('ArrowDown');
+    await key('Enter');
+    await key('Escape');
+    await shot('phone-ea-four-way-play-dark');
+    console.log('Chrome: defaults, independent saved selections, restart IDs, EA paired rows, desktop and phone captures in both schemes');
   }
-  for (let i = 0; i < 8; i++) await key('ArrowDown');
-  await key('Enter');
-  await key('Escape');
-  await shot('phone-ea-four-way-play-dark');
-  console.log('Chrome: defaults, independent saved selections, restart IDs, EA paired rows, desktop and phone captures in both schemes');
 } finally {
   await send('Browser.close', {}, true).catch(() => chrome.kill());
   await exited;

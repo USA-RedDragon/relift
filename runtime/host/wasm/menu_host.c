@@ -26,6 +26,10 @@ static uint64_t now_ns(void)
 }
 
 enum { TRANSFER_PAGE = 15, TRANSFER_LABEL = 16 };
+#ifdef __wasm__
+__attribute__((export_name("relift_controls_scheme"))) uint32_t relift_controls_scheme(void) { return 1; }
+#endif
+
 static bool transfer_picker;
 static char transfer_labels[4][144];
 static rl_menu_extra transfer_rows[4];
@@ -70,10 +74,6 @@ static void event(const uint8_t e[16])
             relative_pointer.dx = mouse_add(relative_pointer.dx, (int32_t)event_u32(e + 8));
             relative_pointer.dy = mouse_add(relative_pointer.dy, (int32_t)event_u32(e + 12));
         }
-        return;
-    }
-    if (transfer_picker && e[0] == RL_WIRE_THEME) {
-        rl_menu_set_dark(e[4] != 0);
         return;
     }
     if (transfer_picker && e[0] == TRANSFER_PAGE) {
