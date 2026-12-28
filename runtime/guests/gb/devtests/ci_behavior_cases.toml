@@ -4328,6 +4328,106 @@ refs = ["ppu-window-black.png"]
 timeout_frames = 8
 
 [[case]]
+id = "ppu-cram-bus-cgb0"
+rom = "ppu-cram-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-cram-bus-cgbb"
+rom = "ppu-cram-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-cram-bus-cgb"
+rom = "ppu-cram-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-cram-bus-cgbe"
+rom = "ppu-cram-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-cram-bus-agb"
+rom = "ppu-cram-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-cram-ramp-cgb0"
+rom = "ppu-cram-ramp.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png"
+refs = ["ppu-cram-ramp.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-cram-ramp-cgbb"
+rom = "ppu-cram-ramp.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png"
+refs = ["ppu-cram-ramp.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-cram-ramp-cgb"
+rom = "ppu-cram-ramp.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-cram-ramp.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-cram-ramp-cgbe"
+rom = "ppu-cram-ramp.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-cram-ramp.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-cram-ramp-agb"
+rom = "ppu-cram-ramp.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-cram-ramp.png"]
+timeout_frames = 8
+
+[[case]]
 id = "reg-lcd-bus-dmg-dmg"
 rom = "register-lcd-bus.gb"
 local = true

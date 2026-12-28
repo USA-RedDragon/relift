@@ -922,6 +922,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc5:0x3000
 guests/gb/devices/src/lib.rs	coverage	gb/modes	model.gba
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.cgbdmg
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.cgbpal
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.cgbpal
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.dmgpal
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.dmgpal
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdoff

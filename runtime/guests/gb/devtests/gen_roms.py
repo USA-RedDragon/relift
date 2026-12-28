@@ -1664,6 +1664,69 @@ def ppu_obp_scanline_reference(x, y):
     return (gray[4 - index if changed else index],) * 3
 
 
+def ppu_cram_bus():
+    """Exercise each byte of both CRAM banks, including read without increment."""
+    failures = []
+
+    def expect(value):
+        slot = len(failures) + 1
+        at = 0x5000 + 10 * slot
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot & 255, 0x1E, slot >> 8, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 255, at >> 8])
+
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    patterns = ((0xFF68, 0xFF69, 0x11), (0xFF6A, 0xFF6B, 0xB6))
+    for fast in (False, True):
+        if fast:
+            code += cgb_double_speed() + load(0xFF4D) + expect(0xFE)
+        for index, data, salt in patterns:
+            code += write(index, 0xBF)
+            for i in range(64):
+                code += write(data, (((63 + i) & 63) * 73 + (salt ^ (0xFF if fast else 0))) & 255)
+            code += load(index) + expect(0xFF)
+        for index, data, salt in patterns:
+            for i in range(64):
+                code += write(index, 0x80 | i)
+                expected = (i * 73 + (salt ^ (0xFF if fast else 0))) & 255
+                code += load(data) + expect(expected) + load(data) + expect(expected)
+                code += load(index) + expect(0xC0 | i)
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL), *failures], cgb=True)
+
+
+def ppu_cram_ramp():
+    """Render BG attributes and OBJ palette selectors against distinct RGB555 ramps."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF4F, 0)
+    code += fill_pairs(0x8000, 8, 0xFF, 0) + copy(0x4000, 0x9800, 1024)
+    code += copy(0x4800, 0xFE00, 160)
+    code += write(0xFF4F, 1) + copy(0x4400, 0x9800, 1024) + write(0xFF4F, 0)
+    for slot in range(8):
+        red, green, blue = (slot * 4, (7 - slot) * 4, slot * 2 + 1)
+        for index, data, rgb in ((0xFF68, 0xFF69, (red, green, blue)),
+                                 (0xFF6A, 0xFF6B, (blue, red, green))):
+            r, g, b = rgb
+            word = (r | g << 5 | b << 10) | (slot % 2 << 15)
+            code += write(index, 0x80 | (8 * slot + 2))
+            code += write(data, word & 255) + write(data, word >> 8)
+    code += write(0xFF40, 0x93)
+    for line, index, data in ((71, 0xFF68, 0xFF69), (79, 0xFF6A, 0xFF6B)):
+        code += write(index, 0x82)
+        code += bytes([0xF0, 0x44, 0xFE, line, 0x20, 0xFA]) + wait_stat(3)
+        code += write(data, 0x1F)
+    code += bytes([0x18, 0xFE])
+    attrs = bytes(min(x // 2, 7) for x in range(32)) * 32
+    sprites = bytes(v for y in (16, 80) for slot in range(8) for v in (y + 16, 8 + 16 * slot, 0, slot)) + bytes(96)
+    return cartridge([(0x150, code), (0x4000, bytes(1024)), (0x4400, attrs), (0x4800, sprites)], cgb=True)
+
+
+def ppu_cram_ramp_reference(x, y):
+    """Sample the palette swatches at 16-pixel intervals, with OBJ overlays."""
+    slot = min(x // 16, 7)
+    red, green, blue = slot * 4, 28 - slot * 4, slot * 2 + 1
+    rgb = (blue, red, green) if (16 <= y < 24 or 80 <= y < 88) and x < 128 and x % 16 < 8 else (red, green, blue)
+    return tuple(level * 255 // 31 for level in rgb)
+
+
 def register_lcd_bus(cgb):
     """Pan Docs Memory Map, Accessing VRAM and OAM, and Palettes."""
     failures = []
@@ -1899,6 +1962,8 @@ ROMS = {
     "ppu-dmg-palettes.gbc": lambda: ppu_dmg_palette_selectors(True),
     "ppu-obp0-scanline.gb": lambda: ppu_obp_scanline(0),
     "ppu-obp1-scanline.gb": lambda: ppu_obp_scanline(1),
+    "ppu-cram-bus.gbc": ppu_cram_bus,
+    "ppu-cram-ramp.gbc": ppu_cram_ramp,
     "register-lcd-bus.gb": lambda: register_lcd_bus(False),
     "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,
@@ -2857,6 +2922,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     write_rgb_png(os.path.join(out, "ppu-lcdc0-monochrome.png"), ppu_lcdc0_monochrome_reference)
     write_rgb_png(os.path.join(out, "ppu-obp-scanline.png"), ppu_obp_scanline_reference)
+    write_rgb_png(os.path.join(out, "ppu-cram-ramp.png"), ppu_cram_ramp_reference)
     for color, name, objects in ((False, "dmg", True), (True, "cgb", True), (False, "compat", False)):
         write_rgb_png(os.path.join(out, f"ppu-dmg-palettes-{name}.png"),
                       lambda x, y: ppu_dmg_palette_selectors_reference(x, y, color, objects))

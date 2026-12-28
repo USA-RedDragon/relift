@@ -114,7 +114,6 @@ registers	partial	mbc3:0x6000	Pin deliberately latches on any write, not only th
 registers	partial	mbc5:0x2000	ABI changes a low selector to 3 and lifted test uses small banks; add 00/80/FF selectors and prove low-byte writes preserve bit 8.
 registers	partial	mbc5:0x3000	Need 512-bank fixture comparing banks 0/100 and FF/1FF, mask upper seven bits, and preserve the low byte.
 modes	partial	ppu.cgbdmg	Header compatibility gate is not title/hash/key selection evidence. Add exact CGB-compat frames for known Nintendo title, fallback, and override when exposed.
-modes	partial	ppu.cgbpal	Add independent BG/OBJ auto-increment/wrap, RGB555 known ramp and blocked read/write render controls.
 modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX and verify remaining dots to next mode 2.
 modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/10-entry checks and explicit first-line exception after LCD on.
 modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. Add timed exit for normal WX and WX=0 plus nonzero SCX, and worst-case OBJ penalty.
