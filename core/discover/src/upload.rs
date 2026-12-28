@@ -33,7 +33,7 @@ pub trait Bytes {
 pub trait Map {
     /// When an image was taken.
     type Moment: Copy;
-    /// The moment a writer returned (or ran out of steps).
+    /// The moment a writer finished normally.
     fn end(&self) -> Self::Moment;
     /// The address a CPU address decodes to (its mask).
     fn addr(&self, a: u32) -> u32;
@@ -688,10 +688,7 @@ fn recover_inner<M: Map>(
             if rejected {
                 continue;
             }
-            let ended = matches!(
-                why.as_str(),
-                "returned" | "step-limit" | "stopped" | "halt-loop"
-            );
+            let ended = matches!(why.as_str(), "returned" | "stopped" | "halt-loop");
             let last = !ended && ram_zero && eng.callers_of(fid).is_empty();
             let observed_release = !allow_ram_zero && !m.snaps.is_empty();
             if !release_only && !ended && !last && !observed_release {

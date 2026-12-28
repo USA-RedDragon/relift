@@ -821,3 +821,33 @@ fn paths_at_different_stack_depths_keep_their_own_returns() {
     assert_eq!(open_sites(&r), [0x220E]);
     assert_eq!(r.m68k.indirect[&0x220E].targets, [0x2A00].into());
 }
+
+#[test]
+fn step_limit_retries_the_caller_without_inventing_an_end_image() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0, 0x1000, 0x4E72, 0x2700]);
+    c.words(
+        0x1000,
+        &[
+            0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x13FC, 0x0076, 0x00A0,
+            0, 0x33FC, 0, 0x00A1, 0x1100, 0x4E71, 0x60FC,
+        ],
+    );
+    let report = run(&c);
+    assert!(
+        report
+            .runs
+            .iter()
+            .any(|r| r.entry == 0x1000 && r.result == "step-limit")
+    );
+    assert!(
+        report
+            .runs
+            .iter()
+            .any(|r| r.entry == RESET && !r.callers.is_empty()),
+        "{:?}",
+        report.runs
+    );
+    assert_eq!(report.images.len(), 1);
+    assert_eq!(report.images[0].moment, Moment::BusRelease);
+}
