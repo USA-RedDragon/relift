@@ -504,6 +504,22 @@ static const rl_audio_backend g_tap = {
     .pause = tap_pause,
 };
 
+rl_audio_out *rl_audio_open_strict(uint32_t rate, uint32_t channels)
+{
+    const rl_audio_backend *b = rl_audio_backend_current();
+    if (b == &g_null_audio)
+        return NULL;
+    rl_audio_out *out = tap_open(b, rate, channels);
+    if (!out)
+        return NULL;
+    const rl_audio_backend *inner = ((tap_out *)out)->in->b;
+    if (inner == &g_null_audio || inner == &g_late) {
+        rl_audio_close(out);
+        return NULL;
+    }
+    return out;
+}
+
 rl_audio_out *rl_audio_open(uint32_t rate, uint32_t channels)
 {
     const rl_audio_backend *b = rl_audio_backend_current();

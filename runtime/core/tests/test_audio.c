@@ -214,6 +214,48 @@ static const rl_audio_backend g_slow = {
     .pause = slow_pause,
 };
 
+static rl_audio_out *strict_failed_open(uint32_t rate, uint32_t channels)
+{
+    (void)rate;
+    (void)channels;
+    return NULL;
+}
+
+TEST(audio_strict_rejects_null_output)
+{
+    rl_audio_set_backend(rl_audio_null_backend());
+    CHECK(!rl_audio_open_strict(48000, 2));
+}
+
+TEST(audio_strict_rejects_fallback_after_device_failure)
+{
+    static const rl_audio_backend failed = { .name = "failed", .open = strict_failed_open };
+    rl_audio_set_backend(&failed);
+    CHECK(!rl_audio_open_strict(48000, 2));
+}
+
+TEST(audio_strict_rejects_late_output_and_closes_it)
+{
+    setenv("RELIFT_AUDIO_OPEN_MS", "100", 1);
+    rl_audio_set_backend(&g_slow);
+    CHECK(!rl_audio_open_strict(48000, 2));
+    CHECK_EQ(wait_for(&g_fake_closed, 1), 1);
+    CHECK_EQ(g_fake_frames, 0);
+}
+
+TEST(audio_strict_keeps_timely_output_on_the_shared_path)
+{
+    setenv("RELIFT_AUDIO_OPEN_MS", "3000", 1);
+    rl_audio_set_backend(&g_slow);
+    rl_audio_out *out = rl_audio_open_strict(48000, 2);
+    CHECK(out);
+    int16_t samples[32] = {0};
+    rl_audio_write(out, samples, 16);
+    CHECK_EQ(g_fake_frames, 16);
+    rl_audio_close(out);
+    CHECK_EQ(g_fake_closed, 1);
+}
+
 TEST(audio_late_open_switches_the_stream_to_the_host_backend)
 {
     setenv("RELIFT_AUDIO_OPEN_MS", "200", 1);

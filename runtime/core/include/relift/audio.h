@@ -86,6 +86,7 @@ RL_RUNTIME_API const rl_audio_backend *rl_audio_backend_current(void);
  * null output's timing in that case. NULL only when the null output fails.
  */
 RL_RUNTIME_API rl_audio_out *rl_audio_open(uint32_t rate, uint32_t channels);
+RL_RUNTIME_API rl_audio_out *rl_audio_open_strict(uint32_t rate, uint32_t channels);
 /** @brief Closes a stream; NULL is allowed. */
 RL_RUNTIME_API void rl_audio_close(rl_audio_out *o);
 /** @brief Queues frames. */
