@@ -93,8 +93,8 @@ gpu	partial	pica:0x0252 pica:0x0254	geometry subdivision mode: MISC0 = 1 and MIS
 gpu	partial	pica:0x0289 pica:0x028B pica:0x028C	geometry input layout: the point- and variable-mode register order and the EMIT slot order (0,1,2 or 0,2,1 by winding) are assumed, not yet confirmed by a hardware capture or homebrew test
 ipc	partial	hid:USER:0x0001	hid:SPVR writes CFG 0x40000 for this boot only; upper halfword behavior is unknown and stops before any write
 ipc	partial	dsp::DSP:0x001F	empty virtual headphone jack only; no insertion source or forced output routing
-ipc	partial	soc:U:0x0002 soc:U:0x0006	native IPv4 stream and datagram only, loopback nonblocking transport; external connect stays offline and browser retains guest-only descriptors without transport
+ipc	partial	soc:U:0x0002 soc:U:0x0006	native IPv4 stream and datagram only, loopback transport; external connect stays offline and browser retains guest-only descriptors without transport
 ipc	partial	soc:U:0x0003 soc:U:0x0005	explicit IPv4 loopback bind and listen only; wildcard, other interfaces and implicit bind stop before host network I/O
-ipc	partial	soc:U:0x0004 soc:U:0x0017 soc:U:0x0018	native IPv4 endpoint addresses into the SDK's 28-byte buffer; accept only from a nonblocking listener; raw copyout edge cases not verified
-ipc	partial	soc:U:0x0007 soc:U:0x0008	loopback IPv4 UDP and nonblocking TCP with short reads, EOF and reset; blocking UDP yields the guest core; no external peers or unresolved raw copyout cases
-ipc	partial	soc:U:0x0009 soc:U:0x000A	loopback nonblocking IPv4 UDP with explicit peer and connected TCP without a destination; no external peers, explicit stream destinations or blocking sends
+ipc	partial	soc:U:0x0004 soc:U:0x0017 soc:U:0x0018	native IPv4 endpoint addresses into the SDK's 28-byte buffer; accept from an explicitly bound listener; raw copyout edge cases not verified
+ipc	partial	soc:U:0x0007 soc:U:0x0008	loopback IPv4 UDP and TCP with short reads, EOF and reset; blocking reads yield the guest core; no external peers or unresolved raw copyout cases
+ipc	partial	soc:U:0x0009 soc:U:0x000A	loopback nonblocking IPv4 UDP with explicit peer and blocking or nonblocking TCP without a destination; no external peers, explicit stream destinations or blocking UDP sends

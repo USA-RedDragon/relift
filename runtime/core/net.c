@@ -162,10 +162,11 @@ bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port, int *error)
     return false;
 }
 
-static int socket_error(void)
-{
 #ifdef _WIN32
-    switch (WSAGetLastError()) {
+static int translate_socket_error(int error)
+{
+    switch (error) {
+    case 0: return 0;
     case WSAEACCES: return EACCES;
     case WSAEADDRINUSE: return EADDRINUSE;
     case WSAEADDRNOTAVAIL: return EADDRNOTAVAIL;
@@ -193,6 +194,13 @@ static int socket_error(void)
     case WSAEWOULDBLOCK: return EAGAIN;
     default: return EIO;
     }
+}
+#endif
+
+static int socket_error(void)
+{
+#ifdef _WIN32
+    return translate_socket_error(WSAGetLastError());
 #else
     return errno;
 #endif
@@ -397,6 +405,16 @@ int rl_net_error(rl_net_sock *s)
     if (getsockopt(s->fd, SOL_SOCKET, SO_ERROR, (char *)&e, &len) != 0)
         return -1;
     return e;
+}
+
+int rl_net_pending_error(rl_net_sock *s)
+{
+    int error = rl_net_error(s);
+#ifdef _WIN32
+    if (error >= 0)
+        error = translate_socket_error(error);
+#endif
+    return error;
 }
 
 static long result(long n) { return n >= 0 ? n : (would_block() ? RL_NET_AGAIN : RL_NET_FAILED); }

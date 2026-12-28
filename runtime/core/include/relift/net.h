@@ -69,6 +69,7 @@ RL_RUNTIME_API rl_net_sock *rl_net_tcp_connect(uint32_t local_ip, uint32_t ip, u
 RL_RUNTIME_API rl_net_sock *rl_net_tcp_accept(rl_net_sock *s, uint32_t *ip, uint16_t *port);
 /** @brief The pending error of a socket (0 none), as SO_ERROR says; a connect that failed shows here. */
 RL_RUNTIME_API int rl_net_error(rl_net_sock *s);
+RL_RUNTIME_API int rl_net_pending_error(rl_net_sock *s);
 
 /** @brief Sends on a connected socket; bytes sent, or RL_NET_AGAIN or RL_NET_FAILED. */
 RL_RUNTIME_API long rl_net_send(rl_net_sock *s, const void *data, size_t len);

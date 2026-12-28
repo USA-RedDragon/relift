@@ -64,6 +64,9 @@ static uint64_t entry_srv_dynamic_waiter(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_soc_blocking(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_soc_block_competing(rl_ctx *c, uint8_t *mem);
 
+static uint64_t entry_soc_tcp_blocking(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_soc_tcp_worker(rl_ctx *c, uint8_t *mem);
+
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
     { TEXT + 4, 4, RL_FN_MAY_UNWIND, entry_apt_registration },
@@ -82,6 +85,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 60, 4, RL_FN_MAY_UNWIND, entry_srv_dynamic_waiter },
     { TEXT + 64, 4, RL_FN_MAY_UNWIND, entry_soc_blocking },
     { TEXT + 68, 4, RL_FN_MAY_UNWIND, entry_soc_block_competing },
+    { TEXT + 72, 4, RL_FN_MAY_UNWIND, entry_soc_tcp_blocking },
+    { TEXT + 76, 4, RL_FN_MAY_UNWIND, entry_soc_tcp_worker },
 };
 
 static bool boot_model(bool new_prod)
@@ -2668,6 +2673,188 @@ static void soc_wait_on_same_core(uint32_t mode)
 TEST(soc_blocking_receive_yields_to_same_core) { soc_wait_on_same_core(0); }
 TEST(soc_blocking_receive_cancels_on_descriptor_close) { soc_wait_on_same_core(1); }
 TEST(soc_blocking_receive_cancels_on_process_exit) { soc_wait_on_same_core(2); }
+
+static rl_net_sock *soc_tcp_peer;
+
+static uint64_t entry_soc_tcp_worker(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t mode = ctr_read32(BUF), soc = ctr_read32(BUF + 4), fd = ctr_read32(BUF + 8);
+    if (ctr_read32(BUF + 16) != 0x5EA7C001u)
+        return (uint64_t)svc(c, 0x09);
+    ctr_write32(BUF + 20, 0xABCDEF01u);
+    if (mode == 3)
+        return (uint64_t)svc(c, 0x03);
+    if (mode == 2) {
+        uint32_t out[16];
+        const uint32_t close[] = { 0x000B0042u, fd, 0x20, 0 };
+        if (request_running(c, soc, close, 4, out) == RL_OK && out[1] == CTR_OK && out[2] == 0)
+            ctr_write32(BUF + 24, 1);
+    } else if (mode == 1) {
+        const uint32_t ip = 0x7F000001u;
+        soc_tcp_peer = rl_net_tcp_connect(ip, ip, (uint16_t)ctr_read32(BUF + 12));
+        if (soc_tcp_peer)
+            ctr_write32(BUF + 24, 1);
+    } else if (mode == 4) {
+        uint8_t buf[8192];
+        size_t total = 0, required = ctr_read32(BUF + 12);
+        const uint8_t events[] = { RL_NET_IN };
+        uint8_t got[1];
+        while (total < required && rl_net_poll(&soc_tcp_peer, events, got, 1, 100) == 1) {
+            long count = rl_net_recv(soc_tcp_peer, buf, sizeof buf);
+            if (count <= 0)
+                break;
+            total += (size_t)count;
+        }
+        if (total >= required)
+            ctr_write32(BUF + 24, 1);
+    } else {
+        const uint8_t bytes[] = { 0x15, 0x36, 0x89 };
+        if (rl_net_send(soc_tcp_peer, bytes, sizeof bytes) == (long)sizeof bytes)
+            ctr_write32(BUF + 24, 1);
+    }
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t entry_soc_tcp_blocking(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t mode = ctr_read32(BUF), soc = service(c, "soc:U"), fd = 0, out[16];
+    const uint32_t address = BUF + CTR_PAGE;
+    if (mode == 1) {
+        if (!soc_init_fixture(c, soc))
+            return (uint64_t)svc(c, 0x03);
+        fd = soc_open_fixture(c, soc, true);
+        const uint8_t addr[] = {8, 2, 0, 0, 127, 0, 0, 1};
+        const uint32_t bind[] = {0x00050084u, fd, 8, 0x20, 0, 0x20002, address};
+        const uint32_t listen[] = {0x00030082u, fd, 4, 0x20, 0};
+        const uint32_t name[] = {0x00170082u, fd, 28, 0x20, 0};
+        uint8_t native[8];
+        if (!fd || !ctr_write(address, addr, sizeof addr) || request_running(c,soc,bind,7,out) || out[1] || out[2] ||
+            request_running(c,soc,listen,5,out) || out[1] || out[2])
+            return (uint64_t)svc(c, 0x03);
+        receive_buffer(c, 0, address, 28);
+        if (request_running(c,soc,name,5,out) || out[1] || out[2] || !ctr_read(address,native,sizeof native))
+            return (uint64_t)svc(c, 0x03);
+        ctr_write32(BUF + 12, (uint32_t)native[2] << 8 | native[3]);
+    } else {
+        rl_net_sock *server = rl_net_tcp_listen(0x7F000001u, 0, 1);
+        if (!server)
+            return (uint64_t)svc(c, 0x03);
+        soc_tcp_peer = soc_stream_fixture(c, soc, server, &fd);
+        rl_net_close(server);
+        if (!soc_tcp_peer)
+            return (uint64_t)svc(c, 0x03);
+        if (mode == 4) {
+            const uint8_t fill[8192] = {0};
+            uint32_t total = 0;
+            if (!ctr_write(BUF + 2 * CTR_PAGE, fill, sizeof fill))
+                return (uint64_t)svc(c, 0x03);
+            for (unsigned i = 0; i < 4096; i++) {
+                if (soc_stream_write(c, soc, fd, sizeof fill, out) || out[1])
+                    return (uint64_t)svc(c, 0x03);
+                if ((int32_t)out[2] == -6)
+                    break;
+                if (!(out[2] && out[2] <= sizeof fill))
+                    return (uint64_t)svc(c, 0x03);
+                total += out[2];
+            }
+            if ((int32_t)out[2] != -6)
+                return (uint64_t)svc(c, 0x03);
+            ctr_write32(BUF + 12, total);
+        }
+        const uint32_t blocking[] = {0x001300C2u, fd, 4, 0, 0x20, 0};
+        if (request_running(c,soc,blocking,6,out) || out[1] || out[2])
+            return (uint64_t)svc(c, 0x03);
+    }
+    ctr_write32(BUF + 4, soc);
+    ctr_write32(BUF + 8, fd);
+    c->r[0] = 0x38;
+    c->r[1] = TEXT + 76;
+    c->r[2] = 0;
+    c->r[3] = CTR_STACK_TOP - 0x4000u;
+    c->r[4] = 0;
+    if (svc(c, 0x08) != RL_OK || c->r[0] != CTR_OK)
+        return (uint64_t)svc(c, 0x03);
+    ctr_write32(BUF + 16, 0x5EA7C001u);
+    int status;
+    if (mode == 1) {
+        const uint32_t accept[] = {0x00040082u, fd, 28, 0x20, 0};
+        status = request_running(c, soc, accept, 5, out);
+    } else if (mode == 4) {
+        status = soc_stream_write(c, soc, fd, 8192, out);
+    } else {
+        status = soc_stream_read(c, soc, fd, 4, 0, out);
+    }
+    if (status == RL_OK && out[1] == CTR_OK && (int32_t)out[2] > 0)
+        ctr_write32(BUF + 28, out[2]);
+    return status == RL_OK ? (uint64_t)svc(c, 0x03) : (uint64_t)status;
+}
+
+static void soc_tcp_block_case(uint32_t mode)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, mode);
+    uint32_t code = UINT32_MAX;
+    int status = ctr_run_main(TEXT + 72, 0x30, &code);
+    rl_net_close(soc_tcp_peer);
+    soc_tcp_peer = NULL;
+    CHECK_EQ(status, 0);
+    CHECK_EQ(ctr_read32(BUF + 16), 0x5EA7C001u);
+    CHECK_EQ(ctr_read32(BUF + 20), 0xABCDEF01u);
+    if (mode == 2) {
+        CHECK_EQ(code, 70u);
+        CHECK_EQ(ctr_read32(BUF + 24), 1u);
+        CHECK_EQ(ctr_read32(BUF + 28), 0u);
+    } else if (mode == 3) {
+        CHECK_EQ(code, 0u);
+        CHECK_EQ(ctr_read32(BUF + 28), 0u);
+    } else {
+        CHECK_EQ(code, 0u);
+        CHECK_EQ(ctr_read32(BUF + 24), 1u);
+        CHECK(ctr_read32(BUF + 28) > 0);
+        if (!mode) {
+            const uint8_t wanted[] = {0x15, 0x36, 0x89};
+            uint8_t got[3];
+            CHECK_EQ(ctr_read32(BUF + 28), 3u);
+            CHECK(ctr_read(BUF + 2 * CTR_PAGE, got, sizeof got));
+            CHECK(memcmp(got, wanted, sizeof got) == 0);
+        }
+    }
+}
+
+TEST(soc_tcp_blocking_recv_yields_to_same_core) { soc_tcp_block_case(0); }
+TEST(soc_tcp_blocking_accept_yields_to_same_core) { soc_tcp_block_case(1); }
+TEST(soc_tcp_blocking_recv_cancels_on_close) { soc_tcp_block_case(2); }
+TEST(soc_tcp_blocking_recv_cancels_on_exit) { soc_tcp_block_case(3); }
+TEST(soc_tcp_blocking_send_completes_after_peer_drain) { soc_tcp_block_case(4); }
+
+TEST(soc_tcp_blocking_connect_reaches_host_listener)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_net_sock *server = rl_net_tcp_listen(0x7F000001u, 0, 1);
+    CHECK(server != NULL);
+    uint16_t port = 0;
+    CHECK(rl_net_local(server, NULL, &port) && port);
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc_init_fixture(c, soc));
+    uint32_t fd = soc_open_fixture(c, soc, true);
+    CHECK(fd != 0);
+    const uint8_t addr[] = {8, 2, (uint8_t)(port >> 8), (uint8_t)port, 127, 0, 0, 1};
+    CHECK(ctr_write(BUF + CTR_PAGE, addr, sizeof addr));
+    const uint32_t connect[] = {0x00060084u, fd, 8, 0x20, 0, 0x20002, BUF + CTR_PAGE};
+    CHECK_EQ(request(c, soc, connect, 7, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    rl_net_sock *peer = rl_net_tcp_accept(server, NULL, NULL);
+    CHECK(peer != NULL);
+    rl_net_close(peer);
+    rl_net_close(server);
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+}
 
 TEST(network_initializers_follow_libctru_buffer_lifetimes)
 {

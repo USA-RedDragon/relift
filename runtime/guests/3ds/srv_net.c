@@ -219,6 +219,46 @@ static bool reply_socket_address(ctr_call *k, int result, uint32_t ip, uint16_t 
     return write_socket_address(k, 0, ip, port);
 }
 
+struct socket_wait {
+    rl_net_sock *host;
+    uint8_t events;
+    int ready;
+};
+
+static void poll_socket(void *arg)
+{
+    struct socket_wait *wait = arg;
+    uint8_t revents = 0;
+    wait->ready = rl_net_poll(&wait->host, &wait->events, &revents, 1, 10);
+}
+
+static bool has_session_handle(const ctr_session *session)
+{
+    for (uint32_t i = 1; i < ctr_p.handle_cap; i++)
+        if (ctr_p.handles[i] == &session->o)
+            return true;
+    return false;
+}
+
+static int wait_socket(ctr_call *k, struct soc_socket *slot, uint8_t events, bool *ready)
+{
+    struct soc_endpoint *endpoint = slot->endpoint;
+    endpoint->refs++;
+    struct socket_wait wait = { .host = endpoint->host, .events = events };
+    bool running = ctr_external_wait(k->t, poll_socket, &wait);
+    bool open = k->s == socket_owner && slot->endpoint == endpoint && has_session_handle(k->s);
+    release_endpoint(endpoint);
+    if (!running)
+        return 1;
+    if (!open)
+        return ctr_unsupported(k, "socket closed while waiting for readiness");
+    if (wait.ready < 0)
+        return ctr_unsupported(k, "native socket readiness wait failed");
+    if (ready)
+        *ready = wait.ready > 0;
+    return 0;
+}
+
 static int bind_loopback_datagram(struct soc_socket *slot)
 {
     if (slot->bound)
@@ -277,10 +317,19 @@ static int socket_operation(ctr_call *k)
 #else
     if (!loopback(ip))
         return socket_result(k, -38);
-    if (slot->type == 1 && !(slot->flags & 4u))
-        return ctr_unsupported(k, "blocking loopback connect");
     int error = slot->type == 2 ? bind_loopback_datagram(slot) : 0;
-    return socket_host_result(k, error ? error : rl_net_connect(slot->endpoint->host, ip, port));
+    if (!error)
+        error = rl_net_connect(slot->endpoint->host, ip, port);
+    if (slot->type == 1 && !(slot->flags & 4u) && (error == EINPROGRESS || error == EALREADY)) {
+        bool ready = false;
+        while (!ready) {
+            int status = wait_socket(k, slot, RL_NET_OUT, &ready);
+            if (status)
+                return status;
+        }
+        error = rl_net_pending_error(slot->endpoint->host);
+    }
+    return socket_host_result(k, error);
 #endif
 }
 
@@ -321,15 +370,27 @@ static int socket_endpoint(ctr_call *k)
     uint32_t ip;
     uint16_t port;
     if (k->r.id == 4) {
-        if (!(slot->flags & 4u))
-            return ctr_unsupported(k, "blocking loopback accept");
-        unsigned free_slot = socket_slot();
-        if (free_slot == sizeof sockets / sizeof sockets[0])
-            return socket_result(k, -33);
-        int error = 0;
-        rl_net_sock *host = rl_net_accept(slot->endpoint->host, &ip, &port, &error);
-        if (!host)
-            return socket_host_result(k, error);
+        if (!slot->bound || slot->type != 1)
+            return ctr_unsupported(k, "accept requires a bound IPv4 stream socket");
+        bool blocking = !(slot->flags & 4u);
+        unsigned free_slot;
+        rl_net_sock *host;
+        for (;;) {
+            free_slot = socket_slot();
+            if (free_slot == sizeof sockets / sizeof sockets[0])
+                return socket_result(k, -33);
+            int error = 0;
+            host = rl_net_accept(slot->endpoint->host, &ip, &port, &error);
+            if (host)
+                break;
+            if (!blocking || (error != EAGAIN && error != EWOULDBLOCK))
+                return socket_host_result(k, error);
+            int status = wait_socket(k, slot, RL_NET_IN, NULL);
+            if (status)
+                return status;
+            if (!socket_output(k, 0, 28))
+                return ctr_unsupported(k, "accept output changed while waiting");
+        }
         if (!loopback(ip)) {
             rl_net_close(host);
             return ctr_unsupported(k, "accept requires a loopback peer");
@@ -390,43 +451,6 @@ static int datagram_send(ctr_call *k, struct soc_socket *slot, bool mapped, uint
     return 0;
 }
 
-struct datagram_wait {
-    rl_net_sock *host;
-    int ready;
-};
-
-static void poll_datagram(void *arg)
-{
-    struct datagram_wait *wait = arg;
-    uint8_t events = RL_NET_IN, revents = 0;
-    wait->ready = rl_net_poll(&wait->host, &events, &revents, 1, 10);
-}
-
-static bool has_session_handle(const ctr_session *session)
-{
-    for (uint32_t i = 1; i < ctr_p.handle_cap; i++)
-        if (ctr_p.handles[i] == &session->o)
-            return true;
-    return false;
-}
-
-static int wait_datagram(ctr_call *k, struct soc_socket *slot)
-{
-    struct soc_endpoint *endpoint = slot->endpoint;
-    endpoint->refs++;
-    struct datagram_wait wait = { .host = endpoint->host };
-    bool running = ctr_external_wait(k->t, poll_datagram, &wait);
-    bool open = k->s == socket_owner && slot->endpoint == endpoint && has_session_handle(k->s);
-    release_endpoint(endpoint);
-    if (!running)
-        return 1;
-    if (!open)
-        return ctr_unsupported(k, "socket closed while waiting for a datagram");
-    if (wait.ready < 0)
-        return ctr_unsupported(k, "native datagram readiness wait failed");
-    return 0;
-}
-
 static int datagram_receive(ctr_call *k, struct soc_socket *slot, bool mapped, uint32_t len, uint32_t address)
 {
     unsigned addr_index = mapped ? 0u : 1u;
@@ -441,7 +465,7 @@ static int datagram_receive(ctr_call *k, struct soc_socket *slot, bool mapped, u
     bool blocking = !(slot->flags & 4u);
     long count = rl_net_recvfrom_error(slot->endpoint->host, buf, len, &ip, &port, &error);
     while (count == RL_NET_AGAIN && blocking) {
-        int status = wait_datagram(k, slot);
+        int status = wait_socket(k, slot, RL_NET_IN, NULL);
         if (status) {
             free(buf);
             return status;
@@ -517,8 +541,28 @@ static int stream_transfer(ctr_call *k, struct soc_socket *slot, bool receive, b
     }
     int error = 0;
     bool urgent = (flags & 1u) != 0, peek = (flags & 2u) != 0;
-    long count = receive ? rl_net_recv_error(host, buf, len, urgent, peek, &error)
-                         : rl_net_send_error(host, buf, len, urgent, &error);
+    bool blocking = !(slot->flags & 4u) && !(flags & 4u);
+    long count;
+    for (;;) {
+        count = receive ? rl_net_recv_error(host, buf, len, urgent, peek, &error)
+                        : rl_net_send_error(host, buf, len, urgent, &error);
+        if (count != RL_NET_AGAIN || !blocking)
+            break;
+        if (urgent) {
+            free(buf);
+            return ctr_unsupported(k, "blocking urgent stream readiness");
+        }
+        int status = wait_socket(k, slot, receive ? RL_NET_IN : RL_NET_OUT, NULL);
+        if (status) {
+            free(buf);
+            return status;
+        }
+        if (receive && ((mapped ? !ctr_mem_ok(address, len, true) : !socket_output(k, 0, len)) ||
+                        (name_len && !socket_output(k, name_slot, 28)))) {
+            free(buf);
+            return ctr_unsupported(k, "stream receive output changed while waiting");
+        }
+    }
     int value = count >= 0 ? (int)count : socket_errno(error);
     if (count < 0 && value >= 0) {
         free(buf);
@@ -557,7 +601,7 @@ static int socket_datagram(ctr_call *k)
         return ctr_reply(k, 0xD8E07007u, 1);
     bool stream = slot->type == 1;
     uint32_t flags = k->cmd[3];
-    if (stream ? ((flags & ~(receive ? 7u : 5u)) || (!(slot->flags & 4u) && !(flags & 4u)))
+    if (stream ? (flags & ~(receive ? 7u : 5u))
                : ((!receive && !(slot->flags & 4u)) || flags))
         return ctr_unsupported(k, "unsupported socket transfer flags or blocking mode");
     uint32_t address = 0, len = k->cmd[2];
