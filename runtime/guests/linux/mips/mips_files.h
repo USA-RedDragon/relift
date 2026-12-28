@@ -12,7 +12,7 @@
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
-    MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
+    MARG_DIRENT, MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
@@ -284,6 +284,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4212, 0, 0}, NR_ftruncate, MARG_PAIR},
         {{4217, 6026, 5026}, NR_mincore, MARG_DIRECT},
         {{4218, 6027, 5027}, NR_madvise, MARG_DIRECT},
+        {{4141, 6076, 5076}, NR_getdents64, MARG_DIRENT},
         {{4219, 6299, 5308}, NR_getdents64, MARG_DIRECT},
         {{4289, 6252, 5248}, NR_mkdirat, MARG_DIRECT},
         {{4294, 6257, 5253}, NR_unlinkat, MARG_DIRECT},
@@ -591,6 +592,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             args[5] = tail[1];
         }
         break;
+    case MARG_DIRENT:
+        *result = lx_mips_file_result(c, lx_arch_name, lx_fs_getdents(c, mem, args));
+        return true;
     case MARG_STATFS:
     case MARG_STATFS64:
         *result = lx_mips_file_result(c, lx_arch_name, mips_statfs(abi == LX_MIPS_N64,

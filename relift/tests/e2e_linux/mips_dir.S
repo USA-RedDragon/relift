@@ -6,6 +6,7 @@
 .equ SYS_getcwd, 5077
 .equ SYS_mkdir, 5081
 .equ SYS_open, 5002
+.equ SYS_getdents, 5076
 .equ SYS_mkdirat, 5248
 .equ SYS_access, 5020
 .equ SYS_faccessat, 5259
@@ -35,6 +36,7 @@
 .equ SYS_getcwd, 6077
 .equ SYS_mkdir, 6081
 .equ SYS_open, 6002
+.equ SYS_getdents, 6076
 .equ SYS_mkdirat, 6252
 .equ SYS_access, 6020
 .equ SYS_faccessat, 6263
@@ -65,6 +67,7 @@
 .equ SYS_getcwd, 4203
 .equ SYS_mkdir, 4039
 .equ SYS_open, 4005
+.equ SYS_getdents, 4141
 .equ SYS_mkdirat, 4289
 .equ SYS_access, 4033
 .equ SYS_faccessat, 4300
@@ -169,6 +172,43 @@ record:
 #endif
     bne $2, $zero, record
     nop
+    PTR $4, base
+    move $5, $zero
+    move $6, $zero
+    call SYS_open
+    move $17, $2
+    move $4, $17
+    ADD $5, $sp, 128
+    addiu $6, $zero, 1024
+    call SYS_getdents
+    ADD $10, $sp, 128
+    move $11, $zero
+old_record:
+#if ABI_BITS == 64
+    lhu $8, 16($10)
+    sltiu $9, $8, 21
+    check $9, 0
+    andi $9, $8, 7
+#else
+    lhu $8, 8($10)
+    sltiu $9, $8, 13
+    check $9, 0
+    andi $9, $8, 3
+#endif
+    check $9, 0
+    sltu $9, $2, $8
+    check $9, 0
+    subu $2, $2, $8
+#if ABI_BITS
+    daddu $10, $10, $8
+#else
+    addu $10, $10, $8
+#endif
+    bne $2, $zero, old_record
+    addiu $11, $11, 1
+    check $11, 3
+    move $4, $17
+    call SYS_close
     PTR $4, base
     call SYS_chdir
     PTR $4, up
