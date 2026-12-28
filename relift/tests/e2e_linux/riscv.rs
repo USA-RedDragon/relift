@@ -183,7 +183,13 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
     if cfg!(target_arch = "x86_64") && ext == "c" {
         let native = root.join("native");
         let out = relift_proc::command(&clang)
-            .args(["-O2", "-nostdlib", "-static", "-fno-stack-protector"])
+            .args([
+                "-O2",
+                "-nostdlib",
+                "-static",
+                "-fno-stack-protector",
+                "-fno-builtin",
+            ])
             .arg(&source)
             .arg("-o")
             .arg(&native)
@@ -209,6 +215,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             march,
             abi,
             "-fuse-ld=lld",
+            "-fno-builtin",
             "-nostdlib",
             "-static",
             "-O2",

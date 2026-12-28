@@ -171,7 +171,13 @@ fn io_uring_unavailable_leaves_synchronous_io_usable() {
         (&guest, [].as_slice()),
     ] {
         let out = relift_proc::command(&clang)
-            .args(["-O2", "-nostdlib", "-static", "-fno-stack-protector"])
+            .args([
+                "-O2",
+                "-nostdlib",
+                "-static",
+                "-fno-stack-protector",
+                "-fno-builtin",
+            ])
             .args(definitions)
             .arg(&source)
             .arg("-o")
@@ -223,7 +229,13 @@ fn ppc32_basic_file_mutations_match_the_native_kernel() {
     ];
     for (output, flags) in [(&native, [].as_slice()), (&guest, cross.as_slice())] {
         let out = relift_proc::command(&clang)
-            .args(["-O2", "-nostdlib", "-static", "-fno-stack-protector"])
+            .args([
+                "-O2",
+                "-nostdlib",
+                "-static",
+                "-fno-stack-protector",
+                "-fno-builtin",
+            ])
             .args(flags)
             .arg(&source)
             .arg("-o")

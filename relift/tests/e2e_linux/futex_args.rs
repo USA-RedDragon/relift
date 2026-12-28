@@ -98,6 +98,7 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
             "-fno-pie",
             "-fno-stack-protector",
             "-fuse-ld=lld",
+            "-fno-builtin",
             "-nostdlib",
             "-static",
         ])
