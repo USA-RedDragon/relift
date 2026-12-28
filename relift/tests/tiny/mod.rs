@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use relift_switch_formats::nso::{NsoSpec, build};
 
-mod deadline;
+pub(crate) mod deadline;
 pub mod seed;
 
 /// Where picasso (devkitPro's shader assembler) is looked for, in order:

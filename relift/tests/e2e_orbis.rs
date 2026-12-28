@@ -1046,6 +1046,7 @@ use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod native_ps5 {
     mod draw;
+    mod edges;
     use super::{ImportSpec, Spec, synth, tiny};
     use std::path::{Path, PathBuf};
 
@@ -1212,10 +1213,11 @@ mod native_ps5 {
         let (dir, built) = build(&root, name, bytes, "whole");
         assert!(built.status.success(), "{built:?}");
         assert!(!dir.join("analysis/0.zst").exists());
-        let out = relift_proc::command(dir.join(name))
-            .current_dir(root.join(name))
-            .output()
-            .unwrap();
+        let out = tiny::deadline::child_output(
+            relift_proc::command(dir.join(name)).current_dir(root.join(name)),
+            std::time::Duration::from_secs(10),
+        )
+        .unwrap();
         let log = String::from_utf8_lossy(&out.stderr);
         if unsupported(&out) {
             std::fs::remove_dir_all(root).unwrap();
