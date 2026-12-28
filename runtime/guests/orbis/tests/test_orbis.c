@@ -8179,6 +8179,56 @@ TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
 }
 #endif
 
+TEST(orbis_ps5_agc_populated_context_pairs_round_trip)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t at = INSTANCE_WORDS, table = at + 64;
+    const uint64_t builder[] = { at, at + 20, at, at + 20 };
+    const uint32_t pairs[] = { 0x191, 0x400, 0x29b, 2 };
+    const uint32_t packet[] = { 0xc0039f00, (uint32_t)table, (uint32_t)(table >> 32), 0x80000000, 2 };
+    uint32_t got[5];
+    CHECK(rl_orbis_write(INSTANCE_DCB, builder, sizeof builder));
+    CHECK(rl_orbis_write(table, pairs, sizeof pairs));
+    CHECK_EQ(H3("sceAgcDcbSetCxRegistersIndirect", INSTANCE_DCB, table, 2), at);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), at + 20);
+    CHECK(rl_orbis_read(at, got, sizeof got));
+    CHECK(!memcmp(got, packet, sizeof packet));
+    CHECK(rl_orbis_read(table, got, sizeof pairs));
+    CHECK(!memcmp(got, pairs, sizeof pairs));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    bool ok = rl_orbis_pm4_run(p, at, 5) && rl_orbis_pm4_reg(p, 0xa191) == 0x400 && rl_orbis_pm4_reg(p, 0xa29b) == 2;
+    rl_orbis_pm4_free(p);
+    CHECK(ok);
+}
+
+#ifndef _WIN32
+static int invalid_cx_table(void *arg)
+{
+    unsigned mode = *(unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 92;
+    const uint64_t at = INSTANCE_WORDS;
+    const uint64_t builder[] = { at, at + 20, at, at + 20 };
+    const uint64_t tables[] = { 0, at + 65, DATA + RL_ORBIS_PAGE - 8, at + 64, at, INSTANCE_DCB, at + 64 };
+    const uint32_t pairs[] = { 0x191, 0x400, 0x2000, 0 };
+    if (!rl_orbis_write(INSTANCE_DCB, builder, sizeof builder) || !rl_orbis_write(at + 64, pairs, sizeof pairs))
+        return 93;
+    return (int)H3("sceAgcDcbSetCxRegistersIndirect", INSTANCE_DCB, tables[mode], mode == 3 ? 0x4000 : 2);
+}
+
+TEST(orbis_ps5_agc_invalid_context_tables_stop)
+{
+    for (unsigned mode = 0; mode < 7; ++mode) {
+        char out[4096];
+        CHECK_EQ(in_child(invalid_cx_table, &mode, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcDcbSetCxRegistersIndirect"));
+    }
+}
+#endif
+
 TEST(orbis_ps5_agc_indirect_register_builders_and_address_patches_share_a_packet)
 {
     g_c = boot(NULL);
@@ -8630,6 +8680,58 @@ static void agc_header(uint32_t h[76], unsigned stage)
     h[72] = 0x56478539;
 }
 
+static void agc_graphics_prim_shader(void)
+{
+    uint32_t h[96] = { 0 };
+    agc_header(h, 2);
+    h[10] = 320 - 40;
+    h[14] = 304 - 56;
+    h[16] = sizeof h;
+    h[21] = 1u << 16;
+    h[76] = 17;
+    h[80] = 0x25b;
+    h[81] = 2;
+    h[82] = 0x2d5;
+    h[83] = 0x02c12010;
+    h[88] = 0x29b;
+    h[89] = 2;
+    h[90] = 0x262;
+    h[91] = 1;
+    CHECK(rl_orbis_write(WORDS, h, sizeof h));
+    CHECK_EQ(H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER), 0);
+}
+
+TEST(orbis_ps5_agc_prim_state_uses_relocated_graphics_specials)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    agc_graphics_prim_shader();
+    const uint64_t cx = DATA + 0xa00, uc = cx + 280;
+    uint32_t guard[8];
+    memset(guard, 0xa5, sizeof guard);
+    CHECK(rl_orbis_write(cx, guard, sizeof guard));
+    CHECK(rl_orbis_write(uc, guard, sizeof guard));
+    CHECK_EQ(H6("sceAgcCreatePrimState", cx, uc, 0, WORDS, 4, 0), 0);
+    const uint32_t want_cx[] = { 0x2d5, 0x02c12010, 0x29b, 2, 0xa5a5a5a5 };
+    const uint32_t want_uc[] = { 0x25b, 2, 0x262, 1, 0x242, 4, 0xa5a5a5a5 };
+    CHECK(rl_orbis_read(cx, guard, sizeof guard));
+    CHECK(!memcmp(guard, want_cx, sizeof want_cx));
+    CHECK(rl_orbis_read(uc, guard, sizeof guard));
+    CHECK(!memcmp(guard, want_uc, sizeof want_uc));
+}
+
+TEST(orbis_ps5_agc_prim_state_preserves_per_stream_output_types)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    agc_graphics_prim_shader();
+    const uint64_t cx = DATA + 0xa00, uc = cx + 280;
+    const uint32_t type = 0x80000002u | (1u << 8) | (2u << 16) | (3u << 22);
+    CHECK(rl_orbis_write(WORDS + 356, &type, sizeof type));
+    CHECK_EQ(H6("sceAgcCreatePrimState", cx, uc, 0, WORDS, 4, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(cx + 8), ((uint64_t)type << 32) | 0x29b);
+}
+
 static void agc_prim_shader(void)
 {
     uint32_t h[76];
@@ -8678,7 +8780,15 @@ static int agc_prim_state_refusal(void *arg)
     g_c = boot(NULL);
     if (!g_c)
         return 91;
-    agc_prim_shader();
+    if (mode >= 4) {
+        agc_graphics_prim_shader();
+        const uint64_t fields[] = { 40, 56, 8, 32, 320 + 32, 320 + 36, 224, 320 + 36 };
+        const uint32_t values[] = { WORDS + 340, WORDS + 384, WORDS + 320, WORDS + 304, 0x242, 1, WORDS + 380, 0 };
+        if (!rl_orbis_write(WORDS + fields[mode - 4], &values[mode - 4], 4))
+            return 93;
+    } else {
+        agc_prim_shader();
+    }
     const uint64_t cx = DATA + 0xa00, uc = DATA + 0xc00;
     if (mode == 2) {
         uint32_t different = 3;
@@ -8692,7 +8802,10 @@ static int agc_prim_state_refusal(void *arg)
 TEST(orbis_ps5_agc_create_prim_state_refuses_unmeasured_inputs)
 {
     const char *const reasons[] = { "unmeasured HS or topology", "unmeasured HS or topology",
-                                    "unmeasured shader specials", "invalid or overlapping output spans" };
+                                    "unmeasured shader specials", "invalid or overlapping output spans",
+                                    "invalid shader tables", "invalid shader tables", "invalid shader tables",
+                                    "invalid shader tables", "unmeasured shader specials", "shader=1 topology=2",
+                                    "invalid shader tables", "shader=0 topology=2" };
     for (unsigned mode = 0; mode < sizeof reasons / sizeof reasons[0]; ++mode) {
         char out[4096];
         CHECK_EQ(in_child(agc_prim_state_refusal, &mode, out, sizeof out), 70);

@@ -271,10 +271,44 @@ static bool prim_overlap(uint64_t a, uint64_t an, uint64_t b, uint64_t bn)
     return a <= b ? b - a < an : a - b < bn;
 }
 
+static bool prim_table(shader_ranges *r, uint64_t addr, uint64_t bytes, unsigned alignment)
+{
+    if (!addr && !bytes)
+        return true;
+    uint64_t at = addr - r->base;
+    if (at < sizeof(agc_shader_header) || at > r->size || bytes > r->size - at || (addr & (alignment - 1)))
+        return false;
+    if (bytes) {
+        for (unsigned i = 0; i < r->count; ++i)
+            if (at < r->spans[i].end && at + bytes > r->spans[i].start)
+                return false;
+        r->spans[r->count].start = at;
+        r->spans[r->count++].end = at + bytes;
+    }
+    return true;
+}
+
+static bool prim_tables(uint64_t shader, const agc_shader_header *h)
+{
+    shader_ranges ranges = { .base = shader, .size = h->size };
+    agc_shader_user user;
+    if (!prim_table(&ranges, h->user, sizeof user, 8) || !prim_table(&ranges, h->cx, 8 * h->cx_count, 4) ||
+        !prim_table(&ranges, h->sh, 8 * h->sh_count, 4) || !prim_table(&ranges, h->specials, h->special_size, 4) ||
+        !prim_table(&ranges, h->inputs, 4ull * h->input_count, 4) || !prim_table(&ranges, h->outputs, 4 * h->output_count, 4) ||
+        !rl_orbis_read(h->user, &user, sizeof user))
+        return false;
+    for (unsigned i = 0; i < 5; ++i)
+        if (!prim_table(&ranges, user.tables[i], 2 * user.counts[i], 2))
+            return false;
+    return true;
+}
+
 /** @brief Native obSCEne de5efc40, agc.c:4394-4497 and report-20261013-172400.log:23254-23287.
  * Zeroed output observations cover eight topologies for this ES and null HS;
  * the sentinel observations cover 4 and 17 only.
- * GFX10 context and uconfig register identities agree with Kyty 4733b7e1 (MIT) and Mesa gfx103.json. */
+ * For relocated graphics shaders, use Kyty 4733b7e1 Graphics.cpp:1606-1637
+ * and Shader.h:947-955 slots only where the output agrees with the native
+ * topology mapping. Mesa gfx103.json identifies the CX and UC registers. */
 uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
 {
     const uint64_t cx = k->a[0], uc = k->a[1], shader = k->a[3];
@@ -294,16 +328,28 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
     const uint32_t measured_specials[] = { 0, 0, 0, 0, 1, 0x90000, 0, 0, 0, 0, 0x262, 0 };
     if (!shader || (shader & 7) || !rl_orbis_guest_accessible(shader, sizeof h, RL_VM_R) ||
         !rl_orbis_read(shader, &h, sizeof h) || h.magic != 0x34333231 || h.version != 24 || h.stage != 2 ||
-        h.size != 304 || !h.code || !h.length || (h.length & 3) || (h.code & UINT64_C(0xffff0000000000ff)) ||
-        h.cx_count || h.input_count || h.output_count || h.sh_count != 10 || h.sh != shader + 144 ||
-        h.user != shader + 224 || h.special_size != sizeof specials ||
-        h.specials != shader + sizeof h || !rl_orbis_guest_accessible(shader, h.size, RL_VM_R) ||
-        !rl_orbis_guest_accessible(h.code, h.length, RL_VM_R) || !rl_orbis_read(h.specials, specials, sizeof specials) ||
-        memcmp(specials, measured_specials, sizeof specials))
-        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured shader specials");
+        h.size < sizeof h || h.size > UINT64_MAX - shader || !h.code || !h.length || (h.length & 3) ||
+        (h.code & UINT64_C(0xffff0000000000ff)) || h.sh_count < 2 || h.special_size < sizeof specials ||
+        prim_overlap(shader, h.size, h.code, h.length) || !rl_orbis_guest_accessible(shader, h.size, RL_VM_R) ||
+        !rl_orbis_guest_accessible(h.code, h.length, RL_VM_R) || !prim_tables(shader, &h) ||
+        !rl_orbis_read(h.specials, specials, sizeof specials))
+        rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: invalid shader tables");
 
-    const uint32_t cx_pairs[] = { 0, 0, 0x29b, output };
-    const uint32_t uc_pairs[] = { 0, 0, 0x262, 0, 0x242, topology };
+    const bool measured = h.size == 304 && !h.cx_count && !h.input_count && !h.output_count && h.sh_count == 10 &&
+                          h.sh == shader + 144 && h.user == shader + 224 && h.special_size == sizeof specials &&
+                          h.specials == shader + sizeof h && !memcmp(specials, measured_specials, sizeof specials);
+    unsigned known = (specials[0] == 0x25b) + (specials[2] == 0x2d5) + (specials[8] == 0x29b) + (specials[10] == 0x262);
+    /** @brief AMD gc_10_3_0_sh_mask.h:23086-23095: stream zero occupies bits 0-5;
+     * preserve the other three output types and UNIQUE_TYPE_PER_STREAM. */
+    if (!measured && (known != 4 || (specials[9] & ~0x8fff3f3fu)))
+        rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: unmeasured shader specials (recognized=%u outputs=%u)",
+                      known, (unsigned)h.output_count);
+    if (!measured && (specials[9] & 63) != output)
+        rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: unmeasured shader specials (shader=%u topology=%u)",
+                      specials[9] & 63, output);
+    const uint32_t cx_pairs[] = { specials[2], specials[3], 0x29b, measured ? output : specials[9] };
+
+    const uint32_t uc_pairs[] = { specials[0], specials[1], specials[10], specials[11], 0x242, topology };
     if (!cx || !uc || ((cx | uc) & 3) || !rl_orbis_guest_accessible(cx, sizeof cx_pairs, RL_VM_W) ||
         !rl_orbis_guest_accessible(uc, sizeof uc_pairs, RL_VM_W) || prim_overlap(cx, sizeof cx_pairs, uc, sizeof uc_pairs) ||
         prim_overlap(cx, sizeof cx_pairs, shader, h.size) || prim_overlap(uc, sizeof uc_pairs, shader, h.size) ||
@@ -549,13 +595,35 @@ static uint64_t append_empty_indirect_regs(rl_orbis_call *k, uint32_t header, co
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
 
-/** @brief The empty five-word form observed in obSCEne de5efc40,
- * report-20261013-172400.log:24642-24653.
- */
+/** @brief Kyty 4733b7e1 Graphics.cpp:1874 gives the table/count order, not the packet.
+ * obSCEne de5efc40 report-20261013-172400:19438-19471,24642-24653,25036-25045
+ * gives the direct address, pair count and five-word layout. Compose these fields
+ * for readable tables consumed by GFX10 LOAD_CONTEXT_REG_INDEX. */
 uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k)
 {
-    return append_empty_indirect_regs(k, 0xc0039f00u, "sceAgcDcbSetCxRegistersIndirect");
+    const char *name = "sceAgcDcbSetCxRegistersIndirect";
+    uint64_t dcb = k->a[0], table = k->a[1];
+    uint32_t count = (uint32_t)k->a[2];
+    if (!count)
+        return append_empty_indirect_regs(k, 0xc0039f00u, name);
+    if (count > 0x3fff)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "context pair count exceeds packet field");
+    size_t bytes = count * 8;
+    uint64_t builder[4];
+    if (!table || (table & 3) || table > (UINT64_C(1) << 48) - bytes || !rl_orbis_guest_accessible(table, bytes, RL_VM_R) ||
+        !dcb || !rl_orbis_guest_accessible(dcb, sizeof builder, RL_VM_R) || !rl_orbis_read(dcb, builder, sizeof builder) ||
+        prim_overlap(dcb, sizeof builder, table, bytes) || prim_overlap(builder[2], 20, table, bytes) ||
+        prim_overlap(dcb, sizeof builder, builder[2], 20))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid or overlapping context table");
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t offset;
+        if (!rl_orbis_read(table + 8 * i, &offset, sizeof offset) || offset >= 0x2000)
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid context register offset");
+    }
+    uint32_t packet[] = { 0xc0039f00u, (uint32_t)table, (uint32_t)(table >> 32), 0x80000000u, count };
+    return append_dcb(dcb, packet, sizeof packet, name);
 }
+
 
 /** @brief The empty five-word form observed in obSCEne de5efc40,
  * report-20261013-172400.log:24775-24788.
