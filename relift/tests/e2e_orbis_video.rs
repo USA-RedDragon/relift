@@ -299,7 +299,7 @@ fn show(scene: Scene) {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&capture).unwrap();
     let input = root.join("eboot.bin");
-    std::fs::write(&input, image(scene)).unwrap();
+    relift_cache::write_if_changed(&input, &image(scene)).unwrap();
     let cache = root.join("cache");
     for args in [
         vec!["import", input.to_str().unwrap()],
