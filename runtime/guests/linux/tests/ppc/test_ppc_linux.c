@@ -11,6 +11,9 @@
 #include "arch.h"
 #include "compat.h"
 #include "gorder.h"
+#include "hostfsat.h"
+#include "lxmisc.h"
+#include "sys_fs.h"
 #include "linux_priv.h"
 #include "ppc.h"
 #include "runner.h"
@@ -240,6 +243,76 @@ TEST(ppc_native_stat_record_uses_32_bit_mode_and_ids)
     CHECK_EQ(at(out + 72)[0], 0xff);
     CHECK_EQ(sys(c, 106, DATA, 1, 0, 0, 0, 0), -L_EFAULT);
 }
+
+TEST(ppc_shared_cachestat_reads_and_writes_big_endian_records)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA), "/ppc-fixture/prog", sizeof "/ppc-fixture/prog");
+    int64_t fd = sys(c, PPC_open, DATA, 0, 0, 0, 0, 0);
+    CHECK(fd >= 0);
+    const uint32_t in = DATA + 0x100, out = DATA + 0x200;
+    memset(at(in), 0, 16);
+    wbe32(in + 4, L_PAGE);
+    wbe32(in + 12, L_PAGE);
+    memset(at(out), 0x5a, 41);
+    uint64_t args[6] = { (uint64_t)fd, in, out, 0 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_cachestat, args), 0);
+    CHECK_EQ(be64(out), 1);
+    for (int i = 1; i < 5; ++i)
+        CHECK_EQ(be64(out + i * 8), 0);
+    CHECK_EQ(at(out + 40)[0], 0x5a);
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+}
+
+TEST(ppc_shared_file_setattr_validates_flags_in_guest_order)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA), "", 1);
+    const uint32_t in = DATA + 0x100;
+    memset(at(in), 0, 32);
+    wbe32(in + 4, 0x80);
+    uint64_t args[6] = { (uint64_t)(int64_t)L_AT_FDCWD, DATA, in, 32, 0 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_file_setattr, args), -L_ENOENT);
+    wbe32(in, 1);
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_file_setattr, args), -L_EINVAL);
+    wbe32(in, 0);
+    at(in + 24)[0] = 1;
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_file_setattr, args), -L_E2BIG);
+}
+
+#if defined(__linux__)
+TEST(ppc_shared_file_getattr_writes_big_endian_fields_and_a_zero_tail)
+{
+    T_SCOPED_DIR(d);
+    CHECK(t_scoped_dir_make(&d, "relift-ppc-attrs-XXXXXX"));
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const size_t n = strlen(d.path);
+    CHECK(n < 240);
+    memcpy(at(DATA), d.path, n);
+    memcpy(at(DATA + n), "/attr", sizeof "/attr");
+    int64_t fd = sys(c, PPC_open, DATA, 0102, 0600, 0, 0, 0);
+    CHECK(fd >= 0);
+    hfa_attr fa = { .xflags = 0x80 };
+    CHECK_EQ(hfa_fileattr(true, lx_host_fd((int)fd), NULL, false, &fa), 0);
+    CHECK_EQ(hfa_fileattr(false, lx_host_fd((int)fd), NULL, false, &fa), 0);
+    CHECK((fa.xflags & 0x80) != 0);
+    const uint32_t out = DATA + 0x100;
+    memset(at(out), 0x5a, 33);
+    uint64_t args[6] = { (uint64_t)fd, 0, out, 32, L_AT_EMPTY_PATH };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_file_getattr, args), 0);
+    CHECK_EQ(be64(out), fa.xflags);
+    CHECK_EQ(be32(out + 8), fa.extsize);
+    CHECK_EQ(be32(out + 12), fa.nextents);
+    CHECK_EQ(be32(out + 16), fa.projid);
+    CHECK_EQ(be32(out + 20), fa.cowextsize);
+    CHECK_EQ(be64(out + 24), 0);
+    CHECK_EQ(at(out + 32)[0], 0x5a);
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+}
+#endif
 
 TEST(ppc_llseek_takes_its_offset_in_two_words_and_writes_a_big_endian_result)
 {

@@ -13,6 +13,7 @@
  */
 #include "arch.h"
 #include "compat.h"
+#include "gorder.h"
 #include "hostmisc.h"
 #include "lxmisc.h"
 
@@ -1419,7 +1420,7 @@ static int64_t sys_cachestat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (r < 0)
         return r;
     uint64_t range[2];
-    if (!lx_get(range, a[1], sizeof range))
+    if (!lx_get_as(range, a[1], "2q"))
         return -L_EFAULT;
     if (!virt && host >= 0) {
         int64_t fl = hio_get_status_flags(host);
@@ -1442,7 +1443,7 @@ static int64_t sys_cachestat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if ((r = hmx_cachestat(host, range[0], range[1], L_PAGE, cs)) < 0)
             return r;
     }
-    return lx_put(a[2], cs, sizeof cs) ? 0 : -L_EFAULT;
+    return lx_put_as(a[2], cs, "5q") ? 0 : -L_EFAULT;
 }
 
 /** @brief The guest's mappings of [lo, hi): whether [lo, hi) holds anonymous private memory only (no file, not shared). */

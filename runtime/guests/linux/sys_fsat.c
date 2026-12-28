@@ -326,6 +326,7 @@ static int64_t sys_file_getattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     memcpy(o, &fa.xflags, 8);
     const uint32_t w[4] = { fa.extsize, fa.nextents, fa.projid, fa.cowextsize };
     memcpy(o + 8, w, 16);
+    lx_order(o, "q4w");
     return struct_out(a[2], a[3], o, sizeof o) ? 0 : -L_EFAULT;
 }
 
@@ -341,6 +342,7 @@ static int64_t sys_file_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint8_t in[FILE_ATTR_SIZE0];
     if ((rc = struct_in(in, sizeof in, a[2], a[3])) < 0)
         return rc;
+    lx_order(in, "q4w");
     hfa_attr want;
     memcpy(&want.xflags, in, 8);
     uint32_t w[4];
