@@ -3,7 +3,7 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../../.." && pwd)
 cli=${1:?pass the absolute path of a built relift CLI}
 test -x "$cli"
-t=$(mktemp -d /tmp/scm.XXXXXX)
+t=$(mktemp -d "${TMPDIR:-/tmp}/scm.XXXXXX")
 export TMPDIR=$t XDG_DATA_HOME=$t/data XDG_CONFIG_HOME=$t/conf XDG_CACHE_HOME=$t/xdg
 trap 'rm -rf -- "$t"' EXIT
 python3 -B "$repo/runtime/host/wasm/tests/genesis-mouse.py" direct "$t/source.bin"
