@@ -101,7 +101,7 @@ fn table(
 
 /// Only register moves and paired conversions; no initial VGPRs
 /// or lane masks. Retain the float mode in the key.
-fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
+fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<u32, String> {
     const MRT: u32 = 512;
     let [body @ .., end] = program else {
         return Err("missing export".into());
@@ -127,7 +127,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
     let packed = matches!(colour, 4..=8 | 0x74 | 0x4444);
-    let (flags, defined) = defined_moves(moves, users, colour)?;
+    let (flags, defined) = defined_moves(moves, users, colour, wide)?;
     for (index, export) in exports.iter().enumerate() {
         if export.name() != "EXP"
             || export.field("TGT") != Some(index as u32)
@@ -163,7 +163,12 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String>
         })
 }
 
-fn defined_moves(moves: &[Inst], users: u32, colour: u32) -> Result<(u32, [bool; 256]), String> {
+fn defined_moves(
+    moves: &[Inst],
+    users: u32,
+    colour: u32,
+    wide: bool,
+) -> Result<(u32, [bool; 256]), String> {
     const PROVEN_NO_LIVE_INPUT: u32 = 4;
     const FLAT_PARAM0: u32 = 64;
     const PARAM0_ZW: u32 = 128;
@@ -185,7 +190,15 @@ fn defined_moves(moves: &[Inst], users: u32, colour: u32) -> Result<(u32, [bool;
         PROVEN_NO_LIVE_INPUT
     };
     let mut defined = [false; 256];
+    let mut zero = 0u128;
     for i in moves {
+        if !flat && let Some(d) = relift_gpu_amdgpu::lower::ps5_zero_ballot(i) {
+            if d > 106 || wide && !d.is_multiple_of(2) {
+                return Err("PS compare destination".into());
+            }
+            zero |= (if wide { 3 } else { 1 }) << d;
+            continue;
+        }
         if flat
             && i.name() == "V_INTERP_MOV_F32"
             && i.encoding().name == "ENC_VINTRP"
@@ -232,6 +245,7 @@ fn defined_moves(moves: &[Inst], users: u32, colour: u32) -> Result<(u32, [bool;
         }
         let src = i.raw[0] & 511;
         if !(src < users
+            || src < 128 && zero & (1 << src) != 0
             || matches!(src,128..=208 | 240..=248 | 255)
             || src >= 256 && defined[(src - 256) as usize])
         {
@@ -494,7 +508,7 @@ impl Catalog {
                 _ => return Err("IMAGE_SAMPLE dimension".into()),
             }
         } else {
-            independent(&program, users, colour)
+            independent(&program, users, colour, wave == 64)
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
         if requirements & (2048 | 65536) != 0 && (ctx[&0x1b6] != 1 || ctx[&0x1b8] != 0) {
@@ -532,6 +546,10 @@ impl Catalog {
             options.color_format = colour;
             options.combined_sampler = sample.is_some();
             options.flat_param0 = flat;
+            options.wave64 = wave == 64
+                && program
+                    .iter()
+                    .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
             let spv = if let Some((_, body)) = &resolved
                 && persp
             {

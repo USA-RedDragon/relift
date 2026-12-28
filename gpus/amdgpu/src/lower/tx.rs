@@ -94,6 +94,7 @@ pub(super) struct Tx {
     pub lds: Option<(u32, u32)>,
     lds_marks: Option<[u32; 3]>,
     pub(super) wave64: bool,
+    pub(super) wide_ballot: bool,
     lane_array: Option<u32>,
     indexed_bank: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
@@ -202,6 +203,7 @@ impl Tx {
             lds: None,
             lds_marks: None,
             wave64: o.wave64 && o.workgroup.is_some(),
+            wide_ballot: o.wave64,
             lane_array: None,
             indexed_bank: None,
             sregs: BTreeMap::new(),
@@ -1861,7 +1863,12 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     if !matches!(o.stage, Stage::Compute | Stage::Vertex | Stage::Pixel) {
         return form("gfx10_3: only compute, vertex and pixel programs");
     }
-    if o.wave64 && !point {
+    let projected = !o.known_answer
+        && o.workgroup.is_none()
+        && matches!(o.stage, Stage::Vertex | Stage::Pixel)
+        && p.iter().any(|i| super::ps5_zero_ballot(i).is_some())
+        && super::projection::prove(p, true, o.stage == Stage::Pixel).is_some();
+    if o.wave64 && !point && !projected {
         if o.workgroup.is_none() || p.first().is_none_or(|i| i.isa != crate::Isa::Ps5) {
             return form("gfx10_3: unsupported wave64 workgroup program");
         }
@@ -2235,6 +2242,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                             | "S_NOP"
                             | "S_INST_PREFETCH"
                     ))
+                || super::ps5_zero_ballot(i).is_some()
                 || (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
                 || matches!(
                     i.name(),
@@ -2257,7 +2265,8 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         return form("PKRTZ requires FP16 denormal output preservation");
     }
     let float_ops = reachable().any(|i| {
-        !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
+        super::ps5_zero_ballot(i).is_none()
+            && !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
             && !(i.isa == crate::Isa::Ps5
                 && matches!(
                     i.name(),

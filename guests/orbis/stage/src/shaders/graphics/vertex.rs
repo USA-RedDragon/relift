@@ -181,6 +181,10 @@ impl Catalog {
             let mut o = Options::graphics(Stage::Vertex, users, 0);
             o.float_mode = (mode >> 12) as u8;
             o.ieee = mode & (1 << 23) != 0;
+            o.wave64 = wave == 64
+                && program
+                    .iter()
+                    .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
             let projected = (!image && vertex_lane_local(&program, wave == 64))
                 .then(|| Isa::Ps5.lower(&program, &o))
                 .and_then(Result::ok);

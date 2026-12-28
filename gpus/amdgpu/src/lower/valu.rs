@@ -1266,6 +1266,20 @@ impl Tx {
         } else {
             Out::Value
         };
+        if let Some(d) = super::ps5_zero_ballot(i) {
+            if d == NULL {
+                return Ok(());
+            }
+            if d > 127 || (self.wide_ballot && (d == 124 || !d.is_multiple_of(2))) {
+                return unsupported(i, "invalid scalar mask destination");
+            }
+            let zero = self.cu(0);
+            self.set_sreg(d, zero);
+            if self.wide_ballot {
+                self.set_sreg(d + 1, zero);
+            }
+            return Ok(());
+        }
         if self.wave64
             && let Out::Mask(d) | Out::Carry(d) = out
             && d != NULL

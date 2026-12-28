@@ -1,17 +1,38 @@
 use super::tx::{EXEC_LO, NULL, VCC_LO};
 use crate::Inst;
 
+/// AMD RDNA 2 ISA, Vector Condition Code and Table 61: a comparison
+/// overwrites D[n] with EXEC[n] & predicate[n]. For F the result is zero
+/// even for inactive lanes, independent of the wave's shape or ordering.
+/// Return the first scalar destination word, including explicit SDWA SDST.
+pub fn ps5_zero_ballot(i: &Inst) -> Option<u32> {
+    if i.isa != crate::Isa::Ps5
+        || !matches!(
+            i.name(),
+            "V_CMP_F_F32" | "V_CMP_F_I32" | "V_CMP_F_U32" | "V_CMP_F_I64" | "V_CMP_F_U64"
+        )
+    {
+        return None;
+    }
+    match i.encoding().name {
+        "ENC_VOP3" | "VOP3_INST_LITERAL" => i.field("VDST"),
+        "VOPC_VOP_SDWA_SDST_ENC" if i.field("SD") == Some(1) => i.field("SDST"),
+        "ENC_VOPC" | "VOPC_INST_LITERAL" | "VOPC_VOP_SDWA_SDST_ENC" => Some(VCC_LO),
+        _ => None,
+    }
+}
+
 /// Whether replacing the resident wave by its current vertex at bit zero
 /// preserves all observed values. The caller must still validate the vertex
 /// ABI, read-only resources, exports and instruction support. A negative
 /// answer requires the packed path, not necessarily a different result.
 pub fn vertex_lane_local(p: &[Inst], wave64: bool) -> bool {
-    prove(p, wave64).is_some()
+    prove(p, wave64, false).is_some()
 }
 
 /// Each fact must hold for every reaching definition. A splat satisfies both:
 /// the scalar word agrees and bit zero represents any guest lane. Mask facts
-/// for wave64 refer to aligned pairs; the projected high word is never read.
+/// for wave64 refer to aligned pairs; only a proven uniform high word may be read.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct State {
     uniform: u128,
@@ -20,7 +41,7 @@ struct State {
     wide: bool,
 }
 
-fn prove(p: &[Inst], wide: bool) -> Option<()> {
+pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
     let mut starts = Vec::with_capacity(p.len());
@@ -66,6 +87,7 @@ fn prove(p: &[Inst], wide: bool) -> Option<()> {
                 }
                 state.scc.then_some(())?;
             }
+            "EXP" if pixel && i.field("TGT")? <= 7 => (),
             _ => state.step(i)?,
         }
         edge(k + 1, state)?;
@@ -98,6 +120,7 @@ fn registers(c: u32, wide: bool) -> Option<u128> {
 impl State {
     fn read(&self, i: &Inst, c: u32, wide: bool) -> Option<Value> {
         let splat = match c {
+            107 if !wide && self.wide && self.uniform & (1 << 107) != 0 => return Some(SCALAR),
             NULL | 128 | 193 => true,
             129..=192 | 194..=208 | 240..=248 => false,
             253 if self.scc => false,
@@ -147,6 +170,13 @@ impl State {
     }
 
     fn step(&mut self, i: &Inst) -> Option<()> {
+        if let Some(dst) = ps5_zero_ballot(i) {
+            self.write(dst, self.wide, MASK)?;
+            if dst != NULL && dst != EXEC_LO {
+                self.uniform |= registers(dst, self.wide)?;
+            }
+            return Some(());
+        }
         match i.encoding().name {
             "ENC_VOP1"
             | "VOP1_INST_LITERAL"

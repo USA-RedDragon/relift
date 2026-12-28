@@ -68,6 +68,28 @@ fn catalog_bary(
 }
 
 #[test]
+fn scalar_false_ballots_reach_pixel_exports() {
+    for op in [0u32, 0x80, 0xa0, 0xc0, 0xe0] {
+        for (mut words, d) in [
+            (vec![0x7c000f02 | op << 17], 106),
+            (vec![0xd400000a | op << 16, 0x902], 10),
+        ] {
+            words.extend([
+                0x7e080200 | d,
+                0x7e0a0201 + d,
+                0xf8001803,
+                0x504,
+                0xbf810000,
+            ]);
+            let c = catalog(&words, 2, 2, 2, 4).unwrap();
+            assert_eq!(c.entries.first_key_value().unwrap().0.requirements, 4);
+            words[0] |= if d == 106 { 1 << 17 } else { 1 << 16 };
+            assert!(catalog(&words, 2, 2, 2, 4).is_err());
+        }
+    }
+}
+
+#[test]
 fn projected_pixel_keeps_only_local_predicates() {
     let words = [
         0xbefc0304, 0xc8080000, 0xc8090001, 0x7e0602f2, 0x7d840480, 0x02080702, 0xf800180f,

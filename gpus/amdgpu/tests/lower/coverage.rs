@@ -37,6 +37,9 @@ fn spec_id(inst: &Inst) -> String {
 
 fn lane_bound(inst: &Inst) -> bool {
     let name = inst.name();
+    if relift_gpu_amdgpu::lower::ps5_zero_ballot(inst).is_some() {
+        return false;
+    }
     matches!(
         name,
         "V_READFIRSTLANE_B32" | "V_READLANE_B32" | "V_WRITELANE_B32"
