@@ -42,16 +42,47 @@ def authored_fader_firmware(skip_limit):
                                                 0x0C41, 0x0300, 0x6604, *limit, 0xE949, 0x31C1, 0x7D1A, 0x4E75)})
 
 
+def drive_command(command):
+    return tuple(word for offset, value in enumerate((command << 8, 0, 0, 0, 15 - command))
+                 for word in (0x31FC, value, 0x8042 + 2 * offset))
+
+
+def authored_drive_firmware(omit_command):
+    request = (0x31FC, 1, 0x7D20, 0x31FC, 0, 0x7D22, 0x31FC, 4, 0x8036)
+    request += (0x4E71,) * 15 if omit_command else drive_command(13)
+    idle = drive_command(0)
+    cdbchk = (0x4A78, 0x7D20, 0x6730, 0x4A78, 0x7D22, 0x660C,
+              0x31FC, 1, 0x7D22, 0x003C, 1, 0x4E75,
+              *idle, 0x023C, 0xFE, 0x4E75)
+    cdbstat = (0x4A78, 0x7D20, 0x6726, *idle, 0x11FC, 5, 0x7D04, 0x6006,
+               0x11FC, 9, 0x7D04, 0x41F8, 0x7D00, 0x4E75)
+    return authored_firmware({(0x0A, 0x0400): (*request, 0x4E75), (0x80, 0x0500): cdbchk,
+                              (0x81, 0x0600): cdbstat})
+
+
 class DiscIndependentReport(unittest.TestCase):
     def probe(self, case, *args):
         return subprocess.run([sys.executable, str(SCRIPT), "--cd-bios", "--case", case, *args],
                               capture_output=True, check=False)
 
     def test_selected_call_with_no_firmware(self):
-        for case in ("LEDSET", "FDRSET"):
+        for case in ("LEDSET", "FDRSET", "DRVOPEN", "CDBCHK", "CDBSTAT"):
             with self.subTest(case=case):
                 out = self.probe(case)
                 self.assertEqual((out.returncode, out.stdout, out.stderr), (2, f"{case}\tnot run: no firmware\n".encode(), b""))
+
+    def test_drive_group_requires_a_genuine_tray_transition(self):
+        relift = os.environ["SEGACD_TEST_RELIFT"]
+        names = ("DRVOPEN", "CDBCHK", "CDBSTAT")
+        args = [part for name in names for part in ("--case", name)]
+        with tempfile.TemporaryDirectory() as scratch:
+            image = Path(scratch) / "authored-drive.bin"
+            for omit_command, verdict, code in ((False, "pass", 0), (True, "fail", 1)):
+                with self.subTest(omit_command=omit_command):
+                    image.write_bytes(authored_drive_firmware(omit_command))
+                    out = self.probe(names[0], *args, "--relift", relift, str(image))
+                    self.assertEqual((out.returncode, out.stderr), (code, b""))
+                    self.assertEqual(out.stdout.decode().splitlines(), [f"{name}\t{verdict}" for name in names])
 
     def test_fader_checks_master_limit_when_setting_volume(self):
         relift = os.environ["SEGACD_TEST_RELIFT"]

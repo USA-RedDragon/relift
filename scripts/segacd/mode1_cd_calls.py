@@ -1,8 +1,11 @@
-"""Disc-independent CD-BIOS checks (Mega-CD BIOS Manual §§3-B, 3-F, 3-L)."""
+"""Disc-independent CD-BIOS checks (Mega-CD BIOS Manual §§3-B, 3-D, 3-F, 3-L)."""
 
 from mode1_calls import Program
 
+DRVOPEN = 0x0A
+CDBCHK = 0x80
 CDBSTAT = 0x81
+CDD_OPEN = 5
 FDRSET = 0x85
 LEDSET = 0x95
 CDBIOS = 0x5F22
@@ -25,6 +28,20 @@ class CdProgram(Program):
         self.branch_on_mismatch(0x6200)
         self.emit(0x0802, 0)
         self.branch_on_mismatch()
+
+    def drive_status(self, open_expected):
+        self.emit(0x3438, 0x8038, 0x0242, 0x0F00, 0x0C42, CDD_OPEN << 8)
+        self.branch_on_mismatch(0x6600 if open_expected else 0x6700)
+
+    def status_reports_door(self, open_expected):
+        self.status_block()
+        self.emit(0x0C28, CDD_OPEN, 4)
+        self.branch_on_mismatch(0x6600 if open_expected else 0x6700)
+        self.drive_status(open_expected)
+
+    def wait_for_drive(self):
+        for _ in range(4):
+            self.wait_for_update()
 
     def led_state(self, mode, pins):
         self.status_block()
@@ -66,4 +83,38 @@ def fdrset():
     return p.finish(guarded_backup=False)
 
 
-CASES = {"FDRSET": fdrset, "LEDSET": ledset}
+def drvopen():
+    p = CdProgram()
+    p.start()
+    p.drive_status(False)
+    p.cd(DRVOPEN)
+    p.wait_for_drive()
+    p.cd(CDBSTAT)
+    p.drive_status(True)
+    return p.finish(guarded_backup=False)
+
+
+def cdbchk():
+    p = CdProgram()
+    p.start()
+    p.drive_status(False)
+    p.cd(CDBCHK, carry=False)
+    p.cd(DRVOPEN)
+    p.cd(CDBCHK, carry=True)
+    p.wait_for_drive()
+    p.cd(CDBCHK, carry=False)
+    p.drive_status(True)
+    return p.finish(guarded_backup=False)
+
+
+def cdbstat():
+    p = CdProgram()
+    p.start()
+    p.status_reports_door(False)
+    p.cd(DRVOPEN)
+    p.wait_for_drive()
+    p.status_reports_door(True)
+    return p.finish(guarded_backup=False)
+
+
+CASES = {"DRVOPEN": drvopen, "CDBCHK": cdbchk, "CDBSTAT": cdbstat, "FDRSET": fdrset, "LEDSET": ledset}
