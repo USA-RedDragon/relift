@@ -837,10 +837,26 @@ static void vram_rights_probe(rl_ctx *c)
     }
 }
 
+static void priority_compat_probe(rl_ctx *c)
+{
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    CHECK(gpu != 0);
+    const uint32_t pairs[][2] = { { 0x10, 0x11 }, { 0x3F, 0x3F }, { 0x20, 0x21 } };
+    for (unsigned i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        const uint32_t req[] = { 0x001E0080u, pairs[i][0], pairs[i][1] };
+        CHECK_EQ(request(c, gpu, req, 3, out), RL_OK);
+        CHECK_EQ(out[0], 0x001E0040u);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+}
+
 static uint64_t entry_vram_rights(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    vram_rights_probe(c);
+    if (ctr_read32(BUF) == 10u)
+        priority_compat_probe(c);
+    else
+        vram_rights_probe(c);
     return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
 }
 
@@ -858,7 +874,7 @@ static void run_vram_rights(uint32_t flags)
     ctr_write32(BUF, flags);
     uint32_t code = UINT32_MAX;
     CHECK_EQ(ctr_run_main(TEXT, 0x30, &code), 0);
-    CHECK_EQ(code, flags >= 8u ? RL_EXIT_SOFTWARE : 0u);
+    CHECK_EQ(code, (flags == 8u || flags == 9u) ? RL_EXIT_SOFTWARE : 0u);
 }
 
 TEST(gsp_vram_save_requires_registration_flag_bit_zero) { run_vram_rights(0); }
@@ -869,6 +885,7 @@ TEST(gsp_cache_range_invalidate_accepts_linear_memory_and_vram) { run_vram_right
 TEST(gsp_reset_gpu_core_requires_gpu_rights) { run_vram_rights(5); }
 TEST(gsp_internal_priorities_reject_out_of_range_service_priority) { run_vram_rights(6); }
 TEST(gsp_internal_priorities_reject_out_of_range_queue_priority) { run_vram_rights(7); }
+TEST(gsp_internal_priorities_accept_the_corroborated_range) { run_vram_rights(10); }
 enum {
     SNAP_LEFT = CTR_VRAM + 0x273000u,
     SNAP_RIGHT = CTR_VRAM + 0x2B9800u,

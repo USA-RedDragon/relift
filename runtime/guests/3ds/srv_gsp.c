@@ -66,7 +66,7 @@ static struct {
     uint64_t remaining[2];
     ctr_memblock *shm;
     gsp_queue q[QUEUES];
-    bool registered_once;
+    bool registered_once, priorities_notice;
     ctr_session *right;
     ctr_gsp_cmdlist_fn *hook;
     void *hook_user;
@@ -884,9 +884,19 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         return 0;
     case GPU_SET_INTERNAL_PRIORITIES:
         ctr_ipc_req_free(&r);
-        if (cmd[0] != 0x001E0080u || (cmd[1] < 0x40u && cmd[2] < 0x40u))
+        if (cmd[0] != 0x001E0080u)
             return ctr_ipc_unknown(c, s, cmd[0]);
-        reply(cmd, id, 0xE0E02BE8u);
+        if (cmd[1] >= 0x40u || cmd[2] >= 0x40u) {
+            reply(cmd, id, 0xE0E02BE8u);
+            return 0;
+        }
+        if (cmd[1] < 0x10u || cmd[2] < 0x11u)
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        if (!G.priorities_notice) {
+            G.priorities_notice = true;
+            rl_log(RL_LOG_WARN, "3ds", "GSP SetInternalPriorities: accepted; synchronous dispatch has no worker priorities");
+        }
+        reply(cmd, id, CTR_OK);
         return 0;
     case GPU_SET_AXI_CONFIG_QOS_MODE:
     case GPU_SET_PERF_LOG_MODE:
