@@ -870,12 +870,13 @@ fn all_texture_units_filter_arbitrary_border_color() {
             let Some(top) = draw(&name, &shader, Kind::BorderProbe(unit, mode)) else {
                 return;
             };
-            let n = top.as_chunks::<3>().0.iter().filter(|&&p| p == inside).count();
+            let pixels = top.as_chunks::<3>().0;
+            let n = pixels.iter().filter(|&&p| p == inside).count();
             if mode == 1 {
                 assert!(n > 47_500, "{name}: {n} mixed pixels");
             } else {
                 assert!(n > 10_000, "{name}: {n} texture pixels");
-                let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
+                let border = pixels.iter().filter(|&&p| p == [24, 48, 72]).count();
                 assert!(border > 35_000, "{name}: {border} border pixels");
             }
         }
@@ -891,8 +892,9 @@ fn mip_lod_bias_beyond_two_is_applied_without_clamping() {
             let Some(top) = draw(&name, &shader, Kind::BorderProbe(unit, mode)) else {
                 return;
             };
-            let n = top.as_chunks::<3>().0.iter().filter(|&&p| p == inside).count();
-            let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
+            let pixels = top.as_chunks::<3>().0;
+            let n = pixels.iter().filter(|&&p| p == inside).count();
+            let border = pixels.iter().filter(|&&p| p == [24, 48, 72]).count();
             assert!(n > 10_000, "{name}: {n} biased texel pixels");
             assert!(border > 35_000, "{name}: {border} border pixels");
         }
@@ -906,8 +908,9 @@ fn projected_texture_divides_each_coordinate_by_varying_q() {
         let Some(top) = draw(&name, SHADER_CUBE, Kind::BorderProbe(0, mode)) else {
             return;
         };
-        let border = top.as_chunks::<3>().0.iter().filter(|&&p| p == [24, 48, 72]).count();
-        let inside = top.as_chunks::<3>().0.iter().filter(|&&p| p == [200, 0, 0]).count();
+        let pixels = top.as_chunks::<3>().0;
+        let border = pixels.iter().filter(|&&p| p == [24, 48, 72]).count();
+        let inside = pixels.iter().filter(|&&p| p == [200, 0, 0]).count();
         assert!(
             border.abs_diff(21_000) < 200,
             "{name}: {border} border pixels"
