@@ -4,12 +4,20 @@
 #define PTR dla
 #define ADD daddiu
 #define CLONE 5055
+#define RT_SIGPROCMASK 5014
+#define RT_TGSIGQUEUEINFO 5291
+#define RT_SIGTIMEDWAIT 5126
+#define GETPID 5038
 #define FUTEX 5194
 #define EXIT 5058
 #elif ABI_BITS == 32
 #define PTR la
 #define ADD daddiu
 #define CLONE 6055
+#define RT_SIGPROCMASK 6014
+#define RT_TGSIGQUEUEINFO 6295
+#define RT_SIGTIMEDWAIT 6126
+#define GETPID 6038
 #define FUTEX 6194
 #define FUTEX64 6422
 #define EXIT 6058
@@ -17,6 +25,10 @@
 #define PTR la
 #define ADD addiu
 #define CLONE 4120
+#define RT_SIGPROCMASK 4195
+#define RT_TGSIGQUEUEINFO 4332
+#define RT_SIGTIMEDWAIT 4197
+#define GETPID 4020
 #define FUTEX 4238
 #define FUTEX64 4422
 #define EXIT 4001
@@ -27,6 +39,18 @@
 .type _start, @function
 _start:
     ADD $sp, $sp, -64
+    addiu $4, $zero, 1
+    PTR $5, signal_mask
+    move $6, $zero
+    addiu $7, $zero, 16
+    addiu $2, $zero, RT_SIGPROCMASK
+    syscall
+    bne $7, $zero, fail
+    nop
+    addiu $2, $zero, GETPID
+    syscall
+    bne $7, $zero, fail
+    move $20, $2
     PTR $16, state
     PTR $17, tls
     PTR $18, child_top
@@ -97,6 +121,33 @@ cleared:
     addiu $9, $zero, 77
     bne $8, $9, fail
     nop
+    PTR $4, signal_mask
+    PTR $5, received
+    PTR $6, timeout
+    addiu $7, $zero, 16
+    addiu $2, $zero, RT_SIGTIMEDWAIT
+    syscall
+    bne $7, $zero, fail
+    addiu $8, $zero, 17
+    bne $2, $8, fail
+    PTR $9, received
+    lw $10, 0($9)
+    bne $10, $8, fail
+    lw $10, 4($9)
+    addiu $8, $zero, -1
+    bne $10, $8, fail
+    nop
+#if ABI_BITS == 64
+    lw $10, 16($9)
+    ld $11, 24($9)
+#else
+    lw $10, 12($9)
+    lw $11, 20($9)
+#endif
+    bne $10, $19, fail
+    addiu $8, $zero, 123
+    bne $11, $8, fail
+    nop
 #ifdef FUTEX64
     ADD $4, $16, 4
     addiu $5, $zero, 1
@@ -142,6 +193,20 @@ wake:
     j child_fail
     nop
 released:
+    move $4, $20
+    move $5, $20
+    addiu $6, $zero, 17
+    PTR $7, queued_info
+    lw $8, 0($16)
+#if ABI_BITS == 64
+    sw $8, 16($7)
+#else
+    sw $8, 12($7)
+#endif
+    addiu $2, $zero, RT_TGSIGQUEUEINFO
+    syscall
+    bne $7, $zero, child_fail
+    nop
     addiu $8, $zero, 77
     sw $8, 8($16)
 child_fail:
@@ -158,7 +223,28 @@ timeout:
     .word 2, 0
 #endif
 msg: .ascii "Y"
+.balign 8
+signal_mask:
+#if ABI_BITS == 64
+    .dword 65536, 0
+#else
+    .word 65536, 0, 0, 0
+#endif
+.data
+.balign 8
+queued_info:
+    .word 17, -1, 0
+#if ABI_BITS == 64
+    .word 0, 0, 0
+    .dword 123
+    .space 96
+#else
+    .word 0, 0, 123
+    .space 104
+#endif
 .bss
+.balign 8
+received: .space 128
 .balign 16
 state: .space 16
 tls: .space 16

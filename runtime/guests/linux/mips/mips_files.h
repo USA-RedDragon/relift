@@ -86,15 +86,22 @@ static inline int64_t mips_queue_signal(rl_ctx *c, bool thread, const uint64_t a
         return -L_EFAULT;
     uint32_t head[3];
     memcpy(head, info, sizeof head);
-    if ((int32_t)args[0] != lx.pid || (thread && (int32_t)args[1] != lx_cur()->tid) ||
-        (uint32_t)args[index] != 16 || lx_g32(head[1]) != UINT32_MAX) {
+    int sig = 1;
+    while (sig <= L_NSIG && mips_wait_signal(sig) != (int32_t)args[index])
+        ++sig;
+    if ((int32_t)args[0] != lx.pid || sig > L_NSIG || lx_g32(head[1]) != UINT32_MAX) {
         rl_guest_stop_at(c, "MIPS queued signal", c->pc - 4, "unsupported MIPS signal target, number or siginfo code");
         return LX_PENDING;
     }
-    rl_st32(info, 0, lx_g32(L_SIGUSR1));
+    if (thread && (int32_t)args[1] <= 0)
+        return -L_EINVAL;
+    lx_thread *target = thread ? lx_signal_find_thread((int32_t)args[1]) : NULL;
+    if (thread && !target)
+        return -L_ESRCH;
+    rl_st32(info, 0, lx_g32((uint32_t)sig));
     rl_st32(info, 4, head[2]);
     rl_st32(info, 8, head[1]);
-    lx_signal_post_info(thread ? lx_cur() : NULL, L_SIGUSR1, info);
+    lx_signal_post_info(target, sig, info);
     return 0;
 }
 
