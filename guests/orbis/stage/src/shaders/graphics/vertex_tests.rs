@@ -112,6 +112,56 @@ fn point_size_export_is_dead_only_for_triangle_rasterization() {
 }
 
 #[test]
+fn constant_position_exports_require_the_exact_control_and_value() {
+    let original = catalog(&[&[0x7e080280][..], &END].concat(), 0);
+    let mut accepted = Vec::new();
+    for (control, flag, mask, value) in [
+        (0x00400101, 1, 1, 242),
+        (0x00400100, 2, 1, 242),
+        (0x01240000, 3, 4, 128),
+        (0x01280000, 4, 4, 128),
+        (0x012c0000, 5, 4, 128),
+    ] {
+        let mut words = vec![
+            0x7e080280,
+            0x7e100200 | value,
+            0xf80000cf,
+            END[1],
+            0xf80008d0 | mask,
+            0x08080808,
+        ];
+        words.extend_from_slice(&END[2..]);
+        let c = catalog_positions(&words, 0, 2, 0x44, control);
+        accepted.push(c.entries.len());
+        for (key, (_, spv)) in c.entries {
+            let (previous, (_, old)) = original
+                .entries
+                .iter()
+                .find(|(k, _)| k.wave == key.wave)
+                .unwrap();
+            assert_eq!(key.requirements, previous.requirements | (flag << 16));
+            assert_eq!(&spv, old);
+        }
+        for invalid in [0x7e100281, 0x7e1002f3, 0x7e120200 | value] {
+            words[1] = invalid;
+            assert!(
+                catalog_positions(&words, 0, 2, 0x44, control)
+                    .entries
+                    .is_empty()
+            );
+        }
+        words[1] = 0x7e100200 | value;
+        words[0] = 0xbf820001;
+        assert!(
+            catalog_positions(&words, 0, 2, 0x44, control)
+                .entries
+                .is_empty()
+        );
+    }
+    assert_eq!(accepted, [2; 5]);
+}
+
+#[test]
 fn legacy_vertex_routes_mask_observers_only() {
     for (prefix, packed) in [(&[0x7e080280][..], false), (&[0x7e08027e][..], true)] {
         let c = catalog(&[prefix, &END].concat(), 0);

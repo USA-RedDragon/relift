@@ -71,6 +71,50 @@ fn image_binding(p: &[Inst], users: u32) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Mesa ac_nir_prerast_utils.c: without a misc vector the first distance
+/// is POS1.x. GFX10 packs layer and viewport together in POS1.z. Elide
+/// only a private, adjacent constant producer on an unbranched path.
+fn constant_position(program: &mut Vec<Inst>, control: u32) -> Result<u32, String> {
+    let (kind, mask, source, reason) = match control {
+        0x00400101 => (1, 1, 242, "VS clip distance requires +1.0"),
+        0x00400100 => (2, 1, 242, "VS cull distance requires +1.0"),
+        0x01240000 => (3, 4, 128, "VS layer requires zero"),
+        0x01280000 => (4, 4, 128, "VS viewport index requires zero"),
+        0x012c0000 => (5, 4, 128, "VS layer and viewport require zero"),
+        _ => return Err("VS PA_CL_VS_OUT_CNTL unsupported position outputs".into()),
+    };
+    let pos = program
+        .iter()
+        .position(|i| i.name() == "EXP")
+        .ok_or(reason)?;
+    let extra = program.get(pos + 1).ok_or(reason)?;
+    let reg = if mask == 1 {
+        extra.raw[1] & 255
+    } else {
+        extra.raw[1] >> 16 & 255
+    };
+    if pos == 0
+        || program[pos].raw[0] != 0xf80000cf
+        || extra.raw[0] != 0xf80008d0 | mask
+        || program[pos - 1].raw[0] != 0x7e000200 | (reg << 17) | source
+        || program[..pos].iter().any(|i| i.name().contains("BRANCH"))
+        || program[pos + 2..]
+            .iter()
+            .any(|i| !matches!(i.name(), "EXP" | "S_ENDPGM"))
+        || program[pos..].iter().enumerate().any(|(k, i)| {
+            k != 1 && i.name() == "EXP" && i.raw[1].to_le_bytes().contains(&(reg as u8))
+        })
+    {
+        return Err(reason.into());
+    }
+    program[pos] = Isa::Ps5
+        .decode(&[0xf80008cf, program[pos].raw[1]])
+        .map_err(|e| e.to_string())?;
+    program.remove(pos + 1);
+    program.remove(pos - 1);
+    Ok(kind << 16)
+}
+
 /// The draw disables stream-out and admits at most two interpolators.
 /// Keep the three-vector interface: fill only
 /// unobservable channels from POS0 and discard unused parameter exports.
@@ -166,9 +210,10 @@ impl Catalog {
         {
             return Err("ambiguous VS program registers".into());
         }
-        let point = match (ctx.get(&0x1c3), ctx.get(&0x207)) {
-            (Some(4), Some(0)) => false,
-            (Some(0x44), Some(0x0121_0000)) => true,
+        let (point, extra) = match (ctx.get(&0x1c3), ctx.get(&0x207)) {
+            (Some(4), Some(0)) => (false, None),
+            (Some(0x44), Some(0x0121_0000)) => (true, None),
+            (Some(0x44), Some(control)) => (false, Some(*control)),
             _ => return Err("VS position format or output controls".into()),
         };
         let mode = sh.get(&0x4a).ok_or("SPI_SHADER_PGM_RSRC1_VS")? & 0x8ff000;
@@ -185,11 +230,16 @@ impl Catalog {
             .map(u32::from_le_bytes)
             .collect();
         let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
-        let flags = exports(
-            &mut program,
-            *ctx.get(&0x1b1).ok_or("SPI_VS_OUT_CONFIG")?,
-            point,
-        )?;
+        let position = match extra {
+            Some(control) => constant_position(&mut program, control)?,
+            None => 0,
+        };
+        let flags = position
+            | exports(
+                &mut program,
+                *ctx.get(&0x1b1).ok_or("SPI_VS_OUT_CONFIG")?,
+                point,
+            )?;
         let image = image_binding(&program, users)?;
         let (raw, raw_quads) = window(&program, users)?;
         if image && raw.is_some() {

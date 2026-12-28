@@ -307,6 +307,8 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_VS_IMAGE 32u
 #define RL_ORBIS_VS_PARAM1 64u
 #define RL_ORBIS_VS_POINT_SIZE 128u
+/** @brief POS1 constant proof: clip +1, cull +1, layer 0, viewport 0 or both indices 0. */
+#define RL_ORBIS_VS_CONSTANT_POS 0x70000u
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */

@@ -4235,6 +4235,25 @@ static void submit_graphics(enum graphics_feature feature)
         point_state[5] |= 1;
         memcpy(tail, point_state, sizeof point_state);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PA_CL_VS_OUT_CNTL"));
+        uint32_t extra_vs[sizeof point_vs / 4 + 1];
+        memcpy(extra_vs, point_vs, pos * 4);
+        memcpy(extra_vs + pos + 1, point_vs + pos, sizeof point_vs - pos * 4);
+        pair[0].code = extra_vs;
+        pair[0].code_bytes = sizeof extra_vs;
+        uint32_t controls[] = { 0x00400101, 0x00400100, 0x01240000, 0x01280000, 0x012C0000 };
+        for (unsigned n = 0; n < 5; n++) {
+            extra_vs[pos] = n < 2 ? 0x7E1002F2 : 0x7E100280;
+            extra_vs[pos + 3] = n < 2 ? 0xF80008D1 : 0xF80008D4;
+            extra_vs[pos + 4] = 0x08080808;
+            pair[0].requirements = variants[1].requirements | RL_ORBIS_VS_PARAM1 | ((n + 1) << 16);
+            memcpy(g_data + (SHADER - DATA), extra_vs, sizeof extra_vs);
+            point_state[5] = controls[n];
+            memcpy(tail, point_state, sizeof point_state);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            point_state[5] ^= 1;
+            memcpy(tail, point_state, sizeof point_state);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PA_CL_VS_OUT_CNTL"));
+        }
         return;
     }
 #include "unorm_spv.inc"
