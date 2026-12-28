@@ -297,8 +297,12 @@ the receiver instead aliases that backing at the same offset. Writes are
 visible to both views before reply; reply drops the alias without copying
 anything to the original virtual address. The mapping remains non-executable
 and has an unmapped page on each side. Host configurations where the VM
-cannot create the shared view, private full pages, mixed full/fragment
-ranges, unreturned or nonmatching replies and PXI remain named stops. In
+cannot create the shared view remain named stops. The loader also provisions
+stable backing for non-overlapping, aligned RW image segments below the IPC
+window, before any guest thread starts. These pages retain their private tag
+and original permissions; full-page IPC aliases map only the receiver view.
+Heap, stack and executable full pages, mixed full/fragment ranges,
+unreturned or nonmatching replies and PXI remain named stops. In
 particular, a reply omitting a mapping descriptor does not claim success with
 an unmap: the documented retention behavior is not implemented. Guest TLS
 and payload ranges are checked before host copies; a failed checked transfer

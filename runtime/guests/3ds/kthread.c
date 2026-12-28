@@ -346,6 +346,7 @@ void ctr_process_exit(uint32_t code)
     if (ctr_p.exiting)
         return;
     ctr_p.exiting = true;
+    ctr_mem_release_image_backings();
     ctr_p.exit_code = code;
     for (ctr_thread *t = ctr_p.threads; t; t = t->next) {
         pthread_cond_signal(&t->cv);

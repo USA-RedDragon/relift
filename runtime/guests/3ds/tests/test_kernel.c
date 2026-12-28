@@ -16,12 +16,14 @@
 
 #define TEXT 0x00100000u
 #define LOG 0x00200000u
+#define IPC_PRIVATE_TEST 0x00300000u
 
 static uint8_t g_text[0x1000];
 
 static const ctr_segment g_segs[] = {
     { TEXT, 0x1000, g_text, sizeof g_text, CTR_PERM_R | CTR_PERM_X },
     { LOG, 0x1000, NULL, 0, CTR_PERM_R | CTR_PERM_W },
+    { IPC_PRIVATE_TEST, 3u * CTR_PAGE, NULL, 0, CTR_PERM_R | CTR_PERM_W },
 };
 
 static int svc(rl_ctx *c, uint32_t n) { return rl_3ds_svc(c, rl_mem_base(), n); }
@@ -584,7 +586,7 @@ static uint64_t ipc_mapped_server(rl_ctx *c, uint8_t *mem)
 static uint64_t ipc_shared_pages_client(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    const uint32_t src = CTR_SHARED_BASE + CTR_PAGE, length = 2u * CTR_PAGE;
+    const uint32_t src = ctr_read32(LOG + 0xABCu), length = 2u * CTR_PAGE;
     uint32_t tls = ctr_cmdbuf(ctr_self(c));
     ctr_write32(tls, 0x00010002u);
     ctr_write32(tls + 4u, (length << 4) | 0xEu);
@@ -597,23 +599,24 @@ static uint64_t ipc_shared_pages_client(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x09);
 }
 
-static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
+static uint64_t ipc_complete_pages_server(rl_ctx *c, bool shared)
 {
-    (void)mem;
-    const uint32_t src = CTR_SHARED_BASE + CTR_PAGE, length = 2u * CTR_PAGE;
+    const uint32_t src = (shared ? CTR_SHARED_BASE : IPC_PRIVATE_TEST) + CTR_PAGE, length = 2u * CTR_PAGE;
     const uint32_t list = LOG + 0xAB4u;
-    c->r[0] = 3;
-    c->r[1] = 0;
-    c->r[2] = 3u * CTR_PAGE;
-    c->r[3] = 3;
-    if (svc(c, 0x1E) || c->r[0] != CTR_OK)
-        return RL_PENDING;
-    const uint32_t block = c->r[1];
-    c->r[0] = block;
-    c->r[1] = CTR_SHARED_BASE;
-    c->r[2] = 3;
-    if (svc(c, 0x1F) || c->r[0] != CTR_OK)
-        return RL_PENDING;
+    if (shared) {
+        c->r[0] = 3;
+        c->r[1] = 0;
+        c->r[2] = 3u * CTR_PAGE;
+        c->r[3] = 3;
+        if (svc(c, 0x1E) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+        c->r[0] = c->r[1];
+        c->r[1] = CTR_SHARED_BASE;
+        c->r[2] = 3;
+        if (svc(c, 0x1F) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+    }
+    ctr_write32(LOG + 0xABCu, src);
     ctr_write32(src - 4u, 0xDEADBEEFu);
     ctr_write32(src, 0xBADC0DEu);
     ctr_write32(src + length - 4u, 0xABCDEF01u);
@@ -643,7 +646,8 @@ static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
     ctr_write32(dst, 0x456789ABu);
     ctr_write32(src + length - 4u, 0x12345678u);
     if (ctr_read32(src) != 0x456789ABu || ctr_read32(dst + length - 4u) != 0x12345678u ||
-        ctr_read32(src - 4u) != 0xDEADBEEFu || ctr_query_memory(src, q) != CTR_OK || q[2] != 3)
+        ctr_read32(src - 4u) != 0xDEADBEEFu || ctr_query_memory(src, q) != CTR_OK || q[2] != 3 ||
+        q[3] != (shared ? CTR_MS_SHARED : CTR_MS_PRIVATE))
         return RL_PENDING;
     ctr_write32(LOG + 0xAB8u, dst);
     ctr_lock();
@@ -669,6 +673,18 @@ static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x03);
 }
 
+static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_complete_pages_server(c, true);
+}
+
+static uint64_t ipc_private_pages_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_complete_pages_server(c, false);
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -690,10 +706,11 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xF80u, 4, RL_FN_MAY_UNWIND, ipc_mapped_server },
     { TEXT + 0xFA0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_client },
     { TEXT + 0xFC0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_server },
+    { TEXT + 0xFE0u, 4, RL_FN_MAY_UNWIND, ipc_private_pages_server },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
-static bool boot(void)
+static bool boot_segments(uint32_t segments)
 {
     static const rl_guest_desc guest = { .name = "3ds-test", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
@@ -710,11 +727,13 @@ static bool boot(void)
     if (rl_units_register(list, 1) != 0)
         return false;
     ctr_process_init();
-    if (ctr_mem_init(g_segs, 2, 0x10000) != 0)
+    if (ctr_mem_init(g_segs, segments, 0x10000) != 0)
         return false;
     rl_set_mem_base(ctr_p.vm.base);
     return true;
 }
+
+static bool boot(void) { return boot_segments(2); }
 
 /** @brief A thread that never runs, whose context makes SVCs from the test's own host thread. */
 static rl_ctx *caller(void)
@@ -1536,6 +1555,18 @@ TEST(guest_ipc_complete_shared_pages_alias_storage_before_reply)
         return;
     uint32_t code = UINT32_MAX;
     CHECK_EQ(ctr_run_main(TEXT + 0xFC0u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[8];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "S"));
+}
+
+TEST(guest_ipc_complete_private_data_pages_keep_live_source_storage)
+{
+    if (!T_FIXTURE(boot_segments(3)))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 0xFE0u, 0x30, &code), 0);
     CHECK_EQ(code, 0);
     char got[8];
     log_text(got, sizeof got);

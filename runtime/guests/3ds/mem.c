@@ -26,6 +26,7 @@
 #define BASE_MEMORY 0x01400000u
 /** @brief Milliseconds from 1900-01-01 to 1970-01-01. */
 #define MS_1900_TO_1970 2208988800000ull
+#define IPC_MAP_BASE 0x04000000u
 
 static uint32_t vm_perm(uint32_t p)
 {
@@ -109,6 +110,46 @@ static void shared_page(void)
     rl_vm_kernel_write(&ctr_p.vm, a + 0x84, battery, sizeof battery);
 }
 
+static void memblock_drop(ctr_obj *o);
+
+static int map_initial_data(uint32_t addr, uint32_t size)
+{
+    const uint32_t perm = CTR_PERM_R | CTR_PERM_W;
+    ctr_memblock *b = ctr_obj_new(CTR_K_MEMBLOCK, sizeof *b);
+    if (!b)
+        return map(addr, size, CTR_MS_PRIVATE, perm);
+    b->o.drop = memblock_drop;
+    if (rl_shm_create(&b->shm, size) != 0) {
+        ctr_obj_unref(&b->o);
+        return map(addr, size, CTR_MS_PRIVATE, perm);
+    }
+    b->has_shm = true;
+    if (rl_vm_map_shm(&ctr_p.vm, addr, size, &b->shm) != 0) {
+        ctr_obj_unref(&b->o);
+        return map(addr, size, CTR_MS_PRIVATE, perm);
+    }
+    b->mapped = addr;
+    b->size = size;
+    b->next_image = ctr_p.image_backings;
+    ctr_p.image_backings = b;
+    return rl_vm_set(&ctr_p.vm, addr, size, RL_VM_RW, ctr_tag(CTR_MS_PRIVATE, perm), RL_VM_KEEP);
+}
+
+static bool can_back_image_data(const ctr_segment *segs, uint32_t count, uint32_t index, uint32_t size)
+{
+    const ctr_segment *s = &segs[index];
+    const uint64_t end = (uint64_t)s->addr + size;
+    if (ctr_p.vm.host_page != CTR_PAGE || s->perm != (CTR_PERM_R | CTR_PERM_W) ||
+        !s->addr || (s->addr & (CTR_PAGE - 1u)) || end > IPC_MAP_BASE)
+        return false;
+    for (uint32_t i = 0; i < count; i++) {
+        if (i != index && segs[i].size && segs[i].addr < end &&
+            (uint64_t)segs[i].addr + page_up(segs[i].size) > s->addr)
+            return false;
+    }
+    return true;
+}
+
 int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
 {
     if (rl_vm_init(&ctr_p.vm, 32, 0) != 0)
@@ -120,33 +161,50 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
         if (!size)
             continue;
         uint32_t state = s->perm & CTR_PERM_X ? CTR_MS_CODE : CTR_MS_PRIVATE;
-        if (map(s->addr, size, state, s->perm | CTR_PERM_W) != 0)
-            return -1;
-        if (s->len)
-            rl_vm_kernel_write(&ctr_p.vm, s->addr, s->bytes, s->len);
+        const bool backed = can_back_image_data(segs, count, i, size);
+        if ((backed ? map_initial_data(s->addr, size) : map(s->addr, size, state, s->perm | CTR_PERM_W)) != 0)
+            goto fail;
+        if (s->len && rl_vm_kernel_write_checked(&ctr_p.vm, s->addr, s->bytes, s->len) != 0)
+            goto fail;
         if (!(s->perm & CTR_PERM_W) &&
             rl_vm_set(&ctr_p.vm, s->addr, size, vm_perm(s->perm), ctr_tag(state, s->perm), RL_VM_KEEP) != 0)
-            return -1;
+            goto fail;
         ctr_p.committed += size;
     }
     stack_size = page_up(stack_size ? stack_size : 0x4000u);
     ctr_p.stack_bottom = CTR_STACK_TOP - stack_size;
     if (map(ctr_p.stack_bottom, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0)
-        return -1;
+        goto fail;
     ctr_p.committed += stack_size;
     if (map(0x1FF40000u, 0x40000u, CTR_MS_STATIC, CTR_PERM_R | CTR_PERM_W) != 0)
-        return -1;
+        goto fail;
     if (map(CTR_CONFIG_MEM, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R) != 0 ||
         map(CTR_SHARED_PAGE, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R | CTR_PERM_W) != 0)
-        return -1;
+        goto fail;
     config_memory();
     shared_page();
     ctr_p.linear_next = CTR_LINEAR_BASE;
     return 0;
+
+fail:
+    ctr_mem_fini();
+    return -1;
+}
+
+void ctr_mem_release_image_backings(void)
+{
+    while (ctr_p.image_backings) {
+        ctr_memblock *b = ctr_p.image_backings;
+        ctr_p.image_backings = b->next_image;
+        rl_shm_destroy(&b->shm);
+        b->has_shm = false;
+        ctr_obj_unref(&b->o);
+    }
 }
 
 void ctr_mem_fini(void)
 {
+    ctr_mem_release_image_backings();
     if (ctr_p.vm_ready)
         rl_vm_destroy(&ctr_p.vm);
     ctr_p.vm_ready = false;
@@ -221,8 +279,20 @@ static bool all_state(uint32_t addr, uint32_t size, uint32_t state)
     return true;
 }
 
+static bool ipc_backing_contains(const ctr_memblock *b, uint32_t source, uint32_t size)
+{
+    return b->has_shm && !b->private_map && b->mapped && source >= b->mapped &&
+           (uint64_t)source + size <= (uint64_t)b->mapped + b->size;
+}
+
 static ctr_memblock *ipc_shared_source(uint32_t source, uint32_t size)
 {
+    if (source < IPC_MAP_BASE && all_state(source, size, CTR_MS_PRIVATE)) {
+        for (ctr_memblock *b = ctr_p.image_backings; b; b = b->next_image) {
+            if (ipc_backing_contains(b, source, size))
+                return b;
+        }
+    }
     if (!all_state(source, size, CTR_MS_SHARED))
         return NULL;
     for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
@@ -230,8 +300,7 @@ static ctr_memblock *ipc_shared_source(uint32_t source, uint32_t size)
         if (!o || o->kind != CTR_K_MEMBLOCK)
             continue;
         ctr_memblock *b = (ctr_memblock *)o;
-        if (b->has_shm && !b->private_map && b->mapped && source >= b->mapped &&
-            (uint64_t)source + size <= (uint64_t)b->mapped + b->size)
+        if (ipc_backing_contains(b, source, size))
             return b;
     }
     return NULL;
@@ -239,7 +308,7 @@ static ctr_memblock *ipc_shared_source(uint32_t source, uint32_t size)
 
 bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
 {
-    const uint32_t base = 0x04000000u, end = CTR_HEAP_BASE;
+    const uint32_t base = IPC_MAP_BASE, end = CTR_HEAP_BASE;
     const uint32_t offset = source & (CTR_PAGE - 1u), size = descriptor >> 4;
     if (ctr_p.vm.host_page != CTR_PAGE || !size || size > end - base - 2u * CTR_PAGE ||
         (uint64_t)source + size > UINT32_MAX || !ctr_mem_ok(source, size, (descriptor & 0xFu) == 0xCu))
