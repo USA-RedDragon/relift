@@ -284,7 +284,7 @@ static void transfer(rl_sched *sched, rl_event *event, uint64_t now)
 /**
  * coverage: nds/dsi dsp.mirror dsp.psts dsp.psem dsp.pmask dsp.cmd
  * coverage: nds/registers arm9:0x0400430C arm9:0x04004310 arm9:0x04004314 arm9:0x0400431C arm9:0x04004320 arm9:0x04004324
- * coverage: nds/registers arm9:0x04004328 arm9:0x0400432C arm9:0x04004330 arm9:0x04004334
+ * coverage: nds/registers arm9:0x04004328 arm9:0x0400432C arm9:0x04004330 arm9:0x04004334 arm9:0x04004340
  */
 uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now)
 {

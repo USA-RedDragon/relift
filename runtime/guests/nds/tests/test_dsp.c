@@ -13,6 +13,78 @@ static ndst *ports(void)
     return t;
 }
 
+static void reply_irq(unsigned slot)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    for (unsigned i = 0; i < 3; ++i) {
+        w9(t, P + 8, 2, 0x1001 | (0x200u << i));
+        w9(t, P + 4, 2, 0x80c0 + 4 * slot);
+        w9(t, P, 2, 0x7210 + i);
+        ndst_both(t, (i + 1) * 128);
+        CHECK_EQ(r9(t, P + 36 + 8 * slot, 2), 0x7210 + i);
+        CHECK_EQ(r9(t, 0x04000214, 4) & (1u << 24), i == slot ? 1u << 24 : 0);
+        w9(t, 0x04000214, 4, 1u << 24);
+    }
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(dsi_dsp_irq_reply1) { reply_irq(1); }
+TEST(dsi_dsp_irq_reply2) { reply_irq(2); }
+
+static void semaphore_irq(bool masked)
+{
+    ndst *t = ports();
+    w9(t, 0x04004004, 4, 0x10006);
+    w9(t, P + 8, 2, 0x1001);
+    w9(t, P + 4, 2, 0x80cc);
+    w9(t, P + 20, 2, masked ? 0xa10 : 0);
+    w9(t, P, 2, 0xa10);
+    ndst_both(t, 128);
+    CHECK_EQ(r9(t, P + 28, 2), 0xa10);
+    CHECK_EQ(r9(t, 0x04000214, 4) & (1u << 24), masked ? 0 : 1u << 24);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(dsi_dsp_irq_semaphore_masked) { semaphore_irq(true); }
+TEST(dsi_dsp_irq_semaphore_unmasked) { semaphore_irq(false); }
+
+static void fifo_irq(unsigned enable)
+{
+    ndst *t = ports();
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    for (unsigned i = 0; i < 2; ++i) {
+        unsigned cfg = i ? enable : 0;
+        uint64_t when = i * 512;
+        w9(t, P + 8, 2, 3 | cfg);
+        w9(t, P + 4, 2, 0);
+        for (unsigned n = 0; n < 15; ++n) w9(t, P, 2, 0xab00 + n);
+        CHECK_EQ(r9(t, 0x04000214, 4) & (1u << 24), 0);
+        w9(t, P, 2, 0xab0f);
+        CHECK_EQ(r9(t, P + 12, 2) & 128, 128);
+        CHECK_EQ(r9(t, 0x04000214, 4) & (1u << 24), cfg == 128 ? 1u << 24 : 0);
+        w9(t, 0x04000214, 4, 1u << 24);
+        ndst_both(t, when + 128);
+        CHECK_EQ(r9(t, P + 12, 2) & 256, 256);
+        CHECK_EQ(r9(t, 0x04000214, 4) & (1u << 24), cfg == 256 ? 1u << 24 : 0);
+        w9(t, 0x04000214, 4, 1u << 24);
+        w9(t, P + 4, 2, 0);
+        w9(t, P + 8, 2, 0x1b | cfg);
+        ndst_both(t, when + 256);
+        CHECK_EQ(r9(t, P + 12, 2) & 32, 32);
+        CHECK_EQ(r9(t, 0x04000214, 4) & (1u << 24), cfg == 32 ? 1u << 24 : 0);
+        for (unsigned n = 0; n < 16; ++n) CHECK_EQ(r9(t, P, 2), 0xab00 + n);
+        w9(t, 0x04000214, 4, 1u << 24);
+        ndst_both(t, when + 512);
+    }
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(dsi_dsp_irq_tx_full) { fifo_irq(128); }
+TEST(dsi_dsp_irq_tx_empty) { fifo_irq(256); }
+TEST(dsi_dsp_irq_rx_full) { fifo_irq(32); }
+
 TEST(dsi_dsp_mirrors_commands_and_gates_registers)
 {
     ndst *t = ports();

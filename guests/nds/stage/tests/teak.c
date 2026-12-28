@@ -168,6 +168,50 @@ static void mixed_upload(bool complete)
 TEST(teak_compiled_mixed_upload) { mixed_upload(true); }
 TEST(teak_compiled_stale_byte) { mixed_upload(false); }
 
+static void mirrored_irq(unsigned base, bool enabled)
+{
+    ndst *t = boot();
+    CHECK(t);
+    upload(t);
+    uint32_t bit = 1u << 24;
+    w9(t, 0x04000208, 4, 1);
+    w9(t, 0x04000210, 4, 0);
+    w9(t, base + 20, 2, 3);
+    CHECK_EQ(r9(t, DSP + 20, 2), 3);
+    w9(t, base + 32, 2, 0x3a61);
+    CHECK_EQ(r9(t, DSP + 32, 2), 0x3a61);
+    w9(t, base + 8, 2, enabled ? 0x200 : 0);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, base + 12, 2) & 0x2600, 0x400);
+    CHECK_EQ(r9(t, base + 28, 2), 3);
+    CHECK_EQ(r9(t, 0x04000214, 4) & bit, enabled ? bit : 0);
+    CHECK_EQ(r7(t, 0x04000214, 4) & bit, 0);
+    CHECK(!rl_nds_irq_line(t->m, RL_NDS_ARM9));
+    w9(t, 0x04000210, 4, bit);
+    ndst_both(t, 2304);
+    CHECK_EQ(rl_nds_irq_line(t->m, RL_NDS_ARM9), enabled);
+    CHECK_EQ(r9(t, base + 36, 2), 0x3a61);
+    CHECK_EQ(r9(t, DSP + 12, 2) & 0x400, 0);
+    CHECK_EQ(r9(t, 0x04000214, 4) & bit, enabled ? bit : 0);
+    w9(t, 0x04000214, 4, bit);
+    CHECK(!rl_nds_irq_line(t->m, RL_NDS_ARM9));
+    w9(t, base + 20, 2, 0);
+    CHECK_EQ(r9(t, 0x04000214, 4) & bit, bit);
+    w9(t, base + 24, 2, 3);
+    CHECK_EQ(r9(t, DSP + 28, 2), 0);
+    w9(t, 0x04000214, 4, bit);
+    w9(t, base + 4, 2, 7);
+    w9(t, base + 8, 2, 0x50);
+    ndst_both(t, 2560);
+    CHECK_EQ(r9(t, base, 2), 3);
+    CHECK_EQ(r9(t, 0x04000214, 4) & bit, bit);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
+TEST(teak_compiled_mirror_first) { mirrored_irq(DSP + 0x40, false); }
+TEST(teak_compiled_mirror_second) { mirrored_irq(DSP + 0x80, true); }
+TEST(teak_compiled_mirror_third) { mirrored_irq(DSP + 0xc0, true); }
+
 TEST(teak_compiled_wait_for_reply)
 {
     ndst *t = boot();

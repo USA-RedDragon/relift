@@ -69,7 +69,7 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
 {
     if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4200 && off < 0x4218)
         return nds_camera_read(m, off, peek);
-    if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4300 && off < 0x4380)
+    if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4300 && off < 0x4400)
         return nds_dsp_read(m, off, peek, now);
     if (cpu == RL_NDS_ARM7) {
         if ((m->dsi.on && nds_dsidev_has(off)) || (m->dsi.ntr && off == 0x4700))
@@ -142,7 +142,7 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
 
 static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
-    if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4300 && off < 0x4380) {
+    if (m->dsi.on && cpu == RL_NDS_ARM9 && off >= 0x4300 && off < 0x4400) {
         nds_dsp_write(m, off, v, mask, now);
         return;
     }
