@@ -9,6 +9,7 @@
 #include "arch.h"
 #include "arm64.h"
 #include "compat.h"
+#include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
@@ -29,6 +30,9 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
 #include <sys/resource.h>
 #include <sys/wait.h>
 #endif
@@ -406,6 +410,69 @@ static void put_iov(uint64_t where, uint64_t base0, uint64_t len0, uint64_t base
 {
     uint64_t v[4] = { base0, len0, base1, len1 };
     memcpy(at(where), v, sizeof v);
+}
+
+TEST(iovec_import_caps_aggregate_lengths_before_checking_guest_pages)
+{
+    enum { CHUNK = 0x200000, COUNT = 1024, CAP = 0x7ffff000 };
+    t_scoped_dir dir;
+    rl_ctx *c = boot(&dir);
+    CHECK(c != NULL);
+    c->x[5] = 0;
+    const int64_t mapped = sys(c, NR_mmap, 0, CHUNK + L_PAGE, L_PROT_READ | L_PROT_WRITE,
+                               L_MAP_PRIVATE | L_MAP_ANONYMOUS, UINT64_MAX);
+    CHECK(mapped > 0);
+    const uint64_t address = (uint64_t)mapped;
+    CHECK_EQ(sys(c, NR_mprotect, address + CHUNK, L_PAGE, 0, 0, 0), 0);
+    CHECK(!lx_ok(address + CHUNK, 1, RL_VM_W));
+    const uint64_t guest_iov = address + L_PAGE;
+    for (unsigned i = 0; i < COUNT; ++i) {
+        const uint64_t item[] = { address + (i == COUNT - 1 ? L_PAGE : 0), CHUNK };
+        CHECK(lx_put_u64s(guest_iov + sizeof item * i, item, 2));
+    }
+#if defined(__linux__)
+    const long page = sysconf(_SC_PAGESIZE);
+    CHECK(page > 0);
+    const int64_t host_cap = INT32_MAX & -(int64_t)page;
+    const int sink = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    CHECK(sink >= 0);
+    void *const bytes = mmap(NULL, CHUNK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(bytes != MAP_FAILED);
+    struct iovec native[COUNT];
+    for (unsigned i = 0; i < COUNT; ++i) {
+        native[i].iov_base = (uint8_t *)bytes + (i == COUNT - 1 ? L_PAGE : 0);
+        native[i].iov_len = CHUNK;
+    }
+    CHECK_EQ(writev(sink, native, COUNT), host_cap);
+    native[COUNT - 1].iov_len = SIZE_MAX;
+    CHECK_EQ(writev(sink, native, COUNT), -1);
+    CHECK_EQ(errno, EINVAL);
+    int pair[2];
+    CHECK_EQ(pipe(pair), 0);
+    CHECK_EQ(write(pair[1], "x", 1), 1);
+    CHECK_EQ(mprotect(bytes, CHUNK, PROT_NONE), 0);
+    const struct iovec fault = { bytes, (size_t)host_cap + (size_t)page };
+    CHECK_EQ(readv(pair[0], &fault, 1), -1);
+    CHECK_EQ(errno, EFAULT);
+    CHECK_EQ(close(pair[0]), 0);
+    CHECK_EQ(close(pair[1]), 0);
+    CHECK_EQ(munmap(bytes, CHUNK), 0);
+    CHECK_EQ(close(sink), 0);
+#endif
+    uint64_t v[COUNT][2], total = 0;
+    CHECK_EQ(lx_iov_get(guest_iov, COUNT, v, &total, RL_VM_W), 0);
+    CHECK_EQ(total, CAP);
+    CHECK_EQ(v[COUNT - 1][1], CHUNK - L_PAGE);
+    CHECK_EQ(sys(c, NR_pipe2, M, 0, 0, 0, 0), 0);
+    uint32_t fds[2];
+    CHECK(lx_get_u32s(M, fds, 2));
+    CHECK_EQ(sys(c, NR_write, fds[1], str(M + 16, "x"), 1, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_readv, fds[0], guest_iov, COUNT, 0, 0), 1);
+    CHECK_EQ(*at(address), 'x');
+    CHECK(lx_put_u64(guest_iov + 8, UINT64_MAX));
+    CHECK_EQ(lx_iov_get(guest_iov, 1, v, &total, RL_VM_W), -L_EINVAL);
+    CHECK(lx_put_u64(guest_iov + 8, CAP + L_PAGE));
+    CHECK_EQ(lx_iov_get(guest_iov, 1, v, &total, RL_VM_W), -L_EFAULT);
 }
 
 TEST(preadv_pwritev_and_their_v2_forms_with_flags)

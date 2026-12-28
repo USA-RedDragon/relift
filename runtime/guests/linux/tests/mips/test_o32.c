@@ -1,5 +1,6 @@
 #include "abi_mips.h"
 #include "arch.h"
+#include "gorder.h"
 #include "hostio.h"
 #include "mips_mman.h"
 #include "mips_open.h"
@@ -282,6 +283,20 @@ TEST(mips_o32_seek_stops_on_unmapped_sparse_whence)
     CHECK(c != NULL);
     CHECK_EQ(syscall_o32(c, 4019, UINT32_MAX, 0, 3, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+}
+
+TEST(mips_o32_iovec_length_uses_signed_compat_width)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t at = c->r[29] - 16;
+    uint32_t vec[2] = { 0, UINT32_C(0x80000000) };
+    CHECK(lx_put_u32s(at, vec, 2));
+    uint64_t v[1][2], total = 0;
+    CHECK_EQ(lx_iov_get(at, 1, v, &total, RL_VM_W), -L_EINVAL);
+    vec[1] = UINT32_C(0x7fffffff);
+    CHECK(lx_put_u32s(at, vec, 2));
+    CHECK_EQ(lx_iov_get(at, 1, v, &total, RL_VM_W), -L_EFAULT);
 }
 
 TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)
