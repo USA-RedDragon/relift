@@ -21,6 +21,16 @@ mod frontend;
 pub mod lift;
 pub mod regs;
 
+/// True if the instruction is an immediate `BTST` of exactly `bit` in the
+/// byte at the given 24-bit absolute bus address.
+#[must_use]
+pub fn absolute_byte_test(bytes: &[u8], address: u32, bit: u8) -> bool {
+    let [0x08, 0x39, 0, n, _, a, b, c, ..] = bytes else {
+        return false;
+    };
+    *n == bit && u32::from_be_bytes([0, *a, *b, *c]) == address
+}
+
 pub use decode::{Group, decode};
 pub use frontend::M68k;
 pub use lift::{

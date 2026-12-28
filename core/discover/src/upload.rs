@@ -57,6 +57,18 @@ pub trait Map {
     }
     /// A device read at decoded `a`: its stub value, or `None`.
     fn device_read(&mut self, a: u32) -> Option<u8>;
+    /// A read with the address of its lifted instruction available.
+    fn device_read_at(&mut self, _pc: u32, a: u32, startup: bool) -> Option<u8> {
+        if startup { None } else { self.device_read(a) }
+    }
+    /// An optional startup entry to replay even if an isolated writer succeeds.
+    fn startup(&self) -> Option<(u32, u32)> {
+        None
+    }
+    /// Setup slots with defined values on fresh startup, aside from the vector stack.
+    fn startup_regs(&self) -> &[usize] {
+        &[]
+    }
     /// A device write at decoded `a`: the moment it takes an image at.
     fn device_write(&mut self, a: u32, v: u8) -> Option<Self::Moment>;
     /// Intrinsic `name` with `args` over `mem`: its value, or why the run
@@ -163,6 +175,7 @@ struct Machine<M: Map> {
     map: M,
     ram: Vec<Option<u8>>,
     ram_zero: bool,
+    startup: bool,
     win: Vec<Option<u8>>,
     zw: usize,
     zread: usize,
@@ -227,7 +240,7 @@ impl<M: Map> Bytes for Machine<M> {
             self.zread += 1;
             return self.win[i];
         }
-        let byte = self.map.device_read(a);
+        let byte = self.map.device_read_at(self.pc, a, self.startup);
         if byte.is_none()
             && let Some(trace) = &mut self.failure_trace
         {
@@ -351,7 +364,7 @@ fn run_one<M: Map>(
     entry: u32,
     args: &[(u16, u32)],
     ram_zero: bool,
-    (record, trace_release, trace_failures): (bool, bool, bool),
+    (record, trace_release, trace_failures, startup): (bool, bool, bool, bool),
 ) -> (Machine<M>, String, u64, ReleaseFailure) {
     let sent = map.sentinel();
     let cell = RefCell::new(Machine {
@@ -359,6 +372,7 @@ fn run_one<M: Map>(
         win: vec![None; map.window_len()],
         map,
         ram_zero,
+        startup,
         zw: 0,
         zread: 0,
         romreads: BTreeSet::new(),
@@ -373,6 +387,18 @@ fn run_one<M: Map>(
         failure_trace: trace_failures.then(ReleaseMachineTrace::default),
         writes: record.then(BTreeSet::new),
     });
+    let startup_sp = startup
+        .then(|| cell.borrow().map.startup())
+        .flatten()
+        .map(|(_, sp)| sp);
+    let mut known = startup_sp.map(|_| {
+        let mut known = vec![false; nregs];
+        known[usize::from(arch.sp())] = true;
+        for &r in cell.borrow().map.startup_regs() {
+            known[r] = true;
+        }
+        known
+    });
     let mut st = State::new(nregs);
     for (k, v) in args {
         st.regs[usize::from(*k)] = u128::from(*v);
@@ -383,6 +409,10 @@ fn run_one<M: Map>(
             .map
             .start(&mut st, &mut |a, b| writes.push((a, b)));
         let mut m = cell.borrow_mut();
+        if let Some(sp) = startup_sp {
+            st.regs[usize::from(arch.sp())] = u128::from(sp);
+            writes.clear();
+        }
         for (a, b) in writes {
             let d = m.map.addr(a);
             if let Some(i) = m.map.ram(d) {
@@ -392,7 +422,7 @@ fn run_one<M: Map>(
     }
     let mut pc = u64::from(entry);
     let mut steps = 0u64;
-    let (why, end) = loop {
+    let (why, end) = 'run: loop {
         if pc == sent {
             break (
                 "returned".to_string(),
@@ -411,6 +441,17 @@ fn run_one<M: Map>(
             m.pc = pc as u32;
             if let Some(trace) = &mut m.failure_trace {
                 trace.read_failure = None;
+            }
+        }
+        if let Some(known) = &mut known {
+            for inst in &ins.block.insts {
+                match inst.op {
+                    relift_ir::Op::Get(r) if !known[r.index()] => {
+                        break 'run ("startup register unknown".into(), ReleaseFailure::Other);
+                    }
+                    relift_ir::Op::Set(r, _) => known[r.index()] = true,
+                    _ => {}
+                }
             }
         }
         let mut mem = Bus(&cell);
@@ -598,19 +639,30 @@ fn recover_inner<M: Map>(
     let sites: BTreeSet<u32> = eng.writers.keys().copied().collect();
     let mut runs = Vec::new();
     let mut ups: Vec<Upload<M::Moment>> = Vec::new();
-    let mut seen: BTreeSet<Fid> = BTreeSet::new();
-    let mut work: Vec<(Fid, u32, Vec<u32>)> =
-        frames.into_iter().map(|f| (f, 0, Vec::new())).collect();
+    let mut seen: BTreeSet<(Fid, bool)> = BTreeSet::new();
+    let mut work: Vec<_> = frames
+        .into_iter()
+        .map(|f| (f, 0, Vec::new(), false))
+        .collect();
     let by_frame = |fid: Fid| {
         let f = &eng.frames[fid];
         (f.entry, &f.sig)
     };
-    work.sort_unstable_by_key(|(fid, _, _)| std::cmp::Reverse(by_frame(*fid)));
+    work.sort_unstable_by_key(|(fid, _, _, _)| std::cmp::Reverse(by_frame(*fid)));
+    if !work.is_empty()
+        && let Some((entry, _)) = map().startup()
+        && let Some(frame) = eng
+            .frame_of
+            .get(&entry)
+            .and_then(|frames| frames.iter().find(|&&f| eng.frames[f].sig.is_empty()))
+    {
+        work.insert(0, (*frame, 0, Vec::new(), true));
+    }
     let mut done_images = BTreeMap::new();
     let mut failed = Vec::new();
     let mut trace = failures.is_some().then(ReleaseTrace::default);
-    while let Some((fid, depth, callers)) = work.pop() {
-        if !seen.insert(fid) {
+    while let Some((fid, depth, callers, startup)) = work.pop() {
+        if !seen.insert((fid, startup)) {
             continue;
         }
         let fr = &eng.frames[fid];
@@ -626,11 +678,11 @@ fn recover_inner<M: Map>(
                 fr.entry,
                 &fr.sig,
                 ram_zero,
-                (writes.is_some(), release_only, trace.is_some()),
+                (writes.is_some(), release_only, trace.is_some(), startup),
             );
             let rejected =
                 m.zw == 0 || !m.zpcs.is_subset(&sites) || (release_only && m.snaps.is_empty());
-            if let Some(trace) = &mut trace {
+            if !startup && let Some(trace) = &mut trace {
                 trace.record(fid, end, &m, rejected);
             }
             if rejected {
@@ -693,7 +745,7 @@ fn recover_inner<M: Map>(
             ok = !release_only || ended;
             break;
         }
-        if !ok && depth < CALLER_DEPTH {
+        if !ok && !startup && depth < CALLER_DEPTH {
             let mut callers_of = eng.callers_of(fid);
             callers_of.sort_unstable_by_key(|(cf, site)| (std::cmp::Reverse(by_frame(*cf)), *site));
             for (cf, site) in callers_of {
@@ -702,7 +754,7 @@ fn recover_inner<M: Map>(
                 }
                 let mut c = callers.clone();
                 c.push(site);
-                work.push((cf, depth + 1, c));
+                work.push((cf, depth + 1, c, false));
             }
         }
     }

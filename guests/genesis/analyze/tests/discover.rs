@@ -361,6 +361,38 @@ fn z80_upload_uses_length_initialized_in_work_ram_by_startup() {
 }
 
 #[test]
+fn z80_upload_polls_not_granted_while_reset_is_asserted() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x33FC, 0, 0x00A1, 0x1200, 0x33FC, 0x0100, 0x00A1, 0x1100, 0x70FF, 0x0839, 0, 0x00A1,
+            0x1110, 0x56C8, 0xFFF6, 0x6726, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x5000,
+            0x43F9, 0x00A0, 0, 0x0240, 0x000E, 0x12D8, 0x51C8, 0xFFFC, 0x33FC, 0, 0x00A1, 0x1100,
+            0x4E72, 0x2700,
+        ],
+    );
+    c.raw(0x5000, &Z80);
+    let report = run(&c);
+    z80_checks(&report, &Z80);
+    assert!(
+        report.images.iter().any(|image| {
+            image.moment == Moment::BusRelease && report.runs[image.run].entry == RESET
+        }),
+        "{:?}",
+        report.runs
+    );
+    c.words(RESET + 0x14, &[1]);
+    let unknown = run(&c);
+    assert!(
+        !unknown
+            .images
+            .iter()
+            .any(|image| image.bytes[..Z80.len()] == Z80)
+    );
+}
+
+#[test]
 fn saved_registers_on_the_stack_keep_the_return_address() {
     let mut c = cart();
     c.words(RESET, &[0x4EB9, 0x0000, 0x1500])

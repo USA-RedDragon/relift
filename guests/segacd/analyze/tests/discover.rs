@@ -190,6 +190,28 @@ fn z80_boot(steps: &[u16]) -> Report {
 }
 
 #[test]
+fn z80_replay_follows_the_reset_held_bus_request_poll() {
+    let mut rom = Img(bios());
+    rom.long(4, 0x400);
+    rom.words(
+        0x400,
+        &[
+            0x33FC, 0, 0x00A1, 0x1200, 0x33FC, 0x0100, 0x00A1, 0x1100, 0x70FF, 0x0839, 0, 0x00A1,
+            0x1110, 0x56C8, 0xFFF6, 0x6726, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x1800,
+            0x43F9, 0x00A0, 0, 0x0240, 3, 0x12D8, 0x51C8, 0xFFFC, 0x33FC, 0, 0x00A1, 0x1100,
+            0x4E72, 0x2700,
+        ],
+    );
+    rom.words(0x1800, &[0x3E42, 0x18FE]);
+    let report = analyze(&rom.0, Config::default());
+    assert!(report.z80_uploads.iter().any(|image| {
+        image.moment == relift_segacd_analyze::Z80Moment::BusRelease
+            && image.bytes[..4] == [0x3E, 0x42, 0x18, 0xFE]
+            && report.z80_runs[image.run].entry == 0x400
+    }));
+}
+
+#[test]
 fn z80_register_copy_is_recovered_at_release() {
     let report = z80_boot(&[
         0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x1800, 0x43F9,

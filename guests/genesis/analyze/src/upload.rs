@@ -45,6 +45,7 @@ impl Moment {
 struct Genesis<'r> {
     rom: &'r [u8],
     vdp: u8,
+    reset_held: bool,
 }
 
 impl Map for Genesis<'_> {
@@ -104,7 +105,33 @@ impl Map for Genesis<'_> {
         }
     }
 
+    fn device_read_at(&mut self, pc: u32, a: u32, startup: bool) -> Option<u8> {
+        if self.reset_held && (a & 0xFFFF01) == 0xA11100 {
+            let bytes = self.rom.get(pc as usize..)?;
+            return relift_cpu_m68k::absolute_byte_test(bytes, a, 0).then_some(1);
+        }
+        if startup { None } else { self.device_read(a) }
+    }
+
+    fn startup(&self) -> Option<(u32, u32)> {
+        let sp = u32::from_be_bytes(self.rom.get(..4)?.try_into().ok()?);
+        let pc = u32::from_be_bytes(self.rom.get(4..8)?.try_into().ok()?) & 0xFF_FFFF;
+        Some((pc, sp))
+    }
+
+    fn startup_regs(&self) -> &[usize] {
+        const KNOWN: &[usize] = &[
+            regs::S.0 as usize,
+            regs::IPL.0 as usize,
+            regs::T1.0 as usize,
+        ];
+        KNOWN
+    }
+
     fn device_write(&mut self, a: u32, v: u8) -> Option<Moment> {
+        if a & 0xFFFF01 == 0xA11200 {
+            self.reset_held = v & 1 == 0;
+        }
         match a {
             0xA1_1200 if v & 1 == 1 => Some(Moment::ResetRelease),
             0xA1_1100 if v & 1 == 0 => Some(Moment::BusRelease),
@@ -161,7 +188,11 @@ pub(crate) fn recover(
         arch,
         eng,
         regs::DECLS.len(),
-        &|| Genesis { rom, vdp: 0 },
+        &|| Genesis {
+            rom,
+            vdp: 0,
+            reset_held: false,
+        },
         writes,
     )
 }

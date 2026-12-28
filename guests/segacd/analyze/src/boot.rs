@@ -84,6 +84,7 @@ struct Boot<'r> {
     z80: bool,
     z80_bus_request: bool,
     z80_reset_released: bool,
+    z80_reset_held: bool,
 }
 
 impl Boot<'_> {
@@ -198,8 +199,37 @@ impl Map for Boot<'_> {
         }
     }
 
+    fn device_read_at(&mut self, pc: u32, a: u32, startup: bool) -> Option<u8> {
+        if self.z80 && self.z80_reset_held && a & 0xFFFF01 == 0xA11100 {
+            let bytes = self.bios.get(pc as usize..)?;
+            return relift_cpu_m68k::absolute_byte_test(bytes, a, 0).then_some(1);
+        }
+        if startup { None } else { self.device_read(a) }
+    }
+
+    fn startup(&self) -> Option<(u32, u32)> {
+        if !self.z80 {
+            return None;
+        }
+        let sp = u32::from_be_bytes(self.bios.get(..4)?.try_into().ok()?);
+        let pc = u32::from_be_bytes(self.bios.get(4..8)?.try_into().ok()?) & 0xFF_FFFF;
+        Some((pc, sp))
+    }
+
+    fn startup_regs(&self) -> &[usize] {
+        const KNOWN: &[usize] = &[
+            regs::S.0 as usize,
+            regs::IPL.0 as usize,
+            regs::T1.0 as usize,
+        ];
+        KNOWN
+    }
+
     fn device_write(&mut self, a: u32, v: u8) -> Option<Event> {
         if self.z80 {
+            if a & 0xFFFF01 == 0xA11200 {
+                self.z80_reset_held = v & 1 == 0;
+            }
             let active = v & 1 != 0;
             match a {
                 0xA1_1100 => {
@@ -277,6 +307,7 @@ fn boot(bios: &[u8], bank: Option<u32>, z80: bool) -> Boot<'_> {
         z80,
         z80_bus_request: false,
         z80_reset_released: false,
+        z80_reset_held: false,
     }
 }
 
