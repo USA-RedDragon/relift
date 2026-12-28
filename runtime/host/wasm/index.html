@@ -628,6 +628,8 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
                 postMessage({video: pixels.buffer, w: d.getUint16(0, true), h: d.getUint16(2, true)}, [pixels.buffer]);
             } else if (kind === 'A') {
                 postMessage({audio: body.buffer}, [body.buffer]);
+            } else if (kind === 'H' && n === 3 && body[0] < 4) {
+                postMessage({rumble: Array.from(body)});
             } else if (kind === 'T' && n === 4) {
                 const hz = new DataView(body.buffer).getUint32(0, true);
                 if (hz >= 1 && hz <= 240) postMessage({hz});
@@ -940,15 +942,53 @@ async function programData(bytes, exports) {
         throw e;
     }
 }
-let activeData, activeWrite = Promise.resolve(), lifecycleFlush;
+/** Drive finite browser effects while a cartridge motor is on; zero or close cancels renewal. */
+function padRumble(getPad) {
+  let timer, active;
+  const send = (pad, low, high) => {
+    const motor = pad?.connected && pad.vibrationActuator;
+    if (typeof motor?.playEffect !== 'function') return 'no device';
+    try {
+      Promise.resolve(motor.playEffect('dual-rumble', {
+        duration: low || high ? 300 : 1,
+        strongMagnitude: low / 255,
+        weakMagnitude: high / 255,
+      })).catch(() => {});
+      return 'accepted';
+    } catch { return 'no device'; }
+  };
+  const stop = () => {
+    clearInterval(timer);
+    if (active) send(active, 0, 0);
+    active = undefined;
+  };
+  return { stop, set(low, high) {
+    clearInterval(timer);
+    const pad = getPad();
+    if (active && active.index !== pad?.index) send(active, 0, 0);
+    active = undefined;
+    const status = send(pad, low, high);
+    if (status === 'accepted' && (low || high)) {
+      active = pad;
+      timer = setInterval(() => {
+        const current = getPad();
+        if (current?.index !== active?.index || send(current, low, high) !== 'accepted') stop();
+      }, 150);
+    }
+    return status;
+  } };
+}
+
+let activeData, activeWrite = Promise.resolve(), lifecycleFlush, stopRumble;
 document.addEventListener('visibilitychange', () => { if (document.hidden) lifecycleFlush?.(); });
-window.addEventListener('pagehide', () => lifecycleFlush?.());
+window.addEventListener('pagehide', () => { lifecycleFlush?.(); stopRumble?.(); });
 async function stream(bytes, name, extra, exports = []) {
     if (!crossOriginIsolated) {
         statusLine.textContent = 'This game needs to be served over HTTP from the packaged folder. Run relift serve-web there and open the address it prints.';
         return;
     }
     const sab = new SharedArrayBuffer(20), ctl = new Int32Array(sab);
+    stopRumble?.();
     worker?.terminate();
     lifecycleFlush = null;
     await activeWrite;
@@ -959,6 +999,11 @@ async function stream(bytes, name, extra, exports = []) {
         return null;
     });
     worker = new Worker(URL.createObjectURL(new Blob([document.querySelector('#stream-worker').textContent])));
+    const motors = Array.from({ length: 4 }, (_, player) => padRumble(() => {
+        if (document.hidden) return;
+        return Array.from(navigator.getGamepads?.() ?? []).filter(pad => pad?.connected && pad.mapping === 'standard')[player];
+    }));
+    stopRumble = () => motors.forEach(motor => motor.stop());
     const ctx = canvas.getContext('2d');
     let interval = 16, next = performance.now(), image, waiting = false;
     const canFlush = exports.some(e => e.kind === 'function' && e.name === 'relift_save_flush');
@@ -975,7 +1020,7 @@ async function stream(bytes, name, extra, exports = []) {
         lifecyclePending = true;
         if (waiting) { lifecyclePending = false; release(true); }
     };
-    worker.onerror = e => { resumeControls.hidden = true; statusLine.textContent = 'Worker failed: ' + e.message; };
+    worker.onerror = e => { stopRumble?.(); resumeControls.hidden = true; statusLine.textContent = 'Worker failed: ' + e.message; };
     worker.onmessage = ({data}) => {
         if (data.ready) {
             canvas.width = data.w; canvas.height = data.h; canvas.hidden = resumeControls.hidden = false; interval = data.ms;
@@ -995,6 +1040,9 @@ async function stream(bytes, name, extra, exports = []) {
             }
             ctx.putImageData(image, 0, 0);
             frames++;
+        } else if (data.rumble) {
+            const [player, low, high] = data.rumble;
+            if (motors[player]?.set(low, high) === 'no device') console.debug('relift rumble: no device', player);
         } else if (data.audio) {
             playAudio(data.audio);
         } else if (data.hz) {
@@ -1011,8 +1059,8 @@ async function stream(bytes, name, extra, exports = []) {
                 Atomics.store(ctl, 4, -1);
             }).finally(() => Atomics.notify(ctl, 4));
         } else if (data.log) log.textContent += data.log;
-        else if ('exit' in data) { lifecycleFlush = null; resumeControls.hidden = true; statusLine.textContent = `Exit ${data.exit}`; }
-        else if (data.error) { lifecycleFlush = null; resumeControls.hidden = true; statusLine.textContent = data.error; }
+        else if ('exit' in data) { stopRumble?.(); lifecycleFlush = null; resumeControls.hidden = true; statusLine.textContent = `Exit ${data.exit}`; }
+        else if (data.error) { stopRumble?.(); lifecycleFlush = null; resumeControls.hidden = true; statusLine.textContent = data.error; }
     };
     let frames = 0;
     window.relift = {get frames() { return frames; }};
@@ -1033,6 +1081,7 @@ async function stream(bytes, name, extra, exports = []) {
 }
 async function run(file) {
     cancelAnimationFrame(animation);
+    stopRumble?.();
     worker?.terminate();
     lifecycleFlush = null;
     canvas.hidden = resumeControls.hidden = true;

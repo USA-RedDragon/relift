@@ -164,7 +164,7 @@ export async function runFrames({ module, keys }) {
  * returning null ends the run. `onFrame(rgb, w, h)`
  * gets each video frame as it is written and `onAudio({rate, channels, samples})` each audio message.
  */
-export async function runStream({ module, onExports, nextKeys, nextEvents = () => null, onFrame, onAudio = () => {}, onOverlay = () => {}, onPicture = () => {}, onOpenURL = () => {}, onTransferPicker = () => {}, onRelativeMouse = () => {}, transfer = [], transferPicker = false, onTiming = () => {}, flushBeforeEOF = () => false, flushRequested = () => false, onData = () => {}, durableData = false, files = [], assets = [], data = [] }) {
+export async function runStream({ module, onExports, nextKeys, nextEvents = () => null, onFrame, onAudio = () => {}, onOverlay = () => {}, onPicture = () => {}, onOpenURL = () => {}, onTransferPicker = () => {}, onRelativeMouse = () => {}, onRumble = () => {}, transfer = [], transferPicker = false, onTiming = () => {}, flushBeforeEOF = () => false, flushRequested = () => false, onData = () => {}, durableData = false, files = [], assets = [], data = [] }) {
   const tree = new Tree();
   tree.mkdir('/relift');
   tree.mkdir('/work');
@@ -226,6 +226,7 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
       if (pending[0] === 77) onOverlay(pending.subarray(8, 8 + n));
       if (pending[0] === 67 && n === 1 && pending[8] < 4) onTransferPicker(pending[8]);
       if (pending[0] === 82 && n === 1 && pending[8] <= 1) onRelativeMouse(pending[8] === 1);
+      if (pending[0] === 72 && n === 3 && pending[8] < 4) onRumble(pending[8], pending[9], pending[10]);
       if (pending[0] === 85 && n > 0 && n <= 4096) {
         let url;
         try { url = new TextDecoder('utf-8', { fatal: true }).decode(pending.subarray(8, 8 + n)); } catch { /* reject invalid UTF-8 */ }

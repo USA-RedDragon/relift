@@ -108,6 +108,12 @@ bool rl_channel_timing(uint32_t hz)
     return send('T', rate, sizeof rate, NULL, 0);
 }
 
+bool rl_channel_rumble(uint8_t player, uint8_t low, uint8_t high)
+{
+    const uint8_t duty[3] = {player, low, high};
+    return in && send('H', duty, sizeof duty, NULL, 0);
+}
+
 bool rl_channel_relative_mouse(bool enabled)
 {
     uint8_t mode = enabled;

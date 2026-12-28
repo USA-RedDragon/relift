@@ -1009,3 +1009,4 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc6:0x1000
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc6:0x1000
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	map.mbc1 map.mbc2 map.huc1
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc3:0xA000
+scripts/ci/wasm-gb-rumble.py	coverage-test	gb/registers	mbc5:0x4000

@@ -7,7 +7,7 @@
  *
  * A message is an 8-byte header (kind, three zero bytes, payload length as u32 little-endian) and the payload.
  * Guest to host: 'V' video (u16 width, u16 height, then width*height RGB bytes) and 'A' audio (u32 rate,
- * u16 channels, u16 zero, then signed 16-bit samples). Host to guest: 'K' input (u32 key mask), 'E' menu event (four i32, menu_wire.h, handled before the next 'K'). Guest to host also: 'M' menu overlay and 'P' picture place.
+ * u16 channels, u16 zero, then signed 16-bit samples), and 'H' motor state (u8 player, low and high duties). Host to guest: 'K' input (u32 key mask), 'E' menu event (four i32, menu_wire.h, handled before the next 'K'). Guest to host also: 'M' menu overlay and 'P' picture place.
  */
 #ifndef RELIFT_HOST_WASM_CHANNEL_H
 #define RELIFT_HOST_WASM_CHANNEL_H
@@ -30,6 +30,8 @@ void rl_channel_on_flush(void (*fn)(void));
 void rl_channel_flush(void);
 /** @brief Sends the guest display cadence as a 'T' packet containing a u32 Hz value. */
 bool rl_channel_timing(uint32_t hz);
+/** @brief Sends player and both motor duties as a three-byte H packet. */
+bool rl_channel_rumble(uint8_t player, uint8_t low, uint8_t high);
 /** @brief Asks the browser to enable or release relative mouse routing. */
 bool rl_channel_relative_mouse(bool enabled);
 /** @brief Sends the menu overlay ('M', menu_wire.h) payload. False when the host went away. */

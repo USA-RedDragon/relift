@@ -55,6 +55,7 @@ jobs:
           sh scripts/test-wasm-command.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/hello"
           python3 -m unittest discover -s scripts/ci -p test_wasm_host_packets.py -v
           python3 scripts/ci/wasm-host.py target/debug/relift "$RUNNER_TEMP/pad"
+          python3 scripts/ci/wasm-gb-rumble.py target/debug/relift "$RUNNER_TEMP/gb-rumble"
           sh scripts/test-wasm-linux.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/linux"
           sh scripts/ci/wasm-layout.sh "$RUNNER_TEMP/layout"
           sh scripts/test-wasm-cli.sh "$PWD/target/debug/relift" "$PWD/target/wasm32-wasip1/debug/relift.wasm" "$RUNNER_TEMP/pad/pad.gb" "$RUNNER_TEMP/cli"

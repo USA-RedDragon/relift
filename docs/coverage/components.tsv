@@ -469,6 +469,7 @@ runtime/guests/gb	gb	Graphics: PPU and CGB
 runtime/guests/gb	gb	Hardware: CPU, timers, DMA, serial, SGB	
 runtime/guests/gb/exact	gb	Hardware: CPU, timers, DMA, serial, SGB	lifted SM83 instruction and device bus bridge
 runtime/guests/gb/exact	gb	Input	native host pad bits reach the device JOYP input
+runtime/guests/gb/exact	gb	Cartridge: mappers and header	cartridge motor transitions reach the host controller output
 guests/gb/devices	gb	Registers and memory map	read/write boundary for the device MMIO registers
 runtime/guests/gba	gba	Audio: sound	
 runtime/guests/gba	gba	BIOS calls	

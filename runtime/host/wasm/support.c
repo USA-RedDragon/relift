@@ -2,6 +2,7 @@
  * @brief Single-threaded WASI: no fault handlers and no guest thread placement (exit and the thread object come from core/thread.c).
  */
 #include "core.h"
+#include "channel.h"
 #include <relift/pad_audio.h>
 #include <stdlib.h>
 
@@ -29,9 +30,9 @@ void rl_pad_haptics(uint32_t player, uint32_t side, const rl_haptic *h)
 
 rl_pad_output_result rl_pad_output(uint32_t player, rl_pad_output_kind kind, const uint8_t *value, size_t bytes)
 {
-    (void)player;
-    (void)kind;
-    (void)value;
-    (void)bytes;
-    return RL_PAD_OUTPUT_NO_DEVICE;
+    if (kind != RL_PAD_OUTPUT_RUMBLE)
+        return RL_PAD_OUTPUT_UNSUPPORTED;
+    if (!value || bytes != 2 || player >= 4)
+        return RL_PAD_OUTPUT_FAILED;
+    return rl_channel_rumble((uint8_t)player, value[0], value[1]) ? RL_PAD_OUTPUT_ACCEPTED : RL_PAD_OUTPUT_NO_DEVICE;
 }

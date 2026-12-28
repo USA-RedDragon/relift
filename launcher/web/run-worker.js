@@ -50,6 +50,7 @@ async function play({ module, scope, ctl, ring, files, events, transfer, transfe
       transferPicker,
       onTransferPicker: (port) => postMessage({ transferPort: port }),
       onRelativeMouse: (enabled) => postMessage({ relativeMouse: enabled }),
+      onRumble: (...rumble) => postMessage({ rumble }),
       durableData: !!saver,
       onData: (path, bytes, destination) => {
         if (!saver) {

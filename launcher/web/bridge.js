@@ -1,7 +1,7 @@
 // The page side of the build Worker: reuse one tool session up to the end of a build.
 // relift_exec(args, cwd, files, done): run relift.wasm over `files` ([[path, Uint8Array]]) and
 // call done({code, stdout, stderr, error, written: [[path, Uint8Array]]}).
-const { read_pad, forwardPad, forwardRawPad, forwardSecondaryPad } = await import(new URL('pads.js', document.baseURI).href);
+const { read_pad, forwardPad, forwardRawPad, forwardSecondaryPad, padRumble } = await import(new URL('pads.js', document.baseURI).href);
 const { shared, once } = await import(new URL('shared.js', document.baseURI).href);
 const S = shared();
 const { EventRing, encode, KIND, pointerMessage, deviceMessage, viewMessage, keyMessage, keyLockFlags } = await import(new URL('events.js', document.baseURI).href);
@@ -310,6 +310,7 @@ export function relift_build(name, bytes, on, jobs, projectFiles, projectGuest, 
 function finishRun(run) {
   if (run.finished) return;
   run.finished = true;
+  run.motors?.forEach(motor => motor?.stop());
   run.n64Picker?.remove();
   run.n64Picker = null;
   run.launch = null;
@@ -329,12 +330,22 @@ export function relift_run(program, files) {
   const runtimePack = window.RELIFT_PACKS?.n64TransferPak;
   let transferContext, transfer, selected, prepare;
   const transferLoadFailures = new Set();
+  run.motors = Array.from({ length: 4 }, (_, player) => padRumble(() => {
+    if (S.run !== run || S.blurred || document.hidden) return;
+    const pads = Array.from(navigator.getGamepads?.() ?? []).filter(pad => pad?.connected);
+    const assigned = player === 0 ? run.padIndex : player === 1 ? run.secondaryPadIndex : undefined;
+    return assigned === undefined ? pads[player] : pads.find(pad => pad.index === assigned);
+  }));
   run.worker.onerror = () => finishRun(run);
   run.worker.onmessage = ({ data }) => {
     if (run.finished) return;
     if (data.video) run.frame = { w: data.w, h: data.h, rgb: new Uint8Array(data.video) };
     if (data.overlay) { run.overlays.push(data.overlay); run.seen = { count: (run.seen?.count || 0) + 1, last: { w: data.overlay.width, h: data.overlay.height, x: data.overlay.x, y: data.overlay.y, rw: data.overlay.w, rh: data.overlay.h, bytes: data.overlay.rgba?.length } }; }
     if (data.picture) run.picture = data.picture.w ? data.picture : null;
+    if (S.run === run && data.rumble) {
+      const [player, low, high] = data.rumble;
+      if (run.motors[player]?.set(low, high) === 'no device') console.debug('relift rumble: no device', player);
+    }
     if (typeof data.relativeMouse === 'boolean' && run.relativeMouse !== data.relativeMouse) {
       if (S.run === run) cancelContacts();
       run.relativeMouse = data.relativeMouse;
