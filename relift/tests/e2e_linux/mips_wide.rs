@@ -132,6 +132,7 @@ wide_fixture!(
 );
 wide_fixture!(seek_syscalls, "mips_wide_seek.S", b"le", 41, Some(b"file"));
 wide_fixture!(vectors, "mips_vectors.S", b"cdab", 42, Some(b"abcd"));
+wide_fixture!(file_fcntl, "mips_fcntl.S", b"J", 44, Some(b"file"));
 wide_fixture!(file_ioctl, "mips_ioctl.S", b"I", 43, Some(b"file"));
 wide_fixture!(unaligned, "mips64r2_unaligned.S", b"mips unaligned\n", 33);
 wide_fixture!(movcond, "mips64r2_movcond.S", b"mips movcond\n", 34);
