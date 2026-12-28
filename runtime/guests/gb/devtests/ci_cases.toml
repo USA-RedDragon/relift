@@ -340,6 +340,16 @@ timeout_frames = 0xde8
 timeout_cycles = 0xee6b280
 
 [[case]]
+id = "samesuite_nonapu:same-suite/dma/gdma_addr_mask:cgb"
+rom = "same-suite/dma/gdma_addr_mask.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 0x40
+timeout_frames = 0xde8
+timeout_cycles = 0xee6b280
+
+[[case]]
 id = "samesuite_sgb:same-suite/sgb/command_mlt_req:dmg:sgb"
 rom = "same-suite/sgb/command_mlt_req.gb"
 mode = "dmg"

@@ -867,3 +867,5 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	irq.interrupt-sources.using-the-s
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	irq.interrupt-sources.using-the-stat-interrupt
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd04 sgb.cmd05 sgb.cmd06 sgb.cmd07
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd04 sgb.cmd05 sgb.cmd06 sgb.cmd07
+runtime/guests/gb/devtests/ci_rustyboi_cases.toml	coverage-test	gb/modes	dma.oam-dma-transfer.oam-dma-transfer
+runtime/guests/gb/devtests/ci_cases.toml	coverage-test	gb/modes	dma.vdma.source-and-destination

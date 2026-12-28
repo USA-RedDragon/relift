@@ -12,3 +12,8 @@ expect = 11
 suite = "mooneye"
 name = 'mooneye-test-suite/acceptance/oam_dma/[a-zA-Z0-9_-]+\.gb'
 expect = 5
+
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/acceptance/oam_dma_(start|restart)\.gb'
+expect = 4
