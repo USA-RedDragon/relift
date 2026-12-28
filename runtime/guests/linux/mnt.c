@@ -957,14 +957,23 @@ int64_t lx_mnt_attach_clone(const void *data, const char *dst)
     return e ? 0 : -L_ENOSPC;
 }
 
+void lx_mnt_clone_ref(const void *data, bool acquire)
+{
+    const mnt_clone *clone = data;
+    if (!clone)
+        return;
+    if (acquire)
+        reg_ref(clone->sb.reg);
+    else if (reg_drop(clone->sb.reg))
+        rm_tree(clone->sb.dir);
+}
+
 void lx_mnt_drop_clone(void *data)
 {
-    if (!data)
-        return;
-    const mnt_clone *clone = data;
-    if (reg_drop(clone->sb.reg))
-        rm_tree(clone->sb.dir);
-    hio_shared_free(data, sizeof *clone);
+    if (data) {
+        lx_mnt_clone_ref(data, false);
+        hio_shared_free(data, sizeof(mnt_clone));
+    }
 }
 
 int64_t lx_mnt_move(const char *src, const char *dst)

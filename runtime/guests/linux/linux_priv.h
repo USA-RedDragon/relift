@@ -24,6 +24,7 @@
 
 /** @brief What an open descriptor is. */
 typedef struct lx_fd_object {
+    struct lx_fd_object *next, **prev;
     void *data;
     void (*destroy)(void *data);
     unsigned type;
@@ -387,6 +388,10 @@ int64_t lx_io_call(lx_sys_fn *fn, rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_fstat(int fd, l_stat *st);
 lx_fd *lx_io_fd(int fd);
 void lx_io_fork_child(void);
+/** @brief Reserves one backing reference per inherited mount object or releases it on fork failure. Requires lx_big. */
+void lx_fd_mount_refs(bool acquire);
+/** @brief Changes the backing reference held by one copy of a detached mount. */
+void lx_detached_ref(void *data, bool acquire);
 /** @brief The process, time and information system calls. */
 lx_sys_fn *lx_proc_call(uint32_t nr);
 /** @brief The process system calls of process.c (execve, wait4, sessions), or NULL. */

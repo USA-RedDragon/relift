@@ -274,6 +274,13 @@ typedef struct detached_mount {
 } detached_mount;
 
 static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
+
+void lx_detached_ref(void *data, bool acquire)
+{
+    const detached_mount *mount = data;
+    lx_mnt_clone_ref(mount->clone, acquire);
+}
+
 static void detached_destroy(void *data)
 {
     detached_mount *mount = data;

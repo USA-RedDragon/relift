@@ -587,7 +587,10 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 void lx_exit_process(uint32_t code)
 {
     lx_ipc_exit();
+    lx_mutex_lock(&lx_big);
+    lx_fs_shutdown();
     lx_mnt_exit();
+    lx_mutex_unlock(&lx_big);
     lx_robust_exit_all();
     if (lx.death_signal)
         hio_die_by_signal(lx.death_signal);

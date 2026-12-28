@@ -98,9 +98,23 @@ static bool fd_open(const lx_fd *file)
     return file->host >= 0 || file->virt || file->vdir || file->object;
 }
 
+/** @brief One entry per installed mount object, including objects awaiting the last I/O unpin. Guarded by lx_big. */
+static lx_fd_object *mount_objects;
+
+void lx_fd_mount_refs(bool acquire)
+{
+    for (lx_fd_object *object = mount_objects; object; object = object->next)
+        lx_detached_ref(object->data, acquire);
+}
+
 static void put_object(lx_fd_object *object)
 {
     if (object && !--object->refs) {
+        if (object->prev) {
+            *object->prev = object->next;
+            if (object->next)
+                object->next->prev = object->prev;
+        }
         object->destroy(object->data);
         free(object);
     }
@@ -176,8 +190,16 @@ int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *),
     *object = (lx_fd_object){ .data = data, .destroy = destroy, .type = type, .refs = 1 };
     lx_mutex_lock(&lx_big);
     int64_t fd = alloc_fd(-1, 0, cloexec);
-    if (fd >= 0)
+    if (fd >= 0) {
         lx.fds[fd].object = object;
+        if (type == LX_FD_DETACHED_MOUNT) {
+            object->prev = &mount_objects;
+            object->next = mount_objects;
+            if (mount_objects)
+                mount_objects->prev = &object->next;
+            mount_objects = object;
+        }
+    }
     lx_mutex_unlock(&lx_big);
     if (fd < 0)
         put_object(object);

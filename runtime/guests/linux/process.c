@@ -210,12 +210,15 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
         return -L_EAGAIN;
     }
     lx_threads_fork(RL_FORK_PREPARE);
+    lx_fd_mount_refs(true);
     rl_vm_fork(&lx.vm, RL_FORK_PREPARE);
     rl_log_fork(RL_FORK_PREPARE);
     int64_t pid = hio_fork();
     if (pid != 0) {
         rl_log_fork(RL_FORK_PARENT);
         rl_vm_fork(&lx.vm, RL_FORK_PARENT);
+        if (pid < 0)
+            lx_fd_mount_refs(false);
         lx_threads_fork(RL_FORK_PARENT);
         lx_mnt_copy_free(mounts);
         if (pid < 0) {

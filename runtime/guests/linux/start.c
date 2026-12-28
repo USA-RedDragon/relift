@@ -616,7 +616,6 @@ static int run_guest(void *arg)
         lx_wait_others();
         status = (int)lx.exit_status;
     }
-    lx_fs_shutdown();
     lx_report_cold();
     lx_exit_process((uint32_t)status);
     return status;

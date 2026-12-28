@@ -2454,6 +2454,73 @@ TEST(fspick_reconfigures_the_picked_tmpfs_after_its_path_moves)
     CHECK_EQ(S2(c, NR_umount2, to, 0), 0);
 }
 
+#if defined(__linux__)
+static int inherited_tree(t_scoped_dir *d, bool child_attaches)
+{
+    rl_ctx *c = boot(d);
+    if (!c)
+        return 1;
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    uint64_t src = str(M, "src"), dst = str(M + 0x40, "dst");
+    uint64_t type = str(M + 0x80, "tmpfs"), empty = str(M + 0xc0, "");
+    if (S4(c, NR_mkdirat, CWD, src, 0755, 0) || S4(c, NR_mkdirat, CWD, dst, 0755, 0) ||
+        sys(c, NR_mount, 0, src, type, 0, 0))
+        return 2;
+    int64_t fd = gopen(c, "src/file", L_O_CREAT | L_O_WRONLY);
+    if (fd < 0 || S4(c, NR_write, fd, str(M + 0x200, "kept"), 4, 0) != 4 || S1(c, NR_close, fd))
+        return 3;
+    int64_t tree = S4(c, NR_open_tree, CWD, src, 1, 0);
+    if (tree < 0 || S2(c, NR_umount2, src, 0))
+        return 4;
+    int p[2];
+    if (pipe(p))
+        return 5;
+    int64_t pid = S1(c, NR_clone, L_SIGCHLD);
+    if (pid < 0)
+        return 6;
+    int rc = 0;
+    if ((pid == 0) == child_attaches) {
+        close(p[1]);
+        char data[16];
+        if (read(p[0], data, 1) != 1 || sys(c, NR_move_mount, tree, empty, CWD, dst, 4) || S1(c, NR_close, tree))
+            rc = 7;
+        else if (guest_slurp(c, "dst/file", data, sizeof data) != 4 || strcmp(data, "kept"))
+            rc = 8;
+        close(p[0]);
+    } else {
+        close(p[0]);
+        if (S1(c, NR_close, tree) || write(p[1], "x", 1) != 1)
+            rc = 9;
+        close(p[1]);
+    }
+    if (!pid) {
+        lx_mnt_exit();
+        _exit(rc);
+    }
+    int status = 0;
+    if (waitpid((pid_t)pid, &status, 0) != pid || !WIFEXITED(status))
+        return 10;
+    if (!rc)
+        rc = WEXITSTATUS(status);
+    if (!rc && S2(c, NR_umount2, dst, 0))
+        rc = 11;
+    return rc;
+}
+
+TEST(open_tree_survives_child_close)
+{
+    T_SCOPED_DIR(d);
+    CHECK_EQ(inherited_tree(&d, false), 0);
+}
+
+TEST(open_tree_survives_parent_close)
+{
+    T_SCOPED_DIR(d);
+    CHECK_EQ(inherited_tree(&d, true), 0);
+}
+#endif
+
 TEST(open_tree_clone_attaches_the_original_guest_mount_after_move)
 {
     T_SCOPED_DIR(d);

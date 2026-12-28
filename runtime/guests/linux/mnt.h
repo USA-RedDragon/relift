@@ -106,6 +106,8 @@ int64_t lx_mnt_clone_tmpfs(const char *path, void **out);
 int64_t lx_mnt_attach_clone(const void *clone, const char *dst);
 /** @brief Releases a detached clone and its backing reference. */
 void lx_mnt_drop_clone(void *clone);
+/** @brief Changes a detached clone's registry count without unmapping the local snapshot. */
+void lx_mnt_clone_ref(const void *clone, bool acquire);
 /** @brief Creates a detached mount descriptor for the supported open_tree clone form. */
 int64_t lx_open_tree_clone(int32_t dirfd, uint64_t path, bool follow, bool cloexec);
 int64_t lx_mnt_move(const char *src, const char *dst);
