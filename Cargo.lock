@@ -4496,6 +4496,7 @@ name = "relift-nds-stage"
 version = "0.0.0"
 dependencies = [
  "relift-cache",
+ "relift-cpu-teak-frontend",
  "relift-emit",
  "relift-info",
  "relift-input",

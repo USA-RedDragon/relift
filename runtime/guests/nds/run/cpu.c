@@ -1019,6 +1019,7 @@ int rl_nds_run_init(rl_nds_run *r, const rl_nds_program *p)
     }
     if (boot_memory(r) != 0)
         goto fail;
+    r->m->teak_images = p->teak_images;
     if (rl_nds_attach(r->m, r->s, r->cpu[0].k, r->cpu[1].k) != 0)
         goto fail;
     r->first = calloc(p->unit_count + 1u, sizeof *r->first);

@@ -24,6 +24,17 @@ typedef struct {
     rl_teak_fn interrupt;
 } rl_teak_image;
 
+typedef struct {
+    uint32_t address;
+    uint16_t word;
+} rl_teak_word;
+
+typedef struct rl_teak_upload {
+    const rl_teak_image *image;
+    const rl_teak_word *code;
+    size_t count;
+} rl_teak_upload;
+
 struct rl_teak_cpu {
     uint64_t regs[RL_TEAK_SLOTS];
     uint32_t pc, irq_return, irq_vector;
@@ -128,6 +139,10 @@ static inline uint16_t rl_teak_data_access(rl_teak_cpu *c, uint16_t address, boo
     unsigned split = (c->configured ? c->config[0] & 63u : 32u) * 0x400;
     unsigned page = c->page[c->mode ? address > split : 2];
     size_t index = (size_t)page * 0x10000 + address;
+    if (page < 2 && c->dma.memory) {
+        if (!c->dma.memory(c->dma.opaque, false, write, (uint32_t)index, &value)) c->stop = "teak.data.range";
+        return value;
+    }
     if (page >= 2 || !c->data || index >= c->data_words) {
         c->stop = "teak.data.range";
         return 0;
@@ -149,6 +164,11 @@ static inline void rl_teak_data_write(rl_teak_cpu *c, uint16_t address, uint16_t
 static inline uint16_t rl_teak_program_read(rl_teak_cpu *c, uint32_t address)
 {
     if (c->stop) return 0;
+    if (c->dma.memory) {
+        uint16_t value = 0;
+        if (!c->dma.memory(c->dma.opaque, true, false, address, &value)) c->stop = "teak.program.range";
+        return value;
+    }
     if (!c->program || address >= c->program_words) {
         c->stop = "teak.program.range";
         return 0;
@@ -159,6 +179,10 @@ static inline uint16_t rl_teak_program_read(rl_teak_cpu *c, uint32_t address)
 static inline void rl_teak_program_write(rl_teak_cpu *c, uint32_t address, uint16_t value)
 {
     if (c->stop) return;
+    if (c->dma.memory) {
+        if (!c->dma.memory(c->dma.opaque, true, true, address, &value)) c->stop = "teak.program.range";
+        return;
+    }
     if (!c->program || address >= c->program_words) c->stop = "teak.program.range";
     else c->program[address] = value;
 }

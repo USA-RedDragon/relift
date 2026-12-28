@@ -206,7 +206,7 @@ static void make_program(rl_nds_program *program)
     }
     for (unsigned i = 0; i < BLOCK_WORDS; i++)
         put32(image + 0x9000 + 4 * i, pattern(i));
-    *program = (rl_nds_program){image, sizeof image, nds, 2, "slot1", NULL, 0, NULL, NULL};
+    *program = (rl_nds_program){image, sizeof image, nds, 2, "slot1", NULL, 0, NULL, NULL, NULL};
 }
 
 static void check_pio(void)

@@ -812,6 +812,8 @@ pub struct Host<'a> {
     pub save: &'a str,
     /// Link the project's Slot-1 initializer into the entry point.
     pub slot1: bool,
+    /// Link the compiled DSP upload table.
+    pub teak: bool,
 }
 
 impl Host<'_> {
@@ -820,6 +822,7 @@ impl Host<'_> {
         entry: relift_guest::Entry::Main,
         save: "",
         slot1: false,
+        teak: false,
     };
 }
 
@@ -910,8 +913,14 @@ pub fn program_c_with_mods(
     }
     s.push_str("    NULL,\n};\n");
     s.push_str("extern const uint8_t rl_nds_rom[];\nextern const size_t rl_nds_rom_len;\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
+    let teak = if host.teak {
+        s.push_str("#include <relift/teak/dispatch.h>\nextern const rl_teak_upload rl_nds_teak_images[];\n");
+        "rl_nds_teak_images"
+    } else {
+        "NULL"
+    };
     let program = format!(
-        "rl_nds_program prog = {{ rl_nds_rom, rl_nds_rom_len, units, {}u, {}, args, {}u, {}, {mods} }};",
+        "rl_nds_program prog = {{ rl_nds_rom, rl_nds_rom_len, units, {}u, {}, args, {}u, {}, {mods}, {teak} }};",
         units.len(),
         c_string(title),
         args.len(),
@@ -1229,6 +1238,22 @@ mod tests {
     }
 
     #[test]
+    fn compiled_uploads_are_opt_in() {
+        assert!(!program_c("test", &[], &[], Host::MAIN).contains("rl_nds_teak_images"));
+        let c = program_c(
+            "test",
+            &[],
+            &[],
+            Host {
+                teak: true,
+                ..Host::MAIN
+            },
+        );
+        assert!(c.contains("extern const rl_teak_upload rl_nds_teak_images[];"));
+        assert!(c.contains("args, 0u, NULL, NULL, rl_nds_teak_images }"));
+    }
+
+    #[test]
     fn slot1_is_opt_in_on_every_host() {
         use relift_guest::Entry;
         for entry in [Entry::Main, Entry::Android, Entry::Ios] {
@@ -1268,7 +1293,7 @@ mod tests {
         assert!(c.contains("static const rl_nds_fn fns0[] = {\n    { 0x2000000u, 0x0u, 0x4u, nds9_static_a_02000000 },"), "{c}");
         assert!(c.contains("{ RL_NDS_ARM7, &rl_unit_nds_arm7_"), "{c}");
         assert!(
-            c.contains("units, 2u, \"T\\\"\", args, 2u, NULL, NULL }"),
+            c.contains("units, 2u, \"T\\\"\", args, 2u, NULL, NULL, NULL }"),
             "{c}"
         );
         assert!(
@@ -1292,6 +1317,7 @@ mod tests {
                 entry: relift_guest::Entry::Android,
                 save: "battery.sav",
                 slot1: false,
+                teak: false,
             },
         );
         assert!(
@@ -1302,7 +1328,7 @@ mod tests {
             android.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
             "{android}"
         );
-        assert!(android.contains("args, 0u, save, NULL }"), "{android}");
+        assert!(android.contains("args, 0u, save, NULL, NULL }"), "{android}");
         assert!(!android.contains("rl_android_flush"), "{android}");
         assert!(
             android.contains("return rl_finish_main(status);"),
@@ -1317,6 +1343,7 @@ mod tests {
                 entry: relift_guest::Entry::Ios,
                 save: "battery.sav",
                 slot1: false,
+                teak: false,
             },
         );
         assert!(ios.contains("rl_ios_documents_dir()"), "{ios}");

@@ -11,6 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
+mod dsp;
 mod identity;
 mod settings;
 mod tmd;
@@ -599,7 +600,16 @@ pub fn build(
     relift_cache::write_if_changed(&cdir.join("rom.bin"), rom)?;
     let mut prog = Vec::new();
     let blobs: Vec<&[u8]> = lifted.units.iter().map(|u| u.blob.as_slice()).collect();
+    let mut teak = false;
+    if p.dsi {
+        let mut resources = blobs.clone();
+        resources.push(rom);
+        let sources = dsp::emit(&cdir, &resources)?;
+        teak = !sources.is_empty();
+        prog.extend(sources);
+    }
     let host = relift_nds::program::Host {
+        teak,
         entry: tk.entry(),
         save: if cross.is_some() { "battery.sav" } else { "" },
         slot1: !p.slot1.is_empty(),

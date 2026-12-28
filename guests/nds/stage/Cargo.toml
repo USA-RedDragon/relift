@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-cache = { workspace = true }
+relift-cpu-teak-frontend = { workspace = true }
 relift-emit = { workspace = true }
 relift-info = { workspace = true }
 relift-input = { workspace = true }

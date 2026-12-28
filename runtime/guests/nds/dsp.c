@@ -1,5 +1,5 @@
 /** @file dsp.c
- * @brief GBATEK DSi DSP I/O Ports, APBP, New Shared WRAM. Host transfers only; no Teak execution.
+ * @brief GBATEK DSi DSP I/O Ports, APBP, New Shared WRAM. Compiled Teak uploads.
  */
 #include "nds_int.h"
 
@@ -8,6 +8,8 @@
 typedef struct nds_dsp port;
 
 static void transfer(rl_sched *sched, rl_event *event, uint64_t now);
+static bool memory(void *, bool, bool, uint32_t, uint16_t *);
+static bool external(void *, bool, uint32_t, unsigned, uint32_t *);
 
 void nds_dsp_reset(rl_nds *m)
 {
@@ -16,6 +18,9 @@ void nds_dsp_reset(rl_nds *m)
         rl_sched_cancel(m->sched, &p->event);
     memset(p, 0, sizeof *p);
     p->event = (rl_event){.fire = transfer, .opaque = m};
+    p->cpu.dma.opaque = m;
+    p->cpu.dma.memory = memory;
+    p->cpu.dma.bus = external;
     p->cfg = 1;
     p->flags = 0x1C00;
 }
@@ -36,7 +41,8 @@ void nds_dsp_clock(rl_nds *m, uint64_t now)
         rl_sched_cancel(m->sched, &p->event);
         p->posted = false;
     }
-    if (clocked(m) && !p->posted && m->sched && (p->written || (p->left && p->filled < 16))) {
+    if (clocked(m) && !p->posted && m->sched && !m->stop_why[0] &&
+        (p->image || p->written || (p->left && p->filled < 16))) {
         p->posted = true;
         rl_sched_post(m->sched, &p->event, now + 2);
     }
@@ -46,6 +52,103 @@ void nds_dsp_clock(rl_nds *m, uint64_t now)
  * coverage: nds/dsi dsp.irq irq.ie.dsp
  */
 static void irq(rl_nds *m, uint64_t now) { nds_irq_set(m, RL_NDS_ARM9, 1u << 24, now); }
+
+static bool memory(void *opaque, bool program, bool write, uint32_t address, uint16_t *value)
+{
+    rl_nds *m = opaque;
+    uint8_t *bytes = NULL;
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned slot = m->dsi.slot[(program ? 4 : 12) + i];
+        if ((slot & 0x82) != 0x82 || ((slot >> 2) & 7) != (address >> 14)) continue;
+        if (bytes) return false;
+        bytes = m->nwram + (program ? 0x40000 : 0x80000) + i * 0x8000 + (address & 0x3fff) * 2;
+    }
+    if (!bytes) return false;
+    if (write) {
+        nds_watch_store(m, bytes, 2);
+        bytes[0] = (uint8_t)*value;
+        bytes[1] = (uint8_t)(*value >> 8);
+        if (program && m->dd.dsp.image) m->dd.dsp.cpu.stop = "teak.image.changed";
+    } else *value = (uint16_t)(bytes[0] | bytes[1] << 8);
+    return true;
+}
+
+static bool external(void *opaque, bool write, uint32_t address, unsigned width, uint32_t *value)
+{
+    rl_nds *m = opaque;
+    uint32_t off = address - 0x02000000u;
+    if (off >= sizeof m->main || width > sizeof m->main - off) return false;
+    if (write) nds_watch_store(m, m->main + off, width);
+    else *value = 0;
+    for (unsigned i = 0; i < width; ++i) {
+        if (write) m->main[off + i] = (uint8_t)(*value >> (8 * i));
+        else *value |= (uint32_t)m->main[off + i] << (8 * i);
+    }
+    return true;
+}
+
+static bool bind_image(rl_nds *m)
+{
+    port *p = &m->dd.dsp;
+    for (const rl_teak_upload *u = m->teak_images; u && u->image; ++u) {
+        size_t i = 0;
+        for (; i < u->count; ++i) {
+            uint16_t word;
+            if (!memory(m, true, false, u->code[i].address, &word) || word != u->code[i].word) break;
+        }
+        if (i != u->count || !i) continue;
+        if (p->image) {
+            p->image = NULL;
+            nds_stop(m, "teak.image.ambiguous");
+            return false;
+        }
+        p->image = u->image;
+    }
+    if (!p->image) {
+        nds_stop(m, "DSi DSP: no ahead-of-time Teak image for reset release");
+        return false;
+    }
+    memcpy(p->mapping, m->dsi.slot + 4, sizeof p->mapping);
+    return true;
+}
+
+static void execute(rl_nds *m, uint64_t now)
+{
+    port *p = &m->dd.dsp;
+    rl_teak_cpu *c = &p->cpu;
+    if (memcmp(p->mapping, m->dsi.slot + 4, sizeof p->mapping)) {
+        nds_stop(m, "teak.image.remapped");
+        return;
+    }
+    rl_teak_mailbox *in = &c->apbp.to_dsp, *out = &c->apbp.to_host;
+    in->mask = p->dsp_mask;
+    in->full &= (uint8_t)(p->flags >> 13);
+    out->full = (uint8_t)(~(p->flags >> 10) & 7);
+    out->mask = p->mask;
+    out->semaphore = p->incoming;
+    memcpy(out->data, p->reply, sizeof p->reply);
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!(p->flags & (0x2000u << i))) continue;
+        if (in->full & (1u << i)) in->data[i] = p->cmd[i];
+        else rl_teak_send(c, i, p->cmd[i]);
+    }
+    if (p->outgoing != in->semaphore) {
+        in->semaphore = 0;
+        rl_teak_signal(c, p->outgoing);
+    }
+    unsigned old = out->full;
+    const char *why = rl_teak_step(c, p->image);
+    if (why) {
+        nds_stop(m, why);
+        return;
+    }
+    if (((out->full & ~old) & (p->cfg >> 9)) || (out->semaphore & ~p->incoming & ~p->mask)) irq(m, now);
+    p->flags = (uint16_t)((in->full << 13) | ((out->full ^ 7) << 10));
+    p->dsp_mask = in->mask;
+    p->outgoing = in->semaphore;
+    p->incoming = out->semaphore;
+    memcpy(p->reply, out->data, sizeof p->reply);
+}
 
 static uint16_t status(const port *p)
 {
@@ -112,20 +215,8 @@ static uint16_t word(rl_nds *m, unsigned space, unsigned a, bool write, uint16_t
         nds_stop(m, "DSi DSP: unsupported transfer space");
         return 0;
     }
-    unsigned base = space == 5 ? 0x40000 : 0x80000;
-    for (unsigned i = 0; i < 8; i++) {
-        unsigned slot = m->dsi.slot[(space == 5 ? 4 : 12) + i];
-        if ((slot & 0x82) != 0x82 || ((slot >> 2) & 7) != (a >> 14))
-            continue;
-        uint8_t *b = m->nwram + base + i * 0x8000 + (a & 0x3FFF) * 2;
-        if (write) {
-            b[0] = (uint8_t)value;
-            b[1] = (uint8_t)(value >> 8);
-        }
-        return (uint16_t)(b[0] | b[1] << 8);
-    }
-    nds_stop(m, "DSi DSP: transfer to unmapped WRAM");
-    return 0;
+    if (!memory(m, space == 5, write, a, &value)) nds_stop(m, "DSi DSP: transfer to unmapped WRAM");
+    return value;
 }
 
 static void transfer(rl_sched *sched, rl_event *event, uint64_t now)
@@ -152,6 +243,7 @@ static void transfer(rl_sched *sched, rl_event *event, uint64_t now)
         if ((p->filled == 16 && (p->cfg & 32)) || (p->filled == 1 && (p->cfg & 64)))
             irq(m, now);
     }
+    if (p->image && !m->stop_why[0]) execute(m, now);
     nds_dsp_clock(m, now);
 }
 
@@ -231,9 +323,10 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         break;
     case 8: {
         static const unsigned length[] = {1, 8, 16, 17};
-        if ((p->cfg & 1) && !(value & 1)) {
-            nds_stop(m, "DSi DSP: no ahead-of-time Teak image for reset release");
-            return;
+        if ((p->cfg & 1) && !(value & 1) && !bind_image(m)) return;
+        if (!(p->cfg & 1) && (value & 1)) {
+            p->image = NULL;
+            p->cpu = (rl_teak_cpu){.dma = {.opaque = m, .memory = memory, .bus = external}};
         }
         p->cfg = value;
         p->left = value & 16 ? length[(value >> 2) & 3] : 0;

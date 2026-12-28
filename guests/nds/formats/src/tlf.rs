@@ -10,7 +10,7 @@ fn parse(bytes: &[u8]) -> Option<BTreeMap<u32, u16>> {
     let end = 8 + 12 * usize::from(header[5]);
     let mut code = BTreeMap::new();
     let mut ranges = Vec::new();
-    for item in bytes.get(8..end)?.chunks_exact(12) {
+    for item in bytes.get(8..end)?.as_chunks::<12>().0 {
         let base = u32::from(u16::from_le_bytes([item[0], item[1]]));
         let size = usize::from(u16::from_le_bytes([item[2], item[3]]));
         let start = usize::try_from(u32::from_le_bytes(item[8..].try_into().ok()?)).ok()?;
@@ -31,11 +31,8 @@ fn parse(bytes: &[u8]) -> Option<BTreeMap<u32, u16>> {
         if !size.is_multiple_of(2) || base + u32::try_from(size / 2).ok()? > 0x10000 {
             return None;
         }
-        for (addr, pair) in (base..).zip(data.chunks_exact(2)) {
-            if code
-                .insert(addr, u16::from_le_bytes([pair[0], pair[1]]))
-                .is_some()
-            {
+        for (addr, pair) in (base..).zip(data.as_chunks::<2>().0) {
+            if code.insert(addr, u16::from_le_bytes(*pair)).is_some() {
                 return None;
             }
         }

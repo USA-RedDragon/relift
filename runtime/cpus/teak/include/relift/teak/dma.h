@@ -4,6 +4,7 @@
 #include <relift/teak/icu.h>
 #include <stddef.h>
 
+typedef bool (*rl_teak_memory_fn)(void *, bool, bool, uint32_t, uint16_t *);
 typedef bool (*rl_teak_bus_fn)(void *, bool, uint32_t, unsigned, uint32_t *);
 
 typedef struct {
@@ -16,6 +17,7 @@ typedef struct {
     uint16_t active, enable, regs[8][16];
     rl_teak_ahbm ports[3];
     rl_teak_bus_fn bus;
+    rl_teak_memory_fn memory;
     void *opaque;
 } rl_teak_dma;
 
@@ -112,6 +114,14 @@ static inline const char *rl_teak_dma_run(rl_teak_dma *dma, uint16_t *data, size
                 if (!rl_teak_ahbm_transfer(dma, i != 0, addr[i], wide, &value)) return "teak.dma.external";
             } else {
                 uint32_t base = addr[i] & ~(uint32_t)wide;
+                if (dma->memory) {
+                    for (unsigned j = 0; j <= (unsigned)wide; ++j) {
+                        uint16_t part = (uint16_t)(value >> (16 * j));
+                        if (!dma->memory(dma->opaque, false, i != 0, base + j, &part)) return "teak.dma.range";
+                        if (!i) value |= (uint32_t)part << (16 * j);
+                    }
+                    continue;
+                }
                 if (!data || (base | (uint32_t)wide) >= words) return "teak.dma.range";
                 if (i) {
                     data[base] = (uint16_t)value;

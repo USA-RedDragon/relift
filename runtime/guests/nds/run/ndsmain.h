@@ -78,6 +78,7 @@ typedef struct rl_nds_program {
     const char *save;
     /** @brief Optional hook-only bundled mod table. */
     const rl_mods *mods;
+    const struct rl_teak_upload *teak_images;
 } rl_nds_program;
 
 /**
