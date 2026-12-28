@@ -497,6 +497,8 @@ runtime/guests/linux	linux	x86-64 syscalls
 runtime/guests/linux	linux	MIPS o32 syscalls	Linux o32 syscall dispatch
 runtime/guests/linux	linux	MIPS n32 syscalls	Linux n32 syscall dispatch
 runtime/guests/linux	linux	MIPS n64 syscalls	Linux n64 syscall dispatch
+runtime/guests/linux	linux	RISC-V rv32 syscalls	Linux rv32 syscall dispatch
+runtime/guests/linux	linux	RISC-V rv64 syscalls	Linux rv64 syscall dispatch
 runtime/guests/macos	macos	BSD syscalls	
 runtime/guests/macos	macos	MIG services	
 runtime/guests/macos	macos	Mach traps	
