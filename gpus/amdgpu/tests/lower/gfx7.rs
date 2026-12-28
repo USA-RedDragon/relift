@@ -34,6 +34,46 @@ fn gfx7_integer_compare_forms() {
     }
 }
 
+/// Sea Islands 6.2: integer ops lack FP modifiers. VOP2 accepts a trailing
+/// literal; VOP3a input selectors cannot name one.
+#[test]
+fn gfx7_valu_integer_forms() {
+    for opcode in (0x111..=0x11a).chain([
+        0x11e, 0x122, 0x152, 0x153, 0x155, 0x156, 0x158, 0x159, 0x169, 0x16b,
+    ]) {
+        let ternary = (0x152..=0x159).contains(&opcode);
+        let wide = 0xd0000003 | (opcode << 17);
+        let rhs = (0x101 << 9) | if ternary { 0x102 << 18 } else { 0 };
+        let shader = |instruction: &[u32]| {
+            let mut code = vec![0xbe8003ff, 0xbf810000, 0x7e0202f2, 0x7e040280];
+            code.extend(instruction);
+            code.extend([0xf800180f, 0x03030303, 0xbf810000]);
+            assert_eq!(
+                relift_gpu_amdgpu::gfx7::program_words(&code),
+                Some(code.len())
+            );
+            lower(&code, true)
+        };
+        for src in [0, 128, 192, 193, 208, 240, 247, 257] {
+            let result = shader(&[wide, rhs | src]).unwrap();
+            spirv_val(&result);
+            if opcode < 0x140 {
+                let short = ((opcode - 0x100) << 25) | 0x60200;
+                assert_eq!(shader(&[short | src]).unwrap(), result);
+                if src == 0 {
+                    assert_eq!(shader(&[short | 255, 0xbf810000]).unwrap(), result);
+                }
+            }
+        }
+        assert!(shader(&[wide, rhs | 255]).is_err());
+        for bit in 8..17 {
+            assert!(shader(&[wide | (1 << bit), rhs]).is_err());
+        }
+        for bit in (if ternary { 27 } else { 18 })..32 {
+            assert!(shader(&[wide, rhs | (1 << bit)]).is_err());
+        }
+    }
+}
 const VS: &[u32] = &[
     0x7e0202f2, 0x7e040280, 0x7d040081, 0x000802f3, 0x7d040082, 0x000a02f3, 0xf80008cf, 0x01020504,
     0xbf810000,

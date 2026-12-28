@@ -14,6 +14,7 @@ enum Scene {
     Logic(bool),
     Scalar(u32),
     Compare(u32),
+    Valu(bool),
     Integer(u32, u32, usize),
     Indexed,
     Fetch,
@@ -224,6 +225,84 @@ fn predicates(base: u32, a: u64, b: u64, form: u32) -> Vec<u32> {
     code
 }
 
+/// Sea Islands 1.3 ch. 13, VOP2 and VOP3a. A failed check clears red
+/// permanently. Keep shifts modulo 32, including the BFM width and offset.
+fn valu(stripe: u32, vertex: bool) -> Vec<u32> {
+    let (a, b, c): (u32, u32, u32) = [
+        (0, 0, 0),
+        (0x80000001, 31, 0xffffffff),
+        (31, 0xffffffe0, 42),
+        (0xffffffff, 0x80000001, 31),
+        (0x13579bce, 0xfffffffc, 0x13579bce),
+    ][stripe as usize % 5];
+    let mut code = vec![
+        0x7e0002f2, 0x7e020280, 0x7e0402ff, a, 0x7e0602ff, b, 0x7e0802ff, c,
+    ];
+    if vertex {
+        code.insert(0, 0x7e0c0300);
+    }
+    let x = a as i32;
+    let y = b as i32;
+    let binary = [
+        (0x111, x.min(y) as u32),
+        (0x112, x.max(y) as u32),
+        (0x113, a.min(b)),
+        (0x114, a.max(b)),
+        (0x115, a.wrapping_shr(b)),
+        (0x116, b.wrapping_shr(a)),
+        (0x117, x.wrapping_shr(b) as u32),
+        (0x118, y.wrapping_shr(a) as u32),
+        (0x119, a.wrapping_shl(b)),
+        (0x11a, b.wrapping_shl(a)),
+        (0x11e, ((1u32 << (a & 31)) - 1) << (b & 31)),
+        (0x122, a.count_ones().wrapping_add(b)),
+    ];
+    let mut signed = [x, y, c as i32];
+    let mut unsigned = [a, b, c];
+    signed.sort_unstable();
+    unsigned.sort_unstable();
+    let long = [
+        (0x152, signed[0] as u32),
+        (0x153, unsigned[0]),
+        (0x155, signed[2] as u32),
+        (0x156, unsigned[2]),
+        (0x158, signed[1] as u32),
+        (0x159, unsigned[1]),
+        (0x169, a.wrapping_mul(b)),
+        (0x16b, x.wrapping_mul(y) as u32),
+    ];
+    let group = stripe / 5;
+    let ops: &[(u32, u32)] = if group < 6 {
+        &binary.as_chunks::<6>().0[(group % 2) as usize]
+    } else {
+        &long.as_chunks::<4>().0[(group - 6) as usize]
+    };
+    for &(op, expected) in ops {
+        match group {
+            0 | 1 => code.push(((op - 0x100) << 25) | 0x000a0702),
+            2 | 3 => code.extend([((op - 0x100) << 25) | 0x000a06ff, a]),
+            _ => {
+                let third = if (0x152..=0x159).contains(&op) {
+                    0x104 << 18
+                } else {
+                    0
+                };
+                code.extend([0xd0000005 | (op << 17), 0x102 | (0x103 << 9) | third]);
+            }
+        }
+        code.extend([0x7d040aff, expected, 0x00000080]);
+    }
+    if vertex {
+        code.extend([
+            0x7d040c81, 0x000800f3, 0x7d040c82, 0x000a00f3, 0x7e0e02f2, 0xf80008cf, 0x07010504,
+            0xbf810000,
+        ]);
+    } else {
+        code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+    }
+    assert!(code.len() <= 64);
+    code
+}
 fn image(scene: Scene) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
@@ -489,7 +568,7 @@ fn image(scene: Scene) -> Vec<u8> {
                     2,
                 ]);
             }
-        } else if let Scene::Compare(base) = scene {
+        } else if matches!(scene, Scene::Compare(_) | Scene::Valu(_)) {
             let pairs = [
                 (0, 0),
                 (0x8000000080000000, 7),
@@ -497,14 +576,26 @@ fn image(scene: Scene) -> Vec<u8> {
                 (0xffffffff, 1),
                 (1, 0xffffffff),
             ];
-            let stripe = WIDTH / 15;
-            for i in 0..15 {
+            let count = if matches!(scene, Scene::Valu(_)) {
+                40
+            } else {
+                15
+            };
+            let stripe = WIDTH / count;
+            for i in 0..count {
                 let offset = 0x1000 + i * 256;
-                let (a, b) = pairs[i as usize % pairs.len()];
-                words(offset as usize, &predicates(base, a, b, i / 5));
+                let program = match scene {
+                    Scene::Compare(base) => {
+                        let (a, b) = pairs[i as usize % pairs.len()];
+                        predicates(base, a, b, i / 5)
+                    }
+                    Scene::Valu(vertex) => valu(i, vertex),
+                    _ => unreachable!(),
+                };
+                words(offset as usize, &program);
                 packets.extend([
                     0xc0017600,
-                    8,
+                    if scene == Scene::Valu(true) { 0x48 } else { 8 },
                     (attributes + offset) >> 8,
                     0xc0026900,
                     0xc,
@@ -601,6 +692,12 @@ fn ps4_gnm_triangle() {
 }
 
 #[test]
+fn ps4_gnm_valu() {
+    show(Scene::Valu(false));
+    show(Scene::Valu(true));
+}
+
+#[test]
 fn ps4_gnm_compare() {
     for base in [0x80, 0xa0, 0xc0, 0xe0] {
         show(Scene::Compare(base));
@@ -691,6 +788,8 @@ fn show(scene: Scene) {
         Scene::Triangle => "ps4-triangle",
         Scene::Integer(..) => "ps4-scalar-integer",
         Scene::Scalar(_) => "ps4-scalar",
+        Scene::Valu(true) => "ps4-valu-vs",
+        Scene::Valu(false) => "ps4-valu-ps",
         Scene::Compare(_) => "ps4-compare",
         Scene::Logic(false) => "ps4-logic-short",
         Scene::Logic(true) => "ps4-logic-wide",

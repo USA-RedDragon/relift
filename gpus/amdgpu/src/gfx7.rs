@@ -3,6 +3,7 @@
 //! Vulkan invocation therefore carries one active lane's VGPRs and VCC bit,
 //! independent of the host subgroup size. Only locally defined scalar values are read.
 
+mod integer;
 mod sop2;
 mod vopc;
 
@@ -103,7 +104,7 @@ fn logic(m: &mut Module, opcode: u32, a: u32, b: Option<u32>) -> Result<u32, Str
                 &[a, b.ok_or("gfx7: missing second logic operand")?],
             )
         }
-        _ => return Err(format!("gfx7: unsupported vector opcode {opcode:#x}")),
+        _ => return integer::binary(m, opcode, a, b.ok_or("gfx7: missing vector operand")?),
     })
 }
 
@@ -269,7 +270,11 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
-            if word & 0x1ff00 != 0 || (opcode != 0x100 && args >> 18 != 0) || args >> 27 != 0 {
+            let three = integer::ternary(opcode);
+            if word & 0x1ff00 != 0
+                || (!three && opcode != 0x100 && args >> 18 != 0)
+                || args >> 27 != 0
+            {
                 return Err("gfx7: unsupported logic modifier or third source".into());
             }
             let target = word as u8 as usize;
@@ -308,6 +313,12 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 continue;
             }
             let a = source(&mut m, &v, &s, args & 511)?;
+            if three {
+                let b = source(&mut m, &v, &s, (args >> 9) & 511)?;
+                let c = source(&mut m, &v, &s, args >> 18)?;
+                v[target] = integer::three(&mut m, opcode, a, b, c);
+                continue;
+            }
             let b = if opcode < 0x180 {
                 Some(source(&mut m, &v, &s, args >> 9)?)
             } else {
@@ -384,7 +395,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             s[index] = a;
         } else if word >> 25 == 0x3f {
             v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
-        } else if matches!(word >> 25, 0x1b..=0x1d) {
+        } else if matches!(word >> 25, 0x11..=0x1e | 0x22) {
             v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;
         } else if word >> 25 == 0 {
             let bit = masks[vopc::VCC / 2].ok_or("gfx7: undefined VCC")?;
