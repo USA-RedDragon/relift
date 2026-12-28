@@ -738,6 +738,9 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	dma.oam-dma-transfer.oam-dma-tran
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.stat.lcd-status-registers
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.stat.line-153 ppu.accessing-vram-and-oam.vram-memory-area-at-8000-9fff-is-accessible-duri
 guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.vram-memory-map ppu.lcdc.lcdc-2-obj-size
+guests/gb/devices/src/lib.rs	coverage	gb/modes	cgb.cgb-registers.vram-banks
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	cgb.cgb-registers.vram-banks
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF4F
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.write-corruption
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.palettes.palettes
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd11

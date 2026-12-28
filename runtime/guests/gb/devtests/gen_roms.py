@@ -1403,6 +1403,54 @@ def apu_envelope_paces(cgb=False, altered=False):
     return cartridge([(0x150, main + bytes.fromhex("18 fe")), (0x1800, delay), (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
 
 
+def vram_bank_register_rom(cgb, compat=False):
+    """Exercise all VBK write values, bank isolation and the compatibility lock."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    spans = (0x8000, 0x97FF, 0x9800, 0x9FFF)
+    for double in range(1 + cgb):
+        if double:
+            code += cgb_double_speed() + load(0xFF4D) + check(0xFE)
+        for value in range(256):
+            expected = (0xFE | (value & 1)) if cgb else (0xFE if compat else 0xFF)
+            code += write(0xFF4F, value) + load(0xFF4F) + check(expected)
+        for bank in (0, 1):
+            code += write(0xFF4F, 0xA4 | bank)
+            for i, addr in enumerate(spans):
+                code += write(addr, 0x29 + 0x71 * bank + 3 * i)
+        for bank in (0, 1):
+            code += write(0xFF4F, 0xF2 | bank)
+            for i, addr in enumerate(spans):
+                code += load(addr) + check(0x29 + 0x71 * (bank if cgb else 1) + 3 * i)
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL)], cgb=cgb)
+
+
+def vram_bank_render_rom(upper=False):
+    """Select palette and per-tile bank independently while CPU VBK selects bank 1."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF4F, 0)
+    code += fill_pairs(0x8000, 8, 0xFF, 0)
+    tilemap = 0x9C00 if upper else 0x9800
+    for addr in range(0x9800, 0xA000, 0x100):
+        code += fill_pairs(addr, 128, 0, 0)
+    code += write(0xFF4F, 1) + fill_pairs(0x8000, 8, 0, 0xFF)
+    for addr in range(0x9800, 0xA000, 0x100):
+        code += fill_pairs(addr, 128, 0, 0)
+    code += copy(0x4000, tilemap, 1024)
+    code += write(0xFF68, 0x80)
+    colors = struct.pack("<8H", 0, 0x001F, 0x03E0, 0, 0, 0x7C00, 0x7FFF, 0)
+    code += b"".join(write(0xFF69, value) for value in colors)
+    code += write(0xFF40, 0x99 if upper else 0x91) + bytes.fromhex("18 fe")
+    attributes = bytes([0x00, 0x08, 0x01, 0x09]) * 256
+    return cartridge([(0x150, code), (0x4000, attributes)], cgb=True)
+
+
+def vram_bank_render_png():
+    """The four attribute combinations form red, green, blue and white tile stripes."""
+    colors = tuple(bytes(color) for color in ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)))
+    row = b"".join(color * 8 for color in colors) * 5
+    return raster_png(row * 144, channels=3)
+
+
 def register_lcd_bus(cgb):
     """Pan Docs Memory Map, Accessing VRAM and OAM, and Palettes."""
     failures = []
@@ -1608,6 +1656,11 @@ ROMS = {
     "register-irq.gb": lambda: register_irq_readback(False, False),
     "register-irq-ss.gbc": lambda: register_irq_readback(True, False),
     "register-irq-ds.gbc": lambda: register_irq_readback(True, True),
+    "vram-bank-register.gb": lambda: vram_bank_register_rom(False),
+    "vram-bank-register-compat.gb": lambda: vram_bank_register_rom(False, True),
+    "vram-bank-register.gbc": lambda: vram_bank_register_rom(True),
+    "vram-bank-render.gbc": vram_bank_render_rom,
+    "vram-bank-render-upper.gbc": lambda: vram_bank_render_rom(True),
     "register-lcd-bus.gb": lambda: register_lcd_bus(False),
     "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,
@@ -2216,6 +2269,8 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    with open(os.path.join(out, "vram-bank-render.png"), "wb") as f:
+        f.write(vram_bank_render_png())
     with open(os.path.join(out, "sgb-upload-atf.gb"), "wb") as f:
         f.write(sgb_upload_atf_rom())
     with open(os.path.join(out, "sgb-upload-atf-controls.gb"), "wb") as f:

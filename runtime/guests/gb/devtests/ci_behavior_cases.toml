@@ -3158,6 +3158,246 @@ refs = ["sgb-attr-chr-y.png"]
 timeout_frames = 24
 
 [[case]]
+id = "ppu-vram-bank-register-dmg-dmg"
+rom = "vram-bank-register.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-mgb-dmg"
+rom = "vram-bank-register.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-sgb-dmg"
+rom = "vram-bank-register.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-sgb2-dmg"
+rom = "vram-bank-register.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgb0-dmg"
+rom = "vram-bank-register-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgbb-dmg"
+rom = "vram-bank-register-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgb-dmg"
+rom = "vram-bank-register-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgbe-dmg"
+rom = "vram-bank-register-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-agb-dmg"
+rom = "vram-bank-register-compat.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgb0-cgb"
+rom = "vram-bank-register.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgbb-cgb"
+rom = "vram-bank-register.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgb-cgb"
+rom = "vram-bank-register.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-cgbe-cgb"
+rom = "vram-bank-register.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-register-agb-cgb"
+rom = "vram-bank-register.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vram-bank-render-cgb0"
+rom = "vram-bank-render.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-cgbb"
+rom = "vram-bank-render.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-cgb"
+rom = "vram-bank-render.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-cgbe"
+rom = "vram-bank-render.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-agb"
+rom = "vram-bank-render.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-upper-cgb0"
+rom = "vram-bank-render-upper.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-upper-cgbb"
+rom = "vram-bank-render-upper.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-upper-cgb"
+rom = "vram-bank-render-upper.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-upper-cgbe"
+rom = "vram-bank-render-upper.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-vram-bank-render-upper-agb"
+rom = "vram-bank-render-upper.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["vram-bank-render.png"]
+timeout_frames = 6
+
+[[case]]
 id = "reg-lcd-bus-dmg-dmg"
 rom = "register-lcd-bus.gb"
 local = true
