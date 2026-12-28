@@ -628,6 +628,34 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  tests-segacd-peripherals:
+    name: Sega CD native peripheral tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      RELIFT_CI: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: segacd-native-peripherals
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install SDL3, Xvfb and native build tools
+        run: scripts/ci/apt-install.sh clang lld llvm gcc ninja-build pkg-config python3 ripgrep libsdl3-dev xvfb
+
+      - name: Install the pinned Zig
+        uses: ./.github/actions/install-zig
+
+      - name: Lift and run the keyboard, mouse and printer programs
+        run: bash scripts/ci/tests-segacd-peripherals.sh
+
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
     needs: [appimage-runtime-local]
