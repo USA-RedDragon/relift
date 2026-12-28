@@ -24,9 +24,12 @@
 #include "srv_hid.h"
 
 #include <relift/frame.h>
+#include <relift/menu.h>
 #include <relift/pacing.h>
+#include <relift/post.h>
 #include <relift/screens.h>
 #include <relift/settings.h>
+#include <relift/touchpad.h>
 #include <relift/window.h>
 
 #include <stdio.h>
@@ -59,7 +62,10 @@ typedef struct run {
     uint8_t *stereo_picture;
     uint8_t right[CTR_TOP_W * CTR_SCREEN_H * 3];
     uint8_t lit_right[CTR_TOP_W * CTR_SCREEN_H * 3];
-    uint32_t stereo_width, eye_content_width, eye_content_x;
+    ctr_stereo_layout stereo;
+    rl_window_stereo mode;
+    ctr_bottom_mode placement;
+    float slider;
     bool has_right, lit_has_right;
     bool quit;
 } run;
@@ -70,8 +76,10 @@ static void on_window(void *user, rl_window *w, int event)
 {
     (void)user;
     (void)w;
-    if (event == RL_WINDOW_CLOSE && g_run)
+    if (event == RL_WINDOW_CLOSE && g_run) {
         __atomic_store_n(&g_run->quit, true, __ATOMIC_RELEASE);
+        rl_menu_close();
+    }
 }
 
 /** @brief Waits until the process ended or ns passed; true when it ended. */
@@ -102,7 +110,7 @@ static bool read_frames(run *r)
 {
     bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
     r->has_right = false;
-    if (r->stereo_picture && r->o->depth > 0.0f) {
+    if (r->mode != RL_STEREO_OFF && r->slider > 0.0f) {
         ctr_gsp_screen top;
         ctr_gsp_screen_get(0, &top);
         if (top.stereo && top.right && top.right != top.left)
@@ -111,24 +119,100 @@ static bool read_frames(run *r)
     return ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit || r->has_right;
 }
 
+void ctr_stereo_plan(ctr_stereo_layout *layout, bool half, ctr_bottom_mode bottom)
+{
+    rl_screens_layout screens = bottom == CTR_BOTTOM_BESIDE ? RL_SCREENS_SIDE_BY_SIDE :
+                                bottom == CTR_BOTTOM_HIDDEN ? RL_SCREENS_TOP_ONLY : RL_SCREENS_STACKED;
+    rl_screens_plan(g_sizes, screens, -1, false, &layout->screens);
+    uint32_t cap = 1800, w = layout->screens.width * STEREO_HEIGHT / layout->screens.height;
+    uint32_t h = STEREO_HEIGHT;
+    if (w > cap) {
+        w = cap;
+        h = w * layout->screens.height / layout->screens.width;
+    }
+    uint32_t factor = half ? 2u : 1u;
+    layout->width = STEREO_FULL_WIDTH / factor;
+    w /= factor;
+    layout->content = (rl_screens_place){ true, (layout->width / 2u - w) / 2u, (STEREO_HEIGHT - h) / 2u, w, h };
+}
+
+rl_screens_pen ctr_stereo_point(const ctr_stereo_layout *layout, uint32_t x, uint32_t y)
+{
+    rl_screens_pen pen = { .active = true };
+    const rl_screens_place *content = &layout->content;
+    if (x >= layout->width || !layout->width)
+        return pen;
+    x %= layout->width / 2u;
+    if (x < content->x || x - content->x >= content->w || y < content->y || y - content->y >= content->h)
+        return pen;
+    x = (x - content->x) * layout->screens.width / content->w;
+    y = (y - content->y) * layout->screens.height / content->h;
+    uint32_t screen;
+    pen.down = rl_screens_hit(&layout->screens, g_sizes, x, y, &screen, &pen.x, &pen.y) && screen == 1;
+    return pen;
+}
+
+static bool stereo_layout(run *r)
+{
+    rl_window_stereo mode = (rl_window_stereo)rl_setting_enum("video.ctr_stereo");
+    ctr_bottom_mode placement = (ctr_bottom_mode)rl_setting_enum("video.ctr_bottom");
+    if (mode == r->mode && (mode == RL_STEREO_OFF || placement == r->placement))
+        return true;
+    if (mode != RL_STEREO_OFF) {
+        size_t bytes = (size_t)STEREO_FULL_WIDTH * STEREO_HEIGHT * 3u;
+        if (!r->stereo_picture)
+            r->stereo_picture = malloc(bytes);
+        if (!r->stereo_picture)
+            return false;
+        ctr_stereo_plan(&r->stereo, mode == RL_STEREO_HALF, placement);
+        memset(r->stereo_picture, 0, (size_t)r->stereo.width * STEREO_HEIGHT * 3u);
+    }
+    if (r->win && mode != r->mode) {
+        if (mode == RL_STEREO_OFF)
+            rl_screens_declare(g_sizes, 1);
+        else if (r->mode == RL_STEREO_OFF)
+            rl_screens_reset();
+        rl_window_set_stereo(r->win, mode);
+    }
+    r->mode = mode;
+    r->placement = placement;
+    return true;
+}
+
+static bool stereo_slider(run *r)
+{
+    float slider = r->mode == RL_STEREO_OFF ? 0.0f : (float)rl_setting_int("video.ctr_depth") / 100.0f;
+    if (slider == r->slider)
+        return true;
+    uint32_t bits;
+    memcpy(&bits, &slider, sizeof bits);
+    bits = rl_guest_order32(bits);
+    if (rl_vm_kernel_write_checked(&ctr_p.vm, CTR_SHARED_PAGE + CTR_SLIDER_OFFSET, &bits, sizeof bits) != 0)
+        return false;
+    r->slider = slider;
+    return true;
+}
+
 static void compose_stereo(run *r)
 {
     rl_screens_frame frames[RL_SCREENS];
     frames_of(r, frames);
-    uint32_t xmap[STEREO_HEIGHT];
-    for (uint32_t x = 0; x < r->eye_content_width; x++)
-        xmap[x] = x * r->plan.width / r->eye_content_width;
+    const rl_screens_picture *plan = &r->stereo.screens;
+    const rl_screens_place *content = &r->stereo.content;
+    uint32_t xmap[STEREO_FULL_WIDTH / 2];
+    for (uint32_t x = 0; x < content->w; x++)
+        xmap[x] = x * plan->width / content->w;
     for (uint32_t eye = 0; eye < 2; eye++) {
         if (eye && r->has_right)
             frames[0] = (rl_screens_frame){ r->right, CTR_TOP_W, CTR_SCREEN_H };
         if (!eye || r->has_right)
-            rl_screens_compose(&r->plan, frames, r->picture);
-        uint32_t at = eye * (r->stereo_width / 2u) + r->eye_content_x;
-        for (uint32_t y = 0; y < STEREO_HEIGHT; y++) {
-            uint32_t sy = y * r->plan.height / STEREO_HEIGHT;
-            const uint8_t *src = r->picture + (size_t)sy * r->plan.width * 3u;
-            uint8_t *dst = r->stereo_picture + ((size_t)y * r->stereo_width + at) * 3u;
-            for (uint32_t x = 0; x < r->eye_content_width; x++)
+            rl_screens_compose(plan, frames, r->picture);
+        uint32_t at = eye * (r->stereo.width / 2u) + content->x;
+        for (uint32_t y = 0; y < content->h; y++) {
+            uint32_t sy = y * plan->height / content->h;
+            const uint8_t *src = r->picture + (size_t)sy * plan->width * 3u;
+            uint8_t *dst = r->stereo_picture + ((size_t)(y + content->y) * r->stereo.width + at) * 3u;
+            for (uint32_t x = 0; x < content->w; x++)
                 memcpy(dst + x * 3u, src + xmap[x] * 3u, 3u);
         }
     }
@@ -137,30 +221,30 @@ static void compose_stereo(run *r)
 static rl_screens_pen stereo_touch(run *r, const rl_input_snapshot *s)
 {
     rl_screens_pen pen = { 0 };
+    for (uint32_t i = 0; i < s->touch_count; i++) {
+        uint32_t x = (uint32_t)s->touches[i].x * r->stereo.width / 65536u;
+        uint32_t y = (uint32_t)s->touches[i].y * STEREO_HEIGHT / 65536u;
+        pen = ctr_stereo_point(&r->stereo, x, y);
+        if (pen.down)
+            return pen;
+    }
     if (!(s->pointer.buttons & (1u << RL_PTR_LEFT)))
         return pen;
     pen.active = true;
     uint32_t x, y;
     if (!rl_window_frame_point(r->win, s->pointer.x, s->pointer.y, &x, &y))
         return pen;
-    x %= r->stereo_width / 2u;
-    if (x < r->eye_content_x || x - r->eye_content_x >= r->eye_content_width || y >= STEREO_HEIGHT)
-        return pen;
-    x = (x - r->eye_content_x) * r->plan.width / r->eye_content_width;
-    y = y * r->plan.height / STEREO_HEIGHT;
-    uint32_t screen;
-    pen.down = rl_screens_hit(&r->plan, g_sizes, x, y, &screen, &pen.x, &pen.y) && screen == 1;
-    return pen;
+    return ctr_stereo_point(&r->stereo, x, y);
 }
 
 static void dump(run *r, const char *path)
 {
     const uint8_t *picture = r->picture;
     uint32_t width = r->plan.width, height = r->plan.height;
-    if (r->stereo_picture) {
+    if (r->mode != RL_STEREO_OFF) {
         compose_stereo(r);
         picture = r->stereo_picture;
-        width = r->stereo_width;
+        width = r->stereo.width;
         height = STEREO_HEIGHT;
     } else {
         rl_screens_frame frames[RL_SCREENS];
@@ -174,8 +258,15 @@ static void dump(run *r, const char *path)
 /** @brief One LCD frame: the vertical blank, both screens as they show now, the window and the dumps. */
 static void frame(run *r, uint64_t n)
 {
+    bool layout_ok = stereo_layout(r);
     ctr_lock();
     if (ctr_p.exiting) {
+        ctr_unlock();
+        return;
+    }
+    if (!layout_ok || !stereo_slider(r)) {
+        r->status = -1;
+        ctr_process_exit(1);
         ctr_unlock();
         return;
     }
@@ -194,9 +285,10 @@ static void frame(run *r, uint64_t n)
     }
     rl_frame_presented();
     if (r->win) {
-        if (r->stereo_picture) {
+        if (r->mode != RL_STEREO_OFF) {
             compose_stereo(r);
-            rl_window_present_rgb(r->win, r->stereo_picture, r->stereo_width, STEREO_HEIGHT);
+            rl_touchpad_set_picture(r->stereo.width, STEREO_HEIGHT, rl_post_integer(true));
+            rl_window_present_rgb(r->win, r->stereo_picture, r->stereo.width, STEREO_HEIGHT);
             rl_input_snapshot s;
             rl_input_sample(&s);
             ctr_hid_pen(stereo_touch(r, &s));
@@ -223,22 +315,21 @@ static int body(void *arg)
     run *r = arg;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb && !r->o->headless) {
-        uint32_t w = r->stereo_picture ? r->stereo_width / 4u : CTR_TOP_W * 2u;
-        uint32_t h = r->stereo_picture ? STEREO_HEIGHT / 4u : CTR_SCREEN_H * 4u;
+        uint32_t w = r->mode != RL_STEREO_OFF ? r->stereo.width / 4u : CTR_TOP_W * 2u;
+        uint32_t h = r->mode != RL_STEREO_OFF ? STEREO_HEIGHT / 4u : CTR_SCREEN_H * 4u;
         r->win = b->open(r->o->title && *r->o->title ? r->o->title : "relift", w, h);
     }
-    if (r->win && !r->stereo_picture)
-        rl_screens_declare(g_sizes, 1);
+    if (r->win) {
+        if (r->mode == RL_STEREO_OFF)
+            rl_screens_declare(g_sizes, 1);
+        else
+            rl_window_set_stereo(r->win, r->mode);
+    }
     ctr_lock();
-    if (r->stereo_picture) {
-        uint32_t bits;
-        memcpy(&bits, &r->o->depth, sizeof bits);
-        bits = rl_guest_order32(bits);
-        if (rl_vm_kernel_write_checked(&ctr_p.vm, CTR_SHARED_PAGE + CTR_SLIDER_OFFSET, &bits, sizeof bits) != 0) {
-            ctr_unlock();
-            r->status = -1;
-            goto cleanup;
-        }
+    if (!stereo_slider(r)) {
+        ctr_unlock();
+        r->status = -1;
+        goto cleanup;
     }
     ctr_thread *t = NULL;
     if (ctr_thread_create(r->entry, 0, CTR_STACK_TOP, r->prio, 0, &t) != CTR_OK || ctr_thread_start(t) != 0) {
@@ -335,16 +426,9 @@ int ctr_display_run(const ctr_display_opts *o, uint32_t entry, int32_t prio, uin
     r.picture = calloc((size_t)r.plan.width * r.plan.height, 3u);
     if (!r.picture)
         return -1;
-    if (o->stereo != CTR_STEREO_OFF) {
-        uint32_t squeeze = o->stereo == CTR_STEREO_HALF ? 2u : 1u;
-        r.stereo_width = STEREO_FULL_WIDTH / squeeze;
-        r.eye_content_width = r.plan.width * STEREO_HEIGHT / (r.plan.height * squeeze);
-        r.eye_content_x = (r.stereo_width / 2u - r.eye_content_width) / 2u;
-        r.stereo_picture = calloc((size_t)r.stereo_width * STEREO_HEIGHT, 3u);
-        if (!r.stereo_picture) {
-            free(r.picture);
-            return -1;
-        }
+    if (!stereo_layout(&r)) {
+        free(r.picture);
+        return -1;
     }
     g_run = &r;
     rl_settings_declare_runtime();

@@ -1623,10 +1623,51 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
 }
 
 
+static float graphics_scale(bool phone)
+{
+    float k = M->scale > 0 ? M->scale * 2 : phone ? 1 : fminf(1.5625f, fmaxf(1, M->w / 1280.0f));
+    return fminf(k, fminf(M->w / (phone ? 320.0f : 761.0f), M->h / 325.0f));
+}
+
+static void graphics_track(const row *r, bool phone, float *first, float *last)
+{
+    float pad = phone ? 18 : 28;
+    *first = r->x + (phone ? pad : r->w * 0.62f);
+    *last = r->x + r->w - pad;
+}
+
+static float graphics_slider(const dc *d, row *r, bool phone, bool draw, bool focus)
+{
+    const pal *c = d->c;
+    float x = r->x, y = r->y, w = r->w, h = phone ? 118 : 76;
+    if (!draw)
+        return h;
+    uint32_t muted = M->dark ? 0xadb4bf : c->sub;
+    uint32_t ink = r->locked ? muted : c->acc;
+    float inset = focus ? 1 : 0;
+    rect(d, x + inset, y + inset, w - 2 * inset, h - 2 * inset, 13,
+         r->locked ? (M->dark ? 0x191c21 : c->card2) : c->card, 1, c->acc, focus ? 2 : 0);
+    float first, last;
+    graphics_track(r, phone, &first, &last);
+    float left = x + (phone ? 15 : 21.6f), track_y = y + (phone ? 78 : 32);
+    text(d, left, y + 24, r->title, phone ? 17.28f : 19.68f, r->locked ? muted : c->text, AL, false);
+    text(d, left, y + 46, r->sub, phone ? 14.4f : 15.2f, muted, AL, false);
+    float f = fminf(1, fmaxf(0, r->frac));
+    rect(d, first, track_y - 2.5f, last - first, 5, 2.5f, c->track, 1, 0, 0);
+    rect(d, first, track_y - 2.5f, (last - first) * f, 5, 2.5f, ink, 1, 0, 0);
+    circle(d, first + (last - first) * f, track_y, 8, ink, 1, 0, 0);
+    text(d, first, track_y + 21, r->d->slider_min_label, 13, muted, AL, false);
+    text(d, last, track_y + 21, r->d->slider_max_label, 13, muted, AR, false);
+    return h;
+}
+
 /** @brief Measures and paints the same card; narrow cards may put the value below the name. */
 static float graphics_card(const dc *d, row *r, int index, bool phone, bool draw)
 {
     const pal *c = d->c;
+    bool focus = index == M->focus && !M->sidebar && !M->dialog && !r->locked;
+    if (r->kind == K_SLIDER && r->d && r->d->slider_min_label && r->d->slider_max_label)
+        return graphics_slider(d, r, phone, draw, focus);
     bool radio = r->kind == K_RADIO, arrow_right = !radio && !r->locked;
     float x = r->x, y = r->y, w = r->w;
     if (r->kind == K_LABEL) {
@@ -1661,7 +1702,6 @@ static float graphics_card(const dc *d, row *r, int index, bool phone, bool draw
     float h = fmaxf(phone ? 76 : 72, body + (phone ? 26.2f : 27.2f));
     if (!draw)
         return h;
-    bool focus = index == M->focus && !M->sidebar && !M->dialog && !r->locked;
     uint32_t muted = M->dark ? 0xadb4bf : c->sub;
     float inset = focus ? 1 : 0;
     rect(d, x + inset, y + inset, w - 2 * inset, h - 2 * inset, 13, r->locked ? (M->dark ? 0x191c21 : c->card2) : c->card,
@@ -1742,8 +1782,7 @@ static void draw_graphics(row *rows, int n, const char *title)
 {
     const pal *c = P();
     bool phone = portrait() || M->w <= 760;
-    float k = M->scale > 0 ? M->scale * 2 : phone ? 1 : fminf(1.5625f, fmaxf(1, M->w / 1280.0f));
-    k = fminf(k, fminf(M->w / (phone ? 320.0f : 761.0f), M->h / 325.0f));
+    float k = graphics_scale(phone);
     float w = M->w / k, h = M->h / k;
     dc d = { k, 0, c };
     float top = phone ? 0 : fmaxf(72, fminf(122, h * 0.094f));
@@ -2499,6 +2538,12 @@ static int p_hit(const rl_menu_model *m, float x, float y, int *index)
 static float p_slider_at(const rl_menu_model *m, const row *r, float x)
 {
     M = (rl_menu_model *)m;
+    if (M->graphics && r->d && r->d->slider_min_label && r->d->slider_max_label) {
+        bool phone = portrait() || M->w <= 760;
+        float first, last, scale = graphics_scale(phone);
+        graphics_track(r, phone, &first, &last);
+        return (x / scale - first) / (last - first);
+    }
     float k = g_settings_scale;
     float x0 = (r->x + 44) * k, x1 = (r->x + r->w - 44) * k;
     return (x - x0) / (x1 - x0);

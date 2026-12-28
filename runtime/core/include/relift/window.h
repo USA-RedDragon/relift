@@ -25,6 +25,13 @@
 
 typedef struct rl_window_backend rl_window_backend;
 
+/** @brief Side-by-side layout of window overlays; the caller supplies the game picture. */
+typedef enum rl_window_stereo {
+    RL_STEREO_OFF = 0,
+    RL_STEREO_FULL = 1,
+    RL_STEREO_HALF = 2,
+} rl_window_stereo;
+
 /** @brief An open host window. A backend embeds this as the first member of its window. */
 typedef struct rl_window {
     /** @brief The backend that opened the window (set by the backend). */
@@ -130,6 +137,8 @@ struct rl_window_backend {
 #endif
     /** @brief Optional. The display names, primary first, into names (at most max); any thread. */
     uint32_t (*display_names)(char (*names)[128], uint32_t max);
+    /** @brief Optional. Sets the overlay layout and its input mapping; any thread. */
+    void (*set_stereo)(rl_window *w, rl_window_stereo mode);
 };
 
 /**
@@ -204,6 +213,8 @@ RL_RUNTIME_API bool rl_window_frame_point(rl_window *w, int32_t x, int32_t y, ui
  * the frame's shape kept (fit true). Nothing on a backend that has only one way.
  */
 RL_RUNTIME_API void rl_window_set_fit(rl_window *w, bool fit);
+/** @brief Sets the overlay layout on backends that support side-by-side output. */
+RL_RUNTIME_API void rl_window_set_stereo(rl_window *w, rl_window_stereo mode);
 
 /** @brief The number of displays besides the first that can hold a window now (0 headless or on a host with one display). */
 RL_RUNTIME_API uint32_t rl_window_display_count(void);

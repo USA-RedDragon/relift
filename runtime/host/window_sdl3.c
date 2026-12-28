@@ -72,6 +72,13 @@
 #define SHARP_SCALE SDL_SCALEMODE_LINEAR
 #endif
 
+typedef struct stereo_pixels {
+    uint8_t *px;
+    size_t cap;
+    const uint8_t *source;
+    uint32_t width, height, eye;
+} stereo_pixels;
+
 typedef struct sdl_win {
     rl_window head;
     SDL_Window *w;
@@ -90,6 +97,10 @@ typedef struct sdl_win {
     uint32_t menu_w, menu_h;
     SDL_Texture *te;
     uint32_t te_w, te_h;
+    SDL_Texture *warmup, *stereo_ui;
+    uint32_t warmup_w, warmup_h;
+    uint32_t stereo_ui_w, stereo_ui_h;
+    const uint8_t *stereo_ui_source;
     bool logical;
     bool fit;
     bool integer;
@@ -97,8 +108,105 @@ typedef struct sdl_win {
     bool no_renderer;
     rl_present *pres;
     bool pres_tried;
+    bool pres_unavailable;
+    rl_window_stereo stereo;
+    uint32_t stereo_frame_w, stereo_frame_h;
+    stereo_pixels overlay_sbs, warmup_sbs, text_sbs, fps_sbs;
     struct sdl_win *next;
 } sdl_win;
+
+static rl_window_stereo stereo_mode(const sdl_win *w)
+{
+    return w ? __atomic_load_n(&w->stereo, __ATOMIC_ACQUIRE) : RL_STEREO_OFF;
+}
+
+static uint32_t overlay_width(rl_window_stereo mode, uint32_t width)
+{
+    return mode == RL_STEREO_FULL && width >= 2 ? width / 2 : width;
+}
+
+static float overlay_x(const sdl_win *w, uint32_t width, float x)
+{
+    rl_window_stereo mode = stereo_mode(w);
+    if (mode == RL_STEREO_OFF || width < 2)
+        return x;
+    uint32_t half = width / 2, eye = overlay_width(mode, width);
+    if (x >= (float)half)
+        return (x - (float)half) * (float)eye / (float)(width - half);
+    return x * (float)eye / (float)half;
+}
+
+static void render_overlay(sdl_win *w, SDL_Texture *texture, uint32_t width, uint32_t height)
+{
+    if (stereo_mode(w) == RL_STEREO_OFF || width < 2) {
+        SDL_RenderTexture(w->r, texture, NULL, NULL);
+        return;
+    }
+    uint32_t half = width / 2;
+    SDL_FRect left = { 0, 0, (float)half, (float)height };
+    SDL_FRect right = { (float)half, 0, (float)(width - half), (float)height };
+    SDL_RenderTexture(w->r, texture, NULL, &left);
+    SDL_RenderTexture(w->r, texture, NULL, &right);
+}
+
+static const uint8_t *pack_stereo(stereo_pixels *out, const uint8_t *px, uint32_t eye, uint32_t width,
+                                  uint32_t height, size_t src_bpp, size_t dst_bpp, int32_t dirty[4])
+{
+    if (!px || !eye || width < 2 || !height || (size_t)width > SIZE_MAX / dst_bpp / height) {
+        out->source = NULL;
+        return NULL;
+    }
+    size_t pitch = (size_t)width * dst_bpp;
+    size_t need = pitch * height;
+    if (need > out->cap) {
+        uint8_t *buf = realloc(out->px, need);
+        if (!buf) {
+            out->source = NULL;
+            return NULL;
+        }
+        out->px = buf;
+        out->cap = need;
+    }
+    if (out->source != px || out->width != width || out->height != height || out->eye != eye) {
+        out->source = px;
+        out->width = width;
+        out->height = height;
+        out->eye = eye;
+        dirty[1] = 0;
+        dirty[2] = (int32_t)width;
+        dirty[3] = (int32_t)height;
+    }
+    if (dirty[2] <= 0 || dirty[3] <= 0)
+        return out->px;
+    uint32_t y0 = dirty[1] > 0 ? (uint32_t)dirty[1] : 0;
+    uint32_t y1 = y0 + (uint32_t)dirty[3];
+    if (y1 > height)
+        y1 = height;
+    uint32_t half = width / 2;
+    for (uint32_t y = y0; y < y1; y++) {
+        const uint8_t *src = px + (size_t)y * eye * src_bpp;
+        uint8_t *row = out->px + (size_t)y * pitch;
+        for (uint32_t i = 0; i < 2; i++) {
+            uint32_t count = i ? width - half : half;
+            uint8_t *dst = row + (i ? (size_t)half * dst_bpp : 0);
+            if (i && count == half) {
+                memcpy(dst, row, (size_t)count * dst_bpp);
+            } else if (eye == count && src_bpp == dst_bpp) {
+                memcpy(dst, src, (size_t)count * dst_bpp);
+            } else {
+                for (uint32_t x = 0; x < count; x++) {
+                    uint32_t sx = (uint32_t)(((uint64_t)x * 2 + 1) * eye / ((uint64_t)count * 2));
+                    memcpy(dst + (size_t)x * dst_bpp, src + (size_t)sx * src_bpp, dst_bpp);
+                }
+            }
+        }
+    }
+    dirty[0] = 0;
+    dirty[1] = (int32_t)y0;
+    dirty[2] = (int32_t)width;
+    dirty[3] = (int32_t)(y1 - y0);
+    return out->px;
+}
 
 static const rl_window_backend g_sdl;
 static void pad_rumble(uint32_t player, float low, float high);
@@ -175,6 +283,11 @@ static const rl_touchpad_host g_touch_host = {
 static void on_loop(SDL_MainThreadCallback fn, void *arg);
 static void refresh_display_names(void);
 static const rl_menu_host g_menu_host;
+static bool renderer_open(sdl_win *w);
+static bool overlay_upload(sdl_win *w, SDL_Texture **tex, uint32_t *tw, uint32_t *th, const uint8_t *px,
+                           uint32_t ow, uint32_t oh, const int32_t dirty[4]);
+static const uint8_t *window_pixels(sdl_win *w, uint64_t now_ns, uint32_t *width, uint32_t *height,
+                                    int32_t dirty[4], uint32_t vw, uint32_t vh, bool *overlay);
 
 static void sdl_wake(void);
 
@@ -195,7 +308,7 @@ static void te_render(sdl_win *w, uint32_t W, uint32_t H)
     SDL_UpdateTexture(w->te, NULL, g_te.rgb, (int)(W * 3));
     SDL_SetRenderLogicalPresentation(w->r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     w->logical = false;
-    SDL_RenderTexture(w->r, w->te, NULL, NULL);
+    render_overlay(w, w->te, __atomic_load_n(&w->width, __ATOMIC_RELAXED), H);
     SDL_RenderPresent(w->r);
 }
 
@@ -217,7 +330,9 @@ static void te_draw(void)
         g_te.dirty = false;
     }
     if (g_te.on && w) {
-        uint32_t W = __atomic_load_n(&w->width, __ATOMIC_RELAXED), H = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
+        uint32_t width = __atomic_load_n(&w->width, __ATOMIC_RELAXED), H = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
+        rl_window_stereo mode = stereo_mode(w);
+        uint32_t W = overlay_width(mode, width);
         size_t need = (size_t)W * H * 3;
         if (need > g_te.cap) {
             uint8_t *g = realloc(g_te.rgb, need);
@@ -230,9 +345,15 @@ static void te_draw(void)
         __atomic_store_n(&g_te.drawn_ns, now, __ATOMIC_RELAXED);
         if (W && H && need <= g_te.cap &&
             rl_text_entry_draw(g_te.rgb, W, H, g_te.under, g_te.uw, g_te.uh, TE_TOUCH, now)) {
-            if (w->pres)
-                rl_present_still(w->pres, g_te.rgb, W, H);
-            else
+            if (w->pres) {
+                const uint8_t *px = g_te.rgb;
+                if (mode != RL_STEREO_OFF && width >= 2) {
+                    int32_t dirty[4] = { 0, 0, (int32_t)W, (int32_t)H };
+                    px = pack_stereo(&w->text_sbs, px, W, width, H, 3, 3, dirty);
+                }
+                if (px)
+                    rl_present_still(w->pres, px, width, H);
+            } else
                 te_render(w, W, H);
         }
     }
@@ -244,8 +365,14 @@ static void te_start_input(void *arg)
     sdl_win *w = arg;
     memset(g_keys, 0, sizeof g_keys);
     int32_t f[4];
-    rl_text_entry_field(__atomic_load_n(&w->width, __ATOMIC_RELAXED), __atomic_load_n(&w->height, __ATOMIC_RELAXED),
-                        TE_TOUCH, f);
+    uint32_t width = __atomic_load_n(&w->width, __ATOMIC_RELAXED);
+    rl_window_stereo mode = stereo_mode(w);
+    uint32_t eye = overlay_width(mode, width);
+    rl_text_entry_field(eye, __atomic_load_n(&w->height, __ATOMIC_RELAXED), TE_TOUCH, f);
+    if (mode != RL_STEREO_OFF && width >= 2) {
+        f[0] = (int32_t)((int64_t)f[0] * (width / 2) / eye);
+        f[2] = (int32_t)((int64_t)f[2] * (width / 2) / eye);
+    }
     float density = SDL_GetWindowPixelDensity(w->w);
     if (density <= 0)
         density = 1;
@@ -384,7 +511,7 @@ static bool te_event(const SDL_Event *e)
             y = e->button.y * (density > 0 ? density : 1);
         }
         if (W && H)
-            rl_text_entry_tap(x, y, W, H, TE_TOUCH);
+            rl_text_entry_tap(overlay_x(w, W, x), y, overlay_width(stereo_mode(w), W), H, TE_TOUCH);
         return true;
     }
     case SDL_EVENT_FINGER_MOTION:
@@ -412,7 +539,8 @@ static sdl_win *wu_window(void)
 {
     SDL_LockMutex(g_lock);
     sdl_win *w = g_wins;
-    while (w && (w->head.extra || !w->pres))
+    while (w && (w->head.extra || (!w->pres && (stereo_mode(w) == RL_STEREO_OFF ||
+                 (g_exts && !__atomic_load_n(&w->pres_unavailable, __ATOMIC_ACQUIRE))))))
         w = w->next;
     SDL_UnlockMutex(g_lock);
     return w;
@@ -424,7 +552,7 @@ static void wu_base(bool on)
     __atomic_store_n(&g_wu.still, on, __ATOMIC_RELEASE);
     if (!on) {
         sdl_win *w = wu_window();
-        if (w)
+        if (w && w->pres)
             rl_present_still(w->pres, NULL, 0, 0);
     }
     sdl_wake();
@@ -474,7 +602,7 @@ static void wu_shots(void)
         return;
     sdl_win *w = wu_window();
     uint32_t sw = 0, sh = 0;
-    uint8_t *img = w ? rl_present_snapshot(w->pres, 1500, &sw, &sh) : NULL;
+    uint8_t *img = w && w->pres ? rl_present_snapshot(w->pres, 1500, &sw, &sh) : NULL;
     char path[1200];
     snprintf(path, sizeof path, "%s/shot-%02u.png", dir, secs[taken]);
     taken++;
@@ -497,8 +625,31 @@ static void wu_draw(void)
     if (!w)
         return;
     uint32_t W = __atomic_load_n(&w->width, __ATOMIC_RELAXED), H = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
-    rl_present_warmup(w->pres, W, H);
-    if (!__atomic_load_n(&g_wu.still, __ATOMIC_ACQUIRE))
+    rl_window_stereo mode = stereo_mode(w);
+    if (mode == RL_STEREO_OFF || W < 2) {
+        if (w->pres)
+            rl_present_warmup(w->pres, W, H);
+    } else if (H) {
+        uint32_t eye = overlay_width(mode, W), ow, oh;
+        int32_t dirty[4];
+        rl_warmup_view(eye, H);
+        const uint8_t *px = rl_warmup_pixels(rl_clock_ns(), &ow, &oh, dirty);
+        if (px && ow == eye && oh == H) {
+            if (w->pres) {
+                px = pack_stereo(&w->warmup_sbs, px, eye, W, H, 4, 3, dirty);
+                if (px && dirty[2] > 0 && dirty[3] > 0)
+                    rl_present_still(w->pres, px, W, H);
+            } else if (renderer_open(w) && overlay_upload(w, &w->warmup, &w->warmup_w, &w->warmup_h, px, ow, oh, dirty)) {
+                SDL_SetRenderLogicalPresentation(w->r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+                w->logical = false;
+                SDL_SetRenderDrawColor(w->r, 0, 0, 0, 255);
+                SDL_RenderClear(w->r);
+                render_overlay(w, w->warmup, W, H);
+                SDL_RenderPresent(w->r);
+            }
+        }
+    }
+    if (w->pres && !__atomic_load_n(&g_wu.still, __ATOMIC_ACQUIRE))
         rl_present_still(w->pres, NULL, 0, 0);
 }
 
@@ -551,7 +702,7 @@ static bool wu_event(const SDL_Event *e)
             x = e->button.x * (density > 0 ? density : 1);
             y = e->button.y * (density > 0 ? density : 1);
         }
-        if (rl_warmup_tap(x, y))
+        if (rl_warmup_tap(overlay_x(w, W, x), y))
             return true;
         return rl_warmup_blocking();
     }
@@ -795,6 +946,19 @@ static sdl_win *find(SDL_WindowID id)
     return w;
 }
 
+static void menu_view(sdl_win *w, uint32_t width, uint32_t height, float scale)
+{
+    if (w->head.extra)
+        return;
+    width = overlay_width(stereo_mode(w), width);
+#ifdef RL_MOBILE
+    rl_menu_view(width, height, scale / 2.625f < 0.5f ? 0.5f : scale / 2.625f);
+#else
+    (void)scale;
+    rl_menu_view(width, height, 0);
+#endif
+}
+
 static void pixel_size(sdl_win *w)
 {
     int pw = 0, ph = 0;
@@ -817,12 +981,7 @@ static void pixel_size(sdl_win *w)
         in[3] = (int32_t)((float)(wh - safe.y - safe.h) * density);
     }
     rl_touchpad_view((uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), scale, in);
-    if (!w->head.extra)
-#ifdef RL_MOBILE
-        rl_menu_view((uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), scale / 2.625f < 0.5f ? 0.5f : scale / 2.625f);
-#else
-        rl_menu_view((uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), 0);
-#endif
+    menu_view(w, (uint32_t)(pw > 0 ? pw : 0), (uint32_t)(ph > 0 ? ph : 0), scale);
     const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(w->w));
     float md = mode && mode->pixel_density > 0 ? mode->pixel_density : 1;
     __atomic_store_n(&w->screen_w, mode && mode->w > 0 ? (uint32_t)((float)mode->w * md) : 0, __ATOMIC_RELAXED);
@@ -2047,6 +2206,8 @@ static bool menu_event(const SDL_Event *e)
         float d = w ? SDL_GetWindowPixelDensity(w->w) : 1;
         float x = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.x : e->button.x) * d;
         float y = (e->type == SDL_EVENT_MOUSE_MOTION ? e->motion.y : e->button.y) * d;
+        if (w)
+            x = overlay_x(w, __atomic_load_n(&w->width, __ATOMIC_RELAXED), x);
         if (e->type == SDL_EVENT_MOUSE_MOTION)
             rl_menu_pointer(1, x, y);
         else if (e->button.button == SDL_BUTTON_LEFT)
@@ -2066,11 +2227,13 @@ static bool menu_event(const SDL_Event *e)
         sdl_win *w = find(e->tfinger.windowID);
         if (!w)
             w = g_wins;
-        if (w)
+        if (w) {
+            uint32_t width = __atomic_load_n(&w->width, __ATOMIC_RELAXED);
             rl_menu_pointer(e->type == SDL_EVENT_FINGER_DOWN ? 0 : e->type == SDL_EVENT_FINGER_MOTION ? 1
                             : e->type == SDL_EVENT_FINGER_UP ? 2 : 3,
-                            e->tfinger.x * (float)__atomic_load_n(&w->width, __ATOMIC_RELAXED),
+                            overlay_x(w, width, e->tfinger.x * (float)width),
                             e->tfinger.y * (float)__atomic_load_n(&w->height, __ATOMIC_RELAXED));
+        }
         return true;
     }
     default:
@@ -2620,9 +2783,17 @@ static void do_close(void *p)
         SDL_DestroyTexture(w->menu);
     if (w->te)
         SDL_DestroyTexture(w->te);
+    if (w->warmup)
+        SDL_DestroyTexture(w->warmup);
+    if (w->stereo_ui)
+        SDL_DestroyTexture(w->stereo_ui);
     if (w->r)
         SDL_DestroyRenderer(w->r);
     SDL_DestroyWindow(w->w);
+    free(w->overlay_sbs.px);
+    free(w->warmup_sbs.px);
+    free(w->text_sbs.px);
+    free(w->fps_sbs.px);
     free(w);
 }
 
@@ -2841,20 +3012,27 @@ static bool overlay_upload(sdl_win *w, SDL_Texture **tex, uint32_t *tw, uint32_t
     return true;
 }
 
-static void do_present(void *p)
+static bool renderer_open(sdl_win *w)
 {
-    present_req *q = p;
-    sdl_win *w = q->w;
     if (w->no_renderer)
-        return;
+        return false;
     if (!w->r) {
         w->r = SDL_CreateRenderer(w->w, NULL);
         if (!w->r) {
             rl_log(RL_LOG_ERROR, "window", "SDL could not make a renderer: %s", SDL_GetError());
             w->no_renderer = true;
-            return;
+            return false;
         }
     }
+    return true;
+}
+
+static void do_present(void *p)
+{
+    present_req *q = p;
+    sdl_win *w = q->w;
+    if (!renderer_open(w))
+        return;
     if (!w->t || w->tw != q->width || w->th != q->height) {
         if (w->t)
             SDL_DestroyTexture(w->t);
@@ -2921,13 +3099,35 @@ static void do_present(void *p)
 
     uint32_t ow = 0, oh = 0;
     int32_t dirty[4];
-    const uint8_t *menu = w->head.extra ? NULL : rl_menu_pixels(&ow, &oh, dirty);
-    bool menu_drawn = overlay_upload(w, &w->menu, &w->menu_w, &w->menu_h, menu, ow, oh, dirty);
+    rl_window_stereo mode = stereo_mode(w);
+    uint32_t W = __atomic_load_n(&w->width, __ATOMIC_RELAXED), H = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
+    bool overlay = true;
+    bool menu_drawn = false;
+    SDL_Texture *ui = NULL;
+    if (!w->head.extra && mode != RL_STEREO_OFF) {
+        const uint8_t *px = window_pixels(w, rl_clock_ns(), &ow, &oh, dirty, overlay_width(mode, W), H, &overlay);
+        if (px && w->stereo_ui_source != px) {
+            dirty[0] = dirty[1] = 0;
+            dirty[2] = (int32_t)ow;
+            dirty[3] = (int32_t)oh;
+        }
+        w->stereo_ui_source = px;
+        menu_drawn = overlay_upload(w, &w->stereo_ui, &w->stereo_ui_w, &w->stereo_ui_h, px, ow, oh, dirty);
+        ui = w->stereo_ui;
+    } else {
+        w->stereo_ui_source = NULL;
+        const uint8_t *menu = w->head.extra ? NULL : rl_menu_pixels(&ow, &oh, dirty);
+        menu_drawn = overlay_upload(w, &w->menu, &w->menu_w, &w->menu_h, menu, ow, oh, dirty);
+        ui = w->menu;
+    }
     if (menu_drawn) {
         /* The menu is laid out against the whole window, including the game's letterbox bars. */
         if (w->logical)
             picture_logical(w, false);
-        SDL_RenderTexture(w->r, w->menu, NULL, NULL);
+        if (overlay)
+            render_overlay(w, ui, W, H);
+        else
+            SDL_RenderTexture(w->r, ui, NULL, NULL);
     } else if (pad) {
         const uint8_t *px = rl_touchpad_pixels(&ow, &oh, dirty);
         if (overlay_upload(w, &w->ov, &w->ow, &w->oh, px, ow, oh, dirty))
@@ -2997,21 +3197,22 @@ static const uint8_t *wu_over_pad(uint64_t now_ns, const uint8_t *card, uint32_t
  * @brief The window's overlay, its time moved on first: the compile screen's corner card while it shows (over the
  * on-screen controller when that is in use), else the controller; NULL when neither is.
  */
-static const uint8_t *base_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+static const uint8_t *base_pixels(sdl_win *w, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4],
+                                  uint32_t vw, uint32_t vh, bool *overlay)
 {
-    sdl_win *w = user;
+    *overlay = true;
     if (w && !w->head.extra && rl_menu_state() != RL_MENU_CLOSED) {
         const uint8_t *m = rl_menu_pixels(width, height, dirty);
         if (m)
             return m;
     }
     if (w && !w->head.extra && rl_warmup_active() && !rl_warmup_blocking()) {
-        rl_warmup_view(__atomic_load_n(&w->width, __ATOMIC_RELAXED), __atomic_load_n(&w->height, __ATOMIC_RELAXED));
+        rl_warmup_view(vw, vh);
         uint32_t cw = 0, ch = 0;
         int32_t cd[4];
         const uint8_t *card = rl_warmup_pixels(now_ns, &cw, &ch, cd);
         if (card) {
-            if (rl_touchpad_wanted()) {
+            if (stereo_mode(w) == RL_STEREO_OFF && rl_touchpad_wanted()) {
                 const uint8_t *both = wu_over_pad(now_ns, card, cw, ch, cd, width, height, dirty);
                 if (both)
                     return both;
@@ -3024,6 +3225,7 @@ static const uint8_t *base_pixels(void *user, uint64_t now_ns, uint32_t *width, 
     }
     if (!rl_touchpad_wanted())
         return NULL;
+    *overlay = false;
     rl_touchpad_tick(now_ns);
     return rl_touchpad_pixels(width, height, dirty);
 }
@@ -3032,15 +3234,22 @@ static const uint8_t *base_pixels(void *user, uint64_t now_ns, uint32_t *width, 
  * @brief The window's overlay with the FPS counter's card over it (premultiplied over) in one buffer, since a presenter
  * takes one overlay: the menu, the compile screen or the controller from base_pixels, or the card alone.
  */
-static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+static const uint8_t *window_pixels(sdl_win *w, uint64_t now_ns, uint32_t *width, uint32_t *height,
+                                    int32_t dirty[4], uint32_t vw, uint32_t vh, bool *overlay)
 {
-    sdl_win *w = user;
     uint32_t bw = 0, bh = 0;
     int32_t bd[4] = { 0 };
-    const uint8_t *base = base_pixels(user, now_ns, &bw, &bh, bd);
-    uint32_t vw = w ? __atomic_load_n(&w->width, __ATOMIC_RELAXED) : 0, vh = w ? __atomic_load_n(&w->height, __ATOMIC_RELAXED) : 0;
+    const uint8_t *base = base_pixels(w, now_ns, &bw, &bh, bd, vw, vh, overlay);
+    bool stereo_pad = !*overlay && base && stereo_mode(w) != RL_STEREO_OFF;
     int32_t cd[4] = { 0 };
     const uint8_t *card = w && !w->head.extra ? rl_fps_pixels(now_ns, vw, vh, cd) : NULL;
+    if (stereo_pad && card) {
+        card = vh == bh ? pack_stereo(&w->fps_sbs, card, vw, bw, bh, 4, 4, cd) : NULL;
+        vw = bw;
+        vh = bh;
+    } else if (w) {
+        w->fps_sbs.source = NULL;
+    }
     if (!card) {
         g_wu.fps_base = NULL;
         *width = bw;
@@ -3077,6 +3286,10 @@ static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, u
     memcpy(g_wu.fps, base, bytes);
     int32_t ext[4];
     rl_fps_extent(ext);
+    if (stereo_pad) {
+        ext[0] = 0;
+        ext[2] = (int32_t)vw;
+    }
     for (int32_t y = ext[1]; y < ext[3] && y < (int32_t)vh; y++)
         for (int32_t x = ext[0]; x < ext[2] && x < (int32_t)vw; x++) {
             size_t at = ((size_t)y * vw + (size_t)x) * 4;
@@ -3089,6 +3302,26 @@ static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, u
     dirty[2] = (int32_t)vw;
     dirty[3] = (int32_t)vh;
     return g_wu.fps;
+}
+
+static const uint8_t *pad_pixels(void *user, uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4])
+{
+    sdl_win *w = user;
+    uint32_t W = __atomic_load_n(&w->width, __ATOMIC_RELAXED), H = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
+    rl_window_stereo mode = stereo_mode(w);
+    uint32_t eye = overlay_width(mode, W);
+    bool overlay;
+    const uint8_t *px = window_pixels(w, now_ns, width, height, dirty, eye, H, &overlay);
+    if (!overlay || mode == RL_STEREO_OFF || W < 2) {
+        w->overlay_sbs.source = NULL;
+        return px;
+    }
+    if (*width != eye || *height != H) {
+        w->overlay_sbs.source = NULL;
+        return NULL;
+    }
+    *width = W;
+    return pack_stereo(&w->overlay_sbs, px, eye, W, H, 4, 4, dirty);
 }
 
 /**
@@ -3106,6 +3339,8 @@ static rl_present *sdl_presenter(rl_window *h)
                 rl_present_set_fit(w->pres, w->fit);
                 rl_present_overlay ov = { .place = pad_place, .pixels = pad_pixels, .user = w };
                 rl_present_set_overlay(w->pres, &ov);
+            } else {
+                __atomic_store_n(&w->pres_unavailable, true, __ATOMIC_RELEASE);
             }
         }
     }
@@ -3116,6 +3351,10 @@ static void sdl_present_rgb(rl_window *h, const uint8_t *rgb, uint32_t width, ui
                             uint32_t shown_h)
 {
     sdl_win *w = (sdl_win *)h;
+    if (stereo_mode(w) != RL_STEREO_OFF) {
+        __atomic_store_n(&w->stereo_frame_w, shown_w, __ATOMIC_RELAXED);
+        __atomic_store_n(&w->stereo_frame_h, shown_h, __ATOMIC_RELAXED);
+    }
     rl_present *p = sdl_presenter(h);
     if (p) {
         uint32_t ww = 0, wh = 0;
@@ -3145,6 +3384,10 @@ static void do_point(void *p)
     uint32_t fw, fh;
     if (picture_point(q->w, q->x, q->y, &u, &v, &fw, &fh) != PICTURE_INSIDE)
         return;
+    if (stereo_mode(q->w) != RL_STEREO_OFF) {
+        fw = __atomic_load_n(&q->w->stereo_frame_w, __ATOMIC_RELAXED);
+        fh = __atomic_load_n(&q->w->stereo_frame_h, __ATOMIC_RELAXED);
+    }
     q->fx = (uint32_t)(u * (float)fw);
     q->fy = (uint32_t)(v * (float)fh);
     q->ok = q->fx < fw && q->fy < fh;
@@ -3183,6 +3426,35 @@ static void sdl_set_fit(rl_window *h, bool fit)
     on_loop(do_fit, &q);
 }
 
+typedef struct stereo_req {
+    sdl_win *w;
+    rl_window_stereo mode;
+} stereo_req;
+
+static void do_stereo(void *p)
+{
+    const stereo_req *q = p;
+    sdl_win *w = q->w;
+    if (w->head.extra || stereo_mode(w) == q->mode)
+        return;
+    __atomic_store_n(&w->stereo, q->mode, __ATOMIC_RELEASE);
+    w->menu_w = 0;
+    uint32_t width = __atomic_load_n(&w->width, __ATOMIC_RELAXED);
+    uint32_t height = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
+    float scale = SDL_GetWindowDisplayScale(w->w);
+    if (scale <= 0)
+        scale = SDL_GetWindowPixelDensity(w->w);
+    menu_view(w, width, height, scale > 0 ? scale : 1);
+}
+
+static void sdl_set_stereo(rl_window *h, rl_window_stereo mode)
+{
+    if (mode != RL_STEREO_OFF && mode != RL_STEREO_FULL && mode != RL_STEREO_HALF)
+        return;
+    stereo_req q = { .w = (sdl_win *)h, .mode = mode };
+    on_loop(do_stereo, &q);
+}
+
 #ifdef __ANDROID__
 static uint32_t sdl_display_count(void) { return rl_android_display_count(); }
 
@@ -3215,6 +3487,7 @@ static const rl_window_backend g_sdl = {
     .open_secondary = sdl_open_secondary,
 #endif
     .set_fit = sdl_set_fit,
+    .set_stereo = sdl_set_stereo,
 #ifdef __ANDROID__
     .display_count = sdl_display_count,
     .open_display = sdl_open_display,

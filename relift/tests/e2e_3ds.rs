@@ -1778,6 +1778,89 @@ fn authored_3ds_stereo_has_exact_eye_pixels_at_zero_and_maximum() {
     }
 }
 
+#[test]
+fn authored_3ds_stereo_bottom_can_be_beside_or_hidden_in_both_eye_images() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (project, cache) =
+        launch_model_fixture("e2e-3ds-stereo-layout", &stereo_program(), "3dsx", None);
+    model_build(&project, &cache, false);
+    let program = cache.join(format!(
+        "projects/sample/build/host/sample{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let root = project.parent().expect("scratch directory");
+    for (setting, beside) in [
+        ("video.ctr_bottom=beside", true),
+        ("video.ctr_bottom=hidden", false),
+    ] {
+        let capture = root.join(if beside { "beside.png" } else { "hidden.png" });
+        let output = relift_proc::command(&program)
+            .args([
+                "--headless",
+                "--frames",
+                "8",
+                "--relift-set",
+                "video.ctr_stereo=full",
+                "--relift-set",
+                setting,
+                "--png",
+            ])
+            .arg(&capture)
+            .env("RELIFT_REPORT_DIR", root.join("reports"))
+            .output()
+            .expect("run 3DS layout fixture");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let file = std::fs::File::open(capture).expect("stereo capture");
+        let mut png = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .expect("PNG info");
+        let mut px = vec![0; png.output_buffer_size().expect("PNG size")];
+        let info = png.next_frame(&mut px).expect("PNG image");
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (3840, 1080, png::ColorType::Rgb)
+        );
+        let (content_x, content_width, content_y, content_height, native_width) = if beside {
+            (60, 1800, 240, 600, 720)
+        } else {
+            (60, 1800, 0, 1080, 400)
+        };
+        for (i, actual) in px[..info.buffer_size()]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            let x = i % 3840;
+            let y = i / 3840;
+            let lx = x % 1920;
+            let wanted = if !(content_x..content_x + content_width).contains(&lx)
+                || !(content_y..content_y + content_height).contains(&y)
+            {
+                [0, 0, 0]
+            } else {
+                let sx = (lx - content_x) * native_width / content_width;
+                let shift = if x < 1920 { 0 } else { 12 };
+                if sx >= 400 {
+                    [255, 0, 0]
+                } else if (100 - shift..200 - shift).contains(&sx) {
+                    [0, 255, 0]
+                } else {
+                    [0, 0, 255]
+                }
+            };
+            assert_eq!(*actual, wanted, "{setting}: pixel ({x}, {y})");
+        }
+    }
+}
+
 /// The capture the program should leave: the top screen above the bottom
 /// one, which is centred, on black.
 fn gsp_expected() -> Vec<u8> {

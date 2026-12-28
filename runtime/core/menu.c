@@ -800,7 +800,7 @@ static void setting_row(row *r, const rl_setting_def *d)
     sentence(r->title, sizeof r->title, d->label && *d->label ? d->label : d->key);
     char v[256];
     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
-    if (g.graphics && d->page && !strcmp(d->page, "Graphics") &&
+    if (g.graphics && d->page && !strcmp(d->page, "Graphics") && !d->slider_min_label && !d->slider_max_label &&
         (d->type == RL_SETTING_BOOL || d->type == RL_SETTING_INT || d->type == RL_SETTING_FLOAT)) {
         picker p;
         choices(d, &p);
@@ -926,8 +926,9 @@ badges:
     const char *why_locked = locked_note_of(d, note, sizeof note);
     if (why_locked) {
         r->locked = true;
-        sentence(r->value, sizeof r->value, why_locked);
-        if (g.graphics) {
+        if (*why_locked)
+            sentence(r->value, sizeof r->value, why_locked);
+        if (g.graphics && *why_locked) {
             sentence(r->sub, sizeof r->sub, !strcmp(d->key, "picture.taa_sharpness") ?
                      (rl_wu_has_font() ? "AMD RCAS · Off" : "AMD RCAS: Off") : "Unavailable");
             sentence(r->sub2, sizeof r->sub2, why_locked);

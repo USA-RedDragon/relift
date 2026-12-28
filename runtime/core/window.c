@@ -75,6 +75,12 @@ void rl_window_set_fit(rl_window *w, bool fit)
         w->b->set_fit(w, fit);
 }
 
+void rl_window_set_stereo(rl_window *w, rl_window_stereo mode)
+{
+    if (w && w->b && w->b->set_stereo)
+        w->b->set_stereo(w, mode);
+}
+
 uint32_t rl_window_display_names(char (*names)[128], uint32_t max)
 {
     const rl_window_backend *b = rl_window_backend_current();

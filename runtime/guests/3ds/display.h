@@ -8,17 +8,27 @@
 
 #include "ctr.h"
 
+#include <relift/screens.h>
+
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum ctr_stereo_mode { CTR_STEREO_OFF, CTR_STEREO_FULL, CTR_STEREO_HALF } ctr_stereo_mode;
+typedef enum ctr_bottom_mode { CTR_BOTTOM_BELOW, CTR_BOTTOM_BESIDE, CTR_BOTTOM_HIDDEN } ctr_bottom_mode;
+
+typedef struct ctr_stereo_layout {
+    rl_screens_picture screens;
+    rl_screens_place content;
+    uint32_t width;
+} ctr_stereo_layout;
+
+int ctr_declare_stereo_settings(void);
+void ctr_stereo_plan(ctr_stereo_layout *layout, bool half, ctr_bottom_mode bottom);
+rl_screens_pen ctr_stereo_point(const ctr_stereo_layout *layout, uint32_t x, uint32_t y);
 
 /** @brief The run's options. */
 typedef struct ctr_display_opts {
     /** @brief The window's title. */
     const char *title;
-    ctr_stereo_mode stereo;
-    float depth;
     /** @brief No window, even when the host has a display. */
     bool headless;
     /** @brief --png: both screens stacked at the end of the run. */
