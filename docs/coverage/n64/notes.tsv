@@ -48,7 +48,7 @@ registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 
 registers	partial	0x04700000	Stored; the boot value is set; no effect on RDRAM timing
 registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
 registers	partial	0x04700008	Current load and mixed-bit readback; no analog calibration
-registers	partial	0x0470000C	Gates register access, not direct CPU RAM accesses
+registers	partial	0x0470000C	Relift gates register reads and writes on boot selection 0x14 or Option Z 0x28, not direct CPU RAM accesses; other selections, hardware RAM and DMA effects, and timing remain unverified
 registers	partial	0x04700010	Stored; boot value set; no refresh timing
 registers	partial	0x04700018	The CPU bus latches Over in addresses from 8 MiB through 0x03EFFFFF; the internal 4 MiB machine also latches Ack on its absent expansion bank. Any write clears the latch. DMA faults and bank-desynchronization NAck remain unmodeled
 registers	partial	0x0470001C	Any write sets all dirty bits and clears all valid bits (0xFF00); active rows and bank desynchronization are not tracked

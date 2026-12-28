@@ -148,6 +148,30 @@ TEST(n64_rdram_registers_select_individual_chips_and_broadcast_writes)
     mach_free(&t);
 }
 
+TEST(n64_ri_select_option_z_reads_and_writes_the_selected_rdram_chip)
+{
+    mach t = mach_new(0x2000);
+    rl_n64_boot_info boot = {.cic = 6102, .entry = 0x80000400u};
+    rl_n64_boot(t.m, &boot);
+    const uint32_t select = 0x0470000Cu, chip0 = 0x03F00010u, chip1 = chip0 + 0x800u;
+    rl_n64_write(t.m, chip0, 4, 0x1234u);
+    rl_n64_write(t.m, chip1, 4, 0x5678u);
+    CHECK_EQ(rl_n64_read(t.m, chip0, 4), 0x1234u);
+    CHECK_EQ(rl_n64_read(t.m, chip1, 4), 0x5678u);
+    rl_n64_write(t.m, select, 4, 0x28u);
+    CHECK_EQ(rl_n64_read(t.m, select, 4), 0x28u);
+    CHECK_EQ(rl_n64_read(t.m, chip0, 4), 0x1234u);
+    rl_n64_write(t.m, chip1, 4, 0x9ABCu);
+    CHECK_EQ(rl_n64_read(t.m, chip1, 4), 0x9ABCu);
+    CHECK_EQ(rl_n64_read(t.m, chip0, 4), 0x1234u);
+    rl_n64_write(t.m, select, 4, 0);
+    rl_n64_write(t.m, chip1, 4, 0xDEF0u);
+    CHECK_EQ(rl_n64_read(t.m, chip1, 4), 0);
+    rl_n64_write(t.m, select, 4, 0x14u);
+    CHECK_EQ(rl_n64_read(t.m, chip1, 4), 0x9ABCu);
+    mach_free(&t);
+}
+
 TEST(n64_ri_overrange_is_sticky_and_peek_has_no_side_effect)
 {
     mach t = mach_new(0x2000);

@@ -278,9 +278,14 @@ static uint32_t *rdram_select(rl_n64 *m, uint32_t a)
     return NULL;
 }
 
+static bool rdram_registers_ready(const rl_n64 *m)
+{
+    return m->ri.loaded && (m->ri.regs[3] == 0x14u || m->ri.regs[3] == 0x28u);
+}
+
 static uint32_t rdram_read(rl_n64 *m, uint32_t a)
 {
-    if (!m->ri.loaded || m->ri.regs[3] != 0x14 || (a & 0x80000u) || ((a & 4u) && !(m->mi.mode & 0x200u)))
+    if (!rdram_registers_ready(m) || (a & 0x80000u) || ((a & 4u) && !(m->mi.mode & 0x200u)))
         return 0;
     uint32_t *r = rdram_select(m, a);
     if (!r)
@@ -301,7 +306,7 @@ static void rdram_write(rl_n64 *m, uint32_t a, uint32_t v)
 {
     unsigned repeat = (m->mi.mode & 0x80u) ? (m->mi.mode & 127u) + 1u : 0;
     m->mi.mode &= ~0x80u;
-    if (!m->ri.loaded || m->ri.regs[3] != 0x14)
+    if (!rdram_registers_ready(m))
         return;
     uint32_t *selected = rdram_select(m, a);
     unsigned k = (a >> 2) & 15u;
