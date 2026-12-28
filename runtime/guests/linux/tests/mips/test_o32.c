@@ -1,5 +1,6 @@
 #include "abi_mips.h"
 #include "arch.h"
+#include "compat.h"
 #include "gorder.h"
 #include "hostio.h"
 #include "mips_mman.h"
@@ -382,6 +383,34 @@ TEST(mips_o32_iovec_length_uses_signed_compat_width)
     vec[1] = UINT32_C(0x7fffffff);
     CHECK(lx_put_u32s(at, vec, 2));
     CHECK_EQ(lx_iov_get(at, 1, v, &total, RL_VM_W), -L_EFAULT);
+}
+
+TEST(mips_o32_scheduler_bitmap_and_interval_widths)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t at = c->r[29] - 32;
+    const uint64_t bits[] = { UINT64_C(0x1234567887654321), UINT64_C(0xfedcba9800000001) };
+    const uint8_t *mem = rl_mem_base();
+    CHECK(lx_put_u32(at + 12, UINT32_MAX));
+    CHECK(lx_put_bitmap(at, bits, 12));
+    CHECK_EQ(word(mem, at), UINT32_C(0x87654321));
+    CHECK_EQ(word(mem, at + 4), UINT32_C(0x12345678));
+    CHECK_EQ(word(mem, at + 8), 1);
+    CHECK_EQ(word(mem, at + 12), UINT32_MAX);
+    CHECK_EQ(syscall_o32(c, 4165, 0, at, 0, 0), 0);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(word(mem, at), 0);
+    CHECK(word(mem, at + 4) < 1000000000);
+    CHECK_EQ(word(mem, at + 8), 1);
+    CHECK(lx_put_u32(at + 16, UINT32_MAX));
+    CHECK_EQ(syscall_o32(c, 4423, 0, at, 0, 0), 0);
+    CHECK_EQ(c->r[7], 0);
+    CHECK_EQ(word(mem, at), 0);
+    CHECK_EQ(word(mem, at + 4), 0);
+    CHECK_EQ(word(mem, at + (RL_LINUX_MIPS_BIG ? 8 : 12)), 0);
+    CHECK(word(mem, at + (RL_LINUX_MIPS_BIG ? 12 : 8)) < 1000000000);
+    CHECK_EQ(word(mem, at + 16), UINT32_MAX);
 }
 
 TEST(mips_o32_unknown_socket_option_stops_before_dispatch)

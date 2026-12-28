@@ -4,6 +4,9 @@
 file	kind	table	ids
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	437
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	437
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4080 4096 4158 4159 4160 4161 4163 4164 4165 4186 4191 4240 4312 4350 4423
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6113 6116 6118 6137 6139 6140 6141 6142 6143 6144 6145 6196 6275 6314 6423
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5113 5116 5118 5137 5139 5140 5141 5142 5143 5144 5145 5196 5271 5310
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4173 4177 4179 4181
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6045 6046 6053 6054
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5045 5046 5053 5054
