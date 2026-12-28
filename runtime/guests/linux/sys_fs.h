@@ -379,6 +379,7 @@ int64_t lx_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6], uint32_t (*flag
 
 /** @brief openat(2) of a path already in host memory, run as openat runs (under lx_big, outside any I/O scope), so it may be called from a handler lx_io_call runs: the descriptor or -errno. */
 int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode);
+int64_t lx_reopen_path(rl_ctx *c, const char *path, uint32_t flags, uint64_t dev, uint64_t ino);
 
 /** @brief Notes that the guest made a pipe with host read end r and write end w (fs.c's pipe2 calls it). */
 void lx_pipe_made(int r, int w);

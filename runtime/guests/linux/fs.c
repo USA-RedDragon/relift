@@ -4,6 +4,7 @@
  * host's descriptors and the system calls that use it.
  */
 #include "hostfs2.h"
+#include "hostfsat.h"
 #include "hostio.h"
 #include "sys_fs.h"
 #include "sys_proc.h"
@@ -1397,28 +1398,42 @@ static int64_t proc_view(const char *path, uint32_t flags)
     return alloc_fd(p[0], 0, (flags & L_O_CLOEXEC) != 0);
 }
 
-static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode);
+static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode, const l_stat *expected);
 
 static int64_t sys_openat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)mem;
     char path[PATH_CAP];
     int64_t rc = path_arg(a[1], path);
-    return rc < 0 ? rc : open_path(c, (int64_t)(int32_t)a[0], path, (uint32_t)a[2], (uint32_t)a[3]);
+    return rc < 0 ? rc : open_path(c, (int64_t)(int32_t)a[0], path, (uint32_t)a[2], (uint32_t)a[3], NULL);
 }
 
-int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode)
+static int64_t open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode, const l_stat *expected)
 {
     io_scope *outer = current_io;
     current_io = NULL;
     lx_mutex_lock(&lx_big);
-    int64_t r = open_path(c, dirfd, path, flags, mode);
+    int64_t r = open_path(c, dirfd, path, flags, mode, expected);
     lx_mutex_unlock(&lx_big);
     current_io = outer;
     return r;
 }
 
-static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode_arg)
+int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode)
+{
+    return open_str(c, dirfd, path, flags, mode, NULL);
+}
+
+int64_t lx_reopen_path(rl_ctx *c, const char *path, uint32_t flags, uint64_t dev, uint64_t ino)
+{
+    const l_stat expected = { .st_dev = dev, .st_ino = ino };
+    if ((flags & L_O_TMPFILE) == L_O_TMPFILE)
+        return -L_EINVAL;
+    int64_t rc = open_str(c, L_AT_FDCWD, path, flags & ~(uint32_t)(L_O_CREAT | L_O_EXCL), 0, &expected);
+    return rc == -L_ENOENT ? -L_ESTALE : rc;
+}
+
+static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode_arg, const l_stat *expected)
 {
     int dir;
     int64_t rc = dir_arg(dirfd, path, &dir);
@@ -1430,6 +1445,8 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     uint32_t mode = mode_arg & ~lx.umask;
     const rl_linux_module *vm = module_at(path);
     if (vm) {
+        if (expected)
+            return -L_ESTALE;
         if (path_only)
             return -L_EINVAL;
         if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & (L_O_CREAT | L_O_TRUNC)))
@@ -1443,6 +1460,8 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         return fd;
     }
     if (vdir_exists(path) && !root_real(path)) {
+        if (expected)
+            return -L_ESTALE;
         if (path_only)
             return -L_EINVAL;
         if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & (L_O_CREAT | L_O_TRUNC)))
@@ -1464,8 +1483,12 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     if (loader_miss(c, path, &miss))
         return miss;
     int64_t synth = proc_view(path, flags);
-    if (synth != PROC_HOST)
-        return synth;
+    if (synth != PROC_HOST) {
+        if (!expected || synth < 0)
+            return synth;
+        sys_close(c, NULL, (uint64_t[6]){ (uint64_t)synth });
+        return -L_ESTALE;
+    }
     char hp[PATH_CAP];
     rc = host_path(path, hp, sizeof hp, !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL));
     if (rc < 0)
@@ -1482,10 +1505,38 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & L_O_TRUNC) || ((flags & L_O_CREAT) && !exists))
             return exists && (flags & L_O_CREAT) && (flags & L_O_EXCL) ? -L_EEXIST : -L_EROFS;
     }
-    int64_t h = hio_open(dir, hp, flags, (flags & L_O_CREAT) ? mode : 0);
+    if (expected) {
+        l_stat before;
+        rc = hio_stat(dir, hp, (flags & L_O_NOFOLLOW) != 0, &before);
+        if (rc < 0)
+            return rc;
+        if (before.st_dev != expected->st_dev || before.st_ino != expected->st_ino)
+            return -L_ESTALE;
+    }
+    bool truncate = expected && (flags & L_O_TRUNC);
+    uint32_t opening = truncate ? flags & ~(uint32_t)L_O_TRUNC : flags;
+    int64_t h = hio_open(dir, hp, opening, (flags & L_O_CREAT) ? mode : 0);
+#if !defined(__linux__)
+    if (h == -L_EINVAL && expected && path_only && !(flags & L_O_DIRECTORY))
+        h = hfa_open_path(dir, hp, (flags & L_O_NOFOLLOW) != 0);
+#endif
     if (h < 0)
         return h;
+    if (expected) {
+        l_stat opened;
+        rc = hio_fstat((int)h, &opened);
+        if (rc >= 0 && (opened.st_dev != expected->st_dev || opened.st_ino != expected->st_ino))
+            rc = -L_ESTALE;
+        if (rc >= 0 && truncate)
+            rc = hio_ftruncate((int)h, 0);
+        if (rc < 0) {
+            hio_close((int)h);
+            return rc;
+        }
+    }
     int64_t fd = alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
+    if (fd >= 0 && expected && path_only)
+        lx.fds[fd].records = LX_RECORDS_OPATH;
     if (fd >= 0 && lx_mnt_active())
         lx.fds[fd].mount_id = lx_mnt_last().id;
     return fd;

@@ -50,7 +50,6 @@ enum {
     OPEN_TREE_CLOEXEC = 02000000,
     MOUNT_ATTR_SIZE0 = 32,
     MNT_ID_REQ_SIZE0 = 24,
-    L_ESTALE_ = 116,
     LISTMOUNT_REVERSE = 1,
     MAX_RW = 0x7ffff000,
     STATMOUNT_HEADER = 512,
@@ -447,6 +446,19 @@ static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     const uint32_t head[2] = { HANDLE_BYTES, fits ? HANDLE_TYPE : 0 };
     memcpy(h, head, 8);
     if (fits) {
+        if (path[0] != '/' && path[1] != ':') {
+            char cwd[PATH_CAP];
+            rc = hio_getcwd(cwd, sizeof cwd);
+            if (rc < 0)
+                return rc;
+            size_t n = strlen(cwd), len = strlen(path);
+            if (n + len + 2 > sizeof path)
+                return -L_ENAMETOOLONG;
+            memmove(path + n + 1, path, len + 1);
+            memcpy(path, cwd, n);
+            path[n] = '/';
+        }
+        lx_guest_name(path, strlen(path));
         int64_t slot = slot_of(st.st_dev, st.st_ino, path);
         if (slot < 0)
             return slot;
@@ -464,7 +476,6 @@ static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
 /** @brief open_by_handle_at(2): the mount descriptor, the handle's size, CAP_DAC_READ_SEARCH, then the file, which must still be the one the handle named (ESTALE otherwise). */
 static int64_t sys_open_by_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
-    (void)c;
     (void)mem;
     int32_t mfd = (int32_t)a[0];
     if (mfd != L_AT_FDCWD && lx_host_fd(mfd) < 0 && !lx_virt_fd(mfd) && !lx_vdir_fd(mfd))
@@ -477,7 +488,7 @@ static int64_t sys_open_by_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
     if (!lx_cred_capable(CAP_DAC_READ_SEARCH))
         return -L_EPERM;
     if (head[1] != HANDLE_TYPE || head[0] != HANDLE_BYTES)
-        return -L_ESTALE_;
+        return -L_ESTALE;
     uint8_t f[HANDLE_BYTES];
     if (!lx_get(f, a[1] + 8, sizeof f))
         return -L_EFAULT;
@@ -493,26 +504,9 @@ static int64_t sys_open_by_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
         snprintf(path, sizeof path, "%s", slots[tail[1]].path);
     uint64_t dev = known ? slots[tail[1]].dev : 0;
     lx_mutex_unlock(&fh_lock);
-    l_stat st;
-    if (!known || hio_stat(HIO_CWD, path, true, &st) < 0 || st.st_ino != ino || st.st_dev != dev)
-        return -L_ESTALE_;
-    uint32_t flags = (uint32_t)a[2];
-    if (flags & L_O_PATH) {
-        int64_t h = hfa_open_path(HIO_CWD, path, true);
-        if (h < 0)
-            return h;
-        int64_t g = lx_fd_install((int)h, (flags & L_O_CLOEXEC) != 0);
-        if (g >= 0) {
-            lx_mutex_lock(&lx_big);
-            lx.fds[g].records = LX_RECORDS_OPATH;
-            lx_mutex_unlock(&lx_big);
-        }
-        return g;
-    }
-    int64_t h = hio_open(HIO_CWD, path, flags & ~(uint32_t)(L_O_CREAT | L_O_EXCL | L_O_CLOEXEC), 0);
-    if (h < 0)
-        return h == -L_ENOENT ? -L_ESTALE_ : h;
-    return lx_fd_install((int)h, (flags & L_O_CLOEXEC) != 0);
+    if (!known)
+        return -L_ESTALE;
+    return lx_reopen_path(c, path, (uint32_t)a[2], dev, ino);
 }
 
 /** @brief Installs a path descriptor for t (the last component not followed when nofollow). */

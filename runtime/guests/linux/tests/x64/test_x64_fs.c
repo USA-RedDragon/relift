@@ -11,10 +11,12 @@
 #include "arch.h"
 #include "linux_priv.h"
 #include "sys_fs.h"
+#include "sys_proc.h"
 #include "runner.h"
 #include "x64.h"
 
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -645,6 +647,74 @@ TEST(x64_file_handle_header_bytes_are_unchanged)
     CHECK_EQ(at(h + 24)[0], 0x5a);
     CHECK_EQ(S1(c, X64_close, fd), 0);
 }
+
+static int64_t reopen_fixture(rl_ctx *c, const char *path)
+{
+    const uint32_t bytes = 128, ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    memcpy(at(M + 0x100), &bytes, sizeof bytes);
+    return S5(c, X64_name_to_handle_at, CWD, str(M, path), M + 0x100, M + 0x200, 0);
+}
+
+static bool make_handle_file(const char *path, char value)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0)
+        return false;
+    bool ok = write(fd, &value, 1) == 1;
+    return close(fd) == 0 && ok;
+}
+
+TEST(x64_file_handle_reopen_rejects_replacement_and_rename)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK(make_handle_file("named", 'a'));
+    CHECK_EQ(reopen_fixture(c, "named"), 0);
+    int64_t fd = S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, X64_close, fd), 0);
+    CHECK_EQ(rename("named", "renamed"), 0);
+    CHECK_EQ(S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY), -116);
+    CHECK(make_handle_file("named", 'b'));
+    CHECK_EQ(S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_WRONLY | L_O_TRUNC), -116);
+    fd = S4(c, X64_openat, CWD, str(M, "named"), L_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(S3(c, X64_read, fd, M + 0x300, 1), 1);
+    CHECK_EQ(*at(M + 0x300), 'b');
+    CHECK_EQ(S1(c, X64_close, fd), 0);
+}
+
+#if !defined(_WIN32)
+TEST(x64_file_handle_reopen_uses_the_current_guest_root)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(mkdir("root-a", 0700), 0);
+    CHECK_EQ(mkdir("root-b", 0700), 0);
+    CHECK(make_handle_file("root-a/named", 'a'));
+    CHECK(make_handle_file("root-b/named", 'b'));
+    char first[4096], second[4096];
+    CHECK((size_t)snprintf(first, sizeof first, "%s/root-a", d.path) < sizeof first);
+    CHECK((size_t)snprintf(second, sizeof second, "%s/root-b", d.path) < sizeof second);
+    char *saved = lx.root;
+    size_t saved_len = lx.root_len;
+    lx.root = first;
+    lx.root_len = strlen(first);
+    int64_t made = reopen_fixture(c, "/named");
+    lx.root = second;
+    lx.root_len = strlen(second);
+    int64_t opened = S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY);
+    lx.root = saved;
+    lx.root_len = saved_len;
+    if (opened >= 0)
+        CHECK_EQ(S1(c, X64_close, opened), 0);
+    CHECK_EQ(made, 0);
+    CHECK_EQ(opened, -116);
+}
+#endif
 
 TEST(x64_last_file_system_calls_reach_the_shared_handlers)
 {
