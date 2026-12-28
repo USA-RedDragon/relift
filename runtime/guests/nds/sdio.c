@@ -74,8 +74,9 @@ static void interrupt(rl_nds *m, uint64_t now)
     if (irq && !s->irq)
         nds_irq2_set(m, 1u << 10, now);
     s->irq = irq;
+    bool data_irq = !s->remaining || (s->cia[7] & 3) != 2 || (s->cia[8] & 0x20);
     if ((m->dd.i2c.reg[0x30] & 16) && (s->cia[3] & s->cia[4] & radio_pending(s)) && (s->cia[4] & 1) &&
-        clock_running(s) && !(s->host[CMD] & CARD_BLOCK) && (s->host[CARD_IRQ] & CARD_ENABLE))
+        clock_running(s) && data_irq && !(s->host[CMD] & CARD_BLOCK) && (s->host[CARD_IRQ] & CARD_ENABLE))
         s->host[CARD_IRQ] |= CARD_PENDING;
     bool card = (s->host[CARD_IRQ] & CARD_PENDING) && !(s->host[CARD_MASK] & 1);
     if (card && !s->card_irq)
@@ -83,25 +84,25 @@ static void interrupt(rl_nds *m, uint64_t now)
     s->card_irq = card;
 }
 
-/** @brief Minimal card-information tuples for the common area and the radio function. */
+/** @brief AR6002 common and function-1 CIS register values, from GBATEK's SDIO Function 0 Register Summary. */
 static uint8_t cis(unsigned addr)
 {
-    static const uint8_t device[] = {1, 3, 0xD9, 1, 0xFF};
-    static const uint8_t id[] = {0x20, 4, 0x71, 2, 0, 2, 0x21, 2, 12, 0};
-    static const uint8_t common[] = {0x22, 4, 0, 0, 8, 0x32};
-    static const uint8_t radio[44] = {0x22, 42, 1, 1, 0x11, [15] = 8, [18] = 0xFF, [19] = 0x80};
+    static const uint8_t common[] = {
+        1, 3, 0xD9, 1, 0xFF, 0x20, 4, 0x71, 2, 0, 2, 0x21, 2, 12, 0, 0x22, 4, 0, 0, 8, 0x32,
+        0x1A, 5, 1, 1, 0, 2, 7, 0x1B, 8, 0xC1, 0x41, 0x30, 0x30, 0xFF, 0xFF, 0x32, 0, 0x14, 0,
+    };
+    static const uint8_t function[] = {
+        0x20, 4, 0x71, 2, 0, 2, 0x21, 2, 12, 0, 0x22, 0x2A, 1, 1, 0x11,
+        [0x19] = 8, [0x1C] = 0xFF, [0x1D] = 0x80, [0x22] = 1, [0x23] = 0x0A,
+        [0x2F] = 1, [0x31] = 1, [0x33] = 1, [0x35] = 1,
+        0x80, 1, 6, 0x81, 1, 7, 0x82, 1, 0xDF, 0xFF, 1,
+    };
     unsigned n = addr & 255;
-    if (!(addr & 256)) {
-        if (n < sizeof device)
-            return device[n];
-        n -= sizeof device;
-    }
-    if (n < sizeof id)
-        return id[n];
-    n -= sizeof id;
     if (addr & 256)
-        return n < sizeof radio ? radio[n] : 0xFF;
-    return n < sizeof common ? common[n] : 0xFF;
+        return n < sizeof function ? function[n] : 0;
+    if (n < sizeof common)
+        return common[n];
+    return n <= 0x44 ? 0xFF : 0;
 }
 
 static unsigned radio_window(unsigned addr)
@@ -313,7 +314,13 @@ static uint8_t card_byte(rl_nds *m, bool fn, unsigned a, bool wr, uint8_t v, boo
         else if (a == 6) {
             if (v & 8)
                 reset_card(s);
-        } else if (a == 7 || a == 0x10 || a == 0x11 || a == 0x110 || a == 0x111)
+        } else if (a == 7)
+            s->cia[a] = v & 0x83;
+        else if (a == 8)
+            s->cia[a] = 0x17 | (v & 0x20);
+        else if (a == 0x12)
+            s->cia[a] = 1 | (v & 2);
+        else if (a == 0x10 || a == 0x11 || a == 0x110 || a == 0x111)
             s->cia[a] = v;
     }
     return s->cia[a];

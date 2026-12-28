@@ -247,6 +247,80 @@ static unsigned read_function(ndst *t, unsigned fn, unsigned address)
     return direct(t, fn, address, false, 0) & 255;
 }
 
+TEST(dsi_sdio_ar6002_function_zero_registers_and_cis)
+{
+    ndst *t = ports();
+    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; ++i) {
+        w7(t, I2C, 2, enable[i]);
+        ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
+        CHECK(r7(t, I2C, 2) & 0x1000);
+    }
+    w7(t, SDIO + 0x24, 2, 0x100);
+    io_command(t, 3, 0);
+    io_command(t, 7, 1u << 16);
+    static const struct {
+        uint16_t addr;
+        uint8_t before, input, after;
+    } registers[] = {
+        {0x000, 0x11, 0xFF, 0x11}, {0x001, 0, 0xFF, 0},
+        {0x002, 0, 0xFF, 2}, {0x003, 2, 0, 2},
+        {0x004, 0, 0xFF, 3}, {0x005, 0, 0xFF, 0},
+        {0x007, 0x80, 0xFC, 0x80}, {0x007, 0x80, 2, 2},
+        {0x008, 0x17, 0xFF, 0x37}, {0x008, 0x37, 0, 0x17},
+        {0x009, 0, 0xFF, 0}, {0x00A, 0x10, 0xFF, 0x10}, {0x00B, 0, 0xFF, 0},
+        {0x00C, 0, 0xFF, 0}, {0x00F, 0, 0xFF, 0},
+        {0x010, 0, 0x00, 0}, {0x011, 0, 8, 8},
+        {0x012, 3, 0, 1}, {0x012, 1, 0xFF, 3},
+        {0x013, 0, 0xFF, 0}, {0x014, 0, 0xFF, 0}, {0x016, 0, 0xFF, 0},
+        {0x100, 0, 0x80, 0}, {0x101, 0, 0xFF, 0}, {0x102, 0, 0xFF, 0},
+        {0x109, 0, 0xFF, 0}, {0x10A, 0x11, 0xFF, 0x11}, {0x10B, 0, 0xFF, 0},
+        {0x10C, 0, 0xFF, 0}, {0x10F, 0, 0xFF, 0},
+        {0x110, 0x80, 0, 0}, {0x111, 0, 8, 8}, {0x210, 0, 8, 0}, {0x710, 0, 8, 0},
+    };
+    for (size_t i = 0; i < sizeof registers / sizeof registers[0]; ++i) {
+        CHECK_EQ(read_function(t, 0, registers[i].addr), registers[i].before);
+        CHECK_EQ(direct(t, 0, registers[i].addr, true, registers[i].input) & 255, registers[i].after);
+        CHECK_EQ(read_function(t, 0, registers[i].addr), registers[i].after);
+    }
+    static const struct {
+        uint16_t off;
+        uint8_t expected;
+    } tuples[] = {
+        {0x000, 1}, {0x005, 0x20}, {0x007, 0x71}, {0x00B, 0x21}, {0x00F, 0x22},
+        {0x013, 8}, {0x014, 0x32}, {0x015, 0x1A}, {0x01C, 0x1B}, {0x026, 0x14},
+        {0x028, 0xFF}, {0x044, 0xFF}, {0x045, 0},
+        {0x100, 0x20}, {0x102, 0x71}, {0x10A, 0x22}, {0x10B, 0x2A}, {0x10C, 1},
+        {0x119, 8}, {0x11C, 0xFF}, {0x11D, 0x80}, {0x122, 1}, {0x123, 0x0A},
+        {0x12F, 1}, {0x135, 1}, {0x136, 0x80}, {0x139, 0x81}, {0x13C, 0x82},
+        {0x13E, 0xDF}, {0x13F, 0xFF}, {0x140, 1}, {0x141, 0},
+    };
+    for (size_t i = 0; i < sizeof tuples / sizeof tuples[0]; ++i) {
+        CHECK_EQ(read_function(t, 0, 0x1000 + tuples[i].off), tuples[i].expected);
+        CHECK_EQ(read_function(t, 0, 0x1200 + tuples[i].off), tuples[i].expected);
+        CHECK_EQ(read_function(t, 1, 0x600 + tuples[i].off), tuples[i].expected);
+    }
+    direct(t, 1, 0x418, true, 0x10);
+    direct(t, 1, 0x41B, true, 0x10);
+    io_command(t, 0x1C35, (1u << 26) | (0x1000u << 9) | 4);
+    w7(t, SDIO + 0x34, 2, 1);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
+    direct(t, 0, 8, true, 0x20);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 1);
+    CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0301);
+    CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x01D9);
+    direct(t, 0, 0x006, true, 8);
+    io_command(t, 3, 0);
+    io_command(t, 7, 1u << 16);
+    CHECK_EQ(read_function(t, 0, 2), 0);
+    CHECK_EQ(read_function(t, 0, 3), 0);
+    CHECK_EQ(read_function(t, 0, 4), 0);
+    CHECK_EQ(read_function(t, 0, 8), 0x17);
+    CHECK_EQ(read_function(t, 0, 0x11), 0);
+    CHECK_EQ(read_function(t, 0, 0x110), 0x80);
+    CHECK_EQ(read_function(t, 0, 0x111), 0);
+}
+
 static void radio_send(ndst *t, const uint8_t *bytes, unsigned count)
 {
     unsigned start = 0x1000 - count;

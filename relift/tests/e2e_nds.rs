@@ -893,7 +893,15 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
     );
 }
 
-const WIFI_PEEKS: [u32; 4] = [0x0210_0090, 0x0210_0094, 0x0210_0098, 0x0210_009C];
+const WIFI_PEEKS: [u32; 7] = [
+    0x0210_0090,
+    0x0210_0094,
+    0x0210_0098,
+    0x0210_009C,
+    0x0210_00A0,
+    0x0210_00A4,
+    0x0210_00A8,
+];
 
 const WIFI_ARM7_C: &str = r#"
 #define R8(a) (*(volatile unsigned char *)(a))
@@ -928,6 +936,9 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     R16(SDIO + 0x30) = 0;
     R32(0x02100098) = command(0x0434, 0x10000000 | (0x405 << 9)) & 1;
     R32(0x0210009C) = command(0x0434, 0x10000000 | (0x40A << 9)) & 255;
+    R32(0x021000A0) = command(0x0434, 0x880000FF | (8 << 9)) & 255;
+    R32(0x021000A4) = command(0x0434, 0x10A << 9) & 255;
+    R32(0x021000A8) = command(0x0434, 0x113C << 9) & 255;
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0;
     while (R16(0x040001C0) & 0x80) ;
@@ -978,5 +989,8 @@ fn dsi_offline_radio_boots_from_lifted_arm7() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}{stderr}");
     assert!(stderr.contains("unfound 0"), "{stderr}");
-    assert_eq!(read_peeks(&stdout, &WIFI_PEEKS), [1, 1, 1, 8]);
+    assert_eq!(
+        read_peeks(&stdout, &WIFI_PEEKS),
+        [1, 1, 1, 8, 0x37, 0x11, 0x82]
+    );
 }
