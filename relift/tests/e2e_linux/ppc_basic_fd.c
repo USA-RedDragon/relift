@@ -48,13 +48,20 @@ static long run(void)
     if (call4(N_MKDIRAT, -100, (long)dir, 0700, 0))
         return 1;
     long fd = call4(N_OPENAT, -100, (long)dir, O_DIRECTORY, 0);
-    if (fd < 0 || call4(N_FCHDIR, fd, 0, 0, 0) || call4(N_CLOSE, fd, 0, 0, 0))
+    if (fd < 0)
         return 2;
+    long dfd = fd;
+#if !defined(OMIT_FCHDIR)
+    if (call4(N_FCHDIR, dfd, 0, 0, 0))
+        return 2;
+#endif
     if (call4(N_FACCESSAT2, -100, (long)filename, 0, 0) != -2)
         return 3;
     fd = call4(N_OPENAT, -100, (long)filename, 0101, 0600);
     if (fd < 0 || call4(N_WRITE, fd, (long)content, 4, 0) != 4)
         return 4;
+    if (call4(N_FACCESSAT2, dfd, (long)filename, 0, 0) || call4(N_CLOSE, dfd, 0, 0, 0))
+        return 8;
     if (call4(N_FTRUNCATE, fd, -1, 0, 0) != -22 || call4(N_FTRUNCATE, fd, 2, 0, 0) || call4(N_CLOSE, fd, 0, 0, 0))
         return 5;
     if (call4(N_FACCESSAT2, -100, (long)filename, 0, 0) || call4(N_FACCESSAT2, -100, (long)filename, 0, 0x80000000) != -22)
