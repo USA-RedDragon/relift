@@ -1355,7 +1355,45 @@ typedef struct async_submit {
     uint64_t queue;
     const nvn_cmdset *s;
     nvn_deferred_snap snap;
+    nvn_sched_item *items;
+    uint64_t *fences;
+    uint32_t n, nfences;
+    bool called;
 } async_submit;
+
+static bool prepare_calls(async_submit *a)
+{
+    uint64_t bad;
+    if (nvn_sched_flatten(a->s, &a->items, &a->n, &bad))
+        return false;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < a->n; i++)
+        if (a->items[i].e->op == NVN_CMD_FENCE_SYNC && a->items[i].s != a->s)
+            count++;
+    if (count) {
+        a->fences = malloc((size_t)count * sizeof *a->fences);
+        if (!a->fences)
+            return false;
+        for (uint32_t i = 0; i < a->n; i++) {
+            const nvn_sched_item *item = &a->items[i];
+            if (item->e->op == NVN_CMD_FENCE_SYNC && item->s != a->s) {
+                a->fences[a->nfences++] = item->e->x[1];
+                nvn_sync_queue_mark(item->e->x[1], 1);
+            }
+        }
+    }
+    return true;
+}
+
+static void unmark_fences(async_submit *a)
+{
+    for (uint32_t i = 0; i < a->s->n; i++)
+        if (a->s->cmds[i].op == NVN_CMD_FENCE_SYNC)
+            nvn_sync_queue_mark(a->s->cmds[i].x[1], -1);
+    for (uint32_t i = 0; i < a->nfences; i++)
+        nvn_sync_queue_mark(a->fences[i], -1);
+    free(a->fences);
+}
 
 static bool deferred_op(uint32_t op)
 {
@@ -1420,12 +1458,10 @@ static void async_submit_run(void *arg)
 {
     async_submit *a = arg;
     nvn_deferred_now = a->snap.n ? &a->snap : NULL;
-    int rc = nvn_vk_run(a->c, a->mem, a->queue, a->s);
+    int rc = nvn_vk_run_items(a->c, a->mem, a->queue, a->s, a->called ? &a->items : NULL, a->n);
     nvn_deferred_now = NULL;
     nvn_deferred_drop(&a->snap);
-    for (uint32_t i = 0; i < a->s->n; i++)
-        if (a->s->cmds[i].op == NVN_CMD_FENCE_SYNC)
-            nvn_sync_queue_mark(a->s->cmds[i].x[1], -1);
+    unmark_fences(a);
     if (rc == RL_PENDING && a->c->pend.kind == RL_PEND_EXIT_PROCESS) {
         /* the pended exit lands on this copy of the context, which no guest thread runs */
         rl_process_exit(a->c->pend.code);
@@ -1459,14 +1495,23 @@ int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handl
             a->queue = queue;
             a->s = s;
             nvn_deferred_take(&a->snap, mem, s);
-            for (uint32_t i = 0; i < s->n; i++)
-                if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
+            a->items = NULL;
+            a->fences = NULL;
+            a->n = a->nfences = 0;
+            a->called = false;
+            for (uint32_t i = 0; i < s->n; i++) {
+                uint32_t op = s->cmds[i].op;
+                if (op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], 1);
-            if (nvn_async_post_submit("nvnQueueSubmitCommands", async_submit_run, a, queue, s))
+                else if (op == NVN_CMD_CALL_COMMAND || op == NVN_CMD_CALL_COMMANDS)
+                    a->called = true;
+            }
+            if ((!a->called || prepare_calls(a)) &&
+                nvn_async_post_submit("nvnQueueSubmitCommands", async_submit_run, a, queue, s))
                 return RL_OK;
-            for (uint32_t i = 0; i < s->n; i++)
-                if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
-                    nvn_sync_queue_mark(s->cmds[i].x[1], -1);
+            unmark_fences(a);
+            nvn_sched_items_release(a->items, a->n);
+            free(a->items);
             free(a->c);
             nvn_deferred_drop(&a->snap);
         }

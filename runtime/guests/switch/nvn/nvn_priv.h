@@ -2310,6 +2310,8 @@ void nvn_vk_pump(rl_ctx *c, const uint8_t *mem);
 uint64_t nvn_vk_fence_seq(void);
 /** @brief Runs command set s on relift's Vulkan device for queue (nvn_vk.c). Returns RL_OK, or RL_PENDING after a stop. */
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s);
+int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s,
+                     struct nvn_sched_item **prepared, uint32_t n);
 /**
  * @brief The guest context the last replayed command ran with: always the guest thread that pumped it (a submit, a
  * queue sync or a pump), whichever thread had queued it, since replay may call driver code on that context.

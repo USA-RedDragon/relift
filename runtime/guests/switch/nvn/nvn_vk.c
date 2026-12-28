@@ -18506,6 +18506,12 @@ static void run_unlock(bool queued)
 
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
+    return nvn_vk_run_items(c, mem, queue, s, NULL, 0);
+}
+
+int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s,
+                     struct nvn_sched_item **prepared, uint32_t n)
+{
     nvn_warm_activity(false);
 #if defined(RL_CHECKS) && !defined(_WIN32)
     /* Recorder-unit fixtures also install fake devices. Arm differential
@@ -18516,18 +18522,20 @@ int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *
         rl_check_fail("nvn", why);
     }
 #endif
-    if (!up(c))
+    nvn_sched_item *items = prepared ? *prepared : NULL;
+    if (!up(c)) {
+        nvn_sched_items_release(items, n);
+        free(items);
         return NVN_PENDING();
+    }
     nvn_pace_settle();
-    nvn_sched_item *items;
-    uint32_t n;
     uint64_t bad;
     bool adjacent = nvn_async_adjacent_submit(queue);
     bool queued = lp_take("nvn_vk_run");
     if (!queued && !lock_held_here())
         nvn_lock();
     replay probe = { .c = c, .mem = mem, .s = s };
-    if (nvn_sched_flatten(s, &items, &n, &bad)) {
+    if (!prepared && nvn_sched_flatten(s, &items, &n, &bad)) {
         char why[400] = "";
         nvn_cmdset_gone_note(bad, why, sizeof why);
         int rc = nvn_vk_stop(&probe, "a call of command handle 0x%llx, which is not a command set relift made%s%s",

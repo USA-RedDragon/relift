@@ -1420,6 +1420,54 @@ TEST(nvn_ab_flips_settings_joined_by_plus_together)
     }
 }
 
+TEST(nvn_reused_fences_in_called_sets_are_pending_before_replay)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x100, sync = heap + 0x500, handles = heap + 0x1000;
+    CHECK_EQ(call(c, nvnh_nvnSyncInitialize, sync, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferFenceSync, cb, sync, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t inner = c->x[0];
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommand, cb, inner, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t middle = c->x[0];
+    rl_st64(t_mem(), handles, middle);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommands, cb, 1, handles, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t outer = c->x[0];
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    nvn_rt_ahead_force(1);
+    nvn_sync_signal(sync);
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    atomic_store(&tex_gate, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", tex_hold, NULL));
+    int submitted = nvn_cmd_submit(c, t_mem(), heap + 0x800, outer);
+    uint64_t ret = call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), poll = c->x[0];
+    atomic_store(&tex_gate, 1);
+    nvn_async_drain();
+    CHECK_EQ(submitted, RL_OK);
+    CHECK_EQ(ret, RET);
+    CHECK_EQ(poll, 2);
+    CHECK(!nvn_sync_has_queued(sync));
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, UINT64_MAX, 0, 0), RET);
+    CHECK(c->x[0] <= 1);
+    nvn_rt_ahead_force(-1);
+    nvn_render_thread_force(-1);
+    nvn_cmdset_free(outer);
+    nvn_cmdset_free(middle);
+    nvn_cmdset_free(inner);
+    CHECK_EQ(call(c, nvnh_nvnSyncFinalize, sync, 0, 0, 0), RET);
+}
+
 TEST(nvn_device_queries_and_syncs)
 {
     rl_ctx *c = t_boot(NULL);
@@ -1531,6 +1579,76 @@ static void *sync_direct_waiter(void *arg)
     sd.rc = call(sd.c, nvnh_nvnSyncWait, sd.sync, 1000000000ull, 0, 0) == RET ? sd.c->x[0] : 99;
     atomic_store(&sd.done, 1);
     return NULL;
+}
+
+TEST(nvn_called_fences_survive_handle_release_and_timed_wait)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x100, sync = heap + 0x500, handles = heap + 0x1000;
+    CHECK_EQ(call(c, nvnh_nvnSyncInitialize, sync, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferFenceSync, cb, sync, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t inner = c->x[0];
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommand, cb, inner, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t middle = c->x[0];
+    rl_st64(t_mem(), handles, middle);
+    rl_st64(t_mem(), handles + 8, middle);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommands, cb, 2, handles, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t outer = c->x[0];
+    uint64_t unused = heap + 0x600;
+    CHECK_EQ(call(c, nvnh_nvnSyncInitialize, unused, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferFenceSync, cb, unused, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t other = c->x[0];
+    nvn_sync_signal(unused);
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    nvn_rt_ahead_force(1);
+    nvn_sync_signal(sync);
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    atomic_store(&tex_gate, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", tex_hold, NULL));
+    int submitted = nvn_cmd_submit(c, t_mem(), heap + 0x800, outer);
+    uint64_t ret = call(c, nvnh_nvnSyncWait, sync, 0, 0, 0), poll = c->x[0];
+    nvn_cmdset_free(inner);
+    nvn_cmdset_free(middle);
+    bool unrelated = nvn_sync_has_queued(unused);
+    nvn_sync_fenced(sync);
+    sd.c = c;
+    sd.sync = sync;
+    atomic_store(&sd.done, 0);
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, sync_direct_waiter, NULL), 0);
+    bool waiting = nvn_async_await_drain_for_test(3000);
+    atomic_store(&tex_gate, 1);
+    pthread_join(thread, NULL);
+    CHECK(waiting);
+    CHECK(!unrelated);
+    CHECK(sd.rc <= 1);
+    nvn_async_drain();
+    CHECK_EQ(submitted, RL_OK);
+    CHECK_EQ(ret, RET);
+    CHECK_EQ(poll, 2);
+    CHECK(!nvn_sync_has_queued(sync));
+    CHECK_EQ(call(c, nvnh_nvnSyncWait, sync, UINT64_MAX, 0, 0), RET);
+    CHECK(c->x[0] <= 1);
+    nvn_rt_ahead_force(-1);
+    nvn_render_thread_force(-1);
+    nvn_cmdset_free(outer);
+    nvn_cmdset_free(other);
+    CHECK_EQ(call(c, nvnh_nvnSyncFinalize, unused, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnSyncFinalize, sync, 0, 0, 0), RET);
 }
 
 /**
