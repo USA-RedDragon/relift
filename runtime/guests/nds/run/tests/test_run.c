@@ -1109,6 +1109,30 @@ static int init_dsi(rl_nds_run *r, uint8_t unit, uint32_t ext7, const char *cons
     return rl_nds_run_init(r, &g_prog);
 }
 
+TEST(dsi_cartridge_header_selects_initial_touch_protocol)
+{
+    static const struct {
+        uint8_t flags;
+        uint16_t penirq;
+    } cases[] = {{0, 0x40}, {0x80, 0x40}, {1, 0}, {0x81, 0}};
+    memset(&T, 0, sizeof T);
+    CHECK_EQ(rl_core_init(&test_guest, rl_arm32_cpu()), 0);
+    rl_nds_declare_settings();
+    CHECK_EQ(rl_settings_set("console.mode", "dsi"), RL_SETTING_OK);
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        rl_nds_run r;
+        make_dsi_rom(2, 7);
+        g_dsi_rom[0x1BF] = cases[i].flags;
+        make_program();
+        g_prog.rom = g_dsi_rom;
+        g_prog.rom_len = sizeof g_dsi_rom;
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        CHECK(rl_nds_is_dsi(r.m));
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x04000136u, 2) & 0x40u, cases[i].penirq);
+        rl_nds_run_free(&r);
+    }
+}
+
 #ifndef _WIN32
 static int camera_runner_ready(rl_nds *m)
 {
