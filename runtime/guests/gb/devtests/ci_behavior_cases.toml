@@ -2861,3 +2861,143 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 10
 timeout_cycles = 702240
+
+[[case]]
+id = "hw-sgb-attr-blk-sgb"
+rom = "sgb-attr-blk.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-blk.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-lin-prefix-sgb"
+rom = "sgb-attr-lin-prefix.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-lin-prefix.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-lin-sgb"
+rom = "sgb-attr-lin.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-lin.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-div-x-sgb"
+rom = "sgb-attr-div-x.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-div-x.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-div-y-sgb"
+rom = "sgb-attr-div-y.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-div-y.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-chr-x-sgb"
+rom = "sgb-attr-chr-x.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-chr-x.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-chr-y-sgb"
+rom = "sgb-attr-chr-y.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-attr-chr-y.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-blk-sgb2"
+rom = "sgb-attr-blk.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-blk.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-lin-prefix-sgb2"
+rom = "sgb-attr-lin-prefix.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-lin-prefix.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-lin-sgb2"
+rom = "sgb-attr-lin.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-lin.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-div-x-sgb2"
+rom = "sgb-attr-div-x.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-div-x.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-div-y-sgb2"
+rom = "sgb-attr-div-y.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-div-y.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-chr-x-sgb2"
+rom = "sgb-attr-chr-x.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-chr-x.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-attr-chr-y-sgb2"
+rom = "sgb-attr-chr-y.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-attr-chr-y.png"]
+timeout_frames = 24

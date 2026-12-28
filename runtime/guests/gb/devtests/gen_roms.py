@@ -599,6 +599,81 @@ def ppu_oam_scan_writes(cgb):
                       (FAIL_AT, bytes([0x18, 0xFE]))], cgb=cgb)
 
 
+SGB_ATTR_CASES = ("blk", "lin-prefix", "lin", "div-x", "div-y", "chr-x", "chr-y")
+SGB_ATTR_COLORS = (b"\xff\0\0", b"\0\xff\0", b"\0\0\xff", b"\xff\xff\xff")
+
+
+def sgb_attribute_data(case):
+    if case == "blk":
+        return bytes([0x22, 3, 7, 0x39, 2, 2, 8, 8, 1, 0, 11, 4, 15, 7, 4, 0, 1, 1, 18, 16])
+    if case.startswith("lin"):
+        return bytes([0x2F, 110] + [0xA3] * 108 + [0x44, 0x65])
+    if case.startswith("div"):
+        horizontal = case == "div-y"
+        return bytes([0x31, 0x27 | (0x40 if horizontal else 0), 6 if horizontal else 11])
+    vertical = case == "chr-y"
+    x, y, count, length = (0, 0, 360, 6) if vertical else (18, 2, 45, 2)
+    values = [(i + 1) % 4 for i in range(count)] + [0] * (-count % 4)
+    packed = bytes((a << 6) | (b << 4) | (c << 2) | d for a, b, c, d in zip(*[iter(values)] * 4))
+    return struct.pack("<BBBHB", 0x38 | length, x, y, count, vertical) + packed
+
+
+def sgb_sender():
+    pulse = bytes([0xCB, 0x19, 0x3E, 0x20, 0x30, 2, 0x3E, 0x10, 0xE0, 0, 0x3E, 0x30, 0xE0, 0, 0x15])
+    pulse += bytes([0x20, (-len(pulse) - 2) & 0xFF])
+    byte = bytes([0x2A, 0x4F, 0x16, 8]) + pulse + bytes([0x05])
+    byte += bytes([0x20, (-len(byte) - 2) & 0xFF])
+    return bytes([0xAF, 0xE0, 0, 0x3E, 0x30, 0xE0, 0, 0x06, 16]) + byte + bytes([
+        0x3E, 0x20, 0xE0, 0, 0x3E, 0x30, 0xE0, 0, 0xC9,
+    ])
+
+
+def sgb_attribute_rom(case):
+    """Exercise attribute data without depending on a VRAM transfer."""
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += fill_pairs(0x8010, 8, 255, 0)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 1, 1)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4) + write(0xFF40, 0x91)
+    palettes = struct.pack("<B7H x", 0x01, 0, 0x001F, 0, 0, 0x03E0, 0, 0)
+    palettes += struct.pack("<B7H x", 0x09, 0, 0x7C00, 0, 0, 0x7FFF, 0, 0)
+    data = sgb_attribute_data(case)
+    length = data[0] & 7
+    assert 0 < len(data) <= length * 16
+    data = data.ljust(length * 16, b"\0")
+    sent = length - (case == "lin-prefix")
+    packets = palettes + data[:sent * 16]
+    for offset in range(0, len(packets), 16):
+        main += bytes([0x21, offset, 0x20, 0xCD, 0, 0x30])
+    return cartridge([(0x150, main + bytes([0x18, 0xFE])), (0x2000, packets), (0x3000, sgb_sender())],
+                     sgb_flag=3, licensee=0x33)
+
+
+def sgb_attribute_png(case):
+    """Independent Pan Docs palette-cell raster; no emulator captures."""
+    def cell(x, y):
+        if case == "blk":
+            if not (1 < x < 18 and 1 < y < 16) or (11 <= x <= 15 and 4 <= y <= 7):
+                return 0
+            if 2 <= x <= 8 and 2 <= y <= 8:
+                return 2 if x in (2, 8) or y in (2, 8) else 1
+            return 3
+        if case == "lin-prefix":
+            return 0
+        if case == "lin":
+            return {4: 2, 5: 3}.get(x, int(y == 3))
+        if case.startswith("div"):
+            axis, edge = (x, 11) if case == "div-x" else (y, 6)
+            return 1 if axis < edge else 2 if axis == edge else 3
+        if case == "chr-x":
+            delta = (y - 2) * 20 + x - 18
+            return (delta + 1) % 4 if 0 <= delta < 45 else 0
+        return (x * 18 + y + 1) % 4
+
+    pixels = b"".join(SGB_ATTR_COLORS[cell(x // 8, y // 8)] for y in range(144) for x in range(160))
+    return raster_png(pixels, channels=3)
+
+
 def cgb_scratch(cgb, color_hardware=True):
     code = bytearray([0xF3])
     for addr, initial in ((0xFF72, 0), (0xFF73, 0), (0xFF74, 0 if cgb else 0xFF), (0xFF75, 0x8F)):
@@ -1058,12 +1133,17 @@ def solid_png(level):
 
 
 def grayscale_png(pixels):
+    return raster_png(pixels, channels=1)
+
+
+def raster_png(pixels, *, channels):
     def chunk(kind, contents):
         return struct.pack(">I", len(contents)) + kind + contents + struct.pack(">I", zlib.crc32(kind + contents))
 
-    header = struct.pack(">IIBBBBB", 160, 144, 8, 0, 0, 0, 0)
-    assert len(pixels) == 160 * 144
-    rows = b"".join(b"\0" + pixels[i : i + 160] for i in range(0, len(pixels), 160))
+    header = struct.pack(">IIBBBBB", 160, 144, 8, {1: 0, 3: 2}[channels], 0, 0, 0)
+    pitch = 160 * channels
+    assert len(pixels) == pitch * 144
+    rows = b"".join(b"\0" + pixels[i : i + pitch] for i in range(0, len(pixels), pitch))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
@@ -1078,6 +1158,11 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    for case in SGB_ATTR_CASES:
+        with open(os.path.join(out, f"sgb-attr-{case}.gb"), "wb") as f:
+            f.write(sgb_attribute_rom(case))
+        with open(os.path.join(out, f"sgb-attr-{case}.png"), "wb") as f:
+            f.write(sgb_attribute_png(case))
     for name, make in (("stat-usage.gb", stat_interrupt_usage),
                        ("stat-usage.gbc", lambda: stat_interrupt_usage(cgb=True)),
                        ("stat-usage-timing.gb", lambda: stat_interrupt_usage(timing=True)),
