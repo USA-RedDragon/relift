@@ -908,13 +908,14 @@ TEST(nvn_warm_workers_run_below_game_threads_of_a_niced_process)
     CHECK_EQ(errno, 0);
     if (!T_PREREQUISITE("Linux worker priority can be lowered (inherited nice below 19)", inherited < 19))
         return;
-    int r[4] = { -1, 0, -1, inherited < 10 ? 10 : inherited };
+    int game = inherited > 10 ? inherited : 10;
+    int r[4] = { -1, 0, -1, game };
     pthread_t th;
     CHECK_EQ(pthread_create(&th, NULL, warm_nice_probe, r), 0);
     CHECK_EQ(pthread_join(th, NULL), 0);
     CHECK_EQ(r[0], 0);
     CHECK_EQ(r[2], 0);
-    CHECK(r[1] > r[3]);
+    CHECK(r[1] > game);
 }
 #endif
 
