@@ -750,6 +750,38 @@ TEST(gsp_lcd_keeps_brightness_and_backlights)
     CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb, NULL));
 }
 
+static void check_lcd_brightness_limits(uint32_t header, uint32_t low, uint32_t high, uint32_t screen)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t lcd = session(&ctr_srv_gsp_lcd), out[12];
+    uint32_t get[] = { 0x00150040u, screen };
+    const uint32_t values[][2] = {{ low - 1, low }, { low, low }, { low + 1, low + 1 },
+                                  { high - 1, high - 1 }, { high, high }, { high + 1, high },
+                                  { UINT32_MAX, high }};
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; ++i) {
+        uint32_t set[] = { header, screen, values[i][0] };
+        CHECK_EQ(request(c, lcd, set, 3, out), RL_OK);
+        CHECK_EQ(out[0], (header & 0xffff0000u) | 0x40u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(request(c, lcd, get, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x00150080u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], values[i][1]);
+    }
+}
+
+TEST(gsp_lcd_clamps_raw_brightness_requests)
+{
+    check_lcd_brightness_limits(0x000A0080u, 0x10u, 0xACu, 1);
+}
+
+TEST(gsp_lcd_clamps_level_brightness_requests)
+{
+    check_lcd_brightness_limits(0x000B0080u, 1, 5, 2);
+}
+
 TEST(rights_and_capture_info_answer)
 {
     if (!T_FIXTURE(boot()))

@@ -991,6 +991,66 @@ fn gsp_lcd_led_force_off_is_visible_to_guest_loads() {
     run_kernel_probe("gsp-lcd-led", &lcd_led_shared_page_program());
 }
 
+fn lcd_brightness_limits_program(header: u32, screen: u32, low: u32, high: u32) -> Vec<u8> {
+    let mut a = Arm::default();
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001, 0xE1A0_6000]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Lcd"),
+            8,
+            0,
+        ],
+    );
+    a.0.extend([0xE186_6000, 0xE597_0004, 0xE186_6000, 0xE597_800C]);
+    for (value, expected) in [
+        (low - 1, low),
+        (low, low),
+        (low + 1, low + 1),
+        (high - 1, high - 1),
+        (high, high),
+        (high + 1, high),
+        (u32::MAX, high),
+    ] {
+        a.request(8, &[header, screen, value]);
+        a.0.extend([0xE186_6000, 0xE597_0004, 0xE186_6000]);
+        a.request(8, &[0x0015_0040, screen]);
+        a.0.extend([0xE186_6000, 0xE597_0004, 0xE186_6000, 0xE597_0008]);
+        a.mov32(5, expected);
+        a.0.extend([0xE020_0005, 0xE186_6000]);
+    }
+    kernel_probe_result(&mut a, DATA + 8);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![
+            u32::from_le_bytes(*b"srv:"),
+            0,
+            u32::from_le_bytes(*b"?\n\0\0"),
+        ],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn gsp_lcd_raw_brightness_clamps_in_a_guest() {
+    run_kernel_probe(
+        "gsp-lcd-raw-limits",
+        &lcd_brightness_limits_program(0x000A_0080, 1, 0x10, 0xAC),
+    );
+}
+
+#[test]
+fn gsp_lcd_level_brightness_clamps_in_a_guest() {
+    run_kernel_probe(
+        "gsp-lcd-level-limits",
+        &lcd_brightness_limits_program(0x000B_0080, 2, 1, 5),
+    );
+}
+
 const FB_TOP: u32 = 0x1F00_0000;
 const FB_BOTTOM: u32 = 0x1F04_8000;
 const TOP_BYTES: u32 = 400 * 240 * 3;

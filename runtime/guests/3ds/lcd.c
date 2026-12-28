@@ -139,11 +139,18 @@ static int lcd_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     if (res == CTR_OK)
         switch (id) {
         case LCD_SET_BRIGHTNESS:
-        case LCD_SET_BRIGHTNESS_RAW:
+        case LCD_SET_BRIGHTNESS_RAW: {
+            uint32_t level = cmd[2];
+            if (cmd[0] == ctr_ipc_header(id, 2, 0)) {
+                uint32_t min = id == LCD_SET_BRIGHTNESS_RAW ? 0x10u : 1u;
+                uint32_t max = id == LCD_SET_BRIGHTNESS_RAW ? 0xACu : 5u;
+                level = level < min ? min : level > max ? max : level;
+            }
             for (uint32_t i = 0; i < 2; i++)
                 if (cmd[1] & (1u << i))
-                    L.brightness[i] = cmd[2];
+                    L.brightness[i] = level;
             break;
+        }
         case LCD_POWER_ON_ALL:
         case LCD_POWER_OFF_ALL:
             power(3, id == LCD_POWER_ON_ALL);
