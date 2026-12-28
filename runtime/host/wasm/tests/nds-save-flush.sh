@@ -6,7 +6,7 @@ trap 'rm -rf -- "$work"' EXIT HUP INT TERM
 "${CC:-clang}" -D_GNU_SOURCE -Wall -Wextra -Werror -Wno-attributes \
     -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -Iruntime/core -Iruntime/core/include -Iruntime/cpus/arm32 -Iruntime/cpus/arm32/include \
-    -Iruntime/guests/nds -Iruntime/guests/nds/run -Iruntime/guests/nds/run/include \
+    -Iruntime/cpus/teak/include -Iruntime/guests/nds -Iruntime/guests/nds/run -Iruntime/guests/nds/run/include \
     runtime/host/wasm/tests/nds-save-flush.c runtime/guests/nds/save.c runtime/core/filesave.c \
     -o "$work/test"
 "$work/test" "$work"
