@@ -6,6 +6,7 @@ sceAgcAcbJumpGetSize
 sceAgcDcbJumpGetSize
 sceAgcDcbCondExecGetSize
 sceAgcDcbRewindGetSize
+sceAgcGetDataPacketPayloadAddress_0090
 sceAgcCbNop
 sceAgcAcbAcquireMem
 sceAgcAcbAcquireMemGetSize

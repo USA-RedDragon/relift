@@ -183,6 +183,7 @@ static const char *const g_imports[] = {
     "sceAgcDcbJumpGetSize",
     "sceAgcDcbCondExecGetSize",
     "sceAgcDcbRewindGetSize",
+    "sceAgcGetDataPacketPayloadAddress_0090",
     "sceAgcCbNop",
     "sceAgcDcbWriteData", "sceAgcDcbWriteDataGetSize",
     "sceAgcCbDispatch", "sceAgcAcbDispatchIndirect", "sceAgcDcbDispatchIndirect", "sceAgcDcbDrawIndirect", "sceAgcDcbDrawIndex", "sceAgcDcbDrawIndexAuto", "sceAgcCbReleaseMem", "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
@@ -7271,9 +7272,33 @@ static int agc_builder_refusal_child(void *value)
     return 83;
 }
 
+TEST(orbis_ps5_agc_data_packet_payload_follows_two_words)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const char *name = "sceAgcGetDataPacketPayloadAddress_0090";
+    CHECK_EQ(table_nid(name), UINT64_C(0x57ef94801b50867d));
+    const uint32_t packet[] = { 0xc0017600, 0xc, 0xdecafbad };
+    CHECK(rl_orbis_write(WORDS, packet, sizeof packet));
+    const uint64_t sentinels[] = { 0x1122, 0x3344, 0x5566 };
+    CHECK(rl_orbis_write(OUTPUT, sentinels, sizeof sentinels));
+    CHECK_EQ(H3(name, OUTPUT + 8, WORDS, 1), 0);
+    uint64_t result[3];
+    CHECK(rl_orbis_read(OUTPUT, result, sizeof result));
+    CHECK_EQ(result[0], sentinels[0]);
+    CHECK_EQ(result[1], WORDS + 8);
+    CHECK_EQ(result[2], sentinels[2]);
+    uint32_t after[3];
+    CHECK(rl_orbis_read(WORDS, after, sizeof after));
+    CHECK(!memcmp(after, packet, sizeof packet));
+}
+
 TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
 {
     agc_builder_refusal cases[] = {
+        { "sceAgcGetDataPacketPayloadAddress_0090", "unsupported payload type", INSTANCE_WORDS, 0, 24, true },
+        { "sceAgcGetDataPacketPayloadAddress_0090", "invalid packet", 0, 0, 24, false },
+        { "sceAgcGetDataPacketPayloadAddress_0090", "invalid output", INSTANCE_DCB, 0, 24, false },
         { "sceAgcCbNop", "unmeasured", 3, 0, 24, false },
         { "sceAgcCbNop", "overflow callback required", 2, 0, 4, false },
         { "sceAgcDcbSetCxRegisterDirect", "unsupported register offset", 0x2000, 0, 24, true },

@@ -13,6 +13,7 @@ sceAgcAcbJumpGetSize	libSceAgc	ps5
 sceAgcDcbJumpGetSize	libSceAgc	ps5
 sceAgcDcbCondExecGetSize	libSceAgc	ps5
 sceAgcDcbRewindGetSize	libSceAgc	ps5
+sceAgcGetDataPacketPayloadAddress_0090	libSceAgc	ps5
 sceAgcCbNop	libSceAgc	ps5
 sceAgcAcbAcquireMem	libSceAgc	ps5
 sceAgcAcbAcquireMemGetSize	libSceAgc	ps5

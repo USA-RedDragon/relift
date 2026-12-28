@@ -192,6 +192,23 @@ static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, co
     return reserve_dcb(dcb, words, bytes, bytes, name);
 }
 
+/** @brief Type 1 points past two command words. Implementation reference only:
+ * Kyty 4733b7e1 (MIT), LibGraphicsDriver.cpp and Graphics.cpp:1699-1713. */
+uint64_t h_sceAgcGetDataPacketPayloadAddress_0090(rl_orbis_call *k)
+{
+    const char *name = "sceAgcGetDataPacketPayloadAddress_0090";
+    uint64_t out = k->a[0], cmd = k->a[1];
+    if ((uint32_t)k->a[2] != 1)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported payload type");
+    if (!cmd || (cmd & 3) || !rl_orbis_guest_accessible(cmd, 12, RL_VM_R))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid packet prefix or payload");
+    uint64_t payload = cmd + 8;
+    if (!out || !rl_orbis_guest_accessible(out, 8, RL_VM_W) || (out < cmd + 12 && cmd < out + 8) ||
+        !rl_orbis_write(out, &payload, 8))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid output slot");
+    return 0;
+}
+
 /** @brief obSCEne de5efc40 agc.c:22874-22923 and report-20261013-172400.log:24060-24077.
  * Count two reserves a payload word without writing it. */
 uint64_t h_sceAgcCbNop(rl_orbis_call *k)

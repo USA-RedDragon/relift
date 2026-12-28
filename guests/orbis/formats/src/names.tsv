@@ -4498,6 +4498,7 @@ sceAgcDriverRegisterResource	relift
 sceAgcDriverSetHsOffchipParam	relift
 sceAgcDriverSetTFRing	relift
 sceAgcDriverSubmitDcb	relift
+sceAgcGetDataPacketPayloadAddress_0090	relift
 sceAgcGetIsTrinityMode	relift
 sceAgcSetCxRegIndirectPatchAddRegisters	relift
 sceAgcSetCxRegIndirectPatchSetAddress	relift
