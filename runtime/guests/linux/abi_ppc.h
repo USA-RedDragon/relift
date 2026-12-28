@@ -202,6 +202,7 @@ enum {
     PPC_fspick = 433,
     PPC_clone3 = 435,
     PPC_close_range = 436,
+    PPC_openat2 = 437,
     PPC_faccessat2 = 439,
     PPC_mount_setattr = 442,
     PPC_fchmodat2 = 452,

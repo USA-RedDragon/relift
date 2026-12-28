@@ -291,6 +291,11 @@ static uint32_t open_flags(uint32_t f)
     return o;
 }
 
+/** @brief Reject direct I/O rather than silently opening a buffered file. */
+static uint32_t openat2_flags(uint32_t flags) { return flags & PPC_O_DIRECT ? UINT32_MAX : open_flags(flags); }
+
+static int64_t openat2_ppc(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return lx_openat2(c, mem, a, openat2_flags); }
+
 static uint32_t open_flags_back(uint32_t f)
 {
     uint32_t o = f & ~(uint32_t)(L_O_DIRECT | L_O_LARGEFILE | L_O_DIRECTORY | L_O_NOFOLLOW);
@@ -412,6 +417,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[0] = sx(a[0]);
         b[3] = 0;
         break;
+    case PPC_openat2: return lx_io_call(openat2_ppc, c, mem, a);
     case PPC_faccessat2:
         id = NR_faccessat2;
         b[0] = sx(a[0]);

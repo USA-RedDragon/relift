@@ -240,6 +240,28 @@ TEST(ppc_pselect6_reads_a_32_bit_timespec)
     CHECK_EQ(sys(c, PPC_pselect6_time64, 0, 0, 0, 0, DATA + 0x40, 0), 0);
 }
 
+TEST(ppc_openat2_uses_the_powerpc_open_how_bits)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA), "/dev/null", 10);
+    const uint32_t how = DATA + 64;
+    memset(at(how), 0, 24);
+    wbe32(how + 4, 040000);
+    CHECK_EQ(sys(c, 437, (uint32_t)-100, DATA, how, 24, 0, 0), -L_ENOTDIR);
+    wbe32(how + 4, 0100000 | 0200000);
+    int64_t fd = sys(c, 437, (uint32_t)-100, DATA, how, 24, 0, 0);
+    CHECK(fd >= 3);
+    int64_t fl = sys(c, PPC_fcntl, (uint32_t)fd, L_F_GETFL, 0, 0, 0, 0);
+    CHECK(fl >= 0 && (fl & 0200000) && !(fl & 0400000));
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+    wbe32(how + 4, 0400000);
+    CHECK_EQ(sys(c, 437, (uint32_t)-100, DATA, how, 24, 0, 0), -L_EINVAL);
+    wbe32(how, 1);
+    wbe32(how + 4, 0);
+    CHECK_EQ(sys(c, 437, (uint32_t)-100, DATA, how, 24, 0, 0), -L_EINVAL);
+}
+
 TEST(ppc_open_flags_and_ioctl_requests_use_the_powerpc_values)
 {
     rl_ctx *c = boot();

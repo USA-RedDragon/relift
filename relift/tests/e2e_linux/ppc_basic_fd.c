@@ -125,8 +125,16 @@ static long run(void)
     fd = call4(N_OPENAT, -100, (long)filename, 0101, 0600);
     if (fd < 0 || call4(N_WRITE, fd, (long)content, 4, 0) != 4)
         return 4;
-    if (call4(N_FACCESSAT2, dfd, (long)filename, 0, 0) || call4(N_CLOSE, dfd, 0, 0, 0))
+    if (call4(N_FACCESSAT2, dfd, (long)filename, 0, 0))
         return 8;
+    static const char dot[] = ".";
+    static const unsigned long long how[] = { O_DIRECTORY | 02000000, 0, 0x0c };
+    if (call4(437, dfd, (long)dot, (long)how, 16) != -22)
+        return 23;
+    long sub = call4(437, dfd, (long)dot, (long)how, sizeof how);
+    if (sub < 0 || call4(N_CLOSE, sub, 0, 0, 0) || call4(437, dfd, (long)filename, (long)how, sizeof how) != -20 ||
+        call4(N_CLOSE, dfd, 0, 0, 0))
+        return 24;
     if (call4(N_FTRUNCATE, fd, -1, 0, 0) != -22 || call4(N_FTRUNCATE, fd, 2, 0, 0) || call4(N_CLOSE, fd, 0, 0, 0))
         return 5;
     if (call4(N_FACCESSAT2, -100, (long)filename, 0, 0) || call4(N_FACCESSAT2, -100, (long)filename, 0, 0x80000000) != -22)
