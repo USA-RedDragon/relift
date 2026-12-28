@@ -2,6 +2,7 @@
 //! VOPC and VOP3, including the VOP3B carry forms), one lane at a time
 //! under EXEC.
 
+pub(super) mod compare;
 pub(super) mod double;
 pub(super) mod half;
 
@@ -1580,17 +1581,13 @@ impl Tx {
                     | "V_MED3_U16"
             );
         let half_mad = rdna && matches!(name, "V_MAD_U32_U16" | "V_MAD_I32_I16");
-        let half_cmp = i.isa == crate::Isa::Ps5
-            && (self.kat || self.waves.is_some())
-            && match name {
-                "V_CMP_EQ_U16" => enc == "ENC_VOPC",
-                "V_CMP_LT_I16" | "V_CMP_NE_U16" => {
-                    sdwa && i.raw[1] >> 24 & 0x7f == 6
-                        && (i.raw[1] >> 16 & 0x7f == 6
-                            || name == "V_CMP_LT_I16" && i.raw[1] >> 16 & 0x7f == 5)
-                }
-                _ => false,
-            };
+        let narrow_compare = compare::accepts(i)
+            && (self.kat || (self.waves.is_some() && self.stage == super::Stage::Compute));
+        if narrow_compare && sdwa && (get("SRC0_SEL") < 4 || get("SRC1_SEL") < 4) {
+            return unsupported(i, "unverified SDWA byte compare");
+        }
+        let float_compare = narrow_compare && name.contains("_F");
+        let half_cmp = narrow_compare && !float_compare;
         if (half_result || half_mad)
             && (!vop3
                 || !matches!(get("OP_SEL"), 0 | 8)
@@ -1693,8 +1690,10 @@ impl Tx {
             } else {
                 6
             };
-            let wide =
-                o.bits == 64 && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64") || wide_shift);
+            let wide = o.bits == 64
+                && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64")
+                    || float_compare
+                    || wide_shift);
             let src = match f {
                 _ if wide && sdwa => return unsupported(i, "wide SDWA"),
                 _ if wide && (f == "VSRC1" || code >= 256) => {
@@ -1704,11 +1703,18 @@ impl Tx {
                     }
                     Src::Pair(n)
                 }
+                _ if wide && float_compare && code == 255 => {
+                    let lit = self.vfield(i, "LITERAL")?;
+                    Src::Uniform(self.cu64(u64::from(lit) << 32))
+                }
                 _ if wide => Src::Uniform(self.scode64(i, code, o.format == "NUM_I64")?),
                 _ if sdwa && controls & 128 == 0 => Src::Vgpr(code),
                 _ if sdwa => Src::Uniform(self.scode32(i, code)?),
                 "LITERAL" => Src::Uniform(self.cu(code)),
                 "VSRC1" => Src::Vgpr(code),
+                "SRC0" | "SRC1" if o.format == "NUM_F16" && float_compare => {
+                    self.half_source(i, code)?
+                }
                 _ => self.vsrc(i, code)?,
             };
             if self.wave64 && matches!(src, Src::Uniform(_)) && f != "LITERAL" {
@@ -1729,15 +1735,15 @@ impl Tx {
                 _ => (false, false),
             };
             let float = o.format == "NUM_F32" || (float_mods && o.format == "NUM_B32");
-            if (a || n) && !float {
+            if (a || n) && !float && !float_compare {
                 return unsupported(i, "ABS or NEG on an integer operand");
             }
             args.push(Arg {
                 src,
                 select: Subword::new(i, controls & 7)?,
                 sext: controls & 8 != 0,
-                abs: a,
-                neg: n,
+                abs: a && !float_compare,
+                neg: n && !float_compare,
             });
         }
         let exec = self.sreg(EXEC_LO);
@@ -1758,7 +1764,7 @@ impl Tx {
             let Some((_, ty)) = rest.rsplit_once('_') else {
                 return unsupported(i, "compare");
             };
-            if !half_cmp && !matches!(ty, "F32" | "I32" | "U32" | "I64" | "U64") {
+            if !narrow_compare && !matches!(ty, "F32" | "I32" | "U32" | "I64" | "U64") {
                 return unsupported(i, "unsupported compare width");
             }
             Out::Mask(if name.starts_with("V_CMPX") {
@@ -1925,7 +1931,9 @@ impl Tx {
                     if x.len() < 2 {
                         return unsupported(i, "operands");
                     }
-                    if half_cmp {
+                    if float_compare {
+                        Some(t.compare_float(i, cmp, ty == "F16", &x)?)
+                    } else if half_cmp {
                         let half = Subword::new(i, 4)?;
                         let signed = ty == "I16";
                         let a = half.extract(t, x[0], signed);

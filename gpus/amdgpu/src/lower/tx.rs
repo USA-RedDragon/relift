@@ -1898,6 +1898,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     && !super::valu::half_round(i)
                     && !super::valu::half::accepts(i)
                     && !super::valu::double::accepts(i)
+                    && !super::valu::compare::accepts(i)
                     && super::ps5_zero_ballot(i).is_none())
                 || i.name().starts_with("V_PK_")
             {

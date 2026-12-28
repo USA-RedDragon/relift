@@ -210,7 +210,9 @@ fn whole_rows_lower_every_declared_encoding() {
             let name = table.ops[usize::from(index)].name;
             let compute_form =
                 enc.name.contains("DPP") && s.ids.contains(&id) && !s.lane_bound.contains(&id);
-            if !required.contains(id.as_str()) && !compute_form {
+            let compare = name.starts_with("V_CMP")
+                && matches!(name.rsplit('_').next(), Some("F16" | "I16" | "U16" | "F64"));
+            if !required.contains(id.as_str()) && !compute_form && !compare {
                 continue;
             }
             if !s.forms.contains(&(enc.name, opcode)) {
@@ -235,4 +237,4 @@ fn the_ps5_coverage_rows_are_current() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 532;
+const LOWERED: usize = 617;

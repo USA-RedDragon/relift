@@ -2,6 +2,86 @@ use super::common::*;
 use relift_gpu_spvi::Module;
 
 #[test]
+fn ps5_compute_compares_publish_whole_masks_before_exec_restore() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let sparse = 0x9000_0005_8000_00f3u64;
+    for width in [32, 64] {
+        let mut o = Options::compute_wave(2, [99, 1, 1], 0, 0);
+        o.wave64 = width == 64;
+        o.float_mode = 0xc0;
+        let inv = Invocation {
+            abi: [0; ABI_WORDS as usize],
+            mem: vec![u32::MAX; 99 * 8],
+            inputs: vec![],
+            outputs: vec![],
+        };
+        let mut code = vec![vop2(26, 1, int(5), 0), sop1(4, 8, EXEC_LO)];
+        for k in 0..width / 32 {
+            code.push(
+                [
+                    sop2(14, EXEC_LO + k, EXEC_LO + k, LIT),
+                    vec![(sparse >> (32 * k)) as u32],
+                ]
+                .concat(),
+            );
+        }
+        code.extend([
+            vop3(0xab, 10, [v(0), int(35), 0]),
+            vopc(201, int(33), 0),
+            vop1(1, 2, v(0)),
+            vop1(1, 3, int(0)),
+            vopc(49, int(31), 2),
+            sop1(4, 12, EXEC_LO),
+            sop1(4, EXEC_LO, 8),
+        ]);
+        for (k, reg) in [10, 11, VCC_LO, VCC_HI, 12, 13, EXEC_LO, EXEC_HI]
+            .into_iter()
+            .enumerate()
+        {
+            if width == 64 || k % 2 == 0 {
+                code.push(vop1(1, k as u32 + 4, reg));
+            }
+        }
+        code.extend([
+            global(30, 0, 1, 4, 0, 0),
+            global(30, 0, 1, 8, 0, 16),
+            sopp(12, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        for wave in 0..99u32.div_ceil(width) {
+            let base = wave * width;
+            let count = width.min(99 - base);
+            let r = execute_module(&spv, &o, &inv, [0; 3], wave);
+            assert_eq!(r.abi[ABI_FAULT as usize], 0);
+            let valid = u64::MAX >> (64 - count);
+            let ballot = |predicate: fn(u32) -> bool| {
+                (0..count)
+                    .filter(|l| predicate(base + l))
+                    .fold(0u64, |acc, l| acc | 1 << l)
+                    & sparse
+            };
+            let masks = [
+                ballot(|x| x <= 35),
+                ballot(|x| x > 33),
+                ballot(|x| x > 31),
+                valid,
+            ];
+            for lane in base..base + count {
+                for (k, mask) in masks.iter().enumerate() {
+                    let at = lane as usize * 8 + 2 * k;
+                    assert_eq!(r.mem[at], *mask as u32);
+                    if width == 64 {
+                        assert_eq!(r.mem[at + 1], (*mask >> 32) as u32);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_rows_stage_aliased_sources_on_each_half() {
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
@@ -1197,4 +1277,9 @@ fn fourteen_register_ballot(cmp: u32, ballot: [u64; 2]) {
 #[test]
 fn ps5_wave64_fourteen_register_u64() {
     fourteen_register_ballot(0x7dc20902, [0x010490930c411025, 0x184051001]);
+}
+
+#[test]
+fn ps5_wave64_fourteen_register_f64() {
+    fourteen_register_ballot(0x7c420902, [0x100000020800, 0x300821000]);
 }
