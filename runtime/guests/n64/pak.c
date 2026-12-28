@@ -547,12 +547,44 @@ bool rl_n64_pak_address(rl_n64 *m, unsigned port, uint16_t encoded)
     n64_pak *p = &m->pif.pak[port];
     if (p->kind == PAK_NONE || p->changed)
         return false;
+    if (p->kind == PAK_TRANSFER)
+        return true;
     uint8_t check = 0;
     for (unsigned i = 0; i < sizeof polynomial; ++i)
         if (encoded & (1u << (i + 5)))
             check ^= polynomial[i];
     p->address_error = check != (encoded & 31u);
     return !p->address_error;
+}
+
+enum transfer_reset_phase {
+    TP_RESET_NONE,
+    TP_RESET_END,
+    TP_RESET_LATCHED,
+    TP_RESET_ACTIVE,
+    TP_RESET_START,
+};
+
+static uint8_t transfer_status(n64_pak *p)
+{
+    uint8_t status = (uint8_t)(0x80u | (p->transfer ? 0u : 0x40u) | p->transfer_cart);
+    switch (p->transfer_reset_state) {
+    case TP_RESET_START:
+        p->transfer_reset_state = TP_RESET_ACTIVE;
+        return status;
+    case TP_RESET_ACTIVE:
+        p->transfer_reset_state = TP_RESET_LATCHED;
+        return status | 0x0Cu;
+    case TP_RESET_LATCHED:
+        if (!p->transfer_cart)
+            p->transfer_reset_state = TP_RESET_END;
+        return status | 0x08u;
+    case TP_RESET_END:
+        p->transfer_reset_state = TP_RESET_NONE;
+        return status | 0x04u;
+    default:
+        return status;
+    }
 }
 
 static void transfer_read(n64_pak *p, unsigned address, uint8_t *data, unsigned n)
@@ -563,15 +595,9 @@ static void transfer_read(n64_pak *p, unsigned address, uint8_t *data, unsigned 
         memset(data, 0x84, n);
     else if (address < 0xB000u)
         memset(data, p->transfer_bank, n);
-    else if (address < 0xC000u) {
-        uint8_t status = 0x80u | (p->transfer ? 0u : 0x40u) | p->transfer_cart;
-        for (unsigned i = 0; i < n; ++i) {
-            unsigned state = p->transfer_reset_state;
-            data[i] = (uint8_t)(status | (state << 2));
-            if ((p->transfer_cart && state == 3) || (!p->transfer_cart && (state == 2 || state == 1)))
-                p->transfer_reset_state--;
-        }
-    } else if (p->transfer_cart) {
+    else if (address < 0xC000u)
+        memset(data, transfer_status(p), n);
+    else if (p->transfer_cart) {
         unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;
         for (unsigned i = 0; i < n; ++i)
             data[i] = p->transfer ? transfer_cart_read(p->transfer, offset + i) : 0xFFu;
@@ -584,9 +610,9 @@ static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload,
     if (address >= 0x8000u && address < 0xA000u) {
         if (data == 0x84u && !p->transfer_power) {
             p->transfer_power = true;
-            p->transfer_bank = 3;
+            p->transfer_bank = 0;
             p->transfer_cart = false;
-            p->transfer_reset_state = 0;
+            p->transfer_reset_state = TP_RESET_NONE;
         } else if (data == 0xFEu) {
             p->transfer_power = false;
             p->transfer_cart = false;
@@ -597,8 +623,9 @@ static void transfer_write(n64_pak *p, unsigned address, const uint8_t *payload,
         bool enable = (data & 1u) != 0;
         if (enable && !p->transfer_cart && p->transfer) {
             transfer_reset(p->transfer);
-            p->transfer_reset_state = 3;
-        }
+            p->transfer_reset_state = TP_RESET_START;
+        } else if (!enable && p->transfer_cart && p->transfer)
+            p->transfer_reset_state = TP_RESET_LATCHED;
         p->transfer_cart = enable;
     } else if (p->transfer_power && p->transfer_cart && p->transfer && address >= 0xC000u) {
         unsigned offset = p->transfer_bank * GB_ROM_BANK + address - 0xC000u;

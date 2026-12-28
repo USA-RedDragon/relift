@@ -466,26 +466,59 @@ TEST(n64_transfer_pak_reports_and_consumes_cartridge_reset_status)
     char path[512];
     transfer_mapper_new(&t, path, 0x05, 1, 0);
     uint8_t out[33];
-    transfer_read(&t, 0xB010, out);
-    CHECK_EQ(out[0], 0x8D);
-    CHECK_EQ(out[1], 0x89);
-    CHECK_EQ(out[31], 0x89);
-    transfer_read(&t, 0xB010, out);
-    CHECK_EQ(out[0], 0x89);
+    const uint8_t enabled[] = {0x81, 0x8D, 0x89, 0x89};
+    for (unsigned i = 0; i < sizeof enabled; ++i) {
+        transfer_read(&t, 0xB010, out);
+        for (unsigned j = 0; j < 32; ++j)
+            CHECK_EQ(out[j], enabled[i]);
+    }
     transfer_write(&t, 0xB010, 0, false);
-    transfer_read(&t, 0xB010, out);
-    CHECK_EQ(out[0], 0x88);
-    CHECK_EQ(out[1], 0x84);
-    CHECK_EQ(out[2], 0x80);
-    CHECK_EQ(out[31], 0x80);
+    const uint8_t disabled[] = {0x88, 0x84, 0x80, 0x80};
+    for (unsigned i = 0; i < sizeof disabled; ++i) {
+        transfer_read(&t, 0xB010, out);
+        for (unsigned j = 0; j < 32; ++j)
+            CHECK_EQ(out[j], disabled[i]);
+    }
     transfer_write(&t, 0x8001, 0xFE, false);
     transfer_read(&t, 0xB010, out);
     CHECK_EQ(out[0], 0);
     transfer_write(&t, 0x8001, 0x84, false);
     transfer_read(&t, 0xB010, out);
     CHECK_EQ(out[0], 0x80);
+    transfer_mapper_free(&t, path);
+}
+
+TEST(n64_transfer_pak_power_on_starts_at_bank_zero)
+{
+    mach t;
+    char path[512];
+    transfer_mapper_new(&t, path, 0x05, 1, 0);
+    uint8_t out[33];
     transfer_read(&t, 0xA00C, out);
-    CHECK_EQ(out[0], 3);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(out[i], 0);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xA00C, out);
+    CHECK_EQ(out[0], 2);
+    transfer_write(&t, 0x8001, 0xFE, false);
+    transfer_write(&t, 0x8001, 0x84, false);
+    transfer_read(&t, 0xA00C, out);
+    CHECK_EQ(out[0], 0);
+    transfer_mapper_free(&t, path);
+}
+
+TEST(n64_transfer_pak_ignores_low_address_check_bits_on_reads_and_writes)
+{
+    mach t;
+    char path[512];
+    transfer_mapper_new(&t, path, 0x05, 1, 0);
+    uint8_t valid[33], invalid[33];
+    transfer_write(&t, 0xA00D, 2, false);
+    transfer_read(&t, 0xA00C, valid);
+    transfer_read(&t, 0xA00D, invalid);
+    CHECK_EQ(valid[0], 2);
+    CHECK_EQ(invalid[0], 2);
+    CHECK(!memcmp(valid, invalid, sizeof valid));
     transfer_mapper_free(&t, path);
 }
 
