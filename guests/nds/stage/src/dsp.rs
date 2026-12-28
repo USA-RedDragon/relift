@@ -316,6 +316,15 @@ mod tests {
                 }
                 spec.files.push((format!("{name}.tlf"), cross));
             }
+            let mut refill = bytes[..20].to_vec();
+            for word in [
+                0x5e0du16, 0x0100, 0x0037, 0x0280, 0x57f0, 0x0400, 0x6d00, 0x0482, 0x7dc6, 0x7dc6,
+                0x7d02, 0x45c0, 0, 0, 0x4180, 5,
+            ] {
+                refill.extend_from_slice(&word.to_le_bytes());
+            }
+            refill[10] = 32;
+            spec.files.push(("refill.tlf".into(), refill));
             let mut receive = bytes[..20].to_vec();
             for word in [
                 0x0400u16, 0x6d00, 0x0482, 0x7dc8, 0x6dc0, 0x0400, 0x7d07, 0x57f0,
@@ -422,7 +431,8 @@ mod tests {
         assert_eq!(dir.join("teak_9/table.c").exists(), case == "dma");
         assert_eq!(dir.join("teak_10/table.c").exists(), case == "dma");
         assert_eq!(dir.join("teak_11/table.c").exists(), case == "dma");
-        assert!(!dir.join("teak_12").exists());
+        assert_eq!(dir.join("teak_12/table.c").exists(), case == "dma");
+        assert!(!dir.join("teak_13").exists());
         if matches!(case, "mixed" | "embedded") {
             let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();
             assert!(table.contains("rl_nds_teak_1_pc_7"));

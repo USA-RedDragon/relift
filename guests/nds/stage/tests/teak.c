@@ -103,6 +103,60 @@ TEST(teak_icu_software_edge_and_pending_mirror)
     run_port(code, sizeof code / sizeof code[0], 3, 0x8252, 2, 3, 1);
 }
 
+static void empty_transmitter(unsigned clock)
+{
+    const uint16_t code[] = {
+        0x5e0d, 0x0100, 0x0037, 0x0280, 0x57f0, 0x0400, 0x6d00, 0x0482,
+        0x7dc6, 0x7dc6, 0x7d02, 0x45c0, 0, 0, 0x4180, 5,
+    };
+    ndst *t = boot();
+    CHECK(t);
+    rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x82);
+    w9(t, 0x04004004, 4, 0x10006);
+    w7(t, 0x04004700, 2, 0x8000);
+    w9(t, DSP + 8, 2, 3);
+    w9(t, DSP + 4, 2, 0);
+    w9(t, DSP, 2, 0x0800);
+    ndst_both(t, 128);
+    w9(t, DSP + 8, 2, 0x5003);
+    w9(t, DSP + 4, 2, 0);
+    for (unsigned i = 0; i < sizeof code / sizeof code[0]; ++i) w9(t, DSP, 2, code[i]);
+    ndst_both(t, 512);
+    tx_reg(t, 0x82a0, 0x010f);
+    if (clock) tx_reg(t, 0x82a2, clock);
+    tx_reg(t, 0x82ca, 4);
+    tx_reg(t, 0x8208, 0x0800);
+    tx_reg(t, 0x8202, 0x0800);
+    tx_reg(t, 0x82be, 0x8000);
+    ndst_both(t, 768);
+    w9(t, DSP + 8, 2, 0);
+    for (unsigned i = 1; i <= (clock ? 3u : 4u); ++i) {
+        int16_t pcm[2];
+        ndst_both(t, i * RL_NDS_AUDIO_TICKS);
+        (void)r9(t, DSP + 12, 2);
+        (void)r7(t, 0x04000500, 4);
+        if (clock == 0x2004) {
+            CHECK(rl_nds_stop_reason(t->m));
+            CHECK(strstr(rl_nds_stop_reason(t->m), "DSi DSP: unsupported BTDMP0 clock"));
+            return;
+        }
+        CHECK(!rl_nds_stop_reason(t->m));
+        if (!clock && i == 1) {
+            w9(t, DSP + 8, 2, 0x1000);
+            w9(t, DSP + 4, 2, 0x82a2);
+            w9(t, DSP, 2, 0x1004);
+        }
+        CHECK_EQ(rl_nds_audio_take(t->m, pcm, 1), 1);
+        CHECK_EQ(pcm[0], i <= (clock ? 1u : 2u) ? 0 : 2048);
+        CHECK_EQ(pcm[1], i <= (clock ? 1u : 2u) ? 0 : 2048);
+    }
+}
+
+TEST(teak_audio_refill_from_empty_int1) { empty_transmitter(0x1004); }
+TEST(teak_audio_clock_after_enable) { empty_transmitter(0); }
+TEST(teak_audio_empty_unsupported_clock) { empty_transmitter(0x2004); }
+
 TEST(teak_receive_fifo_status_after_flush)
 {
     const uint16_t code[] = {0x0400, 0x6d00, 0x0482, 0x7dc8, 0x6dc0, 0x0400, 0x7d07, 0x57f0};

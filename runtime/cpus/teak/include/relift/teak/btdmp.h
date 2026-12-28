@@ -11,7 +11,7 @@
 typedef struct {
     uint16_t fifo[16], clock_config, enable;
     unsigned head, count;
-    bool external;
+    bool external, first_clock;
     uint16_t control, setup[7], fifo_control;
 } rl_teak_btdmp;
 
@@ -41,6 +41,7 @@ static inline bool rl_teak_btdmp_write(rl_teak_btdmp *p, uint16_t offset, uint16
     case 0x22: p->clock_config = value; break;
     case 0x3e:
         if (!p->external && value > 1) return false;
+        if (p->external && !p->enable && (value & 0x8000)) p->first_clock = true;
         p->enable = p->external ? value & 0x8000 : value;
         break;
     case 0x46:

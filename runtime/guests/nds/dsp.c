@@ -45,11 +45,16 @@ static bool clocked(const rl_nds *m) { return m->dsi.rst && (m->dsi.clk9 & 2); }
 void nds_dsp_sample(rl_nds *m, int16_t pair[2])
 {
     rl_teak_cpu *cpu = &m->dd.dsp.cpu;
-    const rl_teak_btdmp *tx = &cpu->btdmp[0];
-    if (!m->dd.dsp.image || !clocked(m) || !(m->dd.mic.sndex & 0x8000) || !tx->enable || !tx->count) return;
+    rl_teak_btdmp *tx = &cpu->btdmp[0];
+    if (!m->dd.dsp.image || !clocked(m) || !(m->dd.mic.sndex & 0x8000) || !tx->enable) return;
+    if (!tx->clock_config && !tx->count && tx->first_clock) return;
     if (tx->clock_config != 0x1004) {
         nds_stop(m, "DSi DSP: unsupported BTDMP0 clock");
         return;
+    }
+    if (tx->first_clock) {
+        tx->first_clock = false;
+        if (!tx->count && (tx->control & 0xf00)) rl_teak_icu_trigger(&cpu->icu, 0x0800);
     }
     rl_teak_audio(cpu, 0, pair);
 }
