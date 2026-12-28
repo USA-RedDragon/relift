@@ -75,9 +75,10 @@ int64_t hio_lock(int fd, bool get, bool ofd, int16_t *type, int16_t whence, int6
 
 int64_t hio_flock(int fd, int op)
 {
-    (void)fd;
     (void)op;
-    return 0;
+    l_stat st;
+    int64_t rc = hio_fstat(fd, &st);
+    return rc < 0 ? rc : -L_ENOSYS;
 }
 
 /** @brief An anonymous file: a temporary file in the user's temporary folder, removed when its last handle closes (FILE_FLAG_DELETE_ON_CLOSE), so it holds no name the guest can reach. */

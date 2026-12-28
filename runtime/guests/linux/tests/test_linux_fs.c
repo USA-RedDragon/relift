@@ -159,6 +159,20 @@ static void fixture(void)
 #endif
 }
 
+#if defined(_WIN32) || defined(__wasi__)
+TEST(flock_reports_an_unsupported_host_instead_of_claiming_a_lock)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = gopen(c, "no-lock", L_O_CREAT | L_O_RDWR);
+    CHECK(fd >= 0);
+    CHECK_EQ(S2(c, NR_flock, fd, 2 | 4), -L_ENOSYS);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S2(c, NR_flock, fd, 2 | 4), -L_EBADF);
+}
+#endif
+
 TEST(truncate_follows_links_and_refuses_directories_and_negative_sizes)
 {
     if (!need_links())

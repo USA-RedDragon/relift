@@ -74,7 +74,7 @@ int64_t hio_flock(int fd, int op)
     (void)op;
     l_stat st;
     int64_t rc = hio_fstat(fd, &st);
-    return rc < 0 ? rc : 0;
+    return rc < 0 ? rc : -L_ENOSYS;
 }
 
 int64_t hio_memfd(const char *name, uint32_t flags)
