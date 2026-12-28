@@ -370,7 +370,7 @@ impl Rlgbd {
     /// Takes the frame the picture unit presents into the handle's buffer and
     /// counts it. Clears the frame-ready flag.
     fn take_frame(&mut self) {
-        let f = self.gb.get_current_frame();
+        let f = self.gb.ext_take_frame();
         self.frame.copy_from_slice(f.rgb().as_slice());
         self.frames = self.frames.wrapping_add(1);
     }
