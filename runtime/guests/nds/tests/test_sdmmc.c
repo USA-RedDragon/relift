@@ -207,6 +207,34 @@ static void emmc_init(ndst *t)
     cmd(t, 7, 1u << 16);
 }
 
+TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    sd_init(t);
+    const uint32_t ila = 1u << 31;
+    const uint32_t busy = 1u << 30;
+    const uint32_t effects = ila | busy | RESPEND | DATAEND | RXRDY | TXRQ | CMDTIMEOUT;
+    w7(t, SD(0x20), 4, ~ila);
+
+    const uint16_t invalid[] = {0x0D0Cu, 0x0B00u};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        ack(t, UINT32_MAX);
+        w7(t, IF2, 4, NDS_IE2_SDMMC);
+        const uint32_t before = resp(t, 0);
+        w7(t, SD(0), 2, invalid[i]);
+        CHECK_EQ(status(t) & effects, ila);
+        CHECK(r7(t, IF2, 4) & NDS_IE2_SDMMC);
+        advance(t, 20000);
+        CHECK_EQ(status(t) & effects, ila);
+        CHECK_EQ(resp(t, 0), before);
+    }
+    CHECK_EQ(cmd(t, 0x040Du, 1u << 16) & effects, RESPEND);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
+    CHECK_EQ(cmd(t, 0x080Du, 1u << 16) & effects, RESPEND);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
+}
+
 TEST(sd_clock_gates_command_and_data_completion)
 {
     ndst *t = machine(true);

@@ -906,30 +906,32 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
     uint16_t old = (uint16_t)read16(m, a, true, t);
     uint16_t w = (uint16_t)((old & ~mask) | (v & mask));
     switch (a) {
-    case 0x800:
+    case 0x800: {
         if (!(s->soft & 1))
             return;
-        if (s->cmd_at != NDS_NEVER) {
+        unsigned idx = w & 0x3F;
+        unsigned response = (w >> 8) & 7;
+        bool invalid_data = (w & 0x800) && response && (response == 3 || idx == 12);
+        if (s->cmd_at != NDS_NEVER || invalid_data) {
             flag(m, IRQ_ILA, t);
             return;
         }
         s->cmd = w;
         s->err = ERR_ALWAYS;
-        {
-            unsigned n = s->port & 1;
-            nds_sdcard *c = &s->card[n];
-            uint64_t clk = sdclk(s, false);
-            if (!c->dev || !clk) {
-                s->timeout = true;
-                post(m, &s->ev_cmd, &s->cmd_at, t + (uint64_t)TIMEOUT_SDCLK * sdclk(s, true));
-                return;
-            }
-            run_cmd(m, n, w & 0x3F, s->param);
-            s->timeout = s->rkind == R_TIMEOUT;
-            uint64_t len = s->timeout ? TIMEOUT_SDCLK : s->rkind == R_NONE ? 0x30 : s->rkind == R_136 ? CMD_SDCLK + 88 : CMD_SDCLK;
-            post(m, &s->ev_cmd, &s->cmd_at, t + len * clk);
+        unsigned n = s->port & 1;
+        nds_sdcard *c = &s->card[n];
+        uint64_t clk = sdclk(s, false);
+        if (!c->dev || !clk) {
+            s->timeout = true;
+            post(m, &s->ev_cmd, &s->cmd_at, t + (uint64_t)TIMEOUT_SDCLK * sdclk(s, true));
+            return;
         }
+        run_cmd(m, n, idx, s->param);
+        s->timeout = s->rkind == R_TIMEOUT;
+        uint64_t len = s->timeout ? TIMEOUT_SDCLK : s->rkind == R_NONE ? 0x30 : s->rkind == R_136 ? CMD_SDCLK + 88 : CMD_SDCLK;
+        post(m, &s->ev_cmd, &s->cmd_at, t + len * clk);
         return;
+    }
     case 0x802:
         s->port = w & 0xF;
         return;
