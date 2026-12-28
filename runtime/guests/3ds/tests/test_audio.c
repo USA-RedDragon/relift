@@ -764,7 +764,7 @@ TEST(dsp_dma_writes_stereo_to_linear_memory_without_clobbering_neighbours)
     rl_audio_set_backend(NULL);
 }
 
-TEST(dsp_ahbm_reads_committed_fcram_into_stereo)
+TEST(dsp_ahbm_short_burst_reads_committed_fcram_into_stereo)
 {
     if (!T_FIXTURE(boot()))
         return;

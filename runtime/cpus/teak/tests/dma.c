@@ -45,14 +45,10 @@ int main(void)
     writer(&c, 0xe4, 0x100);
     writer(&c, 0xe6, 8);
     writer(&c, 0x1da, 0x70);
-    for (unsigned read = 0; read < 2; ++read) {
+    {
         rl_teak_cpu probe = c;
         writer(&probe, 0x1ca, 1);
         writer(&probe, 0x1c8, 1);
-        if (read) {
-            writer(&probe, 0xe4, 0);
-            writer(&probe, 0x1da, 7);
-        }
         rl_teak_data_write(&probe, 0x81de, 0x40c0);
         assert(probe.stop && !strcmp(probe.stop, "teak.dma.partial-burst"));
         assert(!probe.icu.request && !probe.dma.ports[0].used);
@@ -62,6 +58,43 @@ int main(void)
     assert(!memcmp(bytes + 8, "\x22\x11\x44\x33\x66\x55\x88\x77", 8));
     assert(c.icu.request == 0x8000 && !c.dma.ports[0].used);
     writer(&c, 0xe4, 0);
+    {
+        rl_teak_cpu probe = c;
+        writer(&probe, 0x202, 0x8000);
+        writer(&probe, 0x1ca, 1);
+        writer(&probe, 0x1c8, 1);
+        writer(&probe, 0x1c0, 8);
+        writer(&probe, 0x1c4, 24);
+        writer(&probe, 0x1da, 7);
+        rl_teak_cpu boundary = probe;
+        writer(&probe, 0x1de, 0x40c0);
+        assert(data[24] == 0x1122 && probe.icu.request == 0x8000 && probe.dma.ports[0].used == 3);
+        assert(rl_teak_data_read(&probe, 0x80e0) == 4);
+        writer(&probe, 0x202, 0x8000);
+        writer(&probe, 0x1c4, 25);
+        rl_teak_cpu jump = probe;
+        writer(&jump, 0x1c0, 12);
+        rl_teak_data_write(&jump, 0x81de, 0x40c0);
+        assert(jump.stop && !strcmp(jump.stop, "teak.dma.prefetch-discontinuity"));
+        assert(!data[25] && !jump.icu.request && jump.dma.ports[0].used == 3);
+        writer(&probe, 0x1c0, 10);
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            rl_teak_cpu stride = probe;
+            writer(&stride, 0x1c8 + 2 * axis, 2);
+            writer(&stride, 0x1ce + 4 * axis, 4);
+            rl_teak_data_write(&stride, 0x81de, 0x40c0);
+            assert(stride.stop && !strcmp(stride.stop, "teak.dma.prefetch-discontinuity"));
+            assert(!data[25] && !stride.icu.request && stride.dma.ports[0].used == 3);
+        }
+        bytes[10] = 0;
+        writer(&probe, 0x1de, 0x40c0);
+        assert(data[25] == 0x3344 && probe.icu.request == 0x8000 && probe.dma.ports[0].used == 2);
+        bytes[10] = 0x44;
+        writer(&boundary, 0x1c0, 62);
+        rl_teak_data_write(&boundary, 0x81de, 0x40c0);
+        assert(boundary.stop && !strcmp(boundary.stop, "teak.dma.prefetch-fault"));
+        assert(data[24] == 0x1122 && !boundary.icu.request && !boundary.dma.ports[0].used);
+    }
     writer(&c, 0xe2, 0x20);
     writer(&c, 0x1c0, 8);
     writer(&c, 0x1c4, 21);

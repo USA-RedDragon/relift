@@ -154,7 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("special.cdc", fixture::standard(3)),
         ("left.cdc", fixture::upload(0xf4)),
         ("right.cdc", fixture::upload(0x34)),
-        ("bus.cdc", bus(false, 0x20, 0x20000008)),
+        ("bus.cdc", bus(false, 0x22, 0x20000008)),
         ("write.cdc", bus(true, 0x20, 0x20000008)),
         ("pipe.cdc", handshake(1, &commands)),
         ("cfg.cdc", handshake(3, &commands)),
