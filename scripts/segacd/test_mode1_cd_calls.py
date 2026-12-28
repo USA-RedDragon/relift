@@ -35,7 +35,7 @@ class DiscIndependentReport(unittest.TestCase):
     def test_selected_call_with_no_firmware(self):
         out = subprocess.run([sys.executable, str(SCRIPT), "--cd-bios", "--case", "LEDSET"],
                              capture_output=True, check=False)
-        self.assertEqual((out.returncode, out.stdout, out.stderr), (2, b"LEDSET\tnot run\n", b""))
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (2, b"LEDSET\tnot run: no firmware\n", b""))
 
     def test_led_reads_hardware_not_only_software_mode(self):
         relift = os.environ["SEGACD_TEST_RELIFT"]

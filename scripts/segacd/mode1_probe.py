@@ -120,7 +120,7 @@ def words(*items):
     return struct.pack(f">{len(items)}H", *(x & 0xFFFF for x in items))
 
 
-def cartridge(acknowledge=False):
+def cartridge(acknowledge=False, select_case=False):
     rom = bytearray(CART_SIZE)
     rom[:8] = words(0xFF, 0xFF00, 0, 0x200)
     rom[0x100:0x110] = b"SEGA GENESIS    "
@@ -130,6 +130,9 @@ def cartridge(acknowledge=False):
     for bank in range(4):
         main.extend([0x33FC, bank << 6, 0xA1, 0x2002, 0x43F9, 0x42, 0,
                      0x303C, 0xFFFF, 0x32D8, 0x51C8, 0xFFFC])
+    if select_case:
+        main.extend([0x13FC, 0x40, 0xA1, 0x0009, 0x13FC, 0x40, 0xA1, 0x0003,
+                     0x1039, 0xA1, 0x0003, 0x4600, 0x0240, 0x000F, 0x33C0, 0xA1, 0x2012])
     main.extend([0x33FC, 0, 0xA1, 0x2002, 0x13FC, 1, 0xA1, 0x2001])
     copy = [x for i in range(8) for x in (0x33F9, 0xA1, 0x2020 + i * 2, 0xFF, REPORT_AT + i * 2)]
     if acknowledge:
@@ -229,71 +232,91 @@ def run_result(data, returncode, stop, released=None, termination=None, waits=No
     return ("fail" if returncode and result == "pass" else result), stop
 
 
-def run(bios, relift, timeout, *, module=None, report_result=run_result):
+def stage_inputs(root, bios, module, *, multiplex=False):
+    project = root / "probe"
+    project.mkdir()
+    sub = sub_program() if module is None else module
+    (project / "probe-sub.bin").write_bytes(sub)
+    cart = cartridge() if module is None else cartridge(acknowledge=True, select_case=multiplex)
+    (project / "probe-cart.bin").write_bytes(cart)
+    (project / "relift.toml").write_text(
+        '[game]\nguest = "segacd"\nname = "probe"\n'
+        'mode1_cartridge = "probe-cart.bin"\nmode1_sub = "probe-sub.bin"\n'
+        f'bios = {json.dumps(str(bios.resolve()))}\n', encoding="utf-8",
+    )
+    return project
+
+
+def isolated_options(root, cwd, timeout):
+    reports = root / "reports"
+    reports.mkdir(mode=0o700)
+    env = dict(os.environ, RELIFT_REPORT_DIR=str(reports), RELIFT_VIDEO="headless", RELIFT_SEGACD_MODE1_MAP="1",
+               RELIFT_SEGACD_PRG_TRACE="1",
+               XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
+               XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "runtime-cache"))
+    return dict(cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, env=env), reports
+
+
+def build_probe(relift, root, opts):
+    proc = subprocess.run([relift, "--cache-dir", str(root / "cache"), "-j", "4", "build"], **opts)
+    return None if proc.returncode else root / "cache/projects/probe/build/host/probe"
+
+
+def run_probe(exe, opts):
+    return subprocess.run([str(exe), "--headless", "--frames", "300", "--dump-ram", "ram.bin",
+                           "--save", "disposable-save.bin"], **opts).returncode
+
+
+def read_probe(exe, reports, project):
+    flags = b""
+    try:
+        with (exe.parent / "mode1-target-map.bin").open("rb") as f:
+            flags = f.read(PRG_SIZE + 1)
+    except FileNotFoundError:
+        pass
+    maps = list(reports.glob("segacd-prg-writers-*"))
+    writers = b""
+    released = None
+    termination = None
+    if len(maps) == 1:
+        with maps[0].open("rb") as f:
+            writers = f.read(SP_BASE + 4)
+        if len(writers) in (SP_BASE + 1, SP_BASE + 3) and writers[SP_BASE] in (0, 1):
+            released = writers[SP_BASE]
+            if len(writers) == SP_BASE + 3:
+                run_ends = ("other", "frame limit", "guest stop")
+                sub_ends = ("not entered", "still running", "STOP waiting for interrupt", "halted",
+                            "returned", "other")
+                run_end, sub_end = writers[SP_BASE + 1:]
+                if run_end < len(run_ends) and sub_end < len(sub_ends):
+                    termination = run_ends[run_end], sub_ends[sub_end]
+            writers = writers[:SP_BASE]
+    paths = list(reports.glob("relift-stop-*"))
+    stop = read_stop(paths[0], flags, writers) if len(paths) == 1 else ()
+    report = project / "ram.bin"
+    tails = list(reports.glob("segacd-poll-tail-*"))
+    waits = read_poll(tails[0]) if len(tails) == 1 else None
+    return report.read_bytes() if report.is_file() else b"", stop, released, termination, waits, bool(paths) and not stop
+
+
+def run(bios, relift, timeout):
     if bios is None or not bios.is_file() or not relift:
         return "not run", ()
-    with tempfile.TemporaryDirectory(prefix="segacd-mode1-") as directory:
-        root = Path(directory)
-        project = root / "probe"
-        project.mkdir()
-        sub = sub_program() if module is None else module
-        (project / "probe-sub.bin").write_bytes(sub)
-        (project / "probe-cart.bin").write_bytes(cartridge(acknowledge=True) if module is not None else cartridge())
-        (project / "relift.toml").write_text(
-            '[game]\nguest = "segacd"\nname = "probe"\n'
-            'mode1_cartridge = "probe-cart.bin"\nmode1_sub = "probe-sub.bin"\n'
-            f'bios = {json.dumps(str(bios.resolve()))}\n', encoding="utf-8",
-        )
-        reports = root / "reports"
-        reports.mkdir(mode=0o700)
-        env = dict(os.environ, RELIFT_REPORT_DIR=str(reports), RELIFT_VIDEO="headless", RELIFT_SEGACD_MODE1_MAP="1",
-                   RELIFT_SEGACD_PRG_TRACE="1",
-                   XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
-                   XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "runtime-cache"))
-        opts = dict(cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, env=env)
-        try:
-            proc = subprocess.run([relift, "--cache-dir", str(root / "cache"), "-j", "4", "build"], **opts)
-            if proc.returncode:
+    try:
+        with tempfile.TemporaryDirectory(prefix="segacd-mode1-") as directory:
+            root = Path(directory)
+            project = stage_inputs(root, bios, None)
+            opts, reports = isolated_options(root, project, timeout)
+            exe = build_probe(relift, root, opts)
+            if exe is None:
                 return "not run", ("stop\tbuild failed",)
-            exe = root / "cache/projects/probe/build/host/probe"
-            proc = subprocess.run([str(exe), "--headless", "--frames", "300", "--dump-ram", "ram.bin",
-                                   "--save", "disposable-save.bin"], **opts)
-            flags = b""
-            try:
-                with (exe.parent / "mode1-target-map.bin").open("rb") as f:
-                    flags = f.read(PRG_SIZE + 1)
-            except FileNotFoundError:
-                pass
-            maps = list(reports.glob("segacd-prg-writers-*"))
-            writers = b""
-            released = None
-            termination = None
-            if len(maps) == 1:
-                with maps[0].open("rb") as f:
-                    writers = f.read(SP_BASE + 4)
-                if len(writers) in (SP_BASE + 1, SP_BASE + 3) and writers[SP_BASE] in (0, 1):
-                    released = writers[SP_BASE]
-                    if len(writers) == SP_BASE + 3:
-                        run_ends = ("other", "frame limit", "guest stop")
-                        sub_ends = ("not entered", "still running", "STOP waiting for interrupt", "halted",
-                                    "returned", "other")
-                        run_end, sub_end = writers[SP_BASE + 1:]
-                        if run_end < len(run_ends) and sub_end < len(sub_ends):
-                            termination = run_ends[run_end], sub_ends[sub_end]
-                    writers = writers[:SP_BASE]
-            stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags, writers))]
-            stop = stops[0] if len(stops) == 1 else ()
-            report = project / "ram.bin"
-            tails = list(reports.glob("segacd-poll-tail-*"))
-            waits = read_poll(tails[0]) if len(tails) == 1 else None
-            data = report.read_bytes() if report.is_file() else b""
-            if report_result is run_result:
-                return run_result(data, proc.returncode, stop, released, termination, waits)
-            return report_result(data, proc.returncode, stop, released, termination)
-        except subprocess.TimeoutExpired:
-            return "not run", ("stop\ttimeout",)
-        except OSError:
-            return "not run", ("stop\tI/O error",)
+            code = run_probe(exe, opts)
+            data, stop, released, termination, waits, _ = read_probe(exe, reports, project)
+            return run_result(data, code, stop, released, termination, waits)
+    except subprocess.TimeoutExpired:
+        return "not run", ("stop\ttimeout",)
+    except OSError:
+        return "not run", ("stop\tI/O error",)
 
 
 def main():

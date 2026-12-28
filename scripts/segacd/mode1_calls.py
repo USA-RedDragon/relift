@@ -4,24 +4,34 @@ Only fixture data and checks are generated here. Each invocation uses an empty
 and disposable internal backup RAM image. These cases neither load nor boot a disc.
 """
 
+from pathlib import Path
 import struct
+import subprocess
+import tempfile
 
-from mode1_probe import REPORT_AT, STOP_KINDS, run, words
+from mode1_probe import (REPORT_AT, STOP_KINDS, build_probe, isolated_options, read_probe, run_probe, stage_inputs,
+                         words)
 
 BRMINIT, BRMSTAT, BRMSERCH, BRMREAD, BRMWRITE, BRMDEL, BRMFORMAT, BRMDIR, BRMVERIFY = range(9)
 NAMES = ("BRMINIT", "BRMSTAT", "BRMSERCH", "BRMREAD", "BRMWRITE", "BRMDEL", "BRMFORMAT", "BRMDIR", "BRMVERIFY")
-SCRATCH = 0x7000
-DISPLAY = 0x7700
-FILE = 0x7800
-MISSING = 0x7820
-PAYLOAD = 0x7900
-OUTPUT = 0x7A00
-BASELINE = 0x7B00
+SCRATCH = 0x10000
+DISPLAY = 0x10700
+FILE = 0x10800
+MISSING = 0x10820
+PAYLOAD = 0x10900
+OUTPUT = 0x10A00
+BASELINE = 0x10B00
 GUARD = 0x4D27
 ACTIVE = 0x1357
 PASSED = 0x5AFE
 FAILED = 0xBAAD
 NOT_RUN = 0x417E
+ENTERED = 0x417F
+SETUP = 0x5A00
+SETUP_MISMATCH = 0x5B00
+SELECT_TAG = 0x6200
+PAD_MASKS = (0, 1, 2, 4, 5, 6, 8, 9, 10)
+PAD_AXES = ("up", "down", "left", "right")
 SAMPLE_NAME = b"RELIFT_TEST"
 SAMPLE_DATA = bytes((index * 13 + 29) & 0xFF for index in range(64))
 
@@ -31,12 +41,13 @@ class Program:
         self.code = []
         self.branches = []
         self.selected = False
+        self.setup = None
 
     def emit(self, *items):
         self.code.extend(items)
 
     def store(self, address, value):
-        self.emit(0x31FC, value, address)
+        self.emit(0x33FC, value, address >> 16, address)
 
     def write(self, address, data):
         for offset in range(0, len(data), 2):
@@ -49,10 +60,11 @@ class Program:
 
     def branch_on_mismatch(self, opcode=0x6600):
         self.emit(opcode, 0)
-        self.branches.append((len(self.code) - 1, FAILED if self.selected else NOT_RUN))
+        result = FAILED if self.selected else NOT_RUN if self.setup is None else (SETUP_MISMATCH | self.setup)
+        self.branches.append((len(self.code) - 1, result))
 
     def memory(self, address, value):
-        self.emit(0x0C78, value, address)
+        self.emit(0x0C79, value, address >> 16, address)
         self.branch_on_mismatch()
 
     def check_bytes(self, address, data):
@@ -68,18 +80,20 @@ class Program:
         self.branch_on_mismatch()
 
     def status(self, marker):
-        self.store(0x8020, marker)
-        self.emit(0x0C78, marker, 0x8010, 0x66F8)
+        self.emit(0x31FC, marker, 0x8020, 0x0C78, marker, 0x8010, 0x66F8)
 
     def start(self):
         self.selected = True
         self.status(ACTIVE)
 
     def call(self, selector, a0=None, a1=None, *, d1=None, carry=None, entry=0x5F16):
+        if not self.selected:
+            self.setup = selector
+            self.status(SETUP | selector)
         if a0 is not None:
-            self.emit(0x41F8, a0)
+            self.emit(0x41F9, a0 >> 16, a0)
         if a1 is not None:
-            self.emit(0x43F8, a1)
+            self.emit(0x43F9, a1 >> 16, a1)
         if d1 is not None:
             self.emit(0x223C, d1 >> 16, d1)
         if 0 <= selector < 128:
@@ -120,12 +134,12 @@ class Program:
         self.reg(1, 0)
         self.emit(0x4A40)
         self.branch_on_mismatch(0x6F00)
-        self.emit(0x31C0, BASELINE)
+        self.emit(0x33C0, BASELINE >> 16, BASELINE)
 
     def empty(self):
         self.call(BRMSTAT, a1=DISPLAY)
         self.reg(1, 0)
-        self.emit(0xB078, BASELINE)
+        self.emit(0xB079, BASELINE >> 16, BASELINE)
         self.branch_on_mismatch()
         self.call(BRMSERCH, FILE, carry=True)
 
@@ -134,21 +148,22 @@ class Program:
             self.guards(SCRATCH, 0x640, verify=True)
             self.guards(DISPLAY, 12, verify=True)
         targets = {}
-        for result in (PASSED, FAILED, NOT_RUN):
+        for result in dict.fromkeys((PASSED, *(result for _, result in self.branches))):
             targets[result] = len(self.code)
             self.status(result)
             self.emit(0x60FE)
         for offset, outcome in self.branches:
             self.code[offset] = 2 * (targets[outcome] - offset)
         body = words(*self.code)
-        module = bytearray(0x30 + len(body))
-        module[:12] = b"MAIN    ABI\0"
-        module[12:48] = words(0x100, 0, 0, 0, 0, len(module), 0, 0x20, 0, 0,
-                              0x10, 0x0A, 0x0A, 0x0A, 0, 0x4E75, 0x4E71, 0x4E71)
-        module[0x30:] = body
-        if len(module) > SCRATCH - 0x6000 - 2:
-            raise ValueError("authored module overlaps scratch")
-        return module
+        return sub_module(body)
+
+
+def sub_module(body):
+    module = bytearray(0x30)
+    module[:12] = b"MAIN    ABI\0"
+    module[12:48] = words(0x100, 0, 0, 0, 0, 0x30 + len(body), 0, 0x20, 0, 0,
+                          0x10, 0x0A, 0x0A, 0x0A, 0, 0x4E75, 0x4E71, 0x4E71)
+    return module + body
 
 
 def backup_program(selector):
@@ -174,7 +189,7 @@ def backup_program(selector):
         p.call(BRMSTAT, a1=DISPLAY)
         p.reg(1, 1)
         p.address(1, DISPLAY)
-        p.emit(0x5240, 0xB078, BASELINE)
+        p.emit(0x5240, 0xB079, BASELINE >> 16, BASELINE)
         p.branch_on_mismatch()
     elif selector == BRMSERCH:
         p.call(BRMSERCH, FILE, carry=False)
@@ -227,29 +242,121 @@ def backup_program(selector):
     return p.finish()
 
 
-def report_call(data, returncode, stop, _released, termination):
-    (status,) = struct.unpack_from(">H", data, REPORT_AT) if len(data) >= REPORT_AT + 2 else (0,)
-    if status == FAILED:
-        return "fail", ()
-    if status == PASSED and returncode == 0:
-        return "pass", ()
-    if status not in (ACTIVE, PASSED):
-        return "not run", ()
+def mux_module(cases):
+    p = Program()
+    p.emit(0x3038, 0x8012, 0x0040, SELECT_TAG, 0x31C0, 0x8022)
+    p.status(ENTERED)
+    branch_fields = []
+    for mask in PAD_MASKS[:len(cases)]:
+        p.emit(0x0C40, SELECT_TAG | mask, 0x6700, 0)
+        branch_fields.append((len(p.code) - 1) * 2)
+    p.emit(0x60FE)
+    body = bytearray(words(*p.code))
+    for at, (_, module) in zip(branch_fields, cases, strict=True):
+        struct.pack_into(">h", body, at, len(body) - at)
+        body.extend(module[0x30:])
+    if 0x6030 + len(body) >= SCRATCH - 2:
+        raise ValueError("authored module overlaps its scratch area")
+    return sub_module(body)
+
+
+def stop_kind(stop):
     allowed = {kind.decode("ascii") for kind in STOP_KINDS} | {"other"}
     if stop and (kind := stop[0].removeprefix("stop\t")) in allowed:
-        return f"stop: {kind}", ()
+        return kind
+    return None
+
+
+def report_call(data, returncode, stop, released, termination, bad_report, mask, waits=None):
+    if bad_report or len(data) < REPORT_AT + 4:
+        return "not run: report missing"
+    status, selection = struct.unpack_from(">HH", data, REPORT_AT)
+    kind = stop_kind(stop)
+    if status == 0:
+        run_end, sub_end = termination or ("unavailable", "unavailable")
+        reason = f"; stop {kind}" if kind else ""
+        table = next((label for line in stop if (label := line.removeprefix("table_stop\t")) != line), None)
+        if table:
+            reason += f"; table {table}"
+        release = {0: "not released", 1: "released"}.get(released, "unavailable")
+        waiting = ""
+        if run_end == "frame limit" and waits:
+            main_wait, sub_wait = waits
+            sub_wait = sub_wait if sub_end == "still running" else "unclassified"
+            waiting = f"; Main wait {main_wait}; Sub wait {sub_wait}"
+        return f"not run: module never entered{reason}; run end {run_end}; Sub end {sub_end}; Sub release {release}{waiting}"
+    if selection != SELECT_TAG | mask:
+        return "not run: case selection mismatch"
+    if status == FAILED:
+        return "fail"
+    if status == PASSED and returncode == 0:
+        return "pass"
+    selector = status & 0xFF
+    setup = status & 0xFF00
+    if setup == SETUP_MISMATCH and selector < len(NAMES):
+        return f"not run: setup mismatch in {NAMES[selector]}"
+    if setup == SETUP and selector < len(NAMES):
+        return f"not run: setup stopped at {kind or 'incomplete'} in {NAMES[selector]}"
+    if status == ENTERED:
+        return f"not run: setup stopped at {kind or 'incomplete'}"
+    if status not in (ACTIVE, PASSED):
+        return "not run: report missing"
+    if kind:
+        return f"stop: {kind}"
     if returncode:
-        return "stop: run failed", ()
+        return "stop: run failed"
     if termination and termination[0] == "frame limit":
-        return "stop: frame limit", ()
-    return "stop: incomplete", ()
+        return "stop: frame limit"
+    return "stop: incomplete"
+
+
+def run_selected(exe, root, mask, timeout):
+    root.mkdir()
+    opts, reports = isolated_options(root, root, timeout)
+    opts["env"]["RELIFT_INPUT_SCRIPT"] = ",".join(
+        f"0+300:p1.{axis}={(mask >> bit) & 1}" for bit, axis in enumerate(PAD_AXES)
+    )
+    code = run_probe(exe, opts)
+    data, stop, released, termination, waits, bad_report = read_probe(exe, reports, root)
+    return report_call(data, code, stop, released, termination, bad_report, mask, waits)
+
+
+def image_results(cases, image, relift, timeout, module):
+    if image is None or not image.is_file():
+        yield from ["not run: no firmware"] * len(cases)
+        return
+    if not relift:
+        yield from ["not run: CLI unavailable"] * len(cases)
+        return
+    try:
+        with tempfile.TemporaryDirectory(prefix="segacd-mode1-group-") as directory:
+            root = Path(directory)
+            project = stage_inputs(root, image, module, multiplex=True)
+            opts, _ = isolated_options(root, project, timeout)
+            try:
+                exe = build_probe(relift, root, opts)
+            except subprocess.TimeoutExpired:
+                yield from ["not run: timeout during build"] * len(cases)
+                return
+            if exe is None:
+                yield from ["not run: build failed"] * len(cases)
+                return
+            for index, mask in enumerate(PAD_MASKS[:len(cases)]):
+                try:
+                    yield run_selected(exe, root / f"case-{index}", mask, timeout)
+                except subprocess.TimeoutExpired:
+                    yield "not run: timeout during run"
+                except OSError:
+                    yield "not run: I/O error"
+    except OSError:
+        yield from ["not run: I/O error"] * len(cases)
 
 
 def run_group(cases, images, relift, timeout):
     verdicts = set()
+    module = mux_module(cases)
     for image in images:
-        for name, module in cases:
-            result, _ = run(image, relift, timeout, module=module, report_result=report_call)
+        for (name, _), result in zip(cases, image_results(cases, image, relift, timeout, module)):
             verdicts.add(result)
             print(f"{name}\t{result}", flush=True)
     return 1 if "fail" in verdicts else 2 if verdicts - {"pass"} else 0

@@ -16,12 +16,13 @@ def firmware():
     install = [0x13FC, 2, 0xA1, 0x2001, 0x33FC, 0, 0xA1, 0x2002]
     handlers = {
         0: (0x7002, 0x7201, 0x003C, 1, 0x4E75),
-        1: (0x4A78, 0x7C00, 0x6706, 0x4EF9, 7, 0xFFF0, 0x707D, 0x7200, 0x4E75),
+        1: (0x4A78, 0x5900, 0x6706, 0x4EF9, 7, 0xFFF0, 0x707D, 0x7200, 0x4E75),
         2: (0x003C, 1, 0x4E75),
         3: (0x7001, 0x7200, 0x4E75),
-        4: (0x31FC, 1, 0x7C00, 0x023C, 0xFE, 0x4E75),
-        5: (0x4A78, 0x7C00, 0x670C, 0x31FC, 0, 0x7C00, 0x023C, 0xFE, 0x4E75, 0x003C, 1, 0x4E75),
-        6: (0x31FC, 0, 0x7C00, 0x023C, 0xFE, 0x4E75),
+        4: (0x0C78, 9, 0x8012, 0x6606, 0x4EF9, 7, 0xFFF0, 0x0C78, 10, 0x8012, 0x6606,
+            0x003C, 1, 0x4E75, 0x31FC, 1, 0x5900, 0x023C, 0xFE, 0x4E75),
+        5: (0x4A78, 0x5900, 0x670C, 0x31FC, 0, 0x5900, 0x023C, 0xFE, 0x4E75, 0x003C, 1, 0x4E75),
+        6: (0x31FC, 0, 0x5900, 0x023C, 0xFE, 0x4E75),
         7: (0x023C, 0xFE, 0x4E75),
         8: (0x003C, 1, 0x4E75),
     }
@@ -32,7 +33,7 @@ def firmware():
         0x5F16: (0x4EF9, 0, 0x0300),
     }
     for selector, handler in handlers.items():
-        address = 0x400 + 0x20 * selector
+        address = 0x400 + 0x40 * selector
         dispatch.extend((0x0C40, selector, 0x6604, 0x4EF8, address))
         segments[address] = handler
     segments[0x0300] = (*dispatch, 0x4E75)
@@ -51,8 +52,36 @@ class BackupRamReport(unittest.TestCase):
     def test_missing_firmware_preserves_every_call_name(self):
         result = self.probe()
         self.assertEqual(result.stderr, b"")
-        self.assertEqual(result.stdout.decode().splitlines(), [f"{name}\tnot run" for name in NAMES])
+        self.assertEqual(result.stdout.decode().splitlines(), [f"{name}\tnot run: no firmware" for name in NAMES])
         self.assertEqual(result.returncode, 2)
+
+    def test_reports_build_failure_without_firmware_identity(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            image = Path(scratch) / "private-identifier.bin"
+            image.touch()
+            attempts = Path(scratch) / "attempts"
+            cli = Path(scratch) / "refuse-build"
+            cli.write_text(f"#!{sys.executable}\nfrom pathlib import Path\nwith Path({str(attempts)!r}).open('a') as stream:\n    stream.write('build\\n')\nraise SystemExit(1)\n")
+            cli.chmod(0o700)
+            result = self.probe("--relift", str(cli), str(image))
+            count = attempts.read_text().splitlines()
+        self.assertEqual((result.returncode, result.stderr), (2, b""))
+        self.assertEqual(result.stdout.decode().splitlines(), [f"{name}\tnot run: build failed" for name in NAMES])
+        self.assertEqual(count, ["build"])
+
+    def test_distinguishes_bootstrap_from_an_unreadable_report(self):
+        from mode1_calls import report_call
+
+        early = bytes(0x1004)
+        term = ("frame limit", "still running")
+        self.assertEqual(report_call(early, 0, (), 1, term, False, 0),
+                         "not run: module never entered; run end frame limit; Sub end still running; Sub release released")
+        self.assertEqual(report_call(early, 0, (), 1, term, False, 0, ("CDD", "CDC")),
+                         "not run: module never entered; run end frame limit; Sub end still running; Sub release released; Main wait CDD; Sub wait CDC")
+        self.assertEqual(report_call(early, 70, ("stop\tmissed code", "table_stop\tunresolved"), 1, None, False, 0),
+                         "not run: module never entered; stop missed code; table unresolved; run end unavailable; Sub end unavailable; Sub release released")
+        self.assertEqual(report_call(early, 70, (), None, None, True, 0), "not run: report missing")
+        self.assertEqual(report_call(b"", 70, (), None, None, False, 0), "not run: report missing")
 
     def test_native_stand_in_reports_calls_after_a_stop(self):
         relift = os.getenv("SEGACD_TEST_RELIFT")
@@ -64,12 +93,11 @@ class BackupRamReport(unittest.TestCase):
             result = self.probe("--relift", relift, str(image))
         lines = result.stdout.decode().splitlines()
         self.assertEqual(result.stderr, b"")
-        self.assertEqual([line.split("\t")[0] for line in lines], list(NAMES))
-        self.assertEqual(lines[0], "BRMINIT\tpass")
-        self.assertEqual(lines[1], "BRMSTAT\tstop: missed code")
-        self.assertEqual(lines[2:], [f"{name}\t{outcome}" for name, outcome in zip(
-            NAMES[2:], ("fail", "fail", "fail", "pass", "pass", "fail", "fail"), strict=True
-        )])
+        outcomes = (
+            "pass", "stop: missed code", "fail", "fail", "fail", "pass", "pass",
+            "not run: setup stopped at missed code in BRMWRITE", "not run: setup mismatch in BRMWRITE",
+        )
+        self.assertEqual(lines, [f"{name}\t{outcome}" for name, outcome in zip(NAMES, outcomes, strict=True)])
         self.assertEqual(result.returncode, 1)
 
 
