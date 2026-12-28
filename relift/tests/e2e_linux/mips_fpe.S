@@ -34,6 +34,10 @@
 1:
     \op $f8, \src, \other
     ctc1 $zero, $31
+    mfc1 $8, $f8
+    lui $9, 0x4000
+    bne $8, $9, fail
+    nop
 .endm
 .text
 .globl _start
@@ -85,6 +89,13 @@ fail:
 .size _start, .-_start
 .type handler, @function
 handler:
+#if ABI_BITS == 32
+    lw $8, 176 + 256 + 64 + LOW($sp)
+#else
+    lw $8, 192 + 256 + 64 + LOW($sp)
+#endif
+    lui $9, 0x4000
+    bne $8, $9, fail
     lw $8, 4($5)
     bne $8, $16, fail
     nop
