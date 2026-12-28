@@ -106,6 +106,103 @@ const CHAIN: [u32; 12] = [
     0xbf8c0000, 0xe0700004, 0x80040000, 0xbf810000,
 ];
 
+fn prefixed_chain(pair: u32) -> Vec<u32> {
+    let mut shader = vec![0xbfa00001, 0x7e060280, 0x340c0283];
+    shader.extend(CHAIN);
+    shader[3] = 0xf4040500 | (pair / 2);
+    shader[6] = 0xf408040a;
+    shader
+}
+
+#[test]
+fn prefixed_scalar_load_uses_its_exact_user_pair() {
+    for pair in [0, 14] {
+        let shader = prefixed_chain(pair);
+        let catalog = referenced_catalog(&shader, &[([1; 3], 0xa0, Some(true))]);
+        assert_eq!(catalog.len(), 1, "prefixed chain");
+        let (key, kernel) = catalog.first_key_value().unwrap();
+        assert_eq!(key.code, shader);
+        assert_eq!((kernel.pair, kernel.first, kernel.view_abi), (pair, 16, 2));
+    }
+}
+
+#[test]
+fn prefixed_load_rejects_nontrivial_effects_and_competing_bindings() {
+    let check = |code: &[u32], users, reason| {
+        let (_, program) = reachable(&bytes(code)).unwrap();
+        assert_eq!(live_view_root(&program, users), Err(reason), "{code:x?}");
+    };
+    let chain = prefixed_chain(0);
+    for (op, reason) in [
+        (0xbe800480, "modified_pair"),
+        (0xbe800380, "modified_pair"),
+        (0xbe810380, "modified_pair"),
+        (0xbe810480, "modified_pair"),
+        (0xbe820480, "split_user_pair"),
+        (0xbeea0380, "special_register"),
+        (0xbefe0480, "special_register"),
+        (0xbe84036a, "special_register"),
+        (0xbe84047e, "special_register"),
+        (0xbefc0380, "special_register"),
+        (0x80048000, "unsupported_prefix"),
+        (0x7e000500, "scalar_vector_output"),
+        (0x7d840100, "scalar_vector_output"),
+        (0x7da40100, "scalar_vector_output"),
+        (0xbf840002, "control_flow"),
+    ] {
+        let mut code = chain.clone();
+        code.insert(3, op);
+        check(&code, 3, reason);
+        assert!(referenced_catalog(&code, &[([1; 3], 0x86, Some(true))]).is_empty());
+    }
+    for (extra, reason) in [
+        (&[0xbe810380][..], "modified_pair"),
+        (&[0xb9800001], "unknown_output"),
+        (&[0x7e020500], "modified_pair"),
+        (&[0xd4c20000, 0x20100], "modified_pair"),
+        (&[0xd70f0000, 0x20100], "modified_pair"),
+        (&[0xf4040000, 0xfa000020], "modified_pair"),
+        (&[0xf4040201, 0xfa000010], "multiple_roots"),
+        (&[0xbf840002, 0xf4040201, 0xfa000010], "multiple_roots"),
+        (&[0xe0300000, 0x80010000], "multiple_roots"),
+        (&[0xf4200202, 0xfa000010], "multiple_roots"),
+        (&[0xdc708000, 0x00020006], "multiple_roots"),
+    ] {
+        let code = [&chain[..6], extra, &chain[6..]].concat();
+        check(&code, 8, reason);
+        assert!(referenced_catalog(&code, &[([1; 3], 0x90, Some(true))]).is_empty());
+    }
+    for (idx, op, reason) in [
+        (3, 0xf4040501, "nonuser_pair"),
+        (3, 0xf40c0500, "unsupported_first_access"),
+        (4, 0xfa000011, "invalid_displacement"),
+        (4, 0xfa100000, "invalid_displacement"),
+        (4, 0x00000010, "dynamic_offset"),
+    ] {
+        let mut code = chain.clone();
+        code[idx] = op;
+        check(&code, 3, reason);
+    }
+    check(
+        &[0xbfa00001, 0xe0300000, 0x80040000, 0xbf810000],
+        2,
+        "unsupported_first_access",
+    );
+}
+
+#[test]
+fn disjoint_register_setup_preserves_the_first_displacement() {
+    let mut chain = prefixed_chain(2);
+    chain.splice(
+        1..1,
+        [0xbe800480, 0xbe840300, 0xbf800000, 0xbf8c0000, 0xbbfd0000],
+    );
+    chain.splice(11..11, [0xf4040201, 0xfa000020]);
+    let catalog = referenced_catalog(&chain, &[([1; 3], 0x88, Some(true))]);
+    let (_, k) = catalog.first_key_value().unwrap();
+    assert_eq!((k.pair, k.first, k.view_abi), (2, 16, 2));
+}
+
 fn referenced_catalog(shader: &[u32], states: &[([u32; 3], u32, Option<bool>)]) -> Catalog {
     let mut shaders = Shaders::default();
     discover_headers(&mut shaders, shader, states);
@@ -176,7 +273,7 @@ fn live_summary_counts_distinct_translations_before_root_proof() {
     eprintln!("{summary}");
     assert_eq!(
         summary,
-        "PS5 live views: translated=4 admitted=1 no_direct_store_root=1 no_live_view_root=1 bounded_raw_not_admitted=1 refused_translation=1 refused_decode=1"
+        "PS5 live views: translated=4 admitted=1 no_direct_store_root=1 no_live_view_root=1 bounded_raw_not_admitted=1 refused_translation=1 refused_decode=1 root_unsupported_first_access=1"
     );
 }
 

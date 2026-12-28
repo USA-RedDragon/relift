@@ -7,10 +7,12 @@ use relift_gpu_amdgpu::{Decode, Inst, Isa, decode::MAX_WORDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+mod anchor;
 mod gfx7;
 mod graphics;
 mod recipe;
 mod width;
+use anchor::live_view_root;
 use width::{Widths, header};
 #[cfg(test)]
 mod tests;
@@ -29,7 +31,7 @@ enum Refusal {
     Decode,
     Translation,
     NoDirectStoreRoot,
-    NoLiveViewRoot,
+    NoLiveViewRoot(&'static str),
     BoundedRaw,
 }
 
@@ -39,14 +41,24 @@ impl Shaders {
         let admitted = self.compute.values().filter(|k| k.view_abi != 0).count();
         let count = |reason| self.refused.values().filter(|r| **r == reason).count();
         let direct = count(Refusal::NoDirectStoreRoot);
-        let live = count(Refusal::NoLiveViewRoot);
+        let mut causes = BTreeMap::new();
+        for reason in self.refused.values() {
+            if let Refusal::NoLiveViewRoot(cause) = reason {
+                *causes.entry(*cause).or_insert(0usize) += 1;
+            }
+        }
+        let live: usize = causes.values().sum();
         let bounded = count(Refusal::BoundedRaw);
         let translated = admitted + direct + live + bounded;
-        format!(
+        let mut summary = format!(
             "PS5 live views: translated={translated} admitted={admitted} no_direct_store_root={direct} no_live_view_root={live} bounded_raw_not_admitted={bounded} refused_translation={} refused_decode={}",
             count(Refusal::Translation),
             count(Refusal::Decode)
-        )
+        );
+        for (cause, n) in causes {
+            write!(summary, " root_{cause}={n}").unwrap();
+        }
+        summary
     }
 
     pub(super) fn discover(
@@ -257,20 +269,6 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
     Ok((quad.ok_or("no V#")?, lo, hi - lo))
 }
 
-fn live_view_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
-    let first = program.first()?;
-    if !matches!(
-        first.name(),
-        "S_LOAD_DWORD" | "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4"
-    ) || first.field("SOFFSET") != Some(125)
-    {
-        return None;
-    }
-    let pair = 2 * first.field("SBASE")?;
-    let offset = ((first.field("OFFSET")? << 11) as i32) >> 11;
-    (pair + 1 < users && offset >= 0 && offset % 4 == 0).then_some((pair, offset))
-}
-
 /// A straight-line store stream through the unmodified first user pair.
 /// Keep the zero-offset root; the live shader checks each lane's address.
 fn direct_store_root(program: &[Inst]) -> Option<(u32, i32)> {
@@ -298,7 +296,7 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
     let (pair, first) = if !raw {
         direct_store_root(&program).ok_or(Refusal::NoDirectStoreRoot)?
     } else if buffer_window(&program, users).is_err() {
-        live_view_root(&program, users).ok_or(Refusal::NoLiveViewRoot)?
+        live_view_root(&program, users).map_err(Refusal::NoLiveViewRoot)?
     } else {
         return Err(Refusal::BoundedRaw);
     };
