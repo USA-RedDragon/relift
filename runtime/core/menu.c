@@ -2083,8 +2083,8 @@ static void render(void)
         int n = view_rows(rows, title, sizeof title, &two);
         remember_focus(rows, n);
         bool dark = g.dark;
-        if (g.controls_scheme && ((!g.home && !*g.choice_key && !strcmp(title, "Controls")) ||
-                                  controller_port(g.choice_key) >= 0))
+        bool controls = !*g.choice_key && !strcmp(title, "Controls");
+        if (g.controls_scheme && (controls || controller_port(g.choice_key) >= 0))
             g.dark = g.controls_scheme == 2;
         pr->draw_settings(&g, rows, n, title, two);
         g.dark = dark;
