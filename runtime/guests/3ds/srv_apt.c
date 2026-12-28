@@ -165,7 +165,7 @@ static int is_registered(ctr_call *k)
 
 static int get_application_running_mode(ctr_call *k)
 {
-    k->cmd[2] = A.running;
+    k->cmd[2] = A.running + (A.running != APT_NO_APPLICATION && (ctr_p.new_cpu_config & 1u));
     return ctr_reply(k, CTR_OK, 2);
 }
 
@@ -277,9 +277,9 @@ static int get_program_id(ctr_call *k)
     return ctr_reply(k, CTR_OK, 3);
 }
 
-static int no(ctr_call *k)
+static int check_new_3ds(ctr_call *k)
 {
-    k->cmd[2] = 0;
+    k->cmd[2] = ctr_p.profile->model == RL_3DS_MODEL_NEW;
     return ctr_reply(k, CTR_OK, 2);
 }
 
@@ -371,8 +371,8 @@ static const ctr_cmd apt_cmds[] = {
     { 0x004F, "SetApplicationCpuTimeLimit", set_cpu_time_limit },
     { 0x0050, "GetApplicationCpuTimeLimit", get_cpu_time_limit },
     { 0x0058, "GetProgramID", get_program_id },
-    { 0x0101, "GetTargetPlatform", no },
-    { 0x0102, "CheckNew3DS", no },
+    { 0x0101, "GetTargetPlatform", check_new_3ds },
+    { 0x0102, "CheckNew3DS", check_new_3ds },
     { 0x0103, "GetApplicationRunningMode", get_application_running_mode },
     { 0x0104, "IsStandardMemoryLayout", yes },
 };

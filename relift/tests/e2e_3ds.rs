@@ -388,15 +388,210 @@ fn launch_model_explicit_new_does_not_boot_old_runtime() {
     );
 }
 
-#[test]
-fn launch_model_smdh_exclusive_uses_unavailable_refusal_by_default() {
-    check_launch_model_refusal(
-        "e2e-3ds-model-smdh-exclusive",
-        &model_cxi(1, Some(model_icon(0x1001))),
-        "cxi",
-        None,
-        "New Nintendo 3DS launch is not available yet:",
+fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
+    use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch};
+    fn service(a: &mut Arm, name: [u8; 8], len: u32, rd: u32) {
+        let lo = u32::from_le_bytes(name[..4].try_into().unwrap());
+        let hi = u32::from_le_bytes(name[4..].try_into().unwrap());
+        a.request(5, &[0x0005_0100, lo, hi, len, 0]);
+        a.0.push(0xE597_000C | rd << 12);
+    }
+    fn report(a: &mut Arm, word: &mut u32, rd: u32) {
+        a.0.push(0xE588_0000 | rd << 12 | *word * 4);
+        *word += 1;
+    }
+    fn reply(a: &mut Arm, word: &mut u32, handle: u32, request: &[u32], count: u32) {
+        a.request(handle, request);
+        for i in 0..count {
+            a.0.push(0xE597_0000 | i * 4);
+            report(a, word, 0);
+        }
+    }
+    fn linear(a: &mut Arm, word: &mut u32, at: u32, size: u32) {
+        a.mov32(0, 0x0001_0003);
+        a.mov32(1, at);
+        a.mov32(2, 0);
+        a.mov32(3, size);
+        a.mov32(4, 3);
+        a.0.push(0xEF00_0001);
+        report(a, word, 0);
+        report(a, word, 1);
+    }
+    let mut a = Arm::default();
+    let mut word = 0;
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, PRODUCT_DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001]);
+    a.mov32(8, PRODUCT_DATA + 8);
+    service(&mut a, *b"APT:U\0\0\0", 5, 9);
+    service(&mut a, *b"ptm:sysm", 8, 10);
+    reply(&mut a, &mut word, 9, &[0x0101_0000], 3);
+    reply(&mut a, &mut word, 9, &[0x0102_0000], 3);
+    reply(&mut a, &mut word, 10, &[0x040a_0000], 3);
+    reply(&mut a, &mut word, 9, &[0x0103_0000], 3);
+    reply(&mut a, &mut word, 10, &[0x0818_0040, 2], 2);
+    reply(&mut a, &mut word, 9, &[0x0103_0000], 3);
+    reply(&mut a, &mut word, 10, &[0x0818_0040, 0xfd], 2);
+    reply(&mut a, &mut word, 9, &[0x0103_0000], 3);
+    a.mov32(6, 0x1ff8_0000);
+    for offset in [0x30, 0x40, 0x44, 0x48] {
+        a.0.push(0xE596_0000 | offset);
+        report(&mut a, &mut word, 0);
+    }
+    a.mov32(1, 0xffff_8001);
+    a.mov32(2, 20);
+    a.0.push(0xEF00_002B);
+    for r in 0..=2 {
+        report(&mut a, &mut word, r);
+    }
+    linear(&mut a, &mut word, 0, 0x1000);
+    linear(&mut a, &mut word, 0x37bf_f000, 0x1000);
+    a.mov32(2, 0x37bf_fffc);
+    a.mov32(0, 0x1243_abcd);
+    a.0.extend([0xE582_0000, 0xE592_0000]);
+    report(&mut a, &mut word, 0);
+    linear(&mut a, &mut word, 0x37c0_0000, 0x1000);
+
+    service(&mut a, *b"hid:USER", 8, 6);
+    reply(&mut a, &mut word, 6, &[0x000a_0000], 2);
+    service(&mut a, *b"ir:rst\0\0", 6, 6);
+    a.request(6, &[0x0001_0000]);
+    a.0.extend([0xE597_000C, 0xE597_9010]);
+    a.mov32(11, 0x1000_0000);
+    a.0.push(0xE1A0_100B);
+    a.mov32(2, 1);
+    a.mov32(3, 0x1000_0000);
+    a.0.push(0xEF00_001F);
+    report(&mut a, &mut word, 0);
+    reply(&mut a, &mut word, 6, &[0x0002_0080, 10, 0], 2);
+    a.mov32(0, 150_000_000);
+    a.mov32(1, 0);
+    a.0.push(0xEF00_000A);
+    a.0.push(0xE1A0_0009);
+    a.mov32(2, 2_000_000_000);
+    a.mov32(3, 0);
+    a.0.push(0xEF00_0024);
+    report(&mut a, &mut word, 0);
+    a.0.extend([0xE59B_1010, 0xE08B_1201, 0xE591_0018]);
+    report(&mut a, &mut word, 0);
+    a.0.push(0xE591_0024);
+    report(&mut a, &mut word, 0);
+    a.0.push(0xE1A0_0008);
+    a.mov32(1, word * 4);
+    a.0.extend([0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
+    let mut code: Vec<u8> = a.0.into_iter().flat_map(u32::to_le_bytes).collect();
+    let text_len = u32::try_from(code.len()).unwrap();
+    assert!(text_len <= 0x1000);
+    code.resize(0x2000, 0);
+    code.extend_from_slice(b"srv:\0\0\0\0");
+    code.resize(0x2100, 0);
+    let mut image = ncch(&NcchSpec {
+        exheader: Some(ExHeaderSpec {
+            text: (0x0010_0000, text_len),
+            rodata: (0x0010_1000, 4),
+            data: (PRODUCT_DATA, 0x100),
+            services: vec![
+                "APT:U".into(),
+                "ptm:sysm".into(),
+                "hid:USER".into(),
+                "ir:rst".into(),
+            ],
+            flag2: 1,
+            ..Default::default()
+        }),
+        code,
+        extra: vec![(
+            "icon".into(),
+            model_icon(if exclusive { 0x1001 } else { 1 }),
+        )],
+        romfs: Vec::new(),
+        ..Default::default()
+    });
+    image[0x18c] = 2;
+    image[0x40c] = 3;
+    image
+}
+
+fn check_new_prod_launch(name: &str, exclusive: bool, model: Option<&str>) {
+    let (project, cache) = launch_model_fixture(name, &new_prod_cxi(exclusive), "cxi", model);
+    model_build(&project, &cache, false);
+    let host = cache.join("projects/sample/build/host");
+    let out = relift_proc::command(host.join(format!("sample{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .env(
+            "RELIFT_INPUT_SCRIPT",
+            "1+600:p1.zl,1+600:p1.a,1+600:p1.cstick_x=1,1+600:p1.cstick_y=-1",
+        )
+        .output()
+        .expect("ordinary generated New Prod runner");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let words: Vec<_> = out
+        .stdout
+        .chunks_exact(4)
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .collect();
+    assert_eq!(out.stdout.len(), 4 * words.len(), "{err}");
+    assert_eq!(
+        words,
+        [
+            0x0101_0080,
+            0,
+            1,
+            0x0102_0080,
+            0,
+            1,
+            0x040a_0080,
+            0,
+            1,
+            0x0103_0080,
+            0,
+            4,
+            0x0818_0040,
+            0,
+            0x0103_0080,
+            0,
+            3,
+            0x0818_0040,
+            0,
+            0x0103_0080,
+            0,
+            4,
+            6,
+            0x07c0_0000,
+            0x0640_0000,
+            0x0200_0000,
+            0,
+            0xf000_0000,
+            0,
+            0,
+            0x3000_0000,
+            0,
+            0x37bf_f000,
+            0x1243_abcd,
+            0xe0e0_1bf5,
+            0,
+            0x000a_0047,
+            0,
+            0,
+            0x0002_0040,
+            0,
+            0,
+            0x0900_4000,
+            0xff64_009c,
+        ],
+        "{err}"
     );
+}
+
+#[test]
+fn launch_model_smdh_exclusive_boots_new_prod_by_default() {
+    check_new_prod_launch("e2e-3ds-model-smdh-new-prod", true, None);
+}
+
+#[test]
+fn launch_model_explicit_new_boots_a_dual_compatible_prod_title() {
+    check_new_prod_launch("e2e-3ds-model-explicit-new-prod", false, Some("new"));
 }
 
 #[test]

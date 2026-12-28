@@ -58,16 +58,26 @@ static int fail(const char *what)
     return 1;
 }
 
+static int run_program(const rl_3ds_program *p, const rl_3ds_launch *new_launch, int argc, char **argv);
+
 int rl_3ds_main_with_launch(const rl_3ds_program *p, const rl_3ds_launch *launch, int argc, char **argv)
 {
     if (launch->new_exclusive && launch->model == RL_3DS_MODEL_OLD)
         return fail("This title requires a New Nintendo 3DS and cannot run with model = \"old\".");
-    if (launch->new_exclusive || launch->model == RL_3DS_MODEL_NEW)
-        return fail("New Nintendo 3DS launch is not available yet: New Nintendo 3DS memory layout.");
+    if (launch->new_exclusive || launch->model == RL_3DS_MODEL_NEW) {
+        if (!launch->new_prod)
+            return fail("New Nintendo 3DS launch is not available yet: only the CXI New Prod memory layout is supported.");
+        return run_program(p, launch, argc, argv);
+    }
     return rl_3ds_main(p, argc, argv);
 }
 
 int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
+{
+    return run_program(p, NULL, argc, argv);
+}
+
+static int run_program(const rl_3ds_program *p, const rl_3ds_launch *new_launch, int argc, char **argv)
 {
     const char *debug_path = NULL;
     ctr_display_opts screens = { .title = p->title };
@@ -112,7 +122,14 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     static const rl_guest_desc guest = { .name = "3ds", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
         return fail("cannot start the runtime core");
-    ctr_process_init();
+    if (new_launch) {
+        ctr_process_init_new_prod();
+        ctr_p.new_cpu_config = new_launch->cpu_config & 3u;
+        rl_log(RL_LOG_DEBUG, "3ds", "New CPU controls: fast clock %s, L2 %s; CPU and cache timing are not modeled",
+               ctr_p.new_cpu_config & 1u ? "on" : "off", ctr_p.new_cpu_config & 2u ? "on" : "off");
+    } else {
+        ctr_process_init();
+    }
     ctr_services_install();
     ctr_p.uploads = p->uploads;
     ctr_p.identity = p->identity;

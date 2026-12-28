@@ -1,6 +1,6 @@
 # New 3DS service gaps
 
-Relift reads the New 3DS system-mode field in an NCCH extended header but has no selectable New 3DS runtime profile. The runtime reports Old 3DS through APT and PTM. No existing profile exposes `qtm:u` or `mvd:STD`; all their rows remain missing. Exposing them requires a working New 3DS launch and a separate running Old 3DS refusal check.
+Relift can launch New Prod CXIs on the New profile and reports that profile through APT and PTM. No existing profile exposes `qtm:u` or `mvd:STD`; all their rows remain missing. Exposing them requires a separate running New service-discovery check and an Old refusal check.
 
 ## `qtm:u`
 

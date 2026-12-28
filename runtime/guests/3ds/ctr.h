@@ -330,6 +330,7 @@ typedef struct ctr_runtime_profile {
 typedef struct ctr_process {
     ctr_obj o;
     const ctr_runtime_profile *profile;
+    uint8_t new_cpu_config;
     rl_vm vm;
     bool vm_ready;
     /** @brief The kernel lock (recursive: a service may call kernel helpers). */

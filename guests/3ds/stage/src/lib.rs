@@ -524,10 +524,12 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 /// a CXI its extended header's.
 fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, BoxError> {
     use relift_3ds::program::{Launch, Model};
-    let launch = |new_exclusive| {
+    let launch = |new_exclusive, new_prod, cpu_config| {
         (p.model != Model::Default || new_exclusive).then_some(Launch {
             model: p.model,
             new_exclusive,
+            new_prod,
+            cpu_config,
         })
     };
     let entry = units
@@ -541,7 +543,7 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
             priority: relift_3ds::program::MAIN_PRIORITY,
             services: None,
             identity: None,
-            launch: launch(false),
+            launch: launch(false, false, 0),
             new_platform_label: false,
         },
         Input::Cxi => {
@@ -559,7 +561,11 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
                 stack: h.system.stack_size,
                 priority: i32::from(local.priority),
                 services: Some(local.services.clone()),
-                launch: launch(new_exclusive),
+                launch: launch(
+                    new_exclusive,
+                    local.new_mode() == relift_3ds_formats::exheader::NewMode::Prod,
+                    u8::from(local.cpu_804mhz()) | (u8::from(local.l2_cache()) << 1),
+                ),
                 new_platform_label: header.flags.platform() == 2
                     && !new_exclusive
                     && p.model != Model::New,

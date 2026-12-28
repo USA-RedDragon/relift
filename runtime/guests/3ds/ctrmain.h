@@ -96,6 +96,8 @@ typedef enum rl_3ds_model {
 typedef struct rl_3ds_launch {
     rl_3ds_model model;
     uint8_t new_exclusive;
+    uint8_t new_prod;
+    uint8_t cpu_config;
 } rl_3ds_launch;
 
 RL_RUNTIME_API int rl_3ds_main_with_launch(const rl_3ds_program *p, const rl_3ds_launch *launch, int argc, char **argv);

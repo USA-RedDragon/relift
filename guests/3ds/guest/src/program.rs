@@ -432,6 +432,10 @@ pub struct Launch {
     pub model: Model,
     /// The selected executable declares itself New-exclusive in its SMDH.
     pub new_exclusive: bool,
+    /// The selected executable requests the New Prod application memory profile.
+    pub new_prod: bool,
+    /// Requested CPU controls in PTM order: fast clock, then L2.
+    pub cpu_config: u8,
 }
 
 /// `program.c`: the program's description for `rl_3ds_main` and `main`.
@@ -543,8 +547,10 @@ pub fn program_c(
         };
         let _ = writeln!(
             s,
-            "static const rl_3ds_launch launch = {{ {model}, {}u }};",
+            "static const rl_3ds_launch launch = {{ {model}, {}u, {}u, {}u }};",
             u8::from(launch.new_exclusive),
+            u8::from(launch.new_prod),
+            launch.cpu_config,
         );
         "rl_3ds_main_with_launch(&prog, &launch, argc, argv)"
     } else {

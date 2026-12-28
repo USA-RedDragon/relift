@@ -870,7 +870,7 @@ For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](ht
 
 #### New 3DS model and services
 
-- Missing: Relift always reports an Old 3DS today. There is no New 3DS launch profile, and `qtm:u` and `mvd:STD` remain unavailable. The documented `mvd:STD` image-size calculation is blocked on a real New 3DS service path; other commands also lack service-side evidence.
+- Missing: New Prod CXIs can launch on the New profile; other New application memory modes remain unavailable. Neither Old nor New models CPU or cache timing. The New profile records clock and L2 requests without modeling their timing effects. `qtm:u` and `mvd:STD` remain unavailable; the image-size calculation still needs a New-only service path, and other commands lack service-side evidence.
 - Verify: Run authored New 3DS and Old 3DS programs through service discovery. The former must reach the calculation and the latter must still be refused. See the [New 3DS service notes](docs/coverage/3ds/NEW3DS-SERVICES.md) for the per-command gaps.
 
 #### PICA200 texture, geometry and display edges (large; needs console captures for ordering)

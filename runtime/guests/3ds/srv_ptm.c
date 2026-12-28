@@ -16,14 +16,21 @@ static int word(ctr_call *k, uint32_t v)
     return ctr_reply(k, CTR_OK, 2);
 }
 
-static int ok(ctr_call *k) { return ctr_reply(k, CTR_OK, 1); }
+
 static int get_adapter_state(ctr_call *k) { return word(k, 1); }
 static int get_shell_state(ctr_call *k) { return word(k, 1); }
 static int get_battery_level(ctr_call *k) { return word(k, 5); }
 static int get_battery_charge_state(ctr_call *k) { return word(k, 0); }
 static int get_pedometer_state(ctr_call *k) { return word(k, 0); }
 static int get_total_step_count(ctr_call *k) { return word(k, 0); }
-static int check_new_3ds(ctr_call *k) { return word(k, 0); }
+static int check_new_3ds(ctr_call *k) { return word(k, ctr_p.profile->model == RL_3DS_MODEL_NEW); }
+
+static int configure_new_3ds_cpu(ctr_call *k)
+{
+    if (ctr_p.profile->model == RL_3DS_MODEL_NEW)
+        ctr_p.new_cpu_config = k->cmd[1] & 3u;
+    return ctr_reply(k, CTR_OK, 1);
+}
 
 static int get_step_history(ctr_call *k)
 {
@@ -58,7 +65,7 @@ static const ctr_cmd sysm_cmds[] = {
     { 0x0007, "GetBatteryLevel", get_battery_level },
     { 0x0008, "GetBatteryChargeState", get_battery_charge_state },
     { 0x040A, "CheckNew3DS", check_new_3ds },
-    { 0x0818, "ConfigureNew3DSCPU", ok },
+    { 0x0818, "ConfigureNew3DSCPU", configure_new_3ds_cpu },
 };
 
 CTR_SERVICE_TABLE(ptmu, ptmu_cmds)
