@@ -141,6 +141,14 @@ and [3dbrew SVC](https://www.3dbrew.org/wiki/SVC) for ABI and query results;
 for the two missing-ID error values only. Those values have not been
 independently verified against hardware.
 
+## 0x2A GetSystemInfo: memory region selector
+
+[3dbrew](https://www.3dbrew.org/wiki/SVC#GetSystemInfo) documents type
+`0` parameters `0`–`3`. An undocumented parameter stops by name rather
+than returning a successful zero as
+[Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
+does. Relift still accounts only for the application region.
+
 ## 0x2B GetProcessInfo: handle counts and process properties
 
 `r1` holds the process handle and `r2` the selector. `r0` gives the

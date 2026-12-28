@@ -696,7 +696,7 @@ static int svc_system_info(rl_ctx *c, ctr_thread *t)
         c->r[0] = CTR_INVALID_ENUM;
         return RL_OK;
     }
-    if (type == 0) {
+    if (type == 0 && param <= 3) {
         c->r[0] = CTR_OK;
         out64(c, param == 0 || param == 1 ? ctr_p.committed : 0);
         return RL_OK;

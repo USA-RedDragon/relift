@@ -1862,6 +1862,18 @@ TEST(open_process_repeated_lookup_returns_independently_owned_handles)
     CHECK_EQ(c->r[1], pid);
 }
 
+TEST(system_memory_info_stops_for_an_undocumented_region)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = 0;
+    c->r[2] = 4;
+    CHECK_EQ(svc(c, 0x2A), RL_PENDING);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+}
+
 TEST(process_memory_query_uses_the_requested_process_and_range)
 {
     if (!T_FIXTURE(boot()))
