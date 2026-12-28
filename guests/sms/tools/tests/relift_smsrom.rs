@@ -60,6 +60,75 @@ fn json_reports_everything() {
     assert_eq!(v["mapper"]["sega_stores"], 1);
 }
 
+fn header_size_fixture(code: u8) -> Vec<u8> {
+    let mut rom = vec![0xc9; 0x8000];
+    rom[..3].copy_from_slice(&[0xc3, 0x10, 0x00]);
+    rom[0x10..0x12].copy_from_slice(&[0x18, 0xfe]);
+    rom[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    rom[0x7ffe] = 0x5a;
+    rom[0x7fff] = 0x40 | code;
+    rom
+}
+
+#[test]
+fn info_reports_all_nominal_header_size_nibbles() {
+    let d = dir("smsrom-header-size-info");
+    let nominal = [
+        Some(262_144),
+        Some(524_288),
+        Some(1_048_576),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(8_192),
+        Some(16_384),
+        Some(32_768),
+        Some(49_152),
+        Some(65_536),
+        Some(131_072),
+    ];
+    for (code, bytes) in (0u8..16).zip(nominal) {
+        let rom = header_size_fixture(code);
+        let f = put(&d, "header.sms", &rom);
+        let out = smsrom(&d, &["info", path(&f), "--json"]);
+        assert!(out.status.success(), "code ${code:X}: {:?}", out.stderr);
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+        let h = &report["header"];
+        assert_eq!(h["region_code"], 4, "code ${code:X}");
+        assert_eq!(h["size_code"], code, "code ${code:X}");
+        let expected = serde_json::json!(bytes);
+        assert_eq!(
+            h.get("size_bytes"),
+            Some(&expected),
+            "nominal size for code ${code:X}"
+        );
+        let out = smsrom(&d, &["info", path(&f)]);
+        assert!(out.status.success(), "code ${code:X}: {:?}", out.stderr);
+        let text = String::from_utf8_lossy(&out.stdout);
+        let size = bytes.map_or_else(|| "unused".to_owned(), |n| format!("{n} bytes"));
+        let line = format!("  size code: ${code:X} ({size})");
+        assert!(text.lines().any(|l| l == line), "{text}");
+    }
+}
+
+#[test]
+fn lift_keeps_bytes_when_nominal_size_disagrees_with_the_file() {
+    for (code, case) in [(0x0a, "smaller"), (0x0f, "larger")] {
+        let d = dir(&format!("smsrom-header-size-{case}"));
+        let rom = header_size_fixture(code);
+        let f = put(&d, "header.sms", &rom);
+        let out = smsrom(&d, &["lift", path(&f), "--out", "."]);
+        assert!(out.status.success(), "{case}: {:?}", out.stderr);
+        let artifact = std::fs::read(d.join("c/rom.bin")).expect("lifted cart image");
+        assert_eq!(artifact.len(), rom.len(), "{case}: emitted image length");
+        assert!(artifact == rom, "{case}: emitted image contents changed");
+    }
+}
+
 #[test]
 fn text_reports_the_main_lines() {
     let d = dir("smsrom-text");
