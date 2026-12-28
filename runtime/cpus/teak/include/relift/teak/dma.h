@@ -14,7 +14,9 @@ typedef struct {
 } rl_teak_ahbm;
 
 typedef struct {
-    uint16_t active, enable, regs[8][16];
+    bool channel_status;
+    uint16_t active, enable, pause, queued, ended, regs[8][16];
+    uint16_t last[2], addresses[8][4];
     rl_teak_ahbm ports[3];
     rl_teak_bus_fn bus;
     rl_teak_memory_fn memory;
@@ -167,8 +169,43 @@ static inline const char *rl_teak_dma_run(rl_teak_dma *dma, uint16_t *data, size
         addr[0] += r[7 + 2 * axis];
         addr[1] += r[8 + 2 * axis];
     }
+    if (!dma->channel_status) {
+        rl_teak_icu_trigger(icu, 0x8000);
+        return NULL;
+    }
+    uint16_t bit = (uint16_t)(1u << dma->active);
+    dma->ended |= bit;
+    dma->enable &= (uint16_t)~bit;
+    uint16_t *snapshot = dma->addresses[dma->active];
+    dma->last[0] = snapshot[0] = r[0];
+    dma->last[1] = snapshot[1] = r[2];
+    snapshot[2] = r[1];
+    snapshot[3] = r[3];
     rl_teak_icu_trigger(icu, 0x8000);
     return NULL;
+}
+
+static inline const char *rl_teak_dma_start(rl_teak_dma *dma, uint16_t *data, size_t words, rl_teak_icu *icu)
+{
+    uint16_t bit = (uint16_t)(1u << dma->active);
+    dma->enable |= bit;
+    dma->ended &= (uint16_t)~bit;
+    if (dma->pause & bit) {
+        dma->queued |= bit;
+        return NULL;
+    }
+    dma->queued &= (uint16_t)~bit;
+    return rl_teak_dma_run(dma, data, words, icu);
+}
+
+static inline bool rl_teak_dma_status(const rl_teak_dma *dma, unsigned offset, uint16_t *value)
+{
+    if (offset >= 0x188 && offset <= 0x18c) *value = dma->ended;
+    else if (offset == 0x194 || offset == 0x196) *value = dma->last[(offset - 0x194) / 2];
+    else if (offset >= 0x1e0 && offset <= 0x1e6) *value = dma->addresses[dma->active][(offset - 0x1e0) / 2];
+    else if ((offset >= 0x198 && offset <= 0x1b4) || (offset >= 0x1e8 && offset <= 0x1fe)) *value = 0;
+    else return false;
+    return true;
 }
 
 #endif

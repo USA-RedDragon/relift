@@ -283,8 +283,10 @@ mod tests {
             spec.files.push(("b.tlf".into(), bytes.clone()));
         }
         if case == "dma" {
-            let mut dma = b"TLF0\0\x01\0\0\0\0\x0a\0\0\0\0\0\x14\0\0\0".to_vec();
-            for word in [0x0400u16, 0x6d00, 0x0481, 0x7dde, 0x57f0] {
+            let mut dma = b"TLF0\0\x01\0\0\0\0\x12\0\0\0\0\0\x14\0\0\0".to_vec();
+            for word in [
+                0x0400u16, 0x6d00, 0x0481, 0x7dde, 0x6d8c, 0x0400, 0x7d08, 0x0000, 0x57f0,
+            ] {
                 dma.extend_from_slice(&word.to_le_bytes());
             }
             spec.files.push(("dma.tlf".into(), dma));

@@ -14,10 +14,11 @@ static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
         w9(t, RAM + 2 * i, 2, write ? 0xaaaa : 0x9750 + i);
         w9(t, DSP, 2, write ? 0x9750 + i : 0xaaaa);
     }
+    ndst_both(t, 128);
     w9(t, DSP + 8, 2, 0x5003);
     w9(t, DSP + 4, 2, 0);
-    const uint16_t code[] = {0x0400, 0x6d00, 0x0481, 0x7dde, 0x57f0};
-    for (unsigned i = 0; i < 5; ++i) w9(t, DSP, 2, code[i]);
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0481, 0x7dde, 0x6d8c, 0x0400, 0x7d08, 0, 0x57f0};
+    for (unsigned i = 0; i < 9; ++i) w9(t, DSP, 2, code[i]);
     ndst_both(t, 256);
     tx_reg(t, 0x81be, 3);
     tx_reg(t, 0x8184, 8);
@@ -57,6 +58,8 @@ static void full_dma(unsigned burst, bool write)
     dma_setup(t, burst, burst, write);
     CHECK(!rl_nds_stop_reason(t->m));
     verify_dma(t, burst, write);
+    CHECK_EQ(t->m->nwram[0x80010], 8);
+    CHECK_EQ(rl_teak_data_read(&t->m->dd.dsp.cpu, 0x8184) & 8, 0);
     CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x8000, 0x8000);
     CHECK_EQ(rl_teak_data_read(&t->m->dd.dsp.cpu, 0x80e0), 0);
 }

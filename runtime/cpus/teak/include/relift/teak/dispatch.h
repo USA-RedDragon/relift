@@ -83,20 +83,66 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
     }
     if (offset >= 0xc0 && offset < 0xe0) return rl_teak_apbp_mmio(&c->apbp, offset - 0xc0, write, value);
     if (offset >= 0xe0 && offset <= 0xf2) return rl_teak_ahbm_mmio(&c->dma, offset, write, value);
+    if (c->dma.channel_status && !write && rl_teak_dma_status(&c->dma, offset, value)) return true;
+    if (c->dma.channel_status && offset == 0x186) {
+        if (!write) *value = c->dma.pause;
+        else {
+            unsigned ready = c->dma.queued & ~*value;
+            if (ready & (ready - 1)) {
+                c->stop = "teak.dma.arbitration";
+                return true;
+            }
+            c->dma.pause = *value & 255;
+            if (ready) {
+                uint16_t selected = c->dma.active;
+                c->dma.active = 0;
+                while (!(ready & (1u << c->dma.active))) ++c->dma.active;
+                c->stop = rl_teak_dma_start(&c->dma, c->data, c->data_words, &c->icu);
+                c->dma.active = selected;
+            }
+        }
+        return true;
+    }
     if (offset == 0x184 || offset == 0x1be) {
         uint16_t *reg = offset == 0x184 ? &c->dma.enable : &c->dma.active;
         if (write && offset == 0x1be && *value >= 8) return false;
-        if (write) *reg = *value;
+        if (c->dma.channel_status && write && offset == 0x184) {
+            *reg = *value & 255;
+            c->dma.queued &= *reg;
+        } else if (write) *reg = *value;
         else *value = *reg;
         return true;
     }
     if (offset >= 0x1c0 && offset <= 0x1de) {
         uint16_t *reg = &c->dma.regs[c->dma.active][(offset - 0x1c0) / 2];
-        if (write && offset == 0x1da && (*value & ~0x4ffu)) return false;
-        if (write) *reg = *value;
+        if (!c->dma.channel_status) {
+            if (write && offset == 0x1da && (*value & ~0x4ffu)) return false;
+            if (write) *reg = *value;
+            else *value = *reg;
+            if (write && offset == 0x1de && *value == 0x40c0)
+                c->stop = rl_teak_dma_run(&c->dma, c->data, c->data_words, &c->icu);
+            return true;
+        }
+        if (write && offset == 0x1da && (*value & ~0x6ffu)) return false;
+        if (write && offset == 0x1de) {
+            uint16_t bit = (uint16_t)(1u << c->dma.active);
+            if (*value & 0x4000) {
+                if ((*value & 0x38) || (c->dma.regs[c->dma.active][13] & 0x100)) {
+                    c->stop = "teak.dma.repeat";
+                    return true;
+                }
+                if ((*value & 0xff) != 0xc0 && (*value & 0xff) != 0xc4) {
+                    c->stop = "teak.dma.control";
+                    return true;
+                }
+                c->stop = rl_teak_dma_start(&c->dma, c->data, c->data_words, &c->icu);
+            } else if (*value & 0x8000) {
+                c->dma.queued &= (uint16_t)~bit;
+                c->dma.enable &= (uint16_t)~bit;
+            }
+            *reg = *value & 255;
+        } else if (write) *reg = !*value && offset >= 0x1c8 && offset <= 0x1cc ? 1 : *value;
         else *value = *reg;
-        if (write && offset == 0x1de && *value == 0x40c0)
-            c->stop = rl_teak_dma_run(&c->dma, c->data, c->data_words, &c->icu);
         return true;
     }
     if (offset >= 0x200 && offset < 0x280) return rl_teak_icu_mmio(&c->icu, offset, write, value);
