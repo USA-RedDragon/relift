@@ -3978,6 +3978,356 @@ refs = ["ppu-obp-scanline.png"]
 timeout_frames = 8
 
 [[case]]
+id = "ppu-vblank-span-dmg"
+rom = "ppu-vblank-span.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-mgb"
+rom = "ppu-vblank-span.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-sgb"
+rom = "ppu-vblank-span.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-sgb2"
+rom = "ppu-vblank-span.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-dmg"
+rom = "ppu-lcd-stat-lyc.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-mgb"
+rom = "ppu-lcd-stat-lyc.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-sgb"
+rom = "ppu-lcd-stat-lyc.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-sgb2"
+rom = "ppu-lcd-stat-lyc.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-blank-before-dmg"
+rom = "ppu-lcd-blank-before.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-off-dmg"
+rom = "ppu-lcd-blank-off.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-first-dmg"
+rom = "ppu-lcd-blank-first.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-after-dmg"
+rom = "ppu-lcd-blank-after.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-vblank-span-cgb0"
+rom = "ppu-vblank-span.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-cgbb"
+rom = "ppu-vblank-span.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-cgb"
+rom = "ppu-vblank-span.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-cgbe"
+rom = "ppu-vblank-span.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-vblank-span-agb"
+rom = "ppu-vblank-span.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-cgb0"
+rom = "ppu-lcd-stat-lyc.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-cgbb"
+rom = "ppu-lcd-stat-lyc.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-cgb"
+rom = "ppu-lcd-stat-lyc.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-cgbe"
+rom = "ppu-lcd-stat-lyc.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-stat-lyc-agb"
+rom = "ppu-lcd-stat-lyc.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcd-blank-before-cgb"
+rom = "ppu-lcd-blank-before.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-before-cgbe"
+rom = "ppu-lcd-blank-before.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-before-agb"
+rom = "ppu-lcd-blank-before.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-off-cgb"
+rom = "ppu-lcd-blank-off.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-short-cgbe"
+rom = "ppu-lcd-blank-short.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-off-cgbe"
+rom = "ppu-lcd-blank-off.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-off-agb"
+rom = "ppu-lcd-blank-off.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-first-cgb"
+rom = "ppu-lcd-blank-first.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-first-cgbe"
+rom = "ppu-lcd-blank-first.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-first-agb"
+rom = "ppu-lcd-blank-first.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-bg-white.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-after-cgb"
+rom = "ppu-lcd-blank-after.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-after-cgbe"
+rom = "ppu-lcd-blank-after.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-lcd-blank-after-agb"
+rom = "ppu-lcd-blank-after.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-window-black.png"]
+timeout_frames = 8
+
+[[case]]
 id = "reg-lcd-bus-dmg-dmg"
 rom = "register-lcd-bus.gb"
 local = true

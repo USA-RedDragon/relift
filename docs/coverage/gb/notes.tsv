@@ -84,11 +84,9 @@ registers	partial	0xFF20	Maximum length shown; add isolated nonzero programmed l
 registers	partial	0xFF21	DAC gating/envelope tested; add live envelope writes across CGB revisions plus direct readback.
 registers	partial	0xFF22	No dedicated width-switch lockup/recovery test; add timed NR43 width/divisor writes plus readback.
 registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retrigger near DIV edge and direct control read mask.
-registers	partial	0xFF40	Mode-3 access and individual bit effects covered, not complete LCD disable/restart behavior; add output and LY/STAT assertions on both models.
-registers	partial	0xFF41	Missing isolated enable-mask/read-only-bit assertions and combined interrupt-source blocking; add timed STAT mask/edge matrix.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
 registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
-registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
+registers	partial	0xFF45	Lifted LYC readback with LCD off and STAT coincidence, OR blocking and re-arm with LCD on are proven; coincidence and STAT IRQ on LCD restart with LYC=0 need an independent hardware timing oracle.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
 registers	partial	0xFF4A	Add timed WY latch and reset comparison across DMG and CGB, with late writes before/after comparator.
 registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
@@ -117,9 +115,7 @@ registers	partial	mbc5:0x2000	ABI changes a low selector to 3 and lifted test us
 registers	partial	mbc5:0x3000	Need 512-bank fixture comparing banks 0/100 and FF/1FF, mask upper seven bits, and preserve the low byte.
 modes	partial	ppu.cgbdmg	Header compatibility gate is not title/hash/key selection evidence. Add exact CGB-compat frames for known Nintendo title, fallback, and override when exposed.
 modes	partial	ppu.cgbpal	Add independent BG/OBJ auto-increment/wrap, RGB555 known ramp and blocked read/write render controls.
-modes	partial	ppu.lcdoff	Powering off incidental to those ROMs. Add DMG and CGB LCD off/on assertions for LY, STAT, blank/repeated frame, and first-frame timing.
 modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX and verify remaining dots to next mode 2.
-modes	partial	ppu.mode1	Cadence and late LY states are not a complete 4560-dot VBlank proof; add both VBlank endpoint timestamps and all ten lines.
 modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/10-entry checks and explicit first-line exception after LCD on.
 modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. Add timed exit for normal WX and WX=0 plus nonzero SCX, and worst-case OBJ penalty.
 modes	partial	ppu.opri	Base priority present; no $FF6C renderer consumer found. Add overlapping sprites where X order and OAM order disagree, toggled on one CGB ROM.

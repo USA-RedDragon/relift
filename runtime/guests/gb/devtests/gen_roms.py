@@ -1482,6 +1482,94 @@ def vram_bank_render_png():
     return raster_png(row * 144, channels=3)
 
 
+def ppu_vblank_span(cgb):
+    """STAT Mode 1 and Mode 2 IRQs sample TIMA at the same instruction boundary."""
+    failures = []
+
+    def expect(value):
+        slot = len(failures) + 1
+        at = FAIL_AT + 8 * slot
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 255, at >> 8])
+
+    def sample(fast):
+        code = wait_stat(2) + write(0xFFFF, 2) + write(0xFF0F, 0)
+        code += write(0xFF07, 0) + write(0xFF05, 0) + write(0xFF06, 0) + write(0xFF07, 5)
+        code += write(0xFF45, 0xFF) + wait_stat(3)
+        code += bytes([0x06, 0]) + write(0xFF41, 0x10) + write(0xFF0F, 0)
+        code += bytes([0xFB, 0, 0x76, 0])
+        code += bytes([0x78]) + expect(1) + bytes([0x7B]) + expect(144)
+        code += write(0xFF41, 0x20) + bytes([0x76, 0, 0xF3, 0x78]) + expect(2)
+        code += bytes([0x7B]) + expect(0) + bytes([0x7C, 0x95])
+        code += expect((4560 * (2 if fast else 1) // 16) & 255) + write(0xFF41, 0)
+        return code
+
+    irq = bytes.fromhex("f5 f0 05 6c 67 f0 44 5f 04 f1 d9")
+    code = bytes.fromhex("f3 31 fe df") + sample(False)
+    if cgb:
+        code += cgb_double_speed() + sample(True)
+    return cartridge([(0x150, code + PASS), (0x48, irq), (FAIL_AT, FAIL), *failures], cgb=cgb)
+
+
+def ppu_lcd_stat_lyc(cgb):
+    """Exercise STAT source blocking and LYC readback across a VBlank LCD restart."""
+    failures = []
+
+    def expect(value):
+        slot = len(failures) + 1
+        at = FAIL_AT + 8 * slot
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 255, at >> 8])
+
+    def stat(mask, value):
+        return load(0xFF41) + bytes([0xE6, mask]) + expect(value)
+
+    def pending(value):
+        return load(0xFF0F) + bytes([0xE6, 2]) + expect(value)
+
+    def lyc(value):
+        return write(0xFF45, value) + load(0xFF45) + expect(value)
+
+    code = bytes([0xF3]) + write(0xFFFF, 0)
+    code += bytes.fromhex("f0 44 fe 8f 20 fa") + wait_stat(3)
+    code += lyc(0xFF) + write(0xFF41, 0x57) + stat(0xFF, 0xD3)
+    code += write(0xFF0F, 0) + pending(0)
+    code += wait_stat(1) + load(0xFF44) + expect(144) + pending(2)
+    code += write(0xFF0F, 0) + lyc(144) + stat(7, 5) + pending(0)
+    code += write(0xFF41, 0x40) + stat(0x7F, 0x45) + pending(0)
+    code += lyc(0xFF) + stat(7, 1) + pending(0)
+    code += bytes.fromhex("f0 44 e0 45") + stat(7, 5) + pending(2)
+    code += write(0xFF40, 0) + load(0xFF40) + expect(0) + bytes(128)
+    code += load(0xFF44) + expect(0) + stat(3, 0) + lyc(0xA5)
+    code += write(0xFF41, 0) + write(0xFF0F, 0)
+    code += write(0xFF40, 0x91) + load(0xFF40) + expect(0x91)
+    code += wait_stat(1) + load(0xFF44) + expect(144)
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL), *failures], cgb=cgb)
+
+
+def ppu_lcd_blank_lifecycle(cgb, stage):
+    """Observe disabled, first-restarted and later LCD output after a dark frame."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xFF)
+    code += fill_pairs(0x8000, 8, 0, 0)
+    code += copy(0x3000, 0x9800, 1024)
+    if cgb:
+        code += write(0xFF68, 0x80) + write(0xFF69, 0) + write(0xFF69, 0)
+        code += write(0xFF4F, 1) + copy(0x3000, 0x9800, 1024) + write(0xFF4F, 0)
+    code += write(0xFF40, 0x91)
+    code += (wait_stat(0) + wait_stat(1)) * 4
+    if stage != "before":
+        code += write(0xFF40, 0)
+        iterations = 1 if stage == "short" else 20
+        code += bytes([0x0E, iterations, 0x06, 0, 0x05, 0x20, 0xFD, 0x0D, 0x20, 0xF8])
+    if stage in ("first", "after"):
+        code += write(0xFF40, 0x91) + wait_stat(1)
+        if stage == "after":
+            code += (wait_stat(0) + wait_stat(1)) * 2
+    code += bytes([0x40, 0x18, 0xFE])
+    return cartridge([(0x150, code), (0x3000, bytes(1024))], cgb=cgb)
+
+
 def ppu_ly_readonly_rom(cgb):
     """Check all ordinary lines and LY read-only behavior, plus the early line-153 reset."""
     def sample():
@@ -1791,6 +1879,19 @@ ROMS = {
     "vram-bank-register.gbc": lambda: vram_bank_register_rom(True),
     "vram-bank-render.gbc": vram_bank_render_rom,
     "vram-bank-render-upper.gbc": lambda: vram_bank_render_rom(True),
+    "ppu-vblank-span.gb": lambda: ppu_vblank_span(False),
+    "ppu-lcd-stat-lyc.gb": lambda: ppu_lcd_stat_lyc(False),
+    "ppu-lcd-blank-before.gb": lambda: ppu_lcd_blank_lifecycle(False, "before"),
+    "ppu-lcd-blank-off.gb": lambda: ppu_lcd_blank_lifecycle(False, "off"),
+    "ppu-lcd-blank-first.gb": lambda: ppu_lcd_blank_lifecycle(False, "first"),
+    "ppu-lcd-blank-after.gb": lambda: ppu_lcd_blank_lifecycle(False, "after"),
+    "ppu-vblank-span.gbc": lambda: ppu_vblank_span(True),
+    "ppu-lcd-stat-lyc.gbc": lambda: ppu_lcd_stat_lyc(True),
+    "ppu-lcd-blank-before.gbc": lambda: ppu_lcd_blank_lifecycle(True, "before"),
+    "ppu-lcd-blank-short.gbc": lambda: ppu_lcd_blank_lifecycle(True, "short"),
+    "ppu-lcd-blank-off.gbc": lambda: ppu_lcd_blank_lifecycle(True, "off"),
+    "ppu-lcd-blank-first.gbc": lambda: ppu_lcd_blank_lifecycle(True, "first"),
+    "ppu-lcd-blank-after.gbc": lambda: ppu_lcd_blank_lifecycle(True, "after"),
     "ppu-ly-readonly.gb": lambda: ppu_ly_readonly_rom(False),
     "ppu-ly-readonly.gbc": lambda: ppu_ly_readonly_rom(True),
     "ppu-dmg-palettes.gb": lambda: ppu_dmg_palette_selectors(False),
