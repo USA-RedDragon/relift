@@ -591,6 +591,106 @@ fn trap_disc() -> Vec<u8> {
     image
 }
 
+fn edc_probe_rom() -> Vec<u8> {
+    let mut rom = trap_rom(false);
+    let at = 0x1200 + words_find(&rom[0x1200..0x1300], &[0x4a78, 0x8068, 0x67fa]);
+    emit_words(
+        &mut rom,
+        at + 6,
+        &[
+            0x31fc, 0x000c, 0x8004, 0x3038, 0x8006, 0x0240, 0x0080, 0x31c0, 0x8020, 0x31fc, 0x0006,
+            0x8004, 0x3238, 0x8006, 0x11c1, 0x8020, 0x31fc, 0x600d, 0x8022, 0x60fe,
+        ],
+    );
+    rom
+}
+
+const SECTOR_BYTES: usize = 2352;
+const PACK_STRIDE: usize = SECTOR_BYTES + 1 + 96;
+const EDC_PROBE_LBA: usize = 1;
+
+fn read_edc_probe(root: &Path, exe: &Path) -> u8 {
+    success(
+        &relift_proc::command(exe)
+            .args(["--headless", "--frames", "180", "--dump-ram", "ram.bin"])
+            .current_dir(root)
+            .env("RELIFT_REPORT_DIR", root)
+            .output()
+            .unwrap(),
+    );
+    let ram = std::fs::read(root.join("ram.bin")).unwrap();
+    assert_eq!(&ram[0x1002..0x1004], &[0x60, 0x0d], "sector read completed");
+    assert_eq!(ram[0x1000], EDC_PROBE_LBA as u8, "decoded BCD frame");
+    ram[0x1001]
+}
+
+#[test]
+fn disc_edc_preserves_a_legacy_pack_and_detects_changes_to_a_checked_pack() {
+    let root = tiny::scratch("e2e-segacd-legacy-edc");
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("edc.iso");
+    relift_cache::write_if_changed(&image, &disc()).unwrap();
+    let exe = compile(&root, &image, &edc_probe_rom());
+    let asset = std::fs::read_dir(exe.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "sectors"))
+        .unwrap();
+    let original = std::fs::read(&asset).unwrap();
+    assert_eq!(read_edc_probe(&root, &exe), 0x80, "new cooked pack");
+
+    let mut legacy = original.clone();
+    let (records, tail) = legacy.as_chunks_mut::<PACK_STRIDE>();
+    assert!(tail.is_empty());
+    for record in records {
+        record[2064..2068].fill(0);
+        record[SECTOR_BYTES] &= 1;
+    }
+    if let Some(old) = std::env::var_os("RELIFT_TEST_SEGACD_OLD_PACK") {
+        let archived = std::fs::read(old).unwrap();
+        assert_eq!(legacy, archived, "old packer output");
+        legacy = archived;
+    }
+    relift_cache::write_if_changed(&asset, &legacy).unwrap();
+    assert_eq!(read_edc_probe(&root, &exe), 0x80, "legacy cooked pack");
+
+    let mut changed = original;
+    changed[EDC_PROBE_LBA * PACK_STRIDE + 0x180] ^= 1;
+    relift_cache::write_if_changed(&asset, &changed).unwrap();
+    assert_eq!(read_edc_probe(&root, &exe), 0, "changed checked sector");
+
+    let raw_root = root.join("raw");
+    std::fs::create_dir(&raw_root).unwrap();
+    let cue = raw_root.join("edc.cue");
+    relift_cache::write_if_changed(
+        &cue,
+        b"FILE \"edc.bin\" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    let (records, tail) = changed.as_chunks::<PACK_STRIDE>();
+    assert!(tail.is_empty());
+    let raw: Vec<u8> = records
+        .iter()
+        .flat_map(|record| record[..SECTOR_BYTES].iter().copied())
+        .collect();
+    relift_cache::write_if_changed(&raw_root.join("edc.bin"), &raw).unwrap();
+    let exe = compile(&raw_root, &cue, &edc_probe_rom());
+    let asset = std::fs::read_dir(exe.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "sectors"))
+        .unwrap();
+    let packed = std::fs::read(asset).unwrap();
+    assert_eq!(packed[SECTOR_BYTES], 2, "raw good EDC remains checked");
+    assert_eq!(packed[EDC_PROBE_LBA * PACK_STRIDE + SECTOR_BYTES], 4);
+    assert_eq!(
+        read_edc_probe(&raw_root, &exe),
+        0x80,
+        "raw mismatch compatibility"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn toc_disc() -> Vec<u8> {
     let mut image = trap_disc();
     let mut probe = vec![0x7400, 0x244f];

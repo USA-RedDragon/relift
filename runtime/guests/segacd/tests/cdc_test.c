@@ -86,7 +86,7 @@ static void decode_one(int32_t lba)
     reg(0x1, 0x20 | 0x02);
     reg(0xA, 0x80 | 0x04);
     reg(0xB, 0x00);
-    segacd_cdc_decode(&c, lba, raw);
+    segacd_cdc_decode_source(&c, lba, raw, true);
 }
 
 TEST(cdc_register_address_autoincrements_and_wraps)
@@ -142,7 +142,7 @@ TEST(cdc_decodes_mode1_sector_with_header_status_and_irq5)
     CHECK_EQ(c.ram[p + 2341], 0xFF);
     CHECK_EQ(c.ram[p + 2351], 0x00);
     CHECK_EQ(get(0xE), 0x00);
-    CHECK_EQ(get(0xC), 0x80);
+    CHECK_EQ(get(0xC), 0);
     CHECK_EQ(get(0xF), 0x00);
     CHECK(!c.irq.pending);
     CHECK_EQ(get(0xF), 0x80);
@@ -157,14 +157,32 @@ TEST(cdc_decodes_mode1_sector_with_header_status_and_irq5)
 TEST(cdc_decoder_disabled_or_unreadable_sector_does_nothing)
 {
     setup();
-    segacd_cdc_decode(&c, 0, raw);
+    segacd_cdc_decode_source(&c, 0, raw, true);
     CHECK_EQ(c.decoded, 0u);
     reg(0xA, 0x80);
-    segacd_cdc_decode(&c, 0, NULL);
+    segacd_cdc_decode_source(&c, 0, NULL, false);
     CHECK_EQ(c.decoded, 0u);
-    segacd_cdc_decode(&c, 0, raw);
+    segacd_cdc_decode_source(&c, 0, raw, true);
     CHECK_EQ(c.decoded, 1u);
     CHECK_EQ(c.transfer.pointer, 0);
+}
+
+TEST(cdc_mode1_crcok_tracks_the_sector_check_not_decoder_enable)
+{
+    setup();
+    memset(raw + 16, 0, SEGACD_SECTOR - 16);
+    raw[14] = 0;
+    const uint8_t edc[] = {0xc5, 0x13, 0x68, 0x2b};
+    memcpy(raw + 2064, edc, sizeof edc);
+    reg(0xA, 0x84);
+    CHECK_EQ(get(0xC) & 0x80, 0);
+    segacd_cdc_decode_source(&c, 0, raw, true);
+    CHECK_EQ(get(0xC) & 0x80, 0x80);
+    raw[16] = 1;
+    segacd_cdc_decode_source(&c, 0, raw, true);
+    CHECK_EQ(get(0xC) & 0x80, 0);
+    CHECK_EQ(c.decoded, 2u);
+    CHECK_EQ(get(0xF), 0);
 }
 
 static void start(uint8_t dest, uint16_t src, uint16_t len)

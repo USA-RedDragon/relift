@@ -144,7 +144,7 @@ typedef struct segacd_disc_ops {
     /** @brief Fills out with the table of contents; false when there is no disc. */
     bool (*toc)(void *user, segacd_toc *out);
     /** @brief Reads the 2352 raw bytes at lba into out; false when unreadable. */
-    bool (*read_raw)(void *user, int32_t lba, uint8_t *out);
+    bool (*read_raw)(void *user, int32_t lba, uint8_t *out, bool *edc_verified);
     /** @brief Optional: reads 96 packed P–W symbols, P at bit 7, W at bit 0. */
     bool (*read_subcode)(void *user, int32_t lba, uint8_t *out);
 } segacd_disc_ops;
@@ -202,6 +202,7 @@ typedef struct segacd_cdd {
     uint64_t pcm;
     /** @brief The sector held in raw, or INT32_MIN for none. */
     int32_t raw_lba;
+    bool edc_verified;
     /** @brief The last sector read for audio. */
     uint8_t raw[SEGACD_SECTOR];
     /** @brief Ticks run (for tests and traces). */

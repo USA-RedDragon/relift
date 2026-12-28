@@ -15,7 +15,7 @@ pub mod msf;
 pub mod source;
 
 pub use boot::{BootHeader, Region};
-pub use disc::{Disc, Track, TrackKind};
+pub use disc::{Disc, SectorEdc, Track, TrackKind};
 pub use error::Error;
 pub use iso::{Entry, Iso};
 pub use msf::{LEAD_IN, Msf};

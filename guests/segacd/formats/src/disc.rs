@@ -130,6 +130,17 @@ fn to_u32(v: u64) -> Result<u32, Error> {
     u32::try_from(v).map_err(|_| Error::Truncated)
 }
 
+/// Evidence available for the EDC in a packed data sector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectorEdc {
+    /// No applicable EDC or no EDC supplied by the dump.
+    Unknown,
+    /// The EDC was synthesized for a cooked source or matched the raw data at staging.
+    Verified,
+    /// A supplied nonzero EDC did not match the raw data before any correction.
+    Mismatch,
+}
+
 impl Disc {
     pub(crate) fn assemble(files: Vec<FileSpec>) -> Result<Disc, Error> {
         let mut tracks = Vec::new();
@@ -422,6 +433,23 @@ impl Disc {
         Ok(out)
     }
 
+    /// Prepares the EDC of a raw-length data record produced by [`Self::read_raw`].
+    /// Completes cooked records; preserves all original raw data, even on a mismatch.
+    ///
+    /// # Errors
+    /// The LBA is outside the disc.
+    pub fn packed_edc(&self, lba: u32, raw: &mut [u8; RAW_SIZE]) -> Result<SectorEdc, Error> {
+        let seg = self.locate(lba)?;
+        if !seg.kind.is_data() {
+            return Ok(SectorEdc::Unknown);
+        }
+        if seg.src.as_ref().is_some_and(|src| !src.cooked) {
+            return Ok(raw_edc(raw));
+        }
+        finish_edc(seg.kind, raw);
+        Ok(SectorEdc::Verified)
+    }
+
     /// An audio sector as 588 interleaved left/right sample pairs.
     pub fn read_audio(&self, lba: u32) -> Result<[[i16; 2]; 588], Error> {
         let seg = self.locate(lba)?;
@@ -466,6 +494,97 @@ fn synthesize(kind: TrackKind, lba: u32, user: &[u8; USER_SIZE], out: &mut [u8; 
         _ => {
             out[15] = 1;
             out[16..16 + USER_SIZE].copy_from_slice(user);
+        }
+    }
+}
+
+fn finish_edc(kind: TrackKind, out: &mut [u8; RAW_SIZE]) {
+    let (begin, end) = if kind == TrackKind::Mode2 {
+        (16, 2072)
+    } else {
+        (0, 2064)
+    };
+    let edc = sector_crc(&out[begin..end]);
+    out[end..end + 4].copy_from_slice(&edc);
+}
+
+fn sector_crc(bytes: &[u8]) -> [u8; 4] {
+    const TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            let mut crc = i as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                crc = (crc >> 1) ^ if crc & 1 != 0 { 0xd801_8001 } else { 0 };
+                bit += 1;
+            }
+            table[i] = crc;
+            i += 1;
+        }
+        table
+    };
+    bytes
+        .iter()
+        .fold(0u32, |crc, &byte| {
+            (crc >> 8) ^ TABLE[usize::from(crc as u8 ^ byte)]
+        })
+        .to_le_bytes()
+}
+
+fn raw_edc(raw: &[u8; RAW_SIZE]) -> SectorEdc {
+    let (begin, end) = match raw[15] {
+        1 => (0, 2064),
+        2 if raw[16..20] == raw[20..24] => (16, if raw[18] & 0x20 != 0 { 2348 } else { 2072 }),
+        _ => return SectorEdc::Unknown,
+    };
+    let code = &raw[end..end + 4];
+    if code == [0; 4] {
+        SectorEdc::Unknown
+    } else if code == sector_crc(&raw[begin..end]) {
+        SectorEdc::Verified
+    } else {
+        SectorEdc::Mismatch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_edc_distinguishes_verified_blank_and_mismatched_codes() {
+        let mut mode1 = [0; RAW_SIZE];
+        synthesize(TrackKind::Mode1, 0, &[0; USER_SIZE], &mut mode1);
+        assert_eq!(raw_edc(&mode1), SectorEdc::Unknown);
+        mode1[2064..2068].copy_from_slice(&[0xc5, 0x13, 0x68, 0x2b]);
+        assert_eq!(raw_edc(&mode1), SectorEdc::Verified);
+        mode1[30] = 0x80;
+        assert_eq!(raw_edc(&mode1), SectorEdc::Mismatch);
+
+        let mut form2 = [0; RAW_SIZE];
+        form2[15] = 2;
+        form2[18] = 0x20;
+        form2[22] = 0x20;
+        assert_eq!(raw_edc(&form2), SectorEdc::Unknown);
+        form2[2348..2352].copy_from_slice(&[0x3f, 0x13, 0xb0, 0xbe]);
+        assert_eq!(raw_edc(&form2), SectorEdc::Verified);
+        form2[2347] = 0x80;
+        assert_eq!(raw_edc(&form2), SectorEdc::Mismatch);
+    }
+
+    #[test]
+    fn cooked_data_synthesizes_the_mode_specific_edc() {
+        for (kind, at, expected) in [
+            (TrackKind::Mode1, 2064, [0xc5, 0x13, 0x68, 0x2b]),
+            (TrackKind::Mode2, 2072, [0x0b, 0x88, 0x81, 0x94]),
+        ] {
+            let mut raw = [0; RAW_SIZE];
+            synthesize(kind, 0, &[0; USER_SIZE], &mut raw);
+            assert_eq!(raw[at..at + 4], [0; 4]);
+            finish_edc(kind, &mut raw);
+            assert_eq!(raw[at..at + 4], expected);
+            assert!(raw[at + 4..].iter().all(|&byte| byte == 0));
         }
     }
 }

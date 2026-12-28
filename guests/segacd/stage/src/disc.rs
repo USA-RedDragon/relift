@@ -1,12 +1,14 @@
 use std::io::Write;
 use std::path::Path;
 
-use relift_segacd_formats::{BootHeader, Disc, RAW_SIZE};
+use relift_segacd_formats::{BootHeader, Disc, RAW_SIZE, SectorEdc};
 use relift_stage::BoxError;
 use sha2::{Digest, Sha256};
 
 const MAX_LBA: u32 = 450_000;
 const SUB_BYTES: usize = 96;
+const EDC_VERIFIED: u8 = 2;
+const EDC_MISMATCH: u8 = 4;
 
 pub(crate) fn open(path: &Path) -> Result<(Disc, BootHeader), BoxError> {
     let disc = Disc::open(path).map_err(|err| format!("{}: {err}", path.display()))?;
@@ -39,6 +41,12 @@ pub(crate) fn pack(disc: &Disc, mut out: impl Write) -> Result<String, BoxError>
         record[RAW_SIZE] = u8::from(sub.is_some());
         record[RAW_SIZE + 1..].copy_from_slice(&sub.unwrap_or([0; SUB_BYTES]));
         id.update(record);
+        let (data, flags) = record.split_at_mut(RAW_SIZE);
+        flags[0] |= match disc.packed_edc(lba, data.try_into()?)? {
+            SectorEdc::Unknown => 0,
+            SectorEdc::Verified => EDC_VERIFIED,
+            SectorEdc::Mismatch => EDC_MISMATCH,
+        };
         out.write_all(&record)?;
     }
     out.flush()?;
@@ -80,5 +88,12 @@ mod tests {
         assert_eq!(present[..RAW_SIZE], raw);
         assert_eq!((absent[RAW_SIZE], present[RAW_SIZE]), (0, 1));
         assert_eq!(present[RAW_SIZE + 1..], [0; SUB_BYTES]);
+        let mut cooked_pack = Vec::new();
+        assert_eq!(pack(&cooked, &mut cooked_pack).unwrap(), absent_id);
+        assert_eq!(&cooked_pack[..2064], &raw[..2064]);
+        assert_ne!(&cooked_pack[2064..2068], &raw[2064..2068]);
+        assert_eq!(&cooked_pack[2068..RAW_SIZE], &absent[2068..RAW_SIZE]);
+        assert_eq!(cooked_pack[RAW_SIZE], EDC_VERIFIED);
+        assert_eq!(&cooked_pack[RAW_SIZE + 1..], &absent[RAW_SIZE + 1..]);
     }
 }

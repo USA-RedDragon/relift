@@ -98,13 +98,18 @@ static bool disc_seek(segacd_run *run, int32_t lba, unsigned skip)
     return true;
 }
 
-static bool disc_raw(void *opaque, int32_t lba, uint8_t *out)
+static bool disc_raw(void *opaque, int32_t lba, uint8_t *out, bool *edc_verified)
 {
     segacd_run *run = opaque;
     if (!disc_seek(run, lba, 0))
         return false;
-    if (fread(out, 1, SEGACD_DISC_RAW_BYTES, run->disc) == SEGACD_DISC_RAW_BYTES)
-        return true;
+    if (fread(out, 1, SEGACD_DISC_RAW_BYTES, run->disc) == SEGACD_DISC_RAW_BYTES) {
+        int flags = fgetc(run->disc);
+        if (flags >= 0 && !(flags & ~SEGACD_DISC_FLAGS)) {
+            *edc_verified = (flags & SEGACD_DISC_EDC_VERIFIED) != 0;
+            return true;
+        }
+    }
     run->disc_error = true;
     return false;
 }
@@ -114,11 +119,13 @@ static bool disc_subcode(void *opaque, int32_t lba, uint8_t *out)
     segacd_run *run = opaque;
     if (!disc_seek(run, lba, SEGACD_DISC_RAW_BYTES))
         return false;
-    int present = fgetc(run->disc);
-    if (present == 0)
-        return false;
-    if (present == 1 && fread(out, 1, SEGACD_DISC_SUB_BYTES, run->disc) == SEGACD_DISC_SUB_BYTES)
-        return true;
+    int flags = fgetc(run->disc);
+    if (flags >= 0 && !(flags & ~SEGACD_DISC_FLAGS)) {
+        if (!(flags & SEGACD_DISC_SUB_PRESENT))
+            return false;
+        if (fread(out, 1, SEGACD_DISC_SUB_BYTES, run->disc) == SEGACD_DISC_SUB_BYTES)
+            return true;
+    }
     run->disc_error = true;
     return false;
 }

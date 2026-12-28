@@ -216,7 +216,8 @@ static bool read_sector(segacd_cdd *d, int32_t lba)
 {
     if (d->raw_lba == lba)
         return true;
-    if (!d->disc.read_raw || !d->disc.read_raw(d->disc.user, lba, d->raw)) {
+    d->edc_verified = false;
+    if (!d->disc.read_raw || !d->disc.read_raw(d->disc.user, lba, d->raw, &d->edc_verified)) {
         d->raw_lba = INT32_MIN;
         return false;
     }
@@ -297,8 +298,14 @@ void segacd_cdd_tick(segacd_cdd *d)
         if (track_is_audio(d, d->track))
             break;
         load_subcode(d);
-        if (d->cdc)
-            segacd_cdc_decode(d->cdc, d->sector, read_sector(d, d->sector) ? d->raw : NULL);
+        if (d->cdc) {
+            int32_t following = d->sector + 1;
+            const uint8_t *raw = read_sector(d, d->sector) ? d->raw : NULL;
+            segacd_cdc_decode_source(d->cdc, d->sector, raw, d->edc_verified);
+            uint8_t next = segacd_cdd_track_at(d, following);
+            bool data = d->cdc->decoder.enable && next && segacd_cdd_track_is_data(d, next);
+            segacd_cdc_preview(d->cdc, data && read_sector(d, following) ? d->raw : NULL);
+        }
         advance(d, 1);
         break;
     case SEGACD_CDD_SCANNING:

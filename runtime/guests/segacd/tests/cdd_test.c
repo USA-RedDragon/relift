@@ -34,8 +34,9 @@ static bool disc_toc(void *user, segacd_toc *t)
     return true;
 }
 
-static bool disc_read(void *user, int32_t lba, uint8_t *out)
+static bool disc_read(void *user, int32_t lba, uint8_t *out, bool *edc_verified)
 {
+    (void)edc_verified;
     (void)user;
     reads++;
     if (lba < 0 || lba >= 450)
@@ -108,6 +109,42 @@ static void request(uint8_t kind, uint8_t t1, uint8_t t0, uint8_t out[10])
     uint8_t n[9] = { SEGACD_CDD_CMD_REQUEST, 0, 0, kind, t1, t0, 0, 0, 0 };
     command(n);
     status(out);
+}
+
+static bool preview_disc_read(void *user, int32_t lba, uint8_t *out, bool *edc_verified)
+{
+    if (!disc_read(user, lba, out, edc_verified))
+        return false;
+    if (lba == 11) {
+        out[15] = 2;
+        out[18] |= 0x20;
+        out[22] = out[18];
+    }
+    return true;
+}
+
+static uint8_t decoder_reg(uint8_t r)
+{
+    segacd_cdc_io_write(&c, 4, r, false, true);
+    return (uint8_t)segacd_cdc_io_read(&c, 6);
+}
+
+TEST(cdd_cdc_reports_next_raw_mode_separately_from_current_header)
+{
+    ready();
+    d.disc.read_raw = preview_disc_read;
+    d.sector = 10;
+    d.status_code = SEGACD_CDD_PLAYING;
+    c.address = 0xA;
+    segacd_cdc_reg_write(&c, 0x84);
+    segacd_cdd_tick(&d);
+    CHECK_EQ(c.decoded, 1u);
+    CHECK_EQ(decoder_reg(7), 1);
+    CHECK_EQ(decoder_reg(0xE) & 0xF0u, 0x20);
+    segacd_cdd_tick(&d);
+    CHECK_EQ(c.decoded, 2u);
+    CHECK_EQ(decoder_reg(7), 2);
+    CHECK_EQ(decoder_reg(0xE) & 0xF0u, 0x10);
 }
 
 TEST(cdd_checksum_is_the_inverted_nibble_sum)
@@ -347,9 +384,9 @@ TEST(cdd_stop_pause_play_and_lead_out)
     CHECK_EQ(s[0], SEGACD_CDD_LEAD_OUT_AREA);
 }
 
-static bool mode2_read(void *user, int32_t lba, uint8_t *out)
+static bool mode2_read(void *user, int32_t lba, uint8_t *out, bool *edc_verified)
 {
-    if (!disc_read(user, lba, out))
+    if (!disc_read(user, lba, out, edc_verified))
         return false;
     out[15] = 2;
     return true;

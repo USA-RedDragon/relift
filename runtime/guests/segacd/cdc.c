@@ -107,8 +107,45 @@ static uint8_t bcd(int v)
     return (uint8_t)((v / 10) << 4 | (v % 10));
 }
 
+static bool crc_matches(const uint8_t *raw, unsigned begin, unsigned end)
+{
+    uint32_t crc = 0;
+    for (unsigned i = begin; i < end; i++) {
+        crc ^= raw[i];
+        for (unsigned bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ ((crc & 1u) ? UINT32_C(0xd8018001) : 0);
+    }
+    for (unsigned i = 0; i < 4; i++, crc >>= 8)
+        if ((uint8_t)crc != raw[end + i])
+            return false;
+    return true;
+}
+
+static bool data_crc_ok(const segacd_cdc *c, const uint8_t *raw)
+{
+    if (!c->control.write_request && !c->control.p_correction && !c->control.q_correction)
+        return false;
+    if (c->control.mode_byte_check && raw[15] != (c->control.mode ? 2 : 1))
+        return false;
+    if (raw[15] == 1)
+        return crc_matches(raw, 0, 2064);
+    if (raw[15] != 2 || memcmp(raw + 16, raw + 20, 4))
+        return false;
+    return crc_matches(raw, 16, (raw[18] & 0x20u) ? 2348 : 2072);
+}
+
+void segacd_cdc_preview(segacd_cdc *c, const uint8_t *raw)
+{
+    c->decoder.next_header = 0;
+    if (raw && c->decoder.enable) {
+        unsigned mode = raw[15];
+        unsigned form = mode == 2 && (raw[18] & 0x20u);
+        c->decoder.next_header = (uint8_t)(((mode & 7u) << 4) | ((mode & 0xf8u) ? 0x80u : 0u) | form);
+    }
+}
+
 /// coverage: segacd/modes cdc.decode cdc.write-request cdc.subheader
-void segacd_cdc_decode(segacd_cdc *c, int32_t lba, const uint8_t *raw)
+void segacd_cdc_decode_source(segacd_cdc *c, int32_t lba, const uint8_t *raw, bool edc_verified)
 {
     if (!c->decoder.enable || !raw)
         return;
@@ -120,6 +157,7 @@ void segacd_cdc_decode(segacd_cdc *c, int32_t lba, const uint8_t *raw)
     c->header[2] = bcd(frames % 75);
     c->header[3] = raw[15];
     memcpy(c->subheader, raw + 16, 4);
+    c->decoder.crc_ok = !edc_verified || data_crc_ok(c, raw);
     c->decoder.valid = true;
     c->decoder_irq.pending = true;
     c->decoded++;
@@ -184,13 +222,13 @@ uint8_t segacd_cdc_reg_read(segacd_cdc *c)
         d = (uint8_t)(c->transfer.target >> 8);
         break;
     case 0xC:
-        d = (uint8_t)(c->decoder.enable << 7);
+        d = (uint8_t)((c->decoder.enable && c->decoder.crc_ok) << 7);
         break;
     case 0xD:
         d = 0;
         break;
     case 0xE:
-        d = (uint8_t)(c->decoder.form << 2 | c->decoder.mode << 3);
+        d = (uint8_t)(c->decoder.next_header | c->decoder.form << 2 | c->decoder.mode << 3);
         break;
     case 0xF:
         d = (uint8_t)(!c->decoder.valid << 7);
@@ -222,7 +260,8 @@ static void soft_reset(segacd_cdc *c)
     bool brk = c->control.command_break;
     memset(&c->control, 0, sizeof c->control);
     c->control.command_break = brk;
-    c->decoder.enable = c->decoder.form = c->decoder.mode = false;
+    c->decoder.enable = c->decoder.form = c->decoder.mode = c->decoder.crc_ok = false;
+    c->decoder.next_header = 0;
     memset(c->header, 0, sizeof c->header);
     memset(c->subheader, 0, sizeof c->subheader);
     transfer_stop(c);

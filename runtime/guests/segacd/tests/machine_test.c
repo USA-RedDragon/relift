@@ -546,8 +546,9 @@ static bool disc_toc(void *user, segacd_toc *t)
     return true;
 }
 
-static bool disc_read(void *user, int32_t lba, uint8_t *out)
+static bool disc_read(void *user, int32_t lba, uint8_t *out, bool *edc_verified)
 {
+    (void)edc_verified;
     (void)user;
     if (lba < 0 || lba >= 450)
         return false;

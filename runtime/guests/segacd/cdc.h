@@ -114,6 +114,8 @@ typedef struct segacd_cdc {
         bool mode;
         bool form;
         bool valid;
+        bool crc_ok;
+        uint8_t next_header;
     } decoder;
     /** @brief HEAD0-3 with CTRL1 SHDREN clear: minute, second, frame (BCD) and mode. */
     uint8_t header[4];
@@ -140,8 +142,10 @@ typedef struct segacd_cdc {
 
 /** @brief Powers the controller on: clears the buffer and every register; keeps bus. */
 void segacd_cdc_reset(segacd_cdc *c);
-/** @brief Decodes one data sector: raw is the 2352 bytes at lba, NULL when unreadable. */
-void segacd_cdc_decode(segacd_cdc *c, int32_t lba, const uint8_t *raw);
+/** @brief Decodes a data sector; raw is NULL if unreadable, and unverified image data retains legacy status. */
+void segacd_cdc_decode_source(segacd_cdc *c, int32_t lba, const uint8_t *raw, bool edc_verified);
+/** @brief Latches raw mode/form preview from the next data block, or clears it when unavailable. */
+void segacd_cdc_preview(segacd_cdc *c, const uint8_t *raw);
 /** @brief Reads the register at the current address ($FF8006). */
 uint8_t segacd_cdc_reg_read(segacd_cdc *c);
 /** @brief Writes the register at the current address ($FF8006). */
