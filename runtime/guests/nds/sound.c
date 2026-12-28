@@ -310,7 +310,9 @@ static int16_t host_sample(const nds_sound *s, int32_t level)
     return (int16_t)(v < -0x8000 ? -0x8000 : v > 0x7FFF ? 0x7FFF : v);
 }
 
-/** @brief GBATEK SNDEXCNT and GPIO Data Out: mix NITRO and BTDMP0 before the output gate. */
+/** @brief GBATEK SNDEXCNT and GPIO Data Out: mix NITRO and BTDMP0 before the output gate.
+ * coverage: nds/dsi sound.dsp.mix
+ */
 static void output(rl_nds *m)
 {
     nds_sound *s = &m->snd;
@@ -324,8 +326,7 @@ static void output(rl_nds *m)
     if (m->dsi.on) {
         uint16_t ext = m->dd.mic.sndex;
         int gain = ext & 15;
-        int16_t pair[2] = {0};
-        nds_dsp_sample(m, pair);
+        const int16_t *pair = s->dsp_pair;
         if (gain > 8) gain = 8;
         l = (int16_t)((l * gain + pair[0] * (8 - gain)) / 8);
         r = (int16_t)((r * gain + pair[1] * (8 - gain)) / 8);
@@ -404,7 +405,7 @@ void nds_snd_run(rl_nds *m, uint64_t to)
     if (to <= s->at)
         return;
     for (;;) {
-        uint64_t e = s->out_next;
+        uint64_t e = s->dsp_next < s->out_next ? s->dsp_next : s->out_next;
         for (unsigned n = 0; n < 16; n++)
             if (s->ch[n].next < e)
                 e = s->ch[n].next;
@@ -419,6 +420,11 @@ void nds_snd_run(rl_nds *m, uint64_t to)
         for (unsigned k = 0; k < 2; k++)
             if (s->cap[k].next == e)
                 capture_step(m, k, e);
+        if (s->dsp_next == e) {
+            s->dsp_pair[0] = s->dsp_pair[1] = 0;
+            nds_dsp_sample(m, s->dsp_pair);
+            s->dsp_next += s->dsp_period;
+        }
         if (s->out_next == e) {
             output(m);
             s->out_next += RL_NDS_AUDIO_TICKS;
@@ -461,6 +467,7 @@ void nds_snd_reset(rl_nds *m)
         s->ch[n].next = NDS_NEVER;
     s->cap[0].next = s->cap[1].next = NDS_NEVER;
     s->out_next = RL_NDS_AUDIO_TICKS;
+    s->dsp_next = NDS_NEVER;
 }
 
 void nds_snd_attach(rl_nds *m)

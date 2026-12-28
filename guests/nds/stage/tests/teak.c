@@ -395,17 +395,54 @@ TEST(teak_audio_reset_after_playback)
     }
 }
 
-TEST(teak_audio_unsupported_running_clock)
+TEST(teak_audio_external_fast_clock)
 {
     ndst *t = boot();
     start_audio(t);
     w7(t, 0x04004700, 2, 0);
     w7(t, 0x04004700, 2, 0xa000);
-    ndst_both(t, RL_NDS_AUDIO_TICKS);
+    w7(t, 0x04004700, 2, 0x8000);
+    CHECK_EQ(r7(t, 0x04004700, 2), 0xa000);
+    static const int16_t expected[][2] = {{0, 0}, {32767, -32768}, {280, -136}, {18, -48}, {-4, 4}, {62, 82}, {0, 0}};
+    for (unsigned i = 0; i < 7; ++i) {
+        int16_t pcm[2];
+        ndst_both(t, (i + 1) * RL_NDS_AUDIO_TICKS);
+        (void)r7(t, 0x04000500, 4);
+        CHECK(!rl_nds_stop_reason(t->m));
+        CHECK_EQ(rl_nds_audio_take(t->m, pcm, 1), 1);
+        CHECK_EQ(pcm[0], expected[i][0]);
+        CHECK_EQ(pcm[1], expected[i][1]);
+        if (i == 5) {
+            CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x800, 0);
+            ndst_both(t, 12798);
+            (void)r9(t, DSP + 12, 2);
+            CHECK_EQ(t->m->dd.dsp.cpu.btdmp[0].count, 2);
+            ndst_both(t, 12800);
+            (void)r9(t, DSP + 12, 2);
+            CHECK_EQ(t->m->dd.dsp.cpu.btdmp[0].count, 0);
+            CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x800, 0x800);
+        }
+    }
+}
+
+TEST(teak_audio_nitro_and_dsp)
+{
+    ndst *t = boot();
+    start_audio(t);
+    for (unsigned i = 0; i < 8; ++i) w9(t, 0x02000000 + 2 * i, 2, 0x4000);
+    w7(t, 0x04000500, 4, 0x807f);
+    w7(t, 0x04000404, 4, 0x02000000);
+    w7(t, 0x04000408, 4, 0xfe00);
+    w7(t, 0x0400040c, 4, 4);
+    w7(t, 0x04000400, 4, 0xa800007f);
+    w7(t, 0x04004700, 2, 0x8002);
+    ndst_both(t, 8 * RL_NDS_AUDIO_TICKS);
     (void)r7(t, 0x04000500, 4);
-    CHECK(rl_nds_stop_reason(t->m));
-    CHECK(strstr(rl_nds_stop_reason(t->m), "unsupported BTDMP0 clock"));
-    CHECK_EQ(t->m->dd.dsp.cpu.btdmp[0].count, 16);
+    int16_t pcm[16];
+    CHECK_EQ(rl_nds_audio_take(t->m, pcm, 8), 8);
+    CHECK_EQ(pcm[14], 3712);
+    CHECK_EQ(pcm[15], 768);
+    CHECK(!rl_nds_stop_reason(t->m));
 }
 
 TEST(teak_lifted_fifo_reaches_dsi_pcm)

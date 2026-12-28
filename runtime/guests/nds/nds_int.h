@@ -365,7 +365,9 @@ typedef struct nds_sound {
     uint16_t soundcnt, bias;
     nds_snd_cap cap[2];
     /** @brief The tick the unit has reached and the tick of the next output sample. */
-    uint64_t at, out_next;
+    uint64_t at, out_next, dsp_next;
+    unsigned dsp_period;
+    int16_t dsp_pair[2];
     /** @brief The output samples for the host (interleaved left and right), a ring read by rl_nds_audio_take. */
     int16_t ring[NDS_SND_RING * 2];
     uint32_t rd, n;

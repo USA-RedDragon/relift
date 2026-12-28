@@ -30,12 +30,15 @@ void nds_dsp_reset(rl_nds *m)
 
 static bool clocked(const rl_nds *m) { return m->dsi.rst && (m->dsi.clk9 & 2); }
 
+/**
+ * coverage: nds/dsi dsp.audio
+ */
 void nds_dsp_sample(rl_nds *m, int16_t pair[2])
 {
     rl_teak_cpu *cpu = &m->dd.dsp.cpu;
     const rl_teak_btdmp *tx = &cpu->btdmp[0];
     if (!m->dd.dsp.image || !clocked(m) || !(m->dd.mic.sndex & 0x8000) || !tx->enable || !tx->count) return;
-    if ((m->dd.mic.sndex & 0x2000) || tx->clock_config != 0x1004) {
+    if (tx->clock_config != 0x1004) {
         nds_stop(m, "DSi DSP: unsupported BTDMP0 clock");
         return;
     }
@@ -260,7 +263,7 @@ static void transfer(rl_sched *sched, rl_event *event, uint64_t now)
     p->posted = false;
     if (!clocked(m))
         return;
-    if (m->snd.out_next <= now) nds_snd_run(m, now);
+    if (m->snd.out_next <= now || m->snd.dsp_next <= now) nds_snd_run(m, now);
     if (p->written) {
         unsigned i = p->head;
         word(m, p->tx_space[i], p->tx_addr[i], true, p->tx[i], now);

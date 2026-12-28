@@ -142,6 +142,11 @@ void nds_mic_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         if (was & 0x8000)
             bits &= (uint16_t)~0x2000u;
         c->sndex = (uint16_t)((was & ~bits) | ((uint16_t)v & bits));
+        if ((c->sndex ^ was) & 0x8000) {
+            m->snd.dsp_period = (c->sndex & 0x2000) ? SAMPLE_47K : SAMPLE_32K;
+            m->snd.dsp_next = (c->sndex & 0x8000) ? now + m->snd.dsp_period : NDS_NEVER;
+            m->snd.dsp_pair[0] = m->snd.dsp_pair[1] = 0;
+        }
         if ((c->sndex ^ was) & 0xA000)
             arm(m, now);
         return;
