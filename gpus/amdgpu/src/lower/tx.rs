@@ -595,7 +595,11 @@ impl Tx {
         if !self.kat && self.indexed_bank.is_none() {
             return unsupported(i, "relative move outside wave compute");
         }
-        let src = i.field("SRC0").unwrap_or(0);
+        let src = if i.encoding().name == "VOP1_VOP_SDWA" {
+            256 + (i.raw[1] & 255)
+        } else {
+            i.field("SRC0").unwrap_or(0)
+        };
         let dst = i.field("VDST").unwrap_or(0);
         let read = i.name() != "V_MOVRELD_B32";
         let write = i.name() != "V_MOVRELS_B32";

@@ -745,6 +745,48 @@ fn ps5_wave64_log_sdwa_abs_clears_only_sign() {
 }
 
 #[test]
+fn ps5_literal_and_sdwa_dword_inputs() {
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xf5ff_ffff;
+    w.s[M0 as usize] = 10;
+    w.splat(2, 0x40000000);
+    w.v[7] = std::array::from_fn(|l| 0x12348000 | l as u32);
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let code = prog(&[
+        vec![0x7e0c4aff, 0x40000000],
+        vec![0x7e104eff, 0x40000000],
+        vec![0x7e1256ff, 0x40000000],
+        vec![0x7e144af9, 0x00060602],
+        vec![0x7e1656f9, 0x00060602],
+        vec![0x7e0a84f9, 0x00060607],
+        vec![0x7e1886f9, 0x00060605],
+        vec![0x7e1a88f9, 0x00060605],
+    ]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let out = run_module(&Module::parse(&spv), &w);
+    assert_eq!(out.fault, 0);
+    for l in 0..32 {
+        let active = w.s[EXEC_LO as usize] >> l & 1 != 0;
+        for (reg, expected) in [
+            (6, 0x40800000),
+            (8, 0x3f800000),
+            (9, 0x3f000000),
+            (10, 0x40800000),
+            (11, 0x3f000000),
+            (15, w.v[7][l]),
+            (12, w.v[7][l]),
+            (23, w.v[7][l]),
+        ] {
+            assert_eq!(out.v[reg][l], if active { expected } else { w.v[reg][l] });
+        }
+    }
+}
+
+#[test]
 fn ps5_log_matches_native_dword_forms_only() {
     let mut w = Wave::new();
     let pairs = [

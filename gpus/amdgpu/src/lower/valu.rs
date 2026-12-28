@@ -178,6 +178,15 @@ impl Tx {
         self.sel(nonzero, scaled, zero)
     }
 
+    fn dword_input(i: &Inst) -> bool {
+        match i.encoding().name {
+            "ENC_VOP1" => matches!(i.field("SRC0"), Some(256..=511)),
+            "VOP1_INST_LITERAL" => true,
+            "VOP1_VOP_SDWA" => i.raw[1] & 0xffffff00 == 0x00060600,
+            _ => false,
+        }
+    }
+
     fn vsrc(&mut self, i: &Inst, code: u32) -> Res<Src> {
         if code >= 256 {
             return Ok(Src::Vgpr(code - 256));
@@ -622,11 +631,10 @@ impl Tx {
                     && (self.kat || self.waves.is_some() || self.quad || self.discard)
                     && self.flush
                     && !self.ieee
-                    && ((i.encoding().name == "ENC_VOP1"
-                        && matches!(i.field("SRC0"), Some(256..=511)))
-                        || (i.encoding().name == "VOP1_VOP_SDWA"
-                            && (i.raw[1] & 0xffffff00 == 0x00060600
-                                || self.wave64 && i.raw[1] & 0xffffff00 == 0x00260600))) =>
+                    && (Self::dword_input(i)
+                        || (self.wave64
+                            && i.encoding().name == "VOP1_VOP_SDWA"
+                            && i.raw[1] & 0xffffff00 == 0x00260600)) =>
             {
                 self.ps5_log(a)
             }
@@ -635,8 +643,7 @@ impl Tx {
                     && (self.kat || self.waves.is_some() || self.quad || self.discard)
                     && self.flush
                     && !self.ieee
-                    && i.encoding().name == "ENC_VOP1"
-                    && matches!(i.field("SRC0"), Some(256..=511)) =>
+                    && Self::dword_input(i) =>
             {
                 self.ps5_exp(a)
             }
@@ -645,8 +652,7 @@ impl Tx {
                     && (self.kat || self.waves.is_some())
                     && self.flush
                     && !self.ieee
-                    && i.encoding().name == "ENC_VOP1"
-                    && matches!(i.field("SRC0"), Some(256..=511)) =>
+                    && Self::dword_input(i) =>
             {
                 self.ps5_rcp(a)
             }
@@ -1344,7 +1350,11 @@ impl Tx {
                 });
             }
             "V_MOVRELD_B32" | "V_MOVRELS_B32" | "V_MOVRELSD_B32" => {
-                if sdwa || abs != 0 || neg != 0 || get("OMOD") != 0 {
+                if (sdwa && (i.isa != crate::Isa::Ps5 || !Self::dword_input(i)))
+                    || abs != 0
+                    || neg != 0
+                    || get("OMOD") != 0
+                {
                     return unsupported(i, "relative modifiers");
                 }
                 return self.relative_move(i);
