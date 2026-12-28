@@ -5,6 +5,7 @@ mod fixture;
 
 use relift_3ds::dsp::{components_with_handshake, registry};
 use relift_3ds_formats::synth::{self, X3dsxSpec};
+use relift_cache::write_if_changed;
 use std::{fs, path::PathBuf};
 
 fn component(code: &[u16], data: &[u16]) -> Vec<u8> {
@@ -184,7 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         files[6..].iter().any(|(_, data)| bytes == data)
     })?;
     assert_eq!(images.len(), files.len());
-    fs::write(dir.join("uploads.c"), registry(&images))?;
+    write_if_changed(&dir.join("uploads.c"), registry(&images).as_bytes())?;
     let mut header = String::from("extern const rl_3ds_dsp rl_3ds_uploads[];\n");
     for (i, (_, bytes)) in files.iter().enumerate() {
         let data: Vec<_> = bytes.iter().map(u8::to_string).collect();
@@ -193,19 +194,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             data.join(",")
         ));
     }
-    fs::write(dir.join("uploads.h"), header)?;
+    write_if_changed(&dir.join("uploads.h"), header.as_bytes())?;
     for upload in images.values() {
         let Some(image) = &upload.program else {
             continue;
         };
         let out = dir.join(&upload.symbol);
         fs::create_dir_all(&out)?;
-        fs::write(out.join("table.c"), &image.table)?;
-        fs::write(out.join(relift_emit::PRELUDE_NAME), relift_emit::PRELUDE)?;
+        write_if_changed(&out.join("table.c"), image.table.as_bytes())?;
+        write_if_changed(
+            &out.join(relift_emit::PRELUDE_NAME),
+            relift_emit::PRELUDE.as_bytes(),
+        )?;
         let emitted = upload.emit();
         assert_eq!(emitted.undefined, 0);
         for f in emitted.files {
-            fs::write(out.join(f.name), f.text)?;
+            write_if_changed(&out.join(f.name), f.text.as_bytes())?;
         }
     }
     Ok(())
