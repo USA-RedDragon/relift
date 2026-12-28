@@ -66,7 +66,20 @@ def sub_prg_labels(target, flags):
     return (f"target_placement\t{placement}", f"target_recovered\t{recovered}", f"target_analysis\t{analysis}")
 
 
-def stop_lines(data, flags=None):
+def writer_lines(target, writers):
+    area = "vectors" if target < 0x100 else "call table" if target >= 0x5EE0 else "other"
+    writer = "unavailable"
+    if len(writers) == SP_BASE:
+        word = target & ~1
+        bits = writers[word] | writers[word + 1]
+        labels = ("none", "Main CPU", "Sub CPU", "Main and Sub CPUs", "DMA",
+                  "Main CPU and DMA", "Sub CPU and DMA", "Main and Sub CPUs and DMA")
+        if bits < len(labels):
+            writer = labels[bits]
+    return f"target_sub_area\t{area}", f"target_writer\t{writer}"
+
+
+def stop_lines(data, flags=None, writers=None):
     lines = data.splitlines()
     if not lines or lines[0] != b"relift stop report 1" or b"end of report" not in lines:
         return ()
@@ -86,13 +99,15 @@ def stop_lines(data, flags=None):
               "target_region\t" + address_region(cpu, target), "site_region\t" + address_region(cpu, site))
     if flags is not None and cpu == b"2" and target is not None and target < PRG_SIZE:
         result += sub_prg_labels(target, flags)
+    if writers is not None and cpu == b"2" and target is not None and target < SP_BASE:
+        result += writer_lines(target, writers)
     return result
 
 
-def read_stop(path, flags=None):
+def read_stop(path, flags=None, writers=None):
     try:
         with path.open("rb") as f:
-            return stop_lines(f.read(256 * 1024), flags)
+            return stop_lines(f.read(256 * 1024), flags, writers)
     except OSError:
         return ()
 
@@ -184,6 +199,7 @@ def run(bios, relift, timeout):
         reports = root / "reports"
         reports.mkdir(mode=0o700)
         env = dict(os.environ, RELIFT_REPORT_DIR=str(reports), RELIFT_VIDEO="headless", RELIFT_SEGACD_MODE1_MAP="1",
+                   RELIFT_SEGACD_PRG_TRACE="1",
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
                    XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "runtime-cache"))
         opts = dict(cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, env=env)
@@ -200,7 +216,12 @@ def run(bios, relift, timeout):
                     flags = f.read(PRG_SIZE + 1)
             except FileNotFoundError:
                 pass
-            stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags))]
+            maps = list(reports.glob("segacd-prg-writers-*"))
+            writers = b""
+            if len(maps) == 1:
+                with maps[0].open("rb") as f:
+                    writers = f.read(SP_BASE + 1)
+            stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags, writers))]
             stop = stops[0] if len(stops) == 1 else ()
             report = project / "ram.bin"
             return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop)

@@ -14,6 +14,25 @@ def report(cpu, target, site, kind="missed code"):
 
 
 class StopTest(unittest.TestCase):
+    def test_below_module_classifies_vectors_table_and_writer_without_addresses(self):
+        from mode1_probe import stop_lines
+
+        flags = bytearray(0x6000)
+        flags[0x80:0x82] = bytes([1, 1])
+        flags[0x5ee0:0x5ee6] = bytes([2] * 6)
+        flags[0x5f2a:0x5f2c] = bytes([1, 2])
+        flags[0x500:0x502] = bytes([4, 4])
+        for target, area, writer in (
+            (0x80, "vectors", "Main CPU"),
+            (0x5ee0, "call table", "Sub CPU"),
+            (0x5f2a, "call table", "Main and Sub CPUs"),
+            (0xff, "vectors", "none"),
+            (0x100, "other", "none"),
+            (0x500, "other", "DMA"),
+        ):
+            lines = stop_lines(report(2, hex(target), "unknown"), bytes(0x80000), flags)
+            self.assertEqual(lines[-2:], (f"target_sub_area\t{area}", f"target_writer\t{writer}"))
+
     def test_sub_prg_map_adds_only_placement_presence_and_analysis_labels(self):
         from mode1_probe import stop_lines
 

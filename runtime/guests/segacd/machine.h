@@ -85,6 +85,7 @@ struct rl_md_expansion;
 #define SEGACD_SUB_RUN_LINE 15u
 /** @brief Output frames per second of segacd_machine_audio_drain. */
 #define SEGACD_MIX_RATE SEGACD_CDDA_RATE
+#define SEGACD_PRG_TRACE_BYTES 0x6000u
 
 /** @brief What the machine needs from the console around it. */
 typedef struct segacd_machine_config {
@@ -99,6 +100,7 @@ typedef struct segacd_machine_config {
     uint32_t later_base, later_end;
     /** @brief Pass a pending Sub process exit status to the host machine. */
     void (*sub_exit)(void *user, int code);
+    uint8_t *prg_trace;
 } segacd_machine_config;
 
 /** @brief The machine. Large (about 1 MiB): allocate it. */
@@ -143,6 +145,7 @@ typedef struct segacd_machine {
     bool sub_reset_pending;
     /** @brief The tick the gate last released the sub CPU at. */
     uint64_t release_tick;
+    bool sub_released;
     /** @brief The last word the sub CPU's bus carried. */
     uint16_t sub_open;
     /** @brief The sub thread's result once it ended (RL_OK or RL_PENDING). */

@@ -223,6 +223,8 @@ void segacd_gate_main_write(segacd_gate *g, uint32_t address, bool upper, bool l
             return;
         uint32_t i = (((uint32_t)g->prg_bank << 17) | (address & 0x1FFFFu)) >> 1;
         g->prg[i] = merge(g->prg[i], upper, lower, data);
+        if (g->ops.prg_written)
+            g->ops.prg_written(g->ops.user, i * 2u, upper, lower, false);
         return;
     }
     if (address >= 0x200000u && address <= 0x23FFFFu) {
@@ -503,8 +505,11 @@ bool segacd_gate_sub_write(segacd_gate *g, uint32_t address, bool upper, bool lo
 
     /// coverage: segacd/modes prg.sub prg.protect
     if (address <= 0x07FFFFu) {
-        if (address >= ((uint32_t)g->prg_protect << 9))
+        if (address >= ((uint32_t)g->prg_protect << 9)) {
             g->prg[address >> 1] = merge(g->prg[address >> 1], upper, lower, data);
+            if (g->ops.prg_written)
+                g->ops.prg_written(g->ops.user, address, upper, lower, true);
+        }
         return true;
     }
 

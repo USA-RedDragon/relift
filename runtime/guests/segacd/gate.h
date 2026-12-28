@@ -71,6 +71,7 @@ typedef struct segacd_gate_ops {
     void (*main_irq2)(void *user);
     /** @brief The sub CPU is reset (main wrote run low while it ran). */
     void (*sub_reset)(void *user);
+    void (*prg_written)(void *user, uint32_t address, bool upper, bool lower, bool sub);
     /** @brief The sub side wrote the peripheral reset bit ($FF8000 bit 0) low. */
     void (*peripheral_reset)(void *user);
     uint16_t (*cdc_read)(void *user, uint32_t address, bool upper, bool lower, uint16_t data);

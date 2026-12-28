@@ -109,6 +109,69 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+fn sub_built_call_table_firmware() -> Vec<u8> {
+    let mut rom = vec![0; 0x20000];
+    emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    let mut init = vec![
+        0x41f8, 0x6000, 0x2248, 0xd3e8, 0x0018, 0x2449, 0x47f8, 0x5f28, 0x7003,
+    ];
+    let entries = init.len() as i16;
+    init.extend([0x284a, 0xd8d9, 0x36fc, 0x4ef9, 0x26cc, 0x51c8]);
+    init.push((2 * (entries - init.len() as i16)) as u16);
+    init.extend([0x4eb8, 0x5f28, 0x60fe]);
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001, 0x33fc, 0, 0xa1, 0x2002];
+    for (base, words) in [
+        (0, &[0, 0x5e00, 0, 0x0200][..]),
+        (0x0200, &init),
+        (0x0300, &[0x7002, 0x7201, 0x003c, 1, 0x4e75]),
+        (0x5f16, &[0x4ef9, 0, 0x0300]),
+    ] {
+        for (index, word) in words.iter().enumerate() {
+            main.extend([0x33fc, *word, 2, base + 2 * index as u16]);
+        }
+    }
+    main.extend([0x13fc, 1, 0xa1, 0x2001, 0x60fe]);
+    emit_words(&mut rom, 0x200, &main);
+    rom
+}
+
+#[test]
+fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
+    if relift_build::find_tool("python3").is_none() {
+        relift_build::skip_test("python3 is required");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-sub-table");
+    let firmware = root.join("authored-table.bin");
+    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware()).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
+    let result = relift_proc::command("python3")
+        .arg(script)
+        .args(["--relift", env!("CARGO_BIN_EXE_relift")])
+        .arg(firmware)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stderr.is_empty());
+    let report = std::str::from_utf8(&result.stdout).unwrap();
+    assert!(
+        report.contains("stop\tmissed code\nstop_cpu\tSub 68000\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "target_placement\tbelow module\ntarget_recovered\tabsent\ntarget_analysis\tfunction start\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("target_sub_area\tcall table\ntarget_writer\tSub CPU\n"),
+        "{report}"
+    );
+    assert!(!report.contains("5f28"), "{report}");
+}
+
 fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {
     let mut image = vec![0; 0x20000];
     emit_words(&mut image, 0, &[0x00ff, 0xff00, 0x0000, 0x0200]);

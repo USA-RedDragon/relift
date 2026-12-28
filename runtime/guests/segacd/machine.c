@@ -294,11 +294,28 @@ static void dma_pcm(void *user, uint16_t addr, uint8_t value)
     segacd_pcm_write(&m->pcm, (uint32_t)addr << 1 | 1u, value);
 }
 
+static void trace_prg(segacd_machine *m, uint32_t addr, bool upper, bool lower, uint8_t source)
+{
+    uint8_t *map = m->cfg.prg_trace;
+    if (!map || !m->sub_released || addr >= SEGACD_PRG_TRACE_BYTES)
+        return;
+    if (upper)
+        map[addr] |= source;
+    if (lower)
+        map[addr + 1u] |= source;
+}
+
+static void cpu_prg_written(void *user, uint32_t addr, bool upper, bool lower, bool sub)
+{
+    trace_prg(user, addr, upper, lower, sub ? 2u : 1u);
+}
+
 static void dma_prg(void *user, uint32_t addr, uint16_t value)
 {
     segacd_machine *m = user;
     uint32_t i = (addr & 0x7FFFFu) >> 1;
     m->gate.prg[i] = value;
+    trace_prg(m, i * 2u, true, true, 4u);
     mirror_prg(m, i);
 }
 
@@ -327,6 +344,7 @@ int segacd_machine_init(segacd_machine *m, const segacd_machine_config *cfg)
         .set_sub_ipl = set_sub_ipl,
         .main_irq2 = main_irq2,
         .sub_reset = sub_reset,
+        .prg_written = m->cfg.prg_trace ? cpu_prg_written : NULL,
         .peripheral_reset = peripheral_reset,
         .cdc_read = cdc_read,
         .cdc_write = cdc_write,
@@ -792,6 +810,7 @@ static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     bool now_held = sub_held(m);
     if (held && !now_held) {
         m->release_tick = segacd_machine_tick_of_master(m, now);
+        m->sub_released = true;
         if (m->sched)
             rl_sched_raise(m->sched, SEGACD_SUB_RUN_LINE);
     } else if (!held && now_held && m->sub_cpu) {

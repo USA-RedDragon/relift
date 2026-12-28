@@ -25,6 +25,8 @@ typedef struct segacd_run {
     int16_t audio[2];
     unsigned phase;
     bool take_audio;
+    uint8_t *prg_trace;
+    bool prg_trace_written;
 } segacd_run;
 
 static int main_code_place(void *opaque, uint64_t addr, uint16_t *src, uint64_t *off)
@@ -238,7 +240,12 @@ static int spawn(void *opaque) { return segacd_machine_spawn(&((segacd_run *)opa
 
 static void stop(void *opaque)
 {
-    segacd_machine *cd = &((segacd_run *)opaque)->cd;
+    segacd_run *run = opaque;
+    segacd_machine *cd = &run->cd;
+    if (run->prg_trace && !run->prg_trace_written) {
+        run->prg_trace_written = true;
+        rl_report_write_private("segacd-prg-writers", (const char *)run->prg_trace, SEGACD_PRG_TRACE_BYTES);
+    }
     if (cd->sub_cpu && rl_sched_current(cd->sched) != cd->sub_cpu)
         rl_sched_leave(cd->sub_cpu);
 }
@@ -283,14 +290,18 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
         free(run);
         return 1;
     }
+    const char *trace = getenv("RELIFT_SEGACD_PRG_TRACE");
+    if (program->cart && program->sub_code && trace && strcmp(trace, "1") == 0)
+        run->prg_trace = calloc(SEGACD_PRG_TRACE_BYTES, 1);
     segacd_machine_config cd_cfg = {.user = run, .main_irq2 = irq2,
         .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC,
         .sub_code = program->sub_code, .sub_code_end = program->sub_code_end,
         .later_base = program->later_base, .later_end = program->later_end,
-        .sub_exit = program->sub_code ? sub_exit : NULL};
+        .sub_exit = program->sub_code ? sub_exit : NULL, .prg_trace = run->prg_trace};
     if (segacd_machine_init(&run->cd, &cd_cfg)) {
         if (run->disc)
             fclose(run->disc);
+        free(run->prg_trace);
         free(run);
         return 1;
     }
@@ -327,6 +338,7 @@ cleanup:
     rl_rc_cpu_free(run->main_code_cpu);
     rl_rc_mem_free(run->main_code_mem);
     segacd_machine_free(&run->cd);
+    free(run->prg_trace);
     free(run);
     return rc;
 }
