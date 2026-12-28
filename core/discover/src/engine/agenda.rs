@@ -12,6 +12,8 @@ pub trait PathState: Clone {
     fn merge(&mut self, incoming: Self, widen: bool) -> bool;
     /// Whether transfers read the latest join or each queued revision.
     const LATEST: bool = true;
+    /// Drop exact snapshots on joining; queued revisions own their state.
+    const RETIRE: bool = false;
 }
 
 enum Visit<S> {
@@ -33,8 +35,9 @@ pub struct Agenda<K, S: PathState, R> {
     steps: u64,
 }
 
-impl<K: Copy + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
+impl<K: Clone + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
     pub fn new(distinct: usize, history: bool, widen_after: u16, limit: u64) -> Self {
+        assert!(!S::RETIRE || (!S::LATEST && history));
         Self {
             paths: HashMap::new(),
             joined: HashMap::new(),
@@ -49,6 +52,31 @@ impl<K: Copy + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
     }
     pub fn seen(&self, key: K) -> bool {
         self.paths.contains_key(&key) || self.joined.contains_key(&key)
+    }
+    /// Count distinct addresses and contexts, including those already joined.
+    pub fn keys(&self) -> usize {
+        if S::RETIRE {
+            self.paths.len() + self.joined.len()
+        } else {
+            self.paths.len()
+                + self
+                    .joined
+                    .keys()
+                    .filter(|k| !self.paths.contains_key(*k))
+                    .count()
+        }
+    }
+    /// Revisit a reader after an input changes without admitting another path.
+    pub fn requeue(&mut self, key: &K) {
+        if let Some((state, _)) = self.joined.get(key) {
+            self.work
+                .push_back((key.clone(), Visit::Revision(Box::new(state.clone()))));
+        } else if let Some(paths) = self.paths.get(key) {
+            for saved in paths {
+                self.work
+                    .push_back((key.clone(), Visit::Revision(Box::new(S::load(saved)))));
+            }
+        }
     }
     pub fn joins(&self) -> usize {
         self.joined.len()
@@ -97,20 +125,28 @@ impl<K: Copy + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
         merge: impl FnOnce(&mut S, S, &mut u16, u16) -> bool,
     ) -> bool {
         use std::collections::hash_map::Entry;
-        let slot = self.joined.entry(key);
+        let slot = self.joined.entry(key.clone());
         if self.distinct != 0 && (S::LATEST || matches!(slot, Entry::Vacant(_))) {
-            let paths = self.paths.entry(key).or_default();
+            let paths = self.paths.entry(key.clone()).or_default();
             if paths.iter().any(|s| state.matches(s)) {
                 return false;
             }
             if paths.len() < self.distinct {
-                self.work.push_back((key, Visit::Exact(paths.len())));
+                let visit = if S::RETIRE {
+                    Visit::Revision(Box::new(state.clone()))
+                } else {
+                    Visit::Exact(paths.len())
+                };
+                self.work.push_back((key, visit));
                 paths.push(state.save());
                 return true;
             }
             if self.history && matches!(slot, Entry::Vacant(_)) {
                 for saved in paths {
                     state.include(saved);
+                }
+                if S::RETIRE {
+                    self.paths.remove(&key);
                 }
             }
         }
@@ -144,5 +180,58 @@ impl<K: Copy + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
             Visit::Revision(saved) => *saved,
         };
         Some((key, state))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Agenda, PathState};
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Bits(u8);
+
+    impl PathState for Bits {
+        type Snapshot = Self;
+        const LATEST: bool = false;
+        const RETIRE: bool = true;
+        fn save(self) -> Self {
+            self
+        }
+        fn load(saved: &Self) -> Self {
+            saved.clone()
+        }
+        fn matches(&self, saved: &Self) -> bool {
+            self == saved
+        }
+        fn include(&mut self, saved: &Self) {
+            self.0 |= saved.0;
+        }
+        fn merge(&mut self, incoming: Self, _: bool) -> bool {
+            let old = self.0;
+            self.include(&incoming);
+            old != self.0
+        }
+    }
+
+    #[test]
+    fn changed_reads_replay_exact_paths_then_only_the_join() {
+        let mut q = Agenda::<Vec<u8>, Bits, ()>::new(2, true, u16::MAX, 20);
+        let key = vec![1, 2];
+        q.requeue(&key);
+        q.push(key.clone(), Bits(1));
+        q.push(key.clone(), Bits(2));
+        q.push(key.clone(), Bits(1));
+        q.requeue(&key);
+        q.push(key.clone(), Bits(4));
+        assert!(!q.paths.contains_key(&key));
+        q.requeue(&key);
+        q.push(key.clone(), Bits(8));
+        q.requeue(&key);
+        assert_eq!(q.keys(), 1);
+        for bits in [1, 2, 1, 2, 7, 7, 15, 15] {
+            assert_eq!(q.pop(), Some((key.clone(), Bits(bits))));
+        }
+        assert!(!q.pending());
+        assert_eq!(q.steps(), 8);
     }
 }
