@@ -271,7 +271,7 @@ bool lx_fs_mount_busy(uint64_t id, bool writers_only)
     for (const lx_open *o = active; o; o = o->next)
         if (holds_mount(&o->file, id, writers_only))
             return true;
-    return false;
+    return lx_vma_mount_busy(id, writers_only);
 }
 
 static int64_t dispose(lx_fd *file)

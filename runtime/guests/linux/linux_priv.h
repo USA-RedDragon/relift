@@ -416,6 +416,8 @@ int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *),
 int64_t lx_fd_get_object(int fd, unsigned type, void **data);
 /** @brief Whether an open or in-flight file refers to the mount; requires lx_big. */
 bool lx_fs_mount_busy(uint64_t id, bool writers_only);
+/** @brief Under lx_big, checks mappings that still pin this mount after close. */
+bool lx_vma_mount_busy(uint64_t id, bool writers_only);
 /** @brief Closes guest descriptor fd (takes lx_big). */
 void lx_fd_close(int fd);
 /** @brief The guest's name for a host path in place (the guest root's prefix taken off); the new length. */

@@ -1371,7 +1371,7 @@ static int64_t do_shmat(rl_ctx *c, int32_t id, uint64_t addr, int flg, uint64_t 
     }
     uint32_t perm = RL_VM_R | ((prot & L_PROT_WRITE) ? RL_VM_W : 0) | ((prot & L_PROT_EXEC) ? RL_VM_X : 0);
     lx_vma_mapped(addr, hsize, LX_MAP_FILE | LX_MAP_SHARED);
-    lx_vma_file(addr, hsize, fd, 0);
+    lx_vma_file(addr, hsize, fd, 0, 0);
     rl_vm_set(&lx.vm, addr, size, perm, 1, RL_VM_KEEP);
     if (hsize > size)
         rl_vm_set(&lx.vm, addr + size, hsize - size, RL_VM_NONE, 1, RL_VM_KEEP);

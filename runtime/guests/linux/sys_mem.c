@@ -65,10 +65,11 @@ typedef struct vseg {
     mpol pol;
 } vseg;
 
-/** @brief A host descriptor a shared mapping holds (its own duplicate), with the number of ranges that name it. */
+/** @brief A mapping's pinned file and original mount, shared by all surviving slices. */
 typedef struct vfile {
     int host;
     int refs;
+    uint64_t mount_id;
 } vfile;
 
 static vseg *g_seg;
@@ -1534,7 +1535,24 @@ int lx_futex_key_at(uint64_t addr, lx_futex_key *key)
     return 0;
 }
 
-int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
+bool lx_vma_mount_busy(uint64_t id, bool writers_only)
+{
+    for (size_t i = 0; i < g_nseg; i++) {
+        const vseg *s = &g_seg[i];
+        if (s->file < 0 || g_files[s->file].mount_id != id)
+            continue;
+        if (!writers_only)
+            return true;
+        if (s->flags & V_SHARED) {
+            int64_t flags = hio_get_status_flags(g_files[s->file].host);
+            if (flags < 0 || (flags & L_O_ACCMODE) != L_O_RDONLY)
+                return true;
+        }
+    }
+    return false;
+}
+
+int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64_t mount_id)
 {
     int64_t d = hio_dup(host, 3);
     if (d < 0)
@@ -1552,6 +1570,7 @@ int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
         g_nfiles++;
     }
     g_files[i].host = (int)d;
+    g_files[i].mount_id = mount_id;
     g_files[i].refs = 0;
     vop op = { .lo = addr, .set_file = true, .file = (int)i, .off = off };
     int64_t rc = vapply(addr, addr + size, &op);

@@ -200,7 +200,7 @@ static bool fixed_ok(uint64_t addr, uint64_t size)
  * address, size and offset must be host page multiples; -ENODEV when they
  * are not (the caller falls back to a private copy) or the host refuses.
  */
-static int64_t map_shared(uint64_t at, uint64_t size, int host, uint64_t off, uint32_t prot)
+static int64_t map_shared(uint64_t at, uint64_t size, int host, uint64_t off, uint32_t prot, uint64_t mount_id)
 {
     uint64_t hp = lx.vm.host_page;
     if ((at | size | off) & (hp - 1))
@@ -217,16 +217,15 @@ static int64_t map_shared(uint64_t at, uint64_t size, int host, uint64_t off, ui
         }
     }
     int rc = rl_vm_map_fd(&lx.vm, at, size, fd, off);
-    if (rc == 0)
-        lx_vma_file(at, size, fd, off);
+    int64_t pin = rc == 0 ? lx_vma_file(at, size, fd, off, mount_id) : 0;
     if (host < 0)
         hio_close(fd);
     if (rc != 0)
         return -L_ENODEV;
-    if (rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0) {
+    if (pin < 0 || rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0) {
         rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
         lx_vma_unmapped(at, size);
-        return -L_ENOMEM;
+        return pin < 0 ? pin : -L_ENOMEM;
     }
     return (int64_t)at;
 }
@@ -311,11 +310,12 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_ENOMEM;
         lx_code_unmapped(at, size);
     }
+    uint64_t mount_id = host >= 0 ? lx.fds[fd].mount_id : 0;
     lx_vma_mapped(at, size, (anon ? 0 : LX_MAP_FILE) | (shared ? LX_MAP_SHARED : 0));
     if (shared && !vm) {
         /* Shared with the file (and, for an anonymous one, with every
          * process forked after): the host maps the same pages. */
-        int64_t r = map_shared(at, size, anon ? -1 : host, off, prot);
+        int64_t r = map_shared(at, size, anon ? -1 : host, off, prot, mount_id);
         if (r >= 0)
             lx_vma_locked_refresh(at, size);
         if (r != -L_ENODEV)
@@ -334,8 +334,8 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP);
     } else if (!anon) {
         int64_t rc = lx_fill_from_file(host, at, len, off);
-        if (rc == 0 && !shared)
-            rc = lx_vma_file(at, size, host, off);
+        if (rc == 0)
+            rc = lx_vma_file(at, size, host, off, mount_id);
         if (rc < 0) {
             rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
             lx_vma_unmapped(at, size);

@@ -2400,6 +2400,32 @@ static int guest_mount_child(t_scoped_dir *d)
     return bad;
 }
 
+TEST(file_mappings_hold_the_mount_until_the_last_page_is_unmapped)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    CHECK_EQ(lx_mnt_activate(), 0);
+    uint64_t point = str(M + 0x800, "mapped"), type = str(M + 0x840, "tmpfs");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, point, 0755, 0), 0);
+    for (int flags = 1; flags <= 2; flags++) {
+        CHECK_EQ(sys(c, NR_mount, 0, point, type, 0, 0), 0);
+        int64_t fd = gopen(c, "mapped/file", L_O_CREAT | L_O_RDWR);
+        CHECK(fd >= 0);
+        CHECK_EQ(S2(c, NR_ftruncate, fd, 2 * L_PAGE), 0);
+        int64_t map = sys6(c, NR_mmap, 0, 2 * L_PAGE, L_PROT_READ, flags, fd, 0);
+        CHECK(map > 0);
+        CHECK_EQ(S1(c, NR_close, fd), 0);
+        CHECK_EQ(S2(c, NR_munmap, map, L_PAGE), 0);
+        CHECK_EQ(S2(c, NR_umount2, point, 0), -L_EBUSY);
+        CHECK_EQ(sys(c, NR_mount, 0, point, type, 33, 0), flags == 1 ? -L_EBUSY : 0);
+        CHECK_EQ(S2(c, NR_munmap, map + L_PAGE, L_PAGE), 0);
+        CHECK_EQ(S2(c, NR_umount2, point, 0), 0);
+    }
+}
+
 TEST(detached_tmpfs_is_hidden_until_attached_and_outlives_its_fd)
 {
     T_SCOPED_DIR(d);
