@@ -730,7 +730,7 @@ def sgb_upload_atf_cell(index, x, y):
     return ((index >> bits) + x + 3 * y + (x // 4) * (y % 3)) & 3
 
 
-def sgb_upload_atf_rom():
+def sgb_upload_atf_rom(controls=False):
     """Keep the freshly uploaded attribute tables invisible until explicit selection."""
     def packet(cmd, value):
         return bytes([(cmd << 3) | 1, value]) + bytes(14)
@@ -767,7 +767,16 @@ def sgb_upload_atf_rom():
         main += fill_pairs(addr, 128, 0, 0)
     main += write(0xFF40, 0x91)
     main += frame * 24 + send(3) + frame * 3 + send(4)
-    main += frame * 24 + send(5) + frame * 3 + send(6) + bytes([0x18, 0xFE])
+    if controls:
+        no_apply = struct.pack("<B4HB6x", 0x51, 0, 1, 2, 3, 33)
+        apply = struct.pack("<B4HB6x", 0x51, 0, 1, 2, 3, 0x80 | 33)
+        packets += packet(0x17, 2) + packet(0x16, 21) + packet(0x17, 0) + no_apply + apply
+    main += frame * 24 + send(5) + frame * 3 + send(6)
+    if controls:
+        main += frame * 24 + send(7) + frame * 4 + send(8)
+        for command in range(9, 12):
+            main += frame * 12 + send(command)
+    main += bytes([0x18, 0xFE])
     return cartridge([(0x150, main), (0x2000, packets), (0x3000, sgb_sender()), (0x4000, palettes),
                       (0x5000, files), (0x6000, order)], sgb_flag=3, licensee=0x33)
 
@@ -781,6 +790,41 @@ def sgb_upload_atf_png(index):
         return SGB_ATTR_COLORS[(bank + tx + ty * 3 + (tx // 4) * (ty % 3)) % 4]
 
     return raster_png(b"".join(raster(x, y) for y in range(144) for x in range(160)), channels=3)
+
+
+SGB_TRANSFER_CONTROLS = ("scroll", "bgp", "overlay")
+
+
+def sgb_transfer_display_rom(case):
+    """A displayed tile supplies system palette 0, including palette and sprite effects."""
+    def packet(command):
+        return bytes([command * 8 + 1]) + bytes(15)
+
+    frame = wait_stat(0) + wait_stat(1)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += write(0xFF42, 0) + write(0xFF43, 8 if case == "scroll" else 0)
+    main += write(0xFF47, 0x1B if case == "bgp" else 0xE4) + write(0xFF48, 0xE4)
+    main += copy(0x4000, 0x8000, 48) + copy(0x4100, 0x9800, 1024)
+    main += fill_pairs(0xFE00, 80, 0, 0)
+    if case == "overlay":
+        main += copy(0x4500, 0xFE00, 4)
+    main += write(0xFF40, 0x93 if case == "overlay" else 0x91) + bytes.fromhex("21 00 20 cd 00 30")
+    main += frame * 8 + write(0xFF40, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    main += fill_pairs(0x8010, 8, 0xFF, 0)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 1, 1)
+    main += bytes.fromhex("21 10 20 cd 00 30") + write(0xFF40, 0x91) + bytes.fromhex("18 fe")
+    order = bytes([0, 1] + [0] * 1022)
+    tiles = struct.pack("<24H", *([0x001F] * 8 + [0x03E0] * 8 + [0x00FF] * 8))
+    return cartridge([(0x150, main), (0x2000, packet(0x0B) + packet(0x0A)), (0x3000, sgb_sender()),
+                      (0x4000, tiles), (0x4100, order), (0x4500, bytes([16, 8, 2, 0]))],
+                     sgb_flag=3, licensee=0x33)
+
+
+def sgb_transfer_display_png(case):
+    """Known RGB555 output for green, inverted red, and the shade-1 sprite planes."""
+    colors = {"scroll": bytes([0, 255, 0]), "bgp": bytes([0, 255, 255]), "overlay": bytes([255, 57, 0])}
+    return raster_png(colors[case] * (160 * 144), channels=3)
 
 
 SGB_RETAIL_CASES = (
@@ -2119,6 +2163,16 @@ def main():
     sgb_direct_references(out)
     with open(os.path.join(out, "sgb-upload-atf.gb"), "wb") as f:
         f.write(sgb_upload_atf_rom())
+    with open(os.path.join(out, "sgb-upload-atf-controls.gb"), "wb") as f:
+        f.write(sgb_upload_atf_rom(True))
+    for index in (21, 33):
+        with open(os.path.join(out, f"sgb-upload-atf-{index}.png"), "wb") as f:
+            f.write(sgb_upload_atf_png(index))
+    for case in SGB_TRANSFER_CONTROLS:
+        with open(os.path.join(out, f"sgb-transfer-display-{case}.gb"), "wb") as f:
+            f.write(sgb_transfer_display_rom(case))
+        with open(os.path.join(out, f"sgb-transfer-display-{case}.png"), "wb") as f:
+            f.write(sgb_transfer_display_png(case))
     for name, index in (("stored", None), ("pal-set", 44), ("attr-set", 0)):
         with open(os.path.join(out, f"sgb-upload-atf-{name}.png"), "wb") as f:
             f.write(sgb_upload_atf_png(index))

@@ -4796,6 +4796,146 @@ refs = ["sgb-upload-palette-selected.png"]
 timeout_frames = 35
 
 [[case]]
+id = "hw-sgb-atf-control-masked-sgb"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-retail-mask-black.png"]
+timeout_frames = 101
+
+[[case]]
+id = "hw-sgb-atf-control-unmasked-sgb"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-atf-21.png"]
+timeout_frames = 113
+
+[[case]]
+id = "hw-sgb-atf-control-apply-clear-sgb"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-atf-21.png"]
+timeout_frames = 125
+
+[[case]]
+id = "hw-sgb-atf-control-applied-sgb"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-atf-33.png"]
+timeout_frames = 150
+
+[[case]]
+id = "hw-sgb-transfer-display-scroll-sgb"
+rom = "sgb-transfer-display-scroll.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-transfer-display-scroll.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-transfer-display-bgp-sgb"
+rom = "sgb-transfer-display-bgp.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-transfer-display-bgp.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-transfer-display-overlay-sgb"
+rom = "sgb-transfer-display-overlay.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-transfer-display-overlay.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-atf-control-masked-sgb2"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-retail-mask-black.png"]
+timeout_frames = 101
+
+[[case]]
+id = "hw-sgb-atf-control-unmasked-sgb2"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-atf-21.png"]
+timeout_frames = 113
+
+[[case]]
+id = "hw-sgb-atf-control-apply-clear-sgb2"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-atf-21.png"]
+timeout_frames = 125
+
+[[case]]
+id = "hw-sgb-atf-control-applied-sgb2"
+rom = "sgb-upload-atf-controls.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-atf-33.png"]
+timeout_frames = 150
+
+[[case]]
+id = "hw-sgb-transfer-display-scroll-sgb2"
+rom = "sgb-transfer-display-scroll.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-transfer-display-scroll.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-transfer-display-bgp-sgb2"
+rom = "sgb-transfer-display-bgp.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-transfer-display-bgp.png"]
+timeout_frames = 24
+
+[[case]]
+id = "hw-sgb-transfer-display-overlay-sgb2"
+rom = "sgb-transfer-display-overlay.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-transfer-display-overlay.png"]
+timeout_frames = 24
+
+[[case]]
 id = "hw-sgb-upload-atf-stored-sgb"
 rom = "sgb-upload-atf.gb"
 local = true
