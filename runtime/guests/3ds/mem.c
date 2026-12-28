@@ -222,7 +222,7 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
         goto fail;
     config_memory();
     shared_page();
-    ctr_p.linear_next = CTR_LINEAR_BASE;
+    ctr_p.linear_next = ctr_p.profile->linear_base;
     return 0;
 
 fail:
@@ -524,9 +524,31 @@ bool ctr_heap_alias_change(uint32_t op, uint32_t dst, uint32_t src, uint32_t siz
     return op == OP_UNMAP && !perm && heap_alias_unmap(dst, src, size);
 }
 
+static bool linear_range(uint32_t base, uint32_t at, uint32_t size)
+{
+    return at >= base && (uint64_t)(at - base) + size <= ctr_p.profile->linear_size;
+}
+
+bool ctr_linear_range(uint32_t at, uint32_t size)
+{
+    return linear_range(ctr_p.profile->linear_base, at, size);
+}
+
+uint32_t ctr_linear_phys_offset(void) { return CTR_FCRAM_PHYS - ctr_p.profile->linear_base; }
+
+uint32_t ctr_linear_to_phys(uint32_t address)
+{
+    return ctr_linear_range(address, 1) ? address + ctr_linear_phys_offset() : 0;
+}
+
+uint32_t ctr_linear_from_phys(uint32_t address, uint32_t size)
+{
+    return linear_range(CTR_FCRAM_PHYS, address, size) ? address - ctr_linear_phys_offset() : 0;
+}
+
 static uint32_t alloc_linear(uint32_t size, uint32_t perm, uint32_t *out)
 {
-    if (ctr_p.linear_next + (uint64_t)size > CTR_LINEAR_END)
+    if (!ctr_linear_range(ctr_p.linear_next, size))
         return CTR_OUT_OF_MEMORY;
     uint32_t a = ctr_p.linear_next;
     if (!all_state(a, size, CTR_MS_FREE) || map(a, size, CTR_MS_CONTINUOUS, perm) != 0)
@@ -551,8 +573,7 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
             return CTR_OUT_OF_MEMORY;
         if (addr0 == 0)
             return alloc_linear(size, perm, out);
-        if (addr0 < CTR_LINEAR_BASE || addr0 + (uint64_t)size > CTR_LINEAR_END ||
-            !all_state(addr0, size, CTR_MS_FREE))
+        if (!ctr_linear_range(addr0, size) || !all_state(addr0, size, CTR_MS_FREE))
             return CTR_INVALID_ADDRESS;
         if (map(addr0, size, CTR_MS_CONTINUOUS, perm) != 0)
             return CTR_OUT_OF_MEMORY;
@@ -579,8 +600,7 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
     }
     if (kind == OP_FREE) {
         bool heap = addr0 >= CTR_HEAP_BASE && addr0 + (uint64_t)size <= CTR_HEAP_END && all_state(addr0, size, CTR_MS_PRIVATE);
-        bool lin = addr0 >= CTR_LINEAR_BASE && addr0 + (uint64_t)size <= CTR_LINEAR_END &&
-                   all_state(addr0, size, CTR_MS_CONTINUOUS);
+        bool lin = ctr_linear_range(addr0, size) && all_state(addr0, size, CTR_MS_CONTINUOUS);
         if (!heap && !lin)
             return CTR_INVALID_ADDRESS;
         if (rl_vm_set(&ctr_p.vm, addr0, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
@@ -595,6 +615,8 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
         rl_vm_block b = rl_vm_query(&ctr_p.vm, addr0);
         uint32_t state = (uint32_t)(b.tag & 0xFFu);
         if (state != CTR_MS_PRIVATE && state != CTR_MS_CONTINUOUS && state != CTR_MS_ALIAS)
+            return CTR_INVALID_ADDRESS;
+        if (state == CTR_MS_CONTINUOUS && !ctr_linear_range(addr0, size))
             return CTR_INVALID_ADDRESS;
         if (!all_state(addr0, size, state) ||
             rl_vm_set(&ctr_p.vm, addr0, size, vm_perm(perm), ctr_tag(state, perm), RL_VM_KEEP) != 0)

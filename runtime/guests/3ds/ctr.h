@@ -44,6 +44,7 @@
 #define CTR_SHARED_END 0x14000000u
 #define CTR_LINEAR_BASE 0x14000000u
 #define CTR_LINEAR_END 0x1C000000u
+#define CTR_FCRAM_PHYS 0x20000000u
 /** @brief Where APT's shared font block lives: the start of the system memory region, past the application's 64 MiB of linear memory. */
 #define CTR_SHARED_FONT 0x18000000u
 #define CTR_CONFIG_MEM 0x1FF80000u
@@ -323,6 +324,7 @@ typedef struct ctr_srv_notifications {
 typedef struct ctr_runtime_profile {
     rl_3ds_model model;
     uint32_t appmem_type, appmem_size, sysmem_size, basemem_size;
+    uint32_t linear_base, linear_size;
 } ctr_runtime_profile;
 
 typedef struct ctr_process {
@@ -401,6 +403,10 @@ ctr_thread *ctr_self(rl_ctx *c);
 /** @{ */
 /** @brief Reserves the address space and maps config memory, the shared page and the segments. Returns 0 or -1. */
 int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size);
+bool ctr_linear_range(uint32_t at, uint32_t size);
+uint32_t ctr_linear_to_phys(uint32_t address);
+uint32_t ctr_linear_from_phys(uint32_t address, uint32_t size);
+uint32_t ctr_linear_phys_offset(void);
 bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor);
 bool ctr_ipc_unmap(const ctr_ipc_mapping *m);
 bool ctr_ipc_can_copy_back(const ctr_ipc_mapping *m);

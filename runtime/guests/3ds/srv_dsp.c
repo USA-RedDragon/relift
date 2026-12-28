@@ -30,10 +30,11 @@ static uint16_t program[0x20000];
 static bool fcram(void *opaque, bool write, uint32_t pa, unsigned width, uint32_t *value)
 {
     (void)opaque;
-    if ((width != 1 && width != 2 && width != 4) || (pa & (width - 1)) ||
-        pa < CTR_FCRAM_PHYS || pa - CTR_FCRAM_PHYS > CTR_LINEAR_END - CTR_LINEAR_BASE - width)
+    if ((width != 1 && width != 2 && width != 4) || (pa & (width - 1)))
         return false;
-    uint32_t va = ctr_gsp_to_virt(pa);
+    uint32_t va = ctr_linear_from_phys(pa, width);
+    if (!va)
+        return false;
     uint32_t word_le = write ? rl_guest_order32(*value) : 0;
     if (write)
         return ctr_write(va, &word_le, width);

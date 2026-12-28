@@ -745,7 +745,7 @@ static int svc_process_info(rl_ctx *c, ctr_thread *t)
     }
     if (type == 20) {
         c->r[0] = CTR_OK;
-        out64(c, 0x20000000u - CTR_LINEAR_BASE);
+        out64(c, ctr_linear_phys_offset());
         return RL_OK;
     }
     char what[64];

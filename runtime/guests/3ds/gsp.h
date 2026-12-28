@@ -88,7 +88,6 @@ void ctr_fb_to_rgb(uint32_t fmt, const uint8_t *fb, uint32_t stride, uint32_t w,
 #define CTR_VRAM 0x1F000000u
 #define CTR_VRAM_SIZE 0x00600000u
 #define CTR_VRAM_PHYS 0x18000000u
-#define CTR_FCRAM_PHYS 0x20000000u
 /** @} */
 /** @brief The physical address of virtual address va (VRAM or the linear heap), 0 when it has none. */
 uint32_t ctr_gsp_to_phys(uint32_t va);

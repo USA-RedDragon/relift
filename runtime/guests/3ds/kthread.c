@@ -520,6 +520,8 @@ void ctr_process_init(void)
         .appmem_size = 0x04000000u,
         .sysmem_size = 0x02C00000u,
         .basemem_size = 0x01400000u,
+        .linear_base = CTR_LINEAR_BASE,
+        .linear_size = CTR_LINEAR_END - CTR_LINEAR_BASE,
     };
     memset(&ctr_p, 0, sizeof ctr_p);
     ctr_p.profile = &old_profile;

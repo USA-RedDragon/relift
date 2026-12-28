@@ -108,6 +108,53 @@ TEST(gsp_store_data_cache_accepts_a_current_process_linear_range)
     CHECK_EQ(ctr_read32(at), 0xCAFE128Cu);
 }
 
+static void linear_control(rl_ctx *c, uint32_t op, uint32_t at, uint32_t size, uint32_t perm, uint32_t result)
+{
+    c->r[0] = op;
+    c->r[1] = at;
+    c->r[2] = 0;
+    c->r[3] = size;
+    c->r[4] = perm;
+    CHECK_EQ(svc(c, 0x01), RL_OK);
+    CHECK_EQ(c->r[0], result);
+}
+
+TEST(gsp_and_kernel_agree_on_the_last_old_linear_page)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c != NULL);
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    const uint32_t last = 0x1BFFF000u, end = 0x1C000000u, word = end - 4u;
+    c->r[1] = CTR_CUR_PROCESS;
+    c->r[2] = 20;
+    CHECK_EQ(svc(c, 0x2B), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], 0x0C000000u);
+    CHECK_EQ(c->r[2], 0u);
+
+    linear_control(c, 0x10003u, end, 0x1000u, 3, CTR_INVALID_ADDRESS);
+    linear_control(c, 0x10003u, last, 0x2000u, 3, CTR_INVALID_ADDRESS);
+    linear_control(c, 0x10003u, 0xFFFFF000u, 0x2000u, 3, CTR_INVALID_ADDRESS);
+    linear_control(c, 0x10003u, last, 0x1000u, 3, CTR_OK);
+    CHECK_EQ(c->r[1], last);
+    CHECK_EQ(ctr_gsp_to_phys(word), 0x27FFFFFCu);
+    CHECK_EQ(ctr_gsp_to_virt(0x27FFFFFCu), word);
+    CHECK_EQ(ctr_gsp_to_phys(end), 0u);
+    CHECK_EQ(ctr_gsp_to_virt(0x28000000u), 0u);
+    ctr_write32(word, 0xCAFE128Cu);
+    const uint32_t cmd[] = { 0x001F0082u, word, 4, 0, CTR_CUR_PROCESS };
+    CHECK_EQ(request(c, gpu, cmd, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x001F0040u);
+    CHECK_EQ(out[1], CTR_OK);
+    linear_control(c, 6, last, 0x1000u, 1, CTR_OK);
+    CHECK_EQ(ctr_read32(word), 0xCAFE128Cu);
+    CHECK(!ctr_mem_ok(word, 4, true));
+    linear_control(c, 1, last, 0x1000u, 0, CTR_OK);
+    CHECK(!ctr_mem_ok(word, 4, false));
+}
+
 /** @brief A gsp::Gpu session registered for interrupts with its shared memory mapped at SHM; its event in *ev. */
 static uint32_t registered(rl_ctx *c, uint32_t *ev, uint32_t *code)
 {

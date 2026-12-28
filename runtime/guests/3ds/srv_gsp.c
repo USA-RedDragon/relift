@@ -83,18 +83,14 @@ uint32_t ctr_gsp_to_phys(uint32_t va)
 {
     if (va >= CTR_VRAM && va - CTR_VRAM < CTR_VRAM_SIZE)
         return va - CTR_VRAM + CTR_VRAM_PHYS;
-    if (va >= CTR_LINEAR_BASE && va < CTR_LINEAR_END)
-        return va - CTR_LINEAR_BASE + CTR_FCRAM_PHYS;
-    return 0;
+    return ctr_linear_to_phys(va);
 }
 
 uint32_t ctr_gsp_to_virt(uint32_t pa)
 {
     if (pa >= CTR_VRAM_PHYS && pa - CTR_VRAM_PHYS < CTR_VRAM_SIZE)
         return pa - CTR_VRAM_PHYS + CTR_VRAM;
-    if (pa >= CTR_FCRAM_PHYS && pa - CTR_FCRAM_PHYS < CTR_LINEAR_END - CTR_LINEAR_BASE)
-        return pa - CTR_FCRAM_PHYS + CTR_LINEAR_BASE;
-    return 0;
+    return ctr_linear_from_phys(pa, 1);
 }
 
 int ctr_gsp_init(void)
@@ -634,9 +630,9 @@ static int gpu_cache_request(rl_ctx *c, ctr_session *s, uint32_t *cmd, bool own_
     uint32_t id = ctr_ipc_id(cmd[0]), addr = cmd[1], size = cmd[2];
     if (cmd[0] != ctr_ipc_header(id, 2, 2) || cmd[3] || !own_process)
         return ctr_ipc_unknown(c, s, cmd[0]);
-    bool linear = addr >= CTR_LINEAR_BASE && addr < CTR_LINEAR_END;
+    bool linear = ctr_linear_range(addr, size ? size : 1);
     bool vram = addr >= CTR_VRAM && addr - CTR_VRAM < CTR_VRAM_SIZE;
-    if ((!linear || size > CTR_LINEAR_END - addr) && (id != GPU_INVALIDATE_DATA_CACHE || !vram)) {
+    if (!linear && (id != GPU_INVALIDATE_DATA_CACHE || !vram)) {
         reply(cmd, id, 0xE0E02BF5u);
         return 0;
     }
@@ -852,8 +848,7 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         bool packet = cmd[0] == 0x001F0082u && cmd[3] == 0;
         bool process = r.handle_count == 1 && r.handles[0]->kind == CTR_K_PROCESS;
         ctr_ipc_req_free(&r);
-        if (!packet || at < CTR_LINEAR_BASE || at >= CTR_LINEAR_END || !size ||
-            size > CTR_LINEAR_END - at || !ctr_mem_ok(at, size, false))
+        if (!packet || !size || !ctr_linear_range(at, size) || !ctr_mem_ok(at, size, false))
             return ctr_ipc_unknown(c, s, cmd[0]);
         reply(cmd, id, process ? CTR_OK : CTR_INVALID_HANDLE);
         return 0;
