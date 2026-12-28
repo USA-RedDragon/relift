@@ -704,6 +704,42 @@ fn half_integer_arithmetic() {
 }
 
 #[test]
+fn half_integer_ternary() {
+    let mut w = Wave::new();
+    w.v[2] = I;
+    w.v[3] = rot(&I, 9);
+    w.v[4] = rot(&I, 3);
+    let mut refused = Vec::new();
+    for op in [832, 850, 851, 853, 854, 856, 857, 862] {
+        let code = prog(&[vop3(op, 4, [v(2), v(3), v(4)])]);
+        if let Err(e) = lower_with(&code, &options()) {
+            refused.push(e);
+            continue;
+        }
+        let out = run(&code, &w);
+        for l in 0..32 {
+            let [a, b, c] = [2, 3, 4].map(|r| w.v[r][l] as u16);
+            let mut u = [a, b, c];
+            let mut s = u.map(|x| x as i16);
+            s.sort_unstable();
+            u.sort_unstable();
+            let low = match op {
+                850 => s[0] as u16,
+                851 => u[0],
+                853 => s[2] as u16,
+                854 => u[2],
+                856 => s[1] as u16,
+                857 => u[1],
+                _ => a.wrapping_mul(b).wrapping_add(c),
+            };
+            let want = w.v[4][l] & 0xffff0000 | u32::from(low);
+            assert_eq!(out.v[4][l], want, "opcode {op} lane {l}");
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
 fn packed_pixel_integer_math() {
     let mut w = Wave::new();
     w.v[2] = I;

@@ -1149,6 +1149,14 @@ impl Tx {
                     | "V_MAX_I16"
                     | "V_MIN_U16"
                     | "V_MIN_I16"
+                    | "V_MAD_I16"
+                    | "V_MAD_U16"
+                    | "V_MIN3_I16"
+                    | "V_MIN3_U16"
+                    | "V_MAX3_I16"
+                    | "V_MAX3_U16"
+                    | "V_MED3_I16"
+                    | "V_MED3_U16"
             );
         let half_mad = rdna && matches!(name, "V_MAD_U32_U16" | "V_MAD_I32_I16");
         let half_cmp = i.isa == crate::Isa::Ps5
@@ -1409,7 +1417,26 @@ impl Tx {
                         "V_MAX_I16" => t.ext(t.u32t, glsl::S_MAX, &[a, b]),
                         "V_MIN_U16" => t.ext(t.u32t, glsl::U_MIN, &[a, b]),
                         "V_MIN_I16" => t.ext(t.u32t, glsl::S_MIN, &[a, b]),
-                        "V_MAD_U32_U16" | "V_MAD_I32_I16" => {
+                        "V_MIN3_I16" | "V_MIN3_U16" | "V_MAX3_I16" | "V_MAX3_U16"
+                        | "V_MED3_I16" | "V_MED3_U16" => {
+                            let c = low.extract(t, x[2], signed);
+                            let (min, max) = if signed {
+                                (glsl::S_MIN, glsl::S_MAX)
+                            } else {
+                                (glsl::U_MIN, glsl::U_MAX)
+                            };
+                            let lo = t.ext(t.u32t, min, &[a, b]);
+                            let hi = t.ext(t.u32t, max, &[a, b]);
+                            if name.starts_with("V_MIN3") {
+                                t.ext(t.u32t, min, &[lo, c])
+                            } else if name.starts_with("V_MAX3") {
+                                t.ext(t.u32t, max, &[hi, c])
+                            } else {
+                                let bounded = t.ext(t.u32t, min, &[hi, c]);
+                                t.ext(t.u32t, max, &[lo, bounded])
+                            }
+                        }
+                        "V_MAD_I16" | "V_MAD_U16" | "V_MAD_U32_U16" | "V_MAD_I32_I16" => {
                             let product = t.op(op::I_MUL, a, b);
                             t.op(op::I_ADD, product, x[2])
                         }
