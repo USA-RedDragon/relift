@@ -1530,6 +1530,7 @@ static int fs_archive_resource(ctr_call *k)
 
 static int fs_is_sdmc_detected(ctr_call *k) { return word(k, 1); }
 static int fs_is_sdmc_writable(ctr_call *k) { return word(k, 1); }
+static int fs_card_slot_is_inserted(ctr_call *k) { return word(k, 0); }
 
 static int fs_create_ext_save_data(ctr_call *k)
 {
@@ -1578,7 +1579,7 @@ static int fs_set_priority(ctr_call *k)
 
 static int fs_get_priority(ctr_call *k) { return word(k, F.priority); }
 
-/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0849 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
+/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0821 fs:USER:0x0849 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
 static const ctr_cmd fs_cmds[] = {
     { 0x0801, "Initialize", ok },
     { 0x0802, "OpenFile", fs_open_file },
@@ -1599,7 +1600,7 @@ static const ctr_cmd fs_cmds[] = {
     { 0x0814, "GetSdmcArchiveResource", fs_sdmc_resource },
     { 0x0817, "IsSdmcDetected", fs_is_sdmc_detected },
     { 0x0818, "IsSdmcWritable", fs_is_sdmc_writable },
-    { 0x0821, "CardSlotIsInserted", NULL },
+    { 0x0821, "CardSlotIsInserted", fs_card_slot_is_inserted },
     { 0x082E, "GetProductInfo", NULL },
     { 0x082F, "GetProgramLaunchInfo", NULL },
     { 0x0849, "GetArchiveResource", fs_archive_resource },

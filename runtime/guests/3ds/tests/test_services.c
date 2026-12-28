@@ -126,6 +126,46 @@ static void receive_buffer(rl_ctx *c, uint32_t index, uint32_t addr, uint32_t si
     ctr_write32(t->tls + 0x184u + 8u * index, addr);
 }
 
+TEST(fs_card_slot_is_empty_in_the_launch_profile)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t fs = service(c, "fs:USER");
+    CHECK(fs != 0);
+    uint32_t out[16];
+    const uint32_t init[] = { 0x08010002u, 0x20u, 0 };
+    CHECK_EQ(request(c, fs, init, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    ctr_write32(ctr_cmdbuf(ctr_self(c)) + 8, UINT32_MAX);
+    const uint32_t query[] = { 0x08210000u };
+    CHECK_EQ(request(c, fs, query, 1, out), RL_OK);
+    CHECK_EQ(out[0], 0x08210080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+}
+
+TEST(apt_reports_old_3ds_as_the_target_platform)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    const char *names[] = { "APT:U", "APT:A", "APT:S" };
+    const uint32_t query[] = { 0x01010000u };
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) {
+        uint32_t apt = service(c, names[i]);
+        CHECK(apt != 0);
+        ctr_write32(ctr_cmdbuf(ctr_self(c)) + 8, UINT32_MAX);
+        uint32_t out[16];
+        CHECK_EQ(request(c, apt, query, 1, out), RL_OK);
+        CHECK_EQ(out[0], 0x01010080u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+    }
+}
+
 TEST(apt_starts_wakes_and_closes_the_application)
 {
     if (!T_FIXTURE(boot()))

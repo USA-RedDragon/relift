@@ -284,7 +284,7 @@ static int get_shared_font(ctr_call *k)
     return ctr_reply_handles(k, CTR_OK, 2, &o, 1);
 }
 
-/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x0044 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0102 APT:U:0x0104
+/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x0044 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0101 APT:U:0x0102 APT:U:0x0104
 static const ctr_cmd apt_cmds[] = {
     { 0x0001, "GetLockHandle", get_lock_handle },
     { 0x0002, "Initialize", initialize },
@@ -318,6 +318,7 @@ static const ctr_cmd apt_cmds[] = {
     { 0x004F, "SetApplicationCpuTimeLimit", set_cpu_time_limit },
     { 0x0050, "GetApplicationCpuTimeLimit", get_cpu_time_limit },
     { 0x0058, "GetProgramID", get_program_id },
+    { 0x0101, "GetTargetPlatform", no },
     { 0x0102, "CheckNew3DS", no },
     { 0x0104, "IsStandardMemoryLayout", yes },
 };
