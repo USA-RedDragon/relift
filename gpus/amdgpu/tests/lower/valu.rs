@@ -667,6 +667,64 @@ fn wide_integer_masks() {
     assert!(lower_with(&prog(&[vopc(226, v(255), 7)]), &options()).is_err());
 }
 #[test]
+fn packed_pixel_integer_math() {
+    let mut w = Wave::new();
+    w.v[2] = I;
+    w.v[3] = I;
+    w.v[3].rotate_left(5);
+    w.v[4] = I;
+    w.v[4].rotate_left(11);
+    let mut refused = Vec::new();
+    for op in [333, 346, 347, 348, 349, 369] {
+        let code = prog(&[vop3(op, 4, [v(2), v(3), v(4)])]);
+        if let Err(e) = lower_with(&code, &options()) {
+            refused.push(e);
+            continue;
+        }
+        let out = run(&code, &w);
+        for l in 0..32 {
+            let (x, y, acc) = (w.v[2][l], w.v[3][l], w.v[4][l]);
+            let pairs = x.to_le_bytes().into_iter().zip(y.to_le_bytes());
+            let mut avg = [0; 4];
+            let mut sum = 0;
+            let mut masked = 0;
+            for (i, (a, b)) in pairs.enumerate() {
+                let round = acc.to_le_bytes()[i] & 1;
+                avg[i] = ((u16::from(a) + u16::from(b) + u16::from(round)) / 2) as u8;
+                let diff = u32::from(a.abs_diff(b));
+                sum += diff;
+                if b != 0 {
+                    masked += diff;
+                }
+            }
+            let shorts = u32::from((x as u16).abs_diff(y as u16)) + (x >> 16).abs_diff(y >> 16);
+            let want = match op {
+                333 => u32::from_le_bytes(avg),
+                346 => acc.wrapping_add(sum),
+                347 => acc.wrapping_add(sum << 16),
+                348 => acc.wrapping_add(shorts),
+                349 => acc.wrapping_add(x.abs_diff(y)),
+                _ => acc.wrapping_add(masked),
+            };
+            assert_eq!(out.v[4][l], want, "opcode {op} lane {l}");
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
+fn swap_exchanges_only_active_lanes() {
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xaaaa_aaaa;
+    let out = run(&prog(&[vop1(101, 10, v(2)), vop1(101, 2, v(2))]), &w);
+    for l in 0..32 {
+        let (a, b) = if l % 2 == 1 { (2, 10) } else { (10, 2) };
+        assert_eq!(out.v[10][l], w.v[a][l]);
+        assert_eq!(out.v[2][l], w.v[b][l]);
+    }
+}
+
+#[test]
 fn wide_reverse_shift() {
     let mut w = Wave::new();
     w.splat(2, 0x12345678);

@@ -503,6 +503,49 @@ impl Tx {
         }
     }
 
+    /// RDNA 2 VOP3 333, 346–349 and 369. Only the round bit of each
+    /// component participates in LERP. SAD carries across components.
+    fn pixel_integer(&mut self, name: &str, a: u32, b: u32, c: u32) -> u32 {
+        let width = match name {
+            "V_SAD_U32" => 32,
+            "V_SAD_U16" => 16,
+            _ => 8,
+        };
+        let zero = self.cu(0);
+        let mut result = zero;
+        for index in 0..32 / width {
+            let shift = index * width;
+            let part = Subword { shift, width };
+            let x = part.extract(self, a, false);
+            let y = part.extract(self, b, false);
+            let value = if name == "V_LERP_U8" {
+                let bit = Subword { shift, width: 1 }.extract(self, c, false);
+                let sum = self.op(op::I_ADD, x, y);
+                let rounded = self.op(op::I_ADD, sum, bit);
+                let avg = self.opk(op::SHIFT_RIGHT_LOGICAL, rounded, 1);
+                self.opk(op::SHIFT_LEFT_LOGICAL, avg, shift)
+            } else {
+                let hi = self.ext(self.u32t, glsl::U_MAX, &[x, y]);
+                let lo = self.ext(self.u32t, glsl::U_MIN, &[x, y]);
+                let diff = self.op(op::I_SUB, hi, lo);
+                if name == "V_MSAD_U8" {
+                    let include = self.nz(y);
+                    self.sel(include, diff, zero)
+                } else {
+                    diff
+                }
+            };
+            result = self.op(op::I_ADD, result, value);
+        }
+        if name == "V_LERP_U8" {
+            return result;
+        }
+        if name == "V_SAD_HI_U8" {
+            result = self.opk(op::SHIFT_LEFT_LOGICAL, result, 16);
+        }
+        self.op(op::I_ADD, result, c)
+    }
+
     /// The value one lane of a value-producing instruction computes.
     fn vvalue(&mut self, i: &Inst, x: &[u32], lane: u32, d: u32, mask: u32) -> Res<u32> {
         let name = i.name();
@@ -518,6 +561,10 @@ impl Tx {
         let b = x.get(1).copied().unwrap_or(a);
         let c = x.get(2).copied().unwrap_or(a);
         Ok(match name {
+            "V_LERP_U8" | "V_SAD_U8" | "V_SAD_HI_U8" | "V_SAD_U16" | "V_SAD_U32" | "V_MSAD_U8" => {
+                need(3)?;
+                self.pixel_integer(name, a, b, c)
+            }
             "V_MOV_B32" => a,
             "V_NOT_B32" => self.not(a),
             "V_BFREV_B32" => self.un(op::BIT_REVERSE, a),
@@ -1150,6 +1197,21 @@ impl Tx {
         }
         match name {
             "V_NOP" => return Ok(()),
+            "V_SWAP_B32" => {
+                let src = self.vfield(i, "SRC0")?;
+                if enc != "ENC_VOP1" || src < 256 {
+                    return unsupported(i, "swap requires two plain VGPRs");
+                }
+                let dst = self.vfield(i, "VDST")?;
+                let exec = self.sreg(EXEC_LO);
+                return self.lanes(exec, |t, lane| {
+                    let a = t.vreg(dst, lane);
+                    let b = t.vreg(src - 256, lane);
+                    t.set_vreg(dst, lane, b);
+                    t.set_vreg(src - 256, lane, a);
+                    Ok(())
+                });
+            }
             "V_MOVRELD_B32" | "V_MOVRELS_B32" | "V_MOVRELSD_B32" => {
                 if sdwa || abs != 0 || neg != 0 || get("OMOD") != 0 {
                     return unsupported(i, "relative modifiers");
@@ -1181,8 +1243,8 @@ impl Tx {
             } else {
                 6
             };
-            let wide = o.bits == 64
-                && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64") || wide_shift);
+            let wide =
+                o.bits == 64 && (is_cmp && matches!(o.format, "NUM_I64" | "NUM_U64") || wide_shift);
             let src = match f {
                 _ if wide && sdwa => return unsupported(i, "wide SDWA"),
                 _ if wide && (f == "VSRC1" || code >= 256) => {

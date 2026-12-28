@@ -176,4 +176,4 @@ fn the_ps5_coverage_rows_are_current() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 443;
+const LOWERED: usize = 450;
