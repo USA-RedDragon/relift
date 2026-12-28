@@ -1,8 +1,9 @@
 //! Sea Islands ISA rev 1.3, ch. 13: legacy VOP1, VOP2, VOPC, EXP and SOPP.
-//! A straight-line region cannot change EXEC or observe another lane. A
+//! A straight-line region must restore EXEC and cannot observe another lane. A
 //! Vulkan invocation therefore carries one active lane's VGPRs and VCC bit,
 //! independent of the host subgroup size. Only locally defined scalar values are read.
 
+mod float;
 mod integer;
 mod sop2;
 mod vopc;
@@ -19,6 +20,7 @@ fn reg(v: &[u32; 256], index: u8) -> Result<u32, String> {
 fn source(m: &mut Module, v: &[u32; 256], s: &[u32; 104], src: u32) -> Result<u32, String> {
     let bits = match src {
         0..=103 if s[src as usize] != 0 => return Ok(s[src as usize]),
+        106 | 107 | 126 | 127 | 251 | 252 => return Err("gfx7: cross-lane mask read".into()),
         128..=192 => src - 128,
         193..=208 => 192u32.wrapping_sub(src),
         240..=247 => [0.5f32, -0.5, 1., -1., 2., -2., 4., -4.][(src - 240) as usize].to_bits(),
@@ -224,6 +226,8 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     let mut v = [0; 256];
     let mut s = [0; 104];
     let mut masks = [None; 54];
+    let mut saved = None;
+    let mut exec = None;
     let mut scc = None;
     let void = m.t_void();
     let ty = m.t_fn(void);
@@ -257,6 +261,38 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             }
             _ => {}
         }
+        if word & 0xff80ffff == 0xbe80047e {
+            let pair = ((word >> 16) & 127) as usize;
+            if exec.is_some()
+                || pair >= s.len()
+                || !pair.is_multiple_of(2)
+                || (pair < 12 && has_sample(code))
+            {
+                return Err("gfx7: unsupported EXEC save".into());
+            }
+            saved = Some(pair);
+            s[pair..pair + 2].fill(0);
+            masks[pair / 2] = None;
+            continue;
+        }
+        if let Some(active) = exec {
+            if word >> 8 == 0xbefe04 && saved == Some(word as u8 as usize) {
+                exec = None;
+                continue;
+            }
+            if word & 0xfe01fe00 != 0x7e000200 {
+                return Err("gfx7: expected masked V_MOV_B32 or EXEC restore".into());
+            }
+            let dst = (word >> 17) as u8;
+            let old = reg(&v, dst)?;
+            let value = if literal(word) {
+                m.c_u32(*words.next().ok_or("gfx7: missing masked literal")?)
+            } else {
+                source(&mut m, &v, &s, word & 511)?
+            };
+            v[dst as usize] = m.select(uint, active, value, old);
+            continue;
+        }
         if word == 0xf09c0f00 && pixel && words.len() == 2 {
             let operands = words.next().ok_or("gfx7: missing MIMG operands")?;
             if !words.next().is_some_and(|&w| wait_vm(w)) {
@@ -271,7 +307,11 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
             let three = integer::ternary(opcode);
-            if word & 0x1ff00 != 0
+            if opcode < 32 {
+                if word & 0x1fc00 != 0 || args & 0x9ffc0000 != 0 {
+                    return Err("gfx7: invalid float compare modifiers".into());
+                }
+            } else if word & 0x1ff00 != 0
                 || (!three && opcode != 0x100 && args >> 18 != 0)
                 || args >> 27 != 0
             {
@@ -286,14 +326,20 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 {
                     return Err("gfx7: invalid compare mask destination".into());
                 }
-                masks[target / 2] = Some(vopc::emit(
-                    &mut m,
-                    &v,
-                    &s,
-                    opcode,
-                    [args & 511, args >> 9],
-                    None,
-                )?);
+                let bit = if opcode < 32 {
+                    let a = source(&mut m, &v, &s, args & 511)?;
+                    let b = source(&mut m, &v, &s, (args >> 9) & 511)?;
+                    float::compare(&mut m, opcode, a, b, (word >> 8) & 3, args >> 29)?
+                } else {
+                    vopc::emit(&mut m, &v, &s, opcode, [args & 511, args >> 9], None)?
+                };
+                if saved == Some(target) {
+                    saved = None;
+                }
+                if (16..32).contains(&opcode) {
+                    exec = Some(bit);
+                }
+                masks[target / 2] = Some(bit);
                 if target != vopc::VCC {
                     s[target..target + 2].fill(0);
                 }
@@ -358,6 +404,9 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 if index >= s.len() || (index < 12 && has_sample(code)) {
                     return Err("gfx7: unsupported scalar destination".into());
                 }
+                if saved == Some(index & !1) {
+                    saved = None;
+                }
                 masks[index / 2] = None;
                 s[index] = sop2::emit(&mut m, (word >> 23) & 127, a, b, &mut scc)?;
             } else {
@@ -371,14 +420,27 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             } else {
                 None
             };
-            masks[vopc::VCC / 2] = Some(vopc::emit(
-                &mut m,
-                &v,
-                &s,
-                dst as u32,
-                [word & 511, 256 + u32::from(src1)],
-                extra,
-            )?);
+            let bit = if dst < 32 {
+                let a = if let Some(bits) = extra {
+                    m.c_u32(bits)
+                } else {
+                    source(&mut m, &v, &s, word & 511)?
+                };
+                float::compare(&mut m, dst as u32, a, reg(&v, src1)?, 0, 0)?
+            } else {
+                vopc::emit(
+                    &mut m,
+                    &v,
+                    &s,
+                    dst as u32,
+                    [word & 511, 256 + u32::from(src1)],
+                    extra,
+                )?
+            };
+            if (16..32).contains(&dst) {
+                exec = Some(bit);
+            }
+            masks[vopc::VCC / 2] = Some(bit);
             continue;
         }
         let scalar = scalar_move(word);
@@ -390,6 +452,9 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if scalar {
             if index >= s.len() || (index < 12 && has_sample(code)) {
                 return Err("gfx7: unsupported scalar destination".into());
+            }
+            if saved == Some(index & !1) {
+                saved = None;
             }
             masks[index / 2] = None;
             s[index] = a;
@@ -403,6 +468,9 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         } else {
             return Err(format!("gfx7: unsupported instruction {word:#x}"));
         }
+    }
+    if exec.is_some() {
+        return Err("gfx7: export requires restored EXEC".into());
     }
     inst(&mut m.head, op::ENTRY_POINT, &entry);
     let mut rgba = [0; 4];

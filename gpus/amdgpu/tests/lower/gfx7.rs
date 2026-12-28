@@ -74,6 +74,36 @@ fn gfx7_valu_integer_forms() {
         }
     }
 }
+#[test]
+fn gfx7_float_masks() {
+    let shader = |words: &[u32]| {
+        let mut code = PS[..2].to_vec();
+        code.extend(words);
+        code.extend(&PS[2..]);
+        lower(&code, true)
+    };
+    let cmpx = 0x7c220301;
+    let save = 0xbe8e047e;
+    let restore = 0xbefe040e;
+    spirv_val(&shader(&[save, cmpx, 0x7e040281, restore]).unwrap());
+    assert!(shader(&[save, cmpx]).is_err());
+    assert!(shader(&[save, cmpx, 0x7e040281]).is_err());
+    assert!(shader(&[save, cmpx, 0x7e040281, 0xbefe040c]).is_err());
+    assert!(shader(&[0x7c100301]).is_err());
+    assert!(
+        shader(&[0x7c020301, 0xbe81036a])
+            .unwrap_err()
+            .contains("cross-lane")
+    );
+    for bit in 10..17 {
+        assert!(shader(&[0xd002006a | (1 << bit), 0x20301]).is_err());
+    }
+    for bit in 18..29 {
+        assert!(shader(&[0xd002006a, 0x20301 | (1 << bit)]).is_err());
+    }
+    assert!(shader(&[0xd002006a, 0x80020301]).is_err());
+}
+
 const VS: &[u32] = &[
     0x7e0202f2, 0x7e040280, 0x7d040081, 0x000802f3, 0x7d040082, 0x000a02f3, 0xf80008cf, 0x01020504,
     0xbf810000,

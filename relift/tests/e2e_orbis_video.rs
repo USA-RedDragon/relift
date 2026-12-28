@@ -15,6 +15,7 @@ enum Scene {
     Scalar(u32),
     Compare(u32),
     Valu(bool),
+    FloatCompare(bool, u32),
     Integer(u32, u32, usize),
     Indexed,
     Fetch,
@@ -303,6 +304,113 @@ fn valu(stripe: u32, vertex: bool) -> Vec<u32> {
     assert!(code.len() <= 64);
     code
 }
+/// Sea Islands 6.2 and 12.1. Check the destination bit independently
+/// of the masked VGPR write; restore the original EXEC before exporting.
+fn float_compare(stripe: u32, vertex: bool, part: u32) -> Vec<u32> {
+    let form = stripe % 24;
+    let wide = form < 16;
+    let update = part != 0;
+    let (a, b) = match form {
+        16 => (0x80000000, 0),
+        17 => (0x7fc00001, 0x3f800000),
+        18 => (0xff800000, 0x7f800000),
+        19 => (0x00000001, 0),
+        20 => (0x3f800000, 0xffc00001),
+        21 => (0x40000000, 0xbf800000),
+        22 => (0x7f800000, 0x7f800000),
+        23 => (0xbf800000, 0x3f800000),
+        _ => (0xc0000000, 0xbf800000),
+    };
+    let value = |bits: u32, i: u32| {
+        let mut f = f32::from_bits(bits);
+        if f.is_subnormal() {
+            f = 0.;
+        }
+        if wide && form & (1 << i) != 0 {
+            f = f.abs();
+        }
+        if wide && form & (4 << i) != 0 {
+            f = -f;
+        }
+        f
+    };
+    let x = value(a, 0);
+    let y = value(b, 1);
+    let ordered = !x.is_nan() && !y.is_nan();
+    let lg = ordered && x != y;
+    let truth = [
+        false,
+        x < y,
+        x == y,
+        x <= y,
+        x > y,
+        lg,
+        x >= y,
+        ordered,
+        false,
+        !ordered || x < y,
+        !lg,
+        !ordered || x <= y,
+        !ordered || x > y,
+        x != y,
+        !ordered || x >= y,
+        true,
+    ];
+    let mut code = vec![0x7e0002f2, 0x7e020280, 0x7e0402ff, a, 0x7e0602ff, b];
+    if vertex {
+        code.insert(0, 0x7e0c0300);
+    }
+    if update {
+        code.push(0xbe8e047e);
+    }
+    let n = if update { 4 } else { 8 };
+    let start = part.saturating_sub(1) * 8 + n * (stripe / 24);
+    for i in start..start + n {
+        if i == 8 {
+            continue;
+        }
+        let expected = truth[i as usize];
+        let op = (i + if update { 16 } else { 0 }) << 17;
+        if update {
+            code.push(0x7e080280);
+        }
+        if wide {
+            code.extend([
+                0xd000000c | op | ((form & 3) << 8),
+                0x102 | (0x103 << 9) | ((form >> 2) << 29),
+            ]);
+        } else if form & 1 == 0 {
+            code.push(0x7c000702 | op);
+        } else {
+            code.extend([0x7c0006ff | op, a]);
+        }
+        if update {
+            code.extend([0x7e080281, 0xbefe040e]);
+        }
+        if wide {
+            code.extend([
+                0xd2000000,
+                (12 << 18) | if expected { 0x20101 } else { 0x20300 },
+            ]);
+        } else {
+            code.push(if expected { 0x101 } else { 0x300 });
+        }
+        if update {
+            code.extend([0x7d040880 | u32::from(expected), 0x00000080]);
+        }
+    }
+    if vertex {
+        code.extend([
+            0x7d040c81, 0x000800f3, 0x7d040c82, 0x000a00f3, 0x7e0e02f2, 0xf80008cf, 0x07010504,
+            0xbf810000,
+        ]);
+    } else {
+        code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+    }
+    assert!(code.len() <= 64);
+    code
+}
+
 fn image(scene: Scene) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
@@ -568,7 +676,10 @@ fn image(scene: Scene) -> Vec<u8> {
                     2,
                 ]);
             }
-        } else if matches!(scene, Scene::Compare(_) | Scene::Valu(_)) {
+        } else if matches!(
+            scene,
+            Scene::Compare(_) | Scene::Valu(_) | Scene::FloatCompare(..)
+        ) {
             let pairs = [
                 (0, 0),
                 (0x8000000080000000, 7),
@@ -576,10 +687,10 @@ fn image(scene: Scene) -> Vec<u8> {
                 (0xffffffff, 1),
                 (1, 0xffffffff),
             ];
-            let count = if matches!(scene, Scene::Valu(_)) {
-                40
-            } else {
-                15
+            let count = match scene {
+                Scene::Valu(_) => 40,
+                Scene::FloatCompare(..) => 48,
+                _ => 15,
             };
             let stripe = WIDTH / count;
             for i in 0..count {
@@ -590,12 +701,17 @@ fn image(scene: Scene) -> Vec<u8> {
                         predicates(base, a, b, i / 5)
                     }
                     Scene::Valu(vertex) => valu(i, vertex),
+                    Scene::FloatCompare(vertex, part) => float_compare(i, vertex, part),
                     _ => unreachable!(),
                 };
                 words(offset as usize, &program);
                 packets.extend([
                     0xc0017600,
-                    if scene == Scene::Valu(true) { 0x48 } else { 8 },
+                    if matches!(scene, Scene::Valu(true) | Scene::FloatCompare(true, _)) {
+                        0x48
+                    } else {
+                        8
+                    },
                     (attributes + offset) >> 8,
                     0xc0026900,
                     0xc,
@@ -689,6 +805,14 @@ fn ps4_linear_clear() {
 #[test]
 fn ps4_gnm_triangle() {
     show(Scene::Triangle);
+}
+
+#[test]
+fn ps4_gnm_float_compare() {
+    for part in 0..3 {
+        show(Scene::FloatCompare(false, part));
+        show(Scene::FloatCompare(true, part));
+    }
 }
 
 #[test]
@@ -788,6 +912,7 @@ fn show(scene: Scene) {
         Scene::Triangle => "ps4-triangle",
         Scene::Integer(..) => "ps4-scalar-integer",
         Scene::Scalar(_) => "ps4-scalar",
+        Scene::FloatCompare(..) => "ps4-float-compare",
         Scene::Valu(true) => "ps4-valu-vs",
         Scene::Valu(false) => "ps4-valu-ps",
         Scene::Compare(_) => "ps4-compare",

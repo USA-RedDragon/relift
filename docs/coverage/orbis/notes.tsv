@@ -2,6 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+gpu-isa	partial	vopc:0x00 vopc:0x01 vopc:0x02 vopc:0x03 vopc:0x04 vopc:0x05 vopc:0x06 vopc:0x07 vopc:0x09 vopc:0x0a vopc:0x0b vopc:0x0c vopc:0x0d vopc:0x0e vopc:0x0f vopc:0x10 vopc:0x11 vopc:0x12 vopc:0x13 vopc:0x14 vopc:0x15 vopc:0x16 vopc:0x17 vopc:0x19 vopc:0x1a vopc:0x1b vopc:0x1c vopc:0x1d vopc:0x1e vopc:0x1f	Vertex and pixel comparisons with input flush and lane-local destinations. CMPX requires a saved EXEC restored after masked moves. Cross-lane consumption and exception status are unsupported.
 syscalls	partial	20 24 25 39 43 47 79 81 360 361	Call and argument handling follow FreeBSD. Returned IDs are relift's own virtual values and are not measured on console.
 syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
