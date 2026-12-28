@@ -572,7 +572,12 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
         "MIPS_FpCmp" => {
             let cond = concrete(&a[0], "fp condition")?;
             let test = if let Some(cc) = a.get(4) {
-                format!("{cond:#x} | (({}) as u32) << 4", g.sx(cc)?)
+                let field = format!("(({}) as u32) << 4", g.sx(cc)?);
+                if cond == 0 {
+                    field
+                } else {
+                    format!("{cond:#x} | {field}")
+                }
             } else {
                 format!("{cond:#x}")
             };

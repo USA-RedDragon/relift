@@ -752,7 +752,7 @@ fn cfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let s3: u128 = (w >> 8) & 0x7;
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
-    st.fp_cmp(b, 0x0 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    st.fp_cmp(b, ((s3) as u32) << 4, 0x10, v4, v5, None);
     let v6 = st.reg(b, "FCR31");
     let v7 = b.extract(v6, 12, Width::new(5));
     let v8 = b.extract(v6, 7, Width::new(5));
@@ -1623,7 +1623,7 @@ fn cfd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v15 = st.fpr(b, (s14) as u8);
     let v16 = b.extract(v15, 0, Width::new(32));
     let v17 = b.concat(v13, v16);
-    st.fp_cmp(b, 0x0 | ((s3) as u32) << 4, 0x11, v10, v17, None);
+    st.fp_cmp(b, ((s3) as u32) << 4, 0x11, v10, v17, None);
     let v18 = st.reg(b, "FCR31");
     let v19 = b.extract(v18, 12, Width::new(5));
     let v20 = b.extract(v18, 7, Width::new(5));
