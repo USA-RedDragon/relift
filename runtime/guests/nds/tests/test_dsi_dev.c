@@ -740,6 +740,27 @@ TEST(mic_rate_divider_i2s_frequency_and_stereo_format_set_the_fill_speed)
     CHECK_EQ(r7(t, MIC_CNT, 2) & 0x200, 0x200);
 }
 
+TEST(dsi_mic_rate_divider_scales_both_i2s_clocks)
+{
+    static const uint16_t ticks[2][4] = {{2048, 4096, 6144, 8192}, {1408, 2816, 4224, 5632}};
+    ndst *t = dsi();
+    for (unsigned clock = 0; clock < 2; ++clock) {
+        for (unsigned divider = 0; divider < 4; ++divider) {
+            w7(t, SNDEXCNT, 2, 0);
+            w7(t, MIC_CNT, 2, 0);
+            w7(t, MIC_CNT, 2, 0x1000);
+            w7(t, SNDEXCNT, 2, 0x8000u | clock << 13);
+            w7(t, MIC_CNT, 2, 0x8000u | divider << 2);
+            CHECK_EQ(r7(t, MIC_CNT, 2) & 0x010Cu, 0x0100u | divider << 2);
+            advance(t, ticks[clock][divider] - 2u);
+            CHECK_EQ(r7(t, MIC_CNT, 2) & 0x0100u, 0x0100u);
+            advance(t, 2);
+            CHECK_EQ(r7(t, MIC_CNT, 2) & 0x0100u, 0);
+            CHECK_EQ(r7(t, MIC_DATA, 4), 0);
+        }
+    }
+}
+
 TEST(mic_stops_while_sndexcnt_is_disabled_or_the_format_is_none)
 {
     ndst *t = dsi();
