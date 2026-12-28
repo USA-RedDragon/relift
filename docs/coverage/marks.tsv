@@ -320,7 +320,7 @@ guests/3ds/formats/src/x3dsx.rs	coverage	3ds/formats	3dsx.header 3dsx.ext.smdh 3
 guests/3ds/formats/src/ncch.rs	coverage	3ds/formats	ncch.header ncch.identity ncch.flags ncch.exheader ncch.plain ncch.logo ncch.exefs ncch.romfs ncch.hashes
 guests/3ds/formats/src/exheader.rs	coverage	3ds/formats	exheader.codeset exheader.sci exheader.dependencies exheader.sysinfo exheader.local exheader.services exheader.kernel exheader.arm9
 guests/3ds/formats/src/exefs.rs	coverage	3ds/formats	exefs.files exefs.hashes exefs.code
-guests/3ds/formats/src/romfs.rs	coverage	3ds/formats	romfs.ivfc.header romfs.ivfc.hashes romfs.level3 romfs.dirs romfs.files
+guests/3ds/formats/src/romfs.rs	coverage	3ds/formats	romfs.ivfc.header romfs.ivfc.hashes romfs.level3 romfs.dirs romfs.files romfs.buckets
 guests/3ds/formats/src/smdh.rs	coverage	3ds/formats	smdh.header smdh.titles smdh.settings smdh.icons
 guests/3ds/formats/src/cro.rs	coverage	3ds/formats	cro.header cro.segments cro.exports cro.imports cro.relocs cro.hashes
 guests/3ds/formats/src/bcfnt.rs	coverage	3ds/formats	font.cfnt font.tglp font.cwdh font.cmap

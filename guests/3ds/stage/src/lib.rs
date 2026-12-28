@@ -346,6 +346,12 @@ fn import_units(
             Err(_) => mismatches.push("RomFS checksum table"),
         }
     }
+    if let Ok(Some(level)) = relift_3ds::program::romfs_level3(bytes)
+        && let Ok(fs) = relift_3ds_formats::romfs::RomFs::parse_level3(level)
+        && fs.check_lookup_tables().is_err()
+    {
+        mismatches.push("RomFS name lookup tables");
+    }
     Ok((program, mismatches))
 }
 
@@ -355,7 +361,7 @@ fn report_checks(out: &mut relift_progress::Reporter<impl std::io::Write>, issue
             &Line::new()
                 .text("  Some game data could not be verified. The file was imported unchanged."),
         );
-        out.detail(&Line::new().text(format!("  Unverified checksums: {}", issues.join(", "))));
+        out.detail(&Line::new().text(format!("  Verification details: {}", issues.join(", "))));
     }
 }
 
@@ -1090,9 +1096,90 @@ mod tests {
             if verbosity == relift_progress::Verbosity::Normal {
                 assert_eq!(lines, [note]);
             } else {
-                assert_eq!(lines, [note, "Unverified checksums: logo, RomFS"]);
+                assert_eq!(lines, [note, "Verification details: logo, RomFS"]);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn cxi_import_checks_romfs_directory_and_file_lookup_tables() -> Result<(), BoxError> {
+        use relift_3ds_formats::romfs::{Kind, RomFs};
+        use relift_3ds_formats::synth::{
+            ExHeaderSpec, NcchSpec, ncch, romfs_ivfc, romfs_level3, words,
+        };
+
+        let text = words(&[0xE12F_FF1E]);
+        let mut code = vec![0; 0x2100];
+        code[..text.len()].copy_from_slice(&text);
+        let files = [("a/x", vec![1]), ("d/x", vec![2]), ("a/y", vec![3])];
+        let image = ncch(&NcchSpec {
+            exheader: Some(ExHeaderSpec {
+                text: (0x0010_0000, 4),
+                ..Default::default()
+            }),
+            code,
+            romfs: files
+                .iter()
+                .map(|(p, b)| ((*p).to_owned(), b.clone()))
+                .collect(),
+            ..Default::default()
+        });
+        let romfs = usize::try_from(u32::from_le_bytes(image[0x1B0..0x1B4].try_into()?))? * 0x200;
+        let level3 = romfs_level3(&files);
+        let lookup = RomFs::parse_level3(&level3)?;
+        assert_eq!(lookup.lookup("a")?, Some(Kind::Dir));
+        assert_eq!(lookup.lookup("d")?, Some(Kind::Dir));
+        for (path, bytes) in &files {
+            assert_eq!(lookup.file(path)?, Some(bytes.as_slice()));
+        }
+        assert_eq!(lookup.file("d/y")?, None);
+        let header = *lookup.header();
+        let chain_head = usize::try_from(header.dir_hash.0)? + 4;
+        let head = u32::from_le_bytes(level3[chain_head..chain_head + 4].try_into()?);
+        let next = usize::try_from(header.dir_meta.0)? + usize::try_from(head)? + 0x10;
+        assert_ne!(
+            u32::from_le_bytes(level3[next..next + 4].try_into()?),
+            u32::MAX
+        );
+
+        let verify = |plain: &[u8]| -> Result<Vec<&'static str>, BoxError> {
+            let mut fixture = image.clone();
+            let ivfc = romfs_ivfc(plain);
+            assert_eq!(ivfc.len(), fixture.len() - romfs);
+            fixture[romfs..].copy_from_slice(&ivfc);
+            fixture[0x1E0..0x200].copy_from_slice(&relift_stage::sha256(&ivfc[..0x200]));
+            let (program, issues) = import_units(Input::Cxi, &fixture)?;
+            assert_eq!(program.units[0].text.bytes, text);
+            assert_eq!(relift_3ds::dsp::upload_count(&fixture)?, 0);
+            Ok(issues)
+        };
+        assert!(verify(&level3)?.is_empty());
+        let mut clipped = level3.clone();
+        clipped[0x14..0x18].fill(0xff);
+        let Err(error) = verify(&clipped) else {
+            return Err("import accepted an out-of-range file lookup table".into());
+        };
+        assert!(error.to_string().contains("RomFS file hash table"));
+
+        let mut missed = Vec::new();
+        for (label, offset, value) in [
+            ("directory chain cycle", next, head),
+            ("missing directory chain", chain_head, u32::MAX),
+            (
+                "bad file bucket",
+                usize::try_from(header.file_hash.0)?,
+                u32::MAX - 1,
+            ),
+        ] {
+            let mut damaged = level3.clone();
+            damaged[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            let issues = verify(&damaged)?;
+            if issues != ["RomFS name lookup tables"] {
+                missed.push(format!("{label}: {issues:?}"));
+            }
+        }
+        assert!(missed.is_empty(), "{}", missed.join("\n"));
         Ok(())
     }
 

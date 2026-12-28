@@ -5,7 +5,7 @@
 //! with UTF-16 names, and the file data. The 3DSX extended header embeds a
 //! bare level 3; an NCCH embeds the whole IVFC image.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 
@@ -194,6 +194,50 @@ pub fn bucket_count(entries: u32) -> u32 {
         }
     }
     count
+}
+
+fn lookup_chains(buckets: &[u8], meta: &[u8], fixed: usize, label: &'static str) -> Result<()> {
+    let invalid = || Error::Malformed(label);
+    let (buckets, tail) = buckets.as_chunks::<4>();
+    if buckets.is_empty() || !tail.is_empty() {
+        return Err(invalid());
+    }
+    let count = u32::try_from(buckets.len()).map_err(|_| invalid())?;
+    let mut records = HashMap::new();
+    let mut at = 0usize;
+    while at < meta.len() {
+        let record = meta.get(at..).ok_or_else(invalid)?;
+        let len =
+            usize::try_from(u32_at(record, label, (fixed - 4) as u64)?).map_err(|_| invalid())?;
+        let padded = len.checked_next_multiple_of(4).ok_or_else(invalid)?;
+        let end = fixed.checked_add(padded).ok_or_else(invalid)?;
+        if !len.is_multiple_of(2) || end > record.len() {
+            return Err(invalid());
+        }
+        let parent = u32_at(record, label, 0)?;
+        let next = u32_at(record, label, (fixed - 8) as u64)?;
+        let slot = path_hash(&record[fixed..fixed + len], parent) % count;
+        let offset = u32::try_from(at).map_err(|_| invalid())?;
+        records.insert(offset, (slot, next));
+        at += end;
+    }
+    for (slot, head) in buckets.iter().enumerate() {
+        let mut at = u32::from_le_bytes(*head);
+        while at != NONE {
+            let (expected, next) = records.remove(&at).ok_or_else(invalid)?;
+            if expected as usize != slot {
+                return Err(invalid());
+            }
+            at = next;
+        }
+    }
+    if fixed == 0x18 && meta.get(0x14..0x18) == Some(&[0; 4]) {
+        records.remove(&0);
+    }
+    if !records.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 impl<'a> RomFs<'a> {
@@ -393,6 +437,32 @@ impl<'a> RomFs<'a> {
             Some(Kind::File { offset, size }) => Ok(Some(self.read(offset, size)?)),
             _ => Ok(None),
         }
+    }
+
+    /// Verify the directory and file lookup chains against their name records.
+    ///
+    /// # Errors
+    /// A bucket or record is malformed, misplaced, missing, or linked more than once.
+    pub fn check_lookup_tables(&self) -> Result<()> {
+        for ((off, len), (meta_off, meta_len), fixed, label) in [
+            (
+                self.header.dir_hash,
+                self.header.dir_meta,
+                0x18,
+                "RomFS directory lookup",
+            ),
+            (
+                self.header.file_hash,
+                self.header.file_meta,
+                0x20,
+                "RomFS file lookup",
+            ),
+        ] {
+            let buckets = slice(self.level3, label, u64::from(off), u64::from(len))?;
+            let meta = slice(self.level3, label, u64::from(meta_off), u64::from(meta_len))?;
+            lookup_chains(buckets, meta, fixed, label)?;
+        }
+        Ok(())
     }
 
     /// Find `path` through the hash tables.
