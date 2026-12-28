@@ -31,6 +31,7 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #if defined(__linux__)
+#include <dirent.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/mman.h>
@@ -223,18 +224,47 @@ TEST(fchdir_takes_directories_and_chroot_needs_a_privilege_the_guest_lacks)
 }
 
 #if defined(__linux__) && defined(SYS_fcntl) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && __SIZEOF_LONG__ == 8
-static int pipe_nonblock_failure(rl_ctx *c, int end)
+static int count_pipe_fds(void)
 {
-    int p[2];
-    if (hio_pipe(p) || hio_close(p[0]) || hio_close(p[1]))
+    DIR *dir = opendir("/proc/self/fd");
+    if (!dir)
+        return -1;
+    int n = 0;
+    int err;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(dir);
+        if (!entry) {
+            err = errno;
+            break;
+        }
+        if (entry->d_name[0] == '.')
+            continue;
+        char target[64];
+        ssize_t size = readlinkat(dirfd(dir), entry->d_name, target, sizeof target);
+        if (size >= 6 && memcmp(target, "pipe:[", 6) == 0)
+            n++;
+    }
+    return closedir(dir) || err ? -1 : n;
+}
+
+static int pipe_nonblock_failure(int end)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    if (!c)
+        return 6;
+    int before = count_pipe_fds();
+    if (before < 0)
         return 1;
     struct sock_filter filter[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_fcntl, 0, 5),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_fcntl, 0, 6),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[1])),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, F_SETFL, 0, 3),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)p[end], 0, 1),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, F_SETFL, 0, 4),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
+        BPF_STMT(BPF_ALU | BPF_AND | BPF_K, O_ACCMODE),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)(end ? O_WRONLY : O_RDONLY), 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EACCES),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
@@ -247,22 +277,21 @@ static int pipe_nonblock_failure(rl_ctx *c, int end)
         return 3;
     if (memcmp(at(M), &sentinel, sizeof sentinel))
         return 4;
-    for (int i = 0; i < 2; i++)
-        if (fcntl(p[i], F_GETFD) != -1 || errno != EBADF)
-            return 5;
+    int after = count_pipe_fds();
+    if (after != before) {
+        fprintf(stderr, "pipe2 end %d: pipe descriptors before=%d after=%d\n", end, before, after);
+        return 5;
+    }
     return 0;
 }
 
 TEST(pipe2_nonblock_failure_on_either_end_closes_both_without_publishing)
 {
-    T_SCOPED_DIR(d);
-    rl_ctx *c = boot(&d);
-    CHECK(c != NULL);
     for (int end = 0; end < 2; end++) {
         pid_t pid = fork();
         CHECK(pid >= 0);
         if (!pid)
-            _exit(pipe_nonblock_failure(c, end));
+            _exit(pipe_nonblock_failure(end));
         int status;
         CHECK_EQ(waitpid(pid, &status, 0), pid);
         CHECK(WIFEXITED(status));
