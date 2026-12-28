@@ -399,6 +399,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[3] = pair(a[4], a[3]);
         b[4] = nr == PPC_preadv2 || nr == PPC_pwritev2 ? a[5] : 0;
         break;
+    case PPC_oldstat: return lx_io_call(lx_fs_oldstat, c, mem, a);
+    case PPC_oldlstat: return lx_io_call(lx_fs_oldlstat, c, mem, a);
+    case PPC_oldfstat: return lx_io_call(lx_fs_oldfstat, c, mem, a);
     case PPC_stat64:
     case PPC_lstat64:
         id = NR_newfstatat;
@@ -609,6 +612,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_fdatasync: id = NR_fdatasync; break;
     case PPC_syncfs: id = NR_syncfs; break;
     case PPC_flock: id = NR_flock; break;
+    case PPC_readdir: return lx_fs_readdir(c, mem, a);
+    case PPC_getdents: return lx_fs_getdents(c, mem, a);
     case PPC_getdents64: id = NR_getdents64; break;
     case PPC_fcntl:
     case PPC_fcntl64: {
@@ -618,6 +623,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         int64_t r = lx_dispatch(c, mem, id, b);
         return a[1] == L_F_GETFL && r >= 0 ? (int64_t)open_flags_back((uint32_t)r) : r;
     }
+    case PPC_select: return lx_io_call(lx_fs_old_select, c, mem, a);
+    case PPC_newselect: return lx_io_call(lx_fs_select, c, mem, a);
     case PPC_poll: id = NR_poll_ms; break;
     case PPC_ppoll:
         lx_ts32 = true;

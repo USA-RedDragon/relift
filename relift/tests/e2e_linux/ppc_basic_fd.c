@@ -428,6 +428,35 @@ static long event_calls(void)
     return 0;
 }
 
+static long legacy_select_calls(void)
+{
+#if defined(__powerpc__)
+    enum { select_nr = 142, pipe_nr = 317 };
+#else
+    enum { select_nr = 23, pipe_nr = 293 };
+#endif
+    int ends[2];
+    if (call4(pipe_nr, (long)ends, 0, 0, 0) || (unsigned)ends[0] >= sizeof(long) * 8)
+        return 95;
+    char byte = 'x';
+    if (call4(N_WRITE, ends[1], (long)&byte, 1, 0) != 1)
+        return 96;
+    unsigned long fdset = 1UL << ends[0], want = fdset;
+    long tv[2] = { 0, 0 };
+    if (call5(select_nr, ends[0] + 1, (long)&fdset, 0, 0, (long)tv) != 1 || fdset != want)
+        return 97;
+#if defined(__powerpc__)
+    unsigned long args[5] = { (unsigned long)ends[0] + 1, (unsigned long)&fdset, 0, 0, (unsigned long)tv };
+    if (call4(82, (long)args, 0, 0, 0) != 1 || fdset != want || call4(82, 0, 0, 0, 0) != -14)
+        return 98;
+#endif
+    if (call4(N_READ, ends[0], (long)&byte, 1, 0) != 1 ||
+        call5(select_nr, ends[0] + 1, (long)&fdset, 0, 0, (long)tv) || fdset ||
+        call4(N_CLOSE, ends[0], 0, 0, 0) || call4(N_CLOSE, ends[1], 0, 0, 0))
+        return 99;
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -537,7 +566,9 @@ static long run(void)
         rc = path_mutation_calls();
     if (!rc)
         rc = mode_owner_calls();
-    return rc ? rc : event_calls();
+    if (!rc)
+        rc = event_calls();
+    return rc ? rc : legacy_select_calls();
 }
 
 #if defined(__x86_64__)

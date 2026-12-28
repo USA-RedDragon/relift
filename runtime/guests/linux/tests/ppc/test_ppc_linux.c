@@ -25,10 +25,13 @@ static const rl_linux_segment segments[] = {
 };
 static uint8_t image[2 * L_PAGE];
 static const uint8_t image_id[32] = { 0 };
+static const char *const module_paths[] = { "/ppc-fixture/prog" };
 static const rl_linux_module modules[] = {
     {
         .name = "prog",
         .role = RL_LINUX_MAIN,
+        .paths = module_paths,
+        .path_count = 1,
         .file = image,
         .file_size = sizeof image,
         .segments = segments,
@@ -182,6 +185,39 @@ TEST(ppc_write_and_pipe_fds_are_big_endian_words)
     CHECK_EQ(be32(DATA + 0x300 + 16) & L_S_IFMT, L_S_IFIFO);
     CHECK_EQ(sys(c, PPC_close, r, 0, 0, 0, 0, 0), 0);
     CHECK_EQ(sys(c, PPC_close, w, 0, 0, 0, 0, 0), 0);
+}
+
+TEST(ppc_legacy_stat_and_dirent_records_are_big_endian)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    memcpy(at(DATA), "/ppc-fixture/prog", sizeof "/ppc-fixture/prog");
+    memset(at(DATA + 0x100), 0xa7, 33);
+    CHECK_EQ(sys(c, 18, DATA, DATA + 0x100, 0, 0, 0, 0), 0);
+    CHECK_EQ(be32(DATA + 0x100) & 0xffff, 0x1000);
+    CHECK_EQ((be32(DATA + 0x104) >> 16) & L_S_IFMT, L_S_IFREG);
+    CHECK_EQ(at(DATA + 0x120)[0], 0xa7);
+    int64_t f = sys(c, PPC_open, DATA, 0, 0, 0, 0, 0);
+    CHECK(f >= 0);
+    CHECK_EQ(sys(c, 28, f, DATA + 0x200, 0, 0, 0, 0), 0);
+    CHECK(memcmp(at(DATA + 0x100), at(DATA + 0x200), 32) == 0);
+    CHECK_EQ(sys(c, 84, DATA, DATA + 0x200, 0, 0, 0, 0), 0);
+    CHECK(memcmp(at(DATA + 0x100), at(DATA + 0x200), 32) == 0);
+    CHECK_EQ(sys(c, PPC_close, f, 0, 0, 0, 0, 0), 0);
+    memcpy(at(DATA), "/ppc-fixture", sizeof "/ppc-fixture");
+    f = sys(c, PPC_open, DATA, PPC_O_DIRECTORY, 0, 0, 0, 0);
+    CHECK(f >= 0);
+    CHECK_EQ(sys(c, 89, f, DATA + 0x300, 1, 0, 0, 0), 1);
+    CHECK_EQ(be32(DATA + 0x300), 0x901);
+    CHECK_EQ(be32(DATA + 0x304), 1);
+    CHECK_EQ(at(DATA + 0x30a)[0], '.');
+    CHECK_EQ(at(DATA + 0x30b)[0], 0);
+    CHECK_EQ(sys(c, 141, f, DATA + 0x300, 1, 0, 0, 0), -L_EINVAL);
+    CHECK(sys(c, 141, f, DATA + 0x300, 128, 0, 0, 0) > 0);
+    CHECK_EQ(be32(DATA + 0x300), 0x902);
+    CHECK_EQ(be32(DATA + 0x304), 2);
+    CHECK_EQ(strcmp((const char *)at(DATA + 0x30a), ".."), 0);
+    CHECK_EQ(sys(c, PPC_close, f, 0, 0, 0, 0, 0), 0);
 }
 
 TEST(ppc_llseek_takes_its_offset_in_two_words_and_writes_a_big_endian_result)
