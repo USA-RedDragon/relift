@@ -366,6 +366,8 @@ static int create_event(rl_ctx *c, ctr_kind kind, int i)
 static int svc_create_event(rl_ctx *c, ctr_thread *t)
 {
     (void)t;
+    if (c->r[1] == CTR_RESET_PULSE)
+        return stop(c, "svcCreateEvent: pulse reset behavior is not established");
     return create_event(c, CTR_K_EVENT, 3);
 }
 
@@ -411,10 +413,10 @@ static int svc_set_timer(rl_ctx *c, ctr_thread *t)
         c->r[0] = CTR_INVALID_HANDLE;
         return RL_OK;
     }
-    if (initial < 0 || interval < 0) {
-        c->r[0] = CTR_OUT_OF_RANGE;
-        return RL_OK;
-    }
+    if (initial < 0)
+        return stop(c, "svcSetTimer: negative initial delay behavior is not established");
+    if (interval < 0)
+        return stop(c, "svcSetTimer: negative interval behavior is not established");
     const uint64_t now = rl_clock_ns();
     e->period = (uint64_t)interval;
     e->due = now + (uint64_t)initial;

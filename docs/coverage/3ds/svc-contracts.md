@@ -161,6 +161,15 @@ Sources: [3dbrew, GetProcessInfo](https://www.3dbrew.org/wiki/SVC#GetProcessInfo
 [the kernel handle table](https://www.3dbrew.org/wiki/KProcess#KProcessHandleTable),
 and [the exheader memory type](https://www.3dbrew.org/wiki/NCCH/Extended_Header).
 
+## 0x17–0x19 Event reset modes
+
+Guest `CreateEvent` supports an auto-cleared one-shot event and a sticky
+event that stays signaled until `ClearEvent`. A request for pulse reset stops
+before allocating an event: [3dbrew ResetType](https://3dbrew.org/wiki/SVC#enum_ResetType)
+leaves pulse validity for events unresolved, whereas [Azahar Event](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/event.cpp)
+accepts pulse and wakes eligible waiters before clearing. This does not
+change pulse timer behavior.
+
 ## 0x1A–0x1D Timer reset and wake behavior
 
 `CreateTimer` takes the reset type in `r1`: one-shot (`0`), sticky (`1`),
@@ -175,7 +184,7 @@ result in `r0`: success is `0`, and an invalid or wrong-type handle is
 A zero initial delay fires synchronously, so a poll immediately after
 `SetTimer` can consume the expiry without waiting for the host timer thread.
 A nonzero interval keeps subsequent expiries armed. Rearming replaces an
-older deadline. Negative time values are still out of scope: [3dbrew
+older deadline. Negative times stop by name: [3dbrew
 KTimer](https://3dbrew.org/wiki/KTimer) says they are treated as null, while
 [Azahar `SetTimer`](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
 returns out of range. The immediate expiry follows the normal path in
