@@ -244,7 +244,8 @@ static void stop(void *opaque)
     segacd_machine *cd = &run->cd;
     if (run->prg_trace && !run->prg_trace_written) {
         run->prg_trace_written = true;
-        rl_report_write_private("segacd-prg-writers", (const char *)run->prg_trace, SEGACD_PRG_TRACE_BYTES);
+        run->prg_trace[SEGACD_PRG_TRACE_BYTES] = cd->sub_released;
+        rl_report_write_private("segacd-prg-writers", (const char *)run->prg_trace, SEGACD_PRG_TRACE_BYTES + 1u);
     }
     if (cd->sub_cpu && rl_sched_current(cd->sched) != cd->sub_cpu)
         rl_sched_leave(cd->sub_cpu);
@@ -292,7 +293,7 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     }
     const char *trace = getenv("RELIFT_SEGACD_PRG_TRACE");
     if (program->cart && program->sub_code && trace && strcmp(trace, "1") == 0)
-        run->prg_trace = calloc(SEGACD_PRG_TRACE_BYTES, 1);
+        run->prg_trace = calloc(SEGACD_PRG_TRACE_BYTES + 1u, 1);
     segacd_machine_config cd_cfg = {.user = run, .main_irq2 = irq2,
         .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC,
         .sub_code = program->sub_code, .sub_code_end = program->sub_code_end,

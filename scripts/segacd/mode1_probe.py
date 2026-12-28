@@ -13,6 +13,7 @@ import tempfile
 
 CASE = "buram.0x0000"
 START = 0x1357
+INIT = 0x49D3
 DONE = 0xA55A
 CART_SIZE = 0x1000
 PRG_SIZE = 0x80000
@@ -136,7 +137,8 @@ def cartridge():
 
 def sub_program():
     guards = [0x6FFE, 0x7640, 0x76FE, 0x770C]
-    code = [x for i, addr in enumerate(guards) for x in (0x31FC, 0x3350 + i, addr)]
+    code = [0x31FC, INIT, 0x802A]
+    code += [x for i, addr in enumerate(guards) for x in (0x31FC, 0x3350 + i, addr)]
     code += [
         0x31FC, START, 0x8020,
         0x41F8, 0x7000, 0x43F8, 0x7700, 0x7000, 0x023C, 0x00FE, 0x4EB8, 0x5F16,
@@ -169,7 +171,16 @@ def verdict(data):
     return "pass" if (size, status, sr & 1, guards) == (2, 1, 1, 0x5AFE) else "fail"
 
 
-def run_result(data, returncode, stop):
+def progress(data, released):
+    if len(data) >= REPORT_AT + 16:
+        if struct.unpack_from(">H", data, REPORT_AT)[0] == START:
+            return "probe started"
+        if struct.unpack_from(">H", data, REPORT_AT + 10)[0] == INIT:
+            return "module init reached"
+    return {0: "Sub not released", 1: "Sub released"}.get(released, "unavailable")
+
+
+def run_result(data, returncode, stop, released=None):
     result = verdict(data)
     completed = (len(data) >= REPORT_AT + 16 and
                  struct.unpack_from(">H", data, REPORT_AT + 14)[0] == DONE and result != "not run")
@@ -177,7 +188,7 @@ def run_result(data, returncode, stop):
         if returncode:
             stop = ("stop\trun failed",)
         elif not completed:
-            stop = ("stop\tnormal exit without completion",)
+            stop = ("stop\tnormal exit without completion", "progress\t" + progress(data, released))
     return ("fail" if returncode and result == "pass" else result), stop
 
 
@@ -218,13 +229,17 @@ def run(bios, relift, timeout):
                 pass
             maps = list(reports.glob("segacd-prg-writers-*"))
             writers = b""
+            released = None
             if len(maps) == 1:
                 with maps[0].open("rb") as f:
-                    writers = f.read(SP_BASE + 1)
+                    writers = f.read(SP_BASE + 2)
+                if len(writers) == SP_BASE + 1 and writers[-1] in (0, 1):
+                    released = writers[-1]
+                    writers = writers[:-1]
             stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags, writers))]
             stop = stops[0] if len(stops) == 1 else ()
             report = project / "ram.bin"
-            return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop)
+            return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop, released)
         except subprocess.TimeoutExpired:
             return "not run", ("stop\ttimeout",)
         except OSError:

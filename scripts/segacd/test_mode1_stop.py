@@ -53,11 +53,17 @@ class StopTest(unittest.TestCase):
         from mode1_probe import run_result
 
         self.assertEqual(run_result(b"", 0, ()),
-                         ("not run", ("stop\tnormal exit without completion",)))
+                         ("not run", ("stop\tnormal exit without completion", "progress\tunavailable")))
         data = bytearray(0x1010)
+        for released, label in ((0, "Sub not released"), (1, "Sub released")):
+            self.assertEqual(run_result(data, 0, (), released),
+                             ("not run", ("stop\tnormal exit without completion", f"progress\t{label}")))
+        data[0x100A:0x100C] = b"\x49\xd3"
+        self.assertEqual(run_result(data, 0, (), 1),
+                         ("not run", ("stop\tnormal exit without completion", "progress\tmodule init reached")))
         data[0x1000:0x1002] = b"\x13\x57"
         self.assertEqual(run_result(data, 0, ()),
-                         ("fail", ("stop\tnormal exit without completion",)))
+                         ("fail", ("stop\tnormal exit without completion", "progress\tprobe started")))
         data[-2:] = b"\xa5\x5a"
         self.assertEqual(run_result(data, 0, ()), ("fail", ()))
 

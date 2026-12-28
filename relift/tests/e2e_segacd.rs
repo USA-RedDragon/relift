@@ -106,10 +106,16 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
         ),
         "{output}"
     );
+    let released = root.join("standin-release-only.bin");
+    relift_cache::write_if_changed(&released, &sub_built_call_table_firmware(false)).unwrap();
+    let incomplete = probe(Some(&released));
+    assert_eq!(incomplete.status.code(), Some(2));
+    assert!(incomplete.stderr.is_empty());
+    assert_eq!(incomplete.stdout, b"buram.0x0000\tnot run\nstop\tnormal exit without completion\nprogress\tSub released\npass\t0\nfail\t0\nnot run\t1\n");
     std::fs::remove_dir_all(root).unwrap();
 }
 
-fn sub_built_call_table_firmware() -> Vec<u8> {
+fn sub_built_call_table_firmware(jump: bool) -> Vec<u8> {
     let mut rom = vec![0; 0x20000];
     emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
     let mut init = vec![
@@ -118,7 +124,10 @@ fn sub_built_call_table_firmware() -> Vec<u8> {
     let entries = init.len() as i16;
     init.extend([0x284a, 0xd8d9, 0x36fc, 0x4ef9, 0x26cc, 0x51c8]);
     init.push((2 * (entries - init.len() as i16)) as u16);
-    init.extend([0x4eb8, 0x5f28, 0x60fe]);
+    init.extend([0x3039, 0x00ff, 0x8010, 0x41f8, 0x5f28, 0x4ef0, 0x0000]);
+    if !jump {
+        init = vec![0x60fe];
+    }
     let mut main = vec![0x13fc, 2, 0xa1, 0x2001, 0x33fc, 0, 0xa1, 0x2002];
     for (base, words) in [
         (0, &[0, 0x5e00, 0, 0x0200][..]),
@@ -143,7 +152,7 @@ fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
     }
     let root = tiny::scratch("e2e-segacd-sub-table");
     let firmware = root.join("authored-table.bin");
-    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware()).unwrap();
+    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(true)).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
     let result = relift_proc::command("python3")
         .arg(script)
@@ -161,7 +170,7 @@ fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
     );
     assert!(
         report.contains(
-            "target_placement\tbelow module\ntarget_recovered\tabsent\ntarget_analysis\tfunction start\n"
+            "target_placement\tbelow module\ntarget_recovered\tabsent\ntarget_analysis\tnothing\n"
         ),
         "{report}"
     );
