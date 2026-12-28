@@ -131,7 +131,7 @@ static void bp_write(nds_i2c *c, uint8_t r, uint8_t v)
             c->reg[0x11] = 0, c->reset_req = true;
         return;
     case REG_VOLUME:
-        c->reg[r] = v & 0x1F;
+        c->reg[r] = v > 0x1F ? 0x1F : v;
         return;
     case REG_BACKLIGHT:
         c->reg[r] = v > 4 ? 4 : v;
