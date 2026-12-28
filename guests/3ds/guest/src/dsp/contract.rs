@@ -1,0 +1,113 @@
+//! Proof for code-only DSP1 streams, not a decoder or an execution path.
+//! The accepted instruction forms are T123, T212, T227 and T153 from
+//! cpus/teak/gen/teak.sail. Reject any other effect before emission.
+
+use relift_3ds_formats::dsp::Component;
+
+pub(super) const MIXER: &str = "DSP1 standard handshake with data: mixer parity pending";
+
+type Check = Result<(), &'static str>;
+
+#[derive(Default)]
+struct Stream {
+    page: Option<u8>,
+    literal: Option<u8>,
+    replies: usize,
+    descriptor: [u8; 5],
+    slot: Option<u8>,
+    enabled: bool,
+    samples: usize,
+    frames: usize,
+}
+
+impl Stream {
+    fn store(&mut self, offset: u8, count: usize) -> Check {
+        let value = self.literal.ok_or("DSP1 unknown store value")?;
+        let page = self.page.ok_or("DSP1 unknown memory page")?;
+        let addr = u16::from_be_bytes([page, offset]);
+        if count > 1 && addr != 0x82c6 {
+            return Err("DSP1 repeated non-audio store");
+        }
+        if self.replies < 4 {
+            match addr {
+                0x80c0 | 0x80c4 | 0x80c8
+                    if self.replies < 3
+                        && value == 1
+                        && usize::from(offset) == 0xc0 + self.replies * 4 =>
+                {
+                    self.replies += 1
+                }
+                0x34..=0x38 if value < 128 => self.descriptor[usize::from(addr - 0x34)] = value,
+                0x80c8 if self.replies == 3 && value == 0x20 => {
+                    let [base, capacity, read, write, slot] = self.descriptor;
+                    if base < 0x60 || read > write || write >= capacity || slot != 4 {
+                        return Err("DSP1 pipe 2 descriptor");
+                    }
+                    self.replies += 1;
+                }
+                _ => return Err("DSP1 startup register or pipe base"),
+            }
+            return Ok(());
+        }
+        match addr {
+            0x82be if value == 1 => self.enabled = true,
+            0x82c6 if self.enabled && self.samples + count <= 320 => self.samples += count,
+            0x80c8 if value == 4 && self.slot.is_none() => self.slot = Some(value),
+            0x80cc if value >= 128 && self.slot == Some(4) && self.samples == 320 => {
+                self.slot = None;
+                self.samples = 0;
+                self.frames += 1;
+            }
+            0x8020..=0x803f => return Err("DSP1 timer mode or clock not proven"),
+            0x80e0..=0x80f2 | 0x8180..=0x81ff => return Err("DSP1 DMA range not proven"),
+            0x8200..=0x8250 => return Err("DSP1 interrupt route not proven"),
+            0x82c6 | 0x80cc => return Err("DSP1 incomplete stereo frame or notification"),
+            _ => return Err("DSP1 unsupported data or MMIO store"),
+        }
+        Ok(())
+    }
+
+    fn check(&mut self, code: &[u16]) -> Check {
+        let mut words = code.iter().copied();
+        while let Some(word) = words.next() {
+            let [op, arg] = word.to_be_bytes();
+            match op {
+                0x04 => self.page = Some(arg),
+                0x05 => self.literal = Some(arg),
+                0x7d => self.store(arg, 1)?,
+                0x0c if words.next() == Some(0x7dc6) => self.store(0xc6, usize::from(arg) + 1)?,
+                0x0c | 0x0d | 0x5c | 0x5d => return Err("DSP1 unproved repeat body or count"),
+                _ => return Err("DSP1 unsupported control or data flow"),
+            }
+        }
+        if self.frames == 0
+            || self.slot.is_some()
+            || self.samples != 0
+            || code.last() != Some(&0x7dcc)
+        {
+            return Err("DSP1 missing frame boundary");
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn verify(c: &Component<'_>) -> Check {
+    if c.segments().iter().any(|s| s.address() >= 0x1ff4_0000) {
+        return Err(MIXER);
+    }
+    let [seg] = c.segments() else {
+        return Err("DSP1 noncontiguous program");
+    };
+    if c.bytes()[0x109] != 255 || seg.bytes().len() > 0x8000 {
+        return Err("DSP1 incomplete reset or program range");
+    }
+    let code: Vec<_> = seg
+        .bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes)
+        .collect();
+    Stream::default().check(&code)
+}

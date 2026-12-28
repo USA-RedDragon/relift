@@ -162,8 +162,13 @@ static const char *start_component(const uint8_t *p, uint32_t n)
         for (unsigned i = 0; i < p[0x10e]; ++i)
             data |= p[0x12f + 48 * i] == 2;
         if ((flags != 1 && flags != 3) || !data)
-            return "DSP1 unsupported startup handshake";
-        rl_log(RL_LOG_INFO, "3ds", "DSP1 imported startup handshake uses relift audio mixer");
+            return selected->reason ? selected->reason : "DSP1 unsupported startup handshake";
+        if (!selected->reported || !*selected->reported) {
+            rl_log(RL_LOG_INFO, "3ds", "DSP1 upload %zu uses relift audio mixer: %s",
+                   (size_t)(selected - ctr_p.uploads), selected->reason ? selected->reason : "standard handshake");
+            if (selected->reported)
+                *selected->reported = 1;
+        }
         phase = LOADED;
         return NULL;
     }

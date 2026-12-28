@@ -34,11 +34,13 @@ typedef struct rl_3ds_font {
 } rl_3ds_font;
 
 /** @brief An import-pinned upload. The image is a Teak dispatcher table or
- * NULL for an audio component with the standard startup handshake. */
+ * NULL for a mixer or rejected component with its preflight reason. */
 typedef struct rl_3ds_dsp {
     const char *digest;
     uint32_t size;
     const void *image;
+    const char *reason;
+    uint8_t *reported;
 } rl_3ds_dsp;
 
 /** @brief What program.c gives rl_3ds_main. */

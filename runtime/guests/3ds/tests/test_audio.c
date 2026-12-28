@@ -161,7 +161,7 @@ static void component(void)
     ctr_p.uploads = rl_3ds_uploads;
 #else
     static char hash[65];
-    static const rl_3ds_dsp uploads[] = { {hash, 0x308, NULL}, {NULL, 0, NULL} };
+    static const rl_3ds_dsp uploads[] = { {hash, 0x308, NULL, NULL, NULL}, {NULL, 0, NULL, NULL, NULL} };
     rl_data_sha256((const uint8_t *)ctr_p.vm.base + BUF, 0x308, hash);
     ctr_p.uploads = uploads;
 #endif
@@ -658,6 +658,22 @@ TEST(dsp_failed_command_does_not_publish_a_read)
     CHECK(request(c, h, (uint32_t[]){ 0x1000c0, 2, 0, 4 }, 4, out) != RL_OK);
     CHECK_EQ(ctr_read32(BUF + 0x800), 0xdeadbeef);
     CHECK_EQ(ctr_read32(0x1ff4006c) & 65535, 6);
+}
+
+TEST(dsp_normal_build_runs_code_only_repeated_writes)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_18, sizeof upload_18);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 1u);
+    for (unsigned i = 0; i < 320; ++i)
+        CHECK_EQ(captured[i], i < 160 ? 18 : -12);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
 }
 
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)

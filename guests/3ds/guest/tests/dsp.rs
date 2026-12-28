@@ -5,6 +5,45 @@ mod fixture;
 use fixture::upload;
 
 #[test]
+fn normal_build_selects_only_verified_code_only_streams() {
+    let code = fixture::stream();
+    let file = synth::ncch(&NcchSpec {
+        romfs: vec![
+            ("stream".into(), fixture::autonomous(&code)),
+            ("standard".into(), fixture::standard(1)),
+        ],
+        ..Default::default()
+    });
+    let images = components(&file).unwrap();
+    assert_eq!(images.len(), 2);
+    let image = &images[&sha256_hex(&fixture::autonomous(&code))];
+    assert!(image.program.is_some());
+    assert_eq!(image.emit().undefined, 0);
+    assert!(images[&sha256_hex(&fixture::standard(1))].program.is_none());
+}
+
+#[test]
+fn unsupported_program_has_a_named_build_decision() {
+    for (word, reason) in [
+        (0x7d24, "timer"),
+        (0x7de2, "DMA"),
+        (0x7d06, "unsupported"),
+        (0x0d00, "repeat"),
+    ] {
+        let mut code = fixture::stream();
+        code.splice(15..15, [0x0480, word]);
+        let file = synth::ncch(&NcchSpec {
+            romfs: vec![("bad".into(), fixture::autonomous(&code))],
+            ..Default::default()
+        });
+        let images = components(&file).unwrap();
+        let upload = images.values().next().unwrap();
+        assert!(upload.program.is_none());
+        assert!(upload.reason.unwrap().contains(reason));
+    }
+}
+
+#[test]
 fn startup_handshake_stays_on_the_mixer() {
     let file = synth::ncch(&NcchSpec {
         romfs: vec![

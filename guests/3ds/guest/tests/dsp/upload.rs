@@ -24,6 +24,28 @@ pub fn upload(right: u8) -> Vec<u8> {
     file
 }
 
+pub fn autonomous(code: &[u16]) -> Vec<u8> {
+    let mut file = upload(0);
+    file.truncate(0x300);
+    file.extend(code.iter().copied().flat_map(u16::to_le_bytes));
+    let n = u32::try_from(file.len()).unwrap();
+    file[0x104..0x108].copy_from_slice(&n.to_le_bytes());
+    file[0x109] = 255;
+    file[0x10f] = 1;
+    file[0x128..0x12c].copy_from_slice(&(n - 0x300).to_le_bytes());
+    let digest = Sha256::digest(&file[0x300..]);
+    file[0x130..0x150].copy_from_slice(&digest);
+    file
+}
+
+pub fn stream() -> Vec<u16> {
+    vec![
+        0x0480, 0x0501, 0x7dc0, 0x7dc4, 0x7dc8, 0x0400, 0x0560, 0x7d34, 0x0508, 0x7d35, 0x0504,
+        0x7d38, 0x0480, 0x0520, 0x7dc8, 0x0482, 0x0501, 0x7dbe, 0x0512, 0x0c9f, 0x7dc6, 0x05f4,
+        0x0c9f, 0x7dc6, 0x0480, 0x0504, 0x7dc8, 0x0580, 0x7dcc,
+    ]
+}
+
 pub fn standard(flags: u8) -> Vec<u8> {
     let mut file = vec![0; 0x308];
     file[0x100..0x104].copy_from_slice(b"DSP1");

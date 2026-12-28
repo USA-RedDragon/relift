@@ -2,6 +2,8 @@
 //! neither a pair of RomFS files nor adjoining executable segments constitute
 //! a component. Runtime selection uses the digest of the complete upload.
 
+mod contract;
+
 use crate::program::{romfs_level3, sha256_hex};
 use relift_3ds_formats::{Ncch, RomFs, X3dsx, dsp::discover, romfs::Kind, x3dsx::Segment};
 use relift_cpu_teak_frontend::{Image, Teak, prepare};
@@ -16,6 +18,8 @@ pub struct Upload {
     pub symbol: String,
     /// The lifted entries and their source guards.
     pub program: Option<Image>,
+    /// First reason for preserving the mixer or refusing the upload.
+    pub reason: Option<&'static str>,
 }
 
 impl Upload {
@@ -47,13 +51,18 @@ fn collect(
             continue;
         }
         let symbol = format!("ctr_dsp_image_{}", images.len());
-        if c.bytes()[0x10f] != 0 && !lift(c.bytes()) {
+        let handshake = c.bytes()[0x10f] != 0;
+        if handshake
+            && !lift(c.bytes())
+            && let Err(reason) = contract::verify(&c)
+        {
             images.insert(
                 hash,
                 Upload {
                     size: c.bytes().len(),
                     symbol,
                     program: None,
+                    reason: Some(reason),
                 },
             );
             continue;
@@ -73,6 +82,7 @@ fn collect(
                 size: c.bytes().len(),
                 symbol,
                 program: Some(program),
+                reason: None,
             },
         );
     }
@@ -149,7 +159,7 @@ fn visit_files(
     Ok(())
 }
 /// Exact import identities and the corresponding linked programs. A null image
-/// denotes a handshake component, still handled by the existing mixer.
+/// carries the first reason to use the mixer or stop at load.
 #[must_use]
 pub fn registry(images: &BTreeMap<String, Upload>) -> String {
     use std::fmt::Write;
@@ -164,8 +174,16 @@ pub fn registry(images: &BTreeMap<String, Upload>) -> String {
         } else {
             "NULL".into()
         };
-        writeln!(c, "    {{\"{hash}\", {}, {target}}},", image.size).unwrap();
+        let reason = image
+            .reason
+            .map_or_else(|| "NULL".into(), |why| format!("\"{why}\""));
+        writeln!(
+            c,
+            "    {{\"{hash}\", {}, {target}, {reason}, &(uint8_t){{0}}}},",
+            image.size
+        )
+        .unwrap();
     }
-    c.push_str("    {NULL, 0, NULL}\n};\n");
+    c.push_str("    {NULL, 0, NULL, NULL, NULL}\n};\n");
     c
 }

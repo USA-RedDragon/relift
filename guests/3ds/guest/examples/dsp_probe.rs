@@ -175,6 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("byte.cdc", bus(true, 0, 0x20000008)),
         ("half.cdc", bus(false, 0x10, 0x27fffffe)),
         ("end.cdc", bus(false, 0x20, 0x28000000)),
+        ("stream.cdc", fixture::autonomous(&fixture::stream())),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
@@ -182,7 +183,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     });
     let images = components_with_handshake(&file, |bytes| {
-        files[6..].iter().any(|(_, data)| bytes == data)
+        files[6..15].iter().any(|(_, data)| bytes == data)
     })?;
     assert_eq!(images.len(), files.len());
     write_if_changed(&dir.join("uploads.c"), registry(&images).as_bytes())?;
