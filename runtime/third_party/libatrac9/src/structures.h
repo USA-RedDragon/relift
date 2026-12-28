@@ -111,7 +111,7 @@ struct Block {
 	int ExtensionUnit;
 	int QuantizationUnitsPrev;
 
-	int Gradient[31];
+	int Gradient[48];
 	int GradientMode;
 	int GradientStartUnit;
 	int GradientStartValue;

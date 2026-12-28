@@ -11,13 +11,13 @@ unsigned int BitReverse32(unsigned int value, int bitCount)
 	value = ((value & 0xf0f0f0f0) >> 4) | ((value & 0x0f0f0f0f) << 4);
 	value = ((value & 0xff00ff00) >> 8) | ((value & 0x00ff00ff) << 8);
 	value = (value >> 16) | (value << 16);
-	return value >> (32 - bitCount);
+	return bitCount ? value >> (32 - bitCount) : 0;
 }
 
 int SignExtend32(int value, int bits)
 {
-	const int shift = 8 * sizeof(int) - bits;
-	return (value << shift) >> shift;
+	const int sign = 1 << (bits - 1);
+	return (value ^ sign) - sign;
 }
 
 short Clamp16(int value)
@@ -31,6 +31,8 @@ short Clamp16(int value)
 
 int Round(double x)
 {
+	if (x >= SHRT_MAX) return SHRT_MAX;
+	if (x <= SHRT_MIN) return SHRT_MIN;
 	x += 0.5;
 	return (int)x - (x < (int)x);
 }

@@ -22,10 +22,13 @@ int Atrac9InitDecoder(void* handle, unsigned char * pConfigData)
 
 int Atrac9Decode(void* handle, const unsigned char *pAtrac9Buffer, short *pPcmBuffer, int *pNBytesUsed)
 {
-	return Decode(handle, pAtrac9Buffer, (unsigned char*)pPcmBuffer, pNBytesUsed);
+	return Decode(handle, pAtrac9Buffer, ((Atrac9Handle*)handle)->Config.FrameBytes, (unsigned char*)pPcmBuffer, pNBytesUsed);
 }
 
 int Atrac9GetCodecInfo(void* handle, Atrac9CodecInfo * pCodecInfo)
 {
-	return GetCodecInfo(handle, (CodecInfo*)pCodecInfo);
+	CodecInfo info;
+	int rc = GetCodecInfo(handle, &info);
+	if (!rc) memcpy(pCodecInfo, &info, sizeof(info));
+	return rc;
 }

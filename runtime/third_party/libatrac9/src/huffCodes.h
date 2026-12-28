@@ -15,7 +15,7 @@ typedef struct
 	const int MaxBitSize;
 } HuffmanCodebook;
 
-int ReadHuffmanValue(const HuffmanCodebook* huff, BitReaderCxt* br, int isSigned);
+At9Status ReadHuffmanValue(const HuffmanCodebook* huff, BitReaderCxt* br, int isSigned, int* out);
 void DecodeHuffmanValues(int* spectrum, int index, int bandCount, const HuffmanCodebook* huff, const int* values);
 void InitHuffmanCodebook(const HuffmanCodebook* codebook);
 

@@ -21,9 +21,9 @@ static At9Status ReadSpectra(Channel* channel, BitReaderCxt* br);
 static At9Status ReadSpectraFine(Channel* channel, BitReaderCxt* br);
 
 static At9Status UnpackLfeBlock(Block* block, BitReaderCxt* br);
-static void DecodeLfeScaleFactors(Channel* channel, BitReaderCxt* br);
+static At9Status DecodeLfeScaleFactors(Channel* channel, BitReaderCxt* br);
 static void CalculateLfePrecision(Channel* channel);
-static void ReadLfeSpectra(Channel* channel, BitReaderCxt* br);
+static At9Status ReadLfeSpectra(Channel* channel, BitReaderCxt* br);
 
 At9Status UnpackFrame(Frame* frame, BitReaderCxt* br)
 {
@@ -62,15 +62,18 @@ static At9Status UnpackBlock(Block* block, BitReaderCxt* br)
 		ERROR_CHECK(UnpackStandardBlock(block, br));
 	}
 
-	AlignPosition(br, 8);
+	ERROR_CHECK(SkipBits(br, (8 - br->Position % 8) % 8));
 	return ERR_SUCCESS;
 }
 
 static At9Status ReadBlockHeader(Block* block, BitReaderCxt* br)
 {
-	block->FirstInSuperframe = !ReadInt(br, 1);
-	block->ReuseBandParams = ReadInt(br, 1);
+	ERROR_CHECK(ReadInt(br, 1, &block->FirstInSuperframe));
+	block->FirstInSuperframe = !block->FirstInSuperframe;
+	ERROR_CHECK(ReadInt(br, 1, &block->ReuseBandParams));
 
+	if (block->FirstInSuperframe != (block->Frame->IndexInSuperframe == 0))
+		return ERR_UNPACK_SUPERFRAME_FLAG_INVALID;
 	if (block->FirstInSuperframe && block->ReuseBandParams && block->BlockType != LFE)
 	{
 		return ERR_UNPACK_REUSE_BAND_PARAMS_INVALID;
@@ -99,6 +102,8 @@ static At9Status UnpackStandardBlock(Block* block, BitReaderCxt* br)
 		ERROR_CHECK(ReadScaleFactors(channel, br));
 		CalculateMask(channel);
 		CalculatePrecisions(channel);
+		for (int j = 0; j < channel->CodedQuantUnits; ++j)
+			if (channel->PrecisionsFine[j] > 15) return ERR_UNPACK_SCALE_FACTOR_OOB;
 		CalculateSpectrumCodebookIndex(channel);
 
 		ERROR_CHECK(ReadSpectra(channel, br));
@@ -113,7 +118,8 @@ static At9Status ReadBandParams(Block* block, BitReaderCxt* br)
 {
 	const int minBandCount = MinBandCount[block->Config->HighSampleRate];
 	const int maxExtensionBand = MaxExtensionBand[block->Config->HighSampleRate];
-	block->BandCount = ReadInt(br, 4) + minBandCount;
+	ERROR_CHECK(ReadInt(br, 4, &block->BandCount));
+	block->BandCount += minBandCount;
 	block->QuantizationUnitCount = BandToQuantUnitCount[block->BandCount];
 
 	if (block->BandCount > MaxBandCount[block->Config->SampleRateIndex])
@@ -123,7 +129,7 @@ static At9Status ReadBandParams(Block* block, BitReaderCxt* br)
 
 	if (block->BlockType == Stereo)
 	{
-		block->StereoBand = ReadInt(br, 4);
+		ERROR_CHECK(ReadInt(br, 4, &block->StereoBand));
 		block->StereoBand += minBandCount;
 		block->StereoQuantizationUnit = BandToQuantUnitCount[block->StereoBand];
 	}
@@ -137,10 +143,10 @@ static At9Status ReadBandParams(Block* block, BitReaderCxt* br)
 		return ERR_UNPACK_BAND_PARAMS_INVALID;
 	}
 
-	block->BandExtensionEnabled = ReadInt(br, 1);
+	ERROR_CHECK(ReadInt(br, 1, &block->BandExtensionEnabled));
 	if (block->BandExtensionEnabled)
 	{
-		block->ExtensionBand = ReadInt(br, 4);
+		ERROR_CHECK(ReadInt(br, 4, &block->ExtensionBand));
 		block->ExtensionBand += minBandCount;
 
 		if (block->ExtensionBand < block->BandCount || block->ExtensionBand > maxExtensionBand)
@@ -161,22 +167,23 @@ static At9Status ReadBandParams(Block* block, BitReaderCxt* br)
 
 static At9Status ReadGradientParams(Block* block, BitReaderCxt* br)
 {
-	block->GradientMode = ReadInt(br, 2);
+	ERROR_CHECK(ReadInt(br, 2, &block->GradientMode));
 	if (block->GradientMode > 0)
 	{
 		block->GradientEndUnit = 31;
 		block->GradientEndValue = 31;
-		block->GradientStartUnit = ReadInt(br, 5);
-		block->GradientStartValue = ReadInt(br, 5);
+		ERROR_CHECK(ReadInt(br, 5, &block->GradientStartUnit));
+		ERROR_CHECK(ReadInt(br, 5, &block->GradientStartValue));
 	}
 	else
 	{
-		block->GradientStartUnit = ReadInt(br, 6);
-		block->GradientEndUnit = ReadInt(br, 6) + 1;
-		block->GradientStartValue = ReadInt(br, 5);
-		block->GradientEndValue = ReadInt(br, 5);
+		ERROR_CHECK(ReadInt(br, 6, &block->GradientStartUnit));
+		ERROR_CHECK(ReadInt(br, 6, &block->GradientEndUnit));
+		block->GradientEndUnit += 1;
+		ERROR_CHECK(ReadInt(br, 5, &block->GradientStartValue));
+		ERROR_CHECK(ReadInt(br, 5, &block->GradientEndValue));
 	}
-	block->GradientBoundary = ReadInt(br, 4);
+	ERROR_CHECK(ReadInt(br, 4, &block->GradientBoundary));
 
 	if (block->GradientBoundary > block->QuantizationUnitCount)
 	{
@@ -210,13 +217,13 @@ static At9Status ReadStereoParams(Block* block, BitReaderCxt* br)
 {
 	if (block->BlockType != Stereo) return ERR_SUCCESS;
 
-	block->PrimaryChannelIndex = ReadInt(br, 1);
-	block->HasJointStereoSigns = ReadInt(br, 1);
+	ERROR_CHECK(ReadInt(br, 1, &block->PrimaryChannelIndex));
+	ERROR_CHECK(ReadInt(br, 1, &block->HasJointStereoSigns));
 	if (block->HasJointStereoSigns)
 	{
 		for (int i = block->StereoQuantizationUnit; i < block->QuantizationUnitCount; i++)
 		{
-			block->JointStereoSigns[i] = ReadInt(br, 1);
+			ERROR_CHECK(ReadInt(br, 1, &block->JointStereoSigns[i]));
 		}
 	}
 	else
@@ -227,20 +234,23 @@ static At9Status ReadStereoParams(Block* block, BitReaderCxt* br)
 	return ERR_SUCCESS;
 }
 
-static void BexReadHeader(Channel* channel, BitReaderCxt* br, int bexBand)
+static At9Status BexReadHeader(Channel* channel, BitReaderCxt* br, int bexBand)
 {
-	const int bexMode = ReadInt(br, 2);
+	int bexMode;
+	ERROR_CHECK(ReadInt(br, 2, &bexMode));
 	channel->BexMode = bexBand > 2 ? bexMode : 4;
 	channel->BexValueCount = BexEncodedValueCounts[channel->BexMode][bexBand];
+	return ERR_SUCCESS;
 }
 
-static void BexReadData(Channel* channel, BitReaderCxt* br, int bexBand)
+static At9Status BexReadData(Channel* channel, BitReaderCxt* br, int bexBand)
 {
 	for (int i = 0; i < channel->BexValueCount; i++)
 	{
 		const int dataLength = BexDataLengths[channel->BexMode][bexBand][i];
-		channel->BexValues[i] = ReadInt(br, dataLength);
+		ERROR_CHECK(ReadInt(br, dataLength, &channel->BexValues[i]));
 	}
+	return ERR_SUCCESS;
 }
 
 static At9Status ReadExtensionParams(Block* block, BitReaderCxt* br)
@@ -248,38 +258,40 @@ static At9Status ReadExtensionParams(Block* block, BitReaderCxt* br)
 	int bexBand = 0;
 	if (block->BandExtensionEnabled)
 	{
+		if (block->QuantizationUnitCount < 13 || block->QuantizationUnitCount > 20)
+			return ERR_UNPACK_EXTENSION_DATA_INVALID;
 		bexBand = BexGroupInfo[block->QuantizationUnitCount - 13].BandCount;
 		if (block->BlockType == Stereo)
 		{
-			BexReadHeader(&block->Channels[1], br, bexBand);
+			ERROR_CHECK(BexReadHeader(&block->Channels[1], br, bexBand));
 		}
 		else
 		{
-			br->Position += 1;
+			ERROR_CHECK(SkipBits(br, 1));
 		}
 	}
-	block->HasExtensionData = ReadInt(br, 1);
+	ERROR_CHECK(ReadInt(br, 1, &block->HasExtensionData));
 
 	if (!block->HasExtensionData) return ERR_SUCCESS;
 	if (!block->BandExtensionEnabled)
 	{
-		block->BexMode = ReadInt(br, 2);
-		block->BexDataLength = ReadInt(br, 5);
-		br->Position += block->BexDataLength;
+		ERROR_CHECK(ReadInt(br, 2, &block->BexMode));
+		ERROR_CHECK(ReadInt(br, 5, &block->BexDataLength));
+		ERROR_CHECK(SkipBits(br, block->BexDataLength));
 		return ERR_SUCCESS;
 	}
 
-	BexReadHeader(&block->Channels[0], br, bexBand);
+	ERROR_CHECK(BexReadHeader(&block->Channels[0], br, bexBand));
 
-	block->BexDataLength = ReadInt(br, 5);
+	ERROR_CHECK(ReadInt(br, 5, &block->BexDataLength));
 	if (block->BexDataLength == 0) return ERR_SUCCESS;
 	const int bexDataEnd = br->Position + block->BexDataLength;
 
-	BexReadData(&block->Channels[0], br, bexBand);
+	ERROR_CHECK(BexReadData(&block->Channels[0], br, bexBand));
 
 	if (block->BlockType == Stereo)
 	{
-		BexReadData(&block->Channels[1], br, bexBand);
+		ERROR_CHECK(BexReadData(&block->Channels[1], br, bexBand));
 	}
 
 	// Make sure we didn't read too many bits
@@ -369,7 +381,7 @@ static At9Status ReadSpectra(Channel* channel, BitReaderCxt* br)
 			const int groupCount = subbandCount >> huff->ValueCountPower;
 			for (int j = 0; j < groupCount; j++)
 			{
-				values[j] = ReadHuffmanValue(huff, br, FALSE);
+				ERROR_CHECK(ReadHuffmanValue(huff, br, FALSE, &values[j]));
 			}
 
 			DecodeHuffmanValues(channel->QuantizedSpectra, QuantUnitToCoeffIndex[i], subbandCount, huff, values);
@@ -379,7 +391,7 @@ static At9Status ReadSpectra(Channel* channel, BitReaderCxt* br)
 			const int subbandIndex = QuantUnitToCoeffIndex[i];
 			for (int j = subbandIndex; j < QuantUnitToCoeffIndex[i + 1]; j++)
 			{
-				channel->QuantizedSpectra[j] = ReadSignedInt(br, precision);
+				ERROR_CHECK(ReadSignedInt(br, precision, &channel->QuantizedSpectra[j]));
 			}
 		}
 	}
@@ -401,7 +413,7 @@ static At9Status ReadSpectraFine(Channel* channel, BitReaderCxt* br)
 
 			for (int j = startSubband; j < endSubband; j++)
 			{
-				channel->QuantizedSpectraFine[j] = ReadSignedInt(br, overflowBits);
+				ERROR_CHECK(ReadSignedInt(br, overflowBits, &channel->QuantizedSpectraFine[j]));
 			}
 		}
 	}
@@ -413,21 +425,22 @@ static At9Status UnpackLfeBlock(Block* block, BitReaderCxt* br)
 	Channel* channel = &block->Channels[0];
 	block->QuantizationUnitCount = 2;
 
-	DecodeLfeScaleFactors(channel, br);
+	ERROR_CHECK(DecodeLfeScaleFactors(channel, br));
 	CalculateLfePrecision(channel);
 	channel->CodedQuantUnits = block->QuantizationUnitCount;
-	ReadLfeSpectra(channel, br);
+	ERROR_CHECK(ReadLfeSpectra(channel, br));
 
 	return ERR_SUCCESS;
 }
 
-static void DecodeLfeScaleFactors(Channel* channel, BitReaderCxt* br)
+static At9Status DecodeLfeScaleFactors(Channel* channel, BitReaderCxt* br)
 {
 	memset(channel->ScaleFactors, 0, sizeof(channel->ScaleFactors));
 	for (int i = 0; i < channel->Block->QuantizationUnitCount; i++)
 	{
-		channel->ScaleFactors[i] = ReadInt(br, 5);
+		ERROR_CHECK(ReadInt(br, 5, &channel->ScaleFactors[i]));
 	}
+	return ERR_SUCCESS;
 }
 
 static void CalculateLfePrecision(Channel* channel)
@@ -441,7 +454,7 @@ static void CalculateLfePrecision(Channel* channel)
 	}
 }
 
-static void ReadLfeSpectra(Channel* channel, BitReaderCxt* br)
+static At9Status ReadLfeSpectra(Channel* channel, BitReaderCxt* br)
 {
 	memset(channel->QuantizedSpectra, 0, sizeof(channel->QuantizedSpectra));
 
@@ -452,7 +465,8 @@ static void ReadLfeSpectra(Channel* channel, BitReaderCxt* br)
 		const int precision = channel->Precisions[i] + 1;
 		for (int j = QuantUnitToCoeffIndex[i]; j < QuantUnitToCoeffIndex[i + 1]; j++)
 		{
-			channel->QuantizedSpectra[j] = ReadSignedInt(br, precision);
+			ERROR_CHECK(ReadSignedInt(br, precision, &channel->QuantizedSpectra[j]));
 		}
 	}
+	return ERR_SUCCESS;
 }

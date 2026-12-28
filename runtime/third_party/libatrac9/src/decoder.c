@@ -13,10 +13,11 @@ static void ImdctBlock(Block* block);
 static void ApplyIntensityStereo(Block* block);
 static void PcmFloatToShort(Frame* frame, short* pcmOut);
 
-At9Status Decode(Atrac9Handle* handle, const unsigned char* audio, unsigned char* pcm, int* bytesUsed)
+At9Status Decode(Atrac9Handle* handle, const unsigned char* audio, int available, unsigned char* pcm, int* bytesUsed)
 {
 	BitReaderCxt br;
-	InitBitReaderCxt(&br, audio);
+	if (available < 1 || available > handle->Config.SuperframeBytes) return ERR_UNPACK_EXHAUSTED;
+	InitBitReaderCxt(&br, audio, available);
 	ERROR_CHECK(DecodeFrame(&handle->Frame, &br));
 
 	PcmFloatToShort(&handle->Frame, (short*)pcm);

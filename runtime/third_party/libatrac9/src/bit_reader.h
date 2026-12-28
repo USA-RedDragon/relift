@@ -1,15 +1,15 @@
 #pragma once
+#include "error_codes.h"
 
 typedef struct {
-	const unsigned char * Buffer;
-	int Position;
+    const unsigned char *Buffer;
+    int Position;
+    int Limit;
 } BitReaderCxt;
 
-// Make MSVC compiler happy. Leave const in for value parameters
-
-void InitBitReaderCxt(BitReaderCxt* br, const void * buffer);
-int PeekInt(BitReaderCxt* br, const int bits);
-int ReadInt(BitReaderCxt* br, const int bits);
-int ReadSignedInt(BitReaderCxt* br, const int bits);
-int ReadOffsetBinary(BitReaderCxt* br, const int bits);
-void AlignPosition(BitReaderCxt* br, const unsigned int multiple);
+void InitBitReaderCxt(BitReaderCxt* br, const void* buffer, int bytes);
+At9Status PeekInt(BitReaderCxt* br, int bits, int* out);
+At9Status ReadInt(BitReaderCxt* br, int bits, int* out);
+At9Status ReadSignedInt(BitReaderCxt* br, int bits, int* out);
+At9Status ReadOffsetBinary(BitReaderCxt* br, int bits, int* out);
+At9Status SkipBits(BitReaderCxt* br, int bits);

@@ -4,33 +4,33 @@
 #include "utility.h"
 #include <string.h>
 
-static void ReadClcOffset(Channel* channel, BitReaderCxt* br);
-static void ReadVlcDeltaOffset(Channel* channel, BitReaderCxt* br);
-static void ReadVlcDistanceToBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength);
-static void ReadVlcDeltaOffsetWithBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength);
+static At9Status ReadClcOffset(Channel* channel, BitReaderCxt* br);
+static At9Status ReadVlcDeltaOffset(Channel* channel, BitReaderCxt* br);
+static At9Status ReadVlcDistanceToBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength);
+static At9Status ReadVlcDeltaOffsetWithBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength);
 
 At9Status ReadScaleFactors(Channel * channel, BitReaderCxt * br)
 {
 	memset(channel->ScaleFactors, 0, sizeof(channel->ScaleFactors));
 
-	channel->ScaleFactorCodingMode = ReadInt(br, 2);
+	ERROR_CHECK(ReadInt(br, 2, &channel->ScaleFactorCodingMode));
 	if (channel->ChannelIndex == 0)
 	{
 		switch (channel->ScaleFactorCodingMode)
 		{
 		case 0:
-			ReadVlcDeltaOffset(channel, br);
+			ERROR_CHECK(ReadVlcDeltaOffset(channel, br));
 			break;
 		case 1:
-			ReadClcOffset(channel, br);
+			ERROR_CHECK(ReadClcOffset(channel, br));
 			break;
 		case 2:
 			if (channel->Block->FirstInSuperframe) return ERR_UNPACK_SCALE_FACTOR_MODE_INVALID;
-			ReadVlcDistanceToBaseline(channel, br, channel->ScaleFactorsPrev, channel->Block->QuantizationUnitsPrev);
+			ERROR_CHECK(ReadVlcDistanceToBaseline(channel, br, channel->ScaleFactorsPrev, channel->Block->QuantizationUnitsPrev));
 			break;
 		case 3:
 			if (channel->Block->FirstInSuperframe) return ERR_UNPACK_SCALE_FACTOR_MODE_INVALID;
-			ReadVlcDeltaOffsetWithBaseline(channel, br, channel->ScaleFactorsPrev, channel->Block->QuantizationUnitsPrev);
+			ERROR_CHECK(ReadVlcDeltaOffsetWithBaseline(channel, br, channel->ScaleFactorsPrev, channel->Block->QuantizationUnitsPrev));
 			break;
 		}
 	}
@@ -39,17 +39,17 @@ At9Status ReadScaleFactors(Channel * channel, BitReaderCxt * br)
 		switch (channel->ScaleFactorCodingMode)
 		{
 		case 0:
-			ReadVlcDeltaOffset(channel, br);
+			ERROR_CHECK(ReadVlcDeltaOffset(channel, br));
 			break;
 		case 1:
-			ReadVlcDistanceToBaseline(channel, br, channel->Block->Channels[0].ScaleFactors, channel->Block->ExtensionUnit);
+			ERROR_CHECK(ReadVlcDistanceToBaseline(channel, br, channel->Block->Channels[0].ScaleFactors, channel->Block->ExtensionUnit));
 			break;
 		case 2:
-			ReadVlcDeltaOffsetWithBaseline(channel, br, channel->Block->Channels[0].ScaleFactors, channel->Block->ExtensionUnit);
+			ERROR_CHECK(ReadVlcDeltaOffsetWithBaseline(channel, br, channel->Block->Channels[0].ScaleFactors, channel->Block->ExtensionUnit));
 			break;
 		case 3:
 			if (channel->Block->FirstInSuperframe) return ERR_UNPACK_SCALE_FACTOR_MODE_INVALID;
-			ReadVlcDistanceToBaseline(channel, br, channel->ScaleFactorsPrev, channel->Block->QuantizationUnitsPrev);
+			ERROR_CHECK(ReadVlcDistanceToBaseline(channel, br, channel->ScaleFactorsPrev, channel->Block->QuantizationUnitsPrev));
 			break;
 		}
 	}
@@ -67,34 +67,44 @@ At9Status ReadScaleFactors(Channel * channel, BitReaderCxt * br)
 	return ERR_SUCCESS;
 }
 
-static void ReadClcOffset(Channel* channel, BitReaderCxt* br)
+static At9Status ReadClcOffset(Channel* channel, BitReaderCxt* br)
 {
 	const int maxBits = 5;
 	int* sf = channel->ScaleFactors;
-	const int bitLength = ReadInt(br, 2) + 2;
-	const int baseValue = bitLength < maxBits ? ReadInt(br, maxBits) : 0;
+	int bitLength;
+	ERROR_CHECK(ReadInt(br, 2, &bitLength));
+	bitLength += 2;
+	int baseValue = 0;
+	if (bitLength < maxBits) ERROR_CHECK(ReadInt(br, maxBits, &baseValue));
 
 	for (int i = 0; i < channel->Block->ExtensionUnit; i++)
 	{
-		sf[i] = ReadInt(br, bitLength) + baseValue;
+		ERROR_CHECK(ReadInt(br, bitLength, &sf[i]));
+		sf[i] += baseValue;
 	}
+	return ERR_SUCCESS;
 }
 
-static void ReadVlcDeltaOffset(Channel* channel, BitReaderCxt* br)
+static At9Status ReadVlcDeltaOffset(Channel* channel, BitReaderCxt* br)
 {
-	const int weightIndex = ReadInt(br, 3);
+	int weightIndex;
+	ERROR_CHECK(ReadInt(br, 3, &weightIndex));
 	const unsigned char* weights = ScaleFactorWeights[weightIndex];
 
 	int* sf = channel->ScaleFactors;
-	const int baseValue = ReadInt(br, 5);
-	const int bitLength = ReadInt(br, 2) + 3;
+	int baseValue;
+	ERROR_CHECK(ReadInt(br, 5, &baseValue));
+	int bitLength;
+	ERROR_CHECK(ReadInt(br, 2, &bitLength));
+	bitLength += 3;
 	const HuffmanCodebook* codebook = &HuffmanScaleFactorsUnsigned[bitLength];
 
-	sf[0] = ReadInt(br, bitLength);
+	ERROR_CHECK(ReadInt(br, bitLength, &sf[0]));
 
 	for (int i = 1; i < channel->Block->ExtensionUnit; i++)
 	{
-		const int delta = ReadHuffmanValue(codebook, br, 0);
+		int delta;
+		ERROR_CHECK(ReadHuffmanValue(codebook, br, 0, &delta));
 		sf[i] = (sf[i - 1] + delta) & (codebook->ValueMax - 1);
 	}
 
@@ -102,40 +112,49 @@ static void ReadVlcDeltaOffset(Channel* channel, BitReaderCxt* br)
 	{
 		sf[i] += baseValue - weights[i];
 	}
+	return ERR_SUCCESS;
 }
 
-static void ReadVlcDistanceToBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength)
+static At9Status ReadVlcDistanceToBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength)
 {
 	int* sf = channel->ScaleFactors;
-	const int bitLength = ReadInt(br, 2) + 2;
+	int bitLength;
+	ERROR_CHECK(ReadInt(br, 2, &bitLength));
+	bitLength += 2;
 	const HuffmanCodebook* codebook = &HuffmanScaleFactorsSigned[bitLength];
 	const int unitCount = Min(channel->Block->ExtensionUnit, baselineLength);
 
 	for (int i = 0; i < unitCount; i++)
 	{
-		const int distance = ReadHuffmanValue(codebook, br, TRUE);
+		int distance;
+		ERROR_CHECK(ReadHuffmanValue(codebook, br, TRUE, &distance));
 		sf[i] = (baseline[i] + distance) & 31;
 	}
 
 	for (int i = unitCount; i < channel->Block->ExtensionUnit; i++)
 	{
-		sf[i] = ReadInt(br, 5);
+		ERROR_CHECK(ReadInt(br, 5, &sf[i]));
 	}
+	return ERR_SUCCESS;
 }
 
-static void ReadVlcDeltaOffsetWithBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength)
+static At9Status ReadVlcDeltaOffsetWithBaseline(Channel* channel, BitReaderCxt* br, const int* baseline, const int baselineLength)
 {
 	int* sf = channel->ScaleFactors;
-	const int baseValue = ReadOffsetBinary(br, 5);
-	const int bitLength = ReadInt(br, 2) + 1;
+	int baseValue;
+	ERROR_CHECK(ReadOffsetBinary(br, 5, &baseValue));
+	int bitLength;
+	ERROR_CHECK(ReadInt(br, 2, &bitLength));
+	bitLength += 1;
 	const HuffmanCodebook* codebook = &HuffmanScaleFactorsUnsigned[bitLength];
 	const int unitCount = Min(channel->Block->ExtensionUnit, baselineLength);
 
-	sf[0] = ReadInt(br, bitLength);
+	ERROR_CHECK(ReadInt(br, bitLength, &sf[0]));
 
 	for (int i = 1; i < unitCount; i++)
 	{
-		const int delta = ReadHuffmanValue(codebook, br, FALSE);
+		int delta;
+		ERROR_CHECK(ReadHuffmanValue(codebook, br, FALSE, &delta));
 		sf[i] = (sf[i - 1] + delta) & (codebook->ValueMax - 1);
 	}
 
@@ -146,6 +165,7 @@ static void ReadVlcDeltaOffsetWithBaseline(Channel* channel, BitReaderCxt* br, c
 
 	for (int i = unitCount; i < channel->Block->ExtensionUnit; i++)
 	{
-		sf[i] = ReadInt(br, 5);
+		ERROR_CHECK(ReadInt(br, 5, &sf[i]));
 	}
+	return ERR_SUCCESS;
 }

@@ -7,6 +7,10 @@
 #include "tables.h"
 #include "utility.h"
 #include <math.h>
+#include <stdatomic.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <string.h>
 
 static At9Status InitConfigData(ConfigData* config, unsigned char * configData);
@@ -28,9 +32,16 @@ At9Status InitDecoder(Atrac9Handle* handle, unsigned char* configData, int wleng
 {
 	ERROR_CHECK(InitConfigData(&handle->Config, configData));
 	ERROR_CHECK(InitFrame(handle));
-	InitMdctTables(handle->Config.FrameSamplesPower);
-	InitHuffmanCodebooks();
-	GenerateGradientCurves();
+	static atomic_int initialized;
+	int expected = 0;
+	if (atomic_compare_exchange_strong(&initialized, &expected, 1)) {
+		for (int power = 6; power <= 8; ++power) InitMdctTables(power);
+		InitHuffmanCodebooks();
+		GenerateGradientCurves();
+		atomic_store(&initialized, 2);
+	} else {
+		while (atomic_load(&initialized) != 2) { }
+	}
 	handle->Wlength = wlength;
 	handle->Initialized = 1;
 	return ERR_SUCCESS;
@@ -58,16 +69,20 @@ static At9Status InitConfigData(ConfigData* config, unsigned char* configData)
 static At9Status ReadConfigData(ConfigData* config)
 {
 	BitReaderCxt br;
-	InitBitReaderCxt(&br, &config->ConfigData);
+	InitBitReaderCxt(&br, &config->ConfigData, CONFIG_DATA_SIZE);
 
-	const int header = ReadInt(&br, 8);
-	config->SampleRateIndex = ReadInt(&br, 4);
-	config->ChannelConfigIndex = ReadInt(&br, 3);
-	const int validationBit = ReadInt(&br, 1);
-	config->FrameBytes = ReadInt(&br, 11) + 1;
-	config->SuperframeIndex = ReadInt(&br, 2);
+	int header;
+	ERROR_CHECK(ReadInt(&br, 8, &header));
+	ERROR_CHECK(ReadInt(&br, 4, &config->SampleRateIndex));
+	ERROR_CHECK(ReadInt(&br, 3, &config->ChannelConfigIndex));
+	int validationBit;
+	ERROR_CHECK(ReadInt(&br, 1, &validationBit));
+	ERROR_CHECK(ReadInt(&br, 11, &config->FrameBytes));
+	config->FrameBytes += 1;
+	ERROR_CHECK(ReadInt(&br, 2, &config->SuperframeIndex));
 
-	if (header != 0xFE || validationBit != 0)
+	if (header != 0xFE || validationBit != 0 || config->ChannelConfigIndex >= 6 ||
+		(config->SuperframeIndex != 0 && config->SuperframeIndex != 2))
 	{
 		return ERR_BAD_CONFIG_DATA;
 	}
@@ -124,7 +139,8 @@ static void InitHuffmanCodebooks()
 {
 	InitHuffmanSet(HuffmanScaleFactorsUnsigned, sizeof(HuffmanScaleFactorsUnsigned) / sizeof(HuffmanCodebook));
 	InitHuffmanSet(HuffmanScaleFactorsSigned, sizeof(HuffmanScaleFactorsSigned) / sizeof(HuffmanCodebook));
-	InitHuffmanSet((HuffmanCodebook*)HuffmanSpectrum, sizeof(HuffmanSpectrum) / sizeof(HuffmanCodebook));
+	for (int i = 0; i < 2; ++i)
+		for (int j = 0; j < 8; ++j) InitHuffmanSet(HuffmanSpectrum[i][j], 4);
 }
 
 static void InitHuffmanSet(const HuffmanCodebook* codebooks, int count)

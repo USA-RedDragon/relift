@@ -3,7 +3,7 @@
 extern "C" {
 #endif
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(RL_HOST_ATRAC9)
 #ifdef COMPILING_DLL 
 #define DLLEXPORT __declspec(dllexport)
 #else

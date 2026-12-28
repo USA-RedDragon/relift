@@ -2,13 +2,17 @@
 #include "utility.h"
 #include <stdint.h>
 
-int ReadHuffmanValue(const HuffmanCodebook* huff, BitReaderCxt* br, int isSigned)
+At9Status ReadHuffmanValue(const HuffmanCodebook* huff, BitReaderCxt* br, int isSigned, int* out)
 {
-	const int code = PeekInt(br, huff->MaxBitSize);
-	const unsigned char value = huff->Lookup[code];
-	const int bits = huff->Bits[value];
-	br->Position += bits;
-	return isSigned ? SignExtend32(value, huff->ValueBits) : value;
+	int code;
+	const int available = Min(br->Limit - br->Position, huff->MaxBitSize);
+	if (!huff->Lookup || huff->MaxBitSize > 16) return ERR_UNPACK_EXTENSION_DATA_INVALID;
+	ERROR_CHECK(PeekInt(br, available, &code));
+	const int value = huff->Lookup[code << (huff->MaxBitSize - available)];
+	if (value >= huff->Length || !huff->Bits[value]) return ERR_UNPACK_EXTENSION_DATA_INVALID;
+	ERROR_CHECK(SkipBits(br, huff->Bits[value]));
+	*out = isSigned ? SignExtend32(value, huff->ValueBits) : value;
+	return ERR_SUCCESS;
 }
 
 void DecodeHuffmanValues(int* spectrum, int index, int bandCount, const HuffmanCodebook* huff, const int* values)
