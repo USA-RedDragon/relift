@@ -1119,6 +1119,8 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 188: result = rl_orbis_sys_stat(&k); break;
     case 189: result = rl_orbis_sys_fstat(&k); break;
     case 289: result = rl_orbis_sys_transfer(&k, false, true, true); break;
+    case 290: result = rl_orbis_sys_transfer(&k, true, true, true); break;
+    case 321: result = (int64_t)h_sched_yield(&k); break;
     case 475: result = rl_orbis_sys_pread(&k); break;
     case 476: result = rl_orbis_sys_transfer(&k, true, false, true); break;
     case 478: result = rl_orbis_sys_lseek(&k); break;

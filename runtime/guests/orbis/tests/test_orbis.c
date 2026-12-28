@@ -7840,8 +7840,9 @@ static int positioned_fixture_open(const char *path, int mode)
 #endif
 }
 
-static void raw_positioned_contract(bool ps5, bool output)
+static void raw_positioned_contract(bool ps5, uint32_t nr)
 {
+    const bool output = nr != 289, vector = nr != 476;
     T_SCOPED_DIR(dir);
     CHECK(t_scoped_dir_make(&dir, "orbis-positioned-XXXXXX"));
     char path[PATH_MAX];
@@ -7859,13 +7860,12 @@ static void raw_positioned_contract(bool ps5, bool output)
     CHECK(raw_io_result(41, fd, 0, 0, 0, 4));
     CHECK(raw_io_result(478, 4, 2, 0, 0, 2));
     const uint64_t first = DATA + 0x100, second = DATA + 0x200, vec = DATA + 0x300;
-    const uint64_t iov[] = { first, 2, second, 3 };
+    const uint64_t iov[] = { first, 2, second, nr == 290 ? 2 : 3 };
     CHECK(rl_orbis_write(vec, iov, sizeof iov));
     CHECK(rl_orbis_write(first, "xy!!!", 5));
     CHECK(rl_orbis_write(second, "!!!!!", 5));
-    const uint32_t nr = output ? 476 : 289;
-    const uint64_t buffer = output ? first : vec;
-    CHECK(raw_io_result(nr, fd, buffer, 2, 1, output ? 2 : 4));
+    const uint64_t buffer = vector ? vec : first;
+    CHECK(raw_io_result(nr, fd, buffer, 2, 1, nr == 476 ? 2 : 4));
     CHECK(raw_io_result(478, fd, 0, 1, 0, 2));
     CHECK(raw_io_result(478, 4, 0, 1, 0, 2));
     char got[5];
@@ -7889,15 +7889,29 @@ static void raw_positioned_contract(bool ps5, bool output)
     f = fopen(path, "rb");
     CHECK(f != NULL);
     CHECK_EQ(fread(got, 1, sizeof got, f), sizeof got);
-    CHECK(!memcmp(got, output ? "AxyDE" : "ABCDE", sizeof got));
+    CHECK(!memcmp(got, nr == 290 ? "Axy!!" : output ? "AxyDE" : "ABCDE", sizeof got));
     CHECK_EQ(fgetc(f), EOF);
     CHECK_EQ(fclose(f), 0);
 }
 
-TEST(orbis_ps4_raw_positioned_preadv) { raw_positioned_contract(false, false); }
-TEST(orbis_ps4_raw_positioned_pwrite) { raw_positioned_contract(false, true); }
-TEST(orbis_ps5_raw_positioned_preadv) { raw_positioned_contract(true, false); }
-TEST(orbis_ps5_raw_positioned_pwrite) { raw_positioned_contract(true, true); }
+TEST(orbis_ps4_raw_positioned_preadv) { raw_positioned_contract(false, 289); }
+TEST(orbis_ps4_raw_positioned_pwrite) { raw_positioned_contract(false, 476); }
+TEST(orbis_ps5_raw_positioned_preadv) { raw_positioned_contract(true, 289); }
+TEST(orbis_ps5_raw_positioned_pwrite) { raw_positioned_contract(true, 476); }
+TEST(orbis_ps4_raw_positioned_pwritev) { raw_positioned_contract(false, 290); }
+TEST(orbis_ps5_raw_positioned_pwritev) { raw_positioned_contract(true, 290); }
+
+static void raw_scheduler_yield_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    CHECK(raw_io_result(321, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 0));
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_scheduler_yield_contract) { raw_scheduler_yield_contract(false); }
+TEST(orbis_ps5_raw_scheduler_yield_contract) { raw_scheduler_yield_contract(true); }
 
 #ifndef _WIN32
 static void raw_io_contract(bool ps5)
