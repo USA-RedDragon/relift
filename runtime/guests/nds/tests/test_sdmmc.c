@@ -911,6 +911,25 @@ TEST(aes_and_sdmmc_registers_close_with_scfg_ext7_bits_17_and_18)
     CHECK_EQ(r7(t, AES_CNT, 4), 2u << 14);
 }
 
+TEST(sd_insertion_does_not_make_an_old_empty_slot_command_reach_the_new_card)
+{
+    ndst *t = machine(true);
+    host(t, 0);
+    const uint32_t busy = 1u << 30;
+    const uint32_t events = busy | RESPEND | CMDTIMEOUT;
+    w7(t, SD(0x04), 4, 0x1AA);
+    w7(t, SD(0x00), 2, 8);
+    advance(t, 800);
+    CHECK_EQ(status(t) & events, busy);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    CHECK_EQ(status(t) & (events | 0x20u), busy | 0x20u);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, CMDTIMEOUT);
+    CHECK_EQ(resp(t, 0), 0);
+    CHECK_EQ(cmd(t, 8, 0x1AA) & events, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x1AA);
+}
+
 TEST(sd_card_replacement_discards_the_previous_cards_queued_write)
 {
     ndst *t = machine(true);
