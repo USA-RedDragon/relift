@@ -51,6 +51,7 @@ enum {
     CMD_SDCLK = 104,
     TIMEOUT_SDCLK = 0x30 + 0x290,
     CMD_RESPONSE_MASK = 0x700,
+    CMD_RESPONSE_NONE = 0x300,
     CMD_RESPONSE_48 = 0x400,
     CMD_READ_DATA = 0x1800,
 };
@@ -947,10 +948,15 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
         if (!(s->soft & 1))
             return;
         unsigned idx = w & 0x3F;
-        unsigned response = (w >> 8) & 7;
-        bool invalid_data = (w & 0x800) && response && (response == 3 || idx == 12);
+        unsigned response = w & CMD_RESPONSE_MASK;
+        bool invalid_data = (w & 0x800) && response && (response == CMD_RESPONSE_NONE || idx == 12);
         if (s->cmd_at != NDS_NEVER || invalid_data) {
             flag(m, IRQ_ILA, t);
+            return;
+        }
+        if (response == 0x100 || response == 0x200) {
+            nds_stop(m, response == 0x100 ? "DSi SD/MMC: unsupported SD_CMD response encoding 1"
+                                         : "DSi SD/MMC: unsupported SD_CMD response encoding 2");
             return;
         }
         if (s->read_timeout) {
@@ -969,6 +975,11 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
             return;
         }
         run_cmd(m, n, idx, s->param);
+        if (response == CMD_RESPONSE_NONE) {
+            s->rkind = R_NONE;
+        } else if (response >= CMD_RESPONSE_48 && s->rkind == R_NONE) {
+            s->rkind = R_TIMEOUT;
+        }
         s->timeout = s->rkind == R_TIMEOUT;
         uint64_t len = s->timeout ? TIMEOUT_SDCLK : s->rkind == R_NONE ? 0x30 : s->rkind == R_136 ? CMD_SDCLK + 88 : CMD_SDCLK;
         post(m, &s->ev_cmd, &s->cmd_at, t + len * clk);
@@ -1072,13 +1083,13 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
 }
 
 /**
- * coverage: nds/dsi sdmmc.reg.cmd sdmmc.reg.portselect sdmmc.reg.param sdmmc.reg.stop sdmmc.reg.blkcount16
- * coverage: nds/dsi sdmmc.reg.response sdmmc.reg.irqstatus sdmmc.reg.irqmask sdmmc.reg.clk sdmmc.reg.blklen16
+ * coverage: nds/dsi sdmmc.reg.portselect sdmmc.reg.param sdmmc.reg.stop sdmmc.reg.blkcount16
+ * coverage: nds/dsi sdmmc.reg.irqstatus sdmmc.reg.irqmask sdmmc.reg.clk sdmmc.reg.blklen16
  * coverage: nds/dsi sdmmc.reg.option sdmmc.reg.error sdmmc.reg.fifo16 sdmmc.reg.cardirq sdmmc.reg.datactl
  * coverage: nds/dsi sdmmc.reg.reset sdmmc.reg.wrprotect sdmmc.reg.extirq sdmmc.reg.fifo32 sdmmc.reg.irq32
  * coverage: nds/dsi sdmmc.reg.blklen32 sdmmc.reg.blkcount32 sdmmc.reg.fixed sdmmc.irq sdmmc.scfg
- * coverage: nds/registers arm7:0x04004800 arm7:0x04004802 arm7:0x04004804 arm7:0x04004808 arm7:0x0400480A
- * coverage: nds/registers arm7:0x0400480C arm7:0x0400481C arm7:0x04004820 arm7:0x04004824 arm7:0x04004826
+ * coverage: nds/registers arm7:0x04004802 arm7:0x04004804 arm7:0x04004808 arm7:0x0400480A
+ * coverage: nds/registers arm7:0x0400481C arm7:0x04004820 arm7:0x04004824 arm7:0x04004826
  * coverage: nds/registers arm7:0x04004828 arm7:0x0400482C arm7:0x04004830 arm7:0x04004834 arm7:0x04004836
  * coverage: nds/registers arm7:0x04004838 arm7:0x040048D8 arm7:0x040048E0 arm7:0x040048F6 arm7:0x040048F8
  * coverage: nds/registers arm7:0x040048FC arm7:0x04004900 arm7:0x04004904 arm7:0x04004908 arm7:0x0400490C

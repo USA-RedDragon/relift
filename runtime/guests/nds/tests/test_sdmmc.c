@@ -238,6 +238,91 @@ TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
     CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
 }
 
+TEST(sd_cmd_no_response_mode_does_not_latch_a_card_reply)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    host(t, 0);
+    CHECK_EQ(cmd(t, 0x0408, 0x1AA) & (RESPEND | CMDTIMEOUT), RESPEND);
+    CHECK_EQ(resp(t, 0), 0x1AA);
+    CHECK_EQ(cmd(t, 0x0308, 0x155) & (RESPEND | CMDTIMEOUT), RESPEND);
+    CHECK_EQ(resp(t, 0), 0x1AA);
+    CHECK_EQ(resp(t, 1), 0);
+}
+
+TEST(sd_cmd_expecting_a_response_times_out_on_silent_card_command)
+{
+    ndst *t = machine(true);
+    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b);
+    host(t, 0);
+    CHECK_EQ(cmd(t, 0x0408, 0x1AA) & (RESPEND | CMDTIMEOUT), RESPEND);
+    CHECK_EQ(cmd(t, 0x0400, 0) & (RESPEND | CMDTIMEOUT), CMDTIMEOUT);
+    CHECK_EQ(r7(t, SD(0x2C), 4) & 0x10000, 0x10000);
+    CHECK_EQ(resp(t, 0), 0x1AA);
+    CHECK_EQ(cmd(t, 0x0300, 0) & (RESPEND | CMDTIMEOUT), RESPEND);
+    CHECK_EQ(resp(t, 0), 0x1AA);
+}
+
+TEST(sd_cmd_explicit_modes_preserve_or_replace_seeded_response_history)
+{
+    static const struct {
+        uint8_t rep, index;
+        uint32_t arg, reply[4];
+        const char *stop;
+    } cases[] = {
+        {4, 8, 0x155, {0x155}, NULL},
+        {5, 12, 0, {0x900}, NULL},
+        {6, 2, 0, {0x000101AC, 0x31100000, 0x524C5344, 0x0000524C}, NULL},
+        {7, ACMD | 41, 0x40FF8000u, {0x80FF8000u}, NULL},
+        {1, 8, 0x155, {0}, "DSi SD/MMC: unsupported SD_CMD response encoding 1"},
+        {2, 8, 0x155, {0}, "DSi SD/MMC: unsupported SD_CMD response encoding 2"},
+    };
+    const uint32_t events = RESPEND | CMDTIMEOUT | DATAEND | RXRDY | TXRQ;
+    unsigned stops = 0, untouched = 0;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        ndst *t = machine(true);
+        CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+        host(t, 0);
+        for (unsigned w = 0; w < 4; w++)
+            CHECK_EQ(cmd(t, 8, 0x1A0u + w) & events, RESPEND);
+        unsigned rep = cases[i].rep;
+        if (rep == 5)
+            sd_init(t);
+        if (rep == 6 || rep == 7)
+            CHECK_EQ(cmd(t, 55, 0) & events, RESPEND);
+        if (rep == 6)
+            CHECK_EQ(cmd(t, ACMD | 41, 0x40FF8000u) & events, RESPEND);
+        uint32_t before[4];
+        for (unsigned w = 0; w < 4; w++) {
+            before[w] = resp(t, w);
+            for (unsigned prev = 0; prev < w; prev++)
+                CHECK(before[w] != before[prev]);
+        }
+        const uint32_t previous_command = r7(t, SD(0), 2);
+        const uint32_t st = cmd(t, (rep << 8) | cases[i].index, cases[i].arg);
+        const char *why = rl_nds_stop_reason(t->m);
+        if (cases[i].stop) {
+            if (why && strcmp(why, cases[i].stop) == 0)
+                stops |= 1u << rep;
+            bool unchanged = (st & events) == 0 && r7(t, SD(0), 2) == previous_command;
+            for (unsigned w = 0; w < 4; w++)
+                unchanged &= resp(t, w) == before[w];
+            if (unchanged)
+                untouched |= 1u << rep;
+        } else {
+            CHECK(why == NULL);
+            CHECK_EQ(st & events, RESPEND);
+            CHECK_EQ(resp(t, 0), cases[i].reply[0]);
+            for (unsigned w = 1; w < 4; w++)
+                CHECK_EQ(resp(t, w), rep == 6 ? cases[i].reply[w] : before[w - 1]);
+        }
+        rl_sched_destroy(t->s);
+        rl_nds_destroy(t->m);
+    }
+    CHECK_EQ(stops, 0x6);
+    CHECK_EQ(untouched, 0x6);
+}
+
 TEST(sd_backend_write_failure_does_not_report_a_successful_transfer)
 {
     ndst *t = machine(true);
