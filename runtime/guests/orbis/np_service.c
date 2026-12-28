@@ -37,9 +37,62 @@ static struct np_slot {
 } callbacks[NP_SLOTS];
 static uint64_t next_ticket;
 static bool dispatching;
+static pthread_mutex_t trophy_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t trophy_context, trophy_handle, trophy_next;
+
+static uint64_t trophy_local(rl_orbis_call *k, const char *name, bool context, bool create)
+{
+    uint32_t *slot = context ? &trophy_context : &trophy_handle;
+    if (create && (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], 4, RL_VM_W) ||
+                   (context && ((uint32_t)k->a[1] != RL_ORBIS_LOCAL_USER_ID || (uint32_t)k->a[2] || k->a[3] ||
+                                !rl_orbis_user_service_initialized()))))
+        rl_orbis_stop("orbis-trophy", "%s: unsupported local trophy arguments", name);
+    pthread_mutex_lock(&trophy_lock);
+    bool ok = false;
+    if (create && !*slot && (!context || trophy_next < INT32_MAX)) {
+        uint32_t id = context ? trophy_next + 1 : 1;
+        uint32_t output = RL_HOST_BE ? __builtin_bswap32(id) : id;
+        ok = rl_orbis_write(k->a[0], &output, sizeof output);
+        if (ok) {
+            *slot = id;
+            if (context)
+                trophy_next = id;
+        }
+    } else if (!create && *slot && *slot == (uint32_t)k->a[0]) {
+        *slot = 0;
+        ok = true;
+    }
+    pthread_mutex_unlock(&trophy_lock);
+    if (!ok)
+        rl_orbis_stop("orbis-trophy", "%s: unsupported local trophy state", name);
+    return 0;
+}
+
+uint64_t h_sceNpTrophy2CreateContext(rl_orbis_call *k)
+{
+    return trophy_local(k, "sceNpTrophy2CreateContext", true, true);
+}
+
+uint64_t h_sceNpTrophy2CreateHandle(rl_orbis_call *k)
+{
+    return trophy_local(k, "sceNpTrophy2CreateHandle", false, true);
+}
+
+uint64_t h_sceNpTrophy2DestroyContext(rl_orbis_call *k)
+{
+    return trophy_local(k, "sceNpTrophy2DestroyContext", true, false);
+}
+
+uint64_t h_sceNpTrophy2DestroyHandle(rl_orbis_call *k)
+{
+    return trophy_local(k, "sceNpTrophy2DestroyHandle", false, false);
+}
 
 void rl_orbis_np_callbacks_reset(void)
 {
+    pthread_mutex_lock(&trophy_lock);
+    trophy_context = trophy_handle = trophy_next = 0;
+    pthread_mutex_unlock(&trophy_lock);
     pthread_mutex_lock(&callback_lock);
     memset(callbacks, 0, sizeof callbacks);
     next_ticket = 0;

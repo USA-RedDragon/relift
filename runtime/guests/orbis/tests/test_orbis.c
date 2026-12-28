@@ -180,6 +180,7 @@ static const char *const g_imports[] = {
     "sceNpGetAccountCountryA", "sceNpCheckCallback", "sceNpGameIntentInitialize", "sceRtcGetCurrentNetworkTick",
     "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
     "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
+    "sceNpTrophy2CreateContext", "sceNpTrophy2CreateHandle", "sceNpTrophy2DestroyContext", "sceNpTrophy2DestroyHandle",
     "sceNpUniversalDataSystemRegisterContext", "sceNpUniversalDataSystemCreateEvent", "sceNpUniversalDataSystemPostEvent",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
@@ -10696,6 +10697,36 @@ TEST(orbis_offline_network_pools_have_independent_local_lifetimes)
     CHECK_EQ(H1("sceNetCtlGetState", name), 0);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), name), 0);
 }
+
+#ifndef _WIN32
+static int trophy_create_local(void *arg)
+{
+    return (int)H2("sceNpTrophy2CreateContext", *(uint64_t *)arg, 1);
+}
+
+TEST(orbis_trophy_local_ids_require_the_initial_user_and_write_only_one_word)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint64_t out = DATA;
+    char message[1024];
+    CHECK_EQ(in_child(trophy_create_local, &out, message, sizeof message), 70);
+    CHECK(strstr(message, "sceNpTrophy2CreateContext"));
+    CHECK_EQ(H1("sceUserServiceInitialize", 0), 0);
+    rl_st64(rl_orbis_mem(), out, UINT64_MAX);
+    CHECK_EQ(H2("sceNpTrophy2CreateContext", out, 1), 0);
+    uint32_t ctx = (uint32_t)rl_orbis_ld64(out);
+    CHECK(ctx == 1 && rl_orbis_ld64(out) >> 32 == UINT32_MAX);
+    CHECK_EQ(H1("sceNpTrophy2CreateHandle", out), 0);
+    uint32_t handle = (uint32_t)rl_orbis_ld64(out);
+    CHECK(handle == 1 && rl_orbis_ld64(out) >> 32 == UINT32_MAX);
+    CHECK_EQ(H1("sceNpTrophy2DestroyHandle", handle), 0);
+    CHECK_EQ(H1("sceNpTrophy2DestroyContext", ctx), 0);
+    CHECK_EQ(H2("sceNpTrophy2CreateContext", out, 1), 0);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(out), 2);
+    CHECK_EQ(H1("sceNpTrophy2DestroyContext", 2), 0);
+}
+#endif
 
 TEST(orbis_np_check_delivers_initial_signed_out_state_once_and_only_while_registered)
 {
