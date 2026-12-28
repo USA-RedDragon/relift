@@ -301,7 +301,14 @@ cannot create the shared view remain named stops. The loader also provisions
 stable backing for non-overlapping, aligned RW image segments below the IPC
 window, before any guest thread starts. These pages retain their private tag
 and original permissions; full-page IPC aliases map only the receiver view.
-Heap, stack and executable full pages, mixed full/fragment ranges,
+The initial stack allocation and new normal RW ControlMemory commits also
+acquire backing before guest access. Thread creation uses the caller's stack
+pointer without remapping it; only the backing of the underlying allocation
+makes it an IPC source. Freeing or explicitly rebinding part of an allocation
+retires its backing from future IPC lookup; an already mapped receiver
+continues to own its original backing. Unsupported host mappings retain the
+ordinary allocation but cannot be used as full-page IPC sources. Linear,
+executable, unbacked and partly retired sources, mixed full/fragment ranges,
 unreturned or nonmatching replies and PXI remain named stops. In
 particular, a reply omitting a mapping descriptor does not claim success with
 an unmap: the documented retention behavior is not implemented. Guest TLS

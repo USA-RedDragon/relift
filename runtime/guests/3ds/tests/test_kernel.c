@@ -599,9 +599,10 @@ static uint64_t ipc_shared_pages_client(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x09);
 }
 
-static uint64_t ipc_complete_pages_server(rl_ctx *c, bool shared)
+static uint64_t ipc_complete_pages_server(rl_ctx *c, uint32_t base)
 {
-    const uint32_t src = (shared ? CTR_SHARED_BASE : IPC_PRIVATE_TEST) + CTR_PAGE, length = 2u * CTR_PAGE;
+    const bool shared = base == CTR_SHARED_BASE;
+    const uint32_t src = base + CTR_PAGE, length = 2u * CTR_PAGE;
     const uint32_t list = LOG + 0xAB4u;
     if (shared) {
         c->r[0] = 3;
@@ -614,6 +615,14 @@ static uint64_t ipc_complete_pages_server(rl_ctx *c, bool shared)
         c->r[1] = CTR_SHARED_BASE;
         c->r[2] = 3;
         if (svc(c, 0x1F) || c->r[0] != CTR_OK)
+            return RL_PENDING;
+    } else if (base == CTR_HEAP_BASE) {
+        c->r[0] = 3;
+        c->r[1] = base;
+        c->r[2] = 0;
+        c->r[3] = 3u * CTR_PAGE;
+        c->r[4] = 3;
+        if (svc(c, 0x01) || c->r[0] != CTR_OK || c->r[1] != base)
             return RL_PENDING;
     }
     ctr_write32(LOG + 0xABCu, src);
@@ -676,13 +685,25 @@ static uint64_t ipc_complete_pages_server(rl_ctx *c, bool shared)
 static uint64_t ipc_shared_pages_server(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    return ipc_complete_pages_server(c, true);
+    return ipc_complete_pages_server(c, CTR_SHARED_BASE);
 }
 
 static uint64_t ipc_private_pages_server(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    return ipc_complete_pages_server(c, false);
+    return ipc_complete_pages_server(c, IPC_PRIVATE_TEST);
+}
+
+static uint64_t ipc_stack_pages_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_complete_pages_server(c, CTR_STACK_TOP - 0x9000u);
+}
+
+static uint64_t ipc_heap_pages_server(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return ipc_complete_pages_server(c, CTR_HEAP_BASE);
 }
 
 static const rl_fn_entry g_fns[] = {
@@ -707,6 +728,8 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xFA0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_client },
     { TEXT + 0xFC0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_server },
     { TEXT + 0xFE0u, 4, RL_FN_MAY_UNWIND, ipc_private_pages_server },
+    { TEXT + 0xFE4u, 4, RL_FN_MAY_UNWIND, ipc_stack_pages_server },
+    { TEXT + 0xFE8u, 4, RL_FN_MAY_UNWIND, ipc_heap_pages_server },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
@@ -1567,6 +1590,30 @@ TEST(guest_ipc_complete_private_data_pages_keep_live_source_storage)
         return;
     uint32_t code = UINT32_MAX;
     CHECK_EQ(ctr_run_main(TEXT + 0xFE0u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[8];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "S"));
+}
+
+TEST(guest_ipc_complete_stack_pages_keep_live_source_storage)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 0xFE4u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[8];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "S"));
+}
+
+TEST(guest_ipc_complete_heap_pages_keep_live_source_storage)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 0xFE8u, 0x30, &code), 0);
     CHECK_EQ(code, 0);
     char got[8];
     log_text(got, sizeof got);

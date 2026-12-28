@@ -13,6 +13,7 @@
  * thread-local storage from 0x1FF82000 in 0x200-byte slots.
  */
 #include "ctr.h"
+#include "relift/finish.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -112,9 +113,11 @@ static void shared_page(void)
 
 static void memblock_drop(ctr_obj *o);
 
-static int map_initial_data(uint32_t addr, uint32_t size)
+static int map_fresh_private(uint32_t addr, uint32_t size)
 {
     const uint32_t perm = CTR_PERM_R | CTR_PERM_W;
+    if (ctr_p.vm.host_page != CTR_PAGE || !size)
+        return map(addr, size, CTR_MS_PRIVATE, perm);
     ctr_memblock *b = ctr_obj_new(CTR_K_MEMBLOCK, sizeof *b);
     if (!b)
         return map(addr, size, CTR_MS_PRIVATE, perm);
@@ -128,11 +131,33 @@ static int map_initial_data(uint32_t addr, uint32_t size)
         ctr_obj_unref(&b->o);
         return map(addr, size, CTR_MS_PRIVATE, perm);
     }
+    if (rl_vm_set(&ctr_p.vm, addr, size, RL_VM_RW, ctr_tag(CTR_MS_PRIVATE, perm), RL_VM_KEEP) != 0) {
+        if (rl_vm_set(&ctr_p.vm, addr, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+            rl_stop("3ds", "cannot roll back fresh private backing");
+        ctr_obj_unref(&b->o);
+        return -1;
+    }
     b->mapped = addr;
     b->size = size;
-    b->next_image = ctr_p.image_backings;
-    ctr_p.image_backings = b;
-    return rl_vm_set(&ctr_p.vm, addr, size, RL_VM_RW, ctr_tag(CTR_MS_PRIVATE, perm), RL_VM_KEEP);
+    b->next_private = ctr_p.private_backings;
+    ctr_p.private_backings = b;
+    return 0;
+}
+
+static void forget_private_backings(uint32_t addr, uint32_t size)
+{
+    if (!size)
+        return;
+    ctr_memblock **link = &ctr_p.private_backings;
+    while (*link) {
+        ctr_memblock *b = *link;
+        if (addr < (uint64_t)b->mapped + b->size && b->mapped < (uint64_t)addr + size) {
+            *link = b->next_private;
+            ctr_obj_unref(&b->o);
+        } else {
+            link = &b->next_private;
+        }
+    }
 }
 
 static bool can_back_image_data(const ctr_segment *segs, uint32_t count, uint32_t index, uint32_t size)
@@ -162,7 +187,7 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
             continue;
         uint32_t state = s->perm & CTR_PERM_X ? CTR_MS_CODE : CTR_MS_PRIVATE;
         const bool backed = can_back_image_data(segs, count, i, size);
-        if ((backed ? map_initial_data(s->addr, size) : map(s->addr, size, state, s->perm | CTR_PERM_W)) != 0)
+        if ((backed ? map_fresh_private(s->addr, size) : map(s->addr, size, state, s->perm | CTR_PERM_W)) != 0)
             goto fail;
         if (s->len && rl_vm_kernel_write_checked(&ctr_p.vm, s->addr, s->bytes, s->len) != 0)
             goto fail;
@@ -173,7 +198,10 @@ int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
     }
     stack_size = page_up(stack_size ? stack_size : 0x4000u);
     ctr_p.stack_bottom = CTR_STACK_TOP - stack_size;
-    if (map(ctr_p.stack_bottom, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0)
+    forget_private_backings(ctr_p.stack_bottom, stack_size);
+    int stack_rc = ctr_p.stack_bottom >= CTR_HEAP_BASE ? map_fresh_private(ctr_p.stack_bottom, stack_size) :
+                   map(ctr_p.stack_bottom, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W);
+    if (stack_rc != 0)
         goto fail;
     ctr_p.committed += stack_size;
     if (map(0x1FF40000u, 0x40000u, CTR_MS_STATIC, CTR_PERM_R | CTR_PERM_W) != 0)
@@ -191,11 +219,11 @@ fail:
     return -1;
 }
 
-void ctr_mem_release_image_backings(void)
+void ctr_mem_release_private_backings(void)
 {
-    while (ctr_p.image_backings) {
-        ctr_memblock *b = ctr_p.image_backings;
-        ctr_p.image_backings = b->next_image;
+    while (ctr_p.private_backings) {
+        ctr_memblock *b = ctr_p.private_backings;
+        ctr_p.private_backings = b->next_private;
         rl_shm_destroy(&b->shm);
         b->has_shm = false;
         ctr_obj_unref(&b->o);
@@ -204,7 +232,7 @@ void ctr_mem_release_image_backings(void)
 
 void ctr_mem_fini(void)
 {
-    ctr_mem_release_image_backings();
+    ctr_mem_release_private_backings();
     if (ctr_p.vm_ready)
         rl_vm_destroy(&ctr_p.vm);
     ctr_p.vm_ready = false;
@@ -287,8 +315,8 @@ static bool ipc_backing_contains(const ctr_memblock *b, uint32_t source, uint32_
 
 static ctr_memblock *ipc_shared_source(uint32_t source, uint32_t size)
 {
-    if (source < IPC_MAP_BASE && all_state(source, size, CTR_MS_PRIVATE)) {
-        for (ctr_memblock *b = ctr_p.image_backings; b; b = b->next_image) {
+    if (all_state(source, size, CTR_MS_PRIVATE)) {
+        for (ctr_memblock *b = ctr_p.private_backings; b; b = b->next_private) {
             if (ipc_backing_contains(b, source, size))
                 return b;
         }
@@ -416,8 +444,12 @@ bool ctr_heap_alias_change(uint32_t op, uint32_t dst, uint32_t src, uint32_t siz
         src < CTR_HEAP_BASE || (uint64_t)src + size > ctr_p.stack_bottom ||
         dst < CTR_SHARED_BASE || (uint64_t)dst + size > CTR_SHARED_END)
         return false;
-    if (op == OP_MAP)
-        return heap_alias_map(dst, src, size, perm);
+    if (op == OP_MAP) {
+        if (!heap_alias_map(dst, src, size, perm))
+            return false;
+        forget_private_backings(src, size);
+        return true;
+    }
     return op == OP_UNMAP && !perm && heap_alias_unmap(dst, src, size);
 }
 
@@ -466,7 +498,9 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
             return CTR_INVALID_ADDRESS;
         if (ctr_p.committed + size > ctr_p.limit[1])
             return CTR_OUT_OF_MEMORY;
-        if (map(addr0, size, CTR_MS_PRIVATE, perm) != 0)
+        int rc = perm == (CTR_PERM_R | CTR_PERM_W) ? map_fresh_private(addr0, size) :
+                 map(addr0, size, CTR_MS_PRIVATE, perm);
+        if (rc != 0)
             return CTR_OUT_OF_MEMORY;
         ctr_p.committed += size;
         *out = addr0;
@@ -480,6 +514,8 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
             return CTR_INVALID_ADDRESS;
         if (rl_vm_set(&ctr_p.vm, addr0, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
             return CTR_INVALID_ADDRESS;
+        if (heap)
+            forget_private_backings(addr0, size);
         ctr_p.committed -= size;
         *out = addr0;
         return CTR_OK;

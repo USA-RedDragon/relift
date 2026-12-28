@@ -23,7 +23,7 @@ static rl_window *window_open(const char *title, uint32_t width, uint32_t height
     (void)width;
     (void)height;
     opened++;
-    had_backings = ctr_p.image_backings != NULL;
+    had_backings = ctr_p.private_backings != NULL;
     return &window;
 }
 
@@ -71,7 +71,7 @@ TEST(failed_main_thread_start_closes_the_window_and_stops_the_process)
     ctr_lock();
     bool exited = ctr_p.exited && ctr_p.exiting;
     bool expect_backing = ctr_p.vm.host_page == CTR_PAGE;
-    bool has_backings = ctr_p.image_backings != NULL;
+    bool has_backings = ctr_p.private_backings != NULL;
     unsigned live = ctr_p.live;
     uint32_t code = ctr_p.exit_code;
     ctr_unlock();
