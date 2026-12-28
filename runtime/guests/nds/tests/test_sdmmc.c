@@ -1419,6 +1419,111 @@ TEST(sd_write_protect_bits_report_each_backend_with_opposite_polarity)
     CHECK_EQ(r7(t, SD(0xF6), 2), 0);
 }
 
+static void check_write_protect(ndst *t, bool emmc)
+{
+    ramdev *d = fat_image(false);
+    d->b.readonly = true;
+    int slot = emmc ? RL_NDS_STORAGE_EMMC : RL_NDS_STORAGE_SD;
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, slot, &d->b), 0);
+    if (emmc)
+        emmc_init(t);
+    else
+        sd_init(t);
+    const uint32_t at = 109u * 512u;
+    const uint32_t events = RESPEND | TXRQ | DATAEND;
+    CHECK_EQ(cmd(t, 24, at) & events, RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 26), 1u << 26);
+    CHECK_EQ(cmd(t, 17, at) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x6548);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x6C6C);
+    for (unsigned i = 2; i < 256; i++)
+        (void)r7(t, SD(0x30), 2);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, slot, NULL), 0);
+}
+
+TEST(sd_and_emmc_write_protect_blocks_fifo_write_but_keeps_reads_live)
+{
+    ndst *t = machine(true);
+    check_write_protect(t, false);
+    check_write_protect(t, true);
+}
+
+TEST(sd_data_ctl_requires_both_mode_bits_and_masks_reserved_bits)
+{
+    for (unsigned select = 0; select < 4; select++) {
+        ndst *t = machine(true);
+        ramdev *card = ram(8192, true);
+        for (unsigned i = 0; i < 512; i++)
+            card->data[i] = (uint8_t)i;
+        CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &card->b), 0);
+        sd_init(t);
+        unsigned ctl = (select & 1) << 1;
+        unsigned irq = select & 2;
+        w7(t, SD(0xD8), 2, (0xFFFFu & ~2u) | ctl);
+        w7(t, SD(0x100), 2, irq);
+        w7(t, SD(0x104), 2, 512);
+        CHECK_EQ(r7(t, SD(0xD8), 2), 0x1030u | ctl);
+        w7(t, SD(0xD8), 2, ctl);
+        CHECK_EQ(r7(t, SD(0xD8), 2), 0x1010u | ctl);
+        CHECK_EQ(cmd(t, 17, 0) & (RXRDY | DATAEND), RXRDY | DATAEND);
+        if (select != 3) {
+            CHECK_EQ(r7(t, SD(0x10C), 4), 0);
+            for (unsigned i = 0; i < 512; i += 2)
+                CHECK_EQ(r7(t, SD(0x30), 2), ((i + 1) & 255u) << 8 | (i & 255u));
+        } else {
+            CHECK_EQ(r7(t, SD(0x30), 2), 0);
+            for (unsigned i = 0; i < 512; i += 4)
+                CHECK_EQ(r7(t, SD(0x10C), 4), 0x03020100u + 0x01010101u * (i & 255u));
+        }
+        CHECK_EQ(cmd(t, 24, 512) & (TXRQ | DATAEND), TXRQ);
+        if (select != 3) {
+            w7(t, SD(0x10C), 4, UINT32_MAX);
+            for (unsigned i = 0; i < 512; i += 2)
+                w7(t, SD(0x30), 2, 0x5D00u | (i >> 1));
+        } else {
+            w7(t, SD(0x30), 2, UINT16_MAX);
+            for (unsigned i = 0; i < 512; i += 4)
+                w7(t, SD(0x10C), 4, 0x5D005D00u | (i >> 1) | (((i >> 1) + 1) << 16));
+        }
+        advance(t, 20000);
+        CHECK_EQ(status(t) & (DATAEND | (1u << 19)), DATAEND);
+        CHECK_EQ(card->write_calls, 1);
+        for (unsigned i = 0; i < 256; i++)
+            CHECK_EQ(get16(card->data + 512 + i * 2), 0x5D00u | i);
+    }
+}
+
+TEST(sd_scfg_aperture_and_clock_are_independent)
+{
+    const uint32_t clk7 = 0x04004004u, ext7 = 0x04004008u;
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &fat_image(false)->b), 0);
+    sd_init(t);
+    const uint32_t ext = r7(t, ext7, 4);
+    CHECK_EQ(ext & (1u << 18), 1u << 18);
+    w7(t, SD(0x04), 4, 0x29A55AA5u);
+    w7(t, ext7, 4, ext & ~(1u << 18));
+    CHECK_EQ(r7(t, SD(0x04), 4), 0);
+    w7(t, SD(0x04), 4, 0x46B77CC7u);
+    w7(t, ext7, 4, ext);
+    CHECK_EQ(r7(t, SD(0x04), 4), 0x29A55AA5u);
+    const uint32_t clk = r7(t, clk7, 2);
+    CHECK_EQ(clk & 1, 1);
+    ack(t, UINT32_MAX);
+    w7(t, SD(0x04), 4, 1u << 16);
+    w7(t, SD(0), 2, 13);
+    advance(t, 60);
+    w7(t, clk7, 2, clk & ~1u);
+    CHECK_EQ(r7(t, SD(0x04), 4), 1u << 16);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & RESPEND, 0);
+    w7(t, clk7, 2, clk);
+    advance(t, 100);
+    CHECK_EQ(status(t) & RESPEND, 0);
+    advance(t, 300);
+    CHECK_EQ(status(t) & RESPEND, RESPEND);
+}
+
 TEST(sd_held_reset_keeps_stop_and_card_options_at_their_defaults)
 {
     ndst *t = machine(true);
