@@ -642,7 +642,7 @@ static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = mnt_req(a[0], r);
     if (rc < 0)
         return rc;
-    if (r[3])
+    if (r[3] && r[3] != lx_mnt_namespace_id())
         return -L_ENOENT;
     if (lx_mnt_active()) {
         uint64_t parent = r[1] == LSMT_ROOT_ID ? 0 : r[1];
@@ -685,10 +685,10 @@ static uint64_t statmount_attr(uint32_t flags)
 }
 
 /** @brief Serializes a guest mount snapshot, or the lone guest root before table activation. */
-static int64_t render_statmount(const lx_mnt_view *m, uint64_t mask, uint64_t buf, uint64_t size)
+static int64_t render_statmount(const lx_mnt_view *m, uint64_t ns, uint64_t mask, uint64_t buf, uint64_t size)
 {
     enum { SB_BASIC = 1, MNT_BASIC = 2, PROP_FROM = 4, MNT_ROOT = 8, MNT_POINT = 0x10, FS_TYPE = 0x20, NS_ID = 0x40, MNT_OPTS = 0x80, SB_SOURCE = 0x200, SUPPORTED = 0x1000 };
-    const uint64_t have = SB_BASIC | MNT_BASIC | PROP_FROM | MNT_ROOT | MNT_POINT | FS_TYPE | MNT_OPTS | SB_SOURCE | SUPPORTED | (m ? 0 : NS_ID);
+    const uint64_t have = SB_BASIC | MNT_BASIC | PROP_FROM | MNT_ROOT | MNT_POINT | FS_TYPE | MNT_OPTS | SB_SOURCE | SUPPORTED | (ns ? NS_ID : 0);
     uint8_t o[STATMOUNT_HEADER + sizeof m->point + sizeof m->root + sizeof m->fstype + sizeof m->options + sizeof m->source] = { 0 };
     uint32_t used = 0;
     char *strs = (char *)o + STATMOUNT_HEADER;
@@ -723,7 +723,7 @@ static int64_t render_statmount(const lx_mnt_view *m, uint64_t mask, uint64_t bu
     if (done & MNT_POINT)
         PUT_STR(108, m ? m->point : "/");
     if (done & NS_ID)
-        statmount_u64(o + 112, 1);
+        statmount_u64(o + 112, ns);
     if (done & SB_SOURCE)
         PUT_STR(124, m ? m->source : "none");
     if (done & SUPPORTED)
@@ -749,7 +749,8 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if (a[2] && !lx_ok(a[1], a[2], RL_VM_W))
         return -L_EFAULT;
-    if (r[3])
+    uint64_t ns = lx_mnt_namespace_id();
+    if (r[3] && r[3] != ns)
         return -L_ENOENT;
     if (lx_mnt_active()) {
         if (r[1] <= MNT_UNIQUE_ID_OFFSET)
@@ -757,13 +758,13 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx_mnt_view view;
         if (!lx_mnt_inspect(r[1], &view))
             return -L_ENOENT;
-        return render_statmount(&view, r[2], a[1], a[2]);
+        return render_statmount(&view, ns, r[2], a[1], a[2]);
     }
     if (r[1] == LSMT_ROOT_ID)
         return -L_ENOENT;
     if ((rc = own_mnt(r[1])) < 0)
         return rc;
-    return render_statmount(NULL, r[2], a[1], a[2]);
+    return render_statmount(NULL, ns, r[2], a[1], a[2]);
 }
 
 lx_sys_fn *lx_sys_fsat_call(uint32_t nr)

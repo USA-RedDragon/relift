@@ -2178,6 +2178,48 @@ TEST(statmount_reports_the_active_guest_mount_metadata)
     CHECK_EQ(S4(c, NR_statmount, R, B, 0x1000, 0), -L_ENOENT);
 }
 
+TEST(mount_queries_accept_the_current_guest_namespace_id)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    uint64_t path = str(M + 0x40, "target"), type = str(M + 0x80, "tmpfs"), out = M + 0x100;
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, path, 0700, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, path, type, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_statx, CWD, path, 0, 0x4000, out), 0);
+    uint64_t id;
+    memcpy(&id, at(out + 144), sizeof id);
+    CHECK(id >= UINT64_C(0x80000000));
+    uint64_t req[4] = { 32, id, 2 | 0x40, 0 };
+    memcpy(at(M), req, sizeof req);
+    CHECK_EQ(S4(c, NR_statmount, M, out, 512, 0), 0);
+    uint64_t mask, ns;
+    memcpy(&mask, at(out + 8), sizeof mask);
+    memcpy(&ns, at(out + 112), sizeof ns);
+    CHECK_EQ(mask, 2 | 0x40);
+    CHECK(ns != 0);
+    req[3] = ns;
+    memcpy(at(M), req, sizeof req);
+    CHECK_EQ(S4(c, NR_statmount, M, out, 512, 0), 0);
+    CHECK_EQ(*(uint64_t *)at(out + 40), id);
+    CHECK_EQ(*(uint64_t *)at(out + 112), ns);
+    req[1] = UINT64_MAX;
+    req[2] = 0;
+    memcpy(at(M), req, sizeof req);
+    int64_t count = S4(c, NR_listmount, M, out, 64, 0);
+    CHECK(count > 0 && count <= 64);
+    bool found = false;
+    for (int64_t i = 0; i < count; ++i)
+        found |= *(uint64_t *)at(out + 8 * i) == id;
+    CHECK(found);
+    req[3] = UINT64_MAX;
+    memcpy(at(M), req, sizeof req);
+    CHECK_EQ(S4(c, NR_listmount, M, out, 64, 0), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_umount2, path, 0), 0);
+}
+
 TEST(listmount_and_statmount_read_the_mounts)
 {
     T_SCOPED_DIR(d);
@@ -2208,7 +2250,7 @@ TEST(listmount_and_statmount_read_the_mounts)
     CHECK_EQ(S4(c, NR_statmount, M, M + 0x800, 0x700, 0), -L_EINVAL);
     req[0] = 32;
     req[1] = first;
-    req[3] = 1;
+    req[3] = UINT64_MAX;
     memcpy(at(M), req, 32);
     CHECK_EQ(S4(c, NR_listmount, M, M + 0x100, 64, 0), -L_ENOENT);
     CHECK_EQ(S4(c, NR_statmount, M, M + 0x800, 0x700, 0), -L_ENOENT);
