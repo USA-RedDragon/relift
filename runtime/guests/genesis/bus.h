@@ -96,7 +96,8 @@ typedef struct md_cart_time {
  * @brief Cartridge-side /DTACK and data for 68000 cycles in the externally acknowledged windows.
  * The address is the aligned 24-bit address; upper/lower select the CPU byte lanes. Return false for
  * an unacknowledged cycle, which holds the CPU until the machine is stopped. Supported windows are
- * $800000-$9fffff, $a15000-$a15fff and $b00000-$bfffff. Null retains the ordinary cartridge map.
+ * $800000-$9fffff, $a15000-$a15fff and $b00000-$bfffff. Without a decoder those windows do
+ * not acknowledge 68000 cycles. Other addresses use the ordinary cartridge map.
  */
 typedef struct md_cart_decode {
     void *opaque;

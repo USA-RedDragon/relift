@@ -784,6 +784,71 @@ TEST(md_machine_cartridge_does_not_complete_a_cycle_without_dtack)
     check_cart_decoder(false);
 }
 
+typedef struct {
+    uint32_t addr;
+    bool write;
+    unsigned frames;
+} cart_wait_fixture;
+
+static RL_LIFTED(cart_wait_main)
+{
+    const md_machine *m = c->ints->opaque;
+    const cart_wait_fixture *f = m->state->cfg.user;
+    md_main_write(c, mem, 0xff0040u, 1, 0x43u);
+    c->pc = 0x200u;
+    if (f->write)
+        md_main_write(c, mem, f->addr, 1, 0x71u);
+    else
+        (void)md_main_read(c, mem, f->addr, 1);
+    md_main_write(c, mem, 0xff0041u, 1, 0x82u);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, 0x200))
+            return RL_PENDING;
+    }
+}
+
+static bool stop_cart_wait_fixture(void *opaque, md_machine *m, const int16_t *pcm, size_t samples)
+{
+    (void)m;
+    (void)pcm;
+    (void)samples;
+    cart_wait_fixture *f = opaque;
+    return ++f->frames == 2;
+}
+
+static void check_cart_wait(uint32_t addr, bool write)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, cart_wait_main}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "main"};
+    const rl_unit *a[] = {&main};
+    cart_wait_fixture f = {.addr = addr, .write = write};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}, .main_units = a,
+        .main_count = 1, .frame = stop_cart_wait_fixture, .user = &f};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(f.frames, 2);
+    CHECK_EQ(machine.bus.ram[0x40], 0x43u);
+    uint8_t past = machine.bus.ram[0x41];
+    md_machine_free(&machine);
+    CHECK_EQ(past, 0u);
+}
+
+TEST(md_machine_unacknowledged_cart_reads_park_68000)
+{
+    check_cart_wait(0x800000u, false);
+    check_cart_wait(0xa15000u, false);
+    check_cart_wait(0xb00000u, false);
+}
+
+TEST(md_machine_unacknowledged_cart_writes_park_68000)
+{
+    check_cart_wait(0x9fffffu, true);
+    check_cart_wait(0xa15fffu, true);
+    check_cart_wait(0xbfffffu, true);
+}
+
 static bool tas_cart_read(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t *data)
 {
     (void)now;
@@ -808,6 +873,7 @@ static bool tas_cart_write(void *opaque, uint64_t now, uint32_t addr, bool upper
 
 static RL_LIFTED(tas_cart_main)
 {
+    c->pc = 0x200u;
     const uint8_t old = rl_m68k_tas(c, mem, 0xb00043u);
     md_main_write(c, mem, 0xff0040u, 1, old);
     md_main_write(c, mem, 0xff0041u, 1, 0x91u);

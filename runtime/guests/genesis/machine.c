@@ -309,39 +309,45 @@ static uint64_t main_now(md_machine *m)
     return md_machine_master_of(m, rl_sched_now(m->main_cpu));
 }
 
-static const md_cart_decode *external_decoder(const md_bus *b, uint32_t addr)
+static bool needs_external_dtack(uint32_t addr)
 {
     return (addr >= 0x800000u && addr <= 0x9fffffu) || (addr >= 0xa15000u && addr <= 0xa15fffu) ||
-           (addr >= 0xb00000u && addr <= 0xbfffffu) ? b->cart.decode : NULL;
+           (addr >= 0xb00000u && addr <= 0xbfffffu);
 }
 
-static void wait_for_dtack(md_machine *m)
+static void wait_for_dtack(md_machine *m, uint32_t a, const char *access)
 {
+    const rl_ctx *c = m->state->main_thread->ctx;
+    rl_log(RL_LOG_WARN, "genesis", "68000 waiting for cartridge /DTACK: %s at 0x%06x (dispatch PC 0x%06llx)",
+           access, (unsigned)(a & 0xffffffu), (unsigned long long)c->pc);
     rl_sched_set_mask(m->main_cpu, 0);
     (void)rl_sched_halt(m->main_cpu);
     md_machine_finish(m, 1);
 }
 
-static uint16_t main_read_cycle(md_machine *m, uint64_t now, uint32_t a, bool upper, bool lower)
+static uint16_t main_read_cycle(md_machine *m, uint64_t now, uint32_t a, bool upper, bool lower, const char *access)
 {
     uint32_t addr = a & 0xfffffeu;
-    const md_cart_decode *d = external_decoder(&m->bus, addr);
-    if (!d)
+    if (!needs_external_dtack(addr))
         return md_bus_read(&m->bus, now, addr, upper, lower);
+    const md_cart_decode *d = m->bus.cart.decode;
     uint16_t data = m->bus.open_bus;
-    if (!d->read || !d->read(d->opaque, now, addr, upper, lower, &data))
-        wait_for_dtack(m);
+    if (!d || !d->read || !d->read(d->opaque, now, addr, upper, lower, &data))
+        wait_for_dtack(m, a, access);
     return data;
 }
 
-static void main_write_cycle(md_machine *m, uint64_t now, uint32_t a, bool upper, bool lower, uint16_t data)
+static void main_write_cycle(md_machine *m, uint64_t now, uint32_t a, bool upper, bool lower, uint16_t data,
+                             const char *access)
 {
     uint32_t addr = a & 0xfffffeu;
-    const md_cart_decode *d = external_decoder(&m->bus, addr);
-    if (!d)
+    if (!needs_external_dtack(addr)) {
         md_bus_write(&m->bus, now, addr, upper, lower, data);
-    else if (!d->write || !d->write(d->opaque, now, addr, upper, lower, data))
-        wait_for_dtack(m);
+        return;
+    }
+    const md_cart_decode *d = m->bus.cart.decode;
+    if (!d || !d->write || !d->write(d->opaque, now, addr, upper, lower, data))
+        wait_for_dtack(m, a, access);
 }
 
 uint64_t md_main_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
@@ -353,12 +359,12 @@ uint64_t md_main_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
     uint64_t value = 0;
     if (size == 1) {
         bool odd = (a & 1u) != 0;
-        uint16_t word = main_read_cycle(m, now, a, !odd, odd);
+        uint16_t word = main_read_cycle(m, now, a, !odd, odd, "read");
         value = odd ? (uint8_t)word : (uint8_t)(word >> 8);
     }
     if (size > 1)
         for (uint32_t i = 0; i < size; i += 2) {
-            uint16_t word = main_read_cycle(m, now, a + i, true, true);
+            uint16_t word = main_read_cycle(m, now, a + i, true, true, "read");
             value |= (uint64_t)((word >> 8) | (word & 255u) << 8) << (8u * i);
         }
     md_machine_charge(m);
@@ -371,12 +377,12 @@ static uint8_t tas(void *opaque, uint32_t addr)
     uint64_t now = main_now(m);
     bool write_back = m->state->cfg.model3_va2;
     uint8_t value;
-    if (external_decoder(&m->bus, addr & 0xfffffeu)) {
+    if (needs_external_dtack(addr & 0xfffffeu)) {
         bool odd = (addr & 1u) != 0;
-        uint16_t word = main_read_cycle(m, now, addr, !odd, odd);
+        uint16_t word = main_read_cycle(m, now, addr, !odd, odd, "TAS read");
         value = odd ? (uint8_t)word : (uint8_t)(word >> 8);
         if (write_back)
-            main_write_cycle(m, now, addr, !odd, odd, (uint16_t)((value | 0x80u) * 0x0101u));
+            main_write_cycle(m, now, addr, !odd, odd, (uint16_t)((value | 0x80u) * 0x0101u), "TAS write");
     } else {
         value = md_bus_tas(&m->bus, now, addr, write_back);
     }
@@ -392,11 +398,11 @@ void md_main_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64
     bool req = m->bus.z80_busreq, reset = m->bus.z80_res;
     if (size == 1) {
         bool odd = (a & 1u) != 0;
-        main_write_cycle(m, now, a, !odd, odd, (uint16_t)((uint8_t)value * 0x0101u));
+        main_write_cycle(m, now, a, !odd, odd, (uint16_t)((uint8_t)value * 0x0101u), "write");
     } else {
         for (uint32_t i = 0; i < size; i += 2) {
             uint16_t word = (uint16_t)(value >> (8u * i));
-            main_write_cycle(m, now, a + i, true, true, (uint16_t)(word >> 8 | word << 8));
+            main_write_cycle(m, now, a + i, true, true, (uint16_t)(word >> 8 | word << 8), "write");
         }
     }
     if (req != m->bus.z80_busreq)
