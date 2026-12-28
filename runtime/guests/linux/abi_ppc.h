@@ -70,6 +70,7 @@ enum {
     PPC_uname = 122,
     PPC_mprotect = 125,
     PPC_getpgid = 132,
+    PPC_fchdir = 133,
     PPC_llseek = 140,
     PPC_newselect = 142,
     PPC_flock = 143,
@@ -177,6 +178,7 @@ enum {
     PPC_futex_time64 = 422,
     PPC_clone3 = 435,
     PPC_close_range = 436,
+    PPC_faccessat2 = 439,
     PPC_fchmodat2 = 452,
 };
 

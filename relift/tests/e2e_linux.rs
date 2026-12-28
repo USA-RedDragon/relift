@@ -195,6 +195,60 @@ fn io_uring_unavailable_leaves_synchronous_io_usable() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_basic_file_mutations_match_the_native_kernel() {
+    let (Some(clang), Some(_)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("ld.lld"),
+    ) else {
+        relift_build::skip_test("no clang with ld.lld on PATH");
+        return;
+    };
+    let root = tiny::scratch("linux-ppc-basic-fd");
+    let source = root.join("start.c");
+    relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/ppc_basic_fd.c")).unwrap();
+    let native = root.join("native");
+    let guest = root.join("guest");
+    let cross = [
+        "--target=powerpc-linux-gnu",
+        "-mcpu=powerpc",
+        "-fno-pic",
+        "-fno-pie",
+        "-fuse-ld=lld",
+    ];
+    for (output, flags) in [(&native, [].as_slice()), (&guest, cross.as_slice())] {
+        let out = relift_proc::command(&clang)
+            .args(["-O2", "-nostdlib", "-static", "-fno-stack-protector"])
+            .args(flags)
+            .arg(&source)
+            .arg("-o")
+            .arg(output)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let oracle = relift_proc::command(native)
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
+    std::fs::remove_dir_all(root.join("basic-ppc-dir")).unwrap();
+    let (exe, _) = built(
+        &root.join("project"),
+        &guest,
+        root.join("cache").to_str().unwrap(),
+        (false, false, true),
+        None,
+    );
+    let lifted = relift_proc::command(exe)
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(lifted.status.code(), oracle.status.code(), "{lifted:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn built(
     project: &Path,
     program: &Path,

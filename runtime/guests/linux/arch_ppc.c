@@ -12,6 +12,7 @@
 #include "abi_ppc.h"
 #include "arch.h"
 #include "sys_proc.h"
+#include "sys_fs.h"
 #include "compat.h"
 #include "gorder.h"
 #include "ppc.h"
@@ -54,6 +55,7 @@ void lx_arch_install_hooks(void)
 }
 
 bool lx_arch_trampoline(void) { return rl_ppc_trampoline(); }
+uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem) { return rl_dispatch_miss(c, mem); }
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
 
@@ -371,6 +373,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = nr == PPC_pread64 ? NR_pread64 : NR_pwrite64;
         b[3] = pair(a[4], a[5]);
         break;
+    case PPC_ftruncate:
+        id = NR_ftruncate;
+        b[1] = sx(a[1]);
+        break;
     case PPC_ftruncate64:
         id = NR_ftruncate;
         b[1] = pair(a[2], a[3]);
@@ -406,6 +412,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[0] = sx(a[0]);
         b[3] = 0;
         break;
+    case PPC_faccessat2:
+        id = NR_faccessat2;
+        b[0] = sx(a[0]);
+        break;
+    case PPC_fchdir: id = NR_fchdir; break;
     case PPC_mkdir:
         id = NR_mkdirat;
         b[0] = cwd;
