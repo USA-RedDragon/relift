@@ -42,7 +42,11 @@ impl Boot {
             return None;
         }
         let boot = &header[0x1E0..0x1E2];
-        let mut selected = contents.chunks_exact(RECORD).filter(|r| &r[4..6] == boot);
+        let mut selected = contents
+            .as_chunks::<RECORD>()
+            .0
+            .iter()
+            .filter(|r| &r[4..6] == boot);
         let entry = selected.next()?;
         if entry[6..8] != [0, 1] || selected.next().is_some() {
             return None;
