@@ -27,6 +27,10 @@ mod library_native;
 #[path = "e2e_linux/riscv.rs"]
 mod riscv;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "e2e_linux/futex_args.rs"]
+mod futex_args;
+
 #[cfg(target_os = "linux")]
 #[path = "e2e_linux/mips.rs"]
 mod mips;

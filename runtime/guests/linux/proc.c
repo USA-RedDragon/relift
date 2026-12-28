@@ -331,6 +331,9 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     uint32_t op = (uint32_t)a[1];
     uint32_t cmd = op & (uint32_t)L_FUTEX_CMD_MASK;
+    bool shared = !(op & L_FUTEX_PRIVATE);
+    if ((op & L_FUTEX_CLOCK_REALTIME) && cmd != L_FUTEX_WAIT_BITSET)
+        return -L_ENOSYS;
     switch (cmd) {
     case L_FUTEX_WAIT:
     case L_FUTEX_WAIT_BITSET: {
@@ -353,19 +356,23 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 timeout = timeout > now ? timeout - now : 0;
             }
         }
+        if (a[0] & 3)
+            return -L_EINVAL;
         return lx_futex_wait(a[0], (uint32_t)a[2], timeout, bits);
     }
     case L_FUTEX_WAKE:
     case L_FUTEX_WAKE_BITSET: {
         uint32_t bits = cmd == L_FUTEX_WAKE_BITSET ? (uint32_t)a[5] : ~0u;
-        if (bits == 0)
+        if (bits == 0 || (a[0] & 3))
             return -L_EINVAL;
-        if (!lx_ok(a[0], 4, RL_VM_R))
+        if (shared ? !lx_ok(a[0], 4, RL_VM_R) : !rl_vm_contains(&lx.vm, a[0], 4))
             return -L_EFAULT;
         return lx_futex_wake(a[0], (uint32_t)a[2] > 0x7fffffffu ? 0x7fffffffu : (uint32_t)a[2], bits);
     }
     case L_FUTEX_REQUEUE:
     case L_FUTEX_CMP_REQUEUE: {
+        if ((a[0] | a[4]) & 3)
+            return -L_EINVAL;
         if (cmd == L_FUTEX_CMP_REQUEUE) {
             uint32_t cur;
             if (!lx_get_u32(a[0], &cur))
@@ -379,9 +386,10 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint32_t v, op2 = (uint32_t)a[5];
         if (!lx_get_u32(a[4], &v))
             return -L_EFAULT;
-        uint32_t oparg = (op2 >> 12) & 0xfff, cmparg = op2 & 0xfff;
+        uint32_t oparg = (((op2 >> 12) & 0xfffu) ^ 0x800u) - 0x800u;
+        uint32_t cmparg = ((op2 & 0xfffu) ^ 0x800u) - 0x800u;
         if (op2 & (8u << 28))
-            oparg = 1u << oparg;
+            oparg = 1u << (oparg & 31);
         uint32_t nv;
         switch ((op2 >> 28) & 7) {
         case 0: nv = oparg; break;
