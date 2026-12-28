@@ -332,6 +332,24 @@ static void data32(ndst *t)
     w7(t, SD(0x104), 2, 0x200);
 }
 
+TEST(sd_fifo32_retains_a_full_block_loaded_before_the_write_command)
+{
+    ndst *t = machine(true);
+    ramdev *sd = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    sd_init(t);
+    data32(t);
+    for (unsigned i = 0; i < 128; i++)
+        w7(t, SD(0x10C), 4, 0x37CB0000u | i);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & DATAEND, 0);
+    CHECK_EQ(sd->write_calls, 0);
+    CHECK_EQ(cmd(t, 24, 0) & (RESPEND | DATAEND), RESPEND | DATAEND);
+    CHECK_EQ(sd->write_calls, 1);
+    for (unsigned i = 0; i < 128; i++)
+        CHECK_EQ(get32(sd->data + i * 4), 0x37CB0000u | i);
+}
+
 TEST(multi_block_write_and_read_through_fifo32_with_the_automatic_stop)
 {
     ndst *t = machine(true);
