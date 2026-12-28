@@ -74,7 +74,7 @@ static void tx_reg(ndst *t, unsigned addr, unsigned value)
 #if defined(TITLE_dma)
 #include "teak_dma.h"
 
-TEST(teak_icu_software_edge_and_pending_mirror)
+static void run_port(const uint16_t *code, unsigned count, unsigned control, unsigned reg, unsigned value, unsigned mask, unsigned expected)
 {
     ndst *t = boot();
     CHECK(t);
@@ -83,19 +83,30 @@ TEST(teak_icu_software_edge_and_pending_mirror)
     w9(t, 0x04004004, 4, 0x10006);
     w9(t, DSP + 8, 2, 3);
     w9(t, DSP + 4, 2, 0);
-    w9(t, DSP, 2, 3);
+    w9(t, DSP, 2, control);
     w9(t, DSP + 8, 2, 0x5003);
     w9(t, DSP + 4, 2, 0);
-    const uint16_t code[] = {0x0400, 0x6d00, 0x0482, 0x7d0e, 0x7d04, 0, 0, 0x6d7e, 0x0400, 0x7d07, 0x57f0};
-    for (unsigned i = 0; i < sizeof code / sizeof code[0]; ++i) w9(t, DSP, 2, code[i]);
+    for (unsigned i = 0; i < count; ++i) w9(t, DSP, 2, code[i]);
     ndst_both(t, 256);
-    tx_reg(t, 0x8252, 2);
+    tx_reg(t, reg, value);
     ndst_both(t, 512);
     w9(t, DSP + 8, 2, 0);
     ndst_both(t, 1024);
     (void)r9(t, DSP + 12, 2);
     CHECK(!rl_nds_stop_reason(t->m));
-    CHECK_EQ(t->m->nwram[0x8000e] & 3, 1);
+    CHECK_EQ(t->m->nwram[0x8000e] & mask, expected);
+}
+
+TEST(teak_icu_software_edge_and_pending_mirror)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0482, 0x7d0e, 0x7d04, 0, 0, 0x6d7e, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 3, 0x8252, 2, 3, 1);
+}
+
+TEST(teak_timer_divided_reload)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d20, 0, 0x6d28, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 0x601, 0x8024, 5, 255, 4);
 }
 
 #else

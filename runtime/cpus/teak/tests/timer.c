@@ -42,5 +42,34 @@ int main(void)
     assert(rl_teak_data_read(&c, 0x8038) == 0xffff);
     rl_teak_data_write(&c, 0x8030, 1);
     assert(c.stop && !strcmp(c.stop, "teak.mmio.unsupported"));
+    c = (rl_teak_cpu){.program = &p, .program_words = 1};
+    rl_teak_timers_divided(c.timers);
+    const unsigned periods[] = {1, 2, 4, 16};
+    for (unsigned i = 0; i < 4; ++i) {
+        rl_teak_data_write(&c, 0x8024, 2);
+        rl_teak_data_write(&c, 0x8020, 0x600 | i);
+        for (unsigned j = 1; j < periods[i]; ++j) {
+            assert(!rl_teak_step(&c, &image));
+            assert(rl_teak_data_read(&c, 0x8028) == 2);
+        }
+        assert(!rl_teak_step(&c, &image));
+        assert(rl_teak_data_read(&c, 0x8028) == 1);
+    }
+    rl_teak_data_write(&c, 0x8020, 0);
+    assert(!rl_teak_step(&c, &image));
+    assert(rl_teak_data_read(&c, 0x8028) == 1);
+    rl_teak_data_write(&c, 0x8020, 0x300);
+    assert(rl_teak_data_read(&c, 0x8028) == 0);
+    rl_teak_data_write(&c, 0x8034, 4);
+    rl_teak_data_write(&c, 0x8030, 0x1600);
+    assert(!rl_teak_step(&c, &image));
+    assert(rl_teak_data_read(&c, 0x8038) == 4);
+    rl_teak_data_write(&c, 0x803c, 0x8765);
+    rl_teak_data_write(&c, 0x803e, 0x1234);
+    assert(rl_teak_data_read(&c, 0x802c) == 0);
+    assert(rl_teak_data_read(&c, 0x803c) == 0x8765);
+    assert(rl_teak_data_read(&c, 0x803e) == 0x1234);
+    rl_teak_data_write(&c, 0x8038, 42);
+    assert(c.stop && !strcmp(c.stop, "teak.mmio.unsupported"));
     return 0;
 }

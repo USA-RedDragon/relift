@@ -299,6 +299,14 @@ mod tests {
             }
             icu[10] = 22;
             spec.files.push(("icu.tlf".into(), icu));
+            let mut timer = bytes[..20].to_vec();
+            for word in [
+                0x0400u16, 0x6d00, 0x0480, 0x7d20, 0x0000, 0x6d28, 0x0400, 0x7d07, 0x57f0,
+            ] {
+                timer.extend_from_slice(&word.to_le_bytes());
+            }
+            timer[10] = 18;
+            spec.files.push(("timer.tlf".into(), timer));
         }
         spec.arm9.entry = spec.arm9.ram;
         spec.arm7.entry = spec.arm7.ram;
@@ -344,7 +352,8 @@ mod tests {
         } else if case == "mixed" {
             assert!(manifest.contains("FAT["));
         }
-        assert!(!dir.join("teak_2").exists());
+        assert_eq!(dir.join("teak_2/table.c").exists(), case == "dma");
+        assert!(!dir.join("teak_3").exists());
         if matches!(case, "mixed" | "embedded") {
             let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();
             assert!(table.contains("rl_nds_teak_1_pc_7"));
