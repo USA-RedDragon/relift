@@ -474,6 +474,10 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
         ;
     (void)*(volatile unsigned *)0x04100000;
     *(volatile unsigned *)0x02100010 = 0x100u | R8(0x04004C00);
+#ifdef LEGACY_PORT_PROBE
+    R16(0x04004700) = 8;
+    *(volatile unsigned *)0x02100020 = R16(0x04004700);
+#endif
 #ifdef CODEC_PROBE
     spi(0, 1, 0x82);
     unsigned mic_amp = spi(0, 0, 0);
@@ -935,7 +939,10 @@ fn a_dsi_enhanced_image_boots_as_a_ds_when_the_project_says_so() {
         return;
     }
     let root = tiny::scratch("e2e-nds-dsi-ds");
-    let (project, cache) = dsi_project(&root, 2);
+    let arm7_legacy = format!("#define LEGACY_PORT_PROBE\n{DSI_ARM7_C}");
+    let addresses = [DSI_PEEKS.as_slice(), &[0x0210_0020]].concat();
+    let (project, cache) =
+        dsi_project_sources(&root, 2, DSI_ARM9_C, &arm7_legacy, &addresses, false);
     let manifest = project.join("relift.toml");
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
     let text = text.replace("[nds]\n", "[nds]\nconsole = \"ds\"\n");
@@ -962,6 +969,7 @@ fn a_dsi_enhanced_image_boots_as_a_ds_when_the_project_says_so() {
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{stdout}{err}");
     assert_eq!(peeks(&stdout), [0x50, 0, 0, 0, 0x1D7]);
+    assert_eq!(read_peeks(&stdout, &[0x0210_0020]), [8]);
 }
 
 #[test]
