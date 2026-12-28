@@ -33,7 +33,7 @@ static void keypad_read(md_bus *bus, unsigned byte, unsigned value)
         uint8_t lo = read_nibble(bus, 0x20);
         uint8_t hi = read_nibble(bus, 0);
         CHECK_EQ((hi << 4) | (lo & 15u), i == byte ? value : 0u);
-        CHECK_EQ(lo & 16u, 16u);
+        CHECK_EQ(lo & 16u, 0u);
         CHECK_EQ(hi & 16u, 0u);
     }
     md_bus_write8(bus, 0, 0xA10005u, 0x60);

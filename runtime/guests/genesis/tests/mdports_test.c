@@ -244,3 +244,63 @@ TEST(md_native_saturn_keyboard_reports_the_documented_us_scan_codes)
     }
     md_accessories_free(&accessories, &m.io);
 }
+
+static uint8_t keypad_read(md_io *io, unsigned port, uint64_t *now, uint8_t lines)
+{
+    md_io_write(io, *now, port + 1, lines);
+    *now += 112;
+    return md_io_read(io, *now, port + 1) & 15u;
+}
+
+TEST(md_native_megaanser_reads_each_key_on_its_traced_matrix_pin)
+{
+    static md_machine m;
+    md_accessories accessories = {0};
+    md_io_reset(&m.io, 53693175, true, false, true, false);
+    CHECK(md_declare_pads());
+    CHECK(md_accessories_declare());
+    char *argv[] = {"fixture", "--relift-set", "genesis.p1.device=keypad",
+                    "--relift-set", "genesis.p2.device=keypad"};
+    rl_settings_args(5, argv);
+    md_accessories_attach(&accessories, &m.io);
+
+    static const struct { unsigned hid, read, pin; } keys[] = {
+        {0x29, 2, 3}, {0x2a, 2, 4}, {0x3e, 6, 2}, {0x4b, 6, 4},
+        {0x45, 8, 1}, {0x3f, 8, 3}, {0x58, 8, 4},
+        {0x62, 9, 1}, {0x59, 9, 2}, {0x5a, 9, 3}, {0x5b, 9, 4},
+        {0x5c, 10, 1}, {0x5d, 10, 2}, {0x5e, 10, 3}, {0x5f, 10, 4},
+        {0x60, 11, 1}, {0x61, 11, 2}, {0x57, 12, 4}, {0x55, 13, 1},
+        {0x4e, 13, 4}, {0x4f, 15, 2}, {0x52, 15, 3}, {0x50, 19, 1}, {0x51, 20, 2},
+    };
+    uint64_t clock = 0;
+    unsigned frame = 0;
+    for (unsigned port = 0; port < 2; ++port) {
+        md_io_write(&m.io, clock, port + 4, 0x60);
+        for (unsigned k = 0; k < sizeof keys / sizeof keys[0]; ++k) {
+            for (unsigned phase = 0; phase < 2; ++phase) {
+                rl_input_snapshot input = {0};
+                const unsigned hid = keys[k].hid;
+                if (phase == 0)
+                    input.keys[hid / 64] |= UINT64_C(1) << (hid % 64);
+                rl_input_publish(&input);
+                md_poll_pads(&m, &accessories, frame++);
+                CHECK_EQ(keypad_read(&m.io, port, &clock, 0x60), 0);
+                for (unsigned read = 1; read <= 22; ++read) {
+                    unsigned matrix_read = (read - 1) % 20 + 1;
+                    uint8_t expected = phase == 0 && matrix_read == keys[k].read
+                                     ? (uint8_t)(1u << (keys[k].pin - 1)) : 0;
+                    uint8_t lines = read & 1u ? 0x20 : 0;
+                    CHECK_EQ(keypad_read(&m.io, port, &clock, lines), expected);
+                    CHECK_EQ(keypad_read(&m.io, port, &clock, lines), expected);
+                }
+            }
+        }
+    }
+    rl_input_snapshot cancel = {.keys = {UINT64_C(1) << 0x29}};
+    rl_input_publish(&cancel);
+    md_poll_pads(&m, &accessories, frame++);
+    CHECK_EQ(keypad_read(&m.io, 1, &clock, 0x40), 4);
+    CHECK_EQ(keypad_read(&m.io, 1, &clock, 0x60), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+    md_accessories_free(&accessories, &m.io);
+}

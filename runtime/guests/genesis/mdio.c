@@ -262,15 +262,18 @@ static void tap_packet(md_io_port *p)
     n->size = (uint8_t)pos;
 }
 
-static void keypad_packet(md_io_port *p)
+static uint8_t keypad_lines(md_io_port *p, uint8_t host)
 {
     static const uint8_t used[] = {0xC0, 0, 0xA0, 0xD0, 0xFF, 0x83, 9, 6, 0, 0x21};
-    for (unsigned i = 0; i < sizeof used; i++) {
-        uint8_t keys = p->keypad[i] & used[i];
-        p->nibbles.data[2 * i] = keys & 15u;
-        p->nibbles.data[2 * i + 1] = keys >> 4;
-    }
-    p->nibbles.size = 20;
+    md_io_nibbles *n = &p->nibbles;
+    bool clock = (host & 0x20u) != 0;
+    if (host & 0x40u)
+        n->index = 0;
+    else if (clock && !n->tr)
+        n->index = (uint8_t)((n->index + 1u) % sizeof used);
+    n->tr = clock;
+    uint8_t keys = p->keypad[n->index] & used[n->index];
+    return (uint8_t)(0x60u | (clock ? keys & 15u : keys >> 4));
 }
 
 static void keyboard_packet(md_io_port *p)
@@ -290,7 +293,6 @@ static void keyboard_packet(md_io_port *p)
     p->nibbles.size = (uint8_t)sizeof idle;
 }
 
-/** @brief Team Player, keypad and keyboard nibble sequences from Plutiedev. */
 static uint8_t packet_lines(md_io_port *p, uint8_t host)
 {
     md_io_nibbles *n = &p->nibbles;
@@ -303,10 +305,8 @@ static uint8_t packet_lines(md_io_port *p, uint8_t host)
     } else if (p->select) {
         if (tap)
             tap_packet(p);
-        else if (keyboard)
-            keyboard_packet(p);
         else
-            keypad_packet(p);
+            keyboard_packet(p);
     } else if (tr != n->tr && n->index + 1u < n->size) {
         n->index++;
         if (tap && n->index + 1u == n->size) {
@@ -323,7 +323,7 @@ static uint8_t packet_lines(md_io_port *p, uint8_t host)
     }
     n->tr = tr;
     p->select = th;
-    uint8_t idle = (uint8_t)(tap ? 3u : keyboard ? 1u : 15u);
+    uint8_t idle = (uint8_t)(tap ? 3u : 1u);
     return (uint8_t)((tr ? 0x10u : 0u) | (th ? idle : n->data[n->index]));
 }
 
@@ -462,7 +462,9 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
         in = ea_lines(io, p, now, host);
     } else if (is_mouse(p)) {
         in = mouse_lines(io, p, now, host) | 0x60u;
-    } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_TEN_KEY || p->device == MD_IO_SATURN_KEYBOARD) {
+    } else if (p->device == MD_IO_TEN_KEY) {
+        in = keypad_lines(p, host);
+    } else if (p->device == MD_IO_SEGA_TAP || p->device == MD_IO_SATURN_KEYBOARD) {
         in = packet_lines(p, host) | 0x60u;
     } else if (p->device == MD_IO_PRINTER) {
         in = printer_lines(p, host);
