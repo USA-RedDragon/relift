@@ -17,9 +17,9 @@ cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	lwl lw
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	movn movz
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	beq bltz bgez bgtz blez
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	j jal jr jalr
-runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4003 4005 4006 4019 4045 4054 4091 4125 4140 4145 4146 4210 4288
-runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n32	6000 6001 6002 6003 6008 6009 6010 6011 6012 6015 6018 6019 6058 6205 6251
-runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n64	5000 5001 5002 5003 5008 5009 5010 5011 5012 5015 5018 5019 5058 5205 5247
+runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4003 4005 4006 4019 4020 4045 4054 4055 4091 4106 4107 4108 4122 4125 4140 4145 4146 4210 4213 4214 4215 4220 4222 4263 4288 4293 4403
+runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n32	6000 6001 6002 6003 6004 6005 6006 6008 6009 6010 6011 6012 6015 6018 6019 6038 6058 6061 6070 6178 6205 6212 6226 6251 6256 6403
+runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n64	5000 5001 5002 5003 5004 5005 5006 5008 5009 5010 5011 5012 5015 5018 5019 5038 5058 5061 5070 5178 5205 5222 5247 5252
 runtime/guests/segacd/machine.c	coverage	segacd/modes	cart.mode
 runtime/guests/segacd/tests/machine_test.c	coverage-test	segacd/modes	cart.mode
 cpus/mips/gen/r5900-cop0.sail	coverage	ps2/modes	cop0.mfc0 cop0.0 cop0.1 cop0.2 cop0.3 cop0.4 cop0.5 cop0.6 cop0.9 cop0.10 cop0.11 cop0.15 cop0.16 cop0.23 cop0.24 cop0.25 cop0.28 cop0.29
