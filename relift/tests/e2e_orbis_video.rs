@@ -31,6 +31,8 @@ enum Scene {
     CullFront,
     CullBack,
     Depth,
+    DepthIndexed,
+    DepthIndexAlias,
     DepthCompare,
     DepthReadOnly,
 }
@@ -437,7 +439,11 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
     let depth = pixels + HEIGHT * PITCH * 4;
     if matches!(
         scene,
-        Scene::Depth | Scene::DepthCompare | Scene::DepthReadOnly
+        Scene::Depth
+            | Scene::DepthCompare
+            | Scene::DepthReadOnly
+            | Scene::DepthIndexed
+            | Scene::DepthIndexAlias
     ) {
         let start = data.len();
         data.resize(start + (HEIGHT * PITCH * 4) as usize, 0);
@@ -690,7 +696,11 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
         }
         if matches!(
             scene,
-            Scene::Depth | Scene::DepthCompare | Scene::DepthReadOnly
+            Scene::Depth
+                | Scene::DepthCompare
+                | Scene::DepthReadOnly
+                | Scene::DepthIndexed
+                | Scene::DepthIndexAlias
         ) {
             words(
                 0x700,
@@ -718,13 +728,18 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                     } else {
                         0x16
                     },
-                    0xc0012d00,
-                    3,
-                    2,
-                    0xc0017600,
-                    8,
-                    (attributes + 0x700) >> 8,
                 ]);
+                if matches!(scene, Scene::DepthIndexed | Scene::DepthIndexAlias) {
+                    let index = if scene == Scene::DepthIndexAlias {
+                        depth - 2
+                    } else {
+                        attributes + 0x500
+                    };
+                    packets.extend([0xc0002a00, 0, 0xc0042700, 3, index, 0, 3, 0]);
+                } else {
+                    packets.extend([0xc0012d00, 3, 2]);
+                }
+                packets.extend([0xc0017600, 8, (attributes + 0x700) >> 8]);
             }
         }
         if scene == Scene::DepthCompare {
@@ -815,7 +830,10 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                     2,
                 ]);
             }
-        } else if scene == Scene::Indexed {
+        } else if matches!(
+            scene,
+            Scene::Indexed | Scene::DepthIndexed | Scene::DepthIndexAlias
+        ) {
             words(0x108, &[0x7d040084]);
             words(0x110, &[0x7d040085]);
             words(0x500, &[0x00040000, 0xdead0005]);
@@ -1634,6 +1652,18 @@ fn ps4_gnm_blend() {
     show(Scene::Blend);
 }
 
+/// Both draws require vertex IDs 0,4,5. Red writes depth zero;
+/// the green redraw must fail LESS, as must red at the prefilled pixel.
+#[test]
+fn ps4_gnm_depth_indexed() {
+    show(Scene::DepthIndexed);
+}
+
+#[test]
+fn ps4_gnm_depth_index_alias() {
+    show(Scene::DepthIndexAlias);
+}
+
 #[test]
 fn ps4_gnm_depth_compare() {
     show(Scene::DepthCompare);
@@ -1694,6 +1724,8 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::CullBack => "ps4-cull-back",
         Scene::Scissor => "ps4-scissor",
         Scene::Depth => "ps4-depth",
+        Scene::DepthIndexed => "ps4-depth-indexed",
+        Scene::DepthIndexAlias => "ps4-depth-index-alias",
         Scene::DepthCompare => "ps4-depth-compare",
         Scene::DepthReadOnly => "ps4-depth-read-only",
     });
@@ -1755,6 +1787,15 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
             relift_build::skip_test(&format!("native PS4 host requirements: {log}"));
             return Vec::new();
         }
+        if cmd.contains(&"run") && scene == Scene::DepthIndexAlias {
+            assert!(
+                !out.status.success()
+                    && log.contains("unsupported CI depth draw with additional resources"),
+                "{log}"
+            );
+            assert!(!capture.join("present-000001-d000001.png").exists());
+            return Vec::new();
+        }
         assert!(
             out.status.success(),
             "{cmd:?}: {log}{}",
@@ -1791,7 +1832,11 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
             let expected = match (red, scene) {
                 (_, Scene::CullFront) if x >= WIDTH / 2 => [0, 0, 0],
                 (_, Scene::CullBack) if x < WIDTH / 2 => [0, 0, 0],
-                (_, Scene::Depth | Scene::DepthReadOnly) if (x, y) == (21, 11) => [0, 0, 0],
+                (_, Scene::Depth | Scene::DepthReadOnly | Scene::DepthIndexed)
+                    if (x, y) == (21, 11) =>
+                {
+                    [0, 0, 0]
+                }
                 (true, Scene::DepthReadOnly) => [0, 255, 0],
                 (true, Scene::DepthCompare) => {
                     let reference = (x / (WIDTH / 24)) % 3;

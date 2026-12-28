@@ -100,6 +100,12 @@ static bool depth_target(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis
     return true;
 }
 
+static bool index_alias(const rl_orbis_pm4_draw *d, const rl_orbis_attachment *image)
+{
+    uint64_t end = d->index_addr + (uint64_t)d->count * d->index_stride;
+    return d->index_addr < image->address + (uint64_t)image->pitch * image->storage_rows && image->address < end;
+}
+
 static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *input)
 {
     ci_submit *state = user;
@@ -215,7 +221,8 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     }
     if (!depth_target(p, k, &d))
         return false;
-    if (d.depth.test && (pair.texture || pair.raw_bytes || d.index_stride))
+    if (d.depth.test && (pair.texture || pair.raw_bytes ||
+        (d.index_stride && (index_alias(&d, &d.color[0].image) || index_alias(&d, &d.depth.image)))))
         return rl_orbis_pm4_fail(p, k, "unsupported CI depth draw with additional resources");
     return rl_orbis_draw_linear_ci(&pair, p, k, &d);
 }
