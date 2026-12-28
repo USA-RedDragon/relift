@@ -13,6 +13,7 @@ void ctr_csnd_tick(uint64_t ticks);
 void ctr_csnd_close(void);
 extern const ctr_service ctr_srv_gsp_gpu;
 extern const ctr_service ctr_srv_gsp_lcd;
+extern const ctr_service ctr_srv_y2r_u;
 extern const ctr_service ctr_srv_apt_u;
 extern const ctr_service ctr_srv_apt_a;
 extern const ctr_service ctr_srv_apt_s;

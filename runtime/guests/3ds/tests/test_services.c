@@ -602,6 +602,118 @@ TEST(sslc_empty_chain_handles_have_session_lifetimes)
     CHECK_EQ(request(c, ssl, context, 6, out), RL_PENDING);
 }
 
+static void y2r_reply(const uint32_t *out, uint32_t header, uint32_t result, const uint32_t *coefficients)
+{
+    CHECK_EQ(out[0], header);
+    CHECK_EQ(out[1], result);
+    if (coefficients)
+        for (unsigned i = 0; i < 4; i++)
+            CHECK_EQ(out[2 + i], coefficients[i]);
+}
+
+TEST(y2r_raw_coefficients_round_trip_across_sessions)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t y2r = service(c, "y2r:u"), out[16];
+    CHECK(y2r != 0);
+    const uint32_t get[] = { 0x001F0000u }, zero[4] = { 0 };
+    CHECK_EQ(request(c, y2r, get, 1, out), RL_OK);
+    y2r_reply(out, 0x001F0140u, 0, zero);
+
+    const uint32_t set[] = { 0x001E0100u, 0x01807F02u, 0xAB230145u, 0xFFEC819Au, 0x8000F30Du };
+    CHECK_EQ(request(c, y2r, set, 5, out), RL_OK);
+    y2r_reply(out, 0x001E0040u, 0, NULL);
+    c->r[0] = y2r;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t reopened = service(c, "y2r:u");
+    CHECK(reopened != 0 && reopened != y2r);
+    CHECK_EQ(request(c, reopened, get, 1, out), RL_OK);
+    y2r_reply(out, 0x001F0140u, 0, set + 1);
+    uint8_t raw[16];
+    const uint8_t expected[] = {
+        0x02, 0x7F, 0x80, 0x01, 0x45, 0x01, 0x23, 0xAB, 0x9A, 0x81, 0xEC, 0xFF, 0x0D, 0xF3, 0x00, 0x80,
+    };
+    CHECK(ctr_read(ctr_cmdbuf(ctr_self(c)) + 8, raw, sizeof raw));
+    CHECK_EQ(memcmp(raw, expected, sizeof raw), 0);
+}
+
+TEST(y2r_preset_lookup_is_read_only_and_selection_updates_active_bank)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t y2r = service(c, "y2r:u"), out[16];
+    CHECK(y2r != 0);
+    const uint32_t preset[][4] = {
+        { 0x01660100u, 0x005800B6u, 0xE99101C5u, 0xE3A510EEu },
+        { 0x01930100u, 0x002F0077u, 0xE6CD01DBu, 0xE2AF0A7Cu },
+        { 0x0198012Au, 0x006400D0u, 0xE4220204u, 0xDD6510F2u },
+        { 0x01CA012Au, 0x00360088u, 0xE0FC021Cu, 0xDBDF099Cu },
+    };
+    const uint32_t get[] = { 0x001F0000u }, zero[4] = { 0 };
+    const uint32_t *active = zero;
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t lookup[] = { 0x00210040u, i }, select[] = { 0x00200040u, i };
+        CHECK_EQ(request(c, y2r, lookup, 2, out), RL_OK);
+        y2r_reply(out, 0x00210140u, 0, preset[i]);
+        CHECK_EQ(request(c, y2r, get, 1, out), RL_OK);
+        y2r_reply(out, 0x001F0140u, 0, active);
+        CHECK_EQ(request(c, y2r, select, 2, out), RL_OK);
+        y2r_reply(out, 0x00200040u, 0, NULL);
+        CHECK_EQ(request(c, y2r, get, 1, out), RL_OK);
+        active = preset[i];
+        y2r_reply(out, 0x001F0140u, 0, active);
+    }
+}
+
+TEST(y2r_invalid_presets_do_not_change_active_coefficients)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t y2r = service(c, "y2r:u"), out[16];
+    CHECK(y2r != 0);
+    const uint32_t set[] = { 0x001E0100u, 1, 2, 3, 4 }, get[] = { 0x001F0000u };
+    CHECK_EQ(request(c, y2r, set, 5, out), RL_OK);
+    y2r_reply(out, 0x001E0040u, 0, NULL);
+    const uint32_t bad_lookup[] = { 4, 0xFFu, 0x100u, 0x80000003u, UINT32_MAX };
+    for (unsigned i = 0; i < sizeof bad_lookup / sizeof bad_lookup[0]; i++) {
+        const uint32_t lookup[] = { 0x00210040u, bad_lookup[i] };
+        ctr_write32(ctr_cmdbuf(ctr_self(c)) + 8, 0xA9BCDEF0u);
+        CHECK_EQ(request(c, y2r, lookup, 2, out), RL_OK);
+        y2r_reply(out, 0x00210040u, 0xE0E053EDu, NULL);
+        CHECK_EQ(out[2], 0xA9BCDEF0u);
+        CHECK_EQ(request(c, y2r, get, 1, out), RL_OK);
+        y2r_reply(out, 0x001F0140u, 0, set + 1);
+    }
+    const uint32_t bad_select[] = { 4, 0xFFu };
+    for (unsigned i = 0; i < sizeof bad_select / sizeof bad_select[0]; i++) {
+        const uint32_t select[] = { 0x00200040u, bad_select[i] };
+        CHECK_EQ(request(c, y2r, select, 2, out), RL_OK);
+        y2r_reply(out, 0x00200040u, 0xE0E053EDu, NULL);
+        CHECK_EQ(request(c, y2r, get, 1, out), RL_OK);
+        y2r_reply(out, 0x001F0140u, 0, set + 1);
+    }
+}
+
+TEST(y2r_standard_setter_stops_on_unsourced_upper_bits)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t y2r = service(c, "y2r:u"), out[16];
+    CHECK(y2r != 0);
+    const uint32_t select[] = { 0x00200040u, 0x100u };
+    CHECK_EQ(request(c, y2r, select, 2, out), RL_PENDING);
+}
+
 TEST(boss_caller_sessions_report_missing_tasks_without_creating_them)
 {
     if (!T_FIXTURE(boot()))

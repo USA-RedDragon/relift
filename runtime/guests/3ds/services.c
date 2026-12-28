@@ -11,6 +11,7 @@ static const ctr_service *const ctr_services_list[] = {
     &ctr_srv_port,
     &ctr_srv_gsp_gpu,
     &ctr_srv_gsp_lcd,
+    &ctr_srv_y2r_u,
     &ctr_srv_apt_u,
     &ctr_srv_apt_a,
     &ctr_srv_apt_s,
