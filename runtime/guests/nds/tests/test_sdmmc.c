@@ -977,6 +977,42 @@ TEST(sd_soft_reset_releases_the_controller_irq_line_for_the_next_event)
     CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
 }
 
+TEST(sd_fifo32_reset_does_not_turn_a_later_mask_write_into_a_fifo_irq)
+{
+    ndst *t = machine(true);
+    data32(t);
+    w7(t, SD(0x100), 2, 0x1002);
+    w7(t, SD(0x10C), 4, 0x12345678u);
+    CHECK_EQ(r7(t, SD(0x100), 2) & 0x200, 0x200);
+    w7(t, IF2, 4, NDS_IE2_SDMMC);
+    w7(t, SD(0xE0), 2, 0);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    w7(t, SD(0xE0), 2, 1);
+    w7(t, SD(0x20), 4, ~0u);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    w7(t, SD(0x10C), 4, 0xDEADBEEFu);
+    w7(t, SD(0x100), 2, 0x1402);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+}
+
+TEST(sd_fifo16_reads_zero_during_reset_and_rewinds_retained_data)
+{
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    sd_init(t);
+    CHECK_EQ(cmd(t, 17, 0) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x0100u);
+    const uint32_t underrun = 1u << 21;
+    w7(t, SD(0x20), 4, ~underrun);
+    w7(t, SD(0xE0), 2, 0);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0);
+    CHECK_EQ(status(t) & underrun, 0);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    w7(t, SD(0xE0), 2, 1);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x0100u);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x0302u);
+}
+
 TEST(sd_held_reset_suppresses_card_switch_events_but_not_presence)
 {
     ndst *t = machine(true);

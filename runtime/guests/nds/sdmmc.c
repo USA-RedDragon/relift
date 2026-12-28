@@ -725,7 +725,9 @@ static void soft_reset(rl_nds *m)
     s->option = 0x40EE;
     s->card_irq_stat = 0;
     s->pos = 0;
-    s->full = false;
+    s->full = s->full && s->reading && !data32(s);
+    s->rx32 = false;
+    s->tx32 = data32(s);
     s->active = false;
     s->timeout = false;
     s->read_timeout = false;
@@ -875,7 +877,7 @@ static uint32_t read16(rl_nds *m, uint32_t a, bool peek, uint64_t t)
     case 0x82E:
         return s->err >> 16;
     case 0x830:
-        return data32(s) ? 0 : fifo_read(m, 2, peek, t);
+        return !s->soft || data32(s) ? 0 : fifo_read(m, 2, peek, t);
     case 0x834:
         return s->card_irq_ctl & 0x305;
     case 0x836:
