@@ -7,6 +7,7 @@
 
 /** @brief Returns a named protocol error for a bad frame, or NULL. Consumes the DSP event only. */
 const char *ctr_dsp_signal(void);
+const char *ctr_dsp_wait(const ctr_obj *obj);
 bool ctr_dsp_doorbell(const ctr_event *e);
 
 void ctr_dsp_close(void);

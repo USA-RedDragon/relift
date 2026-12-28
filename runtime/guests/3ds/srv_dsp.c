@@ -16,7 +16,8 @@
 static ctr_event *semaphore, *irq;
 static ctr_event *pipe_irq[8];
 static enum { EMPTY, LIFTED, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
-static bool ack, pipes;
+static bool ack, pipes, pending;
+static void detach(void);
 static uint16_t pipe_base;
 static uint16_t mask, counter;
 static unsigned cursor;
@@ -74,12 +75,23 @@ const rl_3ds_dsp *ctr_dsp_identify(const uint8_t *upload, uint32_t size)
  * the pipe protocol still yield at the first complete stereo pair. */
 static const char *advance(void)
 {
+    pending = false;
     int16_t pcm[320];
     unsigned frames = 0;
     for (unsigned i = 0; i < 65536; ++i) {
         const char *error = rl_teak_step(&cpu, image);
         if (error)
             return error;
+        if (rl_teak_audio(&cpu, 0, pcm + 2 * frames)) {
+            if (!pipes)
+                return ctr_dsp_output(pcm, 1);
+            if (++frames == 160) {
+                error = ctr_dsp_output(pcm, frames);
+                if (error)
+                    return error;
+                frames = 0;
+            }
+        }
         rl_teak_mailbox *reply = &cpu.apbp.to_host;
         if (pipes && (reply->full & 4) && (reply->semaphore & 0x8000)) {
             uint16_t slot = 0;
@@ -96,16 +108,11 @@ static const char *advance(void)
                 ctr_event_signal(pipe_irq[slot / 2]);
             return NULL;
         }
-        if (rl_teak_audio(&cpu, 0, pcm + 2 * frames)) {
-            if (!pipes)
-                return ctr_dsp_output(pcm, 1);
-            if (++frames == 160) {
-                error = ctr_dsp_output(pcm, frames);
-                if (error)
-                    return error;
-                frames = 0;
-            }
-        }
+    }
+    if (frames) {
+        const char *error = ctr_dsp_output(pcm, frames);
+        if (error)
+            return error;
     }
     return pipes ? "DSP1 instruction budget before pipe notification" :
                    "DSP1 instruction budget before BTDMP0 stereo pair";
@@ -124,6 +131,11 @@ static const char *startup(void)
         if (!rl_teak_mailbox_recv(&cpu.apbp.to_host, next < 3 ? next : 2, &reply))
             continue;
         if (next == 3) {
+            if (irq) {
+                pipe_irq[2] = irq;
+                ctr_obj_ref(&irq->o);
+                detach();
+            }
             pipes = true;
             pipe_base = reply;
             return NULL;
@@ -232,7 +244,7 @@ static int unload(ctr_call *k)
         pipe_irq[i] = NULL;
     }
     image = NULL;
-    pipes = false;
+    pipes = pending = false;
     cpu = (rl_teak_cpu){0};
     ctr_dsp_close();
     if (semaphore)
@@ -261,7 +273,7 @@ static int interrupt(ctr_call *k)
         for (unsigned i = 0; i < 8; ++i)
             count += pipe_irq[i] != NULL;
         if (*target || count >= 6)
-            return ctr_reply(k, CTR_LIMIT, 1);
+            return ctr_reply(k, 0xc860a7ffu, 1);
         *target = (ctr_event *)k->r.handles[0];
         ctr_obj_ref(&(*target)->o);
         return ctr_reply(k, CTR_OK, 1);
@@ -287,6 +299,8 @@ static int interrupt(ctr_call *k)
 static int transfer(ctr_call *k, bool write)
 {
     bool query = k->r.id == 15;
+    if (ctr_ipc_translate(k->cmd[0]) != (write ? 2u : 0u))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
     if (k->r.normal != (write || query ? 2u : 3u) || k->cmd[1] >= 8 || (!write && k->cmd[2]))
         return ctr_unsupported(k, "DSP1 pipe descriptor");
     unsigned slot = 2 * k->cmd[1] + write;
@@ -305,42 +319,63 @@ static int transfer(ctr_call *k, bool write)
     if (write ? n > cap - used : n > used) {
         if (k->r.id != 16)
             return ctr_unsupported(k, "DSP1 blocking pipe transfer");
-        n = used;
+        n = 0;
     }
     uint8_t *ring = (uint8_t *)(cpu.data + desc[0]);
     unsigned pos = write ? wr : rd;
     uint16_t *cursor_word = &desc[write ? 3 : 2];
     uint16_t next = (uint16_t)((*cursor_word & 0x8000) ^ (pos + n >= cap ? 0x8000 : 0));
     next |= (uint16_t)((pos + n) % cap);
-    uint8_t buffer[0x8000];
+    uint8_t buffer[0x8000], saved[0x8000];
+    uint32_t addr = 0, size;
     if (write) {
-        uint32_t addr, size;
-        if (!ctr_in_static(k, 1, &addr, &size) || size != n || !ctr_read(addr, buffer, n))
+        if (!ctr_in_static(k, 1, &addr, &size) || size != n || (k->cmd[3] & 0x3fff) != 0x402)
+            return ctr_reply(k, CTR_WRONG_ARG, 1);
+        if (!ctr_read(addr, buffer, n))
             return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
-        for (unsigned i = 0; i < n; ++i)
-            ring[(pos + i) % cap] = buffer[i];
-        ctr_reply(k, CTR_OK, 1);
     } else {
-        for (unsigned i = 0; i < n; ++i)
-            buffer[i] = ring[(pos + i) % cap];
-        k->cmd[2] = n;
-        ctr_reply(k, CTR_OK, k->r.id == 14 ? 1 : 2);
-        if (!ctr_reply_static_out(k, 0, buffer, n))
+        uint32_t d = ctr_read32(k->t->tls + 0x180);
+        addr = ctr_read32(k->t->tls + 0x184);
+        if ((d & 0x3fff) != 2 || (d >> 14) < n)
+            return ctr_reply(k, CTR_WRONG_ARG, 1);
+        if (n && !ctr_mem_ok(addr, n, true))
             return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     }
-    if (!n)
-        return 0;
-    *cursor_word = next;
-    if (!rl_teak_send(&cpu, 2, (uint16_t)slot))
-        return ctr_unsupported(k, "DSP1 command 2 busy");
-    for (unsigned i = 0; i < 65536; ++i) {
-        const char *error = rl_teak_step(&cpu, image);
-        if (error)
-            return ctr_unsupported(k, "%s", error);
-        if (!(cpu.apbp.to_dsp.full & 4))
-            return 0;
+    if (n) {
+        if (!rl_teak_send(&cpu, 2, (uint16_t)slot))
+            return ctr_unsupported(k, "DSP1 command 2 busy");
+        uint16_t previous = *cursor_word;
+        for (unsigned i = 0; i < n; ++i) {
+            saved[i] = ring[(pos + i) % cap];
+            if (write)
+                ring[(pos + i) % cap] = buffer[i];
+        }
+        *cursor_word = next;
+        const char *error = NULL;
+        for (unsigned i = 0; i < 65536 && (cpu.apbp.to_dsp.full & 4); ++i) {
+            error = rl_teak_step(&cpu, image);
+            if (error)
+                break;
+        }
+        if (error || (cpu.apbp.to_dsp.full & 4)) {
+            if (write)
+                for (unsigned i = 0; i < n; ++i)
+                    ring[(pos + i) % cap] = saved[i];
+            *cursor_word = previous;
+            return ctr_unsupported(k, "%s", error ? error : "DSP1 pipe command budget");
+        }
+        pending = true;
+        if (!write && !ctr_write(addr, saved, n)) {
+            *cursor_word = previous;
+            return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+        }
     }
-    return ctr_unsupported(k, "DSP1 pipe command budget");
+    if (write)
+        return ctr_reply(k, CTR_OK, 1);
+    k->cmd[2] = n;
+    ctr_reply(k, CTR_OK, k->r.id == 14 ? 1 : 2);
+    ctr_reply_static(k, 0, addr, n);
+    return 0;
 }
 
 static int write_pipe(ctr_call *k)
@@ -369,6 +404,8 @@ static int write_pipe(ctr_call *k)
 
 static int set_sem(ctr_call *k)
 {
+    if (ctr_ipc_translate(k->cmd[0]))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
     if (phase == LIFTED && k->r.normal == 1 && k->cmd[1] <= UINT16_MAX) {
         rl_teak_signal(&cpu, (uint16_t)k->cmd[1]);
         const char *error = advance();
@@ -389,6 +426,8 @@ static int set_sem(ctr_call *k)
 
 static int set_mask(ctr_call *k)
 {
+    if (ctr_ipc_translate(k->cmd[0]))
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
     if (phase == LIFTED && k->r.normal == 1 && k->cmd[1] <= UINT16_MAX) {
         mask = (uint16_t)k->cmd[1];
         return ctr_reply(k, CTR_OK, 1);
@@ -440,6 +479,16 @@ static int receive(ctr_call *k)
     if (k->r.id == 1)
         ack = false;
     return ctr_reply(k, CTR_OK, 2);
+}
+
+const char *ctr_dsp_wait(const ctr_obj *obj)
+{
+    if (pending && pipes && obj->kind == CTR_K_EVENT) {
+        for (unsigned i = 0; i < 8; ++i)
+            if (pipe_irq[i] && &pipe_irq[i]->o == obj && !pipe_irq[i]->signaled)
+                return advance();
+    }
+    return NULL;
 }
 
 bool ctr_dsp_doorbell(const ctr_event *e) { return e == semaphore; }

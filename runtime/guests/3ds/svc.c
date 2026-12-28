@@ -542,20 +542,25 @@ static int svc_close_handle(rl_ctx *c, ctr_thread *t)
 }
 
 /** @brief Waits on the objects of handles hs; the result in *res and the index of the ready one in *index. */
-static void wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int64_t ns, uint32_t *res, int32_t *index)
+static int wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int64_t ns, uint32_t *res, int32_t *index)
 {
     *index = -1;
     if (n < 0 || n > CTR_WAIT_MAX) {
         *res = CTR_OUT_OF_RANGE;
-        return;
+        return RL_OK;
     }
     for (int32_t i = 0; i < n; i++) {
         ctr_obj *o = ctr_handle_get(t, hs[i]);
         if (!o || o->kind == CTR_K_ARBITER || o->kind == CTR_K_MEMBLOCK || o->kind == CTR_K_RESLIMIT) {
             *res = CTR_INVALID_HANDLE;
-            return;
+            return RL_OK;
         }
         t->wobj[i] = o;
+    }
+    for (int32_t i = 0; i < n; ++i) {
+        const char *error = ctr_dsp_wait(t->wobj[i]);
+        if (error)
+            return stop(t->c, error);
     }
     t->wn = n;
     t->wall = all;
@@ -574,19 +579,19 @@ static void wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int6
         t->wn = 0;
         *res = CTR_OK;
         *index = 0;
-        return;
+        return RL_OK;
     }
     if (n && !all && any) {
         ctr_obj_acquire(t->wobj[first], t);
         t->wn = 0;
         *res = CTR_OK;
         *index = first;
-        return;
+        return RL_OK;
     }
     if (ns == 0) {
         t->wn = 0;
         *res = CTR_TIMEOUT;
-        return;
+        return RL_OK;
     }
     for (int32_t i = 0; i < n; i++)
         ctr_obj_ref(t->wobj[i]);
@@ -599,13 +604,16 @@ static void wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int6
         ctr_obj_unref(held[i]);
     *res = t->wresult;
     *index = t->windex;
+    return RL_OK;
 }
 
 static int svc_wait1(rl_ctx *c, ctr_thread *t)
 {
     uint32_t h = c->r[0], res;
     int32_t index;
-    wait_on(t, &h, 1, false, s64(c->r[2], c->r[3]), &res, &index);
+    int progress = wait_on(t, &h, 1, false, s64(c->r[2], c->r[3]), &res, &index);
+    if (progress != RL_OK)
+        return progress;
     c->r[0] = res;
     return RL_OK;
 }
@@ -626,7 +634,9 @@ static int svc_wait_n(rl_ctx *c, ctr_thread *t)
         hs[i] = rl_guest_order32(hs[i]);
     uint32_t res;
     int32_t index;
-    wait_on(t, hs, n, c->r[3] != 0, s64(c->r[0], c->r[4]), &res, &index);
+    int progress = wait_on(t, hs, n, c->r[3] != 0, s64(c->r[0], c->r[4]), &res, &index);
+    if (progress != RL_OK)
+        return progress;
     c->r[0] = res;
     c->r[1] = (uint32_t)index;
     return RL_OK;
@@ -1245,7 +1255,9 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
     while (count) {
         uint32_t result;
         int32_t index;
-        wait_on(t, handles, (int32_t)count, false, -1, &result, &index);
+        int progress = wait_on(t, handles, (int32_t)count, false, -1, &result, &index);
+        if (progress != RL_OK)
+            return progress;
         c->r[0] = result;
         if (result != CTR_OK) {
             c->r[1] = (uint32_t)index;

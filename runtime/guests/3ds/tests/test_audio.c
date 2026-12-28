@@ -441,7 +441,7 @@ TEST(dsp_event_delivers_mask_after_direct_semaphore_clear)
     uint32_t h = load_probe(c, upload_8, sizeof upload_8);
     CHECK(h);
     uint32_t event = call(c, h, (uint32_t[]){ 0x160000 });
-    call(c, h, (uint32_t[]){ 0x170040, 0x2000 });
+    call(c, h, (uint32_t[]){ 0x170040, 0x1000 });
     call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
     CHECK_EQ(writes, 1u);
     CHECK_EQ(captured[0], 0x4000);
@@ -449,7 +449,7 @@ TEST(dsp_event_delivers_mask_after_direct_semaphore_clear)
     c->r[0] = event;
     CHECK_EQ(svc(c, 0x18), RL_OK);
     CHECK_EQ(writes, 2u);
-    CHECK_EQ(captured[0], 0x2000);
+    CHECK_EQ(captured[0], 0x1000);
     CHECK_EQ(captured[1], 0);
     call(c, h, (uint32_t[]){ 0x120000 });
     rl_audio_set_backend(NULL);
@@ -471,7 +471,7 @@ TEST(dsp_pipe_interrupt_accepts_both_notification_orders)
     }
     uint32_t out[16];
     CHECK_EQ(request(c, h, (uint32_t[]){ 0x150082, 2, 6, 0, events[0] }, 5, out), RL_OK);
-    CHECK_EQ(out[1], CTR_LIMIT);
+    CHECK_EQ(out[1], 0xc860a7ff);
     for (unsigned i = 0; i < 2; ++i) {
         call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
         irq_wait(c, events[2]);
@@ -534,6 +534,116 @@ TEST(dsp_lifted_frame_matches_mixer_for_signed_mono_at_unity_gain)
     irq_wait(c, client.irq);
     call(c, h, (uint32_t[]){ 0x120000 });
     rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_if_possible_requires_all_bytes_and_keeps_the_cursor)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_6, sizeof upload_6), out[16];
+    CHECK(h);
+    ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
+    ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x800);
+    ctr_write32(BUF + 0x800, 0xdeadbeef);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x1000c0, 2, 0, 6 }, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0x100082);
+    CHECK_EQ(out[2], 0);
+    CHECK_EQ(out[3], 2);
+    CHECK_EQ(ctr_read32(BUF + 0x800), 0xdeadbeef);
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0xf0080, 2, 0 }), 4u);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0xe00c0, 2, 0, 4 }, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0xe0042);
+    CHECK_EQ(out[2], 0x10002);
+    CHECK_EQ(ctr_read32(BUF + 0x800), 0xfedc0123);
+    call(c, h, (uint32_t[]){ 0x120000 });
+}
+
+TEST(dsp_rejects_unexpected_descriptors_before_delivery)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_6, sizeof upload_6), out[16];
+    CHECK(h);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0xf0082, 2, 0, 0x10002, BUF }, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_WRONG_ARG);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10002, BUF }, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_WRONG_ARG);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10402, 0 }, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_INVALID_ADDRESS);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x170042, 0x1000, 0x10002, BUF }, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_WRONG_ARG);
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x70042, 0x1000, 0x10002, BUF }, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_WRONG_ARG);
+    call(c, h, (uint32_t[]){ 0x120000 });
+}
+
+TEST(dsp_registration_before_load_remains_live)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP"), out[16];
+    c->r[1] = CTR_RESET_STICKY;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    uint32_t event = c->r[1];
+    CHECK_EQ(request(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, event }, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x150040);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(load_probe(c, upload_9, sizeof upload_9));
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    ctr_event *e = ctr_handle_kind(ctr_self(c), event, CTR_K_EVENT);
+    CHECK(e && e->signaled);
+    call(c, h, (uint32_t[]){ 0x150082, 2, 2, 0, 0 });
+    call(c, h, (uint32_t[]){ 0x120000 });
+}
+
+TEST(dsp_consumed_command_progresses_to_other_pipe_on_wait)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_12, sizeof upload_12);
+    CHECK(h);
+    c->r[1] = CTR_RESET_STICKY;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    uint32_t event = c->r[1];
+    call(c, h, (uint32_t[]){ 0x150082, 2, 3, 0, event });
+    call(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10402, BUF });
+    irq_wait(c, event);
+    call(c, h, (uint32_t[]){ 0x120000 });
+}
+
+TEST(dsp_long_notification_flushes_the_last_pair)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_13, sizeof upload_13);
+    CHECK(h);
+    call(c, h, (uint32_t[]){ 0x70040, 0x4000 });
+    CHECK_EQ(writes, 2u);
+    CHECK_EQ(captured[0], 1);
+    CHECK_EQ(captured[1], 1);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_failed_command_does_not_publish_a_read)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_14, sizeof upload_14), out[16];
+    CHECK(h);
+    ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
+    ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x800);
+    ctr_write32(BUF + 0x800, 0xdeadbeef);
+    CHECK(request(c, h, (uint32_t[]){ 0x1000c0, 2, 0, 4 }, 4, out) != RL_OK);
+    CHECK_EQ(ctr_read32(BUF + 0x800), 0xdeadbeef);
+    CHECK_EQ(ctr_read32(0x1ff4006c) & 65535, 6);
 }
 
 TEST(dsp_handshake_publishes_wrapping_pipe_rings)
