@@ -325,6 +325,55 @@ int64_t rl_orbis_sys_sigsuspend(rl_orbis_call *k)
     return -RL_ORBIS_EINTR;
 }
 
+const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return timed ? "sigtimedwait: no guest thread" : "sigwait: no guest thread";
+    int64_t timeout[2] = { 0 };
+    if (timed && k->a[2] && (!rl_orbis_guest_accessible(k->a[2], sizeof timeout, RL_VM_R) ||
+                            !rl_orbis_read(k->a[2], timeout, sizeof timeout))) {
+        *result = -RL_ORBIS_EFAULT;
+        return NULL;
+    }
+    uint32_t set[4];
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof set, RL_VM_R) || !rl_orbis_read_sigset(k->a[0], set)) {
+        *result = timed ? -RL_ORBIS_EFAULT : RL_ORBIS_EFAULT;
+        return NULL;
+    }
+    if (timed && (!k->a[2] || timeout[0] || timeout[1] || k->a[1]))
+        return "sigtimedwait: only zero-time polls without siginfo are modeled";
+    clear_bit(set, SIGKILL_NUM);
+    clear_bit(set, SIGSTOP_NUM);
+    int32_t found = 0;
+    rl_mutex_lock(&g_sig_lock);
+    for (unsigned sig = 1; sig <= NSIG_GUEST; ++sig) {
+        if (!has_bit(t->pending, sig) || sig_ignored(g_sig[sig], sig))
+            continue;
+        if (has_bit(set, sig)) {
+            clear_bit(t->pending, sig);
+            found = (int32_t)sig;
+            break;
+        }
+        if (!has_bit(t->mask, sig)) {
+            rl_mutex_unlock(&g_sig_lock);
+            return timed ? "sigtimedwait: interruption by another signal is not modeled"
+                         : "sigwait: interruption by another signal is not modeled";
+        }
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    if (timed) {
+        *result = found ? found : -RL_ORBIS_EAGAIN;
+        return NULL;
+    }
+    if (!found)
+        return "sigwait: blocking for a signal is not modeled";
+    *result = !k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof found, RL_VM_W) ||
+                      !rl_orbis_write(k->a[1], &found, sizeof found)
+                  ? RL_ORBIS_EFAULT : 0;
+    return NULL;
+}
+
 int64_t rl_orbis_sys_sigpending(rl_orbis_call *k)
 {
     rl_orbis_thread *t = rl_orbis_self();

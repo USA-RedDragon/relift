@@ -14361,6 +14361,65 @@ static void raw_sigsuspend_contract(bool ps5)
 TEST(orbis_ps4_raw_sigsuspend_contract) { raw_sigsuspend_contract(false); }
 TEST(orbis_ps5_raw_sigsuspend_contract) { raw_sigsuspend_contract(true); }
 
+static void raw_sigwait_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const uint32_t mask[4] = { 1u << 9, 0, 0, 0 };
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    CHECK(rl_orbis_write(p, mask, sizeof mask));
+    CHECK(rl_orbis_write(p + 32, handler, sizeof handler));
+    CHECK_EQ(H3("sigaction", 10, p + 32, 0), 0);
+    raw_signal_request(340, 1, p, 0, 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    raw_process_call(429, p, p + 64, false, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 64), 10);
+    CHECK_EQ(g_handler_hits, 0);
+    raw_signal_request(343, p + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 80), 0);
+    raw_signal_request(340, 0, 0, p + 80, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 80), mask[0]);
+    raw_process_call(429, UINT64_MAX, p + 64, false, RL_ORBIS_EFAULT);
+    CHECK_EQ(H1("raise", 10), 0);
+    raw_process_call(429, p, UINT64_MAX, false, RL_ORBIS_EFAULT);
+    raw_signal_request(343, p + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 80), 0);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_sigwait_contract) { raw_sigwait_contract(false); }
+TEST(orbis_ps5_raw_sigwait_contract) { raw_sigwait_contract(true); }
+
+static void raw_sigtimedwait_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const uint32_t mask[4] = { 1u << 9, 0, 0, 0 };
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    const int64_t timeout[2] = { 0, 0 };
+    CHECK(rl_orbis_write(p, mask, sizeof mask));
+    CHECK(rl_orbis_write(p + 16, timeout, sizeof timeout));
+    CHECK(rl_orbis_write(p + 32, handler, sizeof handler));
+    CHECK_EQ(H3("sigaction", 10, p + 32, 0), 0);
+    raw_signal_request(340, 1, p, 0, 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    const uint64_t args[6] = { p, 0, p + 16 };
+    CHECK_EQ(raw_vm_call(345, args), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 10);
+    CHECK_EQ(g_handler_hits, 0);
+    raw_signal_request(345, p, 0, p + 16, RL_ORBIS_EAGAIN);
+    raw_signal_request(345, p, 0, UINT64_MAX, RL_ORBIS_EFAULT);
+}
+
+TEST(orbis_ps4_raw_sigtimedwait_contract) { raw_sigtimedwait_contract(false); }
+TEST(orbis_ps5_raw_sigtimedwait_contract) { raw_sigtimedwait_contract(true); }
+
 static void raw_sigpending_contract(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);

@@ -186,6 +186,7 @@ bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
 /** @brief Queries or changes the caller's BSD signal mask (raw trap). */
 int64_t rl_orbis_sys_sigprocmask(rl_orbis_call *k);
 int64_t rl_orbis_sys_sigsuspend(rl_orbis_call *k);
+const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result);
 /** @brief Applies or queries a raw BSD signal action; returns the reason for a named stop when unsupported. */
 const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result);
 /** @brief Returns the mask of signals pending for the caller (raw trap). */
