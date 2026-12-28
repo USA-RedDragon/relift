@@ -288,6 +288,36 @@ TEST(sd_backend_read_failure_reports_an_error_without_publishing_a_block)
     CHECK_EQ(r7(t, SD(0x30), 2), 0x0807);
 }
 
+TEST(sd_second_read_block_failure_does_not_publish_more_data)
+{
+    ndst *t = machine(true);
+    ramdev *sd = ram(8192, false);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    sd_init(t);
+    data32(t);
+    w7(t, SD(0x08), 2, 0x100);
+    w7(t, SD(0x0A), 2, 2);
+    w7(t, SD(0x108), 2, 2);
+    const uint32_t timeout = 1u << 19;
+    const uint32_t events = RESPEND | DATAEND | RXRDY | TXRQ | CMDTIMEOUT | timeout;
+    w7(t, SD(0x20), 4, ~timeout);
+    CHECK_EQ(cmd(t, 18, 0) & events, RESPEND | RXRDY);
+    for (unsigned i = 0; i < 127; ++i) {
+        uint32_t byte = i * 4u;
+        CHECK_EQ(r7(t, SD(0x10C), 4), byte * 0x01010101u + 0x03020100u);
+    }
+    sd->fail_read = true;
+    ack(t, RXRDY);
+    CHECK_EQ(r7(t, SD(0x10C), 4), 0xFFFEFDFCu);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & events, RESPEND | timeout);
+    CHECK_EQ(r7(t, SD(0x100), 2) & 0x100, 0);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x102000);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & events, RESPEND);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+}
+
 TEST(sd_explicit_read_without_a_data_packet_times_out_after_the_response)
 {
     ndst *t = machine(true);
