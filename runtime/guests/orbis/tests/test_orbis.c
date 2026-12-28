@@ -12645,6 +12645,40 @@ TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)
     CHECK_EQ(H1("raise", 20), 0);
 }
 
+static void lib_sigaction_mask_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const uint64_t handler = CODE + 0x300;
+    const uint32_t words[6] = { 2, 0x400, 0x10, 0x20, 0x40, 0xa5a5a5a5 };
+    const uint8_t guard = 0x5a;
+    CHECK(rl_orbis_write(p, &handler, sizeof handler));
+    CHECK(rl_orbis_write(p + 8, words, sizeof words));
+    CHECK(rl_orbis_write(p + 63, &guard, 1));
+    CHECK(rl_orbis_write(p + 96, &guard, 1));
+    CHECK_EQ(H3("sigaction", 10, p, 0), 0);
+    CHECK_EQ(H3("sigaction", 10, 0, p + 64), 0);
+    uint8_t record[34];
+    CHECK(rl_orbis_read(p + 63, record, sizeof record));
+    CHECK_EQ(record[0], guard);
+    CHECK_EQ(rl_ld64(record, 1), handler);
+    CHECK_EQ(rl_ld32(record, 9), words[0]);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(rl_ld32(record, 13 + i * 4), words[1 + i]);
+    CHECK_EQ(rl_ld32(record, 29), 0);
+    CHECK_EQ(record[33], guard);
+    rl_orbis_call call = { .c = g_c };
+    CHECK_EQ(rl_orbis_signal_post(rl_orbis_self(), 10, false), 0);
+    CHECK(rl_orbis_signal_take(&call));
+    CHECK_EQ(call.wait_signal.number, 10);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(call.wait_signal.mask[i], words[1 + i]);
+}
+
+TEST(orbis_ps4_lib_sigaction_mask_contract) { lib_sigaction_mask_contract(false); }
+TEST(orbis_ps5_lib_sigaction_mask_contract) { lib_sigaction_mask_contract(true); }
+
 static void raw_signal_request(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, int error)
 {
     g_c->r[RL_X64_RAX] = nr;

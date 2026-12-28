@@ -344,7 +344,7 @@ uint64_t h_sigaction(rl_orbis_call *k)
         uint8_t out[32] = { 0 };
         memcpy(out, &old.handler, 8);
         memcpy(out + 8, &old.flags, 4);
-        memcpy(out + 16, old.mask, 16);
+        memcpy(out + 12, old.mask, 16);
         if (!rl_orbis_write(k->a[2], out, sizeof out))
             return rl_orbis_fail(RL_ORBIS_EFAULT);
     }
@@ -352,7 +352,7 @@ uint64_t h_sigaction(rl_orbis_call *k)
         sig_entry e;
         memcpy(&e.handler, in, 8);
         memcpy(&e.flags, in + 8, 4);
-        memcpy(e.mask, in + 16, 16);
+        memcpy(e.mask, in + 12, 16);
         rl_mutex_lock(&g_sig_lock);
         g_sig[sig] = e;
         rl_mutex_unlock(&g_sig_lock);
