@@ -11,7 +11,7 @@
 
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
-    MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
+    MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -198,6 +198,19 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4350, 6314, 5310}, NR_sched_getattr, MARG_DIRECT},
         {{4158, 6139, 5139}, NR_sched_setparam, MARG_DIRECT},
         {{4160, 6141, 5141}, NR_sched_setscheduler, MARG_DIRECT},
+        {{4399, 6066, 5066}, NR_msgget, MARG_DIRECT},
+        {{4400, 6067, 5067}, NR_msgsnd, MARG_DIRECT},
+        {{4401, 6068, 5068}, NR_msgrcv, MARG_FIVE},
+        {{4402, 6069, 5069}, NR_msgctl, MARG_IPC_REMOVE},
+        {{4395, 6028, 5028}, NR_shmget, MARG_DIRECT},
+        {{4397, 6029, 5029}, NR_shmat, MARG_SHMAT},
+        {{4398, 6065, 5065}, NR_shmdt, MARG_DIRECT},
+        {{4396, 6030, 5030}, NR_shmctl, MARG_IPC_REMOVE},
+        {{4393, 6062, 5062}, NR_semget, MARG_DIRECT},
+        {{4394, 6064, 5064}, NR_semctl, MARG_IPC_REMOVE},
+        {{0, 6063, 5063}, NR_semop, MARG_DIRECT},
+        {{0, 6215, 5214}, NR_semtimedop, MARG_TIME},
+        {{4420, 6420, 0}, NR_semtimedop, MARG_DIRECT},
         {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
         {{4204, 6123, 5123}, NR_capget, MARG_DIRECT},
         {{4205, 6124, 5124}, NR_capset, MARG_DIRECT},
@@ -566,6 +579,22 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_PGRP:
         args[0] = 0;
         break;
+    case MARG_SHMAT:
+        if (args[2]) {
+            rl_guest_stop_at(c, "MIPS shmat", c->pc - 4, "unsupported MIPS shmat flags 0x%llx", (unsigned long long)args[2]);
+            *result = LX_PENDING;
+            return true;
+        }
+        break;
+    case MARG_IPC_REMOVE: {
+        uint32_t cmd = (uint32_t)args[calls[i].call == NR_semctl ? 2 : 1];
+        if (cmd) {
+            rl_guest_stop_at(c, "MIPS IPC", c->pc - 4, "unsupported MIPS syscall %u control command %u", nr, cmd);
+            *result = LX_PENDING;
+            return true;
+        }
+        break;
+    }
     case MARG_TASK_NAME:
         if (args[0] != 15 && args[0] != 16) {
             rl_guest_stop_at(c, "MIPS prctl", c->pc - 4, "unsupported MIPS prctl operation %llu", (unsigned long long)args[0]);

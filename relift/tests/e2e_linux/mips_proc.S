@@ -4,6 +4,18 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_getppid, 5108
+.equ SYS_msgget, 5066
+.equ SYS_msgsnd, 5067
+.equ SYS_msgrcv, 5068
+.equ SYS_msgctl, 5069
+.equ SYS_shmget, 5028
+.equ SYS_shmat, 5029
+.equ SYS_shmdt, 5065
+.equ SYS_shmctl, 5030
+.equ SYS_semget, 5062
+.equ SYS_semctl, 5064
+.equ SYS_semop, 5063
+.equ SYS_semtimedop, 5214
 .equ SYS_getresuid, 5116
 .equ SYS_getresgid, 5118
 .equ SYS_getgroups, 5113
@@ -56,6 +68,19 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_getppid, 6108
+.equ SYS_msgget, 6066
+.equ SYS_msgsnd, 6067
+.equ SYS_msgrcv, 6068
+.equ SYS_msgctl, 6069
+.equ SYS_shmget, 6028
+.equ SYS_shmat, 6029
+.equ SYS_shmdt, 6065
+.equ SYS_shmctl, 6030
+.equ SYS_semget, 6062
+.equ SYS_semctl, 6064
+.equ SYS_semop, 6063
+.equ SYS_semtimedop, 6215
+.equ SYS_semtimedop_time64, 6420
 .equ SYS_getresuid, 6116
 .equ SYS_getresgid, 6118
 .equ SYS_getgroups, 6113
@@ -112,6 +137,17 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_getppid, 4064
+.equ SYS_msgget, 4399
+.equ SYS_msgsnd, 4400
+.equ SYS_msgrcv, 4401
+.equ SYS_msgctl, 4402
+.equ SYS_shmget, 4395
+.equ SYS_shmat, 4397
+.equ SYS_shmdt, 4398
+.equ SYS_shmctl, 4396
+.equ SYS_semget, 4393
+.equ SYS_semctl, 4394
+.equ SYS_semtimedop_time64, 4420
 .equ SYS_getresuid, 4186
 .equ SYS_getresgid, 4191
 .equ SYS_getgroups, 4080
@@ -180,6 +216,102 @@
 .type _start, @function
 _start:
     ADD $sp, $sp, -2048
+    move $4, $zero
+    addiu $5, $zero, 384
+    call SYS_msgget
+    move $16, $2
+    addiu $8, $zero, 7
+#if ABI_BITS == 64
+    sd $8, 1792($sp)
+    sb $8, 1800($sp)
+#else
+    sw $8, 1792($sp)
+    sb $8, 1796($sp)
+#endif
+    move $4, $16
+    ADD $5, $sp, 1792
+    addiu $6, $zero, 1
+    addiu $7, $zero, 2048
+    addiu $2, $zero, SYS_msgsnd
+    syscall
+    move $17, $7
+    move $4, $16
+    ADD $5, $sp, 1816
+    addiu $6, $zero, 1
+    addiu $7, $zero, 7
+    addiu $8, $zero, 2048
+    sw $8, 16($sp)
+    addiu $2, $zero, SYS_msgrcv
+    syscall
+    move $18, $2
+    move $19, $7
+    move $4, $16
+    move $5, $zero
+    move $6, $zero
+    call SYS_msgctl
+    check $17, 0
+    check $18, 1
+    check $19, 0
+#if ABI_BITS == 64
+    ld $8, 1816($sp)
+    lbu $9, 1824($sp)
+#else
+    lw $8, 1816($sp)
+    lbu $9, 1820($sp)
+#endif
+    check $8, 7
+    check $9, 7
+    move $4, $zero
+    addiu $5, $zero, 4096
+    addiu $6, $zero, 384
+    call SYS_shmget
+    move $16, $2
+    move $4, $16
+    move $5, $zero
+    move $6, $zero
+    addiu $2, $zero, SYS_shmat
+    syscall
+    move $17, $2
+    move $18, $7
+    move $4, $16
+    move $5, $zero
+    move $6, $zero
+    call SYS_shmctl
+    check $18, 0
+    addiu $8, $zero, 42
+    sb $8, 0($17)
+    lbu $9, 0($17)
+    check $9, 42
+    move $4, $17
+    call SYS_shmdt
+    move $4, $zero
+    addiu $5, $zero, 1
+    addiu $6, $zero, 384
+    call SYS_semget
+    move $16, $2
+    move $17, $zero
+    .macro sem_wait nr
+    move $4, $16
+    PTR $5, sem_probe
+    addiu $6, $zero, 1
+    PTR $7, sem_timeout
+    addiu $2, $zero, \nr
+    syscall
+    or $17, $17, $7
+    .endm
+#if ABI_BITS
+    sem_wait SYS_semop
+    sem_wait SYS_semtimedop
+#endif
+#if ABI_BITS != 64
+    sem_wait SYS_semtimedop_time64
+#endif
+    move $4, $16
+    move $5, $zero
+    move $6, $zero
+    move $7, $zero
+    call SYS_semctl
+    check $17, 0
     call SYS_getppid
     lui $8, 0x2008
     ori $8, $8, 0x0522
@@ -525,3 +657,6 @@ fail:
 .size _start, .-_start
 .section .rodata
 task_name: .asciz "mips"
+.balign 8
+sem_timeout: .dword 0, 0
+sem_probe: .short 0, 0, 2048
