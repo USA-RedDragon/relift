@@ -70,7 +70,9 @@ mod rcp;
 mod salu;
 mod smem;
 mod tx;
-pub use tx::{check_vertex_exports, lower_ps5_distance, lower_ps5_live_v1, lower_ps5_live_v2, vertex_reader};
+pub use tx::{
+    check_vertex_exports, lower_ps5_distance, lower_ps5_live_v1, lower_ps5_live_v2, vertex_reader,
+};
 mod valu;
 mod vmem;
 
