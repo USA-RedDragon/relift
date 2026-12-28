@@ -209,3 +209,26 @@ function ReturnPc(cc, mode, drop) = {
     } else ();
     SetPc(if active then target else pc)
 }
+
+val InterruptVector : unit -> bits(32)
+val Interrupt : unit -> unit
+function Interrupt() = {
+    let pc = NextWord();
+    let vector = InterruptVector();
+    let pending = M3[11..8] & STT2[3..0];
+    let ready = and_bool(eq_bits(IE, 0b1), eq_bits(REP, 0x0000));
+    let active = and_bool(ready, not_bool(eq_bits(pending, 0x0)));
+    let first = eq_bits(pending[0..0], 0b1);
+    let second = eq_bits(pending[1..1], 0b1);
+    let third = eq_bits(pending[2..2], 0b1);
+    let mask = if first then 0xfffe else if second then 0xfffd else if third then 0xfffb else 0xfff7;
+    let entry = if first then 0x00000006 else if second then 0x0000000e else if third then 0x00000016 else zero_extend(vector[17..0], 32);
+    let swap = if first then M3[1..1] else if second then M3[2..2] else if third then M3[3..3] else vector[31..31];
+    STT2 = if active then STT2 & mask else STT2;
+    IE = if active then 0b0 else IE;
+    savePc(pc, active);
+    BeginGuard(and_bool(active, eq_bits(swap, 0b1)));
+    Context(0b0);
+    EndGuard();
+    SetPc(if active then entry else pc)
+}

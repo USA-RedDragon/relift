@@ -39,6 +39,8 @@ impl Frontend for Check {
     }
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match name {
+            "teak_irq_return" => Some("teak_irq_return".into()),
+            "teak_irq_vector" => Some("teak_irq_vector".into()),
             "teak_check_loop"
             | "teak_read_if"
             | "teak_store_if"
@@ -225,6 +227,7 @@ fn main() {
             block.verify().unwrap();
             (case, block)
         })
+        .chain([(65538, relift_cpu_teak::lift_interrupt(0x400000))])
         .collect();
     relift_cache::write_if_changed(&dir.join("inputs"), inputs.as_bytes()).unwrap();
     let mut table = String::from("#include <relift/arm64/abi.h>\n");
@@ -259,7 +262,7 @@ fn main() {
     functions.sort_by_key(|f| f.entry);
     let out = emit(&Check, &functions, &[], &Options::default());
     assert_eq!(out.undefined, 0);
-    table.push_str("const rl_fn cases[65538] = {\n");
+    table.push_str("const rl_fn cases[65539] = {\n");
     for (word, _) in &blocks {
         writeln!(table, "    [{word}] = control_{word},").unwrap();
     }

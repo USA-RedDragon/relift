@@ -6,6 +6,7 @@ use syn::{
 
 const CUTS: &[&str] = &[
     "SetPc",
+    "InterruptVector",
     "DirectExit",
     "StaticNext",
     "BeginGuard",
@@ -103,7 +104,8 @@ impl<'a> Visit<'a> for Bridge {
                         assert!(
                             matches!(
                                 op.as_str(),
-                                "teak_read_if"
+                                "teak_irq_vector"
+                                    | "teak_read_if"
                                     | "teak_store_if"
                                     | "teak_check_loop"
                                     | "teak_check_minus_modulo"

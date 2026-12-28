@@ -13,6 +13,10 @@ struct Teak;
 impl Cpu for Teak {
     fn cut(g: &mut Gen<'_, Self>, name: &str, args: &[V], _: Option<u32>) -> R<Option<V>> {
         match name {
+            "InterruptVector" => Ok(Some(g.dy(
+                K::Bits(32),
+                "b.intrinsic(\"teak_irq_vector\", &[], Some(Width::W32))".to_string(),
+            ))),
             "SetPc" => {
                 let v = g.dx(&args[0])?;
                 g.effect(format!("*next = Next::Dynamic({v});"));
@@ -489,31 +493,37 @@ pub fn generate() -> String {
     out.push_str("        _ => return false,\n    }\n    true\n}\n");
     out.push_str(&helpers);
     generate_bus(&mut model, &mut out);
-    let row = model
-        .decode_rows("encdec16", 16)
-        .unwrap()
-        .into_iter()
-        .find(|r| matches!(&r.value,Expr::Call(name,_) if name=="T000_nop"))
+    for (operation, name) in [("Sequence", "sequence"), ("Interrupt", "interrupt")] {
+        let row = model
+            .decode_rows("encdec16", 16)
+            .unwrap()
+            .into_iter()
+            .find(|r| matches!(&r.value,Expr::Call(name,_) if name=="T000_nop"))
+            .unwrap();
+        model.define(
+            "control",
+            vec![(
+                row.raw.clone(),
+                row.clause(Expr::Call(operation.into(), vec![])),
+            )],
+        );
+        let op = stage::clauses(&model, "control", 16)
+            .into_iter()
+            .next()
+            .unwrap();
+        let template = stage::template::<Teak>(&model, &Control(op, 16)).unwrap();
+        writeln!(
+            out,
+            "\npub(super) fn {name}(b: &mut Builder, next: &mut Next) {{"
+        )
         .unwrap();
-    model.define(
-        "control",
-        vec![(
-            row.raw.clone(),
-            row.clause(Expr::Call("Sequence".into(), vec![])),
-        )],
-    );
-    let op = stage::clauses(&model, "control", 16)
-        .into_iter()
-        .next()
-        .unwrap();
-    let template = stage::template::<Teak>(&model, &Control(op, 16)).unwrap();
-    out.push_str("\npub(super) fn sequence(b: &mut Builder, next: &mut Next) {\n");
-    for line in template.lines {
-        if let Line::Stmt(s) = line {
-            writeln!(out, "    {s}").unwrap();
+        for line in template.lines {
+            if let Line::Stmt(s) = line {
+                writeln!(out, "    {s}").unwrap();
+            }
         }
+        out.push_str("}\n");
     }
-    out.push_str("}\n");
     out.replace("=> {\n        }", "=> {}")
 }
 

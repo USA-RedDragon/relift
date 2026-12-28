@@ -115,6 +115,8 @@ int main() {
         bool inclusive = word == 0x8468 || word == 0x8668 || word == 0x8868 || word == 0x8a68;
         if (inclusive || word == 0x6f80 || word == 0xd590 || word == 0x45a0) directed = 1;
         if (word == 0x8961) directed = 3;
+        bool irq = word == 0 || word == 0x4380 || word == 0x43c0 || word == 0x0c01 || word == 0x45d0;
+        if (irq) directed = 256;
         std::mt19937 saved;
         for (int trial = 0; trial < 8 + directed; ++trial) {
             if (trial == 8) saved = rng;
@@ -367,7 +369,27 @@ int main() {
                     state.fvl = state.fr = state.iu[0] = state.iu[1] = 0;
                 }
             }
-            std::printf("%u", key);
+            unsigned lines = 0, vector = 0;
+            if (irq && trial >= 8) {
+                unsigned i = trial - 8;
+                lines = i & 15;
+                vector = (0x23123 + i) | ((i & 4) ? 0x80000000u : 0);
+                state.ie = word != 0x4380;
+                for (unsigned k = 0; k < 3; ++k) {
+                    state.im[k] = (i >> (4 + k)) & 1;
+                    state.ic[k] = (i >> ((k + 1) % 4)) & 1;
+                    if (lines & (1 << k)) cpu.SignalInterrupt(k);
+                }
+                state.imv = (i >> 7) & 1;
+                if (lines & 8) cpu.SignalVectoredInterrupt(vector & 0x3ffff, vector >> 31);
+                state.cpc = (i >> 1) & 1;
+                if (word != 0x45d0) state.sp = (i & 1) ? 1 : 0xffff;
+                else {
+                    data_ram[uint16_t(state.sp + state.cpc)] = i & 3;
+                    data_ram[uint16_t(state.sp + !state.cpc)] = 0x6060 + i;
+                }
+            }
+            std::printf("%u %u %u", key, lines, vector);
             dump();
             events.clear();
             cpu.Run(1);

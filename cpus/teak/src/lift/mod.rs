@@ -660,6 +660,28 @@ pub fn lift_sequenced(pc: u32, words: &[u16]) -> Result<Block, u16> {
     build(pc, words, true)
 }
 
+/// Emit one shared post-instruction interrupt block at a reserved host dispatch key.
+/// The unpaged return PC and latched vector are supplied by the runtime.
+#[must_use]
+pub fn lift_interrupt(entry: u64) -> Block {
+    let mut b = Builder {
+        ir: relift_ir::Builder::new(registers(), Width::W32, entry),
+        writes: Vec::new(),
+    };
+    let mut next = Next::Dynamic(b.intrinsic("teak_irq_return", &[], Some(Width::W32)));
+    control::interrupt(&mut b, &mut next);
+    for (reg, v) in b.writes {
+        b.ir.set(reg, v);
+    }
+    b.ir.finish(
+        1,
+        Exit {
+            next,
+            flow: Flow::Jump,
+        },
+    )
+}
+
 fn build(pc: u32, words: &[u16], sequenced: bool) -> Result<Block, u16> {
     let word = *words.first().ok_or(0u16)?;
     let (id, _, len) = crate::decode(word).ok_or(word)?;
