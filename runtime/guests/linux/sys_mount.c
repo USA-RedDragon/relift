@@ -748,7 +748,6 @@ static int64_t sys_mount_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc < 0 ? rc : lx_mnt_set_basic_attrs(path, (uint32_t)attr[0], (uint32_t)attr[1]);
 }
 
-
 /** @brief The file systems sysfs lists when the host kernel does not say: the ones a guest meets through the runtime. */
 static const char FALLBACK_FS[] = "sysfs\0tmpfs\0proc\0devtmpfs\0devpts\0ext4\0";
 
