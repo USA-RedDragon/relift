@@ -167,6 +167,26 @@ static bool inline_device_badge(const row *r, float w, float k)
            tw(r->title, 40, false, k) + tw("In use", 26, true, k) + 235 < w;
 }
 
+static float binding_column(float w, int i)
+{
+    return i == 0 ? fminf(44, w * 0.10f) : i == 1 ? w * 0.36f : i == 2 ? w * 0.68f : w;
+}
+
+static float binding_width(float w, int i)
+{
+    return (binding_column(w, i + 1) - binding_column(w, i)) - fminf(20, w * 0.03f);
+}
+
+static const char *binding_text(const row *r, int i)
+{
+    return i == 0 ? r->title : i == 1 && *r->sub ? r->sub : i == 2 && *r->sub2 ? r->sub2 : "Not set";
+}
+
+static int binding_lines(const row *r, float w, float k, int i, char lines[LINES_MAX][LINE_LEN])
+{
+    return wrap(binding_text(r, i), i == 0 ? 34 : 32, binding_width(w, i), k, lines, LINES_MAX);
+}
+
 /** @brief The height of a row at width w (units), laid out like the mockups' row(). */
 static float row_height(const row *r, float w, float k)
 {
@@ -188,8 +208,15 @@ static float row_height(const row *r, float w, float k)
         return 70;
     case K_BINDHEAD:
         return 40;
-    case K_BIND:
-        return 70;
+    case K_BIND: {
+        int n = 1;
+        for (int i = 0; i < 3; ++i) {
+            int count = binding_lines(r, w, k, i, l);
+            if (count > n)
+                n = count;
+        }
+        return 70 + 38 * (float)(n - 1);
+    }
     case K_BUTTON:
         return 90;
     case K_PICTURE:
@@ -969,17 +996,27 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
     case K_PICTURE:
         draw_card(d, r);
         return;
-    case K_BINDHEAD:
-        text(d, x + 44, y + 24, "BUTTON", 26, c->sub, AL, true);
-        text(d, x + w * 0.36f, y + 24, "KEYBOARD", 26, c->sub, AL, true);
-        text(d, x + w * 0.68f, y + 24, "CONTROLLER", 26, c->sub, AL, true);
+    case K_BINDHEAD: {
+        static const char *const headings[] = {"BUTTON", "KEYBOARD", "CONTROLLER"};
+        for (int i = 0; i < 3; ++i) {
+            float size = 26 * fminf(1, binding_width(w, i) / tw(headings[i], 26, true, k));
+            text(d, x + binding_column(w, i), y + 24, headings[i], size, c->sub, AL, true);
+        }
         return;
+    }
     case K_BIND:
-        rect(d, x, y, w, 70, 18, c->card, 1, ring, rsw);
-        text(d, x + 44, y + 35, r->title, 34, c->text, AL, true);
-        text(d, x + w * 0.36f, y + 35, *r->sub ? r->sub : "Not set", 32, *r->sub ? c->text : c->sub, AL, false);
-        text(d, x + w * 0.68f, y + 35, *r->sub2 ? r->sub2 : "Not set", 32, *r->sub2 ? c->text : c->sub, AL, false);
-        add_hit(d, x, y, w, 70, H_ROW, index);
+        rect(d, x, y, w, h, 18, c->card, 1, ring, rsw);
+        for (int i = 0; i < 3; ++i) {
+            int n = binding_lines(r, w, k, i, l);
+            float yy = y + (h - 38 * (float)(n - 1)) / 2;
+            float size = i == 0 ? 34 : 32;
+            uint32_t ink = i == 0 || (i == 1 ? *r->sub : *r->sub2) ? c->text : c->sub;
+            for (int j = 0; j < n; ++j, yy += 38) {
+                float fit = fminf(1, binding_width(w, i) / tw(l[j], size, i == 0, k));
+                text(d, x + binding_column(w, i), yy, l[j], size * fit, ink, AL, i == 0);
+            }
+        }
+        add_hit(d, x, y, w, h, H_ROW, index);
         return;
     case K_BUTTON: {
         float bw = tw(r->title, 34, true, k) + 80;

@@ -2592,6 +2592,40 @@ static float mid(const float *b, int axis) { return axis ? (b[1] + b[3]) / 2 : (
 
 static bool inside_box(const float *b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; }
 
+TEST(menu_controls_keeps_long_controller_bindings_inside_phone_rows)
+{
+    static const rl_control_decl controls[] = {
+        { "up", RL_CONTROL_BUTTON, "key:up,gamepad:dpad_up,gamepad:left_y+" },
+        { "down", RL_CONTROL_BUTTON, "key:down,gamepad:south" },
+    };
+    static const rl_port_decl port = { "p1", "pad", 2, controls };
+    g_fresh_port = &port;
+    fresh(true, "narrow_binding");
+    rl_menu_controls_info info = controls_page(390, 844, 0.36f, true, NULL);
+    uint32_t w, h;
+    int32_t dirty[4];
+    const uint8_t *px = rl_menu_pixels(&w, &h, dirty);
+    CHECK(px && w == 390 && h == 844);
+    const float *row = info.first_row;
+    CHECK(row[0] > 0 && row[2] < w && row[1] > 0 && row[3] < h);
+    bool first_line = false, second_line = false, outside = false;
+    for (int y = (int)row[1] + 4; y < (int)row[3] - 4; y++)
+        for (int x = (int)(row[0] + 0.68f * (row[2] - row[0])); x < (int)w; x++) {
+            const uint8_t *p = px + ((size_t)y * w + (size_t)x) * 4;
+            if (p[0] <= 150 || p[1] <= 150 || p[2] <= 150)
+                continue;
+            if (x >= (int)row[2] - 3)
+                outside = true;
+            else if (y < (int)mid(row, 1))
+                first_line = true;
+            else if (y > (int)mid(row, 1) + 5)
+                second_line = true;
+        }
+    CHECK(!outside);
+    CHECK(first_line && second_line);
+    cleanup();
+}
+
 TEST(menu_controls_page_puts_the_picture_left_of_the_rows_on_a_wide_window_and_over_them_on_a_narrow_one)
 {
     mock_controls();
