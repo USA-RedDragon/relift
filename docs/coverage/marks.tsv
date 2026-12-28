@@ -566,6 +566,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	cgb.cgb-registers.detecting-gbc s
 guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.jump-vectors-in-first-rom-bank
 guests/gb/devices/src/lib.rs	coverage	gb/modes	irq.interrupts.interrupt-priorities irq.interrupts.nested-interrupt-handling
 guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.external-memory-and-hardware
+guests/gb/devices/src/lib.rs	coverage	gb/modes	dma.oam-dma-transfer.oam-dma-transfer dma.vdma.dma-transfers-to-vram dma.vdma.source-and-destination
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.stat.lcd-status-registers
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.stat.line-153 ppu.accessing-vram-and-oam.vram-memory-area-at-8000-9fff-is-accessible-duri
 guests/gb/devices/src/lib.rs	coverage	gb/modes	mem.memory-map.vram-memory-map ppu.lcdc.lcdc-2-obj-size
