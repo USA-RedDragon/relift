@@ -827,6 +827,11 @@ An ordinary ARM11 application does not inherit a system module's I/O mappings. A
 
 For the service-only group, the routes in address order are Y2R, CSND, camera, three New 3DS MVD blocks, HID, IR GPIO, IR and gyro I2C, microphone, DSP and another New 3DS MVD block. Check the corresponding IPC contract before adding code in `runtime/guests/3ds/`. Test from a client through the service, including readback or output. For the two GSP blocks, exercise HWRegs and check scan-out or GPU effects. A successful service call does not prove raw register semantics.
 
+#### New 3DS model and services
+
+- Missing: Relift always reports an Old 3DS today. There is no New 3DS launch profile, and `qtm:u` and `mvd:STD` remain unavailable. The documented `mvd:STD` image-size calculation is blocked on a real New 3DS service path; other commands also lack service-side evidence.
+- Verify: Run authored New 3DS and Old 3DS programs through service discovery. The former must reach the calculation and the latter must still be refused. See the [New 3DS service notes](docs/coverage/3ds/NEW3DS-SERVICES.md) for the per-command gaps.
+
 #### PICA200 texture, geometry and display edges (large; needs console captures for ordering)
 
 - Missing: 3DSX and NCCH/CXI are read and can feed ARM11 discovery and a running guest. Vulkan rendering already covers ordinary draws, cube sampling and tested point-mode geometry. Projected and shadow textures and gas operations still stop; geometry register and EMIT ordering and display timing are incomplete or unverified.
