@@ -61,7 +61,7 @@ static void *timer_worker(void *arg)
     rl_mutex_lock(&g_timer_lock);
     while (!g_timer_end) {
         const uint64_t now = rl_clock_ns();
-        uint64_t wait = INT64_MAX;
+        uint64_t wait = UINT64_MAX;
         for (unsigned id = 0; id < TIMER_SLOTS; ++id) {
             guest_timer *t = &g_timers[id];
             if (!t->due)
@@ -74,7 +74,7 @@ static void *timer_worker(void *arg)
             if (t->due && t->due - now < wait)
                 wait = t->due - now;
         }
-        const int64_t block = wait == INT64_MAX ? -1 : wait > NS_PER_S ? (int64_t)NS_PER_S : (int64_t)wait;
+        const int64_t block = wait == UINT64_MAX ? -1 : wait > NS_PER_S ? (int64_t)NS_PER_S : (int64_t)wait;
         (void)rl_cond_wait(&g_timer_change, &g_timer_lock, block);
     }
     rl_mutex_unlock(&g_timer_lock);
@@ -100,15 +100,20 @@ void rl_orbis_timers_reset(void)
     rl_mutex_unlock(&g_timer_lock);
 }
 
-static bool timer_duration(const int64_t words[2], bool interval, uint64_t *ns)
+typedef enum timer_duration_status {
+    TIMER_DURATION_VALID, TIMER_DURATION_INVALID, TIMER_DURATION_OUTSIDE_RANGE
+} timer_duration_status;
+
+static timer_duration_status timer_duration(const int64_t words[2], bool interval, uint64_t *ns)
 {
     const uint64_t scale = interval ? NS_PER_US : 1;
     if (words[0] < 0 || words[1] < 0 || (uint64_t)words[1] >= NS_PER_S / scale ||
-        (interval && words[0] > INT32_MAX / 2) ||
-        (uint64_t)words[0] > (INT64_MAX - (uint64_t)words[1] * scale) / NS_PER_S)
-        return false;
+        (interval && words[0] > INT32_MAX / 2))
+        return TIMER_DURATION_INVALID;
+    if ((uint64_t)words[0] > (INT64_MAX - (uint64_t)words[1] * scale) / NS_PER_S)
+        return TIMER_DURATION_OUTSIDE_RANGE;
     *ns = (uint64_t)words[0] * NS_PER_S + (uint64_t)words[1] * scale;
-    return true;
+    return TIMER_DURATION_VALID;
 }
 
 static void timer_words(const guest_timer *t, uint64_t now, bool interval, int64_t words[4])
@@ -190,8 +195,17 @@ const char *rl_orbis_sys_timer(const rl_orbis_call *k, uint32_t nr, int64_t *res
         timer_words(t, now, interval, old);
         if (set) {
             uint64_t value, period = 0;
-            if (!timer_duration(words + 2, interval, &value) || (value && !timer_duration(words, interval, &period)))
+            const timer_duration_status initial = timer_duration(words + 2, interval, &value);
+            if (initial == TIMER_DURATION_INVALID)
                 goto finish;
+            const timer_duration_status repeat = (words[2] || words[3]) ? timer_duration(words, interval, &period)
+                                                                         : TIMER_DURATION_VALID;
+            if (repeat == TIMER_DURATION_INVALID)
+                goto finish;
+            if (initial == TIMER_DURATION_OUTSIDE_RANGE || repeat == TIMER_DURATION_OUTSIDE_RANGE) {
+                stop = interval ? "setitimer: duration outside host clock range" : "ktimer_settime: duration outside host clock range";
+                goto finish;
+            }
             if (!interval && ((uint32_t)k->a[1] || period || (value && rl_orbis_timer_waiting(id)))) {
                 stop = "ktimer_settime: absolute, periodic and pending-notification rearm are not modeled";
                 goto finish;
