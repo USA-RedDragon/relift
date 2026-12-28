@@ -19,6 +19,14 @@
 .equ SYS_sched_setparam, 5139
 .equ SYS_sched_setscheduler, 5141
 .equ SYS_getuid, 5100
+.equ SYS_setuid, 5103
+.equ SYS_setgid, 5104
+.equ SYS_setreuid, 5111
+.equ SYS_setregid, 5112
+.equ SYS_setresuid, 5115
+.equ SYS_setresgid, 5117
+.equ SYS_setfsuid, 5120
+.equ SYS_setfsgid, 5121
 .equ SYS_geteuid, 5105
 .equ SYS_getgid, 5102
 .equ SYS_getegid, 5106
@@ -57,6 +65,14 @@
 .equ SYS_sched_setparam, 6139
 .equ SYS_sched_setscheduler, 6141
 .equ SYS_getuid, 6100
+.equ SYS_setuid, 6103
+.equ SYS_setgid, 6104
+.equ SYS_setreuid, 6111
+.equ SYS_setregid, 6112
+.equ SYS_setresuid, 6115
+.equ SYS_setresgid, 6117
+.equ SYS_setfsuid, 6120
+.equ SYS_setfsgid, 6121
 .equ SYS_geteuid, 6105
 .equ SYS_getgid, 6102
 .equ SYS_getegid, 6106
@@ -98,6 +114,14 @@
 .equ SYS_sched_setparam, 4158
 .equ SYS_sched_setscheduler, 4160
 .equ SYS_getuid, 4024
+.equ SYS_setuid, 4023
+.equ SYS_setgid, 4046
+.equ SYS_setreuid, 4070
+.equ SYS_setregid, 4071
+.equ SYS_setresuid, 4185
+.equ SYS_setresgid, 4190
+.equ SYS_setfsuid, 4138
+.equ SYS_setfsgid, 4139
 .equ SYS_geteuid, 4049
 .equ SYS_getgid, 4047
 .equ SYS_getegid, 4050
@@ -153,14 +177,34 @@ _start:
     bne $8, $16, fail
     nop
     .endm
+    .macro same_id one, pair, triple, fs
+    move $4, $16
+    call \one
+    check $2, 0
+    addiu $4, $zero, -1
+    move $5, $16
+    call \pair
+    check $2, 0
+    move $4, $16
+    addiu $5, $zero, -1
+    move $6, $16
+    call \triple
+    check $2, 0
+    addiu $4, $zero, -1
+    call \fs
+    bne $2, $16, fail
+    nop
+    .endm
     call SYS_getuid
     move $16, $2
+    same_id SYS_setuid, SYS_setreuid, SYS_setresuid, SYS_setfsuid
     ids SYS_getresuid
     call SYS_geteuid
     bne $16, $2, fail
     nop
     call SYS_getgid
     move $16, $2
+    same_id SYS_setgid, SYS_setregid, SYS_setresgid, SYS_setfsgid
     ids SYS_getresgid
     call SYS_getegid
     bne $16, $2, fail
