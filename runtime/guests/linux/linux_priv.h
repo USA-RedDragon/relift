@@ -141,6 +141,8 @@ typedef struct lx_thread {
     uint64_t clear_child_tid;
     /** @brief The wake handle blocking waits of this thread take (hio_waker_*). */
     void *waker;
+    /** @brief Doorbell for an interruptible shared futex wait, protected by lx_big. */
+    uint32_t *futex_gate;
     /** @brief Credentials, nice value and robust list (sys_*.c). */
     lx_px px;
     /** @brief The next thread. */
@@ -256,6 +258,8 @@ void lx_thread_end(lx_thread *t);
 void lx_wait_others(void);
 /** @brief Wakes up to n futex waiters on guest address a; how many woke. */
 int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits);
+/** @brief Wake one shared or local waiter at thread exit. */
+void lx_futex_exit_wake(uint64_t addr);
 /**
  * @brief FUTEX_REQUEUE: wakes up to nwake waiters of the futex at a and moves
  * up to nrequeue more to the one at a2, where a wake of a2 finds them. The
@@ -267,6 +271,15 @@ typedef struct lx_futex_entry {
     uint32_t value;
     uint32_t flags;
 } lx_futex_entry;
+/** @brief File identity and byte offset, or a process-local address. */
+typedef struct lx_futex_key {
+    uint64_t dev, ino, offset;
+    int32_t pid;
+} lx_futex_key;
+/** @brief Resolve a non-private key while holding lx_big. */
+int lx_futex_key_at(uint64_t addr, lx_futex_key *key);
+/** @brief Wake selected waiters, optionally comparing and requeueing. */
+int64_t lx_futex_shared(uint64_t addr, uint32_t wake, uint32_t bits, const uint64_t *target, uint32_t move, const uint32_t *expect);
 /** @brief Atomically test all the words and sleep until one index wins. */
 int64_t lx_futex_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits);
 /** @brief Compare the source while holding the same lock used to move waiters. */
@@ -502,6 +515,8 @@ bool lx_pidfd_is_thread(int guest_fd);
 void lx_report_cold(void);
 /** @brief Fills in the resource limits. */
 void lx_proc_init(void);
+/** @brief Initialize the shared waiter pool before starting threads or forking. */
+void lx_futex_init(void);
 
 /** @brief The page-rounded size. */
 static inline uint64_t lx_page_up(uint64_t v) { return (v + L_PAGE - 1) & ~(L_PAGE - 1); }

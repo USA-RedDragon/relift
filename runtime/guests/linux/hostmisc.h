@@ -14,6 +14,16 @@
 
 /** @brief The host's page size, a power of two. */
 size_t hmx_page(void);
+/** @brief Fork-inherited zeroed storage behind a robust process-shared mutex. */
+void *hmx_futex_table(size_t bytes);
+/** @brief Lock the table, recovering from a process that exited in the critical section. */
+void hmx_futex_lock(void);
+/** @brief Release the table lock. */
+void hmx_futex_unlock(void);
+/** @brief Sleep only while the gate has not advanced; negative duration means no timeout. */
+int hmx_futex_park(uint32_t *gate, uint32_t generation, int64_t ns);
+/** @brief Advance and wake a process-shared gate. */
+void hmx_futex_ring(uint32_t *gate);
 /** @brief Locks (on) or unlocks the host pages of [p, p + n) in memory; both host page aligned. */
 int64_t hmx_lock(void *p, size_t n, bool on);
 /** @brief Writes the host pages of [p, p + n) that map a shared file back to it; sync waits for the writes. */

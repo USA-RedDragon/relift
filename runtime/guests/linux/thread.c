@@ -11,6 +11,8 @@
  */
 #include "arch.h"
 #include "hostio.h"
+#include "hostmisc.h"
+#include "hostfs2.h"
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
@@ -36,6 +38,27 @@ static lx_mutex fx_lock = LX_MUTEX_INIT;
 static lx_cond fx_cond = LX_COND_INIT;
 static waiter *fx_waiters;
 static uint64_t g_child_gen;
+
+/** @brief A vector has one winner and doorbell, even after a key is requeued. No guest pointers cross fork. */
+typedef struct shared_wait {
+    int32_t owner;
+    uint32_t count, bits, gate;
+    int winner;
+    lx_futex_key keys[128];
+} shared_wait;
+
+typedef struct shared_queue {
+    size_t used;
+    shared_wait slots[1024];
+} shared_queue;
+
+static shared_queue *queue;
+static unsigned mixed;
+
+void lx_futex_init(void)
+{
+    queue = hmx_futex_table(sizeof *queue);
+}
 
 void lx_child_event(void)
 {
@@ -85,6 +108,7 @@ void lx_threads_fork(int step)
         fx_cond = fresh_cond;
         lx_ended = fresh_cond;
         fx_waiters = NULL;
+        mixed = 0;
         lx_thread *me = lx_cur();
         for (lx_thread *t = lx.threads, *next; t; t = next) {
             next = t->next;
@@ -112,6 +136,8 @@ void lx_thread_kick(lx_thread *t)
     lx_mutex_lock(&lx_big);
     if (t->waker)
         hio_waker_kick(t->waker);
+    if (t->futex_gate)
+        hmx_futex_ring(t->futex_gate);
     lx_mutex_unlock(&lx_big);
     lx_mutex_lock(&fx_lock);
     lx_cond_broadcast(&fx_cond);
@@ -158,6 +184,166 @@ int64_t lx_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns)
     }
 }
 
+static uint32_t futex_word(uint64_t addr)
+{
+    return lx_g32(__atomic_load_n((uint32_t *)(rl_mem_base() + addr), __ATOMIC_SEQ_CST));
+}
+
+static bool live(shared_wait *w)
+{
+    if (w->owner && w->owner != lx.pid && !hio_pid_alive(w->owner))
+        w->owner = 0;
+    return w->owner != 0;
+}
+
+static int64_t select_waiters(lx_futex_key src, uint32_t wake, uint32_t bits, lx_futex_key dst, uint32_t move,
+                              uint64_t addr, const uint32_t *expect)
+{
+    int64_t done = 0;
+    hmx_futex_lock();
+    if (expect && futex_word(addr) != *expect) {
+        hmx_futex_unlock();
+        return -L_EAGAIN;
+    }
+    for (size_t i = 0; i < queue->used && (wake || move); i++) {
+        shared_wait *w = &queue->slots[i];
+        if (!w->owner || w->winner >= 0 || !(w->bits & bits))
+            continue;
+        for (uint32_t j = 0; j < w->count && (wake || move); j++) {
+            lx_futex_key *k = &w->keys[j];
+            if (k->offset != src.offset || k->pid != src.pid || k->ino != src.ino || k->dev != src.dev)
+                continue;
+            if (!live(w))
+                break;
+            done++;
+            if (wake) {
+                wake--;
+                w->winner = (int)j;
+                hmx_futex_ring(&w->gate);
+                break;
+            }
+            *k = dst;
+            move--;
+        }
+    }
+    hmx_futex_unlock();
+    return done;
+}
+
+static lx_futex_key private_key(uint64_t addr)
+{
+    return (lx_futex_key){.pid = -lx.pid, .offset = addr};
+}
+
+int64_t lx_futex_shared(uint64_t addr, uint32_t wake, uint32_t bits, const uint64_t *target, uint32_t move, const uint32_t *expect)
+{
+    lx_futex_key src, dst = {0};
+    lx_mutex_lock(&lx_big);
+    int64_t rc = lx_futex_key_at(addr, &src);
+    if (!rc && target)
+        rc = lx_futex_key_at(*target, &dst);
+    if (!rc && queue)
+        rc = select_waiters(src, wake, bits, dst, move, addr, expect);
+    else if (!rc && (!src.pid || (target && !dst.pid)))
+        rc = -L_ENOSYS;
+    lx_mutex_unlock(&lx_big);
+    if (rc || queue)
+        return rc;
+    return target ? lx_futex_cmp_requeue(addr, wake, *target, move, expect) : lx_futex_wake(addr, wake, bits);
+}
+
+static int64_t local_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits);
+
+/** @brief Publish all keys after checking all words. Signal delivery advances the gate under lx_big;
+ * a wake advances it under the table lock. Neither may slip between checking and parking. */
+static int64_t shared_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits)
+{
+    lx_futex_key keys[128];
+    bool local = false;
+    int64_t rc = 0;
+    lx_thread *t = lx_cur();
+    lx_mutex_lock(&lx_big);
+    for (uint32_t i = 0; i < count; i++) {
+        uint64_t a = entries[i].addr;
+        if (a & 3)
+            rc = -L_EINVAL;
+        else if (entries[i].flags & L_FUTEX_PRIVATE) {
+            local = true;
+            keys[i] = private_key(a);
+            if (!lx_ok(a, 4, RL_VM_R))
+                rc = -L_EFAULT;
+        } else {
+            rc = lx_futex_key_at(a, &keys[i]);
+            if (!rc && !queue && !keys[i].pid)
+                rc = -L_ENOSYS;
+        }
+        if (rc)
+            break;
+    }
+    if (rc || !queue) {
+        lx_mutex_unlock(&lx_big);
+        return rc ? rc : local_waitv(entries, count, timeout_ns, bits);
+    }
+    lx_mutex_lock(&fx_lock);
+    hmx_futex_lock();
+    for (uint32_t i = 0; i < count; i++) {
+        if (futex_word(entries[i].addr) != entries[i].value) {
+            rc = -L_EAGAIN;
+            goto out;
+        }
+    }
+    size_t i = 0;
+    while (i < queue->used && live(&queue->slots[i]))
+        i++;
+    if (i == sizeof queue->slots / sizeof queue->slots[0]) {
+        rc = -L_ENOMEM;
+        goto out;
+    }
+    if (i == queue->used)
+        queue->used++;
+    shared_wait *w = &queue->slots[i];
+    memcpy(w->keys, keys, count * sizeof *keys);
+    w->bits = bits;
+    w->count = count;
+    w->winner = -1;
+    w->owner = lx.pid;
+    t->futex_gate = &w->gate;
+    if (local)
+        mixed++;
+    int64_t now = (int64_t)rl_clock_ns();
+    int64_t end = timeout_ns > INT64_MAX - now ? INT64_MAX : now + timeout_ns;
+    while (w->winner < 0 && !rc) {
+        uint32_t generation = __atomic_load_n(&w->gate, __ATOMIC_ACQUIRE);
+        if (lx_signal_ready()) {
+            rc = timeout_ns >= 0 ? -L_ERESTART_RESTARTBLOCK : -L_ERESTARTSYS;
+            break;
+        }
+        int64_t left = timeout_ns < 0 ? -1 : end - (int64_t)rl_clock_ns();
+        if (timeout_ns >= 0 && left <= 0) {
+            rc = -L_ETIMEDOUT;
+            break;
+        }
+        hmx_futex_unlock();
+        lx_mutex_unlock(&fx_lock);
+        lx_mutex_unlock(&lx_big);
+        rc = hmx_futex_park(&w->gate, generation, left);
+        lx_mutex_lock(&lx_big);
+        lx_mutex_lock(&fx_lock);
+        hmx_futex_lock();
+    }
+    if (w->winner >= 0)
+        rc = w->winner;
+    t->futex_gate = NULL;
+    w->owner = 0;
+    if (local)
+        mixed--;
+out:
+    hmx_futex_unlock();
+    lx_mutex_unlock(&fx_lock);
+    lx_mutex_unlock(&lx_big);
+    return rc;
+}
+
 int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits)
 {
     int woke = 0;
@@ -167,6 +353,8 @@ int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits)
             *w->winner = w->index;
             woke++;
         }
+    if (mixed && (uint32_t)woke < n)
+        woke += (int)select_waiters(private_key(a), n - (uint32_t)woke, bits, private_key(0), 0, a, NULL);
     if (woke)
         lx_cond_broadcast(&fx_cond);
     lx_mutex_unlock(&fx_lock);
@@ -176,11 +364,6 @@ int lx_futex_wake(uint64_t a, uint32_t n, uint32_t bits)
 int64_t lx_futex_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t nrequeue)
 {
     return lx_futex_cmp_requeue(a, nwake, a2, nrequeue, NULL);
-}
-
-static uint32_t futex_word(uint64_t addr)
-{
-    return lx_g32(__atomic_load_n((uint32_t *)(rl_mem_base() + addr), __ATOMIC_SEQ_CST));
 }
 
 int64_t lx_futex_cmp_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t nrequeue, const uint32_t *expected)
@@ -204,6 +387,10 @@ int64_t lx_futex_cmp_requeue(uint64_t a, uint32_t nwake, uint64_t a2, uint32_t n
             done++;
         }
     }
+    if (mixed) {
+        uint32_t left = (uint32_t)done < nwake ? nwake - (uint32_t)done : 0;
+        done += select_waiters(private_key(a), left, ~0u, private_key(a2), nrequeue - moved, a, NULL);
+    }
     if (done)
         lx_cond_broadcast(&fx_cond);
     lx_mutex_unlock(&fx_lock);
@@ -215,10 +402,18 @@ int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bit
     if (!lx_ok(a, 4, RL_VM_R) || (a & 3))
         return -L_EFAULT;
     const lx_futex_entry entry = {a, val, 0};
-    return lx_futex_waitv(&entry, 1, timeout_ns, bits);
+    return local_waitv(&entry, 1, timeout_ns, bits);
 }
 
 int64_t lx_futex_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits)
+{
+    for (uint32_t i = 0; i < count; i++)
+        if (entries[i].flags == 2)
+            return shared_waitv(entries, count, timeout_ns, bits);
+    return local_waitv(entries, count, timeout_ns, bits);
+}
+
+static int64_t local_waitv(const lx_futex_entry *entries, uint32_t count, int64_t timeout_ns, uint32_t bits)
 {
     waiter local;
     waiter *nodes = count == 1 ? &local : calloc(count, sizeof *nodes);
@@ -272,6 +467,12 @@ out:
     return rc;
 }
 
+void lx_futex_exit_wake(uint64_t addr)
+{
+    if (lx_futex_shared(addr, 1, ~0u, NULL, 0, NULL) <= 0)
+        lx_futex_wake(addr, 1, ~0u);
+}
+
 void lx_thread_end(lx_thread *t)
 {
     lx_arch_untag_as(&t->px);
@@ -288,7 +489,7 @@ void lx_thread_end(lx_thread *t)
     lx_arch_untag_as(NULL);
     if (ctid && lx_ok(ctid, 4, RL_VM_W)) {
         __atomic_store_n((uint32_t *)(rl_mem_base() + ctid), 0, __ATOMIC_SEQ_CST);
-        lx_futex_wake(ctid, 1, ~0u);
+        lx_futex_exit_wake(ctid);
     }
     lx_mutex_lock(&lx_big);
     hio_waker_free(t->waker);

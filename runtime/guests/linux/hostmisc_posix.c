@@ -39,6 +39,70 @@
 #include <mach/thread_state.h>
 #endif
 
+#if defined(__linux__) && defined(SYS_futex) && !defined(__ANDROID__)
+typedef struct shared_table {
+    pthread_mutex_t lock;
+    uint64_t payload[];
+} shared_table;
+
+static shared_table *table;
+
+void *hmx_futex_table(size_t bytes)
+{
+    if (table)
+        return table->payload;
+    size_t size = sizeof *table + bytes;
+    shared_table *t = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED, -1, 0);
+    if (t == MAP_FAILED)
+        return NULL;
+    pthread_mutexattr_t attr;
+    if (!pthread_mutexattr_init(&attr)) {
+        bool ok = !pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED) &&
+                  !pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) && !pthread_mutex_init(&t->lock, &attr);
+        pthread_mutexattr_destroy(&attr);
+        if (ok) {
+            table = t;
+            return t->payload;
+        }
+    }
+    munmap(t, size);
+    return NULL;
+}
+
+void hmx_futex_lock(void)
+{
+    if (pthread_mutex_lock(&table->lock) == EOWNERDEAD)
+        pthread_mutex_consistent(&table->lock);
+}
+
+void hmx_futex_unlock(void) { pthread_mutex_unlock(&table->lock); }
+
+int hmx_futex_park(uint32_t *gate, uint32_t generation, int64_t ns)
+{
+    struct timespec timeout = {(time_t)(ns / 1000000000), (long)(ns % 1000000000)};
+    long rc = syscall(SYS_futex, gate, 0, generation, ns < 0 ? NULL : &timeout, NULL, 0);
+    return rc < 0 && errno != EINTR && errno != EAGAIN ? -lx_errno(errno) : 0;
+}
+
+void hmx_futex_ring(uint32_t *gate)
+{
+    __atomic_add_fetch(gate, 1, __ATOMIC_RELEASE);
+    syscall(SYS_futex, gate, 1, 1, NULL, NULL, 0);
+}
+#else
+void *hmx_futex_table(size_t bytes) { (void)bytes; return NULL; }
+void hmx_futex_lock(void) {}
+void hmx_futex_unlock(void) {}
+int hmx_futex_park(uint32_t *gate, uint32_t generation, int64_t ns)
+{
+    (void)gate;
+    (void)generation;
+    (void)ns;
+    return -L_ENOSYS;
+}
+void hmx_futex_ring(uint32_t *gate) { (void)gate; }
+#endif
+
 size_t hmx_page(void)
 {
     static size_t page;

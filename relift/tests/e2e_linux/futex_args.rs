@@ -34,6 +34,52 @@ fn seccomp_tsync_reports_a_divergent_thread_without_modifying_other_threads() {
     );
 }
 
+#[test]
+fn shared_futex_wakes_across_fork() {
+    check_static("futex-shared", include_bytes!("futex-shared.c"), "-mno-sse");
+}
+
+#[test]
+fn shared_futex_wakes_through_an_alias() {
+    check_static("futex-alias", include_bytes!("futex-alias.c"), "-mno-sse");
+}
+
+#[test]
+fn shared_futex_requeue_preserves_masks_and_timeouts() {
+    check_static(
+        "futex-requeue",
+        include_bytes!("futex-requeue.c"),
+        "-mno-sse",
+    );
+}
+
+#[test]
+fn shared_futex2_masked_wait_and_requeue_mix_with_legacy_calls() {
+    check_static(
+        "futex-masked",
+        include_bytes!("futex-requeue.c"),
+        "-DMASKED",
+    );
+}
+
+#[test]
+fn mixed_futex_vector_keeps_the_requeued_index() {
+    check_static(
+        "futex-vector",
+        include_bytes!("futex-requeue.c"),
+        "-DVECTOR",
+    );
+}
+
+#[test]
+fn shared_futex_signal_interrupts_a_timed_wait() {
+    check_static(
+        "futex-interrupt",
+        include_bytes!("futex-interrupt.c"),
+        "-mno-sse",
+    );
+}
+
 fn check_static(name: &str, source: &[u8], arg: &str) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
@@ -55,6 +101,7 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
             "-nostdlib",
             "-static",
         ])
+        .args((arg == "-DMASKED" || arg == "-DVECTOR").then_some("-mno-sse"))
         .arg(arg)
         .arg(&fixture)
         .arg("-o")

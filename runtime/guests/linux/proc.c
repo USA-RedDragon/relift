@@ -25,6 +25,7 @@ void lx_proc_init(void)
     lx.rlim[L_RLIMIT_MEMLOCK][0] = lx.rlim[L_RLIMIT_MEMLOCK][1] = 64 * 1024;
     lx.umask = 022;
     lx.pid = hio_pid();
+    lx_futex_init();
     lx.next_tid = lx.pid + 1;
     lx_px_init();
     lx_prctl_start();
@@ -294,6 +295,10 @@ static int64_t sys_futex_wait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     if (!a[2] || (a[0] & 3))
         return -L_EINVAL;
+    if (!(a[3] & L_FUTEX_PRIVATE)) {
+        lx_futex_entry entry = {a[0], (uint32_t)a[1], 2};
+        return lx_futex_waitv(&entry, 1, timeout, (uint32_t)a[2]);
+    }
     return lx_futex_wait(a[0], (uint32_t)a[1], timeout, (uint32_t)a[2]);
 }
 
@@ -305,6 +310,8 @@ static int64_t sys_futex_wake(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (!(a[3] & 128) && !lx_ok(a[0], 4, RL_VM_R))
         return -L_EFAULT;
+    if (!(a[3] & L_FUTEX_PRIVATE))
+        return lx_futex_shared(a[0], (uint32_t)a[2], (uint32_t)a[1], NULL, 0, NULL);
     return lx_futex_wake(a[0], (uint32_t)a[2], (uint32_t)a[1]);
 }
 
@@ -322,6 +329,10 @@ static int64_t sys_futex_requeue(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (!lx_ok(pair[0].addr, 4, RL_VM_R) || (!(pair[1].flags & 128) && !lx_ok(pair[1].addr, 4, RL_VM_R)))
         return -L_EFAULT;
+    if (pair[0].flags != pair[1].flags)
+        return -L_EINVAL;
+    if (!(pair[0].flags & L_FUTEX_PRIVATE))
+        return lx_futex_shared(pair[0].addr, (uint32_t)a[2], ~0u, &pair[1].addr, (uint32_t)a[3], &pair[0].value);
     return lx_futex_cmp_requeue(pair[0].addr, (uint32_t)a[2], pair[1].addr, (uint32_t)a[3], &pair[0].value);
 }
 
@@ -347,7 +358,7 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 return -L_EFAULT;
             if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
                 return -L_EINVAL;
-            timeout = ts.sec * 1000000000ll + ts.nsec;
+            timeout = ts.sec > (INT64_MAX - ts.nsec) / 1000000000 ? INT64_MAX : ts.sec * 1000000000 + ts.nsec;
             if (cmd == L_FUTEX_WAIT_BITSET) {
                 int64_t now;
                 int64_t rc = clock_ns((op & L_FUTEX_CLOCK_REALTIME) ? L_CLOCK_REALTIME : L_CLOCK_MONOTONIC, &now);
@@ -358,6 +369,10 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
         if (a[0] & 3)
             return -L_EINVAL;
+        if (shared) {
+            lx_futex_entry entry = {a[0], (uint32_t)a[2], 2};
+            return lx_futex_waitv(&entry, 1, timeout, bits);
+        }
         return lx_futex_wait(a[0], (uint32_t)a[2], timeout, bits);
     }
     case L_FUTEX_WAKE:
@@ -367,20 +382,21 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EINVAL;
         if (shared ? !lx_ok(a[0], 4, RL_VM_R) : !rl_vm_contains(&lx.vm, a[0], 4))
             return -L_EFAULT;
-        return lx_futex_wake(a[0], (uint32_t)a[2] > 0x7fffffffu ? 0x7fffffffu : (uint32_t)a[2], bits);
+        uint32_t n = (uint32_t)a[2] > 0x7fffffffu ? 0x7fffffffu : (uint32_t)a[2];
+        return shared ? lx_futex_shared(a[0], n, bits, NULL, 0, NULL) : lx_futex_wake(a[0], n, bits);
     }
     case L_FUTEX_REQUEUE:
     case L_FUTEX_CMP_REQUEUE: {
         if ((a[0] | a[4]) & 3)
             return -L_EINVAL;
-        if (cmd == L_FUTEX_CMP_REQUEUE) {
-            uint32_t cur;
-            if (!lx_get_u32(a[0], &cur))
-                return -L_EFAULT;
-            if (cur != (uint32_t)a[5])
-                return -L_EAGAIN;
-        }
-        return lx_futex_requeue(a[0], (uint32_t)a[2], a[4], (uint32_t)a[3] > 0x7fffffffu ? 0x7fffffffu : (uint32_t)a[3]);
+        uint32_t value = (uint32_t)a[5];
+        const uint32_t *expect = cmd == L_FUTEX_CMP_REQUEUE ? &value : NULL;
+        uint32_t n = (uint32_t)a[3] > 0x7fffffffu ? 0x7fffffffu : (uint32_t)a[3];
+        if (shared)
+            return lx_futex_shared(a[0], (uint32_t)a[2], ~0u, &a[4], n, expect);
+        if (expect && !lx_ok(a[0], 4, RL_VM_R))
+            return -L_EFAULT;
+        return lx_futex_cmp_requeue(a[0], (uint32_t)a[2], a[4], n, expect);
     }
     case L_FUTEX_WAKE_OP: {
         uint32_t v, op2 = (uint32_t)a[5];
@@ -401,7 +417,10 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
         if (!lx_put_u32(a[4], nv))
             return -L_EFAULT;
-        int woke = lx_futex_wake(a[0], (uint32_t)a[2], ~0u);
+        int64_t woke = shared ? lx_futex_shared(a[0], (uint32_t)a[2], ~0u, NULL, 0, NULL)
+                              : lx_futex_wake(a[0], (uint32_t)a[2], ~0u);
+        if (woke < 0)
+            return woke;
         bool hit;
         switch ((op2 >> 24) & 15) {
         case 0: hit = v == cmparg; break;
@@ -412,8 +431,13 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         case 5: hit = (int32_t)v >= (int32_t)cmparg; break;
         default: return -L_ENOSYS;
         }
-        if (hit)
-            woke += lx_futex_wake(a[4], (uint32_t)a[3], ~0u);
+        if (hit) {
+            int64_t more = shared ? lx_futex_shared(a[4], (uint32_t)a[3], ~0u, NULL, 0, NULL)
+                                  : lx_futex_wake(a[4], (uint32_t)a[3], ~0u);
+            if (more < 0)
+                return more;
+            woke += more;
+        }
         return woke;
     }
     default:

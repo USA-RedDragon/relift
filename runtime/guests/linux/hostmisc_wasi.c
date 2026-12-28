@@ -23,6 +23,18 @@
 #include <unistd.h>
 #include <wasi/api.h>
 
+void *hmx_futex_table(size_t bytes) { (void)bytes; return NULL; }
+void hmx_futex_lock(void) {}
+void hmx_futex_unlock(void) {}
+int hmx_futex_park(uint32_t *gate, uint32_t generation, int64_t ns)
+{
+    (void)gate;
+    (void)generation;
+    (void)ns;
+    return -L_ENOSYS;
+}
+void hmx_futex_ring(uint32_t *gate) { (void)gate; }
+
 size_t hmx_page(void)
 {
     static size_t page;

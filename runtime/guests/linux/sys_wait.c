@@ -213,7 +213,7 @@ static void futex_death(uint64_t uaddr, int32_t tid, bool pending)
     for (;;) {
         uint32_t v = lx_g32(cur);
         if (pending && v == 0) {
-            lx_futex_wake(uaddr, 1, ~0u);
+            lx_futex_exit_wake(uaddr);
             return;
         }
         if ((v & FX_TID_MASK) != (uint32_t)tid)
@@ -221,7 +221,7 @@ static void futex_death(uint64_t uaddr, int32_t tid, bool pending)
         uint32_t nv = (v & (uint32_t)FX_WAITERS) | FX_OWNER_DIED;
         if (__atomic_compare_exchange_n(w, &cur, lx_g32(nv), false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
             if (v & (uint32_t)FX_WAITERS)
-                lx_futex_wake(uaddr, 1, ~0u);
+                lx_futex_exit_wake(uaddr);
             return;
         }
     }

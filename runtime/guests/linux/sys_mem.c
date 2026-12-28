@@ -1518,6 +1518,22 @@ void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size)
     lx_ipc_vma_moved(old, at, size);
 }
 
+int lx_futex_key_at(uint64_t addr, lx_futex_key *key)
+{
+    if (!lx_ok(addr, 4, RL_VM_R))
+        return -L_EFAULT;
+    vseg s = seg_at(addr);
+    if (!(s.flags & V_SHARED)) {
+        *key = (lx_futex_key){.pid = lx.pid, .offset = addr};
+        return 0;
+    }
+    l_stat st;
+    if (s.file < 0 || hio_fstat(g_files[s.file].host, &st) < 0)
+        return -L_ENOSYS;
+    *key = (lx_futex_key){.dev = st.st_dev, .ino = st.st_ino, .offset = s.off + (addr - s.lo)};
+    return 0;
+}
+
 void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
 {
     int64_t d = hio_dup(host, 3);
