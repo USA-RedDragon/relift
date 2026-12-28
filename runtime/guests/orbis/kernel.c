@@ -27,6 +27,8 @@ typedef struct sig_entry {
 
 static sig_entry g_sig[NSIG_GUEST + 1];
 static uint32_t g_process_pending[4];
+static uint32_t g_timer_pending;
+enum { TIMER_ALARM_SIGNAL = 14 };
 static rl_mutex g_sig_lock = RL_MUTEX_INIT;
 static rl_cond g_sig_ready = RL_COND_INIT;
 static int g_exit_status;
@@ -143,14 +145,44 @@ const char *rl_orbis_process_signal(rl_orbis_call *k, unsigned sig)
     return NULL;
 }
 
+void rl_orbis_timer_alarm(unsigned id)
+{
+    rl_mutex_lock(&g_sig_lock);
+    if (!sig_ignored(g_sig[TIMER_ALARM_SIGNAL], TIMER_ALARM_SIGNAL)) {
+        g_timer_pending |= UINT32_C(1) << id;
+        rl_cond_broadcast(&g_sig_ready);
+    }
+    rl_mutex_unlock(&g_sig_lock);
+}
+
+void rl_orbis_timer_cancel(unsigned id)
+{
+    rl_mutex_lock(&g_sig_lock);
+    g_timer_pending &= ~(UINT32_C(1) << id);
+    rl_mutex_unlock(&g_sig_lock);
+}
+
+bool rl_orbis_timer_waiting(unsigned id)
+{
+    rl_mutex_lock(&g_sig_lock);
+    const bool waiting = (g_timer_pending & (UINT32_C(1) << id)) != 0;
+    rl_mutex_unlock(&g_sig_lock);
+    return waiting;
+}
+
 static bool signal_pending(const rl_orbis_thread *t, unsigned sig)
 {
-    return has_bit(t->pending, sig) || has_bit(g_process_pending, sig);
+    return has_bit(t->pending, sig) || has_bit(g_process_pending, sig) || (sig == TIMER_ALARM_SIGNAL && g_timer_pending);
 }
 
 static void signal_remove(rl_orbis_thread *t, unsigned sig)
 {
-    clear_bit(has_bit(t->pending, sig) ? t->pending : g_process_pending, sig);
+    if (has_bit(t->pending, sig))
+        clear_bit(t->pending, sig);
+    else if (has_bit(g_process_pending, sig))
+        clear_bit(g_process_pending, sig);
+    else if (sig == TIMER_ALARM_SIGNAL && g_timer_pending)
+        g_timer_pending &= g_timer_pending - 1;
 }
 
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
@@ -441,6 +473,18 @@ const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
     return NULL;
 }
 
+void rl_orbis_timer_signal_deliver(rl_ctx *c)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t || rl_orbis_pending(c))
+        return;
+    rl_mutex_lock(&g_sig_lock);
+    const bool ready = g_timer_pending && !has_bit(t->mask, TIMER_ALARM_SIGNAL);
+    rl_mutex_unlock(&g_sig_lock);
+    if (ready)
+        rl_orbis_signals_deliver(c);
+}
+
 int64_t rl_orbis_sys_sigpending(rl_orbis_call *k)
 {
     rl_orbis_thread *t = rl_orbis_self();
@@ -450,6 +494,8 @@ int64_t rl_orbis_sys_sigpending(rl_orbis_call *k)
     rl_mutex_lock(&g_sig_lock);
     for (size_t i = 0; i < sizeof pending / sizeof pending[0]; ++i)
         pending[i] = t->pending[i] | g_process_pending[i];
+    if (g_timer_pending)
+        set_bit(pending, TIMER_ALARM_SIGNAL);
     rl_mutex_unlock(&g_sig_lock);
     if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof pending, RL_VM_W) ||
         !rl_orbis_write(k->a[0], pending, sizeof pending))
@@ -538,8 +584,11 @@ uint64_t h_sigaction(rl_orbis_call *k)
     if (k->a[1]) {
         rl_mutex_lock(&g_sig_lock);
         g_sig[sig] = next;
-        if (sig_ignored(next, (unsigned)sig))
+        if (sig_ignored(next, (unsigned)sig)) {
             clear_bit(g_process_pending, (unsigned)sig);
+            if (sig == TIMER_ALARM_SIGNAL)
+                g_timer_pending = 0;
+        }
         rl_mutex_unlock(&g_sig_lock);
     }
     return 0;
@@ -553,8 +602,11 @@ uint64_t h_signal(rl_orbis_call *k)
     rl_mutex_lock(&g_sig_lock);
     uint64_t old_handler = g_sig[sig].handler;
     g_sig[sig] = (sig_entry){ .handler = k->a[1], .flags = FB_SA_RESTART };
-    if (sig_ignored(g_sig[sig], (unsigned)sig))
+    if (sig_ignored(g_sig[sig], (unsigned)sig)) {
         clear_bit(g_process_pending, (unsigned)sig);
+        if (sig == TIMER_ALARM_SIGNAL)
+            g_timer_pending = 0;
+    }
     rl_mutex_unlock(&g_sig_lock);
     return old_handler;
 }
@@ -585,6 +637,7 @@ void rl_orbis_exit_reset(void)
 {
     rl_mutex_lock(&g_sig_lock);
     memset(g_process_pending, 0, sizeof g_process_pending);
+    g_timer_pending = 0;
     rl_mutex_unlock(&g_sig_lock);
     g_exited = false;
     g_exit_status = 0;

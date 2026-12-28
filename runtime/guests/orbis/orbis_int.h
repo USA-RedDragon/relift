@@ -125,6 +125,12 @@ int64_t rl_orbis_sys_umtx(const rl_orbis_call *k);
 void rl_orbis_word_wake(uint64_t addr, int count);
 /** @brief Captures the process clock baselines for a new guest launch. */
 void rl_orbis_time_reset(void);
+void rl_orbis_timers_reset(void);
+void rl_orbis_timer_alarm(unsigned id);
+void rl_orbis_timer_cancel(unsigned id);
+bool rl_orbis_timer_waiting(unsigned id);
+void rl_orbis_timer_signal_deliver(rl_ctx *c);
+const char *rl_orbis_sys_timer(const rl_orbis_call *k, uint32_t nr, int64_t *result);
 void rl_orbis_process_set_args(int argc, uint64_t argv);
 void rl_orbis_proc_reset(void);
 bool rl_orbis_proc_sched(bool caller, rl_orbis_sched *out);

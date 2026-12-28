@@ -1214,6 +1214,12 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     }
     case 232: result = rl_orbis_sys_clock(&k, false); break;
     case 234: result = rl_orbis_sys_clock(&k, true); break;
+    case 83: case 86: case 235: case 236: case 237: case 238: case 239: {
+        const char *stop = rl_orbis_sys_timer(&k, target, &result);
+        if (stop)
+            return rl_guest_fatal(c, "orbis-time", "%s", stop);
+        break;
+    }
     case 240: result = rl_orbis_sys_nanosleep(&k); break;
     case 340: result = rl_orbis_sys_sigprocmask(&k); break;
     case 341: result = rl_orbis_sys_sigsuspend(&k); break;
@@ -1299,6 +1305,7 @@ completed:
         }
     }
     rl_orbis_signal_finish(&k);
+    rl_orbis_timer_signal_deliver(c);
     return rl_orbis_pending(c) ? RL_PENDING : RL_OK;
 }
 
@@ -1864,6 +1871,7 @@ static int run_program(void *arg)
         rl_orbis_system_service_reset();
         rl_orbis_app_content_reset();
     }
+    rl_orbis_timers_reset();
     rl_orbis_equeue_reset();
     rl_orbis_kernel_sync_reset();
     rl_orbis_flex_names_reset();

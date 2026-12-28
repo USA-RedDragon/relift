@@ -26,6 +26,9 @@ syscalls	partial	289 290 476	Raw positioned I/O preserves the descriptor cursor 
 syscalls	partial	321	Yields the host thread, without emulating FreeBSD's timeshare priority reset or Sony scheduling policy.
 syscalls	partial	401 408	Anonymous descriptor-backed semaphores support count increments and destruction; blocking waiters, wakeups and the busy-destroy case are not modeled.
 syscalls	partial	404	Anonymous descriptor allocation and LP64 ID output follow FreeBSD; its default object limit is not verified on console.
+syscalls	partial	83 86	Real interval timers support asynchronous expiration observed at raw syscall boundaries and guest signal waits. CPU-accounted timers and exact platform clock-tick rounding are not modeled.
+syscalls	partial	234	Reports resolution for modeled clocks; other console clock IDs and exact hardware resolutions remain unverified.
+syscalls	partial	235 236 237 238 239	Relative one-shot realtime and monotonic timers with default SIGALRM can be created, queried, disarmed and deleted. Explicit notification, absolute or periodic arming, pending rearm, timer siginfo, general async delivery and console timer limits are not verified; no nonzero overrun path is modeled.
 syscalls	partial	5	Raw and SCE open share confined mounts: read-only /app0 and only an explicitly registered /download0. Raw nonblocking status is honored on POSIX and refused on Windows. Raw POSIX follows same-mount symlinks. General BSD flags, guest umask, Windows links, additional mounts, and console case sensitivity are not modeled.
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	478	Raw regular-file seek supports ordinary and sparse origins on supported backings. Windows uses allocated ranges where available; dense-file and EOF cases verified under Wine, not native Windows. Console device seek is not modeled.

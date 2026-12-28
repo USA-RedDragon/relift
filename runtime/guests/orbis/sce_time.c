@@ -1,5 +1,6 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include "relift/mutex.h"
 #include <stdio.h>
 #include <time.h>
 
@@ -36,8 +37,189 @@ static bool process_cpu_ns(uint64_t *out)
 
 void rl_orbis_time_reset(void)
 {
+    rl_orbis_timers_reset();
     g_start_tsc = rl_guest_clock_ns();
     g_cpu_available = process_cpu_ns(&g_start_cpu_ns);
+}
+
+enum { TIMER_FIRST = 3, TIMER_SLOTS = 32, TIMER_REALTIME = 0, TIMER_MONOTONIC = 4 };
+
+typedef struct guest_timer {
+    uint64_t due, interval;
+    bool used;
+} guest_timer;
+
+static guest_timer g_timers[TIMER_SLOTS];
+static rl_mutex g_timer_lock = RL_MUTEX_INIT;
+static rl_cond g_timer_change = RL_COND_INIT;
+static pthread_t g_timer_worker;
+static bool g_timer_running, g_timer_end;
+
+static void *timer_worker(void *arg)
+{
+    (void)arg;
+    rl_mutex_lock(&g_timer_lock);
+    while (!g_timer_end) {
+        const uint64_t now = rl_clock_ns();
+        uint64_t wait = INT64_MAX;
+        for (unsigned id = 0; id < TIMER_SLOTS; ++id) {
+            guest_timer *t = &g_timers[id];
+            if (!t->due)
+                continue;
+            if (now >= t->due) {
+                const uint64_t next = t->interval ? t->interval - (now - t->due) % t->interval : 0;
+                t->due = next && next <= UINT64_MAX - now ? now + next : 0;
+                rl_orbis_timer_alarm(id);
+            }
+            if (t->due && t->due - now < wait)
+                wait = t->due - now;
+        }
+        const int64_t block = wait == INT64_MAX ? -1 : wait > NS_PER_S ? (int64_t)NS_PER_S : (int64_t)wait;
+        (void)rl_cond_wait(&g_timer_change, &g_timer_lock, block);
+    }
+    rl_mutex_unlock(&g_timer_lock);
+    return NULL;
+}
+
+void rl_orbis_timers_reset(void)
+{
+    rl_mutex_lock(&g_timer_lock);
+    memset(g_timers, 0, sizeof g_timers);
+    const bool running = g_timer_running;
+    g_timer_end = true;
+    rl_cond_broadcast(&g_timer_change);
+    rl_mutex_unlock(&g_timer_lock);
+    if (running)
+        (void)pthread_join(g_timer_worker, NULL);
+    rl_mutex_lock(&g_timer_lock);
+    g_timer_running = false;
+    g_timer_end = false;
+    rl_orbis_timer_cancel(0);
+    for (unsigned i = TIMER_FIRST; i < TIMER_SLOTS; ++i)
+        rl_orbis_timer_cancel(i);
+    rl_mutex_unlock(&g_timer_lock);
+}
+
+static bool timer_duration(const int64_t words[2], bool interval, uint64_t *ns)
+{
+    const uint64_t scale = interval ? NS_PER_US : 1;
+    if (words[0] < 0 || words[1] < 0 || (uint64_t)words[1] >= NS_PER_S / scale ||
+        (interval && words[0] > INT32_MAX / 2) ||
+        (uint64_t)words[0] > (INT64_MAX - (uint64_t)words[1] * scale) / NS_PER_S)
+        return false;
+    *ns = (uint64_t)words[0] * NS_PER_S + (uint64_t)words[1] * scale;
+    return true;
+}
+
+static void timer_words(const guest_timer *t, uint64_t now, bool interval, int64_t words[4])
+{
+    const uint64_t divisor = interval ? NS_PER_US : 1;
+    const uint64_t left = t->due > now ? t->due - now : 0;
+    words[0] = (int64_t)(t->interval / NS_PER_S);
+    words[1] = (int64_t)(t->interval % NS_PER_S / divisor);
+    words[2] = (int64_t)(left / NS_PER_S);
+    words[3] = (int64_t)(left % NS_PER_S / divisor);
+}
+
+static bool timer_copy_out(uint64_t addr, const void *data, size_t size)
+{
+    return addr && rl_orbis_guest_accessible(addr, size, RL_VM_W) && rl_orbis_write(addr, data, size);
+}
+
+static const char *timer_create_call(const rl_orbis_call *k, int64_t *result)
+{
+    const uint32_t clock = (uint32_t)k->a[0];
+    if (k->a[1]) {
+        if (!rl_orbis_guest_accessible(k->a[1], 80, RL_VM_R)) {
+            *result = -RL_ORBIS_EFAULT;
+            return NULL;
+        }
+        return "ktimer_create: explicit notification modes are not modeled";
+    }
+    if (clock != TIMER_REALTIME && clock != TIMER_MONOTONIC)
+        return "ktimer_create: clock is not modeled";
+    rl_mutex_lock(&g_timer_lock);
+    uint32_t id = TIMER_FIRST;
+    while (id < TIMER_SLOTS && g_timers[id].used)
+        ++id;
+    const char *stop = NULL;
+    if (id == TIMER_SLOTS) {
+        stop = "ktimer_create: guest timer limit is not verified";
+    } else if (timer_copy_out(k->a[2], &id, sizeof id)) {
+        g_timers[id].used = true;
+        *result = 0;
+    } else {
+        *result = -RL_ORBIS_EFAULT;
+    }
+    rl_mutex_unlock(&g_timer_lock);
+    return stop;
+}
+
+const char *rl_orbis_sys_timer(const rl_orbis_call *k, uint32_t nr, int64_t *result)
+{
+    if (nr == 235)
+        return timer_create_call(k, result);
+    const bool interval = nr == 83 || nr == 86;
+    const bool set = nr == 237 || (nr == 83 && k->a[1]);
+    const uint32_t id = (uint32_t)k->a[0];
+    const uint64_t input = nr == 237 ? k->a[2] : k->a[1];
+    const uint64_t output = nr == 83 ? k->a[2] : nr == 237 ? k->a[3] : k->a[1];
+    int64_t words[4];
+    if (set && (!input || !rl_orbis_guest_accessible(input, sizeof words, RL_VM_R) ||
+                !rl_orbis_read(input, words, sizeof words))) {
+        *result = -RL_ORBIS_EFAULT;
+        return NULL;
+    }
+    *result = -RL_ORBIS_EINVAL;
+    if ((interval && id > 2) || (!interval && (id < TIMER_FIRST || id >= TIMER_SLOTS)))
+        return NULL;
+    if (interval && id)
+        return nr == 83 ? "setitimer: CPU-accounted timers are not modeled" : "getitimer: CPU-accounted timers are not modeled";
+    rl_mutex_lock(&g_timer_lock);
+    guest_timer *t = &g_timers[id];
+    const char *stop = NULL;
+    const uint64_t now = rl_clock_ns();
+    if (!interval && !t->used)
+        goto finish;
+    if (nr == 236) {
+        *t = (guest_timer){ 0 };
+        rl_orbis_timer_cancel(id);
+        rl_cond_broadcast(&g_timer_change);
+    } else if (nr != 239) {
+        int64_t old[4];
+        timer_words(t, now, interval, old);
+        if (set) {
+            uint64_t value, period = 0;
+            if (!timer_duration(words + 2, interval, &value) || (value && !timer_duration(words, interval, &period)))
+                goto finish;
+            if (!interval && ((uint32_t)k->a[1] || period || (value && rl_orbis_timer_waiting(id)))) {
+                stop = "ktimer_settime: absolute, periodic and pending-notification rearm are not modeled";
+                goto finish;
+            }
+            if (value > UINT64_MAX - now) {
+                stop = interval ? "setitimer: deadline outside host clock range" : "ktimer_settime: deadline outside host clock range";
+                goto finish;
+            }
+            if (value && !g_timer_running) {
+                if (pthread_create(&g_timer_worker, NULL, timer_worker, NULL)) {
+                    *result = -RL_ORBIS_EAGAIN;
+                    goto finish;
+                }
+                g_timer_running = true;
+            }
+            t->due = value ? now + value : 0;
+            t->interval = period;
+            rl_cond_broadcast(&g_timer_change);
+        }
+        if ((!set || output) && !timer_copy_out(output, old, sizeof old)) {
+            *result = -RL_ORBIS_EFAULT;
+            goto finish;
+        }
+    }
+    *result = 0;
+finish:
+    rl_mutex_unlock(&g_timer_lock);
+    return stop;
 }
 
 uint64_t h_sceKernelReadTsc(rl_orbis_call *k)

@@ -615,8 +615,8 @@ runtime/guests/orbis/kernel_sync.c	coverage	orbis/syscalls	538 539 542 543 544 5
 runtime/guests/orbis/kernel_sync.c	coverage	ps5/syscalls	538 539 542 543 544 549 550 553 554 555
 runtime/guests/orbis/dialogs.c	coverage	ps5/libraries	libSceCommonDialog libSceImeDialog
 runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info
-runtime/guests/orbis/sce_time.c	coverage	orbis/syscalls	116 232
-runtime/guests/orbis/sce_time.c	coverage	ps5/syscalls	116 232
+runtime/guests/orbis/sce_time.c	coverage	orbis/syscalls	83 86 116 232 234 235 236 237 238 239
+runtime/guests/orbis/sce_time.c	coverage	ps5/syscalls	83 86 116 232 234 235 236 237 238 239
 runtime/guests/orbis/hle.c	coverage	orbis/syscalls	0 65 198 290 321 345 401 403 404 407 408 429 464 481
 runtime/guests/orbis/hle.c	coverage	ps5/syscalls	0 65 198 290 321 345 401 403 404 407 408 429 464 481
 runtime/guests/orbis/thread.c	coverage	orbis/syscalls	431 432 455

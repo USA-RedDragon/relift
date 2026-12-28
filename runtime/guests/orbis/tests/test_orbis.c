@@ -15073,6 +15073,77 @@ static void raw_process_sigpending_contract(bool ps5)
 }
 
 TEST(orbis_ps4_raw_process_sigpending_contract) { raw_process_sigpending_contract(false); }
+
+static void raw_timer_expiry(bool ps5, bool posix)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), in = s + 64, out = s + 104, idp = s + 160, nap = s + 192;
+    const uint64_t action[4] = { CODE + 0x300, 0, 0, 0 };
+    const uint64_t delay[2] = { 1, 0 };
+    const int64_t timer[4] = { 0, 0, 0, posix ? 20000000 : 20000 };
+    const uint64_t guard = UINT64_C(0xa5b6c7d8e9f00123);
+    CHECK(rl_orbis_write(s, action, sizeof action));
+    CHECK_EQ(H3("sigaction", 14, s, 0), 0);
+    CHECK(rl_orbis_write(in, timer, sizeof timer));
+    CHECK(rl_orbis_write(nap, delay, sizeof delay));
+    CHECK(rl_orbis_write(out - 8, &guard, sizeof guard));
+    CHECK(rl_orbis_write(out + 32, &guard, sizeof guard));
+    CHECK(rl_orbis_write(idp, &guard, sizeof guard));
+    g_handler_hits = 0;
+    uint32_t id = 0;
+    if (posix) {
+        raw_signal_request(235, 0, 0, idp, 0);
+        CHECK(rl_orbis_read(idp, &id, sizeof id));
+        CHECK(id >= 3);
+        CHECK_EQ(rl_orbis_ld64(idp) >> 32, guard >> 32);
+        raw_signal_request(238, id, out, 0, 0);
+        raw_signal_request(239, id, 0, 0, 0);
+        raw_signal_request(237, id, 0, in, 0);
+    } else {
+        raw_signal_request(83, 0, in, 0, 0);
+    }
+    if (!g_handler_hits) {
+        const int rc = raw_clock_trap(240, nap, 0);
+        CHECK_EQ(rc, RL_OK);
+    }
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 14);
+    raw_signal_request(posix ? 238 : 86, id, out, 0, 0);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK_EQ(rl_orbis_ld64(out + 8 * i), 0);
+    CHECK_EQ(rl_orbis_ld64(out - 8), guard);
+    CHECK_EQ(rl_orbis_ld64(out + 32), guard);
+    if (posix) {
+        raw_signal_request(236, id, 0, 0, 0);
+        raw_signal_request(238, id, out, 0, RL_ORBIS_EINVAL);
+    }
+}
+
+static void raw_timer_invalid(bool ps5, uint32_t nr)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch();
+    const uint64_t zero[4] = { 0 };
+    CHECK(rl_orbis_write(s, zero, sizeof zero));
+    raw_signal_request(nr, UINT32_MAX, nr == 86 || nr == 238 ? s : 0, nr == 237 ? s : 0, RL_ORBIS_EINVAL);
+}
+
+TEST(orbis_ps4_raw_timer_interval_expiry) { raw_timer_expiry(false, false); }
+TEST(orbis_ps5_raw_timer_interval_expiry) { raw_timer_expiry(true, false); }
+TEST(orbis_ps4_raw_timer_posix_expiry) { raw_timer_expiry(false, true); }
+TEST(orbis_ps5_raw_timer_posix_expiry) { raw_timer_expiry(true, true); }
+TEST(orbis_ps4_raw_timer_getitimer_invalid) { raw_timer_invalid(false, 86); }
+TEST(orbis_ps5_raw_timer_getitimer_invalid) { raw_timer_invalid(true, 86); }
+TEST(orbis_ps4_raw_timer_delete_invalid) { raw_timer_invalid(false, 236); }
+TEST(orbis_ps5_raw_timer_delete_invalid) { raw_timer_invalid(true, 236); }
+TEST(orbis_ps4_raw_timer_settime_invalid) { raw_timer_invalid(false, 237); }
+TEST(orbis_ps5_raw_timer_settime_invalid) { raw_timer_invalid(true, 237); }
+TEST(orbis_ps4_raw_timer_gettime_invalid) { raw_timer_invalid(false, 238); }
+TEST(orbis_ps5_raw_timer_gettime_invalid) { raw_timer_invalid(true, 238); }
+TEST(orbis_ps4_raw_timer_getoverrun_invalid) { raw_timer_invalid(false, 239); }
+TEST(orbis_ps5_raw_timer_getoverrun_invalid) { raw_timer_invalid(true, 239); }
 TEST(orbis_ps5_raw_process_sigpending_contract) { raw_process_sigpending_contract(true); }
 
 TEST(orbis_raise_uses_the_low_signed_signal_word)
