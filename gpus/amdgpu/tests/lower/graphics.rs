@@ -16,6 +16,64 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_graphics_float_compares_project_to_predicates() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    for stage in [Stage::Vertex, Stage::Pixel] {
+        let vertex = stage == Stage::Vertex;
+        let export = |reg| exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [reg; 4]);
+        let decode = |code: &[Vec<u32>]| Isa::Ps5.decode_all(&prog(code)).unwrap();
+        for (cmp, mask) in [
+            (vopc(0xca, v(8), 10), VCC_LO),
+            (vop3(0x22, 6, [v(8), v(10), 0]), 6),
+        ] {
+            let compare = |rhs| {
+                let code = vec![
+                    vop1(1, 8, 128),
+                    vop1(1, 9, 128),
+                    vop1(1, 10, rhs),
+                    vop1(1, 11, 128),
+                    cmp.clone(),
+                ];
+                code
+            };
+            for rhs in [128, 129] {
+                let mut code = compare(if rhs == 128 { 128 } else { 255 });
+                if rhs != 128 {
+                    code[2].push(0x0000_3c00);
+                }
+                let mut observed = code.clone();
+                observed.extend([vop1(1, 4, mask), export(4)]);
+                code.extend([vop3(257, 4, [128, 242, mask]), export(4)]);
+                for wide in [false, true] {
+                    let mut o = Options::graphics(stage, 0, 0);
+                    o.wave64 = wide;
+                    let spv = Isa::Ps5
+                        .lower(&decode(&code), &o)
+                        .expect("projected float compare");
+                    spirv_val(&spv);
+                    let inv = Invocation {
+                        abi: abi(&[], 0),
+                        mem: vec![0; 4],
+                        inputs: if vertex {
+                            vec![(builtin(1, 42), vec![0]), (builtin(1, 43), vec![0])]
+                        } else {
+                            vec![]
+                        },
+                        outputs: vec![(if vertex { builtin(3, 0) } else { out_loc(0) }, 4)],
+                    };
+                    let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+                    assert_eq!(out.outputs[0], [if rhs == 128 { ONE } else { 0 }; 4]);
+                    assert!(
+                        matches!(Isa::Ps5.lower(&decode(&observed), &o), Err(LowerError::Unsupported(reason)) if reason.contains("observable guest wave placement"))
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_graphics_compare_selects_only_the_current_lane() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
