@@ -3,7 +3,7 @@ simpleperf report names only by the nearest exported symbol.
 
     python3 -I runtime/tools/test_offcpu.py
 
-Needs cc and llvm-addr2line (else it says it skipped).
+Requires a C compiler, nm and llvm-addr2line in strict CI.
 """
 import os
 import shutil
@@ -57,8 +57,14 @@ def report(lib, leaf, caller_ret):
 def main():
     cc = shutil.which("cc") or shutil.which("clang")
     a2l = shutil.which("llvm-addr2line")
-    if not cc or not a2l or not shutil.which("nm"):
-        print("test_offcpu: no cc, nm or llvm-addr2line, skipped")
+    nm = shutil.which("nm")
+    missing = [name for name, path in (("cc or clang", cc), ("nm", nm), ("llvm-addr2line", a2l)) if not path]
+    if missing:
+        why = "missing " + ", ".join(missing)
+        if os.environ.get("RELIFT_CI") == "1":
+            print(f"test_offcpu: {why}", file=sys.stderr)
+            return 1
+        print(f"skipped: test_offcpu: {why}", file=sys.stderr)
         return 0
     d = tempfile.mkdtemp(prefix="offcpu-test-", dir=os.environ.get("TMPDIR"))
     try:

@@ -132,6 +132,8 @@ static inline bool t_prerequisite(const char *name, bool present, const char *fi
 }
 
 #define T_PREREQUISITE(name, present) t_prerequisite((name), (present), __FILE__, __LINE__)
+bool t_ci_prerequisite(const char *name, bool present, const char *file, int line);
+#define T_CI_PREREQUISITE(name, present) t_ci_prerequisite((name), (present), __FILE__, __LINE__)
 
 /** @brief Defines and registers a test. */
 #define TEST(name)                                                              \

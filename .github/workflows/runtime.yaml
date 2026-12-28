@@ -64,7 +64,7 @@ jobs:
 
       - name: Install dependencies for Linux runtime fixtures
         if: runner.os == 'Linux' && matrix.part == 'default'
-        run: scripts/ci/apt-install.sh gdb gdb-multiarch libuv1-dev
+        run: scripts/ci/apt-install.sh gdb gdb-multiarch libuv1-dev llvm
 
       - name: Test native WASI imports
         if: runner.os == 'Linux' && matrix.part == 'default'
@@ -84,4 +84,9 @@ jobs:
           /usr/bin/make -C runtime --dry-run MACHINE=x86_64-linux-gnu test > /dev/null
 
       - name: Build the runtime and run its tests in every layout
-        run: scripts/ci/runtime-tests.sh ${{ matrix.part }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export RELIFT_CI=1; fi
+          for zone in America/Chicago Asia/Tokyo Europe/London; do
+            test -r "/usr/share/zoneinfo/$zone" || { echo "missing $zone zoneinfo" >&2; exit 1; }
+          done
+          scripts/ci/runtime-tests.sh ${{ matrix.part }}

@@ -16,6 +16,10 @@ TEST(runner_outcome_fixture)
         (void)T_CHECK_SETUP(false);
     } else if (!strcmp(mode, "unprobed")) {
         CHECK(!T_NEED_FEATURE("fixture capability", false));
+    } else if (!strcmp(mode, "ci-missing") || !strcmp(mode, "local-missing")) {
+        (void)T_CI_PREREQUISITE("authored-missing-test-tool", false);
+    } else if (!strcmp(mode, "ci-optional")) {
+        (void)T_PREREQUISITE("authored-missing-test-tool", false);
     } else if (T_NEED_VK(!strcmp(mode, "device-error") ? -1 : 1)) {
         if (!strcmp(mode, "available")) {
             CHECK(T_NEED_FEATURE("fixture capability", true));
@@ -46,6 +50,7 @@ static void check_outcome(const char *mode, bool nofork, int code, const char *v
         close(fds[1]);
         if (setenv("RELIFT_TEST_OUTCOME_FIXTURE", mode, 1) ||
             (!strcmp(mode, "required") ? setenv("RELIFT_VK_REQUIRE", "1", 1) : unsetenv("RELIFT_VK_REQUIRE")) ||
+            (!strncmp(mode, "ci-", 3) ? setenv("RELIFT_CI", "1", 1) : unsetenv("RELIFT_CI")) ||
             (nofork ? setenv("RELIFT_TEST_NOFORK", "1", 1) : unsetenv("RELIFT_TEST_NOFORK")))
             _exit(125);
         execl(self, self, "runner_outcome_fixture", (char *)NULL);
@@ -73,7 +78,8 @@ static void check_outcome(const char *mode, bool nofork, int code, const char *v
     CHECK_EQ(WEXITSTATUS(status), code);
     CHECK(strstr(output, verdict));
     CHECK(strstr(output, diagnostic));
-    bool skipped = !strcmp(mode, "skip") || !strcmp(mode, "required");
+    bool skipped = !strcmp(mode, "skip") || !strcmp(mode, "required") || !strcmp(mode, "local-missing") ||
+                   !strcmp(mode, "ci-optional");
     CHECK(strstr(output, skipped ? "1 tests, 0 failed, 1 skipped" : code ? "1 tests, 1 failed (" : "1 tests, 0 failed ("));
     CHECK_EQ(strstr(output, "ALL TESTS SKIPPED") != NULL, skipped);
     CHECK_EQ(strstr(output, "fixture body reached") != NULL, !strcmp(mode, "available"));
@@ -96,6 +102,16 @@ TEST(runner_setup_errors_and_failure_after_skip_remain_failures)
         check_outcome("unprobed", nofork, 1, fail, "named feature requires a successful device probe");
         check_outcome("device-error", nofork, 1, fail, "host Vulkan device probe/setup failed");
         check_outcome("fail-after-skip", nofork, 1, fail, "prerequisite unavailable: fixture capability");
+    }
+}
+
+TEST(runner_ci_required_tool_fails_without_hiding_optional_skips)
+{
+    for (int nofork = 0; nofork < 2; nofork++) {
+        const char *tool = "authored-missing-test-tool";
+        check_outcome("ci-missing", nofork, 1, "FAIL runner_outcome_fixture (", tool);
+        check_outcome("local-missing", nofork, 0, "SKIP runner_outcome_fixture (", tool);
+        check_outcome("ci-optional", nofork, 0, "SKIP runner_outcome_fixture (", tool);
     }
 }
 #endif

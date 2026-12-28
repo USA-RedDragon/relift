@@ -667,7 +667,7 @@ static bool cal_is(const cal *c, uint32_t y, uint32_t mo, uint32_t d, uint32_t h
 TEST(time_zone_follows_the_host_zone)
 {
     FILE *f = fopen("/usr/share/zoneinfo/America/Chicago", "rb");
-    if (!T_PREREQUISITE("host America/Chicago zoneinfo", f || (errno != ENOENT && errno != ENOTDIR)))
+    if (!T_CI_PREREQUISITE("host America/Chicago zoneinfo", f || (errno != ENOENT && errno != ENOTDIR)))
         return;
     CHECK(f != NULL);
     fclose(f);
@@ -705,7 +705,7 @@ TEST(time_zone_follows_the_host_zone)
 TEST(time_zone_loads_real_names_from_the_host_zoneinfo)
 {
     FILE *f = fopen("/usr/share/zoneinfo/Asia/Tokyo", "rb");
-    if (!T_PREREQUISITE("host Asia/Tokyo zoneinfo", f || (errno != ENOENT && errno != ENOTDIR)))
+    if (!T_CI_PREREQUISITE("host Asia/Tokyo zoneinfo", f || (errno != ENOENT && errno != ENOTDIR)))
         return;
     CHECK(f != NULL);
     fclose(f);

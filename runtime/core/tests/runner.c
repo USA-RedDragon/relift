@@ -644,6 +644,16 @@ void t_skip(const char *reason)
 
 bool t_stopped(void) { return g_failed || g_skipped; }
 
+bool t_ci_prerequisite(const char *name, bool present, const char *file, int line)
+{
+    const char *ci = getenv("RELIFT_CI");
+    if (!present && name && *name && ci && !strcmp(ci, "1")) {
+        t_fail(file, line, name, 0, 0, 0);
+        return false;
+    }
+    return t_prerequisite(name, present, file, line);
+}
+
 int t_result(void) { return g_failed ? T_FAILED : g_skipped ? T_SKIPPED : T_PASSED; }
 
 void t_note(const char *fmt, ...)
