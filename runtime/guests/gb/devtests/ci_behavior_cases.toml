@@ -5343,3 +5343,53 @@ timeout_frames = 12
 timeout_cycles = 842688
 no_learn = true
 expect_stop = "MBC1 maps another bank at 0x0000"
+
+[[case]]
+id = "cart-nomapper-00"
+rom = "cart-nomapper-00.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-nomapper-08"
+rom = "cart-nomapper-08.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-nomapper-09"
+rom = "cart-nomapper-09.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-mbc3-rom-bank"
+rom = "cart-mbc3-rom-bank.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-huc1-exact-ir-key"
+rom = "cart-huc1-exact-ir-key.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true

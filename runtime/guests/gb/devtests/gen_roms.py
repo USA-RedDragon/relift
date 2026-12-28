@@ -1964,6 +1964,49 @@ def mapper_data(kind, ram, body, *, banks=2, data=()):
     return rom
 
 
+def no_mapper_bus(cart_type):
+    """Pan Docs No MBC: fixed 32 KiB ROM and optional unbanked 8 KiB RAM."""
+    markers = ((0x0000, 0x21), (0x3FFF, 0x43), (0x4000, 0x65), (0x7FFF, 0x87))
+    ram_cells = ((0xA000, 0x29), (0xBFFF, 0xC6))
+    code = b"".join(load(address) + check(value) for address, value in markers)
+    if cart_type:
+        for address, value in ram_cells:
+            code += write(address, value)
+    for address, value in ((0x0000, 0x0A), (0x2000, 0x1F), (0x4000, 0x03),
+                           (0x6000, 0x01), (0x1FFF, 0x00)):
+        code += write(address, value)
+        code += b"".join(load(cell) + check(expected) for cell, expected in markers)
+        if cart_type:
+            code += b"".join(load(cell) + check(expected) for cell, expected in ram_cells)
+    if not cart_type:
+        for address, value in ram_cells:
+            code += write(address, value) + load(0x0000) + load(address) + bytes([0x47])
+            code += write(address, value ^ 0xFF) + load(0x0000) + load(address)
+            code += bytes([0xB8, 0xC2, FAIL_AT & 0xFF, FAIL_AT >> 8])
+    return mapper_data(cart_type, 2 if cart_type else 0, code, data=markers)
+
+
+def mbc3_rom_register():
+    """Pan Docs MBC3: seven ROM-bank bits, with bank zero selecting bank one."""
+    code = load(0x6000) + check(1)
+    for value in (0, 0x80, 0x60, 0x7F, 0xFF, *(1 << bit for bit in range(7))):
+        code += write(0x2000, value)
+        bank = (value & 0x7F) or 1
+        code += load(0x6000) + check(bank)
+        code += write(0x3FFF, value ^ 0x80) + load(0x6000) + check(bank)
+    return mapper_data(0x13, 3, code, banks=128, data=((b * 0x4000 + 0x2000, b) for b in range(128)))
+
+
+def huc1_ir_exact_key():
+    """Pan Docs HuC1: only the full-byte $0E selects IR; other values select RAM."""
+    code = write(0x4000, 2) + write(0x0000, 0) + write(0xA000, 0x52) + write(0xBFFF, 0x94)
+    route = bytes([0xEA, 0xFF, 0x1F]) + load(0xA000) + check(0x52) + load(0xBFFF) + check(0x94)
+    loop = write(0x0000, 0x0E) + load(0xA000) + check(0xC0) + write(0xBFFF, 0)
+    loop += bytes([0x7A, 0xFE, 0x0E, 0x28, len(route)]) + route + bytes([0x14])
+    code += bytes([0x16, 0]) + loop + bytes([0x20, (-len(loop) - 2) & 0xFF])
+    return mapper_data(0xFF, 3, code)
+
+
 def mbc2_ram_echoes():
     def nibble(addr, value):
         return load(addr) + bytes([0xE6, 0x0F]) + check(value)
@@ -2248,6 +2291,11 @@ def main():
         "huc3_rtc_mailbox.gb": huc3_rtc_mailbox,
         "mbc1_ram_wrap.gb": lambda: mbc1_unmapped_ram(2),
         "mbc1_ram_absent.gb": lambda: mbc1_unmapped_ram(0),
+        "cart-nomapper-00.gb": lambda: no_mapper_bus(0),
+        "cart-nomapper-08.gb": lambda: no_mapper_bus(8),
+        "cart-nomapper-09.gb": lambda: no_mapper_bus(9),
+        "cart-mbc3-rom-bank.gb": mbc3_rom_register,
+        "cart-huc1-exact-ir-key.gb": huc1_ir_exact_key,
         "mbc6_sram_windows.gb": mbc6_sram_windows,
         "mbc7_reserved.gb": mbc7_reserved,
         "huc1_write_routes.gb": huc1_write_routes,
