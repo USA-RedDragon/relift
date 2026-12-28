@@ -149,6 +149,52 @@ fn native_raw_write_and_exit() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn io_uring_unavailable_leaves_synchronous_io_usable() {
+    let Some(clang) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let root = tiny::scratch("linux-unavailable-ring");
+    let source = root.join("ring.c");
+    relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/io_uring_unavailable.c"))
+        .unwrap();
+    let native = root.join("native");
+    let guest = root.join("guest");
+    for (output, definitions) in [
+        (&native, ["-DNATIVE_MISSING_RING"].as_slice()),
+        (&guest, [].as_slice()),
+    ] {
+        let out = relift_proc::command(&clang)
+            .args(["-O2", "-nostdlib", "-static", "-fno-stack-protector"])
+            .args(definitions)
+            .arg(&source)
+            .arg("-o")
+            .arg(output)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let oracle = relift_proc::command(native).output().unwrap();
+    assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
+    assert_eq!(oracle.stdout, b"ring unavailable; synchronous fallback\n");
+    let (exe, _) = built(
+        &root.join("project"),
+        &guest,
+        root.join("cache").to_str().unwrap(),
+        (false, false, true),
+        None,
+    );
+    let lifted = relift_proc::command(exe)
+        .env("RELIFT_CPU_EXEC", "lifted")
+        .output()
+        .unwrap();
+    assert_eq!(lifted.status.code(), oracle.status.code(), "{lifted:?}");
+    assert_eq!(lifted.stdout, oracle.stdout);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn built(
     project: &Path,
     program: &Path,

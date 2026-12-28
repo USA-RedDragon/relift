@@ -141,7 +141,7 @@ syscalls-arm64	partial	270 271	copies within the calling process only, with shor
 syscalls-arm64	partial	282 447	answered as a kernel without the facility (ENOSYS): relift cannot hand faults on guest memory to a guest handler, nor take guest pages out of the host's direct map
 syscalls-arm64	partial	241	answered as a kernel with kernel.perf_event_paranoid=3 and no PMU for the event: EACCES without CAP_PERFMON, else the attribute checks then ENOENT; relift has no guest performance counters
 syscalls-arm64	partial	294	EPERM for every caller: loading a kernel is the host's
-syscalls-arm64	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-arm64	partial	425 426 427	the ring subsystem is absent; setup, enter and register return ENOSYS so programs can use synchronous I/O
 syscalls-arm64	partial	444 445 446	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules
 syscalls-x86_64	partial	321	real eBPF cannot run under relift: the kernel's generic checks (E2BIG, EFAULT, EINVAL for an unknown command), then EPERM, as a kernel with unprivileged BPF disabled answers every caller
 syscalls-x86_64	partial	272	a guest root gets a UTS namespace and a mount namespace of its own (a copy of relift's mount table with new mount ids, sharing its file systems; propagation between two mount namespaces is not kept); new pid, network, IPC, cgroup, time and user namespaces are EPERM, and unsharing the descriptor table or working directory in a process with several threads is reported
@@ -157,7 +157,7 @@ syscalls-x86_64	partial	310 311	copies within the calling process only, with sho
 syscalls-x86_64	partial	323 447	answered as a kernel without the facility (ENOSYS): relift cannot hand faults on guest memory to a guest handler, nor take guest pages out of the host's direct map
 syscalls-x86_64	partial	298	answered as a kernel with kernel.perf_event_paranoid=3 and no PMU for the event: EACCES without CAP_PERFMON, else the attribute checks then ENOENT; relift has no guest performance counters
 syscalls-x86_64	partial	320	EPERM for every caller: loading a kernel is the host's
-syscalls-x86_64	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-x86_64	partial	425 426 427	the ring subsystem is absent; setup, enter and register return ENOSYS so programs can use synchronous I/O
 syscalls-x86_64	partial	444 445 446	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules; the static Linux WASI command runner returns ENOSYS for these calls
 syscalls-x86_64	partial	459 460 461	the full guest runtime exposes only its own capability module and no security labels; the static Linux WASI command runner returns ENOSYS
 syscalls-i386	partial	357	real eBPF cannot run under relift: the kernel's generic checks (E2BIG, EFAULT, EINVAL for an unknown command), then EPERM, as a kernel with unprivileged BPF disabled answers every caller
@@ -173,7 +173,7 @@ syscalls-i386	partial	338 339	the host's fanotify on Linux and Android (ENOSYS e
 syscalls-i386	partial	347 348	copies within the calling process only, with short counts at local or remote page faults; access to other processes is refused with EPERM (ESRCH when absent)
 syscalls-i386	partial	374 447	answered as a kernel without the facility (ENOSYS): relift cannot hand faults on guest memory to a guest handler, nor take guest pages out of the host's direct map
 syscalls-i386	partial	336	answered as a kernel with kernel.perf_event_paranoid=3 and no PMU for the event: EACCES without CAP_PERFMON, else the attribute checks then ENOENT; relift has no guest performance counters
-syscalls-i386	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-i386	partial	425 426 427	the ring subsystem is absent; setup, enter and register return ENOSYS so programs can use synchronous I/O
 syscalls-i386	partial	444 445 446	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules
 syscalls-arm64	partial	167	every option with the kernel's checks; host state never changes, so PR_SET_PDEATHSIG is kept but not delivered, PR_SET_CHILD_SUBREAPER does not take orphans, speculation controls and core-scheduling cookies are the guest's own, PR_PAC_RESET_KEYS keeps the shared keys while several threads run, disabling a pointer-authentication key is refused, PR_SET_TSC's SIGSEGV mode leaves RDTSC readable, and PR_SET_SYSCALL_USER_DISPATCH comes with seccomp
 syscalls-arm64	partial	199	on a Windows host socketpair gives a Windows AF_UNIX stream pair, and for datagram and seqpacket a pair of UDP sockets connected on 127.0.0.1 (Windows AF_UNIX has no datagram type), with no address or descriptor passing
@@ -184,7 +184,7 @@ syscalls-x86_64	partial	22 32 33 53 41 57 58 59 61 62 92 112 140 283 292 293 100
 syscalls-arm	partial	5 322	O_PATH uses a native path-only descriptor for host-backed paths on Linux and Android; synthesized paths and other hosts return EINVAL
 syscalls-arm	partial	349 355	poll, select and epoll on a signalfd see a newly pending signal within a millisecond, not at once
 syscalls-arm	partial	376 377	copies within the calling process only, with short counts at local or remote page faults; access to other processes is refused with EPERM (ESRCH when absent)
-syscalls-arm	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-arm	partial	425 426 427	the ring subsystem is absent; setup, enter and register return ENOSYS so programs can use synchronous I/O
 syscalls-arm	partial	429	moves an attached mount between named guest paths with flags 0; known nonzero flags, including detached-mount attachment, are EPERM; no host mounts change
 syscalls-arm	partial	437	O_PATH uses a native path-only descriptor for host-backed paths on Linux and Android; synthesized paths and other hosts return EINVAL; openat2 RESOLVE_ flags are walked one component at a time by the layer, so a rename during the walk can race
 syscalls-arm	partial	442	sets or clears read-only, nosuid, nodev and noexec on one named attached guest mount; locked mounts, nonzero flags, atime, propagation, ID mapping and nosymfollow are refused; no host mount attributes change

@@ -545,7 +545,9 @@ TEST(i386_fanotify_mark_takes_its_mask_in_two_words)
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
     CHECK_EQ(S1(c, I386_userfaultfd, 0), -L_ENOSYS);
-    CHECK_EQ(S2(c, I386_io_uring_setup, 4, M), -L_EPERM);
+    CHECK_EQ(S2(c, I386_io_uring_setup, 4, M), -L_ENOSYS);
+    CHECK_EQ(S4(c, I386_io_uring_enter, 999, 0, 0, 0), -L_ENOSYS);
+    CHECK_EQ(S4(c, I386_io_uring_register, 999, 0, 0, 0), -L_ENOSYS);
     memcpy(at(M), "0123456789", 10);
     uint32_t iov[4] = { M + 0x40, 4, M + 3, 4 };
     memcpy(at(M + 0x100), iov, 16);

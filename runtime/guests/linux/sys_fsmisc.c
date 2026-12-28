@@ -6,8 +6,8 @@
  * calling process), and the calls relift cannot honor, which get the
  * kernel's own refusal for a matching configuration: userfaultfd and
  * memfd_secret as a kernel without them (ENOSYS), perf_event_open as one
- * with no counters to give (EACCES, ENOENT), io_uring as one with
- * kernel.io_uring_disabled=2, landlock as one that did not enable it at boot
+ * with no counters to give (EACCES, ENOENT), io_uring as a kernel built
+ * without rings (ENOSYS), landlock as one that did not enable it at boot
  * (EOPNOTSUPP), and kexec_file_load as one that never lets a process load a
  * kernel (EPERM). None changes host state.
  */
@@ -49,14 +49,6 @@ enum {
     PERF_FLAG_ALL = 0xf,
     PERF_ATTR_SIZE0 = 64,
     PERF_ATTR_SIZE = 136,
-    IORING_ENTER_FLAGS = 0xff,
-    IORING_ENTER_REGISTERED_RING = 0x10,
-    IORING_REGISTER_USE_REGISTERED_RING = 1u << 31,
-    IORING_REGISTER_LAST = 37,
-    IORING_REGISTER_SEND_MSG_RING = 31,
-    IORING_OP_MSG_RING = 40,
-    SQE_BYTES = 64,
-    L_EBADFD_ = 77,
 };
 
 /** @brief The O_ flags fanotify_init's event_f_flags may hold (FANOTIFY_INIT_ALL_EVENT_F_BITS), with both guests' O_LARGEFILE. */
@@ -314,60 +306,13 @@ static int64_t sys_kexec_file_load(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return -L_EPERM;
 }
 
-/** @brief io_uring_setup(2), as a kernel with kernel.io_uring_disabled=2, which refuses every caller before the arguments. */
-static int64_t sys_io_uring_setup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+/** @brief The ring subsystem is absent; callers may fall back to synchronous I/O. */
+static int64_t sys_ring_unavailable(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
     (void)a;
-    return -L_EPERM;
-}
-
-/** @brief A descriptor io_uring_enter and io_uring_register take: no ring can exist, so an open one is EOPNOTSUPP and a closed one EBADF. */
-static int64_t not_a_ring(int fd)
-{
-    if (lx_host_fd(fd) >= 0 || lx_virt_fd(fd) || lx_vdir_fd(fd))
-        return -L_ENOTSUP;
-    return -L_EBADF;
-}
-
-static int64_t sys_io_uring_enter(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    uint32_t flags = (uint32_t)a[3];
-    if (flags & ~(uint32_t)IORING_ENTER_FLAGS)
-        return -L_EINVAL;
-    if (flags & IORING_ENTER_REGISTERED_RING)
-        return -L_EINVAL;
-    return not_a_ring((int32_t)a[0]);
-}
-
-/** @brief io_uring_register(2): the opcode, then a blind message to another ring (fd -1, which must name one) or the ring itself. */
-static int64_t sys_io_uring_register(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    uint32_t op = (uint32_t)a[1];
-    bool registered = (op & IORING_REGISTER_USE_REGISTERED_RING) != 0;
-    op &= ~(uint32_t)IORING_REGISTER_USE_REGISTERED_RING;
-    if (op >= IORING_REGISTER_LAST)
-        return -L_EINVAL;
-    if ((int32_t)a[0] == -1) {
-        if (op != IORING_REGISTER_SEND_MSG_RING || !a[2] || (uint32_t)a[3] != 1)
-            return -L_EINVAL;
-        uint8_t sqe[SQE_BYTES];
-        if (!lx_get(sqe, a[2], sizeof sqe))
-            return -L_EFAULT;
-        if (sqe[1] || sqe[0] != IORING_OP_MSG_RING)
-            return -L_EINVAL;
-        int32_t target;
-        memcpy(&target, sqe + 4, 4);
-        return not_a_ring(target) == -L_ENOTSUP ? -L_EBADFD_ : -L_EBADF;
-    }
-    if (registered)
-        return -L_EINVAL;
-    return not_a_ring((int32_t)a[0]);
+    return -L_ENOSYS;
 }
 
 /** @brief Landlock is disabled at boot in the guest. */
@@ -439,9 +384,9 @@ lx_sys_fn *lx_sys_fsmisc_call(uint32_t nr)
     case NR_memfd_secret: return sys_memfd_secret;
     case NR_perf_event_open: return sys_perf_event_open;
     case NR_kexec_file_load: return sys_kexec_file_load;
-    case NR_io_uring_setup: return sys_io_uring_setup;
-    case NR_io_uring_enter: return sys_io_uring_enter;
-    case NR_io_uring_register: return sys_io_uring_register;
+    case NR_io_uring_setup:
+    case NR_io_uring_enter:
+    case NR_io_uring_register: return sys_ring_unavailable;
     case NR_landlock_create_ruleset:
     case NR_landlock_add_rule:
     case NR_landlock_restrict_self: return sys_landlock_disabled;

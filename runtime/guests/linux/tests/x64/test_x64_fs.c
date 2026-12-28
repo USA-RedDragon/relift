@@ -633,9 +633,9 @@ TEST(x64_last_file_system_calls_reach_the_shared_handlers)
     CHECK(c != NULL);
     CHECK_EQ(S1(c, X64_userfaultfd, 0), -L_ENOSYS);
     CHECK_EQ(S1(c, X64_memfd_secret, 0), -L_ENOSYS);
-    CHECK_EQ(S2(c, X64_io_uring_setup, 4, M), -L_EPERM);
-    CHECK_EQ(sys(c, X64_io_uring_enter, 999, 0, 0, 0, 0, 0), -L_EBADF);
-    CHECK_EQ(S4(c, X64_io_uring_register, 999, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(S2(c, X64_io_uring_setup, 4, M), -L_ENOSYS);
+    CHECK_EQ(sys(c, X64_io_uring_enter, 999, 0, 0, 0, 0, 0), -L_ENOSYS);
+    CHECK_EQ(S4(c, X64_io_uring_register, 999, 0, 0, 0), -L_ENOSYS);
     CHECK_EQ(S3(c, X64_landlock_create_ruleset, 0, 0, 1), -L_ENOTSUP);
     CHECK_EQ(sys(c, X64_kexec_file_load, (uint64_t)-1, (uint64_t)-1, 0, 0, 0, 0), -L_EPERM);
     CHECK_EQ(sys(c, X64_perf_event_open, M, 0, (uint64_t)-1, (uint64_t)-1, 0x100, 0), -L_EINVAL);
