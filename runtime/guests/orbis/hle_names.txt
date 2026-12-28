@@ -126,6 +126,11 @@ strcmp
 strlen
 printf
 snprintf
+sceLibcMspaceCreate
+sceLibcMspaceDestroy
+sceLibcMspaceMalloc
+sceLibcMspaceFree
+sceLibcMspaceRealloc
 strncat
 strncmp
 strncpy

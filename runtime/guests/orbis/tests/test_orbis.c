@@ -286,7 +286,9 @@ static const char *const g_imports[] = {
     "_sceKernelSetThreadDtors",
     "sceLibcHeapGetTraceInfo",
     "sceKernelGetModuleInfoFromAddr",
-    "memcpy", "memset", "strcmp", "strlen", "printf", "snprintf", "strncat", "strncmp", "strncpy", "strstr",
+    "memcpy", "memset", "strcmp", "strlen", "printf", "snprintf",
+    "sceLibcMspaceCreate", "sceLibcMspaceDestroy", "sceLibcMspaceMalloc", "sceLibcMspaceFree", "sceLibcMspaceRealloc",
+    "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceHttp2Init", "sceHttp2Term",
     "sceNpWebApi2Initialize",
@@ -11011,6 +11013,136 @@ TEST(orbis_snprintf_stack_arguments_follow_the_popped_return_address)
         CHECK(!strstr(log, "SENSITIVE"));
         if (i)
             CHECK(strstr(log, reason[i]));
+    }
+}
+#endif
+
+typedef struct mspace_worker {
+    uint64_t arena, size;
+    uint32_t seed;
+} mspace_worker;
+
+static void *mspace_exercise(void *opaque)
+{
+    mspace_worker *w = opaque;
+    struct { uint64_t address; size_t length; uint8_t mark; } slots[23] = {0};
+    uint8_t bytes[511];
+    for (unsigned step = 0; step < 1500; ++step) {
+        w->seed = w->seed * UINT32_C(1664525) + UINT32_C(1013904223);
+        unsigned i = w->seed % 23;
+        size_t n = (w->seed >> 8) % sizeof bytes + 1;
+        uint64_t old = slots[i].address;
+        if (old) {
+            if (!rl_orbis_read(old, bytes, slots[i].length))
+                return w;
+            for (size_t j = 0; j < slots[i].length; ++j)
+                if (bytes[j] != slots[i].mark)
+                    return w;
+            if (w->seed & 1) {
+                (void)H2("sceLibcMspaceFree", w->arena, old);
+                slots[i].address = 0;
+                continue;
+            }
+        }
+        uint64_t p = old ? H3("sceLibcMspaceRealloc", w->arena, old, n) : H2("sceLibcMspaceMalloc", w->arena, n);
+        if (!p)
+            continue;
+        if ((p & 31) || p < w->arena || p > w->arena + w->size - n)
+            return w;
+        for (unsigned j = 0; j < 23; ++j)
+            if (j != i && slots[j].address && p < slots[j].address + slots[j].length && slots[j].address < p + n)
+                return w;
+        if (old) {
+            size_t keep = n < slots[i].length ? n : slots[i].length;
+            if (!rl_orbis_read(p, bytes, keep))
+                return w;
+            for (size_t j = 0; j < keep; ++j)
+                if (bytes[j] != slots[i].mark)
+                    return w;
+        }
+        slots[i].address = p;
+        slots[i].length = n;
+        slots[i].mark = (uint8_t)(w->seed >> 24);
+        memset(bytes, slots[i].mark, n);
+        if (!rl_orbis_write(p, bytes, n))
+            return w;
+    }
+    for (unsigned i = 0; i < 23; ++i)
+        (void)H2("sceLibcMspaceFree", w->arena, slots[i].address);
+    return NULL;
+}
+
+TEST(orbis_mspace_stays_in_the_caller_range_and_coalesces_across_threads)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t size = 0x80000, base = DATA + 0x4000, second = base + size;
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000 + size * 2, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK(rl_orbis_write(DATA, "authored", 9));
+    CHECK_EQ(H6("sceLibcMspaceCreate", DATA, base, size, 0, 0, 0), base);
+    CHECK_EQ(H6("sceLibcMspaceCreate", DATA, second, size, 0, 0, 0), second);
+    uint64_t p = H2("sceLibcMspaceMalloc", base, 0);
+    CHECK(p && !(p & 31) && p >= base && p < second);
+    (void)H2("sceLibcMspaceFree", base, p);
+    (void)H2("sceLibcMspaceFree", base, 0);
+    p = H3("sceLibcMspaceRealloc", base, 0, 32);
+    CHECK(p && p < second);
+    rl_st64(rl_orbis_mem(), p, UINT64_C(0xcafef00d));
+    CHECK_EQ(H3("sceLibcMspaceRealloc", base, p, UINT64_MAX), 0);
+    CHECK_EQ(rl_orbis_ld64(p), UINT64_C(0xcafef00d));
+    (void)H2("sceLibcMspaceFree", base, p);
+    mspace_worker workers[] = { { base, size, 7 }, { base, size, 89 } };
+    pthread_t threads[2];
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK_EQ(pthread_create(&threads[i], NULL, mspace_exercise, &workers[i]), 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        void *result;
+        CHECK_EQ(pthread_join(threads[i], &result), 0);
+        CHECK(result == NULL);
+    }
+    CHECK_EQ(H2("sceLibcMspaceMalloc", base, size - 64), base + 64);
+    CHECK_EQ(H2("sceLibcMspaceMalloc", base, 1), 0);
+    CHECK_EQ(H2("sceLibcMspaceMalloc", second, size - 64), second + 64);
+    (void)H2("sceLibcMspaceFree", base, base + 64);
+    (void)H2("sceLibcMspaceFree", second, second + 64);
+    CHECK_EQ(H1("sceLibcMspaceDestroy", base), 0);
+    CHECK_EQ(H1("sceLibcMspaceDestroy", second), 0);
+}
+
+#ifndef _WIN32
+static int mspace_refusal(void *opaque)
+{
+    unsigned mode = *(unsigned *)opaque;
+    if (rl_orbis_init(NULL) || rl_orbis_map_fixed(DATA, 0x8000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE))
+        return 90;
+    uint64_t pool = H6("sceLibcMspaceCreate", 0, DATA, 0x4000, 0, 0, 0);
+    if (pool != DATA)
+        return 91;
+    uint64_t p = H2("sceLibcMspaceMalloc", pool, 16);
+    if (!p)
+        return 92;
+    if (!mode) {
+        (void)H2("sceLibcMspaceFree", pool, p);
+        (void)H2("sceLibcMspaceFree", pool, p);
+    } else if (mode == 1) {
+        (void)H2("sceLibcMspaceFree", pool, p + 1);
+    } else if (mode == 2) {
+        (void)H3("sceLibcMspaceRealloc", pool, p, 0);
+    } else if (mode == 3) {
+        (void)H6("sceLibcMspaceCreate", 0, DATA + 512, 0x4000, 0, 0, 0);
+    } else {
+        (void)H6("sceLibcMspaceCreate", 0, DATA + 0x4000, 0x4000, 1, 0, 0);
+    }
+    return 93;
+}
+
+TEST(orbis_mspace_rejects_invalid_operations_without_guest_addresses_in_reasons)
+{
+    const char *reasons[] = { "foreign or freed pointer", "foreign or freed pointer", "zero-size realloc",
+                              "overlapping pool", "unsupported flags" };
+    for (unsigned i = 0; i < sizeof reasons / sizeof *reasons; ++i) {
+        char log[4096];
+        CHECK_EQ(in_child(mspace_refusal, &i, log, sizeof log), 70);
+        CHECK(strstr(log, reasons[i]));
     }
 }
 #endif

@@ -161,6 +161,11 @@ strcmp	libSceLibcInternal	ps5
 strlen	libSceLibcInternal	ps5
 printf	libSceLibcInternal	ps5
 snprintf	libSceLibcInternal	ps5
+sceLibcMspaceCreate	libSceLibcInternal	ps5
+sceLibcMspaceDestroy	libSceLibcInternal	ps5
+sceLibcMspaceMalloc	libSceLibcInternal	ps5
+sceLibcMspaceFree	libSceLibcInternal	ps5
+sceLibcMspaceRealloc	libSceLibcInternal	ps5
 strncat	libSceLibcInternal	ps5
 strncmp	libSceLibcInternal	ps5
 strncpy	libSceLibcInternal	ps5

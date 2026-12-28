@@ -137,6 +137,7 @@ static void fill_bytes(const char *name, uint64_t dst, uint8_t value, uint64_t l
 }
 
 #include "libc_format.inc"
+#include "libc_mspace.inc"
 
 uint64_t h_memcpy(rl_orbis_call *k)
 {

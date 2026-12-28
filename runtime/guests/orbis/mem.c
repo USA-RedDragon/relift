@@ -250,6 +250,7 @@ static int init_space(const char *app0, bool direct, bool ps5, size_t imports)
 {
     rl_orbis_time_reset();
     rl_orbis_json_reset();
+    rl_orbis_mspace_reset();
     if (g_ready)
         return rl_orbis_fs_init(app0);
     if (rl_core_init(&g_guest, rl_x64_cpu()) != 0)
