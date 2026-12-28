@@ -76,7 +76,7 @@ static void capture(void)
 static bool store(uint32_t offset, const void *bytes, uint32_t n)
 {
     ctr_memblock *owner = m.block->has_shm ? m.block : m.block->backing;
-    if (owner->private_map)
+    if (!owner || !owner->has_shm || owner->private_map)
         return false;
     memcpy((uint8_t *)owner->shm.host + m.block->backing_offset + offset, bytes, n);
     return true;
@@ -90,7 +90,7 @@ static bool publish(void)
 
 void ctr_mic_tick(uint64_t ticks)
 {
-    if (!m.running)
+    if (ctr_p.exiting || !m.running)
         return;
     ticks += m.remainder;
     uint64_t samples = ticks / m.period;

@@ -267,6 +267,58 @@ TEST(dsp_reports_memory_and_mailbox_state)
     call(c, h, (uint32_t[]){ 0x120000 });
 }
 
+TEST(mic_ignores_a_display_tick_after_process_exit)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t m = service(c, "mic:u"), handle;
+    CHECK_EQ(ctr_memblock_create(0, CTR_PAGE, 3, 3, &handle), CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), handle, CTR_K_MEMBLOCK);
+    CHECK(block && block->has_shm);
+    uint8_t *data = block->shm.host;
+    call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, handle});
+    call(c, m, (uint32_t[]){0x30140, 1, 0, 8, 16, 1});
+    data[8] = 0x5a;
+    ctr_lock();
+    ctr_process_exit(0);
+    ctr_unlock();
+    ctr_lock();
+    ctr_mic_tick(8192);
+    ctr_mic_close();
+    ctr_unlock();
+    CHECK_EQ(data[8], 0x5a);
+    CHECK_EQ(data[CTR_PAGE - 4], 8);
+    CHECK_EQ(ctr_handle_close(handle), CTR_OK);
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+}
+
+TEST(mic_skips_private_storage_released_at_exit)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t m = service(c, "mic:u"), handle;
+    CHECK_EQ(ctr_memblock_create(BUF, CTR_PAGE, 3, 3, &handle), CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), handle, CTR_K_MEMBLOCK);
+    CHECK(block);
+    if (block->backing) {
+        call(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, handle});
+        call(c, m, (uint32_t[]){0x30140, 1, 0, 8, 16, 1});
+        ctr_lock();
+        ctr_process_exit(0);
+        ctr_unlock();
+        CHECK(!block->backing->has_shm);
+        ctr_lock();
+        ctr_mic_tick(8192);
+        ctr_mic_close();
+        ctr_unlock();
+        CHECK_EQ(ctr_p.exit_code, 0);
+    }
+    CHECK_EQ(ctr_handle_close(handle), CTR_OK);
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+}
+
 TEST(mic_capture_stays_on_the_original_heap_pages)
 {
     if (!T_FIXTURE(boot()))
