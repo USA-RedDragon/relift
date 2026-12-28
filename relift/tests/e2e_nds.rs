@@ -537,18 +537,40 @@ fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let mut image = dsi_image(&arm9, &arm9i, &arm7, unit);
-    let nds = if unit == 3 {
-        put32(&mut image, 0x230, 0x5445_5354);
-        put32(&mut image, 0x234, 0x0003_0004);
-        root.join("00000001.app")
+    let import = if unit == 3 {
+        let name = 0x5445_5354u32;
+        let kind = 0x0003_0004u32;
+        put32(&mut image, 0x230, name);
+        put32(&mut image, 0x234, kind);
+        let content = root.join(format!("title/{kind:08x}/{name:08x}/content"));
+        std::fs::create_dir_all(&content).expect("the content dir is creatable");
+        let mut tmd = [0; 0x208];
+        tmd[..4].copy_from_slice(&0x0001_0001u32.to_be_bytes());
+        tmd[0x18C..0x190].copy_from_slice(&kind.to_be_bytes());
+        tmd[0x190..0x194].copy_from_slice(&name.to_be_bytes());
+        tmd[0x1DF] = 1;
+        tmd[0x1E7] = 1;
+        tmd[0x1EB] = 1;
+        tmd[0x1EC..0x1F4].copy_from_slice(&(image.len() as u64).to_be_bytes());
+        relift_cache::write_if_changed(&content.join("00000001.app"), &image)
+            .expect("the content is writable");
+        let tmd_path = content.join("title.tmd");
+        relift_cache::write_if_changed(&tmd_path, &tmd).expect("the metadata is writable");
+        tmd_path
     } else {
-        root.join("dsi.nds")
+        let nds = root.join("dsi.nds");
+        relift_cache::write_if_changed(&nds, &image).expect("the image is writable");
+        nds
     };
-    relift_cache::write_if_changed(&nds, &image).expect("the image is writable");
     let cache = root.join("cache").display().to_string();
     let out = tiny::relift(
         &project,
-        &["--cache-dir", &cache, "import", &nds.display().to_string()],
+        &[
+            "--cache-dir",
+            &cache,
+            "import",
+            &import.display().to_string(),
+        ],
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");

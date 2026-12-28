@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 mod identity;
 mod settings;
+mod tmd;
 
 use relift_progress::{Discovery, Line, Paint, discover_events, duration, noun};
 use relift_stage::{
@@ -140,6 +141,9 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
 /// coverage: nds/dsi dsiware.srl
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
+    if tmd::is_path(path) {
+        return tmd::Boot::read(path).is_some_and(|boot| boot.present());
+    }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let named = extension.eq_ignore_ascii_case("nds");
     if relift_stage::header::<{ relift_nds_formats::header::HEADER_LEN }>(path)
@@ -150,21 +154,21 @@ pub fn is_rom(path: &Path) -> bool {
     if !extension.eq_ignore_ascii_case("app") && !extension.eq_ignore_ascii_case("srl") {
         return false;
     }
-    relift_stage::header::<{ relift_nds_formats::dsi::DSI_HEADER_LEN }>(path).is_some_and(
-        |(rom, _)| {
-            is_rom_image(&rom, true)
-                && relift_nds_formats::DsiHeader::parse(&rom)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|h| {
-                        matches!(h.unit_code, 2 | 3)
-                            && matches!(
-                                h.title_id.0 >> 32,
-                                0x0003_0004 | 0x0003_0005 | 0x0003_0015 | 0x0003_0017
-                            )
-                    })
-        },
-    )
+    relift_stage::header::<{ relift_nds_formats::dsi::DSI_HEADER_LEN }>(path)
+        .is_some_and(|(rom, _)| dsi_srl_title(&rom).is_some())
+}
+
+fn dsi_srl_title(rom: &[u8]) -> Option<u64> {
+    if !is_rom_image(rom, true) {
+        return None;
+    }
+    let h = relift_nds_formats::DsiHeader::parse(rom).ok().flatten()?;
+    (matches!(h.unit_code, 2 | 3)
+        && matches!(
+            h.title_id.0 >> 32,
+            0x0003_0004 | 0x0003_0005 | 0x0003_0015 | 0x0003_0017
+        ))
+    .then_some(h.title_id.0)
 }
 
 /// Whether `rom` is a cartridge image: its header decodes with a correct
@@ -189,7 +193,22 @@ fn quote(s: &str) -> String {
 /// The image cannot be read or its header does not decode, or the import
 /// directory or `relift.toml` cannot be written.
 pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+    let boot = if tmd::is_path(path) {
+        Some(
+            tmd::Boot::read(path)
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))?,
+        )
+    } else {
+        None
+    };
+    let path = boot.as_ref().map_or(path, |meta| meta.srl.as_path());
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if boot
+        .as_ref()
+        .is_some_and(|meta| !meta.matches(&rom, rom.len() as u64))
+    {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).into());
+    }
     let h =
         relift_nds_formats::Header::parse(&rom).map_err(|e| format!("{}: {e}", path.display()))?;
     let dsi = check_console(&rom, None).map_err(|e| format!("{}: {e}", path.display()))?;
