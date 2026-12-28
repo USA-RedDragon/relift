@@ -525,12 +525,12 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         break;
     case MARG_SEND_FILE:
         if (abi != LX_MIPS_N64) {
-            *result = lx_mips_file_result(c, lx_arch_name, lx_fs_sendfile32(c, mem, args));
+            *result = lx_mips_file_result(c, lx_arch_name, lx_io_call(lx_fs_sendfile32, c, mem, args));
             return true;
         }
         break;
     case MARG_SELECT:
-        *result = lx_mips_file_result(c, lx_arch_name, lx_fs_select(c, mem, args));
+        *result = lx_mips_file_result(c, lx_arch_name, lx_io_call(lx_fs_select, c, mem, args));
         return true;
     case MARG_PSELECT:
     case MARG_PSELECT64:
