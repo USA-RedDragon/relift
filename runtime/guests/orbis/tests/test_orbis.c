@@ -8388,6 +8388,85 @@ TEST(orbis_ps4_logs_virtual_id_once) { virtual_id_notice(false); }
 TEST(orbis_ps5_raw_process_credentials) { raw_process_credentials(true); }
 TEST(orbis_ps4_raw_process_credentials) { raw_process_credentials(false); }
 
+#ifndef _WIN32
+static void credential_program_checks(rl_ctx *c)
+{
+    const uint64_t p = DATA + 0x100;
+    const uint64_t sentinel = UINT64_C(0x49d2ae63b91ce408);
+    raw_process_call(25, 0, 0, false, 1000);
+    const uint64_t euid = c->r[RL_X64_RAX];
+    raw_process_call(43, 0, 0, false, 1000);
+    const uint64_t egid = c->r[RL_X64_RAX];
+    raw_process_call(79, 0, UINT64_MAX, false, 1);
+    raw_process_call(79, 1, CODE, true, RL_ORBIS_EFAULT);
+    CHECK(rl_orbis_write(p, &sentinel, sizeof sentinel));
+    raw_process_call(79, 1, 0, true, RL_ORBIS_EFAULT);
+    raw_process_call(79, 1, UINT64_MAX, true, RL_ORBIS_EFAULT);
+    raw_process_call(79, 1, p, false, 1);
+    CHECK_EQ(rl_orbis_ld64(p), (sentinel & UINT64_C(0xffffffff00000000)) | egid);
+    CHECK(rl_orbis_write(p, &sentinel, sizeof sentinel));
+    raw_process_call(79, 2, p, false, 1);
+    CHECK_EQ(rl_orbis_ld64(p), (sentinel & UINT64_C(0xffffffff00000000)) | egid);
+    for (uint32_t nr = 360; nr <= 361; ++nr) {
+        const uint64_t id = nr == 360 ? euid : egid;
+        const uint64_t expected = (sentinel & UINT64_C(0xffffffff00000000)) | id;
+        for (unsigned i = 0; i < 3; ++i)
+            CHECK(rl_orbis_write(p + i * 8, &sentinel, sizeof sentinel));
+        c->r[RL_X64_RDX] = p + 16;
+        raw_process_call(nr, CODE, p + 8, true, RL_ORBIS_EFAULT);
+        CHECK_EQ(rl_orbis_ld64(p), sentinel);
+        CHECK_EQ(rl_orbis_ld64(p + 8), expected);
+        CHECK_EQ(rl_orbis_ld64(p + 16), expected);
+        CHECK(rl_orbis_write(p + 16, &sentinel, sizeof sentinel));
+        c->r[RL_X64_RDX] = p + 16;
+        raw_process_call(nr, 0, UINT64_MAX, true, RL_ORBIS_EFAULT);
+        CHECK_EQ(rl_orbis_ld64(p + 16), expected);
+        c->r[RL_X64_RDX] = CODE;
+        raw_process_call(nr, p, 0, true, RL_ORBIS_EFAULT);
+        CHECK_EQ(rl_orbis_ld64(p), expected);
+        CHECK(rl_orbis_write(p, &sentinel, sizeof sentinel));
+        c->r[RL_X64_RDX] = 0;
+        raw_process_call(nr, p, 0, false, 0);
+        CHECK_EQ(rl_orbis_ld64(p), expected);
+        raw_process_call(nr, 0, 0, false, 0);
+    }
+}
+
+static uint64_t credential_program_entry(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_c = c;
+    credential_program_checks(c);
+    c->r[RL_X64_RAX] = 1;
+    c->r[RL_X64_RDI] = t_stopped() ? 26 : 27;
+    return rl_x64_trap(c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+}
+
+static int run_credential_program(void *profile)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, credential_program_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.gfx10 = *(const bool *)profile;
+    return rl_orbis_run(&p);
+}
+
+static void credential_program(bool ps5)
+{
+    char log[4096];
+    const int rc = in_child(run_credential_program, &ps5, log, sizeof log);
+    if (rc != 27)
+        fputs(log, stderr);
+    CHECK_EQ(rc, 27);
+}
+
+TEST(orbis_ps4_credential_program) { credential_program(false); }
+TEST(orbis_ps5_credential_program) { credential_program(true); }
+#endif
+
 TEST(orbis_ps5_raw_process_identity) { raw_process_identity(true); }
 TEST(orbis_ps4_raw_process_identity) { raw_process_identity(false); }
 TEST(orbis_ps5_raw_process_umask) { raw_process_umask(true); }

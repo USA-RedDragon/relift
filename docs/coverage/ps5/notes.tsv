@@ -6,7 +6,7 @@
 table	status	ids	note
 isa	partial	vop1:0x01 vop1:0x05 vop1:0x06 vop1:0x07 vop1:0x08 vop1:0x0c vop1:0x0d vop1:0x11 vop1:0x12 vop1:0x13 vop1:0x14 vop1:0x21 vop1:0x22 vop1:0x23 vop1:0x24 vop1:0x25 vop1:0x27 vop1:0x2b vop1:0x37 vop1:0x38 vop1:0x39 vop1:0x3a vop1:0x3b vop2:0x01 vop2:0x03 vop2:0x04 vop2:0x05 vop2:0x07 vop2:0x08 vop2:0x09 vop2:0x0a vop2:0x0b vop2:0x0c vop2:0x0f vop2:0x10 vop2:0x11 vop2:0x12 vop2:0x13 vop2:0x14 vop2:0x16 vop2:0x18 vop2:0x1a vop2:0x1b vop2:0x1c vop2:0x1d vop2:0x1e vop2:0x1f vop2:0x25 vop2:0x26 vop2:0x27 vop2:0x2b vop2:0x2f	DPP8 and unmodified DPP16 use serialized compute lanes; exact cross-lane graphics results and DPP16 source modifiers remain unverified. Float SDWA is limited to measured forms.
 isa	partial	vop1:0x42 vop1:0x43 vop1:0x44	Relative DPP8 and DPP16 moves require serialized compute lanes; graphics lane order remains unverified. SDWA supports dwords only.
-syscalls	partial	20 24 25 39 43 47 79 81 360 361	Call and argument handling follow FreeBSD. Returned IDs are relift's own virtual values and are not measured on console.
+syscalls	partial	20 24 39 47 81	Call and argument handling follow FreeBSD. Returned IDs are relift's own virtual values and are not measured on console.
 syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
 syscalls	partial	97	Unbound blocking IPv4 UDP sockets with protocol zero or explicit UDP; ordinary close releases them. Other families, types, flags and protocols stop; socket I/O and readiness are not wired. See socket-syscall-notes.md.
