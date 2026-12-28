@@ -4699,6 +4699,7 @@ hardware = "cgbe"
 protocol = "sram"
 refs = ["gbc-hw-tests/dma/gdma_timing_fine/real_gbc.sav"]
 cart = "lazy_sram_cs"
+done_pc = 0x37AD
 timeout_frames = 64
 
 [[case]]
@@ -4709,6 +4710,7 @@ hardware = "agb"
 protocol = "sram"
 refs = ["gbc-hw-tests/dma/gdma_timing_fine/real_gba_sp.sav"]
 cart = "lazy_sram_cs"
+done_pc = 0x37AD
 timeout_frames = 64
 
 [[case]]
@@ -4719,6 +4721,7 @@ hardware = "cgbe"
 protocol = "sram"
 refs = ["gbc-hw-tests/dma/gdma_timing_coarse/real_gbc.sav"]
 cart = "lazy_sram_cs"
+done_pc = 0x1BAD
 timeout_frames = 128
 
 [[case]]
@@ -4729,4 +4732,5 @@ hardware = "agb"
 protocol = "sram"
 refs = ["gbc-hw-tests/dma/gdma_timing_coarse/real_gba_sp.sav"]
 cart = "lazy_sram_cs"
+done_pc = 0x1BAD
 timeout_frames = 128

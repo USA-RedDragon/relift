@@ -21,6 +21,8 @@
 //! - `frames`: the budget in frames (default 15); `cycles`: the budget in
 //!   cycles (the cap of the mooneye protocols, default 250000000; the budget
 //!   of `run` when `frames` is absent).
+//! - `done_pc`: with `sram`, compare only when the guest reaches this address;
+//!   reaching the frame budget first reports an unfinished capture.
 //! - `marker` (0x40 or 0xED), `addr`, `expect`, `capture` (`sc_edge` or
 //!   `sb_change`), `pass_text`, `fail_text` (repeatable), `expect_hex`,
 //!   `audible`, `ref` (repeatable, absolute paths), `skip` (repeatable,
@@ -94,6 +96,7 @@ enum Kind {
     Sram {
         path: PathBuf,
         skip: Vec<Range<usize>>,
+        done_pc: Option<u16>,
     },
     Region {
         path: PathBuf,
@@ -357,6 +360,7 @@ impl Case {
         let mut frames = None;
         let mut cycle_key = None;
         let mut marker = None;
+        let mut done_pc = None;
         let mut addr = None;
         let mut expect = None;
         let mut capture = None;
@@ -390,6 +394,7 @@ impl Case {
                 "frames" => frames = Some(num(v)?),
                 "cycles" => cycle_key = Some(num(v)?),
                 "marker" => marker = Some(num(v)? as u8),
+                "done_pc" => done_pc = Some(u16::try_from(num(v)?).map_err(|_| "invalid done_pc")?),
                 "addr" => addr = Some(num(v)? as u16),
                 "expect" => expect = Some(num(v)? as u8),
                 "capture" => capture = Some(v.to_string()),
@@ -439,6 +444,9 @@ impl Case {
                 .cloned()
                 .ok_or_else(|| format!("protocol {protocol} needs a ref"))
         };
+        if done_pc.is_some() && protocol != "sram" {
+            return Err("done_pc requires sram protocol".into());
+        }
         let kind = match protocol.as_str() {
             "run" => Kind::Run,
             "mem" | "printer" => {
@@ -489,6 +497,7 @@ impl Case {
             "sram" => Kind::Sram {
                 path: first_ref(&refs)?,
                 skip,
+                done_pc,
             },
             "region_dump" => {
                 let (base, name) = match region.as_deref() {
@@ -717,7 +726,7 @@ impl Case {
 
     fn dump_verdict(&mut self, m: &Rlgbd) -> Verdict {
         let result = match &self.kind {
-            Kind::Sram { path, skip } => std::fs::read(path)
+            Kind::Sram { path, skip, .. } => std::fs::read(path)
                 .map_err(|e| format!("failed to read SRAM dump {}: {e}", path.display()))
                 .and_then(|expected| {
                     let cart = m
@@ -789,6 +798,22 @@ impl Case {
             Kind::AudioEdges { .. } => self.poll_audio_edges(m, pc),
             Kind::AudioPeriod { .. } => self.poll_audio_period(m, pc),
             Kind::Envelope { trials, clock_hz } => self.poll_envelope(m, pc, *trials, *clock_hz),
+            Kind::Sram {
+                done_pc: Some(done),
+                ..
+            } => {
+                if pc == *done {
+                    self.dump_verdict(m)
+                } else if self.cycles >= self.frames.saturating_mul(CYCLES_PER_FRAME) {
+                    self.fail(format!(
+                        "unfinished SRAM capture: PC {done:#06X} not reached in {} frames",
+                        self.frames
+                    ))
+                } else {
+                    self.poll_input(m);
+                    Verdict::Continue
+                }
+            }
             Kind::Sram { .. } | Kind::Region { .. } => {
                 let budget = self.frames.max(DUMP_MIN_FRAMES) * CYCLES_PER_FRAME;
                 if self.cycles >= budget {
