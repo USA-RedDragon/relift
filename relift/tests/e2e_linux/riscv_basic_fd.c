@@ -24,6 +24,17 @@
 #define N_RENAMEAT2 276
 #define N_STATX 291
 #define N_FACCESSAT2 439
+#define N_EVENTFD2 19
+#define N_EPOLL_CREATE1 20
+#define N_EPOLL_CTL 21
+#define N_EPOLL_PWAIT 22
+#define N_DUP3 24
+#define N_FCNTL 25
+#define N_IOCTL 29
+#define N_PIPE2 59
+#define N_READV 65
+#define N_WRITEV 66
+#define N_CLOSE_RANGE 436
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -68,6 +79,17 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_RENAMEAT2 316
 #define N_STATX 332
 #define N_FACCESSAT2 439
+#define N_EVENTFD2 290
+#define N_EPOLL_CREATE1 291
+#define N_EPOLL_CTL 233
+#define N_EPOLL_PWAIT 281
+#define N_DUP3 292
+#define N_FCNTL 72
+#define N_IOCTL 16
+#define N_PIPE2 293
+#define N_READV 19
+#define N_WRITEV 20
+#define N_CLOSE_RANGE 436
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -166,6 +188,64 @@ static long path_calls(void)
     return 0;
 }
 
+struct vector {
+    void *address;
+    unsigned long length;
+};
+
+struct
+#if defined(__x86_64__)
+__attribute__((packed))
+#endif
+epoll_record {
+    unsigned events;
+    unsigned long long data;
+};
+
+static long descriptor_calls(void)
+{
+    int fds[2];
+    if (call4(N_PIPE2, (long)fds, 02004000, 0, 0) || call4(N_FCNTL, fds[0], 1, 0, 0) != 1)
+        return 32;
+    long efd = call4(N_EPOLL_CREATE1, 02000000, 0, 0, 0);
+    struct epoll_record event, result;
+    event.events = 1;
+    event.data = 0x0102030405060708ULL;
+    if (efd < 0 || call4(N_EPOLL_CTL, efd, 1, fds[0], (long)&event) ||
+        call6(N_EPOLL_PWAIT, efd, (long)&result, 1, 0, 0, 0) != 0)
+        return 33;
+    char first[2] = { 'x', 'y' }, last = 'z';
+    struct vector send[2] = { { first, sizeof first }, { &last, 1 } };
+    if (call4(N_WRITEV, fds[1], (long)send, 2, 0) != 3)
+        return 34;
+    int waiting = 0;
+    if (call4(N_IOCTL, fds[0], 0x541b, (long)&waiting, 0) || waiting != 3)
+        return 35;
+    if (call6(N_EPOLL_PWAIT, efd, (long)&result, 1, 0, 0, 0) != 1 || result.events != 1 || result.data != event.data)
+        return 36;
+    if (call4(N_DUP3, fds[0], fds[0], 0, 0) != -22 || call4(N_DUP3, fds[0], 17, 02000000, 0) != 17 ||
+        call4(N_FCNTL, 17, 1, 0, 0) != 1)
+        return 37;
+    char a, b[2];
+    struct vector recv[2] = { { &a, 1 }, { b, sizeof b } };
+    if (call4(N_READV, 17, (long)recv, 2, 0) != 3 || a != 'x' || b[0] != 'y' || b[1] != 'z')
+        return 38;
+    if (call4(N_CLOSE_RANGE, 17, 17, 0, 0) || call4(N_READ, 17, (long)&a, 1, 0) != -9 ||
+        call4(N_READ, fds[0], (long)&a, 1, 0) != -11)
+        return 39;
+    if (call4(N_CLOSE, fds[0], 0, 0, 0) || call4(N_CLOSE, fds[1], 0, 0, 0) || call4(N_CLOSE, efd, 0, 0, 0))
+        return 40;
+    long eventfd = call4(N_EVENTFD2, 0, 04000, 0, 0);
+    unsigned long long count = 3;
+    if (eventfd < 0 || call4(N_READ, eventfd, (long)&count, sizeof count, 0) != -11 ||
+        call4(N_WRITE, eventfd, (long)&count, sizeof count, 0) != sizeof count)
+        return 41;
+    count = 0;
+    if (call4(N_READ, eventfd, (long)&count, sizeof count, 0) != sizeof count || count != 3 || call4(N_CLOSE, eventfd, 0, 0, 0))
+        return 42;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -201,7 +281,9 @@ static long run(void)
     if (*(volatile const char *)map != 'n' || call4(N_MUNMAP, map, 4096, 0, 0))
         return 11;
     long rc = memory_calls();
-    return rc ? rc : path_calls();
+    if (!rc)
+        rc = path_calls();
+    return rc ? rc : descriptor_calls();
 }
 
 __attribute__((noreturn)) void _start(void)

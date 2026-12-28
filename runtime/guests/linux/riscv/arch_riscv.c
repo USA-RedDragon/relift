@@ -124,7 +124,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
 {
     switch (nr) {
     case 17: return lx_dispatch(c, mem, NR_getcwd, a);
+    case 19: return lx_dispatch(c, mem, NR_eventfd2, a);
+    case 20: return lx_dispatch(c, mem, NR_epoll_create1, a);
+    case 21: return lx_dispatch(c, mem, NR_epoll_ctl, a);
+    case 22: return lx_dispatch(c, mem, NR_epoll_pwait, a);
     case 23: return lx_dispatch(c, mem, NR_dup, a);
+    case 24: return lx_dispatch(c, mem, NR_dup3, a);
+    case 25: return lx_dispatch(c, mem, NR_fcntl, a);
+    case 29: return lx_dispatch(c, mem, NR_ioctl, a);
     case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
     case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
@@ -132,9 +139,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 50: return lx_dispatch(c, mem, NR_fchdir, a);
     case 56: return lx_dispatch(c, mem, NR_openat, a);
     case 57: return lx_dispatch(c, mem, NR_close, a);
+    case 59: return lx_dispatch(c, mem, NR_pipe2, a);
     case 61: return lx_dispatch(c, mem, NR_getdents64, a);
     case 63: return lx_dispatch(c, mem, NR_read, a);
     case 64: return lx_dispatch(c, mem, NR_write, a);
+    case 65: return lx_dispatch(c, mem, NR_readv, a);
+    case 66: return lx_dispatch(c, mem, NR_writev, a);
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
@@ -182,6 +192,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
     case 291: return lx_dispatch(c, mem, NR_statx, a);
+    case 436: return lx_dispatch(c, mem, NR_close_range, a);
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     default: break;
     }
