@@ -231,3 +231,15 @@ fn a_report_is_the_same_on_every_run() {
     assert_eq!(a.entries, b.entries);
     assert_eq!(a.vectors, b.vectors);
 }
+
+#[test]
+fn a_zero_budget_counts_the_pending_reset_context() {
+    let rom = card(4, &[(0, &HALT)], [0xE000; 5]);
+    let mut config = Config::new(Mapper::Plain, System::Pce);
+    config.budget = 0;
+    let r = analyze(&rom, config);
+    assert!(r.stats.truncated);
+    assert_eq!(r.stats.runs, 0);
+    assert_eq!(r.stats.steps, 0);
+    assert_eq!(r.stats.keys, 1);
+}
