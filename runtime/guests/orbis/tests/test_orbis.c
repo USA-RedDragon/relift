@@ -12692,6 +12692,50 @@ TEST(orbis_ps4_retains_the_original_placement_and_stub_boundary)
     CHECK_EQ(H6("sceKernelReserveVirtualRange", io, RL_ORBIS_PAGE, 0x400090, RL_ORBIS_PAGE, 0, 0), 0x80020016u);
 }
 
+static void check_flexible_cpu_write(bool ps5)
+{
+    CHECK_EQ(ps5 ? rl_orbis_init_ps5_space(NULL, false, 0) : rl_orbis_init(NULL), 0);
+    uint64_t io = scratch();
+    CHECK(io != 0);
+    const uint64_t zero = 0, size = 0x10000;
+    CHECK(rl_orbis_write(io + 256, "authored", 9));
+    const char *maps[] = { "sceKernelMapNamedFlexibleMemory", "sceKernelMapFlexibleMemory" };
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(rl_orbis_write(io, &zero, sizeof zero));
+        CHECK_EQ(H6(maps[i], io, size, 2, 0, i ? 0 : io + 256, 0), 0);
+        uint64_t base = rl_orbis_ld64(io);
+        CHECK(base != 0);
+        CHECK(rl_orbis_guest_accessible(base, size, RL_VM_RW));
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).perm, RL_VM_RW);
+        rl_st64(rl_orbis_mem(), base, UINT64_C(0x1badb002));
+        CHECK_EQ(rl_ld64(rl_orbis_mem(), base), UINT64_C(0x1badb002));
+        CHECK_EQ(H6("sceKernelQueryMemoryProtection", base, io + 8, io + 16, io + 24, 0, 0), 0);
+        CHECK_EQ(rl_orbis_ld64(io + 8), base);
+        CHECK_EQ(rl_orbis_ld64(io + 16), base + size);
+        CHECK_EQ((uint32_t)rl_orbis_ld64(io + 24), 3);
+        CHECK_EQ(H6("sceKernelVirtualQuery", base, 0, io + 64, 72, 0, 0), 0);
+        CHECK_EQ((uint32_t)rl_orbis_ld64(io + 88), 3);
+        CHECK_EQ(H3("sceKernelMprotect", base, size, 1), 0);
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).perm, RL_VM_R);
+        CHECK_EQ(H3("sceKernelMprotect", base, size, 2), 0);
+        CHECK_EQ(rl_vm_query(rl_orbis_vm(), base).perm, RL_VM_RW);
+        CHECK_EQ(H6("sceKernelQueryMemoryProtection", base, io + 8, io + 16, io + 24, 0, 0), 0);
+        CHECK_EQ((uint32_t)rl_orbis_ld64(io + 24), 3);
+        CHECK_EQ(rl_ld64(rl_orbis_mem(), base), UINT64_C(0x1badb002));
+        CHECK_EQ(H2("sceKernelMunmap", base, size), 0);
+    }
+}
+
+TEST(orbis_ps5_flexible_cpu_write_includes_cpu_read_in_both_queries)
+{
+    check_flexible_cpu_write(true);
+}
+
+TEST(orbis_ps4_flexible_cpu_write_includes_cpu_read_in_both_queries)
+{
+    check_flexible_cpu_write(false);
+}
+
 TEST(orbis_ps5_mprotect_reports_measured_cpu_and_gpu_bits)
 {
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);

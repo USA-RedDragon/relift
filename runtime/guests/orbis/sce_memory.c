@@ -15,6 +15,8 @@ static uint64_t checked_result(rl_orbis_call *k, const char *name, int rc)
 static uint32_t cpu_prot(rl_orbis_call *k, const char *name, uint64_t arg)
 {
     uint32_t prot = (uint32_t)arg;
+    if (prot == RL_ORBIS_PROT_WRITE)
+        return RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
     uint32_t cpu = prot & ~(uint32_t)RL_ORBIS_DEVICE_PROT;
     if (cpu != 0 && cpu != RL_ORBIS_PROT_READ && cpu != (RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE))
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported protection");
