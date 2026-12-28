@@ -37,23 +37,29 @@ fn copy(code: &mut Vec<u16>, source: u16, target: u16) {
     ]);
 }
 
-fn bus() -> Vec<u8> {
+fn bus(write: bool) -> Vec<u8> {
     let mut code = Vec::new();
     let mut data = Vec::new();
     for (target, value) in [
         (0x80e2, 0x20),
+        (0x80e4, if write { 0x100 } else { 0 }),
         (0x80e6, 1),
         (0x8184, 1),
-        (0x81c0, 8),
-        (0x81c2, 0x2000),
-        (0x81c4, 32),
+        (0x81c0, if write { 32 } else { 8 }),
+        (0x81c2, if write { 0 } else { 0x2000 }),
+        (0x81c4, if write { 8 } else { 32 }),
+        (0x81c6, if write { 0x2000 } else { 0 }),
         (0x81c8, 2),
-        (0x81da, 0x407),
+        (0x81da, if write { 0x470 } else { 0x407 }),
         (0x81de, 0x40c0),
         (0x82be, 1),
     ] {
         copy(&mut code, u16::try_from(data.len()).unwrap(), target);
         data.push(value);
+    }
+    if write {
+        data.resize(32, 0);
+        data.extend([0x0123, 0xfedc]);
     }
     copy(&mut code, 32, 0x82c6);
     copy(&mut code, 33, 0x82c6);
@@ -71,7 +77,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("special.cdc", fixture::standard(3)),
         ("left.cdc", fixture::upload(0xf4)),
         ("right.cdc", fixture::upload(0x34)),
-        ("bus.cdc", bus()),
+        ("bus.cdc", bus(false)),
+        ("write.cdc", bus(true)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

@@ -423,6 +423,30 @@ TEST(csnd_plays_a_linked_channel_list_and_only_acknowledges_its_head)
     rl_audio_set_backend(NULL);
 }
 #ifdef CTR_DSP_PROBE
+TEST(dsp_dma_writes_stereo_to_linear_memory_without_clobbering_neighbours)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP"), va;
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &va), CTR_OK);
+    ctr_write32(va + 4, 0x55555555);
+    ctr_write32(va + 12, 0xaaaaaaaa);
+    ctr_p.uploads = rl_3ds_uploads;
+    uint32_t n = sizeof upload_5;
+    CHECK(ctr_write(BUF, upload_5, n));
+    CHECK_EQ(call(c, h, (uint32_t[]){ 0x1100C2, n, 255, 255, (n << 4) | 10, BUF }), 1u);
+    CHECK_EQ(ctr_read32(va + 4), 0x55555555);
+    CHECK_EQ(ctr_read32(va + 8), 0xfedc0123);
+    CHECK_EQ(ctr_read32(va + 12), 0xaaaaaaaa);
+    CHECK_EQ(writes, 1u);
+    CHECK_EQ((uint16_t)captured[0], 0x0123);
+    CHECK_EQ((uint16_t)captured[1], 0xfedc);
+    call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
 TEST(dsp_ahbm_reads_committed_fcram_into_stereo)
 {
     if (!T_FIXTURE(boot()))
