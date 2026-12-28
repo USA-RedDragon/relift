@@ -308,6 +308,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
     case 234: return lx_dispatch(c, mem, NR_remap_file_pages, a);
+    case 264: return lx_dispatch(c, mem, NR_name_to_handle_at, a);
+    case 265: return lx_dispatch(c, mem, NR_open_by_handle_at, a);
     case 267: return lx_dispatch(c, mem, NR_syncfs, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
     case 279: return lx_dispatch(c, mem, NR_memfd_create, a);

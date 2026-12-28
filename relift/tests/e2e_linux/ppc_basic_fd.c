@@ -676,6 +676,50 @@ static long file_attr_calls(void)
     return 0;
 }
 
+static long file_handle_calls(void)
+{
+#if defined(__powerpc__)
+    enum { name_nr = 345, open_nr = 346 };
+#elif defined(__riscv)
+    enum { name_nr = 264, open_nr = 265 };
+#else
+    enum { name_nr = 303, open_nr = 304 };
+#endif
+    struct { unsigned bytes, type; unsigned char payload[128]; unsigned guard; } h;
+    h.bytes = 0;
+    h.type = 0xc42ee961;
+    h.guard = 0xfb58a71d;
+    int mount = -1;
+    static const char path[] = "handle-fixture", cwd[] = ".";
+    long r = call6(name_nr, -100, (long)path, (long)&h, (long)&mount, 4, 0);
+    if (r != -22)
+        return 162;
+    r = call6(name_nr, -100, (long)path, (long)&h, (long)&mount, 0, 0);
+    if (r != -2)
+        return 163;
+    long fd = call4(N_OPENAT, -100, (long)path, 0102, 0600);
+    long mfd = call4(N_OPENAT, -100, (long)cwd, 0, 0);
+    if (fd < 0 || mfd < 0)
+        return 164;
+    r = call6(name_nr, -100, (long)path, (long)&h, (long)&mount, 0, 0);
+#if defined(__x86_64__)
+    if (r == -95)
+        return call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, mfd, 0, 0, 0) ? 165 : 0;
+#endif
+    if (r != -75 || h.bytes == 0 || h.bytes > sizeof h.payload || h.guard != 0xfb58a71d)
+        return 165;
+    if (call6(name_nr, -100, (long)path, (long)&h, (long)&mount, 0, 0) || mount < 0 || h.guard != 0xfb58a71d)
+        return 166;
+    r = call4(open_nr, mfd, (long)&h, 0, 0);
+    if (r >= 0) {
+        if (call4(N_CLOSE, r, 0, 0, 0))
+            return 167;
+    } else if (r != -1) {
+        return 167;
+    }
+    return call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, mfd, 0, 0, 0) ? 168 : 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -803,6 +847,7 @@ __attribute__((force_align_arg_pointer))
 #endif
 __attribute__((noreturn)) void _start(void)
 {
-    call4(N_EXIT, run(), 0, 0, 0);
+    long rc = file_handle_calls();
+    call4(N_EXIT, rc ? rc : run(), 0, 0, 0);
     __builtin_unreachable();
 }

@@ -229,6 +229,8 @@ enum {
     PPC_sendmsg = 341,
     PPC_recvmsg = 342,
     PPC_accept4 = 344,
+    PPC_name_to_handle_at = 345,
+    PPC_open_by_handle_at = 346,
     PPC_syncfs = 348,
     PPC_sched_setattr = 355,
     PPC_sched_getattr = 356,

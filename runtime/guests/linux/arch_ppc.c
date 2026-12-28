@@ -647,6 +647,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_fdatasync: id = NR_fdatasync; break;
     case PPC_sync: id = NR_sync; break;
     case PPC_syncfs: id = NR_syncfs; break;
+    case PPC_name_to_handle_at: id = NR_name_to_handle_at; break;
+    case PPC_open_by_handle_at:
+        id = NR_open_by_handle_at;
+        b[2] = open_flags((uint32_t)a[2]);
+        break;
     case PPC_flock: id = NR_flock; break;
     case PPC_readdir: return lx_fs_readdir(c, mem, a);
     case PPC_getdents: return lx_fs_getdents(c, mem, a);
