@@ -568,6 +568,22 @@ fn dsi_project_sources(
     addresses: &[u32],
     probe_codec: bool,
 ) -> (PathBuf, String) {
+    dsi_project_configure(root, unit, arm9_c, arm7_c, addresses, |image| {
+        if probe_codec {
+            image[0x1BF] |= 1;
+            relift_nds_formats::synth::fix_crcs(image);
+        }
+    })
+}
+
+fn dsi_project_configure(
+    root: &Path,
+    unit: u8,
+    arm9_c: &str,
+    arm7_c: &str,
+    addresses: &[u32],
+    configure: impl FnOnce(&mut [u8]),
+) -> (PathBuf, String) {
     let src = root.join("src");
     std::fs::create_dir_all(&src).expect("the source dir is creatable");
     let arm9 = binary(
@@ -597,10 +613,7 @@ fn dsi_project_sources(
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let mut image = dsi_image(&arm9, &arm9i, &arm7, unit);
-    if probe_codec {
-        image[0x1BF] |= 1;
-        relift_nds_formats::synth::fix_crcs(&mut image);
-    }
+    configure(&mut image);
     let import = if unit == 3 {
         let name = 0x5445_5354u32;
         let kind = 0x0003_0004u32;
@@ -1055,6 +1068,9 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
         "{stderr}"
     );
 }
+
+#[path = "fixtures/nds_installed_saves.rs"]
+mod installed_saves;
 
 const WIFI_PEEKS: [u32; 7] = [
     0x0210_0090,
