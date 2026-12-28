@@ -644,7 +644,12 @@ pub fn emit_with(
     let mut out = Output::default();
     out.undefined = emit_core(
         fe,
-        (&heads, &[], &BTreeMap::new()),
+        Placement {
+            heads: &heads,
+            groups: &[],
+            owners: &BTreeMap::new(),
+            additional: &[],
+        },
         overrides,
         opts,
         on,
@@ -917,7 +922,70 @@ pub fn emit_with_owners(
     on: &mut dyn FnMut(usize, usize),
     sink: &mut dyn FnMut(File),
 ) -> usize {
-    let (groups, owners) = placement;
+    emit_placed(
+        fe,
+        from,
+        overrides,
+        opts,
+        Placement {
+            heads: from.heads,
+            groups: placement.0,
+            owners: placement.1,
+            additional: &[],
+        },
+        on,
+        sink,
+    )
+}
+
+/// Emits a stream whose pad-free continuation wrappers are already defined by
+/// `Function::entries` on their shared bodies. Keep their original dispatch
+/// spans, but store and place each body with its wrappers as one function.
+pub fn emit_continuations(
+    fe: &(dyn Frontend + Sync),
+    from: &Stream<'_>,
+    opts: &Options,
+    owners: &BTreeMap<u64, u64>,
+    additional: &[Head],
+    sink: &mut dyn FnMut(File),
+) -> usize {
+    assert!(
+        additional
+            .iter()
+            .all(|h| h.pads.is_empty() && owners.contains_key(&h.entry))
+    );
+    emit_placed(
+        fe,
+        from,
+        &[],
+        opts,
+        Placement {
+            heads: from.heads,
+            groups: &[],
+            owners,
+            additional,
+        },
+        &mut |_, _| {},
+        sink,
+    )
+}
+
+struct Placement<'a> {
+    heads: &'a [Head],
+    groups: &'a [&'a [u64]],
+    owners: &'a BTreeMap<u64, u64>,
+    additional: &'a [Head],
+}
+
+fn emit_placed(
+    fe: &(dyn Frontend + Sync),
+    from: &Stream<'_>,
+    overrides: &[Override],
+    opts: &Options,
+    placement: Placement<'_>,
+    on: &mut dyn FnMut(usize, usize),
+    sink: &mut dyn FnMut(File),
+) -> usize {
     let Stream { heads, lend, store } = *from;
     assert!(store.is_none() || opts.indexed_guard_handler(fe).is_none());
     let salt = reuse::salt(fe, opts);
@@ -933,7 +1001,7 @@ pub fn emit_with_owners(
     };
     emit_core(
         fe,
-        (heads, groups, owners),
+        placement,
         overrides,
         opts,
         on,
@@ -1028,14 +1096,19 @@ type Programs<'c> = dyn FnMut(&[usize], &BTreeMap<u64, Target>) -> Vec<(u64, cal
 /// run of indices into them, and gives each file to `sink`.
 fn emit_core(
     fe: &dyn Frontend,
-    layout: (&[Head], &[&[u64]], &BTreeMap<u64, u64>),
+    layout: Placement<'_>,
     overrides: &[Override],
     opts: &Options,
     on: &mut dyn FnMut(usize, usize),
     code: (&mut Programs<'_>, &mut Compute<'_>),
     sink: &mut dyn FnMut(File),
 ) -> usize {
-    let (heads, groups, owners) = layout;
+    let Placement {
+        heads,
+        groups,
+        owners,
+        additional,
+    } = layout;
     let (programs, compute) = code;
     let mut targets: BTreeMap<u64, Target> = heads
         .iter()
@@ -1292,6 +1365,15 @@ fn emit_core(
         on(fns.len(), fns.len());
     }
     let maps = std::mem::take(&mut w.maps);
+    let (fns, flags) = if additional.is_empty() {
+        (fns, flags)
+    } else {
+        let mut rows: Vec<_> = fns.into_iter().zip(flags).collect();
+        rows.extend(additional.iter().map(|h| (h, "RL_FN_MAY_UNWIND")));
+        rows.sort_unstable_by_key(|(h, _)| h.entry);
+        assert!(rows.windows(2).all(|p| p[0].0.entry < p[1].0.entry));
+        rows.into_iter().unzip()
+    };
     (w.sink)(File {
         name: "unit.c".into(),
         text: unit_table(fe, &fns, overrides, &flags, &inner, &maps, opts),

@@ -537,3 +537,5 @@ fn all_edges_into_a_join_need_a_proof() {
     assert_eq!(joined_index(false, true, false, 0x74), 256);
     assert_eq!(joined_index(false, false, true, 0x74), 256);
 }
+#[path = "shared/cases.rs"]
+mod shared;

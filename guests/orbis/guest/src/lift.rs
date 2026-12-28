@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use relift_analyze::{EntryKind, Insn, Layout};
+use relift_analyze::{EntryKind, Insn, Layout, Outline};
 use relift_cpu_x86::X64;
 use relift_emit::{Head, Options, Output};
 use relift_guest::{Module, Root, RootKind};
@@ -281,6 +281,13 @@ pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
     Lifted { found, output }
 }
 
+/// Internal emission policy; ordinary builds retain independent bodies.
+#[derive(Default)]
+pub struct Emission<'a> {
+    /// Only these continuation entries may share a body.
+    pub share: Option<&'a BTreeSet<u64>>,
+}
+
 impl Discovered {
     /// Add dispatch copies only within the supplied exact function starts.
     /// Omit the filter for all unresolved transfers in unwind records.
@@ -426,18 +433,50 @@ impl Discovered {
         unit: &str,
         sink: &mut dyn FnMut(relift_emit::File),
     ) -> usize {
+        self.emit_configured(p, ordered, store, unit, Emission::default(), sink)
+    }
+
+    /// As [`Self::emit_unit`], optionally grouping continuation entries.
+    pub fn emit_configured(
+        &self,
+        p: &Program,
+        ordered: bool,
+        store: Option<&dyn relift_emit::Store>,
+        unit: &str,
+        policy: Emission<'_>,
+        sink: &mut dyn FnMut(relift_emit::File),
+    ) -> usize {
         let fe = frontend(p, ordered);
-        let outlines: Vec<_> = self.layout.functions.values().collect();
-        let heads: Vec<_> = outlines
-            .iter()
-            .map(|o| Head {
-                entry: o.entry,
-                name: host_name(o.entry),
-                guest_name: o.name.clone(),
-                span: o.span(),
-                pads: o.pads.clone(),
-            })
-            .collect();
+        let mut outlines: Vec<_> = self.layout.functions.values().collect();
+        let starts = p.function_ranges();
+        let mut owners = BTreeMap::new();
+        for o in &outlines {
+            if o.kind == EntryKind::Root(RootKind::Table)
+                && let Some(i) = starts
+                    .partition_point(|r| r.start <= o.entry)
+                    .checked_sub(1)
+                && starts[i].contains(&o.entry)
+            {
+                owners.insert(o.entry, starts[i].start);
+            }
+        }
+        let mut additional = Vec::new();
+        let mut wrappers = BTreeMap::new();
+        if let Some(share) = policy.share {
+            let groups = sharing(&fe, &self.module, &outlines, &starts, share);
+            for group in groups {
+                let first = group[0].entry;
+                let mut entries = BTreeMap::new();
+                for member in &group[1..] {
+                    additional.push(head(member));
+                    entries.insert(member.entry, host_name(member.entry));
+                }
+                wrappers.insert(first, entries);
+            }
+            let extra: BTreeSet<_> = additional.iter().map(|h| h.entry).collect();
+            outlines.retain(|o| !extra.contains(&o.entry));
+        }
+        let heads: Vec<_> = outlines.iter().map(|o| head(o)).collect();
         let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
             let group: Vec<_> = ks.iter().map(|&k| outlines[k]).collect();
             let mut next = ks.iter();
@@ -467,7 +506,7 @@ impl Discovered {
                         tables: f.tables.clone(),
                         pads: f.pads.clone(),
                         guesses: BTreeMap::new(),
-                        entries: BTreeMap::new(),
+                        entries: wrappers.get(&f.entry).cloned().unwrap_or_default(),
                     },
                 );
             });
@@ -481,19 +520,7 @@ impl Discovered {
             lend: &lend,
             store,
         };
-        let starts = p.function_ranges();
-        let mut owners = BTreeMap::new();
-        for o in &outlines {
-            if o.kind == EntryKind::Root(RootKind::Table)
-                && let Some(i) = starts
-                    .partition_point(|r| r.start <= o.entry)
-                    .checked_sub(1)
-                && starts[i].contains(&o.entry)
-            {
-                owners.insert(o.entry, starts[i].start);
-            }
-        }
-        relift_emit::emit_with_owners(&fe, &from, &[], &opts, (&[], &owners), &mut |_, _| {}, sink)
+        relift_emit::emit_continuations(&fe, &from, &opts, &owners, &additional, sink)
     }
 }
 
@@ -505,4 +532,78 @@ fn unit_options(base: u64, unit: &str) -> Options {
         indexed_guards: true,
         ..Options::default()
     }
+}
+fn head(o: &Outline) -> Head {
+    Head {
+        entry: o.entry,
+        name: host_name(o.entry),
+        guest_name: o.name.clone(),
+        span: o.span(),
+        pads: o.pads.clone(),
+    }
+}
+
+/// Share only a complete suffix of an existing body. Each copy must retain
+/// its own internal edges: a tail exit cannot become a local jump. A failed
+/// candidate may start the next group but never belongs to two groups.
+fn sharing<'a>(
+    fe: &X64,
+    module: &Module,
+    outlines: &[&'a Outline],
+    ranges: &[std::ops::Range<u64>],
+    share: &BTreeSet<u64>,
+) -> Vec<Vec<&'a Outline>> {
+    let mut groups = Vec::new();
+    let mut high = 0;
+    for (i, r) in ranges.iter().enumerate() {
+        let ambiguous = high > r.start || ranges.get(i + 1).is_some_and(|n| n.start < r.end);
+        high = high.max(r.end);
+        if ambiguous || share.range(r.clone()).next().is_none() {
+            continue;
+        }
+        let eligible = |o: &Outline| {
+            o.entry > r.start
+                && share.contains(&o.entry)
+                && o.kind == EntryKind::Root(RootKind::Table)
+                && o.failed.is_empty()
+                && o.tables.is_empty()
+                && o.pads.is_empty()
+                && o.reach <= r.end
+                && o.contains(o.entry)
+                && o.pcs().next().is_some_and(|pc| pc >= r.start)
+        };
+        let mut k = outlines.partition_point(|o| o.entry <= r.start);
+        let end = outlines.partition_point(|o| o.entry < r.end);
+        while k < end {
+            let first = outlines[k];
+            k += 1;
+            if !eligible(first) || k == end || !eligible(outlines[k]) {
+                continue;
+            }
+            let body = first.lift(fe, module);
+            let mut group = vec![first];
+            while k < end {
+                let other = outlines[k];
+                if !eligible(other) {
+                    break;
+                }
+                let pcs: BTreeSet<_> = other.pcs().collect();
+                if !pcs.iter().all(|pc| {
+                    body.insts.get(pc).is_some_and(|insn| {
+                        relift_analyze::successors(module, &BTreeSet::new(), other.entry, insn)
+                            .iter()
+                            .all(|target| !body.insts.contains_key(target) || pcs.contains(target))
+                    })
+                }) {
+                    break;
+                }
+                group.push(other);
+                k += 1;
+            }
+            if group.len() > 1 {
+                groups.push(group);
+            }
+        }
+    }
+    groups
 }
