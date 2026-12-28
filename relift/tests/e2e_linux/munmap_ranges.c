@@ -172,6 +172,88 @@ static int advice_ranges(void)
     return three(unmap, a, 2 * page, 0) ? 141 : 0;
 }
 
+static int lock_ranges(void)
+{
+#if defined(__powerpc__)
+    enum { lock = 150, unlock = 151, lock2 = 378, sync = 144 };
+#elif defined(__riscv)
+    enum { lock = 228, unlock = 229, lock2 = 284, sync = 227 };
+#elif defined(__x86_64__)
+    enum { lock = 149, unlock = 150, lock2 = 325, sync = 26 };
+#endif
+    enum { page = 4096, rw = 3, anon = 0x20, priv = 2, invalidate = 2 };
+    long a = call(map, 0, page, rw, anon | priv, -1, 0);
+    if ((unsigned long)a >= (unsigned long)-4095)
+        return 144;
+    if (three(lock, a, -1L, 0) || three(lock2, a, -1L, 1))
+        return 145;
+    if (three(sync, a, page, invalidate))
+        return 146;
+    if (three(lock, a + 2, -1L, 0) || three(sync, a, page, invalidate) != -16)
+        return 147;
+    if (three(unlock, a, -1L, 0) || three(sync, a, page, invalidate) != -16)
+        return 148;
+    if (three(unlock, a, -page, 0) != -22 || three(sync, a, page, invalidate) != -16)
+        return 149;
+    if (three(unlock, a + 2, -1L, 0) || three(sync, a, page, invalidate))
+        return 150;
+    if (three(lock2, a + 2, -1L, 1) || three(sync, a, page, invalidate) != -16)
+        return 151;
+    if (three(unlock, a, page, 0) || three(unmap, a, page, 0))
+        return 152;
+    return 0;
+}
+
+static int sync_ranges(void)
+{
+#if defined(__powerpc__)
+    enum { lock = 150, unlock = 151, sync = 144 };
+#elif defined(__riscv)
+    enum { lock = 228, unlock = 229, sync = 227 };
+#elif defined(__x86_64__)
+    enum { lock = 149, unlock = 150, sync = 26 };
+#endif
+    enum { page = 4096, rw = 3, anon = 0x20, priv = 2, invalidate = 2 };
+    long a = call(map, 0, page, rw, anon | priv, -1, 0);
+    if ((unsigned long)a >= (unsigned long)-4095 || three(lock, a, page, 0))
+        return 153;
+    if (three(sync, a, page, invalidate) != -16)
+        return 154;
+    if (three(sync, a, -1L, invalidate))
+        return 155;
+    if (three(sync, a, -page, invalidate) != -12)
+        return 156;
+    return three(unlock, a, page, 0) || three(unmap, a, page, 0) ? 157 : 0;
+}
+
+static int policy_ranges(void)
+{
+#if defined(__powerpc__)
+    enum { bind = 259 };
+#elif defined(__riscv)
+    enum { bind = 235 };
+#elif defined(__x86_64__)
+    enum { bind = 237 };
+#endif
+    enum { home = 450, page = 4096, rw = 3, anon = 0x20, priv = 2 };
+    long a = call(map, 0, page, rw, anon | priv, -1, 0);
+    if ((unsigned long)a >= (unsigned long)-4095)
+        return 16;
+    long b0 = call(bind, a, -1L, 0, 0, 0, 0);
+    long b1 = call(bind, a, -page, 0, 0, 0, 0);
+    long h0 = call(home, a, -1L, 0, 0, 0, 0);
+    long h1 = call(home, a, -page, 0, 0, 0, 0);
+    int bad_bind = b0 || b1 != -22;
+    int bad_home = h0 || h1 != -22;
+#if defined(__x86_64__)
+    if ((b0 == -1 || b0 == -38) && b0 == b1)
+        bad_bind = 0;
+    if ((h0 == -1 || h0 == -38) && h0 == h1)
+        bad_home = 0;
+#endif
+    return (bad_bind ? 4 : 0) | (bad_home ? 8 : 0) | (three(unmap, a, page, 0) ? 16 : 0);
+}
+
 #if defined(__x86_64__)
 __attribute__((force_align_arg_pointer))
 #endif
@@ -180,6 +262,12 @@ __attribute__((noreturn)) void _start(void)
     int r = ranges();
     if (!r)
         r = advice_ranges();
-    three(quit, r ? r : descriptor(), 0, 0);
+    if (!r)
+        r = descriptor();
+    if (!r) {
+        int mask = (lock_ranges() ? 1 : 0) | (sync_ranges() ? 2 : 0) | policy_ranges();
+        r = mask ? 180 + mask : 0;
+    }
+    three(quit, r, 0, 0);
     __builtin_unreachable();
 }
