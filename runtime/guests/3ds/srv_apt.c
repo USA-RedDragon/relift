@@ -26,11 +26,19 @@
 #include <string.h>
 
 enum {
+    APPID_ANY_SYSTEM = 0x100,
     APPID_HOMEMENU = 0x101,
+    APPID_ALTERNATE_MENU = 0x103,
     APPID_APPLICATION = 0x300,
     APTCMD_WAKEUP = 1,
     PARAM_MAX = 0x1000
 };
+
+typedef enum {
+    APT_NO_APPLICATION = 0,
+    APT_OLD_3DS_REGISTERED = 1,
+    APT_OLD_3DS_UNREGISTERED = 3,
+} apt_running_mode;
 
 #define APT_NO_PARAMETER 0xC8A0CFEFu
 #define FONT_BLOCK 0x332000u
@@ -38,6 +46,7 @@ enum {
 
 static struct {
     uint64_t boot;
+    apt_running_mode running;
     ctr_mutex *lock;
     ctr_event *notify, *resume;
     bool has_param;
@@ -60,6 +69,7 @@ static void fresh(void)
         return;
     memset(&A, 0, sizeof A);
     A.boot = ctr_p.boot_ns;
+    A.running = APT_OLD_3DS_UNREGISTERED;
 }
 
 static int get_lock_handle(ctr_call *k)
@@ -83,12 +93,17 @@ static int initialize(ctr_call *k)
         A.resume = ctr_event_new(CTR_RESET_ONESHOT);
     if (!A.notify || !A.resume)
         return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    if (k->cmd[1] == APPID_APPLICATION && A.running == APT_NO_APPLICATION)
+        A.running = APT_OLD_3DS_UNREGISTERED;
     ctr_obj *o[2] = { &A.notify->o, &A.resume->o };
     return ctr_reply_handles(k, CTR_OK, 1, o, 2);
 }
 
 static int enable(ctr_call *k)
 {
+    if ((k->cmd[1] & 7u) != 0 || A.running == APT_NO_APPLICATION)
+        return ctr_unsupported(k, "Enable without the foreground application slot (attributes 0x%08x)", k->cmd[1]);
+    A.running = APT_OLD_3DS_REGISTERED;
     A.has_param = true;
     A.sender = APPID_HOMEMENU;
     A.dest = APPID_APPLICATION;
@@ -96,6 +111,16 @@ static int enable(ctr_call *k)
     A.size = 0;
     if (A.resume)
         ctr_event_signal(A.resume);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int finalize(ctr_call *k)
+{
+    if (k->cmd[1] != APPID_APPLICATION)
+        return ctr_unsupported(k, "Finalize for applet 0x%08x outside the foreground application slot", k->cmd[1]);
+    if (A.running == APT_NO_APPLICATION)
+        return ctr_reply(k, 0xC880CFFAu, 1);
+    A.running = APT_NO_APPLICATION;
     return ctr_reply(k, CTR_OK, 1);
 }
 
@@ -111,11 +136,25 @@ static int get_applet_man_info(ctr_call *k)
     return ctr_reply(k, CTR_OK, 5);
 }
 
-static bool registered(uint32_t app) { return app == APPID_HOMEMENU || app == APPID_APPLICATION; }
+static bool application_registered(void) { return A.running == APT_OLD_3DS_REGISTERED; }
+
+static int count_registered_applet(ctr_call *k)
+{
+    k->cmd[2] = 1u + application_registered();
+    return ctr_reply(k, CTR_OK, 2);
+}
 
 static int is_registered(ctr_call *k)
 {
-    k->cmd[2] = registered(k->cmd[1]);
+    uint32_t app = k->cmd[1];
+    k->cmd[2] = app == APPID_ANY_SYSTEM || app == APPID_HOMEMENU || app == APPID_ALTERNATE_MENU ||
+                (app == APPID_APPLICATION && application_registered());
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int get_application_running_mode(ctr_call *k)
+{
+    k->cmd[2] = A.running;
     return ctr_reply(k, CTR_OK, 2);
 }
 
@@ -284,13 +323,14 @@ static int get_shared_font(ctr_call *k)
     return ctr_reply_handles(k, CTR_OK, 2, &o, 1);
 }
 
-/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x0044 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0101 APT:U:0x0102 APT:U:0x0104
+/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0008 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x0044 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0101 APT:U:0x0102 APT:U:0x0103 APT:U:0x0104
 static const ctr_cmd apt_cmds[] = {
     { 0x0001, "GetLockHandle", get_lock_handle },
     { 0x0002, "Initialize", initialize },
     { 0x0003, "Enable", enable },
-    { 0x0004, "Finalize", ok },
+    { 0x0004, "Finalize", finalize },
     { 0x0005, "GetAppletManInfo", get_applet_man_info },
+    { 0x0008, "CountRegisteredApplet", count_registered_applet },
     { 0x0009, "IsRegistered", is_registered },
     { 0x000B, "InquireNotification", inquire_notification },
     { 0x000C, "SendParameter", NULL },
@@ -320,6 +360,7 @@ static const ctr_cmd apt_cmds[] = {
     { 0x0058, "GetProgramID", get_program_id },
     { 0x0101, "GetTargetPlatform", no },
     { 0x0102, "CheckNew3DS", no },
+    { 0x0103, "GetApplicationRunningMode", get_application_running_mode },
     { 0x0104, "IsStandardMemoryLayout", yes },
 };
 

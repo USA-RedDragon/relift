@@ -43,8 +43,11 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+static uint64_t entry_apt_registration(rl_ctx *c, uint8_t *mem);
+
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
+    { TEXT + 4, 4, RL_FN_MAY_UNWIND, entry_apt_registration },
 };
 
 static bool boot(void)
@@ -57,7 +60,7 @@ static bool boot(void)
     memset(&u, 0, sizeof u);
     u.abi_version = RL_ABI_VERSION;
     u.ctx_size = sizeof(rl_ctx);
-    u.fn_count = 1;
+    u.fn_count = sizeof g_fns / sizeof g_fns[0];
     u.fns = g_fns;
     u.name = "3ds-test";
     const rl_unit *list[] = { &u };
@@ -87,15 +90,34 @@ static rl_ctx *caller(void)
 }
 
 /** @brief Sends n words on session h; the first 16 reply words in out. */
-static int request(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n, uint32_t *out)
+static int send_request(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n)
 {
     ctr_thread *t = ctr_self(c);
     for (uint32_t i = 0; i < n; i++)
         ctr_write32(ctr_cmdbuf(t) + 4u * i, words[i]);
     c->r[0] = h;
-    int r = svc(c, 0x32);
+    return svc(c, 0x32);
+}
+
+static void read_reply(rl_ctx *c, uint32_t *out)
+{
+    uint32_t base = ctr_cmdbuf(ctr_self(c));
     for (uint32_t i = 0; i < 16; i++)
-        out[i] = ctr_read32(ctr_cmdbuf(t) + 4u * i);
+        out[i] = ctr_read32(base + 4u * i);
+}
+
+static int request(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n, uint32_t *out)
+{
+    int r = send_request(c, h, words, n);
+    read_reply(c, out);
+    return r;
+}
+
+static int request_running(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n, uint32_t *out)
+{
+    int r = send_request(c, h, words, n);
+    if (r == RL_OK)
+        read_reply(c, out);
     return r;
 }
 
@@ -331,6 +353,88 @@ TEST(apt_serves_the_users_font_when_the_project_names_one)
     ctr_shared_font_use(NULL);
 }
 
+static void check_apt_registration_reply(rl_ctx *c, uint32_t header, uint32_t n, const uint32_t *values)
+{
+    uint32_t user = service(c, "APT:U"), system = service(c, "APT:S");
+    CHECK(user != 0 && system != 0);
+    const uint32_t query[] = { header, 0x300u };
+    const uint32_t home_ids[] = { 0x100u, 0x101u, 0x103u };
+    const uint32_t unknown[] = { 0x00090040u, 0x200u };
+    const uint32_t lifecycle[][3] = {
+        { 0x00020080u, 0x300u, 0u },
+        { 0x00030040u, 0u },
+        { 0x00040040u, 0x300u },
+    };
+    uint32_t out[16];
+    for (unsigned phase = 0; phase < 4; phase++) {
+        if (phase) {
+            uint32_t cmd = lifecycle[phase - 1][0];
+            CHECK_EQ(request_running(c, user, lifecycle[phase - 1], phase == 1 ? 3 : 2, out), RL_OK);
+            CHECK_EQ(out[0], (cmd & 0xFFFF0000u) | (phase == 1 ? 0x43u : 0x40u));
+            CHECK_EQ(out[1], CTR_OK);
+        }
+        ctr_write32(ctr_cmdbuf(ctr_self(c)) + 8u, UINT32_MAX);
+        CHECK_EQ(request_running(c, system, query, n, out), RL_OK);
+        CHECK_EQ(out[0], (header & 0xFFFF0000u) | 0x80u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], values[phase]);
+        if (header == 0x00090040u) {
+            for (unsigned i = 0; i < sizeof home_ids / sizeof home_ids[0]; i++) {
+                const uint32_t home[] = { 0x00090040u, home_ids[i] };
+                CHECK_EQ(request_running(c, system, home, 2, out), RL_OK);
+                CHECK_EQ(out[0], 0x00090080u);
+                CHECK_EQ(out[1], CTR_OK);
+                CHECK_EQ(out[2], 1u);
+            }
+            CHECK_EQ(request_running(c, system, unknown, 2, out), RL_OK);
+            CHECK_EQ(out[0], 0x00090080u);
+            CHECK_EQ(out[1], CTR_OK);
+            CHECK_EQ(out[2], 0u);
+        }
+    }
+}
+
+static uint64_t entry_apt_registration(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t values[4];
+    for (unsigned i = 0; i < 4; i++)
+        values[i] = ctr_read32(BUF + 8u + i * 4u);
+    check_apt_registration_reply(c, ctr_read32(BUF), ctr_read32(BUF + 4u), values);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_apt_registration_probe(uint32_t header, uint32_t n, const uint32_t *values)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, header);
+    ctr_write32(BUF + 4u, n);
+    for (unsigned i = 0; i < 4; i++)
+        ctr_write32(BUF + 8u + i * 4u, values[i]);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 4, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+}
+
+TEST(apt_registration_follows_enable_and_finalize)
+{
+    const uint32_t values[] = { 0, 0, 1, 0 };
+    run_apt_registration_probe(0x00090040u, 2, values);
+}
+
+TEST(apt_count_includes_home_menu_and_the_enabled_application)
+{
+    const uint32_t values[] = { 1, 1, 2, 1 };
+    run_apt_registration_probe(0x00080000u, 1, values);
+}
+
+TEST(apt_reports_old_3ds_running_modes_across_registration)
+{
+    const uint32_t values[] = { 3, 3, 1, 0 };
+    run_apt_registration_probe(0x01030000u, 1, values);
+}
+
 TEST(apt_stops_at_a_home_menu_jump)
 {
     if (!T_FIXTURE(boot()))
@@ -338,9 +442,8 @@ TEST(apt_stops_at_a_home_menu_jump)
     rl_ctx *c = caller();
     uint32_t apt = service(c, "APT:U");
     CHECK(apt != 0);
-    uint32_t out[16];
     uint32_t jump[] = { 0x002B0000u };
-    CHECK_EQ(request(c, apt, jump, 1, out), RL_PENDING);
+    CHECK_EQ(send_request(c, apt, jump, 1), RL_PENDING);
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
 }
 
