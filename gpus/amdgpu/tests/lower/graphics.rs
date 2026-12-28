@@ -30,7 +30,7 @@ fn ps5_projected_pixel_discard_uses_own_position_not_helper_mask() {
     let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
     let spv = Isa::Ps5.lower(&p, &o).expect("lane-local position discard");
     spirv_val(&spv);
-    assert!(spv[5..].iter().any(|&w| w == 0x0001_00fc));
+    assert!(spv[5..].contains(&0x0001_00fc));
 
     let mut observed = prefix.to_vec();
     observed.extend([

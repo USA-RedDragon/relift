@@ -101,6 +101,7 @@ pub(super) struct Tx {
     pub(super) wave64: bool,
     pub(super) wide_ballot: bool,
     pub(super) projected_masks: bool,
+    position_discard: bool,
     lane_array: Option<u32>,
     indexed_bank: Option<u32>,
     /// The graphics form's registers: scalar by operand code (SCC at
@@ -215,6 +216,7 @@ impl Tx {
             wave64: o.wave64 && o.workgroup.is_some(),
             wide_ballot: o.wave64,
             projected_masks: false,
+            position_discard: false,
             lane_array: None,
             indexed_bank: None,
             sregs: BTreeMap::new(),
@@ -1523,6 +1525,18 @@ impl Tx {
                 }
                 Ok(())
             }
+            Stage::Pixel if self.position_discard => {
+                let f = self.m.t_f32();
+                let ty = self.m.t_vec(f, 4);
+                let var = self.io_var(STORAGE_INPUT, ty, None, Some(15));
+                let pt = self.m.t_ptr(STORAGE_INPUT, f);
+                let zero = self.cu(0);
+                let x = self.m.emit(op::ACCESS_CHAIN, pt, &[var, zero]);
+                let x = self.m.emit(op::LOAD, f, &[x]);
+                let x = self.u(x);
+                self.set_vreg(0, zero, x);
+                Ok(())
+            }
             Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
             Stage::Compute => {
                 if let Some(g) = o.workgroup {
@@ -1987,7 +2001,22 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         && p.iter().zip(&live).any(|(i, &l)| {
             l && super::valu::compare::accepts(i) && super::ps5_zero_ballot(i).is_none()
         });
-    if needs_projection && !projected {
+    let position_discard = projects_masks
+        && matches!(variant, Variant::Default)
+        && o.stage == Stage::Pixel
+        && o.ps_input_addr == 1 << 8
+        && p.last().is_some_and(|i| i.name() == "S_ENDPGM")
+        && p.get(p.len().saturating_sub(2)).is_some_and(|i| {
+            i.name() == "EXP"
+                && i.field("TGT") == Some(0)
+                && i.field("DONE") == Some(1)
+                && i.field("VM") == Some(1)
+        })
+        && p.iter().filter(|i| i.name() == "EXP").count() == 1
+        && p[..p.len().saturating_sub(1)]
+            .iter()
+            .all(|i| !is_branch(i.name()) && i.name() != "S_ENDPGM");
+    if (needs_projection || position_discard) && !projected {
         return form("ps5: observable guest wave placement requires a launch map");
     }
     if o.wave64 && !point && !projected {
@@ -2035,6 +2064,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     };
     let mut t = Tx::new(o);
     t.projected_masks = projected;
+    t.position_discard = position_discard;
     if let Variant::Distance(reg, cull) = variant {
         t.distance = Some((reg, cull));
     }
