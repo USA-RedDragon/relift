@@ -152,9 +152,9 @@ syscalls-mips-n64	partial	5138 5155 5195 5309	Current affinity, scheduler attrib
 syscalls-mips-o32	partial	4192 4204 4205	Unchanged v3 capabilities for the caller only. Only PR_SET_NAME and PR_GET_NAME are dispatched.
 syscalls-mips-n32	partial	6123 6124 6153	Unchanged v3 capabilities for the caller only. Only PR_SET_NAME and PR_GET_NAME are dispatched.
 syscalls-mips-n64	partial	5123 5124 5153	Unchanged v3 capabilities for the caller only. Only PR_SET_NAME and PR_GET_NAME are dispatched.
-syscalls-mips-o32	partial	4080 4096 4158 4159 4160 4161 4163 4164 4165 4186 4191 4240 4312 4350 4423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
-syscalls-mips-n32	partial	6113 6116 6118 6137 6139 6140 6141 6142 6143 6144 6145 6196 6275 6314 6423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
-syscalls-mips-n64	partial	5113 5116 5118 5137 5139 5140 5141 5142 5143 5144 5145 5196 5271 5310	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
+syscalls-mips-o32	partial	4080 4096 4158 4159 4160 4161 4165 4186 4191 4240 4312 4350 4423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
+syscalls-mips-n32	partial	6113 6116 6118 6137 6139 6140 6141 6142 6145 6196 6275 6314 6423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
+syscalls-mips-n64	partial	5113 5116 5118 5137 5139 5140 5141 5142 5145 5196 5271 5310	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-o32	partial	4173 4177 4179 4181	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
 syscalls-mips-n32	partial	6045 6046 6053 6054	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
 syscalls-mips-n64	partial	5045 5046 5053 5054	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
