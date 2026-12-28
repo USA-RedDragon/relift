@@ -85,6 +85,8 @@ enum {
 #define FS_IO 0xC8804464u
 #define FS_BAD_ARCHIVE 0xC8804470u
 #define FS_DIFFERENT_ARCHIVES 0xE0C046F8u
+#define FS_UNSUPPORTED_OPEN_FLAGS 0xE0C046F8u
+#define FS_WRITE_BEYOND_END 0xE0E046C1u
 
 typedef struct fs_archive {
     bool used;
@@ -425,8 +427,8 @@ static fs_archive *archive_of(uint32_t lo, uint32_t hi)
 /** @{ */
 typedef struct fs_file {
     int fd;
-    uint64_t base;
-    bool romfs, write;
+    uint64_t base, length;
+    bool romfs, write, bounded;
     uint32_t priority;
 } fs_file;
 
@@ -446,6 +448,8 @@ static uint64_t u64_of(const uint32_t *w) { return w[0] | (uint64_t)w[1] << 32; 
 
 static uint64_t file_size(fs_file *f)
 {
+    if (f->bounded)
+        return f->length;
     struct stat st;
     if (f->fd < 0 || fstat(f->fd, &st) != 0)
         return 0;
@@ -461,6 +465,8 @@ static int file_read(ctr_call *k)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
     if (!ctr_in_mapped(k, 0, &addr, &len) || len < size)
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    if (f->bounded && (at > f->length || size > f->length - at))
+        return ctr_unsupported(k, "read beyond the subfile view");
     uint32_t done = 0;
     uint8_t buf[0x4000];
     while (done < size) {
@@ -486,6 +492,12 @@ static int file_write(ctr_call *k)
     uint32_t size = k->cmd[3], addr = 0, len = 0;
     if (!f || f->fd < 0)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (f->bounded) {
+        k->cmd[2] = 0;
+        ctr_reply(k, FS_UNSUPPORTED_OPEN_FLAGS, 2);
+        ctr_reply_mapped(k, 0);
+        return 0;
+    }
     if (!f->write)
         return ctr_reply(k, FS_DENIED, 1);
     if (!ctr_in_mapped(k, 0, &addr, &len) || len < size)
@@ -523,6 +535,8 @@ static int file_set_size(ctr_call *k)
     uint64_t n = u64_of(&k->cmd[1]);
     if (!f || f->fd < 0)
         return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (f->bounded)
+        return ctr_reply(k, FS_UNSUPPORTED_OPEN_FLAGS, 1);
     if (!f->write)
         return ctr_reply(k, FS_DENIED, 1);
     if (ftruncate(f->fd, (off_t)n) != 0)
@@ -549,6 +563,8 @@ static int file_close(ctr_call *k)
 static int file_flush(ctr_call *k)
 {
     fs_file *f = k->s->state;
+    if (f && f->fd >= 0 && f->bounded)
+        return ctr_reply(k, FS_UNSUPPORTED_OPEN_FLAGS, 1);
     if (f && f->fd >= 0 && f->write && fsync(f->fd) != 0)
         return ctr_reply(k, host_error(errno), 1);
     return ctr_reply(k, CTR_OK, 1);
@@ -569,14 +585,16 @@ static int file_get_priority(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
-/// coverage: 3ds/ipc fs:USER:File:0x0802 fs:USER:File:0x0803 fs:USER:File:0x0804 fs:USER:File:0x0805 fs:USER:File:0x0806 fs:USER:File:0x0808 fs:USER:File:0x0809 fs:USER:File:0x080A fs:USER:File:0x080B
+static int file_open_view(ctr_call *k);
+
+/// coverage: 3ds/ipc fs:USER:File:0x0801 fs:USER:File:0x080C fs:USER:File:0x0802 fs:USER:File:0x0803 fs:USER:File:0x0804 fs:USER:File:0x0805 fs:USER:File:0x0806 fs:USER:File:0x0808 fs:USER:File:0x0809 fs:USER:File:0x080A fs:USER:File:0x080B
 static const ctr_cmd file_cmds[] = {
-    { 0x0801, "OpenSubFile", NULL },        { 0x0802, "Read", file_read },
+    { 0x0801, "OpenSubFile", file_open_view },        { 0x0802, "Read", file_read },
     { 0x0803, "Write", file_write },        { 0x0804, "GetSize", file_get_size },
     { 0x0805, "SetSize", file_set_size },   { 0x0806, "GetAttributes", file_get_attributes },
     { 0x0807, "SetAttributes", NULL },      { 0x0808, "Close", file_close },
     { 0x0809, "Flush", file_flush },        { 0x080A, "SetPriority", file_set_priority },
-    { 0x080B, "GetPriority", file_get_priority }, { 0x080C, "OpenLinkFile", NULL },
+    { 0x080B, "GetPriority", file_get_priority }, { 0x080C, "OpenLinkFile", file_open_view },
 };
 
 CTR_SERVICE_TABLE(file, file_cmds)
@@ -588,6 +606,52 @@ static int reply_session(ctr_call *k, ctr_session *s)
     ctr_obj *o = &s->o;
     ctr_reply_handles(k, CTR_OK, 1, &o, 1);
     ctr_obj_unref(o);
+    return 0;
+}
+
+static int file_open_view(ctr_call *k)
+{
+    bool sub = k->r.id == 0x0801;
+    if (k->cmd[0] != (sub ? 0x08010100u : 0x080C0000u))
+        return ctr_unsupported(k, "unexpected file view packet");
+    fs_file *parent = k->s->state;
+    if (!parent || parent->fd < 0)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (parent->bounded) {
+        if (!sub)
+            return ctr_unsupported(k, "OpenLinkFile on a subfile");
+        return ctr_reply(k, FS_UNSUPPORTED_OPEN_FLAGS, 1);
+    }
+    uint64_t at = sub ? u64_of(k->cmd + 1) : 0;
+    uint64_t length = sub ? u64_of(k->cmd + 3) : 0;
+    uint64_t size = file_size(parent);
+    if (at > size || length > size - at)
+        return ctr_reply(k, FS_WRITE_BEYOND_END, 1);
+    int fd = dup(parent->fd);
+    if (fd < 0)
+        return ctr_reply(k, host_error(errno), 1);
+    fs_file *child = malloc(sizeof *child);
+    ctr_session *session = child ? ctr_session_new(&g_file_service) : NULL;
+    if (!session) {
+        free(child);
+        close(fd);
+        return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    }
+    *child = *parent;
+    child->fd = fd;
+    child->base += at;
+    child->length = length;
+    child->bounded = sub;
+    session->state = child;
+    session->o.drop = file_drop;
+    uint32_t handle, result = ctr_handle_add(&session->o, &handle);
+    ctr_obj_unref(&session->o);
+    ctr_reply(k, result, 1);
+    if (result == CTR_OK) {
+        k->cmd[0] = ctr_ipc_header(k->r.id, 1, 2);
+        k->cmd[2] = 0x10u;
+        k->cmd[3] = handle;
+    }
     return 0;
 }
 

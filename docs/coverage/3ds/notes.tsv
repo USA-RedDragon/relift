@@ -24,6 +24,8 @@ ipc	partial	cfg:u:0x0001	the configuration blocks libctru reads; any other block
 ipc	partial	cfg:u:0x0003	relifts a fixed synthetic console ID and does not implement the console-derived ID contract
 ipc	partial	boss:U:0x0019 boss:U:0x001A boss:U:0x001B boss:U:0x0021 boss:U:0x0022 boss:U:0x0023 boss:U:0x0024 boss:U:0x0025 boss:U:0x0027 boss:U:0x0028 boss:U:0x002A boss:U:0x002C boss:U:0x002D boss:U:0x0034	initialized caller lookups return the documented missing-task or missing-data result; no tasks, downloads or data writes
 ipc	partial	cam:u:* cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011	raw trimming IPC works without driver initialization in the runtime probe and Azahar; libctru camInit first calls unimplemented DriverInitialize, and console behavior before initialization is unverified
+ipc	partial	fs:USER:File:0x0802	ordinary reads and bounded reads within subfile ranges work; reads beyond the declared subfile range stop by name
+ipc	partial	fs:USER:File:0x080C	ordinary file handles can be cloned; cloning a subfile remains a named stop because the reference flattens the view while 3dbrew describes a clone
 ipc	partial	cam:u:0x0012	centers nonnegative dimensions; negative dimensions stop because 3dbrew documents signed fields and Azahar reads unsigned fields
 ipc	partial	APT:U:0x0002	fresh foreground initialization returns event handles; reinitialization after Finalize stops because event reuse and pending-signal semantics are not settled
 ipc	partial	srv::0x000C srv::0x000D	queue delivery through the notification semaphore works; publishing after receives that skipped semaphore waits stops if the semaphore is saturated while the queue has space

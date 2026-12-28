@@ -49,6 +49,7 @@ static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_apt_finalize(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_process_resources(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_fs_open_views(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
@@ -57,6 +58,7 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 12, 4, RL_FN_MAY_UNWIND, entry_apt_finalize },
     { TEXT + 16, 4, RL_FN_MAY_UNWIND, entry_cam_trim },
     { TEXT + 24, 4, RL_FN_MAY_UNWIND, entry_process_resources },
+    { TEXT + 28, 4, RL_FN_MAY_UNWIND, entry_fs_open_views },
 };
 
 static bool boot(void)
@@ -1869,6 +1871,103 @@ static bool host_text(const char *path, char *out, size_t size)
     fclose(f);
     return true;
 }
+
+static uint32_t fs_view_open_romfs(rl_ctx *c)
+{
+    uint32_t fs = service(c, "fs:USER");
+    uint32_t out[16];
+    const uint32_t init[] = { 0x08010002u, 0x20u, 0 };
+    if (!fs || request_running(c, fs, init, 3, out) != RL_OK || out[1] != CTR_OK)
+        return 0;
+    uint8_t zero[12] = {0};
+    ctr_write32(BUF + 0x800u, 0);
+    ctr_write(BUF + 0xA00u, zero, sizeof zero);
+    const uint32_t cmd[] = { 0x08030204u, 0, 3, 1, 1, 2, 12, 1, 0,
+        0x2u | 2u << 10 | 1u << 14, BUF + 0x800u, 0x2u | 12u << 14, BUF + 0xA00u };
+    if (request_running(c, fs, cmd, 13, out) != RL_OK || out[1] != CTR_OK)
+        return 0;
+    return out[3];
+}
+
+static void exercise_fs_view(rl_ctx *c)
+{
+    uint32_t original = fs_view_open_romfs(c);
+    CHECK(original);
+    unsigned mode = ctr_read32(BUF);
+    uint32_t out[16];
+    const uint32_t set_priority[] = { 0x080A0040u, 0x1234u }, get_priority[] = { 0x080B0000u };
+    const uint32_t sub[] = { 0x08010100u, 2u, 0u, 4u, 0u }, link[] = { 0x080C0000u };
+    const uint32_t size[] = { 0x08040000u }, close[] = { 0x08080000u };
+    CHECK_EQ(request_running(c, original, set_priority, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    bool clone = mode == 1;
+    CHECK_EQ(request_running(c, original, clone ? link : sub, clone ? 1 : 5, out), RL_OK);
+    CHECK_EQ(out[0], clone ? 0x080C0042u : 0x08010042u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0x10u);
+    uint32_t view = out[3];
+    CHECK(view && view != original);
+    CHECK_EQ(request_running(c, view, size, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], clone ? 10u : 4u);
+    CHECK_EQ(out[3], 0u);
+    CHECK_EQ(request_running(c, view, get_priority, 1, out), RL_OK);
+    CHECK_EQ(out[2], 0x1234u);
+    if (mode == 2) {
+        const uint32_t negative[] = { 0x08010100u, UINT32_MAX, UINT32_MAX, 1u, 0u };
+        const uint32_t beyond[] = { 0x08010100u, 8u, 0u, 3u, 0u };
+        CHECK_EQ(request_running(c, original, negative, 5, out), RL_OK);
+        CHECK_EQ(out[1], 0xE0E046C1u);
+        CHECK_EQ(request_running(c, original, beyond, 5, out), RL_OK);
+        CHECK_EQ(out[1], 0xE0E046C1u);
+        CHECK_EQ(request_running(c, view, sub, 5, out), RL_OK);
+        CHECK_EQ(out[1], 0xE0C046F8u);
+        return;
+    }
+    uint32_t bytes = clone ? 5u : 4u;
+    uint32_t read[] = { 0x080200C2u, 0u, 0u, bytes, 0xCu | bytes << 4, BUF + 0x1000u };
+    CHECK_EQ(request_running(c, view, read, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], bytes);
+    char text[5] = {0};
+    CHECK(ctr_read(BUF + 0x1000u, text, bytes));
+    CHECK(memcmp(text, clone ? "01234" : "2345", bytes) == 0);
+    CHECK_EQ(request_running(c, view, close, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, original, size, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 10u);
+}
+
+static uint64_t entry_fs_open_views(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    exercise_fs_view(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_fs_view(unsigned mode)
+{
+    char dir[512], path[600];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3ds_file_view_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    snprintf(path, sizeof path, "%s/romfs.bin", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    size_t wrote = fwrite("0123456789", 1, 10, f);
+    int closed = fclose(f);
+    CHECK_EQ(wrote, 10u);
+    CHECK_EQ(closed, 0);
+    ctr_fs_configure(path);
+    ctr_write32(BUF, mode);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 28, 0x30, &code), 0);
+    CHECK_EQ(code, 0u);
+}
+
+TEST(fs_file_view_opens_a_bounded_subfile) { run_fs_view(0); }
+TEST(fs_file_view_clones_an_ordinary_handle) { run_fs_view(1); }
+TEST(fs_file_view_rejects_invalid_and_nested_ranges) { run_fs_view(2); }
 
 TEST(fs_reads_the_romfs_and_writes_the_sd_card_and_save_data)
 {
