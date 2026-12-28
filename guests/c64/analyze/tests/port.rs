@@ -1,4 +1,6 @@
-use relift_c64_analyze::{Config, Image, Loc, SRC_RAM, analyze};
+mod order;
+use order::analyze;
+use relift_c64_analyze::{Config, Image, Loc, SRC_RAM};
 use relift_c64_formats::Prg;
 fn prg(start: u16, code: &[u8]) -> Image {
     let bytes = [start.to_le_bytes().as_slice(), code].concat();

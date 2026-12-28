@@ -2,6 +2,7 @@
 //! code at `0x40` loads the main code from `0x06001000` by PI DMA and jumps
 //! to it. No retail data.
 
+mod order;
 use relift_n64_analyze::{Boot, Options, Origin, SegmentOrigin, Source, analyze_dd};
 use relift_n64_formats::synth;
 use relift_n64_formats::{Cic, Disk};
@@ -91,7 +92,8 @@ fn ipl() -> Vec<u8> {
 #[test]
 fn an_ipl_boots_from_dmem_and_its_pi_dma_places_the_main_code() {
     let ipl = ipl();
-    let rep = analyze_dd(None, None, Some(&ipl), Options::default()).expect("analyzes");
+    let rep =
+        order::check(|| analyze_dd(None, None, Some(&ipl), Options::default())).expect("analyzes");
     assert_eq!(rep.boot, Boot::Ipl);
     assert_eq!(rep.entry, 0xA400_0040);
     let boot = rep
@@ -138,8 +140,8 @@ fn a_cartridge_boots_as_before_and_the_ipl_is_only_mapped() {
     let opts = Options {
         cic: Some(Cic::C6102),
     };
-    let with = analyze_dd(Some(&rom), None, Some(&ipl), opts).expect("analyzes");
-    let without = analyze_dd(Some(&rom), None, None, opts).expect("analyzes");
+    let with = order::check(|| analyze_dd(Some(&rom), None, Some(&ipl), opts)).expect("analyzes");
+    let without = order::check(|| analyze_dd(Some(&rom), None, None, opts)).expect("analyzes");
     assert!(matches!(with.boot, Boot::Standard(_)));
     assert_eq!(with.segments, without.segments);
     assert!(with.units.iter().all(|u| u.source != Source::Ipl));
@@ -149,7 +151,8 @@ fn a_cartridge_boots_as_before_and_the_ipl_is_only_mapped() {
 fn an_ipl_with_a_disk_adds_the_disk_as_a_source() {
     let ipl = ipl();
     let disk = Disk::parse(&synth::disk(0, 0x8010_0000, &[0u8; 0x100])).expect("parses");
-    let rep = analyze_dd(None, Some(&disk), Some(&ipl), Options::default()).expect("analyzes");
+    let rep = order::check(|| analyze_dd(None, Some(&disk), Some(&ipl), Options::default()))
+        .expect("analyzes");
     assert_eq!(rep.boot, Boot::Ipl);
     assert!(rep.segments.iter().any(|s| s.source == Source::Ipl));
 }

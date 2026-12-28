@@ -1,7 +1,8 @@
 //! Discovery on synthetic F8 programs assembled here.
 
 use relift_channelf_analyze::{
-    CART_ENTRY, Config, FIXED_SOURCE, Image, Loc, MULTI_BANKS, Miss, Report, Source, analyze,
+    CART_ENTRY, Config, FIXED_SOURCE, Image, Loc, MULTI_BANKS, Miss, Report, Source,
+    analyze as discover,
 };
 use relift_channelf_formats::Board;
 
@@ -402,4 +403,14 @@ fn installed_call_writes_after_the_return_invalidate_a_target() {
             r.unresolved
         );
     }
+}
+
+fn analyze(img: &Image, extra: &[u16], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(img, extra, config),
+        |a, b| {
+            assert_eq!(a.code, b.code);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use relift_palm_analyze::report::fourcc;
 use relift_palm_analyze::synth::{self, SWITCH_AT};
-use relift_palm_analyze::{Bank, Config, Origin, Report, analyze, traps};
+use relift_palm_analyze::{Bank, Config, Origin, Report, analyze as discover, traps};
 use relift_palm_formats::FourCc;
 use relift_palm_formats::app::{ARMC_UPPER, CODE};
 
@@ -190,4 +190,21 @@ fn both_paths_to_indirect_call() {
         assert_eq!(r.entries(bank(CODE, 1)), BTreeSet::from([0, 18, 20]));
         assert!(r.unresolved.is_empty(), "{:?}", r.unresolved);
     }
+}
+
+fn analyze(
+    rom: &relift_palm_formats::Database,
+    config: Config,
+) -> Result<Report, relift_palm_analyze::Error> {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            let (Ok(a), Ok(b)) = (a, b) else {
+                assert_eq!(a.is_ok(), b.is_ok());
+                return;
+            };
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

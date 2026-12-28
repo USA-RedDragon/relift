@@ -16,6 +16,27 @@ pub trait PathState: Clone {
     const RETIRE: bool = false;
 }
 
+thread_local! {
+    static REVERSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Compare two fresh analyses, reversing queue removal before any frontier ordering.
+pub fn check_order<T>(run: impl Fn() -> T, compare: impl FnOnce(&T, &T)) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REVERSE.set(self.0);
+        }
+    }
+    let reset = Restore(REVERSE.replace(false));
+    let fifo = run();
+    REVERSE.set(true);
+    let lifo = run();
+    drop(reset);
+    compare(&fifo, &lifo);
+    fifo
+}
+
 enum Visit<S> {
     Exact(usize),
     Latest,
@@ -30,6 +51,7 @@ pub struct Agenda<K, S: PathState, R> {
     deferred: Vec<R>,
     distinct: usize,
     history: bool,
+    reverse: bool,
     widen_after: u16,
     limit: u64,
     steps: u64,
@@ -45,6 +67,7 @@ impl<K: Clone + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
             deferred: Vec::new(),
             distinct,
             history,
+            reverse: REVERSE.get(),
             widen_after,
             limit,
             steps: 0,
@@ -112,6 +135,9 @@ impl<K: Clone + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
         K: Ord,
     {
         keys.extend(self.work.drain(..).map(|(key, _)| key));
+        if self.reverse {
+            keys.reverse();
+        }
         keys.sort_unstable();
         keys.dedup();
     }
@@ -172,7 +198,12 @@ impl<K: Clone + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
         if self.steps == self.limit {
             return None;
         }
-        let (key, visit) = self.work.pop_front()?;
+        let next = if self.reverse {
+            self.work.pop_back()
+        } else {
+            self.work.pop_front()
+        };
+        let (key, visit) = next?;
         self.steps += 1;
         let state = match visit {
             Visit::Exact(i) => S::load(&self.paths[&key][i]),
@@ -233,5 +264,22 @@ mod tests {
         }
         assert!(!q.pending());
         assert_eq!(q.steps(), 8);
+    }
+
+    #[test]
+    fn alternate_order_reverses_visits_including_replays() {
+        super::check_order(
+            || {
+                let mut q = Agenda::<u8, Bits, ()>::new(2, true, u16::MAX, 20);
+                q.push(1, Bits(1));
+                q.push(2, Bits(2));
+                q.requeue(&2);
+                std::iter::from_fn(|| q.pop().map(|(key, _)| key)).collect::<Vec<_>>()
+            },
+            |fifo, lifo| {
+                assert_eq!(*fifo, [1, 2, 2]);
+                assert_eq!(*lifo, [2, 2, 1]);
+            },
+        );
     }
 }

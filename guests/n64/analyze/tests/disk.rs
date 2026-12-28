@@ -1,6 +1,7 @@
 //! Discovery over synthetic 64DD disks: MIPS words assembled here, placed in
 //! a disk built by `relift_n64_formats::synth` (and a ROM). No game data.
 
+mod order;
 use relift_n64_analyze::{
     Boot, Options, Origin, Report, SegmentOrigin, Source, analyze_disk, analyze_disks,
 };
@@ -113,7 +114,7 @@ fn region_at(rep: &Report, off: u32) -> Option<relift_n64_analyze::Segment> {
 #[test]
 fn a_disk_only_title_boots_at_the_load_address_and_finds_code_a_later_lba_range_holds() {
     let d = disk();
-    let rep = analyze_disk(None, Some(&d), opts()).expect("analyzes");
+    let rep = order::check(|| analyze_disk(None, Some(&d), opts())).expect("analyzes");
     assert_eq!(
         rep.boot,
         Boot::Disk {
@@ -157,7 +158,7 @@ fn a_cartridge_boots_as_usual_and_the_disk_is_one_more_source() {
     b[0x1000..].fill(0);
     let at = (ENTRY - 0x8000_0400) as usize + 0x1000;
     b[at..at + 8].copy_from_slice(&bytes(&[jr(RA), NOP]));
-    let rep = analyze_disk(Some(&b), Some(&d), opts()).expect("analyzes");
+    let rep = order::check(|| analyze_disk(Some(&b), Some(&d), opts())).expect("analyzes");
     assert_eq!(rep.boot, Boot::Standard(Cic::C6102));
     assert_eq!(rep.entry, ENTRY);
     assert!(
@@ -177,7 +178,7 @@ fn a_cartridge_boots_as_usual_and_the_disk_is_one_more_source() {
 
 #[test]
 fn analyzing_nothing_is_an_error() {
-    assert!(analyze_disk(None, None, opts()).is_err());
+    assert!(order::check(|| analyze_disk(None, None, opts())).is_err());
 }
 
 const SECOND: u32 = 0x8030_0000;
@@ -195,7 +196,7 @@ fn second_disk() -> Disk {
 #[test]
 fn every_disk_is_a_source_and_its_code_becomes_units() {
     let (a, b) = (disk(), second_disk());
-    let rep = analyze_disks(None, &[&a, &b], None, opts()).expect("analyzes");
+    let rep = order::check(|| analyze_disks(None, &[&a, &b], None, opts())).expect("analyzes");
     assert_eq!(
         rep.boot,
         Boot::Disk {
@@ -222,6 +223,6 @@ fn every_disk_is_a_source_and_its_code_becomes_units() {
     );
     assert_eq!(function(&rep, FAR), Some(Origin::Prologue));
     assert_eq!(function(&rep, SECOND), Some(Origin::Prologue));
-    let one = analyze_disks(None, &[&a], None, opts()).expect("analyzes");
+    let one = order::check(|| analyze_disks(None, &[&a], None, opts())).expect("analyzes");
     assert!(one.units.iter().all(|u| u.source != Source::Disk(1)));
 }

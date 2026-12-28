@@ -1,6 +1,7 @@
 //! Discovery over synthetic ROMs: small MIPS sequences assembled here and
 //! placed in a ROM built by `relift_n64_formats::synth`. No game data.
 
+mod order;
 use relift_n64_analyze::{
     Boot, Options, Origin, Report, RspOrigin, SegmentOrigin, Source, UnresolvedKind, analyze_with,
 };
@@ -106,12 +107,14 @@ fn put(rom: &mut [u8], off: usize, words: &[u32]) {
 }
 
 fn run(rom: &[u8]) -> Report {
-    analyze_with(
-        rom,
-        Options {
-            cic: Some(Cic::C6102),
-        },
-    )
+    order::check(|| {
+        analyze_with(
+            rom,
+            Options {
+                cic: Some(Cic::C6102),
+            },
+        )
+    })
     .expect("the analysis runs")
 }
 
@@ -214,12 +217,14 @@ fn calls_return_and_a_callee_that_never_returns_ends_the_caller() {
 fn the_boot_variant_moves_the_entry_point() {
     let mut b = rom(ENTRY + 0x10_0000, 0x10_2000);
     put(&mut b, at(ENTRY), &[jr(RA), NOP]);
-    let rep = analyze_with(
-        &b,
-        Options {
-            cic: Some(Cic::C6103),
-        },
-    )
+    let rep = order::check(|| {
+        analyze_with(
+            &b,
+            Options {
+                cic: Some(Cic::C6103),
+            },
+        )
+    })
     .expect("the analysis runs");
     assert_eq!(rep.entry, ENTRY);
     assert_eq!(rep.segments[0].link, Some(ENTRY));
@@ -475,7 +480,7 @@ fn a_boot_image_of_an_unknown_variant_is_not_lifted_twice_when_its_calls_name_an
     let base = 0x8000_0400;
     let mut b = rom(base + 0x100, 0x10_2000);
     put(&mut b, 0x1000, &overlay(base, 24));
-    let rep = analyze_with(&b, Options { cic: None }).expect("the analysis runs");
+    let rep = order::check(|| analyze_with(&b, Options { cic: None })).expect("the analysis runs");
     assert_eq!(rep.boot, Boot::Unknown);
     let live: Vec<&relift_n64_analyze::Segment> = rep
         .segments
@@ -642,7 +647,7 @@ fn an_elf_image_is_booted_by_its_segments() {
             NOP,
         ],
     );
-    let rep = analyze_with(&b, Options::default()).expect("the analysis runs");
+    let rep = order::check(|| analyze_with(&b, Options::default())).expect("the analysis runs");
     assert_eq!(rep.boot, Boot::Elf(elf as u32));
     assert_eq!(rep.entry, text);
     assert_eq!(rep.segments[0].origin, SegmentOrigin::Elf);
@@ -918,7 +923,7 @@ fn the_boot_code_is_rooted_in_dmem_and_its_copy_loop_places_code() {
 fn boot_code_of_an_unknown_variant_is_not_followed() {
     let mut b = rom(ENTRY, 0x10_2000);
     put(&mut b, at(ENTRY), &[jr(RA), NOP]);
-    let rep = analyze_with(&b, Options { cic: None }).expect("the analysis runs");
+    let rep = order::check(|| analyze_with(&b, Options { cic: None })).expect("the analysis runs");
     assert_eq!(rep.boot, Boot::Unknown);
     assert!(
         !rep.segments

@@ -1,8 +1,8 @@
 //! Discovery on synthetic 65SC02 cartridges assembled here.
 
-use relift_supervision_analyze::{
-    Config, FIXED_SOURCE, Image, Loc, Miss, RAM_SOURCE, Report, analyze,
-};
+mod order;
+use order::analyze;
+use relift_supervision_analyze::{Config, FIXED_SOURCE, Image, Loc, Miss, RAM_SOURCE, Report};
 
 const BANK: usize = 0x4000;
 

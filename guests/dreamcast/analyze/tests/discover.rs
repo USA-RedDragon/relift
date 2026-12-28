@@ -4,7 +4,7 @@ use relift_dreamcast_analyze::synth::{
     Asm, NOP, RAM_CODE, REPLY_BUFFER, ROM_LEN, RTS, boot_rom, jmp, mov_b_ld, mov_i, mov_l_r0,
     ram_code, shll2,
 };
-use relift_dreamcast_analyze::{Config, Report, analyze};
+use relift_dreamcast_analyze::{Config, Report, analyze as discover};
 
 fn run(cmd: u8, check: bool) -> Report {
     analyze(&boot_rom(cmd, check), Config::default())
@@ -196,4 +196,14 @@ fn a_cmp_hs_bound_ends_a_table_that_code_pointers_continue() {
     let want: std::collections::BTreeSet<u32> = ["c0", "c1", "c2"].iter().map(|l| p0(l)).collect();
     assert_eq!(*site.1, want, "{text}");
     assert!(!r.instructions.contains_key(&p0("past")), "{text}");
+}
+
+fn analyze(rom: &[u8], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

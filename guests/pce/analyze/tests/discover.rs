@@ -4,7 +4,7 @@
 //! through an MPR set from an unknown value, code in work RAM, and the same
 //! on the SuperGrafx.
 
-use relift_pce_analyze::{CodeSrc, Config, Report, UnresolvedKind, Vector, analyze};
+use relift_pce_analyze::{CodeSrc, Config, Report, UnresolvedKind, Vector, analyze as discover};
 use relift_pce_formats::{Mapper, System};
 
 const BANK: usize = 0x2000;
@@ -242,4 +242,14 @@ fn a_zero_budget_counts_the_pending_reset_context() {
     assert_eq!(r.stats.runs, 0);
     assert_eq!(r.stats.steps, 0);
     assert_eq!(r.stats.keys, 1);
+}
+
+fn analyze(rom: &[u8], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

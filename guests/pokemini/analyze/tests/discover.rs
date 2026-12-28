@@ -5,7 +5,7 @@
 //! calls as HLE boundaries, code stored to RAM and the misses nothing
 //! resolves.
 
-use relift_pokemini_analyze::{CodeSrc, Config, Report, UnresolvedKind, analyze, slot};
+use relift_pokemini_analyze::{CodeSrc, Config, Report, UnresolvedKind, analyze as discover, slot};
 use relift_pokemini_formats::synth::{Spec, jump, rom};
 
 const LOOP: &[u8] = &[0xF1, 0xFF];
@@ -260,4 +260,14 @@ fn a_jump_nothing_resolves_is_a_miss_in_the_stop_report() {
     );
     assert!(report.contains("miss 002108 "), "{report}");
     assert!(!r.found(0x8000) && !r.found(0x1_0000));
+}
+
+fn analyze(rom: &[u8], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

@@ -1,7 +1,7 @@
 //! Each discovery pattern on a synthetic cartridge built here.
 
 use relift_genesis_analyze::synth::{Cart, STUB, hl};
-use relift_genesis_analyze::{Config, Moment, Open, Report, Stop, analyze};
+use relift_genesis_analyze::{Config, Moment, Open, Report, Stop, analyze as discover};
 
 const RESET: u32 = 0x300;
 const STOP_MASKED: [u16; 2] = [0x4E72, 0x2700];
@@ -663,6 +663,66 @@ fn a_ram_object_whose_field_holds_a_callback() {
     watcher_seeds(&r, &[(0x70A, &[0x4700])]);
 }
 
+fn call_record(c: &mut Cart, start: u32) {
+    c.words(
+        start,
+        &[
+            0x4E56, 0xFFF0, 0x486E, 0xFFF0, 0x4EB9, 0x0000, 0x1C00, 0x588F, 0x7000, 0x1039, 0x00FF,
+            0x0000, 0xD080, 0xD080, 0x2076, 0x08F0, 0x2068, 0x001E, 0x4E90,
+        ],
+    )
+    .words(start + 38, &STOP_MASKED);
+    c.words(
+        0x1C00,
+        &[
+            0x246F, 0x0004, 0x41F9, 0x00FF, 0x0A00, 0x7200, 0x2588, 0x1800, 0x41E8, 0x002E, 0x5881,
+            0x0C41, 0x0008, 0x66F0, 0x4E75,
+        ],
+    );
+}
+
+/// One predecessor supplies both callback values; the other leaves them unknown.
+/// A separate vector folds the branch that the callbacks reach with an unknown byte.
+#[test]
+fn joined_record_stores_reach_both_callbacks_and_the_unfolded_branch() {
+    for swap in [false, true] {
+        let mut c = cart();
+        c.words(RESET, &[0x4A00, 0x661C]);
+        for (at, known) in [(0x304, swap), (0x320, !swap)] {
+            if known {
+                c.words(at, &[0x223C, 0, 0x4800, 0x243C, 0, 0x4900]);
+            } else {
+                c.words(at, &[0x4E71; 6]);
+            }
+            c.words(at + 12, &[0x6000 | (0x340 - at - 14) as u16]);
+        }
+        c.words(
+            0x340,
+            &[
+                0x4E71, 0x23C1, 0x00FF, 0x0A1E, 0x23C2, 0x00FF, 0x0A4C, 0x6010,
+            ],
+        );
+        call_record(&mut c, 0x360);
+        c.vector(30, 0x400);
+        c.words(0x400, &[0x7200, 0x4EF9, 0, 0x500]);
+        c.words(0x500, &[0x4A01, 0x660C]);
+        c.words(0x504, &[0x4E75]);
+        c.words(0x510, &[0x4E71, 0x4E71, 0x4E71, 0x4E72, 0x2700]);
+        for at in [0x4800, 0x4900] {
+            c.words(at, &[0x4E71; 18]);
+            c.words(at + 36, &[0x1239, 0x00FF, 0, 0x4EF9, 0, 0x500]);
+        }
+        let r = run(&c);
+        watcher_seeds(&r, &[(0x384, &[0x4800, 0x4900])]);
+        assert!(found(&r, 0x504) && found(&r, 0x386));
+        for at in [0x4800, 0x4900] {
+            assert!((0..19).all(|i| found(&r, at + i * 2)));
+            assert!(found(&r, at + 42));
+        }
+        assert!((0..4).all(|i| found(&r, 0x510 + i * 2)));
+    }
+}
+
 #[test]
 fn a_callee_fills_the_callers_array_with_ram_records_called_through() {
     let mut c = cart();
@@ -671,21 +731,7 @@ fn a_callee_fills_the_callers_array_with_ram_records_called_through() {
     c.words(RESET + 10, &[0x23FC])
         .words(RESET + 12, &hl(0x4900));
     c.words(RESET + 16, &hl(0xFF_0A4C));
-    c.words(
-        RESET + 20,
-        &[
-            0x4E56, 0xFFF0, 0x486E, 0xFFF0, 0x4EB9, 0x0000, 0x1C00, 0x588F, 0x7000, 0x1039, 0x00FF,
-            0x0000, 0xD080, 0xD080, 0x2076, 0x08F0, 0x2068, 0x001E, 0x4E90,
-        ],
-    )
-    .words(RESET + 58, &STOP_MASKED);
-    c.words(
-        0x1C00,
-        &[
-            0x246F, 0x0004, 0x41F9, 0x00FF, 0x0A00, 0x7200, 0x2588, 0x1800, 0x41E8, 0x002E, 0x5881,
-            0x0C41, 0x0008, 0x66F0, 0x4E75,
-        ],
-    );
+    call_record(&mut c, RESET + 20);
     c.words(0x4800, &[0x4E75]).words(0x4900, &[0x4E75]);
     let r = run(&c);
     assert!(
@@ -876,4 +922,14 @@ fn joined_jump_preserves_a_known_arm_and_the_unknown_miss() {
         assert!(r.m68k.indirect[&0x330].unresolved());
         assert!(r.m68k.indirect[&0x330].proven.is_empty());
     }
+}
+
+fn analyze(rom: &[u8], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.m68k.instructions, b.m68k.instructions);
+            assert_eq!(a.m68k.unresolved, b.m68k.unresolved);
+        },
+    )
 }

@@ -1,6 +1,6 @@
 //! Discovery on synthetic 8048 programs assembled here.
 
-use relift_odyssey2_analyze::{BIOS_SOURCE, Config, Image, Loc, Miss, Source, analyze};
+use relift_odyssey2_analyze::{BIOS_SOURCE, Config, Image, Loc, Miss, Source, analyze as discover};
 use relift_odyssey2_formats::Board;
 
 fn bios(code: &[u8]) -> Vec<u8> {
@@ -341,4 +341,14 @@ fn an_unknown_page_at_return_keeps_both_continuations() {
     for p in [0, 1] {
         assert!(at(&r, p, 0x402).is_some(), "{r:?}");
     }
+}
+
+fn analyze(img: &Image, extra: &[u16], config: Config) -> relift_odyssey2_analyze::Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(img, extra, config),
+        |a, b| {
+            assert_eq!(a.code, b.code);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

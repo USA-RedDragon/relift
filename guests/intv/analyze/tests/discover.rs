@@ -1,6 +1,6 @@
 //! Discovery on synthetic CP1610 programs assembled here.
 
-use relift_intv_analyze::{Config, Image, Miss, Report, Seed, analyze};
+use relift_intv_analyze::{Config, Image, Miss, Report, Seed, analyze as discover};
 use relift_intv_formats::map::{BANKSW, Layout, PFE, READ, Range, WRITE};
 
 const R0: u16 = 0;
@@ -410,4 +410,14 @@ fn isr_discovery_spends_the_remaining_step_budget() {
     assert!(short.truncated);
     assert!(has(&short, 0x5100));
     assert!(!has(&short, 0x5102));
+}
+
+fn analyze(img: &Image, extra: &[u16], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(img, extra, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

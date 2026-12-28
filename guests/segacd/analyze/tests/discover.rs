@@ -3,7 +3,7 @@
 //! PRG-RAM through the `$020000` window in two banks with a copy routine,
 //! and releases the sub CPU. Never a real BIOS.
 
-use relift_segacd_analyze::{Config, Open, PRG_RAM_LEN, Report, analyze};
+use relift_segacd_analyze::{Config, Open, PRG_RAM_LEN, Report, analyze as discover};
 
 #[test]
 fn unknown_data_addresses_keep_main_and_sub_fallthroughs() {
@@ -454,4 +454,16 @@ fn counts() {
     assert!(s.main[0] >= 5 && s.sub[0] >= 6, "{s:?}");
     assert_eq!(s.main[3], 1, "{}", r.summary());
     assert_eq!(s.sub[3], 1, "{}", r.summary());
+}
+
+fn analyze(rom: &[u8], config: Config) -> Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.main.instructions, b.main.instructions);
+            assert_eq!(a.main.unresolved, b.main.unresolved);
+            assert_eq!(a.sub.instructions, b.sub.instructions);
+            assert_eq!(a.sub.unresolved, b.sub.unresolved);
+        },
+    )
 }

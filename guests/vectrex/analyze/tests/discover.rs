@@ -1,6 +1,6 @@
 //! Discovery on synthetic Vectrex cartridges and system ROMs assembled here.
 
-use relift_vectrex_analyze::{Config, Image, Loc, Miss, analyze};
+use relift_vectrex_analyze::{Config, Image, Loc, Miss, analyze as discover};
 use relift_vectrex_formats::synth;
 
 fn header_len() -> u16 {
@@ -308,4 +308,14 @@ fn unknown_return_resumes_only_after_the_callee_and_respects_the_budget() {
         assert!(!full.truncated);
         assert_eq!(found(&full), [b, b + 3, b + 5]);
     }
+}
+
+fn analyze(img: &Image, extra: &[Loc], config: Config) -> relift_vectrex_analyze::Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(img, extra, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

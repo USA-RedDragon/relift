@@ -4,7 +4,7 @@
 //! table, a bank switch then a far call into the switched bank, and a jump
 //! nothing resolves.
 
-use relift_ws_analyze::{Config, Loc, Report, UnresolvedKind, analyze};
+use relift_ws_analyze::{Config, Loc, Report, UnresolvedKind, analyze as discover};
 use relift_ws_formats::synth;
 
 /// A cartridge of `banks` 64 KiB banks (2 or 4) whose footer jumps to
@@ -175,4 +175,18 @@ fn a_zero_budget_counts_distinct_pending_interrupt_roots() {
     assert_eq!(r.stats.runs, 0);
     assert_eq!(r.stats.steps, 0);
     assert_eq!(r.stats.keys, 2);
+}
+
+fn analyze(rom: &[u8], config: Config) -> relift_ws_formats::Result<Report> {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            let (Ok(a), Ok(b)) = (a, b) else {
+                assert_eq!(a.is_ok(), b.is_ok());
+                return;
+            };
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

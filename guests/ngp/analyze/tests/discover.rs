@@ -3,7 +3,7 @@
 //! 0x6FCC, a BIOS call through the system call table, a bounded jump table,
 //! code copied to work RAM and a jump nothing resolves.
 
-use relift_ngp_analyze::{CodeSrc, Config, Loc, UnresolvedKind, analyze};
+use relift_ngp_analyze::{CodeSrc, Config, Loc, UnresolvedKind, analyze as discover};
 
 const START: u32 = 0x20_0040;
 
@@ -133,4 +133,14 @@ fn a_later_store_replays_the_reader_that_jumped_through_ram() {
     ]);
     let r = relift_ngp_analyze::analyze_from(&rom, &[START, writer], Config::default());
     assert!(found(&r, target), "{r:?}");
+}
+
+fn analyze(rom: &[u8], config: Config) -> relift_ngp_analyze::Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

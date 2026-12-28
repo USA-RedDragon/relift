@@ -1,9 +1,11 @@
 //! Exact discovery bounds from the synthetic CLI and emitter images.
+mod order;
 #[path = "support/programs.rs"]
 mod programs;
 #[path = "support/units.rs"]
 mod units;
-use relift_supervision_analyze::{Config, FIXED_SOURCE, Image, Loc, Miss, analyze};
+use order::analyze;
+use relift_supervision_analyze::{Config, FIXED_SOURCE, Image, Loc, Miss};
 use std::collections::{BTreeMap, BTreeSet};
 fn fixed(addr: u16) -> Loc {
     Loc {

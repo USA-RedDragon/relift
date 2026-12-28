@@ -5,7 +5,7 @@
 //! through a register nothing is known about, which are reported. Never
 //! game data.
 
-use relift_vb_analyze::{Config, UnresolvedKind, analyze};
+use relift_vb_analyze::{Config, UnresolvedKind, analyze as discover};
 use relift_vb_formats::asm::{Asm, cond};
 use relift_vb_formats::synth::{self, Spec};
 
@@ -317,4 +317,14 @@ fn a_lost_link_still_returns_with_the_callers_registers() {
     assert!(report.entries.contains(&0xffff_0200));
     assert!(report.instructions.contains_key(&0xffff_0300));
     assert!(report.unresolved.is_empty());
+}
+
+fn analyze(rom: &[u8], config: Config) -> relift_vb_analyze::Report {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.unresolved, b.unresolved);
+        },
+    )
 }

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use relift_cpu_w65c816::Mode;
-use relift_snes_analyze::{Config, Miss, Report, Stop, analyze, unit};
+use relift_snes_analyze::{Config, Miss, Report, Stop, analyze as discover, unit};
 use relift_snes_formats::synth::{Spec, cart};
 use relift_snes_formats::{Cart, Layout, Options, Target, checksum};
 
@@ -469,4 +469,18 @@ fn a_jump_through_a_ram_vector_is_a_miss() {
         .collect()
     );
     assert!(targets(&r, site).is_empty());
+}
+
+fn analyze(rom: &[u8], config: Config) -> relift_snes_formats::Result<Report> {
+    relift_discover::engine::agenda::check_order(
+        || discover(rom, config),
+        |a, b| {
+            let (Ok(a), Ok(b)) = (a, b) else {
+                assert_eq!(a.is_ok(), b.is_ok());
+                return;
+            };
+            assert_eq!(a.instructions, b.instructions);
+            assert_eq!(a.misses, b.misses);
+        },
+    )
 }

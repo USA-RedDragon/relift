@@ -1,8 +1,10 @@
 //! Discovery on synthetic Commodore 64 images assembled here.
 
+mod order;
+use order::analyze;
 use relift_c64_analyze::{
     CartError, Config, Image, Loc, Miss, Region, Report, SRC_KERNAL, SRC_RAM, SRC_ROMH, SRC_ROML,
-    analyze, io_map, region,
+    io_map, region,
 };
 use relift_c64_formats::{Cartridge, Prg, synth};
 use relift_ir::AddrClass;
