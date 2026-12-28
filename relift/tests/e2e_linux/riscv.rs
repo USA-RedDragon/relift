@@ -185,6 +185,26 @@ fn check_socket_calls(xlen: u8) {
 }
 
 #[test]
+fn rv32_uses_shared_scheduler_priority_bounds() {
+    check_scheduler_priority_bounds(32);
+}
+
+#[test]
+fn rv64_uses_shared_scheduler_priority_bounds() {
+    check_scheduler_priority_bounds(64);
+}
+
+fn check_scheduler_priority_bounds(xlen: u8) {
+    check_source(
+        xlen,
+        "sched-priority",
+        ("c", include_str!("sched_priority.c")),
+        b"",
+        0,
+    );
+}
+
+#[test]
 fn rv32_uses_shared_process_ids() {
     check_process_ids(32);
 }

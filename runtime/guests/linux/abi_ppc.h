@@ -107,6 +107,8 @@ enum {
     PPC_munlockall = 153,
     PPC_sched_getscheduler = 157,
     PPC_sched_yield = 158,
+    PPC_sched_get_priority_max = 159,
+    PPC_sched_get_priority_min = 160,
     PPC_nanosleep = 162,
     PPC_mremap = 163,
     PPC_getresuid = 165,

@@ -487,6 +487,15 @@ fn ppc32_basic_file_mutations_match_the_native_kernel() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
+fn ppc32_uses_shared_scheduler_priority_bounds() {
+    check_ppc32_c_fixture(
+        "linux-ppc-sched-priority",
+        include_bytes!("e2e_linux/sched_priority.c"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
 fn ppc32_uses_shared_numa_policy() {
     check_ppc32_c_fixture(
         "linux-ppc-numa-policy",

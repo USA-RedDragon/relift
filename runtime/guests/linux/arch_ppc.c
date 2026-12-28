@@ -857,6 +857,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_sched_setattr: id = NR_sched_setattr; break;
     case PPC_sched_getattr: id = NR_sched_getattr; break;
     case PPC_sched_getscheduler: id = NR_sched_getscheduler; break;
+    case PPC_sched_get_priority_max: id = NR_sched_get_priority_max; break;
+    case PPC_sched_get_priority_min: id = NR_sched_get_priority_min; break;
     case PPC_sched_getaffinity: id = NR_sched_getaffinity; break;
     case PPC_sched_setaffinity: id = NR_sched_setaffinity; break;
     case PPC_set_tid_address: id = NR_set_tid_address; break;
