@@ -585,9 +585,7 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = value(g, &a[2])?;
             let y = value(g, &a[3])?;
             let gd = g.gd();
-            g.effect(format!(
-                "st.fp_cmp(b, {test}, {fmt:#x}, {x}, {y}, {gd});"
-            ));
+            g.effect(format!("st.fp_cmp(b, {test}, {fmt:#x}, {x}, {y}, {gd});"));
             V::Unit
         }
         "MIPS_Random" => g.dy(K::Bits(64), "st.random(b)"),
