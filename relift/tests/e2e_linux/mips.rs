@@ -499,6 +499,30 @@ mod file_fcntl {
     }
 }
 
+mod file_stat {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_stat.S"),
+            b"K",
+            45,
+            None,
+            Some(b"file"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
 mod vectors {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(
