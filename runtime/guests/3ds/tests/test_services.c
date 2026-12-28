@@ -2314,6 +2314,145 @@ TEST(soc_refuses_wildcard_bind)
     CHECK_EQ(request(c, soc, bind, 7, out), RL_PENDING);
 }
 
+static uint32_t soc_bound_udp_fixture(rl_ctx *c, uint32_t soc, uint16_t *port)
+{
+    uint32_t fd = soc_open_fixture(c, soc, false), out[16];
+    const uint32_t address = BUF + CTR_PAGE;
+    const uint8_t addr[] = { 8, 2, 0, 0, 127, 0, 0, 1 };
+    if (!fd || !ctr_write(address, addr, sizeof addr))
+        return 0;
+    const uint32_t bind[] = { 0x00050084u, fd, 8, 0x20, 0, 0x20002, address };
+    if (request(c, soc, bind, 7, out) != RL_OK || out[1] || out[2])
+        return 0;
+    receive_buffer(c, 0, address, 28);
+    const uint32_t name[] = { 0x00170082u, fd, 28, 0x20, 0 };
+    uint8_t got[8];
+    if (request(c, soc, name, 5, out) != RL_OK || out[1] || out[2] || !ctr_read(address, got, sizeof got))
+        return 0;
+    *port = (uint16_t)((uint16_t)got[2] << 8 | got[3]);
+    const uint32_t nonblock[] = { 0x001300C2u, fd, 4, 4, 0x20, 0 };
+    if (!*port || request(c, soc, nonblock, 6, out) != RL_OK || out[1] || out[2])
+        return 0;
+    return fd;
+}
+
+static void soc_udp_transfer(bool mapped, bool reading)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    const uint32_t loopback = 0x7F000001u, address = BUF + CTR_PAGE, payload = BUF + 2 * CTR_PAGE;
+    rl_net_sock *server = rl_net_udp(loopback, 0);
+    CHECK(server != NULL);
+    uint16_t server_port = 0, guest_port = 0;
+    CHECK(rl_net_local(server, NULL, &server_port) && server_port);
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc_init_fixture(c, soc));
+    uint32_t fd = soc_bound_udp_fixture(c, soc, &guest_port);
+    CHECK(fd != 0);
+    uint8_t bytes[0x2000], actual[sizeof bytes];
+    const uint32_t len = mapped ? (uint32_t)sizeof bytes : 57u;
+    for (uint32_t i = 0; i < len; i++)
+        bytes[i] = (uint8_t)(31u * i + 27u);
+    const uint8_t addr[] = { 8, 2, (uint8_t)(server_port >> 8), (uint8_t)server_port, 127, 0, 0, 1 };
+    if (reading) {
+        CHECK_EQ(rl_net_sendto(server, bytes, len, loopback, guest_port), len);
+        receive_buffer(c, 0, mapped ? address : payload, mapped ? 28 : len);
+        if (!mapped)
+            receive_buffer(c, 1, address, 28);
+        const uint32_t cmd[] = { mapped ? 0x00070104u : 0x00080102u, fd, len, 0, 28, 0x20, 0,
+                                 len << 4 | 12u, payload };
+        CHECK_EQ(request(c, soc, cmd, mapped ? 9 : 7, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], len);
+        if (!mapped)
+            CHECK_EQ(out[3], len);
+        CHECK(ctr_read(payload, actual, len));
+        CHECK(memcmp(actual, bytes, len) == 0);
+        CHECK(ctr_read(address, actual, sizeof addr));
+        CHECK(memcmp(actual, addr, sizeof addr) == 0);
+    } else {
+        CHECK(ctr_write(address, addr, sizeof addr));
+        CHECK(ctr_write(payload, bytes, len));
+        const uint32_t dest = 8u << 14 | 1u << 10 | 2u;
+        const uint32_t cmd[] = { mapped ? 0x00090106u : 0x000A0106u, fd, len, 0, 8, 0x20, 0,
+                                 mapped ? dest : len << 14 | 2u << 10 | 2u, mapped ? address : payload,
+                                 mapped ? len << 4 | 10u : dest, mapped ? payload : address };
+        CHECK_EQ(request(c, soc, cmd, 11, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], len);
+        const uint8_t events[] = { RL_NET_IN };
+        uint8_t got[1];
+        CHECK_EQ(rl_net_poll(&server, events, got, 1, 500), 1);
+        uint32_t ip = 0;
+        uint16_t port = 0;
+        CHECK_EQ(rl_net_recvfrom(server, actual, sizeof actual, &ip, &port), len);
+        CHECK_EQ(ip, loopback);
+        CHECK_EQ(port, guest_port);
+        CHECK(memcmp(actual, bytes, len) == 0);
+    }
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+    rl_net_close(server);
+}
+
+TEST(soc_loopback_receive_static) { soc_udp_transfer(false, true); }
+TEST(soc_loopback_receive_mapped) { soc_udp_transfer(true, true); }
+TEST(soc_loopback_send_static) { soc_udp_transfer(false, false); }
+TEST(soc_loopback_send_mapped) { soc_udp_transfer(true, false); }
+
+static void soc_unbound_udp_send(bool deny)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    const uint32_t loopback = 0x7F000001u, address = BUF + CTR_PAGE, payload = address + 32;
+    rl_net_sock *server = rl_net_udp(loopback, 0);
+    CHECK(server != NULL);
+    uint16_t port = 0;
+    CHECK(rl_net_local(server, NULL, &port) && port);
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc_init_fixture(c, soc));
+    uint32_t fd = soc_open_fixture(c, soc, false);
+    CHECK(fd != 0);
+    const uint32_t nonblock[] = { 0x001300C2u, fd, 4, 4, 0x20, 0 };
+    CHECK_EQ(request(c, soc, nonblock, 6, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    const uint8_t addr[] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, deny ? 0 : 127, 0, 0, deny ? 0 : 1 };
+    CHECK(ctr_write(address, addr, sizeof addr));
+    const uint8_t byte = 0xA6;
+    CHECK(ctr_write(payload, &byte, 1));
+    const uint32_t cmd[] = { 0x000A0106u, fd, 1, 0, 8, 0x20, 0, 0x4802, payload, 0x20402, address };
+    int result = request(c, soc, cmd, 11, out);
+    const uint8_t events[] = { RL_NET_IN };
+    uint8_t got[1];
+    if (deny) {
+        CHECK_EQ(result, RL_PENDING);
+        CHECK_EQ(rl_net_poll(&server, events, got, 1, 0), 0);
+    } else {
+        CHECK_EQ(result, RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 1u);
+        CHECK_EQ(rl_net_poll(&server, events, got, 1, 500), 1);
+        uint8_t received = 0;
+        CHECK_EQ(rl_net_recvfrom(server, &received, 1, NULL, &port), 1);
+        CHECK_EQ(received, byte);
+        receive_buffer(c, 0, address, 28);
+        const uint32_t name[] = { 0x00170082u, fd, 28, 0x20, 0 };
+        CHECK_EQ(request(c, soc, name, 5, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+        uint8_t local[8];
+        CHECK(ctr_read(address, local, sizeof local));
+        const uint8_t expected[] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, 127, 0, 0, 1 };
+        CHECK(memcmp(local, expected, sizeof expected) == 0);
+        CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+    }
+    rl_net_close(server);
+}
+
+TEST(soc_unbound_udp_send_binds_to_loopback) { soc_unbound_udp_send(false); }
+TEST(soc_unbound_udp_refuses_wildcard_destination) { soc_unbound_udp_send(true); }
+
 TEST(network_initializers_follow_libctru_buffer_lifetimes)
 {
     if (!T_FIXTURE(boot()))

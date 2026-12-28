@@ -105,6 +105,7 @@ static int socket_errno(int error)
     case ECONNABORTED: return -13;
     case ECONNREFUSED: return -14;
     case ECONNRESET: return -15;
+    case EDESTADDRREQ: return -17;
     case EHOSTUNREACH: return -23;
     case EINPROGRESS: return -26;
     case EINTR: return -27;
@@ -112,6 +113,7 @@ static int socket_errno(int error)
     case EIO: return -29;
     case EISCONN: return -30;
     case EMFILE: return -33;
+    case EMSGSIZE: return -35;
     case ENETDOWN: return -38;
     case ENETRESET: return -39;
     case ENETUNREACH: return -40;
@@ -154,12 +156,11 @@ static bool socket_transfer(const ctr_call *k, uint32_t header)
 
 static bool loopback(uint32_t ip) { return ip >> 24 == 127; }
 
-static bool read_socket_address(const ctr_call *k, uint32_t *ip, uint16_t *port)
+static bool read_socket_address(const ctr_call *k, uint32_t index, uint32_t length, uint32_t *ip, uint16_t *port)
 {
     uint8_t addr[8];
     uint32_t address, size;
-    if (k->cmd[2] < sizeof addr || k->r.static_count != 1 ||
-        !ctr_in_static(k, 0, &address, &size) || size != sizeof addr ||
+    if (length < sizeof addr || !ctr_in_static(k, index, &address, &size) || size != sizeof addr ||
         !ctr_mem_ok(address, sizeof addr, false) || !ctr_read(address, addr, sizeof addr) ||
         addr[0] != sizeof addr || addr[1] != 2)
         return false;
@@ -169,19 +170,36 @@ static bool read_socket_address(const ctr_call *k, uint32_t *ip, uint16_t *port)
 }
 
 #if !defined(__wasm__)
-static bool socket_address_output(const ctr_call *k)
+static bool socket_output(const ctr_call *k, uint32_t index, uint32_t size)
 {
-    uint32_t desc = ctr_read32(k->t->tls + 0x180u);
-    uint32_t addr = ctr_read32(k->t->tls + 0x184u);
-    return k->cmd[2] == 28 && (desc & 0x3FFFu) == 2u && desc >> 14 >= 28 && ctr_mem_ok(addr, 28, true);
+    uint32_t desc = ctr_read32(k->t->tls + 0x180u + 8u * index);
+    uint32_t addr = ctr_read32(k->t->tls + 0x184u + 8u * index);
+    uint32_t tag = desc & 0x3FFFu;
+    return (tag == 2u || tag == (index << 10 | 2u)) && desc >> 14 >= size && ctr_mem_ok(addr, size, true);
+}
+
+static bool write_socket_address(ctr_call *k, uint32_t index, uint32_t ip, uint16_t port)
+{
+    uint8_t buf[28] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, (uint8_t)(ip >> 24),
+                        (uint8_t)(ip >> 16), (uint8_t)(ip >> 8), (uint8_t)ip };
+    return ctr_reply_static_out(k, index, buf, sizeof buf);
 }
 
 static bool reply_socket_address(ctr_call *k, int result, uint32_t ip, uint16_t port)
 {
-    uint8_t buf[28] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, (uint8_t)(ip >> 24),
-                        (uint8_t)(ip >> 16), (uint8_t)(ip >> 8), (uint8_t)ip };
     socket_result(k, result);
-    return ctr_reply_static_out(k, 0, buf, sizeof buf);
+    return write_socket_address(k, 0, ip, port);
+}
+
+static int bind_loopback_datagram(struct soc_socket *slot)
+{
+    if (slot->bound)
+        return 0;
+    int error = 0;
+    if (!rl_net_bind(slot->host, 0x7F000001u, 0, &error))
+        return error;
+    slot->bound = true;
+    return 0;
 }
 #endif
 
@@ -218,7 +236,7 @@ static int socket_operation(ctr_call *k)
     }
     uint32_t ip;
     uint16_t port;
-    if (!read_socket_address(k, &ip, &port) || !(ip >> 24))
+    if (k->r.static_count != 1 || !read_socket_address(k, 0, k->cmd[2], &ip, &port) || !(ip >> 24))
         return ctr_unsupported(k, "expected IPv4 destination");
 #if defined(__wasm__)
     if (loopback(ip))
@@ -231,7 +249,8 @@ static int socket_operation(ctr_call *k)
         return socket_result(k, -38);
     if (slot->type == 1 && !(slot->flags & 4u))
         return ctr_unsupported(k, "blocking loopback connect");
-    return socket_host_result(k, rl_net_connect(slot->host, ip, port));
+    int error = slot->type == 2 ? bind_loopback_datagram(slot) : 0;
+    return socket_host_result(k, error ? error : rl_net_connect(slot->host, ip, port));
 #endif
 }
 
@@ -256,7 +275,7 @@ static int socket_endpoint(ctr_call *k)
     case 5: {
         uint32_t ip;
         uint16_t port;
-        if (!read_socket_address(k, &ip, &port) || k->cmd[2] != 8 || !loopback(ip))
+        if (k->r.static_count != 1 || k->cmd[2] != 8 || !read_socket_address(k, 0, 8, &ip, &port) || !loopback(ip))
             return ctr_unsupported(k, "bind requires an explicit IPv4 loopback address");
         int error = 0;
         if (!rl_net_bind(slot->host, ip, port, &error))
@@ -267,7 +286,7 @@ static int socket_endpoint(ctr_call *k)
     default:
         break;
     }
-    if (!socket_address_output(k))
+    if (k->cmd[2] != 28 || !socket_output(k, 0, 28))
         return ctr_unsupported(k, "expected writable IPv4 address output of 28 bytes");
     uint32_t ip;
     uint16_t port;
@@ -297,6 +316,110 @@ static int socket_endpoint(ctr_call *k)
 #endif
 }
 
+#if !defined(__wasm__)
+static bool datagram_payload(const ctr_call *k, bool receive, bool mapped, uint32_t len, uint32_t *address)
+{
+    uint32_t size;
+    if (mapped)
+        return k->r.mapped_count == 1 && k->r.mapped[0].perm == (receive ? CTR_PERM_W : CTR_PERM_R) &&
+               ctr_in_mapped(k, 0, address, &size) && size == len;
+    if (k->r.mapped_count)
+        return false;
+    if (receive)
+        return socket_output(k, 0, len);
+    return ctr_in_static(k, 2, address, &size) && size == len && ctr_mem_ok(*address, len, false);
+}
+
+static int datagram_send(ctr_call *k, struct soc_socket *slot, bool mapped, uint32_t len, uint32_t address)
+{
+    uint32_t ip;
+    uint16_t port;
+    if (k->r.static_count != (mapped ? 1u : 2u) || k->cmd[4] != 8 ||
+        !read_socket_address(k, 1, 8, &ip, &port) || !loopback(ip))
+        return ctr_unsupported(k, "sendto requires an explicit IPv4 loopback destination");
+    uint8_t *buf = malloc(len);
+    if (!buf)
+        return socket_host_result(k, ENOMEM);
+    if (!ctr_read(address, buf, len)) {
+        free(buf);
+        return ctr_unsupported(k, "sendto payload is not readable");
+    }
+    int error = bind_loopback_datagram(slot);
+    long count = error ? -1 : rl_net_sendto_error(slot->host, buf, len, ip, port, &error);
+    free(buf);
+    if (count < 0)
+        return socket_host_result(k, error);
+    socket_result(k, (int)count);
+    if (mapped)
+        ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int datagram_receive(ctr_call *k, struct soc_socket *slot, bool mapped, uint32_t len, uint32_t address)
+{
+    unsigned addr_index = mapped ? 0u : 1u;
+    if (!slot->bound || k->r.static_count || k->cmd[4] != 28 || !socket_output(k, addr_index, 28))
+        return ctr_unsupported(k, "recvfrom requires a loopback bind and writable IPv4 address output");
+    uint8_t *buf = malloc(len);
+    if (!buf)
+        return socket_host_result(k, ENOMEM);
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    int error = 0;
+    long count = rl_net_recvfrom_error(slot->host, buf, len, &ip, &port, &error);
+    if (count < 0) {
+        free(buf);
+        int result = socket_errno(error);
+        if (result >= 0)
+            return ctr_unsupported(k, "unmapped host socket error");
+        k->cmd[2] = (uint32_t)result;
+        k->cmd[3] = 0;
+        return ctr_reply(k, CTR_OK, mapped ? 2 : 3);
+    }
+    if (!loopback(ip)) {
+        free(buf);
+        return ctr_unsupported(k, "recvfrom requires a loopback peer");
+    }
+    uint32_t n = (uint32_t)count;
+    k->cmd[2] = n;
+    k->cmd[3] = n;
+    ctr_reply(k, CTR_OK, mapped ? 2 : 3);
+    bool copied = mapped ? (!n || ctr_write(address, buf, n)) : ctr_reply_static_out(k, 0, buf, n);
+    free(buf);
+    if (!copied || !write_socket_address(k, addr_index, ip, port))
+        return ctr_unsupported(k, "recvfrom output is not writable");
+    if (mapped)
+        ctr_reply_mapped(k, 0);
+    return 0;
+}
+#endif
+
+static int socket_datagram(ctr_call *k)
+{
+#if defined(__wasm__)
+    return ctr_unsupported(k, "native socket backend unavailable");
+#else
+    bool receive = k->r.id <= 8;
+    bool mapped = k->r.id == 7 || k->r.id == 9;
+    uint32_t header = ctr_ipc_header(k->r.id, 4, receive ? (mapped ? 4 : 2) : 6);
+    if (!socket_transfer(k, header))
+        return ctr_unsupported(k, "expected an IPv4 datagram request with process ID");
+    if (k->s != socket_owner)
+        return ctr_reply(k, 0xD8E07006u, 1);
+    struct soc_socket *slot = socket_at(k->cmd[1]);
+    if (!slot)
+        return ctr_reply(k, 0xD8E07007u, 1);
+    if (slot->type != 2 || !(slot->flags & 4u) || k->cmd[3])
+        return ctr_unsupported(k, "expected a nonblocking IPv4 datagram with no message flags");
+    uint32_t address = 0, len = k->cmd[2];
+    if (!len || len > (mapped ? 65507u : 0x2000u) || !datagram_payload(k, receive, mapped, len, &address))
+        return ctr_unsupported(k, "expected an IPv4 datagram payload matching the IPC buffer");
+    if (receive)
+        return datagram_receive(k, slot, mapped, len, address);
+    return datagram_send(k, slot, mapped, len, address);
+#endif
+}
+
 /** @brief https://3dbrew.org/wiki/SOCU:fcntl and libctru services/soc/soc_fcntl.c.
  * The guest flag bit is independent of the host's O_NONBLOCK. */
 static int socket_flags(ctr_call *k)
@@ -314,7 +437,7 @@ static int socket_flags(ctr_call *k)
     return socket_result(k, 0);
 }
 
-/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0003 soc:U:0x0004 soc:U:0x0005 soc:U:0x0006 soc:U:0x000B soc:U:0x0013 soc:U:0x0017 soc:U:0x0018 soc:U:0x0019 http:C:0x0001
+/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0003 soc:U:0x0004 soc:U:0x0005 soc:U:0x0006 soc:U:0x0007 soc:U:0x0008 soc:U:0x0009 soc:U:0x000A soc:U:0x000B soc:U:0x0013 soc:U:0x0017 soc:U:0x0018 soc:U:0x0019 http:C:0x0001
 static const ctr_cmd soc_cmds[] = {
     { 0x0001, "InitializeSockets", initialize_sockets },
     { 0x0002, "socket", socket_open },
@@ -322,6 +445,10 @@ static const ctr_cmd soc_cmds[] = {
     { 0x0004, "accept", socket_endpoint },
     { 0x0005, "bind", socket_endpoint },
     { 0x0006, "connect", socket_operation },
+    { 0x0007, "recvfrom_other", socket_datagram },
+    { 0x0008, "recvfrom", socket_datagram },
+    { 0x0009, "sendto_other", socket_datagram },
+    { 0x000A, "sendto", socket_datagram },
     { 0x000B, "close", socket_operation },
     { 0x0013, "fcntl", socket_flags },
     { 0x0017, "getsockname", socket_endpoint },
