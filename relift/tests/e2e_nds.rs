@@ -1072,6 +1072,9 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
 #[path = "fixtures/nds_installed_saves.rs"]
 mod installed_saves;
 
+#[path = "fixtures/nds_sd_fat.rs"]
+mod sd_fat;
+
 const WIFI_PEEKS: [u32; 7] = [
     0x0210_0090,
     0x0210_0094,
