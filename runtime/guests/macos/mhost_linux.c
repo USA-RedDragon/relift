@@ -56,7 +56,20 @@ static void unescape(char *s)
     *w = 0;
 }
 
-static uint32_t mount_flags(const char *opts, const char *on, const char *from)
+static bool mount_type_is_local(const char *type)
+{
+    static const char *const local[] = {
+        "bcachefs", "btrfs", "devtmpfs", "erofs", "exfat", "ext2", "ext3", "ext4", "f2fs", "fuseblk", "hfs", "hfsplus",
+        "iso9660", "jfs", "msdos", "nilfs2", "ntfs", "ntfs3", "overlay", "ramfs", "reiserfs", "rootfs",
+        "squashfs", "tmpfs", "ubifs", "udf", "vfat", "xfs", "zfs",
+    };
+    for (size_t i = 0; i < sizeof local / sizeof local[0]; i++)
+        if (!strcmp(type, local[i]))
+            return true;
+    return false;
+}
+
+static uint32_t mount_flags(const char *opts, const char *on, const char *type)
 {
     uint32_t f = 0;
     char o[512];
@@ -74,11 +87,28 @@ static uint32_t mount_flags(const char *opts, const char *on, const char *from)
         else if (!strcmp(t, "noatime"))
             f |= MH_MNT_NOATIME;
     }
-    if (from[0] == '/')
+    if (mount_type_is_local(type))
         f |= MH_MNT_LOCAL;
     if (!strcmp(on, "/"))
         f |= MH_MNT_ROOTFS;
     return f;
+}
+
+bool mh_linux_mountinfo(const char *line, mh_volume *out)
+{
+    char on[1024], opts[512], type[64], from[1024];
+    const char *dash = strstr(line, " - ");
+    if (!dash || sscanf(line, "%*s %*s %*s %*s %1023s %511s", on, opts) != 2 ||
+        sscanf(dash + 3, "%63s %1023s", type, from) != 2)
+        return false;
+    unescape(on);
+    unescape(from);
+    memset(out, 0, sizeof *out);
+    snprintf(out->on, sizeof out->on, "%s", on);
+    snprintf(out->from, sizeof out->from, "%s", from);
+    snprintf(out->type, sizeof out->type, "%s", type);
+    out->flags = mount_flags(opts, on, type);
+    return true;
 }
 
 int64_t mh_volumes(mh_volume *v, size_t max)
@@ -89,23 +119,14 @@ int64_t mh_volumes(mh_volume *v, size_t max)
     size_t n = 0;
     char line[4096];
     while (n < max && fgets(line, sizeof line, f)) {
-        char on[1024], opts[512], type[64], from[1024];
-        char *dash = strstr(line, " - ");
-        if (!dash || sscanf(line, "%*s %*s %*s %*s %1023s %511s", on, opts) != 2 ||
-            sscanf(dash + 3, "%63s %1023s", type, from) != 2)
+        mh_volume *x = &v[n];
+        if (!mh_linux_mountinfo(line, x))
             continue;
-        unescape(on);
-        unescape(from);
         struct statfs sf;
         struct stat st;
-        if (statfs(on, &sf) != 0 || stat(on, &st) != 0)
+        if (statfs(x->on, &sf) != 0 || stat(x->on, &st) != 0)
             continue;
-        mh_volume *x = &v[n++];
-        memset(x, 0, sizeof *x);
-        snprintf(x->on, sizeof x->on, "%s", on);
-        snprintf(x->from, sizeof x->from, "%s", from);
-        snprintf(x->type, sizeof x->type, "%s", type);
-        x->flags = mount_flags(opts, on, from);
+        n++;
         x->fsid0 = (uint32_t)st.st_dev;
         x->fsid1 = (uint32_t)sf.f_type;
         x->bsize = (uint32_t)sf.f_bsize;

@@ -596,6 +596,34 @@ TEST(getattrlist_volume_info_packs_as_the_mac_does)
  * the format the layer's reply follows: length, devid, fsid, capabilities and valid masks, uuid. */
 #endif
 
+#if defined(__linux__)
+TEST(linux_mountinfo_distinguishes_local_and_remote_filesystems)
+{
+    static const struct { const char *line; uint32_t flags; } cases[] = {
+        { "71 24 0:22 / / rw,relatime - overlay composefs rw", MH_MNT_LOCAL | MH_MNT_ROOTFS },
+        { "71 24 0:22 / /merged rw - overlay overlay rw", MH_MNT_LOCAL },
+        { "72 24 0:23 / /run rw,nosuid,nodev - tmpfs tmpfs rw", MH_MNT_LOCAL | MH_MNT_NOSUID | MH_MNT_NODEV },
+        { "73 24 0:24 / /pool rw - zfs pool/name rw", MH_MNT_LOCAL },
+        { "74 24 0:25 / /home ro - btrfs /dev/mapper/root ro", MH_MNT_LOCAL | MH_MNT_RDONLY },
+        { "75 24 0:26 / /net rw - nfs host:/path rw", 0 },
+        { "76 24 0:27 / /net rw - nfs4 host:/path rw", 0 },
+        { "77 24 0:28 / /net rw - cifs //host/share rw", 0 },
+        { "78 24 0:29 / /net rw - smb3 //host/share rw", 0 },
+        { "79 24 0:30 / /net rw - 9p shared rw", 0 },
+        { "80 24 0:31 / /net rw - ceph 10.0.0.1:/ rw", 0 },
+        { "81 24 0:32 / /net rw - fuse.sshfs user@host:/path rw", 0 },
+        { "82 24 0:33 / /net rw - unknown host:/path rw", 0 },
+        { "83 24 0:34 / /fuse rw - fuse.custom /var/data rw", 0 },
+        { "84 24 8:17 / /media/windows ro - fuseblk /dev/sdb1 ro", MH_MNT_LOCAL | MH_MNT_RDONLY },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        mh_volume volume;
+        CHECK(mh_linux_mountinfo(cases[i].line, &volume));
+        CHECK_EQ(volume.flags, cases[i].flags);
+    }
+}
+#endif
+
 TEST(the_m2_volume_reply_has_the_layout_the_layer_writes)
 {
     static const uint8_t m2[64] = { 0x40, 0, 0, 0, 0x13, 0, 0, 1, 0x13, 0, 0, 1, 0x1a, 0, 0, 0, 0xdf, 0x6e, 0x9b, 0x03, 0xc7, 0x6f,

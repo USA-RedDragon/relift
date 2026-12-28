@@ -218,6 +218,11 @@ typedef struct mh_vmstat {
 /** @brief Fills out with the host's memory counters. */
 int64_t mh_vm_stats(mh_vmstat *out);
 
+#if defined(__linux__)
+/** @brief Parses the name, source, type and flags of one Linux mountinfo record. */
+bool mh_linux_mountinfo(const char *line, mh_volume *out);
+#endif
+
 /** @brief The host's mounted volumes, at most max; how many. */
 int64_t mh_volumes(mh_volume *v, size_t max);
 /** @brief The volume that holds host path path (the longest mount point above its real path). */
