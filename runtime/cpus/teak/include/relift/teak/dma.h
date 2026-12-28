@@ -20,6 +20,7 @@ typedef struct {
     rl_teak_ahbm ports[3];
     uint16_t aux[3];
     rl_teak_bus_fn bus;
+    const char *(*preflight)(void *, bool, uint32_t, unsigned, unsigned);
     rl_teak_memory_fn memory;
     void *opaque;
 } rl_teak_dma;
@@ -89,6 +90,10 @@ static inline const char *rl_teak_ahbm_transfer(rl_teak_dma *dma, bool write, ui
     if (!dma->bus || !port || !!(port->direction & 0x100) != write) return "teak.dma.external";
     unsigned width = 1u << ((port->config >> 4) & 3);
     unsigned burst = rl_teak_burst(port);
+    if (!port->used && dma->preflight) {
+        const char *error = dma->preflight(dma->opaque, write, address, width, burst);
+        if (error) return error;
+    }
     if (write) {
         if (!port->used) port->start = address;
         port->values[port->used++] = wide && (address & 1) ? *value >> 16 : *value;

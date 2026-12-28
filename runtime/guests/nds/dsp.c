@@ -11,6 +11,7 @@ typedef struct nds_dsp port;
 static void transfer(rl_sched *sched, rl_event *event, uint64_t now);
 static uint16_t host_status(void *opaque);
 static bool memory(void *, bool, bool, uint32_t, uint16_t *);
+static const char *preflight(void *, bool, uint32_t, unsigned, unsigned);
 static bool external(void *, bool, uint32_t, unsigned, uint32_t *);
 
 void nds_dsp_reset(rl_nds *m)
@@ -32,6 +33,7 @@ void nds_dsp_reset(rl_nds *m)
     p->cpu.dma.opaque = m;
     p->cpu.dma.memory = memory;
     p->cpu.dma.bus = external;
+    p->cpu.dma.preflight = preflight;
     p->cfg = 1;
 }
 
@@ -123,17 +125,68 @@ static bool memory(void *opaque, bool program, bool write, uint32_t address, uin
     return true;
 }
 
+static bool accessible(rl_nds *m, bool write, uint32_t address, unsigned width)
+{
+    uint8_t *p;
+    if ((width != 1 && width != 2 && width != 4) || (address & (width - 1))) return false;
+    switch (address >> 24) {
+    case 2: break;
+    case 3:
+        if (nds_nwram_at(m, RL_NDS_ARM9, address, &p) || m->wramcnt == 3) return false;
+        break;
+    case 4:
+        if ((address & ~3u) != 0x04000210) return false;
+        break;
+    case 5:
+    case 6:
+    case 7:
+        if (width == 1 || nds_decode_bus(m, RL_NDS_ARM9, address, write).kind != NDS_K_MEM) return false;
+        break;
+    case 8:
+    case 9:
+    case 10:
+        return !write;
+    default:
+        return !write && address >= 0xffff8000u;
+    }
+    return true;
+}
+
+static const char *preflight(void *opaque, bool write, uint32_t address, unsigned width, unsigned burst)
+{
+    uint32_t first = address & ~(width - 1u);
+    uint32_t span = burst * width - 1;
+    if (first > UINT32_MAX - span) return "teak.dma.overflow";
+    uint32_t last = first + span;
+    if ((first >> 24) != (last >> 24) && !((first >> 24) == 8 && (last >> 24) == 9))
+        return "teak.dma.region";
+    if ((first >> 24) == 6 && nds_vram_cpu_view(RL_NDS_ARM9, first) != nds_vram_cpu_view(RL_NDS_ARM9, last))
+        return "teak.dma.region";
+    for (unsigned i = 0; i < burst; ++i) {
+        uint32_t at = (write ? address : first) + i * width;
+        unsigned remaining = width - (at & (width - 1));
+        while (remaining) {
+            unsigned n = remaining & (0u - remaining);
+            if (!accessible(opaque, write, at, n)) return "teak.dma.external";
+            remaining -= n;
+            if (remaining) at += n;
+        }
+    }
+    return NULL;
+}
+
 static bool external(void *opaque, bool write, uint32_t address, unsigned width, uint32_t *value)
 {
     rl_nds *m = opaque;
-    uint32_t off = address - 0x02000000u;
-    if (off >= sizeof m->main || width > sizeof m->main - off) return false;
-    if (write) nds_watch_store(m, m->main + off, width);
-    else *value = 0;
-    for (unsigned i = 0; i < width; ++i) {
-        if (write) m->main[off + i] = (uint8_t)(*value >> (8 * i));
-        else *value |= (uint32_t)m->main[off + i] << (8 * i);
+    bool main;
+    uint64_t now = m->dd.dsp.event.when;
+    if (!accessible(m, write, address, width)) return false;
+    if (address >= 0x08000000u) {
+        *value = address >= 0xffff8000u ? 0 : UINT32_MAX >> (32 - width * 8);
+        return true;
     }
+    if (write) nds_bus_store(m, RL_NDS_ARM9, address, width, *value, now, &main);
+    else *value = nds_bus_load(m, RL_NDS_ARM9, address, width, now, &main);
     return true;
 }
 
@@ -379,7 +432,7 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         if (!(p->cfg & 1) && (value & 1)) {
             p->image = NULL;
             p->cpu = (rl_teak_cpu){.apbp = p->cpu.apbp, .host_status = host_status,
-                                   .dma = {.opaque = m, .memory = memory, .bus = external}};
+                                   .dma = {.opaque = m, .memory = memory, .bus = external, .preflight = preflight}};
             rl_teak_miu_reset(&p->cpu);
             rl_teak_timers_divided(p->cpu.timers);
             p->cpu.dma.channel_status = true;

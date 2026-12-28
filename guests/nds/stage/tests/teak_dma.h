@@ -1,6 +1,6 @@
 #define RAM 0x02004100u
 
-static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
+static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t addr, unsigned width)
 {
     CHECK(t);
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
@@ -20,15 +20,19 @@ static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
     const uint16_t code[] = {0x0400, 0x6d00, 0x0481, 0x7dde, 0x6d8c, 0x0400, 0x7d08, 0, 0x57f0};
     for (unsigned i = 0; i < 9; ++i) w9(t, DSP, 2, code[i]);
     ndst_both(t, 256);
+    if (addr == 0x04000211) {
+        w9(t, DSP + 8, 2, 0);
+        w9(t, DSP + 8, 2, 1);
+    }
     tx_reg(t, 0x81be, 3);
     tx_reg(t, 0x8184, 8);
-    tx_reg(t, 0x80e2, 0x10 | (burst >> 1) | (burst > 1));
+    tx_reg(t, 0x80e2, width | (burst >> 1) | (burst > 1));
     tx_reg(t, 0x80e4, (write ? 0x100 : 0) | (burst > 1 ? 0x200 : 0));
     tx_reg(t, 0x80e6, 8);
-    tx_reg(t, 0x81c0, write ? 0x20 : RAM & 0xffff);
-    tx_reg(t, 0x81c2, write ? 0 : RAM >> 16);
-    tx_reg(t, 0x81c4, write ? RAM & 0xffff : 0x20);
-    tx_reg(t, 0x81c6, write ? RAM >> 16 : 0);
+    tx_reg(t, 0x81c0, write ? 0x20 : addr & 0xffff);
+    tx_reg(t, 0x81c2, write ? 0 : addr >> 16);
+    tx_reg(t, 0x81c4, write ? addr & 0xffff : 0x20);
+    tx_reg(t, 0x81c6, write ? addr >> 16 : 0);
     tx_reg(t, 0x81c8, n);
     tx_reg(t, 0x81ce, write ? 1 : 2);
     tx_reg(t, 0x81d0, write ? 2 : 1);
@@ -40,6 +44,135 @@ static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
     w9(t, DSP + 8, 2, 0);
     ndst_both(t, 1024);
     (void)r9(t, DSP + 12, 2);
+}
+
+static void dma_external(ndst *t, unsigned burst, unsigned n, bool write, uint32_t addr)
+{
+    dma_width(t, burst, n, write, addr, 0x10);
+}
+
+static void dma_setup(ndst *t, unsigned burst, unsigned n, bool write)
+{
+    dma_external(t, burst, n, write, RAM);
+}
+
+static void mapped_port(uint32_t addr, bool write)
+{
+    ndst *t = boot();
+    CHECK(t);
+    for (unsigned i = 6; i <= 8; ++i) rl_nds_dsi_set_mbk(t->m, i, RL_NDS_ARM9, 0);
+    w9(t, 0x04000247, 1, 0);
+    w9(t, 0x04000240, 1, 0x81);
+    w9(t, addr, 2, 0x1234);
+    CHECK_EQ(r9(t, addr, 2), 0x1234);
+    dma_external(t, 1, 1, write, addr);
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(t->m->nwram[0x80010], 8);
+    CHECK_EQ(r9(t, addr, 2), write ? 0x9750 : 0x1234);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 2), write ? 0x9750 : 0x1234);
+}
+
+TEST(teak_ahbm_shared_read) { mapped_port(0x03000000, false); }
+TEST(teak_ahbm_shared_write) { mapped_port(0x03000000, true); }
+TEST(teak_ahbm_palette_read) { mapped_port(0x05000000, false); }
+TEST(teak_ahbm_palette_write) { mapped_port(0x05000000, true); }
+TEST(teak_ahbm_vram_read) { mapped_port(0x06000000, false); }
+TEST(teak_ahbm_vram_write) { mapped_port(0x06000000, true); }
+TEST(teak_ahbm_oam_read) { mapped_port(0x07000000, false); }
+TEST(teak_ahbm_oam_write) { mapped_port(0x07000000, true); }
+TEST(teak_ahbm_ie_read) { mapped_port(0x04000210, false); }
+TEST(teak_ahbm_ie_write) { mapped_port(0x04000210, true); }
+
+static void read_only_port(uint32_t addr, unsigned expected)
+{
+    ndst *t = boot();
+    dma_external(t, 1, 1, false, addr);
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(t->m->nwram[0x80010], 8);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 2), expected);
+}
+
+TEST(teak_ahbm_slot_rom) { read_only_port(0x08000000, 0xffff); }
+TEST(teak_ahbm_slot_ram) { read_only_port(0x0a000000, 0xffff); }
+TEST(teak_ahbm_upper_bios) { read_only_port(0xffff8000, 0); }
+
+static void reject_port(uint32_t addr)
+{
+    ndst *t = boot();
+    dma_external(t, 1, 1, false, addr);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "teak.dma.external"));
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 2), 0xaaaa);
+}
+
+TEST(teak_ahbm_no_recursive_host_port) { reject_port(DSP); }
+TEST(teak_ahbm_no_bios_substitution) { reject_port(0xffff0000); }
+
+static void denied_burst(uint32_t addr, bool write, unsigned width, const char *why)
+{
+    ndst *t = boot();
+    CHECK(t);
+    for (unsigned i = 6; i <= 8; ++i) rl_nds_dsi_set_mbk(t->m, i, RL_NDS_ARM9, 0);
+    w9(t, 0x04000247, 1, 0);
+    w9(t, 0x04000210, 4, 0x123456);
+    w9(t, 0x02fffffc, 4, 0xabcdef12);
+    w9(t, 0x03000000, 4, 0x12345678);
+    CHECK_EQ(r9(t, 0x04000210, 4), 0x123456);
+    CHECK_EQ(r9(t, 0x02fffffc, 4), 0xabcdef12);
+    CHECK_EQ(r9(t, 0x03000000, 4), 0x12345678);
+    dma_width(t, 4, 4, write, addr, width);
+    CHECK_EQ(r9(t, 0x04000210, 4), 0x123456);
+    CHECK_EQ(r9(t, 0x02fffffc, 4), 0xabcdef12);
+    CHECK_EQ(r9(t, 0x03000000, 4), 0x12345678);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 2), write ? 0x9750 : 0xaaaa);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), why));
+    CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x8000, 0);
+}
+
+TEST(teak_ahbm_late_denial) { denied_burst(0x04000210, true, 0x10, "teak.dma.external"); }
+TEST(teak_ahbm_split_denial) { denied_burst(0x04000211, true, 0x20, "teak.dma.external"); }
+TEST(teak_ahbm_region_write) { denied_burst(0x02fffffc, true, 0x10, "teak.dma.region"); }
+TEST(teak_ahbm_region_read) { denied_burst(0x02fffffc, false, 0x10, "teak.dma.region"); }
+TEST(teak_ahbm_wrap_write) { denied_burst(0xfffffffc, true, 0x10, "teak.dma.overflow"); }
+TEST(teak_ahbm_wrap_read) { denied_burst(0xfffffffc, false, 0x10, "teak.dma.overflow"); }
+
+static void vram_views(unsigned burst, bool write)
+{
+    ndst *t = boot();
+    CHECK(t);
+    w9(t, 0x04000240, 1, 0x99);
+    w9(t, 0x04000242, 1, 0x84);
+    w9(t, 0x061ffffc, 4, 0x12345678);
+    w9(t, 0x06200000, 4, 0x23456789);
+    CHECK_EQ(r9(t, 0x061ffffc, 4), 0x12345678);
+    CHECK_EQ(r9(t, 0x06200000, 4), 0x23456789);
+    dma_external(t, burst, 4, write, 0x061ffffc);
+    if (burst == 1) {
+        CHECK(!rl_nds_stop_reason(t->m));
+        CHECK_EQ(r9(t, 0x061ffffc, 4), 0x97519750);
+        CHECK_EQ(r9(t, 0x06200000, 4), 0x97539752);
+        return;
+    }
+    CHECK_EQ(r9(t, 0x061ffffc, 4), 0x12345678);
+    CHECK_EQ(r9(t, 0x06200000, 4), 0x23456789);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 2), write ? 0x9750 : 0xaaaa);
+    CHECK(rl_nds_stop_reason(t->m));
+    CHECK(strstr(rl_nds_stop_reason(t->m), "teak.dma.region"));
+}
+
+TEST(teak_ahbm_view_write) { vram_views(4, true); }
+TEST(teak_ahbm_view_read) { vram_views(4, false); }
+TEST(teak_ahbm_view_separate_bursts) { vram_views(1, true); }
+
+TEST(teak_ahbm_slot_rom_span)
+{
+    ndst *t = boot();
+    dma_external(t, 4, 4, false, 0x08fffffc);
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 4), 0xffffffff);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80044, 4), 0xffffffff);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80048, 2), 0xaaaa);
 }
 
 static void verify_dma(ndst *t, unsigned n, bool write)
