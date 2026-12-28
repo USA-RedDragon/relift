@@ -226,6 +226,7 @@ scePthreadRwlockTimedrdlock
 scePthreadRwlockTimedwrlock
 scePthreadSelf
 scePthreadYield
+sceAudioOut2Initialize
 sceAudioOutOpen
 sceAudioOutOutput
 sceAudioOutOutputs

@@ -281,6 +281,7 @@ static const char *const g_imports[] = {
     "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
+    "sceAudioOut2Initialize",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceCoredumpRegisterCoredumpHandler",
@@ -7171,10 +7172,59 @@ TEST(orbis_interpolant_stop_reports_only_bounded_semantic_counts_privately)
     }
 }
 
+static uint64_t audio2_init_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t saved = c->r[RL_X64_RSP], data = DATA + 0x400, sp = data + 256, back = CODE + 4;
+    const uint64_t pc = rl_orbis_ld64(SLOTS);
+    rl_fn call = rl_orbis_miss(c, pc);
+    uint8_t before[64], after[64];
+    memset(before, 0xa5, sizeof before);
+    if (!call || !data || !rl_orbis_write(data, before, sizeof before))
+        return 94;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!rl_orbis_write(sp, &back, sizeof back))
+            return 95;
+        c->pc = pc;
+        c->r[RL_X64_RSP] = sp;
+        c->r[RL_X64_RDI] = i ? UINT64_MAX : data;
+        c->r[RL_X64_R9] = i;
+        if (call(c, rl_orbis_mem()) != back || c->r[RL_X64_RSP] != sp + 8 ||
+            c->r[RL_X64_RAX] != (i ? UINT32_C(0x80268004) : 0))
+            return 96;
+    }
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = rl_orbis_read(data, after, sizeof after) && !memcmp(before, after, sizeof before) ? 43 : 97;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int audio2_init_child(void *arg)
+{
+    (void)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0x836b558852288471), "libSceAudioOut2", "libSceAudioOut2" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, audio2_init_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps5_audio2_init_once_per_process)
+{
+    char out[8192];
+    CHECK_EQ(in_child(audio2_init_child, NULL, out, sizeof out), 43);
+}
+
 static void check_selected_import_reports(const char *only)
 {
     static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
-        { "sceAudioOut2Initialize", "libSceAudioOut2", UINT64_C(0x836b558852288471) },
+        { "sceAudioOut2ContextResetParam", "libSceAudioOut2", UINT64_C(0xb7962b8b3b9fa507) },
         { "sceAjmInitialize", "libSceAjm", UINT64_C(0x765fb87874b352ee) },
         { "sceAcmContextCreate", "libSceAcm", UINT64_C(0x6485e59f62b75cc9) },
         { "sceSaveDataMount3", "libSceSaveData_native", UINT64_C(0x64fe1eeeb9733949) },

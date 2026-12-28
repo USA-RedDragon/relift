@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <time.h>
 
 #define AUDIO_INVALID_PORT UINT64_C(0x80260003)
@@ -74,8 +75,17 @@ static void close_locked(audio_port *p)
     rl_audio_close(out);
 }
 
+static atomic_bool audio2_initialized;
+
+uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k)
+{
+    (void)k;
+    return atomic_exchange(&audio2_initialized, true) ? UINT32_C(0x80268004) : 0;
+}
+
 void rl_orbis_audio_out_reset(void)
 {
+    atomic_store(&audio2_initialized, false);
     pthread_once(&g_once, setup_ports);
     for (size_t i = 0; i < PORTS; i++) {
         pthread_mutex_lock(&g_ports[i].lock);

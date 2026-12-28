@@ -193,6 +193,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x81e0daaa01fd9538ull, "scePthreadKeyCreate", h_scePthreadKeyCreate, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x8233fdfca433a149ull, "scePadGetControllerInformation", h_scePadGetControllerInformation, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x8324f2567f9b5cccull, "sceImeDialogTerm", h_sceImeDialogTerm, "libSceImeDialog", RL_ORBIS_HLE_PS5 },
+    { 0x836b558852288471ull, "sceAudioOut2Initialize", h_sceAudioOut2Initialize, "libSceAudioOut2", RL_ORBIS_HLE_PS5 },
     { 0x83c70cdfd11467aaull, "sceSysmoduleLoadModule", h_sceSysmoduleLoadModule, "libSceSysmodule", RL_ORBIS_HLE_PS5 },
     { 0x83e3d977686269c8ull, "scePthreadCondDestroy", h_scePthreadCondDestroy, NULL, RL_ORBIS_HLE_BOTH },
     { 0x843fc7f3510df558ull, "sceUserServiceGetAccessibilityZoomEnabled", h_sceUserServiceGetAccessibilityZoomEnabled, "libSceUserService", RL_ORBIS_HLE_PS5 },
@@ -399,4 +400,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 392;
+const size_t rl_orbis_hle_count = 393;

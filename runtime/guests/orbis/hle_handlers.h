@@ -152,6 +152,7 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k);
 uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k);
 uint64_t h_sceAppContentAppParamGetInt(rl_orbis_call *k);
 uint64_t h_sceAppContentInitialize(rl_orbis_call *k);
+uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k);
 uint64_t h_sceAudioOutClose(rl_orbis_call *k);
 uint64_t h_sceAudioOutOpen(rl_orbis_call *k);
 uint64_t h_sceAudioOutOutput(rl_orbis_call *k);

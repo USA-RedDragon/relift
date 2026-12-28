@@ -654,7 +654,6 @@ static const struct {
     { UINT64_C(0xe1dab6adb956960d), 0, "sceAudioOut2ContextSetAttributes" },
     { UINT64_C(0x1b560e2832585f66), 0, "sceAudioOut2GetSpeakerArrayMemorySize" },
     { UINT64_C(0x0c89b3d85b7d1368), 0, "sceAudioOut2GetSpeakerInfo" },
-    { UINT64_C(0x836b558852288471), 0, "sceAudioOut2Initialize" },
     { UINT64_C(0x24adb06a664fcf03), 0, "sceAudioOut2PortCreate" },
     { UINT64_C(0x71df91b70f83d71f), 0, "sceAudioOut2PortDestroy" },
     { UINT64_C(0x81ab4450a1be11ae), 0, "sceAudioOut2PortGetState" },
