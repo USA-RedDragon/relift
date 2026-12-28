@@ -349,6 +349,8 @@ int64_t lx_i386_sig(struct rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t 
 extern int32_t (*lx_pidfd_lookup)(int fd, uint32_t *flags);
 /** @brief The handlers of sys_wait.c by id, or NULL. */
 lx_px_fn *lx_wait_call(uint32_t nr);
+/** @brief Wait with guest signal numbers and code before errno in siginfo. */
+int64_t lx_wait_swapped(uint32_t nr, const uint64_t a[6], int (*translate)(int));
 /** @brief The process's personality (PER_* and its flags): READ_IMPLIES_EXEC for a program that asks for an executable stack until personality(2) sets it. */
 uint32_t lx_personality(void);
 /** @brief Sets the personality without the checks of personality(2) (an execve passing it on). */

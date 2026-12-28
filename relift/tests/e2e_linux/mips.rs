@@ -670,6 +670,18 @@ mod fpe_signal {
     }
 }
 
+mod process_wait {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_wait.S"), b"W", 61);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_wait.S"), b"W", 61);
+    }
+}
+
 mod file_extra {
     #[test]
     fn o32_be() {

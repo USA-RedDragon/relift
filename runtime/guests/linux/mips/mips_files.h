@@ -5,8 +5,11 @@
 #include "lxmisc.h"
 #include "mips_open.h"
 #include "sys_fs.h"
+#include "sys_proc.h"
+#include <string.h>
 
 enum mips_args {
+    MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
@@ -18,6 +21,15 @@ static inline uint64_t mips_pair(uint32_t a, uint32_t b)
     return lx_arch_big ? ((uint64_t)a << 32) | b : ((uint64_t)b << 32) | a;
 }
 
+static inline int mips_wait_signal(int sig)
+{
+    static const uint8_t numbers[] = {
+        0, 1, 2, 3, 4, 5, 6, 10, 8, 9, 16, 11, 17, 13, 14, 15,
+        7, 18, 25, 23, 24, 26, 27, 21, 30, 31, 28, 29, 20, 22, 19, 12,
+    };
+    return (unsigned)sig < sizeof numbers ? numbers[sig] : sig;
+}
+
 static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t nr, const uint64_t a[6], int64_t *result)
 {
     static const struct {
@@ -25,6 +37,11 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         uint16_t call;
         enum mips_args shape;
     } calls[] = {
+        {{4002, 6056, 5056}, NR_clone, MARG_FORK},
+        {{4007, 0, 0}, NR_wait4, MARG_WAITPID},
+        {{4114, 6059, 5059}, NR_wait4, MARG_WAIT4},
+        {{4278, 6241, 5237}, NR_waitid, MARG_WAITID},
+        {{4077, 6096, 5096}, NR_getrusage, MARG_DIRECT},
         {{4009, 6084, 5084}, NR_linkat, MARG_TWO_PATHS},
         {{4010, 6085, 5085}, NR_unlinkat, MARG_UNLINK},
         {{4012, 6078, 5078}, NR_chdir, MARG_DIRECT},
@@ -119,7 +136,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    if (abi == LX_MIPS_O32 && (shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
+    if (abi == LX_MIPS_O32 && (shape == MARG_WAITID || shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
         uint32_t stack[2] = {0};
         if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
@@ -130,6 +147,17 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = stack[1];
     }
     switch (shape) {
+    case MARG_FORK:
+        memset(args, 0, sizeof args);
+        args[0] = L_SIGCHLD;
+        break;
+    case MARG_WAITPID:
+    case MARG_WAIT4:
+    case MARG_WAITID:
+        if (shape == MARG_WAITPID)
+            args[3] = 0;
+        *result = lx_mips_file_result(c, lx_arch_name, lx_wait_swapped(calls[i].call, args, mips_wait_signal));
+        return true;
     case MARG_CLONE: {
         uint64_t allowed = L_CLONE_THREAD_SET | L_CLONE_SETTLS | L_CLONE_PARENT_SETTID |
                            L_CLONE_CHILD_SETTID | L_CLONE_CHILD_CLEARTID | L_CLONE_DETACHED;

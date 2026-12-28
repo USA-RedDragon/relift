@@ -71,10 +71,8 @@ static int64_t sys_getrusage(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc < 0 ? rc : put_rusage(a[1], ru);
 }
 
-static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+static int64_t wait_status(const uint64_t a[6], int (*translate)(int))
 {
-    (void)c;
-    (void)mem;
     int32_t pid = (int32_t)a[0];
     uint32_t opts = (uint32_t)a[2];
     if (opts & ~(uint32_t)(W_NOHANG | W_STOPPED | W_CONTINUED | W_NOTHREAD | W_ALL | W_CLONE))
@@ -87,6 +85,12 @@ static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int64_t ru[18];
         int64_t r = hwait_wait4(pid, &st, opts, ru);
         if (r > 0) {
+            if (translate && st != 0xffff) {
+                if ((st & 255) == 127)
+                    st = (st & ~0xff00) | (translate((st >> 8) & 255) << 8);
+                else if (st & 127)
+                    st = (st & ~127) | translate(st & 127);
+            }
             if (a[1] && !lx_put_u32(a[1], (uint32_t)st))
                 return -L_EFAULT;
             if (a[3] && put_rusage(a[3], ru) < 0)
@@ -100,24 +104,30 @@ static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
 }
 
-static int64_t put_waitid(uint64_t addr, const hwait_info *w)
+static int64_t put_waitid(uint64_t addr, const hwait_info *w, int (*translate)(int))
 {
     if (!addr)
         return 0;
     int32_t head[3] = { w ? L_SIGCHLD : 0, 0, w ? w->code : 0 };
+    int32_t status = w ? w->status : 0;
+    if (w && translate) {
+        head[0] = translate(L_SIGCHLD);
+        head[1] = w->code;
+        head[2] = 0;
+        if (w->code != 1)
+            status = translate(status);
+    }
     uint8_t info[L_SIGINFO_BYTES];
     uint32_t n = lx_siginfo_union_offset() + 12;
     memset(info, 0, sizeof info);
     lx_fill_siginfo(info, head, w ? (uint32_t)w->pid : 0, w ? w->uid : 0);
-    uint32_t st = lx_g32(w ? (uint32_t)w->status : 0);
+    uint32_t st = lx_g32((uint32_t)status);
     memcpy(info + lx_siginfo_union_offset() + 8, &st, 4);
     return lx_put(addr, info, n) ? 0 : -L_EFAULT;
 }
 
-static int64_t sys_waitid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+static int64_t wait_info(const uint64_t a[6], int (*translate)(int))
 {
-    (void)c;
-    (void)mem;
     int which = (int)(int32_t)a[0];
     int32_t id = (int32_t)a[1];
     uint32_t opts = (uint32_t)a[3];
@@ -146,7 +156,7 @@ static int64_t sys_waitid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (r < 0)
             return r;
         if (r > 0) {
-            int64_t rc = put_waitid(a[2], &w);
+            int64_t rc = put_waitid(a[2], &w, translate);
             if (rc == 0 && a[4])
                 rc = put_rusage(a[4], ru);
             return rc;
@@ -157,11 +167,30 @@ static int64_t sys_waitid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 if (put_rusage(a[4], ru) < 0)
                     return -L_EFAULT;
             }
-            return put_waitid(a[2], NULL);
+            return put_waitid(a[2], NULL, translate);
         }
         if (lx_child_wait(gen))
             return -L_ERESTARTSYS;
     }
+}
+
+int64_t lx_wait_swapped(uint32_t nr, const uint64_t a[6], int (*translate)(int))
+{
+    return nr == NR_waitid ? wait_info(a, translate) : wait_status(a, translate);
+}
+
+static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return wait_status(a, NULL);
+}
+
+static int64_t sys_waitid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return wait_info(a, NULL);
 }
 
 static uint64_t robust_size(void) { return 3ull * lx_arch_word; }

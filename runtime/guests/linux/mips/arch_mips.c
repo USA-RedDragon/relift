@@ -443,8 +443,11 @@ int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_
 unsigned lx_arch_clone_ctid_arg(void) { return 4; }
 int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])
 {
-    (void)c; (void)flags; (void)a;
-    return -L_ENOSYS;
+    if (flags & L_CLONE_SETTLS)
+        c->userlocal = (uint32_t)a[3];
+    if (a[1])
+        lx_arch_set_sp(c, a[1]);
+    return 0;
 }
 bool lx_arch_has_guarded_pages(const rl_linux_program *p) { (void)p; return false; }
 void lx_arch_set_guarded(uint64_t addr, uint64_t size, bool on) { (void)addr; (void)size; (void)on; }

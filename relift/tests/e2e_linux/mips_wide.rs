@@ -139,6 +139,7 @@ wide_fixture!(file_dir, "mips_dir.S", b"Y", 52, Some(b"file"));
 wide_fixture!(file_vm, "mips_vm.S", b"Y", 53, Some(b"file"));
 wide_fixture!(file_poll, "mips_poll.S", b"Y", 54, Some(b"file"));
 wide_fixture!(file_proc, "mips_proc.S", b"Y", 55, Some(b"file"));
+wide_fixture!(process_wait, "mips_wait.S", b"W", 61);
 wide_fixture!(fpe_signal, "mips_fpe.S", b"E", 60);
 wide_fixture!(hard_float, "mips_fp.S", b"F", 57);
 wide_fixture!(file_extra, "mips_extra.S", b"Y", 58);
