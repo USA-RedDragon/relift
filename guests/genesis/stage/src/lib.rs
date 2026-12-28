@@ -43,6 +43,49 @@ pub const STAGE: Stage = Stage {
     mod_includes: None,
 };
 
+/// The stage and its import routing for the cartridge board's `/M3` strap.
+pub const IMPORT_ROUTE: (&Stage, relift_stage::ImportRoute) = (&STAGE, route_import);
+
+fn route_import(path: &Path, explicit: Option<&str>) -> Result<Option<&'static str>, BoxError> {
+    if !genesis_slot(path)? {
+        return Ok(None);
+    }
+    match explicit {
+        None | Some("genesis") => Ok(Some("sms")),
+        Some(_) => Err("Genesis /M3 board metadata does not match the selected guest".into()),
+    }
+}
+
+fn genesis_slot(path: &Path) -> Result<bool, BoxError> {
+    use std::io::Read;
+
+    if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["md", "gen", "bin", "smd", "sms"]
+            .iter()
+            .any(|ext| e.eq_ignore_ascii_case(ext))
+    }) {
+        return Ok(false);
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".board.toml");
+    let name = PathBuf::from(name);
+    let file = match std::fs::File::open(&name) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    let mut text = String::new();
+    file.take(1025).read_to_string(&mut text)?;
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", name.display()))?;
+    match (table.len(), table.get("m3").and_then(toml::Value::as_str)) {
+        (1, Some("low")) if text.len() <= 1024 => Ok(true),
+        (1, Some("floating")) if text.len() <= 1024 => Ok(false),
+        _ => Err(format!("{}: invalid Genesis /M3 board descriptor", name.display()).into()),
+    }
+}
+
 const ROM_FILE: &str = "rom.bin";
 const MAX_IMAGE: usize = 0x100_0000 + 512;
 const LAYERS: Layers = Layers {

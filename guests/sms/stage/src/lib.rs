@@ -60,49 +60,13 @@ pub const STAGE: Stage = Stage {
     mod_includes: Some(SMS_LAYERS.lifted_inc),
 };
 
-/// The SMS import operation for an asserted Genesis cartridge slot strap.
-pub const GENESIS_SLOT: Stage = Stage {
+/// The ordinary stage and its import stage for a cartridge routed from a Genesis slot.
+pub const IMPORT_VARIANT: (&Stage, &Stage) = (&STAGE, &GENESIS_SLOT);
+
+const GENESIS_SLOT: Stage = Stage {
     import: |tk, p, _, ui| import_cartridge(tk, p, true, ui),
     ..STAGE
 };
-
-/// Read the cartridge board's `/M3` strap, which is not recorded in the ROM bytes.
-///
-/// `cart.md.board.toml` may declare `m3 = "low"` to boot `cart.md` on the SMS
-/// bus. `m3 = "floating"` or no descriptor leaves normal import selection intact.
-/// The pin is sampled at import; the staged program never switches CPUs at runtime.
-///
-/// # Errors
-/// The descriptor cannot be read, is malformed, or is not a supported strap declaration.
-pub fn genesis_slot(path: &Path) -> Result<bool, BoxError> {
-    use std::io::Read;
-
-    if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["md", "gen", "bin", "smd", "sms"]
-            .iter()
-            .any(|ext| e.eq_ignore_ascii_case(ext))
-    }) {
-        return Ok(false);
-    }
-    let mut name = path.as_os_str().to_owned();
-    name.push(".board.toml");
-    let name = PathBuf::from(name);
-    let file = match std::fs::File::open(&name) {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e.into()),
-    };
-    let mut text = String::new();
-    file.take(1025).read_to_string(&mut text)?;
-    let table: toml::Table = text
-        .parse()
-        .map_err(|e| format!("{}: {e}", name.display()))?;
-    match (table.len(), table.get("m3").and_then(toml::Value::as_str)) {
-        (1, Some("low")) if text.len() <= 1024 => Ok(true),
-        (1, Some("floating")) if text.len() <= 1024 => Ok(false),
-        _ => Err(format!("{}: invalid Genesis /M3 board descriptor", name.display()).into()),
-    }
-}
 
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.bin";

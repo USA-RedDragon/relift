@@ -12,7 +12,7 @@ use crate::settings::Settings;
 use crate::ui::Ui;
 
 pub use relift_stage::Package;
-use relift_stage::{RomPatches, RootModule, WasiRuntime};
+use relift_stage::{ImportRoute, RomPatches, RootModule, Stage, WasiRuntime};
 
 /// What a build produced.
 pub struct Built {
@@ -82,9 +82,10 @@ pub struct Whole {
 
 /// How the command reaches a guest: through its stage crate, or through a
 /// module of the command that has not moved to one yet.
+#[derive(Clone, Copy)]
 pub enum Ops {
     /// The guest's stage.
-    Stage(&'static relift_stage::Stage),
+    Stage(&'static Stage),
     /// The command's own functions for the guest.
     Cli {
         /// Whether `path` is this guest's input.
@@ -108,7 +109,15 @@ pub enum Ops {
     Whole(&'static Whole),
 }
 
+#[derive(Clone, Copy)]
+enum ImportRouting {
+    None,
+    Probe(ImportRoute),
+    Variant(&'static Stage),
+}
+
 /// One guest of the table.
+#[derive(Clone, Copy)]
 pub struct Guest {
     /// The guest's name in `relift.toml` (`[game] guest`).
     pub key: &'static str,
@@ -139,12 +148,13 @@ pub struct Guest {
     pub a64_tuning: bool,
     /// How the command reaches the guest.
     pub ops: Ops,
+    import_routing: ImportRouting,
 }
 
 impl Guest {
     /// The table's entry of a guest's `stage`.
     #[must_use]
-    pub const fn stage(stage: &'static relift_stage::Stage) -> Self {
+    pub const fn stage(stage: &'static Stage) -> Self {
         Self {
             key: stage.key,
             label: stage.label,
@@ -158,6 +168,21 @@ impl Guest {
             rom_patches: stage.rom_patches.as_ref(),
             a64_tuning: false,
             ops: Ops::Stage(stage),
+            import_routing: ImportRouting::None,
+        }
+    }
+
+    const fn probes_import((stage, route): (&'static Stage, ImportRoute)) -> Self {
+        Self {
+            import_routing: ImportRouting::Probe(route),
+            ..Self::stage(stage)
+        }
+    }
+
+    const fn accepts_routed_import((stage, variant): (&'static Stage, &'static Stage)) -> Self {
+        Self {
+            import_routing: ImportRouting::Variant(variant),
+            ..Self::stage(stage)
         }
     }
 
@@ -497,9 +522,9 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_nds_stage::STAGE),
     Guest::stage(&relift_3ds_stage::STAGE),
     Guest::stage(&relift_gba_stage::STAGE),
-    Guest::stage(&relift_genesis_stage::STAGE),
+    Guest::probes_import(relift_genesis_stage::IMPORT_ROUTE),
     Guest::stage(&relift_segacd_stage::STAGE),
-    Guest::stage(&relift_sms_stage::STAGE),
+    Guest::accepts_routed_import(relift_sms_stage::IMPORT_VARIANT),
     Guest::stage(&relift_ngp_stage::STAGE),
     Guest::stage(&relift_odyssey2_stage::STAGE),
     Guest::stage(&relift_channelf_stage::STAGE),
@@ -528,6 +553,7 @@ pub const GUESTS: &[Guest] = &[
         root_module: None,
         rom_patches: None,
         a64_tuning: false,
+        import_routing: ImportRouting::None,
         ops: Ops::Cli {
             is_input: crate::windows::is_input,
             import: |s, p, _, ui| crate::windows::import(s, p, ui),
@@ -555,6 +581,7 @@ pub const GUESTS: &[Guest] = &[
         root_module: None,
         rom_patches: None,
         a64_tuning: true,
+        import_routing: ImportRouting::None,
         ops: Ops::Whole(&Whole {
             import: crate::import::import_dump,
             build: crate::build::build_dump,
@@ -616,6 +643,33 @@ pub fn of_input(path: &Path) -> &'static Guest {
         .iter()
         .find(|g| g.is_input(path))
         .unwrap_or_else(rest)
+}
+
+/// Selects the import stage using board metadata, an explicit guest, or input detection.
+///
+/// # Errors
+/// Invalid metadata, an unknown guest, or a source that does not match the selected guest.
+pub fn for_import(path: &Path, explicit: Option<&str>) -> Result<Guest, BoxError> {
+    for guest in GUESTS {
+        if let ImportRouting::Probe(route) = guest.import_routing
+            && let Some(key) = route(path, explicit)?
+        {
+            let Some(ImportRouting::Variant(stage)) = by_key(key).map(|g| g.import_routing) else {
+                return Err(format!("no routed import stage for `{key}`").into());
+            };
+            return Ok(Guest::stage(stage));
+        }
+    }
+    match explicit {
+        None => Ok(*of_input(path)),
+        Some(key) => {
+            let guest = by_key(key).ok_or_else(|| format!("unknown guest `{key}`"))?;
+            if !guest.is_input(path) {
+                return Err(format!("source does not match guest `{key}`").into());
+            }
+            Ok(*guest)
+        }
+    }
 }
 
 #[cfg(test)]

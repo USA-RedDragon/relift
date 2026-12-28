@@ -975,6 +975,9 @@ pub trait Toolkit {
 pub type ImportFn =
     fn(&mut dyn Toolkit, &Path, (Option<&Path>, &[String]), &mut Ui) -> Result<(), BoxError>;
 
+/// Selects an alternate import stage using the input and any explicit guest key.
+pub type ImportRoute = fn(&Path, Option<&str>) -> Result<Option<&'static str>, BoxError>;
+
 /// Builds a guest's project with the mods given, as a release build or not.
 pub type BuildFn = fn(&mut dyn Toolkit, &[PathBuf], bool, &mut Ui) -> Result<Built, BoxError>;
 
