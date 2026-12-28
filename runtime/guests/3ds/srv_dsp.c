@@ -15,7 +15,8 @@
 
 static ctr_event *semaphore, *irq;
 static enum { EMPTY, LIFTED, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
-static bool ack;
+static bool ack, pipes;
+static uint16_t pipe_base;
 static uint16_t mask, counter;
 static unsigned cursor;
 static rl_teak_cpu cpu;
@@ -82,6 +83,30 @@ static const char *advance(void)
     return "DSP1 instruction budget before BTDMP0 stereo pair";
 }
 
+/** @brief 3dbrew DSP Binary: three acknowledgements, then the DSP data
+ * word address of the pipe descriptors on reply channel 2. */
+static const char *startup(void)
+{
+    unsigned next = 0;
+    for (unsigned i = 0; i < 65536; ++i) {
+        const char *error = rl_teak_step(&cpu, image);
+        if (error)
+            return error;
+        uint16_t reply;
+        if (!rl_teak_mailbox_recv(&cpu.apbp.to_host, next < 3 ? next : 2, &reply))
+            continue;
+        if (next == 3) {
+            pipes = true;
+            pipe_base = reply;
+            return NULL;
+        }
+        if (reply != 1)
+            return "DSP1 startup acknowledgement";
+        ++next;
+    }
+    return "DSP1 startup reply budget";
+}
+
 /** @brief Only immutable copies that match a fully validated import reach
  * here. The component supplies initial data, never native code pointers. */
 static const char *start_component(const uint8_t *p, uint32_t n)
@@ -102,7 +127,7 @@ static const char *start_component(const uint8_t *p, uint32_t n)
         phase = LOADED;
         return NULL;
     }
-    if (flags || RL_HOST_BE)
+    if ((flags && flags != 1 && flags != 3) || RL_HOST_BE)
         return "DSP1 unsupported startup flags or data byte order";
     uint16_t *data = (uint16_t *)((uint8_t *)ctr_p.vm.base + 0x1ff40000u);
     memset(program, 0, sizeof program);
@@ -118,10 +143,17 @@ static const char *start_component(const uint8_t *p, uint32_t n)
             return "DSP1 segment bounds";
         memcpy((seg[15] == 2 ? data : program) + dest, p + off, size);
     }
+    if (flags == 3) {
+        uint32_t dest = word(p + 0x110);
+        if (p[0x10d] != 2 || dest > 0x10000 - 0x10a || word(p + 0x114) != 0x214)
+            return "DSP1 special segment";
+        /** CFG block 0x70000 is unavailable; DSP Binary specifies zero fill. */
+        memset(data + dest, 0, 0x214);
+    }
     cpu = (rl_teak_cpu){ .program = program, .program_words = 0x20000,
                          .data = data, .data_words = 0x20000, .dma = { .bus = fcram } };
     image = selected->image;
-    const char *error = advance();
+    const char *error = flags ? startup() : advance();
     if (!error)
         phase = LIFTED;
     return error;
@@ -167,6 +199,7 @@ static int unload(ctr_call *k)
 {
     detach();
     image = NULL;
+    pipes = false;
     cpu = (rl_teak_cpu){0};
     ctr_dsp_close();
     if (semaphore)
@@ -196,8 +229,71 @@ static int interrupt(ctr_call *k)
     return ctr_reply(k, CTR_OK, 1);
 }
 
+/** @brief ARM11/DSP pipe ABI: two five-word descriptors per pipe, even
+ * for DSP output. Cursors are byte offsets with a wrap parity bit. */
+static int transfer(ctr_call *k, bool write)
+{
+    bool query = k->r.id == 15;
+    if (k->r.normal != (write || query ? 2u : 3u) || k->cmd[1] >= 8 || (!write && k->cmd[2]))
+        return ctr_unsupported(k, "DSP1 pipe descriptor");
+    unsigned slot = 2 * k->cmd[1] + write;
+    uint16_t *desc = cpu.data + pipe_base + 5 * slot;
+    unsigned cap = desc[1], rd = desc[2] & 0x7fff, wr = desc[3] & 0x7fff;
+    bool wrap = ((desc[2] ^ desc[3]) & 0x8000) != 0;
+    if ((desc[4] & 255) != slot || cap > 0x8000 || rd >= cap || wr >= cap ||
+        (wrap ? wr > rd : rd > wr))
+        return ctr_unsupported(k, "DSP1 invalid pipe ring");
+    unsigned used = wr + (wrap ? cap : 0) - rd;
+    if (query) {
+        k->cmd[2] = used;
+        return ctr_reply(k, CTR_OK, 2);
+    }
+    unsigned n = k->cmd[write ? 2 : 3];
+    if (write ? n > cap - used : n > used) {
+        if (k->r.id != 16)
+            return ctr_unsupported(k, "DSP1 blocking pipe transfer");
+        n = used;
+    }
+    uint8_t *ring = (uint8_t *)(cpu.data + desc[0]);
+    unsigned pos = write ? wr : rd;
+    uint16_t *cursor_word = &desc[write ? 3 : 2];
+    uint16_t next = (uint16_t)((*cursor_word & 0x8000) ^ (pos + n >= cap ? 0x8000 : 0));
+    next |= (uint16_t)((pos + n) % cap);
+    uint8_t buffer[0x8000];
+    if (write) {
+        uint32_t addr, size;
+        if (!ctr_in_static(k, 1, &addr, &size) || size != n || !ctr_read(addr, buffer, n))
+            return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+        for (unsigned i = 0; i < n; ++i)
+            ring[(pos + i) % cap] = buffer[i];
+        ctr_reply(k, CTR_OK, 1);
+    } else {
+        for (unsigned i = 0; i < n; ++i)
+            buffer[i] = ring[(pos + i) % cap];
+        k->cmd[2] = n;
+        ctr_reply(k, CTR_OK, k->r.id == 14 ? 1 : 2);
+        if (!ctr_reply_static_out(k, 0, buffer, n))
+            return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    }
+    if (!n)
+        return 0;
+    *cursor_word = next;
+    if (!rl_teak_send(&cpu, 2, (uint16_t)slot))
+        return ctr_unsupported(k, "DSP1 command 2 busy");
+    for (unsigned i = 0; i < 65536; ++i) {
+        const char *error = rl_teak_step(&cpu, image);
+        if (error)
+            return ctr_unsupported(k, "%s", error);
+        if (!(cpu.apbp.to_dsp.full & 4))
+            return 0;
+    }
+    return ctr_unsupported(k, "DSP1 pipe command budget");
+}
+
 static int write_pipe(ctr_call *k)
 {
+    if (pipes)
+        return transfer(k, true);
     uint32_t addr, size;
     if (k->r.normal != 2 || k->cmd[1] != 2 || k->cmd[2] != 4 || !ctr_in_static(k, 1, &addr, &size) ||
         size != 4 || !ctr_mem_ok(addr, 4, false))
@@ -248,6 +344,8 @@ static int set_mask(ctr_call *k)
 
 static int read_pipe(ctr_call *k)
 {
+    if (pipes)
+        return transfer(k, false);
     if (phase != TABLE || k->cmd[1] != 2 || k->cmd[2] != 0 || k->r.normal != (k->r.id == 15 ? 2u : 3u))
         return ctr_unsupported(k, "expected audio address table read on pipe 2");
     unsigned n = sizeof layout - cursor;

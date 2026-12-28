@@ -36,14 +36,18 @@ impl Upload {
     }
 }
 
-fn collect(input: &[u8], images: &mut BTreeMap<String, Upload>) -> Result<(), String> {
+fn collect(
+    input: &[u8],
+    lift: &impl Fn(&[u8]) -> bool,
+    images: &mut BTreeMap<String, Upload>,
+) -> Result<(), String> {
     for c in discover(input) {
         let hash = sha256_hex(c.bytes());
         if images.contains_key(&hash) {
             continue;
         }
         let symbol = format!("ctr_dsp_image_{}", images.len());
-        if c.bytes()[0x10f] != 0 {
+        if c.bytes()[0x10f] != 0 && !lift(c.bytes()) {
             images.insert(
                 hash,
                 Upload {
@@ -81,8 +85,20 @@ fn collect(input: &[u8], images: &mut BTreeMap<String, Upload>) -> Result<(), St
 /// The executable or its filesystem is malformed, or no entry in a detected
 /// component can be lifted.
 pub fn components(file: &[u8]) -> Result<BTreeMap<String, Upload>, String> {
+    components_with_handshake(file, |_| false)
+}
+
+/// Select exact handshake uploads to lift at build time. A failed lift never
+/// switches an image back to the mixer.
+///
+/// # Errors
+/// Returns the same discovery and lift errors as [`components`].
+pub fn components_with_handshake(
+    file: &[u8],
+    lift: impl Fn(&[u8]) -> bool,
+) -> Result<BTreeMap<String, Upload>, String> {
     let mut images = BTreeMap::new();
-    visit_files(file, |bytes| collect(bytes, &mut images))?;
+    visit_files(file, |bytes| collect(bytes, &lift, &mut images))?;
     Ok(images)
 }
 

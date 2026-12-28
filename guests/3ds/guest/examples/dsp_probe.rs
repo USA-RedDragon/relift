@@ -3,7 +3,7 @@
 #[path = "../tests/dsp/upload.rs"]
 mod fixture;
 
-use relift_3ds::dsp::{components, registry};
+use relift_3ds::dsp::{components_with_handshake, registry};
 use relift_3ds_formats::synth::{self, X3dsxSpec};
 use std::{fs, path::PathBuf};
 
@@ -66,6 +66,32 @@ fn bus(write: bool) -> Vec<u8> {
     component(&code, &data)
 }
 
+fn pipes(flags: u8) -> Vec<u8> {
+    let mut data = vec![0; 0x110];
+    data[0] = 1;
+    data[1] = 0x20;
+    data[0x34..0x3e].copy_from_slice(&[0x60, 8, 6, 0x8002, 4, 0x70, 8, 6, 6, 5]);
+    data[0x63] = 0x0123;
+    data[0x60] = 0xfedc;
+    data[0x100] = 0xaaaa;
+    let mut code = Vec::new();
+    for target in [0x80c0, 0x80c4, 0x80c8] {
+        copy(&mut code, 0, target);
+    }
+    copy(&mut code, 1, 0x80c8);
+    copy(&mut code, 0x80ca, 2);
+    copy(&mut code, 0x80ca, 3);
+    copy(&mut code, 0x80ca, 4);
+    let mut file = component(&code, &data);
+    file[0x10f] = flags;
+    if flags == 3 {
+        file[0x10d] = 2;
+        file[0x110..0x114].copy_from_slice(&0x100_u32.to_le_bytes());
+        file[0x114..0x118].copy_from_slice(&0x214_u32.to_le_bytes());
+    }
+    file
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = PathBuf::from(
         std::env::args_os()
@@ -79,13 +105,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("right.cdc", fixture::upload(0x34)),
         ("bus.cdc", bus(false)),
         ("write.cdc", bus(true)),
+        ("pipe.cdc", pipes(1)),
+        ("cfg.cdc", pipes(3)),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],
         romfs: Some(synth::romfs_level3(&files)),
         ..Default::default()
     });
-    let images = components(&file)?;
+    let images = components_with_handshake(&file, |bytes| {
+        files[6..].iter().any(|(_, data)| bytes == data)
+    })?;
     assert_eq!(images.len(), files.len());
     fs::write(dir.join("uploads.c"), registry(&images))?;
     let mut header = String::from("extern const rl_3ds_dsp rl_3ds_uploads[];\n");

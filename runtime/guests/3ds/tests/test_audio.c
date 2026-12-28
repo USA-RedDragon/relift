@@ -423,6 +423,41 @@ TEST(csnd_plays_a_linked_channel_list_and_only_acknowledges_its_head)
     rl_audio_set_backend(NULL);
 }
 #ifdef CTR_DSP_PROBE
+static uint32_t load_probe(rl_ctx *c, const uint8_t *bytes, uint32_t n)
+{
+    uint32_t h = service(c, "dsp::DSP");
+    ctr_p.uploads = rl_3ds_uploads;
+    if (!ctr_write(BUF, bytes, n) || call(c, h, (uint32_t[]){ 0x1100C2, n, 255, 255, (n << 4) | 10, BUF }) != 1)
+        return 0;
+    return h;
+}
+
+TEST(dsp_handshake_publishes_wrapping_pipe_rings)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t base = 0x1ff40000;
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t h = load_probe(c, i ? upload_7 : upload_6, i ? sizeof upload_7 : sizeof upload_6);
+        CHECK_EQ(ctr_read32(base + 0x200), i ? 0 : 0xaaaa);
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0xf0080, 2, 0 }), 4u);
+        ctr_write32(ctr_self(c)->tls + 0x180, (32u << 14) | 2);
+        ctr_write32(ctr_self(c)->tls + 0x184, BUF + 0x800);
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0x1000c0, 2, 0, 4 }), 4u);
+        CHECK_EQ(ctr_read32(BUF + 0x800), 0xfedc0123);
+        CHECK_EQ(call(c, h, (uint32_t[]){ 0xf0080, 2, 0 }), 0u);
+        ctr_write32(BUF + 0x800, 0x12345678);
+        call(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10402, BUF + 0x800 });
+        CHECK_EQ(ctr_read32(base + 0xe6) & 65535, 0x5678);
+        CHECK_EQ(ctr_read32(base + 0xe0) & 65535, 0x1234);
+        call(c, h, (uint32_t[]){ 0xd0082, 2, 4, 0x10402, BUF + 0x800 });
+        CHECK_EQ(ctr_read32(base + 4), 0x00050004);
+        CHECK_EQ(ctr_read32(base + 0x78) & 65535, 0x8006);
+        call(c, h, (uint32_t[]){ 0x120000 });
+    }
+}
+
 TEST(dsp_dma_writes_stereo_to_linear_memory_without_clobbering_neighbours)
 {
     if (!T_FIXTURE(boot()))
