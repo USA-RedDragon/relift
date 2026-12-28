@@ -24,8 +24,8 @@ use relift_input::PortSet;
 use relift_n64_formats::{self as formats, ByteOrder, Disk, DiskFormat, Rom};
 use relift_progress::{Line, Paint, discover, duration, noun};
 use relift_stage::{
-    BoxError, Built, HookCpu, Layers, Package, RuntimeCtx, Stage, Toolkit, Ui, WasiHost,
-    WasiRuntime, sha256,
+    BoxError, Built, HookCpu, Layers, LibraryCtx, Package, RuntimeCtx, Stage, Toolkit, Ui,
+    WasiHost, WasiRuntime, sha256,
 };
 
 use relift_n64::{LIFTED_OPT, RSP_OPT, program as prog, rsp as rsp_lift};
@@ -685,12 +685,19 @@ pub fn build(
     )?;
     prog.push(settings_c);
     let screenfx_llvm = tk.compile((&out, &cdir), (&files, &prog), &N64_LAYERS, release, ui)?;
-    let notice = tk.runtime_dir()?.join("guests/n64/rdp/NOTICE");
-    std::fs::create_dir_all(out.join("licenses"))?;
-    relift_cache::write_if_changed(
-        &out.join("licenses").join("parallel-rdp.txt"),
-        &std::fs::read(&notice).map_err(|e| format!("{}: {e}", notice.display()))?,
-    )?;
+    let runtime = tk.runtime_dir()?;
+    let licenses = out.join("licenses");
+    std::fs::create_dir_all(&licenses)?;
+    for (src, dst) in [
+        ("guests/n64/rdp/NOTICE", "parallel-rdp.txt"),
+        ("guests/n64/transfer-cart-LICENSE", "rustyboi.txt"),
+    ] {
+        let notice = runtime.join(src);
+        relift_cache::write_if_changed(
+            &licenses.join(dst),
+            &std::fs::read(&notice).map_err(|e| format!("{}: {e}", notice.display()))?,
+        )?;
+    }
     let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {}, {} instructions not lifted, {} in all",
@@ -810,11 +817,28 @@ const N64_LAYERS: Layers = Layers {
     cross_vk: true,
     cxx: true,
     lifted_defines: trace,
-    rt_defines: trace,
+    rt_defines: runtime_defines,
+    libraries: Some(cartridge_library),
     file_opt: rsp_opt,
     runtime_extra: Some(parallel_rdp),
     ..Layers::BASE
 };
+
+fn runtime_defines(release: bool) -> Vec<String> {
+    let mut flags = trace(release);
+    flags.push("-DRL_N64_GB_CART".into());
+    flags
+}
+
+fn cartridge_library(ctx: &LibraryCtx<'_>) -> Result<Vec<PathBuf>, BoxError> {
+    Ok(vec![relift_stage::gb_devices::device_library(
+        ctx.cache_root,
+        ctx.host_target,
+        ctx.rt,
+        ctx.triple,
+        relift_proc::command("cargo"),
+    )?])
+}
 
 /// `RELIFT_N64_TRACE` set (and not `0`) builds the CPU trace.
 fn trace(_: bool) -> Vec<String> {

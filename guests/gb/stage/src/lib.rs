@@ -20,7 +20,7 @@ use relift_info::Identity;
 use relift_progress::{Line, Paint, discover, duration, noun};
 use relift_stage::{
     BoxError, Built, HookCpu, Layers, LibraryCtx, Package, RomPatches, Stage, Toolkit, Ui,
-    WasiRuntime,
+    WasiRuntime, gb_devices,
 };
 
 /// The stage of the guest table.
@@ -202,100 +202,6 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 /// No `relift.toml` or no import.
 pub fn learned_file(tk: &mut dyn Toolkit) -> Result<PathBuf, BoxError> {
     Ok(project(tk)?.dir.join(LEARNED_FILE))
-}
-
-/// The cache folder of a device library build.
-fn device_target_dir(cache: &Path, triple: Option<&str>) -> PathBuf {
-    cache.join(match triple {
-        Some(t) => format!("gb-devices-{t}"),
-        None => "gb-devices".to_string(),
-    })
-}
-
-fn device_library_path(cache: &Path, triple: Option<&str>) -> PathBuf {
-    let dir = device_target_dir(cache, triple);
-    let dir = triple.map_or(dir.clone(), |t| dir.join(t));
-    dir.join("release").join(device_library_name(
-        cfg!(all(windows, target_env = "msvc")) && triple.is_none(),
-    ))
-}
-
-fn device_library_name(msvc: bool) -> &'static str {
-    if msvc {
-        "relift_gb_devices.lib"
-    } else {
-        "librelift_gb_devices.a"
-    }
-}
-
-/// Runtime components carry the device library for each supported target.
-/// Source checkouts build the device-only library with Cargo into the cache.
-fn device_library(
-    cache: &Path,
-    host_target: &str,
-    rt: &Path,
-    triple: Option<&str>,
-) -> Result<PathBuf, BoxError> {
-    let target = triple.unwrap_or(host_target);
-    let prebuilt = rt
-        .join("lib")
-        .join(target)
-        .join(device_library_name(target.ends_with("-msvc")));
-    if prebuilt.try_exists()? {
-        return Ok(prebuilt);
-    }
-    let manifest = rt
-        .join("..")
-        .join("guests")
-        .join("gb")
-        .join("devices")
-        .join("Cargo.toml");
-    if !manifest.is_file() {
-        return Err(format!(
-            "{}: the device library sources are missing",
-            manifest.display()
-        )
-        .into());
-    }
-    let target = device_target_dir(cache, triple);
-    let lib = device_library_path(cache, triple);
-    let mut cmd = relift_proc::command("cargo");
-    cmd.args([
-        "build",
-        "--release",
-        "--locked",
-        "--quiet",
-        "--no-default-features",
-        "--manifest-path",
-    ])
-    .arg(&manifest)
-    .current_dir(manifest.parent().unwrap_or(rt))
-    .env("CARGO_TARGET_DIR", &target);
-    if let Some(t) = triple {
-        cmd.args(["--target", t]);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("cargo (for the Game Boy device library): {e}"))?;
-    if !out.status.success() || !lib.is_file() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let hint = match triple {
-            Some(t)
-                if err.contains("can't find crate for `std`")
-                    || err.contains("may not be installed") =>
-            {
-                format!("; the Rust std for {t} is missing: run `rustup target add {t}`")
-            }
-            _ => String::new(),
-        };
-        return Err(format!(
-            "building the Game Boy device library failed ({}){hint}\n{}",
-            out.status,
-            err.trim_end()
-        )
-        .into());
-    }
-    Ok(lib)
 }
 
 /// The export the launcher and standalone viewer select the data root from.
@@ -551,7 +457,13 @@ pub fn build(
     }
     if wasi {
         let runtime = tk.runtime_dir()?;
-        let lib = device_library(&tk.cache_root()?, "", &runtime, Some("wasm32-wasip1"))?;
+        let lib = gb_devices::device_library(
+            &tk.cache_root()?,
+            "",
+            &runtime,
+            Some("wasm32-wasip1"),
+            relift_proc::command("cargo"),
+        )?;
         let zig = tk.zig().ok_or("wasm32-wasip1 needs zig cc")?;
         let exe = std::env::current_dir()?.join("program.wasm");
         let mut cc = relift_proc::command(zig);
@@ -805,11 +717,12 @@ const GB_WINDOWS_LAYERS: Layers = Layers {
 };
 
 fn devices(ctx: &LibraryCtx<'_>) -> Result<Vec<PathBuf>, BoxError> {
-    Ok(vec![device_library(
+    Ok(vec![gb_devices::device_library(
         ctx.cache_root,
         ctx.host_target,
         ctx.rt,
         ctx.triple,
+        relift_proc::command("cargo"),
     )?])
 }
 
@@ -935,18 +848,43 @@ mod tests {
             let target = triple.unwrap_or(host);
             let dir = rt.join("lib").join(target);
             std::fs::create_dir_all(&dir).unwrap();
-            let lib = dir.join(device_library_name(target.ends_with("-msvc")));
+            let lib = dir.join(gb_devices::device_library_name(target.ends_with("-msvc")));
             relift_cache::write_if_changed(&lib, b"!<arch>\n").unwrap();
-            assert_eq!(device_library(&cache, host, &rt, triple).unwrap(), lib);
+            assert_eq!(
+                gb_devices::device_library(
+                    &cache,
+                    host,
+                    &rt,
+                    triple,
+                    relift_proc::command("cargo")
+                )
+                .unwrap(),
+                lib
+            );
         }
-        assert!(device_library(&cache, host, &rt, Some("wasm32-wasip1")).is_err());
+        assert!(
+            gb_devices::device_library(
+                &cache,
+                host,
+                &rt,
+                Some("wasm32-wasip1"),
+                relift_proc::command("cargo")
+            )
+            .is_err()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn the_device_library_is_a_lib_only_for_the_msvc_abi() {
-        assert_eq!(device_library_name(true), "relift_gb_devices.lib");
-        assert_eq!(device_library_name(false), "librelift_gb_devices.a");
+        assert_eq!(
+            gb_devices::device_library_name(true),
+            "relift_gb_devices.lib"
+        );
+        assert_eq!(
+            gb_devices::device_library_name(false),
+            "librelift_gb_devices.a"
+        );
     }
 
     #[test]

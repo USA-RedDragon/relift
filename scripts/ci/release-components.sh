@@ -66,12 +66,12 @@ case $mode in
            runtime/host runtime/third_party "runtime/guests/$guest")
     targets=(linux-x64 linux-arm64 windows-x64 windows-arm64 macos-x64 macos-arm64)
     case $guest in
-      gb) paths+=(guests/gb/devices) ;;
+      gb|n64) paths+=(guests/gb/devices) ;;
       switch|linux|macos|windows)
         # The translator and runtime code libraries inherit workspace manifests.
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest)
         ;;
-      gba|nds|n64|sms) ;;
+      gba|nds|sms) ;;
       gc)
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest runtime/Makefile)
         ;;
@@ -94,7 +94,7 @@ case $mode in
       grep -Fxq runtime/core/core.h "$list"
       grep -q "^runtime/guests/$guest/" "$list"
     }
-    if [[ $guest == gb ]]; then
+    if [[ $guest == gb || $guest == n64 ]]; then
       stage=$(mktemp -d -p "${RUNNER_TEMP:-$out}")
       stage=$(realpath "$stage")
       trap 'rm -rf -- "$stage"' EXIT

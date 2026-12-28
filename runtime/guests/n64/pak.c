@@ -8,6 +8,9 @@
  * https://n64brew.dev/wiki/Joybus_Protocol describes accessory status and checksums.
  */
 #include "n64_int.h"
+#if defined(RL_N64_GB_CART)
+#include "transfer_cart.h"
+#endif
 
 #include <relift/datacheck.h>
 #include <relift/pad_audio.h>
@@ -48,6 +51,9 @@ enum { TPAK_ROM, TPAK_MBC1, TPAK_MBC2, TPAK_MBC3, TPAK_MBC5 };
 struct n64_transfer {
     size_t rom_banks, ram_size;
     uint8_t *ram;
+#if defined(RL_N64_GB_CART)
+    rlgbcart *shared;
+#endif
     unsigned mapper, rom_bank, high;
     bool ram_enabled, ram_mode, multicart, has_clock, rumble_board, battery, dirty, save_blocked;
     uint64_t changed;
@@ -60,7 +66,12 @@ struct n64_transfer {
 static void transfer_free(n64_pak *p)
 {
     if (p->transfer) {
-        free(p->transfer->ram);
+#if defined(RL_N64_GB_CART)
+        if (p->transfer->shared)
+            rlgbcart_close(p->transfer->shared);
+        else
+#endif
+            free(p->transfer->ram);
         free(p->transfer);
         p->transfer = NULL;
     }
@@ -120,6 +131,13 @@ static n64_transfer *transfer_image(FILE *f)
         max_banks = 512;
         max_ram = rumble_board ? 0x10000 : 0x20000;
         external_ram = type != 0x19 && type != 0x1C;
+#if defined(RL_N64_GB_CART)
+    } else if (type == 0x20) {
+        mapper = TPAK_ROM;
+        max_banks = 64;
+        max_ram = 0x8000;
+        external_ram = true;
+#endif
     } else {
         return NULL;
     }
@@ -144,6 +162,19 @@ static n64_transfer *transfer_image(FILE *f)
     c->has_clock = has_clock;
     c->rumble_board = rumble_board;
     c->battery = type == 3 || type == 6 || has_clock || type == 0x13 || type == 0x1B || type == 0x1E;
+#if defined(RL_N64_GB_CART)
+    if (type == 0x20) {
+        c->shared = rlgbcart_open(c->rom, bytes);
+        if (!c->shared) {
+            free(c);
+            return NULL;
+        }
+        (void)rlgbcart_sram(c->shared, &c->ram_size);
+        c->battery = true;
+        rl_data_sha256(c->rom, bytes, c->identity);
+        return c;
+    }
+#endif
     if (c->battery)
         rl_data_sha256(c->rom, bytes, c->identity);
     time_t now = has_clock ? time(NULL) : 0;
@@ -173,6 +204,12 @@ static void transfer_load(n64_pak *p, unsigned port)
 
 static void transfer_reset(n64_transfer *c)
 {
+#if defined(RL_N64_GB_CART)
+    if (c->shared) {
+        rlgbcart_reset(c->shared);
+        return;
+    }
+#endif
     c->ram_enabled = c->ram_mode = false;
     c->rom_bank = 1;
     c->high = 0;
@@ -218,6 +255,10 @@ static bool transfer_ram_selected(const n64_transfer *c)
 
 static uint8_t transfer_cart_read(const n64_transfer *c, unsigned addr)
 {
+#if defined(RL_N64_GB_CART)
+    if (c->shared)
+        return rlgbcart_read(c->shared, (uint16_t)addr);
+#endif
     if (addr < 0x8000u) {
         unsigned bank = addr >= GB_ROM_BANK ? c->rom_bank : 0;
         if (c->mapper == TPAK_MBC1) {
@@ -275,6 +316,15 @@ static void transfer_control(n64_transfer *c, unsigned addr, uint8_t byte)
 
 static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte, uint64_t tick)
 {
+#if defined(RL_N64_GB_CART)
+    if (c->shared) {
+        if (rlgbcart_write(c->shared, (uint16_t)addr, byte) && !c->save_blocked) {
+            c->dirty = true;
+            c->changed = tick;
+        }
+        return;
+    }
+#endif
     if (addr < 0x8000u) {
         transfer_control(c, addr, byte);
     } else if (addr >= 0xA000u && addr < 0xC000u && c->ram_enabled) {
@@ -326,15 +376,21 @@ bool rl_n64_transfer_save_dirty(const rl_n64 *m, uint64_t *changed)
 
 static int transfer_save_file(n64_transfer *c, const char *path, bool write)
 {
-    size_t n = c->ram_size + (c->has_clock ? 13u : 0u);
+    size_t ram_size = c->ram_size;
+    uint8_t *ram = c->ram;
+#if defined(RL_N64_GB_CART)
+    if (c->shared)
+        ram = rlgbcart_sram(c->shared, &ram_size);
+#endif
+    size_t n = ram_size + (c->has_clock ? 13u : 0u);
     uint8_t *bytes = malloc(n ? n : 1);
     if (!bytes)
         return -1;
-    uint8_t *rtc = bytes + c->ram_size;
+    uint8_t *rtc = bytes + ram_size;
     bool ok;
     if (write) {
-        if (c->ram_size)
-            memcpy(bytes, c->ram, c->ram_size);
+        if (ram_size)
+            memcpy(bytes, ram, ram_size);
         if (c->has_clock) {
             transfer_clock_update(c);
             memcpy(rtc, c->clock, 5);
@@ -362,11 +418,11 @@ static int transfer_save_file(n64_transfer *c, const char *path, bool write)
                 transfer_clock_update(c);
             }
         }
-        if (ok && c->ram_size) {
+        if (ok && ram_size) {
             if (c->mapper == TPAK_MBC2)
-                for (size_t b = 0; b < c->ram_size; ++b)
+                for (size_t b = 0; b < ram_size; ++b)
                     bytes[b] &= 15u;
-            memcpy(c->ram, bytes, c->ram_size);
+            memcpy(ram, bytes, ram_size);
         }
     }
     free(bytes);

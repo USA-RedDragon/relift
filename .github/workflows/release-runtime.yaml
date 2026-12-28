@@ -56,7 +56,7 @@ jobs:
           startsWith(env.TAG, 'runtime-sms-v')
         uses: ./.github/actions/install-zig
       - name: Add the runtime targets for GB devices
-        if: startsWith(env.TAG, 'runtime-gb-v')
+        if: startsWith(env.TAG, 'runtime-gb-v') || startsWith(env.TAG, 'runtime-n64-v')
         run: |
           rustup component add llvm-tools
           rustup target add wasm32-wasip1 x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \

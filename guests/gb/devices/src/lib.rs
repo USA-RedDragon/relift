@@ -19,6 +19,7 @@
 
 mod case;
 mod imaging;
+mod transfer_cart;
 
 use rustyboi_core_lib::audio::AudioOutput;
 use rustyboi_core_lib::cartridge::Cartridge;

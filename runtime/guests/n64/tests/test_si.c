@@ -190,6 +190,7 @@ static void transfer_mapper_fixture(mach *t, char path[512], uint8_t type, unsig
     for (unsigned bank = 0; bank < banks; ++bank) {
         gb[0] = (uint8_t)bank;
         gb[1] = (uint8_t)(bank >> 8);
+        gb[0x2000] = (uint8_t)(0x80u | bank);
         if (multicart && !(bank & 15u)) {
             for (unsigned i = 0; i < 48; ++i)
                 gb[0x104u + i] = (uint8_t)(0x33u + i);
@@ -315,6 +316,41 @@ TEST(n64_transfer_pak_mbc3_selects_ram_and_latches_a_halted_clock)
     CHECK_EQ(out[31], 0x60);
     transfer_mapper_free(&t, path);
 }
+
+#if defined(RL_N64_GB_CART)
+TEST(n64_transfer_pak_mbc6_selects_independent_rom_and_ram_windows)
+{
+    mach t;
+    char path[512];
+    uint8_t out[33];
+    transfer_mapper_new(&t, path, 0x20, 2, 3);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 1);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 0x81);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xE016, 5, false);
+    transfer_write(&t, 0xF00A, 6, false);
+    transfer_write(&t, 0xC01B, 0x0A, false);
+    transfer_write(&t, 0xC41C, 2, false);
+    transfer_write(&t, 0xC815, 5, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 0x82);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 3);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x57, false);
+    transfer_write(&t, 0xF00A, 0xA4, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 0x57);
+    transfer_read(&t, 0xF00A, out);
+    CHECK_EQ(out[0], 0xA4);
+    transfer_mapper_free(&t, path);
+}
+
+#endif
 
 TEST(n64_transfer_pak_mbc5_preserves_nine_rom_bank_bits)
 {
