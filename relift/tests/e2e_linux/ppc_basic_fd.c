@@ -129,6 +129,31 @@ static long memory_lock_calls(void)
     return 0;
 }
 
+static long file_allocation_calls(void)
+{
+    static const char file[] = "allocated";
+    const unsigned long long offset = (1ULL << 32) + 8192;
+#if defined(__powerpc__)
+    long fd = call4(N_OPENAT, -100, (long)file, 0102 | 0200000, 0600);
+    unsigned long long end = 0;
+    if (fd < 0)
+        return 42;
+    if (call6(309, fd, 0, 1, 8192, 0, 4096) || call5(140, fd, 0, 0, (long)&end, 2) || end != offset + 4096)
+        return 43;
+    if (call6(309, fd, 0, -1, -1, 0, 4096) != -22)
+        return 44;
+#else
+    long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
+    if (fd < 0)
+        return 42;
+    if (call4(285, fd, 0, (long)offset, 4096) || (unsigned long long)call4(8, fd, 0, 2, 0) != offset + 4096)
+        return 43;
+    if (call4(285, fd, 0, -1, 4096) != -22)
+        return 44;
+#endif
+    return call4(N_CLOSE, fd, 0, 0, 0) ? 45 : 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -227,7 +252,8 @@ static long run(void)
         return 36;
     if (call4(N_CLOSE, fd, 0, 0, 0))
         return 9;
-    return memory_lock_calls();
+    rc = memory_lock_calls();
+    return rc ? rc : file_allocation_calls();
 }
 
 #if defined(__x86_64__)

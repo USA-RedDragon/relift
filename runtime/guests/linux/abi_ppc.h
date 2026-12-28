@@ -159,6 +159,7 @@ enum {
     PPC_epoll_pwait = 303,
     PPC_utimensat = 304,
     PPC_timerfd_create = 306,
+    PPC_fallocate = 309,
     PPC_timerfd_settime = 311,
     PPC_timerfd_gettime = 312,
     PPC_eventfd2 = 314,
