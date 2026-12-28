@@ -893,7 +893,7 @@ static void *warm_nice_probe(void *arg)
 {
     int *out = arg;
     id_t tid = (id_t)syscall(SYS_gettid);
-    out[0] = setpriority(PRIO_PROCESS, tid, 10);
+    out[0] = setpriority(PRIO_PROCESS, tid, out[3]);
     nvn_warm_yield_to_draws();
     errno = 0;
     out[1] = getpriority(PRIO_PROCESS, tid);
@@ -903,13 +903,18 @@ static void *warm_nice_probe(void *arg)
 
 TEST(nvn_warm_workers_run_below_game_threads_of_a_niced_process)
 {
-    int r[3] = { -1, 0, -1 };
+    errno = 0;
+    int inherited = getpriority(PRIO_PROCESS, 0);
+    CHECK_EQ(errno, 0);
+    if (!T_PREREQUISITE("Linux worker priority can be lowered (inherited nice below 19)", inherited < 19))
+        return;
+    int r[4] = { -1, 0, -1, inherited < 10 ? 10 : inherited };
     pthread_t th;
     CHECK_EQ(pthread_create(&th, NULL, warm_nice_probe, r), 0);
     CHECK_EQ(pthread_join(th, NULL), 0);
     CHECK_EQ(r[0], 0);
     CHECK_EQ(r[2], 0);
-    CHECK(r[1] > 10);
+    CHECK(r[1] > r[3]);
 }
 #endif
 
