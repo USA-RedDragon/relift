@@ -132,7 +132,7 @@ static n64_transfer *transfer_image(FILE *f)
         max_ram = rumble_board ? 0x10000 : 0x20000;
         external_ram = type != 0x19 && type != 0x1C;
 #if defined(RL_N64_GB_CART)
-    } else if (type == 0x20) {
+    } else if (type == 0x20 || type == 0xFF) {
         mapper = TPAK_ROM;
         max_banks = 64;
         max_ram = 0x8000;
@@ -163,7 +163,7 @@ static n64_transfer *transfer_image(FILE *f)
     c->rumble_board = rumble_board;
     c->battery = type == 3 || type == 6 || has_clock || type == 0x13 || type == 0x1B || type == 0x1E;
 #if defined(RL_N64_GB_CART)
-    if (type == 0x20) {
+    if (type == 0x20 || type == 0xFF) {
         c->shared = rlgbcart_open(c->rom, bytes);
         if (!c->shared) {
             free(c);

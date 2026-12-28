@@ -350,6 +350,33 @@ TEST(n64_transfer_pak_mbc6_selects_independent_rom_and_ram_windows)
     transfer_mapper_free(&t, path);
 }
 
+TEST(n64_transfer_pak_huc1_switches_rom_and_sram_banks)
+{
+    mach t;
+    char path[512];
+    uint8_t out[33];
+    transfer_mapper_new(&t, path, 0xFF, 2, 3);
+    transfer_write(&t, 0xA00C, 0, false);
+    transfer_write(&t, 0xE016, 3, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_read(&t, 0xC01B, out);
+    CHECK_EQ(out[0], 3);
+    transfer_write(&t, 0xC01B, 2, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x59, false);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 1, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_write(&t, 0xE016, 0x37, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 0x37);
+    transfer_write(&t, 0xA00C, 1, false);
+    transfer_write(&t, 0xC01B, 2, false);
+    transfer_write(&t, 0xA00C, 2, false);
+    transfer_read(&t, 0xE016, out);
+    CHECK_EQ(out[0], 0x59);
+    transfer_mapper_free(&t, path);
+}
 #endif
 
 TEST(n64_transfer_pak_mbc5_preserves_nine_rom_bank_bits)

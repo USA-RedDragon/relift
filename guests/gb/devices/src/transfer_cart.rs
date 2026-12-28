@@ -17,13 +17,13 @@ pub unsafe extern "C" fn rlgbcart_open(rom: *const u8, len: usize) -> *mut Cartr
         return ptr::null_mut();
     }
     let bytes = unsafe { std::slice::from_raw_parts(rom, len) };
-    if bytes[0x147] != 0x20 {
+    if !matches!(bytes[0x147], 0x20 | 0xff) {
         return ptr::null_mut();
     }
     let Ok(mut cart) = Cartridge::from_bytes(bytes) else {
         return ptr::null_mut();
     };
-    if cart.is_unlicensed() || cart.cartridge_type_byte() != 0x20 {
+    if cart.is_unlicensed() || cart.cartridge_type_byte() != bytes[0x147] {
         return ptr::null_mut();
     }
     cart.set_host_managed_saves(true);
