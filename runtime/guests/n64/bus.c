@@ -29,8 +29,6 @@
 enum {
     RDRAM_REGS = 0x03F00000u,
     PI_BUS = 0x05000000u,
-    PIF = 0x1FC00000u,
-    PIF_END = 0x1FD00000u,
     RCP_READ = 20,
     /* coverage: n64/modes pi.bus-latency */
     PI_BUS_READ = 250,
@@ -42,7 +40,7 @@ uint32_t rl_n64_read_stall(rl_n64 *m, uint32_t paddr)
     paddr &= 0x1FFFFFFFu;
     if (paddr < RDRAM_REGS)
         return 0;
-    if (paddr < PI_BUS || (paddr >= PIF && paddr < PIF_END))
+    if (paddr < PI_BUS || rl_n64_si_mapped(paddr))
         return RCP_READ;
     if (!m->pi.io_busy)
         return RCP_READ + PI_BUS_READ;

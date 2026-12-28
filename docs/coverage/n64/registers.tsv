@@ -107,7 +107,7 @@ id	name	group
 0x04800018	SI_STATUS	SI
 0x1FC00000	PIF ROM (IPL1 and IPL2)	SI external bus
 0x1FC007C0	PIF RAM	SI external bus
-0x1FC00800	SI external bus reserved	SI external bus
+0x1FC00800	SI external bus mirrors (post-boot address decode)	SI external bus
 0x1FD00000	Unused (PI Domain 1 forward)	PI external bus
 0x20000000	Unused (PI Domain 1 forward)	PI external bus
 0x1FC007FF:0x01	PIF command: configure joybus frame	PIF RAM command

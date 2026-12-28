@@ -403,10 +403,10 @@ static uint32_t read_word(rl_n64 *m, uint32_t a)
     default:
         break;
     }
-    if (a >= 0x05000000u && a < 0x1FC00000u)
-        return rl_n64_cart_read(m, a);
-    if (a >= 0x1FC00000u)
+    if (rl_n64_si_mapped(a))
         return rl_n64_si_bus_read(m, a);
+    if (a >= 0x05000000u)
+        return rl_n64_cart_read(m, a);
     return 0;
 }
 
@@ -461,10 +461,10 @@ static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
     default:
         break;
     }
-    if (a >= 0x05000000u && a < 0x1FC00000u)
-        rl_n64_cart_write(m, a, v);
-    else if (a >= 0x1FC00000u)
+    if (rl_n64_si_mapped(a))
         rl_n64_si_bus_write(m, a, v);
+    else if (a >= 0x05000000u)
+        rl_n64_cart_write(m, a, v);
 }
 
 /** @brief read_word without a side effect: false where the read has one (cartridge, PIF bus). */
@@ -520,7 +520,7 @@ bool rl_n64_peek(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t *out)
         *out = v;
         return true;
     }
-    if (paddr >= 0x05000000u && paddr < 0x1FC00000u) {
+    if (paddr >= 0x05000000u && !rl_n64_si_mapped(paddr)) {
         uint64_t v = 0;
         for (uint32_t i = 0; i < size; i++) {
             uint8_t b;

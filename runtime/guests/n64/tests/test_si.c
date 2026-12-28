@@ -711,6 +711,10 @@ TEST(n64_pif_rom_and_ram_mirror_across_the_si_address_window)
     CHECK_EQ(rl_n64_read(t.m, 0x1FC00800u, 4), 0u);
     CHECK_EQ(rl_n64_read(t.m, 0x1FC00000u, 4), 0u);
     CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 4u, 4), 0x1234ABCDu);
+    rl_n64_write(t.m, 0x1FD007C4u, 4, 0xDA2BEA7Du);
+    advance(&t, 4000);
+    CHECK_EQ(rl_n64_read(t.m, PIF_RAM + 4u, 4), 0x1234ABCDu);
+    CHECK_EQ(rl_n64_read(t.m, 0x1FD007C4u, 4), 0x07C407C4u);
     mach_free(&t);
 }
 

@@ -526,6 +526,12 @@ void rl_n64_pif_write(rl_n64 *m, uint32_t a, uint32_t v);
 uint32_t rl_n64_si_bus_read(rl_n64 *m, uint32_t a);
 /** @brief A CPU word write of the PIF's address space over the SI bus: ignored while a write is still going. */
 void rl_n64_si_bus_write(rl_n64 *m, uint32_t a, uint32_t v);
+
+/**
+ * @brief The physical SI aperture repeats the eleven-bit PIF address over one MiB.
+ * coverage: n64/registers 0x1FC00800
+ */
+static inline bool rl_n64_si_mapped(uint32_t paddr) { return (paddr >> 20) == 0x1FCu; }
 /** @brief Reads the controller state from the port table when the machine was told to (before the joybus commands run). */
 void rl_n64_pad_refresh(rl_n64 *m);
 void rl_n64_pad_declare(void);
