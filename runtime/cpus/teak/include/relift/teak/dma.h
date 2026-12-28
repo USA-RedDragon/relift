@@ -1,0 +1,135 @@
+#ifndef RELIFT_TEAK_DMA_H
+#define RELIFT_TEAK_DMA_H
+
+#include <relift/teak/icu.h>
+#include <stddef.h>
+
+typedef bool (*rl_teak_bus_fn)(void *, bool, uint32_t, unsigned, uint32_t *);
+
+typedef struct {
+    uint16_t config, direction, channels;
+    unsigned used, head;
+    uint32_t start, values[8];
+} rl_teak_ahbm;
+
+typedef struct {
+    uint16_t active, enable, regs[8][16];
+    rl_teak_ahbm ports[3];
+    rl_teak_bus_fn bus;
+    void *opaque;
+} rl_teak_dma;
+
+static inline bool rl_teak_ahbm_mmio(rl_teak_dma *dma, unsigned offset, bool write, uint16_t *word)
+{
+    if (offset == 0xe0) {
+        if (write) return false;
+        *word = 0;
+        return true;
+    }
+    if (offset < 0xe2 || offset > 0xf2 || (offset & 1)) return false;
+    rl_teak_ahbm *port = &dma->ports[(offset - 0xe2) / 6];
+    unsigned field = (offset - 0xe2) % 6;
+    uint16_t *target = field == 0 ? &port->config : field == 2 ? &port->direction : &port->channels;
+    if (!write) *word = *target;
+    else {
+        if (port->used && *target != *word) return false;
+        if (!field && ((*word & ~0x36u) || (*word & 6) == 6 || (*word & 48) == 48)) return false;
+        if (field == 2 && (*word & ~0x100u)) return false;
+        *target = *word;
+    }
+    return true;
+}
+
+static inline bool rl_teak_ahbm_store(rl_teak_dma *dma, uint32_t address, unsigned width, uint32_t value)
+{
+    if (width == 1 && (address & 1)) value >>= 8;
+    unsigned remaining = width - (address & (width - 1));
+    while (remaining) {
+        unsigned n = remaining & (0u - remaining);
+        uint32_t part = value >> (8 * (width - remaining));
+        if (!dma->bus(dma->opaque, true, address, n, &part)) return false;
+        remaining -= n;
+        address += n;
+    }
+    return true;
+}
+
+static inline bool rl_teak_ahbm_transfer(rl_teak_dma *dma, bool write, uint32_t address,
+                                          bool wide, uint32_t *value)
+{
+    rl_teak_ahbm *port = NULL;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (dma->ports[i].channels & (1u << dma->active)) {
+            port = &dma->ports[i];
+            break;
+        }
+    }
+    if (!dma->bus || !port || !!port->direction != write) return false;
+    unsigned width = 1u << ((port->config >> 4) & 3);
+    unsigned burst = (port->config & 6) ? (port->config & 6) * 2u : 1;
+    if (write) {
+        if (!port->used) port->start = address;
+        port->values[port->used++] = wide && (address & 1) ? *value >> 16 : *value;
+        if (port->used < burst) return true;
+        port->used = 0;
+        for (unsigned i = 0; i < burst; ++i) {
+            if (!rl_teak_ahbm_store(dma, port->start + i * width, width, port->values[i])) return false;
+        }
+    } else {
+        if (!port->used) {
+            for (unsigned i = 0; i < burst; ++i) {
+                uint32_t addr = (address + i * width) & ~(width - 1u);
+                uint32_t part = 0;
+                if (!dma->bus(dma->opaque, false, addr, width, &part)) return false;
+                port->values[i] = width == 1 && (addr & 1) ? part << 8 : part;
+            }
+            port->used = burst;
+            port->head = 0;
+        }
+        *value = port->values[port->head++];
+        --port->used;
+        if (!wide) *value = (uint16_t)(*value >> (16 * (address & 1)));
+    }
+    return true;
+}
+
+static inline const char *rl_teak_dma_run(rl_teak_dma *dma, uint16_t *data, size_t words, rl_teak_icu *icu)
+{
+    const uint16_t *r = dma->regs[dma->active];
+    uint32_t addr[2] = {r[0] | (uint32_t)r[1] << 16, r[2] | (uint32_t)r[3] << 16};
+    unsigned space[2] = {r[13] & 15u, (r[13] >> 4) & 15u};
+    bool wide = (r[13] & 0x400) != 0;
+    unsigned size[3] = {((unsigned)r[4] + wide) >> wide, r[5], r[6]};
+    unsigned count[3] = {0};
+    uint64_t transfers = 1;
+    for (unsigned i = 0; i < 3; ++i) transfers *= size[i] ? size[i] : 1;
+    if (transfers > 0x100000) return "teak.dma.transfer-limit";
+    if ((space[0] && space[0] != 7) || (space[1] && space[1] != 7)) return "teak.dma.space";
+    for (;;) {
+        uint32_t value = 0;
+        for (unsigned i = 0; i < 2; ++i) {
+            if (space[i] == 7) {
+                if (!rl_teak_ahbm_transfer(dma, i != 0, addr[i], wide, &value)) return "teak.dma.external";
+            } else {
+                uint32_t base = addr[i] & ~(uint32_t)wide;
+                if (!data || (base | (uint32_t)wide) >= words) return "teak.dma.range";
+                if (i) {
+                    data[base] = (uint16_t)value;
+                    if (wide) data[base + 1] = (uint16_t)(value >> 16);
+                } else {
+                    value = data[base];
+                    if (wide) value |= (uint32_t)data[base + 1] << 16;
+                }
+            }
+        }
+        unsigned axis = 0;
+        while (axis < 3 && ++count[axis] >= size[axis]) count[axis++] = 0;
+        if (axis == 3) break;
+        addr[0] += r[7 + 2 * axis];
+        addr[1] += r[8 + 2 * axis];
+    }
+    rl_teak_icu_trigger(icu, 0x8000);
+    return NULL;
+}
+
+#endif

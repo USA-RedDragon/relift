@@ -11,6 +11,8 @@ clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests
 "$out/icu"
 clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests/timer.c -o "$out/timer"
 "$out/timer"
+clang -std=c11 -Wall -Werror -Iruntime/cpus/teak/include runtime/cpus/teak/tests/dma.c -o "$out/dma"
+"$out/dma"
 c++ -std=c++20 -I"$s" -I"$i" -I"$i/teakra/impl" cpus/teak/gen/control.cpp "$s"/timer.cpp -o "$out/oracle"
 cp cpus/teak/gen/emit.rs "$out/main.rs"
 cp Cargo.lock "$out/Cargo.lock"

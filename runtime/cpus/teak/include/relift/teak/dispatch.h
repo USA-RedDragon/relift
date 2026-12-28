@@ -5,6 +5,7 @@
 #include <relift/teak/apbp.h>
 #include <relift/teak/btdmp.h>
 #include <relift/teak/icu.h>
+#include <relift/teak/dma.h>
 #include <relift/teak/timer.h>
 
 typedef struct rl_teak_cpu rl_teak_cpu;
@@ -29,6 +30,7 @@ struct rl_teak_cpu {
     uint16_t *program, *data;
     size_t program_words, data_words;
     rl_teak_icu icu;
+    rl_teak_dma dma;
     rl_teak_timer timers[2];
     rl_teak_apbp apbp;
     rl_teak_btdmp btdmp[2];
@@ -61,6 +63,23 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
     if (offset & 1) return false;
     if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
     if (offset >= 0xc0 && offset < 0xe0) return rl_teak_apbp_mmio(&c->apbp, offset - 0xc0, write, value);
+    if (offset >= 0xe0 && offset <= 0xf2) return rl_teak_ahbm_mmio(&c->dma, offset, write, value);
+    if (offset == 0x184 || offset == 0x1be) {
+        uint16_t *reg = offset == 0x184 ? &c->dma.enable : &c->dma.active;
+        if (write && offset == 0x1be && *value >= 8) return false;
+        if (write) *reg = *value;
+        else *value = *reg;
+        return true;
+    }
+    if (offset >= 0x1c0 && offset <= 0x1de) {
+        uint16_t *reg = &c->dma.regs[c->dma.active][(offset - 0x1c0) / 2];
+        if (write && offset == 0x1da && (*value & ~0x4ffu)) return false;
+        if (write) *reg = *value;
+        else *value = *reg;
+        if (write && offset == 0x1de && *value == 0x40c0)
+            c->stop = rl_teak_dma_run(&c->dma, c->data, c->data_words, &c->icu);
+        return true;
+    }
     if (offset >= 0x200 && offset < 0x280) return rl_teak_icu_mmio(&c->icu, offset, write, value);
     if (offset >= 0x280 && offset < 0x380) {
         rl_teak_btdmp *p = &c->btdmp[(offset - 0x280) >> 7];
