@@ -75,3 +75,6 @@ modes	partial	apu.audio-details.wave-channel-ch3	Blargg covers wave RAM behavior
 modes	partial	ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin	CPU access is checked in all LCD modes on DMG and CGB; LCD-off access and OAM DMA arbitration are unproven
 modes	partial	ppu.rendering.terminology	CGB single- and double-speed tests check a low-byte cadence counter and selected late LY transitions; the full frame length and all 154 lines are unproven
 modes	partial	apu.audio-details.channels	NR52 and DAC-gated activation are tested; the inactive digital channel contribution through an enabled DAC is unproven
+modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers DMG/MGB OAM DMA bus and sprite effects; CGB normal and double-speed transfer timing, and full destination copies, are not permanently selected
+modes	partial	dma.vdma.dma-transfers-to-vram	Permanent SameSuite cases cover GDMA and initial HDMA blocks; the lifted per-HBlank destination and both-speed countdown probes are not permanently selected
+modes	partial	dma.vdma.source-and-destination	Permanent SameSuite GDMA checks advance and retention of WRAM and VRAM addresses; source validity, address masks, bank selection and destination wrap are not permanently covered
