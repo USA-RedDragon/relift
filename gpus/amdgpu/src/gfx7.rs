@@ -24,10 +24,13 @@ fn source(m: &mut Module, v: &[u32; 256], src: u32) -> Result<u32, String> {
 }
 
 /// Sea Islands ch. 13. SOPP repeats encode delay only; no NOP reads
-/// a register, changes EXEC, or issues a memory operation.
+/// a register, changes EXEC, or issues a memory operation. VOP1 SRC0
+/// selector 255 encodes a trailing literal even though V_NOP ignores it.
 fn nop_words(word: u32) -> usize {
-    if word >> 16 == 0xbf80 || word & 0xfe01fe00 == 0x7e000000 {
+    if word >> 16 == 0xbf80 {
         1
+    } else if word & 0xfe01fe00 == 0x7e000000 {
+        1 + usize::from(word & 511 == 255)
     } else if word >> 17 == 0xd3000000 >> 17 || word >> 18 == 0xd8500000 >> 18 {
         2
     } else {

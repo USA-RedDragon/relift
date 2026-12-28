@@ -16,7 +16,11 @@ fn gfx7_nops_preserve_lanes_and_consume_their_own_words() {
         &[0xbf800000][..],
         &[0xbf800007],
         &[0x7e000000],
+        &[0x7efe0101],
+        &[0x7efe00ff, 0xbf810000],
         &[0xd3000000, 0],
+        &[0xd30000ff, 0x04060301],
+        &[0xd85255aa, 0x01020304],
         &[0xd8500000, 0],
         &[0xd8500000, 0xbf810000],
     ] {
