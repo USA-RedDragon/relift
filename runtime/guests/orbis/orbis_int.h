@@ -193,6 +193,8 @@ const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_sigpending(rl_orbis_call *k);
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
 bool rl_orbis_guest_thread_live(uint64_t id);
+int64_t rl_orbis_sys_thr_set_name(const rl_orbis_call *k);
+const char *rl_orbis_thr_kill2(uint64_t id, int32_t sig, int64_t *result);
 int64_t rl_orbis_signal_peers(int32_t sig);
 bool rl_orbis_signal_take(rl_orbis_call *k);
 void rl_orbis_signal_watch(void (*wake)(void *), void *arg);

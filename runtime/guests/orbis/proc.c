@@ -138,6 +138,12 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     }
     switch (nr) {
     case 202: return sysctl_query(k, result);
+    case 481:
+        if (a != PROC_PID && (a != UINT32_MAX || k->a[1] == UINT64_MAX)) {
+            *result = -RL_ORBIS_ESRCH;
+            return NULL;
+        }
+        return rl_orbis_thr_kill2(k->a[1], (int32_t)k->a[2], result);
     case 207:
         if (a != 0 && a != PROC_PID) {
             *result = -RL_ORBIS_ESRCH;

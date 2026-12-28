@@ -14478,6 +14478,59 @@ static void raw_thread_signal_liveness(bool ps5)
 TEST(orbis_ps4_raw_thread_signal_liveness) { raw_thread_signal_liveness(false); }
 TEST(orbis_ps5_raw_thread_signal_liveness) { raw_thread_signal_liveness(true); }
 
+static void raw_thr_name_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    CHECK_EQ(raw_thr_self(p), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t id = rl_orbis_ld64(p);
+    const char good[] = "guest worker";
+    const char too_long[] = "12345678901234567890";
+    CHECK(rl_orbis_write(p + 32, good, sizeof good));
+    CHECK(rl_orbis_write(p + 64, too_long, sizeof too_long));
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    raw_signal_request(464, id, p + 32, 0, 0);
+    CHECK(strcmp(rl_orbis_self()->name, good) == 0);
+    raw_signal_request(464, id, p + 64, 0, RL_ORBIS_ENAMETOOLONG);
+    CHECK(strcmp(rl_orbis_self()->name, good) == 0);
+    raw_signal_request(464, id + 1, UINT64_MAX, 0, RL_ORBIS_EFAULT);
+    raw_signal_request(464, id + 1, p + 32, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(464, id, 0, 0, 0);
+    CHECK_EQ(rl_orbis_self()->name[0], 0);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_thr_name_contract) { raw_thr_name_contract(false); }
+TEST(orbis_ps5_raw_thr_name_contract) { raw_thr_name_contract(true); }
+
+static void raw_thr_kill2_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    CHECK_EQ(raw_thr_self(p), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t id = rl_orbis_ld64(p);
+    const uint64_t args[6] = { 0 };
+    CHECK_EQ(raw_vm_call(20, args), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint64_t pid = g_c->r[RL_X64_RAX];
+    rl_orbis_set_errno(RL_ORBIS_EEXIST);
+    raw_signal_request(481, pid, id, 0, 0);
+    raw_signal_request(481, pid, id + 1, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(481, pid + 1, id, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(481, pid, UINT64_MAX, 0, RL_ORBIS_ESRCH);
+    raw_signal_request(481, pid, id, 129, RL_ORBIS_EINVAL);
+    raw_signal_request(343, p + 32, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 32), 0);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EEXIST);
+}
+
+TEST(orbis_ps4_raw_thr_kill2_contract) { raw_thr_kill2_contract(false); }
+TEST(orbis_ps5_raw_thr_kill2_contract) { raw_thr_kill2_contract(true); }
+
 static void raw_sigprocmask_contract(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);

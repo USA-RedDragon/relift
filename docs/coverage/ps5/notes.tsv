@@ -34,6 +34,8 @@ syscalls	partial	272	SCE import only; enumerates regular files and subdirectorie
 syscalls	partial	416	Raw action registration and queries use the BSD mask layout; alternate stacks, extended signal records, and discarding pending signals are not modeled.
 syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
 syscalls	partial	345 429	Raw waits consume selected pending guest-thread signals. Timed waits only poll with zero timeout and no siginfo. Blocking, other-signal interruption, and process-directed queues are not modeled.
+syscalls	partial	464	Raw naming updates a live guest thread's stored label. Native process listings, tracing and debugger records are not modeled.
+syscalls	partial	481	Raw signal zero checks live threads in the virtual guest process. Nonzero delivery and cross-process permission checks are not modeled.
 syscalls	partial	433	Signal zero checks published guest thread IDs and rejects exited workers. The peer broadcast selector supports simple caught or ignored signals; individual nonzero delivery and other dispositions remain unsupported.
 syscalls	partial	73	Raw ordinary guest mappings can be removed; partial direct views and other unmodeled backings are not supported.
 syscalls	partial	431 455	Only raw workers with caller stack and TLS, lifted entry, no flags or priority override. Main-thread exit stops.

@@ -281,19 +281,72 @@ static rl_orbis_thread *find(uint64_t handle)
     return NULL;
 }
 
-bool rl_orbis_guest_thread_live(uint64_t id)
+static rl_orbis_thread *find_guest_thread(uint64_t id)
 {
     if (!id || id > INT32_MAX)
-        return false;
-    bool live = false;
-    pthread_mutex_lock(&g_lock);
+        return NULL;
     for (rl_orbis_thread *t = g_threads; t; t = t->next)
-        if (t->guest_tid == id && !t->finished && !t->raw_exiting) {
-            live = true;
-            break;
-        }
+        if (t->guest_tid == id && !t->finished && !t->raw_exiting)
+            return t;
+    return NULL;
+}
+
+bool rl_orbis_guest_thread_live(uint64_t id)
+{
+    pthread_mutex_lock(&g_lock);
+    const bool live = find_guest_thread(id) != NULL;
     pthread_mutex_unlock(&g_lock);
     return live;
+}
+
+int64_t rl_orbis_sys_thr_set_name(const rl_orbis_call *k)
+{
+    char name[20] = { 0 };
+    if (k->a[1]) {
+        size_t i = 0;
+        for (; i < sizeof name; ++i) {
+            const uint64_t addr = k->a[1] + i;
+            if (addr < k->a[1] || !rl_orbis_guest_accessible(addr, 1, RL_VM_R) ||
+                !rl_orbis_read(addr, &name[i], 1))
+                return -RL_ORBIS_EFAULT;
+            if (!name[i])
+                break;
+        }
+        if (i == sizeof name)
+            return -RL_ORBIS_ENAMETOOLONG;
+    }
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find_guest_thread((uint32_t)k->a[0]);
+    const bool found = t != NULL;
+    if (found)
+        memcpy(t->name, name, sizeof name);
+    pthread_mutex_unlock(&g_lock);
+    return found ? 0 : -RL_ORBIS_ESRCH;
+}
+
+const char *rl_orbis_thr_kill2(uint64_t id, int32_t sig, int64_t *result)
+{
+    pthread_mutex_lock(&g_lock);
+    bool found = false;
+    if (id == UINT64_MAX) {
+        for (rl_orbis_thread *t = g_threads; t; t = t->next)
+            if (t != t_self && !t->finished && !t->raw_exiting) {
+                found = true;
+                break;
+            }
+    } else {
+        found = find_guest_thread((uint32_t)id) != NULL;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if ((found || id == UINT64_MAX) && (sig < 0 || sig > 128))
+        *result = -RL_ORBIS_EINVAL;
+    else if (!found)
+        *result = -RL_ORBIS_ESRCH;
+    else if (sig)
+        return "thr_kill2: nonzero signal delivery is not modeled";
+    else
+        *result = 0;
+    return NULL;
 }
 
 int64_t rl_orbis_signal_peers(int32_t sig)
