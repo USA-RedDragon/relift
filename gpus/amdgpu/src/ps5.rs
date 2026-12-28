@@ -78,5 +78,5 @@ pub fn unverified(name: &str) -> bool {
 /// No public name. Matched IMAGE_SAMPLE (32) on gfx1036 across masks, filters,
 /// formats, wrap modes and implicit LOD; not measured on PS5 gfx1013.
 pub(crate) fn sample_160(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
-    matches!(raw[0], 0xf080_0109 | 0xf080_0f09) && raw[1] >> 30 == 0
+    raw[0] & !0xf00 == 0xf080_0009 && raw[0] & 0xf00 != 0 && raw[1] >> 30 == 0
 }

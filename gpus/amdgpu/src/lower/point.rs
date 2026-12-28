@@ -110,7 +110,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
     let mut saved = None;
     let mut whole = false;
     let mut sampled = false;
-    let mut red_only = false;
+    let mut partial = false;
     let mut ready = false;
     let mut restored = false;
     let mut export = false;
@@ -164,7 +164,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     && if volume {
                         word == 0xf080_0f10
                     } else {
-                        matches!(word & !1, 0xf080_0108 | 0xf080_0f08)
+                        word & !0xf01 == 0xf080_0008 && word & 0xf00 != 0
                     }
                     && i.raw[1] >> 16 == 0x40
                     && i.words() == 2 =>
@@ -180,7 +180,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     return unsupported(i, "point texture coordinates");
                 }
                 values[dst..dst + channels].fill(Texel);
-                red_only = channels == 1;
+                partial = channels < 4;
                 sampled = true;
                 body.push(*i);
             }
@@ -192,7 +192,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     && a >= 256
                     && [values[a - 256], values[b]]
                         .into_iter()
-                        .all(|v| v == Texel || (red_only && v == Coordinate)) =>
+                        .all(|v| v == Texel || (partial && v == Coordinate)) =>
             {
                 values[d] = Packed;
                 body.push(*i);

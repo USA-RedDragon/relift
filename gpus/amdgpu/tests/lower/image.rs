@@ -32,7 +32,12 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
     use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
     use relift_gpu_amdgpu::{Decode, Isa};
 
-    for mask in [1, 15] {
+    assert!(
+        Isa::Ps5
+            .decode(&mimg(160, 1, 0, false, [6, 8, 0, 2]))
+            .is_err()
+    );
+    for mask in 1..=15 {
         let words = mimg(160, 1, mask, false, [6, 8, 0, 2]);
         let inst = Isa::Ps5.decode(&words).unwrap();
         assert_eq!(inst.name(), "IMAGE_SAMPLE");
@@ -53,7 +58,7 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
                 "{why}"
             );
         }
-        for bit in (1..18).chain([25, 62, 63]) {
+        for bit in (1..8).chain(12..18).chain([25, 62, 63]) {
             let mut bad = words.clone();
             bad[bit / 32] ^= 1 << (bit % 32);
             let why = Isa::Ps5.decode(&bad).unwrap_err().to_string();
@@ -99,6 +104,28 @@ fn ps5_red_sample_preserves_three_live_registers() {
     );
     for op in [32, 160] {
         assert!(lower(op, 1, false).is_err());
+        for mask in 1u32..=15 {
+            use relift_gpu_nv::spirv::op;
+            let module = lower(op, mask, true).unwrap();
+            spirv_val(&module);
+            let mut words = &module[5..];
+            let mut sample = None;
+            let mut extracts = Vec::new();
+            while !words.is_empty() {
+                let (i, rest) = words.split_at((words[0] >> 16) as usize);
+                match i[0] as u16 {
+                    op::IMAGE_SAMPLE_EXPLICIT_LOD => sample = Some(i[2]),
+                    op::COMPOSITE_EXTRACT if Some(i[3]) == sample => extracts.push(i[4]),
+                    _ => {}
+                }
+                words = rest;
+            }
+            let expected: Vec<_> = (0..4).filter(|c| mask & (1 << c) != 0).collect();
+            assert_eq!(extracts, expected);
+            if mask != 15 {
+                assert!(lower(op, mask, false).is_err());
+            }
+        }
     }
 }
 
