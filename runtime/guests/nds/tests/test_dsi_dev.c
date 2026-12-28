@@ -715,6 +715,57 @@ TEST(mic_fifo_fills_at_the_sample_rate_with_half_full_irq_and_overrun)
     CHECK_EQ(r7(t, MIC_CNT, 2) & 0xF00, 0x100);
 }
 
+static int16_t mic_fifo_ramp(void *user, uint32_t rate)
+{
+    (void)rate;
+    unsigned n = (*(unsigned *)user)++;
+    int16_t sample = (int16_t)(0x1200u + n);
+    return n & 1 ? (int16_t)-sample : sample;
+}
+
+TEST(mic_fifo_retains_order_and_signed_samples_after_overrun)
+{
+    static const struct { unsigned format, samples_per_word; } cases[] = {{0, 1}, {2, 2}};
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    tsc_write1(t, 1, 0x2E, 3);
+    tsc_write1(t, 0, 0x51, 0x80);
+    tsc_write1(t, 0, 0x52, 0);
+    unsigned n = 0;
+    rl_nds_dsi_set_mic_source(t->m, mic_fifo_ramp, &n);
+    for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; ++c) {
+        unsigned stride = cases[c].samples_per_word;
+        w7(t, MIC_CNT, 2, 0);
+        w7(t, MIC_CNT, 2, 0x1000);
+        n = 0;
+        mic_start(t, (uint16_t)(0x8000u | cases[c].format));
+        advance(t, 16 * stride * 2048);
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0xF00u, 0x600u);
+        advance(t, stride * 2048);
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0xF00u, 0xE00u);
+        for (unsigned word = 0; word < 16; ++word) {
+            unsigned i = word * stride;
+            uint32_t magnitude = 0x1200u + i;
+            uint32_t lo = i & 1 ? (0u - magnitude) & 0xFFFFu : magnitude;
+            uint32_t hi = stride == 1 ? lo : (0u - magnitude - 1u) & 0xFFFFu;
+            CHECK_EQ(r7(t, MIC_DATA, 4), lo | hi << 16);
+            if (word == 7 || word == 8)
+                CHECK_EQ(r7(t, MIC_CNT, 2) & 0xF00u, word == 7 ? 0xA00u : 0x800u);
+        }
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0xF00u, 0x900u);
+        advance(t, 4 * stride * 2048);
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0xF00u, 0x900u);
+        w7(t, MIC_CNT, 2, (uint16_t)(0x9000u | cases[c].format));
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0x1F00u, 0x900u);
+        w7(t, MIC_CNT, 2, 0);
+        w7(t, MIC_CNT, 2, (uint16_t)(0x9000u | cases[c].format));
+        CHECK_EQ(r7(t, MIC_CNT, 2) & 0x1F00u, 0x100u);
+        n = 0;
+        advance(t, stride * 2048);
+        CHECK_EQ(r7(t, MIC_DATA, 4), stride == 1 ? 0x12001200u : 0xEDFF1200u);
+    }
+}
+
 TEST(mic_rate_divider_i2s_frequency_and_stereo_format_set_the_fill_speed)
 {
     ndst *t = dsi();

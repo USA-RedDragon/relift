@@ -764,6 +764,101 @@ fn dsi_camera_register_fields_from_lifted_arm7() {
     );
 }
 
+const MIC_FIFO_PEEKS: [u32; 6] = [
+    0x0210_0090,
+    0x0210_0094,
+    0x0210_0098,
+    0x0210_009C,
+    0x0210_00A0,
+    0x0210_00A4,
+];
+
+const MIC_FIFO_ARM7_C: &str = r#"
+#define R8(a) (*(volatile unsigned char *)(a))
+#define R16(a) (*(volatile unsigned short *)(a))
+#define R32(a) (*(volatile unsigned *)(a))
+#define MIC_CNT R16(0x04004600)
+#define MIC_DATA R32(0x04004604)
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    R16(0x04000184) = 0xC008;
+    while (R16(0x04000184) & 0x100)
+        ;
+    (void)R32(0x04100000);
+    R32(0x02100090) = MIC_CNT & 0xF00;
+    R16(0x04004700) = 0x8000;
+    MIC_CNT = 0x8002;
+    while (!(MIC_CNT & 0x200))
+        ;
+    R32(0x02100094) = MIC_CNT & 0xF00;
+    while (!(MIC_CNT & 0x800))
+        ;
+    R32(0x02100098) = MIC_CNT & 0xF00;
+    unsigned data = 0;
+    for (unsigned i = 0; i < 16; ++i)
+        data |= MIC_DATA;
+    R32(0x0210009C) = MIC_CNT & 0xF00;
+    MIC_CNT = 0;
+    MIC_CNT = 0x1000;
+    R32(0x021000A0) = MIC_CNT & 0xF00;
+    R32(0x021000A4) = data;
+    R16(0x040001C0) = 0x8800;
+    R16(0x040001C2) = 0;
+    while (R16(0x040001C0) & 0x80)
+        ;
+    R16(0x040001C0) = 0x8000;
+    R16(0x040001C2) = 0x40;
+    for (;;)
+        R8(0x04000301) = 0x80;
+}
+"#;
+
+#[test]
+fn dsi_mic_fifo_flags_from_lifted_arm7() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi-mic-fifo");
+    let (project, cache) = dsi_project_sources(
+        &root,
+        2,
+        DSI_ARM9_C,
+        MIC_FIFO_ARM7_C,
+        &MIC_FIFO_PEEKS,
+        false,
+    );
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 3 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "2000000",
+            "--console",
+            "dsi",
+        ])
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stderr.contains("unfound 0"), "{stderr}");
+    assert!(stderr.contains("turned the console off"), "{stderr}");
+    assert_eq!(
+        read_peeks(&stdout, &MIC_FIFO_PEEKS),
+        [0x100, 0x200, 0xE00, 0x900, 0x100, 0]
+    );
+}
+
 #[test]
 fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
     if !tools() {
