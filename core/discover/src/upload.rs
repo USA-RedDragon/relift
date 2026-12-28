@@ -119,6 +119,8 @@ pub struct Upload<M> {
     pub ram_reads: Vec<(u32, u32)>,
     /// Consecutive runs of window writes since the preceding snapshot.
     pub write_runs: usize,
+    /// Replay instruction sites that wrote the window before this snapshot.
+    pub writer_sites: BTreeSet<u32>,
 }
 
 struct Snapshot<M> {
@@ -127,6 +129,7 @@ struct Snapshot<M> {
     rom_reads: Vec<(u32, u32)>,
     ram_reads: Vec<(u32, u32)>,
     write_runs: usize,
+    writer_sites: BTreeSet<u32>,
 }
 
 struct Machine<M: Map> {
@@ -164,6 +167,11 @@ impl<M: Map> Machine<M> {
                 Vec::new()
             },
             write_runs: self.write_runs,
+            writer_sites: if self.trace_release {
+                self.zpcs.clone()
+            } else {
+                BTreeSet::new()
+            },
         }
     }
 }
@@ -512,6 +520,7 @@ fn recover_inner<M: Map>(
                     rom_reads: snap.rom_reads,
                     ram_reads: snap.ram_reads,
                     write_runs: snap.write_runs,
+                    writer_sites: snap.writer_sites,
                 });
             }
             ok = true;

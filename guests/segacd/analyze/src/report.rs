@@ -144,6 +144,10 @@ pub struct Report {
     pub runs: Vec<Run>,
     /// Concrete main CPU sound-RAM writer replays.
     pub z80_runs: Vec<Run>,
+    /// Sites seen storing into the sound-RAM window by discovery.
+    pub z80_writer_sites: BTreeSet<u32>,
+    /// Writer sites seen by at least one replay reaching a Z80 release.
+    pub z80_candidate_writer_sites: BTreeSet<u32>,
     /// Sound RAM images observed when the Z80 was released.
     pub z80_uploads: Vec<relift_discover::upload::Upload<crate::Z80Moment>>,
     /// The sub BIOS image, when a run made one.

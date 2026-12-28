@@ -201,6 +201,8 @@ fn z80_register_copy_is_recovered_at_release() {
     assert_eq!(&image.bytes[..4], &[0x3E, 0x42, 0x18, 0xFE]);
     assert_eq!(image.mask.iter().filter(|&&b| b).count(), 4);
     assert_eq!(image.write_runs, 1);
+    assert_eq!(report.z80_writer_sites, report.z80_candidate_writer_sites);
+    assert_eq!(report.z80_candidate_writer_sites.len(), 1);
     assert!(
         report
             .summary()
@@ -264,6 +266,8 @@ fn z80_replay_preserves_release_versions_and_actual_bus_lanes() {
     );
     assert_eq!(&first.mask[..6], &[true, true, true, true, false, false]);
     assert_eq!(&second.mask[..6], &first.mask[..6]);
+    assert_eq!(report.z80_writer_sites.len(), 6);
+    assert_eq!(report.z80_candidate_writer_sites.len(), 5);
 }
 
 fn expected_prg() -> (Vec<u8>, Vec<bool>) {

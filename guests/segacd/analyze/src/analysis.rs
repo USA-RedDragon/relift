@@ -371,6 +371,12 @@ pub fn analyze_boot_media(
             config,
         );
         (rep.z80_runs, rep.z80_uploads) = boot::recover_z80(&main, &sound, bios);
+        rep.z80_writer_sites.extend(sound.writers.keys().copied());
+        rep.z80_candidate_writer_sites.extend(
+            rep.z80_uploads
+                .iter()
+                .flat_map(|u| u.writer_sites.iter().copied()),
+        );
     }
     let (runs, ups, power_on) = boot::recover(&main, &eng, bios);
     rep.runs = runs;

@@ -289,6 +289,7 @@ fn event_upload<T>(u: Upload<Event>, moment: T) -> Upload<T> {
         rom_reads: u.rom_reads,
         ram_reads: u.ram_reads,
         write_runs: u.write_runs,
+        writer_sites: u.writer_sites,
     }
 }
 
