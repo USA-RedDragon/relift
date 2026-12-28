@@ -112,6 +112,19 @@ fn point_size_export_is_dead_only_for_triangle_rasterization() {
 }
 
 #[test]
+fn dynamic_position_distances() {
+    let mut words = vec![0x7e080280, 0xf80000cf, END[1], 0xf80008d1, END[1] & 255];
+    words.extend_from_slice(&END[2..]);
+    for (control, cap) in [(0x00400101, 32), (0x00400100, 33)] {
+        let c = catalog_positions(&words, 0, 2, 0x44, control);
+        assert_eq!(c.entries.len(), 2);
+        for (_, (_, spv)) in c.entries {
+            assert!(spv.windows(2).any(|w| w == [0x20011, cap]));
+        }
+    }
+}
+
+#[test]
 fn constant_position_exports_require_the_exact_control_and_value() {
     let original = catalog(&[&[0x7e080280][..], &END].concat(), 0);
     let mut accepted = Vec::new();
@@ -144,6 +157,16 @@ fn constant_position_exports_require_the_exact_control_and_value() {
         }
         for invalid in [0x7e100281, 0x7e1002f3, 0x7e120200 | value] {
             words[1] = invalid;
+            if mask == 1 {
+                let dynamic = catalog_positions(&words, 0, 2, 0x44, control);
+                assert!(
+                    dynamic
+                        .entries
+                        .values()
+                        .all(|(_, spv)| spv.windows(2).any(|w| w == [0x20011, 31 + flag]))
+                );
+                continue;
+            }
             assert!(
                 catalog_positions(&words, 0, 2, 0x44, control)
                     .entries

@@ -59,7 +59,7 @@ static bool writable_stages, block_compression, perspective, independent_blend, 
 
 static bool rectangular_lines, provoking_vertex;
 static unsigned draw_features;
-static bool denorm_preserve, denorm_flush, shader_int64;
+static bool denorm_preserve, denorm_flush, shader_int64, clip_distance, cull_distance;
 
 static const char *vertex_capabilities(const uint32_t *spv, size_t words)
 {
@@ -67,6 +67,8 @@ static const char *vertex_capabilities(const uint32_t *spv, size_t words)
         switch (spv[i + 1]) {
         case 1: break;
         case 11: if (!shader_int64) return "VS requires shaderInt64"; break;
+        case 32: if (!clip_distance) return "VS requires shaderClipDistance"; break;
+        case 33: if (!cull_distance) return "VS requires shaderCullDistance"; break;
         case 4464: if (!denorm_preserve) return "VS requires shaderDenormPreserveFloat32"; break;
         case 4465: if (!denorm_flush) return "VS requires shaderDenormFlushToZeroFloat32"; break;
         case 4466: if (!(draw_features & RL_DRAW_PRESERVE)) return "VS requires shaderSignedZeroInfNanPreserveFloat32"; break;
@@ -333,6 +335,12 @@ static bool enable_draw_features(void *user, rl_vkdev_build *b)
     size_t i64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t);
     shader_int64 = b->have[i64] != 0;
     b->want[i64] = b->have[i64];
+    size_t clip = offsetof(VkPhysicalDeviceFeatures, shaderClipDistance) / sizeof(uint32_t);
+    size_t cull = offsetof(VkPhysicalDeviceFeatures, shaderCullDistance) / sizeof(uint32_t);
+    clip_distance = b->have[clip] != 0;
+    cull_distance = b->have[cull] != 0;
+    b->want[clip] = b->have[clip];
+    b->want[cull] = b->have[cull];
     perspective = enable_perspective(b);
     rectangular_lines = enable_lines(b);
     enable_quads(b);

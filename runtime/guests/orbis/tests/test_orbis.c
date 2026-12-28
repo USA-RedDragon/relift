@@ -1444,7 +1444,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (rl_ld32(mem, DATA + 0x64) == 3)
+                if (rl_ld32(mem, DATA + 0x64) == 5)
+                    expected = 0;
+                else if (rl_ld32(mem, DATA + 0x64) == 4)
+                    expected = x < 8 ? 0 : 0xFFFF00FFu;
+                else if (rl_ld32(mem, DATA + 0x64) == 3)
                     expected = 0xFF0000FFu;
                 else if (rl_ld32(mem, DATA + 0x64) == 2)
                     expected = 0xFF00FF00u;
@@ -4319,6 +4323,28 @@ static void submit_graphics(enum graphics_feature feature)
             point_state[5] ^= 1;
             memcpy(tail, point_state, sizeof point_state);
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PA_CL_VS_OUT_CNTL"));
+        }
+#include "distances.inc"
+        const uint32_t *modules[] = { ClipX, CullX, CullNegative };
+        uint32_t lengths[] = { sizeof ClipX, sizeof CullX, sizeof CullNegative };
+        for (unsigned n = 0; n < 3; n++) {
+            point_vs[pos + 3] = 4;
+            extra_vs[pos] = 0x7E1002F3;
+            extra_vs[pos + 3] = 0xF80008D1;
+            extra_vs[pos + 4] = 8;
+            pair[0].code = n == 2 ? extra_vs : point_vs;
+            pair[0].code_bytes = n == 2 ? sizeof extra_vs : sizeof point_vs;
+            pair[0].spv = modules[n];
+            pair[0].spv_bytes = lengths[n];
+            pair[0].requirements = variants[1].requirements | RL_ORBIS_VS_PARAM1 | ((n ? 2u : 1u) << 16);
+            memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+            point_state[5] = controls[n != 0];
+            memcpy(tail, point_state, sizeof point_state);
+            g_data[0x64] = n == 2 ? 5 : n == 0 ? 4 : 0;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "distance %u: %s", n, out);
+            CHECK_EQ(rc, 33);
         }
         return;
     }

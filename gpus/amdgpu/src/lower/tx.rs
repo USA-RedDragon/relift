@@ -114,6 +114,7 @@ pub(super) struct Tx {
     pub(super) quad: bool,
     pub(super) discard: bool,
     pub flat_param0: bool,
+    pub distance: Option<(u8, bool)>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
     pub tables: BTreeMap<&'static str, u32>,
@@ -218,6 +219,7 @@ impl Tx {
             quad: false,
             discard: false,
             flat_param0: o.flat_param0,
+            distance: None,
             sample_rate: false,
             tables: BTreeMap::new(),
         }
@@ -1322,6 +1324,9 @@ impl Tx {
                 inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode]);
             }
         }
+        if let Some((_, cull)) = self.distance {
+            caps.push(if cull { 33 } else { 32 });
+        }
         if self.barycentric {
             caps.push(CAP_BARYCENTRIC);
             let mut e = Vec::new();
@@ -1787,7 +1792,24 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     translate(p, o, variant)
 }
 
+/// Attach POS1.x to the adjacent POS0 export in a canonical projected VS.
+/// The caller verifies the distance control and removes the POS1 instruction.
+pub fn lower_ps5_distance(p: &[Inst], o: &Options, reg: u8, cull: bool) -> Res<Vec<u32>> {
+    if o.stage != Stage::Vertex
+        || o.known_answer
+        || o.workgroup.is_some()
+        || p.iter().any(|i| i.isa != crate::Isa::Ps5)
+    {
+        return Err(LowerError::Unsupported(
+            "distance requires projected PS5 VS".into(),
+        ));
+    }
+    check_vertex_exports(p)?;
+    translate(p, o, Variant::Distance(reg, cull))
+}
+
 enum Variant {
+    Distance(u8, bool),
     Default,
     Point,
     Joined,
@@ -1942,6 +1964,9 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         }
     };
     let mut t = Tx::new(o);
+    if let Variant::Distance(reg, cull) = variant {
+        t.distance = Some((reg, cull));
+    }
     t.point = point;
     t.live_view = live_view;
     t.guarded = matches!(variant, Variant::Guarded);

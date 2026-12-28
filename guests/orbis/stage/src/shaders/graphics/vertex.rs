@@ -230,8 +230,34 @@ impl Catalog {
             .map(u32::from_le_bytes)
             .collect();
         let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
+        let mut distance = None;
         let position = match extra {
-            Some(control) => constant_position(&mut program, control)?,
+            Some(control) => match constant_position(&mut program, control) {
+                Ok(flag) => flag,
+                Err(_) if matches!(control, 0x00400100 | 0x00400101) => {
+                    let pos = program
+                        .iter()
+                        .position(|i| i.name() == "EXP")
+                        .ok_or("VS missing POS0")?;
+                    let extra = program.get(pos + 1).ok_or("VS missing POS1 distance")?;
+                    if program[pos].raw[0] != 0xf80000cf
+                        || extra.raw[0] != 0xf80008d1
+                        || program[..pos].iter().any(|i| i.name().contains("BRANCH"))
+                    {
+                        return Err(
+                            "VS distance requires adjacent POS0 and POS1.x without branches".into(),
+                        );
+                    }
+                    let cull = control == 0x00400100;
+                    distance = Some((extra.raw[1] as u8, cull));
+                    program[pos] = Isa::Ps5
+                        .decode(&[0xf80008cf, program[pos].raw[1]])
+                        .map_err(|e| e.to_string())?;
+                    program.remove(pos + 1);
+                    (1 + u32::from(cull)) << 16
+                }
+                Err(reason) => return Err(reason),
+            },
             None => 0,
         };
         let flags = position
@@ -256,7 +282,14 @@ impl Catalog {
             let projected = (!image && vertex_lane_local(&program, wave == 64))
                 .then(|| Isa::Ps5.lower(&program, &o))
                 .and_then(Result::ok);
-            let (spv, packed) = if let Some(v) = projected {
+            let (spv, packed) = if let Some((reg, cull)) = distance {
+                if projected.is_none() {
+                    return Err("VS distance requires lane-local projected exports".into());
+                }
+                let spv = relift_gpu_amdgpu::lower::lower_ps5_distance(&program, &o, reg, cull)
+                    .map_err(|e| e.to_string())?;
+                (spv, false)
+            } else if let Some(v) = projected {
                 (v, false)
             } else {
                 o.workgroup = Options::compute_wave(users, [wave, 1, 1], 0, 0).workgroup;
