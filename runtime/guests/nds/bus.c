@@ -138,8 +138,6 @@ static void tcm_charge(rl_nds *m, const uint8_t *p, bool seq, bool write)
 static void bus9(rl_nds *m, bool main, unsigned how, unsigned ticks, unsigned busy)
 {
     bool seq = how == RL_NDS_S;
-    if (main && !seq)
-        nds_ram_wait(m, RL_NDS_ARM9);
     uint64_t now = nds_now(m, RL_NDS_ARM9);
     uint64_t start = seq ? now : now & ~(uint64_t)1;
     if (how >= RL_NDS_AFTER && m->bus9_end > start)
@@ -160,6 +158,8 @@ static void bus9(rl_nds *m, bool main, unsigned how, unsigned ticks, unsigned bu
 /** @brief The ticks of the ARM9's bus data access as how says (RL_NDS_PAIR: a bus cycle over sequential). */
 static unsigned cost9(const rl_nds *m, uint32_t addr, unsigned size, unsigned how, bool main)
 {
+    if (main && (addr >> 24) == 0x0Cu && size == 4 && how == RL_NDS_N)
+        return nds_cost(m, RL_NDS_ARM9, RL_NDS_DATA, 0x02000000u, size, false) - (m->dsi.fast9 ? 1u : 0u);
     if (how == RL_NDS_PAIR)
         return main ? nds_cost(m, RL_NDS_ARM9, RL_NDS_DATA, addr, size, false)
                     : nds_cost(m, RL_NDS_ARM9, RL_NDS_DATA, addr, size, true) + 2u;
@@ -364,12 +364,14 @@ static uint32_t timed_read(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size
         if (!code) {
             if (nds_dma_live(m, cpu))
                 nds_dma_wait(m, cpu);
-            if (nds_shared(cpu, addr))
-                nds_order(m, cpu);
             nds_where w = nds_decode(m, cpu, addr, code, false);
-            uint32_t v = bus_read(m, cpu, addr, size, w);
+            if (w.main || nds_shared(cpu, addr))
+                nds_order(m, cpu);
             if (w.main && how == RL_NDS_S && ram_cut(m, RL_NDS_ARM9))
                 how = RL_NDS_N;
+            if (w.main && how != RL_NDS_S)
+                nds_ram_wait(m, RL_NDS_ARM9);
+            uint32_t v = bus_read(m, cpu, addr, size, w);
             bus9(m, w.main, how, cost9(m, addr, size, how, w.main), 0);
             return v;
         }
@@ -609,6 +611,8 @@ void rl_nds_store(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32_
     unsigned cost = nds_cost(m, cpu, RL_NDS_DATA, addr, size == 1 && w.main ? 4u : size, seq);
     if (cpu == RL_NDS_ARM9) {
         unsigned posted = w.main ? NDS_MAIN_WRITE_POSTED : 0;
+        if (w.main && !seq)
+            nds_ram_wait(m, RL_NDS_ARM9);
         bus9(m, w.main, how, seq ? cost : cost - posted, posted);
     } else if (w.main) {
         data7(m, true, seq, size);
