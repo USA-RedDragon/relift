@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -14,6 +15,59 @@ START = 0x1357
 DONE = 0xA55A
 CART_SIZE = 0x1000
 REPORT_AT = 0x1000
+STOP_KINDS = {b"missed code", b"no instruction", b"bad resume"}
+STOP_FIELDS = {b"kind", b"guest layer", b"cpu", b"cpu id", b"target", b"at", b"site"}
+
+
+def address_region(cpu, field):
+    match = re.fullmatch(rb"0x([0-9a-fA-F]{1,16})(?:[ \t].*)?", field)
+    if not match or cpu not in (b"0", b"2"):
+        return "unknown"
+    address = int(match[1], 16)
+    if cpu == b"2":
+        if address < 0x080000:
+            return "PRG-RAM"
+        return "word RAM" if address < 0x0E0000 else "unmapped"
+    if 0xE00000 <= address < 0x1000000:
+        return "work RAM"
+    if address < CART_SIZE + 0x6000 + len(sub_program()):
+        return "cartridge"
+    if 0x400000 <= address < 0x800000:
+        offset = address & 0x23FFFF
+        if offset < 0x020000:
+            return "BIOS ROM"
+        if offset < 0x040000:
+            return "PRG-RAM"
+        if offset < 0x240000:
+            return "word RAM"
+    return "unmapped"
+
+
+def stop_lines(data):
+    lines = data.splitlines()
+    if not lines or lines[0] != b"relift stop report 1" or b"end of report" not in lines:
+        return ()
+    fields = {}
+    for line in lines[1:lines.index(b"end of report")]:
+        key, separator, value = line.partition(b": ")
+        if separator and key in STOP_FIELDS:
+            if key in fields:
+                return ()
+            fields[key] = value
+    kind = fields.get(b"kind", b"")
+    cpu = fields.get(b"cpu id") if fields.get(b"guest layer") == b"segacd" and fields.get(b"cpu") == b"m68k" else None
+    cpu_name = {b"0": "Main 68000", b"2": "Sub 68000"}.get(cpu, "unknown")
+    return (f"stop\t{kind.decode('ascii') if kind in STOP_KINDS else 'other'}", f"stop_cpu\t{cpu_name}",
+            "target_region\t" + address_region(cpu, fields.get(b"target", fields.get(b"at", b""))),
+            "site_region\t" + address_region(cpu, fields.get(b"site", b"")))
+
+
+def read_stop(path):
+    try:
+        with path.open("rb") as f:
+            return stop_lines(f.read(256 * 1024))
+    except OSError:
+        return ()
 
 
 def words(*items):
@@ -76,7 +130,7 @@ def verdict(data):
 
 def run(bios, relift, timeout):
     if bios is None or not bios.is_file() or not relift:
-        return "not run"
+        return "not run", ()
     with tempfile.TemporaryDirectory(prefix="segacd-mode1-") as directory:
         root = Path(directory)
         project = root / "probe"
@@ -89,24 +143,30 @@ def run(bios, relift, timeout):
             'mode1_cartridge = "probe-cart.bin"\nmode1_sub = "probe-sub.bin"\n'
             f'bios = {json.dumps(str(bios.resolve()))}\n', encoding="utf-8",
         )
-        env = dict(os.environ, RELIFT_REPORT_DIR=os.devnull, RELIFT_VIDEO="headless",
+        reports = root / "reports"
+        reports.mkdir(mode=0o700)
+        env = dict(os.environ, RELIFT_REPORT_DIR=str(reports), RELIFT_VIDEO="headless",
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
                    XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "runtime-cache"))
         opts = dict(cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, env=env)
         try:
             proc = subprocess.run([relift, "--cache-dir", str(root / "cache"), "-j", "4", "build"], **opts)
             if proc.returncode:
-                return "not run"
+                return "not run", ("stop\tbuild failed",)
             exe = root / "cache/projects/probe/build/host/probe"
             proc = subprocess.run([str(exe), "--headless", "--frames", "300", "--dump-ram", "ram.bin",
                                    "--save", "disposable-save.bin"], **opts)
+            stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path))]
+            stop = stops[0] if len(stops) == 1 else ("stop\trun failed",) if proc.returncode else ()
             report = project / "ram.bin"
             if not report.is_file():
-                return "not run"
+                return "not run", stop
             result = verdict(report.read_bytes())
-            return "fail" if proc.returncode and result == "pass" else result
-        except (OSError, subprocess.TimeoutExpired):
-            return "not run"
+            return ("fail" if proc.returncode and result == "pass" else result), stop
+        except subprocess.TimeoutExpired:
+            return "not run", ("stop\ttimeout",)
+        except OSError:
+            return "not run", ("stop\tI/O error",)
 
 
 def main():
@@ -114,12 +174,19 @@ def main():
     parser.add_argument("bios", nargs="?", type=Path)
     parser.add_argument("--relift", default="relift")
     parser.add_argument("--timeout", type=int, default=580)
+    parser.add_argument("--stop-report", type=Path)
     args = parser.parse_args()
+    if args.stop_report is not None:
+        stop = read_stop(args.stop_report)
+        print("\n".join(stop or ("stop\tno valid report",)))
+        return 0 if stop else 2
     if args.timeout <= 0:
         return 2
     cli = shutil.which(args.relift)
-    result = run(args.bios, str(Path(cli).resolve()) if cli else None, args.timeout)
+    result, stop = run(args.bios, str(Path(cli).resolve()) if cli else None, args.timeout)
     print(f"{CASE}\t{result}")
+    for line in stop:
+        print(line)
     print(f"pass\t{int(result == 'pass')}\nfail\t{int(result == 'fail')}\nnot run\t{int(result == 'not run')}")
     return {"pass": 0, "fail": 1, "not run": 2}[result]
 
