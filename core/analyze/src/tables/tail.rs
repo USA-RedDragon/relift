@@ -280,6 +280,35 @@ pub(super) fn count(
     }
     u64::try_from(bound).ok().filter(|&n| n <= MAX_ENTRIES)
 }
+/// An intervening branch can hide an earlier unsigned check. The full
+/// index must fit the compared width and remain unchanged on every path.
+pub(super) fn guarded(k: &Known<'_>, at: u64, index: Reg) -> Option<u64> {
+    let max = *(k.bounds)(at).get(&index)?;
+    let bits = (u128::BITS - max.leading_zeros()).max(1);
+    let mut pending = vec![at];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut largest = 0;
+    while let Some(to) = pending.pop() {
+        if !seen.insert(to) {
+            continue;
+        }
+        for (pc, b) in predecessors(k, to)? {
+            if super::writes(&b, index) {
+                return None;
+            }
+            if let Some(cmp) = comparison(k, &b)
+                && let Some((source, _, high)) = upper(&cmp, &b, to, bits)
+                && source == index
+            {
+                largest = largest.max(u64::try_from(high).ok()?.checked_add(1)?);
+            } else {
+                pending.push(pc);
+            }
+        }
+    }
+    (largest > 0 && largest <= MAX_ENTRIES).then_some(largest)
+}
+
 /// Prove that every path into the comparison sets the index to precisely
 /// the compared low bits. A cycle preserves this obligation until a write
 /// discharges it; changing either register invalidates the relation.

@@ -825,6 +825,7 @@ fn resolve_with(
                     .and_then(|b| {
                         if foreign.is_empty() {
                             tail::copied(all, b, enter, r)
+                                .or_else(|| tail::guarded(all, enter, r))
                                 .or_else(|| tail::shared(all, b, enter, r, ranged?))
                         } else if at == enter && foreign.iter().all(|(i, _, _)| *i == 0) {
                             tail::joined(all, enter, r, ranged?)

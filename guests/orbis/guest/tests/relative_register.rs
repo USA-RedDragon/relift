@@ -562,3 +562,28 @@ fn unbounded_entries_are_private_to_their_jump() {
     }
     assert!(d.unresolved.contains(&(e + 16)));
 }
+
+fn prior_bound(prefix: &[u8]) -> usize {
+    let mut code = prefix.to_vec();
+    code.extend([
+        0x83, 0xfe, 1, 0x77, 32, 0x84, 0xc0, 0x74, 24, 0x48, 0x8d, 0x0d,
+    ]);
+    code.extend((0x4000i32 - code.len() as i32 - 4).to_le_bytes());
+    code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0]);
+    let jump = code.len() as u64 - 2;
+    code.resize(96, 0xc3);
+    let p = from_code(code, &[64, 68, 72], 96, true);
+    let e = p.entry();
+    discover(&p).layout.functions[&e]
+        .tables
+        .get(&(e + jump))
+        .map_or(0, Vec::len)
+}
+#[test]
+fn prior_zero_clears_the_unchecked_high_half() {
+    assert_eq!(prior_bound(&[0x89, 0xfe, 0x90]), 2);
+    assert_eq!(prior_bound(&[0x8b, 0x37]), 2);
+    assert_eq!(prior_bound(&[0x48, 0x89, 0xfe]), 0);
+    assert_eq!(prior_bound(&[0x85, 0xc0, 0x74, 2, 0x89, 0xfe]), 0);
+    assert_eq!(prior_bound(&[0x89, 0xfe, 0x48, 0x89, 0xc6]), 0);
+}
