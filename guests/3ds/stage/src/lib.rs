@@ -289,6 +289,30 @@ fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxE
     })
 }
 
+fn report_cia(
+    out: &mut relift_progress::Reporter<impl std::io::Write>,
+    archive: &cia::Archive<'_>,
+) {
+    let count = archive.omitted_contents;
+    if count != 0 {
+        let suffix = if count == 1 { "" } else { "s" };
+        out.note(&Line::new().text(format!(
+            "The CIA omits {count} listed content item{suffix}."
+        )));
+    }
+    if let Some(meta) = &archive.meta {
+        let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
+        let icon = meta.icon.as_ref().map_or_else(
+            || "no icon".to_owned(),
+            |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
+        );
+        out.detail(&Line::new().text(format!(
+            "  CIA metadata: core version {}, {deps} dependencies, {icon}",
+            meta.core_version
+        )));
+    }
+}
+
 /// `relift import` of the program at `path` into the project in the
 /// working directory.
 ///
@@ -343,18 +367,8 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
-    if let Some(archive) = cia
-        && let Some(meta) = archive.meta
-    {
-        let deps = meta.dependencies.iter().filter(|&&id| id != 0).count();
-        let icon = meta.icon.as_ref().map_or_else(
-            || "no icon".to_owned(),
-            |icon| format!("{}x{} icon", icon.large.width, icon.large.height),
-        );
-        ui.detail(&Line::new().text(format!(
-            "  CIA metadata: core version {}, {deps} dependencies, {icon}",
-            meta.core_version
-        )));
+    if let Some(archive) = &cia {
+        report_cia(ui, archive);
     }
     if let Some(card) = cci {
         ui.detail(&Line::new().text(format!(
@@ -982,10 +996,35 @@ mod tests {
         sparse[0x21] = 0;
         sparse.drain(content_at + 0x40..boot_at);
         sparse[0x18..0x20].copy_from_slice(&((total - second_size) as u64).to_le_bytes());
-        rejects(
-            &sparse,
-            "CIA TMD record 0x000c is absent from the content bitmap",
-        )?;
+        assert_eq!(&units(input, &sparse)?.units[0].text.bytes, &text);
+        let mut omission = Vec::new();
+        let mut present = Vec::new();
+        for (archive, output) in [(&cia, &mut present), (&sparse, &mut omission)] {
+            let mut out = relift_progress::Reporter::new(
+                output,
+                Box::new(relift_progress::ManualClock::new()),
+                relift_progress::Mode::Plain,
+                false,
+                100,
+                relift_progress::Verbosity::Normal,
+            );
+            report_cia(&mut out, &cia::parse(archive)?);
+        }
+        assert!(present.is_empty());
+        sparse[0x20] &= !0x10;
+        let Err(absent_boot) = units(input, &sparse) else {
+            return Err("import must refuse an absent boot program".into());
+        };
+        assert_eq!(
+            (
+                String::from_utf8(omission)?.trim(),
+                absent_boot.to_string().as_str()
+            ),
+            (
+                "The CIA omits 1 listed content item.",
+                "The CIA does not contain its boot program."
+            )
+        );
 
         let boot_size_at = records_at + 2 * 0x30 + 8;
         cia[boot_size_at..boot_size_at + 8].copy_from_slice(&((total + 1) as u64).to_be_bytes());
@@ -1043,6 +1082,42 @@ mod tests {
 
         cia[records_at + 7] = 1;
         rejects(&cia, "encrypted CIA content 0x0007")?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_simple_plain_cia_imports_a_single_bounded_program() -> Result<(), BoxError> {
+        use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch, words};
+
+        let text = words(&[0xE12F_FF1E]);
+        let mut code = vec![0; 0x2100];
+        code[..text.len()].copy_from_slice(&text);
+        let cx = ncch(&NcchSpec {
+            exheader: Some(ExHeaderSpec {
+                text: (0x0010_0000, 4),
+                ..Default::default()
+            }),
+            code,
+            ..Default::default()
+        });
+        let content_at = 0x2040;
+        let mut archive = vec![0; content_at];
+        archive[..4].copy_from_slice(&0x2020u32.to_le_bytes());
+        archive[6..8].copy_from_slice(&0xffu16.to_le_bytes());
+        archive[0x18..0x20].copy_from_slice(&u64::try_from(cx.len())?.to_le_bytes());
+        archive.extend_from_slice(&cx);
+        let input = kind_of(&archive).ok_or("Simple CIA was not detected")?;
+        assert_eq!(input, Input::Cia);
+        assert_eq!(&units(input, &archive)?.units[0].text.bytes, &text);
+        archive.pop();
+        let Err(error) = units(input, &archive) else {
+            return Err("Simple CIA accepted a truncated program".into());
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("CIA content section exceeds file bounds")
+        );
         Ok(())
     }
 

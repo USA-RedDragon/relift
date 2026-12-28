@@ -75,8 +75,6 @@ ipc	partial	APT:U:0x0044	without game.font the shared font is relift's own, Lati
 ipc	partial	fs:USER:0x0803 fs:USER:0x080C	the RomFS, SD card, save data and extra data archives; any other archive stops with a report
 ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops with a report
 formats	partial	ncch.hashes	checks plaintext regions on demand; oversized declared hash spans are clamped to the actual region, not rejected
-formats	partial	cia.header	bounds all aligned sections for standard CIA; Simple CIA version 0xff is refused
-formats	partial	cia.index	checks the archive bitmap against TMD indices in both directions; sparse archives with omitted TMD records stop by name
 formats	partial	cia.ticket	reads only the title ID for matching with the TMD; other ticket fields and authorization are out of scope
 formats	partial	cia.tmd	reads the title ID, boot index and bounded content records for plaintext import; does not process the rest of the TMD or authenticate it
 formats	partial	cia.contents	selects only the boot content; 3dbrew and Project_CTR disagree on inter-member alignment, so a layout must exactly fit the declared section and agree on the boot extent if both fit

@@ -111,11 +111,12 @@ fn optional_meta(bytes: &[u8]) -> Result<Option<Meta>, BoxError> {
 
 pub(crate) struct Archive<'a> {
     pub boot: &'a [u8],
+    pub omitted_contents: usize,
     pub meta: Option<Meta>,
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
-    if !recognizes(bytes) || bytes[6] != 0 {
+    if !recognizes(bytes) {
         return Err("unsupported CIA header type or version".into());
     }
     let mut at = usize::try_from(u32::from_le_bytes(field(bytes, 0)?))?;
@@ -127,12 +128,25 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
     let content_size = usize::try_from(u64::from_le_bytes(field(header, 0x18)?))?;
     let index = &header[0x20..HEADER_SIZE];
     section(bytes, &mut at, cert_size)?;
-    let ticket = metadata(section(bytes, &mut at, ticket_size)?)?;
-    let tmd = metadata(section(bytes, &mut at, tmd_size)?)?;
+    let ticket = section(bytes, &mut at, ticket_size)?;
+    let tmd = section(bytes, &mut at, tmd_size)?;
     let contents = section(bytes, &mut at, content_size)
         .map_err(|_| "CIA content section exceeds file bounds")?;
     let damaged_info = "The CIA's info section is damaged or incomplete.";
+    let absent_boot = "The CIA does not contain its boot program.";
     let footer = section(bytes, &mut at, meta_size).map_err(|_| damaged_info)?;
+    if header[6] == 0xff {
+        if contents.is_empty() {
+            return Err(absent_boot.into());
+        }
+        return Ok(Archive {
+            boot: contents,
+            omitted_contents: 0,
+            meta: optional_meta(footer).map_err(|_| damaged_info)?,
+        });
+    }
+    let ticket = metadata(ticket)?;
+    let tmd = metadata(tmd)?;
     if field::<8>(ticket, 0x9C)? != field::<8>(tmd, 0x4C)? {
         return Err("CIA ticket and title metadata disagree on title ID".into());
     }
@@ -150,9 +164,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
         }
         seen[byte] |= bit;
         if index[byte] & bit == 0 {
-            return Err(
-                format!("CIA TMD record {id:#06x} is absent from the content bitmap").into(),
-            );
+            continue;
         }
         if u16::from_be_bytes(field(record, 6)?) & 1 != 0 {
             return Err(format!("encrypted CIA content {id:#06x} is not supported").into());
@@ -171,7 +183,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
         }
     }
     if !members.iter().any(|&(id, _)| id == boot) {
-        return Err("CIA boot content is not present".into());
+        return Err(absent_boot.into());
     }
     let tool = layout(&members, boot, contents.len(), 0x10, true);
     let wiki = layout(&members, boot, contents.len(), 0x40, false);
@@ -186,6 +198,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
     };
     Ok(Archive {
         boot: &contents[selected],
+        omitted_contents: count - members.len(),
         meta: optional_meta(footer).map_err(|_| damaged_info)?,
     })
 }
