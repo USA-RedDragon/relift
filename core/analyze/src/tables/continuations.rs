@@ -2,7 +2,7 @@
 mod register;
 use super::{Answers, RUN_BACK, slice};
 use crate::{EntryKind, Insn, Layout, Lifter, Outline, module_pads, successors};
-pub use register::register_continuations;
+pub use register::{register_continuations, register_continuations_for};
 use relift_guest::{Frontend, Module, RootKind, SectionKind};
 use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, State};
 use relift_ir::{Block, Flow, Next, Op};

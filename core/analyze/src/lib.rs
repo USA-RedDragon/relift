@@ -46,6 +46,7 @@ use relift_ir::{Block, Flow, Next, Reg};
 pub use runs::Runs;
 pub use tables::continuations::{
     ContinuationStats, continuations, continuations_for, register_continuations,
+    register_continuations_for,
 };
 
 /// Why analysis treats an address as a function entry.

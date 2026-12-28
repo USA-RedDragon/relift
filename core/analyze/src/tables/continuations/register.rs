@@ -83,6 +83,7 @@ fn incoming(
     l: &mut Lifter<'_>,
     owner: &crate::Outline,
     entries: &BTreeSet<u64>,
+    terminal_trap: &dyn Fn(u32) -> bool,
 ) -> Option<BTreeMap<u64, Facts>> {
     use std::collections::btree_map::Entry;
     let pcs = owner.pcs().collect::<BTreeSet<_>>();
@@ -100,6 +101,9 @@ fn incoming(
         let Insn::Lifted(b) = &insn else {
             return None;
         };
+        if matches!(b.exit.flow, Flow::Trap(code) if terminal_trap(code)) {
+            continue;
+        }
         let mut out = states[&pc].clone();
         if b.exit.flow == Flow::Jump {
             step(b, &mut out);
@@ -142,6 +146,20 @@ pub fn register_continuations(
     unresolved: &BTreeSet<u64>,
     immutable: &dyn Fn(u64) -> bool,
 ) -> ContinuationStats {
+    register_continuations_for(fe, m, layout, ranges, unresolved, immutable, &|_| false)
+}
+
+/// As [`register_continuations`], excluding fallthrough from traps the guest
+/// runtime guarantees never resume. Independent entries remain reachable.
+pub fn register_continuations_for(
+    fe: &dyn Frontend,
+    m: &Module,
+    layout: &mut Layout,
+    ranges: &[Range<u64>],
+    unresolved: &BTreeSet<u64>,
+    immutable: &dyn Fn(u64) -> bool,
+    terminal_trap: &dyn Fn(u32) -> bool,
+) -> ContinuationStats {
     let mut stats = ContinuationStats::default();
     let pads = module_pads(m);
     let entries = layout.functions.keys().copied().collect::<BTreeSet<_>>();
@@ -165,7 +183,7 @@ pub fn register_continuations(
         if sites.is_empty() {
             continue;
         }
-        let Some(mut states) = incoming(&mut l, owner, &entries) else {
+        let Some(mut states) = incoming(&mut l, owner, &entries, terminal_trap) else {
             continue;
         };
         let bases = sites

@@ -367,3 +367,33 @@ fn an_external_decode_does_not_decide_a_register_case() {
         }
     }
 }
+
+#[test]
+fn only_a_nonreturning_interrupt_drops_the_loop_back_edge() {
+    for (trap, expected) in [([0xcd, 0x80], true), ([0x0f, 0x05], false)] {
+        let mut code = vec![0x48, 0x8d, 0x05];
+        code.extend((0x4000i32 - 7).to_le_bytes());
+        code.extend([0x31, 0xd2, 0xff, 0xc2, 0x39, 0xfa, 0x73, 4]);
+        code.extend(trap);
+        code.extend([
+            0xeb, 0xf6, 0x44, 0x8d, 0x42, 1, 0x4e, 0x63, 0x04, 0x80, 0x49, 0x01, 0xc0, 0x41, 0xff,
+            0xe0,
+        ]);
+        let first = code.len() as i32;
+        code.extend([0xc3, 0xc3]);
+        let p = from_code(code, &[first, first + 1, first + 2], first + 2, true);
+        let mut d = discover(&p);
+        let e = p.entry();
+        let t = e + first as u64;
+        let owner = &d.layout.functions[&e];
+        assert!(owner.contains(e + 15) && owner.contains(e + 17));
+        assert!(owner.tables.is_empty());
+        assert!(d.unresolved.contains(&(t - 3)));
+        assert_eq!(d.layout.functions.contains_key(&t), expected);
+        assert_eq!(d.layout.functions.contains_key(&(t + 1)), expected);
+        d.layout.functions.remove(&t);
+        d.layout.functions.remove(&(t + 1));
+        d.layout.functions.get_mut(&e).unwrap().pads.insert(e + 17);
+        assert!(d.add_continuations(&p, false, None).owners.is_empty());
+    }
+}

@@ -6573,6 +6573,19 @@ static rl_ctx *boot(const char *app0) { return boot_profile(app0, false); }
 
 static rl_ctx *g_c;
 
+TEST(orbis_interrupts_and_ud2_do_not_resume)
+{
+    rl_ctx *c = boot(NULL);
+    CHECK(c != NULL);
+    for (uint32_t i = 0; i <= 256; i++) {
+        uint32_t trap = i == 256 ? RL_X64_FAULT_BASE + 6 : RL_X64_INT_BASE + i;
+        rl_common(c)->pend = (rl_pending){ 0 };
+        CHECK_EQ(rl_x64_trap(c, rl_orbis_mem(), trap), RL_PENDING);
+        CHECK_EQ(rl_common(c)->pend.kind, RL_PEND_EXIT_PROCESS);
+        CHECK_EQ(rl_common(c)->pend.code, RL_EXIT_SOFTWARE);
+    }
+}
+
 static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
 {
     const rl_orbis_hle *h = NULL;

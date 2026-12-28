@@ -350,13 +350,14 @@ impl Discovered {
                                 && s.filesz >= 4)
                     })
         };
-        let extra = relift_analyze::register_continuations(
+        let extra = relift_analyze::register_continuations_for(
             &fe,
             &self.module,
             &mut self.layout,
             &selected,
             &unresolved,
             &immutable,
+            &|code| code.wrapping_sub(relift_cpu_x86::lift::INT_BASE) <= u32::from(u8::MAX),
         );
         stats.owners.extend(extra.owners);
         stats.tables += extra.tables;
