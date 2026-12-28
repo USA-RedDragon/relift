@@ -3,6 +3,14 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-mips-o32	partial	4345 4346	One four-byte vector in each direction within the calling process. Other processes cannot be copied.
+syscalls-mips-n32	partial	6309 6310	One four-byte vector in each direction within the calling process. Other processes cannot be copied.
+syscalls-mips-n64	partial	5304 5305	One four-byte vector in each direction within the calling process. Other processes cannot be copied.
+syscalls-riscv32	partial	227 230 232 234	Future locking and invalidation, anonymous page residency and a one-page shared remap with writeback. No multipage remap or current locking tested.
+syscalls-riscv32	partial	283	Command query, registration and private expedited request. No cross-thread ordering test.
+syscalls-riscv64	partial	227 230 232 234	Future locking and invalidation, anonymous page residency and a one-page shared remap with writeback. No multipage remap or current locking tested.
+syscalls-riscv64	partial	283	Command query, registration and private expedited request. No cross-thread ordering test.
+syscalls-riscv64	partial	462	Single anonymous page, invalid flags and protection and unmap denial. Other sealed ranges and operations not tested.
 syscalls-mips-o32	partial	4399 4400 4401 4402	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
 syscalls-mips-n32	partial	6066 6067 6068 6069	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
 syscalls-mips-n64	partial	5066 5067 5068 5069	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
