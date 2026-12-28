@@ -1,6 +1,7 @@
 #include "abi_mips64.h"
 #include "arch.h"
 #include "../mips/mips_errno.h"
+#include "../mips/mips_ioctl.h"
 #include "../mips/mips_mman.h"
 #include "../mips/mips_open.h"
 
@@ -132,6 +133,7 @@ enum {
     MIPS_NR_MPROTECT = MIPS_SYSCALL_BASE + 10,
     MIPS_NR_MUNMAP = MIPS_SYSCALL_BASE + 11,
     MIPS_NR_BRK = MIPS_SYSCALL_BASE + 12,
+    MIPS_NR_IOCTL = MIPS_SYSCALL_BASE + 15,
     MIPS_NR_READV = MIPS_SYSCALL_BASE + 18,
     MIPS_NR_WRITEV = MIPS_SYSCALL_BASE + 19,
     MIPS_NR_OPENAT = MIPS_SYSCALL_BASE + (RL_LINUX_MIPS_N32 ? 251 : 247),
@@ -162,6 +164,7 @@ static int64_t sys_memory(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
+    case MIPS_NR_IOCTL: return lx_mips_ioctl(c, mem, a[0], (uint32_t)a[1], vm_word(a[2]));
     case MIPS_NR_OPEN:
         return lx_mips_openat(c, mem, MIPS_NAME, (uint64_t)(int64_t)L_AT_FDCWD, vm_word(a[0]), (uint32_t)a[1], (uint32_t)a[2]);
     case MIPS_NR_OPENAT:

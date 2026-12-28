@@ -2,6 +2,7 @@
 #include "arch.h"
 #include "gorder.h"
 #include "mips_errno.h"
+#include "mips_ioctl.h"
 #include "mips_mman.h"
 #include "mips_open.h"
 
@@ -29,6 +30,7 @@ enum {
     MIPS_NR_OPEN = 4005,
     MIPS_NR_CLOSE = 4006,
     MIPS_NR_LSEEK = 4019,
+    MIPS_NR_IOCTL = 4054,
     MIPS_NR_LLSEEK = 4140,
     MIPS_NR_READV = 4145,
     MIPS_NR_WRITEV = 4146,
@@ -253,6 +255,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return 0;
     }
     switch (nr) {
+    case MIPS_NR_IOCTL: return lx_mips_ioctl(c, mem, a[0], (uint32_t)a[1], a[2]);
     case MIPS_NR_OPEN: return lx_mips_openat(c, mem, "MIPS o32", (uint64_t)(int64_t)L_AT_FDCWD, a[0], a[1], a[2]);
     case MIPS_NR_OPENAT: return lx_mips_openat(c, mem, "MIPS o32", a[0], a[1], a[2], a[3]);
     case MIPS_NR_CLOSE: return lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, NR_close, a));
