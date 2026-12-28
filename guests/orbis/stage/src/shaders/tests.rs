@@ -199,7 +199,7 @@ fn live_views_use_each_referenced_headers_exact_wave_and_launch() {
     let (_, count) = emit(&catalog, &mut c).unwrap();
     eprintln!("live catalog: singleton={} exact={count}", control.len());
     assert_eq!(count, states.len());
-    assert_eq!(c.matches(".view_abi = 1").count(), count);
+    assert_eq!(c.matches(".view_abi = 2").count(), count);
     let (_, program) = reachable(&bytes(&CHAIN)).unwrap();
     for (threads, rsrc2, wave) in states {
         let wave64 = wave.unwrap();
@@ -211,7 +211,7 @@ fn live_views_use_each_referenced_headers_exact_wave_and_launch() {
         o.wave64 = wave64;
         o.float_mode = 0xc0;
         o.ieee = false;
-        let expected = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &o).unwrap();
+        let expected = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, &o).unwrap();
         assert_eq!(kernel.spv, expected);
     }
 }
@@ -247,11 +247,11 @@ fn live_views_preserve_direct_store_ids_and_lds_allocation() {
         o.float_mode = 0xc0;
         o.ieee = false;
         o.workgroup.as_mut().unwrap().lds_blocks = blocks;
-        let expected = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &o).unwrap();
+        let expected = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, &o).unwrap();
         for (key, kernel) in catalog {
             assert!(key.wave64 && !key.group_store && !kernel.raw);
             assert_eq!((key.threads, key.rsrc2), (threads, rsrc2));
-            assert_eq!((kernel.view_abi, kernel.pair, kernel.first), (1, 0, 0));
+            assert_eq!((kernel.view_abi, kernel.pair, kernel.first), (2, 0, 0));
             assert_eq!(kernel.spv, expected);
             assert!(c.contains(".pointer_pair = 1, .raw_buffer = false, .displacement = 0"));
         }
@@ -292,7 +292,7 @@ fn native_scalar_pointer_chain_gets_a_checked_view_catalog_entry() {
     assert_eq!(catalog.len(), 1);
     let mut c = String::new();
     emit(&catalog, &mut c).unwrap();
-    assert!(c.contains(".view_abi = 1"));
+    assert!(c.contains(".view_abi = 2"));
 }
 
 #[test]

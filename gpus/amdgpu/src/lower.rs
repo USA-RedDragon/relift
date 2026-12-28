@@ -70,7 +70,7 @@ mod rcp;
 mod salu;
 mod smem;
 mod tx;
-pub use tx::{check_vertex_exports, lower_ps5_live_v1, vertex_reader};
+pub use tx::{check_vertex_exports, lower_ps5_live_v1, lower_ps5_live_v2, vertex_reader};
 mod valu;
 mod vmem;
 
@@ -566,5 +566,6 @@ pub mod fault {
     pub const LDS_CONFLICT: u32 = 1 << 21;
     pub const LDS_BOUNDS: u32 = 1 << 22;
     pub const VERTEX_EXPORT: u32 = 1 << 23;
+    pub const INPUT_STORE: u32 = 1 << 24;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

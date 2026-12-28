@@ -5,7 +5,7 @@
  * and gfx9_plus_merged_mask.h (MIT). These are not GNM register definitions.
  */
 #include "compute.h"
-#include "orbis.h"
+#include "orbis_int.h"
 #include "compute_recipe.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -16,12 +16,13 @@
 enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
 enum { VIEW_WORDS = 42, VIEW_BASE = 36, VIEW_MISS = 38, VIEW_WRAP = 0x10000,
        VIEW_SWIZZLE = 0x20000, VIEW_ADD_TID = 0x40000, VIEW_RESERVED = 0x80000,
-       VIEW_GROUP_UNINITIALIZED = 1u << 20, VIEW_GROUP_CONFLICT = 1u << 21, VIEW_GROUP_BOUNDS = 1u << 22 };
+       VIEW_GROUP_UNINITIALIZED = 1u << 20, VIEW_GROUP_CONFLICT = 1u << 21, VIEW_GROUP_BOUNDS = 1u << 22, VIEW_INPUT_STORE = 1u << 24 };
 static bool registered, missing_shader_int64;
 
 static size_t abi_bytes(const rl_orbis_compute *k)
 {
-    return (k->view_abi == 1 ? VIEW_WORDS : ABI_WORDS) * sizeof(uint32_t);
+    size_t pages = k->view_abi == 2 ? k->bytes / RL_ORBIS_PAGE : 0;
+    return ((k->view_abi ? VIEW_WORDS : ABI_WORDS) + pages) * sizeof(uint32_t);
 }
 static uint32_t max_storage_range;
 static uint32_t max_group_count[3];
@@ -221,7 +222,7 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     if (!k->code || !k->code_bytes || k->code_bytes % 4 || !k->spv || k->spv_bytes < 20 || k->spv_bytes % 4)
         return false;
     if (k->view_abi) {
-        if (k->view_abi != 1 || k->group_store || k->recipe || k->recipe_count)
+        if (k->view_abi > 2 || k->group_store || k->recipe || k->recipe_count)
             return false;
     } else if (!k->bytes || k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes) {
         return false;
@@ -420,10 +421,18 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
                 return false;
             }
             if (rl_vkdev_read_begin(v, &j->buf[0]) == RLVK_SUCCESS) {
-                memcpy(abi, j->buf[0].map, abi_bytes(k));
+                memcpy(abi, j->buf[0].map, (k->view_abi ? VIEW_WORDS : ABI_WORDS) * sizeof *abi);
                 rl_vkdev_read_end();
                 if (!abi[ABI_FAULT] && rl_vkdev_read_begin(v, &j->buf[1]) == RLVK_SUCCESS) {
-                    memcpy(memory, j->buf[1].map, k->bytes);
+                    if (k->view_abi != 2) {
+                        memcpy(memory, j->buf[1].map, k->bytes);
+                    } else {
+                        for (size_t i = 0; i < k->bytes / RL_ORBIS_PAGE; ++i) {
+                            size_t off = i * RL_ORBIS_PAGE;
+                            if (abi[VIEW_WORDS + i])
+                                memcpy((uint8_t *)memory + off, (uint8_t *)j->buf[1].map + off, RL_ORBIS_PAGE);
+                        }
+                    }
                     rl_vkdev_read_end();
                     ok = true;
                 }
@@ -468,7 +477,7 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
 {
     if (k->view_abi) {
         uint32_t pair = k->pointer_pair - 1;
-        if (k->view_abi != 1 || pair >= 16 || pair + 1 >= user_sgprs(k->rsrc2) || pair % 2)
+        if (k->view_abi > 2 || pair >= 16 || pair + 1 >= user_sgprs(k->rsrc2) || pair % 2)
             return "invalid compute live view user pointer";
         uint64_t addr = rl_orbis_pm4_reg(p, USER_DATA + pair) |
                         ((uint64_t)rl_orbis_pm4_reg(p, USER_DATA + pair + 1) << 32);
@@ -546,14 +555,15 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
     return NULL;
 }
 
-/** @brief Each retry strictly enlarges the page window inside one finite locked
- * block. Only new edges need reading: execute copies back from its private
+/** @brief Each retry strictly enlarges the page window inside a finite locked
+ * address space. V1 stays in one block; V2 validates every page before copying. Only new edges need reading: execute copies back from its private
  * Vulkan buffer only on success, so failed stores and atomics never reach the
  * saved input. Each attempt uploads that original input and a fresh ABI.
  */
 static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
-                       const rl_orbis_pm4_dispatch *d, uint32_t abi[VIEW_WORDS])
+                       const rl_orbis_pm4_dispatch *d, uint32_t result[VIEW_WORDS])
 {
+    uint32_t *abi = result;
     rl_orbis_compute window = *k;
     uint64_t end = k->base + k->bytes;
     uint64_t lo = k->base, hi = end;
@@ -575,6 +585,28 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         if (hi - lo > max_storage_range) {
             rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
             break;
+        }
+        if (k->view_abi == 2) {
+            if ((lo | hi) % RL_ORBIS_PAGE) {
+                rl_orbis_pm4_fail(p, packet, "compute live view requires page alignment");
+                break;
+            }
+            size_t pages = (hi - lo) / RL_ORBIS_PAGE;
+            uint32_t *table = realloc(abi == result ? NULL : abi, (VIEW_WORDS + pages) * sizeof *abi);
+            if (!table) {
+                rl_orbis_pm4_fail(p, packet, "compute page table allocation failed");
+                break;
+            }
+            abi = table;
+            memset(abi, 0, VIEW_WORDS * sizeof *abi);
+            for (size_t i = 0; i < pages; ++i) {
+                const char *reason = rl_orbis_compute_page(k->base, lo + i * RL_ORBIS_PAGE, &abi[VIEW_WORDS + i]);
+                if (reason) {
+                    free(abi);
+                    free(memory);
+                    return rl_orbis_pm4_fail(p, packet, "%s", reason);
+                }
+            }
         }
         uint8_t *next = realloc(memory, (size_t)(hi - lo));
         if (!next) {
@@ -600,26 +632,50 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
         if (execute(&window, d, abi, memory)) {
-            ok = p->write(lo, memory, window.bytes);
+            if (k->view_abi != 2) {
+                ok = p->write(lo, memory, window.bytes);
+            } else {
+                ok = true;
+                for (size_t i = 0; ok && i < window.bytes / RL_ORBIS_PAGE; ++i)
+                    if (abi[VIEW_WORDS + i])
+                        ok = p->write(lo + i * RL_ORBIS_PAGE, memory + i * RL_ORBIS_PAGE, RL_ORBIS_PAGE);
+            }
             break;
         }
         if (!k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)
             break;
         uint64_t at = abi[VIEW_MISS + 1] | ((uint64_t)abi[VIEW_MISS + 2] << 32);
         uint32_t n = abi[VIEW_MISS + 3];
-        if (!n || at < k->base || at >= end || n > end - at || (at >= lo && at + n <= hi))
+        if (k->view_abi == 2 && at < (UINT64_C(1) << 48) && n <= (UINT64_C(1) << 48) - at) {
+            uint32_t right;
+            if (!rl_orbis_mapped(at, n))
+                break;
+            const char *reason = rl_orbis_compute_page(k->base, at & ~(RL_ORBIS_PAGE - 1), &right);
+            if (reason) {
+                abi[ABI_FAULT] = 0;
+                rl_orbis_pm4_fail(p, packet, "%s", reason);
+                break;
+            }
+        }
+        uint64_t floor = k->view_abi == 2 ? 0 : k->base;
+        uint64_t limit = k->view_abi == 2 ? UINT64_C(1) << 48 : end;
+        if (!n || at < floor || at >= limit || n > limit - at || (at >= lo && at + n <= hi))
             break;
         abi[ABI_FAULT] = 0;
         if (at < lo) {
             lo = at & ~(RL_ORBIS_PAGE - 1);
-            if (lo < k->base)
-                lo = k->base;
+            if (lo < floor)
+                lo = floor;
         }
         if (at + n > hi) {
             hi = (at + n + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
-            if (hi > end)
-                hi = end;
+            if (hi > limit)
+                hi = limit;
         }
+    }
+    if (abi != result) {
+        memcpy(result, abi, VIEW_WORDS * sizeof *abi);
+        free(abi);
     }
     free(memory);
     return ok;
@@ -652,6 +708,8 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
     bool ok = run_window(k, p, packet, d, abi);
     uint32_t fault = abi[ABI_FAULT];
     if (fault && k->view_abi) {
+        if (fault & VIEW_INPUT_STORE)
+            return rl_orbis_pm4_fail(p, packet, "compute live view store to input-only memory (fault %#x)", fault);
         if (fault & VIEW_WRAP)
             return rl_orbis_pm4_fail(p, packet, "compute live view guest address wraps (fault %#x)", fault);
         if ((fault & 2) && abi[VIEW_MISS] == 1) {

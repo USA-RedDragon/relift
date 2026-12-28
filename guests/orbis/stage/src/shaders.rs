@@ -269,7 +269,7 @@ fn direct_store_root(program: &[Inst]) -> Option<(u32, i32)> {
 
 fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<Kernel, Refusal> {
     let (_, program) = reachable(h.code).map_err(|_| Refusal::Decode)?;
-    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, options)
+    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, options)
         .map_err(|_| Refusal::Translation)?;
     let users = options.user_sgprs;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
@@ -289,7 +289,7 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
         bytes: 0,
         group_stride: 0,
         recipe: None,
-        view_abi: 1,
+        view_abi: 2,
     })
 }
 

@@ -71,6 +71,7 @@ pub(super) struct Tx {
     /// The known-answer form, else the graphics form.
     pub kat: bool,
     pub live_view: bool,
+    guarded: bool,
     pub stage: Stage,
     pub color_format: u32,
     /// The known-answer buffer, or the graphics form's ABI buffer.
@@ -182,6 +183,7 @@ impl Tx {
             boolt,
             kat: o.known_answer,
             live_view: false,
+            guarded: false,
             stage: o.stage,
             color_format: o.color_format,
             buf,
@@ -927,10 +929,30 @@ impl Tx {
         self.ld(v)
     }
 
+    /// An aligned scalar store or atomic fits in one 16 KiB page. Vector
+    /// stores check each component. A miss must not index the page table.
+    pub(super) fn writable(&mut self, word: u32, ok: u32) -> u32 {
+        if !self.guarded {
+            return ok;
+        }
+        let page = self.opk(op::SHIFT_RIGHT_LOGICAL, word, 12);
+        let zero = self.cu(0);
+        let page = self.sel(ok, page, zero);
+        let index = self.opk(op::I_ADD, page, super::ABI_LIVE_WORDS);
+        let right = self.load_at(index);
+        let allowed = self.testk(op::I_EQUAL, right, 1);
+        let denied = self.not_b(allowed);
+        let stop = self.and_b(ok, denied);
+        let bit = self.selk(stop, fault::INPUT_STORE, 0);
+        self.fault(bit);
+        self.and_b(ok, allowed)
+    }
+
     /// Writes the bits `mask` selects of `val` into memory word `k` where
     /// `ok` holds; in the graphics form a partial word is written with
     /// atomics, so other invocations' bytes of the word stay.
     pub fn window_store(&mut self, k: u32, val: u32, mask: Option<u32>, ok: u32) {
+        let ok = self.writable(k, ok);
         let _ = self.when(ok, |t| {
             let p = t.window_ptr(k);
             match mask {
@@ -1707,6 +1729,16 @@ pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
 /// Atomics act on the private snapshot only. Exclude concurrent CPU and GPU
 /// access until publication. A retry must restart from the original bytes.
 pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    live(p, o, Variant::Live)
+}
+
+/// As v1, with a page-aligned, GPU-readable snapshot and one binding 0
+/// word per 16 KiB page after the header. Only 1 permits stores and atomics.
+pub fn lower_ps5_live_v2(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    live(p, o, Variant::Guarded)
+}
+
+fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let n = o
         .workgroup
         .and_then(|g| g.threads.into_iter().try_fold(1u32, u32::checked_mul));
@@ -1752,7 +1784,7 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             return unsupported(i, "PS5 live view v1");
         }
     }
-    translate(p, o, Variant::Live)
+    translate(p, o, variant)
 }
 
 enum Variant {
@@ -1761,13 +1793,14 @@ enum Variant {
     Joined,
     Live,
     VertexBatch,
+    Guarded,
 }
 
 fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let packed = matches!(variant, Variant::VertexBatch);
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
-    let live_view = matches!(variant, Variant::Live);
+    let live_view = matches!(variant, Variant::Live | Variant::Guarded);
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
         && !o.known_answer
@@ -1911,6 +1944,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let mut t = Tx::new(o);
     t.point = point;
     t.live_view = live_view;
+    t.guarded = matches!(variant, Variant::Guarded);
     t.quad = quad;
     let size =
         !joined && o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;

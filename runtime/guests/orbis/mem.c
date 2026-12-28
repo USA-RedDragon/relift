@@ -167,9 +167,9 @@ rl_vm *rl_orbis_vm(void) { return &g_vm; }
 
 static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
 {
-    if (!b->tag || (b->perm & RL_VM_RW) != RL_VM_RW || !b->size || b->addr >= (UINT64_C(1) << 48)
+    if (!b->tag || !(b->perm & RL_VM_R) || !b->size || b->addr >= (UINT64_C(1) << 48)
         || b->size > (UINT64_C(1) << 48) - b->addr || b->size > SIZE_MAX)
-        return "compute live view needs one mapped read/write span";
+        return "compute live view needs a mapped CPU-readable span";
     if ((b->tag & FLEX_TAG_MASK) != DIRECT_TAG)
         return NULL;
     for (const direct_view *v = g_direct_views; v; v = v->next) {
@@ -475,6 +475,37 @@ static bool is_flex(uint64_t tag) { return (tag & FLEX_TAG_MASK) == FLEX_TAG; }
 
 #define FLEX_PROT_SHIFT 56
 #define FLEX_PROT_MASK (UINT64_C(0xff) << FLEX_PROT_SHIFT)
+
+/** @brief The image-only RW window preserves v1 compatibility, not a native
+ * GPU permission claim: there is no native evidence for ELF image rights.
+ * Never extend this exception beyond the original block. For device mappings
+ * GPU read is mandatory and CPU write is required for the copy-back path.
+ */
+const char *rl_orbis_compute_page(uint64_t anchor, uint64_t page, uint32_t *writable)
+{
+    rl_vm_block first = rl_vm_query(&g_vm, anchor);
+    rl_vm_block b = rl_vm_query(&g_vm, page);
+    const char *reason = compute_view_region(page, &b);
+    if (reason)
+        return reason;
+    if (page < b.addr || page + RL_ORBIS_PAGE > b.addr + b.size)
+        return "compute live view requires whole mapped pages";
+    if ((first.tag == RL_ORBIS_TAG_IMAGE) != (b.tag == RL_ORBIS_TAG_IMAGE))
+        return "compute live view cannot mix image and device mappings";
+    if (b.tag == RL_ORBIS_TAG_IMAGE) {
+        if (b.addr != first.addr || !(b.perm & RL_VM_W))
+            return "compute live view needs one writable image block";
+        *writable = 1;
+        return NULL;
+    }
+    uint32_t prot = 0;
+    if (is_flex(b.tag) || (b.tag & FLEX_TAG_MASK) == DIRECT_TAG)
+        prot = (uint32_t)(b.tag >> FLEX_PROT_SHIFT);
+    if (!(prot & RL_ORBIS_PROT_GPU_READ))
+        return "compute live view needs GPU read permission";
+    *writable = (b.perm & RL_VM_W) && (prot & RL_ORBIS_PROT_GPU_WRITE);
+    return NULL;
+}
 
 static uint64_t flex_tag(uint64_t tag, uint32_t prot)
 {

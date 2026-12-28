@@ -371,6 +371,14 @@ static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
             shader_miss(p, d, reason);
         p->read = rl_orbis_compute_view_read_locked;
         p->write = rl_orbis_compute_view_write_locked;
+        if (kernel->view_abi == 1) {
+            uint32_t writable = 0;
+            reason = rl_orbis_compute_page(bound_kernel.base, bound_kernel.base, &writable);
+            if (reason || !writable) {
+                rl_orbis_compute_view_unlock();
+                shader_miss(p, d, reason ? reason : "unguarded compute view cannot bind input-only memory");
+            }
+        }
         bool ok = rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
         p->read = agc_read;
         p->write = agc_write;

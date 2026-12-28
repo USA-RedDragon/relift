@@ -384,6 +384,7 @@ impl Tx {
             if atomic.is_some() || float {
                 let in_range = valid(t, 0);
                 let (ok, word) = t.checked(a, k.size, in_range);
+                let ok = t.writable(word, ok);
                 let x = t.vreg(data, lane);
                 let zero = t.cu(0);
                 let x = if i.name() == "BUFFER_ATOMIC_SUB" {
