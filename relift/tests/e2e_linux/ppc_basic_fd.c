@@ -507,6 +507,72 @@ static long aio_calls(void)
     return 0;
 }
 
+static long vm_calls(void)
+{
+#if defined(__powerpc__)
+    enum { sync = 36, mmap = 192, munmap = 91, msync = 144, mincore = 206, lockall = 152, unlockall = 153,
+           remap_pages = 239, membarrier = 365, protect = 125, future = 0x4000, onfault = 0x8000 };
+#else
+    enum { sync = 162, mmap = 9, munmap = 11, msync = 26, mincore = 27, lockall = 151, unlockall = 152,
+           remap_pages = 216, membarrier = 324, protect = 10, future = 2, onfault = 4 };
+#endif
+    if (call4(sync, -1, -1, -1, -1))
+        return 130;
+    if (call4(lockall, onfault, 0, 0, 0) != -22 || call4(lockall, future, 0, 0, 0))
+        return 131;
+    long addr = call6(mmap, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 132;
+    volatile char *p = (volatile char *)addr;
+    *p = 'a';
+    if (call4(msync, addr, 4096, 6, 0) != -16 || call4(unlockall, -1, 0, 0, 0) ||
+        call4(msync, addr, 4096, 6, 0) || call4(msync, addr + 1, 1, 4, 0) != -22)
+        return 133;
+    unsigned char residency[2] = { 0, 0xa7 };
+    if (call4(mincore, addr, 1, (long)residency, 0) || !(residency[0] & 1) || residency[1] != 0xa7 ||
+        call4(mincore, addr + 1, 1, (long)residency, 0) != -22 || call4(munmap, addr, 4096, 0, 0))
+        return 134;
+    if (call4(mincore, addr, 1, (long)residency, 0) != -12)
+        return 135;
+    static const char file[] = "vm-sync-file";
+    static const char first[4096] = "a", second[4096] = "b";
+    long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
+    if (fd < 0 || call4(N_WRITE, fd, (long)first, sizeof first, 0) != sizeof first ||
+        call4(N_WRITE, fd, (long)second, sizeof second, 0) != sizeof second)
+        return 136;
+    addr = call6(mmap, 0, 4096, 3, 1, fd, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 137;
+    p = (volatile char *)addr;
+    if (*p != 'a' || call5(remap_pages, addr, 4096, 1, 1, 0) != -22 || *p != 'a' ||
+        call5(remap_pages, addr, 4096, 0, 1, 0) || *p != 'b')
+        return 138;
+    *p = 'x';
+    if (call4(msync, addr, 4096, 4, 0) || call4(munmap, addr, 4096, 0, 0))
+        return 139;
+    addr = call6(mmap, 0, 8192, 1, 1, fd, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 140;
+    p = (volatile char *)addr;
+    if (p[0] != 'a' || p[4096] != 'x' || call4(munmap, addr, 8192, 0, 0) || call4(N_CLOSE, fd, 0, 0, 0))
+        return 141;
+    if ((call4(membarrier, 0, 0, 0, 0) & 24) != 24 || call4(membarrier, 0, 1, 0, 0) != -22 ||
+        call4(membarrier, 8, 0, 0, 0) != -1 || call4(membarrier, 16, 0, 0, 0) || call4(membarrier, 8, 0, 0, 0))
+        return 142;
+    addr = call6(mmap, 0, 4096, 3, 0x22, -1, 0);
+    if ((unsigned long)addr >= (unsigned long)-4095)
+        return 143;
+#if defined(__powerpc__)
+    if (call4(462, addr, 4096, 0, 0) != -38 || call4(protect, addr, 4096, 1, 0) || call4(munmap, addr, 4096, 0, 0))
+        return 144;
+#else
+    if (call4(462, addr, 4096, 1, 0) != -22 || call4(462, addr, 4096, 0, 0) ||
+        call4(protect, addr, 4096, 1, 0) != -1 || call4(munmap, addr, 4096, 0, 0) != -1)
+        return 144;
+#endif
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -620,7 +686,9 @@ static long run(void)
         rc = event_calls();
     if (!rc)
         rc = legacy_select_calls();
-    return rc ? rc : aio_calls();
+    if (!rc)
+        rc = aio_calls();
+    return rc ? rc : vm_calls();
 }
 
 #if defined(__x86_64__)
