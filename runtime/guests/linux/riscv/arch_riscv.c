@@ -290,6 +290,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 216: return lx_dispatch(c, mem, NR_mremap, a);
     case NR_getresuid:
     case NR_getresgid:
+    case NR_getgroups:
     case NR_getppid:
     case NR_getuid:
     case NR_geteuid:

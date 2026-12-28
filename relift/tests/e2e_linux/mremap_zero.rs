@@ -33,9 +33,20 @@ fn compile(root: &Path, clang: &Path, lld: &Path, target: &str, opts: &[&str], l
     assert!(out.status.success(), "{target}: {out:?}");
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Matrix {
+    Memory,
+    MipsPriority,
+    Credentials,
+}
+
 #[test]
 fn mremap_zero_duplicates_shared_mappings() {
-    check("linux-mremap-zero", include_bytes!("mremap_zero.c"), false);
+    check(
+        "linux-mremap-zero",
+        include_bytes!("mremap_zero.c"),
+        Matrix::Memory,
+    );
 }
 
 #[test]
@@ -43,11 +54,20 @@ fn mips_scheduler_priority_limits() {
     check(
         "linux-mips-scheduler-limits",
         include_bytes!("sched_priority_mips.c"),
-        true,
+        Matrix::MipsPriority,
     );
 }
 
-fn check(scratch: &str, fixture: &[u8], mips_only: bool) {
+#[test]
+fn linux_credential_query_layouts() {
+    check(
+        "linux-credential-layouts",
+        include_bytes!("credential_reads.c"),
+        Matrix::Credentials,
+    );
+}
+
+fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -57,13 +77,15 @@ fn check(scratch: &str, fixture: &[u8], mips_only: bool) {
     };
     let root = tiny::scratch(scratch);
     relift_cache::write_if_changed(&root.join("fixture.c"), fixture).unwrap();
-    let elf = |name: &str, flags: &[&str], link: &[&str]| {
+    let mut native_bytes = Vec::new();
+    let mut elf = |name: &str, flags: &[&str], link: &[&str]| {
         compile(&root, &clang, &lld, name, flags, link);
         if matches!(name, "x64" | "i386") {
             let native = relift_proc::command(root.join(name)).output().unwrap();
             assert_eq!(native.status.code(), Some(0), "native {name}: {native:?}");
+            native_bytes = native.stdout;
         }
-        if mips_only && name == "x64" {
+        if matrix != Matrix::Memory && name == "x64" {
             return;
         }
         let (lifted, _) = built(
@@ -75,9 +97,21 @@ fn check(scratch: &str, fixture: &[u8], mips_only: bool) {
         );
         let out = relift_proc::command(lifted).output().unwrap();
         assert_eq!(out.status.code(), Some(0), "lifted {name}: {out:?}");
+        if matrix == Matrix::Credentials {
+            let skip = if name.starts_with("ppc") || name.starts_with("rv") {
+                24
+            } else {
+                0
+            };
+            assert_eq!(
+                out.stdout,
+                native_bytes[skip..],
+                "lifted {name} credential bytes"
+            );
+        }
     };
     elf("x64", &["--target=x86_64-linux-gnu", "-mno-sse"], &[]);
-    if !mips_only {
+    if matrix == Matrix::Memory {
         elf("i386", &["--target=i386-linux-gnu"], &[]);
         elf(
             "arm",
@@ -85,6 +119,8 @@ fn check(scratch: &str, fixture: &[u8], mips_only: bool) {
             &[],
         );
         elf("arm64", &["--target=aarch64-linux-gnu"], &[]);
+    }
+    if matrix != Matrix::MipsPriority {
         elf(
             "ppc32",
             &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],

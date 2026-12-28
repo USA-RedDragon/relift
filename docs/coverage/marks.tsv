@@ -1018,3 +1018,9 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	map.mbc1 map.mbc2 map.huc1
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc3:0xA000
 scripts/ci/wasm-gb-rumble.py	coverage-test	gb/registers	mbc5:0x4000
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4024 4047 4049 4050
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6100 6102 6105 6106
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5100 5102 5105 5106
+runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	80
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	158
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	158

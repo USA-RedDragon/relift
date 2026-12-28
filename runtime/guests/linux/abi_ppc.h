@@ -60,6 +60,7 @@ enum {
     PPC_getrlimit = 76,
     PPC_getrusage = 77,
     PPC_gettimeofday = 78,
+    PPC_getgroups = 80,
     PPC_select = 82,
     PPC_symlink = 83,
     PPC_oldlstat = 84,
