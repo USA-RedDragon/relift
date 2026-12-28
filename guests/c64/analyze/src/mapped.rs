@@ -60,9 +60,13 @@ impl Arch for Cart<'_> {
     }
 }
 
+/// Fanout carries only the three direction and three latch bits visible
+/// to the PLA. It cannot answer a read of the full direction register.
+const PIN_STATES: u32 = 1 << 6;
+
 fn pins(bank: u32) -> (u8, u8) {
-    if bank < 8 {
-        (7, bank as u8)
+    if bank < PIN_STATES {
+        ((bank >> 3) as u8, (bank & 7) as u8)
     } else {
         ((bank >> 8) as u8, bank as u8)
     }
@@ -95,7 +99,7 @@ impl Map for Cart<'_> {
     }
     fn root_mapping(&self, pc: u64, mut reset: Mapping) -> Mapping {
         if is_entry(pc) || self.0.ultimax() && cbm80_vectors(self.0).contains(&real(pc)) {
-            reset.bank = Some(u32::from(LINES_ALL));
+            reset.bank = Some(packed(7, LINES_ALL));
         }
         reset
     }
@@ -116,7 +120,7 @@ impl Map for Cart<'_> {
         !is_entry(pc)
     }
     fn banks(&self) -> u32 {
-        8
+        PIN_STATES
     }
     fn executable(&self, pc: u64, b: Option<u32>) -> bool {
         if pc > 0xffff {
@@ -171,7 +175,9 @@ impl Map for Cart<'_> {
     }
     fn byte(&self, a: u32, b: Option<u32>) -> Option<u8> {
         if a == 0 {
-            return Some(pins(b?).0);
+            return b
+                .filter(|bank| *bank >= PIN_STATES)
+                .map(|bank| pins(bank).0);
         }
         self.0.rom_byte(a as u16, b.map(mode))
     }
@@ -190,8 +196,10 @@ impl Map for Cart<'_> {
             p = v.map(|x| x as u8);
         }
         m.bank = match (d, p) {
+            (Some(d), Some(p)) if !r.contains(&0) && m.bank.is_some_and(|b| b < PIN_STATES) => {
+                Some((u32::from(d) << 3) | u32::from(p & 7))
+            }
             (Some(d), Some(p)) => Some(packed(d, p)),
-            (Some(d), None) if d & 7 == 0 => Some(packed(d, 0)),
             _ => None,
         };
     }
