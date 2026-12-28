@@ -67,6 +67,7 @@ static void mutex_disown(ctr_mutex *m)
     m->owned_next = NULL;
     m->owner = NULL;
     m->count = 0;
+    ctr_mutex_priorities();
 }
 
 void ctr_obj_unref(ctr_obj *o)
@@ -230,6 +231,7 @@ void ctr_obj_acquire(ctr_obj *o, ctr_thread *t)
             m->owner = t;
             m->owned_next = t->owned_mutexes;
             t->owned_mutexes = m;
+            ctr_mutex_priorities();
         }
         m->count++;
         break;

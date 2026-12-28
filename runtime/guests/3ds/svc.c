@@ -202,10 +202,8 @@ static int svc_set_thread_priority(rl_ctx *c, ctr_thread *t)
     else if (p < 0 || p > 0x3F)
         c->r[0] = CTR_OUT_OF_RANGE;
     else {
-        x->prio = p;
-        ctr_thread *h = ctr_p.cores[x->core].holder;
-        if (x->state == CTR_TS_READY && h && h != t && p < h->prio)
-            rl_preempt_request(h->c);
+        x->base_prio = p;
+        ctr_mutex_priorities();
         c->r[0] = CTR_OK;
     }
     return RL_OK;

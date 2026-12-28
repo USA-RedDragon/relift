@@ -153,6 +153,48 @@ static void leave_core(ctr_thread *t)
     grant(t->core);
 }
 
+void ctr_mutex_priorities(void)
+{
+    for (ctr_thread *t = ctr_p.threads; t; t = t->next)
+        t->prio = t->base_prio;
+    bool changed;
+    do {
+        changed = false;
+        for (ctr_thread *t = ctr_p.threads; t; t = t->next) {
+            if (t->state != CTR_TS_WAITING || t->wdone)
+                continue;
+            for (int32_t i = 0; i < t->wn; i++) {
+                ctr_obj *o = t->wobj[i];
+                if (o->kind != CTR_K_MUTEX)
+                    continue;
+                ctr_thread *owner = ((ctr_mutex *)o)->owner;
+                if (owner && t->prio < owner->prio) {
+                    owner->prio = t->prio;
+                    changed = true;
+                }
+            }
+        }
+    } while (changed);
+    for (int32_t core = 0; core < CTR_CORES; core++) {
+        ctr_thread *holder = ctr_p.cores[core].holder;
+        if (!holder || holder->state != CTR_TS_RUNNING || !holder->c)
+            continue;
+        ctr_thread *best = pick(core);
+        if (best && best->prio < holder->prio)
+            rl_preempt_request(holder->c);
+    }
+}
+
+static void mutex_wait_changed(ctr_thread *t)
+{
+    for (int32_t i = 0; i < t->wn; i++) {
+        if (t->wobj[i]->kind == CTR_K_MUTEX) {
+            ctr_mutex_priorities();
+            return;
+        }
+    }
+}
+
 void ctr_wake(ctr_thread *t, uint32_t result, int32_t index)
 {
     if (t->wdone)
@@ -161,12 +203,14 @@ void ctr_wake(ctr_thread *t, uint32_t result, int32_t index)
     t->wresult = result;
     t->windex = index;
     t->warb = NULL;
+    mutex_wait_changed(t);
     pthread_cond_signal(&t->cv);
 }
 
 void ctr_block(ctr_thread *t, uint64_t deadline)
 {
     t->state = CTR_TS_WAITING;
+    mutex_wait_changed(t);
     leave_core(t);
     while (!t->wdone) {
         if (ctr_p.exiting)
@@ -268,7 +312,7 @@ uint32_t ctr_thread_create(uint32_t entry, uint32_t arg, uint32_t stack, int32_t
     rt->guest = t;
     rt->entry = entry;
     t->id = ctr_p.next_tid++;
-    t->prio = prio;
+    t->prio = t->base_prio = prio;
     t->core = core;
     t->ideal_core = ideal_core;
     t->tls = tls;

@@ -1255,6 +1255,43 @@ static bool timer_waiter_is_parked(rl_ctx *c, uint32_t worker, uint32_t timer, i
     return parked;
 }
 
+TEST(mutex_wait_donates_priority_until_final_release)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = timer_waiter_caller();
+    CHECK(c);
+    c->r[1] = 1;
+    CHECK_EQ(svc(c, 0x13), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t mutex = c->r[1];
+    CHECK_EQ(wait_timer(c, mutex, 0), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t waiter = start_timer_waiter(c, LOG + 16u, mutex, 0);
+    CHECK(waiter);
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x0B), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t donated = c->r[1];
+    c->r[0] = mutex;
+    CHECK_EQ(svc(c, 0x14), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x0B), RL_OK);
+    const uint32_t while_held = c->r[1];
+    c->r[0] = mutex;
+    CHECK_EQ(svc(c, 0x14), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, waiter, 1000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 24u), CTR_OK);
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x0B), RL_OK);
+    CHECK_EQ(c->r[1], 0x30u);
+    CHECK_EQ(donated, 0x20u);
+    CHECK_EQ(while_held, 0x20u);
+}
+
 TEST(cancel_timer_preserves_a_pending_oneshot_and_disarms_expiry)
 {
     if (!T_FIXTURE(boot()))

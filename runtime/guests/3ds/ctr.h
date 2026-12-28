@@ -261,6 +261,7 @@ struct ctr_thread {
     int32_t prio;
     int32_t core;
     int32_t ideal_core;
+    int32_t base_prio;
     uint32_t tls;
     uint32_t slot;
     ctr_tstate state;
@@ -435,6 +436,7 @@ uint32_t ctr_handle_close(uint32_t h);
 bool ctr_obj_ready(const ctr_obj *o, const ctr_thread *t);
 void ctr_obj_acquire(ctr_obj *o, ctr_thread *t);
 void ctr_mutex_release(ctr_mutex *m);
+void ctr_mutex_priorities(void);
 void ctr_mutex_release_owned(ctr_thread *t);
 /** @brief o became ready: satisfies the waits it ends, in priority order. */
 void ctr_obj_signaled(ctr_obj *o);

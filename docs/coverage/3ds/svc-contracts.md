@@ -57,12 +57,21 @@ releases one level at a time. An invalid/wrong-type handle returns
 the timeout, and `r0` for the result. A zero timeout still acquires an
 available mutex; an unavailable mutex returns `0x09401BFE`. The regression
 probes join a thread that acquired two levels before exiting, then acquire
-its mutex with a zero timeout. Priority donation is not modeled.
+its mutex with a zero timeout. A waiter also lends its effective priority
+through the mutex to its owner, including through chains of waiting owners.
+The loan ends when the wait ends or the owner fully releases the mutex;
+recursive partial release does not end it. `GetThreadPriority` returns the
+effective priority; `SetThreadPriority` changes the underlying priority.
+The regression checks donation and withdrawal through those SVCs after a
+higher-priority worker parks on a recursively held mutex.
 
 Sources: [libctru `svc.s`](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
 for registers, [3dbrew, ExitThread](https://www.3dbrew.org/wiki/Multi-threading#ExitThread)
-for release at exit, and [3dbrew, Queueable mutex state](https://www.3dbrew.org/wiki/KMutex)
-for the per-thread ownership list.
+for release at exit, [3dbrew, Queueable mutex state](https://www.3dbrew.org/wiki/KMutex)
+for per-thread ownership and mutex priority, and [Azahar mutex lifecycle](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/mutex.cpp)
+and [thread priority](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/thread.cpp)
+for behavior. Hardware result codes for exhaustion and inconsistent lock
+state are not established by this test.
 
 ## 0x25 WaitSynchronizationN: validation and empty sets
 
