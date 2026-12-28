@@ -51,16 +51,15 @@ fn metadata(bytes: &[u8]) -> Result<&[u8], BoxError> {
 }
 
 fn layout(
-    members: &[(u16, usize)],
-    boot: u16,
+    members: &[(Record, usize)],
     limit: usize,
     alignment: usize,
     align_packed_offsets: bool,
-) -> Option<Range<usize>> {
+) -> Option<Vec<Range<usize>>> {
     let mut packed = 0usize;
     let mut used = 0;
-    let mut selected = None;
-    for &(id, size) in members {
+    let mut extents = Vec::with_capacity(members.len());
+    for &(_, size) in members {
         let start = align(if align_packed_offsets { packed } else { used }, alignment).ok()?;
         let end = start.checked_add(size)?;
         if start < used || end > limit {
@@ -68,11 +67,9 @@ fn layout(
         }
         packed = packed.checked_add(size)?;
         used = end;
-        if id == boot {
-            selected = Some(start..end);
-        }
+        extents.push(start..end);
     }
-    if used == limit { selected } else { None }
+    (used == limit).then_some(extents)
 }
 
 pub(crate) struct Meta {
@@ -109,10 +106,95 @@ fn optional_meta(bytes: &[u8]) -> Result<Option<Meta>, BoxError> {
     }))
 }
 
+pub(crate) struct Title {
+    pub format_version: u8,
+    pub system_version: u64,
+    pub title_id: u64,
+    pub title_type: u32,
+    pub group_id: u16,
+    pub version: u16,
+    pub save_size: u32,
+    pub private_save_size: u32,
+    pub srl_flag: u8,
+    pub record_count: usize,
+    pub group_count: usize,
+    pub groups_verified: Option<bool>,
+}
+
+impl Title {
+    fn parse(tmd: &[u8], records: &[[u8; 0x30]]) -> Result<Self, BoxError> {
+        let info = range(tmd, 0xC4, 64 * 0x24)?;
+        let expected: [u8; 32] = field(tmd, 0xA4)?;
+        let mut group_count = 0;
+        let mut checked = 0;
+        let mut valid = expected == relift_stage::sha256(info);
+        for group in info.as_chunks::<0x24>().0 {
+            let start = usize::from(u16::from_be_bytes(field(group, 0)?));
+            let count = usize::from(u16::from_be_bytes(field(group, 2)?));
+            if count == 0 {
+                continue;
+            }
+            group_count += 1;
+            let end = start + count;
+            if start == checked
+                && let Some(chunk) = records.get(start..end)
+            {
+                valid &= field::<32>(group, 4)? == relift_stage::sha256(chunk.as_flattened());
+                checked = end;
+            } else {
+                valid = false;
+            }
+        }
+        Ok(Self {
+            format_version: field::<1>(tmd, 0x40)?[0],
+            system_version: u64::from_be_bytes(field(tmd, 0x44)?),
+            title_id: u64::from_be_bytes(field(tmd, 0x4C)?),
+            title_type: u32::from_be_bytes(field(tmd, 0x54)?),
+            group_id: u16::from_be_bytes(field(tmd, 0x58)?),
+            version: u16::from_be_bytes(field(tmd, 0x9C)?),
+            save_size: u32::from_le_bytes(field(tmd, 0x5A)?),
+            private_save_size: u32::from_le_bytes(field(tmd, 0x5E)?),
+            srl_flag: field::<1>(tmd, 0x66)?[0],
+            record_count: records.len(),
+            group_count,
+            groups_verified: (group_count != 0 || expected != [0; 32])
+                .then_some(valid && checked == records.len()),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Record {
+    pub id: u32,
+    pub index: u16,
+    pub flags: u16,
+    pub size: u64,
+    pub digest: [u8; 32],
+}
+
+impl Record {
+    fn parse(bytes: &[u8]) -> Result<Self, BoxError> {
+        Ok(Self {
+            id: u32::from_be_bytes(field(bytes, 0)?),
+            index: u16::from_be_bytes(field(bytes, 4)?),
+            flags: u16::from_be_bytes(field(bytes, 6)?),
+            size: u64::from_be_bytes(field(bytes, 8)?),
+            digest: field(bytes, 0x10)?,
+        })
+    }
+}
+
+pub(crate) struct Content<'a> {
+    pub record: Record,
+    pub bytes: Option<&'a [u8]>,
+}
+
 pub(crate) struct Archive<'a> {
     pub boot: &'a [u8],
+    pub contents: Vec<Content<'a>>,
     pub omitted_contents: usize,
     pub meta: Option<Meta>,
+    pub title: Option<Title>,
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
@@ -141,7 +223,18 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
         }
         return Ok(Archive {
             boot: contents,
+            contents: vec![Content {
+                record: Record {
+                    id: 0,
+                    index: 0,
+                    flags: 0,
+                    size: contents.len() as u64,
+                    digest: [0; 32],
+                },
+                bytes: Some(contents),
+            }],
             omitted_contents: 0,
+            title: None,
             meta: optional_meta(footer).map_err(|_| damaged_info)?,
         });
     }
@@ -152,11 +245,12 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
     }
     let count = usize::from(u16::from_be_bytes(field(tmd, 0x9E)?));
     let boot = u16::from_be_bytes(field(tmd, 0xA0)?);
-    let records = range(tmd, 0x9C4, count * 0x30)?;
+    let records = range(tmd, 0x9C4, count * 0x30)?.as_chunks::<0x30>().0;
     let mut seen = [0u8; INDEX_SIZE];
     let mut members = Vec::with_capacity(count);
-    for record in records.as_chunks::<0x30>().0 {
-        let id = u16::from_be_bytes(field(record, 4)?);
+    for record in records {
+        let record = Record::parse(record)?;
+        let id = record.index;
         let byte = usize::from(id) / 8;
         let bit = 0x80 >> (id % 8);
         if seen[byte] & bit != 0 {
@@ -166,14 +260,14 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
         if index[byte] & bit == 0 {
             continue;
         }
-        if u16::from_be_bytes(field(record, 6)?) & 1 != 0 {
+        if record.flags & 1 != 0 {
             return Err(format!("encrypted CIA content {id:#06x} is not supported").into());
         }
-        let size = usize::try_from(u64::from_be_bytes(field(record, 8)?))?;
+        let size = usize::try_from(record.size)?;
         if size == 0 {
             return Err(format!("CIA content {id:#06x} has zero size").into());
         }
-        members.push((id, size));
+        members.push((record, size));
     }
     for (byte, (&included, known)) in index.iter().zip(seen).enumerate() {
         let unknown = included & !known;
@@ -182,23 +276,44 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Archive<'_>, BoxError> {
             return Err(format!("CIA bitmap index {id:#06x} has no TMD record").into());
         }
     }
-    if !members.iter().any(|&(id, _)| id == boot) {
-        return Err(absent_boot.into());
-    }
-    let tool = layout(&members, boot, contents.len(), 0x10, true);
-    let wiki = layout(&members, boot, contents.len(), 0x40, false);
-    let selected = match (tool, wiki) {
-        (Some(a), Some(b)) if a != b => return Err("CIA boot content layout is ambiguous".into()),
-        (Some(extent), _) | (_, Some(extent)) => extent,
+    let boot_at = members
+        .iter()
+        .position(|(record, _)| record.index == boot)
+        .ok_or(absent_boot)?;
+    let tool = layout(&members, contents.len(), 0x10, true);
+    let wiki = layout(&members, contents.len(), 0x40, false);
+    let (extents, alternate) = match (tool, wiki) {
+        (Some(a), Some(b)) if a[boot_at] != b[boot_at] => {
+            return Err("CIA boot content layout is ambiguous".into());
+        }
+        (Some(a), Some(b)) => (a, Some(b)),
+        (Some(one), None) | (None, Some(one)) => (one, None),
         (None, None) => {
             return Err(
                 "CIA content ranges exceed the declared section or leave unaccounted bytes".into(),
             );
         }
     };
+    let boot = &contents[extents[boot_at].clone()];
+    let omitted_contents = count - members.len();
+    let members = members
+        .into_iter()
+        .zip(extents)
+        .enumerate()
+        .map(|(i, ((record, _), extent))| {
+            let bytes = if alternate.as_ref().is_some_and(|other| other[i] != extent) {
+                None
+            } else {
+                Some(&contents[extent])
+            };
+            Content { record, bytes }
+        })
+        .collect();
     Ok(Archive {
-        boot: &contents[selected],
-        omitted_contents: count - members.len(),
+        boot,
+        contents: members,
+        omitted_contents,
+        title: Some(Title::parse(tmd, records)?),
         meta: optional_meta(footer).map_err(|_| damaged_info)?,
     })
 }

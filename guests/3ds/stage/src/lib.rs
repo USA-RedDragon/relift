@@ -293,6 +293,37 @@ fn report_cia(
     out: &mut relift_progress::Reporter<impl std::io::Write>,
     archive: &cia::Archive<'_>,
 ) {
+    if let Some(title) = &archive.title {
+        out.detail(&Line::new().text(format!(
+            "CIA title metadata: version {}, save data {} bytes, {} content records, {} content groups",
+            title.version, title.save_size, title.record_count, title.group_count,
+        )));
+        out.detail(&Line::new().text(format!(
+            "CIA title {:016x}: metadata format {}, system version {:016x}, type {:08x}, group {:04x}, private save data {} bytes, SRL flag {:02x}",
+            title.title_id, title.format_version, title.system_version, title.title_type,
+            title.group_id, title.private_save_size, title.srl_flag,
+        )));
+        if title.groups_verified == Some(false) {
+            out.detail(
+                &Line::new().text("CIA title metadata: content groups could not be verified."),
+            );
+        }
+    }
+    if out.verbosity() == relift_progress::Verbosity::Verbose {
+        for member in &archive.contents {
+            let record = member.record;
+            let status = match member.bytes {
+                None => "location is ambiguous",
+                Some(_) if record.digest == [0; 32] => "no checksum supplied",
+                Some(bytes) if relift_stage::sha256(bytes) == record.digest => "checksum matches",
+                Some(_) => "checksum does not match",
+            };
+            out.detail(&Line::new().text(format!(
+                "CIA content {}: ID {:08x}, {} bytes, {status}.",
+                record.index, record.id, record.size,
+            )));
+        }
+    }
     let count = archive.omitted_contents;
     if count != 0 {
         let suffix = if count == 1 { "" } else { "s" };
@@ -1345,9 +1376,91 @@ mod tests {
             cia[at + 8..at + 16].copy_from_slice(&(size as u64).to_be_bytes());
         }
         cia[boot_at..].copy_from_slice(&cx);
+        cia[content_at..content_at + first_size].fill(0x71);
+        cia[content_at + 0x40..boot_at].fill(0x76);
+        for (ordinal, (start, len)) in [
+            (content_at, first_size),
+            (content_at + 0x40, second_size),
+            (boot_at, cx.len()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let digest = relift_stage::sha256(&cia[start..start + len]);
+            let record = records_at + ordinal * 0x30;
+            cia[record..record + 4]
+                .copy_from_slice(&(0xF00D_0000 + u32::try_from(ordinal)?).to_be_bytes());
+            cia[record + 0x10..record + 0x30].copy_from_slice(&digest);
+        }
 
         let input = kind_of(&cia).ok_or("CIA header was not detected")?;
         assert_eq!(&units(input, &cia)?.units[0].text.bytes, &text);
+
+        let mut versioned = cia.clone();
+        versioned[tmd + 0x40] = 1;
+        versioned[tmd + 0x44..tmd + 0x4C].copy_from_slice(&0x0102_0304_0506_0708u64.to_be_bytes());
+        versioned[tmd + 0x54..tmd + 0x58].copy_from_slice(&0x1122_3344u32.to_be_bytes());
+        versioned[tmd + 0x58..tmd + 0x5A].copy_from_slice(&0x5060u16.to_be_bytes());
+        versioned[tmd + 0x5E..tmd + 0x62].copy_from_slice(&0x7080u32.to_le_bytes());
+        versioned[tmd + 0x66] = 0x90;
+        versioned[tmd + 0x5A..tmd + 0x5E].copy_from_slice(&0x1020u32.to_le_bytes());
+        versioned[tmd + 0x9C..tmd + 0x9E].copy_from_slice(&0x1234u16.to_be_bytes());
+        let info = tmd + 0xC4;
+        versioned[info + 2..info + 4].copy_from_slice(&2u16.to_be_bytes());
+        versioned[info + 0x24..info + 0x28].copy_from_slice(&[0, 2, 0, 1]);
+        let first_records = relift_stage::sha256(&versioned[records_at..records_at + 0x60]);
+        let last_record = relift_stage::sha256(&versioned[records_at + 0x60..records_at + 0x90]);
+        versioned[info + 4..info + 0x24].copy_from_slice(&first_records);
+        versioned[info + 0x28..info + 0x48].copy_from_slice(&last_record);
+        let infos = relift_stage::sha256(&versioned[info..records_at]);
+        versioned[tmd + 0xA4..tmd + 0xC4].copy_from_slice(&infos);
+        let mut title_output = Vec::new();
+        {
+            let mut reporter = relift_progress::Reporter::new(
+                &mut title_output,
+                Box::new(relift_progress::ManualClock::new()),
+                relift_progress::Mode::Plain,
+                false,
+                100,
+                relift_progress::Verbosity::Verbose,
+            );
+            assert_eq!(&units(input, &versioned)?.units[0].text.bytes, &text);
+            report_cia(&mut reporter, &cia::parse(&versioned)?);
+        }
+        let title_output = String::from_utf8(title_output)?;
+        assert!(title_output.contains("metadata format 1, system version 0102030405060708, type 11223344, group 5060, private save data 28800 bytes, SRL flag 90"));
+        assert_eq!(
+            title_output.lines().next().unwrap_or("").trim(),
+            "CIA title metadata: version 4660, save data 4128 bytes, 3 content records, 2 content groups"
+        );
+
+        assert_eq!(
+            cia::parse(&versioned)?
+                .title
+                .ok_or("missing title metadata")?
+                .groups_verified,
+            Some(true)
+        );
+        for (offset, value) in [
+            (tmd + 0xA4, infos[0] ^ 1),
+            (info + 4, first_records[0] ^ 1),
+            (info + 0x24, 0xff),
+        ] {
+            let mut damaged = versioned.clone();
+            damaged[offset] = value;
+            if offset >= info {
+                let digest = relift_stage::sha256(&damaged[info..records_at]);
+                damaged[tmd + 0xA4..tmd + 0xC4].copy_from_slice(&digest);
+            }
+            assert_eq!(&units(input, &damaged)?.units[0].text.bytes, &text);
+            assert_eq!(
+                cia::parse(&damaged)?
+                    .title
+                    .ok_or("missing title metadata")?
+                    .groups_verified,
+                Some(false)
+            );
+        }
 
         let mut sixteen = cia.clone();
         sixteen.drain(content_at + first_size..content_at + 0x40);
@@ -1373,6 +1486,41 @@ mod tests {
         sparse.drain(content_at + 0x40..boot_at);
         sparse[0x18..0x20].copy_from_slice(&((total - second_size) as u64).to_le_bytes());
         assert_eq!(&units(input, &sparse)?.units[0].text.bytes, &text);
+        let member_details = |image: &[u8]| -> Result<String, BoxError> {
+            let mut output = Vec::new();
+            {
+                let mut out = relift_progress::Reporter::new(
+                    &mut output,
+                    Box::new(relift_progress::ManualClock::new()),
+                    relift_progress::Mode::Plain,
+                    false,
+                    100,
+                    relift_progress::Verbosity::Verbose,
+                );
+                report_cia(&mut out, &cia::parse(image)?);
+            }
+            Ok(String::from_utf8(output)?)
+        };
+        let listed = member_details(&cia)?;
+        let shifted = member_details(&sixteen)?;
+        let omitted = member_details(&sparse)?;
+        let first = "CIA content 7: ID f00d0000, 48 bytes, checksum matches.";
+        let second = "CIA content 12: ID f00d0001, 64 bytes, checksum matches.";
+        let mut damaged = cia.clone();
+        damaged[content_at + 0x40] ^= 1;
+        assert_eq!(&units(input, &damaged)?.units[0].text.bytes, &text);
+        let damaged = member_details(&damaged)?;
+        assert!(
+            listed.contains(first)
+                && listed.contains(second)
+                && shifted.contains(first)
+                && shifted.contains(second)
+                && omitted.contains(first)
+                && !omitted.contains("CIA content 12:")
+                && damaged
+                    .contains("CIA content 12: ID f00d0001, 64 bytes, checksum does not match."),
+            "Full: {listed}\nShifted: {shifted}\nOmitted: {omitted}\nDamaged: {damaged}"
+        );
         let mut omission = Vec::new();
         let mut present = Vec::new();
         for (archive, output) in [(&cia, &mut present), (&sparse, &mut omission)] {

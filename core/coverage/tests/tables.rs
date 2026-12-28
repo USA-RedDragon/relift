@@ -51,8 +51,8 @@ fn ctr_program_formats_count_reads_but_not_unsupported_structures() {
         ("romfs.buckets", Status::Partial),
         ("cia.header", Status::Implemented),
         ("cia.index", Status::Implemented),
-        ("cia.contents", Status::Partial),
-        ("cia.tmd", Status::Partial),
+        ("cia.contents", Status::Implemented),
+        ("cia.tmd", Status::Implemented),
         ("ncsd.partitions", Status::Partial),
     ] {
         let row = table.rows.iter().find(|row| row.entry.id == id).unwrap();
