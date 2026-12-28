@@ -38,12 +38,19 @@ fn nop_words(word: u32) -> usize {
     }
 }
 
+/// S_SWAPPC_B64 s[6:7], s[4:5] at entry. The submitter verifies that
+/// the target is the fetch routine immediately after S_ENDPGM.
+pub fn has_fetch(code: &[u32]) -> bool {
+    code.first() == Some(&0xbe862104)
+}
+
 /// Bound discovery at an instruction boundary, not an ignored operand word.
 pub fn program_words(code: &[u32]) -> Option<usize> {
     let mut i = 0;
     while let Some(&word) = code.get(i) {
         if word >> 16 == 0xbf81 {
-            return Some(i + 1);
+            let end = i + 1 + if has_fetch(code) { 4 } else { 0 };
+            return (end <= code.len()).then_some(end);
         }
         i += match word {
             0xf800180f | 0xf80008cf => 2,
@@ -53,9 +60,47 @@ pub fn program_words(code: &[u32]) -> Option<usize> {
     None
 }
 
+/// Sea Islands tables 8.5 and 13 (MUBUF): IDXEN only, v0, s[0:3],
+/// zero scalar offset, four channels. The submitter bounds each invocation
+/// and admits only a linear four-float buffer with identity selectors.
+fn fetch(m: &mut Module, entry: &mut Vec<u32>, v: &mut [u32; 256], dst: usize) {
+    let uint = m.t_u32();
+    let quad = m.t_vec(uint, 4);
+    let array = m.t_runtime_array(quad);
+    m.deco(array, 6, &[16]);
+    let block = m.t_struct_unique(&[array]);
+    m.deco(block, 2, &[]);
+    m.member_deco(block, 0, 35, &[0]);
+    let pt = m.t_ptr(12, block);
+    let buffer = m.global(pt, 12);
+    m.deco(buffer, 34, &[0]);
+    m.deco(buffer, 33, &[1]);
+    m.deco(buffer, 24, &[]);
+    entry.push(buffer);
+    let ptr = m.t_ptr(12, quad);
+    let zero = m.c_u32(0);
+    let addr = m.emit(op::ACCESS_CHAIN, ptr, &[buffer, zero, v[0]]);
+    let value = m.emit(op::LOAD, quad, &[addr]);
+    for i in 0..4 {
+        v[dst + i] = m.emit(op::COMPOSITE_EXTRACT, uint, &[value, i as u32]);
+    }
+}
+
 /// Lower a complete wave64 program with one full POS0 or valid-mask MRT0
 /// export. Vertex v0 is the unadjusted vertex index for auto-index draws.
 pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
+    let (code, fetch_dst) = if has_fetch(code) {
+        let [_, main @ .., 0xe00c2000, operands, 0xbf8c0000, 0xbe802006] = code else {
+            return Err("gfx7: expected XYZW fetch, wait and s_setpc_b64 s[6:7]".into());
+        };
+        let dst = (operands >> 8) as u8;
+        if pixel || operands & 0xffff00ff != 0x80000000 || dst > 252 {
+            return Err("gfx7: unsupported indexed fetch operands".into());
+        }
+        (main, Some(usize::from(dst)))
+    } else {
+        (code, None)
+    };
     let [body @ .., export, channels, 0xbf810000..=0xbf81ffff] = code else {
         return Err("gfx7: expected final export and s_endpgm".into());
     };
@@ -90,6 +135,9 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         m.deco(index, 11, &[42]);
         entry.push(index);
         v[0] = m.emit(op::LOAD, uint, &[index]);
+        if let Some(dst) = fetch_dst {
+            fetch(&mut m, &mut entry, &mut v, dst);
+        }
     }
     inst(&mut m.head, op::ENTRY_POINT, &entry);
     let mut words = body.iter();

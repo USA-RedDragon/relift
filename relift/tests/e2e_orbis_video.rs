@@ -12,6 +12,7 @@ enum Scene {
     Clear,
     Triangle,
     Indexed,
+    Fetch,
 }
 
 fn image(scene: Scene) -> Vec<u8> {
@@ -132,6 +133,28 @@ fn image(scene: Scene) -> Vec<u8> {
             0x206,
             0x43f,
         ];
+        if scene == Scene::Fetch {
+            words(
+                0x100,
+                &[
+                    0xbe862104, 0xf80008cf, 0x04030201, 0xbf810000, 0xe00c2000, 0x80000100,
+                    0xbf8c0000, 0xbe802006,
+                ],
+            );
+            let vertices = [1.0f32, -1., 0., 1., -1., -1., 0., 1., 1., 1., 0., 1.];
+            words(0x600, &vertices.map(f32::to_bits));
+            packets.extend([
+                0xc0077600,
+                0x4b,
+                6 << 1,
+                attributes + 0x600,
+                16 << 16,
+                3,
+                0x77fac,
+                vs + 16,
+                0,
+            ]);
+        }
         if scene == Scene::Indexed {
             words(0x108, &[0x7d040084]);
             words(0x110, &[0x7d040085]);
@@ -222,12 +245,18 @@ fn ps4_gnm_indexed() {
     show(Scene::Indexed);
 }
 
+#[test]
+fn ps4_gnm_fetch() {
+    show(Scene::Fetch);
+}
+
 fn show(scene: Scene) {
     let triangle = scene != Scene::Clear;
     let root = tiny::scratch(match scene {
         Scene::Clear => "ps4-clear",
         Scene::Triangle => "ps4-triangle",
         Scene::Indexed => "ps4-indexed",
+        Scene::Fetch => "ps4-fetch",
     });
     let project = root.join("game");
     let capture = root.join("capture");
@@ -279,7 +308,9 @@ fn show(scene: Scene) {
         .filter(|(i, p)| {
             let x = *i as u32 % WIDTH;
             let y = *i as u32 / WIDTH;
-            let red = !triangle || (2 * x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
+            let sample_x = if scene == Scene::Fetch { WIDTH - 1 - x } else { x };
+            let red = !triangle
+                || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
             let wrong = p[..3] != [if red { 255 } else { 0 }, 0, 0];
             if wrong && first.is_none() {
                 first = Some((x, y, red, p[..3].to_vec()));

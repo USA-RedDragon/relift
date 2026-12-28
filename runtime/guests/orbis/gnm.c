@@ -98,6 +98,25 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         return rl_orbis_pm4_fail(p, k, "CI %s absent from build-time catalog or modified", vs ? "PS" : "VS");
     rl_orbis_draw_programs pair = { .vertex = vs->spv, .vertex_bytes = vs->spv_bytes, .pixel = ps->spv,
                                     .pixel_bytes = ps->spv_bytes, .device = rl_vkdev() };
+    uint32_t abi[2][36] = { 0 };
+    if (rl_orbis_pm4_reg(p, 0x2c4b) != vs->user_sgprs << 1)
+        return rl_orbis_pm4_fail(p, k, "CI VS user SGPR count or control");
+    if (vs->user_sgprs) {
+        uint32_t raw = rl_orbis_pm4_reg(p, 0x2c4c), desc = rl_orbis_pm4_reg(p, 0x2c4d);
+        uint32_t records = rl_orbis_pm4_reg(p, 0x2c4e), format = rl_orbis_pm4_reg(p, 0x2c4f);
+        uint64_t target = rl_orbis_pm4_reg(p, 0x2c50) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2c51) << 32);
+        if (vs->user_sgprs != 6 || vs->code_bytes < 16 || target != vs->source + vs->code_bytes - 16)
+            return rl_orbis_pm4_fail(p, k, "CI fetch shader not linked at immutable target");
+        if (d.index_stride || desc >> 16 != 16 || format != 0x77fac || (raw & 3) || d.count > records || d.count > UINT32_MAX / 16)
+            return rl_orbis_pm4_fail(p, k, "CI fetch requires auto indices and linear XYZW float records");
+        uint64_t base = raw | ((uint64_t)(desc & 0xffff) << 32);
+        pair.raw_bytes = d.count * 16;
+        if (!rl_orbis_guest_accessible(base, pair.raw_bytes, RL_VM_R))
+            return rl_orbis_pm4_fail(p, k, "unreadable CI vertex buffer");
+        abi[0][34] = raw;
+        abi[0][35] = desc & 0xffff;
+        pair.abi = abi;
+    }
     d.instances = 1;
     d.primitive = RL_ORBIS_PRIM_TRIANGLES;
     d.raster = (rl_orbis_raster){ .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
@@ -118,11 +137,12 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     for (unsigned i = 1; i < k->count; ++i) {
         unsigned reg = first + i - 1;
         switch (reg) {
+        case 0x2c4b: case 0x2c4c: case 0x2c4d: case 0x2c4e: case 0x2c4f: case 0x2c50: case 0x2c51:
         case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00d: case 0xa08e: case 0xa08f:
         case 0xa10f: case 0xa110: case 0xa111: case 0xa112: case 0xa113: case 0xa1c3: case 0xa1c5:
         case 0xa202: case 0xa204: case 0xa206: case 0xa318: case 0xa319: case 0xa31a: case 0xa31c:
             continue;
-        case 0x2c09: case 0x2c0a: case 0x2c0b: case 0x2c49: case 0x2c4b: case 0xa00c: case 0xa114:
+        case 0x2c09: case 0x2c0a: case 0x2c0b: case 0x2c49: case 0xa00c: case 0xa114:
         case 0xa31b: case 0xa31d:
             if (!k->body[i])
                 continue;

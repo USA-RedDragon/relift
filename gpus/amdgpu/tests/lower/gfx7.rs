@@ -47,6 +47,25 @@ fn gfx7_nops_preserve_lanes_and_consume_their_own_words() {
     }
 }
 
+/// VS swaps PC into s[6:7], fetches one XYZW at index v0 and returns.
+#[test]
+fn gfx7_fetch_subroutine() {
+    let code = [
+        0xbe862104, 0xf80008cf, 0x04030201, 0xbf810000, 0xe00c2000, 0x80000100, 0xbf8c0000,
+        0xbe802006,
+    ];
+    spirv_val(&lower(&code, false).unwrap());
+    assert!(lower(&code, true).is_err());
+    for i in 0..code.len() {
+        assert!(lower(&code[..i], false).is_err());
+    }
+    for i in [0, 4, 5, 6, 7] {
+        let mut bad = code;
+        bad[i] ^= 1;
+        assert!(lower(&bad, false).is_err());
+    }
+}
+
 #[test]
 fn gfx7_two_per_lane_vcc_selections_and_red() {
     for (code, pixel) in [(VS, false), (PS, true)] {

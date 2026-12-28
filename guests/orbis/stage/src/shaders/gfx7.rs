@@ -50,7 +50,7 @@ impl Catalog {
                 let [.., export, _, _] = code[..] else {
                     continue;
                 };
-                let pixel = export == 0xf800180f;
+                let pixel = !relift_gpu_amdgpu::gfx7::has_fetch(&code) && export == 0xf800180f;
                 if let Ok(spv) = relift_gpu_amdgpu::gfx7::lower(&code, pixel) {
                     self.0.push(Shader {
                         pc: addr + start as u64,
@@ -81,9 +81,10 @@ impl Catalog {
         for (i, s) in self.0.iter().enumerate() {
             writeln!(
                 c,
-                "    {{ .source = {:#x}ull, .stage = {}, .wave_size = 64, .code = ci_code{i}, .code_bytes = sizeof ci_code{i}, .spv = ci_spv{i}, .spv_bytes = sizeof ci_spv{i} }},",
+                "    {{ .source = {:#x}ull, .stage = {}, .wave_size = 64, .user_sgprs = {}, .code = ci_code{i}, .code_bytes = sizeof ci_code{i}, .spv = ci_spv{i}, .spv_bytes = sizeof ci_spv{i} }},",
                 s.pc,
-                if s.pixel { 1 } else { 3 }
+                if s.pixel { 1 } else { 3 },
+                if relift_gpu_amdgpu::gfx7::has_fetch(&s.code) { 6 } else { 0 }
             )?;
         }
         writeln!(c, "}};")?;
