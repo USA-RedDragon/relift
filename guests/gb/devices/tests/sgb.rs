@@ -1,4 +1,7 @@
-use relift_gb_devices::{FRAME_DOTS, Rlgbd, rlgbd_sgb_border_rgba, rlgbd_sgb_frame_rgb};
+use relift_gb_devices::{
+    BTN_A, BTN_B, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_SELECT, BTN_START, BTN_UP, FRAME_DOTS, Rlgbd,
+    rlgbd_set_buttons, rlgbd_set_pad_buttons, rlgbd_sgb_border_rgba, rlgbd_sgb_frame_rgb,
+};
 
 fn machine(model: u32) -> Rlgbd {
     let mut rom = vec![0; 0x8000];
@@ -180,6 +183,78 @@ fn uploaded_border_composite_and_layers_match_authored_pixels() {
                 assert_eq!(ring_pixel[3], 255);
                 assert_eq!(&ring_pixel[..3], border_pixel);
                 assert_eq!(pixel, border_pixel, "model {model}: ({x},{y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn joyp_reports_each_slot_buttons_and_release() {
+    for model in [7, 8] {
+        let mut m = machine(model);
+        unsafe {
+            for (slot, mask) in [
+                BTN_A | BTN_RIGHT,
+                BTN_B | BTN_LEFT,
+                BTN_SELECT | BTN_UP,
+                BTN_START | BTN_DOWN,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert!(rlgbd_set_pad_buttons(
+                    &mut m,
+                    u32::try_from(slot).unwrap(),
+                    mask
+                ));
+            }
+            assert!(!rlgbd_set_pad_buttons(&mut m, 4, BTN_A));
+        }
+        send(&mut m, 0x11, &[3]);
+        m.write(0xff00, 0x30);
+        for _ in 0..4 {
+            let slot = 0x0f - (m.read(0xff00) & 0x0f);
+            m.write(0xff00, 0x20);
+            assert_eq!(
+                m.read(0xff00) & 0x0f,
+                0x0f ^ (1 << slot),
+                "model {model}: direction slot {slot}"
+            );
+            m.write(0xff00, 0x10);
+            assert_eq!(
+                m.read(0xff00) & 0x0f,
+                0x0f ^ (1 << slot),
+                "model {model}: slot {slot}"
+            );
+            unsafe { assert!(rlgbd_set_pad_buttons(&mut m, u32::from(slot), 0)) };
+            assert_eq!(m.read(0xff00) & 0x0f, 0x0f);
+            m.write(0xff00, 0x30);
+            assert_eq!(0x0f - (m.read(0xff00) & 0x0f), (slot + 1) & 3);
+        }
+    }
+    let mut m = machine(0);
+    unsafe { assert!(!rlgbd_set_pad_buttons(&mut m, 1, BTN_A)) };
+}
+#[test]
+fn legacy_buttons_mirror_until_a_second_pad_is_supplied() {
+    for model in [7, 8] {
+        let mut m = machine(model);
+        send(&mut m, 0x11, &[1]);
+        for (first, second, split) in [(BTN_A, BTN_A, false), (BTN_SELECT, BTN_B, true)] {
+            unsafe { rlgbd_set_buttons(&mut m, first) };
+            if split {
+                unsafe { assert!(rlgbd_set_pad_buttons(&mut m, 1, second)) };
+            }
+            for _ in 0..2 {
+                let slot = 0x0f - (m.read(0xff00) & 0x0f);
+                m.write(0xff00, 0x10);
+                let mask = if slot == 0 { first } else { second };
+                assert_eq!(
+                    m.read(0xff00) & 0x0f,
+                    0x0f ^ mask,
+                    "model {model}: slot {slot}, split {split}"
+                );
+                m.write(0xff00, 0x30);
             }
         }
     }

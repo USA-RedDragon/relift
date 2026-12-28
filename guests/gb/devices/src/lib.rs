@@ -1034,6 +1034,18 @@ pub unsafe extern "C" fn rlgbd_set_buttons(h: *mut Rlgbd, mask: u8) {
     me(h).set_buttons(mask);
 }
 
+/// Sets the buttons for one zero-based pad slot. Returns false for an invalid
+/// slot; supplying slots 1–3 opts an SGB or SGB2 into independent routing. Slot
+/// zero alone retains shared input. A host supplying extra pads must supply
+/// every slot after a savestate load and once per frame.
+///
+/// # Safety
+/// `h` is a live handle between instructions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_set_pad_buttons(h: *mut Rlgbd, slot: u32, mask: u8) -> bool {
+    me(h).gb.set_pad_state(slot, buttons(mask))
+}
+
 /// Sets the SGB host TV region; only the original SGB's clock depends on it.
 ///
 /// # Safety

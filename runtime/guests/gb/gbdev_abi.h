@@ -129,6 +129,10 @@ uint32_t rlgbd_sgb_border_rgba(rlgbd *h, uint8_t *ring, size_t ring_cap, uint8_t
 int32_t rlgbd_write_png(rlgbd *h, const char *path);
 /** @brief Sets the joypad state, RLGBD_BTN_* bits. */
 void rlgbd_set_buttons(rlgbd *h, uint8_t mask);
+/** @brief Sets one zero-based pad slot (RLGBD_BTN_*); false for an invalid slot.
+ * Slot zero is valid on all models; slots 1–3 are only valid on SGB and SGB2.
+ */
+bool rlgbd_set_pad_buttons(rlgbd *h, uint32_t slot, uint8_t mask);
 /** @brief The real-time LCD dot clock in Hz for the machine and its TV region. */
 uint32_t rlgbd_dot_hz(rlgbd *h);
 /** @brief Set the SGB host TV region between instructions; false means NTSC. */
