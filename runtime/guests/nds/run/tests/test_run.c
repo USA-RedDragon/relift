@@ -1577,6 +1577,129 @@ TEST(nds_twl_device_list_rejects_a_destination_outside_supported_ram)
     }
 }
 
+TEST(nds_twl_device_list_populates_installed_user_titles_with_storage_rights)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x1600];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    const uint32_t list = DSI_ARM7I_RAM + 0x20;
+    put32(image + 0x1D4, list);
+    put32(image + 0x1DC, 0x424);
+    put32(image + 0x230, 0x4153594E);
+    put32(image + 0x234, 0x00030004);
+    memset(image + DSI_ARM7I_OFF + 0x1C, 0x5A, 0x408);
+    static const struct {
+        uint8_t rights, count;
+        uint32_t public_size, private_size, content;
+        const char *footer;
+        const char *letters;
+    } cases[] = {
+        {8, 1, 0x4000, 0x8000, 0, "nand:/title/00030004/4153594e/content/00000000.app", "I"},
+        {16, 5, 0, 0x8000, 0x42, "nand:/title/00030004/4153594e/content/00000042.app", "ABDFG"},
+        {24, 6, 0x4000, 0, 0x10203040, "nand:/title/00030004/4153594e/content/10203040.app", "ABDFHI"},
+    };
+    static const struct {
+        char letter;
+        uint8_t flags, access;
+        const char *name, *path;
+    } records[] = {
+        {'A', 0x81, 0, "nand", "/"},
+        {'B', 0xA1, 0, "nand2", "/"},
+        {'D', 0x11, 4, "shared1", "nand:/shared1"},
+        {'F', 0x31, 6, "photo", "nand2:/photo"},
+        {'G', 0x09, 6, "dataPrv", "nand:/title/00030004/4153594e/data/private.sav"},
+        {'H', 0x09, 6, "dataPub", "nand:/title/00030004/4153594e/data/public.sav"},
+        {'I', 0x00, 6, "sdmc", "/"},
+    };
+    for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        put32(image + 0x1B4, cases[c].rights);
+        put32(image + 0x238, cases[c].public_size);
+        put32(image + 0x23C, cases[c].private_size);
+        g_prog.dsi_content_id = &cases[c].content;
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, list - 4, 4), 0x5A5A5A5Au);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, list + 0x400, 4), 0x5A5A5A5Au);
+        uint8_t expected[0x400] = {0};
+        unsigned n = 0;
+        for (unsigned i = 0; i < sizeof records / sizeof records[0]; i++) {
+            if (!strchr(cases[c].letters, records[i].letter))
+                continue;
+            uint8_t *p = expected + n++ * 0x54;
+            p[0] = (uint8_t)records[i].letter;
+            p[1] = records[i].flags;
+            p[2] = records[i].access;
+            memcpy(p + 4, records[i].name, strlen(records[i].name));
+            memcpy(p + 0x14, records[i].path, strlen(records[i].path));
+        }
+        CHECK_EQ(n, cases[c].count);
+        memcpy(expected + 0x3C0, cases[c].footer, strlen(cases[c].footer));
+        for (unsigned i = 0; i < sizeof expected; i++)
+            CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, list + i, 1), expected[i]);
+        rl_nds_run_free(&r);
+    }
+}
+
+TEST(nds_twl_device_list_refuses_profiles_without_a_documented_footer)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x1600];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    put32(image + 0x1D4, DSI_ARM7I_RAM + 0x20);
+    put32(image + 0x1DC, 0x424);
+    put32(image + 0x1B4, 0x18);
+    put32(image + 0x230, 0x4153594E);
+    static const uint32_t content = 0x10203040;
+    static const struct {
+        uint32_t type;
+        const uint32_t *id;
+    } cases[] = {{0x00030004, NULL}, {0x00030015, &content}, {0x00030017, &content}};
+    unsigned rejected = 0;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        put32(image + 0x234, cases[i].type);
+        g_prog.dsi_content_id = cases[i].id;
+        if (rl_nds_run_init(&r, &g_prog) == -1)
+            rejected |= 1u << i;
+        else
+            rl_nds_run_free(&r);
+    }
+    CHECK_EQ(rejected, 0x7);
+}
+
+TEST(nds_twl_cartridges_with_storage_rights_keep_existing_boot_data)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x1600];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    const uint32_t list = DSI_ARM7I_RAM + 0x20;
+    put32(image + 0x1DC, 0x424);
+    put32(image + 0x234, 0x00030000);
+    memset(image + DSI_ARM7I_OFF + 0x1C, 0x5A, 0x408);
+    const uint32_t pointers[] = {list, 0x04004000u};
+    for (unsigned i = 0; i < sizeof pointers / sizeof pointers[0]; i++) {
+        put32(image + 0x1D4, pointers[i]);
+        for (unsigned rights = 8; rights <= 0x18; rights += 8) {
+            put32(image + 0x1B4, rights);
+            CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+            CHECK(rl_nds_is_dsi(r.m));
+            for (uint32_t at = list - 4; at <= list + 0x400; at += 4)
+                CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, at, 4), 0x5A5A5A5Au);
+            rl_nds_run_free(&r);
+        }
+    }
+}
+
 TEST(nds_twl_device_list_leaves_other_title_profiles_untouched)
 {
     static rl_nds_run r;
@@ -1589,16 +1712,13 @@ TEST(nds_twl_device_list_leaves_other_title_profiles_untouched)
     put32(image + 0x1D4, DSI_ARM7I_RAM + 0x20);
     put32(image + 0x1DC, 0x424);
     memset(image + DSI_ARM7I_OFF + 0x20, 0x5A, 0x400);
-    static const uint8_t modes[][2] = {{0, 8}, {0, 16}, {4, 0}};
-    for (unsigned i = 0; i < sizeof modes / sizeof modes[0]; i++) {
-        image[0x234] = modes[i][0];
-        image[0x1B4] = modes[i][1];
-        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
-        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, DSI_ARM7I_RAM + 0x20, 4), 0x5A5A5A5Au);
-        rl_nds_run_free(&r);
-    }
+    image[0x234] = 4;
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, DSI_ARM7I_RAM + 0x20, 4), 0x5A5A5A5Au);
+    rl_nds_run_free(&r);
     CHECK_EQ(rl_settings_set("console.mode", "ds"), RL_SETTING_OK);
-    image[0x234] = image[0x1B4] = 0;
+    image[0x234] = 0;
+    image[0x1B4] = 0x18;
     put32(image + 0x1D4, 0x04004000u);
     CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
     CHECK(!rl_nds_is_dsi(r.m));

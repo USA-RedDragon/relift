@@ -37,6 +37,7 @@
 
 #include <relift/settings.h>
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -822,15 +823,12 @@ static void dsi_settings(rl_nds *m, const rl_nds_program *p)
     rl_nds_dsi_set_tsc_mode(m, p->rom_len > 0x1BF && (p->rom[0x1BF] & 1));
 }
 
-enum { DSI_CART_DEVICE_LIST_SIZE = 0x400 };
+enum { DSI_CART_DEVICE_LIST_SIZE = 0x400, DSI_DEVICE_ENTRY_SIZE = 0x54, DSI_DEVICE_FOOTER = 0x3C0 };
 
-/** @brief Validates the empty cart device list destination, or sets zero for a profile without this boot step. */
+/** @brief Validates and normalizes the ARM7 destination of a device list. */
 static bool dsi_cart_device_list_addr(const rl_nds_program *p, uint32_t *out)
 {
-    *out = 0;
     uint32_t addr = hdr32(p, 0x1D4);
-    if (!addr || p->rom[0x234] != 0 || (hdr32(p, 0x1B4) & 0x18u))
-        return true;
     if ((addr >> 24) == 0x0C || (addr >> 24) == 0x0D)
         addr = (addr & 0x00FFFFFFu) | 0x02000000u;
     const uint64_t end = (uint64_t)addr + DSI_CART_DEVICE_LIST_SIZE;
@@ -842,6 +840,66 @@ static bool dsi_cart_device_list_addr(const rl_nds_program *p, uint32_t *out)
     return true;
 }
 
+static uint8_t *device_entry(uint8_t *out, uint8_t letter, uint8_t flags, uint8_t access, const char *name, const char *path)
+{
+    out[0] = letter;
+    out[1] = flags;
+    out[2] = access;
+    memcpy(out + 4, name, strlen(name));
+    memcpy(out + 0x14, path, strlen(path));
+    return out + DSI_DEVICE_ENTRY_SIZE;
+}
+
+/** @brief Builds only the profiles defined in GBATEK's DSi SD/MMC Device List, before any guest memory is written. */
+static bool dsi_device_list(const rl_nds_program *p, uint32_t *addr, uint8_t out[DSI_CART_DEVICE_LIST_SIZE])
+{
+    uint32_t rights = hdr32(p, 0x1B4) & 0x18u;
+    uint32_t type = hdr32(p, 0x234), title = hdr32(p, 0x230);
+    bool cart = (type & 0xFFu) == 0;
+    const char *why = NULL;
+    *addr = 0;
+    if (!hdr32(p, 0x1D4) || (cart ? rights != 0 : rights == 0))
+        return true;
+    if (!dsi_cart_device_list_addr(p, addr)) {
+        rl_log(RL_LOG_ERROR, "nds", "unsupported DSi cartridge device list destination 0x%08x", hdr32(p, 0x1D4));
+        return false;
+    }
+    if (!rights)
+        return true;
+    if (type == 0x00030017u)
+        why = "unsupported TWL launcher device list profile";
+    else if (type != 0x00030004u)
+        why = "unsupported TWL system or unknown title device list profile";
+    else if (!p->dsi_content_id)
+        why = "TWL installed title device list requires a TMD boot content ID";
+    if (why) {
+        rl_log(RL_LOG_ERROR, "nds", "%s", why);
+        return false;
+    }
+    uint8_t *next = out;
+    if (rights & 0x10u) {
+        next = device_entry(next, 'A', 0x81, 0, "nand", "/");
+        next = device_entry(next, 'B', 0xA1, 0, "nand2", "/");
+        next = device_entry(next, 'D', 0x11, 4, "shared1", "nand:/shared1");
+        next = device_entry(next, 'F', 0x31, 6, "photo", "nand2:/photo");
+        if (hdr32(p, 0x23C)) {
+            char path[0x40];
+            snprintf(path, sizeof path, "nand:/title/00030004/%08" PRIx32 "/data/private.sav", title);
+            next = device_entry(next, 'G', 0x09, 6, "dataPrv", path);
+        }
+        if (hdr32(p, 0x238)) {
+            char path[0x40];
+            snprintf(path, sizeof path, "nand:/title/00030004/%08" PRIx32 "/data/public.sav", title);
+            next = device_entry(next, 'H', 0x09, 6, "dataPub", path);
+        }
+    }
+    if (rights & 8u)
+        device_entry(next, 'I', 0, 6, "sdmc", "/");
+    snprintf((char *)out + DSI_DEVICE_FOOTER, DSI_CART_DEVICE_LIST_SIZE - DSI_DEVICE_FOOTER,
+             "nand:/title/00030004/%08" PRIx32 "/content/%08" PRIx32 ".app", title, *p->dsi_content_id);
+    return true;
+}
+
 /**
  * @brief The cartridge's ARM9i and ARM7i binaries at their RAM addresses (header 0x1C0 and 0x1D0), and the header
  * copies of the DSi boot RAM (GBATEK "BIOS RAM Usage", DSi): the full header at 0x02FFC000 as for a cartridge and at
@@ -849,7 +907,7 @@ static bool dsi_cart_device_list_addr(const rl_nds_program *p, uint32_t *out)
  *
  * coverage: nds/dsi cartridge.twl.areas memory.boot.ram memory.boot.header bios.ram
  */
-static int dsi_load(rl_nds *m, const rl_nds_program *p, uint32_t device_list)
+static int dsi_load(rl_nds *m, const rl_nds_program *p, uint32_t list_addr, const uint8_t *device_list)
 {
     static const size_t at[2] = {0x1C0, 0x1D0};
     for (unsigned cpu = 0; cpu < 2; cpu++) {
@@ -860,10 +918,8 @@ static int dsi_load(rl_nds *m, const rl_nds_program *p, uint32_t device_list)
             return -1;
         load(m, cpu, ram, p->rom + off, size);
     }
-    if (device_list) {
-        static const uint8_t empty[DSI_CART_DEVICE_LIST_SIZE] = {0};
-        load(m, RL_NDS_ARM7, device_list, empty, sizeof empty);
-    }
+    if (list_addr)
+        load(m, RL_NDS_ARM7, list_addr, device_list, DSI_CART_DEVICE_LIST_SIZE);
     load(m, RL_NDS_ARM9, 0x02FFC000u, p->rom, 0x1000);
     load(m, RL_NDS_ARM9, 0x02FFE000u, p->rom, 0x1000);
     load(m, RL_NDS_ARM9, 0x02FFFA80u, p->rom, 0x160);
@@ -894,17 +950,16 @@ static int boot_memory(rl_nds_run *r)
     int dsi = console_mode(p);
     if (dsi < 0)
         return -1;
-    uint32_t device_list = 0;
+    uint32_t list_addr = 0;
+    uint8_t device_list[DSI_CART_DEVICE_LIST_SIZE] = {0};
     if ((dsi && !dsi_load_areas(p)) ||
         (!dsi && (p->rom[0x12] & 2u) && (hdr32(p, 0x2C) > 0x280000u || hdr32(p, 0x3C) > 0x40000u))) {
         rl_log(RL_LOG_ERROR, "nds", "invalid DSi cartridge load area or entry point");
         return -1;
     }
     if (dsi) {
-        if (!dsi_cart_device_list_addr(p, &device_list)) {
-            rl_log(RL_LOG_ERROR, "nds", "unsupported DSi cartridge device list destination 0x%08x", hdr32(p, 0x1D4));
+        if (!dsi_device_list(p, &list_addr, device_list))
             return -1;
-        }
         rl_nds_set_dsi(m, true);
         dsi_settings(m, p);
     } else if (p->rom[0x12] & 2u) {
@@ -921,7 +976,7 @@ static int boot_memory(rl_nds_run *r)
         load(m, cpu, ram, p->rom + off, size);
         r->cpu[cpu].entry = entry;
     }
-    if (dsi && dsi_load(m, p, device_list) != 0) {
+    if (dsi && dsi_load(m, p, list_addr, device_list) != 0) {
         rl_log(RL_LOG_ERROR, "nds", "the cartridge's ARM9i or ARM7i binary lies outside the image");
         return -1;
     }
