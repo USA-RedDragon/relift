@@ -183,6 +183,14 @@ fn acquire_build_lock(out: &Path, waiting: impl FnOnce(String)) -> std::io::Resu
     Ok(lock)
 }
 
+fn linked_image_status(ps5: bool) -> &'static str {
+    if ps5 {
+        "using linked PS5 image"
+    } else {
+        "using linked PS4 image"
+    }
+}
+
 fn build(
     tk: &mut dyn Toolkit,
     mods: &[PathBuf],
@@ -283,7 +291,7 @@ fn build(
             std::fs::create_dir_all(&cdir)?;
             shaders.whole(p)?;
             imports.extend(p.imports.iter().cloned());
-            ui.done(row, Line::new().text("using linked Orbis image"));
+            ui.done(row, Line::new().text(linked_image_status(p.ps5)));
             continue;
         }
         let unit = cdir.join(&name);

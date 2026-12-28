@@ -2,6 +2,12 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn linked_image_status_names_the_console() {
+    assert_eq!(linked_image_status(false), "using linked PS4 image");
+    assert_eq!(linked_image_status(true), "using linked PS5 image");
+}
+
+#[test]
 fn download_mount_emits_only_valid_effective_ps5_metadata() {
     let app = std::env::temp_dir().join(format!("relift-orbis-download-{}", std::process::id()));
     let sys = app.join("sce_sys");
