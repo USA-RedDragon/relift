@@ -16,6 +16,35 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_projected_pixel_discard_uses_own_position_not_helper_mask() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let prefix = [
+        vop1(1, 4, 242),
+        vec![vopc(0x14, 255, 0)[0], 31f32.to_bits()],
+    ];
+    let mut o = Options::graphics(Stage::Pixel, 0, 1 << 8);
+    o.wave64 = true;
+    let mut code = prefix.to_vec();
+    code.push(exp(0, 15, true, true, [4; 4]));
+    let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).expect("lane-local position discard");
+    spirv_val(&spv);
+    assert!(spv[5..].iter().any(|&w| w == 0x0001_00fc));
+
+    let mut observed = prefix.to_vec();
+    observed.extend([
+        vop1(2, 10, v(0)),
+        vop1(1, 4, 10),
+        exp(0, 15, true, true, [4; 4]),
+    ]);
+    let p = Isa::Ps5.decode_all(&prog(&observed)).unwrap();
+    assert!(
+        matches!(Isa::Ps5.lower(&p, &o), Err(LowerError::Unsupported(reason)) if reason.contains("observable guest wave placement"))
+    );
+}
+
+#[test]
 fn ps5_graphics_execz_skips_only_lane_gated_writes() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
