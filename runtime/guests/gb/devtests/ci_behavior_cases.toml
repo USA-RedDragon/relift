@@ -4610,3 +4610,63 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 24
 timeout_cycles = 1685376
+
+[[case]]
+id = "hw-vdma-capture-hdma-modify-address-cgbe"
+rom = "gbc-hw-tests/dma/hdma_modify_address/hdma_modify_address.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_modify_address/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-capture-hdma-modify-address-agb"
+rom = "gbc-hw-tests/dma/hdma_modify_address/hdma_modify_address.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_modify_address/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-capture-hdma-valid-dest-swap-bank-cgbe"
+rom = "gbc-hw-tests/dma/hdma_valid_dest_swap_bank/hdma_valid_dest_swap_bank.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_valid_dest_swap_bank/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-capture-hdma-valid-dest-swap-bank-agb"
+rom = "gbc-hw-tests/dma/hdma_valid_dest_swap_bank/hdma_valid_dest_swap_bank.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_valid_dest_swap_bank/real_gba.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-capture-hdma-valid-sources-cgbe"
+rom = "gbc-hw-tests/dma/hdma_valid_sources/hdma_valid_sources.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_valid_sources/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-capture-hdma-valid-sources-agb"
+rom = "gbc-hw-tests/dma/hdma_valid_sources/hdma_valid_sources.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_valid_sources/real_gba.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30

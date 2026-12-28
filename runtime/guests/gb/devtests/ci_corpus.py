@@ -78,7 +78,9 @@ def hardware_captures(roms, paths, fetch_missing):
         if not fetch_missing:
             raise FileNotFoundError(f"{path}: use --fetch for the pinned hardware fixture")
         with urllib.request.urlopen(catalogue["source"] + name, timeout=30) as response:
-            data = response.read(32769)
+            data = response.read(65537)
+        if len(data) > 65536:
+            raise ValueError(f"{member}: hardware fixture exceeds 64 KiB")
         digest = hashlib.sha256(data).hexdigest()
         if digest != expected:
             raise ValueError(f"{member}: sha256 {digest}, expected {expected}")
