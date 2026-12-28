@@ -66,11 +66,11 @@ const PHASE = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3 }
  * inside `area` keeps its id. The mouse uses relative movement when requested; otherwise menu coordinates
  * and contact coordinates go out in physical pixels.
  */
-export function pointerMessage(e, area, scale, relativeMouse = false) {
+export function pointerMessage(e, area, scale, relativeMouse = false, captured = false) {
   const phase = PHASE[e.type];
   if (!area || phase === undefined) return null;
   const x = e.clientX - area.x, y = e.clientY - area.y;
-  if (e.type !== 'pointerup' && e.type !== 'pointercancel' && (x < 0 || y < 0 || x > area.w || y > area.h)) return null;
+  if (!captured && e.type !== 'pointerup' && e.type !== 'pointercancel' && (x < 0 || y < 0 || x > area.w || y > area.h)) return null;
   if (relativeMouse && e.pointerType === 'mouse') {
     return encode(KIND.mouse, phase === 3 ? 0 : e.buttons & 7,
       phase === 1 ? e.movementX : 0, phase === 1 ? e.movementY : 0);

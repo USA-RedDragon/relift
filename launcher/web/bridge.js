@@ -291,7 +291,7 @@ function finishRun(run) {
 }
 
 export function relift_run(program, files) {
-  const sab = new SharedArrayBuffer(20);
+  const sab = new SharedArrayBuffer(24);
   const ctl = new Int32Array(sab);
   const events = new EventRing(new SharedArrayBuffer(EventRing.bytes(256)));
   const run = { sab, ctl, events, frame: undefined, overlays: [], picture: null, area: null, scale: 1, worker: new Worker(new URL('run-worker.js', document.baseURI), { type: 'module' }) };
@@ -302,6 +302,7 @@ export function relift_run(program, files) {
     if (data.overlay) { run.overlays.push(data.overlay); run.seen = { count: (run.seen?.count || 0) + 1, last: { w: data.overlay.width, h: data.overlay.height, x: data.overlay.x, y: data.overlay.y, rw: data.overlay.w, rh: data.overlay.h, bytes: data.overlay.rgba?.length } }; }
     if (data.picture) run.picture = data.picture.w ? data.picture : null;
     if (data.relativeMouse) run.relativeMouse = true;
+    if (data.eventsDrained) flushMouse(run);
     if (S.run === run && data.openURL) openNoticeLink(data.openURL);
     if (data.error) console.error('program failed', data.error);
     if (data.playBlocked) run.startError = data.playBlocked;
@@ -335,15 +336,31 @@ export function relift_run_view(run, x0, y0, x1, y1, scale) {
 export function relift_run_overlay(run) { return run.overlays.shift(); }
 export function relift_run_picture(run) { return run.picture; }
 
+function flushMouse(run) {
+  const queue = run.mouseQueue;
+  if (!queue?.length) return;
+  if (run.ctl.length > 5) Atomics.store(run.ctl, 5, 1);
+  let sent = 0;
+  while (sent < queue.length && run.events.push(queue[sent])) sent++;
+  queue.splice(0, sent);
+  if (!queue.length && run.ctl.length > 5) Atomics.store(run.ctl, 5, 0);
+}
+
+function forwardMouse(run, message) {
+  (run.mouseQueue ??= []).push(message);
+  flushMouse(run);
+}
+
 function forward(e) {
   const run = S.run;
-  if (!run || !run.area) return;
-  const message = pointerMessage(e, run.area, run.scale, run.relativeMouse);
-  if (!message) return;
+  if (!run || !run.area || document.hidden) return;
   const contacts = run.contacts ??= new Map();
+  const relative = run.relativeMouse && e.pointerType === 'mouse';
+  const message = pointerMessage(e, run.area, run.scale, relative, relative && contacts.has(e.pointerId));
+  if (!message) return;
   if (e.type === 'pointerdown') {
-    if (document.hidden) return;
     contacts.set(e.pointerId, e.pointerType);
+    if (relative) e.target?.setPointerCapture?.(e.pointerId);
     if (e.isPrimary && e.button === 0) run.primary = e.pointerId;
   } else if (e.type === 'pointermove') {
     // A held drag can resume after a tab switch without a new down. Keep mouse hover.
@@ -352,16 +369,16 @@ function forward(e) {
     contacts.delete(e.pointerId);
     if (run.primary === e.pointerId) run.primary = undefined;
   }
-  run.events.push(message);
+  if (relative) forwardMouse(run, message);
+  else run.events.push(message);
 }
 
 function cancelContacts() {
   const run = S.run;
   if (!run) return;
   for (const [id, type] of run.contacts ?? []) {
-    run.events.push(type === 'mouse'
-      ? (run.relativeMouse ? encode(KIND.mouse) : encode(KIND.pointer, 3))
-      : encode(KIND.touch, (id << 2) | 3));
+    if (type === 'mouse' && run.relativeMouse) forwardMouse(run, encode(KIND.mouse));
+    else run.events.push(type === 'mouse' ? encode(KIND.pointer, 3) : encode(KIND.touch, (id << 2) | 3));
   }
   run.contacts?.clear();
   run.primary = undefined;
@@ -430,6 +447,7 @@ once('forward', () => {
   });
 });
 export function relift_run_keys(run, mask) {
+  flushMouse(run);
   // egui can still report the old press after focus returns. Only a new primary
   // down arms the DS contact (bit 12 and the two high coordinate bytes).
   if (run.primary === undefined && (mask & 0x1000)) mask &= 0xefff;

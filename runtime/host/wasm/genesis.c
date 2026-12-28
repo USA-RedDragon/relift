@@ -6,6 +6,7 @@
 #include "menu_wire.h"
 #include <relift/settings.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -19,7 +20,12 @@ static uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
 static uint32_t height = 224;
 static bool pal, failed;
 static rl_input_snapshot snapshot;
-static rl_input_pointer pointer;
+typedef struct mouse_report {
+    struct mouse_report *next;
+    rl_input_pointer pointer;
+} mouse_report;
+
+static mouse_report *mouse_head, *mouse_tail;
 static uint16_t players[RL_INPUT_PADS];
 
 static uint32_t event_word(const uint8_t *p)
@@ -70,9 +76,32 @@ static void input_event(const uint8_t event[16])
         key_event(event);
         return;
     }
-    pointer.buttons = event_word(event + 4) & 7u;
-    pointer.dx = move_axis(pointer.dx, (int32_t)event_word(event + 8));
-    pointer.dy = move_axis(pointer.dy, (int32_t)event_word(event + 12));
+    uint32_t buttons = event_word(event + 4) & 7u;
+    if (!mouse_tail || mouse_tail->pointer.buttons != buttons) {
+        mouse_report *report = calloc(1, sizeof *report);
+        if (!report) {
+            failed = true;
+            return;
+        }
+        report->pointer.buttons = buttons;
+        if (mouse_tail)
+            mouse_tail->next = report;
+        else
+            mouse_head = report;
+        mouse_tail = report;
+    }
+    rl_input_pointer *pointer = &mouse_tail->pointer;
+    pointer->dx = move_axis(pointer->dx, (int32_t)event_word(event + 8));
+    pointer->dy = move_axis(pointer->dy, (int32_t)event_word(event + 12));
+}
+
+static void remove_mouse_report(void)
+{
+    mouse_report *report = mouse_head;
+    mouse_head = report->next;
+    if (!mouse_head)
+        mouse_tail = NULL;
+    free(report);
 }
 
 int relift_info_main(void) { return 2; }
@@ -99,10 +128,13 @@ static bool input(void)
         return false;
     players[0] = (uint16_t)pad;
     players[1] = (uint16_t)(pad >> 16);
-    snapshot.pointer = pointer;
+    if (mouse_head) {
+        snapshot.pointer = mouse_head->pointer;
+        remove_mouse_report();
+    }
     md_accessories_sample(&accessories, &machine.io, &snapshot, players);
-    snapshot.pointer.dx = snapshot.pointer.dy = pointer.dx = pointer.dy = 0;
-    return true;
+    snapshot.pointer.dx = snapshot.pointer.dy = 0;
+    return !failed;
 }
 
 static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t frames)
@@ -136,13 +168,15 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
         return 1;
     md_accessories_attach(&accessories, &machine.io);
     snapshot = (rl_input_snapshot){0};
-    pointer = (rl_input_pointer){0};
+
     memset(players, 0, sizeof players);
     rl_channel_on_event(input_event);
     rl_channel_on_flush(flush);
     int rc = input() ? md_machine_run(&machine) : 0;
     rl_channel_on_flush(NULL);
     rl_channel_on_event(NULL);
+    while (mouse_head)
+        remove_mouse_report();
     if (!md_accessories_flush(&accessories, "/data/relift/save"))
         failed = true;
     md_accessories_free(&accessories, &machine.io);

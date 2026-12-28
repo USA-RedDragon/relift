@@ -72,7 +72,11 @@ async function play({ module, scope, ctl, ring, files, events }) {
           return request(3, new Uint8Array());
         } finally { Atomics.store(ctl, 3, 0); }
       },
-      nextEvents: () => (queue ? queue.drain() : null),
+      nextEvents: () => {
+        const batch = queue?.drain();
+        if (batch?.length && ctl.length > 5 && Atomics.load(ctl, 5)) postMessage({ eventsDrained: true });
+        return batch;
+      },
       onOverlay: (payload) => { const u = overlay.apply(payload); postMessage({ overlay: u }, [u.rgba.buffer]); },
       onPicture: (r) => postMessage({ picture: r }),
       onOpenURL: (openURL) => postMessage({ openURL }),

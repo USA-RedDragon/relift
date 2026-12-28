@@ -15,6 +15,7 @@ const motion = new Map([
   [5, [[0, -35, 17]]], [6, [[1, 0, 0]]], [7, [[0, 0, 0]]], [8, [[0, 6, 9]]],
   [9, [[2, 0, 0]]], [10, [[0, 0, 0]]], [11, [[2, 0, 0]]], [12, [[0, 0, 0]]],
   [13, [[4, 0, 0]]], [14, [[0, 0, 0]]],
+  [15, [[1, 0, 0], [0, 0, 0]]],
 ]);
 let frame = 0;
 let memory;
@@ -42,8 +43,8 @@ assert.equal(words(4, 1)[0], 0, 'the guest saw malformed mouse packets');
 assert.deepEqual(words(6, 5), [114, 103, topology === 'tap' ? 3 : 7, 0, 3],
   'cursor, seen and held buttons, and number of motion packets');
 assert.deepEqual(words(0x40, 6), [143, 77, 108, 94, 114, 103]);
-assert.deepEqual(words(0x10, 4), [2, 2, 2, 1]);
-assert.deepEqual(words(0x1a, 4), [2, 2, 2, 1]);
-assert.deepEqual(words(0x80, 6), [143, 77, 1, 108, 94, 2]);
+assert.deepEqual(words(0x10, 4), [3, 2, 3, 1], 'a press and release queued in one drain both reach the cartridge');
+assert.deepEqual(words(0x1a, 4), [2, 3, 2, 1]);
+assert.deepEqual(words(0x80, 9), [143, 77, 1, 108, 94, 2, 114, 103, 1]);
 assert.deepEqual(words(0xc0, 6), [114, 103, 1, 114, 103, 2]);
 console.log(`Genesis WASI mouse ${topology}: all guest motion and click records match`);

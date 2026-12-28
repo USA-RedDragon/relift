@@ -32,6 +32,31 @@ test('DOM forwarding distinguishes both Enters through blur and preserves lock s
   ]);
 });
 
+test('relative mouse release survives a full ring after a captured drag', () => {
+  const run = shared().run = {
+    ctl: new Int32Array(new SharedArrayBuffer(24)), relativeMouse: true,
+    events: new EventRing(new SharedArrayBuffer(EventRing.bytes(1))),
+    area: { x: 0, y: 0, w: 60, h: 60 }, scale: 1,
+  };
+  let captured;
+  page.setPointerCapture = id => { captured = id; };
+  const pointer = (type, x, buttons, movementX = 0) => page.dispatchEvent(Object.assign(new Event(type), {
+    pointerType: 'mouse', pointerId: 7, clientX: x, clientY: 20, buttons, button: 0, isPrimary: true, movementX, movementY: 0,
+  }));
+  const mouse = () => {
+    const bytes = run.events.drain();
+    const words = new DataView(bytes.buffer);
+    return bytes.length ? [words.getInt32(8, true), words.getInt32(12, true), words.getInt32(16, true)] : [];
+  };
+  pointer('pointerdown', 20, 1);
+  const down = mouse();
+  pointer('pointermove', 150, 1, 9);
+  pointer('pointerup', 150, 0);
+  const drag = mouse();
+  relift_run_keys(run, 0);
+  assert.deepEqual([down, drag, mouse(), captured], [[12, 1, 0], [12, 1, 9], [12, 0, 0], 7]);
+});
+
 test('hide and pagehide request a guest save without stopping play', () => {
   const run = shared().run = { ctl: new Int32Array(new SharedArrayBuffer(20)), events: new EventRing(new SharedArrayBuffer(EventRing.bytes(16))) };
   document.hidden = true;

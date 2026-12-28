@@ -225,5 +225,5 @@ fn keypad_cartridge() -> Vec<u8> {
 
 #[test]
 fn genesis_wasi_keypad_enter_is_independent_of_main_enter() {
-    run_wasi(&keypad_cartridge(), "genesis-keypad.mjs");
+    run_wasi(&keypad_cartridge(), "genesis-keypad.mjs", "keypad");
 }
