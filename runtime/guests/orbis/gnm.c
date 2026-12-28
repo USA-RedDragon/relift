@@ -193,7 +193,12 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     }
     d.instances = 1;
     d.primitive = RL_ORBIS_PRIM_TRIANGLES;
-    d.raster = (rl_orbis_raster){ .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
+    /** @brief Mesa gfx7.json PA_SU_SC_MODE_CNTL and radeonsi si_state.c:
+     * FACE is the inverse of front_ccw for this positive-height viewport. */
+    uint32_t mode = rl_orbis_pm4_reg(p, 0xa205);
+    d.raster = (rl_orbis_raster){ .cull_front = (mode & 1) != 0, .cull_back = (mode & 2) != 0,
+                                    .clockwise = (mode & 4) != 0,
+                                    .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
                                     .height = height, .max_depth = 1, .left = left, .top = top,
                                     .right = right, .bottom = bottom };
     d.color[0] = (rl_orbis_color){ .write_mask = mask, .srgb = true, .swap_rb = true,
@@ -227,6 +232,10 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00c: case 0xa00d: case 0xa08e: case 0xa08f:
         case 0xa10f: case 0xa110: case 0xa111: case 0xa112: case 0xa113: case 0xa1c3: case 0xa1c5:
         case 0xa202: case 0xa204: case 0xa206: case 0xa318: case 0xa319: case 0xa31a: case 0xa31c:
+            continue;
+        case 0xa205:
+            if (k->body[i] & ~7u)
+                return rl_orbis_pm4_fail(p, k, "unsupported CI PA_SU_SC_MODE_CNTL %#x", k->body[i]);
             continue;
         case 0xa1e0:
             if (k->body[i] && k->body[i] != 0x40000101)

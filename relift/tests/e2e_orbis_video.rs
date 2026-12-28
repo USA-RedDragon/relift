@@ -22,6 +22,8 @@ enum Scene {
     Blend,
     Mask,
     Scissor,
+    CullFront,
+    CullBack,
     Depth,
 }
 
@@ -471,7 +473,23 @@ fn image(scene: Scene) -> Vec<u8> {
                 (attributes + 0x700) >> 8,
             ]);
         }
-        if let Scene::Compare(base) = scene {
+        if matches!(scene, Scene::CullFront | Scene::CullBack) {
+            let cull = if scene == Scene::CullFront { 1 } else { 2 };
+            for face in 0..2 {
+                packets.extend([
+                    0xc0016900,
+                    0x205,
+                    cull | (face << 2),
+                    0xc0026900,
+                    0xc,
+                    face * (WIDTH / 2),
+                    (HEIGHT << 16) | ((face + 1) * (WIDTH / 2)),
+                    0xc0012d00,
+                    3,
+                    2,
+                ]);
+            }
+        } else if let Scene::Compare(base) = scene {
             let pairs = [
                 (0, 0),
                 (0x8000000080000000, 7),
@@ -642,6 +660,16 @@ fn ps4_gnm_mask() {
 }
 
 #[test]
+fn ps4_gnm_cull_front() {
+    show(Scene::CullFront);
+}
+
+#[test]
+fn ps4_gnm_cull_back() {
+    show(Scene::CullBack);
+}
+
+#[test]
 fn ps4_gnm_scissor() {
     show(Scene::Scissor);
 }
@@ -672,6 +700,8 @@ fn show(scene: Scene) {
         Scene::Filter => "ps4-filter",
         Scene::Blend => "ps4-blend",
         Scene::Mask => "ps4-mask",
+        Scene::CullFront => "ps4-cull-front",
+        Scene::CullBack => "ps4-cull-back",
         Scene::Scissor => "ps4-scissor",
         Scene::Depth => "ps4-depth",
     });
@@ -733,6 +763,8 @@ fn show(scene: Scene) {
             let red =
                 !triangle || (2 * sample_x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
             let expected = match (red, scene) {
+                (_, Scene::CullFront) if x >= WIDTH / 2 => [0, 0, 0],
+                (_, Scene::CullBack) if x < WIDTH / 2 => [0, 0, 0],
                 (_, Scene::Depth) if (x, y) == (21, 11) => [0, 0, 0],
                 (_, Scene::Scissor) if !(117..1291).contains(&x) || !(73..719).contains(&y) => {
                     [0, 0, 0]
