@@ -249,6 +249,10 @@ void nds_ndma_start(rl_nds *m, unsigned cpu, unsigned mode, uint64_t tick)
     }
 }
 
+/**
+ * @brief Ends the channels of a start mode, as display sync does after the last visible line.
+ * coverage: nds/dsi ndma.start.arm9.dispsync
+ */
 void nds_ndma_stop(rl_nds *m, unsigned cpu, unsigned mode)
 {
     nds_ndma *d = &m->ndma[cpu];

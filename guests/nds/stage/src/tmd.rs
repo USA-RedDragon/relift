@@ -21,6 +21,8 @@ pub(super) struct Boot {
 impl Boot {
     /// Cleartext title routing from the installed-file metadata layout in
     /// <https://problemkaputt.de/gbatek-dsi-sd-mmc-dsiware-tickets-and-title-metadata.htm>.
+    ///
+    /// coverage: nds/dsi dsiware.tmd dsiware.nand.layout dsiware.import
     pub(super) fn read(path: &Path) -> Option<Self> {
         if !path.metadata().ok()?.is_file() {
             return None;

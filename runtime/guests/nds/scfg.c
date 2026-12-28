@@ -74,6 +74,10 @@ void nds_scfg_clock(rl_nds *m)
         rl_sched_set_rate(m->cpu[RL_NDS_ARM9], 1, fast);
 }
 
+/**
+ * @brief Boot values of the DSi control registers, or the ARM7 ports a DSi title keeps in DS mode.
+ * coverage: nds/dsi modes.dsmode.visible
+ */
 void nds_scfg_reset(rl_nds *m)
 {
     if (m->sched)
