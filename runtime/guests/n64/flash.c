@@ -140,6 +140,10 @@ bool rl_n64_flash_read(rl_n64 *m, uint16_t *out)
     }
 
     if (f->mode == MODE_ID) {
+        if (f->identity == FLASH_MN63F81MPN && (f->offset & 0x20000u)) {
+            f->open_bus = true;
+            return false;
+        }
         uint16_t data = silicon_half(f, f->burst);
         f->stale_value = data;
         f->offset += 2;

@@ -441,6 +441,43 @@ TEST(n64_flashram_silicon_reply_selects_macronix_or_matsushita)
     CHECK_EQ(rl_settings_set("n64.cart.flash_id", "mx29l1101"), RL_SETTING_OK);
 }
 
+TEST(n64_matsushita_flashram_latches_open_bus_in_id_mode)
+{
+    static const uint32_t offsets[] = {0x10024u, 0x20024u, 0x34u, 0x34u, 0x40024u};
+    static const uint8_t mx[] = {0x11, 0x11, 0x80, 1, 0, 0xC2, 0, 0x1E, 0x11, 0x11, 0x80, 1, 0, 0xC2, 0, 0x1E};
+    static const uint8_t mn[] = {0x11, 0x11, 0x80, 1, 0, 0x32, 0, 0xF1, 0, 0xF1, 0, 0xF1, 0, 0xF1, 0, 0xF1};
+    rl_n64_declare_settings(NULL);
+    for (unsigned profile = 0; profile < 2; ++profile) {
+        bool matsushita = profile != 0;
+        CHECK_EQ(rl_settings_set("n64.cart.flash_id", matsushita ? "mn63f81mpn" : "mx29l1100"), RL_SETTING_OK);
+        mach t;
+        mach_new(&t);
+        rl_n64_write(t.m, PI_BSD2_PGS, 4, 15);
+        for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+            if (i == 0 || i == 3)
+                flash_cmd(&t, 0xE1000000u);
+            ram_set(t.m, 0x0FF8u, 0xA5, 32);
+            pi_dma(&t, false, 0x1000u, SRAM + offsets[i], 16);
+            uint8_t bytes[32];
+            rl_n64_rdram_get(t.m, 0x0FF8u, bytes, sizeof bytes);
+            for (unsigned j = 0; j < 8; ++j) {
+                CHECK_EQ(bytes[j], 0xA5u);
+                CHECK_EQ(bytes[j + 24], 0xA5u);
+            }
+            if (matsushita && (i == 1 || i == 2)) {
+                for (unsigned j = 8; j < 24; j += 2) {
+                    CHECK_EQ(bytes[j], 0u);
+                    CHECK_EQ(bytes[j + 1], offsets[i] & 0xFFu);
+                }
+            } else {
+                CHECK(!memcmp(bytes + 8, matsushita ? mn : mx, 16));
+            }
+        }
+        mach_free(&t);
+    }
+    CHECK_EQ(rl_settings_set("n64.cart.flash_id", "mx29l1101"), RL_SETTING_OK);
+}
+
 TEST(n64_save_path_preserves_root_precedence_and_stem)
 {
     static const struct {
