@@ -9,7 +9,7 @@ fn selector_cannot_admit_an_executable_stop_or_disqualify_an_operand() {
     use relift_3ds::dsp::components_with_handshake;
     for (code, supported) in [
         ([0x0000, 0x0020, 0x0000], false),
-        ([0x0037, 0x0020, 0x0000], true),
+        ([0x0037, 0x0020, 0x57f0], true),
         ([0x4180, 0x0002, 0x0020], false),
     ] {
         let bytes = fixture::autonomous(&code);
@@ -26,6 +26,57 @@ fn selector_cannot_admit_an_executable_stop_or_disqualify_an_operand() {
             assert!(image.reason.as_ref().unwrap().contains("teak."));
         }
     }
+}
+
+#[test]
+fn all_static_successors_must_be_lifted() {
+    for (code, missing) in [
+        (&[0x4180, 4][..], Some(4)),
+        (&[0x41c0, 0x20, 0x57f0], Some(0x20)),
+        (&[0x0000], Some(1)),
+        (&[0x4181, 0], Some(2)),
+        (&[0x5020], Some(3)),
+        (&[0x1020, 0x57f0], Some(3)),
+        (&[0x4180, 2, 0x57f0], None),
+    ] {
+        let mut bytes = fixture::autonomous(code);
+        bytes[0x10f] = 0;
+        let file = synth::ncch(&NcchSpec {
+            romfs: vec![("raw".into(), bytes)],
+            ..Default::default()
+        });
+        let images = components(&file).unwrap();
+        let image = images.values().next().unwrap();
+        assert_eq!(image.program.is_none(), missing.is_some(), "{code:x?}");
+        if let Some(pc) = missing {
+            assert_eq!(
+                image.reason,
+                Some(format!("teak.image.missing at DSP word {pc:#x}"))
+            );
+        }
+    }
+}
+
+#[test]
+fn a_gap_before_another_segment_is_not_an_exit() {
+    use sha2::{Digest, Sha256};
+    let mut bytes = fixture::standard(0);
+    bytes[0x154..0x158].copy_from_slice(&4_u32.to_le_bytes());
+    bytes[0x15f] = 0;
+    bytes[0x304..0x306].copy_from_slice(&0x57f0_u16.to_le_bytes());
+    let digest = Sha256::digest(&bytes[0x304..]);
+    bytes[0x160..0x180].copy_from_slice(&digest);
+    let file = synth::ncch(&NcchSpec {
+        romfs: vec![("gap".into(), bytes)],
+        ..Default::default()
+    });
+    let images = components(&file).unwrap();
+    let image = images.values().next().unwrap();
+    assert!(image.program.is_none());
+    assert_eq!(
+        image.reason.as_deref(),
+        Some("teak.image.missing at DSP word 0x2")
+    );
 }
 
 #[test]

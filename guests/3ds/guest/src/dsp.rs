@@ -40,13 +40,15 @@ impl Upload {
     }
 }
 
-/// A partial image needs a closed set of instruction starts. Use lifted block
+/// Every image needs a closed set of instruction starts. Use lifted block
 /// lengths, not an alternate decode of an operand. Unknown control, banking
 /// or interrupt effects cannot prove an omitted entry unreachable.
-fn check_entries(words: &BTreeMap<u32, u16>, image: &Image) -> Result<(), String> {
-    if image.stops.is_empty() {
-        return Ok(());
-    }
+fn check_entries(
+    words: &BTreeMap<u32, u16>,
+    image: &Image,
+    proof: Option<Result<(), &'static str>>,
+) -> Result<(), String> {
+    let verified = matches!(proof, Some(Ok(())));
     let lengths: BTreeMap<_, _> = image
         .blocks
         .iter()
@@ -67,20 +69,39 @@ fn check_entries(words: &BTreeMap<u32, u16>, image: &Image) -> Result<(), String
         let word = words[&pc];
         let next = pc + len;
         match word {
-            0x4180..=0x41bf => {
-                let target = (u32::from(word & 0x30) << 12) | u32::from(words[&(pc + 1)]);
+            0x4180..=0x41ff | 0x5000..=0x57ff | 0x1000..=0x17ff => {
+                let target = if (0x4180..=0x41ff).contains(&word) {
+                    (u32::from(word & 0x30) << 12) | u32::from(words[&(pc + 1)])
+                } else {
+                    let offset = i32::from((word >> 4) & 127);
+                    next.wrapping_add_signed(if offset < 64 { offset } else { offset - 128 })
+                        & 0x3ffff
+                };
+                if word & 15 != 0 || matches!(word, 0x41c0..=0x41ff | 0x1000..=0x17ff) {
+                    todo.push(next);
+                }
                 todo.push(target);
-                if word & 15 == 0 {
-                    continue;
+                continue;
+            }
+            0x4580 | 0x45c0 if verified => continue,
+            0x0037 if verified => {
+                for line in 0..3 {
+                    if words[&(pc + 1)] & (0x100 << line) != 0 {
+                        todo.push(6 + 8 * line);
+                    }
                 }
             }
             0x0037 if words[&(pc + 1)] & 0x0f80 == 0 => (),
+            0x0c00..=0x0cff if proof.is_some() => (),
             0 | 0x0400..=0x05ff | 0x6d00..=0x6dff | 0x7d00..=0x7dff => (),
-            _ => return Err(format!("teak.image.unproven-flow at DSP word {pc:#x}")),
+            _ => {
+                let reason = proof
+                    .and_then(Result::err)
+                    .unwrap_or("teak.image.unproven-flow");
+                return Err(format!("{reason} at DSP word {pc:#x}"));
+            }
         }
-        if words.contains_key(&next) {
-            todo.push(next);
-        }
+        todo.push(next);
     }
     Ok(())
 }
@@ -93,10 +114,9 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
         }
         let symbol = format!("ctr_dsp_image_{}", images.len());
         let handshake = c.bytes()[0x10f] != 0;
-        if handshake
-            && !lift(c.bytes())
-            && let Err(reason) = contract::verify(&c)
-        {
+        let checked = handshake && !lift(c.bytes());
+        let proof = checked.then(|| contract::verify(&c));
+        if let Some(Err(reason @ contract::MIXER)) = proof {
             images.insert(
                 hash,
                 Upload {
@@ -116,7 +136,10 @@ fn collect(input: &[u8], lift: &impl Fn(&[u8]) -> bool, images: &mut BTreeMap<St
             }
         }
         let prepared = prepare(&symbol, &words, &c.roots(&[6, 14, 22])).and_then(|image| {
-            check_entries(&words, &image)?;
+            check_entries(&words, &image, proof)?;
+            if let Some(result) = proof {
+                result?;
+            }
             Ok(image)
         });
         let (program, reason) = match prepared {

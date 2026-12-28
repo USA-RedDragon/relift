@@ -85,6 +85,9 @@ impl Stream {
             .unwrap_or(graph.code.len());
         let block = &graph.code[start..end];
         let body = if depth == 0 {
+            let block = block
+                .strip_suffix(&[0x57f0])
+                .ok_or("DSP1 missing idle loop")?;
             if block.last() != Some(&0x7dcc) {
                 return Err("DSP1 missing frame boundary");
             }

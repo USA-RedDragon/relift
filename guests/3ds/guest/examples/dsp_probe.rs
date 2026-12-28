@@ -14,7 +14,8 @@ fn component(code: &[u16], data: &[u16]) -> Vec<u8> {
     file[0x100..0x104].copy_from_slice(b"DSP1");
     file[0x108..0x10a].fill(255);
     file[0x10e] = 2;
-    for (base, kind, words) in [(0x120, 0, code), (0x150, 2, data)] {
+    let code = [code, &[0x57f0]].concat();
+    for (base, kind, words) in [(0x120, 0, code.as_slice()), (0x150, 2, data)] {
         let bytes: Vec<_> = words.iter().copied().flat_map(u16::to_le_bytes).collect();
         let offset = u32::try_from(file.len()).unwrap();
         let len = u32::try_from(bytes.len()).unwrap();
