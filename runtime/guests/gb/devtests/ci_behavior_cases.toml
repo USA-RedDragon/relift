@@ -970,3 +970,33 @@ protocol = "png"
 refs = ["mealybug-tearoom-tests/ppu/m3_scy_change_cgb_c.png"]
 timeout_frames = 15
 timeout_cycles = 1053360
+
+[[case]]
+id = "apu-dmg-sound"
+rom = "blargg/dmg_sound/dmg_sound.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "blargg_mem"
+timeout_frames = 4000
+timeout_cycles = 280896000
+
+
+[[case]]
+id = "apu-cgb-sound"
+rom = "blargg/cgb_sound/cgb_sound.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "blargg_mem"
+timeout_frames = 4000
+timeout_cycles = 280896000
+
+
+[[case]]
+id = "apu-wave-level-shift"
+rom = "same-suite/apu/channel_3/channel_3_shift_skip_delay.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440

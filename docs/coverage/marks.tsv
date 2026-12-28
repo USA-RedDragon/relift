@@ -587,3 +587,5 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	cpu.reducing-power-consumption.us
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio.frequency apu.audio-details.pulse-channels-ch1-ch2 apu.audio-details.noise-channel-ch4 ppu.pixel-fifo.object-fetch-canceling ppu.scrolling.mid-frame-behavior
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.audio.frequency apu.audio-details.pulse-channels-ch1-ch2 apu.audio-details.noise-channel-ch4 ppu.pixel-fifo.object-fetch-canceling ppu.scrolling.mid-frame-behavior
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.using-lcdc
+guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio.length-timer apu.audio-details.wave-channel-ch3
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.audio.length-timer apu.audio-details.wave-channel-ch3
