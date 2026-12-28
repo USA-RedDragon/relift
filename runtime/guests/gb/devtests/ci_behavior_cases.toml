@@ -5573,3 +5573,13 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "cart-mbc1-mode-mask"
+rom = "cart-mbc1-mode-mask.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true

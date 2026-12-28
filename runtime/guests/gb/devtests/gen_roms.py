@@ -2247,6 +2247,24 @@ def mbc1_disabled_writes():
     return mapper_data(3, 2, code)
 
 
+def mbc1_mode_high_bits():
+    """Pan Docs MBC1: only MODE bit zero can select the second RAM banking mode."""
+    code = write(0x0000, 0x0A) + write(0x6000, 1)
+    for bank in range(4):
+        code += write(0x4000, bank) + write(0xA000, 0x75 + bank)
+        code += write(0xBFFF, 0xC9 + bank)
+    high_bits = (0, *(1 << bit for bit in range(1, 8)), 0xFE)
+    for raw in high_bits:
+        for mode in (1, 0):
+            code += write(0x6000 if raw == 0 else 0x7FFF, raw | mode)
+            for bank in range(4):
+                effective = bank if mode else 0
+                code += write(0x5FFF, 0xFC | bank)
+                code += load(0xA000) + check(0x75 + effective)
+                code += load(0xBFFF) + check(0xC9 + effective)
+    return mapper_data(3, 3, code)
+
+
 def mbc1_unmapped_ram(ram):
     code = write(0x0000, 0x0A) + write(0x6000, 1) + write(0x4000, 0)
     code += write(0xA000, 0x4B) + write(0xBFFF, 0x27) + write(0x4000, 3)
@@ -2455,6 +2473,7 @@ def main():
         "huc3_rtc_mailbox.gb": huc3_rtc_mailbox,
         "mbc1_ram_wrap.gb": lambda: mbc1_unmapped_ram(2),
         "mbc1_ram_absent.gb": lambda: mbc1_unmapped_ram(0),
+        "cart-mbc1-mode-mask.gb": mbc1_mode_high_bits,
         "cart-nomapper-00.gb": lambda: no_mapper_bus(0),
         "cart-nomapper-08.gb": lambda: no_mapper_bus(8),
         "cart-nomapper-09.gb": lambda: no_mapper_bus(9),

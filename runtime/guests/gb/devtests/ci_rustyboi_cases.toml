@@ -32,3 +32,8 @@ expect = 2
 suite = "mooneye"
 name = 'mooneye-test-suite/emulator-only/mbc1/(bits_(bank1|bank2|mode|ramg)|ram_(64|256)kb)\.gb'
 expect = 12
+
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/emulator-only/mbc1/(rom_(2|16)Mb|multicart_rom_8Mb)\.gb'
+expect = 6
