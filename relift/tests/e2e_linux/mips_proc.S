@@ -4,6 +4,12 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_getppid, 5108
+.equ SYS_mq_open, 5230
+.equ SYS_mq_unlink, 5231
+.equ SYS_mq_getsetattr, 5235
+.equ SYS_mq_timedsend, 5232
+.equ SYS_mq_timedreceive, 5233
+.equ SYS_close, 5003
 .equ SYS_rt_sigprocmask, 5014
 .equ SYS_rt_sigpending, 5125
 .equ SYS_waitsig, 5126
@@ -74,6 +80,14 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_getppid, 6108
+.equ SYS_mq_open, 6234
+.equ SYS_mq_unlink, 6235
+.equ SYS_mq_getsetattr, 6239
+.equ SYS_mq_timedsend, 6236
+.equ SYS_mq_timedreceive, 6237
+.equ SYS_mq_timedsend_time64, 6418
+.equ SYS_mq_timedreceive_time64, 6419
+.equ SYS_close, 6003
 .equ SYS_rt_sigprocmask, 6014
 .equ SYS_rt_sigpending, 6125
 .equ SYS_waitsig, 6126
@@ -150,6 +164,14 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_getppid, 4064
+.equ SYS_mq_open, 4271
+.equ SYS_mq_unlink, 4272
+.equ SYS_mq_getsetattr, 4276
+.equ SYS_mq_timedsend, 4273
+.equ SYS_mq_timedreceive, 4274
+.equ SYS_mq_timedsend_time64, 4418
+.equ SYS_mq_timedreceive_time64, 4419
+.equ SYS_close, 4006
 .equ SYS_rt_sigprocmask, 4195
 .equ SYS_rt_sigpending, 4196
 .equ SYS_waitsig, 4197
@@ -236,6 +258,71 @@
 .type _start, @function
 _start:
     ADD $sp, $sp, -2048
+    call SYS_getpid
+    PTR $16, queue_name
+    move $8, $2
+    ADD $9, $16, 6
+    addiu $10, $zero, 8
+queue_digit:
+    andi $11, $8, 15
+    addiu $11, $11, 65
+    sb $11, 0($9)
+    srl $8, $8, 4
+    addiu $10, $10, -1
+    bne $10, $zero, queue_digit
+    ADD $9, $9, 1
+    move $4, $16
+    ori $5, $zero, 0x502
+    addiu $6, $zero, 384
+    PTR $7, queue_attr
+    call SYS_mq_open
+    move $17, $2
+    move $4, $16
+    call SYS_mq_unlink
+    move $4, $17
+    move $5, $zero
+    ADD $6, $sp, 1792
+    call SYS_mq_getsetattr
+#if ABI_BITS == 64
+    ld $8, 1800($sp)
+    ld $9, 1808($sp)
+#else
+    lw $8, 1796($sp)
+    lw $9, 1800($sp)
+#endif
+    check $8, 2
+    check $9, 16
+    .macro queue_pair send, recv
+    move $4, $17
+    PTR $5, task_name
+    addiu $6, $zero, 4
+    addiu $7, $zero, 9
+    PTR $8, queue_timeout
+    sw $8, 16($sp)
+    call \send
+    check $2, 0
+    move $4, $17
+    PTR $5, queue_buffer
+    sw $zero, 0($5)
+    ori $6, $zero, 16
+    ADD $7, $sp, 1872
+    sw $zero, 1872($sp)
+    PTR $8, queue_timeout
+    sw $8, 16($sp)
+    call \recv
+    check $2, 4
+    lw $8, 1872($sp)
+    check $8, 9
+    PTR $8, queue_buffer
+    lbu $8, 3($8)
+    check $8, 115
+    .endm
+    queue_pair SYS_mq_timedsend, SYS_mq_timedreceive
+#if ABI_BITS != 64
+    queue_pair SYS_mq_timedsend_time64, SYS_mq_timedreceive_time64
+#endif
+    move $4, $17
+    call SYS_close
     move $4, $zero
     addiu $5, $zero, 384
     call SYS_msgget
@@ -775,4 +862,18 @@ user_mask:
     .dword 0x8000, 0
 #else
     .word 0x8000, 0, 0, 0
+#endif.balign 8
+queue_attr:
+#if ABI_BITS == 64
+    .dword 0, 2, 16, 0, 0, 0, 0, 0
+#else
+    .word 0, 2, 16, 0, 0, 0, 0, 0
 #endif
+.data
+.balign 8
+queue_timeout: .dword 0, 0
+    .ascii "/"
+queue_name: .asciz "rl-mq-XXXXXXXX"
+.bss
+.balign 8
+queue_buffer: .space 16
