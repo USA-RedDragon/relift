@@ -90,6 +90,30 @@ fn scalar_false_ballots_reach_pixel_exports() {
 }
 
 #[test]
+fn scalar_false_cmpx_requires_restored_exec() {
+    for op in [0x10u32, 0x90, 0xb0, 0xd0, 0xf0] {
+        for cmp in [
+            vec![0x7c000f02 | op << 17],
+            vec![0xd400000a | op << 16, 0x902],
+        ] {
+            let mut words = vec![0xbe88047e];
+            words.extend(cmp);
+            let capture = words.len();
+            words.extend([
+                0xbe8a047e, 0xbefe0408, 0x7e08020a, 0x7e0a020b, 0xf8001803, 0x504, 0xbf810000,
+            ]);
+            let c = catalog(&words, 2, 2, 2, 4).unwrap();
+            assert_eq!(c.entries.first_key_value().unwrap().0.requirements, 4);
+            words[capture + 1] = 0xbefe040a;
+            assert!(catalog(&words, 2, 2, 2, 4).is_err());
+            words[capture + 1] = 0xbefe0408;
+            words[capture] = 0xbe88047e;
+            assert!(catalog(&words, 2, 2, 2, 4).is_err());
+        }
+    }
+}
+
+#[test]
 fn projected_pixel_keeps_only_local_predicates() {
     let words = [
         0xbefc0304, 0xc8080000, 0xc8090001, 0x7e0602f2, 0x7d840480, 0x02080702, 0xf800180f,

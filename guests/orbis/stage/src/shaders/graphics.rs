@@ -190,7 +190,11 @@ fn defined_moves(
         PROVEN_NO_LIVE_INPUT
     };
     let mut defined = [false; 256];
-    let mut zero = 0u128;
+    let (mut zero, moves) = if flat {
+        (0, moves)
+    } else {
+        capture_exec(moves, users, wide)?
+    };
     for i in moves {
         if !flat && let Some(d) = relift_gpu_amdgpu::lower::ps5_zero_ballot(i) {
             if d > 106 || wide && !d.is_multiple_of(2) {
@@ -254,6 +258,41 @@ fn defined_moves(
         defined[((i.raw[0] >> 17) & 255) as usize] = true;
     }
     Ok((flags, defined))
+}
+
+/// A false CMPX replaces EXEC, not VCC (AMD RDNA 2, V_CMPX_F_*).
+/// Only the capture is uniform. Save outside the user inputs, and require
+/// an intact save and a width-matched restore before any vector reads.
+fn capture_exec(moves: &[Inst], users: u32, wide: bool) -> Result<(u128, &[Inst]), String> {
+    let [save, cmp, copy, restore, rest @ ..] = moves else {
+        return Ok((0, moves));
+    };
+    if !cmp.name().starts_with("V_CMPX_")
+        || relift_gpu_amdgpu::lower::ps5_zero_ballot(cmp).is_none()
+    {
+        return Ok((0, moves));
+    }
+    let mov = if wide { "S_MOV_B64" } else { "S_MOV_B32" };
+    let dst = |i: &Inst| {
+        i.field("SDST")
+            .filter(|&d| d < 106 && (!wide || d.is_multiple_of(2)))
+    };
+    let (Some(s), Some(d)) = (dst(save), dst(copy)) else {
+        return Err("PS EXEC capture registers".into());
+    };
+    if [save, copy, restore]
+        .iter()
+        .any(|i| i.name() != mov || i.words() != 1)
+        || s < users
+        || s == d
+        || save.field("SSRC0") != Some(126)
+        || copy.field("SSRC0") != Some(126)
+        || restore.field("SSRC0") != Some(s)
+        || restore.field("SDST") != Some(126)
+    {
+        return Err("PS EXEC capture or restore".into());
+    }
+    Ok(((if wide { 3 } else { 1 }) << d, rest))
 }
 
 /// Only complete P1/P2 pairs using the original perspective-center I/J.

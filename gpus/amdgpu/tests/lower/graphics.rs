@@ -73,6 +73,68 @@ fn ps5_false_ballot_overwrites_only_the_guest_mask() {
 }
 
 #[test]
+fn ps5_false_cmpx_replaces_exec_but_not_vcc() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    for op in [0x10, 0x90, 0xb0, 0xd0, 0xf0] {
+        for cmp in [
+            vec![0x7c000f02 | op << 17],
+            vec![0xd400000a | op << 16, 0x902],
+        ] {
+            let kat = Isa::Ps5
+                .decode_all(&prog(std::slice::from_ref(&cmp)))
+                .unwrap();
+            let binary = Isa::Ps5.lower(&kat, &options()).unwrap();
+            let module = relift_gpu_spvi::Module::parse(&binary);
+            for exec in [0, 0x8001_0042, u32::MAX] {
+                let mut wave = Wave::new();
+                wave.s[EXEC_LO as usize] = exec;
+                wave.s[106] = 0x5555_aaaa;
+                wave.s[10] = 0xdead_beef;
+                let out = run_module(&module, &wave);
+                wave.s[EXEC_LO as usize] = 0;
+                assert_eq!(out, wave);
+            }
+            for stage in [Stage::Vertex, Stage::Pixel] {
+                let vs = stage == Stage::Vertex;
+                let inv = Invocation {
+                    abi: abi(&[], 0),
+                    mem: vec![0; 4],
+                    inputs: if vs {
+                        vec![(builtin(1, 42), vec![8]), (builtin(1, 43), vec![0])]
+                    } else {
+                        vec![]
+                    },
+                    outputs: vec![(if vs { builtin(3, 0) } else { out_loc(0) }, 4)],
+                };
+                for wide in [false, true] {
+                    let mov = if wide { 4 } else { 3 };
+                    let code = prog(&[
+                        sop1(mov, 8, EXEC_LO),
+                        vop1(1, 6, 129),
+                        cmp.clone(),
+                        vop1(1, 6, 130),
+                        sop1(mov, 10, EXEC_LO),
+                        sop1(mov, EXEC_LO, 8),
+                        vop1(1, 4, 10),
+                        vop1(1, 5, if wide { 11 } else { 10 }),
+                        exp(if vs { 12 } else { 0 }, 15, true, !vs, [4, 5, 6, 6]),
+                    ]);
+                    let p = Isa::Ps5.decode_all(&code).unwrap();
+                    let mut o = Options::graphics(stage, 0, 0);
+                    o.wave64 = wide;
+                    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+                    spirv_val(&spv);
+                    assert_eq!(
+                        execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+                        [0, 0, 1, 1]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_pos4_records_enabled_components_and_lanes() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 

@@ -6,12 +6,19 @@ use crate::Inst;
 /// even for inactive lanes, independent of the wave's shape or ordering.
 /// Return the first scalar destination word, including explicit SDWA SDST.
 pub fn ps5_zero_ballot(i: &Inst) -> Option<u32> {
-    if i.isa != crate::Isa::Ps5
-        || !matches!(
-            i.name(),
-            "V_CMP_F_F32" | "V_CMP_F_I32" | "V_CMP_F_U32" | "V_CMP_F_I64" | "V_CMP_F_U64"
-        )
-    {
+    if i.isa != crate::Isa::Ps5 {
+        return None;
+    }
+    if matches!(
+        i.name(),
+        "V_CMPX_F_F32" | "V_CMPX_F_I32" | "V_CMPX_F_U32" | "V_CMPX_F_I64" | "V_CMPX_F_U64"
+    ) {
+        return Some(EXEC_LO);
+    }
+    if !matches!(
+        i.name(),
+        "V_CMP_F_F32" | "V_CMP_F_I32" | "V_CMP_F_U32" | "V_CMP_F_I64" | "V_CMP_F_U64"
+    ) {
         return None;
     }
     match i.encoding().name {
@@ -172,7 +179,7 @@ impl State {
     fn step(&mut self, i: &Inst) -> Option<()> {
         if let Some(dst) = ps5_zero_ballot(i) {
             self.write(dst, self.wide, MASK)?;
-            if dst != NULL && dst != EXEC_LO {
+            if dst != NULL {
                 self.uniform |= registers(dst, self.wide)?;
             }
             return Some(());
@@ -214,6 +221,7 @@ impl State {
         if name.contains("_SAVEEXEC_") || name.contains("_WREXEC_") {
             (wide == self.wide && a.mask && d != EXEC_LO).then_some(())?;
             self.scc = false;
+            self.uniform &= !registers(EXEC_LO, wide)?;
             return self.write(d, wide, MASK);
         }
         let op = name
