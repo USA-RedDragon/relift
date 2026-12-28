@@ -55,7 +55,7 @@ typedef struct draw_job {
     uint8_t *before, *after;
 } draw_job;
 
-static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds;
+static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds, depth_clamp;
 
 static bool rectangular_lines, provoking_vertex;
 static unsigned draw_features;
@@ -324,6 +324,9 @@ static bool enable_draw_features(void *user, rl_vkdev_build *b)
     size_t bounds = offsetof(VkPhysicalDeviceFeatures, depthBounds) / sizeof(uint32_t);
     b->want[bounds] = b->have[bounds];
     depth_bounds = b->have[bounds] != 0;
+    size_t clamp = offsetof(VkPhysicalDeviceFeatures, depthClamp) / sizeof(uint32_t);
+    b->want[clamp] = b->have[clamp];
+    depth_clamp = b->have[clamp] != 0;
     broken_bounds_writes = depth_bounds && check_bounds_writes(b);
     draw_features = 0;
     denorm_preserve = denorm_flush = false;
@@ -671,6 +674,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .pNext = r->provoking_last ? &provoking : next, .rasterizerDiscardEnable = r->discard,
         .polygonMode = r->wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
         .depthBiasEnable = r->bias_constant != 0 || r->bias_slope != 0,
+        .depthClampEnable = r->depth_clamp,
         .depthBiasConstantFactor = r->bias_constant, .depthBiasSlopeFactor = r->bias_slope,
         .lineWidth = 1, .frontFace = r->clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .cullMode = (r->cull_front ? VK_CULL_MODE_FRONT_BIT : 0) | (r->cull_back ? VK_CULL_MODE_BACK_BIT : 0) };
@@ -1727,6 +1731,8 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     const rl_orbis_attachment *z = &d->depth.image;
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
+    if (d->raster.depth_clamp && !depth_clamp)
+        return rl_orbis_pm4_fail(p, k, "PA_CL_CLIP_CNTL.ZCLIP_DISABLE requires depthClamp");
     if (d->depth.bounds && !depth_bounds)
         return rl_orbis_pm4_fail(p, k, "DB_DEPTH_CONTROL.DEPTH_BOUNDS_ENABLE requires depthBounds");
 

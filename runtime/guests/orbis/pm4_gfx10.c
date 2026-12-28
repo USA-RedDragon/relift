@@ -441,7 +441,10 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     r->discard = (clip & (1u << 22)) != 0;
     /** @brief Mesa d31140da radv_emit_raster_state sets DX_LINEAR_ATTR_CLIP_ENA
      * for Vulkan clipping. No alternate interpolation mode is needed for bit 24. */
-    if (clip & 0xC000000u)
+    /** @brief Mesa d31140da radv_cmd_buffer.c:4423,4545-4560,13794.
+     * Core depthClamp disables both planes and clamps to the viewport range. */
+    r->depth_clamp = (clip & 0xC000000u) == 0xC000000u;
+    if ((clip & 0xC000000u) && !r->depth_clamp)
         rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.ZCLIP_DISABLE %#x", clip);
     if (clip & ~0xD49003Fu)
         rl_orbis_pm4_fail(p, k, "unsupported PA_CL_CLIP_CNTL.reserved %#x", clip);
@@ -450,6 +453,10 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     r->clockwise = (mode & 4) != 0;
     r->dx_clip = (clip & (1u << 19)) != 0;
     viewport(p, k, r);
+    if (r->depth_clamp && (!r->viewport_enabled || !r->dx_clip || r->min_depth != 0 || r->max_depth != 1 ||
+        (rl_orbis_pm4_reg(p, 0xA003) & 0x10000) || rl_orbis_pm4_reg(p, 0xA0B4) ||
+        rl_orbis_pm4_reg(p, 0xA0B5) != 0x3F800000))
+        rl_orbis_pm4_fail(p, k, "ZCLIP_DISABLE requires unit viewport clamp");
     scissor(p, k, r);
 }
 

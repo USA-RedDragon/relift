@@ -1131,6 +1131,42 @@ static const uint32_t fullscreen[] = {
         CHECK(!rl_orbis_pm4_run(p, BASE, sizeof biased / 4));
         CHECK(strstr(p->error, "POLY_OFFSET"));
     }
+    /** @brief Move the authored vertex shader's Z outside each clip plane.
+     * Only paired disables with viewport clamping should preserve the triangle. */
+    uint32_t outside[sizeof fullscreen / 4];
+    memcpy(outside, fullscreen, sizeof outside);
+    CHECK_EQ(outside[78], 0x3f000000);
+    programs.vertex = outside;
+    for (unsigned pass = 0; pass < 4; ++pass) {
+        outside[78] = pass & 2 ? 0x40000000 : 0xbf800000;
+        uint32_t clip_words[] = {
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x76,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x204, 0x80000u | (pass & 1 ? 0xc000000u : 0), 0,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0xb4, 0, 0x3f800000,
+            hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        };
+        memcpy(g_mem, clip_words, sizeof clip_words);
+        for (unsigned i = 0; i < 1024; ++i) {
+            g_mem[1024 + i] = 0;
+            g_mem[2048 + i] = 0x3f000000;
+        }
+        rendered = rl_orbis_pm4_run(p, BASE, sizeof clip_words / 4);
+        if (!rendered)
+            fprintf(stderr, "paired clip: %s\n", p->error);
+        CHECK(rendered || ((pass & 1) && strstr(p->error, "ZCLIP_DISABLE requires depthClamp")));
+        for (unsigned i = 0; i < 1024; ++i) {
+            unsigned x = i % 64, y = i / 64;
+            bool covered = rendered && (pass & 1) && x >= 2 && x < 14 && y >= 3 && y < 13;
+            CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0);
+            CHECK_EQ(g_mem[2048 + i], covered ? (pass & 2 ? 0x3f800000 : 0) : 0x3f000000);
+        }
+        g_mem[5] = 0x80000u | (pass & 2 ? 0x4000000u : 0x8000000u);
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof clip_words / 4));
+        CHECK(strstr(p->error, "ZCLIP_DISABLE"));
+    }
+    programs.vertex = fullscreen;
+    g_mem[5] = 0x80000;
+    CHECK(rl_orbis_pm4_run(p, BASE, 7));
     /** @brief D32 and S8 in distinct Z_X tiles. Flip winding to select each face. */
     uint32_t stencil[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 4,
