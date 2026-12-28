@@ -320,8 +320,14 @@ typedef struct ctr_srv_notifications {
     unsigned subscriptions, head, count;
 } ctr_srv_notifications;
 
+typedef struct ctr_runtime_profile {
+    rl_3ds_model model;
+    uint32_t appmem_type, appmem_size, sysmem_size, basemem_size;
+} ctr_runtime_profile;
+
 typedef struct ctr_process {
     ctr_obj o;
+    const ctr_runtime_profile *profile;
     rl_vm vm;
     bool vm_ready;
     /** @brief The kernel lock (recursive: a service may call kernel helpers). */

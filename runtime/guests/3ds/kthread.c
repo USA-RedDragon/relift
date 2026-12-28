@@ -514,7 +514,15 @@ int ctr_run_main(uint32_t entry, int32_t prio, uint32_t *code)
 /** @brief Sets the kernel's process state to that of a new process (one per run). */
 void ctr_process_init(void)
 {
+    static const ctr_runtime_profile old_profile = {
+        .model = RL_3DS_MODEL_OLD,
+        .appmem_type = 0,
+        .appmem_size = 0x04000000u,
+        .sysmem_size = 0x02C00000u,
+        .basemem_size = 0x01400000u,
+    };
     memset(&ctr_p, 0, sizeof ctr_p);
+    ctr_p.profile = &old_profile;
     pthread_mutex_init(&ctr_p.lock, NULL);
     pthread_cond_init(&ctr_p.exit_cv, NULL);
     pthread_cond_init(&ctr_p.timer_cv, NULL);
@@ -525,7 +533,8 @@ void ctr_process_init(void)
     ctr_p.next_tid = 0x20;
     ctr_p.pid = 0x28;
     ctr_p.boot_ns = rl_clock_ns();
-    static const uint64_t limits[CTR_RL_COUNT] = { 0x18, 0x04000000, 32, 32, 32, 8, 8, 16, 2, 0 };
+    static const uint64_t limits[CTR_RL_COUNT] = { 0x18, 0, 32, 32, 32, 8, 8, 16, 2, 0 };
     memcpy(ctr_p.limit, limits, sizeof limits);
+    ctr_p.limit[1] = ctr_p.profile->appmem_size;
     rl_set_preempt_hook(preempted);
 }

@@ -470,6 +470,125 @@ fn launch_model_damaged_smdh_does_not_imply_exclusivity() {
     check_model_old(&cache);
 }
 
+fn old_memory_accounting_program() -> Vec<u8> {
+    fn record(a: &mut Arm, registers: &[u32]) {
+        a.0.extend(registers.iter().map(|reg| 0xE488_0004 | (reg << 12)));
+    }
+    fn committed(a: &mut Arm) {
+        a.mov32(1, 0);
+        a.mov32(2, 0);
+        a.0.push(0xEF00_002A);
+        record(a, &[0, 1, 2]);
+    }
+
+    let mut a = Arm::default();
+    a.mov32(8, DATA);
+    a.mov32(4, 0x1FF8_0000);
+    for offset in [0x30, 0x40, 0x44, 0x48] {
+        a.0.push(0xE594_0000 | offset);
+        record(&mut a, &[0]);
+    }
+    a.mov32(1, 0xFFFF_8001);
+    a.0.push(0xEF00_0038);
+    record(&mut a, &[0]);
+    a.0.push(0xE1A0_0008);
+    a.mov32(2, DATA + 0xFC);
+    a.mov32(3, 1);
+    a.0.extend([0xEF00_0039, 0xE288_8008]);
+    record(&mut a, &[0]);
+
+    a.mov32(1, 0xFFFF_8001);
+    a.mov32(2, 20);
+    a.0.push(0xEF00_002B);
+    record(&mut a, &[0, 1, 2]);
+    committed(&mut a);
+
+    a.mov32(0, 0x10003);
+    a.mov32(1, 0);
+    a.mov32(2, 0);
+    a.mov32(3, 0x1000);
+    a.mov32(4, 3);
+    a.0.extend([0xEF00_0001, 0xE1A0_A001]);
+    record(&mut a, &[0, 1]);
+    a.mov32(7, 0x1234_5678);
+    a.mov32(6, 0);
+    a.0.extend([0xE350_0000, 0x058A_7000, 0x059A_6000]);
+    record(&mut a, &[6]);
+    committed(&mut a);
+
+    a.mov32(0, 1);
+    a.0.push(0xE1A0_100A);
+    a.mov32(2, 0);
+    a.mov32(3, 0x1000);
+    a.mov32(4, 0);
+    a.0.push(0xEF00_0001);
+    record(&mut a, &[0]);
+    committed(&mut a);
+    a.mov32(0, DATA);
+    a.mov32(1, 24 * 4);
+    a.0.extend([0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
+    let mut data = vec![0; 64];
+    data[63] = 1;
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn old_memory_accounting_and_linear_addresses_are_consistent() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (project, cache) = launch_model_fixture(
+        "e2e-3ds-old-memory-accounting",
+        &old_memory_accounting_program(),
+        "3dsx",
+        None,
+    );
+    model_build(&project, &cache, false);
+    let out = model_run(&cache);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert_eq!(out.stdout.len(), 24 * 4, "{err}");
+    let words: Vec<_> = out
+        .stdout
+        .chunks_exact(4)
+        .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
+        .collect();
+    assert_eq!(words[0], 0, "Old APPMEMTYPE");
+    assert_eq!(words[1], 0x0400_0000, "Old APPMEMALLOC");
+    assert_eq!(
+        &words[2..4],
+        &[0x02C0_0000, 0x0140_0000],
+        "Old system and base memory"
+    );
+    assert_eq!(&words[4..8], &[0, 0x0400_0000, 0, 0], "Old COMMIT limit");
+    assert_eq!(
+        &words[8..11],
+        &[0, 0x0C00_0000, 0],
+        "Old LINEAR address offset"
+    );
+    assert_eq!(
+        &words[14..17],
+        &[0, 0x1400_0000, 0x1234_5678],
+        "Old LINEAR allocation and data"
+    );
+    assert_eq!(
+        [
+            words[11], words[13], words[17], words[19], words[20], words[21], words[23]
+        ],
+        [0; 7],
+        "accounting and free results"
+    );
+    let before = words[12];
+    assert!(before > 0, "program image and stack are committed");
+    assert_eq!(words[18], before + 0x1000, "commit grows by one page");
+    assert_eq!(words[22], before, "free restores initial committed size");
+}
+
 fn thread_info_program() -> Vec<u8> {
     let mut a = Arm::default();
     a.mov32(6, 0);

@@ -21,10 +21,7 @@
 
 /** @brief Kernel and firmware version reported in config memory: 2.57.0 (system 11.17). */
 #define KERNEL_VERSION 0x02390000u
-/** @brief Memory region sizes of application memory type 0 (Old 3DS, 64 MiB for the application). */
-#define APP_MEMORY 0x04000000u
-#define SYS_MEMORY 0x02C00000u
-#define BASE_MEMORY 0x01400000u
+
 /** @brief Milliseconds from 1900-01-01 to 1970-01-01. */
 #define MS_1900_TO_1970 2208988800000ull
 #define IPC_MAP_BASE 0x04000000u
@@ -68,16 +65,17 @@ static void kput64(uint32_t addr, uint64_t v)
 
 static void config_memory(void)
 {
+    const ctr_runtime_profile *profile = ctr_p.profile;
     uint32_t a = CTR_CONFIG_MEM;
     kput32(a + 0x00, KERNEL_VERSION);
     kput32(a + 0x10, 2u);
     uint8_t env[2] = { 1u, 0u };
     rl_vm_kernel_write(&ctr_p.vm, a + 0x14, env, sizeof env);
     kput32(a + 0x18, 0x0000F297u);
-    kput32(a + 0x30, 0u);
-    kput32(a + 0x40, APP_MEMORY);
-    kput32(a + 0x44, SYS_MEMORY);
-    kput32(a + 0x48, BASE_MEMORY);
+    kput32(a + 0x30, profile->appmem_type);
+    kput32(a + 0x40, profile->appmem_size);
+    kput32(a + 0x44, profile->sysmem_size);
+    kput32(a + 0x48, profile->basemem_size);
     kput32(a + 0x60, KERNEL_VERSION);
     kput32(a + 0x64, 2u);
     kput32(a + 0x68, 0x0000F297u);
