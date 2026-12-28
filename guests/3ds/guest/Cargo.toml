@@ -14,6 +14,7 @@ band = "2"
 relift-3ds-analyze = { workspace = true }
 relift-3ds-formats = { workspace = true }
 relift-cpu-arm32 = { workspace = true }
+relift-cpu-teak-frontend = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
