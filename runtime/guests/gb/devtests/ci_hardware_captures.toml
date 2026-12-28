@@ -1,0 +1,13 @@
+source = "https://raw.githubusercontent.com/AntonioND/gbc-hw-tests/631e60000c885154a8526df0b148847f9c34ce42/"
+
+[sha256]
+"dma/dma_valid_sources_gbc_mode/dma_valid_sources_gbc.gbc" = "d44877b3eff19595753c698fcab7d90fef2f7d217dd4a730b3bbd28a5c0a4fb6"
+"dma/dma_valid_sources_gbc_mode/real_gbc.sav" = "31804c169c351d7b4d34e90bea3a7ed7a0439918d42103bf3c9cd06a2b45a926"
+"dma/dma_valid_sources_gbc_mode/real_gba.sav" = "31804c169c351d7b4d34e90bea3a7ed7a0439918d42103bf3c9cd06a2b45a926"
+"dma/dma_valid_sources_dmg_mode/dma_valid_sources_dmg.gbc" = "4dd5404374b356c91edaa9184e8f96a45c7824484ef15cc6002235a113d4bd2a"
+"dma/dma_valid_sources_dmg_mode/real_gbc.sav" = "2d4814e3de209acbab112cb73fa7a2e709af2c6a4ae2497d1c23f2fb8f8d4a8c"
+"dma/dma_valid_sources_dmg_mode/real_gba.sav" = "2d4814e3de209acbab112cb73fa7a2e709af2c6a4ae2497d1c23f2fb8f8d4a8c"
+"dma/dma_valid_sources_dmg_mode/real_gb.sav" = "039f71404a88a3e9099668185e012d5c025cfc223a1c9cc2cf0ea1ab3dd93f37"
+"dma/dma_timing_lcd_on/dma_timing_lcd_on.gbc" = "ff0dce6c97b5de7b0bb022d78451febbbc3539430f826530221475e62f7cf94b"
+"dma/dma_timing_lcd_on/real_gbc.sav" = "83abf8768beb57dfc64901cff78b19a2c1f637b42f92d70bf6a0e2da3fc9dd66"
+"dma/dma_timing_lcd_on/real_gba.sav" = "83abf8768beb57dfc64901cff78b19a2c1f637b42f92d70bf6a0e2da3fc9dd66"

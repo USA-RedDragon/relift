@@ -99,7 +99,7 @@ registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 re
 registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
 registers	partial	0xFF44	Add explicit FF44 write-ignore and entire line 0–153 scan at both speeds; selected late-line transitions are not all LY cases.
 registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
-registers	partial	0xFF46	Mooneye proves DMG/CGB readback and the normal-speed boundary. An authored ROM reproduces AntonioND's double-speed WRAM bus ruler and checks all 160 destination bytes on CGB-E and AGB. Exact phase/source and model coverage beyond those cases remains open.
+registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
 registers	partial	0xFF47	Timed background palette change proven; add four-entry BGP permutation on BG and window plus CGB-native ignore control.
 registers	partial	0xFF48	Add isolated OBP0 shade permutation, transparent color-zero and mid-line latency with the other palette held fixed.
 registers	partial	0xFF49	Add isolated OBP1 shade permutation, transparent color-zero and mid-line latency with the other palette held fixed.
@@ -129,7 +129,7 @@ modes	partial	apu.power	Master state and four flags exercised; NR50 per-side gai
 modes	partial	boot.hle	Selected register tuples are proven; title/licensee-dependent compatibility and omitted model states are not. Pinned licensee_boot_div ROMs can verify the divider branches.
 modes	partial	dma.gdma	Back-to-back copies are proven; immediate completion and CPU stalls across speeds/active LCD are not. Pinned gbc-hw-tests gdma timing and IRQ candidates.
 modes	partial	dma.hdma	Multi-HBlank delivery, cadence and HALT behavior are not all permanent. Pinned hdma_one_block_per_hblank and HDMA countdown ROMs plus gbc-hw-tests hdma_halt.
-modes	partial	dma.oam	CGB disjoint-bus access and blocked OAM for more source types are not permanent. Pinned gbc-hw-tests dma_valid_sources_gbc_mode and Mooneye oam_dma/sources-GS.gb are candidates.
+modes	partial	dma.oam	Lifted AntonioND tests verify LCD-off native and compatibility source-bus matrices and selected VBlank offsets on CGB-E and AGB, plus LCD-off DMG. Active Mode 2/3 and double-speed source combinations remain open.
 modes	partial	irq.serial	Lifted tests cover internal-clock $58 dispatch on DMG and CGB. The no-interpreter device test checks IF and SC against the eighth disconnected internal shift, including both CGB baud settings and CPU speeds. External-clock completion and dispatch remain unproven.
 modes	partial	map.mbc1	Executable ROM banking and battery SRAM exist; need direct zero/select-mask and both modes' ROM/SRAM bank routing and RAMG disable proof for whole mapper.
 modes	partial	map.mbc1m	Add lifted or device ABI 1 MiB cart with logo-per-segment, fixed/switchable code markers in all four games, mode alternation and 4-bit bank-register behavior.

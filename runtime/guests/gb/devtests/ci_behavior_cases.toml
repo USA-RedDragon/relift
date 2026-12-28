@@ -2123,3 +2123,73 @@ region = "oam"
 refs = ["joypad-vector.oam"]
 input = "2:A,6:-,10:Up,15:-,18:Up"
 timeout_frames = 64
+
+[[case]]
+id = "hw-oam-dma-bus-native-cgbe"
+rom = "gbc-hw-tests/dma/dma_valid_sources_gbc_mode/dma_valid_sources_gbc.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_valid_sources_gbc_mode/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-oam-dma-bus-native-agb"
+rom = "gbc-hw-tests/dma/dma_valid_sources_gbc_mode/dma_valid_sources_gbc.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_valid_sources_gbc_mode/real_gba.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-oam-dma-bus-compat-cgbe"
+rom = "gbc-hw-tests/dma/dma_valid_sources_dmg_mode/dma_valid_sources_dmg.gbc"
+mode = "dmg"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_valid_sources_dmg_mode/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-oam-dma-bus-compat-agb"
+rom = "gbc-hw-tests/dma/dma_valid_sources_dmg_mode/dma_valid_sources_dmg.gbc"
+mode = "dmg"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_valid_sources_dmg_mode/real_gba.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-oam-dma-bus-compat-dmg"
+rom = "gbc-hw-tests/dma/dma_valid_sources_dmg_mode/dma_valid_sources_dmg.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_valid_sources_dmg_mode/real_gb.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-oam-dma-vblank-cgbe"
+rom = "gbc-hw-tests/dma/dma_timing_lcd_on/dma_timing_lcd_on.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_timing_lcd_on/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-oam-dma-vblank-agb"
+rom = "gbc-hw-tests/dma/dma_timing_lcd_on/dma_timing_lcd_on.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/dma_timing_lcd_on/real_gba.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30

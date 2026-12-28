@@ -53,6 +53,44 @@ def fetch(roms, members=None):
             z.extractall(roms, members=members)
 
 
+CAPTURE_PREFIX = "gbc-hw-tests/"
+
+
+def hardware_captures(roms, paths, fetch_missing):
+    """Validate and fetch only explicitly pinned public hardware captures."""
+    members = sorted({p for p in paths if p.startswith(CAPTURE_PREFIX)})
+    if not members:
+        return
+    with open(os.path.join(HERE, "ci_hardware_captures.toml"), "rb") as f:
+        catalogue = tomllib.load(f)
+    for member in members:
+        name = member.removeprefix(CAPTURE_PREFIX)
+        expected = catalogue["sha256"].get(name)
+        if expected is None:
+            raise ValueError(f"hardware fixture is not pinned: {member}")
+        path = os.path.join(roms, member)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            if digest != expected:
+                raise ValueError(f"{path}: sha256 {digest}, expected {expected}")
+            continue
+        if not fetch_missing:
+            raise FileNotFoundError(f"{path}: use --fetch for the pinned hardware fixture")
+        with urllib.request.urlopen(catalogue["source"] + name, timeout=30) as response:
+            data = response.read(32769)
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != expected:
+            raise ValueError(f"{member}: sha256 {digest}, expected {expected}")
+        parent = os.path.dirname(path)
+        os.makedirs(parent, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
+            stage = os.path.join(tmp, "capture")
+            with open(stage, "wb") as f:
+                f.write(data)
+            os.replace(stage, path)
+
+
 def spec(case, roms):
     lines = [f"protocol={case['protocol']}"]
     if "timeout_frames" in case:
@@ -186,8 +224,6 @@ def main():
         with open(args.rustyboi_select, "rb") as f:
             cases = adapter["selected_cases"](tomllib.load(f)["select"])
     else:
-        if args.fetch:
-            fetch(args.roms)
         subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_roms.py"), args.local], check=True)
         with open(args.cases or os.path.join(HERE, "ci_cases.toml"), "rb") as f:
             cases = tomllib.load(f)["case"]
@@ -217,6 +253,16 @@ def main():
             fetch(args.roms, sorted(by_rom))
         for rom in by_rom:
             size(rom)
+    else:
+        paths = {
+            name
+            for group in by_rom.values()
+            for case in group
+            for name in ([case["rom"]] if not case.get("local") else []) + case.get("refs", [])
+        }
+        if args.fetch and any(not name.startswith(CAPTURE_PREFIX) for name in paths):
+            fetch(args.roms)
+        hardware_captures(args.roms, paths, args.fetch)
     first = sorted(by_rom)[0]
     results = one_rom(args, 0, first, by_rom.pop(first))
 
