@@ -517,6 +517,20 @@ static long memory_lock_calls(void)
         return 75;
     if (call4(N_MADVISE, map, 4096, 4, 0) || *byte != 0 || call4(N_MUNMAP, map, 4096, 0, 0))
         return 76;
+    map = call6(N_MMAP, 0, 12288, 3, 0x22, -1, 0);
+    if ((unsigned long)map >= (unsigned long)-4095 || call4(N_MLOCK, map, 12288, 0, 0) ||
+        call4(N_MUNLOCK, map + 4096, 4096, 0, 0) || call4(N_MADVISE, map + 4096, 4096, 4, 0) ||
+        call4(N_MADVISE, map, 4096, 4, 0) != -22 || call4(N_MADVISE, map + 8192, 4096, 4, 0) != -22 ||
+        call4(N_MUNLOCK, map, 12288, 0, 0) || call4(N_MUNMAP, map, 12288, 0, 0))
+        return 94;
+    static const char name[] = "basic-fd-fixture";
+    long fd = call4(N_OPENAT, -100, (long)name, 0, 0);
+    map = call6(N_MMAP, 0, 4096, 1, 2, fd, 0);
+    if (fd < 0 || (unsigned long)map >= (unsigned long)-4095 || call4(N_CLOSE, fd, 0, 0, 0) ||
+        call4(N_MLOCK, map, 4096, 0, 0) || *(volatile const char *)map != 'f' ||
+        call4(N_MADVISE, map, 4096, 4, 0) != -22 || call4(N_MUNLOCK, map, 4096, 0, 0) ||
+        call4(N_MADVISE, map, 4096, 4, 0) || call4(N_MUNMAP, map, 4096, 0, 0))
+        return 95;
     return 0;
 }
 
