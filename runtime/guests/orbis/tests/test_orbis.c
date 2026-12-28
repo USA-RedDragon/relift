@@ -3816,7 +3816,7 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
     }
     if (dcb_case == 13 || dcb_case == 14) {
         CHECK_EQ(status, 70);
-        CHECK(strstr(out, dcb_case == 13 ? "observed encoder sequence" : "mode one and no flags"));
+        CHECK(strstr(out, dcb_case == 13 ? "only four mode-one flips measured" : "mode one and no flags"));
         return;
     }
     if (dcb_case == 10) {

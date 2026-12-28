@@ -1222,7 +1222,7 @@ For the service-only group, the routes in address order are Y2R, CSND, camera, t
 
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
-- Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.
+- Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Only the first four consecutive mode-one `sceAgcDcbSetFlip` calls on the primary port were measured. The fifth stops because later calls in the public probe change modes and ports, leaving the context counter’s wrap behavior unknown. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.
 - Why: Correct headless execution or presentation of a prepared buffer does not prove that a guest draw, its synchronization and its displayed output agree.
 - Where: `guests/orbis/stage/`, `runtime/guests/orbis/videoout.c`, `runtime/guests/orbis/agc_flip.c`, `runtime/guests/orbis/pm4_gfx10.c`, `gpus/amdgpu/`.
 - Read first: `docs/coverage/ps5/formats-notes.md` and the VideoOut and ISA rows in `docs/coverage/ps5/notes.tsv`.
