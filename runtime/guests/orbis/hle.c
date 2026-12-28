@@ -1216,6 +1216,7 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         break;
     case 7: case 20: case 24: case 25: case 37: case 39: case 43: case 47: case 60: case 79: case 81:
     case 82: case 96: case 100: case 117: case 147: case 310: case 327: case 329: case 677:
+    case 23: case 80: case 126: case 127: case 181: case 182: case 183: case 311: case 312:
     case 194: case 195: case 202: case 207: case 253: case 328: case 330: case 331: case 332: case 333: case 334: case 360: case 361: {
         if (target == 677 && !rl_orbis_ps5_space())
             goto unsupported;

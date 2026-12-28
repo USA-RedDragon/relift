@@ -127,6 +127,30 @@ static const char *sysctl_query(const rl_orbis_call *k, int64_t *result)
     return NULL;
 }
 
+static int64_t retain_ids(const rl_orbis_call *k, unsigned count, uint32_t existing)
+{
+    for (unsigned i = 0; i < count; i++) {
+        const uint32_t id = (uint32_t)k->a[i];
+        if (id != existing && !(count > 1 && id == UINT32_MAX))
+            return -RL_ORBIS_EPERM;
+    }
+    return 0;
+}
+
+static const char *reject_group_change(uint32_t count, uint64_t addr, int64_t *result)
+{
+    uint32_t group;
+    if (count > INT32_MAX)
+        *result = -RL_ORBIS_EINVAL;
+    else if (count > 1)
+        return "setgroups: guest group-list limit is unverified";
+    else if (count && !copy_in(addr, &group, sizeof group))
+        *result = -RL_ORBIS_EFAULT;
+    else
+        *result = -RL_ORBIS_EPERM;
+    return NULL;
+}
+
 static const char *proc_nice(uint32_t nr, uint32_t which, uint32_t who, int64_t *result)
 {
     enum { NICE_PROCESS = 0, NICE_GROUP = 1, NICE_USER = 2 };
@@ -262,6 +286,13 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     case 24: case 25: *result = PROC_UID; break;
     case 39: *result = PROC_PARENT; break;
     case 43: case 47: *result = PROC_GID; break;
+    case 23: case 183: *result = retain_ids(k, 1, PROC_UID); break;
+    case 181: case 182: *result = retain_ids(k, 1, PROC_GID); break;
+    case 126: *result = retain_ids(k, 2, PROC_UID); break;
+    case 127: *result = retain_ids(k, 2, PROC_GID); break;
+    case 311: *result = retain_ids(k, 3, PROC_UID); break;
+    case 312: *result = retain_ids(k, 3, PROC_GID); break;
+    case 80: return reject_group_change(a, k->a[1], result);
     case 60: *result = atomic_exchange_explicit(&g_umask, a & UMASK_ALLPERMS, memory_order_relaxed); break;
     case 117: return usage((int32_t)a, k->a[1], result);
     case 194: case 195: return limits(nr == 195, a, k->a[1], result);

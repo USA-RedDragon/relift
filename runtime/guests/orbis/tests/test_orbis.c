@@ -14999,6 +14999,65 @@ TEST(orbis_ps5_raw_sched_next_setparam) { raw_sched_followup(true, 327); }
 TEST(orbis_ps4_raw_sched_next_setscheduler) { raw_sched_followup(false, 329); }
 TEST(orbis_ps5_raw_sched_next_setscheduler) { raw_sched_followup(true, 329); }
 
+static void raw_id_followup(bool ps5, uint32_t nr)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const bool group = nr == 80 || nr == 127 || nr == 181 || nr == 182 || nr == 312;
+    CHECK_EQ(raw_vm_call(group ? 47 : 25, (uint64_t[6]){0}), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    const uint32_t id = (uint32_t)g_c->r[RL_X64_RAX];
+    CHECK(id != 0 && id != UINT32_MAX);
+    if (nr == 80) {
+        CHECK(rl_orbis_write(p, &id, sizeof id));
+        raw_signal_request(nr, 1, p, 0, RL_ORBIS_EPERM);
+        raw_signal_request(nr, 0, UINT64_MAX, 0, RL_ORBIS_EPERM);
+        raw_signal_request(nr, 1, UINT64_MAX, 0, RL_ORBIS_EFAULT);
+        raw_signal_request(nr, UINT32_MAX, p, 0, RL_ORBIS_EINVAL);
+        CHECK_EQ(raw_vm_call(79, (uint64_t[6]){1, p + 32}), RL_OK);
+        CHECK_EQ(g_c->cf, 0);
+        CHECK_EQ(g_c->r[RL_X64_RAX], 1);
+        CHECK_EQ(rl_orbis_ld64(p + 32), id);
+    } else {
+        const bool pair = nr == 126 || nr == 127;
+        const bool triple = nr == 311 || nr == 312;
+        raw_signal_request(nr, id, id, id, 0);
+        raw_signal_request(nr, 0, id, id, RL_ORBIS_EPERM);
+        if (pair || triple) {
+            raw_signal_request(nr, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0);
+            raw_signal_request(nr, id, 0, id, RL_ORBIS_EPERM);
+        } else {
+            raw_signal_request(nr, UINT32_MAX, 0, 0, RL_ORBIS_EPERM);
+        }
+        if (triple)
+            raw_signal_request(nr, id, id, 0, RL_ORBIS_EPERM);
+        raw_signal_request(group ? 361 : 360, p, p + 8, p + 16, 0);
+        CHECK_EQ(rl_orbis_ld64(p), id);
+        CHECK_EQ(rl_orbis_ld64(p + 8), id);
+        CHECK_EQ(rl_orbis_ld64(p + 16), id);
+    }
+}
+
+TEST(orbis_ps4_raw_id_next_setuid) { raw_id_followup(false, 23); }
+TEST(orbis_ps5_raw_id_next_setuid) { raw_id_followup(true, 23); }
+TEST(orbis_ps4_raw_id_next_setgroups) { raw_id_followup(false, 80); }
+TEST(orbis_ps5_raw_id_next_setgroups) { raw_id_followup(true, 80); }
+TEST(orbis_ps4_raw_id_next_setreuid) { raw_id_followup(false, 126); }
+TEST(orbis_ps5_raw_id_next_setreuid) { raw_id_followup(true, 126); }
+TEST(orbis_ps4_raw_id_next_setregid) { raw_id_followup(false, 127); }
+TEST(orbis_ps5_raw_id_next_setregid) { raw_id_followup(true, 127); }
+TEST(orbis_ps4_raw_id_next_setgid) { raw_id_followup(false, 181); }
+TEST(orbis_ps5_raw_id_next_setgid) { raw_id_followup(true, 181); }
+TEST(orbis_ps4_raw_id_next_setegid) { raw_id_followup(false, 182); }
+TEST(orbis_ps5_raw_id_next_setegid) { raw_id_followup(true, 182); }
+TEST(orbis_ps4_raw_id_next_seteuid) { raw_id_followup(false, 183); }
+TEST(orbis_ps5_raw_id_next_seteuid) { raw_id_followup(true, 183); }
+TEST(orbis_ps4_raw_id_next_setresuid) { raw_id_followup(false, 311); }
+TEST(orbis_ps5_raw_id_next_setresuid) { raw_id_followup(true, 311); }
+TEST(orbis_ps4_raw_id_next_setresgid) { raw_id_followup(false, 312); }
+TEST(orbis_ps5_raw_id_next_setresgid) { raw_id_followup(true, 312); }
+
 static void raw_sigprocmask_contract(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);

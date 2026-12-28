@@ -50,6 +50,8 @@ syscalls	partial	7 677	Childless virtual process returns ECHILD without output w
 syscalls	partial	82 147 310	Known absent targets and virtual-group errors are implemented. Session identity, successful topology changes and additional processes are not modeled.
 syscalls	partial	96 100	Invalid selectors and absent virtual targets produce errors. Live nice values and their mutation policy are not modeled.
 syscalls	partial	327 329	Setparam updates the existing guest scheduler record; the ordinary guest cannot select a new scheduler policy. Console priority ranges, privileged policy changes and native scheduling equivalence are not verified.
+syscalls	partial	23 126 127 181 182 183 311 312	Preserves the existing virtual IDs, recognizes unchanged selectors in multi-ID calls and rejects requests for a different ID. Console credential and authorization policies are not modeled.
+syscalls	partial	80	Preserves the groups of an ordinary guest and verifies zero- and one-entry requests. Larger group-list limits and privileged changes are not modeled.
 syscalls	partial	464	Raw naming updates a live guest thread's stored label. Native process listings, tracing and debugger records are not modeled.
 syscalls	partial	481	Raw signal zero checks live threads in the virtual guest process. Nonzero delivery and cross-process permission checks are not modeled.
 syscalls	partial	433	Signal zero checks published guest IDs. Peer broadcast handles caught and ignored signals. Directed nonzero delivery is limited to the Linux x64 development whole-image route, with SIGURG available.
