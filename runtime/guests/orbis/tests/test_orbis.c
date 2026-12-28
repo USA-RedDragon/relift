@@ -8677,6 +8677,64 @@ static uint64_t scratch(void)
     return a;
 }
 
+#ifndef _WIN32
+static uint64_t content_delete_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t data = scratch(), work = scratch(), saved = c->r[RL_X64_RSP];
+    const uint64_t pc = rl_orbis_ld64(SLOTS), sp = data + 128, back = CODE + 4;
+    rl_fn call = rl_orbis_miss(c, pc);
+    uint64_t params[4] = { 0 }, check[4];
+    const uint32_t expected[] = { 0x809d5001u, 0x809d5001u, 0x809d5001u, 0, 0x809d5003u };
+    if (!data || !work || !call)
+        return 90;
+    for (unsigned i = 0; i < sizeof expected / sizeof expected[0]; ++i) {
+        if (i == 3) {
+            params[0] = 4;
+            params[1] = 0x4000;
+            params[2] = 0x1c;
+            params[3] = work;
+        }
+        if (!rl_orbis_write(data, params, sizeof params) || !rl_orbis_write(sp, &back, sizeof back))
+            return 91;
+        c->pc = pc;
+        c->r[RL_X64_RSP] = sp;
+        c->r[RL_X64_RDI] = i ? data : 0;
+        if (call(c, rl_orbis_mem()) != back || c->r[RL_X64_RSP] != sp + 8 ||
+            c->r[RL_X64_RAX] != expected[i] || !rl_orbis_read(data, check, sizeof check) ||
+            memcmp(check, params, sizeof check))
+            return 92 + i;
+    }
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = 47;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int content_delete_child(void *arg)
+{
+    (void)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0xce8c5bd301028443), "libSceContentDelete", "libSceContentDelete" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, content_delete_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_content_delete_measured_init_sequence)
+{
+    char out[8192];
+    CHECK_EQ(in_child(content_delete_child, NULL, out, sizeof out), 47);
+}
+
+#endif
+
 TEST(orbis_sce_pthread_create_copies_each_tls_template_to_each_worker)
 {
     g_c = boot(NULL);

@@ -924,6 +924,25 @@ static void stop_module_query(const char *name, const uint64_t args[6])
     rl_orbis_stop_import_args_detail(args, "orbis-import-abi", name, reason, detail);
 }
 
+static atomic_bool content_delete_ready;
+
+static bool content_delete_init(uint64_t addr, uint64_t *result)
+{
+    uint64_t param[4] = { 0 };
+    if (addr && (!rl_orbis_guest_accessible(addr, sizeof param, RL_VM_R) ||
+                 !rl_orbis_read(addr, param, sizeof param)))
+        return false;
+    if (!param[0] && !param[1] && !param[2] && !param[3] && !atomic_load(&content_delete_ready)) {
+        *result = UINT32_C(0x809d5001);
+        return true;
+    }
+    if (param[0] != 4 || param[1] != 0x4000 || param[2] != 0x1c || !param[3] ||
+        !rl_orbis_guest_accessible(param[3], 0x4000, RL_VM_R | RL_VM_W))
+        return false;
+    *result = atomic_exchange(&content_delete_ready, true) ? UINT32_C(0x809d5003) : 0;
+    return true;
+}
+
 static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 {
     size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
@@ -933,6 +952,12 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
     if (!b->hle) {
         const char *name = detail_import_name(b);
         if (name) {
+            uint64_t result;
+            if (!strcmp(name, "sceContentDeleteInitialize") && content_delete_init(k.a[0], &result)) {
+                uint64_t back = pop_return(c, mem);
+                c->r[RL_X64_RAX] = result;
+                return back;
+            }
             stop_module_query(name, k.a);
             rl_orbis_stop_import_args(k.a, "orbis-import-abi", name, "import is not implemented");
         }
@@ -1805,6 +1830,7 @@ static int start(companion_run *run)
     rl_orbis_set_proc_param(p->proc_param);
     g_gnm = p->gfx10 ? NULL : p;
     g_agc = p->gfx10 ? p : NULL;
+    atomic_store(&content_delete_ready, false);
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
         return 64 + 3;
     for (size_t i = 0; i < p->segment_count; i++)
