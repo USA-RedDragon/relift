@@ -16905,7 +16905,12 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let v84 = b.konst(Width::new(1), s83);
             let v85 = b.cmp(CmpOp::Eq, v82, v84);
             let s86: bool = s2 == 0x0u128;
-            *next = transfer(b, *next, s3, 0x1u128, v85, s86);
+            let s87: u128 = static_next(*next);
+            let s88: u128 = s87.wrapping_add(s3) & 0xffffffff;
+            let v89 = b.next_word(*next);
+            let v90 = b.konst(Width::new(32), s3);
+            let v91 = b.bin(BinOp::Add, v89, v90);
+            *next = transfer(b, *next, s88, v91, v85, s86);
         }
         106 => {
             let v1 = b.get(STT2);
@@ -17096,7 +17101,12 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let v188 = b.konst(Width::new(1), s187);
             let v189 = b.cmp(CmpOp::Eq, v186, v188);
             let s190: bool = s2 == 0x0u128;
-            *next = transfer(b, *next, s3, 0x1u128, v189, s190);
+            let s191: u128 = static_next(*next);
+            let s192: u128 = s191.wrapping_add(s3) & 0xffffffff;
+            let v193 = b.next_word(*next);
+            let v194 = b.konst(Width::new(32), s3);
+            let v195 = b.bin(BinOp::Add, v193, v194);
+            *next = transfer(b, *next, s192, v195, v189, s190);
         }
         111 => {
             stage_111_0(b);
@@ -35250,7 +35260,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let v85 = b.konst(Width::new(1), s84);
             let v86 = b.cmp(CmpOp::Eq, v83, v85);
             let s87: bool = s2 == 0x0u128;
-            *next = transfer(b, *next, s4, 0x0u128, v86, s87);
+            let v88 = b.konst(Width::new(32), s4);
+            *next = transfer(b, *next, s4, v88, v86, s87);
         }
         107 => {
             let s1: u128 = (w >> 20) & 0x3;
@@ -35362,7 +35373,8 @@ pub(super) fn control(b: &mut Builder, id: usize, word: u32, next: &mut Next) ->
             let v189 = b.konst(Width::new(1), s188);
             let v190 = b.cmp(CmpOp::Eq, v187, v189);
             let s191: bool = s2 == 0x0u128;
-            *next = transfer(b, *next, s4, 0x0u128, v190, s191);
+            let v192 = b.konst(Width::new(32), s4);
+            *next = transfer(b, *next, s4, v192, v190, s191);
         }
         128 => {
             stage_128_0(b, w);

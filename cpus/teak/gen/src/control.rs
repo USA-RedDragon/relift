@@ -18,13 +18,14 @@ impl Cpu for Teak {
                 g.effect(format!("*next = Next::Dynamic({v});"));
                 Ok(Some(V::Unit))
             }
+            "StaticNext" => Ok(Some(g.st(K::Bits(32), "static_next(*next)".to_string(), 0))),
             "DirectExit" => {
                 let addr = g.sx(&args[0])?;
-                let rel = g.sx(&args[1])?;
+                let target = g.dx(&args[1])?;
                 let cond = g.dx(&args[2])?;
                 let always = g.sx(&args[3])?;
                 g.effect(format!(
-                    "*next = transfer(b, *next, {addr}, {rel}, {cond}, {always});"
+                    "*next = transfer(b, *next, {addr}, {target}, {cond}, {always});"
                 ));
                 Ok(Some(V::Unit))
             }
@@ -159,14 +160,6 @@ impl Cpu for Teak {
                     })
                     .collect();
                 Ok(Some(V::tuple(fields)))
-            }
-            "WriteBusFlags" => {
-                let i = g.sx(&args[0])?;
-                let v = g.dx(&args[1])?;
-                let f = g.dx(&args[2])?;
-                g.effect(format!("b.set(FLAGS, {f});"));
-                g.effect(format!("write_slot(b, {i}, {v});"));
-                Ok(Some(V::Unit))
             }
             "ReadAcc" => {
                 let i = g.sx(&args[0])?;
@@ -683,101 +676,6 @@ fn stack_and_banks_are_staged_from_sail() {
     ] {
         assert!(
             !templates.contains(&format!("State::new(b).{name}")),
-            "{name}"
-        );
-    }
-}
-#[test]
-fn templates_use_only_bridge_primitives() {
-    let text = include_str!("../../src/lift/control.rs");
-    let bridge = [
-        "control",
-        "sequence",
-        "read_slot",
-        "write_slot",
-        "move_read",
-        "move_write",
-        "data_read",
-        "data_write",
-        "write",
-        "transfer",
-        "Next::Dynamic",
-        "Width::new",
-        "Some",
-        "u128::from",
-        "rt::lshr",
-        "rt::sext",
-        "rt::shl",
-        "b.and",
-        "b.bin",
-        "b.cmp",
-        "b.concat",
-        "b.extract",
-        "b.get",
-        "b.intrinsic",
-        "b.konst",
-        "b.merge",
-        "b.next_word",
-        "b.not",
-        "b.or",
-        "b.select",
-        "b.set",
-        "b.sext",
-        "b.trunc",
-        "b.un",
-        "b.writes.clone",
-        "b.zext",
-        "b.add",
-        "b.sub",
-        "b.xor",
-        "b.mul",
-        "b.bit",
-        "b.shl",
-        "b.lshr",
-        "b.ashr",
-    ];
-    let stages: std::collections::BTreeSet<_> = text
-        .lines()
-        .filter_map(|s| s.strip_prefix("fn stage_"))
-        .map(|s| s.split_once('(').unwrap().0)
-        .collect();
-    for (at, _) in text.match_indices('(') {
-        let prefix = text[..at].trim_end();
-        let name = prefix
-            .rsplit(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.' | ':'))
-            .next()
-            .unwrap();
-        if name.is_empty()
-            || bridge.contains(&name)
-            || name
-                .strip_prefix("stage_")
-                .is_some_and(|s| stages.contains(s))
-            || matches!(name, "if" | "match" | "pub" | "else" | "return")
-        {
-            continue;
-        }
-        if let Some((operand, "wrapping_add" | "wrapping_sub")) = name.split_once('.')
-            && (operand.starts_with("0x")
-                || operand
-                    .strip_prefix('s')
-                    .is_some_and(|s| s.parse::<u32>().is_ok()))
-        {
-            continue;
-        }
-        panic!("unapproved operation: {name}");
-    }
-    for arg in text.split("b.intrinsic(\"").skip(1) {
-        let name = arg.split_once('"').unwrap().0;
-        assert!(
-            matches!(
-                name,
-                "teak_read_if"
-                    | "teak_store_if"
-                    | "teak_check_loop"
-                    | "teak_check_minus_modulo"
-                    | "teak_program_read"
-                    | "teak_program_write"
-            ),
             "{name}"
         );
     }

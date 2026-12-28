@@ -1,7 +1,6 @@
 register M0 : bits(16)
 register X0 : bits(16)
 register Y0 : bits(16)
-val WriteBusFlags : (bits(6), bits(16), bits(16)) -> unit
 val ProductParts : bits(1) -> (bits(32), bits(16), bits(16))
 val scaledProduct : (bits(32), bits(16), bits(16)) -> bits(64)
 function scaledProduct(p, e, mode) = {
@@ -139,7 +138,8 @@ function albMemory(op, a, addr) = {
 val albBus : (bits(3), bits(16), bits(6)) -> unit
 function albBus(op, a, r) = {
     let (v, f, write) = alb(op, a, ReadBus(r));
-    if write then WriteBusFlags(r, v, f) else FLAGS = f
+    FLAGS = f;
+    if write then WriteBus(r, v)
 }
 function AlbPage(op, a, addr) = albMemory(op, a, Paged(PAGE, addr))
 function AlbStep(op, a, r, s) = albMemory(op, a, StepAddress(r, s))

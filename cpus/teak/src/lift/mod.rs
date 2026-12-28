@@ -600,18 +600,25 @@ fn data_write(b: &mut Builder, addr: relift_ir::Value, val: relift_ir::Value) {
     b.intrinsic("teak_data_write", &[addr, val], None);
 }
 
+fn static_next(next: Next) -> u128 {
+    if let Next::Const(pc) = next {
+        u128::from(pc)
+    } else {
+        0
+    }
+}
+
 fn transfer(
     b: &mut Builder,
     next: Next,
     address: u128,
-    relative: u128,
+    target: relift_ir::Value,
     cond: relift_ir::Value,
     always: bool,
 ) -> Next {
     match next {
         Next::Const(not_taken) => {
-            let taken =
-                u64::from((address as u32).wrapping_add(relative as u32 * not_taken as u32));
+            let taken = address as u64;
             if always {
                 Next::Const(taken)
             } else {
@@ -622,17 +629,11 @@ fn transfer(
                 }
             }
         }
-        Next::Dynamic(pc) => {
-            let mut target = b.konst(Width::W32, address);
-            if relative != 0 {
-                target = b.add(pc, target);
-            }
-            Next::Dynamic(if always {
-                target
-            } else {
-                b.select(cond, target, pc)
-            })
-        }
+        Next::Dynamic(pc) => Next::Dynamic(if always {
+            target
+        } else {
+            b.select(cond, target, pc)
+        }),
         _ => unreachable!(),
     }
 }

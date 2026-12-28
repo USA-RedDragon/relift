@@ -17,7 +17,8 @@ val StoreIf : (bool, bits(16), bits(16)) -> unit
 val LoadIf : (bool, bits(16)) -> bits(16)
 val BeginGuard : bool -> unit
 val EndGuard : unit -> unit
-val DirectExit : (bits(32), bits(1), bool, bool) -> unit
+val StaticNext : unit -> bits(32)
+val DirectExit : (bits(32), bits(32), bool, bool) -> unit
 val depthStatus : (bits(16), bits(3)) -> bits(16)
 function depthStatus(status, n) = flagBit(not_bool(eq_bits(n, 0b000))) @ n @ status[11..0]
 val Sequence : unit -> unit
@@ -177,7 +178,13 @@ function savePc(pc, active) = {
     StoreIf(active, second, if cpc then pc[15..0] else pc[31..16]);
     SP = if active then second else SP
 }
-function branch(address, relative, cc) = DirectExit(address, relative, condition(cc, FLAGS), eq_bits(cc, 0x0))
+function branch(address, relative, cc) = {
+    let active = condition(cc, FLAGS);
+    let always = eq_bits(cc, 0x0);
+    if eq_bits(relative, 0b1) then
+        DirectExit(add_bits(StaticNext(), address), add_bits(NextWord(), address), active, always)
+    else DirectExit(address, address, active, always)
+}
 function CallDirect(address, relative, cc) = {
     savePc(NextWord(), condition(cc, FLAGS));
     branch(address, relative, cc)

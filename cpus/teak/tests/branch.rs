@@ -26,3 +26,15 @@ fn absolute_and_relative_branch_targets() {
     }
     assert!(lift_words(0, &[0x4180]).is_err());
 }
+#[test]
+fn alb_status_write_follows_flag_update() {
+    use relift_ir::interp::{FlatMemory, NoIntrinsics, State, run};
+    let mut state = State::new(102);
+    let mut mem = FlatMemory {
+        base: 0,
+        bytes: vec![],
+    };
+    let block = lift_words(0, &[0x0039, 0xc55d]).unwrap();
+    run(&block, &mut state, &mut mem, &mut NoIntrinsics).unwrap();
+    assert_eq!(state.regs[25], 0x0102);
+}
