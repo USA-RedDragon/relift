@@ -4,6 +4,12 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_mmap, 5009
+.equ SYS_readahead, 5179
+.equ SYS_fadvise64, 5215
+.equ SYS_mlockall, 5148
+.equ SYS_munlockall, 5149
+.equ SYS_membarrier, 5318
+.equ SYS_mlock2, 5319
 .equ SYS_madvise, 5027
 .equ SYS_msync, 5025
 .equ SYS_mincore, 5026
@@ -15,6 +21,12 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_mmap, 6009
+.equ SYS_readahead, 6179
+.equ SYS_fadvise64, 6216
+.equ SYS_mlockall, 6148
+.equ SYS_munlockall, 6149
+.equ SYS_membarrier, 6322
+.equ SYS_mlock2, 6323
 .equ SYS_madvise, 6027
 .equ SYS_msync, 6025
 .equ SYS_mincore, 6026
@@ -27,6 +39,12 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_mmap, 4090
+.equ SYS_readahead, 4223
+.equ SYS_fadvise64, 4254
+.equ SYS_mlockall, 4156
+.equ SYS_munlockall, 4157
+.equ SYS_membarrier, 4358
+.equ SYS_mlock2, 4359
 .equ SYS_mmap2, 4210
 .equ SYS_madvise, 4218
 .equ SYS_msync, 4144
@@ -52,6 +70,60 @@
 .type _start, @function
 _start:
     ADD $sp, $sp, -2048
+    move $4, $zero
+    addiu $5, $zero, 4096
+    addiu $6, $zero, 1
+    addiu $7, $zero, 2
+    move $8, $zero
+    addiu $9, $zero, 4096
+#if !ABI_BITS
+    sw $zero, 16($sp)
+    sw $9, 20($sp)
+#endif
+    call SYS_mmap
+    lbu $8, 0($2)
+    check $8, 90
+    move $4, $2
+    addiu $5, $zero, 4096
+    call SYS_munmap
+    move $4, $zero
+#if ABI_BITS
+    addiu $5, $zero, 4096
+    addiu $6, $zero, 17
+    addiu $7, $zero, 2
+#else
+    addiu $5, $zero, -1
+    addiu $8, $zero, 17
+#ifdef __MIPSEB__
+    move $6, $zero
+    addiu $7, $zero, 4096
+    sw $zero, 16($sp)
+    sw $8, 20($sp)
+#else
+    addiu $6, $zero, 4096
+    move $7, $zero
+    sw $8, 16($sp)
+    sw $zero, 20($sp)
+#endif
+    addiu $8, $zero, 2
+    sw $8, 24($sp)
+#endif
+    call SYS_fadvise64
+    move $4, $zero
+#if !ABI_BITS
+    addiu $8, $zero, 17
+    sw $8, 16($sp)
+#endif
+    call SYS_readahead
+    move $4, $zero
+    move $5, $zero
+    move $6, $zero
+    call SYS_membarrier
+    bltz $2, fail
+    nop
+    addiu $4, $zero, 2
+    call SYS_mlockall
+    call SYS_munlockall
     move $4, $zero
     addiu $5, $zero, 8192
     addiu $6, $zero, 3
@@ -83,6 +155,10 @@ _start:
     lbu $8, 128($sp)
     andi $8, $8, 1
     check $8, 1
+    move $4, $16
+    addiu $5, $zero, 4096
+    move $6, $zero
+    call SYS_mlock2
     move $4, $16
     addiu $5, $zero, 4096
     call SYS_mlock

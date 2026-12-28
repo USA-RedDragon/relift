@@ -53,6 +53,7 @@ enum {
     MIPS_NR_BRK = 4045,
     MIPS_NR_MUNMAP = 4091,
     MIPS_NR_MPROTECT = 4125,
+    MIPS_NR_MMAP = 4090,
     MIPS_NR_MMAP2 = 4210,
     MIPS_NR_RT_SIGRETURN = 4193,
     MIPS_NR_RT_SIGACTION = 4194,
@@ -232,7 +233,7 @@ static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
     return a[1] ? lx_sigaction_swap(sig, &next, NULL) : 0;
 }
 
-static int64_t sys_mmap2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+static int64_t sys_mips_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6], bool pages)
 {
     uint64_t flags;
     if (!lx_mips_mmap_flags(a[3], &flags)) {
@@ -246,7 +247,7 @@ static int64_t sys_mmap2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint32_t stack[2];
     if (!lx_get_u32s((uint64_t)c->r[29] + 16, stack, 2))
         return -L_EFAULT;
-    const uint64_t args[6] = {a[0], a[1], a[2], flags, stack[0], (uint64_t)stack[1] << 12};
+    const uint64_t args[6] = {a[0], a[1], a[2], flags, stack[0], (uint64_t)stack[1] << (pages ? 12 : 0)};
     return lx_dispatch(c, mem, NR_mmap, args);
 }
 
@@ -310,7 +311,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
             return LX_PENDING;
         }
         return lx_dispatch(c, mem, NR_mprotect, a);
-    case MIPS_NR_MMAP2: return sys_mmap2(c, mem, a);
+    case MIPS_NR_MMAP: return sys_mips_mmap(c, mem, a, false);
+    case MIPS_NR_MMAP2: return sys_mips_mmap(c, mem, a, true);
     case MIPS_NR_RT_SIGACTION: {
         lx_mutex_lock(&lx_big);
         int64_t result = sys_rt_sigaction(c, a);

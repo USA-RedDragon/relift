@@ -9,6 +9,7 @@
 #include <string.h>
 
 enum mips_args {
+    MARG_ADVISE, MARG_AHEAD,
     MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
@@ -60,6 +61,12 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4118, 6072, 5072}, NR_fsync, MARG_DIRECT},
         {{4133, 6079, 5079}, NR_fchdir, MARG_DIRECT},
         {{4143, 6071, 5071}, NR_flock, MARG_DIRECT},
+        {{4254, 6216, 5215}, NR_fadvise64, MARG_ADVISE},
+        {{4223, 6179, 5179}, NR_readahead, MARG_AHEAD},
+        {{4156, 6148, 5148}, NR_mlockall, MARG_DIRECT},
+        {{4157, 6149, 5149}, NR_munlockall, MARG_DIRECT},
+        {{4358, 6322, 5318}, NR_membarrier, MARG_DIRECT},
+        {{4359, 6323, 5319}, NR_mlock2, MARG_DIRECT},
         {{4144, 6025, 5025}, NR_msync, MARG_DIRECT},
         {{4152, 6073, 5073}, NR_fdatasync, MARG_DIRECT},
         {{4154, 6146, 5146}, NR_mlock, MARG_DIRECT},
@@ -147,6 +154,24 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = stack[1];
     }
     switch (shape) {
+    case MARG_ADVISE:
+    case MARG_AHEAD:
+        if (abi == LX_MIPS_O32) {
+            uint32_t tail[3];
+            if (!lx_get_u32s(lx_arch_sp(c) + 16, tail, shape == MARG_AHEAD ? 1 : 3)) {
+                *result = -L_EFAULT;
+                return true;
+            }
+            args[1] = mips_pair((uint32_t)a[2], (uint32_t)a[3]);
+            args[2] = shape == MARG_AHEAD ? tail[0] : mips_pair(tail[0], tail[1]);
+            if (shape == MARG_ADVISE)
+                args[3] = tail[2];
+        } else {
+            args[1] = a[1];
+            if (shape == MARG_ADVISE)
+                args[2] = a[2];
+        }
+        break;
     case MARG_FORK:
         memset(args, 0, sizeof args);
         args[0] = L_SIGCHLD;

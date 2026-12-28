@@ -136,7 +136,13 @@ wide_fixture!(seek_syscalls, "mips_wide_seek.S", b"le", 41, Some(b"file"));
 wide_fixture!(vectors, "mips_vectors.S", b"cdab", 42, Some(b"abcd"));
 wide_fixture!(file_pos, "mips_pos.S", b"Y", 51, Some(b"file"));
 wide_fixture!(file_dir, "mips_dir.S", b"Y", 52, Some(b"file"));
-wide_fixture!(file_vm, "mips_vm.S", b"Y", 53, Some(b"file"));
+wide_fixture!(
+    file_vm,
+    "mips_vm.S",
+    b"Y",
+    53,
+    Some(&super::super::mips::memory_input())
+);
 wide_fixture!(file_poll, "mips_poll.S", b"Y", 54, Some(b"file"));
 wide_fixture!(file_proc, "mips_proc.S", b"Y", 55, Some(b"file"));
 wide_fixture!(process_wait, "mips_wait.S", b"W", 61);

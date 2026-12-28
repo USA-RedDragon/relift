@@ -583,7 +583,7 @@ mod file_vm {
             b"Y",
             53,
             None,
-            Some(b"file"),
+            Some(&super::memory_input()),
         );
     }
 
