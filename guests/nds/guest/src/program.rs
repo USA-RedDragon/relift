@@ -814,6 +814,8 @@ pub struct Host<'a> {
     pub slot1: bool,
     /// Link the compiled DSP upload table.
     pub teak: bool,
+    /// Optional numeric boot content ID selected by DSi title metadata.
+    pub dsi_content_id: Option<u32>,
 }
 
 impl Host<'_> {
@@ -823,6 +825,7 @@ impl Host<'_> {
         save: "",
         slot1: false,
         teak: false,
+        dsi_content_id: None,
     };
 }
 
@@ -919,8 +922,12 @@ pub fn program_c_with_mods(
     } else {
         "NULL"
     };
+    let content = host.dsi_content_id.map_or_else(
+        || "NULL".to_string(),
+        |id| format!("&(const uint32_t){{{id:#010x}u}}"),
+    );
     let program = format!(
-        "rl_nds_program prog = {{ rl_nds_rom, rl_nds_rom_len, units, {}u, {}, args, {}u, {}, {mods}, {teak} }};",
+        "rl_nds_program prog = {{ rl_nds_rom, rl_nds_rom_len, units, {}u, {}, args, {}u, {}, {mods}, {teak}, .dsi_content_id = {content} }};",
         units.len(),
         c_string(title),
         args.len(),
@@ -1250,7 +1257,30 @@ mod tests {
             },
         );
         assert!(c.contains("extern const rl_teak_upload rl_nds_teak_images[];"));
-        assert!(c.contains("args, 0u, NULL, NULL, rl_nds_teak_images }"));
+        assert!(c.contains("args, 0u, NULL, NULL, rl_nds_teak_images, .dsi_content_id = NULL }"));
+    }
+
+    #[test]
+    fn installed_title_content_and_compiled_uploads_share_the_initializer() {
+        let plain = program_c("test", &[], &[], Host::MAIN);
+        assert!(!plain.contains("rl_nds_teak_images"));
+        assert!(plain.contains("args, 0u, NULL, NULL, NULL, .dsi_content_id = NULL }"));
+        let installed = program_c(
+            "installed test",
+            &[],
+            &[],
+            Host {
+                teak: true,
+                dsi_content_id: Some(0x1020_3040),
+                ..Host::MAIN
+            },
+        );
+        assert!(installed.contains("extern const rl_teak_upload rl_nds_teak_images[];"));
+        assert!(
+            installed
+                .contains("rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"),
+            "installed program must retain both initializers"
+        );
     }
 
     #[test]
@@ -1293,7 +1323,9 @@ mod tests {
         assert!(c.contains("static const rl_nds_fn fns0[] = {\n    { 0x2000000u, 0x0u, 0x4u, nds9_static_a_02000000 },"), "{c}");
         assert!(c.contains("{ RL_NDS_ARM7, &rl_unit_nds_arm7_"), "{c}");
         assert!(
-            c.contains("units, 2u, \"T\\\"\", args, 2u, NULL, NULL, NULL }"),
+            c.contains(
+                "units, 2u, \"T\\\"\", args, 2u, NULL, NULL, NULL, .dsi_content_id = NULL }"
+            ),
             "{c}"
         );
         assert!(
@@ -1318,6 +1350,7 @@ mod tests {
                 save: "battery.sav",
                 slot1: false,
                 teak: false,
+                dsi_content_id: None,
             },
         );
         assert!(
@@ -1329,7 +1362,7 @@ mod tests {
             "{android}"
         );
         assert!(
-            android.contains("args, 0u, save, NULL, NULL }"),
+            android.contains("args, 0u, save, NULL, NULL, .dsi_content_id = NULL }"),
             "{android}"
         );
         assert!(!android.contains("rl_android_flush"), "{android}");
@@ -1347,6 +1380,7 @@ mod tests {
                 save: "battery.sav",
                 slot1: false,
                 teak: false,
+                dsi_content_id: None,
             },
         );
         assert!(ios.contains("rl_ios_documents_dir()"), "{ios}");

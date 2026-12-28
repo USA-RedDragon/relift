@@ -14,6 +14,7 @@ pub(super) fn is_path(path: &Path) -> bool {
 
 pub(super) struct Boot {
     pub(super) srl: PathBuf,
+    pub(super) content_id: u32,
     title: u64,
     size: u64,
 }
@@ -54,6 +55,7 @@ impl Boot {
         let id = u32::from_be_bytes(entry[..4].try_into().ok()?);
         Some(Self {
             srl: path.with_file_name(format!("{id:08x}.app")),
+            content_id: id,
             title: u64::from_be_bytes(header[0x18C..0x194].try_into().ok()?),
             size: u64::from_be_bytes(entry[8..16].try_into().ok()?),
         })

@@ -79,6 +79,8 @@ typedef struct rl_nds_program {
     /** @brief Optional hook-only bundled mod table. */
     const rl_mods *mods;
     const struct rl_teak_upload *teak_images;
+    /** @brief The boot content ID of an installed DSi title, or NULL when not supplied. */
+    const uint32_t *dsi_content_id;
 } rl_nds_program;
 
 /**

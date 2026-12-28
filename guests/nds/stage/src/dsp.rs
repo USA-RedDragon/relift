@@ -170,10 +170,14 @@ mod tests {
             slot1: Vec::new(),
             args: Vec::new(),
             image_id: [0; 32],
+            dsi_content_id: (case == "mixed").then_some(0x1020_3040),
         };
         let parsed = relift_nds_formats::Rom::parse(&p.rom).unwrap();
         let files = Program {
-            host: relift_nds::program::Host::MAIN,
+            host: relift_nds::program::Host {
+                dsi_content_id: p.dsi_content_id,
+                ..relift_nds::program::Host::MAIN
+            },
             title: case,
             units: &[],
             wasi: false,
@@ -191,6 +195,12 @@ mod tests {
         if case == "mixed" {
             let table = std::fs::read_to_string(dir.join("teak_0/table.c")).unwrap();
             assert!(table.contains("rl_nds_teak_0_pc_7"));
+            let emitted = std::fs::read_to_string(dir.join("program.c")).unwrap();
+            assert!(
+                emitted.contains(
+                    "rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"
+                )
+            );
         }
         assert!(!files.iter().any(|path| path.ends_with("unit.c")));
         #[cfg(target_os = "linux")]

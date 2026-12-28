@@ -9,6 +9,7 @@
 //! layers. The program boots the cartridge without a BIOS image and runs
 //! headless.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 mod dsp;
@@ -221,7 +222,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let title = cartridge_title(&rom, &h.title);
     let source = relift_stage::canonical(path)?;
     let sha = relift_nds_formats::checksum::hex(&relift_nds_formats::checksum::sha256(&rom));
-    let text = format!(
+    let mut text = format!(
         "# The project file, written by relift import.\n\n[game]\nguest = \"nds\"\ntitle = {}\ngame_code = {}\nversion = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n\n# The run: ticks of the 67 MHz ARM9 clock after which the program stops\n# with a report (0: never), and ARM9 words it prints at the end. A DSi image\n# boots in DSi mode; console = \"ds\" boots a DSi-enhanced one as a DS.\n[nds]\nmax_ticks = 0\npeek = []\n",
         quote(&title),
         quote(&h.game_code),
@@ -229,6 +230,9 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
         quote(&out.display().to_string()),
         quote(&source.display().to_string()),
     );
+    if let Some(boot) = boot {
+        writeln!(text, "dsi_content_id = {:#010x}", boot.content_id)?;
+    }
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
@@ -302,6 +306,7 @@ struct Project {
     args: Vec<String>,
     slot1: Vec<PathBuf>,
     dsi: bool,
+    dsi_content_id: Option<u32>,
 }
 
 /// The project supplies one native Slot-1 initializer, possibly split over
@@ -340,6 +345,20 @@ fn slot1_sources(nds: Option<&toml::Value>, root: &Path) -> Result<Vec<PathBuf>,
     Ok(files)
 }
 
+fn dsi_content_id(nds: Option<&toml::Value>, rom: &[u8]) -> Result<Option<u32>, BoxError> {
+    let Some(v) = nds.and_then(|n| n.get("dsi_content_id")) else {
+        return Ok(None);
+    };
+    let id = v
+        .as_integer()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or("nds.dsi_content_id must be an unsigned 32-bit integer")?;
+    if dsi_srl_title(rom).is_none() {
+        return Err("nds.dsi_content_id requires a DSiWare SRL".into());
+    }
+    Ok(Some(id))
+}
+
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
@@ -347,6 +366,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let input = tk.cartridge(g, ROM_FILE, None)?;
     let console = console_option(t.get("nds"))?;
     let dsi = check_console(&input.bytes, console)?;
+    let dsi_content_id = dsi_content_id(t.get("nds"), &input.bytes)?;
     Ok(Project {
         image_id: tk.verify(&input, &input.bytes)?,
         rom: input.bytes,
@@ -354,6 +374,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         args: run_args(t.get("nds")),
         slot1: slot1_sources(t.get("nds"), Path::new("."))?,
         dsi,
+        dsi_content_id,
     })
 }
 
@@ -602,6 +623,7 @@ pub fn build(
         save: if cross.is_some() { "battery.sav" } else { "" },
         slot1: !p.slot1.is_empty(),
         teak: false,
+        dsi_content_id: p.dsi_content_id,
     };
     let mut prog = dsp::Program {
         host,

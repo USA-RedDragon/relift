@@ -858,6 +858,13 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
     }
     let root = tiny::scratch("e2e-nds-dsi-exclusive");
     let (project, cache) = dsi_project(&root, 3);
+    let manifest = project.join("relift.toml");
+    let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+    let metadata = "dsi_content_id = 0x00000001\n";
+    assert!(
+        text.contains(metadata),
+        "TMD boot content ID missing from manifest"
+    );
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
@@ -865,6 +872,9 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
         stderr.contains("in 3 units, 0 instructions not lifted"),
         "{stderr}"
     );
+    let program = root.join("cache/projects/sample/build/host/c/program.c");
+    let emitted = std::fs::read_to_string(&program).expect("program.c");
+    assert!(emitted.contains(".dsi_content_id = &(const uint32_t){0x00000001u}"));
     let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
         .args([
             "--headless",
@@ -880,8 +890,17 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
     assert!(out.status.success(), "{stdout}{stderr}");
     assert!(stderr.contains("unfound 0"), "{stderr}");
     assert_eq!(peeks(&stdout), [0x51, 3, 1, 0x9A1D, 0x1D7]);
-    let manifest = project.join("relift.toml");
-    let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+    let text = text.replace(metadata, "");
+    relift_cache::write_if_changed(&manifest, text.as_bytes())
+        .expect("legacy relift.toml is writable");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let emitted = std::fs::read_to_string(&program).expect("legacy program.c");
+    assert!(emitted.contains(".dsi_content_id = NULL"));
     let text = text.replace("[nds]\n", "[nds]\nconsole = \"ds\"\n");
     relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
