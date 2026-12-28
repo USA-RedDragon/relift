@@ -455,7 +455,8 @@ int64_t rl_orbis_sys_thr_new(const rl_orbis_call *k)
         return -RL_ORBIS_EFAULT;
     if ((uint32_t)p[8] || p[9] || p[10] || p[11] || p[12])
         rl_orbis_stop("orbis-syscall", "thr_new: unsupported flags, priority or extensions");
-    if (!t_self || !rl_orbis_guest_accessible(p[0], 1, RL_VM_X) || !rl_dispatch_find_ctx(k->c, p[0]))
+    if (!t_self || !rl_orbis_guest_accessible(p[0], 1, RL_VM_X) ||
+        (!rl_dispatch_find_ctx(k->c, p[0]) && !rl_orbis_image_entry(p[0])))
         rl_orbis_stop("orbis-syscall", "thr_new: missing lifted entry");
     if (p[3] < 24 || p[2] > UINT64_MAX - p[3] || !rl_orbis_guest_accessible(p[2], p[3], RL_VM_RW) ||
         !p[4] || !rl_orbis_guest_accessible(p[4], RL_ORBIS_TCB_SIZE, RL_VM_RW))

@@ -22,6 +22,7 @@
 #include "compute.h"
 #include "draw.h"
 #include <relift/finish.h>
+#include <relift/x64/native.h>
 #include <relift/window.h>
 #include "agc_tess.h"
 #include "hle_handlers.h"
@@ -120,6 +121,11 @@ int32_t rl_orbis_module_handle(uint64_t addr)
         return 0;
     const size_t index = (size_t)(image - g_agc->images);
     return index < INT32_MAX ? (int32_t)(index + 1) : 0;
+}
+
+bool rl_orbis_image_entry(uint64_t addr)
+{
+    return g_agc && g_agc->whole_image && rl_orbis_find_image(g_agc, addr) && rl_orbis_guest_accessible(addr, 1, RL_VM_X);
 }
 
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
@@ -949,12 +955,93 @@ static uint64_t thread_return(rl_ctx *c, uint8_t *mem)
     return (uint64_t)rl_guest_fatal(c, "orbis", "a guest function returned to the host return address %#" PRIx64 " outside a host call", c->pc);
 }
 
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
+static int trap(rl_ctx *c, uint8_t *mem, uint32_t code);
+static atomic_uint_fast64_t crossings;
+
+static void report_crossings(void)
+{
+    fprintf(stderr, "native-x64-crossings: %" PRIuFAST64 "\n", atomic_load(&crossings));
+}
+
+static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
+{
+    rl_x64_image_stop stop = {0};
+    if (!rl_orbis_guest_accessible(c->pc, 1, RL_VM_X))
+        rl_stop("orbis-native-fault", "entry outside executable guest memory");
+    int entered = rl_x64_native_image(c, &stop);
+    if (entered == -2)
+        rl_stop("native-x64-capacity", "all 128 alternate stacks in use");
+    if (entered)
+        rl_stop("native-x64-unavailable", "need FSGSBASE, AVX state, signal delivery and Syscall User Dispatch");
+    atomic_fetch_add_explicit(&crossings, 1, memory_order_relaxed);
+    if (stop.event == RL_X64_IMAGE_SYSCALL) {
+        c->r[RL_X64_RCX] = c->pc;
+        c->r[RL_X64_R11] = rl_x64_rflags(c);
+        return trap(c, mem, RL_X64_TRAP_SYSCALL) == RL_OK ? c->pc : RL_PENDING;
+    }
+    if (stop.event == RL_X64_IMAGE_FETCH) {
+        if (in_stubs(c->pc)) {
+            if (!rl_orbis_guest_accessible(c->r[RL_X64_RSP], 8, RL_VM_R))
+                rl_stop("orbis-stack", "import return address is inaccessible");
+            return call_import(c, mem);
+        }
+        if (c->entry_set && c->pc == c->entry_ra)
+            return c->pc;
+        if (c->pc == rl_orbis_thread_return_address())
+            return thread_return(c, mem);
+    }
+    for (size_t i = 0; i < g_agc->missing_data_count; ++i) {
+        const rl_orbis_missing_data *d = &g_agc->missing_data[i];
+        if (stop.address - d->addr < d->size)
+            rl_stop("orbis-data", "%s", d->message);
+    }
+    rl_stop("orbis-native-fault", "guest signal %d at pc %#" PRIx64, stop.signal_number, c->pc);
+}
+
+static void map_image(const rl_orbis_program *p)
+{
+    unsigned different;
+    const char *mode = getenv("RELIFT_ORBIS_HOST_FP");
+    bool permit = mode && !strcmp(mode, "1");
+    rl_report_info("RELIFT_ORBIS_HOST_FP", permit ? "1" : "0");
+    const char *missing = rl_x64_image_profile(&different);
+    if (missing)
+        rl_stop("native-x64-feature", "missing %s", missing);
+    const char *families[] = {"none", "RCP", "RSQRT", "RCP/RSQRT"};
+    if (different && !permit)
+        rl_stop("native-x64-profile", "Zen 2 mismatch: %s", families[different]);
+    fprintf(stderr, "native-x64-profile: RELIFT_ORBIS_HOST_FP=%d mismatch=%s host CPUID/TSC\n", permit, families[different]);
+    rl_vm *vm = rl_orbis_vm();
+    if (!vm->native_exec || !vm->linked_only)
+        rl_stop("native-x64-address", "exact image space unavailable");
+    for (size_t i = 0; i < p->segment_count; i++) {
+        const rl_orbis_segment *s = &p->segments[i];
+        if (!(s->prot & RL_ORBIS_PROT_EXEC))
+            continue;
+        rl_vm_block block;
+        if ((s->prot & RL_ORBIS_PROT_WRITE) || s->size != s->data_size || !s->data ||
+            !rl_vm_uniform(vm, s->addr, s->size, &block) || block.perm != (RL_VM_R | RL_VM_X) ||
+            memcmp((const void *)(uintptr_t)s->addr, s->data, s->size) ||
+            rl_vm_map_host_file(vm, s->addr, s->data, s->size, NULL, 0))
+            rl_stop("native-x64-address", "cannot place immutable linked text");
+    }
+    atomic_store(&crossings, 0);
+    if (!rl_at_runtime_finish(report_crossings))
+        rl_stop("native-x64-unavailable", "cannot register crossing counter");
+}
+#endif
+
 rl_fn rl_orbis_miss(rl_ctx *c, uint64_t target)
 {
     if (in_stubs(target))
         return call_import;
     if (target == rl_orbis_thread_return_address())
         return thread_return;
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
+    if (g_agc && g_agc->whole_image)
+        return whole_step;
+#endif
     rl_fn f = rl_dispatch_find(target);
     if (f)
         return f;
@@ -1256,6 +1343,8 @@ static bool lifted_target(const rl_orbis_program *p, uint64_t addr)
 {
     if (!rl_orbis_guest_accessible(addr, 1, RL_VM_X))
         return false;
+    if (p->whole_image)
+        return true;
     rl_fn bound = rl_dispatch_find(addr);
     if (!bound)
         return false;
@@ -1616,9 +1705,9 @@ static int start(companion_run *run)
         return 64 + 9;
     if (p->gfx10 && (!rl_orbis_compute_require() || !rl_orbis_draw_require()))
         return 64 + 9;
-    if (p->native_unit && !rl_cfg()->loaded)
+    if ((p->whole_image || p->native_unit) && !rl_cfg()->loaded)
         rl_config_load();
-    const bool want_native = p->native_unit != NULL;
+    const bool want_native = p->whole_image || p->native_unit != NULL;
     int space = p->gfx10 ? rl_orbis_init_ps5_space(p->app0, want_native, p->import_count) : rl_orbis_init_space(p->app0, want_native);
     if (space != 0)
         return 64 + 1;
@@ -1668,9 +1757,16 @@ static int start(companion_run *run)
             return 64 + 2;
     if (p->gfx10)
         rl_orbis_set_image_headers(p->segments, p->segment_count);
+    if (p->whole_image) {
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
+        map_image(p);
+#else
+        rl_stop("native-x64-unavailable", "development Linux x86-64 build required");
+#endif
+    }
     rl_startup *tx = rl_startup_begin();
     bool direct = p->native_unit && rl_orbis_vm()->native_exec;
-    if (rl_startup_flat(tx, p->code_lo, p->code_hi, p->units, p->unit_count, NULL) != 0 ||
+    if (rl_startup_flat(tx, p->code_lo, p->whole_image ? p->code_lo + 1 : p->code_hi, p->units, p->unit_count, NULL) != 0 ||
         (direct && rl_startup_units(tx, &p->native_unit, 1) != 0)) {
         rl_startup_abort(tx);
         return 64 + 4;

@@ -76,7 +76,8 @@ uint64_t h_sceAvPlayerInitEx(rl_orbis_call *k)
         rl_orbis_stop("orbis-avplayer", "sceAvPlayerInitEx: unsupported initialization profile");
     if (!output || !rl_orbis_guest_accessible(output, sizeof(uint64_t), RL_VM_W))
         rl_orbis_stop("orbis-avplayer", "sceAvPlayerInitEx: unwritable handle output");
-    if (!rl_dispatch_find(init.allocate) || !rl_dispatch_find(init.release))
+    if ((!rl_dispatch_find(init.allocate) && !rl_orbis_image_entry(init.allocate)) ||
+        (!rl_dispatch_find(init.release) && !rl_orbis_image_entry(init.release)))
         rl_orbis_stop("orbis-avplayer", "sceAvPlayerInitEx: memory callbacks must be lifted guest functions");
     avplayer *p = calloc(1, sizeof *p);
     if (!p)

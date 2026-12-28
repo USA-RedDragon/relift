@@ -410,6 +410,7 @@ typedef struct rl_orbis_program {
     size_t image_count;
     /** @brief Optional linked entry unit, selected only if the exact window was reserved. */
     const rl_unit *native_unit;
+    bool whole_image;
     const rl_orbis_indirect *indirect;
     size_t indirect_count;
 } rl_orbis_program;
