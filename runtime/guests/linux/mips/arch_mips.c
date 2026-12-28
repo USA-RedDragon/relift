@@ -123,7 +123,15 @@ uint64_t rl_mips_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 
 int rl_mips_fault(rl_ctx *c, uint8_t *mem, uint32_t cause, uint64_t pc, uint64_t insn)
 {
-    (void)mem;
+    if (cause == UINT32_C(0x100d)) {
+        unsigned code = (insn & UINT64_C(0xfc000000)) ? 0 : (unsigned)(insn >> 6) & 1023u;
+        if (code == 0 || code == 7) {
+            c->pc = pc;
+            c->excl.armed = false;
+            lx_signal_raise(code == 7 ? L_SIGFPE : L_SIGTRAP, code == 7 ? 1 : 128);
+            return lx_signal_deliver(c, mem);
+        }
+    }
     if ((cause & ~UINT32_C(0x100)) == UINT32_C(0x100c))
         return rl_guest_stop_at(c, "MIPS32 integer overflow", pc, "MIPS32r2 signed integer overflow (word 0x%08llx)", (unsigned long long)insn);
     return rl_guest_stop_at(c, "MIPS32 trap", pc, "unsupported MIPS32 exception %u (word 0x%08llx)", cause, (unsigned long long)insn);
@@ -180,7 +188,8 @@ static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
 {
     if (a[3] != MIPS_SIGSET_BYTES)
         return -L_EINVAL;
-    if (a[0] != MIPS_SIGUSR1)
+    int sig = a[0] == MIPS_SIGUSR1 ? L_SIGUSR1 : (int)a[0];
+    if (a[0] != MIPS_SIGUSR1 && a[0] != L_SIGTRAP && a[0] != L_SIGFPE)
         return signal_stop(c, "unsupported MIPS o32 rt_sigaction signal number");
     lx_sigaction next = {0};
     if (a[1]) {
@@ -194,14 +203,14 @@ static int64_t sys_rt_sigaction(rl_ctx *c, const uint64_t a[6])
         next.flags = in[0] ? L_SA_SIGINFO : 0;
     }
     if (a[2]) {
-        const lx_sigaction *old = &lx.sig[L_SIGUSR1];
+        const lx_sigaction *old = &lx.sig[sig];
         const uint32_t out[MIPS_SIGACTION_WORDS] = {
             old->flags ? MIPS_SA_SIGINFO : 0, (uint32_t)old->handler,
         };
         if (!lx_put_u32s(a[2], out, MIPS_SIGACTION_WORDS))
             return -L_EFAULT;
     }
-    return a[1] ? lx_sigaction_swap(L_SIGUSR1, &next, NULL) : 0;
+    return a[1] ? lx_sigaction_swap(sig, &next, NULL) : 0;
 }
 
 static int64_t sys_mmap2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -332,14 +341,20 @@ uint64_t lx_arch_frame_place(uint64_t sp) { return (sp - 32 - FRAME_BYTES) & ~UI
 int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const lx_pending_sig *p, const lx_sigaction *act, uint64_t resume)
 {
     (void)mem;
-    if (sig != L_SIGUSR1 || p->full || p->code != L_SI_TKILL || act->flags != L_SA_SIGINFO ||
+    bool fault = sig == L_SIGTRAP || sig == L_SIGFPE;
+    uint32_t signo = fault ? (uint32_t)sig : MIPS_SIGUSR1;
+    if ((!fault && (sig != L_SIGUSR1 || p->code != L_SI_TKILL)) || p->full || act->flags != L_SA_SIGINFO ||
         lx_cur()->altstack_size || lx_cur()->blocked || c->signal_frame)
         return -1;
     uint8_t out[FRAME_BYTES] = {0};
-    rl_st32(out, FRAME_INFO, lx_g32(MIPS_SIGUSR1));
+    rl_st32(out, FRAME_INFO, lx_g32(signo));
     rl_st32(out, FRAME_INFO + 4, lx_g32((uint32_t)p->code));
-    rl_st32(out, FRAME_INFO + 12, lx_g32((uint32_t)p->pid));
-    rl_st32(out, FRAME_INFO + 16, lx_g32(p->uid));
+    if (sig == L_SIGFPE) {
+        rl_st32(out, FRAME_INFO + 12, lx_g32((uint32_t)resume));
+    } else if (!fault) {
+        rl_st32(out, FRAME_INFO + 12, lx_g32((uint32_t)p->pid));
+        rl_st32(out, FRAME_INFO + 16, lx_g32(p->uid));
+    }
     rl_st32(out, FRAME_UC + 16, lx_g32(L_SS_DISABLE));
     rl_st64(out, FRAME_PC, lx_g64(resume));
     for (unsigned i = 1; i < 32; ++i)
@@ -349,7 +364,7 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
     if (!lx_put(frame, out, sizeof out))
         return -1;
     c->signal_frame = (uint32_t)frame;
-    c->r[4] = MIPS_SIGUSR1;
+    c->r[4] = signo;
     c->r[5] = (uint32_t)frame + FRAME_INFO;
     c->r[6] = (uint32_t)frame + FRAME_UC;
     c->r[25] = (uint32_t)act->handler;
