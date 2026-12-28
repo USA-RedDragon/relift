@@ -2,7 +2,7 @@ use super::{ImportSpec, Spec, build, rip, synth, tiny, unsupported};
 
 const DATA: u32 = 0x804000;
 const FRAME: u32 = DATA + 0x10000;
-const GOT: i32 = 0xa08000;
+const GOT: i32 = 0x1408000;
 
 fn words(data: &mut [u8], at: usize, values: &[u32]) {
     for (out, value) in data[at..].as_chunks_mut::<4>().0.iter_mut().zip(values) {
@@ -25,7 +25,7 @@ fn shader(data: &mut [u8], at: usize, stage: u8, regs: &[u32], ctx: &[u32], code
 }
 
 fn image() -> Vec<u8> {
-    let mut data = vec![0; 0xa00000 + 0x4000];
+    let mut data = vec![0; 0x1400000 + 0x4000];
     shader(
         &mut data,
         0x2000,
@@ -139,6 +139,7 @@ fn image() -> Vec<u8> {
     ];
     words(&mut data, 0x400, &commands);
     words(&mut data, 0x180, &[FRAME]);
+    words(&mut data, 0x1a0, &[FRAME + 0xa00000]);
     words(
         &mut data,
         0x380,
@@ -156,7 +157,7 @@ fn image() -> Vec<u8> {
         }
         words(&mut data, 0x3000 + i * 4, &[offset]);
     }
-    let mut code = vec![
+    let worker = [
         0x48, 0x83, 0xec, 24, 0x31, 0xc0, 0x48, 0x89, 4, 0x24, 0x48, 0x89, 0x44, 0x24, 8,
     ];
     let call = |code: &mut Vec<u8>, slot: i32| rip(code, &[0xff, 0x15], GOT + 8 * slot);
@@ -173,6 +174,18 @@ fn image() -> Vec<u8> {
             code.extend(value.to_le_bytes());
         }
     };
+    let mut code = Vec::new();
+    args(&mut code, &[DATA + 0x300, 0, DATA - 0x4000 + 128, 0, 0]);
+    call(&mut code, 8);
+    code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+    args(&mut code, &[0, DATA + 0x310]);
+    rip(&mut code, &[0x48, 0x8b, 0x3d], 0x4300);
+    call(&mut code, 9);
+    code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+    rip(&mut code, &[0x8b, 0x3d], 0x4310);
+    call(&mut code, 7);
+    code.resize(128, 0xcc);
+    code.extend(worker);
     args(&mut code, &[255, 0, 0, 0]);
     call(&mut code, 0);
     code.extend([0x41, 0x89, 0xc4]);
@@ -180,34 +193,51 @@ fn image() -> Vec<u8> {
     code.extend([0x48, 0xbe]);
     code.extend(0x8000000022000000_u64.to_le_bytes());
     call(&mut code, 1);
-    args(&mut code, &[0, 0, 2, DATA + 0x180, 1, DATA + 0x100]);
+    args(&mut code, &[0, 0, 2, DATA + 0x180, 2, DATA + 0x100]);
     code.extend([0x44, 0x89, 0xe7]);
     call(&mut code, 2);
-    args(&mut code, &[DATA + 0x380]);
-    call(&mut code, 6);
-    code.extend([0x31, 0xc9]);
-    let start = code.len();
-    for (op, addr) in [
-        ([0x8b, 0x14, 0x8d], DATA + 0x3000),
-        ([0x8b, 4, 0x8d], DATA + 0x5000),
-        ([0x89, 4, 0x95], FRAME),
-    ] {
-        code.extend(op);
-        code.extend(addr.to_le_bytes());
+    for frame in 0..4_u32 {
+        let index = frame & 1;
+        code.extend([0xc7, 4, 0x25]);
+        code.extend((DATA + 0x44c).to_le_bytes());
+        code.extend(((1 - index) * 0x3f800000).to_le_bytes());
+        args(&mut code, &[DATA + 0x380]);
+        call(&mut code, 6);
+        code.extend([0x31, 0xc9]);
+        let start = code.len();
+        for (op, addr) in [
+            ([0x8b, 0x14, 0x8d], DATA + 0x3000),
+            ([0x8b, 4, 0x8d], DATA + 0x5000),
+            ([0x89, 4, 0x95], FRAME + index * 0xa00000),
+        ] {
+            code.extend(op);
+            code.extend(addr.to_le_bytes());
+        }
+        code.extend([0xff, 0xc1, 0x81, 0xf9, 0, 4, 0, 0, 0x72]);
+        code.push(0u8.wrapping_sub(u8::try_from(code.len() + 1 - start).unwrap()));
+        args(&mut code, &[0, 2 + index, 1, frame + 1]);
+        code.extend([0x44, 0x89, 0xe7]);
+        call(&mut code, 3);
+        let wait = code.len();
+        code.extend([0x44, 0x89, 0xe7]);
+        call(&mut code, 4);
+        args(&mut code, &[0, DATA + 0x200]);
+        code.extend([0x44, 0x89, 0xe7]);
+        call(&mut code, 5);
+        rip(&mut code, &[0x81, 0x3d], 0x4200 - 4);
+        code.extend((frame + 1).to_le_bytes());
+        code.push(0x75);
+        code.push(0u8.wrapping_sub(u8::try_from(code.len() + 1 - wait).unwrap()));
+        for (offset, value) in [(0x4218, frame + 1), (0x4238, index + 2)] {
+            rip(&mut code, &[0x81, 0x3d], offset - 4);
+            code.extend(value.to_le_bytes());
+            code.extend([0x74, 2, 15, 11]);
+        }
+        code.extend([0x41, 0xbd, 4, 0, 0, 0, 0x44, 0x89, 0xe7]);
+        call(&mut code, 4);
+        code.extend([0x41, 0xff, 0xcd, 0x75, 0xf2]);
     }
-    code.extend([0xff, 0xc1, 0x81, 0xf9, 0, 4, 0, 0, 0x72]);
-    code.push(0u8.wrapping_sub(u8::try_from(code.len() + 1 - start).unwrap()));
-    args(&mut code, &[0, 2, 1, 37]);
-    code.extend([0x44, 0x89, 0xe7]);
-    call(&mut code, 3);
-    code.extend([0x41, 0xbd, 60, 0, 0, 0, 0x44, 0x89, 0xe7]);
-    call(&mut code, 4);
-    code.extend([0x41, 0xff, 0xcd, 0x75, 0xf2]);
-    args(&mut code, &[0, DATA + 0x200]);
-    code.extend([0x44, 0x89, 0xe7]);
-    call(&mut code, 5);
-    rip(&mut code, &[0x8b, 0x3d], 0x4218);
-    call(&mut code, 7);
+    code.extend([0xb8, 37, 0, 0, 0, 0x48, 0x83, 0xc4, 24, 0xc3]);
     let imports = |lib: &str, id, funcs: &[&str]| ImportSpec {
         library: lib.into(),
         library_id: id,
@@ -233,7 +263,11 @@ fn image() -> Vec<u8> {
                     ],
                 ),
                 imports("libSceAgcDriver", 3, &["sceAgcDriverSubmitDcb"]),
-                imports("libkernel", 4, &["_exit"]),
+                imports(
+                    "libkernel",
+                    4,
+                    &["_exit", "scePthreadCreate", "scePthreadJoin"],
+                ),
             ],
             ..Spec::default()
         },
@@ -258,39 +292,50 @@ fn whole_draw() {
     };
     let capture = root.join("capture");
     std::fs::create_dir_all(&capture).unwrap();
-    let out = relift_proc::command(dir.join("draw"))
-        .current_dir(root.join("draw"))
-        .env("VK_DRIVER_FILES", icd)
-        .env("VK_ICD_FILENAMES", icd)
-        .env("VK_LOADER_LAYERS_DISABLE", "~implicit~")
-        .env("RELIFT_VIDEO", "offscreen")
-        .env("RELIFT_PICTURE_FILTER", "integer")
-        .env("RELIFT_UPSCALER", "off")
-        .env("RELIFT_PRESENT_CAPTURE", &capture)
-        .args(["--relift-set", "picture.aa=off"])
-        .output()
-        .unwrap();
+    let out = tiny::deadline::child_output(
+        relift_proc::command(dir.join("draw"))
+            .current_dir(root.join("draw"))
+            .env("VK_DRIVER_FILES", icd)
+            .env("VK_ICD_FILENAMES", icd)
+            .env("VK_LOADER_LAYERS_DISABLE", "~implicit~")
+            .env("RELIFT_VIDEO", "offscreen")
+            .env("RELIFT_PICTURE_FILTER", "integer")
+            .env("RELIFT_UPSCALER", "off")
+            .env("RELIFT_PRESENT_CAPTURE", &capture)
+            .args(["--relift-set", "picture.aa=off"]),
+        std::time::Duration::from_secs(30),
+    )
+    .unwrap();
     if !unsupported(&out) {
         assert_eq!(out.status.code(), Some(37), "{out:?} {built:?}");
-        let f = std::fs::File::open(capture.join("present-000001-d000001.png")).unwrap();
-        let mut reader = png::Decoder::new(std::io::BufReader::new(f))
-            .read_info()
-            .unwrap();
-        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
-        let frame = reader.next_frame(&mut bytes).unwrap();
-        assert_eq!((frame.width, frame.height), (1920, 1080));
-        for (i, p) in bytes[..frame.buffer_size()]
-            .chunks_exact(frame.color_type.samples())
-            .enumerate()
-        {
-            let expected = if i % 1920 < 16 && i / 1920 < 16 {
-                [255, 0, 255]
-            } else {
-                [0; 3]
-            };
-            assert_eq!(p[..3], expected, "pixel {i}");
+        let mut files: Vec<_> = std::fs::read_dir(&capture)
+            .unwrap()
+            .map(|file| file.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|s| s == "png"))
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 4);
+        for (seq, path) in files.iter().enumerate() {
+            let f = std::fs::File::open(path).unwrap();
+            let mut reader = png::Decoder::new(std::io::BufReader::new(f))
+                .read_info()
+                .unwrap();
+            let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+            let frame = reader.next_frame(&mut bytes).unwrap();
+            assert_eq!((frame.width, frame.height), (1920, 1080));
+            for (i, p) in bytes[..frame.buffer_size()]
+                .chunks_exact(frame.color_type.samples())
+                .enumerate()
+            {
+                let expected = if i % 1920 < 16 && i / 1920 < 16 {
+                    [if seq % 2 == 0 { 255 } else { 0 }, 0, 255]
+                } else {
+                    [0; 3]
+                };
+                assert_eq!(p[..3], expected, "pixel {i}");
+            }
         }
-        eprintln!("whole_draw: verified the 1920x1080 guest frame");
+        eprintln!("whole_draw: verified four alternating 1920x1080 guest frames");
     }
     std::fs::remove_dir_all(root).unwrap();
 }
