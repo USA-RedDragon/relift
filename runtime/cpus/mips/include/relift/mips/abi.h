@@ -718,6 +718,8 @@ static inline void rl_mips_dcache(rl_ctx *c, uint64_t vaddr, uint32_t write, uin
 RL_RUNTIME_API void rl_mips_cp0_sync(rl_ctx *c);
 /** @brief Count now (Count advances every second PClock cycle); also stores it in cp0_count. */
 RL_RUNTIME_API uint32_t rl_mips_count(rl_ctx *c);
+/** @brief Write Count from a retiring guest instruction, with its first increment delayed one cycle. */
+RL_RUNTIME_API void rl_mips_write_count(rl_ctx *c, uint32_t value);
 
 /**
  * @brief The slow path of a guard of the block at pc with code (EXC + ExcCode

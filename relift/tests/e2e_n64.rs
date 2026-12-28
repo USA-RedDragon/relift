@@ -339,6 +339,66 @@ fn vr4300_cop1_load_dependency_uses_the_guest_register_bank() {
 }
 
 #[test]
+fn vr4300_count_write_holds_the_first_three_readbacks() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let count = |dst| i(0x10, 0, dst, 9 << 11);
+    let seeds = [0u32, 100, 0x1234, 0x0800_0000, 0xFFFF_FFFC, 0xFFFF_FFFF];
+    let mut boot = vec![lui(T5, 0xA034)];
+    for (probe, seed) in seeds.into_iter().enumerate() {
+        let slot = u16::try_from(probe * 16).unwrap();
+        boot.extend([
+            lui(T0, (seed >> 16) as u16),
+            ori(T0, T0, seed as u16),
+            ori(T6, 0, 2),
+        ]);
+        while !boot.len().is_multiple_of(8) {
+            boot.push(NOP);
+        }
+        boot.extend([
+            NOP,
+            i(0x10, 4, T0, 9 << 11),
+            count(T1),
+            count(T2),
+            count(T3),
+            count(T4),
+            addiu(T6, T6, -1),
+            bne(T6, 0, -8),
+            NOP,
+            sw(T1, slot, T5),
+            sw(T2, slot + 4, T5),
+            sw(T3, slot + 8, T5),
+            sw(T4, slot + 12, T5),
+        ]);
+    }
+    boot.extend([ori(T6, 0, 0xC091), sw(T6, 96, T5), bne(0, T5, -1), NOP]);
+    let end = 0x1000 + boot.len() * 4;
+    let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    image[end..0x2000].fill(0);
+    let Some((root, _)) = build_and_run("e2e-n64-count-hazard", &image) else {
+        return;
+    };
+    let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    let word = |i: usize| {
+        let at = 0x34_0000 + 4 * i;
+        u32::from_be_bytes(ram[at..at + 4].try_into().unwrap())
+    };
+    assert_eq!(word(24), 0xC091, "all Count probes ran");
+    for (probe, seed) in seeds.into_iter().enumerate() {
+        assert_eq!(
+            std::array::from_fn(|i| word(4 * probe + i)),
+            [seed, seed, seed, seed.wrapping_add(1)],
+            "Count readback after writing {seed:08x}"
+        );
+    }
+}
+
+#[test]
 fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
     let mut image = synth::rom(&synth::Spec {
         entry: 0x8000_1000,

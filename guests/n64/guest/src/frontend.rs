@@ -52,6 +52,8 @@ pub const CALL: &str = "n64.call";
 pub const COUNT: &str = "n64.count";
 /// The intrinsic that issues a Wired register write.
 pub const WIRED: &str = "n64.wired";
+/// A retiring guest instruction that writes Count.
+const COUNT_WRITE: &str = "n64.count.write";
 /// The intrinsic that ends the budget after a CP0 write the runtime must
 /// see; the block's sync point then calls `rl_n64_cp0_sync`.
 pub const CP0_SYNC: &str = "n64.cp0_sync";
@@ -297,10 +299,17 @@ fn reshape(b: &mut Block, s: &Shape) {
         let m = |v: &Value| map[v.index()];
         let op = match inst.op {
             Op::Get(r) if r == regs::CP0_COUNT => Op::intrinsic(COUNT, Vec::new()),
-            Op::Set(r, v) if r == regs::CP0_WIRED => {
+            Op::Set(r, v) if r == regs::CP0_WIRED || r == regs::CP0_COUNT => {
                 let mut args = vec![m(&v)];
                 args.extend(slot_runs);
-                Op::intrinsic(WIRED, args)
+                Op::intrinsic(
+                    if r == regs::CP0_COUNT {
+                        COUNT_WRITE
+                    } else {
+                        WIRED
+                    },
+                    args,
+                )
             }
             Op::TickIf(run, n) => {
                 let run = m(&run);
@@ -594,6 +603,10 @@ impl Frontend for N64 {
             }
             (ICACHE, [pc]) => format!("rl_mips_icache(c, (uint64_t)({pc}))"),
             (COUNT, []) => "rl_mips_count(c)".into(),
+            (COUNT_WRITE, [v]) => format!("rl_mips_write_count(c, (uint32_t)({v}))"),
+            (COUNT_WRITE, [v, run]) => {
+                format!("(({run}) ? rl_mips_write_count(c, (uint32_t)({v})) : (void)0)")
+            }
             (WIRED, [v]) => format!("rl_mips_write_wired(c, (uint32_t)({v}))"),
             (WIRED, [v, run]) => {
                 format!("(({run}) ? rl_mips_write_wired(c, (uint32_t)({v})) : (void)0)")

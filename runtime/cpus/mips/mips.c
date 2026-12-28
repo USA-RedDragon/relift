@@ -116,7 +116,7 @@ static uint64_t count_now(rl_ctx *c)
         c->count_last = c->count_base;
         c->count_seen = c->cp0_count;
     }
-    return c->count_base + (now - c->count_cycle) / 2u;
+    return c->count_base + (now < c->count_cycle ? 0 : (now - c->count_cycle) / 2u);
 }
 
 static void store_count(rl_ctx *c, uint64_t now)
@@ -131,6 +131,12 @@ void rl_mips_set_count(rl_ctx *c, uint32_t value)
     c->count_cycle = cycle(c);
     c->count_last = value;
     store_count(c, value);
+}
+
+void rl_mips_write_count(rl_ctx *c, uint32_t value)
+{
+    rl_mips_set_count(c, value);
+    c->count_cycle++;
 }
 
 /* coverage: n64/modes vr4300.cp0.9 */
@@ -161,7 +167,10 @@ uint64_t rl_mips_timer_cycles(rl_ctx *c)
     uint64_t remaining = (uint32_t)(c->cp0_compare - (uint32_t)now);
     if (!remaining)
         remaining = UINT64_C(1) << 32;
-    return remaining * 2u - ((cycle(c) - c->count_cycle) & 1u);
+    const uint64_t clock = cycle(c);
+    if (clock < c->count_cycle)
+        return remaining * 2u + (c->count_cycle - clock);
+    return remaining * 2u - ((clock - c->count_cycle) & 1u);
 }
 
 bool rl_mips_irq_pending(const rl_ctx *c)
