@@ -101,16 +101,15 @@ static uint64_t entry_end_display(rl_ctx *c, uint8_t *mem)
 {
     uint64_t pending = normal_exit ? (uint64_t)rl_3ds_svc(c, mem, 0x03) : RL_OK;
     ctr_lock();
-    struct timespec deadline;
-    timespec_get(&deadline, TIME_UTC);
-    deadline.tv_sec++;
     if (!normal_exit) {
         ctr_gsp_reg_write(CTR_GX_REGS + 0x400u, UINT32_MAX);
         ctr_gsp_reg_write(CTR_GX_REGS + 0x424u, UINT32_MAX);
-        while (!ctr_p.exiting && pthread_cond_timedwait(&ctr_p.timer_cv, &ctr_p.lock, &deadline) == 0) {}
+        while (!ctr_p.exiting)
+            pthread_cond_wait(&ctr_p.exit_cv, &ctr_p.lock);
     }
     saw_exit = ctr_p.exiting;
     if (saw_exit) {
+        struct timespec deadline;
         timespec_get(&deadline, TIME_UTC);
         deadline.tv_sec++;
         while (!closed && pthread_cond_timedwait(&close_cv, &ctr_p.lock, &deadline) == 0) {}
