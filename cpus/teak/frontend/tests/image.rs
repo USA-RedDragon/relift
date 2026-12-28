@@ -19,6 +19,27 @@ fn vectors_and_banked_entries_keep_distinct_addresses() {
 }
 
 #[test]
+fn root_refusals_name_the_failing_word() {
+    let words = BTreeMap::from([(0, 0x4180), (0x40000, 0x4180)]);
+    for (roots, reason) in [
+        (
+            &[0, 0x40006][..],
+            "teak.image.unmapped-root at DSP word 0x40006",
+        ),
+        (
+            &[0],
+            "teak.image.no-entry: teak.fetch.extension at DSP word 0x0",
+        ),
+        (
+            &[0x40000, 0],
+            "teak.image.no-entry: teak.fetch.extension at DSP word 0x40000",
+        ),
+    ] {
+        assert_eq!(prepare("dsp", &words, roots).err().as_deref(), Some(reason));
+    }
+}
+
+#[test]
 fn missing_extension_does_not_consume_another_page() {
     let wide = (0..=u16::MAX)
         .find(|&w| matches!(relift_cpu_teak::decode(w), Some((_, _, 2))))

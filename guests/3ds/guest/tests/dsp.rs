@@ -29,6 +29,23 @@ fn selector_cannot_admit_an_executable_stop_or_disqualify_an_operand() {
 }
 
 #[test]
+fn unsupported_reset_word_keeps_its_address() {
+    let mut bytes = fixture::autonomous(&[0x4180]);
+    bytes[0x10f] = 0;
+    let file = synth::ncch(&NcchSpec {
+        romfs: vec![("short".into(), bytes)],
+        ..Default::default()
+    });
+    let images = components(&file).unwrap();
+    let image = images.values().next().unwrap();
+    assert!(image.program.is_none());
+    assert_eq!(
+        image.reason.as_deref(),
+        Some("teak.image.no-entry: teak.fetch.extension at DSP word 0x0")
+    );
+}
+
+#[test]
 fn all_static_successors_must_be_lifted() {
     for (code, missing) in [
         (&[0x4180, 4][..], Some(4)),

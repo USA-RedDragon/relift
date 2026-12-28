@@ -56,8 +56,11 @@ pub fn prepare(symbol: &str, words: &BTreeMap<u32, u16>, roots: &[u32]) -> Resul
     {
         return Err("teak.image.symbol".into());
     }
-    if roots.is_empty() || roots.iter().any(|pc| !words.contains_key(pc)) {
-        return Err("teak.image.unmapped-root".into());
+    if roots.is_empty() {
+        return Err("teak.image.empty-roots".into());
+    }
+    if let Some(pc) = roots.iter().find(|&pc| !words.contains_key(pc)) {
+        return Err(format!("teak.image.unmapped-root at DSP word {pc:#x}"));
     }
     if words.last_key_value().is_some_and(|(&k, _)| k >= IRQ) {
         return Err("teak.fetch.page-range".into());
@@ -91,7 +94,11 @@ pub fn prepare(symbol: &str, words: &BTreeMap<u32, u16>, roots: &[u32]) -> Resul
         blocks.push((name, block, u64::from(word)));
     }
     if roots.iter().all(|r| stops.contains_key(r)) {
-        return Err(format!("teak.image.no-entry: {}", stops[&roots[0]]));
+        let pc = roots[0];
+        return Err(format!(
+            "teak.image.no-entry: {} at DSP word {pc:#x}",
+            stops[&pc]
+        ));
     }
     let count = blocks.len();
     blocks.push((format!("{symbol}_irq"), lift_interrupt(IRQ.into()), 0));
