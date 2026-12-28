@@ -3,6 +3,11 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-riscv32	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
+syscalls-riscv64	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
+syscalls-mips-o32	partial	4173 4177 4179 4181	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
+syscalls-mips-n32	partial	6045 6046 6053 6054	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
+syscalls-mips-n64	partial	5045 5046 5053 5054	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
 syscalls-riscv32	partial	26 27 28	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts return ENOSYS.
 syscalls-riscv64	partial	26 27 28	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts return ENOSYS.
 syscalls-riscv32	partial	463 464 465 466	Regular user.* attributes via dirfd and AT_EMPTY_PATH. No symlink or other namespace coverage.

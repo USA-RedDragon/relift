@@ -716,24 +716,29 @@ static long openat2_calls(void)
     static const char dir[] = "openat2-dir", file[] = "file", alias[] = "alias", value[] = "a";
     enum { N_OPENAT2 = 437 };
     if (call4(N_MKDIRAT, -100, (long)dir, 0700, 0))
-        return 111;
+        return 118;
     long root = call4(N_OPENAT, -100, (long)dir, 0200000, 0);
     long fd = call4(N_OPENAT, root, (long)file, 0101, 0600);
     if (root < 0 || fd < 0 || call4(N_WRITE, fd, (long)value, 1, 0) != 1 || call4(N_CLOSE, fd, 0, 0, 0) ||
         call4(N_SYMLINKAT, (long)file, root, (long)alias, 0))
-        return 112;
+        return 119;
+    static const unsigned long long unknown[3] = { 0, 0, 1ULL << 63 };
+    static const unsigned long long extended[4] = { 0, 0, 0, 1ULL << 56 };
+    if (call4(N_OPENAT2, root, (long)file, (long)unknown, sizeof unknown) != -22 ||
+        call4(N_OPENAT2, root, (long)file, (long)extended, sizeof extended) != -7)
+        return 123;
     static const unsigned long long how[3] = { 02000000, 0, 4 | 8 };
     if (call4(N_OPENAT2, root, (long)file, (long)how, 16) != -22 ||
         call4(N_OPENAT2, root, (long)alias, (long)how, sizeof how) != -40)
-        return 113;
+        return 120;
     fd = call4(N_OPENAT2, root, (long)file, (long)how, sizeof how);
     char byte;
     if (fd < 0 || call4(N_FCNTL, fd, 1, 0, 0) != 1 || call4(N_READ, fd, (long)&byte, 1, 0) != 1 || byte != 'a' ||
         call4(N_CLOSE, fd, 0, 0, 0))
-        return 114;
+        return 121;
     if (call4(N_UNLINKAT, root, (long)alias, 0, 0) || call4(N_UNLINKAT, root, (long)file, 0, 0) ||
         call4(N_CLOSE, root, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)dir, 0x200, 0))
-        return 115;
+        return 122;
     return 0;
 }
 

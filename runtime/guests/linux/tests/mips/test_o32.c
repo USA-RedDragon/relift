@@ -384,6 +384,15 @@ TEST(mips_o32_iovec_length_uses_signed_compat_width)
     CHECK_EQ(lx_iov_get(at, 1, v, &total, RL_VM_W), -L_EFAULT);
 }
 
+TEST(mips_o32_unknown_socket_option_stops_before_dispatch)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(syscall_o32(c, 4173, UINT32_MAX, 0xffff, 0x7fff, 0), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
+}
+
 TEST(mips_o32_unsupported_syscall_stops_instead_of_returning_errno)
 {
     rl_ctx *c = boot();
