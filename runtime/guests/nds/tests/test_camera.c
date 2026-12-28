@@ -89,6 +89,27 @@ TEST(camera_sensor_clocks_id_standby_and_independent_mcu_windows)
     CHECK(!(byte_cam(t, 3, 0x78) & 0x1000));
 }
 
+TEST(camera_aptina_i2c_addresses_route_independently)
+{
+    static const struct {
+        uint8_t address;
+        uint16_t divisor;
+    } devices[] = {{0x7A, 0x0123}, {0x78, 0x0456}};
+    ndst *t = cameras();
+    for (size_t i = 0; i < sizeof devices / sizeof devices[0]; ++i) {
+        uint8_t addr = devices[i].address;
+        CHECK(byte_cam(t, 3, addr) & 0x1000);
+        CHECK(byte_cam(t, 3, addr | 1) & 0x1000);
+        CHECK_EQ(sensor_read(t, addr, 0), 0x2280);
+        CHECK_EQ(sensor_read(t, addr, 0x10), 0x0366);
+        sensor_write(t, addr, 0x10, devices[i].divisor);
+    }
+    for (size_t i = 0; i < sizeof devices / sizeof devices[0]; ++i)
+        CHECK_EQ(sensor_read(t, devices[i].address, 0x10), devices[i].divisor);
+    CHECK(!(byte_cam(t, 3, 0x76) & 0x1000));
+    CHECK(!(byte_cam(t, 3, 0x7C) & 0x1000));
+}
+
 TEST(camera_mt9v113_documented_register_fields)
 {
     static const struct {
