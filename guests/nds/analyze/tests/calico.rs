@@ -7,8 +7,8 @@ const NTR7: [u32; 2] = [0x0238_1000, 0x0380_0100];
 const TWL: [u32; 2] = [0x0240_0100, 0x02E8_0100];
 
 fn put(image: &mut [u8], at: usize, words: &[u32]) {
-    for (slot, &word) in image[at..].chunks_exact_mut(4).zip(words) {
-        slot.copy_from_slice(&word.to_le_bytes());
+    for (slot, &word) in image[at..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        *slot = word.to_le_bytes();
     }
 }
 

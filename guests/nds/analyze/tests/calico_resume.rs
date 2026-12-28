@@ -2,8 +2,8 @@ use relift_nds_analyze::{Loc, Program, UnitId};
 use relift_nds_formats::{Cpu, Rom};
 
 fn put(image: &mut [u8], at: usize, words: &[u32]) {
-    for (slot, word) in image[at..].chunks_exact_mut(4).zip(words) {
-        slot.copy_from_slice(&word.to_le_bytes());
+    for (slot, word) in image[at..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        *slot = word.to_le_bytes();
     }
 }
 

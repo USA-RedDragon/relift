@@ -183,8 +183,8 @@ mod tests {
     use super::*;
 
     fn put(image: &mut [u8], offset: usize, words: &[u32]) {
-        for (slot, word) in image[offset..].chunks_exact_mut(4).zip(words) {
-            slot.copy_from_slice(&word.to_le_bytes());
+        for (slot, word) in image[offset..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *slot = word.to_le_bytes();
         }
     }
 
