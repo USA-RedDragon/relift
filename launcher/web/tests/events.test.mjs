@@ -106,11 +106,21 @@ test('overlay messages assemble into one picture, a close message drops it, a pi
   assert.equal(closed.width, 0);
 });
 
-test('only the menu keys go to the program, as indexes of the wire list', () => {
+test('menu keys retain indexes of the wire list', () => {
   assert.deepEqual(decode(keyMessage({ code: 'F1' }, true)), [KIND.key, 1, 1, 0]);
   assert.deepEqual(decode(keyMessage({ code: 'Escape', shiftKey: true }, false)), [KIND.key, 2, 0, 1]);
   assert.deepEqual(decode(keyMessage({ code: 'NumpadEnter' }, true)).slice(0, 2), [KIND.key, 4]);
-  assert.equal(keyMessage({ code: 'KeyZ' }, true), null);
   assert.equal(keyMessage({ code: 'F11' }, true), null);
   assert.deepEqual(decode(keyMessage({ code: 'F12' }, true)), [KIND.key, 16, 1, 0]);
+});
+
+test('accessory keys use USB HID without aliasing left and right modifiers', () => {
+  for (const [code, usage] of [['KeyA', 4], ['KeyZ', 29], ['Digit1', 30], ['Numpad2', 90],
+    ['ShiftLeft', 225], ['ShiftRight', 229], ['ControlLeft', 224], ['AltRight', 230]]) {
+    const make = keyMessage({ code }, true), release = keyMessage({ code }, false);
+    assert.ok(make, `no make packet for ${code}`);
+    assert.ok(release, `no break packet for ${code}`);
+    assert.deepEqual(decode(make), [11, usage, 1, 0]);
+    assert.deepEqual(decode(release), [11, usage, 0, 0]);
+  }
 });

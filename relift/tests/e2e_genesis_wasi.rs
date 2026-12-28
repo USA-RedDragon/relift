@@ -18,17 +18,16 @@ fn cartridge() -> Vec<u8> {
     rom
 }
 
-#[test]
-fn genesis_wasi_cartridge() {
+fn run_wasi(image_data: &[u8], witness: &str) {
     if relift_build::find_tool("zig").is_none() {
         relift_build::skip_test("zig is not on PATH");
         return;
     }
-    let root = tiny::scratch("genesis-wasi");
+    let root = tiny::scratch(witness);
     let project = root.join("sample");
     std::fs::create_dir_all(&project).unwrap();
     let image = root.join("red.md");
-    relift_cache::write_if_changed(&image, &cartridge()).unwrap();
+    relift_cache::write_if_changed(&image, image_data).unwrap();
     let cache = root.join("cache").display().to_string();
     let out = tiny::relift(
         &project,
@@ -78,7 +77,7 @@ fn genesis_wasi_cartridge() {
         return;
     }
     let run = relift_proc::command(node)
-        .arg("../runtime/host/wasm/tests/genesis.mjs")
+        .arg(format!("../runtime/host/wasm/tests/{witness}"))
         .arg(&wasm)
         .output()
         .unwrap();
@@ -89,4 +88,79 @@ fn genesis_wasi_cartridge() {
     );
     println!("{}", String::from_utf8_lossy(&run.stdout));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn genesis_wasi_cartridge() {
+    run_wasi(&cartridge(), "genesis.mjs");
+}
+
+fn jump_to(code: &mut Vec<u16>, branch: u16, target: usize) {
+    let from = code.len() + 1;
+    let distance = i16::try_from((target as isize - from as isize) * 2).unwrap();
+    code.extend([branch, distance as u16]);
+}
+
+fn color(code: &mut Vec<u16>, value: u16) {
+    for (value, port) in [(0xc000, 4), (0, 4), (value, 0)] {
+        code.extend([0x33fc, value, 0x00c0, port]);
+    }
+}
+
+fn keyboard_cartridge() -> Vec<u8> {
+    let mut rom = cartridge();
+    let mut code = vec![
+        0x46fc, 0x2700, 0x33fc, 0x8144, 0x00c0, 4, 0x207c, 0x00a1, 0x0005, 0x13fc, 0x0060, 0x00a1,
+        0x000b, 0x10bc, 0x0060, 0x7800,
+    ];
+    color(&mut code, 0);
+    let poll = code.len();
+    for slot in 0..13 {
+        let reg = match slot {
+            8 => 2,
+            9 => 3,
+            10 => 6,
+            _ => 0,
+        };
+        code.extend([0x10bc, if slot % 2 == 0 { 0x20 } else { 0 }]);
+        code.extend([0x4e71; 54]);
+        code.extend([0x1010 | reg << 9, 0x0200 | reg, 0x000f]);
+    }
+    code.extend([0x10bc, 0x0060, 0xe90b, 0x8606]);
+    code.extend([0x0c03, 0x0012, 0x6600, 0]);
+    let letter = code.len() - 1;
+    code.extend([0x0c02, 0x000e, 0x6600, 0]);
+    let shift_release = code.len() - 1;
+    code.push(0x7801);
+    color(&mut code, 0x000e);
+    jump_to(&mut code, 0x6000, poll);
+    code[shift_release] = ((code.len() - shift_release) * 2) as u16;
+    code.extend([0x0c02, 0x0007]);
+    jump_to(&mut code, 0x6600, poll);
+    code.push(0x7800);
+    color(&mut code, 0x0eee);
+    jump_to(&mut code, 0x6000, poll);
+    code[letter] = ((code.len() - letter) * 2) as u16;
+    code.extend([0x0c03, 0x001c]);
+    jump_to(&mut code, 0x6600, poll);
+    code.extend([0x0c02, 0x0007, 0x6600, 0]);
+    let letter_press = code.len() - 1;
+    color(&mut code, 0x0e00);
+    jump_to(&mut code, 0x6000, poll);
+    code[letter_press] = ((code.len() - letter_press) * 2) as u16;
+    code.extend([0x0c02, 0x000e]);
+    jump_to(&mut code, 0x6600, poll);
+    code.extend([0x7061, 0x4a04, 0x6700, 6, 0x0a00, 0x0020, 0x0c00, 0x0041]);
+    jump_to(&mut code, 0x6600, poll);
+    color(&mut code, 0x00e0);
+    jump_to(&mut code, 0x6000, poll);
+    for (word, dst) in code.into_iter().zip(rom[0x200..].as_chunks_mut::<2>().0) {
+        *dst = word.to_be_bytes();
+    }
+    rom
+}
+
+#[test]
+fn genesis_wasi_keyboard_reports_make_break_and_shifted_ascii() {
+    run_wasi(&keyboard_cartridge(), "genesis-keyboard.mjs");
 }

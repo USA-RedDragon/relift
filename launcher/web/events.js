@@ -1,7 +1,7 @@
 // The host-to-guest 'E' messages (core/menu_wire.h): four little-endian i32 (kind, a, b, c) framed as a
 // 24-byte channel message, and a single-producer single-consumer ring of them in shared memory, so the page
 // can queue input while the program's Worker is blocked inside the guest.
-export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10 };
+export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10, hidKey: 11 };
 
 /** One 'E' message: header (kind 'E', three zeros, length 16) and four i32. */
 export function encode(kind, a = 0, b = 0, c = 0) {
@@ -88,8 +88,23 @@ export class OverlayAssembler {
 
 const KEYS = ['', 'F1', 'Escape', 'Insert', 'Enter', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'Space', 'Tab', 'PageUp', 'PageDown', 'F12'];
 
-/** A key as the guest's key message (an index of the wire's list, not a DOM code), or null for any other key. */
+const HID_CODES = new Map([
+  ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (letter, i) => [`Key${letter}`, i + 4]),
+  ...Array.from('1234567890', (digit, i) => [`Digit${digit}`, i + 30]),
+  ...Array.from('1234567890', (digit, i) => [`Numpad${digit}`, i + 89]),
+  ...['Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash'].map((code, i) => [code, i + 45]),
+  ...['Semicolon', 'Quote', 'Backquote', 'Comma', 'Period', 'Slash', 'CapsLock'].map((code, i) => [code, i + 51]),
+  ...Array.from({ length: 9 }, (_, i) => [`F${i + 2}`, i + 59]),
+  ...['NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'NumpadAdd'].map((code, i) => [code, i + 83]),
+  ...['ControlLeft', 'ShiftLeft', 'AltLeft', 'MetaLeft', 'ControlRight', 'ShiftRight', 'AltRight', 'MetaRight'].map((code, i) => [code, i + 224]),
+  ['PrintScreen', 70], ['ScrollLock', 71], ['Pause', 72], ['Home', 74], ['Delete', 76], ['End', 77],
+  ['NumpadDecimal', 99], ['ContextMenu', 101],
+]);
+
+/** The menu keeps its original key indexes; other recognized keys carry physical USB usages. */
 export function keyMessage(e, down) {
   const index = KEYS.indexOf(e.code === 'NumpadEnter' ? 'Enter' : e.code);
-  return index > 0 ? encode(KIND.key, index, down ? 1 : 0, e.shiftKey ? 1 : 0) : null;
+  if (index > 0) return encode(KIND.key, index, down ? 1 : 0, e.shiftKey ? 1 : 0);
+  const usage = HID_CODES.get(e.code);
+  return usage ? encode(KIND.hidKey, usage, down ? 1 : 0) : null;
 }

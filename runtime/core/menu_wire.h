@@ -31,7 +31,9 @@ enum rl_wire_kind {
     RL_WIRE_TOUCH = 8,
     /** @brief The devices: a 1 when the page has a touch screen, b the number of gamepads connected. */
     RL_WIRE_DEVICE = 9,
-    RL_WIRE_RAW_PAD = 10
+    RL_WIRE_RAW_PAD = 10,
+    /** @brief A physical USB keyboard usage in a, b 1 down or 0 up. */
+    RL_WIRE_HID_KEY = 11
 };
 
 /** @brief The keys of RL_WIRE_KEY (an index of this list, not a DOM code, so the page owns one small table). */
