@@ -321,7 +321,15 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
     case 4: case 5: case 6: case 9: output = 2; break;
     case 7: output = 3; break;
     case 17: output = 4; break;
-    default: rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "unmeasured HS or topology");
+    default: {
+        agc_shader_header info;
+        unsigned stage = 256;
+        if (shader && !(shader & 7) && rl_orbis_guest_accessible(shader, sizeof info, RL_VM_R) &&
+            rl_orbis_read(shader, &info, sizeof info) && info.magic == 0x34333231 && info.version == 24)
+            stage = info.stage;
+        rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: unmeasured HS or topology (hs_null=%u stage=%u topology=%u)",
+                      (unsigned)!k->a[2], stage, topology);
+    }
     }
 
     agc_shader_header h;

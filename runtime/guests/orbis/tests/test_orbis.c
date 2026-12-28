@@ -8889,7 +8889,7 @@ static int agc_prim_state_refusal(void *arg)
 
 TEST(orbis_ps5_agc_create_prim_state_refuses_unmeasured_inputs)
 {
-    const char *const reasons[] = { "unmeasured HS or topology", "unmeasured HS or topology",
+    const char *const reasons[] = { "hs_null=1 stage=2 topology=8", "hs_null=0 stage=2 topology=4",
                                     "unmeasured shader specials", "invalid or overlapping output spans",
                                     "invalid shader tables", "invalid shader tables", "invalid shader tables",
                                     "invalid shader tables", "unmeasured shader specials", "shader=1 topology=2",
