@@ -698,6 +698,7 @@ static void soft_reset(rl_nds *m)
     s->stop = 0;
     memset(s->resp, 0, sizeof s->resp);
     s->irq_stat = 0;
+    s->line = false;
     s->err = ERR_ALWAYS;
     s->clk &= (uint16_t)~0x500u;
     s->option = 0x40EE;
@@ -919,6 +920,7 @@ static void write16(rl_nds *m, uint32_t a, uint16_t v, uint16_t mask, uint64_t t
         s->cmd = w;
         s->err = ERR_ALWAYS;
         unsigned n = s->port & 1;
+        s->cmdcard = (uint8_t)n;
         nds_sdcard *c = &s->card[n];
         uint64_t clk = sdclk(s, false);
         if (!c->dev || !clk) {
@@ -1075,6 +1077,18 @@ int rl_nds_dsi_attach_storage(rl_nds *m, int slot, rl_nds_blockdev *d)
     if (c->dev == d)
         return 0;
     bool had = c->dev != NULL;
+    if (had && s->cmd_at != NDS_NEVER && s->cmdcard == slot) {
+        cancel(m, &s->ev_cmd, &s->cmd_at);
+        s->timeout = false;
+    }
+    bool abort_data = had && s->active && s->xcard == slot;
+    if (abort_data) {
+        cancel(m, &s->ev_data, &s->data_at);
+        s->active = false;
+        s->full = false;
+        s->pos = 0;
+        s->irq_stat &= ~(IRQ_RXRDY | IRQ_TXRQ);
+    }
     if (c->dev)
         c->dev->close(c->dev);
     c->dev = d;
@@ -1082,6 +1096,8 @@ int rl_nds_dsi_attach_storage(rl_nds *m, int slot, rl_nds_blockdev *d)
     card_reset(c, slot == RL_NDS_STORAGE_EMMC);
     if (slot == RL_NDS_STORAGE_SD && m->dsi.on && (had || d))
         flag(m, d ? IRQ_INSERT | IRQ_INSERT_A : IRQ_REMOVE | IRQ_REMOVE_A, nds_now(m, RL_NDS_ARM7));
+    else if (abort_data)
+        irq_update(m, nds_now(m, RL_NDS_ARM7));
     return 0;
 }
 

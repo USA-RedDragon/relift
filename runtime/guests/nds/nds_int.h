@@ -526,9 +526,9 @@ typedef struct nds_sdmmc {
     nds_sdcard card[2];
     /** @brief The IRQ line (IRQ_STATUS against IRQ_MASK) and the DATA32 flags as last seen: IF2 bit 8 rises on an edge. */
     bool line, rx32, tx32;
-    /** @brief The command in flight: its end tick (NDS_NEVER when idle), the response it leaves and whether it timed out. */
+    /** @brief The pending command's selected card, completion tick, response kind and timeout state. */
     uint64_t cmd_at;
-    uint8_t rkind;
+    uint8_t cmdcard, rkind;
     bool timeout;
     uint32_t rval[4];
     rl_event ev_cmd;

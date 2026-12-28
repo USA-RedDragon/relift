@@ -28,7 +28,7 @@ enum { RESPEND = 1, DATAEND = 4, CMDTIMEOUT = 1u << 22, RXRDY = 1u << 24, TXRQ =
 typedef struct ramdev {
     rl_nds_blockdev b;
     uint8_t *data;
-    unsigned flush_calls;
+    unsigned flush_calls, write_calls;
     bool fail_flush;
 } ramdev;
 
@@ -53,6 +53,7 @@ static int ram_write(rl_nds_blockdev *d, uint64_t lba, uint32_t count, const uin
     ramdev *r = (ramdev *)d;
     if (!r->data || lba + count > d->sectors)
         return -1;
+    r->write_calls++;
     memcpy(r->data + lba * 512, in, (size_t)count * 512);
     return 0;
 }
@@ -811,6 +812,72 @@ TEST(aes_and_sdmmc_registers_close_with_scfg_ext7_bits_17_and_18)
     CHECK_EQ(r7(t, SD(0x02), 2), 0x201);
     w7(t, AES_CNT, 4, 2u << 14);
     CHECK_EQ(r7(t, AES_CNT, 4), 2u << 14);
+}
+
+TEST(sd_card_replacement_discards_the_previous_cards_queued_write)
+{
+    ndst *t = machine(true);
+    ramdev *old = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &old->b), 0);
+    sd_init(t);
+    CHECK_EQ(cmd(t, 24, 0) & (RESPEND | TXRQ), RESPEND | TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0xBEADu);
+    CHECK_EQ(old->write_calls, 0);
+    CHECK_EQ(old->data[0], 0);
+
+    ramdev *next = ram(8192, true);
+    memset(next->data, 0x55, 512);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &next->b), 0);
+    advance(t, 20000);
+    const uint32_t stale = status(t);
+    CHECK_EQ(next->write_calls, 0);
+    CHECK_EQ(get16(next->data), 0x5555u);
+    CHECK_EQ(stale & (DATAEND | RXRDY | TXRQ), 0);
+
+    sd_init(t);
+    CHECK_EQ(cmd(t, 24, 0) & (RESPEND | TXRQ), RESPEND | TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0xA15Cu);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & DATAEND, DATAEND);
+    CHECK_EQ(next->write_calls, 1);
+    CHECK_EQ(get16(next->data), 0xA15Cu);
+}
+
+TEST(sd_card_ejection_cancels_its_pending_response_after_a_port_change)
+{
+    ndst *t = machine(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    sd_init(t);
+    const uint32_t before = resp(t, 0);
+    ack(t, UINT32_MAX);
+    w7(t, SD(4), 4, 1u << 16);
+    w7(t, SD(0), 2, 13);
+    CHECK(status(t) & (1u << 30));
+    w7(t, SD(2), 2, 1);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL), 0);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & (RESPEND | (1u << 30)), 0);
+    CHECK_EQ(resp(t, 0), before);
+    CHECK(status(t) & 8);
+}
+
+TEST(sd_soft_reset_releases_the_controller_irq_line_for_the_next_event)
+{
+    ndst *t = machine(true);
+    w7(t, SD(0x20), 4, ~0x18u);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    CHECK_EQ(status(t) & 0x18, 0x10);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    w7(t, IF2, 4, NDS_IE2_SDMMC);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, 0);
+    w7(t, SD(0xE0), 2, 0);
+    CHECK_EQ(status(t) & 0x18, 0);
+    w7(t, SD(0xE0), 2, 1);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL), 0);
+    CHECK_EQ(status(t) & 0x18, 0x08);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
 }
 
 TEST(sd_card_insert_and_soft_reset_set_and_clear_the_irq_flags)
