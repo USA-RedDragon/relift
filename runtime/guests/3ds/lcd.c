@@ -153,6 +153,10 @@ static int lcd_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
             power(cmd[1], id == LCD_POWER_ON);
             break;
         case LCD_SET_LED_FORCE_OFF:
+            if (cmd[0] == ctr_ipc_header(id, 1, 0)) {
+                uint8_t state = (uint8_t)cmd[1];
+                rl_vm_kernel_write(&ctr_p.vm, CTR_SHARED_PAGE + 0x84u, &state, sizeof state);
+            }
             break;
         case LCD_GET_VENDORS:
             cmd[2] = 0;

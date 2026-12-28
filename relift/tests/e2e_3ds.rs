@@ -943,6 +943,54 @@ fn gsp_store_data_cache_accepts_linear_guest_memory() {
     run_kernel_probe("gsp-store-cache", &gsp_store_cache_program());
 }
 
+fn lcd_led_shared_page_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001, 0xE1A0_6000]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Lcd"),
+            8,
+            0,
+        ],
+    );
+    a.0.extend([0xE186_6000, 0xE597_0004, 0xE186_6000, 0xE597_800C]);
+    a.mov32(9, 0x1FF8_1084);
+    a.0.extend([0xE599_A000, 0xE5D9_0000, 0xE186_6000]);
+    for state in [1, 0] {
+        a.request(8, &[0x0013_0040, state]);
+        a.0.extend([0xE186_6000, 0xE597_0004, 0xE186_6000, 0xE597_0000]);
+        a.mov32(5, 0x0013_0040);
+        a.0.extend([
+            0xE020_0005,
+            0xE186_6000,
+            0xE599_0000,
+            0xE020_000A,
+            0xE220_0000 | state,
+            0xE186_6000,
+        ]);
+    }
+    kernel_probe_result(&mut a, DATA + 8);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![
+            u32::from_le_bytes(*b"srv:"),
+            0,
+            u32::from_le_bytes(*b"?\n\0\0"),
+        ],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn gsp_lcd_led_force_off_is_visible_to_guest_loads() {
+    run_kernel_probe("gsp-lcd-led", &lcd_led_shared_page_program());
+}
+
 const FB_TOP: u32 = 0x1F00_0000;
 const FB_BOTTOM: u32 = 0x1F04_8000;
 const TOP_BYTES: u32 = 400 * 240 * 3;

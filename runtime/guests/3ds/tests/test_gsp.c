@@ -1007,6 +1007,25 @@ TEST(gsp_vram_snapshot_copies_pixels_and_restores_twice_at_vblank)
 }
 TEST(gsp_reset_gpu_core_with_rights_stops_without_real_reset) { run_vram_rights(9); }
 
+TEST(gsp_lcd_led_force_off_writes_only_the_shared_page_byte)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t lcd = session(&ctr_srv_gsp_lcd), out[12];
+    uint32_t addr = CTR_SHARED_PAGE + 0x84u;
+    uint32_t before = ctr_read32(addr);
+    CHECK_EQ(before & 0xffu, 0u);
+    for (uint32_t step = 0; step < 2; ++step) {
+        uint32_t state = 1u - step;
+        uint32_t cmd[] = { 0x00130040u, state };
+        CHECK_EQ(request(c, lcd, cmd, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x00130040u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(ctr_read32(addr), before | state);
+    }
+}
+
 TEST(srv_hands_out_the_gsp_services)
 {
     if (!T_FIXTURE(boot()))
