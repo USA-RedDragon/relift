@@ -66,3 +66,26 @@ fn n64_port_three_keyboard_is_documented_but_hidden() {
         );
     }
 }
+
+#[test]
+fn n64_vru_is_a_hidden_port_four_device() {
+    for guest in guest_names() {
+        let settings = settings_for(guest).unwrap();
+        let key = "n64.p4.device";
+        let setting = settings.iter().find(|setting| setting.key == key);
+        if guest != "n64" {
+            assert!(setting.is_none(), "{guest} declares {key}");
+            continue;
+        }
+        let setting = setting.expect("missing port four device setting");
+        assert_eq!(setting.ui.audience, relift_info::Audience::Debug);
+        assert_eq!(setting.apply, relift_info::Apply::Live);
+        assert_eq!(setting.default, json!("controller"));
+        let props = &schema(guest).unwrap()["properties"];
+        assert_eq!(props[key]["enum"], json!(["controller", "keyboard", "vru"]));
+        assert_eq!(
+            props["n64.p3.device"]["enum"],
+            json!(["controller", "keyboard"])
+        );
+    }
+}

@@ -328,6 +328,85 @@ TEST(n64_randnet_keyboard_answers_id_on_port_three)
     keyboard_fixture_destroy(m);
 }
 
+static void vru_joybus(rl_n64 *m, const uint8_t *tx, unsigned send, unsigned recv, uint8_t block[64])
+{
+    memset(block, 0, 64);
+    block[3] = (uint8_t)send;
+    block[4] = (uint8_t)recv;
+    memcpy(block + 5, tx, send);
+    block[5 + send + recv] = 0xFE;
+    block[63] = 1;
+    rl_n64_rdram_put(m, 0, block, 64);
+    rl_n64_pif_dma_write(m, 0x1FC007C0u, 0);
+    rl_n64_pif_dma_read(m, 0x1FC007C0u, 0x1000);
+    rl_n64_rdram_get(m, 0x1000, block, 64);
+}
+
+TEST(n64_vru_accepts_documented_init_status_and_dictionary_frames)
+{
+    static const uint8_t rom[0x2000];
+    rl_n64_declare_settings(NULL);
+    CHECK_EQ(rl_setting_enum("n64.p4.device"), 0u);
+    CHECK_EQ(rl_settings_set("n64.p3.device", "vru"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set("n64.p4.device", "vru"), RL_SETTING_OK);
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m);
+    rl_n64_pad_use_ports(m, true);
+    uint8_t b[64];
+    const uint8_t id[] = {0}, reset[] = {0xFF};
+    vru_joybus(m, id, sizeof id, 3, b);
+    CHECK_EQ(b[4], 3u);
+    CHECK_EQ(b[6], 0u);
+    CHECK_EQ(b[7], 1u);
+    vru_joybus(m, reset, sizeof reset, 3, b);
+    CHECK_EQ(b[4], 3u);
+    CHECK_EQ(b[6], 0u);
+    CHECK_EQ(b[7], 1u);
+    static const uint8_t init[][3] = {
+        {0x0D, 0, 0xF0}, {0x0D, 3, 0x70}, {0x0D, 0, 0x40}, {0x0D, 2, 0xB0}, {0x0D, 0, 0x18},
+    };
+    for (unsigned i = 0; i < sizeof init / sizeof init[0]; ++i) {
+        vru_joybus(m, init[i], sizeof init[i], 1, b);
+        CHECK_EQ(b[4], 1u);
+        CHECK_EQ(b[8] & 1u, 0u);
+    }
+    const uint8_t config[] = {0x0C, 0, 0, 0, 0, 1, 0};
+    vru_joybus(m, config, sizeof config, 1, b);
+    CHECK_EQ(b[4], 1u);
+    CHECK_EQ(b[12], 0x97u);
+    const uint8_t status[] = {0x0B, 0, 0};
+    vru_joybus(m, status, sizeof status, 3, b);
+    CHECK_EQ(b[4], 3u);
+    CHECK_EQ(b[8], 0u);
+    CHECK_EQ(b[9], 0u);
+    CHECK_EQ(b[10], 0u);
+    const uint8_t dictionary[23] = {0x0A, [13] = 3, [17] = 0xE4, 0x82, 0xAB, 0x82, 0, 0};
+    vru_joybus(m, dictionary, sizeof dictionary, 1, b);
+    CHECK_EQ(b[4], 1u);
+    CHECK_EQ(b[28], 8u);
+    const uint8_t mask[23] = {0x0A, [19] = 4, 0, 0x66, 0};
+    vru_joybus(m, mask, sizeof mask, 1, b);
+    CHECK_EQ(b[4], 1u);
+    CHECK_EQ(b[28], 0x31u);
+    vru_joybus(m, config, sizeof config - 1, 1, b);
+    CHECK_EQ(b[4], 0x81u);
+    const uint8_t query[] = {0x09, 0, 0};
+    const uint8_t result[37] = {
+        0x80, 0, 0x0F, 0, 0, 0, 1, 0, 0xF3, 3, 0x76, 9, 0x60, 4, 0, 0, 0x4B, 3, 3,
+        0, 2, 4, 7, 0, 0x79, 4, 4, 0, 0xC9, 4, 0xFF, 0x7F, 0x29, 7, 0x40, 0, 0x98,
+    };
+    CHECK(rl_n64_vru_supply_result(m, result));
+    CHECK(!rl_n64_vru_supply_result(m, result));
+    vru_joybus(m, query, sizeof query, 37, b);
+    CHECK_EQ(b[4], 37u);
+    CHECK(!memcmp(b + 8, result, sizeof result));
+    CHECK(!rl_n64_vru_result_unavailable(m));
+    vru_joybus(m, query, sizeof query, 37, b);
+    CHECK_EQ(b[4], 0xA5u);
+    CHECK(rl_n64_vru_result_unavailable(m));
+    keyboard_fixture_destroy(m);
+}
+
 TEST(n64_randnet_keyboard_latches_poll_led_bits)
 {
     rl_input_snapshot snapshot = {0};

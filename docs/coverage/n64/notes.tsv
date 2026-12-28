@@ -33,6 +33,7 @@ modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC1M, MBC2, MBC3 with clock and 
 modes	partial	pif.pad.mouse	Native and Chromium WASI tests cover identity, signed motion, capture and release; physical clipping, reset and timing remain unverified
 modes	partial	pif.pad.keyboard	Native ports 3 and 4 report a keyboard and maps common host keys and the Asterisk, Zenkaku/Hankaku, Kana Lock and Bar keys to the Randnet matrix; physical scan order, LED output/reset transitions and reply timing are unverified
 modes	partial	pif.pad.train	Native input tests cover settled and inter-detent brake replies; physical contact timing, debounce and Joybus latency remain unverified
+modes	partial	pif.pad.vru	Native port 4 supports published VRU frame transport and externally supplied result bytes; physical command state and live recognition are unverified
 modes	partial	pif.rtc	Optional cartridge clock supports BCD and stop, set and run; write timing is not hardware-verified
 modes	partial	save.sram-768k	Three 32 KiB bank windows and a 96 KiB save work; mirrors and DMA crossing unpopulated areas need hardware measurements
 modes	partial	save.flashram-id	PI DMA fixtures cover seven selectable ID words, burst repetition/restart, and Matsushita address-bit-17 open bus until a new command; physical burst and PI timing remain unverified
@@ -65,6 +66,7 @@ registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot,
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
 registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and Transfer Pak transfers work, including MBC1M bank selection; full mapper support and physical timing remain unverified
 registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Injected battery and crystal bits compose with the stopped flag in info/read/write; block aliases, masked control reads, empty-block reads, both stop bits and independent write protection are tested; original-cartridge absence and fault transitions, empty writes, completion and calibration remain unverified
+registers	partial	joybus:0x09	SI checks frame sizes, checksum and the injected 37-byte result; live result generation, exact state and physical timing remain open
 registers	partial	joybus:0x13	Randnet poll latches three LED bits and reports held matrix keys, Home status and four-key rollover; physical packet ordering and timing are not verified
 registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
 registers	n/a	joybus:0x0F	Unknown to the spec; no device uses it

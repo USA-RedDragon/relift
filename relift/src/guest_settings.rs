@@ -42,20 +42,7 @@ pub fn section_for(key: &str, game: Vec<Setting>) -> relift_info::Settings {
         "gb" | "gbc" => game_settings::gb_section(game),
         "n64" => {
             let mut settings = game_settings::section(game);
-            settings.runtime.push(Setting {
-                key: "n64.p3.device".into(),
-                label: "Port 3 device".into(),
-                description: "Native Nintendo 64 port 3: controller or Randnet keyboard".into(),
-                apply: relift_info::Apply::Live,
-                default: json!("controller"),
-                kind: SettingKind::Enum {
-                    choices: ["controller", "keyboard"].map(String::from).into(),
-                },
-                ui: relift_info::SettingUi {
-                    audience: relift_info::Audience::Debug,
-                    ..Default::default()
-                },
-            });
+            settings.runtime.extend(relift_n64_stage::device_settings());
             settings
         }
         "nds" => game_settings::nds_section(game),

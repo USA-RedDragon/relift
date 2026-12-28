@@ -193,6 +193,10 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
     rl_n64_run *r = g_run;
+    if (rl_n64_vru_result_unavailable(r->m)) {
+        rl_guest_fatal(c, "n64-vru", "Joybus 0x09 requires a recognition result source");
+        return RL_IRQ_REDIRECT;
+    }
     if (r->check)
         r->check(r->check_user, c);
     if (reset_ready(r)) {

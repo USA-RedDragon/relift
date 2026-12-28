@@ -293,6 +293,11 @@ struct rl_n64 {
         bool pad_ports;
         uint8_t pad1_device;
         uint8_t pad_keyboard;
+        bool pad_vru;
+        struct {
+            uint8_t mode, result[36];
+            bool result_ready, result_unavailable;
+        } vru;
     } pif;
 
     struct {

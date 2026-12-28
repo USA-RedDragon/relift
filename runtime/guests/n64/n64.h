@@ -318,6 +318,12 @@ RL_RUNTIME_API void rl_n64_p1_declare(void);
 /** @brief Selects mouse or standard controller for hosts supplying controller state manually. */
 RL_RUNTIME_API bool rl_n64_p1_mouse_sync(rl_n64 *m);
 
+/** @brief Queues a raw, already recognized VRU result for one Joybus read. */
+RL_RUNTIME_API bool rl_n64_vru_supply_result(rl_n64 *m, const uint8_t data[36]);
+
+/** @brief Whether a VRU result read reached an unconfigured recognition source. */
+RL_RUNTIME_API bool rl_n64_vru_result_unavailable(const rl_n64 *m);
+
 /**
  * @brief The cartridge's save memory, on disk as raw images under one base
  * path: EEPROM (.eep, 512 or 2048 bytes), SRAM (.sra, 32 KiB) and Flash

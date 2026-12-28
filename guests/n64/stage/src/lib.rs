@@ -13,8 +13,11 @@
 //! directory as `ipl.n64`) the build lifts the IPL's code ahead of time and
 //! the title boots through it, as the console does.
 
+mod devices;
 pub mod parallel_rdp;
 mod picture;
+
+pub use devices::device_settings;
 
 use std::path::{Path, PathBuf};
 

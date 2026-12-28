@@ -823,6 +823,65 @@ fn guarded_uncached_store_consumes_mi_repeat() {
 }
 
 #[test]
+fn vru_read_without_a_result_source_stops_the_lifted_guest() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let boot = [
+        lui(T0, 0xA040),
+        ori(T1, 0, 3),
+        sw(T1, 0, T0),
+        lui(T1, 0x2509),
+        sw(T1, 4, T0),
+        lui(T1, 0x00FE),
+        sw(T1, 44, T0),
+        ori(T1, 0, 1),
+        sw(T1, 60, T0),
+        lui(T0, 0xA480),
+        lui(T1, 0x0040),
+        lui(T2, 0x1FC0),
+        ori(T2, T2, 0x07C0),
+        sw(T1, 0, T0),
+        sw(T2, 0x10, T0),
+        lw(T3, 0x18, T0),
+        andi(T3, T3, 1),
+        bne(T3, 0, -3),
+        NOP,
+        sw(0, 0x18, T0),
+        sw(T1, 0, T0),
+        sw(T2, 4, T0),
+        bne(T0, 0, -1),
+        NOP,
+    ];
+    image[0x1000..0x2000].fill(0);
+    let end = 0x1000 + 4 * boot.len();
+    let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    let Some((root, host)) = build("e2e-n64-vru-no-source", &image, &[]) else {
+        return;
+    };
+    let run = |kind| {
+        relift_proc::command(host.join("sample"))
+            .args(["--headless", "--no-audio", "--frames", "1", "--relift-set", kind])
+            .env("RELIFT_REPORT_DIR", root.join("reports"))
+            .output()
+            .expect("the program runs")
+    };
+    assert!(run("n64.p4.device=controller").status.success());
+    let out = run("n64.p4.device=vru");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{error}");
+    assert!(error.contains("kind: n64-vru"), "{error}");
+    assert!(
+        error.contains("Joybus 0x09 requires a recognition result source"),
+        "{error}"
+    );
+}
+
+#[test]
 fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
     let r = rom();
     let Some((root, host)) = build("e2e-n64-trace", &r, &[("RELIFT_N64_TRACE", "1")]) else {

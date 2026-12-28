@@ -41,13 +41,14 @@ static const rl_setting_def device = {.key = "n64.p1.device", .type = RL_SETTING
                                       .nchoices = sizeof devices / sizeof devices[0], .apply = RL_APPLY_LIVE};
 static const char *const controller_only[] = {"controller"};
 static const char *const keyboard_devices[] = {"controller", "keyboard"};
+static const char *const port_four_devices[] = {"controller", "keyboard", "vru"};
 static const rl_setting_def aux_devices[] = {
     {.key = "n64.p2.device", .type = RL_SETTING_ENUM, .choices = controller_only,
      .nchoices = 1, .apply = RL_APPLY_LIVE},
     {.key = "n64.p3.device", .type = RL_SETTING_ENUM, .choices = keyboard_devices,
      .nchoices = 2, .apply = RL_APPLY_LIVE},
-    {.key = "n64.p4.device", .type = RL_SETTING_ENUM, .choices = keyboard_devices,
-     .nchoices = 2, .apply = RL_APPLY_LIVE},
+    {.key = "n64.p4.device", .type = RL_SETTING_ENUM, .choices = port_four_devices,
+     .nchoices = 3, .apply = RL_APPLY_LIVE},
 };
 
 enum {
@@ -67,14 +68,14 @@ static const struct {
 };
 
 /** @brief The CRC the controller pak protocol appends to 32 data bytes. */
-static uint8_t data_crc(const uint8_t *data)
+static uint8_t data_crc(const uint8_t *data, unsigned len)
 {
     uint8_t crc = 0;
-    for (unsigned i = 0; i < 33; i++) {
+    for (unsigned i = 0; i <= len; i++) {
         for (int j = 7; j >= 0; j--) {
             uint8_t x = crc & 0x80 ? 0x85 : 0x00;
             crc = (uint8_t)(crc << 1);
-            if (i < 32 && (data[i] & (1u << j)))
+            if (i < len && (data[i] & (1u << j)))
                 crc |= 1;
             crc ^= x;
         }
@@ -150,6 +151,8 @@ void rl_n64_pad_remove(rl_n64 *m, unsigned port)
     rl_n64_pak_disconnect(m, port);
     memset(&m->pif.pad[port], 0, sizeof m->pif.pad[port]);
     m->pif.keyboard_leds[port] = 0;
+    if (port == 3)
+        memset(&m->pif.vru, 0, sizeof m->pif.vru);
     publish(port, false, 0, 0, 0);
 }
 
@@ -266,7 +269,7 @@ static void sample_ports(rl_n64 *m)
     if (m->pif.pad_keyboard)
         memcpy(m->pif.keyboard_keys, snapshot.keys, sizeof m->pif.keyboard_keys);
     for (unsigned i = 1; i < 4; ++i) {
-        if (m->pif.pad_keyboard & (1u << i))
+        if ((m->pif.pad_keyboard & (1u << i)) || (i == 3 && m->pif.pad_vru))
             continue;
         if (snapshot.pads[i].connected)
             sample_port(m, i, &snapshot);
@@ -288,6 +291,7 @@ void rl_n64_pad_use_ports(rl_n64 *m, bool on)
             rl_mouse_hid_request(false);
         m->pif.pad1_device = PAD_STANDARD;
         m->pif.pad_keyboard = 0;
+        m->pif.pad_vru = false;
         for (unsigned i = 0; i < 4; ++i)
             rl_n64_pad_remove(m, i);
     }
@@ -326,12 +330,20 @@ void rl_n64_pad_refresh(rl_n64 *m)
         set_p1_device(m, rl_setting_enum(device.key));
         for (unsigned port = 2; port < 4; ++port) {
             uint8_t bit = (uint8_t)(1u << port);
-            bool keyboard = rl_setting_enum(aux_devices[port - 1].key) == 1;
-            if (((m->pif.pad_keyboard & bit) != 0) == keyboard)
+            unsigned kind = rl_setting_enum(aux_devices[port - 1].key);
+            bool keyboard = kind == 1;
+            bool vru = port == 3 && kind == 2;
+            bool was_vru = port == 3 && m->pif.pad_vru;
+            if (((m->pif.pad_keyboard & bit) != 0) == keyboard && was_vru == vru)
                 continue;
             rl_n64_pad_remove(m, port);
-            m->pif.pad_keyboard ^= bit;
-            m->pif.pad[port].present = keyboard;
+            if (keyboard)
+                m->pif.pad_keyboard |= bit;
+            else
+                m->pif.pad_keyboard &= (uint8_t)~bit;
+            if (port == 3)
+                m->pif.pad_vru = vru;
+            m->pif.pad[port].present = keyboard || vru;
         }
         sample_ports(m);
     }
@@ -404,6 +416,74 @@ static unsigned keyboard_comm(rl_n64 *m, unsigned port, const uint8_t *in, unsig
     return 1u | (recv > 7 ? 2u : 0u);
 }
 
+bool rl_n64_vru_supply_result(rl_n64 *m, const uint8_t data[36])
+{
+    if (!m || !m->pif.pad_vru || !data || m->pif.vru.result_ready || m->pif.vru.result_unavailable)
+        return false;
+    memcpy(m->pif.vru.result, data, 36);
+    m->pif.vru.result_ready = true;
+    return true;
+}
+
+bool rl_n64_vru_result_unavailable(const rl_n64 *m) { return m && m->pif.vru.result_unavailable; }
+
+/** @brief Frames VRU commands without synthesizing recognition results.
+ * coverage: n64/modes pif.pad.vru
+ * coverage: n64/registers joybus:0x09
+ */
+static unsigned vru_comm(rl_n64 *m, const uint8_t *in, unsigned send, unsigned recv, uint8_t *out)
+{
+    if (!send)
+        return 0;
+    switch (in[0]) {
+    case 0x00:
+    case 0xFF:
+        if (send != 1 || recv != 3)
+            return 0;
+        if (in[0] == 0xFF)
+            memset(&m->pif.vru, 0, sizeof m->pif.vru);
+        out[1] = 1;
+        return 1;
+    case 0x09:
+        if (send != 3 || recv != 37 || in[1] || in[2])
+            return 0;
+        if (!m->pif.vru.result_ready) {
+            m->pif.vru.result_unavailable = true;
+            if (m->k)
+                rl_sched_break(m->k);
+            return 0;
+        }
+        memcpy(out, m->pif.vru.result, 36);
+        out[36] = data_crc(out, 36);
+        m->pif.vru.result_ready = false;
+        return 1;
+    case 0x0A:
+        if (send != 23 || recv != 1 || in[1] || in[2])
+            return 0;
+        out[0] = data_crc(in + 3, 20);
+        return 1;
+    case 0x0B:
+        if (send != 3 || recv != 3 || in[1] || in[2])
+            return 0;
+        out[0] = m->pif.vru.mode;
+        out[2] = data_crc(out, 2);
+        return 1;
+    case 0x0C:
+        if (send != 7 || recv != 1 || in[1] || in[2])
+            return 0;
+        m->pif.vru.mode = in[3] & 7u;
+        out[0] = data_crc(in + 3, 4);
+        return 1;
+    case 0x0D:
+        if (send != 3 || recv != 1)
+            return 0;
+        out[0] = 0;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static uint8_t mouse_axis(int64_t count)
 {
     return (uint8_t)(count > 127 ? 127 : count < -128 ? -128 : count);
@@ -455,6 +535,8 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
         output[2] = output[3] = 0;
         return 1u | (recv > 4 ? 2u : 0u);
     }
+    if (port == 3 && m->pif.pad_vru)
+        return vru_comm(m, input, send, recv, output);
     if (m->pif.pad_keyboard & (1u << port))
         return keyboard_comm(m, port, input, send, recv, output);
     bool valid = false, over = false;
@@ -489,7 +571,7 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
             rl_n64_pak_read(m, port, encoded & ~31u, output, n < 32 ? n : 32);
         valid = true;
         if (recv >= 33)
-            output[32] = data_crc(output) ^ (active ? 0u : 0xFFu);
+            output[32] = data_crc(output, 32) ^ (active ? 0u : 0xFFu);
     }
 
     /* coverage: n64/registers joybus:0x03 */
@@ -499,7 +581,7 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
         bool active = rl_n64_pak_address(m, port, (uint16_t)encoded);
         if (active)
             rl_n64_pak_write(m, port, encoded & ~31u, &input[3], n);
-        output[0] = n == 32 ? data_crc(&input[3]) : 0x00;
+        output[0] = n == 32 ? data_crc(&input[3], 32) : 0x00;
         if (!active)
             output[0] ^= 0xFF;
         valid = true;
