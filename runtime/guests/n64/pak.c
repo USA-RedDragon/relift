@@ -49,7 +49,7 @@ struct n64_transfer {
     size_t rom_banks, ram_size;
     uint8_t *ram;
     unsigned mapper, rom_bank, high;
-    bool ram_enabled, ram_mode, has_clock, rumble_board, battery, dirty, save_blocked;
+    bool ram_enabled, ram_mode, multicart, has_clock, rumble_board, battery, dirty, save_blocked;
     uint64_t changed;
     char identity[65];
     uint64_t clock_stamp;
@@ -70,6 +70,21 @@ void rl_n64_pak_free(rl_n64 *m)
 {
     for (unsigned i = 0; i < 4; ++i)
         transfer_free(&m->pif.pak[i]);
+}
+
+static bool transfer_mbc1_multicart(const n64_transfer *c)
+{
+    if (c->rom_banks != 64)
+        return false;
+    enum { LOGO_OFFSET = 0x104, LOGO_BYTES = 48 };
+    const uint8_t *logo = c->rom + LOGO_OFFSET;
+    static const uint8_t blank[LOGO_BYTES];
+    if (memcmp(logo, blank, LOGO_BYTES) == 0)
+        return false;
+    unsigned hits = 0;
+    for (unsigned bank = 16; bank < 64; bank += 16)
+        hits += memcmp(c->rom + bank * GB_ROM_BANK + LOGO_OFFSET, logo, LOGO_BYTES) == 0;
+    return hits >= 2;
 }
 
 static n64_transfer *transfer_image(FILE *f)
@@ -125,6 +140,7 @@ static n64_transfer *transfer_image(FILE *f)
     c->rom_banks = banks;
     c->ram_size = ram;
     c->mapper = mapper;
+    c->multicart = mapper == TPAK_MBC1 && transfer_mbc1_multicart(c);
     c->has_clock = has_clock;
     c->rumble_board = rumble_board;
     c->battery = type == 3 || type == 6 || has_clock || type == 0x13 || type == 0x1B || type == 0x1E;
@@ -205,8 +221,10 @@ static uint8_t transfer_cart_read(const n64_transfer *c, unsigned addr)
     if (addr < 0x8000u) {
         unsigned bank = addr >= GB_ROM_BANK ? c->rom_bank : 0;
         if (c->mapper == TPAK_MBC1) {
-            unsigned high = c->high << 5;
-            bank = addr >= GB_ROM_BANK ? high | c->rom_bank : c->ram_mode ? high : 0;
+            unsigned bits = c->multicart ? 4u : 5u;
+            unsigned high = c->high << bits;
+            unsigned low = c->rom_bank & ((1u << bits) - 1u);
+            bank = addr >= GB_ROM_BANK ? high | low : c->ram_mode ? high : 0;
         }
         return c->rom[(bank % c->rom_banks) * GB_ROM_BANK + (addr & (GB_ROM_BANK - 1u))];
     }

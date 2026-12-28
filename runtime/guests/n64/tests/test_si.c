@@ -176,7 +176,8 @@ TEST(n64_transfer_pak_maps_mbc1_rom_and_ram_through_si_dma)
     CHECK_EQ(remove(path), 0);
 }
 
-static void transfer_mapper_new(mach *t, char path[512], uint8_t type, unsigned rom_code, uint8_t ram_code)
+static void transfer_mapper_fixture(mach *t, char path[512], uint8_t type, unsigned rom_code, uint8_t ram_code,
+                                    bool multicart)
 {
     unsigned banks = 2u << rom_code;
     uint8_t gb[0x4000] = {0};
@@ -189,8 +190,12 @@ static void transfer_mapper_new(mach *t, char path[512], uint8_t type, unsigned 
     for (unsigned bank = 0; bank < banks; ++bank) {
         gb[0] = (uint8_t)bank;
         gb[1] = (uint8_t)(bank >> 8);
+        if (multicart && !(bank & 15u)) {
+            for (unsigned i = 0; i < 48; ++i)
+                gb[0x104u + i] = (uint8_t)(0x33u + i);
+        }
         CHECK_EQ(fwrite(gb, 1, sizeof gb, file), sizeof gb);
-        if (!bank)
+        if (!bank || multicart)
             memset(gb, 0, sizeof gb);
     }
     CHECK_EQ(fclose(file), 0);
@@ -207,12 +212,45 @@ static void transfer_mapper_new(mach *t, char path[512], uint8_t type, unsigned 
     transfer_write(t, 0xB010, 1, false);
 }
 
+static void transfer_mapper_new(mach *t, char path[512], uint8_t type, unsigned rom_code, uint8_t ram_code)
+{
+    transfer_mapper_fixture(t, path, type, rom_code, ram_code, false);
+}
+
 static void transfer_mapper_free(mach *t, const char *path)
 {
     CHECK_EQ(rl_settings_set("n64.p1.pak", "none"), RL_SETTING_OK);
     CHECK_EQ(rl_settings_set("n64.p1.transfer_rom", ""), RL_SETTING_OK);
     mach_free(t);
     CHECK_EQ(remove(path), 0);
+}
+
+TEST(n64_transfer_pak_distinguishes_mbc1_multicart_rom_wiring)
+{
+    static const uint8_t expected[2][3] = {{0x23, 0x30, 0x21}, {0x13, 0x10, 0x11}};
+    static const uint8_t bank_register[] = {3, 0x10, 0};
+    for (unsigned multicart = 0; multicart < 2; ++multicart) {
+        mach t;
+        char path[512];
+        uint8_t out[33];
+        transfer_mapper_fixture(&t, path, 1, 5, 0, multicart != 0);
+        transfer_write(&t, 0xA00C, 1, false);
+        transfer_write(&t, 0xC01B, 1, false);
+        for (unsigned i = 0; i < sizeof bank_register; ++i) {
+            transfer_write(&t, 0xA00C, 0, false);
+            transfer_write(&t, 0xE016, bank_register[i], false);
+            transfer_read(&t, 0xC01B, out);
+            CHECK_EQ(out[0], 0);
+            transfer_write(&t, 0xA00C, 1, false);
+            transfer_read(&t, 0xC01B, out);
+            CHECK_EQ(out[0], expected[multicart][i]);
+        }
+        transfer_write(&t, 0xE016, 1, false);
+        transfer_write(&t, 0xA00C, 0, false);
+        transfer_read(&t, 0xC01B, out);
+        CHECK_EQ(out[0], multicart ? 0x10 : 0x20);
+        transfer_mapper_free(&t, path);
+    }
 }
 
 TEST(n64_transfer_pak_mbc2_uses_a8_and_mirrors_nibble_ram)

@@ -27,7 +27,7 @@ modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
 modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
 modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartridge on its own region's console
 modes	partial	pif.pak.bio	Provides a deterministic 60 BPM pulse; no physical pulse input or hardware timing measurement
-modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC2, MBC3 with clock and MBC5 work through SI, with per-cartridge and per-port battery saves; reset status follows the ares byte model, but the cadence and short-block clearing have not been measured
+modes	partial	pif.pak.transfer	ROM-only, MBC1, MBC1M, MBC2, MBC3 with clock and MBC5 work through SI, with per-cartridge and per-port battery saves; reset status follows the ares byte model, but the cadence and short-block clearing have not been measured
 modes	partial	pif.pad.mouse	Native port 1 supplies mouse ID, two buttons and signed relative motion; physical clipping, packet timing and browser input are unverified
 modes	partial	pif.pad.keyboard	Native port 4 reports a keyboard and maps common host keys and the Asterisk, Zenkaku/Hankaku, Kana Lock and Bar keys to the Randnet matrix; other ports and physical LED output are not modeled
 modes	partial	pif.pad.train	Native port 1 reports train buttons and settled lever positions; transient lever states and physical packet timing are not modeled
@@ -59,7 +59,7 @@ registers	n/a	0x1FD00000 0x20000000	Unused address range forwarded to the PI bus
 registers	n/a	0x1FC007FF:0x10	Sent only by the PIF-ROM boot code, which relift does not run
 registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot, which relift does not run
 registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
-registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and mapper-free Transfer Pak transfers work; mapper and timing behavior are not covered
+registers	partial	joybus:0x02 joybus:0x03	Controller Pak, Rumble Pak, virtual Bio Sensor and Transfer Pak transfers work, including MBC1M bank selection; full mapper support and physical timing remain unverified
 registers	partial	joybus:0x06 joybus:0x07 joybus:0x08	Clock commands support status and three blocks; write completion and calibration effects are not hardware-verified
 registers	partial	joybus:0x13	Randnet poll latches three LED bits and reports held matrix keys, Home status and four-key rollover; physical packet ordering and timing are not verified
 registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
