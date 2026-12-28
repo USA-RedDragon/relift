@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn compile_an_embedded_mailbox_program_once_for_reset() {
-        for case in ["unused", "selected", "mixed"] {
+        for case in ["dma", "unused", "selected", "mixed"] {
             build_title(case);
         }
     }
@@ -171,6 +171,13 @@ mod tests {
             spec.files.push(("a.tlf".into(), bytes.clone()));
             spec.files.push(("b.tlf".into(), bytes));
         }
+        if case == "dma" {
+            let mut dma = b"TLF0\0\x01\0\0\0\0\x0a\0\0\0\0\0\x14\0\0\0".to_vec();
+            for word in [0x0400u16, 0x6d00, 0x0481, 0x7dde, 0x57f0] {
+                dma.extend_from_slice(&word.to_le_bytes());
+            }
+            spec.files.push(("dma.tlf".into(), dma));
+        }
         spec.arm9.entry = spec.arm9.ram;
         spec.arm7.entry = spec.arm7.ram;
         let p = crate::Project {
@@ -199,7 +206,7 @@ mod tests {
         assert!(manifest.contains("teak.image.no-entry: teak.fetch.extension"));
         assert_eq!(
             files.iter().any(|p| p.ends_with("teak_0/table.c")),
-            case == "mixed"
+            matches!(case, "mixed" | "dma")
         );
         assert!(!dir.join("teak_2").exists());
         if case == "mixed" {

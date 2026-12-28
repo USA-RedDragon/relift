@@ -64,6 +64,16 @@ TEST(teak_selected_bad_resource_stops)
     CHECK(!t->m->dd.dsp.image);
 }
 #else
+static void tx_reg(ndst *t, unsigned addr, unsigned value)
+{
+    w9(t, DSP + 8, 2, 0x1001);
+    w9(t, DSP + 4, 2, addr);
+    w9(t, DSP, 2, value);
+}
+
+#if defined(TITLE_dma)
+#include "teak_dma.h"
+#else
 static void upload(ndst *t)
 {
     CHECK(t->m->teak_images && t->m->teak_images->image);
@@ -178,13 +188,6 @@ TEST(teak_pending_mail_survives_core_reset)
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
-static void tx_reg(ndst *t, unsigned addr, unsigned value)
-{
-    w9(t, DSP + 8, 2, 0x1001);
-    w9(t, DSP + 4, 2, addr);
-    w9(t, DSP, 2, value);
-}
-
 static const int16_t source[] = {32767, -32768, 400, -800, 280, -136, 18, -48, 3, -3, -4, 4, 62, 82, -512, 1024};
 
 static void start_audio(ndst *t)
@@ -282,4 +285,5 @@ TEST(teak_lifted_fifo_reaches_dsi_pcm)
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
+#endif
 #endif
