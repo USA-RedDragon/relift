@@ -197,14 +197,28 @@ fn quote(s: &str) -> String {
     toml::Value::String(s.into()).to_string()
 }
 
-fn cci_partition(bytes: &[u8]) -> Result<&[u8], BoxError> {
+struct Cci<'a> {
+    cxi: &'a [u8],
+    media_id: u64,
+    media_unit: u32,
+    partition_id: u64,
+    ncch_id: u64,
+}
+
+fn cci_partition(bytes: &[u8]) -> Result<Cci<'_>, BoxError> {
     let h = bytes.get(..0x200).ok_or("truncated NCSD header")?;
     if &h[0x100..0x104] != b"NCSD" || h[0x18C] != 1 || !matches!(h[0x18D], 1 | 2) {
         return Err("NCSD is not a CTR game-card image".into());
     }
-    let unit = 1u64
+    let media_unit = 1u32
         .checked_shl(9 + u32::from(h[0x18E]))
         .ok_or("invalid NCSD media unit")?;
+    let unit = u64::from(media_unit);
+    let media_id = u64::from_le_bytes(h[0x108..0x110].try_into()?);
+    if !matches!(h[0x110], 0 | 1) {
+        return Err("unsupported NCSD partition zero filesystem".into());
+    }
+    let partition_id = u64::from_le_bytes(h[0x190..0x198].try_into()?);
     let size = u64::from(u32::from_le_bytes(h[0x104..0x108].try_into()?))
         .checked_mul(unit)
         .ok_or("NCSD media size overflows")?;
@@ -233,7 +247,15 @@ fn cci_partition(bytes: &[u8]) -> Result<&[u8], BoxError> {
         occupied.push(start..end);
     }
     let cx = selected.ok_or("NCSD has no executable partition zero")?;
-    bounded_cxi(cx)
+    let cxi = bounded_cxi(cx)?;
+    let ncch_id = u64::from_le_bytes(cxi[0x108..0x110].try_into()?);
+    Ok(Cci {
+        cxi,
+        media_id,
+        media_unit,
+        partition_id,
+        ncch_id,
+    })
 }
 
 fn bounded_cxi(cx: &[u8]) -> Result<&[u8], BoxError> {
@@ -252,7 +274,7 @@ fn bounded_cxi(cx: &[u8]) -> Result<&[u8], BoxError> {
 
 fn executable(input: Input, bytes: &[u8]) -> Result<(Input, &[u8]), BoxError> {
     match input {
-        Input::Cci => Ok((Input::Cxi, cci_partition(bytes)?)),
+        Input::Cci => Ok((Input::Cxi, cci_partition(bytes)?.cxi)),
         Input::Cia => Ok((Input::Cxi, bounded_cxi(cia::boot_content(bytes)?)?)),
         Input::X3dsx | Input::Cxi => Ok((input, bytes)),
     }
@@ -279,8 +301,19 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let input = kind_of(&bytes)
         .ok_or_else(|| format!("{}: not a 3DSX, CXI, CCI or CIA", path.display()))?;
-    let program = units(input, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let upload_count = relift_3ds::dsp::upload_count(executable(input, &bytes)?.1)?;
+    let contextual = |e: BoxError| format!("{}: {e}", path.display());
+    let cci = if input == Input::Cci {
+        Some(cci_partition(&bytes).map_err(contextual)?)
+    } else {
+        None
+    };
+    let (kind, inner) = if let Some(card) = &cci {
+        (Input::Cxi, card.cxi)
+    } else {
+        executable(input, &bytes).map_err(contextual)?
+    };
+    let program = units(kind, inner).map_err(contextual)?;
+    let upload_count = relift_3ds::dsp::upload_count(inner)?;
     if upload_count != 0 {
         ui.summary(&Line::new().text(format!("  DSP1 components: {upload_count}")));
     }
@@ -303,6 +336,18 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
+    if let Some(card) = cci {
+        ui.summary(&Line::new().text(format!(
+            "  CCI media ID {:016x}, media unit {} bytes",
+            card.media_id, card.media_unit
+        )));
+        if card.partition_id != 0 && card.partition_id != card.ncch_id {
+            ui.summary(&Line::new().text(format!(
+                "  CCI partition zero ID {:016x} differs from NCCH ID {:016x}",
+                card.partition_id, card.ncch_id
+            )));
+        }
+    }
     let text_len = program.units.first().map_or(0, |u| u.text.bytes.len());
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} ({}, {} KiB of code, Nintendo 3DS), into {}{}, {}",
@@ -906,6 +951,7 @@ mod tests {
         let mut cci = vec![0; 0x4000];
         cci[0x100..0x104].copy_from_slice(b"NCSD");
         cci[0x104..0x108].copy_from_slice(&(16 + units_count + 10).to_le_bytes());
+        cci[0x108..0x110].copy_from_slice(&inner[0x108..0x110]);
         cci[0x110] = 1;
         cci[0x120..0x124].copy_from_slice(&16u32.to_le_bytes());
         cci[0x124..0x128].copy_from_slice(&units_count.to_le_bytes());
@@ -916,8 +962,31 @@ mod tests {
         cci.extend_from_slice(&inner);
         cci.resize(0x4000 + usize::try_from(units_count)? * 0x400, 0);
         let input = kind_of(&cci).ok_or("NCSD magic was not detected")?;
+        let card = cci_partition(&cci)?;
+        assert_eq!(card.media_unit, 0x400);
+        assert_eq!(card.media_id.to_le_bytes(), inner[0x108..0x110]);
         let imported = units(input, &cci)?;
         assert_eq!(&imported.units[0].text.bytes, &text);
+
+        let mut mismatched = cci.clone();
+        mismatched[0x190] ^= 1;
+        let repacked = units(input, &mismatched)?;
+        assert_eq!(&repacked.units[0].text.bytes, &text);
+        let card = cci_partition(&mismatched)?;
+        assert_eq!(card.partition_id, card.ncch_id ^ 1);
+
+        let mut bad_units = cci.clone();
+        bad_units[0x18E] = 23;
+        let err = units(input, &bad_units).expect_err("media units must fit the documented width");
+        assert!(err.to_string().contains("invalid NCSD media unit"), "{err}");
+
+        let mut bad_type = cci.clone();
+        bad_type[0x110] = 3;
+        let err = units(input, &bad_type).expect_err("firmware is not executable content");
+        assert!(
+            err.to_string().contains("partition zero filesystem"),
+            "{err}"
+        );
 
         let mut clipped = cci.clone();
         clipped[0x124..0x128].copy_from_slice(&(units_count - 1).to_le_bytes());

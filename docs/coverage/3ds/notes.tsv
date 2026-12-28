@@ -77,8 +77,8 @@ formats	partial	cia.index	checks the archive bitmap against TMD indices in both 
 formats	partial	cia.ticket	reads only the title ID for matching with the TMD; other ticket fields and authorization are out of scope
 formats	partial	cia.tmd	reads the title ID, boot index and bounded content records for plaintext import; does not process the rest of the TMD or authenticate it
 formats	partial	cia.contents	selects only the boot content; 3dbrew and Project_CTR disagree on inter-member alignment, so a layout must exactly fit the declared section and agree on the boot extent if both fit
-formats	partial	ncsd.header	reads game-card flags and media units to bound CCI imports; does not expose media identity or other header metadata
-formats	partial	ncsd.partitions	validates the eight extent entries; does not interpret all partition type flags or IDs
+formats	partial	ncsd.header	reads the media ID and 32-bit media-unit size for CTR game cards; other header fields are unused or not sufficiently documented for import
+formats	partial	ncsd.partitions	validates all eight extents and the executable entry's filesystem, and reports ID differences without rejecting repacked files; secondary NCCHs and outer crypt-type flags are not interpreted
 gpu	partial	pica:0x0080	2D and cube sampling; projected and shadow textures stop
 gpu	partial	pica:0x0081 pica:0x0091 pica:0x0099	2D clamp-to-border supports transparent black, opaque black and opaque white; custom RGBA stops the draw
 gpu	partial	pica:0x0083 pica:0x0093 pica:0x009B	Nearest and linear mip filters and documented wrap modes 0-3; undocumented wrap encodings 4-7 stop
