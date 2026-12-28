@@ -57,6 +57,7 @@ struct direct_alloc {
     direct_alloc *next;
     uint64_t offset, size;
     uint32_t type;
+    uint8_t *page_types;
 #if defined(__linux__)
     uint64_t backing_offset, backing_size;
     bool mapped;
@@ -884,6 +885,12 @@ static direct_view *direct_view_at(uint64_t addr)
     return v;
 }
 
+static uint32_t direct_type_at(const direct_view *v, uint64_t addr)
+{
+    const direct_alloc *a = v->alloc;
+    return a->page_types ? a->page_types[(v->offset + addr - v->addr) / RL_ORBIS_PAGE] : a->type;
+}
+
 bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection)
 {
     pthread_mutex_lock(&g_lock);
@@ -891,7 +898,7 @@ bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protecti
     bool found = v != NULL;
     if (found) {
         if (type)
-            *type = v->alloc->type;
+            *type = direct_type_at(v, addr);
         if (protection)
             *protection = (uint32_t)(rl_vm_query(&g_vm, addr).tag >> FLEX_PROT_SHIFT);
     }
@@ -918,6 +925,7 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size)
             g_direct_prefix = p;
         }
         *p = a->next;
+        free(a->page_types);
         free(a);
     }
     pthread_mutex_unlock(&g_lock);
@@ -941,6 +949,7 @@ void rl_orbis_direct_reset(void)
 #if !defined(__linux__)
         direct_backing_release(a);
 #endif
+        free(a->page_types);
         free(a);
     }
 #if defined(__linux__)
@@ -1386,6 +1395,80 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
     return rc;
 }
 
+/** FW 13.60 mtype.c:25-67,87-108 and mtype.console.log:14-36 in gist
+ * 810385b1955e6c721b8d7eda2d629791. The probe queries type by physical offset
+ * and protection by VA. Physical type is metadata on the coherent host. */
+int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_t prot, const char **reason)
+{
+    if (!len || ((addr | len) & (RL_ORBIS_PAGE - 1)) || addr >= g_stub_base || len > g_stub_base - addr) {
+        *reason = "unverified range or alignment";
+        return RL_ORBIS_EOPNOTSUPP;
+    }
+    const uint64_t end = addr + len;
+    pthread_mutex_lock(&g_lock);
+    direct_alloc *alloc = NULL;
+    bool flexible = false;
+    for (uint64_t at = addr; at < end;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        const uint64_t next = b.addr + b.size < end ? b.addr + b.size : end;
+        if (is_flex(b.tag)) {
+            flexible = true;
+        } else if (b.tag) {
+            if ((b.tag & FLEX_TAG_MASK) != DIRECT_TAG) {
+                *reason = "unverified backing kind";
+                break;
+            }
+            direct_view *v = direct_view_at(at);
+            if (!v || (alloc && v->alloc != alloc)) {
+                *reason = "range crosses distinct direct allocations";
+                break;
+            }
+            if ((at | next) & (g_vm.host_page - 1)) {
+                *reason = "range exceeds host page granularity";
+                break;
+            }
+            alloc = v->alloc;
+        }
+        at = next;
+    }
+    int rc = (*reason || flexible) ? RL_ORBIS_EOPNOTSUPP : 0;
+    if (!rc && !alloc && type != 0) {
+        *reason = "unverified type for a wholly unmapped range";
+        rc = RL_ORBIS_EOPNOTSUPP;
+    }
+    if (!rc && alloc && (!type || alloc->type != 0)) {
+        *reason = "unverified direct memory type transition";
+        rc = RL_ORBIS_EOPNOTSUPP;
+    }
+    if (!rc && alloc && !alloc->page_types) {
+        const size_t count = (size_t)(alloc->size / RL_ORBIS_PAGE);
+        alloc->page_types = malloc(count);
+        if (alloc->page_types)
+            memset(alloc->page_types, (uint8_t)alloc->type, count);
+        else
+            *reason = "could not retain the physical memory type";
+        rc = *reason ? RL_ORBIS_ENOMEM : 0;
+    }
+    const uint32_t effective = direct_protection(prot);
+    for (uint64_t at = addr; !rc && alloc && at < end;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        const uint64_t next = b.addr + b.size < end ? b.addr + b.size : end;
+        if (b.tag) {
+            direct_view *v = direct_view_at(at);
+            if (rl_vm_set(&g_vm, at, next - at, perm_of(effective), flex_tag(b.tag, effective), RL_VM_KEEP)) {
+                *reason = "could not update host protection";
+                rc = RL_ORBIS_EIO;
+            } else {
+                const uint64_t first = (v->offset + at - v->addr) / RL_ORBIS_PAGE;
+                memset(alloc->page_types + first, type, (size_t)((next - at) / RL_ORBIS_PAGE));
+            }
+        }
+        at = next;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
+}
+
 typedef struct flex_info {
     uint64_t start, end, offset;
     uint32_t protection, memory_type;
@@ -1403,11 +1486,22 @@ static bool query_ps5_mapping(uint64_t addr, rl_vm_block b, flex_info *info)
 {
     if ((b.tag & FLEX_TAG_MASK) == DIRECT_TAG) {
         direct_view *v = direct_view_at(addr);
-        if (!v || v->addr != b.addr || v->size != b.size)
+        if (!v || b.addr < v->addr || b.addr + b.size > v->addr + v->size)
             return false;
-        *info = (flex_info){ .start = v->addr, .end = v->addr + v->size,
-            .offset = v->alloc->offset + v->offset,
-            .protection = (uint32_t)(b.tag >> FLEX_PROT_SHIFT), .memory_type = v->alloc->type,
+        uint64_t start = b.addr, end = b.addr + b.size;
+        uint32_t type = direct_type_at(v, addr);
+        if (v->alloc->page_types) {
+            uint64_t page = addr & ~(uint64_t)(RL_ORBIS_PAGE - 1);
+            start = page;
+            end = page + RL_ORBIS_PAGE;
+            while (start > b.addr && direct_type_at(v, start - RL_ORBIS_PAGE) == type)
+                start -= RL_ORBIS_PAGE;
+            while (end < b.addr + b.size && direct_type_at(v, end) == type)
+                end += RL_ORBIS_PAGE;
+        }
+        *info = (flex_info){ .start = start, .end = end,
+            .offset = v->alloc->offset + v->offset + start - v->addr,
+            .protection = (uint32_t)(b.tag >> FLEX_PROT_SHIFT), .memory_type = type,
             .attributes = 0x12, .name = "anon" };
         return true;
     }

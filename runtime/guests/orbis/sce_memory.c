@@ -80,6 +80,19 @@ uint64_t h_sceKernelMprotect(rl_orbis_call *k)
     return rl_orbis_sce_error(rc);
 }
 
+uint64_t h_sceKernelMtypeprotect(rl_orbis_call *k)
+{
+    const char *name = "sceKernelMtypeprotect";
+    const uint32_t type = (uint32_t)k->a[2], prot = (uint32_t)k->a[3];
+    if (!rl_orbis_ps5_space() || (type != 0 && type != 3) || prot != RL_ORBIS_PROT_READ)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unmeasured memory type or protection");
+    const char *reason = NULL;
+    int rc = rl_orbis_ps5_mtypeprotect(k->a[0], k->a[1], (uint8_t)type, prot, &reason);
+    if (reason)
+        rl_orbis_stop_import_args(k->a, "orbis-memory", name, reason);
+    return rl_orbis_sce_error(rc);
+}
+
 uint64_t h_sceKernelMunmap(rl_orbis_call *k)
 {
     int rc = rl_orbis_munmap(k->a[0], k->a[1]);

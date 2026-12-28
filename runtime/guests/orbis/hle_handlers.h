@@ -181,6 +181,7 @@ uint64_t h_sceKernelMapFlexibleMemory(rl_orbis_call *k);
 uint64_t h_sceKernelMapNamedFlexibleMemory(rl_orbis_call *k);
 uint64_t h_sceKernelMkdir(rl_orbis_call *k);
 uint64_t h_sceKernelMprotect(rl_orbis_call *k);
+uint64_t h_sceKernelMtypeprotect(rl_orbis_call *k);
 uint64_t h_sceKernelMunmap(rl_orbis_call *k);
 uint64_t h_sceKernelNanosleep(rl_orbis_call *k);
 uint64_t h_sceKernelOpen(rl_orbis_call *k);

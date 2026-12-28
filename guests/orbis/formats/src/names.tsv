@@ -4574,6 +4574,7 @@ sceKernelMapFlexibleMemory	relift
 sceKernelMapNamedFlexibleMemory	relift
 sceKernelMkdir	relift
 sceKernelMprotect	relift
+sceKernelMtypeprotect	relift
 sceKernelMunmap	orbdata,relift
 sceKernelNanosleep	relift
 sceKernelOpen	relift
