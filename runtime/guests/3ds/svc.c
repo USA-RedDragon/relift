@@ -1068,7 +1068,7 @@ static uint32_t guest_ipc_read(const ctr_thread *from, uint32_t cmd[GUEST_IPC_WO
 }
 
 static bool prepare_guest_ipc_maps(ctr_guest_session *s, uint32_t *cmd, uint32_t first, uint32_t n,
-                                   bool reply)
+                                   bool reply, const char **failure)
 {
     uint32_t maps = 0;
     for (uint32_t i = first; i < n;) {
@@ -1087,12 +1087,13 @@ static bool prepare_guest_ipc_maps(ctr_guest_session *s, uint32_t *cmd, uint32_t
                 if (s->mapped_count >= CTR_IPC_MAP_MAX)
                     return false;
                 ctr_ipc_mapping *m = &s->mapped[s->mapped_count];
-                *m = (ctr_ipc_mapping){0};
                 bool ok = ctr_ipc_map(m, address, d);
                 if (m->target)
                     s->mapped_count++;
-                if (!ok)
+                if (!ok) {
+                    *failure = m->failure;
                     return false;
+                }
                 cmd[i] = m->target;
             }
             maps++;
@@ -1106,7 +1107,8 @@ static bool prepare_guest_ipc_maps(ctr_guest_session *s, uint32_t *cmd, uint32_t
     return !reply || maps == s->mapped_count;
 }
 
-static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thread *to, bool reply)
+static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thread *to, bool reply,
+                           const char **failure)
 {
     uint32_t cmd[GUEST_IPC_WORDS];
     const uint32_t n = guest_ipc_read(from, cmd), addr = ctr_cmdbuf(to);
@@ -1136,7 +1138,7 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
     uint8_t *buffer = max_size ? malloc(max_size) : NULL;
     if (max_size && !buffer)
         return false;
-    if (!prepare_guest_ipc_maps(s, cmd, first, n, reply))
+    if (!prepare_guest_ipc_maps(s, cmd, first, n, reply, failure))
         goto fail;
     uint32_t mapped = 0;
     for (uint32_t i = first; i < n;) {
@@ -1182,8 +1184,10 @@ static bool guest_ipc_copy(ctr_guest_session *s, ctr_thread *from, const ctr_thr
 
 fail:
     free(buffer);
-    if (!reply && !clear_guest_ipc_maps(s))
+    if (!reply && !clear_guest_ipc_maps(s)) {
         rl_log(RL_LOG_ERROR, "3ds", "retaining guest IPC mappings that could not be released");
+        *failure = "cannot roll back guest request IPC mappings";
+    }
     return false;
 }
 
@@ -1244,7 +1248,7 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
         }
         if (!server->request || server->receiver != t)
             return stop(c, "svcReplyAndReceive: no guest request received by this thread");
-        if (!guest_ipc_copy(server, t, server->request, true))
+        if (!guest_ipc_copy(server, t, server->request, true, NULL))
             return stop(c, "svcReplyAndReceive: unsupported or inaccessible guest reply");
         finish_guest_ipc(server, CTR_OK);
         if (server->request)
@@ -1290,8 +1294,14 @@ static int svc_guest_reply_receive(rl_ctx *c, ctr_thread *t)
             return RL_OK;
         }
         if (server->request && !server->receiver) {
-            if (!guest_ipc_copy(server, server->request, t, false))
-                return stop(c, "svcReplyAndReceive: unsupported or inaccessible guest request");
+            const char *failure = NULL;
+            if (!guest_ipc_copy(server, server->request, t, false, &failure)) {
+                if (!failure)
+                    return stop(c, "svcReplyAndReceive: unsupported or inaccessible guest request");
+                char what[96];
+                snprintf(what, sizeof what, "svcReplyAndReceive: %s", failure);
+                return stop(c, what);
+            }
             server->receiver = t;
             t->ipc_received++;
             c->r[1] = (uint32_t)index;

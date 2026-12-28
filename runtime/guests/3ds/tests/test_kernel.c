@@ -748,6 +748,11 @@ static uint64_t ipc_mixed_client(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x09);
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+enum ipc_map_fault { IPC_FAULT_NONE, IPC_FAULT_RETAG, IPC_FAULT_TAIL_READ };
+static enum ipc_map_fault ipc_fault;
+#endif
+
 static uint64_t ipc_mixed_server(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -772,6 +777,15 @@ static uint64_t ipc_mixed_server(rl_ctx *c, uint8_t *mem)
     c->r[1] = LOG + 0xAD8u;
     c->r[2] = 1;
     c->r[3] = 0;
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (ipc_fault != IPC_FAULT_NONE) {
+        if (svc(c, 0x4F) == RL_PENDING && ctr_p.exit_code == RL_EXIT_SOFTWARE && ipc_fault == IPC_FAULT_NONE &&
+            !ctr_mem_ok(0x04001000u, 1, false) && !ctr_mem_ok(0x04002000u, 1, false) &&
+            !ctr_mem_ok(0x04003000u, 1, false))
+            log_ch('E');
+        return RL_PENDING;
+    }
+#endif
     if (svc(c, 0x4F) || c->r[0] != CTR_OK || c->r[1] != 0)
         return RL_PENDING;
     uint32_t tls = ctr_cmdbuf(ctr_self(c)), dst = ctr_read32(tls + 8u);
@@ -2047,6 +2061,14 @@ TEST(heap_free_recommit_and_rebind_never_reuse_a_live_ipc_receivers_backing)
 enum alias_failure { ALIAS_OK, ALIAS_CREATE, ALIAS_READ, ALIAS_MAP_DST, ALIAS_MAP_SRC, ALIAS_SET_DST, ALIAS_SET_SRC };
 static enum alias_failure alias_fault;
 
+static bool fail_ipc_once(enum ipc_map_fault fault)
+{
+    if (ipc_fault != fault)
+        return false;
+    ipc_fault = IPC_FAULT_NONE;
+    return true;
+}
+
 static bool fail_alias_once(enum alias_failure step)
 {
     if (alias_fault != step)
@@ -2066,6 +2088,8 @@ int __real_rl_vm_kernel_read_checked(rl_vm *, void *, uint64_t, uint64_t);
 int __wrap_rl_vm_kernel_read_checked(rl_vm *, void *, uint64_t, uint64_t);
 int __wrap_rl_vm_kernel_read_checked(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
 {
+    if (src == IPC_PRIVATE_TEST + 2u * CTR_PAGE && size == 4u && fail_ipc_once(IPC_FAULT_TAIL_READ))
+        return -1;
     return src == CTR_HEAP_BASE && fail_alias_once(ALIAS_READ) ? -1 :
            __real_rl_vm_kernel_read_checked(vm, dst, src, size);
 }
@@ -2084,10 +2108,65 @@ int __real_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
 int __wrap_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
 int __wrap_rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
 {
+    if (addr == 0x04002000u && content == RL_VM_KEEP && fail_ipc_once(IPC_FAULT_RETAG))
+        return -1;
     if (((tag & 0xffu) == CTR_MS_ALIAS && fail_alias_once(ALIAS_SET_DST)) ||
         ((tag & 0xffu) == CTR_MS_ALIASED && fail_alias_once(ALIAS_SET_SRC)))
         return -1;
     return __real_rl_vm_set(vm, addr, size, perm, tag, content);
+}
+
+static void check_ipc_map_rollback(enum ipc_map_fault fault)
+{
+    if (!T_FIXTURE(boot_segments(3)) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    const uint32_t first = 0x04001000u, source = ipc_mixed_source();
+    uint32_t before[4], after[4];
+    uint8_t seed[CTR_PAGE + 8u], copied[sizeof seed];
+    for (uint32_t i = 0; i < sizeof seed; i++)
+        seed[i] = (uint8_t)(i ^ (i >> 8));
+    CHECK(ctr_write(source, seed, sizeof seed));
+    CHECK_EQ(ctr_query_memory(first, before), CTR_OK);
+    CHECK_EQ(before[3], CTR_MS_FREE);
+    ctr_ipc_mapping m = {0};
+    ipc_fault = fault;
+    bool mapped = ctr_ipc_map(&m, source, ipc_mixed_desc());
+    bool injected = ipc_fault == IPC_FAULT_NONE;
+    ipc_fault = IPC_FAULT_NONE;
+    CHECK(injected);
+    CHECK(!mapped);
+    CHECK_EQ(ctr_query_memory(first, after), CTR_OK);
+    CHECK(!memcmp(before, after, sizeof before));
+    CHECK_EQ(ctr_query_memory(first + 2u * CTR_PAGE, after), CTR_OK);
+    CHECK(!memcmp(before, after, sizeof before));
+    CHECK(ctr_read(source, copied, sizeof copied));
+    CHECK(!memcmp(seed, copied, sizeof seed));
+    CHECK_EQ(m.target, 0);
+    const char *failure = fault == IPC_FAULT_RETAG ? "cannot tag IPC whole pages" : "cannot copy IPC tail page";
+    CHECK(m.failure && !strcmp(m.failure, failure));
+    CHECK(ctr_ipc_map(&m, source, ipc_mixed_desc()));
+    CHECK_EQ(m.target, first + CTR_PAGE - 4u);
+    CHECK(ctr_read(m.target, copied, sizeof copied));
+    CHECK(!memcmp(seed, copied, sizeof seed));
+    CHECK(ctr_ipc_unmap(&m));
+}
+
+TEST(guest_ipc_mapping_rolls_back_after_whole_page_retag_fails) { check_ipc_map_rollback(IPC_FAULT_RETAG); }
+TEST(guest_ipc_mapping_rolls_back_after_tail_copy_fails) { check_ipc_map_rollback(IPC_FAULT_TAIL_READ); }
+
+TEST(guest_ipc_receive_stops_when_it_cannot_prepare_the_tail_copy)
+{
+    if (!T_FIXTURE(boot_segments(3)) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    uint32_t code = UINT32_MAX;
+    ipc_fault = IPC_FAULT_TAIL_READ;
+    int rc = ctr_run_main(TEXT + 0xFF0u, 0x30, &code);
+    ipc_fault = IPC_FAULT_NONE;
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(code, RL_EXIT_SOFTWARE);
+    char got[8];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "E"));
 }
 
 TEST(heap_rebind_failure_never_publishes_a_stale_ipc_backing)

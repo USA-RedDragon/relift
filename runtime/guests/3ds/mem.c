@@ -359,8 +359,17 @@ static bool ipc_copy_edge(uint32_t dst, uint32_t src, uint32_t size)
     return !size || (ctr_read(src, data, size) && ctr_write(dst, data, size));
 }
 
+static bool ipc_map_abort(ctr_ipc_mapping *m, const char *failure)
+{
+    if (ctr_ipc_unmap(m))
+        *m = (ctr_ipc_mapping){0};
+    m->failure = failure;
+    return false;
+}
+
 bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
 {
+    *m = (ctr_ipc_mapping){0};
     const uint32_t base = IPC_MAP_BASE, end = CTR_HEAP_BASE;
     const uint32_t offset = source & (CTR_PAGE - 1u), size = descriptor >> 4;
     if (ctr_p.vm.host_page != CTR_PAGE || !size || size > end - base - 2u * CTR_PAGE ||
@@ -388,15 +397,20 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
         *m = (ctr_ipc_mapping){ .source = source, .target = target, .descriptor = descriptor,
                                 .span = span, .head = head, .tail = tail, .shared_owner = owner };
         if (head && map(page, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
-            return false;
+            return ipc_map_abort(m, "cannot allocate IPC head page");
         if (tail && map(target + last, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
-            return false;
-        if (middle && (rl_vm_map_shm_range(&ctr_p.vm, target + head, middle, &shared->shm,
-                                          source + head - shared->mapped) != 0 ||
-                       rl_vm_set(&ctr_p.vm, target + head, middle, RL_VM_RW,
-                                 ctr_tag(CTR_MS_SHARED, rw), RL_VM_KEEP) != 0))
-            return false;
-        return ipc_copy_edge(target, source, head) && ipc_copy_edge(target + last, source + last, tail);
+            return ipc_map_abort(m, "cannot allocate IPC tail page");
+        if (middle && rl_vm_map_shm_range(&ctr_p.vm, target + head, middle, &shared->shm,
+                                         source + head - shared->mapped) != 0)
+            return ipc_map_abort(m, "cannot alias IPC whole pages");
+        if (middle && rl_vm_set(&ctr_p.vm, target + head, middle, RL_VM_RW,
+                                ctr_tag(CTR_MS_SHARED, rw), RL_VM_KEEP) != 0)
+            return ipc_map_abort(m, "cannot tag IPC whole pages");
+        if (!ipc_copy_edge(target, source, head))
+            return ipc_map_abort(m, "cannot copy IPC head page");
+        if (!ipc_copy_edge(target + last, source + last, tail))
+            return ipc_map_abort(m, "cannot copy IPC tail page");
+        return true;
     }
     return false;
 }

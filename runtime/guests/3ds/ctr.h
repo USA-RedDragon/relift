@@ -147,6 +147,7 @@ typedef struct ctr_guest_port ctr_guest_port;
 typedef struct ctr_ipc_mapping {
     uint32_t source, target, descriptor, span, head, tail;
     ctr_obj *shared_owner;
+    const char *failure;
 } ctr_ipc_mapping;
 
 /** @brief One endpoint; the server tracks the client and receiving threads of its active request. */
