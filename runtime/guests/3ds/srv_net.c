@@ -442,19 +442,24 @@ static int uds_control(ctr_call *k)
         uds_drop(&k->s->o);
         return ctr_reply(k, CTR_OK, 1);
     }
+    if (k->r.id == 0x001A) {
+        k->cmd[2] = 0;
+        return ctr_reply(k, CTR_OK, 2);
+    }
     k->cmd[2] = 3;
     for (unsigned i = 3; i < 14; i++)
         k->cmd[i] = 0;
     return ctr_reply(k, CTR_OK, 13);
 }
 
-/// coverage: 3ds/ipc nwm::UDS:0x0003 nwm::UDS:0x000B nwm::UDS:0x001B
+/// coverage: 3ds/ipc nwm::UDS:0x0003 nwm::UDS:0x000B nwm::UDS:0x001A nwm::UDS:0x001B
 static const ctr_cmd uds_cmds[] = {
     { 0x0001, "Initialize", NULL },
     { 0x0003, "Finalize", uds_control },
     { 0x000B, "GetConnectionStatus", uds_control },
     { 0x000F, "StartScan", NULL },
     { 0x0012, "Bind", NULL },
+    { 0x001A, "GetChannel", uds_control },
     { 0x001B, "InitializeWithVersion", uds_initialize },
 };
 

@@ -1146,7 +1146,7 @@ TEST(uds_versioned_session_starts_disconnected_and_releases_the_shared_buffer)
     CHECK(block != NULL);
     uint32_t refs = block->o.refs;
     uint32_t init[15] = { 0x001B0302u, CTR_PAGE, [12] = 0x400, [14] = h };
-    uint32_t status[] = { 0x000B0000u }, end[] = { 0x00030000u };
+    uint32_t status[] = { 0x000B0000u }, channel[] = { 0x001A0000u }, end[] = { 0x00030000u };
     for (unsigned i = 0; i < 2; i++) {
         CHECK_EQ(request(c, uds, init, 15, out), RL_OK);
         CHECK_EQ(out[0], 0x001B0042u);
@@ -1162,6 +1162,11 @@ TEST(uds_versioned_session_starts_disconnected_and_releases_the_shared_buffer)
         CHECK_EQ(out[2], 3u);
         for (unsigned j = 3; j < 14; j++)
             CHECK_EQ(out[j], 0u);
+        CHECK_EQ(request(c, uds, channel, 1, out), RL_OK);
+        CHECK_EQ(out[0], 0x001A0080u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+        CHECK(!ev->signaled);
         if (!i) {
             CHECK_EQ(request(c, uds, end, 1, out), RL_OK);
             CHECK_EQ(out[1], CTR_OK);

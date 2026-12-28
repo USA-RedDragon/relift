@@ -44,3 +44,15 @@ requests after Finalize therefore stop by name in this launch profile.
 [3]: https://3dbrew.org/wiki/APT:GetApplicationRunningMode
 [4]: https://3dbrew.org/wiki/APT:Finalize
 [5]: https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/service/apt/applet_manager.cpp
+
+## Offline UDS
+
+An initialized `nwm::UDS` session is disconnected. Its
+[GetChannel](https://www.3dbrew.org/wiki/NWMUDS:GetChannel) request
+`0x001A0000` returns `0x001A0080` followed by success and channel zero.
+It does not signal the status event. This agrees with the disconnected
+branch in [Azahar](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/service/nwm/nwm_uds.cpp).
+The joined-network channel and connection state need the unsupported host
+and join commands. Only version `0x400` initialization and disconnected
+finalization are modeled. The regression reads both status and channel
+before finalizing and again after reinitializing the session.
