@@ -47,7 +47,7 @@ struct rl_teak_cpu {
     rl_teak_dma dma;
     rl_teak_timer timers[2];
     rl_teak_apbp apbp;
-    rl_teak_btdmp btdmp[2];
+    rl_teak_btdmp btdmp[2], receive[2];
     uint16_t page[3], config[2], mode, mmio;
     bool configured, relocated;
     const char *stop;
@@ -147,8 +147,8 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
     }
     if (offset >= 0x200 && offset < 0x280) return rl_teak_icu_mmio(&c->icu, offset, write, value);
     if (offset >= 0x280 && offset < 0x380) {
-        rl_teak_btdmp *p = &c->btdmp[(offset - 0x280) >> 7];
-        return write ? rl_teak_btdmp_write(p, offset & 127, *value) : rl_teak_btdmp_read(p, offset & 127, value);
+        unsigned i = (offset - 0x280) >> 7;
+        return rl_teak_btdmp_port(&c->btdmp[i], &c->receive[i], offset & 127, write, value);
     }
     if (offset >= 0x10e && offset <= 0x112) {
         uint16_t *p = &c->page[(offset - 0x10e) >> 1];

@@ -61,5 +61,27 @@ int main(void)
 {
     mailbox();
     stereo();
+    rl_teak_btdmp tx[2] = {0}, rx[2] = {0};
+    uint16_t v = 0;
+    assert(!rl_teak_btdmp_port(tx, rx, 0x40, false, &v));
+    rl_teak_btdmp_external(tx, rx);
+    for (unsigned i = 0; i < 2; ++i) {
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 8, false, &v) && v == 0x1fff);
+        v = 0xffff;
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 2, true, &v));
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 2, false, &v) && v == 0x7fe7);
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x22, false, &v) && v == 0);
+        assert(!rl_teak_btdmp_port(tx + i, rx + i, 0x44, false, &v));
+        assert(!rl_teak_btdmp_port(tx + i, rx + i, 0x44, true, &v));
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x40, false, &v) && v == 16);
+        for (unsigned j = 0; j < 16; ++j) assert(rl_teak_btdmp_write(rx + i, 0x46, j + 7));
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x40, false, &v) && v == 8);
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x44, false, &v) && v == 7);
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x44, false, &v) && v == 8);
+        v = 7;
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x48, true, &v));
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x48, false, &v) && v == 3);
+        assert(rl_teak_btdmp_port(tx + i, rx + i, 0x40, false, &v) && v == 16);
+    }
     return 0;
 }

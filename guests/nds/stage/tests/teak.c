@@ -103,6 +103,12 @@ TEST(teak_icu_software_edge_and_pending_mirror)
     run_port(code, sizeof code / sizeof code[0], 3, 0x8252, 2, 3, 1);
 }
 
+TEST(teak_receive_fifo_status_after_flush)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0482, 0x7dc8, 0x6dc0, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 4, 0x8280, 0x020d, 24, 16);
+}
+
 TEST(teak_timer_divided_reload)
 {
     const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d20, 0, 0x6d28, 0x0400, 0x7d07, 0x57f0};

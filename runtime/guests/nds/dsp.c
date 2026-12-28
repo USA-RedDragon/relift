@@ -25,7 +25,7 @@ void nds_dsp_reset(rl_nds *m)
     p->cpu.host_status = host_status;
     p->cpu.apbp.to_host.replace_semaphore = true;
     p->cpu.apbp.to_dsp.replace_semaphore = true;
-    p->cpu.btdmp[0].external = true;
+    rl_teak_btdmp_external(p->cpu.btdmp, p->cpu.receive);
     p->cpu.dma.channel_status = true;
     p->cpu.dma.enable = 1;
     p->cpu.dma.opaque = m;
@@ -37,7 +37,7 @@ void nds_dsp_reset(rl_nds *m)
 static bool clocked(const rl_nds *m) { return m->dsi.rst && (m->dsi.clk9 & 2); }
 
 /**
- * coverage: nds/dsi dsp.audio
+ * coverage: nds/dsi dsp.audio dsp.mmio.btdmp
  */
 void nds_dsp_sample(rl_nds *m, int16_t pair[2])
 {
@@ -383,7 +383,7 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
             p->cpu.dma.channel_status = true;
             p->cpu.dma.enable = 1;
             rl_teak_icu_reset_sampled(&p->cpu.icu);
-            p->cpu.btdmp[0].external = true;
+            rl_teak_btdmp_external(p->cpu.btdmp, p->cpu.receive);
             if ((in->full & ~in->irq_disable) || in->signaled) rl_teak_icu_trigger(&p->cpu.icu, 0x4000);
         }
         p->cfg = value;
