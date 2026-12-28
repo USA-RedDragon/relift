@@ -2662,6 +2662,51 @@ TEST(guest_ipc_mixed_reply_accepts_a_shared_mapping_after_last_handle_close)
     CHECK(ctr_ipc_unmap(&later));
 }
 
+TEST(guest_ipc_ownerless_image_fragment_keeps_its_storage)
+{
+    alias_fault = ALIAS_CREATE;
+    const bool ready = T_FIXTURE(boot());
+    const bool used_fallback = alias_fault == ALIAS_OK;
+    alias_fault = ALIAS_OK;
+    if (!ready || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    CHECK(used_fallback);
+    const uint32_t src = LOG + 0x20u, desc = (4u << 4) | 0xEu;
+    ctr_write32(src, 0x12345678u);
+    ctr_ipc_mapping m = {0};
+    CHECK(ctr_ipc_map(&m, src, desc));
+    CHECK(!m.shared_owner);
+    CHECK_EQ(ctr_read32(m.target), 0x12345678u);
+    uint32_t out;
+    CHECK_EQ(ctr_control_memory(1, LOG, 0, CTR_PAGE, 0, &out), CTR_INVALID_ADDRESS);
+    ctr_write32(m.target, 0x87654321u);
+    CHECK(ctr_ipc_can_copy_back(&m));
+    CHECK(ctr_ipc_copy_back(&m));
+    CHECK(ctr_ipc_unmap(&m));
+    CHECK_EQ(ctr_read32(src), 0x87654321u);
+}
+
+TEST(guest_ipc_ownerless_heap_fragment_stops_before_mapping)
+{
+    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    uint32_t out;
+    alias_fault = ALIAS_CREATE;
+    const uint32_t rc = ctr_control_memory(3, CTR_HEAP_BASE, 0, CTR_PAGE, 3, &out);
+    const bool used_fallback = alias_fault == ALIAS_OK;
+    alias_fault = ALIAS_OK;
+    CHECK_EQ(rc, CTR_OK);
+    CHECK(used_fallback);
+    const uint32_t src = CTR_HEAP_BASE + 0x20u, desc = (4u << 4) | 0xEu;
+    const uint32_t value = 0x12345678u;
+    ctr_write32(src, value);
+    ctr_ipc_mapping m = {0};
+    CHECK(!ctr_ipc_map(&m, src, desc));
+    CHECK_EQ(m.target, 0);
+    CHECK_EQ(ctr_read32(src), value);
+    CHECK(m.failure && strcmp(m.failure, "cannot establish backing for an IPC heap fragment") == 0);
+}
+
 TEST(guest_ipc_mixed_reply_rejects_a_changed_offset_in_the_same_shared_block)
 {
     if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)

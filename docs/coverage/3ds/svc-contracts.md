@@ -352,7 +352,11 @@ at the source offset and gets private copies of the partial head and tail.
 Writes to whole pages are visible to both views before reply; a matching
 output-mode reply copies only the in-range bytes of the partial pages back to
 the original writable range and drops the mapping. For a backed range the
-partial-page writeback requires the same source backing. The mapping is
+partial-page writeback requires the same source backing and byte offset.
+A fragment without a backing object is admitted only if it's loaded private
+data entirely below the IPC window: the guest cannot free or replace pages
+there. A private heap fragment without a stable backing stops before a
+receiver mapping is published. The mapping is
 non-executable and has an unmapped page on each side. A mapped shared block
 keeps its backing independently of whether it still has a handle. The loader
 also provisions stable backing for non-overlapping, aligned RW image segments

@@ -383,8 +383,15 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
     if (!middle && head && tail)
         return false;
     ctr_memblock *shared = ipc_shared_source(source, size);
-    if (!shared && (middle || source >= base || !all_state(source, size, CTR_MS_PRIVATE)))
-        return false;
+    if (!shared) {
+        if (middle || !all_state(source, size, CTR_MS_PRIVATE))
+            return false;
+        if (source + size > base) {
+            if (source >= CTR_HEAP_BASE)
+                m->failure = "cannot establish backing for an IPC heap fragment";
+            return false;
+        }
+    }
     const uint32_t span = page_up(offset + size);
     for (uint32_t guard = base; guard + span + 2u * CTR_PAGE <= end; guard += CTR_PAGE) {
         if (!all_state(guard, span + 2u * CTR_PAGE, CTR_MS_FREE))
