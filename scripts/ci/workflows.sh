@@ -28,6 +28,8 @@ python3 -EB scripts/ci/test_mirror_index_publish.py
 python3 -IB launcher/web/tests/test_release.py
 python3 -B launcher/test_release.py
 python3 -I scripts/ci/test_wasm_runtime_pack.py
+python3 -I scripts/ci/test_wasm_runtime_release.py
+python3 -I scripts/ci/test_native_runtime_release.py
 python3 -I scripts/ci/test_script_prerequisites.py
 python3 -B scripts/ci/test_android_toolchain_pins.py
 python3 -I scripts/ci/test_ios_deps.py
