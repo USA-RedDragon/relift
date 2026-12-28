@@ -773,6 +773,49 @@ def sgb_color_png(case):
     return raster_png(bytes(value for y in range(144) for x in range(160) for value in pixel(x, y)), channels=3)
 
 
+SGB_PACKET_CASES = tuple(f"{state}-{n}" for state in ("complete", "pending") for n in range(1, 8)) + ("restart-1",)
+
+
+def sgb_packet_format_rom(case):
+    """Send a declared total of 1–7 packets, with a named incomplete state."""
+    state, count = case.split("-")
+    count = int(count)
+    length = count * 16 - 2
+    data = bytes([0x28 | count, length] + [0xA6] * (length - 1) + [0x65])
+    palettes = struct.pack("<B7H x", 0x01, 0, 0x001F, 0, 0, 0x03E0, 0, 0)
+    palettes += struct.pack("<B7H x", 0x09, 0, 0x7C00, 0, 0, 0x7FFF, 0, 0)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += fill_pairs(0x8000, 8, 255, 0)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 0, 0)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4) + write(0xFF40, 0x91)
+    packets = palettes + data
+    addresses = [(offset, 0x30) for offset in range(0, len(packets), 16)]
+    if state == "pending":
+        if count == 1:
+            addresses[-1] = (32, 0x31)
+        else:
+            addresses.pop()
+    if state == "restart":
+        addresses.insert(2, (len(packets), 0x31))
+        packets += bytes([0x29, 1, 0x47]) + bytes(13)
+    for offset, routine_page in addresses:
+        main += bytes([0x21, offset, 0x20, 0xCD, 0, routine_page])
+    send_no_stop = sgb_sender()[:-9] + bytes([0xC9])
+    return cartridge([(0x150, main + bytes([0x18, 0xFE])), (0x2000, packets),
+                      (0x3000, sgb_sender()), (0x3100, send_no_stop)], sgb_flag=3, licensee=0x33)
+
+
+def sgb_packet_format_png(pending):
+    """No partial commit; a complete command paints line 6 and then column 5."""
+    def color(x, y):
+        if pending:
+            return SGB_ATTR_COLORS[0]
+        return SGB_ATTR_COLORS[3 if 40 <= x < 48 else int(48 <= y < 56)]
+
+    return raster_png(b"".join(color(x, y) for y in range(144) for x in range(160)), channels=3)
+
+
 def cgb_scratch(cgb, color_hardware=True):
     code = bytearray([0xF3])
     for addr, initial in ((0xFF72, 0), (0xFF73, 0), (0xFF74, 0 if cgb else 0xFF), (0xFF75, 0x8F)):
@@ -1777,6 +1820,12 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    for case in SGB_PACKET_CASES:
+        with open(os.path.join(out, f"sgb-packet-{case}.gb"), "wb") as f:
+            f.write(sgb_packet_format_rom(case))
+    for state in ("pending", "complete"):
+        with open(os.path.join(out, f"sgb-packet-{state}.png"), "wb") as f:
+            f.write(sgb_packet_format_png(state == "pending"))
     for case in SGB_COLOR_CASES:
         with open(os.path.join(out, f"sgb-color-{case}.gb"), "wb") as f:
             f.write(sgb_color_rom(case))

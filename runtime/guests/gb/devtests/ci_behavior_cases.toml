@@ -3818,3 +3818,303 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-color-remapped.png"]
 timeout_frames = 12
+
+[[case]]
+id = "hw-sgb-packet-complete-1-sgb"
+rom = "sgb-packet-complete-1.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-2-sgb"
+rom = "sgb-packet-complete-2.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-3-sgb"
+rom = "sgb-packet-complete-3.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-4-sgb"
+rom = "sgb-packet-complete-4.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-5-sgb"
+rom = "sgb-packet-complete-5.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-6-sgb"
+rom = "sgb-packet-complete-6.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-7-sgb"
+rom = "sgb-packet-complete-7.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-1-sgb"
+rom = "sgb-packet-pending-1.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-2-sgb"
+rom = "sgb-packet-pending-2.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-3-sgb"
+rom = "sgb-packet-pending-3.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-4-sgb"
+rom = "sgb-packet-pending-4.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-5-sgb"
+rom = "sgb-packet-pending-5.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-6-sgb"
+rom = "sgb-packet-pending-6.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-7-sgb"
+rom = "sgb-packet-pending-7.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-restart-1-sgb"
+rom = "sgb-packet-restart-1.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-1-sgb2"
+rom = "sgb-packet-complete-1.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-2-sgb2"
+rom = "sgb-packet-complete-2.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-3-sgb2"
+rom = "sgb-packet-complete-3.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-4-sgb2"
+rom = "sgb-packet-complete-4.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-5-sgb2"
+rom = "sgb-packet-complete-5.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-6-sgb2"
+rom = "sgb-packet-complete-6.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-complete-7-sgb2"
+rom = "sgb-packet-complete-7.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-1-sgb2"
+rom = "sgb-packet-pending-1.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-2-sgb2"
+rom = "sgb-packet-pending-2.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-3-sgb2"
+rom = "sgb-packet-pending-3.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-4-sgb2"
+rom = "sgb-packet-pending-4.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-5-sgb2"
+rom = "sgb-packet-pending-5.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-6-sgb2"
+rom = "sgb-packet-pending-6.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-pending-7-sgb2"
+rom = "sgb-packet-pending-7.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-pending.png"]
+timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-packet-restart-1-sgb2"
+rom = "sgb-packet-restart-1.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-packet-complete.png"]
+timeout_frames = 16

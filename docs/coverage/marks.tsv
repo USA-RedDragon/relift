@@ -699,7 +699,6 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.write-corr
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.palettes.palettes
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd11
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-multiplayer.sgb-command-11-mlt-req
-guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-packet.command-packet-transfers
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.lcdc-6-window-tile-map-area ppu.lcdc.lcdc-4-bg-and-window-tile-data-area
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdc.lcdc-3-bg-tile-map-area ppu.lcdc.lcdc-1-obj-enable ppu.stat.spurious-stat-interrupts
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio-details.pulse-channel-with-sweep-ch1 cpu.reducing-power-consumption.disabling-the-sound-controller
@@ -920,3 +919,5 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd0D sgb.cmd17 sgb.cmd18
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd0D sgb.cmd17 sgb.cmd18
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-color-palettes.color-format sgb.sgb-color-palettes.translation-of-grayshades-into-colors sgb.sgb-functions.colorized-game-screen
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-color-palettes.color-format sgb.sgb-color-palettes.translation-of-grayshades-into-colors sgb.sgb-functions.colorized-game-screen
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-packet.command-packet-transfers sgb.sgb-command-packet.packet-format
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-command-packet.packet-format
