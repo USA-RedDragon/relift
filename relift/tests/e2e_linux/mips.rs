@@ -591,6 +591,54 @@ mod file_vm {
     }
 }
 
+mod file_poll {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_poll.S"),
+            b"Y",
+            54,
+            None,
+            Some(b"file"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
+mod file_proc {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_proc.S"),
+            b"Y",
+            55,
+            None,
+            Some(b"file"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
 mod file_fcntl {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(

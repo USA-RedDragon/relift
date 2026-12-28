@@ -1,0 +1,192 @@
+.set noreorder
+.set noat
+#if ABI_BITS == 64
+#define PTR dla
+#define ADD daddiu
+.equ SYS_getppid, 5108
+.equ SYS_getuid, 5100
+.equ SYS_geteuid, 5105
+.equ SYS_getgid, 5102
+.equ SYS_getegid, 5106
+.equ SYS_getpgid, 5119
+.equ SYS_getpgrp, 5109
+.equ SYS_getsid, 5122
+.equ SYS_sched_yield, 5023
+.equ SYS_umask, 5093
+.equ SYS_getrandom, 5313
+.equ SYS_getrlimit, 5095
+.equ SYS_prlimit64, 5297
+.equ SYS_sysinfo, 5097
+.equ SYS_times, 5098
+.equ SYS_gettimeofday, 5094
+.equ SYS_clock_getres, 5223
+.equ SYS_nanosleep, 5034
+.equ SYS_clock_nanosleep, 5224
+.equ SYS_set_tid_address, 5212
+#elif ABI_BITS == 32
+#define PTR la
+#define ADD daddiu
+.equ SYS_getppid, 6108
+.equ SYS_getuid, 6100
+.equ SYS_geteuid, 6105
+.equ SYS_getgid, 6102
+.equ SYS_getegid, 6106
+.equ SYS_getpgid, 6119
+.equ SYS_getpgrp, 6109
+.equ SYS_getsid, 6122
+.equ SYS_sched_yield, 6023
+.equ SYS_umask, 6093
+.equ SYS_getrandom, 6317
+.equ SYS_getrlimit, 6095
+.equ SYS_prlimit64, 6302
+.equ SYS_sysinfo, 6097
+.equ SYS_times, 6098
+.equ SYS_gettimeofday, 6094
+.equ SYS_clock_getres, 6227
+.equ SYS_nanosleep, 6034
+.equ SYS_clock_nanosleep, 6228
+.equ SYS_set_tid_address, 6213
+.equ SYS_clock_getres_time64, 6406
+.equ SYS_clock_nanosleep_time64, 6407
+#else
+#define PTR la
+#define ADD addiu
+#define WRITE_NR 4004
+.equ SYS_getppid, 4064
+.equ SYS_getuid, 4024
+.equ SYS_geteuid, 4049
+.equ SYS_getgid, 4047
+.equ SYS_getegid, 4050
+.equ SYS_getpgid, 4132
+.equ SYS_getpgrp, 4065
+.equ SYS_getsid, 4151
+.equ SYS_sched_yield, 4162
+.equ SYS_umask, 4060
+.equ SYS_getrandom, 4353
+.equ SYS_getrlimit, 4076
+.equ SYS_prlimit64, 4338
+.equ SYS_sysinfo, 4116
+.equ SYS_times, 4043
+.equ SYS_gettimeofday, 4078
+.equ SYS_clock_getres, 4264
+.equ SYS_nanosleep, 4166
+.equ SYS_clock_nanosleep, 4265
+.equ SYS_set_tid_address, 4252
+.equ SYS_clock_getres_time64, 4406
+.equ SYS_clock_nanosleep_time64, 4407
+#endif
+.macro call nr
+    addiu $2, $zero, \nr
+    syscall
+    bne $7, $zero, fail
+    nop
+.endm
+.macro check reg, val
+    addiu $12, $zero, \val
+    bne \reg, $12, fail
+    nop
+.endm
+.text
+.globl _start
+.type _start, @function
+_start:
+    ADD $sp, $sp, -2048
+    call SYS_getppid
+    call SYS_getuid
+    move $16, $2
+    call SYS_geteuid
+    bne $16, $2, fail
+    nop
+    call SYS_getgid
+    move $16, $2
+    call SYS_getegid
+    bne $16, $2, fail
+    nop
+    addiu $4, $zero, 0
+    call SYS_getpgid
+    move $16, $2
+    call SYS_getpgrp
+    bne $16, $2, fail
+    nop
+    addiu $4, $zero, 0
+    call SYS_getsid
+    call SYS_sched_yield
+    addiu $4, $zero, 18
+    call SYS_umask
+    addiu $4, $zero, 63
+    call SYS_umask
+    check $2, 18
+    ADD $4, $sp, 128
+    addiu $5, $zero, 8
+    addiu $6, $zero, 0
+    call SYS_getrandom
+    check $2, 8
+    addiu $4, $zero, 5
+    ADD $5, $sp, 128
+    call SYS_getrlimit
+    addiu $4, $zero, 0
+    addiu $5, $zero, 5
+    addiu $6, $zero, 0
+    ADD $7, $sp, 160
+    call SYS_prlimit64
+#if ABI_BITS == 64
+    ld $8, 128($sp)
+    ld $9, 160($sp)
+#elif defined(__MIPSEB__)
+    lw $8, 128($sp)
+    lw $9, 164($sp)
+#else
+    lw $8, 128($sp)
+    lw $9, 160($sp)
+#endif
+    beq $8, $zero, fail
+    nop
+    bne $8, $9, fail
+    nop
+    ADD $4, $sp, 192
+    call SYS_sysinfo
+    ADD $4, $sp, 352
+    call SYS_times
+    ADD $4, $sp, 384
+    addiu $5, $zero, 0
+    call SYS_gettimeofday
+    addiu $4, $zero, 1
+    ADD $5, $sp, 408
+    call SYS_clock_getres
+    sw $zero, 440($sp)
+    sw $zero, 444($sp)
+    sw $zero, 448($sp)
+    sw $zero, 452($sp)
+    ADD $4, $sp, 440
+    addiu $5, $zero, 0
+    call SYS_nanosleep
+    addiu $4, $zero, 1
+    addiu $5, $zero, 0
+    ADD $6, $sp, 440
+    addiu $7, $zero, 0
+    call SYS_clock_nanosleep
+    addiu $4, $zero, 0
+    call SYS_set_tid_address
+#if ABI_BITS != 64
+    addiu $4, $zero, 1
+    ADD $5, $sp, 408
+    call SYS_clock_getres_time64
+    addiu $4, $zero, 1
+    addiu $5, $zero, 0
+    ADD $6, $sp, 440
+    addiu $7, $zero, 0
+    call SYS_clock_nanosleep_time64
+#endif
+    addiu $4, $zero, 1
+    ADD $5, $sp, 64
+    addiu $6, $zero, 1
+    addiu $8, $zero, 89
+    sb $8, 64($sp)
+    call WRITE_NR
+    addiu $4, $zero, 55
+    call EXIT_NR
+fail:
+    addiu $4, $zero, 99
+    addiu $2, $zero, EXIT_NR
+    syscall
+.size _start, .-_start
