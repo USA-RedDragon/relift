@@ -4,6 +4,75 @@
 
 use crate::common::*;
 
+/// gfx1036 register readbacks with FLOAT_MODE, IEEE and DX10_CLAMP clear.
+#[test]
+fn ps5_half_arithmetic_preserves_masked_lanes_and_sibling_words() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut o = options();
+    o.float_mode = 0;
+    o.ieee = false;
+    o.dx10_clamp = Some(false);
+    for [lo, hi, a, b, c, expected] in [
+        [
+            0xd5320004, 0x00022310, 0x89b47bff, 0xc12e0001, 0xf8a87bff, 0xf8a87bff,
+        ],
+        [
+            0xd5330005, 0x00022310, 0xc2c57bff, 0xfa3f3c00, 0x31b8fc00, 0x31b87bff,
+        ],
+        [
+            0xd5340006, 0x00022310, 0x582b8000, 0x8fa53c00, 0xc71fbc00, 0xc71f3c00,
+        ],
+        [
+            0xd5350007, 0x00022310, 0x341b7bff, 0x6b957bff, 0xa30f7c00, 0xa30f7c00,
+        ],
+        [
+            0xd5360008, 0x00022310, 0xf3050000, 0x2a7e7c00, 0x61f87c01, 0x61f8fe00,
+        ],
+        [
+            0xd74b0009, 0x044a2310, 0x49e7bc00, 0x81613c00, 0xb8db7c01, 0xb8db7c01,
+        ],
+        [
+            0xd539000a, 0x00022310, 0x3fcdfe02, 0x77467c01, 0xaec0bc00, 0xaec0fe02,
+        ],
+        [
+            0xd53a000b, 0x00022310, 0x81af0000, 0xb9288000, 0xf0a2fe02, 0xf0a28000,
+        ],
+        [
+            0xd751000c, 0x044a2310, 0x850d7c01, 0xbc86fe02, 0xf40083ff, 0xf4008000,
+        ],
+        [
+            0xd754000d, 0x044a2310, 0x98c4fc12, 0xd03e8000, 0x07b73c00, 0x07b73c00,
+        ],
+        [
+            0xd757000e, 0x044a2310, 0xe4c03c00, 0x1c3a7c00, 0x53b483ff, 0x53b43c00,
+        ],
+        [
+            0x6e1e2310, 0x00003811, 0xabb03c00, 0xe3293c00, 0x1aa38000, 0x1aa33e08,
+        ],
+        [
+            0x701e2310, 0x00003811, 0xabb03c00, 0xe3293c00, 0x1aa38000, 0x1aa33e08,
+        ],
+    ] {
+        let dst = if lo >> 31 == 0 { 15 } else { lo & 255 } as usize;
+        let mut w = Wave::new();
+        w.s[EXEC_LO as usize] = 0x8000_0001;
+        w.splat(16, a);
+        w.splat(17, b);
+        w.splat(18, c);
+        w.splat(dst, c);
+        let p = Isa::Ps5.decode_all(&prog(&[vec![lo, hi]])).unwrap();
+        let binary = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&binary);
+        let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+        for (lane, &result) in out.v[dst].iter().enumerate() {
+            let want = if lane == 0 || lane == 31 { expected } else { c };
+            assert_eq!(result, want, "{lo:08x} lane {lane}");
+        }
+    }
+}
+
 #[test]
 fn ps5_double_conversions_read_both_words_before_writing() {
     use relift_gpu_amdgpu::lower::Lower;

@@ -3,6 +3,7 @@
 //! under EXEC.
 
 pub(super) mod double;
+pub(super) mod half;
 
 use super::salu::cmp_op;
 use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
@@ -1516,6 +1517,9 @@ impl Tx {
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
         if double::accepts(i) {
             return self.unary_double(i);
+        }
+        if half::accepts(i) {
+            return self.arithmetic_half(i);
         }
         if half_round(i) {
             return self.round_half(i);
