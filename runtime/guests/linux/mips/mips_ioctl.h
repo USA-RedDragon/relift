@@ -51,7 +51,12 @@ static inline int64_t lx_mips_ioctl(rl_ctx *c, uint8_t *mem, uint64_t fd, uint32
 {
     uint64_t args[6] = {fd, 0, addr};
     switch (request) {
-    case MIPS_TCGETS: return lx_mips_file_result(c, lx_arch_name, lx_mips_tcgets(c, fd, addr));
+    case MIPS_TCGETS: {
+        lx_mutex_lock(&lx_big);
+        int64_t result = lx_mips_tcgets(c, fd, addr);
+        lx_mutex_unlock(&lx_big);
+        return lx_mips_file_result(c, lx_arch_name, result);
+    }
     case MIPS_TIOCGWINSZ: args[1] = L_TIOCGWINSZ; break;
     case MIPS_FIONREAD: args[1] = L_FIONREAD; break;
     default:

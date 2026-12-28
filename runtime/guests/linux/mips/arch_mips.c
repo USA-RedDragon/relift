@@ -293,7 +293,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         }
         return lx_dispatch(c, mem, NR_mprotect, a);
     case MIPS_NR_MMAP2: return sys_mmap2(c, mem, a);
-    case MIPS_NR_RT_SIGACTION: return sys_rt_sigaction(c, a);
+    case MIPS_NR_RT_SIGACTION: {
+        lx_mutex_lock(&lx_big);
+        int64_t result = sys_rt_sigaction(c, a);
+        lx_mutex_unlock(&lx_big);
+        return result;
+    }
     case MIPS_NR_GETTID: return lx_dispatch(c, mem, NR_gettid, a);
     case MIPS_NR_TKILL: {
         if (a[1] != MIPS_SIGUSR1)
