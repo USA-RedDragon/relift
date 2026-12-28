@@ -378,6 +378,56 @@ static long mode_owner_calls(void)
     return call4(N_CLOSE, dir, 0, 0, 0) ? 84 : 0;
 }
 
+static long event_calls(void)
+{
+#if defined(__powerpc__)
+    enum { epoll_create = 236, epoll_ctl = 237, eventfd = 307, fcntl = 55, inotify_init = 275, add_watch = 276, rm_watch = 277 };
+    struct ep_event { unsigned events; unsigned long long data; };
+    _Static_assert(sizeof(struct ep_event) == 16, "PowerPC epoll_event ABI");
+#else
+    enum { epoll_create = 213, epoll_ctl = 233, eventfd = 284, fcntl = 72, inotify_init = 253, add_watch = 254, rm_watch = 255 };
+    struct __attribute__((packed)) ep_event { unsigned events; unsigned long long data; };
+    _Static_assert(sizeof(struct ep_event) == 12, "x86 epoll_event ABI");
+#endif
+    if (call4(epoll_create, 0, 0, 0, 0) != -22)
+        return 85;
+    long ep = call4(epoll_create, 4, 0, 0, 0), ev = call4(eventfd, 5, 0x80000000, 0, 0);
+    if (ep < 0 || ev < 0 || call4(fcntl, ep, 1, 0, 0) || call4(fcntl, ev, 1, 0, 0))
+        return 86;
+    const unsigned long long data = 0x123456789abcdef0ULL;
+    struct ep_event interest = { 1, data }, got;
+    if (call4(epoll_ctl, ep, 1, ev, (long)&interest))
+        return 87;
+    long long bad[2] = { 0, 1000000000 }, quick[2] = { 0, 0 };
+    if (call6(441, ep, (long)&got, 1, (long)bad, 0, 0) != -22 ||
+        call6(441, ep, (long)&got, 1, (long)quick, 0, 0) != 1 || got.events != 1 || got.data != data)
+        return 88;
+    unsigned long long count;
+    if (call4(N_READ, ev, (long)&count, sizeof count, 0) != sizeof count || count != 5 ||
+        call6(441, ep, (long)&got, 1, (long)quick, 0, 0) || call4(N_CLOSE, ev, 0, 0, 0) || call4(N_CLOSE, ep, 0, 0, 0))
+        return 89;
+    long infd = call4(inotify_init, 0x80000000, 0, 0, 0);
+    if (infd < 0 || call4(fcntl, infd, 1, 0, 0) || call4(fcntl, infd, 4, 04000, 0))
+        return 90;
+    static const char dot[] = ".", name[] = "notify-file";
+    long watch = call4(add_watch, infd, (long)dot, 0x100, 0);
+    long file = call4(N_OPENAT, -100, (long)name, 0101, 0600);
+    if (watch < 0 || file < 0 || call4(N_CLOSE, file, 0, 0, 0))
+        return 91;
+    struct { unsigned watch, mask, cookie, len; char name[96]; } event;
+    if (call4(N_READ, infd, (long)&event, sizeof event, 0) < (long)(16 + sizeof name) ||
+        event.watch != (unsigned)watch || event.mask != 0x100 || event.len < sizeof name)
+        return 92;
+    for (unsigned i = 0; i < sizeof name; ++i)
+        if (event.name[i] != name[i])
+            return 93;
+    if (call4(rm_watch, infd, watch, 0, 0) || call4(N_READ, infd, (long)&event, sizeof event, 0) != 16 ||
+        event.watch != (unsigned)watch || event.mask != 0x8000 || event.len ||
+        call4(rm_watch, infd, watch, 0, 0) != -22 || call4(N_CLOSE, infd, 0, 0, 0))
+        return 94;
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -485,7 +535,9 @@ static long run(void)
         rc = pipe_transfer_calls();
     if (!rc)
         rc = path_mutation_calls();
-    return rc ? rc : mode_owner_calls();
+    if (!rc)
+        rc = mode_owner_calls();
+    return rc ? rc : event_calls();
 }
 
 #if defined(__x86_64__)

@@ -819,6 +819,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_utimensat;
         b[0] = sx(a[0]);
         break;
+    case PPC_epoll_create:
+        if ((int32_t)a[0] <= 0)
+            return -L_EINVAL;
+        id = NR_epoll_create1;
+        b[0] = 0;
+        break;
     case PPC_epoll_create1: id = NR_epoll_create1; break;
     case PPC_epoll_ctl: id = NR_epoll_ctl; break;
     case PPC_epoll_wait:
@@ -827,8 +833,19 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[5] = 0;
         break;
     case PPC_epoll_pwait: id = NR_epoll_pwait; break;
+    case PPC_epoll_pwait2: id = NR_epoll_pwait2; break;
+    case PPC_eventfd:
+        id = NR_eventfd2;
+        b[1] = 0;
+        break;
     case PPC_eventfd2: id = NR_eventfd2; break;
+    case PPC_inotify_init:
+        id = NR_inotify_init1;
+        b[0] = 0;
+        break;
     case PPC_inotify_init1: id = NR_inotify_init1; break;
+    case PPC_inotify_add_watch: id = NR_inotify_add_watch; break;
+    case PPC_inotify_rm_watch: id = NR_inotify_rm_watch; break;
     case PPC_timerfd_create: id = NR_timerfd_create; break;
     case PPC_timerfd_settime:
         lx_ts32 = true;
