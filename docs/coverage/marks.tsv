@@ -563,7 +563,7 @@ runtime/guests/orbis/hle.c	coverage	orbis/syscalls	0 65 198 345 429
 runtime/guests/orbis/hle.c	coverage	ps5/syscalls	0 65 198 345 429
 runtime/guests/orbis/thread.c	coverage	orbis/syscalls	431 432 455
 runtime/guests/orbis/umtx.c	coverage	orbis/syscalls	454
-gpus/amdgpu/src/gfx7.rs	coverage	orbis/gpu-isa	ds:0x14 sopp:0x00 sopp:0x01 sopp:0x0c vop1:0x00 vop3:0x180
+gpus/amdgpu/src/gfx7.rs	coverage	orbis/gpu-isa	ds:0x14 sopp:0x00 sopp:0x01 sopp:0x0c vop1:0x00 vop1:0x01 vop1:0x37 vop1:0x38 vop2:0x1b vop2:0x1c vop2:0x1d vop3:0x11b vop3:0x11c vop3:0x11d vop3:0x180 vop3:0x181 vop3:0x1b7 vop3:0x1b8
 runtime/guests/orbis/thread.c	coverage	ps5/syscalls	431 432 455
 runtime/guests/orbis/umtx.c	coverage	ps5/syscalls	454
 runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info vibration light-bar trigger-effects

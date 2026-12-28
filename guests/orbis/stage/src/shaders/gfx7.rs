@@ -39,7 +39,10 @@ impl Catalog {
                     .take(64)
                     .map(u32::from_le_bytes);
                 let Some(first) = words.next() else { continue };
-                if !matches!(first >> 25, 0 | 0x3e | 0x3f | 0x5f | 0x69 | 0x6c) {
+                if !matches!(
+                    first >> 25,
+                    0 | 0x1b..=0x1d | 0x3e | 0x3f | 0x5f | 0x68 | 0x69 | 0x6c
+                ) {
                     continue;
                 }
                 let mut code: Vec<_> = std::iter::once(first).chain(words).collect();

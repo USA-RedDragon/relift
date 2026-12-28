@@ -1,7 +1,7 @@
 //! Sea Islands ISA rev 1.3, ch. 13: legacy VOP1, VOP2, VOPC, EXP and SOPP.
 //! A straight-line region cannot change EXEC or observe another lane. A
 //! Vulkan invocation therefore carries one active lane's VGPRs and VCC bit,
-//! independent of the host subgroup size. No scalar or cross-lane reads.
+//! independent of the host subgroup size. Only locally defined scalar values are read.
 
 use relift_gpu_nv::spirv::{Module, inst, op};
 
@@ -12,8 +12,9 @@ fn reg(v: &[u32; 256], index: u8) -> Result<u32, String> {
     }
 }
 
-fn source(m: &mut Module, v: &[u32; 256], src: u32) -> Result<u32, String> {
+fn source(m: &mut Module, v: &[u32; 256], s: &[u32; 104], src: u32) -> Result<u32, String> {
     let bits = match src {
+        0..=103 if s[src as usize] != 0 => return Ok(s[src as usize]),
         128..=192 => src - 128,
         193..=208 => 192u32.wrapping_sub(src),
         240..=247 => [0.5f32, -0.5, 1., -1., 2., -2., 4., -4.][(src - 240) as usize].to_bits(),
@@ -56,6 +57,37 @@ pub fn has_sample(code: &[u32]) -> bool {
     matches!(code, [.., 0xf09c0f00, _, wait, 0xf800180f, _, _] if wait_vm(*wait))
 }
 
+fn scalar_move(word: u32) -> bool {
+    word & 0xff80ff00 == 0xbe800300
+}
+
+fn literal(word: u32) -> bool {
+    if scalar_move(word) {
+        word as u8 == 255
+    } else {
+        word >> 31 == 0 && word & 511 == 255
+    }
+}
+
+/// CI ch. 13, VOP3a uses bits 25:17, not RDNA opcode positions.
+fn logic(m: &mut Module, opcode: u32, a: u32, b: Option<u32>) -> Result<u32, String> {
+    let uint = m.t_u32();
+    Ok(match opcode {
+        0x181 => a,
+        0x1b7 => m.emit(op::NOT, uint, &[a]),
+        0x1b8 => m.emit(op::BIT_REVERSE, uint, &[a]),
+        0x11b..=0x11d => {
+            let op = [op::BITWISE_AND, op::BITWISE_OR, op::BITWISE_XOR][(opcode - 0x11b) as usize];
+            m.emit(
+                op,
+                uint,
+                &[a, b.ok_or("gfx7: missing second logic operand")?],
+            )
+        }
+        _ => return Err(format!("gfx7: unsupported vector opcode {opcode:#x}")),
+    })
+}
+
 /// Bound discovery at an instruction boundary, not an ignored operand word.
 pub fn program_words(code: &[u32]) -> Option<usize> {
     let mut i = 0;
@@ -66,6 +98,7 @@ pub fn program_words(code: &[u32]) -> Option<usize> {
         }
         i += match word {
             0xf800180f | 0xf80008cf | 0xf09c0f00 => 2,
+            _ if word >> 26 == 0x34 || literal(word) => 2,
             _ => nop_words(word).max(1),
         };
     }
@@ -170,6 +203,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     let output = m.global(ptr, 3);
     let mut entry = vec![if pixel { 4 } else { 0 }, main, 0x6e69616d, 0, output];
     let mut v = [0; 256];
+    let mut s = [0; 104];
     let mut vcc = None;
     let void = m.t_void();
     let ty = m.t_fn(void);
@@ -213,9 +247,37 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         }
         let dst = (word >> 17) as u8 as usize;
         let src1 = (word >> 9) as u8;
-        let a = source(&mut m, &v, word & 511)?;
-        if word & 0xfe01fe00 == 0x7e000200 {
-            v[dst] = a;
+        if word >> 26 == 0x34 {
+            let opcode = (word >> 17) & 511;
+            let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
+            if word & 0x1ff00 != 0 || args >> 18 != 0 {
+                return Err("gfx7: unsupported logic modifier or third source".into());
+            }
+            let a = source(&mut m, &v, &s, args & 511)?;
+            let b = if opcode < 0x180 {
+                Some(source(&mut m, &v, &s, args >> 9)?)
+            } else {
+                None
+            };
+            v[word as u8 as usize] = logic(&mut m, opcode, a, b)?;
+            continue;
+        }
+        let scalar = scalar_move(word);
+        let a = if literal(word) {
+            m.c_u32(*words.next().ok_or("gfx7: missing literal")?)
+        } else {
+            source(&mut m, &v, &s, word & if scalar { 255 } else { 511 })?
+        };
+        if scalar {
+            let index = ((word >> 16) & 127) as usize;
+            if index >= s.len() || (index < 12 && has_sample(code)) {
+                return Err("gfx7: unsupported scalar destination".into());
+            }
+            s[index] = a;
+        } else if word >> 25 == 0x3f {
+            v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
+        } else if matches!(word >> 25, 0x1b..=0x1d) {
+            v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;
         } else if word & 0xfffe0000 == 0x7d040000 {
             vcc = Some(m.emit(op::I_EQUAL, boolean, &[a, reg(&v, src1)?]));
         } else if word >> 25 == 0 {

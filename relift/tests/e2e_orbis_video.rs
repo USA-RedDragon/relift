@@ -11,12 +11,45 @@ const PITCH: u32 = 2048;
 enum Scene {
     Clear,
     Triangle,
+    Logic(bool),
     Indexed,
     Fetch,
     Texture,
     Depth,
 }
 
+/// Sea Islands 13, VOP1/VOP2 and VOP3a (384/256 plus short opcode).
+/// Each comparison retains the prior red channel on success or zeros
+/// it on failure. The expected bit patterns come from the scalar truth
+/// tables, never from a decoded instruction or from the RDNA backend.
+fn logic(wide: bool) -> Vec<u32> {
+    let a: u32 = 0x8163_efe4;
+    let b: u32 = 0x3219_540b;
+    let mut code = vec![0x7e0002f2, 0x7e020280, 0x7e0402ff, b, 0xbe8003ff, a];
+    for (opcode, expected) in [
+        (0x181, a),
+        (0x1b7, !a),
+        (0x1b8, a.reverse_bits()),
+        (0x11b, a & b),
+        (0x11c, a | b),
+        (0x11d, a ^ b),
+    ] {
+        let unary = opcode >= 0x180;
+        if wide {
+            code.extend([
+                0xd0000003 | (opcode << 17),
+                if unary { 0 } else { 0x102 << 9 },
+            ]);
+        } else if unary {
+            code.extend([0x7e0600ff | ((opcode - 0x180) << 9), a]);
+        } else {
+            code.extend([((opcode - 0x100) << 25) | 0x604ff, a]);
+        }
+        code.extend([0x7d0406ff, expected, 0x00000080]);
+    }
+    code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+    code
+}
 fn image(scene: Scene) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
@@ -91,6 +124,9 @@ fn image(scene: Scene) -> Vec<u8> {
                 0xd8500000, 0, 0xf800180f, 0x01020201, 0xbf810000,
             ],
         );
+        if let Scene::Logic(wide) = scene {
+            words(0x200, &logic(wide));
+        }
         let x = 960f32.to_bits();
         let y = 540f32.to_bits();
         let mut packets = vec![
@@ -314,6 +350,12 @@ fn ps4_gnm_triangle() {
 }
 
 #[test]
+fn ps4_gnm_logic() {
+    show(Scene::Logic(false));
+    show(Scene::Logic(true));
+}
+
+#[test]
 fn ps4_gnm_indexed() {
     show(Scene::Indexed);
 }
@@ -338,6 +380,8 @@ fn show(scene: Scene) {
     let root = tiny::scratch(match scene {
         Scene::Clear => "ps4-clear",
         Scene::Triangle => "ps4-triangle",
+        Scene::Logic(false) => "ps4-logic-short",
+        Scene::Logic(true) => "ps4-logic-wide",
         Scene::Indexed => "ps4-indexed",
         Scene::Fetch => "ps4-fetch",
         Scene::Texture => "ps4-texture",

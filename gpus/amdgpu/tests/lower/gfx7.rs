@@ -76,6 +76,42 @@ fn gfx7_waitcnt() {
     }
 }
 
+/// CI ch. 13: short forms accept a literal, long forms occupy two
+/// words and cannot consume a third. A literal may look like ENDPGM.
+#[test]
+fn gfx7_logic_forms() {
+    for opcode in [0x181, 0x1b7, 0x1b8, 0x11b, 0x11c, 0x11d] {
+        let unary = opcode >= 0x180;
+        let short = if unary {
+            0x7e060000 | ((opcode - 0x180) << 9)
+        } else {
+            ((opcode - 0x100) << 25) | 0x60200
+        };
+        let wide = 0xd0000003 | (opcode << 17);
+        let rhs = if unary { 0 } else { 0x101 << 9 };
+        for src in [0, 128, 192, 193, 208, 240, 247, 255, 257] {
+            let mut code = vec![0xbe8003ff, 0xbf810000, 0x7e0202f2, short | src];
+            if src == 255 {
+                code.push(0xbf810000);
+            }
+            code.extend([0xf800180f, 0x03030303, 0xbf810000]);
+            assert_eq!(
+                relift_gpu_amdgpu::gfx7::program_words(&code),
+                Some(code.len())
+            );
+            let result = lower(&code, true).unwrap();
+            spirv_val(&result);
+            code.splice(3..code.len() - 3, [wide, rhs | src]);
+            if src == 255 {
+                assert!(lower(&code, true).is_err());
+            } else {
+                assert_eq!(lower(&code, true).unwrap(), result);
+            }
+            code[3] |= 0x800;
+            assert!(lower(&code, true).is_err());
+        }
+    }
+}
 /// VS swaps PC into s[6:7], fetches one XYZW at index v0 and returns.
 #[test]
 fn gfx7_fetch_subroutine() {
