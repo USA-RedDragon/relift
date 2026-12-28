@@ -7,6 +7,7 @@ CDBCHK = 0x80
 CDBSTAT = 0x81
 CDD_OPEN = 5
 FDRSET = 0x85
+FDRCHG = 0x86
 LEDSET = 0x95
 CDBIOS = 0x5F22
 
@@ -117,4 +118,23 @@ def cdbstat():
     return p.finish(guarded_backup=False)
 
 
-CASES = {"DRVOPEN": drvopen, "CDBCHK": cdbchk, "CDBSTAT": cdbstat, "FDRSET": fdrset, "LEDSET": ledset}
+def fdrchg():
+    p = CdProgram()
+    p.start()
+    for value in (0x8400, 0x0100):
+        p.cd(FDRSET, d1=value)
+        p.wait_for_update()
+    p.fader_state(0x0400, 0x0100, 0x0100)
+    p.cd(FDRCHG, d1=0x02000020)
+    p.wait_for_update()
+    p.fader_state(0x0400, 0x0101, 0x01FF)
+    p.wait_for_drive()
+    p.fader_state(0x0400, 0x0200, 0x0200)
+    p.cd(FDRCHG, d1=0x00800400)
+    p.wait_for_update()
+    p.fader_state(0x0400, 0x0080, 0x0080)
+    return p.finish(guarded_backup=False)
+
+
+CASES = {"DRVOPEN": drvopen, "CDBCHK": cdbchk, "CDBSTAT": cdbstat,
+         "FDRSET": fdrset, "FDRCHG": fdrchg, "LEDSET": ledset}

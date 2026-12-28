@@ -60,13 +60,24 @@ def authored_drive_firmware(omit_command):
                               (0x81, 0x0600): cdbstat})
 
 
+def authored_ramp_firmware(jump_to_target):
+    fdrset = (0x31FC, 0x0400, 0x7D18, 0x31FC, 0x1000, 0x7D1A, 0x4E75)
+    change = (0x0C41, 0x0400, 0x6708, 0x31FC, 1, 0x7D20, 0x4E75,
+              0x31FC, 0, 0x7D20, 0x31FC, 0x0800, 0x7D1A, 0x4E75)
+    mid = 0x2000 if jump_to_target else 0x1800
+    status = (0x0C78, 1, 0x7D20, 0x660E, 0x31FC, mid, 0x7D1A, 0x31FC, 2, 0x7D20, 0x6010,
+              0x0C78, 2, 0x7D20, 0x6608, 0x31FC, 0x2000, 0x7D1A, 0x4E71,
+              0x41F8, 0x7D00, 0x4E75)
+    return authored_firmware({(0x85, 0x0400): fdrset, (0x86, 0x0500): change, (0x81, 0x0600): status})
+
+
 class DiscIndependentReport(unittest.TestCase):
     def probe(self, case, *args):
         return subprocess.run([sys.executable, str(SCRIPT), "--cd-bios", "--case", case, *args],
                               capture_output=True, check=False)
 
     def test_selected_call_with_no_firmware(self):
-        for case in ("LEDSET", "FDRSET", "DRVOPEN", "CDBCHK", "CDBSTAT"):
+        for case in ("LEDSET", "FDRSET", "DRVOPEN", "CDBCHK", "CDBSTAT", "FDRCHG"):
             with self.subTest(case=case):
                 out = self.probe(case)
                 self.assertEqual((out.returncode, out.stdout, out.stderr), (2, f"{case}\tnot run: no firmware\n".encode(), b""))
@@ -83,6 +94,16 @@ class DiscIndependentReport(unittest.TestCase):
                     out = self.probe(names[0], *args, "--relift", relift, str(image))
                     self.assertEqual((out.returncode, out.stderr), (code, b""))
                     self.assertEqual(out.stdout.decode().splitlines(), [f"{name}\t{verdict}" for name in names])
+
+    def test_fader_ramp_rejects_immediate_final_volume(self):
+        relift = os.environ["SEGACD_TEST_RELIFT"]
+        with tempfile.TemporaryDirectory() as scratch:
+            image = Path(scratch) / "authored-ramp.bin"
+            for jump, verdict, code in ((False, "pass", 0), (True, "fail", 1)):
+                with self.subTest(jump=jump):
+                    image.write_bytes(authored_ramp_firmware(jump))
+                    out = self.probe("FDRCHG", "--relift", relift, str(image))
+                    self.assertEqual((out.returncode, out.stdout, out.stderr), (code, f"FDRCHG\t{verdict}\n".encode(), b""))
 
     def test_fader_checks_master_limit_when_setting_volume(self):
         relift = os.environ["SEGACD_TEST_RELIFT"]
