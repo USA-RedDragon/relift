@@ -1247,7 +1247,7 @@ impl Tx {
             "ENC_SMEM" => self.smem(i),
             "ENC_EXP" => self.export(i),
             "ENC_VINTRP" => self.vintrp(i),
-            "ENC_MIMG" if self.combined_sampler => self.sample_single_level(i),
+            "ENC_MIMG" | "MIMG_NSA1" if self.combined_sampler => self.sample_single_level(i),
             "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => self.mimg(i),
             _ => unsupported(i, &format!("encoding {enc}")),
         }
@@ -1310,7 +1310,12 @@ impl Tx {
         }
         let mut components = Vec::new();
         for n in 0..=dim {
-            let bits = self.vreg(addr + n, lane);
+            let reg = if n == 1 {
+                i.field("VADDRA").unwrap_or(addr + n)
+            } else {
+                addr + n
+            };
+            let bits = self.vreg(reg, lane);
             components.push(self.f(bits));
         }
         let vec = self.m.t_vec(float, dim + 1);

@@ -58,7 +58,7 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
                 "{why}"
             );
         }
-        for bit in (1..8).chain(12..18).chain([25, 62, 63]) {
+        for bit in (2..8).chain(12..18).chain([25, 62, 63]) {
             let mut bad = words.clone();
             bad[bit / 32] ^= 1 << (bit % 32);
             let why = Isa::Ps5.decode(&bad).unwrap_err().to_string();
@@ -129,6 +129,64 @@ fn ps5_red_sample_preserves_three_live_registers() {
     }
 }
 
+#[test]
+fn ps5_sample_nsa_selects_independent_y_before_writing_the_result() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Error, Isa};
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    for mask in 1..=15 {
+        let nsa = |op, y| {
+            let mut sample = mimg(op, 1, mask, false, [6, 8, 0, 2]);
+            sample[0] |= 2;
+            sample.push(y);
+            sample
+        };
+        let sample = nsa(160, 9);
+        assert!(matches!(
+            Isa::Ps5.decode(&sample[..2]),
+            Err(Error::Truncated { needed: 3, have: 2 })
+        ));
+        let inst = Isa::Ps5.decode(&sample).unwrap();
+        assert_eq!(inst.words(), 3);
+        assert_eq!(inst.field("VADDRA"), Some(9));
+        assert_eq!(inst.op().opcode, 160);
+        assert!(Isa::Gfx10_3.decode(&sample).is_err());
+        assert!(matches!(
+            Isa::Ps5.decode(&nsa(160, 0x109)),
+            Err(Error::UnknownMimg { opcode: 160, .. })
+        ));
+        let lower = |op, y| {
+            let mut words = vec![
+                0xbe90_047e,
+                0xbefe_0a7e,
+                0x100c_040c,
+                0x1012_060d,
+                0x1014_060e,
+                0x1016_040e,
+            ];
+            words.extend(nsa(op, y));
+            words.extend([
+                0xbf8c_3f70,
+                0xbefe_0410,
+                0x5e00_1308,
+                0x5e02_170a,
+                0xf800_1c0f,
+                0xffff_0100,
+                0xbf81_0000,
+            ]);
+            Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), &options)
+        };
+        let module = lower(160, 9).unwrap();
+        assert_eq!(module, lower(32, 9).unwrap());
+        assert!(lower(160, 7).is_err());
+        spirv_val(&module);
+    }
+}
 const IDENTITY: [u32; 4] = [4, 5, 6, 7];
 const R_ONLY: [u32; 4] = [4, 0, 0, 1];
 

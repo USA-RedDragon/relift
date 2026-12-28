@@ -181,7 +181,8 @@ pub(crate) fn unknown_mimg(e: &Encoding, opcode: u32, raw: &[u32; MAX_WORDS]) ->
     let mut fields = String::new();
     for field in e.fields {
         let name = match field.name {
-            "ENCODING" | "OP" | "VADDR" | "VDATA" | "SRSRC" | "SSAMP" => continue,
+            "ENCODING" | "OP" | "VDATA" | "SRSRC" | "SSAMP" => continue,
+            name if name.starts_with("VADDR") => continue,
             "UNORM" => "UNRM",
             name => name,
         };

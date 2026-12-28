@@ -26,7 +26,9 @@ pub fn table() -> &'static Table {
                     "V_FMA_F32" => (321, "V_MAD_F32"),
                     "V_FMAMK_F32" => (32, "V_MADMK_F32"),
                     "V_FMAAK_F32" => (33, "V_MADAK_F32"),
-                    "IMAGE_SAMPLE" if e.name == "ENC_MIMG" => (160, "IMAGE_SAMPLE"),
+                    "IMAGE_SAMPLE" if matches!(e.name, "ENC_MIMG" | "MIMG_NSA1") => {
+                        (160, "IMAGE_SAMPLE")
+                    }
                     _ => continue,
                 };
                 let extra = Op {
@@ -78,5 +80,11 @@ pub fn unverified(name: &str) -> bool {
 /// No public name. Matched IMAGE_SAMPLE (32) on gfx1036 across masks, filters,
 /// formats, wrap modes and implicit LOD; not measured on PS5 gfx1013.
 pub(crate) fn sample_160(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
-    raw[0] & !0xf00 == 0xf080_0009 && raw[0] & 0xf00 != 0 && raw[1] >> 30 == 0
+    raw[0] & 0xf00 != 0
+        && raw[1] >> 30 == 0
+        && match raw[0] & !0xf00 {
+            0xf080_0009 => true,
+            0xf080_000b => raw[2] <= 255,
+            _ => false,
+        }
 }

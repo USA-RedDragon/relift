@@ -164,17 +164,22 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     && if volume {
                         word == 0xf080_0f10
                     } else {
-                        word & !0xf01 == 0xf080_0008 && word & 0xf00 != 0
+                        word & 0xf00 != 0
+                            && match word & !0xf01 {
+                                0xf080_0008 => true,
+                                0xf080_000a => i.raw[2] <= 255,
+                                _ => false,
+                            }
                     }
-                    && i.raw[1] >> 16 == 0x40
-                    && i.words() == 2 =>
+                    && i.raw[1] >> 16 == 0x40 =>
             {
                 let addr = (i.raw[1] & 255) as usize;
                 let dst = (i.raw[1] >> 8 & 255) as usize;
                 let channels = (word >> 8 & 15).count_ones() as usize;
                 if dst + channels > values.len()
-                    || addr > 254
-                    || values[addr..addr + 2] != [Coordinate; 2]
+                    || values[addr] != Coordinate
+                    || values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))
+                        != Some(&Coordinate)
                     || volume && values.get(addr + 2) != Some(&Slice)
                 {
                     return unsupported(i, "point texture coordinates");
