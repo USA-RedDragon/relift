@@ -425,6 +425,13 @@ static long positioned_vector_calls(void)
     if (vector_io(N_PREADV, fd, in, offset) != 3 || a != 'a' || b[0] != 'b' || b[1] != 'c' ||
         call4(N_READ, fd, (long)&a, 1, 0) != 1 || a != 0)
         return 61;
+    if (seek_to(fd, 0, 2, offset + 3) || position_io(N_PREAD64, fd, &a, offset + 2) != 1 || a != 'c' ||
+        vector_io(N_PREADV, fd, in, offset - 1) != 3 || a || b[0] != 'a' || b[1] != 'b')
+        return 90;
+    if (call6(N_PWRITEV2, fd, (long)out, 2, 1, 0, 16) != 3 || seek_to(fd, 0, 2, offset + 6) ||
+        position_io(N_PREAD64, fd, &a, offset + 4) != 1 || a != 'b' ||
+        call6(N_PREADV2, fd, (long)in, 2, 0, 0, 0x40000000) != -95)
+        return 91;
     if (seek_to(fd, offset + 3, 0, offset + 3) || vector_io(N_PWRITEV2, fd, out, ~0ULL) != 3 ||
         seek_to(fd, offset + 3, 0, offset + 3) || vector_io(N_PREADV2, fd, in, ~0ULL) != 3 ||
         a != 'a' || b[0] != 'b' || b[1] != 'c' || call4(N_READ, fd, (long)&a, 1, 0) != 0)
