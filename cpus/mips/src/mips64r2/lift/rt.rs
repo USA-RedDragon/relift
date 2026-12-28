@@ -25,6 +25,11 @@ impl St {
         self.core.get(b, reg)
     }
 
+    pub(super) fn set_reg(&mut self, b: &mut Builder, name: &str, v: Value, g: Option<Value>) {
+        let reg = regs::file().find(name).expect("Sail register has a slot");
+        self.core.set(b, reg, v, g);
+    }
+
     pub(super) fn fpr(&mut self, b: &mut Builder, n: u8) -> Value {
         self.core.get(b, regs::fpr(n))
     }
@@ -40,14 +45,29 @@ impl St {
         fmt: u32,
         x: Value,
         y: Value,
-        _: Option<Value>,
+        g: Option<Value>,
     ) -> Value {
-        debug_assert_eq!(fmt, 0x10);
-        let (op, width) =
-            crate::vr4300::lift::rt::fp_op(op, false, Width::W32).expect("Sail single operation");
-        let args = [b.trunc(x, width), b.trunc(y, width)];
-        let result = b.fp(op, &args[..op.arity()], width);
-        b.zext(result, Width::W64)
+        crate::user_fp::State {
+            core: &mut self.core,
+            status: regs::FCR31,
+        }
+        .fp(b, op, fmt, x, y, g)
+    }
+
+    pub(super) fn fp_cmp(
+        &mut self,
+        b: &mut Builder,
+        cond: u32,
+        fmt: u32,
+        x: Value,
+        y: Value,
+        g: Option<Value>,
+    ) {
+        crate::user_fp::State {
+            core: &mut self.core,
+            status: regs::FCR31,
+        }
+        .compare(b, cond, fmt, x, y, g);
     }
 
     pub(super) fn gpr(&mut self, b: &mut Builder, n: u8) -> Value {

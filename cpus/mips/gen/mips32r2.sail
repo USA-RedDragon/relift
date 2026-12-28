@@ -111,3 +111,11 @@ function clause execute (MIPS32_ROTRV(rs, rt, rd)) = {
   let n = unsigned(rGPR(rs)[4 .. 0]);
   wGPR(rd) = sign_extend((x >> n) | (x << (32 - n)))
 }
+
+val readD : regno -> bits(64)
+val writeD : (regno, bits(64)) -> unit
+function readD(n) = rFPR(n | 0b00001)[31 .. 0] @ rFPR(n & 0b11110)[31 .. 0]
+function writeD(n, v) = {
+  wFPR(n & 0b11110, 0x00000000 @ v[31 .. 0]);
+  wFPR(n | 0b00001, 0x00000000 @ v[63 .. 32])
+}

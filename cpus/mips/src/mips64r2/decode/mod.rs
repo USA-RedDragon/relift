@@ -24,7 +24,9 @@ impl Encoding {
     pub fn has_delay_slot(self) -> bool {
         matches!(
             self,
-            Self::Beq
+            Self::Bc1f
+                | Self::Bc1t
+                | Self::Beq
                 | Self::Bne
                 | Self::Bltz
                 | Self::Bgez

@@ -2,9 +2,10 @@ use std::sync::LazyLock;
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
+pub const FCR31: Reg = Reg(65);
 pub const USER_LOCAL: Reg = Reg(32);
 
-const NAMES: [&str; 65] = [
+const NAMES: [&str; 66] = [
     "r0",
     "r1",
     "r2",
@@ -70,12 +71,17 @@ const NAMES: [&str; 65] = [
     "f29",
     "f30",
     "f31",
+    "FCR31",
 ];
 
-static DECLS: LazyLock<[RegDecl; 65]> = LazyLock::new(|| {
+static DECLS: LazyLock<[RegDecl; 66]> = LazyLock::new(|| {
     NAMES.map(|name| RegDecl {
         name,
-        width: Width::W64,
+        width: if name == "FCR31" {
+            Width::W32
+        } else {
+            Width::W64
+        },
     })
 });
 static FILE: LazyLock<RegFile> = LazyLock::new(|| RegFile::new("mips64r2", &*DECLS));

@@ -132,6 +132,61 @@ pub static MIPS32R2: Profile = Profile {
         ("SYNC", &["SYNC"], "base"),
         ("MFC1", &["MFC1"], "base"),
         ("MTC1", &["MTC1"], "base"),
+        ("MIPS_CFC1", &["CFC1"], "base"),
+        ("MIPS_CTC1", &["CTC1"], "base"),
+        ("MIPS_BC1", &["BC1F", "BC1T"], "base"),
+        (
+            "MIPS_EXT_S",
+            &[
+                "SQRT.S",
+                "ROUND.W.S",
+                "TRUNC.W.S",
+                "CEIL.W.S",
+                "FLOOR.W.S",
+                "CVT.D.S",
+                "CVT.W.S",
+            ],
+            "base",
+        ),
+        (
+            "MIPS_CMP_S",
+            &[
+                "C.F.S", "C.UN.S", "C.EQ.S", "C.UEQ.S", "C.OLT.S", "C.ULT.S", "C.OLE.S", "C.ULE.S",
+                "C.SF.S", "C.NGLE.S", "C.SEQ.S", "C.NGL.S", "C.LT.S", "C.NGE.S", "C.LE.S",
+                "C.NGT.S",
+            ],
+            "base",
+        ),
+        (
+            "MIPS_EXT_D",
+            &[
+                "ADD.D",
+                "SUB.D",
+                "MUL.D",
+                "DIV.D",
+                "SQRT.D",
+                "ABS.D",
+                "MOV.D",
+                "NEG.D",
+                "ROUND.W.D",
+                "TRUNC.W.D",
+                "CEIL.W.D",
+                "FLOOR.W.D",
+                "CVT.S.D",
+                "CVT.W.D",
+            ],
+            "base",
+        ),
+        (
+            "MIPS_CMP_D",
+            &[
+                "C.F.D", "C.UN.D", "C.EQ.D", "C.UEQ.D", "C.OLT.D", "C.ULT.D", "C.OLE.D", "C.ULE.D",
+                "C.SF.D", "C.NGLE.D", "C.SEQ.D", "C.NGL.D", "C.LT.D", "C.NGE.D", "C.LE.D",
+                "C.NGT.D",
+            ],
+            "base",
+        ),
+        ("MIPS_EXT_W", &["CVT.S.W", "CVT.D.W"], "base"),
         (
             "MIPS_FP_S",
             &[
@@ -159,7 +214,7 @@ pub static MIPS32R2: Profile = Profile {
         ("SWL", &["SWL"], "base"),
         ("SWR", &["SWR"], "base"),
     ],
-    has_slot: |n| matches!(n, "HI" | "LO" | "CP0UserLocal"),
+    has_slot: |n| matches!(n, "HI" | "LO" | "CP0UserLocal" | "FCR31"),
 };
 
 pub static MIPS64R2: Profile = Profile {
@@ -236,6 +291,61 @@ pub static MIPS64R2: Profile = Profile {
         ("SDR", &["SDR"], "base"),
         ("MFC1", &["MFC1"], "base"),
         ("MTC1", &["MTC1"], "base"),
+        ("MIPS_CFC1", &["CFC1"], "base"),
+        ("MIPS_CTC1", &["CTC1"], "base"),
+        ("MIPS_BC1", &["BC1F", "BC1T"], "base"),
+        (
+            "MIPS_EXT_S",
+            &[
+                "SQRT.S",
+                "ROUND.W.S",
+                "TRUNC.W.S",
+                "CEIL.W.S",
+                "FLOOR.W.S",
+                "CVT.D.S",
+                "CVT.W.S",
+            ],
+            "base",
+        ),
+        (
+            "MIPS_CMP_S",
+            &[
+                "C.F.S", "C.UN.S", "C.EQ.S", "C.UEQ.S", "C.OLT.S", "C.ULT.S", "C.OLE.S", "C.ULE.S",
+                "C.SF.S", "C.NGLE.S", "C.SEQ.S", "C.NGL.S", "C.LT.S", "C.NGE.S", "C.LE.S",
+                "C.NGT.S",
+            ],
+            "base",
+        ),
+        (
+            "MIPS_EXT_D",
+            &[
+                "ADD.D",
+                "SUB.D",
+                "MUL.D",
+                "DIV.D",
+                "SQRT.D",
+                "ABS.D",
+                "MOV.D",
+                "NEG.D",
+                "ROUND.W.D",
+                "TRUNC.W.D",
+                "CEIL.W.D",
+                "FLOOR.W.D",
+                "CVT.S.D",
+                "CVT.W.D",
+            ],
+            "base",
+        ),
+        (
+            "MIPS_CMP_D",
+            &[
+                "C.F.D", "C.UN.D", "C.EQ.D", "C.UEQ.D", "C.OLT.D", "C.ULT.D", "C.OLE.D", "C.ULE.D",
+                "C.SF.D", "C.NGLE.D", "C.SEQ.D", "C.NGL.D", "C.LT.D", "C.NGE.D", "C.LE.D",
+                "C.NGT.D",
+            ],
+            "base",
+        ),
+        ("MIPS_EXT_W", &["CVT.S.W", "CVT.D.W"], "base"),
         (
             "MIPS_FP_S",
             &[
@@ -246,7 +356,7 @@ pub static MIPS64R2: Profile = Profile {
         ("MIPS64_RDHWR_USERLOCAL", &["RDHWR"], "base"),
         ("SYSCALL", &["SYSCALL"], "base"),
     ],
-    has_slot: |name| name == "CP0UserLocal",
+    has_slot: |name| matches!(name, "CP0UserLocal" | "FCR31"),
 };
 
 impl Profile {

@@ -1,7 +1,7 @@
 //! Linux MIPS o32, n32 and n64 frontend over the Sail-derived integer profiles.
 
 use relift_cpu_mips::mips32r2::{lift, regs};
-use relift_cpu_mips::mips64r2;
+use relift_cpu_mips::{mips64r2, user_fp};
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, Module, ReturnLink};
 use relift_ir::{Block, Endian, Flow, FpOp, Inst, Konst, Next, Op, Reg, RegFile, Value, Width};
 use relift_objfile::{Kind, Machine, Object};
@@ -14,7 +14,26 @@ const MIPS_ABI_FP_DOUBLE: u8 = 1;
 const MIPS_ABI_FP_SOFT: u8 = 3;
 const MIPS_ABI_FP_XX: u8 = 5;
 const TRAP_PC: &str = "mips.linux.trap_pc";
-const WIDE_INTRINSICS: &[IntrinsicSig] = &wide_intrinsics();
+const WIDE_INTRINSICS: &[IntrinsicSig] = &with_fp::<46>(&wide_intrinsics());
+const INTRINSICS: &[IntrinsicSig] = &with_fp::<39>(BASE);
+
+const fn with_fp<const N: usize>(base: &[IntrinsicSig]) -> [IntrinsicSig; N] {
+    let mut items = [const { intrinsic(user_fp::COMPARE, 5, true) }; N];
+    let mut i = 0;
+    while i < base.len() {
+        items[i] = base[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < user_fp::CALLS.len() {
+        items[i] = intrinsic(user_fp::CALLS[j][0], 4, true);
+        items[i + 1] = intrinsic(user_fp::CALLS[j][1], 4, true);
+        i += 2;
+        j += 1;
+    }
+    assert!(i + 1 == N);
+    items
+}
 const fn intrinsic(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
     IntrinsicSig { name, args, result }
 }
@@ -30,7 +49,7 @@ const fn wide_intrinsics() -> [IntrinsicSig; 17] {
     items
 }
 
-const INTRINSICS: &[IntrinsicSig] = &[
+const BASE: &[IntrinsicSig] = &[
     intrinsic(TRAP_PC, 1, false),
     intrinsic(lift::SYNC_IF, 1, false),
     intrinsic(lift::LOAD_PART[0], 2, true),
@@ -249,6 +268,8 @@ impl Frontend for Mips {
 
     fn home(&self, reg: Reg) -> Home {
         Home::Field(match reg {
+            regs::FCR31 if self.o32() => "c->fcr31".into(),
+            mips64r2::regs::FCR31 if !self.o32() => "c->fcr31".into(),
             regs::HI if self.o32() => "c->hi".into(),
             regs::LO if self.o32() => "c->lo".into(),
             regs::USER_LOCAL if self.o32() => "c->userlocal".into(),
@@ -270,6 +291,13 @@ impl Frontend for Mips {
             (&mips64r2::lift::LOAD_PART, &mips64r2::lift::STORE_PART)
         };
         match (name, args) {
+            (user_fp::COMPARE, [d, s, x, y, cond]) => {
+                Some(format!("lx_fp_compare({d}, {s}, {x}, {y}, {cond})"))
+            }
+            (name, [d, s, x, y]) if user_fp::CALLS.iter().flatten().any(|&n| n == name) => {
+                let (op, field) = name.split_once('.')?;
+                Some(format!("{op}({d}, {s}, {x}, {y}).{field}"))
+            }
             (TRAP_PC, [pc]) => Some(format!("c->pc = {pc}")),
             (lift::SYNC_IF, [cond]) => Some(format!("if ({cond}) rl_dmb_full()")),
             (name, [cond, addr]) => loads
@@ -306,25 +334,13 @@ impl Frontend for Mips {
 
     fn fp(
         &self,
-        op: FpOp,
+        _: FpOp,
         _: Width,
-        to: Width,
-        args: &[String],
+        _: Width,
+        _: &[String],
         _: &dyn Fn(Reg) -> String,
     ) -> Option<String> {
-        let (32, [x, y]) = (to.bits(), args) else {
-            return None;
-        };
-        let sign = match op {
-            FpOp::Add => "+",
-            FpOp::Sub => "-",
-            FpOp::Mul => "*",
-            FpOp::Div => "/",
-            _ => return None,
-        };
-        Some(format!(
-            "rl_mips_bits(rl_mips_float({x}) {sign} rl_mips_float({y}))"
-        ))
+        None
     }
 
     fn fp_state(&self) -> Vec<Reg> {

@@ -61,3 +61,8 @@ function clause execute (MIPS64_DROTRV(rs, rt, rd)) = {
   let n = unsigned(rGPR(rs)[5 .. 0]);
   wGPR(rd) = (x >> n) | (x << (64 - n))
 }
+
+val readD : regno -> bits(64)
+val writeD : (regno, bits(64)) -> unit
+function readD(n) = rFPR(n)
+function writeD(n, v) = wFPR(n, v)

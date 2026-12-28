@@ -24,6 +24,7 @@ pub mod mips32r2;
 pub mod mips64r2;
 pub mod r3000a;
 pub mod r5900;
+pub mod user_fp;
 pub mod vr4300;
 
 pub use vr4300::{decode, lift, regs};

@@ -5,19 +5,7 @@
 #include <relift/memory_le.h>
 #include <string.h>
 
-static inline float rl_mips_float(uint32_t bits)
-{
-    float f;
-    memcpy(&f, &bits, sizeof f);
-    return f;
-}
-
-static inline uint32_t rl_mips_bits(float f)
-{
-    uint32_t bits;
-    memcpy(&bits, &f, sizeof bits);
-    return bits;
-}
+#include "../mips/mips_fp.h"
 
 struct rl_ctx {
     uint64_t r[32];
@@ -28,6 +16,7 @@ struct rl_ctx {
     uint64_t disp_lo;
     uint64_t disp_count;
     uint64_t f[32];
+    uint32_t fcr31;
     uint64_t userlocal;
     uint64_t signal_frame;
 };

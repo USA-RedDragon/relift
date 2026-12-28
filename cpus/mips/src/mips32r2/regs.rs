@@ -4,16 +4,17 @@ use relift_ir::{Reg, RegDecl, RegFile, Width};
 
 pub const HI: Reg = Reg(32);
 pub const LO: Reg = Reg(33);
+pub const FCR31: Reg = Reg(67);
 pub const USER_LOCAL: Reg = Reg(34);
 
-static DECLS: LazyLock<[RegDecl; 67]> = LazyLock::new(|| {
+static DECLS: LazyLock<[RegDecl; 68]> = LazyLock::new(|| {
     NAMES.map(|name| RegDecl {
         name,
         width: Width::W32,
     })
 });
 
-static NAMES: [&str; 67] = [
+static NAMES: [&str; 68] = [
     "r0",
     "r1",
     "r2",
@@ -81,6 +82,7 @@ static NAMES: [&str; 67] = [
     "f29",
     "f30",
     "f31",
+    "FCR31",
 ];
 
 static FILE: LazyLock<RegFile> = LazyLock::new(|| RegFile::new("mips32r2", &*DECLS));

@@ -318,6 +318,7 @@ const LINUX_LAYERS_MIPSEL: Layers = Layers {
     dirs: &["core", "guests/linux", "guests/linux/mips"],
     lifted_inc: &["core/include", "guests/linux", "guests/linux/mips"],
     rt_inc: &["core/include", "core", "guests/linux", "guests/linux/mips"],
+    files: &["cpus/mips/softfloat.c"],
     cache: "linux-runtime-mipsel",
     ..LINUX_LAYERS_RISCV
 };
