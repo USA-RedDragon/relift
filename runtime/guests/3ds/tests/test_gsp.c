@@ -71,8 +71,9 @@ static int request(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n, uin
         ctr_write32(ctr_cmdbuf(t) + 4u * i, words[i]);
     c->r[0] = h;
     int r = svc(c, 0x32);
-    for (uint32_t i = 0; i < 12; i++)
-        out[i] = ctr_read32(ctr_cmdbuf(t) + 4u * i);
+    if (r == RL_OK)
+        for (uint32_t i = 0; i < 12; i++)
+            out[i] = ctr_read32(ctr_cmdbuf(t) + 4u * i);
     return r;
 }
 
@@ -749,7 +750,7 @@ TEST(gsp_lcd_keeps_brightness_and_backlights)
     CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb, NULL));
 }
 
-TEST(rights_capture_info_and_vram_save_answer)
+TEST(rights_and_capture_info_answer)
 {
     if (!T_FIXTURE(boot()))
         return;
@@ -767,8 +768,8 @@ TEST(rights_capture_info_and_vram_save_answer)
     CHECK_EQ(out[2], fb);
     CHECK_EQ(out[4], CTR_PX_RGB8);
     CHECK_EQ(out[5], 720);
-    static const uint32_t ids[] = { 0x00190000u, 0x001A0000u, 0x00170000u, 0x00140000u };
-    for (uint32_t i = 0; i < 4; i++) {
+    static const uint32_t ids[] = { 0x00170000u, 0x00140000u };
+    for (uint32_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
         uint32_t w[] = { ids[i] };
         CHECK_EQ(request(c, gpu, w, 1, out), RL_OK);
         CHECK_EQ(out[1], CTR_OK);
@@ -777,6 +778,99 @@ TEST(rights_capture_info_and_vram_save_answer)
     CHECK_EQ(request(c, gpu, flush, 5, out), RL_OK);
     CHECK_EQ(out[1], CTR_OK);
 }
+
+static void vram_rights_probe(rl_ctx *c)
+{
+    uint32_t mode = ctr_read32(BUF);
+    uint32_t flags = mode == 2 || mode == 8 ? 1u : 2u;
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    CHECK(gpu != 0);
+    if (mode == 5u) {
+        const uint32_t req[] = { 0x001B0000u };
+        CHECK_EQ(request(c, gpu, req, 1, out), RL_OK);
+        CHECK_EQ(out[0], 0x001B0040u);
+        CHECK_EQ(out[1], 0xD8202A06u);
+        return;
+    }
+    if (mode == 6u || mode == 7u) {
+        const uint32_t req[] = { 0x001E0080u, mode == 6u ? 0x40u : 0x20u, mode == 7u ? 0x40u : 0x20u };
+        CHECK_EQ(request(c, gpu, req, 3, out), RL_OK);
+        CHECK_EQ(out[0], 0x001E0040u);
+        CHECK_EQ(out[1], 0xE0E02BE8u);
+        return;
+    }
+    if (mode == 3u || mode == 4u) {
+        bool invalidate = mode == 4u;
+        uint32_t header = invalidate ? 0x00090082u : 0x00080082u;
+        uint32_t linear_page = linear(CTR_PAGE);
+        CHECK(linear_page != 0);
+        uint32_t addresses[] = { linear_page + 0x100u, CTR_VRAM + 0x100u, BUF, CTR_LINEAR_END - 8u };
+        uint32_t results[] = { CTR_OK, invalidate ? CTR_OK : 0xE0E02BF5u, 0xE0E02BF5u, 0xE0E02BF5u };
+        for (unsigned i = 0; i < 4; i++) {
+            const uint32_t req[] = { header, addresses[i], 16u, 0, CTR_CUR_PROCESS };
+            CHECK_EQ(request(c, gpu, req, 5, out), RL_OK);
+            CHECK_EQ(out[0], (header & 0xFFFF0000u) | 0x40u);
+            CHECK_EQ(out[1], results[i]);
+        }
+        return;
+    }
+    uint32_t event = new_event(c);
+    CHECK(event != 0);
+    const uint32_t reg[] = { 0x00130042u, flags, 0, event };
+    CHECK_EQ(request(c, gpu, reg, 4, out), RL_OK);
+    CHECK_EQ(out[0], 0x00130082u);
+    ctr_write32(CTR_VRAM + 0x1000u, 0x173047A5u);
+    const uint32_t acquire[] = { 0x00160042u, 0, 0, CTR_CUR_PROCESS };
+    CHECK_EQ(request(c, gpu, acquire, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    if (mode >= 8u) {
+        const uint32_t cmd[] = { mode == 8u ? 0x00190000u : 0x001B0000u };
+        CHECK_EQ(request(c, gpu, cmd, 1, out), RL_PENDING);
+        return;
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        const uint32_t cmd[] = { mode ? 0x001A0000u : 0x00190000u };
+        CHECK_EQ(request(c, gpu, cmd, 1, out), RL_OK);
+        CHECK_EQ(out[0], cmd[0] | 0x40u);
+        CHECK_EQ(out[1], (flags & 1u) ? CTR_OK : 0xD8202A06u);
+        CHECK_EQ(ctr_read32(CTR_VRAM + 0x1000u), 0x173047A5u);
+    }
+}
+
+static uint64_t entry_vram_rights(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    vram_rights_probe(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_vram_rights(uint32_t flags)
+{
+    static const rl_fn_entry fn = { TEXT, 4, RL_FN_MAY_UNWIND, entry_vram_rights };
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = &fn,
+        .name = "3ds-gsp-vram-rights",
+    };
+    const rl_unit *const units[] = { &unit };
+    if (!T_FIXTURE(boot()))
+        return;
+    CHECK_EQ(rl_units_register(units, 1), 0);
+    ctr_write32(BUF, flags);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT, 0x30, &code), 0);
+    CHECK_EQ(code, flags >= 8u ? RL_EXIT_SOFTWARE : 0u);
+}
+
+TEST(gsp_vram_save_requires_registration_flag_bit_zero) { run_vram_rights(0); }
+TEST(gsp_vram_restore_requires_registration_flag_bit_zero) { run_vram_rights(1); }
+TEST(gsp_vram_restore_without_saved_state_leaves_memory_unchanged) { run_vram_rights(2); }
+TEST(gsp_cache_range_flush_requires_linear_memory) { run_vram_rights(3); }
+TEST(gsp_cache_range_invalidate_accepts_linear_memory_and_vram) { run_vram_rights(4); }
+TEST(gsp_reset_gpu_core_requires_gpu_rights) { run_vram_rights(5); }
+TEST(gsp_internal_priorities_reject_out_of_range_service_priority) { run_vram_rights(6); }
+TEST(gsp_internal_priorities_reject_out_of_range_queue_priority) { run_vram_rights(7); }
+TEST(gsp_vram_save_with_permission_stops_without_snapshot_dma) { run_vram_rights(8); }
+TEST(gsp_reset_gpu_core_with_rights_stops_without_real_reset) { run_vram_rights(9); }
 
 TEST(srv_hands_out_the_gsp_services)
 {

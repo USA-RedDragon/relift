@@ -54,6 +54,7 @@ typedef struct gsp_queue {
     bool used;
     ctr_event *ev;
     ctr_session *owner;
+    uint32_t flags;
 } gsp_queue;
 
 static struct {
@@ -578,7 +579,7 @@ static int register_queue(ctr_thread *t, ctr_session *s, uint32_t *cmd, ctr_ipc_
         ctr_handle_close(h);
     }
     ctr_obj_ref(&ev->o);
-    G.q[slot] = (gsp_queue){ true, ev, s };
+    G.q[slot] = (gsp_queue){ .used = true, .ev = ev, .owner = s, .flags = cmd[1] };
     ctr_ipc_req_free(r);
     uint8_t *m = shm();
     memset(m + 0x40u * (uint32_t)slot, 0, 0x40u);
@@ -605,6 +606,23 @@ static void capture_info(uint32_t *cmd)
     }
     cmd[1] = CTR_OK;
     ctr_ipc_reply(cmd, GPU_IMPORT_CAPTURE_INFO, 9, NULL, 0);
+}
+
+static int gpu_cache_request(rl_ctx *c, ctr_session *s, uint32_t *cmd, bool own_process)
+{
+    uint32_t id = ctr_ipc_id(cmd[0]), addr = cmd[1], size = cmd[2];
+    if (cmd[0] != ctr_ipc_header(id, 2, 2) || cmd[3] || !own_process)
+        return ctr_ipc_unknown(c, s, cmd[0]);
+    bool linear = addr >= CTR_LINEAR_BASE && addr < CTR_LINEAR_END;
+    bool vram = addr >= CTR_VRAM && addr - CTR_VRAM < CTR_VRAM_SIZE;
+    if ((!linear || size > CTR_LINEAR_END - addr) && (id != GPU_INVALIDATE_DATA_CACHE || !vram)) {
+        reply(cmd, id, 0xE0E02BF5u);
+        return 0;
+    }
+    if (!size || (vram && size > CTR_VRAM_SIZE - (addr - CTR_VRAM)) || !ctr_mem_ok(addr, size, false))
+        return ctr_ipc_unknown(c, s, cmd[0]);
+    reply(cmd, id, CTR_OK);
+    return 0;
 }
 
 /// coverage:region 3ds/ipc kind=cases prefix=gsp::Gpu:
@@ -708,14 +726,41 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         return 0;
     }
     case GPU_FLUSH_DATA_CACHE:
-    case GPU_INVALIDATE_DATA_CACHE:
+    case GPU_INVALIDATE_DATA_CACHE: {
+        bool own_process = r.handle_count == 1 && r.handles[0] == ctr_handle_get(t, CTR_CUR_PROCESS);
+        ctr_ipc_req_free(&r);
+        return gpu_cache_request(c, s, cmd, own_process);
+    }
+    case GPU_SAVE_VRAM_SYS_AREA:
+    case GPU_RESTORE_VRAM_SYS_AREA: {
+        ctr_ipc_req_free(&r);
+        if (cmd[0] != ctr_ipc_header(id, 0, 0))
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        int32_t slot = queue_of(s);
+        if (slot < 0 || !(G.q[slot].flags & 1u)) {
+            reply(cmd, id, 0xD8202A06u);
+            return 0;
+        }
+        if (id == GPU_SAVE_VRAM_SYS_AREA)
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    }
+    case GPU_RESET_GPU_CORE:
+        ctr_ipc_req_free(&r);
+        if (cmd[0] != 0x001B0000u || G.right == s)
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        reply(cmd, id, 0xD8202A06u);
+        return 0;
+    case GPU_SET_INTERNAL_PRIORITIES:
+        ctr_ipc_req_free(&r);
+        if (cmd[0] != 0x001E0080u || (cmd[1] < 0x40u && cmd[2] < 0x40u))
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        reply(cmd, id, 0xE0E02BE8u);
+        return 0;
     case GPU_SET_AXI_CONFIG_QOS_MODE:
     case GPU_SET_PERF_LOG_MODE:
-    case GPU_SAVE_VRAM_SYS_AREA:
-    case GPU_RESTORE_VRAM_SYS_AREA:
-    case GPU_RESET_GPU_CORE:
     case GPU_SET_LED_FORCE_OFF:
-    case GPU_SET_INTERNAL_PRIORITIES:
         ctr_ipc_req_free(&r);
         reply(cmd, id, CTR_OK);
         return 0;

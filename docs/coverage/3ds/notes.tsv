@@ -34,16 +34,16 @@ svc	partial	0x65	bounded enumeration of the current application process only; no
 svc	partial	0x49	paired in-process guest session handles, one synchronous request in flight
 svc	partial	0x32 0x4F	guest IPC supports queued sessions, handle/PID and static translation, private single-page fragments and full pages with optional partial edges from a live mapped backing; unbacked whole pages, stale writeback ranges, cross-backing buffers, unmatched replies and PXI stop
 svc	partial	0x70	R/RW private heap protection and single-threaded non-executable heap alias map/unmap through a real current-process handle; other cases stop
-ipc	partial	gsp::Gpu:0x0008	success-only; not the documented linear range and process check or flush semantics (3dbrew GSPGPU:FlushDataCache)
-ipc	partial	gsp::Gpu:0x0009	success-only; not the documented GSP heap or VRAM range and process check or invalidate semantics (3dbrew GSPGPU:InvalidateDataCache)
+ipc	partial	gsp::Gpu:0x0008	checks mapped own-process linear ranges and returns the documented out-of-range result; zero-size and other process cases are not established
+ipc	partial	gsp::Gpu:0x0009	checks mapped own-process linear and VRAM ranges; exact zero-size, crossing-VRAM and other process cases are not established
 ipc	partial	gsp::Gpu:0x0010	success-only; does not apply FCRAM transaction tidemark or access controls (3dbrew GSPGPU:SetAxiConfigQoSMode)
 ipc	partial	gsp::Gpu:0x0011	success-only; does not select logging mode or reset state (3dbrew GSPGPU:SetPerfLogMode)
 ipc	partial	gsp::Gpu:0x0012	returns the reply shape with all-zero words; engine delta and cumulative nanosecond counters are not tracked (3dbrew GSPGPU:GetPerfLog)
-ipc	partial	gsp::Gpu:0x0019	success-only; relay flag bit zero, VRAM capture, and framebuffer DMA are not implemented (3dbrew GSP_Services and GSPGPU:SaveVramSysArea)
-ipc	partial	gsp::Gpu:0x001A	success-only; relay flag bit zero, VRAM/framebuffer register restoration, and repeat restore are not implemented (3dbrew GSP_Services and GSPGPU:RestoreVramSysArea)
-ipc	partial	gsp::Gpu:0x001B	success-only; no GPU core state is reset (3dbrew GSPGPU:ResetGpuCore)
+ipc	partial	gsp::Gpu:0x0019	relay flag gate rejects unauthorized sessions; authorized save stops because VRAM snapshot and framebuffer DMA are not implemented
+ipc	partial	gsp::Gpu:0x001A	relay flag gate and no-saved-state no-op are implemented; populated and repeat restore, LCD state, and VBlank ordering are not implemented
+ipc	partial	gsp::Gpu:0x001B	rejects a caller without GPU rights; the authorized core/GPU reset stops by name
 ipc	partial	gsp::Gpu:0x001C	success-only; no stored force-off field or later 3D LED effect (3dbrew GSPGPU:SetLedForceOff)
-ipc	partial	gsp::Gpu:0x001E	success-only; does not check the two priority bounds or affect session and queue priorities (3dbrew GSPGPU:SetInternalPriorities)
+ipc	partial	gsp::Gpu:0x001E	rejects a priority at or above 0x40; lower limits and scheduling behavior are not modeled and in-range settings stop by name
 ipc	partial	y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008	documented selectors round-trip and drive full strips plus supported linear tails; defaults, undocumented selectors and remaining geometry are not established
 ipc	partial	y2r:u:0x0010 y2r:u:0x0011 y2r:u:0x0012 y2r:u:0x0013 y2r:u:0x0018	positive whole-unit transfers within the running process; negative stride and exact hardware completion behavior are not established
 ipc	partial	y2r:u:0x001A y2r:u:0x001B y2r:u:0x001C y2r:u:0x001D y2r:u:0x0022 y2r:u:0x0023	configured width, lines and byte alpha round-trip; reset defaults, height 1024 and upper alpha bits remain unsupported
