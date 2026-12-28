@@ -130,7 +130,10 @@ int rl_mips_fault(rl_ctx *c, uint8_t *mem, uint32_t cause, uint64_t pc, uint64_t
             c->pc = pc;
             c->excl.armed = false;
             lx_signal_raise(code == 7 ? L_SIGFPE : L_SIGTRAP, code == 7 ? 1 : 128);
-            return lx_signal_deliver(c, mem);
+            int rc = lx_signal_deliver(c, mem);
+            if (rc != RL_OK)
+                return rc;
+            return (int)rl_mips_ret_elsewhere(c, pc, pc);
         }
     }
     if ((cause & ~UINT32_C(0x100)) == UINT32_C(0x100c))
