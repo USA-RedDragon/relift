@@ -2774,6 +2774,31 @@ TEST(open_tree_clone_attaches_the_original_guest_mount_after_move)
     CHECK_EQ(S2(c, NR_umount2, saved, 0), 0);
 }
 
+TEST(open_tree_releases_tmpfs_backing_after_the_last_detached_fd_closes)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    uint64_t src = str(M, "src"), type = str(M + 0x80, "tmpfs");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, src, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, src, type, 0, 0), 0);
+    char resolved[4096], backing[4096];
+    CHECK_EQ(lx_mnt_resolve("src", true, resolved, backing, sizeof backing), 0);
+    l_stat st;
+    CHECK_EQ(hio_stat(HIO_CWD, backing, false, &st), 0);
+    int64_t fd = S4(c, NR_open_tree, CWD, src, 1 | L_O_CLOEXEC, 0);
+    CHECK(fd >= 0);
+    int64_t dupfd = S1(c, NR_dup, fd);
+    CHECK(dupfd >= 0);
+    CHECK_EQ(S2(c, NR_umount2, src, 0), 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(hio_stat(HIO_CWD, backing, false, &st), 0);
+    CHECK_EQ(S1(c, NR_close, dupfd), 0);
+    CHECK_EQ(hio_stat(HIO_CWD, backing, false, &st), -L_ENOENT);
+}
+
 TEST(a_guests_mounts_live_in_relifts_view_and_never_reach_the_host)
 {
     T_SCOPED_DIR(d);

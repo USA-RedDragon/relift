@@ -291,6 +291,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 286:
     case 287: return positional_vector(c, mem, nr, a);
     case 291: return lx_dispatch(c, mem, NR_statx, a);
+    case 428: return lx_dispatch(c, mem, NR_open_tree, a);
     case 429: return lx_dispatch(c, mem, NR_move_mount, a);
     case 430: return lx_dispatch(c, mem, NR_fsopen, a);
     case 431: return lx_dispatch(c, mem, NR_fsconfig, a);

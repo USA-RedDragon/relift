@@ -556,6 +556,12 @@ static int64_t sys_open_tree(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     uint32_t flags = (uint32_t)a[2];
+    if (!strcmp(lx_arch_name, "ppc") || !strcmp(lx_arch_name, "riscv32") || !strcmp(lx_arch_name, "riscv64")) {
+        if (flags == (OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC))
+            return lx_mnt_active() ? lx_open_tree_clone((int32_t)a[0], a[1], true, true) : -L_EPERM;
+        int64_t rc = tree_flags(flags);
+        return rc == -L_EINVAL ? rc : -L_EPERM;
+    }
     if ((flags & OPEN_TREE_CLONE) && !(flags & ~(uint32_t)(OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | AT_NOFOLLOW)))
         return lx_open_tree_clone((int32_t)a[0], a[1], (flags & AT_NOFOLLOW) == 0, (flags & OPEN_TREE_CLOEXEC) != 0);
     int64_t rc = tree_flags(flags);

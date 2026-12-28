@@ -435,6 +435,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_fstatfs64: return lx_io_call(lx_fs_fstatfs64_aligned, c, mem, a);
     case PPC_umount2: id = NR_umount2; break;
     case PPC_mount: id = NR_mount; break;
+    case PPC_open_tree: id = NR_open_tree; break;
     case PPC_move_mount: id = NR_move_mount; break;
     case PPC_mount_setattr: id = NR_mount_setattr; break;
     case PPC_setxattrat: id = NR_setxattrat; break;

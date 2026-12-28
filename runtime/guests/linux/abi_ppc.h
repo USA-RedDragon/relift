@@ -194,6 +194,7 @@ enum {
     PPC_ppoll_time64 = 414,
     PPC_rt_sigtimedwait_time64 = 421,
     PPC_futex_time64 = 422,
+    PPC_open_tree = 428,
     PPC_move_mount = 429,
     PPC_fsopen = 430,
     PPC_fsconfig = 431,
