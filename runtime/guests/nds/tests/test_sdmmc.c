@@ -626,14 +626,23 @@ TEST(sd_detach_aborts_started_fifo32_ndma_without_overwriting_guest_ram)
     CHECK_EQ(r7(t, dst, 4), 0x03020100u);
     CHECK_EQ(r7(t, dst + 4, 4), sentinel);
     CHECK(r7(t, NDMA7(6), 4) & 0x80000000u);
+    w7(t, dst + 8, 4, sentinel);
+    w7(t, NDMA7(7), 4, SD(0x10C));
+    w7(t, NDMA7(8), 4, dst + 8);
+    w7(t, NDMA7(9), 4, 1);
+    w7(t, NDMA7(10), 4, 1);
+    w7(t, NDMA7(13), 4, 0x88004000u);
+    CHECK(r7(t, NDMA7(13), 4) & 0x80000000u);
     CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, NULL), 0);
     advance(t, 200000);
     const uint32_t after = status(t);
     CHECK_EQ(r7(t, dst, 4), 0x03020100u);
     CHECK_EQ(r7(t, dst + 4, 4), sentinel);
+    CHECK_EQ(r7(t, dst + 8, 4), sentinel);
     CHECK_EQ(after & (1u << 21), 0);
     CHECK_EQ(r7(t, 0x04000214u, 4) & (1u << 28), 0);
     CHECK_EQ(r7(t, NDMA7(6), 4) & 0x80000000u, 0);
+    CHECK(r7(t, NDMA7(13), 4) & 0x80000000u);
 }
 
 TEST(the_nand_check_takes_a_plain_mbr_and_fat_and_refuses_random_bytes)
