@@ -2,6 +2,10 @@
 #define RELIFT_ORBIS_VIDEOOUT_H
 
 #include <stdint.h>
+#include <stdbool.h>
+
+bool rl_orbis_videoout_primary_open(uint64_t handle);
+bool rl_orbis_videoout_first_buffer(uint32_t index);
 
 void rl_orbis_videoout_title(const char *title);
 /** @brief Enqueues a validated primary-port flip after execution reaches its AGC packet. */

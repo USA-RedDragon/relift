@@ -3,7 +3,10 @@
 
 #include "pm4.h"
 
-enum { RL_ORBIS_AGC_FLIP_DWORDS = 64 };
+enum { RL_ORBIS_AGC_FLIP_DWORDS = 64, RL_ORBIS_AGC_WAIT_DWORDS = 32 };
+
+bool rl_orbis_agc_wait_words(uint64_t index, uint32_t words[16]);
+bool rl_orbis_agc_first_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end);
 
 /** @brief Identifies the first packet of the observed primary PS5 AGC flip. */
 bool rl_orbis_agc_flip_starts(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);

@@ -1,7 +1,34 @@
 #include "agc_flip.h"
+#include <string.h>
 
 #define PRIMARY_LABEL_LO UINT32_C(0x800040a0)
 #define PRIMARY_LABEL_HI UINT32_C(0xc)
+
+bool rl_orbis_agc_wait_words(uint64_t index, uint32_t words[16])
+{
+    if (index != 0 && index != 1 && index != 4)
+        return false;
+    uint32_t i = (uint32_t)index;
+    const uint32_t prefix[] = {
+        0xc0017904, 0x342, 0xcb000000 | i, 0xc0079300, 0x06000113, PRIMARY_LABEL_LO + 8 * i, PRIMARY_LABEL_HI, 0,
+        0, UINT32_MAX, UINT32_MAX, 0x40, 0xc0017904, 0x342, 0xcb000020 | i, 0xc00f1000,
+    };
+    memcpy(words, prefix, sizeof prefix);
+    return true;
+}
+
+bool rl_orbis_agc_first_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end)
+{
+    uint32_t actual[16], expected[16];
+    if (end - k->addr < RL_ORBIS_AGC_WAIT_DWORDS * 4u || !p->read(k->addr, actual, sizeof actual))
+        return rl_orbis_pm4_fail(p, k, "truncated AGC wait reservation");
+    uint32_t index = actual[2] & 0xff;
+    if (!rl_orbis_agc_wait_words(index, expected) || memcmp(actual, expected, sizeof actual))
+        return rl_orbis_pm4_fail(p, k, "invalid AGC wait packet");
+    if (!p->cb.first_buffer || !p->cb.first_buffer(index))
+        return rl_orbis_pm4_fail(p, k, "AGC wait requires a registered buffer before the first flip");
+    return true;
+}
 
 bool rl_orbis_agc_flip_waits_on_label(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {

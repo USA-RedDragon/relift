@@ -371,6 +371,14 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             p->observe(p, &k);
         if (p->mec_end && !mec_packet(p, &k))
             return false;
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0017904 && k.body[0] == 0x342 &&
+            (k.body[1] >> 24) == 0xcb) {
+            if (!rl_orbis_agc_first_wait(p, &k, end))
+                return false;
+            addr += RL_ORBIS_AGC_WAIT_DWORDS * 4u;
+            p->packets += 4;
+            continue;
+        }
         if (rl_orbis_agc_flip_starts(p, &k)) {
             if (!rl_orbis_agc_flip_decode(p, &k, end))
                 return false;

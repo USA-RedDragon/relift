@@ -198,6 +198,7 @@ static const char *const g_imports[] = {
     "sceAgcAcbDispatchIndirectGetSize",
     "sceAgcDcbDispatchIndirectGetSize",
     "sceAgcDcbDrawIndirectGetSize",
+    "sceAgcDcbWaitUntilSafeForRendering",
     "sceAgcDcbSetCxRegistersIndirectGetSize",
     "sceAgcDcbSetShRegistersIndirectGetSize",
     "sceAgcDcbSetUcRegistersIndirectGetSize",
@@ -1972,6 +1973,42 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RSP] = stack;
     if (c->r[RL_X64_RAX] != 0)
         return rl_guest_fatal(c, "test", "sceVideoOutRegisterBuffers2 failed");
+    if (scan_dcb_case >= 7) {
+        const uint32_t expected[] = {
+            0xc0017904, 0x342, 0xcb000004, 0xc0079300, 0x06000113, 0x800040c0, 0xc, 0,
+            0, UINT32_MAX, UINT32_MAX, 0x40, 0xc0017904, 0x342, 0xcb000024, 0xc00f1000,
+        };
+        for (unsigned i = 0; i < 4; ++i)
+            rl_st64(mem, SCAN_DCB_DESC + i * 8, SCAN_DCB_WORDS + (i % 2 ? 128 : 0));
+        for (unsigned i = 0; i <= 32; ++i)
+            rl_st32(mem, SCAN_DCB_WORDS + i * 4, 0xa5a5a5a5);
+        c->r[RL_X64_RDI] = SCAN_DCB_DESC;
+        c->r[RL_X64_RSI] = handle;
+        c->r[RL_X64_RDX] = index;
+        c->r[RL_X64_RCX] = c->r[RL_X64_R8] = c->r[RL_X64_R9] = 0;
+        CALL_SLOT(DATA + 0x360, CODE + 0x740, CODE + 0x730);
+        if (c->r[RL_X64_RAX] != SCAN_DCB_WORDS || rl_ld64(mem, SCAN_DCB_DESC + 16) != SCAN_DCB_WORDS + 128)
+            return rl_guest_fatal(c, "test", "AGC wait cursor");
+        for (unsigned i = 0; i <= 32; ++i)
+            if (rl_ld32(mem, SCAN_DCB_WORDS + i * 4) != (i < 16 ? expected[i] : 0xa5a5a5a5))
+                return rl_guest_fatal(c, "test", "AGC wait word %u", i);
+        if (scan_dcb_case == 10) {
+            c->r[RL_X64_RDI] = handle;
+            c->r[RL_X64_RSI] = index;
+            c->r[RL_X64_RDX] = 1;
+            c->r[RL_X64_RCX] = marker;
+            CALL_SLOT(SLOT_VIDEO_FLIP, CODE + 0x740, CODE + 0x730);
+            if (c->r[RL_X64_RAX])
+                return rl_guest_fatal(c, "test", "prior flip submission");
+        }
+        if (scan_dcb_case == 8)
+            rl_st32(mem, SCAN_DCB_WORDS + 20, 0x800040a0);
+        rl_st32(mem, SCAN_DCB_DESC + 8, scan_dcb_case == 9 ? 31 : 32);
+        c->r[RL_X64_RDI] = SCAN_DCB_DESC;
+        CALL_SLOT(SLOT_SCAN_DCB, CODE + 0x740, CODE + 0x730);
+        if (c->r[RL_X64_RAX])
+            return rl_guest_fatal(c, "test", "AGC wait submission");
+    }
     if (scan_dcb_case == 6) {
         c->r[RL_X64_RDI] = handle;
         c->r[RL_X64_RSI] = OUTPUT_STATUS;
@@ -3659,6 +3696,7 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
         { SLOT_VIDEO_EVENT_DATA, UINT64_C(0xad651370a7645334), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_VIDEO_EVENT_COUNT, UINT64_C(0x32de101c793190e7), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_SCAN_DCB, UINT64_C(0x5209492198c6b2c3), "libSceAgcDriver", "libSceAgcDriver" },
+        { DATA + 0x360, UINT64_C(0x316884952344f23f), "libSceAgc", "libSceAgc" },
         { SLOT_VIDEO_OUTPUT_STATUS, UINT64_C(0xbad3eb55dc62a3ff), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
     };
@@ -3694,6 +3732,16 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
         }
         closedir(files);
         CHECK_EQ(count, 1);
+        return;
+    }
+    if (dcb_case == 10) {
+        CHECK_EQ(status, 70);
+        CHECK(strstr(out, "before the first flip"));
+        return;
+    }
+    if (dcb_case == 8 || dcb_case == 9) {
+        CHECK_EQ(status, 70);
+        CHECK(strstr(out, dcb_case == 8 ? "invalid AGC wait packet" : "truncated AGC wait reservation"));
         return;
     }
     if (dcb_case == 5) {
@@ -3786,6 +3834,12 @@ TEST(orbis_ps5_video_flip_delivers_and_removes_a_kernel_event)
     check_video_scanout(NULL, false, 0, false, true, 0);
 }
 
+TEST(orbis_ps5_video_first_wait_before_command_flip)
+{
+    for (unsigned mode = 7; mode <= 10; ++mode)
+        check_video_scanout(NULL, false, 0, false, false, mode);
+}
+
 TEST(orbis_ps5_video_retires_an_agc_flip_from_a_dcb)
 {
     check_video_scanout(NULL, false, 0, false, false, 1);
@@ -3833,6 +3887,9 @@ TEST(orbis_ps5_video_scanout_matches_every_gpu_pixel)
     }
     check_video_scanout(capture, false, 0, false, false, 0);
     check_video_scanout(NULL, true, 0, false, false, 0);
+    T_SCOPED_DIR(wait_dir);
+    CHECK(t_scoped_dir_make(&wait_dir, "orbis-first-wait-XXXXXX"));
+    check_video_scanout(wait_dir.path, false, 0, false, false, 7);
 }
 
 TEST(orbis_only_gfx10_registers_compute_before_guest_entry)

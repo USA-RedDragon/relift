@@ -4482,6 +4482,7 @@ sceAgcDcbDrawIndex	relift
 sceAgcDcbDrawIndexAuto	relift
 sceAgcDcbDrawIndirect	relift
 sceAgcDcbDrawIndirectGetSize	relift
+sceAgcDcbWaitUntilSafeForRendering	relift
 sceAgcDcbEventWrite	relift
 sceAgcDcbJumpGetSize	relift
 sceAgcDcbRewindGetSize	relift

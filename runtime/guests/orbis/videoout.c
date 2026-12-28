@@ -487,6 +487,24 @@ static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, boo
     return 0;
 }
 
+bool rl_orbis_videoout_primary_open(uint64_t handle)
+{
+    pthread_mutex_lock(&port_lock);
+    bool open = handle == PRIMARY_HANDLE && port.open && !port.shutdown;
+    pthread_mutex_unlock(&port_lock);
+    return open;
+}
+
+/** @brief Only the initial registered state proves no prior presentation owns the buffer. */
+bool rl_orbis_videoout_first_buffer(uint32_t index)
+{
+    pthread_mutex_lock(&port_lock);
+    bool ready = port.open && !port.shutdown && port.registered && index < MAX_BUFFERS && port.buffers[index].addr &&
+                 !port.count && !port.flip_count;
+    pthread_mutex_unlock(&port_lock);
+    return ready;
+}
+
 uint32_t rl_orbis_videoout_command_flip(uint32_t index, uint64_t marker)
 {
     return queue_flip(PRIMARY_HANDLE, index, marker, true);

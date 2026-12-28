@@ -2,6 +2,8 @@
 #include "orbis_int.h"
 #include "pm4.h"
 #include "wave_report.h"
+#include "videoout.h"
+#include "agc_flip.h"
 
 #include "fault_exit.h"
 #include "agc_defaults.inc"
@@ -997,6 +999,18 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
     uint64_t at = append_dcb(k->a[0], packet, sizeof packet, "sceAgcCbDispatch");
     rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_DIRECT, k->a);
     return at;
+}
+
+/** @brief obSCEne de5efc40 agc.c:24680, report-20261013-172400:24822-24870.
+ * The primary wait writes 64 bytes and reserves another 64 as NOP payload. */
+uint64_t h_sceAgcDcbWaitUntilSafeForRendering(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbWaitUntilSafeForRendering";
+    uint32_t words[16];
+    if (k->a[3] || k->a[4] || k->a[5] || !rl_orbis_videoout_primary_open(k->a[1]) ||
+        !rl_orbis_agc_wait_words(k->a[2], words))
+        rl_orbis_stop("orbis-agc", "%s: expected a live primary port and measured buffer index", name);
+    return reserve_dcb(k->a[0], words, sizeof words, 128, name);
 }
 
 /** @brief Serializes the two measured DRAW_INDIRECT packets, without submitting them.
