@@ -549,8 +549,8 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
     s->rkind = R_TIMEOUT;
 }
 
-/** @brief Reads the next block of the transfer from the card's storage into the FIFO. */
-static void read_block(rl_nds *m)
+/** @brief Publishes the next block in the FIFO only if the backend supplied it. */
+static bool read_block(rl_nds *m)
 {
     nds_sdmmc *s = sd(m);
     nds_sdcard *c = &s->card[s->xcard];
@@ -561,14 +561,14 @@ static void read_block(rl_nds *m)
         uint64_t lba = byte / 512u;
         uint32_t skip = (uint32_t)(byte % 512u), count = (skip + s->len + 511u) / 512u;
         if (!c->dev || c->dev->read(c->dev, lba, count, sec) != 0)
-            memset(sec, 0, sizeof sec);
-        else
-            s->emmc_block = s->xcard == 1 && lba < c->dev->sectors && count <= c->dev->sectors - lba;
+            return false;
+        s->emmc_block = s->xcard == 1 && lba < c->dev->sectors && count <= c->dev->sectors - lba;
         memcpy(s->buf, sec + skip, s->len);
         s->addr += c->block ? (s->len + 511u) / 512u : s->len;
     }
     s->full = true;
     s->pos = 0;
+    return true;
 }
 
 /** @brief Writes the FIFO's block to the card's storage. */
@@ -620,7 +620,13 @@ static void data_fire(rl_sched *sch, rl_event *e, uint64_t when)
     if (!s->active)
         return;
     if (s->reading) {
-        read_block(m);
+        if (!read_block(m)) {
+            s->active = false;
+            s->card[s->xcard].state = ST_TRAN;
+            s->err |= ERR_NRCS;
+            flag(m, IRQ_DATATIMEOUT, when);
+            return;
+        }
         if (s->left && --s->left == 0)
             s->last = true;
         s->irq_stat |= IRQ_RXRDY;

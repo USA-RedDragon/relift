@@ -29,12 +29,14 @@ typedef struct ramdev {
     rl_nds_blockdev b;
     uint8_t *data;
     unsigned flush_calls, write_calls;
-    bool fail_flush;
+    bool fail_flush, fail_read;
 } ramdev;
 
 static int ram_read(rl_nds_blockdev *d, uint64_t lba, uint32_t count, uint8_t *out)
 {
     ramdev *r = (ramdev *)d;
+    if (r->fail_read)
+        return -1;
     for (uint32_t i = 0; i < count; i++) {
         uint8_t *o = out + (size_t)i * 512;
         if (lba + i >= d->sectors)
@@ -234,6 +236,26 @@ TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
     CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
     CHECK_EQ(cmd(t, 0x080Du, 1u << 16) & effects, RESPEND);
     CHECK_EQ(resp(t, 0) >> 9 & 0xFu, 4);
+}
+
+TEST(sd_backend_read_failure_reports_an_error_without_publishing_a_block)
+{
+    ndst *t = machine(true);
+    ramdev *sd = ram(8192, false);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    sd_init(t);
+    const uint32_t data_timeout = 1u << 19;
+    const uint32_t events = RESPEND | DATAEND | RXRDY | TXRQ | CMDTIMEOUT | data_timeout;
+    sd->fail_read = true;
+    w7(t, SD(0x20), 4, ~data_timeout);
+    CHECK_EQ(cmd(t, 17, 512) & events, RESPEND | data_timeout);
+    CHECK_EQ(r7(t, SD(0x2C), 4), 0x102000);
+    CHECK_EQ(r7(t, IF2, 4) & NDS_IE2_SDMMC, NDS_IE2_SDMMC);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & events, RESPEND);
+    CHECK_EQ(resp(t, 0) >> 9 & 0xF, 4);
+    sd->fail_read = false;
+    CHECK_EQ(cmd(t, 17, 512) & events, RESPEND | RXRDY | DATAEND);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x0807);
 }
 
 TEST(sd_explicit_read_without_a_data_packet_times_out_after_the_response)
