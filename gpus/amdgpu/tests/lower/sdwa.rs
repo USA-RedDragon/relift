@@ -93,6 +93,7 @@ fn dpp16_scan_and_masks() {
                 w.v[10][src]
             };
             let want = if src / 16 != l / 16
+                || w.s[EXEC_LO as usize] >> src & 1 == 0
                 || w.s[EXEC_LO as usize] >> l & 1 == 0
                 || mask >> (4 + l / 16) & 1 == 0
                 || mask >> (l / 4 % 4) & 1 == 0
@@ -113,7 +114,7 @@ fn dpp16_scan_and_masks() {
         assert_eq!(r.v[10][1], want.to_bits());
         assert_eq!(r.v[10][0], 3f32.to_bits());
     }
-    for bad in [0x10100, 0x20000, 0x40000, 0x80000, 0x100000] {
+    for bad in [0x10000, 0x20000, 0x100000] {
         let p = Isa::Ps5
             .decode_all(&prog(&[vec![0x4a140efa, 0xff00000a | bad]]))
             .unwrap();
@@ -124,6 +125,46 @@ fn dpp16_scan_and_masks() {
                 .to_string()
                 .contains("DPP16")
         );
+    }
+}
+
+#[test]
+fn dpp_fetch_and_bounds_match_gfx1036() {
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xff7ebbaa;
+    w.v[2] = std::array::from_fn(|l| 100 + l as u32);
+    w.splat(3, 13);
+    for (k, (src, bits)) in [
+        (233, 0x05397702),
+        (234, 0x05397702),
+        (250, 0x5a010102),
+        (250, 0x5a0d0102),
+        (250, 0xa5091302),
+        (250, 0xa5051302),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = sdwa([vop2(37, 2, src, 3)[0], bits], &w);
+        let active = |l: usize| w.s[EXEC_LO as usize] >> l & 1 != 0;
+        for l in 0usize..32 {
+            let from = match k {
+                0 | 1 => l ^ 7,
+                2 | 3 => l + 1,
+                _ => l.wrapping_sub(3),
+            };
+            let inside = l / 16 == from / 16;
+            let fetch = inside && (k % 2 == 1 || active(from));
+            let selected =
+                k < 2 || (bits >> (28 + l / 16) & 1 != 0 && bits >> (24 + l / 4 % 4) & 1 != 0);
+            let write = active(l) && selected && (fetch || matches!(k, 0 | 1 | 3 | 4));
+            let want = if write {
+                13 + if fetch { w.v[2][from] } else { 0 }
+            } else {
+                w.v[2][l]
+            };
+            assert_eq!(out.v[2][l], want, "case {k} lane {l}");
+        }
     }
 }
 

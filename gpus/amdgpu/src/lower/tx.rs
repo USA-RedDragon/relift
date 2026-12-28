@@ -1179,7 +1179,7 @@ impl Tx {
         let enc = i.encoding().name;
         match enc {
             "ENC_DS" => self.ds(i),
-            "VOP2_VOP_DPP16" => self.dpp16(i),
+            "VOP1_VOP_DPP8" | "VOP2_VOP_DPP8" | "VOP1_VOP_DPP16" | "VOP2_VOP_DPP16" => self.dpp(i),
             "ENC_SOPP" if i.name() == "S_BARRIER" && self.waves.is_some() => {
                 self.rendezvous();
                 Ok(())

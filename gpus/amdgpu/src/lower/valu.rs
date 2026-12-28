@@ -181,7 +181,7 @@ impl Tx {
     fn dword_input(i: &Inst) -> bool {
         match i.encoding().name {
             "ENC_VOP1" => matches!(i.field("SRC0"), Some(256..=511)),
-            "VOP1_INST_LITERAL" => true,
+            "VOP1_INST_LITERAL" | "VOP1_VOP_DPP8" | "VOP1_VOP_DPP16" => true,
             "VOP1_VOP_SDWA" => i.raw[1] & 0xffffff00 == 0x00060600,
             _ => false,
         }
@@ -1017,38 +1017,74 @@ impl Tx {
         Ok(())
     }
 
-    /// RDNA §13.3.9, tables 87–88. FI=0 reads zero for an inactive
-    /// source; BC=0 instead suppresses a write across a row boundary.
-    pub(super) fn dpp16(&mut self, i: &Inst) -> Res<()> {
-        if (!self.kat && self.waves.is_none())
-            || !matches!(
-                i.name(),
-                "V_ADD_NC_U32" | "V_ADD_F32" | "V_MIN_U32" | "V_MIN_F32" | "V_MAX_F32"
+    /// RDNA 1 §§13.3.9–10, tables 87–89. Pack one row of source
+    /// columns at lift time. Masked destinations still supply reads.
+    /// On gfx1036 FI=0 and BC=0 also preserves the old destination for
+    /// an inactive source. DPP8 has implicit zero fill instead.
+    pub(super) fn dpp(&mut self, i: &Inst) -> Res<()> {
+        let enc = i.encoding().name;
+        let eight = enc.ends_with("DPP8");
+        let unary = enc.starts_with("VOP1");
+        let ps5 = i.isa == crate::Isa::Ps5;
+        let supported = if !ps5 {
+            !eight
+                && !unary
+                && matches!(
+                    i.name(),
+                    "V_ADD_NC_U32" | "V_ADD_F32" | "V_MIN_U32" | "V_MIN_F32" | "V_MAX_F32"
+                )
+        } else if unary {
+            matches!(
+                i.op().opcode, 1 | 5..=8 | 12..=13 | 17..=20 | 33..=37 | 39 | 43 | 55..=59
             )
+        } else {
+            matches!(
+                i.op().opcode, 1 | 3..=5 | 7..=12 | 15..=20 | 22 | 24 | 26..=31 | 37..=39 | 43 | 47
+            )
+        };
+        if !supported
+            || (!self.kat && (self.stage != super::Stage::Compute || self.waves.is_none()))
         {
-            return unsupported(i, "DPP16 wave operation");
+            return unsupported(i, "DPP wave operation");
         }
-        let ctrl = self.vfield(i, "DPP_CTRL")?;
-        if !matches!(ctrl,0..=255|0x111..=0x11f) {
-            return unsupported(i, "DPP16 control");
+        let bits = i.raw[1];
+        let ctrl = bits >> 8 & 511;
+        if !eight && bits & 0xf20000 != 0 {
+            return unsupported(i, "DPP16 modifiers or reserved bit");
         }
-        if i.raw[1] & 0xfe0000 != 0 {
-            return unsupported(i, "DPP16 FI, BOUND_CTRL, modifiers or reserved bit");
+        let fi = if eight {
+            i.raw[0] & 511 == 234
+        } else {
+            bits & 0x40000 != 0
+        };
+        let bound = eight || bits & 0x80000 != 0;
+        let masks = if eight { 255 } else { bits >> 24 };
+        let mut cols = [0u32; 2];
+        let mut valid = 0u32;
+        for l in 0..16u32 {
+            let src = match ctrl {
+                _ if eight => (l & 8) | (bits >> (8 + 3 * (l & 7)) & 7),
+                0..=255 => (l & 12) | (ctrl >> (2 * (l & 3)) & 3),
+                0x101..=0x10f => l + (ctrl & 15),
+                0x111..=0x11f => l.wrapping_sub(ctrl & 15),
+                0x121..=0x12f => l.wrapping_sub(ctrl & 15) & 15,
+                0x140 => l ^ 15,
+                0x141 => l ^ 7,
+                _ => return unsupported(i, "DPP16 control"),
+            };
+            if src < 16 {
+                cols[l as usize / 8] |= src << (4 * (l & 7));
+                valid |= 1 << l;
+            }
         }
-        let rows = self.vfield(i, "ROW_MASK")?;
-        let banks = self.vfield(i, "BANK_MASK")?;
-        let shift = if ctrl > 255 { ctrl & 15 } else { 0 };
         let writes = |base: u32| {
-            let mut bits = 0;
+            let mut mask = 0;
             for l in 0..32 {
-                if l % 16 >= shift
-                    && rows >> ((l + base) / 16) & 1 != 0
-                    && banks >> (l / 4 % 4) & 1 != 0
-                {
-                    bits |= 1 << l;
+                if masks >> (4 + (l + base) / 16) & 1 != 0 && masks >> (l / 4 % 4) & 1 != 0 {
+                    mask |= 1 << l;
                 }
             }
-            bits
+            mask
         };
         let exec = self.sreg(EXEC_LO);
         let enabled = self.opk(op::BITWISE_AND, exec, writes(0));
@@ -1056,27 +1092,45 @@ impl Tx {
             let hi = self.sreg(EXEC_LO + 1);
             self.opk(op::BITWISE_AND, hi, writes(32))
         });
-        let a = self.vfield(i, "VSRC0")?;
-        let b = self.vfield(i, "VSRC1")?;
+        let a = bits & 255;
+        let b = i.raw[0] >> 9 & 255;
         let d = self.vfield(i, "VDST")?;
         let zero = self.cu(0);
         self.masked_lanes(enabled, upper, |t, l| {
-            let src = if shift != 0 {
-                t.opk(op::I_SUB, l, shift)
-            } else {
-                let lo = t.opk(op::BITWISE_AND, l, 3);
-                let bits = t.opk(op::SHIFT_LEFT_LOGICAL, lo, 1);
-                let c = t.cu(ctrl);
-                let sel = t.op(op::SHIFT_RIGHT_LOGICAL, c, bits);
-                let sel = t.opk(op::BITWISE_AND, sel, 3);
-                let group = t.opk(op::BITWISE_AND, l, !3);
-                t.op(op::BITWISE_OR, group, sel)
-            };
-            let active = t.source_active(exec, src);
+            let col = t.opk(op::BITWISE_AND, l, 15);
+            let first = t.testk(op::U_LESS_THAN, col, 8);
+            let table = t.selk(first, cols[0], cols[1]);
+            let low = t.opk(op::BITWISE_AND, col, 7);
+            let shift = t.opk(op::SHIFT_LEFT_LOGICAL, low, 2);
+            let packed = t.op(op::SHIFT_RIGHT_LOGICAL, table, shift);
+            let index = t.opk(op::BITWISE_AND, packed, 15);
+            let row = t.opk(op::BITWISE_AND, l, !15);
+            let src = t.op(op::BITWISE_OR, row, index);
+            let one = t.cu(1);
+            let bit = t.op(op::SHIFT_LEFT_LOGICAL, one, col);
+            let ok = t.opk(op::BITWISE_AND, bit, valid);
+            let mut fetch = t.nz(ok);
+            if !fi {
+                let active = t.source_active(exec, src);
+                fetch = t.and_b(fetch, active);
+            }
             let x = t.vreg(a, src);
-            let x = t.sel(active, x, zero);
-            let y = t.vreg(b, l);
-            let value = t.vvalue(i, &[x, y], l, zero, zero)?;
+            let x = t.sel(fetch, x, zero);
+            let y = if unary { zero } else { t.vreg(b, l) };
+            let old = t.vreg(d, l);
+            let mask = if i.name() == "V_CNDMASK_B32" {
+                let lo = t.sreg(VCC_LO);
+                let hi = t.sreg(VCC_LO + 1);
+                t.lane_word(lo, hi, l)
+            } else {
+                zero
+            };
+            let value = t.vvalue(i, &[x, y], l, old, mask)?;
+            let value = if bound {
+                value
+            } else {
+                t.sel(fetch, value, old)
+            };
             let p = t.staged_lane(l);
             t.st(p, value);
             Ok(())

@@ -17,6 +17,7 @@ fn ps5_wave64_rows_stage_aliased_sources_on_each_half() {
     let mask = 0xfeff_ffdf_ffff_fff7u64;
     for (op, ctrl, rows) in [
         (37u32, 0x111, 0xad),
+        (37, 0x911, 0x4f),
         (19, 0x1b, 0xff),
         (3, 0x1b, 0xff),
         (15, 0x111, 0x5f),
@@ -47,20 +48,24 @@ fn ps5_wave64_rows_stage_aliased_sources_on_each_half() {
         assert_eq!(r.abi[ABI_FAULT as usize], 0);
         for l in 0..64u32 {
             let on = |k: u32| mask >> k & 1 != 0;
-            let src = if ctrl == 0x111 {
+            let src = if ctrl & 511 == 0x111 {
                 l.wrapping_sub(1)
             } else {
                 l ^ 3
             };
             let y = bias + l;
             let want = if !on(l)
-                || l / 16 != src / 16
+                || (ctrl != 0x911 && (l / 16 != src / 16 || !on(src)))
                 || rows >> (4 + l / 16) & 1 == 0
                 || rows >> (l / 4 % 4) & 1 == 0
             {
                 y
             } else {
-                let x = if on(src) { bias + src } else { 0 };
+                let x = if l / 16 == src / 16 && on(src) {
+                    bias + src
+                } else {
+                    0
+                };
                 match op {
                     37 => x + y,
                     3 => (f32::from_bits(x) + f32::from_bits(y)).to_bits(),
@@ -447,7 +452,7 @@ fn ps5_wave64_refuses_unproved_pass_dependencies() {
         (vec![0x7c0614f9, 0x86868808], "wave64 overlap"),
         (vop3b(784, 6, 8, [8, v(0), 0]), "wave64 overlap"),
         (vop3(864, 8, [v(3), 8, 0]), "wave64 overlap"),
-        (vec![vop2(37, 2, 250, 0)[0], 0x4f091102], "V_ADD_NC_U32"),
+        (vec![vop2(37, 2, 250, 0)[0], 0x4f0b1102], "V_ADD_NC_U32"),
         (vop3(888, 2, [v(2), 4, 6]), "V_PERMLANEX16_B32"),
         (sopk(27, 16, 0), "S_SUBVECTOR_LOOP_BEGIN"),
         (sopk(28, 16, 0), "S_SUBVECTOR_LOOP_END"),
