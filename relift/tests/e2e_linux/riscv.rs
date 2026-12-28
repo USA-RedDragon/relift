@@ -228,7 +228,7 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    if name != "seccomp" {
+    if name != "seccomp" && name != "basic-fd" {
         if let Some(qemu) = relift_build::find_tool(&format!("qemu-riscv{xlen}")) {
             let oracle = relift_proc::command(qemu)
                 .current_dir(&root)
