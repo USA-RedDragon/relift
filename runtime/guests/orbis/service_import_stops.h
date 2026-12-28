@@ -148,7 +148,6 @@ static const struct {
     { UINT64_C(0x6490a0b7e68f1c05), "libSceAmpr", "sceAmprAmmCommandBufferMapAsPrt" },
     { UINT64_C(0xdc0d97e8e087b670), "libSceAmpr", "sceAmprAmmCommandBufferUnmapToPrt" },
     { UINT64_C(0xc24411f7ec5314a6), "libSceAmpr", "sceAmprAmmGetVirtualAddressRanges" },
-    { UINT64_C(0x434ec9ed7a6f86b5), "libSceAmpr", "sceAmprAmmGiveDirectMemory" },
     { UINT64_C(0x9704bfef2de37012), "libSceAmpr", "sceAmprAmmSubmitCommandBuffer" },
     { UINT64_C(0x44f080871fda69b1), "libSceAmpr", "sceAmprCommandBufferGetBufferBaseAddress" },
     { UINT64_C(0x7106fc66bf10d18d), "libSceAmpr", "sceAmprCommandBufferWaitOnCounter_04_00" },

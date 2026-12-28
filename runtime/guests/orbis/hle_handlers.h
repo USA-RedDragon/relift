@@ -139,6 +139,7 @@ uint64_t h_sceAgcSetCxRegIndirectPatchAddRegisters(rl_orbis_call *k);
 uint64_t h_sceAgcSetCxRegIndirectPatchSetAddress(rl_orbis_call *k);
 uint64_t h_sceAgcSetUcRegIndirectPatchAddRegisters(rl_orbis_call *k);
 uint64_t h_sceAgcSetUcRegIndirectPatchSetAddress(rl_orbis_call *k);
+uint64_t h_sceAmprAmmGiveDirectMemory(rl_orbis_call *k);
 uint64_t h_sceAmprAprCommandBufferConstructor(rl_orbis_call *k);
 uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k);
 uint64_t h_sceAmprCommandBufferConstructor(rl_orbis_call *k);

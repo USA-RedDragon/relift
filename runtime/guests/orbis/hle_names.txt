@@ -69,6 +69,7 @@ sceAgcDriverSetHsOffchipParam
 sceAgcDriverSetTFRing
 sceAgcDriverSubmitAcb
 sceAgcDriverSubmitDcb
+sceAmprAmmGiveDirectMemory
 sceAmprAprCommandBufferConstructor
 sceAmprAprCommandBufferReadFile
 sceAmprCommandBufferReset

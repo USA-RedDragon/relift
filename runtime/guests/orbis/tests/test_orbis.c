@@ -159,6 +159,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAmprAmmGiveDirectMemory",
     "sceAmprAprCommandBufferConstructor",
     "sceAmprAprCommandBufferReadFile",
     "sceAmprCommandBufferReset",
@@ -3059,6 +3060,19 @@ static void ampr_guard_case(ampr_guard g, const char *name)
         fprintf(stderr, "%s: expected %s; child status %d: %s", name, g.reason, status, out);
     CHECK_EQ(status, 70);
     CHECK(strstr(out, "orbis-ampr") && strstr(out, name) && strstr(out, g.reason));
+}
+
+TEST(orbis_ps5_amm_give_refuses_only_the_measured_zero_tuple)
+{
+    const rl_orbis_hle *give = ampr_import("Q07J7XpvhrU");
+    CHECK(give != NULL);
+    rl_orbis_call k = {0};
+    CHECK_EQ(give->fn(&k), UINT32_C(0x80020016));
+    for (unsigned i = 0; i < 6; ++i) {
+        ampr_guard g = { .nid = "Q07J7XpvhrU", .reason = "unverified direct-memory donation" };
+        g.args[i] = i == 5 ? DATA : 1;
+        ampr_guard_case(g, "sceAmprAmmGiveDirectMemory");
+    }
 }
 
 TEST(orbis_ps5_ampr_stops_for_unmeasured_write_operands)

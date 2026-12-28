@@ -45,6 +45,17 @@ static _Noreturn void write_stop(const rl_orbis_call *k, const char *reason)
     rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprCommandBufferWriteAddress_04_00", reason);
 }
 
+/** @brief obSCEne de5efc40 reports 20261013-172400:26160,
+ * 20261013-184500:26311 and 20261014-004800:17860 agree for all zeros.
+ * Neither a successful donation nor a mapper pool follows from this. */
+uint64_t h_sceAmprAmmGiveDirectMemory(rl_orbis_call *k)
+{
+    for (unsigned i = 0; i < 6; ++i)
+        if (k->a[i])
+            rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprAmmGiveDirectMemory", "unverified direct-memory donation");
+    return AMPR_EINVAL;
+}
+
 uint64_t h_sceAmprCommandBufferConstructor(rl_orbis_call *k)
 {
     const ampr_object zero = {0};
