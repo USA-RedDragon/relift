@@ -13,7 +13,7 @@ enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
     MARG_DIRENT, MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
-    MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
+    MARG_QUEUE_SIGNAL, MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -76,6 +76,26 @@ static inline int64_t mips_signal_mask(rl_ctx *c, bool pending, const uint64_t a
     uint64_t addr = pending ? args[0] : args[2];
     uint64_t words[2] = {mips_signal_set(old, true), 0};
     return (pending || addr) && !lx_put_bitmap(addr, words, sizeof words) ? -L_EFAULT : 0;
+}
+
+static inline int64_t mips_queue_signal(rl_ctx *c, bool thread, const uint64_t args[6])
+{
+    unsigned index = thread ? 2 : 1;
+    uint8_t info[L_SIGINFO_BYTES];
+    if (!lx_get(info, args[index + 1], sizeof info))
+        return -L_EFAULT;
+    uint32_t head[3];
+    memcpy(head, info, sizeof head);
+    if ((int32_t)args[0] != lx.pid || (thread && (int32_t)args[1] != lx_cur()->tid) ||
+        (uint32_t)args[index] != 16 || lx_g32(head[1]) != UINT32_MAX) {
+        rl_guest_stop_at(c, "MIPS queued signal", c->pc - 4, "unsupported MIPS signal target, number or siginfo code");
+        return LX_PENDING;
+    }
+    rl_st32(info, 0, lx_g32(L_SIGUSR1));
+    rl_st32(info, 4, head[2]);
+    rl_st32(info, 8, head[1]);
+    lx_signal_post_info(thread ? lx_cur() : NULL, L_SIGUSR1, info);
+    return 0;
 }
 
 static inline int64_t mips_signal_wait(rl_ctx *c, const uint64_t args[6])
@@ -387,6 +407,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
         {{4204, 6123, 5123}, NR_capget, MARG_DIRECT},
         {{4205, 6124, 5124}, NR_capset, MARG_DIRECT},
+        {{4198, 6127, 5127}, NR_rt_sigqueueinfo, MARG_QUEUE_SIGNAL},
+        {{4332, 6295, 5291}, NR_rt_tgsigqueueinfo, MARG_QUEUE_SIGNAL},
         {{4197, 6126, 5126}, NR_rt_sigtimedwait, MARG_SIGNAL_WAIT},
         {{4421, 6421, 0}, NR_rt_sigtimedwait, MARG_SIGNAL_WAIT64},
         {{4195, 6014, 5014}, NR_rt_sigprocmask, MARG_SIGNAL_MASK},
@@ -835,6 +857,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         }
         break;
     }
+    case MARG_QUEUE_SIGNAL:
+        *result = mips_queue_signal(c, calls[i].call == NR_rt_tgsigqueueinfo, args);
+        return true;
     case MARG_SIGNAL_WAIT:
     case MARG_SIGNAL_WAIT64:
         lx_ts32 = shape == MARG_SIGNAL_WAIT && abi != LX_MIPS_N64;

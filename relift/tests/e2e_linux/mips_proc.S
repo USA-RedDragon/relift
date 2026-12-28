@@ -16,6 +16,8 @@
 .equ SYS_waitsig, 5126
 .equ SYS_tkill, 5192
 .equ SYS_getpid, 5038
+.equ SYS_rt_sigqueueinfo, 5127
+.equ SYS_rt_tgsigqueueinfo, 5291
 .equ SYS_sigaltstack, 5129
 .equ SYS_set_robust_list, 5268
 .equ SYS_get_robust_list, 5269
@@ -104,6 +106,8 @@
 .equ SYS_tkill, 6192
 .equ SYS_waitsig64, 6421
 .equ SYS_getpid, 6038
+.equ SYS_rt_sigqueueinfo, 6127
+.equ SYS_rt_tgsigqueueinfo, 6295
 .equ SYS_sigaltstack, 6129
 .equ SYS_set_robust_list, 6272
 .equ SYS_get_robust_list, 6273
@@ -197,6 +201,8 @@
 .equ SYS_tkill, 4236
 .equ SYS_waitsig64, 4421
 .equ SYS_getpid, 4020
+.equ SYS_rt_sigqueueinfo, 4198
+.equ SYS_rt_tgsigqueueinfo, 4332
 .equ SYS_sigaltstack, 4206
 .equ SYS_set_robust_list, 4309
 .equ SYS_get_robust_list, 4310
@@ -1011,6 +1017,36 @@ mq_done:
 #else
     wait_user SYS_waitsig64, -6
 #endif
+    .macro queued thread
+    addiu $8, $zero, -1
+    sw $8, 1204($sp)
+    addiu $8, $zero, 121
+#if ABI_BITS == 64
+    sd $8, 1224($sp)
+#else
+    sw $8, 1220($sp)
+#endif
+    move $4, $16
+    .if \thread
+    move $5, $16
+    addiu $6, $zero, 16
+    ADD $7, $sp, 1200
+    call SYS_rt_tgsigqueueinfo
+    .else
+    addiu $5, $zero, 16
+    ADD $6, $sp, 1200
+    call SYS_rt_sigqueueinfo
+    .endif
+    wait_user SYS_waitsig, -1
+#if ABI_BITS == 64
+    ld $8, 1224($sp)
+#else
+    lw $8, 1220($sp)
+#endif
+    check $8, 121
+    .endm
+    queued 0
+    queued 1
     ADD $4, $sp, 1920
     addiu $5, $zero, 16
     call SYS_rt_sigpending
