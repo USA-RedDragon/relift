@@ -68,7 +68,31 @@ fn rv32_statx_writes_the_fixed_width_layout() {
     );
 }
 
+#[test]
+fn rv32_uses_shared_basic_file_descriptors() {
+    check_basic_file_descriptors(32);
+}
+
+#[test]
+fn rv64_uses_shared_basic_file_descriptors() {
+    check_basic_file_descriptors(64);
+}
+
+fn check_basic_file_descriptors(xlen: u8) {
+    check_source(
+        xlen,
+        "basic-fd",
+        ("c", include_str!("riscv_basic_fd.c")),
+        b"",
+        0,
+    );
+}
+
 fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i32) {
+    check_source(xlen, name, ("S", assembly), stdout, status);
+}
+
+fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], status: i32) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("ld.lld"),
@@ -77,9 +101,27 @@ fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i3
         return;
     };
     let root = super::tiny::scratch(&format!("rv{xlen}-{name}"));
-    let source = root.join("start.S");
+    let source = root.join(format!("start.{ext}"));
     let image = root.join("start");
-    relift_cache::write_if_changed(&source, assembly.as_bytes()).unwrap();
+    relift_cache::write_if_changed(&source, text.as_bytes()).unwrap();
+    if cfg!(target_arch = "x86_64") && ext == "c" {
+        let native = root.join("native");
+        let out = relift_proc::command(&clang)
+            .args(["-O2", "-nostdlib", "-static", "-fno-stack-protector"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&native)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let out = relift_proc::command(native)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "native: {out:?}");
+        assert_eq!(out.stdout, stdout, "native: {out:?}");
+        std::fs::remove_file(root.join("basic-fd-fixture")).unwrap();
+    }
     let (target, march, abi) = if xlen == 64 {
         ("--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64")
     } else {
@@ -93,6 +135,8 @@ fn check_program(xlen: u8, name: &str, assembly: &str, stdout: &[u8], status: i3
             "-fuse-ld=lld",
             "-nostdlib",
             "-static",
+            "-O2",
+            "-fno-stack-protector",
             "-Wl,--no-relax",
         ])
         .arg(&source)

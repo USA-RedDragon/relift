@@ -121,6 +121,10 @@ void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
+    case 23: return lx_dispatch(c, mem, NR_dup, a);
+    case 56: return lx_dispatch(c, mem, NR_openat, a);
+    case 57: return lx_dispatch(c, mem, NR_close, a);
+    case 63: return lx_dispatch(c, mem, NR_read, a);
     case 64: return lx_dispatch(c, mem, NR_write, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
@@ -128,10 +132,20 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 134: return lx_dispatch(c, mem, NR_rt_sigaction, a);
     case 139: return lx_dispatch(c, mem, NR_rt_sigreturn, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
+    case 215: return lx_dispatch(c, mem, NR_munmap, a);
     case 220:
         if (a[0] & ~(UINT64_C(0xff) | L_CLONE_SETTLS))
             return -L_ENOSYS;
         return lx_dispatch(c, mem, NR_clone, a);
+    case 222: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_mmap, a);
+        uint64_t b[6];
+        memcpy(b, a, sizeof b);
+        b[5] = (uint64_t)(uint32_t)b[5] * L_PAGE;
+        return lx_dispatch(c, mem, NR_mmap, b);
+    }
+    case 226: return lx_dispatch(c, mem, NR_mprotect, a);
     default: break;
     }
     if (RISCV_XLEN == 32) {
