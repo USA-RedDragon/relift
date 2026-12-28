@@ -732,6 +732,47 @@ def sgb_retail_png(case):
     return raster_png(b"".join(color * 2 for color in colors) * 20 * 144, channels=3)
 
 
+SGB_COLOR_CASES = ("identity", "high-bit", "remapped")
+SGB_COLOR_WORDS = (0x7C41, 0x081F, 0x03E2, 0x7C20, 0x7FE0, 0x007F, 0x7C03)
+
+
+def sgb_color_rom(case):
+    """Apply two screen palettes to scrolled background and crossing sprites."""
+    flags = 0x8000 if case == "high-bit" else 0
+    pal = struct.pack("<B7H x", 1, *(word | flags for word in SGB_COLOR_WORDS))
+    div = bytes([0x31, 0x11, 8]) + bytes(13)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += fill_pairs(0x8000, 8, 0x55, 0x33)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 0, 0)
+    main += fill_pairs(0xFE00, 80, 0, 0) + copy(0x2100, 0xFE00, 8)
+    main += write(0xFF42, 0) + write(0xFF43, 3)
+    shade_maps = (0x1B, 0x78, 0x9C) if case == "remapped" else (0xE4,) * 3
+    for addr, value in enumerate(shade_maps, 0xFF47):
+        main += write(addr, value)
+    main += bytes([0x21, 0, 0x20, 0xCD, 0, 0x30, 0x21, 0x10, 0x20, 0xCD, 0, 0x30])
+    main += write(0xFF40, 0x93) + bytes([0x18, 0xFE])
+    return cartridge([(0x150, main), (0x2000, pal + div), (0x2100, bytes([40, 69, 0, 0, 72, 133, 0, 0x10])),
+                      (0x3000, sgb_sender())], sgb_flag=3, licensee=0x33)
+
+
+def sgb_color_png(case):
+    """Use independent RGB bytes, sprite positions, and display shade maps."""
+    pal0 = ((8, 16, 255), (255, 0, 16), (16, 255, 0), (0, 8, 255))
+    pal1 = (pal0[0], (0, 255, 255), (255, 24, 0), (24, 0, 255))
+    bg, obj0, obj1 = ((3, 2, 1, 0), (0, 2, 3, 1), (0, 3, 1, 2)) if case == "remapped" else ((0, 1, 2, 3),) * 3
+
+    def pixel(x, y):
+        palette = pal0 if x < 64 else pal1
+        if 24 <= y < 32 and 61 <= x < 69 and (shade := (x - 61) % 4):
+            return palette[obj0[shade]]
+        if 56 <= y < 64 and 125 <= x < 133 and (shade := (x - 125) % 4):
+            return palette[obj1[shade]]
+        return palette[bg[(x + 3) % 4]]
+
+    return raster_png(bytes(value for y in range(144) for x in range(160) for value in pixel(x, y)), channels=3)
+
+
 def cgb_scratch(cgb, color_hardware=True):
     code = bytearray([0xF3])
     for addr, initial in ((0xFF72, 0), (0xFF73, 0), (0xFF74, 0 if cgb else 0xFF), (0xFF75, 0x8F)):
@@ -1736,6 +1777,11 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    for case in SGB_COLOR_CASES:
+        with open(os.path.join(out, f"sgb-color-{case}.gb"), "wb") as f:
+            f.write(sgb_color_rom(case))
+        with open(os.path.join(out, f"sgb-color-{case}.png"), "wb") as f:
+            f.write(sgb_color_png(case))
     for case in SGB_RETAIL_CASES:
         with open(os.path.join(out, f"sgb-retail-{case}.gb"), "wb") as f:
             f.write(sgb_retail_rom(case))

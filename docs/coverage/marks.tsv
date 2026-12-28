@@ -918,3 +918,5 @@ runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	map.huc1 map.huc3 
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/registers	mbc3:0xA000
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd0D sgb.cmd17 sgb.cmd18
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd0D sgb.cmd17 sgb.cmd18
+guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-color-palettes.color-format sgb.sgb-color-palettes.translation-of-grayshades-into-colors sgb.sgb-functions.colorized-game-screen
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-color-palettes.color-format sgb.sgb-color-palettes.translation-of-grayshades-into-colors sgb.sgb-functions.colorized-game-screen

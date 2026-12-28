@@ -3758,3 +3758,63 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-retail-mask-lcd-on.png"]
 timeout_frames = 16
+
+[[case]]
+id = "hw-sgb-color-identity-sgb"
+rom = "sgb-color-identity.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-color-identity.png"]
+timeout_frames = 12
+
+[[case]]
+id = "hw-sgb-color-high-bit-sgb"
+rom = "sgb-color-high-bit.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-color-high-bit.png"]
+timeout_frames = 12
+
+[[case]]
+id = "hw-sgb-color-remapped-sgb"
+rom = "sgb-color-remapped.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-color-remapped.png"]
+timeout_frames = 12
+
+[[case]]
+id = "hw-sgb-color-identity-sgb2"
+rom = "sgb-color-identity.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-color-identity.png"]
+timeout_frames = 12
+
+[[case]]
+id = "hw-sgb-color-high-bit-sgb2"
+rom = "sgb-color-high-bit.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-color-high-bit.png"]
+timeout_frames = 12
+
+[[case]]
+id = "hw-sgb-color-remapped-sgb2"
+rom = "sgb-color-remapped.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-color-remapped.png"]
+timeout_frames = 12
