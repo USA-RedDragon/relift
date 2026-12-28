@@ -31,6 +31,10 @@ syscalls	partial	522	POSIX readiness and caught peer-signal interruption with nu
 syscalls	partial	416	Raw action registration and queries use the BSD mask layout; alternate stacks, extended signal records, and discarding pending signals are not modeled.
 syscalls	partial	37	Positive virtual self PID supports signal zero and simple caught or ignored signals. Process-group selectors, default nonignored action, realtime queueing and complete cross-thread readiness notification are not modeled.
 syscalls	partial	345 429	Raw waits consume selected thread or process signals and support relative deadlines and caught-signal interruption. Timed siginfo and legacy restart behavior remain unverified or unmodeled.
+syscalls	partial	341	Temporary-mask suspension and caught-signal interruption use modeled guest signals. Non-caught and console frame behavior remain incomplete.
+syscalls	partial	346	Consumes a selected pending signal and returns its number when siginfo output is omitted. Siginfo copyout and complete queue/restart behavior are not modeled.
+syscalls	partial	442 443	Guest-local wake tokens and interruptible suspension; self-wake coalescing and zero timeout are verified, not peer wake races, full restart behavior or hardware timeout rounding.
+syscalls	partial	456	Signal zero checks the virtual process without delivering a signal. Nonzero delivery requires queued payloads, limits and siginfo.
 syscalls	partial	464	Raw naming updates a live guest thread's stored label. Native process listings, tracing and debugger records are not modeled.
 syscalls	partial	481	Raw signal zero checks live threads in the virtual guest process. Nonzero delivery and cross-process permission checks are not modeled.
 syscalls	partial	433	Signal zero checks published guest thread IDs and rejects exited workers. The peer broadcast selector supports simple caught or ignored signals; individual nonzero delivery and other dispositions remain unsupported.

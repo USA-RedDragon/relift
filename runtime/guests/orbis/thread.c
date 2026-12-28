@@ -291,6 +291,17 @@ static rl_orbis_thread *find_guest_thread(uint64_t id)
     return NULL;
 }
 
+int64_t rl_orbis_sys_thr_wake(uint64_t id)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_thread *t = find_guest_thread((uint32_t)id);
+    if (t)
+        rl_orbis_thread_wake_token(t, t == t_self && id == t->guest_tid);
+    const int64_t result = t ? 0 : -RL_ORBIS_ESRCH;
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
 bool rl_orbis_guest_thread_live(uint64_t id)
 {
     pthread_mutex_lock(&g_lock);

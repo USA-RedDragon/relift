@@ -387,11 +387,73 @@ int64_t rl_orbis_sys_sigsuspend(rl_orbis_call *k)
     return -RL_ORBIS_EINTR;
 }
 
-const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
+void rl_orbis_thread_wake_token(rl_orbis_thread *t, bool self)
+{
+    rl_mutex_lock(&g_sig_lock);
+    if (self)
+        t->self_wake = true;
+    else
+        t->peer_wake = true;
+    rl_cond_broadcast(&g_sig_ready);
+    rl_mutex_unlock(&g_sig_lock);
+}
+
+int64_t rl_orbis_sys_thr_suspend(rl_orbis_call *k)
 {
     rl_orbis_thread *t = rl_orbis_self();
     if (!t)
-        return timed ? "sigtimedwait: no guest thread" : "sigwait: no guest thread";
+        return -RL_ORBIS_ESRCH;
+    const bool timed = k->a[0] != 0;
+    uint64_t budget = 0;
+    if (timed) {
+        const uint64_t addr = k->a[0];
+        int64_t ts[2];
+        if (!rl_orbis_guest_accessible(addr, sizeof ts, RL_VM_R) || !rl_orbis_read(addr, ts, sizeof ts))
+            return -RL_ORBIS_EFAULT;
+        if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000)
+            return -RL_ORBIS_EINVAL;
+        const uint64_t sec = (uint64_t)ts[0], ns = (uint64_t)ts[1];
+        budget = sec > (UINT64_MAX - ns) / 1000000000 ? UINT64_MAX : sec * 1000000000 + ns;
+    }
+    const uint64_t start = timed ? rl_clock_ns() : 0;
+    rl_mutex_lock(&g_sig_lock);
+    for (;;) {
+        if (t->self_wake || t->peer_wake) {
+            if (t->self_wake)
+                t->self_wake = false;
+            else
+                t->peer_wake = false;
+            rl_mutex_unlock(&g_sig_lock);
+            return 0;
+        }
+        const uint64_t elapsed = timed ? rl_clock_ns() - start : 0;
+        if (timed && elapsed >= budget) {
+            rl_mutex_unlock(&g_sig_lock);
+            return -RL_ORBIS_ETIMEDOUT;
+        }
+        if (take_signal(t, k, 1)) {
+            const bool restart = !timed && (k->wait_signal.flags & FB_SA_RESTART);
+            rl_mutex_unlock(&g_sig_lock);
+            if (!restart)
+                return -RL_ORBIS_EINTR;
+            rl_orbis_signal_finish(k);
+            if (rl_orbis_pending(k->c))
+                return -RL_ORBIS_EINTR;
+            rl_mutex_lock(&g_sig_lock);
+            continue;
+        }
+        const uint64_t left = budget - elapsed;
+        const int64_t wait = !timed ? -1 : left > 1000000000 ? 1000000000 : (int64_t)left;
+        (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, wait);
+    }
+}
+
+const char *rl_orbis_sys_sigwait(rl_orbis_call *k, uint32_t nr, int64_t *result)
+{
+    const bool timed = nr == 345, returns_signal = nr != 429;
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        return timed ? "sigtimedwait: no guest thread" : nr == 346 ? "sigwaitinfo: no guest thread" : "sigwait: no guest thread";
     int64_t timeout[2] = { 0 };
     if (timed && k->a[2] && (!rl_orbis_guest_accessible(k->a[2], sizeof timeout, RL_VM_R) ||
                             !rl_orbis_read(k->a[2], timeout, sizeof timeout))) {
@@ -400,11 +462,11 @@ const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
     }
     uint32_t set[4];
     if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof set, RL_VM_R) || !rl_orbis_read_sigset(k->a[0], set)) {
-        *result = timed ? -RL_ORBIS_EFAULT : RL_ORBIS_EFAULT;
+        *result = returns_signal ? -RL_ORBIS_EFAULT : RL_ORBIS_EFAULT;
         return NULL;
     }
-    if (timed && k->a[1])
-        return "sigtimedwait: siginfo is not modeled";
+    if (returns_signal && k->a[1])
+        return timed ? "sigtimedwait: siginfo is not modeled" : "sigwaitinfo: siginfo is not modeled";
     clear_bit(set, SIGKILL_NUM);
     clear_bit(set, SIGSTOP_NUM);
     const bool deadline = timed && k->a[2];
@@ -438,12 +500,12 @@ const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
             const bool restart = !deadline && (k->wait_signal.flags & FB_SA_RESTART);
             rl_mutex_unlock(&g_sig_lock);
             if (!restart) {
-                *result = timed ? -RL_ORBIS_EINTR : RL_ORBIS_EINTR;
+                *result = returns_signal ? -RL_ORBIS_EINTR : RL_ORBIS_EINTR;
                 return NULL;
             }
             rl_orbis_signal_finish(k);
             if (rl_orbis_pending(k->c)) {
-                *result = timed ? -RL_ORBIS_EINTR : RL_ORBIS_EINTR;
+                *result = returns_signal ? -RL_ORBIS_EINTR : RL_ORBIS_EINTR;
                 return NULL;
             }
             rl_mutex_lock(&g_sig_lock);
@@ -463,7 +525,7 @@ const char *rl_orbis_sys_sigwait(rl_orbis_call *k, bool timed, int64_t *result)
         (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, wait);
     }
     rl_mutex_unlock(&g_sig_lock);
-    if (timed) {
+    if (returns_signal) {
         *result = found;
         return NULL;
     }
