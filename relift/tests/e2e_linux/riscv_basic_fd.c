@@ -52,6 +52,9 @@
 #define N_PWRITEV2 287
 #define N_SENDFILE 71
 #define N_COPY_FILE_RANGE 285
+#define N_FALLOCATE 47
+#define N_SYNC_FILE_RANGE 84
+#define N_SYNCFS 267
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -124,6 +127,9 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_PWRITEV2 328
 #define N_SENDFILE 40
 #define N_COPY_FILE_RANGE 326
+#define N_FALLOCATE 285
+#define N_SYNC_FILE_RANGE 277
+#define N_SYNCFS 306
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -433,6 +439,32 @@ static long copy_calls(void)
     return 0;
 }
 
+static long allocation_calls(void)
+{
+    static const char name[] = "allocation-fixture";
+    const unsigned long long offset = (1ULL << 32) + 4096;
+    long fd = call4(N_OPENAT, -100, (long)name, 0102, 0600);
+    if (fd < 0)
+        return 69;
+#if __SIZEOF_LONG__ == 4
+    long rc = call6(N_FALLOCATE, fd, 0, (long)offset, (long)(offset >> 32), 4096, 0);
+#else
+    long rc = call4(N_FALLOCATE, fd, 0, (long)offset, 4096);
+#endif
+    if (rc || seek_to(fd, 0, 2, offset + 4096))
+        return 70;
+#if __SIZEOF_LONG__ == 4
+    rc = call6(N_SYNC_FILE_RANGE, fd, (long)offset, (long)(offset >> 32), 4096, 0, 7);
+#else
+    rc = call4(N_SYNC_FILE_RANGE, fd, (long)offset, 4096, 7);
+#endif
+    if (rc || call4(N_SYNCFS, fd, 0, 0, 0))
+        return 71;
+    if (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0))
+        return 72;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -480,7 +512,9 @@ static long run(void)
         rc = file_system_info();
     if (!rc)
         rc = positioned_vector_calls();
-    return rc ? rc : copy_calls();
+    if (!rc)
+        rc = copy_calls();
+    return rc ? rc : allocation_calls();
 }
 
 #if defined(__x86_64__)

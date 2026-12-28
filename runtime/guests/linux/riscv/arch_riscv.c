@@ -161,6 +161,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1] };
         return lx_dispatch(c, mem, NR_ftruncate, b);
     }
+    case 47: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_fallocate, a);
+        uint64_t b[6] = { a[0], a[1], ((uint64_t)(uint32_t)a[3] << 32) | (uint32_t)a[2],
+                         ((uint64_t)(uint32_t)a[5] << 32) | (uint32_t)a[4] };
+        return lx_dispatch(c, mem, NR_fallocate, b);
+    }
     case 48: return lx_dispatch(c, mem, NR_faccessat, a);
     case 49: return lx_dispatch(c, mem, NR_chdir, a);
     case 50: return lx_dispatch(c, mem, NR_fchdir, a);
@@ -196,6 +203,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
     case 82: return lx_dispatch(c, mem, NR_fsync, a);
     case 83: return lx_dispatch(c, mem, NR_fdatasync, a);
+    case 84: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_sync_file_range, a);
+        uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1],
+                         ((uint64_t)(uint32_t)a[4] << 32) | (uint32_t)a[3], a[5] };
+        return lx_dispatch(c, mem, NR_sync_file_range, b);
+    }
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
     case NR_sched_getscheduler:
@@ -240,6 +254,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 227: return lx_dispatch(c, mem, NR_msync, a);
     case 232: return lx_dispatch(c, mem, NR_mincore, a);
     case 233: return lx_dispatch(c, mem, NR_madvise, a);
+    case 267: return lx_dispatch(c, mem, NR_syncfs, a);
     case 276: return lx_dispatch(c, mem, NR_renameat2, a);
     case 285: return lx_dispatch(c, mem, NR_copy_file_range, a);
     case 286:
