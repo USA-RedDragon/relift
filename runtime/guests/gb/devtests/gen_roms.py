@@ -745,6 +745,30 @@ def joypad_edge_irq(cgb):
     return cartridge([(0x150, code + bytes([0x18, 0xFE])), (0x60, joy_handler), (FAIL_AT, bytes([0x18, 0xFE]))], cgb=cgb)
 
 
+def joypad_usage(cgb):
+    """Pan Docs: A and Right share P10 when both groups are selected; Up wakes STOP."""
+    def p1(value):
+        return load(0xFF00) + bytes([0xE6, 15]) + check(value)
+
+    def count(value):
+        return load(0xFF81) + check(value)
+
+    frames = wait_stat(0) + wait_stat(1)
+    release = bytes([0xF0, 0, 0xE6, 15, 0xFE, 15, 0x20, 0xF8])
+    handler = bytes([0xF5, 0xF0, 0x81, 0x3C, 0xE0, 0x81, 0xF1, 0xD9])
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF]) + write(0xFF00, 0)
+    code += write(0xFF81, 0) + write(0xFFFF, 0x10) + write(0xFF0F, 0)
+    code += bytes([0xFB, 0, 0x76]) + p1(14) + count(1)
+    code += write(0xFF80, 0x51) + frames * 3 + p1(14) + count(1)
+    code += write(0xFF80, 0x52) + frames * 2 + p1(14) + count(1)
+    code += release + count(1) + write(0xFF00, 0x20) + p1(15)
+    code += write(0xFF80, 0x53) + bytes([0x10, 0]) + p1(11) + count(2)
+    code += wait_stat(1) + write(0xFF40, 0) + fill_pairs(0xFE00, 0x50, 0x61, 0x4B)
+    fail = wait_stat(1) + write(0xFF40, 0) + load(0xFF80) + bytes([0xEA, 0, 0xFE, 0x18, 0xFE])
+    return cartridge([(0x150, code + bytes([0x18, 0xFE])), (0x60, handler),
+                      (FAIL_AT, fail)], cgb=cgb)
+
+
 def speed_switch_key1(cgb):
     code = bytearray([0xF3])
     for value, low in ((0xFE, 0x7E), (0xFF, 0x7F), (0x00, 0x7E), (0x01, 0x7F)):
@@ -937,6 +961,9 @@ ROMS = {
     "joypad-vector.gb": lambda: joypad_edge_irq(False),
     "joypad-vector.gbc": lambda: joypad_edge_irq(True),
     "joypad-vector.oam": lambda: bytes([0x6D, 0x92] * 80),
+    "joypad-usage.gb": lambda: joypad_usage(False),
+    "joypad-usage.gbc": lambda: joypad_usage(True),
+    "joypad-usage.oam": lambda: bytes([0x61, 0x4B] * 80),
     "key1.gb": lambda: speed_switch_key1(False),
     "key1.gbc": lambda: speed_switch_key1(True),
     "serial-clock.gb": lambda: serial_clock_irq(False),

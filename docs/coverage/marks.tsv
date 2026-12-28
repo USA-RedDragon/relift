@@ -861,3 +861,5 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	dma.vdm
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	irq.joypad
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	irq.interrupts.interrupt-priorities irq.interrupts.nested-interrupt-handling
 runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	apu.audio.volume-envelope
+guests/gb/devices/src/lib.rs	coverage	gb/modes	irq.interrupt-sources.using-the-joypad-interrupt
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	irq.interrupt-sources.using-the-joypad-interrupt
