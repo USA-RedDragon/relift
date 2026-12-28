@@ -7,8 +7,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use relift_sms_analyze::{CodeSrc, Config, Report, analyze};
+use relift_sms_formats::banks::BANK_SIZE;
 use relift_sms_formats::coleco::Banking;
-use relift_sms_formats::{Cartridge, System};
+use relift_sms_formats::{Cartridge, CodemastersHeader, System};
 use relift_sms_tools::{BoxError, input, print_json, run};
 use serde_json::{Value, json};
 
@@ -290,6 +291,21 @@ fn hex(b: &[u8]) -> String {
         .join(" ")
 }
 
+fn valid_bcd(bytes: &[u8]) -> bool {
+    bytes.iter().all(|b| b >> 4 < 10 && b & 0xf < 10)
+}
+
+fn codemasters_damaged_pair_candidate(header: &CodemastersHeader) -> bool {
+    let without_pair = if header.banks == 1 {
+        header.computed
+    } else {
+        header
+            .computed
+            .wrapping_sub(header.checksum.wrapping_add(header.checksum_negated))
+    };
+    header.checksum != 0 && without_pair == header.checksum
+}
+
 fn to_json(c: &Cartridge) -> Value {
     let l = &c.layout;
     let header = c.header.as_ref().map(|h| {
@@ -312,7 +328,9 @@ fn to_json(c: &Cartridge) -> Value {
     let cm = c.codemasters.as_ref().map(|m| {
         json!({
             "banks": m.banks,
+            "bank_count_matches_file": usize::from(m.banks) * BANK_SIZE == l.rom_bytes,
             "date": hex(&m.date),
+            "date_bcd_valid": valid_bcd(&m.date),
             "checksum": m.checksum,
             "checksum_negated": m.checksum_negated,
             "computed": m.computed,
@@ -461,7 +479,18 @@ fn print_text(c: &Cartridge) -> Result<(), BoxError> {
                 m.computed,
                 ok(m.checksum_ok)
             )?;
+            if usize::from(m.banks) * BANK_SIZE != l.rom_bytes {
+                writeln!(out, "  declared bank count does not match ROM length")?;
+            }
+            if !valid_bcd(&m.date) {
+                writeln!(out, "  invalid BCD in date or time")?;
+            }
         }
+        Some(m) if codemasters_damaged_pair_candidate(m) => writeln!(
+            out,
+            "codemasters header candidate: invalid checksum pair ${:04X}/${:04X}",
+            m.checksum, m.checksum_negated
+        )?,
         _ => writeln!(out, "codemasters header: none")?,
     }
     writeln!(

@@ -129,6 +129,110 @@ fn lift_keeps_bytes_when_nominal_size_disagrees_with_the_file() {
     }
 }
 
+fn codemasters_fixture() -> Vec<u8> {
+    let mut rom = vec![0; 0xc000];
+    rom[..2].copy_from_slice(&[0x18, 0xfe]);
+    rom[0x0100..0x0102].copy_from_slice(&[0x23, 0xf1]);
+    rom[0x3ffe..0x4000].copy_from_slice(&[0x6c, 0xa5]);
+    rom[0xbffe..0xc000].copy_from_slice(&[0x89, 0xb7]);
+    rom[0x7fe0..0x7fea].copy_from_slice(&[3, 0x27, 0x11, 0x86, 0x23, 0x59, 0x67, 0x52, 0x99, 0xad]);
+    rom[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    rom[0x7fff] = 0x4d;
+    rom
+}
+
+fn codemasters_info(d: &Path, fixture: &Path) -> (serde_json::Value, String) {
+    let out = smsrom(d, &["info", path(fixture), "--json"]);
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let report = serde_json::from_slice(&out.stdout).expect("JSON output");
+    let out = smsrom(d, &["info", path(fixture)]);
+    assert!(out.status.success(), "{:?}", out.stderr);
+    (report, String::from_utf8(out.stdout).expect("text output"))
+}
+
+fn codemasters_lift_preserves_bytes(d: &Path, fixture: &Path, rom: &[u8]) {
+    let out = smsrom(d, &["lift", path(fixture), "--out", "."]);
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let staged = std::fs::read(d.join("c/rom.bin")).expect("lifted cart image");
+    assert_eq!(staged.len(), rom.len());
+    assert!(staged == rom);
+    assert!(std::fs::read(fixture).expect("original remains") == rom);
+}
+
+#[test]
+fn codemasters_invalid_bcd_is_reported_without_rewriting_the_image() {
+    let d = dir("smsrom-cm-invalid-bcd");
+    let mut rom = codemasters_fixture();
+    rom[0x7fe1] = 0x2a;
+    rom[0x7fe6..0x7fea].copy_from_slice(&[0x67, 0x55, 0x99, 0xaa]);
+    let fixture = put(&d, "cm.sms", &rom);
+    let (report, text) = codemasters_info(&d, &fixture);
+    let c = &report["codemasters"];
+    assert_eq!(c["ok"], true);
+    assert_eq!(c["computed"], 0x5567);
+    assert_eq!(c["date"], "2A 11 86 23 59");
+    assert_eq!(c["date_bcd_valid"], false, "invalid BCD must be reported");
+    assert!(text.contains("invalid BCD"), "{text}");
+    codemasters_lift_preserves_bytes(&d, &fixture, &rom);
+}
+
+#[test]
+fn codemasters_invalid_pairs_and_bank_counts_are_reported() {
+    for (case, offset, value, diagnostic) in [
+        ("pair", 0x7fe8, 0x98, "invalid checksum pair"),
+        (
+            "count",
+            0x7fe0,
+            2,
+            "declared bank count does not match ROM length",
+        ),
+        (
+            "payload",
+            0xbffe,
+            0x8a,
+            "checksum: $5267 computed $5268 MISMATCH",
+        ),
+    ] {
+        let d = dir(&format!("smsrom-cm-{case}"));
+        let mut rom = codemasters_fixture();
+        rom[offset] = value;
+        let fixture = put(&d, "cm.sms", &rom);
+        let (report, text) = codemasters_info(&d, &fixture);
+        let c = &report["codemasters"];
+        assert_eq!(c["ok"], false);
+        assert_eq!(c["pair_ok"], case != "pair");
+        if case == "payload" {
+            assert_eq!(c["computed"], 0x5268);
+        }
+        assert!(
+            text.contains(diagnostic),
+            "{case}: missing {diagnostic}: {text}"
+        );
+        assert_eq!(c["bank_count_matches_file"], case != "count");
+        codemasters_lift_preserves_bytes(&d, &fixture, &rom);
+    }
+}
+
+#[test]
+fn codemasters_info_reports_each_field_and_the_wrapping_sum() {
+    let d = dir("smsrom-cm-fields");
+    let rom = codemasters_fixture();
+    let fixture = put(&d, "cm.sms", &rom);
+    let (report, text) = codemasters_info(&d, &fixture);
+    let c = &report["codemasters"];
+    assert_eq!(c["banks"], 3);
+    assert_eq!(c["date"], "27 11 86 23 59");
+    assert_eq!(c["checksum"], 0x5267);
+    assert_eq!(c["checksum_negated"], 0xad99);
+    assert_eq!(c["computed"], 0x5267);
+    assert_eq!(c["pair_ok"], true);
+    assert_eq!(c["ok"], true);
+    assert_eq!(c["date_bcd_valid"], true);
+    assert_eq!(c["bank_count_matches_file"], true);
+    assert!(text.contains("codemasters header: banks 3, date 27 11 86 23 59"));
+    assert!(text.contains("checksum: $5267 computed $5267 ok"));
+}
+
 #[test]
 fn text_reports_the_main_lines() {
     let d = dir("smsrom-text");
