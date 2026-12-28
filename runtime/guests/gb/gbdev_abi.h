@@ -117,6 +117,12 @@ const uint8_t *rlgbd_frame_rgb(rlgbd *h);
 int32_t rlgbd_write_png(rlgbd *h, const char *path);
 /** @brief Sets the joypad state, RLGBD_BTN_* bits. */
 void rlgbd_set_buttons(rlgbd *h, uint8_t mask);
+/** @brief The real-time LCD dot clock in Hz for the machine and its TV region. */
+uint32_t rlgbd_dot_hz(rlgbd *h);
+/** @brief Set the SGB host TV region between instructions; false means NTSC. */
+void rlgbd_set_sgb_pal(rlgbd *h, bool pal);
+/** @brief Whether the SGB host TV region is PAL. */
+bool rlgbd_sgb_pal(rlgbd *h);
 /** @brief A read with no lazy sync and no timing effect (what a test runner polls). */
 uint8_t rlgbd_read_memory(rlgbd *h, uint16_t addr);
 /** @brief The ROM bank mapped at 0x4000-0x7FFF now. */

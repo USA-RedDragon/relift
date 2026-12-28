@@ -24,7 +24,7 @@ mod transfer_cart;
 use rustyboi_core_lib::audio::AudioOutput;
 use rustyboi_core_lib::cartridge::Cartridge;
 use rustyboi_core_lib::cpu::bus::ExtBusState;
-use rustyboi_core_lib::gb::{GB, Hardware};
+use rustyboi_core_lib::gb::{GB, Hardware, Region};
 use rustyboi_core_lib::input::ButtonState;
 use rustyboi_core_lib::ppu::ColorCorrection;
 use std::ffi::{CStr, c_char};
@@ -979,6 +979,35 @@ pub unsafe extern "C" fn rlgbd_write_png(h: *mut Rlgbd, path: *const c_char) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlgbd_set_buttons(h: *mut Rlgbd, mask: u8) {
     me(h).set_buttons(mask);
+}
+
+/// Sets the SGB host TV region; only the original SGB's clock depends on it.
+///
+/// # Safety
+/// `h` is a live handle between instructions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_set_sgb_pal(h: *mut Rlgbd, pal: bool) {
+    me(h)
+        .gb
+        .set_region(if pal { Region::Pal } else { Region::Ntsc });
+}
+
+/// Whether the host TV region is PAL.
+///
+/// # Safety
+/// `h` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_sgb_pal(h: *mut Rlgbd) -> bool {
+    me(h).gb.region() == Region::Pal
+}
+
+/// Real-time dot clock in Hz, independent of the CGB double-speed CPU mode.
+///
+/// # Safety
+/// `h` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_dot_hz(h: *mut Rlgbd) -> u32 {
+    me(h).gb.cpu_hz()
 }
 
 /// The current cartridge rumble motor state.

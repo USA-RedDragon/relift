@@ -291,7 +291,7 @@ static void on_frame(host *H)
     if (H->win && H->out) {
         audio_pace(H);
     } else if (H->win) {
-        uint64_t wait_ns = gb_frame_wait(&H->frame_clock, now_ns());
+        uint64_t wait_ns = gb_frame_wait(&H->frame_clock, now_ns(), rlgbd_dot_hz(H->h));
         if (wait_ns) {
             struct timespec d = {(time_t)(wait_ns / 1000000000ull), (long)(wait_ns % 1000000000ull)};
             nanosleep(&d, NULL);
