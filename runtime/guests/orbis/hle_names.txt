@@ -296,6 +296,7 @@ sceKernelWaitEqueue
 sceKernelWaitEventFlag
 sceKernelWaitSema
 scePadInit
+scePadIsRemoteController
 scePadOpen
 scePadClose
 scePadReadState

@@ -236,6 +236,7 @@ static const char *const g_imports[] = {
     "sceRtcFormatRFC3339", "sceRtcGetCurrentClock", "sceRtcGetCurrentClockLocalTime",
     "sceRtcGetCurrentTick", "sceRtcGetTick", "sceRtcGetTime_t",
     "sceRtcSetTick", "sceRtcSetTime_t",
+    "scePadIsRemoteController",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceSigninDialogInitialize", "sceSigninDialogTerminate", "sceSigninDialogUpdateStatus",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
@@ -10946,6 +10947,48 @@ TEST(orbis_ps5_audio2_context_measured_layout_and_handle)
     CHECK(rl_orbis_write(p + 4, alternate, sizeof alternate));
     CHECK_EQ(H2("sceAudioOut2ContextQueryMemory", p + 4, p + 80), 0);
     CHECK_EQ(rl_orbis_ld64(p + 80), 0x78e9c);
+}
+
+TEST(orbis_ps5_pad_remote_writes_one_byte_only_for_a_live_handle)
+{
+    g_c = boot(NULL);
+    CHECK(g_c);
+    uint64_t p = scratch();
+    CHECK(p);
+    const uint8_t guard[3] = {0x88, 0xff, 0x99};
+    CHECK(rl_orbis_write(p, guard, sizeof guard));
+    CHECK_EQ(H0("scePadInit"), 0);
+    CHECK_EQ(H2("scePadIsRemoteController", 1, p), UINT32_C(0x80920003));
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), p), 0x88);
+    uint64_t handle = H6("scePadOpen", 1, 0, 0, 0, 0, 0);
+    CHECK(handle && handle < INT32_MAX);
+    CHECK_EQ(H2("scePadIsRemoteController", handle + 1, 0), UINT32_C(0x80920003));
+    CHECK_EQ(H2("scePadIsRemoteController", handle, 0), UINT32_C(0x80920001));
+    CHECK_EQ(H2("scePadIsRemoteController", handle | (UINT64_C(1) << 32), p + 1), 0);
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), p), 0x88);
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), p + 1), 0);
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), p + 2), 0x99);
+    CHECK_EQ(H1("scePadClose", handle), 0);
+    CHECK_EQ(H2("scePadIsRemoteController", handle, p), UINT32_C(0x80920003));
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), p), 0x88);
+}
+
+static int pad_remote_unwritable(void *arg)
+{
+    (void)arg;
+    g_c = boot(NULL);
+    if (!g_c || H0("scePadInit"))
+        return 86;
+    uint64_t h = H6("scePadOpen", 1, 0, 0, 0, 0, 0);
+    H2("scePadIsRemoteController", h, UINT64_MAX);
+    return 87;
+}
+
+TEST(orbis_ps5_pad_remote_stops_for_an_inaccessible_nonnull_output)
+{
+    char out[4096];
+    CHECK_EQ(in_child(pad_remote_unwritable, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "scePadIsRemoteController") != NULL);
 }
 
 TEST(orbis_audioout_writes_stereo_pcm_and_paces_each_port)

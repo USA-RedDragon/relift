@@ -82,6 +82,25 @@ static uint32_t check_handle(uint64_t handle)
     return value && value == g_handle ? 0 : PAD_INVALID_HANDLE;
 }
 
+uint64_t h_scePadIsRemoteController(rl_orbis_call *k)
+{
+    const uint8_t local = 0;
+    const uint64_t out = k->a[1];
+    pthread_mutex_lock(&g_pad_lock);
+    uint32_t result = check_handle(k->a[0]);
+    bool inaccessible = false;
+    if (!result) {
+        if (!out)
+            result = PAD_INVALID_ARGUMENT;
+        else
+            inaccessible = !rl_orbis_guest_accessible(out, sizeof local, RL_VM_W) || !rl_orbis_write(out, &local, sizeof local);
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+    if (inaccessible || result == PAD_NOT_INITIALIZED)
+        rl_orbis_stop("orbis-pad", "scePadIsRemoteController: %s", inaccessible ? "unwritable output" : "before pad initialization");
+    return result;
+}
+
 uint64_t h_scePadClose(rl_orbis_call *k)
 {
     pthread_mutex_lock(&g_pad_lock);

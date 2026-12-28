@@ -1457,6 +1457,7 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 #### Local services, audio and input (medium per family; partial synthetic and public probe evidence)
 
+- The local pad reports a one-byte false remote flag by public implementation agreement, not a hardware measurement. Verify error precedence and the write span on hardware. Measure AudioOut2 ContextQueryMemory for `[3,36,0,2,256,1]` with a zero tail before accepting that allocation.
 - Missing: One local user and scripted pad, legacy 48 kHz mono/stereo PCM, and some offline service lifecycles are modeled. Additional users, full physical pad state, surround, AudioOut2, and network transport are not implemented. Build-time companion binding is not arbitrary runtime module loading.
 - Why: Applications that go beyond the synthetic startup, pad and PCM paths can stop or observe a deliberately limited service.
 - Where: `runtime/guests/orbis/pad.c`, `runtime/guests/orbis/audio_out.c`, `runtime/guests/orbis/user_service.c`, `guests/orbis/stage/`.

@@ -210,7 +210,6 @@ static const struct {
     { UINT64_C(0xfd18e9dff6158977), "libSceNpManager", "sceNpUnregisterPremiumEventCallback" },
     { UINT64_C(0x95b3e54f8f9055c1), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemEventPropertyObjectSetFloat32" },
     { UINT64_C(0x604e1d6ed6f3e8e1), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemEventPropertyObjectSetInt32" },
-    { UINT64_C(0x7c259d967981d4ab), "libScePad", "scePadIsRemoteController" },
     { UINT64_C(0xfd125634c2b77c2f), "libScePlayGo", "scePlayGoGetProgress" },
     { UINT64_C(0x8143c688e435b664), "libScePlayGo", "scePlayGoSetToDoList" },
     { UINT64_C(0x2ae3a680aa2a09d6), "libScePosix", "bind" },
