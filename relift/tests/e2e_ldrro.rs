@@ -8,10 +8,13 @@ const IMAGE: &[u8] = include_bytes!("tiny/ldrro.bin");
 
 #[test]
 fn loader_fixture_matches_source() {
-    let Some(matches) = tiny::matches_source("ldrro", IMAGE) else {
+    if relift_build::find_tool("llvm-mc").is_none()
+        || relift_build::find_tool("llvm-objcopy").is_none()
+    {
         relift_build::skip_test("no llvm-mc or llvm-objcopy for the loader assembly fixture");
         return;
-    };
+    }
+    let matches = tiny::matches_source("ldrro", IMAGE).expect("loader fixture assembled and read");
     assert!(matches);
 }
 
