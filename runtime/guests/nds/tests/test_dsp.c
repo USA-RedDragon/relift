@@ -135,10 +135,10 @@ TEST(dsi_dsp_reset_hpi_sees_live_command_and_reply)
     w9(t, P + 32, 2, 0xabcd);
     hpi_write(t, 0x80c4, 0x4567);
     CHECK_EQ(hpi_read(t, 0x80d6, 1024), 0x140);
-    CHECK_EQ(hpi_read(t, 0x80d8, 2048), 0x2800);
+    CHECK_EQ(hpi_read(t, 0x80d8, 2048), 0x3501);
     CHECK_EQ(hpi_read(t, 0x80c2, 3072), 0xabcd);
     CHECK_EQ(r9(t, P + 44, 2), 0x4567);
-    CHECK_EQ(hpi_read(t, 0x80d8, 4096), 0);
+    CHECK_EQ(hpi_read(t, 0x80d8, 4096), 0x1d01);
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
@@ -147,7 +147,7 @@ TEST(dsi_dsp_clear_is_not_a_second_signal)
     ndst *t = ports();
     w9(t, 0x04004004, 4, 0x10006);
     w9(t, P + 16, 2, 3);
-    CHECK_EQ(hpi_read(t, 0x80d8, 1024), 0x200);
+    CHECK_EQ(hpi_read(t, 0x80d6, 1024), 0x200);
     CHECK_EQ(hpi_read(t, 0x8200, 2048), 0x4000);
     hpi_write(t, 0x8202, 0x4000);
     hpi_write(t, 0x80d0, 1);
@@ -182,7 +182,7 @@ TEST(dsi_dsp_fifo_uses_independent_channel_zero_address_halves)
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
-TEST(dsi_dsp_prefers_a_strict_superset_of_matching_code)
+TEST(dsi_dsp_binds_only_the_current_upload)
 {
     static const rl_teak_image images[2] = {0};
     static const rl_teak_word words[] = {{0, 0}, {1, 0}};
@@ -191,8 +191,16 @@ TEST(dsi_dsp_prefers_a_strict_superset_of_matching_code)
     t->m->teak_images = choices;
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x82);
     w9(t, 0x04004004, 4, 0x10006);
-    w9(t, P + 8, 2, 0);
-    (void)r9(t, P + 12, 2);
-    CHECK(!rl_nds_stop_reason(t->m));
-    CHECK(t->m->dd.dsp.image == images + 1);
+    for (unsigned k = 0; k < 2; ++k) {
+        w9(t, P + 8, 2, 0x5003);
+        w9(t, P + 4, 2, 0);
+        w9(t, P, 2, 0);
+        if (!k) w9(t, P, 2, 0);
+        ndst_both(t, (k + 1) * 1024);
+        w9(t, P + 8, 2, 0);
+        (void)r9(t, P + 12, 2);
+        CHECK(!rl_nds_stop_reason(t->m));
+        CHECK(t->m->dd.dsp.image == images + (1 - k));
+        w9(t, P + 8, 2, 1);
+    }
 }

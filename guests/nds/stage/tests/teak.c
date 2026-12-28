@@ -131,3 +131,19 @@ TEST(teak_unused_bank_changes_do_not_invalidate_code)
     (void)r9(t, DSP + 12, 2);
     CHECK(!rl_nds_stop_reason(t->m));
 }
+
+TEST(teak_pending_mail_survives_core_reset)
+{
+    ndst *t = boot();
+    CHECK(t);
+    upload(t);
+    w9(t, DSP + 8, 2, 0);
+    w9(t, DSP + 32, 2, 0x4abc);
+    w9(t, DSP + 8, 2, 1);
+    CHECK(r9(t, DSP + 12, 2) & 0x2000);
+    CHECK_EQ(t->m->dd.dsp.cpu.icu.request, 0x4000);
+    w9(t, DSP + 8, 2, 0);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x4abc);
+    CHECK(!rl_nds_stop_reason(t->m));
+}

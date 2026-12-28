@@ -40,6 +40,7 @@ struct rl_teak_cpu {
     uint32_t pc, irq_return, irq_vector;
     uint16_t *program, *data;
     size_t program_words, data_words;
+    uint16_t (*host_status)(void *);
     rl_teak_icu icu;
     rl_teak_dma dma;
     rl_teak_timer timers[2];
@@ -73,6 +74,10 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
 {
     if (offset & 1) return false;
     if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
+    if (offset == 0xd8 && !write && c->host_status) {
+        *value = c->host_status(c->dma.opaque);
+        return true;
+    }
     if (offset >= 0xc0 && offset < 0xe0) return rl_teak_apbp_mmio(&c->apbp, offset - 0xc0, write, value);
     if (offset >= 0xe0 && offset <= 0xf2) return rl_teak_ahbm_mmio(&c->dma, offset, write, value);
     if (offset == 0x184 || offset == 0x1be) {

@@ -8,6 +8,7 @@
 typedef struct nds_dsp port;
 
 static void transfer(rl_sched *sched, rl_event *event, uint64_t now);
+static uint16_t host_status(void *opaque);
 static bool memory(void *, bool, bool, uint32_t, uint16_t *);
 static bool external(void *, bool, uint32_t, unsigned, uint32_t *);
 
@@ -18,6 +19,7 @@ void nds_dsp_reset(rl_nds *m)
         rl_sched_cancel(m->sched, &p->event);
     memset(p, 0, sizeof *p);
     p->event = (rl_event){.fire = transfer, .opaque = m};
+    p->cpu.host_status = host_status;
     p->cpu.dma.opaque = m;
     p->cpu.dma.memory = memory;
     p->cpu.dma.bus = external;
@@ -88,22 +90,15 @@ static bool external(void *opaque, bool write, uint32_t address, unsigned width,
 
 static bool matches(rl_nds *m, const rl_teak_upload *u)
 {
+    port *p = &m->dd.dsp;
+    if (p->uploaded && p->uploaded != u->count) return false;
     for (size_t i = 0; i < u->count; ++i) {
+        uint32_t a = u->code[i].address;
+        if (a >= 0x20000 || (p->uploaded && !(p->seen[a / 32] & (1u << (a % 32))))) return false;
         uint16_t word;
         if (!memory(m, true, false, u->code[i].address, &word) || word != u->code[i].word) return false;
     }
     return u->count != 0;
-}
-
-static bool includes(const rl_teak_upload *whole, const rl_teak_upload *part)
-{
-    if (part->count >= whole->count) return false;
-    size_t j = 0;
-    for (size_t i = 0; i < part->count; ++i) {
-        while (j < whole->count && whole->code[j].address < part->code[i].address) ++j;
-        if (j == whole->count || whole->code[j].address != part->code[i].address) return false;
-    }
-    return true;
 }
 
 static unsigned code_slot(unsigned slot, unsigned pages)
@@ -116,17 +111,17 @@ static bool bind_image(rl_nds *m)
 {
     port *p = &m->dd.dsp;
     const rl_teak_upload *best = NULL;
-    for (const rl_teak_upload *u = m->teak_images; u && u->image; ++u)
-        if ((!best || u->count > best->count) && matches(m, u)) best = u;
-    if (!best) {
-        nds_stop(m, "DSi DSP: no ahead-of-time Teak image for reset release");
-        return false;
-    }
-    for (const rl_teak_upload *u = m->teak_images; u->image; ++u) {
-        if (u != best && matches(m, u) && !includes(best, u)) {
+    for (const rl_teak_upload *u = m->teak_images; u && u->image; ++u) {
+        if (!matches(m, u)) continue;
+        if (best) {
             nds_stop(m, "teak.image.ambiguous");
             return false;
         }
+        best = u;
+    }
+    if (!best) {
+        nds_stop(m, "DSi DSP: no ahead-of-time Teak image for reset release");
+        return false;
     }
     p->image = best->image;
     p->pages = 0;
@@ -155,8 +150,10 @@ static void execute(rl_nds *m, uint64_t now)
     if (((out->full & ~old) & (p->cfg >> 9)) || (out->semaphore & ~sem & ~out->mask)) irq(m, now);
 }
 
-static uint16_t status(const port *p)
+static uint16_t host_status(void *opaque)
 {
+    const rl_nds *m = opaque;
+    const port *p = &m->dd.dsp;
     const rl_teak_apbp *bus = &p->cpu.apbp;
     unsigned flags = (bus->to_dsp.full << 13) | ((bus->to_host.full ^ 7) << 10);
     return (uint16_t)(flags | (p->left ? 1 : 0) | (p->written ? 2 : 256) | (p->filled == 16 ? 32 : 0) |
@@ -194,6 +191,12 @@ static uint16_t word(rl_nds *m, unsigned space, unsigned a, bool write, uint16_t
     }
     a |= (uint32_t)m->dd.dsp.cpu.dma.regs[0][write ? 3 : 1] << 16;
     if (!memory(m, space == 5, write, a, &value)) nds_stop(m, "DSi DSP: transfer to unmapped WRAM");
+    else if (space == 5 && write) {
+        port *p = &m->dd.dsp;
+        uint32_t bit = 1u << (a % 32);
+        if (!(p->seen[a / 32] & bit)) ++p->uploaded;
+        p->seen[a / 32] |= bit;
+    }
     return value;
 }
 
@@ -260,7 +263,7 @@ uint32_t nds_dsp_read(rl_nds *m, uint32_t off, bool peek, uint64_t now)
     case 8:
         return p->cfg;
     case 12:
-        return status(p);
+        return host_status(m);
     case 16:
         return in->semaphore;
     case 20:
@@ -306,8 +309,11 @@ void nds_dsp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
         if ((p->cfg & 1) && !(value & 1) && !bind_image(m)) return;
         if (!(p->cfg & 1) && (value & 1)) {
             p->image = NULL;
-            p->cpu = (rl_teak_cpu){.apbp = p->cpu.apbp,
+            memset(p->seen, 0, sizeof p->seen);
+            p->uploaded = 0;
+            p->cpu = (rl_teak_cpu){.apbp = p->cpu.apbp, .host_status = host_status,
                                    .dma = {.opaque = m, .memory = memory, .bus = external}};
+            if ((in->full & ~in->irq_disable) || in->signaled) rl_teak_icu_trigger(&p->cpu.icu, 0x4000);
         }
         p->cfg = value;
         p->left = value & 16 ? length[(value >> 2) & 3] : 0;
