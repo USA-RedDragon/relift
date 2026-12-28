@@ -64,10 +64,27 @@ static int identity(void)
         long nr = calls[i][0];
         if (call(nr, (long)&v[0], (long)&v[1], (long)&v[2], 0, 0, 0) || v[3] != 0x12345678)
             return 62 + i;
-        if (v[0] != (unsigned)one(calls[i][1], 0) || v[1] != (unsigned)one(calls[i][2], 0) || v[2] == ~0u)
+        if (v[0] != (unsigned)call(calls[i][1], -1, 2, 3, 4, 5, 6) ||
+            v[1] != (unsigned)call(calls[i][2], 6, 5, 4, 3, 2, -1) || v[2] == ~0u)
             return 64 + i;
-        if (call(nr, 1, (long)&v[1], (long)&v[2], 0, 0, 0) != -14 || v[3] != 0x12345678)
-            return 66 + i;
+#if defined(IDENTITY_EXPECTED)
+        static const unsigned expected[2][3] = IDENTITY_EXPECTED;
+        for (int j = 0; j < 3; j++)
+            if (v[j] != expected[i][j])
+                return 69 + i;
+#endif
+        unsigned shared = ~0u;
+        if (call(nr, (long)&shared, (long)&shared, (long)&shared, 0, 0, 0) || shared != v[2])
+            return 71 + i;
+        for (int fail = 0; fail < 3; fail++) {
+            unsigned out[4] = {~0u, ~0u, ~0u, 0x89abcdef};
+            if (call(nr, fail == 0 ? 0 : (long)&out[0], fail == 1 ? 1 : (long)&out[1],
+                     fail == 2 ? 1 : (long)&out[2], 0, 0, 0) != -14 || out[3] != 0x89abcdef)
+                return 66 + i;
+            for (int j = 0; j < 3; j++)
+                if (out[j] != (j < fail ? v[j] : ~0u))
+                    return 73 + i;
+        }
     }
     return 0;
 }
