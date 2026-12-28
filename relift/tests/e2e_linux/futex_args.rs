@@ -80,6 +80,15 @@ fn shared_futex_signal_interrupts_a_timed_wait() {
     );
 }
 
+#[test]
+fn sigaction_copyout_matches_linux() {
+    check_static(
+        "sigaction-order",
+        include_bytes!("sigaction-order.c"),
+        "-mno-sse",
+    );
+}
+
 fn check_static(name: &str, source: &[u8], arg: &str) {
     let (Some(clang), Some(_)) = (
         relift_build::find_tool("clang"),

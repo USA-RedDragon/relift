@@ -521,23 +521,20 @@ static int64_t sys_rt_sigaction(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     int sig = (int)a[0];
-    if (a[3] != L_SIGSET_BYTES || sig < 1 || sig > L_NSIG)
+    if (a[3] != L_SIGSET_BYTES)
         return -L_EINVAL;
-    if (a[1] && (sig == L_SIGKILL || sig == L_SIGSTOP))
-        return -L_EINVAL;
-    lx_sigaction old = disposition(sig, false), n;
+    lx_sigaction old, n;
     if (a[1]) {
         uint64_t k[4];
         if (!lx_get_sigaction(a[1], k))
             return -L_EFAULT;
         n = (lx_sigaction){ .handler = k[0], .flags = k[1], .restorer = k[2], .mask = k[3] };
     }
-    if (a[2]) {
-        uint64_t o[4] = { old.handler, old.flags, old.restorer, old.mask };
-        if (!lx_put_sigaction(a[2], o))
-            return -L_EFAULT;
-    }
-    return a[1] ? lx_sigaction_swap(sig, &n, NULL) : 0;
+    int64_t rc = lx_sigaction_swap(sig, a[1] ? &n : NULL, a[2] ? &old : NULL);
+    if (rc || !a[2])
+        return rc;
+    uint64_t o[4] = { old.handler, old.flags, old.restorer, old.mask };
+    return lx_put_sigaction(a[2], o) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_rt_sigprocmask(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

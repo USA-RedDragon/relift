@@ -116,6 +116,25 @@ static void *swap_actions(void *arg)
     return NULL;
 }
 
+TEST(signal_rt_sigaction_commits_before_copyout)
+{
+    rl_ctx *c = sq_boot();
+    CHECK(c != NULL);
+    uint64_t act[4] = { L_SIG_IGN, 0, 0, sbit(L_SIGALRM) };
+    uint64_t old[4] = { 73, 0, 0, 0 };
+    CHECK(lx_put_sigaction(SM + 0x400, act));
+    CHECK(lx_put_sigaction(SM + 0x440, old));
+    CHECK_EQ(sq_sys(c, NR_rt_sigaction, L_SIGKILL, SM + 0x400, SM + 0x440, 8), -L_EINVAL);
+    CHECK_EQ(sq_sys(c, NR_rt_sigaction, L_SIGUSR1, 1, SM + 0x440, 8), -L_EFAULT);
+    CHECK(lx_get_sigaction(SM + 0x440, old));
+    CHECK_EQ(old[0], 73);
+    CHECK_EQ(sq_sys(c, NR_rt_sigaction, L_SIGUSR1, SM + 0x400, 1, 8), -L_EFAULT);
+    CHECK_EQ(sq_sys(c, NR_rt_sigaction, L_SIGUSR1, 0, SM + 0x440, 8), 0);
+    CHECK(lx_get_sigaction(SM + 0x440, old));
+    CHECK_EQ(old[0], L_SIG_IGN);
+    CHECK_EQ(old[3], act[3]);
+}
+
 TEST(signal_peek_uses_one_disposition_for_handler_and_restart_flags)
 {
     CHECK(sq_boot() != NULL);
