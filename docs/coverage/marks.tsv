@@ -887,6 +887,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	map.mbc30
 guests/gb/devices/src/lib.rs	coverage	gb/modes	map.mbc5
 guests/gb/devices/src/lib.rs	coverage	gb/modes	map.rom
 guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc1:0x0000
+guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc1:0xA000
 guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc1:0x2000
 guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc1:0x4000
 guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc1:0x6000
@@ -983,3 +984,5 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	map.rom
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc3:0x2000 huc1:0x0000
 guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc6:0x0C00 mbc6:0x2800 mbc6:0x3800
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc6:0x0C00 mbc6:0x2800 mbc6:0x3800
+runtime/guests/gb/devtests/ci_rustyboi_cases.toml	coverage-test	gb/registers	mbc1:0x0000 mbc1:0xA000
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc1:0x0000 mbc1:0xA000

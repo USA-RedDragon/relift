@@ -2230,6 +2230,23 @@ def huc3_rtc_mailbox():
     return mapper_data(0xFE, 3, code)
 
 
+def mbc1_disabled_writes():
+    """Pan Docs MBC1: low nibble $A enables RAM, every other value write-protects it."""
+    endpoints = ((0xA000, 0x37), (0xBFFF, 0xC4))
+    code = write(0x1FFF, 0xFA)
+    for address, value in endpoints:
+        code += write(address, value) + load(address) + check(value)
+    for enable in (0, 0xA0, 9, 0xFB, 0xFF):
+        code += write(0x1FFF, enable)
+        for address, value in endpoints:
+            code += load(address) + check(0xFF)
+            code += write(address, value ^ 0xFF) + load(address) + check(0xFF)
+        code += write(0x0000, 0xBA)
+        for address, value in endpoints:
+            code += load(address) + check(value)
+    return mapper_data(3, 2, code)
+
+
 def mbc1_unmapped_ram(ram):
     code = write(0x0000, 0x0A) + write(0x6000, 1) + write(0x4000, 0)
     code += write(0xA000, 0x4B) + write(0xBFFF, 0x27) + write(0x4000, 3)
@@ -2443,6 +2460,7 @@ def main():
         "cart-nomapper-09.gb": lambda: no_mapper_bus(9),
         "cart-mbc3-rom-bank.gb": mbc3_rom_register,
         "cart-huc1-exact-ir-key.gb": huc1_ir_exact_key,
+        "cart-mbc1-disabled-writes.gb": mbc1_disabled_writes,
         "mbc6_sram_windows.gb": mbc6_sram_windows,
         "cart-mbc6-flash-select.gb": mbc6_flash_select,
         "cart-mbc6-flash-protect.gb": mbc6_flash_protect,

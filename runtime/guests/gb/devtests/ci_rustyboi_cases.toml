@@ -27,3 +27,8 @@ expect = 2
 suite = "mooneye_wilbertpol"
 name = 'mooneye-test-suite-wilbertpol/acceptance/timer/timer_if\.gb'
 expect = 2
+
+[[select]]
+suite = "mooneye"
+name = 'mooneye-test-suite/emulator-only/mbc1/(bits_(bank1|bank2|mode|ramg)|ram_(64|256)kb)\.gb'
+expect = 12
