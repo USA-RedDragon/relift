@@ -222,6 +222,9 @@
     "AMD GFX10 addrlib swizzle equations": {
       "runtime/guests/orbis/LICENSE-addrlib": "323b90051490725cac9d7a26501478d1e094eb9a58f3eedad42b2dcc2a4ceaee"
     },
+    "obSCEne AGC register defaults": {
+      "runtime/guests/orbis/LICENSE-obSCEne": "be236dc99e2ec3c7b94dbbe3aa3a35ae4fb8e17d90724f1f058f690e0976b340"
+    },
     "DualSense adaptive trigger effects": {
       "runtime/guests/orbis/LICENSE-pad-effects": "d0b3510a15f284da0fb4106c5f39bba2fb126d57b5890932303ce35b9670b1e1"
     },

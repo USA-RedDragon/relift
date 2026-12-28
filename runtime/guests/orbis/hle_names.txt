@@ -1,5 +1,7 @@
 sceAgcCreateShader
 sceAgcCreatePrimState
+sceAgcGetRegisterDefaults2
+sceAgcGetRegisterDefaults2Internal
 sceAgcCbNopGetSize
 sceAgcCbQueueEndOfPipeActionGetSize
 sceAgcAcbJumpGetSize

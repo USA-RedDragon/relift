@@ -1527,6 +1527,7 @@ static int run_program(void *arg)
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
     if (p->gfx10) {
+        rl_orbis_defaults_reset();
         rl_orbis_pad_reset();
         rl_orbis_netctl_reset();
         rl_orbis_system_service_reset();

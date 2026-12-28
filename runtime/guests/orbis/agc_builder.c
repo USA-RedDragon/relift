@@ -2,6 +2,123 @@
 #include "orbis_int.h"
 #include "wave_report.h"
 
+#include "fault_exit.h"
+#include "agc_defaults.inc"
+
+static uint64_t defaults_base[2];
+static pthread_mutex_t defaults_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void rl_orbis_defaults_reset(void)
+{
+    pthread_mutex_lock(&defaults_lock);
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t base = __atomic_exchange_n(&defaults_base[i], 0, __ATOMIC_ACQ_REL);
+        if (base)
+            rl_orbis_release(base, 2 * RL_ORBIS_PAGE);
+    }
+    pthread_mutex_unlock(&defaults_lock);
+}
+
+void rl_orbis_check_defaults_guard(uint64_t addr)
+{
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t base = __atomic_load_n(&defaults_base[i], __ATOMIC_ACQUIRE);
+        if (base && addr - (base + RL_ORBIS_PAGE) < RL_ORBIS_PAGE)
+            rl_orbis_stop("orbis-agc", "%s: unmeasured v13 entry tail",
+                          i ? "sceAgcGetRegisterDefaults2Internal" : "sceAgcGetRegisterDefaults2");
+    }
+}
+
+static bool defaults_fault(const rl_fault *f)
+{
+    if (f->guard_slot)
+        return false;
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t base = __atomic_load_n(&defaults_base[i], __ATOMIC_ACQUIRE);
+        if (!base || f->guest_addr - (base + RL_ORBIS_PAGE) >= RL_ORBIS_PAGE)
+            continue;
+        static const char public_tail[] = "orbis-agc: sceAgcGetRegisterDefaults2: unmeasured v13 viewport tail\n";
+        static const char internal_tail[] = "orbis-agc: sceAgcGetRegisterDefaults2Internal: unmeasured v13 entry tail\n";
+        if (i)
+            rl_signal_stop(internal_tail, sizeof internal_tail - 1);
+        rl_signal_stop(public_tail, sizeof public_tail - 1);
+    }
+    return false;
+}
+
+typedef struct defaults_descriptor {
+    uint64_t table[4];
+    uint32_t pairs[4];
+    uint64_t records, count;
+} defaults_descriptor;
+
+_Static_assert(sizeof(defaults_descriptor) == 64, "AGC defaults descriptor");
+
+/** @brief Measured v13 descriptors and 12-byte records (obSCEne de5efc40,
+ * agc.c:26562-26716, report-20261013-172400.log:14484 and 17306).
+ * The pair count product reconciles every descriptor total. Guest storage
+ * and guard placement are runtime choices, not measured pointer identities. */
+static uint64_t build_defaults(unsigned internal)
+{
+    const uint32_t *src = internal ? internal_defaults : public_defaults;
+    size_t left = (internal ? sizeof internal_defaults : sizeof public_defaults) / sizeof *src;
+    uint64_t base = rl_orbis_kernel_alloc(2 * RL_ORBIS_PAGE);
+    if (!base || !rl_fault_installed() || !rl_fault_add_hook(defaults_fault) ||
+        rl_orbis_protect(base + RL_ORBIS_PAGE, RL_ORBIS_PAGE, 0))
+        rl_orbis_stop("orbis-agc", "cannot guard unmeasured register defaults");
+    defaults_descriptor d = { .records = base + sizeof d, .count = internal ? 24 : 137 };
+    uint64_t slots = d.records + ((d.count * 12 + 7) & ~UINT64_C(7));
+    uint64_t data = slots + d.count * 8;
+    uint64_t limit = base + RL_ORBIS_PAGE - (internal ? 16 : 1024);
+    for (uint64_t j = 0; j < d.count; ++j) {
+        if (left < 3)
+            rl_orbis_stop("orbis-agc", "incomplete register defaults record");
+        uint32_t loc = src[1], group = loc & 3, slot = (loc >> 2) & 255;
+        uint32_t count = (loc >> 18) * ((loc >> 10) & 255);
+        d.pairs[group] += count;
+        if (!slot)
+            d.table[group] = slots + 8 * j;
+        bool short_entry = src[0] == (internal ? 0x929fd95du : 0x7690af6fu);
+        uint64_t entry = short_entry ? limit : data;
+        size_t bytes = short_entry ? base + RL_ORBIS_PAGE - limit : count * 8;
+        if (d.table[group] + slot * 8 != slots + j * 8 || bytes / 4 > left - 3 ||
+            (!short_entry && data + bytes > limit) || !rl_orbis_write(d.records + j * 12, src, 12) ||
+            !rl_orbis_write(slots + j * 8, &entry, 8) || !rl_orbis_write(entry, src + 3, bytes))
+            rl_orbis_stop("orbis-agc", "invalid register defaults entry");
+        if (!short_entry)
+            data += bytes;
+        src += 3 + bytes / 4;
+        left -= 3 + bytes / 4;
+    }
+    if (left || !rl_orbis_write(base, &d, sizeof d) || rl_orbis_protect(base, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ))
+        rl_orbis_stop("orbis-agc", "cannot publish register defaults");
+    return base;
+}
+
+static uint64_t get_defaults(rl_orbis_call *k, unsigned internal, const char *name)
+{
+    if ((uint32_t)k->a[0] != 13)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported register defaults version");
+    pthread_mutex_lock(&defaults_lock);
+    uint64_t base = __atomic_load_n(&defaults_base[internal], __ATOMIC_ACQUIRE);
+    if (!base) {
+        base = build_defaults(internal);
+        __atomic_store_n(&defaults_base[internal], base, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&defaults_lock);
+    return base;
+}
+
+uint64_t h_sceAgcGetRegisterDefaults2(rl_orbis_call *k)
+{
+    return get_defaults(k, 0, "sceAgcGetRegisterDefaults2");
+}
+
+uint64_t h_sceAgcGetRegisterDefaults2Internal(rl_orbis_call *k)
+{
+    return get_defaults(k, 1, "sceAgcGetRegisterDefaults2Internal");
+}
+
 typedef struct agc_shader_header {
     uint32_t magic, version;
     uint64_t user, code, cx, sh, specials, inputs, outputs;

@@ -7,6 +7,8 @@ sceKernelGetModuleInfoFromAddr	libkernel	ps5
 signal	libkernel	ps5
 sceAgcCreateShader	libSceAgc	ps5
 sceAgcCreatePrimState	libSceAgc	ps5
+sceAgcGetRegisterDefaults2	libSceAgc	ps5
+sceAgcGetRegisterDefaults2Internal	libSceAgc	ps5
 sceAgcCbNopGetSize	libSceAgc	ps5
 sceAgcCbQueueEndOfPipeActionGetSize	libSceAgc	ps5
 sceAgcAcbJumpGetSize	libSceAgc	ps5

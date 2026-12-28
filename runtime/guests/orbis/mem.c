@@ -303,6 +303,8 @@ bool rl_orbis_mapped(uint64_t addr, uint64_t n)
         return false;
     for (uint64_t p = addr; p < addr + n;) {
         rl_vm_block b = rl_vm_query(&g_vm, p);
+        if (b.tag == RL_ORBIS_TAG_KERNEL && b.perm == RL_VM_NONE)
+            rl_orbis_check_defaults_guard(p);
         if (b.tag == 0 || is_reservation(b.tag))
             return false;
         p = b.addr + b.size;
