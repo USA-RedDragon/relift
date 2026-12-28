@@ -14,13 +14,15 @@ import sys
 import zlib
 
 
-def cartridge(code, *, cgb=False, sgb_flag=0, licensee=0):
+def cartridge(code, *, cgb=False, sgb_flag=0, licensee=0, cart_type=0, ram_size=0):
     rom = bytearray(0x8000)
     rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])
     rom[0x134:0x13C] = b"RELIFTCB"
     rom[0x143] = 0x80 if cgb else 0
     rom[0x146] = sgb_flag
+    rom[0x147] = cart_type
     rom[0x148] = 0
+    rom[0x149] = ram_size
     rom[0x14B] = licensee
     for at, blob in code:
         rom[at : at + len(blob)] = blob
@@ -648,7 +650,10 @@ def wram_echo(cgb):
         failures.append((at, bytes([0x47, 0x0E, value, 0x16, slot, 0x40, 0x18, 0xFE])))
         return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
 
-    code = bytearray([0xF3])
+    code = bytearray([0xF3]) + write(0, 0x0A)
+    sentinels = ((0xA000, 0x37), (0xAFFF, 0xC4), (0xB000, 0x9A), (0xBDFF, 0x6B))
+    for addr, value in sentinels:
+        code += write(addr, value)
     for normal, echo in ((0xC000, 0xE000), (0xCFFF, 0xEFFF)):
         code += write(normal, 0xA6) + load(echo) + wram_check(0xA6)
         code += write(echo, 0x59) + load(normal) + wram_check(0x59)
@@ -672,7 +677,9 @@ def wram_echo(cgb):
     code += write(0xFF70, 0) + load(0xFF70) + wram_check(0xF8 if cgb else 0xFF)
     code += load(0xD000) + wram_check(0xFE) + load(0xDFFF) + wram_check(39)
     code += write(0xFF70, 1) + load(0xD000) + wram_check(0xFE)
-    return cartridge([(0x150, code + PASS), *failures], cgb=cgb)
+    for addr, value in sentinels:
+        code += load(addr) + wram_check(value)
+    return cartridge([(0x150, code + PASS), *failures], cgb=cgb, cart_type=0x1A, ram_size=2)
 
 
 def hdma_countdown(double):
@@ -716,15 +723,24 @@ def hdma_countdown(double):
 
 
 def joypad_edge_irq(cgb):
-    joy_handler = bytes([0xF5, 0xF0, 0, 0xE6, 0xF, 0xE0, 0x80, 0xF1, 0xD9])
-    code = bytes([0xF3, 0x31, 0xFE, 0xDF]) + write(0xFF00, 0x10) + write(0xFF80, 0)
-    code += write(0xFFFF, 0x10) + write(0xFF0F, 0) + bytes([0xFB, 0x00, 0x76])
-    code += load(0xFF80) + check(0x0E) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
-    code += write(0xFF00, 0x30) + write(0xFF80, 0)
-    code += (wait_stat(0) + wait_stat(1)) * 4
-    code += load(0xFF80) + check(0) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
-    code += write(0xFF00, 0x20) + bytes([0x00, 0x00])
-    code += load(0xFF80) + check(0x0B) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
+    def p1(value):
+        return load(0xFF00) + bytes([0xE6, 15]) + check(value)
+
+    def quiet(count):
+        return load(0xFF81) + check(count) + load(0xFF0F) + bytes([0xE6, 0x10]) + check(0)
+
+    frames = wait_stat(0) + wait_stat(1)
+    release = bytes([0xF0, 0, 0xE6, 0xF, 0xFE, 0xF, 0x20, 0xF8])
+    joy_handler = bytes([0xF5, 0xF0, 0x81, 0x3C, 0xE0, 0x81, 0xF0, 0, 0xE6, 0xF, 0xE0, 0x80, 0xF1, 0xD9])
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF]) + write(0xFF00, 0x10)
+    code += write(0xFF80, 0) + write(0xFF81, 0) + write(0xFFFF, 0x10) + write(0xFF0F, 0)
+    code += bytes([0xFB, 0x00, 0x76]) + load(0xFF80) + check(0x0E) + quiet(1)
+    code += frames * 2 + write(0xFF00, 0x10) + p1(0x0E) + quiet(1)
+    code += release + p1(0x0F) + quiet(1)
+    code += write(0xFF00, 0x30) + frames * 5 + p1(0x0F) + quiet(1)
+    code += write(0xFF00, 0x20) + bytes([0, 0]) + load(0xFF80) + check(0x0B) + quiet(2)
+    code += release + p1(0x0F) + quiet(2)
+    code += bytes([0x76]) + p1(0x0B) + load(0xFF80) + check(0x0B) + quiet(3)
     code += wait_stat(1) + write(0xFF40, 0) + fill_pairs(0xFE00, 0x50, 0x6D, 0x92)
     return cartridge([(0x150, code + bytes([0x18, 0xFE])), (0x60, joy_handler), (FAIL_AT, bytes([0x18, 0xFE]))], cgb=cgb)
 

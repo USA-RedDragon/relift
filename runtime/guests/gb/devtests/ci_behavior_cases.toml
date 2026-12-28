@@ -1452,7 +1452,7 @@ hardware = "dmg"
 protocol = "region_dump"
 region = "oam"
 refs = ["joypad-vector.oam"]
-input = "2:A,3:-,5:Up,8:-"
+input = "2:A,6:-,10:Up,15:-,18:Up"
 timeout_frames = 64
 
 [[case]]
@@ -1464,7 +1464,7 @@ hardware = "cgb"
 protocol = "region_dump"
 region = "oam"
 refs = ["joypad-vector.oam"]
-input = "2:A,3:-,5:Up,8:-"
+input = "2:A,6:-,10:Up,15:-,18:Up"
 timeout_frames = 64
 
 [[case]]
@@ -1880,3 +1880,246 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 24
 timeout_cycles = 1685376
+
+[[case]]
+id = "hw-wram-echo-dmg0-dmg"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "dmg0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-mgb-dmg"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-sgb-dmg"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-sgb2-dmg"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-cgb0-cgb"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-cgbb-cgb"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-cgbe-cgb"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-agb-cgb"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-agb-dmg"
+rom = "wram-echo.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-joypad-vector-mgb-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-sgb-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-sgb2-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-agb-cgb"
+rom = "joypad-vector.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-agb-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-cgb-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-wram-echo-cgbe-lazy"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+cart = "lazy_sram_cs"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-wram-echo-agb-lazy"
+rom = "wram-echo.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+cart = "lazy_sram_cs"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+timeout_cycles = 842688
+
+[[case]]
+id = "hw-joypad-vector-dmg0-dmg"
+rom = "joypad-vector.gb"
+local = true
+mode = "dmg"
+hardware = "dmg0"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-cgb0-cgb"
+rom = "joypad-vector.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-cgbb-cgb"
+rom = "joypad-vector.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
+
+[[case]]
+id = "hw-joypad-vector-cgbe-cgb"
+rom = "joypad-vector.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "region_dump"
+region = "oam"
+refs = ["joypad-vector.oam"]
+input = "2:A,6:-,10:Up,15:-,18:Up"
+timeout_frames = 64
