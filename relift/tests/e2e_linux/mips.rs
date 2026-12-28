@@ -451,6 +451,30 @@ fn check_seek_syscalls(arch: &str, exit_nr: u32) {
     );
 }
 
+mod vectors {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_vectors.S"),
+            b"cdab",
+            42,
+            None,
+            Some(b"abcd"),
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
 #[test]
 fn mips_o32_big_endian_read() {
     check_read("mips", 4001);
