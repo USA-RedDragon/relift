@@ -232,7 +232,7 @@ fn saturn_controls_cartridge() -> Vec<u8> {
     let mut rom = cartridge();
     let mut code = vec![
         0x46fc, 0x2700, 0x33fc, 0x8144, 0x00c0, 4, 0x207c, 0x00a1, 0x0005, 0x13fc, 0x0060, 0x00a1,
-        0x000b, 0x10bc, 0x0060,
+        0x000b, 0x10bc, 0x0060, 0x7a00,
     ];
     let poll = code.len();
     for slot in 0..13 {
@@ -256,9 +256,15 @@ fn saturn_controls_cartridge() -> Vec<u8> {
         for (reg, value) in [locks, state, high, low].into_iter().enumerate() {
             code.extend([0x0c01 + reg as u16, value, 0x6600, 0]);
         }
+        let release = (locks, state, high, low) == (4, 7, 1, 4);
+        if release {
+            code.extend([0x0c05, 1, 0x6600, 0, 0x7a00]);
+        } else if (locks, state, high, low) == (4, 0xe, 1, 4) {
+            code.push(0x7a01);
+        }
         color(&mut code, rgb);
         jump_to(&mut code, 0x6000, poll);
-        for reg in 0..4 {
+        for reg in 0..(4 + usize::from(release)) {
             let branch = first + reg * 4 + 3;
             code[branch] = ((code.len() - branch) * 2) as u16;
         }

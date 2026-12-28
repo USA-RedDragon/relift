@@ -16,8 +16,12 @@ const steps = new Map([
 const result = await runStream({
   module,
   files: [['.relift-mods/options.json', options]],
-  nextKeys: () => colors.length < 14 ? 0 : null,
+  nextKeys: () => colors.length < 17 ? 0 : null,
   nextEvents() {
+    if (colors.length === 14) {
+      const ctrl = { code: 'ControlLeft', getModifierState: key => caps.includes(key) };
+      return new Uint8Array([...keyMessage(ctrl, true), ...keyMessage(ctrl, false)]);
+    }
     const step = steps.get(colors.length);
     if (!step) return null;
     const [code, down, locks] = step;
@@ -28,7 +32,8 @@ const result = await runStream({
   },
 });
 assert.equal(result.code, 0, result.stderr);
-assert.equal(colors.length, 14);
+assert.equal(colors.length, 17);
 assert.deepEqual([2, 4, 6, 8, 10, 12].map(i => colors[i]), [
   [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [255, 255, 0], [255, 0, 255],
 ], 'Saturn keyboard report verifies each scan code, make/break and lock nibble');
+assert.deepEqual(colors[16], [0, 255, 0], 'same-drain Ctrl make reaches the guest before its break');
