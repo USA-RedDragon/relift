@@ -48,7 +48,7 @@ Use an authored test and synthetic inputs. Report the model and board revision, 
 | Game Boy Advance | Bus contention and prefetch edges, BIOS timing and display green swap | The [console timing test vectors](runtime/guests/gba/tests/console_timing.h) and public cases under [GBA coverage](docs/coverage/gba/). Add a hardware routine for the chosen unmeasured edge. |
 | Nintendo 64 and 64DD | Joybus accessory replies, CPU and RSP interlocks, RDP/VI and audio timing, and drive command and buffer-manager IRQ order | Use the public tests listed under [N64 coverage](docs/coverage/n64/) and the [synthetic runtime fixtures](runtime/guests/n64/tests/). A fixture for the host does not by itself run on a console. |
 | Genesis / Mega Drive | Serial port edges, unread-byte and TH interrupt order, delayed controller replies, VDP boundary behavior, bus ownership and FM timing | [Build the serial/IRQ cartridge](docs/coverage/genesis/probes/serial-irq.md) for serial and TH. The [Genesis test inventory](docs/coverage/genesis/) distinguishes other host fixtures from hardware evidence. |
-| Sega CD / Mega-CD | Disc scan responses, CD-DA rate, decoder errors and ASIC dot timing on authored media | Start with the synthetic boot and disc fixtures in `relift/tests/e2e_segacd.rs`; a physical drive test needs authored media with known tracks and the corresponding command routine. |
+| Sega CD / Mega-CD | Fast forward, rewind and track skip responses, CD-DA rate and de-emphasis, decoder errors and ASIC dot timing on authored media | [What to measure for each Sega CD item](#sega-cd-drive-audio-and-graphics-timing-medium-needs-a-console). The synthetic boot and disc fixtures in `relift/tests/e2e_segacd.rs` are host tests; a physical drive test needs authored media with known tracks and the corresponding command routine. |
 | Nintendo DS and DSi | DS rendering underflow and wireless timing; DSi clock switches, NDMA contention, slot IRQs, camera and audio FIFO timing, and storage/SDIO latency | [DS coverage and suite inventory](docs/coverage/nds/) and `runtime/guests/nds/tests/` provide public test references and host fixtures. Prepare a console version for the selected DSi edge. |
 | Nintendo 3DS | Port and session ordering, timer pulses, initial thread affinity and own-process heap aliases; PICA200 behavior at command boundaries | [3DS hardware verification cases](docs/coverage/3ds/NEEDS-HARDWARE.md) and `relift/tests/e2e_3ds_geometry.rs`. Report inaccessible calls as such; use ordinary authorized homebrew. |
 | Neo Geo Pocket | `CPIR`/`CPDR` interrupt ordering and work RAM sentinels across HALT | Use the [Neo Geo Pocket coverage notes](docs/coverage/ngp/notes.tsv) and the fixtures described in its section below. A console timing sweep is still needed. |
@@ -1190,6 +1190,22 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Where: `guests/segacd/stage/`, `guests/segacd/analyze/`, `runtime/guests/segacd/cdc.c`, `runtime/guests/segacd/cdda.c`.
 - Read first: `docs/coverage/segacd/notes.tsv` and `relift/tests/e2e_segacd.rs`.
 - Verify: Extend the synthetic disc with a statically discoverable load and call after boot; retain a stop for an unknown target. Test CDC error bits and CD-DA separately using independent documented or measured answers.
+
+#### Sega CD drive, audio and graphics timing (medium; needs a console)
+
+- Missing: No public source gives exact answers for these items, so they stay partial until someone measures them on a console that can run an authored disc.
+  - Graphics ASIC (`asic.busy`): when, within the 5 clocks of each dot, the chip reads the stamp map and stamp and reads and writes the image, and when it reads the four trace vector words of a line.
+  - Fast forward and rewind (`cmd:0x8`, `cmd:0x9`): how far the drive moves per 75 Hz tick and which status it returns. Relift steps a fixed number of sectors.
+  - Track skip (`cmd:0xa`): how far the head moves and what the drive reports meanwhile. Relift sets the tracking status but does not move the disc position.
+  - CD-DA rate and de-emphasis (`cdda.rate`, `cdda.deemphasis`): the exact output of the LC7883 converter's filters. Relift applies the nominal 50/15 microsecond curve and does not model the converter's interpolation.
+- Why: Software that writes to Word RAM during a graphics operation, or that scans through a disc, can depend on the timing. The audio items change the sound slightly.
+- Where: `runtime/guests/segacd/asic.c`, `runtime/guests/segacd/cdd.c` and `runtime/guests/segacd/cdda.c`.
+- Read first: the partial rows in `docs/coverage/segacd/notes.tsv`.
+- Verify, on a console with authored programs and discs:
+  - ASIC: sweep a Sub CPU write, one clock at a time, across the trace vector near the start of a line and across a map entry, a stamp pixel and an image pixel around one dot. Record the finished image, the busy flag and the level 1 interrupt.
+  - Fast forward and rewind: record the position and status on successive 75 Hz ticks in both directions, on data and audio tracks and across track and lead boundaries.
+  - Track skip: send positive, negative and zero parameters and record the actual change in position as well as the status.
+  - CD-DA: play a known stereo impulse and step at every rate and de-emphasis setting. Record the converter's digital input and clocks together with its analog output.
 
 ### SNES / Super Famicom (`snes`)
 
