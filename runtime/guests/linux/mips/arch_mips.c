@@ -4,6 +4,7 @@
 #include "mips_errno.h"
 #include "compat.h"
 #include "mips_fcntl.h"
+#include "mips_files.h"
 #include "mips_ioctl.h"
 #include "mips_stat.h"
 #include "mips_mman.h"
@@ -314,6 +315,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case LX_MIPS_FSTAT64_LAYOUT: return lx_mips_stat(c, mem, a[0], 0, a[1], 0, true, false);
     case LX_MIPS_UNMAPPED: break;
     }
+    int64_t result;
+    if (mips_files(c, mem, LX_MIPS_O32, nr, a, &result))
+        return result;
     rl_guest_stop_at(c, "MIPS o32 syscall", c->pc - 4, "unsupported MIPS o32 syscall %u (unknown)", nr);
     return LX_PENDING;
 }
