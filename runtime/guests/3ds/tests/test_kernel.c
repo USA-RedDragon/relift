@@ -973,6 +973,76 @@ TEST(process_memory_query_uses_the_requested_process_and_range)
     CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
 }
 
+TEST(information_selectors_return_values_or_documented_errors)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t process = c->r[1];
+    c->r[1] = 0;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t event = c->r[1];
+    c->r[1] = event;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t closed = c->r[1];
+    c->r[0] = closed;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+
+    const struct { uint32_t svc, r1, r2, result; uint64_t value; } cases[] = {
+        { 0x29, CTR_CUR_PROCESS, 1, CTR_OK, 2 },
+        { 0x29, event, 1, CTR_OK, 1 },
+        { 0x29, closed, 0x32107, CTR_INVALID_HANDLE, 0 },
+        { 0x2A, 0, 0, CTR_OK, 0x12000 },
+        { 0x2A, 0, 1, CTR_OK, 0x12000 },
+        { 0x2A, 0, 2, CTR_OK, 0 },
+        { 0x2A, 0, 3, CTR_OK, 0 },
+        { 0x2A, 26, UINT32_MAX, CTR_OK, 5 },
+        { 0x2B, process, 4, CTR_OK, 2 },
+        { 0x2B, process, 5, CTR_OK, 3 },
+        { 0x2B, process, 6, CTR_OK, 0 },
+        { 0x2B, process, 7, CTR_OK, 1 },
+        { 0x2B, process, 8, CTR_OK, 0 },
+        { 0x2B, process, 9, 0xD8E007EDu, 0 },
+        { 0x2B, process, 10, 0xD8E007EDu, 0 },
+        { 0x2B, process, 11, 0xD8E007EDu, 0 },
+        { 0x2B, process, 12, 0xD8E007EDu, 0 },
+        { 0x2B, process, 13, 0xD8E007EDu, 0 },
+        { 0x2B, process, 14, 0xD8E007EDu, 0 },
+        { 0x2B, process, 15, 0xD8E007EDu, 0 },
+        { 0x2B, process, 16, 0xD8E007EDu, 0 },
+        { 0x2B, process, 17, 0xD8E007EDu, 0 },
+        { 0x2B, process, 18, 0xD8E007EDu, 0 },
+        { 0x2B, process, 19, CTR_OK, 0x100 },
+        { 0x2B, process, 20, CTR_OK, 0x0C000000 },
+        { 0x2B, event, 20, CTR_INVALID_HANDLE, 0 },
+        { 0x29, CTR_CUR_PROCESS, 0, CTR_OK, 0 },
+        { 0x29, process, 0, CTR_OK, 0 },
+        { 0x29, process, 0x32107, CTR_OK, 0 },
+        { 0x29, event, 0x32107, CTR_OK, 0 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        c->r[0] = UINT32_MAX;
+        c->r[1] = cases[i].r1;
+        c->r[2] = cases[i].r2;
+        int status = svc(c, cases[i].svc);
+        CHECK_EQ(status, RL_OK);
+        if (status != RL_OK)
+            return;
+        CHECK_EQ(c->r[0], cases[i].result);
+        if (cases[i].result == CTR_OK) {
+            uint64_t value = ((uint64_t)c->r[2] << 32) | c->r[1];
+            CHECK_EQ(value, cases[i].value);
+        }
+    }
+}
+
 static bool expect_process_info(rl_ctx *c, uint32_t selector, uint32_t result, uint32_t value)
 {
     c->r[1] = CTR_CUR_PROCESS;

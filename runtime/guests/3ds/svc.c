@@ -654,6 +654,11 @@ static int svc_handle_info(rl_ctx *c, ctr_thread *t)
         c->r[0] = CTR_INVALID_HANDLE;
         return RL_OK;
     }
+    if ((type == 0 && o->kind == CTR_K_PROCESS) || type == 0x32107) {
+        c->r[0] = CTR_OK;
+        out64(c, 0);
+        return RL_OK;
+    }
     if (type == 1) {
         c->r[0] = CTR_OK;
         out64(c, o->refs);
