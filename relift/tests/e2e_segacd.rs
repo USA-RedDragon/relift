@@ -356,7 +356,11 @@ fn authored_poll_tail(stable: bool) {
     } else {
         &[0x1039, 0x00ff, 0x800e, 0x13c0, 0x0000, 0x3000, 0x67f2]
     };
-    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(Some(sub))).unwrap();
+    relift_cache::write_if_changed(
+        &firmware,
+        &sub_built_call_table_firmware(SubTableFixture::Idle(sub)),
+    )
+    .unwrap();
     let out = relift_proc::command("python3")
         .args([
             "-c",
