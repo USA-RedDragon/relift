@@ -5,7 +5,7 @@ use relift_gpu_nv::spirv::{Module, op};
 
 /// Sea Islands table 13-5: a shift reads six bits. Keep both
 /// SPIR-V shift counts below 32, even for the unselected half.
-fn shift(m: &mut Module, code: u32, [lo, hi]: [u32; 2], n: u32) -> [u32; 2] {
+pub(super) fn shift(m: &mut Module, code: u32, [lo, hi]: [u32; 2], n: u32) -> [u32; 2] {
     let u = m.t_u32();
     let flag = m.t_bool();
     let zero = m.c_u32(0);

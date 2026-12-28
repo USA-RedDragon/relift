@@ -17,6 +17,7 @@ enum Scene {
     Valu(bool),
     Unary(u32),
     Wide(u32),
+    Packed(u32),
     FloatCompare(bool, u32),
     Integer(u32, u32, usize),
     Indexed,
@@ -722,6 +723,7 @@ fn image(scene: Scene) -> Vec<u8> {
             scene,
             Scene::Compare(_)
                 | Scene::Wide(_)
+                | Scene::Packed(_)
                 | Scene::Unary(_)
                 | Scene::Valu(_)
                 | Scene::FloatCompare(..)
@@ -734,7 +736,7 @@ fn image(scene: Scene) -> Vec<u8> {
                 (1, 0xffffffff),
             ];
             let count = match scene {
-                Scene::Valu(_) | Scene::Unary(_) | Scene::Wide(_) => 40,
+                Scene::Valu(_) | Scene::Unary(_) | Scene::Wide(_) | Scene::Packed(_) => 40,
                 Scene::FloatCompare(..) => 48,
                 _ => 15,
             };
@@ -749,6 +751,7 @@ fn image(scene: Scene) -> Vec<u8> {
                     Scene::Valu(vertex) => valu(i, vertex),
                     Scene::Unary(part) => unary(i, part),
                     Scene::Wide(part) => wide(i, part),
+                    Scene::Packed(part) => packed(i, part),
                     Scene::FloatCompare(vertex, part) => float_compare(i, vertex, part),
                     _ => unreachable!(),
                 };
@@ -1144,6 +1147,144 @@ fn wide(stripe: u32, part: u32) -> Vec<u32> {
     code
 }
 
+/// Sea Islands ch. 12: partial products use bits 47:32, BFE stops at
+/// the MSB, and the four SAD accumulations wrap. The byte conversions
+/// use all eight combinations of output scaling and saturation.
+fn packed(stripe: u32, part: u32) -> Vec<u32> {
+    let i = part * 5 + stripe % 5;
+    let (a, b, c) = [
+        (0u32, 0u32, 0u32),
+        (0xffffffff, 0x7fffffff, 0x12345671),
+        (0x80000000, 31, 31),
+        (0x01808001, 0xffff8001, 17),
+        (0x7f010204, 0x14000008, 0xffffffff),
+        (0xff77f000, 0x0100000c, 8),
+        (0x12345678, 0x879abcde, 0xaabbccdd),
+        (0xabcdef01, 0x67123456, 0x89abcdef),
+        (0xff800008, 0x7fffff, 0xffffffe0),
+        (0xffffffff, 0xffffffff, 0xffffffff),
+        (0x007fffff, 0x007fffff, 31),
+        (0x00800000, 0x00800000, 12),
+        (0x7fff, 0x8000, 0x80000000),
+        (0x8001, 0xffff, 0x01010101),
+        (0x10000, 0x10001, 0xf0f0f0f0),
+        (0x10000000, 0x40000000, 12),
+        (0xabcdef81, 0x10203, 15),
+        (0x0ff0ff0f, 0x7fffffff, 3),
+        (0xffffffff, 1, 2),
+        (0x12340001, 0xffffffff, 0xff00ff00),
+    ][i as usize];
+    let group = stripe / 5;
+    let mut code = vec![
+        0x7e0002f2, 0x7e020280, 0x7e0402ff, a, 0x7e0602ff, b, 0x7e0802ff, c,
+    ];
+    let signed = |x: u32| i64::from((x << 8) as i32 >> 8);
+    let narrow = |x: u32| (x as i32).clamp(-32768, 32767) as u16 as u32;
+    let ps = signed(a) * signed(b);
+    let pu = u64::from(a & 0xffffff) * u64::from(b & 0xffffff);
+    let off = b & 31;
+    let width = (c & 31).min(32 - off);
+    let field = (a >> off) & ((1 << width) - 1);
+    let sx = if width == 0 {
+        0
+    } else {
+        ((field << (32 - width)) as i32 >> (32 - width)) as u32
+    };
+    let mut lerp = 0;
+    let mut sad = 0;
+    for shift in [0, 8, 16, 24] {
+        let x = (a >> shift) & 255;
+        let y = (b >> shift) & 255;
+        lerp |= ((x + y + ((c >> shift) & 1)) >> 1) << shift;
+        sad += x.abs_diff(y);
+    }
+    let binary = [
+        (0x10a, (ps >> 32) as u32),
+        (0x10c, (pu >> 32) as u32),
+        (0x130, a.min(65535) | (b.min(65535) << 16)),
+        (0x131, narrow(a) | (narrow(b) << 16)),
+    ];
+    let long = [
+        (0x142, (ps as u32).wrapping_add(c)),
+        (0x143, (pu as u32).wrapping_add(c)),
+        (0x148, field),
+        (0x149, sx),
+        (0x14a, (a & b) | (!a & c)),
+        (0x14d, lerp),
+        (
+            0x14e,
+            (((u64::from(a) << 32) | u64::from(b)) >> (c & 31)) as u32,
+        ),
+        (0x15a, c.wrapping_add(sad)),
+        (0x15b, c.wrapping_add(sad << 16)),
+        (
+            0x15c,
+            c.wrapping_add((a >> 16).abs_diff(b >> 16) + (a & 65535).abs_diff(b & 65535)),
+        ),
+        (0x15d, c.wrapping_add(a.abs_diff(b))),
+        (0x16a, ((u64::from(a) * u64::from(b)) >> 32) as u32),
+        (
+            0x16c,
+            ((i64::from(a as i32) * i64::from(b as i32)) >> 32) as u32,
+        ),
+    ];
+    let mode = if group == 7 { i % 8 } else { 0 };
+    let bytes = [0, 1, 2, 3].map(|j| {
+        let v = ((a >> (j * 8)) & 255) as f32 * [1., 2., 4., 0.5][mode as usize % 4];
+        (0x191 + j, if mode >= 4 { v.min(1.) } else { v }.to_bits())
+    });
+    let cases: &[(u32, u32)] = match group {
+        0..=2 => &binary,
+        3 => &long[..7],
+        4 => &long[7..],
+        _ => &bytes,
+    };
+    for &(op, expected) in cases {
+        match group {
+            0 => code.push(((op - 0x100) << 25) | 0xa0702),
+            1 => code.extend([((op - 0x100) << 25) | 0xa06ff, a]),
+            5 => code.push(0x7e0a0102 | ((op - 0x180) << 9)),
+            6 => code.extend([0x7e0a00ff | ((op - 0x180) << 9), a]),
+            7 => code.extend([
+                0xd0000005 | (op << 17) | ((mode >> 2) << 11),
+                0x102 | ((mode & 3) << 27),
+            ]),
+            _ => code.extend([
+                0xd0000005 | (op << 17),
+                0x102
+                    | (0x103 << 9)
+                    | if (0x142..=0x15d).contains(&op) {
+                        0x104 << 18
+                    } else {
+                        0
+                    },
+            ]),
+        }
+        code.extend([0x7d040aff, expected, 0x00000080]);
+    }
+    if matches!(group, 5 | 6) {
+        for n in [i % 16, (i + 8) % 16] {
+            let v = ((n << 28) as i32 >> 28) as f32 / 16.;
+            if group == 5 {
+                code.push(0x7e0a1c80 | n);
+            } else {
+                code.extend([0x7e0a1cff, n]);
+            }
+            code.extend([0x7d040aff, v.to_bits(), 0x00000080]);
+        }
+    }
+    code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+    assert!(code.len() <= 64);
+    code
+}
+
+#[test]
+fn ps4_gnm_packed() {
+    for part in 0..4 {
+        show(Scene::Packed(part));
+    }
+}
+
 #[test]
 fn ps4_gnm_wide() {
     show(Scene::Wide(0));
@@ -1267,6 +1408,7 @@ fn show(scene: Scene) {
         Scene::Valu(true) => "ps4-valu-vs",
         Scene::Unary(0) => "ps4-unary",
         Scene::Wide(0) => "ps4-wide",
+        Scene::Packed(_) => "ps4-packed",
         Scene::Wide(_) => "ps4-wide-more",
         Scene::Unary(_) => "ps4-unary-more",
         Scene::Valu(false) => "ps4-valu-ps",

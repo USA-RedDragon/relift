@@ -19,10 +19,13 @@ fn ordered(m: &mut Module, a: u32, b: u32, signed: bool, maximum: bool) -> u32 {
 }
 
 pub(super) fn ternary(opcode: u32) -> bool {
-    matches!(opcode, 0x152 | 0x153 | 0x155 | 0x156 | 0x158 | 0x159)
+    matches!(opcode, 0x142 | 0x143 | 0x148..=0x14a | 0x14d | 0x14e | 0x15a..=0x15d | 0x152 | 0x153 | 0x155 | 0x156 | 0x158 | 0x159)
 }
 
 pub(super) fn three(m: &mut Module, opcode: u32, a: u32, b: u32, c: u32) -> u32 {
+    if !(0x152..=0x159).contains(&opcode) {
+        return super::packed::three(m, opcode, a, b, c);
+    }
     let signed = matches!(opcode, 0x152 | 0x155 | 0x158);
     if opcode >= 0x158 {
         let lo = ordered(m, a, b, signed, false);
@@ -38,6 +41,7 @@ pub(super) fn three(m: &mut Module, opcode: u32, a: u32, b: u32, c: u32) -> u32 
 pub(super) fn binary(m: &mut Module, opcode: u32, a: u32, b: u32) -> Result<u32, String> {
     let u = m.t_u32();
     Ok(match opcode {
+        0x10a | 0x10c | 0x130 | 0x131 | 0x16a | 0x16c => super::packed::binary(m, opcode, a, b),
         0x111..=0x114 => ordered(m, a, b, opcode < 0x113, opcode & 1 == 0),
         0x115..=0x11a => {
             let (value, shift) = if opcode & 1 == 0 { (b, a) } else { (a, b) };

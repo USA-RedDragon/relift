@@ -5,6 +5,7 @@
 
 mod float;
 mod integer;
+mod packed;
 mod sop1;
 mod sop2;
 mod vopc;
@@ -97,6 +98,7 @@ fn logic(m: &mut Module, opcode: u32, a: u32, b: Option<u32>) -> Result<u32, Str
     let uint = m.t_u32();
     Ok(match opcode {
         0x181 => a,
+        0x18e | 0x191..=0x194 => packed::convert(m, opcode, a, 0, false),
         0x1b7 => m.emit(op::NOT, uint, &[a]),
         0x1b8 => m.emit(op::BIT_REVERSE, uint, &[a]),
         0x1b9..=0x1bb => sop1::search(m, [21, 19, 23][(opcode - 0x1b9) as usize], [a, a], false),
@@ -320,6 +322,15 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
+            if (0x191..=0x194).contains(&opcode) {
+                if word & 0x1f700 != 0 || args & 0xe7fffe00 != 0 {
+                    return Err("gfx7: invalid byte conversion modifiers".into());
+                }
+                let a = source(&mut m, &v, &s, args & 511)?;
+                v[word as u8 as usize] =
+                    packed::convert(&mut m, opcode, a, (args >> 27) & 3, word & 0x800 != 0);
+                continue;
+            }
             let three = integer::ternary(opcode);
             if opcode < 32 {
                 if word & 0x1fc00 != 0 || args & 0x9ffc0000 != 0 {
@@ -531,7 +542,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         };
         if word >> 25 == 0x3f {
             v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
-        } else if matches!(word >> 25, 9 | 11 | 0x11..=0x1e | 0x22) {
+        } else if matches!(word >> 25, 9..=12 | 0x11..=0x1e | 0x22 | 0x30 | 0x31) {
             v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;
         } else if word >> 25 == 0 {
             let bit = masks[vopc::VCC / 2].ok_or("gfx7: undefined VCC")?;

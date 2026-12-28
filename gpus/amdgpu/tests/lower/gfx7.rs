@@ -39,9 +39,11 @@ fn gfx7_integer_compare_forms() {
 #[test]
 fn gfx7_valu_integer_forms() {
     for opcode in (0x111..=0x11a).chain([
-        0x11e, 0x122, 0x152, 0x153, 0x155, 0x156, 0x158, 0x159, 0x169, 0x16b,
+        0x10a, 0x10c, 0x130, 0x131, 0x142, 0x143, 0x148, 0x149, 0x14a, 0x14d, 0x14e, 0x15a, 0x15b,
+        0x15c, 0x15d, 0x16a, 0x16c, 0x11e, 0x122, 0x152, 0x153, 0x155, 0x156, 0x158, 0x159, 0x169,
+        0x16b,
     ]) {
-        let ternary = (0x152..=0x159).contains(&opcode);
+        let ternary = (0x142..=0x15d).contains(&opcode);
         let wide = 0xd0000003 | (opcode << 17);
         let rhs = (0x101 << 9) | if ternary { 0x102 << 18 } else { 0 };
         let shader = |instruction: &[u32]| {
@@ -71,6 +73,27 @@ fn gfx7_valu_integer_forms() {
         }
         for bit in (if ternary { 27 } else { 18 })..32 {
             assert!(shader(&[wide, rhs | (1 << bit)]).is_err());
+        }
+    }
+}
+#[test]
+fn gfx7_byte_conversions() {
+    for opcode in 0x191..=0x194 {
+        let shader = |modifiers: u32, args: u32| {
+            let mut code = PS.to_vec();
+            code.splice(2..2, [0xd0000001 | (opcode << 17) | modifiers, args]);
+            lower(&code, true)
+        };
+        for scale in 0..4 {
+            for clamp in [0, 0x800] {
+                spirv_val(&shader(clamp, 0x101 | (scale << 27)).unwrap());
+            }
+        }
+        for bit in (8..11).chain(12..17) {
+            assert!(shader(1 << bit, 0x101).is_err());
+        }
+        for bit in (9..27).chain(29..32) {
+            assert!(shader(0, 0x101 | (1 << bit)).is_err());
         }
     }
 }
