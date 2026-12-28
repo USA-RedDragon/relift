@@ -831,6 +831,67 @@ TEST(the_nand_check_takes_a_plain_mbr_and_fat_and_refuses_random_bytes)
     ram_close(&good->b);
 }
 
+TEST(emmc_decrypted_image_persists_exact_sector_without_exposing_footer)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "nds_emmc_image_XXXXXX"));
+    char path[PATH_MAX], err[256] = "";
+    snprintf(path, sizeof path, "%s/nand.bin", dir.path);
+    ramdev *seed = fat_image(false);
+    const uint32_t at = 8190u * 512u;
+    for (unsigned i = 0; i < 256; i++) {
+        put16(seed->data + at + i * 2, (uint16_t)(0x5100u | i));
+        put16(seed->data + at + 512 + i * 2, (uint16_t)(0x6200u | i));
+    }
+    const uint8_t footer[] = {0x41, 0xAD, 0x32, 0xD7, 0x5B};
+    CHECK(rl_file_save_complete(rl_file_save_write(path, seed->data, 8192u * 512u)));
+    FILE *file = fopen(path, "ab");
+    CHECK(file != NULL);
+    CHECK_EQ(fwrite(footer, 1, sizeof footer, file), sizeof footer);
+    CHECK_EQ(fclose(file), 0);
+    ram_close(&seed->b);
+
+    ndst *t = machine(true);
+    rl_nds_blockdev *d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_EMMC, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(d->sectors, 8192);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, d), 0);
+    emmc_init(t);
+    CHECK_EQ(cmd(t, 17, at) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(r7(t, SD(0x30), 2), 0x5100u | i);
+    CHECK_EQ(cmd(t, 24, at) & (TXRQ | DATAEND), TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0x7300u | (255u - i));
+    advance(t, 20000);
+    const uint32_t data_timeout = 1u << 19;
+    CHECK_EQ(status(t) & (DATAEND | data_timeout), DATAEND);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, NULL), 0);
+
+    d = rl_nds_blockdev_open(path, RL_NDS_STORAGE_EMMC, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(d->sectors, 8192);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, d), 0);
+    emmc_init(t);
+    CHECK_EQ(cmd(t, 17, at) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(r7(t, SD(0x30), 2), 0x7300u | (255u - i));
+    CHECK_EQ(cmd(t, 17, at + 512) & (RXRDY | DATAEND), RXRDY | DATAEND);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(r7(t, SD(0x30), 2), 0x6200u | i);
+    CHECK_EQ(cmd(t, 17, at + 1024) & (RXRDY | DATAEND), 0);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, NULL), 0);
+
+    file = fopen(path, "rb");
+    CHECK(file != NULL);
+    CHECK_EQ(fseek(file, 8192L * 512L, SEEK_SET), 0);
+    uint8_t saved[sizeof footer];
+    CHECK_EQ(fread(saved, 1, sizeof saved, file), sizeof saved);
+    CHECK_EQ(memcmp(saved, footer, sizeof footer), 0);
+    CHECK_EQ(fgetc(file), EOF);
+    CHECK_EQ(fclose(file), 0);
+}
+
 TEST(sd_truncated_host_image_does_not_publish_a_zero_block)
 {
     T_SCOPED_DIR(dir);
