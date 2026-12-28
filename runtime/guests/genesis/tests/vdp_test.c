@@ -567,6 +567,47 @@ TEST(md_vdp_plane_a_tile_draws_and_backdrop_elsewhere)
     CHECK_EQ(v.height, 224u);
 }
 
+static bool external_pixel(void *opaque, uint32_t x, uint32_t y, uint32_t *rgb)
+{
+    unsigned *first_line_pixels = opaque;
+    if (y != 0)
+        return false;
+    (*first_line_pixels)++;
+    *rgb = 0x1382ef;
+    return x != 9;
+}
+
+static void check_underlay(bool h40)
+{
+    static uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
+    picture_setup(h40);
+    v.cram[0] = 7;
+    map_a(0, 0, 1);
+    show();
+    md_picture(&v, rgb);
+    CHECK_EQ(rgb[0], 255);
+    CHECK_EQ(rgb[8 * 3], 255);
+    CHECK_EQ(rgb[8 * 3 + 2], 0);
+    unsigned pixels = 0;
+    const md_vdp_underlay device = {.opaque = &pixels, .pixel = external_pixel};
+    v.underlay = &device;
+    md_picture(&v, rgb);
+    CHECK_EQ(rgb[0], 255);
+    CHECK_EQ(rgb[8 * 3], 0x13);
+    CHECK_EQ(rgb[8 * 3 + 1], 0x82);
+    CHECK_EQ(rgb[8 * 3 + 2], 0xef);
+    CHECK_EQ(rgb[9 * 3], 255);
+    CHECK_EQ(rgb[9 * 3 + 2], 0);
+    CHECK_EQ(pixels, h40 ? 312 : 248);
+    v.underlay = NULL;
+}
+
+TEST(md_vdp_cartridge_underlay_uses_backdrop_signal_not_rgb)
+{
+    check_underlay(false);
+    check_underlay(true);
+}
+
 TEST(md_vdp_h32_plane_and_hscroll_and_vscroll)
 {
     picture_setup(false);

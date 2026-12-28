@@ -1463,12 +1463,14 @@ void md_vdp_reset(md_vdp *v, bool pal)
     md_vdp_irq_fn *on_irq = v->on_irq;
     md_vdp_z80_int_fn *on_z80_int = v->on_z80_int;
     md_vdp_dma_read_fn *dma_read = v->dma_read;
+    const md_vdp_underlay *underlay = v->underlay;
     void *user = v->user;
     memset(v, 0, sizeof *v);
     v->on_frame = on_frame;
     v->on_irq = on_irq;
     v->on_z80_int = on_z80_int;
     v->dma_read = dma_read;
+    v->underlay = underlay;
     v->user = user;
     v->pal = pal;
     sms_vdp_reset(&v->sms, SMS_VDP_MS, 2, pal);

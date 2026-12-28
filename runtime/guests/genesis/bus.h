@@ -119,6 +119,8 @@ typedef struct md_cart {
     bool spi_eeprom;
     /** @brief The Rainbow board adds a selectable eight-bit bank register mode to the SSF2 layout. */
     bool rainbow;
+    /** @brief Optional cartridge video source behind the VDP backdrop. */
+    const struct md_vdp_underlay *underlay;
 } md_cart;
 
 /**

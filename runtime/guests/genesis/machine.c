@@ -419,6 +419,7 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
     m->vdp.on_irq = irq;
     m->vdp.on_z80_int = zint;
     m->vdp.dma_read = dma;
+    m->vdp.underlay = cart.underlay;
     md_vdp_reset(&m->vdp, cfg->pal);
     s->request = (rl_event){.fire = request, .opaque = m};
     s->video = (rl_event){.fire = video, .opaque = m};

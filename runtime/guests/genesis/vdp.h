@@ -52,6 +52,12 @@ typedef void md_vdp_z80_int_fn(void *user, bool line);
 /** @brief A DMA source read: the 68000 bus word at addr, at master clock now. */
 typedef uint16_t md_vdp_dma_read_fn(void *user, uint64_t now, uint32_t addr);
 
+/** @brief Supply 0xRRGGBB at an active-area coordinate where /YS is low; false preserves console RGB. */
+typedef struct md_vdp_underlay {
+    void *opaque;
+    bool (*pixel)(void *opaque, uint32_t x, uint32_t y, uint32_t *rgb);
+} md_vdp_underlay;
+
 /** @brief A FIFO entry or the prefetch. */
 typedef struct md_vdp_slot {
     uint8_t target;
@@ -232,6 +238,7 @@ typedef struct md_vdp {
     md_vdp_irq_fn *on_irq;
     md_vdp_z80_int_fn *on_z80_int;
     md_vdp_dma_read_fn *dma_read;
+    const md_vdp_underlay *underlay;
     void *user;
 } md_vdp;
 

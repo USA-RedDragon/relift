@@ -40,6 +40,19 @@ static void rgb_span(uint8_t *rgb, const uint16_t *pixels, uint32_t count)
 void md_picture(const md_vdp *vdp, uint8_t *rgb)
 {
     rgb_span(rgb, vdp->pixels, vdp->height * MD_VDP_W);
+    const md_vdp_underlay *source = vdp->underlay;
+    if (!source || !source->pixel)
+        return;
+    for (uint32_t y = 0; y < vdp->height; y++) {
+        for (uint32_t x = 0; x < vdp->row_width[y]; x++) {
+            uint32_t i = y * MD_VDP_W + x, color;
+            if (!(vdp->pixels[i] & (1u << 11)) || !source->pixel(source->opaque, x, y, &color))
+                continue;
+            rgb[i * 3] = (uint8_t)(color >> 16);
+            rgb[i * 3 + 1] = (uint8_t)(color >> 8);
+            rgb[i * 3 + 2] = (uint8_t)color;
+        }
+    }
 }
 
 void md_dump_picture(const md_vdp *vdp, uint8_t *rgb, uint32_t *width, uint32_t *height)
