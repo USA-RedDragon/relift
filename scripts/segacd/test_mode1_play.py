@@ -18,14 +18,18 @@ def fixture(mutation):
     track = 3 if mutation == "track" else 2
     cue = tuple(word for i, value in enumerate((0x0B00, track, 0, 0, 4 - track))
                 for word in (0x31FC, value, 0x8042 + 2 * i))
+    enable = 0 if mutation == "irq" else 0x10
+    refresh = drive_command(2)
+    if mutation == "stale":
+        refresh = (0x5278, 0x7D40, 0x0C78, 5, 0x7D40, 0x671E, *refresh)
     return authored_firmware({
-        (0x10, 0x0400): (0x31FC, 4, 0x8036, 0x4E75),
+        (0x10, 0x0400): (0x31FC, enable, 0x8032, 0x46FC, 0x2000, 0x31FC, 4, 0x8036, 0x4E75),
         (0x11, 0x0500): (0x0C50, 2, 0x6702, 0x4E75, *cue, 0x4E75),
-        (0x80, 0x0600): (*drive_command(2), 0x023C, 0xFE, 0x4E75),
+        (0x80, 0x0600): (*refresh, 0x023C, 0xFE, 0x4E75),
         (2, 0x0700): (*command(1), 0x4E75),
         (3, 0x0800): (*command(6), 0x4E75),
         (4, 0x0900): (*command(7), 0x4E75),
-    })
+    }, segments={28 * 4: (0, 0x0A00), 0x0A00: (0x4E73,)})
 
 
 class PlaybackProbe(unittest.TestCase):
@@ -35,7 +39,9 @@ class PlaybackProbe(unittest.TestCase):
         controls = ((None, ("pass",) * 4), ("track", ("fail", setup, setup, setup)),
                     (1, ("pass", "fail", "pass", "pass")),
                     (6, ("pass", "pass", "fail", "not run: setup mismatch in MSCPAUSEON")),
-                    (7, ("pass", "pass", "pass", "fail")))
+                    (7, ("pass", "pass", "pass", "fail")),
+                    ("irq", ("not run: missing CDD interrupt",) * 4),
+                    ("stale", ("pass", "pass", "not run: stale CDD packet", "not run: stale CDD packet")))
         with tempfile.TemporaryDirectory() as work:
             image = Path(work) / "authored.bin"
             for mutation, outcomes in controls:
@@ -46,7 +52,7 @@ class PlaybackProbe(unittest.TestCase):
                                             capture_output=True, check=False)
                     expected = [f"{name}\t{result}" for name, result in zip(names, outcomes, strict=True)]
                     self.assertEqual(result.stdout.decode().splitlines(), expected)
-                    self.assertEqual(result.returncode, int(mutation is not None))
+                    self.assertEqual(result.returncode, 2 if mutation in ("irq", "stale") else int(mutation is not None))
                     self.assertEqual(result.stderr, b"")
 
 

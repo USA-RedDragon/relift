@@ -9,7 +9,7 @@ import unittest
 SCRIPT = Path(__file__).with_name("mode1_probe.py")
 
 
-def authored_firmware(handlers):
+def authored_firmware(handlers, *, segments=None):
     image = bytearray(0x20000)
     struct.pack_into(">4H", image, 0, 0x00FF, 0xFF00, 0, 0x0200)
     boot = [0x13FC, 2, 0xA1, 0x2001, 0x33FC, 0, 0xA1, 0x2002]
@@ -21,6 +21,7 @@ def authored_firmware(handlers):
         0x0370: (0x41F8, 0x7D00, 0x4E75),
         0x5F22: (0x4EF9, 0, 0x0300),
     }
+    sub.update(segments or {})
     sub.update({address: body for (_, address), body in handlers.items()})
     for address, segment in sub.items():
         for index, word in enumerate(segment):
