@@ -1519,11 +1519,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     }
     bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
     rl_orbis_pm4_draw routed;
-    if (!error && !ngg && pair->vertex && (pair->vertex->requirements & RL_ORBIS_VS_CONSTANT_POS)) {
+    if (!error && pair->vertex && (ngg ? !(pair->vertex->requirements & RL_ORBIS_GS_PARAM0) :
+                                   (pair->vertex->requirements & RL_ORBIS_VS_CONSTANT_POS) != 0)) {
         uint32_t flags = pair->vertex->requirements;
         unsigned layer = (flags & RL_ORBIS_VS_LAYER) >> 19, vp = (flags & RL_ORBIS_VS_VIEWPORT) >> 27;
         if (flags & RL_ORBIS_VS_USER_ROUTE) {
-            unsigned reg = 0x2C4C + layer;
+            unsigned reg = (ngg ? 0x2C8C : 0x2C4C) + layer;
             if (layer >= pair->vertex->user_sgprs || !p->written[RL_PM4_SH][reg - p->profile->ranges[RL_PM4_SH].first])
                 return rl_orbis_pm4_fail(p, k, "missing VS route user SGPR %u", layer);
             uint32_t route = rl_orbis_pm4_reg(p, reg), ctrl = rl_orbis_pm4_reg(p, 0xA207);
@@ -1556,6 +1557,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair->vertex) {
         uint32_t flags = pair->vertex->requirements;
+        if (flags & RL_ORBIS_VS_USER_ROUTE)
+            flags &= RL_ORBIS_GS_VERTEX_PASSTHROUGH;
         if ((flags & RL_ORBIS_GS_RAW_BUFFER) && !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH))
             rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER needs passthrough");
         if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER |

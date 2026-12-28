@@ -353,6 +353,36 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
     Ok(flags)
 }
 
+/// The merged ABI starts user SGPRs at s8. The zero-user NGG proof
+/// reserves v8 for the zero-based single instance, and accepts only
+/// single-dword scalar destinations or EXEC. Move the sole final v8
+/// assignment to draw selection; keep all other dataflow checks intact.
+fn ngg_route(program: &mut Vec<Inst>, users: u32, control: u32) -> Result<u32, String> {
+    let kind = match control {
+        0x01240000 => 3,
+        0x01280000 => 4,
+        0x012c0000 => 5,
+        _ => return Err("NGG POS1 route control".into()),
+    };
+    let pos = program
+        .iter()
+        .position(|i| i.raw[0] == 0xf80000d4 && i.raw[1] >> 16 & 255 == 8)
+        .and_then(|n| n.checked_sub(1))
+        .ok_or("NGG POS1 route export")?;
+    let mov = program[pos].raw[0];
+    let user = (mov & 511).wrapping_sub(8);
+    if mov & !511 != 0x7e100200
+        || user >= users
+        || program[..pos]
+            .iter()
+            .any(|i| i.name().starts_with("S_") && (i.raw[0] >> 16 & 127) == user + 8)
+    {
+        return Err("NGG POS1 requires untouched user SGPR".into());
+    }
+    program.remove(pos);
+    Ok(0x80000000 | (user << 19) | (kind << 16))
+}
+
 impl Catalog {
     fn add(&mut self, loads: Loads<'_>, addr: u64, pc: u64, h: &[u8]) -> Result<(), String> {
         let len = word(&h[68..]) as usize;
@@ -378,7 +408,7 @@ impl Catalog {
         if h[90] == 2 && sh.contains_key(&0x48) {
             return self.vertex(&sh, &ctx, pc, data);
         }
-        let (code, program) = reachable(data)?;
+        let (code, mut program) = reachable(data)?;
         if h[90] == 2 {
             if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {
                 return Err("NGG ES program registers".into());
@@ -388,7 +418,10 @@ impl Catalog {
             let parameter = program
                 .iter()
                 .find(|i| i.name() == "EXP" && i.field("TGT") == Some(32));
+            let user_route =
+                parameter.is_none() && sh.get(&0x8b).is_some_and(|r| r & 0x0800003e != 0);
             let (config, position, control, flags) = match parameter {
+                None if user_route => (0x80, 0x44, *ctx.get(&0x207).ok_or("NGG route control")?, 0),
                 Some(i) if i.field("EN") == Some(15) => (0, 4, 0, PARAM0 | PARAM0_ZW),
                 Some(_) => (0, 4, 0, PARAM0),
                 None => (0x80, 0x44, 0x1240000, 0),
@@ -415,11 +448,16 @@ impl Catalog {
             if users > 32 || mode & 0x3000 != 0 {
                 return Err("NGG user SGPRs or non-nearest rounding".into());
             }
+            let (route, inputs) = if user_route {
+                (ngg_route(&mut program, users, control)?, 0)
+            } else {
+                (0, users)
+            };
             const VERTEX_PASSTHROUGH: u32 = 1;
             const RAW_BUFFER: u32 = 4;
             let (spv, raw) = relift_gpu_amdgpu::lower::lower_ngg_window(
                 &program,
-                &Options::graphics(Stage::Geometry, users, 0),
+                &Options::graphics(Stage::Geometry, inputs, 0),
             )
             .map_err(|e| e.to_string())?;
             for wave in [32, 64] {
@@ -432,6 +470,7 @@ impl Catalog {
                     colour: 0,
                     wave,
                     requirements: VERTEX_PASSTHROUGH
+                        | route
                         | (extra << 8)
                         | flags
                         | if raw.is_some() { RAW_BUFFER } else { 0 },

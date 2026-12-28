@@ -563,7 +563,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     unsigned end = view >> 13;
     uint32_t out = rl_orbis_pm4_reg(p, 0xA207);
-    bool layer = (out == 0x01240000 || out == 0x012C0000) && !(rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13));
+    bool layer = out == 0x01240000 || out == 0x012C0000;
     if (end < slice || end > last || size >> 28 || (end != slice && !layer))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_VIEW slice or mip", i);
     else

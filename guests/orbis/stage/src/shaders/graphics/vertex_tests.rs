@@ -298,8 +298,17 @@ fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String
     h[92] = 4;
     for (pair, (reg, value)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
         (0x1b1u32, config),
-        (0x1c3, 4),
-        (0x207, 0),
+        (0x1c3, if config == 128 { 0x44 } else { 4 }),
+        (
+            0x207,
+            if config == 128 && users > 0 {
+                0x012c0000
+            } else if config == 128 {
+                0x01240000
+            } else {
+                0
+            },
+        ),
         (0x1c2, 1),
         (0x2d3, 1),
         (0x2e4, 0),
@@ -321,6 +330,25 @@ const NGG: [u32; 14] = [
     0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000, 0xbf900009,
     0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
 ];
+
+#[test]
+fn ngg_user_route_reuses_single_instance_projection() {
+    let mut p = NGG.to_vec();
+    p.extend([
+        0x7e140b05, 0x7e1802f2, 0xf80000d4, 0x00080000, 0xf80008cf, 0x0c0a0c0a, 0xbf810000,
+    ]);
+    let reference = ngg_catalog(&p, 0, 128).unwrap();
+    p.insert(16, 0x7e100209);
+    let routed = ngg_catalog(&p, 2, 128).unwrap();
+    assert_eq!(routed.entries.len(), 2);
+    for (k, (_, spv)) in routed.entries {
+        assert_eq!(k.requirements, 0x800d0001);
+        assert_eq!(spv, reference.entries.values().next().unwrap().1);
+    }
+    assert!(ngg_catalog(&p, 1, 128).is_err());
+    p[16] = 0x7e100210;
+    assert!(ngg_catalog(&p, 9, 128).is_err());
+}
 
 #[test]
 fn new_ngg_parameter_count_matches_registers() {

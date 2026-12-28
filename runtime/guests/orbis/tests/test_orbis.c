@@ -4777,6 +4777,39 @@ static void submit_graphics(enum graphics_feature feature)
         draw[32] = 32;
         draw[20] = 31;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "GE_MAX_OUTPUT_PER_SUBGROUP"));
+        uint32_t code[sizeof PrimCode / 4 + 1];
+        memcpy(code, PrimCode, 24 * 4);
+        code[24] = 0x7E100209;
+        memcpy(code + 25, PrimCode + 24, sizeof PrimCode - 24 * 4);
+        memcpy(g_data + (SHADER - DATA), code, sizeof code);
+        stages[0].code = code;
+        stages[0].code_bytes = sizeof code;
+        stages[0].user_sgprs = 2;
+        stages[0].requirements = 0x800D0001;
+        segs[1].size = 0x8000;
+        g_data[0x58] = 1;
+        g_data[0x64] = 6;
+        uint32_t route[] = {
+            0xC0016900, 0x318, (DATA + 0x4000) >> 8, 0xC0016900, 0x31B, 2 << 13,
+            0xC0016900, 0x3B8, (1 << 24) | 2, 0xC0016900, 0x292, 2,
+            0xC0066900, 0x115, 0x40800000, 0x40800000, 0x41000000, 0x41000000, 0x3F800000, 0,
+            0xC0026900, 0x96, 0x80020003, 0x000D000C, 0xC0026900, 0x94, 0x80000000, 0x00100010,
+            0xC0016900, 0x207, 0x012C0000, 0xC0037600, 0x8B, (3 << 16) | 4, 0xFFFFFFFF, 0x10001,
+        };
+        uint32_t total = extended + 9 + sizeof route / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &total, 4);
+        memcpy(draw, group, 36);
+        memcpy(draw + 36, route, sizeof route);
+        memcpy(draw + 36 + sizeof route, commands + prefix, 44);
+        int routed = in_child(run_it, &a, out, sizeof out);
+        if (routed != 33)
+            fprintf(stderr, "ngg route: %s", out);
+        CHECK_EQ(routed, 33);
+        route[sizeof route / 4 - 1] = 2;
+        memcpy(draw + 36, route, sizeof route);
+        g_data[0x58] = 2;
+        g_data[0x64] = 0;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         return;
     }
     stages[0].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH;

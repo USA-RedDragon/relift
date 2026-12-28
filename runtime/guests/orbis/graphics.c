@@ -127,7 +127,14 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         "USE_VTX_KILL_FLAG", "VS_OUT_MISC_VEC_ENA", "VS_OUT_CCDIST0_VEC_ENA", "VS_OUT_CCDIST1_VEC_ENA",
         "VS_OUT_MISC_SIDE_BUS_ENA", "USE_VTX_GS_CUT_FLAG", "USE_VTX_SHD_OBJPRIM_ID", "USE_VTX_LINE_WIDTH",
     };
-    uint32_t delta = param ? out : out ^ ((1u << 18) | (1u << 21) | (1u << 24));
+    uint32_t expected = param ? 0 : 0x01240000;
+    if (flags & RL_ORBIS_VS_USER_ROUTE) {
+        unsigned kind = (flags & RL_ORBIS_VS_CONSTANT_POS) >> 16;
+        if (kind < 3 || kind > 5 || (flags & 0x7F00FFFF) != RL_ORBIS_GS_VERTEX_PASSTHROUGH)
+            issue(pair, "unsupported NGG requirements for POS1");
+        expected = kind == 5 ? 0x012C0000 : kind == 4 ? 0x01280000 : 0x01240000;
+    }
+    uint32_t delta = out ^ expected;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
         if (delta & (1u << (16 + i)))
             issue(pair, fields[i]);
