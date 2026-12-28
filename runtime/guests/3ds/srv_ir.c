@@ -393,15 +393,14 @@ const ctr_service ctr_srv_irrst = { "ir:rst", irrst_handle, irrst_name };
 
 /** @brief 3dbrew IRUSER Shared Memory: status and buffer-info records are
  * local for InitializeIrnop and interleaved with packet arrays for Shared. */
-static uint8_t *metadata(void)
+static bool metadata(uint32_t offset, const uint8_t *bytes, uint32_t size)
 {
-    if (!user.shared)
-        return user.local;
-    ctr_memblock *b = user.block;
-    ctr_memblock *owner = b->has_shm ? b : b->backing;
-    if (!owner || !owner->has_shm || owner->private_map)
-        return NULL;
-    return (uint8_t *)owner->shm.host + b->backing_offset;
+    if (user.shared)
+        return ctr_memblock_write(user.block, offset, bytes, size);
+    if (offset > sizeof user.local || size > sizeof user.local - offset)
+        return false;
+    memcpy(user.local + offset, bytes, size);
+    return true;
 }
 
 static int init_user(ctr_call *k)
@@ -417,7 +416,7 @@ static int init_user(ctr_call *k)
     if (!p[1] || p[1] > block->size || (uint64_t)p[2] + p[4] + (shared ? 0x30 : 0) > p[1] ||
         p[3] > p[2] / 8 || p[5] > p[4] / 8)
         return ctr_reply(k, CTR_INVALID_SIZE, 1);
-    if (!(block->other_perm & CTR_PERM_W) || (!block->has_shm && !block->backing))
+    if (!(block->other_perm & CTR_PERM_W) || (!block->has_shm && !block->backing && !block->run_count))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     if (p[6] < 3 || p[6] > 18)
         return ctr_reply(k, CTR_INVALID_ENUM, 1);
@@ -426,14 +425,11 @@ static int init_user(ctr_call *k)
     ctr_obj_ref(&block->o);
     user.shared = shared;
     user.rx_size = shared ? p[2] : 0;
-    uint8_t *header = metadata();
-    if (!header) {
+    const uint8_t header[0x20] = {[14] = 1};
+    if (!metadata(0, header, sizeof header) || !metadata(0x20 + user.rx_size, (uint8_t[16]){0}, 16)) {
         release_user();
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     }
-    memset(header, 0, 0x20);
-    header[14] = 1;
-    memset(header + 0x20 + user.rx_size, 0, 0x10);
     return ctr_reply(k, CTR_OK, 1);
 }
 
@@ -456,14 +452,10 @@ static int user_command(ctr_call *k)
             return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
         return copy_handles(k, &(*e)->o, NULL);
     }
-    uint8_t *header = metadata();
-    if (!header)
-        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
-    if (id == 0x1a)
-        header[11] = (uint8_t)k->cmd[1];
-    else
-        memset(header + (id == 3 ? 0x10 : 0x20 + user.rx_size), 0, 12);
-    return ctr_reply(k, CTR_OK, 1);
+    uint8_t machine = (uint8_t)k->cmd[1];
+    bool ok = id == 0x1a ? metadata(11, &machine, 1) :
+              metadata(id == 3 ? 0x10 : 0x20 + user.rx_size, (uint8_t[12]){0}, 12);
+    return ctr_reply(k, ok ? CTR_OK : CTR_INVALID_ADDRESS, 1);
 }
 
 /// coverage:region 3ds/ipc kind=entries prefix=ir:USER:

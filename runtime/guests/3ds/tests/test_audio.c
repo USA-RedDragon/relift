@@ -247,6 +247,81 @@ TEST(csnd_publishes_channel_and_capture_records_at_supplied_offsets)
     call(c, h, (uint32_t[]){0x20000});
 }
 
+static void split_buffer(bool microphone)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, microphone ? "mic:u" : "ir:USER");
+    uint32_t base = CTR_HEAP_BASE, addr = base + CTR_PAGE, result, reply[16];
+    CHECK_EQ(ctr_control_memory(3, base, 0, 2 * CTR_PAGE, 3, &result), CTR_OK);
+    ctr_memblock *first = ctr_p.private_backings;
+    CHECK_EQ(ctr_control_memory(3, addr + CTR_PAGE, 0, CTR_PAGE, 3, &result), CTR_OK);
+    ctr_memblock *second = ctr_p.private_backings;
+    c->r[0] = 3;
+    c->r[1] = addr;
+    c->r[2] = 2 * CTR_PAGE;
+    c->r[3] = 3;
+    CHECK_EQ(svc(c, 0x1e), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t block = c->r[1];
+    uint32_t mic[] = {0x10042, 2 * CTR_PAGE, 0, block};
+    uint32_t ir[] = {0x180182, 2 * CTR_PAGE, CTR_PAGE - 36, 2, 64, 2, 4, 0, block};
+    uint32_t edge = addr + CTR_PAGE;
+    ctr_write32(edge - 4, 0x12345678);
+    ctr_write32(edge, 0x12345678);
+    CHECK_EQ(request(c, h, microphone ? mic : ir, microphone ? 4 : 9, reply), RL_OK);
+    if (!first || !second || first->mapped != base || second->mapped != edge) {
+        CHECK_EQ(reply[1], CTR_INVALID_ADDRESS);
+        return;
+    }
+    CHECK_EQ(reply[1], CTR_OK);
+    CHECK_EQ(ctr_handle_close(block), CTR_OK);
+    CHECK_EQ(first->o.refs, 2);
+    CHECK_EQ(second->o.refs, 2);
+    if (microphone) {
+        call(c, h, (uint32_t[]){0x30140, 1, 0, CTR_PAGE - 2, 8, 1});
+        ctr_mic_tick(16384);
+        CHECK_EQ(ctr_read32(edge - 4), 0xffff5678);
+        CHECK_EQ(ctr_read32(edge), 0x1234ffff);
+        CHECK_EQ(ctr_read32(edge + CTR_PAGE - 4), CTR_PAGE + 2);
+    } else {
+        CHECK_EQ(ctr_read32(addr + 12), 0x10000);
+        CHECK_EQ(ctr_read32(edge - 4), 0);
+        CHECK_EQ(ctr_read32(edge), 0);
+        ctr_write32(edge - 4, 1);
+        ctr_write32(edge, 2);
+    }
+    ctr_obj_ref(&first->o);
+    ctr_obj_ref(&second->o);
+    CHECK_EQ(ctr_control_memory(1, base, 0, 3 * CTR_PAGE, 0, &result), CTR_OK);
+    CHECK_EQ(ctr_control_memory(3, base, 0, 3 * CTR_PAGE, 3, &result), CTR_OK);
+    ctr_write32(edge - 4, 0x12345678);
+    ctr_write32(edge, 0x12345678);
+    ctr_write32(edge + CTR_PAGE - 4, 0x11223344);
+    uint8_t *a = first->shm.host, *b = second->shm.host;
+    if (microphone) {
+        ctr_mic_tick(16384);
+        CHECK_EQ(b[2], 255);
+        CHECK_EQ(b[5], 255);
+    } else {
+        call(c, h, (uint32_t[]){0x40000});
+        CHECK_EQ(a[2 * CTR_PAGE - 4], 0);
+        CHECK_EQ(b[0], 0);
+    }
+    CHECK_EQ(ctr_read32(edge - 4), 0x12345678);
+    CHECK_EQ(ctr_read32(edge), 0x12345678);
+    CHECK_EQ(ctr_read32(edge + CTR_PAGE - 4), 0x11223344);
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+    CHECK_EQ(first->o.refs, 1);
+    CHECK_EQ(second->o.refs, 1);
+    ctr_obj_unref(&first->o);
+    ctr_obj_unref(&second->o);
+}
+
+TEST(mic_retains_two_allocations_across_heap_reuse) { split_buffer(true); }
+TEST(iruser_clears_a_queue_split_between_allocations) { split_buffer(false); }
+
 TEST(mic_map_resets_only_the_selected_cursor_and_retains_the_handle)
 {
     if (!T_FIXTURE(boot()))

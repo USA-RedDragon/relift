@@ -642,9 +642,94 @@ uint32_t ctr_query_memory(uint32_t addr, uint32_t out[4])
     return CTR_OK;
 }
 
+/** @brief A retained subrange, addressed relative to its original allocation,
+ * not the guest address that may since have been reused. */
+typedef struct ctr_backing_run {
+    ctr_memblock *owner;
+    uint32_t offset, size;
+} ctr_backing_run;
+
+static bool retain_runs(ctr_memblock *b)
+{
+    uint32_t used = 0, capacity = 0;
+    for (uint32_t at = 0; at < b->size;) {
+        uint32_t addr = b->addr + at;
+        ctr_memblock *owner = ipc_shared_source(addr, CTR_PAGE);
+        if (!owner) {
+            used = 0;
+            break;
+        }
+        uint32_t offset = addr - owner->mapped;
+        uint32_t size = owner->size - offset;
+        if (size > b->size - at)
+            size = b->size - at;
+        if (owner->live_pages) {
+            const uint8_t *begin = owner->retired + offset / CTR_PAGE;
+            const uint8_t *hole = memchr(begin, 1, size / CTR_PAGE);
+            if (hole)
+                size = (uint32_t)(hole - begin) * CTR_PAGE;
+        }
+        if (used == capacity) {
+            capacity = capacity ? 2 * capacity : 4;
+            ctr_backing_run *next = realloc(b->runs, sizeof *next * capacity);
+            if (!next)
+                return false;
+            b->runs = next;
+        }
+        b->runs[used++] = (ctr_backing_run){owner, offset, size};
+        at += size;
+    }
+    for (uint32_t i = 0; i < used; ++i)
+        ctr_obj_ref(&b->runs[i].owner->o);
+    b->run_count = used;
+    if (!used) {
+        free(b->runs);
+        b->runs = NULL;
+    }
+    return true;
+}
+
+static bool write_part(ctr_memblock *owner, uint32_t pos, const void *data, uint32_t size)
+{
+    if (!owner || !owner->has_shm || pos > owner->size || size > owner->size - pos)
+        return false;
+    if (owner->private_map)
+        return owner->mapped && rl_vm_kernel_write_checked(&ctr_p.vm, owner->mapped + pos, data, size) == 0;
+    memcpy((uint8_t *)owner->shm.host + pos, data, size);
+    return true;
+}
+
+bool ctr_memblock_write(ctr_memblock *b, uint32_t offset, const void *data, uint32_t size)
+{
+    if (!(b->other_perm & CTR_PERM_W) || offset > b->size || size > b->size - offset)
+        return false;
+    if (!b->run_count)
+        return write_part(b->has_shm ? b : b->backing, b->backing_offset + offset, data, size);
+    const uint8_t *src = data;
+    for (uint32_t i = 0; i < b->run_count && size; ++i) {
+        const ctr_backing_run *run = &b->runs[i];
+        if (offset >= run->size) {
+            offset -= run->size;
+            continue;
+        }
+        uint32_t part = run->size - offset;
+        if (part > size)
+            part = size;
+        if (!write_part(run->owner, run->offset + offset, src, part))
+            return false;
+        src += part;
+        size -= part;
+        offset = 0;
+    }
+    return !size;
+}
+
 static void memblock_drop(ctr_obj *o)
 {
     ctr_memblock *b = (ctr_memblock *)o;
+    for (uint32_t i = 0; i < b->run_count; ++i)
+        ctr_obj_unref(&b->runs[i].owner->o);
+    free(b->runs);
     if (b->backing)
         ctr_obj_unref(&b->backing->o);
     if (b->has_shm)
@@ -670,6 +755,9 @@ uint32_t ctr_memblock_create(uint32_t addr, uint32_t size, uint32_t my_perm, uin
         if (b->backing) {
             b->backing_offset = addr - b->backing->mapped;
             ctr_obj_ref(&b->backing->o);
+        } else if (size > CTR_PAGE && !retain_runs(b)) {
+            ctr_obj_unref(&b->o);
+            return CTR_OUT_OF_MEMORY;
         }
     }
     if (!addr) {

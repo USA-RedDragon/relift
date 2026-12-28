@@ -207,6 +207,8 @@ typedef struct ctr_memblock {
     uint32_t addr, size, my_perm, other_perm;
     struct ctr_memblock *backing;
     uint32_t backing_offset;
+    struct ctr_backing_run *runs;
+    uint32_t run_count;
     /** @brief Backing for a block the kernel allocated, mapped where the process maps it. */
     rl_shm shm;
     bool has_shm;
@@ -451,6 +453,7 @@ uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm);
 uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr);
 /** @brief The host bytes of a kernel-allocated block as the process sees them now (NULL for a block on guest memory). */
 uint8_t *ctr_memblock_host(ctr_memblock *b);
+bool ctr_memblock_write(ctr_memblock *b, uint32_t offset, const void *data, uint32_t size);
 /** @} */
 
 /** @name Objects and handles (kobj.c). */

@@ -75,15 +75,7 @@ static void capture(void)
 
 static bool store(uint32_t offset, const void *bytes, uint32_t n)
 {
-    ctr_memblock *owner = m.block->has_shm ? m.block : m.block->backing;
-    if (!owner || !owner->has_shm || offset > m.size || n > m.size - offset ||
-        m.block->backing_offset > owner->size || m.size > owner->size - m.block->backing_offset)
-        return false;
-    uint32_t pos = m.block->backing_offset + offset;
-    if (owner->private_map)
-        return owner->mapped && rl_vm_kernel_write_checked(&ctr_p.vm, owner->mapped + pos, bytes, n) == 0;
-    memcpy(owner->shm.host + pos, bytes, n);
-    return true;
+    return offset <= m.size && n <= m.size - offset && ctr_memblock_write(m.block, offset, bytes, n);
 }
 
 static bool publish(void)
@@ -150,7 +142,7 @@ static int map(ctr_call *k)
     uint32_t size = k->cmd[1];
     if (size <= 4 || size > b->size)
         return ctr_reply(k, CTR_INVALID_SIZE, 1);
-    if (!(b->other_perm & CTR_PERM_W) || (!b->has_shm && !b->backing))
+    if (!(b->other_perm & CTR_PERM_W) || (!b->has_shm && !b->backing && !b->run_count))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     m.size = size;
     m.block = b;

@@ -853,7 +853,7 @@ For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](ht
 | ID | Missing evidence |
 |---|---|
 | `csnd:SND:0x0004` | Determine direct packet layout and ordering relative to a pending shared command list. |
-| `csnd:SND:0x0003` | Check the noise sequence and seed on channels 14–15, the low and high levels of square channels 8–13, and capture sampling and event cadence. [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) gives duty and command fields but not noise feedback, analog level or capture timing. [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/audio_core/csnd.cpp) does not synthesize PSG. |
+| `csnd:SND:0x0003` | Measure noise seed, feedback taps, update rate and restart phase on channels 14–15, and low/high output levels on square channels 8–13. For capture commands 0x100–0x106, check the input route, first sample, wrap or stop behavior, and when the position and completion state become visible. [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) gives duty and command fields but not noise feedback, analog level or capture timing. [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/audio_core/csnd.cpp) does not synthesize PSG. |
 | `csnd:SND:0x0005` | Measure channel mask for a second session, with system audio active and after release. |
 | `csnd:SND:0x000C` | Determine whether reset clears channel and capture leases, queued commands and status bytes. |
 | `dsp::DSP:0x0001` | Measure missing-producer timeout and wakeup on teardown for a blocked mailbox read. |
