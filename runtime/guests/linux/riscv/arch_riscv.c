@@ -136,17 +136,42 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
     case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
     case 39: return lx_dispatch(c, mem, NR_umount2, a);
+    case 46: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_ftruncate, a);
+        uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1] };
+        return lx_dispatch(c, mem, NR_ftruncate, b);
+    }
     case 49: return lx_dispatch(c, mem, NR_chdir, a);
     case 50: return lx_dispatch(c, mem, NR_fchdir, a);
     case 56: return lx_dispatch(c, mem, NR_openat, a);
     case 57: return lx_dispatch(c, mem, NR_close, a);
     case 59: return lx_dispatch(c, mem, NR_pipe2, a);
     case 61: return lx_dispatch(c, mem, NR_getdents64, a);
+    case 62: {
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, NR_lseek, a);
+        uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[1] << 32) | (uint32_t)a[2], a[4] };
+        int64_t off = lx_dispatch(c, mem, NR_lseek, b);
+        if (off < 0)
+            return off;
+        return lx_put_u64(a[3], (uint64_t)off) ? 0 : -L_EFAULT;
+    }
     case 63: return lx_dispatch(c, mem, NR_read, a);
     case 64: return lx_dispatch(c, mem, NR_write, a);
     case 65: return lx_dispatch(c, mem, NR_readv, a);
     case 66: return lx_dispatch(c, mem, NR_writev, a);
+    case 67:
+    case 68: {
+        uint32_t id = nr == 67 ? NR_pread64 : NR_pwrite64;
+        if (RISCV_XLEN == 64)
+            return lx_dispatch(c, mem, id, a);
+        uint64_t b[6] = { a[0], a[1], a[2], ((uint64_t)(uint32_t)a[4] << 32) | (uint32_t)a[3] };
+        return lx_dispatch(c, mem, id, b);
+    }
     case 78: return lx_dispatch(c, mem, NR_readlinkat, a);
+    case 82: return lx_dispatch(c, mem, NR_fsync, a);
+    case 83: return lx_dispatch(c, mem, NR_fdatasync, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
     case NR_sched_getscheduler:

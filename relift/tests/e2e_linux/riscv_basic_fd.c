@@ -35,6 +35,12 @@
 #define N_READV 65
 #define N_WRITEV 66
 #define N_CLOSE_RANGE 436
+#define N_LSEEK 62
+#define N_PREAD64 67
+#define N_PWRITE64 68
+#define N_FTRUNCATE 46
+#define N_FSYNC 82
+#define N_FDATASYNC 83
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -90,6 +96,12 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_READV 19
 #define N_WRITEV 20
 #define N_CLOSE_RANGE 436
+#define N_LSEEK 8
+#define N_PREAD64 17
+#define N_PWRITE64 18
+#define N_FTRUNCATE 77
+#define N_FSYNC 74
+#define N_FDATASYNC 75
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -246,6 +258,47 @@ static long descriptor_calls(void)
     return 0;
 }
 
+static long seek_to(long fd, unsigned long long off, long whence, unsigned long long expected)
+{
+#if __SIZEOF_LONG__ == 4
+    unsigned long long n = 0;
+    if (call6(N_LSEEK, fd, (long)(off >> 32), (long)off, (long)&n, whence, 0))
+        return -1;
+    return n == expected ? 0 : -1;
+#else
+    return call4(N_LSEEK, fd, (long)off, whence, 0) == (long)expected ? 0 : -1;
+#endif
+}
+
+static long position_io(long nr, long fd, const void *p, unsigned long long offset)
+{
+    return call6(nr, fd, (long)p, 1, (long)offset, (long)(offset >> 32), 0);
+}
+
+static long offset_calls(void)
+{
+    static const char name[] = "offset-fd-fixture", value[] = "q";
+    const unsigned long long offset = (1ULL << 32) + 3;
+    long fd = call4(N_OPENAT, -100, (long)name, 0102, 0600);
+    if (fd < 0 || position_io(N_PWRITE64, fd, value, offset) != 1)
+        return 43;
+    char b = 1;
+    if (call4(N_READ, fd, (long)&b, 1, 0) != 1 || b != 0 ||
+        position_io(N_PREAD64, fd, &b, offset) != 1 || b != 'q' ||
+        position_io(N_PREAD64, fd, &b, ~0ULL) != -22)
+        return 44;
+    if (seek_to(fd, offset, 0, offset) || call4(N_READ, fd, (long)&b, 1, 0) != 1 || b != 'q')
+        return 45;
+    if (call4(N_FTRUNCATE, fd, (long)offset, (long)(offset >> 32), 0) || seek_to(fd, 0, 2, offset) ||
+        position_io(N_PREAD64, fd, &b, offset) != 0)
+        return 46;
+    if (call4(N_FSYNC, fd, 0, 0, 0) || call4(N_FDATASYNC, fd, 0, 0, 0))
+        return 47;
+    if (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0))
+        return 48;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -283,7 +336,9 @@ static long run(void)
     long rc = memory_calls();
     if (!rc)
         rc = path_calls();
-    return rc ? rc : descriptor_calls();
+    if (!rc)
+        rc = descriptor_calls();
+    return rc ? rc : offset_calls();
 }
 
 __attribute__((noreturn)) void _start(void)
