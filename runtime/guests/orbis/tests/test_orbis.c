@@ -6658,6 +6658,37 @@ static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uin
 #define H3(n, a, b, c) hle(n, (a), (b), (c), 0, 0, 0)
 #define H6(n, a, b, c, d, e, f) hle(n, (a), (b), (c), (d), (e), (f))
 
+#ifndef _WIN32
+static int raw_process_exit_child(void *arg)
+{
+    const bool ps5 = *(const bool *)arg;
+    rl_ctx *c = boot_profile(NULL, ps5);
+    if (!c)
+        return 97;
+    puts("entered raw exit fixture");
+    fflush(stdout);
+    c->r[RL_X64_RAX] = 1;
+    c->r[RL_X64_RDI] = UINT64_C(0xfeedbeef0000042b);
+    (void)rl_x64_trap(c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
+    puts("returned from raw exit");
+    return 99;
+}
+
+static void raw_process_exit_contract(bool ps5)
+{
+    char log[4096];
+    const int status = in_child(raw_process_exit_child, &ps5, log, sizeof log);
+    CHECK(strstr(log, "entered raw exit fixture") != NULL);
+    if (status != 43)
+        fputs(log, stderr);
+    CHECK_EQ(status, 43);
+    CHECK(strstr(log, "returned from raw exit") == NULL);
+}
+
+TEST(orbis_ps4_raw_process_exit) { raw_process_exit_contract(false); }
+TEST(orbis_ps5_raw_process_exit) { raw_process_exit_contract(true); }
+#endif
+
 static int raw_thr_self(uint64_t address)
 {
     g_c->r[RL_X64_RAX] = 432;

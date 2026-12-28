@@ -983,6 +983,9 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         }
     }
     switch (target) {
+    case 1:
+        (void)h__exit(&k);
+        return RL_PENDING;
     case 0: case 198:
         result = -RL_ORBIS_ENOSYS;
         break;
