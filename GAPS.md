@@ -1476,6 +1476,7 @@ Use a source-authored guest program and change one input at a time. Record conso
 - Where: `guests/orbis/stage/`, `runtime/guests/orbis/pm4_gfx7.c`, `runtime/guests/orbis/pad.c`.
 - Read first: `docs/coverage/orbis/areas.tsv` and `docs/coverage/orbis/gpu-isa.tsv`.
 - Verify on PS4 with FP32 denormals flushed: does CLAMP turn -0 into +0, does OMOD halving the smallest negative normal retain -0, and does FRACT of `0x80800000` give 1.0 as in the Sea Islands formula or `0x3f7fffff` as on gfx1036?
+- GDS ownership and reset on PS4 are unknown. On an authorized PS4, preload a unique GDS sentinel and compare reads across successive dispatches, distinct queues and contexts, and context/process teardown and recreation; record which boundary preserves, isolates, or clears the bytes.
 - Verify: Add separate PS4 synthetic tests for one GNM draw with pixel readback and one pad lifecycle with scripted input; compare each with a public hardware answer if available.
 
 #### File and wait semantics (medium per family; console parity unverified)
@@ -1556,6 +1557,7 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 - Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Only the first four consecutive mode-one `sceAgcDcbSetFlip` calls on the primary port were measured. The fifth stops because later calls in the public probe change modes and ports, leaving the context counter’s wrap behavior unknown. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.
 - Console: Lane-local predicate support does not establish guest wave placement; observable placement remains partial. Packed indexed and multi-instance legacy vertex draws stop when wave placement is observable. A native PS5 trace must establish wave boundaries, lane IDs, entry EXEC, VertexID/InstanceID, duplicate-index reuse and export routing across reordered indices, base offsets, restart, and partial waves.
+- GDS ownership and reset on PS5 are unknown. On an authorized PS5, preload a unique GDS sentinel and compare reads across successive dispatches, distinct queues and contexts, and context/process teardown and recreation; record which boundary preserves, isolates, or clears the bytes.
 - Why: Correct headless execution or presentation of a prepared buffer does not prove that a guest draw, its synchronization and its displayed output agree.
 - Where: `guests/orbis/stage/`, `runtime/guests/orbis/videoout.c`, `runtime/guests/orbis/agc_flip.c`, `runtime/guests/orbis/pm4_gfx10.c`, `gpus/amdgpu/`.
 - Read first: `docs/coverage/ps5/formats-notes.md` and the VideoOut and ISA rows in `docs/coverage/ps5/notes.tsv`.
