@@ -2789,6 +2789,38 @@ TEST(orbis_gnm_serializes_exit)
 }
 #endif
 
+static int gnm_index_access(void *arg)
+{
+    unsigned which = *(unsigned *)arg;
+    const uint64_t dcb = DATA + 32;
+    const uint32_t edge = DATA + RL_ORBIS_PAGE;
+    uint32_t packets[] = { 0xc0002a00, which == 2, 0xc0042700, which == 5 ? 2 : 3,
+                           edge - (which == 3 ? 7 : which == 4 ? 4 : 6), 0, 3, 0 };
+    unsigned first = which == 1 ? 2 : 0;
+    uint32_t bytes = sizeof packets - first * 4;
+    if (rl_orbis_init_space(NULL, false) ||
+        rl_orbis_map_fixed(DATA, 2 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) ||
+        rl_orbis_protect(edge, RL_ORBIS_PAGE, 0) || !rl_orbis_write(DATA, &dcb, sizeof dcb) ||
+        !rl_orbis_write(DATA + 8, &bytes, sizeof bytes) || !rl_orbis_write(dcb, packets + first, bytes))
+        return 1;
+    rl_orbis_call k = { .a = { 1, DATA, DATA + 8 } };
+    rl_orbis_program program = { 0 };
+    return (int)rl_orbis_gnm_submit(&program, &k);
+}
+
+TEST(orbis_gnm_validates_index_packets_before_render_state)
+{
+    static const char *const reasons[] = {
+        "unsupported CI register", "missing CI INDEX_TYPE", "expected CI 16-bit little-endian indices",
+        "misaligned CI index address", "unreadable CI index range", "CI index count exceeds MAX_SIZE",
+    };
+    for (unsigned i = 0; i < sizeof reasons / sizeof reasons[0]; ++i) {
+        char out[4096];
+        int rc = in_child(gnm_index_access, &i, out, sizeof out);
+        CHECK(rc != 0 && strstr(out, "orbis-pm4") && strstr(out, reasons[i]));
+    }
+}
+
 static int gnm_array_access(void *arg)
 {
     const uint64_t base = DATA, size = DATA + RL_ORBIS_PAGE, dcb = size + RL_ORBIS_PAGE;

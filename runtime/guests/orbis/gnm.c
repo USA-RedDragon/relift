@@ -54,9 +54,16 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     if (!d.count || d.count % 3)
         return rl_orbis_pm4_fail(p, k, "CI requires nonempty triangle lists");
     if (k->header == 0xc0042700 && d.initiator == 0) {
-        if (!state->stride || k->body[2] > 255 || (d.index_addr & 1) || d.count > d.index_max ||
-            !rl_orbis_guest_accessible(d.index_addr, (uint64_t)d.count * state->stride, RL_VM_R))
-            return rl_orbis_pm4_fail(p, k, "CI DRAW_INDEX_2 requires INDEX_TYPE and a readable 16-bit index range");
+        if (!state->stride)
+            return rl_orbis_pm4_fail(p, k, "missing CI INDEX_TYPE");
+        if (k->body[2] > 255)
+            return rl_orbis_pm4_fail(p, k, "unsupported CI index high address bits");
+        if (d.index_addr & 1)
+            return rl_orbis_pm4_fail(p, k, "misaligned CI index address");
+        if (d.count > d.index_max)
+            return rl_orbis_pm4_fail(p, k, "CI index count exceeds MAX_SIZE");
+        if (!rl_orbis_guest_accessible(d.index_addr, (uint64_t)d.count * state->stride, RL_VM_R))
+            return rl_orbis_pm4_fail(p, k, "unreadable CI index range");
         d.index_stride = state->stride;
     } else if (k->header == 0xc0012d00 && d.initiator == 2) {
         state->stride = 0;
