@@ -379,12 +379,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = nr == PPC_pread64 ? NR_pread64 : NR_pwrite64;
         b[3] = pair(a[4], a[5]);
         break;
+    case PPC_truncate:
     case PPC_ftruncate:
-        id = NR_ftruncate;
+        id = nr == PPC_truncate ? NR_truncate : NR_ftruncate;
         b[1] = sx(a[1]);
         break;
+    case PPC_truncate64:
     case PPC_ftruncate64:
-        id = NR_ftruncate;
+        id = nr == PPC_truncate64 ? NR_truncate : NR_ftruncate;
         b[1] = pair(a[2], a[3]);
         break;
     case PPC_readv: id = NR_readv; break;
@@ -430,6 +432,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_faccessat2:
         id = NR_faccessat2;
         b[0] = sx(a[0]);
+        break;
+    case PPC_creat:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = L_O_CREAT | L_O_WRONLY | L_O_TRUNC;
+        b[3] = a[1];
         break;
     case PPC_fchdir: id = NR_fchdir; break;
     case PPC_setxattr: id = NR_setxattr; break;
@@ -495,6 +504,33 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_renameat;
         b[0] = sx(a[0]);
         b[2] = sx(a[2]);
+        break;
+    case PPC_renameat2:
+        id = NR_renameat2;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case PPC_link:
+        id = NR_linkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = cwd;
+        b[3] = a[1];
+        b[4] = 0;
+        break;
+    case PPC_linkat:
+        id = NR_linkat;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case PPC_symlink:
+        id = NR_symlinkat;
+        b[1] = cwd;
+        b[2] = a[1];
+        break;
+    case PPC_symlinkat:
+        id = NR_symlinkat;
+        b[1] = sx(a[1]);
         break;
     case PPC_readlink:
         id = NR_readlinkat;

@@ -291,6 +291,56 @@ static long pipe_transfer_calls(void)
     return 0;
 }
 
+static long path_mutation_calls(void)
+{
+#if defined(__powerpc__)
+    enum { creat = 8, link = 9, linkat = 294, symlink = 83, symlinkat = 295, renameat2 = 357, truncate = 92, readlinkat = 296 };
+#else
+    enum { creat = 85, link = 86, linkat = 265, symlink = 88, symlinkat = 266, renameat2 = 316, truncate = 76, readlinkat = 267 };
+#endif
+    static const char dot[] = ".", orig[] = "original", hard[] = "hard", cross[] = "cross", moved[] = "moved";
+    static const char sym[] = "sym", sym_at[] = "sym_at", bytes[] = "xyz";
+    long fd = call4(creat, (long)orig, 0600, 0, 0);
+    if (fd < 0 || call4(N_WRITE, fd, (long)bytes, 3, 0) != 3 || call4(N_CLOSE, fd, 0, 0, 0))
+        return 66;
+    long dir = call4(N_OPENAT, -100, (long)dot, O_DIRECTORY, 0);
+    if (dir < 0 || call4(link, (long)orig, (long)hard, 0, 0) || call4(link, (long)orig, (long)hard, 0, 0) != -17)
+        return 67;
+    if (call5(linkat, dir, (long)orig, -100, (long)cross, 0) || call5(linkat, -2, (long)orig, dir, (long)moved, 0) != -9)
+        return 68;
+    if (call5(renameat2, dir, (long)cross, -100, (long)hard, 1) != -17 ||
+        call5(renameat2, -100, (long)cross, dir, (long)moved, 1))
+        return 69;
+    if (call4(symlink, (long)orig, (long)sym, 0, 0) || call4(symlinkat, (long)moved, dir, (long)sym_at, 0))
+        return 70;
+    char b[16];
+    if (call4(readlinkat, dir, (long)sym, (long)b, sizeof b) != sizeof orig - 1 || b[0] != 'o' ||
+        call4(readlinkat, -100, (long)sym_at, (long)b, sizeof b) != sizeof moved - 1 || b[0] != 'm')
+        return 71;
+    if (call4(truncate, (long)moved, -1, 0, 0) != -22 || call4(truncate, (long)moved, 2, 0, 0))
+        return 72;
+    fd = call4(N_OPENAT, dir, (long)hard, 0, 0);
+    if (fd < 0 || call4(N_READ, fd, (long)b, sizeof b, 0) != 2 || b[0] != 'x' || b[1] != 'y' ||
+        call4(N_CLOSE, fd, 0, 0, 0))
+        return 73;
+#if defined(__powerpc__)
+    if (call4(193, (long)orig, 0x123, 1, 8192) || call4(193, (long)orig, 0, -1, 8192) != -22)
+        return 74;
+    fd = call4(N_OPENAT, dir, (long)orig, 0200000, 0);
+    unsigned long long end = 0;
+    if (fd < 0 || call5(140, fd, 0, 0, (long)&end, 2) || end != (1ULL << 32) + 8192)
+        return 75;
+#else
+    const long end = (long)((1ULL << 32) + 8192);
+    if (call4(truncate, (long)orig, end, 0, 0) || call4(truncate, (long)orig, -1, 0, 0) != -22)
+        return 74;
+    fd = call4(N_OPENAT, dir, (long)orig, 0, 0);
+    if (fd < 0 || call4(8, fd, 0, 2, 0) != end)
+        return 75;
+#endif
+    return call4(N_CLOSE, fd, 0, 0, 0) || call4(N_CLOSE, dir, 0, 0, 0) ? 76 : 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -394,7 +444,9 @@ static long run(void)
         rc = file_allocation_calls();
     if (!rc)
         rc = vector_file_calls();
-    return rc ? rc : pipe_transfer_calls();
+    if (!rc)
+        rc = pipe_transfer_calls();
+    return rc ? rc : path_mutation_calls();
 }
 
 #if defined(__x86_64__)
