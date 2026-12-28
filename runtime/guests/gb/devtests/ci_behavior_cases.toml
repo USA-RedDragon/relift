@@ -1000,3 +1000,46 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 3560
 timeout_cycles = 249997440
+
+[[case]]
+id = "ppu-oam-mode-access-dmg"
+rom = "ppu-oam-mode-access.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+
+[[case]]
+id = "ppu-oam-mode-access-cgb"
+rom = "ppu-oam-mode-access.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+
+[[case]]
+id = "ppu-frame-cadence-cgb"
+rom = "ppu-frame-cadence.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mooneye"
+marker = 64
+timeout_frames = 15
+
+
+[[case]]
+id = "ppu-ly-vblank-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/ly143_144_152_153.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440

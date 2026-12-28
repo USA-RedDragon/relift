@@ -209,7 +209,47 @@ def cgb_video_gate(cgb):
     return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def ppu_oam_mode_access():
+    """Pan Docs: CPU OAM reads and writes during all four LCD modes."""
+    # coverage-test: gb/modes ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin ppu.oam.writing-data-to-oam
+    failures = []
+    oam = 0xFE9E
+
+    def expect(value):
+        i = len(failures) + 1
+        addr = FAIL_AT + 8 * i
+        failures.append((addr, bytes([0x47, 0x16, i, 0x40, 0x18, 0xFE])))
+        return load(oam) + bytes([0xFE, value, 0xC2, addr & 0xFF, addr >> 8])
+
+    main = bytes([0xF3]) + wait_stat(0) + wait_stat(1) + write(oam, 0x52) + expect(0x52)
+    main += wait_stat(2) + write(oam, 0x87) + wait_stat(0) + expect(0x52)
+    main += wait_stat(2) + expect(0xFF)
+    main += wait_stat(3) + write(oam, 0x4D) + wait_stat(0) + expect(0x52)
+    main += wait_stat(3) + expect(0xFF)
+    main += wait_stat(0) + write(oam, 0x75) + expect(0x75)
+    main += wait_stat(1) + expect(0x75)
+    return cartridge([(0x150, main + PASS), *failures], cgb=True)
+
+
+def ppu_frame_cadence():
+    """Pan Docs Rendering: VBlank-to-VBlank is 70224 dots at either CPU speed."""
+    # coverage-test: gb/modes ppu.rendering.terminology
+    timer = write(0xFF07, 0) + write(0xFF05, 0) + write(0xFF06, 0) + write(0xFF07, 5)
+    irq = write(0xFFFF, 1) + write(0xFF0F, 0) + bytes([0xFB, 0])
+
+    def trial(value):
+        return bytes([0x76, 0xF0, 5, 0x47, 0x76, 0xF0, 5, 0x90]) + check(value)
+
+    normal = 70224 // 16 & 0xFF
+    double = 2 * 70224 // 16 & 0xFF
+    switch = bytes([0xF3]) + write(0xFF4D, 1) + bytes([0x10, 0, 0xF0, 0x4D, 0xE6, 0x80]) + check(0x80)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + timer + irq + trial(normal) + switch + timer + irq + trial(double) + PASS
+    return cartridge([(0x150, main), (0x40, bytes([0xD9])), (FAIL_AT, FAIL)], cgb=True)
+
+
 ROMS = {
+    "ppu-oam-mode-access.gb": ppu_oam_mode_access,
+    "ppu-frame-cadence.gb": ppu_frame_cadence,
     "cb-fetch-dma.gb": cb_fetch_during_dma,
     "irq-priority-ladder.gb": irq_priority_ladder,
     "irq-nested.gb": irq_nested,
