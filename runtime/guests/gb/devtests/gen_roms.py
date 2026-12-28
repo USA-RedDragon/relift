@@ -1028,6 +1028,31 @@ def cgb_scratch(cgb, color_hardware=True):
     return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def serial_bit_period_rom(cgb):
+    """Sample each 8192/262144 Hz bit period at both exposed CPU speeds."""
+    def sample_bits(period):
+        read_store = bytes([0xF2, 0x22])
+        return bytes([0x0E, 1, 0x21, 0, 0xC2, 0xE0, 2]) + (read_store + bytes((period - 16) // 4)) * 9 + read_store + bytes([0xC9])
+
+    def transaction(fast, interrupts=0xE8):
+        sc = 0x83 if fast else 0x81
+        sample = 0x2800 if fast else 0x2000
+        checks = write(0xFF0F, 0) + write(0xFF01, 0) + bytes([0x3E, sc, 0xCD, sample & 0xFF, sample >> 8])
+        checks += bytes([0x21, 0, 0xC2, 0x7E, 0xB7, 0x20, 1, 0x23])
+        for i in range(1, 9):
+            checks += bytes([0x2A, 0x0E, i]) + check((1 << i) - 1)
+        return checks + bytes([0x0E, 9]) + load(0xFF02) + check((0x7C | (sc & 3)) if cgb else 0x7F) + load(0xFF0F) + check(interrupts)
+
+    setup = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + wait_stat(2)
+    cases = transaction(False) + (transaction(True) if cgb else b"")
+    crossing = bytes([0xF0, 0x44, 0xFE, 143, 0x20, 0xFA]) + transaction(False, 0xE9)
+    code = setup + cases + crossing + write(0xFF40, 0) + cases
+    if cgb:
+        code += cgb_double_speed() + cases + write(0xFF40, 0x91) + wait_stat(1) + wait_stat(2) + cases + crossing
+    failure = bytes([0x47, 0x40, 0x18, 0xFE])
+    return cartridge([(0x150, code + PASS), (0x2000, sample_bits(512)), (0x2800, sample_bits(16)), (FAIL_AT, failure)], cgb=cgb)
+
+
 def serial_clock_irq(cgb):
     def clock_case(fast):
         sc = 0x81 | (2 if fast else 0)
@@ -1610,6 +1635,8 @@ ROMS = {
     "joypad-usage.oam": lambda: bytes([0x61, 0x4B] * 80),
     "key1.gb": lambda: speed_switch_key1(False),
     "key1.gbc": lambda: speed_switch_key1(True),
+    "serial-bit-period.gb": lambda: serial_bit_period_rom(False),
+    "serial-bit-period.gbc": lambda: serial_bit_period_rom(True),
     "serial-clock.gb": lambda: serial_clock_irq(False),
     "serial-clock.gbc": lambda: serial_clock_irq(True),
     "serial-external-timeout.gb": lambda: serial_external_timeout(False),

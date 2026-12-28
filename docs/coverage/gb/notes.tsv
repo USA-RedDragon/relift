@@ -143,7 +143,6 @@ modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/
 modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. Add timed exit for normal WX and WX=0 plus nonzero SCX, and worst-case OBJ penalty.
 modes	partial	ppu.opri	Base priority present; no $FF6C renderer consumer found. Add overlapping sprites where X order and OAM order disagree, toggled on one CGB ROM.
 modes	partial	ppu.window	DMG row retention and window raster tested; add same-line WX retrigger, CGB LCDC.5 reset and WX edge cases.
-modes	partial	serial.internal	Lifted cases bound internal byte completion under all CGB clock settings and DMG normal speed. Exact per-bit timing and independence from VBlank are not directly asserted.
 modes	partial	apu.audio-details.mixer	Lifted stereo checks cover per-channel routing, all left/right gain values and channel-isolated DAC and panning transients; multi-channel summation, VIN, and the cross-model high-pass response are not yet proven.
 modes	partial	apu.audio-details.dacs	Lifted checks cover the four DAC gates, the digital-zero bias with no generator and transient polarity at the endpoints; intermediate DAC linearity and fade characteristics are not yet proven.
 modes	partial	apu.audio-details.game-boy-advance-audio	Lifted AGB checks cover gain/routing, no per-channel DAC transient when disabled at digital zero, and CH3 cutoff polarity; the output offset and unavailable GBA-only sound features are not independently asserted.
