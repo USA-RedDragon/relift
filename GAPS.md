@@ -876,6 +876,8 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### Nintendo 3DS (`3ds`)
 
+Guest loopback shares the host computer’s loopback and does not isolate guest processes or host services.
+
 #### Camera context and configuration measurements
 
 The [camera command table](https://3dbrew.org/wiki/Camera_Services) gives the wire format. Use authored homebrew to compare a fresh session before initialization, an initialized session, and the same session after finalization. Record the exact response and whether the previous configuration survives a refused call. The software-only camera context patches remain withheld; the following rows are not implemented:
