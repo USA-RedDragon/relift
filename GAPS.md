@@ -236,16 +236,16 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 - Missing: MMM01 lacks complete support. Code that runs from MBC6 cartridge flash is not lifted; the program stops and names the flash. Tilt, the camera image and infrared need host connections.
 - Why: ROMs using these mappers need their banking rules and, for some mappers, new devices such as an accelerometer, clock or camera.
-- Where: `runtime/guests/gb/cart.c`, `runtime/guests/gb/mbc.c`, `guests/gb/formats`, `guests/gb/devices`.
+- Where: `guests/gb/formats`, `guests/gb/devices/src/lib.rs` and `runtime/guests/gb/exact/exact.c`.
 - Read first: Pan Docs and the device library's cartridge interface.
-- Verify: add synthetic banking and device cases in `runtime/guests/gb/tests/test_mbc.c`, then a permitted public test ROM through `scripts/ci/gb-corpus.sh` where one exists.
+- Verify: run authored mapper fixtures in `relift/tests/e2e_gb.rs` or permitted public test ROMs through `scripts/ci/gb-corpus.sh`.
 - **Good first issue:** MMM01 banking.
 
 #### Link cable, printer and infrared (medium)
 
 - Missing: the device library handles the local serial registers and timing, and the test harness can capture bytes. The built program has no endpoint for another instance or a printer and no host link for infrared.
 - Why: link features cannot communicate with another device.
-- Where: `runtime/guests/gb/io.c`, `runtime/guests/gb/gbdev.c`, `runtime/guests/gb/exact/gbmain.c` and the device library's host interface.
+- Where: `guests/gb/devices/src/lib.rs` and `runtime/guests/gb/exact/gbmain.c`.
 - Read first: Pan Docs on serial and infrared; agree on a transport first.
 - Verify: two headless programs exchange bytes using internal and external clocks, then still pass the public serial test ROMs.
 
@@ -253,7 +253,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 - Missing: `sgb` and `sgb2` select hardware models in the device library, but the host bridge gives it one button state and exposes the handheld frame. Prove the packet-level behavior first; there is no host path for the border or SGB multiplayer.
 - Why: A handheld image and one controller do not exercise the console presentation and multiplayer path.
-- Where: `guests/gb/devices/src/lib.rs`, `runtime/guests/gb/gbdev.c` and `runtime/guests/gb/exact/gbmain.c`.
+- Where: `guests/gb/devices/src/lib.rs` and `runtime/guests/gb/exact/gbmain.c`.
 - Read first: Pan Docs on SGB packets and the `samesuite_sgb` CI cases.
 - Verify: test a palette packet, a visible border and an independent second controller against known answers, not just post-boot register state.
 
