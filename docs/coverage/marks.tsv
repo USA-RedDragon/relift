@@ -18,7 +18,8 @@ cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	lwl lw
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	movn movz
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	beq bltz bgez bgtz blez
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	j jal jr jalr
-runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4003 4005 4006 4019 4020 4045 4054 4055 4091 4106 4107 4108 4122 4125 4140 4145 4146 4210 4213 4214 4215 4220 4222 4263 4288 4293 4403
+cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	teq
+runtime/guests/linux/mips/arch_mips.c	coverage	linux/syscalls-mips-o32	4003 4005 4006 4019 4020 4045 4054 4055 4091 4106 4107 4108 4122 4125 4140 4145 4146 4194 4210 4213 4214 4215 4220 4222 4263 4288 4293 4403
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	rdhwr
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n32	6000 6001 6002 6003 6004 6005 6006 6008 6009 6010 6011 6012 6013 6015 6018 6019 6038 6058 6061 6070 6178 6192 6205 6211 6212 6226 6246 6251 6256 6403
 runtime/guests/linux/mips64/arch_mips64.c	coverage	linux/syscalls-mips-n64	5000 5001 5002 5003 5004 5005 5006 5008 5009 5010 5011 5012 5013 5015 5018 5019 5038 5058 5061 5070 5178 5192 5205 5211 5222 5242 5247 5252
