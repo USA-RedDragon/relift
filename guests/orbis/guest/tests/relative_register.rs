@@ -12,19 +12,21 @@ fn image(words: &[i32], size: i32, readonly: bool) -> Program {
     ]);
     from_code(code, words, size, readonly)
 }
-fn from_code(mut code: Vec<u8>, words: &[i32], size: i32, readonly: bool) -> Program {
-    code.resize(4096, 0xc3);
+fn from_code(code: Vec<u8>, words: &[i32], size: i32, readonly: bool) -> Program {
     let mut data = vec![];
     for i in words {
         data.extend((i - 0x4000).to_le_bytes());
     }
-    let lens = vec![(0i32, size)];
+    Program::parse(&file(code, &data, &[(0, size)], readonly)).unwrap()
+}
+fn file(mut code: Vec<u8>, data: &[u8], lens: &[(i32, i32)], readonly: bool) -> Vec<u8> {
+    code.resize(4096, 0xc3);
     let mut t = vec![1, 0x1b, 0xff, 0xff, 4, 0, 0, 0];
     let cie = t.len();
     t.extend_from_slice(&[
         16, 0, 0, 0, 0, 0, 0, 0, 1, 122, 82, 0, 1, 0x78, 16, 1, 0x1b, 0, 0, 0,
     ]);
-    for (addr, len) in lens {
+    for &(addr, len) in lens {
         t.extend_from_slice(&16u32.to_le_bytes());
         t.extend_from_slice(&((t.len() - cie) as u32).to_le_bytes());
         t.extend_from_slice(&(addr - (4096 + t.len() as i32)).to_le_bytes());
@@ -38,12 +40,12 @@ fn from_code(mut code: Vec<u8>, words: &[i32], size: i32, readonly: bool) -> Pro
             code,
             ..Spec::default()
         },
-        &data,
+        data,
     );
     if readonly {
         bytes[124] = 4;
     }
-    if size > 0 {
+    if lens[0].1 > 0 {
         let n = u16::from_le_bytes(bytes[56..58].try_into().unwrap());
         bytes[56..58].copy_from_slice(&(n + 1).to_le_bytes());
         let j = 64 + n as usize * 56;
@@ -62,7 +64,7 @@ fn from_code(mut code: Vec<u8>, words: &[i32], size: i32, readonly: bool) -> Pro
             bytes[j + 8 * i..j + 8 * i + 8].copy_from_slice(&v.to_le_bytes());
         }
     }
-    Program::parse(&bytes).unwrap()
+    bytes
 }
 #[test]
 fn relative_register_jump_adds_only_in_range_boundaries() {
@@ -203,5 +205,64 @@ fn shared_jump_adds_dispatch_entries_without_inheriting_the_first_base() {
     assert!(!d.layout.functions.contains_key(&(e + 35)));
     for t in [2, 3, 4] {
         assert!(d.layout.functions.contains_key(&(e + t)));
+    }
+}
+
+/// Exercise the emitted unit with `bash guests/orbis/guest/tests/absolute/run.sh`.
+#[test]
+fn relocated_absolute_dispatch_keeps_its_runtime_load() {
+    use relift_analyze::EntryKind;
+    use relift_guest::RootKind;
+    use relift_orbis_formats::elf::{Rela, r};
+    let mut code = vec![0x85, 0xff, 0x74, 9, 0x48, 0x8d, 0x0d];
+    code.extend((0x4000i32 - 11).to_le_bytes());
+    code.extend([0xeb, 7, 0x48, 0x8d, 0x0d]);
+    code.extend((0x4010i32 - 20).to_le_bytes());
+    code.extend([0xff, 0x24, 0xf1]);
+    let mut offsets = Vec::new();
+    for value in 1..=4 {
+        offsets.push(code.len() as u64);
+        code.extend([0xb8, value, 0, 0, 0, 0xc3]);
+    }
+    let raw = file(code, &[0; 32], &[(0, 47), (64, 1)], false);
+    let mut elf = Program::parse(&raw).unwrap().elf;
+    for (index, &offset) in offsets.iter().enumerate() {
+        elf.dynamic.as_mut().unwrap().rela.push(Rela {
+            offset: elf.entry + 0x4000 + 8 * index as u64,
+            kind: r::RELATIVE,
+            sym: 0,
+            addend: (elf.entry + offset) as i64,
+        });
+    }
+    let p = Program::load(elf, &raw).unwrap();
+    let e = p.entry();
+    let d = discover(&p);
+    assert_eq!(p.unwind_roots(), [e, e + 64]);
+    assert_eq!(d.pointers, 4);
+    assert!(d.unresolved.contains(&(e + 20)));
+    assert!(d.layout.functions[&e].tables.is_empty());
+    for offset in offsets {
+        assert_eq!(
+            d.layout.functions[&(e + offset)].kind,
+            EntryKind::Root(RootKind::Pointer)
+        );
+    }
+    let stream = std::env::var_os("RELIFT_TEST_ABSOLUTE").is_some();
+    let mut bytes = 0;
+    let mut dynamic = false;
+    let stops = d.emit_c(&p, false, None, &mut |f| {
+        if f.name.ends_with(".c") {
+            bytes += f.text.len();
+            dynamic |= f.text.contains("RL_JUMP(");
+        }
+        if stream {
+            println!("source={}", serde_json::json!([f.name, f.text]));
+        }
+    });
+    assert_eq!(stops, 0);
+    assert!(dynamic);
+    if stream {
+        println!("image={}", serde_json::json!(p.image));
+        println!("pointer_entries={} c_bytes={bytes}", d.pointers);
     }
 }
