@@ -19,7 +19,7 @@ syscalls	partial	289 476	Raw positioned I/O preserves the descriptor cursor on P
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
 syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR proved for 209, not separately for 252; POLLINIGNEOF and Windows descriptor waits are unsupported
 syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified
-syscalls	partial	522	real POSIX readiness with timeouts and null masks; non-null masks return ENOSYS, guest signals do not interrupt waits, and Windows descriptor waits return ENOSYS
+syscalls	partial	522	POSIX readiness and caught peer-signal interruption with null masks; temporary signal masks and Windows descriptor waits are unsupported.
 syscalls	partial	416	Raw action registration and queries use the BSD mask layout; alternate stacks, extended signal records, and discarding pending signals are not modeled.
 syscalls	partial	343	Raw queries read the caller's pending guest-thread mask; the process-directed pending queue is not modeled.
 syscalls	partial	433	Only the peer broadcast selector and simple caught or ignored signals; numeric thread IDs and other dispositions are unsupported
@@ -28,4 +28,4 @@ syscalls	partial	477	Raw anonymous and aligned private-file mappings work; share
 syscalls	partial	74 547 572	libkernel HLE serves CPU protection and mode-zero queries for anonymous flexible mappings only; virtual query returns the supplied name or a synthetic anonymous name, with no physical backing metadata
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 syscalls	partial	232	only realtime and monotonic clock IDs are supported; elapsed libkernel clocks share the guest monotonic clock and stop when it is frozen. GetProcessTime instead measures host process CPU time, including relift service threads, so it can run ahead of console CPU time; orbdata derives this interpretation from libkernel without identifying firmware/profile, and no console sleep test verifies it
-syscalls	partial	240	Caught guest peer signals wake the raw sleep with EINTR and a remainder; timer bounds and exceptional signal behavior are incomplete
+syscalls	partial	240	Caught guest peer signals wake raw sleep with EINTR and a remainder, including requests larger than one host timer; exceptional and process-directed signal behavior remains incomplete.

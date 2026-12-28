@@ -8409,6 +8409,30 @@ static void raw_readiness_call(uint32_t nr, uint64_t a, uint64_t b, uint64_t c, 
     CHECK_EQ(g_c->r[RL_X64_RAX], value);
 }
 
+static void raw_timed_wait_pending_signal(bool ps5, uint32_t nr)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), timeout = s + 64;
+    const uint64_t act[4] = { CODE + 0x300, 2, 0, 0 };
+    const int64_t delay[2] = { 0, 20000000 };
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 30, s, 0), 0);
+    CHECK(rl_orbis_write(timeout, delay, sizeof delay));
+    g_handler_hits = 0;
+    CHECK_EQ(rl_orbis_signal_post(rl_orbis_self(), 30, true), 0);
+    raw_readiness_call(nr, 0, 0, nr == 690 ? timeout : 0, 0,
+                       nr == 522 ? timeout : 0, 0, RL_ORBIS_EINTR, true);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 30);
+    CHECK_EQ(rl_orbis_ld64(timeout), 0);
+    CHECK_EQ(rl_orbis_ld64(timeout + 8), delay[1]);
+}
+
+TEST(orbis_ps4_raw_wait_pselect_pending) { raw_timed_wait_pending_signal(false, 522); }
+TEST(orbis_ps5_raw_wait_pselect_pending) { raw_timed_wait_pending_signal(true, 522); }
+TEST(orbis_ps5_raw_wait_ppoll_pending) { raw_timed_wait_pending_signal(true, 690); }
+
 static void raw_readiness_guest_signal(bool ps5, bool select_call)
 {
     g_c = boot_profile(NULL, ps5);
@@ -9824,6 +9848,32 @@ static void raw_nanosleep_guest_signal(bool ps5)
 
 TEST(orbis_ps5_raw_nanosleep_guest_signal) { raw_nanosleep_guest_signal(true); }
 TEST(orbis_ps4_raw_nanosleep_guest_signal) { raw_nanosleep_guest_signal(false); }
+
+static void raw_wait_long_nanosleep(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), req = s + 64, rem = s + 96;
+    const uint64_t act[4] = { CODE + 0x300, 2, 0, 0 };
+    const int64_t delay[2] = { INT64_MAX, 500000000 };
+    const uint64_t sentinel = UINT64_C(0x3141592653589793);
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 30, s, 0), 0);
+    CHECK(rl_orbis_write(req, delay, sizeof delay));
+    CHECK(rl_orbis_write(rem + 16, &sentinel, sizeof sentinel));
+    g_handler_hits = 0;
+    CHECK_EQ(rl_orbis_signal_post(rl_orbis_self(), 30, true), 0);
+    CHECK_EQ(raw_clock_trap(240, req, rem), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINTR);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(rl_orbis_ld64(rem), INT64_MAX);
+    CHECK(rl_orbis_ld64(rem + 8) > 0 && rl_orbis_ld64(rem + 8) <= (uint64_t)delay[1]);
+    CHECK_EQ(rl_orbis_ld64(rem + 16), sentinel);
+}
+
+TEST(orbis_ps4_raw_wait_long_nanosleep) { raw_wait_long_nanosleep(false); }
+TEST(orbis_ps5_raw_wait_long_nanosleep) { raw_wait_long_nanosleep(true); }
 
 TEST(orbis_sce_elapsed_clocks_share_the_paused_guest_clock)
 {

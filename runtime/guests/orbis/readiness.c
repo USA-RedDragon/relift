@@ -409,7 +409,7 @@ done:
 
 int64_t rl_orbis_sys_poll(rl_orbis_call *k, bool ppoll)
 {
-    wait_time t = { .sec = -1, .signals = k->raw && !ppoll ? k : NULL };
+    wait_time t = { .sec = -1, .signals = k->raw ? k : NULL };
     if (ppoll) {
         int err = timed_argument(k->a[2], false, false, &t);
         if (!err)
@@ -437,7 +437,7 @@ int64_t rl_orbis_sys_poll(rl_orbis_call *k, bool ppoll)
 
 int64_t rl_orbis_sys_select(rl_orbis_call *k, bool pselect)
 {
-    wait_time t = { .sec = -1, .signals = k->raw && !pselect ? k : NULL };
+    wait_time t = { .sec = -1, .signals = k->raw ? k : NULL };
     int err = timed_argument(k->a[4], !pselect, pselect, &t);
     if (!err && pselect)
         err = wait_mask(k->a[5]);

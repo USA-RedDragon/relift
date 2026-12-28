@@ -317,13 +317,20 @@ int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k)
         return -RL_ORBIS_EINVAL;
     if (req[0] < 0 || (!req[0] && !req[1]))
         return 0;
-    const uint64_t max_ns = (UINT32_MAX - UINT64_C(1)) * (NS_PER_S / 1000);
-    if ((uint64_t)req[0] > (max_ns - (uint64_t)req[1]) / NS_PER_S)
-        rl_orbis_stop_import_args(k->a, "orbis-time", "sys_nanosleep", "duration exceeds portable timer range");
-    uint64_t remaining;
-    if (!rl_orbis_signal_sleep(k, (uint64_t)req[0] * NS_PER_S + (uint64_t)req[1], &remaining))
-        return 0;
-    if (k->a[1] && copy_time(k->a[1], remaining / NS_PER_S, remaining % NS_PER_S))
-        return -RL_ORBIS_EFAULT;
-    return -RL_ORBIS_EINTR;
+    const uint64_t max_slice = (UINT32_MAX - UINT64_C(1)) * (NS_PER_S / 1000);
+    const int64_t secs = req[0] > INT32_MAX / 2 ? INT32_MAX / 2 : req[0];
+    const int64_t excess = req[0] - secs;
+    uint64_t remaining = (uint64_t)secs * NS_PER_S + (uint64_t)req[1];
+    while (remaining) {
+        const uint64_t slice = remaining > max_slice ? max_slice : remaining;
+        uint64_t left;
+        remaining -= slice;
+        if (!rl_orbis_signal_sleep(k, slice, &left))
+            continue;
+        remaining += left;
+        if (k->a[1] && copy_time(k->a[1], excess + (int64_t)(remaining / NS_PER_S), remaining % NS_PER_S))
+            return -RL_ORBIS_EFAULT;
+        return -RL_ORBIS_EINTR;
+    }
+    return 0;
 }
