@@ -13,6 +13,7 @@ enum Scene {
     Triangle,
     Logic(bool),
     Scalar(u32),
+    Compare(u32),
     Integer(u32, u32, usize),
     Indexed,
     Fetch,
@@ -159,6 +160,65 @@ fn integer(a: u32, b: u32, part: usize) -> Vec<u32> {
         ]);
     }
     code.extend([0x7e000203, 0x7e020280, 0xf800180f, 0x00010100, 0xbf810000]);
+    code
+}
+
+/// AMD Sea Islands table 12.2. Each wrong predicate permanently clears red.
+fn predicates(base: u32, a: u64, b: u64, form: u32) -> Vec<u32> {
+    let a = if form != 2 {
+        a
+    } else if base == 0xa0 {
+        a as i32 as u64
+    } else {
+        u64::from(a as u32)
+    };
+    let mut code = vec![0x7e0002f2, 0x7e020280];
+    for (reg, bits) in [(2, a), (4, b)] {
+        code.extend([
+            0x7e0002ff | (reg << 17),
+            bits as u32,
+            0x7e0202ff | (reg << 17),
+            (bits >> 32) as u32,
+        ]);
+    }
+    let order = match base {
+        0x80 => (a as i32).cmp(&(b as i32)),
+        0xa0 => (a as i64).cmp(&(b as i64)),
+        0xc0 => (a as u32).cmp(&(b as u32)),
+        0xe0 => a.cmp(&b),
+        _ => unreachable!(),
+    };
+    for (i, pass) in [
+        false,
+        order.is_lt(),
+        order.is_eq(),
+        order.is_le(),
+        order.is_gt(),
+        order.is_ne(),
+        order.is_ge(),
+        true,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let op = (base + i as u32) << 17;
+        if form == 1 {
+            code.extend([
+                0xd000000c | op,
+                0x102 | (0x104 << 9),
+                0xd2000000,
+                (12 << 18) | if pass { 0x20101 } else { 0x20300 },
+            ]);
+        } else {
+            if form == 2 {
+                code.extend([0x7c0008ff | op, a as u32]);
+            } else {
+                code.push(0x7c000902 | op);
+            }
+            code.push(if pass { 0x101 } else { 0x300 });
+        }
+    }
+    code.extend([0xf800180f, 0x00010100, 0xbf810000]);
     code
 }
 
@@ -411,7 +471,33 @@ fn image(scene: Scene) -> Vec<u8> {
                 (attributes + 0x700) >> 8,
             ]);
         }
-        if scene == Scene::Indexed {
+        if let Scene::Compare(base) = scene {
+            let pairs = [
+                (0, 0),
+                (0x8000000080000000, 7),
+                (7, 0x8000000080000000),
+                (0xffffffff, 1),
+                (1, 0xffffffff),
+            ];
+            let stripe = WIDTH / 15;
+            for i in 0..15 {
+                let offset = 0x1000 + i * 256;
+                let (a, b) = pairs[i as usize % pairs.len()];
+                words(offset as usize, &predicates(base, a, b, i / 5));
+                packets.extend([
+                    0xc0017600,
+                    8,
+                    (attributes + offset) >> 8,
+                    0xc0026900,
+                    0xc,
+                    stripe * i,
+                    (HEIGHT << 16) | (stripe * (i + 1)),
+                    0xc0012d00,
+                    3,
+                    2,
+                ]);
+            }
+        } else if scene == Scene::Indexed {
             words(0x108, &[0x7d040084]);
             words(0x110, &[0x7d040085]);
             words(0x500, &[0x00040000, 0xdead0005]);
@@ -497,6 +583,13 @@ fn ps4_gnm_triangle() {
 }
 
 #[test]
+fn ps4_gnm_compare() {
+    for base in [0x80, 0xa0, 0xc0, 0xe0] {
+        show(Scene::Compare(base));
+    }
+}
+
+#[test]
 fn ps4_gnm_scalar_integer() {
     for (a, b) in [
         (0, 0),
@@ -570,6 +663,7 @@ fn show(scene: Scene) {
         Scene::Triangle => "ps4-triangle",
         Scene::Integer(..) => "ps4-scalar-integer",
         Scene::Scalar(_) => "ps4-scalar",
+        Scene::Compare(_) => "ps4-compare",
         Scene::Logic(false) => "ps4-logic-short",
         Scene::Logic(true) => "ps4-logic-wide",
         Scene::Indexed => "ps4-indexed",

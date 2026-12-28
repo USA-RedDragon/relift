@@ -3,6 +3,37 @@
 use super::common::spirv_val;
 use relift_gpu_amdgpu::gfx7::lower;
 
+/// Sea Islands 12.2 and 13: integer VOPC and VOP3a have no FP modifiers.
+#[test]
+fn gfx7_integer_compare_forms() {
+    for base in [0x80, 0xa0, 0xc0, 0xe0] {
+        for opcode in base..base + 8 {
+            let short = 0x7c000000 | (opcode << 17) | 0x200;
+            let long = 0xd000006a | (opcode << 17);
+            let args = 0x101 | (0x101 << 9);
+            let emit = |words: &[u32]| {
+                let mut code = PS[..2].to_vec();
+                code.extend(words);
+                code.extend([0x00020280, 0xf800180f, 0x01020201, 0xbf810000]);
+                lower(&code, true)
+            };
+            let expected = emit(&[short | 0x101]).unwrap();
+            spirv_val(&expected);
+            assert_eq!(emit(&[long, args]).unwrap(), expected);
+            spirv_val(&emit(&[short | 255, 0x80000000]).unwrap());
+            for bit in 8..17 {
+                assert!(emit(&[long | (1 << bit), args]).is_err());
+            }
+            for bit in 18..32 {
+                assert!(emit(&[long, args | (1 << bit)]).is_err());
+            }
+            assert!(emit(&[long | 1, args]).is_err());
+            assert!(emit(&[long, args | 0x1ff]).is_err());
+            assert!(emit(&[long | (16 << 17), args]).is_err());
+        }
+    }
+}
+
 const VS: &[u32] = &[
     0x7e0202f2, 0x7e040280, 0x7d040081, 0x000802f3, 0x7d040082, 0x000a02f3, 0xf80008cf, 0x01020504,
     0xbf810000,

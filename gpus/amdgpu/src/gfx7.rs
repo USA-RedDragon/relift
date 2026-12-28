@@ -4,6 +4,7 @@
 //! independent of the host subgroup size. Only locally defined scalar values are read.
 
 mod sop2;
+mod vopc;
 
 use relift_gpu_nv::spirv::{Module, inst, op};
 
@@ -214,7 +215,6 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     inst(&mut m.head, op::MEMORY_MODEL, &[0, 1]);
     let main = m.id();
     let uint = m.t_u32();
-    let boolean = m.t_bool();
     let float = m.t_f32();
     let vec4 = m.t_vec(float, 4);
     let ptr = m.t_ptr(3, vec4);
@@ -222,7 +222,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     let mut entry = vec![if pixel { 4 } else { 0 }, main, 0x6e69616d, 0, output];
     let mut v = [0; 256];
     let mut s = [0; 104];
-    let mut vcc = None;
+    let mut masks = [None; 54];
     let mut scc = None;
     let void = m.t_void();
     let ty = m.t_fn(void);
@@ -269,8 +269,43 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
-            if word & 0x1ff00 != 0 || args >> 18 != 0 {
+            if word & 0x1ff00 != 0 || (opcode != 0x100 && args >> 18 != 0) || args >> 27 != 0 {
                 return Err("gfx7: unsupported logic modifier or third source".into());
+            }
+            let target = word as u8 as usize;
+            if opcode < 0x100 {
+                if target != vopc::VCC
+                    && (target >= s.len()
+                        || !target.is_multiple_of(2)
+                        || (target < 12 && has_sample(code)))
+                {
+                    return Err("gfx7: invalid compare mask destination".into());
+                }
+                masks[target / 2] = Some(vopc::emit(
+                    &mut m,
+                    &v,
+                    &s,
+                    opcode,
+                    [args & 511, args >> 9],
+                    None,
+                )?);
+                if target != vopc::VCC {
+                    s[target..target + 2].fill(0);
+                }
+                continue;
+            }
+            if opcode == 0x100 {
+                let mask = (args >> 18) as usize;
+                let bit = masks
+                    .get(mask / 2)
+                    .copied()
+                    .flatten()
+                    .filter(|_| mask.is_multiple_of(2))
+                    .ok_or("gfx7: undefined lane mask")?;
+                let a = source(&mut m, &v, &s, args & 511)?;
+                let b = source(&mut m, &v, &s, (args >> 9) & 511)?;
+                v[target] = m.select(uint, bit, b, a);
+                continue;
             }
             let a = source(&mut m, &v, &s, args & 511)?;
             let b = if opcode < 0x180 {
@@ -312,10 +347,27 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 if index >= s.len() || (index < 12 && has_sample(code)) {
                     return Err("gfx7: unsupported scalar destination".into());
                 }
+                masks[index / 2] = None;
                 s[index] = sop2::emit(&mut m, (word >> 23) & 127, a, b, &mut scc)?;
             } else {
                 scc = Some(compare(&mut m, index as u32, a, b));
             }
+            continue;
+        }
+        if word >> 25 == 0x3e {
+            let extra = if literal(word) {
+                Some(*words.next().ok_or("gfx7: missing compare literal")?)
+            } else {
+                None
+            };
+            masks[vopc::VCC / 2] = Some(vopc::emit(
+                &mut m,
+                &v,
+                &s,
+                dst as u32,
+                [word & 511, 256 + u32::from(src1)],
+                extra,
+            )?);
             continue;
         }
         let scalar = scalar_move(word);
@@ -328,15 +380,14 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             if index >= s.len() || (index < 12 && has_sample(code)) {
                 return Err("gfx7: unsupported scalar destination".into());
             }
+            masks[index / 2] = None;
             s[index] = a;
         } else if word >> 25 == 0x3f {
             v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
         } else if matches!(word >> 25, 0x1b..=0x1d) {
             v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;
-        } else if word & 0xfffe0000 == 0x7d040000 {
-            vcc = Some(m.emit(op::I_EQUAL, boolean, &[a, reg(&v, src1)?]));
         } else if word >> 25 == 0 {
-            let bit = vcc.ok_or("gfx7: undefined VCC")?;
+            let bit = masks[vopc::VCC / 2].ok_or("gfx7: undefined VCC")?;
             v[dst] = m.select(uint, bit, reg(&v, src1)?, a);
         } else {
             return Err(format!("gfx7: unsupported instruction {word:#x}"));
