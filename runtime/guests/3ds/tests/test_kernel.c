@@ -706,6 +706,28 @@ static uint64_t ipc_heap_pages_server(rl_ctx *c, uint8_t *mem)
     return ipc_complete_pages_server(c, CTR_HEAP_BASE);
 }
 
+static uint64_t timer_waiter(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t args = c->r[0];
+    uint32_t timer = ctr_read32(args), gate = ctr_read32(args + 4u);
+    if (gate) {
+        c->r[0] = 2000000000u;
+        c->r[1] = args;
+        c->r[2] = 2;
+        c->r[3] = 1;
+        c->r[4] = 0;
+    } else {
+        c->r[0] = timer;
+        c->r[2] = 2000000000u;
+        c->r[3] = 0;
+    }
+    if (svc(c, gate ? 0x25 : 0x24))
+        return RL_PENDING;
+    ctr_write32(args + 8u, c->r[0]);
+    return svc(c, 0x09) ? RL_PENDING : RL_OK;
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -724,6 +746,7 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xE00u, 4, RL_FN_MAY_UNWIND, ipc_static_server },
     { TEXT + 0xF00u, 4, RL_FN_MAY_UNWIND, ipc_static_client },
     { TEXT + 0xF40u, 4, RL_FN_MAY_UNWIND, ipc_mapped_client },
+    { TEXT + 0xF60u, 4, RL_FN_MAY_UNWIND, timer_waiter },
     { TEXT + 0xF80u, 4, RL_FN_MAY_UNWIND, ipc_mapped_server },
     { TEXT + 0xFA0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_client },
     { TEXT + 0xFC0u, 4, RL_FN_MAY_UNWIND, ipc_shared_pages_server },
@@ -953,6 +976,314 @@ TEST(a_timer_fires_for_a_waiting_thread)
     c->r[3] = 0;
     CHECK_EQ(svc(c, 0x24), RL_OK);
     CHECK_EQ(c->r[0], CTR_TIMEOUT);
+}
+
+static int wait_timer(rl_ctx *c, uint32_t timer, uint32_t ns)
+{
+    c->r[0] = timer;
+    c->r[2] = ns;
+    c->r[3] = 0;
+    return svc(c, 0x24);
+}
+
+static int set_timer_once(rl_ctx *c, uint32_t timer, uint64_t ns)
+{
+    c->r[0] = timer;
+    c->r[1] = 0;
+    c->r[2] = (uint32_t)ns;
+    c->r[3] = (uint32_t)(ns >> 32);
+    c->r[4] = 0;
+    return svc(c, 0x1B);
+}
+
+static bool rearm_signaled_sticky_timer(rl_ctx *c, uint32_t *timer)
+{
+    c->r[1] = CTR_RESET_STICKY;
+    if (svc(c, 0x1A) != RL_OK || c->r[0] != CTR_OK)
+        return false;
+    *timer = c->r[1];
+    return set_timer_once(c, *timer, 0) == RL_OK && c->r[0] == CTR_OK &&
+           wait_timer(c, *timer, 1000000000u) == RL_OK && c->r[0] == CTR_OK &&
+           set_timer_once(c, *timer, 3600000000000ull) == RL_OK && c->r[0] == CTR_OK &&
+           wait_timer(c, *timer, 0) == RL_OK && c->r[0] == CTR_OK;
+}
+
+static bool make_pending_timer_due_now(rl_ctx *c, uint32_t timer)
+{
+    ctr_lock();
+    ctr_event *e = ctr_handle_kind(ctr_self(c), timer, CTR_K_TIMER);
+    bool armed = e && e->due;
+    if (armed) {
+        e->due = rl_clock_ns();
+        ctr_timers_kick();
+    }
+    ctr_unlock();
+    return armed;
+}
+
+static void check_timer_control_bad_handles(rl_ctx *c, uint32_t op, uint32_t timer)
+{
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[1] = CTR_RESET_STICKY;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t event = c->r[1];
+    CHECK(event && event != timer);
+    const uint32_t invalid[] = { 0, timer, event };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        c->r[0] = invalid[i];
+        CHECK_EQ(svc(c, op), RL_OK);
+        CHECK_EQ(c->r[0], 0xD8E007F7u);
+    }
+}
+
+TEST(cancel_timer_preserves_sticky_signal_and_disarms_expiry)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t timer;
+    CHECK(rearm_signaled_sticky_timer(c, &timer));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1C), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+    uint32_t signal_after_cancel = c->r[0];
+    CHECK_EQ(signal_after_cancel, CTR_OK);
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    bool armed_after_cancel = make_pending_timer_due_now(c, timer);
+    CHECK_EQ(wait_timer(c, timer, 20000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+    CHECK(!armed_after_cancel);
+    check_timer_control_bad_handles(c, 0x1C, timer);
+}
+
+TEST(clear_timer_removes_sticky_signal_and_keeps_expiry_armed)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t timer;
+    CHECK(rearm_signaled_sticky_timer(c, &timer));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+    bool armed_after_clear = make_pending_timer_due_now(c, timer);
+    CHECK_EQ(wait_timer(c, timer, 1000000000u), RL_OK);
+    uint32_t later_expiry_after_clear = c->r[0];
+    CHECK_EQ(later_expiry_after_clear, CTR_OK);
+    CHECK(armed_after_clear);
+    check_timer_control_bad_handles(c, 0x1D, timer);
+}
+
+static uint32_t create_test_timer(rl_ctx *c, uint32_t mode)
+{
+    c->r[1] = mode;
+    return svc(c, 0x1A) == RL_OK && c->r[0] == CTR_OK ? c->r[1] : 0;
+}
+
+static bool rearm_signaled_oneshot(rl_ctx *c, uint32_t timer)
+{
+    uint32_t witness = create_test_timer(c, CTR_RESET_STICKY);
+    if (!witness || set_timer_once(c, timer, 3600000000000ull) != RL_OK || c->r[0] != CTR_OK ||
+        set_timer_once(c, witness, 3600000000000ull) != RL_OK || c->r[0] != CTR_OK)
+        return false;
+    ctr_lock();
+    ctr_event *e = ctr_handle_kind(ctr_self(c), timer, CTR_K_TIMER);
+    ctr_event *w = ctr_handle_kind(ctr_self(c), witness, CTR_K_TIMER);
+    bool armed = e && e->due && w && w->due;
+    if (armed) {
+        e->due = w->due = rl_clock_ns();
+        ctr_timers_kick();
+    }
+    ctr_unlock();
+    if (!armed || wait_timer(c, witness, 1000000000u) != RL_OK || c->r[0] != CTR_OK)
+        return false;
+    ctr_lock();
+    bool pending = e->signaled && !e->due;
+    ctr_unlock();
+    return pending && set_timer_once(c, timer, 3600000000000ull) == RL_OK && c->r[0] == CTR_OK;
+}
+
+static uint32_t arm_periodic_pulse(rl_ctx *c)
+{
+    const uint64_t delay = 3600000000000ull;
+    uint32_t timer = create_test_timer(c, CTR_RESET_PULSE);
+    if (!timer)
+        return 0;
+    c->r[0] = timer;
+    c->r[1] = c->r[2] = (uint32_t)delay;
+    c->r[3] = c->r[4] = (uint32_t)(delay >> 32);
+    return svc(c, 0x1B) == RL_OK && c->r[0] == CTR_OK ? timer : 0;
+}
+
+static rl_ctx *timer_waiter_caller(void)
+{
+    rl_ctx *c = caller();
+    if (c) {
+        ctr_lock();
+        ctr_p.live++;
+        ctr_unlock();
+    }
+    return c;
+}
+
+static uint32_t start_timer_waiter(rl_ctx *c, uint32_t args, uint32_t timer, uint32_t gate)
+{
+    ctr_write32(args, timer);
+    ctr_write32(args + 4u, gate);
+    ctr_write32(args + 8u, UINT32_MAX);
+    c->r[0] = 0x20;
+    c->r[1] = TEXT + 0xF60u;
+    c->r[2] = args;
+    c->r[3] = CTR_STACK_TOP - (args - LOG) * 16u;
+    c->r[4] = 0;
+    return svc(c, 0x08) == RL_OK && c->r[0] == CTR_OK ? c->r[1] : 0;
+}
+
+static bool timer_waiter_is_parked(rl_ctx *c, uint32_t worker, uint32_t timer, int handles)
+{
+    ctr_lock();
+    ctr_thread *t = ctr_handle_kind(ctr_self(c), worker, CTR_K_THREAD);
+    ctr_event *e = ctr_handle_kind(ctr_self(c), timer, CTR_K_TIMER);
+    bool parked = t && e && t->state == CTR_TS_WAITING && !t->wdone &&
+                  t->wn == handles && t->wobj[0] == &e->o;
+    ctr_unlock();
+    return parked;
+}
+
+TEST(cancel_timer_preserves_a_pending_oneshot_and_disarms_expiry)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t timer = create_test_timer(c, CTR_RESET_ONESHOT);
+    CHECK(timer && rearm_signaled_oneshot(c, timer));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1C), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+    uint32_t oneshot_signal_after_cancel = c->r[0];
+    CHECK_EQ(oneshot_signal_after_cancel, CTR_OK);
+    bool armed_after_cancel = make_pending_timer_due_now(c, timer);
+    CHECK_EQ(wait_timer(c, timer, 20000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+    CHECK(!armed_after_cancel);
+}
+
+TEST(clear_timer_clears_a_pending_oneshot_without_disarming)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t timer = create_test_timer(c, CTR_RESET_ONESHOT);
+    CHECK(timer && rearm_signaled_oneshot(c, timer));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+    uint32_t oneshot_signal_after_clear = c->r[0];
+    CHECK_EQ(oneshot_signal_after_clear, CTR_TIMEOUT);
+    CHECK(make_pending_timer_due_now(c, timer));
+    CHECK_EQ(wait_timer(c, timer, 1000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+}
+
+TEST(cancel_timer_stops_a_periodic_pulse_with_a_waiter)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = timer_waiter_caller();
+    CHECK(c);
+    uint32_t timer = arm_periodic_pulse(c);
+    CHECK(timer);
+    uint32_t first = start_timer_waiter(c, LOG, timer, 0);
+    CHECK(timer_waiter_is_parked(c, first, timer, 1));
+    CHECK(make_pending_timer_due_now(c, timer));
+    CHECK_EQ(wait_timer(c, first, 3000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 8u), CTR_OK);
+    uint32_t next = start_timer_waiter(c, LOG + 16u, timer, 0);
+    CHECK(timer_waiter_is_parked(c, next, timer, 1));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1C), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    bool armed_after_cancel = make_pending_timer_due_now(c, timer);
+    CHECK_EQ(wait_timer(c, next, 3000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t pulse_wait_after_cancel = ctr_read32(LOG + 24u);
+    CHECK_EQ(pulse_wait_after_cancel, CTR_TIMEOUT);
+    CHECK(!armed_after_cancel);
+}
+
+TEST(clear_timer_keeps_periodic_pulses_armed_for_waiters)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = timer_waiter_caller();
+    CHECK(c);
+    uint32_t timer = arm_periodic_pulse(c);
+    CHECK(timer);
+    uint32_t first = start_timer_waiter(c, LOG, timer, 0);
+    uint32_t next = start_timer_waiter(c, LOG + 16u, timer, 0);
+    CHECK(timer_waiter_is_parked(c, first, timer, 1));
+    CHECK(timer_waiter_is_parked(c, next, timer, 1));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    bool armed_after_clear = make_pending_timer_due_now(c, timer);
+    CHECK_EQ(wait_timer(c, first, 3000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t pulse_wait_after_clear = ctr_read32(LOG + 8u);
+    CHECK_EQ(pulse_wait_after_clear, CTR_OK);
+    CHECK(armed_after_clear);
+    CHECK(timer_waiter_is_parked(c, next, timer, 1));
+    CHECK(make_pending_timer_due_now(c, timer));
+    CHECK_EQ(wait_timer(c, next, 3000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 24u), CTR_OK);
+}
+
+TEST(clear_timer_preserves_a_parked_wait_all)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = timer_waiter_caller();
+    CHECK(c);
+    uint32_t timer;
+    CHECK(rearm_signaled_sticky_timer(c, &timer));
+    c->r[1] = CTR_RESET_STICKY;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t event = c->r[1];
+    CHECK(event);
+    uint32_t worker = start_timer_waiter(c, LOG, timer, event);
+    CHECK(timer_waiter_is_parked(c, worker, timer, 2));
+    c->r[0] = timer;
+    CHECK_EQ(svc(c, 0x1D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    bool waiter_still_parked_after_clear = timer_waiter_is_parked(c, worker, timer, 2);
+    CHECK(waiter_still_parked_after_clear);
+    c->r[0] = event;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK(timer_waiter_is_parked(c, worker, timer, 2));
+    CHECK(make_pending_timer_due_now(c, timer));
+    CHECK_EQ(wait_timer(c, worker, 3000000000u), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 8u), CTR_OK);
 }
 
 TEST(a_periodic_pulse_wakes_only_one_waiter_per_expiry)
