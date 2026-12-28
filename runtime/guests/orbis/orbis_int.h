@@ -125,6 +125,7 @@ int64_t rl_orbis_sys_umtx(const rl_orbis_call *k);
 void rl_orbis_word_wake(uint64_t addr, int count);
 /** @brief Captures the process clock baselines for a new guest launch. */
 void rl_orbis_time_reset(void);
+void rl_orbis_json_reset(void);
 void rl_orbis_timers_reset(void);
 void rl_orbis_timer_alarm(unsigned id);
 void rl_orbis_timer_cancel(unsigned id);

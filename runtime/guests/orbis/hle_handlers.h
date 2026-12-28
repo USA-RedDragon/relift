@@ -7,7 +7,22 @@
 
 #include "orbis.h"
 
+uint64_t h__ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json11Initializer9terminateEv(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json11InitializerC1Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json11InitializerD1Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json12MemAllocatorC2Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json12MemAllocatorD2Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5ValueC1Eb(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5ValueC1Ed(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5ValueC1El(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5ValueC1Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5ValueD1Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5ValueaSERKS1_(rl_orbis_call *k);
+uint64_t h__ZNK3sce4Json5Value10getBooleanEv(rl_orbis_call *k);
+uint64_t h__ZNK3sce4Json5Value10getIntegerEv(rl_orbis_call *k);
+uint64_t h__ZNK3sce4Json5Value7getRealEv(rl_orbis_call *k);
+uint64_t h__ZNK3sce4Json5Value7getTypeEv(rl_orbis_call *k);
 uint64_t h___cxa_atexit(rl_orbis_call *k);
 uint64_t h___cxa_finalize(rl_orbis_call *k);
 uint64_t h___error(rl_orbis_call *k);

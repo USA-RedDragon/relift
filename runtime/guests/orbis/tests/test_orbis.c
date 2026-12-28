@@ -241,6 +241,21 @@ static const char *const g_imports[] = {
     "sceAppContentTemporaryDataUnmount",
     "sceAppContentTemporaryDataGetAvailableSpaceKb",
     "_ZN3sce4Json11InitializerC1Ev",
+    "_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE",
+    "_ZN3sce4Json11Initializer9terminateEv",
+    "_ZN3sce4Json11InitializerD1Ev",
+    "_ZN3sce4Json5ValueC1Eb",
+    "_ZN3sce4Json5ValueC1Ed",
+    "_ZN3sce4Json5ValueC1El",
+    "_ZN3sce4Json5ValueC1Ev",
+    "_ZN3sce4Json5ValueD1Ev",
+    "_ZN3sce4Json5ValueaSERKS1_",
+    "_ZNK3sce4Json5Value10getBooleanEv",
+    "_ZNK3sce4Json5Value10getIntegerEv",
+    "_ZNK3sce4Json5Value7getRealEv",
+    "_ZNK3sce4Json5Value7getTypeEv",
+    "_ZN3sce4Json12MemAllocatorC2Ev",
+    "_ZN3sce4Json12MemAllocatorD2Ev",
     "sceSaveDataInitialize3",
     "sceSaveDataGetSaveDataMemory2", "sceSaveDataSetSaveDataMemory2", "sceSaveDataSetupSaveDataMemory2", "sceSaveDataTerminate",
     "sceUserServiceGetAccessibilityChatTranscription", "sceUserServiceGetAccessibilityPressAndHoldDelay",
@@ -10813,6 +10828,76 @@ TEST(orbis_trophy_local_ids_require_the_initial_user_and_write_only_one_word)
     CHECK_EQ(H1("sceNpTrophy2DestroyContext", 2), 0);
 }
 #endif
+
+TEST(orbis_json2_derived_allocator_owns_the_vptr)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t guard = UINT64_C(0xcccccccccccccccc);
+    CHECK(rl_orbis_write(DATA, &guard, 8));
+    CHECK(rl_orbis_write(DATA + 8, &guard, 8));
+    CHECK_EQ(H1("_ZN3sce4Json12MemAllocatorC2Ev", DATA), DATA);
+    CHECK_EQ(rl_orbis_ld64(DATA), guard);
+    const uint64_t derived = DATA + 64;
+    CHECK(rl_orbis_write(DATA, &derived, 8));
+    (void)H1("_ZN3sce4Json12MemAllocatorD2Ev", DATA);
+    CHECK_EQ(rl_orbis_ld64(DATA), derived);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), guard);
+}
+
+TEST(orbis_json2_derived_allocator_initializes_one_byte_and_defers_allocation)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(rl_orbis_map_fixed(CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    uint64_t table[] = { CODE, CODE + 16, CODE + 32, CODE + 48, CODE + 64 };
+    uint64_t object[] = { DATA + 64, UINT64_C(0xcccccccccccccccc) };
+    uint64_t parameter[] = { DATA, 0, 4096 };
+    CHECK(rl_orbis_write(DATA + 64, table, sizeof table));
+    CHECK(rl_orbis_write(DATA, object, sizeof object));
+    CHECK(rl_orbis_write(DATA + 128, parameter, sizeof parameter));
+    (void)H1("_ZN3sce4Json11InitializerC1Ev", DATA + 8);
+    CHECK_EQ(H2("_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE", DATA + 8, DATA + 128), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), UINT64_C(0xcccccccccccccc01));
+    CHECK_EQ(H1("_ZN3sce4Json11Initializer9terminateEv", DATA + 8), 0);
+    (void)H1("_ZN3sce4Json11InitializerD1Ev", DATA + 8);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), UINT64_C(0xcccccccccccccc00));
+    CHECK_EQ(rl_orbis_ld64(DATA), DATA + 64);
+}
+
+TEST(orbis_json2_value_scalars_return_guest_references_and_preserve_padding)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t poison[40];
+    memset(poison, 0xcc, sizeof poison);
+    CHECK(rl_orbis_write(DATA, poison, sizeof poison));
+    (void)H1("_ZN3sce4Json5ValueC1Ev", DATA);
+    CHECK_EQ(rl_orbis_ld64(DATA), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 24), UINT64_C(0xcccccccc));
+    const char *type = "_ZNK3sce4Json5Value7getTypeEv";
+    CHECK_EQ(H1(type, DATA), 0);
+    (void)H1("_ZN3sce4Json5ValueD1Ev", DATA);
+    (void)H2("_ZN3sce4Json5ValueC1El", DATA, UINT64_C(0x8000000000000000));
+    CHECK_EQ(H1(type, DATA), 2);
+    CHECK_EQ(H1("_ZNK3sce4Json5Value10getIntegerEv", DATA), DATA + 16);
+    CHECK_EQ(rl_orbis_ld64(DATA + 16), UINT64_C(0x8000000000000000));
+    (void)H2("_ZN3sce4Json5ValueC1Eb", DATA + 64, 1);
+    CHECK_EQ(H2("_ZN3sce4Json5ValueaSERKS1_", DATA, DATA + 64), DATA);
+    CHECK_EQ(H1(type, DATA), 1);
+    CHECK_EQ(H1("_ZNK3sce4Json5Value10getBooleanEv", DATA), DATA + 16);
+    CHECK_EQ(rl_orbis_ld64(DATA + 32), UINT64_C(0xcccccccccccccccc));
+    rl_ctx regs = {0};
+    regs.xmm[0] = UINT64_C(0x4004000000000000);
+    rl_ctx *saved = g_c;
+    g_c = &regs;
+    (void)H1("_ZN3sce4Json5ValueC1Ed", DATA + 128);
+    g_c = saved;
+    CHECK_EQ(H1(type, DATA + 128), 4);
+    CHECK_EQ(H1("_ZNK3sce4Json5Value7getRealEv", DATA + 128), DATA + 144);
+    CHECK_EQ(rl_orbis_ld64(DATA + 144), UINT64_C(0x4004000000000000));
+}
 
 TEST(orbis_webapi2_owns_offline_contexts_without_a_network)
 {
