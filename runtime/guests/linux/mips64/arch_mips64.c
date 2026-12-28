@@ -1,7 +1,10 @@
 #include "abi_mips64.h"
 #include "arch.h"
 #include "../mips/mips_errno.h"
+#include "compat.h"
+#include "../mips/mips_fcntl.h"
 #include "../mips/mips_ioctl.h"
+#include "../mips/mips_stat.h"
 #include "../mips/mips_mman.h"
 #include "../mips/mips_open.h"
 
@@ -133,6 +136,18 @@ enum {
     MIPS_NR_MPROTECT = MIPS_SYSCALL_BASE + 10,
     MIPS_NR_MUNMAP = MIPS_SYSCALL_BASE + 11,
     MIPS_NR_BRK = MIPS_SYSCALL_BASE + 12,
+    MIPS_NR_STAT = MIPS_SYSCALL_BASE + 4,
+    MIPS_NR_LSTAT = MIPS_SYSCALL_BASE + 6,
+    MIPS_NR_GETPID = MIPS_SYSCALL_BASE + 38,
+    MIPS_NR_UNAME = MIPS_SYSCALL_BASE + 61,
+    MIPS_NR_FCNTL = MIPS_SYSCALL_BASE + 70,
+    MIPS_NR_GETTID = MIPS_SYSCALL_BASE + 178,
+    MIPS_NR_CLOCK_GETTIME = MIPS_SYSCALL_BASE + (RL_LINUX_MIPS_N32 ? 226 : 222),
+    MIPS_NR_NEWFSTATAT = MIPS_SYSCALL_BASE + (RL_LINUX_MIPS_N32 ? 256 : 252),
+#if RL_LINUX_MIPS_N32
+    MIPS_NR_FCNTL64 = 6212,
+    MIPS_NR_CLOCK_GETTIME64 = 6403,
+#endif
     MIPS_NR_IOCTL = MIPS_SYSCALL_BASE + 15,
     MIPS_NR_READV = MIPS_SYSCALL_BASE + 18,
     MIPS_NR_WRITEV = MIPS_SYSCALL_BASE + 19,
@@ -164,6 +179,25 @@ static int64_t sys_memory(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
+    case MIPS_NR_GETPID: return lx_dispatch(c, mem, NR_getpid, a);
+    case MIPS_NR_GETTID: return lx_dispatch(c, mem, NR_gettid, a);
+    case MIPS_NR_UNAME: return lx_dispatch(c, mem, NR_uname, (uint64_t[6]){vm_word(a[0])});
+#if RL_LINUX_MIPS_N32
+    case MIPS_NR_CLOCK_GETTIME64:
+#endif
+    case MIPS_NR_CLOCK_GETTIME:
+        lx_ts32 = RL_LINUX_MIPS_N32 && nr == MIPS_NR_CLOCK_GETTIME;
+        return lx_dispatch(c, mem, NR_clock_gettime, (uint64_t[6]){a[0], vm_word(a[1])});
+#if RL_LINUX_MIPS_N32
+    case MIPS_NR_FCNTL64:
+#endif
+    case MIPS_NR_FCNTL: return lx_mips_fcntl(c, mem, (uint64_t[6]){a[0], a[1], vm_word(a[2])});
+    case MIPS_NR_STAT:
+    case MIPS_NR_LSTAT:
+        return lx_mips_stat(c, mem, (uint32_t)L_AT_FDCWD, vm_word(a[0]), vm_word(a[1]),
+                            nr == MIPS_NR_LSTAT ? L_AT_SYMLINK_NOFOLLOW : 0, false, false);
+    case MIPS_NR_NEWFSTATAT:
+        return lx_mips_stat(c, mem, a[0], vm_word(a[1]), vm_word(a[2]), (uint32_t)a[3], false, false);
     case MIPS_NR_IOCTL: return lx_mips_ioctl(c, mem, a[0], (uint32_t)a[1], vm_word(a[2]));
     case MIPS_NR_OPEN:
         return lx_mips_openat(c, mem, MIPS_NAME, (uint64_t)(int64_t)L_AT_FDCWD, vm_word(a[0]), (uint32_t)a[1], (uint32_t)a[2]);
@@ -198,7 +232,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case LX_MIPS_EXIT: return lx_dispatch(c, mem, NR_exit, a);
     case LX_MIPS_EXIT_GROUP: return lx_dispatch(c, mem, NR_exit_group, a);
-    case LX_MIPS_FSTAT64_LAYOUT: name = "fstat"; break;
+    case LX_MIPS_FSTAT64_LAYOUT: return lx_mips_stat(c, mem, a[0], 0, vm_word(a[1]), 0, true, false);
     case LX_MIPS_UNMAPPED: break;
     }
     rl_guest_stop_at(c, MIPS_NAME " syscall", c->pc - 4, "unsupported %s syscall %u (%s)", MIPS_NAME, nr, name);

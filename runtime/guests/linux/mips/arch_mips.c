@@ -2,7 +2,10 @@
 #include "arch.h"
 #include "gorder.h"
 #include "mips_errno.h"
+#include "compat.h"
+#include "mips_fcntl.h"
 #include "mips_ioctl.h"
+#include "mips_stat.h"
 #include "mips_mman.h"
 #include "mips_open.h"
 
@@ -30,6 +33,18 @@ enum {
     MIPS_NR_OPEN = 4005,
     MIPS_NR_CLOSE = 4006,
     MIPS_NR_LSEEK = 4019,
+    MIPS_NR_GETPID = 4020,
+    MIPS_NR_FCNTL = 4055,
+    MIPS_NR_STAT = 4106,
+    MIPS_NR_LSTAT = 4107,
+    MIPS_NR_FSTAT = 4108,
+    MIPS_NR_UNAME = 4122,
+    MIPS_NR_STAT64 = 4213,
+    MIPS_NR_LSTAT64 = 4214,
+    MIPS_NR_FCNTL64 = 4220,
+    MIPS_NR_CLOCK_GETTIME = 4263,
+    MIPS_NR_FSTATAT64 = 4293,
+    MIPS_NR_CLOCK_GETTIME64 = 4403,
     MIPS_NR_IOCTL = 4054,
     MIPS_NR_LLSEEK = 4140,
     MIPS_NR_READV = 4145,
@@ -155,28 +170,6 @@ void lx_arch_sys_restart(rl_ctx *c, uint32_t nr, const uint64_t a[6])
 }
 void lx_arch_sys_begin(rl_ctx *c) { (void)c; }
 
-static int64_t sys_fstat64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    l_stat st;
-    int64_t rc = lx_fstat((int)a[0], &st);
-    if (rc < 0)
-        return rc;
-    lx_mips_stat64 value = {
-        .dev = (uint32_t)st.st_dev, .ino = st.st_ino, .mode = st.st_mode,
-        .nlink = st.st_nlink, .uid = st.st_uid, .gid = st.st_gid,
-        .rdev = (uint32_t)st.st_rdev, .size = (uint64_t)st.st_size,
-        .atime = (uint32_t)st.st_atime_sec, .atime_ns = (uint32_t)st.st_atime_ns,
-        .mtime = (uint32_t)st.st_mtime_sec, .mtime_ns = (uint32_t)st.st_mtime_ns,
-        .ctime = (uint32_t)st.st_ctime_sec, .ctime_ns = (uint32_t)st.st_ctime_ns,
-        .blksize = (uint32_t)st.st_blksize, .blocks = (uint64_t)st.st_blocks,
-    };
-    uint8_t out[LX_MIPS_STAT64_BYTES];
-    lx_mips_pack_stat64(out, &value, lx_arch_big);
-    return lx_put(a[1], out, sizeof out) ? 0 : -L_EFAULT;
-}
-
 static int64_t signal_stop(rl_ctx *c, const char *reason)
 {
     rl_guest_stop_at(c, "MIPS o32 signal", c->pc, "%s", reason);
@@ -255,6 +248,23 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         return 0;
     }
     switch (nr) {
+    case MIPS_NR_GETPID: return lx_dispatch(c, mem, NR_getpid, a);
+    case MIPS_NR_UNAME: return lx_dispatch(c, mem, NR_uname, a);
+    case MIPS_NR_CLOCK_GETTIME:
+    case MIPS_NR_CLOCK_GETTIME64:
+        lx_ts32 = nr == MIPS_NR_CLOCK_GETTIME;
+        return lx_dispatch(c, mem, NR_clock_gettime, a);
+    case MIPS_NR_FCNTL:
+    case MIPS_NR_FCNTL64: return lx_mips_fcntl(c, mem, a);
+    case MIPS_NR_FSTAT: return lx_mips_stat(c, mem, a[0], 0, a[1], 0, true, true);
+    case MIPS_NR_STAT:
+    case MIPS_NR_LSTAT:
+    case MIPS_NR_STAT64:
+    case MIPS_NR_LSTAT64:
+        return lx_mips_stat(c, mem, (uint32_t)L_AT_FDCWD, a[0], a[1],
+                            nr == MIPS_NR_LSTAT || nr == MIPS_NR_LSTAT64 ? L_AT_SYMLINK_NOFOLLOW : 0,
+                            false, nr == MIPS_NR_STAT || nr == MIPS_NR_LSTAT);
+    case MIPS_NR_FSTATAT64: return lx_mips_stat(c, mem, a[0], a[1], a[2], (uint32_t)a[3], false, false);
     case MIPS_NR_IOCTL: return lx_mips_ioctl(c, mem, a[0], (uint32_t)a[1], a[2]);
     case MIPS_NR_OPEN: return lx_mips_openat(c, mem, "MIPS o32", (uint64_t)(int64_t)L_AT_FDCWD, a[0], a[1], a[2]);
     case MIPS_NR_OPENAT: return lx_mips_openat(c, mem, "MIPS o32", a[0], a[1], a[2], a[3]);
@@ -292,7 +302,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case LX_MIPS_WRITE: return lx_dispatch(c, mem, NR_write, a);
     case LX_MIPS_EXIT: return lx_dispatch(c, mem, NR_exit, a);
     case LX_MIPS_EXIT_GROUP: return lx_dispatch(c, mem, NR_exit_group, a);
-    case LX_MIPS_FSTAT64_LAYOUT: return lx_io_call(sys_fstat64, c, mem, a);
+    case LX_MIPS_FSTAT64_LAYOUT: return lx_mips_stat(c, mem, a[0], 0, a[1], 0, true, false);
     case LX_MIPS_UNMAPPED: break;
     }
     rl_guest_stop_at(c, "MIPS o32 syscall", c->pc - 4, "unsupported MIPS o32 syscall %u (unknown)", nr);
