@@ -39,6 +39,16 @@ enum Matrix {
     MipsPriority,
     Credentials,
     ProcessGroups,
+    QueuedSignals,
+}
+
+#[test]
+fn linux_queued_signals() {
+    check(
+        "linux-queued-signals",
+        include_bytes!("queued_signals.c"),
+        Matrix::QueuedSignals,
+    );
 }
 
 #[test]
@@ -146,6 +156,10 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             &["--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64"],
             &["--no-relax"],
         );
+    }
+    if matrix == Matrix::QueuedSignals {
+        std::fs::remove_dir_all(root).unwrap();
+        return;
     }
     for (endian, o32, wide) in [
         ("be", "--target=mips-linux-gnu", "--target=mips64-linux-gnu"),

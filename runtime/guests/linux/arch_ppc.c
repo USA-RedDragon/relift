@@ -808,6 +808,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_rt_sigaction: id = NR_rt_sigaction; break;
     case PPC_rt_sigprocmask: id = NR_rt_sigprocmask; break;
     case PPC_rt_sigpending: id = NR_rt_sigpending; break;
+    case PPC_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case PPC_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
     case PPC_rt_sigsuspend: id = NR_rt_sigsuspend; break;
     case PPC_rt_sigtimedwait:
         lx_ts32 = true;

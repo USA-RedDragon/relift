@@ -4,6 +4,7 @@
 #include "linux_priv.h"
 #include "lxmisc.h"
 #include "sys_fs.h"
+#include "sys_proc.h"
 
 #ifdef RL_LINUX_RV32
 #define RISCV_NAME "riscv32"
@@ -252,6 +253,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_sched_get_priority_max:
     case NR_sched_get_priority_min: return lx_dispatch(c, mem, nr, a);
     case 129: return lx_dispatch(c, mem, NR_kill, a);
+    case NR_tkill:
+    case NR_rt_sigqueueinfo:
+    case NR_rt_tgsigqueueinfo:
+    case NR_rt_sigsuspend:
     case NR_tgkill:
     case NR_rt_sigprocmask:
     case NR_rt_sigpending: return lx_dispatch(c, mem, nr, a);
