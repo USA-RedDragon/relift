@@ -5,6 +5,69 @@
 use crate::common::*;
 
 #[test]
+fn ps5_double_conversions_read_both_words_before_writing() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xaaaa_ffff;
+    let literal = 0xbffc_0000u32;
+    for (op, input, register, constant) in [
+        (3, (-3.75f64).to_bits(), 0xffff_fffd, 0xffff_ffff),
+        (21, 4294967296f64.to_bits(), 0xffff_ffff, 0),
+        (15, 0x3ff0_0000_1000_0000, 0x3f80_0000, 0xbfe0_0000),
+        (
+            4,
+            0xffff_ffff,
+            (-1.0f64).to_bits(),
+            f64::from(literal as i32).to_bits(),
+        ),
+        (
+            22,
+            0xffff_ffff,
+            4294967295f64.to_bits(),
+            f64::from(literal).to_bits(),
+        ),
+        (
+            16,
+            1,
+            0x36a0_0000_0000_0000,
+            f64::from(f32::from_bits(literal)).to_bits(),
+        ),
+    ] {
+        w.splat(2, input as u32);
+        w.splat(3, (input >> 32) as u32);
+        for (src, expected) in [(258, register), (255, constant)] {
+            for wide in [false, true] {
+                let mut words = if wide {
+                    vop3m(op + 384, 2, [src, 0, 0], 0, 0, 0)
+                } else {
+                    vec![0x7e04_0000 | op << 9 | src]
+                };
+                if src == 255 {
+                    words.push(literal);
+                }
+                let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+                let binary = Isa::Ps5.lower(&p, &options()).unwrap();
+                spirv_val(&binary);
+                let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+                for lane in 0..32 {
+                    let active = w.s[EXEC_LO as usize] >> lane & 1 != 0;
+                    let value = if active { expected } else { input };
+                    let pair = if matches!(op, 3 | 15 | 21) {
+                        (input & !0xffff_ffff) | (value & 0xffff_ffff)
+                    } else {
+                        value
+                    };
+                    assert_eq!(out.v[2][lane], pair as u32);
+                    assert_eq!(out.v[3][lane], (pair >> 32) as u32);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_double_round_and_split_cover_register_pairs_and_literals() {
     use relift_gpu_amdgpu::lower::Lower;
     use relift_gpu_amdgpu::{Decode, Isa};

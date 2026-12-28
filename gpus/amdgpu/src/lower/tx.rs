@@ -2340,6 +2340,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     }
     let float_ops = reachable().any(|i| {
         super::ps5_zero_ballot(i).is_none()
+            && !super::valu::double::accepts(i)
             && !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
             && !(i.isa == crate::Isa::Ps5
                 && matches!(

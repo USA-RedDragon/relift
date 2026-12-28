@@ -1,6 +1,8 @@
-//! RDNA 2 VOP1 23–26 and 60–61, including their VOP3 forms.
+//! RDNA 2 binary64 unary operations, including their VOP3 forms.
 //! The integer representation keeps NaN payloads, signed zeros and
 //! guest denorm handling independent of the host floating-point unit.
+
+mod convert;
 
 use super::super::tx::{EXEC_LO, Res, Tx, unsupported};
 use crate::Inst;
@@ -16,8 +18,8 @@ pub(in crate::lower) fn accepts(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && matches!(
             (i.encoding().name, i.op().opcode),
-            ("ENC_VOP1" | "VOP1_INST_LITERAL", 23..=26 | 60..=61)
-                | ("ENC_VOP3" | "VOP3_INST_LITERAL", 407..=410 | 444..=445)
+            ("ENC_VOP1" | "VOP1_INST_LITERAL", 3..=4 | 15..=16 | 21..=26 | 60..=61)
+                | ("ENC_VOP3" | "VOP3_INST_LITERAL", 387..=388 | 399..=400 | 405..=410 | 444..=445)
         )
 }
 
@@ -141,6 +143,9 @@ impl Tx {
     pub(super) fn unary_double(&mut self, i: &Inst) -> Res<()> {
         let get = |name| i.field(name).unwrap_or(0);
         let exponent = i.name() == "V_FREXP_EXP_I32_F64";
+        let integer = matches!(i.name(), "V_CVT_I32_F64" | "V_CVT_U32_F64");
+        let single = i.name() == "V_CVT_F32_F64";
+        let widen = i.name().starts_with("V_CVT_F64_");
         let scale = get("OMOD");
         let clamp = get("CLAMP") != 0;
         let abs = get("ABS");
@@ -148,16 +153,17 @@ impl Tx {
         if abs | neg > 1 || get("OP_SEL") != 0 {
             return unsupported(i, "reserved FP64 modifiers");
         }
-        if !exponent && clamp && self.dx10_clamp.is_none() {
+        if !exponent && !integer && clamp && self.dx10_clamp.is_none() {
             return unsupported(i, "unknown DX10_CLAMP");
         }
         let dst = self.vfield(i, "VDST")?;
         let src = self.vfield(i, "SRC0")?;
-        if (dst == 255 && !exponent) || src == 511 {
+        if (dst == 255 && !(exponent || integer || single)) || (src == 511 && !widen) {
             return unsupported(i, "VGPR pair crosses register file");
         }
         let uniform = match src {
             256.. => None,
+            _ if widen => Some(self.scode32(i, src)?),
             255 => {
                 let literal = self.vfield(i, "LITERAL")?;
                 Some(self.cu64(u64::from(literal) << 32))
@@ -168,9 +174,27 @@ impl Tx {
         self.lanes(exec, |t, lane| {
             let value = uniform.unwrap_or_else(|| {
                 let lo = t.vreg(src - 256, lane);
+                if widen {
+                    return lo;
+                }
                 let hi = t.vreg(src - 255, lane);
                 t.pair(lo, hi)
             });
+            if widen {
+                let mag = t.opk(op::BITWISE_AND, value, !(abs << 31));
+                let word = t.opk(op::BITWISE_XOR, mag, neg << 31);
+                let (mag, sign) = if i.name() == "V_CVT_F64_F32" {
+                    t.widen_float(word)
+                } else {
+                    t.widen_integer(word, i.name() == "V_CVT_F64_I32")
+                };
+                let bits = t.modify_double(mag, sign, scale, clamp);
+                let lo = t.lo(bits);
+                let hi = t.hi(bits);
+                t.set_vreg(dst, lane, lo);
+                t.set_vreg(dst + 1, lane, hi);
+                return Ok(());
+            }
             let sign = t.opk64(op::BITWISE_AND, value, if abs == 0 { SIGN } else { 0 });
             let sign = t.opk64(op::BITWISE_XOR, sign, u64::from(neg) << 63);
             let mut mag = t.opk64(op::BITWISE_AND, value, !SIGN);
@@ -181,7 +205,13 @@ impl Tx {
             }
             let high = t.hi(mag);
             let exp = t.opk(op::SHIFT_RIGHT_LOGICAL, high, 20);
-            if exponent {
+            if integer {
+                let result = t.narrow_integer(sign, mag, exp, i.name() == "V_CVT_I32_F64");
+                t.set_vreg(dst, lane, result);
+            } else if single {
+                let result = t.narrow_float(sign, mag, exp, scale, clamp);
+                t.set_vreg(dst, lane, result);
+            } else if exponent {
                 let result = t.split_double(mag, exp, true);
                 t.set_vreg(dst, lane, result);
             } else {
