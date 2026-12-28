@@ -6,11 +6,41 @@
 static const char *const devices[] = {"none", "pad3", "pad6", "mouse", "mouse2", "printer", "keypad",
                                      "sega-tap", "ea-tap", "keyboard", "sms-pad", "saturn-pad", "sms-paddle"};
 
+#define CONTROLLER_CHOICES(X) \
+    X(MD_IO_NONE, "none", "None") \
+    X(MD_IO_PAD3, "pad3", "3-button controller") \
+    X(MD_IO_PAD6, "pad6", "6-button controller") \
+    X(MD_IO_SPORTS_PAD_RELATIVE, "sports-relative", "Sports Pad") \
+    X(MD_IO_MOUSE, "mouse", "Mega Mouse") \
+    X(MD_IO_MOUSE2, "mouse2", "Sega Mouse") \
+    X(MD_IO_PRINTER, "printer", "Thermal Printer") \
+    X(MD_IO_TEN_KEY, "keypad", "Ten Key Pad") \
+    X(MD_IO_SEGA_TAP, "sega-tap", "Sega Team Player") \
+    X(MD_IO_EA_TAP, "ea-tap", "EA 4-Way Play") \
+    X(MD_IO_SATURN_KEYBOARD, "keyboard", "Saturn Keyboard") \
+    X(MD_IO_SMS_PAD, "sms-pad", "Master System Control Pad") \
+    X(MD_IO_SATURN_PAD, "saturn-pad", "Saturn Control Pad") \
+    X(MD_IO_SMS_PADDLE, "sms-paddle", "Paddle Control")
+#define AS_ID(device_, id_, label_) id_,
+#define AS_LABEL(device_, id_, label_) label_,
+#define AS_DEVICE(device_, id_, label_) device_,
+static const char *const controller_ids[] = {CONTROLLER_CHOICES(AS_ID)};
+static const char *const controller_labels[] = {CONTROLLER_CHOICES(AS_LABEL)};
+static const md_io_device controller_devices[] = {CONTROLLER_CHOICES(AS_DEVICE)};
+#undef AS_ID
+#undef AS_LABEL
+#undef AS_DEVICE
+#undef CONTROLLER_CHOICES
+
+#define CONTROLLER(key_, label_) {.key = key_, .type = RL_SETTING_ENUM, .label = label_, .page = "Controls", \
+                                 .guests = "genesis", .apply = RL_APPLY_START, .def_int = 2, \
+                                 .choices = controller_ids, .choice_labels = controller_labels, \
+                                 .nchoices = sizeof controller_ids / sizeof controller_ids[0]}
 #define DEVICE(key_, def_) {.key = key_, .type = RL_SETTING_ENUM, .label = key_, .audience = RL_AUDIENCE_DEBUG, \
                             .apply = RL_APPLY_START, .def_int = def_, .choices = devices, \
                             .nchoices = sizeof devices / sizeof devices[0]}
 static const rl_setting_def options[] = {
-    DEVICE("genesis.p1.device", MD_IO_PAD6), DEVICE("genesis.p2.device", MD_IO_PAD6),
+    CONTROLLER("genesis.p1.device", "Controller 1"), CONTROLLER("genesis.p2.device", "Controller 2"),
     DEVICE("genesis.ext.device", MD_IO_NONE),
     DEVICE("genesis.p1.slot1", MD_IO_PAD6), DEVICE("genesis.p1.slot2", MD_IO_PAD6),
     DEVICE("genesis.p1.slot3", MD_IO_PAD6), DEVICE("genesis.p1.slot4", MD_IO_PAD6),
@@ -18,6 +48,7 @@ static const rl_setting_def options[] = {
     DEVICE("genesis.p2.slot3", MD_IO_PAD6), DEVICE("genesis.p2.slot4", MD_IO_PAD6),
 };
 #undef DEVICE
+#undef CONTROLLER
 
 bool md_accessories_declare(void)
 {
@@ -34,7 +65,8 @@ void md_accessories_attach(md_accessories *a, md_io *io)
     memset(a, 0, sizeof *a);
     bool ea = false, printer = false;
     for (unsigned port = 0; port < 3; port++) {
-        md_io_device device = (md_io_device)rl_setting_enum(options[port].key);
+        int selected = rl_setting_enum(options[port].key);
+        md_io_device device = port < 2 ? controller_devices[selected] : (md_io_device)selected;
         if ((ea && port == 1) || (device == MD_IO_EA_TAP && port != 0) ||
             (device == MD_IO_SEGA_TAP && port == 2) || (device == MD_IO_PRINTER && printer))
             device = MD_IO_NONE;

@@ -1,8 +1,82 @@
 #include "runner.h"
 #include "mdaccessory.h"
+#include "../run/genesismain.h"
+#include <relift/appinfo.h>
 #include <relift/filesave.h>
+#include <relift/menu.h>
+#include <relift/ports.h>
 #include <relift/settings.h>
+#include <stdlib.h>
 #include <string.h>
+
+static bool menu_choose(const char *name)
+{
+    char title[192], rows[64][128];
+    uint32_t count = rl_menu_test_rows(title, sizeof title, rows, 64);
+    for (uint32_t step = 0; step <= count; step++) {
+        int focus = rl_menu_test_focus();
+        if (focus >= 0 && (uint32_t)focus < count && !strcmp(rows[focus], name)) {
+            rl_menu_nav(RL_MENU_ACCEPT);
+            return true;
+        }
+        rl_menu_nav(RL_MENU_DOWN);
+    }
+    return false;
+}
+
+TEST(md_controller_choices_are_independent_and_persist_for_the_next_start)
+{
+    T_SCOPED_DIR(dir);
+    if (!t_scoped_dir_make(&dir, "relift-mdchooser-XXXXXX")) {
+        CHECK(false);
+        return;
+    }
+    CHECK_EQ(setenv("XDG_DATA_HOME", dir.path, 1), 0);
+    rl_settings_set_app("relift");
+    CHECK(md_accessories_declare());
+    rl_settings_set_game("chooser-fixture");
+    rl_report_info("guest", "genesis");
+    CHECK(md_declare_pads());
+    rl_ports_bind_defaults();
+    rl_menu_set_game("Genesis", NULL, NULL, 0, 0);
+    rl_menu_view(960, 600, 0);
+
+    md_io io;
+    md_accessories accessories;
+    md_io_reset(&io, 53693175, true, false, true, false);
+    md_accessories_attach(&accessories, &io);
+    CHECK_EQ(io.port[0].device, MD_IO_PAD6);
+    CHECK_EQ(io.port[1].device, MD_IO_PAD6);
+    md_accessories_free(&accessories, &io);
+
+    CHECK(rl_menu_show_page("Controls"));
+    bool found = menu_choose("Controller 1");
+    CHECK(found);
+    if (!found)
+        return;
+    CHECK(menu_choose("Sports Pad"));
+    CHECK(rl_menu_show_page("Controls"));
+    CHECK(menu_choose("Controller 2"));
+    char selected[64];
+    CHECK(menu_choose("Mega Mouse"));
+    rl_setting_text("genesis.p1.device", RL_SOURCE_ENV, selected, sizeof selected);
+    CHECK(!strcmp(selected, "sports-relative"));
+    rl_setting_text("genesis.p2.device", RL_SOURCE_ENV, selected, sizeof selected);
+    CHECK(!strcmp(selected, "mouse"));
+
+    rl_menu_reset();
+    rl_settings_reset();
+    CHECK(md_accessories_declare());
+    rl_settings_set_app("relift");
+    rl_settings_set_game("chooser-fixture");
+    char *argv[] = {"fixture"};
+    rl_settings_args(1, argv);
+    md_io_reset(&io, 53693175, true, false, true, false);
+    md_accessories_attach(&accessories, &io);
+    CHECK_EQ(io.port[0].device, MD_IO_SPORTS_PAD_RELATIVE);
+    CHECK_EQ(io.port[1].device, MD_IO_MOUSE);
+    md_accessories_free(&accessories, &io);
+}
 
 TEST(md_io_accessories_take_startup_settings_and_feed_host_keys_and_pointer)
 {

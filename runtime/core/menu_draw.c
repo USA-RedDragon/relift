@@ -156,10 +156,23 @@ static int slider_lines(const char *s, float width, float k, char lines[LINES_MA
     return n;
 }
 
+static bool leading_choice(const row *r)
+{
+    return r->kind == K_ENUM && r->col == COL_BEFORE_BINDINGS;
+}
+
+static bool inline_device_badge(const row *r, float w, float k)
+{
+    return r->npills == 1 && r->pills[0] == PL_DEVICE &&
+           tw(r->title, 40, false, k) + tw("In use", 26, true, k) + 235 < w;
+}
+
 /** @brief The height of a row at width w (units), laid out like the mockups' row(). */
 static float row_height(const row *r, float w, float k)
 {
     char l[LINES_MAX][LINE_LEN];
+    if (leading_choice(r))
+        return tw(r->title, 40, false, k) + tw(r->value, 34, false, k) + 156 <= w ? 112 : 154;
     switch (r->kind) {
     case K_NOTE: {
         int n = wrap(r->title, 30, w - 40, k, l, LINES_MAX);
@@ -208,7 +221,7 @@ static float row_height(const row *r, float w, float k)
     for (int i = 0; i < sl; i++)
         cy += i == 0 ? 48 : 40;
     float end = cy + 22;
-    if (r->npills)
+    if (r->npills && !inline_device_badge(r, w, k))
         end += 52;
     return end + 34;
 }
@@ -287,12 +300,14 @@ static float layout_controls(row *rows, int n, int pi, float x, float y, float c
     card_plan cp = plan_card((unsigned)rows[pi].art, cardw, wide, uh, k);
     float top = y;
     int leading = 0;
-    while (leading < n && rows[leading].kind == K_EXTRA && rows[leading].col == -2) {
+    bool pin_defaults = true;
+    while (leading < n && rows[leading].col == COL_BEFORE_BINDINGS) {
         row *r = &rows[leading++];
         r->x = x;
         r->y = top;
         r->w = cw;
         r->h = row_height(r, cw, k);
+        pin_defaults = pin_defaults && r->pin;
         top += r->h + 18;
     }
     for (int i = leading; i < n; i++)
@@ -301,7 +316,7 @@ static float layout_controls(row *rows, int n, int pi, float x, float y, float c
             rows[i].y = top;
             rows[i].w = cw;
             rows[i].h = 70;
-            rows[i].pin = leading == 0;
+            rows[i].pin = pin_defaults;
             top += 70 + 30;
             break;
         }
@@ -310,7 +325,7 @@ static float layout_controls(row *rows, int n, int pi, float x, float y, float c
     pic->y = top;
     pic->w = cardw;
     pic->h = cp.h;
-    pic->pin = leading == 0;
+    pic->pin = pin_defaults;
     pic->col = cp.mode;
     float rx = wide ? x + cardw + CARD_GAP : x, rw = wide ? cw - cardw - CARD_GAP : cw;
     float cy = wide ? top : top + cp.h + 30;
@@ -459,8 +474,14 @@ static void add_hit(const dc *d, float x, float y, float w, float h, int kind, i
 
 static float pill(const dc *d, float x, float y, int kind)
 {
-    static const char *const words[] = { "Next start", "All games", "In use now", "Default", "Next start" };
+    static const char *const words[] = { "Next start", "All games", "In use now", "Default", "Next start", "In use" };
     const pal *c = d->c;
+    if (kind == PL_DEVICE) {
+        float w = tw(words[kind], 26, true, d->k) + 36;
+        rect(d, x, y, w, 42, 21, c->card2, 1, 0, 0);
+        text(d, x + w / 2, y + 21, words[kind], 26, c->acc, AC, true);
+        return w;
+    }
     /* Next start: muted until the setting has a change waiting for the next start, then amber */
     uint32_t bg = kind == PL_NEXT ? c->card2 : kind == PL_PENDING ? c->amber : kind == PL_USE ? c->green : c->acc;
     uint32_t fg = kind == PL_NEXT ? c->sub : kind == PL_PENDING ? c->onamber : kind == PL_USE ? c->ongreen : c->onacc;
@@ -1021,14 +1042,16 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
                r->kind == K_PAGE || r->kind == K_ALLNAV;
     rect(d, x, y, w, h, 28, c->card, 1, focus || (r->kind == K_RADIO && r->selected) ? c->acc : 0,
          focus ? 4 : r->kind == K_RADIO && r->selected ? 3 : 0);
+    bool compact_choice = leading_choice(r);
     float lx = x + (r->kind == K_RADIO ? 120 : 44);
     float rr = nav || r->kind == K_BOOL ? 110 : 44;
     if (r->value[0] && rr < tw(r->value, 34, false, k) + 130)
         rr = tw(r->value, 34, false, k) + 130;
-    int tl = wrap(r->title, 40, x + w - rr - lx, k, l, LINES_MAX);
-    float cy = y + 56;
+    int tl = wrap(r->title, 40, compact_choice ? w - 88 : x + w - rr - lx, k, l, LINES_MAX);
+    float cy = y + (compact_choice ? (h > 112 ? 51 : h / 2) : 56);
+    uint32_t title_ink = compact_choice && r->locked ? c->sub : c->text;
     for (int i = 0; i < tl; i++, cy += 46)
-        text(d, lx, cy, l[i], 40, c->text, AL, false);
+        text(d, lx, cy, l[i], 40, title_ink, AL, false);
     cy -= 46;
     const char *subs[2] = { r->sub, r->sub2 };
     bool first = true;
@@ -1040,7 +1063,9 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
             text(d, lx, cy, l[i], 30, c->sub, AL, false);
         }
     }
-    if (r->npills) {
+    if (inline_device_badge(r, w, k)) {
+        pill(d, lx + tw(r->title, 40, false, k) + 28, cy - 21, PL_DEVICE);
+    } else if (r->npills) {
         float px = lx;
         for (int i = 0; i < r->npills; i++)
             px += pill(d, px, cy + 26, r->pills[i]) + 14;
@@ -1052,7 +1077,7 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
             circle(d, x + 62, mid, 11, c->acc, 1, 0, 0);
     }
     if (nav)
-        chevron(d, x + w - 44, mid, c->acc, false);
+        chevron(d, x + w - 44, mid, compact_choice && r->locked ? c->sub : c->acc, false);
     if (r->kind == K_BOOL) {
         if (r->on) {
             rect(d, x + w - 144, mid - 28, 100, 56, 28, c->acc, 1, 0, 0);
@@ -1063,7 +1088,8 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
         }
     }
     if (r->value[0])
-        text(d, x + w - (nav ? 90 : 44), mid, r->value, 34, r->locked ? c->sub : c->acc, AR, false);
+        text(d, x + w - (nav ? 90 : 44), compact_choice && h > 112 ? y + 108 : mid, r->value, 34,
+             r->locked ? c->sub : c->acc, AR, false);
     if (focusable(r))
         add_hit(d, x, y, w, h, H_ROW, index);
 }
@@ -1191,6 +1217,9 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     fill_px(0, 0, (int32_t)M->w, (int32_t)M->h, c->bg, 1);
     float sw = uw >= 1600 ? 600 : 420;
     float cx = sw + 70, cw = uw - cx - 70, foot = uh - 96;
+    const char *device_hint = n && rows[n - 1].kind == K_DEVICE_HINT ? rows[--n].title : NULL;
+    if (device_hint)
+        foot -= 58;
     int ncols = two_ok && cw >= 2200 ? 2 : 1;
     /* the page's note: when its changes apply */
     float ty = 290;
@@ -1311,6 +1340,10 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     }
     for (int i = 0; i < nm; i++)
         text(&d, cx + 4, 290 + (float)i * 42, ml[i], 30, c->sub, AL, false);
+    if (device_hint) {
+        text(&d, cx + 4, foot + 29, device_hint, 30, c->sub, AL, false);
+        foot += 58;
+    }
     /* the hints */
     fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)((foot + 2) * k), c->line, 1);
     float kbw = 0;
@@ -1352,6 +1385,9 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
     fill_px(0, 0, (int32_t)M->w, (int32_t)M->h, c->bg, 1);
     bool editing = editing_row(rows, n);
     float top = 70, cy0 = top + 170, foot = uh - 40 - (editing ? 110 : 0);
+    const char *device_hint = n && rows[n - 1].kind == K_DEVICE_HINT ? rows[--n].title : NULL;
+    if (device_hint)
+        foot -= 58;
     float bottom = layout(rows, n, 40, cy0, uw - 80, 1, k);
     float sy = scroll_top(rows, n, cy0);
     float view = foot - sy - (editing ? 24 : 0);
@@ -1382,6 +1418,10 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
     }
     text(&d, back ? 100 : 50, top + 70, title, 52, c->text, AL, true);
     fill_px(0, (int32_t)((top + 130) * k), (int32_t)M->w, (int32_t)((top + 132) * k), c->line, 1);
+    if (device_hint) {
+        fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)M->h, c->bg, 1);
+        text(&d, 40, foot + 29, device_hint, 30, c->sub, AL, false);
+    }
     if (editing) {
         fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)M->h, c->bg, 1);
         fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)((foot + 2) * k), c->line, 1);

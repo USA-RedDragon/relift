@@ -517,8 +517,11 @@ function forward(e) {
     contacts.delete(e.pointerId);
     if (run.primary === e.pointerId) run.primary = undefined;
   }
-  if (relative) forwardMouse(run, message);
-  else run.events.push(message);
+  if (relative) {
+    const absolute = pointerMessage(e, run.area, run.scale, false);
+    if (absolute) run.events.push(absolute);
+    forwardMouse(run, message);
+  } else run.events.push(message);
 }
 
 function cancelContacts() {

@@ -32,6 +32,8 @@ const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char
 #define LINE_LEN 256
 #define FILTERS_MAX 12
 
+enum { COL_BEFORE_BINDINGS = -2 };
+
 enum kind {
     K_ENUM,
     K_BOOL,
@@ -47,6 +49,7 @@ enum kind {
     K_BUTTON,
     K_RADIO,
     K_ALLNAV,
+    K_DEVICE_HINT,
     K_NOTE,
     K_LABEL,
     K_BANNER,
@@ -54,7 +57,7 @@ enum kind {
     K_PICTURE
 };
 
-enum pillkind { PL_NEXT, PL_ALL, PL_USE, PL_DEFAULT, PL_PENDING };
+enum pillkind { PL_NEXT, PL_ALL, PL_USE, PL_DEFAULT, PL_PENDING, PL_DEVICE };
 
 typedef struct rl_menu_row {
     int kind;

@@ -1166,6 +1166,23 @@ const char *rl_menu_extra_shortcut(const char **action)
     return "Configured shortcut";
 }
 
+static const char *const controller_keys[] = {"genesis.p1.device", "genesis.p2.device"};
+
+static int controller_port(const char *key)
+{
+    for (unsigned i = 0; i < sizeof controller_keys / sizeof controller_keys[0]; ++i)
+        if (key && !strcmp(key, controller_keys[i]))
+            return (int)i;
+    return -1;
+}
+
+static row *controls_leading(row *r, enum kind kind, const char *title)
+{
+    *r = (row){ .kind = kind, .col = COL_BEFORE_BINDINGS };
+    sentence(r->title, sizeof r->title, title);
+    return r;
+}
+
 static int controls_rows(row *rows, int max)
 {
     int k = 0;
@@ -1173,13 +1190,26 @@ static int controls_rows(row *rows, int max)
         const rl_menu_extra *x = &g.extras[i];
         if (!x->before_bindings || !x->page || strcmp(x->page, "Controls"))
             continue;
-        row *r = &rows[k++];
-        memset(r, 0, sizeof *r);
-        r->kind = K_EXTRA;
-        r->col = -2;
+        row *r = controls_leading(&rows[k++], K_EXTRA, x->title);
         sentence(r->id, sizeof r->id, x->id);
-        sentence(r->title, sizeof r->title, x->title);
         sentence(r->sub, sizeof r->sub, x->sub);
+    }
+    bool ea = false;
+    for (unsigned i = 0; i < sizeof controller_keys / sizeof controller_keys[0] && k < max; ++i) {
+        const rl_setting_def *d = rl_settings_def(controller_keys[i]);
+        if (!d || !shown_here(d))
+            continue;
+        char id[128];
+        rl_setting_text(d->key, RL_SOURCE_ENV, id, sizeof id);
+        row *r = controls_leading(&rows[k++], K_ENUM, d->label);
+        r->d = d;
+        r->pin = true;
+        r->locked = i == 1 && ea;
+        int pick = choice_index(d, r->locked ? "ea-tap" : id);
+        if (pick >= 0)
+            sentence(r->value, sizeof r->value, choice_word(d, (uint32_t)pick));
+        if (i == 0)
+            ea = !strcmp(id, "ea-tap");
     }
     if (pr->no_bind_head) {
         g.player = 1;
@@ -1290,7 +1320,8 @@ static void note_row(row *r, int kind, const char *text, const char *body)
 static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max, char *title, size_t tn)
 {
     int k = 0;
-    bool layer = all_layer() && d->scope == RL_SCOPE_GAME && !to_all;
+    int port = controller_port(d->key);
+    bool layer = port < 0 && all_layer() && d->scope == RL_SCOPE_GAME && !to_all;
     char v[256], allv[256];
     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
     rl_setting_text(d->key, RL_SOURCE_ALL_GAMES, allv, sizeof allv);
@@ -1326,6 +1357,8 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
     }
     int def = d->type == RL_SETTING_ENUM ? (int)d->def_int : !strcmp(d->key, RENDER_KEY) ? 0 : -1;
     for (uint32_t i = 0; i < n && k < max; i++) {
+        if ((port == 0 && !strcmp(cv[i], "printer")) || (port == 1 && !strcmp(cv[i], "ea-tap")))
+            continue;
         if (d->type == RL_SETTING_ENUM && !rl_setting_choice_available(d->key, i))
             continue;
         row *r = &rows[k++];
@@ -1356,11 +1389,11 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
             if (notice && !r->locked)
                 sentence(r->sub, sizeof r->sub, notice);
             else
-                add_pill(r, PL_USE);
-        } else if ((int)choice == def)
+                add_pill(r, port >= 0 ? PL_DEVICE : PL_USE);
+        } else if (port < 0 && (int)choice == def)
             add_pill(r, PL_DEFAULT);
     }
-    if (g.graphics) {
+    if (g.graphics && port < 0) {
         const char *current = active >= 0 ? cl[active] : picked;
         const char *when = g.launcher ? "Applies when the game starts." :
                            d->apply == RL_APPLY_START ? "Applies next start." :
@@ -1380,7 +1413,9 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         sentence(r->title, sizeof r->title, "Default for all games");
         snprintf(r->sub, sizeof r->sub, "%s. Used by every game that doesn't choose its own", allword);
     }
-    if (!g.graphics && k < max && !g.launcher)
+    if (port >= 0 && k < max)
+        note_row(&rows[k++], K_DEVICE_HINT, "Takes effect next start.", NULL);
+    else if (!g.graphics && !g.launcher && k < max)
         note_row(&rows[k++], K_NOTE,
                  d->apply == RL_APPLY_LIVE ? "Changes right away." : "Takes effect next start.", NULL);
     return k;
@@ -1497,9 +1532,10 @@ static int filtered(row *rows, int n)
 
 static bool focusable(const row *r)
 {
-    if ((r->kind == K_RADIO || g.graphics || (r->d && !strcmp(r->d->key, SCREENFX_STRENGTH))) && r->locked)
+    if ((r->kind == K_RADIO || r->col == COL_BEFORE_BINDINGS || g.graphics ||
+         (r->d && !strcmp(r->d->key, SCREENFX_STRENGTH))) && r->locked)
         return false;
-    return r->kind != K_NOTE && r->kind != K_LABEL && r->kind != K_BANNER && r->kind != K_HERO &&
+    return r->kind != K_NOTE && r->kind != K_DEVICE_HINT && r->kind != K_LABEL && r->kind != K_BANNER && r->kind != K_HERO &&
            r->kind != K_BINDHEAD && r->kind != K_PICTURE && !(r->kind == K_PLAIN && !r->d);
 }
 
@@ -1633,8 +1669,9 @@ static void open_choice(const char *key, bool all)
 
 static void close_choice(void)
 {
-    g.focus = g.graphics || !strcmp(g.choice_key, SCREENFX_PRESET) ? g.choice_focus : 0;
-    g.scroll = g.graphics ? g.choice_scroll : 0;
+    bool controller = controller_port(g.choice_key) >= 0;
+    g.focus = g.graphics || controller || !strcmp(g.choice_key, SCREENFX_PRESET) ? g.choice_focus : 0;
+    g.scroll = g.graphics || controller ? g.choice_scroll : 0;
     g.choice_key[0] = 0;
 }
 
@@ -1761,7 +1798,7 @@ static void activate(const row *r, int index)
             queue(key, NULL, false);
         else
             queue(key, r->id, r->to_all);
-        if ((g.graphics || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
+        if (controller_port(key) < 0 && (g.graphics || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
             close_choice();
         break;
     }
@@ -1795,7 +1832,8 @@ static void flush(void)
                               : rl_settings_save(todo[i].key, todo[i].null ? NULL : todo[i].val);
         rl_setting_text(todo[i].key, RL_SOURCE_ENV, now, sizeof now);
         const rl_setting_def *d = rl_settings_def(todo[i].key);
-        if (ok && d && (d->apply == RL_APPLY_START || msaa_choice(d, before) || msaa_choice(d, now)) && strcmp(before, now)) {
+        if (ok && d && controller_port(d->key) < 0 &&
+            (d->apply == RL_APPLY_START || msaa_choice(d, before) || msaa_choice(d, now)) && strcmp(before, now)) {
             restart = d;
             int c = d->type == RL_SETTING_ENUM ? choice_index(d, now) : -1;
             snprintf(word, sizeof word, "%s", c >= 0 ? choice_word(d, (uint32_t)c) : "the new setting");

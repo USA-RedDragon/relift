@@ -3,12 +3,19 @@
  */
 #include "channel.h"
 #include "genesismain.h"
+#include "menu_host.h"
 #include "menu_wire.h"
+#include <relift/appinfo.h>
+#include <relift/menu.h>
 #include <relift/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+
+extern const rl_port_decl md_ports[];
+extern const uint32_t md_ports_count;
 
 #ifndef RL_WASM_JSPI
 #error "Genesis requires JSPI and an exported __stack_pointer"
@@ -33,7 +40,7 @@ static uint32_t event_word(const uint8_t *p)
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static void key_event(const uint8_t event[16])
+static void key_event(const uint8_t event[16], bool deliver)
 {
     static const uint8_t menu_hid[RL_WIRE_KEY_COUNT] = {
         [RL_WIRE_KEY_F1] = 58, [RL_WIRE_KEY_ESCAPE] = 41, [RL_WIRE_KEY_INSERT] = 73,
@@ -57,11 +64,12 @@ static void key_event(const uint8_t event[16])
         return;
     snapshot.modifiers = flags & RL_WIRE_KEY_LOCK_MASK;
     uint64_t bit = UINT64_C(1) << (usage % 64);
-    if (down)
+    if (down && deliver)
         snapshot.keys[usage / 64] |= bit;
     else
         snapshot.keys[usage / 64] &= ~bit;
-    md_accessories_sample(&accessories, &machine.io, &snapshot, players);
+    if (deliver)
+        md_accessories_sample(&accessories, &machine.io, &snapshot, players);
 }
 
 static int32_t move_axis(int32_t current, int32_t delta)
@@ -72,10 +80,17 @@ static int32_t move_axis(int32_t current, int32_t delta)
 
 static void input_event(const uint8_t event[16])
 {
+    struct timespec now = {0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    bool deliver = rl_menu_state() == RL_MENU_CLOSED;
+    rl_menu_wire_event(event, (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec);
+    deliver = deliver && rl_menu_state() == RL_MENU_CLOSED;
     if (event_word(event) != RL_WIRE_MOUSE) {
-        key_event(event);
+        key_event(event, deliver);
         return;
     }
+    if (!deliver)
+        return;
     uint32_t buttons = event_word(event + 4) & 7u;
     if (!mouse_tail || mouse_tail->pointer.buttons != buttons) {
         mouse_report *report = calloc(1, sizeof *report);
@@ -124,8 +139,10 @@ static void flush(void)
 static bool input(bool power_on)
 {
     uint32_t pad;
-    if (!rl_channel_keys(&pad))
-        return false;
+    do {
+        if (!rl_channel_keys(&pad))
+            return false;
+    } while (rl_wasm_menu_frame());
     players[0] = (uint16_t)pad;
     players[1] = (uint16_t)(pad >> 16);
     if (power_on)
@@ -151,14 +168,14 @@ static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t frames)
 
 int md_main(md_machine_config *cfg, const char *title, const char *id, bool battery, int argc, char **argv)
 {
-    (void)title;
-    (void)id;
     if (!rl_channel_open() || !md_console_declare())
         return 1;
-    rl_settings_set_app("relift");
+    rl_report_info("guest", "genesis");
+    rl_wasm_input_declare(md_ports, md_ports_count);
     for (int i = 1; i + 1 < argc; i++)
         if (!strcmp(argv[i], "--relift-settings"))
             rl_settings_load_file(argv[++i]);
+    rl_wasm_menu_start(id, title, argc > 0 ? 1 : 0, argv);
     pal = cfg->pal;
     cfg->frame = frame;
     if (battery) {

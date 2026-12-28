@@ -2,6 +2,7 @@
  * @brief Native window, audio and headless capture for the dual-CPU runner.
  */
 #include "genesismain.h"
+#include <relift/appinfo.h>
 #include <relift/audio.h>
 #include <relift/filesave.h>
 #include <relift/mouse.h>
@@ -151,6 +152,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     cfg->user = &h;
     if (!md_declare_pads() || !md_console_declare())
         return 1;
+    rl_report_info("guest", "genesis");
     rl_settings_set_game(id);
     rl_settings_args(argc, argv);
     if (rl_settings_game_file(h.print_dir, sizeof h.print_dir)) {
