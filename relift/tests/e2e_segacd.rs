@@ -106,16 +106,10 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
         ),
         "{output}"
     );
-    let released = root.join("standin-release-only.bin");
-    relift_cache::write_if_changed(&released, &sub_built_call_table_firmware(false)).unwrap();
-    let incomplete = probe(Some(&released));
-    assert_eq!(incomplete.status.code(), Some(2));
-    assert!(incomplete.stderr.is_empty());
-    assert_eq!(incomplete.stdout, b"buram.0x0000\tnot run\nstop\tnormal exit without completion\nprogress\tSub released\npass\t0\nfail\t0\nnot run\t1\n");
     std::fs::remove_dir_all(root).unwrap();
 }
 
-fn sub_built_call_table_firmware(jump: bool) -> Vec<u8> {
+fn sub_built_call_table_firmware(idle: Option<&[u16]>) -> Vec<u8> {
     let mut rom = vec![0; 0x20000];
     emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
     let mut init = vec![
@@ -125,8 +119,8 @@ fn sub_built_call_table_firmware(jump: bool) -> Vec<u8> {
     init.extend([0x284a, 0xd8d9, 0x36fc, 0x4ef9, 0x26cc, 0x51c8]);
     init.push((2 * (entries - init.len() as i16)) as u16);
     init.extend([0x3039, 0x00ff, 0x8010, 0x41f8, 0x5f28, 0x4ef0, 0x0000]);
-    if !jump {
-        init = vec![0x60fe];
+    if let Some(idle) = idle {
+        init = idle.to_vec();
     }
     let mut main = vec![0x13fc, 2, 0xa1, 0x2001, 0x33fc, 0, 0xa1, 0x2002];
     for (base, words) in [
@@ -152,7 +146,7 @@ fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
     }
     let root = tiny::scratch("e2e-segacd-sub-table");
     let firmware = root.join("authored-table.bin");
-    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(true)).unwrap();
+    relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(None)).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
     let result = relift_proc::command("python3")
         .arg(script)
@@ -179,6 +173,43 @@ fn sega_cd_reports_sub_written_call_table_target_without_addresses() {
         "{report}"
     );
     assert!(!report.contains("5f28"), "{report}");
+}
+
+#[test]
+fn sega_cd_distinguishes_frame_limit_from_sub_execution_state() {
+    if relift_build::find_tool("python3").is_none() {
+        relift_build::skip_test("python3 is required");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-release-only");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
+    for (n, body, sub) in [
+        (0, &[0x60fe][..], "still running"),
+        (
+            1,
+            &[0x4e72, 0x2700, 0x60fe][..],
+            "STOP waiting for interrupt",
+        ),
+    ] {
+        let firmware = root.join(format!("authored-release-{n}.bin"));
+        relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(Some(body)))
+            .unwrap();
+        let out = relift_proc::command("python3")
+            .arg(&script)
+            .args(["--relift", env!("CARGO_BIN_EXE_relift")])
+            .arg(firmware)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stderr.is_empty());
+        let text = std::str::from_utf8(&out.stdout).unwrap();
+        assert!(
+            text.contains("progress\tSub released\nrun_end\tframe limit\n"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("sub_end\t{sub}\n")), "{text}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn bios(compare: u16, envelope: u16, z80_upload: bool) -> Vec<u8> {

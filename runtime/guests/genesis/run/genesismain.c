@@ -64,8 +64,14 @@ static bool frame(void *user, md_machine *m, const int16_t *pcm, size_t n)
     }
     if (h->frames % 60 == 0 && md_cart_save_flush(&m->bus))
         h->failed = true;
-    if (h->failed || (h->limit && h->frames >= h->limit) || __atomic_load_n(&h->quit, __ATOMIC_ACQUIRE))
+    if (h->failed || __atomic_load_n(&h->quit, __ATOMIC_ACQUIRE))
         return true;
+    if (h->limit && h->frames >= h->limit) {
+        const md_machine_expansion *x = h->cfg->expansion;
+        if (x && x->frame_limit)
+            x->frame_limit(x->opaque);
+        return true;
+    }
     md_poll_pads(m, &h->accessories, h->frames);
     return false;
 }

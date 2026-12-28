@@ -180,7 +180,7 @@ def progress(data, released):
     return {0: "Sub not released", 1: "Sub released"}.get(released, "unavailable")
 
 
-def run_result(data, returncode, stop, released=None):
+def run_result(data, returncode, stop, released=None, termination=None):
     result = verdict(data)
     completed = (len(data) >= REPORT_AT + 16 and
                  struct.unpack_from(">H", data, REPORT_AT + 14)[0] == DONE and result != "not run")
@@ -189,6 +189,9 @@ def run_result(data, returncode, stop, released=None):
             stop = ("stop\trun failed",)
         elif not completed:
             stop = ("stop\tnormal exit without completion", "progress\t" + progress(data, released))
+            if termination is not None:
+                run_end, sub_end = termination
+                stop += (f"run_end\t{run_end}", f"sub_end\t{sub_end}", "sub_wait\tunclassified")
     return ("fail" if returncode and result == "pass" else result), stop
 
 
@@ -230,16 +233,25 @@ def run(bios, relift, timeout):
             maps = list(reports.glob("segacd-prg-writers-*"))
             writers = b""
             released = None
+            termination = None
             if len(maps) == 1:
                 with maps[0].open("rb") as f:
-                    writers = f.read(SP_BASE + 2)
-                if len(writers) == SP_BASE + 1 and writers[-1] in (0, 1):
-                    released = writers[-1]
-                    writers = writers[:-1]
+                    writers = f.read(SP_BASE + 4)
+                if len(writers) in (SP_BASE + 1, SP_BASE + 3) and writers[SP_BASE] in (0, 1):
+                    released = writers[SP_BASE]
+                    if len(writers) == SP_BASE + 3:
+                        run_ends = ("other", "frame limit", "guest stop")
+                        sub_ends = ("not entered", "still running", "STOP waiting for interrupt", "halted",
+                                    "returned", "other")
+                        run_end, sub_end = writers[SP_BASE + 1:]
+                        if run_end < len(run_ends) and sub_end < len(sub_ends):
+                            termination = run_ends[run_end], sub_ends[sub_end]
+                    writers = writers[:SP_BASE]
             stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags, writers))]
             stop = stops[0] if len(stops) == 1 else ()
             report = project / "ram.bin"
-            return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop, released)
+            return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop, released,
+                              termination)
         except subprocess.TimeoutExpired:
             return "not run", ("stop\ttimeout",)
         except OSError:

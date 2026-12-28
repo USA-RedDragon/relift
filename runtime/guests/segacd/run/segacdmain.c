@@ -27,7 +27,18 @@ typedef struct segacd_run {
     bool take_audio;
     uint8_t *prg_trace;
     bool prg_trace_written;
+    bool frame_limit_seen;
+    bool sub_stop_seen;
 } segacd_run;
+
+enum {
+    TRACE_SUB_NOT_ENTERED,
+    TRACE_SUB_RUNNING,
+    TRACE_SUB_WAIT_IRQ,
+    TRACE_SUB_HALTED,
+    TRACE_SUB_RETURNED,
+    TRACE_SUB_OTHER,
+};
 
 static int main_code_place(void *opaque, uint64_t addr, uint16_t *src, uint64_t *off)
 {
@@ -212,6 +223,7 @@ static bool boot_rom_fallthrough(const rl_ctx *c, uint64_t site, uint64_t target
 static void sub_exit(void *opaque, int code)
 {
     segacd_run *run = opaque;
+    run->sub_stop_seen = true;
     md_machine_finish(run->md, code);
 }
 
@@ -238,6 +250,22 @@ static int attach(void *opaque, rl_sched *s, rl_sched_cpu *main_cpu)
 
 static int spawn(void *opaque) { return segacd_machine_spawn(&((segacd_run *)opaque)->cd); }
 
+static void frame_limit(void *opaque) { ((segacd_run *)opaque)->frame_limit_seen = true; }
+
+static uint8_t sub_execution(const segacd_machine *cd)
+{
+    if (!cd->sub_entered || !cd->sub_thread)
+        return TRACE_SUB_NOT_ENTERED;
+    switch (cd->sub_thread->ctx->pstate) {
+    case 1: return TRACE_SUB_WAIT_IRQ;
+    case 2: return TRACE_SUB_HALTED;
+    default: break;
+    }
+    if (!cd->sub_done)
+        return TRACE_SUB_RUNNING;
+    return cd->sub_rc == RL_OK ? TRACE_SUB_RETURNED : TRACE_SUB_OTHER;
+}
+
 static void stop(void *opaque)
 {
     segacd_run *run = opaque;
@@ -245,7 +273,9 @@ static void stop(void *opaque)
     if (run->prg_trace && !run->prg_trace_written) {
         run->prg_trace_written = true;
         run->prg_trace[SEGACD_PRG_TRACE_BYTES] = cd->sub_released;
-        rl_report_write_private("segacd-prg-writers", (const char *)run->prg_trace, SEGACD_PRG_TRACE_BYTES + 1u);
+        run->prg_trace[SEGACD_PRG_TRACE_BYTES + 1u] = run->frame_limit_seen ? 1u : run->sub_stop_seen ? 2u : 0u;
+        run->prg_trace[SEGACD_PRG_TRACE_BYTES + 2u] = sub_execution(cd);
+        rl_report_write_private("segacd-prg-writers", (const char *)run->prg_trace, SEGACD_PRG_TRACE_BYTES + 3u);
     }
     if (cd->sub_cpu && rl_sched_current(cd->sched) != cd->sub_cpu)
         rl_sched_leave(cd->sub_cpu);
@@ -293,7 +323,7 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     }
     const char *trace = getenv("RELIFT_SEGACD_PRG_TRACE");
     if (program->cart && program->sub_code && trace && strcmp(trace, "1") == 0)
-        run->prg_trace = calloc(SEGACD_PRG_TRACE_BYTES + 1u, 1);
+        run->prg_trace = calloc(SEGACD_PRG_TRACE_BYTES + 3u, 1);
     segacd_machine_config cd_cfg = {.user = run, .main_irq2 = irq2,
         .master_hz = program->pal ? MD_MCLK_PAL : MD_MCLK_NTSC,
         .sub_code = program->sub_code, .sub_code_end = program->sub_code_end,
@@ -313,7 +343,8 @@ int segacd_main(const segacd_program *program, int argc, char **argv)
     segacd_disc_ops disc = {run, disc_toc, disc_raw, disc_subcode};
     segacd_machine_insert_disc(&run->cd, run->disc ? &disc : NULL);
     md_machine_expansion expansion = {.opaque = run, .sched_config = schedule,
-        .bind = bind_main, .attach = attach, .spawn = spawn, .stop = stop, .mix_audio = mix_audio};
+        .bind = bind_main, .attach = attach, .spawn = spawn, .stop = stop,
+        .frame_limit = frame_limit, .mix_audio = mix_audio};
     run->md_cfg = (md_machine_config){.pal = program->pal, .japan = program->japan,
         .cart = {.rom = program->cart, .rom_size = program->cart_size},
         .expansion = &expansion, .main_units = program->main_units, .main_count = program->main_count,

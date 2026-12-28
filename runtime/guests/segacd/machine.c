@@ -729,6 +729,7 @@ static void sub_body(rl_sched_cpu *k, void *arg)
         return;
     }
     m->sub_reset_pending = false;
+    m->sub_entered = true;
     m->sub_rc = rl_m68k_run(c, m->sub_mem, rl_m68k_entry(c->variant, 0));
     m->sub_done = true;
     if (rl_event_queued(&m->event))

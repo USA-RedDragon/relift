@@ -150,6 +150,7 @@ typedef struct segacd_machine {
     uint16_t sub_open;
     /** @brief The sub thread's result once it ended (RL_OK or RL_PENDING). */
     int sub_rc;
+    bool sub_entered;
     bool sub_done;
 
     /** @brief The mixer: output frames made, PCM samples taken, and the PCM sample held. */

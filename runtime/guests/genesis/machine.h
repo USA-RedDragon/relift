@@ -19,6 +19,7 @@ typedef struct md_machine_expansion {
     int (*attach)(void *opaque, rl_sched *s, rl_sched_cpu *main_cpu);
     int (*spawn)(void *opaque);
     void (*stop)(void *opaque);
+    void (*frame_limit)(void *opaque);
     void (*bind)(void *opaque, md_machine *m);
     /** @brief Add expansion sound to the interleaved 48 kHz host frame. */
     void (*mix_audio)(void *opaque, uint64_t master, int16_t *samples, size_t frames);
