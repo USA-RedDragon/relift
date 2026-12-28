@@ -7,7 +7,7 @@
 #include "tables.h"
 #include "utility.h"
 #include <math.h>
-#include <stdatomic.h>
+#include <pthread.h>
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -28,20 +28,19 @@ static void GenerateImdctWindow(int frameSizePower);
 
 static int BlockTypeToChannelCount(BlockType blockType);
 
+static void InitTables(void)
+{
+	for (int power = 6; power <= 8; ++power) InitMdctTables(power);
+	InitHuffmanCodebooks();
+	GenerateGradientCurves();
+}
+
 At9Status InitDecoder(Atrac9Handle* handle, unsigned char* configData, int wlength)
 {
 	ERROR_CHECK(InitConfigData(&handle->Config, configData));
 	ERROR_CHECK(InitFrame(handle));
-	static atomic_int initialized;
-	int expected = 0;
-	if (atomic_compare_exchange_strong(&initialized, &expected, 1)) {
-		for (int power = 6; power <= 8; ++power) InitMdctTables(power);
-		InitHuffmanCodebooks();
-		GenerateGradientCurves();
-		atomic_store(&initialized, 2);
-	} else {
-		while (atomic_load(&initialized) != 2) { }
-	}
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, InitTables);
 	handle->Wlength = wlength;
 	handle->Initialized = 1;
 	return ERR_SUCCESS;

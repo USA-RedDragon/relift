@@ -12,6 +12,20 @@ TEST(atrac9_no_decoder_does_not_return_a_silent_stream)
     CHECK(!rl_atrac9_open(dual_config, sizeof dual_config));
 }
 #else
+#include "../../third_party/libatrac9/src/band_extension.h"
+
+TEST(atrac9_band_extension_only_reads_positive_widths)
+{
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        for (unsigned band = 0; band < 6; ++band) {
+            int count = BexEncodedValueCounts[mode][band];
+            CHECK(count >= 0 && count <= 4);
+            for (int i = 0; i < count; ++i)
+                CHECK(BexDataLengths[mode][band][i] > 0);
+        }
+    }
+}
+
 static const uint8_t dual[90] = {
     [2] = 3, [3] = 156, [4] = 4, [5] = 200, [8] = 48,
     [47] = 3, [48] = 156, [49] = 4, [50] = 200, [53] = 104
@@ -61,12 +75,15 @@ TEST(atrac9_checks_the_whole_superframe_before_publishing_pcm)
     for (uint32_t n = 0; n < sizeof dual; ++n)
         CHECK(rl_atrac9_decode(d, dual, n, pcm, 256) < 0);
     CHECK(rl_atrac9_decode(d, dual, 90, pcm, 255) < 0);
+    int16_t fresh[512];
+    CHECK_EQ(rl_atrac9_decode(d, dual, 90, fresh, 256), 256);
     uint8_t bad[90];
     memcpy(bad, dual, sizeof bad);
     bad[45] = 0x40;
     CHECK(rl_atrac9_decode(d, bad, sizeof bad, pcm, 256) < 0);
     CHECK(!memcmp(pcm, guard, sizeof pcm));
     CHECK_EQ(rl_atrac9_decode(d, dual, 90, pcm, 256), 256);
+    CHECK(!memcmp(fresh, pcm, sizeof fresh));
     rl_atrac9_close(d);
 }
 #endif

@@ -1932,6 +1932,19 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 ## 3. Runtime and hosts
 
+### ATRAC9 superframe coverage and polarity (medium)
+
+- Missing: relift accepts superframe indices 0 and 2 only. Rejecting 1 and 3 is
+  an implementation limit, not a claim about the format. LibAtrac9 and FFmpeg
+  give opposite polarities on two authored mono signals. Neither is treated as
+  the authority for absolute polarity.
+- Start: `runtime/host/atrac9_lib.c` and `runtime/core/tests/test_atrac9.c`.
+  After a parse failure the next valid packet starts with empty overlap history.
+  AJM must report the error, not deliver silence.
+- Check: compare both signed waveforms to a published reference or a measured
+  decoder capture of the same authored input. Exercise reset, interleaving and
+  a truncated final frame before extending the accepted index range.
+
 Every runtime stop that exits with status 70 now writes a stop report. The [stop guard](scripts/ci/runtime-stops.py) checks the exit paths, and child-process tests check the reports. The address-table guard-slot gap below limits how much address detail a report can contain, not whether one is written.
 
 - Linux programs on Windows hosts: attribute lists are empty, and extended-attribute reads and changes return `EOPNOTSUPP`. `mkdir` ignores the requested mode, `chmod` only changes the read-only attribute, the `readlink` backend always returns `EINVAL`, `access` checks existence and the read-only attribute rather than POSIX permissions, `chdir` reports host errors as `ENOENT`, and `RENAME_EXCHANGE` uses three moves rather than one atomic exchange. See `runtime/guests/linux/{hostfsx_win,hostio_win,hostfs2_win}.c`.
