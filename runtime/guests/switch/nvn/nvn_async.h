@@ -227,6 +227,15 @@ bool nvn_span_last(nvn_span_result *out);
  * @{
  */
 struct nvn_cmdset;
+
+typedef enum { NVN_IND_CPU, NVN_IND_COMPUTE, NVN_IND_COPY } nvn_indirect_source;
+void nvn_indirect_write(uint64_t guest, uint64_t size, nvn_indirect_source source);
+void nvn_indirect_force(int on);
+struct nvn_indirect_snap;
+struct nvn_indirect_snap *nvn_indirect_take(const uint8_t *mem, const struct nvn_cmdset *set);
+uint64_t nvn_indirect_sequence(void);
+const char *nvn_indirect_report(uint64_t guest, const uint32_t words[5], uint32_t size, uint64_t read_seq,
+                                bool multi, uint32_t ordinal, uint32_t stride, const char *fallback, bool pending);
 struct nvn_iface_rec;
 struct nvn_span_load;
 /** @brief Whether pool span waits are on. */

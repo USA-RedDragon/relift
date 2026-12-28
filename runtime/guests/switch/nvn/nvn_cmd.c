@@ -1412,6 +1412,7 @@ void nvn_deferred_drop(nvn_deferred_snap *snap)
 {
     if (snap->refs)
         nvn_sched_items_release(snap->refs, snap->n);
+    free(snap->indirect);
     free(snap->refs);
     free(snap->e);
     free(snap->at);
@@ -1426,7 +1427,7 @@ static bool capture_deferred(const nvn_cmd *e)
 
 void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s)
 {
-    *snap = (nvn_deferred_snap){ 0 };
+    *snap = (nvn_deferred_snap){ .indirect = nvn_indirect_take(mem, s) };
     uint64_t bad;
     if (nvn_sched_select(s, &snap->refs, &snap->n, &bad, capture_deferred) || !snap->n)
         return;
@@ -1457,7 +1458,7 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
 static void async_submit_run(void *arg)
 {
     async_submit *a = arg;
-    nvn_deferred_now = a->snap.n ? &a->snap : NULL;
+    nvn_deferred_now = a->snap.n || a->snap.indirect ? &a->snap : NULL;
     int rc = nvn_vk_run_items(a->c, a->mem, a->queue, a->s, a->called ? &a->items : NULL, a->n);
     nvn_deferred_now = NULL;
     nvn_deferred_drop(&a->snap);
@@ -1519,7 +1520,15 @@ int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handl
         nvn_async_drain();
     }
     int64_t t0 = rl_clock_ns();
+    nvn_deferred_snap diag = { .indirect = nvn_indirect_take(mem, s) };
+    const nvn_deferred_snap *prev = nvn_deferred_now;
+    if (diag.indirect)
+        nvn_deferred_now = &diag;
     int rc = nvn_vk_run(c, mem, queue, s);
+    if (diag.indirect) {
+        nvn_deferred_now = prev;
+        free(diag.indirect);
+    }
     if (nvn_set_log_on())
         rl_log(RL_LOG_INFO, "nvn", "set %u replayed in %.3f ms", (unsigned)(handle & 0xffffffffu), (double)(rl_clock_ns() - t0) / 1e6);
     nvn_cmdset_release(s);

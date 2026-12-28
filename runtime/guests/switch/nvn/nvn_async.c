@@ -20,6 +20,7 @@
 #include <pthread.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #endif
 #include <stdatomic.h>
@@ -1189,6 +1190,167 @@ void nvn_span_present(uint64_t present)
 #include "nvn_sched.h"
 
 #include "nvn_vk.h"
+
+enum { IND_RECORDS = 1024, IND_EVENTS = 4096 };
+
+typedef struct {
+    uint64_t guest;
+    uint32_t size, words[5];
+} ind_record;
+
+struct nvn_indirect_snap {
+    uint64_t seq;
+    uint32_t n;
+    ind_record records[];
+};
+
+typedef struct {
+    atomic_bool busy;
+    uint64_t seq, guest, size, generation;
+    nvn_indirect_source source;
+} ind_event;
+
+static ind_event ind_events[IND_EVENTS];
+static _Atomic uint64_t ind_seq;
+static _Atomic int ind_on = -1;
+
+void nvn_indirect_force(int on) { atomic_store(&ind_on, on); }
+
+uint64_t nvn_indirect_sequence(void) { return atomic_load(&ind_seq); }
+
+static uint64_t ind_note(uint64_t guest, uint64_t size, nvn_indirect_source source)
+{
+    uint64_t seq = atomic_fetch_add(&ind_seq, 1) + 1;
+    ind_event *e = &ind_events[seq % IND_EVENTS];
+    if (!atomic_exchange(&e->busy, true)) {
+        e->guest = guest;
+        e->size = size;
+        e->source = source;
+        e->generation = nvn_pool_generation();
+        e->seq = seq;
+        atomic_store(&e->busy, false);
+    }
+    return seq;
+}
+
+void nvn_indirect_write(uint64_t guest, uint64_t size, nvn_indirect_source source)
+{
+    if (atomic_load_explicit(&ind_on, memory_order_relaxed) == 1 && size)
+        ind_note(guest, size, source);
+}
+
+static bool ind_peek(const void *src, void *dst, uint32_t size)
+{
+#if defined(__linux__) && defined(SYS_process_vm_readv) && !defined(__ANDROID__)
+    struct iovec local = { dst, size }, remote = { (void *)(uintptr_t)src, size };
+    return syscall(SYS_process_vm_readv, getpid(), &local, 1ul, &remote, 1ul, 0ul) == (long)size;
+#else
+    (void)src;
+    (void)dst;
+    (void)size;
+    return false;
+#endif
+}
+
+struct nvn_indirect_snap *nvn_indirect_take(const uint8_t *mem, const nvn_cmdset *set)
+{
+    if (atomic_load_explicit(&ind_on, memory_order_relaxed) < 0) {
+        const char *v = getenv("RELIFT_NVN_INDIRECT_DIAG");
+        atomic_store(&ind_on, v && !strcmp(v, "1"));
+    }
+    if (!atomic_load_explicit(&ind_on, memory_order_relaxed))
+        return NULL;
+    uint64_t seq = ind_note(0, 0, NVN_IND_CPU), bad;
+    uint32_t n = 0, cap = 0, budget = 65536;
+    nvn_sched_item *items = NULL;
+    struct nvn_indirect_snap *snap = NULL;
+    if (!nvn_sched_extend(set, &items, &n, &cap, &bad, &budget)) {
+        for (uint32_t i = 0; i < n; i++) {
+            const nvn_cmd *e = items[i].e;
+            bool indexed = e->op == NVN_CMD_DRAW_ELEMENTS_INDIRECT || e->op == NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT;
+            bool multi = e->op == NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT || e->op == NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT;
+            if (!indexed && !multi && e->op != NVN_CMD_DRAW_ARRAYS_INDIRECT)
+                continue;
+            if (!snap) {
+                snap = malloc(sizeof *snap + IND_RECORDS * sizeof(ind_record));
+                if (!snap)
+                    break;
+                snap->seq = seq;
+                snap->n = 0;
+            }
+            uint32_t j = indexed ? 4 : 2, size = indexed ? 20 : 16;
+            uint32_t max = multi ? (uint32_t)e->x[j + 2] : 1;
+            uint32_t stride = nvn_indirect_stride(indexed, multi ? (int64_t)e->x[j + 3] : 0);
+            for (uint32_t k = 0; k < max && snap->n < IND_RECORDS; k++) {
+                uint64_t addr = e->x[j] + (uint64_t)k * stride;
+                if (addr < e->x[j] || !nvn_gpu_mapped(addr, size))
+                    break;
+                ind_record *rec = &snap->records[snap->n++];
+                rec->guest = nvn_gpu_guest(addr);
+                rec->size = ind_peek((const void *)((uintptr_t)mem + rec->guest), rec->words, size) ? size : 0;
+            }
+        }
+    }
+    nvn_sched_items_release(items, n);
+    free(items);
+    return snap;
+}
+
+static const char *ind_class(const uint32_t *words, uint32_t size)
+{
+    bool zero = true, plausible = true;
+    for (uint32_t i = 0; i < size / 4; i++) {
+        uint32_t w = words[i], mag = w & 0x7fffffffu;
+        if (mag >= 0x38000000u && mag < 0x48000000u)
+            return "float-like";
+        zero &= !w;
+        plausible &= w < (1u << 24) || (size == 20 && i == 3 && -w < (1u << 24));
+    }
+    return zero ? "zero" : plausible ? "plausible" : "other";
+}
+
+const char *nvn_indirect_report(uint64_t guest, const uint32_t words[5], uint32_t size, uint64_t read_seq,
+                                bool multi, uint32_t ordinal, uint32_t stride, const char *fallback, bool pending)
+{
+    static _Thread_local char text[384];
+    const struct nvn_indirect_snap *snap = nvn_deferred_now->indirect;
+    const char *before = "unknown", *match = "unknown", *writer = "unknown", *after = "unknown";
+    char when[24] = "unknown", gpu[64] = "unknown";
+    for (uint32_t i = 0; i < snap->n; i++) {
+        const ind_record *rec = &snap->records[i];
+        if (rec->guest == guest && rec->size == size) {
+            before = ind_class(rec->words, size);
+            match = memcmp(words, rec->words, size) ? "changed" : "equal";
+            break;
+        }
+    }
+    for (uint64_t seq = read_seq; seq && read_seq - seq < IND_EVENTS; seq--) {
+        ind_event *e = &ind_events[seq % IND_EVENTS];
+        if (atomic_exchange(&e->busy, true))
+            break;
+        bool valid = e->seq == seq && e->generation == nvn_pool_generation();
+        bool hit = e->size && (guest >= e->guest ? guest - e->guest < e->size : e->guest - guest < size);
+        nvn_indirect_source source = e->source;
+        atomic_store(&e->busy, false);
+        if (!valid)
+            break;
+        if (!hit)
+            continue;
+        if (source == NVN_IND_COMPUTE)
+            snprintf(gpu, sizeof gpu, "compute:%llu:%s", (unsigned long long)seq, seq > snap->seq ? "after" : "before");
+        else {
+            writer = source == NVN_IND_CPU ? "cpu-store" : "copy";
+            snprintf(when, sizeof when, "%llu", (unsigned long long)seq);
+            after = seq > snap->seq ? "yes" : "no";
+        }
+        break;
+    }
+    snprintf(text, sizeof text, "; indirect submit-seq=%llu submit=%s live=%s %s writer=%s writer-seq=%s after-submit=%s "
+             "gpu-possible=%s pending-range=%s %s ordinal=%u stride=%u fallback=%s", (unsigned long long)snap->seq,
+             before, ind_class(words, size), match, writer, when, after, gpu, pending ? "yes" : "no",
+             multi ? "multi" : "single", ordinal, stride, fallback);
+    return text;
+}
 
 static int ps_force = -1;
 

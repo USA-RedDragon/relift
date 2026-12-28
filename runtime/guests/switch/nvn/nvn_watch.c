@@ -15,6 +15,7 @@
 
 #include "hos.h"
 #include "nvn_priv.h"
+#include "nvn_async.h"
 #include "owncode.h"
 
 #include <relift/settings.h>
@@ -1443,6 +1444,8 @@ static bool fault_hook(const rl_fault *f)
     if ((fl & F_ON) && ((fl & F_MARK) || imp_of(ck, i)) && !device && check_on())
         check_note(page, f, t_internal);
     if (!layer) {
+        if (f->access == RL_FAULT_ACCESS_WRITE)
+            nvn_indirect_write(f->guest_addr, 1, NVN_IND_CPU);
         cpu_hist_add(ck, i, f->guest_addr % hp, stamp);
         raise_max(&ck->gcpu[i / STAMP_GROUP], stamp);
         __atomic_store_n(&ck->cpu[i], stamp, __ATOMIC_RELEASE);

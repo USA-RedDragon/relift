@@ -13846,6 +13846,7 @@ static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
         goto failed;
     nvn_wwatch_note(dst, size, "nvnCommandBufferCopyBufferToBuffer on the CPU");
     nvn_replay_write(NVN_RW_COPY, nvn_guest(r->mem), dst, snapshot ? snapshot : nvn_rd("buffer copy source", r->mem, src, size), size);
+    nvn_indirect_write(dst, size, NVN_IND_COPY);
     free(snapshot);
     return RL_OK;
 failed:
@@ -13984,6 +13985,7 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_wwatch_note(at, size, "nvnCommandBufferUpdateUniformBuffer on the CPU");
     nvn_replay_write(NVN_RW_UNIFORM, nvn_guest(r->mem), at, data, size);
+    nvn_indirect_write(at, size, NVN_IND_COPY);
     return RL_OK;
 }
 

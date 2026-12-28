@@ -2294,6 +2294,7 @@ uint64_t nvn_event_word(uint64_t event);
 /** @brief A submit's deferred bind arrays as the game's memory held them at the submit: n binds, each its command and
  * the offset of its count * 16 bytes in bytes (nvn_cmd.c deferred_take). */
 typedef struct nvn_deferred_snap {
+    struct nvn_indirect_snap *indirect;
     const nvn_cmd **e;
     uint64_t *at;
     uint8_t *bytes;

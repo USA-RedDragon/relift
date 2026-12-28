@@ -333,7 +333,9 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
     }
     for (uint32_t i = 0; i < n; i++) {
         nvn_draw_mirror_storage(m, lo[i], hi[i] - lo[i], NVN_MW_BASE);
-        nvn_vk_mark_write_range(nvn_gpu_guest(lo[i]), hi[i] - lo[i]);
+        uint64_t guest = nvn_gpu_guest(lo[i]);
+        nvn_vk_mark_write_range(guest, hi[i] - lo[i]);
+        nvn_indirect_write(guest, hi[i] - lo[i], NVN_IND_COMPUTE);
     }
     return true;
 }
@@ -375,6 +377,7 @@ static void store_ranges_note(replay *r, const nvn_module *m, const uint8_t *c0,
         uint64_t ga = nvn_gpu_guest(lo[i]);
         hi[i] = ga + (hi[i] - lo[i]);
         lo[i] = ga;
+        nvn_indirect_write(ga, hi[i] - ga, NVN_IND_COMPUTE);
     }
     nvn_vk_mark_write_ranged(lo, hi, n);
 }
@@ -5149,6 +5152,22 @@ static int interlock_draws(replay *r, interlock_split *sp, VkRect2D *area, pipe_
     return RL_OK;
 }
 
+typedef struct {
+    uint64_t guest, seq;
+    uint32_t words[5], size, ordinal, stride;
+    bool multi, pending;
+    const char *fallback;
+} indirect_read;
+
+static _Thread_local const indirect_read *active_read;
+
+static const char *indirect_suffix(void)
+{
+    const indirect_read *a = active_read;
+    return a ? nvn_indirect_report(a->guest, a->words, a->size, a->seq, a->multi, a->ordinal, a->stride,
+                                   a->fallback, a->pending) : "";
+}
+
 /** @brief A draw: mode, then indexed (index type, index address, base vertex) or not (first vertex), and count. */
 static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base,
                            uint32_t first, uint32_t count, uint64_t args, uint32_t first_index, nvn_depth_mask *mask,
@@ -5163,8 +5182,8 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
         return cond;
     /* Compute geometry and memory capture both advance firstInstance per draw. */
     if (!ind && st->inst_count && st->inst_count - 1 > UINT32_MAX - st->inst_base)
-        return nvn_vk_stop(r, "%u instances from firstInstance %u exceed the 32-bit instance range",
-                           st->inst_count, st->inst_base);
+        return nvn_vk_stop(r, "%u instances from firstInstance %u exceed the 32-bit instance range%s",
+                           st->inst_count, st->inst_base, indirect_suffix());
     if (indexed) {
         if (itype > 2)
             return nvn_vk_stop(r, "index type %u", itype);
@@ -5172,8 +5191,8 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
          * or land in an unrelated pool. All CPU scans and recursive restart runs are slices of it. */
         uint64_t bytes = ((uint64_t)first_index + count) << itype;
         if (count && (bytes - 1 > UINT64_MAX - iaddr || !nvn_gpu_mapped(iaddr, bytes)))
-            return nvn_vk_stop(r, "%u indices from %u at 0x%llx exceed the index buffer", count, first_index,
-                               (unsigned long long)iaddr);
+            return nvn_vk_stop(r, "%u indices from %u at 0x%llx exceed the index buffer%s", count, first_index,
+                               (unsigned long long)iaddr, indirect_suffix());
         iaddr += (uint64_t)first_index << itype;
     }
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
@@ -8068,8 +8087,11 @@ static int dispatch_from_inner(replay *r, uint32_t x, uint32_t y, uint32_t z, Vk
                                   st->storage[i].size, r))
             return nvn_vk_stop(r, "%s", nvn_mirror_check_first());
         nvn_draw_mirror_storage(m, st->storage[i].addr, st->storage[i].size, NVN_MW_STORAGE);
-        if (m->stores_guest)
-            nvn_vk_mark_write_range(nvn_gpu_guest(st->storage[i].addr), st->storage[i].size);
+        if (m->stores_guest) {
+            uint64_t guest = nvn_gpu_guest(st->storage[i].addr);
+            nvn_vk_mark_write_range(guest, st->storage[i].size);
+            nvn_indirect_write(guest, st->storage[i].size, NVN_IND_COMPUTE);
+        }
     }
     for (uint32_t j = 0; m->stores_guest && j < m->ncbase; j++) {
         uint64_t gpu, bytes;
@@ -8078,7 +8100,9 @@ static int dispatch_from_inner(replay *r, uint32_t x, uint32_t y, uint32_t z, Vk
             continue; /* a storage buffer of the dispatch, marked whole above */
         if (base_bytes(m, c0, sizeof c0, off, &gpu, &bytes)) {
             nvn_draw_mirror_storage(m, gpu, bytes, NVN_MW_BASE);
-            nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
+            uint64_t guest = nvn_gpu_guest(gpu);
+            nvn_vk_mark_write_range(guest, bytes);
+            nvn_indirect_write(guest, bytes, NVN_IND_COMPUTE);
         }
     }
     if (store_deferred(m, NVN_STAGE_COMPUTE) && store_ranges(r, m, c0, &st->consts[NVN_STAGE_COMPUTE], dims)) {
@@ -8969,34 +8993,47 @@ void nvn_draw_indirect_report(double frames)
 }
 
 static int try_vertex_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t index,
-                               uint64_t args, uint64_t count, uint32_t max, uint32_t stride)
+                               uint64_t args, uint64_t count, uint32_t max, uint32_t stride, const char **reason)
 {
     const nvn_gfx *st = r->st;
     uint32_t size = indexed ? 20u : 16u;
-    if (!max || max > g.max_draw_indirect || !g.indirect_first_instance || nvn_vk_range_worker() ||
-        (max > 1 && !g.multi_draw_indirect) || (count && (!g.draw_indirect_count || stride < size || stride % 4)) ||
-        (indexed && (itype < 1 || itype > 2)) || st->xfb.on || st->xfb.bc.on || st->counting ||
-        st->depth_bounds || nvn_trace_active || nvn_objmotion_on() || nvn_pool_use_on() ||
-        (st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v)) || nvn_prim_expands(mode))
+    const char *why = !max ? "empty" : max > g.max_draw_indirect ? "device-limit" :
+        !g.indirect_first_instance ? "first-instance" : nvn_vk_range_worker() ? "range-worker" :
+        max > 1 && !g.multi_draw_indirect ? "multi-draw" : count && !g.draw_indirect_count ? "device-count" :
+        count && (stride < size || stride % 4) ? "stride" : indexed && (itype < 1 || itype > 2) ? "index-type" :
+        st->xfb.on || st->xfb.bc.on ? "feedback" : st->counting ? "counting" : st->depth_bounds ? "depth-bounds" :
+        nvn_trace_active ? "trace" : nvn_objmotion_on() ? "object-motion" : nvn_pool_use_on() ? "pool-use" :
+        st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v) ? "motion-ui" : nvn_prim_expands(mode) ? "primitive" : NULL;
+    if (why) {
+        *reason = why;
         return DRAW_INDIRECT_CPU;
+    }
     uint64_t bytes = (uint64_t)(max - 1) * stride + size;
     uint64_t ag = nvn_gpu_guest(args), cg = count ? nvn_gpu_guest(count) : 0;
-    if ((!nvn_vk_unsettled(ag, bytes) && (!count || !nvn_vk_unsettled(cg, 4))) ||
-        nvn_counters_report_due(ag, bytes) || (count && nvn_counters_report_due(cg, 4)) ||
-        !nvn_gpu_mapped(args, bytes) || (count && !nvn_gpu_mapped(count, 4)))
+    why = !nvn_vk_unsettled(ag, bytes) && (!count || !nvn_vk_unsettled(cg, 4)) ? "settled" :
+        nvn_counters_report_due(ag, bytes) || (count && nvn_counters_report_due(cg, 4)) ? "counter-report" :
+        !nvn_gpu_mapped(args, bytes) || (count && !nvn_gpu_mapped(count, 4)) ? "unmapped" : NULL;
+    if (why) {
+        *reason = why;
         return DRAW_INDIRECT_CPU;
+    }
     vertex_indirect ind = { .max = max, .stride = count ? stride : size };
     ind.buf = nvn_draw_pool_span(args, bytes, 4, &ind.off);
+    *reason = "argument-buffer";
     if (!ind.buf)
         return DRAW_INDIRECT_CPU;
+    *reason = "count-buffer";
     if (count && (!(indexed ? g.fns.f[VKG_vkCmdDrawIndexedIndirectCount] : g.fns.f[VKG_vkCmdDrawIndirectCount]) ||
                   !(ind.cnt = nvn_draw_pool_span(count, 4, 4, &ind.count_off))))
         return DRAW_INDIRECT_CPU;
+    *reason = "unsaved";
     if (nvn_vk_unsaved_over(ag, bytes, NULL, 0) || (count && nvn_vk_unsaved_over(cg, 4, NULL, 0)))
         return DRAW_INDIRECT_CPU;
+    *reason = "index-buffer";
     if (indexed && (!nvn_gpu_mapped(index, 1u << itype) ||
                     !(ind.index = nvn_draw_pool_span(index, 1u << itype, 1u << itype, &ind.index_off))))
         return DRAW_INDIRECT_CPU;
+    *reason = "draw-state";
     nvn_memrep_bind(args, bytes, RL_GPUMEM_LOAD);
     if (count)
         nvn_memrep_bind(count, 4, RL_GPUMEM_LOAD);
@@ -9024,9 +9061,12 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
     nvn_stat_add(&ind_cmds, 1);
     uint32_t stride = nvn_indirect_stride(indexed, (int64_t)stride_in);
     uint32_t size = indexed ? 20u : 16u;
-    int device = try_vertex_indirect(r, mode, indexed, itype, index, indirect, count_addr, max, stride);
+    const char *reason;
+    int device = try_vertex_indirect(r, mode, indexed, itype, index, indirect, count_addr, max, stride, &reason);
     if (device != DRAW_INDIRECT_CPU)
         return device;
+    bool diag = nvn_deferred_now && nvn_deferred_now->indirect && !nvn_vk_range_worker();
+    bool pending = diag && max && nvn_vk_unsettled(nvn_gpu_guest(indirect), (uint64_t)(max - 1) * stride + size);
     uint32_t n = max;
     if (count_addr) {
         if (!nvn_gpu_mapped(count_addr, 4)) {
@@ -9057,13 +9097,33 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
         if (!p)
             return RL_PENDING;
         nvn_indirect_record(p, indexed, &rec);
+        indirect_read observed;
+        if (diag) {
+            observed.guest = (uint64_t)(p - r->mem);
+            observed.seq = nvn_indirect_sequence();
+            observed.size = size;
+            observed.ordinal = i;
+            observed.stride = stride;
+            observed.multi = count_addr != 0;
+            observed.pending = pending;
+            observed.fallback = reason;
+            observed.words[0] = rec.count;
+            observed.words[1] = rec.instances;
+            observed.words[2] = rec.first;
+            observed.words[3] = indexed ? (uint32_t)rec.base_vertex : rec.base_instance;
+            observed.words[4] = rec.base_instance;
+        }
         if (!rec.instances || !rec.count)
             continue;
         st->inst_base = rec.base_instance;
         st->inst_count = rec.instances;
         uint64_t args = indirect + (uint64_t)i * stride;
+        if (diag)
+            active_read = &observed;
         int rc = indexed ? draw_record(r, mode, true, itype, index, rec.base_vertex, 0, rec.count, args, rec.first)
                          : draw_record(r, mode, false, 0, 0, 0, rec.first, rec.count, args, 0);
+        if (diag)
+            active_read = NULL;
         if (rc != RL_OK)
             return rc;
     }
