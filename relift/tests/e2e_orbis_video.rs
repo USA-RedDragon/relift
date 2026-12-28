@@ -13,6 +13,7 @@ enum Scene {
     Triangle,
     Logic(bool),
     Scalar(u32),
+    Integer(u32, u32, usize),
     Indexed,
     Fetch,
     Texture,
@@ -98,6 +99,67 @@ fn scalar(a: u32) -> Vec<u32> {
     code
 }
 
+/// Sea Islands 13-4: check both SDST and SCC after each instruction.
+/// BFM and MUL preserve the incoming bit. CSELECT never changes SCC.
+fn integer(a: u32, b: u32, part: usize) -> Vec<u32> {
+    let mut code = vec![0xbe8003ff, a, 0xbe8103ff, b, 0xbe8303f2];
+    let carry = a & 1 != 0;
+    let signed_a = a as i32;
+    let signed_b = b as i32;
+    let (sum, add) = signed_a.overflowing_add(signed_b);
+    let (diff, sub) = signed_a.overflowing_sub(signed_b);
+    let ab = u64::from(a);
+    let bc = u64::from(b) + u64::from(carry);
+    let nz = |v: u32| (v, v != 0);
+    let tests = [
+        (0, a.overflowing_add(b)),
+        (1, a.overflowing_sub(b)),
+        (2, (sum as u32, add)),
+        (3, (diff as u32, sub)),
+        (4, ((ab + bc) as u32, ab + bc > u64::from(u32::MAX))),
+        (5, (ab.wrapping_sub(bc) as u32, ab < bc)),
+        (6, (signed_a.min(signed_b) as u32, signed_a < signed_b)),
+        (7, (a.min(b), a < b)),
+        (8, (signed_a.max(signed_b) as u32, signed_a > signed_b)),
+        (9, (a.max(b), a > b)),
+        (14, nz(a & b)),
+        (16, nz(a | b)),
+        (18, nz(a ^ b)),
+        (20, nz(a & !b)),
+        (22, nz(a | !b)),
+        (24, nz(!(a & b))),
+        (26, nz(!(a | b))),
+        (28, nz(!(a ^ b))),
+        (30, nz(a.wrapping_shl(b))),
+        (32, nz(a.wrapping_shr(b))),
+        (34, nz(signed_a.wrapping_shr(b) as u32)),
+        (36, (((1u32 << (a & 31)) - 1) << (b & 31), carry)),
+        (38, (a.wrapping_mul(b), carry)),
+        (44, nz(diff.unsigned_abs())),
+    ];
+    for &(op, (result, flag)) in &tests[part * 8..][..8] {
+        if matches!(op, 4 | 5 | 36 | 38) {
+            code.push(if carry { 0xbf008080 } else { 0xbf008180 });
+        }
+        let inst = 0x80020000 | (op << 23);
+        if a == 0 {
+            code.push(inst | 0x100);
+        } else if carry {
+            code.extend([inst | 0x1ff, a]);
+        } else {
+            code.extend([inst | 0xff00, b]);
+        }
+        code.extend([
+            if flag { 0x85038003 } else { 0x85030380 },
+            0xbf00ff02,
+            result,
+            0x85038003,
+        ]);
+    }
+    code.extend([0x7e000203, 0x7e020280, 0xf800180f, 0x00010100, 0xbf810000]);
+    code
+}
+
 fn image(scene: Scene) -> Vec<u8> {
     let triangle = scene != Scene::Clear;
     let attributes = 2 * synth::BASE as u32 + 0x4000;
@@ -179,6 +241,9 @@ fn image(scene: Scene) -> Vec<u8> {
                 0xd8500000, 0, 0xf800180f, 0x01020201, 0xbf810000,
             ],
         );
+        if let Scene::Integer(a, b, part) = scene {
+            words(0x200, &integer(a, b, part));
+        }
         if let Scene::Scalar(a) = scene {
             words(0x200, &scalar(a));
         }
@@ -415,6 +480,20 @@ fn ps4_gnm_triangle() {
 }
 
 #[test]
+fn ps4_gnm_scalar_integer() {
+    for (a, b) in [
+        (0, 0),
+        (0x7fff_ffff, 1),
+        (0x8000_0000, 33),
+        (0x8123_4567, 0xffff_ffff),
+    ] {
+        for part in 0..3 {
+            show(Scene::Integer(a, b, part));
+        }
+    }
+}
+
+#[test]
 fn ps4_gnm_scalar() {
     for a in [0xffff8000, 0x8000, 0x8001, 0x80000000] {
         show(Scene::Scalar(a));
@@ -462,6 +541,7 @@ fn show(scene: Scene) {
     let root = tiny::scratch(match scene {
         Scene::Clear => "ps4-clear",
         Scene::Triangle => "ps4-triangle",
+        Scene::Integer(..) => "ps4-scalar-integer",
         Scene::Scalar(_) => "ps4-scalar",
         Scene::Logic(false) => "ps4-logic-short",
         Scene::Logic(true) => "ps4-logic-wide",

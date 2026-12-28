@@ -156,6 +156,38 @@ fn gfx7_scalar_compare_forms() {
     }
 }
 
+/// Sea Islands 13-4 through 13-5. SSRC0 or SSRC1 can select the
+/// optional trailing literal. Either source can alias SDST.
+#[test]
+fn gfx7_scalar_integer_forms() {
+    for op in [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 44,
+    ] {
+        for args in [0x0100, 0x0081, 0x8180, 0x01ff, 0xff00, 0xffff] {
+            let mut code = vec![
+                0xbe800381,
+                0xbe810382,
+                0xbf000100,
+                0x80000000 | (op << 23) | args,
+            ];
+            if args & 255 == 255 || args >> 8 == 255 {
+                code.push(0xbf810000);
+            }
+            code.extend([0x7e000200, 0xf800180f, 0, 0xbf810000]);
+            assert_eq!(
+                relift_gpu_amdgpu::gfx7::program_words(&code),
+                Some(code.len())
+            );
+            spirv_val(&lower(&code, true).unwrap());
+        }
+    }
+    for op in [4, 5, 11, 12, 13, 15, 37, 41] {
+        let mut code = PS.to_vec();
+        code.insert(0, 0x80008180 | (op << 23));
+        assert!(lower(&code, true).is_err());
+    }
+}
+
 /// VS swaps PC into s[6:7], fetches one XYZW at index v0 and returns.
 #[test]
 fn gfx7_fetch_subroutine() {

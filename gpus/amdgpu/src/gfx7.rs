@@ -3,6 +3,8 @@
 //! Vulkan invocation therefore carries one active lane's VGPRs and VCC bit,
 //! independent of the host subgroup size. Only locally defined scalar values are read.
 
+mod sop2;
+
 use relift_gpu_nv::spirv::{Module, inst, op};
 
 fn reg(v: &[u32; 256], index: u8) -> Result<u32, String> {
@@ -62,7 +64,7 @@ fn scalar_move(word: u32) -> bool {
 }
 
 fn scalar_pair(word: u32) -> bool {
-    matches!(word >> 16, 0xbf00..=0xbf0b) || word >> 23 == 0x10a
+    matches!(word >> 16, 0xbf00..=0xbf0b) || matches!(word >> 23, 0x100..=0x12c)
 }
 
 /// Sea Islands ch. 12. Both SOPC and SOPK use EQ, LG, GT, GE, LT,
@@ -306,11 +308,11 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             };
             let a = operand(word as u8)?;
             let b = operand((word >> 8) as u8)?;
-            if word >> 23 == 0x10a {
+            if word >> 30 == 2 && word >> 23 <= 0x12c {
                 if index >= s.len() || (index < 12 && has_sample(code)) {
                     return Err("gfx7: unsupported scalar destination".into());
                 }
-                s[index] = m.select(uint, scc.ok_or("gfx7: undefined SCC")?, a, b);
+                s[index] = sop2::emit(&mut m, (word >> 23) & 127, a, b, &mut scc)?;
             } else {
                 scc = Some(compare(&mut m, index as u32, a, b));
             }
