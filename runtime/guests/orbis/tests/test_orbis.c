@@ -11352,6 +11352,74 @@ TEST(orbis_ps5_raw_confined_path_open) { raw_confined_path_contract(true, false)
 TEST(orbis_ps4_raw_confined_path_stat) { raw_confined_path_contract(false, true); }
 TEST(orbis_ps5_raw_confined_path_stat) { raw_confined_path_contract(true, true); }
 
+#ifndef _WIN32
+static void raw_open_status_flags(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-statusXXXXXX"));
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/data", dir.path);
+    FILE *f = fopen(host, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    const char *paths[] = { "/app0/data", "/app0" };
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(rl_orbis_write(p, paths[i], strlen(paths[i]) + 1));
+        for (unsigned flags = 0; flags <= 4; flags += 4) {
+            CHECK(raw_io_result(5, p, flags | 0x100000, 0, 0, 3));
+            CHECK(raw_io_result(92, 3, 3, 0, 0, flags));
+            CHECK(raw_io_result(92, 3, 1, 0, 0, 1));
+            CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+        }
+    }
+}
+
+TEST(orbis_ps4_raw_open_status_flags) { raw_open_status_flags(false); }
+TEST(orbis_ps5_raw_open_status_flags) { raw_open_status_flags(true); }
+#endif
+
+static void raw_open_path_refusals(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-refusalsXXXXXX"));
+#ifndef _WIN32
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/link", dir.path);
+    CHECK_EQ(symlink(".", host), 0);
+#endif
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), out = p + 128;
+    CHECK(rl_orbis_write(p, "/app0", sizeof "/app0"));
+    CHECK(raw_io_result(5, p, 0x40000000, 0, 0, -RL_ORBIS_EINVAL));
+    const struct { const char *path; int error; } cases[] = {
+        { "/not-mounted", RL_ORBIS_ENOENT },
+        { "/app0-lookalike", RL_ORBIS_ENOENT },
+        { "app0", RL_ORBIS_ENOENT },
+        { "/app0/../app0", RL_ORBIS_EACCES },
+#ifndef _WIN32
+        { "/app0/link", 62 },
+#endif
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        CHECK(rl_orbis_write(p, cases[i].path, strlen(cases[i].path) + 1));
+        CHECK(raw_io_result(5, p, 0, 0, 0, -cases[i].error));
+        CHECK(raw_io_result(188, p, out, 0, 0, -cases[i].error));
+    }
+    const uint64_t hidden = H6("mmap", 0, RL_ORBIS_PAGE, 3, RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON, (uint64_t)-1, 0);
+    CHECK(hidden != (uint64_t)-1);
+    CHECK(rl_orbis_write(hidden, "/app0", sizeof "/app0"));
+    CHECK_EQ(rl_orbis_protect(hidden, RL_ORBIS_PAGE, 0), 0);
+    CHECK(raw_io_result(5, hidden, 0, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(188, hidden, out, 0, 0, -RL_ORBIS_EFAULT));
+}
+
+TEST(orbis_ps4_raw_open_path_refusals) { raw_open_path_refusals(false); }
+TEST(orbis_ps5_raw_open_path_refusals) { raw_open_path_refusals(true); }
+
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
 {
     T_SCOPED_DIR(dir);

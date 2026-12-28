@@ -585,6 +585,10 @@ static int open_path(rl_orbis_call *k, const char *api)
     if ((flags & FB_O_ACCMODE) == FB_O_ACCMODE || (flags & ~known) ||
         ((flags & FB_O_EXCL) && !(flags & FB_O_CREAT)))
         return -named_error(api, "unsupported open flags", RL_ORBIS_EINVAL);
+#ifdef _WIN32
+    if (k->raw && (flags & FB_O_NONBLOCK))
+        return -named_error(api, "nonblocking descriptor status is not modeled", RL_ORBIS_ENOTSUP);
+#endif
     bool writable = (flags & FB_O_ACCMODE) != 0;
     if (!download && (flags & write))
         return -named_error(api, "app0 is read-only", RL_ORBIS_EROFS);
@@ -628,6 +632,14 @@ static int open_path(rl_orbis_call *k, const char *api)
     e = copy_stat(fd_handle(h), b, true);
     if (!e && (directory || (flags & FB_O_DIRECTORY)) && stat_type(b) != 040000)
         e = RL_ORBIS_ENOTDIR;
+#ifndef _WIN32
+    if (!e && k->raw) {
+        const int old = fcntl(h, F_GETFL);
+        const int status = (old & ~O_NONBLOCK) | ((flags & FB_O_NONBLOCK) ? O_NONBLOCK : 0);
+        if (old < 0 || (status != old && fcntl(h, F_SETFL, status) < 0))
+            e = guest_errno(errno);
+    }
+#endif
     sce_dir *d = NULL;
     if (!e && stat_type(b) == 040000) {
         d = calloc(1, sizeof *d);

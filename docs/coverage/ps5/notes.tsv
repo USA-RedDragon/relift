@@ -20,7 +20,7 @@ syscalls	n/a	8 11 17 18 19 38 40 42 46 48 51 52 62 63 64 67 68 71 72 76 77 84 87
 syscalls	partial	188	Raw and SCE path stat use the same confined path resolution and report backing metadata in the pre-inode64 record.
 syscalls	partial	92	Descriptor duplication and close-on-exec flags work; append and nonblocking status on owned POSIX descriptors work. Advisory locking, owner/signal commands, read-ahead, inherited stream changes and Windows status flags are not modeled.
 syscalls	partial	289 476	Raw positioned I/O preserves the descriptor cursor on POSIX and for access-checked, reopenable Windows files under Wine. Native Windows execution is unverified; direct-memory and device behavior are not claimed.
-syscalls	partial	5	Raw and SCE open share confined mounts: read-only /app0 and only an explicitly registered /download0. General BSD flags, guest umask, symlink traversal, other mounts, and console case sensitivity are not modeled.
+syscalls	partial	5	Raw and SCE open share confined mounts: read-only /app0 and only an explicitly registered /download0. Raw nonblocking status is honored on POSIX and refused on Windows. General BSD flags, guest umask, symlink traversal, other mounts, and console case sensitivity are not modeled.
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
 syscalls	partial	209	POSIX readiness and caught guest peer signal EINTR; POLLINIGNEOF is unsupported, Windows descriptor waits return ENOSYS, and signal races are unverified
