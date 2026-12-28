@@ -15,6 +15,7 @@
 #include "runner.h"
 #include "x64.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -678,6 +679,41 @@ TEST(x64_file_handle_read_only_truncation_preserves_access_mode)
     CHECK_EQ(S3(c, X64_write, fd, M + 0x300, 1), -L_EBADF);
     CHECK_EQ(S1(c, X64_close, fd), 0);
 }
+
+#if defined(__linux__)
+TEST(x64_file_handle_truncation_matches_native_write_access)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const char *names[] = { "read", "both", "denied-read", "denied-both" };
+    for (unsigned i = 0; i < 4; ++i) {
+        const char *name = names[i];
+        CHECK(make_handle_file(name, 'x'));
+        CHECK_EQ(reopen_fixture(c, name), 0);
+        if (i >= 2)
+            CHECK_EQ(chmod(name, 0400), 0);
+        int native = open(name, O_TRUNC | (i & 1 ? O_RDWR : O_RDONLY));
+        if (native >= 0) {
+            CHECK_EQ(close(native), 0);
+            int writer = open(name, O_WRONLY);
+            CHECK(writer >= 0);
+            CHECK_EQ(write(writer, "x", 1), 1);
+            CHECK_EQ(close(writer), 0);
+        } else {
+            CHECK_EQ(errno, EACCES);
+        }
+        int64_t fd = S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_TRUNC | (i & 1 ? L_O_RDWR : L_O_RDONLY));
+        if (native < 0) {
+            CHECK_EQ(fd, -L_EACCES);
+            fd = S3(c, X64_open_by_handle_at, CWD, M + 0x100, L_O_RDONLY);
+        }
+        CHECK(fd >= 0);
+        CHECK_EQ(S3(c, X64_read, fd, M + 0x300, 1), native < 0 ? 1 : 0);
+        CHECK_EQ(S1(c, X64_close, fd), 0);
+    }
+}
+#endif
 
 TEST(x64_file_handle_reopen_rejects_replacement_and_rename)
 {

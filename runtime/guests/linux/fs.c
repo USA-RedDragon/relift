@@ -1433,6 +1433,28 @@ int64_t lx_reopen_path(rl_ctx *c, const char *path, uint32_t flags, uint64_t dev
     return rc == -L_ENOENT ? -L_ESTALE : rc;
 }
 
+static int64_t checked_handle_stat(int fd, const l_stat *expected, l_stat *opened)
+{
+    int64_t rc = hio_fstat(fd, opened);
+    if (rc < 0)
+        return rc;
+    return opened->st_dev == expected->st_dev && opened->st_ino == expected->st_ino ? 0 : -L_ESTALE;
+}
+
+static int64_t truncate_read_handle(int dir, const char *path, uint32_t flags, const l_stat *expected)
+{
+    uint32_t writer = L_O_WRONLY | L_O_NONBLOCK | L_O_CLOEXEC | (flags & L_O_NOFOLLOW);
+    int64_t fd = hio_open(dir, path, writer, 0);
+    if (fd < 0)
+        return fd;
+    l_stat opened;
+    int64_t rc = checked_handle_stat((int)fd, expected, &opened);
+    if (!rc)
+        rc = hio_ftruncate((int)fd, 0);
+    hio_close((int)fd);
+    return rc;
+}
+
 static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode_arg, const l_stat *expected)
 {
     int dir;
@@ -1524,11 +1546,9 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         return h;
     if (expected) {
         l_stat opened;
-        rc = hio_fstat((int)h, &opened);
-        if (rc >= 0 && (opened.st_dev != expected->st_dev || opened.st_ino != expected->st_ino))
-            rc = -L_ESTALE;
-        if (rc >= 0 && truncate)
-            rc = hio_ftruncate((int)h, 0);
+        rc = checked_handle_stat((int)h, expected, &opened);
+        if (!rc && truncate && (opened.st_mode & L_S_IFMT) == L_S_IFREG)
+            rc = (flags & L_O_ACCMODE) == L_O_RDONLY ? truncate_read_handle(dir, hp, flags, expected) : hio_ftruncate((int)h, 0);
         if (rc < 0) {
             hio_close((int)h);
             return rc;
