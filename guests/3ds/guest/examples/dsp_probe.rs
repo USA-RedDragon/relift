@@ -268,6 +268,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("slots.cdc", component(&slots, &[1, 11, 12, 13])),
         ("initialized.cdc", fixture::initialized_pipe(false)),
         ("table.cdc", fixture::initialized_pipe(true)),
+        (
+            "signed-pcm.cdc",
+            fixture::autonomous(&fixture::signed_pcm_stream()),
+        ),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

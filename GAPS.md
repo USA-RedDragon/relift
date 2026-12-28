@@ -908,7 +908,7 @@ For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](ht
 | `mic:u:0x000F` | Check whether closing the shell stops, suspends or preserves a transfer in each mode, and what wakes the event. |
 | `mic:u:0x0010` | Resolve version versus inverted zero flag: compare subsequent service behavior for zero and two different nonzero inputs. |
 | `dsp::DSP:0x0020` | Compare output on speakers and jack with forcing on and off. Check whether the reported insertion bit changes and what an invalid value returns. |
-| `csnd:SND:0x0003` | Compare channel status +8 after a block change and status dump: [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) describes an address; [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/csnd/csnd_snd.cpp) writes zero. |
+| `csnd:SND:0x0003` | Establish whether the four bytes at playback-channel status +8 in list command 0x300 contain the current physical sample address, a buffer base, or no written value. Prefill them with a nonzero sentinel and compare idle, mid-buffer, buffer switch and stop. [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) describes an address; [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/csnd/csnd_snd.cpp) writes zero. |
 
 #### New 3DS model and services
 

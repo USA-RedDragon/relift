@@ -114,6 +114,19 @@ impl Stream {
         self.audio(count)
     }
 
+    fn pcm_literal(&mut self, words: &mut impl Iterator<Item = u16>) -> Check {
+        words.next().ok_or("DSP1 missing signed PCM operand")?;
+        let count = match words.next() {
+            Some(0x7dc6) => 1,
+            Some(rep @ 0x0c00..=0x0cff) if words.next() == Some(0x7dc6) => {
+                usize::from(rep & 255) + 1
+            }
+            _ => return Err("DSP1 signed PCM literal must feed audio"),
+        };
+        self.literal = None;
+        self.audio(count)
+    }
+
     fn audio(&mut self, count: usize) -> Check {
         if !self.enabled || self.samples + count > 320 {
             return Err("DSP1 incomplete stereo frame or notification");
@@ -179,6 +192,9 @@ impl Stream {
                 }
                 0x04 => self.page = Some(arg),
                 0x05 => self.literal = Some(arg),
+                0x5e if arg == 0x1f && self.page == Some(0x82) && self.replies == 4 => {
+                    self.pcm_literal(&mut words)?;
+                }
                 0x7d if matches!(arg, 0x24 | 0x34) && self.page == Some(0x80) => {
                     self.events(arg, &mut words)?;
                 }
@@ -201,7 +217,7 @@ impl Stream {
         Ok(())
     }
 
-    fn check(&mut self, code: &[u16]) -> Check {
+    fn check(&mut self, code: &[u16], mask: u8) -> Check {
         let mut graph = Graph {
             code,
             entries: BTreeSet::new(),
@@ -210,13 +226,18 @@ impl Stream {
         };
         let mut words = code.iter().copied();
         while let Some(word) = words.next() {
-            if word == 0x41c0 {
+            if word == 0x5e1f {
+                words.next().ok_or("DSP1 missing signed PCM operand")?;
+            } else if word == 0x41c0 {
                 let target = usize::from(words.next().ok_or("DSP1 missing call target")?);
                 if target >= code.len() {
                     return Err("DSP1 call outside program");
                 }
                 graph.entries.insert(target);
             }
+        }
+        if (!graph.entries.is_empty() || code.starts_with(&[0x4180])) && mask & 8 == 0 {
+            return Err("DSP1 unmapped pipe or stack page");
         }
         let reset = match code {
             [0x4180, target, ..] => {
@@ -293,7 +314,7 @@ pub(super) fn verify(c: &Component<'_>) -> Check {
         );
     }
     let mask = c.bytes()[0x109];
-    if mask & 1 == 0 || (code.contains(&0x41c0) || code.starts_with(&[0x4180])) && mask & 8 == 0 {
+    if mask & 1 == 0 {
         return Err("DSP1 unmapped pipe or stack page");
     }
     if c.bytes()[0x10f] == 3 {
@@ -306,7 +327,7 @@ pub(super) fn verify(c: &Component<'_>) -> Check {
             return Err("DSP1 special segment overlaps reserved or unmapped data");
         }
     }
-    stream.check(&code)
+    stream.check(&code, mask)
 }
 
 fn initialized(data: &[u8]) -> Result<Stream, &'static str> {

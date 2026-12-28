@@ -216,6 +216,29 @@ fn event_readback_requires_matching_bounded_software_pulses() {
 }
 
 #[test]
+fn signed_pcm_immediates_are_operands_and_only_feed_a_bounded_frame() {
+    let code = fixture::signed_pcm_stream();
+    let mut file = fixture::autonomous(&code);
+    file[0x109] = 1;
+    assert!(accepted(file), "signed PCM stream was not admitted");
+
+    for (i, word) in [(20, 0x0c80), (21, 0x7dc8), (20, 0x0d7f)] {
+        let mut invalid = code.clone();
+        invalid[i] = word;
+        assert!(!accepted(fixture::autonomous(&invalid)), "{i}: {word:#06x}");
+    }
+    let mut wrong_page = code.clone();
+    wrong_page.insert(18, 0x0480);
+    assert!(!accepted(fixture::autonomous(&wrong_page)));
+    let mut real_call = fixture::autonomous(&fixture::calls());
+    real_call[0x109] = 1;
+    refused(real_call, "DSP1 unmapped pipe or stack page");
+    let mut call_into_extension = code;
+    call_into_extension.splice(18..18, [0x41c0, 21]);
+    assert!(!accepted(fixture::autonomous(&call_into_extension)));
+}
+
+#[test]
 fn unsupported_program_has_a_named_build_decision() {
     for (word, reason) in [
         (0x7d24, "timer"),

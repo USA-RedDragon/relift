@@ -46,6 +46,18 @@ pub fn stream() -> Vec<u16> {
     ]
 }
 
+pub fn signed_pcm_stream() -> Vec<u16> {
+    let mut code = stream();
+    code.splice(
+        18..24,
+        [
+            0x5e1f, 0x8000, 0x0c7f, 0x7dc6, 0x5e1f, 0x7fff, 0x0c7f, 0x7dc6, 0x5e1f, 0x41c0, 0x0c3d,
+            0x7dc6, 0x5e1f, 0xf000, 0x7dc6, 0x5e1f, 0x0020, 0x7dc6,
+        ],
+    );
+    code
+}
+
 pub fn event_stream() -> Vec<u16> {
     let mut code = stream();
     code.splice(
