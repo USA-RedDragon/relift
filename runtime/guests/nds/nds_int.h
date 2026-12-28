@@ -466,7 +466,8 @@ typedef struct nds_tsc {
     uint8_t page, index;
     bool read;
     /** @brief The pen state the program last saw in the buffer page, and a change it has not seen. */
-    bool pen_seen, changed;
+    bool pen_seen, changed, held_pen;
+    uint8_t held_x, held_y;
     double adc_gain;
     uint8_t regs[256][128];
 } nds_tsc;

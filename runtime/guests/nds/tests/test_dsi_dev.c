@@ -444,6 +444,30 @@ TEST(tsc_dsi_mode_buffer_page_gives_five_samples_with_state_and_change_bit)
     CHECK_EQ(b[11], 0x70);
 }
 
+TEST(tsc_software_hold_retains_buffered_samples)
+{
+    static const struct {
+        uint8_t control, x;
+        uint16_t expected;
+    } cases[] = {
+        {0x00, 11, 0x0B0}, {0x20, 27, 0x1B0}, {0x60, 42, 0x1B0},
+        {0x60, 43, 0x1B0}, {0x40, 46, 0x2E0}, {0x00, 50, 0x320},
+    };
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    rl_nds_input in = {.touch = true, .touch_y = 80};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        tsc_write1(t, 3, 0x12, cases[i].control);
+        in.touch_x = cases[i].x;
+        rl_nds_set_input(t->m, &in);
+        tsc_page(t, 0xFC);
+        tsc(t, true, 3);
+        unsigned msb = tsc(t, true, 0);
+        unsigned lsb = tsc(t, false, 0);
+        CHECK_EQ(((msb << 8) | lsb) & 0x0FFF, cases[i].expected);
+    }
+}
+
 TEST(tsc_page_ff_index_5_switches_to_the_nds_compatibility_mode)
 {
     ndst *t = dsi();

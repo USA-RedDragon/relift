@@ -62,6 +62,8 @@ void nds_tsc_reset(rl_nds *m)
         t->regs[PAGE_TOUCH][page3[i][0]] = page3[i][1];
 }
 
+static bool touch_hold(uint8_t control) { return (control & 0x60) == 0x60; }
+
 /**
  * @brief The 12-bit conversion of a touch channel as the NDS mode's controller gives it (spi.c): the pen position
  * scaled to 12 bits, pressure 400h and 800h while the pen is down, the readings of the other inputs fixed.
@@ -69,15 +71,18 @@ void nds_tsc_reset(rl_nds *m)
 static uint16_t value(const rl_nds *m, unsigned what)
 {
     const rl_nds_input *in = &m->pad.in;
+    const nds_tsc *t = &m->dd.tsc;
+    bool hold = touch_hold(t->regs[PAGE_TOUCH][0x12]);
+    bool pen = hold ? t->held_pen : in->touch;
     switch (what) {
     case 0:
-        return in->touch ? (uint16_t)((unsigned)in->touch_x << 4) : 0;
+        return pen ? (uint16_t)((unsigned)(hold ? t->held_x : in->touch_x) << 4) : 0;
     case 1:
-        return in->touch ? (uint16_t)((unsigned)in->touch_y << 4) : 0;
+        return pen ? (uint16_t)((unsigned)(hold ? t->held_y : in->touch_y) << 4) : 0;
     case 2:
-        return in->touch ? 0x400 : 0;
+        return pen ? 0x400 : 0;
     case 3:
-        return in->touch ? 0x800 : 0xFFF;
+        return pen ? 0x800 : 0xFFF;
     case 4:
         return 0x2EE;
     case 5:
@@ -150,7 +155,7 @@ static uint8_t buffer_read(rl_nds *m, uint8_t i)
     nds_tsc *t = &m->dd.tsc;
     if (i < 1 || i > 20)
         return 0;
-    bool pen = m->pad.in.touch;
+    bool pen = touch_hold(t->regs[PAGE_TOUCH][0x12]) ? t->held_pen : m->pad.in.touch;
     if (i == 1) {
         t->changed = t->changed || pen != t->pen_seen;
         t->pen_seen = pen;
@@ -198,6 +203,11 @@ static void reg_write(rl_nds *m, uint8_t i, uint8_t in)
     if (!read_only(t->page, i)) {
         uint8_t mask = t->page < 2 ? codec[t->page][i].mask : UINT8_MAX;
         uint8_t *reg = &t->regs[t->page][i];
+        if (t->page == PAGE_TOUCH && i == 0x12 && touch_hold(in) && !touch_hold(*reg)) {
+            t->held_pen = m->pad.in.touch;
+            t->held_x = m->pad.in.touch_x;
+            t->held_y = m->pad.in.touch_y;
+        }
         *reg = (uint8_t)((*reg & ~mask) | (in & mask));
         if (t->page == 0 && (i == 0x52 || i == 0x53))
             adc_set_gain(t);
