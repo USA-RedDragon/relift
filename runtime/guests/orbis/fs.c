@@ -58,6 +58,7 @@ int rl_orbis_errno_from_host(int e)
     case ENOENT: return RL_ORBIS_ENOENT;
     case EINTR: return RL_ORBIS_EINTR;
     case EIO: return RL_ORBIS_EIO;
+    case ENXIO: return RL_ORBIS_ENXIO;
     case EBADF: return RL_ORBIS_EBADF;
     case ENOMEM: return RL_ORBIS_ENOMEM;
     case EACCES: return RL_ORBIS_EACCES;
@@ -747,13 +748,24 @@ int64_t rl_orbis_sys_lseek(rl_orbis_call *k)
     int h = rl_orbis_fd_dup((int32_t)k->a[0]);
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
-    int whence = (int32_t)k->a[2];
+    const unsigned whence = (uint32_t)k->a[2];
+    static const int origins[] = {
+        SEEK_SET, SEEK_CUR, SEEK_END,
+#if !defined(_WIN32) && defined(SEEK_DATA) && defined(SEEK_HOLE)
+        SEEK_DATA, SEEK_HOLE,
+#else
+        -1, -1,
+#endif
+    };
     int64_t result = -RL_ORBIS_EINVAL;
-    if ((unsigned)whence <= 2) {
-        int origins[] = { SEEK_SET, SEEK_CUR, SEEK_END };
-        result = host_seek(h, (int64_t)k->a[1], origins[whence]);
-        if (result < 0)
-            result = -rl_orbis_errno_from_host(errno);
+    if (whence < sizeof origins / sizeof origins[0]) {
+        if (origins[whence] < 0) {
+            result = -RL_ORBIS_ENOTSUP;
+        } else {
+            result = host_seek(h, (int64_t)k->a[1], origins[whence]);
+            if (result < 0)
+                result = -rl_orbis_errno_from_host(errno);
+        }
     }
     close(h);
     return result;

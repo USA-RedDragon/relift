@@ -12076,6 +12076,41 @@ TEST(orbis_ps5_raw_open_create_race_appeared) { raw_open_create_race(false, fals
 TEST(orbis_ps5_raw_open_create_race_exclusive) { raw_open_create_race(false, true); }
 #endif
 
+#if !defined(_WIN32) && defined(SEEK_DATA) && defined(SEEK_HOLE)
+static void raw_seek_sparse_origins(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-seekXXXXXX"));
+    char host[PATH_MAX + 32];
+    snprintf(host, sizeof host, "%s/data", dir.path);
+    FILE *file = fopen(host, "wb");
+    CHECK(file != NULL);
+    CHECK_EQ(fwrite("xyz", 1, 3, file), 3);
+    CHECK_EQ(fclose(file), 0);
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), out = p + 64;
+    CHECK(rl_orbis_write(p, "/app0/data", sizeof "/app0/data"));
+    CHECK(raw_io_result(5, p, 0, 0, 0, 3));
+    CHECK(raw_io_result(478, 3, 1, 3, 0, 1));
+    CHECK(raw_io_result(3, 3, out, 2, 0, 2));
+    char bytes[2];
+    CHECK(rl_orbis_read(out, bytes, sizeof bytes));
+    CHECK(!memcmp(bytes, "yz", sizeof bytes));
+    CHECK(raw_io_result(478, 3, 1, 4, 0, 3));
+    CHECK(raw_io_result(478, 3, 3, 3, 0, -6));
+    CHECK(raw_io_result(478, 3, 0, 1, 0, 3));
+    CHECK(raw_io_result(3, 3, out, 2, 0, 0));
+    CHECK(raw_io_result(4, 3, out, 2, 0, -RL_ORBIS_EBADF));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(raw_io_result(478, 3, 1, 3, 0, -RL_ORBIS_EBADF));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, -RL_ORBIS_EBADF));
+}
+
+TEST(orbis_ps4_raw_seek_sparse_origins) { raw_seek_sparse_origins(false); }
+TEST(orbis_ps5_raw_seek_sparse_origins) { raw_seek_sparse_origins(true); }
+#endif
+
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
 {
     T_SCOPED_DIR(dir);
