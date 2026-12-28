@@ -107,6 +107,14 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     default: break;
     }
     switch (nr) {
+    case 207:
+        if (a != 0 && a != PROC_PID) {
+            *result = -RL_ORBIS_ESRCH;
+            break;
+        }
+        virtual_identity_notice(nr);
+        *result = PROC_PID;
+        break;
     case 20: case 81: *result = PROC_PID; break;
     case 24: case 25: *result = PROC_UID; break;
     case 39: *result = PROC_PARENT; break;

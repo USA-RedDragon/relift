@@ -7244,6 +7244,23 @@ static void raw_process_call(uint32_t nr, uint64_t a, uint64_t b, bool carry, ui
     CHECK_EQ(g_c->r[RL_X64_RAX], result);
 }
 
+static void raw_getpgid_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    raw_process_call(20, 0, 0, false, 1);
+    const uint64_t self = g_c->r[RL_X64_RAX];
+    raw_process_call(81, 0, 0, false, 1);
+    const uint64_t group = g_c->r[RL_X64_RAX];
+    raw_process_call(207, 0, 0, false, group);
+    raw_process_call(207, UINT64_C(0xfeedbeef00000000) | self, 0, false, group);
+    raw_process_call(207, 2, 0, true, RL_ORBIS_ESRCH);
+    raw_process_call(207, UINT32_MAX, 0, true, RL_ORBIS_ESRCH);
+}
+
+TEST(orbis_ps4_raw_getpgid) { raw_getpgid_contract(false); }
+TEST(orbis_ps5_raw_getpgid) { raw_getpgid_contract(true); }
+
 static void raw_process_identity(bool ps5)
 {
     g_c = boot_profile(NULL, ps5);
