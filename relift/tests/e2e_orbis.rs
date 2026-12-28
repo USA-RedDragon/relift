@@ -1047,6 +1047,7 @@ use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 mod native_ps5 {
     mod draw;
     mod edges;
+    mod virtuals;
     use super::{ImportSpec, Spec, synth, tiny};
     use std::path::{Path, PathBuf};
 
@@ -1085,6 +1086,16 @@ mod native_ps5 {
     }
 
     fn build(root: &Path, name: &str, bytes: &[u8], mode: &str) -> (PathBuf, std::process::Output) {
+        build_runtime(root, name, bytes, mode, None)
+    }
+
+    fn build_runtime(
+        root: &Path,
+        name: &str,
+        bytes: &[u8],
+        mode: &str,
+        runtime: Option<&Path>,
+    ) -> (PathBuf, std::process::Output) {
         let project = root.join(name);
         std::fs::create_dir_all(&project).unwrap();
         let input = root.join("eboot.bin");
@@ -1092,6 +1103,9 @@ mod native_ps5 {
         let cache = root.join("cache");
         let run = |args: &[&str]| {
             let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+            if let Some(rt) = runtime {
+                cmd.extend(["--runtime-dir", rt.to_str().unwrap()]);
+            }
             cmd.extend_from_slice(args);
             let whole = if mode == "whole" { "1" } else { "0" };
             tiny::relift_env(
