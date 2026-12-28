@@ -13,6 +13,7 @@ pub fn compute_wave(code: &[u32]) -> Result<Vec<u32>, String> {
 pub(crate) mod float;
 mod integer;
 pub(crate) mod packed;
+mod single;
 mod sop1;
 mod sop2;
 mod vopc;
@@ -238,6 +239,10 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     }
     let mut m = Module::new();
     inst(&mut m.caps, op::CAPABILITY, &[1]);
+    let ext = m.id();
+    let mut import = vec![ext];
+    import.extend(relift_gpu_nv::spirv::str_words("GLSL.std.450"));
+    inst(&mut m.head, op::EXT_INST_IMPORT, &import);
     inst(&mut m.head, op::MEMORY_MODEL, &[0, 1]);
     let main = m.id();
     let uint = m.t_u32();
@@ -329,6 +334,31 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
+            if single::supports(opcode) {
+                let unary = opcode >= 0x180;
+                let modifiers = if matches!(opcode, 0x185 | 0x186) {
+                    0
+                } else if unary {
+                    1
+                } else {
+                    3
+                };
+                let allowed = if unary { 511 } else { 0x3ffff };
+                if word & 0x1f700 & !(modifiers << 8) != 0
+                    || args & !(allowed | (3 << 27) | (modifiers << 29)) != 0
+                {
+                    return Err("gfx7: invalid single precision operands".into());
+                }
+                let x = args & 511;
+                let y = (args >> 9) & 511;
+                if !unary && x <= 103 && y <= 103 && x != y {
+                    return Err("gfx7: multiple scalar sources".into());
+                }
+                let a = source(&mut m, &v, &s, x)?;
+                let b = if unary { 0 } else { source(&mut m, &v, &s, y)? };
+                v[word as u8 as usize] = single::emit(&mut m, ext, opcode, [a, b], word, args);
+                continue;
+            }
             if (0x191..=0x194).contains(&opcode) {
                 if word & 0x1f700 != 0 || args & 0xe7fffe00 != 0 {
                     return Err("gfx7: invalid byte conversion modifiers".into());
@@ -547,7 +577,16 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         } else {
             source(&mut m, &v, &s, word & 511)?
         };
-        if word >> 25 == 0x3f {
+        let unary = word >> 25 == 0x3f;
+        let opcode = if unary {
+            0x180 + u32::from(src1)
+        } else {
+            0x100 + (word >> 25)
+        };
+        if single::supports(opcode) {
+            let b = if unary { 0 } else { reg(&v, src1)? };
+            v[dst] = single::emit(&mut m, ext, opcode, [a, b], 0, 0);
+        } else if unary {
             v[dst] = logic(&mut m, 0x180 + u32::from(src1), a, None)?;
         } else if matches!(word >> 25, 9..=12 | 0x11..=0x1e | 0x22 | 0x30 | 0x31) {
             v[dst] = logic(&mut m, 0x100 + (word >> 25), a, Some(reg(&v, src1)?))?;

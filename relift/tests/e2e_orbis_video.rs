@@ -18,6 +18,7 @@ enum Scene {
     Unary(u32),
     Wide(u32),
     Packed(u32),
+    Single(u32),
     FloatCompare(bool, u32),
     Integer(u32, u32, usize),
     Indexed,
@@ -724,6 +725,7 @@ fn image(scene: Scene) -> Vec<u8> {
             Scene::Compare(_)
                 | Scene::Wide(_)
                 | Scene::Packed(_)
+                | Scene::Single(_)
                 | Scene::Unary(_)
                 | Scene::Valu(_)
                 | Scene::FloatCompare(..)
@@ -737,7 +739,7 @@ fn image(scene: Scene) -> Vec<u8> {
             ];
             let count = match scene {
                 Scene::Valu(_) | Scene::Unary(_) | Scene::Wide(_) | Scene::Packed(_) => 40,
-                Scene::FloatCompare(..) => 48,
+                Scene::FloatCompare(..) | Scene::Single(_) => 48,
                 _ => 15,
             };
             let stripe = WIDTH / count;
@@ -752,6 +754,7 @@ fn image(scene: Scene) -> Vec<u8> {
                     Scene::Unary(part) => unary(i, part),
                     Scene::Wide(part) => wide(i, part),
                     Scene::Packed(part) => packed(i, part),
+                    Scene::Single(part) => single(i, part),
                     Scene::FloatCompare(vertex, part) => float_compare(i, vertex, part),
                     _ => unreachable!(),
                 };
@@ -1147,6 +1150,211 @@ fn wide(stripe: u32, part: u32) -> Vec<u32> {
     code
 }
 
+/// Sea Islands §§6.2, 12 and 13. Use the CLAMP field definition from
+/// the VOP3a table (scale, then saturate). Every long binary modifier
+/// combination gets a stripe, followed by all unary and short forms.
+/// FRACT uses x-floor(x): RN cancellation gives +0 even at -0;
+/// negative denorms flush to -0. Other finite differences are positive.
+/// For NaN arithmetic only the class, not a payload, is specified here.
+fn single(stripe: u32, part: u32) -> Vec<u32> {
+    if part == 4 {
+        return signed_zero(stripe);
+    }
+    let i = part * 48 + stripe;
+    let (a, b) = match i {
+        128 => (-f32::MIN_POSITIVE, 1.),
+        131 => (f32::MIN_POSITIVE, 1.),
+        132 => (-0., 1.),
+        133 => (f32::from_bits(0x80000001), 1.),
+        0..=127 | 129 | 130 | 134..=159 => (-0.625f32, -1.875f32),
+        171 => (-f32::MIN_POSITIVE, 1.),
+        173 => (f32::from_bits(0x80000001), 1.),
+        174 => (f32::NAN, -0.25),
+        190 => (0.25, f32::NAN),
+        _ => [
+            (0., -0.),
+            (-0., 0.),
+            (-2.5, 0.25),
+            (2.5, -0.25),
+            (-3.5, 1.5),
+            (3.5, -1.5),
+            (1., 1.),
+            (0.125, -0.25),
+            (f32::MIN_POSITIVE, 0.5),
+            (f32::from_bits(1), 1.),
+            (-1.75, 0.75),
+            (16_777_216., 1.),
+            (0.75, 1.5),
+            (-0.125, 0.5),
+            (f32::from_bits(0x01000003), 2.),
+            (f32::from_bits(0x81000003), -1.),
+        ][i as usize % 16],
+    };
+    let mut code = vec![
+        0x7e0002f2,
+        0x7e020280,
+        0x7e0402ff,
+        a.to_bits(),
+        0x7e0602ff,
+        b.to_bits(),
+    ];
+    let flush = |x: f32| {
+        if x.is_subnormal() {
+            0f32.copysign(x)
+        } else {
+            x
+        }
+    };
+    let binary = [0x103, 0x104, 0x105, 0x108, 0x10d, 0x10e, 0x10f, 0x110];
+    let unary = [0x185, 0x186, 0x1a0, 0x1a1, 0x1a2, 0x1a3, 0x1a4];
+    let ops: &[u32] = match i {
+        0..=127 => &binary,
+        128..=159 => &unary,
+        174 | 190 => &binary,
+        _ if i.is_multiple_of(2) => &binary,
+        _ => &unary,
+    };
+    for &op in ops {
+        let single = op >= 0x180;
+        let integer = matches!(op, 0x185 | 0x186);
+        let scale = if i < 160 { i % 8 } else { 0 };
+        let abs = if integer || i >= 160 {
+            0
+        } else if single {
+            (i >> 3) & 1
+        } else {
+            (i >> 3) & 3
+        };
+        let neg = if integer || i >= 160 {
+            0
+        } else if single {
+            (i >> 4) & 1
+        } else {
+            (i >> 5) & 3
+        };
+        let modify = |x: f32, bit| {
+            let x = flush(x);
+            let x = if abs & bit != 0 { x.abs() } else { x };
+            if neg & bit != 0 { -x } else { x }
+        };
+        let x = modify(a, 1);
+        let y = modify(b, 2);
+        let value = match op {
+            0x103 => x + y,
+            0x104 => x - y,
+            0x105 => y - x,
+            0x108 => x * y,
+            0x10f | 0x110 if y.is_nan() => x,
+            0x10d | 0x10f => {
+                if x < y {
+                    x
+                } else {
+                    y
+                }
+            }
+            0x10e | 0x110 => {
+                if x >= y {
+                    x
+                } else {
+                    y
+                }
+            }
+            0x185 => a.to_bits() as i32 as f32,
+            0x186 => a.to_bits() as f32,
+            0x1a0 => x - x.floor(),
+            0x1a1 => x.trunc(),
+            0x1a2 => x.ceil(),
+            0x1a3 => x.round_ties_even(),
+            0x1a4 => x.floor(),
+            _ => unreachable!(),
+        };
+        let base = flush(value);
+        let expected = if scale & 3 != 0 && base == 0. {
+            0.
+        } else {
+            flush(base * [1., 2., 4., 0.5][scale as usize % 4])
+        };
+        let expected = if scale >= 4 {
+            if expected <= 0. { 0. } else { expected.min(1.) }
+        } else {
+            expected
+        };
+        if i < 160 {
+            code.extend([
+                0xd0000005 | (op << 17) | (abs << 8) | ((scale >> 2) << 11),
+                0x102 | if single { 0 } else { 0x103 << 9 } | ((scale & 3) << 27) | (neg << 29),
+            ]);
+        } else {
+            let prefix = if single {
+                0x7e0a0000 | ((op - 0x180) << 9)
+            } else {
+                ((op - 0x100) << 25) | 0xa0600
+            };
+            if i < 176 {
+                code.push(prefix | 0x102);
+            } else {
+                code.extend([prefix | 255, a.to_bits()]);
+            }
+        }
+        if expected.is_nan() && op <= 0x108 {
+            code.extend([0x360a0aff, 0x7fffffff, 0x7d820aff, 0x7f800000, 0x00000080]);
+        } else {
+            code.extend([0x7d040aff, expected.to_bits(), 0x00000080]);
+        }
+    }
+    code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+    assert!(code.len() <= 64);
+    code
+}
+
+/// gfx1036 wave64, denormals flushed. Rows are OMOD 0 through 3,
+/// then repeated with CLAMP. These are not console measurements.
+fn signed_zero(stripe: u32) -> Vec<u32> {
+    let negative = 0x80000000;
+    let min = 0x80800000;
+    let (op, x, y, expected) = match stripe / 8 {
+        0 => (0x1a1, 0xbf200000, 0, [negative, 0, 0, 0]),
+        1 => (0x108, negative, 0x3f800000, [negative, 0, 0, 0]),
+        2 => (0x108, min, 0x3f000000, [negative, 0, 0, 0]),
+        3 => (
+            0x108,
+            min,
+            0x3f800000,
+            [min, 0x81000000, 0x81800000, negative],
+        ),
+        4 => (0x103, negative, negative, [negative, 0, 0, 0]),
+        _ => (0x104, negative, 0, [negative, 0, 0, 0]),
+    };
+    let result = if stripe & 4 != 0 {
+        0
+    } else {
+        expected[stripe as usize & 3]
+    };
+    vec![
+        0x7e0002f2,
+        0x7e020280,
+        0x7e0402ff,
+        x,
+        0x7e0602ff,
+        y,
+        0xd0000005 | (op << 17) | ((stripe & 4) << 9),
+        0x102 | if op == 0x1a1 { 0 } else { 0x103 << 9 } | ((stripe & 3) << 27),
+        0x7d040aff,
+        result,
+        0x00000080,
+        0xf800180f,
+        0x00010100,
+        0xbf810000,
+    ]
+}
+
+#[test]
+fn ps4_gnm_single() {
+    for part in [4, 0, 1, 2, 3] {
+        show(Scene::Single(part));
+    }
+}
+
 /// Sea Islands ch. 12: partial products use bits 47:32, BFE stops at
 /// the MSB, and the four SAD accumulations wrap. The byte conversions
 /// use all eight combinations of output scaling and saturation.
@@ -1409,6 +1617,7 @@ fn show(scene: Scene) {
         Scene::Unary(0) => "ps4-unary",
         Scene::Wide(0) => "ps4-wide",
         Scene::Packed(_) => "ps4-packed",
+        Scene::Single(_) => "ps4-single",
         Scene::Wide(_) => "ps4-wide-more",
         Scene::Unary(_) => "ps4-unary-more",
         Scene::Valu(false) => "ps4-valu-ps",

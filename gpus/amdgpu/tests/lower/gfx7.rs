@@ -3,6 +3,67 @@
 use super::common::spirv_val;
 use relift_gpu_amdgpu::gfx7::lower;
 
+/// AMD Sea Islands chapter 13, VOP1/VOP2 and VOP3a. Unary and binary
+/// instructions reject unused sources. Integer inputs have no ABS or NEG.
+#[test]
+fn gfx7_single_arithmetic() {
+    for opcode in [
+        0x103, 0x104, 0x105, 0x108, 0x10d, 0x10e, 0x10f, 0x110, 0x185, 0x186, 0x1a0, 0x1a1, 0x1a2,
+        0x1a3, 0x1a4,
+    ] {
+        let unary = opcode >= 0x180;
+        let int = matches!(opcode, 0x185 | 0x186);
+        let short = if unary {
+            0x7e020101 | ((opcode - 0x180) << 9)
+        } else {
+            ((opcode - 0x100) << 25) | 0x20301
+        };
+        let long = 0xd0000001 | (opcode << 17);
+        let args = if unary { 0x101 } else { 0x20301 };
+        let emit = |words: &[u32]| {
+            let mut code = PS[..2].to_vec();
+            code.extend(words);
+            code.extend([0xf800180f, 0x01010101, 0xbf810000]);
+            lower(&code, true)
+        };
+        let expected = emit(&[short]).unwrap();
+        spirv_val(&expected);
+        assert_eq!(emit(&[long, args]).unwrap(), expected);
+        spirv_val(&emit(&[(short & !511) | 255, 0x80000001]).unwrap());
+        let mods = if int {
+            1
+        } else if unary {
+            2
+        } else {
+            4
+        };
+        for a in 0..mods {
+            for n in 0..mods {
+                for scale in 0..8 {
+                    let spv = emit(&[
+                        long | (a << 8) | ((scale >> 2) << 11),
+                        args | (n << 29) | ((scale & 3) << 27),
+                    ])
+                    .unwrap();
+                    assert!(!spv.is_empty());
+                }
+            }
+        }
+        for bit in 8..17 {
+            if bit != 11 && bit >= 8 + mods.trailing_zeros() {
+                assert!(emit(&[long | (1 << bit), args]).is_err());
+            }
+        }
+        for bit in (if unary { 9 } else { 18 })..27 {
+            assert!(emit(&[long, args | (1 << bit)]).is_err());
+        }
+        for bit in (29 + mods.trailing_zeros())..32 {
+            assert!(emit(&[long, args | (1 << bit)]).is_err());
+        }
+        assert!(emit(&[long, (args & !511) | 255]).is_err());
+    }
+}
+
 /// Sea Islands 12.2 and 13: integer VOPC and VOP3a have no FP modifiers.
 #[test]
 fn gfx7_integer_compare_forms() {

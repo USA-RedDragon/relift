@@ -1363,6 +1363,7 @@ Use a source-authored guest program and change one input at a time. Record conso
 - Why: A headless exit through a kernel import does not exercise the GFX7 packet, shader or controller paths; PS5-specific tests do not establish PS4 support.
 - Where: `guests/orbis/stage/`, `runtime/guests/orbis/pm4_gfx7.c`, `runtime/guests/orbis/pad.c`.
 - Read first: `docs/coverage/orbis/areas.tsv` and `docs/coverage/orbis/gpu-isa.tsv`.
+- Verify on PS4 with FP32 denormals flushed: does CLAMP turn -0 into +0, does OMOD halving the smallest negative normal retain -0, and does FRACT of `0x80800000` give 1.0 as in the Sea Islands formula or `0x3f7fffff` as on gfx1036?
 - Verify: Add separate PS4 synthetic tests for one GNM draw with pixel readback and one pad lifecycle with scripted input; compare each with a public hardware answer if available.
 
 #### File and wait semantics (medium per family; console parity unverified)
