@@ -1167,3 +1167,63 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-direct-19.png"]
 timeout_frames = 33
+
+[[case]]
+id = "apu-stereo-dmg"
+rom = "apu-stereo.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "audio_stereo"
+gains = "8:0,0:8,8:0,0:8,8:0,0:8,8:0,0:8,1:8,8:1,2:8,8:2,3:8,8:3,4:8,8:4,5:8,8:5,6:8,8:6,7:8,8:7"
+timeout_frames = 64
+
+[[case]]
+id = "apu-stereo-cgb"
+rom = "apu-stereo.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "audio_stereo"
+gains = "8:0,0:8,8:0,0:8,8:0,0:8,8:0,0:8,1:8,8:1,2:8,8:2,3:8,8:3,4:8,8:4,5:8,8:5,6:8,8:6,7:8,8:7"
+timeout_frames = 64
+
+[[case]]
+id = "apu-stereo-agb"
+rom = "apu-stereo.gb"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "audio_stereo"
+gains = "8:0,0:8,8:0,0:8,8:0,0:8,8:0,0:8,1:8,8:1,2:8,8:2,3:8,8:3,4:8,8:4,5:8,8:5,6:8,8:6,7:8,8:7"
+timeout_frames = 64
+
+[[case]]
+id = "apu-dac-edges-dmg"
+rom = "apu-dac-edges.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "audio_edges"
+edge_signs = "0,+,-,0,+,-,0,+,-,0,+,-,+,+:0,-:0,0:+,0:-"
+timeout_frames = 64
+
+[[case]]
+id = "apu-dac-edges-cgb"
+rom = "apu-dac-edges.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "audio_edges"
+edge_signs = "0,+,-,0,+,-,0,+,-,0,+,-,+,+:0,-:0,0:+,0:-"
+timeout_frames = 64
+
+[[case]]
+id = "apu-dac-edges-agb"
+rom = "apu-dac-edges.gb"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "audio_edges"
+edge_signs = "0,0,0,0,0,0,0,0,0,0,0,0,-"
+timeout_frames = 64

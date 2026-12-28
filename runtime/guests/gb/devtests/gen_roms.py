@@ -368,7 +368,65 @@ def sgb_direct_references(out):
             f.write(png)
 
 
+def apu_stereo():
+    """Pan Docs AUDVOL and AUDTERM: independent gains and per-channel panning."""
+    sample = bytes([0x01, 0, 16, 0xCD, 0, 0x10, 0x40, 0x01, 0, 8, 0xCD, 0, 0x10, 0x40])
+    setup = (
+        write(0xFF11, 0x80) + write(0xFF12, 0xF0) + write(0xFF13, 0) + write(0xFF14, 0x87),
+        write(0xFF16, 0x80) + write(0xFF17, 0xF0) + write(0xFF18, 0) + write(0xFF19, 0x87),
+        fill_pairs(0xFF30, 4, 255, 255) + fill_pairs(0xFF38, 4, 0, 0) + write(0xFF1A, 0x80)
+        + write(0xFF1C, 0x20) + write(0xFF1D, 0xC0) + write(0xFF1E, 0x87),
+        write(0xFF21, 0xF0) + write(0xFF22, 0x33) + write(0xFF23, 0x80),
+    )
+    reset = write(0xFF26, 0) + write(0xFF26, 0x80)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    for channel, start in enumerate(setup):
+        main += reset + write(0xFF24, 0x77) + start
+        main += write(0xFF25, 0x10 << channel) + sample
+        main += write(0xFF25, 1 << channel) + sample
+    main += reset + write(0xFF25, 0x11) + setup[0]
+    for gain in range(7):
+        main += write(0xFF24, (gain << 4) | 7) + sample
+        main += write(0xFF24, 0x70 | gain) + sample
+    wait = bytes([0x0B, 0x78, 0xB1, 0x20, 0xFB, 0xC9])
+    return cartridge([(0x150, main + bytes([0x18, 0xFE])), (0x1000, wait)], cgb=True)
+
+
+def apu_dac_edges():
+    """Pan Docs Audio Details: DAC gates, inactive digital zero and AGB CH3 inversion."""
+    settle = bytes([0x01, 0, 32, 0xCD, 0, 0x10])
+    observe = bytes([0x01, 0x80, 0, 0xCD, 0, 0x10, 0x40])
+    reset = write(0xFF26, 0) + write(0xFF26, 0x80) + write(0xFF24, 0x77)
+    code = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    for channel, reg in enumerate((0xFF12, 0xFF17, 0xFF1A, 0xFF21)):
+        route = 0x11 << channel
+        low, on = (0x7F, 0x80) if channel == 2 else (0x07, 0x08)
+        code += reset + write(0xFF17 if channel == 0 else 0xFF12, 0x08) + write(0xFF25, route)
+        for value in (low, on, low):
+            code += settle + bytes([0x40]) + write(reg, value) + observe
+            code += load(0xFF26) + bytes([0xE6, 0x0F]) + check(0)
+    for channel, pair in ((0, (0xFF12, 0xFF14)), (1, (0xFF17, 0xFF19)), (3, (0xFF21, 0xFF23))):
+        code += reset + write(pair[0], 0x08) + write(pair[1], 0x80)
+        code += load(0xFF26) + bytes([0xE6, 0x0F]) + check(1 << channel)
+        code += write(pair[0], 0x07) + load(0xFF26) + bytes([0xE6, 0x0F]) + check(0)
+    code += reset + write(0xFF12, 0x08) + fill_pairs(0xFF30, 8, 255, 255)
+    code += write(0xFF25, 0x44) + write(0xFF1A, 0x80) + write(0xFF1C, 0x20)
+    code += write(0xFF1D, 0xC0) + write(0xFF1E, 0x87)
+    code += load(0xFF26) + bytes([0xE6, 0x0F]) + check(4)
+    code += settle + bytes([0x40]) + write(0xFF1A, 0)
+    code += load(0xFF26) + bytes([0xE6, 0x0F]) + check(0) + observe
+    code += reset + write(0xFF12, 0x08)
+    for route in (0x10, 0, 0x01, 0):
+        code += settle + bytes([0x40]) + write(0xFF25, route) + observe
+    wait = bytes([0x0B, 0x78, 0xB1, 0x20, 0xFB, 0xC9])
+    assert len(code) < 0x1000 - 0x150
+    return cartridge([(0x150, code + bytes([0x18, 0xFE])), (0x1000, wait),
+                      (FAIL_AT, bytes([0x18, 0xFE]))], cgb=True)
+
+
 ROMS = {
+    "apu-dac-edges.gb": apu_dac_edges,
+    "apu-stereo.gb": apu_stereo,
     "apu-length-trigger.gb": apu_length_trigger,
     "ppu-oam-mode-access.gb": ppu_oam_mode_access,
     "ppu-frame-cadence.gb": ppu_frame_cadence,

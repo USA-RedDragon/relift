@@ -756,3 +756,6 @@ runtime/guests/gb/devtests/gen_roms.py	coverage-test	gb/modes	ppu.window.window-
 
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd00 sgb.cmd01 sgb.cmd02 sgb.cmd03
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd00 sgb.cmd01 sgb.cmd02 sgb.cmd03
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF24 0xFF25 0xFF26
+guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.audio-details.mixer apu.audio-details.dacs apu.audio-details.game-boy-advance-audio
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.audio-details.channels apu.audio-details.mixer apu.audio-details.dacs apu.audio-details.game-boy-advance-audio

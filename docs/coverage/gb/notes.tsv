@@ -71,7 +71,6 @@ modes	partial	ppu.pixel-fifo.the-window	Mealybug hardware frames cover the six-d
 modes	partial	ppu.window.window-rendering-criteria	Mealybug covers WY activation and repeated DMG LCDC.5 toggles; no selected lifted oracle covers the CGB condition reset and the full WX edge cases.
 modes	partial	apu.audio.volume-envelope	SameSuite covers pulse and noise envelope timing, but the lifted cases do not assert separate left and right NR50 gain against a hardware reference.
 modes	partial	ppu.rendering.terminology	The full VBlank-to-VBlank timer count is checked at both speeds; selected late LY transitions are checked, not the complete visible and blank scanline cadence.
-modes	partial	apu.audio-details.channels	NR52 and DAC-gated activation are tested; the inactive digital channel contribution through an enabled DAC is unproven
 modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers DMG/MGB OAM DMA bus and sprite effects; CGB normal and double-speed transfer timing, and full destination copies, are not permanently selected
 modes	partial	dma.vdma.dma-transfers-to-vram	Permanent SameSuite cases cover GDMA and initial HDMA blocks; the lifted per-HBlank destination and both-speed countdown probes are not permanently selected
 modes	partial	dma.vdma.source-and-destination	Permanent SameSuite GDMA checks advance and retention of WRAM and VRAM addresses; source validity, address masks, bank selection and destination wrap are not permanently covered
@@ -97,9 +96,6 @@ registers	partial	0xFF20	Maximum length shown; add isolated nonzero programmed l
 registers	partial	0xFF21	DAC gating/envelope tested; add live envelope writes across CGB revisions plus direct readback.
 registers	partial	0xFF22	No dedicated width-switch lockup/recovery test; add timed NR43 width/divisor writes plus readback.
 registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retrigger near DIV edge and direct control read mask.
-registers	partial	0xFF24	No cartridge VIN source; add NR50 left/right gain and VIN enable isolation with an injected signal when transport exists.
-registers	partial	0xFF25	Add per-channel stereo routing matrix with separate L/R assertions; auditory output alone cannot distinguish a swapped route.
-registers	partial	0xFF26	Blargg establishes both master write masks, channel status bits not writable, normal/off read masks, wave persistence, register clear and DMG length power behavior; add proof that DIV-APU phase survives NR52 toggles and zero envelope alone does not clear a channel status bit.
 registers	partial	0xFF40	Mode-3 access and individual bit effects covered, not complete LCD disable/restart behavior; add output and LY/STAT assertions on both models.
 registers	partial	0xFF41	Missing isolated enable-mask/read-only-bit assertions and combined interrupt-source blocking; add timed STAT mask/edge matrix.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
@@ -181,3 +177,8 @@ modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. A
 modes	partial	ppu.opri	Base priority present; no $FF6C renderer consumer found. Add overlapping sprites where X order and OAM order disagree, toggled on one CGB ROM.
 modes	partial	ppu.window	DMG row retention and window raster tested; add same-line WX retrigger, CGB LCDC.5 reset and WX edge cases.
 modes	partial	serial.internal	Byte transfer works; clock period, fast/normal configurations and VBlank/IRQ independence are not established by the printer test. Pinned gbc-hw-tests serial_int_handle_timing is adjacent, not a full clock-rate oracle.
+modes	partial	apu.audio-details.mixer	Lifted stereo checks cover per-channel routing, all left/right gain values and channel-isolated DAC and panning transients; multi-channel summation, VIN, and the cross-model high-pass response are not yet proven.
+modes	partial	apu.audio-details.dacs	Lifted checks cover the four DAC gates, the digital-zero bias with no generator and transient polarity at the endpoints; intermediate DAC linearity and fade characteristics are not yet proven.
+modes	partial	apu.audio-details.game-boy-advance-audio	Lifted AGB checks cover gain/routing, no per-channel DAC transient when disabled at digital zero, and CH3 cutoff polarity; the output offset and unavailable GBA-only sound features are not independently asserted.
+registers	partial	0xFF24	Lifted DMG, CGB and AGB cases distinguish all eight gains on both sides. VIN enable and routing still need an injected signal.
+registers	partial	0xFF26	Blargg establishes both master write masks, channel status bits not writable, normal/off read masks, wave persistence, register clear and DMG length power behavior; zero-volume triggers retain channel status with enabled DAC on DMG/CGB/AGB. DIV-APU phase survival across power toggles remains unproven.

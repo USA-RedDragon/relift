@@ -99,6 +99,12 @@ enum Kind {
     Audio {
         audible: bool,
     },
+    Stereo {
+        gains: Vec<[u8; 2]>,
+    },
+    AudioEdges {
+        signs: Vec<[i8; 2]>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +232,38 @@ fn verdict_tail(s: &str) -> String {
     tail.replace('\n', " ").trim().to_string()
 }
 
+fn parse_stereo_gains(v: &str) -> Result<Vec<[u8; 2]>, String> {
+    v.split(',')
+        .map(|pair| {
+            let invalid = || format!("bad stereo gains {pair:?}");
+            let (l, r) = pair.split_once(':').ok_or_else(invalid)?;
+            let l: u8 = l.parse().map_err(|_| invalid())?;
+            let r: u8 = r.parse().map_err(|_| invalid())?;
+            if l > 8 || r > 8 || l.max(r) == 0 {
+                return Err(invalid());
+            }
+            Ok([l, r])
+        })
+        .collect()
+}
+
+fn parse_edge_signs(v: &str) -> Result<Vec<[i8; 2]>, String> {
+    fn sign(s: &str) -> Result<i8, String> {
+        match s {
+            "+" => Ok(1),
+            "-" => Ok(-1),
+            "0" => Ok(0),
+            _ => Err(format!("bad audio edge sign {s:?}")),
+        }
+    }
+    v.split(',')
+        .map(|pair| {
+            let (l, r) = pair.split_once(':').unwrap_or((pair, pair));
+            Ok([sign(l)?, sign(r)?])
+        })
+        .collect()
+}
+
 fn compare_dump(
     label: &str,
     expected: &[u8],
@@ -271,6 +309,8 @@ impl Case {
         let mut expect_hex = None;
         let mut lazy = false;
         let mut audible = false;
+        let mut gains = None;
+        let mut signs = None;
         let mut printer = false;
         for line in spec.lines() {
             let line = line.trim();
@@ -302,6 +342,8 @@ impl Case {
                 "input" => input = v.to_string(),
                 "expect_hex" => expect_hex = Some(v.to_string()),
                 "audible" => audible = v == "true",
+                "gains" => gains = Some(parse_stereo_gains(v)?),
+                "edge_signs" => signs = Some(parse_edge_signs(v)?),
                 "cart" => lazy = v == "lazy_sram_cs",
                 "mode" => {}
                 "device" if v == "printer" => printer = true,
@@ -373,6 +415,12 @@ impl Case {
                 path: first_ref(&refs)?,
             },
             "gambatte_audio" => Kind::Audio { audible },
+            "audio_edges" => Kind::AudioEdges {
+                signs: signs.ok_or("audio_edges needs edge_signs")?,
+            },
+            "audio_stereo" => Kind::Stereo {
+                gains: gains.ok_or("audio_stereo needs gains")?,
+            },
             other => return Err(format!("unknown protocol {other:?}")),
         };
         match kind {
@@ -380,7 +428,10 @@ impl Case {
             Kind::Csp { .. } => m.gb.set_cgb_color_conversion(ColorCorrection::Linear),
             _ => m.gb.set_cgb_color_conversion(ColorCorrection::Lcd),
         }
-        if matches!(kind, Kind::Audio { .. }) {
+        if matches!(
+            kind,
+            Kind::Audio { .. } | Kind::Stereo { .. } | Kind::AudioEdges { .. }
+        ) {
             m.gb.ext_set_audio(true);
         }
         if lazy && m.flags & crate::NEW_LAZY_SRAM_CS == 0 {
@@ -604,6 +655,8 @@ impl Case {
             Kind::BlarggMem => self.poll_blargg(m),
             Kind::Csp { .. } => self.poll_csp(m, pc, post),
             Kind::Shootout { .. } => self.poll_shootout(m, post),
+            Kind::Stereo { .. } => self.poll_stereo(m, pc),
+            Kind::AudioEdges { .. } => self.poll_audio_edges(m, pc),
             Kind::Sram { .. } | Kind::Region { .. } => {
                 let budget = self.frames.max(DUMP_MIN_FRAMES) * CYCLES_PER_FRAME;
                 if self.cycles >= budget {
@@ -617,6 +670,106 @@ impl Case {
                 self.poll_gambatte(m, post)
             }
         }
+    }
+
+    fn poll_stereo(&mut self, m: &mut Rlgbd, pc: u16) -> Verdict {
+        let Kind::Stereo { gains } = &self.kind else {
+            return Verdict::Fail;
+        };
+        if self.cycles >= self.frames * CYCLES_PER_FRAME {
+            return self.fail(format!("stereo checkpoint {} timed out", self.frame_index));
+        }
+        if m.gb.read_memory(pc) != 0x40 {
+            return Verdict::Continue;
+        }
+        let samples = m.gb.ext_take_samples();
+        let marker = self.frame_index as usize;
+        self.frame_index += 1;
+        if marker.is_multiple_of(2) {
+            return Verdict::Continue;
+        }
+        let (low, high) = samples.iter().fold(
+            ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]),
+            |(lo, hi), &(l, r)| ([lo[0].min(l), lo[1].min(r)], [hi[0].max(l), hi[1].max(r)]),
+        );
+        let (l, r) = (high[0] - low[0], high[1] - low[1]);
+        let [gl, gr] = gains[marker / 2];
+        let gain_matches = match (gl, gr) {
+            (0, _) => l <= 0.03 * r,
+            (_, 0) => r <= 0.03 * l,
+            _ => {
+                let (a, b) = (l * f32::from(gr), r * f32::from(gl));
+                (a - b).abs() <= 0.04 * a.max(b)
+            }
+        };
+        if samples.len() < 64
+            || !l.is_finite()
+            || !r.is_finite()
+            || l.max(r) < 0.001
+            || !gain_matches
+        {
+            return self.fail(format!(
+                "stereo phase {} peaks {l:.6}:{r:.6} want {gl}:{gr}",
+                marker / 2
+            ));
+        }
+        if marker / 2 + 1 == gains.len() {
+            return self.pass();
+        }
+        Verdict::Continue
+    }
+
+    fn poll_audio_edges(&mut self, m: &mut Rlgbd, pc: u16) -> Verdict {
+        let Kind::AudioEdges { signs } = &self.kind else {
+            return Verdict::Fail;
+        };
+        if self.cycles >= self.frames * CYCLES_PER_FRAME {
+            return self.fail(format!(
+                "audio edge checkpoint {} timed out",
+                self.frame_index
+            ));
+        }
+        if m.gb.read_memory(pc) != 0x40 {
+            return Verdict::Continue;
+        }
+        let samples = m.gb.ext_take_samples();
+        let marker = self.frame_index as usize;
+        self.frame_index += 1;
+        if marker.is_multiple_of(2) {
+            return Verdict::Continue;
+        }
+        let Some(window) = samples.get(..24) else {
+            return self.fail(format!(
+                "audio edge {} received only {} samples",
+                marker / 2,
+                samples.len()
+            ));
+        };
+        let [l, r] = signs[marker / 2];
+        for (side, left, sign) in [("left", true, l), ("right", false, r)] {
+            let (sum, peak) = window
+                .iter()
+                .fold((0.0_f32, 0.0_f32), |(sum, peak), &(l, r)| {
+                    let sample = if left { l } else { r };
+                    (sum + sample, peak.max(sample.abs()))
+                });
+            let mean = sum / 24.0;
+            let matches = if sign == 0 {
+                peak < 0.005
+            } else {
+                mean * f32::from(sign) > 0.005
+            };
+            if !matches || !mean.is_finite() {
+                return self.fail(format!(
+                    "audio edge {} {side} mean {mean:.6}, peak {peak:.6}, expected sign {sign}",
+                    marker / 2
+                ));
+            }
+        }
+        if marker / 2 + 1 == signs.len() {
+            return self.pass();
+        }
+        Verdict::Continue
     }
 
     fn capture_serial(&mut self, m: &Rlgbd, sc_edge: bool) -> Option<u8> {
