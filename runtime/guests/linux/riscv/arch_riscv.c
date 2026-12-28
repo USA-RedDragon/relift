@@ -136,6 +136,18 @@ static int64_t positional_vector(rl_ctx *c, uint8_t *mem, uint32_t nr, const uin
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     switch (nr) {
+    case 5: return lx_dispatch(c, mem, NR_setxattr, a);
+    case 6: return lx_dispatch(c, mem, NR_lsetxattr, a);
+    case 7: return lx_dispatch(c, mem, NR_fsetxattr, a);
+    case 8: return lx_dispatch(c, mem, NR_getxattr, a);
+    case 9: return lx_dispatch(c, mem, NR_lgetxattr, a);
+    case 10: return lx_dispatch(c, mem, NR_fgetxattr, a);
+    case 11: return lx_dispatch(c, mem, NR_listxattr, a);
+    case 12: return lx_dispatch(c, mem, NR_llistxattr, a);
+    case 13: return lx_dispatch(c, mem, NR_flistxattr, a);
+    case 14: return lx_dispatch(c, mem, NR_removexattr, a);
+    case 15: return lx_dispatch(c, mem, NR_lremovexattr, a);
+    case 16: return lx_dispatch(c, mem, NR_fremovexattr, a);
     case 17: return lx_dispatch(c, mem, NR_getcwd, a);
     case 19: return lx_dispatch(c, mem, NR_eventfd2, a);
     case 20: return lx_dispatch(c, mem, NR_epoll_create1, a);

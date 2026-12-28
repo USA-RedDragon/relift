@@ -60,6 +60,7 @@
 #define N_MLOCK2 284
 #define N_READAHEAD 213
 #define N_FADVISE 223
+#define N_XATTR_FIRST 5
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -140,6 +141,7 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_MLOCK2 325
 #define N_READAHEAD 187
 #define N_FADVISE 221
+#define N_XATTR_FIRST 188
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -574,6 +576,41 @@ static long file_advice_calls(void)
     return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 82 : 0;
 }
 
+static long xattr_calls(void)
+{
+    static const char name[] = "xattr-fixture", key[] = "user.relift_fixture", value[] = "xyz";
+    long fd = call4(N_OPENAT, -100, (long)name, 0102, 0600);
+    if (fd < 0)
+        return 83;
+    for (long form = 0; form < 3; ++form) {
+        long arg = form < 2 ? (long)name : fd;
+        long nr = N_XATTR_FIRST + form;
+        if (call6(nr, arg, (long)key, (long)value, 3, 1, 0) ||
+            call6(nr, arg, (long)key, (long)value, 3, 1, 0) != -17)
+            return 84 + form;
+        char b[128];
+        if (call4(nr + 3, arg, (long)key, 0, 0) != 3 || call4(nr + 3, arg, (long)key, (long)b, 2) != -34 ||
+            call4(nr + 3, arg, (long)key, (long)b, sizeof b) != 3 || b[0] != 'x' || b[1] != 'y' || b[2] != 'z')
+            return 87 + form;
+        long size = call4(nr + 6, arg, (long)b, sizeof b, 0);
+        int found = 0;
+        for (long i = 0; size >= 0 && (unsigned long)size <= sizeof b && i + (long)sizeof key <= size; i++) {
+            if (i && b[i - 1])
+                continue;
+            unsigned j = 0;
+            while (j < sizeof key && b[i + j] == key[j])
+                ++j;
+            if (j == sizeof key)
+                found = 1;
+        }
+        if (!found)
+            return 90 + form;
+        if (call4(nr + 9, arg, (long)key, 0, 0) || call4(nr + 3, arg, (long)key, 0, 0) != -61)
+            return 93 + form;
+    }
+    return (call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)name, 0, 0)) ? 96 : 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -627,7 +664,9 @@ static long run(void)
         rc = allocation_calls();
     if (!rc)
         rc = memory_lock_calls();
-    return rc ? rc : file_advice_calls();
+    if (!rc)
+        rc = file_advice_calls();
+    return rc ? rc : xattr_calls();
 }
 
 #if defined(__x86_64__)
