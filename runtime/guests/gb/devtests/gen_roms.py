@@ -2031,6 +2031,129 @@ def huc1_ir_exact_key():
     return mapper_data(0xFF, 3, code)
 
 
+def mbc6_flash_select():
+    """Pan Docs MBC6: both ROM/flash muxes and the active-low flash-enable line."""
+    a = (0x2000, 0x2800, 0x4000)
+    b = (0x3000, 0x3800, 0x6000)
+
+    def prologue(window, command):
+        bank, _, base = window
+        return (write(bank, 2) + write(base + 0x1555, 0xAA)
+                + write(bank, 1) + write(base + 0x0AAA, 0x55)
+                + write(bank, 2) + write(base + 0x1555, command))
+
+    code = write(a[0], 2) + write(b[0], 2)
+    code += load(a[2]) + check(0x35) + load(b[2] + 1) + check(0xA7)
+    for flash, mask in ((a, b), (b, a)):
+        code += write(flash[1], 8) + write(mask[1], 0) + write(0x0C00, 0xFE)
+        code += prologue(flash, 0x90) + write(0x0FFF, 0x81)
+        code += load(flash[2]) + check(0xFF) + load(mask[2]) + check(0x35)
+        code += prologue(flash, 0x90)
+        code += load(flash[2]) + check(0xC2) + load(flash[2] + 1) + check(0x81)
+        code += load(mask[2]) + check(0x35) + load(mask[2] + 1) + check(0xA7)
+        code += write(0x0C00, 0x80) + load(flash[2]) + bytes([0xFE, 0xC2, 0xCA, FAIL_AT & 0xFF, FAIL_AT >> 8])
+        code += write(0x0FFF, 1) + load(flash[2]) + check(0xC2)
+        code += write(flash[2], 0xF0) + load(flash[2]) + check(0xFF)
+        code += write(flash[1] + 0x7FF, 0) + load(flash[2]) + check(0x35)
+    return mapper_data(0x20, 3, code, data=((0x4000, 0x35), (0x4001, 0xA7)))
+
+
+def mbc6_flash_protect():
+    """Pan Docs MBC6: /WP protects sector zero and hidden flash, not sector one."""
+    bank, base = 0x2000, 0x4000
+
+    def unlock():
+        return (write(bank, 2) + write(base + 0x1555, 0xAA)
+                + write(bank, 1) + write(base + 0x0AAA, 0x55))
+
+    def prologue(command):
+        return unlock() + write(bank, 2) + write(base + 0x1555, command)
+
+    def wait_status():
+        poll = load(base) + bytes([0xE6, 0x80])
+        return poll + bytes([0x28, (-len(poll) - 2) & 255]) + write(base, 0xF0)
+
+    def program(page, value, hidden=False):
+        code = prologue(0x60) + prologue(0xE0) if hidden else prologue(0xA0)
+        code += write(bank, page)
+        code += bytes([0x21, 0, 0x40, 0x06, 128, 0x3E, value, 0x22, 0x05, 0x20, 0xFC])
+        return code + write(base + 127, value) + wait_status()
+
+    def check_page(page, expected, hidden=False):
+        code = prologue(0x77) + prologue(0x77) if hidden else b""
+        code += write(bank, page)
+        code += load(base) + check(expected) + load(base + 127) + check(expected)
+        code += load(base + 128) + check(0xFF)
+        return code + write(base, 0xF0) if hidden else code
+
+    code = write(0x2800, 8) + write(0x0C00, 1)
+    code += program(0, 0x5A) + check_page(0, 0xFF)
+    code += program(0, 0x3C, True) + check_page(0, 0xFF, True)
+    code += program(16, 0x69) + check_page(16, 0x69)
+    code += write(0x1000, 0x81)
+    code += program(0, 0x5A) + check_page(0, 0x5A)
+    code += program(0, 0x3C, True) + check_page(0, 0x3C, True)
+    code += write(0x1000, 0xFE)
+    code += prologue(0x80) + unlock() + write(bank, 0) + write(base, 0x30) + wait_status()
+    code += check_page(0, 0x5A)
+    code += prologue(0x60) + prologue(0x04) + wait_status() + check_page(0, 0x3C, True)
+    code += prologue(0x80) + unlock() + write(bank, 16) + write(base, 0x30) + wait_status()
+    code += check_page(16, 0xFF)
+    assert 0x150 + 4 + len(code) + len(PASS) < FAIL_AT
+    return mapper_data(0x20, 3, code)
+
+
+def mbc7_eeprom_commands():
+    """Pan Docs MBC7 and the 93LC56 datasheet: 16-bit words on the Ax8x serial pins."""
+    port = 0xA080
+    alias = 0xAF8F
+
+    def send(value, width, address):
+        code = b""
+        for shift in reversed(range(width)):
+            pins = 0x80 | ((value >> shift & 1) << 1)
+            code += write(address, pins) + write(address, pins | 0x40)
+        return code
+
+    def command(op, word=None, *, address=port, ready=False):
+        code = write(address, 0) + send(0x400 | op, 11, address)
+        if word is not None:
+            code += send(word, 16, address)
+        code += write(address, 0)
+        if ready:
+            poll = load(address) + bytes([0xE6, 1])
+            code += write(address, 0x80) + poll + bytes([0x28, (-len(poll) - 2) & 255])
+            code += write(address, 0)
+        return code
+
+    def read_word(index, expected, address=port):
+        code = write(address, 0) + send(0x600 | index, 11, address)
+        for shift in reversed(range(16)):
+            code += write(address, 0x80) + write(address, 0xC0)
+            code += load(address) + bytes([0xE6, 1]) + check((expected >> shift) & 1)
+        return code + write(address, 0)
+
+    code = write(0x0000, 0x0A) + write(0x4000, 0x40)
+    code += command(0x0C0) + command(0x080, ready=True)
+    for index in (0, 1, 0x40, 0x7F):
+        code += read_word(index, 0xFFFF)
+    code += command(0x101, 0xA651) + command(0x17F, 0x3D82, address=alias, ready=True)
+    code += read_word(1, 0xA651, alias) + read_word(0x7F, 0x3D82)
+    code += read_word(0, 0xFFFF) + read_word(0x40, 0xFFFF)
+    code += command(0) + command(0x17F, 0x8421)
+    code += read_word(0x7F, 0x3D82)
+    code += command(0x0C0) + command(0x301, ready=True)
+    code += read_word(1, 0xFFFF) + read_word(0x7F, 0x3D82)
+    code += command(0x040, 0x8CC5, ready=True)
+    for index in (0, 1, 0x40, 0x7F):
+        code += read_word(index, 0x8CC5)
+    code += command(0x080, address=alias, ready=True)
+    for index in (0, 1, 0x40, 0x7F):
+        code += read_word(index, 0xFFFF)
+    assert 0x150 + 4 + len(code) + len(PASS) < FAIL_AT
+    return mapper_data(0x22, 0, code)
+
+
 def mbc2_ram_echoes():
     def nibble(addr, value):
         return load(addr) + bytes([0xE6, 0x0F]) + check(value)
@@ -2321,6 +2444,9 @@ def main():
         "cart-mbc3-rom-bank.gb": mbc3_rom_register,
         "cart-huc1-exact-ir-key.gb": huc1_ir_exact_key,
         "mbc6_sram_windows.gb": mbc6_sram_windows,
+        "cart-mbc6-flash-select.gb": mbc6_flash_select,
+        "cart-mbc6-flash-protect.gb": mbc6_flash_protect,
+        "cart-mbc7-eeprom.gb": mbc7_eeprom_commands,
         "mbc7_reserved.gb": mbc7_reserved,
         "huc1_write_routes.gb": huc1_write_routes,
         "huc3_invalid_routes.gb": huc3_invalid_routes,

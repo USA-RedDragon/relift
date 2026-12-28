@@ -981,3 +981,5 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	dma.gdm
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd0A sgb.cmd0B sgb.cmd15 sgb.cmd16 sgb.sgb-color-palettes.system-color-palette-memory sgb.sgb-vram-transfer.vram-transfers sgb.sgb-vram-transfer.transfer-data sgb.sgb-vram-transfer.preparing-the-display
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	map.rom
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc3:0x2000 huc1:0x0000
+guests/gb/devices/src/lib.rs	coverage	gb/registers	mbc6:0x0C00 mbc6:0x2800 mbc6:0x3800
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc6:0x0C00 mbc6:0x2800 mbc6:0x3800

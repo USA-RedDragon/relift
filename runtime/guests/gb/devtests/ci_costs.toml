@@ -13,6 +13,9 @@
 "blargg/mem_timing-2/rom_singles/01-read_timing.gb" = 53
 "blargg/oam_bug/oam_bug.gb" = 171
 "bully/bully.gb" = 99
+"cart-mbc6-flash-protect.gb" = 135
+"cart-mbc6-flash-select.gb" = 15
+"cart-mbc7-eeprom.gb" = 266
 "cb-fetch-dma.gb" = 9
 "cgb-acid-hell/cgb-acid-hell.gbc" = 126
 "cgb-acid2/cgb-acid2.gbc" = 29
