@@ -831,6 +831,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF41
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF42
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF43
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF44
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF44
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF45
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF46
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF47

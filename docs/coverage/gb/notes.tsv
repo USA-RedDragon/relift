@@ -90,7 +90,6 @@ registers	partial	0xFF40	Mode-3 access and individual bit effects covered, not c
 registers	partial	0xFF41	Missing isolated enable-mask/read-only-bit assertions and combined interrupt-source blocking; add timed STAT mask/edge matrix.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
 registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
-registers	partial	0xFF44	Add explicit FF44 write-ignore and entire line 0–153 scan at both speeds; selected late-line transitions are not all LY cases.
 registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
 registers	partial	0xFF47	Timed background palette change proven; add four-entry BGP permutation on BG and window plus CGB-native ignore control.

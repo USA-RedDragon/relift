@@ -1451,6 +1451,28 @@ def vram_bank_render_png():
     return raster_png(row * 144, channels=3)
 
 
+def ppu_ly_readonly_rom(cgb):
+    """Check all ordinary lines and LY read-only behavior, plus the early line-153 reset."""
+    def sample():
+        return bytes.fromhex("f0 44 b8")
+
+    def scan():
+        code = wait_stat(1) + wait_stat(2) + bytes([0x06, 0])
+        start = len(code)
+        code += sample() + bytes([0xC2, FAIL_AT & 0xFF, FAIL_AT >> 8])
+        code += bytes.fromhex("78 2f e0 44") + sample() + bytes.fromhex("c2 10 3f")
+        code += sample() + bytes.fromhex("28 fb 04 78 fe 99")
+        code += bytes([0x20, (start - len(code) - 2) & 0xFF])
+        code += bytes.fromhex("f0 44 a7 20 fb f0 41 e6 03") + check(1)
+        return code
+
+    code = bytes([0xF3]) + scan()
+    if cgb:
+        code += cgb_double_speed() + scan()
+    write_failure = bytes.fromhex("47 0e 44 16 02 40 18 fe")
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL), (0x3F10, write_failure)], cgb=cgb)
+
+
 def register_lcd_bus(cgb):
     """Pan Docs Memory Map, Accessing VRAM and OAM, and Palettes."""
     failures = []
@@ -1661,6 +1683,8 @@ ROMS = {
     "vram-bank-register.gbc": lambda: vram_bank_register_rom(True),
     "vram-bank-render.gbc": vram_bank_render_rom,
     "vram-bank-render-upper.gbc": lambda: vram_bank_render_rom(True),
+    "ppu-ly-readonly.gb": lambda: ppu_ly_readonly_rom(False),
+    "ppu-ly-readonly.gbc": lambda: ppu_ly_readonly_rom(True),
     "register-lcd-bus.gb": lambda: register_lcd_bus(False),
     "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,

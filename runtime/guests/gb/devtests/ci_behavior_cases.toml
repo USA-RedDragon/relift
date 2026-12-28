@@ -3398,6 +3398,146 @@ refs = ["vram-bank-render.png"]
 timeout_frames = 6
 
 [[case]]
+id = "ppu-ly-readonly-dmg-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-mgb-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-sgb-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-sgb2-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgb0-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgbb-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgb-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgbe-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-agb-dmg"
+rom = "ppu-ly-readonly.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgb0-cgb"
+rom = "ppu-ly-readonly.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgbb-cgb"
+rom = "ppu-ly-readonly.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgb-cgb"
+rom = "ppu-ly-readonly.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-cgbe-cgb"
+rom = "ppu-ly-readonly.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
+id = "ppu-ly-readonly-agb-cgb"
+rom = "ppu-ly-readonly.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1685376
+
+[[case]]
 id = "reg-lcd-bus-dmg-dmg"
 rom = "register-lcd-bus.gb"
 local = true
