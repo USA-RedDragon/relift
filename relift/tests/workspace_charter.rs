@@ -1400,6 +1400,7 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-cpu-arm32-analyze",
             "relift-cpu-m68k",
+            "relift-discover",
             "relift-ir",
             "relift-palm-formats",
             "serde_json",

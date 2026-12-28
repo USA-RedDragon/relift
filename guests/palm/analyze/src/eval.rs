@@ -60,7 +60,6 @@ pub(crate) struct Done {
     pub exit: Exit,
     pub flow: Flow,
     pub fault: bool,
-    pub stores: Vec<(u32, u32, Option<u128>)>,
 }
 
 /// Read-only bytes outside the path: the code images.
@@ -91,7 +90,6 @@ pub(crate) fn run(block: &Block, st: &State, rom: &dyn Rom) -> Done {
     let mut out = st.clone();
     let mut writes = Vec::new();
     let mut fault = false;
-    let mut stores = Vec::new();
     for inst in &block.insts {
         let w = inst.width.map_or(32, relift_ir::Width::bits);
         let g = |x: &Value| vals[x.index()];
@@ -157,7 +155,6 @@ pub(crate) fn run(block: &Block, st: &State, rom: &dyn Rom) -> Done {
                 if let Some(a) = g(addr) {
                     let a = bus(a);
                     let x = g(value);
-                    stores.push((a, n, x));
                     for i in 0..n {
                         let k = a.wrapping_add(i);
                         let sh = if *endian == Endian::Big {
@@ -222,7 +219,6 @@ pub(crate) fn run(block: &Block, st: &State, rom: &dyn Rom) -> Done {
         exit,
         flow: block.exit.flow,
         fault,
-        stores,
     }
 }
 

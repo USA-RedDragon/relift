@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
+use relift_discover::engine::agenda::{Agenda, PathState};
 use relift_ir::{Block, Flow, IoMap};
 use relift_palm_formats::{Code0, JumpEntry};
 
@@ -69,7 +70,55 @@ impl Segs {
     }
 }
 
-type Hist = Vec<(u32, State)>;
+type Hist = Vec<(u32, Rc<State>)>;
+
+/// Keep alternatives across joins, including the evidence needed to replay a
+/// switch. Only widen a loop against earlier traversals on the same path.
+#[derive(Clone, PartialEq, Eq)]
+struct Path {
+    state: Rc<State>,
+    hist: Hist,
+    loops: Rc<HashMap<u32, Rc<State>>>,
+}
+
+impl PathState for Path {
+    type Snapshot = Self;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        self.state = Rc::new(self.state.meet(&saved.state));
+        self.hist.clear();
+    }
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        let old = self.state.clone();
+        self.include(&incoming);
+        self.state != old
+    }
+}
+
+impl Path {
+    fn edge(mut self, work: &mut Agenda<u32, Self, ()>, pc: u32, target: u32) {
+        let target = target & 0x00FF_FFFF;
+        if target <= pc {
+            if let Some(prev) = self.loops.get(&target) {
+                let joined = self.state.meet(prev);
+                if joined != *self.state {
+                    self.state = Rc::new(joined);
+                    self.hist.clear();
+                }
+            }
+            Rc::make_mut(&mut self.loops).insert(target, self.state.clone());
+        }
+        work.push(target, self);
+    }
+}
 
 /// The walk.
 pub(crate) struct Walk<'a> {
@@ -80,7 +129,6 @@ pub(crate) struct Walk<'a> {
     cache: HashMap<u32, Option<Rc<Insn>>>,
     work: VecDeque<(usize, u32)>,
     done: HashSet<(usize, u32)>,
-    dispatch: Option<u32>,
     start: Option<(usize, u32)>,
     pub report: &'a mut Report,
 }
@@ -117,7 +165,6 @@ impl<'a> Walk<'a> {
             cache: HashMap::new(),
             work: VecDeque::new(),
             done: HashSet::new(),
-            dispatch: None,
             start: None,
             report,
         }
@@ -170,9 +217,6 @@ impl<'a> Walk<'a> {
     pub(crate) fn run(&mut self) {
         while let Some((seg, off)) = self.work.pop_front() {
             self.function(seg, off);
-            if let Some(t) = self.dispatch.take() {
-                self.dispatch_table(t);
-            }
         }
     }
 
@@ -249,27 +293,19 @@ impl<'a> Walk<'a> {
         let base = self.segs.0[seg].base;
         let bank = self.segs.0[seg].bank;
         let start = self.start == Some((seg, off));
-        let mut seen: HashMap<u32, State> = HashMap::new();
         let mut insns: BTreeSet<u32> = BTreeSet::new();
         let mut size = 0u32;
-        let mut work: Vec<(u32, State, Hist)> =
-            vec![(base + off, self.entry_state(start), Vec::new())];
-        let mut steps = 0;
-        while let Some((pc, mut st, mut hist)) = work.pop() {
-            steps += 1;
-            if steps > STEPS {
-                self.unresolved(base + off, "function: walk step limit".into());
-                break;
-            }
-            if let Some(old) = seen.get(&pc) {
-                let m = old.meet(&st);
-                if m == *old {
-                    continue;
-                }
-                st = m;
-                hist.clear();
-            }
-            seen.insert(pc, st.clone());
+        let mut work = Agenda::<u32, Path, ()>::new(STEPS, true, 0, STEPS as u64);
+        work.push(
+            base + off,
+            Path {
+                state: Rc::new(self.entry_state(start)),
+                hist: Vec::new(),
+                loops: Rc::default(),
+            },
+        );
+        while let Some((pc, mut path)) = work.pop() {
+            let st = path.state.clone();
             if self.segs.find(pc) != Some(seg) {
                 self.unresolved(pc, "flow leaves the segment".into());
                 continue;
@@ -290,7 +326,9 @@ impl<'a> Walk<'a> {
             }
             if insn.vector == Some(TRAP15) {
                 if let Some(next) = self.trap(pc, &st) {
-                    work.push((next, clobber(&st), Vec::new()));
+                    path.state = Rc::new(clobber(&st));
+                    path.hist.clear();
+                    path.edge(&mut work, pc, next);
                 }
                 continue;
             }
@@ -298,18 +336,12 @@ impl<'a> Walk<'a> {
                 self.unresolved(pc, format!("{}: exception vector {v}", insn.ast));
                 continue;
             }
+            let hist = &mut path.hist;
             hist.push((pc, st.clone()));
             if hist.len() > HIST {
                 hist.remove(0);
             }
             let d = eval::run(&insn.block, &st, &self.segs);
-            if self.library {
-                for &(a, n, v) in &d.stores {
-                    if let (LIB_ENTRY, 4, Some(v)) = (a, n, v) {
-                        self.dispatch = Some(eval::bus(v));
-                    }
-                }
-            }
             if d.fault {
                 continue;
             }
@@ -317,7 +349,7 @@ impl<'a> Walk<'a> {
                 Flow::Call { ret } => {
                     match d.exit {
                         Exit::To(t) => self.call(pc, t, insn.ast),
-                        _ => match self.enumerate(&hist, seg) {
+                        _ => match self.enumerate(hist, seg) {
                             Some(ts) => {
                                 for t in ts {
                                     self.call(pc, t, insn.ast);
@@ -328,14 +360,24 @@ impl<'a> Walk<'a> {
                             }
                         },
                     }
-                    work.push((ret as u32 & 0x00FF_FFFF, clobber(&st), Vec::new()));
+                    path.state = Rc::new(clobber(&st));
+                    path.hist.clear();
+                    path.edge(&mut work, pc, ret as u32);
                 }
-                Flow::Return => {}
+                Flow::Return => {
+                    if self.library
+                        && start
+                        && let Some(t) = st.read(LIB_ENTRY, 4)
+                    {
+                        self.dispatch_table(eval::bus(t));
+                    }
+                }
                 Flow::Jump => match d.exit {
                     Exit::To(t) => {
                         let t = t & 0x00FF_FFFF;
                         if self.segs.find(t) == Some(seg) {
-                            work.push((t, d.state, hist));
+                            path.state = Rc::new(d.state);
+                            path.edge(&mut work, pc, t);
                         } else if !self.far(pc, t, Origin::Jump) {
                             self.unresolved(
                                 pc,
@@ -344,13 +386,16 @@ impl<'a> Walk<'a> {
                         }
                     }
                     Exit::Select { taken, not_taken } => {
-                        work.push((not_taken & 0x00FF_FFFF, d.state.clone(), hist.clone()));
-                        work.push((taken & 0x00FF_FFFF, d.state, hist));
+                        path.state = Rc::new(d.state);
+                        path.clone().edge(&mut work, pc, not_taken);
+                        path.edge(&mut work, pc, taken);
                     }
-                    Exit::Unknown => match self.enumerate(&hist, seg) {
+                    Exit::Unknown => match self.enumerate(hist, seg) {
                         Some(ts) => {
+                            path.state = Rc::new(d.state);
+                            path.hist.clear();
                             for t in ts {
-                                work.push((t, d.state.clone(), Vec::new()));
+                                path.clone().edge(&mut work, pc, t);
                             }
                         }
                         None => self.unresolved(pc, format!("{}: jump target not known", insn.ast)),
@@ -358,6 +403,9 @@ impl<'a> Walk<'a> {
                 },
                 _ => self.unresolved(pc, format!("{}: trap flow", insn.ast)),
             }
+        }
+        if work.truncated() {
+            self.unresolved(base + off, "function: walk step limit".into());
         }
         if let Some(f) = self.report.functions.get_mut(&(bank, off)) {
             f.size = size;
@@ -485,7 +533,7 @@ impl<'a> Walk<'a> {
     /// data register that a check on the path bounds: the path's last
     /// instructions are run again with each value 0-255 of the register,
     /// keeping the values for which every branch goes where the path went.
-    fn enumerate(&mut self, hist: &[(u32, State)], seg: usize) -> Option<BTreeSet<u32>> {
+    fn enumerate(&mut self, hist: &[(u32, Rc<State>)], seg: usize) -> Option<BTreeSet<u32>> {
         for i in (0..hist.len()).rev() {
             for r in 0..8 {
                 if hist[i].1.regs[r].is_some() {
@@ -501,7 +549,7 @@ impl<'a> Walk<'a> {
 
     fn try_reg(
         &mut self,
-        hist: &[(u32, State)],
+        hist: &[(u32, Rc<State>)],
         i: usize,
         r: usize,
         seg: usize,
@@ -509,7 +557,7 @@ impl<'a> Walk<'a> {
         let mut targets = BTreeSet::new();
         let mut infeasible = 0;
         for k in 0..=255u128 {
-            let mut s = hist[i].1.clone();
+            let mut s = (*hist[i].1).clone();
             s.regs[r] = Some(k);
             let mut feasible = true;
             let mut target = None;

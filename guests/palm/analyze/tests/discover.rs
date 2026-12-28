@@ -145,3 +145,49 @@ fn summary_and_json() {
             .any(|t| t["name"] == "FrmSetEventHandler")
     );
 }
+
+#[test]
+fn changing_counter_loop_converges() {
+    let code = synth::words(&[0x7000, 0x5280, 0x60FC]);
+    let db =
+        relift_palm_formats::synth::resources("Loop", b"appl", b"rlPa", &[(&CODE.0, 1, &code)]);
+    let r = analyze(&db, Config::default()).unwrap();
+    assert_eq!(r.bytes(), 6);
+    assert!(r.unresolved.is_empty(), "{:?}", r.unresolved);
+}
+
+#[test]
+fn both_paths_to_dispatch_store() {
+    let code = synth::words(&[
+        0x206F, 6, 0x6606, 0x43FA, 12, 0x6004, 0x43FA, 12, 0x2089, 0x4E75, 0, 4, 0x4E75, 0, 4,
+        0x4E75,
+    ]);
+    let db =
+        relift_palm_formats::synth::resources("Tables", b"libr", b"rlPa", &[(&CODE.0, 1, &code)]);
+    let r = analyze(&db, Config::default()).unwrap();
+    assert_eq!(r.entries(bank(CODE, 1)), BTreeSet::from([0, 24, 30]));
+}
+
+#[test]
+fn both_paths_to_indirect_call() {
+    for (left, right) in [(18, 20), (20, 18)] {
+        let code = synth::words(&[
+            0x6606,
+            0x41FA,
+            left - 4,
+            0x6004,
+            0x41FA,
+            right - 10,
+            0x4E90,
+            0x4E75,
+            0x4E71,
+            0x4E75,
+            0x4E75,
+        ]);
+        let db =
+            relift_palm_formats::synth::resources("Join", b"appl", b"rlPa", &[(&CODE.0, 1, &code)]);
+        let r = analyze(&db, Config::default()).unwrap();
+        assert_eq!(r.entries(bank(CODE, 1)), BTreeSet::from([0, 18, 20]));
+        assert!(r.unresolved.is_empty(), "{:?}", r.unresolved);
+    }
+}

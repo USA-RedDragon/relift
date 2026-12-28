@@ -16,6 +16,7 @@ doctest = false
 [dependencies]
 relift-cpu-arm32-analyze = { workspace = true }
 relift-cpu-m68k = { workspace = true }
+relift-discover = { workspace = true }
 relift-ir = { workspace = true }
 relift-palm-formats = { workspace = true }
 serde_json = { workspace = true }
