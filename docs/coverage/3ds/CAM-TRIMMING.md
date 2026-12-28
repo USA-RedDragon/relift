@@ -2,7 +2,7 @@
 
 `cam:u` stores trimming configuration, independently for the two camera ports.
 This implementation does not open a camera, activate capture, transfer images,
-or start the camera driver. Unsupported commands stop at their named service
+or start a host camera driver. Unsupported commands stop at their named service
 boundary. Configuration IPC can be exercised without a camera source.
 
 | Command | Request header | Success reply header |
@@ -22,3 +22,16 @@ the centering rule: halve the difference between camera and trim dimensions,
 then add the trim dimensions to obtain the end coordinates. 3dbrew documents
 signed center dimensions, but Azahar reads them as unsigned. Negative dimensions
 therefore stop by name rather than silently choosing one interpretation.
+
+## Driver lifecycle without capture
+
+[DriverInitialize](https://3dbrew.org/wiki/CAMU:DriverInitialize) (`0x00390000`)
+and [DriverFinalize](https://3dbrew.org/wiki/CAMU:DriverFinalize) (`0x003A0000`)
+take no arguments and return one result word. libctru uses these in `camInit`
+and `camExit`. This implements the paired configuration path, using Azahar's
+observed reset of both trimming ports on initialization. The tests read back
+the trim flags and rectangles after finalizing and reopening the service.
+
+Repeated initialization and unpaired finalization stop by name; those console
+results are not established. No host camera opens, and context controls,
+activation, capture, and pending receives are still unsupported.

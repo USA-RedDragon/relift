@@ -13,7 +13,21 @@ typedef struct cam_port {
 static struct {
     uint64_t boot;
     cam_port port[2];
+    bool initialized;
 } C;
+
+static int driver_lifecycle(ctr_call *k)
+{
+    bool initialize = k->r.id == 0x0039;
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, 0, 0))
+        return ctr_unsupported(k, "camera driver lifecycle takes no arguments");
+    if (initialize == C.initialized)
+        return ctr_unsupported(k, initialize ? "camera driver already initialized" : "camera driver not initialized");
+    if (initialize)
+        memset(C.port, 0, sizeof C.port);
+    C.initialized = initialize;
+    return ctr_reply(k, CTR_OK, 1);
+}
 
 static bool single_port(uint8_t mask) { return mask == 1 || mask == 2; }
 
@@ -78,7 +92,7 @@ static int get_rectangle(ctr_call *k)
     return ctr_reply(k, single_port(mask) ? CTR_OK : CAM_INVALID_ENUM, 5);
 }
 
-/// coverage: 3ds/ipc cam:u:* cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012
+/// coverage: 3ds/ipc cam:u:* cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012 cam:u:0x0039 cam:u:0x003A
 static const ctr_cmd cam_cmds[] = {
     { 0x0001, "StartCapture", NULL },
     { 0x0002, "StopCapture", NULL },
@@ -93,8 +107,8 @@ static const ctr_cmd cam_cmds[] = {
     { 0x0010, "SetTrimmingParams", set_rectangle },
     { 0x0011, "GetTrimmingParams", get_rectangle },
     { 0x0012, "SetTrimmingParamsCenter", set_rectangle },
-    { 0x0039, "DriverInitialize", NULL },
-    { 0x003A, "DriverFinalize", NULL },
+    { 0x0039, "DriverInitialize", driver_lifecycle },
+    { 0x003A, "DriverFinalize", driver_lifecycle },
 };
 
 static int cam_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)

@@ -467,14 +467,60 @@ static void cam_trim_selectors(rl_ctx *c, uint32_t h)
     CHECK_EQ(out[2], 0u);
 }
 
+static bool cam_driver_call(rl_ctx *c, uint32_t session, uint32_t header)
+{
+    uint32_t out[16];
+    int status = request_running(c, session, &header, 1, out);
+    if (status != RL_OK) {
+        t_fail(__FILE__, __LINE__, "camera driver SVC status", status, RL_OK, 1);
+        return false;
+    }
+    if (out[0] != (header | 0x40u) || out[1] != CTR_OK) {
+        t_fail(__FILE__, __LINE__, "camera driver IPC reply", out[0], header | 0x40u, 1);
+        return false;
+    }
+    return true;
+}
+
+static void cam_driver_reopen(rl_ctx *c, uint32_t a, uint32_t b)
+{
+    uint32_t out[16];
+    const uint32_t trim[] = { 0x000E0080u, 3u, 1u };
+    const uint32_t rect[] = { 0x00100140u, 3u, 8u, 12u, 24u, 32u };
+    CHECK_EQ(request_running(c, a, trim, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, a, rect, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(cam_driver_call(c, a, 0x003A0000u));
+    c->r[0] = a;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t fresh = service(c, "cam:u");
+    CHECK(fresh);
+    CHECK(cam_driver_call(c, fresh, 0x00390000u));
+    for (uint32_t port = 1; port <= 2; port++) {
+        const uint32_t enabled[] = { 0x000F0040u, port };
+        const uint32_t bounds[] = { 0x00110040u, port };
+        CHECK_EQ(request_running(c, b, enabled, 2, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+        CHECK_EQ(request_running(c, b, bounds, 2, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        for (unsigned i = 2; i <= 5; i++)
+            CHECK_EQ(out[i], 0u);
+    }
+    CHECK(cam_driver_call(c, fresh, 0x003A0000u));
+}
+
 static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     uint32_t a = service(c, "cam:u"), b = a ? service(c, "cam:u") : 0;
     if (!b) {
         t_fail(__FILE__, __LINE__, "two cam:u sessions", 0, 0, 0);
-    } else {
+    } else if (cam_driver_call(c, a, 0x00390000u)) {
         switch (ctr_read32(BUF)) {
+        case 5: cam_driver_reopen(c, a, b); break;
         case 0: cam_trim_round_trip(c, a, b); break;
         case 1: cam_trim_rectangle(c, a, b); break;
         case 2: cam_trim_selectors(c, a); break;
@@ -502,7 +548,7 @@ static void run_cam_trim_probe(uint32_t scenario)
     ctr_write32(BUF, scenario);
     uint32_t code = UINT32_MAX;
     CHECK_EQ(ctr_run_main(TEXT + 16, 0x30, &code), 0);
-    CHECK_EQ(code, scenario < 3 ? 0u : RL_EXIT_SOFTWARE);
+    CHECK_EQ(code, scenario == 3 || scenario == 4 ? RL_EXIT_SOFTWARE : 0u);
 }
 
 TEST(cam_trimming_switches_are_independent_per_port) { run_cam_trim_probe(0); }
@@ -510,6 +556,7 @@ TEST(cam_trimming_rectangles_preserve_signed_fields_and_center_odd_sizes) { run_
 TEST(cam_trimming_validates_set_and_single_port_selectors) { run_cam_trim_probe(2); }
 TEST(cam_trimming_does_not_guess_negative_center_dimensions) { run_cam_trim_probe(3); }
 TEST(cam_trimming_does_not_open_a_capture_source) { run_cam_trim_probe(4); }
+TEST(cam_trimming_reinitialization_resets_both_ports_across_sessions) { run_cam_trim_probe(5); }
 
 static ctr_obj *teardown_watch[4];
 
