@@ -305,7 +305,7 @@ TEST(sd_second_read_block_failure_does_not_publish_more_data)
     w7(t, SD(0x20), 4, ~timeout);
     CHECK_EQ(cmd(t, 18, 0) & events, RESPEND | RXRDY);
     for (unsigned i = 0; i < 127; ++i) {
-        uint32_t byte = i * 4u;
+        uint32_t byte = i * 4u & 0xFFu;
         CHECK_EQ(r7(t, SD(0x10C), 4), byte * 0x01010101u + 0x03020100u);
     }
     sd->fail_read = true;
