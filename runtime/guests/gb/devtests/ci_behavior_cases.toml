@@ -2193,3 +2193,157 @@ protocol = "sram"
 refs = ["gbc-hw-tests/dma/dma_timing_lcd_on/real_gba.sav"]
 cart = "lazy_sram_cs"
 timeout_frames = 30
+
+[[case]]
+id = "hw-irq-masked-pending-dmg"
+rom = "irq-masked-pending.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-masked-pending-sgb-dmg"
+rom = "irq-masked-pending.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-masked-pending-sgb2-dmg"
+rom = "irq-masked-pending.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-masked-pending-cgb-dmg"
+rom = "irq-masked-pending.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-masked-pending-cgb-cgb"
+rom = "irq-masked-pending.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-masked-pending-agb-cgb"
+rom = "irq-masked-pending.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-masked-pending-agb-dmg"
+rom = "irq-masked-pending.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-dmg"
+rom = "irq-nested-higher.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-sgb-dmg"
+rom = "irq-nested-higher.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-sgb2-dmg"
+rom = "irq-nested-higher.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-cgb-dmg"
+rom = "irq-nested-higher.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-cgb-cgb"
+rom = "irq-nested-higher.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-agb-cgb"
+rom = "irq-nested-higher.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792
+
+[[case]]
+id = "hw-irq-nested-higher-agb-dmg"
+rom = "irq-nested-higher.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 8
+timeout_cycles = 561792

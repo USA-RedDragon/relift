@@ -862,7 +862,38 @@ def vdma_tricks(double):
     return cartridge([(0x150, main + PASS), (0x2000, data), (FAIL_AT, fail)], cgb=True)
 
 
+def irq_pending_masks(cgb):
+    """Pan Docs interrupt priorities: independently raised sources wait under DI and IE."""
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF, 0x21, 0, 0xC0])
+    main += wait_stat(0) + write(0xFFFF, 0) + write(0xFF0F, 0)
+    main += write(0xFF05, 0xFF) + write(0xFF06, 0x42) + write(0xFF07, 0x05)
+    main += wait_stat(1) + write(0xFF07, 0) + load(0xFF0F) + bytes([0xE6, 0x1F]) + check(5)
+    main += write(0xFFFF, 4) + bytes([0xFB, 0, 0x7D]) + check(1)
+    main += load(0xFF0F) + bytes([0xE6, 0x1F, 0xFE, 1, 0xC2, 0x20, 0x3F])
+    main += write(0xFFFF, 1) + bytes([0]) + interrupt_check((0x50, 0x40))
+    timer = bytes([0x3E, 0x50, 0x22, 0xD9])
+    vblank = bytes([0x3E, 0x40, 0x22, 0xD9])
+    failure = bytes([0x47, 0x0E, 1, 0x16, 1, 0x40, 0x18, 0xFE])
+    return cartridge([(0x150, main), (0x50, timer), (0x40, vblank), (0x3F20, failure), (FAIL_AT, FAIL)], cgb=cgb)
+
+
+def irq_nested_both_priorities(cgb):
+    """Pan Docs nesting: an explicit EI permits both a higher- and lower-priority IRQ."""
+    main = interrupt_setup(0x08) + write(0xFFFF, 0x09) + bytes([0x21, 0, 0xC0, 0xFB, 0])
+    main += interrupt_check((0x58, 0x5A, 0x40, 0x42, 0x59))
+    serial = bytes([0x3E, 0x58, 0x22]) + write(0xFF0F, 0x01)
+    serial += bytes([0x00, 0x7D]) + check(1) + bytes([0x3E, 0x5A, 0xFB, 0x22])
+    serial += bytes([0x7D, 0xFE, 4, 0xC2, 0x20, 0x3F, 0x3E, 0x59, 0x22, 0xD9])
+    vblank = bytes([0x3E, 0x40, 0x22, 0x3E, 0x42, 0x22, 0xD9])
+    failure = bytes([0x47, 0x0E, 4, 0x16, 2, 0x40, 0x18, 0xFE])
+    return cartridge([(0x150, main), (0x58, bytes([0xC3, 0, 3])), (0x300, serial), (0x40, vblank), (0x3F20, failure), (FAIL_AT, FAIL)], cgb=cgb)
+
+
 ROMS = {
+    "irq-masked-pending.gb": lambda: irq_pending_masks(False),
+    "irq-masked-pending.gbc": lambda: irq_pending_masks(True),
+    "irq-nested-higher.gb": lambda: irq_nested_both_priorities(False),
+    "irq-nested-higher.gbc": lambda: irq_nested_both_priorities(True),
     "vdma-tricks-ss.gbc": lambda: vdma_tricks(False),
     "vdma-tricks-ds.gbc": lambda: vdma_tricks(True),
     "apu-pulse-lcd.gb": apu_pulse_lcd,
