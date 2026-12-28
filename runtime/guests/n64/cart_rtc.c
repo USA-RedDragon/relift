@@ -92,7 +92,7 @@ static uint64_t wall_seconds(void)
     return (uint64_t)(epoch + SECONDS_1900_TO_1970);
 }
 
-static bool stopped(const n64_cart_rtc *rtc) { return (rtc->block[0][1] & 4u) != 0; }
+static bool stopped(const n64_cart_rtc *rtc) { return (rtc->block[0][1] & 6u) != 0; }
 
 static uint64_t guest_seconds(const rl_n64 *m)
 {
@@ -122,7 +122,7 @@ unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t 
     prepare(m);
     n64_cart_rtc *rtc = &m->cart.rtc;
     uint8_t status = stopped(rtc) ? 0x80 : 0;
-    unsigned block = send >= 2 ? input[1] : 3;
+    unsigned block = send >= 2 ? input[1] & 3u : 3u;
     switch (input[0]) {
     case 6:
         if (send != 1 || recv < 3)
@@ -132,12 +132,18 @@ unsigned rl_n64_rtc_comm(rl_n64 *m, unsigned send, unsigned recv, const uint8_t 
         output[2] = status;
         return 1u | (recv > 3 ? 2u : 0u);
     case 7:
-        if (send != 2 || recv < 9 || block > 2)
+        if (send != 2 || recv < 9)
             return 0;
-        if (block < 2)
-            memcpy(output, rtc->block[block], 8);
-        else
+        if (block == 0) {
+            static const uint8_t control_bits[8] = {3, 0x86, 0, 0, 0x7F, 0x3F, 0, 0};
+            for (unsigned i = 0; i < sizeof control_bits; ++i)
+                output[i] = rtc->block[0][i] & control_bits[i];
+        } else if (block == 1)
+            memcpy(output, rtc->block[1], 8);
+        else if (block == 2)
             encode_date(guest_seconds(m), output);
+        else
+            memset(output, 0, 8);
         output[8] = status;
         return 1u | (recv > 9 ? 2u : 0u);
     case 8:

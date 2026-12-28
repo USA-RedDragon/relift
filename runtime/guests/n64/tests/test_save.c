@@ -118,6 +118,85 @@ static void eeprom_block(mach *t, const uint8_t *cmd, unsigned n, uint8_t *reply
     rl_n64_rdram_get(t->m, 0x2000 + 4, reply, n);
 }
 
+TEST(n64_cartridge_joybus_rtc_reads_aliases_and_the_empty_block)
+{
+    mach t;
+    mach_new(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "true"), RL_SETTING_OK);
+    uint8_t read[13] = {2, 9, 7, 0xFC}, reply[13];
+    static const uint8_t boot_control[8] = {3};
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK_EQ(reply[1], 9u);
+    CHECK(!memcmp(reply + 4, boot_control, sizeof boot_control));
+    CHECK_EQ(reply[12], 0u);
+    read[3] = 0xFF;
+    static const uint8_t empty[8] = {0};
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK_EQ(reply[1], 9u);
+    CHECK(!memcmp(reply + 4, empty, sizeof empty));
+    CHECK_EQ(reply[12], 0u);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "false"), RL_SETTING_OK);
+    mach_free(&t);
+}
+
+TEST(n64_cartridge_joybus_rtc_writes_aliased_control_and_masks_readback)
+{
+    mach t;
+    mach_new(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "true"), RL_SETTING_OK);
+    uint8_t write[13] = {10, 1, 8, 0x80, 0xFF, 0xFB, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    uint8_t read[13] = {2, 9, 7, 0}, reply[13];
+    eeprom_block(&t, write, sizeof write, reply);
+    CHECK_EQ(reply[1], 1u);
+    CHECK_EQ(reply[12], 0x80u);
+    static const uint8_t masked[8] = {3, 0x82, 0, 0, 0x7F, 0x3F, 0, 0};
+    eeprom_block(&t, read, sizeof read, reply);
+    CHECK(!memcmp(reply + 4, masked, sizeof masked));
+    CHECK_EQ(reply[12], 0x80u);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "false"), RL_SETTING_OK);
+    mach_free(&t);
+}
+
+TEST(n64_cartridge_joybus_rtc_write_protects_each_writable_block)
+{
+    mach t;
+    mach_new(&t);
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "true"), RL_SETTING_OK);
+    static const uint8_t original[2][8] = {
+        {0xF1, 0x82, 0x73, 0x64, 0x55, 0x46, 0x37, 0x28},
+        {0x12, 0x34, 0x86, 0x29, 4, 2, 0x24, 1},
+    };
+    static const uint8_t replacement[2][8] = {
+        {0xA8, 0x57, 0x96, 0x25, 0x84, 0x43, 0x62, 0x31},
+        {0x31, 0x23, 0x87, 0x29, 4, 2, 0x24, 1},
+    };
+    for (unsigned i = 0; i < 2; ++i) {
+        uint8_t control[13] = {10, 1, 8, 0, 0, 4};
+        uint8_t write[13] = {10, 1, 8, (uint8_t)(i + 1u)};
+        uint8_t read[13] = {2, 9, 7, write[3]}, reply[13];
+        eeprom_block(&t, control, sizeof control, reply);
+        memcpy(write + 4, original[i], 8);
+        eeprom_block(&t, write, sizeof write, reply);
+        CHECK_EQ(reply[1], 1u);
+        CHECK_EQ(reply[12], 0x80u);
+        control[4] = (uint8_t)(1u << i);
+        eeprom_block(&t, control, sizeof control, reply);
+        memcpy(write + 4, replacement[i], 8);
+        eeprom_block(&t, write, sizeof write, reply);
+        CHECK_EQ(reply[1], 1u);
+        CHECK_EQ(reply[12], 0x80u);
+        eeprom_block(&t, read, sizeof read, reply);
+        CHECK(!memcmp(reply + 4, original[i], 8));
+        control[4] ^= 3u;
+        eeprom_block(&t, control, sizeof control, reply);
+        eeprom_block(&t, write, sizeof write, reply);
+        eeprom_block(&t, read, sizeof read, reply);
+        CHECK(!memcmp(reply + 4, replacement[i], 8));
+    }
+    CHECK_EQ(rl_settings_set("n64.cart.rtc", "false"), RL_SETTING_OK);
+    mach_free(&t);
+}
+
 TEST(n64_cartridge_joybus_clock_can_be_stopped_set_and_resumed)
 {
     mach t;
