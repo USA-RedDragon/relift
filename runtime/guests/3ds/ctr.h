@@ -276,6 +276,7 @@ struct ctr_thread {
     ctr_mutex *owned_mutexes;
     uint32_t ipc_received;
     ctr_thread *ipc_next;
+    bool mvd_waiting;
     /** @brief The wait: its objects, whether all must be ready, the index of the one that was, its result. */
     ctr_obj *wobj[CTR_WAIT_MAX];
     int32_t wn;
@@ -331,6 +332,7 @@ typedef struct ctr_process {
     ctr_obj o;
     const ctr_runtime_profile *profile;
     uint8_t new_cpu_config;
+    ctr_session *mvd_session;
     rl_vm vm;
     bool vm_ready;
     /** @brief The kernel lock (recursive: a service may call kernel helpers). */

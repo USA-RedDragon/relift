@@ -1,6 +1,6 @@
 # New 3DS service gaps
 
-Relift can launch New Prod CXIs on the New profile and reports that profile through APT and PTM. No existing profile exposes `qtm:u` or `mvd:STD`; all their rows remain missing. Exposing them requires a separate running New service-discovery check and an Old refusal check.
+Relift can launch New Prod CXIs on the New profile and reports that profile through APT and PTM. `mvd:STD` is reachable only on New, with one live session; `qtm:u` remains unavailable.
 
 ## `qtm:u`
 
@@ -19,8 +19,8 @@ Relift can launch New Prod CXIs on the New profile and reports that profile thro
 
 | Rows | Why missing |
 |---|---|
-| `*` | No New 3DS service profile or exclusive session. |
-| `0004` | The [command page](https://3dbrew.org/wiki/MVDSTD:CalculateImageSize) specifies independent dimension clamps at 1920, two bytes per pixel for types 2 and 6, four for 0x1006, and service-side break for other types. The calculation cannot yet be reached through a New 3DS service profile. |
+| `*` | Only CalculateImageSize is implemented; decoder behavior is unavailable. |
+| `0004` | Implemented. The [command page](https://3dbrew.org/wiki/MVDSTD:CalculateImageSize) specifies independent dimension clamps at 1920, two bytes per pixel for types 2 and 6, four for 0x1006, and service-side break for other types. A scheduled guest exercises these cases, the Old refusal, nonblocking busy result, blocking admission and reopening after close. [3dbrew: srv GetServiceHandle](https://3dbrew.org/wiki/SRV:GetServiceHandle), [Luma SM: full-port result and reply](https://github.com/LumaTeam/Luma3DS/blob/78d2a27cc92220bde8365caa48e3291363f2e253/sysmodules/sm/source/services.c). |
 | `0003` | [Work-buffer sizing](https://3dbrew.org/wiki/MVDSTD:CalculateWorkBufSize) provides subcalculations and an example, not the full frame-size and level behavior. |
 | `0001`, `0002`, `001D`, `001E` | Initialization, shutdown and configuration copy have a documented wire path, not complete transition and error behavior. |
 | `0008`–`000A`, `001A`, `001F`, `0021` | Require video decode, rendering, conversion or output-buffer lifetime evidence beyond the packet layout and normal caller order. |

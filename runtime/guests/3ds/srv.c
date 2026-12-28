@@ -52,6 +52,8 @@ static const char *srv_command(uint32_t id)
 
 const ctr_service *ctr_service_find(const char *name)
 {
+    if (!strcmp(name, ctr_srv_mvd_std.name))
+        return ctr_p.profile->model == RL_3DS_MODEL_NEW ? &ctr_srv_mvd_std : NULL;
     for (uint32_t i = 0; i < ctr_p.service_count; i++)
         if (!strcmp(ctr_p.services[i]->name, name))
             return ctr_p.services[i];
@@ -246,6 +248,8 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         const ctr_service *svc = ctr_service_find(name);
         if (!svc)
             return missing(c, name, "GetServiceHandle");
+        if (svc == &ctr_srv_mvd_std)
+            return ctr_mvd_open(t, cmd);
         ctr_session *ss = ctr_session_new(svc);
         if (!ss) {
             cmd[1] = CTR_OUT_OF_MEMORY;

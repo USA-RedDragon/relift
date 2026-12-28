@@ -55,6 +55,8 @@ static uint64_t entry_fs_product_missing(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_y2r_format(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_y2r_transfer(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_y2r_pixels(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_mvd_size(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_mvd_waiter(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
@@ -68,9 +70,11 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 36, 4, RL_FN_MAY_UNWIND, entry_y2r_format },
     { TEXT + 40, 4, RL_FN_MAY_UNWIND, entry_y2r_transfer },
     { TEXT + 44, 4, RL_FN_MAY_UNWIND, entry_y2r_pixels },
+    { TEXT + 48, 4, RL_FN_MAY_UNWIND, entry_mvd_size },
+    { TEXT + 52, 4, RL_FN_MAY_UNWIND, entry_mvd_waiter },
 };
 
-static bool boot(void)
+static bool boot_model(bool new_prod)
 {
     static const rl_guest_desc guest = { .name = "3ds-test", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
@@ -87,13 +91,18 @@ static bool boot(void)
     if (rl_units_register(list, 1) != 0)
         return false;
     rl_settings_set_game("fixture");
-    ctr_process_init();
+    if (new_prod)
+        ctr_process_init_new_prod();
+    else
+        ctr_process_init();
     ctr_services_install();
     if (ctr_mem_init(g_segs, 2, 0x10000) != 0)
         return false;
     rl_set_mem_base(ctr_p.vm.base);
     return true;
 }
+
+static bool boot(void) { return boot_model(false); }
 
 static rl_ctx *caller(void)
 {
@@ -166,6 +175,131 @@ static void receive_buffer(rl_ctx *c, uint32_t index, uint32_t addr, uint32_t si
     ctr_thread *t = ctr_self(c);
     ctr_write32(t->tls + 0x180u + 8u * index, 0x2u | index << 10 | size << 14);
     ctr_write32(t->tls + 0x184u + 8u * index, addr);
+}
+
+static const uint32_t mvd_sizes[][4] = {
+    { 2, 17, 29, 17 * 29 * 2 }, { 6, 23, 3000, 23 * 1920 * 2 },
+    { 0x1006, UINT32_MAX, 19, 1920 * 19 * 4 },
+    { 0x1006, 1921, UINT32_MAX, 1920 * 1920 * 4 }, { 2, 0, 9, 0 },
+};
+
+static uint64_t entry_mvd_waiter(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t out[16], srv = c->r[0];
+    const uint32_t get[] = { 0x00050100u, 0x3A64766Du, 0x00445453u, 7, 0 };
+    ctr_write32(BUF + 0x64, 1);
+    if (request_running(c, srv, get, 5, out) != RL_OK)
+        return RL_PENDING;
+    ctr_write32(BUF + 0x68, out[0]);
+    ctr_write32(BUF + 0x6C, out[1]);
+    if (out[0] == 0x00050042u && out[1] == CTR_OK) {
+        c->r[0] = out[3];
+        if (svc(c, 0x23) != RL_OK)
+            return RL_PENDING;
+    }
+    return (uint64_t)svc(c, 0x09);
+}
+
+static uint64_t entry_mvd_size(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const char port[] = "srv:";
+    if (!ctr_write(BUF, port, sizeof port))
+        return RL_OK;
+    c->r[1] = BUF;
+    if (svc(c, 0x2D) != RL_OK || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    uint32_t out[16], srv = c->r[1];
+    const uint32_t get[] = { 0x00050100u, 0x3A64766Du, 0x00445453u, 7, 1 };
+    if (request_running(c, srv, get, 5, out) != RL_OK)
+        return RL_PENDING;
+    if (out[0] != 0x00050042u || out[1] != CTR_OK)
+        return RL_OK;
+    uint32_t mvd = out[3];
+    if (request_running(c, srv, get, 5, out) != RL_OK)
+        return RL_PENDING;
+    ctr_write32(BUF + 0x10, out[0]);
+    ctr_write32(BUF + 0x14, out[1]);
+    for (uint32_t i = 0; i < sizeof mvd_sizes / sizeof mvd_sizes[0]; ++i) {
+        uint32_t cmd[] = { 0x000400C0u, mvd_sizes[i][0], mvd_sizes[i][1], mvd_sizes[i][2] };
+        if (request_running(c, mvd, cmd, 4, out) != RL_OK)
+            return RL_PENDING;
+        for (uint32_t j = 0; j < 3; ++j)
+            ctr_write32(BUF + 0x18 + 12 * i + 4 * j, out[j]);
+    }
+    c->r[0] = 0x28;
+    c->r[1] = TEXT + 52;
+    c->r[2] = srv;
+    c->r[3] = CTR_STACK_TOP - 0x4000u;
+    c->r[4] = 0;
+    if (svc(c, 0x08) != RL_OK || c->r[0] != CTR_OK)
+        return (uint64_t)svc(c, 0x03);
+    uint32_t waiter = c->r[1];
+    ctr_write32(BUF + 0x70, ctr_read32(BUF + 0x64) == 1 && ctr_read32(BUF + 0x68) == 0);
+    c->r[0] = mvd;
+    if (svc(c, 0x23) != RL_OK || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    c->r[0] = waiter;
+    c->r[2] = 100000000;
+    c->r[3] = 0;
+    if (svc(c, 0x24) != RL_OK || c->r[0] != CTR_OK)
+        return (uint64_t)svc(c, 0x03);
+    if (request_running(c, srv, get, 5, out) != RL_OK)
+        return RL_PENDING;
+    ctr_write32(BUF + 0x54, out[0]);
+    ctr_write32(BUF + 0x58, out[1]);
+    if (ctr_read32(BUF + 0x5C)) {
+        const uint32_t bad[] = { 0x000400C0u, 3, 19, 29 };
+        if (request_running(c, out[3], bad, 4, out) != RL_OK)
+            return RL_PENDING;
+    }
+    ctr_write32(BUF + 0x60, 0x4D564400u);
+    return (uint64_t)svc(c, 0x03);
+}
+
+TEST(mvd_new_guest_computes_sizes_and_reopens_its_single_session)
+{
+    if (!T_FIXTURE(boot_model(true)))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 48, 0x30, &code), 0);
+    CHECK_EQ(code, 0u);
+    CHECK_EQ(ctr_read32(BUF + 0x60), 0x4D564400u);
+    CHECK_EQ(ctr_read32(BUF + 0x10), 0x00050042u);
+    CHECK_EQ(ctr_read32(BUF + 0x14), 0xD0401834u);
+    for (uint32_t i = 0; i < sizeof mvd_sizes / sizeof mvd_sizes[0]; ++i) {
+        CHECK_EQ(ctr_read32(BUF + 0x18 + 12 * i), 0x00040080u);
+        CHECK_EQ(ctr_read32(BUF + 0x1C + 12 * i), CTR_OK);
+        CHECK_EQ(ctr_read32(BUF + 0x20 + 12 * i), mvd_sizes[i][3]);
+    }
+    CHECK_EQ(ctr_read32(BUF + 0x54), 0x00050042u);
+    CHECK_EQ(ctr_read32(BUF + 0x58), CTR_OK);
+    CHECK_EQ(ctr_read32(BUF + 0x70), 1u);
+    CHECK_EQ(ctr_read32(BUF + 0x68), 0x00050042u);
+    CHECK_EQ(ctr_read32(BUF + 0x6C), CTR_OK);
+}
+
+TEST(mvd_old_guest_cannot_discover_new_decoder)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 48, 0x30, &code), 0);
+    CHECK_EQ(code, 70u);
+    CHECK_EQ(ctr_read32(BUF + 0x60), 0u);
+}
+
+TEST(mvd_new_guest_stops_at_unsupported_image_type)
+{
+    if (!T_FIXTURE(boot_model(true)))
+        return;
+    ctr_write32(BUF + 0x5C, 1);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 48, 0x30, &code), 0);
+    CHECK_EQ(code, 70u);
+    CHECK_EQ(ctr_read32(BUF + 0x54), 0x00050042u);
+    CHECK_EQ(ctr_read32(BUF + 0x60), 0u);
 }
 
 static const uint32_t srv_note_read[] = { 0x000B0000u };

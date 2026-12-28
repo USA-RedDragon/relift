@@ -48,6 +48,8 @@ bool ctr_ir_attach(ctr_session *s);
 void ctr_ir_tick(uint64_t now);
 extern const ctr_service ctr_srv_fs_user;
 extern const ctr_service ctr_srv_cam_u;
+extern const ctr_service ctr_srv_mvd_std;
+int ctr_mvd_open(ctr_thread *t, uint32_t *cmd);
 
 /**
  * @brief Writes APT's shared font block for a block at guest address addr: the 0x80-byte header, then the font
