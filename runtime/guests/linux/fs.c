@@ -1459,20 +1459,26 @@ static int64_t sys_pwrite64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t iov_get(uint64_t addr, uint64_t cnt, uint64_t (*v)[2], uint64_t *total, uint32_t need)
 {
+    const uint64_t cap = UINT64_C(0x7ffff000);
+    const uint64_t sign = lx_arch_word == 4 ? UINT64_C(1) << 31 : UINT64_C(1) << 63;
     if (cnt > IOV_MAX_COUNT)
         return -L_EINVAL;
+    for (uint64_t i = 0; i < cnt; i++) {
+        if (!lx_get_iov(addr, i, v[i]))
+            return -L_EFAULT;
+        if (v[i][1] & sign)
+            return -L_EINVAL;
+    }
     *total = 0;
     for (uint64_t i = 0; i < cnt; i++) {
-        uint64_t e[2];
-        if (!lx_get_iov(addr, i, e))
+        const uint64_t room = cap - *total;
+        if (v[i][1] > room)
+            v[i][1] = room;
+        if (!v[i][1])
+            v[i][0] = 0;
+        if (!lx_ok(v[i][0], v[i][1], need))
             return -L_EFAULT;
-        if (e[1] > 0x7ffff000u || *total + e[1] > 0x7ffff000u)
-            return -L_EINVAL;
-        if (!lx_ok(e[0], e[1], need))
-            return -L_EFAULT;
-        v[i][0] = e[0];
-        v[i][1] = e[1];
-        *total += e[1];
+        *total += v[i][1];
     }
     return 0;
 }
