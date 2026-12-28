@@ -172,26 +172,17 @@ modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers M
 modes	partial	dma.vdma.source-and-destination	Permanent SameSuite GDMA checks address masking and advance/retention of WRAM and VRAM addresses. Source validity, bank selection, and destination wrapping need separate hardware proofs.
 registers	partial	0xA000	lifted SRAM cases distinguish wrapped MBC1 RAM, disabled RAM and a board without SRAM; no-cart and an unbanked RAM board remain untested
 modes	partial	map.mbc6	code in both ROM windows and across their boundary and both 4 KiB SRAM windows are exercised; code in cartridge flash stops by name
-modes	partial	map.huc3	ROM, SRAM, RTC mailbox and scripted digital infrared are tested; no speaker or MCU busy duration is implemented
-modes	partial	map.mbc7	ROM bank selection, both register read gates and reserved reads are tested; no tilt input or rumble output
 registers	partial	mbc6:0x0C00 mbc6:0x1000	flash enable and write protection need a lifted data-only flash gate case
 registers	partial	mbc7:0xA080 camera:0x0000 camera:0x4000	EEPROM data transfer and camera register gates are not exercised in these cases
 modes	partial	map.mbc5	lifted code checks low ROM bank selection and all sixteen non-rumble SRAM banks with the RAM gate; the ninth ROM bit, rumble-bit isolation and WASI rumble still lack proof
 modes	partial	map.mbcs.address-and-data-masking	lifted MBC2 masks ROM data and RAM nibble writes, and MBC5 masks its RAM-enable key; other address and data lines still need dedicated probes
-registers	partial	huc1:0x6000 huc3:0x6000	the documented startup write preserves both selected ROM and SRAM banks; other writes and electrical behavior are not established
 registers	partial	huc3:io0x0D	the ready bit and bit-0-high versus bit-0-low command behavior pass; busy duration is not modeled
-registers	partial	mbc6:0xB000	lifted code reads all eight independently selected banks and rejects writes while disabled; direct enabled writes through window B are not tested
-registers	partial	mbc7:0xA090	writes and reads are exercised in unused groups $9 and $F only
-modes	partial	map.huc1	Lifted ROM and SRAM selections and the exact nominal IR selector are tested; the pinned low-nibble selector accepts additional values not established by the hardware documentation.
-modes	partial	map.mbc2	Lifted A8 routing, bank remap, nibble storage and echoes are tested; power-on latch/bank and native enabled-read high bits are unproved.
-modes	partial	map.mbcs.mbc-unmapped-ram-bank-access	Lifted 8 KiB MBC1 case proves read and write wrapping and the no-SRAM case; other mappers and SRAM geometries are unproved.
-registers	partial	huc3:0x0000	Lifted valid SRAM, mailbox and scripted IR modes are tested; invalid selector effects and blocked writes are unproved.
-registers	partial	huc3:0xA000	Lifted SRAM, mailbox and scripted IR cases cover the valid modes; invalid-selector bus behavior and dropped writes are unproved.
-registers	partial	mbc2:0x0000	A8 discrimination, masked RAM keys and dropped disabled writes are tested; the initial disabled latch is unproved.
-registers	partial	mbc2:0x0100	A8 discrimination and low-nibble zero remap are tested; power-on bank 1 and selector bits 2 and 3 are unproved.
 registers	partial	mbc2:0xA000	Lifted lower-nibble storage and disabled reads/writes are proved; enabled-read D4–7 are masked and do not establish native exact F0 drive.
-registers	partial	mbc5:0xA000	Lifted endpoints of all sixteen non-rumble SRAM banks and disabled access are checked; a RAM-less board and smaller geometries are unproved.
-registers	partial	mbc6:0x0400	All eight selected A banks are accessible; changing A without clobbering a distinct already selected B bank is unproved.
-registers	partial	mbc6:0xA000	Lifted A reads and writes work, and B writes to its selector do not disturb A selection; the opposite selector isolation remains unproved.
-registers	partial	mbc7:0x0000	Lifted reads separately exercise gate 1; blocked writes to an otherwise writable register are unproved.
-registers	partial	mbc7:0x4000	Lifted reads separately exercise gate 2 with 40 and 00; dropped writes and other gate values are unproved.
+modes	partial	map.huc3	Lifted ROM, SRAM, RTC mailbox, invalid routes and digital infrared are tested; no speaker or MCU busy duration is implemented.
+modes	partial	map.mbc7	Lifted ROM banking, independent register read and write gates, and unused groups are tested; no lifted EEPROM protocol or host tilt input is tested.
+registers	partial	huc1:0x6000 huc3:0x6000	Lifted writes at $6000 and $7FFF preserve IR routing for representative byte values, in addition to the startup write preserving selected ROM and SRAM banks; electrical behavior is not established.
+modes	partial	map.huc1	Lifted ROM and SRAM selections and IR routing are tested; the pinned low-nibble IR selector accepts additional values not established by the hardware documentation.
+modes	partial	map.mbc2	Lifted A8 routing, power-on latch and ROM bank, all four selector bits, bank-zero remap, nibble storage and echoes are tested; native enabled-read high bits are not asserted.
+modes	partial	map.mbcs.mbc-unmapped-ram-bank-access	Lifted 8 KiB MBC1 and 32 KiB plain MBC5 SRAM geometries prove read and write wrapping; RAM-less boards return FF when enabled. Other mappers and geometries are unproved.
+registers	partial	mbc7:0x0000	Lifted tests show disabling the first gate while leaving the second enabled blocks reads and drops a writable sensor-reset operation. Only representative gate values and one write target are checked.
+registers	partial	mbc7:0x4000	Lifted reads test $40 against $00 and $41; disabling the second gate alone also drops a sensor-reset write. Other gate values and write targets are unproved.

@@ -1487,6 +1487,102 @@ def mbc7_reserved():
     return mapper_data(0x22, 0, code)
 
 
+def huc1_write_routes():
+    code = write(0, 0) + write(0xA000, 0x27) + write(0xBFFF, 0x64)
+    code += write(0x0000, 0x0E) + load(0xA000) + check(0xC1)
+    for addr, value in ((0x6000, 0), (0x6000, 1), (0x7FFF, 0xFF), (0x7FFF, 0x0E)):
+        code += write(addr, value) + load(0xBFFF) + check(0xC1)
+    code += write(0xA000, 0) + write(0xBFFF, 1)
+    for mode in (0x01, 0x0B, 0x0F, 0xA5, 0xFF):
+        code += write(0, 0x0E) + write(0, mode) + load(0xA000) + check(0x27)
+        code += load(0xBFFF) + check(0x64)
+    code += write(0, 0x0B) + write(0xBFFF, 0x95) + write(0, 0x01) + load(0xBFFF) + check(0x95)
+    return mapper_data(0xFF, 3, code)
+
+
+def huc3_invalid_routes():
+    invalid = (*range(1, 0x0A), 0x0F)
+    code = write(0, 0x0A) + write(0x4000, 2) + write(0xA000, 0x31) + write(0xBFFF, 0x53)
+    for mode in invalid:
+        code += write(0, 0xA0 | mode) + write(0xA000, 0x29) + write(0xBFFF, 0x95)
+        code += load(0xA000) + check(0xFF) + load(0xBFFF) + check(0xFF)
+        code += write(0, 0) + load(0xA000) + check(0x31) + load(0xBFFF) + check(0x53)
+    code += write(0, 0x0C) + write(0xA000, 0xFF) + load(0xBFFF) + bytes([0xE6, 0x7F]) + check(0)
+    code += write(0, 0x0E) + load(0xBFFF) + check(0xC1)
+    for addr, value in ((0x6000, 0), (0x6000, 1), (0x7FFF, 0xFF), (0x7FFF, 0x0A)):
+        code += write(addr, value) + load(0xBFFF) + check(0xC1)
+    code += write(0xA000, 0) + write(0xBFFF, 1)
+    code += write(0, 0x0A) + load(0xA000) + check(0x31) + load(0xBFFF) + check(0x53)
+    return mapper_data(0xFE, 3, code)
+
+
+def mbc7_single_enable_write(second):
+    code = write(0, 0x0A) + write(0x4000, 0x40) + write(0xA000, 0x55) + write(0xA010, 0xAA)
+    code += load(0xA030) + check(0x81) + load(0xA050) + check(0x81)
+    gate = 0x4000 if second else 0
+    code += write(gate, 0x41 if second else 0x09) + load(0xA030) + check(0xFF)
+    code += write(0xA000, 0x55) + write(gate, 0x40 if second else 0x0A)
+    code += load(0xA030) + check(0x81) + load(0xA050) + check(0x81)
+    code += write(0xA000, 0x55) + load(0xA030) + check(0x80) + load(0xA050) + check(0x80)
+    return mapper_data(0x22, 0, code)
+
+
+def mbc7_all_unused_groups():
+    code = write(0, 0x0A) + write(0x4000, 0x40) + write(0xA010, 0xAA)
+    for group in range(9, 16):
+        for addr in (0xA000 + 16 * group, 0xAF0F + 16 * group):
+            code += write(addr, 0x55) + load(addr) + check(0xFF)
+    code += load(0xA030) + check(0x81) + load(0xA050) + check(0x81)
+    return mapper_data(0x22, 0, code)
+
+
+def mbc2_startup_and_bank_bits():
+    code = load(0x4300) + check(1) + load(0xA000) + check(0xFF)
+    code += write(0xA000, 0x27) + write(0x2000, 0xFA)
+    code += load(0xA000) + bytes([0xE6, 0x0F]) + check(0x0F)
+    for addr, bank in ((0x0100, 4), (0x2100, 8), (0x3FFF, 12), (0x0100, 1)):
+        code += write(addr, 0xF0 | bank) + load(0x4300) + check(bank)
+    code += write(0xA000, 0x27) + load(0xA000) + bytes([0xE6, 0x0F]) + check(7)
+    return mapper_data(0x05, 0, code, banks=16,
+                       data=[(bank * 0x4000 + 0x300, bank) for bank in (1, 4, 8, 12)])
+
+
+def mbc5_unmapped_sram(ram):
+    code = write(0x0000, 0x0A)
+    if ram:
+        for bank, value in ((0, 0x45), (1, 0x81), (3, 0x92)):
+            code += write(0x4000, bank) + write(0xA000, value) + write(0xBFFF, value ^ 0x55)
+        for bank, value in ((4, 0x45), (5, 0x81), (15, 0x92)):
+            code += write(0x4000, bank) + load(0xA000) + check(value) + load(0xBFFF) + check(value ^ 0x55)
+        code += write(0xBFFF, 0x26) + write(0x4000, 3) + load(0xBFFF) + check(0x26)
+    else:
+        for bank in (0, 1, 15):
+            code += write(0x4000, bank) + write(0xA000, 0x29) + write(0xBFFF, 0x95)
+            code += load(0xA000) + check(0xFF) + load(0xBFFF) + check(0xFF)
+    return mapper_data(0x1A if ram else 0x19, ram, code)
+
+
+def mbc6_a_keeps_b():
+    code = write(0, 0x0A) + write(0x0800, 6) + write(0xB000, 0x2B) + write(0xBFFF, 0x51)
+    code += write(0x0400, 0) + write(0xA000, 0x17) + write(0xAFFF, 0x64)
+    code += write(0x0400, 2) + load(0xB000) + check(0x2B) + load(0xBFFF) + check(0x51)
+    code += write(0xA000, 0x3A) + write(0xAFFF, 0x72) + write(0x0400, 0)
+    code += load(0xA000) + check(0x17) + load(0xAFFF) + check(0x64)
+    code += write(0x0400, 2) + load(0xA000) + check(0x3A) + load(0xAFFF) + check(0x72)
+    return mapper_data(0x20, 3, code)
+
+
+def mbc6_b_writes():
+    code = write(0, 0x0A) + write(0x0400, 1) + write(0xA000, 0x16) + write(0xAFFF, 0x42)
+    for bank, value in ((3, 0x52), (7, 0x79)):
+        code += write(0x0800, bank) + write(0xB000, value) + write(0xBFFF, value ^ 0x60)
+        code += load(0xA000) + check(0x16) + load(0xAFFF) + check(0x42)
+        code += load(0xB000) + check(value) + load(0xBFFF) + check(value ^ 0x60)
+    code += write(0x0800, 3) + load(0xB000) + check(0x52) + load(0xBFFF) + check(0x32)
+    code += write(0x0400, 3) + load(0xA000) + check(0x52) + load(0xAFFF) + check(0x32)
+    return mapper_data(0x20, 3, code)
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1514,6 +1610,16 @@ def main():
         "mbc1_ram_absent.gb": lambda: mbc1_unmapped_ram(0),
         "mbc6_sram_windows.gb": mbc6_sram_windows,
         "mbc7_reserved.gb": mbc7_reserved,
+        "huc1_write_routes.gb": huc1_write_routes,
+        "huc3_invalid_routes.gb": huc3_invalid_routes,
+        "mbc7_first_gate_write.gb": lambda: mbc7_single_enable_write(False),
+        "mbc7_second_gate_write.gb": lambda: mbc7_single_enable_write(True),
+        "mbc7_all_unused_groups.gb": mbc7_all_unused_groups,
+        "mbc2_startup_and_bank_bits.gb": mbc2_startup_and_bank_bits,
+        "mbc5_ram_wrap.gb": lambda: mbc5_unmapped_sram(3),
+        "mbc5_ram_absent.gb": lambda: mbc5_unmapped_sram(0),
+        "mbc6_a_keeps_b.gb": mbc6_a_keeps_b,
+        "mbc6_b_writes.gb": mbc6_b_writes,
     })
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:

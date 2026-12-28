@@ -3360,3 +3360,115 @@ hardware = "dmg"
 protocol = "mooneye"
 marker = 64
 timeout_frames = 4
+
+[[case]]
+id = "relift:huc1-write-routes:dmg"
+rom = "huc1_write_routes.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+device = "ir-cart"
+
+[[case]]
+id = "relift:huc3-invalid-routes:dmg"
+rom = "huc3_invalid_routes.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+device = "ir-cart"
+
+[[case]]
+id = "relift:mbc7-first-gate-write:dmg"
+rom = "mbc7_first_gate_write.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc7-second-gate-write:dmg"
+rom = "mbc7_second_gate_write.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc7-all-unused-groups:dmg"
+rom = "mbc7_all_unused_groups.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc2-startup-and-bank-bits:dmg"
+rom = "mbc2_startup_and_bank_bits.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc5-ram-wrap:dmg"
+rom = "mbc5_ram_wrap.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc5-ram-absent:dmg"
+rom = "mbc5_ram_absent.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc6-a-keeps-b:dmg"
+rom = "mbc6_a_keeps_b.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+
+[[case]]
+id = "relift:mbc6-b-writes:dmg"
+rom = "mbc6_b_writes.gb"
+local = true
+no_learn = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
