@@ -1,0 +1,178 @@
+#ifndef RELIFT_TEAK_DISPATCH_H
+#define RELIFT_TEAK_DISPATCH_H
+
+#include <stddef.h>
+#include <relift/teak/apbp.h>
+#include <relift/teak/btdmp.h>
+#include <relift/teak/icu.h>
+
+typedef struct rl_teak_cpu rl_teak_cpu;
+typedef uint64_t (*rl_teak_fn)(rl_teak_cpu *, uint8_t *);
+
+typedef struct {
+    uint32_t address;
+    uint16_t words[2];
+    uint8_t length;
+    rl_teak_fn run;
+} rl_teak_entry;
+
+typedef struct {
+    const rl_teak_entry *entries;
+    size_t count;
+    rl_teak_fn interrupt;
+} rl_teak_image;
+
+struct rl_teak_cpu {
+    uint64_t regs[RL_TEAK_SLOTS];
+    uint32_t pc, irq_return, irq_vector;
+    uint16_t *program, *data;
+    size_t program_words, data_words;
+    rl_teak_icu icu;
+    rl_teak_apbp apbp;
+    rl_teak_btdmp btdmp[2];
+    uint16_t page[3], config[2], mode, mmio;
+    bool configured, relocated;
+    const char *stop;
+};
+
+static inline bool rl_teak_send(rl_teak_cpu *c, unsigned slot, uint16_t value)
+{
+    if (!rl_teak_mailbox_send(&c->apbp.to_dsp, slot, value)) return false;
+    if (!(c->apbp.to_dsp.irq_disable & (1u << slot))) rl_teak_icu_trigger(&c->icu, 0x4000);
+    return true;
+}
+
+static inline void rl_teak_signal(rl_teak_cpu *c, uint16_t bits)
+{
+    if (rl_teak_mailbox_signal(&c->apbp.to_dsp, bits)) rl_teak_icu_trigger(&c->icu, 0x4000);
+}
+
+static inline bool rl_teak_audio(rl_teak_cpu *c, unsigned channel, int16_t stereo[2])
+{
+    if (channel >= 2 || !rl_teak_btdmp_pop(&c->btdmp[channel], stereo)) return false;
+    if (!c->btdmp[channel].count) rl_teak_icu_trigger(&c->icu, 0x0800);
+    return true;
+}
+
+static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uint16_t *value)
+{
+    if (offset & 1) return false;
+    if (offset >= 0xc0 && offset < 0xe0) return rl_teak_apbp_mmio(&c->apbp, offset - 0xc0, write, value);
+    if (offset >= 0x200 && offset < 0x280) return rl_teak_icu_mmio(&c->icu, offset, write, value);
+    if (offset >= 0x280 && offset < 0x380) {
+        rl_teak_btdmp *p = &c->btdmp[(offset - 0x280) >> 7];
+        return write ? rl_teak_btdmp_write(p, offset & 127, *value) : rl_teak_btdmp_read(p, offset & 127, value);
+    }
+    if (offset >= 0x10e && offset <= 0x112) {
+        uint16_t *p = &c->page[(offset - 0x10e) >> 1];
+        if (write) *p = *value;
+        else *value = *p;
+        return true;
+    }
+    if (offset == 0x114 || offset == 0x116) {
+        if (!c->configured) {
+            c->config[0] = c->config[1] = 0x1e20;
+            c->configured = true;
+        }
+        uint16_t *p = &c->config[(offset - 0x114) >> 1];
+        if (write) *p = *value & 0x3f3f;
+        else *value = *p;
+        return true;
+    }
+    if (offset == 0x11a) {
+        if (write && (*value & ~0x40u)) return false;
+        if (write) c->mode = *value;
+        else *value = c->mode;
+        return true;
+    }
+    if (offset == 0x11e) {
+        if (write) {
+            c->mmio = *value;
+            c->relocated = true;
+        } else *value = c->relocated ? c->mmio : 0x8000;
+        return true;
+    }
+    return false;
+}
+
+static inline uint16_t rl_teak_data_access(rl_teak_cpu *c, uint16_t address, bool write, uint16_t value)
+{
+    if (c->stop) return 0;
+    unsigned offset = (unsigned)address - (c->relocated ? c->mmio : 0x8000u);
+    if (offset < 0x800) {
+        if (!rl_teak_mmio(c, (uint16_t)offset, write, &value)) c->stop = "teak.mmio.unsupported";
+        return value;
+    }
+    unsigned split = (c->configured ? c->config[0] & 63u : 32u) * 0x400;
+    unsigned page = c->page[c->mode ? address > split : 2];
+    size_t index = (size_t)page * 0x10000 + address;
+    if (page >= 2 || !c->data || index >= c->data_words) {
+        c->stop = "teak.data.range";
+        return 0;
+    }
+    if (write) c->data[index] = value;
+    return c->data[index];
+}
+
+static inline uint16_t rl_teak_data_read(rl_teak_cpu *c, uint16_t address)
+{
+    return rl_teak_data_access(c, address, false, 0);
+}
+
+static inline void rl_teak_data_write(rl_teak_cpu *c, uint16_t address, uint16_t value)
+{
+    rl_teak_data_access(c, address, true, value);
+}
+
+static inline uint16_t rl_teak_program_read(rl_teak_cpu *c, uint32_t address)
+{
+    if (c->stop) return 0;
+    if (!c->program || address >= c->program_words) {
+        c->stop = "teak.program.range";
+        return 0;
+    }
+    return c->program[address];
+}
+
+static inline void rl_teak_program_write(rl_teak_cpu *c, uint32_t address, uint16_t value)
+{
+    if (c->stop) return;
+    if (!c->program || address >= c->program_words) c->stop = "teak.program.range";
+    else c->program[address] = value;
+}
+
+static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *image)
+{
+    if (c->stop) return c->stop;
+    uint32_t address = 0;
+    c->stop = rl_teak_fetch(c->regs, c->pc, 0, &address);
+    if (c->stop) return c->stop;
+    if (!image || !image->entries) return c->stop = "teak.image.missing";
+    size_t lo = 0, hi = image->count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (image->entries[mid].address < address) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo == image->count || image->entries[lo].address != address) return c->stop = "teak.image.missing";
+    const rl_teak_entry *entry = &image->entries[lo];
+    if (!entry->run || entry->length < 1 || entry->length > 2) return c->stop = "teak.image.unsupported";
+    if (c->pc + entry->length > 0x40000) return c->stop = "teak.fetch.pc-range";
+    for (unsigned i = 0; i < entry->length; ++i) {
+        uint16_t actual = rl_teak_program_read(c, address + i);
+        if (c->stop) return c->stop;
+        if (entry->words[i] != actual) return c->stop = "teak.image.changed";
+    }
+    rl_teak_icu_latch(&c->icu, c->regs);
+    if (entry->run(c, (uint8_t *)c->data) && !c->stop) c->stop = "teak.step.failed";
+    if (c->stop) return c->stop;
+    if (c->regs[RL_TEAK_STT2] & 15) {
+        if (!image->interrupt) return c->stop = "teak.interrupt.pending";
+        c->irq_return = c->pc;
+        c->irq_vector = c->icu.vector;
+        if (image->interrupt(c, (uint8_t *)c->data) && !c->stop) c->stop = "teak.interrupt.failed";
+    }
+    return c->stop;
+}
+
+#endif

@@ -90,6 +90,10 @@ impl Frontend for Check {
 }
 fn main() {
     let dir = PathBuf::from(std::env::args_os().nth(1).unwrap());
+    if std::env::args().nth(2).as_deref() == Some("demo") {
+        demo(&dir);
+        return;
+    }
     let mut inputs = String::new();
     let mut samples = [0; 443];
     let blocks: Vec<_> = (0..=u16::MAX)
@@ -268,6 +272,28 @@ fn main() {
     }
     table.push_str("};\n");
     relift_cache::write_if_changed(&dir.join("cases.c"), table.as_bytes()).unwrap();
+    for file in out.files {
+        relift_cache::write_if_changed(&dir.join(file.name), file.text.as_bytes()).unwrap();
+    }
+}
+fn demo(dir: &std::path::Path) {
+    let program = [
+        0x5dd1u16, 0x0480, 0x6dc2, 0x7dc0, 0x0482, 0x0501, 0x7dbe, 0x0512, 0x7dc6, 0x05fe, 0x7dc6,
+        0x0023, 0xabcd,
+    ];
+    let words = program
+        .into_iter()
+        .enumerate()
+        .map(|(pc, w)| (if pc == 0 { 0 } else { 0x40000 + pc as u32 }, w))
+        .collect();
+    let image = relift_cpu_teak_frontend::prepare("demo", &words, &[0]).unwrap();
+    let out = relift_emit::emit_blocks(
+        &relift_cpu_teak_frontend::Teak,
+        &image.blocks,
+        &Options::default(),
+    );
+    assert_eq!(out.undefined, 0);
+    relift_cache::write_if_changed(&dir.join("table.c"), image.table.as_bytes()).unwrap();
     for file in out.files {
         relift_cache::write_if_changed(&dir.join(file.name), file.text.as_bytes()).unwrap();
     }

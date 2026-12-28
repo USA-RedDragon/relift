@@ -18,6 +18,12 @@ for dep in cpus/teak core/emit core/ir core/guest core/cache; do
     if [[ $dep == cpus/teak ]]; then name=relift-cpu-teak; fi
     printf '%s = { path = "%s/%s" }\n' "$name" "$PWD" "$dep" >> "$out/Cargo.toml"
 done
+printf 'relift-cpu-teak-frontend = { path = "%s/cpus/teak/frontend" }\n' "$PWD" >> "$out/Cargo.toml"
+mkdir "$out/demo"
+cargo run --offline --manifest-path "$out/Cargo.toml" -- "$out/demo" demo
+clang -std=c11 -O0 -D_GNU_SOURCE -Iruntime/cpus/teak/include -Iruntime/core/include "$out/demo"/shard*.c "$out/demo/table.c" runtime/cpus/teak/tests/dispatch.c -o "$out/run-demo"
+"$out/run-demo"
+echo 'Teak paged dispatch passed'
 cargo run --offline --manifest-path "$out/Cargo.toml" -- "$out"
 "$out/oracle" < "$out/inputs" > "$out/vectors"
 clang -include cpus/teak/gen/bus.h -std=c11 -O0 -mcx16 -D_GNU_SOURCE -Iruntime/cpus/teak/include -Iruntime/core/include -Iruntime/cpus/arm64/include -Iruntime/core -Iruntime/cpus/arm64 "$out"/shard*.c "$out/cases.c" cpus/teak/gen/check.c -o "$out/check"
