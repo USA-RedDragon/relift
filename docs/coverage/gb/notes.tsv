@@ -77,3 +77,108 @@ modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers D
 modes	partial	dma.vdma.dma-transfers-to-vram	Permanent SameSuite cases cover GDMA and initial HDMA blocks; the lifted per-HBlank destination and both-speed countdown probes are not permanently selected
 modes	partial	dma.vdma.source-and-destination	Permanent SameSuite GDMA checks advance and retention of WRAM and VRAM addresses; source validity, address masks, bank selection and destination wrap are not permanently covered
 modes	partial	ppu.rendering.mode-3-length	Permanent Mooneye cases observe the baseline, fine-scroll cost and selected OBJ penalties; Mealybug window raster probes do not measure the Mode 3 to HBlank edge with a window, including WX=0 with fine scroll
+registers	partial	0x0000	Fixed ROM and MBC1 lower-bank number are exercised; add distinct byte/instruction markers at 0000 and 3FFF proving the lower window actually reads the alternate bank in mode 1 and restores bank 0 in mode 0.
+registers	partial	0x8000	DMG/CGB PPU access gates and sampled VRAM data are exercised; add a direct 8000/9FFF two-VBK-bank isolation and DMG-compat ignored-selector assertion for the whole mapped window.
+registers	partial	0xA000	Lifted MBC1/MBC30 SRAM transfers prove data mapping; add a lifted A000/BFFF matrix distinguishing no-cart/no-RAM, disabled RAM, plain unbanked RAM and invalid mapped selectors.
+registers	partial	0xD000	Add timed CPU/ABI write/read of distinct markers at D000/DFFF for all seven CGB banks, proving zero aliases one, fixed WRAM0 is unaffected, and DMG stays on the fixed upper bank.
+registers	partial	0xFEA0	Tail is model-dependent, not always open bus. Need permanent DMG/CGB revision/compatibility/AGB tests for read decode, mirror write/ignore and lock behavior; current OAM tests do not enter FEA0-FEFF.
+registers	partial	0xFF04	DIV-write edge effects are tested; lasting reset/readback, STOP freeze and double-speed rate are not all asserted. Pinned suite candidate: mooneye acceptance timer/div_write.gb; a lifted STOP wake check is still needed.
+registers	partial	0xFF0F	IF requests and priority are tested; full readback and hardware-vs-write races are not. Pinned candidate: mooneye timer_if in Wilbert Pol manifest (verify its mask scope).
+registers	partial	0xFF10	Sweep timing/restart tested; add directed negate-clear/overflow and NR10 forced bit readback at both CGB and DMG boundaries.
+registers	partial	0xFF11	Duty and max length shown; add readback plus nonzero length and powered-down DMG length writes.
+registers	partial	0xFF12	DAC gating/envelope observed; add lifted CGB-C versus CGB-E live NRx2 zombie writes and readback.
+registers	partial	0xFF14	Reload/gating and maximum length shown; add directed read mask and extra length clocking with a simultaneous high-bit write.
+registers	partial	0xFF16	Duty and max length shown; add read mask, nonzero lengths and powered-down DMG length writes.
+registers	partial	0xFF17	DAC gating and DIV-envelope tested; add lifted CGB-C versus CGB-E live NRx2 writes and readback.
+registers	partial	0xFF19	Trigger and maximum length shown; isolate extra clock on simultaneous high bits/length-enable and assert read mask.
+registers	partial	0xFF1A	Trigger with DAC off and clearing an active channel proven; add direct masked readback and active CH3 sample versus mid-play DAC disable.
+registers	partial	0xFF1B	Maximum length and CGB0 extra clock shown; add nonzero programmed length, $FF reads and DMG off-state writes.
+registers	partial	0xFF1E	Trigger/restart and CGB0 length behavior shown; add paired DMG retrigger collision and read mask.
+registers	partial	0xFF20	Maximum length shown; add isolated nonzero programmed length/read mask on DMG and CGB, including DMG off-state writes.
+registers	partial	0xFF21	DAC gating/envelope tested; add live envelope writes across CGB revisions plus direct readback.
+registers	partial	0xFF22	No dedicated width-switch lockup/recovery test; add timed NR43 width/divisor writes plus readback.
+registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retrigger near DIV edge and direct control read mask.
+registers	partial	0xFF24	No cartridge VIN source; add NR50 left/right gain and VIN enable isolation with an injected signal when transport exists.
+registers	partial	0xFF25	Add per-channel stereo routing matrix with separate L/R assertions; auditory output alone cannot distinguish a swapped route.
+registers	partial	0xFF26	Blargg establishes both master write masks, channel status bits not writable, normal/off read masks, wave persistence, register clear and DMG length power behavior; add proof that DIV-APU phase survives NR52 toggles and zero envelope alone does not clear a channel status bit.
+registers	partial	0xFF40	Mode-3 access and individual bit effects covered, not complete LCD disable/restart behavior; add output and LY/STAT assertions on both models.
+registers	partial	0xFF41	Missing isolated enable-mask/read-only-bit assertions and combined interrupt-source blocking; add timed STAT mask/edge matrix.
+registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
+registers	partial	0xFF43	Add tile map wrap at 255→0 and sweep all eight low SCX bits with separate first-fetch and HBlank assertions.
+registers	partial	0xFF44	Add explicit FF44 write-ignore and entire line 0–153 scan at both speeds; selected late-line transitions are not all LY cases.
+registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
+registers	partial	0xFF46	Starts the transfer and proves the access boundary; no selected readback test before/during/after DMA. Pinned manifest has mooneye acceptance/oam_dma/reg_read.gb.
+registers	partial	0xFF47	Timed background palette change proven; add four-entry BGP permutation on BG and window plus CGB-native ignore control.
+registers	partial	0xFF48	Add isolated OBP0 shade permutation, transparent color-zero and mid-line latency with the other palette held fixed.
+registers	partial	0xFF49	Add isolated OBP1 shade permutation, transparent color-zero and mid-line latency with the other palette held fixed.
+registers	partial	0xFF4A	Add timed WY latch and reset comparison across DMG and CGB, with late writes before/after comparator.
+registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
+registers	partial	0xFF4C	Boot-time KEY0 is not directly exercised by exact runtime; HLE selects from header. Add post-lock read/write ABI probe; a pre-lock test needs a reachable initialization path.
+registers	partial	0xFF4D	CGB speed switch and bit 7 are exercised; arming readback, reserved bits and DMG-compat gating need explicit proof. Candidate: Wilbert Pol boot_hwio and Daid speed_switch in pinned manifests (combined scope requires checking).
+registers	partial	0xFF50	The released runner uses the postboot state; real boot-ROM unmapping and write-once transition are untested. No permitted firmware-backed case to import.
+registers	partial	0xFF51	Source high-byte use is exercised, but read-as-FF and invalid source regions are not permanently asserted. Candidates: pinned Gambatte ff51_bits and gbc-hw-tests hdma_valid_sources.
+registers	partial	0xFF52	Low-byte participation is exercised; write masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff52_bits.
+registers	partial	0xFF53	Destination high-byte participation is exercised; range masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff53_bits.
+registers	partial	0xFF54	Destination low-byte participation is exercised; write masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff54_bits.
+registers	partial	0xFF55	Selected CI does not cover complete multi-block readback at both speeds. Pinned own ROMs hdma_ff55_countdown_ss, hdma_ff55_countdown_ds and hdma_ff55_cancel_after_block.
+registers	partial	0xFF68	BG index: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
+registers	partial	0xFF69	BG data: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
+registers	partial	0xFF6A	OBJ index: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
+registers	partial	0xFF6B	OBJ data: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
+registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
+registers	partial	0xFF70	Prove raw zero readback versus bank-1 access, upper bits fixed high, selectors 1-7 and ignored writes/read FF in DMG and CGB DMG-compat.
+registers	partial	0xFF72	CGB/DMG decode and writable scratch readback need distinct-value checks. No complete pinned candidate identified.
+registers	partial	0xFF73	CGB/DMG decode and writable scratch readback need distinct-value checks. No complete pinned candidate identified.
+registers	partial	0xFF74	Need distinct CGB native and compatibility write/read assertions. No complete pinned candidate identified.
+registers	partial	0xFF75	Need CGB bit-mask write/read and DMG rejection. No complete pinned candidate identified.
+registers	partial	0xFF76	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
+registers	partial	0xFF77	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
+registers	partial	0xFFFF	Vector enable is proven; no selected readback or IE stack-side effect probe. Pinned manifest has Mooneye acceptance/interrupts/ie_push.gb.
+modes	partial	apu.ch1	Sweep, envelope, duty, period, retrigger covered; add negate-clear/overflow and live-envelope revision matrix.
+modes	partial	apu.ch2	Period, duty, retrigger and envelope covered; add edge-aligned length enable and live-envelope revision matrix.
+modes	partial	apu.ch3	Add distinct 16-byte DMG/CGB active access/aliasing matrix and DMG retrigger collision timing.
+modes	partial	apu.ch4	Add hardware oracle for width-switch lockup/recovery and DMG delayed retrigger.
+modes	partial	apu.frame	DIV envelope and selected length timing shown; add full 8-step length/sweep/envelope trace on DIV reset from both phases at each CPU speed.
+modes	partial	apu.pcm	Add both simultaneous unequal-nibble assertions, DMG open-bus and write-ignore tests for both PCM registers.
+modes	partial	apu.power	Master state and four flags exercised; NR50 per-side gain/VIN and full NR51 stereo routing matrix are not proven; VIN has no source.
+modes	partial	boot.hle	Selected register tuples are proven; title/licensee-dependent compatibility and omitted model states are not. Pinned licensee_boot_div ROMs can verify the divider branches.
+modes	partial	dma.gdma	Back-to-back copies are proven; immediate completion and CPU stalls across speeds/active LCD are not. Pinned gbc-hw-tests gdma timing and IRQ candidates.
+modes	partial	dma.hdma	Multi-HBlank delivery, cadence and HALT behavior are not all permanent. Pinned hdma_one_block_per_hblank and HDMA countdown ROMs plus gbc-hw-tests hdma_halt.
+modes	partial	dma.oam	CGB disjoint-bus access and blocked OAM for more source types are not permanent. Pinned gbc-hw-tests dma_valid_sources_gbc_mode and Mooneye oam_dma/sources-GS.gb are candidates.
+modes	partial	hw.echo	Need two-way C000/E000, D000/F000 and DDFF/FDFF aliases in DMG/CGB including selected bank and no DE00 mirror; if testing special lazy cartridge /CS also contrast DMG wired-AND vs CGB.
+modes	partial	irq.joypad	Direct $60 dispatch at a physical/selected JOYP edge is not jointly asserted. Pinned gbc-hw-tests joy_interrupt_manual_delay requires deterministic replay.
+modes	partial	irq.serial	Printer completion and injected serial vector are separate; the test doesn't show a completed shift invokes $58. Candidate: pinned gbc-hw-tests serial_int_handle_timing DMG/GBC.
+modes	partial	map.mbc1	Executable ROM banking and battery SRAM exist; need direct zero/select-mask and both modes' ROM/SRAM bank routing and RAMG disable proof for whole mapper.
+modes	partial	map.mbc1m	Add lifted or device ABI 1 MiB cart with logo-per-segment, fixed/switchable code markers in all four games, mode alternation and 4-bit bank-register behavior.
+modes	partial	map.mbc2	Need permanent bus proof combining A8 split, low ROM bank bits and remap, RAM enable plus high-nibble/readback and 15 mirrors.
+modes	partial	map.mbc3	Clock and mapper cases exist, but latch semantics differ from the documented sequence and no direct combined RAMG/RTC select and invalid-selector matrix for timerless versus timer carts was identified.
+modes	partial	map.mbc5	Low-bank switching is exercised; ninth bit, all SRAM banks/gating, and RAM-bank-vs-rumble bit interactions require permanent tests (candidate Mooneye rom_64Mb and authored mbc5-sram); WASI pad rumble transport is absent.
+modes	partial	map.rom	ROM-only execution is exercised; add permanent type 08/09 unbanked cart-RAM, absent RAM open bus, and ROM windows unaffected by control writes, using pinned NoMbc micro-ROM as candidate.
+registers	partial	mbc1:0x0000	Need high-nibble ignored and non-A low nibble disables reads and writes, including a readback after re-enable to prove the disabled write was dropped.
+registers	partial	mbc1:0x2000	Need independent changed low-bank values and 5-bit mask, zero-to-one remap and small-ROM disconnected-bit alias behavior; lifted miss fixture only selects 1.
+registers	partial	mbc1:0x4000	Current ABI case proves a lower-window move with BANK2=1, mode 1; need two-bit masking and upper ROM bits versus actual SRAM-bank switching across modes.
+registers	partial	mbc1:0x6000	Mode 1 ROM bank report is tested; need mode 0 restoration, ignored upper bits and both modes' SRAM isolation/forced bank zero.
+registers	partial	mbc1m:0x2000	Add ABI or lifted 1 MiB multicart test contrasting 01/11 and 00/10 to pin bit-4 wiring and zero-remap order.
+registers	partial	mbc1m:0x4000	Candidate permanent multicart ROM: assign unique markers to all four segments; BANK2 values 0-3 and upper-bit aliases must select bits 4-5 in both windows where mode permits.
+registers	partial	mbc2:0x0000	Need permanent A8=0 writes on both sides of 2000, masked 0A enable/disable, and A8=1 writes not altering the latch.
+registers	partial	mbc2:0x0100	Need actual bus proof of A8 selection, low-four-bit recording, zero remap and A8=0 not changing ROM bank.
+registers	partial	mbc2:0xA000	Add 512×4 data proof: discarded write high nibble, read high nibble ones, both physical endpoints, and disabled read/write. Aliases are separately definable.
+registers	partial	mbc3:0x0000	Enable is exercised; add explicit 0A/FA enable and non-A disable assertions against both SRAM and RTC, including dropped writes.
+registers	partial	mbc3:0x2000	Direct lifted assertion of ordinary MBC3 high-bit discard and zero remap is not in the MBC30 test; add selectors 00, 80, 7F, FF on 128-bank MBC3 contrasted with the existing MBC30 case.
+registers	partial	mbc3:0x4000	Eight SRAM selections and RTC exercise are evidenced separately; add a permanent selector matrix for ordinary MBC3 invalid 04-07, all RTC targets 08-0C, invalid 0D-0F and unused high bits.
+registers	partial	mbc3:0x6000	Pin deliberately latches on any write, not only the documented 00 then 01 sequence. Add hardware-backed positive sequence plus repeated 01/other-value negatives to adjudicate the difference before marking full.
+registers	partial	mbc3:0xA000	Lifted MBC30 asserts eight A000 bank cells; RTC suites are linked separately. Need direct SRAM↔RTC selector transitions/invalid selectors, enable gating, and RTC-less MBC3 RAM cart ignoring RTC selectors (RAM-bearing arm does not check timer).
+registers	partial	mbc5:0x0000	Need actual RAM-bearing MBC5 proof of low-nibble A enable, other values disable, disabled writes dropped, and high-nibble don't-care.
+registers	partial	mbc5:0x2000	ABI changes a low selector to 3 and lifted test uses small banks; add 00/80/FF selectors and prove low-byte writes preserve bit 8.
+registers	partial	mbc5:0x3000	Need 512-bank fixture comparing banks 0/100 and FF/1FF, mask upper seven bits, and preserve the low byte.
+modes	partial	ppu.cgbdmg	Header compatibility gate is not title/hash/key selection evidence. Add exact CGB-compat frames for known Nintendo title, fallback, and override when exposed.
+modes	partial	ppu.cgbpal	Add independent BG/OBJ auto-increment/wrap, RGB555 known ramp and blocked read/write render controls.
+modes	partial	ppu.dmgpal	Add all four BGP and each OBJ palette bit-field mapping with transparency and CGB-native control.
+modes	partial	ppu.lcdoff	Powering off incidental to those ROMs. Add DMG and CGB LCD off/on assertions for LY, STAT, blank/repeated frame, and first-frame timing.
+modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX and verify remaining dots to next mode 2.
+modes	partial	ppu.mode1	Cadence and late LY states are not a complete 4560-dot VBlank proof; add both VBlank endpoint timestamps and all ten lines.
+modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/10-entry checks and explicit first-line exception after LCD on.
+modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. Add timed exit for normal WX and WX=0 plus nonzero SCX, and worst-case OBJ penalty.
+modes	partial	ppu.opri	Base priority present; no $FF6C renderer consumer found. Add overlapping sprites where X order and OAM order disagree, toggled on one CGB ROM.
+modes	partial	ppu.window	DMG row retention and window raster tested; add same-line WX retrigger, CGB LCDC.5 reset and WX edge cases.
+modes	partial	serial.internal	Byte transfer works; clock period, fast/normal configurations and VBlank/IRQ independence are not established by the printer test. Pinned gbc-hw-tests serial_int_handle_timing is adjacent, not a full clock-rate oracle.
