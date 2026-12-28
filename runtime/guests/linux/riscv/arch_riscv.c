@@ -156,6 +156,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 23: return lx_dispatch(c, mem, NR_dup, a);
     case 24: return lx_dispatch(c, mem, NR_dup3, a);
     case 25: return lx_dispatch(c, mem, NR_fcntl, a);
+    case 26: return lx_dispatch(c, mem, NR_inotify_init1, a);
+    case 27: return lx_dispatch(c, mem, NR_inotify_add_watch, a);
+    case 28: return lx_dispatch(c, mem, NR_inotify_rm_watch, a);
     case 29: return lx_dispatch(c, mem, NR_ioctl, a);
     case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);

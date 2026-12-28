@@ -61,6 +61,9 @@
 #define N_READAHEAD 213
 #define N_FADVISE 223
 #define N_XATTR_FIRST 5
+#define N_INOTIFY_INIT1 26
+#define N_INOTIFY_ADD 27
+#define N_INOTIFY_RM 28
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -142,6 +145,9 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_READAHEAD 187
 #define N_FADVISE 221
 #define N_XATTR_FIRST 188
+#define N_INOTIFY_INIT1 294
+#define N_INOTIFY_ADD 254
+#define N_INOTIFY_RM 255
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -676,6 +682,35 @@ static long xattrat_calls(void)
     return 0;
 }
 
+static long inotify_calls(void)
+{
+    static const char dir[] = "inotify-fixture", file[] = "inotify-fixture/flag";
+    struct { int wd; unsigned mask, cookie, len; char name[32]; } event;
+    long notify = call4(N_INOTIFY_INIT1, 02004000, 0, 0, 0);
+    if (notify < 0 || call4(N_FCNTL, notify, 1, 0, 0) != 1 ||
+        call4(N_READ, notify, (long)&event, sizeof event, 0) != -11)
+        return 104;
+    if (call4(N_MKDIRAT, -100, (long)dir, 0700, 0))
+        return 105;
+    long watch = call4(N_INOTIFY_ADD, notify, (long)dir, 0x100, 0);
+    if (watch < 0)
+        return 106;
+    long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
+    if (fd < 0 || call4(N_CLOSE, fd, 0, 0, 0))
+        return 107;
+    long n = call4(N_READ, notify, (long)&event, sizeof event, 0);
+    if (n < 21 || event.wd != watch || event.mask != 0x100 || event.cookie || event.len < 5 ||
+        event.name[0] != 'f' || event.name[1] != 'l' || event.name[2] != 'a' || event.name[3] != 'g' || event.name[4])
+        return 108;
+    if (call4(N_INOTIFY_RM, notify, watch, 0, 0) || call4(N_INOTIFY_RM, notify, watch, 0, 0) != -22 ||
+        call4(N_READ, notify, (long)&event, sizeof event, 0) != 16 || event.wd != watch || event.mask != 0x8000 || event.len)
+        return 109;
+    if (call4(N_CLOSE, notify, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)file, 0, 0) ||
+        call4(N_UNLINKAT, -100, (long)dir, 0x200, 0))
+        return 110;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -733,7 +768,9 @@ static long run(void)
         rc = file_advice_calls();
     if (!rc)
         rc = xattr_calls();
-    return rc ? rc : xattrat_calls();
+    if (!rc)
+        rc = xattrat_calls();
+    return rc ? rc : inotify_calls();
 }
 
 #if defined(__x86_64__)
