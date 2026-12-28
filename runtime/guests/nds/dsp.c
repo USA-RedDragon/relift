@@ -87,23 +87,28 @@ void nds_dsp_store(rl_nds *m, unsigned offset, unsigned size)
     }
 }
 
-static uint8_t *mapped(rl_nds *m, bool program, uint32_t address)
+static bool mapped(rl_nds *m, bool program, uint32_t address, uint8_t **bytes)
 {
-    uint8_t *bytes = NULL;
+    if (address >= 0x20000) return false;
+    *bytes = NULL;
     for (unsigned i = 0; i < 8; ++i) {
         unsigned slot = m->dsi.slot[(program ? 4 : 12) + i];
         if ((slot & 0x82) != 0x82 || ((slot >> 2) & 7) != (address >> 14)) continue;
-        if (bytes) return NULL;
-        bytes = m->nwram + (program ? 0x40000 : 0x80000) + i * 0x8000 + (address & 0x3fff) * 2;
+        if (*bytes) return false;
+        *bytes = m->nwram + (program ? 0x40000 : 0x80000) + i * 0x8000 + (address & 0x3fff) * 2;
     }
-    return bytes;
+    return true;
 }
 
 static bool memory(void *opaque, bool program, bool write, uint32_t address, uint16_t *value)
 {
     rl_nds *m = opaque;
-    uint8_t *bytes = mapped(m, program, address);
-    if (!bytes) return false;
+    uint8_t *bytes;
+    if (!mapped(m, program, address, &bytes)) return false;
+    if (!bytes) {
+        if (!write) *value = 0;
+        return true;
+    }
     if (write) {
         nds_watch_store(m, bytes, 2);
         bytes[0] = (uint8_t)*value;
@@ -140,7 +145,8 @@ static bool matches(rl_nds *m, const rl_teak_upload *u, unsigned count)
     if (!count || count > u->count) return false;
     unsigned explained = 0;
     for (size_t i = 0; i < u->count; ++i) {
-        const uint8_t *bytes = mapped(m, true, u->code[i].address);
+        uint8_t *bytes;
+        if (!mapped(m, true, u->code[i].address, &bytes)) return false;
         if (!bytes || (bytes[0] | bytes[1] << 8) != u->code[i].word) return false;
         unsigned offset = (unsigned)(bytes - (m->nwram + 0x40000));
         uint32_t mask = 3u << (offset % 32);
@@ -253,7 +259,7 @@ static uint16_t word(rl_nds *m, unsigned space, unsigned a, bool write, uint16_t
         return 0;
     }
     a |= (uint32_t)m->dd.dsp.cpu.dma.regs[0][write ? 3 : 1] << 16;
-    if (!memory(m, space == 5, write, a, &value)) nds_stop(m, "DSi DSP: transfer to unmapped WRAM");
+    if (!memory(m, space == 5, write, a, &value)) nds_stop(m, "DSi DSP: invalid or ambiguous WRAM slot");
     return value;
 }
 

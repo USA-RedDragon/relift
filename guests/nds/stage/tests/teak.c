@@ -261,6 +261,20 @@ TEST(teak_compiled_bidirectional_semaphores)
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
+TEST(teak_compiled_disconnected_data_slot)
+{
+    ndst *t = boot();
+    CHECK(t);
+    upload(t);
+    rl_nds_dsi_set_mbk(t->m, 4, RL_NDS_ARM9, 0x80);
+    w9(t, DSP + 32, 2, 0x401a);
+    w9(t, DSP + 8, 2, 0);
+    ndst_both(t, 2048);
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x401a);
+    CHECK_EQ(t->m->nwram[0x8000e], 0);
+    CHECK(!rl_nds_stop_reason(t->m));
+}
+
 TEST(teak_compiled_host_mailbox)
 {
     ndst *t = boot();

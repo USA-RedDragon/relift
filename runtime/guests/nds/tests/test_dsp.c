@@ -278,6 +278,44 @@ TEST(dsi_dsp_fifo_uses_independent_channel_zero_address_halves)
     CHECK(!rl_nds_stop_reason(t->m));
 }
 
+static void dsp_slots(bool program)
+{
+    ndst *t = ports();
+    unsigned cfg = program ? 0x5001 : 1;
+    unsigned bank = program ? 2 : 4;
+    unsigned offset = program ? 0x40000 : 0x80000;
+    w9(t, 0x04004004, 4, 0x10006);
+    rl_nds_dsi_set_mbk(t->m, bank, RL_NDS_ARM9, 0x8c888480);
+    rl_nds_dsi_set_mbk(t->m, bank + 1, RL_NDS_ARM9, 0x9c989490);
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        if (phase) {
+            rl_nds_dsi_set_mbk(t->m, bank, RL_NDS_ARM9, 0x92979a9f);
+            rl_nds_dsi_set_mbk(t->m, bank + 1, RL_NDS_ARM9, 0x82878a8f);
+        }
+        for (unsigned i = 0; i < 8; ++i) {
+            unsigned now = (phase * 8 + i) * 512;
+            unsigned addr = i * 0x4000 + 0x3fff;
+            hpi_write(t, 0x81c6, addr >> 16);
+            hpi_write(t, 0x81c2, addr >> 16);
+            w9(t, P + 8, 2, cfg);
+            w9(t, P + 4, 2, addr & 0xffff);
+            w9(t, P, 2, 0x6370 + i);
+            ndst_both(t, now + 128);
+            CHECK_EQ(r9(t, P + 12, 2) & 258, 256);
+            w9(t, P + 8, 2, cfg | 16);
+            ndst_both(t, now + 512);
+            CHECK_EQ(r9(t, P, 2), phase ? 0x6370 + i : 0);
+            CHECK(!rl_nds_stop_reason(t->m));
+            unsigned end = offset + (7 - i) * 0x8000 + 0x7ffe;
+            CHECK_EQ(t->m->nwram[end], phase ? 0x70 + i : 0);
+            CHECK_EQ(t->m->nwram[end + 1], phase ? 0x63 : 0);
+        }
+    }
+}
+
+TEST(dsi_dsp_wram_b_slots) { dsp_slots(true); }
+TEST(dsi_dsp_wram_c_slots) { dsp_slots(false); }
+
 TEST(dsi_dsp_binds_only_the_current_upload)
 {
     static const rl_teak_image images[2] = {0};
