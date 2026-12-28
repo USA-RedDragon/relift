@@ -12,20 +12,28 @@ _start:
     syscall
     bne $7, $zero, fail
     nop
-    j fault
-    nop
-.size _start, .-_start
-.globl fault
-.type fault, @function
+    move $16, $zero
+    addiu $16, $16, 1
 fault:
     teq $zero, $zero, 0
 fail:
     addiu $4, $zero, 99
     addiu $2, $zero, EXIT_NR
     syscall
-.size fault, .-fault
+.size _start, .-_start
 .type handler, @function
 handler:
+    addiu $8, $zero, 1
+    bne $16, $8, fail
+    nop
+    la $8, fault
+#ifdef __MIPSEB__
+    lw $9, 188($sp)
+#else
+    lw $9, 184($sp)
+#endif
+    bne $8, $9, fail
+    nop
     la $8, seen
     lw $9, 0($8)
     bne $9, $zero, again

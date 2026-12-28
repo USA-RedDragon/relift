@@ -295,7 +295,7 @@ impl Frontend for Mips {
                 Some(format!("lx_fp_compare({d}, {s}, {x}, {y}, {cond})"))
             }
             (name, [d, s, x, y]) if user_fp::CALLS.iter().flatten().any(|&n| n == name) => {
-                let (op, field) = name.split_once('.')?;
+                let (op, field) = name.split_once(".pure_")?;
                 Some(format!("{op}({d}, {s}, {x}, {y}).{field}"))
             }
             (TRAP_PC, [pc]) => Some(format!("c->pc = {pc}")),
@@ -369,8 +369,23 @@ impl Frontend for Mips {
 }
 
 impl crate::lift::Target for Mips {
-    fn clone_continuations_in(&self, _: &relift_analyze::Function) -> Vec<u64> {
-        Vec::new()
+    fn clone_continuations_in(&self, f: &relift_analyze::Function) -> Vec<u64> {
+        let mut out = Vec::new();
+        for (&pc, insn) in &f.insts {
+            let relift_analyze::Insn::Lifted(b) = insn else {
+                continue;
+            };
+            if b.insts.iter().any(|i| {
+                matches!(
+                    i.op,
+                    Op::Guard(_, user_fp::FAULT..=user_fp::LAST_FAULT | 0x100d)
+                )
+            }) {
+                out.push(pc);
+                out.push(pc + 4);
+            }
+        }
+        out
     }
 
     fn maps_executable_in(&self, _: &relift_analyze::Function) -> Option<u64> {

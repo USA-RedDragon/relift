@@ -658,6 +658,18 @@ mod hard_float {
     }
 }
 
+mod fpe_signal {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_fpe.S"), b"E", 60);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_fpe.S"), b"E", 60);
+    }
+}
+
 mod file_extra {
     #[test]
     fn o32_be() {
@@ -891,6 +903,7 @@ fn check_source(
     let image = root.join("start");
     relift_cache::write_if_changed(&source, source_bytes).unwrap();
     let hard = source_bytes == include_bytes!("mips_fp.S")
+        || source_bytes == include_bytes!("mips_fpe.S")
         || source_bytes == include_bytes!("mips_signal.S");
     let mut compile = relift_proc::command(clang);
     if let Some(optimization) = optimization {
@@ -939,7 +952,7 @@ fn check_source(
         &root.join("project"),
         &image,
         root.join("cache").to_str().unwrap(),
-        (false, false, true),
+        (source_bytes == include_bytes!("mips_fpe.S"), false, true),
         None,
     );
     let out = run(relift_proc::command(exe)

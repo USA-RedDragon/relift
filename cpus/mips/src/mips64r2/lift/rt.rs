@@ -54,6 +54,14 @@ impl St {
         .fp(b, op, fmt, x, y, g)
     }
 
+    pub(super) fn fp_trap(&mut self, b: &mut Builder, rt: u8, g: Option<Value>) {
+        crate::user_fp::State {
+            core: &mut self.core,
+            status: regs::FCR31,
+        }
+        .trap(b, rt, g);
+    }
+
     pub(super) fn fp_cmp(
         &mut self,
         b: &mut Builder,

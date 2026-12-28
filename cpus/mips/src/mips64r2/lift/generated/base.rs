@@ -42,7 +42,7 @@ fn mtc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 /// `AddS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn adds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -51,16 +51,23 @@ fn adds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x0, 0x10, v4, v5, None);
-    let v7 = b.extract(v6, 0, Width::new(32));
-    let v8 = b.konst(Width::new(32), 0x0);
-    let v9 = b.concat(v8, v7);
-    st.set_fpr(b, (s3) as u8, v9, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
+    let v14 = b.extract(v6, 0, Width::new(32));
+    let v15 = b.konst(Width::new(32), 0x0);
+    let v16 = b.concat(v15, v14);
+    st.set_fpr(b, (s3) as u8, v16, None);
     Ok(())
 }
 
 /// `SubS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn subs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -69,16 +76,23 @@ fn subs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x1, 0x10, v4, v5, None);
-    let v7 = b.extract(v6, 0, Width::new(32));
-    let v8 = b.konst(Width::new(32), 0x0);
-    let v9 = b.concat(v8, v7);
-    st.set_fpr(b, (s3) as u8, v9, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
+    let v14 = b.extract(v6, 0, Width::new(32));
+    let v15 = b.konst(Width::new(32), 0x0);
+    let v16 = b.concat(v15, v14);
+    st.set_fpr(b, (s3) as u8, v16, None);
     Ok(())
 }
 
 /// `MulS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn muls(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -87,16 +101,23 @@ fn muls(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x2, 0x10, v4, v5, None);
-    let v7 = b.extract(v6, 0, Width::new(32));
-    let v8 = b.konst(Width::new(32), 0x0);
-    let v9 = b.concat(v8, v7);
-    st.set_fpr(b, (s3) as u8, v9, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
+    let v14 = b.extract(v6, 0, Width::new(32));
+    let v15 = b.konst(Width::new(32), 0x0);
+    let v16 = b.concat(v15, v14);
+    st.set_fpr(b, (s3) as u8, v16, None);
     Ok(())
 }
 
 /// `DivS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn divs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -105,16 +126,23 @@ fn divs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x3, 0x10, v4, v5, None);
-    let v7 = b.extract(v6, 0, Width::new(32));
-    let v8 = b.konst(Width::new(32), 0x0);
-    let v9 = b.concat(v8, v7);
-    st.set_fpr(b, (s3) as u8, v9, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
+    let v14 = b.extract(v6, 0, Width::new(32));
+    let v15 = b.konst(Width::new(32), 0x0);
+    let v16 = b.concat(v15, v14);
+    st.set_fpr(b, (s3) as u8, v16, None);
     Ok(())
 }
 
 /// `AbsS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn abss(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -122,10 +150,17 @@ fn abss(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x5, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
@@ -146,7 +181,7 @@ fn movs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 /// `NegS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn negs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -154,10 +189,17 @@ fn negs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x7, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
@@ -175,13 +217,20 @@ fn cfc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 /// `Ctc1`.
 ///
-/// Cut: SYS, rGPR.
+/// Cut: MIPS_FpTrap, SYS, rGPR.
 fn ctc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
     let v2 = st.gpr(b, (s1) as u8);
     let v3 = b.extract(v2, 0, Width::new(32));
     st.set_reg(b, "FCR31", v3, None);
+    let v4 = st.reg(b, "FCR31");
+    let v5 = b.extract(v4, 12, Width::new(5));
+    let v6 = b.extract(v4, 7, Width::new(5));
+    let v7 = b.bin(BinOp::And, v5, v6);
+    let v8 = b.konst(Width::new(5), 0x0);
+    let v9 = b.cmp(CmpOp::Ne, v7, v8);
+    st.fp_trap(b, (s1) as u8, Some(v9));
     Ok(())
 }
 
@@ -491,7 +540,7 @@ fn movtd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 /// `SqrtS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn sqrts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -499,16 +548,23 @@ fn sqrts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x4, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `RoundWS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn roundws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -516,16 +572,23 @@ fn roundws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xc, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `TruncWS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn truncws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -533,16 +596,23 @@ fn truncws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xd, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CeilWS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn ceilws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -550,16 +620,23 @@ fn ceilws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xe, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `FloorWS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn floorws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -567,16 +644,23 @@ fn floorws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xf, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CvtDS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn cvtds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -584,13 +668,20 @@ fn cvtds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x21, 0x10, v3, v4, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     st.set_fpr(b, (s2) as u8, v5, None);
     Ok(())
 }
 
 /// `CvtWS`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn cvtws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -598,16 +689,23 @@ fn cvtws(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x24, 0x10, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CFS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -616,12 +714,19 @@ fn cfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x0 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUnS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cuns(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -630,12 +735,19 @@ fn cuns(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x1 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CEqS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn ceqs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -644,12 +756,19 @@ fn ceqs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x2 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUeqS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cueqs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -658,12 +777,19 @@ fn cueqs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x3 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `COltS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn colts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -672,12 +798,19 @@ fn colts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x4 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUltS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cults(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -686,12 +819,19 @@ fn cults(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x5 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `COleS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn coles(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -700,12 +840,19 @@ fn coles(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x6 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUleS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cules(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -714,12 +861,19 @@ fn cules(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x7 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CSfS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn csfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -728,12 +882,19 @@ fn csfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x8 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNgleS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cngles(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -742,12 +903,19 @@ fn cngles(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x9 | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CSeqS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cseqs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -756,12 +924,19 @@ fn cseqs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xa | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNglS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cngls(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -770,12 +945,19 @@ fn cngls(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xb | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CLtS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn clts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -784,12 +966,19 @@ fn clts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xc | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNgeS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cnges(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -798,12 +987,19 @@ fn cnges(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xd | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CLeS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cles(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -812,12 +1008,19 @@ fn cles(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xe | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNgtS`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cngts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -826,12 +1029,19 @@ fn cngts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xf | ((s3) as u32) << 4, 0x10, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `AddD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn addd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -840,13 +1050,20 @@ fn addd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x0, 0x11, v4, v5, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
     st.set_fpr(b, (s3) as u8, v6, None);
     Ok(())
 }
 
 /// `SubD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn subd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -855,13 +1072,20 @@ fn subd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x1, 0x11, v4, v5, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
     st.set_fpr(b, (s3) as u8, v6, None);
     Ok(())
 }
 
 /// `MulD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn muld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -870,13 +1094,20 @@ fn muld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x2, 0x11, v4, v5, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
     st.set_fpr(b, (s3) as u8, v6, None);
     Ok(())
 }
 
 /// `DivD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn divd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -885,13 +1116,20 @@ fn divd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     let v6 = st.fp(b, 0x3, 0x11, v4, v5, None);
+    let v7 = st.reg(b, "FCR31");
+    let v8 = b.extract(v7, 12, Width::new(5));
+    let v9 = b.extract(v7, 7, Width::new(5));
+    let v10 = b.bin(BinOp::And, v8, v9);
+    let v11 = b.konst(Width::new(5), 0x0);
+    let v12 = b.cmp(CmpOp::Ne, v10, v11);
+    st.fp_trap(b, (0x0u128) as u8, Some(v12));
     st.set_fpr(b, (s3) as u8, v6, None);
     Ok(())
 }
 
 /// `SqrtD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn sqrtd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -899,13 +1137,20 @@ fn sqrtd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x4, 0x11, v3, v4, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     st.set_fpr(b, (s2) as u8, v5, None);
     Ok(())
 }
 
 /// `AbsD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn absd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -913,6 +1158,13 @@ fn absd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x5, 0x11, v3, v4, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     st.set_fpr(b, (s2) as u8, v5, None);
     Ok(())
 }
@@ -931,7 +1183,7 @@ fn movd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
 
 /// `NegD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn negd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -939,13 +1191,20 @@ fn negd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x7, 0x11, v3, v4, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     st.set_fpr(b, (s2) as u8, v5, None);
     Ok(())
 }
 
 /// `RoundWD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn roundwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -953,16 +1212,23 @@ fn roundwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xc, 0x11, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `TruncWD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn truncwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -970,16 +1236,23 @@ fn truncwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xd, 0x11, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CeilWD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn ceilwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -987,16 +1260,23 @@ fn ceilwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xe, 0x11, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `FloorWD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn floorwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -1004,16 +1284,23 @@ fn floorwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0xf, 0x11, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CvtSD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn cvtsd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -1021,16 +1308,23 @@ fn cvtsd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x20, 0x11, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CvtWD`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn cvtwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -1038,16 +1332,23 @@ fn cvtwd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x24, 0x11, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CFD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cfd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1056,12 +1357,19 @@ fn cfd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x0 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUnD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cund(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1070,12 +1378,19 @@ fn cund(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x1 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CEqD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn ceqd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1084,12 +1399,19 @@ fn ceqd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x2 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUeqD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cueqd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1098,12 +1420,19 @@ fn cueqd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x3 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `COltD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn coltd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1112,12 +1441,19 @@ fn coltd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x4 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUltD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cultd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1126,12 +1462,19 @@ fn cultd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x5 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `COleD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn coled(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1140,12 +1483,19 @@ fn coled(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x6 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CUleD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn culed(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1154,12 +1504,19 @@ fn culed(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x7 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CSfD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn csfd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1168,12 +1525,19 @@ fn csfd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x8 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNgleD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cngled(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1182,12 +1546,19 @@ fn cngled(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0x9 | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CSeqD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cseqd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1196,12 +1567,19 @@ fn cseqd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xa | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNglD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cngld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1210,12 +1588,19 @@ fn cngld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xb | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CLtD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cltd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1224,12 +1609,19 @@ fn cltd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xc | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNgeD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cnged(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1238,12 +1630,19 @@ fn cnged(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xd | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CLeD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cled(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1252,12 +1651,19 @@ fn cled(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xe | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CNgtD`.
 ///
-/// Cut: MIPS_FpCmp, rFPR.
+/// Cut: MIPS_FpCmp, MIPS_FpTrap, SYS, rFPR.
 fn cngtd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 16) & 0x1f;
@@ -1266,12 +1672,19 @@ fn cngtd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v4 = st.fpr(b, (s2) as u8);
     let v5 = st.fpr(b, (s1) as u8);
     st.fp_cmp(b, 0xf | ((s3) as u32) << 4, 0x11, v4, v5, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     Ok(())
 }
 
 /// `CvtSW`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn cvtsw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -1279,16 +1692,23 @@ fn cvtsw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x20, 0x14, v3, v4, None);
-    let v6 = b.extract(v5, 0, Width::new(32));
-    let v7 = b.konst(Width::new(32), 0x0);
-    let v8 = b.concat(v7, v6);
-    st.set_fpr(b, (s2) as u8, v8, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
+    let v13 = b.extract(v5, 0, Width::new(32));
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.concat(v14, v13);
+    st.set_fpr(b, (s2) as u8, v15, None);
     Ok(())
 }
 
 /// `CvtDW`.
 ///
-/// Cut: MIPS_Fp, rFPR, wFPR.
+/// Cut: MIPS_Fp, MIPS_FpTrap, SYS, rFPR, wFPR.
 fn cvtdw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let w = u128::from(word);
     let s1: u128 = (w >> 11) & 0x1f;
@@ -1296,6 +1716,13 @@ fn cvtdw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v3 = st.fpr(b, (s1) as u8);
     let v4 = st.fpr(b, (0x0u128) as u8);
     let v5 = st.fp(b, 0x21, 0x14, v3, v4, None);
+    let v6 = st.reg(b, "FCR31");
+    let v7 = b.extract(v6, 12, Width::new(5));
+    let v8 = b.extract(v6, 7, Width::new(5));
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let v10 = b.konst(Width::new(5), 0x0);
+    let v11 = b.cmp(CmpOp::Ne, v9, v10);
+    st.fp_trap(b, (0x0u128) as u8, Some(v11));
     st.set_fpr(b, (s2) as u8, v5, None);
     Ok(())
 }

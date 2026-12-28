@@ -118,6 +118,7 @@ const CUT: &[&str] = &[
     "MIPS_Fp",
     "MIPS_FpCmp",
     "MIPS_FpUnimpl",
+    "MIPS_FpTrap",
     "MIPS_Random",
     "MIPS_Tlb",
     "MIPS_Cache",
@@ -541,6 +542,12 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             exception(g, &e, Some(&a[1]))?
         }
         "MIPS_FpUnimpl" => exception(g, "FPE", None)?,
+        "MIPS_FpTrap" => {
+            let rt = reg_no(g, &a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.fp_trap(b, {rt}, {gd});"));
+            V::Unit
+        }
         "checkCP0Access" | "MIPS_Cop1Usable" | "MIPS_Cop2Usable" => {
             let n = match name {
                 "checkCP0Access" => 0,

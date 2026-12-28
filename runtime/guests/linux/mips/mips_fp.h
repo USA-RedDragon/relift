@@ -10,7 +10,18 @@ typedef struct lx_fp_result {
 
 static inline uint32_t lx_fp_status(uint32_t s, unsigned flags)
 {
-    return (s & ~UINT32_C(0x3f000)) | (flags << 12) | (flags << 2);
+    unsigned sticky = ((s >> 7) & flags) ? 0 : flags;
+    return (s & ~UINT32_C(0x3f000)) | (flags << 12) | (sticky << 2);
+}
+
+static inline int lx_fp_code(uint32_t s)
+{
+    unsigned cause = s >> 12;
+    if (cause & RL_SF_V) return 7;
+    if (cause & RL_SF_Z) return 3;
+    if (cause & RL_SF_O) return 4;
+    if (cause & RL_SF_U) return 5;
+    return 6;
 }
 
 static inline bool lx_fp_snan(bool d, uint64_t x)
@@ -107,6 +118,8 @@ static inline uint32_t lx_fp_compare(bool d, uint32_t s, uint64_t x, uint64_t y,
     rl_sf_order order = rl_sf_compare(d, x, y);
     unsigned flags = order == RL_SF_UNORDERED && ((cond & 8) || lx_fp_snan(d, x) || lx_fp_snan(d, y)) ? RL_SF_V : 0;
     unsigned bit = order == RL_SF_UNORDERED ? 1 : order == RL_SF_EQUAL ? 2 : order == RL_SF_LESS ? 4 : 0;
+    if ((s >> 7) & flags)
+        return lx_fp_status(s, flags);
     unsigned cc = cond >> 4;
     uint32_t mask = UINT32_C(1) << (cc ? 24 + cc : 23);
     return lx_fp_status(s & ~mask, flags) | ((cond & bit) ? mask : 0);

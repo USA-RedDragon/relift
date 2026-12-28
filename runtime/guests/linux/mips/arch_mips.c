@@ -127,6 +127,17 @@ uint64_t rl_mips_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 
 int rl_mips_fault(rl_ctx *c, uint8_t *mem, uint32_t cause, uint64_t pc, uint64_t insn)
 {
+    if ((cause & ~UINT32_C(63)) == UINT32_C(0x2000)) {
+        c->pc = pc;
+        c->excl.armed = false;
+        uint32_t value = cause & 31;
+        c->fcr31 = (cause & 32) ? (uint32_t)c->r[value] : (c->fcr31 & ~UINT32_C(0x3f000)) | (value << 12);
+        lx_signal_raise(L_SIGFPE, lx_fp_code(c->fcr31));
+        int rc = lx_signal_deliver(c, mem);
+        if (rc != RL_OK)
+            return rc;
+        return (int)rl_mips_ret_elsewhere(c, pc, pc);
+    }
     if (cause == UINT32_C(0x100d)) {
         unsigned code = (insn & UINT64_C(0xfc000000)) ? 0 : (unsigned)(insn >> 6) & 1023u;
         if (code == 0 || code == 7) {
