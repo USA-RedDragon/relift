@@ -639,6 +639,18 @@ mod file_proc {
     }
 }
 
+mod hard_float {
+    #[test]
+    fn o32_be() {
+        super::check_program("mips", 4001, include_bytes!("mips_fp.S"), b"F", 57);
+    }
+
+    #[test]
+    fn o32_le() {
+        super::check_program("mipsel", 4246, include_bytes!("mips_fp.S"), b"F", 57);
+    }
+}
+
 mod file_threads {
     #[test]
     fn o32_be() {
@@ -859,6 +871,7 @@ fn check_source(
     });
     let image = root.join("start");
     relift_cache::write_if_changed(&source, source_bytes).unwrap();
+    let hard = source_bytes == include_bytes!("mips_fp.S");
     let mut compile = relift_proc::command(clang);
     if let Some(optimization) = optimization {
         compile.args([optimization, "-ffreestanding", "-fno-builtin", "-G0"]);
@@ -869,7 +882,7 @@ fn check_source(
         .args([
             "-march=mips32r2",
             "-mabi=32",
-            "-msoft-float",
+            if hard { "-mhard-float" } else { "-msoft-float" },
             "-mno-abicalls",
             "-fno-pic",
             "-fuse-ld=lld",
@@ -888,7 +901,7 @@ fn check_source(
         let oracle = run(relift_proc::command("timeout")
             .args(["-k", "10", "10"])
             .arg(qemu)
-            .args(["-cpu", "24Kc"])
+            .args(["-cpu", if hard { "24Kf" } else { "24Kc" }])
             .current_dir(&root)
             .arg(&image));
         let qemu_trap = source_bytes == include_bytes!("mips_fault_signal.S")
