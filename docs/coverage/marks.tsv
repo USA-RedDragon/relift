@@ -308,6 +308,7 @@ guests/3ds/formats/src/cro.rs	coverage	3ds/formats	cro.header cro.segments cro.e
 guests/3ds/formats/src/bcfnt.rs	coverage	3ds/formats	font.cfnt font.tglp font.cwdh font.cmap
 guests/3ds/formats/src/shared_font.rs	coverage	3ds/formats	font.cfnu
 guests/3ds/stage/src/lib.rs	coverage	3ds/formats	ncsd.header ncsd.partitions ncsd.contents
+guests/3ds/stage/src/cia.rs	coverage	3ds/formats	cia.header cia.index cia.ticket cia.tmd cia.contents
 guests/nds/formats/src/header.rs	coverage	nds/formats	hdr.title hdr.gamecode hdr.makercode hdr.unitcode hdr.seed hdr.capacity hdr.version hdr.autostart hdr.arm9 hdr.arm7 hdr.fnt hdr.fat hdr.ovt hdr.securecrc hdr.usedsize hdr.headersize hdr.logo hdr.crc hdr.region hdr.portsettings hdr.autoload hdr.nand hdr.debug
 guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon.crc icon.bitmap icon.titles icon.anim
 guests/nds/formats/src/fs.rs	coverage	nds/formats	fs.fnt fs.fat

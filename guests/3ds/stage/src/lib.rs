@@ -1,4 +1,4 @@
-//! The Nintendo 3DS stage: `relift import` of a 3DSX, decrypted CXI or plaintext CCI,
+//! The Nintendo 3DS stage: `relift import` of a 3DSX or decrypted CXI, CCI or CIA,
 //! and `relift build` and `relift run` of it on this host.
 //!
 //! The import copies the file into the project's import directory and
@@ -25,11 +25,13 @@ use relift_info::Save;
 use relift_progress::{Line, Paint, duration, noun};
 use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
+mod cia;
+
 /// The stage of the guest table.
 pub const STAGE: Stage = Stage {
     key: "3ds",
     label: "Nintendo 3DS",
-    input: "a 3DSX, decrypted CXI, or CCI with a decrypted executable partition",
+    input: "a 3DSX, decrypted CXI, or CCI/CIA with a decrypted executable",
     dev_build: true,
     package: Package::Never,
     sysroot: false,
@@ -128,6 +130,7 @@ pub enum Input {
     /// A decrypted CXI (an executable NCCH).
     Cxi,
     Cci,
+    Cia,
 }
 
 impl Input {
@@ -136,6 +139,7 @@ impl Input {
             Input::X3dsx => X3DSX_FILE,
             Input::Cxi => CXI_FILE,
             Input::Cci => "program.cci",
+            Input::Cia => "program.cia",
         }
     }
 
@@ -144,6 +148,7 @@ impl Input {
             Input::X3dsx => "3dsx",
             Input::Cxi => "cxi",
             Input::Cci => "cci",
+            Input::Cia => "cia",
         }
     }
 }
@@ -158,6 +163,7 @@ pub fn kind_of(head: &[u8]) -> Option<Input> {
     match head.get(0x100..0x104) {
         Some(b"NCCH") => Some(Input::Cxi),
         Some(b"NCSD") => Some(Input::Cci),
+        _ if cia::recognizes(head) => Some(Input::Cia),
         _ => None,
     }
 }
@@ -166,7 +172,7 @@ pub fn kind_of(head: &[u8]) -> Option<Input> {
 #[must_use]
 pub fn is_input(path: &Path) -> bool {
     let named = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["cxi", "app", "ncch", "3dsx", "cci", "3ds"]
+        ["cxi", "app", "ncch", "3dsx", "cci", "3ds", "cia"]
             .iter()
             .any(|x| e.eq_ignore_ascii_case(x))
     });
@@ -227,24 +233,29 @@ fn cci_partition(bytes: &[u8]) -> Result<&[u8], BoxError> {
         occupied.push(start..end);
     }
     let cx = selected.ok_or("NCSD has no executable partition zero")?;
+    bounded_cxi(cx)
+}
+
+fn bounded_cxi(cx: &[u8]) -> Result<&[u8], BoxError> {
     let ncch = relift_3ds_formats::Ncch::parse(cx)?;
     let header = ncch.header();
     if !header.flags.is_executable() {
-        return Err("NCSD partition zero is not an executable NCCH".into());
+        return Err("selected content is not an executable NCCH".into());
     }
     let size = usize::try_from(header.content_size)?;
     if size < 0x200 {
-        return Err("invalid NCCH content size in partition zero".into());
+        return Err("invalid selected NCCH content size".into());
     }
     cx.get(..size)
-        .ok_or_else(|| "NCCH content exceeds partition zero".into())
+        .ok_or_else(|| "NCCH content exceeds its container extent".into())
 }
 
 fn executable(input: Input, bytes: &[u8]) -> Result<(Input, &[u8]), BoxError> {
-    if input == Input::Cci {
-        return Ok((Input::Cxi, cci_partition(bytes)?));
+    match input {
+        Input::Cci => Ok((Input::Cxi, cci_partition(bytes)?)),
+        Input::Cia => Ok((Input::Cxi, bounded_cxi(cia::boot_content(bytes)?)?)),
+        Input::X3dsx | Input::Cxi => Ok((input, bytes)),
     }
-    Ok((input, bytes))
 }
 
 fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxError> {
@@ -266,8 +277,8 @@ fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxE
 /// written.
 pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let input =
-        kind_of(&bytes).ok_or_else(|| format!("{}: not a 3DSX, CXI or CCI", path.display()))?;
+    let input = kind_of(&bytes)
+        .ok_or_else(|| format!("{}: not a 3DSX, CXI, CCI or CIA", path.display()))?;
     let program = units(input, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let upload_count = relift_3ds::dsp::upload_count(executable(input, &bytes)?.1)?;
     if upload_count != 0 {
@@ -400,9 +411,10 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         "3dsx" => Input::X3dsx,
         "cxi" => Input::Cxi,
         "cci" => Input::Cci,
+        "cia" => Input::Cia,
         other => {
             return Err(
-                format!("relift.toml: game.format {other:?} is not 3dsx, cxi or cci").into(),
+                format!("relift.toml: game.format {other:?} is not 3dsx, cxi, cci or cia").into(),
             );
         }
     };
@@ -467,7 +479,7 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
                 }),
             }
         }
-        Input::Cci => return Err("expected a selected CCI executable partition".into()),
+        Input::Cci | Input::Cia => return Err("expected a selected executable NCCH".into()),
     })
 }
 
@@ -767,6 +779,112 @@ mod tests {
         let c = relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
         assert_eq!(kind_of(&c), Some(Input::Cxi));
         assert_eq!(kind_of(&[0u8; 0x200]), None);
+    }
+
+    #[test]
+    fn fixed_ncch_and_ncsd_magic_win_over_a_cia_header_prefix() {
+        let mut cxi = [0; 0x104];
+        cxi[..4].copy_from_slice(&0x2020u32.to_le_bytes());
+        cxi[0x100..].copy_from_slice(b"NCCH");
+        let mut cci = cxi;
+        cci[0x100..].copy_from_slice(b"NCSD");
+        assert_eq!(
+            [kind_of(&cxi), kind_of(&cci)],
+            [Some(Input::Cxi), Some(Input::Cci)]
+        );
+    }
+
+    #[test]
+    fn a_plain_cia_imports_the_present_boot_content() -> Result<(), BoxError> {
+        use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch, words};
+
+        let title = ExHeaderSpec::default().program_id.to_be_bytes();
+        let text = words(&[0xE12F_FF1E]);
+        let mut code = vec![0; 0x2100];
+        code[..text.len()].copy_from_slice(&text);
+        let cx = ncch(&NcchSpec {
+            exheader: Some(ExHeaderSpec {
+                text: (0x0010_0000, 4),
+                ..Default::default()
+            }),
+            code,
+            ..Default::default()
+        });
+        let ticket_at = 0x2040;
+        let tmd_at = 0x2300;
+        let records_at = tmd_at + 0x140 + 0x9C4;
+        let content_at = 0x2EC0;
+        let first_size = 0x30;
+        let second_size = 0x40;
+        let boot_at = content_at + 0x40 + second_size;
+        let total = boot_at - content_at + cx.len();
+        let mut cia = vec![0; content_at + total];
+        cia[..4].copy_from_slice(&0x2020u32.to_le_bytes());
+        cia[0x0C..0x10].copy_from_slice(&0x2A4u32.to_le_bytes());
+        cia[0x10..0x14].copy_from_slice(&0xB94u32.to_le_bytes());
+        cia[0x18..0x20].copy_from_slice(&(total as u64).to_le_bytes());
+        cia[0x20] = 0x11;
+        cia[0x21] = 0x08;
+        for start in [ticket_at, tmd_at] {
+            cia[start..start + 4].copy_from_slice(&0x0001_0004u32.to_be_bytes());
+        }
+        let ticket_title = ticket_at + 0x140 + 0x9C;
+        cia[ticket_title..ticket_title + 8].copy_from_slice(&title);
+        let tmd = tmd_at + 0x140;
+        cia[tmd + 0x4C..tmd + 0x54].copy_from_slice(&title);
+        cia[tmd + 0x9E..tmd + 0xA0].copy_from_slice(&3u16.to_be_bytes());
+        cia[tmd + 0xA0..tmd + 0xA2].copy_from_slice(&3u16.to_be_bytes());
+        for (record, (index, size)) in [(7u16, first_size), (12, second_size), (3, cx.len())]
+            .into_iter()
+            .enumerate()
+        {
+            let at = records_at + record * 0x30;
+            cia[at + 4..at + 6].copy_from_slice(&index.to_be_bytes());
+            cia[at + 8..at + 16].copy_from_slice(&(size as u64).to_be_bytes());
+        }
+        cia[boot_at..].copy_from_slice(&cx);
+
+        let input = kind_of(&cia).ok_or("CIA header was not detected")?;
+        assert_eq!(&units(input, &cia)?.units[0].text.bytes, &text);
+
+        let mut sixteen = cia.clone();
+        sixteen.drain(content_at + first_size..content_at + 0x40);
+        sixteen[0x18..0x20].copy_from_slice(&((total - 0x10) as u64).to_le_bytes());
+        assert_eq!(&units(input, &sixteen)?.units[0].text.bytes, &text);
+
+        let rejects = |bytes: &[u8], reason: &str| -> Result<(), BoxError> {
+            let Err(err) = units(input, bytes) else {
+                return Err(format!("import must refuse {reason}").into());
+            };
+            assert!(err.to_string().contains(reason), "expected {reason}: {err}");
+            Ok(())
+        };
+        rejects(
+            &cia[..cia.len() - 1],
+            "CIA content section exceeds file bounds",
+        )?;
+        cia[0x20] |= 0x40;
+        rejects(&cia, "CIA bitmap index 0x0001 has no TMD record")?;
+        cia[0x20] &= !0x40;
+        let mut sparse = cia.clone();
+        sparse[0x21] = 0;
+        sparse.drain(content_at + 0x40..boot_at);
+        sparse[0x18..0x20].copy_from_slice(&((total - second_size) as u64).to_le_bytes());
+        rejects(
+            &sparse,
+            "CIA TMD record 0x000c is absent from the content bitmap",
+        )?;
+
+        let boot_size_at = records_at + 2 * 0x30 + 8;
+        cia[boot_size_at..boot_size_at + 8].copy_from_slice(&((total + 1) as u64).to_be_bytes());
+        rejects(&cia, "CIA content ranges exceed the declared section")?;
+        cia[boot_size_at..boot_size_at + 8].copy_from_slice(&(cx.len() as u64).to_be_bytes());
+        cia[ticket_title] ^= 1;
+        rejects(&cia, "CIA ticket and title metadata disagree on title ID")?;
+        cia[ticket_title] ^= 1;
+        cia[records_at + 7] = 1;
+        rejects(&cia, "encrypted CIA content 0x0007")?;
+        Ok(())
     }
 
     #[test]
