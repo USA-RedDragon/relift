@@ -8,6 +8,8 @@
 #include "nvn/nvn_attr.h"
 #include "nvn/nvn_stats.h"
 #include "nvn/nvn_priv.h"
+#include "nvn/nvn_capture.h"
+#include "nvn/nvn_watch.h"
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_module.h"
@@ -898,6 +900,175 @@ TEST(nvn_xfb_mirrored_counts_move_on_the_device_in_command_order)
     xfb_counts_in_order(true);
     CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
 }
+
+static bool refuse_bind_copy(uint64_t guest, uint64_t size)
+{
+    (void)guest;
+    (void)size;
+    return false;
+}
+
+static void deferred_cut_case(bool reject)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), storage = heap + 0x100000;
+    if (!T_NEED_NVN_READY())
+        return;
+    CHECK(nvn_pool_make(heap, storage, 0x40000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(heap);
+    nvn_cmdset *set = calloc(1, sizeof *set + 2 * sizeof(nvn_cmd));
+    CHECK(set);
+    set->refs = 1;
+    set->n = 2;
+    set->cmds[0] = (nvn_cmd){ .op = NVN_CMD_BIND_TEXTURES_DEFERRED, .x = { 0, 0, 0, 1, gpu + 0x40 } };
+    set->cmds[1] = (nvn_cmd){ .op = NVN_CMD_REPORT_VALUE, .x = { 0, 53, gpu + 0x40 } };
+    rl_st32(t_mem(), storage + 0x40, 41);
+    nvn_deferred_snap producer, consumer;
+    if (reject)
+        nvn_range_read_guard = refuse_bind_copy;
+    nvn_deferred_take(&producer, t_mem(), set);
+    nvn_range_read_guard = NULL;
+    CHECK_EQ(producer.n, reject ? 0u : 1u);
+    set->n = 1;
+    uint64_t cut;
+    if (!reject) {
+        cut = nvn_deferred_write_begin();
+        nvn_publish((nvn_guest_view){ 0 }, storage + 0x40, 16, 53, 67);
+        nvn_deferred_write_end();
+        CHECK_EQ(rl_ld64(t_mem(), storage + 0x48), 67u);
+        rl_st32(t_mem(), storage + 0x40, 101);
+    }
+    nvn_deferred_take(&consumer, t_mem(), set);
+    CHECK_EQ(consumer.n, 1u);
+    if (reject) {
+        cut = nvn_deferred_write_begin();
+        nvn_publish((nvn_guest_view){ 0 }, storage + 0x40, 16, 53, 67);
+        nvn_deferred_write_end();
+    }
+    nvn_deferred_publish(cut, 1, 1, storage + 0x40, 53, 67, 0);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay rr = { .c = c, .mem = t_mem(), .st = &st, .submit = 2, .deferred = &consumer };
+    nvn_lock();
+    int rc = nvn_vk_cmd(&rr, set->cmds);
+    nvn_unlock();
+    uint32_t seen = rl_ld32(st.bank2[0], NVN_BANK2_TEXTURES);
+    nvn_deferred_drop(&consumer);
+    nvn_deferred_drop(&producer);
+    nvn_cmdset_release(set);
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(seen, reject ? 53u : 101u);
+}
+
+TEST(nvn_deferred_cut_preserves_a_cpu_store_after_report_visibility)
+{
+    deferred_cut_case(false);
+}
+
+TEST(nvn_deferred_cut_keeps_a_producer_after_a_failed_copy)
+{
+    deferred_cut_case(true);
+}
+
+#if defined(__linux__)
+typedef struct bind_fault_case {
+    replay r;
+    uint64_t at, hp, gpu, off;
+    VkBuffer buf;
+    pthread_t worker;
+    unsigned reads, phase;
+    bool started, protected;
+} bind_fault_case;
+
+static _Thread_local bind_fault_case *bind_case;
+
+static void *bind_fault_publish(void *arg)
+{
+    bind_fault_case *b = arg;
+    uint64_t cut = nvn_deferred_write_begin();
+    __atomic_store_n(&b->phase, 1, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&b->phase, __ATOMIC_ACQUIRE) == 1)
+        sched_yield();
+    nvn_publish((nvn_guest_view){ 0 }, b->at + b->hp, 16, 53, 71);
+    nvn_deferred_write_end();
+    nvn_deferred_publish(cut, 1, 0, b->at + b->hp, 53, 71, 0);
+    return NULL;
+}
+
+static bool bind_fault_preflight(uint64_t guest, uint64_t size)
+{
+    bind_fault_case *b = bind_case;
+    if (size != 16 || guest != b->at + b->reads * b->hp)
+        return false;
+    if (++b->reads == 1)
+        return true;
+    nvn_range_read_guard = NULL;
+    if (!nvn_mirror_sync(&b->r, false) || !nvn_vk_begin(&b->r))
+        return false;
+    VK(vkCmdFillBuffer)(g.cb, b->buf, b->off, b->hp * 2, 37);
+    nvn_vk_barrier(g.cb);
+    nvn_mirror_written(b->gpu, b->hp * 2);
+    if (!nvn_vk_flush(&b->r))
+        return false;
+    b->protected = nvn_track_pend_any(b->at, 16) && nvn_track_pend_any(b->at + b->hp, 16);
+    b->started = pthread_create(&b->worker, NULL, bind_fault_publish, b) == 0;
+    if (!b->started)
+        return false;
+    while (!__atomic_load_n(&b->phase, __ATOMIC_ACQUIRE))
+        sched_yield();
+    __atomic_store_n(&b->phase, 2, __ATOMIC_RELEASE);
+    return true;
+}
+
+TEST(nvn_deferred_cut_faults_after_preflight_while_publishing)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!T_NEED_NVN_READY())
+        return;
+    nvn_mirror_on_demand_force(1);
+    nvn_mirror_check_force(1, 0);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    CHECK(nvn_pool_make(heap, at, 32 * hp, 0));
+    bind_fault_case b = { .r = { .c = c, .mem = t_mem() }, .hp = hp, .at = at + 8 * hp,
+                          .gpu = nvn_pool_gpu(heap) + 8 * hp };
+    void *buf = NULL;
+    CHECK(nvn_guest_buffer(b.at, 2 * hp, &buf, &b.off));
+    b.buf = buf;
+    nvn_cmdset *set = calloc(1, sizeof *set + 2 * sizeof(nvn_cmd));
+    CHECK(set);
+    set->refs = 1;
+    set->n = 2;
+    for (unsigned i = 0; i < 2; i++)
+        set->cmds[i] = (nvn_cmd){ .op = NVN_CMD_BIND_TEXTURES_DEFERRED, .x = { 0, 0, i, 1, b.gpu + i * hp } };
+    nvn_deferred_snap snap, producer = { 0 };
+    nvn_deferred_producer(&producer);
+    nvn_mirror_check before, after;
+    nvn_mirror_check_take(&before);
+    bind_case = &b;
+    nvn_range_read_guard = bind_fault_preflight;
+    nvn_deferred_take(&snap, t_mem(), set);
+    nvn_range_read_guard = NULL;
+    bind_case = NULL;
+    if (b.started)
+        CHECK_EQ(pthread_join(b.worker, NULL), 0);
+    nvn_mirror_check_take(&after);
+    nvn_deferred_drop(&producer);
+    CHECK(b.protected && b.started);
+    CHECK_EQ(snap.n, 2u);
+    CHECK(after.land[NVN_LAND_READ] > before.land[NVN_LAND_READ]);
+    CHECK(after.land[NVN_LAND_WRITE] > before.land[NVN_LAND_WRITE]);
+    CHECK_EQ(rl_ld32(snap.bytes, snap.at[0]), 37u);
+    CHECK_EQ(rl_ld32(snap.bytes, snap.at[1]), 53u);
+    CHECK_EQ(rl_ld64(snap.bytes, snap.at[1] + 8), 71u);
+    nvn_deferred_drop(&snap);
+    nvn_cmdset_release(set);
+    nvn_mirror_check_force(-1, 0);
+    nvn_mirror_on_demand_force(-1);
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
+}
+#endif
 
 TEST(nvn_deferred_binding_orders_published_reports_by_submit_and_position)
 {

@@ -360,6 +360,7 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
         }
         pthread_mutex_unlock(&rq.mu);
         uint64_t ticks = nvn_gpu_ticks(when);
+        uint64_t cut = nvn_deferred_write_begin();
         if (skip) {
             publish_half(e, 0, value, skip);
             __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -373,7 +374,8 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
         } else {
             nvn_publish((nvn_guest_view){ 0 }, e->addr, 16, value, ticks);
         }
-        nvn_deferred_publish(e->submit, e->pos, e->addr, value, ticks, skip);
+        nvn_deferred_write_end();
+        nvn_deferred_publish(cut, e->submit, e->pos, e->addr, value, ticks, skip);
         pthread_mutex_lock(&rq.mu);
         rq.publishing = NULL;
         pthread_cond_broadcast(&rq.cv);
@@ -1178,11 +1180,13 @@ static void report_write(const replay *r, uint64_t at, uint64_t value)
     uint8_t b[16];
     rl_st64(b, 0, value);
     rl_st64(b, 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+    uint64_t cut = nvn_deferred_write_begin();
     if (nvn_replay_writes_on())
         nvn_replay_write(NVN_RW_REPORT, (nvn_guest_view){ 0 }, at, b, sizeof b);
     else
         nvn_copy((nvn_guest_view){ 0 }, at, b, sizeof b);
-    nvn_deferred_publish(r->submit, r->pos, at, value, rl_ld64(b, 8), 0);
+    nvn_deferred_write_end();
+    nvn_deferred_publish(cut, r->submit, r->pos, at, value, rl_ld64(b, 8), 0);
 }
 
 /** @brief Queue one four-word report or, without timestamp queries, write it after the preceding work. */
@@ -1258,8 +1262,10 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
         if (!nvn_vk_flush(r) || !nvn_vk_reading_guest(at, sizeof words))
             return nvn_vk_stop(r, "the host device failed a submit");
         nvn_span_touch(at, sizeof words);
+        uint64_t cut = nvn_deferred_write_begin();
         nvn_replay_write(NVN_RW_REPORT, view, at, words, sizeof words);
-        nvn_deferred_publish(r->submit, r->pos, at, 0, 0, 0);
+        nvn_deferred_write_end();
+        nvn_deferred_publish(cut, r->submit, r->pos, at, 0, 0, 0);
         return RL_OK;
     }
     bool counted = type != 0 && type != NVN_COUNTER_TIMESTAMP_TOP;

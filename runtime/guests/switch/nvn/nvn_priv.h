@@ -2309,7 +2309,10 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
 void nvn_deferred_drop(nvn_deferred_snap *snap);
 void nvn_deferred_producer(nvn_deferred_snap *snap);
 bool nvn_counters_have_reports(void);
-void nvn_deferred_publish(uint64_t submit, uint32_t pos, uint64_t addr, uint64_t value, uint64_t ticks, unsigned skip);
+uint64_t nvn_deferred_write_begin(void);
+void nvn_deferred_write_end(void);
+void nvn_deferred_publish(uint64_t cut, uint64_t submit, uint32_t pos, uint64_t addr, uint64_t value,
+                          uint64_t ticks, unsigned skip);
 bool nvn_deferred_overlay(const nvn_deferred_snap *snap, uint32_t i, uint64_t submit, uint32_t pos, uint8_t **out);
 uint64_t nvn_deferred_address(const nvn_deferred_snap *snap, uint32_t i);
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */

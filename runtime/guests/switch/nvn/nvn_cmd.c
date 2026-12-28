@@ -1406,6 +1406,7 @@ typedef struct deferred_update {
 typedef struct nvn_deferred_reports {
     struct nvn_deferred_reports *next, *prev;
     deferred_update *updates;
+    uint64_t registration;
     uint32_t n;
     bool failed;
     _Atomic bool changed;
@@ -1427,6 +1428,26 @@ void nvn_deferred_producer(nvn_deferred_snap *snap)
 
 static pthread_mutex_t deferred_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic(deferred_reports *) deferred_head;
+static pthread_cond_t deferred_idle = PTHREAD_COND_INITIALIZER;
+static uint32_t publishing;
+static uint64_t registration;
+
+uint64_t nvn_deferred_write_begin(void)
+{
+    pthread_mutex_lock(&deferred_mu);
+    publishing++;
+    uint64_t cut = registration;
+    pthread_mutex_unlock(&deferred_mu);
+    return cut;
+}
+
+void nvn_deferred_write_end(void)
+{
+    pthread_mutex_lock(&deferred_mu);
+    if (!--publishing)
+        pthread_cond_broadcast(&deferred_idle);
+    pthread_mutex_unlock(&deferred_mu);
+}
 
 static void deferred_remove(deferred_reports *p)
 {
@@ -1451,12 +1472,15 @@ static bool before_bind(const deferred_update *u, uint64_t submit, uint32_t pos)
     return u->submit < submit || (u->submit == submit && u->pos < pos);
 }
 
-void nvn_deferred_publish(uint64_t submit, uint32_t pos, uint64_t addr, uint64_t value, uint64_t ticks, unsigned skip)
+void nvn_deferred_publish(uint64_t cut, uint64_t submit, uint32_t pos, uint64_t addr, uint64_t value,
+                          uint64_t ticks, unsigned skip)
 {
     if (!deferred_head || (skip & 0xffffu) == 0xffffu)
         return;
     pthread_mutex_lock(&deferred_mu);
     for (deferred_reports *p = deferred_head; p; p = p->next) {
+        if (p->registration > cut)
+            continue;
         uint32_t i = 0;
         while (i < p->n && (addr >= p->ranges[i].addr + p->ranges[i].size || addr + 16 <= p->ranges[i].addr))
             i++;
@@ -1531,6 +1555,15 @@ void nvn_deferred_drop(nvn_deferred_snap *snap)
     *snap = (nvn_deferred_snap){ 0 };
 }
 
+static void discard_bind_copy(nvn_deferred_snap *snap)
+{
+    nvn_deferred_snap keep = { .producer = snap->producer, .indirect = snap->indirect };
+    snap->producer = false;
+    snap->indirect = NULL;
+    nvn_deferred_drop(snap);
+    *snap = keep;
+}
+
 static bool capture_deferred(const nvn_cmd *e)
 {
     if (e->op == NVN_CMD_REPORT_VALUE || e->op == NVN_CMD_REPORT_COUNTER)
@@ -1563,7 +1596,7 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
     uint64_t total = extra + (uint64_t)snap->n * (sizeof *snap->at + sizeof *snap->e) + bytes;
     uint8_t *block = total <= SIZE_MAX ? malloc((size_t)total) : NULL;
     if (!block) {
-        nvn_deferred_drop(snap);
+        discard_bind_copy(snap);
         return;
     }
     snap->at = (uint64_t *)(block + extra);
@@ -1579,21 +1612,32 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
             p->ranges[i].addr = nvn_gpu_guest(e->x[4]);
             p->ranges[i].size = e->x[3] * 16;
         }
+        for (uint32_t i = 0; i < p->n; i++) {
+            if (!nvn_rd("deferred bind snapshot", mem, p->ranges[i].addr, p->ranges[i].size)) {
+                snap->reports = NULL;
+                snap->at = NULL;
+                free(p);
+                discard_bind_copy(snap);
+                return;
+            }
+        }
         pthread_mutex_lock(&deferred_mu);
+        while (publishing)
+            pthread_cond_wait(&deferred_idle, &deferred_mu);
+        p->registration = ++registration;
         p->next = deferred_head;
         if (p->next)
             p->next->prev = p;
         deferred_head = p;
-        pthread_mutex_unlock(&deferred_mu);
     }
     uint64_t offset = 0;
     for (uint32_t i = 0; i < snap->n; i++) {
         const nvn_cmd *e = snap->refs[i].e;
         uint64_t len = e->x[3] * 16;
         uint64_t guest = track ? snap->reports->ranges[i].addr : nvn_gpu_guest(e->x[4]);
-        const void *data = nvn_rd("deferred bind snapshot", mem, guest, len);
+        const void *data = track ? mem + guest : nvn_rd("deferred bind snapshot", mem, guest, len);
         if (!data) {
-            nvn_deferred_drop(snap);
+            discard_bind_copy(snap);
             return;
         }
         memcpy(snap->bytes + offset, data, len);
@@ -1601,6 +1645,8 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
         snap->at[i] = offset;
         offset += len;
     }
+    if (track)
+        pthread_mutex_unlock(&deferred_mu);
 }
 
 static void async_submit_run(void *arg)
