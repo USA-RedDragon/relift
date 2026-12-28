@@ -78,7 +78,7 @@ struct Project {
 impl Project {
     fn new(name: &str) -> Option<Project> {
         if relift_build::find_tool("clang").is_none() {
-            eprintln!("skipped: no clang on PATH");
+            relift_build::skip_test("no clang on PATH");
             return None;
         }
         let root = tiny::scratch(name);

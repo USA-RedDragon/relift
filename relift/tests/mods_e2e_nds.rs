@@ -135,7 +135,7 @@ impl Project {
 
     fn with_arm9(name: &str, mods: &[(&str, &str)], code: &[u8]) -> Option<Project> {
         if relift_build::find_tool("clang").is_none() {
-            eprintln!("skipped: no clang on PATH");
+            relift_build::skip_test("no clang on PATH");
             return None;
         }
         let root = tiny::scratch(name);
