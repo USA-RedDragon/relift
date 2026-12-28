@@ -316,3 +316,13 @@ fn local_sample_is_found_completely() {
     assert!(d.instructions > 0);
     assert!(d.unlifted.is_empty());
 }
+
+#[test]
+fn instruction_stamp_keeps_the_bytes_after_the_stop() {
+    let mut s = spec();
+    s.code[0x35..0x38].copy_from_slice(&[0x11, 0x22, 0x33]);
+    let p = Program::parse(&synth::build(&s)).unwrap();
+    let d = discover(&p);
+    let stop = d.unlifted.iter().find(|u| u.at == at(0x30)).unwrap();
+    assert_eq!(stop.raw, 0xc5f5_fec2_c311_2233);
+}

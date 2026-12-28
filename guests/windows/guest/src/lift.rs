@@ -33,19 +33,9 @@ pub trait Target: Frontend + Sync {
     fn as_frontend(&self) -> &(dyn Frontend + Sync);
 }
 
-/// The first eight bytes of the x86 instruction at `pc`, big-endian.
-fn x86_raw(module: &Module, pc: u64) -> u64 {
-    module.bytes_at(pc).map_or(0, |b| {
-        let mut w = [0u8; 8];
-        let n = b.len().min(8);
-        w[..n].copy_from_slice(&b[..n]);
-        u64::from_be_bytes(w)
-    })
-}
-
 impl Target for X64 {
     fn raw(&self, module: &Module, pc: u64) -> u64 {
-        x86_raw(module, pc)
+        module.instruction_prefix(pc)
     }
 
     fn as_frontend(&self) -> &(dyn Frontend + Sync) {
@@ -55,7 +45,7 @@ impl Target for X64 {
 
 impl Target for X86 {
     fn raw(&self, module: &Module, pc: u64) -> u64 {
-        x86_raw(module, pc)
+        module.instruction_prefix(pc)
     }
 
     fn as_frontend(&self) -> &(dyn Frontend + Sync) {

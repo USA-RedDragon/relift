@@ -69,3 +69,16 @@ fn a_constant_inside_the_bound_keeps_the_checks_entries() {
     let a = discover(&X64::WIN64, &module(1));
     assert_eq!(a.functions[&(BASE + 0x1000)].tables[&JMP], cases(3));
 }
+
+#[test]
+fn instruction_stamp_matches_across_both_x86_modes() {
+    use relift_windows::lift::frontend;
+    use relift_windows::program::Isa;
+
+    let m = module(9);
+    for isa in [Isa::X64, Isa::X86] {
+        let fe = frontend(isa, false);
+        assert_eq!(fe.raw(&m, BASE + 0x1040), 0xb801_0000_005f_5bc3);
+        assert_eq!(fe.raw(&m, BASE + 0x1200), 0);
+    }
+}

@@ -73,3 +73,14 @@ fn a_non_code_entry_is_refused() {
     s.entry_key = 0xA8FC_57AB;
     assert!(Program::parse(&common::build_xbe(&s)).is_err());
 }
+
+#[test]
+fn instruction_stamp_starts_at_the_failed_entry() {
+    let mut s = common::spec();
+    s.sections[0].data[..16].fill(0x66);
+    s.sections[0].data[0] = 0x67;
+    let p = Program::parse(&common::build_xbe(&s)).unwrap();
+    let d = discover(&p);
+    let stop = d.unlifted.iter().find(|u| u.at == 0x11000).unwrap();
+    assert_eq!(stop.raw, 0x6766_6666_6666_6666);
+}

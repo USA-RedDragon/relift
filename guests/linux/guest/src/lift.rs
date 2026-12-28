@@ -385,12 +385,7 @@ impl Target for relift_cpu_x86::X86 {
     }
 
     fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
-        module.bytes_at(pc).map_or(0, |b| {
-            let mut w = [0u8; 8];
-            let n = b.len().min(8);
-            w[..n].copy_from_slice(&b[..n]);
-            u64::from_be_bytes(w)
-        })
+        module.instruction_prefix(pc)
     }
 }
 
@@ -428,12 +423,7 @@ impl Target for relift_cpu_x86::X64 {
     }
 
     fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
-        module.bytes_at(pc).map_or(0, |b| {
-            let mut w = [0u8; 8];
-            let n = b.len().min(8);
-            w[..n].copy_from_slice(&b[..n]);
-            u64::from_be_bytes(w)
-        })
+        module.instruction_prefix(pc)
     }
 }
 
@@ -1196,6 +1186,15 @@ fn emit_module(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instruction_stamp_agrees_for_both_x86_targets() {
+        let m = calls_module();
+        for fe in [&frontend_x64() as &dyn Target, &frontend_i386()] {
+            assert_eq!(fe.raw(&m, 0x1000), 0xe805_0000_00c3_cccc);
+            assert_eq!(fe.raw(&m, 0x101e), 0x31c0_c300_0000_0000);
+        }
+    }
 
     /// x86-64 code at 0x1000: `a` calls `jmpsave` (which stores its return
     /// address through rdi, as setjmp does), `b` calls `plain`.

@@ -81,15 +81,6 @@ pub struct Lifted {
     pub output: Output,
 }
 
-fn raw_of(module: &Module, pc: u64) -> u64 {
-    module.bytes_at(pc).map_or(0, |b| {
-        let mut w = [0u8; 8];
-        let n = b.len().min(8);
-        w[..n].copy_from_slice(&b[..n]);
-        u64::from_be_bytes(w)
-    })
-}
-
 fn constant(b: &Block, v: Value) -> Option<u64> {
     match b.insts.get(v.index())?.op {
         Op::Const(c) => Some(c.get() as u64),
@@ -223,7 +214,7 @@ pub(super) fn discover_input(
                     at: *pc,
                     function: o.entry,
                     message: e.message.clone(),
-                    raw: raw_of(&module, *pc),
+                    raw: module.instruction_prefix(*pc),
                 });
             }
         }
@@ -503,7 +494,7 @@ impl Discovered {
                                 let e = match i {
                                     Insn::Lifted(b) => relift_emit::Insn::Lifted {
                                         block: b,
-                                        raw: raw_of(&self.module, pc),
+                                        raw: self.module.instruction_prefix(pc),
                                     },
                                     Insn::Failed(e) => relift_emit::Insn::Failed(e),
                                 };

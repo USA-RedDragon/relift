@@ -52,3 +52,12 @@ fn an_ordered_lift_stores_release_and_loads_acquire() {
     );
     assert_eq!(off, c_of(&X64));
 }
+
+#[test]
+fn instruction_stamp_pads_the_tail_on_the_right() {
+    use relift_macos::lift::Target;
+
+    let m = module();
+    assert_eq!(X64.raw(&m, BASE + 2), 0x8b10_c300_0000_0000);
+    assert_eq!(X64.raw(&m, BASE - 1), 0);
+}

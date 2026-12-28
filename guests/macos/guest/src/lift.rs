@@ -38,12 +38,7 @@ impl Target for relift_cpu_x86::X64 {
     /// Up to the first eight bytes of the instruction, big-endian, as the
     /// Linux guest records x86-64 code.
     fn raw(&self, module: &Module, pc: u64) -> u64 {
-        module.bytes_at(pc).map_or(0, |b| {
-            let mut w = [0u8; 8];
-            let n = b.len().min(8);
-            w[..n].copy_from_slice(&b[..n]);
-            u64::from_be_bytes(w)
-        })
+        module.instruction_prefix(pc)
     }
 }
 

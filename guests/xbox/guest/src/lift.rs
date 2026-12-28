@@ -91,15 +91,6 @@ fn is_privileged(raw: u64) -> bool {
     }
 }
 
-fn raw_of(module: &Module, pc: u64) -> u64 {
-    module.bytes_at(pc).map_or(0, |b| {
-        let mut w = [0u8; 8];
-        let n = b.len().min(8);
-        w[..n].copy_from_slice(&b[..n]);
-        u64::from_be_bytes(w)
-    })
-}
-
 fn constant(b: &Block, v: Value) -> Option<u128> {
     match b.insts.get(v.index())?.op {
         Op::Const(c) => Some(c.get()),
@@ -200,8 +191,8 @@ pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
                             at: pc,
                             function: f.entry,
                             message: e.message.clone(),
-                            raw: raw_of(&module, pc),
-                            privileged: is_privileged(raw_of(&module, pc)),
+                            raw: module.instruction_prefix(pc),
+                            privileged: is_privileged(module.instruction_prefix(pc)),
                         });
                     }
                 }
@@ -252,7 +243,7 @@ pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
                         let e = match i {
                             Insn::Lifted(b) => relift_emit::Insn::Lifted {
                                 block: b,
-                                raw: raw_of(&found.module, pc),
+                                raw: found.module.instruction_prefix(pc),
                             },
                             Insn::Failed(e) => relift_emit::Insn::Failed(e),
                         };

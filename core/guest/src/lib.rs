@@ -776,6 +776,18 @@ impl Module {
         self.image.get(off..dense_end)
     }
 
+    /// Up to eight bytes at `pc`, first byte most significant, padded on
+    /// the right with zeroes. An unmapped address gives zero.
+    #[must_use]
+    pub fn instruction_prefix(&self, pc: u64) -> u64 {
+        self.bytes_at(pc).map_or(0, |b| {
+            let mut w = [0u8; 8];
+            let n = b.len().min(8);
+            w[..n].copy_from_slice(&b[..n]);
+            u64::from_be_bytes(w)
+        })
+    }
+
     /// Whether `addr` lies in a code section.
     pub fn is_code(&self, addr: u64) -> bool {
         self.sections
