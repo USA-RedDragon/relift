@@ -890,3 +890,91 @@ fn a_dsiware_srl_executes_lifted_code_and_refuses_ds_mode() {
         "{stderr}"
     );
 }
+
+const WIFI_PEEKS: [u32; 4] = [0x0210_0090, 0x0210_0094, 0x0210_0098, 0x0210_009C];
+
+const WIFI_ARM7_C: &str = r#"
+#define R8(a) (*(volatile unsigned char *)(a))
+#define R16(a) (*(volatile unsigned short *)(a))
+#define R32(a) (*(volatile unsigned *)(a))
+#define SDIO 0x04004A00
+
+__attribute__((noinline)) static unsigned command(unsigned cmd, unsigned arg)
+{
+    R32(SDIO + 0x1C) = 0;
+    R32(SDIO + 4) = arg;
+    R16(SDIO) = (unsigned short)cmd;
+    return R32(SDIO + 12);
+}
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    R16(0x04004500) = 0x8294;
+    while (R8(0x04004501) & 0x80) ;
+    R16(0x04004500) = 0x8030;
+    while (R8(0x04004501) & 0x80) ;
+    R16(0x04004500) = 0x8110;
+    while (R8(0x04004501) & 0x80) ;
+    R16(SDIO + 0x24) = 0x100;
+    command(3, 0);
+    command(7, 0x10000);
+    command(0x0434, 0x88000402);
+    R32(0x02100090) = command(0x0434, 0x10000000 | (0x424 << 9)) & 255;
+    R32(0x02100094) = command(0x0434, 0x10000000 | (0x450 << 9)) & 255;
+    command(0x0C35, 0x94000004 | (0xFFC << 9));
+    R16(SDIO + 0x30) = 1;
+    R16(SDIO + 0x30) = 0;
+    R32(0x02100098) = command(0x0434, 0x10000000 | (0x405 << 9)) & 1;
+    R32(0x0210009C) = command(0x0434, 0x10000000 | (0x40A << 9)) & 255;
+    R16(0x040001C0) = 0x8800;
+    R16(0x040001C2) = 0;
+    while (R16(0x040001C0) & 0x80) ;
+    R16(0x040001C0) = 0x8000;
+    R16(0x040001C2) = 0x40;
+    for (;;)
+        R8(0x04000301) = 0x80;
+}
+"#;
+
+const WIFI_ARM9_C: &str = r#"
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    for (;;)
+        __asm__ volatile("mcr p15, 0, %0, c7, c0, 4" ::"r"(0));
+}
+"#;
+
+#[test]
+fn dsi_offline_radio_boots_from_lifted_arm7() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi-wifi");
+    let (project, cache) =
+        dsi_project_sources(&root, 2, WIFI_ARM9_C, WIFI_ARM7_C, &WIFI_PEEKS, false);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 3 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "2000000",
+            "--console",
+            "dsi",
+        ])
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stderr.contains("unfound 0"), "{stderr}");
+    assert_eq!(read_peeks(&stdout, &WIFI_PEEKS), [1, 1, 1, 8]);
+}

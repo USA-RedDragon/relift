@@ -241,3 +241,87 @@ TEST(dsi_sdio_data1_mailbox_is_independent_from_host_irq)
     CHECK_EQ(direct(t, 0, 5, false, 0) & 255, 0);
     CHECK_EQ(direct(t, 1, 0x450, false, 0) & 0xFFFF, 0x1001);
 }
+
+static unsigned read_function(ndst *t, unsigned fn, unsigned address)
+{
+    return direct(t, fn, address, false, 0) & 255;
+}
+
+static void radio_send(ndst *t, const uint8_t *bytes, unsigned count)
+{
+    unsigned start = 0x1000 - count;
+    io_command(t, 0x0C35, 0x94000000u | (start << 9) | count);
+    for (unsigned i = 0; i < count - 2; i += 2) {
+        unsigned word = bytes[i] | (unsigned)bytes[i + 1] << 8;
+        w7(t, SDIO + 0x30, 2, word);
+    }
+    CHECK_EQ(read_function(t, 1, 0x405), 0);
+    w7(t, SDIO + 0x30, 2, bytes[count - 2] | (unsigned)bytes[count - 1] << 8);
+}
+
+static void radio_receive(ndst *t, const uint8_t *expected, unsigned len)
+{
+    CHECK_EQ(read_function(t, 1, 0x405), 1);
+    CHECK_EQ(read_function(t, 0, 5), 2);
+    for (unsigned repeat = 0; repeat < 2; ++repeat)
+        for (unsigned i = 0; i < 4; ++i)
+            CHECK_EQ(read_function(t, 1, 0x408 + i), expected[i]);
+    io_command(t, 0x1C35, 0x14000080u | (0xF80u << 9));
+    for (unsigned i = 0; i < 128; i += 2) {
+        unsigned low = i < len ? expected[i] : 0;
+        unsigned high = i + 1 < len ? expected[i + 1] : 0;
+        CHECK_EQ(r7(t, SDIO + 0x30, 2), low | high << 8);
+    }
+    CHECK_EQ(read_function(t, 0, 5), 0);
+    CHECK_EQ(read_function(t, 1, 0x405), 0);
+}
+
+TEST(dsi_sdio_offline_htc_wmi_session)
+{
+    ndst *t = ports();
+    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    for (unsigned i = 0; i < 3; i++) {
+        w7(t, I2C, 2, enable[i]);
+        ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
+        CHECK(r7(t, I2C, 2) & 0x1000);
+    }
+    w7(t, SDIO + 0x24, 2, 0x100);
+    io_command(t, 3, 0);
+    io_command(t, 7, 1u << 16);
+    direct(t, 0, 2, true, 2);
+    direct(t, 0, 4, true, 3);
+    direct(t, 1, 0x418, true, 0x11);
+    direct(t, 1, 0x41B, true, 0x10);
+    CHECK_EQ(read_function(t, 1, 0x424), 1);
+    CHECK_EQ(read_function(t, 1, 0x403), 0x10);
+    CHECK_EQ(read_function(t, 0, 5), 2);
+    CHECK_EQ(read_function(t, 1, 0x451), 0);
+    CHECK_EQ(read_function(t, 1, 0x450), 1);
+    CHECK_EQ(read_function(t, 1, 0x450), 0);
+    CHECK_EQ(read_function(t, 0, 5), 0);
+    static const uint8_t done[4] = {1};
+    radio_send(t, done, sizeof done);
+    static const uint8_t ready[] = {0, 0, 8, 0, 0, 0, 1, 0, 8, 0, 128, 0, 6, 0};
+    radio_receive(t, ready, sizeof ready);
+    static const struct {
+        uint8_t request[128];
+        uint8_t reply[22];
+    } packets[] = {
+        {{0, 0, 8, 0, 0, 0, 2, 0, 0, 1, [127] = 0xA5}, {0, 0, 10, 0, 0, 0, 3, 0, 0, 1, 0, 1, 122}},
+        {{0, 0, 8, 0, 0, 0, 2, 0, 1, 1}, {0, 0, 10, 0, 0, 0, 3, 0, 1, 1, 0, 2, 122}},
+        {{0, 0, 8, 0, 0, 0, 2, 0, 5, 1}, {0, 0, 10, 0, 0, 0, 3, 0, 5, 1, 1, 0, 122}},
+        {{0, 0, 2, 0, 0, 0, 4}, {1, 0, 14, 0, 0, 0, 1, 0x10, 2, 0, 0, 0, 0, 1, 2}},
+        {{1, 1, 2, 0, 0, 0, 0x0E}, {1, 2, 10, 0, 4, 0, 0x0E, 0, 0, 1, 0x6C, 9, 1, 2, 1, 1}},
+        {{1, 0, 20, 0, 0, 0, 7}, {1, 0, 6, 0, 0, 0, 0x0A, 0x10}},
+    };
+    for (unsigned i = 0; i < sizeof packets / sizeof packets[0]; ++i) {
+        radio_send(t, packets[i].request, sizeof packets[i].request);
+        radio_receive(t, packets[i].reply, 6u + packets[i].reply[2]);
+    }
+    direct(t, 0, 6, true, 8);
+    io_command(t, 3, 0);
+    io_command(t, 7, 1u << 16);
+    direct(t, 0, 2, true, 2);
+    CHECK_EQ(read_function(t, 1, 0x424), 1);
+    CHECK_EQ(read_function(t, 1, 0x405), 0);
+}

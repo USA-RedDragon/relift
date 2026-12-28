@@ -1,6 +1,5 @@
 /** @file sdio.c
- * @brief Offline SDIO enumeration, based on GBATEK DSi SDIO Wifi Init, SDIO Commands, Atheros Wifi SDIO Function 0
- * Register Summary and SD_CARD_PORT_SELECT. No network backend or access point. Function 1 exposes its CIS window only.
+ * @brief Offline SDIO enumeration and synthetic AR6002 boot/control replies. No firmware execution or network backend.
  */
 #include "nds_int.h"
 
@@ -26,7 +25,10 @@ static void reset_card(nds_sdio *s)
     s->cia[0x110] = 128;
     s->selected = false;
     s->mail_written = s->mail_read = s->mail_left = s->mail_last = 0;
-    s->mail_credit = 1;
+    memset(s->radio_count, 0, sizeof s->radio_count);
+    s->radio_count[4] = 1;
+    s->radio_count_mask = s->radio_services = 0;
+    s->radio_booted = s->radio_wmi = false;
     s->radio_error = s->radio_mask = s->radio_error_mask = 0;
     s->remaining = 0;
     s->host[STATUS] &= ~(RX | TX);
@@ -42,9 +44,19 @@ void nds_sdio_reset(rl_nds *m)
     s->host[CARD_MASK] = 0xC007;
 }
 
+static uint8_t count_status(const nds_sdio *s)
+{
+    uint8_t bits = 0;
+    for (unsigned i = 0; i < sizeof s->radio_count; ++i)
+        if (s->radio_count[i])
+            bits |= (uint8_t)(1u << i);
+    return bits;
+}
+
 static uint8_t radio_status(const nds_sdio *s)
 {
-    return (s->mail_left ? MAIL_DATA : 0) | (s->radio_error & s->radio_error_mask ? MAIL_ERROR : 0);
+    return (s->mail_left ? MAIL_DATA : 0) | (s->radio_error & s->radio_error_mask ? MAIL_ERROR : 0) |
+           (count_status(s) & s->radio_count_mask ? 0x10 : 0);
 }
 
 static uint8_t radio_pending(const nds_sdio *s) { return (radio_status(s) & s->radio_mask) ? 2 : 0; }
@@ -102,11 +114,108 @@ static unsigned radio_window(unsigned addr)
         return 0x1000;
     if (addr >= 0x2800 && addr < 0x4000)
         return 0x4000;
-    if (addr >= 0x400 && addr < 0x420)
-        return 0x420;
-    if (addr >= 0x450 && addr < 0x454)
-        return 0x454;
+    if (addr >= 0x400 && addr < 0x428)
+        return 0x428;
+    if (addr >= 0x440 && addr < 0x460)
+        return 0x460;
     return 0;
+}
+
+static unsigned radio_u16(const uint8_t *v) { return (unsigned)v[0] | (unsigned)v[1] << 8; }
+
+static void radio_frame(nds_sdio *s, uint8_t endpoint, const uint8_t *body, unsigned size, bool credit)
+{
+    unsigned trailer = credit ? 4u : 0u;
+    unsigned frame = (6 + size + trailer + 127) & ~127u;
+    if (frame > sizeof s->mail_rx - s->mail_left) {
+        s->radio_error |= MAIL_TX_OVERFLOW;
+        return;
+    }
+    memmove(s->mail_rx, s->mail_rx + s->mail_read, s->mail_left);
+    s->mail_read = 0;
+    uint8_t *p = s->mail_rx + s->mail_left;
+    memset(p, 0, frame);
+    p[0] = endpoint;
+    p[1] = credit ? 2 : 0;
+    p[2] = (uint8_t)(size + trailer);
+    p[3] = (uint8_t)((size + trailer) >> 8);
+    p[4] = (uint8_t)trailer;
+    memcpy(p + 6, body, size);
+    if (credit) {
+        p[6 + size] = 1;
+        p[7 + size] = 2;
+        p[8 + size] = endpoint;
+        p[9 + size] = 1;
+    }
+    s->mail_left = (uint16_t)(s->mail_left + frame);
+}
+
+/**
+ * @brief Synthetic AR6002 command subset, from GBATEK BMI, MBOX headers, command summary and WMI events;
+ * HTC wire fields cross-checked against the public Calico AR6K headers. No guest firmware upload or execution.
+ * coverage: nds/dsi wifi.mbox wifi.htc wifi.bmi wifi.firmware wifi.wmi.ready wifi.wmi.scan wifi.wmi.misc wifi.mac
+ */
+static bool radio_message(nds_sdio *s)
+{
+    const uint8_t *p = s->mail_tx;
+    unsigned size = s->mail_written;
+    if (!s->radio_booted) {
+        if (size != 4 || p[1] || p[2] || p[3] || s->mail_left)
+            return false;
+        if (p[0] == 8) {
+            static const uint8_t info[] = {0xFF, 0xFF, 0xFF, 0xFF, 12, 0, 0, 0, 0x88, 1, 0, 0x20, 2, 0, 0, 0};
+            memcpy(s->mail_rx, info, sizeof info);
+            s->mail_read = 0;
+            s->mail_left = sizeof info;
+            s->radio_count[4] = 1;
+            return true;
+        }
+        if (p[0] != 1)
+            return false;
+        static const uint8_t ready[] = {1, 0, 8, 0, 128, 0, 6, 0};
+        s->radio_booted = true;
+        s->radio_count[4] = 0;
+        radio_frame(s, 0, ready, sizeof ready, false);
+        return true;
+    }
+    if (size < 8 || (p[1] & ~1u))
+        return false;
+    unsigned payload = radio_u16(p + 2);
+    if (payload < 2 || payload > size - 6)
+        return false;
+    unsigned endpoint = p[0], cmd = radio_u16(p + 6);
+    bool credit = (p[1] & 1) != 0;
+    if (!endpoint && !s->radio_wmi) {
+        if (cmd == 2 && payload >= 8 && payload == 8u + p[12]) {
+            unsigned service = radio_u16(p + 8);
+            uint8_t assigned = service >= 0x100 && service <= 0x104 ? (uint8_t)(service - 0xFF) : 0;
+            uint8_t response[] = {3, 0, p[8], p[9], assigned ? 0 : 1, assigned, 122, 0, 0, 0};
+            if (assigned)
+                s->radio_services |= (uint8_t)(1u << assigned);
+            radio_frame(s, 0, response, sizeof response, credit);
+            return true;
+        }
+        if (cmd == 4 && payload == 2 && (s->radio_services & 2)) {
+            static const uint8_t ready[] = {1, 0x10, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0};
+            s->radio_wmi = true;
+            radio_frame(s, 1, ready, sizeof ready, false);
+            return true;
+        }
+        return false;
+    }
+    if (endpoint != 1 || !s->radio_wmi)
+        return false;
+    if (cmd == 0x0E && payload == 2) {
+        static const uint8_t channels[] = {0x0E, 0, 0, 1, 0x6C, 9};
+        radio_frame(s, 1, channels, sizeof channels, credit);
+        return true;
+    }
+    if (cmd == 7 && payload >= 20 && payload == 20u + 2u * p[25]) {
+        static const uint8_t complete[] = {0x0A, 0x10, 0, 0, 0, 0};
+        radio_frame(s, 1, complete, sizeof complete, credit);
+        return true;
+    }
+    return false;
 }
 
 static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool peek, unsigned index)
@@ -114,10 +223,19 @@ static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool
     nds_sdio *s = &m->dd.sdio;
     if (addr >= 0x600 && addr < 0x800)
         return cis(addr);
-    if (addr >= 0x450 && addr < 0x454) {
-        uint8_t credit = addr == 0x450 ? s->mail_credit : 0;
-        if (!peek && addr == 0x450 && credit)
-            --s->mail_credit;
+    if (addr >= 0x420 && addr < 0x428) {
+        uint8_t *count = &s->radio_count[addr - 0x420];
+        if (wr && !peek)
+            *count = value;
+        return *count;
+    }
+    if (addr >= 0x440 && addr < 0x460) {
+        if (addr & 3)
+            return 0;
+        uint8_t *count = &s->radio_count[(addr - 0x440) / 4];
+        uint8_t credit = *count;
+        if (!peek && credit)
+            --*count;
         return wr ? 0 : credit;
     }
     if (addr >= 0x400 && addr < 0x420) {
@@ -128,6 +246,8 @@ static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool
             if (wr)
                 s->radio_error &= (uint8_t)~value;
             return s->radio_error;
+        case 0x403:
+            return count_status(s);
         case 0x405:
             return s->mail_left >= 4;
         case 0x408: case 0x409: case 0x40A: case 0x40B:
@@ -140,6 +260,10 @@ static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool
             if (wr)
                 s->radio_error_mask = value & 7;
             return s->radio_error_mask;
+        case 0x41B:
+            if (wr)
+                s->radio_count_mask = value;
+            return s->radio_count_mask;
         default:
             return 0;
         }
@@ -160,17 +284,8 @@ static uint8_t radio_byte(rl_nds *m, unsigned addr, bool wr, uint8_t value, bool
     else
         s->radio_error |= MAIL_TX_OVERFLOW;
     if (addr + 1 == radio_window(addr)) {
-        static const uint8_t reply[] = {0xFF, 0xFF, 0xFF, 0xFF, 12, 0, 0, 0, 0x88, 1, 0, 0x20, 2, 0, 0, 0};
-        static const uint8_t query[] = {8, 0, 0, 0};
-        if (s->mail_written == sizeof query && !memcmp(s->mail_tx, query, sizeof query) && !s->mail_left &&
-            !(s->radio_error & MAIL_TX_OVERFLOW)) {
-            memcpy(s->mail_rx, reply, sizeof reply);
-            s->mail_read = 0;
-            s->mail_left = sizeof reply;
-            s->mail_credit = 1;
-        } else {
+        if (!(s->radio_error & MAIL_TX_OVERFLOW) && !radio_message(s))
             nds_stop(m, "DSi SDIO: unsupported offline radio mailbox request");
-        }
         s->mail_written = 0;
     }
     return value;
