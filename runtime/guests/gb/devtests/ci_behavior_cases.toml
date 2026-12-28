@@ -1227,3 +1227,78 @@ local = true
 protocol = "audio_edges"
 edge_signs = "0,0,0,0,0,0,0,0,0,0,0,0,-"
 timeout_frames = 64
+
+[[case]]
+id = "ppu-layers-dmg"
+rom = "ppu-layers.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "png_fixed"
+refs = ["ppu-layers-dmg.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-layers-cgb"
+rom = "ppu-layers.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "png_fixed"
+refs = ["ppu-layers-cgb.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-oam-scan-writes-dmg"
+rom = "ppu-oam-scan-writes-compat.gb"
+mode = "dmg"
+hardware = "dmg"
+local = true
+protocol = "mem"
+addr = 0xC000
+expect = 1
+timeout_frames = 24
+
+[[case]]
+id = "ppu-oam-scan-writes-cgb"
+rom = "ppu-oam-scan-writes.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mem"
+addr = 0xC000
+expect = 2
+timeout_frames = 24
+
+[[case]]
+id = "ppu-oam-scan-writes-agb"
+rom = "ppu-oam-scan-writes.gb"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "mem"
+addr = 0xC000
+expect = 2
+timeout_frames = 24
+
+[[case]]
+id = "ppu-oam-scan-writes-cgb-compat"
+rom = "ppu-oam-scan-writes-compat.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mem"
+addr = 0xC000
+expect = 2
+timeout_frames = 24
+
+[[case]]
+id = "ppu-oam-scan-writes-agb-compat"
+rom = "ppu-oam-scan-writes-compat.gb"
+mode = "cgb"
+hardware = "agb"
+local = true
+protocol = "mem"
+addr = 0xC000
+expect = 2
+timeout_frames = 24

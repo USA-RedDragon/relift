@@ -424,7 +424,147 @@ def apu_dac_edges():
                       (FAIL_AT, bytes([0x18, 0xFE]))], cgb=True)
 
 
+def write_rgb_png(path, pixel):
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+
+    rgb = b"".join(b"\0" + bytes(c for x in range(160) for c in pixel(x, y)) for y in range(144))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", 160, 144, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(rgb)))
+        f.write(chunk(b"IEND", b""))
+
+
+def ppu_layers():
+    """Pan Docs Scrolling, LCDC and Tile Data: wrap, priority and signed tile addressing."""
+    def solid(addr, shade):
+        return fill_pairs(addr, 8, 255 if shade & 1 else 0, 255 if shade & 2 else 0)
+
+    def at_hblank(ly):
+        return bytes([0xF0, 0x44, 0xFE, ly, 0x20, 0xFA]) + wait_stat(0)
+
+    main = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    main += write(0xFF47, 0xE4) + write(0xFF48, 0xEC)
+    main += write(0xFF68, 0x80)
+    for byte in (255, 127, 31, 0, 224, 3, 0, 124):
+        main += write(0xFF69, byte)
+    main += write(0xFF6A, 0x82) + write(0xFF6B, 255) + write(0xFF6B, 3)
+    main += write(0xFF4F, 0)
+    for addr, shade in ((0x8020, 1), (0x8030, 2), (0x8040, 3), (0x8050, 2),
+                        (0x8060, 3), (0x9020, 2), (0x9030, 3), (0x8800, 1)):
+        main += solid(addr, shade)
+    main += fill_pairs(0x8070, 8, 0x0F, 0)
+    background = bytearray([2] * 1024)
+    window = bytearray([3] * 1024)
+    for row in range(32):
+        background[32 * row + 31] = 6
+        background[32 * row + 6] = window[32 * row + 6] = 128
+    background[-32:] = bytes([5] * 31 + [4])
+    attrs = bytes(4) + b"\x80" + bytes(4) + b"\x08" + bytes(22)
+    win_attrs = bytes(3) + b"\x80" + bytes(5) + b"\x08" + bytes(22)
+    oam = bytes(v for y in (16, 40, 64, 88, 112)
+                for x, tile, flags in ((16, 2, 128), (32, 7, 0), (88, 2, 128), (104, 7, 0))
+                for v in (y + 16, x + 8, tile, flags)) + bytes(80)
+    main += copy(0x1000, 0x9800, 2048) + copy(0x1800, 0xFE00, 160)
+    alt_tiles = solid(0x8020, 3) + solid(0x9020, 1) + solid(0x8030, 1) + solid(0x9030, 1)
+    attr_copy = write(0xFF4F, 1) + copy(0x1900, 0x9800, 2048) + alt_tiles + write(0xFF4F, 0)
+    assert len(attr_copy) < 128
+    main += bytes([0xF0, 0x4F, 0xE6, 1, 0x20, len(attr_copy)]) + attr_copy
+    main += write(0xFF4A, 32) + write(0xFF4B, 87)
+    main += write(0xFF42, 255) + write(0xFF43, 255) + write(0xFF40, 0xD3)
+    loop = 0x150 + len(main)
+    main += at_hblank(7) + write(0xFF42, 0) + write(0xFF43, 0)
+    for ly, lcdc in ((31, 0xF3), (55, 0xE3), (79, 0xC3)):
+        main += at_hblank(ly) + write(0xFF40, lcdc)
+    main += at_hblank(95) + write(0xFF4A, 96) + write(0xFF40, 0xE2)
+    main += wait_stat(1) + write(0xFF42, 255) + write(0xFF43, 255) + write(0xFF4A, 32) + write(0xFF40, 0xD3)
+    main += bytes([0xC3, loop & 255, loop >> 8])
+    assert len(main) <= 0x1000 - 0x150
+    return cartridge([(0x150, main), (0x1000, background + window), (0x1800, oam),
+                      (0x1900, attrs * 31 + bytes(32) + win_attrs * 32)], cgb=True)
+
+
+def ppu_layers_reference(x, y, cgb):
+    """Apply Pan Docs coordinates, priority and the disabled DMG window's boundary pixel."""
+    bgp = ((255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255)) if cgb else (
+        (255, 255, 255), (170, 170, 170), (85, 85, 85), (0, 0, 0))
+    obj = (255, 255, 0) if cgb else (0, 0, 0)
+    if y < 8:
+        sx, sy = (x + 255) % 256, (y + 255) % 256
+        return bgp[3 if sx == 255 else 2 if sy == 255 else 3 if cgb and sx // 8 == 9 else 1]
+    bg_enabled = y < 96
+    if not cgb and x == 80 and 80 <= y < 96:
+        return bgp[0]
+    window = (32 <= y < 80 or y >= 96) and x >= 80 and (bg_enabled or cgb)
+    col = (x - 80 if window else x) // 8
+    shade = (2 if window else 1) + (y >= 56)
+    if col == 6:
+        shade = 1
+    if cgb and col == 9:
+        shade = 1 if window or y >= 56 else 3
+    if not (bg_enabled or cgb):
+        shade = 0
+    if any(start <= y < start + 8 for start in (16, 40, 64, 88, 112)):
+        oam_priority = 16 <= x < 24 or 88 <= x < 96
+        attr_priority = cgb and col == (3 if window else 4)
+        visible_obj = oam_priority or 36 <= x < 40 or 108 <= x < 112
+        if visible_obj and (not bg_enabled or not (oam_priority or attr_priority)):
+            return obj
+    return bgp[shade]
+
+
+def ppu_oam_scan_writes(cgb):
+    """Pan Docs OAM bug: regular Mode 2 write and same-cycle write/IDU patterns."""
+    seed = bytes(((i * 73) ^ (i * i // 7) ^ 0xA7) & 255 for i in range(160))
+
+    def altered(row):
+        pos = row * 8
+        a = int.from_bytes(seed[pos:pos + 2], "little")
+        b = int.from_bytes(seed[pos - 8:pos - 6], "little")
+        c = int.from_bytes(seed[pos - 4:pos - 2], "little")
+        word = (((a ^ c) & (b ^ c)) ^ c).to_bytes(2, "little")
+        return seed[:pos] + word + seed[pos - 6:pos] + seed[pos + 8:]
+
+    def compare(src, dst):
+        return bytes([0x21, src & 255, src >> 8, 0x11, dst & 255, dst >> 8, 0xCD, 0, 0x10])
+
+    def run(index, addr, val, op, dst):
+        return (write(0xC000, 0x10 + index) + copy(0x1800, 0xFE00, 160)
+                + bytes([0x21, addr & 255, addr >> 8]) + write(0xFF41, 0x20) + write(0xFF0F, 0)
+                + write(0xFF40, 0x91) + bytes([0xFB, 0x76, 0x3E, val]) + op + bytes([0xF3])
+                + bytes([0xF0, 0x41, 0xE6, 3]) + check(2)
+                + write(0xC000, 0x40 + index)
+                + wait_stat(1) + write(0xFF40, 0) + copy(0xFE00, dst, 160))
+
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0) + write(0xFFFF, 2)
+    main += run(0, 0xFE00, 0x13, bytes([0x77]), 0xC100)
+    trials = ((0xFE00, 0xC9, 0x77), (0xFEFF, 0x13, 0x77), (0xFEA0, 0xEA, 0x22),
+              (0xFE42, 0x52, 0x32), (0xFEFF, 0, 0x23), (0xFE00, 0, 0x2B))
+    for index, (addr, value, op) in enumerate(trials, 1):
+        main += run(index, addr, value, bytes([op]), 0xC200)
+        main += compare(0xC100, 0xC200) + bytes([0xC2, FAIL_AT & 255, FAIL_AT >> 8])
+    for index, (addr, op) in enumerate(((0xFDFF, 0x23), (0xFF00, 0x2B)), len(trials) + 1):
+        main += run(index, addr, 0, bytes([op]), 0xC200)
+        main += compare(0x1800, 0xC200) + bytes([0xC2, FAIL_AT & 255, FAIL_AT >> 8])
+    main += compare(0x1800, 0xC100) + bytes([0xCA, 0x10, 0x11])
+    rows = range(5, 19)
+    for i, _ in enumerate(rows):
+        main += compare(0x2000 + i * 160, 0xC100) + bytes([0xCA, 0x00, 0x11])
+    main += write(0xC000, 0xFF) + bytes([0xC3, FAIL_AT & 255, FAIL_AT >> 8])
+    compare_bytes = bytes([0x0E, 160, 0x1A, 0xAE, 0xC0, 0x23, 0x13, 0x0D, 0x20, 0xF8, 0xC9])
+    assert len(main) < 0x1000 - 0x150
+    return cartridge([(0x48, bytes([0xD9])), (0x150, main), (0x1000, compare_bytes),
+                      (0x1100, write(0xC000, 1) + bytes([0x18, 0xFE])),
+                      (0x1110, write(0xC000, 2) + bytes([0x18, 0xFE])),
+                      (0x1800, seed), (0x2000, b"".join(altered(row) for row in rows)),
+                      (FAIL_AT, bytes([0x18, 0xFE]))], cgb=cgb)
+
+
 ROMS = {
+    "ppu-oam-scan-writes.gb": lambda: ppu_oam_scan_writes(True),
+    "ppu-oam-scan-writes-compat.gb": lambda: ppu_oam_scan_writes(False),
+    "ppu-layers.gb": ppu_layers,
     "apu-dac-edges.gb": apu_dac_edges,
     "apu-stereo.gb": apu_stereo,
     "apu-length-trigger.gb": apu_length_trigger,
@@ -458,6 +598,9 @@ def solid_png(level):
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
+    for mode in ("dmg", "cgb"):
+        write_rgb_png(os.path.join(out, f"ppu-layers-{mode}.png"),
+                      lambda x, y: ppu_layers_reference(x, y, mode == "cgb"))
     for name, make in ROMS.items():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())

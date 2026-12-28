@@ -68,7 +68,6 @@ modes	n/a	map.multicart-mbcs	Grouping for different boards with distinct geometr
 modes	partial	ppu.pixel-fifo.object-fetch-canceling	The Mealybug variant contrasts DMG and CGB-C sprite-fetch stalls through timed palette changes. It does not isolate cancellation at the last output pixel.
 modes	partial	ppu.scrolling.mid-frame-behavior	Mealybug compares timed SCY and SCX writes to hardware frames on DMG and CGB-C. The CGB-D hardware image fails on the pinned device library, which samples SCY again for each bitplane.
 modes	partial	ppu.pixel-fifo.the-window	Mealybug hardware frames cover the six-dot window startup and the WX=0 fine-scroll effect; there is no selected oracle for the extra background pixel from a mid-line WX retrigger.
-modes	partial	ppu.window.window-rendering-criteria	Mealybug covers WY activation and repeated DMG LCDC.5 toggles; no selected lifted oracle covers the CGB condition reset and the full WX edge cases.
 modes	partial	apu.audio.volume-envelope	SameSuite covers pulse and noise envelope timing, but the lifted cases do not assert separate left and right NR50 gain against a hardware reference.
 modes	partial	ppu.rendering.terminology	The full VBlank-to-VBlank timer count is checked at both speeds; selected late LY transitions are checked, not the complete visible and blank scanline cadence.
 modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers DMG/MGB OAM DMA bus and sprite effects; CGB normal and double-speed transfer timing, and full destination copies, are not permanently selected
@@ -99,7 +98,7 @@ registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retri
 registers	partial	0xFF40	Mode-3 access and individual bit effects covered, not complete LCD disable/restart behavior; add output and LY/STAT assertions on both models.
 registers	partial	0xFF41	Missing isolated enable-mask/read-only-bit assertions and combined interrupt-source blocking; add timed STAT mask/edge matrix.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
-registers	partial	0xFF43	Add tile map wrap at 255→0 and sweep all eight low SCX bits with separate first-fetch and HBlank assertions.
+registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
 registers	partial	0xFF44	Add explicit FF44 write-ignore and entire line 0–153 scan at both speeds; selected late-line transitions are not all LY cases.
 registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
 registers	partial	0xFF46	Starts the transfer and proves the access boundary; no selected readback test before/during/after DMA. Pinned manifest has mooneye acceptance/oam_dma/reg_read.gb.
@@ -182,3 +181,10 @@ modes	partial	apu.audio-details.dacs	Lifted checks cover the four DAC gates, the
 modes	partial	apu.audio-details.game-boy-advance-audio	Lifted AGB checks cover gain/routing, no per-channel DAC transient when disabled at digital zero, and CH3 cutoff polarity; the output offset and unavailable GBA-only sound features are not independently asserted.
 registers	partial	0xFF24	Lifted DMG, CGB and AGB cases distinguish all eight gains on both sides. VIN enable and routing still need an injected signal.
 registers	partial	0xFF26	Blargg establishes both master write masks, channel status bits not writable, normal/off read masks, wave persistence, register clear and DMG length power behavior; zero-volume triggers retain channel status with enabled DAC on DMG/CGB/AGB. DIV-APU phase survival across power toggles remains unproven.
+modes	partial	ppu.window.window-rendering-criteria	Lifted frames cover a fresh WY match after CGB LCDC.5 re-enable and the disabled DMG window color-0 boundary pixel; internal row advancement/hold and repeated WX retrigger are not fully asserted.
+modes	partial	ppu.oam-corruption-bug.oam-corruption-bug	Lifted Mode 2 writes and IDU writes corrupt DMG OAM and preserve it on CGB/AGB in native and monochrome modes; isolated reads and read-plus-IDU still need hardware-backed assertions.
+modes	partial	ppu.oam-corruption-bug.accurate-description	Lifted tests independently cover blocked writes and standalone pre-address IDU writes in Mode 2; ordinary OAM read mutations and all register sources are not isolated.
+modes	partial	ppu.oam-corruption-bug.affected-operations	Lifted writes and standalone or post-adjust HL operations are exercised. CALL/RST/IRQ/RET and opcode/operand fetches into OAM lack exact lifted evidence.
+modes	partial	ppu.oam-corruption-bug.corruption-patterns	Regular interior Mode 2 write tests assert the complete 160-byte result while varying both CPU address and data. Read and mixed read/IDU row patterns are still unproven.
+modes	partial	ppu.lcdc.lcdc-0-bg-and-window-enable-priority	Lifted DMG and native CGB frames prove blanking and priority override; CGB compatibility and SGB still need the same explicit layer assertion.
+modes	partial	ppu.tile-data.vram-tile-data	Lifted frames cover BG/window addressing, CGB bank selection and OBJ independence from LCDC.4. Add an isolated OBJ selector in tile IDs 128–255.
