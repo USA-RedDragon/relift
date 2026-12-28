@@ -92,11 +92,19 @@ typedef struct md_cart_time {
     bool (*write)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data);
 } md_cart_time;
 
+/** @brief Optional cartridge SL1/SR1 source in host PCM units, evaluated on the console's mixer clock. */
+typedef struct md_cart_audio {
+    void *opaque;
+    void (*sample)(void *opaque, uint64_t master, int16_t *left, int16_t *right);
+} md_cart_audio;
+
 /** @brief The cartridge as the bus sees it. */
 typedef struct md_cart {
     /** @brief The ROM image, big endian words; it must outlive the bus. */
     const uint8_t *rom;
     uint32_t rom_size;
+    /** @brief Optional analog input represented as two sampled PCM channels. */
+    const md_cart_audio *audio;
     /** @brief Battery RAM the bus reads and writes in place, or NULL. */
     uint8_t *sram;
     /** @brief Bytes of sram. */

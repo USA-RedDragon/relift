@@ -29,6 +29,7 @@
 
 /** @brief The resampler's state. */
 typedef struct md_audio {
+    const struct md_cart_audio *cart;
     uint32_t rate, mclk;
     uint64_t frames;
     uint64_t psg_n, ym_n;

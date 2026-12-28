@@ -420,3 +420,61 @@ TEST(md_machine_both_cpus_run_through_full_pal_frames)
     CHECK(frames > 900);
     md_machine_free(&machine);
 }
+
+typedef struct {
+    uint64_t last_master;
+    size_t calls, samples;
+    bool increasing;
+    int16_t first[4];
+} cart_audio_trace;
+
+static void cart_audio_pins(void *opaque, uint64_t master, int16_t *left, int16_t *right)
+{
+    cart_audio_trace *trace = opaque;
+    trace->increasing &= master > trace->last_master;
+    trace->last_master = master;
+    *left = trace->calls == 0 ? 1000 : 0;
+    *right = trace->calls == 1 ? -2000 : 0;
+    trace->calls++;
+}
+
+static bool capture_cart_audio(void *opaque, md_machine *m, const int16_t *samples, size_t count)
+{
+    (void)m;
+    cart_audio_trace *trace = opaque;
+    trace->samples = count;
+    if (count >= 2)
+        for (unsigned i = 0; i < 4; i++)
+            trace->first[i] = samples[i];
+    return true;
+}
+
+TEST(md_machine_mixes_cartridge_audio_pins_into_separate_channels)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, reset}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "main"};
+    const rl_unit *a[] = {&main}, *b[] = {&md_test_z80};
+    cart_audio_trace baseline = {0}, trace = {.increasing = true};
+    const md_cart_audio audio = {.opaque = &trace, .sample = cart_audio_pins};
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom},
+        .main_units = a, .z80_units = b, .main_count = 1, .z80_count = 1, .frame = capture_cart_audio, .user = &baseline};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    md_machine_free(&machine);
+    cfg.cart.audio = &audio;
+    cfg.user = &trace;
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK(trace.samples >= 2);
+    CHECK_EQ(trace.samples, baseline.samples);
+    CHECK_EQ(trace.first[0] - baseline.first[0], 1000);
+    CHECK_EQ(trace.first[1], baseline.first[1]);
+    CHECK_EQ(trace.first[2] - baseline.first[2], -5);
+    CHECK_EQ(trace.first[3] - baseline.first[3], -2000);
+    CHECK_EQ(trace.calls, trace.samples);
+    CHECK(trace.increasing);
+    CHECK(trace.last_master <= machine.vdp.clock);
+    md_machine_free(&machine);
+}

@@ -414,6 +414,7 @@ int md_machine_init(md_machine *m, const md_machine_config *cfg)
     md_psg_reset(&s->psg);
     md_ym_reset(&s->ym);
     md_audio_init(&s->audio, &s->psg, &s->ym, hz, MD_AUDIO_RATE);
+    s->audio.cart = cart.audio;
     m->vdp.user = m;
     m->vdp.on_frame = frame;
     m->vdp.on_irq = irq;

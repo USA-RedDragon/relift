@@ -3,6 +3,7 @@
  * @brief The YM2612 and the PSG mixed and resampled to the host rate.
  */
 #include "audio.h"
+#include "bus.h"
 
 #include <relift/abi_core.h>
 #include <string.h>
@@ -33,13 +34,16 @@ static int16_t dc_block(md_audio *a, int side, int64_t x)
     return clamp16(y);
 }
 
-static void emit(md_audio *a, int16_t *out)
+static void emit(md_audio *a, uint64_t master, int16_t *out)
 {
     int32_t p = mean(a->psg_sum, a->psg_count, a->psg);
     int32_t l = mean(a->ym_sum_l, a->ym_count, a->ym_l);
     int32_t r = mean(a->ym_sum_r, a->ym_count, a->ym_r);
-    out[0] = dc_block(a, 0, (int64_t)l + p);
-    out[1] = dc_block(a, 1, (int64_t)r + p);
+    int16_t cart_left = 0, cart_right = 0;
+    if (a->cart && a->cart->sample)
+        a->cart->sample(a->cart->opaque, master, &cart_left, &cart_right);
+    out[0] = dc_block(a, 0, (int64_t)l + p + cart_left);
+    out[1] = dc_block(a, 1, (int64_t)r + p + cart_right);
     a->psg_sum = a->ym_sum_l = a->ym_sum_r = 0;
     a->psg_count = a->ym_count = 0;
     a->frames++;
@@ -68,7 +72,7 @@ size_t md_audio_take(md_audio *a, sms_psg *psg, md_ym2612 *ym, uint64_t now, int
         if (end < t && end <= now) {
             if (made == max)
                 break;
-            emit(a, out + 2 * made);
+            emit(a, end, out + 2 * made);
             made++;
             continue;
         }
