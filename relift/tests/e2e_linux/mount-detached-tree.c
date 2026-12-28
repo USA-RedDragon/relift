@@ -105,11 +105,20 @@ static int run(void)
         return 94;
     if (CALL(mkdirat, tree, "scratch", 0700, 0, 0))
         return 110;
-    if (!marker(tree, "scratch/marker", 'F', 1) || CALL(unlinkat, tree, "scratch/marker", 0, 0, 0) ||
-        CALL(unlinkat, tree, "scratch", AT_REMOVEDIR, 0, 0))
+    if (!marker(tree, "scratch/marker", 'F', 1))
         return 111;
+    subdir = CALL(openat, tree, "scratch", O_PATH | O_DIRECTORY, 0, 0);
+    if (subdir < 0)
+        return 112;
+    if (!marker(subdir, "marker", 'F', 0) || !marker(subdir, "../unattached", 'C', 0))
+        return 113;
+    if (CALL(openat, subdir, "../../target", O_PATH, 0, 0) != -ENOENT)
+        return 114;
     if (CALL(move_mount, tree, "", AT_FDCWD, "target", MOVE_MOUNT_F_EMPTY_PATH) || CALL(close, tree, 0, 0, 0, 0))
         return 95;
+    if (!marker(subdir, "marker", 'F', 0) || CALL(unlinkat, subdir, "marker", 0, 0, 0) ||
+        CALL(close, subdir, 0, 0, 0, 0) || CALL(unlinkat, AT_FDCWD, "target/scratch", AT_REMOVEDIR, 0, 0))
+        return 115;
     if (!marker(AT_FDCWD, "target/unattached", 'C', 0) || CALL(umount2, "target", 0, 0, 0, 0))
         return 96;
     static const char done[] = "detached tree paths and child mounts: ok\n";

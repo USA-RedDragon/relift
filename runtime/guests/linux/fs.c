@@ -197,6 +197,19 @@ static bool fd_open(const lx_fd *file)
 /** @brief One entry per installed mount object, including objects awaiting the last I/O unpin. Guarded by lx_big. */
 static lx_fd_object *mount_objects;
 
+typedef struct lx_tree_anchor {
+    lx_fd_object *object;
+    unsigned refs;
+    char path[];
+} lx_tree_anchor;
+
+static lx_tree_anchor *retain_anchor(lx_tree_anchor *anchor)
+{
+    if (anchor)
+        anchor->refs++;
+    return anchor;
+}
+
 void lx_fd_mount_refs(bool acquire)
 {
     for (lx_fd_object *object = mount_objects; object; object = object->next)
@@ -254,6 +267,7 @@ int64_t lx_dup_cloexec(int fd)
         lx.fds[g].at_mount_root = file->at_mount_root;
         lx.fds[g].ns = file->ns;
         lx.fds[g].managed_eventfd = file->managed_eventfd;
+        lx.fds[g].tree_anchor = retain_anchor(file->tree_anchor);
     }
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
@@ -387,6 +401,10 @@ static int64_t dispose(lx_fd *file)
         hio_dir_close(file->dir);
     free(file->vdir);
     put_object(file->object);
+    if (file->tree_anchor && !--file->tree_anchor->refs) {
+        put_object(file->tree_anchor->object);
+        free(file->tree_anchor);
+    }
     if (file->records == LX_RECORDS_SIGNALFD && file->host >= 0)
         lx_signalfd_drop(file->host);
     if (file->records == LX_RECORDS_PIDFD && file->host >= 0)
@@ -523,6 +541,8 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
     for (int i = 0; i < LX_MAX_FDS; i++) {
         if (lx.fds[i].host < 0 || lx.fds[i].cloexec)
             continue;
+        if (lx.fds[i].tree_anchor)
+            return -L_ENOTSUP;
         lx_fd *file = pin_locked(i);
         if (!file)
             return -L_ENOMEM;
@@ -894,7 +914,8 @@ static int64_t map_guest(const char *done, char *out, size_t cap, lx_mnt_hit *hi
     return 0;
 }
 
-static int64_t mnt_walk_from(const char *guest, char *out, size_t cap, bool follow, char *resolved, void *detached)
+static int64_t mnt_walk_from(const char *guest, char *out, size_t cap, bool follow, char *resolved,
+                            void *detached, const char *start, bool *inside)
 {
     char abs[PATH_CAP], rest[PATH_CAP], done[PATH_CAP], host[PATH_CAP], target[PATH_CAP];
     if (guest[0] == '/') {
@@ -903,7 +924,7 @@ static int64_t mnt_walk_from(const char *guest, char *out, size_t cap, bool foll
         strcpy(abs, guest);
     } else {
         char cwd[PATH_CAP];
-        const char *base = detached ? "/" : base_of(guest);
+        const char *base = detached ? start : base_of(guest);
         if (base)
             snprintf(cwd, sizeof cwd, "%s", base);
         else if (!lx_mnt_cwd(cwd, sizeof cwd))
@@ -986,6 +1007,8 @@ static int64_t mnt_walk_from(const char *guest, char *out, size_t cap, bool foll
     if (rc < 0)
         return rc;
     lx_mnt_note(&hit);
+    if (inside)
+        *inside = detached != NULL;
     size_t n = strlen(out);
     if (slash && n > 1 && out[n - 1] != '/') {
         if (n + 1 >= cap)
@@ -998,7 +1021,33 @@ static int64_t mnt_walk_from(const char *guest, char *out, size_t cap, bool foll
 
 static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, char *resolved)
 {
-    return mnt_walk_from(guest, out, cap, follow, resolved, NULL);
+    return mnt_walk_from(guest, out, cap, follow, resolved, NULL, NULL, NULL);
+}
+
+static lx_fd_object *tree_dir(const lx_fd *file)
+{
+    if (!file)
+        return NULL;
+    if (file->tree_anchor)
+        return file->tree_anchor->object;
+    return file->object && file->object->type == LX_FD_DETACHED_MOUNT ? file->object : NULL;
+}
+
+static int64_t tree_walk(const lx_fd *file, lx_fd_object *tree, const char *path, char out[PATH_CAP],
+                         bool follow, char *resolved, bool *inside)
+{
+    const char *base = file->tree_anchor ? file->tree_anchor->path : "/";
+    if (file->tree_anchor) {
+        char host[PATH_CAP], checked[PATH_CAP];
+        bool still_inside;
+        l_stat held, current;
+        if (mnt_walk_from(base, host, sizeof host, true, checked, tree->data, "/", &still_inside) < 0 ||
+            !still_inside || strcmp(base, checked) || lx_mnt_last().id != file->mount_id ||
+            hio_fstat(file->host, &held) < 0 || hio_stat(HIO_CWD, host, true, &current) < 0 ||
+            held.st_dev != current.st_dev || held.st_ino != current.st_ino)
+            return -L_ESTALE;
+    }
+    return mnt_walk_from(path, out, PATH_CAP, follow, resolved, tree->data, base, inside);
 }
 
 int64_t lx_mnt_resolve(const char *guest, bool follow, char *resolved, char *host, size_t cap) { return mnt_walk(guest, host, cap, follow, resolved); }
@@ -1217,7 +1266,10 @@ static int dir_arg(int64_t dirfd, const char *path, int *host)
             base_of(path);
         return 0;
     }
-    *host = lx_host_fd((int)dirfd);
+    const lx_fd *file = lx_io_fd((int)dirfd);
+    if (file && file->tree_anchor && path[0])
+        return -L_ENOTSUP;
+    *host = file ? file->host : -1;
     if (*host < 0)
         return -L_EBADF;
     if (lx_mnt_active()) {
@@ -1568,9 +1620,9 @@ static int64_t truncate_read_handle(int dir, const char *path, uint32_t flags, c
 static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode_arg, const l_stat *expected)
 {
     int dir;
-    void *detached = NULL;
-    bool from_tree = path[0] && path[0] != '/' && dirfd != L_AT_FDCWD &&
-                     lx_fd_get_object((int32_t)dirfd, LX_FD_DETACHED_MOUNT, &detached) == 0;
+    const lx_fd *source = path[0] && path[0] != '/' && dirfd != L_AT_FDCWD ? lx_io_fd((int32_t)dirfd) : NULL;
+    lx_fd_object *tree = tree_dir(source);
+    bool from_tree = tree != NULL;
     int64_t rc = 0;
     if (from_tree)
         dir = HIO_CWD;
@@ -1627,9 +1679,10 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         sys_close(c, NULL, (uint64_t[6]){ (uint64_t)synth });
         return -L_ESTALE;
     }
-    char hp[PATH_CAP];
+    char hp[PATH_CAP], relative[PATH_CAP];
+    bool inside = false;
     bool follow = !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL);
-    rc = from_tree ? mnt_walk_from(path, hp, sizeof hp, follow, NULL, detached) : host_path(path, hp, sizeof hp, follow);
+    rc = from_tree ? tree_walk(source, tree, path, hp, follow, relative, &inside) : host_path(path, hp, sizeof hp, follow);
     if (rc < 0)
         return rc;
     synth = proc_aio_at(dir, hp, flags);
@@ -1678,7 +1731,32 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
             return rc;
         }
     }
+    lx_tree_anchor *anchor = NULL;
+    l_stat st;
+    if (inside && (rc = hio_fstat((int)h, &st)) < 0) {
+        hio_close((int)h);
+        return rc;
+    }
+    if (inside && (st.st_mode & L_S_IFMT) == L_S_IFDIR) {
+        size_t len = strlen(relative) + 1;
+        anchor = malloc(sizeof *anchor + len);
+        if (!anchor) {
+            hio_close((int)h);
+            return -L_ENOMEM;
+        }
+        anchor->object = tree;
+        anchor->refs = 1;
+        memcpy(anchor->path, relative, len);
+    }
     int64_t fd = alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
+    if (anchor) {
+        if (fd >= 0) {
+            tree->refs++;
+            lx.fds[fd].tree_anchor = anchor;
+        } else {
+            free(anchor);
+        }
+    }
     if (fd >= 0 && expected && path_only)
         lx.fds[fd].records = LX_RECORDS_OPATH;
     if (fd >= 0 && ns.type && hns_type((int)h) == ns.type && hns_own((int)h))
@@ -2175,12 +2253,12 @@ static int64_t stat_path(int64_t dirfd, const char *path, uint64_t flags, l_stat
 {
     int64_t rc;
     bool empty = !path[0] && (flags & L_AT_EMPTY_PATH);
-    void *detached;
-    if ((empty || (path[0] && path[0] != '/')) && (int32_t)dirfd != L_AT_FDCWD &&
-        lx_fd_get_object((int32_t)dirfd, LX_FD_DETACHED_MOUNT, &detached) == 0) {
+    const lx_fd *file = (empty || (path[0] && path[0] != '/')) && (int32_t)dirfd != L_AT_FDCWD ? lx_io_fd((int32_t)dirfd) : NULL;
+    lx_fd_object *tree = tree_dir(file);
+    if (tree && !(empty && file->tree_anchor)) {
         char hp[PATH_CAP];
         bool follow = (flags & L_AT_SYMLINK_NOFOLLOW) == 0;
-        rc = mnt_walk_from(empty ? "." : path, hp, sizeof hp, follow, NULL, detached);
+        rc = tree_walk(file, tree, empty ? "." : path, hp, follow, NULL, NULL);
         return rc < 0 ? rc : hio_stat(HIO_CWD, hp, !follow, st);
     }
     if (empty) {
@@ -2382,6 +2460,7 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             lx.fds[g].at_mount_root = lx.fds[fd].at_mount_root;
             lx.fds[g].ns = lx.fds[fd].ns;
             lx.fds[g].managed_eventfd = lx.fds[fd].managed_eventfd;
+            lx.fds[g].tree_anchor = retain_anchor(file->tree_anchor);
         }
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
@@ -2460,6 +2539,7 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx.fds[g].at_mount_root = lx.fds[(int)a[0]].at_mount_root;
         lx.fds[g].ns = lx.fds[(int)a[0]].ns;
         lx.fds[g].managed_eventfd = lx.fds[(int)a[0]].managed_eventfd;
+        lx.fds[g].tree_anchor = retain_anchor(file->tree_anchor);
     }
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
@@ -2497,7 +2577,7 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint8_t records = lx.fds[from].records;
     lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records,
                         .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root, .ns = lx.fds[from].ns,
-                        .managed_eventfd = lx.fds[from].managed_eventfd };
+                        .managed_eventfd = lx.fds[from].managed_eventfd, .tree_anchor = retain_anchor(file->tree_anchor) };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
     else if (records == LX_RECORDS_SIGNALFD)
@@ -2592,11 +2672,11 @@ static int64_t sys_chdir(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t mutation_path(int32_t fd, const char *path, int *dir, char host[PATH_CAP], bool unlinking)
 {
-    void *tree;
-    if (path[0] && path[0] != '/' && fd != L_AT_FDCWD &&
-        lx_fd_get_object(fd, LX_FD_DETACHED_MOUNT, &tree) == 0) {
+    const lx_fd *file = path[0] && path[0] != '/' && fd != L_AT_FDCWD ? lx_io_fd(fd) : NULL;
+    lx_fd_object *tree = tree_dir(file);
+    if (tree) {
         *dir = HIO_CWD;
-        int64_t rc = writable(mnt_walk_from(path, host, PATH_CAP, false, NULL, tree));
+        int64_t rc = writable(tree_walk(file, tree, path, host, false, NULL, NULL));
         if (rc < 0 || !unlinking)
             return rc;
         if (lx_mnt_last().at_root)

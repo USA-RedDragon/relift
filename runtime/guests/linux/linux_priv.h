@@ -52,6 +52,7 @@ typedef struct lx_fd {
     lx_ns_token ns;
     /** @brief An open description for a guest-only kernel object, retained across dup. */
     lx_fd_object *object;
+    struct lx_tree_anchor *tree_anchor;
     /** @brief The file of the program this descriptor reads, NULL for a host file. */
     const rl_linux_module *virt;
     /** @brief The read position in a virtual file. */
