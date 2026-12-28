@@ -45,6 +45,29 @@ TEST(dsi_sdio_host_irq_mask_ignores_reserved_bits_and_preserves_other_lanes)
     CHECK_EQ(r7(t, if2, 4) & 0xC00u, 0);
 }
 
+TEST(dsi_sdio_clock_masks_reserved_bits_and_freezes_invalid_dividers)
+{
+    ndst *t = ports();
+    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; i++) {
+        w7(t, I2C, 2, enable[i]);
+        ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
+    }
+    const uint32_t clock = SDIO + 0x24;
+    const uint32_t stat = SDIO + 0x1C;
+    const uint32_t result_mask = (1u << 22) | 1u;
+    w7(t, clock, 2, 0xF903);
+    CHECK_EQ(r7(t, clock, 2), 0x103u);
+    CHECK_EQ(io_command(t, 5, 0x00FF8000), 0);
+    CHECK_EQ(r7(t, stat, 4) & result_mask, 1u << 22);
+    for (unsigned div = 1; div <= 0x80; div <<= 1) {
+        w7(t, clock, 1, div);
+        CHECK_EQ(r7(t, clock, 2), 0x100u | div);
+        CHECK_EQ(io_command(t, 5, 0x00FF8000) >> 28, 9);
+        CHECK_EQ(r7(t, stat, 4) & result_mask, 1);
+    }
+}
+
 TEST(dsi_sdio_no_radio_before_power_then_cmd5_and_cmd52)
 {
     ndst *t = ports();

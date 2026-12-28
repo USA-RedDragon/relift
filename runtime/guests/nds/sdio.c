@@ -49,6 +49,12 @@ static uint8_t radio_status(const nds_sdio *s)
 
 static uint8_t radio_pending(const nds_sdio *s) { return (radio_status(s) & s->radio_mask) ? 2 : 0; }
 
+static bool clock_running(const nds_sdio *s)
+{
+    unsigned div = s->host[CLOCK] & 0xFF;
+    return (s->host[CLOCK] & 0x100) && !(div & (div - 1));
+}
+
 static void interrupt(rl_nds *m, uint64_t now)
 {
     nds_sdio *s = &m->dd.sdio;
@@ -56,10 +62,8 @@ static void interrupt(rl_nds *m, uint64_t now)
     if (irq && !s->irq)
         nds_irq2_set(m, 1u << 10, now);
     s->irq = irq;
-    unsigned div = s->host[CLOCK] & 0xFF;
     if ((m->dd.i2c.reg[0x30] & 16) && (s->cia[3] & s->cia[4] & radio_pending(s)) && (s->cia[4] & 1) &&
-        (s->host[CLOCK] & 0x100) && !(div & (div - 1)) && !(s->host[CMD] & CARD_BLOCK) &&
-        (s->host[CARD_IRQ] & CARD_ENABLE))
+        clock_running(s) && !(s->host[CMD] & CARD_BLOCK) && (s->host[CARD_IRQ] & CARD_ENABLE))
         s->host[CARD_IRQ] |= CARD_PENDING;
     bool card = (s->host[CARD_IRQ] & CARD_PENDING) && !(s->host[CARD_MASK] & 1);
     if (card && !s->card_irq)
@@ -226,7 +230,7 @@ static void command(rl_nds *m, uint64_t now)
     unsigned fn = arg >> 28 & 7, addr = arg >> 9 & 0x1FFFF;
     bool wr = (arg >> 31) != 0;
     uint32_t response = 0;
-    if (!(m->dd.i2c.reg[0x30] & 16) || !(s->host[CLOCK] & 0x100))
+    if (!(m->dd.i2c.reg[0x30] & 16) || !clock_running(s))
         goto timeout;
     switch (cmd) {
     case 0:
@@ -377,7 +381,9 @@ void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
         s->host[i] = (s->host[i] & ~mask) | (v & mask & irq_mask_bits);
     } else if (i == 56 && (mask & 1) && !(v & 1))
         nds_sdio_reset(m);
-    else if (i <= 2 || i == CLOCK || i == 10 || i == DATA_CTL || (i >= FIFO_CTL && i <= 66))
+    else if (i == CLOCK)
+        s->host[i] = (s->host[i] & ~mask) | (v & mask & 0xFFFF07FFu);
+    else if (i <= 2 || i == 10 || i == DATA_CTL || (i >= FIFO_CTL && i <= 66))
         s->host[i] = (s->host[i] & ~mask) | (v & mask);
     if (i == STOP && (mask & v & 1) && s->remaining) {
         end_data(s);
