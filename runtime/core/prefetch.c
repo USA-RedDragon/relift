@@ -19,6 +19,7 @@ static bool stopped(const bool *stop) { return __atomic_load_n(stop, __ATOMIC_RE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -26,8 +27,55 @@ static bool stopped(const bool *stop) { return __atomic_load_n(stop, __ATOMIC_RE
 
 typedef struct text_span {
     uintptr_t code, start;
-    uint64_t bytes, footprint;
+    uint64_t bytes, footprint, file_offset, id_offset;
+    size_t id_bytes;
+    unsigned char id[64];
 } text_span;
+
+static const unsigned char *mapped_notes(const struct dl_phdr_info *info, const ElfW(Phdr) *note)
+{
+    for (int i = 0; i < info->dlpi_phnum; ++i) {
+        const ElfW(Phdr) *load = &info->dlpi_phdr[i];
+        if (load->p_type != PT_LOAD || !(load->p_flags & PF_R) || note->p_vaddr < load->p_vaddr ||
+            note->p_offset < load->p_offset)
+            continue;
+        uint64_t delta = note->p_vaddr - load->p_vaddr;
+        if (delta <= load->p_filesz && note->p_filesz <= load->p_filesz - delta &&
+            delta == note->p_offset - load->p_offset)
+            return (const unsigned char *)(info->dlpi_addr + note->p_vaddr);
+    }
+    return NULL;
+}
+
+static void find_build_id(const struct dl_phdr_info *info, text_span *span)
+{
+    for (int i = 0; i < info->dlpi_phnum; ++i) {
+        const ElfW(Phdr) *p = &info->dlpi_phdr[i];
+        if (p->p_type != PT_NOTE || p->p_filesz > 4096 || p->p_offset > UINT64_MAX - p->p_filesz)
+            continue;
+        const unsigned char *bytes = mapped_notes(info, p);
+        if (!bytes)
+            continue;
+        size_t at = 0;
+        while (p->p_filesz - at >= sizeof(ElfW(Nhdr))) {
+            ElfW(Nhdr) note;
+            memcpy(&note, bytes + at, sizeof note);
+            at += sizeof note;
+            uint64_t name = ((uint64_t)note.n_namesz + 3) & ~UINT64_C(3);
+            uint64_t desc = ((uint64_t)note.n_descsz + 3) & ~UINT64_C(3);
+            if (name + desc > p->p_filesz - at)
+                break;
+            if (note.n_type == NT_GNU_BUILD_ID && note.n_namesz == 4 && note.n_descsz &&
+                note.n_descsz <= sizeof span->id && memcmp(bytes + at, "GNU", 4) == 0) {
+                span->id_offset = p->p_offset + at + name;
+                span->id_bytes = note.n_descsz;
+                memcpy(span->id, bytes + at + name, span->id_bytes);
+                return;
+            }
+            at += (size_t)(name + desc);
+        }
+    }
+}
 
 static int find_text(struct dl_phdr_info *info, size_t info_size, void *opaque)
 {
@@ -40,10 +88,54 @@ static int find_text(struct dl_phdr_info *info, size_t info_size, void *opaque)
             span->start = start;
             span->bytes = p->p_filesz;
             span->footprint = p->p_memsz;
+            span->file_offset = p->p_offset;
+            find_build_id(info, span);
             return 1;
         }
     }
     return 0;
+}
+
+/** Compare VMA identity with VMA identity: Btrfs stat can report the subvolume device instead. */
+static bool mapped_file_matches(int fd, unsigned maj, unsigned min, uint64_t inode, const char *name)
+{
+    void *page = mmap(NULL, 1, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (page == MAP_FAILED)
+        return false;
+    FILE *maps = fopen("/proc/self/maps", "r");
+    char *line = NULL;
+    size_t cap = 0;
+    bool matches = false;
+    while (maps && getline(&line, &cap, maps) >= 0) {
+        uintptr_t lo, hi;
+        unsigned m, n;
+        uint64_t ino;
+        int path = 0;
+        if (sscanf(line, "%" SCNxPTR "-%" SCNxPTR " %*4s %*x %x:%x %" SCNu64 " %n",
+                   &lo, &hi, &m, &n, &ino, &path) != 5 || !path || (uintptr_t)page < lo || (uintptr_t)page >= hi)
+            continue;
+        line[strcspn(line, "\n")] = '\0';
+        matches = m == maj && n == min && ino == inode && strcmp(name, line + path) == 0;
+        break;
+    }
+    free(line);
+    if (maps)
+        fclose(maps);
+    munmap(page, 1);
+    return matches;
+}
+
+/** Require an independent image match when stat and maps disagree; subvolumes may reuse inode numbers. */
+static bool build_id_matches(int fd, uint64_t at, uint64_t size, const text_span *span)
+{
+    if (!span->id_bytes || at < span->file_offset)
+        return false;
+    uint64_t base = at - span->file_offset;
+    if (base > size || span->id_offset > size - base || span->id_bytes > size - base - span->id_offset)
+        return false;
+    unsigned char id[sizeof span->id];
+    return pread(fd, id, span->id_bytes, (off_t)(base + span->id_offset)) == (ssize_t)span->id_bytes &&
+           memcmp(id, span->id, span->id_bytes) == 0;
 }
 
 /** Use the actual file and offset of the mapping, including DSOs mapped directly out of an APK. */
@@ -74,9 +166,11 @@ static int open_text(const text_span *span, off_t *offset)
             break;
         struct stat st;
         uint64_t at = off + (span->start - lo);
-        if (fstat(fd, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_ino != inode ||
-            major(st.st_dev) != maj || minor(st.st_dev) != min || st.st_size < 0 ||
-            at > (uint64_t)st.st_size || span->bytes > (uint64_t)st.st_size - at) {
+        bool valid = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_ino == inode &&
+                     st.st_size >= 0 && at <= (uint64_t)st.st_size && span->bytes <= (uint64_t)st.st_size - at;
+        if (valid && (major(st.st_dev) != maj || minor(st.st_dev) != min))
+            valid = mapped_file_matches(fd, maj, min, inode, name) && build_id_matches(fd, at, (uint64_t)st.st_size, span);
+        if (!valid) {
             close(fd);
             fd = -1;
         } else {
