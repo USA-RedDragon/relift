@@ -2080,7 +2080,12 @@ static void render(void)
         bool two;
         int n = view_rows(rows, title, sizeof title, &two);
         remember_focus(rows, n);
+        bool dark = g.dark;
+        if (g.controls_scheme && ((!g.home && !*g.choice_key && !strcmp(title, "Controls")) ||
+                                  controller_port(g.choice_key) >= 0))
+            g.dark = g.controls_scheme == 2;
         pr->draw_settings(&g, rows, n, title, two);
+        g.dark = dark;
         snprintf(g.layout_title, sizeof g.layout_title, "%s", title);
         g.layout_count = n;
         for (int i = 0; i < n; i++) {
@@ -2205,6 +2210,17 @@ void rl_menu_set_dark(bool dark)
     pthread_mutex_lock(&g.lock);
     g.dark = dark;
     wake();
+    pthread_mutex_unlock(&g.lock);
+}
+
+void rl_menu_set_controls_dark(bool dark)
+{
+    pthread_mutex_lock(&g.lock);
+    uint8_t scheme = dark ? 2 : 1;
+    if (g.controls_scheme != scheme) {
+        g.controls_scheme = scheme;
+        wake();
+    }
     pthread_mutex_unlock(&g.lock);
 }
 
@@ -3369,6 +3385,7 @@ void rl_menu_reset(void)
     g.caps = RL_CAP_ALL;
     g.keyboard = true;
     g.dark = true;
+    g.controls_scheme = 0;
     g.name[0] = g.line[0] = 0;
     g.w = g.h = 0;
     g.scale = 0;

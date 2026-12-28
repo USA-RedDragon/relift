@@ -24,7 +24,7 @@ static uint64_t now_ns(void)
     return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
 
-enum { TRANSFER_PAGE = 15, TRANSFER_LABEL = 16, TRANSFER_THEME = 17 };
+enum { TRANSFER_PAGE = 15, TRANSFER_LABEL = 16 };
 static bool transfer_picker;
 static char transfer_labels[4][144];
 static rl_menu_extra transfer_rows[4];
@@ -32,7 +32,7 @@ static const char *const transfer_ids[] = {"n64-transfer-1", "n64-transfer-2", "
 
 static void event(const uint8_t e[16])
 {
-    if (transfer_picker && e[0] == TRANSFER_THEME) {
+    if (transfer_picker && e[0] == RL_WIRE_THEME) {
         rl_menu_set_dark(e[4] != 0);
         return;
     }

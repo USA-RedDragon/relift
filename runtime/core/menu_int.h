@@ -132,6 +132,7 @@ struct rl_menu_model {
     /** @brief RL_CAP_* bits the host has (rl_menu_set_caps). */
     uint32_t caps;
     bool keyboard, dark;
+    uint8_t controls_scheme;
     char name[256], line[256];
     uint8_t *icon;
     uint32_t iw, ih;

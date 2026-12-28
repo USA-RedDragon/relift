@@ -258,7 +258,7 @@ export async function relift_git_project(url) {
  * originals maps slots to staged project-relative names, never to picker paths.
  */
 let n64Build;
-const N64_TRANSFER_PAGE = 15, N64_TRANSFER_LABEL = 16, N64_TRANSFER_THEME = 17;
+const N64_TRANSFER_PAGE = 15, N64_TRANSFER_LABEL = 16;
 
 async function n64ProgramKey(bytes) {
   if (!crypto.subtle) return;
@@ -312,7 +312,6 @@ function finishRun(run) {
   run.finished = true;
   run.n64Picker?.remove();
   run.n64Picker = null;
-  run.detachTransferTheme?.();
   run.launch = null;
   clearTimeout(run.stopTimer);
   run.worker.terminate();
@@ -337,6 +336,7 @@ export function relift_run(program, files) {
     if (data.overlay) { run.overlays.push(data.overlay); run.seen = { count: (run.seen?.count || 0) + 1, last: { w: data.overlay.width, h: data.overlay.height, x: data.overlay.x, y: data.overlay.y, rw: data.overlay.w, rh: data.overlay.h, bytes: data.overlay.rgba?.length } }; }
     if (data.picture) run.picture = data.picture.w ? data.picture : null;
     if (data.relativeMouse) run.relativeMouse = true;
+    if (data.controlsScheme) { run.controlsScheme = true; sendMenuScheme(run); }
     if (data.eventsDrained) flushMouse(run);
     if (S.run === run && data.openURL) openNoticeLink(data.openURL);
     if (S.run === run && transfer && Number.isInteger(data.transferPort) && data.transferPort >= 0 && data.transferPort < 4 && !run.n64Picker) {
@@ -420,11 +420,8 @@ export function relift_run(program, files) {
           console.error('Transfer Pak storage', result.reason);
         });
         message.transferPicker = true;
-        const theme = window.matchMedia('(prefers-color-scheme: dark)');
-        const updateTheme = () => run.events.push(encode(N64_TRANSFER_THEME, Number(theme.matches)));
-        theme.addEventListener('change', updateTheme);
-        run.detachTransferTheme = () => theme.removeEventListener('change', updateTheme);
-        updateTheme();
+        run.controlsScheme = true;
+        sendMenuScheme(run);
         selected.forEach((file, port) => { if (file) updateTransferRow(port, file); });
         let response;
         prepare = () => response ??= Promise.resolve().then(transferContext.optionalProgram).catch(error => {
@@ -474,12 +471,21 @@ export function relift_run(program, files) {
 const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean).length : 0);
 function sendDevices(run) { run.events.push(deviceMessage(navigator.maxTouchPoints > 0, pads())); }
 
+const menuScheme = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+function sendMenuScheme(run) {
+  if (!run.controlsScheme) return;
+  const dark = menuScheme?.matches;
+  if (dark !== undefined && run.menuDark !== dark && run.events.push(encode(KIND.theme, Number(dark))))
+    run.menuDark = dark;
+}
+
 /** The area (CSS pixels, relative to the canvas) and scale the program draws and takes touches in. */
 export function relift_run_view(run, x0, y0, x1, y1, scale) {
   const box = document.querySelector('canvas')?.getBoundingClientRect();
   run.area = { x: (box?.left || 0) + x0, y: (box?.top || 0) + y0, w: x1 - x0, h: y1 - y0 };
   run.scale = scale;
   run.events.push(viewMessage(run.area, scale));
+  sendMenuScheme(run);
 }
 export function relift_run_overlay(run) { return run.overlays.shift(); }
 export function relift_run_picture(run) { return run.picture; }
@@ -554,6 +560,7 @@ function releaseKeys(run) {
   }
 }
 once('forward', () => {
+  menuScheme?.addEventListener('change', () => { if (S.run) sendMenuScheme(S.run); });
   addEventListener('blur', () => {
     cancelContacts();
     S.blurred = true;
@@ -601,6 +608,7 @@ once('forward', () => {
   });
 });
 export function relift_run_keys(run, mask) {
+  sendMenuScheme(run);
   flushMouse(run);
   // egui can still report the old press after focus returns. Only a new primary
   // down arms the DS contact (bit 12 and the two high coordinate bytes).

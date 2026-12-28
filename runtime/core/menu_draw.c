@@ -191,6 +191,7 @@ static int binding_lines(const row *r, float w, float k, int i, char lines[LINES
 static float row_height(const row *r, float w, float k)
 {
     char l[LINES_MAX][LINE_LEN];
+    const float binding_height = 70;
     if (leading_choice(r))
         return tw(r->title, 40, false, k) + tw(r->value, 34, false, k) + 156 <= w ? 112 : 154;
     switch (r->kind) {
@@ -205,7 +206,7 @@ static float row_height(const row *r, float w, float k)
         return 40 + (float)t * 48 + (float)b * 42 + 30;
     }
     case K_TABS:
-        return 70;
+        return binding_height;
     case K_BINDHEAD:
         return 40;
     case K_BIND: {
@@ -215,7 +216,7 @@ static float row_height(const row *r, float w, float k)
             if (count > n)
                 n = count;
         }
-        return 70 + 38 * (float)(n - 1);
+        return binding_height + 38 * (float)(n - 1);
     }
     case K_BUTTON:
         return 90;

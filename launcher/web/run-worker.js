@@ -91,8 +91,9 @@ async function play({ module, scope, ctl, ring, files, events, transfer, transfe
         canFlush = false;
         return send;
       },
-      onExports: ({ relift_frame_ms, relift_save_flush, relift_relative_mouse }) => {
+      onExports: ({ relift_frame_ms, relift_save_flush, relift_relative_mouse, relift_controls_scheme }) => {
         canFlush = typeof relift_save_flush === 'function';
+        if (typeof relift_controls_scheme === 'function' && relift_controls_scheme()) postMessage({ controlsScheme: true });
         if (typeof relift_relative_mouse === 'function' && relift_relative_mouse()) postMessage({ relativeMouse: true });
         if (typeof relift_frame_ms !== 'function') return;
         try {

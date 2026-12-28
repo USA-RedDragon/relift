@@ -19,6 +19,16 @@ const g=game.getContext('2d'), o=menu.getContext('2d',{willReadFrequently:true})
 const state=window.proof={gameFrames:0,overlays:0,opened:false,pixel:null};
 const run=relift_run(new Uint8Array(await (await fetch('/probe.wasm')).arrayBuffer()), []);
 state.stop=()=>relift_run_stop(run);
+state.palette=()=>{
+  const pixels=o.getImageData(0,0,menu.width,menu.height).data;
+  let light=0, dark=0;
+  for(let i=0;i<pixels.length;i+=4){
+    if(pixels[i+3]!==255) continue;
+    if(pixels[i]===244 && pixels[i+1]===245 && pixels[i+2]===247) ++light;
+    if(pixels[i]===20 && pixels[i+1]===22 && pixels[i+2]===26) ++dark;
+  }
+  return {light,dark};
+};
 relift_run_view(run,0,0,innerWidth,innerHeight,1);
 function present(){
   if(run.finished){state.finished=true;return;}
@@ -148,6 +158,7 @@ try {
   ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
   assert.deepEqual(await load(1024, 640, 'light'), [0, 0, 255], 'default six-button pad IDs');
   await controls();
+  await until('proof.palette().light > 1000', 'light Genesis Controls palette');
   await shot('desktop-controls-light');
   await key('Enter');
   await shot('desktop-chooser-light');
@@ -165,6 +176,7 @@ try {
   await until('!proof.opened && proof.gameFrames > 8', 'resume and flush saved choices');
   assert.deepEqual(await load(1024, 640, 'dark'), [0, 255, 0], 'Sports Pad and Mega Mouse IDs after reload');
   await controls();
+  await until('proof.palette().dark > 1000', 'dark Genesis Controls palette');
   await shot('desktop-controls-dark');
   await key('Enter');
   await shot('desktop-chooser-dark');

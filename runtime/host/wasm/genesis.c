@@ -80,6 +80,12 @@ static int32_t move_axis(int32_t current, int32_t delta)
 
 static void input_event(const uint8_t event[16])
 {
+    if (event_word(event) == RL_WIRE_THEME) {
+        uint32_t dark = event_word(event + 4);
+        if (dark <= 1)
+            rl_menu_set_controls_dark(dark != 0);
+        return;
+    }
     struct timespec now = {0};
     clock_gettime(CLOCK_MONOTONIC, &now);
     bool deliver = rl_menu_state() == RL_MENU_CLOSED;
@@ -120,6 +126,8 @@ static void remove_mouse_report(void)
 }
 
 int relift_info_main(void) { return 2; }
+__attribute__((export_name("relift_controls_scheme"))) uint32_t relift_controls_scheme(void) { return 1; }
+
 __attribute__((export_name("relift_relative_mouse"))) uint32_t relift_relative_mouse(void) { return 1; }
 __attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return MD_VDP_W; }
 __attribute__((export_name("relift_height"))) uint32_t relift_height(void) { return height; }
