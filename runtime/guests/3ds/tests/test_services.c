@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include "runner.h"
 
+#include <stdlib.h>
 #include <string.h>
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -45,11 +46,13 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem)
 
 static uint64_t entry_apt_registration(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_apt_finalize(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
     { TEXT + 4, 4, RL_FN_MAY_UNWIND, entry_apt_registration },
     { TEXT + 8, 4, RL_FN_MAY_UNWIND, entry_srv_notifications },
+    { TEXT + 12, 4, RL_FN_MAY_UNWIND, entry_apt_finalize },
 };
 
 static bool boot(void)
@@ -323,6 +326,38 @@ static void srv_note_unsubscribe_missing(rl_ctx *c, uint32_t h)
     CHECK_EQ(out[1], 0xD8806404u);
 }
 
+static void srv_note_handle_exhaustion(rl_ctx *c, uint32_t h)
+{
+    uint32_t out[16];
+    const uint32_t enable[] = { 0x00020000u }, subscribe[] = { 0x00090040u, 0xC000u };
+    const uint32_t max_slots = 0x8000u;
+    ctr_obj **filled = calloc(max_slots, sizeof *filled);
+    CHECK(filled);
+    ctr_lock();
+    ctr_obj **old = ctr_p.handles;
+    uint32_t cap = ctr_p.handle_cap;
+    for (uint32_t i = 1; i < max_slots; i++)
+        filled[i] = i < cap && old[i] ? old[i] : &ctr_p.o;
+    ctr_p.handles = filled;
+    ctr_p.handle_cap = max_slots;
+    ctr_unlock();
+    int status = request_running(c, h, enable, 1, out);
+    ctr_lock();
+    ctr_p.handles = old;
+    ctr_p.handle_cap = cap;
+    ctr_unlock();
+    free(filled);
+    CHECK_EQ(status, RL_OK);
+    CHECK_EQ(out[0], 0x00020042u);
+    CHECK_EQ(out[1], CTR_OUT_OF_HANDLES);
+    CHECK_EQ(out[3], 0u);
+    CHECK_EQ(request_running(c, h, subscribe, 2, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8806404u);
+    CHECK(srv_note_enable(c, h));
+    CHECK_EQ(request_running(c, h, subscribe, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+}
+
 static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -336,6 +371,7 @@ static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem)
         case 2: srv_note_subscriber_list(c, a, b); break;
         case 3: srv_note_no_subscriber(c, a); break;
         case 4: srv_note_unsubscribe_missing(c, a); break;
+        case 5: srv_note_handle_exhaustion(c, a); break;
         }
     }
     return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
@@ -356,6 +392,7 @@ TEST(srv_notifications_are_fifo_and_signal_the_shared_semaphore) { run_srv_notif
 TEST(srv_publish_and_get_subscriber_returns_the_delivered_pid) { run_srv_notification_probe(2); }
 TEST(srv_publish_to_no_subscriber_succeeds) { run_srv_notification_probe(3); }
 TEST(srv_unsubscribing_a_missing_notification_reports_not_found) { run_srv_notification_probe(4); }
+TEST(srv_first_enable_is_atomic_if_no_handle_can_be_returned) { run_srv_notification_probe(5); }
 
 TEST(fs_card_slot_is_empty_in_the_launch_profile)
 {
@@ -643,6 +680,80 @@ TEST(apt_reports_old_3ds_running_modes_across_registration)
     const uint32_t values[] = { 3, 3, 1, 0 };
     run_apt_registration_probe(0x01030000u, 1, values);
 }
+
+static void apt_finalize_probe(rl_ctx *c)
+{
+    const uint32_t init[] = { 0x00020080u, 0x300u, 0u }, en[] = { 0x00030040u, 0u };
+    const uint32_t fini[] = { 0x00040040u, 0x300u }, man[] = { 0x00050040u, 0u };
+    const uint32_t glance[] = { 0x000E0080u, 0x300u, 16u };
+    uint32_t h = service(c, "APT:U"), out[16];
+    CHECK(h);
+    CHECK_EQ(request_running(c, h, init, 3, out), RL_OK);
+    CHECK_EQ(out[0], 0x00020043u);
+    CHECK_EQ(out[1], CTR_OK);
+    const uint32_t notify = out[3], resume = out[4];
+    CHECK(notify && resume);
+    CHECK_EQ(request_running(c, h, en, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, h, fini, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    switch (ctr_read32(BUF)) {
+    case 0: {
+        CHECK_EQ(srv_note_poll(c, notify), CTR_TIMEOUT);
+        CHECK_EQ(srv_note_poll(c, resume), CTR_OK);
+        ctr_event *n = ctr_handle_kind(ctr_self(c), notify, CTR_K_EVENT);
+        ctr_event *r = ctr_handle_kind(ctr_self(c), resume, CTR_K_EVENT);
+        CHECK(n && r);
+        CHECK_EQ(n->o.refs, 1u);
+        CHECK_EQ(r->o.refs, 1u);
+        c->r[0] = notify;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        c->r[0] = resume;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        break;
+    }
+    case 1:
+        CHECK_EQ(request_running(c, h, init, 3, out), RL_PENDING);
+        break;
+    case 2:
+        receive_buffer(c, 0, BUF + 8u, 16u);
+        CHECK_EQ(request_running(c, h, glance, 3, out), RL_PENDING);
+        break;
+    case 3:
+        CHECK_EQ(request_running(c, h, man, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x00050140u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 2u);
+        CHECK_EQ(out[3], 0u);
+        CHECK_EQ(out[4], 0x101u);
+        CHECK_EQ(out[5], 0x101u);
+        break;
+    }
+}
+
+static uint64_t entry_apt_finalize(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    apt_finalize_probe(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_apt_finalize_probe(uint32_t scenario, uint32_t expected_exit)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, scenario);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 12, 0x30, &code), 0);
+    CHECK_EQ(code, expected_exit);
+}
+
+TEST(apt_finalize_releases_owners_but_keeps_copied_events) { run_apt_finalize_probe(0, 0); }
+TEST(apt_finalize_does_not_guess_reinitialize_semantics) { run_apt_finalize_probe(1, RL_EXIT_SOFTWARE); }
+TEST(apt_finalize_does_not_deliver_a_stale_wakeup) { run_apt_finalize_probe(2, RL_EXIT_SOFTWARE); }
+TEST(apt_finalize_leaves_home_menu_as_active_applet) { run_apt_finalize_probe(3, 0); }
 
 TEST(apt_stops_at_a_home_menu_jump)
 {

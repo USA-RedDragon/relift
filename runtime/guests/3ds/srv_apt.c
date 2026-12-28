@@ -30,6 +30,8 @@ enum {
     APPID_HOMEMENU = 0x101,
     APPID_ALTERNATE_MENU = 0x103,
     APPID_APPLICATION = 0x300,
+    APPLET_POS_APPLICATION = 0,
+    APPLET_POS_SYSTEM = 2,
     APTCMD_WAKEUP = 1,
     PARAM_MAX = 0x1000
 };
@@ -87,14 +89,14 @@ static int get_lock_handle(ctr_call *k)
 
 static int initialize(ctr_call *k)
 {
+    if (A.running == APT_NO_APPLICATION)
+        return ctr_unsupported(k, "Initialize after foreground Finalize");
     if (!A.notify)
         A.notify = ctr_event_new(CTR_RESET_ONESHOT);
     if (!A.resume)
         A.resume = ctr_event_new(CTR_RESET_ONESHOT);
     if (!A.notify || !A.resume)
         return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
-    if (k->cmd[1] == APPID_APPLICATION && A.running == APT_NO_APPLICATION)
-        A.running = APT_OLD_3DS_UNREGISTERED;
     ctr_obj *o[2] = { &A.notify->o, &A.resume->o };
     return ctr_reply_handles(k, CTR_OK, 1, o, 2);
 }
@@ -121,22 +123,31 @@ static int finalize(ctr_call *k)
     if (A.running == APT_NO_APPLICATION)
         return ctr_reply(k, 0xC880CFFAu, 1);
     A.running = APT_NO_APPLICATION;
+    A.has_param = false;
+    if (A.notify)
+        ctr_obj_unref(&A.notify->o);
+    if (A.resume)
+        ctr_obj_unref(&A.resume->o);
+    A.notify = A.resume = NULL;
     return ctr_reply(k, CTR_OK, 1);
 }
 
 static int ok(ctr_call *k) { return ctr_reply(k, CTR_OK, 1); }
 
+static bool application_registered(void) { return A.running == APT_OLD_3DS_REGISTERED; }
+
 static int get_applet_man_info(ctr_call *k)
 {
     uint32_t pos = k->cmd[1];
-    k->cmd[2] = pos;
-    k->cmd[3] = APPID_APPLICATION;
+    if (pos != APPLET_POS_APPLICATION && pos != APPLET_POS_SYSTEM)
+        return ctr_unsupported(k, "AppletManInfo for position 0x%08x outside the launch profile", pos);
+    bool app_active = A.running != APT_NO_APPLICATION;
+    k->cmd[2] = app_active ? APPLET_POS_APPLICATION : APPLET_POS_SYSTEM;
+    k->cmd[3] = pos == APPLET_POS_SYSTEM ? APPID_HOMEMENU : application_registered() ? APPID_APPLICATION : 0;
     k->cmd[4] = APPID_HOMEMENU;
-    k->cmd[5] = APPID_APPLICATION;
+    k->cmd[5] = app_active ? APPID_APPLICATION : APPID_HOMEMENU;
     return ctr_reply(k, CTR_OK, 5);
 }
-
-static bool application_registered(void) { return A.running == APT_OLD_3DS_REGISTERED; }
 
 static int count_registered_applet(ctr_call *k)
 {
@@ -166,6 +177,8 @@ static int inquire_notification(ctr_call *k)
 
 static int parameter(ctr_call *k, bool take)
 {
+    if (A.running == APT_NO_APPLICATION)
+        return ctr_unsupported(k, "parameter request after foreground Finalize");
     uint32_t want = k->cmd[2];
     if (!A.has_param)
         return ctr_reply(k, APT_NO_PARAMETER, 1);

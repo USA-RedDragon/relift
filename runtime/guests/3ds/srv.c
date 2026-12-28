@@ -98,13 +98,17 @@ static int enable_notification(ctr_session *s, uint32_t *cmd)
     uint32_t handle = 0, result = SRV_NOTIFICATION_NOT_FOUND;
     if (s->state == &ctr_p) {
         result = CTR_OUT_OF_MEMORY;
-        if (!n->semaphore) {
-            n->semaphore = ctr_obj_new(CTR_K_SEMAPHORE, sizeof *n->semaphore);
-            if (n->semaphore)
-                n->semaphore->max = sizeof n->pending / sizeof n->pending[0];
+        ctr_semaphore *sem = n->semaphore;
+        if (sem) {
+            result = ctr_handle_add(&sem->o, &handle);
+        } else if ((sem = ctr_obj_new(CTR_K_SEMAPHORE, sizeof *sem))) {
+            sem->max = sizeof n->pending / sizeof n->pending[0];
+            result = ctr_handle_add(&sem->o, &handle);
+            if (result == CTR_OK)
+                n->semaphore = sem;
+            else
+                ctr_obj_unref(&sem->o);
         }
-        if (n->semaphore)
-            result = ctr_handle_add(&n->semaphore->o, &handle);
     }
     cmd[0] = ctr_ipc_header(SRV_ENABLE_NOTIFICATION, 1, 2);
     cmd[1] = result;

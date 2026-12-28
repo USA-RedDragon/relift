@@ -32,6 +32,13 @@ Home Menu aliases to the same slot, and removing a slot on Finalize. APT reports
 no running application once the application slot has been removed. Other applet
 lifecycles and Home Menu transitions remain outside this launch profile.
 
+Finalize releases the service's event references without closing or resetting
+copy handles held by the guest. `GetAppletManInfo` reports the Home Menu as
+active once the foreground slot is gone, following Azahar's slot fallback.
+3dbrew does not specify event state or pending parameters on reinitialization,
+and Azahar reuses existing slot events. Reinitialization and receive/glance
+requests after Finalize therefore stop by name in this launch profile.
+
 [1]: https://3dbrew.org/wiki/APT:CountRegisteredApplet
 [2]: https://3dbrew.org/wiki/APT:IsRegistered
 [3]: https://3dbrew.org/wiki/APT:GetApplicationRunningMode
