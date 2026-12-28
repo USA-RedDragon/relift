@@ -1273,14 +1273,15 @@ impl Tx {
     fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
         const LOD: u32 = 2;
-        let dim = match i.field("DIM") {
-            Some(d @ (1 | 2)) => d,
+        let (dim, array) = match i.field("DIM") {
+            Some(d @ (1 | 2)) => (d, 0),
+            Some(5) if i.name() == "IMAGE_SAMPLE" && i.words() == 3 => (1, 1),
             _ => return unsupported(i, "sampled image dimension"),
         };
         let addr = i.raw[1] & 255;
         let dst = i.raw[1] >> 8 & 255;
         let float = self.m.t_f32();
-        let image = self.m.t_image([float, dim, 0, 0, 0, 1, 0]);
+        let image = self.m.t_image([float, dim, 0, array, 0, 1, 0]);
         let sampled = self.m.t_sampled_image(image);
         let sampler = if let Some(var) = self.sampler_var {
             var
@@ -1309,16 +1310,16 @@ impl Tx {
             return Ok(());
         }
         let mut components = Vec::new();
-        for n in 0..=dim {
-            let reg = if n == 1 {
-                i.field("VADDRA").unwrap_or(addr + n)
-            } else {
-                addr + n
+        for n in 0..=dim + array {
+            let reg = match n {
+                1 => i.field("VADDRA").unwrap_or(addr + n),
+                2 => i.field("VADDRB").unwrap_or(addr + n),
+                _ => addr,
             };
             let bits = self.vreg(reg, lane);
             components.push(self.f(bits));
         }
-        let vec = self.m.t_vec(float, dim + 1);
+        let vec = self.m.t_vec(float, dim + array + 1);
         let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components);
         let zero = self.m.c_f32(0);
         let rgba = self.m.t_vec(float, 4);

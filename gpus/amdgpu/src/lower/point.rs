@@ -96,6 +96,9 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
     let volume = o.combined_sampler
         && p.iter()
             .any(|i| i.name() == "IMAGE_SAMPLE" && i.field("DIM") == Some(2));
+    let array = o.combined_sampler
+        && p.iter()
+            .any(|i| i.name() == "IMAGE_SAMPLE" && i.field("DIM") == Some(5));
     if o.color_format != 4
         || !(12..=32).contains(&o.user_sgprs)
         || o.float_mode & 0xb3 != 0x80
@@ -150,7 +153,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                 body.push(*i);
             }
             "V_MOV_B32"
-                if volume
+                if (volume || array)
                     && !sampled
                     && word & 0xfe01_fe00 == 0x7e00_0200
                     && (12..o.user_sgprs).contains(&(a as u32)) =>
@@ -163,6 +166,8 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     && !sampled
                     && if volume {
                         word == 0xf080_0f10
+                    } else if array {
+                        word & !1 == 0xf080_0a2a && i.raw[2] <= 0xffff
                     } else {
                         word & 0xf00 != 0
                             && match word & !0xf01 {
@@ -181,6 +186,9 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     || values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))
                         != Some(&Coordinate)
                     || volume && values.get(addr + 2) != Some(&Slice)
+                    || array
+                        && i.field("VADDRB")
+                            .is_none_or(|z| values[z as usize] != Slice)
                 {
                     return unsupported(i, "point texture coordinates");
                 }

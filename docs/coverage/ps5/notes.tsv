@@ -2,6 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # host difference: D16 depth 0.5 rounds to 0x7fff on RTX 3090 and 0x8000 on Radeon 890M and llvmpipe. Console rounding is unverified; exact depth comparisons can differ.
+# Three-dword DIM 5 pixel opcode 160, DMASK 10, clear modifiers and zero padding matched 32 on gfx1036 with two array layers. The instruction lowers to an array sampler; draw admission still needs array views.
 # Three-dword 2D opcode 160 with one separate Y register and zero padding matched 32 on gfx1036 in 345 further paired probes. No PS5 silicon claim.
 # Two-dword 2D pixel opcode 160 with clear modifiers matched IMAGE_SAMPLE (32) on gfx1036 for all 15 nonzero DMASKs in 345 paired wave32 probes, including channel order and untouched registers. This is not a PS5 silicon measurement or a whole instruction claim.
 # Single-mip RGBA8 pixel samples with equal nearest or linear MIN/MAG use explicit LOD zero and normalized clamp-to-edge. Linear filter weights have host GPU precision, not console bit parity.

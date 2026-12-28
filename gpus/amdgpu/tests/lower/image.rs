@@ -187,6 +187,59 @@ fn ps5_sample_nsa_selects_independent_y_before_writing_the_result() {
         spirv_val(&module);
     }
 }
+#[test]
+fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_green_alpha() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Error, Isa};
+    use relift_gpu_nv::spirv::op;
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    let sample = [0xf080_0a2b, 0x0040_0806, 0x405];
+    let inst = Isa::Ps5.decode(&sample).unwrap();
+    assert_eq!(inst.field("VADDRB"), Some(4));
+    assert!(Isa::Gfx10_3.decode(&sample).is_err());
+    for bad in [0xf080_0a29, 0xf080_0b2b, 0xf080_1a2b] {
+        assert!(matches!(
+            Isa::Ps5.decode(&[bad, sample[1], sample[2]]),
+            Err(Error::UnknownMimg { opcode: 160, .. })
+        ));
+    }
+    let lower = |op: u32, regs: u32| {
+        let words = [
+            0xbe90_047e,
+            0xbefe_0a7e,
+            0x100c_040c,
+            0x100a_060d,
+            0x7e08_020e,
+            0x1014_060e,
+            0x1016_040e,
+            0xf080_0a2a | (op >> 7),
+            0x0040_0806,
+            regs,
+            0xbf8c_3f70,
+            0xbefe_0410,
+            0x5e00_1308,
+            0x5e02_170a,
+            0xf800_1c0f,
+            0xffff_0100,
+            0xbf81_0000,
+        ];
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), &options)
+    };
+    let module = lower(160u32, 0x405).unwrap();
+    assert_eq!(module, lower(32, 0x405).unwrap());
+    assert!(lower(160, 0x705).is_err());
+    spirv_val(&module);
+    assert!(
+        module
+            .windows(9)
+            .any(|i| i[0] as u16 == op::TYPE_IMAGE && i[3..6] == [1, 0, 1])
+    );
+}
 const IDENTITY: [u32; 4] = [4, 5, 6, 7];
 const R_ONLY: [u32; 4] = [4, 0, 0, 1];
 
