@@ -3,10 +3,14 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
-#define VERSION "relift-ndma 1"
-#define CSV_NAME "relift-ndma.csv"
+#define VERSION "relift-ndma 3"
+#define CSV_NAME "relift-ndma3.csv"
 #define RUNS 5u
+#define WAIT_LIMIT (1u << 23)
+#define SAVE_EVERY 8u
+#define TIMED_OUT 4u
 #define BIG 4096u
 #define CH 0u
 #define CH2 1u
@@ -43,13 +47,28 @@ typedef struct result {
 static void line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void line(const char *fmt, ...)
 {
-    char b[200];
+    char b[256];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
     if (out)
         fputs(b, out);
+}
+
+/** @brief Writes the finished cases to the card; the card driver needs interrupts, so never call this with IME clear. */
+static void save(void)
+{
+    if (out && !(fflush(out) == 0 && fsync(fileno(out)) == 0))
+        iprintf("SD WRITE ERROR at case %u\n", idx);
+}
+
+static void next_case(void)
+{
+    if (++idx % SAVE_EVERY == 0)
+        save();
+    if (idx % 10 == 0)
+        iprintf("%u cases done\n", idx);
 }
 
 ITCM_CODE static u32 now(void)
@@ -121,6 +140,8 @@ ITCM_CODE static result once(u32 gcnt, u32 cnt, u32 bcnt, u32 words, u32 loop_ki
         setup(CH2, src, dst2, words);
         NDMA_BCNT(CH2) = bcnt;
     }
+    u32 ime = REG_IME;
+    REG_IME = 0;
     u32 t0 = now();
     if (second)
         NDMA_CNT(CH2) = cnt | IMMEDIATE | ON;
@@ -131,9 +152,16 @@ ITCM_CODE static result once(u32 gcnt, u32 cnt, u32 bcnt, u32 words, u32 loop_ki
     r.busy = (words && (NDMA_CNT(CH) & ON)) ? 1u : 0u;
     if (second && (NDMA_CNT(CH2) & ON))
         r.busy |= 2u;
-    while ((NDMA_CNT(CH) & ON) || (NDMA_CNT(CH2) & ON))
+    u32 left = WAIT_LIMIT;
+    while (((NDMA_CNT(CH) & ON) || (NDMA_CNT(CH2) & ON)) && --left)
         ;
     u32 t2 = now();
+    REG_IME = ime;
+    if (!left) {
+        NDMA_CNT(CH) = 0;
+        NDMA_CNT(CH2) = 0;
+        r.busy |= TIMED_OUT;
+    }
     r.loop = t1 - t0;
     r.dma = t2 - t0;
     return r;
@@ -162,7 +190,7 @@ static void emit(const char *name, u32 clk, u32 gcnt, u32 cnt, u32 bcnt, u32 wor
                 (unsigned long)best.dma);
         shown++;
     }
-    idx++;
+    next_case();
 }
 
 static u32 blk(u32 words) { return (u32)(__builtin_ctz(words) & 15) << 16; }
@@ -249,11 +277,25 @@ ITCM_CODE static void k_store(u32 k, volatile u32 *p)
                      : "cc", "memory");
 }
 
+/** @brief The uncached main RAM mirror of the DSi that holds the same bytes as p. */
+static volatile u32 *mirror(const u32 *p) { return (volatile u32 *)(((u32)p & 0x00FFFFFFu) | 0x0C000000u); }
+
+/** @brief Opens the 16 MiB mirror at 0x0C000000 in protection region 3, uncached and unbuffered; the SDK start code leaves it closed. */
+static void open_mirror(void)
+{
+    u32 access;
+    __asm__ volatile("mrc p15, 0, %0, c5, c0, 2" : "=r"(access));
+    access = (access & ~0xF000u) | 0x3000u;
+    __asm__ volatile("mcr p15, 0, %0, c5, c0, 2\n mcr p15, 0, %1, c6, c3, 0" : : "r"(access), "r"(0x0C00002Fu));
+}
+
 enum { K_ALU, K_MUL, K_DTCM, K_ITCM, K_MAINC, K_MAINU, K_IO, K_STMAIN, K_KINDS };
 
 ITCM_CODE static u32 clk_once(u32 kind, u32 k)
 {
-    volatile u32 *uncached = (volatile u32 *)(((u32)dst2 & 0x00FFFFFFu) | 0x0C000000u);
+    volatile u32 *uncached = mirror(dst2);
+    u32 ime = REG_IME;
+    REG_IME = 0;
     u32 t0 = now();
     switch (kind) {
     case K_ALU:
@@ -281,18 +323,24 @@ ITCM_CODE static u32 clk_once(u32 kind, u32 k)
         k_store(k, dst);
         break;
     }
-    return now() - t0;
+    u32 t = now() - t0;
+    REG_IME = ime;
+    return t;
 }
 
 ITCM_CODE static u32 switch_once(u32 to, u32 probe)
 {
     u16 v = SCFG_CLK9;
     u16 w = to ? (u16)(v | 1u) : (u16)(v & ~1u);
+    u32 ime = REG_IME;
+    REG_IME = 0;
     u32 t0 = now();
     SCFG_CLK9 = w;
     if (probe)
         k_alu(probe);
-    return now() - t0;
+    u32 t = now() - t0;
+    REG_IME = ime;
+    return t;
 }
 
 static void clock_suite(u32 clk0)
@@ -315,7 +363,7 @@ static void clock_suite(u32 clk0)
                      names[kind], (unsigned long)counts[c], (unsigned long)best);
                 if (c == 1)
                     iprintf("%3u %-6s %lu %6lu\n", idx, names[kind], (unsigned long)clk, (unsigned long)best);
-                idx++;
+                next_case();
             }
     }
     static const u32 probes[] = {0, 1, 4, 16, 64};
@@ -330,7 +378,7 @@ static void clock_suite(u32 clk0)
             }
             line("9,%u,switch,%lu,0,0,0,0,alu,%lu,0,%lu,0,0\n", idx, (unsigned long)to, (unsigned long)probes[p],
                  (unsigned long)best);
-            idx++;
+            next_case();
         }
     set_clock(clk0 & 1u);
 }
@@ -348,6 +396,7 @@ static void wait_start(void)
 int main(void)
 {
     consoleDemoInit();
+    defaultExceptionHandler();
     iprintf("%s\n", VERSION);
     u32 dsi = isDSiMode() ? 1u : 0u;
     u32 ext9 = dsi ? SCFG_EXT9 : 0;
@@ -367,12 +416,12 @@ int main(void)
     line("# dsi_mode=%lu scfg_ext9=%08lx scfg_clk9=%04lx\n", (unsigned long)dsi, (unsigned long)ext9,
          (unsigned long)clk0);
     line("# loop_ticks: from before the NDMA start to the end of the CPU loop (ITCM code); dma_ticks: to the end "
-         "of the last NDMA channel; busy: channels still running when the loop ended (bit 0 ch0, bit 1 ch1)\n");
+         "of the last NDMA channel; busy: channels still running when the loop ended (1 ch0, 2 ch1), 4 timed out\n");
     u32 dc, ic, wb;
     __asm__ volatile("mrc p15, 0, %0, c2, c0, 0\n mrc p15, 0, %1, c2, c0, 1\n mrc p15, 0, %2, c3, c0, 0\n"
                      : "=r"(dc), "=r"(ic), "=r"(wb));
     line("# cp15 dcache_regions=%02lx icache_regions=%02lx wbuf_regions=%02lx; mainu reads %08lx\n", (unsigned long)dc,
-         (unsigned long)ic, (unsigned long)wb, (unsigned long)(((u32)dst2 & 0x00FFFFFFu) | 0x0C000000u));
+         (unsigned long)ic, (unsigned long)wb, (unsigned long)(u32)mirror(dst2));
     for (unsigned r = 0; r < 8; r++) {
         u32 v = 0;
         switch (r) {
@@ -390,29 +439,34 @@ int main(void)
     line("cpu,idx,name,clk,gcnt,cnt,bcnt,words,loop,k,channels,loop_ticks,dma_ticks,busy\n");
     if (!dsi || !(ext9 & (1u << 16)) || !(ext9 & (1u << 31))) {
         line("# not measured: needs DSi mode with SCFG_EXT9 bits 16 and 31 set\n");
-        iprintf("\nNOT IN DSi MODE (or NDMA locked).\nNothing measured. Boot this file\nwith Memory Pit as BOOT.NDS.\n");
+        iprintf("\nNOT IN DSi MODE (or NDMA locked).\nNothing measured. Start this file\nin DSi mode.\n");
     } else {
         for (unsigned i = 0; i < BIG; i++)
             src[i] = i * 0x01010101u;
+        DC_FlushAll();
+        open_mirror();
+        u32 same = 0;
+        for (unsigned i = 0; i < BIG; i++)
+            same += mirror(src)[i] == src[i];
+        line("# mirror words equal: %lu of %u\n", (unsigned long)same, BIG);
+        iprintf("mirror %lu of %u\n", (unsigned long)same, BIG);
+        save();
         TIMER_CR(0) = 0;
         TIMER_CR(1) = 0;
         TIMER_DATA(0) = 0;
         TIMER_DATA(1) = 0;
         TIMER_CR(1) = TIMER_ENABLE | TIMER_CASCADE;
         TIMER_CR(0) = TIMER_ENABLE | TIMER_DIV_1;
-        u32 ime = REG_IME;
-        REG_IME = 0;
+        clock_suite(clk0);
+        save();
         suite(0);
         suite(1);
         set_clock(clk0 & 1u);
-        clock_suite(clk0);
-        REG_IME = ime;
         line("# done: %u cases\n", idx);
     }
-    if (out)
-        fclose(out);
+    bool saved = out && fclose(out) == 0;
     iprintf("\nDONE: %u cases.\n%s %s\nPower off, take the SD card out\nand send the file.\n", idx,
-            path ? "Wrote" : "Could NOT write", path ? path : CSV_NAME);
+            saved ? "Wrote" : "Could NOT write", path ? path : CSV_NAME);
     wait_start();
     return 0;
 }
