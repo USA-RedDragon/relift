@@ -51,6 +51,7 @@ struct rl_teak_cpu {
     uint16_t page[3], config[3], mode, mmio;
     uint16_t waits[6], download, observe, pins;
     bool extended_miu;
+    uint16_t cru[32], cru_match;
     bool configured, relocated;
     const char *stop;
 };
@@ -63,6 +64,20 @@ static inline void rl_teak_miu_reset(rl_teak_cpu *c)
     c->waits[1] = 0xfff;
     c->mode = 0x14;
     c->download = 4;
+}
+
+static inline bool rl_teak_cru_fetch(rl_teak_cpu *c, uint32_t address)
+{
+    if (!(c->cru[31] & 0x4000)) return true;
+    unsigned found = 16;
+    for (unsigned i = 0; i < 16; ++i) {
+        uint16_t high = c->cru[2 * i + 1];
+        if (!(high & 0x8000) || c->cru[2 * i] != (uint16_t)address || (high & 63u) != address >> 16) continue;
+        if (found != 16) return false;
+        found = i;
+    }
+    if (found != 16) c->cru_match = (uint16_t)(0x2000 | found << 9);
+    return true;
 }
 
 static inline bool rl_teak_send(rl_teak_cpu *c, unsigned slot, uint16_t value)
@@ -161,6 +176,18 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
     if (offset >= 0x280 && offset < 0x380) {
         unsigned i = (offset - 0x280) >> 7;
         return rl_teak_btdmp_port(&c->btdmp[i], &c->receive[i], offset & 127, write, value);
+    }
+    if (c->extended_miu && offset >= 0x140 && offset <= 0x17e) {
+        unsigned index = (offset - 0x140) / 2;
+        if (write) c->cru[index] = *value & (index == 31 ? 0xc03f : index & 1 ? 0x803f : 0xffff);
+        else {
+            *value = c->cru[index];
+            if (index == 31) {
+                *value |= c->cru_match;
+                c->cru_match &= 0x1e00;
+            }
+        }
+        return true;
     }
     if (c->extended_miu && offset >= 0x100 && offset <= 0x10a) {
         uint16_t *reg = &c->waits[(offset - 0x100) / 2];
@@ -299,6 +326,7 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
         if (c->stop) return c->stop;
         if (entry->words[i] != actual) return c->stop = "teak.image.changed";
     }
+    if (c->extended_miu && !rl_teak_cru_fetch(c, address)) return c->stop = "teak.cru.multiple-matches";
     rl_teak_icu_latch(&c->icu, c->regs);
     if (entry->run(c, (uint8_t *)c->data) && !c->stop) c->stop = "teak.step.failed";
     if (c->stop) return c->stop;

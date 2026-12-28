@@ -94,7 +94,7 @@ static void run_port(const uint16_t *code, unsigned count, unsigned control, uns
     ndst_both(t, 1024);
     (void)r9(t, DSP + 12, 2);
     CHECK(!rl_nds_stop_reason(t->m));
-    CHECK_EQ(t->m->nwram[0x8000e] & mask, expected);
+    CHECK_EQ((t->m->nwram[0x8000e] | (unsigned)t->m->nwram[0x8000f] << 8) & mask, expected);
 }
 
 TEST(teak_icu_software_edge_and_pending_mirror)
@@ -113,6 +113,12 @@ TEST(teak_miu_page_size_masks)
 {
     const uint16_t code[] = {0x0400, 0x6d00, 0x0481, 0x7d18, 0x6d18, 0x0400, 0x7d07, 0x57f0};
     run_port(code, sizeof code / sizeof code[0], 0xffff, 0x8100, 0xffff, 255, 63);
+}
+
+TEST(teak_cru_fetch_match)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0481, 0x7d7e, 0x6d7e, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 0xc000, 0x817c, 4, 0xffff, 0xfe00);
 }
 
 TEST(teak_timer_divided_reload)
