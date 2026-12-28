@@ -283,8 +283,19 @@ static const char *const g_imports[] = {
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
     "sceAudioOut2GetSpeakerArrayMemorySize",
+    "sceAjmBatchInitialize",
+    "sceAjmBatchJobClearContext",
+    "sceAjmBatchJobDecode",
+    "sceAjmBatchJobDecodeSplit",
+    "sceAjmBatchJobInitialize",
+    "sceAjmBatchStart",
+    "sceAjmBatchWait",
+    "sceAjmFinalize",
     "sceAjmInitialize",
+    "sceAjmInstanceCreate",
+    "sceAjmInstanceDestroy",
     "sceAjmModuleRegister",
+    "sceAjmModuleUnregister",
     "sceAudioOut2Initialize",
     "sceAudioOut2ContextCreate",
     "sceAudioOut2ContextQueryMemory",
@@ -7179,6 +7190,61 @@ TEST(orbis_interpolant_stop_reports_only_bounded_semantic_counts_privately)
     }
 }
 
+static uint64_t ajm_refusal_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t data = DATA + 0x400, sp = data + 256;
+    const uint64_t stack[] = { CODE + 4, data, UINT64_MAX };
+    c->pc = rl_orbis_ld64(SLOT_WRITE);
+    rl_fn call = rl_orbis_miss(c, c->pc);
+    if (!call || !rl_orbis_write(sp, stack, sizeof stack))
+        return 94;
+    c->r[RL_X64_RSP] = sp;
+    c->r[RL_X64_RDI] = data;
+    c->r[RL_X64_RSI] = 2;
+    c->r[RL_X64_RDX] = data;
+    c->r[RL_X64_RCX] = 1;
+    c->r[RL_X64_R8] = data;
+    c->r[RL_X64_R9] = 2;
+    return call(c, mem);
+}
+
+static int ajm_refusal_child(void *arg)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import import = { SLOT_WRITE, *(uint64_t *)arg, "libSceAjm", "libSceAjm" };
+    rl_orbis_program program = make_program(segs, &import, 1, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, ajm_refusal_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps5_ajm_refusals_describe_all_arguments_without_dumping_data)
+{
+    static const struct { uint64_t nid; const char *expected; } cases[] = {
+        { UINT64_C(0x326a45d57b10887c), "sceAjmBatchInitialize: buffer=mapped capacity=two info=mapped" },
+        { UINT64_C(0xb89de6f0836e8a48), "sceAjmBatchJobClearContext: info=mapped instance=present result=mapped" },
+        { UINT64_C(0xdfd5b1851fde3dec), "sceAjmBatchJobDecode: info=mapped instance=present input=mapped output=mapped units=bytes in=one out=two result=mapped" },
+        { UINT64_C(0x489de2d035cff2f8), "sceAjmBatchJobDecodeSplit: info=mapped instance=present input=mapped output=mapped units=buffers in=one out=two result=mapped" },
+        { UINT64_C(0x7b33363a1371cdc9), "sceAjmBatchJobInitialize: info=mapped instance=present parameters=mapped size=one result=mapped" },
+        { UINT64_C(0xe6d39f9da0a572a3), "sceAjmBatchStart: context=unknown info=unmapped priority=other error=unmapped batch=mapped" },
+        { UINT64_C(0xfea2ec7c3032c086), "sceAjmBatchWait: context=unknown batch=present timeout=finite error=unmapped" },
+        { UINT64_C(0x307babeaa0ac52eb), "sceAjmFinalize: context=unknown" },
+        { UINT64_C(0x031a03ac8369e09f), "sceAjmInstanceCreate: codec=aac context=unknown registered=no low=zero format=s16 extra=yes upper=no output=unmapped" },
+        { UINT64_C(0x45b2dbb8abfcce1a), "sceAjmInstanceDestroy: context=unknown instance=present" },
+        { UINT64_C(0x5a2ec3b652d5f8a2), "sceAjmModuleUnregister: context=unknown codec=aac registered=no" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        char out[8192];
+        uint64_t nid = cases[i].nid;
+        CHECK_EQ(in_child(ajm_refusal_child, &nid, out, sizeof out), 70);
+        CHECK(strstr(out, cases[i].expected));
+        CHECK(!strstr(out, "ffffffffffffffff"));
+    }
+}
+
 static uint64_t ajm_setup_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t saved = c->r[RL_X64_RSP], data = DATA + 0x400, sp = data + 256, back = CODE + 4;
@@ -7291,7 +7357,6 @@ static void check_selected_import_reports(const char *only)
 {
     static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
         { "sceAudioOut2PortCreate", "libSceAudioOut2", UINT64_C(0x24adb06a664fcf03) },
-        { "sceAjmInstanceCreate", "libSceAjm", UINT64_C(0x031a03ac8369e09f) },
         { "sceAcmContextCreate", "libSceAcm", UINT64_C(0x6485e59f62b75cc9) },
         { "sceSaveDataMount3", "libSceSaveData_native", UINT64_C(0x64fe1eeeb9733949) },
         { "sceSaveDataUmount2", "libSceSaveData_native", UINT64_C(0xb96e2f7d3c0c415a) },
