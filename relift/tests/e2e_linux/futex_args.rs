@@ -112,7 +112,7 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     let oracle = relift_proc::command(&image).output().unwrap();
     assert_eq!(oracle.status.code(), Some(0), "kernel oracle: {oracle:?}");
     let (exe, _) = super::built(
-        &root.join(name),
+        &root.join("project"),
         &image,
         root.join("cache").to_str().unwrap(),
         (false, false, true),
