@@ -9,6 +9,7 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	69 70 28
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	71 285
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	228 229 284
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	213 223
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	442
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	46 62 67 68 82 83
 cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt cfc1 ctc1 bc1f bc1t c.cond.fmt cvt.d.fmt cvt.s.fmt cvt.w.fmt trunc.w.fmt round.w.fmt bc1fl bc1tl movf movt movf.fmt movt.fmt
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	37 48 53
@@ -18,11 +19,15 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	69 70 28
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	71 285
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	228 229 284
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	213 223
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	442
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	46 62 67 68 82 83
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt cfc1 ctc1 bc1f bc1t c.cond.fmt cvt.d.fmt cvt.s.fmt cvt.w.fmt trunc.w.fmt round.w.fmt bc1fl bc1tl movf movt movf.fmt movt.fmt
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4014 4290 4316 4320 4342 4412 4436
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4002 4007 4077 4114 4278
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6131 6253 6279 6283 6306 6412 6436
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6056 6059 6096 6241
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5131 5249 5275 5279 5301 5436
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5056 5059 5096 5237
 cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	ll sc
 runtime/guests/nds/sdmmc.c	coverage	nds/dsi	sdmmc.reg.cmd sdmmc.reg.response
 runtime/guests/nds/sdmmc.c	coverage	nds/registers	arm7:0x04004800 arm7:0x0400480C
