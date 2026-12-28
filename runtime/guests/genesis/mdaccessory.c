@@ -140,6 +140,13 @@ void md_accessories_sample(md_accessories *a, md_io *io, const rl_input_snapshot
         } else if (p->device == MD_IO_SMS_PADDLE) {
             md_io_move_paddle(io, port, s->pointer.dx);
             md_io_set_buttons(io, port, (s->pointer.buttons & (1u << RL_PTR_LEFT)) ? MD_PAD_B : bits & MD_PAD_B);
+        } else if (p->device == MD_IO_SPORTS_PAD_RELATIVE) {
+            md_io_add_mouse(io, port, s->pointer.dx, dy, 0);
+            if (mouse & (1u << RL_PTR_LEFT))
+                bits |= MD_PAD_B;
+            if (mouse & (1u << RL_PTR_RIGHT))
+                bits |= MD_PAD_C;
+            md_io_set_buttons(io, port, bits);
         } else if (p->device == MD_IO_SATURN_PAD) {
             const rl_input_pad *pad = &s->pads[port];
             if (pad->connected) {

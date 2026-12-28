@@ -35,6 +35,7 @@ typedef enum md_io_device {
     MD_IO_SMS_PAD = 10,
     MD_IO_SATURN_PAD = 11,
     MD_IO_SMS_PADDLE = 12,
+    MD_IO_SPORTS_PAD_RELATIVE = 13,
 } md_io_device;
 
 /** @brief Motion to send in the next mouse packet, positive right and up; buttons are Start, middle, right and left (bits 3–0). */

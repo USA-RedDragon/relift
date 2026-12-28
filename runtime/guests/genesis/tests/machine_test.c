@@ -121,6 +121,43 @@ TEST(md_machine_routes_pad_and_region_through_the_main_bus)
     md_machine_free(&machine);
 }
 
+TEST(md_machine_sports_pad_clocks_signed_motion_and_independent_buttons)
+{
+    md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_io_connect(&machine.io, 1, MD_IO_SPORTS_PAD_RELATIVE);
+    md_accessories accessories = {0};
+    const uint16_t buttons[RL_INPUT_PADS] = {0};
+    rl_input_snapshot sample = {.pointer = {.dx = -38, .dy = -17, .buttons = 1u << RL_PTR_LEFT}};
+    md_accessories_sample(&accessories, &machine.io, &sample, buttons);
+    md_bus_write8(&machine.bus, 0, 0xa10005u, 0x40u);
+    md_bus_write8(&machine.bus, 0, 0xa1000bu, 0x40u);
+    static const uint8_t packets[][4] = {{0xd, 0xa, 1, 1}, {0, 0xa, 0xe, 0xa}, {0, 0, 0, 0}};
+    uint64_t now = 0;
+    for (unsigned packet = 0; packet < 3; ++packet) {
+        for (unsigned nibble = 0; nibble < 4; ++nibble) {
+            md_bus_write8(&machine.bus, now, 0xa10005u, nibble & 1u ? 0x40u : 0u);
+            now += (MD_MCLK_NTSC * (nibble ? 40ull : 80ull) + 999999u) / 1000000u;
+            const uint8_t pins = packet == 0 && nibble == 0 ? 0x20u : packet == 2 ? 0x30u : 0x10u;
+            CHECK_EQ(md_bus_read8(&machine.bus, now, 0xa10005u) & 0x3fu, pins | packets[packet][nibble]);
+            CHECK_EQ(md_bus_read8(&machine.bus, now + 1, 0xa10005u) & 0x3fu, pins | packets[packet][nibble]);
+            if (packet == 0 && nibble == 0) {
+                sample.pointer.dx = 10;
+                sample.pointer.dy = 22;
+                sample.pointer.buttons = 1u << RL_PTR_RIGHT;
+                md_accessories_sample(&accessories, &machine.io, &sample, buttons);
+            } else if (packet == 1 && nibble == 3) {
+                sample.pointer.dx = sample.pointer.dy = 0;
+                sample.pointer.buttons = 0;
+                md_accessories_sample(&accessories, &machine.io, &sample, buttons);
+            }
+            now += 2;
+        }
+    }
+    md_machine_free(&machine);
+}
+
 TEST(md_machine_psg_uses_the_low_byte_of_all_four_ports)
 {
     md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom}};

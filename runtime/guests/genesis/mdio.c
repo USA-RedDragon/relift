@@ -410,6 +410,29 @@ static uint8_t sms_paddle_lines(const md_io *io, md_io_port *p, uint64_t now)
     return (uint8_t)(0x40u | (high ? 0x20u : 0u) | (p->buttons & MD_PAD_B ? 0u : 0x10u) | nibble);
 }
 
+static uint8_t sports_pad_lines(md_io_port *p, uint8_t host)
+{
+    bool th = (host & 0x40u) != 0;
+    md_io_nibbles *n = &p->nibbles;
+    if (th != p->select) {
+        if (!th && (n->index == 0 || n->index == 4)) {
+            uint8_t x = (uint8_t)p->mouse.dx, y = (uint8_t)p->mouse.dy;
+            n->data[0] = x >> 4;
+            n->data[1] = x & 15u;
+            n->data[2] = y >> 4;
+            n->data[3] = y & 15u;
+            p->mouse.dx = p->mouse.dy = 0;
+            n->index = 1;
+        } else if (n->index && n->index < 4) {
+            n->index++;
+        }
+        p->select = th;
+    }
+    uint8_t lines = (uint8_t)(0x40u | (p->buttons & MD_PAD_B ? 0u : 0x10u) |
+                              (p->buttons & MD_PAD_C ? 0u : 0x20u));
+    return (uint8_t)(lines | (n->index ? n->data[n->index - 1u] : 0u));
+}
+
 static void update(md_io *io, md_io_port *p, uint64_t now)
 {
     uint8_t out_mask = (uint8_t)(0x80u | p->control);
@@ -431,6 +454,8 @@ static void update(md_io *io, md_io_port *p, uint64_t now)
         in = pad_data(true, 0, p->buttons, (uint8_t)(p->buttons & 0x0fu)) | 0x40u;
     } else if (p->device == MD_IO_SMS_PADDLE) {
         in = sms_paddle_lines(io, p, now);
+    } else if (p->device == MD_IO_SPORTS_PAD_RELATIVE) {
+        in = sports_pad_lines(p, host);
     } else if (p->device == MD_IO_SATURN_PAD) {
         in = saturn_pad_lines(p->buttons, host);
     } else if (p->device == MD_IO_EA_TAP && p == &io->port[0]) {
