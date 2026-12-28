@@ -103,6 +103,20 @@ fn calico_maps_each_cpu_and_mode() {
 }
 
 #[test]
+fn calico_lifts_the_final_irq_vector_at_its_low_address() {
+    let mut image = authored();
+    put(&mut image, 0x2C, &[0x100]);
+    put(&mut image, 0x400C, &[0x0200_8080, 0x0200_80B0, 0x0200_80BC]);
+    put(&mut image, 0x4098, &[0xEA7F_E000, 0, RET]);
+    put(&mut image, 0x40B0, &[0x01FF_8000, 0x01FF_8024, 0x01FF_8024]);
+    let rom = Rom::parse(&image).unwrap();
+    let reports = Program::read(&rom).unwrap().analyze(1, &|_| {});
+    let functions = &reports[0].report.functions;
+    assert!(functions.contains_key(&Loc::rom(0x18, false)));
+    assert!(functions.contains_key(&Loc::rom(0x01FF_8020, false)));
+}
+
+#[test]
 fn calico_rejects_malformed_load_lists_by_name() {
     for (at, value, twl, list) in [
         (0x4000 + 20, 0x0200_805A, false, "MOD9 NTR"),

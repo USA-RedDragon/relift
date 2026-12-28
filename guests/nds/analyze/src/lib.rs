@@ -353,13 +353,20 @@ impl Program {
             } else if twl {
                 raw_twl.push(cpu);
             }
+            let mut roots = vec![Loc::rom(s.entry, false)];
+            if s.is_calico()
+                && cpu == Cpu::Arm9
+                && p.segments.iter().any(|(a, _)| *a == ARM9_LOW_IRQ)
+            {
+                roots.push(Loc::rom(ARM9_LOW_IRQ, false));
+            }
             processors.push(p);
             units.push(Unit {
                 id: UnitId::Static(cpu),
                 base: s.base,
                 bytes: s.image.clone(),
                 sha256: None,
-                roots: vec![Loc::rom(s.entry, false)],
+                roots,
             });
         }
         for cpu in [Cpu::Arm9, Cpu::Arm7] {
@@ -645,7 +652,7 @@ impl Program {
             if u.id == UnitId::Static(Cpu::Arm9)
                 && let Some(roots) = calico_boot::arm9_roots(u, &p)
             {
-                config.roots = roots;
+                config.roots.splice(..1, roots);
             }
             discover(&p, &config)
         });
@@ -710,6 +717,14 @@ fn processor(s: &StaticUnit<'_>) -> Processor {
                 .filter(|a| a.size != 0 && !(s.cpu == Cpu::Arm9 && a.addr == 0x02FF_0000))
                 .map(|a| (a.addr, s.autoload_data(a).to_vec())),
         );
+        if s.cpu == Cpu::Arm9
+            && let Some(code) = segments.iter().find_map(|(base, bytes)| {
+                let offset = ARM9_LOW_IRQ_MIRROR.checked_sub(*base)? as usize;
+                bytes.get(offset..offset.checked_add(4)?)
+            })
+        {
+            segments.push((ARM9_LOW_IRQ, code.to_vec()));
+        }
         segments.push((s.base, s.image.clone()));
         let irq_vector = match s.cpu {
             Cpu::Arm9 => 0x02FF_0000 + DTCM_IRQ,
