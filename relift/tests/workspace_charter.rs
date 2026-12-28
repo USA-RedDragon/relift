@@ -2472,6 +2472,7 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-cpu-mips",
             "relift-cpu-rsp",
+            "relift-discover",
             "relift-ir",
             "relift-n64-formats",
         ],

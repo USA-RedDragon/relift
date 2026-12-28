@@ -92,6 +92,8 @@ pub enum UnresolvedKind {
     Outside,
     /// A path that runs past the end of its segment.
     NoCode,
+    /// A function exhausted its instruction walk budget.
+    StepLimit,
 }
 
 impl UnresolvedKind {
@@ -104,6 +106,7 @@ impl UnresolvedKind {
             UnresolvedKind::Dma => "dma",
             UnresolvedKind::Outside => "outside",
             UnresolvedKind::NoCode => "no-code",
+            UnresolvedKind::StepLimit => "step-limit",
         }
     }
 }

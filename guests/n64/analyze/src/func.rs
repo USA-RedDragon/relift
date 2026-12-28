@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use relift_cpu_mips::lift;
+use relift_discover::engine::agenda::Agenda;
 use relift_ir::{Block, Next, Op};
 
 use crate::eval::{self, Dma, End};
@@ -143,16 +144,34 @@ struct Site {
     target: Option<u32>,
 }
 
+impl relift_discover::engine::agenda::PathState for State {
+    type Snapshot = Self;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        self.merge(saved);
+    }
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        self.merge(&incoming)
+    }
+}
+
 struct Run<'a> {
     env: &'a Env<'a>,
     seg: u32,
     entry: u32,
-    states: HashMap<Site, State>,
     /// The first state that reached each instruction, before any merge.
     first: HashMap<u32, State>,
     /// The loop heads a copy was looked for at.
     tried: HashSet<u32>,
-    work: Vec<Site>,
+    work: Agenda<Site, State, ()>,
     blocks: HashMap<u32, Option<Rc<Block>>>,
     returns: Vec<(State, u64)>,
     open: bool,
@@ -173,10 +192,9 @@ pub(crate) fn run(env: &Env<'_>, entry: Loc) -> FnRun {
         env,
         seg: entry.0,
         entry: entry.1,
-        states: HashMap::new(),
         first: HashMap::new(),
         tried: HashSet::new(),
-        work: Vec::new(),
+        work: Agenda::new(0, false, 0, MAX_STEPS as u64),
         blocks: HashMap::new(),
         returns: Vec::new(),
         open: false,
@@ -186,14 +204,16 @@ pub(crate) fn run(env: &Env<'_>, entry: Loc) -> FnRun {
         out: FnRun::default(),
     };
     r.add(entry.1, State::entry());
-    let mut steps = 0;
-    while let Some(pc) = r.work.pop() {
-        steps += 1;
-        if steps > MAX_STEPS {
-            r.out.aborted = true;
-            break;
-        }
-        r.step(pc);
+    while let Some((site, st)) = r.work.pop() {
+        r.step(site.pc, st);
+    }
+    if r.work.truncated() {
+        r.out.aborted = true;
+        r.unresolved(
+            entry.1,
+            UnresolvedKind::StepLimit,
+            format!("function: {MAX_STEPS} steps"),
+        );
     }
     r.finish()
 }
@@ -278,31 +298,17 @@ impl Run<'_> {
             st.regs[crate::val::slot_of(reg)?].k32()
         });
         let site = Site { pc: to, target };
-        match self.states.get_mut(&site) {
-            Some(old) => {
-                if old.merge(&st) {
-                    self.work.push(site);
-                }
-            }
-            None => {
-                if to != self.entry {
-                    self.first.entry(to).or_insert_with(|| st.clone());
-                }
-                self.states.insert(site, st);
-                self.work.push(site);
-            }
+        if to != self.entry {
+            self.first.entry(to).or_insert_with(|| st.clone());
         }
+        self.work.push(site, st);
     }
 
     fn unresolved(&mut self, at: u32, kind: UnresolvedKind, detail: String) {
         self.out.unresolved.push((at, kind, detail));
     }
 
-    fn step(&mut self, site: Site) {
-        let pc = site.pc;
-        let Some(mut st) = self.states.get(&site).cloned() else {
-            return;
-        };
+    fn step(&mut self, pc: u32, mut st: State) {
         let Some(word) = self.env.image.word(self.seg, pc) else {
             self.unresolved(pc, UnresolvedKind::NoCode, String::new());
             return;

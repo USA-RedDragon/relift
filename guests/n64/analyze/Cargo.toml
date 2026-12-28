@@ -13,6 +13,7 @@ band = "2"
 [dependencies]
 relift-cpu-mips = { workspace = true }
 relift-cpu-rsp = { workspace = true }
+relift-discover = { workspace = true }
 relift-ir = { workspace = true }
 relift-n64-formats = { workspace = true }
 

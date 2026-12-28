@@ -4413,6 +4413,7 @@ version = "0.0.0"
 dependencies = [
  "relift-cpu-mips",
  "relift-cpu-rsp",
+ "relift-discover",
  "relift-ir",
  "relift-n64-formats",
 ]
