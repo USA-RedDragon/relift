@@ -391,8 +391,17 @@ uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t
 void lx_arch_redirect(rl_ctx *c, uint64_t resume) { c->pc = resume; }
 int lx_arch_clone_regs(rl_ctx *n, const rl_ctx *c, uint64_t flags, const uint64_t a[6])
 {
-    (void)n; (void)c; (void)flags; (void)a;
-    return -L_ENOSYS;
+    memcpy(n->r, c->r, sizeof n->r);
+    n->r[2] = 0;
+    n->r[7] = 0;
+    n->pc = c->pc;
+    lx_arch_set_sp(n, a[1] ? a[1] : lx_arch_sp(c));
+    n->hi = c->hi;
+    n->lo = c->lo;
+    n->excl.armed = false;
+    n->userlocal = (flags & L_CLONE_SETTLS) ? (uint32_t)a[3] : c->userlocal;
+    n->signal_frame = 0;
+    return 0;
 }
 unsigned lx_arch_clone_ctid_arg(void) { return 4; }
 int lx_arch_fork_regs(rl_ctx *c, uint64_t flags, const uint64_t a[6])

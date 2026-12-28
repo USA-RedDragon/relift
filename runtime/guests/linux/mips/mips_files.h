@@ -7,6 +7,7 @@
 #include "sys_fs.h"
 
 enum mips_args {
+    MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
     MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
     MARG_DUP2, MARG_LENGTH, MARG_PAIR, MARG_OFFSET, MARG_VECTOR, MARG_FIVE, MARG_REMAP,
@@ -95,6 +96,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4265, 6228, 5224}, NR_clock_nanosleep, MARG_TIME},
         {{4407, 6407, 0}, NR_clock_nanosleep, MARG_DIRECT},
         {{4252, 6213, 5212}, NR_set_tid_address, MARG_DIRECT},
+        {{4120, 6055, 5055}, NR_clone, MARG_CLONE},
+        {{4238, 6194, 5194}, NR_futex, MARG_FUTEX},
+        {{4422, 6422, 0}, NR_futex, MARG_FUTEX64},
     };
     if (!nr)
         return false;
@@ -119,6 +123,39 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = stack[1];
     }
     switch (shape) {
+    case MARG_CLONE: {
+        uint64_t allowed = L_CLONE_THREAD_SET | L_CLONE_SETTLS | L_CLONE_PARENT_SETTID |
+                           L_CLONE_CHILD_SETTID | L_CLONE_CHILD_CLEARTID | L_CLONE_DETACHED;
+        if ((args[0] & L_CLONE_THREAD_SET) != L_CLONE_THREAD_SET || (args[0] & ~allowed)) {
+            rl_guest_stop_at(c, "MIPS clone", c->pc - 4, "unsupported MIPS clone flags 0x%llx", (unsigned long long)args[0]);
+            *result = LX_PENDING;
+            return true;
+        }
+        if (abi == LX_MIPS_O32 && (args[0] & (L_CLONE_CHILD_SETTID | L_CLONE_CHILD_CLEARTID))) {
+            uint32_t ctid;
+            if (!lx_get_u32(lx_arch_sp(c) + 16, &ctid)) {
+                *result = -L_EFAULT;
+                return true;
+            }
+            args[4] = ctid;
+        }
+        break;
+    }
+    case MARG_FUTEX:
+    case MARG_FUTEX64: {
+        lx_ts32 = shape == MARG_FUTEX && abi != LX_MIPS_N64;
+        uint32_t cmd = (uint32_t)args[1] & (uint32_t)L_FUTEX_CMD_MASK;
+        if (abi == LX_MIPS_O32 && cmd != L_FUTEX_WAIT && cmd != L_FUTEX_WAKE) {
+            uint32_t stack[2];
+            if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, 2)) {
+                *result = -L_EFAULT;
+                return true;
+            }
+            args[4] = stack[0];
+            args[5] = stack[1];
+        }
+        break;
+    }
     case MARG_PIPE: {
         uint32_t pair[2];
         lx_mutex_lock(&lx_big);
