@@ -99,8 +99,137 @@ static void ocem_dispatch(void)
     assert(c.pc == 0x10007 && c.regs[0] == 1);
 }
 
+static void pmu_stalls(void)
+{
+    rl_teak_cpu c = {0};
+    rl_teak_miu_reset(&c);
+    rl_teak_data_write(&c, 0x8050, 0x1002);
+    rl_teak_data_write(&c, 0x8056, 1);
+    rl_teak_data_write(&c, 0x8086, 4);
+    rl_teak_data_write(&c, 0x8054, 0x42);
+    assert(c.stop && !strcmp(c.stop, "teak.mmio.unsupported") && !c.sio_ticks);
+    c.stop = NULL;
+    rl_teak_data_write(&c, 0x8086, 0);
+    rl_teak_data_write(&c, 0x8054, 0x42);
+    assert(!c.stop && c.sio_ticks);
+    uint16_t bits = 4;
+    assert(!rl_teak_mmio(&c, 0x86, true, &bits));
+    assert(!rl_teak_data_read(&c, 0x8086));
+    rl_teak_data_write(&c, 0x8090, 0x204);
+    assert(!rl_teak_mmio(&c, 0x86, true, &bits));
+    c.timers[0].count = 1;
+    c.timers[0].config = 0x100;
+    assert(!rl_teak_mmio(&c, 0x86, true, &bits));
+    c.timers[0].config = 12;
+    assert(!rl_teak_mmio(&c, 0x86, true, &bits));
+    c.timers[0].count = 0;
+    c.timers[0].config = 8;
+    assert(rl_teak_mmio(&c, 0x86, true, &bits));
+    rl_teak_timer_tick(&c.timers[0], &c.icu, 0, false);
+    assert(c.timers[0].count == UINT32_MAX && rl_teak_data_read(&c, 0x8086) == 4);
+    rl_teak_data_write(&c, 0x8086, 0);
+    c.timers[0].count = 1;
+    c.timers[0].config = 0;
+    rl_teak_data_write(&c, 0x8086, 0x204);
+    assert(rl_teak_data_read(&c, 0x8086) == 0x204);
+    bits = 0;
+    assert(!rl_teak_mmio(&c, 0x90, true, &bits));
+    bits = 0x100;
+    assert(!rl_teak_mmio(&c, 0x20, true, &bits));
+    bits = 0x400;
+    assert(!rl_teak_mmio(&c, 0x30, true, &bits));
+    assert(rl_teak_data_read(&c, 0x8090) == 0x204 && !c.timers[0].config);
+    rl_teak_data_write(&c, 0x8086, 0);
+    c.timers[1].count = 2;
+    bits = 0x300;
+    assert(!rl_teak_mmio(&c, 0x86, true, &bits));
+    bits = 0x100;
+    assert(!rl_teak_mmio(&c, 0x86, true, &bits));
+    assert(!c.stop);
+}
+
+static void pmu_dispatch(bool reload)
+{
+    uint16_t program[2] = {0};
+    const rl_teak_entry entries[] = {{0, {0}, 1, retire}, {1, {0}, 1, retire}};
+    const rl_teak_image image = {.entries = entries, .count = 2};
+    rl_teak_cpu c = {.program = program, .program_words = 2};
+    uint16_t value = 0;
+    assert(!rl_teak_mmio(&c, 0x80, false, &value));
+    rl_teak_miu_reset(&c);
+    assert(rl_teak_data_read(&c, 0x8080) == 0xc00e);
+    assert(rl_teak_data_read(&c, 0x8082) == 1);
+    assert(rl_teak_data_read(&c, 0x8084) == 0x8000);
+    assert(!rl_teak_mmio(&c, 0x84, true, &value));
+    value = 0x8002;
+    assert(!rl_teak_mmio(&c, 0x84, true, &value));
+    rl_teak_data_write(&c, 0x8084, 0x8001);
+    rl_teak_data_write(&c, 0x8080, 0x3456);
+    for (unsigned i = 0xb0; i <= 0xbe; i += 2) {
+        assert(!rl_teak_mmio(&c, i, true, &value));
+        assert(rl_teak_data_read(&c, 0x8000 + i) == 0x3456);
+    }
+    value = 1;
+    assert(!rl_teak_mmio(&c, 0x86, true, &value));
+    assert(!rl_teak_mmio(&c, 0x9a, true, &value));
+    rl_teak_data_write(&c, 0x8090, 0xffff);
+    rl_teak_data_write(&c, 0x8092, 0xffff);
+    rl_teak_data_write(&c, 0x8096, 0xffff);
+    rl_teak_data_write(&c, 0x8098, 0xffff);
+    rl_teak_data_write(&c, 0x80a8, 0xffff);
+    assert(rl_teak_data_read(&c, 0x8090) == 0x6bf);
+    assert(rl_teak_data_read(&c, 0x8092) == 0x5bf);
+    assert(rl_teak_data_read(&c, 0x8096) == 2);
+    assert(rl_teak_data_read(&c, 0x8098) == 0x302);
+    assert(rl_teak_data_read(&c, 0x80a8) == 3);
+    rl_teak_timers_divided(c.timers);
+    c.timers[0].count = reload ? 0 : 1;
+    c.timers[1].count = 2;
+    uint16_t payload = 3;
+    c.data = &payload;
+    c.data_words = 1;
+    rl_teak_data_write(&c, 0x8050, 0x1002);
+    rl_teak_data_write(&c, 0x8056, 1);
+    rl_teak_data_write(&c, 0x8054, rl_teak_data_read(&c, 0));
+    assert(c.sio_ticks == 4);
+    if (reload) {
+        rl_teak_data_write(&c, 0x8020, 5);
+        value = 0x204;
+        assert(!rl_teak_mmio(&c, 0x86, true, &value));
+        rl_teak_data_write(&c, 0x8024, 1);
+    }
+    rl_teak_data_write(&c, 0x8086, 0x204);
+    assert(!c.stop && rl_teak_data_read(&c, 0x8086) == 0x204);
+    if (reload) {
+        value = 0;
+        assert(!rl_teak_mmio(&c, 0x24, true, &value));
+        for (unsigned i = 0; i < 3; ++i) {
+            c.pc = 0;
+            assert(!rl_teak_step(&c, &image));
+            assert(c.timers[0].count == (i != 0));
+            assert(rl_teak_data_read(&c, 0x8086) == 0x204 && c.sio_ticks == 4);
+        }
+    }
+    assert(!rl_teak_data_read(&c, 0x8058) && !c.stop);
+    assert(!rl_teak_step(&c, &image));
+    assert(!rl_teak_data_read(&c, 0x8086));
+    assert(c.timers[1].count == 2 && c.sio_ticks == 4);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(!rl_teak_data_read(&c, 0x8058));
+        c.pc = 1;
+        assert(!rl_teak_step(&c, &image));
+        if (!i) assert(c.timers[1].count == 1 && c.sio_ticks == 3);
+    }
+    assert(rl_teak_data_read(&c, 0x8058) == 1);
+    assert(!rl_teak_data_read(&c, 0x8058) && c.sio_unread && !c.stop);
+    assert(rl_teak_data_read(&c, 0) == 3);
+}
+
 int main(void)
 {
+    pmu_stalls();
+    pmu_dispatch(false);
+    pmu_dispatch(true);
     ocem_zero();
     ocem_dispatch();
     cru_dispatch();

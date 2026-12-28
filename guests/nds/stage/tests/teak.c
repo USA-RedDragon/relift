@@ -133,6 +133,12 @@ TEST(teak_ocem_register)
     run_port(code, sizeof code / sizeof code[0], 0xfabc, 0x8062, 7, 0xffff, 0x0a00);
 }
 
+TEST(teak_pmu_register)
+{
+    const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d90, 0x6d90, 0x0400, 0x7d07, 0x57f0};
+    run_port(code, sizeof code / sizeof code[0], 0xffff, 0x8082, 1, 0xffff, 0x06bf);
+}
+
 TEST(teak_timer_divided_reload)
 {
     const uint16_t code[] = {0x0400, 0x6d00, 0x0480, 0x7d20, 0, 0x6d28, 0x0400, 0x7d07, 0x57f0};

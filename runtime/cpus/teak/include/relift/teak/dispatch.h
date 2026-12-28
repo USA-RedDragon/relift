@@ -52,7 +52,7 @@ struct rl_teak_cpu {
     uint16_t waits[6], download, observe, pins;
     bool extended_miu;
     uint16_t cru[32], cru_match;
-    uint16_t ocem[12];
+    uint16_t ocem[12], pmu[24];
     bool ocem_pending;
     uint16_t sio_control, sio_divider, sio_enable, sio_status;
     unsigned sio_ticks, sio_guard;
@@ -70,6 +70,10 @@ static inline void rl_teak_miu_reset(rl_teak_cpu *c)
     c->mode = 0x14;
     c->download = 4;
     c->sio_control = 0x7000;
+    c->pmu[0] = 0xc00e;
+    c->pmu[1] = 1;
+    c->pmu[2] = 0x8000;
+    for (unsigned i = 3; i < 24; ++i) c->pmu[i] = 0;
     for (unsigned i = 0; i < 3; ++i) {
         c->ocem[2 * i] = 0xffff;
         c->ocem[2 * i + 1] = 0xf03;
@@ -111,6 +115,46 @@ static inline bool rl_teak_sio_mmio(rl_teak_cpu *c, uint16_t offset, bool write,
     uint16_t *reg = offset == 0x50 ? &c->sio_control : offset == 0x52 ? &c->sio_divider : &c->sio_enable;
     if (write) *reg = *word & (offset == 0x50 ? 0xf03f : offset == 0x52 ? 0x7f7f : 1);
     else *word = *reg;
+    return true;
+}
+
+static inline bool rl_teak_pmu_recoverable(const rl_teak_cpu *c)
+{
+    unsigned asleep = c->pmu[3];
+    unsigned busy = c->sio_ticks || c->sio_guard ? 4 : 0;
+    unsigned wake = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        const rl_teak_timer *t = &c->timers[i];
+        unsigned bit = 0x100u << i;
+        unsigned mode = (t->config >> 2) & 3;
+        bool scheduled = t->count || mode == 2 || (mode == 1 && (t->start[0] || t->start[1]));
+        if (scheduled) busy |= bit;
+        if (!(asleep & bit) && scheduled && !(t->config & 0x1100) && mode != 3) wake |= c->pmu[8 + i];
+    }
+    return !(asleep & busy & ~wake);
+}
+
+static inline bool rl_teak_pmu_mmio(rl_teak_cpu *c, unsigned offset, bool write, uint16_t *word)
+{
+    static const uint16_t masks[] = {
+        0xffff, 1, 0x807f, 0x7bf, 0x7bf, 0x7bf, 0x7bf, 0x7bf,
+        0x6bf, 0x5bf, 0x7bf, 2, 0x302, 3, 3, 3,
+        3, 3, 3, 3, 3, 0xffff, 0xffff, 0xffff,
+    };
+    unsigned i = (offset - 0x80) / 2;
+    if (!write) {
+        *word = c->pmu[i < 24 ? i : 0];
+        return true;
+    }
+    if (i >= 24) return false;
+    uint16_t bits = *word & masks[i];
+    if ((i == 2 && bits != 0x8000 && bits != 0x8001) || (i == 3 && (bits & ~0x304u)) || (i == 13 && bits)) return false;
+    uint16_t old = c->pmu[i];
+    c->pmu[i] = bits;
+    if (c->pmu[3] && !rl_teak_pmu_recoverable(c)) {
+        c->pmu[i] = old;
+        return false;
+    }
     return true;
 }
 
@@ -176,6 +220,20 @@ static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uin
         return true;
     }
     if (offset & 1) return false;
+    if (c->extended_miu && offset >= 0x80 && offset < 0xc0) return rl_teak_pmu_mmio(c, offset, write, value);
+    if (c->extended_miu && write && c->pmu[3]) {
+        if (offset == 0x54 && (c->pmu[3] & 4)) return false;
+        if (offset >= 0x20 && offset < 0x40) {
+            unsigned i = (offset >> 4) & 1;
+            if (c->pmu[3] & (0x100u << i)) return false;
+            rl_teak_timer timer = c->timers[i];
+            rl_teak_icu icu = c->icu;
+            if (rl_teak_timer_mmio(c->timers, &c->icu, offset, true, value) && rl_teak_pmu_recoverable(c)) return true;
+            c->timers[i] = timer;
+            c->icu = icu;
+            return false;
+        }
+    }
     if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
     if (c->extended_miu && offset >= 0x50 && offset <= 0x5e) {
         if (offset <= 0x58) return rl_teak_sio_mmio(c, offset, write, value);
@@ -419,8 +477,14 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
     }
     if (!c->stop) {
         rl_teak_icu_tick(&c->icu);
-        if (c->sio_ticks || c->sio_guard) rl_teak_sio_tick(c);
-        for (unsigned i = 0; i < 2; ++i) rl_teak_timer_tick(&c->timers[i], &c->icu, i, false);
+        unsigned asleep = c->extended_miu ? c->pmu[3] : 0;
+        if (!(asleep & 4) && (c->sio_ticks || c->sio_guard)) rl_teak_sio_tick(c);
+        for (unsigned i = 0; i < 2; ++i) {
+            if (asleep & (0x100u << i)) continue;
+            uint32_t before = c->timers[i].count;
+            rl_teak_timer_tick(&c->timers[i], &c->icu, i, false);
+            if (asleep && before && !c->timers[i].count) c->pmu[3] &= (uint16_t)~c->pmu[8 + i];
+        }
     }
     return c->stop;
 }
