@@ -345,6 +345,13 @@ fn mips_o32_little_endian_fault_signal() {
     fault_signal("mipsel");
 }
 
+#[test]
+fn mips_o32_retry_fault() {
+    for arch in ["mips", "mipsel"] {
+        check_program(arch, 4001, include_bytes!("mips_retry.S"), b"R", 59);
+    }
+}
+
 fn fault_signal(arch: &str) {
     for exit_nr in [4001, 4246] {
         check_program(
