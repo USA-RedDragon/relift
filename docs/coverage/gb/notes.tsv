@@ -68,3 +68,7 @@ modes	n/a	map.multicart-mbcs	Grouping for different boards with distinct geometr
 modes	partial	apu.audio-details.noise-channel-ch4	SameSuite asserts both LFSR width transitions, sequence and retrigger. No dedicated width-switch lock-up and recovery oracle is selected.
 modes	partial	ppu.pixel-fifo.object-fetch-canceling	The Mealybug variant contrasts DMG and CGB-C sprite-fetch stalls through timed palette changes. It does not isolate cancellation at the last output pixel.
 modes	partial	ppu.scrolling.mid-frame-behavior	Mealybug compares timed SCY and SCX writes to hardware frames on DMG and CGB-C. The CGB-D/E bitplane sampling comparison is not selected.
+modes	partial	apu.audio-details.wave-channel-ch3	Blargg covers wave RAM behavior and SameSuite covers mute-to-unshifted startup delay; one- and two-bit attenuation are unproven
+modes	partial	ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin	CPU access is checked in all LCD modes on DMG and CGB; LCD-off access and OAM DMA arbitration are unproven
+modes	partial	ppu.rendering.terminology	CGB single- and double-speed tests check a low-byte cadence counter and selected late LY transitions; the full frame length and all 154 lines are unproven
+modes	partial	apu.audio-details.channels	NR52 and DAC-gated activation are tested; the inactive digital channel contribution through an enabled DAC is unproven
