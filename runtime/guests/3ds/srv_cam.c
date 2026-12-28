@@ -1,0 +1,114 @@
+#include "ctrsvc.h"
+#include "services.h"
+
+#include <string.h>
+
+#define CAM_INVALID_ENUM 0xE0E053EDu
+
+typedef struct cam_port {
+    bool trimming;
+    uint16_t rect[4];
+} cam_port;
+
+static struct {
+    uint64_t boot;
+    cam_port port[2];
+} C;
+
+static bool single_port(uint8_t mask) { return mask == 1 || mask == 2; }
+
+static int set_trimming(ctr_call *k)
+{
+    if (k->cmd[0] != 0x000E0080u)
+        return ctr_unsupported(k, "expected a port mask and a trimming flag");
+    uint8_t mask = (uint8_t)k->cmd[1];
+    if (mask > 3)
+        return ctr_reply(k, CAM_INVALID_ENUM, 1);
+    for (unsigned i = 0; i < 2; i++)
+        if (mask & (1u << i))
+            C.port[i].trimming = (uint8_t)k->cmd[2] != 0;
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int get_trimming(ctr_call *k)
+{
+    if (k->cmd[0] != 0x000F0040u)
+        return ctr_unsupported(k, "expected one port selector");
+    uint8_t mask = (uint8_t)k->cmd[1];
+    k->cmd[2] = 0;
+    if (!single_port(mask))
+        return ctr_reply(k, CAM_INVALID_ENUM, 2);
+    k->cmd[2] = C.port[mask - 1].trimming;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int set_rectangle(ctr_call *k)
+{
+    bool center = k->r.id == 0x0012;
+    if (k->cmd[0] != (center ? 0x00120140u : 0x00100140u))
+        return ctr_unsupported(k, "expected a port mask and four 16-bit fields");
+    uint8_t mask = (uint8_t)k->cmd[1];
+    if (mask > 3)
+        return ctr_reply(k, CAM_INVALID_ENUM, 1);
+    uint16_t fields[] = { (uint16_t)k->cmd[2], (uint16_t)k->cmd[3], (uint16_t)k->cmd[4], (uint16_t)k->cmd[5] };
+    if (center) {
+        for (unsigned i = 0; i < 4; i++)
+            if (fields[i] > INT16_MAX)
+                return ctr_unsupported(k, "negative camera trimming dimensions");
+        int32_t x = ((int32_t)fields[2] - fields[0]) / 2;
+        int32_t y = ((int32_t)fields[3] - fields[1]) / 2;
+        fields[2] = (uint16_t)(x + fields[0]);
+        fields[3] = (uint16_t)(y + fields[1]);
+        fields[0] = (uint16_t)x;
+        fields[1] = (uint16_t)y;
+    }
+    for (unsigned i = 0; i < 2; i++)
+        if (mask & (1u << i))
+            memcpy(C.port[i].rect, fields, sizeof fields);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int get_rectangle(ctr_call *k)
+{
+    if (k->cmd[0] != 0x00110040u)
+        return ctr_unsupported(k, "expected one port selector");
+    uint8_t mask = (uint8_t)k->cmd[1];
+    for (unsigned i = 0; i < 4; i++)
+        k->cmd[2 + i] = single_port(mask) ? C.port[mask - 1].rect[i] : 0;
+    return ctr_reply(k, single_port(mask) ? CTR_OK : CAM_INVALID_ENUM, 5);
+}
+
+/// coverage: 3ds/ipc cam:u:* cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012
+static const ctr_cmd cam_cmds[] = {
+    { 0x0001, "StartCapture", NULL },
+    { 0x0002, "StopCapture", NULL },
+    { 0x0003, "IsBusy", NULL },
+    { 0x0004, "ClearBuffer", NULL },
+    { 0x0005, "GetVsyncInterruptEvent", NULL },
+    { 0x0006, "GetBufferErrorInterruptEvent", NULL },
+    { 0x0007, "SetReceiving", NULL },
+    { 0x0008, "IsFinishedReceiving", NULL },
+    { 0x000E, "SetTrimming", set_trimming },
+    { 0x000F, "IsTrimming", get_trimming },
+    { 0x0010, "SetTrimmingParams", set_rectangle },
+    { 0x0011, "GetTrimmingParams", get_rectangle },
+    { 0x0012, "SetTrimmingParamsCenter", set_rectangle },
+    { 0x0039, "DriverInitialize", NULL },
+    { 0x003A, "DriverFinalize", NULL },
+};
+
+static int cam_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
+{
+    if (C.boot != ctr_p.boot_ns) {
+        memset(&C, 0, sizeof C);
+        C.boot = ctr_p.boot_ns;
+    }
+    return ctr_dispatch(c, s, cmd, cam_cmds, sizeof cam_cmds / sizeof cam_cmds[0]);
+}
+
+static const char *cam_name(uint32_t id)
+{
+    return ctr_cmd_name(cam_cmds, sizeof cam_cmds / sizeof cam_cmds[0], id);
+}
+
+const ctr_service ctr_srv_cam_u = { "cam:u", cam_handle, cam_name };

@@ -47,12 +47,14 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem)
 static uint64_t entry_apt_registration(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_apt_finalize(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
     { TEXT + 4, 4, RL_FN_MAY_UNWIND, entry_apt_registration },
     { TEXT + 8, 4, RL_FN_MAY_UNWIND, entry_srv_notifications },
     { TEXT + 12, 4, RL_FN_MAY_UNWIND, entry_apt_finalize },
+    { TEXT + 16, 4, RL_FN_MAY_UNWIND, entry_cam_trim },
 };
 
 static bool boot(void)
@@ -393,6 +395,117 @@ TEST(srv_publish_and_get_subscriber_returns_the_delivered_pid) { run_srv_notific
 TEST(srv_publish_to_no_subscriber_succeeds) { run_srv_notification_probe(3); }
 TEST(srv_unsubscribing_a_missing_notification_reports_not_found) { run_srv_notification_probe(4); }
 TEST(srv_first_enable_is_atomic_if_no_handle_can_be_returned) { run_srv_notification_probe(5); }
+
+static void cam_trim_round_trip(rl_ctx *c, uint32_t a, uint32_t b)
+{
+    uint32_t out[16];
+    uint32_t is_on[] = { 0x000F0040u, 1u };
+    const uint32_t both_on[] = { 0x000E0080u, 3u, 1u };
+    const uint32_t first_off[] = { 0x000E0080u, 1u, 0u };
+    for (unsigned phase = 0; phase < 3; phase++) {
+        if (phase) {
+            CHECK_EQ(request_running(c, a, phase == 1 ? both_on : first_off, 3, out), RL_OK);
+            CHECK_EQ(out[0], 0x000E0040u);
+            CHECK_EQ(out[1], CTR_OK);
+        }
+        for (unsigned port = 1; port <= 2; port++) {
+            is_on[1] = port;
+            CHECK_EQ(request_running(c, b, is_on, 2, out), RL_OK);
+            CHECK_EQ(out[0], 0x000F0080u);
+            CHECK_EQ(out[1], CTR_OK);
+            CHECK_EQ(out[2], phase && (phase == 1 || port == 2));
+        }
+    }
+}
+
+static void cam_trim_rectangle(rl_ctx *c, uint32_t a, uint32_t b)
+{
+    uint32_t out[16];
+    const uint32_t set[] = { 0x00100140u, 3u, UINT32_C(0xFFFFFFFE), 7u, 119u, 105u };
+    const uint32_t center[] = { 0x00120140u, 2u, 101u, 65u, 640u, 480u };
+    const uint32_t expected[][4] = { { 0xFFFEu, 7u, 119u, 105u }, { 269u, 207u, 370u, 272u } };
+    CHECK_EQ(request_running(c, a, set, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00100040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, a, center, 6, out), RL_OK);
+    CHECK_EQ(out[0], 0x00120040u);
+    CHECK_EQ(out[1], CTR_OK);
+    for (unsigned port = 1; port <= 2; port++) {
+        const uint32_t get[] = { 0x00110040u, port };
+        CHECK_EQ(request_running(c, b, get, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x00110140u);
+        CHECK_EQ(out[1], CTR_OK);
+        for (unsigned i = 0; i < 4; i++)
+            CHECK_EQ(out[2 + i], expected[port - 1][i]);
+    }
+}
+
+static void cam_trim_selectors(rl_ctx *c, uint32_t h)
+{
+    uint32_t out[16];
+    const uint32_t invalid[][6] = {
+        { 0x000E0080u, 4u, 1u }, { 0x000F0040u, 3u },
+        { 0x00100140u, 4u, 10u, 20u, 30u, 40u }, { 0x00110040u, 0u },
+        { 0x00120140u, 4u, 101u, 65u, 640u, 480u },
+    };
+    const uint32_t length[] = { 3u, 2u, 6u, 2u, 6u };
+    const uint32_t reply[] = { 0x000E0040u, 0x000F0080u, 0x00100040u, 0x00110140u, 0x00120040u };
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        CHECK_EQ(request_running(c, h, invalid[i], length[i], out), RL_OK);
+        CHECK_EQ(out[0], reply[i]);
+        CHECK_EQ(out[1], 0xE0E053EDu);
+    }
+    const uint32_t empty[] = { 0x000E0080u, 0u, 1u }, read_first[] = { 0x000F0040u, 1u };
+    CHECK_EQ(request_running(c, h, empty, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, h, read_first, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+}
+
+static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t a = service(c, "cam:u"), b = a ? service(c, "cam:u") : 0;
+    if (!b) {
+        t_fail(__FILE__, __LINE__, "two cam:u sessions", 0, 0, 0);
+    } else {
+        switch (ctr_read32(BUF)) {
+        case 0: cam_trim_round_trip(c, a, b); break;
+        case 1: cam_trim_rectangle(c, a, b); break;
+        case 2: cam_trim_selectors(c, a); break;
+        case 3: {
+            const uint32_t unresolved[] = { 0x00120140u, 1u, UINT32_C(0xFFFFFFFF), 65u, 640u, 480u };
+            if (send_request(c, a, unresolved, 6) != RL_PENDING)
+                t_fail(__FILE__, __LINE__, "negative camera dimension stops by name", 0, 0, 0);
+            break;
+        }
+        case 4: {
+            const uint32_t capture[] = { 0x00010040u, 1u };
+            if (send_request(c, a, capture, 2) != RL_PENDING)
+                t_fail(__FILE__, __LINE__, "unsupported camera capture stops by name", 0, 0, 0);
+            break;
+        }
+        }
+    }
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_cam_trim_probe(uint32_t scenario)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, scenario);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 16, 0x30, &code), 0);
+    CHECK_EQ(code, scenario < 3 ? 0u : RL_EXIT_SOFTWARE);
+}
+
+TEST(cam_trimming_switches_are_independent_per_port) { run_cam_trim_probe(0); }
+TEST(cam_trimming_rectangles_preserve_signed_fields_and_center_odd_sizes) { run_cam_trim_probe(1); }
+TEST(cam_trimming_validates_set_and_single_port_selectors) { run_cam_trim_probe(2); }
+TEST(cam_trimming_does_not_guess_negative_center_dimensions) { run_cam_trim_probe(3); }
+TEST(cam_trimming_does_not_open_a_capture_source) { run_cam_trim_probe(4); }
 
 TEST(fs_card_slot_is_empty_in_the_launch_profile)
 {

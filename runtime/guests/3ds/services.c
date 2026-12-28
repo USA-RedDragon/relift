@@ -31,6 +31,7 @@ static const ctr_service *const ctr_services_list[] = {
     &ctr_srv_http_c,
     &ctr_srv_hid_user,
     &ctr_srv_fs_user,
+    &ctr_srv_cam_u,
 };
 
 void ctr_services_install(void)
