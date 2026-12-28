@@ -415,10 +415,11 @@ static int svc_set_timer(rl_ctx *c, ctr_thread *t)
         c->r[0] = CTR_OUT_OF_RANGE;
         return RL_OK;
     }
-    e->due = rl_clock_ns() + (uint64_t)initial;
-    if (!e->due)
-        e->due = 1;
+    const uint64_t now = rl_clock_ns();
     e->period = (uint64_t)interval;
+    e->due = now + (uint64_t)initial;
+    if (!initial)
+        ctr_timer_expire(e, now);
     ctr_timers_kick();
     c->r[0] = CTR_OK;
     return RL_OK;

@@ -172,6 +172,15 @@ schedule, clear resets the pending signal. These three calls return the
 result in `r0`: success is `0`, and an invalid or wrong-type handle is
 `0xD8E007F7`. Negative time values are not supported.
 
+A zero initial delay fires synchronously, so a poll immediately after
+`SetTimer` can consume the expiry without waiting for the host timer thread.
+A nonzero interval keeps subsequent expiries armed. Rearming replaces an
+older deadline. Negative time values are still out of scope: [3dbrew
+KTimer](https://3dbrew.org/wiki/KTimer) says they are treated as null, while
+[Azahar `SetTimer`](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
+returns out of range. The immediate expiry follows the normal path in
+[Azahar `Timer::Set`](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/timer.cpp).
+
 At an expiry, a sticky timer allows all eligible waiters to consume the
 signal until cleared. An acquired one-shot signal clears immediately. A
 pulse also clears at acquisition, so one expiry cannot wake a second

@@ -439,6 +439,15 @@ void ctr_process_exit(uint32_t code)
         finish_process_exit();
 }
 
+void ctr_timer_expire(ctr_event *e, uint64_t now)
+{
+    e->due = e->period ? e->due + e->period : 0;
+    if (e->due && e->due < now)
+        e->due = now + e->period;
+    e->signaled = true;
+    ctr_obj_signaled(&e->o);
+}
+
 static void *timer_main(void *arg)
 {
     (void)arg;
@@ -463,11 +472,7 @@ static void *timer_main(void *arg)
             ctr_event *e = ctr_p.timers[i];
             if (!e->due || e->due > now)
                 continue;
-            e->due = e->period ? e->due + e->period : 0;
-            if (e->due && e->due < now)
-                e->due = now + e->period;
-            e->signaled = true;
-            ctr_obj_signaled(&e->o);
+            ctr_timer_expire(e, now);
         }
     }
     ctr_unlock();

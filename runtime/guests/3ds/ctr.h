@@ -474,6 +474,7 @@ uint64_t ctr_ticks(void);
 void ctr_process_init(void);
 /** @brief Starts the timer thread. */
 int ctr_timers_start(void);
+void ctr_timer_expire(ctr_event *e, uint64_t now);
 /** @brief A timer's schedule changed. */
 void ctr_timers_kick(void);
 /** @} */

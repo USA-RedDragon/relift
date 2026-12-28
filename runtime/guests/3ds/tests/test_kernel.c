@@ -1292,6 +1292,38 @@ TEST(mutex_wait_donates_priority_until_final_release)
     CHECK_EQ(while_held, 0x20u);
 }
 
+TEST(set_timer_with_zero_delay_signals_before_returning)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    ctr_p.timer_running = true;
+    for (uint32_t mode = CTR_RESET_ONESHOT; mode <= CTR_RESET_STICKY; mode++) {
+        uint32_t timer = create_test_timer(c, mode);
+        CHECK(timer);
+        c->r[0] = timer;
+        c->r[1] = c->r[3] = c->r[4] = 0;
+        c->r[2] = 1000000000u;
+        CHECK_EQ(svc(c, 0x1B), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+        CHECK_EQ(c->r[0], CTR_TIMEOUT);
+        c->r[0] = timer;
+        c->r[1] = c->r[2] = c->r[3] = c->r[4] = 0;
+        CHECK_EQ(svc(c, 0x1B), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+        CHECK_EQ(wait_timer(c, timer, 0), RL_OK);
+        CHECK_EQ(c->r[0], mode == CTR_RESET_STICKY ? CTR_OK : CTR_TIMEOUT);
+        c->r[0] = timer;
+        CHECK_EQ(svc(c, 0x23), RL_OK);
+        CHECK_EQ(c->r[0], CTR_OK);
+    }
+    ctr_p.timer_running = false;
+}
+
 TEST(cancel_timer_preserves_a_pending_oneshot_and_disarms_expiry)
 {
     if (!T_FIXTURE(boot()))
