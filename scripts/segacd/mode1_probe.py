@@ -1,6 +1,7 @@
 """Run the authored Mode 1 BRMINIT probe with local firmware only."""
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -14,23 +15,28 @@ CASE = "buram.0x0000"
 START = 0x1357
 DONE = 0xA55A
 CART_SIZE = 0x1000
+PRG_SIZE = 0x80000
+SP_BASE = 0x6000
 REPORT_AT = 0x1000
 STOP_KINDS = {b"missed code", b"no instruction", b"bad resume"}
 STOP_FIELDS = {b"kind", b"guest layer", b"cpu", b"cpu id", b"target", b"at", b"site"}
 
 
-def address_region(cpu, field):
+def address_of(field):
     match = re.fullmatch(rb"0x([0-9a-fA-F]{1,16})(?:[ \t].*)?", field)
-    if not match or cpu not in (b"0", b"2"):
+    return int(match[1], 16) if match else None
+
+
+def address_region(cpu, address):
+    if address is None or cpu not in (b"0", b"2"):
         return "unknown"
-    address = int(match[1], 16)
     if cpu == b"2":
-        if address < 0x080000:
+        if address < PRG_SIZE:
             return "PRG-RAM"
         return "word RAM" if address < 0x0E0000 else "unmapped"
     if 0xE00000 <= address < 0x1000000:
         return "work RAM"
-    if address < CART_SIZE + 0x6000 + len(sub_program()):
+    if address < CART_SIZE + PRG_SIZE:
         return "cartridge"
     if 0x400000 <= address < 0x800000:
         offset = address & 0x23FFFF
@@ -43,7 +49,24 @@ def address_region(cpu, field):
     return "unmapped"
 
 
-def stop_lines(data):
+def sub_prg_labels(target, flags):
+    if len(flags) == PRG_SIZE and flags[target] <= 7:
+        bits = flags[target]
+        recovered = "present" if bits & 1 else "absent"
+        analysis = "function start" if bits & 4 else "instruction only" if bits & 2 else "nothing"
+        outside_module = "retained upload" if bits & 1 else "outside upload"
+    else:
+        recovered = analysis = outside_module = "unavailable"
+    if target < SP_BASE:
+        placement = "below module"
+    elif target < SP_BASE + len(sub_program()):
+        placement = "inside module"
+    else:
+        placement = outside_module
+    return (f"target_placement\t{placement}", f"target_recovered\t{recovered}", f"target_analysis\t{analysis}")
+
+
+def stop_lines(data, flags=None):
     lines = data.splitlines()
     if not lines or lines[0] != b"relift stop report 1" or b"end of report" not in lines:
         return ()
@@ -57,15 +80,19 @@ def stop_lines(data):
     kind = fields.get(b"kind", b"")
     cpu = fields.get(b"cpu id") if fields.get(b"guest layer") == b"segacd" and fields.get(b"cpu") == b"m68k" else None
     cpu_name = {b"0": "Main 68000", b"2": "Sub 68000"}.get(cpu, "unknown")
-    return (f"stop\t{kind.decode('ascii') if kind in STOP_KINDS else 'other'}", f"stop_cpu\t{cpu_name}",
-            "target_region\t" + address_region(cpu, fields.get(b"target", fields.get(b"at", b""))),
-            "site_region\t" + address_region(cpu, fields.get(b"site", b"")))
+    target = address_of(fields.get(b"target", fields.get(b"at", b"")))
+    site = address_of(fields.get(b"site", b""))
+    result = (f"stop\t{kind.decode('ascii') if kind in STOP_KINDS else 'other'}", f"stop_cpu\t{cpu_name}",
+              "target_region\t" + address_region(cpu, target), "site_region\t" + address_region(cpu, site))
+    if flags is not None and cpu == b"2" and target is not None and target < PRG_SIZE:
+        result += sub_prg_labels(target, flags)
+    return result
 
 
-def read_stop(path):
+def read_stop(path, flags=None):
     try:
         with path.open("rb") as f:
-            return stop_lines(f.read(256 * 1024))
+            return stop_lines(f.read(256 * 1024), flags)
     except OSError:
         return ()
 
@@ -74,18 +101,17 @@ def words(*items):
     return struct.pack(f">{len(items)}H", *(x & 0xFFFF for x in items))
 
 
-def cartridge(sub_length):
+def cartridge():
     rom = bytearray(CART_SIZE)
     rom[:8] = words(0xFF, 0xFF00, 0, 0x200)
     rom[0x100:0x110] = b"SEGA GENESIS    "
     rom[0x150:0x160] = b"RELIFT ABI PROBE"
     rom[0x1F0] = ord("U")
-    main = [
-        0x13FC, 2, 0xA1, 0x2001,
-        0x41F9, 0, CART_SIZE, 0x43F9, 0x42, 0,
-        0x303C, (0x6000 + sub_length) // 2 - 1, 0x32D8, 0x51C8, 0xFFFC,
-        0x13FC, 1, 0xA1, 0x2001,
-    ]
+    main = [0x13FC, 2, 0xA1, 0x2001, 0x41F9, 0, CART_SIZE]
+    for bank in range(4):
+        main.extend([0x33FC, bank << 6, 0xA1, 0x2002, 0x43F9, 0x42, 0,
+                     0x303C, 0xFFFF, 0x32D8, 0x51C8, 0xFFFC])
+    main.extend([0x33FC, 0, 0xA1, 0x2002, 0x13FC, 1, 0xA1, 0x2001])
     copy = [x for i in range(8) for x in (0x33F9, 0xA1, 0x2020 + i * 2, 0xFF, REPORT_AT + i * 2)]
     main.extend(copy + [0x6000 | ((-2 * (len(copy) + 1)) & 0xFF)])
     payload = words(*main)
@@ -128,6 +154,18 @@ def verdict(data):
     return "pass" if (size, status, sr & 1, guards) == (2, 1, 1, 0x5AFE) else "fail"
 
 
+def run_result(data, returncode, stop):
+    result = verdict(data)
+    completed = (len(data) >= REPORT_AT + 16 and
+                 struct.unpack_from(">H", data, REPORT_AT + 14)[0] == DONE and result != "not run")
+    if not stop:
+        if returncode:
+            stop = ("stop\trun failed",)
+        elif not completed:
+            stop = ("stop\tnormal exit without completion",)
+    return ("fail" if returncode and result == "pass" else result), stop
+
+
 def run(bios, relift, timeout):
     if bios is None or not bios.is_file() or not relift:
         return "not run", ()
@@ -137,7 +175,7 @@ def run(bios, relift, timeout):
         project.mkdir()
         sub = sub_program()
         (project / "probe-sub.bin").write_bytes(sub)
-        (project / "probe-cart.bin").write_bytes(cartridge(len(sub)))
+        (project / "probe-cart.bin").write_bytes(cartridge())
         (project / "relift.toml").write_text(
             '[game]\nguest = "segacd"\nname = "probe"\n'
             'mode1_cartridge = "probe-cart.bin"\nmode1_sub = "probe-sub.bin"\n'
@@ -145,7 +183,7 @@ def run(bios, relift, timeout):
         )
         reports = root / "reports"
         reports.mkdir(mode=0o700)
-        env = dict(os.environ, RELIFT_REPORT_DIR=str(reports), RELIFT_VIDEO="headless",
+        env = dict(os.environ, RELIFT_REPORT_DIR=str(reports), RELIFT_VIDEO="headless", RELIFT_SEGACD_MODE1_MAP="1",
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
                    XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "runtime-cache"))
         opts = dict(cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, env=env)
@@ -156,13 +194,16 @@ def run(bios, relift, timeout):
             exe = root / "cache/projects/probe/build/host/probe"
             proc = subprocess.run([str(exe), "--headless", "--frames", "300", "--dump-ram", "ram.bin",
                                    "--save", "disposable-save.bin"], **opts)
-            stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path))]
-            stop = stops[0] if len(stops) == 1 else ("stop\trun failed",) if proc.returncode else ()
+            flags = b""
+            try:
+                with (exe.parent / "mode1-target-map.bin").open("rb") as f:
+                    flags = f.read(PRG_SIZE + 1)
+            except FileNotFoundError:
+                pass
+            stops = [lines for path in sorted(reports.glob("relift-stop-*")) if (lines := read_stop(path, flags))]
+            stop = stops[0] if len(stops) == 1 else ()
             report = project / "ram.bin"
-            if not report.is_file():
-                return "not run", stop
-            result = verdict(report.read_bytes())
-            return ("fail" if proc.returncode and result == "pass" else result), stop
+            return run_result(report.read_bytes() if report.is_file() else b"", proc.returncode, stop)
         except subprocess.TimeoutExpired:
             return "not run", ("stop\ttimeout",)
         except OSError:
@@ -171,24 +212,30 @@ def run(bios, relift, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bios", nargs="?", type=Path)
+    parser.add_argument("bios", nargs="*", type=Path)
     parser.add_argument("--relift", default="relift")
     parser.add_argument("--timeout", type=int, default=580)
     parser.add_argument("--stop-report", type=Path)
+    parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.stop_report is not None:
         stop = read_stop(args.stop_report)
         print("\n".join(stop or ("stop\tno valid report",)))
         return 0 if stop else 2
-    if args.timeout <= 0:
+    if args.timeout <= 0 or args.limit is not None and args.limit <= 0:
         return 2
     cli = shutil.which(args.relift)
-    result, stop = run(args.bios, str(Path(cli).resolve()) if cli else None, args.timeout)
-    print(f"{CASE}\t{result}")
-    for line in stop:
-        print(line)
-    print(f"pass\t{int(result == 'pass')}\nfail\t{int(result == 'fail')}\nnot run\t{int(result == 'not run')}")
-    return {"pass": 0, "fail": 1, "not run": 2}[result]
+    relift = str(Path(cli).resolve()) if cli else None
+    counts = Counter()
+    for image in args.bios[:args.limit] or [None]:
+        result, stop = run(image, relift, args.timeout)
+        counts[result] += 1
+        print(f"{CASE}\t{result}")
+        for line in stop:
+            print(line)
+    for result in ("pass", "fail", "not run"):
+        print(f"{result}\t{counts[result]}")
+    return 1 if counts["fail"] else 2 if counts["not run"] else 0
 
 
 if __name__ == "__main__":

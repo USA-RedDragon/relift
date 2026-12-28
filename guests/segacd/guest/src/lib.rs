@@ -100,8 +100,9 @@ pub fn lift_mode1(rom: &[u8], mut cart: Vec<u8>, sub: &[u8]) -> Result<(Bios, Ve
         .sub_image
         .as_ref()
         .ok_or("missing Sega CD system upload")?;
-    cart.extend_from_slice(&upload.bytes[..SP_BASE as usize]);
-    cart.extend_from_slice(sub);
+    let start = cart.len() + SP_BASE as usize;
+    cart.extend_from_slice(&upload.bytes);
+    cart[start..start + sub.len()].copy_from_slice(sub);
     let relift_genesis::Lifted { mut units, .. } = relift_genesis::lift(&cart)?;
     bios.main = units.remove(0).output;
     bios.z80 = None;

@@ -14,6 +14,42 @@ def report(cpu, target, site, kind="missed code"):
 
 
 class StopTest(unittest.TestCase):
+    def test_sub_prg_map_adds_only_placement_presence_and_analysis_labels(self):
+        from mode1_probe import stop_lines
+
+        flags = bytearray(0x80000)
+        for address, value in [(0x500, 7), (0x6020, 2), (0x7000, 1)]:
+            flags[address] = value
+        for address, placement, recovered, entry in (
+            (0x500, "below module", "present", "function start"),
+            (0x6020, "inside module", "absent", "instruction only"),
+            (0x7000, "retained upload", "present", "nothing"),
+            (0x7100, "outside upload", "absent", "nothing"),
+        ):
+            self.assertEqual(stop_lines(report(2, hex(address), "unknown"), flags)[-3:],
+                             (f"target_placement\t{placement}", f"target_recovered\t{recovered}",
+                              f"target_analysis\t{entry}"))
+
+    def test_normal_exit_without_completion_is_reported(self):
+        from mode1_probe import run_result
+
+        self.assertEqual(run_result(b"", 0, ()),
+                         ("not run", ("stop\tnormal exit without completion",)))
+        data = bytearray(0x1010)
+        data[0x1000:0x1002] = b"\x13\x57"
+        self.assertEqual(run_result(data, 0, ()),
+                         ("fail", ("stop\tnormal exit without completion",)))
+        data[-2:] = b"\xa5\x5a"
+        self.assertEqual(run_result(data, 0, ()), ("fail", ()))
+
+    def test_image_limit_counts_only_selected_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            images = [Path(tmp) / f"private-{n}.bin" for n in range(3)]
+            proc = subprocess.run([sys.executable, SCRIPT, "--limit", "2", *images], capture_output=True)
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr),
+                         (2, b"buram.0x0000\tnot run\nburam.0x0000\tnot run\n"
+                             b"pass\t0\nfail\t0\nnot run\t2\n", b""))
+
     def test_owner_local_report_is_reduced_to_fixed_labels(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "private-report"

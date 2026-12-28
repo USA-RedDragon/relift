@@ -1,6 +1,6 @@
 use relift_emit::Output;
-use relift_segacd::{lift_bios, lift_boot};
-use relift_segacd_analyze::BIOS_LEN;
+use relift_segacd::{lift_bios, lift_boot, lift_mode1};
+use relift_segacd_analyze::{BIOS_LEN, SP_BASE};
 
 fn write_words(image: &mut [u8], address: usize, words: &[u16]) {
     for (slot, word) in image[address..address + words.len() * 2]
@@ -110,4 +110,31 @@ fn bios_build_refuses_wrong_size_and_a_main_rom_that_never_uploads() {
     let mut rom = boot_rom();
     write_words(&mut rom, 0x200, &[0x60fe]);
     assert!(lift_bios(&rom).unwrap_err().contains("sub BIOS upload"));
+}
+
+#[test]
+fn mode1_cartridge_preserves_the_recovered_prg_image_outside_the_module() {
+    let mut cart = vec![0; 0x1000];
+    write_words(&mut cart, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    cart[0x100..0x110].copy_from_slice(b"SEGA GENESIS    ");
+    write_words(&mut cart, 0x200, &[0x60fe]);
+    let mut module = vec![0; 0x400];
+    module[..12].copy_from_slice(b"MAIN    SUB\0");
+    write_words(&mut module, 0x18, &[0, 0x20, 0, 0, 0x10, 0]);
+    write_words(&mut module, 0x30, &[0x4eb9, 1, 0x8000, 0x4e75]);
+
+    let (bios, cart) = lift_mode1(&overlapping_boot_rom(), cart, &module).unwrap();
+    assert!(bios.report.sub.instructions.contains_key(&0x18000));
+    let mut expected = bios.report.sub_image.unwrap().bytes;
+    let start = SP_BASE as usize;
+    expected[start..start + module.len()].copy_from_slice(&module);
+    assert_eq!(
+        cart.len() - 0x1000,
+        expected.len(),
+        "analyzed PRG-RAM tail is missing"
+    );
+    assert!(
+        cart[0x1000..] == expected,
+        "cartridge PRG-RAM differs from the analyzed image"
+    );
 }

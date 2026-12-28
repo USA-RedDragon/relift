@@ -508,6 +508,22 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
             note: None,
         };
         let (bios, cart) = relift_segacd::lift_mode1(&p.bios, std::fs::read(cart)?, &sp.bytes)?;
+        if std::env::var_os("RELIFT_SEGACD_MODE1_MAP").is_some_and(|value| value == "1")
+            && let Some(image) = &bios.report.sub_image
+        {
+            let flags: Vec<u8> = image
+                .mask
+                .iter()
+                .enumerate()
+                .map(|(address, &recovered)| {
+                    let pc = address as u32;
+                    u8::from(recovered && image.mask.get(address + 1) == Some(&true))
+                        | (u8::from(bios.report.sub.instructions.contains_key(&pc)) << 1)
+                        | (u8::from(bios.report.sub.functions.contains_key(&pc)) << 2)
+                })
+                .collect();
+            relift_cache::write_if_changed(&out.join("mode1-target-map.bin"), &flags)?;
+        }
         (ip, sp, bios, cart)
     } else {
         let disc = p.disc.as_ref().ok_or("missing Sega CD disc")?;

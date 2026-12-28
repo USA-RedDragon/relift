@@ -19,6 +19,48 @@ fn long_words(value: u32) -> [u16; 2] {
 
 const Z80_MARKER: u8 = 0xa7;
 
+fn mode1_firmware(miss: bool) -> Vec<u8> {
+    let mut rom = vec![0; 0x20000];
+    emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
+    let mut main = vec![0x13fc, 2, 0xa1, 0x2001, 0x33fc, 0, 0xa1, 0x2002];
+    for (offset, data) in [
+        (0, &[0, 0x5e00, 0, 0x0200][..]),
+        (
+            0x200,
+            &[
+                0x31fc, 0x0380, 0x006a, 0x21fc, 0, 0x0300, 0x5f18, 0x4eb9, 2, 0x6100, 0x41f8,
+                0x6000, 0x2248, 0xd3e8, 0x0018, 0xd2d1, 0x31fc, 0x4ef9, 0x5f28, 0x21c9, 0x5f2a,
+                0x2278, 0x5f2a, 0x4e91, 0x60fe,
+            ],
+        ),
+        (0x300, &[0x7002, 0x7201, 0x003c, 1, 0x4e75]),
+        (0x380, &[0x4e73]),
+        (0x5f16, &[0x4ef9, 0, 0x0300]),
+    ] {
+        for (index, word) in data.iter().enumerate() {
+            main.extend([0x33fc, *word, 2, offset + 2 * index as u16]);
+        }
+    }
+    main.extend([0x33fc, 0x0040, 0xa1, 0x2002]);
+    let mut tail = vec![
+        0x0c78, 0x0380, 0x006a, 0x66fe, 0x0c78, 0x0300, 0x5f1a, 0x66fe, 0x0c79, 0xa641, 2, 0x6130,
+        0x66fe,
+    ];
+    tail.extend(if miss {
+        &[0x4ef9, 7, 0xfff0][..]
+    } else {
+        &[0x4e75]
+    });
+    for (offset, data) in [(0x6100, tail.as_slice()), (0x6130, &[0xa641])] {
+        for (index, word) in data.iter().enumerate() {
+            main.extend([0x33fc, *word, 2, offset + 2 * index as u16]);
+        }
+    }
+    main.extend([0x13fc, 1, 0xa1, 0x2001, 0x60fe]);
+    emit_words(&mut rom, 0x200, &main);
+    rom
+}
+
 #[test]
 fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
     if relift_build::find_tool("python3").is_none() {
@@ -27,22 +69,7 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
     }
     let root = tiny::scratch("e2e-segacd-mode1");
     let firmware = root.join("standin.bin");
-    let mut rom = vec![0; 0x20000];
-    emit_words(&mut rom, 0, &[0x00ff, 0xff00, 0, 0x0200]);
-    let mut main = vec![0x13fc, 2, 0xa1, 0x2001];
-    for (offset, data) in [
-        (0, &[0, 0x5e00, 0, 0x0200][..]),
-        (0x200, &[0x4eb8, 0x6030, 0x60fe]),
-        (0x300, &[0x7002, 0x7201, 0x003c, 1, 0x4e75]),
-        (0x5f16, &[0x4ef9, 0, 0x0300]),
-    ] {
-        for (index, word) in data.iter().enumerate() {
-            main.extend([0x33fc, *word, 2, offset + 2 * index as u16]);
-        }
-    }
-    main.extend([0x13fc, 1, 0xa1, 0x2001, 0x60fe]);
-    emit_words(&mut rom, 0x200, &main);
-    relift_cache::write_if_changed(&firmware, &rom).unwrap();
+    relift_cache::write_if_changed(&firmware, &mode1_firmware(false)).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/segacd/mode1_probe.py");
     let probe = |firmware: Option<&Path>| {
         relift_proc::command("python3")
@@ -66,6 +93,19 @@ fn cartridge_boot_reaches_the_lifted_backup_ram_probe() {
     );
     assert!(reached.stderr.is_empty());
     assert!(reached.status.success());
+    let misses = root.join("standin-miss.bin");
+    relift_cache::write_if_changed(&misses, &mode1_firmware(true)).unwrap();
+    let stopped = probe(Some(&misses));
+    assert_eq!(stopped.status.code(), Some(2));
+    assert!(stopped.stderr.is_empty());
+    let output = std::str::from_utf8(&stopped.stdout).unwrap();
+    assert!(output.contains("stop\tmissed code\n"), "{output}");
+    assert!(
+        output.contains(
+            "target_placement\toutside upload\ntarget_recovered\tabsent\ntarget_analysis\tnothing\n"
+        ),
+        "{output}"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
