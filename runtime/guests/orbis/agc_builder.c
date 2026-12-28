@@ -272,6 +272,104 @@ static bool prim_overlap(uint64_t a, uint64_t an, uint64_t b, uint64_t bn)
     return a <= b ? b - a < an : a - b < bn;
 }
 
+/** @brief The original ordered pair in obSCEne de5efc40 census.c:1176-1429.
+ * Only pointers relocate. Matching stages or register counts alone do not
+ * determine the resource merge, the auxiliary size, or even acceptance. */
+static bool fusion_body(uint64_t a, uint64_t b)
+{
+    const uint64_t left[] = {
+        0, 0x2d5, 0x4000000000000, 0xa0000000, 0, 0x262,
+        0x40c0100030900, 0x3120300021002, 0x41504,
+        0x433a3a0000010a, 0x740000010b, 0x30000050000014a, 0x1d0003e000000100, 0x5624e9ee00000100,
+        a + 0x108, a + 0x120, a + 0x120, a + 0x120, a + 0x120,
+        0xb00000000, 0, UINT64_MAX, UINT64_MAX, 0x2ffff0000,
+    };
+    const uint64_t right[] = {
+        0x1fe380000025b, 0x105000002d5, 0xa000000000000, 0, 0x20000029b, 0x262,
+        0x5b732000000148, 0x7400000149, 0x100, 0x100, 0x312c01d10000010a, 0x6c00940000010b,
+        0x108, 0x109, 0x47000df000000100, 0x8f0fcc1100000100,
+        0x40049000002db, 0x4170000000000286, 0x3f80000000000287, 0xc338000002d6,
+        b + 0x138, b + 0x150, b + 0x150, b + 0x150, b + 0x150,
+        0xb00000000, 0x200000000, UINT64_MAX, 0xffffffffffff0008, 0xffffffffffff, 0x80048000,
+    };
+    uint8_t data[sizeof right];
+    return rl_orbis_read(a + 96, data, sizeof left) && !memcmp(data, left, sizeof left) &&
+           rl_orbis_read(b + 96, data, sizeof right) && !memcmp(data, right, sizeof right);
+}
+
+static bool fusion_code(uint64_t code, size_t bytes)
+{
+    static const uint8_t zero[0xe20];
+    uint8_t data[sizeof zero];
+    return code && !(code & 255) && code <= (UINT64_C(1) << 40) - bytes && bytes <= sizeof data &&
+           rl_orbis_read(code, data, bytes) && !memcmp(data, zero, bytes);
+}
+
+/** @brief report-20261014-004800:17690-17764 and report-20261013-184500:26137-26252.
+ * Size has two captured modes; actual fused bytes were only captured for 4.
+ * The low program register tracks the first code address in units of 256. */
+static uint64_t fusion_call(rl_orbis_call *k, const char *name, bool size)
+{
+    const uint64_t *p = k->a;
+    agc_shader_header h[2] = { 0 };
+    unsigned headers = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (p[i + 1] && !(p[i + 1] & 7) && rl_orbis_read(p[i + 1], &h[i], sizeof h[i]))
+            ++headers;
+    bool reverse = h[0].stage == 7;
+    uint64_t a = p[1 + reverse], b = p[2 - reverse];
+    agc_shader_header x = { .magic = 0x34333231, .version = 24, .user = a + 0xd0, .code = h[reverse].code,
+                            .sh = a + 0xa8, .specials = a + 96, .inputs = a + 0x90, .size = 0x120, .length = 0x410,
+                            .target = 11, .input_count = 5, .special_size = 48, .stage = 5, .sh_count = 5 };
+    agc_shader_header y = { .magic = 0x34333231, .version = 24, .user = b + 0x100, .code = h[!reverse].code,
+                            .cx = b + 0xe0, .sh = b + 0x90, .specials = b + 96, .size = 0x158, .length = 0xe20,
+                            .target = 11, .special_size = 48, .stage = 7, .cx_count = 4, .sh_count = 10 };
+    const uint64_t addr[] = { a, b, x.code, y.code, p[0], p[3] };
+    const size_t bytes[] = { x.size, y.size, x.length, y.length, size ? 16 : sizeof y, 80 };
+    if (headers != 2 || p[5] || (p[4] != 4 && !(p[4] == 1 && (size || reverse))) ||
+        memcmp(&h[reverse], &x, sizeof x) || memcmp(&h[!reverse], &y, sizeof y))
+        goto unsupported;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (!addr[i] || (addr[i] & 7) || !rl_orbis_guest_accessible(addr[i], bytes[i], i < 4 ? RL_VM_R : RL_VM_W))
+            goto unsupported;
+        for (unsigned j = 0; j < i; ++j)
+            if (prim_overlap(addr[i], bytes[i], addr[j], bytes[j]))
+                goto unsupported;
+    }
+    if (!fusion_body(a, b) || !fusion_code(x.code, x.length) || !fusion_code(y.code, y.length))
+        goto unsupported;
+    if (reverse)
+        return 0x8a6c0008u;
+    if (size) {
+        const uint64_t result[] = { 80, 4 };
+        if (!rl_orbis_write(p[0], result, sizeof result))
+            goto unsupported;
+        return 0;
+    }
+    const uint32_t pairs[] = {
+        0x148, (uint32_t)(x.code >> 8), 0x149, 0, 0x100, 0x1d0003e0, 0x100, 0x5624e9ee,
+        0x10a, 0x312c01fa, 0x10b, 0x006c00b4, 0x108, 0, 0x109, 0, 0x100, 0x47000df0, 0x100, 0x8f0fcc11,
+    };
+    y.user = 0;
+    y.sh = p[3];
+    y.stage = 3;
+    if (rl_orbis_write(p[3], pairs, sizeof pairs) && rl_orbis_write(p[0], &y, sizeof y))
+        return 0;
+unsupported:
+    rl_orbis_stop("orbis-agc", "%s: unsupported fusion counts: headers=%u sh=%u,%u cx=%u,%u", name, headers,
+                  (unsigned)h[0].sh_count, (unsigned)h[1].sh_count, (unsigned)h[0].cx_count, (unsigned)h[1].cx_count);
+}
+
+uint64_t h_sceAgcGetFusedShaderSize_0080(rl_orbis_call *k)
+{
+    return fusion_call(k, "sceAgcGetFusedShaderSize_0080", true);
+}
+
+uint64_t h_sceAgcFuseShaderHalves_0200(rl_orbis_call *k)
+{
+    return fusion_call(k, "sceAgcFuseShaderHalves_0200", false);
+}
+
 static bool prim_table(shader_ranges *r, uint64_t addr, uint64_t bytes, unsigned alignment)
 {
     if (!addr && !bytes)

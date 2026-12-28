@@ -10,6 +10,8 @@ sceAgcCreateShader	libSceAgc	ps5
 sceAgcCreatePrimState	libSceAgc	ps5
 sceAgcDcbSetIndexSize_0600	libSceAgc	ps5
 sceAgcCbSetShRegistersDirect	libSceAgc	ps5
+sceAgcFuseShaderHalves_0200	libSceAgc	ps5
+sceAgcGetFusedShaderSize_0080	libSceAgc	ps5
 sceAgcGetRegisterDefaults2	libSceAgc	ps5
 sceAgcGetRegisterDefaults2Internal	libSceAgc	ps5
 sceAgcCbNopGetSize	libSceAgc	ps5

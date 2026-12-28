@@ -183,6 +183,8 @@ static const char *const g_imports[] = {
     "sceAgcCreatePrimState",
     "sceAgcDcbSetIndexSize_0600",
     "sceAgcCbSetShRegistersDirect",
+    "sceAgcFuseShaderHalves_0200",
+    "sceAgcGetFusedShaderSize_0080",
     "sceAgcGetRegisterDefaults2",
     "sceAgcGetRegisterDefaults2Internal",
     "sceAgcCbNopGetSize",
@@ -1019,6 +1021,71 @@ static uint64_t coredump_register_fn(rl_ctx *c, uint8_t *mem)
     CALL_SLOT(SLOT_MISSING, CODE + 0x9d0, CODE + 0x9c8);
     c->r[RL_X64_RDI] = first && (uint32_t)c->r[RL_X64_RAX] == UINT32_C(0x81180002) ? 61 : 62;
     CALL_SLOT(SLOT_EXIT, CODE + 0x9d8, CODE + 0x9d0);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static uint64_t fusion_probe(rl_ctx *c, uint8_t *mem)
+{
+    unsigned mode = rl_ld8(mem, DATA + 0x48);
+    bool size = rl_ld8(mem, DATA + 0x49) != 0;
+    uint64_t a = DATA + 0x1000, b = DATA + 0x1200, out = DATA + 0x800, aux = DATA + 0xa00;
+    uint64_t first[] = {
+        0x1834333231, a + 208, DATA + 0x1800, 0, a + 168, a + 96, a + 144, 0,
+        0x41000000120, 0xb00000000, 5, 0x500050030, 0, 0x2d5, 0x4000000000000, 0xa0000000, 0, 0x262,
+        0x40c0100030900, 0x3120300021002, 0x41504, 0x433a3a0000010a, 0x740000010b, 0x30000050000014a,
+        0x1d0003e000000100, 0x5624e9ee00000100, a + 264, a + 288, a + 288, a + 288, a + 288,
+        0xb00000000, 0, UINT64_MAX, UINT64_MAX, 0x2ffff0000,
+    };
+    uint64_t second[] = {
+        0x1834333231, b + 256, DATA + 0x2000, b + 224, b + 144, b + 96, 0, 0, 0xe2000000158, 0xb00000000, 0,
+        0xa04070030, 0x1fe380000025b, 0x105000002d5, 0xa000000000000, 0, 0x20000029b, 0x262,
+        0x5b732000000148, 0x7400000149, 0x100, 0x100, 0x312c01d10000010a, 0x6c00940000010b, 0x108, 0x109,
+        0x47000df000000100, 0x8f0fcc1100000100, 0x40049000002db, 0x4170000000000286, 0x3f80000000000287,
+        0xc338000002d6, b + 312, b + 336, b + 336, b + 336, b + 336, 0xb00000000, 0x200000000,
+        UINT64_MAX, 0xffffffffffff0008, 0xffffffffffff, 0x80048000,
+    };
+    for (unsigned i = 0; i < sizeof first / 8; ++i)
+        rl_st64(mem, a + 8 * i, first[i]);
+    for (unsigned i = 0; i < sizeof second / 8; ++i)
+        rl_st64(mem, b + 8 * i, second[i]);
+    for (unsigned i = 0; i < 1024; ++i)
+        rl_st8(mem, out + i, 0xcc);
+    if (mode == 4)
+        rl_st32(mem, a + 172, 0);
+    if (mode == 5)
+        rl_st8(mem, b + 92, 9);
+    if (mode == 6)
+        rl_st8(mem, first[2] + 0x40f, 1);
+    if (mode == 7)
+        rl_st64(mem, b + 32, a + 168);
+    bool reverse = mode == 2 || mode == 3;
+    c->r[RL_X64_RDI] = mode == 8 ? DATA + RL_ORBIS_PAGE - 8 : out;
+    c->r[RL_X64_RSI] = mode == 9 ? UINT64_MAX : reverse ? b : a;
+    c->r[RL_X64_RDX] = reverse ? a : b;
+    c->r[RL_X64_RCX] = mode == 10 ? out : mode == 11 ? UINT64_MAX : aux;
+    c->r[RL_X64_R8] = mode == 1 || mode == 3 ? 1 : mode == 12 ? 2 : 4;
+    c->r[RL_X64_R9] = mode == 13;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x170, CODE + 0x160);
+    bool ok = c->r[RL_X64_RAX] == (reverse ? 0x8a6c0008u : 0);
+    if (!reverse && size)
+        ok &= rl_ld64(mem, out) == 80 && rl_ld64(mem, out + 8) == 4;
+    if (!reverse && !size) {
+        second[1] = 0;
+        second[4] = aux;
+        second[11] = 0xa04030030;
+        for (unsigned i = 0; i < 12; ++i)
+            ok &= rl_ld64(mem, out + i * 8) == second[i];
+        uint64_t pairs[] = { 0x148 | (first[2] << 24), 0x149, first[24], first[25], 0x312c01fa0000010a,
+                             0x6c00b40000010b, 0x108, 0x109, second[26], second[27] };
+        for (unsigned i = 0; i < 10; ++i)
+            ok &= rl_ld64(mem, aux + i * 8) == pairs[i];
+    }
+    for (unsigned i = reverse ? 0 : size ? 16 : 96; i < 512; ++i)
+        ok &= rl_ld8(mem, out + i) == 0xcc;
+    for (unsigned i = reverse || size ? 0 : 80; i < 512; ++i)
+        ok &= rl_ld8(mem, aux + i) == 0xcc;
+    c->r[RL_X64_RDI] = ok ? 29 : 30;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x178, CODE + 0x170);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -2589,6 +2656,7 @@ static const rl_fn_entry g_fns[] = {
     { TRACE_ENTRY, 8, 0, heap_trace_probe },
     { MODULE_QUERY_ENTRY, 8, 0, module_handle_probe },
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
+    { CODE + 0x160, 0x20, 0, fusion_probe },
     { CODE + 0x140, 0x20, 0, interpolant_probe },
     { CODE + 0x180, 0x40, 0, argc_fn },
     { CODE + 0x1c0, 0x30, 0, proc_param_fn },
@@ -6806,6 +6874,40 @@ TEST(orbis_registered_video_status_stops_with_local_argument_detail)
 {
     check_video_scanout(NULL, false, 0, false, false, 6);
 }
+
+static void check_fusion(bool size)
+{
+    for (unsigned mode = 0; mode < 14; ++mode) {
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        g_data[0x48] = mode;
+        g_data[0x49] = size;
+        uint64_t nid = size ? UINT64_C(0x76894e9961fe86e4) : UINT64_C(0x7dde41a79b464e0a);
+        rl_orbis_import imports[] = { { SLOT_MISSING, nid, "libSceAgc", "libSceAgc" },
+                                      { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+        rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+        p.gfx10 = true;
+        p.entry = CODE + 0x160;
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "fusion-XXXXXX"));
+        run_args args = { &p, dir.path };
+        char text[16384];
+        int rc = in_child(run_it, &args, text, sizeof text);
+        if (mode < 4 && (size || mode != 1)) {
+            CHECK_EQ(rc, 29);
+        } else {
+            CHECK_EQ(rc, 70);
+            CHECK(strstr(text, size ? "sceAgcGetFusedShaderSize_0080" : "sceAgcFuseShaderHalves_0200") != NULL);
+            CHECK(strstr(text, "fusion counts: headers=") != NULL);
+            CHECK(strstr(text, "argument rdi=") == NULL);
+            if (mode == 5)
+                CHECK(strstr(text, "sh=5,9") != NULL);
+        }
+    }
+}
+
+TEST(orbis_measured_fusion_size) { check_fusion(true); }
+TEST(orbis_measured_shader_fusion) { check_fusion(false); }
 
 TEST(orbis_interpolant_stop_reports_only_bounded_semantic_counts_privately)
 {

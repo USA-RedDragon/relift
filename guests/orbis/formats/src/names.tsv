@@ -4509,7 +4509,9 @@ sceAgcDriverSetHsOffchipParam	relift
 sceAgcDriverSetTFRing	relift
 sceAgcDriverSubmitAcb	relift
 sceAgcDriverSubmitDcb	relift
+sceAgcFuseShaderHalves_0200	relift
 sceAgcGetDataPacketPayloadAddress_0090	relift
+sceAgcGetFusedShaderSize_0080	relift
 sceAgcGetIsTrinityMode	relift
 sceAgcGetRegisterDefaults2	relift
 sceAgcGetRegisterDefaults2Internal	relift

@@ -157,6 +157,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x73b6674fb57507dfull, "rmdir", h_rmdir, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x7501d612c26da04eull, "pthread_mutexattr_init", h_pthread_mutexattr_init, NULL, RL_ORBIS_HLE_BOTH },
     { 0x76024169e2671a9aull, "sceNetPoolCreate", h_sceNetPoolCreate, "libSceNet", RL_ORBIS_HLE_PS5 },
+    { 0x76894e9961fe86e4ull, "sceAgcGetFusedShaderSize_0080", h_sceAgcGetFusedShaderSize_0080, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x77feae17db190c85ull, "sceAgcSetCxRegIndirectPatchAddRegisters", h_sceAgcSetCxRegIndirectPatchAddRegisters, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x784e12ce5f2c8a5full, "sceKernelAprSubmitCommandBuffer", h_sceKernelAprSubmitCommandBuffer, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x7901fb9d63dc0207ull, "sceNpGetState", h_sceNpGetState, "libSceNpManager", RL_ORBIS_HLE_PS5 },
@@ -171,6 +172,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x7cc3f934750e68c9ull, "sceSysmoduleIsLoaded", h_sceSysmoduleIsLoaded, "libSceSysmodule", RL_ORBIS_HLE_PS5 },
     { 0x7cf87298a36f2bf0ull, "sceUserServiceGetLoginUserIdList", h_sceUserServiceGetLoginUserIdList, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0x7d9a38f2e9fb2caeull, "sceSystemServiceParamGetInt", h_sceSystemServiceParamGetInt, "libSceSystemService", RL_ORBIS_HLE_PS5 },
+    { 0x7dde41a79b464e0aull, "sceAgcFuseShaderHalves_0200", h_sceAgcFuseShaderHalves_0200, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x7e022c435d316150ull, "sceKernelChmod", h_sceKernelChmod, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x7e0c6731e4cd52d6ull, "sceKernelGetProcessTimeCounter", h_sceKernelGetProcessTimeCounter, NULL, RL_ORBIS_HLE_BOTH },
     { 0x7f3c8c2acf648a6dull, "sceKernelWaitEqueue", h_sceKernelWaitEqueue, NULL, RL_ORBIS_HLE_BOTH },
@@ -379,4 +381,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 372;
+const size_t rl_orbis_hle_count = 374;
