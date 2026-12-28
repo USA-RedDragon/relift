@@ -98,12 +98,15 @@ class Sdk(unittest.TestCase):
                            "#endif\n"
                            + entry + "();\n"
                            "__asm__ volatile(\"syscall\" : : \"a\"(60), \"D\"(runs != 1 || (CHECK_INIT && init_runs != 1)) : \"rcx\", \"r11\", \"memory\"); }\n")
-            inputs = (["-DHAVE_CRT", self.work / f"{crt}.o"] if crt else
-                      [Path(os.environ["PS4_RUNTIME_DIR"]) / "libc.a"])
             for loader in ((False, True) if crt else (False,)):
                 exe = self.work / "ctor"
-                run("clang", "-nostdlib", "-static", "-Wl,-e,begin,--gc-sections", "-mstackrealign",
-                    "-DLOADER" if loader else "-ULOADER", f"-DCHECK_INIT={int(crt != 'crtlib')}", src, *inputs, "-o", exe)
+                obj = self.work / "ctor.o"
+                run("clang", "-c", "-mstackrealign", "-fno-pie", "-fno-pic",
+                    "-DHAVE_CRT" if crt else "-UHAVE_CRT", "-DLOADER" if loader else "-ULOADER",
+                    f"-DCHECK_INIT={int(crt != 'crtlib')}", src, "-o", obj)
+                startup = self.work / f"{crt}.o" if crt else Path(os.environ["PS4_RUNTIME_DIR"]) / "libc.a"
+                run("ld.lld", "-static", "-e", "begin", "--gc-sections", obj, startup, "-o", exe)
+                self.assertNotIn("INTERP", run("readelf", "-lW", exe))
                 run(exe)
 
     def test_imports_cover_the_baseline(self):
