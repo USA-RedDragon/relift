@@ -208,6 +208,25 @@ fn io_uring_unavailable_leaves_synchronous_io_usable() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn detached_mount_target_symlinks_match_native_linux() {
+    compare_mount_fixture(
+        "linux-detached-mount",
+        include_bytes!("e2e_linux/mount-detached.c"),
+        b"detached move through target symlink: ok\n",
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ramfs_contexts_match_native_linux() {
+    compare_mount_fixture(
+        "linux-ramfs-context",
+        include_bytes!("e2e_linux/mount-ramfs.c"),
+        b"ramfs contexts: ok\n",
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
     let (Some(clang), Some(unshare)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("unshare"),
@@ -237,9 +256,9 @@ fn detached_mount_target_symlinks_match_native_linux() {
         relift_build::skip_test(&format!("no private user and mount namespaces: {probe:?}"));
         return;
     }
-    let root = tiny::scratch("linux-detached-mount");
-    let source = root.join("mount-detached.c");
-    relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/mount-detached.c")).unwrap();
+    let root = tiny::scratch(name);
+    let source = root.join("mount.c");
+    relift_cache::write_if_changed(&source, source_bytes).unwrap();
     let guest = root.join("guest");
     let compiled = relift_proc::command(&clang)
         .args([
@@ -264,7 +283,7 @@ fn detached_mount_target_symlinks_match_native_linux() {
         .output()
         .unwrap();
     assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
-    assert_eq!(oracle.stdout, b"detached move through target symlink: ok\n");
+    assert_eq!(oracle.stdout, expected);
     let (exe, _) = built(
         &root.join("project"),
         &guest,

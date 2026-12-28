@@ -261,6 +261,7 @@ typedef struct fs_context {
     uint64_t picked_id;
     uint64_t picked_table;
     int readonly;
+    bool ramfs;
     bool ready;
     bool taken;
     bool failed;
@@ -272,6 +273,7 @@ typedef struct detached_mount {
     uint32_t flags;
     uint64_t attached_id;
     bool cloned;
+    bool ramfs;
     uint64_t snapshot[];
 } detached_mount;
 
@@ -322,7 +324,7 @@ static void object_lock(uint32_t *lock)
 
 static void object_unlock(uint32_t *lock) { __atomic_store_n(lock, 0, __ATOMIC_RELEASE); }
 
-/** @brief Creates a guest tmpfs recipe; no host file-system context is opened. */
+/** @brief Creates a guest memory-backed filesystem recipe; no host file-system context is opened. */
 static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -336,19 +338,21 @@ static int64_t sys_fsopen(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = lx_cstr(a[0], name, sizeof name);
     if (rc < 0)
         return rc;
-    if (strcmp(name, "tmpfs"))
+    bool ramfs = !strcmp(name, "ramfs");
+    if (strcmp(name, "tmpfs") && !ramfs)
         return -L_ENODEV;
     int backing = -1;
     fs_context *ctx = hio_shared_alloc(sizeof *ctx, &backing);
     if (!ctx)
         return -L_ENOMEM;
-    ctx->mode = 01777;
+    ctx->ramfs = ramfs;
+    ctx->mode = ramfs ? 0755 : 01777;
     return lx_fd_install_object(LX_FD_FS_CONTEXT, ctx, context_destroy, (flags & FSOPEN_CLOEXEC) != 0, backing, 0);
 }
 
 static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory);
 
-/** @brief Opens a reconfiguration context for a named guest tmpfs mount. */
+/** @brief Opens a reconfiguration context for a named guest tmpfs or ramfs mount. */
 static int64_t sys_fspick(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -369,7 +373,7 @@ static int64_t sys_fspick(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return rc;
     uint64_t id;
     uint64_t table;
-    rc = lx_mnt_pick_tmpfs(path, &id, &table);
+    rc = lx_mnt_pick_memory_fs(path, &id, &table);
     if (rc < 0)
         return rc;
     int backing = -1;
@@ -444,7 +448,7 @@ static int64_t context_reconfigure(fs_context *ctx, uint32_t cmd, uint64_t key)
             rc = -L_EPERM;
         } else {
             lx_mutex_lock(&lx_big);
-            rc = lx_mnt_reconfigure_tmpfs(ctx->picked_id, ctx->picked_table, ctx->readonly);
+            rc = lx_mnt_reconfigure_memory_fs(ctx->picked_id, ctx->picked_table, ctx->readonly);
             lx_mutex_unlock(&lx_big);
         }
         ctx->failed = rc < 0;
@@ -454,7 +458,7 @@ static int64_t context_reconfigure(fs_context *ctx, uint32_t cmd, uint64_t key)
     return rc;
 }
 
-/** @brief Validates the command and applies the supported tmpfs context options. */
+/** @brief Validates the command and applies the supported memory-filesystem context options. */
 static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -504,7 +508,7 @@ static int64_t sys_fsconfig(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return ctx->picked_id ? context_reconfigure(ctx, cmd, key) : context_config(ctx, cmd, key, value);
 }
 
-/** @brief Takes a sealed tmpfs context and returns an unattached guest mount. Its empty filesystem is materialized when first attached. */
+/** @brief Takes a sealed memory-filesystem context and returns an unattached guest mount. Its empty filesystem is materialized when first attached. */
 static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -534,6 +538,7 @@ static int64_t sys_fsmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_ENOMEM;
     }
     mount->mode = ctx->mode;
+    mount->ramfs = ctx->ramfs;
     mount->flags = attr;
     rc = lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, (flags & FSMOUNT_CLOEXEC) != 0, backing, 0);
     if (rc >= 0)
@@ -604,7 +609,7 @@ int64_t lx_open_tree_clone(int32_t dirfd, uint64_t addr, bool follow, bool cloex
     return lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, cloexec, backing, 0);
 }
 
-/** @brief Attaches a detached tmpfs once, or leaves it detached if the target fails. */
+/** @brief Attaches a detached mount once, or leaves it detached if the target fails. */
 static int64_t attach_detached(const uint64_t a[6], bool follow_target)
 {
     char source[PATH_CAP];
@@ -635,12 +640,12 @@ static int64_t attach_detached(const uint64_t a[6], bool follow_target)
     char options[32];
     snprintf(options, sizeof options, "mode=%04o", mount->mode);
     rc = mount->cloned ? lx_mnt_attach_clone(mount->snapshot, target, &mount->attached_id)
-                       : lx_mnt_new("tmpfs", "none", target, mount->flags, options, &mount->attached_id);
+                                              : lx_mnt_new(mount->ramfs ? "ramfs" : "tmpfs", "none", target, mount->flags, options, &mount->attached_id);
     object_unlock(&mount->lock);
     return rc;
 }
 
-/** @brief Moves an attached mount by path or attaches a detached tmpfs by descriptor. */
+/** @brief Moves an attached mount by path or attaches a detached mount by descriptor. */
 static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;

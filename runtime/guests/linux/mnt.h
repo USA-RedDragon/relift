@@ -98,9 +98,9 @@ int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bo
 int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data, uint64_t *attached_id);
 int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data);
 /** @brief Captures a named tmpfs mount identity for reconfiguration. */
-int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, uint64_t *table);
+int64_t lx_mnt_pick_memory_fs(const char *path, uint64_t *id, uint64_t *table);
 /** @brief Applies a superblock read-only change to the captured mount; requires lx_big. */
-int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, uint64_t table, int readonly);
+int64_t lx_mnt_reconfigure_memory_fs(uint64_t id, uint64_t table, int readonly);
 /** @brief Captures a reference to a detached clone of a named tmpfs root. */
 int64_t lx_mnt_clone_tmpfs(const char *path, void *out);
 size_t lx_mnt_clone_size(void);

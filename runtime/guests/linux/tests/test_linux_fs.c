@@ -2805,6 +2805,42 @@ TEST(detached_move_follows_target_symlink_only_when_requested)
     CHECK_EQ(S2(c, NR_umount2, source, 0), 0);
 }
 
+TEST(ramfs_context_creates_detached_mount_and_reconfigures_its_backing)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    uint64_t type = str(M, "ramfs"), target = str(M + 0x40, "ramfs");
+    uint64_t empty = str(M + 0x80, ""), mode = str(M + 0xc0, "mode"), value = str(M + 0x100, "0751");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, target, 0700, 0), 0);
+    int64_t fs = S2(c, NR_fsopen, type, 1);
+    CHECK(fs >= 0);
+    CHECK_EQ(sys(c, NR_fsconfig, fs, 1, mode, value, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, fs, 6, 0, 0, 0), 0);
+    int64_t tree = S4(c, NR_fsmount, fs, 1, 0, 0);
+    CHECK(tree >= 0);
+    CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, target, 4), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    CHECK_EQ(S1(c, NR_close, fs), 0);
+    char resolved[4096], backing[4096];
+    l_stat st;
+    CHECK_EQ(lx_mnt_resolve("ramfs", true, resolved, backing, sizeof backing), 0);
+    CHECK_EQ(hio_stat(HIO_CWD, backing, false, &st), 0);
+    CHECK_EQ(st.st_mode & 0777, 0751);
+    int64_t fd = gopen(c, "ramfs/file", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    int64_t picked = S4(c, NR_fspick, CWD, target, 1, 0);
+    CHECK(picked >= 0);
+    CHECK_EQ(sys(c, NR_fsconfig, picked, 0, str(M + 0x140, "ro"), 0, 0), 0);
+    CHECK_EQ(sys(c, NR_fsconfig, picked, 7, 0, 0, 0), 0);
+    CHECK_EQ(S1(c, NR_close, picked), 0);
+    CHECK_EQ(gopen(c, "ramfs/read-only", L_O_CREAT | L_O_WRONLY), -L_EROFS);
+    CHECK_EQ(S2(c, NR_umount2, target, 0), 0);
+}
+
 TEST(open_tree_releases_tmpfs_backing_after_the_last_detached_fd_closes)
 {
     T_SCOPED_DIR(d);

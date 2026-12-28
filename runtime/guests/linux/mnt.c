@@ -845,14 +845,19 @@ int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *d
     return 0;
 }
 
-int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, uint64_t *table)
+static bool memory_fs(const char *type)
+{
+    return !strcmp(type, "tmpfs") || !strcmp(type, "ramfs");
+}
+
+int64_t lx_mnt_pick_memory_fs(const char *path, uint64_t *id, uint64_t *table)
 {
     lock();
     int i = top_at(path);
     int64_t result = -L_EINVAL;
     if (i >= 0) {
         const mnt_ent *e = &T->e[i];
-        if (e->locked || strcmp(e->fstype, "tmpfs")) {
+        if (e->locked || !memory_fs(e->fstype)) {
             result = -L_EPERM;
         } else {
             *id = e->id;
@@ -864,7 +869,7 @@ int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, uint64_t *table)
     return result;
 }
 
-int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, uint64_t table, int readonly)
+int64_t lx_mnt_reconfigure_memory_fs(uint64_t id, uint64_t table, int readonly)
 {
     if (!T || T->identity != table)
         return -L_ESTALE_;
@@ -872,7 +877,7 @@ int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, uint64_t table, int readonly)
     mnt_sb *s = NULL;
     for (int i = 0; i < MNT_MAX; i++) {
         const mnt_ent *e = &T->e[i];
-        if (e->used && e->id == id && !e->locked && !strcmp(e->fstype, "tmpfs")) {
+        if (e->used && e->id == id && !e->locked && memory_fs(e->fstype)) {
             s = sb_of(e->sb);
             break;
         }
