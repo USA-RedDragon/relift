@@ -7,6 +7,7 @@ modes	n/a	hardware-issues.cpu-and-memory-issues.flashcarts-may-initialize-memory
 modes	n/a	hardware-issues.video-issues.safe-margins-on-screen	television overscan is a display setting with no guest-visible state
 modes	n/a	hardware-issues.audio-issues.audio-lines-in-cartridge-slot	the impedance and connector warning is about the physical analog output; cartridge audio mixing is a separate row and remains open
 modes	n/a	hardware-issues.peripherals-etc.no-reset-button-on-a-nomad	the physical absence of a button has no guest-readable state; arriving reset events are separate
+modes	n/a	saturn-keyboard.converting-scancodes-into-ascii	the peripheral delivers scancodes, not text; the guest program chooses the layout and converts them to ASCII (https://plutiedev.com/saturn-keyboard#converting-scancodes-into-ascii)
 registers	n/a	vdp:r14	unused on retail consoles: they only address the 128 KiB VRAM mode, which is not fitted
 modes	partial	mouse mouse.reading-the-mouse	the two mouse variants expose their packets and TL acknowledgement at the I/O chip; console-specific edge timing and mapping live host input at launch are not verified
 modes	partial	io-ports.external-interrupt	scheduled TH and RX pin input reaches the running 68000 level-two autovector; physical latency, request latching and acknowledge ordering remain unverified (probes/serial-irq.md)
