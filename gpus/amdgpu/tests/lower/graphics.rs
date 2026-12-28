@@ -16,6 +16,41 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_wave32_follows_scalar_mask_consumers() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut missed = Vec::new();
+    for stage in [Stage::Vertex, Stage::Pixel] {
+        let vertex = stage == Stage::Vertex;
+        let o = Options::graphics(stage, 0, 0);
+        let check = sopc(6, VCC_LO, int(7));
+        let copy = sop1(3, 8, VCC_LO);
+        for (label, path) in [
+            ("mov", vec![check.clone(), sop1(3, 8, 253)]),
+            ("cmov", vec![check.clone(), sop1(5, 8, 129)]),
+            ("cmovk", vec![check.clone(), sopk(2, 8, 1)]),
+            ("wrexec", vec![sop1(70, 8, VCC_LO)]),
+            ("bitset", vec![copy.clone(), sop1(27, 8, 131)]),
+            ("addk", vec![copy.clone(), sopk(15, 8, 1)]),
+            ("address", vec![copy.clone(), smem(0, 8, 0, 8, 0)]),
+            ("branch", vec![check, sopp(5, 1), sop1(3, 8, 129)]),
+        ] {
+            let mut code = vec![sop1(3, 8, 128), vopc(194, 129, 0)];
+            code.extend(path);
+            code.push(vop1(1, 4, 8));
+            code.push(exp(if vertex { 12 } else { 0 }, 15, true, !vertex, [4; 4]));
+            let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+            match Isa::Ps5.lower(&p, &o) {
+                Err(LowerError::Unsupported(reason))
+                    if reason.contains("observable guest wave placement") => {}
+                other => missed.push((stage, label, other.err())),
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
+#[test]
 fn ps5_wave32_stops_only_actual_comparison_mask_observers() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
