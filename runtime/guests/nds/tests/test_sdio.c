@@ -189,6 +189,55 @@ static uint32_t direct(ndst *t, unsigned fn, unsigned addr, bool write, uint8_t 
     return io_command(t, 0x0434, (write ? 0x88000000u : 0) | (fn << 28) | (addr << 9) | value);
 }
 
+TEST(dsi_sdio_four_bit_interrupts_only_at_allowed_block_gaps)
+{
+    static const struct {
+        unsigned length;
+        bool block, allow_gap;
+    } cases[] = {{4, false, true}, {1, true, true}, {2, true, false}, {2, true, true}, {0, true, true}};
+    for (unsigned j = 0; j < sizeof cases / sizeof cases[0]; j++) {
+        ndst *t = ports();
+        static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+        for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; i++) {
+            w7(t, I2C, 2, enable[i]);
+            ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
+        }
+        w7(t, SDIO + 0x24, 2, 0x100);
+        io_command(t, 3, 0);
+        io_command(t, 7, 1u << 16);
+        direct(t, 0, 2, true, 2);
+        direct(t, 0, 7, true, 0x82);
+        direct(t, 0, 8, true, cases[j].allow_gap ? 0x20 : 0);
+        direct(t, 0, 0x10, true, 4);
+        direct(t, 1, 0x41B, true, 0x10);
+        direct(t, 1, 0x418, true, 0x10);
+        direct(t, 0, 4, true, 3);
+        CHECK_EQ(direct(t, 0, 5, false, 0) & 255, 2);
+        w7(t, SDIO + 0x38, 2, 0xC006);
+        w7(t, SDIO + 0x08, 4, 0x00020100);
+        CHECK_EQ(io_command(t, 0x0C35, (cases[j].block ? 1u << 27 : 0) | (0x10u << 9) | cases[j].length),
+                 0x1000);
+        w7(t, SDIO + 0x34, 2, 1);
+        const uint32_t irq = 0x0400021C;
+        const uint32_t data1 = 1u << 11;
+        CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
+        CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0404);
+        CHECK_EQ(r7(t, irq, 4) & data1, 0);
+        CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0404);
+        if (cases[j].block && cases[j].length != 1) {
+            CHECK_EQ(r7(t, SDIO + 0x1C, 4) & 4, 0);
+            CHECK_EQ(r7(t, irq, 4) & data1, cases[j].allow_gap ? data1 : 0);
+            w7(t, SDIO + 0x36, 2, 0);
+            w7(t, irq, 4, data1);
+            CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0404);
+            CHECK_EQ(r7(t, irq, 4) & data1, 0);
+            CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0404);
+        }
+        CHECK_EQ(r7(t, SDIO + 0x1C, 4) & 4, 4);
+        CHECK_EQ(r7(t, irq, 4) & data1, data1);
+    }
+}
+
 TEST(dsi_sdio_data1_mailbox_is_independent_from_host_irq)
 {
     ndst *t = ports();
@@ -306,9 +355,11 @@ TEST(dsi_sdio_ar6002_function_zero_registers_and_cis)
     w7(t, SDIO + 0x34, 2, 1);
     CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
     direct(t, 0, 8, true, 0x20);
-    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 1);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0301);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 0);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x01D9);
+    CHECK_EQ(r7(t, SDIO + 0x36, 2) & 1, 1);
     direct(t, 0, 0x006, true, 8);
     io_command(t, 3, 0);
     io_command(t, 7, 1u << 16);

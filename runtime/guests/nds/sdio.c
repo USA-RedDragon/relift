@@ -67,14 +67,14 @@ static bool clock_running(const nds_sdio *s)
     return (s->host[CLOCK] & 0x100) && !(div & (div - 1));
 }
 
-static void interrupt(rl_nds *m, uint64_t now)
+static void interrupt(rl_nds *m, uint64_t now, bool block_gap)
 {
     nds_sdio *s = &m->dd.sdio;
     bool irq = (s->host[STATUS] & ~s->host[MASK]) != 0;
     if (irq && !s->irq)
         nds_irq2_set(m, 1u << 10, now);
     s->irq = irq;
-    bool data_irq = !s->remaining || (s->cia[7] & 3) != 2 || (s->cia[8] & 0x20);
+    bool data_irq = !s->remaining || (s->cia[7] & 3) != 2 || (block_gap && (s->cia[8] & 0x20));
     if ((m->dd.i2c.reg[0x30] & 16) && (s->cia[3] & s->cia[4] & radio_pending(s)) && (s->cia[4] & 1) &&
         clock_running(s) && data_irq && !(s->host[CMD] & CARD_BLOCK) && (s->host[CARD_IRQ] & CARD_ENABLE))
         s->host[CARD_IRQ] |= CARD_PENDING;
@@ -446,7 +446,10 @@ static uint32_t fifo(rl_nds *m, bool wr, uint32_t v, bool peek, uint64_t now)
     }
     if (!peek) {
         s->address = addr;
+        unsigned before = s->remaining;
         s->remaining -= n;
+        bool block_gap = s->block_size && s->remaining &&
+                         (before - 1) / s->block_size != (s->remaining - 1) / s->block_size;
         if (!s->remaining) {
             if (wide(s) && s->host[FIFO_COUNT] > 1)
                 --s->host[FIFO_COUNT];
@@ -454,12 +457,13 @@ static uint32_t fifo(rl_nds *m, bool wr, uint32_t v, bool peek, uint64_t now)
             unsigned end = s->function ? radio_window(addr - s->increment) : 0x20000;
             if (more && (!s->increment || s->block_size <= end - addr)) {
                 s->remaining = s->block_size;
+                block_gap = true;
                 nds_sdio_poke(m, now);
             } else {
                 end_data(s);
             }
         }
-        interrupt(m, now);
+        interrupt(m, now, block_gap);
     }
     return out;
 }
@@ -513,5 +517,5 @@ void nds_sdio_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
     }
     if (i == CMD && (mask & 255))
         command(m, now);
-    interrupt(m, now);
+    interrupt(m, now, false);
 }
