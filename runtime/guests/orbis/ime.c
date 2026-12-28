@@ -21,7 +21,7 @@ static bool ime_callback(uint64_t addr)
 
 static uint64_t ime_measured_keyboard_callback(uint64_t addr)
 {
-    uint64_t options[8];
+    uint64_t options[4];
     if (!addr || !rl_orbis_guest_accessible(addr, sizeof options, RL_VM_R) ||
         !rl_orbis_read(addr, options, sizeof options) ||
         options[0] != 3 || !ime_callback(options[2]))

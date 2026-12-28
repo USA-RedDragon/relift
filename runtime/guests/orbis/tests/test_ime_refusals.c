@@ -1,4 +1,4 @@
-#include "orbis.h"
+#include "orbis_int.h"
 #include "runner.h"
 
 #include <setjmp.h>
@@ -42,6 +42,32 @@ static void check_stop(const rl_orbis_hle *h, rl_orbis_call k)
     CHECK(named);
 }
 
+TEST(orbis_ime_keyboard_accepts_records_with_unrelated_trailing_bytes)
+{
+    prepare();
+    const rl_orbis_hle *open = ime_find("sceImeKeyboardOpen");
+    CHECK(open);
+    uint64_t words[8] = {3, 0, callback, 0, 1, 2, 3, 4};
+    CHECK(rl_orbis_write(record, words, sizeof words));
+    rl_orbis_call call = { .a = {1, record} };
+    CHECK_EQ(open->fn(&call), 0);
+}
+
+TEST(orbis_ime_keyboard_accepts_exactly_one_record_at_the_end_of_a_mapping)
+{
+    prepare();
+    const rl_orbis_hle *open = ime_find("sceImeKeyboardOpen");
+    CHECK(open);
+    uint64_t words[4] = {3, 0, callback, 0};
+    const uint64_t last = UINT64_C(0x420000);
+    CHECK_EQ(rl_orbis_map_fixed(last, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint64_t end = last + RL_ORBIS_PAGE;
+    CHECK(!rl_orbis_guest_accessible(end, 1, RL_VM_R));
+    CHECK(rl_orbis_write(end - sizeof words, words, sizeof words));
+    rl_orbis_call call = { .a = {1, end - sizeof words} };
+    CHECK_EQ(open->fn(&call), 0);
+}
+
 TEST(orbis_ime_local_keyboard_accepts_the_measured_no_event_sequence)
 {
     const rl_orbis_hle *open = ime_find("sceImeKeyboardOpen");
@@ -77,7 +103,7 @@ TEST(orbis_ime_refusals_open_leaves_native_invalid_user_record_unchanged)
     check_stop(h, (rl_orbis_call){ .a = { UINT32_MAX, 0 } });
     CHECK(rl_orbis_read(record, after, sizeof after));
     CHECK(!memcmp(before, after, sizeof before));
-    before[7] = 1;
+    before[3] = 1;
     CHECK(rl_orbis_write(record, before, sizeof before));
     check_stop(h, k);
 }
