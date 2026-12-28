@@ -829,3 +829,144 @@ protocol = "mooneye_ed"
 marker = 237
 timeout_frames = 3560
 timeout_cycles = 249997440
+[[case]]
+id = "apu-channel-1-period"
+rom = "same-suite/apu/channel_1/channel_1_freq_change.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-channel-2-period"
+rom = "same-suite/apu/channel_2/channel_2_freq_change.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-channel-1-duty"
+rom = "same-suite/apu/channel_1/channel_1_duty.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-channel-2-duty"
+rom = "same-suite/apu/channel_2/channel_2_duty.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-channel-1-retrigger"
+rom = "same-suite/apu/channel_1/channel_1_restart.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-channel-2-retrigger"
+rom = "same-suite/apu/channel_2/channel_2_restart.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-channel-2-onset"
+rom = "same-suite/apu/channel_2/channel_2_align_cpu.gb"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-noise-state"
+rom = "same-suite/apu/channel_4/channel_4_lfsr.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-noise-width-return"
+rom = "same-suite/apu/channel_4/channel_4_lfsr_7_15.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "apu-noise-retrigger"
+rom = "same-suite/apu/channel_4/channel_4_lfsr_restart_fast.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "ppu-object-fetch-cancel-cgb"
+rom = "mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-scy-midline-dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_scy_change.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_scy_change_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-scy-midline-cgb"
+rom = "mealybug-tearoom-tests/ppu/m3_scy_change.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_scy_change_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
