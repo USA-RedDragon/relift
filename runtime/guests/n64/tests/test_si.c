@@ -540,6 +540,42 @@ TEST(n64_si_dma_from_the_pif_lasts_as_long_as_the_block_on_the_wire)
     mach_free(&t);
 }
 
+TEST(n64_pif_turnaround_flag_delays_each_executed_channel)
+{
+    mach t;
+    mach_new(&t);
+    rl_n64_set_pad(t.m, 0, 0, 0, 0);
+    rl_n64_set_pad(t.m, 1, 0, 0, 0);
+    uint64_t extra[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        uint8_t b[64], out[64];
+        block_new(b);
+        b[0] = 1;
+        b[1] = 3;
+        b[2] = 0;
+        b[6] = i ? 1 : 0x81;
+        b[7] = 3;
+        b[8] = 0;
+        b[12] = 0xFE;
+        b[63] = 1;
+        send_block(&t, b);
+        uint64_t normal = read_block(&t, out);
+        CHECK_EQ(out[3], 5u);
+        b[63] = 5;
+        send_block(&t, b);
+        uint64_t delayed = read_block(&t, out);
+        CHECK_EQ(out[3], 5u);
+        CHECK_EQ(out[63], 4u);
+        CHECK_EQ(read_block(&t, out), delayed);
+        CHECK_EQ(out[63], 4u);
+        CHECK(delayed > normal);
+        extra[i] = delayed - normal;
+    }
+    CHECK(extra[0] > 47000u && extra[0] < 49000u);
+    CHECK_EQ(extra[1], 2u * extra[0]);
+    mach_free(&t);
+}
+
 TEST(n64_controller_status_and_state_commands)
 {
     mach t;

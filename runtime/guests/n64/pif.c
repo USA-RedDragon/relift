@@ -36,6 +36,8 @@ enum {
     CMD_JOY = 0x01,
     /* coverage: n64/registers 0x1FC007FF:0x02 */
     CMD_CHALLENGE = 0x02,
+    /** Extra Joybus turnaround after boot. */
+    CMD_JOY_SLOW = 0x04,
     CHANNELS = 5,
     CHALLENGE_AT = 0x30,
     CHALLENGE_NIBBLES = 30,
@@ -178,6 +180,22 @@ static void challenge(rl_n64 *m)
     }
 }
 
+/**
+ * @brief Extra Joybus turnaround (520 us instead of 7 us) in 62.5 MHz RCP cycles, per N64brew PIF-NUS.
+ * coverage: n64/registers 0x1FC007FF:0x04
+ */
+static uint32_t joy_slow_cycles(const rl_n64 *m)
+{
+    const uint8_t *ram = m->pif_ram;
+    if ((ram[CMD_BYTE] & (CMD_JOY_SLOW | CMD_CHALLENGE)) != CMD_JOY_SLOW)
+        return 0;
+    uint32_t cycles = 0;
+    for (unsigned channel = 0; channel < CHANNELS; ++channel)
+        if (!m->pif.joy_reset[channel] && !m->pif.joy_skip[channel] && !(ram[m->pif.joy_at[channel]] & 0xC0u))
+            cycles += (520u - 7u) * 125u / 2u;
+    return cycles;
+}
+
 /* coverage: n64/modes si.dma.timing */
 uint32_t rl_n64_pif_estimate(const rl_n64 *m)
 {
@@ -210,7 +228,7 @@ uint32_t rl_n64_pif_estimate(const rl_n64 *m)
             cycles += 20000;
         channel++;
     }
-    return cycles + 1420 * short_cmds;
+    return cycles + 1420 * short_cmds + joy_slow_cycles(m);
 }
 
 /** @brief The CPU wrote PIF RAM (a word or a block): a command block flagged for the joybus is parsed. */
