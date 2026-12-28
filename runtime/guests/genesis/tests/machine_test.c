@@ -3,6 +3,7 @@
 #include "m68k.h"
 #include "md_main.h"
 #include "run/genesismain.h"
+#include <relift/filesave.h>
 #include <relift/settings.h>
 
 static md_machine machine;
@@ -374,6 +375,171 @@ static bool pin_irq_stop(void *opaque, md_machine *m, const int16_t *samples, si
     (void)samples;
     (void)n;
     return true;
+}
+
+enum { ACCESSORY_LOG = 0xff0400, ACCESSORY_DONE = 0xff04ff };
+
+static RL_LIFTED(printer_detect)
+{
+    md_main_write(c, mem, 0xa1000b, 1, 0x40);
+    uint8_t id = 0;
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        md_main_write(c, mem, 0xa10005, 1, phase ? 0 : 0x40);
+        uint32_t pins = md_main_read(c, mem, 0xa10005, 1);
+        id = (uint8_t)((id << 2) | ((pins & 0x0c) ? 2 : 0) | ((pins & 3) ? 1 : 0));
+    }
+    md_main_write(c, mem, ACCESSORY_LOG, 1, id);
+    if (id == 10) {
+        md_main_write(c, mem, 0xa1000b, 1, 7);
+        md_main_write(c, mem, 0xa10005, 1, 7);
+        md_main_write(c, mem, ACCESSORY_LOG + 1, 1, md_main_read(c, mem, 0xa1000b, 1));
+        md_main_write(c, mem, ACCESSORY_LOG + 2, 1, md_main_read(c, mem, 0xa10005, 1) & 0x0f);
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+static void start_accessory_probe(const rl_unit *unit, char *p1, char *p2, md_accessories *accessories)
+{
+    const rl_unit *units[] = {unit};
+    const md_machine_config cfg = {
+        .cart = {.rom = rom, .rom_size = sizeof rom}, .main_units = units, .main_count = 1, .frame = pin_irq_stop,
+    };
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK(md_accessories_declare());
+    char *args[] = {"fixture", "--relift-set", p1, "--relift-set", p2};
+    rl_settings_args(5, args);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    md_accessories_attach(accessories, &machine.io);
+}
+
+static uint8_t accessory_result(uint32_t address)
+{
+    return md_bus_read8(&machine.bus, machine.vdp.clock, address);
+}
+
+TEST(md_machine_guest_identifies_and_sets_up_a_printer_in_port_two)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, printer_detect}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "printer",
+    };
+    for (unsigned plugged = 0; plugged < 2; ++plugged) {
+        md_accessories accessories;
+        start_accessory_probe(&unit, "genesis.p1.device=none",
+                              plugged ? "genesis.p2.device=printer" : "genesis.p2.device=none", &accessories);
+        CHECK_EQ(md_machine_run(&machine), 0);
+        CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG), plugged ? 10 : 15);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG + 1), plugged ? 7 : 0);
+        CHECK_EQ(accessory_result(ACCESSORY_LOG + 2), plugged ? 7 : 0);
+        md_accessories_free(&accessories, &machine.io);
+        md_machine_free(&machine);
+    }
+}
+
+static void printer_send(rl_ctx *c, uint8_t *mem, uint8_t data)
+{
+    for (unsigned bit = 8; bit > 0; --bit) {
+        unsigned pin = (data >> (bit - 1)) & 1u;
+        md_main_write(c, mem, 0xa10005, 1, 0xfcu | pin);
+        md_main_write(c, mem, 0xa10005, 1, 0xfeu | pin);
+    }
+    md_main_write(c, mem, 0xa10005, 1, 0xfb);
+    md_main_write(c, mem, 0xa10005, 1, 0xff);
+}
+
+static RL_LIFTED(printer_pages)
+{
+    md_main_write(c, mem, 0xa10005, 1, 0xff);
+    md_main_write(c, mem, 0xa1000b, 1, 7);
+    static const uint8_t setup[] = {0x1b, 'A', 8, '\r', '\n', 0x1b, 'L', 1, 1};
+    for (unsigned i = 0; i < sizeof setup; ++i)
+        printer_send(c, mem, setup[i]);
+    for (unsigned i = 0; i < 257; ++i)
+        printer_send(c, mem, i == 0 ? 0x80 : i == 256 ? 1 : 0);
+    static const uint8_t rest[] = {
+        '\r', '\n', 0x1b, 'L', 1, 0, 0x20, '\r', '\n', 0x0c,
+        0x1b, 'L', 2, 0, 0, 0x40, '\r', '\n', 0x1b, 'L', 1, 0, 1, 0x0c,
+    };
+    for (unsigned i = 0; i < sizeof rest; ++i)
+        printer_send(c, mem, rest[i]);
+    for (unsigned page = 3; page <= 10; ++page) {
+        printer_send(c, mem, 0x1b);
+        printer_send(c, mem, 'L');
+        printer_send(c, mem, (uint8_t)page);
+        printer_send(c, mem, 0);
+        for (unsigned i = 0; i < page; ++i)
+            printer_send(c, mem, i ? 0 : 0x80);
+        printer_send(c, mem, 0x0c);
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+static void verify_print(const char *dir, const char *name, const char *header, unsigned width, unsigned height)
+{
+    char path[1024];
+    CHECK(rl_file_save_path_in(path, sizeof path, dir, name));
+    FILE *paper = rl_file_save_open(path);
+    CHECK(paper != NULL);
+    if (!paper)
+        return;
+    for (const char *ch = header; *ch; ++ch)
+        CHECK_EQ(fgetc(paper), *ch);
+    unsigned row_bytes = (width + 7u) / 8u;
+    for (unsigned y = 0; y < height; ++y) {
+        for (unsigned repeat = 0; repeat < 2; ++repeat)
+            for (unsigned x = 0; x < row_bytes; ++x) {
+                unsigned dot = 0;
+                if (width == 257u)
+                    dot = ((y == 8u || y == 18u) && x == 0) || (y == 15u && x == 32u) ? 0x80 : 0;
+                else if (width == 2u)
+                    dot = y == 1u ? 0x40 : y == 15u ? 0x80 : 0;
+                else
+                    dot = y == 0 && x == 0 ? 0x80 : 0;
+                CHECK_EQ(fgetc(paper), dot);
+            }
+    }
+    CHECK_EQ(fgetc(paper), EOF);
+    CHECK_EQ(fclose(paper), 0);
+}
+
+TEST(md_machine_guest_form_feed_ejects_ten_distinct_rasters)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, printer_pages}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "print pages",
+    };
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "relift-print-pages-XXXXXX"));
+    if (!dir.path[0])
+        return;
+    md_accessories accessories;
+    start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=printer", &accessories);
+    accessories.printer.output_dir = dir.path;
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    CHECK(accessories.printer.job_dir != NULL);
+    verify_print(accessories.printer.job_dir, "printer-2.pbm", "P4\n2 32\n", 2, 16);
+    verify_print(accessories.printer.job_dir, "printer.pbm", "P4\n257 48\n", 257, 24);
+    for (unsigned page = 3; page <= 10; ++page) {
+        char filename[32], header[32];
+        snprintf(filename, sizeof filename, "printer-%u.pbm", page);
+        snprintf(header, sizeof header, "P4\n%u 16\n", page);
+        verify_print(accessories.printer.job_dir, filename, header, page, 8);
+    }
+    CHECK(md_accessories_flush(&accessories, dir.path));
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
 }
 
 static void test_pin_irq(bool serial)

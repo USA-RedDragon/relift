@@ -194,6 +194,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     if (md_start(&machine, cfg))
         return 1;
     md_accessories_attach(&accessories, &machine.io);
+    accessories.printer.output_dir = "/data/relift/save";
     snapshot = (rl_input_snapshot){0};
 
     memset(players, 0, sizeof players);

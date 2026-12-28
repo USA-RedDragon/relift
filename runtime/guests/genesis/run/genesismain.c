@@ -111,6 +111,7 @@ static int run(void *arg)
         return 1;
     }
     md_accessories_attach(&h->accessories, &h->m.io);
+    h->accessories.printer.output_dir = h->print_dir;
     bool mouse = !h->headless && uses_mouse(&h->m.io);
     if (mouse)
         rl_mouse_hid_request(true);
@@ -138,7 +139,7 @@ static int run(void *arg)
         printf("frames %llu %s\naudio frames %llu peak %d\n", (unsigned long long)h->frames,
                h->cfg->pal ? "PAL" : "NTSC", (unsigned long long)h->samples, h->peak);
     if (!md_accessories_flush(&h->accessories, h->print_dir))
-        h->failed = true;
+        rc = 1;
     md_accessories_free(&h->accessories, &h->m.io);
     md_machine_free(&h->m);
     if (h->failed) {

@@ -121,6 +121,79 @@ TEST(md_printer_clips_a_full_length_band_without_reinterpreting_payload)
     rl_mdprinter_reset(&printer);
 }
 
+static void print_small_page(rl_mdprinter *printer, unsigned page)
+{
+    const uint8_t bytes[] = {0x1b, 'L', 1, 0, (uint8_t)(0xa0u | page), 0x0c};
+    put(printer, bytes, sizeof bytes);
+}
+
+static void check_small_page(const char *dir, unsigned page)
+{
+    char path[1024], name[32];
+    if (page == 1)
+        snprintf(name, sizeof name, "printer.pbm");
+    else
+        snprintf(name, sizeof name, "printer-%u.pbm", page);
+    CHECK(rl_file_save_path_in(path, sizeof path, dir, name));
+    FILE *file = rl_file_save_open(path);
+    CHECK(file != NULL);
+    if (!file)
+        return;
+    const char header[] = "P4\n1 16\n";
+    for (unsigned i = 0; i + 1 < sizeof header; ++i)
+        CHECK_EQ(fgetc(file), header[i]);
+    for (unsigned row = 0; row < 16; ++row)
+        CHECK_EQ(fgetc(file), ((0xa0u | page) & (0x80u >> (row / 2))) ? 0x80 : 0);
+    CHECK_EQ(fgetc(file), EOF);
+    CHECK_EQ(fclose(file), 0);
+}
+
+TEST(md_printer_ejects_ten_pages_and_isolates_the_next_job)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "relift-print-jobs-XXXXXX"));
+    rl_mdprinter first = {.output_dir = dir.path};
+    for (unsigned page = 1; page <= 10; ++page)
+        print_small_page(&first, page);
+    CHECK(first.job_dir != NULL);
+    for (unsigned page = 1; page <= 10; ++page)
+        check_small_page(first.job_dir, page);
+    char long_job[1024];
+    CHECK(strlen(first.job_dir) < sizeof long_job);
+    strcpy(long_job, first.job_dir);
+    CHECK(rl_mdprinter_flush(&first, dir.path));
+
+    rl_mdprinter later = {.output_dir = dir.path};
+    print_small_page(&later, 1);
+    CHECK(later.job_dir && strcmp(later.job_dir, long_job) != 0);
+    check_small_page(later.job_dir, 1);
+    char stale[1024];
+    CHECK(rl_file_save_path_in(stale, sizeof stale, later.job_dir, "printer-2.pbm"));
+    CHECK(rl_file_save_open(stale) == NULL);
+    check_small_page(long_job, 10);
+    CHECK(rl_mdprinter_flush(&later, dir.path));
+}
+
+TEST(md_printer_third_page_write_failure_keeps_the_first_two_pages)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "relift-print-failure-XXXXXX"));
+    rl_mdprinter printer = {.output_dir = dir.path};
+    print_small_page(&printer, 1);
+    print_small_page(&printer, 2);
+    CHECK(printer.job_dir != NULL);
+    char blocked[1024];
+    CHECK(rl_file_save_path_in(blocked, sizeof blocked, printer.job_dir, "printer-3.pbm/occupied"));
+    CHECK(rl_file_save_complete(rl_file_save_write(blocked, "block", 5)));
+    print_small_page(&printer, 3);
+    check_small_page(printer.job_dir, 1);
+    check_small_page(printer.job_dir, 2);
+    CHECK(!rl_mdprinter_flush(&printer, dir.path));
+    check_small_page(printer.job_dir, 1);
+    check_small_page(printer.job_dir, 2);
+    rl_mdprinter_reset(&printer);
+}
+
 TEST(md_printer_retries_failed_output_and_discards_truncated_bands)
 {
     T_SCOPED_DIR(dir);
