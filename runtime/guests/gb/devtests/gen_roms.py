@@ -1473,6 +1473,51 @@ def ppu_ly_readonly_rom(cgb):
     return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL), (0x3F10, write_failure)], cgb=cgb)
 
 
+def ppu_dmg_palette_selectors(cgb, objects=True):
+    """Distinguish all BG/window shades and both OBJ registers from native CGB CRAM."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF4A, 0) + write(0xFF4B, 87)
+    code += write(0xFF47, 0xE4) + write(0xFF48, 0x1B) + write(0xFF49, 0x93)
+    code += fill_pairs(0x8000, 8, 0x33, 0x0F) + fill_pairs(0x8010, 8, 0xCC, 0xF0)
+    code += copy(0x4000, 0x9800, 2048) + copy(0x4800, 0xFE00, 160)
+    if cgb:
+        code += write(0xFF4F, 1)
+        for addr in range(0x9800, 0xA000, 0x100):
+            code += fill_pairs(addr, 128, 0, 0)
+        code += write(0xFF4F, 0)
+        for index, data, entries in (
+            (0xFF68, 0xFF69, (0x7FFF, 0x001F, 0x03E0, 0x7C00)),
+            (0xFF6A, 0xFF6B, (0x0000, 0x03FF, 0x7FE0, 0x7C1F, 0x0000, 0x7C1F, 0x03FF, 0x7FE0)),
+        ):
+            code += write(index, 0x80)
+            code += b"".join(write(data, value) for value in struct.pack("<" + "H" * len(entries), *entries))
+    code += write(0xFF40, 0xF3 if objects else 0xF1)
+    loop = 0x150 + len(code)
+    code += bytes.fromhex("f0 44 fe 47 20 fa") + wait_stat(0)
+    code += write(0xFF47, 0x72) + write(0xFF48, 0x18) + write(0xFF49, 0x90)
+    code += wait_stat(1) + write(0xFF47, 0xE4) + write(0xFF48, 0x1B) + write(0xFF49, 0x93)
+    code += bytes([0xC3, loop & 255, loop >> 8])
+    oam = bytes([32, 24, 0, 0, 32, 104, 0, 0x11, 112, 24, 0, 0, 112, 104, 0, 0x11]) + bytes(144)
+    return cartridge([(0x150, code), (0x4000, bytes(1024) + bytes([1]) * 1024), (0x4800, oam)], cgb=cgb)
+
+
+def ppu_dmg_palette_selectors_reference(x, y, cgb, objects=True):
+    """BG index order, reversed window indices and transparent OBJ index zero."""
+    gray = ((255, 255, 255), (170, 170, 170), (85, 85, 85), (0, 0, 0))
+    bg = ((255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255)) if cgb else gray
+    dmg_obj = ((0, 2, 1, 0), (0, 0, 1, 2))
+    cgb_obj = ((bg[0], (255, 255, 0), (0, 255, 255), (255, 0, 255)),
+               (bg[0], (255, 0, 255), (255, 255, 0), (0, 255, 255)))
+    index = x % 8 // 2
+    if objects and (16 <= y < 24 or 96 <= y < 104) and (16 <= x < 24 or 96 <= x < 104) and index:
+        slot = int(x >= 80)
+        return cgb_obj[slot][index] if cgb else gray[dmg_obj[slot][index]]
+    tile_index = index if x < 80 else 3 - index
+    if not cgb and y >= 72:
+        tile_index = (2, 0, 3, 1)[tile_index]
+    return bg[tile_index]
+
+
 def register_lcd_bus(cgb):
     """Pan Docs Memory Map, Accessing VRAM and OAM, and Palettes."""
     failures = []
@@ -1685,6 +1730,9 @@ ROMS = {
     "vram-bank-render-upper.gbc": lambda: vram_bank_render_rom(True),
     "ppu-ly-readonly.gb": lambda: ppu_ly_readonly_rom(False),
     "ppu-ly-readonly.gbc": lambda: ppu_ly_readonly_rom(True),
+    "ppu-dmg-palettes.gb": lambda: ppu_dmg_palette_selectors(False),
+    "ppu-dmg-palettes-compat.gb": lambda: ppu_dmg_palette_selectors(False, False),
+    "ppu-dmg-palettes.gbc": lambda: ppu_dmg_palette_selectors(True),
     "register-lcd-bus.gb": lambda: register_lcd_bus(False),
     "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,
@@ -2485,6 +2533,9 @@ def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     write_rgb_png(os.path.join(out, "ppu-lcdc0-monochrome.png"), ppu_lcdc0_monochrome_reference)
+    for color, name, objects in ((False, "dmg", True), (True, "cgb", True), (False, "compat", False)):
+        write_rgb_png(os.path.join(out, f"ppu-dmg-palettes-{name}.png"),
+                      lambda x, y: ppu_dmg_palette_selectors_reference(x, y, color, objects))
     for mode in ("dmg", "cgb"):
         write_rgb_png(os.path.join(out, f"ppu-layers-{mode}.png"),
                       lambda x, y: ppu_layers_reference(x, y, mode == "cgb"))

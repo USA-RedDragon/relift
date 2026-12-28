@@ -91,9 +91,8 @@ registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 re
 registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
 registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
-registers	partial	0xFF47	Timed background palette change proven; add four-entry BGP permutation on BG and window plus CGB-native ignore control.
-registers	partial	0xFF48	Add isolated OBP0 shade permutation, transparent color-zero and mid-line latency with the other palette held fixed.
-registers	partial	0xFF49	Add isolated OBP1 shade permutation, transparent color-zero and mid-line latency with the other palette held fixed.
+registers	partial	0xFF48	Lifted monochrome and native CGB cases distinguish OBP0 shade fields, color-zero transparency and native CRAM. Need a compatibility palette oracle for OBP0 and an isolated mid-line latency check.
+registers	partial	0xFF49	Lifted monochrome and native CGB cases distinguish OBP1 shade fields, color-zero transparency and native CRAM. Need a compatibility palette oracle for OBP1 and an isolated mid-line latency check.
 registers	partial	0xFF4A	Add timed WY latch and reset comparison across DMG and CGB, with late writes before/after comparator.
 registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
 registers	partial	0xFF4C	Boot-time KEY0 is not directly exercised by exact runtime; HLE selects from header. Add post-lock read/write ABI probe; a pre-lock test needs a reachable initialization path.

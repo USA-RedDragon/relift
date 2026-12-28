@@ -3538,6 +3538,156 @@ marker = 64
 timeout_cycles = 1685376
 
 [[case]]
+id = "ppu-dmg-palettes-dmg-dmg"
+rom = "ppu-dmg-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-dmg-palettes-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-dmg0-dmg"
+rom = "ppu-dmg-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "dmg0"
+protocol = "png"
+refs = ["ppu-dmg-palettes-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-mgb-dmg"
+rom = "ppu-dmg-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "png"
+refs = ["ppu-dmg-palettes-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-sgb-dmg"
+rom = "ppu-dmg-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["ppu-dmg-palettes-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-sgb2-dmg"
+rom = "ppu-dmg-palettes.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["ppu-dmg-palettes-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgb0-dmg"
+rom = "ppu-dmg-palettes-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "png_layout"
+refs = ["ppu-dmg-palettes-compat.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgbb-dmg"
+rom = "ppu-dmg-palettes-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "png_layout"
+refs = ["ppu-dmg-palettes-compat.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgb-dmg"
+rom = "ppu-dmg-palettes-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-dmg-palettes-compat.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgbe-dmg"
+rom = "ppu-dmg-palettes-compat.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-dmg-palettes-compat.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-agb-dmg"
+rom = "ppu-dmg-palettes-compat.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-dmg-palettes-compat.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgb0-cgb"
+rom = "ppu-dmg-palettes.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png"
+refs = ["ppu-dmg-palettes-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgbb-cgb"
+rom = "ppu-dmg-palettes.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png"
+refs = ["ppu-dmg-palettes-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgb-cgb"
+rom = "ppu-dmg-palettes.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-dmg-palettes-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-cgbe-cgb"
+rom = "ppu-dmg-palettes.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-dmg-palettes-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-dmg-palettes-agb-cgb"
+rom = "ppu-dmg-palettes.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-dmg-palettes-cgb.png"]
+timeout_frames = 8
+
+[[case]]
 id = "reg-lcd-bus-dmg-dmg"
 rom = "register-lcd-bus.gb"
 local = true
