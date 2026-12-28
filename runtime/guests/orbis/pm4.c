@@ -290,6 +290,52 @@ bool rl_orbis_pm4_dispatch_indirect(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     return dispatch(p, k, &d);
 }
 
+/** @brief Single-owner authored queue, not an SDK handle or a native ring ABI.
+ * Every dispatch fences and writes back before the next packet fetch. */
+rl_orbis_pm4 *rl_orbis_pm4_map_mec(rl_orbis_pm4_callbacks cb, uint64_t addr, uint64_t bytes)
+{
+    if (!cb.dispatch || cb.draw || cb.flip || !addr || !bytes || ((addr | bytes) & 3) || bytes > UINT64_MAX - addr)
+        return NULL;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    if (p) {
+        p->ordered_memory = true;
+        p->mec_begin = addr;
+        p->mec_end = addr + bytes;
+    }
+    return p;
+}
+
+/** @brief Restrict the authored stream to compute registers and synchronous packets.
+ * No waits, nested streams, graphics labels or host-side cache approximations. */
+static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const uint32_t *b = k->body;
+    switch (k->opcode) {
+    case RL_PM4_SET_SH_REG:
+        if ((k->header & 255) == 2 && k->count >= 2 && b[0] >= 0x200 && b[0] < 0x260 && k->count - 1 <= 0x260 - b[0])
+            return true;
+        break;
+    case RL_PM4_DISPATCH_DIRECT:
+        return k->header == 0xc0031500u || rl_orbis_pm4_fail(p, k, "unsupported MEC DISPATCH_DIRECT");
+    case RL_PM4_DISPATCH_INDIRECT:
+        return k->header == 0xc0021600u || rl_orbis_pm4_fail(p, k, "unsupported MEC DISPATCH_INDIRECT");
+    case 0x46:
+        return (k->header == 0xc0004600u && b[0] == 0x407) || rl_orbis_pm4_fail(p, k, "unsupported MEC EVENT_WRITE");
+    case 0x49:
+        if (k->header == 0xc0064900u && b[0] == 0x514 && (b[1] == 0x20000000 || (b[1] == 0x22000000 && p->cb.interrupt)) && !b[5] && !b[6])
+            return true;
+        return rl_orbis_pm4_fail(p, k, "unsupported MEC RELEASE_MEM");
+    /** @brief Zero-range ACB captures: obSCEne de5efc40 agc.c:22425-22432,
+     * report-20261013-172400.log:23581-23597. The dispatch callback has
+     * already waited for its fence and published stores before this point. */
+    case 0x58:
+        if (k->header == 0xc0065800u && !(b[0] | b[1] | b[2] | b[3] | b[4] | b[5]) && !(b[6] & ~0x1000u))
+            return true;
+        return rl_orbis_pm4_fail(p, k, "unsupported MEC ACQUIRE_MEM");
+    }
+    return rl_orbis_pm4_fail(p, k, "unsupported MEC packet %#x", k->header);
+}
+
 static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
     uint64_t end = addr + dwords * 4;
@@ -323,6 +369,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         k.body = p->body;
         if (p->observe)
             p->observe(p, &k);
+        if (p->mec_end && !mec_packet(p, &k))
+            return false;
         if (rl_orbis_agc_flip_starts(p, &k)) {
             if (!rl_orbis_agc_flip_decode(p, &k, end))
                 return false;
@@ -356,6 +404,8 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     p->detail[0] = 0;
     p->depth = 0;
     p->hops = 0;
+    if (p->mec_end && (!dwords || (addr & 3) || addr < p->mec_begin || addr >= p->mec_end || dwords > (p->mec_end - addr) / 4))
+        return rl_orbis_pm4_fail(p, NULL, "submission outside the mapped MEC command span");
     return walk(p, addr, dwords);
 }
 

@@ -233,6 +233,8 @@ struct rl_orbis_pm4 {
     void (*diagnose_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
     /** @brief Serialized walker with synchronous guest writeback between packets. */
     bool ordered_memory;
+    /** @brief Nonempty command span for a synchronous, single-owner MEC stream. */
+    uint64_t mec_begin, mec_end;
     void (*observe)(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
     void (*observe_done)(bool complete);
     uint64_t *launch_writers;
@@ -243,6 +245,8 @@ extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
 
 /** @brief A command processor for profile, with its register file zeroed; NULL when out of memory. */
 rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb);
+/** @brief Binds a checked command span to one fresh compute register file. */
+rl_orbis_pm4 *rl_orbis_pm4_map_mec(rl_orbis_pm4_callbacks cb, uint64_t addr, uint64_t bytes);
 /** @brief Frees it. */
 void rl_orbis_pm4_free(rl_orbis_pm4 *p);
 /** @brief Walks dwords command words at addr; false with p->error set on the first failure. */

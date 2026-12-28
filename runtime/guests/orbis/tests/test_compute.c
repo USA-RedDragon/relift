@@ -427,6 +427,93 @@ TEST(orbis_compute_mec_indirect_vulkan_publishes_before_completion)
     }
 }
 
+static unsigned mec_events;
+
+static bool mec_complete(void *user, const rl_orbis_pm4 *p, uint64_t addr, uint64_t value)
+{
+    (void)user;
+    (void)p;
+    ++mec_events;
+    return addr == 32 && value == 0x12345678 && mem[8] == value && mem[4] == 20 && mem[7] == 16;
+}
+
+TEST(orbis_compute_mec_acquire_orders_direct_to_indirect_and_release_event)
+{
+    static const uint32_t shader[] = { 0x7e020206, 0xe0c84000, 0x80000100, 0xbf8c0000, 0xe0700000, 0x80010100, 0xbbfd0000, 0xbf810000 };
+    static const uint32_t spv[] = {
+#include "compute_atomic93_spv.inc"
+    };
+    rl_orbis_compute kernel = {
+        .code = shader, .code_bytes = sizeof shader, .spv = spv, .spv_bytes = sizeof spv,
+        .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+        .base = 16, .bytes = 16, .raw_buffer = true, .wave64 = true, .view_abi = 1,
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const uint32_t setup[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0xc0000, 0x90,
+        SH(0x240, 8), 16, 0, 4, 0x31014fac, 28, 0, 4, 0x31014fac,
+        0xc0031500, 1, 1, 1, 0x41,
+    };
+    const uint32_t controls[] = { 0x1000, 0, 0x2000 };
+    for (unsigned i = 0; i < sizeof controls / sizeof controls[0]; ++i) {
+        uint32_t commands[] = {
+            0xc0065800, 0, 0, 0, 0, 0, 0, controls[i],
+            0xc0021600, 16, 0, 0x41,
+            0xc0004600, 0x407,
+            0xc0064900, 0x514, 0x22000000, 32, 0, 0x12345678, 0, 0,
+        };
+        memset(mem, 0, sizeof mem);
+        mem[5] = mem[6] = 1;
+        memcpy(mem + 64, setup, sizeof setup);
+        memcpy(mem + 128, commands, sizeof commands);
+        memcpy(mem + 512, shader, sizeof shader);
+        mec_events = 0;
+        rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = mec_run_compute, .interrupt = mec_complete };
+        CHECK(!rl_orbis_pm4_map_mec(cb, UINT64_MAX - 3, 8));
+        CHECK(!rl_orbis_pm4_map_mec(cb, 256, 2));
+        rl_orbis_pm4 *p = rl_orbis_pm4_map_mec(cb, 256, 256 + sizeof commands);
+        CHECK(p != NULL);
+        p->read = rd;
+        p->write = wr;
+        CHECK(!rl_orbis_pm4_run(p, 252, 1));
+        CHECK(!rl_orbis_pm4_run(p, 512, sizeof commands / 4 + 1));
+        CHECK(!rl_orbis_pm4_run(p, 256, UINT64_MAX));
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0x2e40), 0);
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof setup / 4));
+        CHECK_EQ(mem[4], 4);
+        CHECK_EQ(mem[7], 0);
+        CHECK_EQ(mec_events, 0);
+        bool ok = rl_orbis_pm4_run(p, 512, sizeof commands / 4);
+        if (!ok)
+            fprintf(stderr, "MEC acquire %u: %s\n", i, p->error);
+        CHECK_EQ(ok, i != 2);
+        if (!ok)
+            CHECK(strstr(p->error, "MEC ACQUIRE_MEM"));
+        CHECK_EQ(mem[4], ok ? 20 : 4);
+        CHECK_EQ(mem[5], 1);
+        CHECK_EQ(mem[6], 1);
+        CHECK_EQ(mem[7], ok ? 16 : 0);
+        CHECK_EQ(mem[8], ok ? 0x12345678 : 0);
+        CHECK_EQ(mec_events, ok ? 1 : 0);
+        const uint32_t rejected[][8] = {
+            { 0xc0065800, 0, 1 }, { 0xc0065800, 0, 0, 0, 0, 0, 1 },
+            { 0xc0065802 }, { 0xc0016900, 0x80, 1 }, { 0xc0017602, 0x100, 1 },
+            { 0xc0064900, 0x514, 0x21000000, 32, 0, 1 }, { 0xc0004600, 0x40f },
+        };
+        for (size_t j = 0; j < sizeof rejected / sizeof rejected[0]; ++j) {
+            memcpy(mem + 128, rejected[j], sizeof rejected[j]);
+            CHECK(!rl_orbis_pm4_run(p, 512, 8));
+            CHECK(strstr(p->error, "unsupported MEC"));
+            CHECK_EQ(mem[8], ok ? 0x12345678 : 0);
+            CHECK_EQ(mec_events, ok ? 1 : 0);
+        }
+        rl_orbis_pm4_free(p);
+    }
+}
+
 struct view_live_case {
     const uint32_t *code, *spv;
     size_t code_bytes, spv_bytes;
