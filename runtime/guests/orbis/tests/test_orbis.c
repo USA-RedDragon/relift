@@ -12944,6 +12944,28 @@ static void lib_sigaction_mask_contract(bool ps5)
 TEST(orbis_ps4_lib_sigaction_mask_contract) { lib_sigaction_mask_contract(false); }
 TEST(orbis_ps5_lib_sigaction_mask_contract) { lib_sigaction_mask_contract(true); }
 
+static void lib_sigaction_rights(bool ps5, bool output)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + RL_ORBIS_PAGE;
+    uint64_t record[4] = { CODE + 0x300, 2, 0, 0 };
+    CHECK_EQ(rl_orbis_map_fixed(p, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK(rl_orbis_write(p, record, sizeof record));
+    CHECK_EQ(rl_orbis_protect(p, RL_ORBIS_PAGE, output ? RL_ORBIS_PROT_READ : 0), 0);
+    CHECK_EQ(H3("sigaction", 10, output ? 0 : p, output ? p : 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EFAULT);
+    CHECK_EQ(rl_orbis_protect(p, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(rl_orbis_ld64(p), record[0]);
+    CHECK_EQ(H3("sigaction", 10, 0, p), 0);
+    CHECK_EQ(rl_orbis_ld64(p), 0);
+}
+
+TEST(orbis_ps4_lib_sigaction_rights_input) { lib_sigaction_rights(false, false); }
+TEST(orbis_ps4_lib_sigaction_rights_output) { lib_sigaction_rights(false, true); }
+TEST(orbis_ps5_lib_sigaction_rights_input) { lib_sigaction_rights(true, false); }
+TEST(orbis_ps5_lib_sigaction_rights_output) { lib_sigaction_rights(true, true); }
+
 static void raw_signal_request(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, int error)
 {
     g_c->r[RL_X64_RAX] = nr;

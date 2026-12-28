@@ -325,13 +325,17 @@ uint64_t h_sigprocmask(rl_orbis_call *k)
 uint64_t h__nanosleep(rl_orbis_call *k) { return h_nanosleep(k); }
 uint64_t h__sigprocmask(rl_orbis_call *k) { return h_sigprocmask(k); }
 
-static sig_entry sigaction_decode(const uint8_t in[32])
+static bool sigaction_read(uint64_t addr, sig_entry *entry)
 {
+    uint8_t in[32];
+    if (!rl_orbis_guest_accessible(addr, sizeof in, RL_VM_R) || !rl_orbis_read(addr, in, sizeof in))
+        return false;
     sig_entry e;
     memcpy(&e.handler, in, sizeof e.handler);
     memcpy(&e.flags, in + 8, sizeof e.flags);
     memcpy(e.mask, in + 12, sizeof e.mask);
-    return e;
+    *entry = e;
+    return true;
 }
 
 static bool sigaction_write(uint64_t addr, sig_entry old)
@@ -340,22 +344,18 @@ static bool sigaction_write(uint64_t addr, sig_entry old)
     memcpy(out, &old.handler, sizeof old.handler);
     memcpy(out + 8, &old.flags, sizeof old.flags);
     memcpy(out + 12, old.mask, sizeof old.mask);
-    return rl_orbis_write(addr, out, sizeof out);
+    return rl_orbis_guest_accessible(addr, sizeof out, RL_VM_W) && rl_orbis_write(addr, out, sizeof out);
 }
 
 const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result)
 {
     const int32_t sig = (int32_t)k->a[0];
     const uint64_t in_addr = k->a[1], out_addr = k->a[2];
-    uint8_t in[32];
     sig_entry next = { 0 };
-    if (in_addr && (!rl_orbis_guest_accessible(in_addr, sizeof in, RL_VM_R) ||
-                    !rl_orbis_read(in_addr, in, sizeof in))) {
+    if (in_addr && !sigaction_read(in_addr, &next)) {
         *result = -RL_ORBIS_EFAULT;
         return NULL;
     }
-    if (in_addr)
-        next = sigaction_decode(in);
     if (!sig_valid(sig) || (in_addr && (sig == SIGKILL_NUM || sig == SIGSTOP_NUM) && next.handler != SIG_DFL_VALUE) ||
         (in_addr && next.handler > SIG_IGN_VALUE && (next.flags & ~UINT32_C(0x7f)))) {
         *result = -RL_ORBIS_EINVAL;
@@ -373,8 +373,7 @@ const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result)
     if (in_addr)
         g_sig[sig] = next;
     rl_mutex_unlock(&g_sig_lock);
-    *result = out_addr && (!rl_orbis_guest_accessible(out_addr, sizeof in, RL_VM_W) ||
-                          !sigaction_write(out_addr, old)) ? -RL_ORBIS_EFAULT : 0;
+    *result = out_addr && !sigaction_write(out_addr, old) ? -RL_ORBIS_EFAULT : 0;
     return NULL;
 }
 
@@ -383,11 +382,11 @@ uint64_t h_sigaction(rl_orbis_call *k)
     int32_t sig = (int32_t)k->a[0];
     if (!sig_valid(sig))
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    uint8_t in[32];
+    sig_entry next = { 0 };
     if (k->a[1]) {
         if (sig == SIGKILL_NUM || sig == SIGSTOP_NUM)
             return rl_orbis_fail(RL_ORBIS_EINVAL);
-        if (!rl_orbis_read(k->a[1], in, sizeof in))
+        if (!sigaction_read(k->a[1], &next))
             return rl_orbis_fail(RL_ORBIS_EFAULT);
     }
     rl_mutex_lock(&g_sig_lock);
@@ -396,9 +395,8 @@ uint64_t h_sigaction(rl_orbis_call *k)
     if (k->a[2] && !sigaction_write(k->a[2], old))
         return rl_orbis_fail(RL_ORBIS_EFAULT);
     if (k->a[1]) {
-        sig_entry e = sigaction_decode(in);
         rl_mutex_lock(&g_sig_lock);
-        g_sig[sig] = e;
+        g_sig[sig] = next;
         rl_mutex_unlock(&g_sig_lock);
     }
     return 0;
