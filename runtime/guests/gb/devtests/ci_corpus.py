@@ -100,7 +100,7 @@ def spec(case, roms):
     for k in ("marker", "addr", "expect", "clock_hz"):
         if k in case:
             lines.append(f"{k}={case[k]:#x}")
-    for k in ("capture", "pass_text", "region", "input", "expect_hex", "cart", "mode", "gains", "edge_signs", "periods", "audio_samples"):
+    for k in ("capture", "pass_text", "region", "input", "expect_hex", "cart", "mode", "gains", "edge_signs", "periods", "audio_samples", "device"):
         if k in case:
             lines.append(f"{k}={case[k]}")
     if "audible" in case:

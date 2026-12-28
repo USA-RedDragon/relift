@@ -183,6 +183,7 @@ guests/nes/formats	-		iNES, NES 2.0, UNIF, FDS and QD readers and the mapper tab
 guests/nes/tools	-		command line tool over the formats crate
 guests/gb/analyze	gb	Cartridge: mappers and header	ROM bank model for function discovery
 guests/gb/devices	gb	Audio: APU	rustyboi APU bus and playback boundary
+guests/gb/devices	gb	Cartridge: mappers and header	rustyboi cartridge infrared test peer
 guests/gb/devices	gb	Input	device JOYP inputs
 guests/gb/devices	gb	Graphics: PPU and CGB	rustyboi PPU bus and frame boundary
 guests/gb/devices	gb	Hardware: CPU, timers, DMA, serial, SGB	rustyboi instruction and I/O bus boundary

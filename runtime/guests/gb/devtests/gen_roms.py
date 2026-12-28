@@ -1333,6 +1333,29 @@ def ems_banked():
     return rom
 
 
+def infrared_port(kind):
+    """A driven infrared peer must be visible from lifted ROM in either window."""
+    cgb = kind == 0
+    call_bank = bytes([0xCD, 0x00, 0x43])
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    if cgb:
+        main += write(0xFF56, 0x01) + load(0xFF56) + check(0x3F)
+        bank = write(0xFF56, 0xC1) + load(0xFF56) + check(0xFD)
+    else:
+        main += write(0, 0x0A) + write(0xA000, 0x2C) + write(0, 0x0E)
+        bank = load(0xA000) + check(0xC1) + write(0xBFFF, 1)
+        bank += write(0, 0x0A) + load(0xA000) + check(0x2C)
+    rom = bytearray(cartridge([
+        (0x150, main + call_bank + PASS),
+        (0x4300, bank + b"\xC9"),
+        (FAIL_AT, FAIL),
+    ], cgb=cgb))
+    rom[0x147] = kind
+    rom[0x149] = 0 if cgb else 2
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 0x19) & 0xFF
+    return rom
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -1344,6 +1367,9 @@ def main():
         "m161_remapped.gb": lambda: remapped_rom(m161=True),
         "m161_unknown_bank.gb": lambda: remapped_rom(m161=True, unknown=True),
         "wisdom_tree_remapped.gb": lambda: remapped_rom(m161=False),
+        "ir_rp.gb": lambda: infrared_port(0),
+        "ir_huc1.gb": lambda: infrared_port(0xFF),
+        "ir_huc3.gb": lambda: infrared_port(0xFE),
         "ems_banked.gb": ems_banked,
         "mmm01_banked.gb": mmm01_banked,
     })

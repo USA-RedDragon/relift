@@ -29,12 +29,15 @@
 //!   all), `cart` (`lazy_sram_cs`) and `mode` (read and ignored: the
 //!   hardware is the machine's, and the colours of a PNG reference decide the colour conversion).
 //! - `device=printer`: attach a Game Boy Printer for this scripted case.
+//! - `device=ir-rp` or `device=ir-cart`: light the scripted peer for the selected
+//!   infrared port. A passing mooneye case must also light its own emitter.
 //!
 //! `protocol=run` grades nothing: it runs `frames` LCD frames (or `cycles`)
 //! and passes, reporting `frame <16 hex digits> serial <escaped text>`.
 
 use crate::imaging::{self, FrameMismatch};
 use crate::{Rlgbd, RlgbdRegs};
+use rustyboi_core_lib::ir::{IrPort, ScriptedIrPeer};
 use rustyboi_core_lib::ppu::{ColorCorrection, LY};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -134,6 +137,7 @@ pub(crate) struct Case {
     cycle_key: Option<u64>,
     input: Vec<InputEvent>,
     input_next: usize,
+    ir: Option<ScriptedIrPeer>,
     cycles: u64,
     last_now: Option<u64>,
     verdict: Option<(Verdict, String)>,
@@ -327,6 +331,7 @@ impl Case {
         let mut audio_samples = None;
         let mut clock_hz = None;
         let mut printer = false;
+        let mut ir = None;
         for line in spec.lines() {
             let line = line.trim();
             if line.is_empty() {
@@ -379,6 +384,8 @@ impl Case {
                     clock_hz = Some(hz as u32);
                 }
                 "device" if v == "printer" => printer = true,
+                "device" if v == "ir-rp" => ir = Some(IrPort::Handheld),
+                "device" if v == "ir-cart" => ir = Some(IrPort::Cartridge),
                 "device" => return Err(format!("unknown case device {v:?}")),
                 other => return Err(format!("unknown spec key {other:?}")),
             }
@@ -510,6 +517,20 @@ impl Case {
         } else {
             Vec::new()
         };
+        let ir = if let Some(port) = ir {
+            if !matches!(kind, Kind::Mooneye { .. }) {
+                return Err("scripted infrared requires a mooneye case".into());
+            }
+            // coverage: gb/modes cgb.ir.rp-register cgb.ir.communication-types cgb.ir.communication-protocol
+            // coverage: gb/registers huc1:0x0000 huc1:0xA000 huc3:io0x0E
+            let peer =
+                m.gb.attach_scripted_ir(port)
+                    .ok_or_else(|| "case infrared port is not available".to_string())?;
+            peer.set_emitter(true);
+            Some(peer)
+        } else {
+            None
+        };
         if printer {
             m.gb.attach_printer();
         }
@@ -522,6 +543,7 @@ impl Case {
             cycle_key,
             input,
             input_next: 0,
+            ir,
             cycles: 0,
             last_now: None,
             verdict: None,
@@ -1071,6 +1093,9 @@ impl Case {
             return Verdict::NeedRegs;
         };
         if (r.b, r.c, r.d, r.e, r.h, r.l) == (3, 5, 8, 13, 21, 34) {
+            if self.ir.as_ref().is_some_and(|peer| !peer.emitter()) {
+                return self.fail("case infrared peer did not see the emitter");
+            }
             self.pass()
         } else {
             self.fail(format!(
