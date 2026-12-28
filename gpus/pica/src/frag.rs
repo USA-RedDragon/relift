@@ -109,6 +109,7 @@ pub struct Config {
     /// Texture unit 0's type (0 2D, 1 cube, 3 projection).
     pub tex0_kind: u8,
     pub tex0_shadow_projected: bool,
+    pub tex0_shadow_linear: bool,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
     /// The lighting code's state (default when lighting is off).
@@ -150,6 +151,10 @@ impl Config {
             }),
             tex0_kind: s.tex[0].kind,
             tex0_shadow_projected: s.tex[0].enabled && s.tex[0].kind == 2 && s.tex0_shadow & 1 == 0,
+            tex0_shadow_linear: s.tex[0].enabled
+                && s.tex[0].kind == 2
+                && s.tex[0].mag_linear
+                && s.tex[0].min_linear,
             tex2_uses_coord1: s.tex_config.tex2_uses_coord1,
             lighting: s.lighting.enabled,
             light: if s.lighting.enabled {
@@ -202,7 +207,8 @@ impl Config {
                 | u32::from(self.tex2_uses_coord1) << 8
                 | custom_border << 9
                 | u32::from(self.tex_wide_lod) << 12
-                | u32::from(self.tex0_shadow_projected) << 15,
+                | u32::from(self.tex0_shadow_projected) << 15
+                | u32::from(self.tex0_shadow_linear) << 16,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -381,6 +387,8 @@ const DIM_2D: u32 = 1;
 const DIM_CUBE: u32 = 3;
 const GLSL_FABS: u32 = 4;
 const GLSL_FLOOR: u32 = 8;
+const GLSL_CEIL: u32 = 9;
+const OP_IMAGE: u16 = 100;
 const GLSL_SQRT: u32 = 31;
 const GLSL_FMIN: u32 = 37;
 const GLSL_FMAX: u32 = 40;
@@ -595,13 +603,16 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn shadow_nearest(&mut self, q: u32, [r, g, b, a]: Rgba) -> Rgba {
+    fn shadow_threshold(&mut self, q: u32) -> u32 {
         let q = self.abs(q);
         let one = self.cf(1.0);
         let q = self.min(q, one);
         let scale = self.cf(16_777_215.0);
         let q = self.f2(op::F_MUL, q, scale);
-        let q = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[q]);
+        self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[q])
+    }
+
+    fn shadow_tap(&mut self, q: u32, [r, g, b, a]: Rgba) -> u32 {
         let b = self.uk(op::SHIFT_LEFT_LOGICAL, b, 8);
         let a = self.uk(op::SHIFT_LEFT_LOGICAL, a, 16);
         let d = self.u2(op::BITWISE_OR, g, b);
@@ -610,8 +621,57 @@ impl<'a> Gen<'a> {
         let biased = self.u2(op::I_ADD, d, bias);
         let pass = self.b2(op::U_GREATER_THAN_EQUAL, biased, q);
         let zero = self.m.c_u32(0);
-        let density = self.m.emit(op::SELECT, self.u32t, &[pass, r, zero]);
-        [density; 4]
+        self.m.emit(op::SELECT, self.u32t, &[pass, r, zero])
+    }
+
+    fn shadow_linear(&mut self, image: u32, st: u32, threshold: u32) -> Rgba {
+        let u2 = self.m.t_vec(self.u32t, 2);
+        let v4 = self.m.t_vec(self.f32t, 4);
+        let lod = self.cu(0);
+        let dims = self.m.emit(op::IMAGE_QUERY_SIZE_LOD, u2, &[image, lod]);
+        let axes = [0, 1].map(|i| {
+            let dim = self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[dims, i]);
+            let last = self.uk(op::I_SUB, dim, 1);
+            let dim = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[dim]);
+            let last_f = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[last]);
+            let coord = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[st, i]);
+            let x = self.f2(op::F_MUL, coord, dim);
+            let zero = self.cf(0.0);
+            let x = self.max(x, zero);
+            let x = self.min(x, last_f);
+            let floored = self.ext(self.f32t, GLSL_FLOOR, &[x]);
+            let frac = self.f2(op::F_SUB, x, floored);
+            let lo = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[floored]);
+            let hi = self.uk(op::I_ADD, lo, 1);
+            let has_hi = self.b2(op::U_LESS_THAN, lo, last);
+            ([lo, self.sel(has_hi, hi, last)], frac)
+        });
+        let [(xs, u), (ys, v)] = axes;
+        let [a, b, c, d] = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| {
+            let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, u2, &[xs[x], ys[y]]);
+            let px = self.m.emit(op::IMAGE_FETCH, v4, &[image, coord, 2, lod]);
+            let channels =
+                [0, 1, 2, 3].map(|c| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[px, c]));
+            let channels = self.unorm4(channels);
+            let tap = self.shadow_tap(threshold, channels);
+            self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[tap])
+        });
+        let x = self.f2(op::F_SUB, b, a);
+        let y = self.f2(op::F_SUB, c, a);
+        let cross = self.f2(op::F_SUB, d, b);
+        let cross = self.f2(op::F_SUB, cross, y);
+        let x = self.f2(op::F_MUL, x, u);
+        let y = self.f2(op::F_MUL, y, v);
+        let cross = self.f2(op::F_MUL, cross, u);
+        let cross = self.f2(op::F_MUL, cross, v);
+        let x = self.ext(self.f32t, GLSL_FLOOR, &[x]);
+        let y = self.ext(self.f32t, GLSL_CEIL, &[y]);
+        let cross = self.ext(self.f32t, GLSL_FLOOR, &[cross]);
+        let sum = self.f2(op::F_ADD, a, x);
+        let sum = self.f2(op::F_ADD, sum, y);
+        let sum = self.f2(op::F_ADD, sum, cross);
+        let sum = self.m.emit(op::CONVERT_F_TO_S, self.u32t, &[sum]);
+        [self.finish_channel(sum, 0); 4]
     }
 
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
@@ -672,6 +732,14 @@ impl<'a> Gen<'a> {
                 uv
             }
         };
+        if let (2, true, Some(q)) = (kind, self.c.tex0_shadow_linear, depth) {
+            if self.c.tex0_shadow_projected {
+                return Err(Unsupported("linear projective shadow texture".into()));
+            }
+            let image = self.m.emit(OP_IMAGE, img, &[s]);
+            let q = self.shadow_threshold(q);
+            return Ok(self.shadow_linear(image, st, q));
+        }
         let lod = if self.c.tex_wide_lod & (1 << unit) != 0 {
             let query = self.m.emit(op::IMAGE_QUERY_LOD, v2, &[s, st]);
             let lambda = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[query, 1]);
@@ -698,7 +766,8 @@ impl<'a> Gen<'a> {
         }
         let rgba = self.unorm4(comps);
         Ok(if let Some(q) = depth.filter(|_| matches!(kind, 2 | 4)) {
-            self.shadow_nearest(q, rgba)
+            let q = self.shadow_threshold(q);
+            [self.shadow_tap(q, rgba); 4]
         } else {
             rgba
         })
@@ -1408,7 +1477,7 @@ fn header(g: &mut Gen<'_>, model: u32, main: u32) {
 
 fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
     let mut g = Gen::new(c, kat);
-    if !kat && c.tex_wide_lod != 0 {
+    if !kat && (c.tex_wide_lod != 0 || c.tex0_shadow_linear) {
         inst(&mut g.m.caps, op::CAPABILITY, &[50]);
     }
     let void = g.m.t_void();

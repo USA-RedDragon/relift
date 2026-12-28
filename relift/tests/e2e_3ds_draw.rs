@@ -105,6 +105,7 @@ enum Kind {
     EarlyDepthTest2(bool),
     ShadowProbe(u8),
     GasProbe(u8),
+    LinearShadowProbe(u8),
 }
 
 const RGBA4: u32 = 4;
@@ -417,6 +418,25 @@ const GAS_EXPECT: [[u8; 3]; 6] = [
     [0, 0, 40],
 ];
 
+fn linear_shadow_texels(mode: u8) -> impl Iterator<Item = u32> {
+    let taps = if mode == 0 {
+        [159, 50, 0, 159]
+    } else {
+        [31, 50, 50, 159]
+    };
+    (0u32..64).map(move |i| {
+        let x = (i & 1) | (i >> 1 & 2) | (i >> 2 & 4);
+        let y = (i >> 1 & 1) | (i >> 2 & 2) | (i >> 3 & 4);
+        let d = if (3..=4).contains(&x) && (3..=4).contains(&y) {
+            taps[((4 - y) * 2 + x - 3) as usize]
+        } else {
+            31
+        };
+        let (r, z) = if d == 0 { (251, 128) } else { (d, 192) };
+        u32::from_be_bytes([r, 0, 0, z])
+    })
+}
+
 fn gas_texel(mode: u8) -> u32 {
     let [p, d] = GAS_TEXEL[usize::from(mode / 2)];
     (u32::from(p) << 16 | u32::from(d)).swap_bytes()
@@ -534,6 +554,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         }
         Kind::ShadowProbe(mode) => shadow_probe(&mut l, mode),
         Kind::GasProbe(mode) => gas_probe(&mut l, mode),
+        Kind::LinearShadowProbe(_) => {
+            shadow_probe(&mut l, 0);
+            l.one(0x083, 2 << 28 | 1 << 20 | 3 << 1);
+        }
         Kind::Procedural => proctex(&mut l),
         Kind::BorderProbe(unit, mode) => border_probe(&mut l, unit, mode),
         Kind::Cube => cube(&mut l),
@@ -625,7 +649,15 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
-    if let Kind::GasProbe(_) = kind {
+    if let Kind::LinearShadowProbe(mode) = kind {
+        let mut vs = vertices(Kind::ShadowProbe(0));
+        for v in vs.as_chunks_mut::<8>().0 {
+            v[4] = (if mode == 0 { 0.46875f32 } else { 0.40625 }).to_bits();
+            v[5] = 0.40625f32.to_bits();
+        }
+        return vs;
+    }
+    if matches!(kind, Kind::GasProbe(_)) {
         return vertices(Kind::ShadowProbe(0));
     }
     if let Kind::ShadowProbe(mode) = kind {
@@ -781,6 +813,10 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(std::iter::repeat_n(gas_texel(mode), 64));
     }
+    if let Kind::LinearShadowProbe(mode) = kind {
+        blob.resize(TEX_AT as usize / 4, 0);
+        blob.extend(linear_shadow_texels(mode));
+    }
     if let Some(bg) = kind.background() {
         assert!(
             blob.len() <= BG_AT as usize / 4,
@@ -919,6 +955,23 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     assert_eq!((info.width, info.height), (400, 480));
     px.truncate(400 * 240 * 3);
     Some(px)
+}
+
+#[test]
+fn linear_shadow_filters_four_depth_comparisons_with_pica_rounding() {
+    for (mode, want) in [(0, 88), (1, 45)] {
+        let Some(top) = draw(
+            &format!("linear-shadow-{mode}"),
+            SHADER_CUBE,
+            Kind::LinearShadowProbe(mode),
+        ) else {
+            return;
+        };
+        assert!(
+            top.as_chunks::<3>().0.iter().all(|&p| p == [want; 3]),
+            "mode {mode}"
+        );
+    }
 }
 
 #[test]

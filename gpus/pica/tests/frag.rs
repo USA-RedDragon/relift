@@ -605,6 +605,16 @@ fn fragment_forms() {
         })
         .expect("nearest cube shadow texture"),
     );
+    let linear = Config {
+        tex0_shadow_linear: true,
+        ..shadow
+    };
+    spirv_val(&frag::shader(&linear).expect("linear orthographic shadow texture"));
+    let linear_projection = Config {
+        tex0_shadow_projected: true,
+        ..linear
+    };
+    assert!(frag::shader(&linear_projection).is_err());
     cube.tex0_kind = 5;
     assert!(refused(&cube), "type 5");
 }

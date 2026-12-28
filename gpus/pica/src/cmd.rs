@@ -863,8 +863,8 @@ impl Gpu {
             0 | 3 => 1,
             2 | 4
                 if unit.format == 0
-                    && !unit.mag_linear
-                    && !unit.min_linear
+                    && unit.mag_linear == unit.min_linear
+                    && (!unit.mag_linear || unit.kind == 2)
                     && !unit.mip_linear
                     && unit.max_level == 0
                     && unit.min_level == 0
@@ -880,7 +880,7 @@ impl Gpu {
             }
             2 | 4 => {
                 return Err(format!(
-                    "texture unit 0 type {} requires nearest RGBA8 level zero with edge clamp",
+                    "texture unit 0 type {} requires RGBA8 level zero with edge clamp and supported filters",
                     unit.kind
                 ));
             }
