@@ -54,6 +54,7 @@ RL_RUNTIME_API rl_net_sock *rl_net_udp_open(int *error);
 RL_RUNTIME_API rl_net_sock *rl_net_open_nonblocking(bool datagram, int *error);
 RL_RUNTIME_API int rl_net_listen(rl_net_sock *s, int backlog);
 RL_RUNTIME_API int rl_net_connect(rl_net_sock *s, uint32_t ip, uint16_t port);
+RL_RUNTIME_API int rl_net_shutdown_write(rl_net_sock *s);
 RL_RUNTIME_API rl_net_sock *rl_net_accept(rl_net_sock *s, uint32_t *ip, uint16_t *port, int *error);
 RL_RUNTIME_API int rl_net_name(rl_net_sock *s, bool peer, uint32_t *ip, uint16_t *port);
 /** Binds a socket to ip:port (port 0 picks one). */

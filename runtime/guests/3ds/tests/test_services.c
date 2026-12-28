@@ -2856,6 +2856,69 @@ TEST(soc_tcp_blocking_connect_reaches_host_listener)
     CHECK_EQ(ctr_handle_close(soc), CTR_OK);
 }
 
+static void soc_tcp_poll_shutdown(bool shutdown)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_net_sock *server = rl_net_tcp_listen(0x7F000001u, 0, 1);
+    CHECK(server != NULL);
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), fd = 0, out[16];
+    rl_net_sock *peer = soc_stream_fixture(c, soc, server, &fd);
+    CHECK(peer != NULL);
+    rl_net_close(server);
+    const uint8_t data[] = {0x15, 0x36, 0xE9};
+    if (shutdown) {
+        const uint32_t cmd[] = {0x000C0082u, fd, 1, 0x20, 0};
+        CHECK_EQ(request(c, soc, cmd, 5, out), RL_OK);
+        CHECK_EQ(out[0], 0x000C0080u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+        const uint8_t events[] = {RL_NET_IN};
+        uint8_t ready[1], one = 0;
+        CHECK_EQ(rl_net_poll(&peer, events, ready, 1, 500), 1);
+        CHECK_EQ(rl_net_recv(peer, &one, 1), 0);
+        CHECK_EQ(rl_net_send(peer, data, sizeof data), sizeof data);
+        CHECK_EQ(soc_stream_read(c, soc, fd, 4, 0, out), RL_OK);
+        CHECK_EQ(out[2], sizeof data);
+        uint8_t got[3];
+        CHECK(ctr_read(BUF + 2 * CTR_PAGE, got, sizeof got));
+        CHECK(memcmp(got, data, sizeof data) == 0);
+    } else {
+        const uint32_t input = BUF + 3 * CTR_PAGE, output = input + 16;
+        ctr_write32(input, fd);
+        ctr_write32(input + 4, 1);
+        ctr_write32(input + 8, 0);
+        ctr_write32(output + 12, 0xD15EA5E);
+        receive_buffer(c, 0, output, 12);
+        uint32_t poll[] = {0x00140084u, 1, 20, 0x20, 0, 12u << 14 | 10u << 10 | 2u, input};
+        uint64_t start = rl_clock_ns();
+        CHECK_EQ(request(c, soc, poll, 7, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0u);
+        CHECK(rl_clock_ns() - start >= 10000000u);
+        CHECK_EQ(ctr_read32(output), fd);
+        CHECK_EQ(ctr_read32(output + 4), 1u);
+        CHECK_EQ(ctr_read32(output + 8), 0u);
+        CHECK_EQ(ctr_read32(output + 12), 0xD15EA5Eu);
+        CHECK_EQ(rl_net_send(peer, data, sizeof data), sizeof data);
+        CHECK_EQ(request(c, soc, poll, 7, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 1u);
+        CHECK_EQ(ctr_read32(output + 8), 1u);
+        ctr_write32(input + 4, 8);
+        poll[2] = 0;
+        CHECK_EQ(request(c, soc, poll, 7, out), RL_OK);
+        CHECK_EQ(out[2], 1u);
+        CHECK_EQ(ctr_read32(output + 8), 8u);
+    }
+    rl_net_close(peer);
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+}
+
+TEST(soc_tcp_poll_reports_loopback_read_write_and_timeout) { soc_tcp_poll_shutdown(false); }
+TEST(soc_tcp_shutdown_write_preserves_receive_half) { soc_tcp_poll_shutdown(true); }
+
 TEST(network_initializers_follow_libctru_buffer_lifetimes)
 {
     if (!T_FIXTURE(boot()))

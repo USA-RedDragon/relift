@@ -98,3 +98,5 @@ ipc	partial	soc:U:0x0003 soc:U:0x0005	explicit IPv4 loopback bind and listen onl
 ipc	partial	soc:U:0x0004 soc:U:0x0017 soc:U:0x0018	native IPv4 endpoint addresses into the SDK's 28-byte buffer; accept from an explicitly bound listener; raw copyout edge cases not verified
 ipc	partial	soc:U:0x0007 soc:U:0x0008	loopback IPv4 UDP and TCP with short reads, EOF and reset; blocking reads yield the guest core; no external peers or unresolved raw copyout cases
 ipc	partial	soc:U:0x0009 soc:U:0x000A	loopback nonblocking IPv4 UDP with explicit peer and blocking or nonblocking TCP without a destination; no external peers, explicit stream destinations or blocking UDP sends
+ipc	partial	soc:U:0x000C	loopback TCP write half-close only; read and both directions, repeated shutdown and exact error cases are unverified
+ipc	partial	soc:U:0x0014	bounded read and write polling and timeouts on live loopback descriptors; exceptional or invalid-descriptor readiness and raw edge cases stop

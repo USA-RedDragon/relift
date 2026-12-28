@@ -615,6 +615,99 @@ static int socket_datagram(ctr_call *k)
 #endif
 }
 
+#if !defined(__wasm__)
+struct soc_pollfd {
+    uint32_t fd, events, revents;
+};
+
+struct soc_poll {
+    rl_net_sock *hosts[64];
+    uint8_t want[64], got[64];
+    int count, ms, ready;
+};
+
+static void poll_sockets(void *arg)
+{
+    struct soc_poll *p = arg;
+    p->ready = rl_net_poll(p->hosts, p->want, p->got, p->count, p->ms);
+}
+
+static int socket_poll(ctr_call *k)
+{
+    uint32_t count = k->cmd[1], input, size;
+    int32_t ms = (int32_t)k->cmd[2];
+    struct soc_pollfd fds[64];
+    _Static_assert(sizeof(struct soc_pollfd) == 12, "SOC poll record layout");
+    uint32_t bytes = count * (uint32_t)sizeof fds[0];
+    if (k->s != socket_owner || !socket_transfer(k, 0x00140084u) || k->r.static_count != 1 ||
+        !count || count > sizeof fds / sizeof fds[0] || ms < -1 ||
+        !ctr_in_static(k, 10, &input, &size) || size != bytes ||
+        !ctr_mem_ok(input, bytes, false) || !ctr_read(input, fds, bytes) || !socket_output(k, 0, bytes))
+        return ctr_unsupported(k, "expected a bounded initialized poll request");
+    struct soc_poll p = { .count = (int)count };
+    struct soc_endpoint *endpoints[64];
+    for (uint32_t i = 0; i < count; i++) {
+        struct soc_socket *slot = socket_at(fds[i].fd);
+        if (!slot || (fds[i].events & ~9u))
+            return ctr_unsupported(k, "poll requires existing descriptors and read or write readiness only");
+        endpoints[i] = slot->endpoint;
+        p.hosts[i] = slot->endpoint->host;
+        p.want[i] = (fds[i].events & 1u ? RL_NET_IN : 0) | (fds[i].events & 8u ? RL_NET_OUT : 0);
+    }
+    uint64_t deadline = ms > 0 ? rl_clock_ns() + (uint64_t)ms * 1000000u : 0;
+    for (;;) {
+        poll_sockets(&p);
+        if (p.ready || ms == 0)
+            break;
+        uint64_t now = rl_clock_ns();
+        if (ms > 0 && now >= deadline)
+            break;
+        p.ms = ms < 0 || deadline - now >= 10000000u ? 10 : (int)((deadline - now + 999999u) / 1000000u);
+        for (uint32_t i = 0; i < count; i++)
+            endpoints[i]->refs++;
+        bool running = ctr_external_wait(k->t, poll_sockets, &p);
+        bool open = k->s == socket_owner && has_session_handle(k->s);
+        for (uint32_t i = 0; i < count; i++) {
+            struct soc_socket *slot = socket_at(fds[i].fd);
+            open = open && slot && slot->endpoint == endpoints[i];
+            release_endpoint(endpoints[i]);
+        }
+        if (!running)
+            return 1;
+        if (!open || !socket_output(k, 0, bytes))
+            return ctr_unsupported(k, "poll descriptors or output changed while waiting");
+        if (p.ready)
+            break;
+        p.ms = 0;
+    }
+    if (p.ready < 0)
+        return ctr_unsupported(k, "native poll failed");
+    int ready = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (p.got[i] & RL_NET_ERR)
+            return ctr_unsupported(k, "exceptional poll readiness is not established");
+        fds[i].revents = (p.got[i] & RL_NET_IN ? 1u : 0u) | (p.got[i] & RL_NET_OUT ? 8u : 0u);
+        ready += fds[i].revents != 0;
+    }
+    socket_result(k, ready);
+    return ctr_reply_static_out(k, 0, fds, bytes) ? 0 : ctr_unsupported(k, "poll output is not writable");
+}
+
+static int socket_shutdown_write(ctr_call *k)
+{
+    if (k->s != socket_owner || !socket_transfer(k, 0x000C0082u) || k->cmd[2] != 1)
+        return ctr_unsupported(k, "expected an initialized TCP write half-close with process ID");
+    struct soc_socket *slot = socket_at(k->cmd[1]);
+    uint32_t ip;
+    if (!slot || slot->type != 1 || rl_net_name(slot->endpoint->host, true, &ip, NULL) || !loopback(ip))
+        return ctr_unsupported(k, "write half-close requires a connected loopback stream");
+    return socket_host_result(k, rl_net_shutdown_write(slot->endpoint->host));
+}
+#else
+static int socket_poll(ctr_call *k) { return ctr_unsupported(k, "native socket backend unavailable"); }
+static int socket_shutdown_write(ctr_call *k) { return ctr_unsupported(k, "native socket backend unavailable"); }
+#endif
+
 /** @brief https://3dbrew.org/wiki/SOCU:fcntl and libctru services/soc/soc_fcntl.c.
  * The guest flag bit is independent of the host's O_NONBLOCK. */
 static int socket_flags(ctr_call *k)
@@ -632,7 +725,7 @@ static int socket_flags(ctr_call *k)
     return socket_result(k, 0);
 }
 
-/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0003 soc:U:0x0004 soc:U:0x0005 soc:U:0x0006 soc:U:0x0007 soc:U:0x0008 soc:U:0x0009 soc:U:0x000A soc:U:0x000B soc:U:0x0013 soc:U:0x0017 soc:U:0x0018 soc:U:0x0019 http:C:0x0001
+/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0003 soc:U:0x0004 soc:U:0x0005 soc:U:0x0006 soc:U:0x0007 soc:U:0x0008 soc:U:0x0009 soc:U:0x000A soc:U:0x000B soc:U:0x000C soc:U:0x0013 soc:U:0x0014 soc:U:0x0017 soc:U:0x0018 soc:U:0x0019 http:C:0x0001
 static const ctr_cmd soc_cmds[] = {
     { 0x0001, "InitializeSockets", initialize_sockets },
     { 0x0002, "socket", socket_open },
@@ -645,7 +738,9 @@ static const ctr_cmd soc_cmds[] = {
     { 0x0009, "sendto_other", socket_datagram },
     { 0x000A, "sendto", socket_datagram },
     { 0x000B, "close", socket_operation },
+    { 0x000C, "shutdown", socket_shutdown_write },
     { 0x0013, "fcntl", socket_flags },
+    { 0x0014, "poll", socket_poll },
     { 0x0017, "getsockname", socket_endpoint },
     { 0x0018, "getpeername", socket_endpoint },
     { 0x0019, "ShutdownSockets", shutdown_sockets },

@@ -552,6 +552,15 @@ int rl_net_poll(rl_net_sock *const *socks, const uint8_t *events, uint8_t *reven
     return r < 0 ? -1 : r;
 }
 
+int rl_net_shutdown_write(rl_net_sock *s)
+{
+#ifdef _WIN32
+    return shutdown(s->fd, SD_SEND) == 0 ? 0 : socket_error();
+#else
+    return shutdown(s->fd, SHUT_WR) == 0 ? 0 : socket_error();
+#endif
+}
+
 void rl_net_close(rl_net_sock *s)
 {
     if (!s)
