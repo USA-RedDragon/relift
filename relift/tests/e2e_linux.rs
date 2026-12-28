@@ -226,6 +226,16 @@ fn ramfs_contexts_match_native_linux() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn detached_mount_attributes_match_native_linux() {
+    compare_mount_fixture(
+        "linux-detached-mount-attrs",
+        include_bytes!("e2e_linux/mount-setattr-detached.c"),
+        b"detached read-only attribute: ok\n",
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compare_mount_fixture(name: &str, source_bytes: &[u8], expected: &[u8]) {
     let (Some(clang), Some(unshare)) = (
         relift_build::find_tool("clang"),

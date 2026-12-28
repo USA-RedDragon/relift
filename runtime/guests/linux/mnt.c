@@ -985,6 +985,12 @@ int64_t lx_mnt_attach_clone(const void *data, const char *dst, uint64_t *attache
     return e ? 0 : -L_ENOSPC;
 }
 
+void lx_mnt_clone_set_attrs(void *data, uint32_t set, uint32_t clear)
+{
+    mnt_clone *clone = data;
+    clone->entry.flags = (clone->entry.flags & ~clear) | set;
+}
+
 void lx_mnt_clone_ref(const void *data, bool acquire)
 {
     const mnt_clone *clone = data;

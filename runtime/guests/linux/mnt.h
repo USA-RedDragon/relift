@@ -106,6 +106,7 @@ int64_t lx_mnt_clone_tmpfs(const char *path, void *out);
 size_t lx_mnt_clone_size(void);
 /** @brief Attaches the captured tmpfs clone to the current guest namespace. */
 int64_t lx_mnt_attach_clone(const void *clone, const char *dst, uint64_t *attached_id);
+void lx_mnt_clone_set_attrs(void *clone, uint32_t set, uint32_t clear);
 /** @brief Changes a detached clone's registry count without unmapping the local snapshot. */
 void lx_mnt_clone_ref(const void *clone, bool acquire);
 /** @brief Creates a detached mount descriptor for the supported open_tree clone form. */

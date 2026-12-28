@@ -2841,6 +2841,36 @@ TEST(ramfs_context_creates_detached_mount_and_reconfigures_its_backing)
     CHECK_EQ(S2(c, NR_umount2, target, 0), 0);
 }
 
+TEST(detached_mount_attributes_do_not_change_the_source_mount)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
+    uint64_t source = str(M, "source"), target = str(M + 0x40, "target");
+    uint64_t type = str(M + 0x80, "tmpfs"), empty = str(M + 0xc0, "");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, source, 0700, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, target, 0700, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, source, type, 0, 0), 0);
+    int64_t tree = S4(c, NR_open_tree, CWD, source, 1 | L_O_CLOEXEC, 0);
+    CHECK(tree >= 0);
+    uint64_t attrs[4] = { 1, 0, 0, 0 };
+    memcpy(at(M + 0x100), attrs, sizeof attrs);
+    CHECK_EQ(sys(c, NR_mount_setattr, tree, empty, L_AT_EMPTY_PATH, M + 0x100, sizeof attrs), 0);
+    CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, target, 4), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    int64_t fd = gopen(c, "source/writable", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(gopen(c, "target/read-only", L_O_CREAT | L_O_WRONLY), -L_EROFS);
+    fd = gopen(c, "target/writable", L_O_RDONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(S2(c, NR_umount2, target, 0), 0);
+    CHECK_EQ(S2(c, NR_umount2, source, 0), 0);
+}
+
 TEST(open_tree_releases_tmpfs_backing_after_the_last_detached_fd_closes)
 {
     T_SCOPED_DIR(d);
