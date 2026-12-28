@@ -230,7 +230,7 @@ def apu_length_trigger():
     at_maximum = b"".join(write(addr, 0) for addr in (0xFF11, 0xFF16, 0xFF1B, 0xFF20))
     with_length = b"".join(write(addr, 0xC0) for addr in triggers)
     main = (
-        bytes([0xF3, 0x31, 0xFE, 0xDF, 0x16, 0]) + write(0xC120, 0) + write(0xC121, 0)
+        bytes([0xF3, 0x31, 0xFE, 0xDF, 0xEA, 0x22, 0xC1, 0x16, 0]) + write(0xC120, 0) + write(0xC121, 0)
         + reset + disabled + no_length + record(0, 0x80)
         + enable + record(1, 0x80) + no_length + record(2, 0x8F)
         + disabled + record(3, 0x80) + save(0xC120) + bytes([0x16, 0])
@@ -238,15 +238,20 @@ def apu_length_trigger():
         + ticks(126) + record(1, 0x8F)
         + ticks(2) + record(2, 0x84)
         + ticks(382) + record(3, 0x84)
-        + ticks(2) + record(4, 0x80) + save(0xC121) + bytes([0x18, 0xFE])
+        + ticks(2) + record(4, 0x80) + save(0xC121) + load(0xC122) + bytes([0xFE, 0x11, 0xCA, 0, 5, 0x18, 0xFE])
     )
+    wave = reset + fill_pairs(0xFF30, 8, 0xDD, 0xDD) + write(0xFF1A, 0x80)
+    wave += write(0xFF1C, 0x20) + write(0xFF1D, 0xFE) + write(0xFF1E, 0x87) + bytes(128)
+    for level, value in ((0x20, 13), (0x40, 6), (0x60, 3), (0, 0)):
+        wave += write(0xFF1C, level) + bytes(16) + load(0xFF77) + bytes([0xE6, 15]) + check(value)
+    wave += PASS
     wait_div_falls = bytes([
         0xF0, 0x04, 0xCB, 0x67, 0x28, 0xFA,
         0xF0, 0x04, 0xCB, 0x67, 0x20, 0xFA,
         0x0B, 0x78, 0xB1, 0x20, 0xEF, 0xC9,
     ])
     assert len(main) <= 0x400 - 0x150
-    return cartridge([(0x150, main), (0x400, wait_div_falls)], cgb=True)
+    return cartridge([(0x150, main), (0x400, wait_div_falls), (0x500, wave), (FAIL_AT, FAIL)], cgb=True)
 
 
 def ppu_oam_mode_access():
@@ -266,23 +271,29 @@ def ppu_oam_mode_access():
     main += wait_stat(3) + write(oam, 0x4D) + wait_stat(0) + expect(0x52)
     main += wait_stat(3) + expect(0xFF)
     main += wait_stat(0) + write(oam, 0x75) + expect(0x75)
-    main += wait_stat(1) + expect(0x75)
+    main += wait_stat(1) + expect(0x75) + write(0xFF40, 0)
+    main += write(oam, 0xA3) + expect(0xA3)
     return cartridge([(0x150, main + PASS), *failures], cgb=True)
 
 
 def ppu_frame_cadence():
     """Pan Docs Rendering: VBlank-to-VBlank is 70224 dots at either CPU speed."""
     timer = write(0xFF07, 0) + write(0xFF05, 0) + write(0xFF06, 0) + write(0xFF07, 5)
-    irq = write(0xFFFF, 1) + write(0xFF0F, 0) + bytes([0xFB, 0])
+    irq = bytes([0x06, 0, 0x26, 0]) + write(0xFFFF, 5) + write(0xFF0F, 0) + bytes([0xFB, 0])
+    timer_irq = bytes([0xF5, 0x24, 0xF1, 0xD9])
+    vblank_irq = bytes([0xF5, 0xF0, 5, 0x6F, 0x4C, 0x04, 0xF1, 0xD9])
 
     def trial(value):
-        return bytes([0x76, 0xF0, 5, 0x47, 0x76, 0xF0, 5, 0x90]) + check(value)
+        wait_first = bytes([0x76, 0x78, 0xFE, 1, 0x20, 0xFA, 0x51, 0x5D])
+        wait_second = bytes([0x76, 0x78, 0xFE, 2, 0x20, 0xFA])
+        delta = bytes([0xF3, 0x7D, 0x93, 0x6F, 0x79, 0x9A])
+        return wait_first + wait_second + delta + check(value >> 8) + bytes([0x7D]) + check(value & 0xFF)
 
-    normal = 70224 // 16 & 0xFF
-    double = 2 * 70224 // 16 & 0xFF
-    switch = bytes([0xF3]) + write(0xFF4D, 1) + bytes([0x10, 0, 0xF0, 0x4D, 0xE6, 0x80]) + check(0x80)
+    normal = 70224 // 16
+    double = 2 * 70224 // 16
+    switch = write(0xFF4D, 1) + bytes([0x10, 0, 0xF0, 0x4D, 0xE6, 0x80]) + check(0x80)
     main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + timer + irq + trial(normal) + switch + timer + irq + trial(double) + PASS
-    return cartridge([(0x150, main), (0x40, bytes([0xD9])), (FAIL_AT, FAIL)], cgb=True)
+    return cartridge([(0x150, main), (0x40, vblank_irq), (0x50, timer_irq), (FAIL_AT, FAIL)], cgb=True)
 
 
 ROMS = {

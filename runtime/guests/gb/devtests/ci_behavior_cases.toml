@@ -1144,3 +1144,35 @@ protocol = "png"
 refs = ["mealybug-tearoom-tests/ppu/m3_window_timing_wx_0_cgb_c.png"]
 timeout_frames = 15
 timeout_cycles = 1053360
+
+[[case]]
+id = "apu-wave-attenuation-cgb"
+rom = "apu-length-trigger.gb"
+mode = "cgb"
+hardware = "cgb"
+local = true
+protocol = "mooneye"
+marker = 64
+timeout_frames = 64
+
+
+[[case]]
+id = "ppu-oam-dma-boundary-dmg"
+rom = "mooneye-test-suite/acceptance/oam_dma_timing.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "ppu-oam-dma-boundary-cgb"
+rom = "mooneye-test-suite/acceptance/oam_dma_timing.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 3560
+timeout_cycles = 249997440
