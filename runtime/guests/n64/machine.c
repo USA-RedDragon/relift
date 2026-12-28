@@ -162,14 +162,32 @@ void rl_n64_set_dcache(rl_n64 *m, const uint32_t *tags)
     }
 }
 
+static void repeat_pattern(rl_n64 *m, uint32_t paddr, uint64_t source, bool writeback);
+
 void rl_n64_dline_changed(rl_n64 *m, uint32_t index, uint32_t old, uint32_t now, bool written_back)
 {
     index &= RL_N64_DCACHE_LINES - 1u;
     uint8_t *was = (old & RL_N64_DCACHE_VALID) ? dline_ram(m, index, old) : NULL;
+    uint8_t *is = (now & RL_N64_DCACHE_VALID) ? dline_ram(m, index, now) : NULL;
+    if (was && (old & RL_N64_DCACHE_DIRTY) && written_back && rl_n64_repeat_armed(m)) {
+        uint32_t address = (uint32_t)(was - m->rdram);
+        uint8_t cached[16];
+        memcpy(cached, was, sizeof cached);
+        uint64_t pattern = 0;
+        for (unsigned i = 8; i < sizeof cached; ++i)
+            pattern = (pattern << 8) | cached[i ^ 3u];
+        memcpy(was, m->dc.ram[index], sizeof cached);
+        repeat_pattern(m, address, pattern, true);
+        if (was == is) {
+            memcpy(m->dc.ram[index], was, sizeof cached);
+            memcpy(was, cached, sizeof cached);
+            m->dc.stale[index] = true;
+            return;
+        }
+    }
     if (was && ((old & RL_N64_DCACHE_DIRTY) ? !written_back : m->dc.stale[index]))
         memcpy(was, m->dc.ram[index], 16);
     m->dc.stale[index] = false;
-    uint8_t *is = (now & RL_N64_DCACHE_VALID) ? dline_ram(m, index, now) : NULL;
     if (is)
         memcpy(m->dc.ram[index], is, 16);
 }
@@ -230,19 +248,19 @@ static void mi_write(rl_n64 *m, unsigned i, uint32_t v)
 {
     if (i == 0) {
         m->mi.mode = (m->mi.mode & ~0x7Fu) | (v & 0x7Fu);
-        if (v & 0x80u)
+        if ((v & 0x180u) == 0x80u)
             m->mi.mode &= ~0x80u;
-        if (v & 0x100u)
+        if ((v & 0x180u) == 0x100u)
             m->mi.mode |= 0x80u;
-        if (v & 0x200u)
+        if ((v & 0x600u) == 0x200u)
             m->mi.mode &= ~0x100u;
-        if (v & 0x400u)
+        if ((v & 0x600u) == 0x400u)
             m->mi.mode |= 0x100u;
         if (v & 0x800u)
             rl_n64_mi_lower(m, RL_N64_IRQ_DP);
-        if (v & 0x1000u)
+        if ((v & 0x3000u) == 0x1000u)
             m->mi.mode &= ~0x200u;
-        if (v & 0x2000u)
+        if ((v & 0x3000u) == 0x2000u)
             m->mi.mode |= 0x200u;
     } else if (i == 3) {
         for (unsigned b = 0; b < 6; b++) {
@@ -602,24 +620,33 @@ void rl_n64_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t value)
 
 bool rl_n64_repeat_armed(const rl_n64 *m) { return (m->mi.mode & 0x80u) != 0; }
 
+static void repeat_pattern(rl_n64 *m, uint32_t paddr, uint64_t source, bool writeback)
+{
+    uint32_t end = (m->mi.mode & 0x7fu) + 1u;
+    m->mi.mode &= ~0x80u;
+    uint32_t page = paddr & ~0x7ffu;
+    uint32_t beat = paddr & 0x7f8u;
+    for (uint32_t i = paddr & 7u; i < end; ++i) {
+        uint32_t target = page | ((beat + i) & 0x7ffu);
+        uint8_t v = (uint8_t)(source >> (8u * (7u - (i & 7u))));
+        if (writeback && (target & ~15u) != paddr)
+            rl_n64_wr8(m, target, v);
+        else
+            rl_n64_cpu_wr8(m, target, v);
+    }
+}
+
 bool rl_n64_repeat_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t source)
 {
     if (!rl_n64_repeat_armed(m) || paddr >= m->rdram_size ||
         (size != 1 && size != 2 && size != 4 && size != 8) || (paddr & (size - 1u)))
         return false;
-    uint32_t end = (m->mi.mode & 0x7fu) + 1u;
-    m->mi.mode &= ~0x80u;
     if (size != 8) {
         unsigned shift = 8u * (4u - size - (paddr & 3u));
         uint32_t lanes = (uint32_t)source << shift;
         source = (uint64_t)lanes << 32 | lanes;
     }
-    uint32_t page = paddr & ~0x7ffu;
-    uint32_t beat = paddr & 0x7f8u;
-    for (uint32_t i = paddr & 7u; i < end; ++i) {
-        uint32_t target = page | ((beat + i) & 0x7ffu);
-        rl_n64_cpu_wr8(m, target, (uint8_t)(source >> (8u * (7u - (i & 7u)))));
-    }
+    repeat_pattern(m, paddr, source, false);
     return true;
 }
 

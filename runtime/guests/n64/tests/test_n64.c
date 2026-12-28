@@ -205,6 +205,25 @@ TEST(n64_ri_bank_status_write_sets_dirty_and_clears_valid)
     mach_free(&t);
 }
 
+TEST(n64_mi_mode_preserves_each_flag_when_set_and_clear_are_written_together)
+{
+    mach t = mach_new(0x2000);
+    const uint32_t mode = 0x04300000u;
+    static const uint32_t clear[] = {0x80u, 0x200u, 0x1000u};
+    static const uint32_t bits[] = {0x80u, 0x100u, 0x200u};
+    for (unsigned i = 0; i < 3; ++i) {
+        uint32_t set = clear[i] << 1;
+        rl_n64_write(t.m, mode, 4, clear[i]);
+        rl_n64_write(t.m, mode, 4, clear[i] | set | 0x25u);
+        CHECK_EQ(rl_n64_read(t.m, mode, 4) & (bits[i] | 0x7Fu), 0x25u);
+        rl_n64_write(t.m, mode, 4, set);
+        rl_n64_write(t.m, mode, 4, clear[i] | set | 0x52u);
+        CHECK_EQ(rl_n64_read(t.m, mode, 4) & (bits[i] | 0x7Fu), bits[i] | 0x52u);
+        rl_n64_write(t.m, mode, 4, clear[i]);
+    }
+    mach_free(&t);
+}
+
 TEST(n64_mi_mask_and_version)
 {
     mach t = mach_new(0x2000);
@@ -855,6 +874,35 @@ TEST(n64_boot_places_the_game_and_the_boot_words)
     rl_n64_boot(t.m, &b);
     CHECK_EQ(rl_n64_read(t.m, 0x3F0u, 4), RL_N64_RDRAM_SIZE);
     CHECK_EQ(rl_n64_read(t.m, 0x318u, 4), 0);
+    mach_free(&t);
+}
+
+TEST(n64_mi_repeat_writeback_uses_the_last_eight_bytes_of_the_dirty_line)
+{
+    mach t = mach_new(0x2000);
+    static uint32_t tags[RL_N64_DCACHE_LINES];
+    memset(tags, 0, sizeof tags);
+    rl_n64_set_dcache(t.m, tags);
+    uint32_t address = 0x2100u, index = 0x10u;
+    uint32_t dirty = 0x2000u | RL_N64_DCACHE_VALID | RL_N64_DCACHE_DIRTY;
+    rl_n64_dline_changed(t.m, index, 0, dirty, true);
+    tags[index] = dirty;
+    static const uint8_t pending[16] = {1, 2, 3, 4, 5, 6, 7, 8, 31, 32, 33, 34, 35, 36, 37, 38};
+    for (unsigned i = 0; i < sizeof pending; ++i)
+        rl_n64_rdram(t.m)[(address + i) ^ 3u] = pending[i];
+    rl_n64_write(t.m, 0x04300000u, 4, 0x117u);
+    uint8_t result[25];
+    rl_n64_rdram_get(t.m, address, result, sizeof result);
+    for (unsigned i = 0; i < sizeof result; ++i)
+        CHECK_EQ(result[i], 0u);
+    rl_n64_dline_changed(t.m, index, dirty, 0, true);
+    tags[index] = 0;
+    rl_n64_rdram_get(t.m, address, result, sizeof result);
+    for (unsigned i = 0; i < sizeof result - 1; ++i)
+        CHECK_EQ(result[i], pending[8 + (i & 7u)]);
+    CHECK_EQ(result[24], 0u);
+    CHECK_EQ(rl_n64_read(t.m, 0x04300000u, 4), 0x17u);
+    rl_n64_set_dcache(t.m, NULL);
     mach_free(&t);
 }
 

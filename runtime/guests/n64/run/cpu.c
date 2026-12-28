@@ -214,6 +214,8 @@ _Static_assert(RL_N64_DCACHE_LINES == RL_MIPS_DCACHE_LINES && RL_N64_DCACHE_VALI
 static void dline_hook(rl_ctx *c, uint32_t index, uint32_t old, uint32_t now, bool written_back)
 {
     rl_n64_dline_changed(machine(c), index, old, now, written_back);
+    if (written_back && c->n64_repeat)
+        c->n64_repeat = rl_n64_repeat_armed(machine(c));
 }
 
 static rl_fn sp_lookup(rl_ctx *c, uint64_t pc) { return rl_n64_code_sp_slot(machine(c), pc); }
