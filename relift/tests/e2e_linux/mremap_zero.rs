@@ -38,6 +38,16 @@ enum Matrix {
     Memory,
     MipsPriority,
     Credentials,
+    ProcessGroups,
+}
+
+#[test]
+fn linux_process_groups() {
+    check(
+        "linux-process-groups",
+        include_bytes!("process_groups.c"),
+        Matrix::ProcessGroups,
+    );
 }
 
 #[test]

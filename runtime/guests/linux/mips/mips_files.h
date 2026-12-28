@@ -564,6 +564,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4049, 6105, 5105}, NR_geteuid, MARG_DIRECT},
         {{4047, 6102, 5102}, NR_getgid, MARG_DIRECT},
         {{4050, 6106, 5106}, NR_getegid, MARG_DIRECT},
+        {{4057, 6107, 5107}, NR_setpgid, MARG_DIRECT},
+        {{4066, 6110, 5110}, NR_setsid, MARG_DIRECT},
         {{4132, 6119, 5119}, NR_getpgid, MARG_DIRECT},
         {{4065, 6109, 5109}, NR_getpgid, MARG_PGRP},
         {{4151, 6122, 5122}, NR_getsid, MARG_DIRECT},

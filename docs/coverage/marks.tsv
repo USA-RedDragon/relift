@@ -1051,3 +1051,9 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	158
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	158
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc5:0x2000 mbc5:0x3000
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	map.mbc5
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6107 6109 6110 6119 6122
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5107 5109 5110 5119 5122
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4057 4065 4066 4132 4151
+runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	57 65 66
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	154 155 156 157
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	154 155 156 157

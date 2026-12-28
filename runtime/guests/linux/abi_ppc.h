@@ -55,6 +55,7 @@ enum {
     PPC_umask = 60,
     PPC_dup2 = 63,
     PPC_getppid = 64,
+    PPC_getpgrp = 65,
     PPC_setsid = 66,
     PPC_setrlimit = 75,
     PPC_getrlimit = 76,

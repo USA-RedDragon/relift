@@ -830,6 +830,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_getgroups: id = NR_getgroups; break;
     case PPC_setpgid: id = NR_setpgid; break;
     case PPC_getpgid: id = NR_getpgid; break;
+    case PPC_getpgrp: b[0] = 0; id = NR_getpgid; break;
     case PPC_setsid: id = NR_setsid; break;
     case PPC_getsid: id = NR_getsid; break;
     case PPC_getpriority: id = NR_getpriority; break;
