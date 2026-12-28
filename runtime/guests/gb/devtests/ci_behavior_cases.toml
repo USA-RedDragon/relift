@@ -4118,3 +4118,83 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-packet-complete.png"]
 timeout_frames = 16
+
+[[case]]
+id = "hw-vdma-gdma-irq-cgbe"
+rom = "gbc-hw-tests/dma/gdma_irq/gdma_irq.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/gdma_irq/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-gdma-irq-agb"
+rom = "gbc-hw-tests/dma/gdma_irq/gdma_irq.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/gdma_irq/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-hdma-start1-cgbe"
+rom = "gbc-hw-tests/dma/hdma_start/hdma_start_test.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_start/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-hdma-start1-agb"
+rom = "gbc-hw-tests/dma/hdma_start/hdma_start_test.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_start/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-hdma-start2-cgbe"
+rom = "gbc-hw-tests/dma/hdma_start_2/hdma_start_test2.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_start_2/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-hdma-start2-agb"
+rom = "gbc-hw-tests/dma/hdma_start_2/hdma_start_test2.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_start_2/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-hdma-start3-cgbe"
+rom = "gbc-hw-tests/dma/hdma_start_3/hdma_start_test3.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_start_3/real_gbc.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
+
+[[case]]
+id = "hw-vdma-hdma-start3-agb"
+rom = "gbc-hw-tests/dma/hdma_start_3/hdma_start_test3.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["gbc-hw-tests/dma/hdma_start_3/real_gba_sp.sav"]
+cart = "lazy_sram_cs"
+timeout_frames = 30
