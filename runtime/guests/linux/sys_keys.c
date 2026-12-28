@@ -5,9 +5,9 @@
  * A host fork inherits a private snapshot of session and user rings, not a
  * shared backing store; child writes and revocations are not visible in its
  * parent or siblings. Thread and process roots are dropped in the child.
- * Host re-exec starts empty, including session and user rings. Named sessions,
- * security labels, external types, request-key upcalls and /proc views are not
- * implemented here. Unrecognized keyctl operations are not advertised.
+ * Host re-exec starts empty, including session and user rings. Named sessions
+ * use this process's private store. Security labels, external types, request-key
+ * upcalls and /proc views are not implemented. Unknown operations are not advertised.
  */
 #include "sys_keys.h"
 
@@ -44,7 +44,7 @@ typedef struct key {
     key_kind kind;
     uint32_t uid, gid, perm;
     uint64_t expires, revoked_at;
-    bool revoked;
+    bool revoked, named_session;
     char *desc;
     size_t desc_len, len, nlinks;
     uint8_t *payload;
@@ -610,6 +610,42 @@ static int64_t read_key(key_access *access, const uint64_t a[6])
     return (int64_t)bytes;
 }
 
+static int64_t join_session(key_access *access, uint64_t address)
+{
+    lx_px *px = access->px;
+    const lx_cred *c = &px->cred;
+    key *ring = NULL;
+    if (address) {
+        char name[DESC_LIMIT];
+        int rc = description(address, name);
+        if (rc < 0)
+            return rc == -L_ENAMETOOLONG ? -L_EINVAL : rc;
+        if (name[0] == '.')
+            return -L_EPERM;
+        for (size_t i = 0; i < LX_KEY_LIMIT; i++) {
+            key *k = &keys[i];
+            if (k->named_session && (!ring || k->id < ring->id) && !state(k, access->now) &&
+                strcmp(k->desc, name) == 0 && (perms(c, k, false) & LX_KEY_CAN_SEARCH))
+                ring = k;
+        }
+        if (ring && ring->id == px->session_keyring)
+            return 0;
+        if (!ring) {
+            rc = allocate(&ring, K_RING, name, c->uid, c->gid);
+            if (rc)
+                return rc;
+            ring->named_session = true;
+            ring->perm |= LX_KEY_CAN_LINK << 16;
+        }
+    } else {
+        int rc = allocate(&ring, K_RING, "_ses", c->fsuid, c->fsgid);
+        if (rc)
+            return rc;
+    }
+    px->session_keyring = ring->id;
+    return ring->id;
+}
+
 static int64_t control(key_access *access, const uint64_t a[6])
 {
     key *k, *ring;
@@ -619,16 +655,7 @@ static int64_t control(key_access *access, const uint64_t a[6])
     case LX_KEY_GET_RING:
         rc = use_key(access, id, a[2] != 0, LX_KEY_CAN_SEARCH, true, &k);
         return rc ? rc : k->id;
-    case LX_KEY_JOIN: {
-        if (a[1])
-            return -L_ENOTSUP;
-        const lx_cred *c = &access->px->cred;
-        rc = allocate(&k, K_RING, "_ses", c->fsuid, c->fsgid);
-        if (rc)
-            return rc;
-        access->px->session_keyring = k->id;
-        return k->id;
-    }
+    case LX_KEY_JOIN: return join_session(access, a[1]);
     case LX_KEY_READ:
         return read_key(access, a);
     case LX_KEY_DESCRIBE: {

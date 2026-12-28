@@ -1,16 +1,37 @@
 #[test]
 fn futex_argument_checks_match_linux() {
-    check_static("futex-args", include_bytes!("futex-args.c"), "-DDIVERGENCE=0");
+    check_static(
+        "futex-args",
+        include_bytes!("futex-args.c"),
+        "-DDIVERGENCE=0",
+    );
+}
+
+#[test]
+fn named_session_keyring_can_be_rejoined() {
+    check_static(
+        "keyring-named",
+        include_bytes!("keyring-named.c"),
+        "-mno-sse",
+    );
 }
 
 #[test]
 fn seccomp_tsync_applies_the_filter_and_no_new_privs_to_existing_threads() {
-    check_static("seccomp-sync", include_bytes!("seccomp-tsync.c"), "-DDIVERGENCE=0");
+    check_static(
+        "seccomp-sync",
+        include_bytes!("seccomp-tsync.c"),
+        "-DDIVERGENCE=0",
+    );
 }
 
 #[test]
 fn seccomp_tsync_reports_a_divergent_thread_without_modifying_other_threads() {
-    check_static("seccomp-diverge", include_bytes!("seccomp-tsync.c"), "-DDIVERGENCE=1");
+    check_static(
+        "seccomp-diverge",
+        include_bytes!("seccomp-tsync.c"),
+        "-DDIVERGENCE=1",
+    );
 }
 
 fn check_static(name: &str, source: &[u8], arg: &str) {
