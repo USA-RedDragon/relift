@@ -54,8 +54,8 @@ def toc_case(selected):
     return p.finish(guarded_backup=False)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def media_main(description, cases):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("bios", nargs="*", type=Path)
     parser.add_argument("--relift", default="relift")
     parser.add_argument("--timeout", type=int, default=580)
@@ -63,9 +63,9 @@ def main():
     if args.timeout <= 0:
         return 2
     cli = shutil.which(args.relift)
-    cases = [("DRVINIT", toc_case(DRVINIT)), ("CDBTOCREAD", toc_case(CDBTOCREAD))]
     return run_group(cases, args.bios or [None], str(Path(cli).resolve()) if cli else None, args.timeout, prepare)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    cases = [("DRVINIT", toc_case(DRVINIT)), ("CDBTOCREAD", toc_case(CDBTOCREAD))]
+    raise SystemExit(media_main(__doc__, cases))

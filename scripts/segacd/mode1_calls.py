@@ -86,10 +86,10 @@ class Program:
         self.selected = True
         self.status(ACTIVE)
 
-    def call(self, selector, a0=None, a1=None, *, d1=None, carry=None, entry=0x5F16):
+    def call(self, selector, a0=None, a1=None, *, d1=None, carry=None, entry=0x5F16, setup_tag=None):
         if not self.selected:
-            self.setup = selector
-            self.status(SETUP | selector)
+            self.setup = selector if setup_tag is None else setup_tag
+            self.status(SETUP | self.setup)
         if a0 is not None:
             self.emit(0x41F9, a0 >> 16, a0)
         if a1 is not None:
@@ -293,7 +293,8 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
         return "pass"
     selector = status & 0xFF
     setup = status & 0xFF00
-    name = NAMES[selector] if selector < len(NAMES) else {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x80: "CDBCHK"}.get(selector)
+    cd_setup = {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x11: "MSCPLAY", 0x80: "CDBCHK", 0xC3: "MSCPAUSEON"}
+    name = NAMES[selector] if selector < len(NAMES) else cd_setup.get(selector)
     if setup == SETUP_MISMATCH and name:
         return f"not run: setup mismatch in {name}"
     if setup == SETUP and name:
