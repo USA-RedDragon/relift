@@ -3798,6 +3798,186 @@ refs = ["ppu-dmg-palettes-cgb.png"]
 timeout_frames = 8
 
 [[case]]
+id = "ppu-obp0-scanline-dmg"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-mgb"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-sgb"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-sgb2"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-cgb0"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-cgbb"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-cgb"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-cgbe"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp0-scanline-agb"
+rom = "ppu-obp0-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-dmg"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-mgb"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-sgb"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-sgb2"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-cgb0"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-cgbb"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-cgb"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-cgbe"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-obp1-scanline-agb"
+rom = "ppu-obp1-scanline.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-obp-scanline.png"]
+timeout_frames = 8
+
+[[case]]
 id = "reg-lcd-bus-dmg-dmg"
 rom = "register-lcd-bus.gb"
 local = true

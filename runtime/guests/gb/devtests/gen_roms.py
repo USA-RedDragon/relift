@@ -1549,6 +1549,33 @@ def ppu_dmg_palette_selectors_reference(x, y, cgb, objects=True):
     return bg[tile_index]
 
 
+def ppu_obp_scanline(slot):
+    """Isolate one OBP register while the other retains its own shade order."""
+    active = 0xFF48 + slot
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0)
+    code += fill_pairs(0x8000, 8, 0, 0) + fill_pairs(0x8010, 8, 0x33, 0x0F)
+    code += copy(0x4000, 0x9800, 1024) + copy(0x4400, 0xFE00, 160)
+    code += write(active, 0xE7) + write(0xFF49 - slot, 0x9C)
+    code += write(0xFF40, 0x93)
+    loop = 0x150 + len(code)
+    code += bytes.fromhex("f0 44 fe 47 20 fa") + wait_stat(3) + bytes(14)
+    code += write(active, 0x6C) + wait_stat(1) + write(active, 0xE7)
+    code += bytes([0xC3, loop & 255, loop >> 8])
+    sprites = bytes(v for y in (64, 72) for x in (8, 136) for v in (y + 16, x + 8, 1, slot * 16)) + bytes(144)
+    return cartridge([(0x150, code), (0x4000, bytes(1024)), (0x4400, sprites)])
+
+
+def ppu_obp_scanline_reference(x, y):
+    """Transparent color zero and a write between the left and right pixels of line 71."""
+    gray = (255, 170, 85, 0)
+    index = x % 8 // 2
+    if not (64 <= y < 80 and (8 <= x < 16 or 136 <= x < 144) and index):
+        return (255,) * 3
+    changed = y > 71 or y == 71 and x >= 136
+    return (gray[4 - index if changed else index],) * 3
+
+
 def register_lcd_bus(cgb):
     """Pan Docs Memory Map, Accessing VRAM and OAM, and Palettes."""
     failures = []
@@ -1769,6 +1796,8 @@ ROMS = {
     "ppu-dmg-palettes.gb": lambda: ppu_dmg_palette_selectors(False),
     "ppu-dmg-palettes-compat.gb": lambda: ppu_dmg_palette_selectors(False, False),
     "ppu-dmg-palettes.gbc": lambda: ppu_dmg_palette_selectors(True),
+    "ppu-obp0-scanline.gb": lambda: ppu_obp_scanline(0),
+    "ppu-obp1-scanline.gb": lambda: ppu_obp_scanline(1),
     "register-lcd-bus.gb": lambda: register_lcd_bus(False),
     "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,
@@ -2726,6 +2755,7 @@ def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     write_rgb_png(os.path.join(out, "ppu-lcdc0-monochrome.png"), ppu_lcdc0_monochrome_reference)
+    write_rgb_png(os.path.join(out, "ppu-obp-scanline.png"), ppu_obp_scanline_reference)
     for color, name, objects in ((False, "dmg", True), (True, "cgb", True), (False, "compat", False)):
         write_rgb_png(os.path.join(out, f"ppu-dmg-palettes-{name}.png"),
                       lambda x, y: ppu_dmg_palette_selectors_reference(x, y, color, objects))

@@ -91,8 +91,6 @@ registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 re
 registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
 registers	partial	0xFF45	Add directed writable readback and coincidence/STAT edge when LYC changes during LCD off and re-enable.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
-registers	partial	0xFF48	Lifted monochrome and native CGB cases distinguish OBP0 shade fields, color-zero transparency and native CRAM. Need a compatibility palette oracle for OBP0 and an isolated mid-line latency check.
-registers	partial	0xFF49	Lifted monochrome and native CGB cases distinguish OBP1 shade fields, color-zero transparency and native CRAM. Need a compatibility palette oracle for OBP1 and an isolated mid-line latency check.
 registers	partial	0xFF4A	Add timed WY latch and reset comparison across DMG and CGB, with late writes before/after comparator.
 registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
 registers	partial	0xFF4C	Boot-time KEY0 is not directly exercised by exact runtime; HLE selects from header. Add post-lock read/write ABI probe; a pre-lock test needs a reachable initialization path.
@@ -120,7 +118,6 @@ registers	partial	mbc5:0x2000	ABI changes a low selector to 3 and lifted test us
 registers	partial	mbc5:0x3000	Need 512-bank fixture comparing banks 0/100 and FF/1FF, mask upper seven bits, and preserve the low byte.
 modes	partial	ppu.cgbdmg	Header compatibility gate is not title/hash/key selection evidence. Add exact CGB-compat frames for known Nintendo title, fallback, and override when exposed.
 modes	partial	ppu.cgbpal	Add independent BG/OBJ auto-increment/wrap, RGB555 known ramp and blocked read/write render controls.
-modes	partial	ppu.dmgpal	Add all four BGP and each OBJ palette bit-field mapping with transparency and CGB-native control.
 modes	partial	ppu.lcdoff	Powering off incidental to those ROMs. Add DMG and CGB LCD off/on assertions for LY, STAT, blank/repeated frame, and first-frame timing.
 modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX and verify remaining dots to next mode 2.
 modes	partial	ppu.mode1	Cadence and late LY states are not a complete 4560-dot VBlank proof; add both VBlank endpoint timestamps and all ten lines.

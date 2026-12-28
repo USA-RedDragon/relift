@@ -843,7 +843,9 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF46
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF47
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF47
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF48
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF48
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF49
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF49
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4A
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4B
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4C
@@ -915,6 +917,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	model.gba
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.cgbdmg
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.cgbpal
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.dmgpal
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.dmgpal
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.lcdoff
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.mode0
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.mode1
