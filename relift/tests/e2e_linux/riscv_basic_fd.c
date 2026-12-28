@@ -41,6 +41,9 @@
 #define N_FTRUNCATE 46
 #define N_FSYNC 82
 #define N_FDATASYNC 83
+#define N_LINKAT 37
+#define N_FACCESSAT 48
+#define N_FCHMODAT 53
 #if __riscv_xlen == 32
 #define MMAP_OFF 1
 #else
@@ -102,6 +105,9 @@ static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 #define N_FTRUNCATE 77
 #define N_FSYNC 74
 #define N_FDATASYNC 75
+#define N_LINKAT 265
+#define N_FACCESSAT 269
+#define N_FCHMODAT 268
 #define MMAP_OFF 4096
 
 static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
@@ -299,6 +305,30 @@ static long offset_calls(void)
     return 0;
 }
 
+static long hard_link_calls(void)
+{
+    static const char file[] = "hardlink-source", alias[] = "hardlink-alias", text[] = "marker";
+    long fd = call4(N_OPENAT, -100, (long)file, 0101, 0600);
+    if (fd < 0 || call4(N_WRITE, fd, (long)text, 1, 0) != 1 || call4(N_CLOSE, fd, 0, 0, 0))
+        return 49;
+    if (call6(N_LINKAT, -100, (long)file, -100, (long)alias, 0, 0) ||
+        call6(N_LINKAT, -100, (long)file, -100, (long)alias, 0, 0) != -17)
+        return 50;
+    if (call4(N_FACCESSAT, -100, (long)alias, 0, 0) || call4(N_FCHMODAT, -100, (long)alias, 0640, 0))
+        return 51;
+    static unsigned char stx[256];
+    if (call6(N_STATX, -100, (long)file, 0, 0x7ff, (long)stx, 0) || stx[16] != 2 || stx[28] != 0xa0)
+        return 52;
+    if (call4(N_UNLINKAT, -100, (long)file, 0, 0) || call4(N_FACCESSAT, -100, (long)file, 0, 0) != -2)
+        return 53;
+    fd = call4(N_OPENAT, -100, (long)alias, 0, 0);
+    char byte;
+    if (fd < 0 || call4(N_READ, fd, (long)&byte, 1, 0) != 1 || byte != 'm' ||
+        call4(N_CLOSE, fd, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)alias, 0, 0))
+        return 54;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -338,7 +368,9 @@ static long run(void)
         rc = path_calls();
     if (!rc)
         rc = descriptor_calls();
-    return rc ? rc : offset_calls();
+    if (!rc)
+        rc = offset_calls();
+    return rc ? rc : hard_link_calls();
 }
 
 __attribute__((noreturn)) void _start(void)

@@ -135,6 +135,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 34: return lx_dispatch(c, mem, NR_mkdirat, a);
     case 35: return lx_dispatch(c, mem, NR_unlinkat, a);
     case 36: return lx_dispatch(c, mem, NR_symlinkat, a);
+    case 37: return lx_dispatch(c, mem, NR_linkat, a);
     case 39: return lx_dispatch(c, mem, NR_umount2, a);
     case 40: return lx_dispatch(c, mem, NR_mount, a);
     case 46: {
@@ -143,8 +144,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         uint64_t b[6] = { a[0], ((uint64_t)(uint32_t)a[2] << 32) | (uint32_t)a[1] };
         return lx_dispatch(c, mem, NR_ftruncate, b);
     }
+    case 48: return lx_dispatch(c, mem, NR_faccessat, a);
     case 49: return lx_dispatch(c, mem, NR_chdir, a);
     case 50: return lx_dispatch(c, mem, NR_fchdir, a);
+    case 53: return lx_dispatch(c, mem, NR_fchmodat, a);
     case 56: return lx_dispatch(c, mem, NR_openat, a);
     case 57: return lx_dispatch(c, mem, NR_close, a);
     case 59: return lx_dispatch(c, mem, NR_pipe2, a);
