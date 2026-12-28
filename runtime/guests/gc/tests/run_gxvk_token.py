@@ -14,6 +14,7 @@ MODES = (
     '--failure-create-exit',
 )
 LOSS = ('--failure-older-lost', '--failure-pair-lost')
+ALLOWED_UNSUPPORTED = {}
 STOP = ['relift stop report 1', 'kind: gc-gx',
         'summary: Cannot resolve a deferred EFB copy into guest RAM']
 
@@ -54,6 +55,17 @@ def run(binary, fifo, mode):
         name = mode or 'texture matrix'
         if problems:
             raise SystemExit(f'gxvk token {name}: {"; ".join(problems)}\n{child.stdout}{child.stderr}')
+        detail = '\n'.join(line for line in (child.stdout + '\n' + child.stderr).splitlines()
+                           if line.startswith('unsupported:'))
+        if detail:
+            reason = ALLOWED_UNSUPPORTED.get(mode, '').strip()
+            message = f'gxvk token {name}: UNSUPPORTED: {detail.removeprefix("unsupported:").strip()}'
+            if reason:
+                message += f' (allowed: {reason})'
+            if os.environ.get('RELIFT_CI') == '1' and not reason:
+                raise SystemExit(message)
+            print(message, flush=True)
+            return
         print(f'gxvk token {name}: PASS', flush=True)
 
 

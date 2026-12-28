@@ -354,7 +354,7 @@ static void fallback_cases(rl_gxvk *g)
         rl_wstamp_resolve(tracker, RL_GC_MEM1_CACHED + c.dest, sizeof expected);
         assert(!memcmp(ram + c.dest, expected, sizeof expected));
     }
-    puts("unsupported: 9 CPU tile comparisons exact, no new token");
+    puts("fallback: 9 CPU tile comparisons exact, no new token");
 }
 
 /* Vulkan failure interception: return the selected error to the real renderer.
