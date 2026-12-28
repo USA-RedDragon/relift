@@ -885,25 +885,27 @@ The [input evidence table](docs/coverage/3ds/INPUT-58.md) gives the missing fact
 
 For audio, start with [DSP](https://www.3dbrew.org/wiki/DSP_Services), [CSND](https://www.3dbrew.org/wiki/CSND_Services) and [MIC](https://www.3dbrew.org/wiki/MIC_Services). [libctru](https://github.com/devkitPro/libctru/tree/master/libctru/source/services) supplies client call shapes, not all failure behavior. The [Azahar DSP service](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/dsp/dsp_dsp.cpp) does not implement forced routing. Its [microphone service](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/mic/mic_u.cpp) names command 10 as a version setter, whereas 3dbrew describes a flag.
 
+Software prerequisites also block four rows below: `dsp::DSP:0x0001` and `dsp::DSP:0x0003` need a shared scheduler for pipe-mode mailbox producers and consumers; `dsp::DSP:0x0018` needs guest-physical provenance outside LINEAR and VRAM; `mic:u:0x000F` needs a virtual shell-state source shared with PTM. The measurements in the table cover the remaining hardware contract, not those missing runtime paths.
+
 | ID | Missing evidence |
 |---|---|
-| `csnd:SND:0x0004` | Determine direct packet layout and ordering relative to a pending shared command list. |
+| `csnd:SND:0x0004` | Determine the Offset3 direct packet field order and byte count, accepted channel indices, equal-priority behavior, and ordering relative to a pending shared command list. |
 | `csnd:SND:0x0003` | Measure noise seed, feedback taps, update rate and restart phase on channels 14–15, and low/high output levels on square channels 8–13. For capture commands 0x100–0x106, check the input route, first sample, wrap or stop behavior, and when the position and completion state become visible. [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) gives duty and command fields but not noise feedback, analog level or capture timing. [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/audio_core/csnd.cpp) does not synthesize PSG. |
-| `csnd:SND:0x0005` | Measure channel mask for a second session, with system audio active and after release. |
-| `csnd:SND:0x000C` | Determine whether reset clears channel and capture leases, queued commands and status bytes. |
+| `csnd:SND:0x0005` | Compare first and second session masks with system audio active; release one session and repeat to see whether the other session's allocation changes. |
+| `csnd:SND:0x000C` | Determine whether reset clears channel and capture leases, queued commands and status bytes, and whether another open session is affected. |
 | `dsp::DSP:0x0001` | Measure missing-producer timeout and wakeup on teardown for a blocked mailbox read. |
 | `dsp::DSP:0x0003` | Determine full-command wait, cancellation and timeout errors. |
-| `dsp::DSP:0x0005` | Identify FIFO input descriptor, count units and behavior when full. |
-| `dsp::DSP:0x0006` | Identify FIFO output descriptor and short-read count or stall result. |
+| `dsp::DSP:0x0005` | Identify FIFO target selector, input descriptor and count units; distinguish a partial write from the full-buffer result. |
+| `dsp::DSP:0x0006` | Identify FIFO target selector, output descriptor and count units; distinguish empty/short results, actual count and stalls. |
 | `dsp::DSP:0x0018` | Determine accepted aliases and errors for non-linear process pages. |
-| `dsp::DSP:0x0019` | Determine which virtual alias wins when multiple map a physical page and what an unmapped request returns. |
+| `dsp::DSP:0x0019` | Map two virtual aliases to one physical page and identify the returned alias; record the result and reply word for an unmapped physical page. |
 | `dsp::DSP:0x001A` | Record I2S1 coefficient order, signed scale, history reset and saturation. |
-| `dsp::DSP:0x001B` | Record I2S2 coefficient order and whether it shares I2S1 history. |
-| `dsp::DSP:0x001C` | Establish EQ stage order and rounding between stages. |
-| `dsp::DSP:0x001D` | Check permitted SPI2 read ranges, length encoding and error descriptor. |
-| `dsp::DSP:0x001E` | Check permitted SPI2 write ranges and refusal behavior without probing undocumented hardware writes. |
+| `dsp::DSP:0x001B` | Record I2S2 coefficient order, signed scale, history reset and saturation; test whether I2S1 state is independent. |
+| `dsp::DSP:0x001C` | Establish EQ coefficient layout, stage order, rounding, saturation and history reset. |
+| `dsp::DSP:0x001D` | Check permitted SPI2 read ranges, length encoding, output descriptor, and result and bytes returned on refusal. |
+| `dsp::DSP:0x001E` | Check permitted SPI2 write ranges, length encoding, descriptor and refusal result using only documented safe operations. |
 | `mic:u:0x0008` | Determine gain mapping and clipping threshold on a known input. |
-| `mic:u:0x000C` | Record fixed-point IIR rounding, saturation and history on restart. |
+| `mic:u:0x000C` | Record IIR coefficient layout, fixed-point rounding, saturation and history on restart. |
 | `mic:u:0x000D` | Measure clamp transfer curve independently of gain. |
 | `mic:u:0x000F` | Check whether closing the shell stops, suspends or preserves a transfer in each mode, and what wakes the event. |
 | `mic:u:0x0010` | Resolve version versus inverted zero flag: compare subsequent service behavior for zero and two different nonzero inputs. |
@@ -957,16 +959,18 @@ Use authored, authorized homebrew and record model, firmware, access permissions
 
 - `srv::0x000C`, `srv::0x000D`: Measure semaphore saturation when notifications have been removed without consuming wait permits, including the returned recipient count for `0x000D`. See [SRV notifications](docs/coverage/3ds/SRV-NOTIFICATIONS.md).
 
-- `csnd:SND:0x0003`: Compare channel status +8 after a block change and status dump: [3dbrew](https://www.3dbrew.org/wiki/CSND_Shared_Memory) describes an address; [Azahar](https://github.com/azahar-emu/azahar/blob/master/src/core/hle/service/csnd/csnd_snd.cpp) writes zero.
-- `csnd:SND:0x0004`: Determine direct packet layout and ordering relative to a pending shared command list.
-- `csnd:SND:0x000C`: Determine whether reset clears channel and capture leases, queued commands and status bytes.
-- `dsp::DSP:0x0005`: Identify FIFO input descriptor, count units and behavior when full.
-- `dsp::DSP:0x0006`: Identify FIFO output descriptor and short-read count or stall result.
+- `csnd:SND:0x0003`: Check playback status +8 with a nonzero sentinel across idle, mid-buffer, buffer switch and stop. Measure PSG noise seed/taps/rate/restart phase, square levels and capture input route, first sample, wrap/stop, cursor and completion as separate tests (see table above).
+- `csnd:SND:0x0004`: Determine Offset3 packet field order and size, channel bounds, equal-priority behavior and ordering relative to a pending shared list.
+- `csnd:SND:0x0005`: Compare first and second session masks with system audio active; test the effect of release on both clients.
+- `csnd:SND:0x000C`: Determine whether reset clears channel/capture leases and queued lists/status, including any effect on another session.
+- `dsp::DSP:0x0005`: Identify FIFO target selector, input descriptor and count units; distinguish partial write from the full-buffer result.
+- `dsp::DSP:0x0006`: Identify FIFO target selector, output descriptor and count units; distinguish empty/short results, actual count and stalls.
+- `dsp::DSP:0x0019`: Identify the selected virtual alias for a physical page mapped twice, and the result/reply for an unmapped physical page.
 - `dsp::DSP:0x001A`: Record I2S1 coefficient order, signed scale, history reset and saturation.
-- `dsp::DSP:0x001B`: Record I2S2 coefficient order and whether it shares I2S1 history.
-- `dsp::DSP:0x001C`: Establish EQ stage order and rounding between stages.
-- `dsp::DSP:0x001D`: Check permitted SPI2 read ranges, length encoding and error descriptor.
-- `dsp::DSP:0x001E`: Check permitted SPI2 write ranges and refusal behavior without probing undocumented hardware writes.
+- `dsp::DSP:0x001B`: Record I2S2 coefficient order, signed scale, history reset and saturation; test independence of I2S1 state.
+- `dsp::DSP:0x001C`: Establish EQ coefficient layout, stage order, rounding, saturation and history reset.
+- `dsp::DSP:0x001D`: Check permitted SPI2 read ranges, length encoding, output descriptor, and result and bytes returned on refusal.
+- `dsp::DSP:0x001E`: Check permitted SPI2 write ranges, length encoding, descriptor and refusal result using only documented safe operations.
 - `dsp::DSP:0x0020`: Compare output on speakers and jack with forcing on and off. Check whether the reported insertion bit changes and what an invalid value returns.
 - `hid:USER:0x0001`: Does the service ignore, sign-extend or reject high halves? CFG stores s16, not evidence of IPC narrowing.
 - `hid:USER:0x0002`: Which CFG copy is reloaded? Check result with no calibration and whether an active contact changes immediately.
