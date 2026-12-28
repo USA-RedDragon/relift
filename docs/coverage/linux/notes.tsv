@@ -100,6 +100,7 @@ syscalls-mips-n64	partial	5070	descriptor duplication, close-on-exec and status 
 syscalls-mips-n64	partial	5252	regular files with AT_SYMLINK_NOFOLLOW are tested; flags beyond no-follow and empty-path stop by name
 syscalls-mips-n64	partial	5222	CLOCK_REALTIME and the guest timespec width are tested
 syscalls-mips-n64	partial	5015	TCGETS and TIOCGWINSZ terminal checks and FIONREAD are tested; other requests stop by name
+isa-mips32r2	partial	ll sc	word reservations are tested for one thread, including mismatches and reuse; delay slots and competing writers are not covered
 isa-mips64r2	partial	bne	the startup fixtures exercise the not-taken path; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	beq bltz bgez bgtz blez	taken and untaken paths with ordinary delay slots are tested in both byte orders; a transfer or syscall in the delay slot stops by name
 isa-mips64r2	partial	j jal jr jalr	direct and indirect calls and returns with ordinary delay slots are tested; alternate JALR link registers, hazard barriers and a transfer or syscall in the delay slot stop by name
