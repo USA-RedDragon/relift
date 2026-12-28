@@ -1357,3 +1357,33 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 timeout_cycles = 842688
+
+[[case]]
+id = "ppu-lcdc0-cgb-compat"
+rom = "ppu-lcdc0-monochrome.gb"
+mode = "dmg"
+hardware = "cgb"
+local = true
+protocol = "png_layout"
+refs = ["ppu-lcdc0-monochrome.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-lcdc0-sgb"
+rom = "ppu-lcdc0-monochrome.gb"
+mode = "dmg"
+hardware = "sgb"
+local = true
+protocol = "png_layout"
+refs = ["ppu-lcdc0-monochrome.png"]
+timeout_frames = 6
+
+[[case]]
+id = "ppu-lcdc0-sgb2"
+rom = "ppu-lcdc0-monochrome.gb"
+mode = "dmg"
+hardware = "sgb2"
+local = true
+protocol = "png_layout"
+refs = ["ppu-lcdc0-monochrome.png"]
+timeout_frames = 6

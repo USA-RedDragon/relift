@@ -182,5 +182,3 @@ modes	partial	ppu.oam-corruption-bug.oam-corruption-bug	Lifted Mode 2 writes and
 modes	partial	ppu.oam-corruption-bug.accurate-description	Lifted tests independently cover blocked writes and standalone pre-address IDU writes in Mode 2; ordinary OAM read mutations and all register sources are not isolated.
 modes	partial	ppu.oam-corruption-bug.affected-operations	Lifted writes and standalone or post-adjust HL operations are exercised. CALL/RST/IRQ/RET and opcode/operand fetches into OAM lack exact lifted evidence.
 modes	partial	ppu.oam-corruption-bug.corruption-patterns	Regular interior Mode 2 write tests assert the complete 160-byte result while varying both CPU address and data. Read and mixed read/IDU row patterns are still unproven.
-modes	partial	ppu.lcdc.lcdc-0-bg-and-window-enable-priority	Lifted DMG and native CGB frames prove blanking and priority override; CGB compatibility and SGB still need the same explicit layer assertion.
-modes	partial	ppu.tile-data.vram-tile-data	Lifted frames cover BG/window addressing, CGB bank selection and OBJ independence from LCDC.4. Add an isolated OBJ selector in tile IDs 128–255.

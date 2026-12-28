@@ -455,6 +455,7 @@ def ppu_layers():
                         (0x8060, 3), (0x9020, 2), (0x9030, 3), (0x8800, 1)):
         main += solid(addr, shade)
     main += fill_pairs(0x8070, 8, 0x0F, 0)
+    main += fill_pairs(0x8FE0, 8, 0x55, 0) + fill_pairs(0x8FF0, 8, 0xAA, 0)
     background = bytearray([2] * 1024)
     window = bytearray([3] * 1024)
     for row in range(32):
@@ -464,8 +465,8 @@ def ppu_layers():
     attrs = bytes(4) + b"\x80" + bytes(4) + b"\x08" + bytes(22)
     win_attrs = bytes(3) + b"\x80" + bytes(5) + b"\x08" + bytes(22)
     oam = bytes(v for y in (16, 40, 64, 88, 112)
-                for x, tile, flags in ((16, 2, 128), (32, 7, 0), (88, 2, 128), (104, 7, 0))
-                for v in (y + 16, x + 8, tile, flags)) + bytes(80)
+                for x, tile, flags in ((16, 2, 128), (32, 7, 0), (88, 2, 128), (104, 7, 0), (144, 0xFF, 0))
+                for v in (y + 16, x + 8, tile, flags)) + bytes(60)
     main += copy(0x1000, 0x9800, 2048) + copy(0x1800, 0xFE00, 160)
     alt_tiles = solid(0x8020, 3) + solid(0x9020, 1) + solid(0x8030, 1) + solid(0x9030, 1)
     attr_copy = write(0xFF4F, 1) + copy(0x1900, 0x9800, 2048) + alt_tiles + write(0xFF4F, 0)
@@ -508,10 +509,37 @@ def ppu_layers_reference(x, y, cgb):
     if any(start <= y < start + 8 for start in (16, 40, 64, 88, 112)):
         oam_priority = 16 <= x < 24 or 88 <= x < 96
         attr_priority = cgb and col == (3 if window else 4)
-        visible_obj = oam_priority or 36 <= x < 40 or 108 <= x < 112
+        upper_obj = 144 <= x < 152 and x % 2 == 0
+        visible_obj = oam_priority or 36 <= x < 40 or 108 <= x < 112 or upper_obj
         if visible_obj and (not bg_enabled or not (oam_priority or attr_priority)):
             return obj
     return bgp[shade]
+
+
+def ppu_lcdc0_monochrome():
+    """Pan Docs LCDC.0: monochrome and compatibility modes blank BG/window, not OBJ."""
+    main = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    main += write(0xFF47, 0xE4) + write(0xFF48, 0xE4)
+    main += fill_pairs(0x8010, 8, 255, 0) + fill_pairs(0x8020, 8, 0, 255)
+    main += fill_pairs(0x8030, 8, 255, 255)
+    main += copy(0x1000, 0x9800, 2048) + copy(0x1800, 0xFE00, 160)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF4A, 0) + write(0xFF4B, 87)
+    main += write(0xFF40, 0xF3)
+    loop = 0x150 + len(main)
+    main += bytes([0xF0, 0x44, 0xFE, 71, 0x20, 0xFA]) + wait_stat(0) + write(0xFF40, 0xF2)
+    main += wait_stat(1) + write(0xFF40, 0xF3) + bytes([0xC3, loop & 255, loop >> 8])
+    oam = bytes([32, 24, 3, 0, 32, 104, 3, 0, 112, 24, 3, 0, 112, 104, 3, 0]) + bytes(144)
+    return cartridge([(0x150, main), (0x1000, bytes([1] * 1024 + [2] * 1024)), (0x1800, oam)],
+                     sgb_flag=3, licensee=0x33)
+
+
+def ppu_lcdc0_monochrome_reference(x, y):
+    """The layout oracle distinguishes all four shades without assuming LCD or SGB colors."""
+    if (16 <= x < 24 or 96 <= x < 104) and (16 <= y < 24 or 96 <= y < 104):
+        gray = 0
+    else:
+        gray = 255 if y >= 72 else 170 if x < 80 else 85
+    return (gray, gray, gray)
 
 
 def ppu_oam_scan_writes(cgb):
@@ -612,6 +640,7 @@ ROMS = {
     "ppu-oam-scan-writes.gb": lambda: ppu_oam_scan_writes(True),
     "ppu-oam-scan-writes-compat.gb": lambda: ppu_oam_scan_writes(False),
     "ppu-layers.gb": ppu_layers,
+    "ppu-lcdc0-monochrome.gb": ppu_lcdc0_monochrome,
     "apu-dac-edges.gb": apu_dac_edges,
     "apu-stereo.gb": apu_stereo,
     "apu-length-trigger.gb": apu_length_trigger,
@@ -645,6 +674,7 @@ def solid_png(level):
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
+    write_rgb_png(os.path.join(out, "ppu-lcdc0-monochrome.png"), ppu_lcdc0_monochrome_reference)
     for mode in ("dmg", "cgb"):
         write_rgb_png(os.path.join(out, f"ppu-layers-{mode}.png"),
                       lambda x, y: ppu_layers_reference(x, y, mode == "cgb"))
