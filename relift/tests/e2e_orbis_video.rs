@@ -23,11 +23,13 @@ fn image(scene: Scene) -> Vec<u8> {
     let status = attributes + 128;
     let pixels = attributes + 0x4000;
     let mut data = vec![0u8; (0x4000 + HEIGHT * PITCH * 4) as usize];
-    for (word, value) in data
-        .chunks_exact_mut(4)
+    let (words, remainder) = data.as_chunks_mut::<4>();
+    assert!(remainder.is_empty());
+    for (word, value) in words
+        .iter_mut()
         .zip([0x8000_0000, 1, 0, WIDTH, HEIGHT, PITCH])
     {
-        word.copy_from_slice(&value.to_le_bytes());
+        *word = value.to_le_bytes();
     }
     data[40..64].fill(0xa5);
     data[64..72].copy_from_slice(&u64::from(pixels).to_le_bytes());
@@ -58,8 +60,10 @@ fn image(scene: Scene) -> Vec<u8> {
         let vs = attributes + 0x100;
         let ps = attributes + 0x200;
         let mut words = |off: usize, words: &[u32]| {
-            for (slot, word) in data[off..].chunks_exact_mut(4).zip(words) {
-                slot.copy_from_slice(&word.to_le_bytes());
+            let (slots, remainder) = data[off..].as_chunks_mut::<4>();
+            assert!(remainder.is_empty());
+            for (slot, word) in slots.iter_mut().zip(words) {
+                *slot = word.to_le_bytes();
             }
         };
         words(
