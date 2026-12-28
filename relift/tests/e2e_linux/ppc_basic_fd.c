@@ -176,6 +176,55 @@ static long file_allocation_calls(void)
     return rc ? rc : call4(N_CLOSE, fd, 0, 0, 0) ? 45 : 0;
 }
 
+struct vec { void *base; unsigned long len; };
+
+static long vcall(long nr, long fd, struct vec *vec, unsigned long long off)
+{
+#if defined(__powerpc__)
+    return call6(nr, fd, (long)vec, 2, (long)off, (long)(off >> 32), 0);
+#else
+    return call6(nr, fd, (long)vec, 2, (long)off, 0, 0);
+#endif
+}
+
+static long vector_file_calls(void)
+{
+#if defined(__powerpc__)
+    enum { readv_at = 320, writev_at = 321, readv2_at = 380, writev2_at = 381, seek = 19, large = 0200000 };
+#else
+    enum { readv_at = 295, writev_at = 296, readv2_at = 327, writev2_at = 328, seek = 8, large = 0 };
+#endif
+    static const char filename[] = "vectors";
+    const unsigned long long off = (1ULL << 32) + 8192;
+    char x = 'a', y = 'z';
+    struct vec vecs[2] = { { &x, 1 }, { &y, 1 } };
+    long fd = call4(N_OPENAT, -100, (long)filename, 0102 | large, 0600);
+    if (fd < 0)
+        return 49;
+    if (vcall(writev_at, fd, vecs, off) != 2 || call4(seek, fd, 0, 1, 0))
+        return 50;
+    x = y = 0;
+    if (vcall(readv_at, fd, vecs, off) != 2 || x != 'a' || y != 'z' || call4(seek, fd, 0, 1, 0))
+        return 51;
+#if defined(__powerpc__)
+    unsigned long long end = 0;
+    if (call5(140, fd, 0, 0, (long)&end, 2) || end != off + 2)
+        return 54;
+#else
+    if ((unsigned long long)call4(seek, fd, 0, 2, 0) != off + 2)
+        return 54;
+#endif
+    if (call4(seek, fd, 0, 0, 0))
+        return 54;
+    if (vcall(writev2_at, fd, vecs, ~0ULL) != 2 || call4(seek, fd, 0, 1, 0) != 2 || call4(seek, fd, 0, 0, 0))
+        return 52;
+    x = y = 0;
+    if (vcall(readv2_at, fd, vecs, ~0ULL) != 2 || x != 'a' || y != 'z' || call4(seek, fd, 0, 1, 0) != 2 ||
+        call4(N_CLOSE, fd, 0, 0, 0))
+        return 53;
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -275,7 +324,9 @@ static long run(void)
     if (call4(N_CLOSE, fd, 0, 0, 0))
         return 9;
     rc = memory_lock_calls();
-    return rc ? rc : file_allocation_calls();
+    if (!rc)
+        rc = file_allocation_calls();
+    return rc ? rc : vector_file_calls();
 }
 
 #if defined(__x86_64__)

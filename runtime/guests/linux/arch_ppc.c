@@ -389,6 +389,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     case PPC_readv: id = NR_readv; break;
     case PPC_writev: id = NR_writev; break;
+    case PPC_preadv:
+    case PPC_pwritev:
+    case PPC_preadv2:
+    case PPC_pwritev2:
+        id = nr == PPC_preadv ? NR_preadv : nr == PPC_pwritev ? NR_pwritev : nr == PPC_preadv2 ? NR_preadv2 : NR_pwritev2;
+        b[3] = pair(a[4], a[3]);
+        b[4] = nr == PPC_preadv2 || nr == PPC_pwritev2 ? a[5] : 0;
+        break;
     case PPC_stat64:
     case PPC_lstat64:
         id = NR_newfstatat;
