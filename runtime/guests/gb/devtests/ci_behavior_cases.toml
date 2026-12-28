@@ -4198,3 +4198,41 @@ protocol = "sram"
 refs = ["gbc-hw-tests/dma/hdma_start_3/real_gba_sp.sav"]
 cart = "lazy_sram_cs"
 timeout_frames = 30
+
+[[case]]
+id = "hw-printer-detect"
+rom = "printer-detect.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+device = "printer"
+protocol = "mem"
+addr = 0xFF82
+expect = 0x42
+timeout_frames = 50
+
+[[case]]
+id = "hw-printer-paper-raw"
+rom = "printer-raw.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+device = "printer"
+protocol = "printer"
+addr = 0xFF82
+expect = 0x42
+timeout_frames = 50
+refs = ["printer-paper.bin"]
+
+[[case]]
+id = "hw-printer-paper-compressed"
+rom = "printer-compressed.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+device = "printer"
+protocol = "printer"
+addr = 0xFF82
+expect = 0x42
+timeout_frames = 50
+refs = ["printer-paper.bin"]

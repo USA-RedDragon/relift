@@ -816,6 +816,45 @@ def sgb_packet_format_png(pending):
     return raster_png(b"".join(color(x, y) for y in range(144) for x in range(160)), channels=3)
 
 
+def printer_packet(command, payload=b"", compressed=False, before=0):
+    """Wire packet and independent expected replies through its status byte."""
+    body = struct.pack("<BBH", command, compressed, len(payload)) + payload
+    checksum = sum(body) & 0xFFFF
+    wire = b"\x88\x33" + body + struct.pack("<H", checksum) + b"\x00\x00"
+    replies = bytes(len(wire) - 2) + bytes([0x81, before])
+    return bytes(value for pair in zip(wire, replies) for value in pair)
+
+
+def printer_fixture(case):
+    """Transmit printer packets from a lifted cartridge's serial port."""
+    first = bytes([0x55, 0x33]) * 8
+    last = bytes([0x96, 0x5A]) * 8
+    if case == "detect":
+        stream = bytearray(printer_packet(0x0F))
+        stream[1:17:2] = bytes([0xFE]) * 8
+    else:
+        compressed = case == "compressed"
+        data = (bytes([15]) + first + bytes([0xFF, 0]) * 4 + bytes([0xDA, 0, 15]) + last
+                if compressed else first + bytes(608) + last)
+        stream = (printer_packet(1) + printer_packet(4, data, compressed) + printer_packet(4, before=8)
+                  + printer_packet(2, bytes([1, 0x12, 0x1B, 0x40]), before=8) + printer_packet(0x0F, before=6))
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF, 0x21, 0, 0x20, 0x01]) + struct.pack("<H", len(stream) // 2)
+    main += bytes([0xCD, 0, 0x30]) + write(0xFF82, 0x42) + bytes([0x18, 0xFE])
+    loop = bytes([0x2A, 0xE0, 1, 0x3E, 0x81, 0xE0, 2, 0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+                  0xF0, 1, 0x57, 0x2A, 0xFE, 0xFE, 0x28, 4, 0xBA, 0xC2, 0, 0x31,
+                  0x0B, 0x78, 0xB1, 0x20])
+    send = loop + bytes([(-len(loop) - 1) & 255, 0xC9])
+    fail = bytes([0xE0, 0x81, 0x7A, 0xE0, 0x80]) + write(0xFF82, 0xEE) + bytes([0x18, 0xFE])
+    return cartridge([(0x150, main), (0x2000, stream), (0x3000, send), (0x3100, fail)])
+
+
+def printer_reference():
+    """Expected print parameters followed by sixteen independently decoded rows."""
+    left = bytes([3, 2, 1, 0, 3, 2, 1, 0])
+    right = bytes([2, 1, 3, 0, 1, 2, 0, 3])
+    return bytes([1, 0x12, 0x1B, 0x40]) + (left + bytes([3]) * 152) * 8 + (bytes([3]) * 152 + right) * 8
+
+
 def cgb_scratch(cgb, color_hardware=True):
     code = bytearray([0xF3])
     for addr, initial in ((0xFF72, 0), (0xFF73, 0), (0xFF74, 0 if cgb else 0xFF), (0xFF75, 0x8F)):
@@ -1820,6 +1859,11 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    for case in ("detect", "raw", "compressed"):
+        with open(os.path.join(out, f"printer-{case}.gb"), "wb") as f:
+            f.write(printer_fixture(case))
+    with open(os.path.join(out, "printer-paper.bin"), "wb") as f:
+        f.write(printer_reference())
     for case in SGB_PACKET_CASES:
         with open(os.path.join(out, f"sgb-packet-{case}.gb"), "wb") as f:
             f.write(sgb_packet_format_rom(case))

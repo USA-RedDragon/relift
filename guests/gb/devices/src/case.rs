@@ -29,6 +29,8 @@
 //!   all), `cart` (`lazy_sram_cs`) and `mode` (read and ignored: the
 //!   hardware is the machine's, and the colours of a PNG reference decide the colour conversion).
 //! - `device=printer`: attach a Game Boy Printer for this scripted case.
+//!   `protocol=printer` requires a memory verdict (`addr`/`expect`) and one
+//!   `ref`: sheets, margins, palette and exposure bytes, then 160-wide shades.
 //! - `device=ir-rp` or `device=ir-cart`: light the scripted peer for the selected
 //!   infrared port. A passing mooneye case must also light its own emitter.
 //!
@@ -70,6 +72,7 @@ enum Kind {
     Mem {
         addr: u16,
         expect: u8,
+        paper: Option<PathBuf>,
     },
     Mooneye {
         marker: u8,
@@ -306,6 +309,47 @@ fn compare_dump(
     Ok(())
 }
 
+fn compare_printer_paper(m: &mut Rlgbd, path: &std::path::Path) -> Result<(), String> {
+    const WIDTH: usize = 160;
+    let bytes = std::fs::read(path).map_err(|e| format!("could not read printer paper: {e}"))?;
+    let (metadata, shades) = bytes
+        .split_at_checked(4)
+        .ok_or("short printer paper reference")?;
+    if shades.is_empty() || !shades.len().is_multiple_of(WIDTH) {
+        return Err("invalid printer paper reference dimensions".into());
+    }
+    let sheets = m.gb.take_printer_sheets();
+    let [sheet] = sheets.as_slice() else {
+        return Err(format!(
+            "expected one completed printer job, got {}",
+            sheets.len()
+        ));
+    };
+    if [sheet.sheets, sheet.margins, sheet.palette, sheet.exposure] != metadata {
+        return Err("printer paper metadata mismatch".into());
+    }
+    let height = shades.len() / WIDTH;
+    if sheet.width as usize != WIDTH
+        || sheet.height as usize != height
+        || sheet.shades.len() != shades.len()
+    {
+        return Err(format!(
+            "printer paper dimensions: expected {WIDTH}x{height}, got {}x{} with {} shades",
+            sheet.width,
+            sheet.height,
+            sheet.shades.len()
+        ));
+    }
+    for (index, (&want, &got)) in shades.iter().zip(&sheet.shades).enumerate() {
+        if got != want {
+            return Err(format!(
+                "printer paper pixel {index}: expected {want}, got {got}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Case {
     /// Parses `spec` and applies the per-case machine setup.
     pub(crate) fn open(m: &mut Rlgbd, spec: &str) -> Result<Self, String> {
@@ -397,10 +441,21 @@ impl Case {
         };
         let kind = match protocol.as_str() {
             "run" => Kind::Run,
-            "mem" => Kind::Mem {
-                addr: addr.ok_or("mem needs addr")?,
-                expect: expect.ok_or("mem needs expect")?,
-            },
+            "mem" | "printer" => {
+                let paper = if protocol == "printer" {
+                    if !printer || refs.len() != 1 {
+                        return Err("printer needs device=printer and exactly one ref".into());
+                    }
+                    Some(first_ref(&refs)?)
+                } else {
+                    None
+                };
+                Kind::Mem {
+                    addr: addr.ok_or("mem needs addr")?,
+                    expect: expect.ok_or("mem needs expect")?,
+                    paper,
+                }
+            }
             "mooneye" => Kind::Mooneye {
                 marker: marker.unwrap_or(0x40),
             },
@@ -718,7 +773,7 @@ impl Case {
         }
         match &self.kind {
             Kind::Run => self.poll_run(m),
-            Kind::Mem { addr, expect } => {
+            Kind::Mem { addr, expect, .. } => {
                 let (addr, expect) = (*addr, *expect);
                 self.poll_mem(m, addr, expect)
             }
@@ -1066,6 +1121,13 @@ impl Case {
         m.gb.sync_lazy_peripherals();
         let got = m.gb.read_memory(addr);
         if got == expected {
+            if let Kind::Mem {
+                paper: Some(path), ..
+            } = &self.kind
+                && let Err(e) = compare_printer_paper(m, path)
+            {
+                return self.fail(e);
+            }
             self.pass()
         } else if addr == 0xFF82 {
             let actual = m.gb.read_memory(0xFF80);

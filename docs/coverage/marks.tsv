@@ -932,3 +932,5 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-color-palettes.color-form
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-color-palettes.color-format sgb.sgb-color-palettes.translation-of-grayshades-into-colors sgb.sgb-functions.colorized-game-screen
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-packet.command-packet-transfers sgb.sgb-command-packet.packet-format
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-command-packet.packet-format
+guests/gb/devices/src/case.rs	coverage	gb/modes	serial.gameboy-printer.detection
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	serial.gameboy-printer.detection

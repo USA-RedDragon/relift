@@ -197,3 +197,4 @@ modes	partial	sgb.sgb-vram-transfer.vram-transfers	The native device harness che
 modes	partial	sgb.sgb-vram-transfer.transfer-data	Native tests check uploaded data through displayed pixels. Lifted code has not proved the upload layout and transfer data.
 modes	partial	sgb.sgb-vram-transfer.preparing-the-display	Native tests exercise authored transfer displays. A lifted cartridge still needs to set up and verify the transfer with guest instructions.
 modes	partial	sgb.sgb-command-multiplayer.reading-multiple-controllers-joypads	Native ABI tests distinguish every slot's buttons, releases and selection; lifted user builds still cannot bind independent pads.
+modes	partial	serial.gameboy-printer.detection	Lifted scripted attachment proves the $81 reply to STATUS; ordinary player builds cannot attach a printer. The headless paper oracle does not implement printer output UI.
