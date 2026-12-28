@@ -12,10 +12,12 @@ BINARY = Path(sys.argv.pop()).resolve()
 class ReferencePrerequisites(unittest.TestCase):
     def test_missing_references_are_not_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for strict, expected, status in ((False, 0, 'SKIP'), (True, 1, 'FAIL')):
+            for ci, required, expected, status in (
+                ('', '', 0, 'SKIP'), ('1', '', 1, 'FAIL'), ('', '1', 1, 'FAIL'),
+            ):
                 for root in (None, tmp):
-                    with self.subTest(strict=strict, root=root):
-                        env = {**os.environ, 'RELIFT_CI': '1' if strict else ''}
+                    with self.subTest(ci=ci, required=required, root=root):
+                        env = {**os.environ, 'RELIFT_CI': ci, 'RELIFT_PS1_REQUIRE': required}
                         env.pop('RELIFT_VK_REQUIRE', None)
                         env.pop('RELIFT_PS1_TESTS', None)
                         if root is not None:
@@ -34,7 +36,8 @@ class ReferencePrerequisites(unittest.TestCase):
             dst.parent.mkdir(parents=True)
             dst.write_bytes(b'not a PNG')
             run = subprocess.run([BINARY, 'gpu_reference_triangle'], capture_output=True, text=True,
-                                 env={**os.environ, 'RELIFT_CI': '', 'RELIFT_PS1_TESTS': tmp}, timeout=30)
+                                 env={**os.environ, 'RELIFT_CI': '', 'RELIFT_PS1_REQUIRE': '',
+                                      'RELIFT_PS1_TESTS': tmp}, timeout=30)
             self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
             self.assertIn('FAIL gpu_reference_triangle (', run.stdout + run.stderr)
 

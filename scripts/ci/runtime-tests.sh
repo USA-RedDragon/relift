@@ -42,6 +42,8 @@ fi
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} -j"$jobs" CC=clang
 if want default; then
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
+python3 -I runtime/guests/gc/tests/test_run_gxvk_token.py
+python3 -I runtime/guests/ps1/tests/test_gpu_ref_outcomes.py runtime/build/host/ps1_tests
 # The same Switch tests with no Vulkan loader, as on a hosted runner without a GPU stack: a test that needs a
 # host device must skip, not stop on a worker (a host with a device or MoltenVK hides that).
 env -u RELIFT_VK_REQUIRE RELIFT_VIDEO=headless RELIFT_REPORT_DIR="$PWD/runtime/build/host/reports" \

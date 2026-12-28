@@ -77,7 +77,9 @@ static long compare_in(rl_ps1 *m, const char *name, uint32_t rw, uint32_t rh)
         return 0;
     FILE *f = configured ? fopen(path, "rb") : NULL;
     if (!f) {
-        if (!configured || errno == ENOENT || errno == ENOTDIR)
+        bool absent = !configured || errno == ENOENT || errno == ENOTDIR;
+        const char *required = getenv("RELIFT_PS1_REQUIRE");
+        if (absent && !(required && strcmp(required, "1") == 0))
             (void)T_CI_PREREQUISITE(path, false);
         else
             t_fail(__FILE__, __LINE__, path, 0, 0, 0);
