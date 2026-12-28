@@ -1097,3 +1097,104 @@ fn ps5_half_integer_operands_and_destination() {
         assert!(Isa::Ps5.lower(&p, &options()).is_err());
     }
 }
+
+fn fourteen_register_ballot(cmp: u32, ballot: [u64; 2]) {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    use relift_gpu_nv::spirv::op;
+    let code = [
+        0x34020086, 0xdc388030, 0x02000001, 0xbf8c3f70, 0xbe88047e, 0xbe8a03ff, 0x6242861b,
+        0xbe8b03ff, 0x1795ce4a, 0xbeea03ff, 0xaa5533cc, 0xbeeb03ff, 0x379cc9d9, 0x877eff7e,
+        0xace75935, 0x877fff7f, 0x835c91db, cmp, 0xbf800005, 0xbe8c047e, 0xbefe0408, 0xbf800005,
+        0x7e0c020a, 0x7e0e020b, 0x7e10026a, 0x7e12026b, 0x7e14020c, 0x7e16020d, 0x7e18027e,
+        0x7e1a027f, 0xdc788000, 0x00000601, 0xdc788010, 0x00000a01, 0xbbfd0000, 0xbf810000,
+    ];
+    let mut o = Options::compute_wave(2, [99, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0;
+    o.ieee = true;
+    o.dx10_clamp = Some(false);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    let mut words = &spv[5..];
+    let mut wide_constants = Vec::new();
+    let mut interleaved = false;
+    while !words.is_empty() {
+        let len = (words[0] >> 16) as usize;
+        match words[0] as u16 {
+            op::CONSTANT if len == 4 && words[3] == 256 => wide_constants.push(words[2]),
+            op::TYPE_ARRAY if wide_constants.contains(&words[3]) => interleaved = true,
+            _ => {}
+        }
+        words = &words[len..];
+    }
+    assert!(interleaved, "wave64 needs the interleaved VGPR layout");
+    spirv_val(&spv);
+    let mut inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0x69696969; 99 * 16],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let low = [
+        0, 0x8000, 0x7c01, 0xfe02, 0x7e11, 0xfc12, 0x7c00, 0xfc00, 0x3c00, 0xbc00, 1, 0x83ff,
+        0x400, 0x7bff, 0xfbff, 0x3800,
+    ];
+    let high = [
+        0, 0x80000000, 0x7ff00001, 0xfff80000, 0x7ff81000, 0xfff00002, 0x7ff00000, 0xfff00000,
+        0x3ff00000, 0xbff00000, 0, 0x800fffff, 0x100000, 0x7fefffff, 0xffefffff, 0x3fe00000,
+    ];
+    for (lane, row) in inv.mem.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+        for (k, idx) in [lane % 16, (lane * 7 + lane / 16) % 16]
+            .into_iter()
+            .enumerate()
+        {
+            row[12 + 2 * k] = if k == 1 && lane < 24 {
+                1 << (lane % 10)
+            } else if matches!(idx, 0 | 1 | 6 | 7) && !(48..80).contains(&lane) {
+                0
+            } else {
+                low[idx]
+            };
+            row[13 + 2 * k] = high[idx];
+        }
+    }
+    let expected = [
+        [
+            0x6242861b,
+            0x1795ce4a,
+            ballot[0] as u32,
+            (ballot[0] >> 32) as u32,
+            0xace75935,
+            0x835c91db,
+            u32::MAX,
+            u32::MAX,
+        ],
+        [
+            0x6242861b,
+            0x1795ce4a,
+            ballot[1] as u32,
+            (ballot[1] >> 32) as u32,
+            0xace75935,
+            3,
+            u32::MAX,
+            7,
+        ],
+    ];
+    for (wave, mask) in expected.iter().enumerate() {
+        let r = execute_module(&spv, &o, &inv, [0; 3], wave as u32);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+        for (lane, row) in r.mem.as_chunks::<16>().0.iter().enumerate() {
+            if lane / 64 == wave {
+                assert_eq!(&row[..8], mask);
+                assert_eq!(&row[8..], &inv.mem[lane * 16 + 8..lane * 16 + 16]);
+            } else {
+                assert_eq!(row, &inv.mem[lane * 16..lane * 16 + 16]);
+            }
+        }
+    }
+}
+
+#[test]
+fn ps5_wave64_fourteen_register_u64() {
+    fourteen_register_ballot(0x7dc20902, [0x010490930c411025, 0x184051001]);
+}

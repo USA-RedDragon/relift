@@ -721,6 +721,12 @@ impl Tx {
     }
 
     fn array_ptr(&mut self, n: u32, lane: u32) -> u32 {
+        let (n, lane) = if self.wave64 {
+            let base = self.opk(op::SHIFT_LEFT_LOGICAL, lane, 2);
+            (n / 4, self.opk(op::BITWISE_OR, base, n % 4))
+        } else {
+            (n, lane)
+        };
         let var = if let Some(&v) = self.vregs.get(&n) {
             v
         } else {
@@ -728,7 +734,7 @@ impl Tx {
                 a
             } else {
                 let a = self.m.id();
-                let len = self.cu(self.width());
+                let len = self.cu(if self.wave64 { 256 } else { 32 });
                 inst(&mut self.m.types, op::TYPE_ARRAY, &[a, self.u32t, len]);
                 self.lane_array = Some(a);
                 a
