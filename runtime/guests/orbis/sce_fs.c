@@ -794,7 +794,16 @@ static int open_path(rl_orbis_call *k, const char *api)
     if (e)
         return -e;
     uint8_t b[STAT_BYTES] = { 0 };
-    e = copy_path_stat(parent, leaf, b);
+#ifndef _WIN32
+    struct stat before;
+    if (k->raw)
+        e = fstatat(parent, leaf, &before, AT_SYMLINK_NOFOLLOW) ? guest_errno(errno) : put_stat(&before, b, true);
+    else
+#endif
+        e = copy_path_stat(parent, leaf, b);
+#ifndef _WIN32
+    const bool check_identity = k->raw && !e;
+#endif
     int h = -1;
     if (!e && (flags & FB_O_CREAT) && (flags & FB_O_EXCL))
         e = RL_ORBIS_EEXIST;
@@ -822,7 +831,17 @@ static int open_path(rl_orbis_call *k, const char *api)
     fs_host_close(parent);
     if (e)
         return -e;
-    e = copy_stat(fd_handle(h), b, true);
+#ifndef _WIN32
+    if (check_identity) {
+        struct stat after;
+        if (fstat(h, &after))
+            e = guest_errno(errno);
+        else if (before.st_dev != after.st_dev || before.st_ino != after.st_ino)
+            e = RL_ORBIS_EAGAIN;
+    }
+#endif
+    if (!e)
+        e = copy_stat(fd_handle(h), b, true);
     if (!e && (directory || (flags & FB_O_DIRECTORY)) && stat_type(b) != 040000)
         e = RL_ORBIS_ENOTDIR;
 #ifndef _WIN32

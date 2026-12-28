@@ -32,6 +32,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11978,6 +11979,60 @@ static void raw_file_birthtime(bool ps5)
 
 TEST(orbis_ps4_raw_file_birthtime) { raw_file_birthtime(false); }
 TEST(orbis_ps5_raw_file_birthtime) { raw_file_birthtime(true); }
+#endif
+
+#ifdef __linux__
+static _Thread_local int g_open_swap;
+int __real_openat(int dir, const char *name, int flags, ...);
+int __wrap_openat(int dir, const char *name, int flags, ...);
+
+int __wrap_openat(int dir, const char *name, int flags, ...)
+{
+    mode_t mode = 0;
+    if ((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE) {
+        va_list args;
+        va_start(args, flags);
+        mode = va_arg(args, mode_t);
+        va_end(args);
+    }
+    if (g_open_swap == 1 && !strcmp(name, "before-open"))
+        g_open_swap = renameat(dir, "replacement", dir, name) ? -1 : 2;
+    return __real_openat(dir, name, flags, mode);
+}
+
+static void raw_open_checks_identity(bool ps5)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-identityXXXXXX"));
+    const char *names[] = { "before-open", "replacement" };
+    for (unsigned i = 0; i < 2; ++i) {
+        char host[PATH_MAX + 32];
+        snprintf(host, sizeof host, "%s/%s", dir.path, names[i]);
+        FILE *f = fopen(host, "wb");
+        CHECK(f != NULL);
+        CHECK_EQ(fputc('a' + i, f), 'a' + i);
+        CHECK_EQ(fclose(f), 0);
+    }
+    g_c = boot_profile(dir.path, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    CHECK(rl_orbis_write(p, "/app0/before-open", sizeof "/app0/before-open"));
+    g_open_swap = 1;
+    const bool rejected = raw_io_result(5, p, 0, 0, 0, -RL_ORBIS_EAGAIN);
+    const int swap = g_open_swap;
+    g_open_swap = 0;
+    CHECK_EQ(swap, 2);
+    CHECK(rejected);
+    CHECK(raw_io_result(5, p, 0, 0, 0, 3));
+    CHECK(raw_io_result(3, 3, p + 64, 1, 0, 1));
+    char found;
+    CHECK(rl_orbis_read(p + 64, &found, 1));
+    CHECK_EQ(found, 'b');
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_raw_open_checks_identity) { raw_open_checks_identity(false); }
+TEST(orbis_ps5_raw_open_checks_identity) { raw_open_checks_identity(true); }
 #endif
 
 TEST(orbis_mmap_of_a_file_copies_its_bytes)
