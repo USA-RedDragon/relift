@@ -26,9 +26,8 @@ static uint64_t random_at(rl_ctx *c, uint64_t now)
     if (now + 1u == c->wired_cycle)
         return c->wired_state >> RANDOM_PREVIOUS_SHIFT;
     uint64_t n = now - c->wired_cycle;
-    if (wired > 31u)
-        return (31u - n) & 63u;
-    return 31u - n % (32u - wired);
+    uint32_t period = ((31u - wired) & 63u) + 1u;
+    return (31u - n % period) & 63u;
 }
 
 uint64_t rl_mips_random(rl_ctx *c) { return random_at(c, cycle(c)); }

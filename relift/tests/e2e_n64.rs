@@ -347,7 +347,11 @@ fn vr4300_count_write_holds_the_first_three_readbacks() {
     let count = |dst| i(0x10, 0, dst, 9 << 11);
     let seeds = [0u32, 100, 0x1234, 0x0800_0000, 0xFFFF_FFFC, 0xFFFF_FFFF];
     let mut boot = vec![lui(T5, 0xA034)];
-    for (probe, seed) in seeds.into_iter().enumerate() {
+    for (probe, (seed, calibrated)) in seeds
+        .into_iter()
+        .flat_map(|seed| [(seed, false), (seed, true)])
+        .enumerate()
+    {
         let slot = u16::try_from(probe * 16).unwrap();
         boot.extend([
             lui(T0, (seed >> 16) as u16),
@@ -357,15 +361,17 @@ fn vr4300_count_write_holds_the_first_three_readbacks() {
         while !boot.len().is_multiple_of(8) {
             boot.push(NOP);
         }
+        boot.extend([NOP, i(0x10, 4, T0, 9 << 11)]);
+        if calibrated {
+            boot.extend([NOP; 2]);
+        }
         boot.extend([
-            NOP,
-            i(0x10, 4, T0, 9 << 11),
             count(T1),
             count(T2),
             count(T3),
             count(T4),
             addiu(T6, T6, -1),
-            bne(T6, 0, -8),
+            bne(T6, 0, if calibrated { -10 } else { -8 }),
             NOP,
             sw(T1, slot, T5),
             sw(T2, slot + 4, T5),
@@ -373,7 +379,7 @@ fn vr4300_count_write_holds_the_first_three_readbacks() {
             sw(T4, slot + 12, T5),
         ]);
     }
-    boot.extend([ori(T6, 0, 0xC091), sw(T6, 96, T5), bne(0, T5, -1), NOP]);
+    boot.extend([ori(T6, 0, 0xC091), sw(T6, 192, T5), bne(0, T5, -1), NOP]);
     let end = 0x1000 + boot.len() * 4;
     let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
     for (bytes, word) in words.iter_mut().zip(boot) {
@@ -388,12 +394,18 @@ fn vr4300_count_write_holds_the_first_three_readbacks() {
         let at = 0x34_0000 + 4 * i;
         u32::from_be_bytes(ram[at..at + 4].try_into().unwrap())
     };
-    assert_eq!(word(24), 0xC091, "all Count probes ran");
+    assert_eq!(word(48), 0xC091, "all Count probes ran");
     for (probe, seed) in seeds.into_iter().enumerate() {
         assert_eq!(
-            std::array::from_fn(|i| word(4 * probe + i)),
+            std::array::from_fn(|i| word(8 * probe + i)),
             [seed, seed, seed, seed.wrapping_add(1)],
             "Count readback after writing {seed:08x}"
+        );
+        let at = 8 * probe + 4;
+        assert_eq!(
+            std::array::from_fn(|i| word(at + i + 1).wrapping_sub(word(at + i))),
+            [1, 0, 1],
+            "Count deltas after two settling instructions for {seed:08x}"
         );
     }
 }
@@ -404,7 +416,7 @@ fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
         entry: 0x8000_1000,
         ..synth::Spec::default()
     });
-    let cases: [(u32, [u64; 2], [u64; 2]); 5] = [
+    let cases: [(u32, [u64; 2], [u64; 2]); 36] = [
         (
             0x18,
             [0x0000_0001_2000_0003, 0xA5A5_A5A4_0000_0005],
@@ -426,6 +438,137 @@ fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
             [2, 0xFFFF_FFFF_FFFF_FFFD],
         ),
         (0x1A, [0x89AB_CDEF_0000_0028, 7], [5, 5]),
+        (0x18, [0, 0], [0, 0]),
+        (0x18, [0x0000_0000_0000_0010, 0], [0, 0]),
+        (0x18, [0, 0x0000_0000_0000_0010], [0, 0]),
+        (
+            0x18,
+            [0x0000_0000_0000_0010, 0x0000_0000_0000_0010],
+            [0, 0x0000_0000_0000_0100],
+        ),
+        (
+            0x18,
+            [0x0000_0000_FFFF_FFFF, 0x0000_0000_0000_0010],
+            [0x0000_0000_0000_000F, 0xFFFF_FFFF_FFFF_FFF0],
+        ),
+        (
+            0x18,
+            [0x0000_00EE_FFFF_FFFF, 0x0000_0000_0000_0010],
+            [0x0000_0000_0000_0EEF, 0xFFFF_FFFF_FFFF_FFF0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0010, 0x0000_00EE_FFFF_FFFF],
+            [0xFFFF_FFFF_FFFF_FFEF, 0xFFFF_FFFF_FFFF_FFF0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_1234_5678, 0x0000_0000_0001_2334],
+            [0x0000_0000_0000_14B5, 0x0000_0000_30EB_F860],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0001_2334, 0x0000_0000_1234_5678],
+            [0x0000_0000_0000_14B5, 0x0000_0000_30EB_F860],
+        ),
+        (
+            0x18,
+            [0x0000_0FF0_1234_5678, 0x0000_0000_0001_2334],
+            [0x0000_0000_1221_2175, 0x0000_0000_30EB_F860],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0001_2334, 0x0000_0FF0_1234_5678],
+            [0x0000_0000_0000_14B5, 0x0000_0000_30EB_F860],
+        ),
+        (
+            0x18,
+            [0xFFFF_FFFF_FFFF_FFFF, 0x0000_0000_0000_0010],
+            [0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFF0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0010, 0xFFFF_FFFF_FFFF_FFFF],
+            [0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFF0],
+        ),
+        (
+            0x18,
+            [0x0000_000F_7000_0001, 0x0000_0000_0000_0010],
+            [0x0000_0000_0000_00F7, 0x0000_0000_0000_0010],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0010, 0x0000_000F_7000_0001],
+            [0xFFFF_FFFF_FFFF_FFF7, 0x0000_0000_0000_0010],
+        ),
+        (
+            0x18,
+            [0x0000_000F_0000_0000, 0x0000_0000_0000_0010],
+            [0x0000_0000_0000_00F0, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0010, 0x0000_000F_0000_0000],
+            [0xFFFF_FFFF_FFFF_FFF0, 0],
+        ),
+        (
+            0x18,
+            [0x0000_000C_0000_0000, 0x0000_0000_0000_0001],
+            [0x0000_0000_0000_000C, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0001, 0x0000_000C_0000_0000],
+            [0xFFFF_FFFF_FFFF_FFFC, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0002_0000_0000, 0x0000_0000_0000_0001],
+            [0x0000_0000_0000_0002, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0001, 0x0000_0002_0000_0000],
+            [0x0000_0000_0000_0002, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0004_0000_0000, 0x0000_0000_0000_0001],
+            [0x0000_0000_0000_0004, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0000_0000_0001, 0x0000_0004_0000_0000],
+            [0xFFFF_FFFF_FFFF_FFFC, 0],
+        ),
+        (
+            0x18,
+            [0x0000_0008_0000_0000, 0x0000_0000_0000_0001],
+            [0x0000_0000_0000_0008, 0],
+        ),
+        (0x18, [0x0000_0000_0000_0001, 0x0000_0008_0000_0000], [0, 0]),
+        (
+            0x18,
+            [0x0000_0040_0000_0000, 0x0000_0000_0000_0001],
+            [0x0000_0000_0000_0040, 0],
+        ),
+        (0x18, [0x0000_0000_0000_0001, 0x0000_0040_0000_0000], [0, 0]),
+        (
+            0x1A,
+            [0x0000_0000_0123_4567, 0],
+            [0x0000_0000_0123_4567, 0xFFFF_FFFF_FFFF_FFFF],
+        ),
+        (0x1A, [0, 0], [0, 0xFFFF_FFFF_FFFF_FFFF]),
+        (
+            0x1A,
+            [0xFFFF_FFFF_F123_4567, 0],
+            [0xFFFF_FFFF_F123_4567, 0x0000_0000_0000_0001],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_8000_0000, 0xFFFF_FFFF_FFFF_FFFF],
+            [0, 0xFFFF_FFFF_8000_0000],
+        ),
     ];
     let mut boot = vec![lui(T0, 0x8000), lui(T5, 0xA034)];
     for (case, &(op, input, _)) in cases.iter().enumerate() {
@@ -445,7 +588,8 @@ fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
             i(0x3F, T5, T4, slot + 8),
         ]);
     }
-    boot.extend([ori(T6, 0, 0x4C29), sw(T6, 80, T5), bne(0, T5, -1), NOP]);
+    let marker = u16::try_from(cases.len() * 16).unwrap();
+    boot.extend([ori(T6, 0, 0x4C29), sw(T6, marker, T5), bne(0, T5, -1), NOP]);
     let end = 0x1000 + boot.len() * 4;
     let (words, _) = image[0x1000..end].as_chunks_mut::<4>();
     for (bytes, word) in words.iter_mut().zip(boot) {
@@ -458,16 +602,166 @@ fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
     let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
     let ram = &ram[0x34_0000..];
     assert_eq!(
-        &ram[80..84],
+        &ram[usize::from(marker)..usize::from(marker) + 4],
         &0x4C29u32.to_be_bytes(),
         "all HI/LO probes ran"
     );
-    let actual: [[u64; 2]; 5] = std::array::from_fn(|case| {
+    let actual = std::array::from_fn(|case| {
         let at = case * 16;
         let word = |offset| u64::from_be_bytes(ram[offset..offset + 8].try_into().expect("word"));
         [word(at), word(at + 8)]
     });
     assert_eq!(actual, cases.map(|(_, _, expect)| expect), "HI/LO cases");
+}
+
+#[test]
+fn vr4300_random_decrements_and_wraps_for_each_wired_value() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let mut boot = vec![ori(T6, 0, 2)];
+    let outer = boot.len();
+    boot.extend([lui(T5, 0xA034), ori(T0, 0, 0), ori(S0, 0, 64)]);
+    let inner = boot.len();
+    boot.extend([NOP, i(0x10, 4, T0, 6 << 11)]);
+    for (nops, reg) in [(2, T1), (14, T2), (14, T3), (68, T4)] {
+        boot.extend(std::iter::repeat_n(ori(0, 0, 0), nops));
+        boot.push(i(0x10, 0, reg, 1 << 11));
+    }
+    boot.extend([
+        sw(T1, 0, T5),
+        sw(T2, 4, T5),
+        sw(T3, 8, T5),
+        sw(T4, 12, T5),
+        addiu(T0, T0, 1),
+    ]);
+    let next_wired = -i16::try_from(boot.len() + 1 - inner).unwrap();
+    boot.extend([
+        bne(T0, S0, next_wired),
+        addiu(T5, T5, 16),
+        addiu(T6, T6, -1),
+    ]);
+    let warm = -i16::try_from(boot.len() + 1 - outer).unwrap();
+    boot.extend([
+        bne(T6, 0, warm),
+        NOP,
+        ori(T6, 0, 0x6C13),
+        sw(T6, 0, T5),
+        bne(0, T5, -1),
+        NOP,
+    ]);
+    image[0x1000..0x2000].fill(0);
+    for (k, word) in boot.into_iter().enumerate() {
+        let at = 0x1000 + 4 * k;
+        image[at..at + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    let Some((root, _)) = build_and_run("e2e-n64-random-decrement", &image) else {
+        return;
+    };
+    let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    let word = |offset: usize| {
+        let at = 0x34_0000 + offset;
+        u32::from_be_bytes(ram[at..at + 4].try_into().unwrap())
+    };
+    assert_eq!(word(64 * 16), 0x6C13, "all Random timing probes ran");
+    for wired in 0..64u32 {
+        for (idx, steps) in [1, 16, 31, 100].into_iter().enumerate() {
+            let expected = (0..steps).fold(31u32, |random, _| {
+                if random == wired {
+                    31
+                } else {
+                    random.wrapping_sub(1) & 63
+                }
+            });
+            assert_eq!(
+                word(wired as usize * 16 + idx * 4),
+                expected,
+                "Wired {wired}, Random step {steps}"
+            );
+        }
+    }
+}
+
+#[test]
+fn vr4300_hilo_instruction_cost_matches_published_gaps() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let count = |dst| i(0x10, 0, dst, 9 << 11);
+    let cases: &[(u32, &[(usize, u32)])] = &[
+        (0x18, &[(0, 6), (1, 7), (4, 10), (8, 14)]),
+        (0x19, &[(0, 6), (4, 10)]),
+        (0x1C, &[(0, 9), (1, 10), (7, 16), (11, 20)]),
+        (0x1D, &[(0, 9)]),
+        (0x1A, &[(0, 38), (1, 39), (36, 74), (40, 78)]),
+        (0x1B, &[(0, 38)]),
+        (0x1E, &[(0, 70), (1, 71), (68, 138), (72, 142)]),
+        (0x1F, &[(0, 70)]),
+    ];
+    let mut boot = vec![ori(T0, 0, 21), ori(T1, 0, 3), lui(T5, 0xA034)];
+    let mut expected = Vec::new();
+    for &(op, gaps) in cases {
+        for &(gap, cycles) in gaps {
+            let offset = u16::try_from(expected.len() * 12).unwrap();
+            expected.push((op, gap, cycles));
+            for (probe, inst) in [NOP, T0 << 21 | T1 << 16 | op].into_iter().enumerate() {
+                boot.push(ori(T6, 0, 2));
+                while !boot.len().is_multiple_of(8) {
+                    boot.push(NOP);
+                }
+                let start = boot.len();
+                boot.extend([count(S0), NOP]);
+                for _ in 0..2 {
+                    boot.push(inst);
+                    boot.extend(std::iter::repeat_n(ori(0, 0, 0), gap));
+                    boot.push(T4 << 11 | 0x12);
+                }
+                boot.extend([count(S1), NOP, addiu(T6, T6, -1)]);
+                let again = -i16::try_from(boot.len() + 1 - start).unwrap();
+                boot.extend([
+                    bne(T6, 0, again),
+                    NOP,
+                    S1 << 21 | S0 << 16 | S2 << 11 | 0x23,
+                    sw(S2, offset + 4 * u16::try_from(probe).unwrap(), T5),
+                ]);
+                if probe == 1 {
+                    boot.push(sw(T4, offset + 8, T5));
+                }
+            }
+        }
+    }
+    let marker = u16::try_from(expected.len() * 12).unwrap();
+    boot.extend([ori(T6, 0, 0x2821), sw(T6, marker, T5), bne(0, T5, -1), NOP]);
+    image[0x1000..0x4000].fill(0);
+    for (k, word) in boot.into_iter().enumerate() {
+        let at = 0x1000 + 4 * k;
+        image[at..at + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    let Some((root, _)) = build_and_run("e2e-n64-hilo-cost", &image) else {
+        return;
+    };
+    let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    let word = |offset: usize| {
+        let at = 0x34_0000 + offset;
+        u32::from_be_bytes(ram[at..at + 4].try_into().unwrap())
+    };
+    assert_eq!(
+        word(usize::from(marker)),
+        0x2821,
+        "all HI/LO timing probes ran"
+    );
+    for (probe, (op, gap, cycles)) in expected.into_iter().enumerate() {
+        let offset = probe * 12;
+        let result = if op & 2 == 0 { 63 } else { 7 };
+        assert_eq!(word(offset + 8), result, "MFLO after op {op:#x}, gap {gap}");
+        assert_eq!(
+            word(offset + 4).wrapping_sub(word(offset)),
+            cycles - u32::try_from(gap).unwrap() - 2,
+            "HI/LO issue cycles after op {op:#x}, gap {gap}"
+        );
+    }
 }
 
 #[test]

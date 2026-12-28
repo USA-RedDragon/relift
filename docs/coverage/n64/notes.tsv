@@ -6,9 +6,9 @@ modes	n/a	vr4300.cp0.7 vr4300.cp0.21 vr4300.cp0.22 vr4300.cp0.23 vr4300.cp0.24 v
 modes	n/a	vr4300.exc.14 vr4300.exc.16 vr4300.exc.17 vr4300.exc.18 vr4300.exc.19 vr4300.exc.20 vr4300.exc.21 vr4300.exc.22 vr4300.exc.24 vr4300.exc.25 vr4300.exc.26 vr4300.exc.27 vr4300.exc.28 vr4300.exc.29 vr4300.exc.30 vr4300.exc.31	The VR4300 assigns no exception to this code
 modes	n/a	vr4300.vector.cache-error	No cache errors occur on the console
 modes	partial	vr4300.quirk.load-delay	Lifted cached LB/ADDIU checks source and encoded destination matches against an independent pair. Unbound and shadow returns, guarded slow paths, COP1 aliases and exact interrupt ordering remain open.
-modes	partial	vr4300.quirk.cop0-hazard	Unused-register latch, Wired-to-Random restart and six Count write-to-read probes are covered; Count after DMULTU and Compare or IRQ ordering remain open
-modes	partial	vr4300.quirk.sign-extension	Lifted non-sign-extended MULT and matching-divisor-sign DIV vectors verify complete HI/LO words; mismatched divisor sign bits remain unverified
-modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
+modes	partial	vr4300.quirk.cop0-hazard	Lifted Wired-to-Random restart and all 64 decrement/wrap sequences, six Count write hazards and settling deltas are covered; Count after DMULTU and Compare/IRQ ordering remain open
+modes	partial	vr4300.quirk.sign-extension	Lifted exact public signed MULT/DIV literals and non-sign-extended operand tests cover HI/LO; the general mismatched-divisor-sign quotient is still unknown
+modes	partial	vr4300.timing	Lifted Count probes cover the 21 published MULT/DIV-to-MFLO gaps; full pipeline contention and other retirement ordering remain unverified
 modes	partial	rsp.pipeline-timing	Lifted DPC probes cover scalar and vector dependency stalls, exact two-cycle load-to-store conflict, and the MTC2/VRCP e4 versus e12 false dual-issue conflict; complete structural and boundary timing remains open.
 modes	partial	rdp.timing	List fetch, freeze, TMEM backpressure, free-running clock and the independently resettable counters are modeled; per-command and contention timing remain unverified
 modes	partial	rdp.crash	Lifted FILL tests verify freeze and no Sync Full IRQ for depth-test and 4-bit target validation faults; a 16-bit FILL control draws and raises the IRQ. Other faults and hardware freeze timing remain open
