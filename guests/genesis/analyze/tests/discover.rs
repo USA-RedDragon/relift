@@ -304,6 +304,30 @@ fn plain_z80_upload_is_recovered_and_walked() {
 }
 
 #[test]
+fn z80_release_before_unknown_work_ram_keeps_only_the_observed_image() {
+    let mut c = cart();
+    let boot = [
+        0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0, 0x5000, 0x43F9,
+        0x00A0, 0, 0x303C, 14, 0x12D8, 0x51C8, 0xFFFC, 0x33FC, 0, 0x00A1, 0x1100,
+    ];
+    c.words(RESET, &boot);
+    c.words(RESET + 46, &[0x1039, 0x00FF, 0x2000, 0x4E72, 0x2700]);
+    c.raw(0x5000, &Z80);
+    let report = run(&c);
+    z80_checks(&report, &Z80);
+    assert!(
+        report.images.iter().all(|image| {
+            image.moment == Moment::BusRelease && !report.runs[image.run].ram_zero
+        })
+    );
+
+    c.words(RESET, &[0x1039, 0x00FF, 0x2000]);
+    c.words(RESET + 6, &boot);
+    c.words(RESET + 52, &STOP_MASKED);
+    assert!(run(&c).images.is_empty());
+}
+
+#[test]
 fn compressed_z80_upload_is_recovered_by_running_the_decoder() {
     let mut c = cart();
     c.words(

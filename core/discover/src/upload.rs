@@ -693,7 +693,8 @@ fn recover_inner<M: Map>(
                 "returned" | "step-limit" | "stopped" | "halt-loop"
             );
             let last = !ended && ram_zero && eng.callers_of(fid).is_empty();
-            if !release_only && !ended && !last {
+            let observed_release = !allow_ram_zero && !m.snaps.is_empty();
+            if !release_only && !ended && !last && !observed_release {
                 failed.push(Run {
                     entry: fr.entry,
                     args: fr.sig.to_vec(),
@@ -742,7 +743,7 @@ fn recover_inner<M: Map>(
                     writer_sites: snap.writer_sites,
                 });
             }
-            ok = !release_only || ended;
+            ok = ended || last;
             break;
         }
         if !ok && !startup && depth < CALLER_DEPTH {
