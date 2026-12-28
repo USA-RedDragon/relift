@@ -91,3 +91,4 @@ gpu	partial	gpuext:0x10400474 gpuext:0x10400574	PDC enable gates scanout and VBl
 gpu	partial	gpuext:0x10400478 gpuext:0x10400578	Framebuffer selection and write-one acknowledgement of VBlank IRQ status; no FIFO reset, HBlank or error status, or separate current-buffer latch
 gpu	partial	pica:0x0252 pica:0x0254	geometry subdivision mode: MISC0 = 1 and MISC1 (2 Loop, 3 Catmull-Clark) select the variable-size input layout of the loaded geometry program; what the unit does in that mode with no program loaded is undocumented and not modelled
 gpu	partial	pica:0x0289 pica:0x028B pica:0x028C	geometry input layout: the point- and variable-mode register order and the EMIT slot order (0,1,2 or 0,2,1 by winding) are assumed, not yet confirmed by a hardware capture or homebrew test
+ipc	partial	hid:USER:0x0001	hid:SPVR writes CFG 0x40000 for this boot only; upper halfword behavior is unknown and stops before any write

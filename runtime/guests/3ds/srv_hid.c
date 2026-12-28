@@ -62,6 +62,8 @@ static struct {
     bool clock;
     uint64_t frames;
     uint8_t shadow[SHM_SIZE];
+    uint8_t touch_calibration[16];
+    bool calibrated;
 } H;
 
 static bool g_clock_on = true;
@@ -383,8 +385,37 @@ static int get_sound_volume(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+bool ctr_hid_touch_calibration(uint8_t data[16])
+{
+    fresh();
+    if (!H.calibrated)
+        return false;
+    memcpy(data, H.touch_calibration, sizeof H.touch_calibration);
+    return true;
+}
+
+static int calibrate_touch(ctr_call *k)
+{
+    if (k->s->service != &ctr_srv_hid_spvr || k->cmd[0] != ctr_ipc_header(1, 8, 0))
+        return ctr_ipc_unknown(k->c, k->s, k->cmd[0]);
+    for (unsigned i = 1; i <= 8; ++i)
+        if (k->cmd[i] > UINT16_MAX)
+            return ctr_unsupported(k, "touch calibration word %u has nonzero upper bits", i);
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint32_t *point = k->cmd + 1 + 4 * i;
+        uint8_t *p = H.touch_calibration + 8 * i;
+        put16(p, (uint16_t)point[2]);
+        put16(p + 2, (uint16_t)point[3]);
+        put16(p + 4, (uint16_t)point[0]);
+        put16(p + 6, (uint16_t)point[1]);
+    }
+    H.calibrated = true;
+    return ctr_reply(k, CTR_OK, 1);
+}
+
 /// coverage:region 3ds/ipc kind=entries prefix=hid:USER:
 static const ctr_cmd hid_cmds[] = {
+    { 0x0001, "CalibrateTouchScreen", calibrate_touch },
     { 0x000A, "GetIPCHandles", get_ipc_handles },
     { 0x0011, "EnableAccelerometer", enable_accelerometer },
     { 0x0012, "DisableAccelerometer", disable_accelerometer },

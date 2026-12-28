@@ -10,6 +10,9 @@
 #include <relift/ports.h>
 #include <relift/screens.h>
 
+/** @brief Copy CFG block 0x40000 if hid:SPVR wrote it during this boot. */
+bool ctr_hid_touch_calibration(uint8_t data[16]);
+
 /** @brief The native ports of the 3DS (ports_gen.c, generated from relift-input): p1 and touch. */
 extern const rl_port_decl rl_3ds_ports[];
 /** @brief Number of entries of rl_3ds_ports. */

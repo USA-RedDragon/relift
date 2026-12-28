@@ -10,6 +10,7 @@
  */
 #include "ctrsvc.h"
 #include "services.h"
+#include "srv_hid.h"
 
 #include <string.h>
 
@@ -73,7 +74,12 @@ static int get_block(ctr_call *k)
     if (!ctr_in_mapped(k, 0, &addr, &len) || len < size || !(k->r.mapped[0].perm & CTR_PERM_W))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     uint8_t data[0x100];
-    if (size > sizeof data || !block(id, data, size))
+    if (id == 0x40000) {
+        bool system = k->r.id == 0x401 && k->s->service == &ctr_srv_cfg_s;
+        bool internal = (k->r.id == 0x401 || k->r.id == 0x801) && k->s->service == &ctr_srv_cfg_i;
+        if ((!system && !internal) || size != 16 || !ctr_hid_touch_calibration(data))
+            return ctr_unsupported(k, "touch calibration block unavailable");
+    } else if (size > sizeof data || !block(id, data, size))
         return ctr_unsupported(k, "config block 0x%08x of %u bytes", id, size);
     if (!ctr_write(addr, data, size))
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
