@@ -533,3 +533,98 @@ TEST(md_machine_model3_va2_does_not_connect_cartridge_av_pins)
 {
     check_cart_av_lines(true);
 }
+
+typedef struct {
+    uint8_t reg;
+    bool accept;
+    unsigned reads, writes, frames;
+    uint32_t read_addr, write_addr;
+    uint8_t read_lanes, write_lanes;
+} cart_decoder_trace;
+
+static bool decode_read(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t *data)
+{
+    (void)now;
+    cart_decoder_trace *trace = opaque;
+    trace->reads++;
+    trace->read_addr = addr;
+    trace->read_lanes = (uint8_t)((upper ? 2 : 0) | (lower ? 1 : 0));
+    if (!trace->accept || addr != 0x800042u || !upper || lower)
+        return false;
+    *data = (uint16_t)((uint16_t)trace->reg << 8 | 0xd0u);
+    return true;
+}
+
+static bool decode_write(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data)
+{
+    (void)now;
+    cart_decoder_trace *trace = opaque;
+    trace->writes++;
+    trace->write_addr = addr;
+    trace->write_lanes = (uint8_t)((upper ? 2 : 0) | (lower ? 1 : 0));
+    if (addr != 0xa15042u || upper || !lower)
+        return false;
+    trace->reg = (uint8_t)data;
+    return true;
+}
+
+static RL_LIFTED(cart_decoder_main)
+{
+    md_main_write(c, mem, 0xff0040, 1, 0x19);
+    md_main_write(c, mem, 0xa15043, 1, 0xbe);
+    md_main_write(c, mem, 0xff0041, 1, 0x57);
+    const uint64_t data = md_main_read(c, mem, 0x800042, 1);
+    md_main_write(c, mem, 0xff0042, 1, data);
+    md_main_write(c, mem, 0xff0043, 1, 0xcf);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, 0x200))
+            return RL_PENDING;
+    }
+}
+
+static bool stop_decoder_fixture(void *opaque, md_machine *m, const int16_t *pcm, size_t samples)
+{
+    (void)m;
+    (void)pcm;
+    (void)samples;
+    cart_decoder_trace *trace = opaque;
+    trace->frames++;
+    return true;
+}
+
+static void check_cart_decoder(bool accept)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, cart_decoder_main}};
+    static const rl_unit main = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "main"};
+    const rl_unit *a[] = {&main};
+    cart_decoder_trace trace = {.accept = accept};
+    const md_cart_decode decode = {.opaque = &trace, .read = decode_read, .write = decode_write};
+    const md_machine_config cfg = {.cart = {.rom = rom, .rom_size = sizeof rom, .decode = &decode},
+        .main_units = a, .main_count = 1, .frame = stop_decoder_fixture, .user = &trace};
+    CHECK_EQ(rl_core_init(&guest, rl_m68k_cpu()), 0);
+    CHECK_EQ(md_machine_init(&machine, &cfg), 0);
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(trace.frames, 1);
+    CHECK_EQ(machine.bus.ram[0x40], 0x19);
+    CHECK_EQ(machine.bus.ram[0x41], 0x57);
+    CHECK_EQ(trace.writes, 1);
+    CHECK_EQ(trace.write_addr, 0xa15042);
+    CHECK_EQ(trace.write_lanes, 1);
+    CHECK_EQ(trace.reads, 1);
+    CHECK_EQ(trace.read_addr, 0x800042);
+    CHECK_EQ(trace.read_lanes, 2);
+    CHECK_EQ(machine.bus.ram[0x42], accept ? 0xbe : 0);
+    CHECK_EQ(machine.bus.ram[0x43], accept ? 0xcf : 0);
+    md_machine_free(&machine);
+}
+
+TEST(md_machine_cartridge_acknowledges_full_address_and_byte_lane)
+{
+    check_cart_decoder(true);
+}
+
+TEST(md_machine_cartridge_does_not_complete_a_cycle_without_dtack)
+{
+    check_cart_decoder(false);
+}

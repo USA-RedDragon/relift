@@ -92,6 +92,18 @@ typedef struct md_cart_time {
     bool (*write)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data);
 } md_cart_time;
 
+/**
+ * @brief Cartridge-side /DTACK and data for 68000 cycles in the externally acknowledged windows.
+ * The address is the aligned 24-bit address; upper/lower select the CPU byte lanes. Return false for
+ * an unacknowledged cycle, which holds the CPU until the machine is stopped. Supported windows are
+ * $800000-$9fffff, $a15000-$a15fff and $b00000-$bfffff. Null retains the ordinary cartridge map.
+ */
+typedef struct md_cart_decode {
+    void *opaque;
+    bool (*read)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t *data);
+    bool (*write)(void *opaque, uint64_t now, uint32_t addr, bool upper, bool lower, uint16_t data);
+} md_cart_decode;
+
 /** @brief Optional cartridge SL1/SR1 source in host PCM units, evaluated on the console's mixer clock. */
 typedef struct md_cart_audio {
     void *opaque;
@@ -121,6 +133,7 @@ typedef struct md_cart {
     /** @brief Extended-SSF: word-only control registers, selectable slot zero, and battery RAM on page 31. */
     bool ssf_extended;
     const md_cart_time *time;
+    const md_cart_decode *decode;
     /** @brief A serial EEPROM board uses the sram pointer as its persistent backing store instead of parallel SRAM. */
     const md_eeprom_config *eeprom;
     /** @brief A cartridge with a 64 KiB SPI EEPROM in sram, selected by its private /TIME mapper. */

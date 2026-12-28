@@ -256,16 +256,56 @@ static uint64_t main_now(md_machine *m)
     return md_machine_master_of(m, rl_sched_now(m->main_cpu));
 }
 
+static const md_cart_decode *external_decoder(const md_bus *b, uint32_t addr)
+{
+    return (addr >= 0x800000u && addr <= 0x9fffffu) || (addr >= 0xa15000u && addr <= 0xa15fffu) ||
+           (addr >= 0xb00000u && addr <= 0xbfffffu) ? b->cart.decode : NULL;
+}
+
+static void wait_for_dtack(md_machine *m)
+{
+    rl_sched_set_mask(m->main_cpu, 0);
+    (void)rl_sched_halt(m->main_cpu);
+    md_machine_finish(m, 1);
+}
+
+static uint16_t main_read_cycle(md_machine *m, uint64_t now, uint32_t a, bool upper, bool lower)
+{
+    uint32_t addr = a & 0xfffffeu;
+    const md_cart_decode *d = external_decoder(&m->bus, addr);
+    if (!d)
+        return md_bus_read(&m->bus, now, addr, upper, lower);
+    uint16_t data = m->bus.open_bus;
+    if (!d->read || !d->read(d->opaque, now, addr, upper, lower, &data))
+        wait_for_dtack(m);
+    return data;
+}
+
+static void main_write_cycle(md_machine *m, uint64_t now, uint32_t a, bool upper, bool lower, uint16_t data)
+{
+    uint32_t addr = a & 0xfffffeu;
+    const md_cart_decode *d = external_decoder(&m->bus, addr);
+    if (!d)
+        md_bus_write(&m->bus, now, addr, upper, lower, data);
+    else if (!d->write || !d->write(d->opaque, now, addr, upper, lower, data))
+        wait_for_dtack(m);
+}
+
 uint64_t md_main_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
     (void)mem;
     md_machine *m = c->ints->opaque;
     uint64_t now = main_now(m);
     uint32_t a = (uint32_t)addr & 0xffffff;
-    uint64_t value = size == 1 ? md_bus_read8(&m->bus, now, a) : 0;
+    uint64_t value = 0;
+    if (size == 1) {
+        bool odd = (a & 1u) != 0;
+        uint16_t word = main_read_cycle(m, now, a, !odd, odd);
+        value = odd ? (uint8_t)word : (uint8_t)(word >> 8);
+    }
     if (size > 1)
         for (uint32_t i = 0; i < size; i += 2) {
-            uint16_t word = md_bus_read16(&m->bus, now, a + i);
+            uint16_t word = main_read_cycle(m, now, a + i, true, true);
             value |= (uint64_t)((word >> 8) | (word & 255u) << 8) << (8u * i);
         }
     md_machine_charge(m);
@@ -287,11 +327,12 @@ void md_main_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64
     uint32_t a = (uint32_t)addr & 0xffffff;
     bool req = m->bus.z80_busreq, reset = m->bus.z80_res;
     if (size == 1) {
-        md_bus_write8(&m->bus, now, a, (uint8_t)value);
+        bool odd = (a & 1u) != 0;
+        main_write_cycle(m, now, a, !odd, odd, (uint16_t)((uint8_t)value * 0x0101u));
     } else {
         for (uint32_t i = 0; i < size; i += 2) {
             uint16_t word = (uint16_t)(value >> (8u * i));
-            md_bus_write16(&m->bus, now, a + i, (uint16_t)(word >> 8 | word << 8));
+            main_write_cycle(m, now, a + i, true, true, (uint16_t)(word >> 8 | word << 8));
         }
     }
     if (req != m->bus.z80_busreq)
