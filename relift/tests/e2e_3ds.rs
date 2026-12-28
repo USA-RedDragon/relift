@@ -393,6 +393,45 @@ fn process_alias_program() -> Vec<u8> {
     })
 }
 
+fn wait_set_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.mov32(4, DATA);
+    a.mov32(1, 0);
+    a.0.extend([0xEF00_0017, 0xE1A0_6000, 0xE584_1000, 0xE1A0_8001]);
+    a.0.extend([0xE1A0_0008, 0xEF00_0018, 0xE186_6000]);
+    a.0.extend([0xEF00_0021, 0xE186_6000, 0xE584_1004]);
+    a.mov32(7, 0);
+    a.mov32(5, 0xD8E0_07F7);
+    for all in [0, 1] {
+        a.mov32(0, 0);
+        a.0.push(0xE1A0_1004);
+        a.mov32(2, 2);
+        a.mov32(3, all);
+        a.0.extend([0xE1A0_4007, 0xEF00_0025, 0xE020_0005, 0xE186_6000]);
+        a.mov32(4, DATA);
+    }
+    a.0.push(0xE1A0_0008);
+    a.mov32(2, 0);
+    a.mov32(3, 0);
+    a.0.extend([0xEF00_0024, 0xE186_6000]);
+    a.mov32(0, 0);
+    a.0.push(0xE1A0_1004);
+    a.mov32(2, 0);
+    a.mov32(3, 1);
+    a.0.extend([0xE1A0_4007, 0xEF00_0025, 0xE186_6000]);
+    kernel_probe_result(&mut a, DATA + 8);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![0, 0, u32::from_le_bytes(*b"?\n\0\0")],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn wait_sets_validate_handles_before_consuming_signals() {
+    run_kernel_probe("wait-set", &wait_set_program());
+}
+
 fn kernel_probe_result(a: &mut Arm, addr: u32) {
     a.mov32(4, addr);
     a.0.extend([

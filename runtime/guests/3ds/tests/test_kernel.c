@@ -1434,6 +1434,57 @@ TEST(guest_ports_queue_connections_and_accept_only_on_the_server_end)
     }
 }
 
+TEST(wait_sets_reject_nonwaitable_handles_before_consuming_a_signal)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    c->r[1] = CTR_RESET_ONESHOT;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t event = c->r[1];
+    c->r[0] = event;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(svc(c, 0x21), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    ctr_write32(LOG, event);
+    ctr_write32(LOG + 4u, c->r[1]);
+    for (uint32_t all = 0; all <= 1; all++) {
+        c->r[0] = 0;
+        c->r[1] = LOG;
+        c->r[2] = 2;
+        c->r[3] = all;
+        c->r[4] = 0;
+        CHECK_EQ(svc(c, 0x25), RL_OK);
+        CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+    }
+    c->r[0] = event;
+    c->r[2] = 0;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+}
+
+TEST(wait_all_with_an_empty_set_succeeds_without_waiting)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    c->r[0] = 0;
+    c->r[1] = LOG;
+    c->r[2] = 0;
+    c->r[3] = 1;
+    c->r[4] = 0;
+    CHECK_EQ(svc(c, 0x25), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = 0;
+    c->r[1] = LOG;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x25), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+}
+
 TEST(the_exclusive_monitor_fails_after_another_store)
 {
     if (!T_FIXTURE(boot()))

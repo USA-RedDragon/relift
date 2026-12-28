@@ -64,6 +64,24 @@ for registers, [3dbrew, ExitThread](https://www.3dbrew.org/wiki/Multi-threading#
 for release at exit, and [3dbrew, Queueable mutex state](https://www.3dbrew.org/wiki/KMutex)
 for the per-thread ownership list.
 
+## 0x25 WaitSynchronizationN: validation and empty sets
+
+`r1` is the guest address of the handle array, `r2` its count and `r3`
+selects wait-all. The signed timeout is in `r0:r4` (low word first);
+`r0` returns the result. Wait-any success returns a zero-based index
+in `r1`. Validate every handle before consuming any signal, even when a
+ready one-shot event comes before an invalid handle. An address arbiter,
+shared-memory block or resource limit is not a waitable object; these
+return `0xD8E007F7`. With a valid array address and zero handles, wait-all
+succeeds immediately; wait-any with zero timeout returns `0x09401BFE`.
+The empty-set test does not constrain the output index.
+
+Sources: [libctru SVC wrappers](https://github.com/devkitPro/libctru/blob/b6a148795aa173d5708ddf8352bc6411c1671fad/libctru/source/svc.s)
+for the ABI, [3dbrew SVC errors](https://www.3dbrew.org/wiki/SVC#Kernel_error-codes)
+for result codes, and [Azahar's WaitSynchronizationN](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/svc.cpp)
+and object definitions for waitability and the empty wait-all case. The
+emulator-reference cases are not claimed as hardware measurements.
+
 ## Native FIRM error-only entries
 
 In the modeled 11.x ARM11 NATIVE_FIRM these entries do not carry out the

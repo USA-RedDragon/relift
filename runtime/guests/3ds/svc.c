@@ -547,7 +547,7 @@ static void wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int6
     }
     for (int32_t i = 0; i < n; i++) {
         ctr_obj *o = ctr_handle_get(t, hs[i]);
-        if (!o) {
+        if (!o || o->kind == CTR_K_ARBITER || o->kind == CTR_K_MEMBLOCK || o->kind == CTR_K_RESLIMIT) {
             *res = CTR_INVALID_HANDLE;
             return;
         }
@@ -564,7 +564,7 @@ static void wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int6
             first = i;
         any = any || r;
     }
-    if (n && all && every) {
+    if (all && every) {
         for (int32_t i = 0; i < n; i++)
             ctr_obj_acquire(t->wobj[i], t);
         t->wn = 0;
