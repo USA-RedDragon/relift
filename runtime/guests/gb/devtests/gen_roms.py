@@ -674,6 +674,115 @@ def sgb_attribute_png(case):
     return raster_png(pixels, channels=3)
 
 
+SGB_UPLOAD_RGB = (b"\0\0\0", b"\xff\0\0", b"\0\xff\0", b"\0\0\xff", b"\xff\xff\0", b"\0\xff\xff", b"\xff\0\xff", b"\xff\xff\xff")
+SGB_UPLOAD_CODES = (0, 1, 256, 511)
+SGB_UPLOAD_PALETTES = ((0, 1, 2, 3), (7, 2, 3, 4), (6, 3, 4, 5), (5, 4, 5, 6))
+
+
+def sgb_upload_palette_rom():
+    """Upload through reversed tile placement, then observe storage and selection separately."""
+    palettes = bytearray(4096)
+    for index, rgb in zip(SGB_UPLOAD_CODES, SGB_UPLOAD_PALETTES):
+        words = tuple(sum((31 << (5 * n)) for n, bit in enumerate(SGB_UPLOAD_RGB[c]) if bit) for c in rgb)
+        struct.pack_into("<4H", palettes, index * 8, *words)
+    upload = b"".join(palettes[i:i + 16] for i in range(4080, -1, -16))
+    order = bytearray(1024)
+    for t in range(256):
+        order[t // 20 * 32 + t % 20] = 255 - t
+
+    pal01 = struct.pack("<B7H x", 0x01, 0, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF)
+    pal23 = struct.pack("<B7H x", 0x09, 0, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF)
+    attr_lin = bytes([0x29, 3, 0x21, 0x52, 0x73]) + bytes(11)
+    trn = bytes([0x59]) + bytes(15)
+    set_pal = struct.pack("<B4HB6x", 0x51, 0, 1, 0x100, 0x1FF, 0)
+    packets = pal01 + pal23 + attr_lin + trn + set_pal
+
+    def send(i):
+        return bytes([0x21, i * 16, 0x20, 0xCD, 0, 0x30])
+
+    frame = wait_stat(0) + wait_stat(1)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    main += copy(0x4000, 0x8000, len(upload)) + copy(0x5000, 0x9800, len(order))
+    main += send(0) + send(1) + send(2) + write(0xFF40, 0x91) + send(3)
+    main += frame * 6 + write(0xFF40, 0) + fill_pairs(0x8000, 8, 0x55, 0x33)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 0, 0)
+    main += write(0xFF40, 0x91) + frame * 20 + send(4) + bytes([0x18, 0xFE])
+    return cartridge([(0x150, main), (0x2000, packets), (0x3000, sgb_sender()), (0x4000, upload), (0x5000, order)],
+                     sgb_flag=3, licensee=0x33)
+
+
+def sgb_upload_palette_png(selected):
+    """The shared backdrop stays black; the four slots have distinct nonzero shades."""
+    row = bytearray()
+    for x in range(160):
+        palette = {1: 1, 18: 2, 19: 3}.get(x // 8, 0)
+        shade = x % 4
+        color = 0 if shade == 0 else SGB_UPLOAD_PALETTES[palette][shade] if selected else 7
+        row.extend(SGB_UPLOAD_RGB[color])
+    return raster_png(row * 144, channels=3)
+
+
+def sgb_upload_atf_cell(index, x, y):
+    """Tile attributes encode the complete file number as well as row/column order."""
+    bits = (0, 2, 4)[x % 3]
+    return ((index >> bits) + x + 3 * y + (x // 4) * (y % 3)) & 3
+
+
+def sgb_upload_atf_rom():
+    """Keep the freshly uploaded attribute tables invisible until explicit selection."""
+    def packet(cmd, value):
+        return bytes([(cmd << 3) | 1, value]) + bytes(14)
+
+    palettes = bytearray(4096)
+    for i, word in enumerate((0x001F, 0x03E0, 0x7C00, 0x7FFF)):
+        struct.pack_into("<H", palettes, i * 8 + 2, word)
+    files = bytearray(4096)
+    for index in range(45):
+        for x in range(20):
+            for y in range(18):
+                cell = 20 * y + x
+                files[index * 90 + cell // 4] |= sgb_upload_atf_cell(index, x, y) << (6 - 2 * (cell & 3))
+    files[4050:] = b"\xA5" * 46
+    order = bytearray(1024)
+    for t in range(256):
+        order[t // 20 * 32 + t % 20] = t
+    send_palette = struct.pack("<B4HB6x", 0x51, 0, 1, 2, 3, 44)
+    apply_atf = struct.pack("<B4HB6x", 0x51, 0, 1, 2, 3, 0xC0 | 44)
+    packets = (packet(0x0B, 0) + send_palette + packet(0x15, 0) + packet(0x17, 2)
+               + apply_atf + packet(0x17, 2) + packet(0x16, 0x40))
+
+    def send(i):
+        return bytes([0x21, i * 16, 0x20, 0xCD, 0, 0x30])
+
+    frame = wait_stat(0) + wait_stat(1)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    main += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    main += copy(0x4000, 0x8000, len(palettes)) + copy(0x6000, 0x9800, len(order))
+    main += write(0xFF40, 0x91) + send(0) + frame * 6 + send(1) + wait_stat(1) + write(0xFF40, 0)
+    main += copy(0x5000, 0x8000, len(files)) + write(0xFF40, 0x91) + send(2) + frame * 6
+    main += write(0xFF40, 0) + fill_pairs(0x8000, 8, 0xFF, 0)
+    for addr in range(0x9800, 0x9C00, 0x100):
+        main += fill_pairs(addr, 128, 0, 0)
+    main += write(0xFF40, 0x91)
+    main += frame * 24 + send(3) + frame * 3 + send(4)
+    main += frame * 24 + send(5) + frame * 3 + send(6) + bytes([0x18, 0xFE])
+    return cartridge([(0x150, main), (0x2000, packets), (0x3000, sgb_sender()), (0x4000, palettes),
+                      (0x5000, files), (0x6000, order)], sgb_flag=3, licensee=0x33)
+
+
+def sgb_upload_atf_png(index):
+    def raster(x, y):
+        if index is None:
+            return SGB_ATTR_COLORS[0]
+        tx, ty = x // 8, y // 8
+        bank = (index >> (2 * (tx % 3))) & 3
+        return SGB_ATTR_COLORS[(bank + tx + ty * 3 + (tx // 4) * (ty % 3)) % 4]
+
+    return raster_png(b"".join(raster(x, y) for y in range(144) for x in range(160)), channels=3)
+
+
 SGB_RETAIL_CASES = (
     "test-en", "test-en-off", "obj-trn", "obj-trn-off", "mask-cancel", "mask-freeze", "mask-black", "mask-color0",
     "mask-pal-set", "mask-attr-set", "mask-lcd-off", "mask-lcd-on",
@@ -1942,6 +2051,16 @@ def main():
         with open(os.path.join(out, name), "wb") as f:
             f.write(make())
     sgb_direct_references(out)
+    with open(os.path.join(out, "sgb-upload-atf.gb"), "wb") as f:
+        f.write(sgb_upload_atf_rom())
+    for name, index in (("stored", None), ("pal-set", 44), ("attr-set", 0)):
+        with open(os.path.join(out, f"sgb-upload-atf-{name}.png"), "wb") as f:
+            f.write(sgb_upload_atf_png(index))
+    with open(os.path.join(out, "sgb-upload-palette.gb"), "wb") as f:
+        f.write(sgb_upload_palette_rom())
+    for name, selected in (("stored", False), ("selected", True)):
+        with open(os.path.join(out, f"sgb-upload-palette-{name}.png"), "wb") as f:
+            f.write(sgb_upload_palette_png(selected))
     for case in ("detect", "raw", "compressed"):
         with open(os.path.join(out, f"printer-{case}.gb"), "wb") as f:
             f.write(printer_fixture(case))

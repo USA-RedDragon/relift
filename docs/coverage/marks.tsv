@@ -959,3 +959,4 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xF
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-color-palettes.using-game-boy-bgp-obp-registers
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.sgb-color-palettes.using-game-boy-bgp-obp-registers
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	dma.gdma
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	sgb.cmd0A sgb.cmd0B sgb.cmd15 sgb.cmd16 sgb.sgb-color-palettes.system-color-palette-memory sgb.sgb-vram-transfer.vram-transfers sgb.sgb-vram-transfer.transfer-data sgb.sgb-vram-transfer.preparing-the-display

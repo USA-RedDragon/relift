@@ -4734,3 +4734,103 @@ refs = ["gbc-hw-tests/dma/gdma_timing_coarse/real_gba_sp.sav"]
 cart = "lazy_sram_cs"
 done_pc = 0x1BAD
 timeout_frames = 128
+
+[[case]]
+id = "hw-sgb-upload-palette-stored-sgb"
+rom = "sgb-upload-palette.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-palette-stored.png"]
+timeout_frames = 15
+
+[[case]]
+id = "hw-sgb-upload-palette-stored-sgb2"
+rom = "sgb-upload-palette.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-palette-stored.png"]
+timeout_frames = 15
+
+[[case]]
+id = "hw-sgb-upload-palette-selected-sgb"
+rom = "sgb-upload-palette.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-palette-selected.png"]
+timeout_frames = 35
+
+[[case]]
+id = "hw-sgb-upload-palette-selected-sgb2"
+rom = "sgb-upload-palette.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-palette-selected.png"]
+timeout_frames = 35
+
+[[case]]
+id = "hw-sgb-upload-atf-stored-sgb"
+rom = "sgb-upload-atf.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-atf-stored.png"]
+timeout_frames = 32
+
+[[case]]
+id = "hw-sgb-upload-atf-stored-sgb2"
+rom = "sgb-upload-atf.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-atf-stored.png"]
+timeout_frames = 32
+
+[[case]]
+id = "hw-sgb-upload-atf-pal-set-sgb"
+rom = "sgb-upload-atf.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-atf-pal-set.png"]
+timeout_frames = 60
+
+[[case]]
+id = "hw-sgb-upload-atf-pal-set-sgb2"
+rom = "sgb-upload-atf.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-atf-pal-set.png"]
+timeout_frames = 60
+
+[[case]]
+id = "hw-sgb-upload-atf-attr-set-sgb"
+rom = "sgb-upload-atf.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["sgb-upload-atf-attr-set.png"]
+timeout_frames = 88
+
+[[case]]
+id = "hw-sgb-upload-atf-attr-set-sgb2"
+rom = "sgb-upload-atf.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["sgb-upload-atf-attr-set.png"]
+timeout_frames = 88
