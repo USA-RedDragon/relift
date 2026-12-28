@@ -2241,6 +2241,66 @@ TEST(guest_ipc_mixed_reply_accepts_surviving_pages_after_an_unrelated_heap_free)
     CHECK(ctr_ipc_unmap(&m));
 }
 
+static void check_ipc_one_edge(uint32_t src, bool head)
+{
+    for (uint32_t pages = 0; pages <= 1; pages++) {
+        const uint32_t size = pages * CTR_PAGE + 4u;
+        const uint32_t edge = src + (head ? 0 : pages * CTR_PAGE);
+        const uint32_t neighbor = head ? edge - 4u : edge + 4u;
+        const uint32_t middle = head ? src + 4u : src;
+        ctr_write32(edge, 0x11u);
+        ctr_write32(neighbor, 0x99u);
+        if (pages)
+            ctr_write32(middle, 0x33u);
+        ctr_ipc_mapping m = {0};
+        CHECK(ctr_ipc_map(&m, src, (size << 4) | 0xEu));
+        const uint32_t page = m.target & ~(CTR_PAGE - 1u);
+        const uint32_t target_edge = m.target + edge - src;
+        const uint32_t target_neighbor = m.target + neighbor - src;
+        CHECK_EQ(m.target - page, src & (CTR_PAGE - 1u));
+        CHECK(!ctr_mem_ok(page - CTR_PAGE, 1, false));
+        CHECK(!ctr_mem_ok(page + (pages + 1u) * CTR_PAGE, 1, false));
+        CHECK_EQ(ctr_read32(target_edge), 0x11u);
+        CHECK_EQ(ctr_read32(target_neighbor), 0);
+        ctr_write32(target_neighbor, 0xAAu);
+        ctr_write32(target_edge, 0x22u);
+        CHECK_EQ(ctr_read32(edge), 0x11u);
+        if (pages) {
+            CHECK_EQ(ctr_read32(m.target + middle - src), 0x33u);
+            ctr_write32(m.target + middle - src, 0x44u);
+            CHECK_EQ(ctr_read32(middle), 0x44u);
+        }
+        CHECK(ctr_ipc_can_copy_back(&m));
+        CHECK(ctr_ipc_copy_back(&m));
+        CHECK_EQ(ctr_read32(neighbor), 0x99u);
+        CHECK_EQ(ctr_read32(edge), 0x22u);
+        CHECK(ctr_ipc_unmap(&m));
+        CHECK(!ctr_mem_ok(page, 1, false));
+        CHECK(!ctr_mem_ok(page + pages * CTR_PAGE, 1, false));
+    }
+}
+
+TEST(guest_ipc_copies_a_head_without_a_tail)
+{
+    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    uint32_t h;
+    CHECK_EQ(ctr_memblock_create(0, 2u * CTR_PAGE, 3, 3, &h), CTR_OK);
+    ctr_memblock *b = ctr_handle_kind(NULL, h, CTR_K_MEMBLOCK);
+    CHECK(b != NULL);
+    CHECK_EQ(ctr_memblock_map(b, CTR_SHARED_BASE, 3), CTR_OK);
+    check_ipc_one_edge(CTR_SHARED_BASE + CTR_PAGE - 4u, true);
+    CHECK_EQ(ctr_memblock_unmap(b, CTR_SHARED_BASE), CTR_OK);
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+}
+
+TEST(guest_ipc_copies_a_tail_without_a_head)
+{
+    if (!T_FIXTURE(boot_segments(3)) || ctr_p.vm.host_page != CTR_PAGE)
+        return;
+    check_ipc_one_edge(IPC_PRIVATE_TEST, false);
+}
+
 TEST(guest_ipc_mapped_buffers_preserve_queued_and_interleaved_requests)
 {
     if (!T_FIXTURE(boot()))

@@ -371,14 +371,11 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
         head = size;
     const uint32_t tail = (size - head) & (CTR_PAGE - 1u);
     const uint32_t middle = size - head - tail;
-    ctr_memblock *shared = NULL;
-    if (middle) {
-        shared = ipc_shared_source(source, size);
-        if (!shared)
-            return false;
-    } else if (source >= base || !offset || tail || !all_state(source, size, CTR_MS_PRIVATE)) {
+    if (!middle && head && tail)
         return false;
-    }
+    ctr_memblock *shared = ipc_shared_source(source, size);
+    if (!shared && (middle || source >= base || !all_state(source, size, CTR_MS_PRIVATE)))
+        return false;
     const uint32_t span = page_up(offset + size);
     for (uint32_t guard = base; guard + span + 2u * CTR_PAGE <= end; guard += CTR_PAGE) {
         if (!all_state(guard, span + 2u * CTR_PAGE, CTR_MS_FREE))
@@ -394,7 +391,7 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
             return false;
         if (tail && map(target + last, CTR_PAGE, CTR_MS_SHARED, rw) != 0)
             return false;
-        if (shared && (rl_vm_map_shm_range(&ctr_p.vm, target + head, middle, &shared->shm,
+        if (middle && (rl_vm_map_shm_range(&ctr_p.vm, target + head, middle, &shared->shm,
                                           source + head - shared->mapped) != 0 ||
                        rl_vm_set(&ctr_p.vm, target + head, middle, RL_VM_RW,
                                  ctr_tag(CTR_MS_SHARED, rw), RL_VM_KEEP) != 0))

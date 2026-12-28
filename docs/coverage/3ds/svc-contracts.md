@@ -286,33 +286,32 @@ and copy-back for `0xC` and `0xE`. The pinned
 [Azahar IPC reference](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/kernel/ipc.cpp)
 also leaves the server's translated pointer in the reply command buffer.
 
-Relift supports nonempty unaligned buffers contained within one page of the
-loaded private data area, on hosts with 4 KiB pages. Each active request keeps
+Relift supports single-page fragments from loaded private data and ranges
+within one stable backing, on hosts with 4 KiB pages. Each active request keeps
 its own mapping; another session can receive a separate mapping before the
 first replies, and clients queued behind an active request do not get a
-mapping until their request is received. A matching reply copies back just the
-specified bytes in output modes and drops that request's mapping. For aligned
-full-page ranges from a live memory-block handle with true shared backing,
-the receiver instead aliases that backing at the same offset. Writes are
-visible to both views before reply; reply drops the alias without copying
-anything to the original virtual address. The mapping remains non-executable
-and has an unmapped page on each side. Host configurations where the VM
-cannot create the shared view remain named stops. The loader also provisions
-stable backing for non-overlapping, aligned RW image segments below the IPC
-window, before any guest thread starts. These pages retain their private tag
-and original permissions; full-page IPC aliases map only the receiver view.
-The initial stack allocation and new normal RW ControlMemory commits also
-acquire backing before guest access. Thread creation uses the caller's stack
-pointer without remapping it; only the backing of the underlying allocation
-makes it an IPC source. Freeing or explicitly rebinding part of an allocation
-retires its backing from future IPC lookup; an already mapped receiver
-continues to own its original backing. Heap alias creation retires the old
-backing as soon as the source host view changes. If source retagging then
-fails, the original permissions are restored to the new view without
-republishing the retired backing, and the destination is discarded. Unsupported host mappings retain the
-ordinary allocation but cannot be used as full-page IPC sources. Linear,
-executable, unbacked and partly retired sources, mixed full/fragment ranges,
-unreturned or nonmatching replies and PXI remain named stops. In
+mapping until their request is received. The receiver aliases whole pages
+at the source offset and gets private copies of the partial head and tail.
+Writes to whole pages are visible to both views before reply; a matching
+output-mode reply copies only the in-range bytes of the partial pages back to
+the original writable range and drops the mapping. For a backed range the
+partial-page writeback requires the same source backing. The mapping is
+non-executable and has an unmapped page on each side. A mapped shared block
+keeps its backing independently of whether it still has a handle. The loader
+also provisions stable backing for non-overlapping, aligned RW image segments
+below the IPC window, before any guest thread starts. These pages retain their
+private tag and original permissions; full-page IPC aliases map only the
+receiver view. The initial stack allocation and new normal RW ControlMemory
+commits also acquire backing before guest access. Thread creation uses the
+caller's stack pointer without remapping it. Freeing or explicitly rebinding
+part of a private allocation retires only the affected pages from IPC lookup;
+an already mapped receiver continues to own its original backing. Heap alias
+creation retires the source pages as soon as their host view changes. If source
+retagging then fails, the original permissions are restored to the new view
+without republishing the retired pages, and the destination is discarded.
+Linear, executable, unbacked whole pages, ranges across distinct backings,
+two fragments without an intervening whole page, unreturned or nonmatching
+replies, and PXI remain named stops. In
 particular, a reply omitting a mapping descriptor does not claim success with
 an unmap: the documented retention behavior is not implemented. Guest TLS
 and payload ranges are checked before host copies; a failed checked transfer
