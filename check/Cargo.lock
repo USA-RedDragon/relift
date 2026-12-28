@@ -542,7 +542,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "rustyboi-core"
 version = "0.1.0"
-source = "git+https://github.com/USA-RedDragon/rustyboi?rev=b33da3b7e3be3697610e27d327e2627266dd80a2#b33da3b7e3be3697610e27d327e2627266dd80a2"
+source = "git+https://github.com/USA-RedDragon/rustyboi?rev=b51f6b9b84107764550468fd37942e1c369b6eb5#b51f6b9b84107764550468fd37942e1c369b6eb5"
 dependencies = [
  "bincode",
  "libm",
@@ -556,7 +556,7 @@ dependencies = [
 [[package]]
 name = "rustyboi-mix"
 version = "0.1.0"
-source = "git+https://github.com/USA-RedDragon/rustyboi?rev=b33da3b7e3be3697610e27d327e2627266dd80a2#b33da3b7e3be3697610e27d327e2627266dd80a2"
+source = "git+https://github.com/USA-RedDragon/rustyboi?rev=b51f6b9b84107764550468fd37942e1c369b6eb5#b51f6b9b84107764550468fd37942e1c369b6eb5"
 dependencies = [
  "libm",
  "serde",

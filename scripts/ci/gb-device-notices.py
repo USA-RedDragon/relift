@@ -22,7 +22,7 @@ import rust_notices as cargo
 ROOT = cargo.ROOT
 PERMISSIVE = re.compile(r'(?:0BSD|MIT|Apache-2\.0(?: WITH LLVM-exception)?|Zlib|Unlicense|Unicode-3\.0)(?: OR (?:0BSD|MIT|Apache-2\.0(?: WITH LLVM-exception)?|Zlib|Unlicense|Unicode-3\.0))*')
 GIT_GRANTS = {
-    ('https://github.com/USA-RedDragon/rustyboi', 'b33da3b7e3be3697610e27d327e2627266dd80a2'):
+    ('https://github.com/USA-RedDragon/rustyboi', 'b51f6b9b84107764550468fd37942e1c369b6eb5'):
         ('LICENSE', 'e96a5ed19424397279c24e9efb07828790508d1cc25656fc74087d15d295f334', 'MIT'),
 }
 

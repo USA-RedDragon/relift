@@ -14,7 +14,7 @@ name = "relift_gb_oracle"
 crate-type = ["staticlib"]
 
 [dependencies]
-rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "b33da3b7e3be3697610e27d327e2627266dd80a2", default-features = false, features = ["interpreter"] }
+rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "b51f6b9b84107764550468fd37942e1c369b6eb5", default-features = false, features = ["interpreter"] }
 
 [profile.release]
 opt-level = 3
