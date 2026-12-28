@@ -4,6 +4,10 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_getppid, 5108
+.equ SYS_rt_sigprocmask, 5014
+.equ SYS_rt_sigpending, 5125
+.equ SYS_getpid, 5038
+.equ SYS_kill, 5060
 .equ SYS_msgget, 5066
 .equ SYS_msgsnd, 5067
 .equ SYS_msgrcv, 5068
@@ -68,6 +72,10 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_getppid, 6108
+.equ SYS_rt_sigprocmask, 6014
+.equ SYS_rt_sigpending, 6125
+.equ SYS_getpid, 6038
+.equ SYS_kill, 6060
 .equ SYS_msgget, 6066
 .equ SYS_msgsnd, 6067
 .equ SYS_msgrcv, 6068
@@ -137,6 +145,10 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_getppid, 4064
+.equ SYS_rt_sigprocmask, 4195
+.equ SYS_rt_sigpending, 4196
+.equ SYS_getpid, 4020
+.equ SYS_kill, 4037
 .equ SYS_msgget, 4399
 .equ SYS_msgsnd, 4400
 .equ SYS_msgrcv, 4401
@@ -617,6 +629,49 @@ _start:
     call SYS_clock_nanosleep
     addiu $4, $zero, 0
     call SYS_set_tid_address
+    .macro change_mask how
+    addiu $4, $zero, \how
+    PTR $5, user_mask
+    ADD $6, $sp, 1920
+    addiu $7, $zero, 16
+    call SYS_rt_sigprocmask
+    check $2, 0
+    .endm
+    .macro check_mask bits
+#if ABI_BITS == 64
+    ld $8, 1920($sp)
+    ld $9, 1928($sp)
+#else
+    lw $8, 1920($sp)
+    lw $9, 1924($sp)
+    lw $10, 1928($sp)
+    check $10, 0
+    lw $10, 1932($sp)
+    check $10, 0
+#endif
+    ori $10, $zero, \bits
+    bne $8, $10, fail
+    nop
+    check $9, 0
+    lw $8, 1936($sp)
+    check $8, 55
+    .endm
+    addiu $8, $zero, 55
+    sw $8, 1936($sp)
+    change_mask 1
+    check_mask 0
+    change_mask 2
+    check_mask 0x8000
+    change_mask 3
+    check_mask 0
+    call SYS_getpid
+    move $4, $2
+    addiu $5, $zero, 16
+    call SYS_kill
+    ADD $4, $sp, 1920
+    addiu $5, $zero, 16
+    call SYS_rt_sigpending
+    check_mask 0x8000
 #if ABI_BITS != 64
     addiu $4, $zero, 1
     ADD $5, $sp, 408
@@ -660,3 +715,10 @@ task_name: .asciz "mips"
 .balign 8
 sem_timeout: .dword 0, 0
 sem_probe: .short 0, 0, 2048
+.balign 8
+user_mask:
+#if ABI_BITS == 64
+    .dword 0x8000, 0
+#else
+    .word 0x8000, 0, 0, 0
+#endif

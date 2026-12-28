@@ -11,7 +11,7 @@
 
 enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
-    MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
+    MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -36,6 +36,44 @@ static inline int mips_wait_signal(int sig)
         7, 18, 25, 23, 24, 26, 27, 21, 30, 31, 28, 29, 20, 22, 19, 12,
     };
     return (unsigned)sig < sizeof numbers ? numbers[sig] : sig;
+}
+
+static inline uint64_t mips_signal_set(uint64_t input, bool to_guest)
+{
+    uint64_t output = 0;
+    for (int sig = 1; sig <= L_NSIG; sig++) {
+        uint64_t canonical = UINT64_C(1) << (sig - 1);
+        uint64_t guest = UINT64_C(1) << (mips_wait_signal(sig) - 1);
+        if (input & (to_guest ? canonical : guest))
+            output |= to_guest ? guest : canonical;
+    }
+    return output;
+}
+
+static inline int64_t mips_signal_mask(rl_ctx *c, bool pending, const uint64_t args[6])
+{
+    if (args[pending ? 1 : 3] != 16)
+        return -L_EINVAL;
+    uint64_t old = pending ? lx_signal_pending_set() : lx_cur()->blocked;
+    if (!pending && args[1]) {
+        uint64_t words[2];
+        if (!lx_get_bitmap(args[1], words, sizeof words))
+            return -L_EFAULT;
+        if (words[1]) {
+            rl_guest_stop_at(c, "MIPS signal mask", c->pc - 4, "unsupported MIPS signals above 64");
+            return LX_PENDING;
+        }
+        uint64_t set = mips_signal_set(words[0], false);
+        switch ((uint32_t)args[0]) {
+        case 1: lx_signal_set_blocked(old | set); break;
+        case 2: lx_signal_set_blocked(old & ~set); break;
+        case 3: lx_signal_set_blocked(set); break;
+        default: return -L_EINVAL;
+        }
+    }
+    uint64_t addr = pending ? args[0] : args[2];
+    uint64_t words[2] = {mips_signal_set(old, true), 0};
+    return (pending || addr) && !lx_put_bitmap(addr, words, sizeof words) ? -L_EFAULT : 0;
 }
 
 static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t nr, const uint64_t a[6], int64_t *result)
@@ -214,6 +252,8 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4064, 6108, 5108}, NR_getppid, MARG_DIRECT},
         {{4204, 6123, 5123}, NR_capget, MARG_DIRECT},
         {{4205, 6124, 5124}, NR_capset, MARG_DIRECT},
+        {{4195, 6014, 5014}, NR_rt_sigprocmask, MARG_SIGNAL_MASK},
+        {{4196, 6125, 5125}, NR_rt_sigpending, MARG_SIGNAL_MASK},
         {{4037, 6060, 5060}, NR_kill, MARG_SIGNAL},
         {{4266, 6229, 5225}, NR_tgkill, MARG_SIGNAL},
         {{4192, 6153, 5153}, NR_prctl, MARG_TASK_NAME},
@@ -597,6 +637,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         }
         break;
     }
+    case MARG_SIGNAL_MASK:
+        *result = mips_signal_mask(c, calls[i].call == NR_rt_sigpending, args);
+        return true;
     case MARG_SIGNAL: {
         unsigned index = calls[i].call == NR_tgkill ? 2 : 1;
         uint32_t sig = (uint32_t)args[index];
