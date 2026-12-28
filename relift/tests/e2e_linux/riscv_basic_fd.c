@@ -689,25 +689,25 @@ static long inotify_calls(void)
     long notify = call4(N_INOTIFY_INIT1, 02004000, 0, 0, 0);
     if (notify < 0 || call4(N_FCNTL, notify, 1, 0, 0) != 1 ||
         call4(N_READ, notify, (long)&event, sizeof event, 0) != -11)
-        return 104;
+        return 111;
     if (call4(N_MKDIRAT, -100, (long)dir, 0700, 0))
-        return 105;
+        return 112;
     long watch = call4(N_INOTIFY_ADD, notify, (long)dir, 0x100, 0);
     if (watch < 0)
-        return 106;
+        return 113;
     long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
     if (fd < 0 || call4(N_CLOSE, fd, 0, 0, 0))
-        return 107;
+        return 114;
     long n = call4(N_READ, notify, (long)&event, sizeof event, 0);
-    if (n < 21 || event.wd != watch || event.mask != 0x100 || event.cookie || event.len < 5 ||
+    if (n < 21 || event.len != (unsigned)n - 16 || event.wd != watch || event.mask != 0x100 || event.cookie || event.len < 5 ||
         event.name[0] != 'f' || event.name[1] != 'l' || event.name[2] != 'a' || event.name[3] != 'g' || event.name[4])
-        return 108;
+        return 115;
     if (call4(N_INOTIFY_RM, notify, watch, 0, 0) || call4(N_INOTIFY_RM, notify, watch, 0, 0) != -22 ||
-        call4(N_READ, notify, (long)&event, sizeof event, 0) != 16 || event.wd != watch || event.mask != 0x8000 || event.len)
-        return 109;
+        call4(N_READ, notify, (long)&event, sizeof event, 0) != 16 || event.wd != watch || event.mask != 0x8000 || event.cookie || event.len)
+        return 116;
     if (call4(N_CLOSE, notify, 0, 0, 0) || call4(N_UNLINKAT, -100, (long)file, 0, 0) ||
         call4(N_UNLINKAT, -100, (long)dir, 0x200, 0))
-        return 110;
+        return 117;
     return 0;
 }
 

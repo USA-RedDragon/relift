@@ -3,6 +3,8 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-riscv32	partial	26 27 28	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts return ENOSYS.
+syscalls-riscv64	partial	26 27 28	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts return ENOSYS.
 syscalls-riscv32	partial	463 464 465 466	Regular user.* attributes via dirfd and AT_EMPTY_PATH. No symlink or other namespace coverage.
 syscalls-riscv64	partial	463 464 465 466	Regular user.* attributes via dirfd and AT_EMPTY_PATH. No symlink or other namespace coverage.
 syscalls-mips-o32	partial	4090	File-backed mapping with byte offset. Not all flags or alignment errors.
