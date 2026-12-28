@@ -124,6 +124,54 @@ TEST(wire_calibration_uses_quiet_frame_samples_without_navigation)
     CHECK_EQ(rl_menu_test_focus(), focus);
 }
 
+TEST(wire_secondary_pad_updates_only_the_guest_snapshot)
+{
+    fresh("secondary");
+    const int secondary_pad = 13;
+    const int connected = 1 << 17;
+    const int mask = (1 << 4) | (1 << 13) | (1 << 16);
+    CHECK_EQ(rl_settings_set("input.left_stick_dead_zone", "0"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("input.right_stick_dead_zone", "0"), RL_SETTING_OK);
+    send(RL_WIRE_DEVICE, 0, 2, 0, 1);
+    send(RL_WIRE_PAD, 0, 1, 0, 2);
+    send(secondary_pad, connected | mask, (int32_t)0x80017fffu, 0x7fff8001, 3);
+    tick(4);
+    rl_input_snapshot sample;
+    rl_input_sample(&sample);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    CHECK(sample.pads[0].connected);
+    CHECK_EQ(sample.pads[0].buttons, 1u << RL_BTN_SOUTH);
+    CHECK(sample.pads[1].connected);
+    CHECK_EQ(sample.pads[1].buttons, (1u << RL_BTN_LEFT_SHOULDER) | (1u << RL_BTN_DPAD_DOWN) | (1u << RL_BTN_GUIDE));
+    CHECK_EQ(sample.pads[1].lx, 32767);
+    CHECK_EQ(sample.pads[1].ly, 32767);
+    CHECK_EQ(sample.pads[1].rx, -32767);
+    CHECK_EQ(sample.pads[1].ry, -32767);
+    CHECK(!sample.pads[2].connected);
+
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F1, 1, 0, 5);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    const int focus = rl_menu_test_focus();
+    send(secondary_pad, connected, 0, 0, 6);
+    send(secondary_pad, connected | mask, (int32_t)0x7fff0000u, 0, 7);
+    tick(1000);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    CHECK_EQ(rl_menu_test_focus(), focus);
+    rl_input_sample(&sample);
+    CHECK(sample.pads[1].connected);
+    CHECK_EQ(sample.pads[1].buttons, 0u);
+    CHECK_EQ(sample.pads[1].ly, 0);
+
+    rl_menu_close();
+    send(secondary_pad, 0, 0, 0, 1001);
+    tick(1002);
+    rl_input_sample(&sample);
+    CHECK(!sample.pads[1].connected);
+    CHECK_EQ(sample.pads[1].buttons, 0u);
+    CHECK_EQ(sample.pads[1].ly, 0);
+    CHECK_EQ(sample.pads[0].buttons, 1u << RL_BTN_SOUTH);
+}
+
 TEST(wire_controls_detail_fits_a_small_browser_stage)
 {
     fresh("detail");

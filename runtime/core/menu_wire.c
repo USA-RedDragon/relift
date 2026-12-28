@@ -77,6 +77,7 @@ static const struct {
 
 static rl_input_snapshot g_raw;
 static rl_input_pad g_calibration_pad;
+static rl_input_pad g_secondary_pad;
 
 static int16_t wire_axis(uint32_t packed, unsigned shift, bool invert)
 {
@@ -175,10 +176,23 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
     if (measuring) {
         g_repeat = (rl_menu_repeat){ 0 };
         if (kind != RL_WIRE_RAW_PAD && kind != RL_WIRE_DEVICE && kind != RL_WIRE_VIEW &&
-            kind != RL_WIRE_KEY && kind != RL_WIRE_PAD && kind != RL_WIRE_AXES)
+            kind != RL_WIRE_KEY && kind != RL_WIRE_PAD && kind != RL_WIRE_AXES && kind != RL_WIRE_SECONDARY_PAD)
             return;
     }
     switch (kind) {
+    case RL_WIRE_SECONDARY_PAD:
+        g_secondary_pad = (rl_input_pad){ 0 };
+        if ((uint32_t)a & (1u << 17)) {
+            g_secondary_pad.connected = true;
+            for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++)
+                if ((uint32_t)a & (1u << i))
+                    g_secondary_pad.buttons |= 1u << buttons[i].button;
+            g_secondary_pad.lx = wire_axis((uint32_t)b, 0, false);
+            g_secondary_pad.ly = wire_axis((uint32_t)b, 16, true);
+            g_secondary_pad.rx = wire_axis((uint32_t)c, 0, false);
+            g_secondary_pad.ry = wire_axis((uint32_t)c, 16, true);
+        }
+        return;
     case RL_WIRE_RAW_PAD:
         g_calibration_pad = (rl_input_pad){ 0 };
         if (a == 1) {
@@ -210,6 +224,7 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
     case RL_WIRE_DEVICE:
         if (b == 0) {
             g_raw.pads[0] = (rl_input_pad){ 0 };
+            g_secondary_pad = (rl_input_pad){ 0 };
             g_calibration_pad = (rl_input_pad){ 0 };
         }
         rl_touchpad_set_touch_screen(a != 0);
@@ -296,6 +311,7 @@ void rl_menu_wire_tick(uint64_t now_ns)
     poll_shortcuts(now_ns);
     if (!rl_input_measuring()) {
         rl_input_snapshot sample = g_raw;
+        sample.pads[1] = g_secondary_pad;
         if (g_calibration_pad.connected) {
             sample.pads[0].rx = g_calibration_pad.rx;
             sample.pads[0].ry = g_calibration_pad.ry;

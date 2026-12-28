@@ -1,11 +1,11 @@
 import { encode, KIND } from './events.js';
 
 const axis = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+const pack = (axes, i) => (axis(axes[i] || 0) & 65535) | (axis(axes[i + 1] || 0) << 16);
 
 export function forwardRawPad(run, pad) {
   const connected = pad?.mapping === 'standard' ? 1 : 0;
-  const pack = (i) => (axis(pad.axes[i] || 0) & 65535) | (axis(pad.axes[i + 1] || 0) << 16);
-  const left = connected ? pack(0) : 0, right = connected ? pack(2) : 0;
+  const left = connected ? pack(pad.axes, 0) : 0, right = connected ? pack(pad.axes, 2) : 0;
   const sent = run.rawPad;
   if (!sent && !connected) return;
   if (sent && connected === sent.connected && left === sent.left && right === sent.right) return;
@@ -30,7 +30,20 @@ export function forwardPad(run, { buttons, axes }) {
 
 /** The first connected controller in the W3C standard layout: button bits (bit i = button i) and the four stick axes. */
 export function read_pad(pads) {
-  const pad = Array.from(pads || []).find((p) => p && p.connected);
+  return padState(Array.from(pads || []).find((p) => p && p.connected));
+}
+
+export function forwardSecondaryPad(run, pad) {
+  const { buttons, axes } = padState(pad);
+  const flags = pad ? (1 << 17) | buttons : 0;
+  const left = pack(axes, 0), right = pack(axes, 2);
+  const sent = run.secondaryPad;
+  if (!sent && !flags) return;
+  if (sent && flags === sent.flags && left === sent.left && right === sent.right) return;
+  if (run.events.push(encode(KIND.secondaryPad, flags, left, right))) run.secondaryPad = { flags, left, right };
+}
+
+function padState(pad) {
   const state = { buttons: 0, axes: [0, 0, 0, 0] };
   if (!pad) return state;
   pad.buttons.slice(0, 17).forEach((b, i) => {

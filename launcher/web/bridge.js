@@ -1,7 +1,7 @@
 // The page side of the build Worker: reuse one tool session up to the end of a build.
 // relift_exec(args, cwd, files, done): run relift.wasm over `files` ([[path, Uint8Array]]) and
 // call done({code, stdout, stderr, error, written: [[path, Uint8Array]]}).
-const { read_pad, forwardPad, forwardRawPad } = await import(new URL('pads.js', document.baseURI).href);
+const { read_pad, forwardPad, forwardRawPad, forwardSecondaryPad } = await import(new URL('pads.js', document.baseURI).href);
 const { shared, once } = await import(new URL('shared.js', document.baseURI).href);
 const S = shared();
 const { EventRing, encode, KIND, pointerMessage, deviceMessage, viewMessage, keyMessage, keyLockFlags } = await import(new URL('events.js', document.baseURI).href);
@@ -409,6 +409,7 @@ once('forward', () => {
     const run = S.run;
     if (!run) return;
     releasePad(run);
+    forwardSecondaryPad(run, null);
     for (const code of run.menuKeys ?? []) (run.releasing ??= new Set()).add(code);
     run.menuKeys?.clear();
     releaseKeys(run);
@@ -441,9 +442,11 @@ once('forward', () => {
   }, { capture: true, passive: false });
   addEventListener('gamepadconnected', () => S.run && sendDevices(S.run));
   addEventListener('gamepaddisconnected', (e) => {
-    if (!S.run) return;
-    if (e.gamepad && S.run.padIndex === e.gamepad.index) releasePad(S.run);
-    sendDevices(S.run);
+    const run = S.run;
+    if (!run) return;
+    if (e.gamepad && run.padIndex === e.gamepad.index) releasePad(run);
+    if (e.gamepad && run.secondaryPadIndex === e.gamepad.index) forwardSecondaryPad(run, null);
+    sendDevices(run);
   });
 });
 export function relift_run_keys(run, mask) {
@@ -472,6 +475,9 @@ export function relift_pad() {
       forwardRawPad(S.run, player);
       forwardPad(S.run, state);
     }
+    const secondary = pads.find(p => p?.connected && p.index !== player?.index && p.mapping === 'standard');
+    S.run.secondaryPadIndex = secondary?.index;
+    forwardSecondaryPad(S.run, S.blurred ? null : secondary);
   }
   return Float32Array.of(state.buttons, ...state.axes);
 }

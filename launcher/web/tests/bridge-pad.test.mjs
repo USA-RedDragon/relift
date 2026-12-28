@@ -16,8 +16,8 @@ let pads = [];
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads } });
 const { relift_run, relift_run_stop, relift_run_keys } = await import('../bridge.js');
 const { relift_pad } = await import('../bridge.js?snippet');
-const pad = (down, axes, mapping = 'standard') => ({
-  connected: true, index: 0, mapping, axes,
+const pad = (down, axes, mapping = 'standard', index = 0) => ({
+  connected: true, index, mapping, axes,
   buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i) })),
 });
 function messages(run) {
@@ -106,4 +106,42 @@ test('blur releases held navigation and disconnect neutralizes before the next f
   assert.deepEqual(messages(run), []);
   relift_run_stop(run);
   run.worker.onmessage({ data: { exit: 0 } });
+});
+
+test('a second standard pad publishes a guest-only snapshot and retries its release', () => {
+  const primary = pad([0], [0, 0]);
+  const second = pad([4, 13, 16], [1, -1, -1, 1], 'standard', 3);
+  const unrelated = pad([1], [0, 0], '', 2);
+  pads = [primary, null, unrelated, second];
+  const run = relift_run([], []);
+  try {
+    messages(run);
+    assert.deepEqual([...relift_pad()], [1, 0, 0, 0, 0]);
+    assert.deepEqual(messages(run), [
+      [6, 0, 1, 0],
+      [13, 0x32010, 0x80017fff | 0, 0x7fff8001],
+    ]);
+    pads[2] = null;
+    page.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: unrelated }));
+    relift_pad();
+    assert.deepEqual(messages(run), [[9, 0, 2, 0]], 'unrelated disconnect keeps both routes');
+    for (let i = 0; i < 256; i++) assert.ok(run.events.push(new Uint8Array(24)));
+    pads[3] = null;
+    page.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: second }));
+    relift_pad();
+    run.worker.reader.drain();
+    relift_pad();
+    assert.deepEqual(messages(run), [[13, 0, 0, 0]], 'the failed disconnect write is retried once');
+    relift_pad();
+    assert.deepEqual(messages(run), []);
+    pads[3] = second;
+    relift_pad();
+    assert.deepEqual(messages(run), [[13, 0x32010, 0x80017fff | 0, 0x7fff8001]]);
+    pads[3] = null;
+    page.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: second }));
+    assert.deepEqual(messages(run), [[13, 0, 0, 0], [9, 0, 1, 0]]);
+  } finally {
+    relift_run_stop(run);
+    run.worker.onmessage({ data: { exit: 0 } });
+  }
 });

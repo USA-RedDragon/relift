@@ -1,7 +1,7 @@
 // The host-to-guest 'E' messages (core/menu_wire.h): four little-endian i32 (kind, a, b, c) framed as a
 // 24-byte channel message, and a single-producer single-consumer ring of them in shared memory, so the page
 // can queue input while the program's Worker is blocked inside the guest.
-export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10, hidKey: 11, mouse: 12 };
+export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10, hidKey: 11, mouse: 12, secondaryPad: 13 };
 
 /** One 'E' message: header (kind 'E', three zeros, length 16) and four i32. */
 export function encode(kind, a = 0, b = 0, c = 0) {
