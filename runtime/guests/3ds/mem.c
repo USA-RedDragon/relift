@@ -524,14 +524,19 @@ bool ctr_heap_alias_change(uint32_t op, uint32_t dst, uint32_t src, uint32_t siz
     return op == OP_UNMAP && !perm && heap_alias_unmap(dst, src, size);
 }
 
-static bool linear_range(uint32_t base, uint32_t at, uint32_t size)
+static bool linear_range(uint32_t base, uint32_t limit, uint32_t at, uint32_t size)
 {
-    return at >= base && (uint64_t)(at - base) + size <= ctr_p.profile->linear_size;
+    return at >= base && (uint64_t)(at - base) + size <= limit;
 }
 
 bool ctr_linear_range(uint32_t at, uint32_t size)
 {
-    return linear_range(ctr_p.profile->linear_base, at, size);
+    return linear_range(ctr_p.profile->linear_base, ctr_p.profile->linear_size, at, size);
+}
+
+static bool linear_alloc_range(uint32_t at, uint32_t size)
+{
+    return linear_range(ctr_p.profile->linear_base, ctr_p.profile->linear_alloc_size, at, size);
 }
 
 uint32_t ctr_linear_phys_offset(void) { return CTR_FCRAM_PHYS - ctr_p.profile->linear_base; }
@@ -543,12 +548,12 @@ uint32_t ctr_linear_to_phys(uint32_t address)
 
 uint32_t ctr_linear_from_phys(uint32_t address, uint32_t size)
 {
-    return linear_range(CTR_FCRAM_PHYS, address, size) ? address - ctr_linear_phys_offset() : 0;
+    return linear_range(CTR_FCRAM_PHYS, ctr_p.profile->linear_size, address, size) ? address - ctr_linear_phys_offset() : 0;
 }
 
 static uint32_t alloc_linear(uint32_t size, uint32_t perm, uint32_t *out)
 {
-    if (!ctr_linear_range(ctr_p.linear_next, size))
+    if (!linear_alloc_range(ctr_p.linear_next, size))
         return CTR_OUT_OF_MEMORY;
     uint32_t a = ctr_p.linear_next;
     if (!all_state(a, size, CTR_MS_FREE) || map(a, size, CTR_MS_CONTINUOUS, perm) != 0)
@@ -573,7 +578,7 @@ uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_
             return CTR_OUT_OF_MEMORY;
         if (addr0 == 0)
             return alloc_linear(size, perm, out);
-        if (!ctr_linear_range(addr0, size) || !all_state(addr0, size, CTR_MS_FREE))
+        if (!linear_alloc_range(addr0, size) || !all_state(addr0, size, CTR_MS_FREE))
             return CTR_INVALID_ADDRESS;
         if (map(addr0, size, CTR_MS_CONTINUOUS, perm) != 0)
             return CTR_OUT_OF_MEMORY;

@@ -511,20 +511,10 @@ int ctr_run_main(uint32_t entry, int32_t prio, uint32_t *code)
     return 0;
 }
 
-/** @brief Sets the kernel's process state to that of a new process (one per run). */
-void ctr_process_init(void)
+static void process_init(const ctr_runtime_profile *profile)
 {
-    static const ctr_runtime_profile old_profile = {
-        .model = RL_3DS_MODEL_OLD,
-        .appmem_type = 0,
-        .appmem_size = 0x04000000u,
-        .sysmem_size = 0x02C00000u,
-        .basemem_size = 0x01400000u,
-        .linear_base = CTR_LINEAR_BASE,
-        .linear_size = CTR_LINEAR_END - CTR_LINEAR_BASE,
-    };
     memset(&ctr_p, 0, sizeof ctr_p);
-    ctr_p.profile = &old_profile;
+    ctr_p.profile = profile;
     pthread_mutex_init(&ctr_p.lock, NULL);
     pthread_cond_init(&ctr_p.exit_cv, NULL);
     pthread_cond_init(&ctr_p.timer_cv, NULL);
@@ -539,4 +529,35 @@ void ctr_process_init(void)
     memcpy(ctr_p.limit, limits, sizeof limits);
     ctr_p.limit[1] = ctr_p.profile->appmem_size;
     rl_set_preempt_hook(preempted);
+}
+
+/** @brief Sets the kernel's process state to that of a new process (one per run). */
+void ctr_process_init(void)
+{
+    static const ctr_runtime_profile old_profile = {
+        .model = RL_3DS_MODEL_OLD,
+        .appmem_type = 0,
+        .appmem_size = 0x04000000u,
+        .sysmem_size = 0x02C00000u,
+        .basemem_size = 0x01400000u,
+        .linear_base = CTR_LINEAR_BASE,
+        .linear_size = CTR_LINEAR_END - CTR_LINEAR_BASE,
+        .linear_alloc_size = CTR_LINEAR_END - CTR_LINEAR_BASE,
+    };
+    process_init(&old_profile);
+}
+
+void ctr_process_init_new_prod(void)
+{
+    static const ctr_runtime_profile new_prod_profile = {
+        .model = RL_3DS_MODEL_NEW,
+        .appmem_type = 6,
+        .appmem_size = 0x07C00000u,
+        .sysmem_size = 0x06400000u,
+        .basemem_size = 0x02000000u,
+        .linear_base = 0x30000000u,
+        .linear_size = 0x10000000u,
+        .linear_alloc_size = 0x07C00000u,
+    };
+    process_init(&new_prod_profile);
 }

@@ -324,7 +324,7 @@ typedef struct ctr_srv_notifications {
 typedef struct ctr_runtime_profile {
     rl_3ds_model model;
     uint32_t appmem_type, appmem_size, sysmem_size, basemem_size;
-    uint32_t linear_base, linear_size;
+    uint32_t linear_base, linear_size, linear_alloc_size;
 } ctr_runtime_profile;
 
 typedef struct ctr_process {
@@ -497,6 +497,7 @@ uint64_t ctr_deadline(int64_t ns);
 uint64_t ctr_ticks(void);
 /** @brief Sets the kernel to a new process's state (one per run) and installs the preemption hook. */
 void ctr_process_init(void);
+void ctr_process_init_new_prod(void);
 /** @brief Starts the timer thread. */
 int ctr_timers_start(void);
 void ctr_timer_expire(ctr_event *e, uint64_t now);

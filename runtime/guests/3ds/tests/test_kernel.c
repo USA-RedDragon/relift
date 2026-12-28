@@ -840,6 +840,58 @@ static uint64_t mutex_probe_worker(rl_ctx *c, uint8_t *mem)
     return (uint64_t)svc(c, 0x09);
 }
 
+static uint32_t probe_linear(rl_ctx *c, uint32_t op, uint32_t at, uint32_t pages, uint32_t perm)
+{
+    c->r[0] = op;
+    c->r[1] = at;
+    c->r[2] = 0;
+    c->r[3] = pages * CTR_PAGE;
+    c->r[4] = perm;
+    return svc(c, 0x01) == RL_OK ? c->r[0] : UINT32_MAX;
+}
+
+static uint64_t probe_new_prod_memory(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t report = LOG + 0x100u;
+    uint32_t last = 0x37BFF000u, end = 0x37C00000u;
+    const uint32_t config_offsets[] = { 0x30, 0x40, 0x44, 0x48 };
+    for (uint32_t i = 0; i < 4; ++i)
+        ctr_write32(report + i * 4u, ctr_read32(CTR_CONFIG_MEM + config_offsets[i]));
+    c->r[1] = CTR_CUR_PROCESS;
+    c->r[2] = 20;
+    if (svc(c, 0x2B) != RL_OK || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    ctr_write32(report + 0x10u, c->r[1]);
+    ctr_write32(report + 0x14u, c->r[2]);
+    c->r[1] = CTR_CUR_PROCESS;
+    if (svc(c, 0x38) != RL_OK || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    uint32_t limit = c->r[1];
+    ctr_write32(report + 0x38u, 1);
+    c->r[0] = report + 0x18u;
+    c->r[1] = limit;
+    c->r[2] = report + 0x38u;
+    c->r[3] = 1;
+    if (svc(c, 0x39) != RL_OK || c->r[0] != CTR_OK)
+        return RL_PENDING;
+    ctr_write32(report + 0x20u, probe_linear(c, 0x10003u, 0, 1, 3));
+    ctr_write32(report + 0x24u, c->r[1]);
+    uint32_t result = probe_linear(c, 0x10003u, last, 1, 3);
+    ctr_write32(report + 0x28u, result);
+    if (result == CTR_OK) {
+        ctr_write32(last + CTR_PAGE - 4, 0x1243ABCDu);
+        ctr_write32(report + 0x2Cu, ctr_read32(last + CTR_PAGE - 4));
+        ctr_write32(report + 0x30u, probe_linear(c, 6, last, 1, 1));
+        ctr_write32(report + 0x34u, probe_linear(c, 1, last, 1, 0));
+    }
+    ctr_write32(report + 0x3Cu, probe_linear(c, 0x10003u, last, 2, 3));
+    ctr_write32(report + 0x40u, probe_linear(c, 0x10003u, end, 1, 3));
+    ctr_write32(report + 0x44u, probe_linear(c, 0x10003u, 0x3E000000u, 1, 3));
+    ctr_write32(report + 0x48u, 0x3D500001u);
+    return svc(c, 0x03) == RL_OK ? RL_OK : RL_PENDING;
+}
+
 static const rl_fn_entry g_fns[] = {
     { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
     { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
@@ -868,10 +920,11 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 0xFECu, 4, RL_FN_MAY_UNWIND, ipc_mixed_client },
     { TEXT + 0xFF0u, 4, RL_FN_MAY_UNWIND, ipc_mixed_server },
     { TEXT + 0xFF4u, 4, RL_FN_MAY_UNWIND, mutex_probe_worker },
+    { TEXT + 0xFF8u, 4, RL_FN_MAY_UNWIND, probe_new_prod_memory },
 };
 
 /** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
-static bool boot_segments(uint32_t segments)
+static bool boot_memory_profile(uint32_t segments, bool new_prod)
 {
     static const rl_guest_desc guest = { .name = "3ds-test", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
@@ -887,14 +940,54 @@ static bool boot_segments(uint32_t segments)
     const rl_unit *list[] = { &u };
     if (rl_units_register(list, 1) != 0)
         return false;
-    ctr_process_init();
+    if (new_prod)
+        ctr_process_init_new_prod();
+    else
+        ctr_process_init();
     if (ctr_mem_init(g_segs, segments, 0x10000) != 0)
         return false;
     rl_set_mem_base(ctr_p.vm.base);
     return true;
 }
 
+static bool boot_segments(uint32_t segments) { return boot_memory_profile(segments, false); }
+
 static bool boot(void) { return boot_segments(2); }
+
+TEST(new_prod_linear_aperture_is_not_application_memory)
+{
+    if (!T_FIXTURE(boot_memory_profile(2, true)))
+        return;
+    CHECK_EQ(ctr_linear_from_phys(0x27FFFFFFu, 1), 0x37FFFFFFu);
+    CHECK_EQ(ctr_linear_from_phys(0x28000000u, 1), 0x38000000u);
+    CHECK_EQ(ctr_linear_from_phys(0x2FFFFFFCu, 4), 0x3FFFFFFCu);
+    CHECK_EQ(ctr_linear_from_phys(0x2FFFFFFCu, 5), 0u);
+    CHECK_EQ(ctr_linear_from_phys(0x30000000u, 1), 0u);
+    CHECK_EQ(ctr_linear_to_phys(0x3FFFFFFFu), 0x2FFFFFFFu);
+    CHECK_EQ(ctr_linear_to_phys(0x40000000u), 0u);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 0xFF8u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    uint32_t report = LOG + 0x100u;
+    CHECK_EQ(ctr_read32(report + 0x48u), 0x3D500001u);
+    CHECK_EQ(ctr_read32(report + 0x00u), 6u);
+    CHECK_EQ(ctr_read32(report + 0x04u), 0x07C00000u);
+    CHECK_EQ(ctr_read32(report + 0x08u), 0x06400000u);
+    CHECK_EQ(ctr_read32(report + 0x0Cu), 0x02000000u);
+    CHECK_EQ(ctr_read32(report + 0x10u), 0xF0000000u);
+    CHECK_EQ(ctr_read32(report + 0x14u), 0u);
+    CHECK_EQ(ctr_read32(report + 0x18u), 0x07C00000u);
+    CHECK_EQ(ctr_read32(report + 0x1Cu), 0u);
+    CHECK_EQ(ctr_read32(report + 0x20u), CTR_OK);
+    CHECK_EQ(ctr_read32(report + 0x24u), 0x30000000u);
+    CHECK_EQ(ctr_read32(report + 0x28u), CTR_OK);
+    CHECK_EQ(ctr_read32(report + 0x2Cu), 0x1243ABCDu);
+    CHECK_EQ(ctr_read32(report + 0x30u), CTR_OK);
+    CHECK_EQ(ctr_read32(report + 0x34u), CTR_OK);
+    CHECK_EQ(ctr_read32(report + 0x3Cu), CTR_INVALID_ADDRESS);
+    CHECK_EQ(ctr_read32(report + 0x40u), CTR_INVALID_ADDRESS);
+    CHECK_EQ(ctr_read32(report + 0x44u), CTR_INVALID_ADDRESS);
+}
 
 /** @brief A thread that never runs, whose context makes SVCs from the test's own host thread. */
 static rl_ctx *caller(void)
