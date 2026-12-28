@@ -602,3 +602,5 @@ runtime/guests/gb/exact/exact.c	coverage	gb/registers	mbc5:0x4000
 runtime/guests/gb/exact/exact.c	coverage	gb/modes	map.mbc6
 runtime/guests/gb/exact/gbmain.c	coverage	gb/modes	input.joypad
 guests/gb/devices/src/lib.rs	coverage	gb/registers	rom:0x0000
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.rendering.mode-3-length ppu.pixel-fifo.the-window ppu.window.window-rendering-criteria apu.audio.volume-envelope
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.rendering.mode-3-length

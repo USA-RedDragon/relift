@@ -1090,3 +1090,57 @@ protocol = "mem"
 addr = 49441
 expect = 31
 timeout_frames = 64
+
+[[case]]
+id = "ppu-mode3-scx7-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx7_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye_ed"
+marker = 237
+timeout_frames = 3560
+timeout_cycles = 249997440
+
+
+[[case]]
+id = "ppu-mode3-window-penalty-dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_window_timing.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_window_timing_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-mode3-window-wx0-penalty-dmg"
+rom = "mealybug-tearoom-tests/ppu/m3_window_timing_wx_0.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_window_timing_wx_0_dmg_blob.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-mode3-window-penalty-cgb"
+rom = "mealybug-tearoom-tests/ppu/m3_window_timing.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_window_timing_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+
+
+[[case]]
+id = "ppu-mode3-window-wx0-penalty-cgb"
+rom = "mealybug-tearoom-tests/ppu/m3_window_timing_wx_0.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["mealybug-tearoom-tests/ppu/m3_window_timing_wx_0_cgb_c.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
