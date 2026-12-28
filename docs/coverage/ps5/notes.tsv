@@ -37,7 +37,6 @@ syscalls	partial	209	POSIX readiness and caught guest peer signal EINTR; POLLINI
 syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified
 syscalls	partial	522 690	POSIX readiness and caught peer-signal interruption with null masks; temporary signal masks and Windows descriptor waits are unsupported.
 syscalls	partial	272	SCE import only; enumerates regular files and subdirectories on SCE-opened app0 directories, excluding dot entries and symlinks; no guest directory seek
-syscalls	partial	53	Per-thread BSD alternate stack query, enable and disable for signal handlers. Stack limits and error precedence are not console verified.
 syscalls	partial	416	BSD action mask, alternate stack and siginfo for caught signals. Discarding pending signals and general nested fault handling are unsupported.
 syscalls	partial	417	Only the active handler context can return. Restores integer registers, PC, SP, arithmetic flags, direction and mask. Extended state changes and arbitrary contexts stop.
 syscalls	partial	37	Positive virtual self PID supports signal zero and simple caught or ignored signals. Process-group selectors, default nonignored action, realtime queueing and complete cross-thread readiness notification are not modeled.

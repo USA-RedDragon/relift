@@ -167,7 +167,7 @@ struct rl_orbis_thread {
     uint32_t inherit;
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
     uint32_t mask[4], pending[4];
-    bool self_wake, peer_wake;
+    bool self_wake, peer_wake, alt_enabled;
     uint64_t alt_sp, alt_size, signal_context, retry_pc, retry_address;
     unsigned signal_depth, retry_signal;
     uint64_t handler_top, handler_bottom;

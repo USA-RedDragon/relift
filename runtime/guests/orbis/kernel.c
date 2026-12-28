@@ -234,6 +234,13 @@ static const unsigned signal_regs[15] = {
     RL_X64_RBP, RL_X64_R10, RL_X64_R11, RL_X64_R12, RL_X64_R13, RL_X64_R14, RL_X64_R15
 };
 
+enum { FB_SS_ONSTACK = 1, FB_SS_DISABLE = 4, FB_MINSIGSTKSZ = 2048 };
+
+static bool on_altstack(const rl_orbis_thread *t, uint64_t sp)
+{
+    return t->alt_enabled && sp - t->alt_sp < t->alt_size;
+}
+
 static void save_context(signal_context *u, const rl_ctx *c, const rl_orbis_thread *t)
 {
     rl_x64_regs r;
@@ -259,8 +266,8 @@ static void save_context(signal_context *u, const rl_ctx *c, const rl_orbis_thre
     rl_x64_fx_get(c, u->fx);
     u->stack = t->alt_sp;
     u->size = t->alt_size;
-    u->onstack = u->rsp - t->alt_sp < t->alt_size;
-    u->stack_flags = t->alt_size ? (uint32_t)u->onstack : 4;
+    u->onstack = on_altstack(t, u->rsp);
+    u->stack_flags = t->alt_enabled ? (u->onstack ? FB_SS_ONSTACK : 0) : FB_SS_DISABLE;
 }
 
 static void restore_context(rl_ctx *c, uint64_t addr, const signal_context *original, uint32_t mask[4])
@@ -294,26 +301,31 @@ int64_t rl_orbis_sys_sigaltstack(rl_orbis_call *k)
     rl_orbis_thread *t = rl_orbis_self();
     if (!t)
         return -RL_ORBIS_ESRCH;
-    bool active = k->c->r[RL_X64_RSP] - t->alt_sp < t->alt_size;
-    uint64_t old[3] = {t->alt_sp, t->alt_size, t->alt_size ? active : 4}, next[3];
+    const bool active = on_altstack(t, k->c->r[RL_X64_RSP]);
+    const uint64_t old[3] = {
+        t->alt_sp, t->alt_size, t->alt_enabled ? (active ? FB_SS_ONSTACK : 0) : FB_SS_DISABLE,
+    };
     if (k->a[0]) {
-        if (active)
-            return -RL_ORBIS_EPERM;
+        uint64_t next[3];
         if (!rl_orbis_guest_accessible(k->a[0], sizeof next, RL_VM_R) || !rl_orbis_read(k->a[0], next, sizeof next))
             return -RL_ORBIS_EFAULT;
-        if ((uint32_t)next[2] == 4)
-            next[0] = next[1] = 0;
-        else if ((uint32_t)next[2])
+        if (active)
+            return -RL_ORBIS_EPERM;
+        const uint32_t flags = (uint32_t)next[2];
+        if (flags & ~(uint32_t)FB_SS_DISABLE)
             return -RL_ORBIS_EINVAL;
-        else if (next[1] < 2048 || next[0] > UINT64_MAX - next[1])
-            return -RL_ORBIS_ENOMEM;
+        if (flags & FB_SS_DISABLE) {
+            t->alt_enabled = false;
+        } else {
+            if (next[1] < FB_MINSIGSTKSZ)
+                return -RL_ORBIS_ENOMEM;
+            t->alt_sp = next[0];
+            t->alt_size = next[1];
+            t->alt_enabled = true;
+        }
     }
     if (k->a[1] && (!rl_orbis_guest_accessible(k->a[1], sizeof old, RL_VM_W) || !rl_orbis_write(k->a[1], old, sizeof old)))
         return -RL_ORBIS_EFAULT;
-    if (k->a[0]) {
-        t->alt_sp = next[0];
-        t->alt_size = next[1];
-    }
     return 0;
 }
 
@@ -341,8 +353,11 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     if (!(e.flags & FB_SA_NODEFER))
         set_bit(t->mask, sig);
     uint64_t info = 0, uc = 0, top = u.rsp;
-    if ((e.flags & FB_SA_ONSTACK) && t->alt_size && !u.onstack)
+    if ((e.flags & FB_SA_ONSTACK) && t->alt_enabled && !u.onstack) {
+        if (t->alt_sp > UINT64_MAX - t->alt_size)
+            rl_orbis_stop("orbis-signal-stack", "invalid alternate stack range for signal %u", sig);
         top = t->alt_sp + t->alt_size;
+    }
     if (fault || (e.flags & FB_SA_SIGINFO)) {
         uint32_t si[20] = { sig, 0, fault ? fault->code : 0x10001u, 0 };
         if (fault) {
@@ -362,7 +377,7 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     c->df = 0;
     uint64_t outer = t->signal_context, outer_top = t->handler_top, outer_bottom = t->handler_bottom;
     t->handler_top = top;
-    t->handler_bottom = top - t->alt_sp <= t->alt_size && t->alt_size ? t->alt_sp : 0;
+    t->handler_bottom = top - t->alt_sp <= t->alt_size && t->alt_enabled ? t->alt_sp : 0;
     t->signal_context = uc;
     t->signal_depth++;
     (void)rl_orbis_call_guest(c, e.handler, sig, info, uc);

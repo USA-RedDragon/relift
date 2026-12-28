@@ -8519,6 +8519,121 @@ TEST(orbis_ps4_credential_program) { credential_program(false); }
 TEST(orbis_ps5_credential_program) { credential_program(true); }
 #endif
 
+#ifndef _WIN32
+typedef struct { bool ps5; unsigned mode; } altstack_case;
+
+static void altstack_program_checks(rl_ctx *c, unsigned mode)
+{
+    const uint64_t p = DATA + 0x100, old = p + 0x60;
+    const uint64_t first[3] = { DATA + 0x1800, 0x800, 0 };
+    const uint64_t second[3] = { DATA + 0x2800, 0x800, 0 };
+    const uint64_t disabled[3] = { 0, 0, 4 };
+    CHECK(rl_orbis_write(p, first, sizeof first));
+    CHECK(rl_orbis_write(p + 0x20, second, sizeof second));
+    CHECK(rl_orbis_write(p + 0x40, disabled, sizeof disabled));
+    raw_process_call(53, 0, old, false, 0);
+    CHECK_EQ(rl_orbis_ld64(old + 16), 4);
+    raw_process_call(53, p, old, false, 0);
+    CHECK_EQ(rl_orbis_ld64(old + 16), 4);
+    if (mode == 0) {
+        raw_process_call(53, p + 0x20, CODE, true, RL_ORBIS_EFAULT);
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), second[0]);
+        CHECK_EQ(rl_orbis_ld64(old + 8), second[1]);
+        CHECK_EQ(rl_orbis_ld64(old + 16), 0);
+        raw_process_call(53, p, p, false, 0);
+        CHECK_EQ(rl_orbis_ld64(p), second[0]);
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), first[0]);
+        const uint64_t too_small[3] = { second[0], 0x7ff, 0 };
+        const uint64_t bad_flags[3] = { second[0], second[1], 5 };
+        CHECK(rl_orbis_write(p + 0x20, too_small, sizeof too_small));
+        raw_process_call(53, p + 0x20, 0, true, RL_ORBIS_ENOMEM);
+        CHECK(rl_orbis_write(p + 0x20, bad_flags, sizeof bad_flags));
+        raw_process_call(53, p + 0x20, 0, true, RL_ORBIS_EINVAL);
+    } else if (mode == 1) {
+        const uint64_t sp = c->r[RL_X64_RSP];
+        c->r[RL_X64_RSP] = first[0] + 0x400;
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old + 16), 1);
+        raw_process_call(53, UINT64_MAX, 0, true, RL_ORBIS_EFAULT);
+        raw_process_call(53, p + 0x20, 0, true, RL_ORBIS_EPERM);
+        raw_process_call(53, p + 0x40, 0, true, RL_ORBIS_EPERM);
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old + 16), 1);
+        c->r[RL_X64_RSP] = sp;
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), first[0]);
+    } else if (mode == 2) {
+        raw_process_call(53, p + 0x40, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), first[0]);
+        CHECK_EQ(rl_orbis_ld64(old + 16), 0);
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), first[0]);
+        CHECK_EQ(rl_orbis_ld64(old + 8), first[1]);
+        CHECK_EQ(rl_orbis_ld64(old + 16), 4);
+        const uint64_t sp = c->r[RL_X64_RSP];
+        c->r[RL_X64_RSP] = first[0] + 0x400;
+        raw_process_call(53, p + 0x20, old, false, 0);
+        c->r[RL_X64_RSP] = sp;
+        CHECK_EQ(rl_orbis_ld64(old + 16), 4);
+    } else {
+        const uint64_t unusable[3] = { UINT64_MAX - 0xfff, 0x1000, 0 };
+        CHECK(rl_orbis_write(p + 0x20, unusable, sizeof unusable));
+        raw_process_call(53, p + 0x20, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), first[0]);
+        raw_process_call(53, 0, old, false, 0);
+        CHECK_EQ(rl_orbis_ld64(old), unusable[0]);
+        CHECK_EQ(rl_orbis_ld64(old + 8), unusable[1]);
+        CHECK_EQ(rl_orbis_ld64(old + 16), 0);
+    }
+}
+
+static uint64_t altstack_program_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_c = c;
+    const uint64_t sp = c->r[RL_X64_RSP];
+    altstack_program_checks(c, (unsigned)rl_ld64(mem, DATA + 0x80));
+    c->r[RL_X64_RSP] = sp;
+    c->r[RL_X64_RAX] = 1;
+    c->r[RL_X64_RDI] = t_stopped() ? 26 : 27;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+}
+
+static int run_altstack_program(void *arg)
+{
+    const altstack_case *test = arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    g_data[0x80] = (uint8_t)test->mode;
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, altstack_program_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.gfx10 = test->ps5;
+    return rl_orbis_run(&p);
+}
+
+static void altstack_program(bool ps5, unsigned mode)
+{
+    altstack_case test = { ps5, mode };
+    char log[4096];
+    const int rc = in_child(run_altstack_program, &test, log, sizeof log);
+    if (rc != 27)
+        fputs(log, stderr);
+    CHECK_EQ(rc, 27);
+}
+
+TEST(orbis_ps4_altstack_program_copyout) { altstack_program(false, 0); }
+TEST(orbis_ps5_altstack_program_copyout) { altstack_program(true, 0); }
+TEST(orbis_ps4_altstack_program_copyin) { altstack_program(false, 1); }
+TEST(orbis_ps5_altstack_program_copyin) { altstack_program(true, 1); }
+TEST(orbis_ps4_altstack_program_disable) { altstack_program(false, 2); }
+TEST(orbis_ps5_altstack_program_disable) { altstack_program(true, 2); }
+TEST(orbis_ps4_altstack_program_carry) { altstack_program(false, 3); }
+TEST(orbis_ps5_altstack_program_carry) { altstack_program(true, 3); }
+#endif
+
 TEST(orbis_ps5_raw_process_identity) { raw_process_identity(true); }
 TEST(orbis_ps4_raw_process_identity) { raw_process_identity(false); }
 TEST(orbis_ps5_raw_process_umask) { raw_process_umask(true); }
