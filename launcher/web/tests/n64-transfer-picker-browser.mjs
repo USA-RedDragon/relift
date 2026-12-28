@@ -16,17 +16,31 @@ window.start = async () => {
   const canvas = document.querySelector('canvas');
   canvas.focus();
   const paths = window.RELIFT_PACKS = {runtimes:{n64:'/stock.wasm'}, n64TransferPak:'/optional.wasm'};
-  const get = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const get = async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw Error('fixture asset unavailable: ' + url);
+    return new Uint8Array(await response.arrayBuffer());
+  };
     const original = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function(message, ...args) {
       if (message.op !== 'build') return original.call(this, message, ...args);
       if (message.rom.name !== 'fixture.z64' || message.rom.bytes[0] !== 0x80) throw Error('Wrong authored N64 input');
       const variant = message.n64TransferPak === true;
+      if (variant && window.failTransferPrepare) {
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {data:{id: message.id, error:'forced pack failure'}})));
+        return;
+      }
       void get(variant ? paths.n64TransferPak : paths.runtimes.n64).then(program => {
+        if (!variant && window.transferProgramRevision) {
+          const unmodified = program;
+          program = new Uint8Array(unmodified.length + 4);
+          program.set(unmodified);
+          program.set([0, 2, 1, window.transferProgramRevision], unmodified.length);
+        }
         this.dispatchEvent(new MessageEvent('message', {data:{id: message.id, done:{program, ...(variant ? {n64TransferPak:true} : {})}}}));
-      });
+      }, error => this.dispatchEvent(new MessageEvent('message', {data:{id: message.id, error:error.message}})));
     };
-  const first = new URL(location.href).searchParams.get('launch') === '1';
+  const first = new URL(location.href).searchParams.get('launch') === '1' || window.transferProgramRevision;
   const source = first ? await get('/fixture.z64') : null;
   const bytes = source ? await new Promise((resolve, reject) => relift_build('fixture.z64', source, m => {
     if (m.done) resolve(m.done); else if (m.error) reject(Error(m.error));
@@ -63,9 +77,14 @@ window.start = async () => {
 };
 </script>`;
 const requests = [];
+let blockOptional = false;
 const server = createServer((req, res) => {
   const name = new URL(req.url, 'http://localhost').pathname;
   requests.push([req.method, name]);
+  if (name === '/optional.wasm' && blockOptional) {
+    res.writeHead(503, {'Cross-Origin-Resource-Policy':'same-origin'}).end();
+    return;
+  }
   try {
     const headers = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp'};
     const asset = name === '/stock.wasm' ? stock : name === '/optional.wasm' ? optional : name === '/fixture.z64' ? rom : resolve(web, '.' + name);
@@ -151,7 +170,7 @@ async function tab(name, page) {
   await until(`document.querySelector('canvas').toDataURL() === ${JSON.stringify(expected)}`, `${name} did not open the real native page`);
 }
 let navigation = 0;
-async function launch(color) {
+async function launch(color, beforeStart) {
   if (navigation) {
     await evaluate('stop()');
     await until('run.finished', 'Previous running guest did not release browser storage');
@@ -159,7 +178,9 @@ async function launch(color) {
   const next = `${url}&launch=${++navigation}`;
   await cdp('Page.navigate', {url:next});
   await until(`location.href === ${JSON.stringify(next)} && typeof window.start === "function"`, 'Browser bridge did not load');
+  if (beforeStart) await evaluate(beforeStart);
   await evaluate('start()');
+  if (!color) return;
   await until(`color() === ${JSON.stringify(color)}`, `Authored N64 VI pixel was not ${color}`, 15000);
 }
 async function choose(path, label) {
@@ -205,8 +226,47 @@ try {
   assert.match(binding, /key:v/);
   await guestPage(3);
   await openController();
+  const problem = text => `[...document.querySelectorAll('[data-problem]')].filter(e => e.getClientRects().length).map(e => e.textContent.trim()).join('') === ${JSON.stringify(text)}`;
+  await evaluate('window.failTransferPrepare = true');
+  await choose(cartridge, 'Choose cartridge');
+  await until(problem("Couldn't prepare the Transfer Pak. Your cartridge choice hasn't changed."), 'Missing pack preparation error');
+  assert.equal(await evaluate(`!!(${visible('Choose cartridge')}) && !(${visible('Remove')})`), true);
+  await evaluate(`(() => {
+    window.failTransferPrepare = false;
+    const put = IDBObjectStore.prototype.put;
+    window.restoreTransferPut = () => { IDBObjectStore.prototype.put = put; };
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name === 'cartridges') throw new DOMException('forced cartridge storage failure', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  })()`);
+  await choose(cartridge, 'Choose cartridge');
+  await until(problem("Couldn't save your Transfer Pak cartridge choice. Try again."), 'Missing cartridge save error');
+  assert.equal(await evaluate(`!!(${visible('Choose cartridge')}) && !(${visible('Remove')})`), true);
+  await evaluate('restoreTransferPut()');
   await choose(cartridge, 'Choose cartridge');
   await until(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`, 'Selected cartridge filename did not appear');
+  await until(problem(''), 'The successful retry left an error visible');
+  const loadError = "Couldn't load your Transfer Pak cartridge. Try again.";
+  blockOptional = true;
+  const requested = requests.filter(([,p]) => p === '/optional.wasm').length;
+  await launch(missingColor, 'window.transferProgramRevision = 120');
+  assert.equal(requests.filter(([,p]) => p === '/optional.wasm').length, requested + 1, 'The new build must attempt the blocked optional pack');
+  await openControls();
+  await until(problem(loadError), 'The blocked pack did not identify the saved cartridge');
+  assert.equal(await evaluate(`!!(${visible('Remove')})`), true);
+  blockOptional = false;
+  await launch(readColor, 'window.transferProgramRevision = 120');
+  await launch(missingColor, `(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function() {
+      if (this.name === ${JSON.stringify(basename(cartridge))}) return Promise.reject(new DOMException('forced cartridge load failure', 'NotReadableError'));
+      return read.call(this);
+    };
+  })()`);
+  await openControls();
+  await until(problem(loadError), 'The unreadable saved cartridge did not identify its controller');
+  assert.equal(await evaluate(`!!(${visible('Remove')})`), true);
   await launch(readColor);
   await openControls();
   await until(`document.body.innerText.includes(${JSON.stringify(basename(cartridge))})`, 'The selected cartridge did not survive reload');
@@ -228,8 +288,14 @@ try {
       await openController();
     }
   }
+  blockOptional = true;
+  await launch(missingColor, 'window.transferProgramRevision = 121');
+  await openControls();
+  await until(problem(loadError), 'A second blocked pack must still let the game start');
   await click('Remove');
   await until(visible('Choose cartridge'), 'Remove did not clear this controller');
+  await until(problem(''), 'Removing the cartridge left the load error visible');
+  blockOptional = false;
   const before = requests.filter(([,p]) => p === '/optional.wasm').length;
   assert.ok(before > 0, 'The chosen cartridge must actually trigger optional program ingress');
   await launch(missingColor);

@@ -329,6 +329,7 @@ export function relift_run(program, files) {
   const run = { sab, ctl, events, frame: undefined, overlays: [], picture: null, area: null, scale: 1, worker: new Worker(new URL('run-worker.js', document.baseURI), { type: 'module' }) };
   const runtimePack = window.RELIFT_PACKS?.n64TransferPak;
   let transferContext, transfer, selected, prepare;
+  const transferLoadFailures = new Set();
   run.worker.onerror = () => finishRun(run);
   run.worker.onmessage = ({ data }) => {
     if (run.finished) return;
@@ -348,13 +349,17 @@ export function relift_run(program, files) {
         run.events.push(encode(N64_TRANSFER_PAGE, page));
         dismiss();
       };
-      run.n64Picker = transfer.makeTransferPicker(transferContext.saveKey, selected, data.transferPort, () => {
+      const port = data.transferPort;
+      run.n64Picker = transfer.makeTransferPicker(transferContext.saveKey, selected, port, transferLoadFailures.has(port), () => {
         for (const code of ['F1', 'F12']) {
           run.events.push(keyMessage({ code }, true, 0));
           run.events.push(keyMessage({ code }, false, 0));
         }
         dismiss();
-      }, prepare, navigate, updateTransferRow);
+      }, prepare, navigate, (port, file) => {
+        transferLoadFailures.delete(port);
+        updateTransferRow(port, file);
+      });
     }
     if (data.error) console.error('program failed', data.error);
     if (data.playBlocked) run.startError = data.playBlocked;
@@ -409,7 +414,11 @@ export function relift_run(program, files) {
       }
       if (runtimePack && transferContext?.guest === 'n64') {
         transfer = await import(new URL('n64-transfer-picker.js', document.baseURI).href);
-        selected = await transfer.transferCartridges(transferContext.saveKey);
+        selected = (await transfer.transferCartridges(transferContext.saveKey)).map((result, port) => {
+          if (result.status === 'fulfilled') return result.value;
+          transferLoadFailures.add(port);
+          console.error('Transfer Pak storage', result.reason);
+        });
         message.transferPicker = true;
         const theme = window.matchMedia('(prefers-color-scheme: dark)');
         const updateTheme = () => run.events.push(encode(N64_TRANSFER_THEME, Number(theme.matches)));
@@ -423,12 +432,28 @@ export function relift_run(program, files) {
           throw error;
         });
         if (selected.some(Boolean)) {
-          const optional = await prepare();
-          message.bytes = Uint8Array.from(optional.program ?? optional);
-          message.transfer = await Promise.all(selected.map(async file => file && new Uint8Array(await file.arrayBuffer())));
-          if (optional.notices) {
-            message.files = message.files.filter(([name]) => name !== 'licenses/runtime-NOTICES');
-            message.files.push(['licenses/runtime-NOTICES', new Uint8Array(optional.notices)]);
+          try {
+            const optional = await prepare();
+            const cartridges = await Promise.allSettled(selected.map(async file => file && new Uint8Array(await file.arrayBuffer())));
+            for (const [port, result] of cartridges.entries()) {
+              if (result.status === 'rejected') {
+                transferLoadFailures.add(port);
+                console.error('Transfer Pak storage', result.reason);
+              }
+            }
+            if (!transferLoadFailures.size) {
+              const program = Uint8Array.from(optional.program ?? optional);
+              const notices = optional.notices && new Uint8Array(optional.notices);
+              message.bytes = program;
+              message.transfer = cartridges.map(result => result.value);
+              if (notices) {
+                message.files = message.files.filter(([name]) => name !== 'licenses/runtime-NOTICES');
+                message.files.push(['licenses/runtime-NOTICES', notices]);
+              }
+            }
+          } catch (error) {
+            selected.forEach((file, port) => { if (file) transferLoadFailures.add(port); });
+            console.error('Transfer Pak storage', error);
           }
         }
       }

@@ -1,5 +1,10 @@
 let database;
 
+export const TRANSFER_PREPARE_ERROR = "Couldn't prepare the Transfer Pak. Your cartridge choice hasn't changed.";
+export const TRANSFER_LOAD_ERROR = "Couldn't load your Transfer Pak cartridge. Try again.";
+const SAVE_ERROR = "Couldn't save your Transfer Pak cartridge choice. Try again.";
+const INVALID_CARTRIDGE = 'This file isn’t a usable Game Boy or Game Boy Color cartridge.';
+
 function storage() {
   return database ??= new Promise((resolve, reject) => {
     const request = indexedDB.open('relift-n64-transfer-cartridges', 2);
@@ -24,7 +29,7 @@ async function transaction(mode, use, store = 'cartridges') {
 }
 
 export async function transferCartridges(key) {
-  return Promise.all([0, 1, 2, 3].map(port => transaction('readonly', s => s.get([key, port]))));
+  return Promise.allSettled([0, 1, 2, 3].map(port => transaction('readonly', s => s.get([key, port]))));
 }
 
 export const hasTransferProgram = key => transaction('readonly', s => s.getKey(key), 'programs');
@@ -59,14 +64,14 @@ const panel = `<main><section class="mock" aria-label="Nintendo 64 settings">
     <nav aria-label="Settings pages"><button type="button">Graphics</button><button type="button">Sound</button><button aria-current="page" type="button">Controls</button><button type="button">About</button></nav>
     <section class="choice detail" aria-labelledby="n64-transfer-controller">
       <h1><button class="back" data-back aria-label="Back to Controls" type="button">‹</button><span id="n64-transfer-controller"></span></h1>
-      <div class="card"><h2>Transfer Pak</h2><p class="name" data-selected aria-live="polite"></p><div class="actions"><button class="action" data-pick type="button">Choose cartridge</button><button class="quiet" data-remove type="button" hidden>Remove</button></div><p class="error" data-problem role="alert" hidden>This file isn’t a usable Game Boy or Game Boy Color cartridge.</p></div>
+      <div class="card"><h2>Transfer Pak</h2><p class="name" data-selected aria-live="polite"></p><div class="actions"><button class="action" data-pick type="button">Choose cartridge</button><button class="quiet" data-remove type="button" hidden>Remove</button></div><p class="error" data-problem role="alert" hidden></p></div>
       <p class="hint">Using a Transfer Pak adds about 0.7 MB to the game’s download.</p>
       <p class="hint">Your cartridge file isn’t uploaded. Changes take effect the next time you start the game.</p>
     </section>
   </div>
 </section><input type="file" accept=".gb,.gbc" hidden></main>`;
 
-export function makeTransferPicker(key, selected, port, backToGame, prepare, navigate, update) {
+export function makeTransferPicker(key, selected, port, loadingFailed, backToGame, prepare, navigate, update) {
   const ui = document.createElement('div');
   ui.className = 'rl-n64-transfer';
   ui.setAttribute('popover', 'manual');
@@ -79,6 +84,10 @@ export function makeTransferPicker(key, selected, port, backToGame, prepare, nav
   const pick = $('[data-pick]'), remove = $('[data-remove]'), input = $('input'), problem = $('[data-problem]');
   let busy = false;
   $('#n64-transfer-controller').textContent = `Controller ${port + 1}`;
+  if (loadingFailed) {
+    problem.textContent = TRANSFER_LOAD_ERROR;
+    problem.hidden = false;
+  }
 
   function redraw() {
     const file = selected[port];
@@ -90,23 +99,31 @@ export function makeTransferPicker(key, selected, port, backToGame, prepare, nav
     if (busy) return;
     busy = pick.disabled = remove.disabled = true;
     ui.setAttribute('aria-busy', 'true');
+    problem.hidden = true;
+    let failure = TRANSFER_LOAD_ERROR;
     try {
       if (file && !await usableTransferCartridge(file)) {
+        problem.textContent = INVALID_CARTRIDGE;
         problem.hidden = false;
         return;
       }
+      failure = TRANSFER_PREPARE_ERROR;
       if (file) await prepare();
       if (!ui.isConnected) return;
+      failure = SAVE_ERROR;
       await transaction('readwrite', s => file ? s.put(file, [key, port]) : s.delete([key, port]));
       selected[port] = file;
-      problem.hidden = true;
-      update(port, file);
-      redraw();
-    } catch (error) { console.error('Transfer Pak storage', error); }
-    finally {
+    } catch (error) {
+      console.error('Transfer Pak storage', error);
+      problem.textContent = failure;
+      problem.hidden = false;
+      return;
+    } finally {
       busy = pick.disabled = remove.disabled = false;
       ui.removeAttribute('aria-busy');
     }
+    update(port, file);
+    redraw();
   }
   pick.onclick = () => {
     input.value = '';
