@@ -988,6 +988,38 @@ static long vm_calls(void)
     return 0;
 }
 
+static long file_attr_calls(void)
+{
+    static const char file[] = "file-attr-fixture", data[4096] = "cache";
+    long fd = call4(N_OPENAT, -100, (long)file, 0102, 0600);
+    if (fd < 0 || call4(N_WRITE, fd, (long)data, sizeof data, 0) != sizeof data)
+        return 155;
+    const unsigned long long range[2] = { 1ULL << 32, 4096 };
+    struct { unsigned long long info[5], guard; } stats = { { 8, 7, 6, 5, 4 }, 0x0123456789abcdefULL };
+    if (call4(451, fd, (long)range, (long)&stats, 0) || stats.guard != 0x0123456789abcdefULL)
+        return 156;
+    for (unsigned i = 0; i < 5; ++i)
+        if (stats.info[i])
+            return 157;
+    if (call4(451, fd, (long)range, (long)&stats, 1) != -22 || call4(451, fd, 1, (long)&stats, 0) != -14)
+        return 158;
+    struct attr { unsigned long long flags; unsigned hint, nextents, project, cow_hint; };
+    struct { struct attr a; unsigned long long tail, guard; } attrs;
+    _Static_assert(sizeof(struct attr) == 24, "file_attr ABI");
+    attrs.tail = attrs.guard = 0x13579bdf2468ace0ULL;
+    if (call5(468, -100, (long)file, (long)&attrs, 32, 0) || attrs.tail || attrs.guard != 0x13579bdf2468ace0ULL)
+        return 159;
+    attrs.a.flags |= 0x80;
+    if (call5(469, fd, 0, (long)&attrs.a, 24, 0x1000) ||
+        call5(468, fd, 0, (long)&attrs.a, 24, 0x1000) || !(attrs.a.flags & 0x80))
+        return 160;
+    attrs.tail = 1;
+    if (call5(469, fd, 0, (long)&attrs.a, 32, 0x1000) != -7 ||
+        call5(468, fd, 0, (long)&attrs.a, 16, 0x1000) != -22 || call4(N_CLOSE, fd, 0, 0, 0))
+        return 161;
+    return 0;
+}
+
 static long run(void)
 {
     static const char content[4096] = "file";
@@ -1064,7 +1096,9 @@ static long run(void)
     if (!rc)
         rc = mseal_32bit();
 #endif
-    return rc ? rc : vm_calls();
+    if (!rc)
+        rc = vm_calls();
+    return rc ? rc : file_attr_calls();
 }
 
 #if defined(__x86_64__)

@@ -328,6 +328,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 439: return lx_dispatch(c, mem, NR_faccessat2, a);
     case 441: return lx_dispatch(c, mem, NR_epoll_pwait2, a);
     case 442: return lx_dispatch(c, mem, NR_mount_setattr, a);
+    case 451: return lx_dispatch(c, mem, NR_cachestat, a);
     case 452: return lx_dispatch(c, mem, NR_fchmodat2, a);
     case 457: return lx_dispatch(c, mem, NR_statmount, a);
     case 458: return lx_dispatch(c, mem, NR_listmount, a);
@@ -335,6 +336,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 464: return lx_dispatch(c, mem, NR_getxattrat, a);
     case 465: return lx_dispatch(c, mem, NR_listxattrat, a);
     case 466: return lx_dispatch(c, mem, NR_removexattrat, a);
+    case 468: return lx_dispatch(c, mem, NR_file_getattr, a);
+    case 469: return lx_dispatch(c, mem, NR_file_setattr, a);
     default: break;
     }
     if (RISCV_XLEN == 32) {
