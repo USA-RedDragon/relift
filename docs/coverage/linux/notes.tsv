@@ -4,11 +4,21 @@
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
 syscalls-riscv32	partial	37 48 53	Regular files relative to AT_FDCWD: hard links with zero flags, existence checks and mode changes. Directories, symlink flags and AT_EMPTY_PATH are not covered.
+syscalls-riscv32	partial	43 44	Path and descriptor filesystem statistics, selected matching fields and output size guards; RV32 also rejects the packed size.
+syscalls-riscv32	partial	47 84 267	Regular-file allocation above 4 GiB with mode zero and resulting size checked. Range and filesystem sync checked for success, not durability.
+syscalls-riscv32	partial	69 70 286 287	Two regular-file vectors with a sparse offset and v2 current-position I/O, zero flags only.
+syscalls-riscv32	partial	71 285	Regular files with explicit offsets, short copies and independent position checks; no overlap or cross-device cases.
+syscalls-riscv32	partial	228 229 284	One anonymous page: lock, unlock, bad mlock2 flag, MLOCK_ONFAULT on a touched page and MADV_DONTNEED refused while locked. No file mappings, multi-page ranges or RLIMIT_MEMLOCK cases.
 syscalls-riscv32	partial	46 62 67 68 82 83	Sparse regular file above 4 GiB: truncate, seek and positioned byte transfers. Sync calls are checked for success, not durability.
-isa-mips32r2	partial	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt	Finite single-precision operands in even registers only. No double arithmetic, legacy NaN handling, FCSR exceptions or signal-frame preservation is established.
+isa-mips32r2	partial	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt cfc1 ctc1 bc1f bc1t c.cond.fmt cvt.d.fmt cvt.s.fmt cvt.w.fmt trunc.w.fmt round.w.fmt	Finite single and double operands, word conversions, FCC0, selected FCSR bits and signal-frame edits. No enabled exceptions, additional condition codes or NaN payload checks.
 syscalls-riscv64	partial	37 48 53	Regular files relative to AT_FDCWD: hard links with zero flags, existence checks and mode changes. Directories, symlink flags and AT_EMPTY_PATH are not covered.
+syscalls-riscv64	partial	43 44	Path and descriptor filesystem statistics, selected matching fields and output size guards; RV32 also rejects the packed size.
+syscalls-riscv64	partial	47 84 267	Regular-file allocation above 4 GiB with mode zero and resulting size checked. Range and filesystem sync checked for success, not durability.
+syscalls-riscv64	partial	69 70 286 287	Two regular-file vectors with a sparse offset and v2 current-position I/O, zero flags only.
+syscalls-riscv64	partial	71 285	Regular files with explicit offsets, short copies and independent position checks; no overlap or cross-device cases.
+syscalls-riscv64	partial	228 229 284	One anonymous page: lock, unlock, bad mlock2 flag, MLOCK_ONFAULT on a touched page and MADV_DONTNEED refused while locked. No file mappings, multi-page ranges or RLIMIT_MEMLOCK cases.
 syscalls-riscv64	partial	46 62 67 68 82 83	Sparse regular file above 4 GiB: truncate, seek and positioned byte transfers. Sync calls are checked for success, not durability.
-isa-mips64r2	partial	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt	Finite single-precision operands in even registers only. No double arithmetic, legacy NaN handling, FCSR exceptions or signal-frame preservation is established.
+isa-mips64r2	partial	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt cfc1 ctc1 bc1f bc1t c.cond.fmt cvt.d.fmt cvt.s.fmt cvt.w.fmt trunc.w.fmt round.w.fmt	Finite single and double operands, word conversions, FCC0, selected FCSR bits and signal-frame edits. No enabled exceptions, additional condition codes or NaN payload checks.
 syscalls-mips-o32	partial	4014 4290 4316 4320 4342 4412 4436	Regular-file creation and final size are checked. Timestamp updates, syncfs and close_range are checked for success only; no descriptor-table unsharing is established.
 syscalls-mips-n32	partial	6131 6253 6279 6283 6306 6412 6436	Regular-file creation and final size are checked. Timestamp updates, syncfs and close_range are checked for success only; no descriptor-table unsharing is established.
 syscalls-mips-n64	partial	5131 5249 5275 5279 5301 5436	Regular-file creation and final size are checked. Timestamp updates, syncfs and close_range are checked for success only; no descriptor-table unsharing is established.
