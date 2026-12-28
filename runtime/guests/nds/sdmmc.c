@@ -1099,7 +1099,7 @@ int rl_nds_dsi_attach_storage(rl_nds *m, int slot, rl_nds_blockdev *d)
     c->dev = d;
     c->unflushed = false;
     card_reset(c, slot == RL_NDS_STORAGE_EMMC);
-    if (slot == RL_NDS_STORAGE_SD && m->dsi.on && (had || d))
+    if (slot == RL_NDS_STORAGE_SD && m->dsi.on && s->soft && (had || d))
         flag(m, d ? IRQ_INSERT | IRQ_INSERT_A : IRQ_REMOVE | IRQ_REMOVE_A, nds_now(m, RL_NDS_ARM7));
     else if (abort_data)
         irq_update(m, nds_now(m, RL_NDS_ARM7));
