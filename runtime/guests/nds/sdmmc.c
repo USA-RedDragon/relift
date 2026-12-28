@@ -877,6 +877,8 @@ static uint32_t read16(rl_nds *m, uint32_t a, bool peek, uint64_t t)
         return s->unk_f2 & 3;
     case 0x8F4:
         return s->unk_f4 & 0x770;
+    case 0x8F6:
+        return s->card[1].dev && s->card[1].dev->readonly;
     case 0x8F8:
         return s->card[1].dev ? 4 : 0;
     case 0x8FA:

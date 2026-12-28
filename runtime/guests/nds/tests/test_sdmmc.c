@@ -898,6 +898,29 @@ TEST(sd_card_insert_and_soft_reset_set_and_clear_the_irq_flags)
     CHECK_EQ(status(t) & 0x20, 0);
 }
 
+TEST(sd_write_protect_bits_report_each_backend_with_opposite_polarity)
+{
+    ndst *t = machine(true);
+    CHECK_EQ(r7(t, SD(0xF6), 2), 0);
+    CHECK_EQ(status(t) & 0x80, 0);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &ram(8192, false)->b), 0);
+    ramdev *emmc = ram(8192, false);
+    emmc->b.readonly = true;
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &emmc->b), 0);
+    CHECK_EQ(status(t) & 0x80, 0x80);
+    CHECK_EQ(r7(t, SD(0xF6), 2), 1);
+    w7(t, SD(0x02), 2, 0x401);
+    CHECK_EQ(status(t) & 0x80, 0x80);
+    CHECK_EQ(r7(t, SD(0xF6), 2), 1);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &ram(8192, false)->b), 0);
+    CHECK_EQ(r7(t, SD(0xF6), 2), 0);
+    ramdev *sd = ram(8192, false);
+    sd->b.readonly = true;
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &sd->b), 0);
+    CHECK_EQ(status(t) & 0x80, 0);
+    CHECK_EQ(r7(t, SD(0xF6), 2), 0);
+}
+
 TEST(sd_held_reset_keeps_stop_and_card_options_at_their_defaults)
 {
     ndst *t = machine(true);
