@@ -129,6 +129,9 @@ static uint32_t *reg(uint32_t gx_off) { return &G.gx[(gx_off & (CTR_GX_REGS_SIZE
 
 uint32_t ctr_gsp_reg_read(uint32_t off)
 {
+    if (off == CTR_TOP_FILL || off == CTR_BOTTOM_FILL) {
+        return ctr_lcd_fill_read(off);
+    }
     if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
         return 0;
     uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;
@@ -282,6 +285,10 @@ static void started(uint32_t gx_off, uint32_t v)
 
 void ctr_gsp_reg_write(uint32_t off, uint32_t v)
 {
+    if (off == CTR_TOP_FILL || off == CTR_BOTTOM_FILL) {
+        ctr_lcd_fill_write(off, v);
+        return;
+    }
     if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
         return;
     uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;

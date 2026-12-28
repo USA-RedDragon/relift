@@ -554,6 +554,45 @@ TEST(set_buffer_swap_points_the_top_screen_at_a_framebuffer)
     CHECK_EQ(rgb[2], 0);
 }
 
+TEST(gsp_lcd_fill_overrides_each_panel_independently)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    uint32_t fb = linear(0x47000);
+    top_pattern(fb, 0, 0);
+    uint32_t swap[] = { 0x00050200u, 0, 0, fb, fb, 720, CTR_PX_RGB8 | 1u << 6, 0, 0 };
+    CHECK_EQ(request(c, gpu, swap, 9, out), RL_OK);
+    static uint8_t rgb[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
+    ctr_thread *t = ctr_self(c);
+    ctr_write32(t->tls + 0x180u, 4u << 14 | 2u);
+    ctr_write32(t->tls + 0x184u, BUF + 4);
+    uint32_t w[] = { 0x00010082u, 0x202204, 4, 4u << 14 | 2u, BUF };
+    ctr_write32(BUF, 0x01563412);
+    CHECK_EQ(request(c, gpu, w, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t r[] = { 0x00040080u, 0x202204, 4 };
+    CHECK_EQ(request(c, gpu, r, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(ctr_read32(BUF + 4), 0x01563412);
+    w[1] = 0x202a04;
+    ctr_write32(BUF, 0x01030201);
+    CHECK_EQ(request(c, gpu, w, 5, out), RL_OK);
+    CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb, NULL));
+    CHECK_EQ(rgb[0], 1);
+    CHECK_EQ(rgb[CTR_BOTTOM_W * CTR_SCREEN_H * 3 - 1], 3);
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    CHECK_EQ(rgb[0], 0x12);
+    CHECK_EQ(rgb[1], 0x34);
+    CHECK_EQ(rgb[2], 0x56);
+    w[1] = 0x202204;
+    ctr_write32(BUF, 0x00563412);
+    CHECK_EQ(request(c, gpu, w, 5, out), RL_OK);
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
+    CHECK_EQ(rgb[0], 255);
+}
+
 TEST(forcing_backlights_on_does_not_override_display_disable_or_force_black)
 {
     if (!T_FIXTURE(boot()))

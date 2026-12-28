@@ -34,13 +34,20 @@ static struct {
     bool black;
     bool off[2];
     uint32_t brightness[2];
-} L = { false, { false, false }, { DEFAULT_BRIGHTNESS, DEFAULT_BRIGHTNESS } };
+    uint32_t fill[2];
+} L = { .brightness = { DEFAULT_BRIGHTNESS, DEFAULT_BRIGHTNESS } };
+
+/// coverage: 3ds/registers 0x10202000
+uint32_t ctr_lcd_fill_read(uint32_t off) { return L.fill[off == CTR_BOTTOM_FILL]; }
+
+void ctr_lcd_fill_write(uint32_t off, uint32_t value) { L.fill[off == CTR_BOTTOM_FILL] = value & 0x1ffffffu; }
 
 void ctr_lcd_force_black(bool on) { L.black = on; }
 
 void ctr_lcd_reset(void)
 {
     L.black = false;
+    L.fill[0] = L.fill[1] = 0;
     L.off[0] = L.off[1] = false;
     L.brightness[0] = L.brightness[1] = DEFAULT_BRIGHTNESS;
 }
@@ -62,6 +69,15 @@ bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb, uint32_t *width)
     if (width)
         *width = w;
     bool dark = L.black || !s.enabled || (L.off[screen & 1u] && !s.force_backlight);
+    uint32_t fill = L.fill[screen & 1u];
+    if (!dark && (fill & 0x1000000u)) {
+        for (size_t i = 0; i < size; i += 3) {
+            rgb[i] = (uint8_t)fill;
+            rgb[i + 1] = (uint8_t)(fill >> 8);
+            rgb[i + 2] = (uint8_t)(fill >> 16);
+        }
+        return true;
+    }
     if (dark || !va || !ctr_mem_ok(va, (uint32_t)need, false)) {
         memset(rgb, 0, size);
         return false;

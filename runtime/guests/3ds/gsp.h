@@ -161,6 +161,10 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out);
 enum { CTR_EYE_LEFT = 0, CTR_EYE_RIGHT = 1 };
 /** @brief SetLcdForceBlack's state: both screens black. */
 void ctr_lcd_force_black(bool on);
+/** @brief Per-panel LCD Fill Color words, addressed relative to GSP's register base. */
+enum { CTR_TOP_FILL = 0x202204, CTR_BOTTOM_FILL = 0x202A04 };
+uint32_t ctr_lcd_fill_read(uint32_t off);
+void ctr_lcd_fill_write(uint32_t off, uint32_t value);
 /** @brief The LCDs as at power on: backlights on, the default brightness, not forced black. */
 void ctr_lcd_reset(void);
 /**

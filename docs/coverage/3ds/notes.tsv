@@ -2,6 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+registers	partial	0x10202000	GSP HWRegs top and bottom LCD Fill Color only; no parallax, timing, ABL, dither or calibration registers
 ipc	partial	mic:u:0x0001	requires a writable buffer with a single retained shared backing; private copies and unbacked address ranges are unsupported
 ipc	partial	mic:u:0x0008 mic:u:0x000D	gain and clamp settings read back but analog processing is not modeled
 ipc	partial	csnd:SND:0x0001 csnd:SND:0x0003 csnd:SND:0x0005 csnd:SND:0x000C	libctru shared lists with PCM8/16, channels 8..31, no capture, IMA or PSG; playback advances in blocks at display ticks
