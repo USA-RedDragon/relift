@@ -71,7 +71,6 @@ modes	partial	ppu.pixel-fifo.the-window	Mealybug hardware frames cover the six-d
 modes	partial	ppu.rendering.terminology	The full VBlank-to-VBlank timer count is checked at both speeds; selected late LY transitions are checked, not the complete visible and blank scanline cadence.
 modes	partial	ppu.rendering.mode-3-length	Permanent Mooneye cases observe the baseline, fine-scroll cost and selected OBJ penalties; Mealybug window raster probes do not measure the Mode 3 to HBlank edge with a window, including WX=0 with fine scroll
 registers	partial	0x0000	Fixed ROM and MBC1 lower-bank number are exercised; add distinct byte/instruction markers at 0000 and 3FFF proving the lower window actually reads the alternate bank in mode 1 and restores bank 0 in mode 0.
-registers	partial	0x8000	DMG/CGB PPU access gates and sampled VRAM data are exercised; add a direct 8000/9FFF two-VBK-bank isolation and DMG-compat ignored-selector assertion for the whole mapped window.
 registers	partial	0xA000	Lifted MBC1/MBC30 SRAM transfers prove data mapping; add a lifted A000/BFFF matrix distinguishing no-cart/no-RAM, disabled RAM, plain unbanked RAM and invalid mapped selectors.
 registers	partial	0xFEA0	Tail is model-dependent, not always open bus. Need permanent DMG/CGB revision/compatibility/AGB tests for read decode, mirror write/ignore and lock behavior; current OAM tests do not enter FEA0-FEFF.
 registers	partial	0xFF04	Batch 2 imports Mooneye timer/div_write for DMG and CGB. STOP freeze and double-speed divider rate are not both directly asserted.
@@ -108,10 +107,10 @@ registers	partial	0xFF51	Source high-byte use is exercised, but read-as-FF and i
 registers	partial	0xFF52	Low-byte participation is exercised; write masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff52_bits.
 registers	partial	0xFF53	Destination high-byte participation is exercised; range masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff53_bits.
 registers	partial	0xFF54	Destination low-byte participation is exercised; write masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff54_bits.
-registers	partial	0xFF68	BG index: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
-registers	partial	0xFF69	BG data: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
-registers	partial	0xFF6A	OBJ index: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
-registers	partial	0xFF6B	OBJ data: add directed read/write masks, mode-3 restriction and auto-increment at index 63 (including blocked data writes), with native/compat control.
+registers	partial	0xFF68	Lifted native tests cover readable index, masking and increment across 63 with the data window open and blocked. Non-CGB checks invariance across writes, not the documented exact FF read.
+registers	partial	0xFF69	Lifted native tests cover data and ignored Mode 3 writes, wrap and no increment on read. Compatibility currently reads FF; documented Non-CGB data access without auto-increment is not proved.
+registers	partial	0xFF6A	Lifted native tests cover readable index, masking and increment across 63 with the data window open and blocked. Non-CGB checks invariance across writes, not the documented exact FF read.
+registers	partial	0xFF6B	Lifted native tests cover independent object data, Mode 3 gating and wrap. Compatibility currently reads FF; documented Non-CGB data access without auto-increment is not proved.
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
 registers	partial	0xFF76	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.
 registers	partial	0xFF77	Add direct known unequal outputs for each nibble, DMG $FF and CPU write-ignore; isolated channel timing is not a joint packing/model-gating assertion.

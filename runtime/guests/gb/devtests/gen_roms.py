@@ -1015,7 +1015,67 @@ def apu_envelope_paces(cgb=False, altered=False):
     return cartridge([(0x150, main + bytes.fromhex("18 fe")), (0x1800, delay), (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
 
 
+def register_lcd_bus(cgb):
+    """Pan Docs Memory Map, Accessing VRAM and OAM, and Palettes."""
+    failures = []
+
+    def expect(value):
+        ordinal = len(failures) + 1
+        at = 0x5000 + ordinal * 8
+        failures.append((at, bytes([0x47, 0x0E, value, 0x16, ordinal, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, at & 0xFF, at >> 8])
+
+    def vram_bank(bank):
+        code = write(0xFF4F, 0xFE | bank)
+        return code + load(0xFF4F) + expect(0xFE | bank) if cgb else code
+
+    code = bytearray([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    for phase in range(1 + cgb):
+        if phase:
+            code += write(0xFF4D, 1) + bytes([0x10, 0]) + load(0xFF4D) + expect(0xFE)
+        code += vram_bank(0) + write(0x8000, 0x12) + write(0x9FFF, 0x34)
+        code += vram_bank(1)
+        if not cgb:
+            code += load(0x8000) + expect(0x12) + load(0x9FFF) + expect(0x34)
+        code += write(0x8000, 0xAB) + write(0x9FFF, 0xCD)
+        for bank in (0, 1):
+            code += vram_bank(bank)
+            for addr, lo, hi in ((0x8000, 0x12, 0xAB), (0x9FFF, 0x34, 0xCD)):
+                code += load(addr) + expect(hi if bank or not cgb else lo)
+        code += write(0xFF40, 0x91) + wait_stat(1)
+        code += wait_stat(0) + wait_stat(2) + write(0x8000, 0x53)
+        code += wait_stat(0) + wait_stat(2) + load(0x8000) + expect(0x53)
+        code += wait_stat(0) + wait_stat(3) + load(0x8000) + expect(0xFF)
+        code += wait_stat(0) + wait_stat(3) + write(0x8000, 0x54)
+        code += wait_stat(0) + bytes(8) + load(0x8000) + expect(0x53) + write(0x8000, 0x51)
+        code += wait_stat(1) + load(0x8000) + expect(0x51) + write(0x8000, 0x52)
+        code += load(0x8000) + expect(0x52) + write(0xFF40, 0)
+        for index, data, seed in ((0xFF68, 0xFF69, 0x23), (0xFF6A, 0xFF6B, 0x65)):
+            if not cgb:
+                code += load(index) + bytes([0x47])
+                code += write(index, 0xBE) + write(data, seed) + load(index) + bytes([0xB8, 0xC2, FAIL_AT & 0xFF, FAIL_AT >> 8])
+                code += load(data) + expect(0xFF)
+                continue
+            code += write(index, 0x40) + load(index) + expect(0x40)
+            code += write(data, seed) + load(index) + expect(0x40)
+            code += load(data) + expect(seed)
+            code += write(index, 0xBF) + load(index) + expect(0xFF)
+            code += write(data, seed ^ 0xFF) + load(index) + expect(0xC0)
+            code += load(data) + expect(seed) + load(index) + expect(0xC0)
+            code += write(0xFF40, 0x91) + wait_stat(1) + wait_stat(0) + wait_stat(3)
+            code += write(index, 0xBF) + load(data) + expect(0xFF)
+            code += write(data, 0x77) + load(index) + expect(0xC0)
+            code += wait_stat(0) + write(index, 0x3F) + load(data) + expect(seed ^ 0xFF)
+            code += wait_stat(1) + write(0xFF40, 0)
+        if cgb:
+            for index, data, seed in ((0xFF68, 0xFF69, 0x23), (0xFF6A, 0xFF6B, 0x65)):
+                code += write(index, 0) + load(data) + expect(seed)
+    return cartridge([(0x150, code + PASS), (FAIL_AT, FAIL), *failures], cgb=cgb)
+
+
 ROMS = {
+    "register-lcd-bus.gb": lambda: register_lcd_bus(False),
+    "register-lcd-bus.gbc": lambda: register_lcd_bus(True),
     "apu-envelope-paces.gb": apu_envelope_paces,
     "apu-envelope-paces-cgb.gbc": lambda: apu_envelope_paces(True),
     "irq-masked-pending.gb": lambda: irq_pending_masks(False),

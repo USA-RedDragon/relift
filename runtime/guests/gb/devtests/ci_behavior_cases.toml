@@ -3001,3 +3001,157 @@ hardware = "sgb2"
 protocol = "png"
 refs = ["sgb-attr-chr-y.png"]
 timeout_frames = 24
+
+[[case]]
+id = "reg-lcd-bus-dmg-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-mgb-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-sgb-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-sgb2-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgb0-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgb0-cgb"
+rom = "register-lcd-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgbb-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgbb-cgb"
+rom = "register-lcd-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgb-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgb-cgb"
+rom = "register-lcd-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgbe-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-cgbe-cgb"
+rom = "register-lcd-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-agb-dmg"
+rom = "register-lcd-bus.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
+
+[[case]]
+id = "reg-lcd-bus-agb-cgb"
+rom = "register-lcd-bus.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 40
+timeout_cycles = 2808960
