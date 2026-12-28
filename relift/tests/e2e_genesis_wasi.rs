@@ -18,12 +18,12 @@ fn cartridge() -> Vec<u8> {
     rom
 }
 
-fn run_wasi(image_data: &[u8], witness: &str) {
+fn run_wasi(image_data: &[u8], witness: &str, case: &str) {
     if relift_build::find_tool("zig").is_none() {
         relift_build::skip_test("zig is not on PATH");
         return;
     }
-    let root = tiny::scratch(witness);
+    let root = tiny::scratch(&format!("{witness}-{case}"));
     let project = root.join("sample");
     std::fs::create_dir_all(&project).unwrap();
     let image = root.join("red.md");
@@ -79,6 +79,7 @@ fn run_wasi(image_data: &[u8], witness: &str) {
     let run = relift_proc::command(node)
         .arg(format!("../runtime/host/wasm/tests/{witness}"))
         .arg(&wasm)
+        .arg(case)
         .output()
         .unwrap();
     assert!(
@@ -92,7 +93,7 @@ fn run_wasi(image_data: &[u8], witness: &str) {
 
 #[test]
 fn genesis_wasi_cartridge() {
-    run_wasi(&cartridge(), "genesis.mjs");
+    run_wasi(&cartridge(), "genesis.mjs", "red");
 }
 
 fn jump_to(code: &mut Vec<u16>, branch: u16, target: usize) {
@@ -162,7 +163,40 @@ fn keyboard_cartridge() -> Vec<u8> {
 
 #[test]
 fn genesis_wasi_keyboard_reports_make_break_and_shifted_ascii() {
-    run_wasi(&keyboard_cartridge(), "genesis-keyboard.mjs");
+    run_wasi(&keyboard_cartridge(), "genesis-keyboard.mjs", "saturn");
+}
+
+fn mouse_cartridge(case: &str) {
+    let Some(python) = relift_build::find_tool("python3") else {
+        relift_build::skip_test("python3 is not on PATH to assemble the synthetic mouse cartridge");
+        return;
+    };
+    let root = tiny::scratch(&format!("genesis-mouse-source-{case}"));
+    std::fs::create_dir_all(&root).unwrap();
+    let image = root.join("mouse.md");
+    let built = relift_proc::command(python)
+        .args(["../runtime/host/wasm/tests/genesis-mouse.py", case])
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let bytes = std::fs::read(&image).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    run_wasi(&bytes, "genesis-mouse.mjs", case);
+}
+
+#[test]
+fn genesis_wasi_reads_mouse_motion_and_clicks_on_a_direct_port() {
+    mouse_cartridge("direct");
+}
+
+#[test]
+fn genesis_wasi_reads_mouse_motion_and_clicks_through_team_player() {
+    mouse_cartridge("tap");
 }
 
 fn keypad_cartridge() -> Vec<u8> {

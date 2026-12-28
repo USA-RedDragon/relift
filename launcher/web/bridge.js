@@ -301,6 +301,7 @@ export function relift_run(program, files) {
     if (data.video) run.frame = { w: data.w, h: data.h, rgb: new Uint8Array(data.video) };
     if (data.overlay) { run.overlays.push(data.overlay); run.seen = { count: (run.seen?.count || 0) + 1, last: { w: data.overlay.width, h: data.overlay.height, x: data.overlay.x, y: data.overlay.y, rw: data.overlay.w, rh: data.overlay.h, bytes: data.overlay.rgba?.length } }; }
     if (data.picture) run.picture = data.picture.w ? data.picture : null;
+    if (data.relativeMouse) run.relativeMouse = true;
     if (S.run === run && data.openURL) openNoticeLink(data.openURL);
     if (data.error) console.error('program failed', data.error);
     if (data.playBlocked) run.startError = data.playBlocked;
@@ -337,7 +338,7 @@ export function relift_run_picture(run) { return run.picture; }
 function forward(e) {
   const run = S.run;
   if (!run || !run.area) return;
-  const message = pointerMessage(e, run.area, run.scale);
+  const message = pointerMessage(e, run.area, run.scale, run.relativeMouse);
   if (!message) return;
   const contacts = run.contacts ??= new Map();
   if (e.type === 'pointerdown') {
@@ -358,7 +359,9 @@ function cancelContacts() {
   const run = S.run;
   if (!run) return;
   for (const [id, type] of run.contacts ?? []) {
-    run.events.push(type === 'mouse' ? encode(KIND.pointer, 3) : encode(KIND.touch, (id << 2) | 3));
+    run.events.push(type === 'mouse'
+      ? (run.relativeMouse ? encode(KIND.mouse) : encode(KIND.pointer, 3))
+      : encode(KIND.touch, (id << 2) | 3));
   }
   run.contacts?.clear();
   run.primary = undefined;

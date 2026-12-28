@@ -106,6 +106,15 @@ test('overlay messages assemble into one picture, a close message drops it, a pi
   assert.equal(closed.width, 0);
 });
 
+test('relative mouse messages preserve signed motion and the current button levels', () => {
+  const area = { x: 30, y: 40, w: 100, h: 100 };
+  const mouse = { pointerType: 'mouse', type: 'pointermove', clientX: 50, clientY: 55, movementX: -7, movementY: 3, buttons: 5 };
+  assert.deepEqual(decode(pointerMessage(mouse, area, 2, true)), [12, 5, -7, 3]);
+  assert.deepEqual(decode(pointerMessage({ ...mouse, type: 'pointerup', buttons: 1 }, area, 2, true)), [12, 1, 0, 0]);
+  assert.deepEqual(decode(pointerMessage({ ...mouse, type: 'pointercancel' }, area, 2, true)), [12, 0, 0, 0]);
+  assert.equal(pointerMessage({ ...mouse, clientX: 200 }, area, 2, true), null);
+});
+
 test('menu keys retain indexes of the wire list', () => {
   assert.deepEqual(decode(keyMessage({ code: 'F1' }, true)), [KIND.key, 1, 1, 0]);
   assert.deepEqual(decode(keyMessage({ code: 'Escape', shiftKey: true }, false)), [KIND.key, 2, 0, 1]);

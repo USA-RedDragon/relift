@@ -1,7 +1,7 @@
 // The host-to-guest 'E' messages (core/menu_wire.h): four little-endian i32 (kind, a, b, c) framed as a
 // 24-byte channel message, and a single-producer single-consumer ring of them in shared memory, so the page
 // can queue input while the program's Worker is blocked inside the guest.
-export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10, hidKey: 11 };
+export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10, hidKey: 11, mouse: 12 };
 
 /** One 'E' message: header (kind 'E', three zeros, length 16) and four i32. */
 export function encode(kind, a = 0, b = 0, c = 0) {
@@ -63,13 +63,18 @@ const PHASE = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3 }
 
 /**
  * A pointer event as the guest's message, or null when it is not for the program: a finger or pen contact
- * inside `area` keeps its id, a mouse is the menu pointer. Coordinates go out in physical pixels.
+ * inside `area` keeps its id. The mouse uses relative movement when requested; otherwise menu coordinates
+ * and contact coordinates go out in physical pixels.
  */
-export function pointerMessage(e, area, scale) {
+export function pointerMessage(e, area, scale, relativeMouse = false) {
   const phase = PHASE[e.type];
   if (!area || phase === undefined) return null;
   const x = e.clientX - area.x, y = e.clientY - area.y;
   if (e.type !== 'pointerup' && e.type !== 'pointercancel' && (x < 0 || y < 0 || x > area.w || y > area.h)) return null;
+  if (relativeMouse && e.pointerType === 'mouse') {
+    return encode(KIND.mouse, phase === 3 ? 0 : e.buttons & 7,
+      phase === 1 ? e.movementX : 0, phase === 1 ? e.movementY : 0);
+  }
   const px = Math.round(x * scale), py = Math.round(y * scale);
   if (e.pointerType === 'pen' && e.type === 'pointermove' && !e.buttons) return null; // Hover.
   if (e.pointerType === 'touch' || e.pointerType === 'pen') return encode(KIND.touch, (e.pointerId << 2) | phase, px, py);

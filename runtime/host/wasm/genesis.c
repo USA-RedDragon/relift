@@ -19,6 +19,7 @@ static uint8_t rgb[MD_VDP_W * MD_VDP_H * 3];
 static uint32_t height = 224;
 static bool pal, failed;
 static rl_input_snapshot snapshot;
+static rl_input_pointer pointer;
 static uint16_t players[RL_INPUT_PADS];
 
 static uint32_t event_word(const uint8_t *p)
@@ -57,7 +58,25 @@ static void key_event(const uint8_t event[16])
     md_accessories_sample(&accessories, &machine.io, &snapshot, players);
 }
 
+static int32_t move_axis(int32_t current, int32_t delta)
+{
+    int64_t sum = (int64_t)current + delta;
+    return sum < INT32_MIN ? INT32_MIN : sum > INT32_MAX ? INT32_MAX : (int32_t)sum;
+}
+
+static void input_event(const uint8_t event[16])
+{
+    if (event_word(event) != RL_WIRE_MOUSE) {
+        key_event(event);
+        return;
+    }
+    pointer.buttons = event_word(event + 4) & 7u;
+    pointer.dx = move_axis(pointer.dx, (int32_t)event_word(event + 8));
+    pointer.dy = move_axis(pointer.dy, (int32_t)event_word(event + 12));
+}
+
 int relift_info_main(void) { return 2; }
+__attribute__((export_name("relift_relative_mouse"))) uint32_t relift_relative_mouse(void) { return 1; }
 __attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return MD_VDP_W; }
 __attribute__((export_name("relift_height"))) uint32_t relift_height(void) { return height; }
 __attribute__((export_name("relift_frame_ms"))) double relift_frame_ms(void)
@@ -80,7 +99,9 @@ static bool input(void)
         return false;
     players[0] = (uint16_t)pad;
     players[1] = (uint16_t)(pad >> 16);
+    snapshot.pointer = pointer;
     md_accessories_sample(&accessories, &machine.io, &snapshot, players);
+    snapshot.pointer.dx = snapshot.pointer.dy = pointer.dx = pointer.dy = 0;
     return true;
 }
 
@@ -115,8 +136,9 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
         return 1;
     md_accessories_attach(&accessories, &machine.io);
     snapshot = (rl_input_snapshot){0};
+    pointer = (rl_input_pointer){0};
     memset(players, 0, sizeof players);
-    rl_channel_on_event(key_event);
+    rl_channel_on_event(input_event);
     rl_channel_on_flush(flush);
     int rc = input() ? md_machine_run(&machine) : 0;
     rl_channel_on_flush(NULL);

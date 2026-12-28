@@ -33,7 +33,9 @@ enum rl_wire_kind {
     RL_WIRE_DEVICE = 9,
     RL_WIRE_RAW_PAD = 10,
     /** @brief A physical USB keyboard usage in a, b 1 down or 0 up, c key flags. */
-    RL_WIRE_HID_KEY = 11
+    RL_WIRE_HID_KEY = 11,
+    /** @brief Mouse buttons in a, relative x/y in b/c (positive right/down). */
+    RL_WIRE_MOUSE = 12
 };
 
 /** @brief Key flags in c: menu Shift in bit 0, snapshot lock bits in 4..6. */
