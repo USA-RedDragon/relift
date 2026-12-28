@@ -47,6 +47,7 @@ enum {
     GPU_RESET_GPU_CORE = 0x1B,
     GPU_SET_LED_FORCE_OFF = 0x1C,
     GPU_SET_INTERNAL_PRIORITIES = 0x1E,
+    GPU_STORE_DATA_CACHE = 0x1F,
 };
 
 typedef struct gsp_queue {
@@ -686,6 +687,19 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         cmd[1] = CTR_OK;
         ctr_ipc_reply(cmd, id, 15, NULL, 0);
         return 0;
+    /** @brief 3dbrew GSPGPU:StoreDataCache restricts the request to LINEAR memory.
+     * The current-process mapping is already coherent; there is no host cache flush. */
+    case GPU_STORE_DATA_CACHE: {
+        uint32_t at = cmd[1], size = cmd[2];
+        bool packet = cmd[0] == 0x001F0082u && cmd[3] == 0;
+        bool process = r.handle_count == 1 && r.handles[0]->kind == CTR_K_PROCESS;
+        ctr_ipc_req_free(&r);
+        if (!packet || at < CTR_LINEAR_BASE || at >= CTR_LINEAR_END || !size ||
+            size > CTR_LINEAR_END - at || !ctr_mem_ok(at, size, false))
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        reply(cmd, id, process ? CTR_OK : CTR_INVALID_HANDLE);
+        return 0;
+    }
     case GPU_FLUSH_DATA_CACHE:
     case GPU_INVALIDATE_DATA_CACHE:
     case GPU_SET_AXI_CONFIG_QOS_MODE:

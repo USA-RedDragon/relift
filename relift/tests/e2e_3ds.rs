@@ -532,6 +532,61 @@ fn run_kernel_probe(name: &str, program: &[u8]) {
     assert_eq!(std::fs::read_dir(&reports).map_or(0, Iterator::count), 0);
 }
 
+fn gsp_store_cache_program() -> Vec<u8> {
+    let mut a = Arm::default();
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001, 0xE1A0_6000]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Gpu"),
+            8,
+            0,
+        ],
+    );
+    a.0.extend([0xE186_6000, 0xE597_0004, 0xE186_6000, 0xE597_800C]);
+    a.mov32(0, 0x10003);
+    a.mov32(1, 0);
+    a.mov32(2, 0);
+    a.mov32(3, 0x1000);
+    a.mov32(4, 3);
+    a.0.extend([0xEF00_0001, 0xE186_6000, 0xE281_9020]);
+    a.mov32(10, 0xCAFE_128C);
+    a.0.push(0xE589_A000);
+    for (offset, value) in [(0, 0x001F_0082), (8, 64), (12, 0), (16, 0xFFFF_8001)] {
+        a.mov32(0, value);
+        a.0.push(0xE587_0000 | offset);
+    }
+    a.0.extend([0xE587_9004, 0xE1A0_0008, 0xEF00_0032, 0xE186_6000]);
+    a.0.extend([0xE597_0004, 0xE186_6000, 0xE597_0000]);
+    a.mov32(5, 0x001F_0040);
+    a.0.extend([
+        0xE020_0005,
+        0xE186_6000,
+        0xE599_0000,
+        0xE020_000A,
+        0xE186_6000,
+    ]);
+    kernel_probe_result(&mut a, DATA + 8);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![
+            u32::from_le_bytes(*b"srv:"),
+            0,
+            u32::from_le_bytes(*b"?\n\0\0"),
+        ],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn gsp_store_data_cache_accepts_linear_guest_memory() {
+    run_kernel_probe("gsp-store-cache", &gsp_store_cache_program());
+}
+
 const FB_TOP: u32 = 0x1F00_0000;
 const FB_BOTTOM: u32 = 0x1F04_8000;
 const TOP_BYTES: u32 = 400 * 240 * 3;

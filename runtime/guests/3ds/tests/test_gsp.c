@@ -92,6 +92,21 @@ static uint32_t linear(uint32_t size)
     return a;
 }
 
+TEST(gsp_store_data_cache_accepts_a_current_process_linear_range)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    uint32_t at = linear(0x1000) + 32u;
+    ctr_write32(at, 0xCAFE128Cu);
+    uint32_t cmd[] = { 0x001F0082u, at, 64, 0, CTR_CUR_PROCESS };
+    CHECK_EQ(request(c, gpu, cmd, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x001F0040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(ctr_read32(at), 0xCAFE128Cu);
+}
+
 /** @brief A gsp::Gpu session registered for interrupts with its shared memory mapped at SHM; its event in *ev. */
 static uint32_t registered(rl_ctx *c, uint32_t *ev, uint32_t *code)
 {
