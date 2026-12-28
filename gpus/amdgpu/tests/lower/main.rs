@@ -6,6 +6,7 @@
 
 mod common;
 mod coverage;
+mod gfx7;
 mod graphics;
 mod image;
 mod lds;
