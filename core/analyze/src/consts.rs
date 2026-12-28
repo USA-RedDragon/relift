@@ -40,6 +40,42 @@ pub(crate) fn same(b: &Block, x: Value, y: Value) -> bool {
     }
 }
 
+/// Fold the prefix needed by a shift count or its zero-count guard.
+pub(super) fn fold_to(
+    b: &Block,
+    regs: &HashMap<Reg, u128>,
+    folded: &mut Vec<Option<u128>>,
+    value: Value,
+) -> Option<u128> {
+    while folded.len() <= value.index() {
+        let i = folded.len();
+        let get = |v: Value| folded[v.index()];
+        let inst = &b.insts[i];
+        let eval = || match inst.op {
+            Op::Bin(op, x, y) => Some(relift_ir::interp::eval_bin(
+                op,
+                get(x)?,
+                get(y)?,
+                inst.width?,
+            )),
+            Op::Cmp(op, x, y) => {
+                Some(relift_ir::interp::eval_cmp(op, get(x)?, get(y)?, b.width_of(x)?) as u128)
+            }
+            Op::Un(op, x) => Some(relift_ir::interp::eval_un(op, get(x)?, inst.width?)),
+            Op::Get(r)
+                if b.insts[..i]
+                    .iter()
+                    .any(|inst| matches!(inst.op,Op::Set(w,_) if w==r)) =>
+            {
+                None
+            }
+            _ => eval(b, folded, regs, i),
+        };
+        folded.push(eval());
+    }
+    folded[value.index()]
+}
+
 /// The value of `v` given the known values of earlier ones.
 fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) -> Option<u128> {
     let inst = &b.insts[i];

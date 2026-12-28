@@ -577,7 +577,8 @@ fn extent_with_copies(
         let start = lifter.module.entry_regs.at(entry);
         let states =
             consts::in_states(&insts, &tables, (entry, start), &preserved, &dead, &kept_by);
-        let bounds = ranges::in_states(&insts, &tables, entry, &preserved, &dead, &kept_by);
+        let bounds =
+            ranges::in_states(&insts, &tables, entry, &preserved, &dead, &kept_by, &states);
         let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
         let stack = std::cell::OnceCell::new();

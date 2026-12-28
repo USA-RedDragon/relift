@@ -250,6 +250,7 @@ fn low_part(
 /// The largest value instruction `i` of `b` can produce, given the bounds
 /// of the values before it (and of their low parts) and of the registers.
 fn bound(
+    exact: &mut dyn FnMut(Value) -> Option<u128>,
     b: &Block,
     vals: &[u128],
     lows: &[Option<(u32, u128)>],
@@ -274,10 +275,12 @@ fn bound(
                     Some(c) if c < 128 && mx.leading_zeros() >= c => mx << c,
                     _ => full,
                 },
-                BinOp::LShr => match shift_count(b, *y) {
-                    Some(c) => mx.checked_shr(c).unwrap_or(0),
-                    None => mx,
-                },
+                BinOp::LShr => {
+                    match shift_count(b, *y).or_else(|| u32::try_from(exact(*y)?).ok()) {
+                        Some(c) => mx.checked_shr(c).unwrap_or(0),
+                        None => mx,
+                    }
+                }
                 BinOp::UDiv => match const_of(b, *y) {
                     Some(c) if c > 0 => mx / c,
                     _ => mx,
@@ -303,6 +306,17 @@ fn bound(
             _ => get(*x),
         },
         Op::Extract(x, lo) => get(*x).checked_shr(u32::from(*lo)).unwrap_or(0),
+        Op::Select(c, x, y)
+            if [x, y]
+                .iter()
+                .any(|v| matches!(b.insts[v.index()].op, Op::Bin(BinOp::LShr, ..))) =>
+        {
+            match exact(*c) {
+                Some(0) => get(*y),
+                Some(_) => get(*x),
+                None => get(*x).max(get(*y)),
+            }
+        }
         Op::Select(_, x, y) => get(*x).max(get(*y)),
         _ => full,
     };
@@ -370,12 +384,14 @@ pub(crate) fn in_states(
     preserved: &[Reg],
     dead: &BTreeSet<u64>,
     kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
+    constants: &HashMap<u64, HashMap<Reg, u128>>,
 ) -> HashMap<u64, HashMap<Reg, u128>> {
     let mut ins: HashMap<u64, Bounds> = HashMap::new();
     let mut visits: HashMap<u64, u32> = HashMap::new();
     ins.insert(entry, Bounds::default());
     let mut work = vec![entry];
     let mut steps = 0usize;
+    let mut folded = Vec::<Option<u128>>::new();
     let mut vals: Vec<u128> = Vec::new();
     let mut lows: Vec<Option<(u32, u128)>> = Vec::new();
     while let Some(pc) = work.pop() {
@@ -387,10 +403,13 @@ pub(crate) fn in_states(
             continue;
         };
         let known = ins.get(&pc).cloned().unwrap_or_default();
+        folded.clear();
+        let mut exact =
+            |value: Value| crate::consts::fold_to(b, constants.get(&pc)?, &mut folded, value);
         vals.clear();
         lows.clear();
         for n in 0..b.insts.len() {
-            let v = bound(b, &vals, &lows, &known.max, n).unwrap_or(u128::MAX);
+            let v = bound(&mut exact, b, &vals, &lows, &known.max, n).unwrap_or(u128::MAX);
             vals.push(v);
             lows.push(low_part(b, &vals, &lows, &known.low, n));
         }

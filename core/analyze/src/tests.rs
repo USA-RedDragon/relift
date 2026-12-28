@@ -641,6 +641,7 @@ fn a_sum_of_shifted_sign_bits_is_bounded() {
         &[],
         &BTreeSet::new(),
         &|_| None,
+        &Default::default(),
     );
     assert_eq!(s[&0x1004][&Reg(1)], 3);
 }

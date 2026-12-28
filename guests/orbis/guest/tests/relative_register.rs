@@ -630,3 +630,61 @@ fn a_truncated_guard_or_wrapping_offset_cannot_prove_slots() {
         assert!(shifted_slots(&[], op).is_empty());
     }
 }
+
+fn logical_slots(amount: Option<u8>, op: &[u8], last: i32) -> (Vec<u64>, bool) {
+    let mut code = vec![0x48, 0x31, 0xfe];
+    if let Some(n) = amount {
+        code.extend([0xb9, n, 0, 0, 0]);
+    }
+    code.extend(op);
+    code.extend([0x48, 0x8d, 0x0d]);
+    code.extend((0x4000i32 - code.len() as i32 - 4).to_le_bytes());
+    code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0]);
+    let jump = code.len() as u64 - 2;
+    code.resize(96, 0xc3);
+    let p = from_code(code, &[64, 68, 72, last], 96, true);
+    let e = p.entry();
+    let found = discover(&p);
+    let body = &found.layout.functions[&e];
+    (
+        body.tables
+            .get(&(e + jump))
+            .into_iter()
+            .flatten()
+            .map(|t| t - e)
+            .collect(),
+        found.unresolved.contains(&(e + jump)),
+    )
+}
+#[test]
+fn logical_slots_register() {
+    assert_eq!(
+        logical_slots(Some(30), &[0xd3, 0xee], 76),
+        (vec![64, 68, 72, 76], false)
+    );
+}
+#[test]
+fn logical_slots_masked() {
+    assert_eq!(
+        logical_slots(Some(62), &[0xd3, 0xee], 76),
+        (vec![64, 68, 72, 76], false)
+    );
+}
+#[test]
+fn logical_slots_wide() {
+    assert_eq!(
+        logical_slots(Some(62), &[0x48, 0xd3, 0xee], 76),
+        (vec![64, 68, 72, 76], false)
+    );
+}
+#[test]
+fn logical_slots_refusals() {
+    for (amount, op, last) in [
+        (Some(30), &[0xd3, 0xfe][..], 76),
+        (None, &[0xd3, 0xee], 76),
+        (Some(2), &[0xd3, 0xee], 76),
+        (Some(30), &[0xd3, 0xee], 0x20000),
+    ] {
+        assert_eq!(logical_slots(amount, op, last), (vec![], true));
+    }
+}
