@@ -244,12 +244,13 @@ fn ppc32_basic_file_mutations_match_the_native_kernel() {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
     }
+    let oracle_dir = root.join("oracle");
+    std::fs::create_dir(&oracle_dir).unwrap();
     let oracle = relift_proc::command(native)
-        .current_dir(&root)
+        .current_dir(&oracle_dir)
         .output()
         .unwrap();
     assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
-    std::fs::remove_dir_all(root.join("basic-ppc-dir")).unwrap();
     let (exe, _) = built(
         &root.join("project"),
         &guest,
