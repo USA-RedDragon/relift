@@ -47,6 +47,7 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem)
 static uint64_t entry_apt_registration(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_apt_finalize(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_process_resources(rl_ctx *c, uint8_t *mem);
 static uint64_t entry_cam_trim(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
@@ -55,6 +56,7 @@ static const rl_fn_entry g_fns[] = {
     { TEXT + 8, 4, RL_FN_MAY_UNWIND, entry_srv_notifications },
     { TEXT + 12, 4, RL_FN_MAY_UNWIND, entry_apt_finalize },
     { TEXT + 16, 4, RL_FN_MAY_UNWIND, entry_cam_trim },
+    { TEXT + 24, 4, RL_FN_MAY_UNWIND, entry_process_resources },
 };
 
 static bool boot(void)
@@ -506,6 +508,75 @@ TEST(cam_trimming_rectangles_preserve_signed_fields_and_center_odd_sizes) { run_
 TEST(cam_trimming_validates_set_and_single_port_selectors) { run_cam_trim_probe(2); }
 TEST(cam_trimming_does_not_guess_negative_center_dimensions) { run_cam_trim_probe(3); }
 TEST(cam_trimming_does_not_open_a_capture_source) { run_cam_trim_probe(4); }
+
+static ctr_obj *teardown_watch[4];
+
+static void open_process_resources(rl_ctx *c)
+{
+    uint32_t cfg = service(c, "cfg:u");
+    CHECK(cfg);
+    c->r[1] = cfg;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t duplicate = c->r[1];
+    CHECK(duplicate && duplicate != cfg);
+    CHECK_EQ(svc(c, 0x49), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t server = c->r[1], client = c->r[2];
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x27), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t handles[] = { cfg, server, client, c->r[1] };
+    ctr_lock();
+    for (unsigned i = 0; i < sizeof handles / sizeof handles[0]; i++) {
+        teardown_watch[i] = ctr_handle_get(ctr_self(c), handles[i]);
+        if (teardown_watch[i])
+            ctr_obj_ref(teardown_watch[i]);
+    }
+    ctr_unlock();
+}
+
+static uint64_t entry_process_resources(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    open_process_resources(c);
+    if (ctr_p.exiting)
+        return RL_PENDING;
+    if (ctr_read32(BUF)) {
+        const uint32_t req[] = { 0x00FF0000u };
+        return (uint64_t)send_request(c, service(c, "cam:u"), req, 1);
+    }
+    return (uint64_t)svc(c, 0x03);
+}
+
+static void run_process_teardown(unsigned software_stop)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    memset(teardown_watch, 0, sizeof teardown_watch);
+    ctr_write32(BUF, software_stop);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 24, 0x30, &code), 0);
+    CHECK_EQ(code, software_stop ? RL_EXIT_SOFTWARE : 0);
+    ctr_lock();
+    CHECK_EQ(ctr_p.handle_count, 0u);
+    bool ready = teardown_watch[0] && teardown_watch[1] && teardown_watch[2] && teardown_watch[3];
+    if (ready) {
+        CHECK_EQ(teardown_watch[0]->refs, 1u);
+        CHECK_EQ(teardown_watch[1]->refs, 1u);
+        CHECK_EQ(teardown_watch[2]->refs, 1u);
+        CHECK_EQ(teardown_watch[3]->refs, 2u);
+        CHECK(((ctr_guest_session *)teardown_watch[1])->peer == NULL);
+        CHECK(((ctr_guest_session *)teardown_watch[2])->peer == NULL);
+    }
+    for (unsigned i = 0; i < sizeof teardown_watch / sizeof teardown_watch[0]; i++)
+        ctr_obj_unref(teardown_watch[i]);
+    ctr_unlock();
+    CHECK(ready);
+}
+
+TEST(process_exit_releases_session_and_handle_references) { run_process_teardown(0); }
+TEST(process_exit_releases_session_and_handle_references_at_a_named_stop) { run_process_teardown(1); }
 
 TEST(fs_card_slot_is_empty_in_the_launch_profile)
 {

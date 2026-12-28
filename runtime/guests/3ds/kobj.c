@@ -160,6 +160,38 @@ uint32_t ctr_handle_close(uint32_t h)
     return CTR_OK;
 }
 
+bool ctr_release_handles(void)
+{
+    for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
+        ctr_obj *o = ctr_p.handles[i];
+        if (o && (o->kind == CTR_K_GUEST_CLIENT || o->kind == CTR_K_GUEST_SERVER) &&
+            !ctr_guest_session_disconnect(o))
+            return false;
+    }
+    for (uint32_t i = 1; i < ctr_p.handle_cap; i++) {
+        ctr_obj *o = ctr_p.handles[i];
+        if (o && o->kind == CTR_K_PORT_SERVER)
+            ctr_guest_port_close(o);
+    }
+    for (uint32_t i = 1; i < ctr_p.handle_cap; i++)
+        ctr_obj_unref(ctr_p.handles[i]);
+    free(ctr_p.handles);
+    free(ctr_p.gens);
+    ctr_p.handles = NULL;
+    ctr_p.gens = NULL;
+    ctr_p.handle_cap = 0;
+    ctr_p.handle_count = 0;
+    return true;
+}
+
+void ctr_release_wait_refs(ctr_thread *t)
+{
+    while (t->wait_refs)
+        ctr_obj_unref(t->wobj[--t->wait_refs]);
+    ctr_obj_unref(t->arb_ref);
+    t->arb_ref = NULL;
+}
+
 bool ctr_obj_ready(const ctr_obj *o, const ctr_thread *t)
 {
     switch (o->kind) {

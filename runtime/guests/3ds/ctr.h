@@ -270,6 +270,8 @@ struct ctr_thread {
     /** @brief The wait: its objects, whether all must be ready, the index of the one that was, its result. */
     ctr_obj *wobj[CTR_WAIT_MAX];
     int32_t wn;
+    int32_t wait_refs;
+    ctr_obj *arb_ref;
     bool wall;
     bool wdone;
     int32_t windex;
@@ -414,6 +416,8 @@ uint8_t *ctr_memblock_host(ctr_memblock *b);
 void *ctr_obj_new(ctr_kind kind, size_t size);
 void ctr_obj_ref(ctr_obj *o);
 void ctr_obj_unref(ctr_obj *o);
+void ctr_release_wait_refs(ctr_thread *t);
+bool ctr_release_handles(void);
 /** @brief Puts o in the handle table (adds a reference); the handle in *out. */
 uint32_t ctr_handle_add(ctr_obj *o, uint32_t *out);
 /** @brief The object of handle h (pseudo handles of t), NULL when it names none. */

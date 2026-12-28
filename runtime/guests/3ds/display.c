@@ -68,7 +68,7 @@ static void on_window(void *user, rl_window *w, int event)
 }
 
 /** @brief Waits until the process ended or ns passed; true when it ended. */
-static bool ended_within(uint64_t ns)
+static bool exiting_within(uint64_t ns)
 {
     struct timespec ts;
     timespec_get(&ts, TIME_UTC);
@@ -76,11 +76,11 @@ static bool ended_within(uint64_t ns)
     ts.tv_sec += (time_t)(at / 1000000000ull);
     ts.tv_nsec = (long)(at % 1000000000ull);
     ctr_lock();
-    while (!ctr_p.exited && ns) {
+    while (!ctr_p.exiting && ns) {
         if (pthread_cond_timedwait(&ctr_p.exit_cv, &ctr_p.lock, &ts) != 0)
             break;
     }
-    bool done = ctr_p.exited;
+    bool done = ctr_p.exiting;
     ctr_unlock();
     return done;
 }
@@ -104,6 +104,10 @@ static void dump(run *r, const char *path)
 static void frame(run *r, uint64_t n)
 {
     ctr_lock();
+    if (ctr_p.exiting) {
+        ctr_unlock();
+        return;
+    }
     ctr_shared_page_update();
     ctr_gsp_vblank();
     bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
@@ -154,6 +158,10 @@ static int body(void *arg)
     for (;;) {
         bool top;
         ctr_lock();
+        if (ctr_p.exiting) {
+            ctr_unlock();
+            break;
+        }
         uint64_t ticks = ctr_gsp_next_vblank(&top);
         if (!ticks) {
             fprintf(stderr, "relift-3ds: unsupported PDC HTotal/VTotal exceeds the pacing clock range\n");
@@ -165,17 +173,19 @@ static int body(void *arg)
         if (!ticks)
             break;
         uint64_t wait = rl_pacing_frame_wait_ratio_ns(&clock, rl_clock_ns(), ticks * 1000000000ull, (uint32_t)CTR_TICK_HZ);
-        if (ended_within(wait))
+        if (exiting_within(wait))
             break;
         ctr_lock();
-        ctr_csnd_tick(ticks);
-        ctr_unlock();
-        if (!top) {
-            ctr_lock();
-            ctr_gsp_vblank();
+        if (ctr_p.exiting) {
             ctr_unlock();
-            continue;
+            break;
         }
+        ctr_csnd_tick(ticks);
+        if (!top && !ctr_p.exiting)
+            ctr_gsp_vblank();
+        ctr_unlock();
+        if (!top)
+            continue;
         frame(r, ++n);
         bool stop = r->o->frames && n >= r->o->frames;
         if (stop || __atomic_load_n(&r->quit, __ATOMIC_ACQUIRE)) {
@@ -185,6 +195,10 @@ static int body(void *arg)
             ctr_unlock();
         }
     }
+    ctr_lock();
+    while (!ctr_p.exited)
+        pthread_cond_wait(&ctr_p.exit_cv, &ctr_p.lock);
+    ctr_unlock();
     if (r->o->png) {
         ctr_lock();
         bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);

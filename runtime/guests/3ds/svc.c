@@ -525,8 +525,9 @@ static int svc_arbitrate(rl_ctx *c, ctr_thread *t)
     t->waddr = addr;
     t->wdone = false;
     ctr_obj_ref(a);
+    t->arb_ref = a;
     ctr_block(t, ctr_deadline(ns));
-    ctr_obj_unref(a);
+    ctr_release_wait_refs(t);
     c->r[0] = t->wresult;
     return RL_OK;
 }
@@ -595,13 +596,11 @@ static int wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int64
     }
     for (int32_t i = 0; i < n; i++)
         ctr_obj_ref(t->wobj[i]);
-    ctr_obj *held[CTR_WAIT_MAX];
-    memcpy(held, t->wobj, (size_t)n * sizeof held[0]);
+    t->wait_refs = n;
     t->wdone = false;
     t->warb = NULL;
     ctr_block(t, ctr_deadline(ns));
-    for (int32_t i = 0; i < n; i++)
-        ctr_obj_unref(held[i]);
+    ctr_release_wait_refs(t);
     *res = t->wresult;
     *index = t->windex;
     return RL_OK;
@@ -808,7 +807,9 @@ static bool clear_guest_ipc_maps(ctr_guest_session *s)
 {
     while (s->mapped_count) {
         const ctr_ipc_mapping *m = &s->mapped[s->mapped_count - 1u];
-        if (!ctr_ipc_unmap(m))
+        if (!ctr_p.vm_ready && ctr_p.exiting)
+            ctr_obj_unref(m->shared_owner);
+        else if (!ctr_ipc_unmap(m))
             return false;
         s->mapped_count--;
     }

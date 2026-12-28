@@ -67,8 +67,24 @@ static bool wait_until(pthread_cond_t *cv, uint64_t deadline)
     return rl_clock_ns() >= deadline;
 }
 
+static _Thread_local ctr_thread *running_guest;
+static void finish_process_exit(void);
+static void leave_core(ctr_thread *t);
+
 _Noreturn void ctr_park(void)
 {
+    if (ctr_p.exiting && running_guest) {
+        ctr_thread *t = running_guest;
+        running_guest = NULL;
+        t->state = CTR_TS_DEAD;
+        t->wn = 0;
+        t->warb = NULL;
+        leave_core(t);
+        ctr_release_wait_refs(t);
+        ctr_mutex_release_owned(t);
+        if (--ctr_p.live == 0)
+            finish_process_exit();
+    }
     for (;;)
         pthread_cond_wait(&g_park, &ctr_p.lock);
 }
@@ -287,6 +303,7 @@ static void park_if_exiting(void)
 static void body(struct rl_thread *rt)
 {
     ctr_thread *t = rt->guest;
+    running_guest = t;
     rl_fault_thread_init();
     ctr_lock();
     wait_core(t);
@@ -337,8 +354,28 @@ void ctr_thread_exit(ctr_thread *t)
     ctr_p.tls_used &= ~(1ull << t->slot);
     ctr_p.current[2]--;
     ctr_obj_signaled(&t->o);
-    if (--ctr_p.live == 0)
-        ctr_process_exit(0);
+    if (--ctr_p.live == 0) {
+        if (ctr_p.exiting)
+            finish_process_exit();
+        else
+            ctr_process_exit(0);
+    }
+}
+
+static void finish_process_exit(void)
+{
+    if (!ctr_release_handles()) {
+        rl_log(RL_LOG_ERROR, "3ds", "retiring guest memory after IPC mapping discard failed at exit");
+        ctr_mem_fini();
+        ctr_release_handles();
+    }
+    ctr_mem_release_private_backings();
+    if (ctr_p.notifications.semaphore) {
+        ctr_obj_unref(&ctr_p.notifications.semaphore->o);
+        ctr_p.notifications.semaphore = NULL;
+    }
+    ctr_p.exited = true;
+    pthread_cond_broadcast(&ctr_p.exit_cv);
 }
 
 void ctr_process_exit(uint32_t code)
@@ -346,20 +383,16 @@ void ctr_process_exit(uint32_t code)
     if (ctr_p.exiting)
         return;
     ctr_p.exiting = true;
-    ctr_mem_release_private_backings();
-    if (ctr_p.notifications.semaphore) {
-        ctr_obj_unref(&ctr_p.notifications.semaphore->o);
-        ctr_p.notifications.semaphore = NULL;
-    }
     ctr_p.exit_code = code;
     for (ctr_thread *t = ctr_p.threads; t; t = t->next) {
         pthread_cond_signal(&t->cv);
         if (t->state == CTR_TS_RUNNING && t->c)
             rl_preempt_request(t->c);
     }
-    ctr_p.exited = true;
-    pthread_cond_broadcast(&ctr_p.exit_cv);
     pthread_cond_broadcast(&ctr_p.timer_cv);
+    pthread_cond_broadcast(&ctr_p.exit_cv);
+    if (!ctr_p.live)
+        finish_process_exit();
 }
 
 static void *timer_main(void *arg)
