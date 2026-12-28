@@ -407,6 +407,22 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 }
                 continue;
             }
+            if (0x161..=0x163).contains(&opcode) {
+                let src = args & 511;
+                if target == 255 || matches!(src, 255 | 511) {
+                    return Err("gfx7: invalid vector shift pair".into());
+                }
+                let pair = if src >= 256 {
+                    [reg(&v, src as u8)?, reg(&v, src as u8 + 1)?]
+                } else {
+                    sop1::operand(&mut m, &s, src as u8, None, scc, true, false)?
+                };
+                let count = source(&mut m, &v, &s, args >> 9)?;
+                let shift = [31, 33, 35][(opcode - 0x161) as usize];
+                let result = sop2::shift(&mut m, shift, pair, count);
+                v[target..target + 2].copy_from_slice(&result);
+                continue;
+            }
             if opcode == 0x100 {
                 let mask = (args >> 18) as usize;
                 let bit = masks
@@ -478,7 +494,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
             let wide = !sopc
                 && matches!(
                     opcode,
-                    11 | 15 | 17 | 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 | 35 | 37
+                    11 | 15 | 17 | 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 | 35 | 37 | 41 | 42
                 );
             let first = sop1::operand(
                 &mut m,
@@ -491,7 +507,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 } else {
                     wide && opcode != 37
                 },
-                opcode == 35,
+                matches!(opcode, 35 | 42),
             )?;
             let second = sop1::operand(
                 &mut m,

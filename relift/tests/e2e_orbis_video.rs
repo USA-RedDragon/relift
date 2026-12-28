@@ -19,6 +19,7 @@ enum Scene {
     Wide(u32),
     Packed(u32),
     Single(u32),
+    Fields(u32),
     FloatCompare(bool, u32),
     Integer(u32, u32, usize),
     Indexed,
@@ -780,6 +781,7 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                 | Scene::Wide(_)
                 | Scene::Packed(_)
                 | Scene::Single(_)
+                | Scene::Fields(_)
                 | Scene::Unary(_)
                 | Scene::Valu(_)
                 | Scene::FloatCompare(..)
@@ -793,7 +795,7 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
             ];
             let count = match scene {
                 Scene::Valu(_) | Scene::Unary(_) | Scene::Wide(_) | Scene::Packed(_) => 40,
-                Scene::FloatCompare(..) | Scene::Single(_) => 48,
+                Scene::FloatCompare(..) | Scene::Single(_) | Scene::Fields(_) => 48,
                 _ => 15,
             };
             let stripe = WIDTH / count;
@@ -809,6 +811,7 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                     Scene::Wide(part) => wide(i, part),
                     Scene::Packed(part) => packed(i, part),
                     Scene::Single(part) => single(i, part),
+                    Scene::Fields(part) => fields(i, part),
                     Scene::FloatCompare(vertex, part) => float_compare(i, vertex, part),
                     _ => unreachable!(),
                 };
@@ -1210,6 +1213,85 @@ fn wide(stripe: u32, part: u32) -> Vec<u32> {
     code.extend([0x7e000206, 0x7e020280, 0xf800180f, 0x00010100, 0xbf810000]);
     assert!(code.len() <= 64);
     code
+}
+
+/// Sea Islands ch. 13: SOP2 packs offset and width into S1. A field
+/// ending beyond the MSB extends from the last bit available. Each
+/// comparison preserves red only if both the result and SCC agree.
+fn fields(i: u32, part: u32) -> Vec<u32> {
+    let x = [0x81ab4567fedcba98u64, 0x7fed000000000000, 0][i as usize / 16];
+    let [lo, hi] = [x as u32, (x >> 32) as u32];
+    let offset = [
+        0, 1, 7, 31, 32, 33, 60, 63, 64, 65, 127, 128, 18, 27, 44, 255,
+    ][i as usize % 16];
+    let mut code = vec![0xbe8003ff, lo, 0xbe8103ff, hi, 0xbe8603f2];
+    if part == 0 {
+        code.extend([
+            0x7e000206, 0x7e020280, 0x7e040200, 0x7e060201, 0x7e0802ff, offset,
+        ]);
+        for (op, result) in [
+            (0x161, x.wrapping_shl(offset)),
+            (0x162, x.wrapping_shr(offset)),
+            (0x163, (x as i64).wrapping_shr(offset) as u64),
+        ] {
+            let src = if i.is_multiple_of(2) { 0x102 } else { 0 };
+            code.extend([
+                0xd0000005 | (op << 17),
+                src | (0x104 << 9),
+                0x7d040aff,
+                result as u32,
+                0x00000080,
+                0x7d040cff,
+                (result >> 32) as u32,
+                0x00000080,
+            ]);
+        }
+    } else {
+        let width = [0, 1, 7, 31, 32, 33, 63, 64, 65, 127][part as usize - 1];
+        let control = 0xff800000 | (width << 16) | 0xff00 | offset;
+        code.extend([0xbe8203ff, control]);
+        for op in 39..=42 {
+            let wide = op >= 41;
+            let bits = if wide { 64 } else { 32 };
+            let pos = offset % bits;
+            let size = width.min(bits - pos);
+            let result = if size == 0 {
+                0
+            } else {
+                let aligned = (x >> pos) << (64 - size);
+                if op & 1 == 0 {
+                    ((aligned as i64) >> (64 - size)) as u64
+                } else {
+                    aligned >> (64 - size)
+                }
+            };
+            let literal = i & 1 != 0;
+            code.push(0x80040000 | (op << 23) | if literal { 0xff00 } else { 0x0200 });
+            if literal {
+                code.push(control);
+            }
+            code.extend([
+                if result != 0 { 0x85068006 } else { 0x85060680 },
+                0xbf00ff04,
+                result as u32,
+                0x85068006,
+            ]);
+            if wide {
+                code.extend([0xbf00ff05, (result >> 32) as u32, 0x85068006]);
+            }
+        }
+        code.extend([0x7e000206, 0x7e020280]);
+    }
+    code.extend([0xf800180f, 0x00010100, 0xbf810000]);
+    assert!(code.len() <= 64);
+    code
+}
+
+#[test]
+fn ps4_gnm_fields() {
+    for part in 0..=10 {
+        show(Scene::Fields(part));
+    }
 }
 
 /// Sea Islands §§6.2, 12 and 13. Use the CLAMP field definition from
@@ -1708,6 +1790,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Wide(0) => "ps4-wide",
         Scene::Packed(_) => "ps4-packed",
         Scene::Single(_) => "ps4-single",
+        Scene::Fields(_) => "ps4-fields",
         Scene::Wide(_) => "ps4-wide-more",
         Scene::Unary(_) => "ps4-unary-more",
         Scene::Valu(false) => "ps4-valu-ps",

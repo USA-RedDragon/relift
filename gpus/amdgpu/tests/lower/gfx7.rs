@@ -457,7 +457,8 @@ fn gfx7_scalar_compare_forms() {
 #[test]
 fn gfx7_scalar_integer_forms() {
     for op in [
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 44,
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 39, 40,
+        44,
     ] {
         for args in [0x0100, 0x0081, 0x8180, 0x01ff, 0xff00, 0xffff] {
             let mut code = vec![
@@ -477,7 +478,7 @@ fn gfx7_scalar_integer_forms() {
             spirv_val(&lower(&code, true).unwrap());
         }
     }
-    for op in [11, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37] {
+    for op in [11, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 41, 42] {
         let instruction = 0x80000000 | (op << 23);
         let mut code = vec![
             0xbe800381,
@@ -493,10 +494,31 @@ fn gfx7_scalar_integer_forms() {
         code[3] |= 1 << 16;
         assert!(lower(&code, true).is_err());
     }
-    for op in [4, 5, 11, 12, 13, 41] {
+    for op in [4, 5, 11, 12, 13, 43] {
         let mut code = PS.to_vec();
         code.insert(0, 0x80008180 | (op << 23));
         assert!(lower(&code, true).is_err());
+    }
+}
+
+#[test]
+fn gfx7_pair_shifts() {
+    for op in 0x161u32..=0x163 {
+        let shift = |dst: u32, src: u32| {
+            let mut code = PS[..2].to_vec();
+            code.extend([0xbe800381, 0xbe810382, 0xd0000000 | (op << 17) | dst, src]);
+            code.extend(&PS[2..]);
+            lower(&code, true)
+        };
+        for src in [0x101, 0, 128, 193, 242] {
+            spirv_val(&shift(1, src | (0x102 << 9)).unwrap());
+        }
+        for src in [1, 0x102, 0x1ff, 255, 0x40101, 0x80000101] {
+            assert!(shift(1, src).is_err());
+        }
+        for dst in [255, 257, 0x801] {
+            assert!(shift(dst, 0x101).is_err());
+        }
     }
 }
 

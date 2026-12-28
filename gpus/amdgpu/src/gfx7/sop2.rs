@@ -47,6 +47,33 @@ pub(super) fn shift(m: &mut Module, code: u32, [lo, hi]: [u32; 2], n: u32) -> [u
     if left { [x, y] } else { [y, x] }
 }
 
+/// Sea Islands ch. 13, SOP2 39–42. The packed field width has seven
+/// bits. Shift the source first, extending past its MSB, then remove
+/// everything above the field. Avoid a shift by 64 for empty fields.
+fn field(m: &mut Module, code: u32, mut a: [u32; 2], control: u32) -> [u32; 2] {
+    let u = m.t_u32();
+    let flag = m.t_bool();
+    let zero = m.c_u32(0);
+    let narrow = code < 41;
+    let right = if code & 1 == 0 { 35 } else { 33 };
+    let mask = m.c_u32(if narrow { 31 } else { 63 });
+    let offset = m.emit(op::BITWISE_AND, u, &[control, mask]);
+    if narrow && right == 35 {
+        a[1] = m.emit(op::SHIFT_RIGHT_ARITHMETIC, u, &[a[0], mask]);
+    }
+    let start = m.c_u32(16);
+    let len = m.c_u32(7);
+    let width = m.emit(op::BIT_FIELD_U_EXTRACT, u, &[control, start, len]);
+    let empty = m.emit(op::I_EQUAL, flag, &[width, zero]);
+    let full = m.c_u32(64);
+    let large = m.emit(op::U_GREATER_THAN, flag, &[width, full]);
+    let count = m.emit(op::I_SUB, u, &[full, width]);
+    let trim = m.select(u, large, zero, count);
+    let shifted = shift(m, right, a, offset);
+    let aligned = shift(m, 31, shifted, trim);
+    shift(m, right, aligned, trim).map(|part| m.select(u, empty, zero, part))
+}
+
 pub(super) fn test_bit(m: &mut Module, code: usize, a: [u32; 2], b: u32) -> u32 {
     let u = m.t_u32();
     let flag = m.t_bool();
@@ -88,6 +115,7 @@ pub(super) fn wide(
             return Ok(shift(m, 31, [low, high], b[0]));
         }
         31 | 33 | 35 => shift(m, code, a, b[0]),
+        41 | 42 => field(m, code, a, b[0]),
         _ => [
             emit(m, code - 1, a[0], b[0], scc)?,
             emit(m, code - 1, a[1], b[1], scc)?,
@@ -185,6 +213,7 @@ pub(super) fn emit(
             m.emit(op, u, &[a, count])
         }
         38 => return Ok(m.emit(op::I_MUL, u, &[a, b])),
+        39 | 40 => field(m, code, [a, zero], b)[0],
         44 => {
             let r = m.emit(op::I_SUB, u, &[a, b]);
             let negative = m.emit(op::S_LESS_THAN, flag, &[r, zero]);
