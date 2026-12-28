@@ -1554,7 +1554,7 @@ bool lx_vma_mount_busy(uint64_t id, bool writers_only)
     return false;
 }
 
-int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64_t mount_id)
+static int64_t pin_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64_t mount_id, bool replace)
 {
     int64_t d = hio_dup(host, 3);
     if (d < 0)
@@ -1575,12 +1575,28 @@ int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64
     g_files[i].mount_id = mount_id;
     g_files[i].refs = 0;
     vop op = { .lo = addr, .set_file = true, .file = (int)i, .off = off };
+    if (replace) {
+        op.set = g_future | V_FILE | V_SHARED;
+        op.clear = ~0u;
+        op.set_gperm = true;
+        op.set_pol = true;
+    }
     int64_t rc = vapply(addr, addr + size, &op);
     if (g_files[i].refs == 0 && g_files[i].host >= 0) {
         hio_close(g_files[i].host);
         g_files[i].host = -1;
     }
     return rc;
+}
+
+int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64_t mount_id)
+{
+    return pin_file(addr, size, host, off, mount_id, false);
+}
+
+int64_t lx_vma_shm(uint64_t addr, uint64_t size, int host)
+{
+    return pin_file(addr, size, host, 0, 0, true);
 }
 
 uint64_t lx_vma_advice_end(uint64_t addr, uint64_t end, int advice)

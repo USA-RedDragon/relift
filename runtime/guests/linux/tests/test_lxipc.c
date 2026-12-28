@@ -17,6 +17,15 @@
 #include "runner.h"
 
 #ifndef _WIN32
+#if defined(__linux__)
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#endif
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -527,6 +536,46 @@ TEST(shared_memory_attaches_report_and_remove_segments_as_the_kernel_does)
     sys(c, NR_shmctl, (uint64_t)ro, 0, 0, 0, 0, 0);
     drop_dir();
 }
+
+#if defined(__linux__) && defined(SYS_fcntl) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && __SIZEOF_LONG__ == 8
+TEST(shmat_refuses_an_unpinned_backing_before_replacing_an_existing_mapping)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = scratch(c);
+    int64_t id = sys(c, NR_shmget, 0, L_PAGE, 0600, 0, 0, 0);
+    CHECK(id >= 0);
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        struct sock_filter filter[] = {
+            BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_fcntl, 0, 3),
+            BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[1])),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, F_DUPFD_CLOEXEC, 0, 1),
+            BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EMFILE),
+            BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        };
+        struct sock_fprog prog_filter = { sizeof filter / sizeof *filter, filter };
+        if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog_filter))
+            _exit(1);
+        if (sys(c, NR_shmat, (uint64_t)id, 0, 0, 0, 0, 0) != -L_EMFILE)
+            _exit(2);
+        at(m)[0] = 73;
+        if (sys(c, NR_shmat, (uint64_t)id, m, 040000, 0, 0, 0) != -L_EMFILE)
+            _exit(3);
+        _exit(lx_mapped(m, L_PAGE) && at(m)[0] == 73 ? 0 : 4);
+    }
+    int status;
+    CHECK_EQ(waitpid(child, &status, 0), child);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK_EQ(sys(c, NR_shmctl, (uint64_t)id, 2, m, 0, 0, 0), 0);
+    CHECK_EQ(rd64(m + 88), 0);
+    CHECK_EQ(sys(c, NR_shmctl, (uint64_t)id, 0, 0, 0, 0, 0), 0);
+    drop_dir();
+}
+#endif
 
 TEST(mseal_keeps_a_shared_memory_fragment_and_its_attachment_on_shmdt)
 {

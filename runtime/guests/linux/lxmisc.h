@@ -281,6 +281,8 @@ void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind);
 void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size);
 /** @brief Under lx_big, pin the backing file, offset and mount of a new mapping. */
 int64_t lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off, uint64_t mount_id);
+/** @brief Under lx_big, pin and replace a shared memory VMA in a single metadata update. */
+int64_t lx_vma_shm(uint64_t addr, uint64_t size, int host);
 /** @brief Under lx_big, after mremap grew a mapping by [addr, addr + size): the new pages take the state of the page at from (its locks only when keep_lock). */
 void lx_vma_extend(uint64_t addr, uint64_t size, uint64_t from, bool keep_lock);
 /** @brief Under lx_big, after pages of [addr, addr + size) became mapped: locks the host pages of its locked ranges. */
