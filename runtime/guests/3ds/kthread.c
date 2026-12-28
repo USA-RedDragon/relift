@@ -347,6 +347,10 @@ void ctr_process_exit(uint32_t code)
         return;
     ctr_p.exiting = true;
     ctr_mem_release_private_backings();
+    if (ctr_p.notifications.semaphore) {
+        ctr_obj_unref(&ctr_p.notifications.semaphore->o);
+        ctr_p.notifications.semaphore = NULL;
+    }
     ctr_p.exit_code = code;
     for (ctr_thread *t = ctr_p.threads; t; t = t->next) {
         pthread_cond_signal(&t->cv);

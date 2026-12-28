@@ -15,8 +15,20 @@ enum {
     SRV_REGISTER_CLIENT = 0x1,
     SRV_ENABLE_NOTIFICATION = 0x2,
     SRV_GET_SERVICE_HANDLE = 0x5,
-    SRV_IS_SERVICE_REGISTERED = 0xE
+    SRV_SUBSCRIBE = 0x9,
+    SRV_UNSUBSCRIBE = 0xA,
+    SRV_RECEIVE_NOTIFICATION = 0xB,
+    SRV_PUBLISH_TO_SUBSCRIBER = 0xC,
+    SRV_PUBLISH_AND_GET_SUBSCRIBER = 0xD,
+    SRV_IS_SERVICE_REGISTERED = 0xE,
+    SRV_ONLY_IF_NOT_PENDING = 1,
+    SRV_IGNORE_FULL_QUEUE = 2,
 };
+
+#define SRV_NOTIFICATION_NOT_FOUND 0xD8806404u
+#define SRV_NOTIFICATION_ALREADY_SUBSCRIBED 0xD9006403u
+#define SRV_NOTIFICATION_SUBSCRIPTIONS_FULL 0xD9006405u
+#define SRV_NOTIFICATION_QUEUE_FULL 0xD8606408u
 
 static const char *srv_command(uint32_t id)
 {
@@ -73,6 +85,112 @@ static int missing(rl_ctx *c, const char *name, const char *what)
     return 1;
 }
 
+static int notification_reply(uint32_t *cmd, uint32_t normal, uint32_t result)
+{
+    cmd[1] = result;
+    ctr_ipc_reply(cmd, ctr_ipc_id(cmd[0]), normal, NULL, 0);
+    return 0;
+}
+
+static int enable_notification(ctr_session *s, uint32_t *cmd)
+{
+    ctr_srv_notifications *n = &ctr_p.notifications;
+    uint32_t handle = 0, result = SRV_NOTIFICATION_NOT_FOUND;
+    if (s->state == &ctr_p) {
+        result = CTR_OUT_OF_MEMORY;
+        if (!n->semaphore) {
+            n->semaphore = ctr_obj_new(CTR_K_SEMAPHORE, sizeof *n->semaphore);
+            if (n->semaphore)
+                n->semaphore->max = sizeof n->pending / sizeof n->pending[0];
+        }
+        if (n->semaphore)
+            result = ctr_handle_add(&n->semaphore->o, &handle);
+    }
+    cmd[0] = ctr_ipc_header(SRV_ENABLE_NOTIFICATION, 1, 2);
+    cmd[1] = result;
+    cmd[2] = 0;
+    cmd[3] = handle;
+    return 0;
+}
+
+static unsigned subscription_index(const ctr_srv_notifications *n, uint32_t id)
+{
+    for (unsigned i = 0; i < n->subscriptions; i++)
+        if (n->subscribed[i] == id)
+            return i;
+    return n->subscriptions;
+}
+
+static int subscribe(ctr_session *s, uint32_t *cmd, bool add)
+{
+    ctr_srv_notifications *n = &ctr_p.notifications;
+    if (!n->semaphore || s->state != &ctr_p)
+        return notification_reply(cmd, 1, SRV_NOTIFICATION_NOT_FOUND);
+    unsigned i = subscription_index(n, cmd[1]);
+    if (add) {
+        if (i != n->subscriptions)
+            return notification_reply(cmd, 1, SRV_NOTIFICATION_ALREADY_SUBSCRIBED);
+        if (i == sizeof n->subscribed / sizeof n->subscribed[0])
+            return notification_reply(cmd, 1, SRV_NOTIFICATION_SUBSCRIPTIONS_FULL);
+        n->subscribed[n->subscriptions++] = cmd[1];
+    } else {
+        if (i == n->subscriptions)
+            return notification_reply(cmd, 1, SRV_NOTIFICATION_NOT_FOUND);
+        n->subscribed[i] = n->subscribed[--n->subscriptions];
+    }
+    return notification_reply(cmd, 1, CTR_OK);
+}
+
+static unsigned notification_slot(const ctr_srv_notifications *n, unsigned offset)
+{
+    return (n->head + offset) % (sizeof n->pending / sizeof n->pending[0]);
+}
+
+static int receive_notification(ctr_session *s, uint32_t *cmd)
+{
+    ctr_srv_notifications *n = &ctr_p.notifications;
+    cmd[2] = 0;
+    if (!n->count || s->state != &ctr_p)
+        return notification_reply(cmd, 2, SRV_NOTIFICATION_NOT_FOUND);
+    cmd[2] = n->pending[n->head];
+    n->head = notification_slot(n, 1);
+    n->count--;
+    return notification_reply(cmd, 2, CTR_OK);
+}
+
+static int publish_notification(rl_ctx *c, ctr_session *s, uint32_t *cmd, bool list)
+{
+    ctr_srv_notifications *n = &ctr_p.notifications;
+    uint32_t id = cmd[1], flags = list ? 0 : cmd[2];
+    uint32_t result = CTR_OK;
+    bool delivered = false;
+    if (n->semaphore && subscription_index(n, id) != n->subscriptions) {
+        if (flags & SRV_ONLY_IF_NOT_PENDING)
+            for (unsigned i = 0; i < n->count; i++)
+                if (n->pending[notification_slot(n, i)] == id)
+                    return notification_reply(cmd, 1, CTR_OK);
+        if (n->count == sizeof n->pending / sizeof n->pending[0]) {
+            if (!(flags & SRV_IGNORE_FULL_QUEUE))
+                result = SRV_NOTIFICATION_QUEUE_FULL;
+        } else {
+            if (n->semaphore->count >= n->semaphore->max)
+                return ctr_ipc_unknown(c, s, cmd[0]);
+            n->pending[notification_slot(n, n->count++)] = id;
+            n->semaphore->count++;
+            ctr_obj_signaled(&n->semaphore->o);
+            delivered = true;
+        }
+    }
+    if (list) {
+        memset(cmd + 2, 0, 61 * sizeof cmd[0]);
+        if (delivered) {
+            cmd[2] = 1;
+            cmd[3] = ctr_p.pid;
+        }
+    }
+    return notification_reply(cmd, list ? 62 : 1, result);
+}
+
 /// coverage:region 3ds/ipc kind=cases prefix=srv::
 static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 {
@@ -87,27 +205,31 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
         return 0;
     }
     switch (id) {
-    case SRV_REGISTER_CLIENT:
+    case SRV_REGISTER_CLIENT: {
         ctr_ipc_req_free(&r);
-        cmd[1] = r.has_pid ? CTR_OK : CTR_WRONG_ARG;
-        ctr_ipc_reply(cmd, id, 1, NULL, 0);
-        return 0;
-    case SRV_ENABLE_NOTIFICATION: {
-        ctr_ipc_req_free(&r);
-        ctr_semaphore *sem = ctr_obj_new(CTR_K_SEMAPHORE, sizeof *sem);
-        if (!sem) {
-            cmd[1] = CTR_OUT_OF_MEMORY;
-            ctr_ipc_reply(cmd, id, 1, NULL, 0);
-            return 0;
-        }
-        sem->max = 0x40;
-        cmd[1] = CTR_OK;
-        ctr_obj *o = &sem->o;
-        ctr_ipc_reply(cmd, id, 1, &o, 1);
-        cmd[2] = 0;
-        ctr_obj_unref(o);
-        return 0;
+        bool registered = r.has_pid && cmd[0] == 0x00010002u && cmd[1] == 0x20u;
+        if (registered)
+            s->state = &ctr_p;
+        return notification_reply(cmd, 1, registered ? CTR_OK : CTR_WRONG_ARG);
     }
+    case SRV_ENABLE_NOTIFICATION:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x00020000u ? enable_notification(s, cmd) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_SUBSCRIBE:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x00090040u ? subscribe(s, cmd, true) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_UNSUBSCRIBE:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x000A0040u ? subscribe(s, cmd, false) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_RECEIVE_NOTIFICATION:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x000B0000u ? receive_notification(s, cmd) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_PUBLISH_TO_SUBSCRIBER:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x000C0080u ? publish_notification(c, s, cmd, false) : ctr_ipc_unknown(c, s, cmd[0]);
+    case SRV_PUBLISH_AND_GET_SUBSCRIBER:
+        ctr_ipc_req_free(&r);
+        return cmd[0] == 0x000D0040u ? publish_notification(c, s, cmd, true) : ctr_ipc_unknown(c, s, cmd[0]);
     case SRV_GET_SERVICE_HANDLE: {
         ctr_ipc_req_free(&r);
         char name[9];

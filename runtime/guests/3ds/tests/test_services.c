@@ -44,10 +44,12 @@ static uint64_t entry(rl_ctx *c, uint8_t *mem)
 }
 
 static uint64_t entry_apt_registration(rl_ctx *c, uint8_t *mem);
+static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem);
 
 static const rl_fn_entry g_fns[] = {
     { TEXT, 4, RL_FN_MAY_UNWIND, entry },
     { TEXT + 4, 4, RL_FN_MAY_UNWIND, entry_apt_registration },
+    { TEXT + 8, 4, RL_FN_MAY_UNWIND, entry_srv_notifications },
 };
 
 static bool boot(void)
@@ -147,6 +149,213 @@ static void receive_buffer(rl_ctx *c, uint32_t index, uint32_t addr, uint32_t si
     ctr_write32(t->tls + 0x180u + 8u * index, 0x2u | index << 10 | size << 14);
     ctr_write32(t->tls + 0x184u + 8u * index, addr);
 }
+
+static const uint32_t srv_note_read[] = { 0x000B0000u };
+
+static uint32_t srv_note_connect(rl_ctx *c)
+{
+    static const char port[] = "srv:";
+    const uint32_t reg[] = { 0x00010002u, 0x20u, 0u };
+    uint32_t out[16];
+    ctr_write(BUF + 0xFF00u, port, sizeof port);
+    c->r[1] = BUF + 0xFF00u;
+    if (svc(c, 0x2D) != RL_OK || c->r[0] != CTR_OK)
+        return 0;
+    uint32_t h = c->r[1];
+    if (request_running(c, h, reg, 3, out) != RL_OK || out[0] != 0x00010040u || out[1] != CTR_OK)
+        return 0;
+    return h;
+}
+
+static uint32_t srv_note_enable(rl_ctx *c, uint32_t h)
+{
+    const uint32_t enable[] = { 0x00020000u };
+    uint32_t out[16];
+    if (request_running(c, h, enable, 1, out) != RL_OK || out[0] != 0x00020042u ||
+        out[1] != CTR_OK || out[2] != 0)
+        return 0;
+    return out[3];
+}
+
+static uint32_t srv_note_poll(rl_ctx *c, uint32_t sem)
+{
+    c->r[0] = sem;
+    c->r[2] = c->r[3] = 0;
+    return svc(c, 0x24) == RL_OK ? (uint32_t)c->r[0] : UINT32_MAX;
+}
+
+static void srv_note_subscriptions(rl_ctx *c, uint32_t a, uint32_t b)
+{
+    uint32_t out[16];
+    uint32_t sub[] = { 0x00090040u, 0xC000u };
+    CHECK_EQ(request_running(c, a, sub, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x00090040u);
+    CHECK_EQ(out[1], 0xD8806404u);
+    CHECK(srv_note_enable(c, a) != 0);
+    for (unsigned i = 0; i < 17; i++) {
+        sub[1] = 0xC000u + i;
+        CHECK_EQ(request_running(c, a, sub, 2, out), RL_OK);
+        CHECK_EQ(out[0], 0x00090040u);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+    CHECK_EQ(request_running(c, b, sub, 2, out), RL_OK);
+    CHECK_EQ(out[1], 0xD9006403u);
+    sub[1] = 0xC100u;
+    CHECK_EQ(request_running(c, b, sub, 2, out), RL_OK);
+    CHECK_EQ(out[1], 0xD9006405u);
+    const uint32_t unsub[] = { 0x000A0040u, 0xC000u };
+    CHECK_EQ(request_running(c, b, unsub, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x000A0040u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, a, unsub, 2, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8806404u);
+    CHECK_EQ(request_running(c, b, sub, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+}
+
+static void srv_note_queue(rl_ctx *c, uint32_t a, uint32_t b)
+{
+    const uint32_t sem1 = srv_note_enable(c, a), sem2 = srv_note_enable(c, b);
+    CHECK(sem1 && sem2 && sem1 != sem2);
+    c->r[0] = sem1;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(srv_note_poll(c, sem2), CTR_TIMEOUT);
+    uint32_t out[16];
+    CHECK_EQ(request_running(c, b, srv_note_read, 1, out), RL_OK);
+    CHECK_EQ(out[0], 0x000B0080u);
+    CHECK_EQ(out[1], 0xD8806404u);
+    const uint32_t sub0[] = { 0x00090040u, 0xC000u }, sub1[] = { 0x00090040u, 0xC001u };
+    CHECK_EQ(request_running(c, a, sub0, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request_running(c, a, sub1, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t publish[] = { 0x000C0080u, 0xC000u, 1u };
+    for (unsigned i = 0; i < 2; i++) {
+        CHECK_EQ(request_running(c, b, publish, 3, out), RL_OK);
+        CHECK_EQ(out[0], 0x000C0040u);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+    for (unsigned i = 1; i < 16; i++) {
+        publish[1] = 0xC000u + (i & 1u);
+        publish[2] = 0u;
+        CHECK_EQ(request_running(c, b, publish, 3, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+    }
+    CHECK_EQ(request_running(c, b, publish, 3, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8606408u);
+    publish[2] = 2u;
+    CHECK_EQ(request_running(c, b, publish, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    const uint32_t unsub[] = { 0x000A0040u, 0xC000u };
+    CHECK_EQ(request_running(c, a, unsub, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    for (unsigned i = 0; i < 16; i++) {
+        CHECK_EQ(srv_note_poll(c, sem2), CTR_OK);
+        CHECK_EQ(request_running(c, b, srv_note_read, 1, out), RL_OK);
+        CHECK_EQ(out[0], 0x000B0080u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 0xC000u + (i & 1u));
+    }
+    CHECK_EQ(srv_note_poll(c, sem2), CTR_TIMEOUT);
+    publish[1] = 0xC000u;
+    CHECK_EQ(request_running(c, b, publish, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(srv_note_poll(c, sem2), CTR_TIMEOUT);
+    CHECK_EQ(request_running(c, b, srv_note_read, 1, out), RL_OK);
+    CHECK_EQ(out[1], 0xD8806404u);
+}
+
+static void srv_note_subscriber_list(rl_ctx *c, uint32_t a, uint32_t b)
+{
+    uint32_t out[16];
+    const uint32_t pub[] = { 0x000D0040u, 0xC000u };
+    CHECK_EQ(request_running(c, b, pub, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x000D0F80u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    const uint32_t sem = srv_note_enable(c, a);
+    CHECK(sem);
+    const uint32_t sub[] = { 0x00090040u, 0xC000u };
+    CHECK_EQ(request_running(c, a, sub, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x35), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    const uint32_t pid = c->r[1];
+    CHECK_EQ(request_running(c, b, pub, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x000D0F80u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 1u);
+    CHECK_EQ(out[3], pid);
+    CHECK_EQ(srv_note_poll(c, sem), CTR_OK);
+    CHECK_EQ(request_running(c, a, srv_note_read, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0xC000u);
+    CHECK_EQ(srv_note_poll(c, sem), CTR_TIMEOUT);
+    for (unsigned i = 0; i < 16; i++) {
+        CHECK_EQ(request_running(c, b, pub, 2, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], 1u);
+        CHECK_EQ(out[3], pid);
+    }
+    CHECK_EQ(request_running(c, b, pub, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x000D0F80u);
+    CHECK_EQ(out[1], 0xD8606408u);
+}
+
+static void srv_note_no_subscriber(rl_ctx *c, uint32_t h)
+{
+    const uint32_t publish[] = { 0x000C0080u, 0xC000u, 0u };
+    uint32_t out[16];
+    CHECK_EQ(request_running(c, h, publish, 3, out), RL_OK);
+    CHECK_EQ(out[0], 0x000C0040u);
+    CHECK_EQ(out[1], CTR_OK);
+}
+
+static void srv_note_unsubscribe_missing(rl_ctx *c, uint32_t h)
+{
+    const uint32_t unsubscribe[] = { 0x000A0040u, 0xC000u };
+    uint32_t out[16];
+    CHECK(srv_note_enable(c, h) != 0);
+    CHECK_EQ(request_running(c, h, unsubscribe, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x000A0040u);
+    CHECK_EQ(out[1], 0xD8806404u);
+}
+
+static uint64_t entry_srv_notifications(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t a = srv_note_connect(c), b = a ? srv_note_connect(c) : 0;
+    if (!b) {
+        t_fail(__FILE__, __LINE__, "two registered srv: sessions", 0, 0, 0);
+    } else {
+        switch (ctr_read32(BUF)) {
+        case 0: srv_note_subscriptions(c, a, b); break;
+        case 1: srv_note_queue(c, a, b); break;
+        case 2: srv_note_subscriber_list(c, a, b); break;
+        case 3: srv_note_no_subscriber(c, a); break;
+        case 4: srv_note_unsubscribe_missing(c, a); break;
+        }
+    }
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+static void run_srv_notification_probe(uint32_t scenario)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(BUF, scenario);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT + 8, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+}
+
+TEST(srv_subscriptions_are_process_scoped_and_bounded) { run_srv_notification_probe(0); }
+TEST(srv_notifications_are_fifo_and_signal_the_shared_semaphore) { run_srv_notification_probe(1); }
+TEST(srv_publish_and_get_subscriber_returns_the_delivered_pid) { run_srv_notification_probe(2); }
+TEST(srv_publish_to_no_subscriber_succeeds) { run_srv_notification_probe(3); }
+TEST(srv_unsubscribing_a_missing_notification_reports_not_found) { run_srv_notification_probe(4); }
 
 TEST(fs_card_slot_is_empty_in_the_launch_profile)
 {

@@ -303,6 +303,13 @@ typedef rl_3ds_segment ctr_segment;
 enum { CTR_RL_COUNT = 10 };
 
 /** @brief The process. */
+typedef struct ctr_srv_notifications {
+    ctr_semaphore *semaphore;
+    uint32_t subscribed[17];
+    uint32_t pending[16];
+    unsigned subscriptions, head, count;
+} ctr_srv_notifications;
+
 typedef struct ctr_process {
     ctr_obj o;
     rl_vm vm;
@@ -346,6 +353,7 @@ typedef struct ctr_process {
     /** @brief The services srv: hands out, and the names the program may ask for (NULL: any, as for a 3DSX). */
     const ctr_service *const *services;
     uint32_t service_count;
+    ctr_srv_notifications notifications;
     const char *const *allowed;
     uint32_t allowed_count;
     uint32_t y2r_coefficients[4];

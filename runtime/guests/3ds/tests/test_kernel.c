@@ -1859,8 +1859,8 @@ TEST(srv_stops_at_an_unknown_command)
     c->r[1] = LOG + 0x40u;
     CHECK_EQ(svc(c, 0x2D), RL_OK);
     uint32_t srv = c->r[1], out[8];
-    uint32_t sub[] = { 0x00090040u, 0x100u };
-    CHECK_EQ(request(c, srv, sub, 2, out), RL_PENDING);
+    uint32_t unknown[] = { 0x00FF0000u };
+    CHECK_EQ(request(c, srv, unknown, 1, out), RL_PENDING);
     CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
     static const char other[] = "err:f";
     ctr_write(LOG + 0x40u, other, sizeof other);
