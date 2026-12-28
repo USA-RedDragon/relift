@@ -196,13 +196,15 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
+        let oracle_dir = root.join("oracle");
+        std::fs::create_dir(&oracle_dir).unwrap();
         let out = relift_proc::command(native)
-            .current_dir(&root)
+            .current_dir(&oracle_dir)
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(status), "native: {out:?}");
         assert_eq!(out.stdout, stdout, "native: {out:?}");
-        std::fs::remove_file(root.join("basic-fd-fixture")).unwrap();
+        std::fs::remove_file(oracle_dir.join("basic-fd-fixture")).unwrap();
     }
     let (target, march, abi) = if xlen == 64 {
         ("--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64")
