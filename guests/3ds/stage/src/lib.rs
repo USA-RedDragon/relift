@@ -313,6 +313,37 @@ fn report_cia(
     }
 }
 
+fn import_units(
+    input: Input,
+    bytes: &[u8],
+) -> Result<(relift_3ds_analyze::Program, Vec<&'static str>), BoxError> {
+    let program = units(input, bytes)?;
+    let mut mismatches = Vec::new();
+    if input == Input::Cxi {
+        use relift_3ds_formats::Error;
+
+        for (name, check) in relift_3ds_formats::Ncch::parse(bytes)?.region_checks() {
+            match check {
+                Ok(Some(false)) => mismatches.push(name),
+                Err(Error::Range { what, .. } | Error::Malformed(what)) => mismatches.push(what),
+                Err(_) => mismatches.push(name),
+                Ok(_) => {}
+            }
+        }
+    }
+    Ok((program, mismatches))
+}
+
+fn report_checks(out: &mut relift_progress::Reporter<impl std::io::Write>, issues: &[&str]) {
+    if !issues.is_empty() {
+        out.note(
+            &Line::new()
+                .text("  Some game data could not be verified. The file was imported unchanged."),
+        );
+        out.detail(&Line::new().text(format!("  Unverified checksums: {}", issues.join(", "))));
+    }
+}
+
 /// `relift import` of the program at `path` into the project in the
 /// working directory.
 ///
@@ -343,7 +374,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     } else {
         executable(input, &bytes).map_err(contextual)?
     };
-    let program = units(kind, inner).map_err(contextual)?;
+    let (program, hash_mismatches) = import_units(kind, inner).map_err(contextual)?;
     let upload_count = relift_3ds::dsp::upload_count(inner)?;
     if upload_count != 0 {
         ui.summary(&Line::new().text(format!("  DSP1 components: {upload_count}")));
@@ -367,6 +398,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
+    report_checks(ui, &hash_mismatches);
     if let Some(archive) = &cia {
         report_cia(ui, archive);
     }
@@ -905,6 +937,148 @@ mod tests {
         let c = relift_3ds_formats::synth::ncch(&relift_3ds_formats::synth::NcchSpec::default());
         assert_eq!(kind_of(&c), Some(Input::Cxi));
         assert_eq!(kind_of(&[0u8; 0x200]), None);
+    }
+
+    fn authored_cxi_for_hash_test() -> (Vec<u8>, Vec<u8>) {
+        use relift_3ds_formats::synth::{ExHeaderSpec, NcchSpec, ncch, words};
+
+        let text = words(&[0xE12F_FF1E]);
+        let mut code = vec![0; 0x2100];
+        code[..text.len()].copy_from_slice(&text);
+        let mut image = ncch(&NcchSpec {
+            exheader: Some(ExHeaderSpec {
+                text: (0x0010_0000, 4),
+                ..Default::default()
+            }),
+            code,
+            romfs: vec![("sample.txt".to_owned(), b"authored".to_vec())],
+            ..Default::default()
+        });
+        let logo = [0x3A; 0x200];
+        let logo_offset = (image.len() / 0x200) as u32;
+        image[0x104..0x108].copy_from_slice(&(logo_offset + 1).to_le_bytes());
+        image[0x130..0x150].copy_from_slice(&relift_stage::sha256(&logo));
+        image[0x198..0x19C].copy_from_slice(&logo_offset.to_le_bytes());
+        image[0x19C..0x1A0].copy_from_slice(&1u32.to_le_bytes());
+        image.extend_from_slice(&logo);
+        (image, text)
+    }
+
+    #[test]
+    fn cxi_import_clean_checks_have_no_notice() -> Result<(), BoxError> {
+        let (image, text) = authored_cxi_for_hash_test();
+        let (program, mismatches) = import_units(Input::Cxi, &image)?;
+        assert_eq!(&program.units[0].text.bytes, &text);
+        assert!(mismatches.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn cxi_import_skips_zero_and_absent_filesystem_checks() -> Result<(), BoxError> {
+        let (image, text) = authored_cxi_for_hash_test();
+        let mut reports = Vec::new();
+        for (zero_at, missing_at) in [(&[0x1A8, 0x1B8][..], None), (&[0x1B8][..], Some(0x1B4))] {
+            let mut input = image.clone();
+            for &at in zero_at {
+                input[at..at + 4].fill(0);
+            }
+            if let Some(at) = missing_at {
+                input[at..at + 4].fill(0);
+            }
+            let (program, mismatches) = import_units(Input::Cxi, &input)?;
+            assert_eq!(&program.units[0].text.bytes, &text);
+            assert_eq!(relift_3ds::dsp::upload_count(&input)?, 0);
+            reports.extend(mismatches);
+        }
+        assert!(reports.is_empty(), "unrequested checks: {reports:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn cxi_import_preserves_acceptance_when_checksum_spans_are_malformed() -> Result<(), BoxError> {
+        let (image, text) = authored_cxi_for_hash_test();
+        let mut failures = Vec::new();
+        for (field, invalid, expected) in [
+            (0x1A8, u32::MAX, "ExeFS hash region"),
+            (0x1B8, u32::MAX, "RomFS hash region"),
+            (0x1B4, 0, "RomFS hash region"),
+            (0x198, u32::MAX, "logo region"),
+            (0x180, 0x401, "extended header hash region"),
+        ] {
+            let mut bad = image.clone();
+            bad[field..field + 4].copy_from_slice(&invalid.to_le_bytes());
+            let baseline = units(Input::Cxi, &bad)?;
+            assert_eq!(&baseline.units[0].text.bytes, &text);
+            assert_eq!(relift_3ds::dsp::upload_count(&bad)?, 0);
+            match import_units(Input::Cxi, &bad) {
+                Ok((program, details)) => {
+                    assert_eq!(program.units[0].text.bytes, baseline.units[0].text.bytes);
+                    if details != [expected] {
+                        failures.push(format!("expected only {expected}, got {details:?}"));
+                    }
+                }
+                Err(err) => failures.push(format!("{expected} refused import: {err}")),
+            }
+        }
+        let mut bad = image;
+        bad[0x1A4..0x1A8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let Err(old) = units(Input::Cxi, &bad) else {
+            return Err("baseline accepted a truncated executable region".into());
+        };
+        let Err(new) = import_units(Input::Cxi, &bad) else {
+            return Err("checksum import accepted a truncated executable region".into());
+        };
+        assert_eq!(old.to_string(), new.to_string());
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn cxi_import_checks_the_declared_plaintext_digests() -> Result<(), BoxError> {
+        let (image, text) = authored_cxi_for_hash_test();
+        for (at, name) in [
+            (0x130, "logo"),
+            (0x160, "extended header"),
+            (0x1C0, "ExeFS"),
+            (0x1E0, "RomFS"),
+        ] {
+            let mut bad = image.clone();
+            bad[at] ^= 1;
+            let (program, mismatches) = import_units(Input::Cxi, &bad)?;
+            assert_eq!(&program.units[0].text.bytes, &text);
+            assert_eq!(mismatches, [name]);
+        }
+        let mut bad = image;
+        bad[0x130] ^= 1;
+        bad[0x1E0] ^= 1;
+        let (_, issues) = import_units(Input::Cxi, &bad)?;
+        assert_eq!(issues, ["logo", "RomFS"]);
+        for verbosity in [
+            relift_progress::Verbosity::Normal,
+            relift_progress::Verbosity::Verbose,
+        ] {
+            let mut output = Vec::new();
+            {
+                let mut reporter = relift_progress::Reporter::new(
+                    &mut output,
+                    Box::new(relift_progress::ManualClock::new()),
+                    relift_progress::Mode::Plain,
+                    false,
+                    100,
+                    verbosity,
+                );
+                report_checks(&mut reporter, &issues);
+            }
+            let output = String::from_utf8(output)?;
+            let lines = output.lines().map(str::trim).collect::<Vec<_>>();
+            let note = "Some game data could not be verified. The file was imported unchanged.";
+            if verbosity == relift_progress::Verbosity::Normal {
+                assert_eq!(lines, [note]);
+            } else {
+                assert_eq!(lines, [note, "Unverified checksums: logo, RomFS"]);
+            }
+        }
+        Ok(())
     }
 
     #[test]

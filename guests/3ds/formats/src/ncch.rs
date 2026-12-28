@@ -313,43 +313,70 @@ impl<'a> Ncch<'a> {
         fs.code(compressed)
     }
 
+    fn check_fs_hash(
+        &self,
+        label: &'static str,
+        region: Option<Region>,
+        size: u64,
+        expected: [u8; 32],
+    ) -> Result<Option<bool>> {
+        if size == 0 {
+            return Ok(None);
+        }
+        let region = region
+            .filter(|r| size <= r.size)
+            .ok_or(Error::Malformed(label))?;
+        let covered = slice(self.bytes, label, region.offset, size)?;
+        Ok(Some(<[u8; 32]>::from(Sha256::digest(covered)) == expected))
+    }
+
+    /// Compare each stored checksum independently. A zero span is not checked.
+    pub fn region_checks(&self) -> [(&'static str, Result<Option<bool>>); 4] {
+        let h = &self.header;
+        let exheader = self.check_fs_hash(
+            "extended header hash region",
+            Some(Region {
+                offset: HEADER_SIZE as u64,
+                size: exheader::SIZE as u64,
+            }),
+            u64::from(h.exheader_size),
+            h.exheader_hash,
+        );
+        let logo = self
+            .logo()
+            .map(|b| b.map(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)) == h.logo_hash));
+        let exefs = self.check_fs_hash(
+            "ExeFS hash region",
+            h.exefs,
+            h.exefs_hash_size,
+            h.exefs_hash,
+        );
+        let romfs = self.check_fs_hash(
+            "RomFS hash region",
+            h.romfs,
+            h.romfs_hash_size,
+            h.romfs_hash,
+        );
+        [
+            ("extended header", exheader),
+            ("logo", logo),
+            ("ExeFS", exefs),
+            ("RomFS", romfs),
+        ]
+    }
+
     /// Compare the stored SHA-256 values with the data.
     ///
     /// # Errors
     ///
-    /// A region lies outside the image.
+    /// A declared hash span lies outside its region or the image.
     pub fn checks(&self) -> Result<Checks> {
-        let h = &self.header;
-        let sha = |d: &[u8]| <[u8; 32]>::from(Sha256::digest(d));
-        let exheader = match self.exheader_bytes()? {
-            Some(b) => {
-                let n = (b.len()).min(exheader::SIZE);
-                Some(sha(&b[..n]) == h.exheader_hash)
-            }
-            None => None,
-        };
-        let logo = self.logo()?.map(|b| sha(b) == h.logo_hash);
-        let exefs = match h.exefs {
-            Some(r) => {
-                let b = self.slice_of("ExeFS", r)?;
-                let n = (h.exefs_hash_size as usize).min(b.len());
-                Some(sha(&b[..n]) == h.exefs_hash)
-            }
-            None => None,
-        };
-        let romfs = match h.romfs {
-            Some(r) => {
-                let b = self.slice_of("RomFS", r)?;
-                let n = (h.romfs_hash_size as usize).min(b.len());
-                Some(sha(&b[..n]) == h.romfs_hash)
-            }
-            None => None,
-        };
+        let [(_, exheader), (_, logo), (_, exefs), (_, romfs)] = self.region_checks();
         Ok(Checks {
-            exheader,
-            logo,
-            exefs,
-            romfs,
+            exheader: exheader?,
+            logo: logo?,
+            exefs: exefs?,
+            romfs: romfs?,
         })
     }
 }
