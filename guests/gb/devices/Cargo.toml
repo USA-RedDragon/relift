@@ -19,6 +19,10 @@ test = false
 default = []
 interpreter = ["rustyboi-core/interpreter"]
 
+[[example]]
+name = "ramtrace"
+required-features = ["interpreter"]
+
 [[test]]
 name = "abi"
 required-features = ["interpreter"]
