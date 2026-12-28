@@ -542,6 +542,178 @@ TEST(md_machine_guest_form_feed_ejects_ten_distinct_rasters)
     md_machine_free(&machine);
 }
 
+static uint8_t probe_nibble(rl_ctx *c, uint8_t *mem, uint32_t port, uint8_t select)
+{
+    md_main_write(c, mem, port, 1, select);
+    c->time.budget -= 12;
+    return (uint8_t)(md_main_read(c, mem, port, 1) & 15u);
+}
+
+static RL_LIFTED(keyboard_edges)
+{
+    const uint32_t port = 0xa10005;
+    md_main_write(c, mem, port + 6u, 1, 0x60);
+    for (unsigned packet = 0; packet < 5; ++packet) {
+        md_main_write(c, mem, port, 1, 0x60);
+        md_main_write(c, mem, port, 1, 0x20);
+        for (unsigned i = 0; i < 12; ++i) {
+            uint8_t nibble = probe_nibble(c, mem, port, i & 1u ? 0x20 : 0);
+            md_main_write(c, mem, ACCESSORY_LOG + 12u * packet + i, 1, nibble);
+        }
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_tracks_independent_keyboard_make_and_break)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, keyboard_edges}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "keyboard",
+    };
+    md_accessories accessories;
+    start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=keyboard", &accessories);
+    const uint64_t a = UINT64_C(1) << 4, b = UINT64_C(1) << 5;
+    const uint64_t states[] = {b, b | a, a, 0};
+    const uint16_t buttons[RL_INPUT_PADS] = {0};
+    for (unsigned i = 0; i < sizeof states / sizeof states[0]; ++i) {
+        rl_input_snapshot input = {.keys = {states[i]}};
+        md_accessories_sample(&accessories, &machine.io, &input, buttons);
+    }
+    CHECK_EQ(md_machine_run(&machine), 0);
+    CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+    const uint8_t edges[] = {14, 14, 7, 7, 6};
+    const uint8_t scans[] = {0x32, 0x1c, 0x32, 0x1c, 0};
+    for (unsigned i = 0; i < sizeof edges; ++i) {
+        uint32_t log = ACCESSORY_LOG + 12u * i;
+        CHECK_EQ(accessory_result(log), 3);
+        CHECK_EQ(accessory_result(log + 1), 4);
+        CHECK_EQ(accessory_result(log + 7), edges[i]);
+        CHECK_EQ((accessory_result(log + 8) << 4) | accessory_result(log + 9), scans[i]);
+    }
+    md_accessories_free(&accessories, &machine.io);
+    md_machine_free(&machine);
+}
+
+static RL_LIFTED(keypad_matrix)
+{
+    for (unsigned p = 0; p < 2; ++p) {
+        uint32_t port = 0xa10003u + 2u * p;
+        md_main_write(c, mem, port + 6, 1, 0x60);
+        md_main_write(c, mem, port, 1, 0x60);
+        for (unsigned i = 0; i < 11; ++i) {
+            uint8_t lo = probe_nibble(c, mem, port, 0x20);
+            uint8_t hi = probe_nibble(c, mem, port, 0);
+            md_main_write(c, mem, ACCESSORY_LOG + 12u * p + i, 1, (hi << 4) | lo);
+        }
+        md_main_write(c, mem, port, 1, 0x60);
+        uint8_t lo = probe_nibble(c, mem, port, 0x20);
+        uint8_t hi = probe_nibble(c, mem, port, 0);
+        md_main_write(c, mem, ACCESSORY_LOG + 12u * p + 11u, 1, (hi << 4) | lo);
+    }
+    md_main_write(c, mem, ACCESSORY_DONE, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, RL_M68K_ENTRY))
+            return RL_PENDING;
+    }
+}
+
+TEST(md_machine_guest_reads_keypad_matrix_and_clock_wrap_on_both_ports)
+{
+    static const rl_fn_entry fns[] = {{RL_M68K_ENTRY, 2, 0, keypad_matrix}};
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = fns, .name = "keypad",
+    };
+    struct key_mapping { uint8_t hid, column, bit; };
+    static const struct key_mapping key[] = {
+        {0x2a, 0, 7}, {0x29, 0, 6}, {0x4b, 2, 7}, {0x3e, 2, 5}, {0x58, 3, 7}, {0x3f, 3, 6}, {0x45, 3, 4},
+        {0x62, 4, 0}, {0x59, 4, 1}, {0x5a, 4, 2}, {0x5b, 4, 3}, {0x5c, 4, 4}, {0x5d, 4, 5}, {0x5e, 4, 6},
+        {0x5f, 4, 7}, {0x60, 5, 0}, {0x61, 5, 1}, {0x57, 5, 7}, {0x4e, 6, 3}, {0x55, 6, 0}, {0x52, 7, 2},
+        {0x4f, 7, 1}, {0x51, 9, 5}, {0x50, 9, 0},
+    };
+    for (unsigned scenario = 0; scenario < 7; ++scenario) {
+        uint8_t want[10] = {0};
+        md_accessories accessories;
+        start_accessory_probe(&unit, "genesis.p1.device=keypad", "genesis.p2.device=keypad", &accessories);
+        rl_input_snapshot input = {0};
+        for (unsigned i = 0; i < sizeof key / sizeof key[0]; ++i) {
+            if (scenario == 6 || (scenario && ((i + 1u) & (1u << (scenario - 1u))))) {
+                input.keys[key[i].hid / 64] |= UINT64_C(1) << (key[i].hid % 64);
+                want[key[i].column] |= 1u << key[i].bit;
+            }
+        }
+        const uint16_t buttons[RL_INPUT_PADS] = {0};
+        md_accessories_sample(&accessories, &machine.io, &input, buttons);
+        CHECK_EQ(md_machine_run(&machine), 0);
+        CHECK_EQ(accessory_result(ACCESSORY_DONE), 0xa5);
+        for (unsigned p = 0; p < 2; ++p) {
+            uint32_t log = ACCESSORY_LOG + 12u * p;
+            for (unsigned col = 0; col < 10; ++col)
+                CHECK_EQ(accessory_result(log + col), want[col]);
+            CHECK_EQ(accessory_result(log + 10), want[0]);
+            CHECK_EQ(accessory_result(log + 11), want[0]);
+        }
+        md_accessories_free(&accessories, &machine.io);
+        md_machine_free(&machine);
+    }
+}
+
+static RL_LIFTED(irq_gate_probe)
+{
+    uint8_t flags = (uint8_t)md_main_read(c, mem, PIN_IRQ_LOG + 8, 1);
+    rl_m68k_set_sr(c, (flags & 4u) ? 0x2200 : 0x2000);
+    c->isp = 0xfffff0;
+    md_main_write(c, mem, 0xc00004, 2, 0x0481);
+    md_main_write(c, mem, 0xc00004, 2, (flags & 2u) ? 0x008b : 0x088b);
+    md_main_write(c, mem, 0xa10003, 1, 0x40);
+    md_main_write(c, mem, 0xa10009, 1, (flags & 1u ? 0 : 0x80u) | (flags & 8u ? 0x40u : 0));
+    md_main_write(c, mem, PIN_IRQ_LOG + 9, 1, 0xa5);
+    for (;;) {
+        c->time.budget -= 16;
+        if (rl_sync(c, mem, PIN_IRQ_RESUME))
+            return RL_PENDING;
+    }
+}
+
+static void irq_gate_drive(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    bool rising = *(bool *)e->opaque;
+    md_io_drive(&machine.io, 0, when, 0x40, rising ? 0x40 : 0);
+}
+
+TEST(md_machine_guest_irq2_requires_th_falling_and_all_three_enables)
+{
+    static const rl_fn_entry fns[] = {
+        {RL_M68K_ENTRY, 2, 0, irq_gate_probe},
+        {RL_M68K_ENTRY + RL_M68K_AUTOVECTOR_BASE + 2, 2, 0, pin_irq_handler},
+    };
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 2, .fns = fns, .name = "IRQ gates",
+    };
+    const uint8_t flags[] = {0, 1, 2, 4, 8, 16};
+    for (unsigned i = 0; i < sizeof flags; ++i) {
+        md_accessories accessories;
+        start_accessory_probe(&unit, "genesis.p1.device=none", "genesis.p2.device=none", &accessories);
+        bool rising = (flags[i] & 16u) != 0;
+        md_io_drive(&machine.io, 0, 0, 0x40, rising ? 0 : 0x40);
+        md_bus_write8(&machine.bus, 0, PIN_IRQ_LOG + 8, flags[i]);
+        rl_event input = {.fire = irq_gate_drive, .opaque = &rising};
+        rl_sched_post(machine.sched, &input, 3420);
+        CHECK_EQ(md_machine_run(&machine), 0);
+        CHECK_EQ(accessory_result(PIN_IRQ_LOG + 9), 0xa5);
+        CHECK_EQ(accessory_result(PIN_IRQ_LOG), i ? 0 : 1);
+        CHECK_EQ(accessory_result(PIN_IRQ_LOG + 1), i ? 0 : 2);
+        md_accessories_free(&accessories, &machine.io);
+        md_machine_free(&machine);
+    }
+}
+
 static void test_pin_irq(bool serial)
 {
     static const rl_fn_entry fns[] = {
