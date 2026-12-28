@@ -7,7 +7,7 @@ const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
 const PITCH: u32 = 2048;
 
-fn image() -> Vec<u8> {
+fn image(triangle: bool) -> Vec<u8> {
     let attributes = 2 * synth::BASE as u32 + 0x4000;
     let addresses = attributes + 64;
     let status = attributes + 128;
@@ -35,7 +35,7 @@ fn image() -> Vec<u8> {
     call(&mut code, 1);
     code.push(0xbf);
     code.extend(pixels.to_le_bytes());
-    code.extend([0xb8, 0, 0, 255, 255, 0xba]);
+    code.extend([0xb8, 0, 0, if triangle { 0 } else { 255 }, 255, 0xba]);
     code.extend(HEIGHT.to_le_bytes());
     let row = code.len();
     code.push(0xb9);
@@ -44,6 +44,95 @@ fn image() -> Vec<u8> {
     code.extend(((PITCH - WIDTH) * 4).to_le_bytes());
     code.extend([0xff, 0xca, 0x75]);
     code.push((row as isize - code.len() as isize - 1) as u8);
+    if triangle {
+        let vs = attributes + 0x100;
+        let ps = attributes + 0x200;
+        let mut words = |off: usize, words: &[u32]| {
+            for (slot, word) in data[off..].chunks_exact_mut(4).zip(words) {
+                slot.copy_from_slice(&word.to_le_bytes());
+            }
+        };
+        words(
+            0x100,
+            &[
+                0x7e0202f2, 0x7e040280, 0x7d040081, 0x000802f3, 0x7d040082, 0x000a02f3, 0xf80008cf,
+                0x01020504, 0xbf810000,
+            ],
+        );
+        words(
+            0x200,
+            &[0x7e0202f2, 0x7e040280, 0xf800180f, 0x01020201, 0xbf810000],
+        );
+        let x = 960f32.to_bits();
+        let y = 540f32.to_bits();
+        let packets = [
+            0xc0047600,
+            0x48,
+            vs >> 8,
+            0,
+            1,
+            0,
+            0xc0047600,
+            8,
+            ps >> 8,
+            0,
+            0,
+            0,
+            0xc0017900,
+            0x242,
+            4,
+            0xc0066900,
+            0x318,
+            pixels >> 8,
+            PITCH / 8 - 1,
+            PITCH * HEIGHT / 64 - 1,
+            0,
+            0xea8,
+            0,
+            0xc0026900,
+            0x8e,
+            15,
+            15,
+            0xc0026900,
+            0xc,
+            0,
+            (HEIGHT << 16) | WIDTH,
+            0xc0066900,
+            0x10f,
+            x,
+            x,
+            y,
+            y,
+            1f32.to_bits(),
+            0,
+            0xc0016900,
+            0x1c3,
+            4,
+            0xc0016900,
+            0x1c5,
+            9,
+            0xc0016900,
+            0x202,
+            0xcc0010,
+            0xc0016900,
+            0x204,
+            1 << 19,
+            0xc0016900,
+            0x206,
+            0x43f,
+            0xc0012d00,
+            3,
+            2,
+        ];
+        words(0x300, &packets);
+        words(0xe0, &[attributes + 0x300, 0, packets.len() as u32 * 4]);
+        code.extend([0xbf, 1, 0, 0, 0, 0xbe]);
+        code.extend((attributes + 0xe0).to_le_bytes());
+        code.push(0xba);
+        code.extend((attributes + 0xe8).to_le_bytes());
+        code.extend([0x31, 0xc9, 0x45, 0x31, 0xc0]);
+        call(&mut code, 7);
+    }
     code.extend([0x89, 0xdf, 0x31, 0xf6, 0xba, 1, 0, 0, 0, 0xb9, 42, 0, 0, 0]);
     call(&mut code, 2);
     let poll = code.len();
@@ -72,20 +161,30 @@ fn image() -> Vec<u8> {
     synth::build_split(
         &Spec {
             code,
-            imports: vec![
-                library(
-                    "libSceVideoOut",
-                    1,
-                    &[
-                        "sceVideoOutOpen",
-                        "sceVideoOutRegisterBuffers",
-                        "sceVideoOutSubmitFlip",
-                        "sceVideoOutGetFlipStatus",
-                        "sceVideoOutClose",
-                    ],
-                ),
-                library("libkernel", 2, &["_exit", "sceKernelUsleep"]),
-            ],
+            imports: {
+                let mut libs = vec![
+                    library(
+                        "libSceVideoOut",
+                        1,
+                        &[
+                            "sceVideoOutOpen",
+                            "sceVideoOutRegisterBuffers",
+                            "sceVideoOutSubmitFlip",
+                            "sceVideoOutGetFlipStatus",
+                            "sceVideoOutClose",
+                        ],
+                    ),
+                    library("libkernel", 2, &["_exit", "sceKernelUsleep"]),
+                ];
+                if triangle {
+                    libs.push(library(
+                        "libSceGnmDriver",
+                        3,
+                        &["sceGnmSubmitCommandBuffers"],
+                    ));
+                }
+                libs
+            },
             ..Spec::default()
         },
         &data,
@@ -94,18 +193,31 @@ fn image() -> Vec<u8> {
 
 #[test]
 fn ps4_linear_clear() {
-    let root = tiny::scratch("ps4-clear");
+    show(false);
+}
+
+#[test]
+fn ps4_gnm_triangle() {
+    show(true);
+}
+
+fn show(triangle: bool) {
+    let root = tiny::scratch(if triangle {
+        "ps4-triangle"
+    } else {
+        "ps4-clear"
+    });
     let project = root.join("game");
     let capture = root.join("capture");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&capture).unwrap();
     let input = root.join("eboot.bin");
-    std::fs::write(&input, image()).unwrap();
+    std::fs::write(&input, image(triangle)).unwrap();
     let cache = root.join("cache");
     for args in [
         vec!["import", input.to_str().unwrap()],
         vec!["build"],
-        vec!["run"],
+        vec!["run", "--", "--relift-set", "picture.aa=off"],
     ] {
         let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
         cmd.extend(args);
@@ -113,6 +225,8 @@ fn ps4_linear_clear() {
             &project,
             &cmd,
             &[
+                ("XDG_DATA_HOME", root.to_str().unwrap()),
+                ("RELIFT_SHARPENING", "off"),
                 ("RELIFT_VIDEO", "offscreen"),
                 ("RELIFT_PICTURE_FILTER", "integer"),
                 ("RELIFT_UPSCALER", "off"),
@@ -125,7 +239,7 @@ fn ps4_linear_clear() {
             "{cmd:?}: {log}{}",
             String::from_utf8_lossy(&out.stdout)
         );
-        if cmd.last() == Some(&"run") {
+        if cmd.contains(&"run") {
             eprintln!("{log}");
         }
     }
@@ -136,11 +250,22 @@ fn ps4_linear_clear() {
     let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
     let frame = reader.next_frame(&mut bytes).unwrap();
     assert_eq!((frame.width, frame.height), (WIDTH, HEIGHT));
+    let mut first = None;
     let bad = bytes[..frame.buffer_size()]
         .chunks_exact(frame.color_type.samples())
-        .filter(|p| p[..3] != [255, 0, 0])
+        .enumerate()
+        .filter(|(i, p)| {
+            let x = *i as u32 % WIDTH;
+            let y = *i as u32 / WIDTH;
+            let red = !triangle || (2 * x + 1) * HEIGHT + (2 * y + 1) * WIDTH < 2 * WIDTH * HEIGHT;
+            let wrong = p[..3] != [if red { 255 } else { 0 }, 0, 0];
+            if wrong && first.is_none() {
+                first = Some((x, y, red, p[..3].to_vec()));
+            }
+            wrong
+        })
         .count();
     eprintln!("PS4 VideoOut capture: {WIDTH}x{HEIGHT}, {bad} RGB pixel mismatches");
-    assert_eq!(bad, 0, "non-red pixels");
+    assert_eq!(bad, 0, "unexpected pixels {first:?}");
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -1,0 +1,123 @@
+/** @file gnm.c
+ * @brief CI direct graphics submission. Mesa d31140da src/amd/registers/gfx7.json
+ * gives byte addresses; register numbers below are dword offsets.
+ */
+#include "draw.h"
+#include "orbis_int.h"
+#include "vkdev.h"
+
+bool rl_orbis_ci_require(void)
+{
+    static bool registered;
+    if (!registered) {
+        if (rl_vkdev_made())
+            return false;
+        rl_vkdev_require("Orbis CI graphics", RLVK_API_VERSION_1_2, RLVK_QUEUE_GRAPHICS_BIT, NULL, NULL);
+        registered = true;
+    }
+    return true;
+}
+
+static const rl_orbis_graphics *shader(const rl_orbis_program *program, uint64_t addr, unsigned stage)
+{
+    uint32_t words[64];
+    for (size_t i = 0; i < program->graphics_count; ++i) {
+        const rl_orbis_graphics *s = program->graphics + i;
+        if (s->stage == stage && s->source == addr && s->code_bytes && s->code_bytes <= sizeof words &&
+            rl_orbis_read(addr, words, s->code_bytes) && !memcmp(words, s->code, s->code_bytes))
+            return s;
+    }
+    return NULL;
+}
+
+static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *input)
+{
+    const rl_orbis_program *program = user;
+    if (k->header != 0xc0012d00 || input->initiator != 2 || !input->count || input->count % 3)
+        return rl_orbis_pm4_fail(p, k, "CI requires auto-index triangle lists");
+    static const struct { unsigned reg, value; } required[] = {
+        {0xc242, 4}, {0xa08e, 15}, {0xa08f, 15}, {0xa1c3, 4}, {0xa1c5, 9}, {0xa202, 0xcc0010},
+        {0xa204, 1u << 19}, {0xa206, 0x43f}, {0xa31c, 0xea8}, {0x2c4a, 1}, {0xa113, 0x3f800000},
+    };
+    for (size_t i = 0; i < sizeof required / sizeof required[0]; ++i)
+        if (rl_orbis_pm4_reg(p, required[i].reg) != required[i].value)
+            return rl_orbis_pm4_fail(p, k, "unsupported CI register %#x", required[i].reg);
+    uint32_t br = rl_orbis_pm4_reg(p, 0xa00d), width = br & 0xffff, height = br >> 16;
+    uint32_t tiles = rl_orbis_pm4_reg(p, 0xa319);
+    uint32_t pitch = (tiles + 1) * 8;
+    if (tiles > 2047 || !width || !height || width > pitch || height > 16384 || (height & 7) ||
+        rl_orbis_pm4_reg(p, 0xa31a) != pitch * height / 64 - 1)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI linear pitch, scissor or slice");
+    float extents[] = {width * 0.5f, height * 0.5f};
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t value = rl_orbis_pm4_reg(p, 0xa10f + i);
+        if (memcmp(&value, &extents[i / 2], 4))
+            return rl_orbis_pm4_fail(p, k, "unsupported CI viewport");
+    }
+    uint64_t addr = (uint64_t)rl_orbis_pm4_reg(p, 0xa318) << 8;
+    if (!addr || !rl_orbis_guest_accessible(addr, pitch * height * 4u, RL_VM_R | RL_VM_W))
+        return rl_orbis_pm4_fail(p, k, "unmapped CI target");
+    const rl_orbis_graphics *vs = shader(program, (uint64_t)rl_orbis_pm4_reg(p, 0x2c48) << 8, 3);
+    const rl_orbis_graphics *ps = shader(program, (uint64_t)rl_orbis_pm4_reg(p, 0x2c08) << 8, 1);
+    if (!vs || !ps)
+        return rl_orbis_pm4_fail(p, k, "CI %s absent from build-time catalog or modified", vs ? "PS" : "VS");
+    rl_orbis_draw_programs pair = { .vertex = vs->spv, .vertex_bytes = vs->spv_bytes, .pixel = ps->spv,
+                                    .pixel_bytes = ps->spv_bytes, .device = rl_vkdev() };
+    rl_orbis_pm4_draw d = *input;
+    d.instances = 1;
+    d.primitive = RL_ORBIS_PRIM_TRIANGLES;
+    d.raster = (rl_orbis_raster){ .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = width,
+                                    .height = height, .max_depth = 1, .right = width, .bottom = height };
+    d.color[0] = (rl_orbis_color){ .write_mask = 15, .srgb = true, .swap_rb = true,
+        .image = { .address = addr, .width = width, .height = height, .pitch = pitch * 4,
+                   .bytes_per_pixel = 4, .storage_rows = height } };
+    return rl_orbis_draw_linear_ci(&pair, p, k, &d);
+}
+
+static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    rl_orbis_pm4_space space = k->opcode == RL_PM4_SET_SH_REG ? RL_PM4_SH :
+                               k->opcode == RL_PM4_SET_CONTEXT_REG ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
+    if (k->count < 2 || (k->header & 255) || k->body[0] >= p->profile->ranges[space].count)
+        return rl_orbis_pm4_fail(p, k, "invalid CI register packet");
+    unsigned first = p->profile->ranges[space].first + k->body[0];
+    for (unsigned i = 1; i < k->count; ++i) {
+        unsigned reg = first + i - 1;
+        switch (reg) {
+        case 0x2c08: case 0x2c48: case 0x2c4a: case 0xc242: case 0xa00d: case 0xa08e: case 0xa08f:
+        case 0xa10f: case 0xa110: case 0xa111: case 0xa112: case 0xa113: case 0xa1c3: case 0xa1c5:
+        case 0xa202: case 0xa204: case 0xa206: case 0xa318: case 0xa319: case 0xa31a: case 0xa31c:
+            continue;
+        case 0x2c09: case 0x2c0a: case 0x2c0b: case 0x2c49: case 0x2c4b: case 0xa00c: case 0xa114:
+        case 0xa31b: case 0xa31d:
+            if (!k->body[i])
+                continue;
+            break;
+        default: break;
+        }
+        return rl_orbis_pm4_fail(p, k, "unsupported CI register %#x value %#x", reg, k->body[i]);
+    }
+    return rl_orbis_pm4_set(p, space, first, k->body + 1, k->count - 1);
+}
+
+uint64_t rl_orbis_gnm_submit(const rl_orbis_program *program, rl_orbis_call *k)
+{
+    uint64_t base;
+    uint32_t bytes;
+    if (!program || (uint32_t)k->a[0] != 1 || k->a[3] || k->a[4] || !rl_orbis_read(k->a[1], &base, 8) ||
+        !rl_orbis_read(k->a[2], &bytes, 4) || !bytes || ((bytes | base) & 3) || !rl_orbis_guest_accessible(base, bytes, RL_VM_R))
+        rl_orbis_stop("orbis-gnm", "expected one mapped direct command buffer without CCB");
+    rl_orbis_pm4_profile profile = rl_orbis_pm4_gfx7;
+    memset(profile.handlers, 0, sizeof profile.handlers);
+    profile.handlers[RL_PM4_SET_SH_REG] = registers;
+    profile.handlers[RL_PM4_SET_CONTEXT_REG] = registers;
+    profile.handlers[RL_PM4_SET_UCONFIG_REG] = registers;
+    profile.handlers[RL_PM4_DRAW_INDEX_AUTO] = rl_orbis_pm4_draw_index_auto;
+    rl_orbis_pm4_callbacks cb = { .user = (void *)program, .draw = draw };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&profile, cb);
+    if (!p)
+        rl_orbis_stop("orbis-gnm", "cannot allocate CI register state");
+    rl_orbis_pm4_submit(p, base, bytes / 4);
+    rl_orbis_pm4_free(p);
+    return 0;
+}

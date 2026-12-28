@@ -105,6 +105,7 @@ strstr	libSceLibcInternal	ps5
 __cxa_atexit	libSceLibcInternal	ps5
 __cxa_finalize	libSceLibcInternal	ps5
 sceSslInit	libSceSsl	ps5
+sceGnmSubmitCommandBuffers	libSceGnmDriver	ps4
 sceHttp2Init	libSceHttp2	ps5
 sceHttp2Term	libSceHttp2	ps5
 sceSysmoduleIsLoaded	libSceSysmodule	ps5

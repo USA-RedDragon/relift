@@ -1723,12 +1723,27 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     return false;
 }
 
+static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
+
 bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    if (!programs || p->profile != &rl_orbis_pm4_gfx10)
+        return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
+    return execute(programs, p, k, d);
+}
+
+bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    if (!pair || p->profile == &rl_orbis_pm4_gfx10 || d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->color[0].image.mode ||
+        !pair->device || pair->device->instance_api < RLVK_API_VERSION_1_2)
+        return rl_orbis_pm4_fail(p, k, "expected linear CI automatic draw and Vulkan 1.2");
+    return execute(pair, p, k, d);
+}
+
+static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
     const rl_orbis_attachment *a = &d->color[0].image;
-    if (!programs || p->profile != &rl_orbis_pm4_gfx10)
-        return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
     if (!((d->opcode == RL_PM4_DRAW_INDEX_AUTO && !d->index_stride) ||
           ((d->opcode == RL_PM4_DRAW_INDEX_2 || d->opcode == RL_PM4_DRAW_INDEX_OFFSET_2) &&
            (d->index_stride == 1 || d->index_stride == 2 || d->index_stride == 4))))

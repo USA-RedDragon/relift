@@ -218,7 +218,7 @@ static const char *const g_imports[] = {
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
-    "sceVideoOutRegisterBuffers",
+    "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSetFlipMaster", "sceVideoOutSetFlipRate", "sceVideoOutSubmitChangeBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",

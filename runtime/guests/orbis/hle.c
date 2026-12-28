@@ -53,6 +53,12 @@ typedef struct bound {
 static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
+static const rl_orbis_program *g_gnm;
+
+uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
+{
+    return rl_orbis_gnm_submit(g_gnm, k);
+}
 static _Atomic uint64_t g_thread_dtor;
 static atomic_bool g_module_info_warned;
 static pthread_mutex_t heap_trace_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1517,6 +1523,8 @@ static bool start_companions(const companion_run *run, rl_ctx *c)
 static int start(companion_run *run)
 {
     const rl_orbis_program *p = run->program;
+    if (!p->gfx10 && p->graphics_count && !rl_orbis_ci_require())
+        return 64 + 9;
     if (p->gfx10 && (!rl_orbis_compute_require() || !rl_orbis_draw_require()))
         return 64 + 9;
     if (p->native_unit && !rl_cfg()->loaded)
@@ -1562,6 +1570,7 @@ static int start(companion_run *run)
     if (!rl_orbis_configure_tls(p))
         return 64 + 7;
     rl_orbis_set_proc_param(p->proc_param);
+    g_gnm = p->gfx10 ? NULL : p;
     g_agc = p->gfx10 ? p : NULL;
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
         return 64 + 3;
@@ -1660,6 +1669,7 @@ static int run_program(void *arg)
     rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     rl_orbis_wave_end();
+    g_gnm = NULL;
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
     if (p->gfx10) {

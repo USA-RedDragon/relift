@@ -101,6 +101,7 @@ __cxa_atexit
 __cxa_finalize
 __stack_chk_fail
 sceSslInit
+sceGnmSubmitCommandBuffers
 sceHttp2Init
 sceHttp2Term
 sceSysmoduleIsLoaded

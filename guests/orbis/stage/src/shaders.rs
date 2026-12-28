@@ -7,6 +7,7 @@ use relift_gpu_amdgpu::{Decode, Inst, Isa, decode::MAX_WORDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+mod gfx7;
 mod graphics;
 mod recipe;
 mod width;
@@ -20,6 +21,7 @@ pub(super) struct Shaders {
     refused: BTreeMap<Compute, Refusal>,
     widths: Widths,
     graphics: graphics::Catalog,
+    ci: gfx7::Catalog,
 }
 
 #[derive(PartialEq)]
@@ -61,6 +63,8 @@ impl Shaders {
                 &mut self.widths,
                 found,
             )?;
+        } else {
+            self.ci.discover(p)?;
         }
         Ok(())
     }
@@ -71,7 +75,11 @@ impl Shaders {
 
     pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {
         let (kernels, count) = emit(&self.compute, c)?;
-        let (graphics, n) = self.graphics.emit(c)?;
+        let (graphics, n) = if self.ci.is_empty() {
+            self.graphics.emit(c)?
+        } else {
+            self.ci.emit(c)?
+        };
         let indirect = self.graphics.emit_indirect(c)?;
         Ok(format!(
             ".kernels = {kernels}, .kernel_count = {count},\n        .graphics = {graphics}, .graphics_count = {n}{indirect}"

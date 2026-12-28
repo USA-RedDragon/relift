@@ -148,6 +148,7 @@ uint64_t h_sceAvPlayerStop(rl_orbis_call *k);
 uint64_t h_sceAvPlayerStreamCount(rl_orbis_call *k);
 uint64_t h_sceCommonDialogInitialize(rl_orbis_call *k);
 uint64_t h_sceCoredumpRegisterCoredumpHandler(rl_orbis_call *k);
+uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k);
 uint64_t h_sceHttp2Init(rl_orbis_call *k);
 uint64_t h_sceHttp2Term(rl_orbis_call *k);
 uint64_t h_sceImeDialogGetResult(rl_orbis_call *k);

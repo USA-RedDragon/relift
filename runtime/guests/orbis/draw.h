@@ -37,6 +37,9 @@ enum {
 const char *rl_orbis_joined_quad_stop(unsigned available);
 const char *rl_orbis_quad_stop(bool control, bool reconvergence, bool fragment);
 bool rl_orbis_draw_require(void);
+bool rl_orbis_ci_require(void);
+uint64_t rl_orbis_gnm_submit(const rl_orbis_program *program, rl_orbis_call *k);
+bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 
 #endif
