@@ -23,10 +23,7 @@ impl Program<'_> {
         let blobs: Vec<&[u8]> = self.units.iter().map(|u| u.blob.as_slice()).collect();
         let mut files = Vec::new();
         if p.dsi {
-            let resources: Vec<_> = (0..parsed.fat.len())
-                .filter_map(|i| parsed.file_bytes(u32::try_from(i).ok()?).ok())
-                .collect();
-            files = emit(dir, &resources)?;
+            files = emit(dir, parsed)?;
         }
         self.host.teak = !files.is_empty();
         let mut program = relift_nds::program::program_c_with_mods(
@@ -49,11 +46,37 @@ impl Program<'_> {
     }
 }
 
-fn emit(dir: &Path, resources: &[&[u8]]) -> Result<Vec<PathBuf>, BoxError> {
-    let images: BTreeSet<_> = resources
-        .iter()
-        .filter_map(|data| relift_nds_formats::tlf::discover(data))
+type Images = BTreeSet<std::collections::BTreeMap<u32, u16>>;
+
+fn scan(images: &mut Images, bytes: &[u8]) {
+    for (at, tag) in bytes.windows(4).enumerate() {
+        if tag == b"TLF0"
+            && let Some(code) = relift_nds_formats::tlf::discover(&bytes[at..])
+        {
+            images.insert(code);
+        }
+    }
+}
+
+fn emit(dir: &Path, parsed: &relift_nds_formats::Rom<'_>) -> Result<Vec<PathBuf>, BoxError> {
+    let mut images: Images = (0..parsed.fat.len())
+        .filter_map(|i| parsed.file_bytes(u32::try_from(i).ok()?).ok())
+        .filter_map(relift_nds_formats::tlf::discover)
         .collect();
+    let arm9 = parsed.arm9()?;
+    let mut start = 0;
+    for block in &arm9.autoloads {
+        scan(&mut images, &arm9.image[start..block.range.start]);
+        scan(&mut images, arm9.autoload_data(block));
+        start = block.range.end;
+    }
+    scan(&mut images, &arm9.image[start..]);
+    if let Some((_, bytes)) = parsed.twl_binary(relift_nds_formats::Cpu::Arm9)? {
+        scan(&mut images, bytes);
+    }
+    for overlay in &parsed.overlays9 {
+        scan(&mut images, &parsed.overlay_data(overlay)?);
+    }
     let mut files = Vec::new();
     let mut index = String::from("#include <relift/teak/dispatch.h>\n");
     let mut entries = String::new();
@@ -130,9 +153,52 @@ mod tests {
 
     #[test]
     fn compile_an_embedded_mailbox_program_once_for_reset() {
-        for case in ["dma", "unused", "selected", "mixed"] {
+        for case in ["dma", "unused", "selected", "mixed", "embedded"] {
             build_title(case);
         }
+    }
+
+    #[test]
+    fn autoload_boundaries_are_not_one_program() {
+        let mut spec = relift_nds_formats::synth::Spec::default();
+        let descriptor = b"TLF0\0\x01\0\0\0\0\x02\0\0\0\0\0\x14\0\0\0";
+        let mut first = descriptor.to_vec();
+        first.extend_from_slice(&0x57f0u16.to_le_bytes());
+        first.extend_from_slice(&[0; 2]);
+        first.extend_from_slice(descriptor);
+        spec.arm9.autoloads[0].data = first;
+        spec.arm9.autoloads[1].data = vec![0x80, 0x04, 0, 0];
+        let rom = relift_nds_formats::synth::rom(&spec);
+        let parsed = relift_nds_formats::Rom::parse(&rom).unwrap();
+        let root = std::env::temp_dir().join(format!("rl-teak-auto-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let p = crate::Project {
+            rom: rom.clone(),
+            dsi: true,
+            title: String::new(),
+            slot1: Vec::new(),
+            args: Vec::new(),
+            image_id: [0; 32],
+            dsi_content_id: None,
+        };
+        let files = Program {
+            host: relift_nds::program::Host::MAIN,
+            title: "autoload",
+            units: &[],
+            wasi: false,
+            bundled: false,
+        }
+        .write(&root, &parsed, &p)
+        .unwrap();
+        assert!(files.iter().any(|p| p.ends_with("teak_0/table.c")));
+        assert!(!root.join("teak_1").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn embedded(program: &[u8]) -> Vec<u8> {
+        let mut segment = vec![0xaa; 1024];
+        segment[27..27 + program.len()].copy_from_slice(program);
+        segment
     }
 
     fn build_title(case: &str) {
@@ -163,13 +229,32 @@ mod tests {
                 mbk9: 0,
                 ..Default::default()
             }),
-            files: vec![("short.tlf".into(), truncated), ("bad.tlf".into(), bad)],
+            files: vec![
+                ("short.tlf".into(), truncated),
+                ("ordinary.bin".into(), embedded(&bytes)),
+            ],
             ..Default::default()
         };
+        if case == "selected" || case == "embedded" {
+            spec.dsi.as_mut().unwrap().arm9i = embedded(&bad);
+        } else {
+            spec.files.push(("bad.tlf".into(), bad));
+        }
+        if case == "embedded" {
+            spec.overlays9.push(relift_nds_formats::synth::OverlaySpec {
+                id: 0,
+                ram: 0x0220_0000,
+                data: embedded(&audio),
+                bss: 0,
+                compress: true,
+                authenticated: false,
+                static_init: (0, 0),
+            });
+        }
         if case == "mixed" {
             spec.files.push(("pcm.tlf".into(), audio));
             spec.files.push(("a.tlf".into(), bytes.clone()));
-            spec.files.push(("b.tlf".into(), bytes));
+            spec.files.push(("b.tlf".into(), bytes.clone()));
         }
         if case == "dma" {
             let mut dma = b"TLF0\0\x01\0\0\0\0\x0a\0\0\0\0\0\x14\0\0\0".to_vec();
@@ -180,8 +265,15 @@ mod tests {
         }
         spec.arm9.entry = spec.arm9.ram;
         spec.arm7.entry = spec.arm7.ram;
+        let mut rom = relift_nds_formats::synth::rom(&spec);
+        if case == "embedded" {
+            let start = usize::try_from(u32::from_le_bytes(rom[32..36].try_into().unwrap()))
+                .unwrap()
+                + 0x2a3;
+            rom[start..start + bytes.len()].copy_from_slice(&bytes);
+        }
         let p = crate::Project {
-            rom: relift_nds_formats::synth::rom(&spec),
+            rom,
             dsi: true,
             title: String::new(),
             slot1: Vec::new(),
@@ -206,18 +298,19 @@ mod tests {
         assert!(manifest.contains("teak.image.no-entry: teak.fetch.extension"));
         assert_eq!(
             files.iter().any(|p| p.ends_with("teak_0/table.c")),
-            matches!(case, "mixed" | "dma")
+            matches!(case, "mixed" | "dma" | "embedded")
         );
         assert!(!dir.join("teak_2").exists());
-        if case == "mixed" {
+        if matches!(case, "mixed" | "embedded") {
             let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();
             assert!(table.contains("rl_nds_teak_1_pc_7"));
             let emitted = std::fs::read_to_string(dir.join("program.c")).unwrap();
-            assert!(
-                emitted.contains(
-                    "rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"
-                )
-            );
+            let expected = if case == "mixed" {
+                "rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"
+            } else {
+                "rl_nds_teak_images, .dsi_content_id = NULL"
+            };
+            assert!(emitted.contains(expected), "{case}: {expected}");
         }
         assert!(!files.iter().any(|path| path.ends_with("unit.c")));
         #[cfg(target_os = "linux")]
