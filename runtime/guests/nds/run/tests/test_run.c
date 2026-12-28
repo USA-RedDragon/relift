@@ -1397,6 +1397,43 @@ TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_ds_mode_when_asked)
     rl_nds_run_free(&r);
 }
 
+TEST(nds_run_checks_ntr_capacity_of_a_dsi_enhanced_cartridge)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x290000];
+    CHECK_EQ(init_dsi(&r, 2, 7, "ds"), 0);
+    rl_nds_run_free(&r);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    static const struct {
+        unsigned cpu;
+        uint32_t h, offset, ram, limit;
+    } cases[] = {
+        {RL_NDS_ARM9, 0x20, 0x8000, 0x02000000, 0x280000},
+        {RL_NDS_ARM7, 0x30, 0x8000, 0x02380000, 0x40000},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uint32_t h = cases[i].h, off = cases[i].offset, ram = cases[i].ram, limit = cases[i].limit;
+        memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+        put32(image + h, off);
+        put32(image + h + 4, ram);
+        put32(image + h + 8, ram);
+        put32(image + h + 12, limit);
+        image[off + limit - 1] = 0xA5;
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        CHECK_EQ(rl_nds_read(r.m, cases[i].cpu, ram + limit - 1, 1), 0xA5);
+        rl_nds_run_free(&r);
+        put32(image + h + 12, limit + 1);
+        int rc = rl_nds_run_init(&r, &g_prog);
+        if (rc == 0)
+            rl_nds_run_free(&r);
+        CHECK_EQ(rc, -1);
+        image[0x12] = 0;
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        rl_nds_run_free(&r);
+    }
+}
+
 TEST(dsi_handover_limits_console_id_to_system_base_tools)
 {
     static rl_nds_run r;

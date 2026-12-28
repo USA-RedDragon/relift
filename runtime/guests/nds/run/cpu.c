@@ -868,11 +868,12 @@ static int boot_memory(rl_nds_run *r)
     int dsi = console_mode(p);
     if (dsi < 0)
         return -1;
+    if ((dsi && !dsi_load_areas(p)) ||
+        (!dsi && (p->rom[0x12] & 2u) && (hdr32(p, 0x2C) > 0x280000u || hdr32(p, 0x3C) > 0x40000u))) {
+        rl_log(RL_LOG_ERROR, "nds", "invalid DSi cartridge load area or entry point");
+        return -1;
+    }
     if (dsi) {
-        if (!dsi_load_areas(p)) {
-            rl_log(RL_LOG_ERROR, "nds", "invalid DSi cartridge load area or entry point");
-            return -1;
-        }
         rl_nds_set_dsi(m, true);
         dsi_settings(m, p);
     }
