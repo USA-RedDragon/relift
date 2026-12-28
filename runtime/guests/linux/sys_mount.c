@@ -270,10 +270,16 @@ typedef struct detached_mount {
     uint32_t mode;
     uint32_t flags;
     bool attached;
+    void *clone;
 } detached_mount;
 
 static void context_destroy(void *ctx) { hio_shared_free(ctx, sizeof(fs_context)); }
-static void detached_destroy(void *mount) { hio_shared_free(mount, sizeof(detached_mount)); }
+static void detached_destroy(void *data)
+{
+    detached_mount *mount = data;
+    lx_mnt_drop_clone(mount->clone);
+    hio_shared_free(mount, sizeof *mount);
+}
 
 static void object_lock(uint32_t *lock)
 {
@@ -536,7 +542,29 @@ static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char 
     return rc;
 }
 
-/** @brief Attaches an empty tmpfs once, and leaves it detached if resolving or mounting the target fails. */
+int64_t lx_open_tree_clone(int32_t dirfd, uint64_t addr, bool follow, bool cloexec)
+{
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    char path[PATH_CAP];
+    rc = named_mount_path(dirfd, addr, follow, path, NULL);
+    if (rc < 0)
+        return rc;
+    detached_mount *mount = hio_shared_alloc(sizeof *mount);
+    if (!mount)
+        return -L_ENOMEM;
+    rc = lx_mnt_clone_tmpfs(path, &mount->clone);
+    if (rc < 0) {
+        detached_destroy(mount);
+        return rc;
+    }
+    return lx_fd_install_object(LX_FD_DETACHED_MOUNT, mount, detached_destroy, cloexec);
+}
+
+/** @brief Attaches a detached tmpfs once, or leaves it detached if the target fails. */
 static int64_t attach_detached(const uint64_t a[6])
 {
     char source[PATH_CAP];
@@ -566,7 +594,8 @@ static int64_t attach_detached(const uint64_t a[6])
     }
     char options[32];
     snprintf(options, sizeof options, "mode=%04o", mount->mode);
-    rc = lx_mnt_new("tmpfs", "none", target, mount->flags, options);
+    rc = mount->clone ? lx_mnt_attach_clone(mount->clone, target)
+                      : lx_mnt_new("tmpfs", "none", target, mount->flags, options);
     if (!rc)
         mount->attached = true;
     object_unlock(&mount->lock);

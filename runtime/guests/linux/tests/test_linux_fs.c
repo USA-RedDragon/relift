@@ -2436,6 +2436,51 @@ TEST(fspick_reconfigures_the_picked_tmpfs_after_its_path_moves)
     CHECK_EQ(S2(c, NR_umount2, to, 0), 0);
 }
 
+TEST(open_tree_clone_attaches_the_original_guest_mount_after_move)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    uint64_t src = str(M, "src"), saved = str(M + 0x40, "saved"), dst = str(M + 0x80, "dst");
+    uint64_t type = str(M + 0xc0, "tmpfs"), empty = str(M + 0x100, "");
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, src, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, saved, 0755, 0), 0);
+    CHECK_EQ(S4(c, NR_mkdirat, CWD, dst, 0755, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, src, type, 0, 0), 0);
+    int64_t fd = gopen(c, "src/file", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, str(M + 0x200, "original"), 8, 0), 8);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    int64_t tree = S4(c, NR_open_tree, CWD, src, 1 | L_O_CLOEXEC, 0);
+    CHECK(tree >= 0);
+    CHECK_EQ(S2(c, NR_fcntl, tree, L_F_GETFD), L_FD_CLOEXEC);
+    CHECK_EQ(sys(c, NR_move_mount, CWD, src, CWD, saved, 0), 0);
+    CHECK_EQ(sys(c, NR_mount, 0, src, type, 0, 0), 0);
+    fd = gopen(c, "src/file", L_O_CREAT | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, str(M + 0x200, "replacement"), 11, 0), 11);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(sys(c, NR_move_mount, tree, empty, CWD, dst, 4), 0);
+    CHECK_EQ(S1(c, NR_close, tree), 0);
+    char data[32];
+    CHECK_EQ(guest_slurp(c, "dst/file", data, sizeof data), 8);
+    CHECK(strcmp(data, "original") == 0);
+    fd = gopen(c, "saved/file", L_O_TRUNC | L_O_WRONLY);
+    CHECK(fd >= 0);
+    CHECK_EQ(S4(c, NR_write, fd, str(M + 0x200, "same"), 4, 0), 4);
+    CHECK_EQ(S1(c, NR_close, fd), 0);
+    CHECK_EQ(guest_slurp(c, "dst/file", data, sizeof data), 4);
+    CHECK(strcmp(data, "same") == 0);
+    CHECK_EQ(guest_slurp(c, "src/file", data, sizeof data), 11);
+    CHECK(strcmp(data, "replacement") == 0);
+    CHECK_EQ(S2(c, NR_umount2, dst, 0), 0);
+    CHECK_EQ(guest_slurp(c, "saved/file", data, sizeof data), 4);
+    CHECK_EQ(S2(c, NR_umount2, src, 0), 0);
+    CHECK_EQ(S2(c, NR_umount2, saved, 0), 0);
+}
+
 TEST(a_guests_mounts_live_in_relifts_view_and_never_reach_the_host)
 {
     T_SCOPED_DIR(d);

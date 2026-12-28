@@ -71,6 +71,12 @@ typedef struct mnt_sb {
     char dir[MNT_PATH];
 } mnt_sb;
 
+/** @brief A detached clone retains an independent reference to the tmpfs backing. */
+typedef struct mnt_clone {
+    mnt_ent entry;
+    mnt_sb sb;
+} mnt_clone;
+
 /** @brief The table, in memory shared across fork. */
 typedef struct mnt_table {
     uint32_t on;
@@ -886,6 +892,79 @@ int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear)
     e->flags = (e->flags & ~clear) | set;
     unlock();
     return 0;
+}
+
+int64_t lx_mnt_clone_tmpfs(const char *path, void **out)
+{
+    mnt_clone *clone = hio_shared_alloc(sizeof *clone);
+    if (!clone)
+        return -L_ENOMEM;
+    int64_t rc = -L_EPERM;
+    lock();
+    int i = top_at(path);
+    if (i >= 0) {
+        const mnt_ent *e = &T->e[i];
+        const mnt_sb *s = sb_of(e->sb);
+        if (s && s->tmpfs && !strcmp(e->fstype, "tmpfs") && !e->locked && !(e->prop & MS_UNBINDABLE)) {
+            if (!s->reg) {
+                rc = -L_ENOSPC;
+            } else {
+                clone->entry = *e;
+                clone->sb = *s;
+                reg_ref(s->reg);
+                *out = clone;
+                rc = 0;
+            }
+        }
+    }
+    unlock();
+    if (rc < 0)
+        hio_shared_free(clone, sizeof *clone);
+    return rc;
+}
+
+int64_t lx_mnt_attach_clone(const void *data, const char *dst)
+{
+    const mnt_clone *clone = data;
+    if (strlen(dst) >= MNT_PATH)
+        return -L_ENAMETOOLONG;
+    lock();
+    mnt_sb *s = NULL;
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->s[i].id && T->s[i].reg == clone->sb.reg) {
+            s = &T->s[i];
+            break;
+        }
+    if (!s && free_slot() >= 0) {
+        s = new_sb();
+        if (s) {
+            uint32_t id = s->id;
+            *s = clone->sb;
+            s->id = id;
+            reg_ref(s->reg);
+        }
+    }
+    const mnt_ent *from = &clone->entry;
+    mnt_ent *e = s ? add(dst, from->kind, from->backing, s->id) : NULL;
+    if (e) {
+        e->flags = from->flags;
+        e->forced_ro = from->forced_ro;
+        copy(e->root, sizeof e->root, from->root);
+        copy(e->fstype, sizeof e->fstype, from->fstype);
+        copy(e->source, sizeof e->source, from->source);
+    }
+    unlock();
+    return e ? 0 : -L_ENOSPC;
+}
+
+void lx_mnt_drop_clone(void *data)
+{
+    if (!data)
+        return;
+    const mnt_clone *clone = data;
+    if (reg_drop(clone->sb.reg))
+        rm_tree(clone->sb.dir);
+    hio_shared_free(data, sizeof *clone);
 }
 
 int64_t lx_mnt_move(const char *src, const char *dst)

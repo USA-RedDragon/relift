@@ -100,6 +100,14 @@ int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *d
 int64_t lx_mnt_pick_tmpfs(const char *path, uint64_t *id, const void **table);
 /** @brief Applies a superblock read-only change to the captured mount; requires lx_big. */
 int64_t lx_mnt_reconfigure_tmpfs(uint64_t id, const void *table, int readonly);
+/** @brief Captures a reference to a detached clone of a named tmpfs root. */
+int64_t lx_mnt_clone_tmpfs(const char *path, void **out);
+/** @brief Attaches the captured tmpfs clone to the current guest namespace. */
+int64_t lx_mnt_attach_clone(const void *clone, const char *dst);
+/** @brief Releases a detached clone and its backing reference. */
+void lx_mnt_drop_clone(void *clone);
+/** @brief Creates a detached mount descriptor for the supported open_tree clone form. */
+int64_t lx_open_tree_clone(int32_t dirfd, uint64_t path, bool follow, bool cloexec);
 int64_t lx_mnt_move(const char *src, const char *dst);
 int64_t lx_mnt_set_basic_attrs(const char *path, uint32_t set, uint32_t clear);
 int64_t lx_mnt_propagation(const char *dst, uint32_t flags);
