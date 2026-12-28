@@ -213,6 +213,15 @@ fn calico_relocated_data_table_names_arm_and_thumb_entries() {
 
 #[test]
 fn calico_keeps_both_modes_in_a_cpsr_reading_arm7_function() {
+    calico_arm7_mode_paths(0xE10F_3000);
+}
+
+#[test]
+fn calico_keeps_both_modes_in_an_spsr_reading_arm7_function() {
+    calico_arm7_mode_paths(0xE14F_3000);
+}
+
+fn calico_arm7_mode_paths(read_status: u32) {
     let code = 0x0380_0100;
     let irq = Loc::rom(code + 0x34, false);
     let normal = Loc::rom(code + 0x3C, false);
@@ -233,7 +242,7 @@ fn calico_keeps_both_modes_in_a_cpsr_reading_arm7_function() {
             0,
             0,
             0xE92D_4000,
-            0xE10F_3000,
+            read_status,
             0xE203_301F,
             0xE353_0012,
             0x1A00_0001,

@@ -13,6 +13,7 @@ use crate::loc::Loc;
 use crate::platform::Platform;
 use crate::report::{CopyKind, Function, Limit, Origin, RamCopy, Report, UnresolvedKind};
 use relift_cpu_arm32::regs::{self, Mode};
+use relift_ir::Op;
 
 use crate::val::{self, Abs, State};
 
@@ -1062,59 +1063,62 @@ impl<'a> Driver<'a> {
             if *n > MAX_RUNS_PER_FUNCTION {
                 continue;
             }
-            let run = {
-                let env = Env {
-                    image: &self.image,
-                    summaries: &self.summaries,
-                    entries: &self.entries,
-                    ptrs: &self.ptrs,
-                    open: &self.open,
-                    boot: &self.roots,
-                    cache: &self.cache,
-                    runs: &self.conc,
-                    stops: &self.stops,
-                    depth: 0,
-                    specials: &self.specials,
-                    boots: &self.boots,
-                };
-                let mut st = State::entry(f.thumb);
-                let edges_only =
-                    matches!(self.origins.get(&f), Some(Origin::Called | Origin::Jumped));
-                if let Some(p) = self.entry_psr.get(&f)
-                    && edges_only
-                    && !self.roots.contains_key(&f)
+            let run =
                 {
-                    st.set_psr(p);
-                }
-                match self.roots.get(&f) {
-                    Some(Origin::Irq) => {
-                        st.regs[regs::M.index()] = Abs::K(u128::from(Mode::Irq.bits()))
+                    let env = Env {
+                        image: &self.image,
+                        summaries: &self.summaries,
+                        entries: &self.entries,
+                        ptrs: &self.ptrs,
+                        open: &self.open,
+                        boot: &self.roots,
+                        cache: &self.cache,
+                        runs: &self.conc,
+                        stops: &self.stops,
+                        depth: 0,
+                        specials: &self.specials,
+                        boots: &self.boots,
+                    };
+                    let mut st = State::entry(f.thumb);
+                    let edges_only =
+                        matches!(self.origins.get(&f), Some(Origin::Called | Origin::Jumped));
+                    if let Some(p) = self.entry_psr.get(&f)
+                        && edges_only
+                        && !self.roots.contains_key(&f)
+                    {
+                        st.set_psr(p);
                     }
-                    Some(Origin::Entry) => {
-                        st.regs[regs::M.index()] = Abs::K(u128::from(Mode::Sys.bits()))
+                    match self.roots.get(&f) {
+                        Some(Origin::Irq) => {
+                            st.regs[regs::M.index()] = Abs::K(u128::from(Mode::Irq.bits()))
+                        }
+                        Some(Origin::Entry) => {
+                            st.regs[regs::M.index()] = Abs::K(u128::from(Mode::Sys.bits()))
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
-                if !self.image.platform.dynamic_caller_mode(f)
-                    || st.regs[regs::M.index()].k().is_none()
-                {
-                    func::run(&env, f, st, &self.no_tables)
-                } else {
-                    let run = func::run(&env, f, st.clone(), &self.no_tables);
-                    if run.body.keys().any(|l| {
-                        !l.thumb
-                            && self
-                                .image
-                                .fetch(*l)
-                                .is_some_and(|w| w & 0x0FFF_0FFF == 0x010F_0000)
-                    }) {
-                        st.regs[regs::M.index()] = Abs::Top;
+                    if !self.image.platform.dynamic_caller_mode(f)
+                        || st.regs[regs::M.index()].k().is_none()
+                    {
                         func::run(&env, f, st, &self.no_tables)
                     } else {
-                        run
+                        let run = func::run(&env, f, st.clone(), &self.no_tables);
+                        if run.body.keys().any(|&l| {
+                            self.image.fetch(l).is_some_and(|word| {
+                                env.lift(l, word).is_ok_and(|lifted| {
+                                    lifted.1.insts.iter().any(
+                                        |inst| matches!(inst.op, Op::Get(reg) if reg == regs::M),
+                                    )
+                                })
+                            })
+                        }) {
+                            st.regs[regs::M.index()] = Abs::Top;
+                            func::run(&env, f, st, &self.no_tables)
+                        } else {
+                            run
+                        }
                     }
-                }
-            };
+                };
             self.absorb(f, run);
         }
     }
