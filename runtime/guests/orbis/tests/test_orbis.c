@@ -11903,10 +11903,19 @@ static void raw_path_symlink_contract(bool ps5, bool do_stat)
     CHECK_EQ(symlink("../link", host), 0);
     snprintf(host, sizeof host, "%s/loop", dir.path);
     CHECK_EQ(symlink("loop", host), 0);
+    for (unsigned i = 1; i <= 33; ++i) {
+        char target[16];
+        if (i == 1)
+            memcpy(target, "sub/data", sizeof "sub/data");
+        else
+            snprintf(target, sizeof target, "chain%u", i - 1);
+        snprintf(host, sizeof host, "%s/chain%u", dir.path, i);
+        CHECK_EQ(symlink(target, host), 0);
+    }
     g_c = boot_profile(dir.path, ps5);
     CHECK(g_c != NULL);
     const uint64_t p = scratch(), out = p + 128;
-    const char *paths[] = { "/app0/link", "/app0/alias/data", "/app0/absolute", "/app0/sub/sibling" };
+    const char *paths[] = { "/app0/link", "/app0/alias/data", "/app0/absolute" };
     for (unsigned i = 0; i < sizeof paths / sizeof paths[0]; ++i) {
         CHECK(rl_orbis_write(p, paths[i], strlen(paths[i]) + 1));
         if (do_stat) {
@@ -11922,6 +11931,14 @@ static void raw_path_symlink_contract(bool ps5, bool do_stat)
         }
     }
     const unsigned nr = do_stat ? 188 : 5;
+    CHECK(rl_orbis_write(p, "/app0/chain32", sizeof "/app0/chain32"));
+    CHECK(raw_io_result(nr, p, do_stat ? out : 0, 0, 0, do_stat ? 0 : 3));
+    if (!do_stat)
+        CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(rl_orbis_write(p, "/app0/chain33", sizeof "/app0/chain33"));
+    CHECK(raw_io_result(nr, p, do_stat ? out : 0, 0, 0, -62));
+    CHECK(rl_orbis_write(p, "/app0/sub/sibling", sizeof "/app0/sub/sibling"));
+    CHECK(raw_io_result(nr, p, do_stat ? out : 0, 0, 0, -RL_ORBIS_EACCES));
     CHECK(rl_orbis_write(p, "/app0/loop", sizeof "/app0/loop"));
     CHECK(raw_io_result(nr, p, do_stat ? out : 0, 0, 0, -62));
     CHECK(rl_orbis_write(p, "/app0/link", sizeof "/app0/link"));

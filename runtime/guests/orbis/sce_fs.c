@@ -119,9 +119,11 @@ static int sce_file_path(uint64_t addr, char path[PATH_BYTES], const char *api)
 static int check_path_components(const char *path, const char *api)
 {
     for (const char *p = path; *p;) {
-        const char *start = ++p;
+        while (*p == '/')
+            ++p;
+        const char *start = p;
         while (*p && *p != '/')
-            p++;
+            ++p;
         size_t len = (size_t)(p - start);
         if (len > FS_GUEST_PATH)
             return named_error(api, "component too long", RL_ORBIS_ENAMETOOLONG);
@@ -212,10 +214,10 @@ static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned f
     const bool download = is_download0(path);
     const size_t mount_len = download ? 10 : 5;
     int e = check_path_components(path + mount_len, api);
-    fs_handle stack[PATH_BYTES / 2 + 1];
-    if (e || (e = open_mount(download, &stack[0])))
+    fs_handle root;
+    if (e || (e = open_mount(download, &root)))
         return e;
-    size_t depth = 0;
+    fs_handle dir = root;
     unsigned links = 0;
     char pending[PATH_BYTES];
     memcpy(pending, path + mount_len, strlen(path + mount_len) + 1);
@@ -243,16 +245,13 @@ static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned f
             break;
         }
         if (len == 2 && !memcmp(part, "..", 2)) {
-            if (!depth) {
-                e = RL_ORBIS_EACCES;
-                break;
-            }
-            fs_host_close(stack[depth--]);
+            e = RL_ORBIS_EACCES;
+            break;
         } else if (len != 1 || *part != '.') {
             char name[FS_GUEST_PATH + 1], target[PATH_BYTES];
             memcpy(name, part, len);
             name[len] = 0;
-            const ssize_t bytes = readlinkat(stack[depth], name, target, sizeof target);
+            const ssize_t bytes = readlinkat(dir, name, target, sizeof target);
             if (bytes >= 0) {
                 if (final && !slash && (flags & FB_O_EXCL)) {
                     e = RL_ORBIS_EEXIST;
@@ -273,10 +272,14 @@ static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned f
                         e = FB_ELOOP;
                         break;
                     }
-                    while (depth)
-                        fs_host_close(stack[depth--]);
+                    if (dir != root)
+                        fs_host_close(dir);
+                    dir = root;
                     next += mount_len;
                 }
+                e = check_path_components(next, api);
+                if (e)
+                    break;
                 const size_t n = strlen(next), rest = strlen(end);
                 if (n + rest >= sizeof pending) {
                     e = RL_ORBIS_ENAMETOOLONG;
@@ -297,11 +300,7 @@ static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned f
                 *directory = slash;
                 break;
             }
-            if (depth + 1 == sizeof stack / sizeof stack[0]) {
-                e = RL_ORBIS_ENAMETOOLONG;
-                break;
-            }
-            fs_handle next = fs_host_directory(stack[depth], name);
+            fs_handle next = fs_host_directory(dir, name);
             if (next == FS_HANDLE_INVALID) {
                 e = guest_errno(errno);
                 break;
@@ -311,16 +310,18 @@ static int resolve_raw_locked(char path[PATH_BYTES], const char *api, unsigned f
                 e = RL_ORBIS_EACCES;
                 break;
             }
-            stack[++depth] = next;
+            if (dir != root)
+                fs_host_close(dir);
+            dir = next;
         }
         part = tail;
     }
     if (!e)
-        *out = stack[depth];
-    else
-        fs_host_close(stack[depth]);
-    while (depth)
-        fs_host_close(stack[--depth]);
+        *out = dir;
+    else if (dir != root)
+        fs_host_close(dir);
+    if (e || dir != root)
+        fs_host_close(root);
     return e;
 }
 #endif
