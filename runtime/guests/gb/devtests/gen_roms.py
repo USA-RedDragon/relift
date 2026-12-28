@@ -1570,6 +1570,57 @@ def ppu_lcd_blank_lifecycle(cgb, stage):
     return cartridge([(0x150, code), (0x3000, bytes(1024))], cgb=cgb)
 
 
+def ppu_fine_scx(cgb):
+    """Show every fine-X offset at line start without changing the tile map."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    code += fill_pairs(0x8000, 8, 0x33, 0x0F) + fill_pairs(0x8010, 8, 0x55, 0x33)
+    code += copy(0x4000, 0x9800, 1024)
+    if cgb:
+        code += write(0xFF4F, 1) + copy(0x4400, 0x9800, 1024) + write(0xFF4F, 0)
+        code += write(0xFF68, 0x80)
+        code += b"".join(write(0xFF69, v) for v in struct.pack("<4H", 0x7FFF, 0x001F, 0x03E0, 0x7C00))
+    code += write(0xFF40, 0x91) + wait_stat(1)
+    loop = 0x150 + len(code)
+    code += write(0xFF43, 0)
+    for scx in range(1, 8):
+        code += bytes([0xF0, 0x44, 0xFE, 16 * scx - 1, 0x20, 0xFA]) + wait_stat(0)
+        code += write(0xFF43, scx)
+    code += wait_stat(1) + bytes([0xC3, loop & 255, loop >> 8])
+    return cartridge([(0x150, code), (0x4000, bytes([0, 1]) * 512), (0x4400, bytes(1024))], cgb=cgb)
+
+
+def ppu_fine_scx_reference(x, y, cgb):
+    """Read exact initial visible pixels from two distinct 8-pixel tiles."""
+    colors = ((255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255)) if cgb else (
+        (255,) * 3, (170,) * 3, (85,) * 3, (0,) * 3,
+    )
+    palette_indices = (0, 0, 1, 1, 2, 2, 3, 3, 0, 1, 2, 3, 0, 1, 2, 3)
+    offset = min(y // 16, 7)
+    return colors[palette_indices[(x + offset) % len(palette_indices)]]
+
+
+def ppu_wy_compare(cgb):
+    """Write WY one line before comparison, then after the window has latched."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    code += fill_pairs(0x8000, 8, 0, 0) + fill_pairs(0x8010, 8, 0xFF, 0xFF)
+    code += copy(0x4000, 0x9800, 2048)
+    if cgb:
+        code += write(0xFF4F, 1) + copy(0x4800, 0x9800, 2048) + write(0xFF4F, 0)
+        code += write(0xFF68, 0x80)
+        code += b"".join(write(0xFF69, v) for v in struct.pack("<4H", 0x7FFF, 0x001F, 0x03E0, 0))
+    code += write(0xFF4A, 255) + write(0xFF4B, 7) + write(0xFF40, 0xF1) + wait_stat(1)
+    loop = 0x150 + len(code)
+    code += write(0xFF4A, 255)
+    code += bytes.fromhex("f0 44 fe 1f 20 fa") + wait_stat(0)
+    code += write(0xFF4A, 32)
+    code += bytes([0xF0, 0x44, 0xFE, 63, 0x20, 0xFA]) + wait_stat(0) + write(0xFF4A, 64)
+    code += bytes([0xF0, 0x44, 0xFE, 71, 0x20, 0xFA]) + wait_stat(0) + write(0xFF4A, 255)
+    code += wait_stat(1) + bytes([0xC3, loop & 255, loop >> 8])
+    return cartridge([(0x150, code), (0x4000, bytes(1024) + bytes([1]) * 1024), (0x4800, bytes(2048))], cgb=cgb)
+
+
 def ppu_ly_readonly_rom(cgb):
     """Check all ordinary lines and LY read-only behavior, plus the early line-153 reset."""
     def sample():
@@ -1955,6 +2006,10 @@ ROMS = {
     "ppu-lcd-blank-off.gbc": lambda: ppu_lcd_blank_lifecycle(True, "off"),
     "ppu-lcd-blank-first.gbc": lambda: ppu_lcd_blank_lifecycle(True, "first"),
     "ppu-lcd-blank-after.gbc": lambda: ppu_lcd_blank_lifecycle(True, "after"),
+    "ppu-fine-scx.gb": lambda: ppu_fine_scx(False),
+    "ppu-wy-compare-early.gb": lambda: ppu_wy_compare(False),
+    "ppu-fine-scx.gbc": lambda: ppu_fine_scx(True),
+    "ppu-wy-compare-early.gbc": lambda: ppu_wy_compare(True),
     "ppu-ly-readonly.gb": lambda: ppu_ly_readonly_rom(False),
     "ppu-ly-readonly.gbc": lambda: ppu_ly_readonly_rom(True),
     "ppu-dmg-palettes.gb": lambda: ppu_dmg_palette_selectors(False),
@@ -2946,6 +3001,11 @@ def main():
     for color, name, objects in ((False, "dmg", True), (True, "cgb", True), (False, "compat", False)):
         write_rgb_png(os.path.join(out, f"ppu-dmg-palettes-{name}.png"),
                       lambda x, y: ppu_dmg_palette_selectors_reference(x, y, color, objects))
+    for mode in ("dmg", "cgb"):
+        write_rgb_png(os.path.join(out, f"ppu-fine-scx-{mode}.png"),
+                      lambda x, y: ppu_fine_scx_reference(x, y, mode == "cgb"))
+    write_rgb_png(os.path.join(out, "ppu-wy-compare-early.png"),
+                  lambda x, y: (255 if y < 32 else 0,) * 3)
     for mode in ("dmg", "cgb"):
         write_rgb_png(os.path.join(out, f"ppu-layers-{mode}.png"),
                       lambda x, y: ppu_layers_reference(x, y, mode == "cgb"))

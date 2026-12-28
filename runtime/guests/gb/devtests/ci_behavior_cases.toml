@@ -6612,3 +6612,533 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "ppu-fine-scx-dmg-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-mgb-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "png"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-sgb-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-sgb2-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgb0-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "png_layout"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgbb-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "png_layout"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgb-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgbe-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-agb-dmg"
+rom = "ppu-fine-scx.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-fine-scx-dmg.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-dmg-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-mgb-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "mgb"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-sgb-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "sgb"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-sgb2-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "sgb2"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgb0-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "cgb0"
+protocol = "png_layout"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgbb-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "cgbb"
+protocol = "png_layout"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgb-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgbe-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-agb-dmg"
+rom = "ppu-wy-compare-early.gb"
+local = true
+mode = "dmg"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgb0-cgb"
+rom = "ppu-fine-scx.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png"
+refs = ["ppu-fine-scx-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgbb-cgb"
+rom = "ppu-fine-scx.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png"
+refs = ["ppu-fine-scx-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgb-cgb"
+rom = "ppu-fine-scx.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-fine-scx-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-cgbe-cgb"
+rom = "ppu-fine-scx.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-fine-scx-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-fine-scx-agb-cgb"
+rom = "ppu-fine-scx.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-fine-scx-cgb.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgb0-cgb"
+rom = "ppu-wy-compare-early.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgbb-cgb"
+rom = "ppu-wy-compare-early.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbb"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgb-cgb"
+rom = "ppu-wy-compare-early.gbc"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-cgbe-cgb"
+rom = "ppu-wy-compare-early.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-wy-compare-early-agb-cgb"
+rom = "ppu-wy-compare-early.gbc"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png"
+refs = ["ppu-wy-compare-early.png"]
+timeout_frames = 8
+
+[[case]]
+id = "ppu-scan-oracle-lcdcenable_lyc0irq_1_dmg08_cgb04c_out2-dmg"
+rom = "gambatte/enable_display/lcdcenable_lyc0irq_1_dmg08_cgb04c_out2.gbc"
+mode = "dmg"
+hardware = "dmg"
+expect_hex = "2"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-lcdcenable_lyc0irq_1_dmg08_cgb04c_out2-cgb"
+rom = "gambatte/enable_display/lcdcenable_lyc0irq_1_dmg08_cgb04c_out2.gbc"
+mode = "cgb"
+hardware = "cgb"
+expect_hex = "2"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-lcdcenable_lyc0irq_2_dmg08_cgb04c_out0-dmg"
+rom = "gambatte/enable_display/lcdcenable_lyc0irq_2_dmg08_cgb04c_out0.gbc"
+mode = "dmg"
+hardware = "dmg"
+expect_hex = "0"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-lcdcenable_lyc0irq_2_dmg08_cgb04c_out0-cgb"
+rom = "gambatte/enable_display/lcdcenable_lyc0irq_2_dmg08_cgb04c_out0.gbc"
+mode = "cgb"
+hardware = "cgb"
+expect_hex = "0"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-late_scx_late_wy_FFto4_ly4_wx00_1_dmg08_cgb04c_out3-dmg"
+rom = "gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_1_dmg08_cgb04c_out3.gbc"
+mode = "dmg"
+hardware = "dmg"
+expect_hex = "3"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-late_scx_late_wy_FFto4_ly4_wx00_1_dmg08_cgb04c_out3-cgb"
+rom = "gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_1_dmg08_cgb04c_out3.gbc"
+mode = "cgb"
+hardware = "cgb"
+expect_hex = "3"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-late_scx_late_wy_FFto4_ly4_wx00_2_dmg08_out3_cgb04c_out0-dmg"
+rom = "gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_2_dmg08_out3_cgb04c_out0.gbc"
+mode = "dmg"
+hardware = "dmg"
+expect_hex = "3"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-late_scx_late_wy_FFto4_ly4_wx00_2_dmg08_out3_cgb04c_out0-cgb"
+rom = "gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_2_dmg08_out3_cgb04c_out0.gbc"
+mode = "cgb"
+hardware = "cgb"
+expect_hex = "0"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-late_scx_late_wy_FFto4_ly4_wx00_3_dmg08_cgb04c_out0-dmg"
+rom = "gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_3_dmg08_cgb04c_out0.gbc"
+mode = "dmg"
+hardware = "dmg"
+expect_hex = "0"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-late_scx_late_wy_FFto4_ly4_wx00_3_dmg08_cgb04c_out0-cgb"
+rom = "gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_3_dmg08_cgb04c_out0.gbc"
+mode = "cgb"
+hardware = "cgb"
+expect_hex = "0"
+protocol = "gambatte_hex"
+timeout_cycles = 1053360
+timeout_frames = 15
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx1_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx1_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx1_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx1_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx2_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx2_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx2_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx2_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx3_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx3_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx3_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx3_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx4_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx4_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx4_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx4_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx5_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx5_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx5_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx5_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx6_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx6_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx6_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx6_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx7_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx7_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx8_timing_nops-dmg"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx8_timing_nops.gb"
+mode = "dmg"
+hardware = "dmg"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560
+
+[[case]]
+id = "ppu-scan-oracle-intr_2_mode0_scx8_timing_nops-cgb"
+rom = "mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_scx8_timing_nops.gb"
+mode = "cgb"
+hardware = "cgb"
+marker = 237
+protocol = "mooneye_ed"
+timeout_cycles = 249997440
+timeout_frames = 3560

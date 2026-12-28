@@ -85,10 +85,9 @@ registers	partial	0xFF21	DAC gating/envelope tested; add live envelope writes ac
 registers	partial	0xFF22	No dedicated width-switch lockup/recovery test; add timed NR43 width/divisor writes plus readback.
 registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retrigger near DIV edge and direct control read mask.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
-registers	partial	0xFF43	Lifted DMG and CGB frames cover the 255→0 tile-map wrap; a sweep of all eight low SCX bits with separate first-fetch and HBlank assertions remains.
 registers	partial	0xFF45	Lifted LYC readback with LCD off and STAT coincidence, OR blocking and re-arm with LCD on are proven; coincidence and STAT IRQ on LCD restart with LYC=0 need an independent hardware timing oracle.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
-registers	partial	0xFF4A	Add timed WY latch and reset comparison across DMG and CGB, with late writes before/after comparator.
+registers	partial	0xFF4A	Lifted rasters cover a pre-comparator write, a latch that persists after later writes and a frame reset; selected WX=0 late-WY/SCX public cases cover a combined outcome, not an isolated comparator-phase sweep.
 registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
 registers	partial	0xFF4C	Boot-time KEY0 is not directly exercised by exact runtime; HLE selects from header. Add post-lock read/write ABI probe; a pre-lock test needs a reachable initialization path.
 registers	partial	0xFF50	The released runner uses the postboot state; real boot-ROM unmapping and write-once transition are untested. No permitted firmware-backed case to import.
