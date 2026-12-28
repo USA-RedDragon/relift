@@ -478,8 +478,12 @@ static long allocation_calls(void)
     if (fd < 0)
         return 69;
 #if __SIZEOF_LONG__ == 4
+    if (call6(N_FALLOCATE, fd, 0, 0, 0, 4096, 0))
+        return 93;
     long rc = call6(N_FALLOCATE, fd, 0, (long)offset, (long)(offset >> 32), 4096, 0);
 #else
+    if (call4(N_FALLOCATE, fd, 0, 0, 4096))
+        return 93;
     long rc = call4(N_FALLOCATE, fd, 0, (long)offset, 4096);
 #endif
     if (rc || seek_to(fd, 0, 2, offset + 4096))
