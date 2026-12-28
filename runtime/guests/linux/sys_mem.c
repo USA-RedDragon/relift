@@ -1261,7 +1261,7 @@ static int64_t sys_get_mempolicy(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (p.mode != MPOL_DEFAULT && p.mode != MPOL_LOCAL)
             memcpy(nodes, p.nodes, sizeof nodes);
     }
-    if (policy && !lx_put(policy, &pval, 4))
+    if (policy && !lx_put_as(policy, &pval, "w"))
         return -L_EFAULT;
     if (nmask)
         return put_nodes(nmask, maxnode, nodes);
@@ -1307,14 +1307,18 @@ static int64_t sys_move_pages(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     unsigned w = lx_arch_word;
     for (uint64_t i = 0; i < nr; i++) {
-        uint64_t p = 0;
-        if (!lx_get(&p, pages + i * w, w))
+        uint64_t p;
+        if (w == 4) {
+            uint32_t p32;
+            if (!lx_get_as(&p32, pages + i * w, "w"))
+                return -L_EFAULT;
+            p = p32;
+        } else if (!lx_get_as(&p, pages + i * w, "q")) {
             return -L_EFAULT;
-        if (w == 4)
-            p = (uint32_t)p;
+        }
         int32_t node = 0;
         if (nodes) {
-            if (!lx_get(&node, nodes + i * 4, 4))
+            if (!lx_get_as(&node, nodes + i * 4, "w"))
                 return -L_EFAULT;
             if (node < 0 || (uint32_t)node >= MAX_NUMNODES || node != 0)
                 return -L_ENODEV;
@@ -1332,7 +1336,7 @@ static int64_t sys_move_pages(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             hmx_resident(rl_mem_base() + (p & ~(hp - 1)), (size_t)hp, &res);
             st = (res & 1) && (perm & RL_VM_R) ? 0 : -L_ENOENT;
         }
-        if (!lx_put(status + i * 4, &st, 4))
+        if (!lx_put_as(status + i * 4, &st, "w"))
             return -L_EFAULT;
     }
     return 0;

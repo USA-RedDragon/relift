@@ -314,6 +314,56 @@ TEST(ppc_shared_file_getattr_writes_big_endian_fields_and_a_zero_tail)
 }
 #endif
 
+TEST(ppc_shared_mempolicy_writes_the_policy_in_guest_order)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t mask = DATA + 0x100, mode = DATA + 0x200;
+    wbe32(mask, 1);
+    wbe32(mask + 4, 0);
+    uint64_t set[6] = { 2, mask, 64 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_set_mempolicy, set), 0);
+    memset(at(mode), 0x5a, 5);
+    uint64_t get[6] = { mode, mask, 64 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_get_mempolicy, get), 0);
+    CHECK_EQ(be32(mode), 2);
+    CHECK_EQ(at(mode + 4)[0], 0x5a);
+    CHECK_EQ(be32(mask), 1);
+    CHECK_EQ(be32(mask + 4), 0);
+    uint64_t reset[6] = { 0 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_set_mempolicy, reset), 0);
+}
+
+TEST(ppc_shared_move_pages_reads_guest_pointers)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t pages = DATA + 0x100, status = DATA + 0x200, nodes = DATA + 0x300;
+    wbe32(pages, DATA);
+    wbe32(nodes, 0);
+    memset(at(status), 0x5a, 5);
+    uint64_t query[6] = { 0, 1, pages, nodes, status, 2 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_move_pages, query), 0);
+    CHECK_EQ(be32(status), 0);
+    CHECK_EQ(at(status + 4)[0], 0x5a);
+    wbe32(nodes, 0x00000100);
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_move_pages, query), -L_ENODEV);
+    CHECK_EQ(be32(status), 0);
+}
+
+TEST(ppc_shared_move_pages_writes_guest_status)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t pages = DATA + 0x100, status = DATA + 0x200;
+    wbe32(pages, 0);
+    memset(at(status), 0x5a, 5);
+    uint64_t query[6] = { 0, 1, pages, 0, status };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_move_pages, query), 0);
+    CHECK_EQ(be32(status), (uint32_t)-L_EFAULT);
+    CHECK_EQ(at(status + 4)[0], 0x5a);
+}
+
 TEST(ppc_shared_file_handle_writes_and_reads_the_big_endian_header)
 {
     T_SCOPED_DIR(d);
