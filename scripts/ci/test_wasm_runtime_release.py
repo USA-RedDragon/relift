@@ -197,8 +197,11 @@ mkdir -p "$lib"
 printf 'devices /tmp/private' > "$lib/librelift_gb_devices.a"
 ''')
         self.tool('llvm-strip', '''
+[ "$#" = 4 ] || { echo 'missing WebAssembly object section strip flags' >&2; exit 1; }
 [ "$1" = --strip-debug ]
-printf devices > "$2"
+[ "$2" = --remove-section=.llvmbc ]
+[ "$3" = --remove-section=.llvmcmd ]
+printf devices > "$4"
 ''')
         with unittest.mock.patch.dict(os.environ, LLVM_STRIP=str(self.root / 'llvm-strip')):
             pack = self.release('gb')

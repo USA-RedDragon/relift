@@ -170,7 +170,7 @@ case $mode in
         host=$(rustc -vV | python3 -c 'import sys; print(next(line.split()[1] for line in sys.stdin if line.startswith("host:")))')
         strip=${LLVM_STRIP:-$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-strip}
         check_gb_symbols "$devices"
-        "$strip" --strip-debug "$devices"
+        "$strip" --strip-debug --remove-section=.llvmbc --remove-section=.llvmcmd "$devices"
         python3 -I "$root/scripts/ci/check_wasm_archive.py" "$devices"
         ;;
       gba|n64|nds|sms) devices=- ;;
