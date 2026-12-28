@@ -11,7 +11,7 @@
 #define N_XATTR_FIRST 209
 #define O_DIRECTORY 040000
 
-static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
+static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 {
     register long r0 __asm__("r0") = nr;
     register long r3 __asm__("r3") = p0;
@@ -19,7 +19,8 @@ static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
     register long r5 __asm__("r5") = p2;
     register long r6 __asm__("r6") = p3;
     register long r7 __asm__("r7") = p4;
-    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(r0) : "r"(r4), "r"(r5), "r"(r6), "r"(r7) : "cr0", "memory");
+    register long r8 __asm__("r8") = p5;
+    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(r0) : "r"(r4), "r"(r5), "r"(r6), "r"(r7), "r"(r8) : "cr0", "memory");
     return r3;
 }
 #elif defined(__x86_64__)
@@ -35,14 +36,20 @@ static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
 #define N_XATTR_FIRST 188
 #define O_DIRECTORY 0200000
 
-static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
+static long call6(long nr, long p0, long p1, long p2, long p3, long p4, long p5)
 {
     register long r10 __asm__("r10") = p3;
     register long r8 __asm__("r8") = p4;
-    __asm__ volatile("syscall" : "+a"(nr) : "D"(p0), "S"(p1), "d"(p2), "r"(r10), "r"(r8) : "rcx", "r11", "memory");
+    register long r9 __asm__("r9") = p5;
+    __asm__ volatile("syscall" : "+a"(nr) : "D"(p0), "S"(p1), "d"(p2), "r"(r10), "r"(r8), "r"(r9) : "rcx", "r11", "memory");
     return nr;
 }
 #endif
+
+static long call5(long nr, long p0, long p1, long p2, long p3, long p4)
+{
+    return call6(nr, p0, p1, p2, p3, p4, 0);
+}
 
 static long call4(long nr, long p0, long p1, long p2, long p3)
 {
@@ -78,6 +85,26 @@ static long xattr_calls(const char *file, long fd)
     return 0;
 }
 
+static long xattrat_calls(const char *file, long fd)
+{
+    static const char key[] = "user.ppc_at", value[] = "abc", empty[] = "";
+    struct { unsigned long long value; unsigned size, flags; } args = { (unsigned long)value, 3, 1 };
+    if (call6(463, -100, (long)file, 0, (long)key, (long)&args, 8) != -22)
+        return 19;
+    if (call6(463, -100, (long)file, 0, (long)key, (long)&args, sizeof args))
+        return 20;
+    char b[128];
+    args.value = (unsigned long)b;
+    args.size = sizeof b;
+    args.flags = 0;
+    if (call6(464, fd, (long)empty, 0x1000, (long)key, (long)&args, sizeof args) != 3 || b[0] != 'a' || b[1] != 'b' || b[2] != 'c')
+        return 21;
+    if (call5(465, fd, (long)empty, 0x1000, 0, 0) < (long)sizeof key ||
+        call4(466, fd, (long)empty, 0x1000, (long)key) || call6(464, -100, (long)file, 0, (long)key, (long)&args, sizeof args) != -61)
+        return 22;
+    return 0;
+}
+
 static long run(void)
 {
     static const char dir[] = "basic-ppc-dir";
@@ -109,6 +136,8 @@ static long run(void)
     if (fd < 0 || call4(N_READ, fd, (long)buf, 4, 0) != 2 || buf[0] != 'r' || buf[1] != 'e')
         return 7;
     long rc = xattr_calls(filename, fd);
+    if (!rc)
+        rc = xattrat_calls(filename, fd);
     return rc ? rc : call4(N_CLOSE, fd, 0, 0, 0) ? 9 : 0;
 }
 

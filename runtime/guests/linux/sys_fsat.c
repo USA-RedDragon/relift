@@ -187,7 +187,13 @@ static int64_t xargs_in(uint64_t addr, uint64_t usize, x_args *x)
         return -L_EINVAL;
     if (usize > L_PAGE)
         return -L_E2BIG;
-    return struct_in(x, sizeof *x, addr, usize);
+    int64_t rc = struct_in(x, sizeof *x, addr, usize);
+    if (rc < 0)
+        return rc;
+    x->value = lx_g64(x->value);
+    x->size = lx_g32(x->size);
+    x->flags = lx_g32(x->flags);
+    return 0;
 }
 
 static int64_t sys_setxattrat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
