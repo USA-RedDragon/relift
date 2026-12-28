@@ -782,7 +782,7 @@ TEST(rights_and_capture_info_answer)
 static void vram_rights_probe(rl_ctx *c)
 {
     uint32_t mode = ctr_read32(BUF);
-    uint32_t flags = mode == 2 || mode == 8 ? 1u : 2u;
+    uint32_t flags = mode == 2 ? 1u : 2u;
     uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
     CHECK(gpu != 0);
     if (mode == 5u) {
@@ -823,8 +823,8 @@ static void vram_rights_probe(rl_ctx *c)
     const uint32_t acquire[] = { 0x00160042u, 0, 0, CTR_CUR_PROCESS };
     CHECK_EQ(request(c, gpu, acquire, 4, out), RL_OK);
     CHECK_EQ(out[1], CTR_OK);
-    if (mode >= 8u) {
-        const uint32_t cmd[] = { mode == 8u ? 0x00190000u : 0x001B0000u };
+    if (mode == 9u) {
+        const uint32_t cmd[] = { 0x001B0000u };
         CHECK_EQ(request(c, gpu, cmd, 1, out), RL_PENDING);
         return;
     }
@@ -869,7 +869,125 @@ TEST(gsp_cache_range_invalidate_accepts_linear_memory_and_vram) { run_vram_right
 TEST(gsp_reset_gpu_core_requires_gpu_rights) { run_vram_rights(5); }
 TEST(gsp_internal_priorities_reject_out_of_range_service_priority) { run_vram_rights(6); }
 TEST(gsp_internal_priorities_reject_out_of_range_queue_priority) { run_vram_rights(7); }
-TEST(gsp_vram_save_with_permission_stops_without_snapshot_dma) { run_vram_rights(8); }
+enum {
+    SNAP_LEFT = CTR_VRAM + 0x273000u,
+    SNAP_RIGHT = CTR_VRAM + 0x2B9800u,
+    SNAP_BOTTOM = CTR_VRAM + 0x4C7800u,
+    SNAP_OTHER = CTR_VRAM + 0x380000u,
+};
+
+static void snapshot_tick(unsigned phase)
+{
+    ctr_gsp_screen top;
+    ctr_lock();
+    ctr_gsp_screen_get(0, &top);
+    uint32_t expected = ctr_gsp_to_phys(phase == 1 ? ctr_read32(BUF + 4) : SNAP_LEFT);
+    uint32_t copied = ctr_read32(SNAP_LEFT);
+    uint64_t ticks = ctr_gsp_next_vblank(&(bool){ false });
+    ctr_gsp_vblank();
+    ctr_write32(BUF, phase);
+    ctr_unlock();
+    CHECK_EQ(top.left, expected);
+    CHECK_EQ(copied, phase == 1 ? 0x11223344u : 0xA1A2A3A4u);
+    CHECK(ticks != 0);
+}
+
+static uint64_t snapshot_blank(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    snapshot_tick(c->r[0]);
+    return (uint64_t)svc(c, 0x09);
+}
+
+static bool snapshot_send(rl_ctx *c, uint32_t gpu, unsigned phase)
+{
+    c->r[0] = 0x31;
+    c->r[1] = TEXT + 4u;
+    c->r[2] = phase;
+    c->r[3] = 0x0FF00000u;
+    c->r[4] = (uint32_t)-2;
+    if (svc(c, 0x08) != RL_OK || c->r[0] != CTR_OK)
+        return false;
+    uint32_t thread = c->r[1], out[12];
+    const uint32_t cmd[] = { phase == 1 ? 0x00190000u : 0x001A0000u };
+    if (request(c, gpu, cmd, 1, out) != RL_OK)
+        return false;
+    bool reply = out[0] == (cmd[0] | 0x40u) && out[1] == CTR_OK;
+    bool latched = ctr_read32(BUF) == phase;
+    c->r[0] = thread;
+    return svc(c, 0x23) == RL_OK && c->r[0] == CTR_OK && reply && latched;
+}
+
+static void snapshot_roundtrip(rl_ctx *c)
+{
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), fb = linear(0xE0000u), out[12];
+    CHECK(gpu != 0 && fb != 0);
+    const uint32_t reg[] = { 0x00130042u, 1, 0, new_event(c) };
+    const uint32_t acquire[] = { 0x00160042u, 0, 0, CTR_CUR_PROCESS };
+    const uint32_t top[] = { 0x00050200u, 0, 1, fb, fb + 0x50000u, 736, 0x21, 1, 0 };
+    const uint32_t bottom[] = { 0x00050200u, 1, 0, fb + 0xA0000u, 0, 736, 1, 0, 0 };
+    CHECK_EQ(request(c, gpu, reg, 4, out), RL_OK);
+    CHECK_EQ(request(c, gpu, acquire, 4, out), RL_OK);
+    CHECK_EQ(request(c, gpu, top, 9, out), RL_OK);
+    CHECK_EQ(request(c, gpu, bottom, 9, out), RL_OK);
+    ctr_write32(BUF + 4, fb);
+    ctr_write32(fb, 0x11223344u);
+    ctr_write32(fb + 736u, 0x55667788u);
+    ctr_write32(fb + 0x50000u, 0x3241ABCDu);
+    ctr_write32(fb + 0xA0000u, 0x8D3EF532u);
+    ctr_write32(SNAP_LEFT, 0xA1A2A3A4u);
+    ctr_write32(SNAP_OTHER, 0x99996666u);
+    CHECK(snapshot_send(c, gpu, 1));
+    ctr_gsp_screen scan;
+    ctr_gsp_screen_get(0, &scan);
+    CHECK_EQ(scan.left, ctr_gsp_to_phys(SNAP_LEFT));
+    CHECK_EQ(scan.right, ctr_gsp_to_phys(SNAP_RIGHT));
+    CHECK_EQ(scan.stride, 720);
+    CHECK_EQ(ctr_read32(SNAP_LEFT + 720u), 0x55667788u);
+    CHECK_EQ(ctr_read32(SNAP_RIGHT), 0x3241ABCDu);
+    CHECK_EQ(ctr_read32(SNAP_BOTTOM), 0x8D3EF532u);
+    for (unsigned phase = 2; phase <= 3; phase++) {
+        if (phase == 3) {
+            const uint32_t changed[] = { 0x00050200u, 0, 1, SNAP_LEFT, SNAP_RIGHT, 720, 0x21, 1, 0 };
+            CHECK_EQ(request(c, gpu, changed, 9, out), RL_OK);
+        }
+        ctr_write32(SNAP_LEFT, 0);
+        ctr_write32(SNAP_OTHER, 0);
+        CHECK(snapshot_send(c, gpu, phase));
+        ctr_gsp_screen_get(0, &scan);
+        CHECK_EQ(scan.left, ctr_gsp_to_phys(fb));
+        CHECK_EQ(scan.right, ctr_gsp_to_phys(fb + 0x50000u));
+        CHECK_EQ(scan.stride, 736);
+        CHECK_EQ(ctr_read32(SNAP_LEFT), 0xA1A2A3A4u);
+        CHECK_EQ(ctr_read32(SNAP_OTHER), 0x99996666u);
+    }
+}
+
+static uint64_t snapshot_guest(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    snapshot_roundtrip(c);
+    return ctr_p.exiting ? RL_PENDING : (uint64_t)svc(c, 0x03);
+}
+
+TEST(gsp_vram_snapshot_copies_pixels_and_restores_twice_at_vblank)
+{
+    static const rl_fn_entry fns[] = {
+        { TEXT, 4, RL_FN_MAY_UNWIND, snapshot_guest },
+        { TEXT + 4, 4, RL_FN_MAY_UNWIND, snapshot_blank },
+    };
+    static const rl_unit unit = {
+        .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 2, .fns = fns,
+        .name = "3ds-gsp-snapshot",
+    };
+    const rl_unit *const units[] = { &unit };
+    if (!T_FIXTURE(boot()))
+        return;
+    CHECK_EQ(rl_units_register(units, 1), 0);
+    uint32_t code = UINT32_MAX;
+    CHECK_EQ(ctr_run_main(TEXT, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+}
 TEST(gsp_reset_gpu_core_with_rights_stops_without_real_reset) { run_vram_rights(9); }
 
 TEST(srv_hands_out_the_gsp_services)

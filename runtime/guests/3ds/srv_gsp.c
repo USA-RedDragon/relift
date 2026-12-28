@@ -57,6 +57,8 @@ typedef struct gsp_queue {
     uint32_t flags;
 } gsp_queue;
 
+static uint8_t saved_vram[CTR_VRAM_SIZE];
+
 static struct {
     uint32_t gx[CTR_GX_REGS_SIZE / 4u];
     uint32_t colour[2][256];
@@ -70,6 +72,11 @@ static struct {
     void *hook_user;
     ctr_gsp_cmdlist last;
     uint64_t lists;
+    ctr_thread *snapshot_waiter;
+    uint32_t snapshot_original[2][7], snapshot_flip[2][7];
+    uint32_t snapshot_screens, snapshot_pending;
+    int32_t snapshot_slot;
+    bool snapshot_saved, snapshot_showing;
 } G;
 
 uint32_t ctr_gsp_to_phys(uint32_t va)
@@ -385,6 +392,12 @@ void ctr_gsp_vblank(void)
                     old = load32(h);
             }
         }
+    for (uint32_t s = 0; s < 2; s++) {
+        if (G.remaining[s] || !(G.snapshot_pending & (1u << s)))
+            continue;
+        buffer_swap(s, G.snapshot_flip[s]);
+        G.snapshot_pending &= ~(1u << s);
+    }
     if (!G.remaining[0] && pdc_vblank_enabled(0x400u)) {
         *reg(0x478u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK0);
@@ -392,6 +405,10 @@ void ctr_gsp_vblank(void)
     if (!G.remaining[1] && pdc_vblank_enabled(0x500u)) {
         *reg(0x578u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK1);
+        if (G.snapshot_waiter) {
+            ctr_wake(G.snapshot_waiter, CTR_OK, -1);
+            G.snapshot_waiter = NULL;
+        }
     }
 }
 
@@ -550,6 +567,10 @@ static int32_t queue_of(const ctr_session *s)
 
 static void drop_queue(uint32_t i)
 {
+    if (G.snapshot_saved && G.snapshot_slot == (int32_t)i) {
+        G.snapshot_saved = false;
+        G.snapshot_showing = false;
+    }
     if (G.q[i].ev)
         ctr_obj_unref(&G.q[i].ev->o);
     G.q[i] = (gsp_queue){ 0 };
@@ -621,6 +642,118 @@ static int gpu_cache_request(rl_ctx *c, ctr_session *s, uint32_t *cmd, bool own_
     }
     if (!size || (vram && size > CTR_VRAM_SIZE - (addr - CTR_VRAM)) || !ctr_mem_ok(addr, size, false))
         return ctr_ipc_unknown(c, s, cmd[0]);
+    reply(cmd, id, CTR_OK);
+    return 0;
+}
+
+typedef struct snapshot_plane {
+    uint8_t *src, *dst;
+    uint32_t source_stride, row_bytes, lines;
+} snapshot_plane;
+
+static bool prepare_snapshot_plane(snapshot_plane *plane, uint32_t addr, uint32_t dst,
+                                   uint32_t stride, uint32_t row_bytes, uint32_t lines)
+{
+    uint64_t from_bytes = (uint64_t)stride * (lines - 1u) + row_bytes;
+    uint8_t *source = addr ? span(addr, from_bytes, false) : NULL;
+    uint8_t *target = span(dst, (uint64_t)row_bytes * lines, true);
+    if (!target || (addr && (!source || stride < row_bytes)))
+        return false;
+    if (source && addr >= CTR_VRAM && addr - CTR_VRAM < CTR_VRAM_SIZE) {
+        if (from_bytes > CTR_VRAM_SIZE - (addr - CTR_VRAM))
+            return false;
+        source = saved_vram + (addr - CTR_VRAM);
+    }
+    *plane = (snapshot_plane){ source, target, stride, row_bytes, lines };
+    return true;
+}
+
+static bool prepare_snapshot(void)
+{
+    static const uint32_t dest[3] = { CTR_VRAM + 0x273000u, CTR_VRAM + 0x2B9800u, CTR_VRAM + 0x4C7800u };
+    static const uint8_t bytes[5] = { 4, 3, 2, 2, 2 };
+    snapshot_plane planes[3] = { 0 };
+    uint32_t original[2][7] = { 0 }, flip[2][7] = { 0 };
+    uint32_t screens = 0;
+    uint8_t *vram = span(CTR_VRAM, CTR_VRAM_SIZE, true);
+    if (!vram)
+        return false;
+    for (uint32_t s = 0; s < 2; s++) {
+        uint32_t base = s ? 0x500u : 0x400u;
+        uint32_t active = *reg(base + 0x78u) & 1u;
+        uint32_t left = *reg(base + (active ? 0x6Cu : 0x68u));
+        uint32_t right = *reg(base + (active ? 0x98u : 0x94u));
+        uint32_t stride = *reg(base + 0x90u), mode = *reg(base + 0x70u) & 0xFFFFu;
+        if (!left && !right && !stride)
+            continue;
+        uint32_t fmt = mode & 7u;
+        if ((left && !ctr_gsp_to_virt(left)) || (right && !ctr_gsp_to_virt(right)) ||
+            fmt == 0 || fmt >= sizeof bytes || !pdc_vblank_enabled(base))
+            return false;
+        bool wide = !s && !(mode & 0x70u);
+        if (wide && stride > UINT32_MAX / 2u)
+            return false;
+        uint32_t src_stride = wide ? stride * 2u : stride;
+        uint32_t row = 240u * bytes[fmt], lines = s ? 320u : 400u, i = s ? 2u : 0u;
+        original[s][0] = original[s][5] = flip[s][0] = flip[s][5] = active;
+        original[s][1] = ctr_gsp_to_virt(left);
+        original[s][2] = ctr_gsp_to_virt(right);
+        original[s][3] = stride;
+        original[s][4] = mode;
+        if (!prepare_snapshot_plane(&planes[i], original[s][1], dest[i], src_stride, row, lines) ||
+            (!s && !prepare_snapshot_plane(&planes[1], original[s][2], dest[1], src_stride, row, lines)))
+            return false;
+        flip[s][1] = dest[i];
+        flip[s][2] = s ? original[s][2] : dest[1];
+        flip[s][3] = row;
+        flip[s][4] = wide ? (mode & ~0x70u) | 0x40u : mode;
+        screens |= 1u << s;
+    }
+    memcpy(saved_vram, vram, sizeof saved_vram);
+    for (uint32_t i = 0; i < 3; i++) {
+        snapshot_plane *p = &planes[i];
+        for (uint32_t y = 0; y < p->lines; y++) {
+            uint8_t *dst = p->dst + (size_t)y * p->row_bytes;
+            if (p->src)
+                memcpy(dst, p->src + (size_t)y * p->source_stride, p->row_bytes);
+            else
+                memset(dst, 0, p->row_bytes);
+        }
+    }
+    memcpy(G.snapshot_original, original, sizeof original);
+    memcpy(G.snapshot_flip, flip, sizeof flip);
+    G.snapshot_pending = G.snapshot_screens = screens;
+    return true;
+}
+
+static int gpu_snapshot_request(rl_ctx *c, ctr_thread *t, ctr_session *s, uint32_t *cmd, int32_t slot)
+{
+    uint32_t id = ctr_ipc_id(cmd[0]);
+    if (id == GPU_RESTORE_VRAM_SYS_AREA && !G.snapshot_saved) {
+        reply(cmd, id, CTR_OK);
+        return 0;
+    }
+    if (G.right != s || G.snapshot_waiter || G.snapshot_pending ||
+        !pdc_vblank_enabled(0x500u) || (G.snapshot_saved && G.snapshot_slot != slot))
+        return ctr_ipc_unknown(c, s, cmd[0]);
+    if (id == GPU_SAVE_VRAM_SYS_AREA) {
+        if (G.snapshot_showing || !prepare_snapshot())
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        G.snapshot_saved = G.snapshot_showing = true;
+        G.snapshot_slot = slot;
+    } else {
+        uint8_t *vram = span(CTR_VRAM, CTR_VRAM_SIZE, true);
+        if (!vram || ((G.snapshot_screens & 1u) && !pdc_vblank_enabled(0x400u)))
+            return ctr_ipc_unknown(c, s, cmd[0]);
+        memcpy(vram, saved_vram, sizeof saved_vram);
+        memcpy(G.snapshot_flip, G.snapshot_original, sizeof G.snapshot_flip);
+        G.snapshot_pending = G.snapshot_screens;
+        G.snapshot_showing = false;
+    }
+    t->wn = 0;
+    t->wdone = false;
+    G.snapshot_waiter = t;
+    ctr_block(t, 0);
     reply(cmd, id, CTR_OK);
     return 0;
 }
@@ -741,10 +874,7 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
             reply(cmd, id, 0xD8202A06u);
             return 0;
         }
-        if (id == GPU_SAVE_VRAM_SYS_AREA)
-            return ctr_ipc_unknown(c, s, cmd[0]);
-        reply(cmd, id, CTR_OK);
-        return 0;
+        return gpu_snapshot_request(c, t, s, cmd, slot);
     }
     case GPU_RESET_GPU_CORE:
         ctr_ipc_req_free(&r);

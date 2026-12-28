@@ -39,8 +39,8 @@ ipc	partial	gsp::Gpu:0x0009	checks mapped own-process linear and VRAM ranges; ex
 ipc	partial	gsp::Gpu:0x0010	success-only; does not apply FCRAM transaction tidemark or access controls (3dbrew GSPGPU:SetAxiConfigQoSMode)
 ipc	partial	gsp::Gpu:0x0011	success-only; does not select logging mode or reset state (3dbrew GSPGPU:SetPerfLogMode)
 ipc	partial	gsp::Gpu:0x0012	returns the reply shape with all-zero words; engine delta and cumulative nanosecond counters are not tracked (3dbrew GSPGPU:GetPerfLog)
-ipc	partial	gsp::Gpu:0x0019	relay flag gate rejects unauthorized sessions; authorized save stops because VRAM snapshot and framebuffer DMA are not implemented
-ipc	partial	gsp::Gpu:0x001A	relay flag gate and no-saved-state no-op are implemented; populated and repeat restore, LCD state, and VBlank ordering are not implemented
+ipc	partial	gsp::Gpu:0x0019	foreground owner saves VRAM and copies active framebuffers, latched at VBlank; exact hardware bank masks, RGBA8 and other rights owners are not established
+ipc	partial	gsp::Gpu:0x001A	foreground owner restores VRAM and latches original scanout, including repeated restore; empty restore is a no-op; precise hardware bank and cross-owner behavior remain unverified
 ipc	partial	gsp::Gpu:0x001B	rejects a caller without GPU rights; the authorized core/GPU reset stops by name
 ipc	partial	gsp::Gpu:0x001C	success-only; no stored force-off field or later 3D LED effect (3dbrew GSPGPU:SetLedForceOff)
 ipc	partial	gsp::Gpu:0x001E	rejects a priority at or above 0x40; lower limits and scheduling behavior are not modeled and in-range settings stop by name
