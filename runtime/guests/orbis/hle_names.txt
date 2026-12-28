@@ -322,6 +322,7 @@ sceImeDialogGetStatus
 sceImeDialogTerm
 sceImeDialogGetResult
 sceImeDialogInit
+sceRandomGetRandomNumber
 sceImeKeyboardOpen
 sceImeKeyboardClose
 sceImeUpdate

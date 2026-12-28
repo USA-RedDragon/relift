@@ -121,6 +121,7 @@ sceSigninDialogUpdateStatus	libSceSigninDialog	ps5
 sceImeDialogGetResult	libSceImeDialog	ps5
 sceImeDialogGetStatus	libSceImeDialog	ps5
 sceImeDialogInit	libSceImeDialog	ps5
+sceRandomGetRandomNumber	libSceRandom	both
 sceImeKeyboardOpen	libSceIme	ps5
 sceImeKeyboardClose	libSceIme	ps5
 sceImeUpdate	libSceIme	ps5

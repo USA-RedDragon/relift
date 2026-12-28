@@ -345,6 +345,7 @@ uint64_t h_scePthreadSetaffinity(rl_orbis_call *k);
 uint64_t h_scePthreadSetprio(rl_orbis_call *k);
 uint64_t h_scePthreadSetspecific(rl_orbis_call *k);
 uint64_t h_scePthreadYield(rl_orbis_call *k);
+uint64_t h_sceRandomGetRandomNumber(rl_orbis_call *k);
 uint64_t h_sceRtcFormatRFC3339(rl_orbis_call *k);
 uint64_t h_sceRtcGetCurrentClock(rl_orbis_call *k);
 uint64_t h_sceRtcGetCurrentClockLocalTime(rl_orbis_call *k);

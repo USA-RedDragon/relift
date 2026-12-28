@@ -159,6 +159,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceRandomGetRandomNumber",
     "sceAmprAmmGiveDirectMemory",
     "sceAmprAprCommandBufferConstructor",
     "sceAmprAprCommandBufferReadFile",
@@ -344,6 +345,36 @@ TEST(orbis_nid_lookup_reaches_both_ends_of_the_import_inventory)
     const rl_orbis_hle *first = rl_orbis_hle_table, *last = first + count - 1;
     CHECK(rl_orbis_hle_find(first->nid) == first);
     CHECK(rl_orbis_hle_find(last->nid) == last);
+}
+
+TEST(orbis_random_number_checks_the_full_range_and_fills_only_requested_bytes)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x3c8ee32198f8a5c1));
+    CHECK(h && h->profiles == RL_ORBIS_HLE_BOTH && h->library && !strcmp(h->library, "libSceRandom"));
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint64_t dst = DATA + RL_ORBIS_PAGE - 64;
+    uint8_t first[64], second[64];
+    rl_st64(rl_orbis_mem(), dst - 8, 73);
+    rl_orbis_call k = { .a = { dst, 64 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK(rl_orbis_read(dst, first, sizeof first));
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK(rl_orbis_read(dst, second, sizeof second));
+    CHECK(memcmp(first, second, sizeof first));
+    CHECK_EQ(rl_orbis_ld64(dst - 8), 73);
+    k.a[1] = 65;
+    CHECK_EQ(h->fn(&k), UINT32_C(0x817c0016));
+    k.a[1] = UINT64_MAX;
+    CHECK_EQ(h->fn(&k), UINT32_C(0x817c0016));
+    k.a[1] = 0;
+    CHECK_EQ(h->fn(&k), 0);
+    k.a[0] = 0;
+    CHECK_EQ(h->fn(&k), 0);
+    k.a[1] = 1;
+    CHECK_EQ(h->fn(&k), UINT32_C(0x817c0016));
+    CHECK(rl_orbis_read(dst, first, sizeof first));
+    CHECK(!memcmp(first, second, sizeof first));
 }
 
 TEST(orbis_the_nid_table_holds_the_imports_sorted)
@@ -2939,6 +2970,23 @@ static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
     int st = 0;
     waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + WTERMSIG(st);
+}
+
+static int random_unwritable(void *arg)
+{
+    (void)arg;
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x3c8ee32198f8a5c1));
+    rl_orbis_call k = { .a = { DATA + RL_ORBIS_PAGE - 1, 2 } };
+    return (int)h->fn(&k);
+}
+
+TEST(orbis_random_number_stops_at_an_unwritable_tail)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    char out[2048];
+    CHECK_EQ(in_child(random_unwritable, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "sceRandomGetRandomNumber: unwritable destination"));
 }
 
 #ifdef __linux__

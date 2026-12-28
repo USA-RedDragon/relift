@@ -82,6 +82,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x3b1f62d1cecbe70dull, "scePthreadRwlockRdlock", h_scePthreadRwlockRdlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0x3b2e88a7082d60e9ull, "lseek", h_lseek, NULL, RL_ORBIS_HLE_BOTH },
     { 0x3ba216d7f0f09bfcull, "sceUserServiceGetAccessibilityZoomFollowFocus", h_sceUserServiceGetAccessibilityZoomFollowFocus, "libSceUserService", RL_ORBIS_HLE_PS5 },
+    { 0x3c8ee32198f8a5c1ull, "sceRandomGetRandomNumber", h_sceRandomGetRandomNumber, "libSceRandom", RL_ORBIS_HLE_BOTH },
     { 0x3cc55e85295f67deull, "sceImeKeyboardClose", h_sceImeKeyboardClose, "libSceIme", RL_ORBIS_HLE_PS5 },
     { 0x3e34b9b804b0715full, "sceVideoOutSetBufferAttribute2", h_sceVideoOutSetBufferAttribute2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x3eb747bae0de9216ull, "scePthreadKeyDelete", h_scePthreadKeyDelete, "libkernel", RL_ORBIS_HLE_PS5 },

@@ -509,6 +509,23 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     return 0;
 }
 
+uint64_t h_sceRandomGetRandomNumber(rl_orbis_call *k)
+{
+    uint64_t dst = k->a[0], size = k->a[1];
+    uint8_t bytes[64];
+    if (!size)
+        return 0;
+    if (!dst || size > sizeof bytes)
+        return UINT32_C(0x817c0016);
+    if (!rl_orbis_guest_accessible(dst, size, RL_VM_W))
+        rl_orbis_stop("orbis-random", "sceRandomGetRandomNumber: unwritable destination");
+    if (!rl_host_random(bytes, size))
+        rl_orbis_stop("orbis-random", "sceRandomGetRandomNumber: host entropy unavailable");
+    if (!rl_orbis_write(dst, bytes, size))
+        rl_orbis_stop("orbis-random", "sceRandomGetRandomNumber: destination write failed");
+    return 0;
+}
+
 const rl_orbis_hle *rl_orbis_hle_find(uint64_t nid)
 {
     size_t lo = 0, hi = rl_orbis_hle_count;
@@ -749,7 +766,6 @@ static const struct {
     { UINT64_C(0x3351a66b5a1cac61), 17, "scePlayGoOpen" },
     { UINT64_C(0xe0001c4d4f51dd73), 17, "scePlayGoSetInstallSpeed" },
     { UINT64_C(0x30f7b411e04633f1), 17, "scePlayGoTerminate" },
-    { UINT64_C(0x3c8ee32198f8a5c1), 18, "sceRandomGetRandomNumber" },
     { UINT64_C(0xd7c076352d72f545), 19, "sceRtcGetCurrentTick" },
     { UINT64_C(0x6c311554fe1b4e34), 19, "sceRtcSetTime_t" },
     { UINT64_C(0x60188875c0cfaf1b), 20, "sceShareFeaturePermit" },
