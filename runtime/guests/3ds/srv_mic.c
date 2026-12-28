@@ -76,9 +76,13 @@ static void capture(void)
 static bool store(uint32_t offset, const void *bytes, uint32_t n)
 {
     ctr_memblock *owner = m.block->has_shm ? m.block : m.block->backing;
-    if (!owner || !owner->has_shm || owner->private_map)
+    if (!owner || !owner->has_shm || offset > m.size || n > m.size - offset ||
+        m.block->backing_offset > owner->size || m.size > owner->size - m.block->backing_offset)
         return false;
-    memcpy((uint8_t *)owner->shm.host + m.block->backing_offset + offset, bytes, n);
+    uint32_t pos = m.block->backing_offset + offset;
+    if (owner->private_map)
+        return owner->mapped && rl_vm_kernel_write_checked(&ctr_p.vm, owner->mapped + pos, bytes, n) == 0;
+    memcpy(owner->shm.host + pos, bytes, n);
     return true;
 }
 

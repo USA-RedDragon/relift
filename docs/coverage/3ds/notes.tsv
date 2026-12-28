@@ -15,7 +15,7 @@ ipc	partial	ir:rst:0x0003	stops local samples only; no hardware power-down or ca
 ipc	partial	ir:rst:0x0002	calibrated input only, delivered at display boundaries; raw C-stick values require hardware samples
 ipc	partial	ir:u:0x0003 ir:u:0x0005 ir:u:0x0007 ir:u:0x000E	disconnected IrDA; transmit completion uses ten bits per byte at display boundaries, no peer, variable receive or incoming frame events
 registers	partial	0x10202000	GSP HWRegs top and bottom LCD Fill Color only; no parallax, timing, ABL, dither or calibration registers
-ipc	partial	mic:u:0x0001	requires a writable buffer with a single retained shared backing; private copies and unbacked address ranges are unsupported
+ipc	partial	mic:u:0x0001	retained writable shared buffers include private fallback maps; ranges without a retained backing are unsupported
 ipc	partial	mic:u:0x0008 mic:u:0x000D	gain and clamp settings read back but analog processing is not modeled
 ipc	partial	csnd:SND:0x0001 csnd:SND:0x0003 csnd:SND:0x0005 csnd:SND:0x000C	libctru shared lists with PCM8/16, channels 8..31, no capture, IMA or PSG; playback advances in blocks at display ticks
 ipc	partial	dsp::DSP:0x0001 dsp::DSP:0x0003	bounded empty-read and full-write waits for direct lifted images only, not pipe components or external producers
@@ -92,3 +92,4 @@ gpu	partial	gpuext:0x10400478 gpuext:0x10400578	Framebuffer selection and write-
 gpu	partial	pica:0x0252 pica:0x0254	geometry subdivision mode: MISC0 = 1 and MISC1 (2 Loop, 3 Catmull-Clark) select the variable-size input layout of the loaded geometry program; what the unit does in that mode with no program loaded is undocumented and not modelled
 gpu	partial	pica:0x0289 pica:0x028B pica:0x028C	geometry input layout: the point- and variable-mode register order and the EMIT slot order (0,1,2 or 0,2,1 by winding) are assumed, not yet confirmed by a hardware capture or homebrew test
 ipc	partial	hid:USER:0x0001	hid:SPVR writes CFG 0x40000 for this boot only; upper halfword behavior is unknown and stops before any write
+ipc	partial	dsp::DSP:0x001F	empty virtual headphone jack only; no insertion source or forced output routing

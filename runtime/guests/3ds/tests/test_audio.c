@@ -141,6 +141,102 @@ static const rl_audio_backend mic_backend = {
     .name = "3ds-mic", .input_open = input_open, .input_read = input_read, .input_close = input_close
 };
 
+TEST(csnd_publishes_channel_and_capture_records_at_supplied_offsets)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "csnd:SND"), reply[16];
+    CHECK(h);
+    uint32_t init[] = {0x10140, 0x1000, 0x100, 0x120, 0x300, 0x340};
+    CHECK_EQ(request(c, h, init, 6, reply), RL_OK);
+    CHECK_EQ(reply[1], CTR_OK);
+    CHECK_EQ(reply[2], 0x4000000);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), reply[4], CTR_K_MEMBLOCK);
+    CHECK(block);
+    uint32_t mem = CTR_SHARED_BASE;
+    CHECK_EQ(ctr_memblock_map(block, mem, 3), CTR_OK);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x50000}), 0xffffff00);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x70000}), 0);
+    ctr_write32(mem + 0x300, 0x112233ff);
+    ctr_write32(mem + 0x304, 0xdeadbeef);
+    ctr_write32(mem + 0x308, 0x89abcdef);
+    ctr_write32(mem + 0x12c, 0x123456ff);
+    ctr_write32(mem + 0x130, 0xee000000);
+    ctr_write32(mem, 0xb0020);
+    ctr_write32(mem + 8, 9);
+    ctr_write32(mem + 12, 0xffe1);
+    ctr_write32(mem + 16, 42);
+    ctr_write32(mem + 32, 0x300ffff);
+    call(c, h, (uint32_t[]){0x30040, 0});
+    CHECK_EQ(ctr_read32(mem + 4), 1);
+    CHECK_EQ(ctr_read32(mem + 0x12c), 0x12345600);
+    CHECK_EQ(ctr_read32(mem + 0x130), 0xee2affe1);
+    CHECK_EQ(ctr_read32(mem + 0x300), 0x11223300);
+    CHECK_EQ(ctr_read32(mem + 0x304), 0);
+    CHECK_EQ(ctr_read32(mem + 0x308), 0x89abcdef);
+    CHECK_EQ(ctr_memblock_unmap(block, mem), CTR_OK);
+    call(c, h, (uint32_t[]){0x20000});
+}
+
+TEST(mic_writes_through_private_mapping_and_follows_unmap)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t m = service(c, "mic:u"), h, out[16], va = CTR_SHARED_BASE;
+    CHECK(m);
+    CHECK_EQ(ctr_memblock_create(0, CTR_PAGE, 3, 3, &h), CTR_OK);
+    ctr_memblock *block = ctr_handle_kind(ctr_self(c), h, CTR_K_MEMBLOCK);
+    CHECK(block);
+    uint64_t size = block->shm.size;
+    block->shm.size = 0;
+    uint32_t result = ctr_memblock_map(block, va, CTR_PERM_R);
+    block->shm.size = size;
+    CHECK_EQ(result, CTR_OK);
+    CHECK(block->private_map);
+    CHECK_EQ(request(c, m, (uint32_t[]){0x10042, CTR_PAGE, 0, h}, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    call(c, m, (uint32_t[]){0x30140, 1, 0, 4, 8, 0});
+    ctr_mic_tick(16384);
+    CHECK_EQ(ctr_read32(va + 4), UINT32_MAX);
+    CHECK_EQ(ctr_read32(va + CTR_PAGE - 4), 8);
+    CHECK_EQ(ctr_memblock_unmap(block, va), CTR_OK);
+    uint32_t next;
+    CHECK_EQ(ctr_memblock_create(0, CTR_PAGE, 3, 3, &next), CTR_OK);
+    ctr_memblock *replacement = ctr_handle_kind(ctr_self(c), next, CTR_K_MEMBLOCK);
+    CHECK_EQ(ctr_memblock_map(replacement, va, 3), CTR_OK);
+    ctr_write32(va + 8, 0xdeadbeef);
+    ctr_mic_tick(16384);
+    CHECK_EQ(ctr_read32(va + 8), 0xdeadbeef);
+    CHECK_EQ(ctr_memblock_unmap(replacement, va), CTR_OK);
+    CHECK_EQ(ctr_memblock_map(block, va, 3), CTR_OK);
+    CHECK_EQ(ctr_read32(va + 8), UINT32_MAX);
+    CHECK_EQ(ctr_read32(va + CTR_PAGE - 4), 12);
+    call(c, m, (uint32_t[]){0x20000});
+    CHECK_EQ(ctr_memblock_unmap(block, va), CTR_OK);
+    CHECK_EQ(ctr_handle_close(next), CTR_OK);
+    CHECK_EQ(ctr_handle_close(h), CTR_OK);
+    CHECK_EQ(ctr_handle_close(m), CTR_OK);
+}
+
+TEST(dsp_headphone_status_is_independent_of_component_occupancy)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP"), out[16];
+    CHECK(h);
+    CHECK_EQ(request(c, h, (uint32_t[]){0x1f0000}, 1, out), RL_OK);
+    CHECK_EQ(out[0], 0x1f0080);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0);
+    component();
+    CHECK_EQ(call(c, h, (uint32_t[]){0x1100c2, 0x308, 255, 255, 0x308a, BUF}), 1);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x1f0000}), 0);
+    call(c, h, (uint32_t[]){0x120000});
+}
+
 TEST(csnd_capture_units_are_exclusive_and_reusable)
 {
     if (!T_FIXTURE(boot()))

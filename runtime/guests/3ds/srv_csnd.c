@@ -14,13 +14,15 @@
 
 typedef struct channel {
     bool playing;
+    uint16_t predictor;
+    uint8_t step;
     uint32_t flags, volumes, pa[2], size[2], pos, block;
     uint64_t phase;
 } channel;
 
 static channel channels[32];
 static ctr_memblock *shared;
-static uint32_t limit, info;
+static uint32_t limit, info, capture_info;
 static bool acquired;
 static bool leased[2];
 static rl_audio_out *out;
@@ -47,7 +49,7 @@ void ctr_csnd_close(void)
 static int initialize(ctr_call *k)
 {
     uint32_t *p = k->cmd;
-    if (shared || k->r.normal != 5 || p[1] > 0x20000 || p[2] > 0x10000 || p[2] < 32 || (p[2] & 31) ||
+    if (shared || p[0] != 0x10140 || p[1] > 0x20000 || p[2] > 0x10000 || p[2] < 32 || (p[2] & 31) ||
         p[3] > p[1] || p[4] > p[1] || p[5] > p[1] || p[2] + 8 > p[3] || p[3] + 384 > p[4] ||
         p[4] + 16 > p[5] || p[5] + 60 > p[1])
         return ctr_reply(k, CTR_INVALID_SIZE, 1);
@@ -59,11 +61,25 @@ static int initialize(ctr_call *k)
         ctr_obj_unref(&mutex->o);
         return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
     }
+    uint32_t lock = 0, memory = 0;
+    uint32_t result = ctr_handle_add(&mutex->o, &lock);
+    ctr_obj_unref(&mutex->o);
+    if (result == CTR_OK)
+        result = ctr_handle_add(&shared->o, &memory);
+    if (result != CTR_OK) {
+        if (lock)
+            ctr_handle_close(lock);
+        ctr_csnd_close();
+        return ctr_reply(k, result, 1);
+    }
     limit = p[2];
     info = p[3];
-    ctr_obj *handles[] = { &mutex->o, &shared->o };
-    ctr_reply_handles(k, CTR_OK, 1, handles, 2);
-    ctr_obj_unref(&mutex->o);
+    capture_info = p[4];
+    p[0] = ctr_ipc_header(1, 1, 3);
+    p[1] = CTR_OK;
+    p[2] = 0x4000000;
+    p[3] = lock;
+    p[4] = memory;
     return 0;
 }
 
@@ -199,8 +215,22 @@ void ctr_csnd_tick(uint64_t ticks)
 
 static void status(uint32_t mem)
 {
-    for (unsigned i = 8; i < 32; i++)
-        ctr_write32(mem + info + (i - 8) * 12, channels[i].playing);
+    for (unsigned i = 8; i < 32; i++) {
+        const channel *c = &channels[i];
+        uint32_t addr = mem + info + (i - 8) * 12;
+        uint8_t playing = c->playing;
+        uint8_t state[] = {(uint8_t)c->predictor, (uint8_t)(c->predictor >> 8), c->step};
+        ctr_write(addr, &playing, 1);
+        ctr_write(addr + 4, state, sizeof state);
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!leased[i])
+            continue;
+        uint32_t addr = mem + capture_info + 8 * i;
+        uint8_t idle = 0;
+        ctr_write(addr, &idle, 1);
+        ctr_write32(addr + 4, 0);
+    }
 }
 
 static const char *command(uint32_t mem, uint32_t a, unsigned id)
@@ -231,6 +261,10 @@ static const char *command(uint32_t mem, uint32_t a, unsigned id)
     case 4: c->flags = (c->flags & ~0xC00u) | (param & 3) << 10; break;
     case 8: c->flags = (c->flags & 65535) | param << 16; break;
     case 9: c->volumes = param; break;
+    case 11:
+        c->predictor = (uint16_t)param;
+        c->step = ctr_read32(a + 16) & 0x7f;
+        break;
     case 14:
         *c = (channel){ .flags = flags, .playing = (flags & 0x4000) != 0, .volumes = param,
                         .pa = { ctr_read32(a + 20), ctr_read32(a + 24) },

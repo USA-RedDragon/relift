@@ -613,6 +613,15 @@ static int address(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/** @brief The virtual console has an empty jack, independent of the host audio device. */
+static int headphone_status(ctr_call *k)
+{
+    if (k->cmd[0] != 0x1f0000)
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    k->cmd[2] = 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
 static int occupied(ctr_call *k)
 {
     if (k->cmd[0] != 0x210000)
@@ -665,6 +674,7 @@ static const ctr_cmd dsp_cmds[] = {
     { 0x0017, "SetSemaphoreMask", set_mask },
     { 0x0018, "GetPhysicalAddress", address },
     { 0x0019, "GetVirtualAddress", address },
+    { 0x001F, "GetHeadphoneStatus", headphone_status },
     { 0x0021, "GetIsDspOccupied", occupied },
 };
 /// coverage:end
