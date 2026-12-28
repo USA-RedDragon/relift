@@ -822,6 +822,41 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### Nintendo 3DS (`3ds`)
 
+#### Camera context and configuration measurements
+
+The [camera command table](https://3dbrew.org/wiki/Camera_Services) gives the wire format. Use authored homebrew to compare a fresh session before initialization, an initialized session, and the same session after finalization. Record the exact response and whether the previous configuration survives a refused call. The software-only camera context patches remain withheld; the following rows are not implemented:
+
+- `cam:u:0x0014` (SwitchContext): check selection before initialization, after finalization, and with empty camera masks and out-of-range selectors.
+- `cam:u:0x001D` (FlipImage): check the result and state retention for undocumented flip values and empty or out-of-range target masks.
+- `cam:u:0x001E` (SetDetailSize): check negative width, height and crop values separately. [3dbrew](https://3dbrew.org/wiki/CAMU:SetDetailSize) documents signed fields; the [Azahar implementation](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/service/cam/cam.cpp) reads them as unsigned.
+- `cam:u:0x001F` (SetSize): check the result and state retention for undocumented size values and empty or out-of-range target masks.
+- `cam:u:0x0022` (SetEffect): check the result and state retention for undocumented effect values and empty or out-of-range target masks.
+- `cam:u:0x0025` (SetOutputFormat): check the result and state retention for undocumented format values and empty or out-of-range target masks.
+
+#### Service lifecycle and error measurements
+
+Use only authored clients. Record request and reply words, event state, and any state change across session close and process exit. The [NDM](https://www.3dbrew.org/wiki/NDM_Services), [PTM](https://www.3dbrew.org/wiki/PTM_Services) and [service manager](https://3dbrew.org/wiki/Services) packet tables do not settle these cases. See also the relift [port](docs/coverage/3ds/SRV-PORTS.md) and [notification](docs/coverage/3ds/SRV-NOTIFICATIONS.md) notes.
+
+| IPC row ID | Missing console behavior |
+| --- | --- |
+| `ndm:u:0x0001`, `ndm:u:0x0002` | Lock-owner precedence and the result of re-entering or leaving modes without a preceding transition. |
+| `ndm:u:0x0004`, `ndm:u:0x0005` | Repeated lock and unmatched unlock by the same PID versus a second PID; release on owner exit. |
+| `ndm:u:0x0006`, `ndm:u:0x0007` | Results and effects of empty or invalid masks, unmatched resumes, and overlapping suspensions from distinct PIDs. |
+| `ndm:u:0x0008`, `ndm:u:0x0009` | The effect and transition timing of each scheduler flag; unmatched resume and requester exit. |
+| `ndm:u:0x000A`, `ndm:u:0x000B`, `ndm:u:0x000D` | Current, target and per-daemon state during a real transition, not just a steady offline state. |
+| `ndm:u:0x000E`, `ndm:u:0x000F` | Check the process count against the system count using two clients, and check whether their contributions survive disconnect or exit. |
+| `ndm:u:0x0017` | When a MAC filter exists, which state is cleared and which event or error is visible to the caller. |
+| `ptm:u:0x0001`, `ptm:u:0x0002`, `ptm:u:0x0003`, `ptm:u:0x0004` | Alarm registration ownership, output and event signaling before and after set/fire/cancel, and effects of closing the registering session. |
+| `ptm:u:0x000A`, `ptm:u:0x000F` | Reply fields, mapped buffer access and behavior for empty or short buffers and dates outside the recorded history; no save mutation. |
+| `ptm:u:0x000D`, `ptm:u:0x000E` | Accepted mode values, initial mode and persistence across session close; no save mutation. |
+| `srv::0x0004`, `srv::0x0007`, `srv::0x0008` | Cross-process name ownership and removal at process death, plus access checks, waiter order and wake results on blocking named-port lookup. |
+| `ac:u:0x003E` | Compare self, another client and an absent PID before and after an asynchronous connection; record the result separately from the connected boolean. |
+| `ac:u:0x0040` | Determine accepted versions, which requests change with the version and whether the setting persists after all sessions close. |
+| `err:f:0x0001` | Compare the reply and terminal state of the documented logged case against a fatal report; distinguish retail and development behavior. |
+| `err:f:0x0002` | Check maximum and empty lengths, overwrite and retention at close, and which subsequent reports display the string. |
+| `fs:USER:0x085A`, `fs:USER:0x085B` | On a read-only synthetic archive, determine initial priority, valid range, invalid-handle behavior and whether a second archive handle shares the priority. |
+| `fs:USER:File:0x0C01` | Check oversized requests, the result at and beyond logical end of file, and whether a subfile view limits availability to its own bounds. |
+
 #### I/O blocks visible to applications (check first)
 
 An ordinary ARM11 application does not inherit a system module's I/O mappings. A [process mapping](https://www.3dbrew.org/wiki/Memory_layout) needs permission in its [extended header](https://www.3dbrew.org/wiki/NCCH/Extended_Header). These are physical bases from the [I/O overview](https://www.3dbrew.org/wiki/IO_Registers), not guest pointers. All remain open in [registers.tsv](docs/coverage/3ds/registers.tsv).
