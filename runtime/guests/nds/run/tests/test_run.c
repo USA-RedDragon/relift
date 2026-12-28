@@ -1494,6 +1494,52 @@ TEST(dsi_handover_limits_console_id_to_system_base_tools)
     }
 }
 
+TEST(nds_boot_writes_an_empty_device_list_for_a_twl_cart_without_storage_rights)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x1600];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    const uint32_t list = DSI_ARM7I_RAM + 0x20;
+    put32(image + 0x1D4, list);
+    put32(image + 0x1DC, 0x424);
+    memset(image + DSI_ARM7I_OFF + 0x1C, 0x5A, 0x408);
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, list - 4, 4), 0x5A5A5A5Au);
+    for (uint32_t i = 0; i < 0x400; i += 4)
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, list + i, 4), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, list + 0x400, 4), 0x5A5A5A5Au);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_twl_device_list_accepts_private_wram_and_main_ram_aliases)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x1600];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    put32(image + 0x1DC, 0x424);
+    memset(image + DSI_ARM7I_OFF + 0x1C, 0x5A, 0x408);
+    static const uint32_t ram[] = {0x03800000u, DSI_ARM7I_RAM, DSI_ARM7I_RAM};
+    static const uint32_t list[] = {0x03800020u, 0x0CE80020u, 0x0DE80020u};
+    for (unsigned i = 0; i < sizeof list / sizeof list[0]; i++) {
+        put32(image + 0x1D8, ram[i]);
+        put32(image + 0x1D4, list[i]);
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, ram[i] + 0x1C, 4), 0x5A5A5A5Au);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, ram[i] + 0x20, 4), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, ram[i] + 0x41C, 4), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, ram[i] + 0x420, 4), 0x5A5A5A5Au);
+        rl_nds_run_free(&r);
+    }
+}
+
 TEST(nds_mode_dsi_hardware_keeps_only_the_documented_arm7_ports)
 {
     static rl_nds_run r;
@@ -1519,6 +1565,45 @@ TEST(nds_mode_dsi_hardware_keeps_only_the_documented_arm7_ports)
     }
 }
 
+TEST(nds_twl_device_list_rejects_a_destination_outside_supported_ram)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    static const uint32_t invalid[] = {0x04004000u, 0x0380EFFCu, 0x02FFBFFCu, 0x0CFFBFFCu, 0xFFFFFFFCu};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        put32(g_dsi_rom + 0x1D4, invalid[i]);
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), -1);
+    }
+}
+
+TEST(nds_twl_device_list_leaves_other_title_profiles_untouched)
+{
+    static rl_nds_run r;
+    static uint8_t image[0x1600];
+    CHECK_EQ(init_dsi(&r, 2, 7, "auto"), 0);
+    rl_nds_run_free(&r);
+    memcpy(image, g_dsi_rom, sizeof g_dsi_rom);
+    g_prog.rom = image;
+    g_prog.rom_len = sizeof image;
+    put32(image + 0x1D4, DSI_ARM7I_RAM + 0x20);
+    put32(image + 0x1DC, 0x424);
+    memset(image + DSI_ARM7I_OFF + 0x20, 0x5A, 0x400);
+    static const uint8_t modes[][2] = {{0, 8}, {0, 16}, {4, 0}};
+    for (unsigned i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+        image[0x234] = modes[i][0];
+        image[0x1B4] = modes[i][1];
+        CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+        CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, DSI_ARM7I_RAM + 0x20, 4), 0x5A5A5A5Au);
+        rl_nds_run_free(&r);
+    }
+    CHECK_EQ(rl_settings_set("console.mode", "ds"), RL_SETTING_OK);
+    image[0x234] = image[0x1B4] = 0;
+    put32(image + 0x1D4, 0x04004000u);
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    CHECK(!rl_nds_is_dsi(r.m));
+    rl_nds_run_free(&r);
+}
 TEST(nds_run_checks_dsi_boot_areas_before_copying_any_binary)
 {
     static rl_nds_run r;

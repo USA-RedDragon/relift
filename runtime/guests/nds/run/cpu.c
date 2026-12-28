@@ -822,6 +822,26 @@ static void dsi_settings(rl_nds *m, const rl_nds_program *p)
     rl_nds_dsi_set_tsc_mode(m, p->rom_len > 0x1BF && (p->rom[0x1BF] & 1));
 }
 
+enum { DSI_CART_DEVICE_LIST_SIZE = 0x400 };
+
+/** @brief Validates the empty cart device list destination, or sets zero for a profile without this boot step. */
+static bool dsi_cart_device_list_addr(const rl_nds_program *p, uint32_t *out)
+{
+    *out = 0;
+    uint32_t addr = hdr32(p, 0x1D4);
+    if (!addr || p->rom[0x234] != 0 || (hdr32(p, 0x1B4) & 0x18u))
+        return true;
+    if ((addr >> 24) == 0x0C || (addr >> 24) == 0x0D)
+        addr = (addr & 0x00FFFFFFu) | 0x02000000u;
+    const uint64_t end = (uint64_t)addr + DSI_CART_DEVICE_LIST_SIZE;
+    bool main = addr >= 0x02004000u && end <= 0x02FFC000u && !(addr < 0x023FF000u && end > 0x023FEE00u);
+    bool private_wram = addr >= 0x03800000u && end <= 0x0380F000u;
+    if (!main && !private_wram)
+        return false;
+    *out = addr;
+    return true;
+}
+
 /**
  * @brief The cartridge's ARM9i and ARM7i binaries at their RAM addresses (header 0x1C0 and 0x1D0), and the header
  * copies of the DSi boot RAM (GBATEK "BIOS RAM Usage", DSi): the full header at 0x02FFC000 as for a cartridge and at
@@ -829,7 +849,7 @@ static void dsi_settings(rl_nds *m, const rl_nds_program *p)
  *
  * coverage: nds/dsi cartridge.twl.areas memory.boot.ram memory.boot.header bios.ram
  */
-static int dsi_load(rl_nds *m, const rl_nds_program *p)
+static int dsi_load(rl_nds *m, const rl_nds_program *p, uint32_t device_list)
 {
     static const size_t at[2] = {0x1C0, 0x1D0};
     for (unsigned cpu = 0; cpu < 2; cpu++) {
@@ -839,6 +859,10 @@ static int dsi_load(rl_nds *m, const rl_nds_program *p)
         if ((uint64_t)off + size > p->rom_len)
             return -1;
         load(m, cpu, ram, p->rom + off, size);
+    }
+    if (device_list) {
+        static const uint8_t empty[DSI_CART_DEVICE_LIST_SIZE] = {0};
+        load(m, RL_NDS_ARM7, device_list, empty, sizeof empty);
     }
     load(m, RL_NDS_ARM9, 0x02FFC000u, p->rom, 0x1000);
     load(m, RL_NDS_ARM9, 0x02FFE000u, p->rom, 0x1000);
@@ -870,12 +894,17 @@ static int boot_memory(rl_nds_run *r)
     int dsi = console_mode(p);
     if (dsi < 0)
         return -1;
+    uint32_t device_list = 0;
     if ((dsi && !dsi_load_areas(p)) ||
         (!dsi && (p->rom[0x12] & 2u) && (hdr32(p, 0x2C) > 0x280000u || hdr32(p, 0x3C) > 0x40000u))) {
         rl_log(RL_LOG_ERROR, "nds", "invalid DSi cartridge load area or entry point");
         return -1;
     }
     if (dsi) {
+        if (!dsi_cart_device_list_addr(p, &device_list)) {
+            rl_log(RL_LOG_ERROR, "nds", "unsupported DSi cartridge device list destination 0x%08x", hdr32(p, 0x1D4));
+            return -1;
+        }
         rl_nds_set_dsi(m, true);
         dsi_settings(m, p);
     } else if (p->rom[0x12] & 2u) {
@@ -892,7 +921,7 @@ static int boot_memory(rl_nds_run *r)
         load(m, cpu, ram, p->rom + off, size);
         r->cpu[cpu].entry = entry;
     }
-    if (dsi && dsi_load(m, p) != 0) {
+    if (dsi && dsi_load(m, p, device_list) != 0) {
         rl_log(RL_LOG_ERROR, "nds", "the cartridge's ARM9i or ARM7i binary lies outside the image");
         return -1;
     }
