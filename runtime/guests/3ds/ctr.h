@@ -494,6 +494,7 @@ int ctr_run_main(uint32_t entry, int32_t prio, uint32_t *code);
 int ctr_thread_start(ctr_thread *t);
 /** @brief t waits on its wait (wobj or warb) until it is satisfied or deadline (host ns, 0: none) passes. */
 void ctr_block(ctr_thread *t, uint64_t deadline);
+bool ctr_external_wait(ctr_thread *t, void (*wait)(void *), void *arg);
 /** @brief t's wait is satisfied with result and index: it becomes ready. */
 void ctr_wake(ctr_thread *t, uint32_t result, int32_t index);
 /** @brief The holder of a core gives it up to a better thread when there is one (an SVC's end). */

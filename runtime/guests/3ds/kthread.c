@@ -223,6 +223,24 @@ void ctr_block(ctr_thread *t, uint64_t deadline)
     take_core(t, false);
 }
 
+bool ctr_external_wait(ctr_thread *t, void (*wait)(void *), void *arg)
+{
+    t->state = CTR_TS_WAITING;
+    leave_core(t);
+    ctr_unlock();
+    wait(arg);
+    ctr_lock();
+    if (ctr_p.exiting)
+        return false;
+    make_ready(t, false);
+    while (!ctr_p.exiting && ctr_p.cores[t->core].holder != t)
+        pthread_cond_wait(&t->cv, &ctr_p.lock);
+    if (ctr_p.exiting)
+        return false;
+    t->state = CTR_TS_RUNNING;
+    return true;
+}
+
 void ctr_resched_point(ctr_thread *t)
 {
     if (ctr_p.exiting)

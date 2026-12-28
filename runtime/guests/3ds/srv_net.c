@@ -21,17 +21,44 @@ static bool buffer_request(const ctr_call *k)
     return block->size == k->cmd[1] && block->other_perm == (CTR_PERM_R | CTR_PERM_W);
 }
 
-static struct soc_socket {
+struct soc_endpoint {
     rl_net_sock *host;
+    unsigned refs;
+};
+
+static struct soc_socket {
+    struct soc_endpoint *endpoint;
     uint8_t type, flags;
     bool bound;
 } sockets[64];
 static ctr_session *socket_owner;
 
+#if !defined(__wasm__)
+static void release_endpoint(struct soc_endpoint *endpoint)
+{
+    if (endpoint && --endpoint->refs == 0) {
+        rl_net_close(endpoint->host);
+        free(endpoint);
+    }
+}
+
+static bool install_endpoint(struct soc_socket *slot, rl_net_sock *host, uint8_t type, bool bound)
+{
+    struct soc_endpoint *endpoint = malloc(sizeof *endpoint);
+    if (!endpoint) {
+        rl_net_close(host);
+        return false;
+    }
+    *endpoint = (struct soc_endpoint){ .host = host, .refs = 1 };
+    *slot = (struct soc_socket){ .endpoint = endpoint, .type = type, .bound = bound };
+    return true;
+}
+#endif
+
 static void close_socket(struct soc_socket *slot)
 {
 #if !defined(__wasm__)
-    rl_net_close(slot->host);
+    release_endpoint(slot->endpoint);
 #endif
     *slot = (struct soc_socket){0};
 }
@@ -196,7 +223,7 @@ static int bind_loopback_datagram(struct soc_socket *slot)
     if (slot->bound)
         return 0;
     int error = 0;
-    if (!rl_net_bind(slot->host, 0x7F000001u, 0, &error))
+    if (!rl_net_bind(slot->endpoint->host, 0x7F000001u, 0, &error))
         return error;
     slot->bound = true;
     return 0;
@@ -212,14 +239,16 @@ static int socket_open(ctr_call *k)
     if (slot == sizeof sockets / sizeof sockets[0])
         return socket_result(k, -33);
     uint8_t type = (uint8_t)k->cmd[2];
-    rl_net_sock *host = NULL;
-#if !defined(__wasm__)
+#if defined(__wasm__)
+    sockets[slot] = (struct soc_socket){ .type = type };
+#else
     int error = 0;
-    host = rl_net_open_nonblocking(type == 2, &error);
+    rl_net_sock *host = rl_net_open_nonblocking(type == 2, &error);
     if (!host)
         return socket_host_result(k, error);
+    if (!install_endpoint(&sockets[slot], host, type, false))
+        return socket_host_result(k, ENOMEM);
 #endif
-    sockets[slot] = (struct soc_socket){ .host = host, .type = type };
     return socket_result(k, (int)slot + 1);
 }
 
@@ -250,7 +279,7 @@ static int socket_operation(ctr_call *k)
     if (slot->type == 1 && !(slot->flags & 4u))
         return ctr_unsupported(k, "blocking loopback connect");
     int error = slot->type == 2 ? bind_loopback_datagram(slot) : 0;
-    return socket_host_result(k, error ? error : rl_net_connect(slot->host, ip, port));
+    return socket_host_result(k, error ? error : rl_net_connect(slot->endpoint->host, ip, port));
 #endif
 }
 
@@ -271,14 +300,14 @@ static int socket_endpoint(ctr_call *k)
     case 3:
         if (!slot->bound)
             return ctr_unsupported(k, "listen requires an explicit loopback bind");
-        return socket_host_result(k, rl_net_listen(slot->host, (int32_t)k->cmd[2]));
+        return socket_host_result(k, rl_net_listen(slot->endpoint->host, (int32_t)k->cmd[2]));
     case 5: {
         uint32_t ip;
         uint16_t port;
         if (k->r.static_count != 1 || k->cmd[2] != 8 || !read_socket_address(k, 0, 8, &ip, &port) || !loopback(ip))
             return ctr_unsupported(k, "bind requires an explicit IPv4 loopback address");
         int error = 0;
-        if (!rl_net_bind(slot->host, ip, port, &error))
+        if (!rl_net_bind(slot->endpoint->host, ip, port, &error))
             return socket_host_result(k, error);
         slot->bound = true;
         return socket_result(k, 0);
@@ -297,17 +326,22 @@ static int socket_endpoint(ctr_call *k)
         if (free_slot == sizeof sockets / sizeof sockets[0])
             return socket_result(k, -33);
         int error = 0;
-        rl_net_sock *host = rl_net_accept(slot->host, &ip, &port, &error);
+        rl_net_sock *host = rl_net_accept(slot->endpoint->host, &ip, &port, &error);
         if (!host)
             return socket_host_result(k, error);
-        if (!loopback(ip) || !reply_socket_address(k, (int)free_slot + 1, ip, port)) {
+        if (!loopback(ip)) {
             rl_net_close(host);
-            return ctr_unsupported(k, "accept requires a loopback peer and writable output");
+            return ctr_unsupported(k, "accept requires a loopback peer");
         }
-        sockets[free_slot] = (struct soc_socket){ .host = host, .type = 1, .bound = true };
+        if (!install_endpoint(&sockets[free_slot], host, 1, true))
+            return socket_host_result(k, ENOMEM);
+        if (!reply_socket_address(k, (int)free_slot + 1, ip, port)) {
+            close_socket(&sockets[free_slot]);
+            return ctr_unsupported(k, "IPv4 address output is not writable");
+        }
         return 0;
     }
-    int error = rl_net_name(slot->host, k->r.id == 0x18, &ip, &port);
+    int error = rl_net_name(slot->endpoint->host, k->r.id == 0x18, &ip, &port);
     if (error)
         return socket_host_result(k, error);
     if (!reply_socket_address(k, 0, ip, port))
@@ -345,13 +379,50 @@ static int datagram_send(ctr_call *k, struct soc_socket *slot, bool mapped, uint
         return ctr_unsupported(k, "sendto payload is not readable");
     }
     int error = bind_loopback_datagram(slot);
-    long count = error ? -1 : rl_net_sendto_error(slot->host, buf, len, ip, port, &error);
+    long count = error ? -1 : rl_net_sendto_error(slot->endpoint->host, buf, len, ip, port, &error);
     free(buf);
     if (count < 0)
         return socket_host_result(k, error);
     socket_result(k, (int)count);
     if (mapped)
         ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+struct datagram_wait {
+    rl_net_sock *host;
+    int ready;
+};
+
+static void poll_datagram(void *arg)
+{
+    struct datagram_wait *wait = arg;
+    uint8_t events = RL_NET_IN, revents = 0;
+    wait->ready = rl_net_poll(&wait->host, &events, &revents, 1, 10);
+}
+
+static bool has_session_handle(const ctr_session *session)
+{
+    for (uint32_t i = 1; i < ctr_p.handle_cap; i++)
+        if (ctr_p.handles[i] == &session->o)
+            return true;
+    return false;
+}
+
+static int wait_datagram(ctr_call *k, struct soc_socket *slot)
+{
+    struct soc_endpoint *endpoint = slot->endpoint;
+    endpoint->refs++;
+    struct datagram_wait wait = { .host = endpoint->host };
+    bool running = ctr_external_wait(k->t, poll_datagram, &wait);
+    bool open = k->s == socket_owner && slot->endpoint == endpoint && has_session_handle(k->s);
+    release_endpoint(endpoint);
+    if (!running)
+        return 1;
+    if (!open)
+        return ctr_unsupported(k, "socket closed while waiting for a datagram");
+    if (wait.ready < 0)
+        return ctr_unsupported(k, "native datagram readiness wait failed");
     return 0;
 }
 
@@ -366,7 +437,21 @@ static int datagram_receive(ctr_call *k, struct soc_socket *slot, bool mapped, u
     uint32_t ip = 0;
     uint16_t port = 0;
     int error = 0;
-    long count = rl_net_recvfrom_error(slot->host, buf, len, &ip, &port, &error);
+    bool blocking = !(slot->flags & 4u);
+    long count = rl_net_recvfrom_error(slot->endpoint->host, buf, len, &ip, &port, &error);
+    while (count == RL_NET_AGAIN && blocking) {
+        int status = wait_datagram(k, slot);
+        if (status) {
+            free(buf);
+            return status;
+        }
+        if (!socket_output(k, addr_index, 28) ||
+            (mapped ? !ctr_mem_ok(address, len, true) : !socket_output(k, 0, len))) {
+            free(buf);
+            return ctr_unsupported(k, "recvfrom output changed while waiting");
+        }
+        count = rl_net_recvfrom_error(slot->endpoint->host, buf, len, &ip, &port, &error);
+    }
     if (count < 0) {
         free(buf);
         int result = socket_errno(error);
@@ -409,8 +494,8 @@ static int socket_datagram(ctr_call *k)
     struct soc_socket *slot = socket_at(k->cmd[1]);
     if (!slot)
         return ctr_reply(k, 0xD8E07007u, 1);
-    if (slot->type != 2 || !(slot->flags & 4u) || k->cmd[3])
-        return ctr_unsupported(k, "expected a nonblocking IPv4 datagram with no message flags");
+    if (slot->type != 2 || (!receive && !(slot->flags & 4u)) || k->cmd[3])
+        return ctr_unsupported(k, "expected an IPv4 datagram with no message flags and nonblocking send");
     uint32_t address = 0, len = k->cmd[2];
     if (!len || len > (mapped ? 65507u : 0x2000u) || !datagram_payload(k, receive, mapped, len, &address))
         return ctr_unsupported(k, "expected an IPv4 datagram payload matching the IPC buffer");
