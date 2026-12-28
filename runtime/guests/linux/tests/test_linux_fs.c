@@ -31,7 +31,10 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #if defined(__linux__)
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #endif
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -218,6 +221,55 @@ TEST(fchdir_takes_directories_and_chroot_needs_a_privilege_the_guest_lacks)
     if (getuid() != 0)
         CHECK_EQ(S1(c, NR_chroot, str(M, "dd")), -L_EPERM);
 }
+
+#if defined(__linux__) && defined(SYS_fcntl) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && __SIZEOF_LONG__ == 8
+static int pipe_nonblock_failure(rl_ctx *c, int end)
+{
+    int p[2];
+    if (hio_pipe(p) || hio_close(p[0]) || hio_close(p[1]))
+        return 1;
+    struct sock_filter filter[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_fcntl, 0, 5),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[1])),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, F_SETFL, 0, 3),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)p[end], 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EACCES),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog prog_filter = { sizeof filter / sizeof *filter, filter };
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog_filter))
+        return 2;
+    uint64_t sentinel = UINT64_MAX;
+    memcpy(at(M), &sentinel, sizeof sentinel);
+    if (S2(c, NR_pipe2, M, L_O_NONBLOCK) != -L_EACCES)
+        return 3;
+    if (memcmp(at(M), &sentinel, sizeof sentinel))
+        return 4;
+    for (int i = 0; i < 2; i++)
+        if (fcntl(p[i], F_GETFD) != -1 || errno != EBADF)
+            return 5;
+    return 0;
+}
+
+TEST(pipe2_nonblock_failure_on_either_end_closes_both_without_publishing)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    for (int end = 0; end < 2; end++) {
+        pid_t pid = fork();
+        CHECK(pid >= 0);
+        if (!pid)
+            _exit(pipe_nonblock_failure(c, end));
+        int status;
+        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        CHECK(WIFEXITED(status));
+        CHECK_EQ(WEXITSTATUS(status), 0);
+    }
+}
+#endif
 
 TEST(sync_syncfs_and_sync_file_range_check_their_arguments)
 {

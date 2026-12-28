@@ -2068,8 +2068,14 @@ int64_t lx_pipe_pair(uint64_t flags, uint32_t fds[2])
     if (rc < 0)
         return rc;
     if (flags & L_O_NONBLOCK) {
-        hio_set_nonblock(p[0], true);
-        hio_set_nonblock(p[1], true);
+        rc = hio_set_nonblock(p[0], true);
+        if (rc == 0)
+            rc = hio_set_nonblock(p[1], true);
+        if (rc < 0) {
+            hio_close(p[0]);
+            hio_close(p[1]);
+            return rc;
+        }
     }
     int64_t r = alloc_fd(p[0], 0, (flags & L_O_CLOEXEC) != 0);
     if (r < 0) {
