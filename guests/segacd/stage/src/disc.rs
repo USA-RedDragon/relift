@@ -10,7 +10,7 @@ const SUB_BYTES: usize = 96;
 const EDC_VERIFIED: u8 = 2;
 const EDC_MISMATCH: u8 = 4;
 
-pub(crate) fn open(path: &Path) -> Result<(Disc, BootHeader), BoxError> {
+pub(crate) fn media(path: &Path) -> Result<Disc, BoxError> {
     let disc = Disc::open(path).map_err(|err| format!("{}: {err}", path.display()))?;
     if !(1..=MAX_LBA).contains(&disc.lead_out())
         || !(1..=99).contains(&disc.tracks().len())
@@ -18,6 +18,11 @@ pub(crate) fn open(path: &Path) -> Result<(Disc, BootHeader), BoxError> {
     {
         return Err("Sega CD: invalid track count or disc size".into());
     }
+    Ok(disc)
+}
+
+pub(crate) fn open(path: &Path) -> Result<(Disc, BootHeader), BoxError> {
+    let disc = media(path)?;
     let header = BootHeader::parse(&disc.read_sector(0)?)?;
     Ok((disc, header))
 }

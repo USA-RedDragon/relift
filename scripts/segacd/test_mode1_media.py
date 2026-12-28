@@ -51,8 +51,10 @@ class Mode1Media(unittest.TestCase):
     def probe(self, cli=None):
         result = self.invoke("build", cli=cli)
         self.assertEqual(result.returncode, 0, "Mode 1 build failed")
-        result = self.invoke("run", "--", "--headless", "--frames", "10", "--dump-ram", "ram.bin",
-                             "--save", "scratch-save.bin", cli=cli)
+        exe = self.cache / "projects/probe/build/host/probe"
+        result = subprocess.run([str(exe), "--headless", "--frames", "300", "--dump-ram", "ram.bin",
+                                 "--save", "scratch-save.bin"], cwd=self.project, env=self.env,
+                                capture_output=True, timeout=160, check=False)
         self.assertEqual(result.returncode, 0, "Mode 1 run failed")
         ram = (self.project / "ram.bin").read_bytes()
         return struct.unpack_from(">4H", ram, REPORT_AT)
@@ -64,11 +66,32 @@ class Mode1Media(unittest.TestCase):
         self.assertEqual(result.returncode, 0, "Mode 1 import rejected authored data/audio media")
         self.assertEqual(self.manifest.read_bytes(), before)
         self.assertEqual(self.probe(), (0x539A, 0x0904, 1, 2))
+        out = self.cache / "projects/probe/build/host"
+        packs = list(out.glob("segacd-*.sectors"))
+        self.assertEqual(len(packs), 1)
+        packed = packs[0].read_bytes()
+        self.assertEqual(len(packed), 8 * (2352 + 97))
+        self.assertTrue(packed[16:2064] == self.data.read_bytes()[:2048])
         plain = self.root / "ordinary-import"
         plain.mkdir()
         result = self.invoke("import", "--guest", "segacd", str(self.cue), cwd=plain)
         self.assertNotEqual(result.returncode, 0, "ordinary disc import accepted a medium without a boot header")
         self.assertFalse((plain / "relift.toml").exists())
+
+    def test_mismatched_media_and_wrong_pin(self):
+        for target in (None, self.data):
+            if target:
+                self.configure(target)
+            result = self.invoke("import", "--guest", "segacd", str(self.cue))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Sega CD Mode 1 media: configure game.disc to match the import input",
+                          result.stderr + result.stdout)
+        self.configure(self.cue)
+        self.manifest.write_text(self.manifest.read_text() + 'disc_sha256 = "' + '0' * 64 + '"\n')
+        result = self.invoke("import", str(self.cue))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Sega CD Mode 1 media: Sega CD disc does not match game.disc_sha256",
+                      result.stderr + result.stdout)
 
     def test_bad_media_is_rejected_at_import(self):
         missing = self.project / "missing.cue"
@@ -90,11 +113,11 @@ class Mode1Media(unittest.TestCase):
         expect = (0x539A, 0x0B04, 0x0905, 0x0905)
         self.assertEqual(self.probe(baseline), expect)
         paths = self.cache / "projects/probe/build/host/c"
-        before = {p.relative_to(paths): p.read_bytes() for p in paths.rglob("*") if p.suffix in (".c", ".h")}
+        before = {p.relative_to(paths): p.read_bytes() for p in paths.rglob("*") if p.is_file()}
         self.assertTrue(before, "expected lifted source files")
         shutil.rmtree(self.cache)
         self.assertEqual(self.probe(), expect)
-        after = {p.relative_to(paths): p.read_bytes() for p in paths.rglob("*") if p.suffix in (".c", ".h")}
+        after = {p.relative_to(paths): p.read_bytes() for p in paths.rglob("*") if p.is_file()}
         self.assertTrue(before == after, "Mode 1 no-disc emitted source changed")
 
 

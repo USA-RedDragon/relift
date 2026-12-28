@@ -113,6 +113,7 @@ pub enum Ops {
 enum ImportRouting {
     None,
     Probe(ImportRoute),
+    Project(fn(&toml::Table) -> bool),
     Variant(&'static Stage),
 }
 
@@ -169,6 +170,13 @@ impl Guest {
             a64_tuning: false,
             ops: Ops::Stage(stage),
             import_routing: ImportRouting::None,
+        }
+    }
+
+    const fn project_import((stage, accepts): (&'static Stage, fn(&toml::Table) -> bool)) -> Self {
+        Self {
+            import_routing: ImportRouting::Project(accepts),
+            ..Self::stage(stage)
         }
     }
 
@@ -523,7 +531,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_3ds_stage::STAGE),
     Guest::stage(&relift_gba_stage::STAGE),
     Guest::probes_import(relift_genesis_stage::IMPORT_ROUTE),
-    Guest::stage(&relift_segacd_stage::STAGE),
+    Guest::project_import(relift_segacd_stage::PROJECT_IMPORT),
     Guest::accepts_routed_import(relift_sms_stage::IMPORT_VARIANT),
     Guest::stage(&relift_ngp_stage::STAGE),
     Guest::stage(&relift_odyssey2_stage::STAGE),
@@ -650,6 +658,16 @@ pub fn of_input(path: &Path) -> &'static Guest {
 /// # Errors
 /// Invalid metadata, an unknown guest, or a source that does not match the selected guest.
 pub fn for_import(path: &Path, explicit: Option<&str>) -> Result<Guest, BoxError> {
+    if let Ok(project) = crate::projectfile::merged(Path::new(crate::projectfile::FILE))
+        && let Some(game) = project.get("game").and_then(toml::Value::as_table)
+        && let Some(key) = game.get("guest").and_then(toml::Value::as_str)
+        && explicit.is_none_or(|selected| selected == key)
+        && let Some(guest) = by_key(key)
+        && let ImportRouting::Project(accepts) = guest.import_routing
+        && accepts(game)
+    {
+        return Ok(*guest);
+    }
     for guest in GUESTS {
         if let ImportRouting::Probe(route) = guest.import_routing
             && let Some(key) = route(path, explicit)?

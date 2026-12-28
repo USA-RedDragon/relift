@@ -107,10 +107,37 @@ fn value(s: &str) -> toml::Value {
     toml::Value::String(s.into())
 }
 
-fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+pub const PROJECT_IMPORT: (&Stage, fn(&toml::Table) -> bool) = (&STAGE, mode1_project);
+
+fn mode1_project(game: &toml::Table) -> bool {
+    ["mode1_cartridge", "mode1_sub"]
+        .iter()
+        .all(|key| game.get(*key).is_some_and(toml::Value::is_str))
+}
+
+fn import_media(game: &toml::Table, path: &Path) -> Result<(), BoxError> {
+    let configured = game
+        .get("disc")
+        .and_then(toml::Value::as_str)
+        .ok_or("configure game.disc to match the import input")?;
     let source = relift_stage::canonical(path)?;
-    let (disc, header) = disc::open(&source)?;
-    let source = source.to_str().ok_or("Sega CD disc path is not UTF-8")?;
+    if relift_stage::canonical(configured)? != source {
+        return Err("configure game.disc to match the import input".into());
+    }
+    let disc = disc::media(&source)?;
+    let pin = disc::pack(&disc, io::sink())?;
+    if let Some(expected) = game.get("disc_sha256") {
+        let expected = expected
+            .as_str()
+            .ok_or("game.disc_sha256 must be a string")?;
+        if !expected.eq_ignore_ascii_case(&pin) {
+            return Err("Sega CD disc does not match game.disc_sha256".into());
+        }
+    }
+    Ok(())
+}
+
+fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let manifest = Path::new("relift.toml");
     let old = if manifest.is_file() {
         tk.merged(manifest)?
@@ -118,6 +145,15 @@ fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError
         toml::Table::new()
     };
     let game = old.get("game").and_then(toml::Value::as_table);
+    if let Some(g) = game
+        && g.get("guest").and_then(toml::Value::as_str) == Some(STAGE.key)
+        && mode1_project(g)
+    {
+        return import_media(g, path).map_err(|err| format!("Sega CD Mode 1 media: {err}").into());
+    }
+    let source = relift_stage::canonical(path)?;
+    let (disc, header) = disc::open(&source)?;
+    let source = source.to_str().ok_or("Sega CD disc path is not UTF-8")?;
     if game.is_some_and(|g| {
         g.get("guest").and_then(toml::Value::as_str) != Some(STAGE.key)
             || g.get("disc").and_then(toml::Value::as_str) != Some(source)
@@ -204,7 +240,10 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
             )
         }
         (None, true) => (None, Region::Usa),
-        (Some(_), true) => return Err("Sega CD Mode 1 probe does not mount a disc".into()),
+        (Some(path), true) => (
+            Some(disc::media(&path).map_err(|err| format!("Sega CD Mode 1 media: {err}"))?),
+            Region::Usa,
+        ),
         (None, false) => {
             return Err(
                 "relift.toml has no game.disc; use relift import or --original disc".into(),
