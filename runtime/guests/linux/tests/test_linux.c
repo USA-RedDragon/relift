@@ -16,6 +16,7 @@
 #include "stop_report.h"
 #endif
 #include "stack_fail.h"
+#include "sys_proc.h"
 #include "thunks/tg.h"
 
 #include <errno.h>
@@ -1584,6 +1585,67 @@ static void *kick_main(void *arg)
     t->pending[L_SIGUSR1] = (lx_pending_sig){ .queued = true };
     lx_thread_kick(t);
     return NULL;
+}
+
+TEST(raw_ppoll_writes_zero_on_expiry_and_preserves_invalid_and_sticky_timeouts)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t addr = 0x401000;
+    l_timespec ts;
+    CHECK(lx_put_timespec(addr, 0, 1000000));
+    CHECK_EQ(sys(c, NR_ppoll, 0, 0, addr, 0, 8, 0), 0);
+    CHECK(lx_get_timespec(addr, &ts));
+    CHECK_EQ(ts.sec, 0);
+    CHECK_EQ(ts.nsec, 0);
+    CHECK(lx_put_timespec(addr, 0, 1000000000));
+    CHECK_EQ(sys(c, NR_ppoll, 0, 0, addr, 0, 8, 0), -L_EINVAL);
+    CHECK(lx_get_timespec(addr, &ts));
+    CHECK_EQ(ts.nsec, 1000000000);
+    CHECK_EQ(sys(c, NR_personality, 0x4000000, 0, 0, 0, 0, 0), 0);
+    CHECK(lx_put_timespec(addr, 0, 1000000));
+    CHECK_EQ(sys(c, NR_ppoll, 0, 0, addr, 0, 8, 0), 0);
+    CHECK(lx_get_timespec(addr, &ts));
+    CHECK_EQ(ts.nsec, 1000000);
+    CHECK_EQ(sys(c, NR_personality, 0, 0, 0, 0, 0, 0), 0x4000000);
+}
+
+TEST(raw_ppoll_returns_the_unused_timeout_on_readiness)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    struct { int32_t fd; int16_t ev, rev; } pf = { LX_MAX_FDS, L_POLLIN, 0 };
+    CHECK(lx_put(0x401000, &pf, sizeof pf));
+    CHECK(lx_put_timespec(0x401010, 10000000000ll, 0));
+    CHECK_EQ(sys(c, NR_ppoll, 0x401000, 1, 0x401010, 0, 8, 0), 1);
+    l_timespec ts;
+    CHECK(lx_get_timespec(0x401010, &ts));
+    CHECK(ts.sec > 9999999990ll && ts.sec < 10000000000ll);
+    CHECK(ts.nsec >= 0 && ts.nsec < 1000000000);
+    CHECK_EQ(sys(c, NR_mprotect, 0x401000, L_PAGE, L_PROT_READ, 0, 0, 0), 0);
+    CHECK(lx_put(0x402000, &pf, sizeof pf));
+    CHECK_EQ(sys(c, NR_ppoll, 0x402000, 1, 0x401010, 0, 8, 0), 1);
+}
+
+TEST(raw_ppoll_charges_the_interrupted_wait_before_restart)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t act[4] = { 0x400000, 0, 0, 0 };
+    rl_vm_kernel_write(&lx.vm, 0x401040, act, sizeof act);
+    CHECK_EQ(sys(c, NR_rt_sigaction, L_SIGUSR1, 0x401040, 0, 8, 0, 0), 0);
+    uint64_t args[6] = { 0, 0, 0x401000, 0, 8, 0 };
+    CHECK(lx_put_timespec(args[2], 5, 0));
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, kick_main, lx_cur()), 0);
+    int64_t rc = lx_fs_call(NR_ppoll)(c, rl_mem_base(), args);
+    pthread_join(th, NULL);
+    lx_cur()->pending[L_SIGUSR1].queued = false;
+    CHECK_EQ(rc, -L_ERESTARTNOHAND);
+    l_timespec ts;
+    CHECK(lx_get_timespec(args[2], &ts));
+    CHECK(ts.sec > 0 && ts.sec < 5);
+    CHECK(ts.nsec >= 0 && ts.nsec < 1000000000);
 }
 
 TEST(a_signal_interrupts_a_blocking_pipe_read_and_a_sleep)

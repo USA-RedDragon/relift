@@ -6,6 +6,7 @@
 #include "hostfs2.h"
 #include "hostio.h"
 #include "sys_fs.h"
+#include "sys_proc.h"
 #include "alsa.h"
 #include "arch.h"
 #include "compat.h"
@@ -2691,16 +2692,35 @@ static int64_t sys_ppoll(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     if (a[1] > LX_MAX_FDS)
         return -L_EINVAL;
-    int64_t timeout = -1;
-    if (a[2]) {
-        l_timespec ts;
-        if (!lx_get_timespec(a[2], &ts))
-            return -L_EFAULT;
-        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
-            return -L_EINVAL;
-        timeout = ts.sec * 1000000000ll + ts.nsec;
-    }
-    return poll_run(a[0], a[1], timeout);
+    if (!a[2])
+        return poll_run(a[0], a[1], -1);
+    l_timespec ts;
+    if (!lx_get_timespec(a[2], &ts))
+        return -L_EFAULT;
+    if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
+        return -L_EINVAL;
+    if (!ts.sec && !ts.nsec)
+        return poll_run(a[0], a[1], 0);
+    int64_t rc;
+    do {
+        const int64_t max_sec = INT32_MAX / 1000;
+        int64_t timeout = ts.sec >= max_sec ? max_sec * 1000000000ll : ts.sec * 1000000000ll + ts.nsec;
+        uint64_t start = rl_clock_ns();
+        rc = poll_run(a[0], a[1], timeout);
+        int64_t elapsed = (int64_t)(rl_clock_ns() - start);
+        ts.sec -= elapsed / 1000000000;
+        ts.nsec -= elapsed % 1000000000;
+        if (ts.nsec < 0) {
+            ts.nsec += 1000000000;
+            ts.sec--;
+        }
+        if (ts.sec < 0)
+            ts = (l_timespec){ 0, 0 };
+    } while (rc == 0 && (ts.sec || ts.nsec));
+    enum { STICKY_TIMEOUTS = 0x4000000 };
+    if ((lx_personality() & STICKY_TIMEOUTS) || !lx_put_timespec(a[2], ts.sec, ts.nsec))
+        return rc == -L_ERESTARTNOHAND ? -L_EINTR : rc;
+    return rc;
 }
 
 /** @brief poll(2): the timeout is milliseconds, negative for none. */
