@@ -314,6 +314,36 @@ TEST(ppc_shared_file_getattr_writes_big_endian_fields_and_a_zero_tail)
 }
 #endif
 
+TEST(ppc_shared_file_handle_writes_and_reads_the_big_endian_header)
+{
+    T_SCOPED_DIR(d);
+    CHECK(t_scoped_dir_make(&d, "relift-ppc-handle-XXXXXX"));
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const size_t n = strlen(d.path);
+    CHECK(n < 240);
+    memcpy(at(DATA), d.path, n);
+    memcpy(at(DATA + n), "/handle", sizeof "/handle");
+    int64_t fd = sys(c, PPC_open, DATA, 0102, 0600, 0, 0, 0);
+    CHECK(fd >= 0);
+    const uint32_t h = DATA + 0x100, mnt = DATA + 0x200;
+    memset(at(h), 0x5a, 25);
+    wbe32(h, 0);
+    uint64_t args[6] = { (uint64_t)(int64_t)L_AT_FDCWD, DATA, h, mnt, 0 };
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_name_to_handle_at, args), -L_EOVERFLOW);
+    CHECK_EQ(be32(h), 16);
+    CHECK_EQ(be32(h + 4), 0x5a5a5a5a);
+    CHECK_EQ(lx_dispatch(c, rl_mem_base(), NR_name_to_handle_at, args), 0);
+    CHECK_EQ(be32(h), 16);
+    CHECK_EQ(be32(h + 4), 0x72);
+    CHECK_EQ(at(h + 24)[0], 0x5a);
+    wbe32(h + 4, 0);
+    const uint64_t request[6] = { (uint64_t)fd, h, 0 };
+    int64_t rc = lx_dispatch(c, rl_mem_base(), NR_open_by_handle_at, request);
+    CHECK(rc == -L_EPERM || rc == -116);
+    CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+}
+
 TEST(ppc_llseek_takes_its_offset_in_two_words_and_writes_a_big_endian_result)
 {
     rl_ctx *c = boot();

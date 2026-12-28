@@ -626,6 +626,26 @@ TEST(x64_newer_at_calls_reach_the_shared_handlers)
     CHECK_EQ(S4(c, X64_listmount, M + 0x300, M + 0x400, 8, 4), -L_EINVAL);
 }
 
+TEST(x64_file_handle_header_bytes_are_unchanged)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint64_t path = str(M, "handle"), h = M + 0x100, mnt = M + 0x200;
+    int64_t fd = S4(c, X64_openat, CWD, path, L_O_CREAT | L_O_RDWR, 0600);
+    CHECK(fd >= 0);
+    memset(at(h), 0x5a, 25);
+    memset(at(h), 0, 4);
+    CHECK_EQ(S5(c, X64_name_to_handle_at, CWD, path, h, mnt, 0), -L_EOVERFLOW);
+    const uint8_t small[] = { 16, 0, 0, 0, 0x5a, 0x5a, 0x5a, 0x5a };
+    CHECK(memcmp(at(h), small, sizeof small) == 0);
+    CHECK_EQ(S5(c, X64_name_to_handle_at, CWD, path, h, mnt, 0), 0);
+    const uint8_t full[] = { 16, 0, 0, 0, 0x72, 0, 0, 0 };
+    CHECK(memcmp(at(h), full, sizeof full) == 0);
+    CHECK_EQ(at(h + 24)[0], 0x5a);
+    CHECK_EQ(S1(c, X64_close, fd), 0);
+}
+
 TEST(x64_last_file_system_calls_reach_the_shared_handlers)
 {
     T_SCOPED_DIR(d);

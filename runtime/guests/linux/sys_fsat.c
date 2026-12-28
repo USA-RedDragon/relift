@@ -454,6 +454,7 @@ static int64_t sys_name_to_handle_at(rl_ctx *c, uint8_t *mem, const uint64_t a[6
         memcpy(h + 8, &st.st_ino, 8);
         memcpy(h + 16, tail, 8);
     }
+    lx_order(h, "2w");
     bool ok = unique ? lx_put_u64s(a[3], &mnt, 1) : lx_put_u32(a[3], (uint32_t)mnt);
     if (!ok || !lx_put(a[2], h, fits ? sizeof h : 4))
         return -L_EFAULT;
