@@ -390,10 +390,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         b[0] = sx(a[0]);
         b[2] = open_flags((uint32_t)a[2]);
         break;
-    case PPC_lseek:
-        id = NR_lseek;
+    case PPC_lseek: {
         b[1] = sx(a[1]);
-        break;
+        int64_t r = lx_dispatch(c, mem, NR_lseek, b);
+        return r > INT32_MAX ? -L_EOVERFLOW : r;
+    }
     case PPC_llseek: {
         b[1] = pair(a[1], a[2]);
         b[2] = a[4];

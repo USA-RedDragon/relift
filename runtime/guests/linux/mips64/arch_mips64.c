@@ -268,10 +268,6 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case MIPS_NR_LSEEK: {
         uint32_t whence = (uint32_t)a[2];
-        if (whence == 3 || whence == 4) {
-            rl_guest_stop_at(c, MIPS_NAME " seek", c->pc - 4, "unsupported %s seek whence %u", MIPS_NAME, whence);
-            return LX_PENDING;
-        }
         const uint64_t args[6] = {a[0], a[1], whence};
         return lx_mips_file_result(c, MIPS_NAME, lx_dispatch(c, mem, NR_lseek, args));
     }

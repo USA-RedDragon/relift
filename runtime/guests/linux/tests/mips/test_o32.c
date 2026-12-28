@@ -421,12 +421,13 @@ TEST(mips_o32_llseek_faults_on_unreadable_stack_argument)
     CHECK_EQ(c->r[7], 1);
 }
 
-TEST(mips_o32_seek_stops_on_unmapped_sparse_whence)
+TEST(mips_o32_sparse_seek_reports_bad_descriptor)
 {
     rl_ctx *c = boot();
     CHECK(c != NULL);
-    CHECK_EQ(syscall_o32(c, 4019, UINT32_MAX, 0, 3, 0), RL_PENDING);
-    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(syscall_o32(c, 4019, UINT32_MAX, 0, L_SEEK_DATA, 0), RL_OK);
+    CHECK_EQ(c->r[2], L_EBADF);
+    CHECK_EQ(c->r[7], 1);
 }
 
 TEST(mips_o32_iovec_length_uses_signed_compat_width)

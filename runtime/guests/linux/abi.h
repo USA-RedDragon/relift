@@ -303,7 +303,7 @@ enum rl_linux_fcntl {
 };
 
 /** @brief lseek whence. */
-enum { L_SEEK_SET = 0, L_SEEK_CUR = 1, L_SEEK_END = 2 };
+enum { L_SEEK_SET = 0, L_SEEK_CUR = 1, L_SEEK_END = 2, L_SEEK_DATA = 3, L_SEEK_HOLE = 4 };
 
 /** @brief The directory descriptor that means the working directory. */
 #define L_AT_FDCWD (-100)

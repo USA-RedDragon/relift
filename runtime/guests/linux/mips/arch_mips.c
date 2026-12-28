@@ -228,10 +228,6 @@ static int64_t sys_seek(rl_ctx *c, uint8_t *mem, const uint64_t a[6], bool wide)
     uint32_t whence = (uint32_t)a[2];
     if (wide && !lx_get_u32s((uint64_t)c->r[29] + 16, &whence, 1))
         return -L_EFAULT;
-    if (whence == 3 || whence == 4) {
-        rl_guest_stop_at(c, "MIPS o32 seek", c->pc - 4, "unsupported MIPS o32 seek whence %u", whence);
-        return LX_PENDING;
-    }
     uint64_t offset = wide ? (a[1] << 32) | a[2] : (uint64_t)(int64_t)(int32_t)a[1];
     const uint64_t args[6] = {a[0], offset, whence};
     int64_t r = lx_mips_file_result(c, "MIPS o32", lx_dispatch(c, mem, NR_lseek, args));

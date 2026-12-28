@@ -129,6 +129,14 @@ int64_t hio_lseek(int fd, int64_t off, int whence)
     case L_SEEK_END:
         w = SEEK_END;
         break;
+#if defined(SEEK_DATA) && defined(SEEK_HOLE)
+    case L_SEEK_DATA:
+        w = SEEK_DATA;
+        break;
+    case L_SEEK_HOLE:
+        w = SEEK_HOLE;
+        break;
+#endif
     default:
         return -L_EINVAL;
     }

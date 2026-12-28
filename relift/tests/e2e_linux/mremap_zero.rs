@@ -37,6 +37,7 @@ fn compile(root: &Path, clang: &Path, lld: &Path, target: &str, opts: &[&str], l
 enum Matrix {
     Memory,
     MipsPriority,
+    SparseSeek,
     Credentials,
     ProcessGroups,
     QueuedSignals,
@@ -114,6 +115,15 @@ fn linux_credential_query_layouts() {
         "linux-credential-layouts",
         include_bytes!("credential_reads.c"),
         Matrix::Credentials,
+    );
+}
+
+#[test]
+fn linux_sparse_seek_layouts() {
+    check(
+        "linux-sparse-seek",
+        include_bytes!("sparse_seek.c"),
+        Matrix::SparseSeek,
     );
 }
 
