@@ -822,10 +822,66 @@ static const char *detail_import_name(const bound *b)
     return NULL;
 }
 
+static void stop_graphics_query(const char *name, const uint64_t args[6])
+{
+    static const struct { const char *api, *check; } checks[] = {
+        { "sceAgcAcbAtomicMemGetSize", "atomic reservation inputs" },
+        { "sceAgcAcbCondExec", "compute predicate and skip span" },
+        { "sceAgcAcbCondExecGetSize", "compute predicate reservation" },
+        { "sceAgcAcbRewindGetSize", "compute rewind reservation" },
+        { "sceAgcAcbWaitRegMem", "compute compare and mask" },
+        { "sceAgcAcbWriteData", "compute destination and payload" },
+        { "sceAgcAcquireMemSetEngine", "engine patch mask" },
+        { "sceAgcAsyncCondExecPatchSetEnd", "compute skip origin" },
+        { "sceAgcCbSetShRegistersDirect", "sparse SH list and count" },
+        { "sceAgcCondExecPatchSetEnd", "draw skip origin" },
+        { "sceAgcDcbAtomicMemGetSize", "atomic reservation inputs" },
+        { "sceAgcDcbContextStateOp_0100", "context operation and packet payload" },
+        { "sceAgcDcbDmaData", "DMA transfer and stack operands" },
+        { "sceAgcDcbEventWriteGetSize", "event reservation" },
+        { "sceAgcDcbSetIndexSize_0600", "width and restart encoding" },
+        { "sceAgcDcbWaitRegMem", "draw compare and mask" },
+        { "sceAgcDebugRaiseException", "exception contract" },
+        { "sceAgcFuseShaderHalves_0200", "fusion register merge" },
+        { "sceAgcGetFusedShaderSize_0080", "fusion size and alignment" },
+        { "sceAgcInit_0090", "version and initialization state" },
+        { "sceAgcJumpPatchSetTarget_0300", "target and length masks" },
+        { "sceAgcQueueEndOfPipeActionPatchAddress", "address patch mask" },
+        { "sceAgcQueueEndOfPipeActionPatchData", "data patch mask" },
+        { "sceAgcRewindPatchSetRewindState", "rewind state mask" },
+        { "sceAgcSetNop", "in-place packet length" },
+        { "sceAgcSuspendPoint", "suspension contract" },
+        { "sceVideoOutClearFlipMaster", "port ownership transition" },
+        { "sceVideoOutLatencyControlWaitBeforeInput", "input wait condition" },
+        { "sceVideoOutLatencyMeasureSetStartPoint", "clock and timestamp effect" },
+        { "sceVideoOutSetGlobalBlendSpace", "blend-space selector" },
+        { "sceVideoOutUnregisterBuffers", "registered slot lifetime" },
+    };
+    for (unsigned i = 0; i < sizeof checks / sizeof checks[0]; ++i) {
+        if (strcmp(name, checks[i].api))
+            continue;
+        unsigned nonzero = 0, small = 0;
+        for (unsigned j = 0; j < 6; ++j) {
+            nonzero += args[j] != 0;
+            small += args[j] != 0 && args[j] <= 255;
+        }
+        char event[24] = "";
+        if (!strcmp(name, "sceAgcDcbEventWriteGetSize")) {
+            if (args[0] <= 255)
+                snprintf(event, sizeof event, " event=%u", (unsigned)args[0]);
+            else
+                snprintf(event, sizeof event, " event=large");
+        }
+        char reason[144];
+        snprintf(reason, sizeof reason, "import is not implemented: unverified %s; nonzero=%u small=%u%s",
+                 checks[i].check, nonzero, small, event);
+        rl_orbis_stop_import_args(args, "orbis-import-abi", name, reason);
+    }
+}
+
 static void stop_module_query(const char *name, const uint64_t args[6])
 {
-    if (!strcmp(name, "sceAgcDcbContextStateOp_0100"))
-        rl_orbis_stop_import_args(args, "orbis-agc", name, "unverified context operation and packet payload");
+    stop_graphics_query(name, args);
     if (!strcmp(name, "sceAgcCreateInterpolantMapping_10000"))
         rl_orbis_stop_interpolants(args, name);
     if (!strncmp(name, "sceKernelAprSubmitCommandBuffer", sizeof "sceKernelAprSubmitCommandBuffer" - 1) ||

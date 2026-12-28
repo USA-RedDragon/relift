@@ -7041,6 +7041,16 @@ static void check_selected_import_reports(const char *only)
         { "sceRtcSetTime_t", "libSceRtc", UINT64_C(0x6c311554fe1b4e34) },
         { "sceUserServiceGetAgeLevel", "libSceUserService", UINT64_C(0xc28369bbee3944b9) },
         { "sceUserServiceGetGamePresets", "libSceUserService", UINT64_C(0xfec0f4da6143061e) },
+        { "sceAgcAcbWaitRegMem", "libSceAgc", UINT64_C(0x86d9f7ea03e7064e) },
+        { "sceAgcAcbWriteData", "libSceAgc", UINT64_C(0x799e3ed7b390cf84) },
+        { "sceAgcAcquireMemSetEngine", "libSceAgc", UINT64_C(0x5b4584ca88347fbe) },
+        { "sceAgcDcbDmaData", "libSceAgc", UINT64_C(0x5a601cd8c123e88a) },
+        { "sceAgcDcbWaitRegMem", "libSceAgc", UINT64_C(0x5665b44dda72e36d) },
+        { "sceAgcInit_0090", "libSceAgc", UINT64_C(0xdb72d1512bd8bb53) },
+        { "sceAgcJumpPatchSetTarget_0300", "libSceAgc", UINT64_C(0x2247ddb7fac8a821) },
+        { "sceAgcQueueEndOfPipeActionPatchAddress", "libSceAgc", UINT64_C(0xd1f5962b9b86f6b4) },
+        { "sceVideoOutLatencyControlWaitBeforeInput", "libSceVideoOut", UINT64_C(0x79bfe0bd36107286) },
+        { "sceVideoOutLatencyMeasureSetStartPoint", "libSceVideoOut", UINT64_C(0x30227c4a4cec4316) },
         { "sceAgcAcbAtomicMemGetSize", "libSceAgc", UINT64_C(0x75ad529bcfd00e85) },
         { "sceAgcAcbCondExec", "libSceAgc", UINT64_C(0xab23366f16053c09) },
         { "sceAgcAcbCondExecGetSize", "libSceAgc", UINT64_C(0xa332b304fe1a922e) },
@@ -7139,6 +7149,14 @@ static void check_selected_import_reports(const char *only)
             CHECK(strstr(text, cases[i].name) != NULL);
             if (!strcmp(cases[i].name, "sceAgcDcbContextStateOp_0100"))
                 CHECK(strstr(text, "unverified context operation and packet payload"));
+            if (!strcmp(cases[i].name, "sceAgcDcbContextStateOp_0100") ||
+                !strcmp(cases[i].name, "sceAgcDcbDmaData") || !strcmp(cases[i].name, "sceVideoOutLatencyControlWaitBeforeInput") ||
+                !strcmp(cases[i].name, "sceAgcDcbEventWriteGetSize") || !strcmp(cases[i].name, "sceVideoOutSetGlobalBlendSpace")) {
+                CHECK(strstr(out, "unverified ") != NULL);
+                CHECK(strstr(out, "nonzero=") != NULL);
+                CHECK(strstr(out, "small=") != NULL);
+                CHECK(strstr(out, "0xffffffffffffffff") == NULL);
+            }
             CHECK(strstr(text, "argument rdi=0x0000000000404800 bytes=") != NULL);
             CHECK(strstr(text, expected) != NULL);
             CHECK(strstr(text, rtc_set_time ? "argument rsi=0x0000000000000001 unreadable\n" :
