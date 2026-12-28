@@ -266,3 +266,39 @@ fn relocated_absolute_dispatch_keeps_its_runtime_load() {
         println!("pointer_entries={} c_bytes={bytes}", d.pointers);
     }
 }
+
+#[test]
+fn each_relative_jump_can_precede_other_reachable_code() {
+    for second in [false, true] {
+        let mut code = vec![0x85, 0xff, 0x74, 18];
+        for at in [4, 22] {
+            if at == 22 && !second {
+                code.push(0xc3);
+                code.resize(40, 0x90);
+                break;
+            }
+            code.extend([0x89, 0xf6, 0x48, 0x8d, 0x0d]);
+            let base = if at == 4 { 0x4000i32 } else { 0x4008 };
+            code.extend((base - at - 9).to_le_bytes());
+            code.extend([0x48, 0x63, 0x04, 0xb1, 0x48, 0x01, 0xc8, 0xff, 0xe0]);
+        }
+        code.extend([0xb8, 1, 0, 0, 0, 0xc3, 0xb8, 2, 0, 0, 0, 0xc3]);
+        for readonly in [false, true] {
+            let p = from_code(code.clone(), &[40, 41, 46 - 8, 52 - 8], 52, readonly);
+            let e = p.entry();
+            let d = discover(&p);
+            let owner = &d.layout.functions[&e];
+            assert!(owner.pcs().any(|pc| pc == e + 22));
+            assert!(owner.tables.is_empty());
+            assert!(d.unresolved.contains(&(e + 20)));
+            assert_eq!(d.layout.functions.contains_key(&(e + 40)), readonly);
+            assert_eq!(
+                d.layout.functions.contains_key(&(e + 46)),
+                readonly && second
+            );
+            for offset in [41, 52] {
+                assert!(!d.layout.functions.contains_key(&(e + offset)));
+            }
+        }
+    }
+}

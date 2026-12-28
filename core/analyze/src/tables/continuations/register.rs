@@ -79,12 +79,11 @@ type Facts = BTreeMap<relift_ir::Reg, Expr>;
 
 /// A register carries an expression only if every incoming edge agrees.
 /// Seed independent entries with no assumptions, including landing pads.
-fn base_of(
+fn incoming(
     l: &mut Lifter<'_>,
     owner: &crate::Outline,
-    site: u64,
     entries: &BTreeSet<u64>,
-) -> Option<u64> {
+) -> Option<BTreeMap<u64, Facts>> {
     use std::collections::btree_map::Entry;
     let pcs = owner.pcs().collect::<BTreeSet<_>>();
     let mut todo = pcs
@@ -129,10 +128,7 @@ fn base_of(
             }
         }
     }
-    let Insn::Lifted(j) = l.get(site) else {
-        return None;
-    };
-    step(&j, states.get_mut(&site)?)
+    Some(states)
 }
 
 /// Add only independent entries, never table edges. The caller supplies exact
@@ -161,33 +157,33 @@ pub fn register_continuations(
         let Some(owner) = layout.functions.get(&r.start) else {
             continue;
         };
-        let Some(site) = owner.pcs().last() else {
-            continue;
-        };
-        if !unresolved.contains(&site)
-            || owner.tables.contains_key(&site)
-            || !r.contains(&site)
-            || owner.end >= r.end
-        {
-            continue;
-        }
         let mut l = Lifter::new(fe, m, &pads);
-        let Insn::Lifted(j) = l.get(site) else {
-            continue;
-        };
-        if !matches!((j.exit.flow, j.exit.next), (Flow::Jump, Next::Dynamic(_))) {
+        let sites = owner.pcs().filter(|pc| {
+            r.contains(pc) && unresolved.contains(pc) && !owner.tables.contains_key(pc)
+                && matches!(l.get(*pc), Insn::Lifted(b) if matches!((b.exit.flow,b.exit.next),(Flow::Jump,Next::Dynamic(_))))
+        }).collect::<Vec<_>>();
+        if sites.is_empty() {
             continue;
         }
-        let Some(base) = base_of(&mut l, owner, site, &entries) else {
+        let Some(mut states) = incoming(&mut l, owner, &entries) else {
             continue;
         };
-        let Some(section) = m
-            .sections
-            .iter()
-            .find(|s| s.kind == SectionKind::ReadOnly && base >= s.addr && base - s.addr < s.size)
-        else {
+        let bases = sites
+            .into_iter()
+            .filter_map(|site| {
+                let Insn::Lifted(j) = l.get(site) else {
+                    return None;
+                };
+                let base = step(&j, states.get_mut(&site)?)?;
+                let section = m.sections.iter().find(|s| {
+                    s.kind == SectionKind::ReadOnly && base >= s.addr && base - s.addr < s.size
+                })?;
+                Some((base, section))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if bases.is_empty() {
             continue;
-        };
+        }
         let Some(blocks) = decode(&mut l, r) else {
             stats.incomplete_sites += 1;
             continue;
@@ -203,26 +199,28 @@ pub fn register_continuations(
         }
         let name = owner.name.clone();
         let mut targets = BTreeSet::new();
-        for index in 0..256u64 {
-            let Some(at) = base.checked_add(index * 4) else {
-                break;
-            };
-            if section.size.saturating_sub(at - section.addr) < 4 || !immutable(at) {
-                break;
+        for (base, section) in bases {
+            let mut found = false;
+            for index in 0..256u64 {
+                let Some(at) = base.checked_add(index * 4) else {
+                    break;
+                };
+                if section.size.saturating_sub(at - section.addr) < 4 || !immutable(at) {
+                    break;
+                }
+                let Some(bytes) = m.bytes_at(at).and_then(|s| s.first_chunk::<4>()) else {
+                    break;
+                };
+                let Some(t) = base.checked_add_signed(i64::from(i32::from_le_bytes(*bytes))) else {
+                    break;
+                };
+                if !blocks.contains_key(&t) {
+                    break;
+                }
+                targets.insert(t);
+                found = true;
             }
-            let Some(bytes) = m.bytes_at(at).and_then(|s| s.first_chunk::<4>()) else {
-                break;
-            };
-            let Some(t) = base.checked_add_signed(i64::from(i32::from_le_bytes(*bytes))) else {
-                break;
-            };
-            if !blocks.contains_key(&t) {
-                break;
-            }
-            targets.insert(t);
-        }
-        if !targets.is_empty() {
-            stats.tables += 1;
+            stats.tables += usize::from(found);
         }
         for t in targets {
             if layout.functions.contains_key(&t) || m.pads.iter().any(|p| p.addr == t) {
