@@ -157,11 +157,7 @@ impl<'a> Visit<'a> for Effects {
 }
 #[test]
 fn generator_bridges_one_effect_per_cut() {
-    let file = syn::parse_file(include_str!(concat!(
-        env!("TEAK_ROOT"),
-        "/gen/src/control.rs"
-    )))
-    .unwrap();
+    let file = syn::parse_file(include_str!("src/control.rs")).unwrap();
     let mut cuts = BTreeSet::new();
     for item in file.items {
         let Item::Impl(i) = item else { continue };
@@ -196,11 +192,7 @@ fn generator_bridges_one_effect_per_cut() {
 }
 #[test]
 fn generated_operations_are_bridges() {
-    let file = syn::parse_file(include_str!(concat!(
-        env!("TEAK_ROOT"),
-        "/src/lift/control.rs"
-    )))
-    .unwrap();
+    let file = syn::parse_file(include_str!("../src/lift/control.rs")).unwrap();
     let mut b = Bridge::default();
     for item in &file.items {
         if let Item::Fn(f) = item {
