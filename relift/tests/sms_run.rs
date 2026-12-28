@@ -168,6 +168,7 @@ fn build(dir: &Path, rom: &[u8], lifted: &program::Lifted) -> Option<PathBuf> {
         }
     }
     sources.push(rt.join("cpus/z80/z80.c"));
+    sources.push(rt.join("guests/genesis/run/ports_gen.c"));
     let mut flags: Vec<String> = vec![
         "-std=gnu11".into(),
         "-O1".into(),
