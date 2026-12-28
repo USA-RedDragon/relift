@@ -282,6 +282,7 @@ static const char *const g_imports[] = {
     "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
+    "sceAudioOut2GetSpeakerArrayMemorySize",
     "sceAudioOut2Initialize",
     "sceAudioOut2ContextCreate",
     "sceAudioOut2ContextQueryMemory",
@@ -10989,6 +10990,33 @@ TEST(orbis_ps5_pad_remote_stops_for_an_inaccessible_nonnull_output)
     char out[4096];
     CHECK_EQ(in_child(pad_remote_unwritable, NULL, out, sizeof out), 70);
     CHECK(strstr(out, "scePadIsRemoteController") != NULL);
+}
+
+static int speaker_size_unknown(void *arg)
+{
+    (void)arg;
+    g_c = boot(NULL);
+    if (!g_c || H0("sceAudioOut2Initialize"))
+        return 89;
+    H3("sceAudioOut2GetSpeakerArrayMemorySize", 2, 256, 1);
+    return 90;
+}
+
+TEST(orbis_ps5_speaker_array_sizes_match_only_six_probed_tuples)
+{
+    char out[4096];
+    CHECK_EQ(in_child(speaker_size_unknown, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAudioOut2GetSpeakerArrayMemorySize"));
+    g_c = boot(NULL);
+    CHECK(g_c);
+    CHECK_EQ(H0("sceAudioOut2Initialize"), 0);
+    const uint32_t rows[][4] = {
+        {8, 0, 1, 0xae00}, {2, 0, 1, 0xad40}, {6, 0, 1, 0xada0},
+        {8, 1, 1, 0xb380}, {8, 0, 0, 0x2e0}, {8, 0, 2, 0xae00},
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; ++i)
+        for (unsigned repeat = 0; repeat < 2; ++repeat)
+            CHECK_EQ(H3("sceAudioOut2GetSpeakerArrayMemorySize", rows[i][0], rows[i][1], rows[i][2]), rows[i][3]);
 }
 
 TEST(orbis_audioout_writes_stereo_pcm_and_paces_each_port)

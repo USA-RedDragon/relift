@@ -226,6 +226,7 @@ scePthreadRwlockTimedrdlock
 scePthreadRwlockTimedwrlock
 scePthreadSelf
 scePthreadYield
+sceAudioOut2GetSpeakerArrayMemorySize
 sceAudioOut2Initialize
 sceAudioOut2ContextCreate
 sceAudioOut2ContextQueryMemory

@@ -78,6 +78,17 @@ static void close_locked(audio_port *p)
 
 static atomic_bool audio2_initialized;
 
+uint64_t h_sceAudioOut2GetSpeakerArrayMemorySize(rl_orbis_call *k)
+{
+    uint32_t n = (uint32_t)k->a[0], spatial = (uint32_t)k->a[1], ambi = (uint32_t)k->a[2];
+    if (!spatial && ambi == 1 && n == 2) return 0xad40;
+    if (!spatial && ambi == 1 && n == 6) return 0xada0;
+    if (!spatial && (ambi == 1 || ambi == 2) && n == 8) return 0xae00;
+    if (!spatial && !ambi && n == 8) return 0x2e0;
+    if (spatial == 1 && ambi == 1 && n == 8) return 0xb380;
+    rl_orbis_stop("orbis-audioout2", "sceAudioOut2GetSpeakerArrayMemorySize: speakers=%u spatial=%u ambi=%u", n, spatial, ambi);
+}
+
 uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k)
 {
     (void)k;

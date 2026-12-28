@@ -93,6 +93,7 @@ sceCoredumpRegisterCoredumpHandler	libSceCoredump	ps5
 sceAudioOut2ContextCreate	libSceAudioOut2	ps5
 sceAudioOut2ContextQueryMemory	libSceAudioOut2	ps5
 sceAudioOut2ContextResetParam	libSceAudioOut2	ps5
+sceAudioOut2GetSpeakerArrayMemorySize	libSceAudioOut2	ps5
 sceAudioOut2Initialize	libSceAudioOut2	ps5
 sceAudioOutClose	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both

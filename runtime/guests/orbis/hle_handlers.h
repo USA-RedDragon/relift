@@ -155,6 +155,7 @@ uint64_t h_sceAppContentInitialize(rl_orbis_call *k);
 uint64_t h_sceAudioOut2ContextCreate(rl_orbis_call *k);
 uint64_t h_sceAudioOut2ContextQueryMemory(rl_orbis_call *k);
 uint64_t h_sceAudioOut2ContextResetParam(rl_orbis_call *k);
+uint64_t h_sceAudioOut2GetSpeakerArrayMemorySize(rl_orbis_call *k);
 uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k);
 uint64_t h_sceAudioOutClose(rl_orbis_call *k);
 uint64_t h_sceAudioOutOpen(rl_orbis_call *k);

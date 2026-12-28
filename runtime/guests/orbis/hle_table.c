@@ -38,6 +38,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x17c6d41f0006dbceull, "scePthreadMutexattrInit", h_scePthreadMutexattrInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0x1810a1df30a28685ull, "sceAgcDcbSetCxRegistersIndirectGetSize", h_sceAgcDcbSetCxRegistersIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x1a7c4a38711ac219ull, "sceAmprCommandBufferGetCurrentOffset", h_sceAmprCommandBufferGetCurrentOffset, "libSceAmpr", RL_ORBIS_HLE_PS5 },
+    { 0x1b560e2832585f66ull, "sceAudioOut2GetSpeakerArrayMemorySize", h_sceAudioOut2GetSpeakerArrayMemorySize, "libSceAudioOut2", RL_ORBIS_HLE_PS5 },
     { 0x1c3d58295536ebf3ull, "sceAvPlayerPostInit", h_sceAvPlayerPostInit, "libSceAvPlayer", RL_ORBIS_HLE_PS5 },
     { 0x1c5ee52b8eb1ce36ull, "pthread_mutexattr_destroy", h_pthread_mutexattr_destroy, NULL, RL_ORBIS_HLE_BOTH },
     { 0x1d03b09df3068a94ull, "sceNetErrnoLoc", h_sceNetErrnoLoc, "libSceNet", RL_ORBIS_HLE_PS5 },
@@ -404,4 +405,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff81827d874d175bull, "sceImeUpdate", h_sceImeUpdate, "libSceIme", RL_ORBIS_HLE_PS5 },
 };
 
-const size_t rl_orbis_hle_count = 397;
+const size_t rl_orbis_hle_count = 398;
