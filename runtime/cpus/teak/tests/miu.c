@@ -1,8 +1,47 @@
 #include <relift/teak/dispatch.h>
 #include <assert.h>
+#include <string.h>
+
+static uint64_t retire(rl_teak_cpu *c, uint8_t *data)
+{
+    (void)data;
+    ++c->pc;
+    ++c->regs[0];
+    return 0;
+}
+
+static void cru_dispatch(void)
+{
+    static uint16_t program[0x5000a];
+    const rl_teak_entry entries[] = {
+        {0x50007, {0}, 1, retire}, {0x50008, {0}, 1, retire}, {0x50009, {0}, 1, retire},
+    };
+    const rl_teak_image image = {.entries = entries, .count = 3};
+    rl_teak_cpu c = {.pc = 0x10007, .program = program, .program_words = 0x5000a};
+    rl_teak_miu_reset(&c);
+    c.regs[RL_TEAK_PRPAGE] = 1;
+    rl_teak_data_write(&c, 0x8140, 7);
+    rl_teak_data_write(&c, 0x8142, 0x8001);
+    rl_teak_data_write(&c, 0x814c, 7);
+    rl_teak_data_write(&c, 0x814e, 0x8005);
+    rl_teak_data_write(&c, 0x817e, 0x4000);
+    assert(!rl_teak_step(&c, &image));
+    assert(!rl_teak_step(&c, &image));
+    assert(rl_teak_data_read(&c, 0x817e) == 0x6600);
+    assert(rl_teak_data_read(&c, 0x817e) == 0x4600);
+    rl_teak_data_write(&c, 0x8140, 9);
+    rl_teak_data_write(&c, 0x8142, 0x8005);
+    rl_teak_data_write(&c, 0x814c, 9);
+    const char *stop = rl_teak_step(&c, &image);
+    assert(stop && !strcmp(stop, "teak.cru.multiple-matches"));
+    assert(c.pc == 0x10009 && c.regs[0] == 2);
+    assert(rl_teak_step(&c, &image) == stop);
+    assert(c.pc == 0x10009 && c.regs[0] == 2);
+}
 
 int main(void)
 {
+    cru_dispatch();
     rl_teak_cpu c = {0};
     uint16_t value = 0;
     assert(!rl_teak_mmio(&c, 0x118, false, &value));
