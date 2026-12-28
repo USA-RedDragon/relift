@@ -3324,6 +3324,7 @@ const CHARTERS: &[Charter] = &[
         why: "the Nintendo DS stage of the command: import, native and WASI builds and run of a cartridge over the stage contract, the guest, its discovery and its format, with the emitter's prelude and the self-description",
         normal: &[
             "relift-cache",
+            "relift-cpu-teak-frontend",
             "relift-emit",
             "relift-info",
             "relift-input",
