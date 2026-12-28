@@ -2250,6 +2250,68 @@ def mbc2_ram_echoes():
     return mapper_data(0x05, 0, code, banks=16, data=[(0x4300, 1), (0xC300, 3)])
 
 
+def mbc3_ram_timer_gate():
+    """Pan Docs MBC3: RAMG gates SRAM and RTC together without destroying their contents."""
+    base = 0xA000
+    end = 0xBFFF
+
+    def bank(value):
+        return write(0x4000, value)
+
+    def rtc_write(address, value):
+        return write(address, value) + bytes(4)
+
+    def rtc_read(address, expected):
+        return load(address) + bytes(4) + check(expected)
+
+    latch = write(0x6000, 0) + write(0x6000, 1)
+    code = write(0, 0x0A) + bank(0) + write(base, 0x65) + write(end, 0x78)
+    code += load(base) + check(0x65) + load(end) + check(0x78)
+    code += bank(0x0C) + rtc_write(base, 0x40) + bank(0x0B) + rtc_write(end, 0x8B) + latch
+    code += rtc_read(base, 0x8B)
+    for index, disabled in enumerate((0, 0x09, 0x0B, 0xA0, 0xFF)):
+        a = 0x31 + index
+        b = 0x71 + index
+        day = 0x90 + index
+        code += write(0x1FFF, 0xFA) + bank(0) + write(base, a) + write(end, b)
+        code += bank(0x0B) + rtc_write(end, day) + latch + rtc_read(base, day)
+        code += write(0x1FFF, disabled) + rtc_read(end, 0xFF) + rtc_write(base, day ^ 0xFF)
+        code += bank(0) + load(base) + check(0xFF) + load(end) + check(0xFF)
+        code += write(base, a ^ 0xFF) + write(end, b ^ 0xFF)
+        code += write(0, 0x0A) + load(base) + check(a) + load(end) + check(b)
+        code += bank(0x0B) + latch + rtc_read(end, day)
+    return mapper_data(0x10, 3, code)
+
+
+def camera_mapper_gates():
+    """Pan Docs Camera: RAMG gates SRAM writes; select bit 4 maps mirrored CAM registers."""
+    base = 0xA000
+    end = 0xBFFF
+
+    def select(value):
+        return write(0x4000 if value < 0x10 else 0x5FFF, value)
+
+    code = b""
+    for address in (base, end):
+        code += load(address) + bytes([0x47, 0x2F, 0xEA, address & 255, address >> 8])
+        code += load(address) + bytes([0xB8, 0xC2, FAIL_AT & 255, FAIL_AT >> 8])
+    code += write(0x0000, 0x0A) + write(base, 0x63) + write(end, 0xA5)
+    for bank in range(1, 16):
+        code += select(bank) + write(base, 0x63 + bank) + write(end, 0xA5 + bank)
+    code += write(0x1FFF, 0)
+    for bank in reversed(range(16)):
+        code += select(bank) + load(base) + check(0x63 + bank) + load(end) + check(0xA5 + bank)
+        code += write(base, 0xEE) + write(end, 0x11)
+    for alias, value in ((0x10, 2), (0x11, 4), (0x30, 6), (0xD0, 0), (0xFF, 2)):
+        code += select(alias) + write(0xA180, 0xF8 | value)
+        for mirror in (base, 0xA080, 0xB000, 0xBF80):
+            code += load(mirror) + check(value) + load(mirror + 1) + check(0)
+    for bank in range(16):
+        code += select(bank) + load(base) + check(0x63 + bank) + load(end) + check(0xA5 + bank)
+    code += write(0x1FFF, 0x0A) + write(end, 0x5B) + load(end) + check(0x5B)
+    return mapper_data(0xFC, 4, code)
+
+
 def mbc3_rtc_aliases():
     latch = write(0x6000, 0) + write(0x6000, 1)
     addresses = (0xA000, 0xB000, 0xBFFF)
@@ -2551,6 +2613,8 @@ def main():
         "mmm01_menu_first.gb": mmm01_menu_first,
         "mbc2_ram_echoes.gb": mbc2_ram_echoes,
         "mbc3_rtc_aliases.gb": mbc3_rtc_aliases,
+        "cart-camera-gates.gb": camera_mapper_gates,
+        "cart-mbc3-rtc-gate.gb": mbc3_ram_timer_gate,
         "mbc5_sram_banks.gb": mbc5_sram_banks,
         "huc1_ram_select.gb": lambda: huc_ram_select(0xFF),
         "huc3_ram_select.gb": lambda: huc_ram_select(0xFE),

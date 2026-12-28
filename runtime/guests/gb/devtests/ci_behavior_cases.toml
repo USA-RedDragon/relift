@@ -5743,3 +5743,23 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "cart-mbc3-rtc-gate"
+rom = "cart-mbc3-rtc-gate.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-camera-gates"
+rom = "cart-camera-gates.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
