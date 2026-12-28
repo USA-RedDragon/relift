@@ -143,6 +143,8 @@ wide_fixture!(
     53,
     Some(&super::super::mips::memory_input())
 );
+#[cfg(target_os = "linux")]
+wide_fixture!(mlock_refused, "mips_mlock_refused.S", b"Y", 53);
 wide_fixture!(file_poll, "mips_poll.S", b"Y", 54, Some(b"file"));
 wide_fixture!(file_proc, "mips_proc.S", b"Y", 55, Some(b"file"));
 wide_fixture!(socket_io, "mips_socket.S", b"S", 62);
@@ -248,7 +250,9 @@ fn check_fixture(
             .args(["-cpu", "MIPS64R2-generic"])
             .current_dir(&root)
             .arg(&image));
-        if n64 || case != "file_poll" || oracle.stdout != b"Q" {
+        if case == "mlock_refused" {
+            assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
+        } else if n64 || case != "file_poll" || oracle.stdout != b"Q" {
             assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         }
         assert_eq!(oracle.status.code(), Some(code), "{oracle:?}");
@@ -262,7 +266,7 @@ fn check_fixture(
         (case == "fpe_signal", false, true),
         None,
     );
-    let out = run(relift_proc::command(exe)
+    let out = run(super::mips::lifted_command(&exe, assembly)
         .current_dir(&root)
         .env("RELIFT_REPORT_DIR", &root));
     assert_eq!(out.stdout, stdout, "{out:?}");

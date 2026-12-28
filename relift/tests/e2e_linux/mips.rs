@@ -574,6 +574,41 @@ mod file_dir {
     }
 }
 
+pub(super) fn lifted_command(exe: &std::path::Path, source: &[u8]) -> std::process::Command {
+    if source == include_bytes!("mips_mlock_refused.S") {
+        let mut command = relift_proc::command("prlimit");
+        command.args(["--memlock=0:", "--"]).arg(exe);
+        command
+    } else {
+        relift_proc::command(exe)
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod mlock_refused {
+    fn check(arch: &str, exit_nr: u32) {
+        super::check_source(
+            arch,
+            exit_nr,
+            include_bytes!("mips_mlock_refused.S"),
+            b"Y",
+            53,
+            None,
+            None,
+        );
+    }
+
+    #[test]
+    fn o32_be() {
+        check("mips", 4001);
+    }
+
+    #[test]
+    fn o32_le() {
+        check("mipsel", 4246);
+    }
+}
+
 mod file_vm {
     fn check(arch: &str, exit_nr: u32) {
         super::check_source(
@@ -966,7 +1001,9 @@ fn check_source(
             && oracle.stdout == b"Q";
         let qemu_repeat_sc = source_bytes == include_bytes!("mips_llsc.S") && oracle.stdout == b"Q";
         let qemu_sendfile = source_bytes == include_bytes!("mips_poll.S") && oracle.stdout == b"Q";
-        if !qemu_trap && !qemu_repeat_sc && !qemu_sendfile {
+        if source_bytes == include_bytes!("mips_mlock_refused.S") {
+            assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
+        } else if !qemu_trap && !qemu_repeat_sc && !qemu_sendfile {
             assert_eq!(oracle.stdout, stdout, "{oracle:?}");
         }
         assert_eq!(oracle.status.code(), status, "{oracle:?}");
@@ -980,7 +1017,7 @@ fn check_source(
         (source_bytes == include_bytes!("mips_fpe.S"), false, true),
         None,
     );
-    let out = run(relift_proc::command(exe)
+    let out = run(lifted_command(&exe, source_bytes)
         .current_dir(&root)
         .env("RELIFT_REPORT_DIR", &root));
     assert_eq!(out.stdout, stdout, "{out:?}");
