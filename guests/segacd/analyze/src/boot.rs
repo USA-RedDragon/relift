@@ -84,7 +84,6 @@ struct Boot<'r> {
     z80: bool,
     z80_bus_request: bool,
     z80_reset_released: bool,
-    z80_reset_held: bool,
 }
 
 impl Boot<'_> {
@@ -179,7 +178,6 @@ impl Map for Boot<'_> {
         match a {
             0xA1_2003 => Some(self.gate[3] | 1),
             0xA1_2000..=0xA1_203F => Some(self.gate[(a - GATE) as usize]),
-            0xA1_1100 if self.z80 => Some(u8::from(!self.z80_granted())),
             0xA1_1100 | 0xA1_1101 => Some(0),
             0xC0_0004..=0xC0_0007 => {
                 self.vdp ^= 1;
@@ -200,9 +198,10 @@ impl Map for Boot<'_> {
     }
 
     fn device_read_at(&mut self, pc: u32, a: u32, startup: bool) -> Option<u8> {
-        if self.z80 && self.z80_reset_held && a & 0xFFFF01 == 0xA11100 {
+        if self.z80 && a & 0xFFFF00 == 0xA1_1100 {
             let bytes = self.bios.get(pc as usize..)?;
-            return relift_cpu_m68k::absolute_byte_test(bytes, a, 0).then_some(1);
+            return (a & 1 == 0 && relift_cpu_m68k::absolute_byte_test(bytes, a, 0))
+                .then_some(u8::from(!self.z80_granted()));
         }
         if startup { None } else { self.device_read(a) }
     }
@@ -227,11 +226,8 @@ impl Map for Boot<'_> {
 
     fn device_write(&mut self, a: u32, v: u8) -> Option<Event> {
         if self.z80 {
-            if a & 0xFFFF01 == 0xA11200 {
-                self.z80_reset_held = v & 1 == 0;
-            }
             let active = v & 1 != 0;
-            match a {
+            match a & 0xFFFF01 {
                 0xA1_1100 => {
                     let released = self.z80_granted() && !active;
                     self.z80_bus_request = active;
@@ -307,7 +303,41 @@ fn boot(bios: &[u8], bank: Option<u32>, z80: bool) -> Boot<'_> {
         z80,
         z80_bus_request: false,
         z80_reset_released: false,
-        z80_reset_held: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn z80_mirrored_controls_drive_grant_and_release_on_the_upper_lane() {
+        let mut image = [0x08, 0x39, 0, 0, 0, 0xA1, 0x11, 0x10];
+        let mut m = boot(&image, Some(0), true);
+        assert_eq!(m.device_read_at(0, 0xA1_1110, true), Some(1));
+        assert!(m.device_write(0xA1_1110, 1).is_none());
+        assert_eq!(m.window(0xA0_0000), None);
+        assert!(m.device_write(0xA1_1211, 1).is_none());
+        assert_eq!(m.window(0xA0_0000), None);
+        assert!(matches!(
+            m.device_write(0xA1_1210, 1),
+            Some(Event::Z80(Z80Moment::ResetRelease))
+        ));
+        assert_eq!(m.window(0xA0_0000), Some(0));
+        assert_eq!(m.device_read_at(0, 0xA1_1110, true), Some(0));
+        assert!(matches!(
+            m.device_write(0xA1_1110, 0),
+            Some(Event::Z80(Z80Moment::BusRelease))
+        ));
+        assert_eq!(m.window(0xA0_0000), None);
+        assert!(m.device_write(0xA1_1110, 1).is_none());
+        assert!(m.device_write(0xA1_1210, 0).is_none());
+        assert_eq!(m.window(0xA0_0000), None);
+        assert_eq!(m.device_read_at(0, 0xA1_1110, true), Some(1));
+
+        image[3] = 1;
+        let mut m = boot(&image, Some(0), true);
+        assert_eq!(m.device_read_at(0, 0xA1_1110, true), None);
     }
 }
 
