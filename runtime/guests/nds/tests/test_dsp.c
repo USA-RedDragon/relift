@@ -38,6 +38,7 @@ TEST(dsi_dsp_apbp_reply_and_masked_semaphore)
 {
     ndst *t = ports();
     w9(t, 0x04004004, 4, 0x10006);
+    CHECK_EQ(r9(t, P + 12, 2) & 0x1c00, 0);
     w9(t, P + 8, 2, 0x1E01);
     w9(t, P + 0x14, 2, 2);
     w9(t, P + 4, 2, 0x80CC);
@@ -57,8 +58,11 @@ TEST(dsi_dsp_apbp_reply_and_masked_semaphore)
     }
     ndst_both(t, 2048);
     CHECK(r9(t, 0x04000214, 4) & (1u << 24));
-    for (unsigned i = 0; i < 3; i++)
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK_EQ(r9(t, P + 12, 2) & 0x1c00, (0x1c00u << i) & 0x1c00);
         CHECK_EQ(r9(t, P + 0x24 + i * 8, 2), 0x1200 + i);
+    }
+    CHECK_EQ(r9(t, P + 12, 2) & 0x1c00, 0);
     rl_nds_dsi_set_mbk(t->m, 2, RL_NDS_ARM9, 0x83);
     w9(t, P + 8, 2, 0x5001);
     w9(t, P + 4, 2, 3);
@@ -135,10 +139,10 @@ TEST(dsi_dsp_reset_hpi_sees_live_command_and_reply)
     w9(t, P + 32, 2, 0xabcd);
     hpi_write(t, 0x80c4, 0x4567);
     CHECK_EQ(hpi_read(t, 0x80d6, 1024), 0x140);
-    CHECK_EQ(hpi_read(t, 0x80d8, 2048), 0x3501);
+    CHECK_EQ(hpi_read(t, 0x80d8, 2048), 0x2901);
     CHECK_EQ(hpi_read(t, 0x80c2, 3072), 0xabcd);
     CHECK_EQ(r9(t, P + 44, 2), 0x4567);
-    CHECK_EQ(hpi_read(t, 0x80d8, 4096), 0x1d01);
+    CHECK_EQ(hpi_read(t, 0x80d8, 4096), 0x101);
     CHECK(!rl_nds_stop_reason(t->m));
 }
 

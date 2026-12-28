@@ -168,6 +168,28 @@ static void mixed_upload(bool complete)
 TEST(teak_compiled_mixed_upload) { mixed_upload(true); }
 TEST(teak_compiled_stale_byte) { mixed_upload(false); }
 
+TEST(teak_compiled_wait_for_reply)
+{
+    ndst *t = boot();
+    CHECK(t);
+    upload(t);
+    w9(t, DSP + 32, 2, 0x4789);
+    w9(t, DSP + 8, 2, 0x200);
+    ndst_both(t, 2048);
+    CHECK(r9(t, 0x04000214, 4) & (1u << 24));
+    CHECK_EQ(r9(t, DSP + 12, 2) & 0x2000, 0);
+    CHECK_EQ(t->m->dd.dsp.cpu.apbp.to_host.data[0], 0x4789);
+    unsigned polls = 0;
+    while (polls < 64 && !(r9(t, DSP + 12, 2) & 0x400)) {
+        ++polls;
+        ndst_both(t, 2048 + polls * 16);
+    }
+    CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(polls, 0);
+    CHECK_EQ(r9(t, DSP + 36, 2), 0x4789);
+    CHECK_EQ(r9(t, DSP + 12, 2) & 0x400, 0);
+}
+
 TEST(teak_compiled_host_mailbox)
 {
     ndst *t = boot();
@@ -177,12 +199,13 @@ TEST(teak_compiled_host_mailbox)
     w9(t, DSP + 8, 2, 0x200);
     ndst_both(t, 2048);
     CHECK(!rl_nds_stop_reason(t->m));
+    CHECK_EQ(r9(t, DSP + 12, 2) & 0xfc00, 0x400);
     CHECK_EQ(r9(t, DSP + 36, 2), 0x4d42);
     CHECK(r9(t, 0x04000214, 4) & (1u << 24));
     CHECK_EQ(t->m->nwram[0x8000e], 3);
     CHECK_EQ(t->m->nwram[0x8000f], 0);
     CHECK_EQ(r9(t, DSP + 28, 2), 3);
-    CHECK_EQ(r9(t, DSP + 12, 2) & 0x2400, 0x400);
+    CHECK_EQ(r9(t, DSP + 12, 2) & 0xfc00, 0);
 }
 
 TEST(teak_compiled_host_refuses_modified_program)

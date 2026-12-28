@@ -213,7 +213,7 @@ static uint16_t host_status(void *opaque)
     const rl_nds *m = opaque;
     const port *p = &m->dd.dsp;
     const rl_teak_apbp *bus = &p->cpu.apbp;
-    unsigned flags = (bus->to_dsp.full << 13) | ((bus->to_host.full ^ 7) << 10);
+    unsigned flags = (bus->to_dsp.full << 13) | (bus->to_host.full << 10);
     return (uint16_t)(flags | (p->left ? 1 : 0) | (p->written ? 2 : 256) | (p->filled == 16 ? 32 : 0) |
                       (p->filled ? 64 : 0) | (p->written == 16 ? 128 : 0) | (bus->to_host.semaphore & ~bus->to_host.mask ? 512 : 0));
 }
