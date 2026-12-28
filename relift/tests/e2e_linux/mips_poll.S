@@ -4,6 +4,12 @@
 #define PTR dla
 #define ADD daddiu
 .equ SYS_pipe, 5021
+.equ SYS_timerfd_create, 5280
+.equ SYS_timerfd_gettime, 5281
+.equ SYS_timerfd_settime, 5282
+.equ SYS_getitimer, 5035
+.equ SYS_setitimer, 5036
+.equ SYS_alarm, 5037
 .equ SYS_eventfd, 5278
 .equ SYS_eventfd2, 5284
 .equ SYS_epoll_create, 5207
@@ -27,6 +33,14 @@
 #define PTR la
 #define ADD daddiu
 .equ SYS_pipe, 6021
+.equ SYS_timerfd_create, 6284
+.equ SYS_timerfd_gettime, 6285
+.equ SYS_timerfd_settime, 6286
+.equ SYS_timerfd_gettime64, 6410
+.equ SYS_timerfd_settime64, 6411
+.equ SYS_getitimer, 6035
+.equ SYS_setitimer, 6036
+.equ SYS_alarm, 6037
 .equ SYS_eventfd, 6282
 .equ SYS_eventfd2, 6288
 .equ SYS_epoll_create, 6207
@@ -52,6 +66,15 @@
 #define ADD addiu
 #define WRITE_NR 4004
 .equ SYS_pipe, 4042
+.equ SYS_timerfd_create, 4321
+.equ SYS_timerfd_gettime, 4322
+.equ SYS_timerfd_settime, 4323
+.equ SYS_timerfd_gettime64, 4410
+.equ SYS_timerfd_settime64, 4411
+.equ SYS_getitimer, 4105
+.equ SYS_setitimer, 4104
+.equ SYS_alarm, 4027
+.equ SYS_time, 4013
 .equ SYS_eventfd, 4319
 .equ SYS_eventfd2, 4325
 .equ SYS_epoll_create, 4248
@@ -182,6 +205,82 @@ _start:
     addiu $5, $zero, 1
     call SYS_memfd_create
     move $4, $2
+    call SYS_close
+#if !ABI_BITS
+    ADD $4, $sp, 232
+    call SYS_time
+    lw $8, 232($sp)
+    bne $8, $2, fail
+    nop
+#endif
+    move $4, $zero
+    call SYS_alarm
+    check $2, 0
+    .macro clear_timer
+    sw $zero, 256($sp)
+    sw $zero, 260($sp)
+    sw $zero, 264($sp)
+    sw $zero, 268($sp)
+    sw $zero, 272($sp)
+    sw $zero, 276($sp)
+    sw $zero, 280($sp)
+    sw $zero, 284($sp)
+    .endm
+    .macro timer_guard bytes
+    addiu $8, $zero, -1
+    sw $8, 304($sp)
+    sw $8, 304 + \bytes - 4($sp)
+    sw $8, 304 + \bytes($sp)
+    .endm
+    .macro timer_check bytes
+    lw $8, 304($sp)
+    check $8, 0
+    lw $8, 304 + \bytes - 4($sp)
+    check $8, 0
+    lw $8, 304 + \bytes($sp)
+    check $8, -1
+    .endm
+#if ABI_BITS == 64
+#define TS_BYTES 32
+#else
+#define TS_BYTES 16
+#endif
+    clear_timer
+    timer_guard TS_BYTES
+    move $4, $zero
+    ADD $5, $sp, 256
+    ADD $6, $sp, 304
+    call SYS_setitimer
+    timer_check TS_BYTES
+    timer_guard TS_BYTES
+    move $4, $zero
+    ADD $5, $sp, 304
+    call SYS_getitimer
+    timer_check TS_BYTES
+    addiu $4, $zero, 1
+    lui $5, 8
+    ori $5, $5, 128
+    call SYS_timerfd_create
+    move $18, $2
+    .macro timer_pair setnr, getnr, bytes
+    timer_guard \bytes
+    move $4, $18
+    move $5, $zero
+    ADD $6, $sp, 256
+    ADD $7, $sp, 304
+    call \setnr
+    timer_check \bytes
+    timer_guard \bytes
+    move $4, $18
+    ADD $5, $sp, 304
+    call \getnr
+    timer_check \bytes
+    .endm
+    timer_pair SYS_timerfd_settime, SYS_timerfd_gettime, TS_BYTES
+#if ABI_BITS != 64
+    timer_pair SYS_timerfd_settime64, SYS_timerfd_gettime64, 32
+#endif
+    move $4, $18
     call SYS_close
     call SYS_pipe
     move $16, $2

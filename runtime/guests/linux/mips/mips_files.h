@@ -10,7 +10,7 @@
 #include <string.h>
 
 enum mips_args {
-    MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
+    MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
     MARG_SOCKET, MARG_ACCEPT, MARG_SHORT_MSG, MARG_MSG,
@@ -121,6 +121,15 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4188, 6007, 5007}, NR_poll_ms, MARG_DIRECT},
         {{4302, 6265, 5261}, NR_ppoll, MARG_POLL},
         {{4414, 6414, 0}, NR_ppoll, MARG_POLL64},
+        {{4321, 6284, 5280}, NR_timerfd_create, MARG_TIMERFD},
+        {{4322, 6285, 5281}, NR_timerfd_gettime, MARG_TIME},
+        {{4323, 6286, 5282}, NR_timerfd_settime, MARG_TIME},
+        {{4410, 6410, 0}, NR_timerfd_gettime, MARG_DIRECT},
+        {{4411, 6411, 0}, NR_timerfd_settime, MARG_DIRECT},
+        {{4105, 6035, 5035}, NR_getitimer, MARG_DIRECT},
+        {{4104, 6036, 5036}, NR_setitimer, MARG_DIRECT},
+        {{4027, 6037, 5037}, NR_lx_alarm, MARG_DIRECT},
+        {{4013, 0, 0}, NR_lx_time, MARG_DIRECT},
         {{4319, 6282, 5278}, NR_eventfd2, MARG_EVENT},
         {{4325, 6288, 5284}, NR_eventfd2, MARG_EVENT2},
         {{4248, 6207, 5207}, NR_epoll_create1, MARG_EP_CREATE},
@@ -426,11 +435,12 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             return true;
         }
         break;
+    case MARG_TIMERFD:
     case MARG_EVENT2:
     case MARG_EP_CREATE1:
     case MARG_IN_INIT1:
     case MARG_MEMFD: {
-        unsigned slot = shape == MARG_EVENT2 || shape == MARG_MEMFD ? 1 : 0;
+        unsigned slot = shape == MARG_EP_CREATE1 || shape == MARG_IN_INIT1 ? 0 : 1;
         uint64_t flags = args[slot];
         uint64_t allowed = shape == MARG_MEMFD ? 3 : shape == MARG_EP_CREATE1 ? 0x80000 : shape == MARG_EVENT2 ? 0x80081 : 0x80080;
         if (flags & ~allowed) {
