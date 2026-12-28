@@ -10235,6 +10235,22 @@ TEST(orbis_sysmodule_ps5_census_reports_playgo_unloaded_before_registration)
     CHECK_EQ(H1("sceSysmoduleUnloadModule", 0x0083), UINT64_C(0x805a1001));
 }
 
+/** @brief PS5 13.60 psysmod3.log:4 IDs without an earlier table row. */
+TEST(orbis_sysmodule_unnamed_census_initially_unloaded)
+{
+    const uint32_t ids[] = {
+        0x00ae, 0x010e, 0x0111, 0x0114, 0x0117, 0x011b, 0x011c,
+        0x011d, 0x011f, 0x0120, 0x0121, 0x0122, 0x0123, 0x0124,
+        0x0126, 0x0127, 0x0128, 0x0129, 0x012a, 0x012b, 0x012c,
+        0x012d, 0x012e, 0x0130, 0x0132, 0x0133, 0x0134, 0x0135,
+        0x0136, 0x0138, 0x0139, 0x013a, 0x013b, 0x013c, 0x013d,
+    };
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    for (size_t i = 0; i < sizeof ids / sizeof ids[0]; ++i)
+        CHECK_EQ(H1("sceSysmoduleIsLoaded", ids[i]), UINT64_C(0x805a1001));
+}
+
 TEST(orbis_sysmodule_ps5_census_separates_status_and_load_evidence)
 {
     g_c = boot(NULL);
@@ -10391,6 +10407,18 @@ static int sysmodule_compatibility_child(void *arg)
         H1("sceSysmoduleIsLoaded", id) != UINT64_C(0x805a1001) || H1("sceSysmoduleLoadModule", id) != 0)
         return 82;
     return 43;
+}
+
+TEST(orbis_sysmodule_public_boot_loads)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint32_t ids[] = { 0x0105, 0x0095, 0x0084 };
+    for (size_t i = 0; i < sizeof ids / sizeof ids[0]; ++i) {
+        CHECK_EQ(H1("sceSysmoduleIsLoaded", ids[i]), UINT64_C(0x805a1001));
+        CHECK_EQ(H1("sceSysmoduleLoadModule", ids[i]), 0);
+        CHECK_EQ(H1("sceSysmoduleIsLoaded", ids[i]), 0);
+    }
 }
 
 TEST(orbis_sysmodule_warns_once_on_unmeasured_first_load)
