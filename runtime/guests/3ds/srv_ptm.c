@@ -16,7 +16,6 @@ static int word(ctr_call *k, uint32_t v)
     return ctr_reply(k, CTR_OK, 2);
 }
 
-
 static int get_adapter_state(ctr_call *k) { return word(k, 1); }
 static int get_shell_state(ctr_call *k) { return word(k, 1); }
 static int get_battery_level(ctr_call *k) { return word(k, 5); }

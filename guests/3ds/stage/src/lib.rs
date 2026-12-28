@@ -383,6 +383,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
 struct Project {
     image_id: [u8; 32],
     input: Input,
+    original_input: Input,
     bytes: Vec<u8>,
     title: String,
     font: Option<UserFont>,
@@ -499,6 +500,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         .ok_or("relift.toml has no game.import_dir")?;
     let font = read_font(tk.system_file("font").as_deref(), g, &dir)?;
     let image_id = tk.verify(&file, &file.bytes)?;
+    let original_input = input;
     let (input, inner) = executable(input, &file.bytes)?;
     let bytes = if inner.len() == file.bytes.len() {
         file.bytes
@@ -510,6 +512,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         model,
         image_id,
         input,
+        original_input,
         bytes,
         title: g
             .get("title")
@@ -524,11 +527,12 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 /// a CXI its extended header's.
 fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, BoxError> {
     use relift_3ds::program::{Launch, Model};
-    let launch = |new_exclusive, new_prod, cpu_config| {
+    let launch = |new_exclusive, new_mode, cpu_config| {
         (p.model != Model::Default || new_exclusive).then_some(Launch {
             model: p.model,
             new_exclusive,
-            new_prod,
+            new_mode,
+            input_kind: p.original_input.key(),
             cpu_config,
         })
     };
@@ -543,7 +547,7 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
             priority: relift_3ds::program::MAIN_PRIORITY,
             services: None,
             identity: None,
-            launch: launch(false, false, 0),
+            launch: launch(false, None, 0),
             new_platform_label: false,
         },
         Input::Cxi => {
@@ -563,7 +567,7 @@ fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, 
                 services: Some(local.services.clone()),
                 launch: launch(
                     new_exclusive,
-                    local.new_mode() == relift_3ds_formats::exheader::NewMode::Prod,
+                    Some(local.flag2 & 0x0F),
                     u8::from(local.cpu_804mhz()) | (u8::from(local.l2_cache()) << 1),
                 ),
                 new_platform_label: header.flags.platform() == 2

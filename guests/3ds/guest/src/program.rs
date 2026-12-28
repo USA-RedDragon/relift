@@ -432,8 +432,10 @@ pub struct Launch {
     pub model: Model,
     /// The selected executable declares itself New-exclusive in its SMDH.
     pub new_exclusive: bool,
-    /// The selected executable requests the New Prod application memory profile.
-    pub new_prod: bool,
+    /// The selected executable's New memory mode; absent for 3DSX.
+    pub new_mode: Option<u8>,
+    /// The original input kind, for launch diagnostics.
+    pub input_kind: &'static str,
     /// Requested CPU controls in PTM order: fast clock, then L2.
     pub cpu_config: u8,
 }
@@ -547,10 +549,11 @@ pub fn program_c(
         };
         let _ = writeln!(
             s,
-            "static const rl_3ds_launch launch = {{ {model}, {}u, {}u, {}u }};",
+            "static const rl_3ds_launch launch = {{ {model}, {}u, {}u, {}u, {} }};",
             u8::from(launch.new_exclusive),
-            u8::from(launch.new_prod),
+            launch.new_mode.unwrap_or(u8::MAX),
             launch.cpu_config,
+            c_string(launch.input_kind),
         );
         "rl_3ds_main_with_launch(&prog, &launch, argc, argv)"
     } else {

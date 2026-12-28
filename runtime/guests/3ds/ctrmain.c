@@ -65,8 +65,14 @@ int rl_3ds_main_with_launch(const rl_3ds_program *p, const rl_3ds_launch *launch
     if (launch->new_exclusive && launch->model == RL_3DS_MODEL_OLD)
         return fail("This title requires a New Nintendo 3DS and cannot run with model = \"old\".");
     if (launch->new_exclusive || launch->model == RL_3DS_MODEL_NEW) {
-        if (!launch->new_prod)
-            return fail("New Nintendo 3DS launch is not available yet: only the CXI New Prod memory layout is supported.");
+        if (launch->new_mode != 1u) {
+            if (launch->new_mode == UINT8_MAX)
+                rl_log(RL_LOG_DEBUG, "3ds", "New memory layout: input %s, mode absent", launch->input_kind);
+            else
+                rl_log(RL_LOG_DEBUG, "3ds", "New memory layout: input %s, mode %u", launch->input_kind,
+                       (unsigned)launch->new_mode);
+            return fail("This title uses a New Nintendo 3DS memory layout that relift doesn't support yet.");
+        }
         return run_program(p, launch, argc, argv);
     }
     return rl_3ds_main(p, argc, argv);

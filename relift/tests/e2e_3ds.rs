@@ -379,13 +379,58 @@ fn check_model_old(cache: &std::path::Path) {
 
 #[test]
 fn launch_model_explicit_new_does_not_boot_old_runtime() {
-    check_launch_model_refusal(
+    let (project, cache) = launch_model_fixture(
         "e2e-3ds-model-explicit-new",
         &program(),
         "3dsx",
         Some("new"),
-        "New Nintendo 3DS launch is not available yet:",
     );
+    check_unsupported_new_layout(&project, &cache, "3dsx", "absent");
+}
+
+#[test]
+fn launch_model_explicit_new_refuses_an_unsupported_cxi_memory_mode() {
+    let mut image = model_cxi(1, Some(model_icon(1)));
+    image[0x40d] = 2;
+    let (project, cache) = launch_model_fixture(
+        "e2e-3ds-model-unsupported-layout",
+        &image,
+        "cxi",
+        Some("new"),
+    );
+    check_unsupported_new_layout(&project, &cache, "cxi", "2");
+}
+
+fn check_unsupported_new_layout(
+    project: &std::path::Path,
+    cache: &std::path::Path,
+    kind: &str,
+    mode: &str,
+) {
+    model_build(project, cache, false);
+    let exe = cache.join(format!(
+        "projects/sample/build/host/sample{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let message =
+        "This title uses a New Nintendo 3DS memory layout that relift doesn't support yet.";
+    let detail = format!("New memory layout: input {kind}, mode {mode}");
+    for level in ["info", "debug"] {
+        let out = relift_proc::command(&exe)
+            .args(["--headless", "--debug-out", "-"])
+            .env("RELIFT_LOG", level)
+            .output()
+            .expect("launch refusal runs");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{err}");
+        assert!(out.stdout.is_empty(), "guest unexpectedly started: {err}");
+        assert_eq!(err.matches(message).count(), 1, "{err}");
+        assert_eq!(
+            err.matches(&detail).count(),
+            usize::from(level == "debug"),
+            "{err}"
+        );
+    }
 }
 
 fn new_prod_cxi(exclusive: bool) -> Vec<u8> {
@@ -526,12 +571,9 @@ fn check_new_prod_launch(name: &str, exclusive: bool, model: Option<&str>) {
         .expect("ordinary generated New Prod runner");
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{err}");
-    let words: Vec<_> = out
-        .stdout
-        .chunks_exact(4)
-        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
-        .collect();
-    assert_eq!(out.stdout.len(), 4 * words.len(), "{err}");
+    let (words, tail) = out.stdout.as_chunks::<4>();
+    assert!(tail.is_empty(), "{err}");
+    let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
     assert_eq!(
         words,
         [
