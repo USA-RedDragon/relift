@@ -802,6 +802,28 @@ const SCHEDULED: [u32; 15] = [
 ];
 
 #[test]
+fn perspective_mask_after_entry_hints() {
+    let body = [
+        0xbefc0304, 0xc8080000, 0xc8090001, 0xc80c0100, 0xc80d0101, 0xf8001803, 0x0302, 0xbf810000,
+    ];
+    let reference = catalog(&body, 2, 2, 2, 4).unwrap();
+    let (key, (_, expected)) = reference.entries.first_key_value().unwrap();
+    for prefix in [&[0xbfa00001][..], &[0xbf800000, 0xbfa00001]] {
+        let words = [prefix, &body].concat();
+        let admitted = catalog(&words, 2, 2, 2, 4).unwrap();
+        let (hinted, (_, spv)) = admitted.entries.first_key_value().unwrap();
+        assert_eq!(hinted.code, words);
+        assert_eq!(hinted.requirements, key.requirements);
+        assert_eq!(spv, expected);
+        assert!(catalog(&words, 2, 2, 2, 3).is_err());
+        assert!(catalog_mode(&words, 2, 2, 2, 4, 0).is_err());
+    }
+    for op in [0xbe840380, 0xbefc0303, 0xbefe0380] {
+        assert!(catalog(&[&[op][..], &body].concat(), 2, 2, 2, 4).is_err());
+    }
+}
+
+#[test]
 fn scheduled_center_and_branched_half_export() {
     assert_eq!(launch(&SCHEDULED, 4, 2, 2), Ok(1));
     assert_eq!(launch(&SCHEDULED[1..], 4, 2, 2), Ok(1));

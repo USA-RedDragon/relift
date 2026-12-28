@@ -302,7 +302,13 @@ fn capture_exec(moves: &[Inst], users: u32, wide: bool) -> Result<(u128, &[Inst]
 fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u32, String> {
     const PERSP_PARAM0: u32 = 256;
     const PARAM0_ZW: u32 = 128;
-    let [first, body @ .., export, end] = program else {
+    let mut entry = program;
+    while let [hint, rest @ ..] = entry
+        && matches!(hint.name(), "S_INST_PREFETCH" | "S_NOP")
+    {
+        entry = rest;
+    }
+    let [first, body @ .., export, end] = entry else {
         return Err("incomplete perspective pixel program".into());
     };
     if users > 32 || first.raw[0] != (0xbefc0300 | users) || mode != 0xc0000 {
