@@ -472,11 +472,39 @@ static int read_pipe(ctr_call *k)
 
 /** @brief 3dbrew DSP Services and DSP Registers: reply reads consume the
  * update flag, status queries do not. A command latches until a DSP read. */
+/** @brief A direct mailbox request can precede the component's next audio
+ * write. Run only the linked image and leave pipe notifications to advance. */
+static const char *wait_register(unsigned slot, bool sending)
+{
+    rl_teak_mailbox *box = sending ? &cpu.apbp.to_dsp : &cpu.apbp.to_host;
+    for (unsigned i = 0; ((box->full >> slot) & 1) == sending; ++i) {
+        if (phase != LIFTED || pipes)
+            return "DSP1 mailbox wait outside a direct component";
+        if (i == 65536)
+            return "DSP1 mailbox instruction budget";
+        const char *error = rl_teak_step(&cpu, image);
+        if (error)
+            return error;
+        int16_t pair[2];
+        if (rl_teak_audio(&cpu, 0, pair)) {
+            error = ctr_dsp_output(pair, 1);
+            if (error)
+                return error;
+        }
+    }
+    return NULL;
+}
+
 static int mailbox(ctr_call *k)
 {
     unsigned id = k->r.id, slot = k->cmd[1];
     if (k->cmd[0] != ((id << 16) | (id == 3 ? 128u : 64u)) || slot >= 3)
         return ctr_reply(k, CTR_WRONG_ARG, 1);
+    if (id == 1 || id == 3) {
+        const char *error = wait_register(slot, id == 3);
+        if (error)
+            return ctr_unsupported(k, "%s", error);
+    }
     rl_teak_mailbox *reply = &cpu.apbp.to_host;
     uint16_t value;
     switch (id) {
@@ -552,7 +580,9 @@ const char *ctr_dsp_signal(void)
 
 static int convert(ctr_call *k)
 {
-    if (k->r.normal != 1 || k->cmd[1] >= 0x20000)
+    if (k->cmd[0] != 0xc0040)
+        return ctr_reply(k, CTR_WRONG_ARG, 1);
+    if (k->cmd[1] >= 0x20000)
         return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
     k->cmd[2] = 0x1FF40000u + 2 * k->cmd[1];
     return ctr_reply(k, CTR_OK, 2);

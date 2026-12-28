@@ -17,6 +17,24 @@
 
 #include "ctr_client.h"
 
+TEST(dsp_dram_word_range_is_independent_of_upload)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t h = service(c, "dsp::DSP"), out[16];
+    CHECK(h);
+    for (uint32_t word = 0; word < 0x20000; ++word) {
+        uint32_t addr = call(c, h, (uint32_t[]){0xc0040, word});
+        CHECK_EQ(addr, 0x1ff40000 + word * 2);
+        CHECK(ctr_mem_ok(addr, 2, true));
+    }
+    CHECK_EQ(request(c, h, (uint32_t[]){0xc0040, 0x20000}, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_INVALID_ADDRESS);
+    CHECK_EQ(request(c, h, (uint32_t[]){0xc0042, 1, 0, CTR_CUR_PROCESS}, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_WRONG_ARG);
+}
+
 TEST(dsp_converts_both_word_banks_and_checks_cache_ranges)
 {
     if (!T_FIXTURE(boot()))
@@ -957,6 +975,49 @@ TEST(dsp_normal_build_runs_code_only_repeated_writes)
     for (unsigned i = 0; i < 320; ++i)
         CHECK_EQ(captured[i], i < 160 ? 18 : -12);
     call(c, h, (uint32_t[]){ 0x120000 });
+    rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_reply_flags_survive_polling_and_clear_independently)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_28, sizeof upload_28);
+    CHECK(h);
+    for (unsigned i = 0; i < 3; ++i) {
+        for (unsigned j = 0; j < 3; ++j)
+            CHECK_EQ(call(c, h, (uint32_t[]){0x20040, j}), j >= i);
+        CHECK_EQ(call(c, h, (uint32_t[]){0x20040, i}), 1);
+        CHECK_EQ(call(c, h, (uint32_t[]){0x10040, i}), 11 + i);
+    }
+    call(c, h, (uint32_t[]){0x120000});
+    h = load_probe(c, upload_28, sizeof upload_28);
+    CHECK(h);
+    call(c, h, (uint32_t[]){0x120000});
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK_EQ(call(c, h, (uint32_t[]){0x20040, i}), 0);
+    rl_audio_set_backend(NULL);
+}
+
+TEST(dsp_waits_for_consumption_and_delayed_replies)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_audio_set_backend(&backend);
+    rl_ctx *c = caller();
+    uint32_t h = load_probe(c, upload_28, sizeof upload_28);
+    CHECK(h);
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK_EQ(call(c, h, (uint32_t[]){0x10040, i}), 11 + i);
+    call(c, h, (uint32_t[]){0x30080, 0, 0x1234});
+    call(c, h, (uint32_t[]){0x30080, 0, 0x4567});
+    call(c, h, (uint32_t[]){0x30080, 1, 0x89ab});
+    CHECK_EQ(call(c, h, (uint32_t[]){0x10040, 2}), 0x89ab);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x10040, 0}), 0x1234);
+    CHECK_EQ(call(c, h, (uint32_t[]){0x10040, 1}), 0x4567);
+    call(c, h, (uint32_t[]){0x120000});
     rl_audio_set_backend(NULL);
 }
 
