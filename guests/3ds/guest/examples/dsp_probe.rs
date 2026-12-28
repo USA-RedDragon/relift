@@ -176,6 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("half.cdc", bus(false, 0x10, 0x27fffffe)),
         ("end.cdc", bus(false, 0x20, 0x28000000)),
         ("stream.cdc", fixture::autonomous(&fixture::stream())),
+        ("calls.cdc", fixture::autonomous(&fixture::calls())),
     ];
     let file = synth::x3dsx(&X3dsxSpec {
         code: vec![0xe12f_ff1e],

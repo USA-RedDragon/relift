@@ -44,6 +44,31 @@ fn unsupported_program_has_a_named_build_decision() {
 }
 
 #[test]
+fn calls_require_an_acyclic_balanced_return_path() {
+    let valid = fixture::calls();
+    let mut recursive = valid.clone();
+    recursive[19] = 18;
+    let mut missing = valid.clone();
+    missing.pop();
+    let mut outside = valid.clone();
+    outside[19] = 0xffff;
+    for (code, supported) in [
+        (valid, true),
+        (recursive, false),
+        (missing, false),
+        (outside, false),
+    ] {
+        let file = synth::ncch(&NcchSpec {
+            romfs: vec![("call".into(), fixture::autonomous(&code))],
+            ..Default::default()
+        });
+        let images = components(&file).unwrap();
+        let image = images.values().next().unwrap();
+        assert_eq!(image.program.is_some(), supported);
+    }
+}
+
+#[test]
 fn startup_handshake_stays_on_the_mixer() {
     let file = synth::ncch(&NcchSpec {
         romfs: vec![

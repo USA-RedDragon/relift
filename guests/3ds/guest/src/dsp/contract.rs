@@ -1,8 +1,9 @@
 //! Proof for code-only DSP1 streams, not a decoder or an execution path.
-//! The accepted instruction forms are T123, T212, T227 and T153 from
+//! The accepted instruction forms are T107, T113, T123, T212, T227 and T153 from
 //! cpus/teak/gen/teak.sail. Reject any other effect before emission.
 
 use relift_3ds_formats::dsp::Component;
+use std::collections::BTreeSet;
 
 pub(super) const MIXER: &str = "DSP1 standard handshake with data: mixer parity pending";
 
@@ -67,11 +68,43 @@ impl Stream {
         Ok(())
     }
 
-    fn check(&mut self, code: &[u16]) -> Check {
-        let mut words = code.iter().copied();
+    /// Forward direct calls only. With reset SP zero, a depth of eight
+    /// reserves fff0..ffff in bank zero. Stores cannot alias that interval.
+    fn block(&mut self, graph: &mut Graph<'_>, start: usize, depth: usize) -> Check {
+        if depth > 8 {
+            return Err("DSP1 call depth exceeds reserved stack");
+        }
+        graph.visited.insert(start);
+        let end = graph
+            .entries
+            .range(start + 1..)
+            .next()
+            .copied()
+            .unwrap_or(graph.code.len());
+        let block = &graph.code[start..end];
+        let body = if depth == 0 {
+            if block.last() != Some(&0x7dcc) {
+                return Err("DSP1 missing frame boundary");
+            }
+            block
+        } else {
+            block.strip_suffix(&[0x4580]).ok_or("DSP1 missing return")?
+        };
+        graph.budget = graph
+            .budget
+            .checked_sub(block.len())
+            .ok_or("DSP1 expanded call budget")?;
+        let mut words = body.iter().copied();
         while let Some(word) = words.next() {
             let [op, arg] = word.to_be_bytes();
             match op {
+                0x41 if arg == 0xc0 => {
+                    let target = usize::from(words.next().ok_or("DSP1 missing call target")?);
+                    if target < end || !graph.entries.contains(&target) {
+                        return Err("DSP1 recursive or invalid call");
+                    }
+                    self.block(graph, target, depth + 1)?;
+                }
                 0x04 => self.page = Some(arg),
                 0x05 => self.literal = Some(arg),
                 0x7d => self.store(arg, 1)?,
@@ -80,15 +113,42 @@ impl Stream {
                 _ => return Err("DSP1 unsupported control or data flow"),
             }
         }
-        if self.frames == 0
-            || self.slot.is_some()
-            || self.samples != 0
-            || code.last() != Some(&0x7dcc)
-        {
+        Ok(())
+    }
+
+    fn check(&mut self, code: &[u16]) -> Check {
+        let mut graph = Graph {
+            code,
+            entries: BTreeSet::new(),
+            visited: BTreeSet::new(),
+            budget: 32768,
+        };
+        let mut words = code.iter().copied();
+        while let Some(word) = words.next() {
+            if word == 0x41c0 {
+                let target = usize::from(words.next().ok_or("DSP1 missing call target")?);
+                if target >= code.len() {
+                    return Err("DSP1 call outside program");
+                }
+                graph.entries.insert(target);
+            }
+        }
+        self.block(&mut graph, 0, 0)?;
+        if !graph.entries.is_subset(&graph.visited) {
+            return Err("DSP1 unreachable call region");
+        }
+        if self.frames == 0 || self.slot.is_some() || self.samples != 0 {
             return Err("DSP1 missing frame boundary");
         }
         Ok(())
     }
+}
+
+struct Graph<'a> {
+    code: &'a [u16],
+    entries: BTreeSet<usize>,
+    visited: BTreeSet<usize>,
+    budget: usize,
 }
 
 pub(super) fn verify(c: &Component<'_>) -> Check {

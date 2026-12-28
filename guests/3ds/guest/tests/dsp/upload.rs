@@ -46,6 +46,17 @@ pub fn stream() -> Vec<u16> {
     ]
 }
 
+pub fn calls() -> Vec<u16> {
+    let mut code = stream();
+    let audio: Vec<_> = code.drain(18..24).collect();
+    let sub = u16::try_from(code.len() + 2).unwrap();
+    code.splice(18..18, [0x41c0, sub]);
+    code.extend([0x41c0, sub + 3, 0x4580]);
+    code.extend(audio);
+    code.push(0x4580);
+    code
+}
+
 pub fn standard(flags: u8) -> Vec<u8> {
     let mut file = vec![0; 0x308];
     file[0x100..0x104].copy_from_slice(b"DSP1");
