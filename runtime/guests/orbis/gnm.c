@@ -82,15 +82,19 @@ static bool depth_target(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis
     uint32_t size = rl_orbis_pm4_reg(p, 0xa016), pitch = ((size & 2047) + 1) * 8;
     const rl_orbis_attachment *color = &d->color[0].image;
     uint32_t base = rl_orbis_pm4_reg(p, 0xa012);
-    if (ctrl != 0x16 || rl_orbis_pm4_reg(p, 0xa00f) != 0x20 || rl_orbis_pm4_reg(p, 0xa010) != 0x500003)
-        return rl_orbis_pm4_fail(p, k, "CI requires single-sample 1D D32 LESS with depth writes");
+    /** @brief Mesa gfx7.json DB_DEPTH_CONTROL: Z_ENABLE, Z_WRITE_ENABLE
+     * and ZFUNC. CompareFrag values match VkCompareOp in order. */
+    if (!(ctrl & 2) || (ctrl & ~0x76u))
+        return rl_orbis_pm4_fail(p, k, "unsupported CI DB_DEPTH_CONTROL %#x", ctrl);
+    if (rl_orbis_pm4_reg(p, 0xa00f) != 0x20 || rl_orbis_pm4_reg(p, 0xa010) != 0x500003)
+        return rl_orbis_pm4_fail(p, k, "CI requires single-sample 1D D32");
     if (!base || base != rl_orbis_pm4_reg(p, 0xa014) || pitch < color->width ||
         (size >> 11) != color->height / 8 - 1 || rl_orbis_pm4_reg(p, 0xa017) != pitch * color->height / 64 - 1)
         return rl_orbis_pm4_fail(p, k, "unsupported CI depth base, size or slice");
     uint64_t address = (uint64_t)base << 8;
     if (!rl_orbis_guest_accessible(address, pitch * color->height * 4u, RL_VM_R | RL_VM_W))
         return rl_orbis_pm4_fail(p, k, "unmapped CI depth target");
-    d->depth = (rl_orbis_depth){ .test = true, .write = true, .compare = 1,
+    d->depth = (rl_orbis_depth){ .test = true, .write = (ctrl & 4) != 0, .compare = ctrl >> 4,
         .image = { .address = address, .width = color->width, .height = color->height, .pitch = pitch * 4,
                    .bytes_per_pixel = 4, .storage_rows = color->height, .mode = RL_ORBIS_CI_DEPTH_1D } };
     return true;

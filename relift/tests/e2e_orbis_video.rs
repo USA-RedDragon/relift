@@ -27,6 +27,8 @@ enum Scene {
     CullFront,
     CullBack,
     Depth,
+    DepthCompare,
+    DepthReadOnly,
 }
 
 /// Sea Islands 13, VOP1/VOP2 and VOP3a (384/256 plus short opcode).
@@ -429,14 +431,25 @@ fn image(scene: Scene) -> Vec<u8> {
     data[40..64].fill(0xa5);
     data[64..72].copy_from_slice(&u64::from(pixels).to_le_bytes());
     let depth = pixels + HEIGHT * PITCH * 4;
-    if scene == Scene::Depth {
+    if matches!(
+        scene,
+        Scene::Depth | Scene::DepthCompare | Scene::DepthReadOnly
+    ) {
         let start = data.len();
         data.resize(start + (HEIGHT * PITCH * 4) as usize, 0);
         let (tiles, remainder) = data[start..].as_chunks_mut::<4>();
         assert!(remainder.is_empty());
-        tiles.fill(0.5f32.to_le_bytes());
-        let blocked = start + ((PITCH / 8 + 2) * 256 + 27 * 4) as usize;
-        data[blocked..blocked + 4].fill(0);
+        if scene == Scene::DepthCompare {
+            for (i, tile) in tiles.as_chunks_mut::<64>().0.iter_mut().enumerate() {
+                let x = i as u32 % (PITCH / 8) * 8;
+                let z = [0.0f32, 0.5, 1.0][(x / (WIDTH / 24) % 3) as usize];
+                tile.fill(z.to_le_bytes());
+            }
+        } else {
+            tiles.fill(0.5f32.to_le_bytes());
+            let blocked = start + ((PITCH / 8 + 2) * 256 + 27 * 4) as usize;
+            data[blocked..blocked + 4].fill(0);
+        }
     }
     let slots = 0x4000 + data.len() as u32;
     let call = |code: &mut Vec<u8>, index: u32| {
@@ -632,7 +645,10 @@ fn image(scene: Scene) -> Vec<u8> {
                 0,
             ]);
         }
-        if scene == Scene::Depth {
+        if matches!(
+            scene,
+            Scene::Depth | Scene::DepthCompare | Scene::DepthReadOnly
+        ) {
             words(
                 0x700,
                 &[0x7e0202f2, 0x7e040280, 0xf800180f, 0x01020102, 0xbf810000],
@@ -649,18 +665,42 @@ fn image(scene: Scene) -> Vec<u8> {
                 0,
                 (PITCH / 8 - 1) | ((HEIGHT / 8 - 1) << 11),
                 PITCH * HEIGHT / 64 - 1,
-                0xc0016900,
-                0x200,
-                0x16,
-                0xc0012d00,
-                3,
-                2,
-                0xc0017600,
-                8,
-                (attributes + 0x700) >> 8,
             ]);
+            if scene != Scene::DepthCompare {
+                packets.extend([
+                    0xc0016900,
+                    0x200,
+                    if scene == Scene::DepthReadOnly {
+                        0x12
+                    } else {
+                        0x16
+                    },
+                    0xc0012d00,
+                    3,
+                    2,
+                    0xc0017600,
+                    8,
+                    (attributes + 0x700) >> 8,
+                ]);
+            }
         }
-        if matches!(scene, Scene::CullFront | Scene::CullBack) {
+        if scene == Scene::DepthCompare {
+            words(0x104, &[0x7e0402f0]);
+            for func in 0..8 {
+                packets.extend([
+                    0xc0016900,
+                    0x200,
+                    (func << 4) | 6,
+                    0xc0026900,
+                    0xc,
+                    func * (WIDTH / 8),
+                    (HEIGHT << 16) | ((func + 1) * (WIDTH / 8)),
+                    0xc0012d00,
+                    3,
+                    2,
+                ]);
+            }
+        } else if matches!(scene, Scene::CullFront | Scene::CullBack) {
             let cull = if scene == Scene::CullFront { 1 } else { 2 };
             for face in 0..2 {
                 packets.extend([
@@ -901,6 +941,16 @@ fn ps4_gnm_blend() {
 }
 
 #[test]
+fn ps4_gnm_depth_compare() {
+    show(Scene::DepthCompare);
+}
+
+#[test]
+fn ps4_gnm_depth_read_only() {
+    show(Scene::DepthReadOnly);
+}
+
+#[test]
 fn ps4_gnm_depth() {
     show(Scene::Depth);
 }
@@ -928,6 +978,8 @@ fn show(scene: Scene) {
         Scene::CullBack => "ps4-cull-back",
         Scene::Scissor => "ps4-scissor",
         Scene::Depth => "ps4-depth",
+        Scene::DepthCompare => "ps4-depth-compare",
+        Scene::DepthReadOnly => "ps4-depth-read-only",
     });
     let project = root.join("game");
     let capture = root.join("capture");
@@ -989,7 +1041,26 @@ fn show(scene: Scene) {
             let expected = match (red, scene) {
                 (_, Scene::CullFront) if x >= WIDTH / 2 => [0, 0, 0],
                 (_, Scene::CullBack) if x < WIDTH / 2 => [0, 0, 0],
-                (_, Scene::Depth) if (x, y) == (21, 11) => [0, 0, 0],
+                (_, Scene::Depth | Scene::DepthReadOnly) if (x, y) == (21, 11) => [0, 0, 0],
+                (true, Scene::DepthReadOnly) => [0, 255, 0],
+                (true, Scene::DepthCompare) => {
+                    let reference = (x / (WIDTH / 24)) % 3;
+                    let pass = [
+                        false,
+                        1 < reference,
+                        1 == reference,
+                        1 <= reference,
+                        1 > reference,
+                        1 != reference,
+                        1 >= reference,
+                        true,
+                    ];
+                    if pass[(x / (WIDTH / 8)) as usize] {
+                        [255, 0, 0]
+                    } else {
+                        [0, 0, 0]
+                    }
+                }
                 (_, Scene::Scissor) if !(117..1291).contains(&x) || !(73..719).contains(&y) => {
                     [0, 0, 0]
                 }
