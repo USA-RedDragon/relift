@@ -13,6 +13,8 @@
 void rl_wasm_menu_start(const char *id, const char *name, int argc, char **argv);
 /** @brief Once per frame: steps a held direction and sends the changed pixels. True while the menu shows (the game stays paused). */
 bool rl_wasm_menu_frame(void);
+/** @brief Routes relative mouse events to the guest outside the menu. */
+void rl_wasm_mouse_mode(bool enabled);
 
 /** @brief The Game Boy buttons the on-screen controller holds now (bit 0 first: a, b, select, start, right, left, up, down). */
 unsigned rl_wasm_touch_mask(void);

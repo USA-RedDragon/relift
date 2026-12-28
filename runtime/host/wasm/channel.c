@@ -108,6 +108,12 @@ bool rl_channel_timing(uint32_t hz)
     return send('T', rate, sizeof rate, NULL, 0);
 }
 
+bool rl_channel_relative_mouse(bool enabled)
+{
+    uint8_t mode = enabled;
+    return send('R', &mode, 1, NULL, 0);
+}
+
 bool rl_channel_keys(uint32_t *mask)
 {
     uint8_t h[8], b[4];

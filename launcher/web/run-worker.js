@@ -49,6 +49,7 @@ async function play({ module, scope, ctl, ring, files, events, transfer, transfe
       transfer,
       transferPicker,
       onTransferPicker: (port) => postMessage({ transferPort: port }),
+      onRelativeMouse: (enabled) => postMessage({ relativeMouse: enabled }),
       durableData: !!saver,
       onData: (path, bytes, destination) => {
         if (!saver) {

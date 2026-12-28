@@ -335,7 +335,10 @@ export function relift_run(program, files) {
     if (data.video) run.frame = { w: data.w, h: data.h, rgb: new Uint8Array(data.video) };
     if (data.overlay) { run.overlays.push(data.overlay); run.seen = { count: (run.seen?.count || 0) + 1, last: { w: data.overlay.width, h: data.overlay.height, x: data.overlay.x, y: data.overlay.y, rw: data.overlay.w, rh: data.overlay.h, bytes: data.overlay.rgba?.length } }; }
     if (data.picture) run.picture = data.picture.w ? data.picture : null;
-    if (data.relativeMouse) run.relativeMouse = true;
+    if (typeof data.relativeMouse === 'boolean' && run.relativeMouse !== data.relativeMouse) {
+      if (S.run === run) cancelContacts();
+      run.relativeMouse = data.relativeMouse;
+    }
     if (data.controlsScheme) { run.controlsScheme = true; sendMenuScheme(run); }
     if (data.eventsDrained) flushMouse(run);
     if (S.run === run && data.openURL) openNoticeLink(data.openURL);
@@ -578,6 +581,9 @@ once('forward', () => {
   addEventListener('visibilitychange', () => { if (document.hidden) { cancelContacts(); requestSave(); } });
   addEventListener('pagehide', requestSave);
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, forward, true);
+  addEventListener('lostpointercapture', e => {
+    if (S.run?.relativeMouse && S.run.contacts?.has(e.pointerId)) cancelContacts();
+  }, true);
   for (const [type, down] of [['keydown', true], ['keyup', false]]) {
     addEventListener(type, (e) => {
       if (!S.run || S.blurred || e.repeat || S.run.n64Picker?.contains(e.target)) return;

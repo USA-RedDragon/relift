@@ -200,9 +200,11 @@ static bool declare_aux_ports(void)
     return added;
 }
 
+void rl_n64_p1_declare(void) { rl_settings_declare(&device, 1); }
+
 void rl_n64_pad_declare(void)
 {
-    rl_settings_declare(&device, 1);
+    rl_n64_p1_declare();
     rl_settings_declare(&device_p4, 1);
     bool added = !rl_ports_control_count(port_ids[0]) && rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
     static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL};
@@ -292,17 +294,28 @@ void rl_n64_pad_teardown(rl_n64 *m)
             rl_n64_pak_disconnect(m, i);
 }
 
+static void set_p1_device(rl_n64 *m, unsigned next)
+{
+    if (m->pif.pad1_device == next)
+        return;
+    rl_n64_pad_remove(m, 0);
+    if (m->pif.pad1_device == PAD_MOUSE || next == PAD_MOUSE)
+        rl_mouse_hid_request(next == PAD_MOUSE);
+    m->pif.pad1_device = (uint8_t)next;
+    m->pif.pad[0].present = next != PAD_STANDARD;
+}
+
+bool rl_n64_p1_mouse_sync(rl_n64 *m)
+{
+    bool enabled = rl_setting_enum(device.key) == PAD_MOUSE;
+    set_p1_device(m, enabled ? PAD_MOUSE : PAD_STANDARD);
+    return enabled;
+}
+
 void rl_n64_pad_refresh(rl_n64 *m)
 {
     if (m->pif.pad_ports) {
-        unsigned next_device = rl_setting_enum(device.key);
-        if (m->pif.pad1_device != next_device) {
-            rl_n64_pad_remove(m, 0);
-            if (m->pif.pad1_device == PAD_MOUSE || next_device == PAD_MOUSE)
-                rl_mouse_hid_request(next_device == PAD_MOUSE);
-            m->pif.pad1_device = (uint8_t)next_device;
-            m->pif.pad[0].present = next_device != PAD_STANDARD;
-        }
+        set_p1_device(m, rl_setting_enum(device.key));
         bool keyboard = rl_setting_enum(device_p4.key) == 1;
         if (m->pif.pad_keyboard != keyboard) {
             rl_n64_pad_remove(m, 3);

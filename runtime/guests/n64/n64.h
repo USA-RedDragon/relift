@@ -313,6 +313,10 @@ extern const uint32_t rl_n64_ports_count;
  * joybus commands run. Off: the controller is unplugged.
  */
 RL_RUNTIME_API void rl_n64_pad_use_ports(rl_n64 *m, bool on);
+/** @brief Declares the existing first-port device setting without enabling native port sampling. */
+RL_RUNTIME_API void rl_n64_p1_declare(void);
+/** @brief Selects mouse or standard controller for hosts supplying controller state manually. */
+RL_RUNTIME_API bool rl_n64_p1_mouse_sync(rl_n64 *m);
 
 /**
  * @brief The cartridge's save memory, on disk as raw images under one base

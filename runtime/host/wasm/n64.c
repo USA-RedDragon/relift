@@ -129,7 +129,10 @@ static bool next_keys(rl_n64 *m)
     static const char *const controls[] = {"a", "b", "z", "start", "right", "left", "up", "down", "r", "l",
                                           "c_up", "c_down", "c_left", "c_right"};
     uint32_t mask;
+    bool mouse;
     do {
+        mouse = rl_n64_p1_mouse_sync(m);
+        rl_wasm_mouse_mode(mouse);
         if (!rl_channel_keys(&mask))
             return false;
     } while (rl_wasm_menu_frame());
@@ -138,8 +141,9 @@ static bool next_keys(rl_n64 *m)
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
         if (mask >> i & 1u)
             buttons |= map[i];
-    rl_n64_set_pad(m, 0, buttons, (int8_t)(rl_wasm_control("stick_x") * 85),
-                   (int8_t)(rl_wasm_control("stick_y") * 85));
+    if (!mouse)
+        rl_n64_set_pad(m, 0, buttons, (int8_t)(rl_wasm_control("stick_x") * 85),
+                       (int8_t)(rl_wasm_control("stick_y") * 85));
     return true;
 }
 
@@ -222,6 +226,7 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     run.disk_count = disk ? 1u + p->more_disk_count : 0;
     run.disk_selected = disk ? 1u : 0;
     rl_wasm_input_declare(rl_n64_ports, rl_n64_ports_count);
+    rl_n64_p1_declare();
     rl_wasm_menu_start("n64", "Nintendo 64", argc, argv);
     for (unsigned port = 1; port < 4; ++port) {
         char key[32];

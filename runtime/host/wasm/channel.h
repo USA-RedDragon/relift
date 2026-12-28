@@ -30,6 +30,8 @@ void rl_channel_on_flush(void (*fn)(void));
 void rl_channel_flush(void);
 /** @brief Sends the guest display cadence as a 'T' packet containing a u32 Hz value. */
 bool rl_channel_timing(uint32_t hz);
+/** @brief Asks the browser to enable or release relative mouse routing. */
+bool rl_channel_relative_mouse(bool enabled);
 /** @brief Sends the menu overlay ('M', menu_wire.h) payload. False when the host went away. */
 bool rl_channel_overlay(const uint8_t *payload, size_t size);
 /** @brief Requests that the page open a UTF-8 HTTPS URL ('U' message, without NUL). */

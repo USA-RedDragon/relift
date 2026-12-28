@@ -8,6 +8,7 @@
 #include "menu_wire.h"
 
 #include <relift/menu.h>
+#include <relift/mouse.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 
@@ -30,8 +31,47 @@ static char transfer_labels[4][144];
 static rl_menu_extra transfer_rows[4];
 static const char *const transfer_ids[] = {"n64-transfer-1", "n64-transfer-2", "n64-transfer-3", "n64-transfer-4"};
 
+static bool mouse_selected, mouse_paused, mouse_routed;
+static rl_input_pointer relative_pointer;
+
+static uint32_t event_u32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static int32_t mouse_add(int32_t a, int32_t b)
+{
+    int64_t sum = (int64_t)a + b;
+    return sum < INT32_MIN ? INT32_MIN : sum > INT32_MAX ? INT32_MAX : (int32_t)sum;
+}
+
+static void mouse_route(void)
+{
+    bool next = mouse_selected && !mouse_paused;
+    if (mouse_routed == next)
+        return;
+    mouse_routed = next;
+    relative_pointer = (rl_input_pointer){0};
+    rl_mouse_hid_clear();
+    (void)rl_channel_relative_mouse(next);
+}
+
+void rl_wasm_mouse_mode(bool enabled)
+{
+    mouse_selected = enabled;
+    mouse_route();
+}
+
 static void event(const uint8_t e[16])
 {
+    if (event_u32(e) == RL_WIRE_MOUSE) {
+        if (mouse_routed) {
+            relative_pointer.buttons = event_u32(e + 4) & 7u;
+            relative_pointer.dx = mouse_add(relative_pointer.dx, (int32_t)event_u32(e + 8));
+            relative_pointer.dy = mouse_add(relative_pointer.dy, (int32_t)event_u32(e + 12));
+        }
+        return;
+    }
     if (transfer_picker && e[0] == RL_WIRE_THEME) {
         rl_menu_set_dark(e[4] != 0);
         return;
@@ -291,5 +331,11 @@ bool rl_wasm_menu_frame(void)
             rl_channel_overlay(clear, n);
         touchpad_frame();
     }
-    return menu || rl_touchpad_paused();
+    mouse_paused = menu || rl_touchpad_paused();
+    mouse_route();
+    if (mouse_routed) {
+        rl_mouse_hid_publish(&relative_pointer, NULL);
+        relative_pointer.dx = relative_pointer.dy = 0;
+    }
+    return mouse_paused;
 }
