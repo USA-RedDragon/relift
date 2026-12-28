@@ -8,6 +8,7 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	47 84 26
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	69 70 286 287
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	71 285
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	228 229 284
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	213 223
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	46 62 67 68 82 83
 cpus/mips/src/mips32r2/lift/generated/base.rs	coverage	linux/isa-mips32r2	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt cfc1 ctc1 bc1f bc1t c.cond.fmt cvt.d.fmt cvt.s.fmt cvt.w.fmt trunc.w.fmt round.w.fmt bc1fl bc1tl movf movt movf.fmt movt.fmt
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	37 48 53
@@ -16,6 +17,7 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	47 84 26
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	69 70 286 287
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	71 285
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	228 229 284
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	213 223
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	46 62 67 68 82 83
 cpus/mips/src/mips64r2/lift/generated/base.rs	coverage	linux/isa-mips64r2	mfc1 mtc1 abs.fmt add.fmt div.fmt mov.fmt mul.fmt neg.fmt sub.fmt cfc1 ctc1 bc1f bc1t c.cond.fmt cvt.d.fmt cvt.s.fmt cvt.w.fmt trunc.w.fmt round.w.fmt bc1fl bc1tl movf movt movf.fmt movt.fmt
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4014 4290 4316 4320 4342 4412 4436
