@@ -162,11 +162,50 @@ bool rl_net_bind(rl_net_sock *s, uint32_t ip, uint16_t port, int *error)
     return false;
 }
 
-static rl_net_sock *wrap(host_sock fd)
+static int socket_error(void)
 {
-    if (fd == BAD_SOCK)
+#ifdef _WIN32
+    switch (WSAGetLastError()) {
+    case WSAEACCES: return EACCES;
+    case WSAEADDRINUSE: return EADDRINUSE;
+    case WSAEADDRNOTAVAIL: return EADDRNOTAVAIL;
+    case WSAEAFNOSUPPORT: return EAFNOSUPPORT;
+    case WSAEALREADY: return EALREADY;
+    case WSAECONNABORTED: return ECONNABORTED;
+    case WSAECONNREFUSED: return ECONNREFUSED;
+    case WSAECONNRESET: return ECONNRESET;
+    case WSAEHOSTUNREACH: return EHOSTUNREACH;
+    case WSAEINPROGRESS: return EINPROGRESS;
+    case WSAEINTR: return EINTR;
+    case WSAEINVAL: return EINVAL;
+    case WSAEISCONN: return EISCONN;
+    case WSAEMFILE: return EMFILE;
+    case WSAENETDOWN: return ENETDOWN;
+    case WSAENETRESET: return ENETRESET;
+    case WSAENETUNREACH: return ENETUNREACH;
+    case WSAENOBUFS: return ENOBUFS;
+    case WSAENOTCONN: return ENOTCONN;
+    case WSAENOTSOCK: return ENOTSOCK;
+    case WSAEOPNOTSUPP: return EOPNOTSUPP;
+    case WSAETIMEDOUT: return ETIMEDOUT;
+    case WSAEWOULDBLOCK: return EAGAIN;
+    default: return EIO;
+    }
+#else
+    return errno;
+#endif
+}
+
+static rl_net_sock *wrap(host_sock fd, int *error)
+{
+    if (fd == BAD_SOCK) {
+        if (error)
+            *error = socket_error();
         return NULL;
+    }
     if (!set_nonblock(fd)) {
+        if (error)
+            *error = socket_error();
         close_sock(fd);
         return NULL;
     }
@@ -176,11 +215,51 @@ static rl_net_sock *wrap(host_sock fd)
 #endif
     rl_net_sock *s = malloc(sizeof *s);
     if (!s) {
+        if (error)
+            *error = ENOMEM;
         close_sock(fd);
         return NULL;
     }
     *s = (rl_net_sock){ .fd = fd };
     return s;
+}
+
+rl_net_sock *rl_net_open_nonblocking(bool datagram, int *error)
+{
+    if (!net_start()) {
+        *error = EIO;
+        return NULL;
+    }
+    int type = datagram ? SOCK_DGRAM : SOCK_STREAM;
+#ifdef _WIN32
+    host_sock fd = WSASocketW(AF_INET, type, 0, NULL, 0, WSA_FLAG_NO_HANDLE_INHERIT);
+#else
+    host_sock fd = socket(AF_INET, type, 0);
+#endif
+    rl_net_sock *s = wrap(fd, error);
+#ifdef _WIN32
+    if (s)
+        s->opened_udp = datagram;
+#endif
+    return s;
+}
+
+int rl_net_listen(rl_net_sock *s, int backlog)
+{
+    return listen(s->fd, backlog) == 0 ? 0 : socket_error();
+}
+
+int rl_net_connect(rl_net_sock *s, uint32_t ip, uint16_t port)
+{
+    struct sockaddr_in sa = to_sa(ip, port);
+    if (connect(s->fd, (struct sockaddr *)&sa, sizeof sa) == 0)
+        return 0;
+    int error = socket_error();
+#ifdef _WIN32
+    if (error == EAGAIN)
+        return EINPROGRESS;
+#endif
+    return error;
 }
 
 static void reuse(host_sock fd)
@@ -206,7 +285,7 @@ static rl_net_sock *bound(int type, uint32_t ip, uint16_t port)
         close_sock(fd);
         return NULL;
     }
-    return wrap(fd);
+    return wrap(fd, NULL);
 }
 
 rl_net_sock *rl_net_udp(uint32_t ip, uint16_t port) { return bound(SOCK_DGRAM, ip, port); }
@@ -247,7 +326,7 @@ rl_net_sock *rl_net_udp_iface(uint32_t ip, uint16_t port, const rl_net_iface *if
 rl_net_sock *rl_net_tcp_listen(uint32_t ip, uint16_t port, int backlog)
 {
     rl_net_sock *s = bound(SOCK_STREAM, ip, port);
-    if (s && listen(s->fd, backlog) != 0) {
+    if (s && rl_net_listen(s, backlog) != 0) {
         rl_net_close(s);
         return NULL;
     }
@@ -275,30 +354,38 @@ rl_net_sock *rl_net_tcp_connect(uint32_t local_ip, uint32_t ip, uint16_t port)
         }
     }
     no_delay(fd);
-    rl_net_sock *s = wrap(fd);
+    rl_net_sock *s = wrap(fd, NULL);
     if (!s)
         return NULL;
-    struct sockaddr_in sa = to_sa(ip, port);
-    if (connect(s->fd, (struct sockaddr *)&sa, sizeof sa) != 0 && !would_block()) {
+    int error = rl_net_connect(s, ip, port);
+    if (error && error != EAGAIN && error != EWOULDBLOCK && error != EINPROGRESS) {
         rl_net_close(s);
         return NULL;
     }
     return s;
 }
 
-rl_net_sock *rl_net_tcp_accept(rl_net_sock *s, uint32_t *ip, uint16_t *port)
+rl_net_sock *rl_net_accept(rl_net_sock *s, uint32_t *ip, uint16_t *port, int *error)
 {
     struct sockaddr_in sa;
     sock_len len = sizeof sa;
     host_sock fd = accept(s->fd, (struct sockaddr *)&sa, &len);
-    if (fd == BAD_SOCK)
+    rl_net_sock *accepted = wrap(fd, error);
+    if (!accepted)
         return NULL;
-    no_delay(fd);
     if (ip)
         *ip = ntohl(sa.sin_addr.s_addr);
     if (port)
         *port = ntohs(sa.sin_port);
-    return wrap(fd);
+    return accepted;
+}
+
+rl_net_sock *rl_net_tcp_accept(rl_net_sock *s, uint32_t *ip, uint16_t *port)
+{
+    rl_net_sock *accepted = rl_net_accept(s, ip, port, NULL);
+    if (accepted)
+        no_delay(accepted->fd);
+    return accepted;
 }
 
 int rl_net_error(rl_net_sock *s)
@@ -358,24 +445,32 @@ long rl_net_recvfrom(rl_net_sock *s, void *buf, size_t cap, uint32_t *ip, uint16
     return n;
 }
 
-bool rl_net_local(rl_net_sock *s, uint32_t *ip, uint16_t *port)
+int rl_net_name(rl_net_sock *s, bool peer, uint32_t *ip, uint16_t *port)
 {
     struct sockaddr_in sa;
     sock_len len = sizeof sa;
-    if (getsockname(s->fd, (struct sockaddr *)&sa, &len) != 0) {
+    int result = peer ? getpeername(s->fd, (struct sockaddr *)&sa, &len)
+                      : getsockname(s->fd, (struct sockaddr *)&sa, &len);
+    if (result != 0) {
+        int error = socket_error();
 #ifdef _WIN32
-        if (!s->opened_udp || WSAGetLastError() != WSAEINVAL)
-            return false;
+        if (peer || !s->opened_udp || error != EINVAL)
+            return error;
         sa = to_sa(0, 0);
 #else
-        return false;
+        return error;
 #endif
     }
     if (ip)
         *ip = ntohl(sa.sin_addr.s_addr);
     if (port)
         *port = ntohs(sa.sin_port);
-    return true;
+    return 0;
+}
+
+bool rl_net_local(rl_net_sock *s, uint32_t *ip, uint16_t *port)
+{
+    return rl_net_name(s, false, ip, port) == 0;
 }
 
 int rl_net_poll(rl_net_sock *const *socks, const uint8_t *events, uint8_t *revents, int n, int timeout_ms)

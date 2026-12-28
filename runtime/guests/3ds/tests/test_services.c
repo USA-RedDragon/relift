@@ -13,6 +13,7 @@
 #include "gsp.h"
 #include "sysfont.h"
 
+#include <relift/net.h>
 #include <relift/settings.h>
 
 #include <stdio.h>
@@ -2172,6 +2173,145 @@ TEST(soc_offline_descriptors_close_and_reset_with_the_buffer)
     CHECK_EQ(out[2], (uint32_t)-8);
     open[1] = 23;
     CHECK_EQ(request(c, soc, open, 6, out), RL_PENDING);
+}
+
+static uint32_t soc_open_fixture(rl_ctx *c, uint32_t soc, bool stream)
+{
+    uint32_t out[16], args[] = { 0x000200C2u, 2, stream ? 1u : 2u, 0, 0x20, 0 };
+    if (request(c, soc, args, 6, out) != RL_OK || out[0] != 0x00020080u || out[1] || (int32_t)out[2] <= 0)
+        return 0;
+    return out[2];
+}
+
+static bool soc_init_fixture(rl_ctx *c, uint32_t soc)
+{
+    uint32_t block, out[16];
+    if (!soc || ctr_memblock_create(BUF, CTR_PAGE, 0, 3, &block) != CTR_OK)
+        return false;
+    const uint32_t init[] = { 0x00010044u, CTR_PAGE, 0x20, 0, 0, block };
+    return request(c, soc, init, 6, out) == RL_OK && out[1] == CTR_OK && ctr_handle_close(block) == CTR_OK;
+}
+
+TEST(soc_nonblocking_guest_connect_reaches_host_loopback)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    const uint32_t loopback = 0x7F000001u;
+    rl_net_sock *server = rl_net_tcp_listen(loopback, 0, 1);
+    CHECK(server != NULL);
+    uint16_t port = 0;
+    CHECK(rl_net_local(server, NULL, &port) && port);
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc_init_fixture(c, soc));
+    uint32_t fd = soc_open_fixture(c, soc, true);
+    CHECK(fd != 0);
+    const uint32_t nonblock[] = { 0x001300C2u, fd, 4, 4, 0x20, 0 };
+    CHECK_EQ(request(c, soc, nonblock, 6, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    const uint8_t addr[] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, 127, 0, 0, 1 };
+    CHECK(ctr_write(BUF + CTR_PAGE, addr, sizeof addr));
+    const uint32_t connect[] = { 0x00060084u, fd, 8, 0x20, 0, 0x20002, BUF + CTR_PAGE };
+    CHECK_EQ(request(c, soc, connect, 7, out), RL_OK);
+    CHECK_EQ(out[0], 0x00060080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(out[2] == 0 || (int32_t)out[2] == -26);
+    const uint8_t events[] = { RL_NET_IN };
+    uint8_t got[1];
+    CHECK_EQ(rl_net_poll(&server, events, got, 1, 500), 1);
+    uint32_t peer_ip = 0;
+    uint16_t peer_port = 0;
+    rl_net_sock *peer = rl_net_tcp_accept(server, &peer_ip, &peer_port);
+    CHECK(peer != NULL && peer_ip == loopback && peer_port != 0);
+    receive_buffer(c, 0, BUF + CTR_PAGE + 32, 28);
+    const uint32_t getpeer[] = { 0x00180082u, fd, 28, 0x20, 0 };
+    CHECK_EQ(request(c, soc, getpeer, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    uint8_t actual[8];
+    CHECK(ctr_read(BUF + CTR_PAGE + 32, actual, sizeof actual));
+    CHECK(memcmp(actual, addr, sizeof addr) == 0);
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+    CHECK_EQ(rl_net_poll(&peer, events, got, 1, 500), 1);
+    CHECK_EQ(rl_net_recv(peer, actual, sizeof actual), 0);
+    rl_net_close(peer);
+    rl_net_close(server);
+}
+
+TEST(soc_guest_listens_accepts_and_reports_loopback)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    const uint32_t loopback = 0x7F000001u;
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc_init_fixture(c, soc));
+    uint32_t fd = soc_open_fixture(c, soc, true);
+    CHECK(fd != 0);
+    const uint8_t addr[] = { 8, 2, 0, 0, 127, 0, 0, 1 };
+    CHECK(ctr_write(BUF + CTR_PAGE, addr, sizeof addr));
+    const uint32_t bind[] = { 0x00050084u, fd, 8, 0x20, 0, 0x20002, BUF + CTR_PAGE };
+    CHECK_EQ(request(c, soc, bind, 7, out), RL_OK);
+    CHECK_EQ(out[0], 0x00050080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    receive_buffer(c, 0, BUF + CTR_PAGE + 32, 28);
+    const uint32_t name[] = { 0x00170082u, fd, 28, 0x20, 0 };
+    CHECK_EQ(request(c, soc, name, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    uint8_t actual[8];
+    CHECK(ctr_read(BUF + CTR_PAGE + 32, actual, sizeof actual));
+    CHECK_EQ(actual[0], 8);
+    CHECK_EQ(actual[1], 2);
+    CHECK(memcmp(actual + 4, addr + 4, 4) == 0);
+    uint16_t port = (uint16_t)((uint16_t)actual[2] << 8 | actual[3]);
+    CHECK(port != 0);
+    const uint32_t listen[] = { 0x00030082u, fd, 1, 0x20, 0 };
+    CHECK_EQ(request(c, soc, listen, 5, out), RL_OK);
+    CHECK_EQ(out[0], 0x00030080u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    const uint32_t nonblock[] = { 0x001300C2u, fd, 4, 4, 0x20, 0 };
+    CHECK_EQ(request(c, soc, nonblock, 6, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    const uint32_t accept[] = { 0x00040082u, fd, 28, 0x20, 0 };
+    CHECK_EQ(request(c, soc, accept, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ((int32_t)out[2], -6);
+    rl_net_sock *client = rl_net_tcp_connect(loopback, loopback, port);
+    CHECK(client != NULL);
+    const uint8_t events[] = { RL_NET_OUT };
+    uint8_t got[1];
+    CHECK_EQ(rl_net_poll(&client, events, got, 1, 500), 1);
+    CHECK_EQ(rl_net_error(client), 0);
+    CHECK_EQ(request(c, soc, accept, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK((int32_t)out[2] > 0 && out[2] != fd);
+    CHECK(ctr_read(BUF + CTR_PAGE + 32, actual, sizeof actual));
+    CHECK_EQ(actual[0], 8);
+    CHECK_EQ(actual[1], 2);
+    CHECK(memcmp(actual + 4, addr + 4, 4) == 0);
+    CHECK_EQ(ctr_handle_close(soc), CTR_OK);
+    const uint8_t close_events[] = { RL_NET_IN };
+    CHECK_EQ(rl_net_poll(&client, close_events, got, 1, 500), 1);
+    CHECK_EQ(rl_net_recv(client, actual, sizeof actual), 0);
+    rl_net_close(client);
+}
+
+TEST(soc_refuses_wildcard_bind)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t soc = service(c, "soc:U"), out[16];
+    CHECK(soc_init_fixture(c, soc));
+    uint32_t fd = soc_open_fixture(c, soc, true);
+    CHECK(fd != 0);
+    const uint8_t addr[] = { 8, 2, 0, 0, 0, 0, 0, 0 };
+    CHECK(ctr_write(BUF + CTR_PAGE, addr, sizeof addr));
+    const uint32_t bind[] = { 0x00050084u, fd, 8, 0x20, 0, 0x20002, BUF + CTR_PAGE };
+    CHECK_EQ(request(c, soc, bind, 7, out), RL_PENDING);
 }
 
 TEST(network_initializers_follow_libctru_buffer_lifetimes)

@@ -5,6 +5,8 @@
 #include "ctrsvc.h"
 #include "services.h"
 
+#include <relift/net.h>
+#include <errno.h>
 #include <stdlib.h>
 
 static bool buffer_request(const ctr_call *k)
@@ -19,21 +21,28 @@ static bool buffer_request(const ctr_call *k)
     return block->size == k->cmd[1] && block->other_perm == (CTR_PERM_R | CTR_PERM_W);
 }
 
-/** @brief https://3dbrew.org/wiki/Socket_Services limits SOC to 64 sockets, with one initialization per PID.
- * Relift has one guest process. Descriptors are local to its offline network service, never host fds.
- */
-static struct {
-    ctr_session *owner;
-    uint8_t type[64], flags[64];
-} sockets;
+static struct soc_socket {
+    rl_net_sock *host;
+    uint8_t type, flags;
+    bool bound;
+} sockets[64];
+static ctr_session *socket_owner;
+
+static void close_socket(struct soc_socket *slot)
+{
+#if !defined(__wasm__)
+    rl_net_close(slot->host);
+#endif
+    *slot = (struct soc_socket){0};
+}
 
 static void release_buffer(ctr_obj *obj)
 {
     ctr_session *session = (ctr_session *)obj;
-    if (sockets.owner == session) {
-        sockets.owner = NULL;
-        for (size_t i = 0; i < sizeof sockets.type; i++)
-            sockets.type[i] = 0;
+    if (socket_owner == session) {
+        socket_owner = NULL;
+        for (size_t i = 0; i < sizeof sockets / sizeof sockets[0]; i++)
+            close_socket(&sockets[i]);
     }
     if (session->state)
         ctr_obj_unref(session->state);
@@ -45,9 +54,9 @@ static int initialize_sockets(ctr_call *k)
 {
     if (!buffer_request(k) || !k->cmd[1])
         return ctr_unsupported(k, "InitializeSockets requires one new shared socket buffer");
-    if (sockets.owner)
+    if (socket_owner)
         return ctr_reply(k, 0xC8A0700Bu, 1);
-    sockets.owner = k->s;
+    socket_owner = k->s;
     ctr_obj_ref(k->r.handles[0]);
     k->s->state = k->r.handles[0];
     k->s->o.drop = release_buffer;
@@ -80,69 +89,243 @@ static int socket_result(ctr_call *k, int value)
     return ctr_reply(k, CTR_OK, 2);
 }
 
-/** @brief https://3dbrew.org/wiki/SOCU:socket and libctru services/soc/soc_socket.c. */
-static int socket_open(ctr_call *k)
+#if !defined(__wasm__)
+static int socket_errno(int error)
 {
-    if (k->s != sockets.owner || k->cmd[0] != 0x000200C2u || !k->r.has_pid || k->cmd[1] != 2 ||
-        (k->cmd[2] != 1 && k->cmd[2] != 2) || k->cmd[3])
-        return ctr_unsupported(k, "expected initialized IPv4 stream or datagram socket, protocol zero");
-    for (size_t i = 0; i < sizeof sockets.type; i++) {
-        if (!sockets.type[i]) {
-            sockets.type[i] = (uint8_t)k->cmd[2];
-            sockets.flags[i] = 0;
-            return socket_result(k, (int)i + 1);
-        }
+    if (error == EAGAIN || error == EWOULDBLOCK)
+        return -6;
+    switch (error) {
+    case 0: return 0;
+    case EACCES: return -2;
+    case EADDRINUSE: return -3;
+    case EADDRNOTAVAIL: return -4;
+    case EAFNOSUPPORT: return -5;
+    case EALREADY: return -7;
+    case EBADF: return -8;
+    case ECONNABORTED: return -13;
+    case ECONNREFUSED: return -14;
+    case ECONNRESET: return -15;
+    case EHOSTUNREACH: return -23;
+    case EINPROGRESS: return -26;
+    case EINTR: return -27;
+    case EINVAL: return -28;
+    case EIO: return -29;
+    case EISCONN: return -30;
+    case EMFILE: return -33;
+    case ENETDOWN: return -38;
+    case ENETRESET: return -39;
+    case ENETUNREACH: return -40;
+    case ENFILE: return -41;
+    case ENOBUFS: return -42;
+    case ENOMEM: return -49;
+    case ENOTCONN: return -56;
+    case ENOTSOCK: return -59;
+    case EOPNOTSUPP: return -63;
+    case ETIMEDOUT: return -76;
+    default: return 1;
     }
-    return socket_result(k, -33);
 }
 
-/** @brief https://3dbrew.org/wiki/SOCU:close and https://3dbrew.org/wiki/SOCU:connect.
- * libctru services/soc/soc_connect.c sends eight bytes for AF_INET even with a larger addrlen.
- * Relift's offline console has no external network interface; no connection is attempted. */
+static int socket_host_result(ctr_call *k, int error)
+{
+    int result = socket_errno(error);
+    return result > 0 ? ctr_unsupported(k, "unmapped host socket error") : socket_result(k, result);
+}
+#endif
+
+static unsigned socket_slot(void)
+{
+    unsigned slot = 0;
+    while (slot < sizeof sockets / sizeof sockets[0] && sockets[slot].type)
+        slot++;
+    return slot;
+}
+
+static struct soc_socket *socket_at(uint32_t fd)
+{
+    uint32_t slot = fd - 1;
+    return slot < sizeof sockets / sizeof sockets[0] && sockets[slot].type ? &sockets[slot] : NULL;
+}
+
+static bool socket_transfer(const ctr_call *k, uint32_t header)
+{
+    return k->cmd[0] == header && k->r.has_pid;
+}
+
+static bool loopback(uint32_t ip) { return ip >> 24 == 127; }
+
+static bool read_socket_address(const ctr_call *k, uint32_t *ip, uint16_t *port)
+{
+    uint8_t addr[8];
+    uint32_t address, size;
+    if (k->cmd[2] < sizeof addr || k->r.static_count != 1 ||
+        !ctr_in_static(k, 0, &address, &size) || size != sizeof addr ||
+        !ctr_mem_ok(address, sizeof addr, false) || !ctr_read(address, addr, sizeof addr) ||
+        addr[0] != sizeof addr || addr[1] != 2)
+        return false;
+    *ip = (uint32_t)addr[4] << 24 | (uint32_t)addr[5] << 16 | (uint32_t)addr[6] << 8 | addr[7];
+    *port = (uint16_t)((uint16_t)addr[2] << 8 | addr[3]);
+    return true;
+}
+
+#if !defined(__wasm__)
+static bool socket_address_output(const ctr_call *k)
+{
+    uint32_t desc = ctr_read32(k->t->tls + 0x180u);
+    uint32_t addr = ctr_read32(k->t->tls + 0x184u);
+    return k->cmd[2] == 28 && (desc & 0x3FFFu) == 2u && desc >> 14 >= 28 && ctr_mem_ok(addr, 28, true);
+}
+
+static bool reply_socket_address(ctr_call *k, int result, uint32_t ip, uint16_t port)
+{
+    uint8_t buf[28] = { 8, 2, (uint8_t)(port >> 8), (uint8_t)port, (uint8_t)(ip >> 24),
+                        (uint8_t)(ip >> 16), (uint8_t)(ip >> 8), (uint8_t)ip };
+    socket_result(k, result);
+    return ctr_reply_static_out(k, 0, buf, sizeof buf);
+}
+#endif
+
+static int socket_open(ctr_call *k)
+{
+    if (k->s != socket_owner || !socket_transfer(k, 0x000200C2u) || k->cmd[1] != 2 ||
+        (k->cmd[2] != 1 && k->cmd[2] != 2) || k->cmd[3])
+        return ctr_unsupported(k, "expected initialized IPv4 stream or datagram socket, protocol zero");
+    unsigned slot = socket_slot();
+    if (slot == sizeof sockets / sizeof sockets[0])
+        return socket_result(k, -33);
+    uint8_t type = (uint8_t)k->cmd[2];
+    rl_net_sock *host = NULL;
+#if !defined(__wasm__)
+    int error = 0;
+    host = rl_net_open_nonblocking(type == 2, &error);
+    if (!host)
+        return socket_host_result(k, error);
+#endif
+    sockets[slot] = (struct soc_socket){ .host = host, .type = type };
+    return socket_result(k, (int)slot + 1);
+}
+
 static int socket_operation(ctr_call *k)
 {
-    if (k->s != sockets.owner || !k->r.has_pid || (k->cmd[0] != 0x000B0042u && k->cmd[0] != 0x00060084u))
+    if (k->s != socket_owner || (!socket_transfer(k, 0x000B0042u) && !socket_transfer(k, 0x00060084u)))
         return ctr_unsupported(k, "expected initialized socket request with process ID");
-    uint32_t slot = k->cmd[1] - 1;
-    if (slot >= sizeof sockets.type || !sockets.type[slot])
+    struct soc_socket *slot = socket_at(k->cmd[1]);
+    if (!slot)
         return socket_result(k, -8);
     if (k->r.id == 0xB) {
-        sockets.type[slot] = 0;
+        close_socket(slot);
         return socket_result(k, 0);
     }
-    uint8_t addr[8];
-    if (sockets.type[slot] != 1 || k->cmd[2] < sizeof addr || k->r.static_count != 1 ||
-        k->r.statics[0].index || k->r.statics[0].size != sizeof addr ||
-        !ctr_read(k->r.statics[0].addr, addr, sizeof addr) || addr[0] != sizeof addr || addr[1] != 2 ||
-        addr[4] == 127 || !addr[4])
+    uint32_t ip;
+    uint16_t port;
+    if (!read_socket_address(k, &ip, &port) || !(ip >> 24))
+        return ctr_unsupported(k, "expected IPv4 destination");
+#if defined(__wasm__)
+    if (loopback(ip))
+        return ctr_unsupported(k, "native socket backend unavailable");
+    if (slot->type != 1)
         return ctr_unsupported(k, "expected external IPv4 stream destination");
     return socket_result(k, -38);
+#else
+    if (!loopback(ip))
+        return socket_result(k, -38);
+    if (slot->type == 1 && !(slot->flags & 4u))
+        return ctr_unsupported(k, "blocking loopback connect");
+    return socket_host_result(k, rl_net_connect(slot->host, ip, port));
+#endif
+}
+
+static int socket_endpoint(ctr_call *k)
+{
+#if defined(__wasm__)
+    return ctr_unsupported(k, "native socket backend unavailable");
+#else
+    uint32_t header = ctr_ipc_header(k->r.id, 2, k->r.id == 5 ? 4 : 2);
+    if (!socket_transfer(k, header))
+        return ctr_unsupported(k, "expected IPv4 socket endpoint request with process ID");
+    if (k->s != socket_owner)
+        return ctr_reply(k, 0xD8E07006u, 1);
+    struct soc_socket *slot = socket_at(k->cmd[1]);
+    if (!slot)
+        return ctr_reply(k, 0xD8E07007u, 1);
+    switch (k->r.id) {
+    case 3:
+        if (!slot->bound)
+            return ctr_unsupported(k, "listen requires an explicit loopback bind");
+        return socket_host_result(k, rl_net_listen(slot->host, (int32_t)k->cmd[2]));
+    case 5: {
+        uint32_t ip;
+        uint16_t port;
+        if (!read_socket_address(k, &ip, &port) || k->cmd[2] != 8 || !loopback(ip))
+            return ctr_unsupported(k, "bind requires an explicit IPv4 loopback address");
+        int error = 0;
+        if (!rl_net_bind(slot->host, ip, port, &error))
+            return socket_host_result(k, error);
+        slot->bound = true;
+        return socket_result(k, 0);
+    }
+    default:
+        break;
+    }
+    if (!socket_address_output(k))
+        return ctr_unsupported(k, "expected writable IPv4 address output of 28 bytes");
+    uint32_t ip;
+    uint16_t port;
+    if (k->r.id == 4) {
+        if (!(slot->flags & 4u))
+            return ctr_unsupported(k, "blocking loopback accept");
+        unsigned free_slot = socket_slot();
+        if (free_slot == sizeof sockets / sizeof sockets[0])
+            return socket_result(k, -33);
+        int error = 0;
+        rl_net_sock *host = rl_net_accept(slot->host, &ip, &port, &error);
+        if (!host)
+            return socket_host_result(k, error);
+        if (!loopback(ip) || !reply_socket_address(k, (int)free_slot + 1, ip, port)) {
+            rl_net_close(host);
+            return ctr_unsupported(k, "accept requires a loopback peer and writable output");
+        }
+        sockets[free_slot] = (struct soc_socket){ .host = host, .type = 1, .bound = true };
+        return 0;
+    }
+    int error = rl_net_name(slot->host, k->r.id == 0x18, &ip, &port);
+    if (error)
+        return socket_host_result(k, error);
+    if (!reply_socket_address(k, 0, ip, port))
+        return ctr_unsupported(k, "IPv4 address output is not writable");
+    return 0;
+#endif
 }
 
 /** @brief https://3dbrew.org/wiki/SOCU:fcntl and libctru services/soc/soc_fcntl.c.
  * The guest flag bit is independent of the host's O_NONBLOCK. */
 static int socket_flags(ctr_call *k)
 {
-    if (k->s != sockets.owner || k->cmd[0] != 0x001300C2u || !k->r.has_pid)
+    if (k->s != socket_owner || k->cmd[0] != 0x001300C2u || !k->r.has_pid)
         return ctr_unsupported(k, "expected initialized fcntl request with process ID");
-    uint32_t slot = k->cmd[1] - 1;
-    if (slot >= sizeof sockets.type || !sockets.type[slot])
+    struct soc_socket *slot = socket_at(k->cmd[1]);
+    if (!slot)
         return socket_result(k, -8);
     if (k->cmd[2] == 3)
-        return socket_result(k, sockets.flags[slot]);
+        return socket_result(k, slot->flags);
     if (k->cmd[2] != 4 || (k->cmd[3] & ~4u))
         return ctr_unsupported(k, "unknown fcntl operation or socket flags");
-    sockets.flags[slot] = (uint8_t)k->cmd[3];
+    slot->flags = (uint8_t)k->cmd[3];
     return socket_result(k, 0);
 }
 
-/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0006 soc:U:0x000B soc:U:0x0013 soc:U:0x0019 http:C:0x0001
+/// coverage: 3ds/ipc soc:U:0x0001 soc:U:0x0002 soc:U:0x0003 soc:U:0x0004 soc:U:0x0005 soc:U:0x0006 soc:U:0x000B soc:U:0x0013 soc:U:0x0017 soc:U:0x0018 soc:U:0x0019 http:C:0x0001
 static const ctr_cmd soc_cmds[] = {
     { 0x0001, "InitializeSockets", initialize_sockets },
     { 0x0002, "socket", socket_open },
+    { 0x0003, "listen", socket_endpoint },
+    { 0x0004, "accept", socket_endpoint },
+    { 0x0005, "bind", socket_endpoint },
     { 0x0006, "connect", socket_operation },
     { 0x000B, "close", socket_operation },
     { 0x0013, "fcntl", socket_flags },
+    { 0x0017, "getsockname", socket_endpoint },
+    { 0x0018, "getpeername", socket_endpoint },
     { 0x0019, "ShutdownSockets", shutdown_sockets },
 };
 
