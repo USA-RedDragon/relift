@@ -206,8 +206,11 @@ mod tests {
             let table = std::fs::read_to_string(dir.join("teak_1/table.c")).unwrap();
             assert!(table.contains("rl_nds_teak_1_pc_7"));
             let emitted = std::fs::read_to_string(dir.join("program.c")).unwrap();
-            assert!(emitted
-                .contains("rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"));
+            assert!(
+                emitted.contains(
+                    "rl_nds_teak_images, .dsi_content_id = &(const uint32_t){0x10203040u}"
+                )
+            );
         }
         assert!(!files.iter().any(|path| path.ends_with("unit.c")));
         #[cfg(target_os = "linux")]
