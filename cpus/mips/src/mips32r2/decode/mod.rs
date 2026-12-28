@@ -29,6 +29,8 @@ impl Encoding {
             self,
             Self::Bc1f
                 | Self::Bc1t
+                | Self::Bc1fl
+                | Self::Bc1tl
                 | Self::Bne
                 | Self::Beq
                 | Self::Bltz

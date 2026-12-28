@@ -134,7 +134,10 @@ pub static MIPS32R2: Profile = Profile {
         ("MTC1", &["MTC1"], "base"),
         ("MIPS_CFC1", &["CFC1"], "base"),
         ("MIPS_CTC1", &["CTC1"], "base"),
-        ("MIPS_BC1", &["BC1F", "BC1T"], "base"),
+        ("MIPS_BC1", &["BC1F", "BC1T", "BC1FL", "BC1TL"], "base"),
+        ("MIPS_MOV_G", &["MOVF", "MOVT"], "base"),
+        ("MIPS_MOV_S", &["MOVF.S", "MOVT.S"], "base"),
+        ("MIPS_MOV_D", &["MOVF.D", "MOVT.D"], "base"),
         (
             "MIPS_EXT_S",
             &[
@@ -293,7 +296,10 @@ pub static MIPS64R2: Profile = Profile {
         ("MTC1", &["MTC1"], "base"),
         ("MIPS_CFC1", &["CFC1"], "base"),
         ("MIPS_CTC1", &["CTC1"], "base"),
-        ("MIPS_BC1", &["BC1F", "BC1T"], "base"),
+        ("MIPS_BC1", &["BC1F", "BC1T", "BC1FL", "BC1TL"], "base"),
+        ("MIPS_MOV_G", &["MOVF", "MOVT"], "base"),
+        ("MIPS_MOV_S", &["MOVF.S", "MOVT.S"], "base"),
+        ("MIPS_MOV_D", &["MOVF.D", "MOVT.D"], "base"),
         (
             "MIPS_EXT_S",
             &[

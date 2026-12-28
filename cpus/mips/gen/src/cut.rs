@@ -564,12 +564,17 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
         }
         "MIPS_FpCmp" => {
             let cond = concrete(&a[0], "fp condition")?;
+            let test = if let Some(cc) = a.get(4) {
+                format!("{cond:#x} | (({}) as u32) << 4", g.sx(cc)?)
+            } else {
+                format!("{cond:#x}")
+            };
             let fmt = concrete(&a[1], "fp format")?;
             let x = value(g, &a[2])?;
             let y = value(g, &a[3])?;
             let gd = g.gd();
             g.effect(format!(
-                "st.fp_cmp(b, {cond:#x}, {fmt:#x}, {x}, {y}, {gd});"
+                "st.fp_cmp(b, {test}, {fmt:#x}, {x}, {y}, {gd});"
             ));
             V::Unit
         }

@@ -61,6 +61,58 @@ good:
     addiu $9, $zero, 37
     bne $8, $9, fail
     nop
+    c.lt.s $fcc1, $f0, $f2
+    c.lt.d $fcc2, $f18, $f20
+    c.eq.s $fcc3, $f0, $f0
+    c.eq.d $fcc4, $f20, $f20
+    c.le.s $fcc5, $f0, $f2
+    c.le.d $fcc6, $f18, $f20
+    c.lt.d $fcc7, $f18, $f20
+    cfc1 $8, $31
+    lui $9, 0xfe80
+    bne $8, $9, fail
+    nop
+    c.eq.s $fcc2, $f0, $f2
+    c.eq.d $fcc6, $f18, $f20
+    bc1f $fcc1, fail
+    nop
+    bc1t $fcc2, fail
+    nop
+    bc1f $fcc3, fail
+    nop
+    bc1f $fcc4, fail
+    nop
+    bc1f $fcc5, fail
+    nop
+    bc1t $fcc6, fail
+    nop
+    bc1t $fcc7, selected
+    addiu $10, $zero, 7
+    j fail
+    nop
+selected:
+    bc1tl $fcc2, fail
+    addiu $10, $zero, 99
+    bc1fl $fcc1, fail
+    addiu $10, $zero, 99
+    addiu $9, $zero, 7
+    bne $10, $9, fail
+    nop
+    movt $8, $10, $fcc7
+    movf $8, $zero, $fcc3
+    bne $8, $10, fail
+    nop
+    movf $8, $zero, $fcc2
+    movt $8, $10, $fcc6
+    bne $8, $zero, fail
+    nop
+    movt.s $f16, $f2, $fcc5
+    movf.s $f16, $f0, $fcc1
+    expect $f16, 0x4000
+    movf.d $f22, $f18, $fcc6
+    movt.d $f22, $f20, $fcc2
+    cvt.s.d $f24, $f22
+    expect $f24, 0x3fc0
     add.d $f22, $f18, $f20
     cvt.s.d $f24, $f22
     expect $f24, 0x4060

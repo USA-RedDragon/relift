@@ -107,7 +107,9 @@ static inline uint32_t lx_fp_compare(bool d, uint32_t s, uint64_t x, uint64_t y,
     rl_sf_order order = rl_sf_compare(d, x, y);
     unsigned flags = order == RL_SF_UNORDERED && ((cond & 8) || lx_fp_snan(d, x) || lx_fp_snan(d, y)) ? RL_SF_V : 0;
     unsigned bit = order == RL_SF_UNORDERED ? 1 : order == RL_SF_EQUAL ? 2 : order == RL_SF_LESS ? 4 : 0;
-    return lx_fp_status(s & ~UINT32_C(0x800000), flags) | ((cond & bit) ? UINT32_C(0x800000) : 0);
+    unsigned cc = cond >> 4;
+    uint32_t mask = UINT32_C(1) << (cc ? 24 + cc : 23);
+    return lx_fp_status(s & ~mask, flags) | ((cond & bit) ? mask : 0);
 }
 
 #endif

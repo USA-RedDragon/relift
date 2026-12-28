@@ -92,6 +92,10 @@ impl St {
         self.core.branch(b, target, g);
     }
 
+    pub(super) fn annul(&mut self, b: &mut Builder, _: u64, g: Option<Value>) {
+        self.core.annul(b, g);
+    }
+
     pub(super) fn delay_slot(&mut self, _: &mut Builder, _: Option<Value>) {
         self.core.delay_slot();
     }
