@@ -254,6 +254,44 @@ static int policy_ranges(void)
     return (bad_bind ? 4 : 0) | (bad_home ? 8 : 0) | (three(unmap, a, page, 0) ? 16 : 0);
 }
 
+static int error_ranges(void)
+{
+#if defined(__powerpc__)
+    enum { remap = 163 };
+#elif defined(__riscv)
+    enum { remap = 216 };
+#elif defined(__x86_64__)
+    enum { remap = 25 };
+#endif
+    enum { page = 4096, rw = 3, anon = 0x20, priv = 2, maymove = 1, seal = 462 };
+    long a = call(map, 0, 2 * page, rw, anon | priv, -1, 0);
+    if ((unsigned long)a >= (unsigned long)-4095)
+        return 164;
+    volatile unsigned char *p = (volatile unsigned char *)a;
+    p[0] = 61;
+    p[page] = 79;
+    int bad_map = call(map, 0, 0, rw, anon | priv, -1, 0) != -22 ||
+                  call(map, 0, -1L, rw, anon | priv, -1, 0) != -12 ||
+                  call(map, a, -1L, rw, anon | priv | 0x10, -1, 0) != -12;
+    int bad_protect = three(protect, a, -1L, 0) != -12 || three(protect, a, -page, 0) != -12 ||
+                      three(protect, a, -1L, 0x80) != -12;
+    int bad_remap = call(remap, a, page, -1L, maymove, 0, 0) != -22 ||
+                    call(remap, a, -1L, page, maymove, 0, 0) != -22;
+    if (p[0] != 61 || p[page] != 79 || three(unmap, a + page, page, 0))
+        return 16;
+    bad_remap |= call(remap, a + page, -1L, page, maymove, 0, 0) != -14;
+    long seal_errno = sizeof(long) == 4 ? -38 : -22;
+    int bad_seal = three(seal, a, -1L, 0) != seal_errno || three(seal, a, -page, 0) != seal_errno;
+#if defined(__x86_64__)
+    enum { protect_key = 329 };
+    long k0 = call(protect_key, a, -1L, 0, -1L, 0, 0),
+         k1 = call(protect_key, a, -page, 0, -1L, 0, 0);
+    bad_protect |= (k0 != -12 || k1 != -12) && (k0 != -38 || k1 != -38);
+#endif
+    return bad_map | (bad_protect << 1) | (bad_remap << 2) | (bad_seal << 3) |
+           (three(unmap, a, page, 0) ? 16 : 0);
+}
+
 #if defined(__x86_64__)
 __attribute__((force_align_arg_pointer))
 #endif
@@ -267,6 +305,10 @@ __attribute__((noreturn)) void _start(void)
     if (!r) {
         int mask = (lock_ranges() ? 1 : 0) | (sync_ranges() ? 2 : 0) | policy_ranges();
         r = mask ? 180 + mask : 0;
+    }
+    if (!r) {
+        int mask = error_ranges();
+        r = mask ? 200 + mask : 0;
     }
     three(quit, r, 0, 0);
     __builtin_unreachable();

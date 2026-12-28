@@ -254,14 +254,14 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (prot & ~(uint32_t)(L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC))
         return -L_EINVAL;
-    if (len > lx.vm.size)
+    uint64_t size = lx_guest_ulong(lx_page_up(len));
+    if (!size || len > lx.vm.size)
         return -L_ENOMEM;
     lx_mnt_hit hit;
     if (!(flags & L_MAP_ANONYMOUS) && (prot & L_PROT_EXEC) && lx_mnt_fd_hit(lx_host_fd(fd), &hit) && (hit.flags & LX_MS_NOEXEC))
         return -L_EPERM;
     if (exec_refused(c, prot))
         return LX_PENDING;
-    uint64_t size = lx_page_up(len);
     bool anon = (flags & L_MAP_ANONYMOUS) != 0;
     int host = -1;
     const rl_linux_module *vm = anon ? NULL : lx_virt_fd(fd);
@@ -431,14 +431,17 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t addr = a[0], len = a[1];
     uint32_t bti = (uint32_t)a[2] & L_PROT_BTI;
     uint32_t prot = lx_prot_implied((uint32_t)a[2] & ~(uint32_t)L_PROT_BTI);
-    if ((addr & (L_PAGE - 1)) != 0)
+    const uint32_t grows = 0x03000000u;
+    if ((addr & (L_PAGE - 1)) != 0 || ((uint32_t)a[2] & grows) == grows)
         return -L_EINVAL;
+    const uint64_t original = lx_guest_ulong(lx_page_up(len));
+    if (len && lx_guest_ulong(addr + original) <= addr)
+        return -L_ENOMEM;
     if (prot & ~(uint32_t)(L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC) || (bti && !lx_arch_has_guarded_pages(lx.prog)))
         return -L_EINVAL;
     if (len == 0)
         return 0;
-    const uint64_t original = lx_page_up(len);
-    if (!original || addr + original < addr || !lx_mapped(addr, L_PAGE))
+    if (!lx_mapped(addr, L_PAGE))
         return -L_ENOMEM;
     uint64_t size = lx_vma_unsealed_prefix(addr, original);
     if (!size)
@@ -507,7 +510,7 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t old = a[0], old_len = a[1], new_len = a[2], flags = a[3], new_addr = a[4];
     if ((flags & ~(uint64_t)(L_MREMAP_MAYMOVE | L_MREMAP_FIXED | LX_MREMAP_DONTUNMAP)) != 0 || (old & (L_PAGE - 1)) != 0)
         return -L_EINVAL;
-    uint64_t osz = lx_page_up(old_len), nsz = lx_page_up(new_len);
+    uint64_t osz = lx_guest_ulong(lx_page_up(old_len)), nsz = lx_guest_ulong(lx_page_up(new_len));
     if (new_len == 0 || nsz == 0 || nsz > lx.vm.size)
         return -L_EINVAL;
     bool fixed = (flags & L_MREMAP_FIXED) != 0, dontunmap = (flags & LX_MREMAP_DONTUNMAP) != 0;

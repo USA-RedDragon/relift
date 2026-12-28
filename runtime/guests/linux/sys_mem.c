@@ -355,12 +355,10 @@ static uint64_t lock_limit_pages(void)
 
 static uint64_t locked_pages(void) { return count_flag(0, UINT64_MAX, V_LOCKED) / L_PAGE; }
 
-static uint64_t guest_word(uint64_t value) { return lx_arch_word == 4 ? (uint32_t)value : value; }
-
 /** @brief apply_vma_lock_flags: sets the lock state flags (V_LOCKED, V_ONFAULT or none) over [start, start + len). */
 static int64_t apply_lock(uint64_t start, uint64_t len, uint32_t flags)
 {
-    uint64_t end = guest_word(start + len);
+    uint64_t end = lx_guest_ulong(start + len);
     if (end < start)
         return -L_EINVAL;
     if (end == start)
@@ -391,10 +389,10 @@ static int64_t do_mlock(uint64_t start, uint64_t len, uint32_t flags)
     if (lx.rlim[L_RLIMIT_MEMLOCK][0] == 0)
         return -L_EPERM;
     uint64_t off = start & (L_PAGE - 1);
-    len = guest_word(lx_page_up(len + off));
+    len = lx_guest_ulong(lx_page_up(len + off));
     start -= off;
     uint64_t limit = lock_limit_pages();
-    uint64_t end = guest_word(start + len);
+    uint64_t end = lx_guest_ulong(start + len);
     uint64_t locked = len / L_PAGE + locked_pages();
     if (locked > limit)
         locked -= count_flag(start, end, V_LOCKED) / L_PAGE;
@@ -445,7 +443,7 @@ static int64_t sys_munlock(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     uint64_t off = a[0] & (L_PAGE - 1);
-    return apply_lock(a[0] - off, guest_word(lx_page_up(a[1] + off)), 0);
+    return apply_lock(a[0] - off, lx_guest_ulong(lx_page_up(a[1] + off)), 0);
 }
 
 enum { MCL_CURRENT = 1, MCL_FUTURE = 2, MCL_ONFAULT = 4 };
@@ -513,8 +511,8 @@ static int64_t sys_msync(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if ((flags & MS_ASYNC) && (flags & MS_SYNC))
         return -L_EINVAL;
-    len = guest_word(lx_page_up(len));
-    uint64_t end = guest_word(start + len);
+    len = lx_guest_ulong(lx_page_up(len));
+    uint64_t end = lx_guest_ulong(start + len);
     if (end < start)
         return -L_ENOMEM;
     if (end == start)
@@ -816,7 +814,7 @@ static int64_t sys_pkey_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (!len)
         return 0;
-    uint64_t end = start + lx_page_up(len);
+    uint64_t end = lx_guest_ulong(start + lx_page_up(len));
     if (end <= start)
         return -L_ENOMEM;
     if ((prot & ~grows) & ~(uint32_t)(L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC | L_PROT_BTI))
@@ -1106,8 +1104,8 @@ static int64_t sys_mbind(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EPERM;
     if (start & (L_PAGE - 1))
         return -L_EINVAL;
-    len = guest_word(lx_page_up(len));
-    uint64_t end = guest_word(start + len);
+    len = lx_guest_ulong(lx_page_up(len));
+    uint64_t end = lx_guest_ulong(start + len);
     if (end < start)
         return -L_EINVAL;
     if (end == start)
@@ -1140,8 +1138,8 @@ static int64_t sys_set_mempolicy_home_node(rl_ctx *c, uint8_t *mem, const uint64
         return -L_EINVAL;
     if (home >= MAX_NUMNODES || home != 0)
         return -L_EINVAL;
-    len = guest_word(lx_page_up(len));
-    uint64_t end = guest_word(start + len);
+    len = lx_guest_ulong(lx_page_up(len));
+    uint64_t end = lx_guest_ulong(start + len);
     if (end < start)
         return -L_EINVAL;
     if (end == start)

@@ -37,6 +37,7 @@
 extern const char lx_arch_name[];
 /** @brief Bytes in a pointer and in a stack word: 8 or 4. */
 extern const unsigned lx_arch_word;
+static inline uint64_t lx_guest_ulong(uint64_t value) { return lx_arch_word == 4 ? (uint32_t)value : value; }
 /** @brief The AT_PLATFORM string. */
 extern const char lx_arch_platform[];
 /** @brief Bytes a signal mask takes in a signal frame's ucontext and in rt_sigaction: always 8 here. */
