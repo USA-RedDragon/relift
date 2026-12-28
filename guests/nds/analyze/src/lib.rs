@@ -345,25 +345,15 @@ impl Program {
                 Cpu::Arm9 => rom.arm9()?,
                 Cpu::Arm7 => rom.arm7()?,
             };
-            let mut p = processor(&s);
-            if twl && s.is_calico() {
-                let twl_image = rom.twl_binary(cpu)?;
-                let blocks = s.calico_twl_blocks(twl_image)?;
-                if let Some((base, bytes)) = twl_image {
-                    let segments = blocks
-                        .into_iter()
-                        .rev()
-                        .filter(|a| a.size != 0)
-                        .map(|a| (a.addr, bytes[a.range].to_vec()));
-                    p.segments.splice(0..0, segments);
-                    p.segments.push((base, bytes.to_vec()));
+            let p = if s.is_calico() {
+                let twl_image = if twl { rom.twl_binary(cpu)? } else { None };
+                calico_processor(&s, twl_image, twl)?
+            } else {
+                if twl {
+                    raw_twl.push(cpu);
                 }
-            } else if twl {
-                raw_twl.push(cpu);
-            }
-            if s.is_calico() {
-                p.segments = calico_segments(&p.segments);
-            }
+                processor(&s)
+            };
             let mut roots = vec![Loc::rom(s.entry, false)];
             if s.is_calico()
                 && cpu == Cpu::Arm9
@@ -720,18 +710,41 @@ fn arm_pool_ends(base: u32, bytes: &[u8], ends: &mut BTreeSet<u32>) {
     }
 }
 
+struct CalicoSpan {
+    base: u32,
+    len: u64,
+    bytes: Option<Vec<u8>>,
+}
+
+impl CalicoSpan {
+    fn data(base: u32, bytes: Vec<u8>) -> Self {
+        Self {
+            base,
+            len: bytes.len() as u64,
+            bytes: Some(bytes),
+        }
+    }
+
+    fn load(a: &relift_nds_formats::Autoload, bytes: &[u8]) -> [Self; 2] {
+        [
+            Self::data(a.addr, bytes.to_vec()),
+            Self {
+                base: a.addr + a.size,
+                len: u64::from(a.bss),
+                bytes: None,
+            },
+        ]
+    }
+}
+
 /// Final Calico addresses can overlap their original load image. Give scans
 /// and instruction fetches the same unambiguous owner for every byte.
-fn calico_segments(segments: &[(u32, Vec<u8>)]) -> Vec<(u32, Vec<u8>)> {
+fn calico_segments(segments: &[CalicoSpan]) -> Vec<(u32, Vec<u8>)> {
     let mut edges = Vec::with_capacity(2 * segments.len());
-    for (index, (base, data)) in segments
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, d))| !d.is_empty())
-    {
-        let base = u64::from(*base);
+    for (index, span) in segments.iter().enumerate().filter(|(_, s)| s.len != 0) {
+        let base = u64::from(span.base);
         edges.push((base, true, index));
-        edges.push(((base + data.len() as u64).min(1 << 32), false, index));
+        edges.push(((base + span.len).min(1 << 32), false, index));
     }
     edges.sort_unstable();
     let mut active = BTreeSet::new();
@@ -759,15 +772,69 @@ fn calico_segments(segments: &[(u32, Vec<u8>)]) -> Vec<(u32, Vec<u8>)> {
     }
     slices
         .into_iter()
-        .map(|(owner, start, end)| {
-            let (base, bytes) = &segments[owner];
-            let base = u64::from(*base);
-            (
+        .filter_map(|(owner, start, end)| {
+            let span = &segments[owner];
+            let base = u64::from(span.base);
+            let bytes = span.bytes.as_ref()?;
+            Some((
                 start as u32,
                 bytes[(start - base) as usize..(end - base) as usize].to_vec(),
-            )
+            ))
         })
         .collect()
+}
+
+fn calico_processor(
+    s: &StaticUnit<'_>,
+    twl_image: Option<(u32, &[u8])>,
+    twl: bool,
+) -> Result<Processor, Error> {
+    let mut spans = Vec::new();
+    if twl {
+        let blocks = s.calico_twl_blocks(twl_image)?;
+        if let Some((_, bytes)) = twl_image {
+            spans.extend(
+                blocks
+                    .iter()
+                    .rev()
+                    .flat_map(|a| CalicoSpan::load(a, &bytes[a.range.clone()])),
+            );
+        }
+    }
+    if let Some((base, bytes)) = calico_boot::arm9_crt0(s) {
+        spans.push(CalicoSpan::data(base, bytes));
+    }
+    for a in s.autoloads.iter().rev() {
+        for mut span in CalicoSpan::load(a, s.autoload_data(a)) {
+            if s.cpu == Cpu::Arm9 && a.addr == 0x02FF_0000 {
+                span.bytes = None;
+            }
+            spans.push(span);
+        }
+    }
+    if s.cpu == Cpu::Arm9
+        && let Some((span, offset)) = spans.iter().find_map(|span| {
+            let offset = u64::from(ARM9_LOW_IRQ_MIRROR.checked_sub(span.base)?);
+            (offset < span.len).then_some((span, offset as usize))
+        })
+        && let Some(code) = span.bytes.as_ref().and_then(|b| b.get(offset..offset + 4))
+    {
+        spans.push(CalicoSpan::data(ARM9_LOW_IRQ, code.to_vec()));
+    }
+    spans.push(CalicoSpan::data(s.base, s.image.clone()));
+    if let Some((base, bytes)) = twl_image {
+        spans.push(CalicoSpan::data(base, bytes.to_vec()));
+    }
+    let irq_vector = match s.cpu {
+        Cpu::Arm9 => 0x02FF_0000 + DTCM_IRQ,
+        Cpu::Arm7 => ARM7_IRQ,
+    };
+    Ok(Processor {
+        cpu: s.cpu,
+        segments: calico_segments(&spans),
+        irq_vector,
+        dynamic_mode: s.cpu == Cpu::Arm7,
+    })
 }
 
 /// The code a processor's runs share, from its static binary: the binary
@@ -775,35 +842,6 @@ fn calico_segments(segments: &[(u32, Vec<u8>)]) -> Vec<(u32, Vec<u8>)> {
 /// TCM block, the SDK's second one when it is in main RAM) and the IRQ
 /// slot.
 fn processor(s: &StaticUnit<'_>) -> Processor {
-    if s.is_calico() {
-        let mut segments: Vec<_> = calico_boot::arm9_crt0(s).into_iter().collect();
-        segments.extend(
-            s.autoloads
-                .iter()
-                .rev()
-                .filter(|a| a.size != 0 && !(s.cpu == Cpu::Arm9 && a.addr == 0x02FF_0000))
-                .map(|a| (a.addr, s.autoload_data(a).to_vec())),
-        );
-        if s.cpu == Cpu::Arm9
-            && let Some(code) = segments.iter().find_map(|(base, bytes)| {
-                let offset = ARM9_LOW_IRQ_MIRROR.checked_sub(*base)? as usize;
-                bytes.get(offset..offset.checked_add(4)?)
-            })
-        {
-            segments.push((ARM9_LOW_IRQ, code.to_vec()));
-        }
-        segments.push((s.base, s.image.clone()));
-        let irq_vector = match s.cpu {
-            Cpu::Arm9 => 0x02FF_0000 + DTCM_IRQ,
-            Cpu::Arm7 => 0x0380_FFFC,
-        };
-        return Processor {
-            cpu: s.cpu,
-            segments,
-            irq_vector,
-            dynamic_mode: s.cpu == Cpu::Arm7,
-        };
-    }
     let mut segments = vec![(s.base, s.image.clone())];
     let mut dtcm = DTCM;
     for (i, a) in s.autoloads.iter().enumerate() {

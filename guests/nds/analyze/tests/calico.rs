@@ -103,6 +103,44 @@ fn calico_maps_each_cpu_and_mode() {
 }
 
 #[test]
+fn calico_bss_masks_stale_file_code() {
+    let mut image = authored();
+    let ntr_bss = 0x0200_8074;
+    let twl_bss = 0x0240_0008;
+    put(&mut image, 0x4044, &[ntr_bss, twl_bss]);
+    put(&mut image, 0x4074, &[0xE3A0_002A, RET]);
+    put(&mut image, 0x4058, &[ntr_bss, ntr_bss, ntr_bss + 8]);
+    put(&mut image, 0x4208, &[0xE3A0_002B, RET]);
+    put(&mut image, 0x4224, &[twl_bss, twl_bss, twl_bss + 8]);
+    let rom = Rom::parse(&image).unwrap();
+    let ds = Program::read_for(&rom, false).unwrap();
+    let dsi = Program::read_for(&rom, true).unwrap();
+    for (p, addresses) in [(&ds, &[ntr_bss][..]), (&dsi, &[ntr_bss, twl_bss][..])] {
+        let r = p.analyze(1, &|_| {});
+        for &addr in addresses {
+            assert!(
+                !p.processors[0].segments.iter().any(|(base, bytes)| {
+                    addr.checked_sub(*base)
+                        .is_some_and(|off| (off as usize) < bytes.len())
+                }),
+                "cleared span remains visible at {addr:08x}"
+            );
+            assert!(
+                !r[0]
+                    .report
+                    .instructions()
+                    .contains_key(&Loc::rom(addr, false))
+            );
+        }
+        assert!(
+            r[0].report
+                .instructions()
+                .contains_key(&Loc::rom(NTR9[1], false))
+        );
+    }
+}
+
+#[test]
 fn calico_lifts_the_final_irq_vector_at_its_low_address() {
     let mut image = authored();
     put(&mut image, 0x2C, &[0x100]);
