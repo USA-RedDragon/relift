@@ -52,6 +52,8 @@ struct rl_teak_cpu {
     uint16_t waits[6], download, observe, pins;
     bool extended_miu;
     uint16_t cru[32], cru_match;
+    uint16_t ocem[12];
+    bool ocem_pending;
     uint16_t sio_control, sio_divider, sio_enable, sio_status;
     unsigned sio_ticks, sio_guard;
     bool sio_unread;
@@ -68,6 +70,14 @@ static inline void rl_teak_miu_reset(rl_teak_cpu *c)
     c->mode = 0x14;
     c->download = 4;
     c->sio_control = 0x7000;
+    for (unsigned i = 0; i < 3; ++i) {
+        c->ocem[2 * i] = 0xffff;
+        c->ocem[2 * i + 1] = 0xf03;
+        c->ocem[6 + i] = 255;
+    }
+    c->ocem[9] = c->ocem[10] = 0xffff;
+    c->ocem[11] = 0;
+    c->ocem_pending = false;
 }
 
 static inline void rl_teak_sio_tick(rl_teak_cpu *c)
@@ -102,6 +112,19 @@ static inline bool rl_teak_sio_mmio(rl_teak_cpu *c, uint16_t offset, bool write,
     if (write) *reg = *word & (offset == 0x50 ? 0xf03f : offset == 0x52 ? 0x7f7f : 1);
     else *word = *reg;
     return true;
+}
+
+static inline bool rl_teak_ocem_break(rl_teak_cpu *c, uint32_t address)
+{
+    unsigned high = (address >> 18) << 8 | ((address >> 16) & 3);
+    bool stop = false;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!(c->ocem[11] & (0x80u << i))) continue;
+        uint16_t *count = &c->ocem[6 + i];
+        if (*count && c->ocem[i * 2] == (uint16_t)address && c->ocem[i * 2 + 1] == high) --*count;
+        if (!*count) stop = true;
+    }
+    return stop;
 }
 
 static inline bool rl_teak_cru_fetch(rl_teak_cpu *c, uint32_t address)
@@ -140,6 +163,18 @@ static inline bool rl_teak_audio(rl_teak_cpu *c, unsigned channel, int16_t stere
 
 static inline bool rl_teak_mmio(rl_teak_cpu *c, uint16_t offset, bool write, uint16_t *value)
 {
+    if (c->extended_miu && offset >= 0x62 && offset <= 0x6d) {
+        unsigned index = offset - 0x62;
+        if (write && index == 11 && (*value & ~0x380u)) return false;
+        unsigned mask = index < 6 && (index & 1) ? 0xf03 : index >= 6 && index < 9 ? 255 : 0xffff;
+        if (write) {
+            c->ocem[index] = *value & mask;
+            for (unsigned i = 0; i < 3; ++i) {
+                if ((c->ocem[11] & (0x80u << i)) && !c->ocem[6 + i]) c->ocem_pending = true;
+            }
+        } else *value = c->ocem[index];
+        return true;
+    }
     if (offset & 1) return false;
     if (offset >= 0x20 && offset < 0x40) return rl_teak_timer_mmio(c->timers, &c->icu, offset, write, value);
     if (c->extended_miu && offset >= 0x50 && offset <= 0x5e) {
@@ -351,6 +386,7 @@ static inline void rl_teak_program_write(rl_teak_cpu *c, uint32_t address, uint1
 static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *image)
 {
     if (c->stop) return c->stop;
+    if (c->extended_miu && c->ocem_pending) return c->stop = "teak.ocem.program-break";
     uint32_t address = 0;
     c->stop = rl_teak_fetch(c->regs, c->pc, 0, &address);
     if (c->stop) return c->stop;
@@ -371,6 +407,7 @@ static inline const char *rl_teak_step(rl_teak_cpu *c, const rl_teak_image *imag
         if (entry->words[i] != actual) return c->stop = "teak.image.changed";
     }
     if (c->extended_miu && !rl_teak_cru_fetch(c, address)) return c->stop = "teak.cru.multiple-matches";
+    if (c->extended_miu && c->ocem[11] && rl_teak_ocem_break(c, address)) return c->stop = "teak.ocem.program-break";
     rl_teak_icu_latch(&c->icu, c->regs);
     if (entry->run(c, (uint8_t *)c->data) && !c->stop) c->stop = "teak.step.failed";
     if (c->stop) return c->stop;

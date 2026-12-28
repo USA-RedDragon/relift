@@ -39,8 +39,70 @@ static void cru_dispatch(void)
     assert(c.pc == 0x10009 && c.regs[0] == 2);
 }
 
+static void ocem_zero(void)
+{
+    uint16_t program = 0;
+    const rl_teak_entry entry = {0, {0}, 1, retire};
+    const rl_teak_image image = {.entries = &entry, .count = 1};
+    rl_teak_cpu c = {.program = &program, .program_words = 1};
+    rl_teak_miu_reset(&c);
+    rl_teak_data_write(&c, 0x8068, 0);
+    rl_teak_data_write(&c, 0x806d, 0x80);
+    const char *stop = rl_teak_step(&c, NULL);
+    assert(stop && !strcmp(stop, "teak.ocem.program-break"));
+    assert(!c.pc && !c.regs[0]);
+    for (unsigned i = 0; i < 3; ++i) {
+        program = i == 1;
+        c = (rl_teak_cpu){.program = &program, .program_words = 1};
+        rl_teak_miu_reset(&c);
+        rl_teak_data_write(&c, 0x806d, 0x80u << i);
+        rl_teak_data_write(&c, 0x8068 + i, 0);
+        if (i == 2) rl_teak_data_write(&c, 0x806a, 1);
+        stop = rl_teak_step(&c, &image);
+        assert(stop && !strcmp(stop, "teak.ocem.program-break"));
+        assert(!c.pc && !c.regs[0]);
+    }
+    c = (rl_teak_cpu){.program = &program, .program_words = 1};
+    c.ocem[11] = 0x380;
+    assert(!rl_teak_step(&c, &image));
+    assert(c.pc == 1 && c.regs[0] == 1);
+}
+
+static void ocem_dispatch(void)
+{
+    static uint16_t program[0x50008];
+    const rl_teak_entry entry = {0x50007, {0}, 1, retire};
+    const rl_teak_image image = {.entries = &entry, .count = 1};
+    rl_teak_cpu c = {.pc = 0x10007, .program = program, .program_words = 0x50008};
+    uint16_t value = 1;
+    assert(!rl_teak_mmio(&c, 0x63, true, &value));
+    rl_teak_miu_reset(&c);
+    c.regs[RL_TEAK_PRPAGE] = 1;
+    assert(!rl_teak_mmio(&c, 0x6d, true, &value));
+    assert(!rl_teak_mmio(&c, 0x61, false, &value));
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(rl_teak_data_read(&c, 0x8062 + i * 2) == 0xffff);
+        assert(rl_teak_data_read(&c, 0x8063 + i * 2) == 0xf03);
+        assert(rl_teak_data_read(&c, 0x8068 + i) == 255);
+        rl_teak_data_write(&c, 0x8062 + i * 2, 7);
+        rl_teak_data_write(&c, 0x8063 + i * 2, i == 1 ? 0x101 : 1);
+        rl_teak_data_write(&c, 0x8068 + i, 0xff02);
+    }
+    rl_teak_data_write(&c, 0x806d, 0x380);
+    assert(!rl_teak_step(&c, &image));
+    assert(rl_teak_data_read(&c, 0x8068) == 2);
+    assert(rl_teak_data_read(&c, 0x8069) == 1);
+    assert(rl_teak_data_read(&c, 0x806a) == 2);
+    c.pc = 0x10007;
+    const char *stop = rl_teak_step(&c, &image);
+    assert(stop && !strcmp(stop, "teak.ocem.program-break"));
+    assert(c.pc == 0x10007 && c.regs[0] == 1);
+}
+
 int main(void)
 {
+    ocem_zero();
+    ocem_dispatch();
     cru_dispatch();
     rl_teak_cpu c = {0};
     uint16_t value = 0;
