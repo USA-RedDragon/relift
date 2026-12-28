@@ -1,10 +1,9 @@
 """wasm-runtime-pack.py writes the release version it is given into the pack manifest.
 
-The compiler is a stub that writes empty objects and archives, so the test needs no zig;
-it checks the manifest, not the build.
+The compiler is a stub that writes empty objects and archives. Use a device-free
+runtime: the GB device archive and its extra notices have their own release tests.
 """
 import json
-import os
 import stat
 import hashlib
 import subprocess
@@ -35,21 +34,19 @@ class PackVersion(unittest.TestCase):
             runtime = tmp / 'runtime'
             (runtime / 'core/include').mkdir(parents=True)
             (runtime / 'core/include/a.h').write_text('/* header */\n')
-            devices = tmp / 'libdevices.a'
-            devices.write_bytes(b'!<arch>\n')
             out = tmp / 'out'
             out.mkdir()
-            subprocess.run([sys.executable, '-I', str(PACK), 'gb', str(runtime), str(devices), str(out), version, str(zig)],
-                           check=True, stdout=subprocess.DEVNULL, env={**os.environ})
-            manifest = json.loads((out / 'relift-runtime-gb-wasm32/manifest.json').read_text())
-            self.assertTrue((out / 'relift-runtime-gb-wasm32.tar.zst').is_file())
+            subprocess.run([sys.executable, '-I', str(PACK), 'gba', str(runtime), '-', str(out), version, str(zig)],
+                           check=True, stdout=subprocess.DEVNULL)
+            manifest = json.loads((out / 'relift-runtime-gba-wasm32/manifest.json').read_text())
+            self.assertTrue((out / 'relift-runtime-gba-wasm32.tar.zst').is_file())
             return manifest
 
     def test_the_manifest_carries_the_version_it_is_given(self):
         for version in ('0.0.0', '1.2.3-rc.1'):
             m = self.pack(version)
             self.assertEqual(m['version'], version)
-            self.assertEqual(m['guest'], 'gb')
+            self.assertEqual(m['guest'], 'gba')
             self.assertEqual(m['target'], 'wasm32-wasip1')
 
     def test_browser_runtime_pack_manifest_covers_common_notices(self):

@@ -149,6 +149,8 @@ jobs:
         run: rustup toolchain install
       - name: Resolve every tracked Cargo lockfile without changing it
         run: python3 -I scripts/ci/locked-metadata.py
+      - name: Verify the GB device lockfile has a reviewed Rustyboi grant
+        run: python3 -I scripts/ci/test_gb_device_notices.py -v
 
   comments:
     name: check new code comments

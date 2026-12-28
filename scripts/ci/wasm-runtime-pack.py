@@ -117,6 +117,9 @@ subprocess.run(['bash', str(stager), str(root / 'licenses')], check=True)
 notice = root / 'licenses/runtime-NOTICES'
 if not notice.is_file() or notice.stat().st_size == 0:
     raise SystemExit(f'missing or empty packaged notice: {notice}')
+if devices is not None:
+    generator = Path(__file__).with_name('gb-device-notices.py')
+    subprocess.run([sys.executable, '-IB', generator, 'wasm32-wasip1', notice, devices], check=True)
 
 for inc in include_dirs:
     for h in (runtime / inc).rglob('*.h'):

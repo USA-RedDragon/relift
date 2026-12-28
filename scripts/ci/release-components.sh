@@ -99,7 +99,7 @@ case $mode in
       stage=$(mktemp -d -p "${RUNNER_TEMP:-$out}")
       stage=$(realpath "$stage")
       trap 'rm -rf -- "$stage"' EXIT
-      bash "$root/scripts/stage-runtime-notices.sh" "$stage/runtime/lib"
+      bash "$root/scripts/stage-runtime-notices.sh" "$stage/base"
       # A local rehearsal may request just one target. Releases cover all.
       if [[ -n ${4:-} ]]; then targets=("$4"); fi
       for t in "${targets[@]}"; do
@@ -123,6 +123,9 @@ case $mode in
         lib=librelift_gb_devices.a
         check_gb_symbols "$stage/build/$triple/release/$lib"
         install -Dm644 "$stage/build/$triple/release/$lib" "$stage/runtime/lib/$triple/$lib"
+        cp "$stage/base/runtime-NOTICES" "$stage/runtime/lib/runtime-NOTICES"
+        python3 -IB "$root/scripts/ci/gb-device-notices.py" "$triple" \
+          "$stage/runtime/lib/runtime-NOTICES" "$stage/runtime/lib/$triple/$lib"
         pack_runtime "$out/runtime-$guest-$t.tar.zst" -C "$stage" \
           "runtime/lib/$triple/$lib" runtime/lib/runtime-NOTICES
       done

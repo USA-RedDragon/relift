@@ -30,6 +30,9 @@ class RuntimeRelease(unittest.TestCase):
             shutil.copyfile(CI / name, self.ci / name)
         (self.ci.parent / 'stage-runtime-notices.sh').write_text(
             'mkdir -p "$1"; echo notice > "$1/runtime-NOTICES"\n')
+        (self.ci / 'gb-device-notices.py').write_text(
+            'from pathlib import Path\nimport sys\n'
+            'Path(sys.argv[2]).write_text("notice\\ndevices " + sys.argv[1] + "\\n")\n')
         self.runtime = self.root / 'runtime'
         host = self.runtime / 'host/wasm'
         host.mkdir(parents=True)
@@ -138,7 +141,8 @@ echo "$2" > "$lib/librelift_gb_devices.a"
             self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive, path]),
                              f'{triple}\n'.encode())
             self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive,
-                                                      'runtime/lib/runtime-NOTICES']), b'notice\n')
+                                                      'runtime/lib/runtime-NOTICES']),
+                             f'notice\ndevices {triple}\n'.encode())
 
     def browser_rustflags(self):
         self.tool('cargo', '''
@@ -209,6 +213,10 @@ mkdir -p "$lib"
 echo devices > "$lib/librelift_gb_devices.a"
 ''')
         pack = self.release('gb')
+        archive = self.root / 'out/runtime-gb-wasm32.tar.zst'
+        member = 'relift-runtime-gb-wasm32/licenses/runtime-NOTICES'
+        self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive, member]),
+                         b'notice\ndevices wasm32-wasip1\n')
         self.assertEqual(pack['devices'], 'lib/librelift_gb_devices.a')
         self.assertIn(pack['devices'], {entry['path'] for entry in pack['files']})
         self.assertEqual(pack['link_libs'], ['wasi-emulated-mman', 'wasi-emulated-getpid',

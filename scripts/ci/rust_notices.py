@@ -16,6 +16,7 @@ ARTIFACTS = {
     'launcher': ('launcher/Cargo.toml', 'relift-launcher',
                  ('unknown-linux-gnu', 'apple-darwin', 'pc-windows-msvc')),
 }
+DEVICE = ('guests/gb/devices/Cargo.toml', 'relift-gb-devices')
 
 
 def release_targets():
@@ -44,8 +45,10 @@ def identity(package):
 
 def release_packages(artifact, target, repository=ROOT):
     repository = repository.resolve()
-    manifest, root, _ = ARTIFACTS[artifact]
+    manifest, root = DEVICE if artifact == 'gb-device' else ARTIFACTS[artifact][:2]
     flags = ['--manifest-path', manifest, '--locked', '--offline']
+    if artifact == 'gb-device':
+        flags.append('--no-default-features')
     metadata = json.loads(subprocess.check_output(
         ['cargo', 'metadata', *flags, '--format-version', '1', '--filter-platform', target],
         cwd=repository,

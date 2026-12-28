@@ -9,6 +9,14 @@ on:
       - scripts/ci/release-components.sh
       - scripts/ci/wasm-runtime-pack.py
       - scripts/ci/test_wasm_runtime_release.py
+      - scripts/ci/test_wasm_runtime_pack.py
+      - scripts/ci/gb-device-notices.py
+      - scripts/ci/rust_notices.py
+      - scripts/ci/refresh_rust_toolchain_notices.py
+      - scripts/ci/rust-notice-overrides/**
+      - guests/gb/devices/Cargo.lock
+      - guests/gb/devices/Cargo.toml
+      - guests/gb/devices/rust-toolchain.toml
       - scripts/ci/release_manifest.py
       - scripts/ci/test_release_manifest.py
       - scripts/ci/test_workflow_tags.py
@@ -49,6 +57,7 @@ jobs:
       - run: python3 -IB scripts/ci/test_workflow_tags.py
       - run: python3 -I scripts/ci/test_release_manifest.py
       - run: python3 -I scripts/ci/test_wasm_runtime_release.py
+      - run: python3 -I scripts/ci/test_wasm_runtime_pack.py
       - name: Install pinned Zig for browser runtimes
         if: >-
           startsWith(env.TAG, 'runtime-gb-v') || startsWith(env.TAG, 'runtime-gba-v') ||
