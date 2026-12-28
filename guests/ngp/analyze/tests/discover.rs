@@ -118,3 +118,19 @@ fn a_jump_through_an_unknown_register_is_reported() {
     let r = analyze(&rom, Config::default());
     assert_eq!(r.count(&[UnresolvedKind::Jump]), 1, "{:?}", r.unresolved);
 }
+
+#[test]
+fn a_later_store_replays_the_reader_that_jumped_through_ram() {
+    let writer = 0x20_0100;
+    let target = 0x20_0200;
+    let rom = cart(&[
+        (START, &[0xE1, 0x00, 0x40, 0x24, 0xB4, 0xD8]),
+        (
+            writer,
+            &[0x40, 0x00, 0x02, 0x20, 0x00, 0xF1, 0x00, 0x40, 0x60, 0x07],
+        ),
+        (target, &[0x68, 0xFE]),
+    ]);
+    let r = relift_ngp_analyze::analyze_from(&rom, &[START, writer], Config::default());
+    assert!(found(&r, target), "{r:?}");
+}

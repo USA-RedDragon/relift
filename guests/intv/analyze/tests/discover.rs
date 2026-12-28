@@ -380,6 +380,7 @@ fn an_intellicart_bank_is_followed_when_known_and_reported_when_not() {
     assert_eq!(misses(&r, 0x5020), Some(vec![Miss::Banked(0x6010)]));
     assert_eq!(misses(&r, 0x5032), Some(vec![Miss::Switch(6)]));
 }
+
 #[test]
 fn isr_discovery_spends_the_remaining_step_budget() {
     let mut c = Cart::new();

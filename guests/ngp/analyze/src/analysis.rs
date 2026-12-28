@@ -2,10 +2,11 @@
 //! address and call stack, widened when they grow, and run again when a
 //! byte of work RAM they read gains a stored value.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use relift_cpu_tlcs900h::{HALF, Options, SyncPolicy, lift_bytes, regs};
+use relift_discover::engine::agenda::{Agenda, PathState};
 use relift_ir::{Block, Flow, IoMap};
 
 use crate::eval::{self, Done, Exit, FRAMES_MAX, Facts, Frame, Key, ROOT_STACK, State};
@@ -101,16 +102,36 @@ pub fn analyze_from(rom: &[u8], roots: &[u32], config: Config) -> Report {
         }
     }
     d.drain();
-    d.report.stats.keys = d.keys.len();
+    d.report.stats.keys = d.agenda.keys();
     d.report
 }
 
 type Lifted = Option<(Rc<Block>, u8)>;
 
-#[derive(Default)]
-struct Slot {
-    states: Vec<State>,
-    widened: Option<State>,
+impl PathState for State {
+    type Snapshot = Self;
+    const LATEST: bool = false;
+    const RETIRE: bool = true;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        *self = self.widen(saved);
+    }
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        let next = self.widen(&incoming);
+        if *self == next {
+            return false;
+        }
+        *self = next;
+        true
+    }
 }
 
 struct Trail {
@@ -123,8 +144,7 @@ struct Driver<'a> {
     config: Config,
     opts: Options,
     lifted: HashMap<(u64, [u8; FETCH]), Lifted>,
-    keys: HashMap<Key, Slot>,
-    work: VecDeque<State>,
+    agenda: Agenda<Key, State, ()>,
     facts: Facts,
     growth: HashMap<u32, u16>,
     readers: HashMap<u32, HashSet<Key>>,
@@ -139,8 +159,7 @@ impl<'a> Driver<'a> {
             config,
             opts: options(),
             lifted: HashMap::new(),
-            keys: HashMap::new(),
-            work: VecDeque::new(),
+            agenda: Agenda::new(KEY_STATES, true, u16::MAX, u64::MAX),
             facts: Facts::default(),
             growth: HashMap::new(),
             readers: HashMap::new(),
@@ -161,7 +180,7 @@ impl<'a> Driver<'a> {
     }
 
     fn drain(&mut self) {
-        while let Some(s) = self.work.pop_front() {
+        while let Some((_, s)) = self.agenda.pop() {
             if self.report.stats.steps >= self.config.budget {
                 self.report.stats.truncated = true;
                 return;
@@ -177,36 +196,7 @@ impl<'a> Driver<'a> {
             s.frames.drain(..cut);
             s.cut = true;
         }
-        let key = s.key();
-        let slot = self.keys.entry(key).or_default();
-        if let Some(w) = &slot.widened {
-            let n = w.widen(&s);
-            if &n != w {
-                slot.widened = Some(n.clone());
-                self.work.push_back(n);
-            }
-            return;
-        }
-        if slot.states.contains(&s) {
-            return;
-        }
-        if slot.states.len() < KEY_STATES {
-            slot.states.push(s.clone());
-            self.work.push_back(s);
-            return;
-        }
-        let w = slot.states.iter().fold(s, |acc, x| acc.widen(x));
-        slot.states.clear();
-        slot.widened = Some(w.clone());
-        self.work.push_back(w);
-    }
-
-    fn requeue(&mut self, key: &Key) {
-        if let Some(slot) = self.keys.get(key) {
-            for s in slot.states.iter().chain(&slot.widened) {
-                self.work.push_back(s.clone());
-            }
-        }
+        self.agenda.push(s.key(), s);
     }
 
     fn fetch(&self, st: &State, pc: u32) -> Result<(CodeSrc, Vec<u8>), UnresolvedKind> {
@@ -278,13 +268,10 @@ impl<'a> Driver<'a> {
         dirty.sort_unstable();
         dirty.dedup();
         for a in dirty {
-            let keys: Vec<Key> = self
-                .readers
-                .get(&a)
-                .map(|k| k.iter().cloned().collect())
-                .unwrap_or_default();
-            for k in keys {
-                self.requeue(&k);
+            if let Some(keys) = self.readers.get(&a) {
+                for key in keys {
+                    self.agenda.requeue(key);
+                }
             }
         }
         for (slot, v) in &d.vectors {

@@ -2554,7 +2554,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-ngp-analyze",
         why: "build-time Neo Geo Pocket code discovery over the lifted TLCS-900/H IR: the entry, the user interrupt vectors, BIOS exits, bounded jump tables and code copied to work RAM; analysis only",
-        normal: &["relift-cpu-tlcs900h", "relift-ir"],
+        normal: &["relift-cpu-tlcs900h", "relift-discover", "relift-ir"],
         dev: NONE,
         build: NONE,
     },
