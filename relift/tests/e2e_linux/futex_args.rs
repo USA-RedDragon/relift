@@ -49,6 +49,25 @@ fn eventfd_rejects_oversized_writes() {
 }
 
 #[test]
+fn aio_ring_mapping_matches_linux() {
+    check_static("aio-ring", include_bytes!("aio-ring.c"), "-mno-sse");
+}
+
+#[test]
+fn aio_lifetime_matches_linux() {
+    check_static("aio-lifetime", include_bytes!("aio-lifetime.c"), "-mno-sse");
+}
+
+#[test]
+fn aio_cancel_during_pipe_read_matches_linux() {
+    check_static(
+        "aio-blocking",
+        include_bytes!("aio-lifetime.c"),
+        "-DBLOCKING",
+    );
+}
+
+#[test]
 fn futex_argument_checks_match_linux() {
     check_static(
         "futex-args",

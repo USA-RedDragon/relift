@@ -350,6 +350,40 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return (int64_t)at;
 }
 
+uint64_t lx_guest_share_locked(const rl_shm *pages, uint64_t size, bool dontfork)
+{
+    uint64_t mask = lx.vm.host_page - 1;
+    uint64_t at = lx_find_free(size + mask);
+    if (at) {
+        at = (at + mask) & ~mask;
+        if (rl_vm_map_shm(&lx.vm, at, size, pages) != 0)
+            at = 0;
+        else if (rl_vm_set(&lx.vm, at, size, RL_VM_R | RL_VM_W, TAG_MAPPED, RL_VM_KEEP) != 0) {
+            rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+            at = 0;
+        } else {
+            lx_vma_mapped(at, size, LX_MAP_SHARED | (dontfork ? LX_MAP_DONTFORK : 0));
+            lx_vma_locked_refresh(at, size);
+        }
+    }
+    return at;
+}
+
+uint64_t lx_guest_share(const rl_shm *pages, uint64_t size, bool dontfork)
+{
+    lx_mutex_lock(&lx_big);
+    uint64_t at = lx_guest_share_locked(pages, size, dontfork);
+    lx_mutex_unlock(&lx_big);
+    return at;
+}
+
+void lx_guest_unshare(uint64_t addr, uint64_t size)
+{
+    lx_mutex_lock(&lx_big);
+    lx_sys_munmap(NULL, NULL, (uint64_t[6]){ addr, size });
+    lx_mutex_unlock(&lx_big);
+}
+
 uint64_t lx_guest_alloc(uint64_t size)
 {
     uint64_t len = lx_page_up(size);

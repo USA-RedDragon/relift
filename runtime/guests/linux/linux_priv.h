@@ -336,6 +336,16 @@ typedef int64_t lx_sys_fn(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
  * safe. Callers build any malloc-like layer on top.
  */
 uint64_t lx_guest_alloc(uint64_t size);
+/** @brief Under lx_big, map shared pages in a free host-aligned guest range, or return zero. */
+uint64_t lx_guest_share_locked(const rl_shm *pages, uint64_t size, bool dontfork);
+/** @brief Map shared pages in a free host-aligned guest range, taking lx_big. */
+uint64_t lx_guest_share(const rl_shm *pages, uint64_t size, bool dontfork);
+/** @brief With lx_big not held, unmap shared pages and retire the guest VMA metadata. */
+void lx_guest_unshare(uint64_t addr, uint64_t size);
+/** @brief Serialize AIO context ownership with fork and discard inherited host references in the child. */
+void lx_aio_fork(int step);
+/** @brief Cancel pending polls and release their references on process exit. */
+void lx_aio_exit(void);
 /** @brief Unmaps what lx_guest_alloc returned. */
 void lx_guest_free(uint64_t addr, uint64_t size);
 

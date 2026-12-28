@@ -90,6 +90,7 @@ void lx_threads_fork(int step)
 {
     static const lx_mutex fresh_mutex = LX_MUTEX_INIT;
     static const lx_cond fresh_cond = LX_COND_INIT;
+    lx_aio_fork(step);
     switch (step) {
     case RL_FORK_PREPARE:
         lx_mutex_lock(&lx_exec_policy);
@@ -586,6 +587,7 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 void lx_exit_process(uint32_t code)
 {
+    lx_aio_exit();
     lx_ipc_exit();
     lx_mutex_lock(&lx_big);
     lx_fs_shutdown();

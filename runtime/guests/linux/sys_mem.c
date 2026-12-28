@@ -1488,6 +1488,8 @@ void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind)
         set |= V_FILE;
     if (kind & LX_MAP_SHARED)
         set |= V_SHARED;
+    if (kind & LX_MAP_DONTFORK)
+        set |= V_DONTFORK;
     vop op = { .set = set, .clear = ~0u, .set_file = true, .file = -1, .set_gperm = true, .set_pol = true };
     vapply(addr, addr + size, &op);
 }

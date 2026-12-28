@@ -59,56 +59,124 @@ typedef struct aio_poll {
 /** @brief One AIO context: its ring in guest memory and the POLL requests waiting in it. */
 typedef struct aio_ctx {
     uint64_t ring;
-    uint64_t ring_bytes;
+    uint64_t ring_bytes, generation;
     uint32_t nr;
     uint32_t cap;
-    int32_t pid;
+    rl_shm pages;
+    uint32_t tail, active;
+    bool dying;
     int npoll;
     aio_poll poll[AIO_POLL_MAX];
 } aio_ctx;
 
 static aio_ctx ctxs[AIO_CTX_MAX];
 static lx_mutex aio_lock = LX_MUTEX_INIT;
+static lx_cond drained = LX_COND_INIT;
+static uint64_t next_generation;
 
 /** @brief The context whose id (its ring's guest address) is id, made by this process, or NULL. Under aio_lock. */
 static aio_ctx *find(uint64_t id)
 {
-    if (!id)
+    uint32_t slot;
+    lx_mutex_lock(&lx_big);
+    bool readable = id && lx_get_u32(id, &slot);
+    lx_mutex_unlock(&lx_big);
+    if (!readable || slot >= AIO_CTX_MAX)
         return NULL;
-    for (int i = 0; i < AIO_CTX_MAX; i++)
-        if (ctxs[i].ring == id && ctxs[i].pid == lx.pid)
-            return &ctxs[i];
-    return NULL;
+    aio_ctx *x = &ctxs[slot];
+    return x->ring == id && !x->dying ? x : NULL;
 }
 
 static uint32_t ring_word(const aio_ctx *x, unsigned i)
 {
-    uint32_t v = 0;
-    lx_get_u32(x->ring + 4 * i, &v);
-    return v;
+    return lx_g32(__atomic_load_n((uint32_t *)(x->pages.host + 4 * i), __ATOMIC_ACQUIRE));
 }
 
-static void set_ring_word(const aio_ctx *x, unsigned i, uint32_t v) { lx_put_u32(x->ring + 4 * i, v); }
+static void set_ring_word(const aio_ctx *x, unsigned i, uint32_t v)
+{
+    __atomic_store_n((uint32_t *)(x->pages.host + 4 * i), lx_g32(v), __ATOMIC_RELEASE);
+}
 
-/** @brief Completed events not yet reaped. Under aio_lock. */
+static uint8_t *event_at(const aio_ctx *x, uint32_t index)
+{
+    return x->pages.host + RING_HEADER + (uint64_t)index * EVENT_BYTES;
+}
+
 static uint32_t ready_count(const aio_ctx *x)
 {
-    uint32_t head = ring_word(x, 2) % x->nr, tail = ring_word(x, 3) % x->nr;
-    return (tail + x->nr - head) % x->nr;
+    return (x->tail + x->nr - ring_word(x, 2) % x->nr) % x->nr;
 }
 
-/** @brief Posts one io_event to the ring and signals the request's eventfd: under aio_lock. */
-static void post(aio_ctx *x, uint64_t data, uint64_t obj, int64_t res, int resfd)
+static void notify(int resfd)
 {
-    uint32_t tail = ring_word(x, 3) % x->nr;
-    uint64_t at = x->ring + RING_HEADER + (uint64_t)tail * EVENT_BYTES;
-    const uint64_t ev[4] = { data, obj, (uint64_t)res, 0 };
-    lx_put_u64s(at, ev, 4);
-    set_ring_word(x, 3, (tail + 1) % x->nr);
     if (resfd >= 0) {
         uint64_t one = 1;
         hio_write(resfd, &one, 8);
     }
+}
+
+/** @brief Publish through the retained mapping, independently of guest page permissions. */
+static void post(aio_ctx *x, uint64_t data, uint64_t obj, int64_t res, int resfd)
+{
+    const uint64_t ev[4] = { lx_g64(data), lx_g64(obj), lx_g64((uint64_t)res), 0 };
+    memcpy(event_at(x, x->tail), ev, EVENT_BYTES);
+    x->tail = (x->tail + 1) % x->nr;
+    set_ring_word(x, 3, x->tail);
+    notify(resfd);
+}
+
+static void release_poll(aio_poll *p)
+{
+    hio_close(p->fd);
+    if (p->resfd >= 0)
+        hio_close(p->resfd);
+}
+
+static void cancel_polls(aio_ctx *x, bool signal)
+{
+    while (x->npoll) {
+        aio_poll *p = &x->poll[--x->npoll];
+        if (signal)
+            post(x, p->data, p->iocb, 0, p->resfd);
+        release_poll(p);
+    }
+}
+
+static void discard_contexts(bool child)
+{
+    for (int i = 0; i < AIO_CTX_MAX; i++) {
+        aio_ctx *x = &ctxs[i];
+        if (!x->ring)
+            continue;
+        x->dying = true;
+        cancel_polls(x, !child);
+        if (child || !x->active) {
+            rl_shm_destroy(&x->pages);
+            x->ring = 0;
+        }
+    }
+}
+
+void lx_aio_fork(int step)
+{
+    if (step == RL_FORK_PREPARE) {
+        lx_mutex_lock(&aio_lock);
+    } else if (step == RL_FORK_PARENT) {
+        lx_mutex_unlock(&aio_lock);
+    } else {
+        static const lx_mutex fresh = LX_MUTEX_INIT;
+        static const lx_cond empty = LX_COND_INIT;
+        aio_lock = fresh;
+        drained = empty;
+        discard_contexts(true);
+    }
+}
+
+void lx_aio_exit(void)
+{
+    lx_mutex_lock(&aio_lock);
+    discard_contexts(false);
+    lx_mutex_unlock(&aio_lock);
 }
 
 /** @brief The kernel's answer for an interrupted call inside an AIO request: the restart codes become EINTR. */
@@ -127,7 +195,7 @@ static bool stream_fd(int h)
 /** @brief The poll bits of a POLL request's descriptor that it waits for, as the kernel reports them, or 0 while none is ready. */
 static uint32_t poll_now(const aio_poll *p)
 {
-    int h = lx_host_fd(p->fd);
+    int h = p->fd;
     if (h < 0)
         return L_POLLNVAL;
     int64_t r = hio_poll(h, p->events, 0);
@@ -152,6 +220,7 @@ static int poll_progress(aio_ctx *x)
             continue;
         }
         post(x, x->poll[i].data, x->poll[i].iocb, m, x->poll[i].resfd);
+        release_poll(&x->poll[i]);
         x->poll[i] = x->poll[--x->npoll];
         done++;
     }
@@ -164,7 +233,11 @@ static int resfd_of(int fd)
     lx_fd *f = lx_io_fd(fd);
     if (!f || f->host < 0)
         return -L_EBADF;
-    return f->records == LX_RECORDS_U64 && hio_is_eventfd(f->host) ? f->host : -L_EINVAL;
+    if (f->managed_eventfd)
+        return f->host;
+    if (f->records == LX_RECORDS_U64 && hio_is_eventfd(f->host))
+        rl_report_unknown(0x4c5841494f4556ull, "linux", "external eventfd is unsupported as an AIO notifier");
+    return -L_EINVAL;
 }
 
 /** @brief The kernel's check of an I/O priority value (ioprio_check_cap): 0, -EINVAL or -EPERM. */
@@ -187,8 +260,10 @@ static int64_t ioprio_check(uint32_t v)
 }
 
 /** @brief Submits one iocb at guest address at to x: 0 when it was taken (its event posted, or a POLL request waiting), or -errno and nothing taken. */
-static int64_t submit_one(rl_ctx *c, uint8_t *mem, aio_ctx *x, uint64_t at)
+static int64_t submit_one(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
+    aio_ctx *x = (aio_ctx *)(uintptr_t)a[0];
+    uint64_t at = a[1];
     uint8_t raw[64];
     if (!lx_get_as(raw, at, "q2w2hw4q2w"))
         return -L_EFAULT;
@@ -226,7 +301,7 @@ static int64_t submit_one(rl_ctx *c, uint8_t *mem, aio_ctx *x, uint64_t at)
         if (resfd < 0)
             return resfd;
     }
-    if (ready_count(x) + (uint32_t)x->npoll >= x->cap)
+    if (ready_count(x) + x->active + (uint32_t)x->npoll >= x->cap)
         return -L_EAGAIN;
     int fd = (int)fildes;
     bool virt = lx_virt_fd(fd) != NULL;
@@ -249,16 +324,17 @@ static int64_t submit_one(rl_ctx *c, uint8_t *mem, aio_ctx *x, uint64_t at)
         if ((uint32_t)rw_flags & ~(uint32_t)RWF_KNOWN)
             return -L_ENOTSUP;
         bool stream = !virt && stream_fd(h);
-        int64_t r;
         bool vec = opcode == CMD_PREADV || opcode == CMD_PWRITEV;
-        if (!stream && offset < 0)
-            r = -L_EINVAL;
-        else if (vec)
-            r = lx_dispatch(c, mem, stream ? (rd ? NR_readv : NR_writev) : (rd ? NR_preadv2 : NR_pwritev2),
-                            (uint64_t[6]){ (uint64_t)fd, buf, nbytes, stream ? 0 : (uint64_t)offset, 0, (uint32_t)rw_flags });
-        else
-            r = lx_dispatch(c, mem, stream ? (rd ? NR_read : NR_write) : (rd ? NR_pread64 : NR_pwrite64),
-                            (uint64_t[6]){ (uint64_t)fd, buf, nbytes, stream ? 0 : (uint64_t)offset, 0, 0 });
+        uint32_t nr = vec ? (stream ? (rd ? NR_readv : NR_writev) : (rd ? NR_preadv2 : NR_pwritev2))
+                          : (stream ? (rd ? NR_read : NR_write) : (rd ? NR_pread64 : NR_pwrite64));
+        lx_sys_fn *fn = vec && !stream ? lx_fsx_call(nr) : lx_fs_call(nr);
+        uint64_t args[6] = { (uint64_t)fd, buf, nbytes, stream ? 0 : (uint64_t)offset, 0, vec ? (uint32_t)rw_flags : 0 };
+        x->active++;
+        lx_mutex_unlock(&aio_lock);
+        int64_t r = !stream && offset < 0 ? -L_EINVAL : fn(c, mem, args);
+        lx_mutex_lock(&aio_lock);
+        if (!--x->active)
+            lx_cond_broadcast(&drained);
         post(x, data, at, aio_res(r), resfd);
         return 0;
     }
@@ -267,7 +343,12 @@ static int64_t submit_one(rl_ctx *c, uint8_t *mem, aio_ctx *x, uint64_t at)
     case CMD_FDSYNC: {
         if (buf || offset || nbytes || rw_flags)
             return -L_EINVAL;
+        x->active++;
+        lx_mutex_unlock(&aio_lock);
         int64_t r = virt ? -L_EINVAL : hio_fsync(h);
+        lx_mutex_lock(&aio_lock);
+        if (!--x->active)
+            lx_cond_broadcast(&drained);
         post(x, data, at, r, resfd);
         return 0;
     }
@@ -282,12 +363,23 @@ static int64_t submit_one(rl_ctx *c, uint8_t *mem, aio_ctx *x, uint64_t at)
             want |= L_POLLIN;
         if (ev & POLLWRNORM_)
             want |= L_POLLOUT;
-        aio_poll p = { .iocb = at, .data = data, .fd = fd, .events = want, .resfd = resfd };
+        aio_poll p = { .iocb = at, .data = data, .fd = h, .events = want, .resfd = resfd };
         uint32_t m = poll_now(&p);
         if (m)
             post(x, data, at, m, resfd);
-        else
+        else {
+            p.fd = (int)hio_dup(h, 0);
+            if (p.fd < 0)
+                return p.fd;
+            if (resfd >= 0) {
+                p.resfd = (int)hio_dup(resfd, 0);
+                if (p.resfd < 0) {
+                    hio_close(p.fd);
+                    return p.resfd;
+                }
+            }
             x->poll[x->npoll++] = p;
+        }
         return 0;
     }
     default:
@@ -310,35 +402,41 @@ static int64_t sys_io_setup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     uint64_t want = (uint64_t)(nr_events > 4 * hio_cpu_count() ? nr_events : 4 * hio_cpu_count()) * 2 + 2;
     uint64_t bytes = lx_page_up(RING_HEADER + want * EVENT_BYTES);
+    uint64_t mask = lx.vm.host_page - 1;
+    bytes = (bytes + mask) & ~mask;
     uint32_t nr = (uint32_t)((bytes - RING_HEADER) / EVENT_BYTES);
     lx_mutex_lock(&aio_lock);
-    int slot = -1;
-    for (int i = 0; i < AIO_CTX_MAX && slot < 0; i++)
-        if (!ctxs[i].ring || ctxs[i].pid != lx.pid)
-            slot = i;
-    lx_mutex_unlock(&aio_lock);
-    if (slot < 0)
-        return -L_EAGAIN;
-    uint64_t ring = lx_guest_alloc(bytes);
-    if (!ring)
-        return -L_ENOMEM;
-    const uint32_t head[8] = { ~0u, nr, 0, 0, RING_MAGIC, 1, 0, RING_HEADER };
-    lx_put_u32s(ring, head, 8);
-    lx_mutex_lock(&aio_lock);
-    if (ctxs[slot].ring && ctxs[slot].pid == lx.pid) {
+    int slot = 0;
+    while (slot < AIO_CTX_MAX && ctxs[slot].ring)
+        slot++;
+    if (slot == AIO_CTX_MAX) {
         lx_mutex_unlock(&aio_lock);
-        lx_guest_free(ring, bytes);
         return -L_EAGAIN;
     }
-    ctxs[slot] = (aio_ctx){ .ring = ring, .ring_bytes = bytes, .nr = nr, .cap = nr - 1 < nr_events * 2 ? nr - 1 : nr_events * 2, .pid = lx.pid };
-    lx_mutex_unlock(&aio_lock);
-    if (!lx_put_ptr(a[1], ring)) {
-        lx_mutex_lock(&aio_lock);
-        ctxs[slot].ring = 0;
+    rl_shm pages;
+    if (rl_shm_create(&pages, bytes) != 0) {
         lx_mutex_unlock(&aio_lock);
-        lx_guest_free(ring, bytes);
+        return -L_ENOMEM;
+    }
+    uint64_t ring = lx_guest_share(&pages, bytes, true);
+    if (!ring) {
+        rl_shm_destroy(&pages);
+        lx_mutex_unlock(&aio_lock);
+        return -L_ENOMEM;
+    }
+    aio_ctx *x = &ctxs[slot];
+    *x = (aio_ctx){ .ring = ring, .ring_bytes = bytes, .generation = ++next_generation, .pages = pages, .nr = nr, .cap = nr - 1 < nr_events * 2 ? nr - 1 : nr_events * 2 };
+    const uint32_t head[8] = { (uint32_t)slot, nr, 0, 0, RING_MAGIC, 1, 0, RING_HEADER };
+    for (unsigned i = 0; i < 8; i++)
+        set_ring_word(x, i, head[i]);
+    if (!lx_put_ptr(a[1], ring)) {
+        x->ring = 0;
+        rl_shm_destroy(&x->pages);
+        lx_guest_unshare(ring, bytes);
+        lx_mutex_unlock(&aio_lock);
         return -L_EFAULT;
     }
+    lx_mutex_unlock(&aio_lock);
     return 0;
 }
 
@@ -353,10 +451,14 @@ static int64_t sys_io_destroy(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     }
     uint64_t ring = x->ring, bytes = x->ring_bytes;
+    x->dying = true;
+    cancel_polls(x, true);
+    while (x->active)
+        lx_cond_wait(&drained, &aio_lock, -1);
+    rl_shm_destroy(&x->pages);
+    lx_guest_unshare(ring, bytes);
     x->ring = 0;
-    x->npoll = 0;
     lx_mutex_unlock(&aio_lock);
-    lx_guest_free(ring, bytes);
     return 0;
 }
 
@@ -378,13 +480,13 @@ static int64_t sys_io_submit(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         nr = x->cap;
     poll_progress(x);
     int64_t done = 0, rc = 0;
-    for (; done < nr; done++) {
+    for (; done < nr && !x->dying; done++) {
         uint64_t iocb;
         if (!lx_get_ptr(a[2] + (uint64_t)done * lx_arch_word, &iocb)) {
             rc = -L_EFAULT;
             break;
         }
-        rc = submit_one(c, mem, x, iocb);
+        rc = lx_io_call(submit_one, c, mem, (uint64_t[6]){ (uintptr_t)x, iocb });
         if (rc < 0)
             break;
     }
@@ -410,6 +512,7 @@ static int64_t sys_io_cancel(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             if (x->poll[i].iocb != a[1])
                 continue;
             post(x, x->poll[i].data, x->poll[i].iocb, 0, x->poll[i].resfd);
+            release_poll(&x->poll[i]);
             x->poll[i] = x->poll[--x->npoll];
             rc = -L_EINPROGRESS;
             break;
@@ -430,6 +533,7 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
 {
     lx_mutex_lock(&aio_lock);
     aio_ctx *x = find(id);
+    uint64_t generation = x ? x->generation : 0;
     lx_mutex_unlock(&aio_lock);
     if (!x)
         return -L_EINVAL;
@@ -442,26 +546,26 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
     int64_t got = 0, rc = 0;
     for (;;) {
         lx_mutex_lock(&aio_lock);
-        x = find(id);
-        if (!x) {
+        if (x->generation != generation || !x->ring || x->dying) {
             lx_mutex_unlock(&aio_lock);
             rc = got ? 0 : -L_EINVAL;
             break;
         }
         poll_progress(x);
-        while (got < nr && ready_count(x)) {
-            uint32_t head = ring_word(x, 2) % x->nr;
-            uint64_t ev[4];
-            lx_get_u64s(x->ring + RING_HEADER + (uint64_t)head * EVENT_BYTES, ev, 4);
-            if (!lx_put_u64s(out + (uint64_t)got * EVENT_BYTES, ev, 4)) {
+        uint32_t head = ring_word(x, 2) % x->nr;
+        int64_t batch = 0;
+        while (got + batch < nr && head != x->tail) {
+            if (!lx_put(out + (uint64_t)(got + batch) * EVENT_BYTES, event_at(x, head), EVENT_BYTES)) {
                 rc = -L_EFAULT;
                 break;
             }
-            set_ring_word(x, 2, (head + 1) % x->nr);
-            got++;
+            head = (head + 1) % x->nr;
+            batch++;
         }
-        int h = x->npoll == 1 ? lx_host_fd(x->poll[0].fd) : -1;
-        uint32_t want = x->npoll == 1 ? x->poll[0].events : 0;
+        if (!rc && batch) {
+            set_ring_word(x, 2, head);
+            got += batch;
+        }
         lx_mutex_unlock(&aio_lock);
         if (rc < 0 || got >= nr || got >= min_nr)
             break;
@@ -469,7 +573,7 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
         if (timeout >= 0 && left <= 0)
             break;
         int64_t tick = left < 0 || left > EP_WAIT_TICK_NS ? EP_WAIT_TICK_NS : left;
-        int64_t w = h >= 0 ? lx_wait(h, want, tick) : lx_wait(-1, 0, tick);
+        int64_t w = lx_wait(-1, 0, tick);
         if (w == -L_EINTR) {
             if (got)
                 break;

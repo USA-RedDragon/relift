@@ -264,6 +264,7 @@ lx_sys_fn *lx_mem_call(uint32_t nr);
 #define LX_MAP_FILE 1u
 /** @brief lx_vma_mapped's kind: the mapping is shared. */
 #define LX_MAP_SHARED 2u
+#define LX_MAP_DONTFORK 4u
 
 /**
  * @brief Under lx_big, before mem.c changes [addr, addr + size) (an unmap, a
