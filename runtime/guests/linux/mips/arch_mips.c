@@ -65,6 +65,9 @@ enum {
     FRAME_GPRS = 192,
     FRAME_HI = 728,
     FRAME_LO = 736,
+    FRAME_FPRS = FRAME_GPRS + 256,
+    FRAME_FCSR = FRAME_FPRS + 260,
+    FRAME_MATH = FRAME_FCSR + 8,
     FRAME_MASK = 768,
     FRAME_BYTES = FRAME_MASK + MIPS_SIGSET_BYTES,
 };
@@ -373,6 +376,12 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
         rl_st64(out, FRAME_GPRS + 8 * i, lx_g64(c->r[i]));
     rl_st64(out, FRAME_HI, lx_g64(c->hi));
     rl_st64(out, FRAME_LO, lx_g64(c->lo));
+    for (unsigned i = 0; i < 32; i += 2) {
+        uint64_t pair = c->f[i] | ((uint64_t)c->f[i + 1] << 32);
+        rl_st64(out, FRAME_FPRS + 8 * i, lx_g64(pair));
+    }
+    rl_st32(out, FRAME_MATH, lx_g32(1));
+    rl_st32(out, FRAME_FCSR, lx_g32(c->fcr31));
     if (!lx_put(frame, out, sizeof out))
         return -1;
     c->signal_frame = (uint32_t)frame;
@@ -391,6 +400,12 @@ uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t
         c->r[i] = (uint32_t)lx_g64(rl_ld64(mem, frame + FRAME_GPRS + 8 * i));
     c->hi = (uint32_t)lx_g64(rl_ld64(mem, frame + FRAME_HI));
     c->lo = (uint32_t)lx_g64(rl_ld64(mem, frame + FRAME_LO));
+    for (unsigned i = 0; i < 32; i += 2) {
+        uint64_t pair = lx_g64(rl_ld64(mem, frame + FRAME_FPRS + 8 * i));
+        c->f[i] = (uint32_t)pair;
+        c->f[i + 1] = (uint32_t)(pair >> 32);
+    }
+    c->fcr31 = lx_g32(rl_ld32(mem, frame + FRAME_FCSR));
     c->signal_frame = 0;
     *mask = 0;
     return lx_g64(rl_ld64(mem, frame + FRAME_PC));

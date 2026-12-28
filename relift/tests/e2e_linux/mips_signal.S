@@ -35,6 +35,11 @@ _start:
     addu $s3, $sp, $zero
     addiu $s2, $zero, 0
 send:
+    lui $8, 0x3fc0
+    mtc1 $8, $f4
+    cvt.d.s $f6, $f4
+    addiu $8, $zero, 2
+    ctc1 $8, $31
     addiu $s0, $zero, 6
     mthi $s0
     mtlo $s0
@@ -43,6 +48,20 @@ send:
     addiu $v0, $zero, SYS_TKILL
     syscall
 returned:
+    cfc1 $8, $31
+    andi $8, $8, 3
+    addiu $9, $zero, 3
+    bne $8, $9, fail
+    nop
+    mfc1 $8, $f4
+    lui $9, 0x4000
+    bne $8, $9, fail
+    nop
+    cvt.s.d $f8, $f6
+    mfc1 $8, $f8
+    lui $9, 0x3fc0
+    bne $8, $9, fail
+    nop
     bne $a3, $zero, fail
     addiu $t0, $zero, 42
     bne $s0, $t0, fail
@@ -71,7 +90,25 @@ fail:
     syscall
 .size _start, .-_start
 .type handler, @function
+.equ FCSR, 708
+.equ F4, FRAME_GPR + 256 + 32 + LOW32
 handler:
+    lw $8, F4($sp)
+    lui $9, 0x3fc0
+    bne $8, $9, fail
+    nop
+    lw $8, FCSR($sp)
+    andi $8, $8, 3
+    addiu $9, $zero, 2
+    bne $8, $9, fail
+    nop
+    lui $8, 0x4000
+    sw $8, F4($sp)
+    addiu $8, $zero, 3
+    sw $8, FCSR($sp)
+    mtc1 $zero, $f4
+    cvt.d.s $f6, $f4
+    ctc1 $zero, $31
     addiu $t0, $zero, SIGUSR1
     bne $a0, $t0, fail
     lw $t1, 0($a1)

@@ -214,7 +214,7 @@ fn check_fixture(
         .arg(format!("-DEXIT_NR={exit_nr}"))
         .args([
             "-march=mips64r2",
-            if case == "hard_float" {
+            if matches!(case, "hard_float" | "wide_signal") {
                 "-mhard-float"
             } else {
                 "-msoft-float"

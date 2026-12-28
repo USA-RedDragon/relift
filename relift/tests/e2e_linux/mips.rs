@@ -890,7 +890,8 @@ fn check_source(
     });
     let image = root.join("start");
     relift_cache::write_if_changed(&source, source_bytes).unwrap();
-    let hard = source_bytes == include_bytes!("mips_fp.S");
+    let hard = source_bytes == include_bytes!("mips_fp.S")
+        || source_bytes == include_bytes!("mips_signal.S");
     let mut compile = relift_proc::command(clang);
     if let Some(optimization) = optimization {
         compile.args([optimization, "-ffreestanding", "-fno-builtin", "-G0"]);

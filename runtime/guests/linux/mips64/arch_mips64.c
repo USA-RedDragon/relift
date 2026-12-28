@@ -142,6 +142,9 @@ enum {
     FRAME_UC = 152,
     FRAME_GPRS = FRAME_UC + (RL_LINUX_MIPS_N32 ? 24 : 40),
     FRAME_PC = FRAME_GPRS + 576,
+    FRAME_FPRS = FRAME_GPRS + 256,
+    FRAME_FCSR = FRAME_PC + 8,
+    FRAME_MATH = FRAME_FCSR + 4,
     FRAME_MASK = FRAME_GPRS + 600,
     FRAME_BYTES = FRAME_MASK + MIPS_SIGSET_BYTES,
     MIPS_NR_OPEN = MIPS_SYSCALL_BASE + 2,
@@ -349,6 +352,10 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
     rl_st64(out, FRAME_PC, lx_g64(resume));
     for (unsigned i = 1; i < 32; ++i)
         rl_st64(out, FRAME_GPRS + 8 * i, lx_g64(c->r[i]));
+    for (unsigned i = 0; i < 32; ++i)
+        rl_st64(out, FRAME_FPRS + 8 * i, lx_g64(c->f[i]));
+    rl_st32(out, FRAME_MATH, lx_g32(3));
+    rl_st32(out, FRAME_FCSR, lx_g32(c->fcr31));
     if (!lx_put(frame, out, sizeof out))
         return -1;
     c->signal_frame = frame;
@@ -365,6 +372,9 @@ uint64_t lx_arch_frame_restore(rl_ctx *c, uint8_t *mem, uint64_t frame, uint64_t
 {
     for (unsigned i = 1; i < 32; ++i)
         c->r[i] = lx_g64(rl_ld64(mem, frame + FRAME_GPRS + 8 * i));
+    for (unsigned i = 0; i < 32; ++i)
+        c->f[i] = lx_g64(rl_ld64(mem, frame + FRAME_FPRS + 8 * i));
+    c->fcr31 = lx_g32(rl_ld32(mem, frame + FRAME_FCSR));
     c->signal_frame = 0;
     *mask = 0;
     return lx_g64(rl_ld64(mem, frame + FRAME_PC));

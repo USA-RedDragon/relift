@@ -35,12 +35,31 @@ _start:
     daddu $17, $sp, $zero
     addiu $18, $zero, 0
 send:
+    lui $8, 0x3fc0
+    mtc1 $8, $f4
+    cvt.d.s $f6, $f4
+    addiu $8, $zero, 2
+    ctc1 $8, $31
     daddu $4, $16, $zero
     addiu $5, $zero, 16
     addiu $19, $zero, 0
     addiu $2, $zero, TKILL
     syscall
 resume:
+    cfc1 $8, $31
+    andi $8, $8, 3
+    addiu $9, $zero, 3
+    bne $8, $9, fail
+    nop
+    mfc1 $8, $f4
+    lui $9, 0x4000
+    bne $8, $9, fail
+    nop
+    cvt.s.d $f8, $f6
+    mfc1 $8, $f8
+    lui $9, 0x3fc0
+    bne $8, $9, fail
+    nop
     bne $7, $zero, fail
     nop
     addiu $8, $zero, 42
@@ -61,7 +80,30 @@ fail:
     syscall
 .size _start, .-_start
 .type handler, @function
+#ifdef __MIPSEB__
+.equ LOW32, 4
+#else
+.equ LOW32, 0
+#endif
+.equ FCSR, GPRS + 584
+.equ F4, GPRS + 256 + 32 + LOW32
 handler:
+    lw $8, F4($sp)
+    lui $9, 0x3fc0
+    bne $8, $9, fail
+    nop
+    lw $8, FCSR($sp)
+    andi $8, $8, 3
+    addiu $9, $zero, 2
+    bne $8, $9, fail
+    nop
+    lui $8, 0x4000
+    sw $8, F4($sp)
+    addiu $8, $zero, 3
+    sw $8, FCSR($sp)
+    mtc1 $zero, $f4
+    cvt.d.s $f6, $f4
+    ctc1 $zero, $31
     addiu $8, $zero, 16
     bne $4, $8, fail
     lw $9, 0($5)
