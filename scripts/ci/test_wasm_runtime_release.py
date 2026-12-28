@@ -60,7 +60,7 @@ esac
         path.write_text('#!/bin/sh\nset -eu\n' + script)
         path.chmod(0o755)
 
-    def release(self, guest, pack_guest=None):
+    def release(self, guest, pack_guest=None, *, configured_strip=True):
         pack_guest = pack_guest or guest
         out = self.root / 'out'
         out.mkdir()
@@ -68,6 +68,8 @@ esac
         (out / f'runtime-{guest}.tar.zst').write_bytes(b'source')
         env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', RUNNER_TEMP=str(self.root),
                    LLVM_STRIP=str(self.root / 'llvm-strip'))
+        if not configured_strip:
+            env.pop('LLVM_STRIP')
         subprocess.run(['bash', self.ci / 'release-components.sh', 'runtime-wasm',
                         f'runtime-{guest}-v1.2.3-vendor.1', out], cwd=self.root, env=env, check=True)
         release = json.loads((out / 'manifest.json').read_text())
@@ -233,6 +235,26 @@ echo devices > "$lib/librelift_gb_devices.a"
         actual = [str(Path(c.split(' -c ')[1].split(' -o ')[0]).relative_to(self.runtime)) for c in commands]
         self.assertEqual(len(set(actual)), len(actual))
         self.assertEqual(actual, expected)
+
+    def test_rustc_host_query_drains_the_version_output(self):
+        self.tool('rustc', '''
+case "$*" in
+  '-vV')
+    python3 -c 'import os, signal; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.write(1, b"host: fake-host\\n" + b"compiler detail\\n" * 65536)'
+    ;;
+  '--print sysroot') printf '%s\\n' "$PWD/sysroot" ;;
+  *) exit 2 ;;
+esac
+''')
+        strip = self.root / 'sysroot/lib/rustlib/fake-host/bin/llvm-strip'
+        strip.parent.mkdir(parents=True)
+        shutil.copy2(self.root / 'llvm-strip', strip)
+        self.tool('cargo', '''
+lib=$CARGO_TARGET_DIR/wasm32-wasip1/release
+mkdir -p "$lib"
+echo devices > "$lib/librelift_gb_devices.a"
+''')
+        self.assertEqual(self.release('gb', configured_strip=False)['devices'], 'lib/librelift_gb_devices.a')
 
     def test_gba_matches_cli_without_cargo(self):
         self.check_console('gba')

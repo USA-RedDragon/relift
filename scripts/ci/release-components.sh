@@ -36,11 +36,18 @@ base=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-USA-RedDragon
 mirror=(); if [ -n "${MIRROR_BASE:-}" ]; then mirror=(--mirror-base "$MIRROR_BASE"); fi
 manifest() { python3 -I "$root/scripts/ci/release_manifest.py" --tag "$tag" --dir "$out" --abi-header "$abi_header" --github-base "$base" "${mirror[@]}" "$@"; }
 
+rust_host() {
+  local host
+  host=$(rustc -vV | sed -n 's/^host: //p') || return
+  [[ -n $host ]] || { echo 'rustc did not report its host triple' >&2; return 1; }
+  printf '%s\n' "$host"
+}
+
 check_gb_symbols() {
   local nm=${LLVM_NM:-}
   if [[ -z $nm ]]; then
     local host
-    host=$(rustc -vV | python3 -c 'import sys; print(next(line.split()[1] for line in sys.stdin if line.startswith("host:")))')
+    host=$(rust_host)
     nm=$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-nm
     [[ -x $nm ]] || nm=llvm-nm
   fi
@@ -167,8 +174,11 @@ case $mode in
           cargo build --release --locked --quiet --no-default-features --target wasm32-wasip1 \
           --manifest-path "$root/guests/gb/devices/Cargo.toml"
         devices=$target/wasm32-wasip1/release/librelift_gb_devices.a
-        host=$(rustc -vV | python3 -c 'import sys; print(next(line.split()[1] for line in sys.stdin if line.startswith("host:")))')
-        strip=${LLVM_STRIP:-$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-strip}
+        strip=${LLVM_STRIP:-}
+        if [[ -z $strip ]]; then
+          host=$(rust_host)
+          strip=$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-strip
+        fi
         check_gb_symbols "$devices"
         "$strip" --strip-debug --remove-section=.llvmbc --remove-section=.llvmcmd "$devices"
         python3 -I "$root/scripts/ci/check_wasm_archive.py" "$devices"
