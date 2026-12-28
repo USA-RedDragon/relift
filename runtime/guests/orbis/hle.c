@@ -1078,7 +1078,9 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
             return rl_guest_fatal(c, "orbis-signal", "%s", stop);
         break;
     }
+    case 431: return rl_orbis_sys_thr_exit(&k);
     case 432: result = rl_orbis_sys_thr_self(&k); break;
+    case 455: result = rl_orbis_sys_thr_new(&k); break;
     case 454: result = rl_orbis_sys_umtx(&k); break;
     case 433:
         if (k.a[0] != UINT64_MAX)

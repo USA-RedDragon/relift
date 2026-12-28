@@ -6371,6 +6371,70 @@ TEST(orbis_ps5_thread_id_reports_stable_distinct_guest_ids)
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 43);
 }
 
+static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
+{
+    if (c->r[RL_X64_RDI] != 0x12345678 || c->r[RL_X64_RSP] != DATA + 0x3fe8 || c->fs_base != DATA + 0x1000)
+        return rl_guest_fatal(c, "test", "wrong thread argument, stack or FS base");
+    c->r[RL_X64_RAX] = 432;
+    c->r[RL_X64_RDI] = DATA + 0x910;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+        return rl_guest_fatal(c, "test", "raw child could not get its ID");
+    c->r[RL_X64_RAX] = 431;
+    c->r[RL_X64_RDI] = DATA + 0x918;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+}
+
+static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t param[13] = { CODE + 0x100, 0x12345678, DATA + 0x2000, 0x1fff, DATA + 0x1000, 0x1000,
+                                 DATA + 0x900, DATA + 0x908 };
+    if (!rl_orbis_write(DATA + 0x800, param, sizeof param))
+        return rl_guest_fatal(c, "test", "thread parameters not mapped");
+    c->r[RL_X64_RAX] = 455;
+    c->r[RL_X64_RDI] = DATA + 0x800;
+    c->r[RL_X64_RSI] = sizeof param + 1;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || !c->cf || c->r[RL_X64_RAX] != RL_ORBIS_EINVAL)
+        return rl_guest_fatal(c, "test", "bad thread record size accepted");
+    c->r[RL_X64_RAX] = 455;
+    c->r[RL_X64_RSI] = sizeof param;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf || c->r[RL_X64_RAX])
+        return rl_guest_fatal(c, "test", "thr_new failed");
+    rl_st64(mem, DATA + 0x920, 2);
+    c->r[RL_X64_RAX] = 454;
+    c->r[RL_X64_RDI] = DATA + 0x918;
+    c->r[RL_X64_RSI] = 2;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_R8] = DATA + 0x920;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+        return rl_guest_fatal(c, "test", "child exit did not wake the parent");
+    uint64_t id = rl_ld64(mem, DATA + 0x900);
+    bool ok = id && id == rl_ld64(mem, DATA + 0x908) && id == rl_ld64(mem, DATA + 0x910) &&
+              rl_ld64(mem, DATA + 0x918) == 1;
+    c->r[RL_X64_RAX] = 1;
+    c->r[RL_X64_RDI] = ok ? 43 : 44;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+}
+
+static void raw_thread_contract(bool ps5)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    const rl_fn_entry entries[] = { { CODE, 0x30, 0, raw_thread_program }, { CODE + 0x100, 0x18, 0, raw_thread_worker } };
+    g_unit.fns = entries;
+    g_unit.fn_count = sizeof entries / sizeof entries[0];
+    p.gfx10 = ps5;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 43)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 43);
+}
+
+TEST(orbis_ps4_raw_thread_start_and_exit) { raw_thread_contract(false); }
+TEST(orbis_ps5_raw_thread_start_and_exit) { raw_thread_contract(true); }
+
 TEST(orbis_ps5_thread_stack_guard_stops_with_the_detected_failure)
 {
     rl_orbis_segment segs[2];

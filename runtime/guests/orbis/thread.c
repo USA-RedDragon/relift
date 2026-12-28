@@ -6,7 +6,7 @@
  * the second the dynamic thread vector) and its errno word. pthread_self,
  * pthread_join and pthread_detach work on the handles of these threads.
  * The program's main thread is the only one the layer starts; threads the
- * program creates come with pthread_create.
+ * program creates use pthread_create or supply a stack and TLS via thr_new.
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
@@ -310,7 +310,7 @@ static void dispose_thread(rl_orbis_thread *t)
 {
     if (t->spawned)
         rl_thread_join(t->rt);
-    if (t->stack)
+    if (t->stack && !t->raw_thread)
         rl_orbis_stack_free_guarded(t->stack, t->stack_len, t->stack_guard);
     if (t->block)
         rl_orbis_release(t->block, t->block_len);
@@ -348,13 +348,19 @@ static void run_thread(struct rl_thread *rt)
     pthread_mutex_lock(&g_lock);
     priority_hint(rt, t->sched.priority);
     pthread_mutex_unlock(&g_lock);
-    uint64_t result = rl_orbis_call_guest(t->ctx, t->start, t->arg, 0, 0);
+    uint64_t result = 0;
+    if (t->raw_thread) {
+        if (rl_x64_start_guest(t->ctx, rl_orbis_mem(), t->start) == RL_OK)
+            rl_orbis_stop("orbis-syscall", "thr_new: raw entry returned without thr_exit");
+    } else {
+        result = rl_orbis_call_guest(t->ctx, t->start, t->arg, 0, 0);
+    }
     rl_pending *pending = &rl_common(t->ctx)->pend;
     if (pending->kind == RL_PEND_EXIT_THREAD)
         pending->kind = RL_PEND_NONE;
-    if (!rl_orbis_pending(t->ctx))
+    if (!t->raw_thread && !rl_orbis_pending(t->ctx))
         rl_orbis_run_thread_dtor(t->ctx);
-    if (!rl_orbis_pending(t->ctx))
+    if (!t->raw_thread && !rl_orbis_pending(t->ctx))
         rl_orbis_run_key_destructors(t->ctx, t);
     if (pending->kind == RL_PEND_EXIT_PROCESS)
         rl_orbis_exit((int)pending->code);
@@ -366,6 +372,88 @@ static void run_thread(struct rl_thread *rt)
     pthread_cond_broadcast(&g_ended);
     pthread_mutex_unlock(&g_lock);
     t_self = NULL;
+}
+
+/** @brief FreeBSD eec2228f sys/thr.h thr_param, kern_thr.c create_thread
+ * and amd64 vm_machdep.c cpu_set_upcall_kse. Stack and TLS remain caller-owned.
+ */
+int64_t rl_orbis_sys_thr_new(const rl_orbis_call *k)
+{
+    uint64_t p[13] = { 0 };
+    uint32_t size = (uint32_t)k->a[1];
+    if (size > sizeof p)
+        return -RL_ORBIS_EINVAL;
+    if (size && (!rl_orbis_guest_accessible(k->a[0], size, RL_VM_R) || !rl_orbis_read(k->a[0], p, size)))
+        return -RL_ORBIS_EFAULT;
+    if ((uint32_t)p[8] || p[9] || p[10] || p[11] || p[12])
+        rl_orbis_stop("orbis-syscall", "thr_new: unsupported flags, priority or extensions");
+    if (!t_self || !rl_orbis_guest_accessible(p[0], 1, RL_VM_X) || !rl_dispatch_find_ctx(k->c, p[0]))
+        rl_orbis_stop("orbis-syscall", "thr_new: missing lifted entry");
+    if (p[3] < 24 || p[2] > UINT64_MAX - p[3] || !rl_orbis_guest_accessible(p[2], p[3], RL_VM_RW) ||
+        !p[4] || !rl_orbis_guest_accessible(p[4], RL_ORBIS_TCB_SIZE, RL_VM_RW))
+        rl_orbis_stop("orbis-syscall", "thr_new: expected a writable guest stack and TLS control block");
+    reap_detached();
+    rl_orbis_thread *t = calloc(1, sizeof *t);
+    if (!t)
+        return -RL_ORBIS_EAGAIN;
+    t->rt = rl_thread_alloc();
+    if (!t->rt) {
+        free(t);
+        return -RL_ORBIS_EAGAIN;
+    }
+    t->ctx = t->rt->ctx;
+    t->rt->guest = t;
+    t->rt->entry = t->start = p[0];
+    t->ctx->r[RL_X64_RDI] = t->arg = p[1];
+    t->stack = p[2];
+    t->stack_len = p[3];
+    t->ctx->r[RL_X64_RSP] = ((p[2] + p[3]) & ~UINT64_C(15)) - 8;
+    t->ctx->fs_base = t->tp = p[4];
+    t->raw_thread = t->detached = true;
+    t->inherit = RL_ORBIS_SCHED_INHERIT;
+    memcpy(t->mask, t_self->mask, sizeof t->mask);
+    pthread_mutex_lock(&g_lock);
+    t->sched = t_self->sched;
+    int ec = 0;
+    if (g_last_guest_tid == INT32_MAX) {
+        ec = RL_ORBIS_EAGAIN;
+    } else {
+        const uint64_t id = t->guest_tid = ++g_last_guest_tid;
+        for (unsigned i = 6; i <= 7 && !ec; ++i)
+            if (p[i] && (!rl_orbis_guest_accessible(p[i], sizeof id, RL_VM_W) || !rl_orbis_write(p[i], &id, sizeof id)))
+                ec = RL_ORBIS_EFAULT;
+    }
+    if (!ec && rl_thread_spawn(t->rt, run_thread) != 0)
+        ec = RL_ORBIS_EAGAIN;
+    if (!ec) {
+        t->spawned = true;
+        t->next = g_threads;
+        g_threads = t;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (ec)
+        dispose_thread(t);
+    return -ec;
+}
+
+/** @brief FreeBSD kern_thr.c sys_thr_exit publishes a native long and wakes all waiters. */
+int rl_orbis_sys_thr_exit(rl_orbis_call *k)
+{
+    if (!t_self || !t_self->raw_thread)
+        rl_orbis_stop("orbis-syscall", "thr_exit: expected a thr_new worker");
+    uint64_t addr = k->a[0];
+    if (addr) {
+        if (addr % 8 || !rl_orbis_guest_accessible(addr, 8, RL_VM_W))
+            rl_orbis_stop("orbis-syscall", "thr_exit: expected an aligned writable state word");
+        rl_vm *vm = rl_orbis_vm();
+        pthread_mutex_lock(&vm->lock);
+        rl_vm_block b = rl_vm_query(vm, addr);
+        if (b.tag && (b.perm & RL_VM_W))
+            __atomic_store_n((uint64_t *)(vm->base + addr), 1, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&vm->lock);
+        rl_orbis_word_wake(addr, INT32_MAX);
+    }
+    return rl_pend_exit_thread(k->c);
 }
 
 int rl_orbis_thread_spawn(rl_orbis_call *k, rl_orbis_thread_attrs attrs, const char *name)

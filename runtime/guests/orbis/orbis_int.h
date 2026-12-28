@@ -118,6 +118,8 @@ int64_t rl_orbis_sys_clock(rl_orbis_call *k, bool resolution);
 int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k);
 /** @brief Stores the caller's FreeBSD LP64 guest thread ID. */
 int64_t rl_orbis_sys_thr_self(rl_orbis_call *k);
+int64_t rl_orbis_sys_thr_new(const rl_orbis_call *k);
+int rl_orbis_sys_thr_exit(rl_orbis_call *k);
 int64_t rl_orbis_sys_umtx(const rl_orbis_call *k);
 void rl_orbis_word_wake(uint64_t addr, int count);
 /** @brief Captures the process clock baselines for a new guest launch. */
@@ -149,7 +151,7 @@ struct rl_orbis_thread {
     /** @brief What the routine returned. */
     uint64_t result;
     /** @brief Whether it ended, was detached, or is the main thread. */
-    bool finished, detached, is_main, spawned, joining;
+    bool finished, detached, is_main, spawned, joining, raw_thread;
     /** @brief Name supplied when the thread was created. */
     char name[RL_ORBIS_THREAD_NAME];
     /** @brief Scheduler parameters visible to the guest. */
