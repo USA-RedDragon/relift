@@ -6777,6 +6777,28 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         image[0x5C] = 2;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        for (unsigned border = 1; border <= 2; border++) {
+            filtered[21] = border << 30;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            rc = in_child(run_it, &a, out, sizeof out);
+            fprintf(stderr, "sampler border %u: %s\n", border, out);
+            CHECK_EQ(rc, 33);
+        }
+        const uint32_t invalid_border[] = { 3u << 30, (1u << 30) | 1, (2u << 30) | (1u << 12), 1u << 29 };
+        for (unsigned i = 0; i < sizeof invalid_border / sizeof *invalid_border; i++) {
+            filtered[21] = invalid_border[i];
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "border control"));
+        }
+        filtered[21] = 1u << 30;
+        filtered[18] = 6 | (2 << 3);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
+        filtered[18] = 18 | (6 << 6);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "border control"));
+        filtered[18] = 18;
+        filtered[21] = 0;
         filtered[19] = (3840 << 12) | 128;
         for (unsigned mip_filter = 1; mip_filter <= 2; mip_filter++) {
             filtered[20] = (5 << 20) | (mip_filter << 26);
@@ -6913,7 +6935,7 @@ static void submit_graphics(enum graphics_feature feature)
         { 4, 7, "texture PITCH" }, { 4, 1 << 16, "BASE_ARRAY" },
         { 6, 1 << 21, "COMPRESSION_EN=1 WRITE_COMPRESS_ENABLE=0 layout=0 format=56 samples=1 layers=0..0 mips=0..0 max_mip=0" },
         { 6, 1 << 20, "COMPRESSION_EN=0 WRITE_COMPRESS_ENABLE=1" },
-        { 8, 1 << 27, "CLAMP_X" }, { 10, 5 << 20, "FILTER" },
+        { 8, 1 << 27, "CLAMP_X" }, { 10, 5 << 20, "FILTER" }, { 11, 1u << 30, "border control" },
     };
     for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
         uint8_t *word = image + (tail - g_data) + 4 * (10 + invalid[i].word);

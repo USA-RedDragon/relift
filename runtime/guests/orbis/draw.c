@@ -1145,8 +1145,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->linear = texture->combined && filters == (5u << 20);
     if ((t[8] & ~0x81FFu) != (texture->linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
+    bool unused_border = texture->combined && texture->clamp_x <= 2 && texture->clamp_y <= 2 &&
+                         ((t[8] >> 6) & 7) <= 2 && (t[11] == (1u << 30) || t[11] == (2u << 30));
     if ((t[9] >> 24) || min_lod > max_lod || max_lod > 15 * 256 || mip_filter == 3 ||
-        (!texture->combined && (mip_filter || t[9])) || (!texture->linear && filters) || t[11])
+        (!texture->combined && (mip_filter || t[9])) || (!texture->linear && filters) || (t[11] && !unused_border))
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
