@@ -51,6 +51,16 @@ enum Matrix {
     Lsm,
     Timex,
     Xattr,
+    Ready,
+}
+
+#[test]
+fn linux_ready_matrix() {
+    check(
+        "linux-ready-matrix",
+        include_bytes!("ready_matrix.c"),
+        Matrix::Ready,
+    );
 }
 
 #[test]
@@ -212,7 +222,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
         compile(&root, &clang, &lld, name, flags, link);
         let run = |exe: &Path| {
             let mut cmd = relift_proc::command(exe);
-            if matrix == Matrix::Xattr {
+            if matches!(matrix, Matrix::Xattr | Matrix::Ready) {
                 let cwd = root.join(format!("cwd-{name}"));
                 std::fs::create_dir(&cwd).unwrap();
                 cmd.current_dir(cwd);
