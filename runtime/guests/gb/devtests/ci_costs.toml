@@ -6,6 +6,7 @@
 
 "age-test-roms/halt/ei-halt-dmgC-cgbBCE.gb" = 70
 "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb" = 31
+"apu-programmed-lengths.gb" = 147
 "blargg/cpu_instrs/cpu_instrs.gb" = 319
 "blargg/cpu_instrs/individual/01-special.gb" = 24
 "blargg/halt_bug.gb" = 48

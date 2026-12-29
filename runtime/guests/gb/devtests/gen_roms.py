@@ -269,6 +269,64 @@ def apu_length_trigger():
     return cartridge([(0x150, main), (0x400, wait_div_falls), (0x500, wave), (0x700, noise), (FAIL_AT, FAIL)], cgb=True)
 
 
+def apu_programmed_lengths(long_length=False):
+    """Pan Docs: NRx1 length loads, duty readback, and monochrome writes while off."""
+    init = bytes([0xF3, 0x31, 0xFE, 0xDF])
+    regs = (0xFF11, 0xFF16, 0xFF1B, 0xFF20)
+    high = (0xFF14, 0xFF19, 0xFF1E, 0xFF23)
+    off = write(0xFF26, 0) + write(0xFF04, 0)
+    on = write(0xFF26, 0x80)
+    enable = write(0xFF12, 8) + write(0xFF17, 8) + write(0xFF1A, 0x80) + write(0xFF21, 8)
+    start = b"".join(write(r, 0xC0) for r in high)
+    failures = []
+
+    def assert_a(value):
+        index = len(failures) + 1
+        pc = 0x3400 + 8 * index
+        failures.append((pc, bytes([0x47, 0x0E, value, 0x16, index, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, value, 0xC2, pc & 255, pc >> 8])
+
+    def expect(r, value):
+        return load(r) + assert_a(value)
+
+    def status(mask):
+        return load(0xFF26) + bytes([0xE6, 0x8F]) + assert_a(0x80 | mask)
+
+    def program(lengths, lengthen=False):
+        values = [0x40 - lengths[0], 0x80 | (0x40 - lengths[1] - int(lengthen)),
+                  0x100 - lengths[2], 0xC0 | (0x40 - lengths[3])]
+        return b"".join(write(r, v) for r, v in zip(regs, values, strict=True))
+
+    def trace(lengths):
+        code = status(15)
+        for tick in range(1, 9):
+            code += bytes([0x01, 2, 0, 0xCD, 0, 0x30])
+            code += status(sum(1 << channel for channel, length in enumerate(lengths) if length > tick))
+        return code
+
+    main = init + off + on
+    for register in regs:
+        for hi_bits in (0, 0x40, 0x80, 0xC0):
+            for low_bits in (0, 0x3F):
+                main += write(register, hi_bits | low_bits)
+                main += expect(register, hi_bits | 0x3F if register in regs[:2] else 0xFF)
+    lengths = (2, 4, 6, 8)
+    main += off + on + enable + program(lengths, long_length) + start + trace(lengths)
+    main += off + on + enable + b"".join(write(r, 0) for r in regs) + start
+    main += program(lengths) + trace(lengths)
+    off_lengths = (8, 6, 4, 2)
+    main += off + program(off_lengths)
+    for register in regs:
+        main += expect(register, 0x3F if register in regs[:2] else 0xFF)
+    main += on + enable + start + load(0xFF4D) + bytes([0xFE, 0xFF, 0xCA, 0, 0x20])
+    main += trace((64, 64, 256, 64)) + PASS
+    wait = bytes([0xF0, 0x04, 0xCB, 0x67, 0x28, 0xFA,
+                  0xF0, 0x04, 0xCB, 0x67, 0x20, 0xFA,
+                  0x0B, 0x78, 0xB1, 0x20, 0xEF, 0xC9])
+    return cartridge([(0x150, main), (0x2000, trace(off_lengths) + PASS),
+                      (0x3000, wait), *failures], cgb=True)
+
+
 def ppu_oam_mode_access():
     """Pan Docs: CPU OAM reads and writes during all four LCD modes."""
     failures = []
@@ -2062,6 +2120,7 @@ ROMS = {
     "apu-dac-edges.gb": apu_dac_edges,
     "apu-stereo.gb": apu_stereo,
     "apu-length-trigger.gb": apu_length_trigger,
+    "apu-programmed-lengths.gb": apu_programmed_lengths,
     "ppu-oam-mode-access.gb": ppu_oam_mode_access,
     "ppu-frame-cadence.gb": ppu_frame_cadence,
     "cb-fetch-dma.gb": cb_fetch_during_dma,

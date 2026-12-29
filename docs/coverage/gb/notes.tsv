@@ -70,16 +70,12 @@ modes	partial	ppu.rendering.mode-3-length	Permanent Mooneye cases observe the ba
 registers	partial	0xFEA0	Tail is model-dependent, not always open bus. Need permanent DMG/CGB revision/compatibility/AGB tests for read decode, mirror write/ignore and lock behavior; current OAM tests do not enter FEA0-FEFF.
 registers	partial	0xFF04	Batch 2 imports Mooneye timer/div_write for DMG and CGB. STOP freeze and double-speed divider rate are not both directly asserted.
 registers	partial	0xFF10	Sweep timing/restart tested; add directed negate-clear/overflow and NR10 forced bit readback at both CGB and DMG boundaries.
-registers	partial	0xFF11	Duty and max length shown; add readback plus nonzero length and powered-down DMG length writes.
 registers	partial	0xFF12	DAC gating/envelope observed; add lifted CGB-C versus CGB-E live NRx2 zombie writes and readback.
 registers	partial	0xFF14	Reload/gating and maximum length shown; add directed read mask and extra length clocking with a simultaneous high-bit write.
-registers	partial	0xFF16	Duty and max length shown; add read mask, nonzero lengths and powered-down DMG length writes.
 registers	partial	0xFF17	DAC gating and DIV-envelope tested; add lifted CGB-C versus CGB-E live NRx2 writes and readback.
 registers	partial	0xFF19	Trigger and maximum length shown; isolate extra clock on simultaneous high bits/length-enable and assert read mask.
 registers	partial	0xFF1A	Trigger with DAC off and clearing an active channel proven; add direct masked readback and active CH3 sample versus mid-play DAC disable.
-registers	partial	0xFF1B	Maximum length and CGB0 extra clock shown; add nonzero programmed length, $FF reads and DMG off-state writes.
 registers	partial	0xFF1E	Trigger/restart and CGB0 length behavior shown; add paired DMG retrigger collision and read mask.
-registers	partial	0xFF20	Maximum length shown; add isolated nonzero programmed length/read mask on DMG and CGB, including DMG off-state writes.
 registers	partial	0xFF21	DAC gating/envelope tested; add live envelope writes across CGB revisions plus direct readback.
 registers	partial	0xFF22	No dedicated width-switch lockup/recovery test; add timed NR43 width/divisor writes plus readback.
 registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retrigger near DIV edge and direct control read mask.

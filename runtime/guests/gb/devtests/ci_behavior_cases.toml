@@ -7190,3 +7190,58 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 1800
 no_learn = true
+
+[[case]]
+id = "apu-programmed-lengths-dmg"
+rom = "apu-programmed-lengths.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-programmed-lengths-cgb0"
+rom = "apu-programmed-lengths.gb"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-programmed-lengths-cgb"
+rom = "apu-programmed-lengths.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-programmed-lengths-cgbe"
+rom = "apu-programmed-lengths.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-programmed-lengths-agb"
+rom = "apu-programmed-lengths.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
