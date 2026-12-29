@@ -1508,6 +1508,50 @@ static int window_assumption(const char *value)
 #endif
 }
 
+TEST(pm4_gfx10_keep_explicit_index_type_after_auto)
+{
+    const char *env = getenv("RELIFT_ORBIS_ASSUME");
+    char *saved = env ? strdup(env) : NULL;
+    CHECK(!env || saved);
+    const uint32_t words[] = {
+        hdr(0x7A, 2), 0x20000243, 0x400,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 6, BASE + 0x400, 0, 6, 0,
+        hdr(RL_PM4_DRAW_INDEX_OFFSET_2, 4), 6, 0, 6, 0,
+    };
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(write_window(p));
+    memcpy(g_mem, words, sizeof words);
+    CHECK_EQ(window_assumption(NULL), 0);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 12));
+    CHECK(strstr(p->error, "not restored after DRAW_INDEX_AUTO"));
+    CHECK_EQ(window_assumption("RELIFT_ORBIS_KEEP_INDEX_TYPE_EXTRA"), 0);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 12));
+    CHECK_EQ(window_assumption("other,RELIFT_ORBIS_KEEP_INDEX_TYPE,more"), 0);
+    CHECK(rl_orbis_pm4_run(p, BASE, 12));
+    CHECK_EQ(s.draw.index_stride, 2);
+    CHECK(rl_orbis_pm4_run(p, BASE + 24, 6));
+    CHECK(p->index_type_invalid);
+    CHECK(!rl_orbis_pm4_run(p, BASE + 48, 5));
+    CHECK(strstr(p->error, "not restored after DRAW_INDEX_AUTO"));
+    g_mem[2] = 1;
+    CHECK(rl_orbis_pm4_run(p, BASE, 12));
+    CHECK_EQ(s.draw.index_stride, 4);
+    g_mem[2] = 3;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 12));
+    CHECK(strstr(p->error, "unsupported VGT_INDEX_TYPE"));
+    rl_orbis_pm4_free(p);
+    p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(write_window(p));
+    memcpy(g_mem, words, sizeof words);
+    CHECK(!rl_orbis_pm4_run(p, BASE + 12, 9));
+    CHECK(strstr(p->error, "not restored after DRAW_INDEX_AUTO"));
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(window_assumption(saved), 0);
+    free(saved);
+}
+
 static void window_draws(rl_orbis_pm4_callbacks cb, const uint32_t *words, size_t count, const uint32_t *reference)
 {
     size_t pos = 0;
@@ -1649,6 +1693,35 @@ static const uint32_t fullscreen[] = {
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
     window_draws(cb, words, sizeof words / 4, reference);
+    const char *index_env = getenv("RELIFT_ORBIS_ASSUME");
+    char *index_saved = index_env ? strdup(index_env) : NULL;
+    CHECK(!index_env || index_saved);
+    CHECK_EQ(window_assumption("RELIFT_ORBIS_KEEP_INDEX_TYPE"), 0);
+    for (unsigned wide = 0; wide < 2; wide++) {
+        rl_orbis_pm4 *q = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+        CHECK(q != NULL);
+        q->read = read_mem;
+        q->write = write_mem;
+        const uint32_t setup[] = { hdr(0x7A, 2), 0x20000243, wide ? 1 : 0x400 };
+        memcpy(g_mem, setup, sizeof setup);
+        memcpy(g_mem + 3, words, sizeof words);
+        CHECK(rl_orbis_pm4_run(q, BASE, 3 + sizeof words / 4));
+        const uint32_t indices[] = { 0, 1, 2 };
+        const uint16_t small[] = { 0, 1, 2 };
+        memcpy(g_mem + 2048, indices, sizeof indices);
+        if (!wide)
+            memcpy(g_mem + 2048, small, sizeof small);
+        const uint32_t packet[] = { hdr(RL_PM4_DRAW_INDEX_2, 5), 3, BASE + 8192, 0, 3, 0 };
+        memcpy(g_mem, packet, sizeof packet);
+        for (unsigned i = 0; i < 1024; ++i)
+            g_mem[1024 + i] = 0xFF200000u | i;
+        CHECK(rl_orbis_pm4_run(q, BASE, sizeof packet / 4));
+        CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+        rl_orbis_pm4_free(q);
+    }
+    CHECK_EQ(window_assumption(index_saved), 0);
+    free(index_saved);
+    fprintf(stderr, "AUTO to INDEX_2: both explicit widths matched all pixels and padding\n");
     const uint32_t fine[] = {
         hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x263, 0,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2A6, 0,

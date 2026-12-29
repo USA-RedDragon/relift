@@ -938,8 +938,16 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
         p->index_type_invalid = true;
         return true;
     }
-    if (p->index_type_invalid)
-        rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
+    if (p->index_type_invalid) {
+        if (d->opcode != RL_PM4_DRAW_INDEX_2 || !p->written[RL_PM4_UCONFIG][0x243] ||
+            !rl_orbis_local_control("RELIFT_ORBIS_KEEP_INDEX_TYPE")) {
+            rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
+        } else {
+            static atomic_flag logged = ATOMIC_FLAG_INIT;
+            if (!atomic_flag_test_and_set_explicit(&logged, memory_order_relaxed))
+                rl_log(RL_LOG_WARN, "orbis-gfx10", "RELIFT_ORBIS_KEEP_INDEX_TYPE: assuming DRAW_INDEX_2 retains explicit VGT_INDEX_TYPE after AUTO");
+        }
+    }
     uint32_t type = draw_index_type(p, d->instances);
     if (d->opcode == RL_PM4_DRAW_INDEX_2 && type == 0x400u)
         type = 0;
