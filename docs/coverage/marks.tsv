@@ -882,10 +882,12 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF11
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF12
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF13
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF14
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF14
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF16
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF17
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF18
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF19
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF19
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF1A
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF1A
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF1B

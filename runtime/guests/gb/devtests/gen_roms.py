@@ -254,6 +254,60 @@ def apu_channel_ports(overflow_boundary=False):
     return cartridge([(0x150, main), (0x2000, dmg), *failures], cgb=True)
 
 
+def apu_trigger_ports(skip_extra_length=False):
+    """GBDev Sound Hardware: register reading, extra length clocking, and live add-mode envelope writes."""
+    failures = []
+
+    def check(address, wanted, mask=None):
+        ordinal = len(failures) + 1
+        pc = 0x3400 + 8 * ordinal
+        failures.append((pc, bytes([0x47, 0x0E, wanted, 0x16, ordinal, 0x40, 0x18, 0xFE])))
+        return (load(address) + (bytes([0xE6, mask]) if mask is not None else b"")
+                + bytes([0xFE, wanted, 0xC2, pc & 255, pc >> 8]))
+
+    def status(wanted):
+        return check(0xFF26, wanted, 15)
+
+    reset = write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+    fall = bytes.fromhex("cd 00 30")
+    main = bytes.fromhex("f3 31 fe df") + reset
+    for i, (length, trigger, seed, dac) in enumerate(((0xFF11, 0xFF14, 0x3F, 0xFF12),
+            (0xFF16, 0xFF19, 0x3F, 0xFF17), (0xFF1B, 0xFF1E, 0xFF, 0xFF1A),
+            (0xFF20, 0xFF23, 0x3F, 0xFF21))):
+        for value in (0, 255, 0x80, 0x40, 0x3F, 1, 2, 4):
+            main += write(trigger, value) + check(trigger, 0xBF | value & 0x40)
+        for immediate in (False, True):
+            first, next_ = (0, 7) if i != 3 else (0, 0)
+            main += reset + write(length, seed) + write(dac, 0x80)
+            main += write(trigger, 0x80 | first) + status(1 << i)
+            if immediate:
+                main += fall + status(1 << i)
+            main += write(trigger, next_ | (0 if immediate and i == 0 and skip_extra_length else 0x40))
+            main += status(0 if immediate else 1 << i)
+            if not immediate:
+                main += fall + status(0)
+    for env in (0xFF12, 0xFF17, 0xFF21):
+        main += reset
+        for value in (0, 255, 1, 2, 4, 8, 16, 32, 64, 128):
+            main += write(env, value) + check(env, value)
+    main += load(0xFF4D) + bytes.fromhex("fe ff ca 00 20")
+    for env, trigger, pcm, mask, shift in ((0xFF12, 0xFF14, 0xFF76, 15, 0),
+            (0xFF17, 0xFF19, 0xFF76, 0xF0, 4), (0xFF21, 0xFF23, 0xFF77, 0xF0, 4)):
+        main += reset
+        if env != 0xFF21:
+            main += write(env - 1, 0xC0) + write(env + 1, 0xC0)
+        else:
+            main += write(0xFF22, 0x41)
+        main += write(env, 0xE8) + write(trigger, 0x87 if env != 0xFF21 else 0x80)
+        main += bytes(75) if env != 0xFF21 else bytes([0x06, 17]) + bytes(60) + bytes.fromhex("05 20 c1")
+        main += check(pcm, 14 << shift, mask)
+        for volume in (15, 0, 1):
+            main += write(env, 0x08) + check(env, 0x08) + check(pcm, volume << shift, mask)
+    main += PASS
+    return cartridge([(0x150, main), (0x2000, PASS),
+                      (0x3000, bytes.fromhex("f0 04 cb 67 28 fa f0 04 cb 67 20 fa c9")), *failures], cgb=True)
+
+
 def apu_length_trigger():
     """Pan Docs Audio: length maxima, DAC trigger gating, wave shifts and LFSR lock-up."""
     status = load(0xFF26) + bytes([0xE6, 0x8F])
@@ -2207,6 +2261,7 @@ ROMS = {
     "apu-dac-edges.gb": apu_dac_edges,
     "apu-stereo.gb": apu_stereo,
     "apu-channel-ports.gb": apu_channel_ports,
+    "apu-trigger-ports.gb": apu_trigger_ports,
     "apu-length-trigger.gb": apu_length_trigger,
     "apu-programmed-lengths.gb": apu_programmed_lengths,
     "ppu-vdma-address-ports.gb": vdma_address_ports,

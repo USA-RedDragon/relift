@@ -69,14 +69,12 @@ modes	partial	ppu.rendering.terminology	The full VBlank-to-VBlank timer count is
 modes	partial	ppu.rendering.mode-3-length	Permanent Mooneye cases observe the baseline, fine-scroll cost and selected OBJ penalties; Mealybug window raster probes do not measure the Mode 3 to HBlank edge with a window, including WX=0 with fine scroll
 registers	partial	0xFEA0	Tail is model-dependent, not always open bus. Need permanent DMG/CGB revision/compatibility/AGB tests for read decode, mirror write/ignore and lock behavior; current OAM tests do not enter FEA0-FEFF.
 registers	partial	0xFF04	Batch 2 imports Mooneye timer/div_write for DMG and CGB. STOP freeze and double-speed divider rate are not both directly asserted.
-registers	partial	0xFF12	DAC gating/envelope observed; add lifted CGB-C versus CGB-E live NRx2 zombie writes and readback.
-registers	partial	0xFF14	Reload/gating and maximum length shown; add directed read mask and extra length clocking with a simultaneous high-bit write.
-registers	partial	0xFF17	DAC gating and DIV-envelope tested; add lifted CGB-C versus CGB-E live NRx2 writes and readback.
-registers	partial	0xFF19	Trigger and maximum length shown; isolate extra clock on simultaneous high bits/length-enable and assert read mask.
-registers	partial	0xFF1E	Trigger/restart and CGB0 length behavior shown; add paired DMG retrigger collision and read mask.
-registers	partial	0xFF21	DAC gating/envelope tested; add live envelope writes across CGB revisions plus direct readback.
+registers	partial	0xFF12	DAC gating, envelope timing, and direct readback proven. Lifted CGB0/CGB-C/E and AGB cases prove live add-mode period-zero increment and wrap; revision-specific direction and nonzero-pace writes remain open.
+registers	partial	0xFF17	DAC gating, DIV-envelope timing, and direct readback proven. Lifted CGB0/CGB-C/E and AGB cases prove live add-mode period-zero increment and wrap; revision-specific direction and nonzero-pace writes remain open.
+registers	partial	0xFF1E	Trigger/restart, read mask and paired extra-length phases proven. DMG wave RAM corruption from retrigger on the wave-byte fetch remains unproven.
+registers	partial	0xFF21	DAC gating, envelope timing, and direct readback proven. Lifted CGB0/CGB-C/E and AGB cases prove live add-mode period-zero increment and wrap; revision-specific direction and nonzero-pace writes remain open.
 registers	partial	0xFF22	Lifted cases cover per-bit readback and the live CGB width-switch lockup and retrigger at one divider. Timing across distinct divisors, shift extremes, and live divisor changes remains unproven.
-registers	partial	0xFF23	Trigger and maximum length shown; add DMG delayed retrigger near DIV edge and direct control read mask.
+registers	partial	0xFF23	Trigger, maximum length, read mask and paired extra-length phases proven. DMG delayed retrigger near the DIV edge remains unproven.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
 registers	partial	0xFF45	Lifted LYC readback with LCD off and STAT coincidence, OR blocking and re-arm with LCD on are proven; coincidence and STAT IRQ on LCD restart with LYC=0 need an independent hardware timing oracle.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
