@@ -17541,6 +17541,110 @@ static int raw_vm_call(uint32_t nr, const uint64_t args[6])
     return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
 }
 
+TEST(orbis_ps5_pipe_portable_poll)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), records = p + 64, data = p + 128;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint32_t pollfd[2] = { fd[0], 0xabcd0001 };
+    CHECK(rl_orbis_write(records, pollfd, sizeof pollfd));
+    CHECK(raw_io_result(209, records, 1, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(records) >> 48, 0);
+    CHECK(rl_orbis_write(data, "w", 1));
+    CHECK(raw_io_result(4, fd[1], data, 1, 0, 1));
+    const int64_t zero[2] = {0};
+    CHECK(rl_orbis_write(p + 16, zero, sizeof zero));
+    CHECK(raw_io_result(690, records, 1, p + 16, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(records) >> 48, 1);
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(raw_io_result(209, records, 1, 0, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(records) >> 48, 0x11);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_pipe_portable_select)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), rset = p + 32, wset = p + 48, tm = p + 64;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    CHECK(fd[0] < 64);
+    const uint64_t bit = UINT64_C(1) << fd[0], zero[2] = {0};
+    CHECK(rl_orbis_write(rset, &bit, sizeof bit));
+    CHECK(rl_orbis_write(wset, &bit, sizeof bit));
+    CHECK(rl_orbis_write(tm, zero, sizeof zero));
+    const uint64_t args[6] = { fd[0] + 1, rset, wset, 0, tm, 0 };
+    CHECK_EQ(raw_vm_call(93, args), RL_OK);
+    CHECK(!g_c->cf);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 1);
+    CHECK_EQ(rl_orbis_ld64(rset), 0);
+    CHECK_EQ(rl_orbis_ld64(wset), bit);
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(rl_orbis_write(rset, &bit, sizeof bit));
+    CHECK_EQ(raw_vm_call(522, args), RL_OK);
+    CHECK(!g_c->cf);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 2);
+    CHECK_EQ(rl_orbis_ld64(rset), bit);
+    CHECK_EQ(rl_orbis_ld64(wset), bit);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+
+typedef struct portable_pipe_wait {
+    rl_orbis_call producer;
+    bool watching;
+    int64_t count;
+} portable_pipe_wait;
+
+static void *portable_pipe_produce(void *arg)
+{
+    portable_pipe_wait *p = arg;
+    const uint64_t start = rl_clock_ns();
+    while (!rl_orbis_pipe_readiness_waiters() && rl_clock_ns() - start < UINT64_C(500000000))
+        rl_host_yield();
+    p->watching = rl_orbis_pipe_readiness_waiters() == 1;
+    if (p->watching)
+        p->count = rl_orbis_sys_transfer(&p->producer, true, false, false);
+    return NULL;
+}
+
+TEST(orbis_ps5_pipe_portable_wait)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), records = p + 64, data = p + 128;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint32_t pollfd[2] = { fd[0], 0xaaaa0001 };
+    CHECK(rl_orbis_write(records, pollfd, sizeof pollfd));
+    CHECK(rl_orbis_write(data, "r", 1));
+    portable_pipe_wait gate = { .producer.a = { fd[1], data, 1 }, .count = -1 };
+    pthread_t peer;
+    CHECK_EQ(pthread_create(&peer, NULL, portable_pipe_produce, &gate), 0);
+    const bool ready = raw_io_result(209, records, 1, 2000, 0, 1);
+    CHECK_EQ(pthread_join(peer, NULL), 0);
+    CHECK(ready);
+    CHECK(gate.watching);
+    CHECK_EQ(gate.count, 1);
+    CHECK_EQ(rl_orbis_ld64(records) >> 48, 1);
+    CHECK(raw_io_result(3, fd[0], data + 8, 1, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(data + 8) & 255, 'r');
+    const uint64_t start = rl_clock_ns();
+    CHECK(raw_io_result(209, records, 1, 75, 0, 0));
+    CHECK(rl_clock_ns() - start >= UINT64_C(65000000));
+    CHECK_EQ(rl_orbis_ld64(records) >> 48, 0);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+}
+
 #ifndef _WIN32
 TEST(orbis_ps5_pipe_poll_read_write_hup)
 {
