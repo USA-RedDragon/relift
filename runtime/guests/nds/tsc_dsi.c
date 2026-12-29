@@ -165,11 +165,13 @@ static uint8_t touch_read(rl_nds *m, uint8_t i)
  * has the 12-bit coordinate, the state in bits 12 to 14 (0 pressed, 7 released) and, in the first high byte only, bit 15
  * for a change of the pen since the last read.
  */
-static uint8_t buffer_read(rl_nds *m, uint8_t i)
+static uint8_t buffer_read(rl_nds *m, uint8_t i, bool continued)
 {
     nds_tsc *t = &m->dd.tsc;
     if (i < 1 || i > 20)
         return 0;
+    if (!(i & 1) && continued)
+        return t->buffer_lo;
     bool pen = touch_hold(t->regs[PAGE_TOUCH][0x12]) ? t->held_pen : m->pad.in.touch;
     if (i == 1) {
         t->changed = t->changed || pen != t->pen_seen;
@@ -180,10 +182,13 @@ static uint8_t buffer_read(rl_nds *m, uint8_t i)
         s |= 0x8000;
         t->changed = false;
     }
-    return (uint8_t)(((i - 1) & 1) ? s : s >> 8);
+    if (!(i & 1))
+        return (uint8_t)s;
+    t->buffer_lo = (uint8_t)s;
+    return (uint8_t)(s >> 8);
 }
 
-static uint8_t reg_read(rl_nds *m, uint8_t page, uint8_t i)
+static uint8_t reg_read(rl_nds *m, uint8_t page, uint8_t i, bool continued)
 {
     nds_tsc *t = &m->dd.tsc;
     if (i == 0)
@@ -191,7 +196,7 @@ static uint8_t reg_read(rl_nds *m, uint8_t page, uint8_t i)
     if (page == PAGE_TOUCH)
         return touch_read(m, i);
     if (page == PAGE_BUFFER)
-        return buffer_read(m, i);
+        return buffer_read(m, i, continued);
     return t->regs[page][i];
 }
 
@@ -278,7 +283,7 @@ uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in, uint64_t now)
     uint8_t i = t->index & 0x7F, out = 0;
     t->index = (uint8_t)((i + 1) & 0x7F);
     if (t->read)
-        out = reg_read(m, t->page, i);
+        out = reg_read(m, t->page, i, pos > 1);
     else
         reg_write(m, i, in, now);
     return out;

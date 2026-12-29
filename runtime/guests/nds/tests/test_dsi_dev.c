@@ -607,6 +607,28 @@ TEST(tsc_dsi_mode_buffer_page_gives_five_samples_with_state_and_change_bit)
     CHECK_EQ(b[11], 0x70);
 }
 
+TEST(tsc_buffer_spi_word_survives_a_pen_move_between_bytes)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    rl_nds_input in = {.touch = true, .touch_x = 68, .touch_y = 80};
+    rl_nds_set_input(t->m, &in);
+    tsc_page(t, 0xFC);
+    tsc(t, true, 3);
+    unsigned hi = tsc(t, true, 0);
+    CHECK_EQ(hi, 0x84);
+    in.touch_x = 201;
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(tsc(t, true, 0), 0x40);
+    CHECK_EQ(tsc(t, true, 0), 0x0C);
+    CHECK_EQ(tsc(t, false, 0), 0x90);
+    tsc(t, true, 3);
+    CHECK_EQ(tsc(t, false, 0), 0x0C);
+    in.touch_x = 68;
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(tsc_read1(t, 0xFC, 2), 0x40);
+}
+
 TEST(tsc_software_hold_retains_buffered_samples)
 {
     static const struct {

@@ -470,7 +470,7 @@ typedef struct nds_tsc {
     bool read;
     /** @brief The pen state the program last saw in the buffer page, and a change it has not seen. */
     bool pen_seen, changed, held_pen;
-    uint8_t held_x, held_y;
+    uint8_t held_x, held_y, buffer_lo;
     double adc_gain;
     uint64_t beep_at, beep_until;
     unsigned beep_period;

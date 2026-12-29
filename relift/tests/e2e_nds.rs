@@ -1220,6 +1220,9 @@ fn standalone_clear_dsiware_app_runs() {
 #[path = "fixtures/nds_wmix_heartbeat.rs"]
 mod wmix_heartbeat;
 
+#[path = "fixtures/nds_touch_burst.rs"]
+mod touch_burst;
+
 #[path = "fixtures/nds_installed_saves.rs"]
 mod installed_saves;
 
