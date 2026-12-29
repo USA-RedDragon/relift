@@ -1,13 +1,12 @@
 //! Specialize an NGG passthrough wave to a Vulkan vertex entry point.
-//! The draw must prove a nonempty non-indexed triangle list in one wave,
-//! first vertex and sole instance zero. Both counts are nonzero and at
-//! most the wave width, so shifting all ones right by 64-count builds
-//! exactly the low lane masks for ES and GS. M0 requests the same counts
-//! (Mesa ac_nir_prerast_utils.c, GS_ALLOC_REQ). PRIM consumes untouched v0
-//! before vertex work. Either POS1 reads the untouched instance v8 or
-//! PARAM0 exports defined XY or XYZW after POS0. Only v5 is
-//! defined for POS0 data flow: every accepted vector operation depends
-//! on VertexIndex, prior lane-local values, inline constants or a bounded raw V#.
+//! The draw proves complete triangle groups with nonzero ES and GS counts
+//! no larger than the wave, so shifting all ones right by 64-count builds
+//! the low lane masks. M0 requests those counts. PRIM consumes untouched v0.
+//! POS1 reads v8 only for a single instance at zero. PARAM0 programs can
+//! instead use lane-local formatted inputs: GFX10 merged VS starts with
+//! zero-based vertex and instance IDs in v5 and v8 when hardware offsets
+//! are zero. Shader additions supply any user bases (Mesa d31140da,
+//! radv_shader_args.c:226,245-249,871-881; radv_nir_lower_vs_inputs.c:65-82).
 
 mod formatted;
 mod raw;
@@ -165,6 +164,11 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                     None => raw::descriptor(&p[n..], o.user_sgprs, &mut defined)?,
                 };
                 reads.window = Some(window);
+                if window.formatted {
+                    defined[8] = true;
+                    reads.formatted_users = o.user_sgprs;
+                    vertex.push(Isa::Ps5.decode(&[0x7e10_0303]).expect("v_mov_b32 v8, v3"));
+                }
                 for k in (0..o.user_sgprs).rev() {
                     vertex.push(
                         Isa::Ps5

@@ -501,6 +501,72 @@ fn packed_half_rounds_toward_zero() {
 }
 
 #[test]
+fn ngg_formatted_instance_indices() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_window};
+    let mut code = [
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1, 0x4a0c0a10, 0x4a0e1011,
+        0xe00c2000, 0x80020a06, 0xe00c2000, 0x80030e07, 0xbf8c0070, 0xf80008cf, 0x0d0c0b0a,
+        0xf800020f, 0x11100f0e, 0xbf810000,
+    ];
+    let o = Options::graphics(Stage::Geometry, 10, 0);
+    let lower = |words: &[u32]| lower_ngg_window(&Isa::Ps5.decode_all(words).unwrap(), &o);
+    let mut users = vsharp(0x4000, 16, 4, 77, [4, 5, 6, 7], 1).to_vec();
+    users.extend(vsharp(0x4040, 4, 5, 56, [4, 5, 6, 7], 0));
+    users.extend([1, 3]);
+    let mut inv = Invocation {
+        abi: abi(&users, 0x4000),
+        mem: vec![0; 21],
+        inputs: vec![(builtin(1, 42), vec![2]), (builtin(1, 43), vec![2])],
+        outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4)],
+    };
+    let pos = [f(3.0), f(-1.0), f(0.5), ONE];
+    put(&mut inv.mem, 48, &pos);
+    for direct in [true, false] {
+        code[14] = if direct { 0x4a0c0a81 } else { 0x4a0c0a10 };
+        code[15] = if direct { 0xbf800000 } else { 0x4a0e1011 };
+        code[19] = if direct { 0x80030e08 } else { 0x80030e07 };
+        let (spv, _) = lower(&code).unwrap();
+        spirv_val(&spv);
+        inv.mem[16..].fill(0);
+        let first = if direct { 16 } else { 19 };
+        inv.mem[first] = 0xffff00ff;
+        inv.mem[first + 1] = 0xff00ff00;
+        for (instance, color) in [(2, [ONE, 0, ONE, ONE]), (3, [0, ONE, 0, ONE])] {
+            inv.inputs[1].1[0] = instance;
+            let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(result.outputs[0], pos);
+            assert_eq!(result.outputs[1], color);
+            assert_eq!(result.abi[ABI_FAULT as usize], 0);
+        }
+    }
+    let mut constant = code.to_vec();
+    constant.insert(15, 0x7e100280);
+    let (spv, _) = lower(&constant).unwrap();
+    spirv_val(&spv);
+    let fixed = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(fixed.outputs[0], pos);
+    assert_eq!(fixed.outputs[1], [ONE, 0, ONE, ONE]);
+    assert_eq!(fixed.abi[ABI_FAULT as usize], 0);
+    for s in [16, 17] {
+        let mut clobber = code;
+        clobber[6] = 0x8f008c18 | (s << 16);
+        let err = lower(&clobber).unwrap_err().to_string();
+        assert!(err.contains("NGG clobbered user data"), "{err}");
+        let mut write = code.to_vec();
+        write.insert(14, 0xbe800380 | (s << 16));
+        assert!(lower(&write).is_err());
+    }
+    let mut overwrite = code.to_vec();
+    overwrite.insert(14, 0x4a100a10);
+    assert!(lower(&overwrite).is_err());
+    for bad in [0x4a0e1012, 0x4a0e0e11, 0x4a0e1007] {
+        code[15] = bad;
+        assert!(lower(&code).is_err());
+    }
+}
+
+#[test]
 fn ngg_indexed_format_values() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_window};
     let code = [

@@ -127,6 +127,7 @@ pub(super) fn descriptor(
 #[derive(Default)]
 pub(super) struct Reads {
     pub window: Option<RawWindow>,
+    pub formatted_users: u32,
     scalar: Option<u32>,
     uniform: [bool; 2],
     pending: bool,
@@ -279,7 +280,8 @@ impl Reads {
             "V_ADD_NC_U32"
                 if !self.pending
                     && i.words() == 1
-                    && self.known(word & 511)
+                    && (self.known(word & 511)
+                        || (8..8 + self.formatted_users).contains(&(word & 511)))
                     && free((word >> 9 & 255) as usize)
                     && free((word >> 17 & 255) as usize)
                     && defined[(word >> 9 & 255) as usize]

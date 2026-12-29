@@ -1638,8 +1638,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     /** @brief Mesa d31140da radv_shader.c:1900, gfx103.json: GFX10 supplies InstanceID in v3. */
     if (!ngg && d->instances > 1 && ((rl_orbis_pm4_reg(p, 0x2C4A) >> 24) & 3) != 3)
         return rl_orbis_pm4_fail(p, k, "instanced VS requires VGPR_COMP_CNT=3");
-    /** @brief A passthrough with PARAM0 has no layer export or instance input.
-     * The proven body depends only on v5, constants and immutable V# reads.
+    /** @brief PARAM0 passthrough has no layer export. Its lane-local inputs
+     * can include v5, v8, immutable user bases and bounded V# reads.
      * Reuse and partitioning into nonempty single-wave groups cannot change
      * any output. PRIM forwards the hardware connectivity unchanged. */
     uint32_t pure = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;

@@ -5578,6 +5578,38 @@ static void submit_graphics(enum graphics_feature feature)
             g_data[0x64] = 0;
             fprintf(stderr, "formatted indexed XY/XYZ/XYZW exact FFFF00FF then FF00FF00, reselected at draw time\n");
         }
+        {
+#include "ngg_instance.inc"
+            raw[0] = graphics[0];
+            memcpy(g_data + (SHADER - DATA), raw[0].code, raw[0].code_bytes);
+            const float pos[][4] = { { 0, 0, 0, 0 }, { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 } };
+            const uint32_t color[] = { 0, 0, 0, 0xFFFF00FF, 0xFF00FF00 };
+            memcpy(g_data + 0xD00, pos, sizeof pos);
+            memcpy(g_data + 0xD40, color, sizeof color);
+            uint32_t based[] = { 0xC00B7600, 0x8B, (3u << 16) | 20,
+                                 DATA + 0xD00, 16u << 16, 4, 0x1104DFAC,
+                                 DATA + 0xD40, 4u << 16, 5, 0x01038FAC, 1, 3 };
+            uint32_t based_count = flat_count + sizeof based / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &based_count, 4);
+            memcpy(regs, based, sizeof based);
+            memcpy(regs + sizeof based, commands + prefix, 44);
+            for (unsigned n = 1; n <= 2; n++) {
+                g_data[WORDS - DATA + 4] = n;
+                g_data[0x64] = n == 2 ? 2 : 0;
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "based %u: %s", n, out);
+                CHECK_EQ(rc, 33);
+                fprintf(stderr, "NGG firstVertex=1 firstInstance=3 instances=%u exact %08X\n", n, color[2 + n]);
+            }
+            g_data[0x64] = 0;
+            g_data[WORDS - DATA + 4] = 1;
+            for (unsigned components = 0; components < 3; components++) {
+                based[2] = (components << 16) | 20;
+                memcpy(regs, based, sizeof based);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "ES_VGPR_COMP_CNT"));
+            }
+        }
         memcpy(g_data + (SHADER - DATA), PrimCode, sizeof PrimCode);
         raw[0] = flat[0];
         raw[0].spv = RawVertex;

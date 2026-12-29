@@ -378,6 +378,32 @@ fn new_ngg_parameter_count_matches_registers() {
 }
 
 #[test]
+fn ngg_formatted_instance_fetch() {
+    let mut p = vec![
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1, 0x4a0c0a10, 0x4a0e1011,
+        0xe00c2000, 0x80020a06, 0xe00c2000, 0x80030e07, 0xbf8c0070, 0xf80008cf, 0x0d0c0b0a,
+        0xf800020f, 0x11100f0e, 0xbf810000,
+    ];
+    let mut c = ngg_catalog(&p, 10, 0).unwrap();
+    assert_eq!(c.entries.len(), 2);
+    c.entries.retain(|k, _| k.wave == 32);
+    let mut emitted = String::new();
+    c.emit(&mut emitted).unwrap();
+    assert_eq!(
+        emitted,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_instance.inc")
+    );
+    assert!(ngg_catalog(&p, 9, 0).is_err());
+    p[15] = 0xbf800000;
+    p[19] = 0x80030e08;
+    assert!(ngg_catalog(&p, 9, 0).is_ok());
+    p[19] = 0x80030e06;
+    p[14] = 0x4a0c0c10;
+    assert!(ngg_catalog(&p, 10, 0).is_err());
+}
+
+#[test]
 fn ngg_indexed_format_fetch() {
     let mut p = vec![
         0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
