@@ -3,6 +3,8 @@
 #include "user_service.h"
 #include "console_policy.h"
 
+#include <inttypes.h>
+
 #define USER_PROFILE_NOT_INITIALIZED UINT32_C(0x80960002)
 #define USER_PROFILE_PARAMETER UINT32_C(0x80960005)
 #define USER_PROFILE_NOT_LOGGED_IN UINT32_C(0x80960009)
@@ -33,9 +35,10 @@ uint64_t h_sceUserServiceGetUserName(rl_orbis_call *k)
         rl_orbis_stop("orbis-user-profile", "%s: client not initialized", api);
     if ((uint32_t)k->a[0] != RL_ORBIS_LOCAL_USER_ID)
         return USER_PROFILE_NOT_LOGGED_IN;
-    if (k->a[2] != sizeof local_profile.name)
-        rl_orbis_stop("orbis-user-profile", "%s: unsupported name buffer length", api);
-    write_profile_value(k->a[1], local_profile.name, sizeof local_profile.name, api);
+    if (k->a[2] < sizeof local_profile.name)
+        rl_orbis_stop("orbis-user-profile", "%s: unsupported name buffer length %" PRIu64, api, k->a[2]);
+    size_t size = k->a[2] == sizeof local_profile.name ? sizeof local_profile.name : strlen(local_profile.name) + 1;
+    write_profile_value(k->a[1], local_profile.name, size, api);
     return 0;
 }
 

@@ -11313,6 +11313,49 @@ static void *mspace_exercise(void *opaque)
     return NULL;
 }
 
+TEST(orbis_user_service_name_checks_only_the_bytes_written)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(H1("sceUserServiceInitialize", 0), 0);
+    uint8_t bytes[66];
+    memset(bytes, 0xa5, sizeof bytes);
+    CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
+    CHECK_EQ(H3("sceUserServiceGetUserName", 1, DATA + 1, 64), 0);
+    CHECK(rl_orbis_read(DATA, bytes, sizeof bytes));
+    CHECK_EQ(bytes[0], 0xa5);
+    CHECK_EQ(memcmp(bytes + 1, "User1", sizeof "User1"), 0);
+    for (size_t i = 1 + sizeof "User1"; i < sizeof bytes; ++i)
+        CHECK_EQ(bytes[i], 0xa5);
+    uint64_t end = DATA + 0x4000;
+    CHECK_EQ(H3("sceUserServiceGetUserName", 1, end - 17, 64), 0);
+    CHECK_EQ(H3("sceUserServiceGetUserName", 1, end - sizeof "User1", 64), 0);
+    CHECK(rl_orbis_read(end - sizeof "User1", bytes, sizeof "User1"));
+    CHECK_EQ(memcmp(bytes, "User1", sizeof "User1"), 0);
+}
+
+#ifndef _WIN32
+static int profile_name_refusal(void *arg)
+{
+    bool short_buffer = *(bool *)arg;
+    if (rl_orbis_init(NULL) || rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) ||
+        H1("sceUserServiceInitialize", 0))
+        return 91;
+    return (int)H3("sceUserServiceGetUserName", 1, short_buffer ? DATA : DATA + 0x4000 - 5, short_buffer ? 16 : 64);
+}
+
+TEST(orbis_user_service_name_stops_on_short_capacity_or_unwritable_terminator)
+{
+    char log[4096];
+    bool short_buffer = true;
+    CHECK_EQ(in_child(profile_name_refusal, &short_buffer, log, sizeof log), 70);
+    CHECK(strstr(log, "sceUserServiceGetUserName: unsupported name buffer length 16"));
+    short_buffer = false;
+    CHECK_EQ(in_child(profile_name_refusal, &short_buffer, log, sizeof log), 70);
+    CHECK(strstr(log, "sceUserServiceGetUserName: unwritable profile output"));
+}
+#endif
+
 TEST(orbis_mspace_stays_in_the_caller_range_and_coalesces_across_threads)
 {
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
