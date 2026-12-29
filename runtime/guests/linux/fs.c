@@ -406,6 +406,8 @@ static void unpin(int fd, lx_open *o)
         slot->snd_timeout_ns = o->file.snd_timeout_ns;
         if (slot->virt)
             slot->virt_pos = o->file.virt_pos;
+    } else if (o->file.records == LX_RECORDS_MQ) {
+        lx_mq_close(o->file.host, LX_MQ_RELEASE);
     } else {
         dispose(&o->file);
     }
@@ -599,7 +601,7 @@ static int64_t drop_fd(int fd)
         lx.pending_lib = NULL;
     int64_t result = 0;
     if (slot->records == LX_RECORDS_MQ)
-        result = lx_mq_close(slot->host, slot->inflight != NULL);
+        result = lx_mq_close(slot->host, slot->inflight ? LX_MQ_FLUSH : LX_MQ_CLOSE);
     else if (!slot->inflight)
         result = dispose(slot);
     else if (slot->dir)

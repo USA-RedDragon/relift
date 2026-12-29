@@ -12,6 +12,7 @@
 #include "arm64.h"
 #include "compat.h"
 #include "hostio.h"
+#include "ipcns.h"
 #include "linux_priv.h"
 #include "lxmisc.h"
 #include "runner.h"
@@ -27,6 +28,7 @@
 #include <sys/wait.h>
 #endif
 #include <dirent.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -787,6 +789,71 @@ TEST(mq_charge_lasts_until_the_final_duplicate_of_an_unlinked_queue_closes)
     CHECK_EQ(mq_open_at(c, m, "second", L_O_CREAT | L_O_RDWR, attr), -L_EMFILE);
     CHECK_EQ(sys(c, NR_close, (uint64_t)copy, 0, 0, 0, 0, 0), 0);
     CHECK(mq_open_at(c, m, "second", L_O_CREAT | L_O_RDWR, attr) >= 0);
+    drop_dir();
+}
+
+typedef struct mq_pin {
+    rl_ctx *ctx;
+    uint64_t fd;
+    int ready[2], resume[2];
+    int64_t result;
+} mq_pin;
+
+static int64_t hold_queue(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    mq_pin *pin = (mq_pin *)(uintptr_t)a[0];
+    lx_fd *file = lx_io_fd((int)pin->fd);
+    char byte = 0;
+    if (write(pin->ready[1], &byte, 1) != 1 || read(pin->resume[0], &byte, 1) != 1)
+        return -L_EIO;
+    l_stat st;
+    return file ? hio_fstat(file->host, &st) : -L_EBADF;
+}
+
+static void *pin_queue(void *arg)
+{
+    mq_pin *pin = arg;
+    pin->result = lx_io_call(hold_queue, pin->ctx, rl_mem_base(), (uint64_t[6]){ (uintptr_t)pin });
+    return NULL;
+}
+
+TEST(mq_final_unpin_releases_messages_before_another_open)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = scratch(c), buf = m + 512;
+    int64_t fd = mq_open_at(c, m, "held", L_O_CREAT | L_O_RDWR, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(sys(c, NR_mq_unlink, m, 0, 0, 0, 0, 0), 0);
+    int64_t next = mq_open_at(c, m, "next", L_O_CREAT | L_O_RDWR, 0);
+    CHECK(next >= 0);
+    CHECK_EQ(sys(c, NR_mq_timedsend, (uint64_t)fd, buf, 128, 0, 0, 0), 0);
+    int64_t err;
+    CHECK(ns_lock(&err) != NULL);
+    for (unsigned bytes = NS_HEAP_BYTES / 2; bytes >= 16; bytes /= 2)
+        while (ns_alloc(bytes)) {
+        }
+    ns_unlock();
+    mq_pin pin = { .ctx = c, .fd = (uint64_t)fd };
+    CHECK_EQ(pipe(pin.ready), 0);
+    CHECK_EQ(pipe(pin.resume), 0);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, pin_queue, &pin), 0);
+    char byte;
+    CHECK_EQ(read(pin.ready[0], &byte, 1), 1);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)fd, 0, 0, 0, 0, 0), 0);
+    int64_t during = sys(c, NR_mq_timedsend, (uint64_t)next, buf, 128, 0, 0, 0);
+    CHECK_EQ(write(pin.resume[1], &byte, 1), 1);
+    CHECK_EQ(pthread_join(th, NULL), 0);
+    for (int i = 0; i < 2; i++) {
+        close(pin.ready[i]);
+        close(pin.resume[i]);
+    }
+    CHECK_EQ(pin.result, 0);
+    CHECK_EQ(during, -L_ENOMEM);
+    CHECK_EQ(sys(c, NR_mq_timedsend, (uint64_t)next, buf, 128, 0, 0, 0), 0);
     drop_dir();
 }
 

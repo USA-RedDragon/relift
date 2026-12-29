@@ -363,21 +363,21 @@ static int64_t find_desc(ipc_ns *ns, uint64_t dev, uint64_t ino)
     return -L_EBADF;
 }
 
-int64_t lx_mq_close(int host, bool pinned)
+int64_t lx_mq_close(int host, lx_mq_drop phase)
 {
     l_stat st;
     int64_t e;
     ipc_ns *ns = hio_fstat(host, &st) == 0 ? ns_lock(&e) : NULL;
     int64_t d = ns ? find_desc(ns, st.st_dev, st.st_ino) : -1;
-    int64_t result = pinned ? 0 : hio_close(host);
+    int64_t result = phase == LX_MQ_FLUSH ? 0 : hio_close(host);
     if (d >= 0) {
         uint32_t q = ns->mqd[d].mq;
         ns_mq *m = &ns->mq[q];
-        if (m->notify_pid == ns_pid() && m->notify_token == ns_token()) {
+        if (phase != LX_MQ_RELEASE && m->notify_pid == ns_pid() && m->notify_token == ns_token()) {
             m->notify_pid = 0;
             ns_changed();
         }
-        if (!pinned)
+        if (phase != LX_MQ_FLUSH)
             ns_mqd_collect((int32_t)q);
     }
     if (ns)

@@ -99,8 +99,9 @@ typedef struct lx_fd {
 /** @brief POSIX queue description; close cancels this process's notification. */
 #define LX_RECORDS_MQ 8
 
-/** @brief Flush a queue descriptor, retaining its host handle while a call still pins it. */
-int64_t lx_mq_close(int host, bool pinned);
+/** @brief A pinned guest close flushes notifications now and releases the host handle on final unpin. */
+typedef enum lx_mq_drop { LX_MQ_CLOSE, LX_MQ_FLUSH, LX_MQ_RELEASE } lx_mq_drop;
+int64_t lx_mq_close(int host, lx_mq_drop phase);
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {

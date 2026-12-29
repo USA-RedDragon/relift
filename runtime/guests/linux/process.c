@@ -256,13 +256,13 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     rl_log_fork(RL_FORK_CHILD);
     rl_vm_fork(&lx.vm, RL_FORK_CHILD);
     lx_threads_fork(RL_FORK_CHILD);
-    lx_io_fork_child();
     lx.pid = hio_pid();
     lx.next_tid = lx.pid + 1;
     lx_thread *me = lx_cur();
     me->tid = lx.pid;
     lx_itimer_fork_child();
     lx_mem_fork_child();
+    lx_io_fork_child();
     lx_px_fork_child();
     lx_keys_fork_child();
     lx_mnt_forked();
