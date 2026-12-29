@@ -6,7 +6,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::bytes::{array_at, ascii, slice, u8_at, u32_at};
+use crate::bytes::{array_at, ascii, slice, u8_at, u16_at, u32_at};
 use crate::error::{Error, Result};
 
 /// Bytes of the four leading hashes.
@@ -442,6 +442,75 @@ impl<'a> Cro<'a> {
             });
         }
         Ok(out)
+    }
+
+    /// Finds an exact named export through the CRO export trie.
+    ///
+    /// # Errors
+    /// A traversed child or named export is out of range, a name lacks a
+    /// terminator within its table, or the query path loops.
+    pub fn lookup_export(&self, name: &str) -> Result<Option<SegOffset>> {
+        let t = self.header.export_trie;
+        if t.count == 0 || name.is_empty() || name.as_bytes().contains(&0) {
+            return Ok(None);
+        }
+        let node = |index: u16| {
+            if u32::from(index) >= t.count {
+                return Err(Error::Malformed("CRO export trie child is out of range"));
+            }
+            Ok(u64::from(t.offset) + 8 * u64::from(index))
+        };
+        let root = node(0)?;
+        let mut child = u16_at(self.bytes, "CRO export trie", root + 2)?;
+        let mut seen = std::collections::HashSet::from([0]);
+        let requested = name.as_bytes();
+        let index = loop {
+            let id = child & 0x7FFF;
+            let at = node(id)?;
+            if child & 0x8000 != 0 {
+                break u32::from(u16_at(self.bytes, "CRO export trie", at + 6)?);
+            }
+            if !seen.insert(id) {
+                return Err(Error::Malformed("CRO export trie loops"));
+            }
+            let flags = u16_at(self.bytes, "CRO export trie", at)?;
+            let bit =
+                requested.get(usize::from(flags >> 3)).copied().unwrap_or(0) & (1 << (flags & 7));
+            child = u16_at(
+                self.bytes,
+                "CRO export trie",
+                at + if bit == 0 { 2 } else { 4 },
+            )?;
+        };
+        let exports = self.header.named_exports;
+        if index >= exports.count {
+            return Err(Error::Malformed("CRO export trie export is out of range"));
+        }
+        let at = u64::from(exports.offset) + 8 * u64::from(index);
+        let pointer = u32_at(self.bytes, "CRO export", at)?;
+        let (start, len) = self.header.export_strings;
+        let offset = pointer
+            .checked_sub(start)
+            .filter(|&offset| offset < len)
+            .ok_or(Error::Malformed("CRO export name leaves its string table"))?;
+        let tail = slice(
+            self.bytes,
+            "CRO export name",
+            u64::from(pointer),
+            u64::from(len - offset),
+        )?;
+        let end = tail
+            .iter()
+            .position(|&byte| byte == 0)
+            .ok_or(Error::Malformed("CRO export name is not terminated"))?;
+        if &tail[..end] != requested {
+            return Ok(None);
+        }
+        Ok(Some(SegOffset::decode(u32_at(
+            self.bytes,
+            "CRO export",
+            at + 4,
+        )?)))
     }
 
     /// The patch list starting at file offset `head`, ending at the entry

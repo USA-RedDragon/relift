@@ -6,6 +6,75 @@ use relift_3ds_formats::synth::{self, CroSpec, ExHeaderSpec, NcchSpec, SmdhSpec,
 use relift_3ds_formats::x3dsx::{self, Segment, X3dsx};
 use relift_3ds_formats::{Cro, Error, ExHeader, ExeFs, Language, Ncch, TitleId, TitleKind, lz};
 
+fn authored_export_trie() -> Vec<u8> {
+    let mut b = synth::cro(&CroSpec::default());
+    let w = |b: &mut [u8], at: usize, value: u32| {
+        b[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    for (at, val) in [
+        (0xD0, 0x800),
+        (0xD4, 2),
+        (0xE0, 0x810),
+        (0xE4, 4),
+        (0xE8, 0x818),
+        (0xEC, 3),
+        (0x800, 0x810),
+        (0x804, 0x40),
+        (0x808, 0x812),
+        (0x80C, 0x80),
+    ] {
+        w(&mut b, at, val);
+    }
+    b[0x810..0x814].copy_from_slice(b"a\0b\0");
+    for (i, value) in [0u16, 1, 0x8000, 0xFFFF, 0, 0x8001, 0x8002, 1, 0, 0, 0, 0]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 0x818 + i * 2;
+        b[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    b
+}
+
+#[test]
+fn cro_export_trie_matches_the_same_modules_linear_exports() -> Result<(), Error> {
+    let bytes = authored_export_trie();
+    let module = Cro::parse(&bytes)?;
+    let linear = module.exports()?;
+    for query in ["a", "b", "ab", "", "c", "absent"] {
+        let expected = linear.iter().find_map(|symbol| match symbol {
+            Export::Named { name, at } if name == query => Some(*at),
+            _ => None,
+        });
+        assert_eq!(module.lookup_export(query)?, expected, "{query:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn cro_export_trie_refuses_broken_ranges_and_loops() -> Result<(), Error> {
+    let bytes = authored_export_trie();
+    for (at, val, error) in [
+        (0x824, 0x8042u16, "CRO export trie child is out of range"),
+        (0x82E, 4, "CRO export trie export is out of range"),
+        (0x824, 1, "CRO export trie loops"),
+    ] {
+        let mut bad = bytes.clone();
+        bad[at..at + 2].copy_from_slice(&val.to_le_bytes());
+        assert_eq!(
+            Cro::parse(&bad)?.lookup_export("a"),
+            Err(Error::Malformed(error))
+        );
+    }
+    let mut bad = bytes;
+    bad[0x810..0x814].fill(b'a');
+    assert_eq!(
+        Cro::parse(&bad)?.lookup_export("a"),
+        Err(Error::Malformed("CRO export name is not terminated"))
+    );
+    Ok(())
+}
+
 fn spec_3dsx() -> X3dsxSpec {
     X3dsxSpec {
         code: vec![0xE1A0_0000, 0x0000_2000, 0x0000_0010, 0xDEAD_BEEF],

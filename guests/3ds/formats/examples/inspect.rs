@@ -31,10 +31,29 @@ fn romfs(fs: &RomFs) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args()
-        .nth(1)
-        .ok_or("usage: inspect <file.3dsx|.cxi|.smdh|.cro|.bcfnt|.bffnt>")?;
+    let mut args = std::env::args().skip(1);
+    let path = args
+        .next()
+        .ok_or("Usage: inspect <file> [--export <name>]")?;
+    let query = match args.next().as_deref() {
+        None => None,
+        Some("--export") => Some(args.next().ok_or("An export name is required.")?),
+        Some(_) => return Err("Usage: inspect <file> [--export <name>]".into()),
+    };
+    if args.next().is_some() {
+        return Err("Usage: inspect <file> [--export <name>]".into());
+    }
     let bytes = std::fs::read(&path)?;
+    if let Some(name) = query {
+        match Cro::parse(&bytes)?.lookup_export(&name)? {
+            Some(at) => println!(
+                "Export {name}: segment {}, offset {}",
+                at.segment, at.offset
+            ),
+            None => println!("Export {name}: not found"),
+        }
+        return Ok(());
+    }
     if matches!(bytes.get(..4), Some(b"CFNT" | b"FFNT")) {
         let font = Font::parse_standalone(&bytes)?;
         println!(
