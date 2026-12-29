@@ -28,9 +28,19 @@ tools=(e2e_diff e2e_nds_timing)
 tiny=(e2e e2e_eh e2e_ret e2e_spin)
 wasm=(e2e_wasm)
 ps3=(e2e_ps3)
+orbis=0
+if [ "$(uname -s):$(uname -m)" = Linux:x86_64 ]; then
+  orbis=1
+fi
 
 all=()
 case ${1:-all} in
+  orbis-1 | orbis-2)
+    [ "$orbis" = 1 ] || { echo "Orbis shards require Linux x86-64" >&2; exit 2; }
+    if [ -n "${E2E_BUILD_DIR:-}" ]; then
+      all=(e2e_orbis)
+    fi
+    ;;
   linux-corpus-[1-6] | linux-dynamic | linux-small)
     if [ -n "${E2E_BUILD_DIR:-}" ]; then
       all=(e2e_linux)
@@ -44,7 +54,7 @@ if [ ${#all[@]} -eq 0 ]; then
     all+=("$name")
   done <<<"$list"
 
-  for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}" "${wasm[@]}" "${ps3[@]}"; do
+  for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}" "${wasm[@]}" "${ps3[@]}" e2e_orbis; do
     case " ${all[*]} " in
       *" $name "*) ;;
       *) echo "tests-relift-e2e.sh lists $name in a part, but relift has no such e2e target" >&2; exit 1 ;;
@@ -93,12 +103,16 @@ for name in "${all[@]}"; do
   for s in "${mods[@]}"; do
     [ "$s" != "$name" ] || part=mods
   done
+  if [ "$orbis" = 1 ] && [ "$name" = e2e_orbis ]; then
+    part=orbis
+  fi
   case ${1:-all} in
     all) args+=(--test "$name") ;;
+    orbis-1 | orbis-2) [ "$part" != orbis ] || args+=(--test "$name") ;;
     slow | gb | n64 | linux | mods | tools | tiny | wasm | ps3 | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
     gb-1 | gb-2) [ "$part" != gb ] || args+=(--test "$name") ;;
     linux-corpus-[1-6] | linux-dynamic | linux-small | linux-build | linux-ci-build) [ "$part" != linux ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-ci-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|ps3|rest]" >&2; exit 2 ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-ci-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|ps3|orbis-1|orbis-2|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
@@ -157,6 +171,25 @@ e2e_run() {
 # gb-1 and gb-2: the gb targets' tests in name order, every other one to each
 # part, so every test runs in exactly one of them.
 case ${1:-all} in
+  orbis-1 | orbis-2)
+    dir=$ROOT/scripts/ci/fixtures
+    assigned=$(LC_ALL=C sort "$dir/orbis-1.txt" "$dir/orbis-2.txt")
+    if [ -n "$(uniq -d <<<"$assigned")" ]; then
+      echo "Orbis shard inventory contains duplicate names" >&2
+      uniq -d <<<"$assigned" >&2
+      exit 1
+    fi
+    listed=$(e2e_list e2e_orbis)
+    if ! diff -u --label binary --label shards <(printf '%s\n' "$listed") <(printf '%s\n' "$assigned"); then
+      echo "Orbis shard inventory does not match the test binary" >&2
+      exit 1
+    fi
+    mapfile -t names < "$dir/$1.txt"
+    [ ${#names[@]} -gt 0 ] || { echo "Orbis shard $1 is empty" >&2; exit 1; }
+    echo "part $1: ${#names[@]} tests: ${names[*]}"
+    RUST_TEST_THREADS=4 e2e_run e2e_orbis
+    exit
+    ;;
   gb-1 | gb-2)
     want=${1#gb-}
     names=()

@@ -664,7 +664,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, rest]
+        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, orbis-1, orbis-2, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -707,7 +707,7 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm' || startsWith(matrix.part, 'orbis-')
         run: |
           packages=(clang lld llvm python3)
           if [ '${{ matrix.part }}' = rest ]; then packages+=(libclang-rt-dev); fi
@@ -726,7 +726,7 @@ jobs:
         run: scripts/ci/apt-install.sh gdb
 
       - name: Fail every test that cannot run instead of skipping it
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest' || startsWith(matrix.part, 'orbis-')
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
@@ -737,7 +737,7 @@ jobs:
           key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Install the pinned zig
-        if: matrix.part == 'wasm' || matrix.part == 'rest'
+        if: matrix.part == 'wasm' || matrix.part == 'rest' || startsWith(matrix.part, 'orbis-')
         uses: ./.github/actions/install-zig
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
