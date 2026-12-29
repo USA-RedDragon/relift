@@ -1089,3 +1089,5 @@ runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6023
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5023
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	118 119 121 123 140 141 274 275 423
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	118 119 121 123 127 140 141 274 275
+guests/gb/stage/src/genie.rs	coverage	gb/modes	cart.shark-cheats.game-genie-rom-patches
+relift/tests/e2e_gb.rs	coverage-test	gb/modes	cart.shark-cheats.game-genie-rom-patches

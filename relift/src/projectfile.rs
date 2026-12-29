@@ -22,9 +22,9 @@ const OLD_FILE: &str = "game.toml";
 
 /// The top-level tables that belong to the project, not to relift's
 /// settings.
-pub const PROJECT_TABLES: [&str; 14] = [
+pub const PROJECT_TABLES: [&str; 15] = [
     "game", "hints", "settings", "defaults", "places", "input", "mods", "menu", "n64", "nds",
-    "prompts", "sdk", "library", "shaders",
+    "prompts", "sdk", "library", "shaders", "gb",
 ];
 
 /// `text`, the content of a project file, decoded as `T`, the settings, with
@@ -260,6 +260,12 @@ mod tests {
             settings_from_str("jobs = 2\n[game]\nguest = \"gb\"\n[hints]\ncode = []\n").unwrap();
         assert_eq!(s, S { jobs: 2 });
         assert!(settings_from_str::<S>("jobs = 2\njobz = 3\n").is_err());
+    }
+
+    #[test]
+    fn the_settings_loader_skips_the_gb_table() {
+        let t = "jobs = 3\n[[gb.cheat]]\nid = \"fixture\"\nformat = \"game-genie\"\ncode = \"3D1-52F\"\n";
+        assert_eq!(settings_from_str::<S>(t).unwrap(), S { jobs: 3 });
     }
 
     #[test]

@@ -241,6 +241,11 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Verify: run authored mapper fixtures in `relift/tests/e2e_gb.rs` or permitted public test ROMs through `scripts/ci/gb-corpus.sh`.
 - **Good first issue:** MMM01 banking.
 
+#### Game Genie ROM window aliases (medium)
+
+- Missing: `cart.shark-cheats.game-genie-rom-patches` refuses a target when its physical byte is visible through another CPU ROM window. The first implementation supports exact ROM-only and MBC5 geometry and refuses cartridge headers and other mapper families.
+- Work: share an address-qualified overlay between discovery, lifted fetches, and device ROM reads without adding work to a cartridge with no codes. Prove one physical byte observed through both windows, with only the specified CPU address changed.
+
 #### Link cable, printer and infrared (medium)
 
 - Missing: the device library handles the local serial registers and timing, and the test harness can capture bytes. The built program has no endpoint for another instance or a printer and no host link for infrared.

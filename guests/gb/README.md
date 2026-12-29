@@ -78,3 +78,18 @@ not the address in the current bank window. Enable a compiled hook mod with
 - `tools/scripts/ramcheck.py` compares the oracle trace with what `relift-gbrom
   functions` predicts. It groups missing forms by whether their bytes appear
   to be copied from the cartridge or written at run time.
+
+## Project Game Genie codes
+
+Add one record per active code in `relift.toml`; omit the records to build
+without codes. Rebuild to apply or remove a code.
+
+```toml
+[[gb.cheat]]
+id = "fixture"
+format = "game-genie"
+code = "3D1-52F"
+```
+
+Use the six-digit `ABC-DEF` form or the nine-digit `ABC-DEF-GHI` form
+with a compare byte ([format reference](https://problemkaputt.de/pandocs.htm#gamegeniesharkcheats)). A guard must match the original byte in at least one reachable bank; nonmatching banks stay unchanged. Builds refuse conflicting codes, aliased ROM windows, header edits, and unsupported board geometries. The imported ROM and save identity do not change.

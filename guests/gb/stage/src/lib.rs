@@ -58,6 +58,8 @@ const ROM_FILE: &str = "rom.gb";
 
 /// The file in the import directory where the program adds the ROM
 /// locations it ran without lifted code; the next build lifts them.
+mod genie;
+
 const LEARNED_FILE: &str = "learned.txt";
 
 /// Whether `path` is a Game Boy cartridge image: a file whose header
@@ -219,7 +221,17 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 ///
 /// No `relift.toml` or no import.
 pub fn learned_file(tk: &mut dyn Toolkit) -> Result<PathBuf, BoxError> {
-    Ok(project(tk)?.dir.join(LEARNED_FILE))
+    let p = project(tk)?;
+    let manifest = tk.manifest()?;
+    let digest = genie::plan(&manifest, &p.rom)?.map(|plan| plan.digest);
+    Ok(learn_path(&p.dir, digest))
+}
+
+fn learn_path(dir: &Path, digest: Option<[u8; 32]>) -> PathBuf {
+    digest.map_or_else(
+        || dir.join(LEARNED_FILE),
+        |digest| dir.join(format!("learned-genie-{}.txt", relift_stage::hex(&digest))),
+    )
 }
 
 /// The export the launcher and standalone viewer select the data root from.
@@ -268,7 +280,13 @@ pub fn build(
     tk.prepare_cross(&name, 0)?;
     let cross = tk.cross_name();
     let marker = wasi.then(|| wasi_save_marker(relift_stage::sha256(&p.rom)));
-    let (rom, hack, mods_section) = tk.patch_rom(p.rom, mods, rom_identity, ui)?;
+    let manifest = tk.manifest()?;
+    let plan = genie::plan(&manifest, &p.rom)?;
+    let digest = plan.as_ref().map(|plan| plan.digest);
+    let (mut rom, hack, mods_section) = tk.patch_rom(p.rom, mods, rom_identity, ui)?;
+    if let Some(plan) = plan {
+        plan.apply(&mut rom)?;
+    }
     let out = match cross {
         Some(c) => host_out.with_file_name(c),
         None => host_out,
@@ -290,7 +308,7 @@ pub fn build(
         )
     ));
     let row = ui.row("rom");
-    let learn = p.dir.join(LEARNED_FILE);
+    let learn = learn_path(&p.dir, digest);
     let learned = if release {
         relift_gb::program::Learned::default()
     } else {
@@ -336,6 +354,9 @@ pub fn build(
     }
     ui.begin(row, "lift");
     let image_id = relift_stage::sha256(&rom);
+    let image_id = digest.map_or(image_id, |digest| {
+        relift_stage::sha256(&[image_id, digest].concat())
+    });
     let mods = tk.hook_mods(HookCpu::Sm83, &["rom"])?;
     let map = relift_gb_formats::banks::RomMap::for_rom(&rom);
     let hook_src = |unit: u32, entry, insts: &[(u64, bool)]| {

@@ -823,3 +823,119 @@ fn a_release_build_reports_unlifted_code_copied_from_a_runtime_bank() {
     assert_reported_unlifted_ram(&out, &root);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn game_genie_is_applied_to_lifted_opcodes_and_matching_mapped_reads() {
+    use std::fs;
+
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-genie");
+    let cache = root.join("cache");
+    let project = root.join("sample");
+    let image = root.join("fixture.gb");
+    fs::create_dir(&project).unwrap();
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x19,
+        rom_size: 1,
+        ..synth::Spec::default()
+    });
+    let code = [
+        0x3E, 1, 0xEA, 0, 0x20, 0xFA, 0, 0x42, 0x47, 0x3E, 2, 0xEA, 0, 0x20, 0xFA, 0, 0x42, 0x80,
+        0xCD, 0, 0x43, 0xE0, 1, 0x3E, 0x81, 0xE0, 2, 0x18, 0xFE,
+    ];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    rom[0x4200] = 0x3C;
+    rom[0x8200] = 0x11;
+    rom[0x8300..0x8302].copy_from_slice(&[0x3C, 0xC9]);
+    synth::fix_checksums(&mut rom);
+    fs::write(&image, &rom).unwrap();
+    let cache_arg = cache.to_str().unwrap();
+    let cli = |args: &[&str]| {
+        let mut full = vec!["--cache-dir", cache_arg, "-j", "1"];
+        full.extend_from_slice(args);
+        tiny::relift(&project, &full)
+    };
+    let good = |out: std::process::Output| {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    good(cli(&["import", image.to_str().unwrap()]));
+    let manifest = project.join("relift.toml");
+    let base = fs::read_to_string(&manifest).unwrap();
+    let host = cache.join("projects/sample/build/host");
+    let program = host.join(format!("sample{}", std::env::consts::EXE_SUFFIX));
+    let run = |serial: &str| {
+        let out = relift_proc::command(&program)
+            .args([
+                "--headless",
+                "--no-audio",
+                "--no-learn",
+                "--no-save",
+                "--frames",
+                "4",
+            ])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.lines().any(|s| s.ends_with(serial)),
+            "{out:?}"
+        );
+    };
+    let set = |body: &str| fs::write(&manifest, format!("{base}\n{body}\n")).unwrap();
+    fn configuration(codes: &[(&str, &str)]) -> String {
+        codes
+            .iter()
+            .map(|(id, code)| {
+                format!("[[gb.cheat]]\nid = {id:?}\nformat = \"game-genie\"\ncode = {code:?}\n")
+            })
+            .collect()
+    }
+    good(cli(&["build"]));
+    run(" serial N");
+    fn c_bytes(path: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let mut files = std::collections::BTreeMap::new();
+        for entry in std::fs::read_dir(path).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.extend(c_bytes(&path));
+            } else if matches!(
+                path.extension().and_then(std::ffi::OsStr::to_str),
+                Some("c" | "h")
+            ) {
+                files.insert(path.clone(), std::fs::read(path).unwrap());
+            }
+        }
+        files
+    }
+    let baseline_c = c_bytes(&host.join("c"));
+    set("[gb]\ncheat = []");
+    good(cli(&["build"]));
+    assert_eq!(c_bytes(&host.join("c")), baseline_c);
+    set(&configuration(&[
+        ("guarded-data", "412-00B-10A"),
+        ("opcode", "3D3-00B-10A"),
+    ]));
+    for args in [&["build"][..], &["build", "--dev"][..]] {
+        good(cli(args));
+        run(" serial Q");
+    }
+    for (code, expected) in [
+        ("412-00B-00A", "matches no original byte"),
+        ("412-00B", "reachable at both"),
+    ] {
+        set(&configuration(&[("refused", code)]));
+        let out = cli(&["build"]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(expected),
+            "{out:?}"
+        );
+    }
+    assert_eq!(fs::read(&image).unwrap(), rom);
+}
