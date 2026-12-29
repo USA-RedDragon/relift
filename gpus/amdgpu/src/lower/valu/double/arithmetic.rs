@@ -27,16 +27,6 @@ impl Op {
 }
 
 impl Tx {
-    fn double_arithmetic_operand(&mut self, bits: u32) -> u32 {
-        if self.half_mode & 0x40 != 0 {
-            return bits;
-        }
-        let magnitude = self.opk64(op::BITWISE_AND, bits, !SIGN);
-        let tiny = self.testk64(op::U_LESS_THAN, magnitude, 1 << 52);
-        let sign = self.opk64(op::BITWISE_AND, bits, SIGN);
-        self.sel64(tiny, sign, bits)
-    }
-
     fn double_arithmetic(&mut self, a: u32, b: u32, c: u32) -> u32 {
         let mode = match (self.half_mode >> 2) & 3 {
             1 => 2,
@@ -95,15 +85,21 @@ impl Tx {
             return unsupported(i, "unverified FP64 arithmetic graphics stage");
         }
         let get = |field| i.field(field).unwrap_or(0);
-        if get("ABS") | get("NEG") | get("OP_SEL") | get("OMOD") | get("CLAMP") != 0 {
-            return unsupported(i, "unverified FP64 arithmetic modifiers");
-        }
-        let dst = self.vfield(i, "VDST")?;
+        let (abs, neg) = (get("ABS"), get("NEG"));
+        let scale = get("OMOD");
+        let clamp = get("CLAMP") != 0;
         let count = if matches!(arithmetic, Op::Fused) {
             3
         } else {
             2
         };
+        if (abs | neg) >= 1 << count || get("OP_SEL") != 0 {
+            return unsupported(i, "reserved FP64 arithmetic modifiers");
+        }
+        if clamp && self.dx10_clamp.is_none() {
+            return unsupported(i, "unknown DX10_CLAMP");
+        }
+        let dst = self.vfield(i, "VDST")?;
         let mut sources = [0; 3];
         for (index, field) in ["SRC0", "SRC1", "SRC2"].into_iter().take(count).enumerate() {
             sources[index] = self.vfield(i, field)?;
@@ -116,23 +112,31 @@ impl Tx {
         }
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
-            let mut read = |code| {
+            let mut read = |index: usize| {
+                let code = sources[index];
                 let lo = t.vreg(code - 256, lane);
                 let hi = t.vreg(code - 255, lane);
                 let bits = t.pair(lo, hi);
-                t.double_arithmetic_operand(bits)
+                let bit = 1 << index;
+                t.double_input_modifiers(bits, abs & bit != 0, neg & bit != 0)
             };
-            let a = read(sources[0]);
-            let b = read(sources[1]);
+            let a = read(0);
+            let b = read(1);
             let (b, c) = match arithmetic {
-                Op::Fused => (b, read(sources[2])),
+                Op::Fused => (b, read(2)),
                 Op::Add => (t.cu64(ONE), b),
                 Op::Mul => {
                     let xor = t.op64(op::BITWISE_XOR, a, b);
                     (b, t.opk64(op::BITWISE_AND, xor, SIGN))
                 }
             };
-            let bits = t.double_arithmetic(a, b, c);
+            let mut bits = t.double_arithmetic(a, b, c);
+            if scale != 0 && !t.ieee && t.half_mode & 0x80 == 0 {
+                bits = t.scale_double_output(bits, scale, true);
+            }
+            if clamp {
+                bits = t.clamp_double_output(bits);
+            }
             let lo = t.lo(bits);
             let hi = t.hi(bits);
             t.set_vreg(dst, lane, lo);

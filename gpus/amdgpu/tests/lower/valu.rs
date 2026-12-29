@@ -74,6 +74,245 @@ fn ps5_half_arithmetic_preserves_masked_lanes_and_sibling_words() {
 }
 
 #[test]
+fn ps5_fp64_arithmetic_matches_native_modifier_order() {
+    use relift_gpu_amdgpu::lower::{Lower, LowerError};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut refused = std::collections::BTreeSet::new();
+    for (opcode, mode, row, [abs, neg, scale, clamp], operands, expected) in [
+        (
+            0x14c,
+            0,
+            192,
+            [0, 0, 3, 0],
+            [0x001fffffffffffff, 0x3ff0000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x164,
+            0,
+            193,
+            [0, 0, 3, 0],
+            [0x001fffffffffffff, 0x0000000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x165,
+            0,
+            192,
+            [0, 0, 3, 0],
+            [0x001fffffffffffff, 0x3ff0000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x14c,
+            0,
+            4,
+            [0, 0, 1, 0],
+            [0x0010000000000000, 0x3fe0000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x14c,
+            0,
+            10,
+            [0, 0, 3, 0],
+            [0x0010000000000000, 0xbff0000000000000, 0x000fffffffffffff],
+            0x8000000000000000,
+        ),
+        (
+            0x14c,
+            0,
+            27,
+            [0, 0, 1, 0],
+            [0x8010000000000000, 0x3fe0000000000000, 0x8000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x14c,
+            32,
+            46,
+            [0, 0, 0, 1],
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff8000000000345],
+            0x0000000000000000,
+        ),
+        (
+            0x14c,
+            16,
+            46,
+            [0, 0, 0, 1],
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff8000000000345],
+            0x7ff8000000000123,
+        ),
+        (
+            0x14c,
+            8,
+            0,
+            [0, 0, 3, 0],
+            [0x3ff0000000000000, 0x3ca0000000000000, 0x3ff0000000000000],
+            0x3ff0000000000000,
+        ),
+        (
+            0x14c,
+            1,
+            11,
+            [0, 0, 2, 0],
+            [0x7fefffffffffffff, 0x4000000000000000, 0x0000000000000000],
+            0x7ff0000000000000,
+        ),
+        (
+            0x14c,
+            0,
+            46,
+            [0, 1, 0, 0],
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff8000000000345],
+            0xfff0000000000123,
+        ),
+        (
+            0x14c,
+            0,
+            20,
+            [7, 7, 3, 1],
+            [0x0000000000000000, 0x8000000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x14c,
+            4,
+            32,
+            [7, 0, 0, 0],
+            [0x8010000000000001, 0x3fe0000000000000, 0x8000000000000001],
+            0x0000000000000000,
+        ),
+        (
+            0x164,
+            0,
+            0,
+            [0, 0, 2, 0],
+            [0x3ff0000000000000, 0x3ca0000000000000, 0x3ff0000000000000],
+            0x4010000000000000,
+        ),
+        (
+            0x164,
+            16,
+            17,
+            [0, 0, 2, 0],
+            [0x7ff0000000000000, 0x3ff0000000000000, 0xfff0000000000000],
+            0x7ff0000000000000,
+        ),
+        (
+            0x164,
+            2,
+            21,
+            [0, 0, 3, 0],
+            [0x8000000000000000, 0x8000000000000000, 0x8000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x164,
+            0,
+            29,
+            [3, 0, 0, 0],
+            [0x800fffffffffffff, 0x4000000000000000, 0x8000000000000000],
+            0x4000000000000000,
+        ),
+        (
+            0x164,
+            16,
+            46,
+            [0, 1, 0, 0],
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff8000000000345],
+            0xfff8000000000123,
+        ),
+        (
+            0x165,
+            0,
+            20,
+            [0, 0, 1, 0],
+            [0x0000000000000000, 0x8000000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x165,
+            4,
+            5,
+            [0, 0, 3, 0],
+            [0x001fffffffffffff, 0x3fe0000000000000, 0x0000000000000000],
+            0x0000000000000000,
+        ),
+        (
+            0x165,
+            8,
+            5,
+            [0, 0, 3, 0],
+            [0x001fffffffffffff, 0x3fe0000000000000, 0x0000000000000000],
+            0x0010000000000000,
+        ),
+        (
+            0x165,
+            0,
+            10,
+            [0, 0, 3, 0],
+            [0x0010000000000000, 0xbff0000000000000, 0x000fffffffffffff],
+            0x8000000000000000,
+        ),
+        (
+            0x165,
+            0,
+            15,
+            [3, 3, 3, 1],
+            [0x7ff0000000000000, 0x0000000000000000, 0x0000000000000000],
+            0xfff8000000000000,
+        ),
+        (
+            0x165,
+            0,
+            28,
+            [0, 1, 0, 0],
+            [0x801fffffffffffff, 0x3fe0000000000000, 0x8000000000000000],
+            0x0000000000000000,
+        ),
+    ] {
+        let mut o = options();
+        o.float_mode = (mode & 3) << 2 | (mode & 12) << 4;
+        o.ieee = mode & 16 != 0;
+        o.dx10_clamp = Some(mode & 32 != 0);
+        let mut w = Wave::new();
+        w.s[EXEC_LO as usize] = 1;
+        for (reg, value) in [2, 4, 6].into_iter().zip(operands) {
+            w.splat(reg, value as u32);
+            w.splat(reg + 1, (value >> 32) as u32);
+        }
+        let mut sources = [258, 260, 0];
+        if opcode == 0x14c {
+            sources[2] = 262;
+        }
+        let mut word = vop3m(opcode, 2, sources, abs, neg, scale);
+        word[0] |= clamp << 15;
+        let program = Isa::Ps5.decode_all(&prog(&[word])).unwrap();
+        match Isa::Ps5.lower(&program, &o) {
+            Ok(spv) => {
+                spirv_val(&spv);
+                let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+                let pair = |lane| u64::from(out.v[2][lane]) | (u64::from(out.v[3][lane]) << 32);
+                assert_eq!(
+                    pair(0),
+                    expected,
+                    "{opcode:#x}, mode {mode}, row {row}, modifiers {abs}/{neg}/{scale}/{clamp}"
+                );
+                assert_eq!(pair(1), operands[0]);
+            }
+            Err(LowerError::Unsupported(why)) => {
+                refused.insert((opcode, why));
+            }
+        }
+    }
+    assert!(
+        refused.is_empty(),
+        "FP64 arithmetic modifiers unsupported: {refused:?}"
+    );
+}
+#[test]
 fn ps5_fp64_arithmetic_matches_native_nan_and_rounding_edges() {
     use relift_gpu_amdgpu::lower::{Lower, LowerError};
     use relift_gpu_amdgpu::{Decode, Isa};

@@ -7,7 +7,7 @@ const QUIET: u64 = 1 << 51;
 const MIN_NORMAL: u64 = 1 << 52;
 
 impl Tx {
-    fn double_extreme_operand(&mut self, bits: u32, abs: bool, neg: bool) -> u32 {
+    pub(super) fn double_input_modifiers(&mut self, bits: u32, abs: bool, neg: bool) -> u32 {
         let mut bits = bits;
         if abs {
             bits = self.opk64(op::BITWISE_AND, bits, !SIGN);
@@ -60,7 +60,12 @@ impl Tx {
         self.sel64(asig, aq, result)
     }
 
-    fn scale_double_extreme(&mut self, value: u32, scale: u32) -> u32 {
+    pub(super) fn scale_double_output(
+        &mut self,
+        value: u32,
+        scale: u32,
+        flush_before_round: bool,
+    ) -> u32 {
         let sign = self.opk64(op::BITWISE_AND, value, SIGN);
         let mag = self.opk64(op::BITWISE_AND, value, !SIGN);
         let negative = self.nz64(sign);
@@ -70,7 +75,7 @@ impl Tx {
         let max = self.cu64(INF - 1);
         let mode = (self.half_mode >> 2) & 3;
         let scaled = if scale == 3 {
-            let underflow = if mode == 3 {
+            let underflow = if flush_before_round || mode == 3 {
                 zero
             } else {
                 let boundary = self.testk64(op::I_EQUAL, mag, 2 * MIN_NORMAL - 1);
@@ -105,7 +110,7 @@ impl Tx {
         self.sel64(flushed_input, zero, rounded)
     }
 
-    fn clamp_double_extreme(&mut self, value: u32) -> u32 {
+    pub(super) fn clamp_double_output(&mut self, value: u32) -> u32 {
         let magnitude = self.opk64(op::BITWISE_AND, value, !SIGN);
         let nan = self.testk64(op::U_GREATER_THAN, magnitude, INF);
         let negative = self.testk64(op::U_GREATER_THAN_EQUAL, value, SIGN);
@@ -157,14 +162,14 @@ impl Tx {
                     let hi = t.vreg(src[n] - 255, lane);
                     t.pair(lo, hi)
                 });
-                t.double_extreme_operand(value, abs & (1 << n) != 0, neg & (1 << n) != 0)
+                t.double_input_modifiers(value, abs & (1 << n) != 0, neg & (1 << n) != 0)
             });
             let mut bits = t.double_extreme(a, b, i.name() == "V_MAX_F64");
             if scale != 0 && !t.ieee && t.half_mode & 0x80 == 0 {
-                bits = t.scale_double_extreme(bits, scale);
+                bits = t.scale_double_output(bits, scale, false);
             }
             if clamp {
-                bits = t.clamp_double_extreme(bits);
+                bits = t.clamp_double_output(bits);
             }
             let lo = t.lo(bits);
             let hi = t.hi(bits);
