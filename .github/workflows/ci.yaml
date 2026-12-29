@@ -682,7 +682,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, orbis-1, orbis-2, rest]
+        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -725,7 +725,7 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm' || startsWith(matrix.part, 'orbis-')
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm'
         run: |
           packages=(clang lld llvm python3)
           if [ '${{ matrix.part }}' = rest ]; then packages+=(libclang-rt-dev); fi
@@ -744,7 +744,7 @@ jobs:
         run: scripts/ci/apt-install.sh gdb
 
       - name: Fail every test that cannot run instead of skipping it
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest' || startsWith(matrix.part, 'orbis-')
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest'
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
@@ -755,7 +755,7 @@ jobs:
           key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Install the pinned zig
-        if: matrix.part == 'wasm' || matrix.part == 'rest' || startsWith(matrix.part, 'orbis-')
+        if: matrix.part == 'wasm' || matrix.part == 'rest'
         uses: ./.github/actions/install-zig
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -771,6 +771,62 @@ jobs:
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  tests-relift-orbis-build:
+    name: Build the shared Orbis end-to-end binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-workspace-crates: true
+          key: orbis-e2e-build
+      - run: E2E_BUILD_DIR="$RUNNER_TEMP/orbis-e2e-build" scripts/ci/tests-relift-e2e.sh orbis-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: orbis-e2e-build
+          path: ${{ runner.temp }}/orbis-e2e-build
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 1
+
+  tests-relift-orbis:
+    name: end-to-end tests of relift (${{ matrix.part }})
+    needs: [tests-relift-orbis-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELIFT_CI: '1'
+      RELIFT_VK_REQUIRE: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [orbis-1, orbis-2, orbis-3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: orbis-e2e-build
+          path: ${{ runner.temp }}/orbis-e2e-build
+      - run: |
+          scripts/ci/apt-install.sh clang lld llvm python3 mesa-vulkan-drivers libvulkan1
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/install-zig
+      - name: Run the Orbis shard
+        run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
+        env:
+          E2E_BUILD_DIR: ${{ runner.temp }}/orbis-e2e-build
 
   tests-relift-linux-build:
     name: Build the shared Linux end-to-end test harness

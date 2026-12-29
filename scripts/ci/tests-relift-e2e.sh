@@ -35,7 +35,7 @@ fi
 
 all=()
 case ${1:-all} in
-  orbis-1 | orbis-2)
+  orbis-build | orbis-[1-3])
     [ "$orbis" = 1 ] || { echo "Orbis shards require Linux x86-64" >&2; exit 2; }
     if [ -n "${E2E_BUILD_DIR:-}" ]; then
       all=(e2e_orbis)
@@ -108,11 +108,11 @@ for name in "${all[@]}"; do
   fi
   case ${1:-all} in
     all) args+=(--test "$name") ;;
-    orbis-1 | orbis-2) [ "$part" != orbis ] || args+=(--test "$name") ;;
+    orbis-build | orbis-[1-3]) [ "$part" != orbis ] || args+=(--test "$name") ;;
     slow | gb | n64 | linux | mods | tools | tiny | wasm | ps3 | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
     gb-1 | gb-2) [ "$part" != gb ] || args+=(--test "$name") ;;
     linux-corpus-[1-6] | linux-dynamic | linux-small | linux-build | linux-ci-build) [ "$part" != linux ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-ci-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|ps3|orbis-1|orbis-2|rest]" >&2; exit 2 ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-ci-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|ps3|orbis-build|orbis-1|orbis-2|orbis-3|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
@@ -120,13 +120,18 @@ done
 # Build the shard binaries and relift together. A cold Rust build uses six
 # minutes of a hosted Mac's fifteen before any cartridge build starts.
 case ${1:-all} in
-  linux-build | linux-ci-build)
-    out=${E2E_BUILD_DIR:-$CI_WORK/e2e-linux-build}
+  orbis-build | linux-build | linux-ci-build)
+    if [ "$1" = orbis-build ]; then
+      out=${E2E_BUILD_DIR:-$CI_WORK/e2e-orbis-build}
+      targets=(e2e_orbis)
+    else
+      out=${E2E_BUILD_DIR:-$CI_WORK/e2e-linux-build}
+      targets=(e2e_linux)
+    fi
     if [ "$1" = linux-build ]; then
       rm -rf "$out"
     fi
     mkdir -p "$out"
-    targets=(e2e_linux)
     if [ "$1" = linux-build ]; then
       targets+=(e2e_gb)
     fi
@@ -171,9 +176,9 @@ e2e_run() {
 # gb-1 and gb-2: the gb targets' tests in name order, every other one to each
 # part, so every test runs in exactly one of them.
 case ${1:-all} in
-  orbis-1 | orbis-2)
+  orbis-[1-3])
     dir=$ROOT/scripts/ci/fixtures
-    assigned=$(LC_ALL=C sort "$dir/orbis-1.txt" "$dir/orbis-2.txt")
+    assigned=$(LC_ALL=C sort "$dir/orbis-1.txt" "$dir/orbis-2.txt" "$dir/orbis-3.txt")
     if [ -n "$(uniq -d <<<"$assigned")" ]; then
       echo "Orbis shard inventory contains duplicate names" >&2
       uniq -d <<<"$assigned" >&2
