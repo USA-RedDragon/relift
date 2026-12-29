@@ -569,6 +569,20 @@ The separate `dsiware.tmd` row remains partial: clear boot-content selection doe
 - Read first: the DSi section of GBATEK and `docs/coverage/nds/notes.tsv`.
 - Verify: isolate one register or event sequence, log ticks and IRQ edges on a DSi, and keep the DS compatibility controls in the synthetic fixture.
 
+##### BPTWL readback measurements still needed
+
+The v7 readback is one launch snapshot, not a power-on image. All 15 indexed reads on the console and in Relift had the same four control samples (`12h,10h,12h,20h`) and no-data STOP result (`15h`). The snapshot does not close any of the following rows.
+
+| Coverage rows | Observation and missing measurement |
+|---|---|
+| `i2c.bptwl.version` | Register `00h` was `BBh` on the console and `33h` in Relift. [GBATEK](https://problemkaputt.de/gbatek-dsi-i2c-device-4ah-bptwl-chip.htm) identifies `BBh`/`B7h` with DSi XL BP UTL-1 and `33h` with DSi BPTWL. Identify the launch hardware independently and bracket individual transfers on both chip variants; a version byte alone does not establish timing or determine which model the runtime should select. |
+| `i2c.bptwl.status` | Registers `01h`/`02h` were `00h`/`00h` versus `00h`/`50h`. Observe both read-only status registers at a defined initial state and after an identified state change on each variant. Repeated reads without a state change help distinguish a stable value from a read side effect. |
+| `i2c.bptwl.battery` | Register `20h` was `0Bh` versus `0Fh`. Compare steady readings against the stock battery display, while charging and unplugged, and around a charger transition; do not infer a power-on register value from battery charge. |
+| `i2c.bptwl.wifiled` | Register `30h` was `13h` versus `00h`. Observe register readback, visible LED state and SDIO enable independently across known stock state changes, with no active radio transmission or probe writes. This does not establish either a default or timing. |
+| `i2c.bptwl.reset`, `i2c.bptwl.camled`, `i2c.bptwl.powerled` | `11h`, `31h`, `63h` were all zero on both runs. Observe stock warm reset and LED transitions with before/after reads, visible outcomes and elapsed time; the zero samples do not measure write effects. |
+| `i2c.bptwl.bootflag` | `70h` and `72h`–`76h` were zero in both runs; `71h` was `01h` versus `00h`. Compare readback across identified cold and warm launches without writing the flags. One set bit does not establish its purpose, write mask or persistence. |
+| `i2c.bus.data`, `i2c.bus.cnt.busy`, `i2c.bus.delay` | Each five-command transaction took 150–151 console ARM7 timer ticks versus 148–149 in Relift. The total includes four transfers, STOP and fixed software waits. Time each BUSY-assert/clear window separately and record the DATA sample before and after completion, including both the BPTWL and a verified ordinary device as controls. |
+
 ##### DSi sound and Teak measurements still needed
 
 These are proposed comparisons, not console results. Use an authored program, bounded waits and independently verified ownership of the DSP and its memory. Block reset and core reset are distinct. A clock or reset snapshot alone does not establish ownership. If setup fails, report the skipped measurement rather than treating zero as a sample.
