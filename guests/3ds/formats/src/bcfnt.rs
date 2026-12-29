@@ -9,7 +9,7 @@
 //! and renames the magic to `CFNU`. [`Font::layout`] returns the offsets of
 //! these pointer words so a loader can relocate them.
 
-use crate::bytes::{array_at, slice, u8_at, u16_at, u32_at};
+use crate::bytes::{array_at, slice, u8_at};
 use crate::error::{Error, Result};
 
 const HEADER: u32 = 0x14;
@@ -32,13 +32,13 @@ pub struct CharWidth {
 
 /// The glyph sheets (TGLP).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sheets {
+pub struct Sheets<M = u8> {
     /// Width of a glyph cell.
     pub cell_width: u8,
     /// Height of a glyph cell.
     pub cell_height: u8,
     /// Rows of a cell above its baseline.
-    pub baseline: u8,
+    pub baseline: M,
     /// The largest advance of any glyph.
     pub max_char_width: u8,
     /// The PICA texture format of the sheets (`GPU_TEXCOLOR`).
@@ -88,11 +88,11 @@ pub struct CharMap {
 
 /// A whole font.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Font {
+pub struct Font<M = u8> {
     /// FINF font type.
     pub font_type: u8,
     /// Distance between lines.
-    pub line_feed: u8,
+    pub line_feed: M,
     /// The glyph shown for a code with none.
     pub alter_char: u16,
     /// The width of a glyph no CWDH block covers.
@@ -106,7 +106,7 @@ pub struct Font {
     /// Font ascent.
     pub ascent: u8,
     /// The glyph sheets.
-    pub sheets: Sheets,
+    pub sheets: Sheets<M>,
     /// The CWDH blocks, in chain order.
     pub widths: Vec<WidthBlock>,
     /// The CMAP blocks, in chain order.
@@ -144,13 +144,58 @@ fn width_at(bytes: &[u8], at: u64) -> Result<CharWidth> {
     })
 }
 
-/// Checks that a pointer field leads to the section called `magic`.
-fn section(bytes: &[u8], magic: &'static str, at: u32) -> Result<u64> {
-    let at = u64::from(at);
-    if at < 8 || array_at::<4>(bytes, magic, at - 8)? != *magic.as_bytes() {
-        return Err(Error::BadMagic(magic));
+#[derive(Clone, Copy)]
+enum Order {
+    Little,
+    Big,
+}
+
+impl Order {
+    fn marker(bytes: &[u8]) -> Result<Self> {
+        match array_at::<2>(bytes, "font byte order", 4)? {
+            [0xFF, 0xFE] => Ok(Self::Little),
+            [0xFE, 0xFF] => Ok(Self::Big),
+            _ => Err(Error::Malformed("unknown font byte order")),
+        }
     }
-    Ok(at)
+
+    fn word(self, bytes: &[u8], what: &'static str, at: u64) -> Result<u16> {
+        let x = array_at::<2>(bytes, what, at)?;
+        Ok(match self {
+            Self::Little => u16::from_le_bytes(x),
+            Self::Big => u16::from_be_bytes(x),
+        })
+    }
+
+    fn offset(self, bytes: &[u8], what: &'static str, at: u64) -> Result<u32> {
+        let x = array_at::<4>(bytes, what, at)?;
+        Ok(match self {
+            Self::Little => u32::from_le_bytes(x),
+            Self::Big => u32::from_be_bytes(x),
+        })
+    }
+
+    fn section(self, bytes: &[u8], magic: &'static str, start: u64) -> Result<u64> {
+        if array_at::<4>(bytes, magic, start)? != *magic.as_bytes() {
+            return Err(Error::BadMagic(magic));
+        }
+        Ok(start + 8)
+    }
+
+    fn pointed_section(self, bytes: &[u8], magic: &'static str, pointer: u32) -> Result<u64> {
+        let start = u64::from(pointer.checked_sub(8).ok_or(Error::BadMagic(magic))?);
+        self.section(bytes, magic, start)
+    }
+
+    fn section_limit(self, bytes: &[u8], name: &'static str, body: u64) -> Result<u64> {
+        let start = body - 8;
+        let len = u64::from(self.offset(bytes, name, start + 4)?);
+        if len < 8 {
+            return Err(Error::Malformed("font section is shorter than its header"));
+        }
+        slice(bytes, name, start, len)?;
+        Ok(start + len)
+    }
 }
 
 impl Font {
@@ -274,59 +319,103 @@ impl Font {
         self.layout().0
     }
 
-    /// Reads a BCFNT file whose pointers are file offsets.
+    /// Reads the little-endian CFNT used by the 3DS shared-font loader.
     pub fn parse(bytes: &[u8]) -> Result<Font> {
         if array_at::<4>(bytes, "CFNT", 0)? != *b"CFNT" {
             return Err(Error::BadMagic("CFNT"));
         }
-        if u16_at(bytes, "CFNT", 4)? != 0xFEFF {
+        if !matches!(Order::marker(bytes)?, Order::Little) {
             return Err(Error::Unsupported("a big-endian BCFNT"));
         }
-        let header = u64::from(u16_at(bytes, "CFNT", 6)?);
-        if array_at::<4>(bytes, "FINF", header)? != *b"FINF" {
-            return Err(Error::BadMagic("FINF"));
-        }
-        let f = header + 8;
-        let tglp = section(bytes, "TGLP", u32_at(bytes, "FINF", f + 8)?)?;
-        let cwdh = u32_at(bytes, "FINF", f + 12)?;
-        let cmap = u32_at(bytes, "FINF", f + 16)?;
+        Ok(Font::<u16>::decode(bytes, Order::Little, false, false)?.map_metrics(|n| n as u8))
+    }
+}
 
-        let sheet_size = u32_at(bytes, "TGLP", tglp + 4)?;
-        let count = u16_at(bytes, "TGLP", tglp + 8)?;
-        let data_at = u32_at(bytes, "TGLP", tglp + 0x14)?;
+impl Font<u16> {
+    /// Reads standalone version 3 CFNT or version 4 FFNT in either byte order.
+    /// Texture sheet bytes are returned in their original layout, not rendered.
+    pub fn parse_standalone(bytes: &[u8]) -> Result<Self> {
+        let order = Order::marker(bytes)?;
+        let version = order.offset(bytes, "font header", 8)? >> 24;
+        let magic = array_at::<4>(bytes, "font header", 0)?;
+        let v4 = match (&magic, version) {
+            (b"CFNT", 3) => false,
+            (b"FFNT", 4) => true,
+            (b"CFNT" | b"FFNT", _) => return Err(Error::Unsupported("a standalone font version")),
+            _ => return Err(Error::BadMagic("CFNT or FFNT")),
+        };
+        let size = u64::from(order.offset(bytes, "font header", 12)?);
+        Self::decode(slice(bytes, "standalone font", 0, size)?, order, v4, true)
+    }
+
+    fn decode(bytes: &[u8], order: Order, v4: bool, bounded: bool) -> Result<Self> {
+        let header = u64::from(order.word(bytes, "font header", 6)?);
+        let f = order.section(bytes, "FINF", header)?;
+        let finf = if bounded {
+            &bytes[..order.section_limit(bytes, "FINF", f)? as usize]
+        } else {
+            bytes
+        };
+        let ptr = f + if v4 { 12 } else { 8 };
+        let tglp = order.pointed_section(bytes, "TGLP", order.offset(finf, "FINF", ptr)?)?;
+        let cwdh = order.offset(finf, "FINF", ptr + 4)?;
+        let cmap = order.offset(finf, "FINF", ptr + 8)?;
+        let glyphs = if bounded {
+            &bytes[..order.section_limit(bytes, "TGLP", tglp)? as usize]
+        } else {
+            bytes
+        };
+
+        let sheet_size = order.offset(glyphs, "TGLP", tglp + 4)?;
+        let count = if v4 {
+            u16::from(u8_at(glyphs, "TGLP", tglp + 2)?)
+        } else {
+            order.word(glyphs, "TGLP", tglp + 8)?
+        };
+        let data_at = order.offset(glyphs, "TGLP", tglp + 0x14)?;
         let mut data = Vec::new();
         for i in 0..u64::from(count) {
             let at = u64::from(data_at) + i * u64::from(sheet_size);
             data.push(slice(bytes, "a glyph sheet", at, u64::from(sheet_size))?.to_vec());
         }
         let sheets = Sheets {
-            cell_width: u8_at(bytes, "TGLP", tglp)?,
-            cell_height: u8_at(bytes, "TGLP", tglp + 1)?,
-            baseline: u8_at(bytes, "TGLP", tglp + 2)?,
-            max_char_width: u8_at(bytes, "TGLP", tglp + 3)?,
-            format: u16_at(bytes, "TGLP", tglp + 10)?,
-            per_row: u16_at(bytes, "TGLP", tglp + 12)?,
-            rows: u16_at(bytes, "TGLP", tglp + 14)?,
-            width: u16_at(bytes, "TGLP", tglp + 16)?,
-            height: u16_at(bytes, "TGLP", tglp + 18)?,
+            cell_width: u8_at(glyphs, "TGLP", tglp)?,
+            cell_height: u8_at(glyphs, "TGLP", tglp + 1)?,
+            baseline: if v4 {
+                order.word(glyphs, "TGLP", tglp + 8)?
+            } else {
+                u16::from(u8_at(glyphs, "TGLP", tglp + 2)?)
+            },
+            max_char_width: u8_at(glyphs, "TGLP", tglp + 3)?,
+            format: order.word(glyphs, "TGLP", tglp + 10)?,
+            per_row: order.word(glyphs, "TGLP", tglp + 12)?,
+            rows: order.word(glyphs, "TGLP", tglp + 14)?,
+            width: order.word(glyphs, "TGLP", tglp + 16)?,
+            height: order.word(glyphs, "TGLP", tglp + 18)?,
             data,
         };
 
         let mut widths = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut next = cwdh;
         while next != 0 {
-            if widths.len() > 0x10000 {
+            if !seen.insert(next) {
                 return Err(Error::Malformed("the CWDH chain does not end"));
             }
-            let at = section(bytes, "CWDH", next)?;
-            let first = u16_at(bytes, "CWDH", at)?;
-            let last = u16_at(bytes, "CWDH", at + 2)?;
+            let at = order.pointed_section(bytes, "CWDH", next)?;
+            let table = if bounded {
+                &bytes[..order.section_limit(bytes, "CWDH", at)? as usize]
+            } else {
+                bytes
+            };
+            let first = order.word(table, "CWDH", at)?;
+            let last = order.word(table, "CWDH", at + 2)?;
             if last < first {
                 return Err(Error::Malformed("a CWDH block ends before it starts"));
             }
-            next = u32_at(bytes, "CWDH", at + 4)?;
+            next = order.offset(table, "CWDH", at + 4)?;
             let list = (0..u64::from(last - first) + 1)
-                .map(|i| width_at(bytes, at + 8 + 3 * i))
+                .map(|i| width_at(table, at + 8 + 3 * i))
                 .collect::<Result<_>>()?;
             widths.push(WidthBlock {
                 first,
@@ -335,35 +424,41 @@ impl Font {
         }
 
         let mut maps = Vec::new();
+        seen.clear();
         let mut next = cmap;
         while next != 0 {
-            if maps.len() > 0x10000 {
+            if !seen.insert(next) {
                 return Err(Error::Malformed("the CMAP chain does not end"));
             }
-            let at = section(bytes, "CMAP", next)?;
-            let first = u16_at(bytes, "CMAP", at)?;
-            let last = u16_at(bytes, "CMAP", at + 2)?;
+            let at = order.pointed_section(bytes, "CMAP", next)?;
+            let table = if bounded {
+                &bytes[..order.section_limit(bytes, "CMAP", at)? as usize]
+            } else {
+                bytes
+            };
+            let first = order.word(table, "CMAP", at)?;
+            let last = order.word(table, "CMAP", at + 2)?;
             if last < first {
                 return Err(Error::Malformed("a CMAP block ends before it starts"));
             }
-            let method = u16_at(bytes, "CMAP", at + 4)?;
-            next = u32_at(bytes, "CMAP", at + 8)?;
+            let method = order.word(table, "CMAP", at + 4)?;
+            next = order.offset(table, "CMAP", at + 8)?;
             let d = at + 12;
             let mapping = match method {
-                0 => Mapping::Direct(u16_at(bytes, "CMAP", d)?),
+                0 => Mapping::Direct(order.word(table, "CMAP", d)?),
                 1 => Mapping::Table(
                     (0..u64::from(last - first) + 1)
-                        .map(|i| u16_at(bytes, "CMAP", d + 2 * i))
+                        .map(|i| order.word(table, "CMAP", d + 2 * i))
                         .collect::<Result<_>>()?,
                 ),
                 2 => {
-                    let n = u64::from(u16_at(bytes, "CMAP", d)?);
+                    let n = u64::from(order.word(table, "CMAP", d)?);
                     Mapping::Scan(
                         (0..n)
                             .map(|i| {
                                 Ok((
-                                    u16_at(bytes, "CMAP", d + 2 + 4 * i)?,
-                                    u16_at(bytes, "CMAP", d + 4 + 4 * i)?,
+                                    order.word(table, "CMAP", d + 2 + 4 * i)?,
+                                    order.word(table, "CMAP", d + 4 + 4 * i)?,
                                 ))
                             })
                             .collect::<Result<_>>()?,
@@ -378,19 +473,79 @@ impl Font {
             });
         }
 
+        let metrics = if v4 { f + 1 } else { f + 20 };
+        let width = f + if v4 { 8 } else { 4 };
         Ok(Font {
-            font_type: u8_at(bytes, "FINF", f)?,
-            line_feed: u8_at(bytes, "FINF", f + 1)?,
-            alter_char: u16_at(bytes, "FINF", f + 2)?,
-            default_width: width_at(bytes, f + 4)?,
-            encoding: u8_at(bytes, "FINF", f + 7)?,
-            height: u8_at(bytes, "FINF", f + 20)?,
-            width: u8_at(bytes, "FINF", f + 21)?,
-            ascent: u8_at(bytes, "FINF", f + 22)?,
+            font_type: u8_at(finf, "FINF", f)?,
+            line_feed: if v4 {
+                order.word(finf, "FINF", f + 4)?
+            } else {
+                u16::from(u8_at(finf, "FINF", f + 1)?)
+            },
+            alter_char: order.word(finf, "FINF", width - 2)?,
+            default_width: width_at(finf, width)?,
+            encoding: u8_at(finf, "FINF", width + 3)?,
+            height: u8_at(finf, "FINF", metrics)?,
+            width: u8_at(finf, "FINF", metrics + 1)?,
+            ascent: u8_at(finf, "FINF", metrics + 2)?,
             sheets,
             widths,
             maps,
         })
+    }
+}
+
+impl<M> Font<M> {
+    fn map_metrics<N>(self, mut convert: impl FnMut(M) -> N) -> Font<N> {
+        let Font {
+            font_type,
+            line_feed,
+            alter_char,
+            default_width,
+            encoding,
+            height,
+            width,
+            ascent,
+            sheets,
+            widths,
+            maps,
+        } = self;
+        let Sheets {
+            cell_width,
+            cell_height,
+            baseline,
+            max_char_width,
+            format,
+            per_row,
+            rows,
+            width: sheet_width,
+            height: sheet_height,
+            data,
+        } = sheets;
+        Font {
+            font_type,
+            line_feed: convert(line_feed),
+            alter_char,
+            default_width,
+            encoding,
+            height,
+            width,
+            ascent,
+            sheets: Sheets {
+                cell_width,
+                cell_height,
+                baseline: convert(baseline),
+                max_char_width,
+                format,
+                per_row,
+                rows,
+                width: sheet_width,
+                height: sheet_height,
+                data,
+            },
+            widths,
+            maps,
+        }
     }
 
     /// The glyph of `code` as libctru's `fontGlyphIndexFromCodePoint` finds

@@ -1,6 +1,6 @@
 # title: Nintendo 3DS program and companion data structures
 # source: 3dbrew structures: https://3dbrew.org/wiki/3DSX_Format, https://3dbrew.org/wiki/NCCH, https://3dbrew.org/wiki/NCCH/Extended_Header, https://3dbrew.org/wiki/ExeFS, https://3dbrew.org/wiki/RomFS, https://3dbrew.org/wiki/SMDH, https://3dbrew.org/wiki/CRO0 (revision 23758), https://3dbrew.org/wiki/CRR0, https://3dbrew.org/wiki/BCFNT, https://3dbrew.org/wiki/CIA and https://3dbrew.org/wiki/NCSD.
-# scope: Documented structures grouped by purpose. A complete reader operation counts even if a separate loader operation is missing; reading a header does not imply using its policy fields or enforcing its access rules. Neither copied bytes nor recognized magic count as decoding a subordinate format. This is a decrypted-input measure; encryption, key processing, NAND images and hardware-only cartridge state are out of scope.
+# scope: Documented structures grouped by purpose. A complete reader operation counts even if a separate loader operation is missing; reading a header does not imply using its policy fields or enforcing its access rules. Neither copied bytes nor recognized magic count as decoding a subordinate format. Font rows cover reading, not drawing. This is a decrypted-input measure; encryption, key processing, NAND images and hardware-only cartridge state are out of scope.
 id	name	group
 3dsx.header	3DSX header, sizes, version and flags	3dsx
 3dsx.ext.smdh	Embedded SMDH descriptor and bytes	3dsx

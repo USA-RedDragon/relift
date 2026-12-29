@@ -1,6 +1,7 @@
 //! Prints what the readers find in a 3DSX, NCCH/CXI, SMDH or CRO file:
 //! `cargo run -p relift-3ds-formats --example inspect -- <file>`.
 
+use relift_3ds_formats::bcfnt::Font;
 use relift_3ds_formats::romfs::Kind;
 use relift_3ds_formats::{Cro, Ncch, RomFs, Smdh, X3dsx, x3dsx};
 
@@ -32,9 +33,21 @@ fn romfs(fs: &RomFs) -> Result<(), Box<dyn std::error::Error>> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: inspect <file.3dsx|.cxi|.smdh|.cro>")?;
+        .ok_or("usage: inspect <file.3dsx|.cxi|.smdh|.cro|.bcfnt|.bffnt>")?;
     let bytes = std::fs::read(&path)?;
-    if x3dsx::peek_magic(&bytes)? {
+    if matches!(bytes.get(..4), Some(b"CFNT" | b"FFNT")) {
+        let font = Font::parse_standalone(&bytes)?;
+        println!(
+            "Font: {} x {}, line feed {}, baseline {}; {} texture sheets, {} width blocks, {} character maps",
+            font.width,
+            font.height,
+            font.line_feed,
+            font.sheets.baseline,
+            font.sheets.data.len(),
+            font.widths.len(),
+            font.maps.len(),
+        );
+    } else if x3dsx::peek_magic(&bytes)? {
         let x = X3dsx::parse(&bytes)?;
         let h = x.header();
         println!(

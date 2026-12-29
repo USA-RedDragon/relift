@@ -2,6 +2,93 @@ use relift_3ds_formats::Error;
 use relift_3ds_formats::bcfnt::{CharMap, CharWidth, Font, Mapping, Sheets, WidthBlock};
 use relift_3ds_formats::sysfont;
 
+fn standalone_font_v4(big: bool) -> Vec<u8> {
+    let mut b = vec![0; 0xA8];
+    for (at, tag) in [
+        (0, b"FFNT"),
+        (0x14, b"FINF"),
+        (0x34, b"TGLP"),
+        (0x54, b"CWDH"),
+        (0x68, b"CMAP"),
+    ] {
+        b[at..at + 4].copy_from_slice(tag);
+    }
+    for (at, value) in [
+        (4, 0xFEFFu16),
+        (6, 0x14),
+        (0x10, 4),
+        (0x20, 0x134),
+        (0x22, 0x125),
+        (0x44, 0x103),
+        (0x46, 12),
+        (0x48, 2),
+        (0x4A, 3),
+        (0x4C, 32),
+        (0x4E, 64),
+        (0x5C, 0x125),
+        (0x5E, 0x125),
+        (0x70, 0x41),
+        (0x72, 0x42),
+        (0x74, 1),
+        (0x7C, 0x125),
+        (0x7E, 0x126),
+    ] {
+        let bytes = if big {
+            value.to_be_bytes()
+        } else {
+            value.to_le_bytes()
+        };
+        b[at..at + 2].copy_from_slice(&bytes);
+    }
+    for (at, value) in [
+        (8, 0x0400_0000u32),
+        (12, 0xA8),
+        (0x18, 0x20),
+        (0x28, 0x3C),
+        (0x2C, 0x5C),
+        (0x30, 0x70),
+        (0x38, 0x20),
+        (0x40, 4),
+        (0x50, 0xA0),
+        (0x58, 0x14),
+        (0x6C, 0x18),
+    ] {
+        let bytes = if big {
+            value.to_be_bytes()
+        } else {
+            value.to_le_bytes()
+        };
+        b[at..at + 4].copy_from_slice(&bytes);
+    }
+    b[0x1C..0x20].copy_from_slice(&[1, 17, 13, 11]);
+    b[0x24..0x28].copy_from_slice(&[0xFE, 4, 6, 1]);
+    b[0x3C..0x40].copy_from_slice(&[7, 9, 2, 6]);
+    b[0x64..0x67].copy_from_slice(&[0xFD, 4, 7]);
+    b[0xA0..].copy_from_slice(b"ABCDEFGH");
+    b
+}
+
+#[test]
+fn version_four_fonts_read_both_byte_orders() -> Result<(), Error> {
+    for big in [false, true] {
+        let bytes = standalone_font_v4(big);
+        let f = Font::parse_standalone(&bytes)?;
+        assert_eq!(
+            (u32::from(f.line_feed), u32::from(f.sheets.baseline)),
+            (0x134, 0x103)
+        );
+        assert_eq!((f.height, f.width, f.ascent), (17, 13, 11));
+        assert_eq!(f.default_width, cw(-2, 4, 6));
+        assert_eq!(f.char_width(0x125), cw(-3, 4, 7));
+        assert_eq!(f.glyph_index(0x42), Some(0x126));
+        assert_eq!(f.glyph_index(0x43), Some(0x125));
+        assert_eq!(f.sheets.format, 12);
+        assert_eq!(f.sheets.data, [b"ABCD".to_vec(), b"EFGH".to_vec()]);
+        assert!(Font::parse_standalone(&bytes[..bytes.len() - 1]).is_err());
+    }
+    Ok(())
+}
+
 fn cw(left: i8, glyph_width: u8, char_width: u8) -> CharWidth {
     CharWidth {
         left,

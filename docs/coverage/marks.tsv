@@ -349,7 +349,7 @@ runtime/guests/3ds/srv_fs.c	coverage	3ds/formats	romfs.buckets
 relift/tests/e2e_3ds_services.rs	coverage-test	3ds/formats	romfs.buckets
 guests/3ds/formats/src/smdh.rs	coverage	3ds/formats	smdh.header smdh.titles smdh.settings smdh.icons
 guests/3ds/formats/src/cro.rs	coverage	3ds/formats	cro.header cro.segments cro.exports cro.imports cro.relocs cro.hashes
-guests/3ds/formats/src/bcfnt.rs	coverage	3ds/formats	font.cfnt font.tglp font.cwdh font.cmap
+guests/3ds/formats/src/bcfnt.rs	coverage	3ds/formats	font.cfnt font.v4 font.be font.tglp font.cwdh font.cmap
 guests/3ds/formats/src/shared_font.rs	coverage	3ds/formats	font.cfnu
 guests/3ds/stage/src/lib.rs	coverage	3ds/formats	ncsd.header ncsd.partitions ncsd.contents
 guests/3ds/stage/src/cia.rs	coverage	3ds/formats	cia.header cia.index cia.ticket cia.tmd cia.contents cia.meta
