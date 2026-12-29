@@ -116,9 +116,15 @@ static int run(void)
         return 114;
     if (CALL(move_mount, tree, "", AT_FDCWD, "target", MOVE_MOUNT_F_EMPTY_PATH) || CALL(close, tree, 0, 0, 0, 0))
         return 95;
-    if (!marker(subdir, "marker", 'F', 0) || CALL(unlinkat, subdir, "marker", 0, 0, 0) ||
-        CALL(close, subdir, 0, 0, 0, 0) || CALL(unlinkat, AT_FDCWD, "target/scratch", AT_REMOVEDIR, 0, 0))
+    if (!marker(subdir, "marker", 'F', 0))
         return 115;
+    if (CALL(renameat, AT_FDCWD, "target/scratch", AT_FDCWD, "target/renamed", 0) ||
+        CALL(mkdirat, AT_FDCWD, "target/scratch", 0700, 0, 0) || !marker(AT_FDCWD, "target/scratch/marker", 'R', 1))
+        return 116;
+    if (!marker(subdir, "marker", 'F', 0) || CALL(unlinkat, subdir, "marker", 0, 0, 0) ||
+        CALL(close, subdir, 0, 0, 0, 0) || CALL(unlinkat, AT_FDCWD, "target/renamed", AT_REMOVEDIR, 0, 0) ||
+        !marker(AT_FDCWD, "target/scratch/marker", 'R', 0))
+        return 117;
     if (!marker(AT_FDCWD, "target/unattached", 'C', 0) || CALL(umount2, "target", 0, 0, 0, 0))
         return 96;
     static const char done[] = "detached tree paths and child mounts: ok\n";

@@ -1033,15 +1033,49 @@ static lx_fd_object *tree_dir(const lx_fd *file)
     return file->object && file->object->type == LX_FD_DETACHED_MOUNT ? file->object : NULL;
 }
 
+static bool tree_dir_rebase(const lx_fd *file, lx_fd_object *tree, char base[PATH_CAP])
+{
+    char backing[PATH_CAP], actual[PATH_CAP];
+    lx_mnt_hit hit;
+    strcpy(base, file->tree_anchor->path);
+    for (;;) {
+        if (lx_detached_map(tree->data, base, backing, sizeof backing, &hit) < 0 || hit.id != file->mount_id)
+            return false;
+        if (hit.at_root)
+            break;
+        char *slash = strrchr(base, '/');
+        if (!slash || !slash[1])
+            return false;
+        if (slash == base)
+            slash++;
+        *slash = 0;
+    }
+    if (hio_fd_path(file->host, actual, sizeof actual) < 0)
+        return false;
+    size_t n = strlen(backing);
+    if (n == 1 && backing[0] == '/')
+        n = 0;
+    if (strncmp(actual, backing, n) || (actual[n] && actual[n] != '/'))
+        return false;
+    const char *suffix = actual + n;
+    size_t prefix = (base[1] || !*suffix) ? strlen(base) : 0;
+    size_t len = strlen(suffix);
+    if (prefix + len >= PATH_CAP)
+        return false;
+    memcpy(base + prefix, suffix, len + 1);
+    return true;
+}
+
 static int64_t tree_walk(const lx_fd *file, lx_fd_object *tree, const char *path, char out[PATH_CAP],
                          bool follow, char *resolved, bool *inside)
 {
-    const char *base = file->tree_anchor ? file->tree_anchor->path : "/";
+    char base[PATH_CAP] = "/";
     if (file->tree_anchor) {
         char host[PATH_CAP], checked[PATH_CAP];
         bool still_inside;
         l_stat held, current;
-        if (mnt_walk_from(base, host, sizeof host, true, checked, tree->data, "/", &still_inside) < 0 ||
+        if (!tree_dir_rebase(file, tree, base) ||
+            mnt_walk_from(base, host, sizeof host, true, checked, tree->data, "/", &still_inside) < 0 ||
             !still_inside || strcmp(base, checked) || lx_mnt_last().id != file->mount_id ||
             hio_fstat(file->host, &held) < 0 || hio_stat(HIO_CWD, host, true, &current) < 0 ||
             held.st_dev != current.st_dev || held.st_ino != current.st_ino)
