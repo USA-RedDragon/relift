@@ -101,3 +101,32 @@ fn a_writer_found_in_a_later_cold_pass_does_not_leave_a_stale_fetch_gap() {
     assert!(result.instructions.keys().any(|loc| loc.addr == 0xC800));
     assert!(result.unresolved.is_empty());
 }
+
+#[test]
+fn a_later_writer_completes_the_opcode_after_a_known_ram_prefix() {
+    let result = report(
+        &[
+            0xF3, 0x31, 0xF0, 0xDF, 0x3E, 0xED, 0x32, 0x00, 0xC8, 0x3A, 0x00, 0xC1, 0xB7, 0xCA,
+            0x00, 0xC8, 0x3A, 0x01, 0xC1, 0xB7, 0xC2, 0x22, 0x00, 0x3E, 0x44, 0x32, 0x01, 0xC8,
+            0x21, 0x18, 0xFE, 0x22, 0x02, 0xC8, 0x18, 0xFE,
+        ],
+        false,
+    );
+    assert!(!result.stats.truncated);
+    assert!(result.instructions.keys().any(|loc| loc.addr == 13));
+    assert!(result.instructions.keys().any(|loc| loc.addr == 25));
+    assert!(result.instructions.keys().any(|loc| loc.addr == 31));
+    assert!(
+        result.instructions.iter().any(|(loc, &len)| {
+            loc.addr == 0xC800
+                && len == 2
+                && matches!(&loc.src, relift_sms_analyze::CodeSrc::Ram { bytes } if bytes.as_slice() == [0xED, 0x44])
+        }),
+        "the later writer must complete the known prefix"
+    );
+    assert!(result.instructions.keys().any(|loc| loc.addr == 0xC802));
+    assert!(
+        result.unresolved.is_empty(),
+        "late prefix completion left a stale gap"
+    );
+}
