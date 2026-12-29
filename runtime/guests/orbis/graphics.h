@@ -10,6 +10,7 @@
 typedef struct rl_orbis_graphics_pair {
     const rl_orbis_graphics *vertex, *pixel;
     const rl_orbis_graphics *diagnostic_vertex, *diagnostic_pixel;
+    const rl_orbis_indirect *pixel_snapshot_images;
     bool use_param_spv, rectangle_param1, vrs_start;
     char error[2048];
 } rl_orbis_graphics_pair;

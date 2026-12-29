@@ -213,7 +213,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))))
+        if (v->dx10_clamp_key != expected || (clamp && !v->pixel_load_count &&
+            !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
@@ -379,7 +380,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned multiplier = RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
     unsigned sample = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
     bool early = !kill && p->written[RL_PM4_CONTEXT][0xA203 - p->profile->ranges[RL_PM4_CONTEXT].first] &&
-                 (ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
+                 (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     bool vrs_checked = false;
@@ -458,6 +459,41 @@ bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair)
     return true;
 }
 
+static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_orbis_pm4 *p,
+                                      rl_orbis_graphics_pair *pair, bool param)
+{
+    const rl_orbis_graphics *ps = pair->pixel;
+    const uint32_t image_bits = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
+    const uint32_t input = param ? RL_ORBIS_PS_PERSP_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS;
+    const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
+    const rl_orbis_indirect *record = NULL;
+    if (program->indirect_count && !program->indirect)
+        issue(pair, "missing indirect descriptor table");
+    for (size_t i = 0; program->indirect && i < program->indirect_count; i++) {
+        const rl_orbis_indirect *entry = &program->indirect[i];
+        if (entry->row >= program->graphics_count)
+            issue(pair, "indirect descriptor row outside catalog");
+        else if (&program->graphics[entry->row] == ps) {
+            if (record)
+                issue(pair, "duplicate indirect descriptor row");
+            record = entry;
+        }
+    }
+    if (images ? (!record || record->version != 7 || !record->load_count || record->load_count > 4) : record != NULL)
+        issue(pair, "PS snapshot image record");
+    pair->pixel_snapshot_images = record;
+    if (ps->requirements != (input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0)) ||
+        !ps->pixel_load_count || !ps->pixel_loads || ps->color_format != 4 || ps->ps_input_addr != (param ? 2u : 0u) ||
+        ps->wave_size != 64 || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+        ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
+        rl_orbis_pm4_reg(p, 0xA1B8) || (!param && rl_orbis_pm4_reg(p, 0xA1B6)))
+        issue(pair, "PS snapshot launch requirements");
+    if (param)
+        parameter_channels(pair);
+    single_sample_state(p, pair, false);
+    return param ? input : 0;
+}
+
 const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
                                           rl_orbis_primitive primitive, rl_orbis_graphics_pair *pair)
 {
@@ -475,6 +511,9 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
+        bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
+        if (snapshot)
+            ps = snapshot_requirements(program, p, pair, param);
         if ((ps & RL_ORBIS_PS_MULTIPLIER) && !(ps & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))) {
             if (ps != (RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW) ||
                 (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 || pair->pixel->color_format != 4 ||
@@ -632,7 +671,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         if (param != !!mode || (!param && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
             issue(pair, "mismatched PARAM0 stages");
         bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
-        bool inline_ngg = stage == 2 && (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER);
+        bool inline_ngg = !snapshot && stage == 2 && (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER);
         if (inline_ngg && (ngg_params == 2 || dense_sampler)) {
             if (!inline_multi && primitive == RL_ORBIS_PRIM_RECTANGLES) {
                 rl_orbis_graphics_rectangle_parameters(pair);

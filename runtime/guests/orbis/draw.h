@@ -18,6 +18,9 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
 bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64]);
 
+bool rl_orbis_pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          const rl_orbis_graphics *ps, const uint32_t *user, uint32_t flat[128]);
+
 /** @brief Private transfer selector, distinct from RDNA swizzle modes. */
 enum { RL_ORBIS_CI_DEPTH_1D = 0x105 };
 
@@ -49,6 +52,7 @@ typedef struct rl_orbis_draw_programs {
     bool rectangle_param1;
     uint32_t texture_count;
     const uint32_t *fragment_shadow;
+    uint32_t texture_version;
 } rl_orbis_draw_programs;
 
 enum {

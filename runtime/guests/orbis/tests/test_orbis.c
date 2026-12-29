@@ -1989,7 +1989,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (rl_ld32(mem, DATA + 0x64) == 7)
+                if (rl_ld32(mem, DATA + 0x64) == 0x534E4150u)
+                    expected = rl_ld32(mem, DATA + 0x78);
+                else if (rl_ld32(mem, DATA + 0x64) == 7)
                     expected = UINT32_MAX;
                 else if (rl_ld32(mem, DATA + 0x64) == 8)
                     expected = 0xFFFF0000u;
@@ -2088,6 +2090,19 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4) != (x < 16 ? 0xFF0000FFu : 0))
                     done = false;
     }
+    if (done && rl_ld32(mem, DATA + 0x74) == 0x534E4150u) {
+        rl_st32(mem, DATA + 0xB00, 0x3E800000u);
+        rl_st32(mem, FENCE, 0);
+        c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
+        CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+        done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
+        for (unsigned y = 0; y < 16; y++)
+            for (unsigned x = 0; x < 64; x++)
+                if (rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4) != (x < 16 ? 0x40004000u : 0))
+                    done = false;
+    }
+    if (done && rl_ld32(mem, DATA + 0x64) == 0x534E4150u)
+        fprintf(stderr, "PS snapshot device: %s\n", rl_vkdev()->name);
     if (done && perspective_test)
         fprintf(stderr, "%s exact RGBA8: %s\n", perspective_test, rl_vkdev()->name);
     if (done && rl_ld32(mem, DATA + 0x7C))
@@ -8540,6 +8555,154 @@ TEST(orbis_gfx10_submit_graphics_indexed_early)
 TEST(orbis_gfx10_submit_graphics_indexed_live)
 {
     submit_graphics(GFX_INDEXED_LIVE);
+}
+
+TEST(orbis_gfx10_submit_graphics_snapshot)
+{
+#include "graphics_spv.inc"
+#include "pixel_snapshot_spv.inc"
+    CHECK_EQ(Pixel[0], 0x07230203u);
+    static const uint32_t vs[] = {
+        0x36020081, 0x2c040081, 0x4c020280, 0x4c040480, 0x360202ff, 0xffc00000, 0x360404ff, 0xffc00000,
+        0x3a0202f3, 0x3a0404f3, 0x7e060280, 0x7e0802f2, 0xf80008cf, 0x04030201, 0xbf810000,
+    };
+    static const uint32_t ps[] = { 0xbf810000 };
+    static const struct { const uint32_t *spv; size_t bytes; uint32_t rgba; } cases[] = {
+        { SnapshotPixel0, sizeof SnapshotPixel0, 0xff00ff00 },
+        { SnapshotPixel1, sizeof SnapshotPixel1, 0xff0000ff },
+        { SnapshotPixel2, sizeof SnapshotPixel2, 0xff0055ff },
+        { SnapshotPixel3, sizeof SnapshotPixel3, 0xffff55ff },
+        { SnapshotPixel4, sizeof SnapshotPixel4, 0x80ff55ff },
+    };
+    static const uint32_t commands[] = {
+        0xC0002F00, 1, 0xC0017A00, 0x10000242, 4,
+        0xC0047600, 0x48, SHADER >> 8, 0, 0x8F0000, 0,
+        0xC0077600, 8, (SHADER + 0x200) >> 8, 0, 0x2C0000, 6, DATA + 0xB00, 0, 1,
+        0xC0016900, 0x019, 0, 0xC0016900, 0x212, 0, 0xC0017900, 0x263, 0,
+        0xC0016900, 0x2D5, 1u << 23, 0xC0016900, 0x1C5, 4,
+        0xC0036900, 0x204, 1u << 19, 0, 0x43F,
+        0xC0066900, 0x10F, 0x41000000, 0x41000000, 0x41000000, 0x41000000, 0x3F800000, 0,
+        0xC0026900, 0x0C, 0, 0x00100010, 0xC0026900, 0x81, 0x80000000, 0x00100010,
+        0xC0026900, 0x90, 0x80000000, 0x00100010, 0xC0016900, 0x202, 0xCC0010,
+        0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x318, (DATA + 0x1000) >> 8,
+        0xC0016900, 0x31C, 10 << 2, 0xC0016900, 0x3B0, (15 << 14) | 15,
+        0xC0016900, 0x3B8, 1 << 24, 0xC0012D00, 3, 2,
+        0xC0064900, 0x514, 1u << 29, FENCE, 0, 0x12345678, 0, 0,
+    };
+    rl_orbis_pixel_load loads[9] = { { .root = 1, .words = 1 } };
+    rl_orbis_graphics rows[] = {
+        { vs, Vertex, sizeof vs, sizeof Vertex, 3, 0, 0x8F0000, 0, 0, 32, .source = SHADER },
+        { ps, SnapshotPixel0, sizeof ps, sizeof SnapshotPixel0, 1, 3, 0x2C0000, 0, 4, 64,
+          .dx10_clamp_key = 2, .pixel_loads = loads, .pixel_load_count = 1 },
+    };
+    rl_orbis_indirect proof = { .row = 1, .version = 7 };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint8_t memory[0x3000] = { 0 };
+    segs[1].data = memory;
+    segs[1].data_size = sizeof memory;
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("UglJIZjGssM", &nid));
+    rl_orbis_import imports[] = { { SLOT_MISSING, nid, "libSceAgcDriver", "libSceAgcDriver" },
+                                  { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    p.graphics = rows;
+    p.graphics_count = 2;
+    p.indirect = &proof;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    const uint64_t addr = WORDS, record = DCB;
+    const uint32_t command_count = sizeof commands / 4;
+    memcpy(memory + 0x40, &record, 8);
+    memcpy(memory + (DCB - DATA), &addr, 8);
+    memcpy(memory + (DCB - DATA) + 8, &command_count, 4);
+    memcpy(memory + (WORDS - DATA), commands, sizeof commands);
+    memcpy(memory + (SHADER - DATA), vs, sizeof vs);
+    memcpy(memory + (SHADER - DATA) + 0x200, ps, sizeof ps);
+    memcpy(memory + 0xB00, (uint32_t[]){ 0x3f800000 }, 4);
+    memcpy(memory + 0x64, (uint32_t[]){ 0x534E4150u }, 4);
+    memory[0x48] = memory[0x4C] = 1;
+    static const uint32_t texels[] = { 0xff0000ff, 0xff000055, 0xff0000ff, 0xff000080 };
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned offset = 0x20 + i * 0x40, address = DATA + 0x2000 + i * 0x100;
+        loads[1 + 2 * i] = (rl_orbis_pixel_load){ .root = 1, .words = 8, .byte_offset = offset };
+        loads[2 + 2 * i] = (rl_orbis_pixel_load){ .root = 1, .words = 4, .byte_offset = offset + 32 };
+        proof.samples[i].image_sgpr = 1 + 12 * i;
+        proof.samples[i].dimension = 1;
+        memcpy(memory + 0xB00 + offset, (uint32_t[]){ address >> 8, 56u << 20, 1u << 31, 0x90000fac, 0, 0, 0, 0 }, 32);
+        memcpy(memory + 0xB00 + offset + 32, (uint32_t[]){ 18 | (1u << 27), 0, 0, 0 }, 16);
+        memcpy(memory + (address - DATA), &texels[i], 4);
+    }
+    for (unsigned n = 0; n <= 4; n++) {
+        rows[1].requirements = RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_NO_LIVE_INPUTS;
+        rows[1].spv = cases[n].spv;
+        rows[1].spv_bytes = cases[n].bytes;
+        rows[1].pixel_load_count = 1 + 2 * n;
+        memcpy(memory + 0x78, &cases[n].rgba, 4);
+        memcpy(memory + 0x74, (uint32_t[]){ n ? 0 : 0x534E4150u }, 4);
+        p.indirect_count = !!n;
+        proof.load_count = n;
+        if (n) {
+            rows[1].requirements |= RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER |
+                                    RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_INDIRECT;
+            if (n > 1)
+                proof.samples[n - 2].inline_sampler[0] = 9 + 12 * (n - 2);
+            proof.samples[n - 1].inline_sampler[0] = UINT32_MAX;
+            loads[2 * n].guard = 3;
+            loads[2 * n].value = 1;
+            if (n > 1)
+                loads[2 * n - 2].guard = 0;
+        }
+        int rc = in_child(run_it, &a, out, sizeof out);
+        if (rc == 35 || rc == 36) {
+            (void)T_NEED_VK(rc == 35 ? 0 : -1);
+            return;
+        }
+        if (rc != 33)
+            fprintf(stderr, "snapshot %u images: %s\n", n, out);
+        CHECK_EQ(rc, 33);
+        const char *prefix = "PS snapshot device: ";
+        const char *device = strstr(out, prefix);
+        CHECK(device);
+        device += strlen(prefix);
+        if (n == 4)
+            fprintf(stderr, "PS snapshot: exact RGBA8 with zero through four images on %.*s\n",
+                    (int)strcspn(device, "\n"), device);
+        if (n) {
+            const rl_orbis_indirect accepted = proof;
+            proof.samples[n - 1].image_sgpr = 121;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+            CHECK(strstr(out, "PS snapshot image source"));
+            proof = accepted;
+            proof.samples[n - 1].inline_sampler[0] = 9 + 12 * (n - 1);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+            CHECK(strstr(out, "PS snapshot sampler source"));
+            proof = accepted;
+            if (n == 1) {
+                proof.samples[0].dimension = 2;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+                CHECK(strstr(out, "PS snapshot image slot metadata"));
+                proof = accepted;
+                proof.version = 6;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+                CHECK(strstr(out, "PS snapshot image record"));
+                proof = accepted;
+                proof.load_count = 5;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+                CHECK(strstr(out, "PS snapshot image record"));
+                proof = accepted;
+                memcpy(memory + 0xB20 + 20, (uint32_t[]){ 16 }, 4);
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+                CHECK(strstr(out, "PS snapshot requires a single image level"));
+                memset(memory + 0xB20 + 20, 0, 4);
+            }
+        }
+    }
+    printf("PS snapshot: exact RGBA8 with zero through four images\n");
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)

@@ -336,6 +336,116 @@ TEST(orbis_graphics_ordered_vertex_tables)
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_graphics_pixel_loads)
+{
+    enum { ROOT = 0x600000, BUF = 0x800000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(BUF, RL_ORBIS_PAGE, rw), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rl_orbis_read;
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7 };
+    rl_orbis_pixel_load loads[] = {
+        { .root = 1, .words = 4 },
+        { .root = 33, .words = 2, .buffer = true, .index = 3, .shift = 2, .byte_offset = 4, .guard = 4, .value = 7, .equal = 1 },
+    };
+    rl_orbis_graphics s = { .stage = 1, .user_sgprs = 4, .pixel_loads = loads, .pixel_load_count = 2 };
+    uint32_t user[4] = { ROOT, 0, 2, 7 }, flat[128] = { 0 };
+    CHECK(rl_orbis_write(ROOT, (uint32_t[]){ BUF, 0x10000, 20, UINT32_MAX }, 16));
+    CHECK(rl_orbis_write(BUF + 12, (uint32_t[]){ 42, 57 }, 8));
+    unsigned reg = 0x2C0C - p->profile->ranges[RL_PM4_SH].first;
+    for (unsigned i = 0; i < 4; i++)
+        p->written[RL_PM4_SH][reg + i] = true;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar memory order"));
+    p->ordered_memory = true;
+    p->error[0] = 0;
+    CHECK(rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK_EQ(flat[4], 42);
+    CHECK_EQ(flat[5], 57);
+    CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 19 }, 4));
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar buffer bounds"));
+    p->error[0] = 0;
+    user[3] = 0;
+    CHECK(rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK_EQ(flat[4], 0);
+    CHECK_EQ(flat[5], 0);
+    loads[1].guard = 37;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar guard"));
+    loads[1].guard = 4;
+    user[3] = 7;
+    CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 20 }, 4));
+    const rl_orbis_pixel_load expected = loads[1];
+    const struct { rl_orbis_pixel_load load; const char *reason; } cases[] = {
+        { { .root = 36, .words = 2, .buffer = true }, "missing root or index" },
+        { { .root = 33, .words = 2, .buffer = true, .index = 37 }, "missing root or index" },
+        { { .root = 33, .words = 2, .guard = 161 }, "PS scalar guard" },
+        { { .root = 33, .words = 2, .buffer = true, .index = 3, .shift = 31 }, "PS scalar offset" },
+        { { .root = 33, .words = 2, .buffer = true, .byte_offset = 1 }, "PS scalar offset" },
+        { { .root = 33, .words = 3 }, "PS scalar load shape" },
+        { { .root = 33, .words = 2, .shift = 1 }, "PS scalar load shape" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        p->error[0] = 0;
+        loads[1] = cases[i].load;
+        CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+        CHECK(strstr(p->error, cases[i].reason));
+    }
+    loads[1] = expected;
+    p->error[0] = 0;
+    p->written[RL_PM4_SH][reg + 2] = false;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "missing root or index"));
+    p->written[RL_PM4_SH][reg + 2] = true;
+    p->error[0] = 0;
+    d.color[0].image = (rl_orbis_attachment){ .address = BUF + 16, .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "overlaps color"));
+    p->error[0] = 0;
+    d.color[0].image = (rl_orbis_attachment){ 0 };
+    d.depth.stencil_test = true;
+    d.depth.stencil = (rl_orbis_attachment){ .address = BUF + 16, .pitch = 4, .storage_rows = 1 };
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "overlaps depth"));
+    d.depth.stencil_test = false;
+    p->error[0] = 0;
+    d.color[0].dcc_base = BUF + 16;
+    d.color[0].dcc_bytes = 4;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "overlaps color DCC"));
+    d.color[0].dcc_bytes = 0;
+    static const struct { uint32_t lo, hi, count; const char *reason; } bad[] = {
+        { BUF + 1, 0, 20, "address or alignment" },
+        { BUF + RL_ORBIS_PAGE, 0, 20, "requires one readable block" },
+        { 0xfffffff0u, 0xffffu, 20, "buffer bounds or stride" },
+        { BUF, 0x20000u, 20, "buffer bounds or stride" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        p->error[0] = 0;
+        CHECK(rl_orbis_write(ROOT, (uint32_t[]){ bad[i].lo, bad[i].hi, bad[i].count, 0 }, 16));
+        CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+        CHECK(strstr(p->error, bad[i].reason));
+    }
+    CHECK(rl_orbis_write(ROOT, (uint32_t[]){ BUF, 0, 20, 0 }, 16));
+    const rl_orbis_pixel_load guarded[] = {
+        loads[0], loads[1], { .root = 33, .words = 1, .buffer = true, .index = 37 },
+    };
+    s.pixel_loads = guarded;
+    s.pixel_load_count = 3;
+    user[3] = 0;
+    p->error[0] = 0;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "missing root or index"));
+    CHECK_EQ(flat[4], 0);
+    CHECK_EQ(flat[5], 0);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_matrix_constants)
 {
     enum { ROOT = 0x600000, BUF = 0x800000, PTR = 0x900000 };

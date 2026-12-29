@@ -354,6 +354,13 @@ typedef struct rl_orbis_vertex_tables {
     uint32_t indexed_narrow_mask;
 } rl_orbis_vertex_tables;
 
+/** @brief One-based sources: 1..32 user SGPRs, 33..160 earlier snapshot words.
+ * Zero index or guard means absent. Offset = byte_offset + (index value << shift). */
+typedef struct rl_orbis_pixel_load {
+    uint32_t root, words, byte_offset, index, shift, guard, value, equal;
+    bool buffer;
+} rl_orbis_pixel_load;
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -385,6 +392,8 @@ typedef struct rl_orbis_graphics {
     const char *rect_param_error;
     bool texture_explicit_lod;
     uint32_t shader_mask;
+    const rl_orbis_pixel_load *pixel_loads;
+    uint32_t pixel_load_count;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {
