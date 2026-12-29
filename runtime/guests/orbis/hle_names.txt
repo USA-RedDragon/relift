@@ -397,6 +397,10 @@ scePadOpen
 scePadClose
 scePadReadState
 sceCommonDialogInitialize
+sceShareInitialize
+sceShareRegisterContentEventCallback
+sceShareTerminate
+sceShareUnregisterContentEventCallback
 sceSigninDialogInitialize
 sceSigninDialogTerminate
 sceSigninDialogUpdateStatus

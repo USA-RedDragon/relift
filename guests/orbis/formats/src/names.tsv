@@ -4831,6 +4831,10 @@ sceSaveDataInitialize3	relift
 sceSaveDataSetSaveDataMemory2	relift
 sceSaveDataSetupSaveDataMemory2	relift
 sceSaveDataTerminate	relift
+sceShareInitialize	relift
+sceShareRegisterContentEventCallback	relift
+sceShareTerminate	relift
+sceShareUnregisterContentEventCallback	relift
 sceSigninDialogInitialize	relift
 sceSigninDialogTerminate	relift
 sceSigninDialogUpdateStatus	relift

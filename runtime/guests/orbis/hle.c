@@ -787,10 +787,6 @@ static const struct {
     { UINT64_C(0xd7c076352d72f545), 19, "sceRtcGetCurrentTick" },
     { UINT64_C(0x6c311554fe1b4e34), 19, "sceRtcSetTime_t" },
     { UINT64_C(0x60188875c0cfaf1b), 20, "sceShareFeaturePermit" },
-    { UINT64_C(0x9c10c3eba922156f), 20, "sceShareInitialize" },
-    { UINT64_C(0x4b282793d76be564), 20, "sceShareRegisterContentEventCallback" },
-    { UINT64_C(0xd082f591e20d1314), 20, "sceShareTerminate" },
-    { UINT64_C(0x2a7b1f1ca999a850), 20, "sceShareUnregisterContentEventCallback" },
     { UINT64_C(0x9a56067e6a84ddf4), 21, "sceSigninDialogInitialize" },
     { UINT64_C(0x2d79664ba3ef25d5), 21, "sceSigninDialogTerminate" },
     { UINT64_C(0x070df59624c54f70), 21, "sceSigninDialogUpdateStatus" },
@@ -2035,6 +2031,7 @@ static int run_program(void *arg)
     rl_orbis_ajm_reset();
     rl_orbis_audio_out_reset();
     rl_orbis_voice_reset();
+    rl_orbis_share_reset();
     rl_orbis_avplayer_reset();
     rl_orbis_cxx_reset();
     rl_orbis_coredump_reset();

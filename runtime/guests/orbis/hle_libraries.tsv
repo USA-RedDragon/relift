@@ -132,6 +132,10 @@ sceAudioOutOutputs	libSceAudioOut	both
 sceAudioOutSetMixLevelPadSpk	libSceAudioOut	ps5
 sceAudioOutSetVolume	libSceAudioOut	both
 sceCommonDialogInitialize	libSceCommonDialog	ps5
+sceShareInitialize	libSceShare	ps5
+sceShareRegisterContentEventCallback	libSceShare	ps5
+sceShareTerminate	libSceShare	ps5
+sceShareUnregisterContentEventCallback	libSceShare	ps5
 sceSigninDialogInitialize	libSceSigninDialog	ps5
 sceSigninDialogTerminate	libSceSigninDialog	ps5
 sceSigninDialogUpdateStatus	libSceSigninDialog	ps5

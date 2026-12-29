@@ -273,6 +273,7 @@ static const char *const g_imports[] = {
     "sceRtcSetTick", "sceRtcSetTime_t",
     "scePadIsRemoteController",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
+    "sceShareInitialize", "sceShareRegisterContentEventCallback", "sceShareTerminate", "sceShareUnregisterContentEventCallback",
     "sceSigninDialogInitialize", "sceSigninDialogTerminate", "sceSigninDialogUpdateStatus",
     "sceWebBrowserDialogInitialize", "sceWebBrowserDialogOpen",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
@@ -21466,6 +21467,121 @@ TEST(orbis_ps5_entitlement_empty_count_requires_exact_local_control)
         } else {
             CHECK(seen == NULL);
             CHECK(strstr(out, i == 8 ? "0x4c5c94f8a141bf9e" : "sceNpEntitlementAccessGetAddcontEntitlementInfoList") != NULL);
+        }
+    }
+}
+
+enum { SHARE_INIT = SLOTS + 0x80, SHARE_REG = SLOTS + 0x88, SHARE_UNREG = SLOTS + 0x90, SHARE_END = SLOTS + 0x98 };
+static unsigned share_mode;
+static unsigned share_callback_calls;
+
+static uint64_t share_unexpected_callback(rl_ctx *c, uint8_t *mem)
+{
+    ++share_callback_calls;
+    return pop64(c, mem);
+}
+
+static uint64_t share_probe(rl_ctx *c, uint8_t *mem)
+{
+    rl_log(RL_LOG_WARN, "share-test", "entered authored Share fixture");
+#define SHARE_CALL(slot, a, b, d, wanted) do { \
+        c->r[RL_X64_RDI] = (a); c->r[RL_X64_RSI] = (b); c->r[RL_X64_RDX] = (d); \
+        CALL_SLOT(slot, CODE + 4, CODE); \
+        if (c->r[RL_X64_RAX] != (wanted)) \
+            return rl_guest_fatal(c, "share-test", "unexpected result 0x%" PRIx64, c->r[RL_X64_RAX]); \
+    } while (0)
+    uint64_t record[] = { CODE + 8, CODE + 16, 0, 0, 0, 0, UINT64_C(0x8675309867530986) };
+    uint64_t after[sizeof record / sizeof *record];
+    if (!rl_orbis_write(MSG, record, sizeof record))
+        return rl_guest_fatal(c, "share-test", "could not seed the callback record");
+    if (share_mode == 4)
+        SHARE_CALL(SHARE_REG, MSG, 0, 0, 0);
+    SHARE_CALL(SHARE_INIT, 0x20000, share_mode == 3 ? 701 : 700, 0x1fff, 0);
+    SHARE_CALL(SHARE_INIT, 0x20000, 700, 0x1fff, UINT32_C(0x8196000d));
+    SHARE_CALL(SHARE_INIT, 0x20000, 700, 0x1fff, UINT32_C(0x8196000d));
+    if (share_mode == 6)
+        SHARE_CALL(SHARE_UNREG, 0, 0, 0, UINT32_C(0x81960002));
+    if (share_mode == 7) {
+        record[5] = 1;
+        if (!rl_orbis_write(MSG, record, sizeof record))
+            return rl_guest_fatal(c, "share-test", "could not seed bad reserved bytes");
+    }
+    SHARE_CALL(SHARE_REG, MSG, 0, 0, 0);
+    if (!rl_orbis_read(MSG, after, sizeof after) || memcmp(record, after, sizeof record))
+        return rl_guest_fatal(c, "share-test", "registration changed its record or guard");
+    if (share_mode == 5) {
+        record[1] = CODE + 8;
+        if (!rl_orbis_write(MSG, record, sizeof record))
+            return rl_guest_fatal(c, "share-test", "could not seed a changed callback");
+    }
+    SHARE_CALL(SHARE_REG, MSG, 0, 0, UINT32_C(0x81960002));
+    SHARE_CALL(SHARE_UNREG, 0, 0, 0, UINT32_C(0x81960002));
+    SHARE_CALL(SHARE_END, 0, 0, 0, 0);
+    if (share_mode == 8)
+        SHARE_CALL(SHARE_END, 0, 0, 0, 0);
+    if (share_mode == 9)
+        SHARE_CALL(SLOT_MISSING, 0, 0, 0, 0);
+    if (share_callback_calls)
+        return rl_guest_fatal(c, "share-test", "offline Share delivered a callback");
+    SHARE_CALL(SLOT_EXIT, 43, 0, 0, 0);
+#undef SHARE_CALL
+    return rl_guest_fatal(c, "share-test", "_exit returned");
+}
+
+static int share_child(void *arg)
+{
+    share_mode = *(unsigned *)arg;
+    share_callback_calls = 0;
+    const char *setting = share_mode == 1 ? "" : share_mode == 2 ? "share-offline-suffix" : "other,share-offline,another";
+    if (setenv("RELIFT_ORBIS_ASSUME", setting, 1))
+        return 78;
+    const char *lib = "libSceShare";
+    rl_orbis_import imports[] = {
+        { SHARE_INIT, UINT64_C(0x9c10c3eba922156f), lib, lib },
+        { SHARE_REG, UINT64_C(0x4b282793d76be564), lib, lib },
+        { SHARE_UNREG, UINT64_C(0x2a7b1f1ca999a850), lib, lib },
+        { SHARE_END, UINT64_C(0xd082f591e20d1314), lib, lib },
+        { SLOT_MISSING, UINT64_C(0x12b1fab4a4bb7f31), lib, lib },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof *imports, NULL, 0);
+    p.gfx10 = share_mode != 10;
+    const rl_fn_entry entries[] = {
+        { CODE, 8, 0, share_probe },
+        { CODE + 8, 8, 0, share_unexpected_callback },
+        { CODE + 16, 8, 0, share_unexpected_callback },
+    };
+    g_unit.fns = entries;
+    g_unit.fn_count = sizeof entries / sizeof *entries;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_share_offline_measured_sequence)
+{
+    const char *stops[] = {
+        NULL, "sceShareInitialize", "sceShareInitialize", "sceShareInitialize",
+        "sceShareRegisterContentEventCallback", "sceShareRegisterContentEventCallback",
+        "sceShareUnregisterContentEventCallback", "sceShareRegisterContentEventCallback",
+        "sceShareTerminate", "sceShareCaptureScreenshot", "0x9c10c3eba922156f",
+    };
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; ++i) {
+        char out[8192];
+        int rc = in_child(share_child, &i, out, sizeof out);
+        if (rc != (stops[i] ? 70 : 43))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered authored Share fixture") != NULL);
+        CHECK_EQ(rc, stops[i] ? 70 : 43);
+        if (stops[i])
+            CHECK(strstr(out, stops[i]) != NULL);
+        const char warning[] = "assuming offline Share startup without callback delivery";
+        const char *seen = strstr(out, warning);
+        if (!i) {
+            CHECK(seen != NULL);
+            CHECK(strstr(seen + sizeof warning - 1, warning) == NULL);
+        } else if (i <= 4 || i == 10) {
+            CHECK(seen == NULL);
         }
     }
 }
