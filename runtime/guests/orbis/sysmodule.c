@@ -75,7 +75,7 @@ static struct sysmodule *find_module(uint32_t id)
 uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
 {
     const uint32_t id = (uint32_t)k->a[0];
-    if (id == 0 || id == 0x7fff || invalid_module(id))
+    if (rl_orbis_ps5_space() && (id == 0 || id == 0x7fff || invalid_module(id)))
         return SYSMODULE_INVALID;
     struct sysmodule *m = find_module(id);
     const char *name = m ? m->name : NULL;
@@ -85,6 +85,11 @@ uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k)
     if (bundled != RL_COMPANION_ABSENT)
         rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded",
                                          "bundled module status is not verified", name);
+    if (!rl_orbis_ps5_space()) {
+        if (id == 0x0080 || id == 0x008c || id == 0x008d)
+            return SYSMODULE_NOT_LOADED;
+        rl_orbis_stop_import_args(k->a, "orbis-sysmodule", "sceSysmoduleIsLoaded", "unmeasured PS4 module status");
+    }
     if (m) {
         const unsigned state = atomic_load(&m->state);
         if ((state & COUNT_MASK) || m->initial == PRELOADED)

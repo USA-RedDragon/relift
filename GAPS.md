@@ -2601,6 +2601,8 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 ## 3. Runtime and hosts
 
+PS4, partial — one 2026-12-29 app session (`r2-modules.log`, SHA-256 `a811460b2dc7c38fac61013a7b89e177a9116c98df4d01d499427d46c42fedca`). `sceSysmoduleIsLoaded` returned `0x805a1001` for 0x0080, 0x008c and 0x008d in that order. This describes the observed app context only, not a clean boot. A ready bundled companion retains its own status; other absent PS4 IDs stop. Verify other dependencies and transitions before adding load or unload support. PS5 registration and invalid-ID policy are separate.
+
 PS4, partial — one 2026-12-29 app session (`r2-system.log`, SHA-256 `5ba93bac728d170dbcfbd27be1e7e34e0a34265806d9d343717a22a3a898d88d`). `sceSystemServiceParamGetInt` returned zero and wrote a 32-bit 1 for language (1) and confirm (1000). Relift uses its language policy and a local confirm default of 1; neither value is universal. `sceSystemServiceGetDisplaySafeAreaInfo` returned zero, wrote 1.0f and preserved 128 reserved bytes under both fills. Other selectors, alternate settings, invalid destinations and reduced safe areas need measurement. PS5 selector 1000 still rejects valid output.
 
 PS4, partial — one 2026-12-29 app session (`r2-user.log`, SHA-256 `3834893700d01b44fb18663f47d42a1dfc506c9614c4a5257571ee30e6ad23f2`). Before user-service initialization, `sceUserServiceGetInitialUser` and `sceUserServiceGetLoginUserIdList` each returned `0x80960002` twice with guarded, writable outputs. No user identifiers were logged. Output contents on failure, null destinations, initialization and post-login values remain unverified. PS4 does not bind initialization.

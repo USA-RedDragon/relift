@@ -231,7 +231,7 @@ sceNpWebApi2PushEventUnregisterCallback	libSceNpWebApi2	ps5
 sceNpWebApi2CreateRequest	libSceNpWebApi2	ps5
 sceNpWebApi2AbortRequest	libSceNpWebApi2	ps5
 sceNpWebApi2DeleteRequest	libSceNpWebApi2	ps5
-sceSysmoduleIsLoaded	libSceSysmodule	ps5
+sceSysmoduleIsLoaded	libSceSysmodule	both
 sceSysmoduleLoadModule	libSceSysmodule	ps5
 sceSysmoduleUnloadModule	libSceSysmodule	ps5
 sceNetCtlGetInfo	libSceNetCtl	ps5

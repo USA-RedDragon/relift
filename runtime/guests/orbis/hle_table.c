@@ -260,7 +260,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x7c259d967981d4abull, "scePadIsRemoteController", h_scePadIsRemoteController, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x7c5164934c5f196bull, "sceAjmBatchStartBuffer", h_sceAjmBatchStartBuffer, "libSceAjm", RL_ORBIS_HLE_PS4 },
     { 0x7c801354ca38635cull, "sceNpWebApi2PushEventDeleteHandle", h_sceNpWebApi2PushEventDeleteHandle, "libSceNpWebApi2", RL_ORBIS_HLE_PS5 },
-    { 0x7cc3f934750e68c9ull, "sceSysmoduleIsLoaded", h_sceSysmoduleIsLoaded, "libSceSysmodule", RL_ORBIS_HLE_PS5 },
+    { 0x7cc3f934750e68c9ull, "sceSysmoduleIsLoaded", h_sceSysmoduleIsLoaded, "libSceSysmodule", RL_ORBIS_HLE_BOTH },
     { 0x7cf87298a36f2bf0ull, "sceUserServiceGetLoginUserIdList", h_sceUserServiceGetLoginUserIdList, "libSceUserService", RL_ORBIS_HLE_BOTH },
     { 0x7d8dd0a9e36417c9ull, "sceNpWebApi2PushEventRegisterCallback", h_sceNpWebApi2PushEventRegisterCallback, "libSceNpWebApi2", RL_ORBIS_HLE_PS5 },
     { 0x7d9a38f2e9fb2caeull, "sceSystemServiceParamGetInt", h_sceSystemServiceParamGetInt, "libSceSystemService", RL_ORBIS_HLE_BOTH },

@@ -10535,6 +10535,17 @@ TEST(orbis_ps4_r2_system_outputs)
     }
 }
 
+TEST(orbis_ps4_r2_module_status)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const char *api = "sceSysmoduleIsLoaded";
+    CHECK_EQ(rl_orbis_hle_find(table_nid(api))->profiles, RL_ORBIS_HLE_BOTH);
+    const uint32_t ids[] = { 0x80, 0x8c, 0x8d };
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK_EQ(H1(api, ids[i]), UINT32_C(0x805a1001));
+}
+
 typedef struct rtc_unit_case {
     const char *name, *nid;
     uint64_t scale;
@@ -15969,7 +15980,7 @@ TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)
 
 TEST(orbis_sysmodule_tracks_the_offline_http2_registration)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x001b), UINT64_C(0x805a1001));
     CHECK_EQ(H1("sceSysmoduleLoadModule", 0x001b), 0);
@@ -15982,7 +15993,7 @@ TEST(orbis_sysmodule_tracks_the_offline_http2_registration)
 
 TEST(orbis_sysmodule_accepts_native_load_only_id_without_guessing_a_name)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H2("sceSysmoduleLoadModule", 0x010f, 1), 0);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x010f), 0);
@@ -15990,7 +16001,7 @@ TEST(orbis_sysmodule_accepts_native_load_only_id_without_guessing_a_name)
 
 TEST(orbis_sysmodule_ps5_census_reports_playgo_unloaded_before_registration)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0083), UINT64_C(0x805a1001));
     CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0083), 0);
@@ -16013,7 +16024,7 @@ TEST(orbis_sysmodule_unnamed_census_initially_unloaded)
         0x012d, 0x012e, 0x0130, 0x0132, 0x0133, 0x0134, 0x0135,
         0x0136, 0x0138, 0x0139, 0x013a, 0x013b, 0x013c, 0x013d,
     };
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; ++i)
         CHECK_EQ(H1("sceSysmoduleIsLoaded", ids[i]), UINT64_C(0x805a1001));
@@ -16021,7 +16032,7 @@ TEST(orbis_sysmodule_unnamed_census_initially_unloaded)
 
 TEST(orbis_sysmodule_ps5_census_separates_status_and_load_evidence)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0085), UINT64_C(0x805a1001));
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x00f1), UINT64_C(0x805a1001));
@@ -16037,7 +16048,7 @@ TEST(orbis_sysmodule_ps5_census_separates_status_and_load_evidence)
 
 TEST(orbis_sysmodule_reference_counts_the_measured_png_sequence)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x008c), UINT64_C(0x805a1001));
     CHECK_EQ(H1("sceSysmoduleLoadModule", 0x008c), 0);
@@ -16052,7 +16063,7 @@ TEST(orbis_sysmodule_reference_counts_the_measured_png_sequence)
 
 TEST(orbis_sysmodule_reference_counts_are_independent_of_preloads)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H1("sceSysmoduleLoadModule", 0x0096), 0);
     CHECK_EQ(H1("sceSysmoduleLoadModule", 0x001b), 0);
@@ -16077,7 +16088,7 @@ static void *sysmodule_count_worker(void *arg)
 
 TEST(orbis_sysmodule_reference_counts_concurrent_loads_and_unloads)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     char load[] = "sceSysmoduleLoadModule", unload[] = "sceSysmoduleUnloadModule";
     char *apis[] = { load, unload };
@@ -16102,7 +16113,7 @@ TEST(orbis_sysmodule_reference_counts_concurrent_loads_and_unloads)
 
 TEST(orbis_sysmodule_tracks_listed_ids_independently)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0096), 0);
     CHECK_EQ(H1("sceSysmoduleIsLoaded", 0x0007), 0);
@@ -16131,7 +16142,7 @@ TEST(orbis_sysmodule_tracks_listed_ids_independently)
 
 TEST(orbis_sysmodule_registration_does_not_enter_lifted_code)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     const uint64_t slot = DATA + 0x908, entry = CODE + 0x380;
     CHECK(rl_orbis_write(slot, &entry, sizeof entry));
@@ -16150,7 +16161,7 @@ typedef struct sysmodule_case {
 static int sysmodule_stop_child(void *arg)
 {
     const sysmodule_case *test = arg;
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     if (!g_c)
         return 80;
     if (test->load_first && H1("sceSysmoduleLoadModule", test->id) != 0)
@@ -16165,7 +16176,7 @@ static int sysmodule_stop_child(void *arg)
 static int sysmodule_compatibility_child(void *arg)
 {
     const uint32_t id = *(const uint32_t *)arg;
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     if (!g_c || H1("sceSysmoduleIsLoaded", id) != UINT64_C(0x805a1001) ||
         H1("sceSysmoduleIsLoaded", id) != UINT64_C(0x805a1001) ||
         H1("sceSysmoduleLoadModule", id) != 0 || H1("sceSysmoduleIsLoaded", id) != 0)
@@ -16179,7 +16190,7 @@ static int sysmodule_compatibility_child(void *arg)
 
 TEST(orbis_sysmodule_public_boot_loads)
 {
-    g_c = boot(NULL);
+    g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     const uint32_t ids[] = { 0x0105, 0x0095, 0x0084 };
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; ++i) {
