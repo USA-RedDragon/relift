@@ -1576,8 +1576,11 @@ fn pica_irq_gx_ack_can_assert_unmasked_zero_comparison() {
 }
 
 fn pdc_clock_program(case: u8) -> Vec<u8> {
-    const WORD: u32 = DATA + 8;
-    const RESULT: u32 = DATA + 12;
+    use relift_3ds_formats::x3dsx::{BASE, PAGE};
+
+    let data_addr = BASE + if case == 1 { 2 * PAGE } else { PAGE };
+    let word = data_addr + 8;
+    let result = data_addr + 12;
     let mut a = Arm::default();
     let fail = |a: &mut Arm, marker: u8| {
         a.mov32(0, u32::from(marker));
@@ -1599,10 +1602,10 @@ fn pdc_clock_program(case: u8) -> Vec<u8> {
         check(a, 0, marker);
     };
     let write = |a: &mut Arm, offset: u32, value| {
-        a.mov32(2, WORD);
+        a.mov32(2, word);
         a.mov32(0, value);
         a.0.push(0xE582_0000);
-        a.request(6, &[0x0001_0082, 0x40_0000 + offset, 4, 4 << 14 | 2, WORD]);
+        a.request(6, &[0x0001_0082, 0x40_0000 + offset, 4, 4 << 14 | 2, word]);
         a.0.push(0xE597_0004);
         eq(a, 0, b'w');
     };
@@ -1610,11 +1613,11 @@ fn pdc_clock_program(case: u8) -> Vec<u8> {
         a.request(6, &[0x0004_0080, 0x40_0000 + offset, 4]);
         a.0.push(0xE597_0004);
         eq(a, 0, b'r');
-        a.mov32(2, RESULT);
+        a.mov32(2, result);
         a.0.push(0xE592_0000);
     };
     a.0.extend([0xEE1D_4F70, 0xE284_7080]);
-    a.mov32(1, DATA);
+    a.mov32(1, data_addr);
     a.0.extend([0xEF00_002D, 0xE1A0_5001]);
     a.request(
         5,
@@ -1628,7 +1631,7 @@ fn pdc_clock_program(case: u8) -> Vec<u8> {
     );
     a.0.push(0xE597_600C);
     a.mov32(0, 4 << 14 | 2);
-    a.mov32(1, RESULT);
+    a.mov32(1, result);
     a.0.extend([0xE584_0180, 0xE584_1184]);
     read(&mut a, 0);
     eq(&mut a, 0x0001_0002, b'm');
@@ -1766,9 +1769,12 @@ fn pdc_clock_program(case: u8) -> Vec<u8> {
             eq(&mut a, 0, b'f');
         }
     }
-    assert!(a.0.len() * 4 <= 0x1000);
-    a.mov32(0, DATA + 16);
+    a.mov32(0, data_addr + 16);
     a.0.extend([0xE3A0_1002, 0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
+    assert_eq!(
+        BASE + (a.0.len() as u32 * 4).next_multiple_of(PAGE),
+        data_addr
+    );
     x3dsx(&X3dsxSpec {
         code: a.0,
         data: vec![
