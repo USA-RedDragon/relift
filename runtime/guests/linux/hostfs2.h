@@ -99,6 +99,9 @@ void hio_shared_free(void *p, size_t n);
 typedef enum { HIO_BYTE_LOCK, HIO_BYTE_TRY, HIO_BYTE_UNLOCK, HIO_BYTE_BUSY } hio_byte_op;
 enum { HIO_AIO_LEDGER_OFFSET = 65536, HIO_AIO_LEDGER_SIZE = 262148 };
 int64_t hio_lock_byte(int fd, uint32_t byte, hio_byte_op op);
+#if defined(__linux__) && defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+int64_t hio_uring_lock(int fd, bool acquire);
+#endif
 void *hio_shared_registry(size_t n, int *fd);
 int64_t hio_aio_owner(int fd);
 int64_t hio_aio_ledger(int fd, bool create, void **pages);

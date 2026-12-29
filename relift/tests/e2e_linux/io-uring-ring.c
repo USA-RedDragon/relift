@@ -34,6 +34,12 @@ __asm__(".text\n.globl _start\n_start:\nmov x0,sp\nbl boot\nbrk #0\n");
 __asm__(".text\n.globl start_thread\n.type start_thread,%function\nstart_thread:\nmov x1,x0\nmovz x0,#0x0f00\nmovk x0,#5,lsl #16\nmov x2,#0\nmov x3,#0\nmov x4,#0\nmov x8,#220\nsvc #0\ncbnz x0,1f\nbl thread_body\nbrk #0\n1: ret\n.size start_thread,.-start_thread\n");
 #endif
 
+#if defined(__x86_64__)
+enum { NR_dup = 32 };
+#elif defined(__aarch64__)
+enum { NR_dup = 23 };
+#endif
+
 extern long start_thread(void *stack);
 
 #define CALL(n, a, b, c, d, e, f) raw(NR_##n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), (long)(f))
@@ -129,8 +135,64 @@ static int concurrent_ring(void)
     return CALL(close, fd, 0, 0, 0, 0, 0) ? 106 : 0;
 }
 
+static int fork_ring(void)
+{
+    struct params p = { 0 };
+    long original = CALL(setup, 4, &p, 0, 0, 0, 0);
+    if (original < 0)
+        return 141;
+    long fd = CALL(dup, original, 0, 0, 0, 0, 0);
+    if (fd < 0 || CALL(close, original, 0, 0, 0, 0, 0))
+        return 142;
+    u32 slen = p.sq.array + p.sq_entries * 4, clen = p.cq.cqes + p.cq_entries * 16, elen = p.sq_entries * 64;
+    long sm = CALL(mmap, 0, slen, READ_WRITE, SHARED, fd, 0);
+    long cm = CALL(mmap, 0, clen, READ_WRITE, SHARED, fd, RING_CQ);
+    long em = CALL(mmap, 0, elen, READ_WRITE, SHARED, fd, RING_SQES);
+    if (sm < 0 || cm < 0 || em < 0)
+        return 143;
+    u8 *sq = (u8 *)sm, *cq = (u8 *)cm;
+    struct sqe *sqes = (struct sqe *)em;
+    struct cqe *cqes = (struct cqe *)(cq + p.cq.cqes);
+    for (u32 i = 0; i < 2; ++i) {
+        u64 marker = 0x18ba7033ull + i;
+        queue(sq, sqes, &p, 0, marker);
+        long child = CALL(clone, SIGCHLD, 0, 0, 0, 0, 0);
+        if (child < 0)
+            return 144;
+        if (!child) {
+            long consumed = enter(fd, 1, 0, 0);
+            int rc = consumed == 0 || consumed == 1 ? (int)consumed : 145;
+            if (CALL(close, fd, 0, 0, 0, 0, 0) || CALL(munmap, sq, slen, 0, 0, 0, 0) ||
+                CALL(munmap, cq, clen, 0, 0, 0, 0) || CALL(munmap, sqes, elen, 0, 0, 0, 0))
+                rc = 146;
+            CALL(exit_group, rc, 0, 0, 0, 0, 0);
+            __builtin_unreachable();
+        }
+        long consumed = i ? enter(fd, 1, 0, 0) : 0;
+        int status = -1;
+        if (CALL(wait4, child, &status, 0, 0, 0, 0) != child || (status != 0 && status != 256))
+            return 147;
+        if (!i && (status != 256 || enter(fd, 1, 0, 0) != 0))
+            return 148;
+        if (i && (consumed < 0 || consumed + (status >> 8) != 1))
+            return 149;
+        if (get(sq, p.sq.head) != i + 1 || get(cq, p.cq.tail) != i + 1 ||
+            cqes[i].data != marker || cqes[i].res || cqes[i].flags)
+            return 150;
+        put(cq, p.cq.head, i + 1);
+    }
+    if (CALL(close, fd, 0, 0, 0, 0, 0) || get(cq, p.cq.tail) != 2 ||
+        CALL(munmap, sq, slen, 0, 0, 0, 0) || CALL(munmap, cq, clen, 0, 0, 0, 0) ||
+        CALL(munmap, sqes, elen, 0, 0, 0, 0))
+        return 151;
+    static const char done[] = "io_uring shared fork: ok\n";
+    return CALL(write, 1, done, sizeof done - 1, 0, 0, 0) == sizeof done - 1 ? 0 : 152;
+}
+
 static int run(int mode)
 {
+    if (mode == 'f')
+        return fork_ring();
     struct params p = { 0 };
     if (mode == 'd') {
         if (CALL(setup, 4, &p, 0, 0, 0, 0) != -NOSYS || enter(-1, 0, 0, 0) != -NOSYS ||
@@ -183,21 +245,16 @@ static int run(int mode)
     if (get(sq, p.sq.head) != 1 || get(cq, p.cq.tail) != 1 || cqes[0].res || cqes[0].flags || cqes[0].data != 0x147b4f02a211ull)
         return 83;
     long child = CALL(clone, SIGCHLD, 0, 0, 0, 0, 0);
-    if (mode == 'e') {
-        if (child != -NOTSUP)
-            return 84;
-    } else {
-        if (child < 0)
-            return 84;
-        if (!child) {
-            int ok = get(sq, p.sq.head) == 1 && get(cq, p.cq.tail) == 1 && sqes[0].data == cqes[0].data;
-            CALL(exit_group, ok ? 0 : 85, 0, 0, 0, 0, 0);
-            __builtin_unreachable();
-        }
-        int status = -1;
-        if (CALL(wait4, child, &status, 0, 0, 0, 0) != child || status)
-            return 86;
+    if (child < 0)
+        return 84;
+    if (!child) {
+        int ok = get(sq, p.sq.head) == 1 && get(cq, p.cq.tail) == 1 && sqes[0].data == cqes[0].data;
+        CALL(exit_group, ok ? 0 : 85, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
     }
+    int status = -1;
+    if (CALL(wait4, child, &status, 0, 0, 0, 0) != child || status)
+        return 86;
     put(cq, p.cq.head, 1);
     for (unsigned i = 0; i < 8; ++i) {
         queue(sq, sqes, &p, 0, 100 + i);

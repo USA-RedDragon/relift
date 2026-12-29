@@ -271,22 +271,29 @@ fn setns_validates_own_namespace_install_and_rejects_old_guest_descriptors() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn io_uring_ring_uapi_x86_64() {
-    compare_io_uring_fixture("x86_64");
+    compare_io_uring_fixture("x86_64", false);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn io_uring_ring_uapi_aarch64() {
-    compare_io_uring_fixture("aarch64");
+    compare_io_uring_fixture("aarch64", false);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn compare_io_uring_fixture(arch: &str) {
+#[test]
+fn io_uring_fork_consumes_once() {
+    compare_io_uring_fixture("x86_64", true);
+    compare_io_uring_fixture("aarch64", true);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compare_io_uring_fixture(arch: &str, fork: bool) {
     let Some(clang) = relift_build::find_tool("clang") else {
         relift_build::skip_test("io_uring fixture needs clang");
         return;
     };
-    let root = tiny::scratch(&format!("linux-io-uring-{arch}"));
+    let root = tiny::scratch(&format!("linux-io-uring-{arch}-{fork}"));
     let source = root.join("ring.c");
     relift_cache::write_if_changed(&source, include_bytes!("e2e_linux/io-uring-ring.c")).unwrap();
     let compile = |target: &str| {
@@ -312,12 +319,21 @@ fn compare_io_uring_fixture(arch: &str) {
         program
     };
     let native_program = compile("x86_64");
-    let native = relift_proc::command(&native_program)
+    let mut native = relift_proc::command(&native_program);
+    if fork {
+        native.arg("fork");
+    }
+    let native = native
         .env_remove("RELIFT_TEST_LINUX_IO_URING")
         .output()
         .unwrap();
     assert_eq!(native.status.code(), Some(0), "native x86-64: {native:?}");
-    assert_eq!(native.stdout, b"io_uring ring lifecycle: ok\n");
+    let expected: &[u8] = if fork {
+        b"io_uring shared fork: ok\n"
+    } else {
+        b"io_uring ring lifecycle: ok\n"
+    };
+    assert_eq!(native.stdout, expected);
     let program = if arch == "x86_64" {
         native_program
     } else {
@@ -342,6 +358,22 @@ fn compare_io_uring_fixture(arch: &str) {
             ("RELIFT_TEST_RING_CC", clang.to_str().unwrap()),
         ],
     );
+    if fork {
+        let lifted = relift_proc::command(&exe)
+            .arg("fork")
+            .env("RELIFT_CPU_EXEC", "lifted")
+            .env("RELIFT_TEST_LINUX_IO_URING", "1")
+            .output()
+            .unwrap();
+        assert_eq!(
+            lifted.status.code(),
+            Some(0),
+            "lifted fork {arch}: {lifted:?}"
+        );
+        assert_eq!(lifted.stdout, native.stdout);
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    }
     let check_disabled = |exe: &Path, value: Option<&str>| {
         let mut cmd = relift_proc::command(exe);
         cmd.arg("disabled").env("RELIFT_CPU_EXEC", "lifted");
@@ -364,10 +396,6 @@ fn compare_io_uring_fixture(arch: &str) {
         .unwrap();
     assert_eq!(lifted.status.code(), Some(0), "lifted {arch}: {lifted:?}");
     assert_eq!(lifted.stdout, native.stdout);
-    assert!(
-        String::from_utf8_lossy(&lifted.stderr).contains("io_uring: fork with a live ring"),
-        "missing expected fork refusal: {lifted:?}"
-    );
     if arch == "x86_64" {
         let (ordinary, _) = built(
             &root.join("ordinary"),

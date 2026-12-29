@@ -970,6 +970,8 @@ For `open_tree_attr`, even a zeroed non-null record requires `CAP_SYS_ADMIN`. Mo
 
 MIPS, PowerPC and RISC-V key calls use guest-local storage only. Fork takes a snapshot, `keyctl` support is partial and there are no request-key upcalls.
 
+Production `io_uring` calls return `ENOSYS`. Shared ring ownership across fork is tested only in Linux test builds, not as a working I/O backend.
+
 #### Restartable sequences (large)
 
 All ten Linux syscall tables leave `rseq` missing. Registration and unregistration return `ENOSYS`, as on Linux without `CONFIG_RSEQ`. The auxiliary vector omits `AT_RSEQ_FEATURE_SIZE` and `AT_RSEQ_ALIGN`, and `membarrier` does not advertise the rseq commands. This lets libraries use their fallback instead of trusting an unsafe per-CPU update.

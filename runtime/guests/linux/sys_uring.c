@@ -3,6 +3,7 @@
 #if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
 #include "arch.h"
 #include "gorder.h"
+#include "hostfs2.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,20 +16,27 @@ enum {
     UR_REGISTER_PROBE = 8, UR_OP_SUPPORTED = 1, UR_MAX_ENTRIES = 32768
 };
 
+typedef struct uring_state {
+    uint32_t sq_head, cq_tail, sq_dropped, cq_overflow;
+} uring_state;
+
 typedef struct lx_uring {
     rl_shm area[UR_AREAS];
+    rl_shm private;
     uint64_t area_len[UR_AREAS];
     uint32_t sq_entries, cq_entries;
-    uint32_t sq_head, cq_tail, sq_dropped, cq_overflow;
+    uring_state *state;
 } lx_uring;
 
 static bool uring_enabled;
 
 void lx_uring_init(void)
 {
+#if !defined(_WIN32) && !defined(__wasi__)
     const char *value = getenv(LX_URING_TEST_ENV);
     uring_enabled = value && !strcmp(value, "1") &&
                     (!strcmp(lx_arch_name, "x86_64") || !strcmp(lx_arch_name, "aarch64"));
+#endif
     hio_unsetenv(LX_URING_TEST_ENV);
 }
 
@@ -48,6 +56,8 @@ static void ring_destroy(void *data)
     for (unsigned i = 0; i < UR_AREAS; ++i)
         if (ring->area[i].host)
             rl_shm_destroy(&ring->area[i]);
+    if (ring->state)
+        rl_shm_destroy(&ring->private);
     free(ring);
 }
 
@@ -56,6 +66,12 @@ static lx_uring *ring_create(uint32_t entries)
     lx_uring *ring = calloc(1, sizeof *ring);
     if (!ring)
         return NULL;
+    if (rl_shm_create(&ring->private, sizeof *ring->state) != 0) {
+        ring_destroy(ring);
+        return NULL;
+    }
+    ring->state = (void *)ring->private.host;
+    *ring->state = (uring_state){0};
     uint32_t cq = entries * 2;
     uint32_t sizes[UR_AREAS] = {UR_DATA + entries * 4, UR_DATA + cq * UR_CQE_SIZE, entries * UR_SQE_SIZE};
     for (unsigned i = 0; i < UR_AREAS; ++i) {
@@ -111,17 +127,18 @@ static void ring_complete(lx_uring *ring, uint64_t data, int32_t result)
 {
     uint8_t *cq = ring->area[UR_CQ].host;
     uint32_t head = ring_load(cq, UR_HEAD, memory_order_acquire);
-    if (ring->cq_tail - head >= ring->cq_entries) {
-        ring_store(cq, UR_CQ_OVERFLOW, ++ring->cq_overflow, memory_order_relaxed);
+    uring_state *state = ring->state;
+    if (state->cq_tail - head >= ring->cq_entries) {
+        ring_store(cq, UR_CQ_OVERFLOW, ++state->cq_overflow, memory_order_relaxed);
         return;
     }
-    uint8_t *cqe = cq + UR_DATA + (ring->cq_tail & (ring->cq_entries - 1)) * UR_CQE_SIZE;
+    uint8_t *cqe = cq + UR_DATA + (state->cq_tail & (ring->cq_entries - 1)) * UR_CQE_SIZE;
     uint32_t res = lx_g32((uint32_t)result);
     uint32_t flags = 0;
     memcpy(cqe, &data, sizeof data);
     memcpy(cqe + 8, &res, sizeof res);
     memcpy(cqe + 12, &flags, sizeof flags);
-    ring_store(cq, UR_TAIL, ++ring->cq_tail, memory_order_release);
+    ring_store(cq, UR_TAIL, ++state->cq_tail, memory_order_release);
 }
 
 int64_t lx_uring_enter(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -140,9 +157,15 @@ int64_t lx_uring_enter(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if ((flags & UR_GETEVENTS) && a[4])
         return -L_ENOTSUP;
     lx_uring *ring = data;
+#if defined(__linux__)
+    rc = hio_uring_lock(ring->private.fd, true);
+    if (rc < 0)
+        return rc;
+#endif
+    uring_state *state = ring->state;
     uint8_t *sq = ring->area[UR_SQ].host;
     uint8_t *cq = ring->area[UR_CQ].host;
-    uint32_t available = ring_load(sq, UR_TAIL, memory_order_acquire) - ring->sq_head;
+    uint32_t available = ring_load(sq, UR_TAIL, memory_order_acquire) - state->sq_head;
     if (available > ring->sq_entries)
         available = ring->sq_entries;
     uint32_t submit = (uint32_t)a[1];
@@ -150,10 +173,10 @@ int64_t lx_uring_enter(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         submit = available;
     uint32_t done = 0;
     for (; done < submit; ++done) {
-        uint32_t slot = ring->sq_head++ & (ring->sq_entries - 1);
+        uint32_t slot = state->sq_head++ & (ring->sq_entries - 1);
         uint32_t idx = ring_load(sq, UR_DATA + slot * 4, memory_order_relaxed);
         if (idx >= ring->sq_entries) {
-            ring_store(sq, UR_SQ_DROPPED, ++ring->sq_dropped, memory_order_relaxed);
+            ring_store(sq, UR_SQ_DROPPED, ++state->sq_dropped, memory_order_relaxed);
             break;
         }
         uint8_t sqe[UR_SQE_SIZE];
@@ -165,8 +188,13 @@ int64_t lx_uring_enter(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int32_t result = sqe[0] || sqe[1] || nop_flags ? -L_EINVAL : 0;
         ring_complete(ring, user_data, result);
     }
-    ring_store(sq, UR_HEAD, ring->sq_head, memory_order_release);
-    uint32_t ready = ring->cq_tail - ring_load(cq, UR_HEAD, memory_order_acquire);
+    ring_store(sq, UR_HEAD, state->sq_head, memory_order_release);
+    uint32_t ready = state->cq_tail - ring_load(cq, UR_HEAD, memory_order_acquire);
+#if defined(__linux__)
+    rc = hio_uring_lock(ring->private.fd, false);
+    if (rc < 0)
+        return rc;
+#endif
     uint32_t min = (uint32_t)a[2];
     if (min > ring->cq_entries)
         min = ring->cq_entries;
@@ -243,13 +271,15 @@ int64_t lx_uring_mmap_locked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], const
 
 bool lx_uring_fork_locked(void)
 {
+#if !defined(__linux__)
     for (int i = 0; i < LX_MAX_FDS; ++i) {
         void *object;
         if (lx_fd_get_object(i, LX_FD_IO_URING, &object) == 0) {
-            rl_report_unknown(0x4c585552464f524bull, "linux", "io_uring: fork with a live ring is not implemented");
+            rl_report_unknown(0x4c585552464f524bull, "linux", "io_uring: fork with a live ring is not implemented on this host");
             return false;
         }
     }
+#endif
     return true;
 }
 #endif

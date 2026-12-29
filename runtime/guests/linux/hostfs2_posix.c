@@ -68,6 +68,21 @@ int64_t hio_lock_byte(int fd, uint32_t byte, hio_byte_op op)
 #endif
 }
 
+#if defined(__linux__) && defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
+int64_t hio_uring_lock(int fd, bool acquire)
+{
+    struct flock f = {
+        .l_type = acquire ? F_WRLCK : F_UNLCK,
+        .l_whence = SEEK_SET, .l_start = 0, .l_len = 1,
+    };
+    int rc;
+    do {
+        rc = fcntl(fd, acquire ? F_SETLKW : F_SETLK, &f);
+    } while (rc < 0 && errno == EINTR);
+    return rc < 0 ? fail() : 0;
+}
+#endif
+
 int64_t hio_aio_owner(int fd)
 {
 #if defined(__linux__)
