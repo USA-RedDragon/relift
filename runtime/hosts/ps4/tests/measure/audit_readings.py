@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from check_readings import scale, vectors
+from check_readings import SUITES
 
 
 OPS = {0x103: 'add', 0x104: 'sub', 0x105: 'subrev', 0x108: 'mul', 0x10d: 'min_legacy',
@@ -28,14 +28,14 @@ def disassemble(lo, hi):
 
 
 def audit(prefix):
-    groups = 16 if prefix == 'scale' else 7
+    groups, case = SUITES[prefix]
     data = Path('slots.bin').read_bytes()
     assert len(data) == groups * 512
     lines, binary = [], []
     for g in range(groups):
         words = struct.unpack_from('<128I', data, g * 512)
         for i in range(8):
-            c = (scale if prefix == 'scale' else vectors)(g, i)[0]
+            c = case(g, i)[0]
             start = 5 + i * 11
             assert list(words[start:start+6]) == [0x7e0202ff, c[1], 0x7e0402ff, c[2], 0x7e0602ff, c[3]]
             lo, hi = words[start+6:start+8]

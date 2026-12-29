@@ -72,6 +72,11 @@ int sceGnmSubmitCommandBuffers(uint32_t count, void *const *cmd, uint32_t *bytes
     for (unsigned i = 0; i < 8; ++i) {
         assert(program[13 + 11 * i] == 0xe0700000 + 4 * i);
         mem[8192 + i] = i == 0 && groups == 16 ? (g & 1 ? 0x800000 : 0x80800000) : 0;
+        if (!i && groups == 30) {
+            assert(program[6] == 0x3f800000 && program[8] == 0x40000000 && program[10] == 0x3f800000);
+            assert(program[11] == 0xd2a00000 && program[12] == 0x040e0501);
+            mem[8192] = 0x40000000;
+        }
         if (!i && groups == 7) {
             const uint32_t baseline[] = {0, 0xbf000000, 0xbe800000, 0x40000000, 0, 0, 0x40000000};
             mem[8192] = baseline[g];
@@ -94,7 +99,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     prefix = argv[1];
-    groups = !strcmp(prefix, "scale") ? 16 : 7;
+    groups = !strcmp(prefix, "scale") ? 16 : !strcmp(prefix, "vectors") ? 7 : 30;
     if (!relift_test_main) { puts("missing group collector"); return 1; }
     const char *paths[] = {"good", "wrong", "failed", "timeout", "done", "guard", "unwritten", "marker"};
     const int want[] = {0, 0, 4, 5, 14, 6, 7, 6};

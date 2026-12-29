@@ -10,6 +10,11 @@ SRC = Path(__file__).resolve().parent
 def main(prefix):
     from check_readings import vectors
     assert vectors(1, 5)[2] == 0x80000000
+    if prefix == 'lighting':
+        from check_readings import same, lighting
+        assert same(0x7f800001, 0xffc12345) and not same(0x7f800000, 0xffc12345)
+        assert not same(0x80000000, 0)
+        assert all(lighting(g, 0)[2] == 0x40000000 for g in range(30))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     for fault, file, old, new, needle in [
         ('shared', 'readings.h', 'dispatch(fd, base, programs + g * 128', 'dispatch(fd, base, programs', 'mem[8]'),
