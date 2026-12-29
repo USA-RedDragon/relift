@@ -885,6 +885,10 @@ On Linux a thread registers an area containing `cpu_id_start`, `cpu_id` and a po
 
 Start with `runtime/guests/linux/start.c` and `rseq_is_absent_from_the_syscalls_auxv_and_membarrier` in `runtime/guests/linux/tests/test_linux.c`. Before enabling registration, compare per-thread registration errors, CPU fields and unregistration with native Linux. Force each interruption before and after the commit instruction and verify the guest PC, abort signature and number of completed updates.
 
+#### Descriptor timers
+
+Windows cannot inherit timer descriptors across exec because `hio_exec` in `runtime/guests/linux/hostproc_win.c` returns `-L_ENOSYS`. WASI lacks timerfd creation. The macOS object build and Android kernel path still need runtime checks.
+
 #### Privileged calls and kernel facilities (large)
 
 The syscall numbers below use the ABI names in `docs/coverage/linux`. A refusal test does not establish that a privileged operation works. Test any positive paths against isolated guest resources, not the host system.

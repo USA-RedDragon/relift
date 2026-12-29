@@ -8,6 +8,11 @@ fn eventfd_blocking_matches_linux() {
 }
 
 #[test]
+fn timerfd_cancel_controls_match_linux() {
+    check_static("timer-cancel", include_bytes!("timer-cancel.c"), "-mno-sse");
+}
+
+#[test]
 fn timerfd_close_rescans_poll_but_preserves_read() {
     check_static("timer-close", include_bytes!("timer-close.c"), "-mno-sse");
 }

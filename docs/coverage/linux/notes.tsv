@@ -3,10 +3,10 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
-syscalls-arm	partial	350 353 354 410 411	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
-syscalls-arm64	partial	85 86 87	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
-syscalls-i386	partial	322 325 326 410 411	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
-syscalls-x86_64	partial	286 287	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
+syscalls-arm	partial	350 353 354 410 411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-arm64	partial	85 86 87	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-i386	partial	322 325 326 410 411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-x86_64	partial	286 287	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-arm	partial	351 356	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
 syscalls-mips-n32	partial	6282 6288	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
 syscalls-mips-n64	partial	5278 5284	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
@@ -126,7 +126,7 @@ syscalls-ppc32	partial	64 132 147 207 234	Current-process group and session id b
 syscalls-riscv32	partial	94 172 173 178	Main-thread and parent/process IDs and single-thread exit_group. No thread-group teardown tested.
 syscalls-riscv64	partial	94 172 173 178	Main-thread and parent/process IDs and single-thread exit_group. No thread-group teardown tested.
 syscalls-ppc32	partial	13 43 78 162 246 247 248 403 406 407	Guarded big-endian wall and process time, monotonic time and resolution, zero and invalid relative sleeps. Absolute sleeps and other clocks not tested.
-syscalls-ppc32	partial	306 311 312 410 411	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
+syscalls-ppc32	partial	306 311 312 410 411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-ppc32	partial	10 12 15 33 38 39 40 60 85 94 182 292 293 296 297 298 383	Legacy and dirfd-relative pathname calls on regular files, directories and symlinks; guarded getcwd, statx modes, mode changes and umask. Other filesystem policies and statx fields not covered.
 syscalls-ppc32	partial	41 63 167 238 281 303 314 315 316 318 414 436	Descriptor duplication and close-range, eventfd counters, time32/time64 poll readiness and guarded epoll records, and inotify name records. Temporary masks interrupt waits and restore the previous mask. Does not cover close-range unshare.
 syscalls-ppc32	partial	99 100 195 196 202 252 253 291 452	Guarded stat and statfs records, symlink handling, directory names and types, and fchmodat2 empty-path and no-follow behavior. Legacy statfs counts are compared when representable.
@@ -170,9 +170,9 @@ syscalls-riscv64	partial	437	Regular file below a directory descriptor, NO_SYMLI
 syscalls-mips-o32	partial	4335 4343	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-o32	partial	4008 4016 4030 4095 4202 4267 4291 4292 4366	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
 syscalls-mips-o32	partial	4013	Basic wall-clock seconds only. The optional output pointer and overflow boundaries need a separate test.
-syscalls-mips-o32	partial	4321 4322 4323 4410 4411	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
-syscalls-mips-n32	partial	6284 6285 6286 6410 6411	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
-syscalls-mips-n64	partial	5280 5281 5282	Linux and Android use kernel timerfds. The portable pipe backend lacks wall-clock cancellation and timer inheritance across exec. WASI cannot create timerfds.
+syscalls-mips-o32	partial	4321 4322 4323 4410 4411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-mips-n32	partial	6284 6285 6286 6410 6411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-mips-n64	partial	5280 5281 5282	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-mips-o32	partial	4302 4313 4414 4441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
 syscalls-mips-o32	partial	4284 4285 4286 4329	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
 syscalls-mips-o32	partial	4354	Memory descriptor creation only.

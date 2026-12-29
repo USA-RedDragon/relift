@@ -21,7 +21,7 @@ static inline uint32_t lx_mips_errno_lookup(uint32_t e)
         { L_EISCONN, 133 }, { L_ENOTCONN, 134 }, { L_ESHUTDOWN, 143 },
         { L_ETOOMANYREFS, 144 }, { L_ETIMEDOUT, 145 }, { L_ECONNREFUSED, 146 },
         { L_EHOSTDOWN, 147 }, { L_EHOSTUNREACH, 148 }, { L_EALREADY, 149 },
-        { L_EINPROGRESS, 150 },
+        { L_EINPROGRESS, 150 }, { L_ECANCELED, 158 },
     };
     for (unsigned i = 0; i < sizeof table / sizeof *table; ++i)
         if (e == table[i].canonical)

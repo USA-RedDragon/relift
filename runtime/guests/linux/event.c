@@ -68,7 +68,8 @@ typedef struct lx_timerfd {
     struct lx_timerfd *next;
     unsigned refs;
     int writer;
-    bool wall_clock, realtime;
+    bool wall_clock, realtime, cancel_on_set, canceled;
+    uint64_t offset;
     int64_t due, interval;
     uint64_t count;
 } lx_timerfd;
@@ -81,9 +82,27 @@ static int64_t timer_ns(int64_t sec, int64_t nsec)
     return sec > (INT64_MAX - nsec) / 1000000000 ? INT64_MAX : sec * 1000000000 + nsec;
 }
 
-static int64_t timer_now(const lx_timerfd *t)
+static int64_t timer_now(lx_timerfd *t)
 {
-    return t->realtime ? hio_realtime_ns() : (int64_t)rl_clock_ns();
+    if (!t->realtime)
+        return (int64_t)rl_clock_ns();
+    if (!t->cancel_on_set)
+        return hio_realtime_ns();
+    uint64_t start = rl_clock_ns();
+    int64_t wall = hio_realtime_ns();
+    uint64_t end = rl_clock_ns();
+    if (end - start <= 1000000) {
+        uint64_t offset = (uint64_t)wall - (start + (end - start) / 2);
+        if (t->offset && offset - t->offset > 5000000 && t->offset - offset > 5000000) {
+            uint8_t marker = 1;
+            if (!t->count && hio_write(t->writer, &marker, 1) != 1)
+                return wall;
+            t->count = 1;
+            t->canceled = true;
+        }
+        t->offset = offset;
+    }
+    return wall;
 }
 
 static void expire(lx_timerfd *t, int64_t now)
@@ -108,15 +127,16 @@ int64_t lx_timerfd_run(int64_t left)
 {
     lx_mutex_lock(&timer_lock);
     for (lx_timerfd *t = timers; t; t = t->next) {
-        if (!t->due || t->count)
+        if ((!t->due && !t->cancel_on_set) || t->count)
             continue;
         int64_t now = timer_now(t);
         expire(t, now);
         if (t->count)
             continue;
-        int64_t wait = t->due > now ? t->due - now : 1000000;
-        if (wait > 1000000000)
-            wait = 1000000000;
+        int64_t limit = t->cancel_on_set ? 100000000 : 1000000000;
+        int64_t wait = !t->due ? limit : t->due > now ? t->due - now : 1000000;
+        if (wait > limit)
+            wait = limit;
         if (left < 0 || wait < left)
             left = wait;
     }
@@ -201,8 +221,10 @@ int lx_timerfd_save(char *state, size_t cap)
             first++;
         at += (size_t)snprintf(state + at, cap - at, "%s%x:%x", at ? "," : ";tfd=", (unsigned)i, (unsigned)first);
         if (i == first && at < cap)
-            at += (size_t)snprintf(state + at, cap - at, ":%x:%llx:%llx:%llx", (unsigned)t->wall_clock + 2u * t->realtime,
-                                   (unsigned long long)t->due, (unsigned long long)t->interval, (unsigned long long)t->count);
+            at += (size_t)snprintf(state + at, cap - at, ":%x:%llx:%llx:%llx:%llx",
+                                   (unsigned)t->wall_clock + 2u * t->realtime + 4u * t->cancel_on_set + 8u * t->canceled,
+                                   (unsigned long long)t->due, (unsigned long long)t->interval,
+                                   (unsigned long long)t->count, (unsigned long long)t->offset);
     }
     lx_mutex_unlock(&timer_lock);
     return at < cap ? (int)at : -L_E2BIG;
@@ -248,18 +270,23 @@ bool lx_timerfd_restore(const char *p)
             file->timer = lx_timerfd_ref(lx.fds[first].timer);
             file->records = LX_RECORDS_U64;
         } else {
-            uint64_t mode, due, interval, count;
-            if (*p++ != ':' || !timer_field(&p, &mode) || mode > 3 || mode == 2 ||
+            uint64_t mode, due, interval, count, offset;
+            if (*p++ != ':' || !timer_field(&p, &mode) ||
+                (mode != 0 && mode != 1 && mode != 3 && mode != 7 && mode != 15) ||
                 *p++ != ':' || !timer_field(&p, &due) || due > INT64_MAX ||
                 *p++ != ':' || !timer_field(&p, &interval) || interval > INT64_MAX ||
-                *p++ != ':' || !timer_field(&p, &count))
+                *p++ != ':' || !timer_field(&p, &count) || (mode == 15 && !count) ||
+                *p++ != ':' || !timer_field(&p, &offset))
                 return false;
             int64_t flags = hio_get_status_flags(file->host);
             if (flags < 0 || timer_pipe(mode ? L_CLOCK_REALTIME : L_CLOCK_MONOTONIC,
                                         flags & L_O_NONBLOCK ? TFD_NONBLOCK : 0, (int)fd) < 0)
                 return false;
             lx_timerfd *t = file->timer;
-            t->realtime = mode == 3;
+            t->realtime = (mode & 2) != 0;
+            t->cancel_on_set = (mode & 4) != 0;
+            t->canceled = (mode & 8) != 0;
+            t->offset = offset;
             t->due = (int64_t)due;
             t->interval = (int64_t)interval;
             t->count = count;
@@ -288,6 +315,7 @@ static int64_t timer_change(const lx_fd *file, uint32_t flags, const int64_t *nv
     old[1] = t->interval % 1000000000;
     old[2] = left / 1000000000;
     old[3] = left % 1000000000;
+    bool canceled = false;
     if (nv) {
         uint8_t marker;
         if (t->count && hio_read(file->host, &marker, 1) != 1) {
@@ -296,6 +324,10 @@ static int64_t timer_change(const lx_fd *file, uint32_t flags, const int64_t *nv
         }
         t->count = 0;
         t->realtime = t->wall_clock && (flags & TFD_TIMER_ABSTIME);
+        t->cancel_on_set = t->realtime && (flags & TFD_TIMER_CANCEL_ON_SET);
+        canceled = t->canceled && t->cancel_on_set && (nv[2] || nv[3]);
+        t->canceled = false;
+        t->offset = 0;
         now = timer_now(t);
         t->interval = timer_ns(nv[0], nv[1]);
         t->due = timer_ns(nv[2], nv[3]);
@@ -306,7 +338,7 @@ static int64_t timer_change(const lx_fd *file, uint32_t flags, const int64_t *nv
     lx_mutex_unlock(&timer_lock);
     if (nv)
         lx_helper_kick();
-    return 0;
+    return canceled ? -L_ECANCELED : 0;
 }
 
 int64_t lx_timerfd_read(const lx_fd *file, uint64_t *word)
@@ -319,11 +351,14 @@ int64_t lx_timerfd_read(const lx_fd *file, uint64_t *word)
             uint8_t marker;
             int64_t rc = hio_read(file->host, &marker, 1);
             *word = t->count;
-            if (rc == 1)
+            bool canceled = t->canceled;
+            if (rc == 1) {
                 t->count = 0;
+                t->canceled = false;
+            }
             lx_mutex_unlock(&timer_lock);
             lx_helper_kick();
-            return rc == 1 ? 8 : -L_EIO;
+            return rc != 1 ? -L_EIO : canceled ? -L_ECANCELED : 8;
         }
         lx_mutex_unlock(&timer_lock);
         int64_t flags = hio_get_status_flags(file->host);

@@ -251,6 +251,7 @@ enum rl_linux_errno {
     L_EHOSTUNREACH = 113,
     L_EALREADY = 114,
     L_EINPROGRESS = 115,
+    L_ECANCELED = 125,
     L_ETIMEDOUT = 110
 };
 
