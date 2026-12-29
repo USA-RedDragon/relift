@@ -119,7 +119,7 @@ jobs:
           workspaces: launcher
       - name: Fetch browser launcher dependencies
         working-directory: launcher
-        run: cargo fetch --locked --target wasm32-unknown-unknown
+        run: cargo fetch --locked
       - name: Clippy browser launcher
         working-directory: launcher
         run: cargo clippy --offline --locked --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
