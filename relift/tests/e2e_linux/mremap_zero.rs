@@ -43,6 +43,7 @@ enum Matrix {
     ProcessGroups,
     QueuedSignals,
     DirectIpc,
+    MessageQueues,
     Pause,
     Scheduler,
     Futex,
@@ -74,6 +75,15 @@ fn linux_futex_records() {
         "linux-futex-records",
         include_bytes!("futex_records.c"),
         Matrix::Futex,
+    );
+}
+
+#[test]
+fn linux_posix_message_queues() {
+    check(
+        "linux-posix-message-queues",
+        include_bytes!("posix_mq.c"),
+        Matrix::MessageQueues,
     );
 }
 
@@ -244,7 +254,10 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     }
     if matches!(
         matrix,
-        Matrix::QueuedSignals | Matrix::DirectIpc | Matrix::CredentialSetters
+        Matrix::QueuedSignals
+            | Matrix::DirectIpc
+            | Matrix::CredentialSetters
+            | Matrix::MessageQueues
     ) {
         std::fs::remove_dir_all(root).unwrap();
         return;

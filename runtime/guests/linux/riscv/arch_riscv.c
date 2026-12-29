@@ -294,6 +294,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 405: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_clock_adjtime, a) : -L_ENOSYS;
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
     case 417: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_recvmmsg, a) : -L_ENOSYS;
+    case NR_mq_timedsend:
+    case NR_mq_timedreceive: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
+    case 418: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_mq_timedsend, a) : -L_ENOSYS;
+    case 419: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_mq_timedreceive, a) : -L_ENOSYS;
+    case NR_mq_open:
+    case NR_mq_unlink:
+    case NR_mq_notify:
+    case NR_mq_getsetattr:
     case NR_msgget:
     case NR_msgctl:
     case NR_msgrcv:

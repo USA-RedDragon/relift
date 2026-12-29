@@ -824,6 +824,20 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_kill: id = NR_kill; break;
     case PPC_tkill: id = NR_tkill; break;
     case PPC_tgkill: id = NR_tgkill; break;
+    case PPC_mq_open: id = NR_mq_open; break;
+    case PPC_mq_unlink: id = NR_mq_unlink; break;
+    case PPC_mq_timedsend:
+        lx_ts32 = true;
+        id = NR_mq_timedsend;
+        break;
+    case PPC_mq_timedreceive:
+        lx_ts32 = true;
+        id = NR_mq_timedreceive;
+        break;
+    case PPC_mq_timedsend_time64: id = NR_mq_timedsend; break;
+    case PPC_mq_timedreceive_time64: id = NR_mq_timedreceive; break;
+    case PPC_mq_notify: id = NR_mq_notify; break;
+    case PPC_mq_getsetattr: id = NR_mq_getsetattr; break;
     case PPC_semget: id = NR_semget; break;
     case PPC_semctl: id = NR_semctl; break;
     case PPC_shmget: id = NR_shmget; break;
