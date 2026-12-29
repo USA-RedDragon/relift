@@ -298,7 +298,7 @@ skrifa = "=0.50.0"
 target-lexicon = "=0.13.6"
 texture2ddecoder = "=0.1.2"
 toml = "=1.2.3"
-rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "f4f3bde95ee588d965bc7157945b16dfc5f7f93a", default-features = false }
+rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "c93293606cc44ca434e615b304bbe7ed81e84f89", default-features = false }
 wasm-encoder = { version = "=0.264.0", default-features = false }
 adler2 = { version = "=2.0.1", default-features = false }
 swf = { version = "=0.5.0", default-features = false, features = ["flate2", "lzma"] }
