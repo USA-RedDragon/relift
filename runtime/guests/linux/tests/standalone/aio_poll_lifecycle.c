@@ -1,4 +1,4 @@
-#include "../sys_aio.c"
+#include "../../sys_aio.c"
 
 #include <pthread.h>
 
@@ -58,6 +58,7 @@ void hio_shared_free(void *p, size_t n) { (void)p; (void)n; }
 void rl_shm_destroy(rl_shm *p) { (void)p; }
 
 int __real_pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *);
+int __wrap_pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *);
 int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex)
 {
     if (cond == &drained.c) {
