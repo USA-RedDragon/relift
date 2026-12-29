@@ -42,6 +42,7 @@ typedef struct lx_ns_token {
 
 typedef struct lx_fd {
     struct lx_open *inflight;
+    struct lx_timerfd *timer;
     /** @brief The host eventfd is nonblocking and stores its guest blocking mode. */
     bool managed_eventfd;
     /** @brief The host descriptor, -1 when the slot is free or the file is virtual. */
@@ -253,6 +254,14 @@ void lx_exit_process(uint32_t code);
 bool lx_process_start(lx_thread *main_thread);
 /** @brief The helper thread's timer work: fires the interval timers that are due and returns the nanoseconds until the next, -1 for none (timers.c). */
 int64_t lx_itimer_run(void);
+/** @brief Reflects expired portable descriptor timers in their pipes and shortens the helper deadline. */
+int64_t lx_timerfd_run(int64_t left);
+/** @brief Retains a timer description while installing a duplicated descriptor, under lx_big. */
+struct lx_timerfd *lx_timerfd_ref(struct lx_timerfd *t);
+/** @brief Releases a timer description after its last in-flight operation, under lx_big. */
+void lx_timerfd_drop(struct lx_timerfd *t);
+/** @brief Reads one host-order expiration count from a pinned timer descriptor. */
+int64_t lx_timerfd_read(const lx_fd *file, uint64_t *word);
 /** @brief Writes the interval timers (remaining:interval nanoseconds, comma separated) for an execve to pass on; the length. */
 int lx_itimer_save(char *out, size_t cap);
 /** @brief Arms the interval timers an execve passed on (lx_itimer_save's text). */

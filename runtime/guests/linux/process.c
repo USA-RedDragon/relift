@@ -82,7 +82,7 @@ static void helper_body(struct rl_thread *rt)
             __atomic_store_n(&g_helper_gone, 1, __ATOMIC_RELEASE);
             return;
         }
-        int64_t left = lx_itimer_run();
+        int64_t left = lx_timerfd_run(lx_itimer_run());
         int64_t r = hio_wait(g_sig_fd, L_POLLIN, left, g_helper_waker);
         if (r == -L_EINTR) {
             hio_waker_clear(g_helper_waker);

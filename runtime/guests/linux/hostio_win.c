@@ -856,7 +856,8 @@ int64_t hio_poll(int fd, uint32_t events, int64_t timeout_ns)
     uintptr_t sk;
     if (hio_win_socket(fd, &sk))
         return hio_win_socket_ready(sk, events, timeout_ns);
-    uint32_t out = events & L_POLLOUT;
+    wfd *file = wfd_of(fd);
+    uint32_t out = file && file->pipe && file->acc == L_O_RDONLY ? 0 : events & L_POLLOUT;
     if (!(events & L_POLLIN))
         return out;
     DWORD type = GetFileType(h);
@@ -900,7 +901,8 @@ int64_t hio_wait(int fd, uint32_t events, int64_t timeout_ns, void *waker)
     uintptr_t sk = 0;
     bool is_sock = fd >= 0 && hio_win_socket(fd, &sk);
     DWORD type = h != INVALID_HANDLE_VALUE && !is_sock ? GetFileType(h) : FILE_TYPE_UNKNOWN;
-    uint32_t out = (fd >= 0) ? (events & L_POLLOUT) : 0;
+    wfd *file = wfd_of(fd);
+    uint32_t out = fd < 0 || (file && file->pipe && file->acc == L_O_RDONLY) ? 0 : events & L_POLLOUT;
     for (;;) {
         if (is_sock) {
             uint32_t r = hio_win_socket_ready(sk, events, 0);

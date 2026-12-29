@@ -358,6 +358,7 @@ int64_t lx_dup_cloexec(int fd)
         lx.fds[g].ns = file->ns;
         lx.fds[g].managed_eventfd = file->managed_eventfd;
         lx.fds[g].tree_anchor = retain_anchor(file->tree_anchor);
+        lx.fds[g].timer = lx_timerfd_ref(file->timer);
     }
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
@@ -496,6 +497,7 @@ static int64_t dispose(lx_fd *file)
         put_object(file->tree_anchor->object);
         free(file->tree_anchor);
     }
+    lx_timerfd_drop(file->timer);
     if (file->records == LX_RECORDS_SIGNALFD && file->host >= 0)
         lx_signalfd_drop(file->host);
     if (file->records == LX_RECORDS_PIDFD && file->host >= 0)
@@ -2049,6 +2051,8 @@ static void records_order(uint8_t records, uint8_t *b, uint64_t n)
 
 static int64_t event_word(const lx_fd *file, uint64_t *word, bool write)
 {
+    if (file->timer)
+        return write ? -L_EINVAL : lx_timerfd_read(file, word);
     bool delay = false;
     for (;;) {
         int64_t rc = write ? hio_write(file->host, word, 8) : hio_read(file->host, word, 8);
@@ -2100,7 +2104,7 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         n = 0x7ffff000u;
     if (!lx_ok(a[1], n, RL_VM_W))
         return -L_EFAULT;
-    if (lx_io_fd((int)a[0])->managed_eventfd)
+    if (lx_io_fd((int)a[0])->managed_eventfd || lx_io_fd((int)a[0])->timer)
         return event_transfer(lx_io_fd((int)a[0]), a[1], n, false);
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_SIGNALFD)
         return lx_signalfd_read((int)a[0], h, a[1], n);
@@ -2177,7 +2181,7 @@ static int64_t sys_write(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EBADF;
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_SIGNALFD || lx_io_fd((int)a[0])->records == LX_RECORDS_PIDFD)
         return -L_EINVAL;
-    if (lx_io_fd((int)a[0])->managed_eventfd)
+    if (lx_io_fd((int)a[0])->managed_eventfd || lx_io_fd((int)a[0])->timer)
         return event_transfer(lx_io_fd((int)a[0]), a[1], n, true);
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_U64 && n >= 8) {
         uint64_t v;
@@ -2266,7 +2270,7 @@ static int64_t sys_readv(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc < 0)
         return rc;
     const lx_fd *file = lx_io_fd((int)a[0]);
-    if (file->managed_eventfd && total) {
+    if ((file->managed_eventfd || file->timer) && total) {
         if (total < 8)
             return -L_EINVAL;
         uint64_t word;
@@ -2315,6 +2319,8 @@ static int64_t sys_writev(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (total == 0)
         return 0;
     const lx_fd *file = lx_io_fd((int)a[0]);
+    if (file->timer)
+        return -L_EINVAL;
     if (file->managed_eventfd) {
         int64_t done = 0;
         for (uint64_t i = 0; i < a[2]; i++) {
@@ -2653,6 +2659,7 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             lx.fds[g].ns = lx.fds[fd].ns;
             lx.fds[g].managed_eventfd = lx.fds[fd].managed_eventfd;
             lx.fds[g].tree_anchor = retain_anchor(file->tree_anchor);
+            lx.fds[g].timer = lx_timerfd_ref(lx.fds[fd].timer);
         }
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
@@ -2669,6 +2676,8 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (lx.fds[fd].records == LX_RECORDS_OPATH)
             return L_O_PATH;
         int64_t f = hio_get_status_flags(h);
+        if (f >= 0 && lx.fds[fd].timer)
+            return (f & L_O_NONBLOCK) | L_O_RDWR;
         if (f >= 0 && lx.fds[fd].managed_eventfd) {
             int64_t nonblock = hio_eventfd_get_nonblock(h);
             if (nonblock < 0)
@@ -2732,6 +2741,7 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx.fds[g].ns = lx.fds[(int)a[0]].ns;
         lx.fds[g].managed_eventfd = lx.fds[(int)a[0]].managed_eventfd;
         lx.fds[g].tree_anchor = retain_anchor(file->tree_anchor);
+        lx.fds[g].timer = lx_timerfd_ref(lx.fds[(int)a[0]].timer);
     }
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
@@ -2769,6 +2779,7 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint8_t records = lx.fds[from].records;
     lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = cloexec, .records = records,
                         .mount_id = lx.fds[from].mount_id, .at_mount_root = lx.fds[from].at_mount_root, .ns = lx.fds[from].ns,
+                        .timer = lx_timerfd_ref(lx.fds[from].timer),
                         .managed_eventfd = lx.fds[from].managed_eventfd, .tree_anchor = retain_anchor(file->tree_anchor) };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);

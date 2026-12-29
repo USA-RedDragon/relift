@@ -289,7 +289,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             assert_eq!(native.status.code(), Some(0), "native {name}: {native:?}");
             native_bytes = native.stdout;
         }
-        if matrix != Matrix::Memory && name == "x64" {
+        if !matches!(matrix, Matrix::Memory | Matrix::TimerExpiry) && name == "x64" {
             return;
         }
         let (lifted, _) = built(

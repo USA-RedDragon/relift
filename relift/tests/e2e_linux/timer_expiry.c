@@ -163,8 +163,44 @@ static int intervals(void)
 }
 #endif
 
+#if defined(__x86_64__)
+static int readiness(void)
+{
+    struct { unsigned events; unsigned long long data; } __attribute__((packed)) ev = {1, 0x123456789abcdef0ull};
+    long fd = call(create, 1, nonblock, 0, 0, 0, 0);
+    if (fd < 0 || fd >= 64) return 61;
+    long ep = call(291, 0, 0, 0, 0, 0, 0);
+    if (ep < 0 || call(233, ep, 1, fd, (long)&ev, 0, 0)) return 62;
+    unsigned long mask = 1ul << fd;
+    long tv[2] = {0, 0};
+    if (call(23, fd + 1, (long)&mask, 0, 0, (long)tv, 0) || mask) return 63;
+    if (call(232, ep, (long)&ev, 1, 0, 0, 0)) return 64;
+    prepare(1, 0, 5000000);
+    if (call(286, fd, 0, (long)&request, 0, 0, 0)) return 65;
+    ev.events = 0;
+    ev.data = 0;
+    if (call(232, ep, (long)&ev, 1, 1000, 0, 0) != 1 || ev.events != 1 || ev.data != 0x123456789abcdef0ull) return 66;
+    long copy = call(32, fd, 0, 0, 0, 0, 0);
+    if (copy < 0 || call(rd, copy, (long)counter, 8, 0, 0, 0) != 8 || counter[0] != 1) return 67;
+    if (call(232, ep, (long)&ev, 1, 0, 0, 0) || call(rd, fd, (long)counter, 8, 0, 0, 0) != -11) return 68;
+    if (call(286, copy, 0, (long)&request, 0, 0, 0)) return 69;
+    mask = 1ul << fd;
+    tv[0] = 1;
+    tv[1] = 0;
+    if (call(23, fd + 1, (long)&mask, 0, 0, (long)tv, 0) != 1 || mask != (1ul << fd)) return 71;
+    prepare(1, 0, 0);
+    if (call(286, copy, 0, (long)&request, 0, 0, 0) || call(rd, fd, (long)counter, 8, 0, 0, 0) != -11) return 72;
+    if (call(close_fd, copy, 0, 0, 0, 0, 0) || call(close_fd, ep, 0, 0, 0, 0, 0) || call(close_fd, fd, 0, 0, 0, 0, 0)) return 73;
+    return 0;
+}
+#endif
+
 static int run(void)
 {
+#if defined(__x86_64__)
+    int ready = readiness();
+    if (ready) return ready;
+#endif
 #if !defined(__powerpc__)
     int rc = intervals();
     if (rc) return rc;
