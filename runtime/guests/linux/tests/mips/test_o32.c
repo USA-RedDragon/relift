@@ -549,6 +549,13 @@ TEST(mips_o32_epoll_does_not_ignore_a_signal_mask)
     CHECK(c != NULL);
     c->r[29] -= 64;
     CHECK(lx_put_u32(c->r[29] + 16, c->r[29] + 32));
+    CHECK(lx_put_u32(c->r[29] + 20, 8));
+    CHECK_EQ(syscall_o32(c, 4313, UINT32_MAX, 0, 1, 0), RL_OK);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], L_EINVAL);
+    CHECK(lx_put_u32(c->r[29] + 20, 16));
+    memset(rl_mem_base() + c->r[29] + 32, 0, 16);
+    CHECK(lx_put_u32(c->r[29] + 40, 1));
     CHECK_EQ(syscall_o32(c, 4313, UINT32_MAX, 0, 1, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
     CHECK_EQ(c->pend.code, RL_EXIT_SOFTWARE);
