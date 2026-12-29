@@ -36,6 +36,18 @@ def audit(prefix):
         words = struct.unpack_from('<128I', data, g * 512)
         for i in range(8):
             c = case(g, i)[0]
+            if prefix == 'unordered':
+                start = 5 + i * 14
+                assert words[start:start+6] == (0x7e000280, 0x7e0202ff, c[1], 0x7e040280, 0x7e0602ff, c[2])
+                wide = g >= 4
+                ext = 'x' if g & 2 else ''
+                pred = 'u' if i else 'eq'
+                regs = 'v[0:1], v[2:3]' if wide else 'v1, v3'
+                lines.append(f'v_cmp{ext}_{pred}_f{64 if wide else 32}_e{64 if g & 1 else 32} vcc, {regs}')
+                binary.append(struct.pack('<II', *words[start+6:start+8])[:8 if g & 1 else 4])
+                assert g & 1 or words[start+7] == 0xbf800000
+                assert words[start+8:start+14] == (0xbf800004, 0xbefe0481, 0x7e00026a, 0xe0700000 + i*4, 0x80000000, 0xbf8c0000)
+                continue
             start = 5 + i * 11
             assert list(words[start:start+6]) == [0x7e0202ff, c[1], 0x7e0402ff, c[2], 0x7e0602ff, c[3]]
             lo, hi = words[start+6:start+8]

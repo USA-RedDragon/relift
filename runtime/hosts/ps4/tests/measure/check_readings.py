@@ -106,7 +106,16 @@ def lighting(g, i):
     return [0x144 + g - 26, x, 0, z, i], main, main, alt, 'CI-CUBE+PS4-zero;IEEE-scale'
 
 
-SUITES = {'scale': (16, scale), 'vectors': (7, vectors), 'lighting': (30, lighting)}
+def unordered(g, i):
+    one, two, quiet, signaling = ((0x3ff00000, 0x40000000, 0x7ff81234, 0x7ff01234) if g >= 4 else
+                                  (0x3f800000, 0x40000000, 0x7fc12345, 0x7f812345))
+    a, b = [(one, one), (one, two), (quiet, one), (one, quiet), (signaling, one),
+            (one, signaling), (quiet, quiet), (signaling, quiet)][i]
+    op = (g // 2) * 16 + (8 if i else 2)
+    return [op, a, b, 0, g % 2], None, int(i != 1), int(i < 6), 'Sea-Islands-ch6-vs-12-109'
+
+
+SUITES = {'unordered': (8, unordered), 'scale': (16, scale), 'vectors': (7, vectors), 'lighting': (30, lighting)}
 
 
 def require(cond, message):
@@ -130,8 +139,10 @@ def report(prefix, root):
         require(row[:10] == [n, *inputs, 0x61420000 + g, 0x62430000 + g, 0xa5a55a5a, 0xa5a55a5a], f'{n}: metadata/marker/control/guard')
         result = row[10]
         require(row[11:] == [result ^ 0xffffffff, groups], f'{n}: altered record')
-        require(i or result == primary, f'{n}: baseline failed before scaling; cannot distinguish input from output flush')
+        require(i or result == primary, f'{n}: baseline failed')
         finding = 'other' if not (same(result, primary) or same(result, alt)) else 'observed'
+        if prefix == 'unordered' and finding != 'other':
+            finding = 'control' if not i else 'both' if primary == alt else 'ch6' if result == primary else '12-109'
         if groups == 16 and i == 3:
             finding = {0: 'scale-flush-positive-zero', 0x80000000: 'scale-flush-negative-zero',
                        0x400000: 'subnormal', 0x80400000: 'negative-subnormal'}.get(result, 'other')

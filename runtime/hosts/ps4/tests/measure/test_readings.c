@@ -48,11 +48,13 @@ int sceGnmSubmitCommandBuffers(uint32_t count, void *const *cmd, uint32_t *bytes
     assert(!memcmp(snapshot, mem + 4096, sizeof snapshot));
     uint32_t *program = mem + 4096 + 128 * g;
     assert(mem[8] == (uint32_t)((uintptr_t)program >> 8) && mem[9] == 0);
+    unsigned step = groups == 8 ? 14 : 11;
+    unsigned end = 6 + 8 * step;
     for (unsigned j = 0; j < groups; ++j) {
         uint32_t *p = mem + 4096 + j * 128;
         assert(p[1] == 0x61420000 + j && p[2] == 0xe0700020);
-        assert(p[94] == 0x62430000 + j && p[95] == 0xe0700024);
-        for (unsigned k = 98; k < 128; ++k) assert(p[k] == 0xbf810000);
+        assert(p[end] == 0x62430000 + j && p[end + 1] == 0xe0700024);
+        for (unsigned k = end + 4; k < 128; ++k) assert(p[k] == 0xbf810000);
     }
     const uint32_t sync[] = {0xc0034300, 0x28000000, 0xffffffff, 0, 10};
     assert(!memcmp(mem + 20, sync, sizeof sync));
@@ -70,8 +72,9 @@ int sceGnmSubmitCommandBuffers(uint32_t count, void *const *cmd, uint32_t *bytes
     assert(input && !fseek(input, 0, SEEK_END) && ftell(input) == 8 * 117 * g);
     fclose(input);
     for (unsigned i = 0; i < 8; ++i) {
-        assert(program[13 + 11 * i] == 0xe0700000 + 4 * i);
+        assert(program[5 + step * (i + 1) - 3] == 0xe0700000 + 4 * i);
         mem[8192 + i] = i == 0 && groups == 16 ? (g & 1 ? 0x800000 : 0x80800000) : 0;
+        if (groups == 8) mem[8192 + i] = i != 1;
         if (!i && groups == 30) {
             assert(program[6] == 0x3f800000 && program[8] == 0x40000000 && program[10] == 0x3f800000);
             assert(program[11] == 0xd2a00000 && program[12] == 0x040e0501);
@@ -83,7 +86,7 @@ int sceGnmSubmitCommandBuffers(uint32_t count, void *const *cmd, uint32_t *bytes
         }
     }
     mem[8200] = program[1];
-    mem[8201] = program[94];
+    mem[8201] = program[end];
     if (calls == 3) {
         if (mode == 1) mem[8192] = 123;
         if (mode == 2) return 1;
@@ -99,7 +102,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     prefix = argv[1];
-    groups = !strcmp(prefix, "scale") ? 16 : !strcmp(prefix, "vectors") ? 7 : 30;
+    groups = !strcmp(prefix, "scale") ? 16 : !strcmp(prefix, "vectors") ? 7 : !strcmp(prefix, "unordered") ? 8 : 30;
     if (!relift_test_main) { puts("missing group collector"); return 1; }
     const char *paths[] = {"good", "wrong", "failed", "timeout", "done", "guard", "unwritten", "marker"};
     const int want[] = {0, 0, 4, 5, 14, 6, 7, 6};

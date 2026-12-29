@@ -2,6 +2,7 @@ _Static_assert(GROUPS * 128 < 4095, "programs end before lower guard");
 _Static_assert(8192 + 10 < 12288, "upper guard precedes label");
 _Static_assert(12288 + 2 <= 16384, "label in allocation");
 
+#ifndef CUSTOM_PROGRAM
 static void program(unsigned g, uint32_t *p)
 {
     *p++ = 0x7e0202ff;
@@ -35,6 +36,8 @@ static void program(unsigned g, uint32_t *p)
     *p++ = 0xbf8c0000;
     *p = 0xbf810000;
 }
+
+#endif
 
 static int record(int fd, const uint32_t *v, unsigned count) {
     char line[117];
