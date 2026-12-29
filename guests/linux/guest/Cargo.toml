@@ -33,3 +33,7 @@ workspace = true
 
 [lib]
 doctest = false
+
+[[example]]
+name = "tabledump"
+test = true

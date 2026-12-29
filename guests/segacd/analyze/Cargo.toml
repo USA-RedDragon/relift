@@ -21,3 +21,11 @@ sha2 = { workspace = true }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "main_lift_probe"
+test = true
+
+[[example]]
+name = "z80_opcode_stop"
+test = true

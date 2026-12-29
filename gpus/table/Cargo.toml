@@ -29,3 +29,7 @@ workspace = true
 
 [lib]
 doctest = false
+
+[[example]]
+name = "census"
+test = true

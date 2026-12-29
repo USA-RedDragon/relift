@@ -180,7 +180,7 @@ mod tests {
         let mut rom = vec![0; 128 * 1024];
         rom[0..4].copy_from_slice(&0x00ff_fff0_u32.to_be_bytes());
         rom[4..8].copy_from_slice(&0x200u32.to_be_bytes());
-        for (chunk, word) in rom[0x200..].chunks_exact_mut(2).zip(words) {
+        for (chunk, word) in rom[0x200..].as_chunks_mut::<2>().0.iter_mut().zip(words) {
             chunk.copy_from_slice(&word.to_be_bytes());
         }
         rom[0x1800..0x1803].copy_from_slice(&[0xab, 0xcd, 0xef]);
@@ -195,6 +195,24 @@ mod tests {
         ])
     }
 
+    fn assert_writer_and_startup_releases(rom: &[u8], expected: &[(Z80Moment, u8)]) {
+        let analysis = analyze(rom, Config::default());
+        assert_eq!(analysis.z80_runs.len(), 2);
+        for (index, run) in analysis.z80_runs.iter().enumerate() {
+            assert_eq!(run.entry, 0x200);
+            let releases: Vec<_> = analysis
+                .z80_uploads
+                .iter()
+                .filter(|upload| upload.run == index)
+                .map(|upload| {
+                    assert!(upload.mask[9]);
+                    (upload.moment, upload.bytes[9])
+                })
+                .collect();
+            assert_eq!(releases, expected);
+        }
+    }
+
     #[test]
     fn changed_release_images_do_not_hide_unproved_writer_sites() {
         let rom = boot_rom_with(&[
@@ -203,9 +221,16 @@ mod tests {
             0x1100, 0x13fc, 0x00c9, 0x00a0, 9, 0x33fc, 0, 0x00a1, 0x1200, 0x33fc, 0x0100, 0x00a1,
             0x1200, 0x33fc, 0, 0x00a1, 0x1100, 0x60fe,
         ]);
+        assert_writer_and_startup_releases(
+            &rom,
+            &[
+                (Z80Moment::BusRelease, 0x3e),
+                (Z80Moment::ResetRelease, 0xc9),
+            ],
+        );
         let line = inspect(&rom, &report(9), None).unwrap();
         assert!(line.contains(concat!(
-            "\"reset_release_candidates\":1,\"bus_release_candidates\":1,\"distinct_candidates\":2,",
+            "\"reset_release_candidates\":2,\"bus_release_candidates\":2,\"distinct_candidates\":2,",
             "\"writer_sites_without_candidate_evidence\":1,"
         )), "{line}");
         assert!(line.contains("\"unknown_blocked_or_other\":1"), "{line}");
@@ -298,7 +323,9 @@ mod tests {
             0x1039, 0x0020, 0x3ace, 0x33fc, 0, 0x00a1, 0x1100, 0x4e75,
         ]);
         for (chunk, word) in rom[0x300..]
-            .chunks_exact_mut(2)
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
             .zip([0x13fc_u16, 0x00c9, 0x00a0, 9, 0x4e75])
         {
             chunk.copy_from_slice(&word.to_be_bytes());
@@ -321,8 +348,14 @@ mod tests {
             ]);
         }
         words.push(0x4e75);
-        let line = inspect(&boot_rom_with(&words), &report(9), None).unwrap();
-        assert!(line.contains("\"bus_release_candidates\":64"), "{line}");
+        let rom = boot_rom_with(&words);
+        let retained: Vec<_> = (1..=64).map(|byte| (Z80Moment::BusRelease, byte)).collect();
+        assert_writer_and_startup_releases(&rom, &retained);
+        let line = inspect(&rom, &report(9), None).unwrap();
+        assert!(
+            line.contains("\"bus_release_candidates\":128,\"distinct_candidates\":64"),
+            "{line}"
+        );
         assert!(
             line.contains("\"writer_sites_without_candidate_evidence\":2"),
             "{line}"
@@ -334,6 +367,7 @@ mod tests {
     #[test]
     fn authored_release_and_snapshot_keep_runtime_and_reanalysis_separate() {
         let rom = boot_rom();
+        assert_writer_and_startup_releases(&rom, &[(Z80Moment::BusRelease, 0xab)]);
         let mut snapshot = [0x44; 8192];
         snapshot[9..12].copy_from_slice(&rom[0x1800..0x1803]);
         let line = inspect(&rom, &report(10), Some(&snapshot)).unwrap();
@@ -342,7 +376,7 @@ mod tests {
             concat!(
                 "{\"runtime_report\":{\"emitted_guard_entry\":1,\"guarded_opcode_mismatch\":1},",
                 "\"boot_rom_reanalysis\":{\"pc_class\":\"inside_initial_written_span\",",
-                "\"reset_release_candidates\":0,\"bus_release_candidates\":1,\"distinct_candidates\":1,",
+                "\"reset_release_candidates\":0,\"bus_release_candidates\":2,\"distinct_candidates\":1,",
                 "\"writer_sites_without_candidate_evidence\":0,",
                 "\"writer_failure_reason_counts_can_overlap\":true,\"writer_failure_reason_counts\":{",
                 "\"missing_work_ram_contents\":0,\"missing_word_ram_contents\":0,",

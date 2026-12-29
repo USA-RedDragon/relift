@@ -109,10 +109,10 @@ mod tests {
         let input = programs.join(format!("{key}.bin"));
         let output = dir.join(format!("{key}.spv"));
         if dump {
-            fs::write(&input, code).unwrap();
+            relift_cache::write_if_changed(&input, &code).unwrap();
             fs::create_dir(&output).unwrap();
         } else {
-            fs::write(&input, b"truncated").unwrap();
+            relift_cache::write_if_changed(&input, b"truncated").unwrap();
         }
         let device =
             br#"{"capabilities":{"device":{"extensions":{},"features":{},"properties":{}}}}"#;
