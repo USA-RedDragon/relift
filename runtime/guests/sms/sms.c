@@ -995,6 +995,10 @@ void sms_screen(const sms *m, uint32_t *w, uint32_t *h)
     }
 }
 
+/**
+ * @brief Copy the visible picture, clipping the Game Gear LCD after VDP rendering.
+ * coverage: sms/modes vdp.gg.crop
+ */
 void sms_picture(const sms *m, uint16_t *out)
 {
     uint32_t w, h;

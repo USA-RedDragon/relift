@@ -136,6 +136,10 @@ static unsigned horizontal_scroll(const sms_vdp *v, unsigned y)
     return v->hscroll_lock && y < 16 ? 0u : v->latch_hscroll;
 }
 
+/**
+ * @brief Resolve a tile pattern row; the original VDP can mirror name-table address bit 10.
+ * coverage: sms/modes vdp.rev.mirror
+ */
 static unsigned tile_row(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned vlines,
                          bg_out *o, unsigned *index)
 {

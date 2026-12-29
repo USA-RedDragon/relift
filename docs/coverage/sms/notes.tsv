@@ -7,6 +7,8 @@ modes	partial	vdp.rev	only the 192-line restriction and the color widening of Ga
 modes	partial	vdp.r1.b3	lifted launches verify original 192-line and later 240-line selector 1110 layouts and counters for NTSC and PAL; legacy TMS Multicolor selection remains device-test only
 modes	partial	vdp.r1.b0	lifted Master System launches verify vertical doubling and the original chip's restricted horizontal doubling; Game Gear and standalone TMS doubling remain device-test only
 modes	partial	vdp.sprites.scaling	lifted Master System launches verify tall sprite magnification including the original chip's four-admitted-successor rule; Game Gear zoom has no lifted startup witness here
+modes	partial	vdp.rev.mirror	direct VDP tests verify the original chip's register 2 bit 0 mirror and the later chip and Game Gear controls; the cartridge-start path has no mirroring witness
+modes	partial	vdp.gg.crop	the 160x144 viewport clips the rendered frame after sprite evaluation; other cropping interactions are not independently verified
 modes	partial	sys.bios	a BIOS image can run as the BIOS (mapper = bios); the usual start skips it to the post-BIOS state
 registers	n/a	vdp:r11 vdp:r12 vdp:r13 vdp:r14 vdp:r15	unused by the spec; writes are ignored
 registers	partial	tms:vramsize	the bit is stored; VRAM is always 16 KiB addressed as the SG-1000 wires it

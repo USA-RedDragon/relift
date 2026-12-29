@@ -493,6 +493,24 @@ static void mode4_name_render(bool dots, unsigned lines)
     }
 }
 
+TEST(vdp_original_name_table_mirrors_only_with_register_two_bit_zero_clear)
+{
+    for (unsigned profile = 0; profile < 3; ++profile) {
+        for (unsigned unmasked = 0; unmasked < 2; ++unmasked) {
+            mode4_name_scene(profile == 2 ? SMS_VDP_GG : SMS_VDP_MS);
+            v.revision = profile == 0 ? 1 : 2;
+            reg(2, (uint8_t)(14u | unmasked));
+            mode4_name_word(0x3800, 1);
+            mode4_name_word(0x3c00, 2);
+            mode4_pattern_row(1, 0, (const uint8_t[]){0x80, 0, 0, 0});
+            mode4_pattern_row(2, 0, (const uint8_t[]){0, 0x80, 0, 0});
+            sms_vdp_run(&v, line_pos(129));
+            CHECK_EQ(v.pixels[0], 1u);
+            CHECK_EQ(v.pixels[128u * SMS_VDP_W], profile == 0 && !unmasked ? 1u : 2u);
+        }
+    }
+}
+
 TEST(vdp_mode4_name_selects_all_nine_pattern_bits)
 {
     static const uint16_t tiles[] = {0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 255, 511};

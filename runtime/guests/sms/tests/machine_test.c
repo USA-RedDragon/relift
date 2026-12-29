@@ -552,6 +552,53 @@ static void palette_vram(uint16_t addr)
     palette_control((uint8_t)addr, (uint8_t)(0x40u | (addr >> 8)));
 }
 
+TEST(machine_gg_crops_pixels_after_offscreen_sprites_count_toward_limit)
+{
+    static uint16_t lcd[160 * 144];
+    for (unsigned outside = 7; outside <= 8; ++outside) {
+        boot(SMS_SYSTEM_GG, SMS_MAPPER_SEGA, 0x8000);
+        palette_control(4, 0x80);
+        palette_control(0x40, 0x81);
+        palette_control(0x7e, 0x85);
+        palette_vram(32);
+        for (unsigned i = 0; i < 8; ++i) {
+            sms_out(&m, 0xbe, 0xff, 0);
+            for (unsigned plane = 1; plane < 4; ++plane)
+                sms_out(&m, 0xbe, 0, 0);
+        }
+        palette_cram(0x22, 0x0f, 0);
+        palette_cram(0x23, 0x00, 0);
+        palette_vram(0x3f00);
+        for (unsigned i = 0; i < outside + 1; ++i)
+            sms_out(&m, 0xbe, 23, 0);
+        sms_out(&m, 0xbe, 166, 0);
+        sms_out(&m, 0xbe, 0xd0, 0);
+        palette_vram(0x3f80);
+        for (unsigned i = 0; i < outside + 1; ++i) {
+            sms_out(&m, 0xbe, i < outside ? (uint8_t)(i * 4) : 48, 0);
+            sms_out(&m, 0xbe, 1, 0);
+        }
+        sms_out(&m, 0xbe, 200, 0);
+        sms_out(&m, 0xbe, 1, 0);
+        CHECK_EQ(sms_in(&m, 0xbf, palette_tick(26, 0)) & 0x40u, outside == 8 ? 0x40u : 0u);
+        sms_catch_up(&m, palette_tick(241, 0));
+        uint32_t w, h;
+        sms_screen(&m, &w, &h);
+        CHECK_EQ(w, 160u);
+        CHECK_EQ(h, 144u);
+        sms_picture(&m, lcd);
+        CHECK_EQ(lcd[0], outside == 8 ? 0u : 0x00fu);
+        CHECK_EQ(lcd[7], outside == 8 ? 0u : 0x00fu);
+        CHECK_EQ(lcd[8], 0u);
+        CHECK_EQ(lcd[7 * w], outside == 8 ? 0u : 0x00fu);
+        CHECK_EQ(lcd[8 * w], 0u);
+        CHECK_EQ(lcd[(h - 2) * w + w - 1], 0u);
+        CHECK_EQ(lcd[h * w - 1], 0x00fu);
+        CHECK_EQ(lcd[h * w - 8], 0x00fu);
+        CHECK_EQ(lcd[h * w - 9], 0u);
+    }
+}
+
 static void check_legacy_palette(bool split)
 {
     static const uint8_t tms[16][3] = {
