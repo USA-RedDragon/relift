@@ -5,6 +5,7 @@ pub(super) enum Input {
     Vector(u32),
     Scalar(u32),
     Constant(u64),
+    Direct(u32),
     Zero(u32),
     Scc,
 }
@@ -71,6 +72,7 @@ impl Input {
                 t.selk(set, 0, 1)
             }
             Self::Scc => t.scc(),
+            Self::Direct(value) => value,
             Self::Vector(n) => t.vreg(n + index, lane),
             Self::Scalar(n) => t.sreg(n + index),
             Self::Constant(bits) => t.cu((bits >> (index * 32)) as u32),
@@ -90,6 +92,8 @@ pub(super) fn integer(
     extra: Option<u32>,
     scalar: &[bool; 128],
     vector: &[bool; 256],
+    scc: bool,
+    pending_lds: bool,
 ) -> Res<usize> {
     let long = word >> 26 == 0x34;
     let code = word >> 17 & 255;
@@ -111,8 +115,24 @@ pub(super) fn integer(
     } else {
         (VCC_LO, word & 511, 256 + ((word >> 9) & 255), extra)
     };
-    let x = Input::decode(a, wide, signed, literal, scalar, vector)?;
-    let y = Input::decode(b, wide, signed, None, scalar, vector)?;
+    let operand = |src, bits| match src {
+        251 if scalar[106] && scalar[107] => Ok(Input::Zero(VCC_LO)),
+        252 => Ok(Input::Zero(EXEC_LO)),
+        253 if scc => Ok(Input::Scc),
+        _ => Input::decode(src, wide, signed, bits, scalar, vector),
+    };
+    let x = if a == 254 {
+        if wide {
+            return stop("64-bit integer compare with LDS_DIRECT");
+        }
+        if pending_lds {
+            return stop("LDS_DIRECT requires S_WAITCNT");
+        }
+        Input::Direct(super::lds::direct(t)?)
+    } else {
+        operand(a, literal)?
+    };
+    let y = operand(b, None)?;
     if matches!((x, y), (Input::Scalar(_), Input::Scalar(_))) && a != b {
         return stop("multiple scalar compare sources");
     }

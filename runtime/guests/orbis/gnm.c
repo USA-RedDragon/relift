@@ -57,6 +57,14 @@ static bool compute_registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_set(p, RL_PM4_SH, 0x2c00 + k->body[0], k->body + 1, k->count - 1);
 }
 
+static bool compute_dimensions(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    uint32_t threads = rl_orbis_pm4_reg(p, 0x2e07);
+    if (!threads || threads > 64 || rl_orbis_pm4_reg(p, 0x2e08) != 1 || rl_orbis_pm4_reg(p, 0x2e09) != 1)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_NUM_THREAD dimensions");
+    return true;
+}
+
 static bool compute(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_dispatch *d)
 {
     const ci_submit *state = user;
@@ -64,8 +72,8 @@ static bool compute(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
         return rl_orbis_pm4_fail(p, k, "unsupported CI DISPATCH_DIRECT grid or initiator");
     if (state->compute_sets != 15)
         return rl_orbis_pm4_fail(p, k, "missing CI compute launch registers");
-    if (rl_orbis_pm4_reg(p, 0x2e07) != 64 || rl_orbis_pm4_reg(p, 0x2e08) != 1 || rl_orbis_pm4_reg(p, 0x2e09) != 1)
-        return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_NUM_THREAD dimensions");
+    if (!compute_dimensions(p, k))
+        return false;
     uint32_t r2 = rl_orbis_pm4_reg(p, 0x2e13);
     if (r2 & 0x40)
         return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC2.TRAP_PRESENT");

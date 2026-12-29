@@ -175,6 +175,14 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<(Vec<u32>, u32)> {
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
     t.graphics_inputs(&options)?;
+    let inactive = t.load_word(crate::lower::ABI_BASE_INSTANCE);
+    let shift = t.opk(op::BITWISE_AND, inactive, 63);
+    let all = t.cu64(u64::MAX);
+    let active = t.op64(op::SHIFT_RIGHT_LOGICAL, all, shift);
+    let lo = t.lo(active);
+    let hi = t.hi(active);
+    t.set_sreg(EXEC_LO, lo);
+    t.set_sreg(EXEC_LO + 1, hi);
     let invalid = t.var(0);
     let mut scc = false;
     let mut scalar = [false; 128];
@@ -308,7 +316,8 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<(Vec<u32>, u32)> {
                 } else {
                     None
                 };
-                let target = compare::integer(&mut t, word, extra, &scalar, &vector)?;
+                let target =
+                    compare::integer(&mut t, word, extra, &scalar, &vector, scc, pending_lds)?;
                 scalar[target..target + 2].fill(true);
                 full[target / 2] = false;
                 full[63] = false;

@@ -258,3 +258,61 @@ fn lds_guards() {
         assert!(compute_wave(&w).unwrap_err().contains(reason));
     }
 }
+
+#[test]
+fn integer_cmpx_flags_and_direct() {
+    for (word, reason) in [
+        (0x7d2400fb, "unsupported integer selector"),
+        (0x7d2400fd, "unsupported integer selector"),
+        (0x7d6400fe, "64-bit integer compare with LDS_DIRECT"),
+        (0x7d2400fe, "requires DS_WRITE_B32"),
+    ] {
+        assert!(
+            compute_wave(&[word, 0xbf810000])
+                .unwrap_err()
+                .contains(reason)
+        );
+    }
+    for base in [0x90, 0xb0, 0xd0, 0xf0] {
+        for src in [251, 252, 253, 254] {
+            if src == 254 && base & 32 != 0 {
+                continue;
+            }
+            for long in [false, true] {
+                let mut words = vec![0x7e020205, 0xbe88047e, 0xbeea0404, 0xb7060003];
+                if src == 254 {
+                    words.extend([
+                        0x7e040206, 0xbefe0404, 0xbefc03ff, 512, 0xd8340000, 0x200, 0xbf8c0000,
+                        0xbefe0408, 0xbefc03ff, 0x20000,
+                    ]);
+                }
+                let op = base + 2;
+                let dst = if long { 12 } else { 106 };
+                if long {
+                    let args = if src == 254 {
+                        src | (256 << 9)
+                    } else {
+                        256 | (src << 9)
+                    };
+                    words.extend([0xd0000000 | (op << 17) | dst, args]);
+                } else {
+                    words.push(0x7c000000 | (op << 17) | src);
+                }
+                words.extend([
+                    0xbe8a047e,
+                    0xbefe0408,
+                    0x7e040200 | dst,
+                    0x7e060200 | (dst + 1),
+                    0x7e08020a,
+                    0x7e0a020b,
+                ]);
+                let value = match src {
+                    251 | 253 => 2,
+                    252 => 1,
+                    _ => 8,
+                };
+                check(words, u64::from(src == 254), 3, |_| [value, 0, value, 0]);
+            }
+        }
+    }
+}

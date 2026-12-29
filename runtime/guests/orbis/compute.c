@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
+enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_CI_INACTIVE = 32, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
 enum { VIEW_WORDS = 42, VIEW_BASE = 36, VIEW_MISS = 38, VIEW_WRAP = 0x10000,
        VIEW_SWIZZLE = 0x20000, VIEW_ADD_TID = 0x40000, VIEW_RESERVED = 0x80000,
        VIEW_GROUP_UNINITIALIZED = 1u << 20, VIEW_GROUP_CONFLICT = 1u << 21, VIEW_GROUP_BOUNDS = 1u << 22, VIEW_INPUT_STORE = 1u << 24 };
@@ -890,7 +890,7 @@ static bool image_input_page(compute_span span, uint64_t page)
  * Failed stores and atomics never reach the saved input.
  */
 static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
-                       const rl_orbis_pm4_dispatch *d, uint32_t result[VIEW_WORDS])
+                       const rl_orbis_pm4_dispatch *d, uint32_t result[VIEW_WORDS], uint32_t ci_inactive)
 {
     uint32_t *abi = result;
     rl_orbis_compute window = *k;
@@ -1034,6 +1034,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         memset(abi, 0, VIEW_WORDS * sizeof *abi);
         for (unsigned i = 0; i < user_sgprs(k->rsrc2); i++)
             abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);
+        if (ci_inactive)
+            abi[ABI_CI_INACTIVE] = ci_inactive;
         unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
@@ -1142,7 +1144,7 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, packet, "%s", error);
     }
     uint32_t abi[VIEW_WORDS] = { 0 };
-    bool ok = run_window(k, p, packet, d, abi);
+    bool ok = run_window(k, p, packet, d, abi, 0);
     uint32_t fault = abi[ABI_FAULT];
     if (fault && k->view_abi) {
         if (fault & (1u << 25))
@@ -1192,7 +1194,7 @@ bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, co
     if (needs_atomic64(k) && !atomic64_enabled(rl_vkdev()->device_pnext))
         return rl_orbis_pm4_fail(p, packet, "CI compute requires shaderBufferInt64Atomics");
     uint32_t abi[VIEW_WORDS] = { 0 };
-    if (!run_window(k, p, packet, d, abi)) {
+    if (!run_window(k, p, packet, d, abi, 64 - rl_orbis_pm4_reg(p, 0x2e07))) {
         uint32_t fault = abi[ABI_FAULT];
         return rl_orbis_pm4_fail(p, packet, "CI compute execution or writeback failed (fault %#x)%s%s%s", fault,
                                  fault & VIEW_GROUP_UNINITIALIZED ? " read of uninitialized LDS;" : "",
