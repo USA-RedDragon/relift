@@ -5,13 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use relift_cpu_tlcs900h::regs;
-use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
-use relift_ir::{
-    AddrClass, BinOp, Block, ExtKind, Flow, IoKind, IoMap, Next, Op, Reg, UnOp, Width,
-};
+use relift_ir::{AddrClass, Block, ExtKind, Flow, IoKind, IoMap, Next, Op, Reg, Width};
 
 use crate::image::{Byte, Image, USER_VECTORS, USER_VECTORS_END};
-use crate::val::Abs;
+use crate::val::{self, Abs, mask};
 
 /// The stack an interrupt handler root starts with: an address no code or
 /// device uses, so its bytes are this path's own.
@@ -196,18 +193,6 @@ fn in_stack(a: u32) -> bool {
     (ROOT_STACK_LO..ROOT_STACK_HI).contains(&a)
 }
 
-fn width_of(b: &Block, v: relift_ir::Value) -> Width {
-    b.width_of(v).unwrap_or(Width::W1)
-}
-
-fn mask(w: Width) -> u64 {
-    if w.bits() >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << w.bits()) - 1
-    }
-}
-
 /// The byte at `a` as this path sees it.
 #[must_use]
 pub fn read_byte(img: &Image<'_>, facts: &Facts, st: &State, a: u32, reads: &mut Vec<u32>) -> Abs {
@@ -360,14 +345,6 @@ pub fn run(img: &Image<'_>, facts: &Facts, map: &IoMap, b: &Block, st: &State) -
             Abs::T
         } else {
             match &inst.op {
-                Op::Const(c) => {
-                    let k = c.get();
-                    if k > u128::from(u64::MAX) {
-                        Abs::T
-                    } else {
-                        Abs::K(k as u64 & m)
-                    }
-                }
                 Op::Get(reg) => st.regs[reg.index()].masked(m),
                 Op::Set(reg, x) => {
                     if (regs::SF.index()..=regs::CF.index()).contains(&reg.index()) {
@@ -375,55 +352,6 @@ pub fn run(img: &Image<'_>, facts: &Facts, map: &IoMap, b: &Block, st: &State) -
                     }
                     writes.push((reg.index(), v(*x)));
                     Abs::K(0)
-                }
-                Op::Un(UnOp::Not, a) => v(*a).xor(&Abs::K(u64::MAX)).masked(m),
-                Op::Un(op, a) => v(*a).map(|x| eval_un(*op, u128::from(x), width) as u64),
-                Op::Bin(BinOp::And, a, c) => v(*a).and(&v(*c)).masked(m),
-                Op::Bin(BinOp::Or, a, c) => v(*a).or(&v(*c)).masked(m),
-                Op::Bin(BinOp::Xor, a, c) => v(*a).xor(&v(*c)).masked(m),
-                Op::Bin(op @ (BinOp::Shl | BinOp::LShr), a, c)
-                    if v(*a).elems().is_none() && v(*c).k().is_some() =>
-                {
-                    let n = v(*c).k().unwrap_or(0);
-                    if n >= u64::from(width.bits()) {
-                        Abs::K(0)
-                    } else if *op == BinOp::Shl {
-                        v(*a).shl(n as u32).masked(m)
-                    } else {
-                        v(*a).masked(m).shr(n as u32)
-                    }
-                }
-                Op::Bin(BinOp::Add, a, c) => v(*a).add(&v(*c), m),
-                Op::Bin(BinOp::Sub, a, c) => v(*a).sub(&v(*c), m),
-                Op::Bin(op, a, c) => v(*a).map2(&v(*c), |x, y| {
-                    eval_bin(*op, u128::from(x), u128::from(y), width) as u64
-                }),
-                Op::Cmp(op, a, c) => {
-                    let aw = width_of(b, *a);
-                    v(*a).map2(&v(*c), |x, y| {
-                        u64::from(eval_cmp(*op, u128::from(x), u128::from(y), aw))
-                    })
-                }
-                Op::Select(c, a, e) => match v(*c) {
-                    Abs::K(0) => v(*e),
-                    Abs::K(_) => v(*a),
-                    _ => v(*a).join(&v(*e)),
-                },
-                Op::Ext(kind, a) => {
-                    let aw = width_of(b, *a);
-                    match kind {
-                        ExtKind::Zero => v(*a).masked(mask(aw)),
-                        ExtKind::Sign => v(*a).sext(mask(aw), m),
-                    }
-                }
-                Op::Extract(a, lo) => v(*a).shr(u32::from(*lo)).masked(m),
-                Op::Concat(h, l) => {
-                    let lw = width_of(b, *l).bits();
-                    v(*h)
-                        .masked(mask(width_of(b, *h)))
-                        .shl(lw)
-                        .or(&v(*l).masked(mask(width_of(b, *l))))
-                        .masked(m)
                 }
                 Op::Load { addr, .. } => read(
                     img,
@@ -454,7 +382,7 @@ pub fn run(img: &Image<'_>, facts: &Facts, map: &IoMap, b: &Block, st: &State) -
                     read(img, facts, &w.mem, &av, n, device, &mut reads)
                 }
                 Op::Store { addr, value, .. } | Op::IoStore { addr, value, .. } => {
-                    let n = width_of(b, *value).bits() / 8;
+                    let n = b.width_of(*value).unwrap_or(Width::W1).bits() / 8;
                     let val = v(*value);
                     if let Some(addrs) = v(*addr).elems().filter(|a| a.len() <= ADDRS_MAX) {
                         let strong = addrs.len() == 1;
@@ -473,13 +401,7 @@ pub fn run(img: &Image<'_>, facts: &Facts, map: &IoMap, b: &Block, st: &State) -
                     }
                     Abs::K(0)
                 }
-                Op::Tick(_)
-                | Op::TickIf(..)
-                | Op::Sync
-                | Op::Fence(_)
-                | Op::ClearExclusive
-                | Op::Guard(..) => Abs::K(0),
-                _ => Abs::T,
+                _ => val::eval(b, inst, &vals),
             }
         };
         vals.push(r);

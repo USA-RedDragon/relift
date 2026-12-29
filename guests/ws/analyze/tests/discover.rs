@@ -207,3 +207,11 @@ fn a_two_value_compare_partitions_both_sides() {
     assert!(found(&r, 0x4000_0008, 8));
     assert!(r.stats.bounded > 0);
 }
+
+#[test]
+fn a_known_byte_below_the_limit_excludes_the_high_branch() {
+    let code = [0xB0, 0x01, 0x3C, 0x03, 0x73, 0x02, 0xEB, 0xFE, 0xEB, 0xFE];
+    let r = run(&cart(2, &[(0, &code)]));
+    assert!(found(&r, 0x4000_0006, 6));
+    assert!(!found(&r, 0x4000_0008, 8));
+}

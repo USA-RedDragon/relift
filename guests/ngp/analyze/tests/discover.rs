@@ -165,3 +165,13 @@ fn a_two_value_compare_partitions_both_sides() {
     assert!(found(&r, START + 11));
     assert!(r.stats.bounded > 0);
 }
+
+#[test]
+fn a_known_byte_below_the_limit_excludes_the_high_branch() {
+    let code = [
+        0x21, 0x01, 0xC9, 0xCF, 0x03, 0x6F, 0x02, 0x68, 0xFE, 0x68, 0xFE,
+    ];
+    let r = analyze(&cart(&[(START, &code)]), Config::default());
+    assert!(found(&r, START + 7));
+    assert!(!found(&r, START + 9));
+}

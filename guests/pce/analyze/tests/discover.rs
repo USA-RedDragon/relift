@@ -274,3 +274,14 @@ fn a_two_value_compare_partitions_both_sides() {
     assert!(r.found(low + 2));
     assert!(r.stats.bounded > 0);
 }
+
+#[test]
+fn a_known_byte_below_the_limit_excludes_the_high_branch() {
+    let mut main = setup(0xF8);
+    main.extend([0xA9, 0x01, 0xC9, 0x03, 0xB0, 0x02]);
+    let low = main.len() as u32;
+    main.extend([0x80, 0xFE, 0x80, 0xFE]);
+    let r = plain(&card(4, &[(0, &main)], [0xE000; 5]));
+    assert!(r.found(low));
+    assert!(!r.found(low + 2));
+}

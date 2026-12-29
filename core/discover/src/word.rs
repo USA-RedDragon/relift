@@ -4,6 +4,9 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
+use relift_ir::{BinOp, Block, ExtKind, Inst, Op, UnOp, Value, Width};
+
 /// The most elements a set holds before it becomes known bits.
 pub const SET_MAX: usize = 512;
 
@@ -344,6 +347,96 @@ impl Abs {
             }
             _ => None,
         }
+    }
+}
+
+fn width_of(b: &Block, v: Value) -> Width {
+    b.width_of(v).unwrap_or(Width::W1)
+}
+
+/// Low bits representable in a word of the given width.
+#[must_use]
+pub fn mask(w: Width) -> u64 {
+    if w.bits() >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << w.bits()) - 1
+    }
+}
+
+/// Evaluate a non-memory operation from the block's preceding values.
+/// The caller handles guest state and decides which wide operations it supports.
+#[must_use]
+#[inline]
+pub fn eval(b: &Block, inst: &Inst, vals: &[Abs]) -> Abs {
+    let width = inst.width.unwrap_or(Width::W1);
+    let m = mask(width);
+    let v = |x: Value| &vals[x.index()];
+    match &inst.op {
+        Op::Const(c) => {
+            let k = c.get();
+            if k > u128::from(u64::MAX) {
+                Abs::T
+            } else {
+                Abs::K(k as u64 & m)
+            }
+        }
+        Op::Un(UnOp::Not, a) => v(*a).xor(&Abs::K(u64::MAX)).masked(m),
+        Op::Un(op, a) => v(*a).map(|x| eval_un(*op, u128::from(x), width) as u64),
+        Op::Bin(BinOp::And, a, c) => v(*a).and(v(*c)).masked(m),
+        Op::Bin(BinOp::Or, a, c) => v(*a).or(v(*c)).masked(m),
+        Op::Bin(BinOp::Xor, a, c) => v(*a).xor(v(*c)).masked(m),
+        Op::Bin(op @ (BinOp::Shl | BinOp::LShr), a, c)
+            if v(*a).elems().is_none() && v(*c).k().is_some() =>
+        {
+            let n = v(*c).k().unwrap_or(0);
+            if n >= u64::from(width.bits()) {
+                Abs::K(0)
+            } else if *op == BinOp::Shl {
+                v(*a).shl(n as u32).masked(m)
+            } else {
+                v(*a).masked(m).shr(n as u32)
+            }
+        }
+        Op::Bin(BinOp::Add, a, c) => v(*a).add(v(*c), m),
+        Op::Bin(BinOp::Sub, a, c) => v(*a).sub(v(*c), m),
+        Op::Bin(op, a, c) => v(*a).map2(v(*c), |x, y| {
+            eval_bin(*op, u128::from(x), u128::from(y), width) as u64
+        }),
+        Op::Cmp(op, a, c) => {
+            let aw = width_of(b, *a);
+            v(*a).map2(v(*c), |x, y| {
+                u64::from(eval_cmp(*op, u128::from(x), u128::from(y), aw))
+            })
+        }
+        Op::Select(c, a, e) => match v(*c) {
+            Abs::K(0) => v(*e).clone(),
+            Abs::K(_) => v(*a).clone(),
+            _ => v(*a).join(v(*e)),
+        },
+        Op::Ext(kind, a) => {
+            let aw = width_of(b, *a);
+            match kind {
+                ExtKind::Zero => v(*a).masked(mask(aw)),
+                ExtKind::Sign => v(*a).sext(mask(aw), m),
+            }
+        }
+        Op::Extract(a, lo) => v(*a).shr(u32::from(*lo)).masked(m),
+        Op::Concat(h, l) => {
+            let lw = width_of(b, *l).bits();
+            v(*h)
+                .masked(mask(width_of(b, *h)))
+                .shl(lw)
+                .or(&v(*l).masked(mask(width_of(b, *l))))
+                .masked(m)
+        }
+        Op::Tick(_)
+        | Op::TickIf(..)
+        | Op::Sync
+        | Op::Fence(_)
+        | Op::ClearExclusive
+        | Op::Guard(..) => Abs::K(0),
+        _ => Abs::T,
     }
 }
 
