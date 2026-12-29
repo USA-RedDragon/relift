@@ -92,6 +92,7 @@ uint64_t rl_orbis_fail(int e)
 uint64_t rl_orbis_fail_host(int host_errno) { return rl_orbis_fail(rl_orbis_errno_from_host(host_errno)); }
 
 static void pipe_mark_closed(void *data);
+static void pipe_changed(void);
 
 static fd_slot take_slot(int fd)
 {
@@ -128,6 +129,7 @@ int rl_orbis_fs_init(const char *app0)
     for (int i = 0; i < 3; i++)
         g_fds[i] = (fd_slot){ .host = i, .used = true, .sce_writable = i != 0, .inherited = true };
     pthread_mutex_unlock(&g_lock);
+    pipe_changed();
     return 0;
 }
 
@@ -139,6 +141,7 @@ void rl_orbis_fs_reset(void)
     for (int i = 0; i < MAX_FDS; i++)
         (void)drop_slot(take_slot(i));
     pthread_mutex_unlock(&g_lock);
+    pipe_changed();
 }
 
 static int host_fd(int fd, const char *api)
@@ -362,6 +365,8 @@ int rl_orbis_fd_close(int fd)
     pthread_mutex_lock(&g_lock);
     fd_slot s = take_slot(fd);
     pthread_mutex_unlock(&g_lock);
+    if (s.pipe && s.drop)
+        pipe_changed();
     return drop_slot(s);
 }
 
@@ -397,6 +402,8 @@ static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
         }
     }
     pthread_mutex_unlock(&g_lock);
+    if (replaced.pipe && replaced.drop)
+        pipe_changed();
     if (replaced.used)
         (void)drop_slot(replaced);
     return result;
@@ -426,23 +433,25 @@ struct orbis_pipe {
 };
 
 static rl_orbis_pipe_watch *g_pipe_watches;
+static pthread_mutex_t g_pipe_watch_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void pipe_changed(void)
 {
+    pthread_mutex_lock(&g_pipe_watch_lock);
     for (rl_orbis_pipe_watch *watch = g_pipe_watches; watch; watch = watch->next)
         watch->notify(watch->userdata);
+    pthread_mutex_unlock(&g_pipe_watch_lock);
 }
 
 static void pipe_mark_closed(void *data)
 {
     const orbis_pipe_end *end = data;
     end->pair->closed[end->side] = true;
-    pipe_changed();
 }
 
 void rl_orbis_pipe_watch_set(rl_orbis_pipe_watch *watch, bool enable)
 {
-    pthread_mutex_lock(&g_lock);
+    pthread_mutex_lock(&g_pipe_watch_lock);
     if (enable) {
         watch->next = g_pipe_watches;
         g_pipe_watches = watch;
@@ -453,7 +462,7 @@ void rl_orbis_pipe_watch_set(rl_orbis_pipe_watch *watch, bool enable)
         if (*p)
             *p = watch->next;
     }
-    pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_pipe_watch_lock);
 }
 
 void rl_orbis_pipe_put(void *data)
@@ -477,6 +486,28 @@ void *rl_orbis_pipe_pin(int fd)
     pthread_mutex_unlock(&g_lock);
     return end;
 }
+
+static unsigned pipe_watch_count(const void *end)
+{
+    unsigned n = 0;
+    pthread_mutex_lock(&g_pipe_watch_lock);
+    for (rl_orbis_pipe_watch *watch = g_pipe_watches; watch; watch = watch->next)
+        n += watch->endpoint == end;
+    pthread_mutex_unlock(&g_pipe_watch_lock);
+    return n;
+}
+
+unsigned rl_orbis_pipe_waiters(int fd)
+{
+    void *end = rl_orbis_pipe_pin(fd);
+    if (!end)
+        return 0;
+    const unsigned n = pipe_watch_count(end);
+    rl_orbis_pipe_put(end);
+    return n;
+}
+
+unsigned rl_orbis_pipe_readiness_waiters(void) { return pipe_watch_count(NULL); }
 
 unsigned rl_orbis_pipe_ready(const void *data)
 {
@@ -503,8 +534,6 @@ const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
         *result = -RL_ORBIS_EINVAL;
         return NULL;
     }
-    if (!(flags & FB_O_NONBLOCK))
-        return "pipe2: blocking pipes are not modeled";
     pthread_mutex_lock(&g_lock);
     uint32_t fd[2];
     unsigned count = 0;
@@ -522,7 +551,7 @@ const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
         } else {
             atomic_init(&pair->refs, 2);
             for (unsigned i = 0; i < 2; ++i) {
-                pair->ends[i] = (orbis_pipe_end){ .pair = pair, .side = i, .status = FB_O_NONBLOCK };
+                pair->ends[i] = (orbis_pipe_end){ .pair = pair, .side = i, .status = flags & FB_O_NONBLOCK };
                 g_fds[fd[i]] = (fd_slot){ .host = -1, .used = true, .cloexec = (flags & FB_O_CLOEXEC) != 0,
                                           .pipe = true, .data = &pair->ends[i], .drop = rl_orbis_pipe_put };
             }
@@ -533,49 +562,55 @@ const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
     return NULL;
 }
 
-static bool pipe_transfer(const rl_orbis_call *k, bool output, bool vector, bool positional, int64_t *result)
+typedef struct pipe_io_wait {
+    orbis_pipe_end *end;
+    uint64_t addr, requested;
+    bool output, changed;
+    const char *stop;
+} pipe_io_wait;
+
+static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
 {
-    const uint32_t fd = (uint32_t)k->a[0];
-    if (fd >= MAX_FDS)
-        return false;
-    pthread_mutex_lock(&g_lock);
-    if (!g_fds[fd].used || !g_fds[fd].pipe) {
-        pthread_mutex_unlock(&g_lock);
-        return false;
-    }
-    const orbis_pipe_end *end = g_fds[fd].data;
+    pipe_io_wait *io = arg;
+    const orbis_pipe_end *end = io->end;
     orbis_pipe *pair = end->pair;
-    const unsigned peer = end->side ^ 1, queue = output ? peer : end->side;
-    const uint64_t addr = k->a[1], requested = k->a[2];
+    const unsigned peer = end->side ^ 1, queue = io->output ? peer : end->side;
+    const uint64_t addr = io->addr, requested = io->requested;
     size_t *used = &pair->used[queue];
     uint8_t *bytes = pair->bytes[queue];
-    const bool closed = pair->closed[peer];
-    const char *stop = NULL;
+    *delay = -1;
     *result = 0;
-    if (positional) {
-        *result = -RL_ORBIS_ESPIPE;
-    } else if (vector) {
-        stop = "pipe2: vectored pipe I/O is not modeled";
-    } else if (requested > INT64_MAX) {
-        *result = -RL_ORBIS_EINVAL;
-    } else if (requested && output) {
+    if (rl_orbis_exited(NULL)) {
+        *result = -RL_ORBIS_EINTR;
+        return true;
+    }
+    pthread_mutex_lock(&g_lock);
+    const bool closed = pair->closed[peer];
+    const bool nonblock = (end->status & FB_O_NONBLOCK) != 0;
+    bool complete = true;
+    if (requested && io->output) {
         if (closed) {
-            stop = "pipe2: SIGPIPE on a closed pipe is not modeled";
-        } else if (requested > PIPE_ATOMIC || requested > PIPE_QUEUE_BYTES - *used) {
-            stop = "pipe2: large writes and pipe capacity pressure are not modeled";
+            io->stop = "pipe2: SIGPIPE on a closed pipe is not modeled";
+        } else if (requested > PIPE_ATOMIC) {
+            io->stop = "pipe2: large writes are not modeled";
+        } else if (requested > PIPE_QUEUE_BYTES - *used) {
+            if (nonblock)
+                io->stop = "pipe2: nonblocking pipe capacity pressure is not modeled";
+            else
+                complete = false;
         } else if (!rl_orbis_guest_accessible(addr, (size_t)requested, RL_VM_R) ||
                    !rl_orbis_read(addr, bytes + *used, (size_t)requested)) {
             *result = -RL_ORBIS_EFAULT;
         } else {
             *used += (size_t)requested;
-            pipe_changed();
+            io->changed = true;
             *result = (int64_t)requested;
         }
     } else if (requested) {
         const size_t n = requested < *used ? (size_t)requested : *used;
         if (!n) {
-            if (!closed && !(end->status & FB_O_NONBLOCK))
-                stop = "read: blocking pipe waits are not modeled";
+            if (!closed && !nonblock)
+                complete = false;
             else
                 *result = closed ? 0 : -RL_ORBIS_EAGAIN;
         } else if (!rl_orbis_guest_accessible(addr, n, RL_VM_W) || !rl_orbis_write(addr, bytes, n)) {
@@ -583,14 +618,56 @@ static bool pipe_transfer(const rl_orbis_call *k, bool output, bool vector, bool
         } else {
             *used -= n;
             memmove(bytes, bytes + n, *used);
-            pipe_changed();
+            io->changed = true;
             *result = (int64_t)n;
         }
     }
     pthread_mutex_unlock(&g_lock);
-    if (stop)
-        rl_orbis_stop("orbis-fs", "%s", stop);
-    return true;
+    return complete;
+}
+
+static void pipe_wake_transfer(void *arg)
+{
+    (void)arg;
+    rl_orbis_wake_event();
+}
+
+static bool pipe_transfer(rl_orbis_call *k, bool output, bool vector, bool positional, int64_t *result)
+{
+    const uint32_t fd = (uint32_t)k->a[0];
+    for (;;) {
+        orbis_pipe_end *end = rl_orbis_pipe_pin((int32_t)fd);
+        if (!end)
+            return false;
+        pipe_io_wait io = { .end = end, .addr = k->a[1], .requested = k->a[2], .output = output };
+        if (positional) {
+            *result = -RL_ORBIS_ESPIPE;
+        } else if (vector) {
+            io.stop = "pipe2: vectored pipe I/O is not modeled";
+        } else if (io.requested > INT64_MAX) {
+            *result = -RL_ORBIS_EINVAL;
+        } else {
+            int64_t delay;
+            if (!pipe_try_transfer(&io, result, &delay)) {
+                rl_orbis_pipe_watch watch = { .notify = pipe_wake_transfer, .endpoint = end };
+                rl_orbis_pipe_watch_set(&watch, true);
+                *result = rl_orbis_wait_event(k, pipe_try_transfer, &io);
+                rl_orbis_pipe_watch_set(&watch, false);
+            }
+        }
+        rl_orbis_pipe_put(end);
+        if (io.changed)
+            pipe_changed();
+        if (io.stop)
+            rl_orbis_stop("orbis-fs", "%s", io.stop);
+        if (*result != RL_ORBIS_WAIT_RESTART || !k->wait_signal.number)
+            return true;
+        rl_orbis_signal_finish(k);
+        if (rl_orbis_pending(k->c)) {
+            *result = -RL_ORBIS_EINTR;
+            return true;
+        }
+    }
 }
 
 enum { ORBIS_KSEM_MAX = 30 };

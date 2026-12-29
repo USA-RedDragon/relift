@@ -9722,6 +9722,161 @@ TEST(orbis_ps5_raw_pipe2_bidirectional)
     CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
 }
 
+typedef struct raw_pipe_blocked_io {
+    rl_orbis_call call;
+    bool output;
+    int64_t result;
+} raw_pipe_blocked_io;
+
+static void *raw_pipe_blocked_worker(void *arg)
+{
+    raw_pipe_blocked_io *io = arg;
+    io->result = rl_orbis_sys_transfer(&io->call, io->output, false, false);
+    return NULL;
+}
+
+static bool pipe_wait_registered(int fd, unsigned count)
+{
+    const uint64_t start = rl_clock_ns();
+    while (rl_orbis_pipe_waiters(fd) != count && rl_clock_ns() - start < UINT64_C(2000000000))
+        rl_host_yield();
+    return rl_orbis_pipe_waiters(fd) == count;
+}
+
+TEST(orbis_ps5_pipe_blocking_reads)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), data = p + 32;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 0, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    CHECK(rl_orbis_write(data, "xy", 2));
+    raw_pipe_blocked_io readers[2] = { { .call.a = { fd[0], data + 8, 1 } },
+                                       { .call.a = { fd[0], data + 16, 1 } } };
+    pthread_t threads[2];
+    CHECK_EQ(pthread_create(&threads[0], NULL, raw_pipe_blocked_worker, &readers[0]), 0);
+    CHECK(pipe_wait_registered((int)fd[0], 1));
+    CHECK(raw_io_result(4, fd[1], data, 1, 0, 1));
+    CHECK_EQ(pthread_join(threads[0], NULL), 0);
+    CHECK_EQ(readers[0].result, 1);
+    CHECK_EQ(rl_orbis_ld64(data + 8) & 255, 'x');
+    CHECK_EQ(pthread_create(&threads[0], NULL, raw_pipe_blocked_worker, &readers[0]), 0);
+    CHECK_EQ(pthread_create(&threads[1], NULL, raw_pipe_blocked_worker, &readers[1]), 0);
+    CHECK(pipe_wait_registered((int)fd[0], 2));
+    CHECK(raw_io_result(4, fd[1], data + 1, 1, 0, 1));
+    CHECK(pipe_wait_registered((int)fd[0], 1));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK_EQ(pthread_join(threads[0], NULL), 0);
+    CHECK_EQ(pthread_join(threads[1], NULL), 0);
+    CHECK((readers[0].result == 0 && readers[1].result == 1) ||
+          (readers[0].result == 1 && readers[1].result == 0));
+    CHECK_EQ(rl_orbis_ld64(data + (readers[0].result == 1 ? 8 : 16)) & 255, 'y');
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_pipe_blocking_write_drains)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), data = p + 32;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 0, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    uint8_t chunk[512];
+    memset(chunk, 'a', sizeof chunk);
+    CHECK(rl_orbis_write(data, chunk, sizeof chunk));
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK(raw_io_result(4, fd[0], data, sizeof chunk, 0, sizeof chunk));
+    CHECK(rl_orbis_write(data + 512, "z", 1));
+    raw_pipe_blocked_io writer = { .call.a = { fd[0], data + 512, 1 }, .output = true };
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, raw_pipe_blocked_worker, &writer), 0);
+    CHECK(pipe_wait_registered((int)fd[0], 1));
+    CHECK(raw_io_result(3, fd[1], data, sizeof chunk, 0, sizeof chunk));
+    CHECK_EQ(pthread_join(thread, NULL), 0);
+    CHECK_EQ(writer.result, 1);
+    for (unsigned i = 1; i < 32; ++i) {
+        CHECK(raw_io_result(3, fd[1], data, sizeof chunk, 0, sizeof chunk));
+        CHECK_EQ(rl_orbis_ld64(data) & 255, 'a');
+    }
+    CHECK(raw_io_result(3, fd[1], data, 1, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(data) & 255, 'z');
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+}
+
+typedef struct raw_pipe_interrupt {
+    rl_orbis_thread *target;
+    int fd, peer, status;
+    bool exiting, parked;
+} raw_pipe_interrupt;
+
+static void *raw_pipe_interrupt_peer(void *arg)
+{
+    raw_pipe_interrupt *us = arg;
+    us->parked = pipe_wait_registered(us->fd, 1);
+    if (!us->parked) {
+        (void)rl_orbis_fd_close(us->peer);
+    } else if (us->exiting) {
+        rl_orbis_exit(37);
+    } else {
+        us->status = rl_orbis_signal_post(us->target, 30, true);
+    }
+    return NULL;
+}
+
+static void raw_pipe_exit_intercept(uint32_t status) { (void)status; }
+
+static void raw_pipe_interrupt_contract(bool exiting)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), out = p + 64;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 0, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint64_t guard = UINT64_C(0xd705349ec21508b3);
+    CHECK(rl_orbis_write(out, &guard, sizeof guard));
+    if (exiting) {
+        rl_set_exit_hook(raw_pipe_exit_intercept);
+    } else {
+        const uint64_t action[4] = { CODE + 0x300, 0, 0, 0 };
+        CHECK(rl_orbis_write(p + 16, action, sizeof action));
+        CHECK(raw_io_result(416, 30, p + 16, 0, 0, 0));
+        g_handler_hits = 0;
+    }
+    raw_pipe_interrupt request = { .target = rl_orbis_self(), .fd = (int)fd[0], .peer = (int)fd[1],
+                                   .status = -1, .exiting = exiting };
+    CHECK(request.target != NULL);
+    pthread_t peer;
+    CHECK_EQ(pthread_create(&peer, NULL, raw_pipe_interrupt_peer, &request), 0);
+    const bool interrupted = raw_io_result(3, fd[0], out, 1, 0, -RL_ORBIS_EINTR);
+    CHECK_EQ(pthread_join(peer, NULL), 0);
+    CHECK(request.parked);
+    CHECK(interrupted);
+    CHECK_EQ(rl_orbis_ld64(out), guard);
+    CHECK_EQ(rl_orbis_pipe_waiters((int)fd[0]), 0);
+    if (exiting) {
+        int status = 0;
+        CHECK(rl_orbis_exited(&status));
+        CHECK_EQ(status, 37);
+        rl_set_exit_hook(NULL);
+    } else {
+        CHECK_EQ(request.status, 0);
+        CHECK_EQ(g_handler_hits, 1);
+        CHECK_EQ(g_handler_sig, 30);
+    }
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_pipe_blocking_caught_signal) { raw_pipe_interrupt_contract(false); }
+TEST(orbis_ps5_pipe_blocking_process_exit) { raw_pipe_interrupt_contract(true); }
+
 static uint32_t pipe_control_fd(void)
 {
     const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
@@ -15527,6 +15682,90 @@ TEST(orbis_ps5_pipe_readiness_mixes_host_and_guest)
     CHECK_EQ(rl_orbis_fd_close(host), 0);
     CHECK_EQ(rl_orbis_fd_close((int)fd[0]), 0);
     CHECK_EQ(rl_orbis_fd_close((int)fd[1]), 0);
+}
+typedef struct pipe_poll_drain {
+    void *end;
+    rl_orbis_call input, output;
+    atomic_bool drain;
+    bool watching, saw_data, saw_drain;
+    int64_t read_count, write_count;
+} pipe_poll_drain;
+
+static void pipe_poll_force_drain(void *arg)
+{
+    pipe_poll_drain *gate = arg;
+    if (atomic_load(&gate->drain))
+        return;
+    gate->saw_data = (rl_orbis_pipe_ready(gate->end) & RL_ORBIS_PIPE_READ) != 0;
+    atomic_store(&gate->drain, true);
+    const uint64_t start = rl_clock_ns();
+    while ((rl_orbis_pipe_ready(gate->end) & RL_ORBIS_PIPE_READ) && rl_clock_ns() - start < UINT64_C(2000000000))
+        rl_host_yield();
+    gate->saw_drain = !(rl_orbis_pipe_ready(gate->end) & RL_ORBIS_PIPE_READ);
+}
+
+static void *pipe_poll_drain_reader(void *arg)
+{
+    pipe_poll_drain *gate = arg;
+    const uint64_t start = rl_clock_ns();
+    while (!atomic_load(&gate->drain) && rl_clock_ns() - start < UINT64_C(2000000000))
+        rl_host_yield();
+    if (atomic_load(&gate->drain))
+        gate->read_count = rl_orbis_sys_transfer(&gate->input, false, false, false);
+    return NULL;
+}
+
+static void *pipe_poll_drain_writer(void *arg)
+{
+    pipe_poll_drain *gate = arg;
+    const uint64_t start = rl_clock_ns();
+    while (!rl_orbis_pipe_readiness_waiters() && rl_clock_ns() - start < UINT64_C(2000000000))
+        rl_host_yield();
+    gate->watching = rl_orbis_pipe_readiness_waiters() == 1;
+    if (gate->watching) {
+        rl_orbis_pipe_watch observer = { .notify = pipe_poll_force_drain, .userdata = gate, .endpoint = gate->end };
+        rl_orbis_pipe_watch_set(&observer, true);
+        gate->write_count = rl_orbis_sys_transfer(&gate->output, true, false, false);
+        rl_orbis_pipe_watch_set(&observer, false);
+    }
+    return NULL;
+}
+
+TEST(orbis_ps5_pipe_poll_timeout_after_peer_drains)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), payload = p + 32, out = p + 64;
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint32_t pollfd[2] = { fd[0], 0xbeef0001 };
+    CHECK(rl_orbis_write(p, pollfd, sizeof pollfd));
+    CHECK(rl_orbis_write(payload, "q", 1));
+    pipe_poll_drain gate = { .end = rl_orbis_pipe_pin((int)fd[0]),
+        .input.a = { fd[0], out, 1 }, .output.a = { fd[1], payload, 1 },
+        .read_count = -1, .write_count = -1 };
+    atomic_init(&gate.drain, false);
+    CHECK(gate.end != NULL);
+    pthread_t reader, writer;
+    CHECK_EQ(pthread_create(&reader, NULL, pipe_poll_drain_reader, &gate), 0);
+    CHECK_EQ(pthread_create(&writer, NULL, pipe_poll_drain_writer, &gate), 0);
+    const uint64_t start = rl_clock_ns();
+    const bool timed_out = raw_io_result(209, p, 1, 500, 0, 0);
+    const uint64_t elapsed = rl_clock_ns() - start;
+    CHECK_EQ(pthread_join(writer, NULL), 0);
+    CHECK_EQ(pthread_join(reader, NULL), 0);
+    rl_orbis_pipe_put(gate.end);
+    CHECK(gate.watching && gate.saw_data && gate.saw_drain);
+    CHECK_EQ(gate.write_count, 1);
+    CHECK_EQ(gate.read_count, 1);
+    CHECK_EQ(rl_orbis_ld64(out) & 255, 'q');
+    CHECK(timed_out);
+    CHECK(elapsed >= UINT64_C(475000000));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 0);
+    CHECK_EQ(rl_orbis_pipe_readiness_waiters(), 0);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
 }
 #endif
 

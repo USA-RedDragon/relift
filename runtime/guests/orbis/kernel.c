@@ -12,6 +12,7 @@
 #include "wave_report.h"
 #include "relift/mutex.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -34,8 +35,8 @@ static rl_orbis_thread *g_image_watchers;
 enum { TIMER_ALARM_SIGNAL = 14 };
 static rl_mutex g_sig_lock = RL_MUTEX_INIT;
 static rl_cond g_sig_ready = RL_COND_INIT;
-static int g_exit_status;
-static bool g_exited;
+static atomic_int g_exit_status;
+static atomic_bool g_exited;
 
 uint64_t h_mmap(rl_orbis_call *k)
 {
@@ -929,9 +930,10 @@ uint64_t h_raise(rl_orbis_call *k)
 
 bool rl_orbis_exited(int *status)
 {
+    const bool exited = atomic_load_explicit(&g_exited, memory_order_acquire);
     if (status)
-        *status = g_exit_status;
-    return g_exited;
+        *status = atomic_load_explicit(&g_exit_status, memory_order_relaxed);
+    return exited;
 }
 
 void rl_orbis_exit_reset(void)
@@ -940,8 +942,8 @@ void rl_orbis_exit_reset(void)
     memset(g_process_pending, 0, sizeof g_process_pending);
     g_timer_pending = 0;
     rl_mutex_unlock(&g_sig_lock);
-    g_exited = false;
-    g_exit_status = 0;
+    atomic_store_explicit(&g_exit_status, 0, memory_order_relaxed);
+    atomic_store_explicit(&g_exited, false, memory_order_release);
 }
 
 void rl_orbis_exit(int status)
@@ -949,8 +951,9 @@ void rl_orbis_exit(int status)
     rl_orbis_thread_dtor_not_run();
     rl_present_finish_capture();
     rl_orbis_wave_exit();
-    g_exit_status = status;
-    g_exited = true;
+    atomic_store_explicit(&g_exit_status, status, memory_order_relaxed);
+    atomic_store_explicit(&g_exited, true, memory_order_release);
+    rl_orbis_wake_event();
     rl_process_exit((uint32_t)status);
 }
 

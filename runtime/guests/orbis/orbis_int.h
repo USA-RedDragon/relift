@@ -47,10 +47,13 @@ typedef struct rl_orbis_pipe_watch {
     struct rl_orbis_pipe_watch *next;
     void (*notify)(void *);
     void *userdata;
+    const void *endpoint;
 } rl_orbis_pipe_watch;
 void *rl_orbis_pipe_pin(int fd);
 void rl_orbis_pipe_put(void *end);
 unsigned rl_orbis_pipe_ready(const void *end);
+unsigned rl_orbis_pipe_waiters(int fd);
+unsigned rl_orbis_pipe_readiness_waiters(void);
 void rl_orbis_pipe_watch_set(rl_orbis_pipe_watch *watch, bool enable);
 int64_t rl_orbis_sys_ksem(rl_orbis_call *k, uint32_t nr);
 unsigned rl_orbis_ksem_waiters(int fd);
