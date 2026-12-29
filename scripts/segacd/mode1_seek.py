@@ -15,20 +15,7 @@ MSCSEEK = 0x15
 MSCSEEKT = 0x16
 
 
-def seek_case(selector):
-    p = CdProgram()
-    p.store(SCRATCH, 0x01FF)
-    p.cd(DRVINIT, a0=SCRATCH)
-    p.wait_for_drive()
-    p.cd(CDBCHK, carry=False)
-    if selector == MSCSEEK:
-        argument, second, low, high = bytes((0, 2)), 4, 0x0102, 0x0105
-    else:
-        argument, second, low, high = bytes((0, 5, 0x47, 0)), 5, 0x0404, 0x0407
-    p.guards(SCRATCH, len(argument))
-    p.write(SCRATCH, argument)
-    p.start()
-    p.cd(selector, a0=SCRATCH)
+def verify_seek(p, second, low, high):
     for _ in range(6):
         p.wait_for_update()
     for sample in range(2):
@@ -49,6 +36,23 @@ def seek_case(selector):
             p.branch_on_mismatch()
         else:
             p.emit(0x3802)
+
+
+def seek_case(selector):
+    p = CdProgram()
+    p.store(SCRATCH, 0x01FF)
+    p.cd(DRVINIT, a0=SCRATCH)
+    p.wait_for_drive()
+    p.cd(CDBCHK, carry=False)
+    if selector == MSCSEEK:
+        argument, second, low, high = bytes((0, 2)), 4, 0x0102, 0x0105
+    else:
+        argument, second, low, high = bytes((0, 5, 0x47, 0)), 5, 0x0404, 0x0407
+    p.guards(SCRATCH, len(argument))
+    p.write(SCRATCH, argument)
+    p.start()
+    p.cd(selector, a0=SCRATCH)
+    verify_seek(p, second, low, high)
     p.guards(SCRATCH, len(argument), verify=True)
     return p.finish(guarded_backup=False)
 

@@ -25,6 +25,7 @@ GUARD = 0x4D27
 ACTIVE = 0x1357
 PASSED = 0x5AFE
 FAILED = 0xBAAD
+TIMED_OUT = 0x710E
 NOT_RUN = 0x417E
 ENTERED = 0x417F
 SETUP = 0x5A00
@@ -287,6 +288,8 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
         return f"not run: module never entered{reason}; run end {run_end}; Sub end {sub_end}; Sub release {release}{waiting}"
     if selection != SELECT_TAG | mask:
         return "not run: case selection mismatch"
+    if status == TIMED_OUT:
+        return "not run: timeout waiting for data"
     if status == FAILED:
         return "fail"
     if status == PASSED and returncode == 0:
