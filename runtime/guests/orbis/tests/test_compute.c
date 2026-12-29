@@ -31,7 +31,7 @@ static bool wr(uint64_t a, const void *src, size_t n)
     memcpy((uint8_t *)mem + a, src, n);
     return true;
 }
-enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE, UNALIGNED_X2, LDS_PADDING };
+enum variant { DIRECT, CHANGED_CODE, START, LOCAL_SIZE, SYSTEM_SGPR, OUTSIDE, GROUPS, WAVE64, PREDICATE, GRAPHICS, INDIRECT, TOO_LARGE, UNALIGNED_X2, LDS_PADDING, MISSING_X2_FEATURE };
 
 #define SH(offset, n) (0xc0007602u | ((n) << 16)), (offset)
 static bool dispatch_fixture(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
@@ -72,6 +72,10 @@ static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks 
     CHECK_EQ(ok, success);
     if (change == UNALIGNED_X2)
         CHECK(strstr(p->error, "Int64Atomics") != NULL);
+    if (change == MISSING_X2_FEATURE) {
+        fprintf(stderr, "missing feature: %s\n", p->error);
+        CHECK(strstr(p->error, "compute dispatch requires shaderBufferInt64Atomics") != NULL);
+    }
     if (change == LDS_PADDING) {
         fprintf(stderr, "padding: %s\n", p->error);
         CHECK(strstr(p->error, "LDS allocation padding") != NULL);
@@ -278,6 +282,52 @@ TEST(orbis_compute_one_vulkan)
     kernel.base = 12;
     kernel.bytes = 16;
     attempt(&rl_orbis_pm4_gfx10, cb, UNALIGNED_X2, false);
+}
+
+static bool disable_buffer_int64_atomics(void *user, rl_vkdev_build *b)
+{
+    (void)user;
+    static VkPhysicalDeviceShaderAtomicInt64Features disabled = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES };
+    rl_vkdev_chain(b, &disabled);
+    return true;
+}
+
+static int reject_missing_x2_feature(const char *arg)
+{
+    (void)arg;
+    static const uint32_t spv[] = {
+#include "compute_spv.inc"
+    };
+    rl_vkdev_require("Orbis test disables 64-bit buffer atomics", RLVK_API_VERSION_1_2,
+                     RLVK_QUEUE_COMPUTE_BIT, disable_buffer_int64_atomics, NULL);
+    if (!rl_orbis_compute_require() || rl_vkdev_probe() != 1)
+        return 2;
+    rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv,
+        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16,
+    };
+    rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = dispatch_fixture };
+    attempt(&rl_orbis_pm4_gfx10, cb, DIRECT, true);
+    uint32_t wide[sizeof spv / sizeof *spv + 2];
+    memcpy(wide, spv, 5 * sizeof *spv);
+    wide[5] = 0x20011;
+    wide[6] = 12;
+    memcpy(wide + 7, spv + 5, sizeof spv - 5 * sizeof *spv);
+    kernel.spv = wide;
+    kernel.spv_bytes = sizeof wide;
+    window_reads = 0;
+    attempt(&rl_orbis_pm4_gfx10, cb, MISSING_X2_FEATURE, false);
+    if (window_reads != 0) {
+        fprintf(stderr, "unexpected compute window reads: %u\n", window_reads);
+        return 3;
+    }
+    return t_result();
+}
+
+TEST(orbis_compute_missing_x2_feature_stops_before_pipeline)
+{
+    int result = t_child(reject_missing_x2_feature, "", NULL, 0);
+    T_CHECK_CHILD(result, "Orbis dispatch without enabled buffer int64 atomics");
 }
 
 static bool refuse_window_read(uint64_t a, void *dst, size_t n)
