@@ -885,6 +885,156 @@ fn a_lifted_3dsx_sets_y2r_package_registers() {
     assert!(out.status.success(), "{stdout}\n{stderr}");
 }
 
+fn y2r_completion_probe() -> Vec<u8> {
+    let mut d = Data::default();
+    let srv = d.put(b"srv:\0");
+    let name = name_words("y2r:u");
+    let open = d.words(&[0x0005_0100, name[0], name[1], 5, 0]);
+    let ready = d.put(b"Y2R READY\n");
+    let done = d.put(b"Y2R STATUS OK\n");
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, d.slot(srv));
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    a.send(6, d.slot(open), 5);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(7, 5, 0x8C);
+    a.ldr(0, 4, d.slot(ready));
+    a.mov(1, 10);
+    a.svc(0x3D);
+    let src = d.words(&[0x0102_0304; 4]);
+    let dst = d.words(&[0xF1E2_D3C4; 9]);
+    let begin = d.words(&[0x0026_0000]);
+    let clear_coeffs = d.words(&[0x001E_0100, 0, 0, 0, 0]);
+    for input in [4, 0] {
+        let set = d.words(&[0x0029_01C0, input, 0x0001_0008, 0x00AB_0000, 0, 0, 0, 0]);
+        a.send(7, d.slot(set), 8);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        a.send(7, d.slot(clear_coeffs), 5);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        let planes: &[(u32, u32, u32)] = if input == 4 {
+            &[(0x13, src, 16), (0x18, dst, 32)]
+        } else {
+            &[
+                (0x10, src, 8),
+                (0x11, src + 8, 4),
+                (0x12, src + 12, 4),
+                (0x18, dst, 32),
+            ]
+        };
+        let guard = d.slot(0xF1E2_D3C4);
+        for off in (0..32).step_by(4) {
+            a.ldr(0, 4, guard);
+            a.str(0, 4, dst - DATA + off);
+        }
+        for &(id, addr, size) in planes {
+            let dma = d.words(&[((id << 16) | 0x102), addr, size, size, 0, 0, 0xFFFF_8001]);
+            a.send(7, d.slot(dma), 7);
+            check_reply_word(&mut a, &mut d, 4, 0);
+        }
+        a.send(7, d.slot(begin), 1);
+        check_reply_word(&mut a, &mut d, 0, 0x0026_0040);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        let pixel = d.slot(0xAB);
+        for off in (0..=32).step_by(4) {
+            a.ldr(0, 4, dst - DATA + off);
+            a.ldr(1, 4, if off == 32 { guard } else { pixel });
+            a.emit(0xE150_0001);
+            a.branch(1, false, "fail");
+        }
+        let status: &[u32] = if input == 4 {
+            &[0x14, 0x19]
+        } else {
+            &[0x15, 0x16, 0x17, 0x19]
+        };
+        for &id in status {
+            let get = d.words(&[id << 16]);
+            a.send(7, d.slot(get), 1);
+            check_reply_word(&mut a, &mut d, 0, (id << 16) | 0x80);
+            check_reply_word(&mut a, &mut d, 4, 0);
+            check_reply_word(&mut a, &mut d, 8, 1);
+        }
+    }
+    a.ldr(0, 4, d.slot(done));
+    a.mov(1, 14);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("fail");
+    a.mov(0, 1);
+    a.svc(0x3C);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    d.align();
+    x3dsx(&X3dsxSpec {
+        code: a.finish(),
+        data: d
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_lifted_3dsx_reports_completed_y2r_transfers() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("3ds-y2r-completion");
+    let project = root.join("probe");
+    std::fs::create_dir_all(&project).expect("create project");
+    let image = root.join("probe.3dsx");
+    relift_cache::write_if_changed(&image, &y2r_completion_probe())
+        .expect("write authored fixture");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("input path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains(", 0 not lifted"),
+        "{err}"
+    );
+    let host = cache.join("projects/probe/build/host");
+    let out = relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .output()
+        .expect("run lifted Y2R probe");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("Y2R READY"), "{stdout}\n{stderr}");
+    assert!(stdout.contains("Y2R STATUS OK"), "{stdout}\n{stderr}");
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+}
+
 fn camera_idle_status_probe() -> Vec<u8> {
     let mut d = Data::default();
     let port = d.put(b"srv:\0");

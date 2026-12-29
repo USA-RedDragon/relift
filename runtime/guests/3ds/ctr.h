@@ -392,7 +392,7 @@ typedef struct ctr_process {
     uint32_t allowed_count;
     uint32_t y2r_coefficients[4], y2r_dithering_weights[8];
     bool y2r_dithering_weights_written;
-    uint8_t y2r_formats[4], y2r_format_written;
+    uint8_t y2r_formats[4], y2r_format_written, y2r_done;
     uint16_t y2r_width, y2r_lines, y2r_alpha;
     bool y2r_alpha_written, y2r_coefficients_written;
     struct ctr_y2r_dma {

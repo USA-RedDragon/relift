@@ -22,6 +22,7 @@ static int format_register(ctr_call *k)
     if (k->r.id & 1u) {
         if (k->cmd[1] >= format_counts[reg])
             return ctr_unsupported(k, "undocumented selector 0x%08x", k->cmd[1]);
+        ctr_p.y2r_done = 0;
         ctr_p.y2r_formats[reg] = (uint8_t)k->cmd[1];
         ctr_p.y2r_format_written |= (uint8_t)mask;
         return ctr_reply(k, CTR_OK, 1);
@@ -51,6 +52,7 @@ static int geometry_register(ctr_call *k)
             if (!width && value == 1024)
                 return ctr_unsupported(k, "1024-line hardware register behavior");
         }
+        ctr_p.y2r_done = 0;
         *reg = (uint16_t)value;
         return ctr_reply(k, CTR_OK, 1);
     }
@@ -70,6 +72,7 @@ static int transfer_register(ctr_call *k)
     if ((uint64_t)addr + size + (uint64_t)(size / unit - 1u) * gap > UINT64_C(0x100000000))
         return ctr_unsupported(k, "strided transfer exceeds the guest address space");
     unsigned slot = k->r.id == 0x0018 ? 4 : k->r.id - 0x0010u;
+    ctr_p.y2r_done = 0;
     ctr_p.y2r_dma[slot] = (struct ctr_y2r_dma){ addr, size, (uint16_t)unit, (uint16_t)gap };
     return ctr_reply(k, CTR_OK, 1);
 }
@@ -176,8 +179,11 @@ static uint32_t pixel_address(uint32_t width, uint32_t lines, uint32_t x, uint32
     return strip + tile * 64u + morton;
 }
 
+enum { Y2R_DONE_PLANAR = 0x07u, Y2R_DONE_PACKED = 0x08u, Y2R_DONE_RECEIVE = 0x10u };
+
 static int start_conversion(ctr_call *k)
 {
+    ctr_p.y2r_done = 0;
     uint32_t width = ctr_p.y2r_width, lines = ctr_p.y2r_lines;
     if (ctr_p.y2r_format_written != 0xFu || !width || !lines || !ctr_p.y2r_alpha_written ||
         !ctr_p.y2r_coefficients_written)
@@ -243,11 +249,23 @@ static int start_conversion(ctr_call *k)
     free(buffer);
     if (!written)
         return ctr_unsupported(k, "image transfer buffer became unwritable");
+    ctr_p.y2r_done = Y2R_DONE_RECEIVE | (packed ? Y2R_DONE_PACKED : Y2R_DONE_PLANAR);
     return ctr_reply(k, CTR_OK, 1);
+}
+
+/// coverage: 3ds/ipc y2r:u:0x0014 y2r:u:0x0015 y2r:u:0x0016 y2r:u:0x0017 y2r:u:0x0019
+static int transfer_finished(ctr_call *k)
+{
+    unsigned bit = k->r.id == 0x0014 ? 3 : k->r.id == 0x0019 ? 4 : k->r.id - 0x0015u;
+    if (!(ctr_p.y2r_done & (1u << bit)))
+        return ctr_unsupported(k, "transfer is not known to have completed");
+    k->cmd[2] = 1;
+    return ctr_reply(k, CTR_OK, 2);
 }
 
 static int set_coefficients(ctr_call *k)
 {
+    ctr_p.y2r_done = 0;
     memcpy(ctr_p.y2r_coefficients, k->cmd + 1, sizeof ctr_p.y2r_coefficients);
     ctr_p.y2r_coefficients_written = true;
     return ctr_reply(k, CTR_OK, 1);
@@ -271,6 +289,7 @@ static int set_standard(ctr_call *k)
         return ctr_unsupported(k, "selector 0x%08x with nonzero upper bits", index);
     if (index >= sizeof presets / sizeof presets[0])
         return ctr_reply(k, invalid_enum, 1);
+    ctr_p.y2r_done = 0;
     memcpy(ctr_p.y2r_coefficients, presets[index], sizeof ctr_p.y2r_coefficients);
     ctr_p.y2r_coefficients_written = true;
     return ctr_reply(k, CTR_OK, 1);
@@ -284,6 +303,7 @@ static int get_standard(ctr_call *k)
     return coefficients_reply(k, presets[index]);
 }
 
+/// coverage: 3ds/ipc y2r:u:0x0024 y2r:u:0x0025
 static int dithering_weights(ctr_call *k)
 {
     if (k->r.id == 0x0024) {
@@ -297,7 +317,6 @@ static int dithering_weights(ctr_call *k)
     return ctr_reply(k, CTR_OK, 9);
 }
 
-/// coverage: 3ds/ipc y2r:u:0x0024 y2r:u:0x0025
 static int set_package(ctr_call *k)
 {
     uint32_t formats = k->cmd[1], dims = k->cmd[2], preset_alpha = k->cmd[3];
@@ -313,6 +332,7 @@ static int set_package(ctr_call *k)
         preset >= sizeof presets / sizeof presets[0] || alpha > UINT8_MAX ||
         ((preset_alpha & 0xFF00u) | k->cmd[4] | k->cmd[5] | k->cmd[6] | k->cmd[7]))
         return ctr_unsupported(k, "undocumented package parameters");
+    ctr_p.y2r_done = 0;
     memcpy(ctr_p.y2r_formats, selectors, sizeof selectors);
     ctr_p.y2r_format_written = 0xFu;
     ctr_p.y2r_width = width;
@@ -339,7 +359,12 @@ static const ctr_cmd commands[] = {
     { 0x0011, "SetSendingU", transfer_register },
     { 0x0012, "SetSendingV", transfer_register },
     { 0x0013, "SetSendingYuv", transfer_register },
+    { 0x0014, "IsFinishedSendingYuv", transfer_finished },
+    { 0x0015, "IsFinishedSendingY", transfer_finished },
+    { 0x0016, "IsFinishedSendingU", transfer_finished },
+    { 0x0017, "IsFinishedSendingV", transfer_finished },
     { 0x0018, "SetReceiving", transfer_register },
+    { 0x0019, "IsFinishedReceiving", transfer_finished },
     { 0x001A, "SetInputLineWidth", geometry_register },
     { 0x001B, "GetInputLineWidth", geometry_register },
     { 0x001C, "SetInputLines", geometry_register },
@@ -371,7 +396,12 @@ static int y2r_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     case 0x00110102u:
     case 0x00120102u:
     case 0x00130102u:
+    case 0x00140000u:
+    case 0x00150000u:
+    case 0x00160000u:
+    case 0x00170000u:
     case 0x00180102u:
+    case 0x00190000u:
     case 0x001A0040u:
     case 0x001B0000u:
     case 0x001C0040u:
