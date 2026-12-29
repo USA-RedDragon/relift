@@ -1,4 +1,5 @@
 use super::Catalog;
+use relift_gpu_amdgpu::Decode;
 
 fn catalog(words: &[u32], users: u32) -> Catalog {
     catalog_config(words, users, 2)
@@ -704,10 +705,7 @@ fn ngg_indexed_matrix_remap_requires_exclusive_registers() {
     }
 }
 
-#[test]
-fn ngg_table_index_uses_the_selected_value_after_an_input_is_overwritten() {
-    use relift_gpu_amdgpu::cfg::{Graph, vertex_tables::trace_fetches};
-
+fn indexed_early_table() -> (Vec<u32>, usize, usize) {
     let mut code = table_program().to_vec();
     for word in &mut code {
         match *word {
@@ -726,11 +724,203 @@ fn ngg_table_index_uses_the_selected_value_after_an_input_is_overwritten() {
     let load = [
         0xf4040105, 0xfa000000, 0xbf8cc07f, 0xf4100902, 0xfa000000, 0xbf8cc07f,
     ];
+    code.splice(select..select, load);
+    (code, select + load.len(), fetch + load.len())
+}
+
+#[test]
+fn ngg_table_index_preserves_intervening_launch_register_writes() {
+    use relift_gpu_amdgpu::cfg::{Graph, vertex_tables::trace_fetches};
+
+    let (base, select, fetch) = indexed_early_table();
+    let prove = |code: &[u32]| {
+        let graph = Graph::decode(super::Isa::Ps5, code).unwrap();
+        trace_fetches(&graph, 8, 8)
+    };
+    for (at, inserted, expected) in [
+        (select, 0x7e0a0226, "Index"),
+        (select, 0x7e100226, "Index"),
+        (fetch, 0x7e080280, "Index"),
+        (fetch, 0x90fe1dc1, "Exec"),
+    ] {
+        let mut invalid = base.clone();
+        invalid.insert(at, inserted);
+        assert_eq!(prove(&invalid).unwrap_err().to_string(), expected);
+    }
+    let mut invalid = base.clone();
+    let mask = invalid[..select]
+        .iter()
+        .rposition(|&w| w == 0x859a807e)
+        .unwrap();
+    invalid[mask] ^= 1;
+    assert_eq!(prove(&invalid).unwrap_err().to_string(), "Mask");
+
+    let mut code = base;
+    code.splice(fetch..fetch, [0x7e0a0226, 0x7e100305]);
+    assert_eq!(prove(&code).unwrap().unwrap().fetches.len(), 3);
+    let (_, body) = super::tables::normalize(&code, 8).unwrap();
+    let events: Vec<_> = body
+        .iter()
+        .filter(|i| matches!(i.raw[0], 0x02081105 | 0x7e0a0226 | 0x7e100305 | 0xe00c2000))
+        .map(|i| i.raw[0])
+        .collect();
+    assert_eq!(events, [0x02081105, 0x7e0a0226, 0x7e100305, 0xe00c2000]);
+    assert_eq!(
+        ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap().entries.len(),
+        2
+    );
+}
+
+#[test]
+fn ngg_packed_rewrite_rejects_an_unproved_index_and_literal_move() {
+    let (_, body) = super::tables::normalize(&sized_table(2), 4).unwrap();
+    let options = super::Options::graphics(super::Stage::Geometry, 4, 0);
+    let lower =
+        |body: &[super::Inst]| relift_gpu_amdgpu::lower::lower_ngg_packed(body, &options, 2);
+    assert!(lower(&body).is_ok());
+    let fetch = body
+        .iter()
+        .position(|i| i.name().starts_with("BUFFER_LOAD_FORMAT_"))
+        .unwrap();
+    for (words, expected) in [
+        (&[0x7e0a0281][..], "NGG packed fetch index definition"),
+        (&[0x7e2c02ff, 0x3f800000][..], "NGG packed table residual"),
+    ] {
+        let mut altered = body.clone();
+        altered.insert(fetch, super::Isa::Ps5.decode(words).unwrap());
+        let error = lower(&altered).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn ngg_indexed_rewrite_rejects_pending_copy_and_early_index_overwrite() {
+    let (mut code, _, fetch) = indexed_early_table();
+    code.insert(fetch, 0x7e100226);
+    let (_, body) = super::tables::normalize(&code, 8).unwrap();
+    let mut options = super::Options::graphics(super::Stage::Geometry, 8, 0);
+    options.float_mode = 0xc0;
+    let lower = |body: &[super::Inst]| {
+        relift_gpu_amdgpu::lower::lower_ngg_indexed_matrix(
+            body,
+            &options,
+            3,
+            relift_gpu_amdgpu::lower::NggParameters::Dense,
+        )
+    };
+    assert!(lower(&body).is_ok());
+    let first = body
+        .iter()
+        .position(|i| i.name() == "BUFFER_LOAD_FORMAT_XYZ")
+        .unwrap();
+    let last = body
+        .iter()
+        .position(|i| i.name() == "BUFFER_LOAD_FORMAT_XYZW")
+        .unwrap();
+    let copy = super::Isa::Ps5.decode(&[0x7e2c030a]).unwrap();
+    let overwrite = super::Isa::Ps5.decode(&[0x7e080280]).unwrap();
+    let mut ready = body.clone();
+    ready.insert(
+        body.iter().position(|i| i.raw[0] == 0xf80008cf).unwrap(),
+        copy,
+    );
+    assert!(lower(&ready).is_ok());
+    for (at, instruction, expected) in [
+        (first + 1, copy, "NGG constant ALU operand or pending fetch"),
+        (last, overwrite, "NGG packed early index overwritten"),
+    ] {
+        let mut altered = body.clone();
+        altered.insert(at, instruction);
+        let error = lower(&altered).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn ngg_table_index_keeps_multiple_early_selects_in_guest_order() {
+    let (mut code, select, _) = indexed_early_table();
+    let constant_load: Vec<_> = code.drain(select - 6..select).collect();
+    let selects: Vec<_> = code
+        .iter()
+        .enumerate()
+        .filter_map(|(at, w)| matches!(w, 0xd5010000 | 0xd5010004).then_some(at))
+        .collect();
+    let fetches: Vec<_> = code
+        .iter()
+        .enumerate()
+        .filter_map(|(at, w)| matches!(w, 0xe0042000 | 0xe0082000 | 0xe00c2000).then_some(at))
+        .collect();
+    for ((&select, &fetch), reg) in selects.iter().zip(&fetches).zip([20, 21, 4]) {
+        code[select] = 0xd5010000 | reg;
+        code[fetch + 1] = code[fetch + 1] & !255 | reg;
+    }
+    let last_fetch = fetches[2] + 1;
+    code[last_fetch] = code[last_fetch] & !0xff00 | 0x1000;
+    let last: Vec<_> = code.drain(selects[2] - 5..selects[2] + 2).collect();
+    let middle: Vec<_> = code.drain(selects[1] - 5..selects[1] + 2).collect();
+    let moves = [0x7e0a0228, 0x7e100281, 0x7e100305];
+    code.splice(
+        selects[0] + 2..selects[0] + 2,
+        last.into_iter()
+            .chain(middle)
+            .chain(moves[..2].iter().copied()),
+    );
+    let descriptor = code.iter().position(|&w| w == 0xf4080106).unwrap();
+    code.splice(descriptor..descriptor, constant_load);
+    let param = code.iter().position(|&w| w == 0xf800020f).unwrap();
+    code[param + 1] = 0x13120810;
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    let mad = |dst: u32, scale: u32, add: u32| {
+        [0xd5410000 | dst, scale | ((256 + dst) << 9) | (add << 18)]
+    };
+    code.splice(
+        pos..pos,
+        [moves[2]]
+            .into_iter()
+            .chain(mad(10, 36, 38))
+            .chain(mad(11, 37, 39)),
+    );
+    let (_, body) = super::tables::normalize(&code, 8).unwrap();
+    let events: Vec<_> = body
+        .iter()
+        .filter_map(|i| match i.name() {
+            "V_CNDMASK_B32" => Some(i.raw[0]),
+            "BUFFER_LOAD_FORMAT_XY" | "BUFFER_LOAD_FORMAT_XYZ" | "BUFFER_LOAD_FORMAT_XYZW" => {
+                Some(i.raw[1] & 255)
+            }
+            "V_MOV_B32" if moves.contains(&i.raw[0]) => Some(i.raw[0]),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            0x02281105, 0x02081105, 0x022a1105, moves[0], moves[1], 20, 21, 4, moves[2]
+        ]
+    );
+    let mut fixture = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(fixture.entries.len(), 2);
+    fixture.entries.retain(|key, _| key.wave == 32);
+    let mut output = String::new();
+    fixture.emit(&mut output).unwrap();
+    if let Some(path) = std::env::var_os("RELIFT_NGG_INDEX_LIVE_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    } else {
+        assert_eq!(
+            output,
+            include_str!("../../../../../../runtime/guests/orbis/tests/ngg_index_live.inc")
+        );
+    }
+}
+
+#[test]
+fn ngg_table_index_uses_the_selected_value_after_an_input_is_overwritten() {
+    use relift_gpu_amdgpu::cfg::{Graph, vertex_tables::trace_fetches};
+
+    let (mut code, select, fetch) = indexed_early_table();
     let clobber = 0x7e100226;
     let mut before = code.clone();
-    before.splice(select..select, load.into_iter().chain([clobber]));
-    code.splice(select..select, load);
-    let fetch = fetch + load.len();
+    before.insert(select, clobber);
     let mut index_replaced = code.clone();
     index_replaced.insert(fetch, 0x7e080280);
     let mut exec_replaced = code.clone();

@@ -174,7 +174,7 @@ pub(super) fn lower(
     let mut skip = 0;
     let users = packed.map_or(o.user_sgprs, |count| 6 * count);
     let mut slot = 0;
-    let mut early_index = None;
+    let mut selection = formatted::IndexSelection::default();
     let mut matrix = matrix::Matrix::default();
     let mut global_rows = global::Rows::new();
     for (n, i) in p.iter().enumerate() {
@@ -231,39 +231,24 @@ pub(super) fn lower(
                     continue;
                 }
             }
-            if early_index.is_some_and(|r| {
-                crate::cfg::vertex_tables::matrix_alu(i).is_some_and(|(dst, _)| dst == r as usize)
-            }) {
-                return unsupported(i, "NGG packed early index overwritten");
-            }
             if constants != 0 && matrix.consume(i, constants, 8 + users, &reads, &mut defined)? {
+                if let Some((dst, _)) = crate::cfg::vertex_tables::matrix_alu(i) {
+                    selection.write(i, dst..dst + 1)?;
+                }
                 vertex.push(*i);
                 continue;
             }
             if let Some(count) = packed {
+                let selector = 8 + 4 * count;
+                let src = i.raw[0] & 255;
                 if !global
-                    && constants == 1
-                    && o.user_sgprs == 8
-                    && slot + 1 == count
-                    && i.raw[0] == 0xbeea0300 | (8 + 4 * count + slot)
+                    && i.raw[0] & !255 == 0xbeea0300
+                    && (selector + slot..selector + count).contains(&src)
                 {
                     let j = p.get(n + 1).ok_or_else(|| {
                         LowerError::Unsupported("NGG packed early index missing select".into())
                     })?;
-                    let dst = (j.raw[0] >> 17) & 255;
-                    if early_index.is_some()
-                        || matches!(dst, 5 | 8)
-                        || j.raw[0] != 0x02001105 | (dst << 17)
-                        || !defined[5]
-                        || !defined[8]
-                        || [5, 8, dst as usize]
-                            .into_iter()
-                            .any(|r| reads.vector_pending(r))
-                    {
-                        return unsupported(j, "NGG packed early index select");
-                    }
-                    early_index = Some(dst);
-                    defined[dst as usize] = true;
+                    selection.select(j, src - selector, &reads, &mut defined)?;
                     vertex.extend([*i, *j]);
                     skip = n + 2;
                     continue;
@@ -287,7 +272,7 @@ pub(super) fn lower(
                             i,
                             slot,
                             count,
-                            early_index.take(),
+                            &mut selection,
                             &mut reads,
                             &mut defined,
                             &mut vertex,
@@ -296,7 +281,10 @@ pub(super) fn lower(
                         suffix = vertex.len();
                         continue;
                     }
-                    "V_MOV_B32" if !matches!(i.raw[0] >> 17 & 255, 0 | 5 | 8) => (),
+                    "V_MOV_B32" if i.words() == 1 && i.raw[0] >> 17 & 255 != 0 => {
+                        let dst = (i.raw[0] >> 17 & 255) as usize;
+                        selection.write(i, dst..dst + 1)?;
+                    }
                     "S_WAITCNT" | "S_NOP" | "EXP" => (),
                     _ => return unsupported(i, "NGG packed table residual"),
                 }

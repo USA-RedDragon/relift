@@ -1875,8 +1875,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 if (kind == SUBMIT_INDEXED_MATRIX) {
-                    bool collapsed = rl_ld32(mem, DATA + 0x64) == 5;
-                    uint32_t color = rl_ld32(mem, DATA + 0x64) == 6 ? 0xFFFFFF00u : 0xFFFF00FFu;
+                    unsigned expected = rl_ld32(mem, DATA + 0x64);
+                    bool collapsed = expected == 5;
+                    uint32_t color = expected == 6 ? 0xFFFFFF00u : expected == 7 ? 0xFFFFFFFFu : 0xFFFF00FFu;
                     uint32_t want = x < 16 && !collapsed ? color : 0x55555555u;
                     if (value != want && done) {
                         fprintf(stderr, "NGG indexed matrix %u,%u: %08x != %08x\n", x, y, value, want);
@@ -2130,9 +2131,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x64) >= 7)
         fprintf(stderr, "NGG table device: %s\n", rl_vkdev_active_name());
-    if (done && submit_kind == SUBMIT_INDEXED_MATRIX)
-        fprintf(stderr, "NGG indexed matrix exact RGBA8 (%s): %s\n",
-                rl_ld32(mem, DATA + 0x64) == 5 ? "collapsed" : rl_ld32(mem, DATA + 0x64) == 6 ? "cyan" : "magenta", rl_vkdev_active_name());
+    if (done && submit_kind == SUBMIT_INDEXED_MATRIX) {
+        unsigned expected = rl_ld32(mem, DATA + 0x64);
+        const char *color = expected == 5 ? "collapsed" : expected == 6 ? "cyan" : expected == 7 ? "white" : "magenta";
+        fprintf(stderr, "NGG indexed matrix exact RGBA8 (%s): %s\n", color, rl_vkdev_active_name());
+    }
     c->r[RL_X64_RDI] = done ? 33 : 34;
     CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
     return rl_guest_fatal(c, "test", "_exit returned");
@@ -5101,6 +5104,7 @@ enum graphics_feature {
     GFX_INDEXED_GLOBAL,
     GFX_INDEXED_MATRIX,
     GFX_INDEXED_EARLY,
+    GFX_INDEXED_LIVE,
     GFX_INDEXED_TWO,
     GFX_INDEXED_ONE,
     GFX_QUADS,
@@ -5859,11 +5863,15 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_INDEXED_MATRIX || feature == GFX_INDEXED_EARLY || feature == GFX_INDEXED_TWO ||
-        feature == GFX_INDEXED_ONE) {
+        feature == GFX_INDEXED_ONE || feature == GFX_INDEXED_LIVE) {
         bool one = feature == GFX_INDEXED_ONE;
         bool two = feature == GFX_INDEXED_TWO;
-        bool early = feature == GFX_INDEXED_EARLY;
-        if (one) {
+        bool live = feature == GFX_INDEXED_LIVE;
+        bool early = feature == GFX_INDEXED_EARLY || live;
+        if (live) {
+#include "ngg_index_live.inc"
+            flat[0] = graphics[0];
+        } else if (one) {
 #include "ngg_indexed_one.inc"
             flat[0] = graphics[0];
         } else if (two) {
@@ -5911,6 +5919,10 @@ static void submit_graphics(enum graphics_feature feature)
             indices[FIRST_INDEX + i] = (uint16_t)(i % 3);
         const uint64_t constants_base = DATA + 0xF40;
         float constants[16] = { 0.5f, 0.5f };
+        if (live) {
+            constants[4] = 1.0f;
+            g_data[0x64] = 7;
+        }
         if (early)
             memcpy(&constants[2], (uint32_t[]){ 1 }, 4);
         size_t constant_bytes = early || two || one ? sizeof constants : sizeof constants / 2;
@@ -5939,8 +5951,14 @@ static void submit_graphics(enum graphics_feature feature)
         const uint32_t length = flat_count + (sizeof users + sizeof state) / 4 - 3;
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
         g_data[0x4C] = SUBMIT_INDEXED_MATRIX;
-        for (unsigned pass = 0; pass < 2; pass++) {
-            if (pass) {
+        for (unsigned pass = 0; pass < (live ? 3u : 2u); pass++) {
+            bool collapsed = pass == (live ? 2u : 1u);
+            if (live && pass == 1) {
+                constants[4] = 0;
+                memcpy(g_data + 0xF40, constants, constant_bytes);
+                g_data[0x64] = 0;
+            }
+            if (collapsed) {
                 constants[0] = constants[1] = constants[4] = 0;
                 memcpy(g_data + 0xF40, constants, constant_bytes);
                 g_data[0x64] = 5;
@@ -5949,8 +5967,9 @@ static void submit_graphics(enum graphics_feature feature)
             if (rc != 33)
                 fprintf(stderr, "%s", out);
             CHECK_EQ(rc, 33);
-            const char *marker = pass ? "NGG indexed matrix exact RGBA8 (collapsed): " :
+            const char *marker = collapsed ? "NGG indexed matrix exact RGBA8 (collapsed): " :
                               two ? "NGG indexed matrix exact RGBA8 (cyan): " :
+                              live && !pass ? "NGG indexed matrix exact RGBA8 (white): " :
                                     "NGG indexed matrix exact RGBA8 (magenta): ";
             const char *line = strstr(out, marker);
             CHECK(line != NULL && strcspn(line, "\r\n") > strlen(marker));
@@ -8470,6 +8489,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_two)
 TEST(orbis_gfx10_submit_graphics_indexed_early)
 {
     submit_graphics(GFX_INDEXED_EARLY);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_live)
+{
+    submit_graphics(GFX_INDEXED_LIVE);
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)

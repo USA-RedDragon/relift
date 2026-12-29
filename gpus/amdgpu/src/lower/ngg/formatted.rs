@@ -1,13 +1,52 @@
 use super::{Decode, Inst, Isa, Res, raw, unsupported};
 use std::ops::Range;
 
+#[derive(Default)]
+pub(super) struct IndexSelection {
+    early: [Option<usize>; 4],
+    changed_entry: bool,
+}
+
+impl IndexSelection {
+    pub(super) fn write(&mut self, i: &Inst, dst: Range<usize>) -> Res<()> {
+        if self.early.iter().flatten().any(|r| dst.contains(r)) {
+            return unsupported(i, "NGG packed early index overwritten");
+        }
+        self.changed_entry |= [5, 8].iter().any(|r| dst.contains(r));
+        Ok(())
+    }
+
+    pub(super) fn select(
+        &mut self,
+        i: &Inst,
+        slot: u32,
+        reads: &raw::Reads,
+        defined: &mut [bool; 256],
+    ) -> Res<()> {
+        let dst = (i.raw[0] >> 17 & 255) as usize;
+        if slot >= 4
+            || self.early[slot as usize].is_some()
+            || i.raw[0] != 0x02001105 | ((dst as u32) << 17)
+            || self.changed_entry
+            || [5, 8].into_iter().any(|r| !defined[r])
+            || [5, 8, dst].into_iter().any(|r| reads.vector_pending(r))
+        {
+            return unsupported(i, "NGG packed early index select");
+        }
+        self.write(i, dst..dst + 1)?;
+        self.early[slot as usize] = Some(dst);
+        defined[dst] = true;
+        Ok(())
+    }
+}
+
 /// The projected vertex runs in lane zero. Its VCC low bit is the
 /// instance selector, so the mask chooses v8 for one and v5 for zero.
 pub(super) fn packed(
     i: &Inst,
     slot: u32,
     count: u32,
-    early_index: Option<u32>,
+    selection: &mut IndexSelection,
     reads: &mut raw::Reads,
     defined: &mut [bool; 256],
     vertex: &mut Vec<Inst>,
@@ -15,23 +54,28 @@ pub(super) fn packed(
     let args = i.raw[1];
     let index = args & 255;
     if slot >= count
-        || matches!(index, 5 | 8)
-        || early_index.is_some_and(|selected| selected != index)
+        || slot >= 4
         || args & !0xffff != ((8 + 5 * count + slot) << 24 | (2 + slot) << 16)
     {
         return unsupported(i, "NGG packed fetch slot");
     }
+    let early = selection.early[slot as usize].take();
+    if early.is_some_and(|selected| selected != index as usize)
+        || early.is_none() && selection.changed_entry
+    {
+        return unsupported(i, "NGG packed fetch index definition");
+    }
+    let validation_src = early.map_or(5, |r| r as u32);
     let check = Isa::Ps5
-        .decode(&[i.raw[0], (args & 0xffff00) | 0x80000005])
+        .decode(&[i.raw[0], (args & 0xffff00) | 0x80000000 | validation_src])
         .expect("direct index");
     let (_, dst) = indexed(&check, (1 << count) - 1)?;
-    if slot + 1 < count && [5, 8].iter().any(|r| dst.contains(r))
-        || reads.vector_pending(index as usize)
-        || !reads.consume(&check, defined)?
-    {
+    if reads.vector_pending(index as usize) || !reads.consume(&check, defined)? {
         return unsupported(i, "NGG packed fetch overwrites index");
     }
-    if early_index.is_none() {
+    selection.write(i, dst)?;
+    if early.is_none() {
+        selection.write(i, index as usize..index as usize + 1)?;
         vertex.push(
             Isa::Ps5
                 .decode(&[0xbeea0300 | (8 + 4 * count + slot)])

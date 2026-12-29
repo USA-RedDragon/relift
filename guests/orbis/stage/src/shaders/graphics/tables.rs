@@ -346,13 +346,9 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         ) {
             return Err("NGG table requires straight-line code".into());
         }
-        if plan
-            .fetches
-            .get(slot)
-            .is_some_and(|f| f.early_index == Some(at))
-        {
+        if let Some(index_slot) = plan.fetches.iter().position(|f| f.early_index == Some(at)) {
             let index = i.raw[0] & 255;
-            let selector = 8 + 4 * table.count + slot as u32;
+            let selector = 8 + 4 * table.count + index_slot as u32;
             for raw in [0xbeea0300 | selector, 0x02001105 | (index << 17)] {
                 body.push(
                     Isa::Ps5

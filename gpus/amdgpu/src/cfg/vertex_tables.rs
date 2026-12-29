@@ -255,8 +255,7 @@ fn trace(
                 t.constant(at, constant_base, true)?;
             }
             s if s.starts_with("BUFFER_LOAD_FORMAT_") => {
-                let last_indexed = indexed_matrix && fetches.len() + 1 == count;
-                fetches.push(t.fetch(at, last_indexed)?);
+                fetches.push(t.fetch(at)?);
             }
             _ if matrix => t.constants.check_write(i)?,
             _ => {}
@@ -421,12 +420,7 @@ impl Trace<'_> {
         };
         self.extract(n, reg, shift, width)
     }
-    fn index(
-        &mut self,
-        at: usize,
-        vaddr: u8,
-        last_indexed: bool,
-    ) -> Result<(Field, Option<usize>)> {
+    fn index(&mut self, at: usize, vaddr: u8) -> Result<(Field, Option<usize>)> {
         self.check_exec(at)?;
         let n = self.writer(at, Vector(vaddr), "V_CNDMASK_B32", Index)?;
         self.check_exec(n)?;
@@ -447,17 +441,6 @@ impl Trace<'_> {
         let early = [5, 8]
             .into_iter()
             .any(|v| self.d.before(at, Vector(v)) != Entry);
-        if early {
-            require(
-                last_indexed && !matches!(vaddr, 5 | 8) && self.d.before(at, Vector(5)) == Entry,
-                Index,
-            )?;
-            let Write { node, word: 0 } = self.d.before(at, Vector(8)) else {
-                return Err(Index);
-            };
-            require(node > n && self.inst(node).name() == "V_MOV_B32", Index)?;
-            self.constant_alu(node)?;
-        }
         let sel = self.writer(n, Scalar(pair), "S_CSELECT_B64", Mask)?;
         require(
             self.d.before(n, Scalar(pair + 1)) == Write { node: sel, word: 1 }
@@ -531,7 +514,7 @@ impl Trace<'_> {
             entries,
         })
     }
-    fn fetch(&mut self, at: usize, last_indexed: bool) -> Result<Fetch> {
+    fn fetch(&mut self, at: usize) -> Result<Fetch> {
         let i = self.inst(at);
         require(
             matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e00000 == 0,
@@ -558,7 +541,7 @@ impl Trace<'_> {
                 Descriptor,
             )?;
         }
-        let (index, early_index) = self.index(at, i.raw[1] as u8, last_indexed)?;
+        let (index, early_index) = self.index(at, i.raw[1] as u8)?;
         let soffset = self.extract(at, self.reg(at, "SOFFSET")?, 14, 12)?;
         let replacement = self.replacement(at, base + 3, read.at)?;
         let origin = read.dynamic.ok_or(Order)?;
