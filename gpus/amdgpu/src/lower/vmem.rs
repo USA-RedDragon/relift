@@ -193,6 +193,13 @@ impl Tx {
 
     fn global(&mut self, i: &Inst) -> Res<()> {
         let wide = global_atomic_x2(i);
+        if matches!(
+            wide,
+            Some(super::atomic::Qword::FloatCompare | super::atomic::Qword::FloatExtreme(_))
+        ) && i.field("DLC") == Some(1)
+        {
+            return unsupported(i, "unverified floating GLOBAL x2 DLC");
+        }
         if wide.is_some() && (self.waves.is_none() || self.live_view) {
             return unsupported(i, "requires a qword-aligned atomic compute window");
         }
