@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from test_mode1_cd_calls import authored_firmware, drive_command
-from test_mode1_seek import seek_packet
+from test_mode1_seek import initial_seek, seek_packet
 
 
 def read_fixture(mutation):
@@ -25,6 +25,7 @@ def read_fixture(mutation):
                 0x303C, 0x03FF, 0x30C1, 0x51C8, 0xFFFC, 0xD0FC, 0x0120, 0x023C, 0xFE, 0x4E75)
     return authored_firmware({
         (0x10, 0x0400): (0x31FC, 0x10, 0x8032, 0x46FC, 0x2000, 0x31FC, 4, 0x8036, 0x4E75),
+        (0x16, 0x1000): (*initial_seek(), 0x4E75),
         (0x17, 0x0500): request(0x17, 4),
         (0x20, 0x0600): request(0x20, 2),
         (0x21, 0x0700): request(0x21, 3),

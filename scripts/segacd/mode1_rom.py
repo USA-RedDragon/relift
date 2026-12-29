@@ -9,8 +9,7 @@ the drive model's three-frame preroll through the requested position.
 
 from mode1_calls import PAD_MASKS, SCRATCH, TIMED_OUT
 from mode1_cd_calls import CDBCHK, CdProgram
-from mode1_play import check_motion, stage_playback
-from mode1_seek import verify_seek
+from mode1_play import check_motion, hold_elsewhere, stage_playback, verify_seek
 from mode1_toc import DRVINIT, media_main
 
 ROMREAD, ROMSEEK, ROMREADN, ROMREADE = 0x17, 0x18, 0x20, 0x21
@@ -83,6 +82,8 @@ class DataProgram(CdProgram):
 def rom_case(selector):
     p = DataProgram()
     p.initialize()
+    if selector == ROMSEEK:
+        hold_elsewhere(p)
     params = (16).to_bytes(4)
     if selector in (ROMREADN, ROMREADE):
         params += (2 if selector == ROMREADN else 18).to_bytes(4)
@@ -108,7 +109,7 @@ def observe_rom(reports, mask, verdict):
     if verdict == "stop: frame limit":
         return "not run: timeout waiting for data"
     if mask == PAD_MASKS[3]:
-        return check_motion(reports, verdict, (False,))
+        return check_motion(reports, verdict, (False, False))
     return verdict
 
 

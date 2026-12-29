@@ -14,6 +14,7 @@ from mode1_cd_calls import CDBCHK, CdProgram
 from mode1_toc import DRVINIT, media_main, prepare
 
 MSCPLAY = 0x11
+MSCSEEKT = 0x16
 MSCSTOP = 2
 MSCPAUSEON = 3
 MSCPAUSEOFF = 4
@@ -29,6 +30,8 @@ def stage_playback(project):
 
 
 def observe_samples(reports, mask, verdict):
+    if mask == PAD_MASKS[0]:
+        return check_motion(reports, verdict, (True, False))
     count = (1, 1, 2, 3)[PAD_MASKS.index(mask)]
     return check_motion(reports, verdict, (True, False, True)[:count])
 
@@ -56,6 +59,35 @@ def check_motion(reports, verdict, motion):
         if (advancing, held) != (moving, not moving):
             return "fail"
     return verdict
+
+
+def verify_seek(p, second, low, high, interval=1):
+    for _ in range(6):
+        p.wait_for_update()
+    for sample in range(2):
+        if sample:
+            p.status(0x6D10 | interval)
+            p.wait_for_update()
+        p.cd(CDBCHK, carry=False)
+        for addr, value in ((0x8038, 0x0400), (0x803A, 0), (0x803C, second)):
+            p.emit(0x3438, addr)
+            p.reg(2, value)
+        p.emit(0x3438, 0x803E, 0x0C42, low)
+        p.branch_on_mismatch(0x6500)
+        p.emit(0x0C42, high)
+        p.branch_on_mismatch(0x6200)
+        if sample:
+            p.status(0x6D20 | interval)
+            p.emit(0xB444)
+            p.branch_on_mismatch()
+        else:
+            p.emit(0x3802)
+
+
+def hold_elsewhere(p):
+    p.write(SCRATCH + 8, bytes((0, 3, 0x30, 0)))
+    p.cd(MSCSEEKT, a0=SCRATCH + 8)
+    verify_seek(p, 3, 0x0207, 0x0300, interval=2)
 
 
 class Playback(CdProgram):
@@ -93,6 +125,7 @@ def play_case(selected):
     p.cd(CDBCHK, carry=False)
     p.store(SCRATCH, 2)
     if selected == MSCPLAY:
+        hold_elsewhere(p)
         p.start()
     p.cd(MSCPLAY, a0=SCRATCH)
     for _ in range(6):

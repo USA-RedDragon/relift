@@ -8,6 +8,7 @@ import unittest
 from mode1_calls import mux_module, run_selected
 from mode1_play import MSCPAUSEON, play_case, stage_playback
 from mode1_probe import build_probe, isolated_options, stage_inputs
+from test_mode1_seek import initial_seek
 from test_mode1_cd_calls import authored_firmware, drive_command
 
 
@@ -24,9 +25,10 @@ def fixture(mutation):
     enable = 0 if mutation == "irq" else 0x10
     refresh = drive_command(2)
     if mutation == "stale":
-        refresh = (0x5278, 0x7D40, 0x0C78, 5, 0x7D40, 0x671E, *refresh)
+        refresh = (0x0C78, 0x6202, 0x8022, 0x650C, 0x5278, 0x7D40, 0x0C78, 5, 0x7D40, 0x671E, *refresh)
     return authored_firmware({
         (0x10, 0x0400): (0x31FC, enable, 0x8032, 0x46FC, 0x2000, 0x31FC, 4, 0x8036, 0x4E75),
+        (0x16, 0x0B00): (*initial_seek(), 0x4E75),
         (0x11, 0x0500): (0x0C50, 2, 0x6702, 0x4E75, *cue, 0x4E75),
         (0x80, 0x0600): (*refresh, 0x023C, 0xFE, 0x4E75),
         (2, 0x0700): (*command(1), 0x4E75),

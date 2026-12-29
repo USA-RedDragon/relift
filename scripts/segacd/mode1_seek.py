@@ -8,34 +8,10 @@ second track starts at 00:04:15; 00:05:47 is inside the third track.
 
 from mode1_calls import SCRATCH
 from mode1_cd_calls import CDBCHK, CdProgram
-from mode1_play import check_motion, stage_playback
+from mode1_play import MSCSEEKT, check_motion, hold_elsewhere, stage_playback, verify_seek
 from mode1_toc import DRVINIT, media_main
 
 MSCSEEK = 0x15
-MSCSEEKT = 0x16
-
-
-def verify_seek(p, second, low, high):
-    for _ in range(6):
-        p.wait_for_update()
-    for sample in range(2):
-        if sample:
-            p.status(0x6D11)
-            p.wait_for_update()
-        p.cd(CDBCHK, carry=False)
-        for addr, value in ((0x8038, 0x0400), (0x803A, 0), (0x803C, second)):
-            p.emit(0x3438, addr)
-            p.reg(2, value)
-        p.emit(0x3438, 0x803E, 0x0C42, low)
-        p.branch_on_mismatch(0x6500)
-        p.emit(0x0C42, high)
-        p.branch_on_mismatch(0x6200)
-        if sample:
-            p.status(0x6D21)
-            p.emit(0xB444)
-            p.branch_on_mismatch()
-        else:
-            p.emit(0x3802)
 
 
 def seek_case(selector):
@@ -44,6 +20,7 @@ def seek_case(selector):
     p.cd(DRVINIT, a0=SCRATCH)
     p.wait_for_drive()
     p.cd(CDBCHK, carry=False)
+    hold_elsewhere(p)
     if selector == MSCSEEK:
         argument, second, low, high = bytes((0, 2)), 4, 0x0102, 0x0105
     else:
@@ -58,7 +35,7 @@ def seek_case(selector):
 
 
 def observe_seek(reports, _mask, verdict):
-    return check_motion(reports, verdict, (False,))
+    return check_motion(reports, verdict, (False, False))
 
 
 if __name__ == "__main__":
