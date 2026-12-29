@@ -368,6 +368,7 @@ void lx_robust_exit_all(void);
 lx_cred *lx_cred_cur(void);
 /** @brief Whether the calling thread has capability cap in its effective set. */
 bool lx_cred_capable(int cap);
+uint32_t lx_cred_setfsid(bool group, uint32_t id);
 /**
  * @brief Seeds the start credentials (the host's unless set here) for the
  * tests: ids, groups and whether capabilities follow euid 0.

@@ -118,6 +118,28 @@ lx_cred *lx_cred_cur(void) { return &lx_px_of(lx_cur())->cred; }
 
 bool lx_cred_capable(int cap) { return (lx_cred_cur()->effective >> cap) & 1; }
 
+uint32_t lx_cred_setfsid(bool group, uint32_t id)
+{
+    lx_cred *c = lx_cred_cur();
+    uint32_t old = group ? c->fsgid : c->fsuid;
+    if (id == NO_ID || id == old)
+        return old;
+    if (group) {
+        if (id == c->gid || id == c->egid || id == c->sgid || lx_cred_capable(CAP_SETGID))
+            c->fsgid = id;
+    } else if (id == c->uid || id == c->euid || id == c->suid || lx_cred_capable(CAP_SETUID)) {
+        c->fsuid = id;
+        if (!(c->securebits & (1u << 2))) {
+            const lx_capset fs = 0x1full | (1ull << 9) | (1ull << 27) | (1ull << 32);
+            if (old == 0)
+                c->effective &= ~fs;
+            if (id == 0)
+                c->effective |= c->permitted & fs;
+        }
+    }
+    return old;
+}
+
 void lx_cred_seed(const uint32_t uid[3], const uint32_t gid[3], const uint32_t *groups, uint32_t ngroups, bool privileged)
 {
     groups_unref(g_seed.groups);
@@ -446,8 +468,10 @@ static int64_t sys_capget(rl_ctx *x, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     uint32_t ver;
     int64_t words = cap_words(a[0], &ver);
-    if (!a[1] || words < 0)
-        return !a[1] && words == -L_EINVAL ? 0 : words;
+    if (!a[1])
+        return words == -L_EFAULT ? -L_EFAULT : 0;
+    if (words < 0)
+        return words;
     uint32_t pid;
     if (!lx_get_u32(a[0] + 4, &pid))
         return -L_EFAULT;

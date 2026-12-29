@@ -9,10 +9,12 @@
 #include "compat.h"
 #include "gorder.h"
 #include "hostcred.h"
+#include "hostfs2.h"
 #include "hostio.h"
 #include "hostsched.h"
 #include "linux_priv.h"
 #include "runner.h"
+#include "sys_fs.h"
 #include "sys_proc.h"
 
 #include <stdio.h>
@@ -279,6 +281,50 @@ static void host_ids(uint32_t u[3], uint32_t g[3], uint32_t *ng)
     hcred_ids(u, g);
     uint32_t list[64];
     *ng = hcred_groups(list, 64);
+}
+
+TEST(file_system_credentials_belong_to_the_guest_thread_not_the_host)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    uint32_t hu[3], hg[3], hn, au[3], ag[3], an;
+    host_ids(hu, hg, &hn);
+    int64_t host_u = hio_fsid(false), host_g = hio_fsid(true);
+    uint32_t u = host_u == 70001 ? 71001 : 70001, g = host_g == 80001 ? 81001 : 80001;
+    lx_cred_seed((const uint32_t[3]){ u, u, u + 1 }, (const uint32_t[3]){ g, g, g + 1 }, NULL, 0, false);
+    int64_t guest_u = px_sys(c, NR_setfsuid, NOID, 0, 0, 0);
+    int64_t guest_g = px_sys(c, NR_setfsgid, NOID, 0, 0, 0);
+    CHECK_EQ(hio_fsid(false), host_u);
+    CHECK_EQ(hio_fsid(true), host_g);
+    CHECK_EQ(guest_u, u);
+    CHECK_EQ(guest_g, g);
+    lx_thread *parent = lx_cur();
+    lx_thread earlier = {0}, later = {0};
+    lx_px_clone(&earlier, parent);
+    CHECK_EQ(px_sys(c, NR_setfsuid, u + 1, 0, 0, 0), u);
+    CHECK_EQ(px_sys(c, NR_setfsgid, g + 1, 0, 0, 0), g);
+    CHECK_EQ(px_sys(c, NR_setfsuid, 0, 0, 0, 0), u + 1);
+    CHECK_EQ(px_sys(c, NR_setfsgid, 0, 0, 0, 0), g + 1);
+    lx_px_clone(&later, parent);
+    CHECK_EQ(earlier.px.cred.fsuid, u);
+    CHECK_EQ(earlier.px.cred.fsgid, g);
+    CHECK_EQ(later.px.cred.fsuid, u + 1);
+    CHECK_EQ(later.px.cred.fsgid, g + 1);
+    CHECK_EQ(px_sys(c, NR_setfsuid, UINT64_MAX, 0, 0, 0), u + 1);
+    CHECK_EQ(px_sys(c, NR_setfsgid, UINT64_MAX, 0, 0, 0), g + 1);
+    lx_px_end(&earlier);
+    lx_px_end(&later);
+    lx_cred_seed((const uint32_t[3]){ 0 }, (const uint32_t[3]){ 0 }, NULL, 0, true);
+    CHECK_EQ(px_sys(c, NR_setfsuid, u, 0, 0, 0), 0);
+    CHECK_EQ(lx_cred_cur()->effective, lx_cap_all() & ~UINT64_C(0x10800021f));
+    CHECK_EQ(px_sys(c, NR_setfsgid, g, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setfsuid, 0, 0, 0, 0), u);
+    CHECK_EQ(lx_cred_cur()->effective, lx_cap_all());
+    CHECK_EQ(px_sys(c, NR_setfsgid, 0, 0, 0, 0), g);
+    CHECK_EQ(hio_fsid(false), host_u);
+    CHECK_EQ(hio_fsid(true), host_g);
+    host_ids(au, ag, &an);
+    CHECK(memcmp(hu, au, sizeof hu) == 0 && memcmp(hg, ag, sizeof hg) == 0 && hn == an);
 }
 
 static void apply_thread_ids(rl_ctx *c)

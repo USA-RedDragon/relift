@@ -49,8 +49,7 @@ int64_t hio_access_fd(int fd, uint32_t mode);
 /** @brief The free blocks and free inodes of the mounted file system on device dev (Linux encoding, as a guest's st_dev shows it), as ustat(2) reports them: 0, or -EINVAL when no mounted file system has that device. */
 int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree);
 
-/** @brief setfsuid(2) (group false) or setfsgid(2) (group true) of the calling thread: the previous id; a change the process may not make leaves the id as it is. */
-int64_t hio_setfsid(bool group, uint32_t id);
+int64_t hio_fsid(bool group);
 
 /** @brief One buffer of a vectored transfer, in host memory. */
 typedef struct hio_iov {

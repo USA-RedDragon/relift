@@ -201,7 +201,7 @@ int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree)
     return rc;
 }
 
-int64_t hio_setfsid(bool group, uint32_t id) { return group ? setfsgid((gid_t)id) : setfsuid((uid_t)id); }
+int64_t hio_fsid(bool group) { return group ? setfsgid((gid_t)-1) : setfsuid((uid_t)-1); }
 
 #else
 
@@ -228,9 +228,8 @@ int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree)
 }
 
 /** @brief The host keeps no separate file system ids, so they are the effective ids, which an unprivileged process may only set to themselves. */
-int64_t hio_setfsid(bool group, uint32_t id)
+int64_t hio_fsid(bool group)
 {
-    (void)id;
     return group ? (int64_t)getegid() : (int64_t)geteuid();
 }
 

@@ -78,9 +78,8 @@ int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree)
     return -L_EINVAL;
 }
 
-int64_t hio_setfsid(bool group, uint32_t id)
+int64_t hio_fsid(bool group)
 {
-    (void)id;
     return group ? (int64_t)hio_gid() : (int64_t)hio_uid();
 }
 

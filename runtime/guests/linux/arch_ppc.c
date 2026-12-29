@@ -846,6 +846,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_getegid: id = NR_getegid; break;
     case PPC_getresuid: id = NR_getresuid; break;
     case PPC_getresgid: id = NR_getresgid; break;
+    case PPC_setgroups: id = NR_setgroups; break;
+    case PPC_setfsuid: id = NR_setfsuid; break;
+    case PPC_setfsgid: id = NR_setfsgid; break;
+    case PPC_capget: id = NR_capget; break;
+    case PPC_capset: id = NR_capset; break;
     case PPC_getgroups: id = NR_getgroups; break;
     case PPC_setpgid: id = NR_setpgid; break;
     case PPC_getpgid: id = NR_getpgid; break;

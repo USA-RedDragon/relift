@@ -336,6 +336,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_setresgid:
     case NR_getresuid:
     case NR_getresgid:
+    case NR_setgroups:
+    case NR_setfsuid:
+    case NR_setfsgid:
+    case NR_capget:
+    case NR_capset:
     case NR_getgroups:
     case NR_getppid:
     case NR_getuid:

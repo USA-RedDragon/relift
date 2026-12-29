@@ -11,6 +11,7 @@
 #include "hostfs2.h"
 #include "linux_priv.h"
 #include "mnt.h"
+#include "sys_proc.h"
 
 #include "compat.h"
 #include "gorder.h"
@@ -312,14 +313,14 @@ static int64_t sys_setfsuid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    return hio_setfsid(false, (uint32_t)a[0]);
+    return lx_cred_setfsid(false, (uint32_t)a[0]);
 }
 
 static int64_t sys_setfsgid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    return hio_setfsid(true, (uint32_t)a[0]);
+    return lx_cred_setfsid(true, (uint32_t)a[0]);
 }
 
 /** @brief select(2) with a struct timeval of the guest's longs at tvp (0 for none), which gets the time that remains. */
