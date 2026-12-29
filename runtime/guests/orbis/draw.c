@@ -1216,9 +1216,9 @@ static void linear_mips(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     }
 }
 
-/** @brief Catalog modules for anisotropic filtering must sample with real
- * implicit derivatives, not an explicit zero used as a lowering fallback. */
-static bool texture_lod_implicit(const rl_orbis_graphics *stage)
+/** @brief Recognize native implicit samples in trusted catalog modules. Ordinary
+ * mip chains require exactly one; anisotropy also admits multiple. */
+static bool texture_lod_implicit(const rl_orbis_graphics *stage, bool single)
 {
     enum { SAMPLE_IMPLICIT_LOD = 87, SAMPLE_EXPLICIT_LOD = 88, SAMPLE_LAST = 94, QUERY_SIZE_LOD = 103 };
     const uint32_t *module = stage->spv;
@@ -1231,7 +1231,7 @@ static bool texture_lod_implicit(const rl_orbis_graphics *stage)
         if (!count || count > words - i || (op >= SAMPLE_EXPLICIT_LOD && op <= SAMPLE_LAST) || op == QUERY_SIZE_LOD)
             return false;
         if (op == SAMPLE_IMPLICIT_LOD) {
-            if (count != 5)
+            if (count != 5 || (single && implicit))
                 return false;
             implicit = true;
         }
@@ -2345,9 +2345,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             indirect_sample(program, p, k, d, pair->pixel, abi[1], &texture);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, &texture, false);
-        if (!p->error[0] && texture.anisotropy > 1 && !texture_lod_implicit(pair->pixel))
+        if (!p->error[0] && texture.anisotropy > 1 && !texture_lod_implicit(pair->pixel, false))
             return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
-        if (!p->error[0] && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(&texture))
+        if (!p->error[0] && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(&texture) &&
+            (indirect || projected_sample || !texture.combined || !texture_lod_implicit(pair->pixel, true)))
             return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }
     uint32_t raw_bytes = 0, constant_values[64], constant_bytes = 0;

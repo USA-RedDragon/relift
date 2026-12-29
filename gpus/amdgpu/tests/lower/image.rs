@@ -10,6 +10,49 @@ use relift_gpu_amdgpu::lower::{LowerError, fault};
 use relift_gpu_nv::spirv::norm_f32;
 
 #[test]
+fn ps5_ordinary_point_sample_preserves_derivatives() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Isa};
+    use relift_gpu_nv::spirv::op;
+    let code = [
+        0xbe90_047e,
+        0xbefe_0a7e,
+        0x100c_040c,
+        0x100e_060d,
+        0xf080_0f08,
+        0x0040_0806,
+        0xbf8c_3f70,
+        0xbefe_0410,
+        0x5e00_1308,
+        0x5e02_170a,
+        0xf800_1c0f,
+        0xffff_0100,
+        0xbf81_0000,
+    ];
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    let program = Isa::Ps5.decode_all(&code).unwrap();
+    let spv = Isa::Ps5.lower(&program, &options).unwrap();
+    spirv_val(&spv);
+    let mut words = &spv[5..];
+    let mut samples = Vec::new();
+    while !words.is_empty() {
+        let (i, next) = words.split_at((words[0] >> 16) as usize);
+        if matches!(
+            i[0] as u16,
+            op::IMAGE_SAMPLE_IMPLICIT_LOD | op::IMAGE_SAMPLE_EXPLICIT_LOD
+        ) {
+            samples.push(i[0] as u16);
+        }
+        words = next;
+    }
+    assert_eq!(samples, [op::IMAGE_SAMPLE_IMPLICIT_LOD]);
+}
+
+#[test]
 fn unknown_mimg_reports_split_opcode_and_flags() {
     use relift_gpu_amdgpu::{Decode, Isa};
 
@@ -114,7 +157,7 @@ fn ps5_red_sample_preserves_three_live_registers() {
             while !words.is_empty() {
                 let (i, rest) = words.split_at((words[0] >> 16) as usize);
                 match i[0] as u16 {
-                    op::IMAGE_SAMPLE_EXPLICIT_LOD => sample = Some(i[2]),
+                    op::IMAGE_SAMPLE_IMPLICIT_LOD => sample = Some(i[2]),
                     op::COMPOSITE_EXTRACT if Some(i[3]) == sample => extracts.push(i[4]),
                     _ => {}
                 }

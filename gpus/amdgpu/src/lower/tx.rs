@@ -1277,7 +1277,7 @@ impl Tx {
         Ok(self.testk(o, v, 0))
     }
 
-    /// RDNA 2 §8.2.7: only the structured, draw-uniform discard path uses implicit LOD.
+    /// RDNA 2 §8.2.7: proved fragment IMAGE_SAMPLE preserves implicit LOD; explicit zero stays explicit.
     fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
         const LOD: u32 = 2;
@@ -1331,7 +1331,7 @@ impl Tx {
         let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components);
         let zero = self.m.c_f32(0);
         let rgba = self.m.t_vec(float, 4);
-        let color = if self.discard {
+        let color = if i.name() == "IMAGE_SAMPLE" {
             self.m
                 .emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, rgba, &[resource, coord])
         } else {

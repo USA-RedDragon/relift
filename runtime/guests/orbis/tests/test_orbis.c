@@ -7604,6 +7604,43 @@ static void submit_graphics(enum graphics_feature feature)
         filtered[13] |= 27 << 20;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
+        uint32_t implicit[sizeof Filtered / 4 - 2];
+        CHECK_EQ(Filtered[101], 0x3D800000u);
+        CHECK_EQ(Filtered[134], 0x70058u);
+        memcpy(implicit, Filtered, 139 * sizeof *implicit);
+        memcpy(implicit + 139, Filtered + 141, sizeof implicit - 139 * sizeof *implicit);
+        implicit[101] = 0x3E000000u;
+        implicit[134] = 0x50057u;
+        stages[1].spv = implicit;
+        stages[1].spv_bytes = sizeof implicit;
+        filtered[13] = 0x90030FAC;
+        filtered[19] = 768 << 12;
+        filtered[20] = (5 << 20) | (1 << 26);
+        memset(image + 0x4000, 0xFF, 31 * 256);
+        const uint32_t mip_one = 0xFF445566u;
+        for (unsigned y = 0; y < 8; y++)
+            for (unsigned x = 0; x < 8; x++)
+                memcpy(image + 0x4700 + y * 256 + 4 * x, &mip_one, 4);
+        const uint32_t mip_two = 0xFF227799u;
+        for (unsigned y = 0; y < 4; y++)
+            for (unsigned x = 0; x < 4; x++)
+                memcpy(image + 0x4300 + y * 256 + 4 * x, &mip_two, 4);
+        const struct { uint32_t scale, color; } implicit_cases[] = {
+            { 0x3E000000u, mip_one }, { 0x3E800000u, mip_two },
+        };
+        for (unsigned i = 0; i < sizeof implicit_cases / sizeof *implicit_cases; i++) {
+            implicit[101] = implicit_cases[i].scale;
+            memcpy(image + 0x78, &implicit_cases[i].color, 4);
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "ordinary implicit mip %u: %s", i, out);
+            CHECK_EQ(rc, 33);
+        }
+        fprintf(stderr, "ordinary implicit derivatives picked exact mip 1 and mip 2 pixels\n");
+        memset(image + 0x78, 0, 4);
+        stages[1].spv = higher;
+        stages[1].spv_bytes = sizeof higher;
         memcpy(filtered, sample, sizeof filtered);
         uint32_t repeated[sizeof Filtered / 4];
         memcpy(repeated, Filtered, sizeof repeated);
