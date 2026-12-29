@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use relift_cpu_z80::{Entry, HALF, Options, SyncPolicy, Variant, lift_bytes, regs};
+use relift_cpu_z80::{Entry, HALF, LiftError, Options, SyncPolicy, Variant, lift_bytes, regs};
 use relift_ir::{Block, Flow, IoMap, dce, simplify};
 
 use crate::eval::{self, Done, Exit, Facts, Need, Src, force, read_cell};
@@ -41,15 +41,9 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
     }
     d.run();
     if !d.report.stats.truncated {
-        for (addr, cell) in std::mem::take(&mut d.deferred_fetches) {
+        for (loc, cell) in std::mem::take(&mut d.deferred_fetches) {
             if !d.facts.cells.contains_key(&cell) {
-                d.unresolved(
-                    Loc {
-                        addr,
-                        src: CodeSrc::Ram { bytes: Vec::new() },
-                    },
-                    UnresolvedKind::RamUnknown,
-                );
+                d.unresolved(loc, UnresolvedKind::RamUnknown);
             }
         }
     }
@@ -61,7 +55,13 @@ type Mapping = ([u32; 4], u32, u16);
 
 const ENTRY_SPS: usize = 16;
 
-type LiftedInsn = (Rc<Block>, u8);
+type LiftedInsn = Result<(Rc<Block>, u8), LiftError>;
+
+struct FetchBytes {
+    first: Byte,
+    bytes: Vec<u8>,
+    pending: Option<u16>,
+}
 
 /// The most values of a code byte in RAM a path forks over.
 const FETCH_FORKS: usize = 4;
@@ -114,14 +114,14 @@ struct Driver<'a> {
     img: Box<dyn Machine + 'a>,
     config: Config,
     opts: Options,
-    lifted: HashMap<(u64, [u8; 4]), Option<LiftedInsn>>,
+    lifted: HashMap<(u64, [u8; 4]), LiftedInsn>,
     reset_key: Option<Key>,
     reset_pending: bool,
     keys: HashMap<Key, Slot>,
     work: VecDeque<Work>,
     facts: Facts,
     readers: HashMap<u16, HashSet<Key>>,
-    deferred_fetches: HashSet<(u16, u16)>,
+    deferred_fetches: HashSet<(Loc, u16)>,
     growth: HashMap<u16, u16>,
     irq_in: HashMap<Mapping, State>,
     nmi_in: HashMap<Mapping, State>,
@@ -233,9 +233,10 @@ impl<'a> Driver<'a> {
         }
     }
 
-    fn fetch(&self, st: &State) -> Result<(Byte, Vec<u8>), Fetch> {
+    fn fetch(&self, st: &State) -> Result<FetchBytes, Fetch> {
         let first = self.img.locate(st, st.pc);
         let mut bytes = Vec::with_capacity(4);
+        let mut pending = None;
         for i in 0..4u16 {
             let at = st.pc.wrapping_add(i);
             let b = match self.img.locate(st, at) {
@@ -256,16 +257,18 @@ impl<'a> Driver<'a> {
                     } else {
                         read_cell(st, &self.facts, c, &mut scratch)
                     };
-                    if i == 0 {
-                        if !self.img.static_copies()
-                            && !st.ram.contains_key(c)
-                            && !self.facts.cells.contains_key(&c)
-                        {
+                    if !self.img.static_copies()
+                        && !st.ram.contains_key(c)
+                        && !self.facts.cells.contains_key(&c)
+                    {
+                        if i == 0 {
                             return Err(Fetch::Deferred(c));
                         }
-                        if v == Abs::B {
-                            return Err(Fetch::Unreachable);
-                        }
+                        pending = Some(c);
+                        break;
+                    }
+                    if i == 0 && v == Abs::B {
+                        return Err(Fetch::Unreachable);
                     }
                     if self.img.fork_ram_bytes()
                         && i == 0
@@ -296,10 +299,14 @@ impl<'a> Driver<'a> {
                 _ => UnresolvedKind::BankUnknown,
             }));
         }
-        Ok((first, bytes))
+        Ok(FetchBytes {
+            first,
+            bytes,
+            pending,
+        })
     }
 
-    fn lift(&mut self, bytes: &[u8], pc: u64) -> Option<LiftedInsn> {
+    fn lift(&mut self, bytes: &[u8], pc: u64) -> LiftedInsn {
         let mut w = [0u8; 4];
         w[..bytes.len()].copy_from_slice(bytes);
         let key = (pc | (bytes.len() as u64) << 40, w);
@@ -307,10 +314,20 @@ impl<'a> Driver<'a> {
             return l.clone();
         }
         let l = lift_bytes(bytes, pc, &self.opts)
-            .ok()
             .map(|l| (Rc::new(dce(&simplify(&l.block))), l.len as u8));
         self.lifted.insert(key, l.clone());
         l
+    }
+
+    fn defer_fetch(&mut self, pc: u16, bytes: Vec<u8>, cell: u16, start: Key) {
+        self.readers.entry(cell).or_default().insert(start);
+        self.deferred_fetches.insert((
+            Loc {
+                addr: pc,
+                src: CodeSrc::Ram { bytes },
+            },
+            cell,
+        ));
     }
 
     fn unresolved(&mut self, loc: Loc, kind: UnresolvedKind) {
@@ -710,7 +727,7 @@ impl<'a> Driver<'a> {
             return;
         };
         st.regs[regs::PC.index()] = Abs::T;
-        let Some((block, _)) = self.lift(&[], e.addr()) else {
+        let Ok((block, _)) = self.lift(&[], e.addr()) else {
             return;
         };
         let start = st.key();
@@ -787,11 +804,14 @@ impl<'a> Driver<'a> {
             self.report.stats.steps += 1;
             n += 1;
             let pc = s.pc;
-            let (byte, bytes) = match self.fetch(&s) {
+            let FetchBytes {
+                first: byte,
+                bytes,
+                pending,
+            } = match self.fetch(&s) {
                 Ok(x) => x,
                 Err(Fetch::Deferred(cell)) => {
-                    self.readers.entry(cell).or_default().insert(start_key);
-                    self.deferred_fetches.insert((pc, cell));
+                    self.defer_fetch(pc, Vec::new(), cell, start_key);
                     return;
                 }
                 Err(Fetch::Unreachable) => return,
@@ -816,18 +836,28 @@ impl<'a> Driver<'a> {
                     return;
                 }
             };
-            let Some((block, len)) = self.lift(&bytes, u64::from(pc)) else {
-                let kind = match byte {
-                    Byte::Ram(_) => UnresolvedKind::RamUnknown,
-                    _ => UnresolvedKind::BankUnknown,
-                };
-                let loc = Loc {
-                    addr: pc,
-                    src: CodeSrc::Ram { bytes },
-                };
-                self.unresolved(loc, kind);
-                self.assume_return(&s);
-                return;
+            let (block, len) = match self.lift(&bytes, u64::from(pc)) {
+                Ok(lifted) => lifted,
+                Err(err) => {
+                    if matches!(byte, Byte::Ram(_))
+                        && matches!(err, LiftError::Decode(_))
+                        && let Some(cell) = pending
+                    {
+                        self.defer_fetch(pc, bytes, cell, start_key);
+                        return;
+                    }
+                    let kind = match byte {
+                        Byte::Ram(_) => UnresolvedKind::RamUnknown,
+                        _ => UnresolvedKind::BankUnknown,
+                    };
+                    let loc = Loc {
+                        addr: pc,
+                        src: CodeSrc::Ram { bytes },
+                    };
+                    self.unresolved(loc, kind);
+                    self.assume_return(&s);
+                    return;
+                }
             };
             let loc = match byte {
                 Byte::Rom(off) => Loc {
@@ -1051,7 +1081,7 @@ impl<'a> Driver<'a> {
     ) {
         let (pc, len, bytes) = (at.pc, at.len, at.bytes);
         if target & HALF != 0 {
-            let Some((half, _)) = self.lift(bytes, target) else {
+            let Ok((half, _)) = self.lift(bytes, target) else {
                 return;
             };
             let mut s = st.clone();

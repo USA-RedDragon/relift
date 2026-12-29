@@ -130,3 +130,46 @@ fn a_later_writer_completes_the_opcode_after_a_known_ram_prefix() {
         "late prefix completion left a stale gap"
     );
 }
+
+#[test]
+fn a_cold_trailing_byte_matters_only_when_the_opcode_needs_it() {
+    for opcode in [0xC9, 0xED] {
+        let result = report(
+            &[
+                0xF3, 0x31, 0xF0, 0xDF, 0x3E, opcode, 0x32, 0x00, 0xC8, 0xCD, 0x00, 0xC8, 0x18,
+                0xFE,
+            ],
+            false,
+        );
+        assert!(!result.stats.truncated);
+        if opcode == 0xC9 {
+            assert!(result.instructions.keys().any(|loc| loc.addr == 0xC800));
+            assert!(result.instructions.keys().any(|loc| loc.addr == 12));
+            assert!(result.unresolved.is_empty());
+        } else {
+            assert!(!result.instructions.keys().any(|loc| loc.addr == 0xC800));
+            assert!(!result.instructions.keys().any(|loc| loc.addr == 12));
+            assert!(result.assumed_returns.is_empty());
+            assert_eq!(result.unresolved.len(), 1);
+            assert!(result.unresolved.iter().any(|(loc, kinds)| {
+                loc.addr == 0xC800
+                    && matches!(&loc.src, relift_sms_analyze::CodeSrc::Ram { bytes } if bytes.as_slice() == [0xED])
+                    && kinds.contains(&UnresolvedKind::RamUnknown)
+            }));
+        }
+    }
+}
+
+#[test]
+fn a_rom_prefix_at_the_ram_boundary_keeps_its_existing_classification() {
+    let mut rom = vec![0xFF; 0xC000];
+    rom[..4].copy_from_slice(&[0xF3, 0xC3, 0xFF, 0xBF]);
+    rom[0xBFFF] = 0xED;
+    let result = analyze(&rom, Config::new(MapperKind::None, false));
+    assert!(!result.stats.truncated);
+    assert!(!result.instructions.keys().any(|loc| loc.addr == 0xBFFF));
+    assert_eq!(result.unresolved.len(), 1);
+    assert!(result.unresolved.iter().any(|(loc, kinds)| {
+        loc.addr == 0xBFFF && kinds.len() == 1 && kinds.contains(&UnresolvedKind::BankUnknown)
+    }));
+}
