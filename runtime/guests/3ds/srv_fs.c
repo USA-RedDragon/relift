@@ -1650,20 +1650,165 @@ static int fs_product_info(ctr_call *k)
     return ctr_reply(k, CTR_OK, 6);
 }
 
+enum { EXT_ICON_SIZE = 0x36C0 };
+
+static fs_handle ext_icon_root(bool create)
+{
+    char path[PATH_MAX];
+    if (!project_dir("extdata-icons", path, sizeof path)) {
+        errno = EINVAL;
+        return FS_HANDLE_INVALID;
+    }
+    return walk_host_root(path, create);
+}
+
+static int ext_icon_remove(uint32_t id)
+{
+    fs_handle root = ext_icon_root(false);
+    if (root == FS_HANDLE_INVALID)
+        return errno == ENOENT || errno == ENOTDIR ? 0 : errno;
+    char name[9];
+    snprintf(name, sizeof name, "%08x", id);
+    int e = fs_host_unlink(root, name, false) ? errno : 0;
+    fs_host_close(root);
+    return e == ENOENT ? 0 : e;
+}
+
+static int ext_icon_write(uint32_t id, const uint8_t *icon)
+{
+    fs_handle root = ext_icon_root(true);
+    if (root == FS_HANDLE_INVALID)
+        return errno;
+    char name[9];
+    snprintf(name, sizeof name, "%08x", id);
+    int fd = fs_host_file(root, name, O_WRONLY | O_CREAT | O_EXCL | O_BINARY);
+    if (fd < 0) {
+        int e = errno;
+        fs_host_close(root);
+        return e;
+    }
+    size_t at = 0;
+    int e = 0;
+    while (at < EXT_ICON_SIZE) {
+        ssize_t n = write(fd, icon + at, EXT_ICON_SIZE - at);
+        if (n <= 0) {
+            e = n < 0 ? errno : EIO;
+            break;
+        }
+        at += (size_t)n;
+    }
+    if (close(fd) && !e)
+        e = errno;
+    if (e)
+        fs_host_unlink(root, name, false);
+    fs_host_close(root);
+    return e;
+}
+
+static bool ext_icon_input(ctr_call *k, uint8_t *icon)
+{
+    uint32_t addr, size;
+    return k->cmd[0] == 0x08510242u && k->cmd[1] == 1 && !k->cmd[4] &&
+           k->cmd[7] == UINT32_MAX && k->cmd[8] == UINT32_MAX && k->cmd[9] == EXT_ICON_SIZE &&
+           k->cmd[10] == (EXT_ICON_SIZE << 4 | 0xAu) && ctr_in_mapped(k, 0, &addr, &size) &&
+           size == EXT_ICON_SIZE && ctr_mem_ok(addr, size, false) && ctr_read(addr, icon, size) &&
+           !memcmp(icon, "SMDH", 4);
+}
+
 static int fs_create_ext_save_data(ctr_call *k)
 {
     uint32_t lo = k->cmd[2], hi = k->cmd[3];
+    uint8_t media = (uint8_t)k->cmd[1];
     char dir[PATH_MAX];
-    if (!extra_dir((uint8_t)k->cmd[1], hi, lo, dir, sizeof dir))
+    if (!extra_dir(media, hi, lo, dir, sizeof dir))
         return ctr_reply(k, FS_IO, 1);
+    bool staged = false;
+    if (media == 1 && lo && !hi) {
+        fs_handle previous = file_root(dir);
+        if (previous != FS_HANDLE_INVALID) {
+            fs_host_close(previous);
+        } else if (errno == ENOENT) {
+            uint8_t icon[EXT_ICON_SIZE];
+            bool supplied = ext_icon_input(k, icon);
+            int e = ext_icon_remove(lo);
+            if (supplied) {
+                if (!e)
+                    e = ext_icon_write(lo, icon);
+                if (e)
+                    return ctr_reply(k, host_error(e), 1);
+                staged = true;
+            }
+        }
+    }
     fs_handle root = walk_host_root(dir, true);
     if (root == FS_HANDLE_INVALID) {
-        if (errno == ENOSYS)
+        int e = errno;
+        if (staged)
+            ext_icon_remove(lo);
+        if (e == ENOSYS)
             return ctr_unsupported(k, "host handle-relative 3DS create extdata");
-        return ctr_reply(k, host_error(errno), 1);
+        return ctr_reply(k, host_error(e), 1);
     }
     fs_host_close(root);
     ctr_reply(k, CTR_OK, 1);
+    ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int ext_icon_open(uint32_t id)
+{
+    fs_handle root = ext_icon_root(false);
+    if (root == FS_HANDLE_INVALID)
+        return -1;
+    char name[9];
+    snprintf(name, sizeof name, "%08x", id);
+    fs_entry entry;
+    int fd = -1;
+    if (!fs_host_stat(root, name, &entry)) {
+        if (entry.regular)
+            fd = fs_host_file(root, name, O_RDONLY | O_BINARY);
+        else
+            errno = EACCES;
+    }
+    int e = errno;
+    fs_host_close(root);
+    errno = e;
+    return fd;
+}
+
+static int fs_read_ext_save_data_icon(ctr_call *k)
+{
+    uint32_t addr, size;
+    if (k->cmd[0] != 0x08530142u || k->cmd[1] != 1 || !k->cmd[2] || k->cmd[3] || k->cmd[4] ||
+        k->cmd[5] != EXT_ICON_SIZE || k->cmd[6] != (EXT_ICON_SIZE << 4 | 0xCu) ||
+        !ctr_in_mapped(k, 0, &addr, &size) || size != EXT_ICON_SIZE || !ctr_mem_ok(addr, size, true))
+        return ctr_unsupported(k, "ReadExtSaveDataIcon medium or buffer outside the supported form");
+    char dir[PATH_MAX];
+    if (!extra_dir(1, 0, k->cmd[2], dir, sizeof dir))
+        return ctr_unsupported(k, "ReadExtSaveDataIcon archive path unavailable");
+    fs_handle archive = file_root(dir);
+    if (archive == FS_HANDLE_INVALID)
+        return ctr_unsupported(k, "ReadExtSaveDataIcon archive absent or unavailable");
+    fs_host_close(archive);
+    int fd = ext_icon_open(k->cmd[2]);
+    if (fd < 0)
+        return ctr_unsupported(k, "ReadExtSaveDataIcon icon absent or unavailable");
+    uint8_t icon[EXT_ICON_SIZE];
+    struct stat st;
+    bool ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == EXT_ICON_SIZE;
+    size_t at = 0;
+    while (ok && at < sizeof icon) {
+        ssize_t n = read(fd, icon + at, sizeof icon - at);
+        if (n <= 0)
+            ok = false;
+        else
+            at += (size_t)n;
+    }
+    close(fd);
+    if (!ok || memcmp(icon, "SMDH", 4) || !ctr_write(addr, icon, size))
+        return ctr_unsupported(k, "ReadExtSaveDataIcon backing read or copyout");
+    k->cmd[2] = size;
+    ctr_reply(k, CTR_OK, 2);
     ctr_reply_mapped(k, 0);
     return 0;
 }
@@ -1681,6 +1826,14 @@ static int fs_delete_ext_save_data(ctr_call *k)
     fs_handle parent = file_root(!slash ? "." : slash == dir ? "/" : dir);
     int e = errno;
     if (parent != FS_HANDLE_INVALID) {
+        fs_entry entry;
+        if ((uint8_t)k->cmd[1] == 1 && lo && !hi && !fs_host_stat(parent, name, &entry)) {
+            e = ext_icon_remove(lo);
+            if (e) {
+                fs_host_close(parent);
+                return ctr_reply(k, host_error(e), 1);
+            }
+        }
         e = remove_entry_tree(parent, name, FS_GUEST_PATH);
         fs_host_close(parent);
     }
@@ -1733,6 +1886,7 @@ static int fs_archive_query(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/// coverage: 3ds/ipc fs:USER:0x0853
 static const ctr_cmd fs_cmds[] = {
     { 0x0801, "Initialize", ok },
     { 0x0802, "OpenFile", fs_open_file },
@@ -1759,6 +1913,7 @@ static const ctr_cmd fs_cmds[] = {
     { 0x0849, "GetArchiveResource", fs_archive_resource },
     { 0x0851, "CreateExtSaveData", fs_create_ext_save_data },
     { 0x0852, "DeleteExtSaveData", fs_delete_ext_save_data },
+    { 0x0853, "ReadExtSaveDataIcon", fs_read_ext_save_data_icon },
     { 0x085A, "SetArchivePriority", fs_archive_query },
     { 0x085B, "GetArchivePriority", fs_archive_query },
     { 0x0861, "InitializeWithSdkVersion", ok },

@@ -2,6 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+ipc	partial	fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0853	creates and reads an exact SMDH buffer for supported SD extdata; duplicate create preserves stored metadata and delete removes it before the archive; the size limit is accepted but not enforced; other icon packet and media cases remain unsupported
 ipc	partial	fs:USER:File:0x0C01	reads a bounded positive span of an open RomFS file; zero or oversized requests, offsets at or beyond EOF, subfile views and other archives stop
 gpu	partial	gpuext:0x10400450 gpuext:0x10400454 gpuext:0x10400550 gpuext:0x10400554	GBATEK v3.06 lines 73803–73832: read-only 12-bit V/H counts use independent inclusive totals and guest ticks; hardware startup phase, timing-register latch point and position at physical IRQ need a capture
 gpu	partial	gpuext:0x10400000	GBATEK v3.06 GPU_FIXED_00010002h read-only base and 3dbrew GPU/External_Registers bit 2 for New; full New word needs console confirmation

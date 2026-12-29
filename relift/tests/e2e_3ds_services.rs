@@ -2435,3 +2435,308 @@ fn a_lifted_3dsx_queries_romfs_file_availability() {
     );
     assert!(out.status.success(), "{stdout}\n{stderr}");
 }
+
+fn ext_icon_probe(mode: u8) -> Vec<u8> {
+    const SIZE: u32 = 0x36C0;
+    let mut d = Data::default();
+    let srv = d.put(b"srv:\0");
+    let name = name_words("fs:USER");
+    let open_fs = d.words(&[0x0005_0100, name[0], name[1], 7, 0]);
+    let init = d.words(&[0x0801_0002, 0x20, 0]);
+    let ready = d.put(b"FS ICON READY\n");
+    let done = d.put(b"FS ICON OK\n");
+    let create = d.words(&[
+        0x0851_0242,
+        1,
+        0x3571,
+        0,
+        0,
+        2,
+        3,
+        u32::MAX,
+        u32::MAX,
+        SIZE,
+        SIZE << 4 | 0xA,
+        0,
+    ]);
+    let alt = d.words(&[
+        0x0851_0242,
+        1,
+        0x3571,
+        0,
+        0,
+        2,
+        3,
+        u32::MAX,
+        u32::MAX,
+        SIZE,
+        SIZE << 4 | 0xA,
+        0,
+    ]);
+    let delete = d.words(&[0x0852_0100, 1, 0x3571, 0, 0]);
+    let ext_path = d.words(&[1, 0x3571, 0]);
+    let open = d.words(&[0x080C_00C2, 6, 2, 12, sdesc(12, 0), ext_path]);
+    let persistent = d.put(b"FS ICON PERSISTENT\n");
+    let unsupported = d.put(b"FS ICON LEGACY\n");
+    let deleting = d.put(b"FS ICON DELETE\n");
+    let stale = d.put(b"FS ICON RECREATE\n");
+    let write_failed = d.put(b"FS ICON IO\n");
+    let read = d.words(&[0x0853_0142, 1, 0x3571, 0, 0, SIZE, SIZE << 4 | 0xC, 0]);
+    let sentinel = d.slot(0x789A_BCDE);
+    let limit = d.slot(SIZE);
+    let src = d.slot(0);
+    let dst = d.slot(0);
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, d.slot(srv));
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    a.send(6, d.slot(open_fs), 5);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(7, 5, 0x8C);
+    a.send(7, d.slot(init), 3);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    if mode == 0 {
+        for (id, medium, quota, reserved, size) in [
+            (1, 1, 0x1000, 0, SIZE),
+            (2, 0, u32::MAX, 0, SIZE),
+            (3, 1, u32::MAX, 1, SIZE),
+            (4, 1, u32::MAX, 0, 16),
+        ] {
+            let legacy = d.words(&[
+                0x0851_0242,
+                medium,
+                id,
+                0,
+                reserved,
+                2,
+                3,
+                quota,
+                if quota == u32::MAX { u32::MAX } else { 0 },
+                size,
+                size << 4 | 0xA,
+                0,
+            ]);
+            a.ldr(1, 4, d.slot(legacy));
+            a.ldr(0, 4, src);
+            a.str(0, 1, 44);
+            a.ldr(0, 4, d.slot(unsupported));
+            a.mov(1, 15);
+            a.svc(0x3D);
+            a.send(7, d.slot(legacy), 12);
+            check_reply_word(&mut a, &mut d, 4, 0);
+        }
+        a.branch(0xE, false, "done");
+    } else if mode == 1 {
+        a.send(7, d.slot(open), 6);
+        a.ldr(0, 5, 0x84);
+        a.emit(0xE350_0000);
+        a.branch(1, false, "seed");
+        a.ldr(0, 4, d.slot(persistent));
+        a.mov(1, 19);
+        a.svc(0x3D);
+        a.branch(0xE, false, "read");
+        a.label("seed");
+        a.send(7, d.slot(create), 12);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        for command in [create, alt] {
+            a.ldr(0, 4, d.slot(deleting));
+            a.mov(1, 15);
+            a.svc(0x3D);
+            a.send(7, d.slot(delete), 5);
+            check_reply_word(&mut a, &mut d, 4, 0);
+            a.send(7, d.slot(command), 12);
+            check_reply_word(&mut a, &mut d, 4, 0);
+        }
+        a.send(7, d.slot(create), 12);
+        check_reply_word(&mut a, &mut d, 4, 0);
+    } else {
+        a.ldr(0, 4, d.slot(stale));
+        a.mov(1, 17);
+        a.svc(0x3D);
+        a.send(7, d.slot(create), 12);
+        a.ldr(0, 5, 0x84);
+        a.emit(0xE350_0000);
+        a.branch(0, false, "read");
+        a.ldr(0, 4, d.slot(write_failed));
+        a.mov(1, 11);
+        a.svc(0x3D);
+        a.svc(0x03);
+    }
+    a.label("read");
+    a.ldr(0, 4, d.slot(ready));
+    a.mov(1, 14);
+    a.svc(0x3D);
+    a.send(7, d.slot(read), 8);
+    a.emit(0xE350_0000);
+    a.branch(1, false, "fail");
+    check_reply_word(&mut a, &mut d, 0, 0x0853_0082);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    check_reply_word(&mut a, &mut d, 8, SIZE);
+    a.ldr(0, 4, src);
+    a.ldr(1, 4, dst);
+    a.ldr(2, 4, limit);
+    a.label("compare");
+    a.emit(0xE490_3004);
+    a.emit(0xE491_C004);
+    a.emit(0xE153_000C);
+    a.branch(1, false, "fail");
+    a.emit(0xE252_2004);
+    a.branch(1, false, "compare");
+    a.ldr(2, 1, 0);
+    a.ldr(3, 4, sentinel);
+    a.emit(0xE152_0003);
+    a.branch(1, false, "fail");
+    a.label("done");
+    a.ldr(0, 4, d.slot(done));
+    a.mov(1, 11);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("fail");
+    a.mov(0, 1);
+    a.svc(0x3C);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    let mut icon = vec![0; SIZE as usize];
+    icon[..4].copy_from_slice(b"SMDH");
+    for (i, pixel) in icon[0x2040..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        pixel.copy_from_slice(&(i as u16).wrapping_mul(31).to_le_bytes());
+    }
+    let icon_addr = d.put(&icon);
+    icon[0x2040] ^= 0xF1;
+    let alt_addr = d.put(&icon);
+    let out_addr = d.space(SIZE as usize);
+    d.put(&0x789A_BCDEu32.to_le_bytes());
+    for (offset, address) in [
+        (src, if mode == 1 { alt_addr } else { icon_addr }),
+        (alt - DATA + 44, alt_addr),
+        (dst, out_addr),
+        (create - DATA + 44, icon_addr),
+        (read - DATA + 28, out_addr),
+    ] {
+        let at = offset as usize;
+        d.bytes[at..at + 4].copy_from_slice(&address.to_le_bytes());
+    }
+    d.align();
+    x3dsx(&X3dsxSpec {
+        code: a.finish(),
+        data: d
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        ..Default::default()
+    })
+}
+
+fn run_ext_icon_probe(mode: u8, label: &str) {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch(label);
+    let project = root.join("probe");
+    std::fs::create_dir_all(&project).expect("create project");
+    let image = root.join("probe.3dsx");
+    relift_cache::write_if_changed(&image, &ext_icon_probe(mode)).expect("write authored fixture");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("input path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains(", 0 not lifted"),
+        "{err}"
+    );
+    let host = cache.join("projects/probe/build/host");
+    let run = || {
+        relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+            .args(["--headless", "--debug-out", "-"])
+            .current_dir(&root)
+            .env("RELIFT_SAVE", root.join("data"))
+            .output()
+            .expect("run lifted FS icon probe")
+    };
+    let out = run();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("FS ICON OK"), "{stdout}\n{stderr}");
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    if mode == 1 {
+        let again = run();
+        let stdout = String::from_utf8_lossy(&again.stdout);
+        let stderr = String::from_utf8_lossy(&again.stderr);
+        assert!(
+            again.status.success()
+                && stdout.contains("FS ICON PERSISTENT")
+                && stdout.contains("FS ICON OK"),
+            "{stdout}\n{stderr}"
+        );
+        assert!(!stdout.contains("FS ICON DELETE"), "{stdout}\n{stderr}");
+    } else if mode == 2 {
+        let icon = find(&root.join("data"), "00003571").expect("stored icon");
+        let title = icon.parent().unwrap().parent().unwrap();
+        let archive = title.join("extdata/1-0000000000003571");
+        std::fs::remove_dir(&archive).expect("simulate old archive-only cleanup");
+        let again = run();
+        let stdout = String::from_utf8_lossy(&again.stdout);
+        let stderr = String::from_utf8_lossy(&again.stderr);
+        assert!(
+            again.status.success() && stdout.contains("FS ICON OK"),
+            "{stdout}\n{stderr}"
+        );
+        std::fs::remove_dir(&archive).expect("remove synthetic archive");
+        std::fs::remove_file(&icon).expect("remove synthetic icon");
+        let backing = icon.parent().unwrap();
+        std::fs::remove_dir(backing).expect("remove icon directory");
+        relift_cache::write_if_changed(backing, b"blocked").expect("obstruct icon storage");
+        let refused = run();
+        let stdout = String::from_utf8_lossy(&refused.stdout);
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(
+            refused.status.success() && stdout.contains("FS ICON IO"),
+            "{stdout}\n{stderr}"
+        );
+        assert!(!archive.exists(), "failed icon write published an archive");
+    }
+}
+
+#[test]
+fn ext_icon_preserves_legacy_create_forms() {
+    run_ext_icon_probe(0, "ext-icon-legacy-create");
+}
+
+#[test]
+fn ext_icon_delete_recreate_and_relaunch() {
+    run_ext_icon_probe(1, "ext-icon-delete-recreate");
+}
+
+#[test]
+fn ext_icon_recreate_ignores_orphaned_metadata() {
+    run_ext_icon_probe(2, "ext-icon-stale-metadata");
+}
