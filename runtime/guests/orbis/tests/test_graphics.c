@@ -357,6 +357,129 @@ TEST(orbis_graphics_matrix_constants)
     rl_orbis_pm4_free(p);
 }
 
+static unsigned global_reads;
+static uint64_t global_read_address;
+static size_t global_read_size;
+
+static bool read_global_pointer(uint64_t address, void *out, size_t size)
+{
+    global_reads++;
+    global_read_address = address;
+    global_read_size = size;
+    return rl_orbis_read(address, out, size);
+}
+
+static void global_span_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d,
+                             const rl_orbis_vertex_tables *t, const uint32_t *packed, const uint32_t *abi,
+                             const char *stop, unsigned reads, uint64_t expected_addr, uint32_t expected_size)
+{
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_2 };
+    const uint64_t sentinel_addr = UINT64_C(0x123456789ABCDEF0);
+    const uint32_t sentinel_size = 0xA5A5A5A5u;
+    uint64_t addr = sentinel_addr;
+    uint32_t size = sentinel_size;
+    p->error[0] = 0;
+    global_reads = 0;
+    bool ok = rl_orbis_draw_global_span(p, &k, d, t, packed, abi, &addr, &size);
+    if (stop) {
+        if (ok || !strstr(p->error, stop))
+            fprintf(stderr, "expected %s, got %s\n", stop, p->error);
+        CHECK(!ok && strstr(p->error, stop));
+        CHECK_EQ(addr, sentinel_addr);
+        CHECK_EQ(size, sentinel_size);
+    } else {
+        if (!ok)
+            fprintf(stderr, "GLOBAL span: %s\n", p->error);
+        CHECK(ok && !p->error[0]);
+        CHECK_EQ(addr, expected_addr);
+        CHECK_EQ(size, expected_size);
+    }
+    CHECK_EQ(global_reads, reads);
+    if (reads) {
+        CHECK_EQ(global_read_address, abi[2] | ((uint64_t)abi[3] << 32));
+        CHECK_EQ(global_read_size, 8);
+    }
+}
+
+TEST(orbis_graphics_global_span_boundaries)
+{
+    enum { ROOT = 0x600000, ROWS = 0x800000, RGBA8_UNORM = 56 << 12 };
+    const uint64_t pointer = ROOT + RL_ORBIS_PAGE - 8;
+    const uint64_t last_row = ROWS + RL_ORBIS_PAGE - 16;
+    const char *metadata = "NGG GLOBAL snapshot metadata or ordering";
+    const char *format = "NGG GLOBAL index attribute must be RGBA8 UNORM";
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(ROWS, RL_ORBIS_PAGE, rw), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_global_pointer;
+    p->ordered_memory = true;
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_2, .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .index_stride = 2, .instances = 1, .count = 3 };
+    rl_orbis_vertex_tables t = { .version = 3, .indexed = 1, .attr_pair = 6, .desc_pair = 4,
+        .count = 1, .global_rows = 1 };
+    uint32_t packed[36] = { [3] = RGBA8_UNORM | 0xFAC };
+    uint32_t abi[36] = { [2] = (uint32_t)pointer };
+    CHECK(rl_orbis_write(pointer, (uint32_t[]){ (uint32_t)last_row, 0 }, 8));
+    global_span_case(p, &d, &t, packed, abi, NULL, 1, last_row, 16);
+    t.global_rows = 2;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL unreadable snapshot", 1, 0, 0);
+    CHECK(rl_orbis_write(pointer, (uint32_t[]){ ROWS, 0 }, 8));
+    t.global_rows = 1024;
+    t.global_channel = 3;
+    global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 16384);
+
+    const struct { uint32_t *field, value; } bad[] = {
+        { &t.version, 2 }, { &t.version, 4 }, { &t.indexed, 0 }, { &t.indexed, 2 },
+        { &t.count, 0 }, { &t.count, 5 }, { &t.global_slot, 1 }, { &t.global_channel, 4 },
+        { &t.global_rows, 0 }, { &t.global_rows, 1025 },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        uint32_t saved = *bad[i].field;
+        *bad[i].field = bad[i].value;
+        global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+        *bad[i].field = saved;
+    }
+    p->ordered_memory = false;
+    global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+    p->ordered_memory = true;
+    packed[3] ^= 1u << 12;
+    global_span_case(p, &d, &t, packed, abi, format, 0, 0, 0);
+    packed[3] = RGBA8_UNORM | (0xFAC & ~(7u << 9)) | (2u << 9);
+    global_span_case(p, &d, &t, packed, abi, format, 0, 0, 0);
+    packed[3] = RGBA8_UNORM | 0xFAC;
+
+    abi[2] = (uint32_t)pointer - 4;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL pointer address or alignment", 0, 0, 0);
+    abi[2] = (uint32_t)pointer + 8;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL pointer requires one readable block", 0, 0, 0);
+    abi[2] = (uint32_t)pointer;
+    t.global_rows = 1;
+    CHECK(rl_orbis_write(pointer, (uint32_t[]){ (uint32_t)last_row - 4, 0 }, 8));
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot address or alignment", 1, 0, 0);
+    CHECK(rl_orbis_write(pointer, (uint32_t[]){ (uint32_t)last_row, 0 }, 8));
+
+    for (unsigned depth = 0; depth < 2; depth++) {
+        rl_orbis_attachment *target = depth ? &d.depth.image : &d.color[7].image;
+        d.depth.test = depth != 0;
+        *target = (rl_orbis_attachment){ .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
+        target->address = pointer + 8;
+        global_span_case(p, &d, &t, packed, abi, NULL, 1, last_row, 16);
+        target->address -= 4;
+        global_span_case(p, &d, &t, packed, abi,
+                         depth ? "indirect descriptor overlaps depth" : "indirect descriptor overlaps color", 0, 0, 0);
+        target->address = last_row + 16;
+        global_span_case(p, &d, &t, packed, abi, NULL, 1, last_row, 16);
+        target->address -= 4;
+        global_span_case(p, &d, &t, packed, abi,
+                         depth ? "NGG GLOBAL snapshot overlaps depth" : "NGG GLOBAL snapshot overlaps color", 1, 0, 0);
+        *target = (rl_orbis_attachment){ 0 };
+    }
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_exact_variants)
 {
     const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };
