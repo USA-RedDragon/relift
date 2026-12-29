@@ -1692,6 +1692,12 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         if (!snapshot_read(p, k, d, "inline sampler image", root, image->scalar_byte_offset, 32, resolved))
             return false;
         memcpy(resolved + 8, record->inline_sampler, sizeof record->inline_sampler);
+        /** @brief AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533–540 builds
+         * ordered PS5 R_X T# with bit 95 clear. Only normalize that layout. */
+        if (((resolved[1] >> 20) & 511u) == 56 && !(resolved[1] & 0x200FFF00u) &&
+            !(resolved[2] & 0x70003000u) && resolved[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) &&
+            !resolved[4] && !(resolved[5] & ~0x700000u))
+            resolved[2] |= 1u << 31;
         sampled_image(p, k, resolved, d, texture, true);
         return !p->error[0];
     }

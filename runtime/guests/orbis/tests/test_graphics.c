@@ -3,6 +3,7 @@
  */
 #include "graphics.h"
 #include "draw.h"
+#include "orbis_int.h"
 #include "runner.h"
 #include <string.h>
 
@@ -13,6 +14,8 @@ static bool read_code(uint64_t addr, void *dst, size_t bytes)
 {
     if (addr == 0x20000)
         descriptor_reads++;
+    if (addr == 0x400020 && bytes == 32)
+        return rl_orbis_read(addr, dst, bytes);
     if (addr < 0x10000 || addr - 0x10000 >= sizeof image || bytes > sizeof image - (addr - 0x10000))
         return false;
     memcpy(dst, (uint8_t *)image + (addr - 0x10000), bytes);
@@ -1022,5 +1025,85 @@ TEST(orbis_graphics_exact_variants)
         CHECK(reason && strstr(reason, missing[i]));
     }
     CHECK(!rl_orbis_joined_quad_stop(0x1FF));
+    const uint32_t base = 0x400000;
+    const uint32_t page = RL_ORBIS_PAGE;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(base, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t invalid_type[8] = { 1 };
+    CHECK(rl_orbis_write(base + 32, invalid_type, sizeof invalid_type));
+    catalog[0].requirements = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
+                              RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_PERSP_PARAM0 |
+                              RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1;
+    catalog[0].user_sgprs = 2;
+    catalog[0].param_channels[0] = 0x3F;
+    catalog[0].ps_input_addr = 2;
+    catalog[0].color_format = 4;
+    catalog[0].rsrc1_mode = 0xC0000;
+    catalog[0].dx10_clamp_key = 1;
+    catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | (1u << 8);
+    set(p, 0x2C0A, 0xC0000);
+    set(p, 0x2C0B, 4);
+    set(p, 0xA1B3, 2);
+    set(p, 0xA1B4, 2);
+    set(p, 0xA1B8, 1u << 24);
+    set(p, 0xA203, 0x10);
+    set(p, 0xA192, 1);
+    set(p, 0xA1B6, 2);
+    set(p, 0xA1B1, 2);
+    catalog[1].rect_param_spv = module;
+    catalog[1].rect_param_spv_bytes = sizeof module;
+    catalog[1].param_channels[0] = 0x1F;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "PARAM1 shader reads unexported components") && !pair.rectangle_param1);
+    catalog[1].param_channels[0] = 0x3F;
+    const rl_orbis_indirect inline_image = { .version = 2, .image = { .scalar_byte_offset = 16, .words = 8 },
+                                             .inline_sampler = { 1u << 27, 0, 0, 0 } };
+    program.indirect = &inline_image;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    if (reason)
+        fprintf(stderr, "%s\n", reason);
+    CHECK(!reason);
+    const struct { uint32_t root; const char *error; } image_cases[] = {
+        { 0, "inline sampler image address or alignment" },
+        { base + 2, "inline sampler image address or alignment" },
+        { base + 16, "unsupported texture TYPE" },
+        { base + page - 16, "inline sampler image requires one readable block" },
+    };
+    for (unsigned i = 0; i < sizeof image_cases / sizeof *image_cases; i++) {
+        set(p, 0x2C0C, image_cases[i].root);
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+        if (!strstr(p->error, image_cases[i].error))
+            fprintf(stderr, "inline image case %u: %s\n", i, p->error);
+        CHECK(strstr(p->error, image_cases[i].error));
+    }
+    set(p, 0x2C0C, base + 16);
+    const rl_orbis_vertex_tables unused_tables = { 0 };
+    catalog[1].tables = &unused_tables;
+    const uint32_t texture[] = { 0x5000, (3u << 30) | (56u << 20), (7u << 14) | 1u,
+                                   0x91B00FAC, 0, 0x700000, 0, 0 };
+    const struct { unsigned word, flip; const char *stop; } resource_cases[] = {
+        { 2, 1u << 31, NULL },
+        { 2, 0, NULL },
+        { 2, 1u << 30, "unsupported texture RESOURCE_LEVEL or WORD5" },
+        { 5, 1, "unsupported texture RESOURCE_LEVEL or WORD5" },
+        { 3, 27u << 20, "unsupported texture RESOURCE_LEVEL or WORD5" },
+        { 3, 1u << 16, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP" },
+    };
+    for (unsigned i = 0; i < sizeof resource_cases / sizeof *resource_cases; i++) {
+        uint32_t raw[8];
+        memcpy(raw, texture, sizeof raw);
+        raw[resource_cases[i].word] ^= resource_cases[i].flip;
+        CHECK(rl_orbis_write(base + 32, raw, sizeof raw));
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+        const char *stop = resource_cases[i].stop;
+        if (!stop)
+            stop = "NGG table metadata without table fetch";
+        bool matched = !strncmp(p->error, stop, strlen(stop));
+        if (!matched)
+            fprintf(stderr, "inline RESOURCE_LEVEL case %u: %s\n", i, p->error);
+        CHECK(matched);
+    }
     rl_orbis_pm4_free(p);
 }
