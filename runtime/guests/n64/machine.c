@@ -665,7 +665,7 @@ bool rl_n64_repeat_write(rl_n64 *m, uint32_t paddr, uint32_t size, uint64_t sour
         (size != 1 && size != 2 && size != 4 && size != 8) || (paddr & (size - 1u)))
         return false;
     if (size != 8) {
-        unsigned shift = 8u * (4u - size - (paddr & 3u));
+        unsigned shift = size < 4 ? 8u * (paddr & 3u) : 0;
         uint32_t lanes = (uint32_t)source << shift;
         source = (uint64_t)lanes << 32 | lanes;
     }

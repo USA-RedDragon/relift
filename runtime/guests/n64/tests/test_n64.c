@@ -958,6 +958,32 @@ TEST(n64_boot_places_the_game_and_the_boot_words)
     mach_free(&t);
 }
 
+static void mi_repeat_subword(unsigned offset, unsigned size, const uint8_t expected[12])
+{
+    mach t = mach_new(0x2000);
+    const uint64_t operand = UINT64_C(0x0123456789ABCDEF);
+    static const uint8_t original[] = {0x96, 0x96, 0x96, 0x96, 0x96, 0x96,
+                                       0x96, 0x96, 0x96, 0x96, 0x96, 0x96};
+    rl_n64_rdram_put(t.m, 0x3100u, original, sizeof original);
+    rl_n64_write(t.m, 0x04300000u, 4, 0x112u);
+    CHECK(rl_n64_repeat_write(t.m, 0x3100u + offset, size, operand));
+    CHECK_EQ(rl_n64_read(t.m, 0x04300000u, 4), 0x12u);
+    CHECK(ram_eq(t.m, 0x3100u, expected, sizeof original));
+    mach_free(&t);
+}
+
+TEST(n64_mi_repeat_uses_the_documented_uncached_byte_lanes)
+{
+    static const uint8_t expected[] = {0x96, 0xCD, 0xEF, 0, 0xAB, 0xCD, 0xEF, 0, 0xAB, 0xCD, 0xEF, 0};
+    mi_repeat_subword(1, 1, expected);
+}
+
+TEST(n64_mi_repeat_uses_the_documented_uncached_halfword_lanes)
+{
+    static const uint8_t expected[] = {0x96, 0x96, 0, 0, 0xCD, 0xEF, 0, 0, 0xCD, 0xEF, 0, 0};
+    mi_repeat_subword(2, 2, expected);
+}
+
 TEST(n64_mi_repeat_writeback_uses_the_last_eight_bytes_of_the_dirty_line)
 {
     mach t = mach_new(0x2000);

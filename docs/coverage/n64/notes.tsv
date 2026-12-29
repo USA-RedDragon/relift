@@ -47,7 +47,7 @@ registers	partial	0x04040010	Single-step halts at each instruction including bra
 registers	partial	0x04080000	Writing PC discards the held pipeline and delayed branch. Running reads return a sampled PC rather than hardware garbage; running writes are uncharacterized
 registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no program does one
 registers	partial	0x04200004 0x0420000C	Idle span test access and the word masks are implemented; spans and counters do not reflect live rendering
-registers	partial	0x04300000	Upper selects odd register readback; Repeat affects RDRAM register writes and aligned uncached scalar CPU stores. A dirty line writeback repeats its last eight bytes, and simultaneous set/clear preserves the mode. Upper/EBus lanes, unaligned and guarded/TLB cases, and Repeat-on-read remain open
+registers	partial	0x04300000	Upper selects odd register readback; Repeat affects RDRAM register writes and aligned uncached scalar CPU stores. A dirty line writeback repeats its last eight bytes, and simultaneous set/clear preserves the mode. Published SB offset 1 and SH offset 2 patterns have native fixtures; other subword offsets and count carry, Upper/EBus, unaligned and guarded/TLB cases, and Repeat-on-read remain open
 registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 0x0460004C 0x04600058 0x0460005C 0x04600060 0x04600070 0x04610000 0x04610500	iQue Player only; not on a retail console
 registers	partial	0x04700000	Only STOP_R, STOP_T and OP_MODE latch; boot value is set, but there are no clock or bus mode effects
 registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
