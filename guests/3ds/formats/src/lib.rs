@@ -11,6 +11,7 @@
 //! decrypted dump. Every test builds its input with [`synth`]; no retail
 //! data is involved.
 
+pub mod banner;
 pub mod bcfnt;
 mod bytes;
 pub mod cro;

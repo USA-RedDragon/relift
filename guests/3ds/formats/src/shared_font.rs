@@ -98,6 +98,10 @@ fn is_font(b: &[u8]) -> bool {
 /// The stream is not LZ10 or LZ11, claims more than a shared font holds,
 /// or does not decode to its size.
 pub fn lz_decompress(b: &[u8]) -> Result<Vec<u8>> {
+    lz_decompress_limited(b, MAX_FONT as usize)
+}
+
+pub(crate) fn lz_decompress_limited(b: &[u8], limit: usize) -> Result<Vec<u8>> {
     let kind = *b.first().ok_or(Error::Lz("empty"))?;
     if b.len() < 4 || !matches!(kind, 0x10 | 0x11) {
         return Err(Error::Lz("not an LZ10 or LZ11 stream"));
@@ -108,8 +112,10 @@ pub fn lz_decompress(b: &[u8]) -> Result<Vec<u8>> {
         size = rd32(b, 4).map_err(|_| Error::Lz("shorter than its header"))? as usize;
         i = 8;
     }
-    if size == 0 || size > MAX_FONT as usize {
-        return Err(Error::Lz("its size is not a shared font's"));
+    if size == 0 || size > limit {
+        return Err(Error::Lz(
+            "its decompressed size is outside the allowed range",
+        ));
     }
     let next = |i: &mut usize| -> Result<usize> {
         let v = *b.get(*i).ok_or(Error::Lz("the stream ends early"))?;

@@ -507,6 +507,9 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let wrote = tk.write_stub(manifest, &text)?;
     stage_named_font(tk, manifest, &out)?;
     report_checks(ui, &hash_mismatches);
+    if kind == Input::Cxi && ui.verbosity() == relift_progress::Verbosity::Verbose {
+        report_banner(ui, inner);
+    }
     if let Some(archive) = &cia {
         report_cia(ui, archive);
     }
@@ -523,6 +526,50 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
         duration(ui.elapsed())
     )));
     Ok(())
+}
+
+fn report_banner(ui: &mut Ui, cxi: &[u8]) {
+    use relift_3ds_formats::{Ncch, banner::Banner};
+    let result = (|| {
+        let ncch = Ncch::parse(cxi)?;
+        ncch.exefs()?
+            .and_then(|fs| fs.file("banner"))
+            .map(Banner::parse)
+            .transpose()
+    })();
+    match result {
+        Ok(Some(banner)) => {
+            let entries = banner.graphics.iter().flatten().count();
+            let resources: usize = banner
+                .graphics
+                .iter()
+                .flatten()
+                .map(|g| g.resources.len())
+                .sum();
+            let channels = banner.sound.as_ref().map_or(0, |s| s.samples.len());
+            ui.detail(&Line::new().text(format!(
+                "Home menu banner: {entries} graphics entries, {resources} named resources, {channels} audio channels"
+            )));
+            for (i, graphics) in banner
+                .graphics
+                .iter()
+                .enumerate()
+                .filter_map(|(i, g)| g.as_ref().map(|g| (i, g)))
+            {
+                let variant = i
+                    .checked_sub(1)
+                    .map_or_else(|| "common".to_owned(), |n| format!("locale {n}"));
+                ui.detail(&Line::new().text(format!(
+                    "  Banner graphics ({variant}): {} image sections",
+                    graphics.images.len()
+                )));
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            ui.detail(&Line::new().text(format!("Home menu banner could not be read: {error}")));
+        }
+    }
 }
 
 struct Project {
