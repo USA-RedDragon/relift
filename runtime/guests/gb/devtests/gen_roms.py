@@ -2270,7 +2270,30 @@ def a000_slot(cgb, inserted):
                      title=b"RLA000C " if inserted else b"RLA000N ")
 
 
+def ff4c_mode_select(boot_value, compatibility):
+    """Use real VRAM bank data, not KEY0 readback, as the mode oracle."""
+    boot = write(0xFF4C, boot_value) + bytes.fromhex('06 72')
+    boot += bytes(0x0E - len(boot)) + bytes.fromhex('3e 01 e0 50')
+
+    def expect(value, checkpoint):
+        return bytes([0x16, checkpoint, 0x0E, value, 0xFE, value, 0xC2, 0x00, 0x3F])
+
+    post = bytes([0x78]) + expect(0x72, 0x7F)
+    for checkpoint in (1, 3):
+        post += write(0xFF4F, 0) + write(0x8000, 0x5B)
+        post += write(0xFF4F, 1) + write(0x8000, 0xA6)
+        post += write(0xFF4F, 0) + load(0x8000) + expect(0xA6 if compatibility else 0x5B, checkpoint)
+        post += write(0xFF4F, 1) + load(0x8000) + expect(0xA6, checkpoint + 1)
+        if checkpoint == 1:
+            post += write(0xFF4C, 0x00 if compatibility else 0x04)
+    return cartridge([(0, bytes.fromhex('c3 ee 00')), (0xEE, boot), (0x150, post + PASS),
+                      (0x3F00, bytes.fromhex('47 40 18 fe'))], cgb=True, title=b"RLFF50T ")
+
+
 ROMS = {
+    "ff4c-native.gbc": lambda: ff4c_mode_select(0x80, False),
+    "ff4c-bit0.gbc": lambda: ff4c_mode_select(1, False),
+    "ff4c-compat.gbc": lambda: ff4c_mode_select(4, True),
     "a000-empty-dmg.gb": lambda: a000_slot(False, False),
     "a000-empty-cgb.gbc": lambda: a000_slot(True, False),
     "a000-sram-dmg.gb": lambda: a000_slot(False, True),

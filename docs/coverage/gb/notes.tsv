@@ -77,7 +77,7 @@ registers	partial	0xFF45	Lifted LYC readback with LCD off and STAT coincidence, 
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
 registers	partial	0xFF4A	Lifted rasters cover a pre-comparator write, a latch that persists after later writes and a frame reset; selected WX=0 late-WY/SCX public cases cover a combined outcome, not an isolated comparator-phase sweep.
 registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
-registers	partial	0xFF4C	The authored bootstrap makes pre-lock KEY0 reachable. An interpreter-free lifted mode selection case and PGB and undocumented readback evidence are still needed.
+registers	partial	0xFF4C	Lifted CGB-E handoff distinguishes KEY0 bit 2 from bit 0 using real VRAM bank data, then verifies the latched mode ignores later writes. PGB and undocumented KEY0 readback remain unverified.
 registers	partial	0xFF53	Lifted GDMA verifies read-as-FF and physical VRAM address masking. Hidden destination-counter overflow remains unverified on this device pin.
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
 modes	partial	apu.ch1	Sweep, envelope, duty, period, retrigger covered; add negate-clear/overflow and live-envelope revision matrix.

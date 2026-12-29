@@ -63,3 +63,36 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 4
 no_learn = true
+
+[[case]]
+id = "gb-ff4c-native"
+rom = "ff4c-native.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true
+
+[[case]]
+id = "gb-ff4c-bit0"
+rom = "ff4c-bit0.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true
+
+[[case]]
+id = "gb-ff4c-compat"
+rom = "ff4c-compat.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true

@@ -1152,3 +1152,4 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF11 0xFF16 0xFF1B 0xFF20
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF51 0xFF52 0xFF53 0xFF54
 gpus/amdgpu/src/lower/vmem.rs	coverage	ps5/isa	global:0x50 global:0x51 global:0x52 global:0x53 global:0x55 global:0x56 global:0x57 global:0x58 global:0x59 global:0x5a global:0x5b global:0x5c global:0x5d
+runtime/guests/gb/devtests/ci_poweron_cases.toml	coverage-test	gb/registers	0xFF4C
