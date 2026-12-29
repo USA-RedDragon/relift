@@ -218,8 +218,8 @@ pub struct VkState {
 /// `logic_op_feature` false (the device lacks
 /// `logicOp`), the logic ops fixed function can express otherwise are used
 /// (COPY as no blending, NOOP as a zero write mask, CLEAR as ZERO/ZERO
-/// blending); the others are refused, as are gas, shadow, the separate
-/// early depth buffer and block-32 buffers.
+/// blending); the others are refused, as are gas, shadow and the separate
+/// early depth buffer.
 pub fn vulkan(m: &Merger, logic_op_feature: bool) -> Result<VkState, Unsupported> {
     match m.mode {
         0 => {}
@@ -228,7 +228,18 @@ pub fn vulkan(m: &Merger, logic_op_feature: bool) -> Result<VkState, Unsupported
         n => return Err(Unsupported(format!("fragment operation mode {n}"))),
     }
     if m.block32 {
-        return Err(Unsupported("32x32 block framebuffer".into()));
+        let aligned = |n: u32| n != 0 && n.is_multiple_of(32);
+        if !aligned(m.width) || !aligned(m.height) {
+            return Err(Unsupported(
+                "32x32 block framebuffer with unaligned dimensions".into(),
+            ));
+        }
+        if m.color_format.is_none() {
+            return Err(Unsupported("32x32 block framebuffer color format".into()));
+        }
+        if m.depth_format.is_none() {
+            return Err(Unsupported("32x32 block framebuffer depth format".into()));
+        }
     }
     if m.early_depth {
         return Err(Unsupported(format!(

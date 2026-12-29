@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The version of this ABI; `rlpc.h`'s `RLPC_ABI` must equal it.
-pub const ABI: u32 = 8;
+pub const ABI: u32 = 9;
 
 const _: () = assert!(VERTEX_FLOATS == 64, "RLPC_VERTEX_FLOATS");
 const _: () = assert!(relift_gpu_pica::frag::DATA_BINDING == 0, "RLPC_BIND_FRAG");
@@ -136,6 +136,7 @@ pub struct RlpcTarget {
     pub height: u32,
     pub color_format: u32,
     pub depth_format: u32,
+    pub block32: u32,
 }
 
 /// `rlpc_draw`.
@@ -316,6 +317,7 @@ fn deliver(sink: &RlpcSink, d: &Draw) {
             height: t.height,
             color_format: t.color_format,
             depth_format: t.depth_format,
+            block32: u32::from(t.block32),
         },
         geometry: geo
             .as_ref()
@@ -414,6 +416,10 @@ pub unsafe extern "C" fn rlpc_run(g: *mut Rlpc, words: *const u32, n: usize) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlpc_draws(g: *const Rlpc) -> u64 {
     unsafe { g.as_ref() }.map_or(0, |g| g.gpu.draws)
+}
+
+fn target_sized(w: u32, h: u32, block32: u32) -> bool {
+    sized(w, h) && (block32 == 0 || w.is_multiple_of(32) && h.is_multiple_of(32))
 }
 
 fn sized(w: u32, h: u32) -> bool {
@@ -604,6 +610,7 @@ pub unsafe extern "C" fn rlpc_color_to_host(
     vk_format: u32,
     w: u32,
     h: u32,
+    block32: u32,
     src: *const u8,
     dst: *mut u8,
 ) -> c_int {
@@ -611,12 +618,12 @@ pub unsafe extern "C" fn rlpc_color_to_host(
         return -1;
     };
     let hb = framebuffer::host_bytes(vk_format);
-    if !sized(w, h) || src.is_null() || dst.is_null() || hb == 0 {
+    if !target_sized(w, h, block32) || src.is_null() || dst.is_null() || hb == 0 {
         return -1;
     }
     let n = (w * h) as usize;
     let s = unsafe { core::slice::from_raw_parts(src, n * f.bytes()) };
-    let Some(v) = framebuffer::untile_host(f, vk_format, w, h, s) else {
+    let Some(v) = framebuffer::untile_host(f, vk_format, w, h, block32 != 0, s) else {
         return -1;
     };
     unsafe { core::slice::from_raw_parts_mut(dst, n * hb) }.copy_from_slice(&v);
@@ -633,6 +640,7 @@ pub unsafe extern "C" fn rlpc_host_to_color(
     vk_format: u32,
     w: u32,
     h: u32,
+    block32: u32,
     src: *const u8,
     dst: *mut u8,
 ) -> c_int {
@@ -640,12 +648,12 @@ pub unsafe extern "C" fn rlpc_host_to_color(
         return -1;
     };
     let hb = framebuffer::host_bytes(vk_format);
-    if !sized(w, h) || src.is_null() || dst.is_null() || hb == 0 {
+    if !target_sized(w, h, block32) || src.is_null() || dst.is_null() || hb == 0 {
         return -1;
     }
     let n = (w * h) as usize;
     let s = unsafe { core::slice::from_raw_parts(src, n * hb) };
-    let Some(v) = framebuffer::tile_host(f, vk_format, w, h, s) else {
+    let Some(v) = framebuffer::tile_host(f, vk_format, w, h, block32 != 0, s) else {
         return -1;
     };
     unsafe { core::slice::from_raw_parts_mut(dst, n * f.bytes()) }.copy_from_slice(&v);
@@ -664,6 +672,7 @@ pub unsafe extern "C" fn rlpc_depth_to_host(
     vk_format: u32,
     w: u32,
     h: u32,
+    block32: u32,
     src: *const u8,
     depth: *mut u8,
     stencil: *mut u8,
@@ -672,12 +681,12 @@ pub unsafe extern "C" fn rlpc_depth_to_host(
         return -1;
     };
     let hb = framebuffer::host_bytes(vk_format);
-    if !sized(w, h) || src.is_null() || depth.is_null() || hb == 0 {
+    if !target_sized(w, h, block32) || src.is_null() || depth.is_null() || hb == 0 {
         return -1;
     }
     let n = (w * h) as usize;
     let s = unsafe { core::slice::from_raw_parts(src, n * f.bytes()) };
-    let Some((z, st)) = framebuffer::untile_depth_host(f, vk_format, w, h, s) else {
+    let Some((z, st)) = framebuffer::untile_depth_host(f, vk_format, w, h, block32 != 0, s) else {
         return -1;
     };
     unsafe { core::slice::from_raw_parts_mut(depth, n * hb) }.copy_from_slice(&z);
@@ -697,6 +706,7 @@ pub unsafe extern "C" fn rlpc_host_to_depth(
     vk_format: u32,
     w: u32,
     h: u32,
+    block32: u32,
     depth: *const u8,
     stencil: *const u8,
     dst: *mut u8,
@@ -705,7 +715,7 @@ pub unsafe extern "C" fn rlpc_host_to_depth(
         return -1;
     };
     let hb = framebuffer::host_bytes(vk_format);
-    if !sized(w, h) || depth.is_null() || dst.is_null() || hb == 0 {
+    if !target_sized(w, h, block32) || depth.is_null() || dst.is_null() || hb == 0 {
         return -1;
     }
     let n = (w * h) as usize;
@@ -715,7 +725,7 @@ pub unsafe extern "C" fn rlpc_host_to_depth(
     } else {
         unsafe { core::slice::from_raw_parts(stencil, n) }.to_vec()
     };
-    let Some(v) = framebuffer::tile_depth_host(f, vk_format, w, h, z, &st) else {
+    let Some(v) = framebuffer::tile_depth_host(f, vk_format, w, h, block32 != 0, z, &st) else {
         return -1;
     };
     unsafe { core::slice::from_raw_parts_mut(dst, n * f.bytes()) }.copy_from_slice(&v);
@@ -785,11 +795,11 @@ mod tests {
         let mut back = vec![0u8; tiled.len()];
         unsafe {
             assert_eq!(
-                rlpc_color_to_host(3, 4, w, h, tiled.as_ptr(), host.as_mut_ptr()),
+                rlpc_color_to_host(3, 4, w, h, 0, tiled.as_ptr(), host.as_mut_ptr()),
                 0
             );
             assert_eq!(
-                rlpc_host_to_color(3, 4, w, h, host.as_ptr(), back.as_mut_ptr()),
+                rlpc_host_to_color(3, 4, w, h, 0, host.as_ptr(), back.as_mut_ptr()),
                 0
             );
         }
@@ -803,6 +813,7 @@ mod tests {
                     124,
                     w,
                     h,
+                    0,
                     tiled.as_ptr(),
                     z.as_mut_ptr(),
                     st.as_mut_ptr()
@@ -810,11 +821,11 @@ mod tests {
                 0
             );
             assert_eq!(
-                rlpc_host_to_depth(0, 124, w, h, z.as_ptr(), st.as_ptr(), back.as_mut_ptr()),
+                rlpc_host_to_depth(0, 124, w, h, 0, z.as_ptr(), st.as_ptr(), back.as_mut_ptr()),
                 0
             );
             assert_eq!(
-                rlpc_color_to_host(3, 999, w, h, tiled.as_ptr(), host.as_mut_ptr()),
+                rlpc_color_to_host(3, 999, w, h, 0, tiled.as_ptr(), host.as_mut_ptr()),
                 -1
             );
         }

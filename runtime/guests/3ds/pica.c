@@ -376,7 +376,7 @@ static bool submit(void)
                 uint32_t n = w * h * g_api->format_bytes(t->key.color_format, 0);
                 uint8_t *dst = guest_write(t->key.color, n);
                 if (dst)
-                    g_api->host_to_color(t->key.color_format, (uint32_t)t->color_format, w, h,
+                    g_api->host_to_color(t->key.color_format, (uint32_t)t->color_format, w, h, t->key.block32,
                                          base + backs[i].color_at, dst);
                 g->stats.writebacks++;
             }
@@ -385,7 +385,7 @@ static bool submit(void)
                 uint8_t *dst = guest_write(t->key.depth, n);
                 const uint8_t *st = backs[i].stencil_at != SIZE_MAX ? base + backs[i].stencil_at : NULL;
                 if (dst)
-                    g_api->host_to_depth(t->key.depth_format, (uint32_t)t->depth_format, w, h,
+                    g_api->host_to_depth(t->key.depth_format, (uint32_t)t->depth_format, w, h, t->key.block32,
                                          base + backs[i].depth_at, st, dst);
             }
             t->color_dirty = t->depth_dirty = false;
@@ -538,7 +538,7 @@ static bool target_load(target *t)
     if (at == SIZE_MAX)
         return false;
     uint8_t *host = (uint8_t *)g->stage.map + at;
-    if (!src || g_api->color_to_host(t->key.color_format, (uint32_t)t->color_format, w, h, src, host) != 0)
+    if (!src || g_api->color_to_host(t->key.color_format, (uint32_t)t->color_format, w, h, t->key.block32, src, host) != 0)
         memset(host, 0, cb);
     barrier(t->color, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_TRANSFER,
             GXV_ACCESS_COLOR_ATTACHMENT_WRITE | GXV_ACCESS_TRANSFER_READ, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
@@ -558,7 +558,7 @@ static bool target_load(target *t)
         return false;
     uint8_t *zw = (uint8_t *)g->stage.map + zat, *st = (uint8_t *)g->stage.map + sat;
     if (!dsrc ||
-        g_api->depth_to_host(t->key.depth_format, (uint32_t)t->depth_format, w, h, dsrc, zw, st) != 0) {
+        g_api->depth_to_host(t->key.depth_format, (uint32_t)t->depth_format, w, h, t->key.block32, dsrc, zw, st) != 0) {
         memset(zw, 0, zb);
         memset(st, 0, px);
     }

@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 8
+#define RLPC_ABI 9
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -95,7 +95,7 @@ enum { RLPC_D16 = 0, RLPC_D24 = 2, RLPC_D24S8 = 3 };
 
 /** @brief Where a draw renders: physical addresses (0: none), size in pixels, formats. */
 typedef struct rlpc_target {
-    uint32_t color, depth, width, height, color_format, depth_format;
+    uint32_t color, depth, width, height, color_format, depth_format, block32;
 } rlpc_target;
 
 /** @brief A draw's geometry stage, as compute passes before it.
@@ -205,16 +205,19 @@ uint32_t rlpc_host_formats(uint32_t fmt, uint32_t is_depth, uint32_t *out, uint3
 uint32_t rlpc_host_bytes(uint32_t vk_format);
 /** @brief An 8x8-tiled colour buffer of format fmt to w by h pixels of vk_format (row 0 the window's bottom row, the
  * buffer's last): a pixel keeps its bits when vk_format has its channel widths. 0, or -1 as rlpc_color_to_rgba. */
-int rlpc_color_to_host(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *dst);
+int rlpc_color_to_host(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, uint32_t block32,
+                       const uint8_t *src, uint8_t *dst);
 /** @brief The reverse of rlpc_color_to_host (a wider vk_format is truncated to fmt's widths). */
-int rlpc_host_to_color(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *dst);
+int rlpc_host_to_color(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, uint32_t block32,
+                       const uint8_t *src, uint8_t *dst);
 /** @brief An 8x8-tiled depth buffer to the depth aspect of vk_format (same width: the value; wider integer: scaled;
  * D32: value / max) and one stencil byte a pixel (stencil may be NULL). */
-int rlpc_depth_to_host(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *depth,
+int rlpc_depth_to_host(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, uint32_t block32,
+                       const uint8_t *src, uint8_t *depth,
                        uint8_t *stencil);
 /** @brief The reverse of rlpc_depth_to_host (stencil NULL writes zero stencil). */
-int rlpc_host_to_depth(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, const uint8_t *depth,
-                       const uint8_t *stencil, uint8_t *dst);
+int rlpc_host_to_depth(uint32_t fmt, uint32_t vk_format, uint32_t w, uint32_t h, uint32_t block32,
+                       const uint8_t *depth, const uint8_t *stencil, uint8_t *dst);
 
 #ifdef __cplusplus
 }

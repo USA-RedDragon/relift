@@ -139,6 +139,7 @@ pub struct Target {
     pub color_format: u32,
     /// `framebuffer::DepthFormat` raw value.
     pub depth_format: u32,
+    pub block32: bool,
 }
 
 /// The geometry stage of a draw: two compute passes ahead of the draw.
@@ -986,6 +987,7 @@ impl Gpu {
             height: (dim >> 12 & 0x3ff) + 1,
             color_format: r.get(crate::regs::id::COLORBUFFER_FORMAT) >> 16 & 7,
             depth_format: r.get(crate::regs::id::DEPTHBUFFER_FORMAT) & 3,
+            block32: r.get(crate::regs::id::FRAMEBUFFER_BLOCK32) & 1 != 0,
         }
     }
 

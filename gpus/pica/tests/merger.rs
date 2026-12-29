@@ -466,6 +466,27 @@ fn tiling() {
     );
 }
 
+#[test]
+fn block32_tiles_are_morton_ordered_inside_row_major_blocks() {
+    let at = |x, y| fb::offset(x, y, 64, 4, true).expect("aligned block32") / 4;
+    assert_eq!(
+        [
+            at(0, 0),
+            at(8, 0),
+            at(0, 8),
+            at(8, 8),
+            at(16, 0),
+            at(0, 16),
+            at(31, 31),
+            at(32, 0),
+            at(0, 32),
+            at(63, 63)
+        ],
+        [0, 64, 128, 192, 256, 512, 1023, 1024, 2048, 4095]
+    );
+    assert_eq!(fb::offset(64, 0, 64, 4, true), None);
+}
+
 /// Window row 0 (the bottom, y up) is the last row in memory and the top
 /// row is the first, as in textures: a buffer with only its bottom row
 /// lit holds it in the last tile row, and pixel (0, h - 1) is byte 0.
@@ -538,8 +559,11 @@ fn host_pixels() {
         let tiled: Vec<u8> = (0..64)
             .flat_map(|_| word.to_le_bytes()[..f.bytes()].to_vec())
             .collect();
-        let host = fb::untile_host(f, h, 8, 8, &tiled).expect("known");
-        assert_eq!(fb::tile_host(f, h, 8, 8, &host).expect("known"), tiled);
+        let host = fb::untile_host(f, h, 8, 8, false, &tiled).expect("known");
+        assert_eq!(
+            fb::tile_host(f, h, 8, 8, false, &host).expect("known"),
+            tiled
+        );
         host[..fb::host_bytes(h)].to_vec()
     };
     assert_eq!(one(Rgba4, vk::R4G4B4A4, 0x1357), 0x1357u16.to_le_bytes());
@@ -555,21 +579,21 @@ fn host_pixels() {
             .map(|i| (i * 29 + i / 7) as u8)
             .collect();
         for &hf in f.host_formats() {
-            let host = fb::untile_host(f, hf, w, h, &tiled).expect("known");
+            let host = fb::untile_host(f, hf, w, h, false, &tiled).expect("known");
             assert_eq!(host.len(), (w * h) as usize * fb::host_bytes(hf));
             assert_eq!(
-                fb::tile_host(f, hf, w, h, &host).expect("known"),
+                fb::tile_host(f, hf, w, h, false, &host).expect("known"),
                 tiled,
                 "{f:?} {hf}"
             );
         }
         assert_eq!(
-            fb::untile_host(f, fb::vk::R8G8B8A8, w, h, &tiled).expect("known"),
+            fb::untile_host(f, fb::vk::R8G8B8A8, w, h, false, &tiled).expect("known"),
             fb::untile_color(f, w, h, &tiled),
             "the RGBA8 host image is the old RGBA8 image"
         );
     }
-    assert_eq!(fb::untile_host(Rgba4, 999, w, h, &[0; 256]), None);
+    assert_eq!(fb::untile_host(Rgba4, 999, w, h, false, &[0; 256]), None);
 }
 
 /// Depth in host formats: the same width keeps the value, D16 in D32 is
@@ -591,9 +615,9 @@ fn host_depth() {
             .collect();
         let tiled = fb::tile_depth(f, w, h, &px);
         for &hf in f.host_formats() {
-            let (z, s) = fb::untile_depth_host(f, hf, w, h, &tiled).expect("known");
+            let (z, s) = fb::untile_depth_host(f, hf, w, h, false, &tiled).expect("known");
             assert_eq!(z.len(), (w * h) as usize * fb::host_bytes(hf));
-            let back = fb::tile_depth_host(f, hf, w, h, &z, &s).expect("known");
+            let back = fb::tile_depth_host(f, hf, w, h, false, &z, &s).expect("known");
             assert_eq!(back, tiled, "{f:?} {hf}");
             let mut b = [0u8; 4];
             b[..fb::host_bytes(hf)].copy_from_slice(&z[..fb::host_bytes(hf)]);
@@ -610,7 +634,7 @@ fn host_depth() {
         }
     }
     let one = fb::tile_depth(D16, 8, 8, &[(0x1234, 0); 64]);
-    let (z, _) = fb::untile_depth_host(D16, vk::X8_D24, 8, 8, &one).expect("known");
+    let (z, _) = fb::untile_depth_host(D16, vk::X8_D24, 8, 8, false, &one).expect("known");
     assert_eq!(
         &z[..4],
         &((0x1234u64 * 0xff_ffff + 0x7fff) / 0xffff).to_le_bytes()[..4]
@@ -661,4 +685,32 @@ fn an_rgb8_target_masks_alpha_writes() {
     assert_eq!(merger::vulkan(&m, false).expect("ok").write_mask, 7);
     m.color_format = Some(ColorFormat::Rgba8);
     assert_eq!(merger::vulkan(&m, false).expect("ok").write_mask, 15);
+}
+
+#[test]
+fn block32_requires_aligned_dimensions_and_known_formats() {
+    let mut m = Merger {
+        block32: true,
+        width: 64,
+        height: 32,
+        color_format: Some(ColorFormat::Rgba8),
+        depth_format: Some(DepthFormat::D24S8),
+        ..Merger::default()
+    };
+    merger::vulkan(&m, true).expect("aligned block32 target");
+    for (width, height) in [(0, 32), (32, 0), (40, 32), (32, 40)] {
+        m.width = width;
+        m.height = height;
+        let error = merger::vulkan(&m, true).expect_err("invalid block32 dimensions");
+        assert!(error.0.contains("unaligned dimensions"));
+    }
+    m.width = 32;
+    m.height = 32;
+    m.color_format = None;
+    let error = merger::vulkan(&m, true).expect_err("unknown block32 color format");
+    assert!(error.0.contains("color format"));
+    m.color_format = Some(ColorFormat::Rgba8);
+    m.depth_format = None;
+    let error = merger::vulkan(&m, true).expect_err("unknown block32 depth format");
+    assert!(error.0.contains("depth format"));
 }

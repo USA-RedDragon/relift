@@ -188,13 +188,20 @@ fn guest_pixel(f: ColorFormat, l: (usize, [u32; 4], [u32; 4]), b: &[u8]) -> Vec<
 
 /// A tiled colour buffer as window rows (row 0 first) of host format
 /// `format`; `None` for a format this does not know.
-pub fn untile_host(f: ColorFormat, format: u32, w: u32, h: u32, d: &[u8]) -> Option<Vec<u8>> {
+pub fn untile_host(
+    f: ColorFormat,
+    format: u32,
+    w: u32,
+    h: u32,
+    block32: bool,
+    d: &[u8],
+) -> Option<Vec<u8>> {
     let l = host_layout(format)?;
     let n = f.bytes();
     let mut out = Vec::with_capacity((w * h) as usize * l.0);
     for y in 0..h {
         for x in 0..w {
-            let o = window_offset(x, y, w, h, n);
+            let o = offset(x, h - 1 - y, w, n, block32)?;
             out.extend(host_pixel(f, l, &d[o..o + n]));
         }
     }
@@ -202,14 +209,21 @@ pub fn untile_host(f: ColorFormat, format: u32, w: u32, h: u32, d: &[u8]) -> Opt
 }
 
 /// The reverse of [`untile_host`].
-pub fn tile_host(f: ColorFormat, format: u32, w: u32, h: u32, host: &[u8]) -> Option<Vec<u8>> {
+pub fn tile_host(
+    f: ColorFormat,
+    format: u32,
+    w: u32,
+    h: u32,
+    block32: bool,
+    host: &[u8],
+) -> Option<Vec<u8>> {
     let l = host_layout(format)?;
     let n = f.bytes();
     let mut out = vec![0u8; (w * h) as usize * n];
     for y in 0..h {
         for x in 0..w {
             let i = l.0 * (y * w + x) as usize;
-            let o = window_offset(x, y, w, h, n);
+            let o = offset(x, h - 1 - y, w, n, block32)?;
             out[o..o + n].copy_from_slice(&guest_pixel(f, l, &host[i..i + l.0]));
         }
     }
@@ -225,10 +239,17 @@ pub fn untile_depth_host(
     format: u32,
     w: u32,
     h: u32,
+    block32: bool,
     d: &[u8],
 ) -> Option<(Vec<u8>, Vec<u8>)> {
     let bits = host_depth_bits(format)?;
-    let px = untile_depth(f, w, h, d);
+    let n = f.bytes();
+    let px: Vec<_> = (0..w * h)
+        .map(|i| {
+            let o = offset(i % w, h - 1 - i / w, w, n, block32)?;
+            Some(decode_depth(f, &d[o..o + n]))
+        })
+        .collect::<Option<_>>()?;
     let max = f64::from(f.max());
     let mut depth = Vec::with_capacity(px.len() * host_bytes(format));
     for &(z, _) in &px {
@@ -249,6 +270,7 @@ pub fn tile_depth_host(
     format: u32,
     w: u32,
     h: u32,
+    block32: bool,
     depth: &[u8],
     stencil: &[u8],
 ) -> Option<Vec<u8>> {
@@ -273,7 +295,13 @@ pub fn tile_depth_host(
             (z, stencil.get(k).copied().unwrap_or(0))
         })
         .collect();
-    Some(tile_depth(f, w, h, &px))
+    let n = f.bytes();
+    let mut out = vec![0; px.len() * n];
+    for (i, &(z, st)) in (0..w * h).zip(&px) {
+        let o = offset(i % w, h - 1 - i / w, w, n, block32)?;
+        out[o..o + n].copy_from_slice(&encode_depth(f, z, st));
+    }
+    Some(out)
 }
 
 /// A depth buffer format.
@@ -420,15 +448,17 @@ pub fn decode_depth(f: DepthFormat, b: &[u8]) -> (u32, u8) {
     )
 }
 
-/// The byte offset of pixel (x, y) of a buffer `width` pixels wide (a
-/// multiple of 8) with `bytes` per pixel, in 8x8 tiles; `None` in 32x32
-/// block mode.
 pub fn offset(x: u32, y: u32, width: u32, bytes: usize, block32: bool) -> Option<usize> {
-    if block32 {
+    if block32 && (!width.is_multiple_of(32) || x >= width) {
         return None;
     }
-    let tile = (y / 8) * (width / 8) + x / 8;
-    Some((tile as usize * 64 + morton(x % 8, y % 8) as usize) * bytes)
+    let tile = if block32 {
+        let block = (y as usize / 32) * (width as usize / 32) + x as usize / 32;
+        block * 16 + morton(x / 8 % 4, y / 8 % 4) as usize
+    } else {
+        ((y / 8) * (width / 8) + x / 8) as usize
+    };
+    Some((tile * 64 + morton(x % 8, y % 8) as usize) * bytes)
 }
 
 /// The byte offset of window pixel (x, y), y up from the bottom row.
