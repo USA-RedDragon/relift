@@ -126,6 +126,57 @@ fn ps5_sdwa_full_dword_compute_float_clamp() {
 }
 
 #[test]
+fn ps5_sdwa_compute_mul_abs_clamps_after_multiplication() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vec![0x1014_0ef9, 0x2686_2604]]))
+        .unwrap();
+    for dx10 in [false, true] {
+        o.compute_sdwa_dx10_clamp = Some(dx10);
+        let module = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&module);
+        let module = Module::parse(&module);
+        for (a, b, unclamped_nan) in [
+            (0x8000_0000, 0xbf00_0000, 0),
+            (0x3f40_0000, 0x8000_0001, 0),
+            (0x8080_0000, 0xbf00_0000, 0),
+            (0, 0x7f80_0000, 0xffc0_0000),
+            (0x7fc0_1234, 0x3f40_0000, 0x7fc0_1234),
+            (0x3f40_0000, 0xff80_0012, 0x7f80_0012),
+            (0x7f80_0000, 0xff80_0000, 0x3f80_0000),
+            (0x3f40_0000, 0xbf00_0000, 0x3ec0_0000),
+            (0xbf40_0000, 0xbf00_0000, 0),
+        ] {
+            let mut w = Wave::new();
+            w.s[4] = a;
+            w.splat(7, b);
+            let is_nan = f32::from_bits(unclamped_nan).is_nan();
+            let expected = if dx10 && is_nan { 0 } else { unclamped_nan };
+            assert_eq!(
+                run_module(&module, &w).v[10],
+                [expected; 32],
+                "{a:#x} {b:#x} DX10={dx10}"
+            );
+        }
+    }
+    for (opcode, control) in [
+        (3, 0x2686_2604),
+        (8, 0x2606_2604),
+        (8, 0x3686_2604),
+        (8, 0xa686_2604),
+    ] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![opcode << 25 | 0x14_0ef9, control]]))
+            .unwrap();
+        assert!(Isa::Ps5.lower(&p, &o).is_err());
+    }
+    o.compute_sdwa_dx10_clamp = None;
+    assert!(Isa::Ps5.lower(&p, &o).is_err());
+}
+
+#[test]
 fn ps5_sdwa_compute_mul_double_scales_the_flushed_fp32_product() {
     let mut o = options();
     o.float_mode = 0xc0;

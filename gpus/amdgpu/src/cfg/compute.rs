@@ -324,6 +324,19 @@ impl<'a> Origins<'a> {
                         i.name()
                     ));
                 }
+                if i.op().operands.iter().any(|o| {
+                    o.input
+                        && !o.output
+                        && o.bits == 32
+                        && matches!(o.kind, Kind::Src | Kind::SrcNolds)
+                        && matches!(o.field.and_then(|f| i.field(f)), Some(106 | 107))
+                }) && !self.vcc_ready_for_descriptor_valu(next)
+                {
+                    return Err(format!(
+                        "{} reads VCC before pending scalar loads complete",
+                        i.name()
+                    ));
+                }
                 pending.push(next);
             }
         }
@@ -351,6 +364,29 @@ impl<'a> Origins<'a> {
             }
         }
         Ok(())
+    }
+
+    fn vcc_ready_for_descriptor_valu(&self, at: usize) -> bool {
+        let mut pending = vec![at];
+        let mut seen = vec![false; self.graph.nodes.len()];
+        while let Some(n) = pending.pop() {
+            for &prev in self.defs.predecessors(n) {
+                if std::mem::replace(&mut seen[prev], true) {
+                    continue;
+                }
+                let i = &self.graph.nodes[prev].inst;
+                if complete_smem(i) {
+                    continue;
+                }
+                if i.encoding().name == "ENC_SMEM"
+                    && scalar_load_dest(i).is_none_or(|r| ranges_overlap(&r, &(106..108)))
+                {
+                    return false;
+                }
+                pending.push(prev);
+            }
+        }
+        true
     }
 
     fn image_load_no_pending_overlap(
@@ -589,6 +625,9 @@ fn descriptor_pending_valu(i: &Inst, loaded: &Range<u32>) -> bool {
                     || (240..=248).contains(&r)
                     || r == 255
                     || disjoint()
+                    || (o.bits == 32
+                        && matches!(r, 106 | 107)
+                        && !ranges_overlap(loaded, &(106..108)))
             }
             _ => false,
         }

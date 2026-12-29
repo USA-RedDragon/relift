@@ -773,6 +773,25 @@ fn guarded_image_rsq_store_enters_catalog() {
     }
 }
 
+#[test]
+fn guarded_descriptor_wait_allows_only_completed_vcc_reads() {
+    let binding = |words: &[u32]| {
+        let (_, p) = reachable(&bytes(words)).unwrap();
+        relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4)
+    };
+    let mut complete = image_store_with_own_base();
+    complete.splice(7..7, [0x4200006a, 0x3f800000, 0x4202026b, 0x3f800000]);
+    complete.splice(5..5, [0xf4041a84, 0xfa000000, 0xbf8cc07f]);
+    binding(&complete).unwrap();
+
+    let mut pending = image_store_with_own_base();
+    pending.splice(7..7, [0xf4041a84, 0xfa000000, 0x4200006a, 0x3f800000]);
+    assert_eq!(
+        binding(&pending).unwrap_err(),
+        "V_MADAK_F32 reads VCC before pending scalar loads complete"
+    );
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

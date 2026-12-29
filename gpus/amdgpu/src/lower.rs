@@ -230,8 +230,8 @@ impl std::error::Error for LowerError {}
 pub fn ps5_compute_sdwa_clamp(i: &Inst) -> bool {
     i.isa == Isa::Ps5
         && i.encoding().name == "VOP2_VOP_SDWA"
-        && matches!(i.name(), "V_ADD_F32" | "V_MUL_F32")
-        && i.raw[1] & 0x7f7f_ff00 == 0x0606_2600
+        && (matches!(i.name(), "V_ADD_F32" | "V_MUL_F32") && i.raw[1] & 0x7f7f_ff00 == 0x0606_2600
+            || i.name() == "V_MUL_F32" && i.raw[1] & 0xffff_ff00 == 0x2686_2600)
 }
 
 /// A generation's lowering.
