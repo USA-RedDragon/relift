@@ -217,8 +217,64 @@ static int readiness(void)
 }
 #endif
 
+#if !defined(__mips__)
+#if defined(__x86_64__)
+enum { make_timer = 222, overrun = 225, drop_timer = 226 };
+static const struct layout posix[] = { {223, 224, 1} };
+#elif defined(__powerpc__)
+enum { make_timer = 240, overrun = 243, drop_timer = 244 };
+static const struct layout posix[] = { {241, 242, 0}, {409, 408, 1} };
+#else
+enum { make_timer = 107, overrun = 109, drop_timer = 111 };
+#if __riscv_xlen == 32
+static const struct layout posix[] = { {409, 408, 1} };
+#else
+static const struct layout posix[] = { {110, 108, 1} };
+#endif
+#endif
+
+static int posix_timer(const struct layout *k, long clock)
+{
+    static struct { long value; int signo, notify; unsigned char pad[64 - sizeof(long) - 8]; } event;
+    static int ids[3] = {71, -1, 73};
+    long ev = (long)&event, key = (long)(ids + 1), ptr = (long)&request, old = (long)&out.value;
+    event.notify = 1;
+    word rc = call(make_timer, clock, ev, key, 0, 0, 0);
+    if (rc == -38) return 101;
+    if (rc || ids[0] != 71 || ids[2] != 73 || ids[1] < 0) return 102;
+    int id = ids[1];
+    prepare(k->wide, 0, 0);
+    if (call(k->get, id, old, 0, 0, 0, 0) || !valid(k->wide, 0, 0) || call(overrun, id, 0, 0, 0, 0, 0)) return 103;
+    event.notify = 99;
+    if (call(make_timer, clock, ev, key, 0, 0, 0) != -22 || call(make_timer, clock, 1, key, 0, 0, 0) != -14 ||
+        call(make_timer, clock, 0, 1, 0, 0, 0) != -14) return 104;
+    prepare(k->wide, 0, 1000000000);
+    if (call(k->set, id, 0, ptr, 0, 0, 0) != -22 || call(k->set, id, 0, 1, 0, 0, 0) != -14 ||
+        call(k->get, id, 1, 0, 0, 0, 0) != -14) return 105;
+    prepare(k->wide, 900000000, 900000000);
+    if (call(k->set, id, 0, ptr, old, 0, 0) || !valid(k->wide, 0, 0)) return 106;
+    prepare(k->wide, 0, 0);
+    if (call(k->get, id, old, 0, 0, 0, 0) || !valid(k->wide, 900000000, 1)) return 107;
+    prepare(k->wide, 0, 1);
+    if (call(k->set, id, 1, ptr, old, 0, 0) || !valid(k->wide, 900000000, 1)) return 108;
+    prepare(k->wide, 0, 0);
+    if (call(k->get, id, old, 0, 0, 0, 0) || !valid(k->wide, 0, 0) || call(drop_timer, id, 0, 0, 0, 0, 0)) return 109;
+    if (call(k->get, id, old, 0, 0, 0, 0) != -22 || call(k->set, id, 0, ptr, 0, 0, 0) != -22 ||
+        call(overrun, id, 0, 0, 0, 0, 0) != -22 || call(drop_timer, id, 0, 0, 0, 0, 0) != -22) return 110;
+    return 0;
+}
+#endif
+
 static int run(void)
 {
+#if !defined(__mips__)
+    for (unsigned i = 0; i < sizeof posix / sizeof posix[0]; ++i) {
+        for (int clock = 0; clock < 2; ++clock) {
+            int r = posix_timer(posix + i, clock);
+            if (r) return r;
+        }
+    }
+#endif
 #if defined(__x86_64__)
     int ready = readiness();
     if (ready) return ready;

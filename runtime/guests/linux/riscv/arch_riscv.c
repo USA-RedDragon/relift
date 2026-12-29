@@ -260,6 +260,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_sched_rr_get_interval: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
     case 423: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_sched_rr_get_interval, a) : -L_ENOSYS;
     case NR_setitimer:
+    case NR_timer_create:
+    case NR_timer_getoverrun:
+    case NR_timer_delete:
     case NR_times: return lx_dispatch(c, mem, nr, a);
     case NR_gettimeofday:
     case NR_nanosleep:
@@ -448,6 +451,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     if (RISCV_XLEN == 32) {
         switch (nr) {
         case 95: return a[4] ? -L_ENOSYS : lx_dispatch(c, mem, NR_waitid, a);
+        case 408: return lx_dispatch(c, mem, NR_timer_gettime, a);
+        case 409: return lx_dispatch(c, mem, NR_timer_settime, a);
         case 410: return lx_dispatch(c, mem, NR_timerfd_gettime, a);
         case 411: return lx_dispatch(c, mem, NR_timerfd_settime, a);
         case 413: return lx_dispatch(c, mem, NR_pselect6, a);
@@ -462,6 +467,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 73: return lx_dispatch(c, mem, NR_ppoll, a);
     case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
     case 80: return lx_dispatch(c, mem, NR_fstat, a);
+    case NR_timer_gettime:
+    case NR_timer_settime:
     case NR_timerfd_settime:
     case NR_timerfd_gettime: return lx_dispatch(c, mem, nr, a);
     case 260:

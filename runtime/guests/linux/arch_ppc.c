@@ -930,6 +930,19 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
             return -L_EFAULT;
         return (int32_t)t;
     }
+    case PPC_timer_create: id = NR_timer_create; break;
+    case PPC_timer_settime:
+        lx_ts32 = true;
+        id = NR_timer_settime;
+        break;
+    case PPC_timer_gettime:
+        lx_ts32 = true;
+        id = NR_timer_gettime;
+        break;
+    case PPC_timer_getoverrun: id = NR_timer_getoverrun; break;
+    case PPC_timer_delete: id = NR_timer_delete; break;
+    case PPC_timer_gettime64: id = NR_timer_gettime; break;
+    case PPC_timer_settime64: id = NR_timer_settime; break;
     case PPC_clock_gettime:
         lx_ts32 = true;
         id = NR_clock_gettime;
