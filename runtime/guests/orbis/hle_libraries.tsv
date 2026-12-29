@@ -188,6 +188,7 @@ sceSslTerm	libSceSsl	ps5
 sceGnmSubmitCommandBuffers	libSceGnmDriver	ps4
 sceHttp2Init	libSceHttp2	ps5
 sceHttp2Term	libSceHttp2	ps5
+sceHttpUriEscape	libSceHttp	ps5
 sceNpWebApi2Initialize	libSceNpWebApi2	ps5
 sceNpWebApi2Terminate	libSceNpWebApi2	ps5
 sceNpWebApi2CreateUserContext	libSceNpWebApi2	ps5
@@ -238,6 +239,9 @@ sceNpTrophy2DestroyHandle	libSceNpTrophy2	ps5
 sceNpUniversalDataSystemRegisterContext	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemCreateEvent	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemPostEvent	libSceNpUniversalDataSystem	ps5
+sceNpUniversalDataSystemDestroyContext	libSceNpUniversalDataSystem	ps5
+sceNpUniversalDataSystemDestroyEvent	libSceNpUniversalDataSystem	ps5
+sceNpUniversalDataSystemTerminate	libSceNpUniversalDataSystem	ps5
 sceRtcFormatRFC3339	libSceRtc	ps5
 sceRtcGetCurrentClock	libSceRtc	ps5
 sceRtcGetCurrentClockLocalTime	libSceRtc	ps5

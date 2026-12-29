@@ -182,6 +182,7 @@ static const char *const g_imports[] = {
     "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
     "sceNpTrophy2CreateContext", "sceNpTrophy2CreateHandle", "sceNpTrophy2DestroyContext", "sceNpTrophy2DestroyHandle",
     "sceNpUniversalDataSystemRegisterContext", "sceNpUniversalDataSystemCreateEvent", "sceNpUniversalDataSystemPostEvent",
+    "sceNpUniversalDataSystemDestroyContext", "sceNpUniversalDataSystemDestroyEvent", "sceNpUniversalDataSystemTerminate",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",
     "sceAgcDcbSetCxRegistersIndirect", "sceAgcDcbSetShRegistersIndirect", "sceAgcDcbSetUcRegistersIndirect",
@@ -292,6 +293,7 @@ static const char *const g_imports[] = {
     "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
     "sceSslInit", "sceSslTerm", "sceHttp2Init", "sceHttp2Term",
+    "sceHttpUriEscape",
     "sceNpWebApi2Initialize",
     "sceNpWebApi2Terminate",
     "sceNpWebApi2CreateUserContext",
@@ -11700,6 +11702,53 @@ TEST(orbis_np_check_delivers_initial_signed_out_state_once_and_only_while_regist
     CHECK_EQ(H0("sceNpUnregisterNpReachabilityStateCallback"), 0);
     CHECK_EQ(H0("sceNpUnregisterPremiumEventCallback"), 0);
 }
+
+TEST(orbis_offline_uri_escape_counts_the_terminator_and_preserves_guards)
+{
+    g_c = boot(NULL);
+    CHECK(g_c);
+    const char input[] = "a Z-._9/%\xc3\xa9";
+    const char expected[] = "a%20Z-._9%2F%25%C3%A9";
+    const uint64_t src = scratch(), dst = src + 64, size = src + 128;
+    unsigned char out[sizeof expected + 2];
+    memset(out, 0xa5, sizeof out);
+    CHECK(src && rl_orbis_write(src, input, sizeof input));
+    CHECK(rl_orbis_write(dst - 1, out, sizeof out));
+    rl_st64(rl_orbis_mem(), size, UINT64_MAX);
+    CHECK_EQ(H6("sceHttpUriEscape", dst, size, sizeof expected, 0, 0, 0), UINT32_C(0x804311fe));
+    CHECK_EQ(rl_orbis_ld64(size), UINT64_MAX);
+    CHECK_EQ(H6("sceHttpUriEscape", 0, size, 0, src, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(size), sizeof expected);
+    CHECK_EQ(H6("sceHttpUriEscape", dst, 0, sizeof expected, src, 0, 0), 0);
+    CHECK(rl_orbis_read(dst - 1, out, sizeof out));
+    CHECK_EQ(out[0], 0xa5);
+    CHECK_EQ(out[sizeof out - 1], 0xa5);
+    CHECK(!memcmp(out + 1, expected, sizeof expected));
+    CHECK_EQ(H6("sceHttpUriEscape", dst, size, 1, src + sizeof input - 1, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(size), 1);
+    CHECK_EQ(rl_orbis_ld64(dst) & 255, 0);
+}
+
+#ifndef _WIN32
+static int uri_refusal(void *arg)
+{
+    unsigned mode = *(unsigned *)arg;
+    if (rl_orbis_init(NULL) || rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) ||
+        !rl_orbis_write(DATA, mode == 2 ? "~" : " ", 2))
+        return 91;
+    return (int)H6("sceHttpUriEscape", mode == 1 ? 0 : mode == 3 ? DATA : DATA + 16,
+                   mode == 1 ? 0 : DATA + 32, mode == 0 ? 3 : 4, DATA, 0, 0);
+}
+
+TEST(orbis_offline_uri_escape_stops_on_unverified_shapes)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        char log[4096];
+        CHECK_EQ(in_child(uri_refusal, &mode, log, sizeof log), 70);
+        CHECK(strstr(log, "sceHttpUriEscape"));
+    }
+}
+#endif
 
 TEST(orbis_offline_ssl_term_releases_the_local_pool_once)
 {

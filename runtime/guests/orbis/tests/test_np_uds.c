@@ -82,6 +82,40 @@ static uint64_t uds_invoke(const char *name, uint64_t a, uint64_t b, uint64_t c,
     return h ? h->fn(&k) : UINT64_MAX;
 }
 
+TEST(orbis_uds_releases_only_owned_objects_before_terminating)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t param = data + 64;
+    rl_st64(rl_orbis_mem(), param, 16);
+    rl_st64(rl_orbis_mem(), param + 8, 0x40000);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemInitialize", param, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke("sceUserServiceInitialize", 0, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateContext", data, 1, 0, 0), 0);
+    uint32_t id = (uint32_t)rl_orbis_ld64(data);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateContext", data, 1, 0, 0), 0);
+    uint32_t next = (uint32_t)rl_orbis_ld64(data);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemDestroyContext", id, 0, 0, 0), 0);
+    check_uds_stop("sceNpUniversalDataSystemDestroyContext", id, 0);
+    check_uds_stop("sceNpUniversalDataSystemDestroyContext", next + 1, 0);
+    check_uds_stop("sceNpUniversalDataSystemTerminate", 0, 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemDestroyContext", next, 0, 0, 0), 0);
+    CHECK(rl_orbis_write(data + 32, "activityTerminate", sizeof "activityTerminate"));
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateEvent", data + 32, 0, data + 8, 0), 0);
+    uint64_t event = rl_orbis_ld64(data + 8), word;
+    CHECK(event && rl_orbis_read(event, &word, sizeof word));
+    check_uds_stop("sceNpUniversalDataSystemDestroyEvent", data, 0);
+    check_uds_stop("sceNpUniversalDataSystemTerminate", 0, 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemDestroyEvent", event, 0, 0, 0), 0);
+    CHECK(!rl_orbis_read(event, &word, sizeof word));
+    check_uds_stop("sceNpUniversalDataSystemDestroyEvent", event, 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemTerminate", 0, 0, 0, 0), 0);
+    check_uds_stop("sceNpUniversalDataSystemTerminate", 0, 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemInitialize", param, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateHandle", data, 0, 0, 0), 0);
+    check_uds_stop("sceNpUniversalDataSystemTerminate", 0, 0);
+}
+
 TEST(orbis_uds_retains_the_local_pool_across_reinitialization_without_posting)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);

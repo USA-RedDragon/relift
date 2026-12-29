@@ -48,6 +48,52 @@ static _Noreturn void web_stop(rl_orbis_call *k, const char *api, const char *wh
     rl_orbis_stop_import_args(k->a, "orbis-offline-web", api, why);
 }
 
+static bool uri_overlap(uint64_t a, size_t na, uint64_t b, size_t nb)
+{
+    return a <= b ? b - a < na : a - b < nb;
+}
+
+uint64_t h_sceHttpUriEscape(rl_orbis_call *k)
+{
+    const uint64_t out = k->a[0], size = k->a[1], src = k->a[3];
+    const char *name = "sceHttpUriEscape";
+    if (!out && !size)
+        rl_orbis_stop("orbis-offline-web", "%s: both outputs missing", name);
+    if (!src)
+        return UINT32_C(0x804311fe);
+    static const char hex[] = "0123456789ABCDEF";
+    char encoded[4096 * 3];
+    size_t n = 0, len = 0;
+    for (;;) {
+        uint8_t c;
+        if (len == 4096 || src > UINT64_MAX - len || !rl_orbis_guest_accessible(src + len, 1, RL_VM_R) ||
+            !rl_orbis_read(src + len, &c, 1))
+            rl_orbis_stop("orbis-offline-web", "%s: unverified input span", name);
+        ++len;
+        if (!c)
+            break;
+        if (c == '~' || c == '*')
+            rl_orbis_stop("orbis-offline-web", "%s: SDK-dependent escaping", name);
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.') {
+            encoded[n++] = (char)c;
+        } else {
+            encoded[n++] = '%';
+            encoded[n++] = hex[c >> 4];
+            encoded[n++] = hex[c & 15];
+        }
+    }
+    encoded[n++] = 0;
+    if ((out && (k->a[2] < n || !rl_orbis_guest_accessible(out, n, RL_VM_W) || uri_overlap(out, n, src, len))) ||
+        (size && (!rl_orbis_guest_accessible(size, 8, RL_VM_W) || uri_overlap(size, 8, src, len) ||
+                  (out && uri_overlap(size, 8, out, n)))))
+        rl_orbis_stop("orbis-offline-web", "%s: short, overlapping or inaccessible output", name);
+    uint64_t required = RL_HOST_BE ? __builtin_bswap64((uint64_t)n) : (uint64_t)n;
+    if ((out && !rl_orbis_write(out, encoded, n)) || (size && !rl_orbis_write(size, &required, 8)))
+        rl_orbis_stop("orbis-offline-web", "%s: output unavailable", name);
+    return 0;
+}
+
 uint64_t h_sceSslInit(rl_orbis_call *k)
 {
     const char *api = "sceSslInit";

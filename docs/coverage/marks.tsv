@@ -770,7 +770,8 @@ guests/orbis/formats/tests/fself.rs	coverage-test	ps5/formats	ph.sce_version sel
 runtime/guests/orbis/audio_out.c	coverage	ps5/audio	QOQtbeDqsT4 b+uAV89IlxE ekNvsT22rsY s1--uE9mBFw w3PdaSTSwGE
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/audio	QOQtbeDqsT4 b+uAV89IlxE ekNvsT22rsY s1--uE9mBFw w3PdaSTSwGE
 runtime/guests/orbis/pad.c	coverage	ps5/libraries	libScePad
-runtime/guests/orbis/http2_offline.c	coverage	ps5/libraries	libSceSsl libSceHttp2
+runtime/guests/orbis/http2_offline.c	coverage	ps5/libraries	libSceSsl libSceHttp2 libSceHttp
+runtime/guests/orbis/np_uds.c	coverage	ps5/libraries	libSceNpUniversalDataSystem
 runtime/guests/orbis/avplayer.c	coverage	ps5/libraries	libSceAvPlayer
 runtime/guests/orbis/net.c	coverage	orbis/syscalls	32 97 104
 runtime/guests/orbis/net.c	coverage	ps5/syscalls	32 97 104

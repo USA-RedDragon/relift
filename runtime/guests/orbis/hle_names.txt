@@ -153,6 +153,7 @@ sceSslTerm
 sceGnmSubmitCommandBuffers
 sceHttp2Init
 sceHttp2Term
+sceHttpUriEscape
 sceNpWebApi2Initialize
 sceNpWebApi2Terminate
 sceNpWebApi2CreateUserContext
@@ -345,6 +346,9 @@ sceNpTrophy2DestroyHandle
 sceNpUniversalDataSystemRegisterContext
 sceNpUniversalDataSystemCreateEvent
 sceNpUniversalDataSystemPostEvent
+sceNpUniversalDataSystemDestroyContext
+sceNpUniversalDataSystemDestroyEvent
+sceNpUniversalDataSystemTerminate
 sceRtcFormatRFC3339
 sceRtcGetCurrentClock
 sceRtcGetCurrentClockLocalTime

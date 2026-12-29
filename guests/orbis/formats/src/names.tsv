@@ -4559,6 +4559,7 @@ sceCoredumpRegisterCoredumpHandler	relift
 sceGnmSubmitCommandBuffers	relift
 sceHttp2Init	relift
 sceHttp2Term	relift
+sceHttpUriEscape	relift
 sceImeClose	orbdata
 sceImeDialogGetResult	relift
 sceImeDialogGetStatus	orbdata,relift
@@ -4649,7 +4650,10 @@ sceNpGetAccountIdA	relift
 sceNpGetState	relift
 sceNpUniversalDataSystemCreateContext	relift
 sceNpUniversalDataSystemCreateHandle	relift
+sceNpUniversalDataSystemDestroyContext	relift
+sceNpUniversalDataSystemDestroyEvent	relift
 sceNpUniversalDataSystemInitialize	relift
+sceNpUniversalDataSystemTerminate	relift
 scePadClose	relift
 scePadGetControllerInformation	relift
 scePadGetTriggerEffectState	relift
