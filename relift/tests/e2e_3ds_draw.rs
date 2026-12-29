@@ -21,6 +21,8 @@
 //! without clang or a Vulkan device; without picasso it fails, naming the
 //! paths searched.
 
+#[path = "tiny/pica_wrap.rs"]
+mod pica_wrap;
 mod tiny;
 
 use relift_3ds_formats::synth::{X3dsxSpec, x3dsx};
@@ -108,6 +110,7 @@ enum Kind {
     Mip(u32),
     BorderProbe(u16, u16),
     ExactBorder(u16, bool),
+    Wrap(u16, u16),
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
     Blend(u32),
@@ -649,6 +652,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         Kind::Procedural => proctex(&mut l),
         Kind::BorderProbe(unit, mode) => border_probe(&mut l, unit, mode),
         Kind::ExactBorder(..) => {}
+        Kind::Wrap(unit, s) => {
+            pica_wrap::list(&mut l, unit, s);
+            return l.0;
+        }
         Kind::Cube => cube(&mut l),
         Kind::Mip(_) => {
             cube(&mut l);
@@ -832,6 +839,9 @@ fn cube_dir(x: f32, y: f32, w: f32) -> [f32; 3] {
 }
 
 fn vertices(kind: Kind) -> Vec<u32> {
+    if matches!(kind, Kind::Wrap(..)) {
+        return pica_wrap::vertices();
+    }
     let red = [1.0f32, 0.0, 0.0, 1.0];
     if let Kind::Restart { fan, case } = kind {
         if case >= 5 {
@@ -1094,6 +1104,10 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(probe_texels());
     }
+    if matches!(kind, Kind::Wrap(..)) {
+        blob.resize(TEX_AT as usize / 4, 0);
+        blob.extend(pica_wrap::texture());
+    }
     if let Kind::ShadowProbe(mode) = kind {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(shadow_texels(mode));
@@ -1142,6 +1156,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     a.0.extend([0xE490_3004, 0xE481_3004, 0xE252_2001, 0x1AFF_FFFB]);
     a.write_regs(0x40_18E0, 16, regs_at);
     a.write_regs(0x40_18F0, 4, regs_at + 16);
+
     let packed = match kind {
         Kind::ShadowMap(mode) => Some([0xFF00_0080, 0x7FFF_FFFF, 0xFF00_0040][mode as usize]),
         Kind::LinearShadowProbe(mode) => Some(if mode & 1 == 0 {
@@ -1168,8 +1183,14 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
             0xEF00_003D,
         ]);
     }
-    a.write_regs(0x40_0C00, 32, xfer_at);
-    a.request(6, &[0x0005_0200, 0, 0, FB_TOP, FB_TOP, 720, 0x41, 0, 0]);
+
+    if matches!(kind, Kind::Wrap(..)) {
+        pica_wrap::dump(&mut a);
+    } else {
+        a.write_regs(0x40_0C00, 32, xfer_at);
+        a.request(6, &[0x0005_0200, 0, 0, FB_TOP, FB_TOP, 720, 0x41, 0, 0]);
+    }
+
     a.0.push(0xE3A0_0000);
     a.0.push(0xEF00_0003);
     a.0.push(0xEAFF_FFFE);

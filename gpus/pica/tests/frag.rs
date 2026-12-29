@@ -20,6 +20,21 @@ fn pass() -> Stage {
     }
 }
 
+#[test]
+fn shadow_map_and_wrap_axes_have_distinct_shader_keys() {
+    let mut keys = std::collections::BTreeSet::new();
+    for shadow_map in [false, true] {
+        for tex_repeat_negative in 0..64 {
+            let c = Config {
+                shadow_map,
+                tex_repeat_negative,
+                ..Config::default()
+            };
+            assert!(keys.insert(c.key()), "{shadow_map} {tex_repeat_negative}");
+        }
+    }
+}
+
 fn single(s: Stage) -> Config {
     let mut c = Config {
         stages: [pass(); 6],

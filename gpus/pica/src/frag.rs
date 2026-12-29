@@ -18,7 +18,7 @@
 
 use crate::light::{self, Ar, LightConfig};
 use crate::proctex::{self, ProcTexConfig, Pt};
-use crate::regs::{Combiner, FragState};
+use crate::regs::{Combiner, FragState, sampler_wrap};
 use relift_gpu_nv::spirv::{Module, inst, op, str_words};
 use std::fmt;
 
@@ -106,6 +106,7 @@ pub struct Config {
     /// Texture units 0-2 enabled, and texture 3 (procedural).
     pub tex_enabled: [bool; 4],
     pub tex_custom_border: [bool; 3],
+    pub tex_repeat_negative: u8,
     pub tex_wide_lod: u8,
     /// Texture unit 0's type (0 2D, 1 cube, 3 projection).
     pub tex0_kind: u8,
@@ -146,8 +147,13 @@ impl Config {
             tex_custom_border: s.tex.each_ref().map(|t| {
                 t.enabled
                     && matches!(t.kind, 0 | 3)
-                    && (t.wrap_s == 1 || t.wrap_t == 1)
+                    && (sampler_wrap(t.wrap_s) == 1 || sampler_wrap(t.wrap_t) == 1)
                     && !matches!(t.border, [0, 0, 0, 0 | 255] | [255, 255, 255, 255])
+            }),
+            tex_repeat_negative: s.tex.iter().enumerate().fold(0, |bits, (i, t)| {
+                let s = u8::from(t.enabled && t.kind == 0 && matches!(t.wrap_s, 4 | 5));
+                let v = u8::from(t.enabled && t.kind == 0 && matches!(t.wrap_t, 4 | 5));
+                bits | (s | v << 1) << (2 * i)
             }),
             tex_wide_lod: s.tex.iter().enumerate().fold(0, |a, (i, t)| {
                 a | (u8::from(t.enabled && lod_bias(t.lod_bias).unsigned_abs() > 512) << i)
@@ -216,7 +222,8 @@ impl Config {
                 | u32::from(self.tex_wide_lod) << 12
                 | u32::from(self.tex0_shadow_projected) << 15
                 | u32::from(self.tex0_shadow_linear) << 16
-                | u32::from(self.shadow_map) << 17,
+                | u32::from(self.shadow_map) << 17
+                | u32::from(self.tex_repeat_negative) << 18,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -612,6 +619,24 @@ impl<'a> Gen<'a> {
         }
     }
 
+    fn repeat_negative(&mut self, uv: u32, axes: u8) -> u32 {
+        let components = [0, 1].map(|i| {
+            let c = self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[uv, i]);
+            if axes & (1 << i) == 0 {
+                return c;
+            }
+            let zero = self.cf(0.0);
+            let negative = self.b2(op::F_ORD_LESS_THAN, c, zero);
+            let integral = self.ext(self.f32t, GLSL_FLOOR, &[c]);
+            let frac = self.f2(op::F_SUB, c, integral);
+            let last = self.cf(f32::from_bits(1.0f32.to_bits() - 1));
+            let frac = self.min(frac, last);
+            self.m.emit(op::SELECT, self.f32t, &[negative, frac, c])
+        });
+        let v2 = self.m.t_vec(self.f32t, 2);
+        self.m.emit(op::COMPOSITE_CONSTRUCT, v2, &components)
+    }
+
     fn shadow_threshold(&mut self, q: u32) -> u32 {
         let q = self.abs(q);
         let one = self.cf(1.0);
@@ -740,6 +765,12 @@ impl<'a> Gen<'a> {
             } else {
                 uv
             }
+        };
+        let axes = self.c.tex_repeat_negative >> (unit * 2) & 3;
+        let st = if kind == 0 && axes != 0 {
+            self.repeat_negative(st, axes)
+        } else {
+            st
         };
         if let (2, true, Some(q)) = (kind, self.c.tex0_shadow_linear, depth) {
             let image = self.m.emit(OP_IMAGE, img, &[s]);

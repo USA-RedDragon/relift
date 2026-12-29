@@ -1151,7 +1151,16 @@ impl Gpu {
                 ));
             }
         };
-        if unit.wrap_s > 3 || unit.wrap_t > 3 {
+        if (unit.wrap_s > 3 || unit.wrap_t > 3)
+            && (unit.kind != 0
+                || unit.format != 0
+                || unit.mag_linear
+                || unit.min_linear
+                || unit.mip_linear
+                || unit.max_level != 0
+                || unit.min_level != 0
+                || unit.lod_bias != 0)
+        {
             return Err(format!("texture wrap S={} T={}", unit.wrap_s, unit.wrap_t));
         }
         let fmt = texture::Format::from_raw(u32::from(unit.format))
@@ -1225,8 +1234,8 @@ impl Gpu {
                 t
             }
         };
-        t.wrap_s = unit.wrap_s;
-        t.wrap_t = unit.wrap_t;
+        t.wrap_s = crate::regs::sampler_wrap(unit.wrap_s);
+        t.wrap_t = crate::regs::sampler_wrap(unit.wrap_t);
         t.mag_linear = unit.mag_linear;
         t.min_linear = unit.min_linear;
         t.mip_linear = unit.mip_linear;

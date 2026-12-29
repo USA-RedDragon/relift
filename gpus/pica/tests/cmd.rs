@@ -913,7 +913,7 @@ fn custom_border_selects_a_shader_without_keying_on_its_color() {
 }
 
 #[test]
-fn unknown_wrap_encodings_do_not_alias_documented_modes() {
+fn extended_wrap_uses_nearest_level_zero_samplers_only() {
     for axis in [8, 12] {
         for wrap in 0..8 {
             let mut pre = Vec::new();
@@ -923,12 +923,18 @@ fn unknown_wrap_encodings_do_not_alias_documented_modes() {
                 &[0, 8 << 16 | 8, wrap << axis, 0, TEX_AT >> 3],
             );
             let tex = textured(&pre, &[0; 256]);
-            if wrap < 4 {
-                let t = tex.expect("documented wrap");
-                assert_eq!(u32::from(if axis == 8 { t.wrap_t } else { t.wrap_s }), wrap);
-            } else {
+            let t = tex.expect("nearest level-zero wrap");
+            let expected = [0, 1, 2, 3, 0, 1, 2, 2][wrap as usize];
+            assert_eq!(if axis == 8 { t.wrap_t } else { t.wrap_s }, expected);
+            if wrap >= 4 {
+                let mut linear = Vec::new();
+                cmd(
+                    &mut linear,
+                    TEXUNIT0,
+                    &[0, 8 << 16 | 8, wrap << axis | 6, 0, TEX_AT >> 3],
+                );
                 assert!(
-                    tex.is_err_and(|s| s.contains("texture wrap")),
+                    textured(&linear, &[0; 256]).is_err_and(|s| s.contains("texture wrap")),
                     "{axis}:{wrap}"
                 );
             }

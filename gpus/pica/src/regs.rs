@@ -362,6 +362,15 @@ pub struct AlphaTest {
     pub reference: u8,
 }
 
+pub(crate) fn sampler_wrap(mode: u8) -> u8 {
+    match mode {
+        4 => 0,
+        5 => 1,
+        6 | 7 => 2,
+        _ => mode,
+    }
+}
+
 /// One of texture units 0-2.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TexUnit {
