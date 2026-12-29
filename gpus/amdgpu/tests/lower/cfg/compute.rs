@@ -93,6 +93,177 @@ fn acyclic_paths_require_one_origin_and_completion_before_any_use() {
     );
 }
 #[test]
+fn vector_only_effects_keep_a_waited_scalar_origin_at_a_join() {
+    let load = [LOAD, 0xfa000010, WAIT, 0xbe880410, 0xbe8a0412];
+    let image = [0xf0000308, 0x00020a14];
+    let program = [
+        &load[..],
+        &[COND | 2, 0x20080901, JUMP | 2],
+        &image,
+        &[BUFFER, ARG, END],
+    ]
+    .concat();
+    let query = |words: &[u32]| {
+        let graph = Graph::decode(Isa::Ps5, words).unwrap();
+        let at = graph
+            .nodes
+            .iter()
+            .position(|n| n.inst.name() == "BUFFER_LOAD_DWORD")
+            .unwrap();
+        Origins::analyze(&graph, 6)?.descriptor(at)
+    };
+    assert_eq!(
+        query(&program).unwrap().words,
+        std::array::from_fn(|word| Read {
+            site: 0,
+            pair: 4,
+            offset: 16,
+            words: 8,
+            word: word as u8,
+        })
+    );
+    let mut overwrite = program.clone();
+    overwrite[6] = 0xbe880380;
+    assert_eq!(query(&overwrite), Err(Refusal::Ambiguous));
+    let mut sequential = load.to_vec();
+    sequential.extend([0xbe880380, BUFFER, ARG, END]);
+    assert_eq!(query(&sequential), Err(Refusal::SplitPair));
+    let mut different = load.to_vec();
+    different.extend([
+        COND | 5,
+        LOAD,
+        0xfa000020,
+        WAIT,
+        0xbe880410,
+        0xbe8a0412,
+        BUFFER,
+        ARG,
+        END,
+    ]);
+    assert_eq!(query(&different), Err(Refusal::Ambiguous));
+}
+
+#[test]
+fn image_descriptor_requires_the_same_eight_waited_words_at_a_join() {
+    let image = [0xf0000308, 0x00040a14];
+    let mut p = vec![LOAD, 0xfa000020, WAIT, COND | 2, 0x20080901, JUMP | 2];
+    p.extend(image);
+    p.extend(image);
+    p.push(END);
+    let query = |words: &[u32]| {
+        let g = Graph::decode(Isa::Ps5, words).unwrap();
+        let at = g
+            .nodes
+            .iter()
+            .rposition(|n| n.inst.name() == "IMAGE_LOAD")
+            .unwrap();
+        Origins::analyze(&g, 6)?.image_descriptor(at)
+    };
+    let origin = query(&p).unwrap();
+    assert_eq!(
+        (
+            origin.user_pair,
+            origin.load_offset,
+            origin.load_words,
+            origin.first_word
+        ),
+        (4, 32, 8, 0)
+    );
+    let mut missing = p.clone();
+    missing[2] = 0xbf800000;
+    assert_eq!(query(&missing), Err(Refusal::MissingWait));
+    let mut reg_write = p.clone();
+    reg_write[4] = 0x7e200502;
+    assert_eq!(query(&reg_write), Err(Refusal::Ambiguous));
+    let mut partial = vec![LOAD, 0xfa000020, WAIT, 0xbe910380];
+    partial.extend(image);
+    partial.push(END);
+    assert_eq!(query(&partial), Err(Refusal::SplitPair));
+    let mut other = vec![LOAD, 0xfa000020, WAIT, COND | 3, LOAD, 0xfa000040, WAIT];
+    other.extend(image);
+    other.push(END);
+    assert_eq!(query(&other), Err(Refusal::Ambiguous));
+}
+
+#[test]
+fn image_descriptor_refuses_pending_overlapping_scalar_loads() {
+    let image = [0xf0000308, 0x00040a14];
+    let query = |prefix: &[u32]| {
+        let program = [prefix, &image, &[END]].concat();
+        let g = Graph::decode(Isa::Ps5, &program).unwrap();
+        let at = g
+            .nodes
+            .iter()
+            .position(|n| n.inst.name() == "IMAGE_LOAD")
+            .unwrap();
+        Origins::analyze(&g, 6).unwrap().image_descriptor(at)
+    };
+    for earlier in [LOAD, 0xf4080502] {
+        assert_eq!(
+            query(&[earlier, 0xfa000020, LOAD, 0xfa000040, WAIT]),
+            Err(Refusal::PendingOverlap)
+        );
+        assert_eq!(
+            query(&[earlier, 0xfa000020, WAIT, LOAD, 0xfa000040, WAIT])
+                .unwrap()
+                .load_offset,
+            64
+        );
+    }
+    assert!(query(&[0xf40c0602, 0xfa000020, LOAD, 0xfa000040, WAIT]).is_ok());
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[0xf40c0102, 0xfa000020, WAIT, image[0], 0x00010a14, END],
+    )
+    .unwrap();
+    assert_eq!(
+        Origins::analyze(&g, 6).unwrap().image_descriptor(2),
+        Err(Refusal::PendingOverlap)
+    );
+}
+
+#[test]
+fn image_binding_records_keep_load_and_store_shapes_distinct() {
+    use relift_gpu_amdgpu::cfg::compute::{ImageAccess, ImageBindingError};
+    let p = [
+        LOAD, 0xfa000020, WAIT, 0xf0000308, 0x00040a14, 0xf0000308, 0x00040c18, LOAD, 0xfa000040,
+        WAIT, 0xf0200f10, 0x00040e1c, END,
+    ];
+    let bindings = |code: &[u32]| {
+        let graph = Graph::decode(Isa::Ps5, code).unwrap();
+        Origins::analyze(&graph, 6).unwrap().image_bindings()
+    };
+    let plan = bindings(&p).unwrap();
+    assert_eq!(plan.bindings.len(), 2);
+    assert_eq!(
+        plan.uses.iter().map(|u| u.binding).collect::<Vec<_>>(),
+        [0, 0, 1]
+    );
+    assert!(plan.uses.iter().all(|u| !u.unorm));
+    let mut unorm = p;
+    unorm[3] |= 1 << 12;
+    let unorm = bindings(&unorm).unwrap();
+    assert!(unorm.uses[0].unorm);
+    assert!(!unorm.uses[1].unorm);
+    assert_eq!(plan.bindings[0].access, ImageAccess::Read2d);
+    assert_eq!(plan.bindings[1].access, ImageAccess::Write3d);
+    assert_eq!(plan.bindings[1].descriptor.load_offset, 64);
+    for (mask, why) in [
+        (1 << 7, "DLC"),
+        (1 << 14, "DA"),
+        (4 << 8, "DMASK"),
+        (8, "DIM"),
+    ] {
+        let mut changed = p;
+        changed[3] ^= mask;
+        assert_eq!(bindings(&changed), Err(ImageBindingError::Field(why)));
+    }
+    let mut alias = p;
+    alias[8] = 0xfa000020;
+    assert_eq!(bindings(&alias), Err(ImageBindingError::Alias));
+}
+
+#[test]
 fn refuse_unbound_split_dynamic_and_unsupported_origins() {
     for (p, reason) in [
         (vec![], Refusal::Unbound),

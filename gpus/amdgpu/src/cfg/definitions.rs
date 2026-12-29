@@ -1,5 +1,5 @@
 use super::{Graph, Shape, is_branch};
-use crate::Inst;
+use crate::{Inst, Isa, table::Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -36,18 +36,27 @@ pub struct Definitions {
 
 impl Definitions {
     pub fn analyze(graph: &Graph) -> Option<Self> {
-        Self::build(graph, None, false)
+        Self::build(graph, None, false, false)
     }
 
     pub fn analyze_wave(graph: &Graph, size: WaveSize) -> Option<Self> {
-        Self::build(graph, Some(size), false)
+        Self::build(graph, Some(size), false, false)
     }
 
     pub(super) fn analyze_global_rows(graph: &Graph) -> Option<Self> {
-        Self::build(graph, None, true)
+        Self::build(graph, None, true, false)
     }
 
-    fn build(graph: &Graph, size: Option<WaveSize>, global_rows: bool) -> Option<Self> {
+    pub(super) fn analyze_compute_origins(graph: &Graph) -> Option<Self> {
+        Self::build(graph, None, false, true)
+    }
+
+    fn build(
+        graph: &Graph,
+        size: Option<WaveSize>,
+        global_rows: bool,
+        compute: bool,
+    ) -> Option<Self> {
         let n = graph.nodes.len();
         if n == 0 || graph.shape != Shape::Acyclic {
             return None;
@@ -72,7 +81,9 @@ impl Definitions {
             visited += 1;
             let node = &graph.nodes[from];
             let mut out = incoming[from];
-            transfer(&mut out, from, &node.inst, size, global_rows);
+            if !compute || !compute_vector_writes(&mut out, from, &node.inst) {
+                transfer(&mut out, from, &node.inst, size, global_rows);
+            }
             if out[126..128] != incoming[from][126..128] {
                 for def in &mut out[VECTOR..] {
                     if *def != Entry {
@@ -187,6 +198,76 @@ fn compare(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
     } else {
         Unknown
     };
+}
+
+/// These PS5 families expose scalar destinations through the vector operand
+/// table and the compare mask encoding controls.
+fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
+    let enc = i.encoding().name;
+    if i.isa != Isa::Ps5
+        || !(enc.starts_with("ENC_VOP")
+            || enc.starts_with("VOP")
+            || enc.starts_with("MIMG_NSA")
+            || enc.starts_with("ENC_FLAT")
+            || matches!(enc, "ENC_MIMG" | "ENC_MUBUF" | "ENC_MTBUF" | "ENC_DS"))
+    {
+        return false;
+    }
+    state[VECTOR..].fill(Unknown);
+    if i.name().starts_with("V_CMP") {
+        let base = if i.name().starts_with("V_CMPX") {
+            Some(126)
+        } else if enc.contains("SDWA") {
+            if i.field("SD") == Some(1) {
+                i.field("SDST")
+            } else {
+                Some(106)
+            }
+        } else if enc.contains("VOP3") {
+            i.field("VDST")
+        } else if enc.contains("VOPC") {
+            Some(106)
+        } else {
+            None
+        };
+        return match base {
+            Some(125) => true,
+            Some(r) if r <= 126 && r != 124 && r.is_multiple_of(2) => {
+                state[r as usize..r as usize + 2].fill(Unknown);
+                true
+            }
+            _ => {
+                state.fill(Unknown);
+                true
+            }
+        };
+    }
+    for o in i.op().operands.iter().filter(|o| o.output) {
+        let result = match o.kind {
+            Kind::Vgpr | Kind::VgprOrLds => continue,
+            Kind::Vcc if o.field.is_none() => Some(106),
+            Kind::Sreg | Kind::SregNonull | Kind::Sdst => o.field.and_then(|f| i.field(f)),
+            _ => None,
+        };
+        let words = usize::from(o.bits).div_ceil(32);
+        if result == Some(125) {
+            continue;
+        }
+        let Some(r) = result
+            .map(|r| r as usize)
+            .filter(|r| words > 0 && r + words <= SCC && r.is_multiple_of(words.min(4)))
+        else {
+            state.fill(Unknown);
+            return true;
+        };
+        for (word, d) in state[r..r + words].iter_mut().enumerate() {
+            *d = Write {
+                node,
+                word: word as u8,
+            };
+        }
+    }
+    true
 }
 
 fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>, global_rows: bool) {

@@ -1,5 +1,6 @@
 use super::{Definition, Definitions, Graph, Slot};
 use crate::Inst;
+use std::ops::Range;
 
 /// A scalar read identifies the value fetched at that instruction. Whether the
 /// runtime can read the same table before dispatch requires a separate proof:
@@ -20,6 +21,48 @@ pub enum Word {
 pub struct Descriptor {
     pub words: [Word; 4],
 }
+/// The contiguous 256-bit image descriptor read from a user pointer.
+/// This is a register origin, not a proof that guest memory can be snapshotted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageDescriptor {
+    pub user_pair: u8,
+    pub load_offset: u32,
+    pub load_words: u8,
+    pub first_word: u8,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageAccess {
+    Read2d,
+    Write3d,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageBinding {
+    pub descriptor: ImageDescriptor,
+    pub access: ImageAccess,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ImageBindings {
+    pub bindings: Vec<ImageBinding>,
+    pub uses: Vec<ImageUse>,
+}
+
+/// The raw UNORM bit is recorded, not approved for execution. RDNA 2 ISA
+/// Table 41 requires this bit for image loads and stores.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageUse {
+    pub binding: usize,
+    pub unorm: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageBindingError {
+    Field(&'static str),
+    Origin(Refusal),
+    Alias,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Special {
     Vcc,
@@ -34,6 +77,7 @@ pub enum Refusal {
     Control,
     Users,
     MissingWait,
+    PendingOverlap,
     Ambiguous,
     Unknown,
     Unbound,
@@ -64,7 +108,7 @@ impl<'a> Origins<'a> {
         }
         Ok(Self {
             graph,
-            defs: Definitions::analyze(graph).ok_or(Refusal::Control)?,
+            defs: Definitions::analyze_compute_origins(graph).ok_or(Refusal::Control)?,
             users: users as u8,
         })
     }
@@ -110,6 +154,165 @@ impl<'a> Origins<'a> {
         }
         Ok(Descriptor { words })
     }
+    /// All eight words must reach the image instruction from one waited load.
+    pub fn image_descriptor(&self, at: usize) -> Result<ImageDescriptor, Refusal> {
+        let i = &self.graph.nodes.get(at).ok_or(Refusal::BadUse)?.inst;
+        if !matches!(i.name(), "IMAGE_LOAD" | "IMAGE_STORE") || i.field("R128") != Some(0) {
+            return Err(Refusal::Consumer(i.name()));
+        }
+        let base = 4 * i.field("SRSRC").ok_or(Refusal::Unknown)? as u8;
+        if base + 7 >= 106 {
+            return Err(special(base.max(106)));
+        }
+        let Read {
+            site,
+            pair,
+            offset,
+            words,
+            word: first,
+        } = self.trace(at, base, true)?
+        else {
+            return Err(Refusal::BadUse);
+        };
+        if !pair.is_multiple_of(2) || !first.is_multiple_of(4) || first + 8 > words {
+            return Err(Refusal::Alignment);
+        }
+        for n in 1..8 {
+            let expected = Read {
+                site,
+                pair,
+                offset,
+                words,
+                word: first + n,
+            };
+            if self.trace(at, base + n, true)? != expected {
+                return Err(Refusal::SplitPair);
+            }
+        }
+        self.image_load_no_pending_overlap(site)?;
+        Ok(ImageDescriptor {
+            user_pair: pair,
+            load_offset: offset,
+            load_words: words,
+            first_word: first,
+        })
+    }
+
+    /// Describe direct image uses without admitting any guest surface layout.
+    /// The records identify addresses, not equal values from distinct loads.
+    /// The consumer must independently prove an immutable descriptor window.
+    pub fn image_bindings(&self) -> Result<ImageBindings, ImageBindingError> {
+        use ImageBindingError::{Alias, Field, Origin};
+        let mut plan = ImageBindings {
+            bindings: Vec::new(),
+            uses: Vec::new(),
+        };
+        for (at, node) in self.graph.nodes.iter().enumerate() {
+            let i = &node.inst;
+            let (access, dim, mask) = match i.name() {
+                "IMAGE_LOAD" => (ImageAccess::Read2d, 1, 3),
+                "IMAGE_STORE" => (ImageAccess::Write3d, 2, 15),
+                _ if i.encoding().name == "ENC_MIMG"
+                    || i.encoding().name.starts_with("MIMG_NSA") =>
+                {
+                    return Err(Field("OP"));
+                }
+                _ => continue,
+            };
+            for (field, expected) in [
+                ("DIM", dim),
+                ("DMASK", mask),
+                ("DA", 0),
+                ("GLC", 0),
+                ("DLC", 0),
+                ("SLC", 0),
+                ("R128", 0),
+                ("A16", 0),
+                ("D16", 0),
+                ("NSA", 0),
+                ("TFE", 0),
+                ("LWE", 0),
+            ] {
+                if i.field(field) != Some(expected) {
+                    return Err(Field(field));
+                }
+            }
+            if i.field("VADDR").is_none_or(|r| r + dim >= 256) {
+                return Err(Field("VADDR"));
+            }
+            if i.field("VDATA").is_none_or(|r| r + mask.count_ones() > 256) {
+                return Err(Field("VDATA"));
+            }
+            let unorm = i.field("UNORM").ok_or(Field("UNORM"))? != 0;
+            let descriptor = self.image_descriptor(at).map_err(Origin)?;
+            let offset = |d: ImageDescriptor| d.load_offset + 4 * u32::from(d.first_word);
+            let mut matched = None;
+            for (idx, binding) in plan.bindings.iter().enumerate() {
+                let old = binding.descriptor;
+                if old.user_pair != descriptor.user_pair {
+                    continue;
+                }
+                if old == descriptor && binding.access == access {
+                    matched = Some(idx);
+                    break;
+                }
+                if offset(old).abs_diff(offset(descriptor)) < 32 {
+                    return Err(Alias);
+                }
+            }
+            let idx = matched.unwrap_or_else(|| {
+                let idx = plan.bindings.len();
+                plan.bindings.push(ImageBinding { descriptor, access });
+                idx
+            });
+            plan.uses.push(ImageUse {
+                binding: idx,
+                unorm,
+            });
+        }
+        Ok(plan)
+    }
+
+    fn image_load_no_pending_overlap(&self, site: usize) -> Result<(), Refusal> {
+        let load = &self.graph.nodes[site].inst;
+        let written = scalar_load_dest(load).ok_or(Refusal::Unknown)?;
+        let base = load.field("SBASE").ok_or(Refusal::Unknown)? * 2;
+        if ranges_overlap(&written, &(base..base + 2)) {
+            return Err(Refusal::PendingOverlap);
+        }
+        let mut seen = vec![false; self.graph.nodes.len()];
+        let mut pending = vec![site];
+        while let Some(at) = pending.pop() {
+            for &p in self.defs.predecessors(at) {
+                if std::mem::replace(&mut seen[p], true) {
+                    continue;
+                }
+                let i = &self.graph.nodes[p].inst;
+                if complete_smem(i) {
+                    continue;
+                }
+                if i.encoding().name == "ENC_SMEM" {
+                    let older = scalar_load_dest(i).ok_or(Refusal::Unknown)?;
+                    let src = i.field("SBASE").ok_or(Refusal::Unknown)? * 2;
+                    let width = if i.name().starts_with("S_BUFFER_LOAD_") {
+                        4
+                    } else {
+                        2
+                    };
+                    let soffset = i.field("SOFFSET").ok_or(Refusal::Unknown)?;
+                    if ranges_overlap(&written, &older)
+                        || ranges_overlap(&written, &(src..src + width))
+                        || (soffset < 106 && written.contains(&soffset))
+                    {
+                        return Err(Refusal::PendingOverlap);
+                    }
+                }
+                pending.push(p);
+            }
+        }
+        Ok(())
+    }
+
     fn trace(&self, mut at: usize, mut reg: u8, allow_read: bool) -> Result<Word, Refusal> {
         loop {
             if reg >= 106 {
@@ -197,7 +400,7 @@ impl<'a> Origins<'a> {
                     continue;
                 }
                 let i = &self.graph.nodes[p].inst;
-                if i.name() != "S_WAITCNT" || i.raw[0] & 0x3f00 != 0 {
+                if !complete_smem(i) {
                     stack.push(p)
                 }
             }
@@ -205,6 +408,26 @@ impl<'a> Origins<'a> {
         Ok(())
     }
 }
+fn complete_smem(i: &Inst) -> bool {
+    i.name() == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0
+}
+
+fn scalar_load_dest(i: &Inst) -> Option<Range<u32>> {
+    let start = i.field("SDATA")?;
+    let words = i
+        .op()
+        .operands
+        .iter()
+        .find(|o| o.output && o.field == Some("SDATA"))?
+        .bits
+        / 32;
+    (words > 0).then_some(start..start + u32::from(words))
+}
+
+fn ranges_overlap(a: &Range<u32>, b: &Range<u32>) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
 fn special(src: u8) -> Refusal {
     Refusal::Special(match src {
         106 | 107 => Special::Vcc,
