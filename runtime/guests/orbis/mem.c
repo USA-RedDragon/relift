@@ -1160,6 +1160,37 @@ static uint32_t direct_type_at(const direct_view *v, uint64_t addr)
     return a->page_types ? a->page_types[(v->offset + addr - v->addr) / RL_ORBIS_PAGE] : a->type;
 }
 
+const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst)
+{
+    if (!src || !dst || ((src | dst) & 3) || src > (UINT64_C(1) << 48) - 68 || dst > (UINT64_C(1) << 48) - 68)
+        return "invalid DMA_DATA address";
+    if (src < dst + 68 && dst < src + 68)
+        return "unverified DMA_DATA overlap";
+    if (!rl_orbis_image_gpu_access(src, 68, RL_ORBIS_PROT_GPU_READ) || !rl_orbis_guest_accessible(src, 68, RL_VM_R))
+        return "unreadable DMA_DATA source";
+    if (!rl_orbis_image_gpu_access(dst, 68, RL_ORBIS_PROT_GPU_WRITE) || !rl_orbis_guest_accessible(dst, 68, RL_VM_W))
+        return "unwritable DMA_DATA destination";
+    pthread_mutex_lock(&g_lock);
+    const direct_view *a = (direct_view *)span_overlap(virtual_spans, src, 68);
+    const direct_view *b = (direct_view *)span_overlap(virtual_spans, dst, 68);
+    const char *why = NULL;
+    if ((a && (src < a->addr || src + 68 > a->addr + a->size)) ||
+        (b && (dst < b->addr || dst + 68 > b->addr + b->size))) {
+        why = "DMA_DATA crosses a direct view";
+    } else if (a && b && a->alloc == b->alloc) {
+        uint64_t from = a->offset + (src - a->addr), to = b->offset + (dst - b->addr);
+        if (from < to + 68 && to < from + 68)
+            why = "unverified DMA_DATA physical overlap";
+    }
+    static bool warned;
+    bool report = !why && !warned;
+    warned |= report;
+    pthread_mutex_unlock(&g_lock);
+    if (report)
+        rl_log(RL_LOG_WARN, "orbis-assume", "sceAgcDcbDmaData: LOCAL ONLY; inferred synchronous L2 copy");
+    return why;
+}
+
 bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection)
 {
     pthread_mutex_lock(&g_lock);

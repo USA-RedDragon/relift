@@ -328,6 +328,7 @@ enum { RL_ORBIS_DEVICE_PROT = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE |
 enum { RL_ORBIS_DIRECT_NO_OVERWRITE = 0x80, RL_ORBIS_DIRECT_NO_COALESCE = 0x400000 };
 int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out);
 bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection);
+const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
 int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset);

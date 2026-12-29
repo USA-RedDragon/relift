@@ -240,7 +240,7 @@ struct rl_orbis_pm4 {
     void (*diagnose_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
     /** @brief Serialized walker with synchronous guest writeback between packets.
      * Draw snapshots require every preceding writer to finish before advancing.
-     * DMA_DATA (0x50) is unsupported; any deferred writer must clear this guarantee. */
+     * DMA_DATA is synchronous; any deferred writer must clear this guarantee. */
     bool ordered_memory;
     /** @brief Nonempty command span for a synchronous, single-owner MEC stream. */
     uint64_t mec_begin, mec_end;

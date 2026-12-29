@@ -3112,7 +3112,13 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
     ok &= rl_ld32(mem, INSTANCE_WORDS - 4) == 0x419 && rl_ld32(mem, end) == 0x529;
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     if (p) {
+        if (t->packet[0] == 0xc0055000 && t->packet[1]) {
+            p->ordered_memory = true;
+            ok &= rl_ld32(mem, t->packet[4]) == 0;
+        }
         const bool decoded = rl_orbis_pm4_run(p, INSTANCE_WORDS, t->words);
+        if (p->ordered_memory)
+            ok &= rl_ld32(mem, t->packet[4]) == 0x12345678 && rl_ld32(mem, t->packet[4] + 4) == 0x878542cf;
         ok &= t->decode_error ? !decoded && strstr(p->error, t->decode_error) != NULL : decoded && p->packets == 1;
         rl_orbis_pm4_free(p);
     } else {
@@ -12605,6 +12611,134 @@ TEST(orbis_dma_local_control)
     CHECK_EQ(setenv(key, ",oneMore,, two,", 1), 0);
     CHECK(!rl_orbis_local_control("one") && !rl_orbis_local_control("two") && !rl_orbis_local_control(""));
     CHECK_EQ(unsetenv(key), 0);
+}
+#endif
+
+#ifndef _WIN32
+TEST(orbis_dma_copy_stack)
+{
+    const char *name = "sceAgcDcbDmaData";
+    enum { src = INSTANCE_WORDS + 64, dst = INSTANCE_WORDS + 160 };
+    stack_packet_case t = { .a = { INSTANCE_DCB, 0, 3, 0, dst, 3 }, .stack = { 1, src, 68, 1, 0, 1, 0x123456789 },
+        .packet = { 0xc0055000, 0xe0302000, src, 0, dst, 0, 0x40000044 }, .words = 7 };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    check_stack_packet(name, &t);
+    stack_packet_run run = { name, &t };
+    char out[2048];
+    for (unsigned i = 1; i <= 11; ++i) {
+        uint64_t *slot = i < 6 ? &t.a[i] : &t.stack[i - 6];
+        *slot ^= 1;
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcDcbDmaData:") != NULL);
+        *slot ^= 1;
+    }
+    t.a[4] = src + 4;
+    CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+    CHECK(strstr(out, "unverified DMA_DATA overlap") != NULL);
+    t.a[4] = dst;
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDmaDataGetSize", 1), 0);
+    CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+    CHECK(strstr(out, "unverified DMA register operands") != NULL);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_dma_direct_alias)
+{
+    const uint32_t page = RL_ORBIS_PAGE, rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, page, rw), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(0, page * 2, page * 2, page, RL_ORBIS_DIRECT_CACHED_SHARED, DATA), 0);
+    CHECK_EQ(rl_orbis_direct_map(DATA + 8, page * 2, rw, 0, 0, page), 0);
+    CHECK_EQ(rl_orbis_direct_map(DATA + 16, page, rw, 0, page, page), 0);
+    uint64_t src = rl_orbis_ld64(DATA + 8) + page, dst = rl_orbis_ld64(DATA + 16);
+    CHECK(src != dst);
+    uint32_t words[] = { 0xc0055000, 0xe0302000, src, src >> 32, dst, dst >> 32, 0x40000044 };
+    uint32_t pattern[34];
+    for (unsigned i = 0; i < 34; ++i)
+        pattern[i] = 45 + i;
+    CHECK(rl_orbis_write(src, pattern, sizeof pattern));
+    CHECK_EQ(rl_orbis_ld64(src), rl_orbis_ld64(dst));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDmaData", 1), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->ordered_memory = true;
+    for (unsigned offset = 0; offset <= 68; offset += 4) {
+        words[4] = dst + offset;
+        words[5] = (dst + offset) >> 32;
+        CHECK(rl_orbis_write(DATA, words, sizeof words));
+        bool ok = rl_orbis_pm4_run(p, DATA, 7);
+        CHECK_EQ(ok, offset == 68);
+        if (!ok)
+            CHECK(strstr(p->error, "overlap") != NULL);
+        uint32_t got[34];
+        CHECK(rl_orbis_read(dst, got, sizeof got));
+        CHECK_EQ(memcmp(got, pattern, 68), 0);
+        CHECK_EQ(memcmp(got + 17, ok ? pattern : pattern + 17, 68), 0);
+    }
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(rl_orbis_munmap(src - page, page * 2), 0);
+    CHECK_EQ(rl_orbis_munmap(dst, page), 0);
+    CHECK_EQ(rl_orbis_direct_release(0, page * 2), 0);
+}
+
+TEST(orbis_dma_ordered_transfer)
+{
+    enum { src = DATA + 256, dst = DATA + 512, out = DATA + 768, end = DATA + RL_ORBIS_PAGE };
+    uint32_t words[] = {
+        0xc0033700, 0x00100200, src, 0, 0x87654321,
+        0xc0055000, 0xe0302000, src, 0, dst, 0, 0x40000044,
+        0xc0055000, 0xe0302000, dst, 0, out, 0, 0x40000044,
+    };
+    uint32_t pattern[17], guard[19], got[19];
+    for (unsigned i = 0; i < 17; ++i)
+        pattern[i] = i + 100;
+    memset(guard, 0x3c, sizeof guard);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(rl_orbis_map_fixed(end + RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK(rl_orbis_write(DATA, words, sizeof words));
+    CHECK(rl_orbis_write(src, pattern, sizeof pattern));
+    CHECK(rl_orbis_write(dst - 4, guard, sizeof guard));
+    CHECK(rl_orbis_write(out - 4, guard, sizeof guard));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDmaData", 1), 0);
+    CHECK(!rl_orbis_pm4_run(p, DATA + 20, 7));
+    CHECK(strstr(p->error, "ordering") != NULL);
+    p->ordered_memory = true;
+    CHECK(rl_orbis_pm4_run(p, DATA, sizeof words / 4));
+    pattern[0] = 0x87654321;
+    for (unsigned i = dst; i <= out; i += out - dst) {
+        CHECK(rl_orbis_read(i - 4, got, sizeof got));
+        CHECK_EQ(memcmp(got + 1, pattern, sizeof pattern), 0);
+        CHECK_EQ(got[0], guard[0]);
+        CHECK_EQ(got[18], guard[18]);
+    }
+    CHECK(rl_orbis_write(dst - 4, guard, sizeof guard));
+    CHECK(rl_orbis_write(out - 4, guard, sizeof guard));
+    CHECK(rl_orbis_write(end - 64, guard, 64));
+    const struct { unsigned index; uint32_t value; const char *reason; } bad[] = {
+        { 5, 0xc0055001, "opcode 0x50" }, { 6, 0x60302000, "opcode 0x50" },
+        { 11, 68, "opcode 0x50" }, { 11, 0xc0000044, "opcode 0x50" }, { 11, 0x40000040, "opcode 0x50" },
+        { 7, dst - 4, "overlap" }, { 7, dst + 4, "overlap" }, { 7, 0, "address" }, { 9, dst + 1, "address" },
+        { 8, 0x10000, "address" }, { 10, 0x10000, "address" }, { 7, end - 64, "source" },
+        { 9, end - 64, "destination" }, { 9, end + RL_ORBIS_PAGE, "destination" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        CHECK(rl_orbis_write(DATA, words, sizeof words));
+        CHECK(rl_orbis_write(DATA + bad[i].index * 4, &bad[i].value, 4));
+        CHECK(!rl_orbis_pm4_run(p, DATA + 20, 14));
+        CHECK(strstr(p->error, bad[i].reason) != NULL);
+        CHECK(rl_orbis_read(dst - 4, got, sizeof got) && !memcmp(got, guard, sizeof got));
+        CHECK(rl_orbis_read(out - 4, got, sizeof got) && !memcmp(got, guard, sizeof got));
+        CHECK(rl_orbis_read(end - 64, got, 64) && !memcmp(got, guard, 64));
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK(rl_orbis_write(DATA, words, sizeof words));
+    CHECK(!rl_orbis_pm4_run(p, DATA + 20, 7));
+    CHECK(rl_orbis_read(dst - 4, got, sizeof got) && !memcmp(got, guard, sizeof got));
+    rl_orbis_pm4_free(p);
 }
 #endif
 

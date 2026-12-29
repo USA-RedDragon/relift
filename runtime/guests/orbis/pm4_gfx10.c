@@ -18,6 +18,7 @@
  * high, the poll interval and GCR_CNTL.
  */
 #include "pm4.h"
+#include "orbis_int.h"
 #include "surface_gfx10.h"
 
 #include <inttypes.h>
@@ -37,6 +38,22 @@ enum {
     DST_MEM = 0,
     DST_TC_L2 = 1,
 };
+
+static bool dma_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->header != 0xc0055000 || k->count != 6 || k->body[0] != 0xe0302000 || k->body[5] != 0x40000044 ||
+        !p->ordered_memory || p->mec_begin || !rl_orbis_local_control("sceAgcDcbDmaData"))
+        return rl_orbis_pm4_fail(p, k, "opcode 0x50: unverified DMA_DATA form or ordering");
+    uint64_t src = ((uint64_t)k->body[2] << 32) | k->body[1];
+    uint64_t dst = ((uint64_t)k->body[4] << 32) | k->body[3];
+    const char *why = rl_orbis_dma_ranges(src, dst);
+    if (why)
+        return rl_orbis_pm4_fail(p, k, "%s", why);
+    uint8_t data[68];
+    if (!p->read(src, data, sizeof data) || !p->write(dst, data, sizeof data))
+        return rl_orbis_pm4_fail(p, k, "DMA_DATA transfer failed");
+    return true;
+}
 
 static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
@@ -957,6 +974,7 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [0x2F] = num_instances,
         [RL_PM4_DRAW_INDEX_OFFSET_2] = direct_draw,
         [RL_PM4_WRITE_DATA] = write_data,
+        [0x50] = dma_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
         [0x42] = pfp_sync_me,
         [0x46] = event_write,

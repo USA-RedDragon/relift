@@ -716,10 +716,10 @@ uint64_t h_sceAgcDcbDrawIndexIndirectGetSize(rl_orbis_call *k)
     return measured_reservation(k, "sceAgcDcbDrawIndexIndirectGetSize", 0, 20);
 }
 
-/** @brief Zero-length DMA_DATA only. obSCEne de5efc40 agc.c:22488-22494,
- * 22727-22728,22785-22801 and report-20261013-172400:23501-23518,
- * 23802-23808,23851-23857. The isolated all-ones argument 7 probe changes
- * words 2 and 3, not the transfer length. No mapped DMA is inferred. */
+/** @brief obSCEne de5efc40 agc.c:22785-22801,22852-22856 and report-20261013-172400:23804-23889
+ * isolate fields; the combined L2 copy is predicted, not captured. AMD PAL c5e80007
+ * gfx9_plus_merged_f32_me_pm4_packets.h:1153-1292 and gfx9CmdUtil.h:157-176 define
+ * ME, L2 destination LRU, L2 source stream, RAW_WAIT, write confirm and CP_SYNC. */
 uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDmaData";
@@ -727,6 +727,19 @@ uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
     for (unsigned i = 1; i < 6; ++i) {
         nonzero += k->a[i] != 0;
         small += k->a[i] != 0 && k->a[i] <= 255;
+    }
+    if (!k->a[1] && k->a[2] == 3 && !k->a[3] && k->a[5] == 3 && rl_orbis_local_control(name)) {
+        uint64_t s[6];
+        if (!rl_orbis_import_stack_read(k, s, sizeof s))
+            rl_orbis_stop("orbis-agc", "%s: unreadable DMA stack operands", name);
+        if (s[0] != 1 || s[2] != 68 || s[3] != 1 || s[4] || s[5] != 1)
+            rl_orbis_stop("orbis-agc", "%s: unverified DMA transfer operands", name);
+        uint64_t src = s[1], dst = k->a[4];
+        const char *why = rl_orbis_dma_ranges(src, dst);
+        if (why)
+            rl_orbis_stop("orbis-agc", "%s: %s", name, why);
+        const uint32_t copy[] = { 0xc0055000, 0xe0302000, src, src >> 32, dst, dst >> 32, 0x40000044 };
+        return append_dcb(k->a[0], copy, sizeof copy, name);
     }
     if (nonzero && !(nonzero == 1 && k->a[1] == 0x1000)) {
         char reason[96];
