@@ -1221,6 +1221,15 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     Some(px)
 }
 
+fn count_rgb(frame: &[u8], rgb: [u8; 3]) -> usize {
+    frame
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|&&p| p == rgb)
+        .count()
+}
+
 /// coverage-test: 3ds/gpu pica:0x0238 pica:0x0239 pica:0x023A pica:0x023B pica:0x023C pica:0x023D
 #[test]
 fn primitive_restart_breaks_a_strip_or_fan_even_when_written_with_zero() {
@@ -1234,7 +1243,7 @@ fn primitive_restart_breaks_a_strip_or_fan_even_when_written_with_zero() {
         };
         let Some(whole) = render(0) else { return };
         let first = render(4).expect("first-triangle control renders");
-        let painted = |frame: &[u8]| frame.chunks_exact(3).filter(|p| *p == [255, 0, 0]).count();
+        let painted = |frame: &[u8]| count_rgb(frame, [255, 0, 0]);
         assert!(painted(&whole) > 80_000, "uncut topology paints the screen");
         assert!(
             (45_000..51_000).contains(&painted(&first)),
@@ -1270,14 +1279,12 @@ fn strip_draws_after_vertex_state_changes_keep_the_two_complete_triangles() {
             )
         };
         let Some(want) = render(case + 4) else { return };
-        let colors =
-            |frame: &[u8], rgb: [u8; 3]| frame.chunks_exact(3).filter(|p| *p == rgb).count();
-        assert!(colors(&want, [255, 0, 0]) > 15_000);
+        assert!(count_rgb(&want, [255, 0, 0]) > 15_000);
         if change == 0 || change == 3 {
-            assert!(colors(&want, [0, 255, 0]) > 15_000);
+            assert!(count_rgb(&want, [0, 255, 0]) > 15_000);
         } else {
-            assert!(colors(&want, [255, 0, 0]) > 30_000);
-            assert_eq!(colors(&want, [0, 255, 0]), 0);
+            assert!(count_rgb(&want, [255, 0, 0]) > 30_000);
+            assert_eq!(count_rgb(&want, [0, 255, 0]), 0);
         }
         let actual = render(case).expect("both complete strips render");
         assert!(
