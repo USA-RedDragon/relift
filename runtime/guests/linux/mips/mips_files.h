@@ -501,7 +501,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4398, 6065, 5065}, NR_shmdt, MARG_DIRECT},
         {{4396, 6030, 5030}, NR_shmctl, MARG_IPC_REMOVE},
         {{4393, 6062, 5062}, NR_semget, MARG_DIRECT},
-        {{4394, 6064, 5064}, NR_semctl, MARG_IPC_REMOVE},
+        {{4394, 6064, 5064}, NR_semctl, MARG_DIRECT},
         {{0, 6063, 5063}, NR_semop, MARG_DIRECT},
         {{0, 6215, 5214}, NR_semtimedop, MARG_TIME},
         {{4420, 6420, 0}, NR_semtimedop, MARG_DIRECT},

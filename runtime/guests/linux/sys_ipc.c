@@ -82,6 +82,11 @@ static bool mips_compat(void)
     return lx_arch_word == 4 && strncmp(lx_arch_name, "mips", 4) == 0;
 }
 
+static bool mips_versioned_ctl(void)
+{
+    return strncmp(lx_arch_name, "mips64", 6) == 0 || strncmp(lx_arch_name, "mipsn32", 7) == 0;
+}
+
 static int layout(bool v64)
 {
     if (!v64 && strncmp(lx_arch_name, "mips", 4) == 0)
@@ -910,7 +915,26 @@ static bool put_semid(uint64_t addr, int lay, const ns_sema *s)
     memset(b, 0, sizeof b);
     size_t o = put_perm(b, lay, &s->p);
     size_t n;
-    if (lay == LAY_OLD) {
+    if (lay == LAY_MIPS_OLD) {
+        if (lx_arch_word == 4) {
+            w32(b, 28, (uint32_t)s->otime);
+            w32(b, 32, (uint32_t)s->ctime);
+            w16(b, 52, s->nsems);
+            n = 56;
+        } else {
+            w64(b, 32, (uint64_t)s->otime);
+            w64(b, 40, (uint64_t)s->ctime);
+            w16(b, 80, s->nsems);
+            n = 88;
+        }
+    } else if (mips_compat()) {
+        w32(b, o, (uint32_t)s->otime);
+        w32(b, o + 4, (uint32_t)s->ctime);
+        w32(b, o + 8, s->nsems);
+        w32(b, o + 12, (uint32_t)((uint64_t)s->otime >> 32));
+        w32(b, o + 16, (uint32_t)((uint64_t)s->ctime >> 32));
+        n = 56;
+    } else if (lay == LAY_OLD) {
         w32(b, 16, (uint32_t)s->otime);
         w32(b, 20, (uint32_t)s->ctime);
         w16(b, 40, s->nsems);
@@ -1699,7 +1723,7 @@ static int64_t sys_msgctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     int32_t cmd = (int32_t)a[1];
-    if (strncmp(lx_arch_name, "mips64", 6) == 0 || strncmp(lx_arch_name, "mipsn32", 7) == 0)
+    if (mips_versioned_ctl())
         return do_msgctl((int32_t)a[0], cmd & ~IPC_64, a[2], CTL_MUX, (cmd & IPC_64) != 0);
     return do_msgctl((int32_t)a[0], cmd, a[2], lx_arch_word == 4 && !mips_compat() ? CTL_I386 : CTL_NATIVE, true);
 }
@@ -1715,7 +1739,15 @@ static int64_t sys_semctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    return do_semctl((int32_t)a[0], (int32_t)a[1], (int32_t)a[2], a[3], lx_arch_word == 4 ? CTL_I386 : CTL_NATIVE, true);
+    int32_t cmd = (int32_t)a[2];
+    if (mips_versioned_ctl()) {
+        uint64_t arg = a[3];
+        if ((cmd & ~IPC_64) == SETVAL && lx_arch_word == 8 && lx_arch_big)
+            arg >>= 32;
+        return do_semctl((int32_t)a[0], (int32_t)a[1], cmd & ~IPC_64, arg, CTL_MUX, (cmd & IPC_64) != 0);
+    }
+    int ctl = lx_arch_word == 4 && !mips_compat() ? CTL_I386 : CTL_NATIVE;
+    return do_semctl((int32_t)a[0], (int32_t)a[1], cmd, a[3], ctl, true);
 }
 
 static int64_t sys_semtimedop(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

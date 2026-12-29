@@ -578,6 +578,108 @@ static void wake(bool sending, bool time64)
     drop_dir();
 }
 
+#if defined(RL_MQ_MIPS)
+TEST(mq_wake_mips_sysv_semaphore_control)
+{
+    const mq_abi *abi = queue_abi();
+    CHECK(abi != NULL);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t get = abi->open == 4271 ? 4393 : abi->open == 6234 ? 6062 : 5062;
+    uint32_t ctl = get == 4393 ? 4394 : get + 2;
+    uint32_t timed = get == 4393 ? 4420 : get == 6062 ? 6215 : 5214;
+    uint32_t op = get == 4393 ? timed : get + 1;
+    unsigned version = get == 4393 ? 0 : 0x100, width = lx_arch_word;
+    unsigned shift = width == 8 && lx_arch_big ? 32 : 0;
+    uint64_t ds = NAME + 512, vals = NAME + 256, ts = NAME + 320;
+    int64_t id = lx_arch_syscall(c, mem, get, (uint64_t[6]){ 0, 2, 0600 });
+    CHECK(id >= 0);
+    uint64_t q = (uint64_t)id, idx = q % 32768;
+    uint32_t mode;
+    uint16_t v;
+    int64_t times[2];
+    for (unsigned ver = version;; ver = 0) {
+        unsigned time = ver || !version ? (width == 4 ? 36 : 48) : (width == 4 ? 28 : 32);
+        unsigned size = width == 4 ? 56 : 88;
+        memset(mem + ds, 0xa5, size + 1);
+        CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, ver | 2, ds }), 0);
+        CHECK_EQ(mem[ds + size], 0xa5);
+        CHECK_EQ(mem[ds + size - 1], 0);
+        CHECK(lx_get_u32(ds + 20, &mode));
+        CHECK_EQ(mode, 0600);
+        CHECK(lx_get_longs(ds + time, times, 2));
+        CHECK_EQ(times[0], 0);
+        CHECK(times[1] > 0);
+        if (ver || !version) {
+            int64_t n;
+            CHECK(lx_get_longs(ds + time + 2 * width, &n, 1));
+            CHECK_EQ(n, 2);
+        } else {
+            CHECK(lx_get_u16(ds + (width == 4 ? 52 : 80), &v));
+            CHECK_EQ(v, 2);
+        }
+        CHECK(lx_put_u32(ds + 20, ver ? 0600 : 0640));
+        CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, ver | 1, ds }), 0);
+        if (!ver)
+            break;
+    }
+    if (!version)
+        CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 0x102, ds }), -L_EINVAL);
+    const unsigned pointers[] = { 1, 2, 13, 17 };
+    for (size_t i = 0; i < sizeof pointers / sizeof *pointers; i++)
+        CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, version | pointers[i], 8 }), -L_EFAULT);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 999 }), -L_EINVAL);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 16, UINT64_C(32768) << shift }), -L_ERANGE);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 16, UINT64_C(7) << shift }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 12 }), 7);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 11 }), lx.pid);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 14 }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 15 }), 0);
+    CHECK(lx_put_u16(vals, 3) && lx_put_u16(vals + 2, 5));
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 17, vals }), 0);
+    memset(mem + vals, 0, 6);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 13, vals }), 0);
+    CHECK(lx_get_u16(vals, &v) && v == 3);
+    CHECK(lx_get_u16(vals + 2, &v) && v == 5);
+    CHECK(lx_put_u16(vals, 2) && lx_put_u16(vals + 2, (uint16_t)-1) && lx_put_u16(vals + 4, 04000));
+    uint64_t args[6] = { q, vals, 1 };
+    CHECK_EQ(lx_arch_syscall(c, mem, op, args), -L_EFBIG);
+    CHECK(lx_put_u16(vals, 0) && lx_put_u16(vals + 2, (uint16_t)-4));
+    CHECK_EQ(lx_arch_syscall(c, mem, op, args), -L_EAGAIN);
+    CHECK(lx_put_u16(vals + 4, 0));
+    memset(mem + ts, 0, 16);
+    args[3] = ts;
+    CHECK_EQ(lx_arch_syscall(c, mem, timed, args), -L_EAGAIN);
+    if (get == 6062)
+        CHECK_EQ(lx_arch_syscall(c, mem, 6420, args), -L_EAGAIN);
+    CHECK(lx_put_u16(vals + 2, (uint16_t)-3));
+    args[3] = 0;
+    CHECK_EQ(lx_arch_syscall(c, mem, op, args), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, 12 }), 0);
+    for (unsigned cmd = 18; cmd <= 20; cmd += 2) {
+        CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ idx, 0, version | cmd, ds }), id);
+        CHECK(lx_get_u32(ds + 20, &mode) && mode == 0640);
+        CHECK(lx_get_longs(ds + (width == 4 ? 36 : 48), times, 2) && times[0] > 0);
+    }
+    for (unsigned cmd = 3; cmd <= 19; cmd += 16) {
+        memset(mem + ds, 0xa5, 41);
+        CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ 0, 0, version | cmd, ds }), idx);
+        uint32_t info[10];
+        CHECK(lx_get_u32s(ds, info, 10));
+        CHECK_EQ(info[8], 32767);
+        CHECK_EQ(mem[ds + 40], 0xa5);
+        if (cmd == 19) {
+            CHECK_EQ(info[7], 1);
+            CHECK_EQ(info[9], 2);
+        }
+    }
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, ctl, (uint64_t[6]){ q, 0, version | 2, ds }), -L_EINVAL);
+    drop_dir();
+}
+#endif
+
 TEST(mq_wake_sender) { wake(true, false); }
 TEST(mq_wake_receiver) { wake(false, false); }
 TEST(mq_wake_sender_time64)

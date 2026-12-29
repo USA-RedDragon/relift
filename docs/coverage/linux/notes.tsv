@@ -91,9 +91,9 @@ syscalls-mips-n64	partial	5066 5067 5068 5069	Private queues, priority receive, 
 syscalls-mips-o32	partial	4395 4396 4397 4398	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
 syscalls-mips-n32	partial	6028 6029 6030 6065	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
 syscalls-mips-n64	partial	5028 5029 5030 5065	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
-syscalls-mips-o32	partial	4393 4394 4420	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
-syscalls-mips-n32	partial	6062 6063 6064 6215 6420	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
-syscalls-mips-n64	partial	5062 5063 5064 5214	One private semaphore, immediate zero wait and IPC_RMID. No blocking or other control commands tested.
+syscalls-mips-o32	partial	4393 4394 4420	Private sets, timed and immediate operations, scalar and array controls, info, stat and removal in both byte orders. WASI keeps a process-local namespace and cannot wake another process.
+syscalls-mips-n32	partial	6062 6063 6064 6215 6420	Private sets, timed and immediate operations, scalar and array controls, info, stat and removal in both byte orders. WASI keeps a process-local namespace and cannot wake another process.
+syscalls-mips-n64	partial	5062 5063 5064 5214	Private sets, timed and immediate operations, scalar and array controls, info, stat and removal in both byte orders. WASI keeps a process-local namespace and cannot wake another process.
 syscalls-mips-o32	partial	4037 4195 4196 4197 4266 4421	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
 syscalls-mips-n32	partial	6014 6060 6125 6126 6229 6421	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
 syscalls-mips-n64	partial	5014 5060 5125 5126 5225	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
