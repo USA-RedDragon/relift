@@ -1,0 +1,97 @@
+index_hex	row_id	instruction	input	omod	clamp	decision
+00000000	vop3:0x103	ADD_F32	-0 + -0	1	0	baseline must be 80000000
+00000001	vop3:0x103	ADD_F32	-0 + -0	2	0	does scaling preserve -0 relative to the baseline?
+00000002	vop3:0x103	ADD_F32	-0 + -0	4	0	does scaling preserve -0 relative to the baseline?
+00000003	vop3:0x103	ADD_F32	-0 + -0	0.5	0	does scaling preserve -0 relative to the baseline?
+00000004	vop3:0x103	ADD_F32	-0 + -0	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000005	vop3:0x103	ADD_F32	-0 + -0	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000006	vop3:0x103	ADD_F32	-0 + -0	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000007	vop3:0x103	ADD_F32	-0 + -0	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000008	vop3:0x104	SUB_F32	-0 - +0	1	0	baseline must be 80000000
+00000009	vop3:0x104	SUB_F32	-0 - +0	2	0	does scaling preserve -0 relative to the baseline?
+0000000a	vop3:0x104	SUB_F32	-0 - +0	4	0	does scaling preserve -0 relative to the baseline?
+0000000b	vop3:0x104	SUB_F32	-0 - +0	0.5	0	does scaling preserve -0 relative to the baseline?
+0000000c	vop3:0x104	SUB_F32	-0 - +0	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000000d	vop3:0x104	SUB_F32	-0 - +0	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000000e	vop3:0x104	SUB_F32	-0 - +0	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000000f	vop3:0x104	SUB_F32	-0 - +0	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000010	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	1	0	baseline must be 80000000
+00000011	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	2	0	does scaling preserve -0 relative to the baseline?
+00000012	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	4	0	does scaling preserve -0 relative to the baseline?
+00000013	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	0.5	0	does scaling preserve -0 relative to the baseline?
+00000014	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000015	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000016	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000017	vop3:0x105	SUBREV_F32	-0 - +0 (reversed)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000018	vop3:0x108	MUL_F32	-0 × 1	1	0	baseline must be 80000000
+00000019	vop3:0x108	MUL_F32	-0 × 1	2	0	does scaling preserve -0 relative to the baseline?
+0000001a	vop3:0x108	MUL_F32	-0 × 1	4	0	does scaling preserve -0 relative to the baseline?
+0000001b	vop3:0x108	MUL_F32	-0 × 1	0.5	0	does scaling preserve -0 relative to the baseline?
+0000001c	vop3:0x108	MUL_F32	-0 × 1	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000001d	vop3:0x108	MUL_F32	-0 × 1	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000001e	vop3:0x108	MUL_F32	-0 × 1	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000001f	vop3:0x108	MUL_F32	-0 × 1	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000020	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	1	0	baseline must be 80000000
+00000021	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	2	0	does scaling preserve -0 relative to the baseline?
+00000022	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	4	0	does scaling preserve -0 relative to the baseline?
+00000023	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	0.5	0	does scaling preserve -0 relative to the baseline?
+00000024	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000025	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000026	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000027	vop3:0x10d	MIN_LEGACY_F32	min(-0,+1)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000028	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	1	0	baseline must be 80000000
+00000029	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	2	0	does scaling preserve -0 relative to the baseline?
+0000002a	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	4	0	does scaling preserve -0 relative to the baseline?
+0000002b	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	0.5	0	does scaling preserve -0 relative to the baseline?
+0000002c	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000002d	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000002e	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000002f	vop3:0x10e	MAX_LEGACY_F32	max(-0,-1)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000030	vop3:0x10f	MIN_F32	min(-0,+1)	1	0	baseline must be 80000000
+00000031	vop3:0x10f	MIN_F32	min(-0,+1)	2	0	does scaling preserve -0 relative to the baseline?
+00000032	vop3:0x10f	MIN_F32	min(-0,+1)	4	0	does scaling preserve -0 relative to the baseline?
+00000033	vop3:0x10f	MIN_F32	min(-0,+1)	0.5	0	does scaling preserve -0 relative to the baseline?
+00000034	vop3:0x10f	MIN_F32	min(-0,+1)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000035	vop3:0x10f	MIN_F32	min(-0,+1)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000036	vop3:0x10f	MIN_F32	min(-0,+1)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000037	vop3:0x10f	MIN_F32	min(-0,+1)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000038	vop3:0x110	MAX_F32	max(-0,-1)	1	0	baseline must be 80000000
+00000039	vop3:0x110	MAX_F32	max(-0,-1)	2	0	does scaling preserve -0 relative to the baseline?
+0000003a	vop3:0x110	MAX_F32	max(-0,-1)	4	0	does scaling preserve -0 relative to the baseline?
+0000003b	vop3:0x110	MAX_F32	max(-0,-1)	0.5	0	does scaling preserve -0 relative to the baseline?
+0000003c	vop3:0x110	MAX_F32	max(-0,-1)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000003d	vop3:0x110	MAX_F32	max(-0,-1)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000003e	vop3:0x110	MAX_F32	max(-0,-1)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000003f	vop3:0x110	MAX_F32	max(-0,-1)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000040	vop3:0x1a1	TRUNC_F32	trunc(-0)	1	0	baseline must be 80000000
+00000041	vop3:0x1a1	TRUNC_F32	trunc(-0)	2	0	does scaling preserve -0 relative to the baseline?
+00000042	vop3:0x1a1	TRUNC_F32	trunc(-0)	4	0	does scaling preserve -0 relative to the baseline?
+00000043	vop3:0x1a1	TRUNC_F32	trunc(-0)	0.5	0	does scaling preserve -0 relative to the baseline?
+00000044	vop3:0x1a1	TRUNC_F32	trunc(-0)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000045	vop3:0x1a1	TRUNC_F32	trunc(-0)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000046	vop3:0x1a1	TRUNC_F32	trunc(-0)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000047	vop3:0x1a1	TRUNC_F32	trunc(-0)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000048	vop3:0x1a2	CEIL_F32	ceil(-0)	1	0	baseline must be 80000000
+00000049	vop3:0x1a2	CEIL_F32	ceil(-0)	2	0	does scaling preserve -0 relative to the baseline?
+0000004a	vop3:0x1a2	CEIL_F32	ceil(-0)	4	0	does scaling preserve -0 relative to the baseline?
+0000004b	vop3:0x1a2	CEIL_F32	ceil(-0)	0.5	0	does scaling preserve -0 relative to the baseline?
+0000004c	vop3:0x1a2	CEIL_F32	ceil(-0)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000004d	vop3:0x1a2	CEIL_F32	ceil(-0)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000004e	vop3:0x1a2	CEIL_F32	ceil(-0)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000004f	vop3:0x1a2	CEIL_F32	ceil(-0)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000050	vop3:0x1a3	RNDNE_F32	roundEven(-0)	1	0	baseline must be 80000000
+00000051	vop3:0x1a3	RNDNE_F32	roundEven(-0)	2	0	does scaling preserve -0 relative to the baseline?
+00000052	vop3:0x1a3	RNDNE_F32	roundEven(-0)	4	0	does scaling preserve -0 relative to the baseline?
+00000053	vop3:0x1a3	RNDNE_F32	roundEven(-0)	0.5	0	does scaling preserve -0 relative to the baseline?
+00000054	vop3:0x1a3	RNDNE_F32	roundEven(-0)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000055	vop3:0x1a3	RNDNE_F32	roundEven(-0)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000056	vop3:0x1a3	RNDNE_F32	roundEven(-0)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000057	vop3:0x1a3	RNDNE_F32	roundEven(-0)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
+00000058	vop3:0x1a4	FLOOR_F32	floor(-0)	1	0	baseline must be 80000000
+00000059	vop3:0x1a4	FLOOR_F32	floor(-0)	2	0	does scaling preserve -0 relative to the baseline?
+0000005a	vop3:0x1a4	FLOOR_F32	floor(-0)	4	0	does scaling preserve -0 relative to the baseline?
+0000005b	vop3:0x1a4	FLOOR_F32	floor(-0)	0.5	0	does scaling preserve -0 relative to the baseline?
+0000005c	vop3:0x1a4	FLOOR_F32	floor(-0)	1	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000005d	vop3:0x1a4	FLOOR_F32	floor(-0)	2	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000005e	vop3:0x1a4	FLOOR_F32	floor(-0)	4	1	does CLAMP preserve -0 relative to the same unclamped scale?
+0000005f	vop3:0x1a4	FLOOR_F32	floor(-0)	0.5	1	does CLAMP preserve -0 relative to the same unclamped scale?
