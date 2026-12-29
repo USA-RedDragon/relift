@@ -63,9 +63,9 @@ syscalls-mips-n64	partial	5062 5063 5064 5214	One private semaphore, immediate z
 syscalls-mips-o32	partial	4037 4195 4196 4197 4266 4421	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
 syscalls-mips-n32	partial	6014 6060 6125 6126 6229 6421	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
 syscalls-mips-n64	partial	5014 5060 5125 5126 5225	Self-directed SIGUSR1 and blocked SIGUSR2, mask and pending bits, process and thread delivery and timed consumption. No general handler coverage.
-syscalls-mips-o32	partial	4271 4272 4276	Exclusive open, unlink while open and nonblocking flag exchange tested; per-user charges and descriptor lifetime still need proof.
-syscalls-mips-n32	partial	6234 6235 6239	Exclusive open, unlink while open and nonblocking flag exchange tested; per-user charges and descriptor lifetime still need proof.
-syscalls-mips-n64	partial	5230 5231 5235	Exclusive open, unlink while open and nonblocking flag exchange tested; per-user charges and descriptor lifetime still need proof.
+syscalls-mips-o32	partial	4271	Real-UID charges and duplicate lifetime tested. On Windows a plain file does not reflect queue readiness; unsupported MIPS open flags stop.
+syscalls-mips-n32	partial	6234	Real-UID charges and duplicate lifetime tested. On Windows a plain file does not reflect queue readiness; unsupported MIPS open flags stop.
+syscalls-mips-n64	partial	5230	Real-UID charges and duplicate lifetime tested. On Windows a plain file does not reflect queue readiness; unsupported MIPS open flags stop.
 syscalls-mips-o32	partial	4275	Only deregistration with a null event; notification requests stop.
 syscalls-mips-n32	partial	6238	Only deregistration with a null event; notification requests stop.
 syscalls-mips-n64	partial	5234	Only deregistration with a null event; notification requests stop.

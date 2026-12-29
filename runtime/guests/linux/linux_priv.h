@@ -96,6 +96,11 @@ typedef struct lx_fd {
 #define LX_RECORDS_FANOTIFY 6
 /** @brief It is a fanotify group made without CAP_SYS_ADMIN: inode marks only. */
 #define LX_RECORDS_FANOTIFY_UNPRIV 7
+/** @brief POSIX queue description; close cancels this process's notification. */
+#define LX_RECORDS_MQ 8
+
+/** @brief Flush a queue descriptor, retaining its host handle while a call still pins it. */
+int64_t lx_mq_close(int host, bool pinned);
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {

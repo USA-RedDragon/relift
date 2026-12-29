@@ -598,7 +598,9 @@ static int64_t drop_fd(int fd)
     if (slot->virt && lx.pending_lib == slot->virt)
         lx.pending_lib = NULL;
     int64_t result = 0;
-    if (!slot->inflight)
+    if (slot->records == LX_RECORDS_MQ)
+        result = lx_mq_close(slot->host, slot->inflight != NULL);
+    else if (!slot->inflight)
         result = dispose(slot);
     else if (slot->dir)
         hio_dir_close(slot->dir);

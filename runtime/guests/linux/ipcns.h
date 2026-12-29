@@ -15,6 +15,7 @@
 #include "linux_priv.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief The capacities of the namespace: the most objects of each kind, records and waiters. */
@@ -139,9 +140,11 @@ typedef struct ns_mq {
     uint8_t used;
     uint8_t unlinked;
     char name[256];
+    /** @brief In former padding: old queues without a recorded creator fall back to their inode owner. */
+    uint8_t has_charge_uid;
     uint32_t mode, uid, gid;
     int64_t maxmsg, msgsize, curmsgs;
-    /** @brief The bytes charged to uid's RLIMIT_MSGQUEUE. */
+    /** @brief The bytes charged to the creator's RLIMIT_MSGQUEUE. */
     uint64_t charge;
     uint32_t head;
     /** @brief mq_notify's registration: owner pid (0 none), its image token, sigev_notify, signal and value. */
@@ -201,7 +204,12 @@ typedef struct ipc_ns {
     ns_waiter wait[NS_WAITMAX];
     ns_out out[NS_OUTMAX];
     ns_proc proc[NS_PROCMAX];
+    /** @brief Real UIDs at creation, stored in the gap before the page-aligned heap. */
+    uint32_t mq_charge_uid[NS_MQMAX];
 } ipc_ns;
+
+_Static_assert(offsetof(ns_mq, mode) == 260, "keep existing queue fields in place");
+_Static_assert((offsetof(ipc_ns, mq_charge_uid) + 4095) / 4096 == (sizeof(ipc_ns) + 4095) / 4096, "keep the namespace heap in place");
 
 /** @brief Locks the namespace (opening it on first use) and drops what dead processes left: the namespace, or NULL with *err set. */
 ipc_ns *ns_lock(int64_t *err);

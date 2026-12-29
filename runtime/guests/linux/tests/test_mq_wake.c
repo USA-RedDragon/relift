@@ -15,6 +15,7 @@
 #define RL_MQ_MIPS 1
 #endif
 #include "arch.h"
+#include "compat.h"
 #include "gorder.h"
 #include "ipcns.h"
 #include "lxmisc.h"
@@ -172,7 +173,7 @@ typedef struct mq_abi {
     uint32_t open, send, send64, create;
 } mq_abi;
 
-static void wake(bool sending, bool time64)
+static const mq_abi *queue_abi(void)
 {
     static const mq_abi calls[] = {
         { "aarch64", 180, 182, 0, L_O_CREAT },
@@ -189,10 +190,86 @@ static void wake(bool sending, bool time64)
         { "mips64", 5230, 5232, 0, 0x100 },
         { "mips64el", 5230, 5232, 0, 0x100 },
     };
-    const mq_abi *abi = NULL;
     for (size_t i = 0; i < sizeof calls / sizeof calls[0]; i++)
         if (!strcmp(lx_arch_name, calls[i].name))
-            abi = &calls[i];
+            return &calls[i];
+    return NULL;
+}
+
+TEST(mq_wake_charge_and_descriptor_lifetime)
+{
+    const mq_abi *abi = queue_abi();
+    CHECK(abi != NULL);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t nonblock = abi->create == 0x100 ? 0x80 : L_O_NONBLOCK;
+    uint64_t create[6] = { NAME, abi->create | L_O_RDWR, 0600, ATTR };
+    uint64_t unlink_args[6] = { NAME };
+    uint64_t info = ATTR + 64, change = ATTR + 144;
+    int64_t attrs[8] = { 0, 1, 32 };
+    CHECK(lx_put_longs(ATTR, attrs, 8));
+    strcpy((char *)mem + NAME, "owner");
+    lx.rlim[12][0] = 128;
+    lx_cred *cr = lx_cred_cur();
+    cr->uid = 100;
+    cr->fsuid = 101;
+    int64_t fd = lx_arch_syscall(c, mem, abi->open, create);
+    CHECK(fd >= 0);
+    int64_t copy = lx_dispatch(c, mem, NR_dup, (uint64_t[6]){ (uint64_t)fd });
+    CHECK(copy >= 0);
+    cr->effective = 0;
+    cr->fsuid = 102;
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 1, unlink_args), -L_EPERM);
+    cr->fsuid = 101;
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 1, unlink_args), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 1, unlink_args), -L_ENOENT);
+    strcpy((char *)mem + NAME, "bad/name");
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 1, unlink_args), -L_EACCES);
+    strcpy((char *)mem + NAME, "owner");
+    uint64_t exchange[6] = { (uint64_t)copy, change, info };
+    attrs[0] = 1;
+    CHECK(lx_put_longs(change, attrs, 8));
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 5, exchange), -L_EINVAL);
+    attrs[0] = nonblock;
+    memset(mem + info, 0xa5, 8 * lx_arch_word + 1);
+    CHECK(lx_put_longs(change, attrs, 8));
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 5, exchange), 0);
+    CHECK(lx_get_longs(info, attrs, 8));
+    CHECK_EQ(attrs[0], 0);
+    CHECK_EQ(attrs[1], 1);
+    CHECK_EQ(attrs[2], 32);
+    CHECK_EQ(attrs[3], 0);
+    for (unsigned i = 4; i < 8; i++)
+        CHECK_EQ(attrs[i], 0);
+    CHECK_EQ(mem[info + 8 * lx_arch_word], 0xa5);
+    exchange[0] = (uint64_t)fd;
+    exchange[1] = 0;
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 5, exchange), 0);
+    CHECK(lx_get_longs(info, attrs, 8));
+    CHECK_EQ(attrs[0], nonblock);
+    exchange[1] = change;
+    exchange[2] = 0;
+    attrs[0] = 0;
+    CHECK(lx_put_longs(change, attrs, 8));
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 5, exchange), 0);
+    exchange[1] = 0;
+    exchange[2] = info;
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 5, exchange), 0);
+    CHECK(lx_get_longs(info, attrs, 8));
+    CHECK_EQ(attrs[0], 0);
+    CHECK_EQ(lx_dispatch(c, mem, NR_close, (uint64_t[6]){ (uint64_t)fd }), 0);
+    cr->fsuid = cr->euid = 102;
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open, create), -L_EMFILE);
+    CHECK_EQ(lx_dispatch(c, mem, NR_close, (uint64_t[6]){ (uint64_t)copy }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 5, exchange), -L_EBADF);
+    CHECK(lx_arch_syscall(c, mem, abi->open, create) >= 0);
+    drop_dir();
+}
+
+static void wake(bool sending, bool time64)
+{
+    const mq_abi *abi = queue_abi();
     CHECK(abi != NULL);
     uint32_t send = time64 ? abi->send64 : abi->send;
     if (!send)

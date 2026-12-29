@@ -750,6 +750,66 @@ static void sigevent(uint64_t a, uint64_t value, int32_t signo, int32_t notify)
     memcpy(at(a + 12), &notify, 4);
 }
 
+TEST(mq_charge_follows_creator_real_uid_not_file_owner_or_effective_uid)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = scratch(c), attr = m + 256;
+    wr64(attr + 8, 1);
+    wr64(attr + 16, 32);
+    lx.rlim[12][0] = 128;
+    lx_cred *cr = lx_cred_cur();
+    cr->uid = 100;
+    cr->fsuid = 101;
+    int64_t fd = mq_open_at(c, m, "charge", L_O_CREAT | L_O_RDWR, attr);
+    CHECK(fd >= 0);
+    cr->fsuid = cr->euid = 102;
+    CHECK_EQ(mq_open_at(c, m, "second", L_O_CREAT | L_O_RDWR, attr), -L_EMFILE);
+    cr->uid = 103;
+    CHECK(mq_open_at(c, m, "other", L_O_CREAT | L_O_RDWR, attr) >= 0);
+    drop_dir();
+}
+
+TEST(mq_charge_lasts_until_the_final_duplicate_of_an_unlinked_queue_closes)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = scratch(c), attr = m + 256;
+    wr64(attr + 8, 1);
+    wr64(attr + 16, 32);
+    lx.rlim[12][0] = 128;
+    int64_t fd = mq_open_at(c, m, "charge", L_O_CREAT | L_O_RDWR, attr);
+    CHECK(fd >= 0);
+    int64_t copy = sys(c, NR_dup, (uint64_t)fd, 0, 0, 0, 0, 0);
+    CHECK(copy >= 0);
+    CHECK_EQ(sys(c, NR_mq_unlink, m, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)fd, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(mq_open_at(c, m, "second", L_O_CREAT | L_O_RDWR, attr), -L_EMFILE);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)copy, 0, 0, 0, 0, 0), 0);
+    CHECK(mq_open_at(c, m, "second", L_O_CREAT | L_O_RDWR, attr) >= 0);
+    drop_dir();
+}
+
+TEST(mq_close_duplicate_deregisters_only_the_matching_queue)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = scratch(c), ev = m + 256;
+    sigevent(ev, 0, 0, 1);
+    int64_t fd = mq_open_at(c, m, "notify", L_O_CREAT | L_O_RDWR, 0);
+    int64_t other = mq_open_at(c, m, "other", L_O_CREAT | L_O_RDWR, 0);
+    CHECK(fd >= 0 && other >= 0);
+    int64_t copy = sys(c, NR_dup, (uint64_t)fd, 0, 0, 0, 0, 0);
+    CHECK(copy >= 0);
+    CHECK_EQ(sys(c, NR_mq_notify, (uint64_t)fd, ev, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)other, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mq_notify, (uint64_t)copy, ev, 0, 0, 0, 0), -L_EBUSY);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)copy, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mq_notify, (uint64_t)fd, ev, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_close, (uint64_t)fd, 0, 0, 0, 0, 0), 0);
+    drop_dir();
+}
+
 /** @brief Waits up to 5 s for signal sig to be pending and takes it: its siginfo. */
 static int take(int sig, uint8_t info[L_SIGINFO_BYTES])
 {

@@ -238,6 +238,7 @@ static int64_t sys_mq_open(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     } else if (!(oflag & L_O_CREAT)) {
         r = -L_ENOENT;
     } else {
+        ns_mqd_collect(-1);
         uint32_t used = 0;
         for (uint32_t i = 0; i < NS_MQMAX; i++)
             used += ns->mq[i].used;
@@ -246,9 +247,11 @@ static int64_t sys_mq_open(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         const lx_cred *cr = lx_cred_cur();
         uint64_t limit = lx.rlim[LX_RLIMIT_MSGQUEUE][0];
         uint64_t charged = 0;
-        for (uint32_t i = 0; i < NS_MQMAX; i++)
-            if (ns->mq[i].used && ns->mq[i].uid == cr->euid)
-                charged += ns->mq[i].charge;
+        for (uint32_t i = 0; i < NS_MQMAX; i++) {
+            const ns_mq *queue = &ns->mq[i];
+            if (queue->used && (queue->has_charge_uid ? ns->mq_charge_uid[i] : queue->uid) == cr->uid)
+                charged += queue->charge;
+        }
         uint64_t bytes = maxmsg > 0 && msgsize > 0 ? mq_bytes(maxmsg, msgsize) : 0;
         if (used >= NS_MQMAX && !cap)
             r = -L_ENOSPC;
@@ -276,6 +279,8 @@ static int64_t sys_mq_open(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             m->maxmsg = maxmsg;
             m->msgsize = msgsize;
             m->charge = bytes;
+            ns->mq_charge_uid[q] = cr->uid;
+            m->has_charge_uid = 1;
             made = true;
         }
     }
@@ -292,7 +297,9 @@ static int64_t sys_mq_open(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     ns_unlock();
     if (r < 0)
         return r;
-    r = lx_fd_install(host, true);
+    lx_mutex_lock(&lx_big);
+    r = lx_fd_install_records_locked(host, true, LX_RECORDS_MQ);
+    lx_mutex_unlock(&lx_big);
     if (r < 0) {
         ns = ns_lock(&e);
         if (ns) {
@@ -354,6 +361,28 @@ static int64_t find_desc(ipc_ns *ns, uint64_t dev, uint64_t ino)
         if (ns->mqd[d].used && ns->mqd[d].dev == dev && ns->mqd[d].ino == ino)
             return d;
     return -L_EBADF;
+}
+
+int64_t lx_mq_close(int host, bool pinned)
+{
+    l_stat st;
+    int64_t e;
+    ipc_ns *ns = hio_fstat(host, &st) == 0 ? ns_lock(&e) : NULL;
+    int64_t d = ns ? find_desc(ns, st.st_dev, st.st_ino) : -1;
+    int64_t result = pinned ? 0 : hio_close(host);
+    if (d >= 0) {
+        uint32_t q = ns->mqd[d].mq;
+        ns_mq *m = &ns->mq[q];
+        if (m->notify_pid == ns_pid() && m->notify_token == ns_token()) {
+            m->notify_pid = 0;
+            ns_changed();
+        }
+        if (!pinned)
+            ns_mqd_collect((int32_t)q);
+    }
+    if (ns)
+        ns_unlock();
+    return result;
 }
 
 static bool desc_nonblock(const ns_mqd *x, int host)
