@@ -751,6 +751,12 @@ jobs:
         if: matrix.part == 'tools'
         run: scripts/ci/apt-install.sh gdb
 
+      - name: Build pinned NASM for the dav1d assembly in e2e_diff
+        if: matrix.part == 'tools'
+        run: |
+          bash scripts/toolchain/nasm/build.sh linux-x64 "$RUNNER_TEMP/nasm" "$RUNNER_TEMP/nasm-bin"
+          echo "RELIFT_NASM=$RUNNER_TEMP/nasm-bin/nasm-linux-x64" >> "$GITHUB_ENV"
+
       - name: Fail every test that cannot run instead of skipping it
         if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest'
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
