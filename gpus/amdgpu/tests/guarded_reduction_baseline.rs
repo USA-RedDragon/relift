@@ -43,6 +43,16 @@ fn drive(spv: &[u32], host_threads: [u32; 3]) -> Vec<u32> {
 }
 
 fn drive_window(spv: &[u32], host_threads: [u32; 3], user: [u32; 4], window: &[u32]) -> Memory {
+    drive_pages(spv, host_threads, user, window, [1, 0, 0])
+}
+
+fn drive_pages(
+    spv: &[u32],
+    host_threads: [u32; 3],
+    user: [u32; 4],
+    window: &[u32],
+    rights: [u32; 3],
+) -> Memory {
     let env = Env {
         uniforms: [((0, 0), 0x10000), ((0, 1), 0x20000)].into_iter().collect(),
         denorm: Denorm::Preserve,
@@ -61,7 +71,7 @@ fn drive_window(spv: &[u32], host_threads: [u32; 3], user: [u32; 4], window: &[u
     let mut abi = [0; 45];
     abi[..4].copy_from_slice(&user);
     abi[36] = 0x4000;
-    abi[42] = 1;
+    abi[42..].copy_from_slice(&rights);
     let regions = vec![(0x10000, words(&abi)), (0x20000, words(window))];
     run_workgroup(
         spv,
@@ -74,6 +84,52 @@ fn drive_window(spv: &[u32], host_threads: [u32; 3], user: [u32; 4], window: &[u
     )
     .unwrap()
     .mem
+}
+
+#[test]
+fn wave_zero_claims_the_first_miss_before_wave_one() {
+    let raw = [
+        0xd7460000, 0x04010e04, 0x7d840080, 0xbf860003, 0xf4000400, 0xfa000000, 0xbf820002,
+        0xf4000400, 0xfa000004, 0xbf8cc07f, 0x7e020210, 0xf40c0201, 0xfa000010, 0xbf8cc07f,
+        0xf0200100, 0x00020100, 0xbf810000,
+    ];
+    let guest = Isa::Ps5.decode_all(&raw).unwrap();
+    let options = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::compute_wave(4, [128, 1, 1], 1, 0)
+    };
+    let spv = lower_ps5_live_v2(&guest, &options).unwrap();
+    assert!(
+        spv.windows(6)
+            .any(|op| op[0] == 0x0006_0010 && op[2..] == [17, 64, 1, 1])
+    );
+    for count in [0, 1, 2] {
+        let mut window = vec![0; 8192];
+        window[4..12].copy_from_slice(&[
+            0x80,
+            0xc160_0000,
+            0x3ff,
+            0x8000_0204,
+            0,
+            0x0070_0000,
+            0,
+            0,
+        ]);
+        window.extend(1..=count);
+        let mut run = drive_pages(&spv, [64, 1, 1], [0xc000, 0, 0x4000, 0], &window, [0, 2, 0]);
+        let record = [38, 39, 40, 41].map(|word| run.read(0x10000 + 4 * word, 4));
+        if count < 2 {
+            assert_eq!(record, [1, 0xc000 + 4 * u64::from(count), 0, 4]);
+        } else {
+            assert_eq!(record, [0; 4]);
+            assert_eq!(run.read(0x10000 + 33 * 4, 4), 0);
+            for i in 0..128 {
+                assert_eq!(run.read(0x24000 + i * 4, 4), 1 + i / 64);
+            }
+        }
+    }
 }
 
 #[test]

@@ -2507,6 +2507,9 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.m.emit_void(op::FUNCTION, &[void, main, 0, fnt]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice_at = t.m.body.len();
+    if t.projection.is_some() && o.workgroup.is_some_and(|g| g.threads == [128, 1, 1]) {
+        t.begin_passes(entry);
+    }
     if o.workgroup.is_some()
         && p.iter().zip(&live).any(|(i, &l)| {
             l && matches!(
@@ -2781,6 +2784,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         t.m.emit_void(op::LABEL, &[exit]);
     }
     t.publish_projected_miss()?;
+    t.end_passes();
     if let Some(valid) = t.valid {
         let v = t.ld(valid);
         let b = t.opk(op::BITWISE_AND, v, 1);

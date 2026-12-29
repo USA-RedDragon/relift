@@ -394,7 +394,8 @@ pub(super) fn proves(program: &[Inst], options: &Options) -> bool {
     if !options.wave64
         || options.known_answer
         || options.stage != Stage::Compute
-        || g.threads.into_iter().try_fold(1u32, u32::checked_mul) != Some(64)
+        || (g.threads != [128, 1, 1]
+            && g.threads.into_iter().try_fold(1u32, u32::checked_mul) != Some(64))
         || program.is_empty()
         || program.len() >= (u32::MAX / 64) as usize
     {

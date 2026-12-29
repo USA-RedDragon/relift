@@ -833,6 +833,32 @@ const GUARDED_LINEAR_IMAGE_STORE: [u32; 9] = [
 ];
 
 #[test]
+fn guarded_linear_math_projects_both_waves() {
+    let mut code = GUARDED_LINEAR_IMAGE_STORE[..3].to_vec();
+    code.extend([
+        0x7e0402f0, 0x7e060280, 0x7e020cf9, 0x00060600, 0x100204f9, 0x06060601, 0x7d8406f9,
+        0x06061000, 0xbe98246a, 0xbf880002, 0x7e026702, 0x7e026d01, 0xbefe0418, 0x7e026701,
+        0x7e026d01,
+    ]);
+    code.extend_from_slice(&GUARDED_LINEAR_IMAGE_STORE[3..]);
+    let catalog = referenced_catalog(&code, &[([128, 1, 1], 0x88, Some(true))]);
+    let (_, k) = catalog.first_key_value().expect("linear math");
+    assert_eq!(k.table_abi, 2);
+    assert!(k.image_store_1d);
+    if let Some(path) = std::env::var_os("RELIFT_LINEAR_MATH_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+    let size = k
+        .spv
+        .windows(6)
+        .find(|op| op[0] == 0x0006_0010 && op[2] == 17)
+        .unwrap();
+    assert_eq!(size[3..], [64, 1, 1]);
+}
+
+#[test]
 fn guarded_linear_image_store_enters_catalog() {
     let (_, p) = reachable(&bytes(&GUARDED_LINEAR_IMAGE_STORE)).unwrap();
     let binding = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap();
