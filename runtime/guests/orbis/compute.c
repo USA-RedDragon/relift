@@ -692,6 +692,10 @@ static const char *bind_typed_buffer(rl_orbis_compute *k, const rl_orbis_pm4 *p)
     return NULL;
 }
 
+/** @brief Indexed vector tuples use only untyped dword loads and stores.
+ * RDNA 2 ISA §8.1.4 Table 31 derives their format and channel selection
+ * from the opcode, except invalid FORMAT. Accept either RESOURCE_LEVEL
+ * by PS5 compatibility inference, not as a native-hardware claim. */
 static const char *bind_indexed_buffers(rl_orbis_compute *k, const rl_orbis_pm4 *p)
 {
     uint64_t lo = UINT64_MAX, hi = 0;
@@ -726,15 +730,23 @@ static const char *bind_indexed_buffers(rl_orbis_compute *k, const rl_orbis_pm4 
                 return "compute indexed V# invalid scalar byte extent";
             if (flags >> 28 != 3)
                 return "compute indexed V# unsupported scalar OOB_SELECT or TYPE";
+            uint32_t form = flags & ~0x30000000u;
+            if (form != 0x01014facu && form != 0x01014004u)
+                return "compute indexed V# unsupported FORMAT or control";
         } else {
             if (stride < need || stride % 4)
                 return "compute indexed V# unsupported STRIDE";
             if (flags & 0xe0000000u)
                 return "compute indexed V# unsupported OOB_SELECT or TYPE";
+            if (!(flags & 0x0007f000u))
+                return "compute indexed V# invalid FORMAT";
+            if (flags & (1u << 23))
+                return "compute indexed V# unsupported ADD_TID";
+            if (flags & 0x0e180000u)
+                return "compute indexed V# reserved V# control";
+            if (flags & 0x00600000u)
+                return "compute indexed V# unsupported INDEX_STRIDE";
         }
-        uint32_t form = flags & ~0x30000000u;
-        if (form != 0x01014facu && form != 0x01014004u)
-            return "compute indexed V# unsupported FORMAT or control";
         uint64_t base = low | ((uint64_t)(upper & 0xffffu) << 32);
         uint64_t span = (uint64_t)stride * count;
         if (base % 4 || !count || span > (UINT64_C(1) << 48) - base)

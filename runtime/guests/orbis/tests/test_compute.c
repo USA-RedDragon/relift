@@ -2462,7 +2462,12 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     case 3: words[4] = words[0] + 4; stop = "compute indexed V# overlapping distinct tuples"; break;
     case 4: --users; stop = "compute indexed V# unwritten user word"; break;
     case 5: words[1] -= 8u << 16; stop = "compute indexed V# unsupported STRIDE"; break;
-    case 6: words[3] ^= 1u << 12; stop = "compute indexed V# unsupported FORMAT or control"; break;
+    case 6: words[3] &= ~0x0007f000u; stop = "compute indexed V# invalid FORMAT"; break;
+    case 15: words[3] = 0x00005204u; words[7] = 0x10005204u; break;
+    case 16: words[3] |= 1u << 23; stop = "compute indexed V# unsupported ADD_TID"; break;
+    case 17: words[3] |= 1u << 25; stop = "compute indexed V# reserved V# control"; break;
+    case 18: words[3] |= 1u << 30; stop = "compute indexed V# unsupported OOB_SELECT or TYPE"; break;
+    case 19: words[3] |= 1u << 21; stop = "compute indexed V# unsupported INDEX_STRIDE"; break;
     case 8: words[10] = 4; stop = "compute indexed V# invalid scalar byte extent"; break;
     case 9: words[11] &= ~0x30000000u; stop = "compute indexed V# unsupported scalar OOB_SELECT or TYPE"; break;
     case 10: k.indexed[2].pair = 7; stop = "compute indexed V# overlapping user tuples"; break;
@@ -2493,6 +2498,10 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     const char *reason = rl_orbis_compute_bind(&k, p, &d);
     if (stop) {
         CHECK(reason && strcmp(reason, stop) == 0);
+    } else if (mode == 15) {
+        CHECK(reason == NULL);
+        CHECK_EQ(k.base, first);
+        CHECK_EQ(k.bytes, second + 32 - first);
     } else {
         CHECK(reason == NULL);
         CHECK_EQ(k.base, first);
@@ -2569,6 +2578,11 @@ COMPUTE_INDEXED_CASE(alias, reverse, 3)
 COMPUTE_INDEXED_CASE(partial, split, 4)
 COMPUTE_INDEXED_CASE(stride, shared, 5)
 COMPUTE_INDEXED_CASE(format, reverse, 6)
+COMPUTE_INDEXED_CASE(untyped_descriptor, reverse, 15)
+COMPUTE_INDEXED_CASE(add_tid, reverse, 16)
+COMPUTE_INDEXED_CASE(reserved, reverse, 17)
+COMPUTE_INDEXED_CASE(type, reverse, 18)
+COMPUTE_INDEXED_CASE(index_stride, reverse, 19)
 COMPUTE_INDEXED_CASE(read_only, shared, 7)
 
 COMPUTE_INDEXED_CASE(triple, triple, 0)
