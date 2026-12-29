@@ -581,7 +581,7 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             memcpy(rl_mem_base() + lx_arch_untag(v[i][0]), buf + at, n);
             at += n;
         }
-        uint32_t out_flags = m->flags;
+        uint32_t out_flags = m->flags | (flags & G_MSG_CMSG_CLOEXEC);
         uint64_t clen = 0;
         int took = 0;
         if (m->nrights) {

@@ -669,7 +669,7 @@ TEST(socketcall_passes_a_descriptor_in_a_12_byte_control_message)
     CHECK(memcmp(at(m + 0x300), "hello", 5) == 0);
     memcpy(rhdr, at(m + 0x280), 28);
     CHECK_EQ(rhdr[5], 16u);
-    CHECK_EQ(rhdr[6], 0u);
+    CHECK_EQ(rhdr[6], 0x40000000u);
     memcpy(ctl, at(m + 0x200), 16);
     CHECK(ctl[0] == 16 && ctl[1] == 1 && ctl[2] == 1 && ctl[3] > 2 && ctl[3] != (uint32_t)pp[0]);
     CHECK(lx.fds[ctl[3]].cloexec);

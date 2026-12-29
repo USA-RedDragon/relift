@@ -1197,6 +1197,7 @@ TEST(a_unix_socketpair_carries_bytes_and_a_descriptor_and_poll_sees_it)
     CHECK(memcmp(cstr(m + 0x700), "hello", 5) == 0);
     memcpy(rhdr, rl_mem_base() + m + 0x500, sizeof rhdr);
     CHECK(rhdr[5] >= 20);
+    CHECK_EQ((uint32_t)rhdr[6], 0x40000000u);
     memcpy(lt, rl_mem_base() + m + 0x408, 12);
     CHECK(lt[0] == 1 && lt[1] == 1 && lt[2] > 2 && lt[2] != pp[0]);
     CHECK(lx.fds[lt[2]].cloexec);
