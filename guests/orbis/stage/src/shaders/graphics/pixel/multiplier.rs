@@ -92,7 +92,7 @@ pub(crate) fn prove(program: &[Inst], users: u32) -> Result<(Path, Vec<Inst>), S
                 continue;
             }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
-                state.interpolate(&i)?;
+                state.interpolate_center(&i, true)?;
                 let d = (w >> 18 & 255) as usize;
                 products[d] = None;
                 pairs[d] = None;

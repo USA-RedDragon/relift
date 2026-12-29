@@ -43,6 +43,27 @@ fn chained_multiplier() {
     two[5] = 0xf4080035;
     let vcc = catalog(&two, 4, 2, 2, 2).unwrap();
     assert_eq!(vcc.entries.len(), 1);
+    let mut reuse = two.clone();
+    reuse[7..15].copy_from_slice(&[
+        0xc8100000, 0xc80c0100, 0xc8080300, 0xc8000200, 0xc8110001, 0xc80d0101, 0xc8090301,
+        0xc8010201,
+    ]);
+    reuse[16..22].copy_from_slice(&[
+        0x100c0800, 0x100e0601, 0x10100002, 0x10120403, 0x5e040f06, 0x5e081308,
+    ]);
+    assert_eq!(catalog(&reuse, 4, 2, 2, 2).unwrap().entries.len(), 1);
+    let mut late = reuse.clone();
+    late.swap(7, 10);
+    assert!(
+        catalog(&late, 4, 2, 2, 2)
+            .err()
+            .unwrap()
+            .contains("reads overwritten I")
+    );
+    let mut lost_j = reuse.clone();
+    lost_j[10] |= 1 << 18;
+    lost_j[14] |= 1 << 18;
+    assert!(catalog(&lost_j, 4, 2, 2, 2).is_err());
     for (at, bad) in [
         (4, 0xbf800000),
         (5, 0xf4080034),

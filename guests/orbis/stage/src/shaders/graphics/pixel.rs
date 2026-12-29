@@ -73,6 +73,10 @@ impl State {
     }
 
     fn interpolate(&mut self, i: &Inst) -> Result<u32, String> {
+        self.interpolate_center(i, false)
+    }
+
+    fn interpolate_center(&mut self, i: &Inst, reuse_i: bool) -> Result<u32, String> {
         if !self.primitive {
             return Err("pixel interpolation without primitive mask".into());
         }
@@ -81,7 +85,10 @@ impl State {
         if self.values[dst] == Value::Pending {
             return Err("pixel interpolation overwrites pending sample".into());
         }
-        if dst < 2 {
+        if first && self.values[0] != Value::Undefined {
+            return Err("pixel interpolation reads overwritten I".into());
+        }
+        if dst == 1 || dst == 0 && !reuse_i {
             return Err("pixel interpolation overwrites center I/J".into());
         }
         if i.encoding().name != "ENC_VINTRP" || i.field("VSRC") != Some(u32::from(!first)) {
