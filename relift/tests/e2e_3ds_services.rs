@@ -439,3 +439,273 @@ fn a_synthetic_3dsx_lists_and_reads_its_romfs_writes_the_sd_card_and_sees_start_
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
     assert_eq!(left, 0, "{err}");
 }
+
+fn romfs_bucket_probe(romfs: Vec<u8>) -> Vec<u8> {
+    let mut d = Data::default();
+    let port = d.put(b"srv:\0");
+    let empty = d.put(&[0; 4]);
+    let zero12 = d.put(&[0; 12]);
+    let fsn = name_words("fs:USER");
+    let get_fs = d.words(&[0x0005_0100, fsn[0], fsn[1], 7, 0]);
+    let init = d.words(&[0x0801_0002, 0x20, 0]);
+    let open = d.words(&[
+        0x0803_0204,
+        0,
+        3,
+        1,
+        1,
+        2,
+        12,
+        1,
+        0,
+        sdesc(1, 2),
+        empty,
+        sdesc(12, 0),
+        zero12,
+    ]);
+    let size = u32::try_from(romfs.len()).expect("small fixture");
+    assert!(size < 1024);
+    let buf = d.space(size as usize);
+    let read = d.words(&[0x0802_00C2, 0, 0, size, 0xC | size << 4, buf]);
+    let miss = d.put(b"MISS");
+    let fail = d.put(b"FAIL");
+    let (port, get_fs, init, open, read) = (
+        d.slot(port),
+        d.slot(get_fs),
+        d.slot(init),
+        d.slot(open),
+        d.slot(read),
+    );
+    let (buf, miss, fail, seed, len) = (
+        d.slot(buf),
+        d.slot(miss),
+        d.slot(fail),
+        d.slot(123_456_789),
+        d.slot(size),
+    );
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, port);
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    a.send(6, get_fs, 5);
+    a.ldr(6, 5, 0x8C);
+    a.send(6, init, 3);
+    a.send(6, open, 13);
+    a.ldr(8, 5, 0x8C);
+    a.send(8, read, 6);
+    a.ldr(0, 5, 0x84);
+    a.emit(0xE350_0000);
+    a.branch(1, false, "fail");
+    a.ldr(0, 5, 0x88);
+    a.ldr(1, 4, len);
+    a.emit(0xE150_0001);
+    a.branch(1, false, "fail");
+    a.ldr(7, 4, buf);
+    a.ldr(0, 7, 0);
+    a.emit(0xE350_0028);
+    a.branch(1, false, "fail");
+    a.mov(0, 0);
+    a.mov(1, u32::from(b'n'));
+    a.mov(2, 0);
+    a.branch(0xE, true, "lookup");
+    a.emit(0xE370_0001);
+    a.branch(0, false, "fail");
+    a.emit(0xE1A0_9000);
+    for name in *b"adg" {
+        a.emit(0xE1A0_0009);
+        a.mov(1, u32::from(name));
+        a.branch(0xE, true, "report_file");
+    }
+    a.svc(0x03);
+    a.label("report_file");
+    a.emit(0xE92D_4000);
+    a.mov(2, 1);
+    a.branch(0xE, true, "lookup");
+    a.emit(0xE370_0001);
+    a.branch(0, false, "report_miss");
+    a.ldr(0, 1, 8);
+    a.ldr(3, 1, 0x10);
+    a.emit(0xE353_0004);
+    a.branch(1, false, "fail");
+    a.ldr(1, 7, 0x24);
+    a.emit(0xE080_0001);
+    a.emit(0xE087_0000);
+    a.branch(0xE, false, "print");
+    a.label("report_miss");
+    a.ldr(0, 4, miss);
+    a.label("print");
+    a.mov(1, 4);
+    a.svc(0x3D);
+    a.emit(0xE8BD_8000);
+    a.label("fail");
+    a.ldr(0, 4, fail);
+    a.mov(1, 4);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("lookup");
+    a.ldr(12, 4, seed);
+    a.emit(0xE020_300C);
+    a.emit(0xE021_32E3);
+    a.emit(0xE352_0000);
+    a.branch(0, false, "directory");
+    a.ldr(2, 7, 0x14);
+    a.ldr(8, 7, 0x18);
+    a.ldr(6, 7, 0x1C);
+    a.mov(10, 0x1C);
+    a.mov(11, 0x18);
+    a.branch(0xE, false, "table");
+    a.label("directory");
+    a.ldr(2, 7, 4);
+    a.ldr(8, 7, 8);
+    a.ldr(6, 7, 0xC);
+    a.mov(10, 0x14);
+    a.mov(11, 0x10);
+    a.label("table");
+    a.emit(0xE087_2002);
+    a.emit(0xE087_6006);
+    a.emit(0xE1A0_8128);
+    a.mov(12, 0);
+    for _ in 0..32 {
+        a.emit(0xE1B0_3083);
+        a.emit(0xE0AC_C00C);
+        a.emit(0xE15C_0008);
+        a.emit(0x204C_C008);
+    }
+    a.emit(0xE792_310C);
+    a.label("entry");
+    a.emit(0xE373_0001);
+    a.branch(0, false, "absent");
+    a.emit(0xE086_2003);
+    a.ldr(12, 2, 0);
+    a.emit(0xE15C_0000);
+    a.branch(1, false, "next");
+    a.emit(0xE792_C00A);
+    a.emit(0xE35C_0002);
+    a.branch(1, false, "next");
+    a.emit(0xE28A_C004);
+    a.emit(0xE192_C0BC);
+    a.emit(0xE15C_0001);
+    a.branch(1, false, "next");
+    a.emit(0xE1A0_0003);
+    a.emit(0xE1A0_1002);
+    a.emit(0xE12F_FF1E);
+    a.label("next");
+    a.emit(0xE792_300B);
+    a.branch(0xE, false, "entry");
+    a.label("absent");
+    a.emit(0xE3E0_0000);
+    a.emit(0xE12F_FF1E);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy_command");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy_command");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    let code = a.finish();
+    assert!(code.len() * 4 <= 0x1000);
+    d.align();
+    let data = d
+        .bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_le_bytes)
+        .collect();
+    x3dsx(&X3dsxSpec {
+        code,
+        data,
+        romfs: Some(romfs),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_lifted_3dsx_follows_its_served_romfs_name_buckets() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let clean = romfs_level3(&[("n/a", b"LEFT".to_vec()), ("n/d", b"RGHT".to_vec())]);
+    let word = |at: usize| u32::from_le_bytes(clean[at..at + 4].try_into().expect("word"));
+    let buckets = word(0x14) as usize;
+    let meta = word(0x1C) as usize;
+    let head = (0..word(0x18) as usize)
+        .step_by(4)
+        .map(|at| word(buckets + at))
+        .find(|&at| at != u32::MAX)
+        .expect("occupied bucket");
+    let link = meta + head as usize + 0x18;
+    let tail = word(link);
+    assert_ne!(tail, u32::MAX, "the two files must collide");
+    assert_eq!(word(meta + tail as usize + 0x18), u32::MAX);
+    let tail_name = clean[meta + tail as usize + 0x20];
+    let expected_damaged = match tail_name {
+        b'a' => b"MISSRGHTMISS",
+        b'd' => b"LEFTMISSMISS",
+        _ => panic!("unexpected collision tail"),
+    };
+    let mut damaged = clean.clone();
+    damaged[link..link + 4].fill(0xFF);
+    for (case, romfs, expected) in [
+        ("intact", clean, b"LEFTRGHTMISS"),
+        ("damaged", damaged, expected_damaged),
+    ] {
+        let root = tiny::scratch(&format!("e2e-3ds-romfs-buckets-{case}"));
+        let project = root.join("probe");
+        std::fs::create_dir_all(&project).expect("create project");
+        let image = root.join("probe.3dsx");
+        relift_cache::write_if_changed(&image, &romfs_bucket_probe(romfs.clone()))
+            .expect("write authored fixture");
+        let cache = root.join("cache");
+        let cache_arg = cache.to_str().expect("cache path");
+        let out = tiny::relift(
+            &project,
+            &[
+                "--cache-dir",
+                cache_arg,
+                "import",
+                image.to_str().expect("input path"),
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "{case}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && err.contains(", 0 not lifted"),
+            "{case}: {err}"
+        );
+        let host = cache.join("projects/probe/build/host");
+        assert_eq!(
+            std::fs::read(host.join("romfs.bin")).expect("staged RomFS"),
+            romfs
+        );
+        let out = relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+            .args(["--headless", "--debug-out", "-"])
+            .env_remove("RELIFT_ROMFS")
+            .output()
+            .expect("run lifted probe");
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{case}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            out.stdout,
+            expected,
+            "{case}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

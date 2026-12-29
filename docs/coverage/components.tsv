@@ -433,6 +433,7 @@ runtime/cpus/x86	xbox	x86 opcodes
 runtime/cpus/z80	sms	Z80 opcodes	
 runtime/guests/3ds	3ds	Graphics: GPU registers	
 runtime/guests/3ds	3ds	Kernel: SVCs	
+runtime/guests/3ds	3ds	Program formats: 3DSX, NCCH, CIA and companion data	serves the raw RomFS image to the guest for name lookup
 runtime/guests/3ds	3ds	Services: audio	
 runtime/guests/3ds	3ds	Services: graphics	
 runtime/guests/3ds	3ds	Services: input	
