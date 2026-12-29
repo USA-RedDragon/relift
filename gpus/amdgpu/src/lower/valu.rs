@@ -1517,6 +1517,9 @@ impl Tx {
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
         if double::accepts(i) {
+            if matches!(i.name(), "V_MIN_F64" | "V_MAX_F64") {
+                return self.lower_double_extreme(i);
+            }
             return self.unary_double(i);
         }
         if half::convert::accepts(i) {

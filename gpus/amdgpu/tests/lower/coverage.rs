@@ -148,6 +148,8 @@ const NOTES: &str = "docs/coverage/ps5/notes.tsv";
 const NOTE_ROW: &str = "isa\tpartial\t";
 const NOTE: &str = "Lane-local predicate uses can project individual lanes; observing guest placement still requires a native launch map and stops where unproven. Dense single-instance non-indexed VS can run packed wave32/64 with full POS0, PARAM0 and PARAM1. Indexed or instanced packing, NGG and general pixel waves remain unproven.";
 
+const EXTREMA_NOTE: &str = "FP64 MIN/MAX compute readback is verified; wave64 uniform sources stop after optimized RADV disagreed with native output, and graphics readback remains unverified.";
+
 fn row(path: &str, head: &str, ids: &BTreeSet<String>, tail: &str) {
     let full = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&full).expect(path);
@@ -234,7 +236,10 @@ fn the_ps5_coverage_rows_are_current() {
     assert!(s.lane_bound.contains("vop3:0x360"), "V_READLANE_B32");
     row(MARKS, MARK_ROW, &s.ids, "");
     row(NOTES, NOTE_ROW, &s.lane_bound, &format!("\t{NOTE}"));
+    let extrema = BTreeSet::from([String::from("vop3:0x166"), String::from("vop3:0x167")]);
+    assert!(s.ids.is_superset(&extrema));
+    row(NOTES, NOTE_ROW, &extrema, &format!("\t{EXTREMA_NOTE}"));
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 627;
+const LOWERED: usize = 629;

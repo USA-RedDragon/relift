@@ -74,6 +74,207 @@ fn ps5_half_arithmetic_preserves_masked_lanes_and_sibling_words() {
 }
 
 #[test]
+fn ps5_fp64_extrema_read_register_pairs_and_literal_high_words() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.dx10_clamp = Some(false);
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 1;
+    for (reg, bits) in [
+        (2, 1.25f64.to_bits()),
+        (4, 2.0f64.to_bits()),
+        (10, 0x0123_4567_89ab_cdef),
+    ] {
+        w.splat(reg, bits as u32);
+        w.splat(reg + 1, (bits >> 32) as u32);
+    }
+    for (opcode, expected) in [(0x166, 1.25f64), (0x167, 2.0)] {
+        for (a, b, literal) in [
+            (258, 260, None),
+            (255, 260, Some(0x3ff4_0000)),
+            (258, 255, Some(0x4000_0000)),
+        ] {
+            let mut raw = vop3m(opcode, 10, [a, b, 0], 0, 0, 0);
+            raw.extend(literal);
+            let p = Isa::Ps5.decode_all(&prog(&[raw])).unwrap();
+            let spv = Isa::Ps5.lower(&p, &o).unwrap();
+            spirv_val(&spv);
+            let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+            let pair = |lane| u64::from(out.v[10][lane]) | (u64::from(out.v[11][lane]) << 32);
+            assert_eq!(pair(0), expected.to_bits(), "{opcode:#x}, {a}, {b}");
+            assert_eq!(pair(1), 0x0123_4567_89ab_cdef);
+        }
+    }
+}
+
+#[test]
+fn ps5_fp64_extrema_select_exact_pairs_without_output_flushing() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut o = options();
+    o.dx10_clamp = Some(false);
+    for (mode, ieee, a, b, min, max) in [
+        (
+            0x00,
+            false,
+            0,
+            0x8000_0000_0000_0000,
+            0x8000_0000_0000_0000,
+            0,
+        ),
+        (
+            0x40,
+            false,
+            1,
+            0x3ff0_0000_0000_0000,
+            1,
+            0x3ff0_0000_0000_0000,
+        ),
+        (
+            0x00,
+            false,
+            1,
+            0x3ff0_0000_0000_0000,
+            0,
+            0x3ff0_0000_0000_0000,
+        ),
+        (
+            0xc0,
+            false,
+            0x7ff0_0000_0000_0123,
+            0x3ff0_0000_0000_0000,
+            0x3ff0_0000_0000_0000,
+            0x3ff0_0000_0000_0000,
+        ),
+        (
+            0xc0,
+            true,
+            0x7ff0_0000_0000_0123,
+            0x3ff0_0000_0000_0000,
+            0x7ff8_0000_0000_0123,
+            0x7ff8_0000_0000_0123,
+        ),
+    ] {
+        o.float_mode = mode;
+        o.ieee = ieee;
+        let p = Isa::Ps5
+            .decode_all(&prog(&[
+                vop3m(0x166, 6, [258, 260, 0], 0, 0, 0),
+                vop3m(0x167, 8, [258, 260, 0], 0, 0, 0),
+            ]))
+            .unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        let mut w = Wave::new();
+        w.s[EXEC_LO as usize] = 1;
+        for (reg, bits) in [(2, a), (4, b), (6, u64::MAX), (8, u64::MAX)] {
+            w.splat(reg, bits as u32);
+            w.splat(reg + 1, (bits >> 32) as u32);
+        }
+        let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+        for (reg, bits) in [(6, min), (8, max)] {
+            let pair = |lane| u64::from(out.v[reg][lane]) | (u64::from(out.v[reg + 1][lane]) << 32);
+            assert_eq!(pair(0), bits);
+            assert_eq!(pair(1), u64::MAX);
+        }
+    }
+}
+
+#[test]
+fn ps5_fp64_extrema_apply_output_modifiers_in_native_order() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let sign = 1u64 << 63;
+    let normal = 1u64 << 52;
+    let one = 1.0f64.to_bits();
+    let snan = 0x7ff0_0000_0000_0123;
+    let qnan = 0x7ff8_0000_0000_0123;
+    let cases = [
+        (0x40, false, false, 1, 0, sign | 1, one, 0),
+        (0x40, false, false, 3, 0, sign | normal, one, sign),
+        (
+            0x40,
+            false,
+            false,
+            3,
+            0,
+            sign | (normal * 2 - 1),
+            one,
+            sign | normal,
+        ),
+        (0x44, false, false, 3, 0, sign | (normal * 2 - 1), one, sign),
+        (0x80, false, false, 3, 0, sign | normal, one, sign | normal),
+        (0x40, false, false, 3, 1, sign | normal, one, 0),
+        (0x40, true, false, 1, 1, snan, one, qnan),
+        (0x40, true, true, 1, 1, snan, one, 0),
+    ];
+    for (mode, ieee, dx10, omod, clamp, a, b, expected) in cases {
+        let mut o = options();
+        o.float_mode = mode;
+        o.ieee = ieee;
+        o.dx10_clamp = Some(dx10);
+        let mut raw = vop3m(0x166, 2, [258, 260, 0], 0, 0, omod);
+        raw[0] |= clamp << 15;
+        let p = Isa::Ps5.decode_all(&prog(&[raw])).unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        let mut w = Wave::new();
+        w.s[EXEC_LO as usize] = 1;
+        for (reg, bits) in [(2, a), (4, b)] {
+            w.splat(reg, bits as u32);
+            w.splat(reg + 1, (bits >> 32) as u32);
+        }
+        let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+        let pair = |lane| u64::from(out.v[2][lane]) | (u64::from(out.v[3][lane]) << 32);
+        assert_eq!(pair(0), expected, "{mode:#x} {ieee} {omod} {clamp}");
+        assert_eq!(pair(1), a);
+    }
+}
+
+#[test]
+fn ps5_wave64_fp64_extrema_reject_unverified_uniform_sources() {
+    use relift_gpu_amdgpu::lower::{Lower, LowerError, Options};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut o = Options::compute_wave(1, [64, 1, 1], 1, 0);
+    o.wave64 = true;
+    o.float_mode = 0x48;
+    o.dx10_clamp = Some(false);
+    let mut admitted = Vec::new();
+    for (opcode, name) in [(0x166, "V_MIN_F64"), (0x167, "V_MAX_F64")] {
+        for (a, b, literal) in [
+            (4, 260, None),
+            (258, 242, None),
+            (255, 260, Some(0x3ff4_0000)),
+        ] {
+            let mut raw = vop3m(opcode, 10, [a, b, 0], 0, 0, 1);
+            raw.extend(literal);
+            let p = Isa::Ps5.decode_all(&prog(&[raw])).unwrap();
+            match Isa::Ps5.lower(&p, &o) {
+                Ok(_) => admitted.push((opcode, a, b)),
+                Err(LowerError::Unsupported(why)) => assert_eq!(
+                    why,
+                    format!("{name} (unverified wave64 FP64 extrema uniform source)")
+                ),
+            }
+        }
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vop3m(opcode, 10, [258, 260, 0], 0, 0, 1)]))
+            .unwrap();
+        spirv_val(&Isa::Ps5.lower(&p, &o).unwrap());
+    }
+    assert!(
+        admitted.is_empty(),
+        "unverified uniform wave64 forms: {admitted:?}"
+    );
+}
+
+#[test]
 fn ps5_double_conversions_read_both_words_before_writing() {
     use relift_gpu_amdgpu::lower::Lower;
     use relift_gpu_amdgpu::{Decode, Isa};

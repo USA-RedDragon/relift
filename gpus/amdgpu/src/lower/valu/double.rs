@@ -3,6 +3,7 @@
 //! guest denorm handling independent of the host floating-point unit.
 
 mod convert;
+mod extrema;
 
 use super::super::tx::{EXEC_LO, Res, Tx, unsupported};
 use crate::Inst;
@@ -19,7 +20,7 @@ pub(in crate::lower) fn accepts(i: &Inst) -> bool {
         && matches!(
             (i.encoding().name, i.op().opcode),
             ("ENC_VOP1" | "VOP1_INST_LITERAL", 3..=4 | 15..=16 | 21..=26 | 60..=61)
-                | ("ENC_VOP3" | "VOP3_INST_LITERAL", 387..=388 | 399..=400 | 405..=410 | 444..=445)
+                | ("ENC_VOP3" | "VOP3_INST_LITERAL", 358..=359 | 387..=388 | 399..=400 | 405..=410 | 444..=445)
         )
 }
 
