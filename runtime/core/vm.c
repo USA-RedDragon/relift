@@ -1162,7 +1162,7 @@ static const char *delta_check(const rl_vm *vm, uint64_t addr)
     if (rl_cw_host_code_guarded(vm, page, hp))
         return "vm-delta-code-watch";
     const rl_vm_block *block = &vm->blocks[find(vm, addr)];
-    if ((block->perm & (RL_VM_RW | RL_VM_X)) != RL_VM_RW ||
+    if ((block->perm & RL_VM_RW) != RL_VM_RW ||
         !keep_page(page_prot(vm, page), PROT_READ | PROT_WRITE))
         return "vm-delta-not-writable";
     return NULL;

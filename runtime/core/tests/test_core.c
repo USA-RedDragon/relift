@@ -1970,6 +1970,67 @@ TEST(vm_delta_preflights_a_late_watch_and_read_only_page)
     rl_vm_destroy(&vm);
 }
 
+static uint8_t *delta_rwx_neighbor;
+static int delta_rwx_writer_rc;
+
+static void *write_delta_neighbor(void *arg)
+{
+    __atomic_store_n((uint8_t *)arg, 91, __ATOMIC_RELAXED);
+    return NULL;
+}
+
+static void run_delta_neighbor(uint64_t addr, uint64_t size, int content)
+{
+    (void)addr;
+    (void)size;
+    (void)content;
+    pthread_t writer;
+    delta_rwx_writer_rc = pthread_create(&writer, NULL, write_delta_neighbor, delta_rwx_neighbor);
+    if (!delta_rwx_writer_rc)
+        delta_rwx_writer_rc = pthread_join(writer, NULL);
+}
+
+TEST(vm_delta_publishes_on_untracked_writable_executable_page)
+{
+    rl_vm vm;
+    CHECK_EQ(boot(&vm), 0);
+    CHECK_EQ(rl_cw_init(&vm), 0);
+    const uint64_t pg = vm.host_page * 2;
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RW | RL_VM_X, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ | PROT_WRITE);
+    CHECK_EQ(rl_cw_query(pg).kind, RL_CW_NONE);
+    const uint8_t before[8] = {0}, after[8] = {37, 0, 47, 57};
+    const uint8_t expected[8] = {37, 91, 47, 57};
+    static const rl_vm_change_hook hook = {run_delta_neighbor, map_done};
+    delta_rwx_neighbor = vm.base + pg + 1;
+    vm.change_hook = &hook;
+    const char *reason = rl_vm_kernel_delta_checked(&vm, pg, before, after, sizeof before);
+    vm.change_hook = NULL;
+    CHECK_EQ(delta_rwx_writer_rc, 0);
+    CHECK(reason == NULL);
+    CHECK_EQ(memcmp(vm.base + pg, expected, sizeof expected), 0);
+    CHECK_EQ(rl_cw_query(pg).kind, RL_CW_NONE);
+    CHECK_EQ(rl_cw_set(pg, vm.guest_page, RL_CW_RUN), 0);
+    CHECK(!rl_cw_query(pg).watched);
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ | PROT_WRITE);
+    const uint8_t next[8] = {37, 91, 47, 58};
+    reason = rl_vm_kernel_delta_checked(&vm, pg, expected, next, sizeof next);
+    CHECK(reason && strcmp(reason, "vm-delta-code-watch") == 0);
+    CHECK_EQ(memcmp(vm.base + pg, expected, sizeof expected), 0);
+    CHECK_EQ(rl_cw_watch(pg), 0);
+    CHECK(rl_cw_query(pg).watched);
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ);
+    reason = rl_vm_kernel_delta_checked(&vm, pg, expected, next, sizeof next);
+    CHECK(reason && strcmp(reason, "vm-delta-code-watch") == 0);
+    CHECK_EQ(memcmp(vm.base + pg, expected, sizeof expected), 0);
+    CHECK_EQ(rl_cw_set(pg, vm.guest_page, RL_CW_NONE), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RX, 1, RL_VM_KEEP), 0);
+    reason = rl_vm_kernel_delta_checked(&vm, pg, expected, next, sizeof next);
+    CHECK(reason && strcmp(reason, "vm-delta-not-writable") == 0);
+    CHECK_EQ(memcmp(vm.base + pg, expected, sizeof expected), 0);
+    rl_vm_destroy(&vm);
+}
+
 TEST(vm_delta_preflights_linked_text)
 {
     rl_vm vm;
