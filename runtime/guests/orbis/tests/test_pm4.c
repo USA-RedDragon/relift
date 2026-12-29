@@ -1835,6 +1835,34 @@ static const uint32_t fullscreen[] = {
         { 5, 1 << 24, "ATTRIB3 resource" }, { 5, 1 << 14, "ATTRIB3.COLOR_SW_MODE" },
         { 8, 1 << 12, "ATTRIB.NUM_SAMPLES" }, { 8, 1 << 15, "ATTRIB.NUM_FRAGMENTS" },
     };
+    const uint32_t alpha_tile[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, ((BASE + 65536) >> 8) | 0xCF,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 0x4DC6C000,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, 0x9804,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, 0x65010504,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1C5, 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8F, 15,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    uint8_t *alpha = (uint8_t *)(g_mem + 16384);
+    memset(alpha, 0x55, 65536);
+    memcpy(g_mem, alpha_tile, sizeof alpha_tile);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof alpha_tile / 4));
+    for (unsigned y = 0; y < 256; ++y) {
+        for (unsigned x = 0; x < 256; ++x) {
+            unsigned lo = (x & 7) | ((y & 2) << 2) | ((y & 1) << 4) | ((y & 4) << 3) | ((x & 8) << 3) | ((y & 16) << 3);
+            unsigned pipe = (((x ^ y) & 24) << 5) | (((y ^ (x >> 1)) & 32) << 5) | (((x ^ (y >> 1)) & 32) << 6);
+            unsigned hi = ((y & 64) << 6) | ((x & 64) << 7) | ((y & 128) << 7) | ((x & 128) << 8);
+            bool covered = x >= 2 && x < 14 && y >= 3 && y < 13;
+            CHECK_EQ(alpha[(lo | pipe | hi) ^ 0xCF00], covered ? 255 : 0x55);
+        }
+    }
+    fprintf(stderr, "A8 R_X 27/24: blended tile, scissor and padding matched with XOR 0xCF\n");
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4 - 3));
+    const uint32_t no_blend[] = { hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, 0 };
+    memcpy(g_mem, no_blend, sizeof no_blend);
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
     memset(g_mem + 16384, 0, 65536);
     memcpy(g_mem, tiled, sizeof tiled);
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof tiled / 4));

@@ -1,6 +1,6 @@
 /** @file surface_gfx10.c
  * @brief AMD addrlib GFX10 Navi1x 16 pipes, 256-byte interleave.
- * gfx10SwizzlePattern.h, R_X 1xaa PATINFO[22..24], Z_X [20..22].
+ * gfx10SwizzlePattern.h, R_X 1xaa PATINFO[20,22..24], Z_X [20..22].
  * See LICENSE-addrlib for provenance and permission.
  */
 #include "surface_gfx10.h"
@@ -38,7 +38,7 @@ bool rl_orbis_gfx10_offset(uint32_t mode, uint32_t bytes, uint32_t pitch, uint32
                             uint32_t pipe_bank_xor, uint64_t *offset)
 {
     if (!offset || x >= pitch || (pipe_bank_xor & ~0xCFu) ||
-        !((mode == RL_ORBIS_64KB_R_X && (bytes == 4 || bytes == 8 || bytes == 16)) ||
+        !((mode == RL_ORBIS_64KB_R_X && (bytes == 1 || bytes == 4 || bytes == 8 || bytes == 16)) ||
           (mode == RL_ORBIS_64KB_Z_X && (bytes == 1 || bytes == 2 || bytes == 4))))
         return false;
     uint32_t height = bytes == 1 ? 256 : bytes >= 8 ? 64 : 128, width = 65536 / height / bytes;
@@ -57,7 +57,11 @@ bool rl_orbis_gfx10_offset(uint32_t mode, uint32_t bytes, uint32_t pitch, uint32
     uint32_t high = bytes == 2 ? bit(y, 4, 12) | bit(x, 6, 13) | bit(y, 6, 14) | bit(x, 7, 15)
                                : bit(y, 3, 12) | bit(x, 4, 13) | bit(y, 6, 14) | bit(x, 6, 15);
     if (bytes == 1) {
-        low = (low >> 2) | bit(x, 3, 6) | bit(y, 4, 7);
+        if (mode == RL_ORBIS_64KB_R_X)
+            low = (x & 7) | bit(y, 1, 3) | bit(y, 0, 4) | bit(y, 2, 5);
+        else
+            low >>= 2;
+        low |= bit(x, 3, 6) | bit(y, 4, 7);
         high = bit(y, 6, 12) | bit(x, 6, 13) | bit(y, 7, 14) | bit(x, 7, 15);
     } else if (bytes == 8) {
         low = bit(x, 0, 3) | bit(y, 0, 4) | bit(x, 1, 5) | bit(x, 2, 6) | bit(y, 1, 7);

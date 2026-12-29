@@ -7021,6 +7021,31 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(tail + sizeof unused, opaque, sizeof opaque);
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         opaque[9] &= ~(1u << 30);
+        opaque[6] = 0x9804;
+        opaque[14] = 0x0E;
+        opaque[15] = 0;
+        opaque[16] = 0x3E800000;
+        g_data[0x6C] = 4;
+        const unsigned masks[] = { 15, 8, 7, 1 };
+        for (unsigned i = 0; i < sizeof masks / sizeof *masks; i++) {
+            unsigned mask = masks[i];
+            opaque[2] = mask;
+            uint32_t alpha = mask & 8 ? 0x40404040 : 0x55555555;
+            memcpy(g_data + 0x68, &alpha, 4);
+            memcpy(tail + sizeof unused, opaque, sizeof opaque);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        }
+        opaque[2] = 15;
+        opaque[9] = 0x65010504;
+        opaque[16] = 0x3F008081;
+        uint32_t composited = 0xAAAAAAAA;
+        memcpy(g_data + 0x68, &composited, 4);
+        memcpy(tail + sizeof unused, opaque, sizeof opaque);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        opaque[9] = 0x20010001;
+        fprintf(stderr, "A8 ALT_REV: alpha and masked pixels plus pitch padding matched\n");
+        opaque[2] = 15;
+        opaque[6] = 0x8028;
         opaque[6] |= 1u << 11;
         memcpy(tail + sizeof unused, opaque, sizeof opaque);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_COLOR0_INFO[15]"));

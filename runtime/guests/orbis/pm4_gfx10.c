@@ -604,6 +604,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     unsigned type = (info >> 8) & 7, swap = (info >> 11) & 3;
     /** @brief Mesa d31140da ac_descriptors.c:1480-1502 sets BLEND_CLAMP and SIMPLE_FLOAT
      * for UNORM. Accept that exact control pair on non-blended narrow targets. */
+    bool alpha = i == 0 && info == 0x9804 && rl_orbis_pm4_reg(p, 0xA1C5) == 4;
     bool narrow = info == (0x28000 | (1 << 2)) || info == (0x28000 | (3 << 2));
     /** @brief Mesa 8e87a503e ac_descriptors.c:1421–1449 sets BLEND_CLAMP by number type,
      * independent of the blend equation. Vulkan UNORM clamps source and result. */
@@ -612,7 +613,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     bool unorm = i == 0 && (info == 0x8028 || dcc) &&
                   rl_orbis_pm4_reg(p, 0xA08E) == 15 && rl_orbis_pm4_reg(p, 0xA08F) == 15 &&
                   rl_orbis_pm4_reg(p, 0xA1C5) == 4 && rl_orbis_pm4_reg(p, 0xA202) == 0xCC0010;
-    if (!narrow && !unorm && (info & (1u << 15)))
+    if (!alpha && !narrow && !unorm && (info & (1u << 15)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[15]", i);
     if (info & (1u << 31))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[31]", i);
@@ -632,6 +633,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (info & 0x4000)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO.COMPRESSION", i);
     switch (info) {
+    case 0x9804: c->format = RL_ORBIS_A8; break;
     case 0x28000 | (1 << 2): c->format = RL_ORBIS_R8; break;
     case 0x28000 | (3 << 2): c->format = RL_ORBIS_RG8; break;
     case (7 << 8) | (5 << 2): c->format = RL_ORBIS_RG16F; break;
@@ -651,7 +653,9 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     }
     bool rg = c->format == RL_ORBIS_RG16F || c->format == RL_ORBIS_RG16_UINT;
     unsigned bytes = rg || c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
-    if (narrow)
+    if (alpha)
+        bytes = 1;
+    else if (narrow)
         bytes = c->format == RL_ORBIS_R8 ? 1 : 2;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
@@ -670,16 +674,16 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (attrib & ~(31u << 12))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
-    if (mode && (mode != RL_ORBIS_64KB_R_X || bytes != 4))
+    if (mode && (mode != RL_ORBIS_64KB_R_X || (bytes != 4 && !alpha)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if (mode && last)
         rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
     /** @brief Mesa 8e87a503e ac_surface.c:2304–2309, ac_descriptors.c:1523–1527:
      * non-depth targets carry the Z swizzle of the same block even without FMASK storage. */
     unsigned fmask = (attr >> 19) & 31;
-    if (fmask && (fmask != RL_ORBIS_64KB_Z_X || mode != RL_ORBIS_64KB_R_X || attrib || i ||
-                  c->format != RL_ORBIS_RGBA8 || rl_orbis_pm4_reg(p, 0xA08E) != 15 ||
-                  (!unorm && (rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30)))))
+    bool rgba_fmask = c->format == RL_ORBIS_RGBA8 && rl_orbis_pm4_reg(p, 0xA08E) == 15 &&
+                      (unorm || !(rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30)));
+    if (fmask && (fmask != RL_ORBIS_64KB_Z_X || mode != RL_ORBIS_64KB_R_X || attrib || i || (!alpha && !rgba_fmask)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.FMASK_SW_MODE %u", i, fmask);
     if ((attr & ~0x4CFFDFFFu) != (1u << 24))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
@@ -696,7 +700,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
      * blending for FLOAT. Normalized 16-bit blending needs full-width exports. */
     uint32_t export_type = (rl_orbis_pm4_reg(p, 0xA1C5) >> (4 * i)) & 15;
     bool fp16_blend = c->format == RL_ORBIS_RGBA16F && export_type == 4;
-    bool can_blend = c->format == RL_ORBIS_RGBA8 || fp16_blend;
+    bool can_blend = alpha || c->format == RL_ORBIS_RGBA8 || fp16_blend;
     if ((!can_blend && c->blend) || (c->write_mask >> channels))
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL or CB_TARGET_MASK", i);
     if (c->blend) {

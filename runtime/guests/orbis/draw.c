@@ -525,6 +525,7 @@ static VkFormat color_format(const rl_orbis_color *c)
     VkFormat fmt = c->swap_rb ? (c->srgb ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM)
                               : (c->srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
     switch (c->format) {
+    case RL_ORBIS_A8:
     case RL_ORBIS_RGBA8: break;
     case RL_ORBIS_R8: fmt = VK_FORMAT_R8_UNORM; break;
     case RL_ORBIS_RG8: fmt = VK_FORMAT_R8G8_UNORM; break;
@@ -704,7 +705,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     uint32_t unorm8 = 0;
     for (unsigned i = 0; i < j->colors; i++) {
         const rl_orbis_color *target = &d->color[i];
-        bool normalized = target->format == RL_ORBIS_RGBA8 || target->format == RL_ORBIS_R8 || target->format == RL_ORBIS_RG8;
+        bool normalized = target->format == RL_ORBIS_RGBA8 || target->format == RL_ORBIS_A8 ||
+                          target->format == RL_ORBIS_R8 || target->format == RL_ORBIS_RG8;
         if (normalized && !target->srgb && !target->blend)
             unorm8 |= 1u << i;
     }
@@ -785,7 +787,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     VkPipelineColorBlendAttachmentState state[MAX_COLORS];
     for (unsigned i = 0; i < j->colors; i++) {
         const rl_orbis_color *c = &d->color[i];
-        unsigned mask = c->write_mask;
+        unsigned mask = c->format == RL_ORBIS_A8 ? c->write_mask & 8u : c->write_mask;
         if (c->format == RL_ORBIS_RA32F)
             mask = (mask & 1) | ((mask & 8) >> 2);
         state[i] = (VkPipelineColorBlendAttachmentState){ .colorWriteMask = mask, .blendEnable = c->blend,
@@ -1185,6 +1187,12 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     memcpy(j->staging.map, j->before, bytes);
+    if (d->color[0].format == RL_ORBIS_A8) {
+        const rl_orbis_attachment *a = &d->color[0].image;
+        uint8_t *rgba = j->staging.map;
+        for (size_t i = 0; i < (size_t)a->width * a->height; i++)
+            rgba[4 * i + 3] = j->before[i];
+    }
     if (j->clear_dcc)
         memset(j->staging.map, 0, j->depth_offset);
     if (!j->staging.coherent) {
@@ -2688,6 +2696,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     case RL_ORBIS_RG16_UINT: break;
     /** @brief Mesa d31140da ac_shader_util.c:896 selects FP16_ABGR for 8-bit
      * UNORM and permits 32_R for R8. Every stored component must be exported. */
+    case RL_ORBIS_A8: match = format == 4 && (mask & 8) && mask <= 15; break;
     case RL_ORBIS_R8: match = (format == 1 && mask == 1) || (format == 4 && (mask & 1) && mask <= 15); break;
     case RL_ORBIS_RG8: match = format == 4 && mask <= 15 && !(d->color[0].write_mask & ~mask); break;
     case RL_ORBIS_RGBA8: match = (format == 4 || format == 9) && mask == 15; break;
@@ -3000,7 +3009,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             return rl_orbis_pm4_fail(p, k, "CB_COLOR%u lacks Vulkan color attachment blend support", i);
         total = (total + 7) & ~UINT64_C(7);
         offsets[i] = (size_t)total;
-        total += (uint64_t)b->width * b->height * b->bytes_per_pixel;
+        unsigned host_bytes = d->color[i].format == RL_ORBIS_A8 ? 4 : b->bytes_per_pixel;
+        total += (uint64_t)b->width * b->height * host_bytes;
         for (unsigned slot = 0; slot < textures; slot++) {
             const rl_orbis_texture *sample = &pair->texture[slot];
             if (!sample->internal_zero && overlaps(&sample->image, b))
@@ -3141,6 +3151,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             if (!rl_vkdev_read_begin(v, &j->staging)) {
                 memcpy(j->after, j->staging.map, bytes);
                 rl_vkdev_read_end();
+                if (d->color[0].format == RL_ORBIS_A8) {
+                    for (size_t i = 0; i < (size_t)a->width * a->height; i++)
+                        j->after[i] = j->after[4 * i + 3];
+                }
                 reason = "guest color target write failed";
                 ok = true;
                 for (unsigned i = 0; ok && i < j->colors; i++)
