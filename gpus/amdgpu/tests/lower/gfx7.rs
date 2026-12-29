@@ -4,6 +4,61 @@ use super::common::spirv_val;
 use relift_gpu_amdgpu::gfx7::lower;
 
 #[test]
+fn gfx7_relative_scalar() {
+    let emit = |body: &[u32]| {
+        let mut code = vec![0xbe800381, 0xbe810382, 0xbe820383, 0xbe830384];
+        code.extend(body);
+        code.extend([0x7e000200, 0xf800180f, 0, 0xbf810000]);
+        lower(&code, true)
+    };
+    for opcode in 0x2e..=0x31 {
+        let word = 0xbe800000 | (opcode << 8);
+        spirv_val(&emit(&[0xbefc0382, word]).unwrap());
+        assert!(emit(&[word]).is_err());
+        if opcode & 1 != 0 {
+            assert!(emit(&[0xbefc0381, word]).is_err());
+            assert!(emit(&[0xbefc0382, word | 1]).is_err());
+            assert!(emit(&[0xbefc0382, word | 0x10000]).is_err());
+        }
+    }
+}
+
+#[test]
+fn gfx7_relative_vector() {
+    let emit = |body: &[u32], pixel| {
+        let mut code = Vec::new();
+        for dst in 0..8 {
+            code.push(0x7e000280 | (dst << 17));
+        }
+        code.extend(body);
+        code.extend([
+            if pixel { 0xf800180f } else { 0xf80008cf },
+            0x03020100,
+            0xbf810000,
+        ]);
+        lower(&code, pixel)
+    };
+    for opcode in 0x42..=0x44 {
+        let short = 0x7e000101 | (opcode << 9);
+        let long = 0xd0000000 | ((opcode + 0x180) << 17);
+        for pixel in [false, true] {
+            spirv_val(&emit(&[0xbefc03ff, u32::MAX, short], pixel).unwrap());
+            spirv_val(&emit(&[0xbefc0381, long, 0x101], pixel).unwrap());
+        }
+        assert!(emit(&[short], true).is_err());
+        for bit in 8..17 {
+            assert!(emit(&[0xbefc0381, long | (1 << bit), 0x101], true).is_err());
+        }
+        for bit in 9..32 {
+            assert!(emit(&[0xbefc0381, long, 0x101 | (1 << bit)], true).is_err());
+        }
+        if opcode != 0x42 {
+            assert!(emit(&[0xbefc0381, long, 128], true).is_err());
+        }
+    }
+}
+
+#[test]
 fn gfx7_ternary_modifiers() {
     for opcode in [0x144, 0x145, 0x146, 0x147, 0x150] {
         let emit = |flags: u32, args| {

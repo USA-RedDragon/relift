@@ -73,6 +73,105 @@ pub fn has_sample(code: &[u32]) -> bool {
     matches!(code, [.., 0xf09c0f00, _, wait, 0xf800180f, _, _] if wait_vm(*wait))
 }
 
+fn defined_gpr(id: u32) -> Result<u32, String> {
+    if id == 0 {
+        Err("gfx7: undefined indexed GPR".into())
+    } else {
+        Ok(id)
+    }
+}
+
+fn at_offset(m: &mut Module, offset: u32, i: usize) -> u32 {
+    let flag = m.t_bool();
+    let value = m.c_u32(i as u32);
+    m.emit(op::I_EQUAL, flag, &[offset, value])
+}
+
+fn indexed_read(
+    m: &mut Module,
+    bank: &[u32],
+    base: usize,
+    offset: u32,
+    step: usize,
+) -> Result<u32, String> {
+    if let Some(k) = m.const32(offset) {
+        return defined_gpr(
+            *bank
+                .get(base.saturating_add(k as usize))
+                .unwrap_or(&bank[0]),
+        );
+    }
+    let u = m.t_u32();
+    let mut value = defined_gpr(bank[0])?;
+    for (i, &id) in bank.iter().skip(base).enumerate().step_by(step) {
+        let read = at_offset(m, offset, i);
+        value = m.select(u, read, defined_gpr(id)?, value);
+    }
+    Ok(value)
+}
+
+fn indexed_write(
+    m: &mut Module,
+    bank: &mut [u32],
+    dst: usize,
+    offset: u32,
+    step: usize,
+    value: u32,
+) -> Result<(), String> {
+    if let Some(k) = m.const32(offset) {
+        if let Some(id) = bank.get_mut(dst.saturating_add(k as usize)) {
+            *id = value;
+        }
+    } else {
+        let u = m.t_u32();
+        for (i, id) in bank.iter_mut().skip(dst).enumerate().step_by(step) {
+            let write = at_offset(m, offset, i);
+            *id = m.select(u, write, value, defined_gpr(*id)?);
+        }
+    }
+    Ok(())
+}
+
+fn indexed_scalar(
+    m: &mut Module,
+    bank: &mut [u32],
+    word: u32,
+    offset: u32,
+) -> Result<std::ops::Range<usize>, String> {
+    let dst = (word >> 16 & 127) as usize;
+    let src = word as u8 as usize;
+    let opcode = (word >> 8) as u8;
+    let step = 1 + usize::from(opcode & 1);
+    if dst >= 104
+        || src >= 104
+        || (step == 2 && ((dst | src) & 1 != 0 || m.const32(offset).is_some_and(|k| k & 1 != 0)))
+    {
+        return Err("gfx7: invalid relative scalar register or alignment".into());
+    }
+    let zero = m.c_u32(0);
+    let (from, to) = if opcode < 0x30 {
+        (offset, zero)
+    } else {
+        (zero, offset)
+    };
+    let start = m
+        .const32(to)
+        .map_or(dst, |k| dst.saturating_add(k as usize))
+        .min(bank.len());
+    let end = if m.const32(to).is_some() {
+        (start + step).min(bank.len())
+    } else {
+        bank.len()
+    };
+    if start < end {
+        for half in 0..step {
+            let value = indexed_read(m, &bank[half..], src, from, step)?;
+            indexed_write(m, &mut bank[half..], dst, to, step, value)?;
+        }
+    }
+    Ok(start..end)
+}
+
 fn scalar_move(word: u32) -> bool {
     word & 0xff800000 == 0xbe800000 && matches!((word >> 8) as u8, 3..=30 | 44 | 45 | 52)
 }
@@ -251,6 +350,8 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
     let ptr = m.t_ptr(3, vec4);
     let output = m.global(ptr, 3);
     let mut entry = vec![if pixel { 4 } else { 0 }, main, 0x6e69616d, 0, output];
+    let mut m0 = None;
+    let allocated = if pixel && !has_sample(code) { 4 } else { 8 };
     let mut v = [0; 256];
     let mut s = [0; 104];
     let mut masks = [None; 54];
@@ -331,6 +432,41 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         }
         let dst = (word >> 17) as u8 as usize;
         let src1 = (word >> 9) as u8;
+        let short = word >> 25 == 0x3f && matches!(src1, 0x42..=0x44);
+        if short || word >> 26 == 0x34 && matches!(word >> 17 & 511, 0x1c2..=0x1c4) {
+            let (op, target, src) = if short {
+                (u32::from(src1), dst, word & 511)
+            } else {
+                let args = *words.next().ok_or("gfx7: truncated relative VOP3")?;
+                if word & 0x1ff00 != 0 || args > 511 || args == 255 {
+                    return Err("gfx7: invalid relative VOP3 operands".into());
+                }
+                ((word >> 17 & 511) - 0x180, word as u8 as usize, args)
+            };
+            let offset = m0.ok_or("gfx7: undefined M0")?;
+            let value = if op != 0x42 {
+                let base = src
+                    .checked_sub(256)
+                    .ok_or("gfx7: relative source must be vector")?;
+                indexed_read(&mut m, &v[..allocated], base as usize, offset, 1)?
+            } else if src == 255 {
+                m.c_u32(*words.next().ok_or("gfx7: missing relative literal")?)
+            } else {
+                source(
+                    &mut m,
+                    &v,
+                    &s,
+                    if src >= 256 + allocated as u32 {
+                        256
+                    } else {
+                        src
+                    },
+                )?
+            };
+            let to = if op == 0x43 { m.c_u32(0) } else { offset };
+            indexed_write(&mut m, &mut v[..allocated], target, to, 1, value)?;
+            continue;
+        }
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
@@ -593,6 +729,35 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         } else {
             None
         };
+        if word & 0xff800000 == 0xbe800000 && matches!((word >> 8) as u8, 0x2e..=0x31) {
+            let count = if has_sample(code) { 16 } else { 8 };
+            if masks[vopc::VCC / 2].is_some() {
+                s[count - 2..count].fill(0);
+            }
+            let touched = indexed_scalar(
+                &mut m,
+                &mut s[..count],
+                word,
+                m0.ok_or("gfx7: undefined M0")?,
+            )?;
+            for reg in touched {
+                if count == 16 && reg < 12 {
+                    return Err("gfx7: relative descriptor overwrite".into());
+                }
+                if saved == Some(reg & !1) {
+                    saved = None;
+                }
+                masks[reg / 2] = None;
+                if reg >= count - 2 {
+                    masks[vopc::VCC / 2] = None;
+                }
+            }
+            continue;
+        }
+        if word >> 8 == 0xbefc03 {
+            m0 = Some(sop1::operand(&mut m, &s, word as u8, extra, scc, false, false)?[0]);
+            continue;
+        }
         if scalar_move(word) {
             if index >= s.len() || (index < 12 && has_sample(code)) {
                 return Err("gfx7: unsupported scalar destination".into());

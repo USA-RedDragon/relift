@@ -1316,7 +1316,94 @@ fn ps4_gnm_fields() {
 /// FRACT uses x-floor(x): RN cancellation gives +0 even at -0;
 /// negative denorms flush to -0. Other finite differences are positive.
 /// For NaN arithmetic only the class, not a payload, is specified here.
+fn indexed_scalar(stripe: u32) -> Vec<u32> {
+    let opcode = 0x2e + stripe / 12;
+    let i = stripe % 6;
+    let second = u32::from(stripe % 12 >= 6);
+    let high = second & opcode;
+    let odd = second - high;
+    let offset = 2 * i + odd;
+    let mut code = vec![0x80028080 | offset, 0xbefc0302];
+    for reg in 0..8 {
+        code.push(0xbe80038a + (reg << 16) + reg);
+    }
+    code.push(0xbe800002 | (opcode << 8));
+    let (dst, expected) = if opcode < 0x30 {
+        (
+            0,
+            if odd == 0 {
+                [12, 14, 16, 10, 10, 10]
+            } else {
+                [13, 15, 17, 10, 10, 10]
+            },
+        )
+    } else {
+        (offset % 8, [12, 12, 12, 12, 10 + odd, 12 + odd])
+    };
+    code.extend([
+        0x7e040200 | (dst + high),
+        0x7d040480 | (expected[i as usize] + high),
+        0x7e0002f2,
+        0x7e020280,
+        0x00000080,
+        0xf800180f,
+        0x00010100,
+        0xbf810000,
+    ]);
+    code
+}
+
+#[test]
+fn ps4_gnm_relative_scalar() {
+    show(Scene::Single(20));
+}
+
+fn indexed_move(stripe: u32) -> Vec<u32> {
+    let k = stripe % 8;
+    let op = 0x42 + stripe / 8 % 3;
+    let mut code = vec![
+        0x7e00028a,
+        0x7e02028b,
+        0x7e04028c,
+        0x7e06028d,
+        0x80028080 | k,
+        0xbefc0302,
+    ];
+    if stripe < 24 {
+        code.push(0x7e000101 | (op << 9));
+    } else {
+        code.extend([0xd0000000 | ((op + 0x180) << 17), 0x101]);
+    }
+    let dst = if op == 0x43 { 0 } else { k % 4 };
+    let answer = match op {
+        0x42 => [11, 11, 11, 11, 10, 11, 12, 13],
+        0x43 => [11, 12, 13, 10, 10, 10, 10, 10],
+        _ => [11, 12, 13, 10, 10, 11, 12, 13],
+    }[k as usize];
+    code.extend([
+        0x7d040080 | (dst << 9) | answer,
+        0x7e0002f2,
+        0x7e020280,
+        0x00000080,
+        0xf800180f,
+        0x00010100,
+        0xbf810000,
+    ]);
+    code
+}
+
+#[test]
+fn ps4_gnm_relative_vector() {
+    show(Scene::Single(19));
+}
+
 fn single(stripe: u32, part: u32) -> Vec<u32> {
+    if part == 20 {
+        return indexed_scalar(stripe);
+    }
+    if part == 19 {
+        return indexed_move(stripe);
+    }
     if matches!(part, 7 | 8) {
         let (x, result) = [
             (0x3f800000, 0x00000000),
@@ -2117,6 +2204,8 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Unary(0) => "ps4-unary",
         Scene::Wide(0) => "ps4-wide",
         Scene::Packed(_) => "ps4-packed",
+        Scene::Single(20) => "ps4-relative-scalar",
+        Scene::Single(19) => "ps4-relative-vector",
         Scene::Single(7) => "ps4-console-fract-short",
         Scene::Single(8) => "ps4-console-fract-long",
         Scene::Single(9..=11) => "ps4-console-scale",
