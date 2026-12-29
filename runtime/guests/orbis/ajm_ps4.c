@@ -13,7 +13,7 @@ typedef struct {
     ajm_span span[AJM_SPANS];
     uint8_t arena[64], input[256];
     uint32_t status, detail;
-    bool decode, baseline;
+    bool decode, baseline, busy_poll;
 } ajm_job;
 
 typedef struct {
@@ -74,6 +74,18 @@ static bool setup(const char *name, const uint64_t *a, uint64_t *result)
             return false;
         *result = 0x80930002;
         return true;
+    }
+    if (session.instance && session.flags == 0x409 && !session.configured && (uint32_t)a[1] == 1 &&
+        (!session.job.span[AJM_ARENA].size || (session.ticket && session.polled && session.job.baseline))) {
+        if (!strcmp(name, "sceAjmModuleRegister") && !a[2]) {
+            *result = 0x80930009;
+            return true;
+        }
+        if (!strcmp(name, "sceAjmModuleUnregister")) {
+            session.job.busy_poll = session.ticket != 0;
+            *result = 0x8093000d;
+            return true;
+        }
     }
     if (session.ticket)
         return false;
@@ -271,7 +283,8 @@ static bool wait_job(const uint64_t *a, uint64_t *result)
     job->span[AJM_ERROR_BUF] = (ajm_span){ a[3], 32 };
     if (!unchanged(job))
         return false;
-    if (!timeout && !session.polled) {
+    if (!timeout && (!session.polled || job->busy_poll)) {
+        job->busy_poll = false;
         session.polled = true;
         *result = 0x8093000f;
         return true;

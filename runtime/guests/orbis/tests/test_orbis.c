@@ -8115,7 +8115,7 @@ TEST(orbis_ps5_ajm_additional_jobs_stop_by_exact_import_name)
     CHECK(rl_orbis_hle_find(nid) == NULL);
 }
 
-enum { A_INIT, A_REGISTER, A_CREATE, A_CONTROL, A_RUN, A_START, A_WAIT, A_DESTROY, A_FINALIZE, A_COUNT };
+enum { A_INIT, A_REGISTER, A_CREATE, A_CONTROL, A_RUN, A_START, A_WAIT, A_DESTROY, A_FINALIZE, A_UNREGISTER, A_COUNT };
 enum { A_SLOT = DATA + 0x100, A_ID = DATA + 0x600, A_CONFIG = DATA + 0x640, A_ARENA = DATA + 0x700,
        A_TICKET = DATA + 0x800, A_ERROR = DATA + 0x840, A_RESULT = DATA + 0x900, A_INPUT = DATA + 0xa00,
        A_PCM = DATA + 0x1000, A_STACK = DATA + 0x3000 };
@@ -8147,8 +8147,14 @@ static bool ajm_collect(rl_ctx *c, uint8_t *mem, uint32_t ctx, unsigned bytes)
     if (!AJM_CALL(A_START, 0, ctx, A_ARENA, bytes, 40, A_ERROR, A_TICKET))
         return false;
     uint32_t ticket = rl_ld32(mem, A_TICKET);
-    return ticket && AJM_CALL(A_WAIT, 0x8093000f, ctx, ticket, 0, A_ERROR) &&
-           AJM_CALL(A_WAIT, 0, ctx, ticket, 250, A_ERROR) &&
+    if (!ticket || !AJM_CALL(A_WAIT, 0x8093000f, ctx, ticket, 0, A_ERROR))
+        return false;
+    if (ajm_trial == 17 && (!AJM_CALL(A_REGISTER, 0x80930009, ctx, 1, 0) ||
+                            !AJM_CALL(A_UNREGISTER, 0x8093000d, ctx, 1) ||
+                            !AJM_CALL(A_WAIT, 0x8093000f, ctx, ticket, 0, A_ERROR) ||
+                            rl_ld64(mem, A_RESULT) != UINT64_C(0x5151515151515151)))
+        return false;
+    return AJM_CALL(A_WAIT, 0, ctx, ticket, 250, A_ERROR) &&
            AJM_CALL(A_WAIT, 0x80930004, ctx, ticket, 0, A_ERROR);
 }
 
@@ -8163,6 +8169,9 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
         !AJM_CALL(A_CREATE, 0, ctx, 1, t == 3 || t == 6 || t == 7 ? 9 : 0x409, A_ID + 4))
         return 81;
     uint32_t instance = rl_ld32(mem, A_ID + 4);
+    if (t == 16 && (!AJM_CALL(A_REGISTER, 0x80930009, ctx, 1, 0) ||
+                    !AJM_CALL(A_UNREGISTER, 0x8093000d, ctx, 1)))
+        return 93;
     const unsigned char cfg[8] = { 0xfe, 0x70, t == 1 || t == 6 || t == 7 ? 5 : 7,
         t == 1 ? 0x90 : t == 2 ? 0xe0 : t == 6 || t == 7 ? 0x80 : 0xf0 };
     unsigned length = t == 4 || t == 6 || t == 7 ? 64 : 8;
@@ -8236,8 +8245,6 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
-enum { A_UNREGISTER = A_COUNT };
-
 static uint64_t ajm_unregister_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t saved = c->r[RL_X64_RSP];
@@ -8295,7 +8302,7 @@ static int ajm_ps4_child(void *arg)
     memset(g_data + (A_RESULT - DATA), 0x51, 128);
     const char *names[A_COUNT] = { "sceAjmInitialize", "sceAjmModuleRegister", "sceAjmInstanceCreate",
         "sceAjmBatchJobControlBufferRa", "sceAjmBatchJobRunBufferRa", "sceAjmBatchStartBuffer", "sceAjmBatchWait",
-        "sceAjmInstanceDestroy", "sceAjmFinalize" };
+        "sceAjmInstanceDestroy", "sceAjmFinalize", "sceAjmModuleUnregister" };
     rl_orbis_import imports[A_COUNT + 1];
     for (unsigned i = 0; i < A_COUNT; ++i)
         imports[i] = (rl_orbis_import){ A_SLOT + 8 * i, table_nid(names[i]), "libSceAjm", "libSceAjm" };
@@ -8344,6 +8351,17 @@ TEST(orbis_ps4_ajm_unregister_only_removes_idle_atrac9)
         CHECK_EQ(rc, i ? 70 : 43);
         if (i)
             CHECK(strstr(out, stops[i]) != NULL);
+    }
+}
+
+TEST(orbis_ps4_ajm_live_module_refusals_preserve_instance_and_pending_init)
+{
+    for (unsigned t = 16; t <= 17; ++t) {
+        char out[8192];
+        int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
+        if (rc != 43)
+            fprintf(stderr, "AJM trial %u: %s\n", t, out);
+        CHECK_EQ(rc, 43);
     }
 }
 
