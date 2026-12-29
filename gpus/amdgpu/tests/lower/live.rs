@@ -169,18 +169,24 @@ fn ps5_live_wrap_and_bad_descriptor_do_not_claim() {
     abi[36] = 0;
     abi[37] = 0;
     abi[2] = 4;
-    for bit in [24, 23, 19, 25, 26, 27, 30] {
+    for (bit, reason) in [
+        (23, fault::ADD_TID),
+        (19, fault::RESERVED),
+        (25, fault::RESERVED),
+        (26, fault::RESERVED),
+        (27, fault::RESERVED),
+        (30, fault::BUFFER_TYPE),
+    ] {
         abi[3] = 0x31014fac ^ (1 << bit);
         let (a, m) = run_live(COPY, &abi, &[5, 2, 9]);
-        let reason = match bit {
-            23 => 1 << 18,
-            19 | 25..=27 => 1 << 19,
-            _ => 0,
-        };
         assert_eq!(a[33], fault::RESOURCE | reason);
         assert_eq!(&a[38..], &[0; 4]);
         assert_eq!(m, [5, 5, 9]);
     }
+    abi[3] = 0x30000fac;
+    let (a, m) = run_live(COPY, &abi, &[5, 2, 9]);
+    assert_eq!(a[33], fault::RESOURCE | fault::BUFFER_FORMAT);
+    assert_eq!(m, [5, 5, 9]);
     abi[3] = 0x31014004;
     for bit in [30, 31] {
         abi[1] = 1 << bit;
@@ -259,6 +265,48 @@ fn run_live_scalar_buffer(
     }
     code.extend([0xbbfd0000, 0xbf810000]);
     run_live(&code, abi, mem)
+}
+
+#[test]
+fn ps5_live_indirect_untyped_structured_dwords() {
+    let mut abi = [0u32; 42];
+    abi[2] = 16;
+    let mut mem = [0x5757_5757; 48];
+    for (n, word) in mem[16..].iter_mut().enumerate() {
+        *word = 0x1234_0000 | n as u32;
+    }
+    for records in [2u32, 3] {
+        for word3 in [0x0101_4004, 0x0000_5204] {
+            mem[4..8].copy_from_slice(&[64, 32 << 16, records, word3]);
+            for (op, count) in [(12, 1), (13, 2), (15, 3), (14, 4)] {
+                for (index, offset) in [(records - 1, 0), (records, 0), (0, 28), (0, 32)] {
+                    let mut code = smem(2, 4, 1, 125, 0);
+                    code.extend([0xbf8c0000, 0x7e0202ff, index, 0x7e0402ff, offset]);
+                    code.extend([0xe0003000 | (op << 18), 0x80010401, 0xbf8c0000]);
+                    code.push(0x7e060280);
+                    for n in 0..count {
+                        code.extend(global(28, 0, 3, 4 + n, 0, (4 * n) as i32));
+                    }
+                    code.extend([0xbbfd0000, 0xbf810000]);
+                    let (a, m) = run_live(&code, &abi, &mem);
+                    assert_eq!(
+                        a[33], 0,
+                        "word3={word3:#x}, records={records}, op={op}, index={index}, offset={offset}"
+                    );
+                    for n in 0..count {
+                        let at = offset + 4 * n;
+                        let expected = if index < records && at < 32 {
+                            mem[(16 + 8 * index + at / 4) as usize]
+                        } else {
+                            0
+                        };
+                        assert_eq!(m[n as usize], expected);
+                    }
+                    assert_eq!(m[8], mem[8]);
+                }
+            }
+        }
+    }
 }
 
 #[test]

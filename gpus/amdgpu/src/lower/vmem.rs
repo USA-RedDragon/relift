@@ -463,7 +463,28 @@ impl Tx {
             self.resource_fault(&b, tid, fault::ADD_TID);
             self.resource_fault(&b, reserved, fault::RESERVED);
             let word = self.opk(op::BITWISE_AND, w3, !0x3000_0000);
-            let form = if i.name() == "BUFFER_LOAD_FORMAT_XYZ" {
+            let form = if matches!(
+                i.name(),
+                "BUFFER_LOAD_DWORD"
+                    | "BUFFER_LOAD_DWORDX2"
+                    | "BUFFER_LOAD_DWORDX3"
+                    | "BUFFER_LOAD_DWORDX4"
+                    | "BUFFER_STORE_DWORD"
+                    | "BUFFER_STORE_DWORDX2"
+                    | "BUFFER_STORE_DWORDX3"
+                    | "BUFFER_STORE_DWORDX4"
+            ) {
+                let format = self.opk(op::BITWISE_AND, w3, 0x0007_f000);
+                let invalid = self.testk(op::I_EQUAL, format, 0);
+                let ty = self.opk(op::BITWISE_AND, w3, 0xc000_0000);
+                let not_buffer = self.nz(ty);
+                self.resource_fault(&b, invalid, fault::BUFFER_FORMAT);
+                self.resource_fault(&b, not_buffer, fault::BUFFER_TYPE);
+                let control = self.opk(op::BITWISE_AND, w3, 0x0e78_0000);
+                let control = self.nz(control);
+                let bad = self.or_b(control, invalid);
+                self.or_b(bad, not_buffer)
+            } else if i.name() == "BUFFER_LOAD_FORMAT_XYZ" {
                 let uint = self.testk(op::I_NOT_EQUAL, word, 0x0104_8fac);
                 let sint = self.testk(op::I_NOT_EQUAL, word, 0x0104_9fac);
                 let float = self.testk(op::I_NOT_EQUAL, word, 0x0104_afac);

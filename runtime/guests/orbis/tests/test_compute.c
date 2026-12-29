@@ -949,6 +949,8 @@ TEST(orbis_compute_live_view_executes_wider_buffer_forms)
         { 1u << 21, "conflicting store to group memory" },
         { 1u << 22, "group memory bounds" },
         { 1u << 23, "invalid vertex export" },
+        { 1u << 26, "invalid V# FORMAT" },
+        { 1u << 28, "unsupported V# TYPE" },
         { 1u << 30, "unsupported quad layout" },
     };
     struct view_live_case diagnosed = idx;

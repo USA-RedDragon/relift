@@ -906,5 +906,9 @@ pub mod fault {
     pub const VERTEX_EXPORT: u32 = 1 << 23;
     pub const INPUT_STORE: u32 = 1 << 24;
     pub const IMAGE_TARGET_ACCESS: u32 = 1 << 25;
+    /// An untyped dword access specified the unbound buffer FORMAT.
+    pub const BUFFER_FORMAT: u32 = 1 << 26;
+    /// An untyped dword access specified a descriptor TYPE other than buffer.
+    pub const BUFFER_TYPE: u32 = 1 << 28;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

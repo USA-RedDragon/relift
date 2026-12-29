@@ -17,7 +17,8 @@
 enum { SHADER_INT64 = offsetof(VkPhysicalDeviceFeatures, shaderInt64) / sizeof(uint32_t), ABI_WORDS = 36, ABI_CI_INACTIVE = 32, ABI_FAULT = 33, ABI_BASE = 34, USER_DATA = 0x2e40 };
 enum { VIEW_WORDS = 42, VIEW_BASE = 36, VIEW_MISS = 38, VIEW_WRAP = 0x10000,
        VIEW_SWIZZLE = 0x20000, VIEW_ADD_TID = 0x40000, VIEW_RESERVED = 0x80000,
-       VIEW_GROUP_UNINITIALIZED = 1u << 20, VIEW_GROUP_CONFLICT = 1u << 21, VIEW_GROUP_BOUNDS = 1u << 22, VIEW_INPUT_STORE = 1u << 24 };
+       VIEW_GROUP_UNINITIALIZED = 1u << 20, VIEW_GROUP_CONFLICT = 1u << 21, VIEW_GROUP_BOUNDS = 1u << 22, VIEW_INPUT_STORE = 1u << 24,
+       VIEW_BUFFER_FORMAT = 1u << 26, VIEW_BUFFER_TYPE = 1u << 28 };
 static bool registered, missing_shader_int64;
 
 static size_t abi_bytes(const rl_orbis_compute *k)
@@ -1348,7 +1349,7 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
         char trap[48] = { 0 };
         if (fault & 64)
             snprintf(trap, sizeof trap, " a wave hit S_TRAP id %u;", (fault >> 8) & 255);
-        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", fault,
+        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", fault,
                                  fault & 1 ? " misaligned memory access;" : "",
                                  fault & 2 ? " outside memory window;" : "",
                                  fault & 4 ? " unsupported buffer resource;" : "",
@@ -1361,6 +1362,8 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
                                  fault & VIEW_SWIZZLE ? " unsupported V# swizzle;" : "",
                                  fault & VIEW_ADD_TID ? " unsupported V# ADD_TID;" : "",
                                  fault & VIEW_RESERVED ? " reserved V# control;" : "",
+                                 fault & VIEW_BUFFER_FORMAT ? " invalid V# FORMAT;" : "",
+                                 fault & VIEW_BUFFER_TYPE ? " unsupported V# TYPE;" : "",
                                  fault & VIEW_GROUP_UNINITIALIZED ? " read of uninitialized group memory;" : "",
                                  fault & VIEW_GROUP_CONFLICT ? " conflicting store to group memory;" : "",
                                  fault & VIEW_GROUP_BOUNDS ? " group memory bounds;" : "");
