@@ -564,8 +564,8 @@ const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
 
 typedef struct pipe_io_wait {
     orbis_pipe_end *end;
-    uint64_t addr, requested;
-    bool output, changed;
+    uint64_t addr, requested, progress;
+    bool output, changed, nonblock;
     const char *stop;
 } pipe_io_wait;
 
@@ -586,30 +586,36 @@ static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
     }
     pthread_mutex_lock(&g_lock);
     const bool closed = pair->closed[peer];
-    const bool nonblock = (end->status & FB_O_NONBLOCK) != 0;
+    io->nonblock = (end->status & FB_O_NONBLOCK) != 0;
     bool complete = true;
     if (requested && io->output) {
+        const uint64_t remaining = requested - io->progress;
+        const size_t space = PIPE_QUEUE_BYTES - *used;
+        const size_t n = remaining < space ? (size_t)remaining : space;
         if (closed) {
-            io->stop = "pipe2: SIGPIPE on a closed pipe is not modeled";
-        } else if (requested > PIPE_ATOMIC) {
-            io->stop = "pipe2: large writes are not modeled";
-        } else if (requested > PIPE_QUEUE_BYTES - *used) {
-            if (nonblock)
-                io->stop = "pipe2: nonblocking pipe capacity pressure is not modeled";
+            if (!io->progress)
+                io->stop = "pipe2: SIGPIPE on a closed pipe is not modeled";
+            else
+                *result = (int64_t)io->progress;
+        } else if (!n || (requested <= PIPE_ATOMIC && n < requested)) {
+            if (io->nonblock)
+                *result = -RL_ORBIS_EAGAIN;
             else
                 complete = false;
-        } else if (!rl_orbis_guest_accessible(addr, (size_t)requested, RL_VM_R) ||
-                   !rl_orbis_read(addr, bytes + *used, (size_t)requested)) {
+        } else if (io->progress > UINT64_MAX - addr ||
+                   !rl_orbis_guest_accessible(addr + io->progress, n, RL_VM_R) ||
+                   !rl_orbis_read(addr + io->progress, bytes + *used, n)) {
             *result = -RL_ORBIS_EFAULT;
         } else {
-            *used += (size_t)requested;
+            *used += n;
+            io->progress += n;
             io->changed = true;
-            *result = (int64_t)requested;
+            *result = (int64_t)io->progress;
         }
     } else if (requested) {
         const size_t n = requested < *used ? (size_t)requested : *used;
         if (!n) {
-            if (!closed && !nonblock)
+            if (!closed && !io->nonblock)
                 complete = false;
             else
                 *result = closed ? 0 : -RL_ORBIS_EAGAIN;
@@ -647,17 +653,23 @@ static bool pipe_transfer(rl_orbis_call *k, bool output, bool vector, bool posit
         } else if (io.requested > INT64_MAX) {
             *result = -RL_ORBIS_EINVAL;
         } else {
-            int64_t delay;
-            if (!pipe_try_transfer(&io, result, &delay)) {
-                rl_orbis_pipe_watch watch = { .notify = pipe_wake_transfer, .endpoint = end };
-                rl_orbis_pipe_watch_set(&watch, true);
-                *result = rl_orbis_wait_event(k, pipe_try_transfer, &io);
-                rl_orbis_pipe_watch_set(&watch, false);
-            }
+            do {
+                int64_t delay;
+                io.changed = false;
+                if (!pipe_try_transfer(&io, result, &delay)) {
+                    rl_orbis_pipe_watch watch = { .notify = pipe_wake_transfer, .endpoint = end };
+                    rl_orbis_pipe_watch_set(&watch, true);
+                    *result = rl_orbis_wait_event(k, pipe_try_transfer, &io);
+                    rl_orbis_pipe_watch_set(&watch, false);
+                }
+                if (io.changed)
+                    pipe_changed();
+            } while (io.changed && output && !io.nonblock && io.progress < io.requested);
+            if (io.progress && (*result == -RL_ORBIS_EINTR || *result == RL_ORBIS_WAIT_RESTART ||
+                                *result == -RL_ORBIS_EAGAIN))
+                *result = (int64_t)io.progress;
         }
         rl_orbis_pipe_put(end);
-        if (io.changed)
-            pipe_changed();
         if (io.stop)
             rl_orbis_stop("orbis-fs", "%s", io.stop);
         if (*result != RL_ORBIS_WAIT_RESTART || !k->wait_signal.number)
