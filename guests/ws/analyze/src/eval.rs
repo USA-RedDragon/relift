@@ -2,7 +2,7 @@
 //! the bytes this path wrote, and what every path ever stored to internal
 //! RAM.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use relift_cpu_x86_v30mz::{PORTS, regs};
@@ -117,15 +117,7 @@ impl State {
     }
 }
 
-/// What paths stored to each byte of internal RAM: all of them, and those
-/// of interrupt handlers, which a path's own value of a byte does not hide.
-#[derive(Clone, Debug, Default)]
-pub struct Facts {
-    /// Every store.
-    pub all: HashMap<u32, Abs>,
-    /// The stores of interrupt handlers.
-    pub irq: HashMap<u32, Abs>,
-}
+pub type Facts = relift_discover::ram::Facts<Key>;
 
 /// How a block ended.
 #[derive(Clone, Debug)]

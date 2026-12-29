@@ -3,7 +3,7 @@
 //! widened when they grow, and run again when a byte of work RAM they read
 //! gains a stored value.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use relift_cpu_mos6502::{ENTRY, Options, SyncPolicy, Variant, lift_bytes, regs};
@@ -20,7 +20,6 @@ const KEY_STATES: usize = 12;
 const RUN_VISITS: u32 = 256;
 const RUN_STEPS: u32 = 1 << 20;
 const TRAIL_MAX: usize = 8;
-const GROWTH_MAX: u16 = 24;
 const FETCH: usize = 8;
 const CONTEXTS_MAX: usize = 32;
 const SPLIT_MAX: usize = 64;
@@ -149,8 +148,6 @@ struct Driver<'a> {
     lifted: HashMap<(u64, [u8; FETCH]), Lifted>,
     agenda: Agenda<Key, State, ()>,
     facts: Facts,
-    growth: HashMap<u32, u16>,
-    readers: HashMap<u32, HashSet<Key>>,
     contexts: BTreeSet<(Mprs, Option<u8>)>,
     report: Report,
 }
@@ -168,8 +165,6 @@ impl<'a> Driver<'a> {
             lifted: HashMap::new(),
             agenda: Agenda::new(KEY_STATES, true, u16::MAX, u64::MAX),
             facts: Facts::default(),
-            growth: HashMap::new(),
-            readers: HashMap::new(),
             contexts: BTreeSet::new(),
             report: Report::default(),
         }
@@ -324,36 +319,8 @@ impl<'a> Driver<'a> {
     }
 
     fn record(&mut self, d: &Done, start: &Key) {
-        let mut dirty = Vec::new();
-        for (a, v) in &d.stores {
-            let maps: &mut [&mut HashMap<u32, Abs>] = if d.state.irq {
-                &mut [&mut self.facts.all, &mut self.facts.irq]
-            } else {
-                &mut [&mut self.facts.all]
-            };
-            for m in maps.iter_mut() {
-                let next = m.get(a).map_or_else(|| v.clone(), |old| old.join(v));
-                if m.get(a) == Some(&next) {
-                    continue;
-                }
-                let n = self.growth.entry(*a).or_default();
-                *n = n.saturating_add(1);
-                m.insert(*a, if *n > GROWTH_MAX { Abs::T } else { next });
-                dirty.push(*a);
-            }
-        }
-        for a in &d.reads {
-            self.readers.entry(*a).or_default().insert(start.clone());
-        }
-        dirty.sort_unstable();
-        dirty.dedup();
-        for a in dirty {
-            if let Some(keys) = self.readers.get(&a) {
-                for key in keys {
-                    self.agenda.requeue(key);
-                }
-            }
-        }
+        self.facts
+            .record(d.state.irq, &d.stores, &d.reads, start, &mut self.agenda);
     }
 
     fn return_to_caller(st: &State, out: &mut Vec<State>) {
@@ -674,4 +641,33 @@ impl<'a> Driver<'a> {
         }
         None
     }
+}
+
+#[test]
+fn changed_ram_requeues_the_saved_reader_once() {
+    let config = Config::new(Mapper::Plain, System::Pce);
+    let mut driver = Driver::new(Image::new(&[], config.mapper, config.system), config);
+    let state = State::unknown(0, Abs::K(0));
+    let key = state.key();
+    driver.agenda.push(key.clone(), state.clone());
+    assert!(driver.agenda.pop().is_some());
+    let mut effects = Done {
+        state,
+        exit: Exit::To(0),
+        flow: Flow::Jump,
+        reads: vec![0x1f0000],
+        stores: Vec::new(),
+        wrote_flags: false,
+    };
+    driver.record(&effects, &key);
+    assert!(!driver.agenda.pending());
+    effects.reads.clear();
+    effects.state.irq = true;
+    effects.stores.push((0x1f0000, Abs::K(7)));
+    driver.record(&effects, &key);
+    assert!(driver.agenda.pop().is_some_and(|(k, _)| k == key));
+    assert!(!driver.agenda.pending());
+    assert_eq!(driver.facts.irq[&0x1f0000], Abs::K(7));
+    driver.record(&effects, &key);
+    assert!(!driver.agenda.pending());
 }

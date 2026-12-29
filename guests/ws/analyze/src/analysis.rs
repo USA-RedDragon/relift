@@ -20,7 +20,6 @@ const KEY_STATES: usize = 12;
 const RUN_VISITS: u32 = 256;
 const RUN_STEPS: u32 = 1 << 20;
 const TRAIL_MAX: usize = 8;
-const GROWTH_MAX: u16 = 24;
 const FETCH: usize = 16;
 
 /// What discovery may spend.
@@ -139,8 +138,6 @@ struct Driver<'a> {
     lifted: HashMap<(u64, [u8; FETCH]), Lifted>,
     agenda: Agenda<Key, State, ()>,
     facts: Facts,
-    growth: HashMap<u32, u16>,
-    readers: HashMap<u32, HashSet<Key>>,
     roots: HashSet<(u32, Vec<Abs>)>,
     report: Report,
 }
@@ -160,8 +157,6 @@ impl<'a> Driver<'a> {
             lifted: HashMap::new(),
             agenda: Agenda::new(KEY_STATES, true, u16::MAX, u64::MAX),
             facts: Facts::default(),
-            growth: HashMap::new(),
-            readers: HashMap::new(),
             roots: HashSet::new(),
             report: Report::default(),
         }
@@ -248,36 +243,8 @@ impl<'a> Driver<'a> {
     }
 
     fn record(&mut self, d: &Done, start: &Key) {
-        let mut dirty = Vec::new();
-        for (a, v) in &d.stores {
-            let maps: &mut [&mut HashMap<u32, Abs>] = if d.state.irq {
-                &mut [&mut self.facts.all, &mut self.facts.irq]
-            } else {
-                &mut [&mut self.facts.all]
-            };
-            for m in maps.iter_mut() {
-                let next = m.get(a).map_or_else(|| v.clone(), |old| old.join(v));
-                if m.get(a) == Some(&next) {
-                    continue;
-                }
-                let n = self.growth.entry(*a).or_default();
-                *n = n.saturating_add(1);
-                m.insert(*a, if *n > GROWTH_MAX { Abs::T } else { next });
-                dirty.push(*a);
-            }
-        }
-        for a in &d.reads {
-            self.readers.entry(*a).or_default().insert(start.clone());
-        }
-        dirty.sort_unstable();
-        dirty.dedup();
-        for a in dirty {
-            if let Some(keys) = self.readers.get(&a) {
-                for key in keys {
-                    self.agenda.requeue(key);
-                }
-            }
-        }
+        self.facts
+            .record(d.state.irq, &d.stores, &d.reads, start, &mut self.agenda);
         for (p, v) in &d.ports {
             let Some(vals) = v.elems() else {
                 continue;
@@ -625,4 +592,35 @@ fn mask_of(w: relift_ir::Width) -> u64 {
 #[must_use]
 pub fn in_rom_window(pc: u32) -> bool {
     matches!(window(linear(u64::from(pc))), Window::Rom(_))
+}
+
+#[test]
+fn changed_ram_requeues_the_saved_reader_once() {
+    let rom = relift_ws_formats::synth::rom(&Default::default());
+    let mut driver = Driver::new(Image::new(&rom).unwrap(), Config::default());
+    let state = State::unknown(0);
+    let key = state.key();
+    driver.agenda.push(key.clone(), state.clone());
+    assert!(driver.agenda.pop().is_some());
+    let mut effects = Done {
+        state,
+        exit: Exit::To(0),
+        flow: Flow::Jump,
+        reads: vec![0x2345],
+        stores: Vec::new(),
+        vectors: Vec::new(),
+        ports: Vec::new(),
+        wrote_flags: false,
+    };
+    driver.record(&effects, &key);
+    assert!(!driver.agenda.pending());
+    effects.reads.clear();
+    effects.state.irq = true;
+    effects.stores.push((0x2345, Abs::K(7)));
+    driver.record(&effects, &key);
+    assert!(driver.agenda.pop().is_some_and(|(k, _)| k == key));
+    assert!(!driver.agenda.pending());
+    assert_eq!(driver.facts.irq[&0x2345], Abs::K(7));
+    driver.record(&effects, &key);
+    assert!(!driver.agenda.pending());
 }
