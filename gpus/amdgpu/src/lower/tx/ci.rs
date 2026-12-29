@@ -66,7 +66,7 @@ impl Compare {
     ) -> Res<Self> {
         let long = word >> 26 == 0x34;
         let code = (word >> 17) & if long { 511 } else { 255 };
-        if code >= 64 {
+        if code >= 128 {
             return stop("unsupported compare encoding");
         }
         let (dst, a, b, abs, neg, literal) = if long {

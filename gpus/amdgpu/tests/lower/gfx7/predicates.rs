@@ -25,7 +25,7 @@ fn run(op: u32, long: bool, abs: u32, neg: u32, cases: &[(u32, u32, u32)]) {
     opts.wave64 = true;
     let mut words = vec![0x7e020204, 0x7e040205, 0x7e060206, 0xbe88047e];
     let dst = if long { 12 } else { 106 };
-    let wide = op >= 32;
+    let wide = op & 32 != 0;
     if long {
         let args = if wide { 0x20500 } else { 0x20701 };
         words.extend([
@@ -73,7 +73,17 @@ fn run(op: u32, long: bool, abs: u32, neg: u32, cases: &[(u32, u32, u32)]) {
                 );
                 expected((op & 15) as usize, x, y)
             } else {
-                f32::from_bits(a).is_nan() || f32::from_bits(b).is_nan()
+                let x = source(
+                    (f32::from_bits(a) as f64).to_bits(),
+                    abs & 1 != 0,
+                    neg & 1 != 0,
+                );
+                let y = source(
+                    (f32::from_bits(b) as f64).to_bits(),
+                    abs & 2 != 0,
+                    neg & 2 != 0,
+                );
+                expected((op & 15) as usize, x, y)
             };
             mask |= u64::from(bit) << lane;
         }
@@ -210,5 +220,65 @@ fn compare_inputs() {
             let exec = if code & 16 != 0 { bits } else { u32::MAX };
             super::lane::check(w, u64::from(one) << 32, two, |_| [bits, bits, exec, exec]);
         }
+    }
+}
+
+#[test]
+fn explicit_exec_destination() {
+    let incoming = 0x8000001f00000025u64;
+    let expected = incoming & ((1u64 << 37) - 1);
+    for op in [0x21, 0x31, 0x61, 0x71] {
+        let mut w = vec![
+            0x7e020206,
+            0x7e040204,
+            0x7e060206,
+            0xbe88047e,
+            0xbefe0404,
+            0xd000007e | (op << 17),
+            0x20500,
+        ];
+        let mut bad = w.clone();
+        bad.remove(4);
+        bad.extend([0x7e0c0300, 0xbefe0408, 0x7e040306, 0xbf810000]);
+        assert!(
+            compute_wave(&bad)
+                .unwrap_err()
+                .contains("undefined vector source")
+        );
+        w.extend([
+            0xbe8a047e, 0xbefe0408, 0x7e04020a, 0x7e06020b, 0x7e08020a, 0x7e0a020b,
+        ]);
+        super::lane::check(w, incoming, 0x3ff00000, |_| {
+            [
+                expected as u32,
+                (expected >> 32) as u32,
+                expected as u32,
+                (expected >> 32) as u32,
+            ]
+        });
+    }
+}
+
+#[test]
+fn signaling_masks() {
+    let single = [
+        (0xbf800000, 0, 0x40000000),
+        (0x40000000, 0, 0xbf800000),
+        (0x80000000, 0, 0),
+        (0x7fc12345, 0, 0x3f800000),
+        (0x3f800000, 0, 0x7f812345),
+    ];
+    let double = [
+        (0x3ff00000, 32, 0x3ff00000),
+        (0xbff00000, 31, 0xbff00000),
+        (0x80000000, 0, 0),
+        (0x7ff80000, 0, 0x3ff00000),
+        (0x3ff00000, 1, 0x7ff00000),
+    ];
+    for op in 64..128 {
+        let cases = if op & 32 == 0 { &single } else { &double };
+        run(op, false, 0, 0, cases);
+        run(op, true, 0, 0, cases);
+        run(op, true, op & 3, (op >> 2) & 3, &cases[..2]);
     }
 }
