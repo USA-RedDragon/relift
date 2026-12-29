@@ -1,11 +1,9 @@
 fn drain(
-    mut pipe: impl std::io::Read + Send + 'static,
+    read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
 ) -> std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>> {
     let (send, recv) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
-        let _ = send.send(result);
+        let _ = send.send(read());
     });
     recv
 }
@@ -15,7 +13,15 @@ pub fn child_output(
     command: &mut std::process::Command,
     timeout: std::time::Duration,
 ) -> std::io::Result<std::process::Output> {
-    use std::io::{Error, ErrorKind};
+    child_output_with_stderr(command, timeout, |_| Ok(()))
+}
+
+pub fn child_output_with_stderr(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+    mut observe_stderr: impl FnMut(&[u8]) -> std::io::Result<()> + Send + 'static,
+) -> std::io::Result<std::process::Output> {
+    use std::io::{BufRead, BufReader, Error, ErrorKind, Read};
     use std::process::{Output, Stdio};
     use std::sync::mpsc::RecvTimeoutError;
     use std::time::{Duration, Instant};
@@ -34,8 +40,23 @@ pub fn child_output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let stdout = drain(child.stdout.take().expect("stdout is piped"));
-    let stderr = drain(child.stderr.take().expect("stderr is piped"));
+    let mut stdout_pipe = child.stdout.take().expect("stdout is piped");
+    let stdout = drain(move || {
+        let mut bytes = Vec::new();
+        stdout_pipe.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    });
+    let mut stderr_pipe = BufReader::new(child.stderr.take().expect("stderr is piped"));
+    let stderr = drain(move || {
+        let mut bytes = Vec::new();
+        loop {
+            let start = bytes.len();
+            if stderr_pipe.read_until(b'\n', &mut bytes)? == 0 {
+                return Ok(bytes);
+            }
+            observe_stderr(&bytes[start..])?;
+        }
+    });
     let receive = |pipe: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>| {
         pipe.recv_timeout(remaining()).map_err(|err| match err {
             RecvTimeoutError::Timeout => expired(),

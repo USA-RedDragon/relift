@@ -1,8 +1,18 @@
 use super::{ImportSpec, Spec, build, rip, synth, tiny, unsupported};
+use std::io::Write;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
+use std::process::Stdio;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering},
+};
 
 const DATA: u32 = 0x804000;
 const FRAME: u32 = DATA + 0x10000;
 const GOT: i32 = 0x1408000;
+const FRAME_COUNT: u8 = 4;
+const ACK: u32 = DATA + 0x340;
 
 fn words(data: &mut [u8], at: usize, values: &[u32]) {
     for (out, value) in data[at..].as_chunks_mut::<4>().0.iter_mut().zip(values) {
@@ -196,8 +206,9 @@ fn image() -> Vec<u8> {
     args(&mut code, &[0, 0, 2, DATA + 0x180, 2, DATA + 0x100]);
     code.extend([0x44, 0x89, 0xe7]);
     call(&mut code, 2);
-    for frame in 0..4_u32 {
-        let index = frame & 1;
+    for frame in 1..=FRAME_COUNT {
+        let frame_no = u32::from(frame);
+        let index = (frame_no - 1) & 1;
         code.extend([0xc7, 4, 0x25]);
         code.extend((DATA + 0x44c).to_le_bytes());
         code.extend(((1 - index) * 0x3f800000).to_le_bytes());
@@ -215,7 +226,7 @@ fn image() -> Vec<u8> {
         }
         code.extend([0xff, 0xc1, 0x81, 0xf9, 0, 4, 0, 0, 0x72]);
         code.push(0u8.wrapping_sub(u8::try_from(code.len() + 1 - start).unwrap()));
-        args(&mut code, &[0, 2 + index, 1, frame + 1]);
+        args(&mut code, &[0, 2 + index, 1, frame_no]);
         code.extend([0x44, 0x89, 0xe7]);
         call(&mut code, 3);
         let wait = code.len();
@@ -225,17 +236,20 @@ fn image() -> Vec<u8> {
         code.extend([0x44, 0x89, 0xe7]);
         call(&mut code, 5);
         rip(&mut code, &[0x81, 0x3d], 0x4200 - 4);
-        code.extend((frame + 1).to_le_bytes());
+        code.extend(frame_no.to_le_bytes());
         code.push(0x75);
         code.push(0u8.wrapping_sub(u8::try_from(code.len() + 1 - wait).unwrap()));
-        for (offset, value) in [(0x4218, frame + 1), (0x4238, index + 2)] {
+        for (offset, value) in [(0x4218, frame_no), (0x4238, index + 2)] {
             rip(&mut code, &[0x81, 0x3d], offset - 4);
             code.extend(value.to_le_bytes());
             code.extend([0x74, 2, 15, 11]);
         }
-        code.extend([0x41, 0xbd, 4, 0, 0, 0, 0x44, 0x89, 0xe7]);
-        call(&mut code, 4);
-        code.extend([0x41, 0xff, 0xcd, 0x75, 0xf2]);
+        args(&mut code, &[0, ACK, 1]);
+        call(&mut code, 10);
+        code.extend([0x83, 0xf8, 1, 0x74, 2, 15, 11]);
+        code.extend([0x80, 0x3c, 0x25]);
+        code.extend(ACK.to_le_bytes());
+        code.extend([frame, 0x74, 2, 15, 11]);
     }
     code.extend([0xb8, 37, 0, 0, 0, 0x48, 0x83, 0xc4, 24, 0xc3]);
     let imports = |lib: &str, id, funcs: &[&str]| ImportSpec {
@@ -266,7 +280,7 @@ fn image() -> Vec<u8> {
                 imports(
                     "libkernel",
                     4,
-                    &["_exit", "scePthreadCreate", "scePthreadJoin"],
+                    &["_exit", "scePthreadCreate", "scePthreadJoin", "_read"],
                 ),
             ],
             ..Spec::default()
@@ -292,9 +306,17 @@ fn whole_draw() {
     };
     let capture = root.join("capture");
     std::fs::create_dir_all(&capture).unwrap();
-    let out = tiny::deadline::child_output(
+    let (guest_input, mut capture_ack) = UnixStream::pair().unwrap();
+    let prefix = format!(
+        "[relift info present] present.capture {}/present-",
+        capture.display()
+    );
+    let awaiting = Arc::new(AtomicU8::new(1));
+    let progress = Arc::clone(&awaiting);
+    let out = tiny::deadline::child_output_with_stderr(
         relift_proc::command(dir.join("draw"))
             .current_dir(root.join("draw"))
+            .stdin(Stdio::from(OwnedFd::from(guest_input)))
             .env("VK_DRIVER_FILES", icd)
             .env("VK_ICD_FILENAMES", icd)
             .env("VK_LOADER_LAYERS_DISABLE", "~implicit~")
@@ -302,10 +324,26 @@ fn whole_draw() {
             .env("RELIFT_PICTURE_FILTER", "integer")
             .env("RELIFT_UPSCALER", "off")
             .env("RELIFT_PRESENT_CAPTURE", &capture)
+            .env("RELIFT_LOG", "info")
             .args(["--relift-set", "picture.aa=off"]),
         std::time::Duration::from_secs(30),
+        move |line| {
+            let next = progress.load(Ordering::Relaxed);
+            if next <= FRAME_COUNT
+                && let Some(capture) = String::from_utf8_lossy(line).strip_prefix(&prefix)
+                && let Some((path, _)) = capture.split_once(": draw ")
+                && path.ends_with(&format!("-d{next:06}.png"))
+            {
+                capture_ack.write_all(&[next])?;
+                progress.store(next + 1, Ordering::Relaxed);
+            }
+            Ok(())
+        },
     )
-    .unwrap();
+    .unwrap_or_else(|err| match awaiting.load(Ordering::Relaxed) {
+        next if next <= FRAME_COUNT => panic!("frame {next}: {err}"),
+        _ => panic!("guest exit after frame {FRAME_COUNT}: {err}"),
+    });
     if !unsupported(&out) {
         assert_eq!(out.status.code(), Some(37), "{out:?} {built:?}");
         let mut files: Vec<_> = std::fs::read_dir(&capture)
@@ -314,7 +352,7 @@ fn whole_draw() {
             .filter(|p| p.extension().is_some_and(|s| s == "png"))
             .collect();
         files.sort();
-        assert_eq!(files.len(), 4);
+        assert_eq!(files.len(), usize::from(FRAME_COUNT));
         for (seq, path) in files.iter().enumerate() {
             let f = std::fs::File::open(path).unwrap();
             let mut reader = png::Decoder::new(std::io::BufReader::new(f))
