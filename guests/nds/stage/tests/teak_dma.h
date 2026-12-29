@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #define RAM 0x02004100u
 
 static void dma_width(ndst *t, unsigned burst, unsigned n, bool write, uint32_t addr, unsigned width, uint16_t control)
@@ -79,6 +81,52 @@ TEST(teak_ahbm_palette_read) { mapped_port(0x05000000, false); }
 TEST(teak_ahbm_palette_write) { mapped_port(0x05000000, true); }
 TEST(teak_ahbm_vram_read) { mapped_port(0x06000000, false); }
 TEST(teak_ahbm_vram_write) { mapped_port(0x06000000, true); }
+
+static void vram_burst(bool write, unsigned off, bool overlap, bool denied)
+{
+    ndst *t = boot();
+    CHECK(t);
+    uint32_t a = 0x06800000 + off, b = 0x06820000 + off, addr = 0x06000000 + off;
+    w9(t, 0x04000240, 2, 0x8080);
+    w9(t, a, 4, 0x10203040);
+    w9(t, b, 4, 0x01020304);
+    w9(t, a + 4, 4, 0x08900450);
+    w9(t, b + 4, 4, 0x50064003);
+    w9(t, 0x04000240, 2, overlap ? 0x8181 : 0x8081);
+    uint32_t lo = overlap ? 0x11223344 : 0x10203040;
+    uint32_t hi = overlap ? 0x58964453 : 0x08900450;
+    CHECK_EQ(r9(t, addr, 4), lo);
+    CHECK_EQ(r9(t, addr + 4, 4), hi);
+    dma_external(t, 4, 4, write, addr);
+    const char *why = rl_nds_stop_reason(t->m);
+    fprintf(stderr, "VRAM %08x %s expected=%s actual=%s\n", addr, write ? "write" : "read",
+            denied ? "teak.dma.vram-boundary" : "none", why ? why : "none");
+    if (denied) {
+        CHECK(why && strstr(why, "teak.dma.vram-boundary"));
+        CHECK_EQ(t->m->dd.dsp.cpu.icu.request & 0x8000, 0);
+    } else {
+        CHECK(!why);
+        CHECK_EQ(t->m->nwram[0x80010], 8);
+    }
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80040, 4), write ? 0x97519750 : denied ? 0xaaaaaaaa : lo);
+    CHECK_EQ(nds_ld(t->m->nwram + 0x80044, 4), write ? 0x97539752 : denied ? 0xaaaaaaaa : hi);
+    w9(t, 0x04000240, 2, 0x8080);
+    bool store = write && !denied;
+    CHECK_EQ(r9(t, a, 4), store ? 0x97519750 : 0x10203040);
+    CHECK_EQ(r9(t, b, 4), store && overlap ? 0x97519750 : 0x01020304);
+    CHECK_EQ(r9(t, a + 4, 4), store ? 0x97539752 : 0x08900450);
+    CHECK_EQ(r9(t, b + 4, 4), store && overlap ? 0x97539752 : 0x50064003);
+}
+
+TEST(teak_ahbm_overlap_read) { vram_burst(false, 0, true, false); }
+TEST(teak_ahbm_overlap_write) { vram_burst(true, 0, true, false); }
+TEST(teak_ahbm_overlap_fit_read) { vram_burst(false, 0x3f8, true, false); }
+TEST(teak_ahbm_overlap_fit_write) { vram_burst(true, 0x3f8, true, false); }
+TEST(teak_ahbm_overlap_cross_read) { vram_burst(false, 0x3fc, true, true); }
+TEST(teak_ahbm_overlap_cross_write) { vram_burst(true, 0x3fc, true, true); }
+TEST(teak_ahbm_single_cross_read) { vram_burst(false, 0x3fc, false, false); }
+TEST(teak_ahbm_single_cross_write) { vram_burst(true, 0x3fc, false, false); }
+
 TEST(teak_ahbm_oam_read) { mapped_port(0x07000000, false); }
 TEST(teak_ahbm_oam_write) { mapped_port(0x07000000, true); }
 TEST(teak_ahbm_ie_read) { mapped_port(0x04000210, false); }

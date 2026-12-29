@@ -144,9 +144,11 @@ static bool accessible(rl_nds *m, bool write, uint32_t address, unsigned width)
         break;
     case 5:
     case 6:
-    case 7:
-        if (width == 1 || nds_decode_bus(m, RL_NDS_ARM9, address, write).kind != NDS_K_MEM) return false;
-        break;
+    case 7: {
+        if (width == 1) return false;
+        nds_where target = nds_decode_bus(m, RL_NDS_ARM9, address, write);
+        return target.kind == NDS_K_MEM || target.kind == NDS_K_VRAM;
+    }
     case 8:
     case 9:
     case 10:
@@ -169,6 +171,9 @@ static const char *preflight(void *opaque, bool write, uint32_t address, unsigne
         return "teak.dma.region";
     for (unsigned i = 0; i < burst; ++i) {
         uint32_t at = (write ? address : first) + i * width;
+        if ((first >> 24) == 6 && (first >> 10) != (last >> 10) &&
+            nds_decode_bus(opaque, RL_NDS_ARM9, at, write).kind == NDS_K_VRAM)
+            return "teak.dma.vram-boundary";
         unsigned remaining = width - (at & (width - 1));
         while (remaining) {
             unsigned n = remaining & (0u - remaining);
@@ -188,6 +193,14 @@ static bool external(void *opaque, bool write, uint32_t address, unsigned width,
     if (!accessible(m, write, address, width)) return false;
     if (address >= 0x08000000u) {
         *value = address >= 0xffff8000u ? 0 : UINT32_MAX >> (32 - width * 8);
+        return true;
+    }
+    if (address >> 24 == 6 && nds_decode_bus(m, RL_NDS_ARM9, address, write).kind == NDS_K_VRAM) {
+        unsigned view = nds_vram_cpu_view(RL_NDS_ARM9, address);
+        if (write) {
+            nds_disp_catch_up(m, now);
+            nds_vram_write_slow(m, view, address, width, *value);
+        } else *value = nds_vram_read_slow(m, view, address, width);
         return true;
     }
     if (write) nds_bus_store(m, RL_NDS_ARM9, address, width, *value, now, &main);
