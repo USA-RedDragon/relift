@@ -1217,6 +1217,12 @@ static void on_stop(void *user, const char *why)
     }
 }
 
+static void on_unmodeled_writes(void *user, const char *summary)
+{
+    (void)user;
+    rl_log(RL_LOG_WARN, "3ds-gpu", "PICA register writes had no modeled effect: %s.", summary);
+}
+
 static void on_list(const ctr_gsp_cmdlist *l, void *user)
 {
     (void)user;
@@ -1340,7 +1346,8 @@ void ctr_pica_start(void)
     if (!g)
         return;
     g->d = d;
-    rlpc_sink sink = { .user = g, .draw = on_draw, .flush = on_flush, .stop = on_stop };
+    rlpc_sink sink = { .user = g, .draw = on_draw, .flush = on_flush, .stop = on_stop,
+                       .unmodeled_writes = on_unmodeled_writes };
     if (!setup() || !(g->cp = g_api->create(guest_read, NULL, &sink))) {
         rl_log(RL_LOG_ERROR, "3ds-gpu", "the PICA200 renderer did not start on %s", d->name);
         ctr_pica_stop();

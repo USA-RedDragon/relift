@@ -61,6 +61,98 @@ fn unreadable_command_jump_and_nonterminating_chain_report_distinct_stops() {
     }
 }
 
+#[test]
+fn unidentified_commands_preserve_masked_readback_and_run_the_next_command() {
+    let mut gpu = Gpu::new();
+    let mem = ram();
+    let mut flushes = 0;
+    gpu.run(
+        &[0xABCD_1234, 0x0005_0057, 1, 0x000F_0110],
+        &mem,
+        &mut |event| {
+            if matches!(event, Event::Flush) {
+                flushes += 1;
+            }
+            assert!(!matches!(event, Event::Stop(_) | Event::Draw(_)));
+        },
+    );
+    assert_eq!(gpu.regs.get(0x0057), 0x00CD_0034);
+    assert_eq!(flushes, 1);
+}
+
+#[test]
+fn unidentified_command_is_reported_only_on_its_first_effective_write_per_gpu() {
+    let mut gpu = Gpu::new();
+    let mem = ram();
+    let mut notices = Vec::new();
+    let mut flushes = 0;
+    let mut sink = |event: Event<'_>| match event {
+        Event::Flush => flushes += 1,
+        Event::Stop(reason) => panic!("unexpected stop: {reason}"),
+        event => notices.push(format!("{event:?}")),
+    };
+    gpu.run(
+        &[0xFFFF_FFFF, 0x0057, 0xABCD_1234, 0x0005_0057],
+        &mem,
+        &mut sink,
+    );
+    gpu.run(
+        &[
+            0x1234_ABCD,
+            0x000F_0057,
+            0x1122_3344,
+            0x000F_02FF,
+            1,
+            0x000F_0110,
+        ],
+        &mem,
+        &mut sink,
+    );
+    assert_eq!(flushes, 1);
+    assert_eq!(gpu.regs.get(0x0057), 0x1234_ABCD);
+    assert_eq!(gpu.regs.get(0x02FF), 0x1122_3344);
+    assert_eq!(
+        notices.len(),
+        2,
+        "each unidentified register should report its first effective write"
+    );
+    assert_eq!(
+        notices[0],
+        "UnmodeledWrites([UnmodeledWrite { id: 87, value: 13434932 }])"
+    );
+    assert_eq!(
+        notices[1],
+        "UnmodeledWrites([UnmodeledWrite { id: 767, value: 287454020 }])"
+    );
+}
+
+#[test]
+fn unidentified_writes_in_one_submission_are_grouped() {
+    let mut gpu = Gpu::new();
+    let mut list = Vec::new();
+    for slot in 0..8 {
+        let mut data = [0; 12];
+        data[8] = 0x7000_0000 | u32::from(slot);
+        cmd(&mut list, 0x0140 + 16 * slot, &data);
+    }
+    let mut notices = Vec::new();
+    gpu.run(&list, &ram(), &mut |event| {
+        notices.push(format!("{event:?}"))
+    });
+    assert_eq!(
+        notices.len(),
+        1,
+        "one notice for the eight submitted light-slot bursts"
+    );
+    assert!(notices[0].starts_with("UnmodeledWrites(["));
+    for slot in 0..8 {
+        let id = 0x0148 + 16 * slot;
+        let value = 0x7000_0000 | u32::from(slot);
+        assert_eq!(gpu.regs.get(id), value);
+        assert!(notices[0].contains(&format!("id: {id}, value: {value}")));
+    }
+}
+
 fn ram() -> Ram {
     let mut ram = vec![0u8; 0x1000];
     for k in 0..12 {
@@ -101,7 +193,7 @@ fn run(l: &[u32]) -> Vec<Result<Vec<f32>, String>> {
     g.run(l, &ram(), &mut |e| match e {
         Event::Draw(d) => seen.push(Ok(d.vertices.clone())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush => {}
+        Event::Flush | Event::UnmodeledWrites(_) => {}
     });
     seen
 }
@@ -233,7 +325,7 @@ fn a_point_mode_geometry_draw_carries_its_passes() {
     g.run(&gs_list(6), &ram(), &mut |e| match e {
         Event::Draw(d) => seen.push(Ok(d.clone())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush => {}
+        Event::Flush | Event::UnmodeledWrites(_) => {}
     });
     assert_eq!(seen.len(), 1, "{seen:?}");
     let d = seen[0].as_ref().expect("a draw");
@@ -301,7 +393,7 @@ fn geometry_of(l: &[u32], mem: &Ram) -> relift_gpu_pica::cmd::Geometry {
     g.run(l, mem, &mut |e| match e {
         Event::Draw(d) => seen.push(Ok(d.geometry.clone())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush => {}
+        Event::Flush | Event::UnmodeledWrites(_) => {}
     });
     assert_eq!(seen.len(), 1, "{seen:?}");
     seen.remove(0).expect("a draw").expect("geometry passes")
@@ -490,7 +582,7 @@ fn textured(pre: &[u32], tex: &[u8]) -> Result<relift_gpu_pica::cmd::Texture, St
     g.run(&l, &r, &mut |e| match e {
         Event::Draw(d) => seen.push(d.textures[0].clone().ok_or("no texture 0".into())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush => {}
+        Event::Flush | Event::UnmodeledWrites(_) => {}
     });
     assert_eq!(seen.len(), 1);
     seen.pop().expect("one draw")
@@ -515,7 +607,7 @@ fn custom_border_selects_a_shader_without_keying_on_its_color() {
     Gpu::new().run(&l, &r, &mut |e| match e {
         Event::Draw(d) => seen.push((d.fs_key, d.frag_data.clone())),
         Event::Stop(s) => panic!("{s}"),
-        Event::Flush => {}
+        Event::Flush | Event::UnmodeledWrites(_) => {}
     });
     assert_eq!(seen.len(), 3);
     assert_ne!(seen[0].0, seen[1].0, "custom border shader");

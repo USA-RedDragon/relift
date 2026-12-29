@@ -221,6 +221,13 @@ pub enum Event<'a> {
     Flush,
     /// A draw that was dropped, and why.
     Stop(String),
+    UnmodeledWrites(Vec<UnmodeledWrite>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnmodeledWrite {
+    pub id: u16,
+    pub value: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +243,7 @@ type TexKey = ([u32; 6], u32, u32, u32, u32);
 /// The GPU's command processor and the vertex shader unit's memories.
 pub struct Gpu {
     pub regs: Regs,
+    reported_unmodeled: [u64; 12],
     /// The vertex shader unit (0) and the geometry shader unit (1).
     units: [Unit; 2],
     /// Fixed attributes 0..11 as f32 bits.
@@ -255,6 +263,7 @@ impl Default for Gpu {
     fn default() -> Gpu {
         Gpu {
             regs: Regs::default(),
+            reported_unmodeled: [0; 12],
             units: [Unit::new(512), Unit::new(512)],
             fixed: [[0; 4]; 12],
             fixed_words: Vec::new(),
@@ -381,6 +390,20 @@ impl Gpu {
     /// with id in bits 0-15, mask 16-19, extra parameters 20-27 and
     /// consecutive writing in bit 31; each command padded to 8 bytes).
     pub fn run(&mut self, words: &[u32], mem: &dyn Memory, sink: &mut dyn FnMut(Event<'_>)) {
+        let mut unmodeled = Vec::new();
+        self.run_commands(words, mem, sink, &mut unmodeled);
+        if !unmodeled.is_empty() {
+            sink(Event::UnmodeledWrites(unmodeled));
+        }
+    }
+
+    fn run_commands(
+        &mut self,
+        words: &[u32],
+        mem: &dyn Memory,
+        sink: &mut dyn FnMut(Event<'_>),
+        unmodeled: &mut Vec<UnmodeledWrite>,
+    ) {
         let mut words = std::borrow::Cow::Borrowed(words);
         let mut remaining_jumps: u32 = 4096;
         let mut remaining_bytes: u32 = 64 * 1024 * 1024;
@@ -401,7 +424,7 @@ impl Gpu {
                     break;
                 };
                 let reg = if seq { r.wrapping_add(n as u16) } else { r };
-                self.write(reg, value, mask, mem, sink);
+                self.write(reg, value, mask, mem, sink, unmodeled);
                 if let Some(jump) = self.command_jump(reg, mask, at) {
                     pending = Some(jump);
                 }
@@ -460,13 +483,14 @@ impl Gpu {
     }
 
     /// One register write with its byte mask, and what it starts.
-    pub fn write(
+    fn write(
         &mut self,
         r: u16,
         value: u32,
         mask: u32,
         mem: &dyn Memory,
         sink: &mut dyn FnMut(Event<'_>),
+        unmodeled: &mut Vec<UnmodeledWrite>,
     ) {
         if usize::from(r) >= self.regs.words.len() {
             return;
@@ -477,6 +501,14 @@ impl Gpu {
         }
         self.regs.write(r, value, mask);
         let v = self.regs.get(r);
+        if mask & 15 != 0 && crate::regs::unidentified(r) {
+            let seen = &mut self.reported_unmodeled[usize::from(r / 64)];
+            let bit = 1 << (r % 64);
+            if *seen & bit == 0 {
+                *seen |= bit;
+                unmodeled.push(UnmodeledWrite { id: r, value: v });
+            }
+        }
         match r {
             id::DRAWARRAYS => self.draw(false, mem, sink),
             id::DRAWELEMENTS => self.draw(true, mem, sink),
