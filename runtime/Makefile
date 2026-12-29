@@ -2889,9 +2889,15 @@ switch-scratch-test: $(SWITCH_TESTS)
 
 test: switch-scratch-test
 
+.PHONY: test-keep-awake
+test-keep-awake:
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS_BASE) $(CFLAGS) host/tests/test_keep_awake.c -o $(BUILD)/keep_awake_tests
+	$(abspath $(BUILD))/keep_awake_tests
+
 .PHONY: test-menu-sdl3
 # Headless SDL input tests use a virtual controller and do not need a GPU or a desktop session.
-test-menu-sdl3: $(CORE_LIB)
+test-menu-sdl3: test-keep-awake $(CORE_LIB)
 ifeq ($(shell uname -s),Linux)
 	CC="$(CC)" $(PYTHON) host/tests/test_stop.py "$(abspath $(CORE_LIB))"
 endif

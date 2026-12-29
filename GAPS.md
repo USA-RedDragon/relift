@@ -2296,6 +2296,10 @@ Every runtime stop that exits with status 70 now writes a stop report. The [stop
 - Read first: the queue initialization command stream, or a hardware trace of a fresh queue.
 - Verify: draw without attachments on a fresh queue and compare sample and primitive counts with a console result.
 
+### Windows: restore idle protection after a short sleep (small)
+
+Windows can cancel a game's system-idle request when the user chooses Sleep. The SDL loop refreshes it once after a gap longer than ten seconds, but a shorter sleep can leave it inactive until the game is paused and resumed. If a replacement observes real resume events, verify that it reacquires only during unpaused play and never intercepts a suspend request. The existing Windows power-request probe verifies the request, not a sleep transition.
+
 ### Windows arm64: cross-built programs are not run in the cross job (medium)
 
 - Missing: `.github/workflows/cross.yaml` builds Game Boy, GBA, N64, DS and Master System fixtures for Windows arm64. The run step is only enabled for Windows x64 under Wine.

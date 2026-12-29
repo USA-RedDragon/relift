@@ -82,9 +82,9 @@ int main(int argc, char **argv)
         assert(SDL_GetWindowRelativeMouseMode(w.w) == handoff);
     } else if (generic) {
         held |= SDL_BUTTON_X1MASK | SDL_BUTTON_X2MASK;
-        mouse_event(&(SDL_Event){ .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id,
+        mouse_input_event(&(SDL_Event){ .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id,
                                              .xrel = 0.5f, .yrel = -0.5f } });
-        mouse_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
+        mouse_input_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
                                             .x = 1, .y = 1 } });
         rl_input_pointer p = sample_pointer();
         assert(p.buttons == (1u << RL_PTR_LEFT)); /* The capture click stays visible, not X1/X2. */
@@ -105,12 +105,12 @@ int main(int argc, char **argv)
     } else if (!strcmp(argv[1], "fraction")) {
         SDL_Event move = { .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id,
                                        .xrel = 0.5f, .yrel = -0.5f } };
-        mouse_event(&move);
+        mouse_input_event(&move);
         for (int i = 0; i < 4; ++i) {
             rl_input_pointer p = sample_pointer();
             assert(p.dx == 0 && p.dy == 0);
         }
-        mouse_event(&move);
+        mouse_input_event(&move);
         rl_input_pointer p = sample_pointer();
         assert(p.dx == 1 && p.dy == -1);
         p = sample_pointer();
@@ -120,23 +120,23 @@ int main(int argc, char **argv)
                                        .xrel = 0.75f, .yrel = -0.75f } };
         SDL_Event wheel = { .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
                                        .x = 0.75f, .y = -0.75f } };
-        mouse_event(&move);
-        mouse_event(&wheel);
+        mouse_input_event(&move);
+        mouse_input_event(&wheel);
         rl_input_pointer p = sample_pointer();
         assert(p.dx == 0 && p.dy == 0 && p.wheel_x == 0 && p.wheel == 0);
         rl_input_set_source(empty_source, NULL);
         rl_input_set_source(NULL, NULL);
         move.motion.xrel = wheel.wheel.x = 0.25f;
         move.motion.yrel = wheel.wheel.y = -0.25f;
-        mouse_event(&move);
-        mouse_event(&wheel);
+        mouse_input_event(&move);
+        mouse_input_event(&wheel);
         p = sample_pointer();
         fprintf(stderr, "after source round trip: dx=%d dy=%d wheel_x=%d wheel_y=%d\n", p.dx, p.dy, p.wheel_x, p.wheel);
         assert(p.dx == 0 && p.dy == 0 && p.wheel_x == 0 && p.wheel == 0);
         move.motion.xrel = wheel.wheel.x = 0.75f;
         move.motion.yrel = wheel.wheel.y = -0.75f;
-        mouse_event(&move);
-        mouse_event(&wheel);
+        mouse_input_event(&move);
+        mouse_input_event(&wheel);
         p = sample_pointer();
         assert(p.dx == 1 && p.dy == -1 && p.wheel_x == 1 && p.wheel == -1);
     } else if (!strcmp(argv[1], "request-restart")) {
@@ -145,8 +145,8 @@ int main(int argc, char **argv)
         SDL_Event move = { .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id,
                                        .xrel = 9, .yrel = -4 } };
         SDL_Event wheel = { .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id, .x = 2, .y = -3 } };
-        mouse_event(&move);
-        mouse_event(&wheel);
+        mouse_input_event(&move);
+        mouse_input_event(&wheel);
         /* The native reader changes twice without an intervening SDL update. */
         rl_mouse_hid_request(false);
         rl_mouse_hid_request(true);
@@ -154,15 +154,15 @@ int main(int argc, char **argv)
         rl_input_pointer p = native_pointer();
         fprintf(stderr, "after native restart: dx=%d dy=%d wheel_x=%d wheel_y=%d\n", p.dx, p.dy, p.wheel_x, p.wheel);
         assert(p.dx == 0 && p.dy == 0 && p.wheel_x == 0 && p.wheel == 0);
-        mouse_event(&move);
-        mouse_event(&wheel);
+        mouse_input_event(&move);
+        mouse_input_event(&wheel);
         (void)sample_pointer();
         p = native_pointer();
         assert(p.dx == 9 && p.dy == -4 && p.wheel_x == 2 && p.wheel == -3);
     } else if (!strcmp(argv[1], "clamp")) {
-        mouse_event(&(SDL_Event){ .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id,
+        mouse_input_event(&(SDL_Event){ .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id,
                                              .xrel = 0x1p32f, .yrel = -0x1p32f } });
-        mouse_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
+        mouse_input_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
                                             .x = 0x1p32f, .y = -0x1p32f } });
         rl_input_pointer p = sample_pointer();
         assert(p.dx == INT32_MAX && p.dy == INT32_MIN);
@@ -178,11 +178,11 @@ int main(int argc, char **argv)
         held = SDL_BUTTON_LMASK | SDL_BUTTON_RMASK | SDL_BUTTON_MMASK | SDL_BUTTON_X1MASK | SDL_BUTTON_X2MASK;
         button(&w, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT);
         assert(sample_pointer().buttons == ((1u << (RL_PTR_FORWARD + 1)) - 1));
-        mouse_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
+        mouse_input_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
                                             .x = -1.5f, .y = 2.0f } });
         rl_input_pointer p = sample_pointer();
         assert(p.wheel_x == -1 && p.wheel == 2);
-        mouse_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
+        mouse_input_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id,
                                             .x = 0.5f, .direction = SDL_MOUSEWHEEL_FLIPPED } });
         assert(sample_pointer().wheel_x == -1);
     } else {
@@ -190,8 +190,8 @@ int main(int argc, char **argv)
         button(&w, SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
         button(&w, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_RIGHT);
         assert(sample_pointer().buttons == (1u << RL_PTR_RIGHT));
-        mouse_event(&(SDL_Event){ .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id, .xrel = 5 } });
-        mouse_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id, .y = 2 } });
+        mouse_input_event(&(SDL_Event){ .motion = { .type = SDL_EVENT_MOUSE_MOTION, .windowID = w.id, .xrel = 5 } });
+        mouse_input_event(&(SDL_Event){ .wheel = { .type = SDL_EVENT_MOUSE_WHEEL, .windowID = w.id, .y = 2 } });
         if (!strcmp(argv[1], "focus"))
             handle(&(SDL_Event){ .window = { .type = SDL_EVENT_WINDOW_FOCUS_LOST, .windowID = w.id } });
         else {

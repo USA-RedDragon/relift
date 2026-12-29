@@ -62,8 +62,37 @@ void count_snapshot_request(void);
 #define rl_present_snapshot test_snapshot
 #define rl_present_still test_still
 #define rl_clock_ns test_clock_ns
+static unsigned power_sets, power_clears;
+static bool power_held, power_fail;
+static const char *power_driver = "dummy";
+
+static const char *fake_video_driver(void) { return power_driver; }
+
+static bool fake_saver_disable(void)
+{
+    assert(!power_held);
+    power_sets++;
+    if (power_fail)
+        return false;
+    return power_held = true;
+}
+
+static bool fake_saver_enable(void)
+{
+    assert(power_held);
+    power_clears++;
+    power_held = false;
+    return true;
+}
+
 #define SDL_RenderPresent capture_present
+#define SDL_GetCurrentVideoDriver fake_video_driver
+#define SDL_DisableScreenSaver fake_saver_disable
+#define SDL_EnableScreenSaver fake_saver_enable
 #include "../window_sdl3.c"
+#undef SDL_EnableScreenSaver
+#undef SDL_DisableScreenSaver
+#undef SDL_GetCurrentVideoDriver
 #undef SDL_RenderPresent
 #undef rl_clock_ns
 #undef rl_snapshot_request
@@ -626,6 +655,85 @@ static void pad_feedback_lifecycle(void)
     puts("SDL pad feedback lifecycle passed");
 }
 
+typedef struct {
+    sdl_win *w;
+    unsigned step;
+} power_case;
+
+static bool power_steps(void *arg)
+{
+    power_case *p = arg;
+    switch (p->step++) {
+    case 0: break;
+    case 1:
+        assert(power_held && power_sets == 1 && power_clears == 0);
+        window_event(&(SDL_Event){ .window = { .type = SDL_EVENT_WINDOW_FOCUS_LOST, .windowID = p->w->id } });
+        window_event(&(SDL_Event){ .window = { .type = SDL_EVENT_WINDOW_MINIMIZED, .windowID = p->w->id } });
+        break;
+    case 2:
+        assert(power_held && power_sets == 1 && power_clears == 0);
+        rl_menu_open(RL_MENU_PAUSE, false);
+        break;
+    case 3:
+        assert(!power_held && power_clears == 1);
+        rl_menu_close();
+        rl_warmup_begin(100, RL_WARMUP_BLOCKING);
+        break;
+    case 4:
+        assert(power_held && power_sets == 2 && power_clears == 1);
+        rl_warmup_end();
+        window_event(&(SDL_Event){ .window = { .type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = p->w->id } });
+        assert(!power_held && power_clears == 2);
+        break;
+    default:
+        assert(!power_held && power_sets == 2 && power_clears == 2);
+        return true;
+    }
+    assert(SDL_PushEvent(&(SDL_Event){ .type = SDL_EVENT_USER }));
+    return false;
+}
+
+static void power_window_event(void *arg, rl_window *w, int event)
+{
+    unsigned *closes = arg;
+    if (event == RL_WINDOW_CLOSE) {
+        assert(w && !power_held);
+        ++*closes;
+    }
+}
+
+static void keep_awake_lifecycle(void)
+{
+    (void)fake_saver_disable;
+    (void)fake_saver_enable;
+    power_driver = "x11";
+    tick(9200);
+    assert(power_sets == 0 && power_clears == 0);
+    open_req r = { .title = "keep-awake test", .width = 320, .height = 240 };
+    do_open(&r);
+    assert(r.out);
+    power_case p = { .w = r.out };
+    unsigned closes = 0;
+    rl_window_set_events(power_window_event, &closes);
+    sdl_run(power_steps, &p);
+    rl_window_set_events(NULL, NULL);
+    assert(closes == 1);
+    do_close(r.out);
+    do_open(&r);
+    assert(r.out);
+    tick(9300);
+    assert(!power_held && power_sets == 3 && power_clears == 3);
+    do_close(r.out);
+    power_driver = "offscreen";
+    do_open(&r);
+    assert(r.out);
+    tick(9400);
+    assert(!power_held && power_sets == 3 && power_clears == 3);
+    do_close(r.out);
+    power_driver = "dummy";
+    puts("SDL keep-awake lifecycle passed");
+}
+
 int main(void)
 {
     assert(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
@@ -660,6 +768,7 @@ int main(void)
     tick(5900);
     steam_owned_guide_uses_a_hold();
     pad_feedback_lifecycle();
+    keep_awake_lifecycle();
     SDL_DestroyMutex(g_lock);
     SDL_Quit();
     return 0;

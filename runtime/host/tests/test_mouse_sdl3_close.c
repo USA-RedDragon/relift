@@ -19,7 +19,7 @@ int main(void)
     int32_t dx, dy;
     rl_mouse_take(&dx, &dy);
 
-    mouse_event(&(SDL_Event){ .button = { .type = SDL_EVENT_MOUSE_BUTTON_DOWN,
+    mouse_input_event(&(SDL_Event){ .button = { .type = SDL_EVENT_MOUSE_BUTTON_DOWN,
                                          .windowID = w->id, .button = SDL_BUTTON_LEFT } });
     assert(rl_mouse_captured());
     assert(SDL_GetWindowRelativeMouseMode(w->w));

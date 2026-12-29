@@ -64,6 +64,13 @@
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 #define RL_MOBILE 1
 #endif
+#if !defined(RL_MOBILE) && (defined(__linux__) || defined(_WIN32) || defined(__APPLE__))
+#define RL_DESKTOP_KEEP_AWAKE 1
+#include "keep_awake.h"
+#ifdef _WIN32
+#include "keep_awake_win.h"
+#endif
+#endif
 
 /** @brief SDL's sharp bilinear sampling: PIXELART from SDL 3.4 (blends only at texel edges), else linear. */
 #if SDL_VERSION_ATLEAST(3, 4, 0)
@@ -106,6 +113,7 @@ typedef struct sdl_win {
     bool integer;
     int sampling;
     bool no_renderer;
+    bool closing;
     rl_present *pres;
     bool pres_tried;
     bool pres_unavailable;
@@ -220,6 +228,69 @@ static Uint32 g_wake_event;
 static const char **g_exts;
 static SDL_Mutex *g_lock;
 static sdl_win *g_wins;
+
+#ifdef RL_DESKTOP_KEEP_AWAKE
+static rl_keep_awake g_display_awake;
+#ifdef _WIN32
+static rl_keep_awake g_system_awake;
+static HANDLE g_system_request;
+
+static bool system_awake(bool on) { return rl_win_keep_awake(&g_system_request, on); }
+#endif
+
+static bool display_awake(bool on)
+{
+    if (!on)
+        return SDL_EnableScreenSaver();
+    if (SDL_DisableScreenSaver())
+        return true;
+    (void)SDL_EnableScreenSaver();
+    return false;
+}
+
+static void awake_failure(void)
+{
+    static bool warned;
+    if (!warned) {
+        warned = true;
+        rl_log(RL_LOG_WARN, "window", "could not update desktop idle protection");
+    }
+}
+#endif
+
+static void awake_update(bool running)
+{
+#ifdef RL_DESKTOP_KEEP_AWAKE
+    bool onscreen = false;
+    if (running && rl_app_is_game()) {
+        for (const sdl_win *w = g_wins; w; w = w->next) {
+            if (w->head.extra || w->closing)
+                continue;
+            const char *driver = SDL_GetCurrentVideoDriver();
+            onscreen = driver && strcmp(driver, "dummy") && strcmp(driver, "offscreen");
+            break;
+        }
+    }
+    bool paused = onscreen && rl_menu_state() != RL_MENU_CLOSED;
+    rl_keep_awake_update(&g_display_awake, onscreen, running, paused, display_awake, awake_failure);
+#ifdef _WIN32
+    rl_keep_awake_tick(&g_system_awake, onscreen, running, paused, GetTickCount64(), system_awake, awake_failure);
+#endif
+#else
+    (void)running;
+#endif
+}
+
+static void awake_closing(sdl_win *w)
+{
+    if (w && w->head.extra)
+        return;
+    for (sdl_win *it = g_wins; it; it = it->next)
+        if (!w || w == it)
+            it->closing = true;
+    awake_update(true);
+}
+
 static SDL_Gamepad *g_pads[RL_INPUT_PADS];
 typedef struct pad_wanted {
     Uint8 motors[2], led[3], effect[47];
@@ -559,7 +630,11 @@ static void wu_base(bool on)
 }
 
 /** @brief The player chose Quit on the compile screen: end the program as a window close would. */
-static void wu_quit(void) { rl_window_emit(NULL, RL_WINDOW_CLOSE); }
+static void wu_quit(void)
+{
+    awake_closing(NULL);
+    rl_window_emit(NULL, RL_WINDOW_CLOSE);
+}
 
 static void wu_wake(void) { sdl_wake(); }
 
@@ -895,6 +970,9 @@ static int sdl_init(void)
     /* SDL's video init and SDL_Vulkan_LoadLibrary (which enumerates instance extensions) load the GPU driver, and
      * the driver reads its cache variables once, at load: set them first, not at the first instance. */
     rl_driver_cache_setup();
+#ifdef RL_DESKTOP_KEEP_AWAKE
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1", SDL_HINT_OVERRIDE);
+#endif
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         rl_log(RL_LOG_INFO, "window", "SDL video init failed: %s", SDL_GetError());
         return -1;
@@ -1074,8 +1152,10 @@ static void window_event(const SDL_Event *e)
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         if (w->head.extra)
             __atomic_store_n(&w->head.close_requested, true, __ATOMIC_RELEASE);
-        else
+        else {
+            awake_closing(w);
             rl_window_emit(&w->head, RL_WINDOW_CLOSE);
+        }
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         if (!w->head.extra)
@@ -1405,7 +1485,7 @@ static void point_picture(float x, float y)
     rl_mouse_point(at == PICTURE_INSIDE, u, v, pointer_buttons(SDL_GetMouseState(NULL, NULL)), fw, fh);
 }
 
-static void mouse_event(const SDL_Event *e)
+static void mouse_input_event(const SDL_Event *e)
 {
 #ifndef RL_MOBILE
     if (e->type == SDL_EVENT_MOUSE_MOTION) {
@@ -1478,8 +1558,10 @@ static void key_event(const SDL_Event *e)
         if (e->key.down && !e->key.repeat) {
             if (rl_touchpad_current())
                 rl_touchpad_back();
-            else
+            else {
+                awake_closing(NULL);
                 rl_window_emit(NULL, RL_WINDOW_CLOSE);
+            }
         }
         return;
     }
@@ -2513,13 +2595,14 @@ static void handle(const SDL_Event *e)
             publish();
     } else if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
              e->type == SDL_EVENT_MOUSE_WHEEL)
-        mouse_event(e);
+        mouse_input_event(e);
     else if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION ||
              e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
         finger_event(e);
-    else if (e->type == SDL_EVENT_QUIT)
+    else if (e->type == SDL_EVENT_QUIT) {
+        awake_closing(NULL);
         rl_window_emit(NULL, RL_WINDOW_CLOSE);
-    else if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_TERMINATING)
+    } else if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_TERMINATING)
         rl_window_emit(NULL, RL_WINDOW_BACKGROUND);
 }
 
@@ -2576,12 +2659,14 @@ static void sdl_run(bool (*done)(void *user), void *user)
                     rl_menu_nav(nav);
             }
         }
+        awake_update(true);
         wu_draw();
         wu_shots();
         if (rl_text_entry_active() && (g_te.dirty || rl_clock_ns() - __atomic_load_n(&g_te.drawn_ns, __ATOMIC_RELAXED) >=
                                                             TE_BLINK_NS))
             te_draw();
     }
+    awake_update(false);
     pad_output_cancel();
     rl_pad_hw_set(NULL);
 }
@@ -2775,6 +2860,8 @@ static void do_close(void *p)
             break;
         }
     SDL_UnlockMutex(g_lock);
+    if (!w->head.extra)
+        awake_update(true);
     if (w->t)
         SDL_DestroyTexture(w->t);
     if (w->ov)
