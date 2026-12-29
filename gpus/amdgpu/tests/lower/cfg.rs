@@ -1,3 +1,4 @@
+mod compute;
 mod vertex_tables;
 use relift_gpu_amdgpu::{Decode, Isa, cfg::Layout};
 

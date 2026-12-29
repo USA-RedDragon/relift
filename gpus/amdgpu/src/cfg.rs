@@ -1,6 +1,7 @@
 use crate::{Decode, Inst, Isa};
 use std::collections::BTreeMap;
 
+pub mod compute;
 mod definitions;
 pub mod vertex_tables;
 pub use definitions::{Definition, Definitions, Slot, WaveSize};
