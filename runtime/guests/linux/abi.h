@@ -218,6 +218,8 @@ enum rl_linux_errno {
     L_ENOSYS = 38,
     L_ENOTEMPTY = 39,
     L_ELOOP = 40,
+    L_ENOMSG = 42,
+    L_EIDRM = 43,
     L_ENODATA = 61,
     L_EOVERFLOW = 75,
     L_EUSERS = 87,

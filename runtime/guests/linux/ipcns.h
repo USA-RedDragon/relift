@@ -44,7 +44,7 @@ enum {
 };
 
 /** @brief The errors and limit abi.h does not name. */
-enum { LX_ENOMSG = 42, LX_EIDRM = 43, LX_RLIMIT_MSGQUEUE = 12 };
+enum { LX_RLIMIT_MSGQUEUE = 12 };
 
 /** @brief An object id is its sequence number times this plus its index (IPCMNI). */
 #define NS_SEQ_MULT 32768

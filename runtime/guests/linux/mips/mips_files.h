@@ -492,7 +492,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4399, 6066, 5066}, NR_msgget, MARG_DIRECT},
         {{4400, 6067, 5067}, NR_msgsnd, MARG_DIRECT},
         {{4401, 6068, 5068}, NR_msgrcv, MARG_FIVE},
-        {{4402, 6069, 5069}, NR_msgctl, MARG_IPC_REMOVE},
+        {{4402, 6069, 5069}, NR_msgctl, MARG_DIRECT},
         {{4395, 6028, 5028}, NR_shmget, MARG_DIRECT},
         {{4397, 6029, 5029}, NR_shmat, MARG_SHMAT},
         {{4398, 6065, 5065}, NR_shmdt, MARG_DIRECT},

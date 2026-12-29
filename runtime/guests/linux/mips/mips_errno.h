@@ -10,6 +10,7 @@ static inline uint32_t lx_mips_errno_lookup(uint32_t e)
         return e;
     static const struct { uint32_t canonical, mips; } table[] = {
         { L_EDEADLK, 45 }, { L_ENAMETOOLONG, 78 }, { L_ENOSYS, 89 },
+        { L_ENOMSG, 35 }, { L_EIDRM, 36 },
         { L_ENOTEMPTY, 93 }, { L_ELOOP, 90 }, { L_EOVERFLOW, 79 },
         { L_EUSERS, 94 }, { L_ENOTSOCK, 95 }, { L_EDESTADDRREQ, 96 }, { L_EMSGSIZE, 97 },
         { L_EPROTOTYPE, 98 }, { L_ENOPROTOOPT, 99 }, { L_EPROTONOSUPPORT, 120 },

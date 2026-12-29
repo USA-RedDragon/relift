@@ -72,13 +72,20 @@ enum {
 #define SHMLBA L_PAGE
 
 /** @brief The ds layout of the current call: asm-generic 64-bit, x86-64, i386 IPC_64, i386 old. */
-enum { LAY_64, LAY_X64, LAY_32, LAY_PPC, LAY_OLD };
+enum { LAY_64, LAY_X64, LAY_32, LAY_PPC, LAY_OLD, LAY_MIPS_OLD };
 
 /** @brief How a *ctl call treats IPC_64 in cmd: the 64-bit calls refuse it, i386's direct calls keep it in the command the inner code sees, ipc(2) strips it. */
 enum { CTL_NATIVE, CTL_I386, CTL_MUX };
 
+static bool mips_compat(void)
+{
+    return lx_arch_word == 4 && strncmp(lx_arch_name, "mips", 4) == 0;
+}
+
 static int layout(bool v64)
 {
+    if (!v64 && strncmp(lx_arch_name, "mips", 4) == 0)
+        return LAY_MIPS_OLD;
     if (v64 && strcmp(lx_arch_name, "ppc") == 0)
         return LAY_PPC;
     if (lx_arch_word == 4)
@@ -146,7 +153,7 @@ static size_t put_perm(uint8_t *b, int lay, const ns_perm *p)
     w32(b, 8, p->gid);
     w32(b, 12, p->cuid);
     w32(b, 16, p->cgid);
-    if (lay == LAY_32)
+    if (lay == LAY_32 && !mips_compat())
         w16(b, 20, p->mode);
     else
         w32(b, 20, p->mode);
@@ -162,6 +169,8 @@ static int64_t get_set(uint64_t addr, int lay, uint32_t out[3], uint64_t *qbytes
 {
     uint8_t b[128];
     size_t n = lay == LAY_OLD ? 56 : lay == LAY_32 ? 88 : lay == LAY_PPC ? 104 : 120;
+    if (lay == LAY_MIPS_OLD)
+        n = lx_arch_word == 4 ? 62 : 104;
     if (!lx_get(b, addr, qbytes ? n : (lay == LAY_OLD ? 16 : lay == LAY_32 ? 36 : 48)))
         return -L_EFAULT;
     if (lay == LAY_OLD) {
@@ -173,9 +182,14 @@ static int64_t get_set(uint64_t addr, int lay, uint32_t out[3], uint64_t *qbytes
     } else {
         out[0] = r32(b, 4);
         out[1] = r32(b, 8);
-        out[2] = lay == LAY_32 ? r16(b, 20) : r32(b, 20);
-        if (qbytes)
+        out[2] = lay == LAY_32 && !mips_compat() ? r16(b, 20) : r32(b, 20);
+        if (qbytes && lay == LAY_MIPS_OLD) {
+            *qbytes = r16(b, lx_arch_word == 4 ? 60 : 92);
+            if (!*qbytes)
+                *qbytes = lx_arch_word == 4 ? r32(b, 52) : r64(b, 80);
+        } else if (qbytes) {
             *qbytes = lay == LAY_32 ? r32(b, 68) : lay == LAY_PPC ? r32(b, 80) : r64(b, 88);
+        }
     }
     return 0;
 }
@@ -303,7 +317,7 @@ static int64_t do_msgsnd(int32_t id, uint64_t msgp, int64_t sz, int flg)
             return e;
         }
         if (ns_obtain(NS_MSG, id) != idx) {
-            r = -LX_EIDRM;
+            r = -L_EIDRM;
             goto out;
         }
         if (w == -L_EINTR) {
@@ -436,7 +450,7 @@ static int64_t do_msgrcv(int32_t id, uint64_t msgp, int64_t bufsz, int64_t typ, 
             goto out;
         }
         if (flg & IPC_NOWAIT) {
-            r = -LX_ENOMSG;
+            r = -L_ENOMSG;
             goto out;
         }
         int64_t w = wait_change(ns_change_now(), -1, false);
@@ -444,7 +458,7 @@ static int64_t do_msgrcv(int32_t id, uint64_t msgp, int64_t bufsz, int64_t typ, 
         if (!ns)
             return e;
         if (ns_obtain(NS_MSG, id) != idx) {
-            r = -LX_EIDRM;
+            r = -L_EIDRM;
             goto out;
         }
         if (w == -L_EINTR) {
@@ -481,7 +495,29 @@ static bool put_msqid(uint64_t addr, int lay, const ns_msq *q)
     memset(b, 0, sizeof b);
     size_t o = put_perm(b, lay, &q->p);
     size_t n;
-    if (lay == LAY_OLD) {
+    if (lay == LAY_MIPS_OLD) {
+        if (lx_arch_word == 4) {
+            w32(b, 36, (uint32_t)q->stime);
+            w32(b, 40, (uint32_t)q->rtime);
+            w32(b, 44, (uint32_t)q->ctime);
+            w32(b, 48, (uint32_t)q->cbytes);
+            w32(b, 52, (uint32_t)q->qbytes);
+            o = 56;
+        } else {
+            w64(b, 48, (uint64_t)q->stime);
+            w64(b, 56, (uint64_t)q->rtime);
+            w64(b, 64, (uint64_t)q->ctime);
+            w64(b, 72, q->cbytes);
+            w64(b, 80, q->qbytes);
+            o = 88;
+        }
+        w16(b, o, (uint32_t)(q->cbytes > 0xffff ? 0xffff : q->cbytes));
+        w16(b, o + 2, (uint32_t)(q->qnum > 0xffff ? 0xffff : q->qnum));
+        w16(b, o + 4, (uint32_t)(q->qbytes > 0xffff ? 0xffff : q->qbytes));
+        w32(b, o + 8, (uint32_t)q->lspid);
+        w32(b, o + 12, (uint32_t)q->lrpid);
+        n = o + 16;
+    } else if (lay == LAY_OLD) {
         w32(b, 24, (uint32_t)q->stime);
         w32(b, 28, (uint32_t)q->rtime);
         w32(b, 32, (uint32_t)q->ctime);
@@ -491,29 +527,25 @@ static bool put_msqid(uint64_t addr, int lay, const ns_msq *q)
         w16(b, 50, (uint32_t)q->lspid);
         w16(b, 52, (uint32_t)q->lrpid);
         n = 56;
-    } else if (lay == LAY_PPC) {
-        w64(b, o, (uint64_t)q->stime);
-        w64(b, o + 8, (uint64_t)q->rtime);
-        w64(b, o + 16, (uint64_t)q->ctime);
+    } else if (lay == LAY_PPC || lay == LAY_32) {
+        if (lay == LAY_PPC || mips_compat()) {
+            w64(b, o, (uint64_t)q->stime);
+            w64(b, o + 8, (uint64_t)q->rtime);
+            w64(b, o + 16, (uint64_t)q->ctime);
+        } else {
+            w32(b, o, (uint32_t)q->stime);
+            w32(b, o + 4, (uint32_t)((uint64_t)q->stime >> 32));
+            w32(b, o + 8, (uint32_t)q->rtime);
+            w32(b, o + 12, (uint32_t)((uint64_t)q->rtime >> 32));
+            w32(b, o + 16, (uint32_t)q->ctime);
+            w32(b, o + 20, (uint32_t)((uint64_t)q->ctime >> 32));
+        }
         w32(b, o + 24, (uint32_t)q->cbytes);
         w32(b, o + 28, (uint32_t)q->qnum);
         w32(b, o + 32, (uint32_t)q->qbytes);
         w32(b, o + 36, (uint32_t)q->lspid);
         w32(b, o + 40, (uint32_t)q->lrpid);
-        n = 104;
-    } else if (lay == LAY_32) {
-        w32(b, o, (uint32_t)q->stime);
-        w32(b, o + 4, (uint32_t)((uint64_t)q->stime >> 32));
-        w32(b, o + 8, (uint32_t)q->rtime);
-        w32(b, o + 12, (uint32_t)((uint64_t)q->rtime >> 32));
-        w32(b, o + 16, (uint32_t)q->ctime);
-        w32(b, o + 20, (uint32_t)((uint64_t)q->ctime >> 32));
-        w32(b, o + 24, (uint32_t)q->cbytes);
-        w32(b, o + 28, (uint32_t)q->qnum);
-        w32(b, o + 32, (uint32_t)q->qbytes);
-        w32(b, o + 36, (uint32_t)q->lspid);
-        w32(b, o + 40, (uint32_t)q->lrpid);
-        n = 88;
+        n = lay == LAY_PPC ? 104 : 88;
     } else {
         w64(b, o, (uint64_t)q->stime);
         w64(b, o + 8, (uint64_t)q->rtime);
@@ -577,12 +609,13 @@ static int64_t do_msgctl(int32_t id, int32_t cmd, uint64_t buf, int ctl, bool v6
         info[4] = NS_MSGMNI;
         info[5] = 16;
         info[6] = full ? (int32_t)(bytes > 0x7fffffff ? 0x7fffffff : bytes) : NS_MSGMNB;
-        info[7] = 0xffff;
+        info[7] = 0;
         int32_t mx = ns_max_idx(NS_MSG);
         ns_unlock();
         uint8_t b[32];
         for (int i = 0; i < 8; i++)
             w32(b, (size_t)i * 4, (uint32_t)info[i]);
+        w16(b, 28, 0xffff);
         if (!lx_put(buf, b, sizeof b))
             return -L_EFAULT;
         return mx < 0 ? 0 : mx;
@@ -834,7 +867,7 @@ static int64_t do_semtimedop(int32_t id, uint64_t tsops, int64_t nsops, uint64_t
         if (!ns)
             return e;
         if (ns_obtain(NS_SEM, id) != idx) {
-            r = -LX_EIDRM;
+            r = -L_EIDRM;
             goto out;
         }
         if (wr == -L_EINTR) {
@@ -1013,7 +1046,7 @@ static int64_t do_semctl(int32_t id, int32_t num, int32_t cmd, uint64_t arg, int
                 return e;
             }
             if (ns_obtain(NS_SEM, id) != idx) {
-                r = -LX_EIDRM;
+                r = -L_EIDRM;
             } else {
                 v = ns_ptr(ns->sem[idx].vals);
                 for (uint32_t i = 0; i < n; i++) {
@@ -1665,7 +1698,10 @@ static int64_t sys_msgctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    return do_msgctl((int32_t)a[0], (int32_t)a[1], a[2], lx_arch_word == 4 ? CTL_I386 : CTL_NATIVE, true);
+    int32_t cmd = (int32_t)a[1];
+    if (strncmp(lx_arch_name, "mips64", 6) == 0 || strncmp(lx_arch_name, "mipsn32", 7) == 0)
+        return do_msgctl((int32_t)a[0], cmd & ~IPC_64, a[2], CTL_MUX, (cmd & IPC_64) != 0);
+    return do_msgctl((int32_t)a[0], cmd, a[2], lx_arch_word == 4 && !mips_compat() ? CTL_I386 : CTL_NATIVE, true);
 }
 
 static int64_t sys_semget(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

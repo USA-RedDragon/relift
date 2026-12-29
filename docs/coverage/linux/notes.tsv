@@ -85,9 +85,9 @@ syscalls-riscv32	partial	283	Command query, registration and private expedited r
 syscalls-riscv64	partial	227 230 232 234	Future locking and invalidation, anonymous page residency and a one-page shared remap with writeback. No multipage remap or current locking tested.
 syscalls-riscv64	partial	283	Command query, registration and private expedited request. No cross-thread ordering test.
 syscalls-riscv64	partial	462	Single anonymous page, invalid flags and protection and unmap denial. Other sealed ranges and operations not tested.
-syscalls-mips-o32	partial	4399 4400 4401 4402	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
-syscalls-mips-n32	partial	6066 6067 6068 6069	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
-syscalls-mips-n64	partial	5066 5067 5068 5069	Private queue, one typed byte with IPC_NOWAIT and IPC_RMID. Other control commands stop.
+syscalls-mips-o32	partial	4399 4400 4401 4402	Private queues, priority receive, truncation, full and empty errors, SET, STAT, RMID, INFO and index queries in both byte orders. Keyed lookup, blocking removal and namespace capacity differ or lack proof.
+syscalls-mips-n32	partial	6066 6067 6068 6069	Private queues, priority receive, truncation, full and empty errors, SET, STAT, RMID, INFO and index queries in both byte orders. Keyed lookup, blocking removal and namespace capacity differ or lack proof.
+syscalls-mips-n64	partial	5066 5067 5068 5069	Private queues, priority receive, truncation, full and empty errors, SET, STAT, RMID, INFO and index queries in both byte orders. Keyed lookup, blocking removal and namespace capacity differ or lack proof.
 syscalls-mips-o32	partial	4395 4396 4397 4398	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
 syscalls-mips-n32	partial	6028 6029 6030 6065	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
 syscalls-mips-n64	partial	5028 5029 5030 5065	One private page attached without flags and accessed after IPC_RMID. Other control commands and attachment flags stop.
