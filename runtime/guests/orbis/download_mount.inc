@@ -1,5 +1,7 @@
 static char download_id[10];
 static bool download_enabled;
+static uint64_t download_mib;
+static bool download_space_announced;
 static fs_handle temp_root = FS_HANDLE_INVALID;
 static fs_handle download_root = FS_HANDLE_INVALID;
 static bool download_announced;
@@ -16,6 +18,8 @@ void rl_orbis_download_mount_configure(const char *title_id, uint64_t declared_s
         temp_root = FS_HANDLE_INVALID;
     }
     download_enabled = declared_size != 0;
+    download_mib = declared_size;
+    download_space_announced = false;
     download_announced = false;
     download_id[0] = 0;
     if (title_id && strlen(title_id) == sizeof download_id - 1 &&
@@ -220,6 +224,107 @@ bool rl_orbis_save_directory_empty(void)
 
 #include "temporary_mount.inc"
 
+#ifndef _WIN32
+static bool download_remaining(fs_handle dir, unsigned depth, unsigned *budget, uint64_t *kb)
+{
+    fs_iter it;
+    if (!depth || fs_iter_start(dir, &it))
+        return false;
+    char name[FS_GUEST_PATH + 1];
+    int rc;
+    while ((rc = fs_iter_next(dir, &it, name)) > 0) {
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        fs_entry entry;
+        if (!*budget || fs_host_stat(dir, name, &entry) || entry.link)
+            break;
+        --*budget;
+        if (entry.regular) {
+            uint64_t used = entry.size / 1024 + (entry.size % 1024 != 0);
+            *kb = used < *kb ? *kb - used : 0;
+        } else if (entry.directory) {
+            fs_handle child = fs_host_directory(dir, name);
+            if (child == FS_HANDLE_INVALID)
+                break;
+            bool ok = download_remaining(child, depth - 1, budget, kb);
+            fs_host_close(child);
+            if (!ok)
+                break;
+        } else {
+            break;
+        }
+    }
+    fs_iter_end(&it);
+    return rc == 0;
+}
+#endif
+
+static bool download_available(uint64_t *kb, bool *overflow)
+{
+#ifndef _WIN32
+    bool missing = false;
+    pthread_mutex_lock(&g_mount_lock);
+    const uint64_t mib = download_mib;
+    *overflow = mib > UINT64_MAX / 1024;
+    fs_handle root = FS_HANDLE_INVALID;
+    if (!*overflow && mib && download_id[0] && rl_orbis_ps5_space())
+        root = download_root == FS_HANDLE_INVALID ? download_open_mode("download0", &missing)
+                                                  : fs_host_directory(download_root, ".");
+    pthread_mutex_unlock(&g_mount_lock);
+    if (root == FS_HANDLE_INVALID)
+        return false;
+    *kb = mib * 1024;
+    struct statvfs st;
+    unsigned budget = 65536;
+    bool ok = download_remaining(root, 16, &budget, kb) && !fstatvfs(root, &st) && st.f_frsize &&
+              st.f_bavail <= UINT64_MAX / st.f_frsize;
+    fs_host_close(root);
+    if (!ok)
+        return false;
+    uint64_t available = (uint64_t)st.f_bavail * st.f_frsize / 1024;
+    if (*kb > available)
+        *kb = available;
+    pthread_mutex_lock(&g_mount_lock);
+    bool announce = !download_space_announced;
+    download_space_announced = true;
+    pthread_mutex_unlock(&g_mount_lock);
+    if (announce)
+        rl_log(RL_LOG_INFO, "orbis-fs", "compatibility assumption: /download0 uses MiB quota, per-file KiB rounding and a host space cap");
+    return true;
+#else
+    (void)kb;
+    (void)overflow;
+    return false;
+#endif
+}
+
+uint64_t h_sceAppContentDownloadDataGetAvailableSpaceKb(rl_orbis_call *k)
+{
+    const char *api = "sceAppContentDownloadDataGetAvailableSpaceKb";
+    const uint64_t addr = k->a[0], out = k->a[1];
+    if (!rl_orbis_app_content_ready())
+        rl_orbis_stop("orbis-app-content", "%s: not initialized", api);
+    if (!out)
+        return UINT32_C(0x80d90002);
+    char point[16];
+    if (!addr || !rl_orbis_guest_accessible(addr, sizeof point, RL_VM_R) || !rl_orbis_read(addr, point, sizeof point) ||
+        memcmp(point, "/download0", sizeof "/download0"))
+        rl_orbis_stop("orbis-app-content", "%s: unsupported mount point", api);
+    uint64_t kb;
+    if ((addr <= out ? out - addr < sizeof point : addr - out < sizeof kb) ||
+        !rl_orbis_guest_accessible(out, sizeof kb, RL_VM_W))
+        rl_orbis_stop("orbis-app-content", "%s: invalid output", api);
+    bool overflow = false;
+    if (!download_available(&kb, &overflow))
+        rl_orbis_stop("orbis-app-content", "%s: %s", api, overflow ? "quota overflow" : "download space unavailable");
+    if (RL_HOST_BE)
+        kb = __builtin_bswap64(kb);
+    if (!rl_orbis_write(out, &kb, sizeof kb))
+        rl_orbis_stop("orbis-app-content", "%s: invalid output", api);
+    return 0;
+}
+
+
 static fs_handle download_directory(const char *path, int *error)
 {
     if (is_temp0(path)) {
@@ -239,7 +344,7 @@ static fs_handle download_directory(const char *path, int *error)
     }
     if (!download_announced) {
         download_announced = true;
-        rl_log(RL_LOG_INFO, "orbis-fs", "compatibility assumption: positive downloadDataSize enables persistent /download0; no console quota is emulated");
+        rl_log(RL_LOG_INFO, "orbis-fs", "compatibility assumption: positive downloadDataSize enables persistent /download0; writes are not quota-limited");
     }
 #ifdef _WIN32
     HANDLE dir;

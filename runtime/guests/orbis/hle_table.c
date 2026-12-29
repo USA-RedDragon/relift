@@ -43,6 +43,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x171559a81000ee4bull, "_write", h__write, NULL, RL_ORBIS_HLE_BOTH },
     { 0x17c6d41f0006dbceull, "scePthreadMutexattrInit", h_scePthreadMutexattrInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0x1810a1df30a28685ull, "sceAgcDcbSetCxRegistersIndirectGetSize", h_sceAgcDcbSetCxRegistersIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0x1a5eb0e62d09a246ull, "sceAppContentDownloadDataGetAvailableSpaceKb", h_sceAppContentDownloadDataGetAvailableSpaceKb, "libSceAppContent", RL_ORBIS_HLE_PS5 },
     { 0x1a7c4a38711ac219ull, "sceAmprCommandBufferGetCurrentOffset", h_sceAmprCommandBufferGetCurrentOffset, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0x1b3d6b99466944e3ull, "sceNpTrophy2CreateHandle", h_sceNpTrophy2CreateHandle, "libSceNpTrophy2", RL_ORBIS_HLE_PS5 },
     { 0x1b560e2832585f66ull, "sceAudioOut2GetSpeakerArrayMemorySize", h_sceAudioOut2GetSpeakerArrayMemorySize, "libSceAudioOut2", RL_ORBIS_HLE_PS5 },

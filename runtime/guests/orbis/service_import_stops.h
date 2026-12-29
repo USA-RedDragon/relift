@@ -10,7 +10,6 @@ static const struct {
     { UINT64_C(0xee0c61fb942e6e16), "libSceAppContent", "sceAppContentAddcontEnqueueDownload" },
     { UINT64_C(0x54036121672a61a9), "libSceAppContent", "sceAppContentAddcontMount" },
     { UINT64_C(0xdeb1d6695ff5282e), "libSceAppContent", "sceAppContentAddcontUnmount" },
-    { UINT64_C(0x1a5eb0e62d09a246), "libSceAppContent", "sceAppContentDownloadDataGetAvailableSpaceKb" },
     { UINT64_C(0x0910fe8d212b1094), "libSceImeDialog", "sceImeDialogGetPanelSizeExtended" },
     { UINT64_C(0x2ebf28bc71fd97a0), "libSceMsgDialog.native", "sceMsgDialogGetResult" },
     { UINT64_C(0x943ab1698d546c4a), "libSceMsgDialog.native", "sceMsgDialogInitialize" },

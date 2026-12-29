@@ -193,6 +193,7 @@ uint64_t h_sceAmprCommandBufferReset(rl_orbis_call *k);
 uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k);
 uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k);
 uint64_t h_sceAppContentAppParamGetInt(rl_orbis_call *k);
+uint64_t h_sceAppContentDownloadDataGetAvailableSpaceKb(rl_orbis_call *k);
 uint64_t h_sceAppContentInitialize(rl_orbis_call *k);
 uint64_t h_sceAppContentTemporaryDataFormat(rl_orbis_call *k);
 uint64_t h_sceAppContentTemporaryDataGetAvailableSpaceKb(rl_orbis_call *k);

@@ -42,6 +42,15 @@ fn download_mount_emits_only_valid_effective_ps5_metadata() {
     let origin = sys.join("origin-param.json");
     write_if_changed(&origin, br#"{"titleId":"TEST00002","downloadDataSize":8}"#).unwrap();
     assert!(!emit(true).contains("rl_orbis_download_mount_configure("));
+    write_if_changed(&param, br#"{"titleId":"TEST00001"}"#).unwrap();
+    assert!(!emit(true).contains("rl_orbis_download_mount_configure("));
+    for size in [1_u64, 4_194_305, u64::MAX / 1024, u64::MAX] {
+        let json = format!(r#"{{"titleId":"TEST00001","downloadDataSize":{size}}}"#);
+        write_if_changed(&param, json.as_bytes()).unwrap();
+        assert!(emit(true).contains(&format!(
+            "rl_orbis_download_mount_configure(\"TEST00001\", {size}ull)"
+        )));
+    }
     write_if_changed(&param, br#"{"titleId":"TEST00001","downloadDataSize":7}"#).unwrap();
     assert!(emit(true).contains("rl_orbis_download_mount_configure(\"TEST00001\", 7ull)"));
     write_if_changed(&target, br#"{"titleId":"TEST00003","downloadDataSize":9}"#).unwrap();

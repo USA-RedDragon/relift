@@ -241,7 +241,7 @@ static const char *const g_imports[] = {
     "sceAppContentTemporaryDataMount2",
     "sceAppContentTemporaryDataFormat",
     "sceAppContentTemporaryDataUnmount",
-    "sceAppContentTemporaryDataGetAvailableSpaceKb",
+    "sceAppContentTemporaryDataGetAvailableSpaceKb", "sceAppContentDownloadDataGetAvailableSpaceKb",
     "_ZN3sce4Json11InitializerC1Ev",
     "_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE",
     "_ZN3sce4Json11Initializer9terminateEv",
@@ -17320,6 +17320,89 @@ static int temp_mutation(void *arg)
 {
     uint64_t *paths = arg;
     return paths[1] ? (int)H2("sceKernelRename", paths[0], paths[1]) : (int)H1("sceKernelUnlink", paths[0]);
+}
+
+static const char download_space_api[] = "sceAppContentDownloadDataGetAvailableSpaceKb";
+
+static int download_space_child(void *arg)
+{
+    uint64_t *args = arg;
+    return (int)H2(download_space_api, args[0], args[1]);
+}
+
+static void download_space_refusal(uint64_t point, uint64_t out, const char *why)
+{
+    uint64_t args[] = { point, out };
+    char message[2048];
+    CHECK_EQ(in_child(download_space_child, args, message, sizeof message), 70);
+    CHECK(strstr(message, download_space_api) && strstr(message, why));
+}
+
+TEST(orbis_download_space_counts_regular_files_without_changing_the_mount)
+{
+    const rl_orbis_hle *binding = rl_orbis_hle_find(UINT64_C(0x1a5eb0e62d09a246));
+    CHECK(binding && !strcmp(binding->name, download_space_api));
+    CHECK_EQ(binding->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(binding->library, "libSceAppContent"));
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-download-space-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t point = DATA + 128, out = DATA + 160;
+    const char mount[16] = "/download0";
+    CHECK(rl_orbis_write(point, mount, sizeof mount));
+    download_space_refusal(point, out, "not initialized");
+    CHECK_EQ(H2("sceAppContentInitialize", DATA, DATA + 64), 0);
+    CHECK_EQ(H2(download_space_api, point, 0), UINT32_C(0x80d90002));
+    download_space_refusal(point, out, "unavailable");
+    rl_orbis_download_mount_configure("TEST00001", 0);
+    download_space_refusal(point, out, "unavailable");
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    download_space_refusal(point, out, "unavailable");
+    char title[PATH_MAX], root[PATH_MAX], sub[PATH_MAX], path[PATH_MAX];
+    CHECK(snprintf(title, sizeof title, "%s/ps5-TEST00001", dir.path) < (int)sizeof title);
+    CHECK_EQ(mkdir(title, 0700), 0);
+    CHECK(snprintf(root, sizeof root, "%s/download0", title) < (int)sizeof root);
+    CHECK_EQ(mkdir(root, 0700), 0);
+    CHECK(snprintf(sub, sizeof sub, "%s/sub", root) < (int)sizeof sub);
+    CHECK_EQ(mkdir(sub, 0700), 0);
+    const uint64_t guard_value = UINT64_C(0xaabbccdd8899aaff);
+    rl_st64(rl_orbis_mem(), out - 8, guard_value);
+    rl_st64(rl_orbis_mem(), out + 8, guard_value);
+    const int sizes[] = { 1, 1023, 1024, 1025, 1048576 };
+    const unsigned remaining[] = { 1024, 1023, 1022, 1021, 1019, 0 };
+    for (unsigned i = 0; i < sizeof remaining / sizeof remaining[0]; ++i) {
+        if (i) {
+            CHECK(snprintf(path, sizeof path, "%s/file%u", i % 2 ? root : sub, i) < (int)sizeof path);
+            int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0600);
+            CHECK(fd >= 0);
+            CHECK_EQ(ftruncate(fd, sizes[i - 1]), 0);
+            CHECK_EQ(close(fd), 0);
+        }
+        rl_st64(rl_orbis_mem(), out, guard_value);
+        CHECK_EQ(H2(download_space_api, point, out), 0);
+        CHECK_EQ(rl_orbis_ld64(out), remaining[i]);
+        CHECK_EQ(rl_orbis_ld64(out - 8), guard_value);
+        CHECK_EQ(rl_orbis_ld64(out + 8), guard_value);
+    }
+    rl_orbis_download_mount_configure("TEST00001", UINT64_MAX);
+    download_space_refusal(point, out, "overflow");
+    rl_orbis_download_mount_configure("TEST00001", UINT64_MAX / 1024);
+    CHECK_EQ(H2(download_space_api, point, out), 0);
+    CHECK(rl_orbis_ld64(out) > 0 && rl_orbis_ld64(out) < UINT64_MAX / 2);
+    download_space_refusal(point, DATA + RL_ORBIS_PAGE - 4, "output");
+    download_space_refusal(point, point, "output");
+    download_space_refusal(0, out, "mount point");
+    const char other[16] = "/download1";
+    CHECK(rl_orbis_write(point, other, sizeof other));
+    download_space_refusal(point, out, "mount point");
+    CHECK(rl_orbis_write(point, mount, sizeof mount));
+    CHECK(snprintf(path, sizeof path, "%s/link", sub) < (int)sizeof path);
+    CHECK_EQ(symlink(dir.path, path), 0);
+    download_space_refusal(point, out, "unavailable");
+    rl_orbis_download_mount_configure(NULL, 0);
 }
 
 static int temp_repeat(void *arg)
