@@ -96,6 +96,13 @@ jobs:
           cargo build --locked -p relift
           cargo run --locked -p relift-nds-formats --example synth_loop > "$RUNNER_TEMP/fixture.nds"
           python3 scripts/ci/wasm-console-links.py "$PWD/target/debug/relift" "$RUNNER_TEMP/fixture.nds" "$RUNNER_TEMP/wasm-links"
+      - name: Check the linked Game Boy menu in the browser host
+        timeout-minutes: 1
+        env:
+          RELIFT_PAD_PROGRAM: ${{ runner.temp }}/wasm-links/gb/program.wasm
+        run: |
+          test -s "$RELIFT_PAD_PROGRAM"
+          node --test launcher/web/tests/menu-theme.test.mjs launcher/web/tests/runtime-licenses.test.mjs
       - name: Persist and reopen the NDS mod file in Chromium
         timeout-minutes: 1
         run: CHROMIUM=google-chrome TMPDIR="$RUNNER_TEMP" node launcher/web/tests/mod-file-browser.mjs "$RUNNER_TEMP/wasm-links/nds/program.wasm"
