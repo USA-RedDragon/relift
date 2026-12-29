@@ -449,6 +449,7 @@ uint64_t h_sceSystemServiceGetNoticeScreenSkipFlag(rl_orbis_call *k);
 uint64_t h_sceSystemServiceGetStatus(rl_orbis_call *k);
 uint64_t h_sceSystemServiceHideSplashScreen(rl_orbis_call *k);
 uint64_t h_sceSystemServiceParamGetInt(rl_orbis_call *k);
+uint64_t h_sceSystemServicePowerTick(rl_orbis_call *k);
 uint64_t h_sceSystemServiceReceiveEvent(rl_orbis_call *k);
 uint64_t h_sceSystemServiceSetNoticeScreenSkipFlag(rl_orbis_call *k);
 uint64_t h_sceUserServiceGetAccessibilityChatTranscription(rl_orbis_call *k);

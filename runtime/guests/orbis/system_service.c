@@ -128,6 +128,12 @@ uint64_t h_sceSystemServiceParamGetInt(rl_orbis_call *k)
     return 0;
 }
 
+uint64_t h_sceSystemServicePowerTick(rl_orbis_call *k)
+{
+    (void)k;
+    return 0;
+}
+
 uint64_t h_sceSystemServiceGetDisplaySafeAreaInfo(rl_orbis_call *k)
 {
     const uint64_t addr = k->a[0];

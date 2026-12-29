@@ -198,6 +198,24 @@ TEST(orbis_system_policy_notice_flag_preserves_the_adjacent_bytes)
     CHECK_EQ(rl_orbis_ld64(data), UINT64_C(0xa5a5a5a5a5a5a500));
 }
 
+TEST(orbis_system_power_tick_keeps_an_awake_console_unchanged)
+{
+    const rl_orbis_hle *h = sys_find("sceSystemServicePowerTick");
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK_EQ(h->nid, UINT64_C(0x5db6c90b713e2f93));
+    CHECK(!strcmp(h->library, "libSceSystemService"));
+    prepare();
+    uint8_t before[RL_ORBIS_PAGE], after[RL_ORBIS_PAGE];
+    memset(before, 0xa5, sizeof before);
+    CHECK(rl_orbis_write(data, before, sizeof before));
+    CHECK_EQ(call_without_stop(h, (rl_orbis_call){ 0 }), 0);
+    const rl_orbis_call k = { .a = { data, data + 8, data + 16, data + 24, data + 32, data + 40 } };
+    CHECK_EQ(call_without_stop(h, k), 0);
+    CHECK(rl_orbis_read(data, after, sizeof after));
+    CHECK_EQ(memcmp(before, after, sizeof after), 0);
+}
+
 TEST(orbis_system_startup_hides_splash_without_guest_io)
 {
     const rl_orbis_hle *h = sys_find("sceSystemServiceHideSplashScreen");

@@ -235,7 +235,7 @@ static const char *const g_imports[] = {
     "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent", "sceSystemServiceParamGetInt",
     "sceSystemServiceGetDisplaySafeAreaInfo", "sceSystemServiceGetHdrToneMapLuminance", "sceSystemServiceGetNoticeScreenSkipFlag",
     "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet", "sceSystemServiceHideSplashScreen",
-    "sceSystemServiceSetNoticeScreenSkipFlag",
+    "sceSystemServicePowerTick", "sceSystemServiceSetNoticeScreenSkipFlag",
     "sceAppContentAppParamGetInt", "sceAppContentInitialize",
     "sceAppContentTemporaryDataMount",
     "sceAppContentTemporaryDataMount2",

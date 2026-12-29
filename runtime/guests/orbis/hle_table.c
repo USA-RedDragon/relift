@@ -162,6 +162,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x5b9cf8799ae311abull, "sceAgcDriverRegisterResource", h_sceAgcDriverRegisterResource, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x5ba4a25528820ed2ull, "sceLibcMspaceDestroy", h_sceLibcMspaceDestroy, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x5c3de60dec9b0a79ull, "scePthreadRwlockTryrdlock", h_scePthreadRwlockTryrdlock, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0x5db6c90b713e2f93ull, "sceSystemServicePowerTick", h_sceSystemServicePowerTick, "libSceSystemService", RL_ORBIS_HLE_PS5 },
     { 0x5e5369ee3cc688faull, "sceAgcDriverSetTFRing", h_sceAgcDriverSetTFRing, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x5ecf617620fbb000ull, "pthread_setschedparam", h_pthread_setschedparam, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5ff366e4a2d111e8ull, "sceAgcDriverRegisterOwner", h_sceAgcDriverRegisterOwner, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
