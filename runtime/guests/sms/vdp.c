@@ -331,10 +331,9 @@ static uint8_t sprite_tms(sms_vdp *v, unsigned hoffset, unsigned voffset)
 }
 
 /* coverage: sms/modes vdp.sprites */
-static uint8_t m4_color(const sms_vdp *v, const sms_vdp_object *o, unsigned dx, unsigned voffset)
+static uint8_t m4_color(const sms_vdp *v, const sms_vdp_object *o, unsigned x, unsigned voffset)
 {
     unsigned vlimit = (((8u << v->sprite_zoom) << v->sprite_size) - 1u) & 31u;
-    unsigned x = dx >> v->sprite_zoom;
     unsigned y = (unsigned)((int)voffset - o->y) >> v->sprite_zoom;
     uint32_t a = ((((uint32_t)o->pattern << 3) + (y & vlimit)) & 0x7FFu) << 2;
     a |= (uint32_t)((v->sprite_pattern >> 2) & 1u) << 13;
@@ -345,13 +344,19 @@ static uint8_t m4_color(const sms_vdp *v, const sms_vdp_object *o, unsigned dx, 
     return c;
 }
 
+static bool m4_hzoom(const sms_vdp *v, unsigned slot)
+{
+    return v->sprite_zoom &&
+           (v->revision != 1 || (slot < 4 && v->objects[slot + 4].y != SMS_VDP_NO_OBJECT));
+}
+
 static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned early)
 {
     uint8_t out = 0;
-    int hlimit = (int)((8u << v->sprite_zoom) - 1u) & 15;
     for (unsigned k = 0; k < 8; k++) {
         const sms_vdp_object *o = &v->objects[k];
         unsigned dx = (unsigned)((int)hoffset - o->x);
+        bool zoom = m4_hzoom(v, k);
         if (k < early) {
             unsigned col = hoffset >> 3;
             if (k == 0 && col != 33)
@@ -361,10 +366,10 @@ static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset, unsigne
             if (k == 3 && col < 35)
                 continue;
             dx &= 7u;
-        } else if (o->y == SMS_VDP_NO_OBJECT || dx > (unsigned)hlimit) {
+        } else if (o->y == SMS_VDP_NO_OBJECT || dx >= (8u << zoom)) {
             continue;
         }
-        uint8_t c = m4_color(v, o, dx, voffset);
+        uint8_t c = m4_color(v, o, dx >> zoom, voffset);
         if (!c)
             continue;
         if (out && v->display) {
@@ -390,8 +395,8 @@ static void m4_prior(sms_vdp *v, unsigned y, uint8_t prior[16])
         for (unsigned x = 0; x < 8; x++) {
             unsigned dx = (x - (unsigned)cur->x) & 7u;
             unsigned px = (x - (unsigned)prev->x) & 7u;
-            if (dx >= 4 && !m4_color(v, prev, px, y))
-                prior[(k - 1) * 8 + x] = m4_color(v, cur, dx, y);
+            if (dx >= 4 && !m4_color(v, prev, px >> m4_hzoom(v, k - 1), y))
+                prior[(k - 1) * 8 + x] = m4_color(v, cur, dx >> m4_hzoom(v, k), y);
         }
     }
 }

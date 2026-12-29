@@ -207,3 +207,33 @@ TEST(tms_display_bit_masks_and_restores_background_and_sprites)
     CHECK_EQ(t.pixels[5u * SMS_TMS_W], 2);
     CHECK_EQ(t.pixels[5u * SMS_TMS_W + 8], 15);
 }
+
+TEST(tms_sprite_magnification_doubles_all_four_in_both_axes)
+{
+    for (unsigned zoom = 0; zoom < 2; ++zoom) {
+        reset();
+        reg(1, (uint8_t)(0xc0 | zoom));
+        reg(2, 0x0e);
+        reg(5, 0x10);
+        reg(7, 7);
+        at(0x0800);
+        for (unsigned n = 0; n < 4; ++n) {
+            sms_tms_data_write(&t, 0);
+            sms_tms_data_write(&t, (uint8_t)(16 + n * 32));
+            sms_tms_data_write(&t, 1);
+            sms_tms_data_write(&t, 15);
+        }
+        sms_tms_data_write(&t, 0xd0);
+        at(8);
+        sms_tms_data_write(&t, 0x80);
+        sms_tms_data_write(&t, 0x40);
+        sms_tms_run(&t, 4u * SMS_TMS_LINE - 1);
+        for (unsigned n = 0; n < 4; ++n) {
+            unsigned x = 16 + n * 32;
+            CHECK_EQ(t.pixels[SMS_TMS_W + x], 15);
+            CHECK_EQ(t.pixels[SMS_TMS_W + x + 1], zoom ? 15 : 7);
+            CHECK_EQ(t.pixels[2u * SMS_TMS_W + x], zoom ? 15 : 7);
+            CHECK_EQ(t.pixels[3u * SMS_TMS_W + x + 2], zoom ? 15 : 7);
+        }
+    }
+}

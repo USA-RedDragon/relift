@@ -821,6 +821,85 @@ TEST(vdp_legacy_coincidence_uses_set_pattern_bits_not_visible_color)
     }
 }
 
+TEST(vdp_original_mode4_zoom_doubles_every_y_but_only_early_x)
+{
+    static const unsigned sizes[] = {2, 4, 5, 6, 8};
+    for (unsigned n = 0; n < sizeof sizes / sizeof sizes[0]; ++n) {
+        unsigned count = sizes[n];
+        mode4_alias_scene(SMS_VDP_MS, 1, 4, 0x41);
+        reg(5, 0x7f);
+        mode4_pattern_row(3, 0, (const uint8_t[]){0, 0, 0x80, 0});
+        mode4_pattern_row(3, 1, (const uint8_t[]){0, 0x40, 0, 0});
+        mode4_pattern_row(3, 7, (const uint8_t[]){0, 0x80, 0, 0});
+        for (unsigned i = 0; i < count; ++i)
+            mode4_sprite_slot(i, 0, (uint8_t)(16 + i * 24), 3);
+        mode4_sprite_slot(count, 0xd0, 0, 0);
+        sms_vdp_run(&v, line_pos(18));
+        for (unsigned i = 0; i < count; ++i) {
+            unsigned x = 16 + i * 24;
+            CHECK_EQ(v.pixels[SMS_VDP_W + x], 20);
+            CHECK_EQ(v.pixels[2 * SMS_VDP_W + x], 20);
+            CHECK_EQ(v.pixels[SMS_VDP_W + x + 1], i + 4 < count ? 20 : 0);
+            CHECK_EQ(v.pixels[2 * SMS_VDP_W + x + 1], i + 4 < count ? 20 : 0);
+            unsigned next_x = x + (i + 4 < count ? 2u : 1u);
+            CHECK_EQ(v.pixels[3 * SMS_VDP_W + next_x], 18);
+            CHECK_EQ(v.pixels[4 * SMS_VDP_W + next_x], 18);
+            CHECK_EQ(v.pixels[15 * SMS_VDP_W + x], 18);
+            CHECK_EQ(v.pixels[16 * SMS_VDP_W + x], 18);
+            CHECK_EQ(v.pixels[17 * SMS_VDP_W + x], 0);
+        }
+    }
+}
+
+TEST(vdp_original_mode4_zoom_counts_transparent_followers)
+{
+    mode4_alias_scene(SMS_VDP_MS, 1, 4, 0x41);
+    reg(5, 0x7f);
+    mode4_pattern_row(3, 0, (const uint8_t[]){0, 0, 0x80, 0});
+    mode4_sprite_slot(3, 0x50, 100, 3);
+    for (unsigned n = 0; n < 6; ++n)
+        mode4_sprite_slot(n < 3 ? n : n + 1, 0, (uint8_t)(16 + n * 24), n < 3 ? 3 : 4);
+    mode4_sprite_slot(7, 0xd0, 0, 0);
+    sms_vdp_run(&v, line_pos(3));
+    for (unsigned n = 0; n < 3; ++n) {
+        unsigned x = 16 + n * 24;
+        CHECK_EQ(v.pixels[SMS_VDP_W + x], 20);
+        CHECK_EQ(v.pixels[SMS_VDP_W + x + 1], n < 2 ? 20 : 0);
+    }
+    CHECK_EQ(v.pixels[SMS_VDP_W + 88], 0);
+}
+
+TEST(vdp_later_mode4_zoom_doubles_every_tall_sprite_in_both_axes)
+{
+    static const struct {
+        sms_vdp_mode mode;
+        uint16_t top, bottom;
+    } kinds[] = {{SMS_VDP_MS, 20, 18}, {SMS_VDP_GG, 20, 18}, {SMS_VDP_GG_MS, 0x550, 0x50a}};
+    for (unsigned p = 0; p < sizeof kinds / sizeof kinds[0]; ++p) {
+        for (unsigned zoom = 0; zoom < 2; ++zoom) {
+            mode4_alias_scene(kinds[p].mode, 2, 4, (uint8_t)(0x42 | zoom));
+            mode4_pattern_row(2, 0, (const uint8_t[]){0, 0, 0xff, 0});
+            mode4_pattern_row(3, 0, (const uint8_t[]){0, 0xff, 0, 0});
+            mode4_pattern_row(3, 7, (const uint8_t[]){0, 0xff, 0, 0});
+            for (unsigned n = 0; n < 8; ++n)
+                mode4_sprite_slot(n, 0, (uint8_t)(16 + n * 24), 3);
+            mode4_sprite_slot(8, 0xd0, 0, 0);
+            sms_vdp_run(&v, line_pos(34));
+            unsigned width = zoom ? 16u : 8u;
+            unsigned height = zoom ? 32u : 16u;
+            for (unsigned n = 0; n < 8; ++n) {
+                unsigned x = 16 + n * 24;
+                CHECK_EQ(v.pixels[SMS_VDP_W + x + width - 1], kinds[p].top);
+                CHECK_EQ(v.pixels[SMS_VDP_W + x + width], 0);
+                CHECK_EQ(v.pixels[2 * SMS_VDP_W + x], zoom ? kinds[p].top : 0);
+                CHECK_EQ(v.pixels[(1u + height / 2u) * SMS_VDP_W + x], kinds[p].bottom);
+                CHECK_EQ(v.pixels[height * SMS_VDP_W + x], kinds[p].bottom);
+                CHECK_EQ(v.pixels[(height + 1u) * SMS_VDP_W + x], 0);
+            }
+        }
+    }
+}
+
 TEST(vdp_mode4_collision_requires_opaque_pixels_and_clears_on_status_read)
 {
     for (unsigned variant = 0; variant < 3; ++variant) {
