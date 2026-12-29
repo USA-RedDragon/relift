@@ -1405,6 +1405,123 @@ fn a_lifted_3dsx_configures_camera_scalars_without_capture() {
     assert!(out.status.success(), "{stdout}\n{stderr}");
 }
 
+fn apt_registry_probe() -> Vec<u8> {
+    let mut d = Data::default();
+    let srv = d.put(b"srv:\0");
+    let name = name_words("APT:U");
+    let open = d.words(&[0x0005_0100, name[0], name[1], 5, 0]);
+    let ready = d.put(b"APT READY\n");
+    let done = d.put(b"APT REG  OK\n");
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, d.slot(srv));
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    a.send(6, d.slot(open), 5);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(7, 5, 0x8C);
+    a.ldr(0, 4, d.slot(ready));
+    a.mov(1, 10);
+    a.svc(0x3D);
+    let absent = d.words(&[0x0006_0040, 0x300]);
+    a.send(7, d.slot(absent), 2);
+    check_reply_word(&mut a, &mut d, 0, 0x0006_0040);
+    check_reply_word(&mut a, &mut d, 4, 0xC880_CFFA);
+    let initialize = d.words(&[0x0002_0080, 0x300, 0x20]);
+    a.send(7, d.slot(initialize), 3);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    let enable = d.words(&[0x0003_0040, 0]);
+    a.send(7, d.slot(enable), 2);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    let get_attr = d.words(&[0x000A_0040, 0x300]);
+    a.send(7, d.slot(get_attr), 2);
+    check_reply_word(&mut a, &mut d, 0, 0x000A_0080);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    check_reply_word(&mut a, &mut d, 8, 0x20);
+    let finalize = d.words(&[0x0004_0040, 0x300]);
+    a.send(7, d.slot(finalize), 2);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.send(7, d.slot(absent), 2);
+    check_reply_word(&mut a, &mut d, 0, 0x0006_0040);
+    check_reply_word(&mut a, &mut d, 4, 0xC880_CFFA);
+    a.ldr(0, 4, d.slot(done));
+    a.mov(1, 12);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("fail");
+    a.mov(0, 1);
+    a.svc(0x3C);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    d.align();
+    x3dsx(&X3dsxSpec {
+        code: a.finish(),
+        data: d
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_lifted_3dsx_queries_foreground_applet_registration() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("3ds-apt-registry");
+    let project = root.join("probe");
+    std::fs::create_dir_all(&project).expect("create project");
+    let image = root.join("probe.3dsx");
+    relift_cache::write_if_changed(&image, &apt_registry_probe()).expect("write authored fixture");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("input path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains(", 0 not lifted"),
+        "{err}"
+    );
+    let host = cache.join("projects/probe/build/host");
+    let out = relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .output()
+        .expect("run lifted APT registry probe");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("APT READY"), "{stdout}\n{stderr}");
+    assert!(stdout.contains("APT REG  OK"), "{stdout}\n{stderr}");
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+}
+
 fn romfs_bucket_probe(romfs: Vec<u8>) -> Vec<u8> {
     let mut d = Data::default();
     let port = d.put(b"srv:\0");

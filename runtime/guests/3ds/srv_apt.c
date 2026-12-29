@@ -51,7 +51,8 @@ static struct {
     apt_running_mode running;
     ctr_mutex *lock;
     ctr_event *notify, *resume;
-    bool has_param;
+    bool has_param, app_attributes_known;
+    uint32_t app_attributes;
     uint32_t sender, dest, command, size;
     uint8_t data[PARAM_MAX];
     uint32_t cpu_limit;
@@ -97,6 +98,10 @@ static int initialize(ctr_call *k)
         A.resume = ctr_event_new(CTR_RESET_ONESHOT);
     if (!A.notify || !A.resume)
         return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    if (k->cmd[0] == 0x00020080u && k->cmd[1] == APPID_APPLICATION && (k->cmd[2] & 7u) == 0) {
+        A.app_attributes = k->cmd[2];
+        A.app_attributes_known = true;
+    }
     ctr_obj *o[2] = { &A.notify->o, &A.resume->o };
     return ctr_reply_handles(k, CTR_OK, 1, o, 2);
 }
@@ -123,6 +128,7 @@ static int finalize(ctr_call *k)
     if (A.running == APT_NO_APPLICATION)
         return ctr_reply(k, 0xC880CFFAu, 1);
     A.running = APT_NO_APPLICATION;
+    A.app_attributes_known = false;
     A.has_param = false;
     if (A.notify)
         ctr_obj_unref(&A.notify->o);
@@ -160,6 +166,22 @@ static int is_registered(ctr_call *k)
     uint32_t app = k->cmd[1];
     k->cmd[2] = app == APPID_ANY_SYSTEM || app == APPID_HOMEMENU || app == APPID_ALTERNATE_MENU ||
                 (app == APPID_APPLICATION && application_registered());
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+/// coverage: 3ds/ipc APT:U:0x0006 APT:U:0x000A
+static int foreground_registry_query(ctr_call *k)
+{
+    if (k->s->service != &ctr_srv_apt_u || k->cmd[0] != ctr_ipc_header(k->r.id, 1, 0) ||
+        k->cmd[1] != APPID_APPLICATION)
+        return ctr_unsupported(k, "expected a foreground application registry query on APT:U");
+    if (!application_registered())
+        return ctr_reply(k, 0xC880CFFAu, 1);
+    if (k->r.id == 0x0006)
+        return ctr_unsupported(k, "registered applet title, media type and load state are not modeled");
+    if (!A.app_attributes_known)
+        return ctr_unsupported(k, "foreground applet has no recorded Initialize attributes");
+    k->cmd[2] = A.app_attributes;
     return ctr_reply(k, CTR_OK, 2);
 }
 
@@ -344,8 +366,11 @@ static const ctr_cmd apt_cmds[] = {
     { 0x0003, "Enable", enable },
     { 0x0004, "Finalize", finalize },
     { 0x0005, "GetAppletManInfo", get_applet_man_info },
+    { 0x0006, "GetAppletInfo", foreground_registry_query },
+    { 0x0007, "GetLastSignaledAppletId", NULL },
     { 0x0008, "CountRegisteredApplet", count_registered_applet },
     { 0x0009, "IsRegistered", is_registered },
+    { 0x000A, "GetAttribute", foreground_registry_query },
     { 0x000B, "InquireNotification", inquire_notification },
     { 0x000C, "SendParameter", NULL },
     { 0x000D, "ReceiveParameter", receive_parameter },
