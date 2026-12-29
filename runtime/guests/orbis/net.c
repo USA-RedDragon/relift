@@ -58,6 +58,8 @@ static int64_t bind_socket(rl_net_sock *socket, void *arg)
 
 const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result)
 {
+    if (rl_orbis_fd_is_local_stream((int32_t)k->a[0]))
+        return "bind: addressed operations on local stream pairs are not modeled";
     bind_args a = { .len = (uint32_t)k->a[2] };
     if (a.len < 2)
         *result = -RL_ORBIS_EINVAL;
@@ -90,6 +92,8 @@ static int64_t socket_address(rl_net_sock *socket, void *arg)
 
 int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k)
 {
+    if (rl_orbis_fd_is_local_stream((int32_t)k->a[0]))
+        rl_orbis_stop("orbis-net", "getsockname: local stream pair addresses are not modeled");
     uint32_t len;
     uint64_t addr = k->a[1], len_addr = k->a[2];
     if (!rl_orbis_guest_accessible(len_addr, sizeof len, RL_VM_R) || !rl_orbis_read(len_addr, &len, sizeof len))

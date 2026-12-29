@@ -427,7 +427,7 @@ typedef struct orbis_pipe_end {
 struct orbis_pipe {
     orbis_pipe_end ends[2];
     atomic_uint refs;
-    bool closed[2];
+    bool stream, closed[2];
     size_t used[2];
     uint8_t bytes[2][PIPE_QUEUE_BYTES];
 };
@@ -526,39 +526,63 @@ unsigned rl_orbis_pipe_ready(const void *data)
     return ready;
 }
 
-const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
+bool rl_orbis_fd_is_local_stream(int fd)
 {
-    const uint32_t flags = (uint32_t)k->a[1];
-    const uint64_t addr = k->a[0];
-    if (flags & ~(uint32_t)(FB_O_NONBLOCK | FB_O_CLOEXEC)) {
-        *result = -RL_ORBIS_EINVAL;
-        return NULL;
-    }
+    orbis_pipe_end *end = rl_orbis_pipe_pin(fd);
+    const bool stream = end && end->pair->stream;
+    rl_orbis_pipe_put(end);
+    return stream;
+}
+
+static int64_t install_queue_pair(uint64_t addr, uint32_t flags, bool stream)
+{
     pthread_mutex_lock(&g_lock);
     uint32_t fd[2];
     unsigned count = 0;
     for (uint32_t i = 0; i < MAX_FDS && count < 2; ++i)
         if (!g_fds[i].used)
             fd[count++] = i;
-    *result = -RL_ORBIS_EMFILE;
+    int64_t result = -RL_ORBIS_EMFILE;
     if (count == 2) {
         orbis_pipe *pair = calloc(1, sizeof *pair);
         if (!pair) {
-            *result = -RL_ORBIS_ENOMEM;
+            result = -RL_ORBIS_ENOMEM;
         } else if (!addr || !rl_orbis_guest_accessible(addr, sizeof fd, RL_VM_W) || !rl_orbis_write(addr, fd, sizeof fd)) {
             free(pair);
-            *result = -RL_ORBIS_EFAULT;
+            result = -RL_ORBIS_EFAULT;
         } else {
+            pair->stream = stream;
             atomic_init(&pair->refs, 2);
             for (unsigned i = 0; i < 2; ++i) {
                 pair->ends[i] = (orbis_pipe_end){ .pair = pair, .side = i, .status = flags & FB_O_NONBLOCK };
                 g_fds[fd[i]] = (fd_slot){ .host = -1, .used = true, .cloexec = (flags & FB_O_CLOEXEC) != 0,
                                           .pipe = true, .data = &pair->ends[i], .drop = rl_orbis_pipe_put };
             }
-            *result = 0;
+            result = 0;
         }
     }
     pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
+{
+    const uint32_t flags = (uint32_t)k->a[1];
+    *result = flags & ~(uint32_t)(FB_O_NONBLOCK | FB_O_CLOEXEC) ? -RL_ORBIS_EINVAL :
+              install_queue_pair(k->a[0], flags, false);
+    return NULL;
+}
+
+const char *rl_orbis_sys_socketpair(const rl_orbis_call *k, int64_t *result)
+{
+    enum { BSD_AF_LOCAL = 1, BSD_SOCK_STREAM = 1, BSD_SOCK_CLOEXEC = 0x10000000, BSD_SOCK_NONBLOCK = 0x20000000 };
+    const uint32_t type = (uint32_t)k->a[1];
+    if ((uint32_t)k->a[0] != BSD_AF_LOCAL || (uint32_t)k->a[2] ||
+        (type & ~(uint32_t)(BSD_SOCK_CLOEXEC | BSD_SOCK_NONBLOCK)) != BSD_SOCK_STREAM)
+        return "socketpair: only AF_LOCAL/SOCK_STREAM with protocol 0 and CLOEXEC/NONBLOCK is modeled";
+    const uint32_t flags = (type & BSD_SOCK_CLOEXEC ? FB_O_CLOEXEC : 0) |
+                           (type & BSD_SOCK_NONBLOCK ? FB_O_NONBLOCK : 0);
+    *result = install_queue_pair(k->a[3], flags, true);
     return NULL;
 }
 
@@ -640,7 +664,7 @@ static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
         const uint64_t remaining = requested - io->progress;
         const size_t space = PIPE_QUEUE_BYTES - *used;
         const size_t n = remaining < space ? (size_t)remaining : space;
-        if (!n || (requested <= PIPE_ATOMIC && n < requested)) {
+        if (!n || (!pair->stream && requested <= PIPE_ATOMIC && n < requested)) {
             if (io->nonblock)
                 *result = -RL_ORBIS_EAGAIN;
             else

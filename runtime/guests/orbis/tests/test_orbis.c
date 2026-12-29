@@ -11834,6 +11834,52 @@ TEST(orbis_ps5_pipe_fstat_stops_by_name) { raw_pipe_named_stop(189, "fstat:"); }
 TEST(orbis_ps5_pipe_fcntl_stops_by_command) { raw_pipe_named_stop(92, "fcntl: pipe command 5"); }
 
 #endif
+
+static void raw_local_stream_pair(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), data = p + 32, out = p + 64;
+    CHECK(p != 0);
+    const uint64_t guard = UINT64_C(0x931a87623450bfde);
+    CHECK(rl_orbis_write(p + 8, &guard, sizeof guard));
+    CHECK(raw_io_result(135, 1, 0x30000001, 0, p, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    CHECK(fd[0] >= 3 && fd[0] < 1024 && fd[1] >= 3 && fd[1] < 1024 && fd[0] != fd[1]);
+    CHECK_EQ(rl_orbis_ld64(p + 8), guard);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(raw_io_result(92, fd[i], 1, 0, 0, 1));
+        CHECK(raw_io_result(92, fd[i], 3, 0, 0, 6));
+        CHECK(raw_io_result(3, fd[i], out, 4, 0, -RL_ORBIS_EAGAIN));
+    }
+    CHECK(rl_orbis_write(data, "abCD", 4));
+    CHECK(raw_io_result(4, fd[0], data, 2, 0, 2));
+    CHECK(raw_io_result(4, fd[1], data + 2, 2, 0, 2));
+    CHECK(raw_io_result(3, fd[0], out, 1, 0, 1));
+    CHECK(raw_io_result(3, fd[0], out + 1, 2, 0, 1));
+    CHECK(raw_io_result(3, fd[1], out + 2, 2, 0, 2));
+    char got[4];
+    CHECK(rl_orbis_read(out, got, sizeof got));
+    CHECK(!memcmp(got, "CDab", sizeof got));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(raw_io_result(3, fd[0], out, 1, 0, 0));
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(135, 1, 1, 0, UINT64_MAX, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(135, 1, 1, 0, p, 0));
+    uint32_t later[2];
+    CHECK(rl_orbis_read(p, later, sizeof later));
+    CHECK_EQ(later[0], fd[0]);
+    CHECK_EQ(later[1], fd[1]);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(raw_io_result(92, later[i], 1, 0, 0, 0));
+        CHECK(raw_io_result(92, later[i], 3, 0, 0, 2));
+        CHECK(raw_io_result(6, later[i], 0, 0, 0, 0));
+    }
+}
+
+TEST(orbis_ps4_raw_local_stream_pair) { raw_local_stream_pair(false); }
+TEST(orbis_ps5_raw_local_stream_pair) { raw_local_stream_pair(true); }
 static void raw_process_call(uint32_t nr, uint64_t a, uint64_t b, bool carry, uint64_t result)
 {
     g_c->r[RL_X64_RAX] = nr;

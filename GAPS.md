@@ -59,6 +59,7 @@ Use an authored test and synthetic inputs. Report the model and board revision, 
 | Switch and Switch 2 | Unbound vertex attributes, texture-object comparison and shading-rate output | See the isolated command tests in the Switch and Switch 2 sections below. A host GPU run does not give a console answer. |
 | PlayStation 5 | AGC command and flip behavior, wave and export boundaries, and measured return layouts for specific API calls | The [PS5 coverage notes](docs/coverage/ps5/notes.tsv) distinguish authored fixtures and known answers from unresolved behavior. Use only authorized native test programs. |
 | PlayStation 5 | `sys_pipe2` (687) under pressure | Measure the initial buffer capacity in each direction; whether and when the buffer grows and its resulting capacity; and how much free space makes `poll` and `select` report a descriptor writable. Public FreeBSD sources do not establish these PS5 measurements. |
+| PlayStation 4 and 5 | `sys_socketpair` (135) local stream pressure | Measure default send/receive limits in each direction and the writable readiness threshold as readers drain the queue. Public FreeBSD sources do not establish the console limits. |
 
 ---
 

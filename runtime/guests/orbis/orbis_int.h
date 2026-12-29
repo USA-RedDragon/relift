@@ -41,6 +41,8 @@ const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
 const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result);
+const char *rl_orbis_sys_socketpair(const rl_orbis_call *k, int64_t *result);
+bool rl_orbis_fd_is_local_stream(int fd);
 
 enum { RL_ORBIS_PIPE_READ = 1, RL_ORBIS_PIPE_WRITE = 2, RL_ORBIS_PIPE_EOF = 4 };
 typedef struct rl_orbis_pipe_watch {
