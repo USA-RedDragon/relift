@@ -139,6 +139,10 @@ impl Reads {
     fn known(&self, reg: u32) -> bool {
         matches!(reg, 106 | 107) && self.uniform[(reg - 106) as usize]
     }
+    pub(super) fn vector_pending(&self, reg: usize) -> bool {
+        self.outstanding.iter().any(|range| range.contains(&reg))
+    }
+
     pub fn ready(&self) -> bool {
         self.vector && !self.pending && self.outstanding.is_empty()
     }

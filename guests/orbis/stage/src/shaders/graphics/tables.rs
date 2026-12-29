@@ -2,7 +2,7 @@ use super::{Inst, Isa};
 use relift_gpu_amdgpu::Decode;
 use relift_gpu_amdgpu::cfg::{
     Graph,
-    vertex_tables::{FetchPlan, Field, trace_fetches},
+    vertex_tables::{ConstantSource, FetchError, FetchPlan, Field, trace_fetches},
 };
 use std::fmt;
 
@@ -11,14 +11,21 @@ pub(super) struct Tables {
     pub(super) count: u32,
     words: [u32; 4],
     selectors: [u16; 4],
+    pub(super) constants: u32,
+    ranges: [(u32, u32, u32); 4],
 }
 
 impl fmt::Display for Tables {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [x, y, z, w] = self.selectors;
+        let (version, attr, desc) = if self.constants == 0 {
+            (1, 2, 0)
+        } else {
+            (2, 4, 2)
+        };
         write!(
             f,
-            "{{ .version = 1, .attr_pair = 2, .desc_pair = 0, .count = {}, .attr_word = {{ ",
+            "{{ .version = {version}, .attr_pair = {attr}, .desc_pair = {desc}, .count = {}, .attr_word = {{ ",
             self.count
         )?;
         for (i, word) in self.words[..self.count as usize].iter().enumerate() {
@@ -27,7 +34,15 @@ impl fmt::Display for Tables {
             }
             write!(f, "{word}")?;
         }
-        write!(f, " }}, .dst_sel = {{ {x}, {y}, {z}, {w} }} }}")
+        write!(f, " }}, .dst_sel = {{ {x}, {y}, {z}, {w} }}")?;
+        if self.constants != 0 {
+            write!(f, ", .constant_count = {}, .constant = {{", self.constants)?;
+            for &(kind, root, offset) in &self.ranges[..self.constants as usize] {
+                write!(f, " {{ {kind}, {root}, {offset} }},")?;
+            }
+            f.write_str(" }")?;
+        }
+        f.write_str(" }")
     }
 }
 
@@ -41,8 +56,12 @@ fn check(plan: &FetchPlan) -> Result<Tables, String> {
     if plan.reads.len() != layout.len() + count as usize {
         return Err("NGG table read count".into());
     }
+    let desc_root = if plan.constants.is_empty() { 8 } else { 10 };
     for (read, &(offset, words)) in plan.reads.iter().zip(layout) {
-        if read.root != 10 || read.offset != offset || read.words != words || read.dynamic.is_some()
+        if read.root != desc_root + 2
+            || read.offset != offset
+            || read.words != words
+            || read.dynamic.is_some()
         {
             return Err("NGG attribute table layout".into());
         }
@@ -51,14 +70,24 @@ fn check(plan: &FetchPlan) -> Result<Tables, String> {
         count,
         words: [0; 4],
         selectors: [0; 4],
+        constants: plan.constants.len() as u32,
+        ranges: [(0, 0, 0); 4],
     };
+    for (range, constant) in table.ranges.iter_mut().zip(&plan.constants) {
+        let (kind, root) = match constant.source {
+            ConstantSource::Direct => (0, 0),
+            ConstantSource::Pointer(offset) => (1, offset),
+            ConstantSource::Buffer(offset) => (2, offset),
+        };
+        *range = (kind, root, constant.offset);
+    }
     let mut seen = 0;
     for (i, fetch) in plan.fetches.iter().enumerate() {
         let ordinal = i + layout.len();
         let desc = plan.reads[ordinal];
         if fetch.descriptor_read != ordinal
             || fetch.descriptor_word != 0
-            || desc.root != 8
+            || desc.root != desc_root
             || desc.offset != 0
             || desc.words != 4
         {
@@ -103,12 +132,25 @@ fn check(plan: &FetchPlan) -> Result<Tables, String> {
 }
 
 pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>), String> {
-    if users != 4 {
+    if !matches!(users, 4 | 6) {
         return Err("NGG vertex table user count".into());
     }
     let graph = Graph::decode(Isa::Ps5, code).map_err(|e| format!("NGG table graph: {e:?}"))?;
-    let plan = trace_fetches(&graph, 8, 4)
-        .map_err(|e| format!("NGG table proof: {e}"))?
+    let plan = trace_fetches(&graph, 8, users as u8)
+        .map_err(|e| {
+            if matches!(
+                e,
+                FetchError::ConstantRoot
+                    | FetchError::ConstantRange
+                    | FetchError::ConstantWait
+                    | FetchError::ConstantOverlap
+                    | FetchError::ConstantOperand
+            ) {
+                format!("NGG constant proof: {e}")
+            } else {
+                format!("NGG table proof: {e}")
+            }
+        })?
         .ok_or("NGG table proof absent")?;
     let table = check(&plan)?;
     let mut remove = vec![false; graph.nodes.len()];
@@ -141,6 +183,13 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                     .map_err(|_| "NGG normalized fetch")?,
             );
             slot += 1;
+        } else if let Some(n) = plan.constants.iter().position(|c| c.at == at) {
+            let first = 0xf410_0034 | (i.raw[0] & 0x1fc0);
+            body.push(
+                Isa::Ps5
+                    .decode(&[first, 0xfa00_0000 | (64 * n as u32)])
+                    .map_err(|_| "NGG normalized constant")?,
+            );
         } else if !remove[at] && i.name() != "S_NOP" {
             body.push(i);
         }

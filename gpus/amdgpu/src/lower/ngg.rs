@@ -9,6 +9,7 @@
 //! radv_shader_args.c:226,245-249,871-881; radv_nir_lower_vs_inputs.c:65-82).
 
 mod formatted;
+mod matrix;
 mod raw;
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
@@ -124,8 +125,9 @@ fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
     unsupported(i, "NGG lane packing or undefined vertex input")
 }
 
+/// Export interface retained by a projected NGG vertex module.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Parameters {
+pub enum Parameters {
     Legacy,
     Dense,
     RectangleXy,
@@ -135,6 +137,7 @@ pub(super) fn lower(
     p: &[Inst],
     o: &Options,
     packed: Option<u32>,
+    constants: u32,
     layout: Parameters,
 ) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
@@ -164,11 +167,13 @@ pub(super) fn lower(
     let mut skip = 0;
     let users = packed.map_or(o.user_sgprs, |count| 6 * count);
     let mut slot = 0;
+    let mut matrix = matrix::Matrix::default();
     for (n, i) in p.iter().enumerate() {
         if n < skip {
             continue;
         }
         if packed.is_some() && wave.vertices && i.name() == "S_WAITCNT" {
+            matrix.wait(i);
             reads.wait_packed(i)?;
             if reads.window.is_some() && !wave.position {
                 vertex.push(*i);
@@ -192,6 +197,15 @@ pub(super) fn lower(
                     reads.formatted_users = o.user_sgprs;
                     vertex.push(Isa::Ps5.decode(&[0x7e10_0303]).expect("v_mov_b32 v8, v3"));
                 }
+                if constants != 0 {
+                    for word in [0xbee8_031c, 0xbee9_031d] {
+                        vertex.push(
+                            Isa::Ps5
+                                .decode(&[word])
+                                .expect("NGG constant appendix address"),
+                        );
+                    }
+                }
                 for k in (0..users).rev() {
                     vertex.push(
                         Isa::Ps5
@@ -205,6 +219,10 @@ pub(super) fn lower(
                     suffix = vertex.len();
                     continue;
                 }
+            }
+            if constants != 0 && matrix.consume(i, constants, 8 + users, &reads, &mut defined)? {
+                vertex.push(*i);
+                continue;
             }
             if let Some(count) = packed {
                 match i.name() {
@@ -320,11 +338,20 @@ pub(super) fn lower(
                 if packed.is_some_and(|count| slot != count) {
                     return unsupported(i, "NGG packed table fetch count");
                 }
-                let options = Options::graphics(Stage::Vertex, users, 0);
-                let spv = if layout == Parameters::RectangleXy {
-                    tx::lower_param1_xy(&vertex, &options)
-                } else {
-                    tx::lower(&vertex, &options)
+                let mut vertex_options = Options::graphics(Stage::Vertex, users, 0);
+                if constants != 0 {
+                    if matrix.count != constants {
+                        return unsupported(i, "NGG missing packed constants");
+                    }
+                    vertex_options.user_sgprs = 30;
+                    vertex_options.float_mode = o.float_mode;
+                    vertex_options.ieee = o.ieee;
+                }
+                let xy = layout == Parameters::RectangleXy;
+                let spv = match (constants != 0, xy) {
+                    (false, false) => tx::lower(&vertex, &vertex_options),
+                    (false, true) => tx::lower_param1_xy(&vertex, &vertex_options),
+                    (true, _) => tx::lower_matrix(&vertex, &vertex_options, xy),
                 }?;
                 return Ok((spv, reads.window));
             }

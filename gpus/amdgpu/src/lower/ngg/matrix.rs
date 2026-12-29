@@ -1,0 +1,66 @@
+use super::{Inst, Res, raw::Reads, unsupported};
+use crate::cfg::vertex_tables::matrix_alu;
+
+#[derive(Default)]
+pub(super) struct Matrix {
+    pub count: u32,
+    scalar: u128,
+    pending: u128,
+}
+
+impl Matrix {
+    pub fn wait(&mut self, i: &Inst) {
+        if i.name() == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0 {
+            self.scalar |= self.pending;
+            self.pending = 0;
+        }
+    }
+
+    pub fn consume(
+        &mut self,
+        i: &Inst,
+        constants: u32,
+        first_free: u32,
+        reads: &Reads,
+        defined: &mut [bool; 256],
+    ) -> Res<bool> {
+        if i.name() == "S_LOAD_DWORDX16" {
+            let offset = 64 * self.count;
+            let dst = (i.raw[0] >> 6) & 127;
+            if self.count >= constants
+                || i.raw[0] & !0x1fc0 != 0xf410_0034
+                || i.raw[1] != 0xfa00_0000 | offset
+                || !dst.is_multiple_of(4)
+                || dst < first_free
+                || dst + 16 > 104
+            {
+                return unsupported(i, "NGG normalized constant range");
+            }
+            let span = 65535u128 << dst;
+            if self.pending & span != 0 {
+                return unsupported(i, "NGG pending constant overlap");
+            }
+            self.scalar &= !span;
+            self.pending |= span;
+            self.count += 1;
+            return Ok(true);
+        }
+        let Some((dst, src)) = matrix_alu(i) else {
+            return Ok(false);
+        };
+        let available = |r| !reads.vector_pending(r);
+        if reads.window.is_none()
+            || !available(dst)
+            || !src.into_iter().flatten().all(|reg| match reg {
+                0..=103 => self.scalar & (1 << reg) != 0,
+                128..=208 | 240..=248 => true,
+                256..=511 => defined[reg as usize - 256] && available(reg as usize - 256),
+                _ => false,
+            })
+        {
+            return unsupported(i, "NGG constant ALU operand or pending fetch");
+        }
+        defined[dst] = true;
+        Ok(true)
+    }
+}

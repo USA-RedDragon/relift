@@ -5,6 +5,11 @@ use super::{
 };
 use crate::Inst;
 use std::collections::BTreeSet;
+
+mod constants;
+use constants::Constants;
+pub(crate) use constants::matrix_alu;
+pub use constants::{Constant, ConstantSource};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Field {
     pub read: usize,
@@ -48,6 +53,7 @@ pub struct FetchPlan {
     pub remove: Vec<usize>,
     pub reads: Vec<Read>,
     pub fetches: Vec<Fetch>,
+    pub constants: Vec<Constant>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FetchError {
@@ -67,6 +73,11 @@ pub enum FetchError {
     Escape,
     Unsupported,
     Wait,
+    ConstantRoot,
+    ConstantRange,
+    ConstantWait,
+    ConstantOverlap,
+    ConstantOperand,
 }
 use FetchError::*;
 impl std::fmt::Display for FetchError {
@@ -91,6 +102,7 @@ struct Trace<'a> {
     used: BTreeSet<usize>,
     reads: Vec<Read>,
     exec: [Definition; 2],
+    constants: Constants,
 }
 
 pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<FetchPlan>> {
@@ -135,7 +147,10 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
         used: BTreeSet::new(),
         reads: Vec::new(),
         exec,
+        constants: Constants::default(),
     };
+    let matrix = user_count == 6;
+    let desc_base = user_base + if matrix { 2 } else { 0 };
     let count = g.nodes[first..]
         .iter()
         .filter(|x| x.inst.name().starts_with("BUFFER_LOAD_FORMAT_"))
@@ -143,9 +158,32 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
     require((1..=4).contains(&count), Count)?;
     let mut fetches = Vec::with_capacity(count);
     for (at, x) in g.nodes.iter().enumerate().skip(first) {
-        match x.inst.name() {
-            s if s.starts_with("S_LOAD_DWORD") => t.load(at, user_base)?,
+        let i = x.inst;
+        match i.name() {
+            "S_WAITCNT" if matrix && i.raw[0] & 0x3f00 == 0 => t.constants.wait(),
+            s if s.starts_with("S_LOAD_DWORD") => {
+                if matrix {
+                    t.constants.issue(i)?;
+                }
+                let table = i.field("SBASE").is_some_and(|p| {
+                    p == u32::from(desc_base / 2) || p == u32::from(desc_base / 2 + 1)
+                }) && i.field("SBASE").is_some_and(|p| {
+                    [0, 1]
+                        .into_iter()
+                        .all(|j| t.d.before(at, Scalar((2 * p + j) as u8)) == Entry)
+                });
+                if matrix && !table {
+                    t.constant(at, user_base, false)?;
+                } else {
+                    t.load(at, desc_base)?;
+                }
+            }
+            s if matrix && s.starts_with("S_BUFFER_LOAD_DWORD") => {
+                t.constants.issue(i)?;
+                t.constant(at, user_base, true)?;
+            }
             s if s.starts_with("BUFFER_LOAD_FORMAT_") => fetches.push(t.fetch(at, fetches.len())?),
+            _ if matrix => t.constants.check_write(i)?,
             _ => {}
         }
     }
@@ -162,11 +200,15 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
     order.sort_unstable();
     require(order == expected, Order)?;
     require(t.reads.len() == t.attribute_reads() + fetches.len(), Order)?;
+    if matrix {
+        t.constants.finish()?;
+    }
     t.closed(&fetches)?;
     Ok(Some(FetchPlan {
         remove: t.used.into_iter().collect(),
         reads: t.reads,
         fetches,
+        constants: t.constants.values,
     }))
 }
 
@@ -436,7 +478,10 @@ impl Trace<'_> {
     }
     fn closed(&self, fetches: &[Fetch]) -> Result<()> {
         for (at, node) in self.g.nodes.iter().enumerate().skip(self.first) {
-            if self.used.contains(&at) || fetches.iter().any(|f| f.at == at) {
+            if self.used.contains(&at)
+                || fetches.iter().any(|f| f.at == at)
+                || self.constants.values.iter().any(|c| c.at == at)
+            {
                 continue;
             }
             let i = node.inst;
@@ -453,6 +498,9 @@ impl Trace<'_> {
                             }
                         }
                     }
+                }
+                "V_MOV_B32" | "V_MAC_F32" | "V_MAD_F32" if !self.constants.values.is_empty() => {
+                    self.constant_alu(at)?;
                 }
                 _ => return Err(Escape),
             }

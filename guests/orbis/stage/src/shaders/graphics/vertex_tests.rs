@@ -338,7 +338,7 @@ fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String
         (0x2e4, 0),
         (0xc8, 0),
         (0xc9, 0),
-        (0x8a, 0),
+        (0x8a, if users == 6 { 0xc0000 } else { 0 }),
         (0x8b, users * 2),
     ]) {
         pair[..4].copy_from_slice(&reg.to_le_bytes());
@@ -647,6 +647,154 @@ fn ngg_table_partial_vector_wait() {
             error.contains("NGG missing memory wait"),
             "word {at}: {error}"
         );
+    }
+}
+
+#[test]
+fn ngg_matrix_uses_checked_scalar_roots() {
+    let mut code = table_program().to_vec();
+    for word in &mut code {
+        match *word {
+            0xf4040405 | 0xf4000485 | 0xf4080104 | 0xf4080504 | 0xf4080004 => *word += 1,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            _ => (),
+        }
+    }
+    let first = code.iter().position(|&w| w == 0xbe8803ff).unwrap();
+    code.splice(
+        first..first,
+        [0xf4100804, 0xfa000020, 0xf4080c04, 0xfa000000],
+    );
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    code.splice(
+        pos..pos,
+        [
+            0xf4300a18,
+            0xfa000010,
+            0xbf8cc07f,
+            0xd541000a,
+            (52 << 18) | (266 << 9) | 32,
+            0x3e141428,
+        ],
+    );
+    let catalog = ngg_catalog(&code, 6, 2).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.entries.keys().all(|key| key.users == 6));
+    for (word, value) in [
+        (first, 0xf4100807),
+        (first + 2, 0xf4080804),
+        (pos + 2, 0xbf800000),
+    ] {
+        let mut bad = code.clone();
+        bad[word] = value;
+        let error = ngg_catalog(&bad, 6, 2).err().unwrap();
+        assert!(error.contains("NGG constant"), "{error}");
+    }
+    let (table, mut normalized) = super::tables::normalize(&code, 6).unwrap();
+    let load = normalized
+        .iter_mut()
+        .find(|i| i.name() == "S_LOAD_DWORDX16")
+        .unwrap();
+    load.raw[0] = (load.raw[0] & !0x1fc0) | (20 << 6);
+    let mut options = super::Options::graphics(super::Stage::Geometry, 6, 0);
+    options.float_mode = 0xc0;
+    let error = relift_gpu_amdgpu::lower::lower_ngg_constants(
+        &normalized,
+        &options,
+        table.count,
+        table.constants,
+        relift_gpu_amdgpu::lower::NggParameters::Legacy,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("NGG normalized constant range"), "{error}");
+}
+
+fn matrix_rectangle_program() -> Vec<u32> {
+    let mut code = table_with_partial_wait();
+    for word in &mut code {
+        match *word {
+            0xf4040405 | 0xf4000485 | 0xf4080104 | 0xf4080504 | 0xf4080004 => *word += 1,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            _ => (),
+        }
+    }
+    let root = code.iter().position(|&w| w == 0xbe8803ff).unwrap();
+    code.splice(root..root, [0xf4041004, 0xfa000030, 0xf4080c04, 0xfa000000]);
+    let xyz = code.iter().position(|&w| w == 0xe0082000).unwrap();
+    code.splice(xyz..xyz, [0xf4300c18, 0xfa000000]);
+    let xy = code.iter().position(|&w| w == 0xe0042000).unwrap();
+    code.splice(xy..xy, [0xf4101020, 0xfa000160, 0xbf8cc07f]);
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    let mad = |dst: u32, a: u32, b: u32, c: u32| [0xd5410000 | dst, a | b << 9 | c << 18];
+    let mac = |dst: u32, a: u32, b: u32| 0x3e000000 | dst << 17 | b << 9 | a;
+    let mut alu = Vec::new();
+    for i in 0..3 {
+        alu.extend(mad(12 + i, 48 + i, 256 + 9, 60 + i));
+        alu.push(mac(12 + i, 52 + i, 10));
+        alu.push(mac(12 + i, 56 + i, 11));
+    }
+    for i in 0..4 {
+        alu.extend(mad(16 + i, 72 + i, 256 + 14, 76 + i));
+        alu.push(mac(16 + i, 68 + i, 13));
+        alu.push(mac(16 + i, 64 + i, 12));
+    }
+    code[pos + 1] = 0x13121110;
+    code.splice(pos..pos, alu);
+    code
+}
+
+#[test]
+fn ngg_matrix_rectangle_partial_wait() {
+    let code = matrix_rectangle_program();
+    let catalog = ngg_catalog(&code, 6, 2).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    let wait = code.iter().position(|&w| w == 0xbf8c3f72).unwrap();
+    let mut early = code.clone();
+    early[wait] = 0xbf8c3f73;
+    let error = ngg_catalog(&early, 6, 2).err().unwrap();
+    assert!(error.contains("pending fetch"), "{error}");
+    assert!(catalog.ngg_rectangle_parameters.values().all(Result::is_ok));
+    assert!(!catalog.ngg_rectangle_parameters.is_empty());
+}
+
+#[test]
+fn ngg_table_rows_emit_valid_parameter_metadata() {
+    for (dense, parameter) in [(false, ".rect_param_spv ="), (true, ".param_spv =")] {
+        let mut code = sized_table(2);
+        if dense {
+            let at = code.len() - 3;
+            code[at] = 0xf800021f;
+            code[at + 1] = 0x0b0a0b0a;
+        }
+        let mut catalog = ngg_catalog(&code, 4, 2).unwrap();
+        let pixel = super::Variant {
+            stage: 1,
+            code: Vec::new(),
+            users: 0,
+            mode: 0,
+            inputs: 0,
+            colour: 0,
+            wave: 32,
+            requirements: if dense {
+                (1 << 30) | (1 << 17)
+            } else {
+                1 << 31
+            },
+            raw_quads: 0,
+            raw: None,
+            indirect: None,
+            multiplier: None,
+            tables: None,
+        };
+        catalog.entries.insert(pixel, (0, Vec::new()));
+        let mut c = String::new();
+        catalog.emit(&mut c).unwrap();
+        let row = c.lines().find(|row| row.contains(parameter)).unwrap();
+        assert!(row.contains(".tables = &ps_tables"), "{row}");
+        assert!(!row.contains(",,"), "{row}");
     }
 }
 

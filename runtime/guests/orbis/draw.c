@@ -904,13 +904,18 @@ static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     rlvk_buf *b = &j->storage[3];
     if (!pair->abi)
         return rl_orbis_pm4_fail(p, k, "missing V# ABI");
-    if (pair->raw_bytes > limit)
+    if (pair->raw_bytes > limit || pair->raw_appendix_bytes > limit - pair->raw_bytes)
         return rl_orbis_pm4_fail(p, k, "V# exceeds maxStorageBufferRange");
-    if (!rl_vkdev_buf_make(j->v, b, pair->raw_bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+    if (pair->raw_appendix_bytes && !pair->raw_appendix)
+        return rl_orbis_pm4_fail(p, k, "missing raw appendix");
+    uint32_t total = pair->raw_bytes + pair->raw_appendix_bytes;
+    if (!rl_vkdev_buf_make(j->v, b, total, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
         return rl_orbis_pm4_fail(p, k, "V# allocation failed");
     uint64_t base = ((uint64_t)pair->abi[0][35] << 32) | pair->abi[0][34];
     if (!p->read(base, b->map, pair->raw_bytes))
         return rl_orbis_pm4_fail(p, k, "V# read failed");
+    if (pair->raw_appendix_bytes)
+        memcpy((uint8_t *)b->map + pair->raw_bytes, pair->raw_appendix, pair->raw_appendix_bytes);
     if (!b->coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
         if (rl_vkdev_result(j->v->vkFlushMappedMemoryRanges(j->v->device, 1, &range)))
@@ -1277,11 +1282,11 @@ static bool descriptor_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
     return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "indirect descriptor unreadable");
 }
 
-static bool snapshot_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                          const char *name, uint64_t base, uint32_t offset, uint32_t bytes, uint32_t *dst)
+static bool snapshot_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *name,
+                          uint64_t base, uint32_t offset, uint32_t bytes, uint32_t alignment)
 {
     if (!base || base >= (UINT64_C(1) << 48) || offset >= (1u << 20) || (offset & 3) ||
-        (base + offset) % bytes || base + offset > (UINT64_C(1) << 48) - bytes)
+        (base + offset) % alignment || base + offset > (UINT64_C(1) << 48) - bytes)
         return rl_orbis_pm4_fail(p, k, "%s address or alignment", name);
     uint64_t addr = base + offset;
     rl_vm *vm = rl_orbis_vm();
@@ -1290,7 +1295,59 @@ static bool snapshot_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     rl_vm_block b = rl_vm_query(vm, addr);
     if (!(b.perm & RL_VM_R) || addr + bytes > b.addr + b.size)
         return rl_orbis_pm4_fail(p, k, "%s requires one readable block", name);
-    return descriptor_read(p, k, d, addr, bytes, dst);
+    return true;
+}
+
+static bool snapshot_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          const char *name, uint64_t base, uint32_t offset, uint32_t bytes, uint32_t *dst)
+{
+    return snapshot_span(p, k, name, base, offset, bytes, bytes) && descriptor_read(p, k, d, base + offset, bytes, dst);
+}
+
+static bool constant_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          const char *name, uint64_t base, uint32_t offset, uint32_t bytes, uint32_t *dst)
+{
+    if (!snapshot_span(p, k, name, base, offset, bytes, 4))
+        return false;
+    uint64_t address = base + offset;
+    rl_orbis_attachment span = { .address = address, .pitch = bytes, .storage_rows = 1 };
+    for (unsigned i = 0; i < 8; i++)
+        if (d->color[i].image.bytes_per_pixel && overlaps(&span, &d->color[i].image))
+            return rl_orbis_pm4_fail(p, k, "%s overlaps color", name);
+    if (overlaps_depth(&span, &d->depth))
+        return rl_orbis_pm4_fail(p, k, "%s overlaps depth", name);
+    return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "%s unreadable", name);
+}
+
+/** @brief Snapshot checked scalar-load inputs before submitting a draw.
+ * RDNA 2 ISA section 7.2.1 uses only base, stride and Num_records for S_BUFFER_LOAD;
+ * the entire fourth descriptor word is ignored. In word 1, bits 30 and 31 are
+ * cache-bank and address swizzle, respectively (table 37); this path rejects both.
+ */
+bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                             const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64])
+{
+    if (!p->ordered_memory || table->version != 2 || !table->constant_count || table->constant_count > 4)
+        return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
+    for (unsigned i = 0; i < table->constant_count; i++) {
+        uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
+        uint32_t root_offset = table->constant[i].root_offset;
+        uint64_t base = root;
+        if (kind == 1 || kind == 2) {
+            uint32_t words[4];
+            const char *name = kind == 1 ? "NGG constant pointer" : "NGG constant descriptor";
+            if (!constant_read(p, k, d, name, root, root_offset, kind == 1 ? 8 : 16, words))
+                return false;
+            if (kind == 2 && (words[1] >> 16 > 1 || (words[0] & 3) || offset > words[2] || words[2] - offset < 64))
+                return rl_orbis_pm4_fail(p, k, "NGG constant buffer bounds, stride or alignment");
+            base = (uint64_t)(kind == 2 ? words[1] & 65535 : words[1]) << 32 | words[0];
+        } else if (kind || root_offset) {
+            return rl_orbis_pm4_fail(p, k, "NGG constant path metadata");
+        }
+        if (!constant_read(p, k, d, "NGG constant values", base, offset, 64, values + 16 * i))
+            return false;
+    }
+    return true;
 }
 
 static bool multiplier_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -1585,12 +1642,16 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
         return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
     if (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 || d->count != 3 || d->restart)
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
-    if (!t || t->version != 1)
+    if (!t || (t->version != 1 && !(t->version == 2 && s->user_sgprs == 6)))
         return rl_orbis_pm4_fail(p, k, "NGG table version");
+    bool constants = t->version == 2;
+    if (constants ? !t->constant_count || t->constant_count > 4 : t->constant_count != 0)
+        return rl_orbis_pm4_fail(p, k, "NGG constant count");
     unsigned n = t->count;
     if (!n || n > 4)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
-    if (t->attr_pair != 2 || t->desc_pair || s->stage != 2 || s->user_sgprs != 4 ||
+    if (t->attr_pair != (constants ? 4u : 2u) || t->desc_pair != (constants ? 2u : 0u) ||
+        s->stage != 2 || s->user_sgprs != (constants ? 6u : 4u) ||
         s->raw_quads != (1u << n) - 1 || s->raw_pair != 1 || s->raw_size_word != 3 ||
         !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || s->raw_base_lshift || s->raw_size_lshift || s->raw_size_rshift)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata");
@@ -1608,7 +1669,11 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
         if (!p->written[RL_PM4_SH][reg + i])
             return rl_orbis_pm4_fail(p, k, "NGG table missing user pair");
     }
-    uint64_t attr = abi[2] | ((uint64_t)abi[3] << 32), desc = abi[0] | ((uint64_t)abi[1] << 32);
+    if (constants && (!p->written[RL_PM4_SH][reg + 4] || !p->written[RL_PM4_SH][reg + 5]))
+        return rl_orbis_pm4_fail(p, k, "NGG table missing user pair");
+    unsigned a_pair = t->attr_pair, d_pair = t->desc_pair;
+    uint64_t attr = abi[a_pair] | ((uint64_t)abi[a_pair + 1] << 32);
+    uint64_t desc = abi[d_pair] | ((uint64_t)abi[d_pair + 1] << 32);
     unsigned attr_bytes = 4 * n;
     if (attr > (UINT64_C(1) << 48) - attr_bytes || desc >= (UINT64_C(1) << 48))
         return rl_orbis_pm4_fail(p, k, "NGG table address");
@@ -1926,11 +1991,22 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, &texture);
     }
-    uint32_t raw_bytes = 0;
+    uint32_t raw_bytes = 0, constant_values[64], constant_bytes = 0;
     if (pair->vertex) {
         for (unsigned i = 0; i < pair->vertex->user_sgprs; i++)
             abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
-        rl_orbis_draw_window(p, k, d, pair->vertex, abi[0], &raw_bytes);
+        uint64_t root = (uint64_t)abi[0][1] << 32 | abi[0][0];
+        const rl_orbis_vertex_tables *table = pair->vertex->tables;
+        if (rl_orbis_draw_window(p, k, d, pair->vertex, abi[0], &raw_bytes) && table && table->constant_count &&
+            rl_orbis_draw_constants(p, k, d, table, root, constant_values)) {
+            uint64_t base = (uint64_t)abi[0][35] << 32 | abi[0][34];
+            uint64_t appendix = base + raw_bytes;
+            constant_bytes = 64 * table->constant_count;
+            if (appendix > (UINT64_C(1) << 48) - constant_bytes)
+                return rl_orbis_pm4_fail(p, k, "NGG constant upload range");
+            abi[0][28] = (uint32_t)appendix;
+            abi[0][29] = (uint32_t)(appendix >> 32);
+        }
     }
     if (pair->pixel)
         rl_orbis_draw_window(p, k, d, pair->pixel, abi[1], &raw_bytes);
@@ -1941,7 +2017,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (packed)
         abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
-                                       rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0 };
+                                       rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0,
+                                       .raw_appendix = constant_values, .raw_appendix_bytes = constant_bytes };
     if (pair->rectangle_param1) {
         modules.vertex = pair->vertex->rect_param_spv;
         modules.vertex_bytes = pair->vertex->rect_param_spv_bytes;
@@ -1949,7 +2026,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.vertex = pair->vertex->param_spv;
         modules.vertex_bytes = pair->vertex->param_spv_bytes;
     }
-    if (!ngg && pair->vertex->requirements) {
+    if ((!ngg && pair->vertex->requirements) || constant_bytes) {
         if (!(draw_features & RL_DRAW_VK12))
             return rl_orbis_pm4_fail(p, k, "VS requires Vulkan 1.2");
         const uint32_t *spv = modules.vertex;

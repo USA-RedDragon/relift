@@ -286,6 +286,59 @@ TEST(orbis_graphics_ordered_vertex_tables)
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_graphics_matrix_constants)
+{
+    enum { ROOT = 0x600000, BUF = 0x800000, PTR = 0x900000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(BUF, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(PTR, RL_ORBIS_PAGE, rw), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rl_orbis_read;
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7 };
+    rl_orbis_vertex_tables t = { .version = 2, .constant_count = 3,
+        .constant = { { 2, 0, 12 }, { 1, 48, 352 }, { 0, 0, 128 } } };
+    uint32_t output[64] = { 0 }, expected[48];
+    for (unsigned i = 0; i < 48; i++)
+        expected[i] = (i << 20) | (47 - i);
+    CHECK(rl_orbis_write(BUF + 12, expected, 64));
+    CHECK(rl_orbis_write(PTR + 352, expected + 16, 64));
+    CHECK(rl_orbis_write(ROOT + 128, expected + 32, 64));
+    CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ PTR, 0 }, 8));
+    CHECK(rl_orbis_write(ROOT, (uint32_t[]){ BUF, 0x10000, 76, UINT32_MAX }, 16));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(strstr(p->error, "NGG constant metadata or memory order"));
+    p->ordered_memory = true;
+    p->error[0] = 0;
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK_EQ(memcmp(expected, output, sizeof expected), 0);
+    CHECK_EQ(output[48], 0);
+    for (unsigned bit = 30; bit <= 31; bit++) {
+        CHECK(rl_orbis_write(ROOT + 4, (uint32_t[]){ 0x10000 | (1u << bit) }, 4));
+        CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+        CHECK(strstr(p->error, "NGG constant buffer bounds, stride or alignment"));
+        p->error[0] = 0;
+    }
+    CHECK(rl_orbis_write(ROOT + 4, (uint32_t[]){ 0x10000 }, 4));
+    CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 75 }, 4));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(strstr(p->error, "NGG constant buffer bounds"));
+    CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 76 }, 4));
+    p->error[0] = 0;
+    CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ PTR + RL_ORBIS_PAGE - 356, 0 }, 8));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(strstr(p->error, "NGG constant values requires one readable block"));
+    CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ PTR, 0 }, 8));
+    p->error[0] = 0;
+    d.color[0].image = (rl_orbis_attachment){ .address = BUF + 72, .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(strstr(p->error, "NGG constant values overlaps color"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_exact_variants)
 {
     const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };

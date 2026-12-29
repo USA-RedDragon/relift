@@ -39,8 +39,8 @@ type NggParameters = Result<Vec<u32>, String>;
 pub(super) struct Catalog {
     entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
-    ngg_parameters: BTreeMap<(Vec<u32>, u32), NggParameters>,
-    ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32), NggParameters>,
+    ngg_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
+    ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
 }
@@ -487,7 +487,7 @@ impl Catalog {
             };
             const VERTEX_PASSTHROUGH: u32 = 1;
             const RAW_BUFFER: u32 = 4;
-            let options = Options::graphics(Stage::Geometry, inputs, 0);
+            let mut options = Options::graphics(Stage::Geometry, inputs, 0);
             let mut tables = None;
             let normalized = if program.iter().any(|i| i.name() == "S_LOAD_DWORDX4")
                 && program
@@ -500,13 +500,46 @@ impl Catalog {
             } else {
                 program
             };
+            use relift_gpu_amdgpu::lower::NggParameters as ParameterLayout;
             let packed = tables.map(|table| table.count);
-            let (spv, raw) = if let Some(count) = packed {
-                relift_gpu_amdgpu::lower::lower_ngg_packed(&normalized, &options, count)
-            } else {
-                relift_gpu_amdgpu::lower::lower_ngg_window(&normalized, &options)
+            let constants = tables.filter(|table| table.constants != 0);
+            if constants.is_some() {
+                options.float_mode = (mode >> 12) as u8;
+                options.ieee = mode & (1 << 23) != 0;
             }
-            .map_err(|e| e.to_string())?;
+            let lower = |layout| {
+                if let Some(table) = constants {
+                    return relift_gpu_amdgpu::lower::lower_ngg_constants(
+                        &normalized,
+                        &options,
+                        table.count,
+                        table.constants,
+                        layout,
+                    );
+                }
+                match layout {
+                    ParameterLayout::Legacy => {
+                        if let Some(count) = packed {
+                            relift_gpu_amdgpu::lower::lower_ngg_packed(&normalized, &options, count)
+                        } else {
+                            relift_gpu_amdgpu::lower::lower_ngg_window(&normalized, &options)
+                        }
+                    }
+                    ParameterLayout::RectangleXy => {
+                        relift_gpu_amdgpu::lower::lower_ngg_rectangle_parameters(
+                            &normalized,
+                            &options,
+                            packed,
+                        )
+                    }
+                    ParameterLayout::Dense => relift_gpu_amdgpu::lower::lower_ngg_parameters(
+                        &normalized,
+                        &options,
+                        packed,
+                    ),
+                }
+            };
+            let (spv, raw) = lower(ParameterLayout::Legacy).map_err(|e| e.to_string())?;
             let mut channels = [0; 4];
             for i in &normalized {
                 if i.name() == "EXP"
@@ -520,15 +553,10 @@ impl Catalog {
             }
             if channels == [0x3f, 0, 0, 0] {
                 self.ngg_rectangle_parameters
-                    .entry((code.clone(), users))
+                    .entry((code.clone(), users, mode))
                     .or_insert_with(|| {
                         let (spv, loaded) =
-                            relift_gpu_amdgpu::lower::lower_ngg_rectangle_parameters(
-                                &normalized,
-                                &options,
-                                packed,
-                            )
-                            .map_err(|err| err.to_string())?;
+                            lower(ParameterLayout::RectangleXy).map_err(|err| err.to_string())?;
                         if loaded != raw {
                             return Err(
                                 "NGG rectangle parameter module changed the raw buffer binding"
@@ -540,15 +568,10 @@ impl Catalog {
             }
             if extra != 0 {
                 self.ngg_parameters
-                    .entry((code.clone(), users))
+                    .entry((code.clone(), users, mode))
                     .or_insert_with(|| {
                         let (param_spv, param_raw) =
-                            relift_gpu_amdgpu::lower::lower_ngg_parameters(
-                                &normalized,
-                                &options,
-                                packed,
-                            )
-                            .map_err(|err| err.to_string())?;
+                            lower(ParameterLayout::Dense).map_err(|err| err.to_string())?;
                         if param_raw != raw {
                             return Err(
                                 "NGG parameter module changed the raw buffer binding".into()
@@ -974,12 +997,15 @@ impl Catalog {
         });
         for (i, (key, (source, spv))) in self.entries.iter().enumerate() {
             let params = (use_ngg_parameters && key.stage == 2)
-                .then(|| self.ngg_parameters.get(&(key.code.clone(), key.users)))
+                .then(|| {
+                    self.ngg_parameters
+                        .get(&(key.code.clone(), key.users, key.mode))
+                })
                 .flatten();
             let rect = (rectangle && key.stage == 2)
                 .then(|| {
                     self.ngg_rectangle_parameters
-                        .get(&(key.code.clone(), key.users))
+                        .get(&(key.code.clone(), key.users, key.mode))
                 })
                 .flatten();
             for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)]
@@ -1047,6 +1073,15 @@ impl Catalog {
             }
             .map(|&[a, b, c, d]| format!(", .param_channels = {{ {a}u, {b}u, {c}u, {d}u }}"))
             .unwrap_or_default();
+            let quads = if multiplier.is_empty()
+                && param_spv.is_empty()
+                && rect_spv.is_empty()
+                && channels.is_empty()
+            {
+                &quads
+            } else {
+                quads.trim_end_matches(',')
+            };
             writeln!(
                 rows,
                 "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels} }},",

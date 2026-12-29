@@ -1688,6 +1688,10 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Default)
 }
 
+pub(super) fn lower_matrix(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
+    translate(p, o, Variant::Matrix(xy))
+}
+
 pub(super) fn lower_param1_xy(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Param1Xy)
 }
@@ -1875,6 +1879,7 @@ enum Variant {
     Distance(u8, bool),
     Default,
     Param1Xy,
+    Matrix(bool),
     Point,
     Joined,
     Live,
@@ -2076,7 +2081,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     if let Variant::Distance(reg, cull) = variant {
         t.distance = Some((reg, cull));
     }
-    t.param1_xy = matches!(variant, Variant::Param1Xy);
+    t.param1_xy = matches!(variant, Variant::Param1Xy | Variant::Matrix(true));
     t.point = point;
     t.live_view = live_view;
     t.guarded = matches!(variant, Variant::Guarded);
@@ -2154,6 +2159,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     t.flush = o.float_mode == 0xc0
         && (quad
             || center
+            || matches!(variant, Variant::Matrix(_))
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;

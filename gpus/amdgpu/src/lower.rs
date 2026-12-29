@@ -252,7 +252,7 @@ pub fn lower_ngg_window(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, None, ngg::Parameters::Legacy)
+    ngg::lower(program, options, None, 0, ngg::Parameters::Legacy)
 }
 
 /// Lower a normalized NGG stream, never an unproved guest stream.
@@ -273,7 +273,7 @@ pub fn lower_ngg_packed(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, Some(count), ngg::Parameters::Legacy)
+    ngg::lower(program, options, Some(count), 0, ngg::Parameters::Legacy)
 }
 
 /// The same proven NGG stream, retaining every densely exported parameter.
@@ -289,7 +289,7 @@ pub fn lower_ngg_parameters(
         return Err(LowerError::Unsupported("NGG parameter launch".into()));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, packed, ngg::Parameters::Dense)
+    ngg::lower(program, options, packed, 0, ngg::Parameters::Dense)
 }
 
 /// Lower the exact rectangle output layout, PARAM0 vec4 and PARAM1 vec2.
@@ -306,7 +306,30 @@ pub fn lower_ngg_rectangle_parameters(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, packed, ngg::Parameters::RectangleXy)
+    ngg::lower(program, options, packed, 0, ngg::Parameters::RectangleXy)
+}
+
+pub use ngg::Parameters as NggParameters;
+
+/// Lower an NGG table with one to four proven 64-byte constant reads.
+/// Read i uses the checked raw appendix address in ABI words 28 and 29,
+/// normalized via s[104:105] with a displacement of 64*i.
+pub fn lower_ngg_constants(
+    program: &[Inst],
+    options: &Options,
+    count: u32,
+    constants: u32,
+    layout: NggParameters,
+) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
+    if options.stage != Stage::Geometry
+        || options.user_sgprs != 6
+        || !(1..=4).contains(&count)
+        || !(1..=4).contains(&constants)
+    {
+        return Err(LowerError::Unsupported("NGG constant table launch".into()));
+    }
+    validate_target(Isa::Ps5, program, options.stage)?;
+    ngg::lower(program, options, Some(count), constants, layout)
 }
 
 fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), LowerError> {

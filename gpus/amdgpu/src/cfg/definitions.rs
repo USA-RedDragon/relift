@@ -194,6 +194,8 @@ fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
         "V_CMP_EQ_F32" => return compare(state, node, i, size),
         "V_CNDMASK_B32"
         | "V_MOV_B32"
+        | "V_MAC_F32"
+        | "V_MAD_F32"
         | "BUFFER_LOAD_FORMAT_X"
         | "BUFFER_LOAD_FORMAT_XY"
         | "BUFFER_LOAD_FORMAT_XYZ"
@@ -203,9 +205,18 @@ fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
             state[SCC] = write;
             return;
         }
-        "S_MOV_B32" | "S_MOV_B64" | "S_CMOV_B32" | "S_CMOV_B64" | "S_CSELECT_B32"
-        | "S_CSELECT_B64" | "S_LOAD_DWORD" | "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4"
-        | "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16" => {}
+        "S_MOV_B32"
+        | "S_MOV_B64"
+        | "S_CMOV_B32"
+        | "S_CMOV_B64"
+        | "S_CSELECT_B32"
+        | "S_CSELECT_B64"
+        | "S_LOAD_DWORD"
+        | "S_LOAD_DWORDX2"
+        | "S_LOAD_DWORDX4"
+        | "S_LOAD_DWORDX8"
+        | "S_LOAD_DWORDX16"
+        | "S_BUFFER_LOAD_DWORDX16" => {}
         "S_AND_B32" | "S_AND_B64" | "S_OR_B32" | "S_OR_B64" | "S_XOR_B32" | "S_XOR_B64"
         | "S_LSHL_B32" | "S_LSHL_B64" | "S_LSHR_B32" | "S_LSHR_B64" | "S_BFE_U32" | "S_BFE_U64"
         | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" | "S_LSHL1_ADD_U32"
