@@ -155,10 +155,23 @@ impl Rlgbd {
         if flags & NEW_LAZY_SRAM_CS != 0 {
             gb.set_cart_sram_cs_lazy(true);
         }
-        if flags & NEW_BOOT_RESIDUE != 0 {
-            gb.skip_bios_with_boot_residue();
+        #[cfg(feature = "authored-boot-fixture")]
+        let authored_boot = if rom.get(0x134..0x13C) == Some(b"RLFF50T ") {
+            let mut page: [u8; 256] = rom.get(..256)?.try_into().ok()?;
+            page[0x40] = 0x3C;
+            gb.install_authored_boot_fixture(&page);
+            true
         } else {
-            gb.skip_bios();
+            false
+        };
+        #[cfg(not(feature = "authored-boot-fixture"))]
+        let authored_boot = false;
+        if !authored_boot {
+            if flags & NEW_BOOT_RESIDUE != 0 {
+                gb.skip_bios_with_boot_residue();
+            } else {
+                gb.skip_bios();
+            }
         }
         Some(Self {
             gb,

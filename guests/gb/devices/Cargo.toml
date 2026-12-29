@@ -18,10 +18,15 @@ test = false
 [features]
 default = []
 interpreter = ["rustyboi-core/interpreter"]
+authored-boot-fixture = ["rustyboi-core/authored-boot-fixture"]
 
 [[example]]
 name = "ramtrace"
 required-features = ["interpreter"]
+
+[[test]]
+name = "authored_boot_fixture"
+required-features = ["authored-boot-fixture"]
 
 [[test]]
 name = "abi"
@@ -36,7 +41,7 @@ name = "ext_abi"
 required-features = ["interpreter"]
 
 [dependencies]
-rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "f77baeb9facb0356bd09eebaea6a92b03d64cb91", default-features = false }
+rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "f4f3bde95ee588d965bc7157945b16dfc5f7f93a", default-features = false }
 flate2 = "=1.1.11"
 
 [profile.release]

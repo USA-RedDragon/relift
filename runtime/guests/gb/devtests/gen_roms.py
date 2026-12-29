@@ -14,10 +14,11 @@ import sys
 import zlib
 
 
-def cartridge(code, *, cgb=False, sgb_flag=0, licensee=0, cart_type=0, ram_size=0):
+def cartridge(code, *, cgb=False, sgb_flag=0, licensee=0, cart_type=0, ram_size=0, title=b"RELIFTCB"):
     rom = bytearray(0x8000)
     rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])
-    rom[0x134:0x13C] = b"RELIFTCB"
+    assert len(title) == 8
+    rom[0x134:0x13C] = title
     rom[0x143] = 0x80 if cgb else 0
     rom[0x146] = sgb_flag
     rom[0x147] = cart_type
@@ -2229,7 +2230,31 @@ def mbc1_lower_execution(layout):
     return bytes(rom)
 
 
+def ff50_bootstrap(cgb):
+    """Exercise FF50 through an authored bootstrap and an AOT cartridge handoff."""
+    reset = bytes.fromhex('c3 c0 00')
+    failure = bytes.fromhex('47 40 18 fe')
+
+    def expect(value, checkpoint):
+        return bytes([0x16, checkpoint, 0x0E, value, 0xFE, value, 0xC2, 0x00, 0x3F])
+
+    boot = load(0xFF50) + expect(0, 1) + load(0x0040) + expect(0x3C, 2)
+    boot += write(0xFF50, 0) + load(0xFF50) + expect(0, 3) + load(0x0040) + expect(0x3C, 4)
+    boot += bytes.fromhex('06 7b 3e 01')
+    assert len(boot) <= 0x3E
+    boot += bytes(0x3E - len(boot)) + bytes.fromhex('e0 50')
+    post = bytes.fromhex('78 fe 7b c2 00 00')
+    post += load(0xFF50) + expect(0xFF, 5) + load(0x0040) + expect(0xA6, 6)
+    for value, checkpoint in ((0, 7), (0xFF, 9)):
+        post += write(0xFF50, value) + load(0xFF50) + expect(0xFF, checkpoint)
+        post += load(0x0040) + expect(0xA6, checkpoint + 1)
+    return cartridge([(0, reset), (0x40, bytes([0xA6])), (0xC0, boot),
+                      (0x150, post + PASS), (0x3F00, failure)], cgb=cgb, title=b"RLFF50T ")
+
+
 ROMS = {
+    "ff50-bootstrap-dmg.gb": lambda: ff50_bootstrap(False),
+    "ff50-bootstrap-cgb.gbc": lambda: ff50_bootstrap(True),
     "register-mbc1-lower-large.gbc": lambda: mbc1_lower_execution("large"),
     "register-mbc1-lower-multi.gbc": lambda: mbc1_lower_execution("multi"),
     "register-mbc1-lower-ordinary.gbc": lambda: mbc1_lower_execution("ordinary"),

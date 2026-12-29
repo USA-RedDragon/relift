@@ -7,6 +7,7 @@
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
+if [ "$part" = behavior-poweron ]; then exec bash "$ROOT/scripts/ci/gb-poweron.sh"; fi
 target=${CARGO_TARGET_DIR:-target}
 cli=(--relift "$target/debug/relift")
 case "$part" in
