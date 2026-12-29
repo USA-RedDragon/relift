@@ -19,48 +19,35 @@ esac
 [ "$part" -ge 1 ] && [ "$part" -le "$parts" ] || { echo "tests-i386-corpus.sh: part $part is not in 1..$parts" >&2; exit 2; }
 
 target=${CARGO_TARGET_DIR:-target}
-cargo build --locked -p relift
+if [ -n "${CORPUS_BUILD_DIR:-}" ]; then
+  export RELIFT="$CORPUS_BUILD_DIR/linux-e2e-build/relift"
+  export RELIFT_RUNTIME_DIR="$ROOT/runtime"
+else
+  cargo build --locked -p relift
+  case $target in /*) bin=$target ;; *) bin=$ROOT/$target ;; esac
+  export RELIFT="$bin/debug/relift"
+fi
 
 # Each part its own folders: all.sh runs the parts at once in one CI_WORK.
 out="$CI_WORK/$arch-corpus-$part"
 work="$CI_WORK/$arch-work-$part"
 rm -rf "$out" "$work"
-TARGET=$corpus_target sh guests/linux/guest/corpus/build.sh "$out"
+if [ -n "${CORPUS_BUILD_DIR:-}" ]; then
+  out=$CORPUS_BUILD_DIR/corpus-$arch
+  [ -s "$out/SHA256SUMS" ] || { echo "missing corpus for $arch" >&2; exit 1; }
+else
+  TARGET=$corpus_target sh guests/linux/guest/corpus/build.sh "$out"
+fi
 
 # Auto mode takes every static and static-PIE program, C++ included; the cold mode (all.sh's local
 # i386-corpus-cold) runs the same programs with the cold copy.
 mapfile -t all < <(ls "$out" | grep -E '\.(static|pie)$' | LC_ALL=C sort)
-# A program that takes most of a part on its own gets a part of its own: the
-# first parts, one each. The others are dealt round-robin over the parts left.
-# With one part (all.sh's i386-corpus-cold) every program runs in it.
-alone=()
-[ "$arch" != i386 ] || alone=(floats.static go_goroutines.static go_growstack.static go_hello.static go_maxprocs.static
-  go_panics.static go_preempt.static go_timers.static)
-solo=()
-rest=()
-for p in "${all[@]}"; do
-  case " ${alone[*]} " in
-    *" $p "*) solo+=("$p") ;;
-    *) rest+=("$p") ;;
-  esac
-done
-[ "$parts" -eq 1 ] || [ "$parts" -gt "${#solo[@]}" ] || { echo "tests-i386-corpus.sh: $parts parts, but ${#solo[@]} programs each need one and the rest need more" >&2; exit 2; }
-picked=()
-if [ "$parts" -eq 1 ]; then
-  picked=("${all[@]}")
-elif [ "$part" -le "${#solo[@]}" ]; then
-  picked=("${solo[$((part - 1))]}")
-else
-  shared=$((parts - ${#solo[@]}))
-  for i in "${!rest[@]}"; do
-    [ $((i % shared + 1 + ${#solo[@]})) -ne "$part" ] || picked+=("${rest[$i]}")
-  done
-fi
-[ ${#picked[@]} -gt 0 ] || { echo "tests-i386-corpus.sh: no program for part $part" >&2; exit 1; }
+selection=$(bash scripts/ci/corpus-part.sh "$arch" "$part" "$parts" "${all[@]}")
+mapfile -t picked <<<"$selection"
 echo "part $part of $parts: ${picked[*]}"
 
-case $target in /*) bin=$target ;; *) bin=$ROOT/$target ;; esac
-export RELIFT="$bin/debug/relift" TARGET=$corpus_target RELIFT_CHECK_MODES="${I386_MODES:-auto}" RELIFT_AUDIO=null
+[ -s "$RELIFT" ] && [ -x "$RELIFT" ] || { echo "invalid CLI $RELIFT" >&2; exit 1; }
+export TARGET=$corpus_target RELIFT_CHECK_MODES="${I386_MODES:-auto}" RELIFT_AUDIO=null
 # x86_64 runs one program at a time: two builds at once compiling the same libc shards into the shared
 # object store failed with "unable to rename temporary ...o.tmp" (every part, the temporary gone before its rename).
 jobs=${CI_JOBS:-2}

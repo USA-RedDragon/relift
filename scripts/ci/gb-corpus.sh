@@ -9,18 +9,14 @@
 part=${1:-all}
 if [ "$part" = behavior-poweron ]; then exec bash "$ROOT/scripts/ci/gb-poweron.sh"; fi
 target=${CARGO_TARGET_DIR:-target}
-cli=(--relift "$target/debug/relift")
-case "$part" in
-  behavior-*|rustyboi-*)
-    if [ -n "${GB_CORPUS_RELIFT:-}" ]; then
-      test -x "$GB_CORPUS_RELIFT"
-      cli=(--relift "$GB_CORPUS_RELIFT" --runtime-dir "$ROOT/runtime")
-    else
-      cargo build --locked -p relift
-    fi
-    ;;
-  *) cargo build --locked -p relift ;;
-esac
+binary=${GB_CORPUS_RELIFT:-$target/debug/relift}
+cli=(--relift "$binary")
+if [ -n "${GB_CORPUS_RELIFT:-}" ]; then
+  [ -s "$binary" ] && [ -x "$binary" ] || { echo "invalid CLI $binary" >&2; exit 1; }
+  cli+=(--runtime-dir "$ROOT/runtime")
+else
+  cargo build --locked -p relift
+fi
 if [ "$part" != gdb ]; then
   only=()
   case "$part" in
@@ -36,9 +32,9 @@ if [ "$part" != gdb ]; then
     --roms "$CI_WORK/gb-roms" --fetch --work "$CI_WORK/gb-work" --jobs "${CI_JOBS:-4}" "${only[@]}"
 fi
 if [ "$part" = gdb ] || [ "$part" = all ]; then
-  scripts/ci/gdb-gb.sh "$target/debug/relift"
-  scripts/ci/gdb-gba.sh "$target/debug/relift"
-  scripts/ci/gdb-nds.sh "$target/debug/relift"
-  scripts/ci/gdb-n64.sh "$target/debug/relift"
-  scripts/ci/gdb-linux.sh "$target/debug/relift"
+  scripts/ci/gdb-gb.sh "$binary"
+  scripts/ci/gdb-gba.sh "$binary"
+  scripts/ci/gdb-nds.sh "$binary"
+  scripts/ci/gdb-n64.sh "$binary"
+  scripts/ci/gdb-linux.sh "$binary"
 fi
