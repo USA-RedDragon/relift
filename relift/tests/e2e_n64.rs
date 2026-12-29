@@ -892,7 +892,7 @@ fn vru_read_without_a_result_source_stops_the_lifted_guest() {
     );
 }
 
-fn fixed_tlb_fixture(dest: u32, after_call: &[u32]) -> Vec<u8> {
+fn fixed_tlb_fixture(dest: u32, large: bool, after_call: &[u32]) -> Vec<u8> {
     let mtc0 = |rt, rd: u16| i(0x10, 4, rt, rd << 11);
     let mut image = synth::rom(&synth::Spec {
         entry: 0x8000_1000,
@@ -903,15 +903,16 @@ fn fixed_tlb_fixture(dest: u32, after_call: &[u32]) -> Vec<u8> {
         mtc0(0, 12),
         lui(T1, 0x0040),
         mtc0(T1, 10),
-        ori(T2, 0, 0x009F),
+        ori(T2, 0, if large { 1 } else { 0x009F }),
         mtc0(T2, 2),
-        ori(T2, 0, 1),
+        ori(T2, 0, if large { 0x011F } else { 1 }),
         mtc0(T2, 3),
-        mtc0(0, 5),
+        ori(T2, 0, if large { 0x6000 } else { 0 }),
+        mtc0(T2, 5),
         mtc0(0, 0),
         0x4200_0002,
         lui(T0, 0xA034),
-        lw(T3, 0, T1),
+        lw(T3, if large { 0x6000 } else { 0 }, T1),
         lui(T4, 0x340D),
         ori(T4, T4, 0x245A),
         bne(T3, T4, 6),
@@ -936,7 +937,8 @@ fn fixed_tlb_fixture(dest: u32, after_call: &[u32]) -> Vec<u8> {
         jr(RA),
         NOP,
     ];
-    for (offset, words) in [(0x1000, boot.as_slice()), (0x2000, target.as_slice())] {
+    let code = if large { 0x6000 } else { 0x2000 };
+    for (offset, words) in [(0x1000, boot.as_slice()), (code, target.as_slice())] {
         for (k, word) in words.iter().enumerate() {
             let at = offset + 4 * k;
             image[at..at + 4].copy_from_slice(&word.to_be_bytes());
@@ -947,11 +949,12 @@ fn fixed_tlb_fixture(dest: u32, after_call: &[u32]) -> Vec<u8> {
 
 #[test]
 fn fixed_tlb_alias_executes_at_virtual_pc() {
-    for (dest, name) in [
-        (0x8000_2000, "tlb-proof-direct"),
-        (0x0040_0000, "tlb-proof-alias"),
+    for (dest, large, name) in [
+        (0x8000_2000, false, "tlb-proof-direct"),
+        (0x0040_0000, false, "tlb-proof-alias"),
+        (0x0040_6000, true, "tlb-proof-16k-odd"),
     ] {
-        let image = fixed_tlb_fixture(dest, &[]);
+        let image = fixed_tlb_fixture(dest, large, &[]);
 
         let Some((root, host)) = build(name, &image, &[]) else {
             return;
@@ -1005,7 +1008,7 @@ fn fixed_tlb_alias_rejects_stale_native_code() {
             after_call.extend([lui(T4, 0xA000), sw(0, 0x2000, T4)]);
         }
         after_call.extend([lui(T2, 0x0040), T2 << 21 | RA << 11 | 9, NOP]);
-        let mut image = fixed_tlb_fixture(dest, &after_call);
+        let mut image = fixed_tlb_fixture(dest, false, &after_call);
         if remap {
             image.copy_within(0x2000..0x2028, 0x3000);
             image[0x3100..0x3104].copy_from_slice(&0x1166u32.to_be_bytes());

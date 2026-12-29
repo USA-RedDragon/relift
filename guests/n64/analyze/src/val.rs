@@ -221,7 +221,7 @@ pub(crate) const FRAME_WORDS: i32 = 64;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Mapping {
     operands: [Option<u32>; 5],
-    installed: Option<(u32, [u32; 2])>,
+    installed: Option<(u32, u32, [u32; 2])>,
 }
 
 impl Mapping {
@@ -243,10 +243,14 @@ impl Mapping {
             }
             16 if word == 0x4200_0002 => {
                 self.installed = match self.operands {
-                    [Some(0..=31), Some(even), Some(odd), Some(0), Some(hi)]
-                        if hi < 0x8000_0000 && hi & 0x1f00 == 0 =>
-                    {
-                        Some((hi & !0x1fff, [even, odd]))
+                    [
+                        Some(0..=31),
+                        Some(even),
+                        Some(odd),
+                        Some(mask @ (0 | 0x6000)),
+                        Some(hi),
+                    ] if hi < 0x8000_0000 && hi & 0x1f00 == 0 => {
+                        Some((hi & !(mask | 0x1fff), mask, [even, odd]))
                     }
                     _ => None,
                 };
@@ -257,15 +261,21 @@ impl Mapping {
     }
 
     pub(crate) fn page(self, target: u32) -> Option<(u32, u32)> {
-        let (pair, lo) = self.installed?;
-        if target & !0x1fff != pair || target & 3 != 0 {
+        let (hi, mask, lo) = self.installed?;
+        let pair_mask = mask | 0x1fff;
+        if target & !pair_mask != hi || target & 3 != 0 {
             return None;
         }
-        let pte = lo[((target >> 12) & 1) as usize];
+        let offset = pair_mask >> 1;
+        let pte = lo[usize::from(target & (offset + 1) != 0)];
         if pte & 2 == 0 || pte >= 0x2_0000 {
             return None;
         }
-        Some((target & !0xfff, pte >> 6 << 12))
+        let base = pte >> 6 << 12;
+        if base & offset != 0 {
+            return None;
+        }
+        Some((target & !0xfff, base | (target & offset & !0xfff)))
     }
 
     fn intersect(&mut self, other: Self) -> bool {

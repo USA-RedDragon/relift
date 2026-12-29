@@ -102,7 +102,7 @@ pub enum SegmentOrigin {
         /// The address of the loop head.
         site: u32,
     },
-    /// A 4 KiB virtual page discovered from a constant indexed TLB write.
+    /// A 4 KiB virtual slice discovered from a constant indexed TLB write.
     Tlb {
         /// The physical base expected at this virtual page.
         physical: u32,

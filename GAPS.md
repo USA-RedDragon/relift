@@ -472,10 +472,10 @@ Public descriptions and emulator implementations do not substitute for unreporte
 
 #### TLB-mapped code discovery
 
-- Supported subset: a constant indexed 4 KiB mapping discovered within a function can nominate boot-backed RDRAM code for static compilation at its virtual PC. The runner checks the live translation and exact backing words before a lifted block executes; remapping never recompiles guest code at runtime.
-- Missing: discovery through copies, PI DMA, arbitrary guest-built mappings and non-4-KiB mappings. Page-crossing delay slots and load-delay timing across a computed mapped transfer are outside this proof. A mapped address with no lifted entry still stops at dispatch; this is not general instruction-fetch exception coverage.
-- Where: `guests/n64/analyze/src/analysis.rs`, `guests/n64/guest/src/frontend.rs`, `runtime/guests/n64/run/cpu.c`.
-- Verify: `fixed_tlb_alias_executes_at_virtual_pc` asserts distinct virtual link and return semantics against a direct control; the stale-code and fault fixtures separate changed backing bytes, changed physical page, invalid entry and ASID mismatch.
+- Supported subset: a constant indexed 4 KiB or 16 KiB mapping discovered within a function can nominate the target’s boot-backed 4 KiB RDRAM slice (aligned physical page base) for static compilation at its virtual PC. The runner checks the live translation and exact backing words before a lifted block executes; remapping never recompiles guest code at runtime.
+- Missing: discovery through copies, PI DMA, arbitrary guest-built mappings and page sizes above 16 KiB. Page-crossing delay slots and load-delay timing across a computed mapped transfer are outside this proof. A mapped address with no lifted entry still stops at dispatch; this is not general instruction-fetch exception coverage.
+- Where: `guests/n64/analyze/src/val.rs`, `guests/n64/analyze/src/analysis.rs`, `guests/n64/guest/src/frontend.rs`, `runtime/guests/n64/run/cpu.c`.
+- Verify: `fixed_tlb_alias_executes_at_virtual_pc` checks the 4 KiB alias and an offset of 0x2000 in the odd 16 KiB half against a direct control, including the virtual link and return. On a console, compare CP0 Count deltas for otherwise identical mapped jumps with a delay-slot load and dependent versus independent first target instruction, with caches warm. The test does not measure those cycles; the stale-code and fault fixtures separate changed backing bytes, changed physical page, invalid entry and ASID mismatch.
 
 ### Nintendo DS (`nds`)
 
