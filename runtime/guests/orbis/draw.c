@@ -912,8 +912,17 @@ static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, 
             if (!after) {
                 if (!p->read(addr, tile, size))
                     return false;
-            } else if (w != 128 || h != 128) {
-                memset(tile, 0, 2 * size);
+            } else {
+                uint32_t row = 0;
+                for (; row < h; row++) {
+                    size_t i = ((size_t)(top + row) * a->width + left) * 4;
+                    if (memcmp(before + i, after + i, w * 4))
+                        break;
+                }
+                if (row == h)
+                    continue;
+                if (w != 128 || h != 128)
+                    memset(tile, 0, 2 * size);
             }
             for (uint32_t y = top; y < top + h; y++) {
                 for (uint32_t x = left; x < left + w; x += 4) {
@@ -930,7 +939,7 @@ static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, 
                     }
                 }
             }
-            if (after && memcmp(tile, next, size) && p->publish(addr, tile, next, size, false))
+            if (after && p->publish(addr, tile, next, size, false))
                 return false;
         }
     }

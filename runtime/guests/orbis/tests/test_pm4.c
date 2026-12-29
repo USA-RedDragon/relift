@@ -1113,6 +1113,21 @@ TEST(pm4_gfx10_tile_alpha)
         CHECK_EQ(tile[i], 0xff000000u | (i == 0 ? 13 : i == 1 ? 37 : i));
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     CHECK_EQ(tile_writes, 1);
+    for (unsigned tail = 1; tail <= 4; tail++) {
+        unsigned width = 124 + tail, height = 129 - tail;
+        d.color[0].image.width = d.raster.right = width;
+        d.color[0].image.height = d.raster.bottom = height;
+        d.color[0].image.pipe_bank_xor = 0xcf;
+        uint64_t last;
+        CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, width - 1, height - 1, 0xcf, &last));
+        tile[last / 4] &= 0xffffff;
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(tile_writes, 1 + tail);
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(tile_writes, 1 + tail);
+        for (unsigned i = 0; i < 16384; i++)
+            CHECK_EQ(tile[i], 0xff000000u | (i == 0 ? 13 : i == 1 ? 37 : i));
+    }
     rl_orbis_pm4_free(p);
     CHECK_EQ(tile_stages, 1);
 }
