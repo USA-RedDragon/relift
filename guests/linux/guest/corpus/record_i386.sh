@@ -7,6 +7,7 @@
 #   record_i386.sh OUT_DIR [NAME...]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/run_tmp.sh"
 out=${1:?usage: record_i386.sh OUT_DIR [NAME...]}
 shift
 if [ $# -eq 0 ]; then
@@ -16,7 +17,6 @@ for name in "$@"; do
     dir=$here/$name
     [ -f "$out/$name.static" ] || continue
     work=$out/native/$name
-    rm -rf "$work"
     mkdir -p "$work"
     set --
     if [ -f "$dir/args" ]; then
@@ -25,7 +25,9 @@ for name in "$@"; do
     envs=
     [ -f "$dir/env" ] && envs=$(cat "$dir/env")
     code=0
-    (cd "$work" && setarch i386 env TMPDIR="$work" $envs "$out/$name.static" "$@" > "$dir/expected.i386.stdout" 2> /dev/null) || code=$?
+    corpus_run setarch i386 env $envs "$out/$name.static" "$@" > "$work/stdout" || code=$?
+    [ "$code" != 125 ] || exit "$code"
+    mv "$work/stdout" "$dir/expected.i386.stdout"
     echo "$code" > "$dir/expected.i386.exit"
-    rm -rf "$work"
+    rmdir "$work"
 done

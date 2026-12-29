@@ -25,6 +25,7 @@
 # Exit status 1 when any differs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/run_tmp.sh"
 out=${1:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
 work=${2:?usage: check.sh OUT_DIR WORK_DIR [NAME[.VARIANT]...]}
 shift 2
@@ -101,16 +102,13 @@ for b in $list; do
     fi
     envs=
     [ -f "$dir/env" ] && envs=$(cat "$dir/env")
-    tmp=$proj/tmp
-    rm -rf "$tmp"
-    mkdir -p "$tmp"
     # A program that hangs fails after RELIFT_CHECK_TIMEOUT seconds (default 120; the Go programs and
     # the cold mode get four times that) instead of holding its build slot for ever: exit 124.
     limit=${RELIFT_CHECK_TIMEOUT:-120}
     case $b in go_*) limit=$((limit * 4)) ;; esac
     [ "$mode" = cold ] && limit=$((limit * 2))
     rm -f "$proj/self-written.log"
-    (cd "$tmp" && env TMPDIR="$tmp" RELIFT_SELF_WRITE_LOG="$proj/self-written.log" $envs timeout -k 5 "$limit" "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
+    corpus_run env RELIFT_SELF_WRITE_LOG="$proj/self-written.log" $envs timeout -k 5 "$limit" "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr"
     code=$?
     if [ -s "$proj/self-written.log" ]; then
         # A lifted function wrote its own code: the run stopped there and
@@ -131,15 +129,14 @@ for b in $list; do
             failed=1
             continue
         fi
-        rm -rf "$tmp"
-        mkdir -p "$tmp"
-        (cd "$tmp" && env TMPDIR="$tmp" $envs timeout -k 5 "$limit" "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
+        corpus_run env $envs timeout -k 5 "$limit" "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr"
         code=$?
     elif [ -f "$dir/self_write" ]; then
         echo "FAIL $tag: the program has a self_write file but no lifted function wrote its own code"
         failed=1
         continue
     fi
+    [ "$code" != 125 ] || cat "$proj/stderr" >&2
     [ "$code" = 124 ] && echo "HANG $tag: no exit after ${limit} s, killed"
     want=$dir/expected$sfx.stdout
     [ "$sfx" = .x86_64 ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.x86_64.dyn.stdout" ] && want=$dir/expected.x86_64.dyn.stdout

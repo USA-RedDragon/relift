@@ -10,6 +10,7 @@
 #   record_x64.sh OUT_DIR [NAME...]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/run_tmp.sh"
 out=${1:?usage: record_x64.sh OUT_DIR [NAME...]}
 shift
 if [ $# -eq 0 ]; then
@@ -31,10 +32,11 @@ run() {
     [ -f "$dir/env" ] && envs=$(cat "$dir/env")
     code=0
     if [ "$prog" = "$out/$name.dyn" ]; then
-        (cd "$work" && env TMPDIR="$work" $envs "$sysroot/lib64/ld-linux-x86-64.so.2" --library-path "$sysroot/usr/lib/x86_64-linux-gnu:$out" "$prog" "$@" > "$work/stdout" 2> /dev/null) || code=$?
+        corpus_run env $envs "$sysroot/lib64/ld-linux-x86-64.so.2" --library-path "$sysroot/usr/lib/x86_64-linux-gnu:$out" "$prog" "$@" > "$work/stdout" || code=$?
     else
-        (cd "$work" && env TMPDIR="$work" $envs "$prog" "$@" > "$work/stdout" 2> /dev/null) || code=$?
+        corpus_run env $envs "$prog" "$@" > "$work/stdout" || code=$?
     fi
+    [ "$code" != 125 ] || exit "$code"
     echo "$code" > "$work/exit"
 }
 for name in "$@"; do
