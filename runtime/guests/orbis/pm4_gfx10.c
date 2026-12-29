@@ -404,6 +404,9 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     /** @brief Mesa d31140da radv_raster_prim_is_line and radv_emit_raster_state:
      * GFX10 rectangular polygon lines use KEEP_TOGETHER, matching face types,
      * perpendicular endcaps and width in eighths. Scissor rejects stipple. */
+    if ((mode & ~4u) == 0x100024Au && k->opcode == RL_PM4_DRAW_INDEX_AUTO && k->body[0] == 3 &&
+        rl_orbis_pm4_reg(p, 0xC24D) == 1 && rl_orbis_pm4_reg(p, 0xC242) >= RL_ORBIS_PRIM_TRIANGLES)
+        mode &= 7u;
     r->wireframe = (mode & 0x10007F8u) == 0x1000128u;
     if (r->wireframe) {
         if (rl_orbis_pm4_reg(p, 0xA282) != 8)
