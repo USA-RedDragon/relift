@@ -1065,6 +1065,7 @@ mod native_ps5 {
     mod sysmodule;
     mod thread_imports;
     mod time_imports;
+    mod user_service;
     mod virtuals;
     mod vm_imports;
     mod writable_file;
