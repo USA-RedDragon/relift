@@ -380,6 +380,7 @@ typedef struct rl_orbis_graphics {
     size_t rect_param_spv_bytes;
     const char *rect_param_error;
     bool texture_explicit_lod;
+    uint32_t shader_mask;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

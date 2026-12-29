@@ -132,6 +132,36 @@ fn catalog_inputs(words: &[u32], colour: u32, fields: [u32; 6]) -> Result<Catalo
 }
 
 #[test]
+fn mixed_mrt_pixels() {
+    let code = [
+        0x7e0002ff, 0x38003c00, 0x7e0202ff, 0x3c003400, 0x7e0402ff, 0x3e800000, 0xf800140f, 0x0100,
+        0xf8000413, 1, 0xf8000821, 2, 0xbf810000,
+    ];
+    let rows = catalog_inputs(&code, 0x144, [2, 2, 10, 0x2c0000, 1 << 24, 0]).unwrap();
+    let mut data = String::new();
+    rows.emit(&mut data).unwrap();
+    assert_eq!(
+        data,
+        include_str!("../../../../../../runtime/guests/orbis/tests/mixed_mrt.inc")
+    );
+}
+
+#[test]
+fn launch_partial_and_mixed_mrt_masks() {
+    for (fmt, exp, mask) in [(0x14, 0xf8000811, 0x1f), (0x44, 0xf8000c13, 0x3f)] {
+        let mut words = [0x7e000280, 0xf800140f, 0, exp, 0, 0xbf810000];
+        let rows = catalog(&words, fmt, 2, 2, 4).unwrap();
+        let mut text = String::new();
+        rows.emit(&mut text).unwrap();
+        assert!(text.contains(&format!(".shader_mask = {mask}u")));
+        for flip in [1, 16, 1024, 2048, 4096] {
+            words[3] = exp ^ flip;
+            assert!(catalog(&words, fmt, 2, 2, 4).is_err());
+        }
+    }
+}
+
+#[test]
 fn two_live_parameters_require_two_inputs() {
     let flat = [
         0xbefc0304, 0xc80a0002, 0xc80e0702, 0xf8001803, 0x0302, 0xbf810000,

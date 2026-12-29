@@ -1644,7 +1644,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1851,6 +1851,18 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == SUBMIT_MIXED_MRT) {
+                    uint32_t want[] = { x < 32 ? (x & 1 ? 0x3C003400u : 0x38003C00u) : 0,
+                                        x < 16 ? 0x3C003400u : 0, x < 16 ? 0x3E800000u : 0 };
+                    for (unsigned i = 0; i < 3; i++) {
+                        uint32_t got = rl_ld32(mem, DATA + 0x1000 * (i + 1) + off);
+                        if (got != want[i] && done) {
+                            fprintf(stderr, "mixed MRT %u %u,%u: %08x != %08x\n", i, x, y, got, want[i]);
+                            done = false;
+                        }
+                    }
+                    continue;
+                }
                 if (kind == SUBMIT_TRIPLE_HALF) {
                     uint32_t want = x < 32 ? (x & 1 ? 0x3C003C00u : 0x78007800u) : 0;
                     for (unsigned i = 1; i <= 3; i++) {
@@ -5603,6 +5615,23 @@ static void submit_graphics(enum graphics_feature feature)
             CHECK_EQ(rc, 33);
             fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
             if (n == 3) {
+#include "mixed_mrt.inc"
+                mrt[1] = graphics[0];
+                memcpy(g_data + (SHADER - DATA) + 0x200, mrt[1].code, mrt[1].code_bytes);
+                g_data[0x4C] = SUBMIT_MIXED_MRT;
+                targets[2] = 0x144;
+                targets[5] = targets[6] = 0x13F;
+                targets[27] = 0x714;
+                targets[42] = 0x710;
+                memcpy(tail, targets, at * 4);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "%s", out);
+                CHECK_EQ(rc, 33);
+                fprintf(stderr, "GFX10 MRT RGBA16F RG16F R32F: 256 pixels and padding matched per target\n");
+                targets[6] ^= 0x10;
+                memcpy(tail, targets, at * 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
                 mrt[1] = catalog[1];
                 memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
                 continue;

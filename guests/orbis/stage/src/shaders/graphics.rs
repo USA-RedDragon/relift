@@ -43,6 +43,7 @@ pub(super) struct Catalog {
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
+    shader_masks: BTreeMap<Vec<u32>, u32>,
 }
 
 /// Mesa c2d46a57 gfx103.json:4383–4390,14148–14156,14226–14240.
@@ -120,21 +121,33 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
         return Err("missing S_ENDPGM".into());
     }
     let count = (u32::BITS - colour.leading_zeros()).div_ceil(4).max(1) as usize;
-    let fp16 = (0..count).all(|slot| colour >> (4 * slot) & 15 == 4);
+
     let split = body.len().checked_sub(count).ok_or("missing export")?;
     let (moves, exports) = body.split_at(split);
+    if count > 1 {
+        let channels = pixel::mrt_exports(exports, colour)?;
+        let (flags, defined) = defined_moves(moves, users, colour, wide)?;
+        for (index, export) in exports.iter().enumerate() {
+            let mask = channels >> (4 * index) & 15;
+            for c in 0..if mask == 15 { 2 } else { 1 } {
+                if !defined[((export.raw[1] >> (c * 8)) & 255) as usize] {
+                    return Err("EXP reads an undefined VGPR".into());
+                }
+            }
+        }
+        return Ok(flags | MRT);
+    }
     let ar_xy = colour == 3 && exports[0].field("EN") == Some(3);
     const AR_TO_RG: u32 = 32;
     let mask = match colour {
         1 => 1,
-        2 | 0x74 => 3,
+        2 => 3,
         3 if ar_xy => 3,
         3 => 9,
-        5..=9 => 15,
-        _ if fp16 => 15,
+        4..=9 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
-    let packed = fp16 || matches!(colour, 5..=8 | 0x74);
+    let packed = matches!(colour, 4..=8);
     let (flags, defined) = defined_moves(moves, users, colour, wide)?;
     for (index, export) in exports.iter().enumerate() {
         if export.name() != "EXP"
@@ -161,14 +174,7 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
             }
         }
     }
-    Ok(flags
-        | if ar_xy {
-            AR_TO_RG
-        } else if count > 1 {
-            MRT
-        } else {
-            0
-        })
+    Ok(flags | if ar_xy { AR_TO_RG } else { 0 })
 }
 
 fn defined_moves(
@@ -920,6 +926,14 @@ impl Catalog {
             independent(&program, users, colour, wave == 64)
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
+        if requirements & 512 != 0 && colour != 0x74 {
+            let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
+            let exports = &program[program.len() - 1 - count..program.len() - 1];
+            let mask = pixel::mrt_exports(exports, colour)?;
+            if mask != u32::MAX >> (4 * (8 - count)) {
+                self.shader_masks.insert(code.clone(), mask);
+            }
+        }
         let second = requirements & 0x20000 != 0;
         if !arithmetic
             && !extended
@@ -1199,6 +1213,12 @@ impl Catalog {
                 Some(Err(err)) => format!(", .rect_param_error = {}", relift_guest::c_string(err)),
                 None => String::new(),
             };
+            let mask = self
+                .shader_masks
+                .get(&key.code)
+                .filter(|_| key.stage == 1 && key.requirements & 512 != 0)
+                .map(|mask| format!(", .shader_mask = {mask}u"))
+                .unwrap_or_default();
             let channels = match key.stage {
                 1 if key.indirect.is_some_and(|r| r.planes.is_some()) => Some(&[0xff, 0, 0, 0]),
                 1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
@@ -1219,7 +1239,7 @@ impl Catalog {
             };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels}{mask} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

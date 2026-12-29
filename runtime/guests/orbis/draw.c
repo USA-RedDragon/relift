@@ -2690,12 +2690,16 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     unsigned colors = rl_orbis_color_count(format);
     if (colors > 1 || mrt) {
         uint32_t channels = format == 0x74 ? 0x33u : UINT32_MAX >> (4 * (8 - colors));
+        if (pair->pixel && pair->pixel->shader_mask)
+            channels = pair->pixel->shader_mask;
         match = mrt && colors > 1 && mask == channels;
         for (unsigned i = 0; i < colors; i++) {
             const rl_orbis_color *c = &d->color[i];
             unsigned nibble = (format >> (4 * i)) & 15;
             bool valid = format == 0x74 ? (nibble == 7 ? c->format == RL_ORBIS_RG16_UINT : c->format == RL_ORBIS_RG16F)
-                                     : c->format == RL_ORBIS_RGBA16F || c->format == RL_ORBIS_RGBA8;
+                       : nibble == 1 ? c->format == RL_ORBIS_R32F && !c->blend
+                       : ((channels >> (4*i)) & 15) == 3 ? (c->format == RL_ORBIS_RG16F || c->format == RL_ORBIS_RG8) && !c->blend
+                       : c->format == RL_ORBIS_RGBA16F || c->format == RL_ORBIS_RGBA8;
             if (!valid)
                 rl_orbis_pm4_fail(p, k, "MRT export incompatible with CB_COLOR%u_INFO", i);
         }
