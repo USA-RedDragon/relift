@@ -1117,12 +1117,12 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
 uint64_t h_sceAgcDcbSetFlip(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbSetFlip";
-    if (k->a[2] > 1 || k->a[3] != 1 || k->a[5])
-        rl_orbis_stop("orbis-agc", "%s: expected buffer zero or one, mode one and no flags", name);
+    if (k->a[2] > 4 || k->a[3] != 1 || k->a[5])
+        rl_orbis_stop("orbis-agc", "%s: expected buffer zero through four, mode one and no flags", name);
     uint32_t index = (uint32_t)k->a[2];
     uint32_t seq = rl_orbis_videoout_flip_sequence(k->a[1], index);
     if (!seq)
-        rl_orbis_stop("orbis-agc", "%s: expected a registered primary buffer; only four mode-one flips measured", name);
+        rl_orbis_stop("orbis-agc", "%s: expected a registered primary buffer; only ten mode-one flips measured", name);
     uint64_t marker = k->a[4];
     const uint32_t words[] = {
         0xc0027904, 0x342, 0xc7010101 + 8 * index, 0,

@@ -2205,6 +2205,8 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RSI] = 0;
     bool encode = scan_dcb_case >= 11;
     uint32_t index = encode ? (uint32_t)(scan_dcb_case == 12) : burst ? 0 : scan_dcb_case ? 4 : 2;
+    if (scan_dcb_case >= 15 && scan_dcb_case <= 17)
+        index = scan_dcb_case - 13;
     c->r[RL_X64_RDX] = index;
     c->r[RL_X64_RCX] = SCAN_DESC;
     c->r[RL_X64_R8] = burst ? 16 : 1;
@@ -2217,7 +2219,7 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RSP] = stack;
     if (c->r[RL_X64_RAX] != 0)
         return rl_guest_fatal(c, "test", "sceVideoOutRegisterBuffers2 failed");
-    if (scan_dcb_case >= 7) {
+    if (scan_dcb_case >= 7 && index != 2 && index != 3) {
         const uint32_t expected[] = {
             0xc0017904, 0x342, 0xcb000000 | index, 0xc0079300, 0x06000113, 0x800040a0 + 8 * index, 0xc, 0,
             0, UINT32_MAX, UINT32_MAX, 0x40, 0xc0017904, 0x342, 0xcb000020 | index, 0xc00f1000,
@@ -2304,7 +2306,7 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
             if (encode) {
                 words[2] = 0xc7010101 + 8 * index;
                 words[13] = 0x800040a0 + 8 * index;
-                unsigned calls = scan_dcb_case == 13 ? 5 : 2;
+                unsigned calls = scan_dcb_case == 13 ? 11 : 10;
                 for (unsigned seq = 1; seq <= calls; ++seq) {
                     for (unsigned i = 0; i < 4; ++i)
                         rl_st64(mem, SCAN_DCB_DESC + i * 8, SCAN_DCB_WORDS + (i % 2 ? 256 : 0));
@@ -4041,7 +4043,7 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
     }
     if (dcb_case == 13 || dcb_case == 14) {
         CHECK_EQ(status, 70);
-        CHECK(strstr(out, dcb_case == 13 ? "only four mode-one flips measured" : "mode one and no flags"));
+        CHECK(strstr(out, dcb_case == 13 ? "only ten mode-one flips measured" : "mode one and no flags"));
         return;
     }
     if (dcb_case == 10) {
@@ -4150,6 +4152,12 @@ TEST(orbis_ps5_video_builds_the_first_flip_after_wait)
     check_video_scanout(NULL, false, 0, false, false, 12);
     check_video_scanout(NULL, false, 0, false, false, 13);
     check_video_scanout(NULL, false, 0, false, false, 14);
+}
+
+TEST(orbis_ps5_video_encodes_ten_flips_before_submission)
+{
+    for (unsigned i = 15; i <= 17; ++i)
+        check_video_scanout(NULL, false, 0, false, false, i);
 }
 
 TEST(orbis_ps5_video_first_wait_before_command_flip)

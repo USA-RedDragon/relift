@@ -1681,6 +1681,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
+- `sceAgcDcbSetFlip` (console measured by a third party, mihawk-99/PS5_Vulkan `7f492b4c`, GPL-3.0, observations only): `docs/M5_PHASE_C.md:1019–1050`, `docs/HARDWARE_FINDINGS.md:250–257,3330–3339` and `golden/runner/m2-solid-2.json:74–92` establish encoding-time suffixes through 10 and both additive buffer fields through index 4. Later suffixes, wrap and invalid handles remain stops. Without an open port, the cursor and buffer were unchanged; `src/diagnostics.cpp:21801–21804` cannot distinguish a null result from the original cursor.
+
 - Console: Whether a constant read can cross adjacent mappings is unknown. Relift restricts new wide anchors to one locked span; compare `S_LOAD_DWORDX8/X16` sentinels and faults across a page in one allocation versus two adjacent allocations with identical rights.
 
 - Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Only the first four consecutive mode-one `sceAgcDcbSetFlip` calls on the primary port were measured. The fifth stops because later calls in the public probe change modes and ports, leaving the context counter’s wrap behavior unknown. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.

@@ -506,13 +506,13 @@ bool rl_orbis_videoout_first_buffer(uint32_t index)
 }
 
 /** @brief The encoder advances across builders, not on submission or retirement.
- * Restrict the context suffix to the first four measured mode-one calls. */
+ * Restrict the context suffix to the first ten measured mode-one calls. */
 uint32_t rl_orbis_videoout_flip_sequence(uint64_t handle, uint32_t index)
 {
     pthread_mutex_lock(&port_lock);
     uint32_t sequence = 0;
     if (handle == PRIMARY_HANDLE && port.open && !port.shutdown && port.registered && index < MAX_BUFFERS &&
-        port.buffers[index].addr && port.encoded_flips < 4)
+        port.buffers[index].addr && port.encoded_flips < 10)
         sequence = ++port.encoded_flips;
     pthread_mutex_unlock(&port_lock);
     return sequence;
