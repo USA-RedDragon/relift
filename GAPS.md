@@ -507,12 +507,31 @@ These are diagnostic candidates, not requests to run on a console or claims of w
 
 **Relift software or UI prerequisite**
 
-- `sdmmc.card.regs`, `sdmmc.emmc`, `sdmmc.emmc.extcsd`: Compare an authored clear synthetic card profile against public field, command, and state definitions; no internal storage reads or dumps.
-- `dsiware.nand.layout`: Verify clear synthetic title directories against public boot-policy and layout evidence without any writes to console NAND or system settings.
+These rows remain open until a running guest reaches every documented behavior. No additional retail ROM measurements are scheduled by this list.
 
-- `camera.source.host`: Needs user-approved host UI and portable opt-in camera capture/provider plumbing. No console probe.
-- `wifi.net.host`: Needs an offline host transport/backend and controlled host packet-exchange fixture; retail radio does not test it.
-- `dsiware.shared2`: Needs deterministic clear SD shared2 path/access implementation and an authored caller; do not modify system files.
+| Row | What would settle it |
+| --- | --- |
+| `sdmmc.reg.fifo16` | Independent bank-turnover evidence as the guest consumes or fills the first halfword block while the second block is pending. Reading the FIFO changes it; do not use the passive ROM group. |
+| `sdmmc.reg.fifo32` | Independent FIFO32 staging, refill, preload, full/empty and drain observations while the underlying 16-bit banks progress. No passive FIFO reads. |
+| `sdmmc.ndma` | Independent mode-08h DRQ cadence, including request rearming while the next card block and prior guest block are distinct, with byte-exact RAM results. |
+| `sdmmc.card.regs` | Authored clear card profile and exhaustive CID/CSD/OCR/RCA/SCR/CSR data, state and clear-on-read results. |
+| `sdmmc.emmc` | Published clear synthetic eMMC profile defining byte/sector addressing, block sizing, mode/bus transitions, and documented non-protected commands. |
+| `sdmmc.emmc.extcsd` | Public field/reset/access semantics for that profile and exact read, write, set, clear and denied-field effects; no console storage access. |
+| `wifi.sdio.irq` | Independent Data1 and controller IRQ ordering, current state, masking and coincident line transitions; passive readback cannot produce a test event. |
+| `wifi.sdio.ndma` | Independent mode-09h request cadence and rearming across finite/zero-count byte and block transfers, with exact payload. |
+| `wifi.mbox` | Independent mailbox framing, padding, lookahead, alternate mailbox and overrun/underrun lifetimes, not only synthetic MBOX0 boot traffic. |
+| `wifi.htc` | Device-side endpoint allocation and release, credit return across queued frames, and reset/reconnect behavior independently of the host client. |
+| `wifi.wmi.ready` | Device-side effects of startup configuration, including error mask, debug policy and heartbeat timeout; receiving Ready alone does not cover setup. |
+| `wifi.net.host` | Opt-in 127.0.0.1-only transport; run two lifted guests bidirectionally and verify exact payloads, admission, disabled and peer-death behavior. No radio. |
+| `i2c.camera.init` | DSi reset/wake/PLL/refresh ordering with independent completion signals. The public HTC MT9V113 driver polls completion but does not establish DSi transition timing. |
+| `i2c.camera.sysctl` | Defined divider/lock, reset and downstream clock effects rather than register readback, on both sensors. |
+| `i2c.camera.core` | Known R/W and grouped-parameter latch rules, plus gain, mirror, binning and geometry effects on an internal pattern; do not collect images. |
+| `i2c.camera.soc1` | Documented pipeline, decimator, black-level and pattern state, with exact downstream effects. |
+| `i2c.camera.soc2` | Standby/ready sequencing and output effects of AE, gamma and other documented ISP controls. |
+| `i2c.camera.mcu` | Public sequencing and frame-boundary evidence tying `A103/A104` and refresh to active context and geometry, not just indirect register readback. |
+| `camera.source.host` | Approved mockup before visible settings, then opt-in capture source and portable guest-visible fixture. |
+| `dsiware.nand.layout` | Public policy for clear extracted content and data selection and save persistence across title classes; no console NAND access. |
+| `dsiware.shared2` | Authoritative clear SD path, mount, permission and size rules with an authored caller, without system-file modifications. |
 
 The separate `dsiware.tmd` row remains partial: clear boot-content selection does not prove the retail launcher acceptance rules, and [GBATEK DSi-specific public layout](https://problemkaputt.de/gbatek-dsi-sd-mmc-dsiware-tickets-and-title-metadata.htm) leaves title-version byte order tentative. No signature or key work is proposed.
 
