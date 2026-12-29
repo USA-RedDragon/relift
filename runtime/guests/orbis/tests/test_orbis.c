@@ -12076,6 +12076,55 @@ TEST(orbis_ps5_agc_import_stack_acquire)
     check_stack_packet("sceAgcDcbAcquireMem", &t);
 }
 
+TEST(orbis_ps5_agc_acquire_cache_ranges)
+{
+    const char *name = "sceAgcDcbAcquireMem";
+    const uint32_t controls[] = { 0x203a0, 0x20380, 0x2c280, 0x2c380 };
+    stack_packet_case t = { .a = { INSTANCE_DCB }, .stack = { UINT64_C(0xabcdef0000000190), 0xdead },
+        .packet = { 0xc0065800, 0, 0, 0, 0, 0, 25, 0 }, .words = 8 };
+    for (unsigned i = 0; i < 4; ++i) {
+        t.a[1] = i != 3;
+        t.packet[1] = i != 3 ? 0x80000000 : 0;
+        t.a[3] = t.packet[7] = controls[i];
+        check_stack_packet(name, &t);
+    }
+    t.a[4] = UINT64_C(0x123400000000);
+    t.a[5] = 0x200000;
+    t.packet[2] = 0x2000;
+    t.packet[4] = 0x34000000;
+    t.packet[5] = 0x12;
+    t.a[3] = t.packet[7] = 0x2d388;
+    check_stack_packet(name, &t);
+    t.a[1] = 1;
+    t.packet[1] = 0x80000000;
+    t.a[3] = t.packet[7] = 0x9000;
+    check_stack_packet(name, &t);
+    t.a[3] = t.packet[7] = 0;
+    t.a[2] = 0x02000000;
+    t.packet[1] = 0x82000000;
+    check_stack_packet(name, &t);
+    t.a[2] = 0x04000000;
+    t.packet[1] = 0x84000000;
+    t.packet[2] = 0xfffffffe;
+    t.packet[3] = 0xff;
+    t.packet[4] = 1;
+    t.packet[5] = 0;
+    check_stack_packet(name, &t);
+#ifndef _WIN32
+    stack_packet_run run = { name, &t };
+    const uint64_t bad[] = { 2, 0x06000000, 1, UINT64_MAX - 255, 0, 401 };
+    for (unsigned i = 0; i < 6; ++i) {
+        uint64_t *slot = i < 5 ? &t.a[i + 1] : t.stack;
+        uint64_t saved = *slot;
+        *slot = bad[i];
+        char out[2048];
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcDcbAcquireMem: unmeasured engine") != NULL);
+        *slot = saved;
+    }
+#endif
+}
+
 TEST(orbis_ps5_agc_dma_placeholder_has_no_transfer)
 {
     stack_packet_case t = { .a = { INSTANCE_DCB }, .stack = { [6] = 0x123456789 },

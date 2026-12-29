@@ -1024,6 +1024,10 @@ uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k)
 
 /** @brief The observed zero-range DCB barrier; selectors 0 and 0x1000 emit the same packet.
  * obSCEne de5efc40 report-20261013-172400.log:23675-23691,24168-24174.
+ * The poll-400 calls use the observed engine, CB/DB and GCR combinations.
+ * Encoding follows AnyPS5 cd120ec5 libSceAgc/Command/src/Memory.cpp:10-18
+ * and tests/Commands.cpp:1832-1875, not a console packet capture. AMD
+ * gc_10_1_0_sh_mask.h:27381-27382 names the CP_COHER_CNTL action bits.
  */
 uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
 {
@@ -1031,10 +1035,24 @@ uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
     uint32_t poll;
     if (!rl_orbis_import_stack_read(k, &poll, sizeof poll))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable poll interval argument");
-    uint64_t selector = k->a[1];
-    if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2] || (uint32_t)k->a[3] || k->a[4] || k->a[5] || poll)
+    enum { CB_ACTION_ENA = 0x02000000, DB_ACTION_ENA = 0x04000000 };
+    const uint64_t engine = k->a[1], base = k->a[4], size = k->a[5];
+    const uint32_t action = (uint32_t)k->a[2], gcr = (uint32_t)k->a[3];
+    if (!poll && (engine == 0 || engine == 0x1000) && !action && !gcr && !base && !size)
+        return append_acquire(k, 0, name);
+    const bool full = !base && !size && !action &&
+        ((engine == 1 && (gcr == 0x203a0 || gcr == 0x20380 || gcr == 0x2c280)) || (engine == 0 && gcr == 0x2c380));
+    const uint64_t limit = UINT64_C(1) << 48;
+    const bool range = base && size && !((base | size) & 255) && base < limit && size <= limit - base &&
+        ((engine == 1 && (action == CB_ACTION_ENA || action == DB_ACTION_ENA) && !gcr) ||
+         (!action && ((engine == 1 && gcr == 0x9000) || (engine == 0 && gcr == 0x2d388))));
+    if (poll != 400 || !(full || range))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured engine, cache control, memory range or poll interval");
-    return append_acquire(k, 0, name);
+    const uint64_t page = action == DB_ACTION_ENA ? 1 : base >> 8;
+    const uint64_t blocks = action == DB_ACTION_ENA ? UINT64_C(0xfffffffffe) : size >> 8;
+    const uint32_t packet[ACQUIRE_DWORDS] = { 0xc0065800u, ((uint32_t)engine << 31) | action,
+        (uint32_t)blocks, (uint32_t)(blocks >> 32), (uint32_t)page, (uint32_t)(page >> 32), poll >> 4, gcr };
+    return append_dcb(k->a[0], packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcAcbAcquireMemGetSize(rl_orbis_call *k)
