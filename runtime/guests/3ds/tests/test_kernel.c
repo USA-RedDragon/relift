@@ -2776,6 +2776,7 @@ TEST(guest_ipc_mixed_reply_accepts_a_shared_mapping_after_last_handle_close)
 
 TEST(guest_ipc_ownerless_image_fragment_keeps_its_storage)
 {
+#if defined(__linux__) && !defined(__ANDROID__)
     alias_fault = ALIAS_CREATE;
     const bool ready = T_FIXTURE(boot());
     const bool used_fallback = alias_fault == ALIAS_OK;
@@ -2783,6 +2784,11 @@ TEST(guest_ipc_ownerless_image_fragment_keeps_its_storage)
     if (!ready || !host_page_4k())
         return;
     CHECK(used_fallback);
+#else
+    if (!T_FIXTURE(boot()) || !host_page_4k())
+        return;
+    ctr_mem_release_backings();
+#endif
     const uint32_t src = LOG + 0x20u, desc = (4u << 4) | 0xEu;
     ctr_write32(src, 0x12345678u);
     ctr_ipc_mapping m = {0};
@@ -2802,6 +2808,7 @@ TEST(guest_ipc_ownerless_heap_fragment_stops_before_mapping)
 {
     if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
+#if defined(__linux__) && !defined(__ANDROID__)
     uint32_t out;
     alias_fault = ALIAS_CREATE;
     const uint32_t rc = ctr_control_memory(3, CTR_HEAP_BASE, 0, CTR_PAGE, 3, &out);
@@ -2809,6 +2816,10 @@ TEST(guest_ipc_ownerless_heap_fragment_stops_before_mapping)
     alias_fault = ALIAS_OK;
     CHECK_EQ(rc, CTR_OK);
     CHECK(used_fallback);
+#else
+    CHECK_EQ(rl_vm_set(&ctr_p.vm, CTR_HEAP_BASE, CTR_PAGE, RL_VM_RW,
+                       ctr_tag(CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W), RL_VM_FRESH), 0);
+#endif
     const uint32_t src = CTR_HEAP_BASE + 0x20u, desc = (4u << 4) | 0xEu;
     const uint32_t value = 0x12345678u;
     ctr_write32(src, value);
