@@ -543,6 +543,12 @@ syscalls-ppc32	partial	284	on macOS the bytes are read out of the input and put 
 syscalls-ppc32	partial	283 379	a file the program carries in its build (served from memory, not the host disk) cannot be either end: EBADF
 syscalls-ppc32	partial	227 228 229 230 231 388 416	reads, writes and flushes complete when they are submitted, so io_cancel finds only waiting POLL requests; IOCB_FLAG_RESFD needs a host eventfd, which only Linux and Android hosts have (EINVAL elsewhere)
 syscalls-ppc32	partial	273 274	Linux and Android hosts set the host's priority (the guest's threads as the calling thread); other hosts keep one priority for the process and cannot see other processes (ESRCH)
+syscalls-mips-o32	partial	4467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
+syscalls-mips-n32	partial	6467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
+syscalls-mips-n64	partial	5467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
+syscalls-ppc32	partial	467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
+syscalls-riscv32	partial	467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
+syscalls-riscv64	partial	467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
 syscalls-mips-o32	partial	4428	A named tmpfs clone was exercised. Namespace creation and the full clone source and flag matrix are not covered.
 syscalls-mips-o32	partial	4457	A mounted tmpfs clone was inspected by its descriptor. Foreign namespace selection, option arrays and full metadata are not covered.
 syscalls-mips-o32	partial	4458	The current namespace enumeration included the attached clone. Foreign namespaces and namespace descriptors are not supported.

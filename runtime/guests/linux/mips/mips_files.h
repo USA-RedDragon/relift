@@ -349,6 +349,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4087, 6162, 5162}, NR_swapon, MARG_DIRECT},
         {{4115, 6163, 5163}, NR_swapoff, MARG_DIRECT},
         {{4428, 6428, 5428}, NR_open_tree, MARG_DIRECT},
+        {{4467, 6467, 5467}, NR_open_tree_attr, MARG_FIVE},
         {{4430, 6430, 5430}, NR_fsopen, MARG_DIRECT},
         {{4433, 6433, 5433}, NR_fspick, MARG_DIRECT},
         {{4431, 6431, 5431}, NR_fsconfig, MARG_FIVE},

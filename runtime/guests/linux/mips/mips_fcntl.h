@@ -31,8 +31,8 @@ static inline int64_t lx_mips_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6]
     if (cmd != L_F_GETFL || result < 0)
         return result;
     uint32_t flags = (uint32_t)result;
-    uint32_t guest = flags & L_O_ACCMODE;
-    flags &= ~(uint32_t)L_O_ACCMODE;
+    uint32_t guest = flags & (L_O_ACCMODE | L_O_PATH);
+    flags &= ~(uint32_t)(L_O_ACCMODE | L_O_PATH);
     for (unsigned i = 0; i < sizeof lx_mips_open_flags / sizeof *lx_mips_open_flags; ++i) {
         lx_mips_open_flag f = lx_mips_open_flags[i];
         if ((flags & f.canonical) == f.canonical) {

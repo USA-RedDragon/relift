@@ -196,6 +196,58 @@ static const mq_abi *queue_abi(void)
     return NULL;
 }
 
+#if defined(RL_MQ_MIPS) || defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
+static int64_t tree_attr_call(rl_ctx *c, uint64_t dir, uint64_t path, uint32_t flags, uint64_t attr, uint32_t size)
+{
+    uint32_t nr = 467;
+#if defined(RL_MQ_MIPS)
+    uint32_t open = queue_abi()->open;
+    nr = open == 4271 ? 4467 : open == 6234 ? 6467 : 5467;
+    if (nr == 4467 && !lx_put_u32(lx_arch_sp(c) + 16, size))
+        return -L_EFAULT;
+#endif
+    return lx_arch_syscall(c, rl_mem_base(), nr, (uint64_t[6]){ dir, path, flags, attr, size });
+}
+
+TEST(open_tree_attr_guest)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK(queue_abi() != NULL);
+    uint32_t fcntl_nr = 25, close_nr = 57;
+#if defined(RL_MQ_PPC)
+    fcntl_nr = 55;
+    close_nr = 6;
+#elif defined(RL_MQ_MIPS)
+    uint32_t open = queue_abi()->open;
+    if (open == 4271)
+        lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+    fcntl_nr = open == 4271 ? 4055 : open == 6234 ? 6070 : 5070;
+    close_nr = open == 4271 ? 4006 : open == 6234 ? 6003 : 5003;
+#endif
+    uint8_t *mem = rl_mem_base();
+    memcpy(mem + NAME, ".", 2);
+    memset(mem + ATTR, 0, 32);
+    uint64_t cwd = (uint64_t)-100;
+    int64_t fd = tree_attr_call(c, cwd, NAME, 0x80000, 0, 0);
+    CHECK(fd >= 0);
+    uint64_t first = (uint64_t)fd;
+    CHECK_EQ(lx_arch_syscall(c, mem, fcntl_nr, (uint64_t[6]){ first, 1 }), 1);
+    int64_t status = lx_arch_syscall(c, mem, fcntl_nr, (uint64_t[6]){ first, 3 });
+    CHECK(status >= 0 && (status & L_O_PATH));
+    int64_t other = tree_attr_call(c, first, NAME + 1, 0x1000, 0, 0);
+    CHECK(other >= 0 && other != fd);
+    CHECK_EQ(lx_arch_syscall(c, mem, fcntl_nr, (uint64_t[6]){ (uint64_t)other, 1 }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, close_nr, (uint64_t[6]){ (uint64_t)other }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, close_nr, (uint64_t[6]){ first }), 0);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 0, 0, 32), -L_EINVAL);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 0, ATTR, 8), -L_EINVAL);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 0, ATTR, 8192), -L_E2BIG);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 4, 0, 0), -L_EINVAL);
+    drop_dir();
+}
+#endif
+
 #if defined(RL_MQ_MIPS)
 TEST(mq_wake_mips_notification_and_signal_record)
 {

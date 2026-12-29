@@ -440,6 +440,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 464: return lx_dispatch(c, mem, NR_getxattrat, a);
     case 465: return lx_dispatch(c, mem, NR_listxattrat, a);
     case 466: return lx_dispatch(c, mem, NR_removexattrat, a);
+    case 467: return lx_dispatch(c, mem, NR_open_tree_attr, a);
     case 468: return lx_dispatch(c, mem, NR_file_getattr, a);
     case 469: return lx_dispatch(c, mem, NR_file_setattr, a);
     default: break;

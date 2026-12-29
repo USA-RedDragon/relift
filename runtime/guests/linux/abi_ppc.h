@@ -334,6 +334,7 @@ enum {
     PPC_getxattrat = 464,
     PPC_listxattrat = 465,
     PPC_removexattrat = 466,
+    PPC_open_tree_attr = 467,
     PPC_file_getattr = 468,
     PPC_file_setattr = 469,
 };
