@@ -1,0 +1,9 @@
+# PS5 compute cosine table
+
+`guests/orbis/stage/data/cos-table.zst` contains outputs captured on our own AMD gfx1036 with the authored program in `gpus/amdgpu/gen/cos`. It contains no third-party table. The capture covers all binary32 input encodings in wave64, `FLOAT_MODE=0xc0`, IEEE off. Exact equality to PS5 silicon is not established.
+
+Use `bash gpus/amdgpu/gen/cos/regen.sh /dev/dri/renderDNNN scratch` on a gfx1036 host with the AMD DRM development headers, LLVM AMDGPU assembler and objcopy, NumPy, and zstd. The probe checks the mode and a per-lane input canary, compares each result to its positive half-turn representative with the required sign/special case, and saves those canonical result words. The script checks the canonical and packed hashes and compares the standalone integer decoder against the captured words for all 2^32 inputs. Copy `cos-table.zst` from the output directory only after it passes.
+
+The lookup at binding 2, set 0 carries its RSQ prefix unchanged. COS then has a three-word header, 15 exponent rows, three-word block headers and a little-endian bitstream. Each row has its first block number, log2 block length and mantissa quantization shift. Each block has a starting value, signed slope and a word packing residual width (5 high bits) and bit offset (27 low bits). Reconstruct each packed value by adding the arithmetic-shifted slope times the index to the starting value and its unsigned residual. Width 31 stores literal 32-bit words. The trailing zero word keeps an empty residual read in bounds.
+
+The bank is 1,534,194 compressed bytes and 9,077,744 decoded bytes, excluding the RSQ prefix. The stager attaches it only if an emitted compute kernel uses ABI 2. The runtime validates the decoded byte count and FNV-1a checksum before publishing the read-only table buffer.

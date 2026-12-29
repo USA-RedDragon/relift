@@ -1486,6 +1486,23 @@ TEST(orbis_compute_guarded_image_store_writes_linear_1d_exactly)
         rl_orbis_pm4_free(p);
     }
 }
+
+#if defined(__linux__)
+static bool fail_rsq_allocation;
+
+bool __real_rl_vkdev_buf_make(const rlvk_dev *, rlvk_buf *, rlvk_size, uint32_t, bool, bool);
+bool __wrap_rl_vkdev_buf_make(const rlvk_dev *, rlvk_buf *, rlvk_size, uint32_t, bool, bool);
+
+bool __wrap_rl_vkdev_buf_make(const rlvk_dev *v, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host, bool cached)
+{
+    if (fail_rsq_allocation && size == 125856) {
+        fail_rsq_allocation = false;
+        return false;
+    }
+    return __real_rl_vkdev_buf_make(v, b, size, usage, host, cached);
+}
+#endif
+
 TEST(orbis_compute_guarded_image_rsq_store)
 {
 #include "compute_image_rsq_catalog.inc"
@@ -1544,7 +1561,7 @@ TEST(orbis_compute_guarded_image_rsq_store)
         CHECK(selected == kernels);
         rl_orbis_compute k = *selected;
         CHECK_EQ(k.table_abi, 1);
-        for (unsigned unsupported = 0; unsupported <= 2; unsupported += 2) {
+        for (unsigned unsupported = 0; unsupported <= 3; unsupported += 3) {
             k.table_abi = unsupported;
             const char *stop = rl_orbis_compute_state(p, &d, &k);
             CHECK(stop && strstr(stop, "V_RSQ_F32 table ABI mismatch"));
@@ -1554,6 +1571,19 @@ TEST(orbis_compute_guarded_image_rsq_store)
         CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
         p->read = read_formatted_store;
         p->publish = rl_orbis_compute_publish;
+#if defined(__linux__)
+        if (!pass) {
+            fail_rsq_allocation = true;
+            bool refused = !rl_orbis_compute_dispatch(&k, p, &packet, &d);
+            rl_orbis_compute_view_unlock();
+            CHECK(refused && !fail_rsq_allocation);
+            CHECK(strstr(p->error, "V_RSQ_F32 table is unavailable"));
+            CHECK(rl_orbis_read(volume, after, sizeof after));
+            CHECK_EQ(memcmp(after, before, sizeof after), 0);
+            p->error[0] = 0;
+            CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        }
+#endif
         bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
         rl_orbis_compute_view_unlock();
         if (!ok)
@@ -1736,6 +1766,186 @@ TEST(orbis_compute_multiwave_64_branch_shared_atomic)
 TEST(orbis_compute_multiwave_64_fault_no_publish)
 {
     multiwave_dispatch(true, true);
+}
+
+extern const uint8_t rl_orbis_cos_table[];
+extern size_t ZSTD_decompress(void *, size_t, const void *, size_t);
+#if defined(__APPLE__)
+__asm__(".section __DATA,__const\n.balign 16\n_rl_orbis_cos_table:\n"
+        ".incbin \"../guests/orbis/stage/data/cos-table.zst\"\n.text\n");
+#elif defined(_WIN32)
+__asm__(".section .rdata,\"dr\"\n.balign 16\nrl_orbis_cos_table:\n"
+        ".incbin \"../guests/orbis/stage/data/cos-table.zst\"\n.text\n");
+#else
+__asm__(".pushsection .rodata\n.balign 16\nrl_orbis_cos_table:\n"
+        ".incbin \"../guests/orbis/stage/data/cos-table.zst\"\n.popsection\n");
+#endif
+
+static unsigned cos_decodes;
+
+static size_t count_cos_decode(void *dst, size_t cap, const void *src, size_t size)
+{
+    ++cos_decodes;
+    return ZSTD_decompress(dst, cap, src, size);
+}
+
+static size_t corrupt_cos_decode(void *dst, size_t cap, const void *src, size_t size)
+{
+    size_t n = count_cos_decode(dst, cap, src, size);
+    if (n == cap)
+        ((uint8_t *)dst)[0] ^= 1;
+    return n;
+}
+
+static void orbis_cos_dispatch(bool corrupt)
+{
+#include "compute_cos_catalog.inc"
+    static const uint32_t cases[64][2] = {
+#include "compute_cos_words.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK_EQ(cos_decodes, 0);
+    const uint64_t address = UINT64_C(0x400000000);
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(address, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const uint32_t commands[] = {
+        SH(0x207, 3), 64, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x400c0286, 0x84, SH(0x228, 1), 0,
+        SH(0x240, 2), (uint32_t)address, (uint32_t)(address >> 32),
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = rd;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const char *reason = NULL;
+    const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, &reason);
+    if (!selected && reason)
+        fprintf(stderr, "COS selection: %s\n", reason);
+    CHECK(selected == kernels);
+    rl_orbis_compute k = *selected;
+    CHECK_EQ(k.table_abi, 2);
+    const uint8_t *table = k.cos_table_zstd;
+    k.cos_table_zstd = NULL;
+    CHECK(!strcmp(rl_orbis_compute_state(p, &d, &k), "V_COS_F32 table ABI mismatch"));
+    k.cos_table_zstd = table;
+    k.cos_table_decode = corrupt ? corrupt_cos_decode : count_cos_decode;
+    CHECK(!rl_orbis_compute_bind(&k, p, &d));
+    p->read = read_xyz_grid;
+    p->publish = rl_orbis_compute_publish;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        p->error[0] = 0;
+        if (pass)
+            k.cos_table_decode = count_cos_decode;
+        uint32_t data[65];
+        for (unsigned i = 0; i < 64; ++i)
+            data[i] = cases[(i + pass) % 64][0];
+        data[64] = 0x12345678u;
+        CHECK(rl_orbis_write(address, data, sizeof data));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (corrupt) {
+            CHECK(!ok);
+            CHECK(strstr(p->error, "V_COS_F32 table decode or checksum failed"));
+        } else {
+            if (!ok)
+                fprintf(stderr, "COS dispatch: %s\n", p->error);
+            CHECK(ok);
+        }
+        CHECK(rl_orbis_read(address, data, sizeof data));
+        for (unsigned i = 0; i < 64; ++i)
+            CHECK_EQ(data[i], cases[(i + pass) % 64][corrupt ? 0 : 1]);
+        CHECK_EQ(data[64], 0x12345678u);
+        CHECK_EQ(cos_decodes, 1);
+    }
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_compute_cos_exact_and_lazy_table)
+{
+    orbis_cos_dispatch(false);
+}
+
+TEST(orbis_compute_cos_rejects_corrupt_table)
+{
+    orbis_cos_dispatch(true);
+}
+
+static void orbis_cos_rsq_multiwave(bool fault)
+{
+#include "compute_cos_rsq_catalog.inc"
+    static const uint32_t cases[64][2] = {
+#include "compute_cos_words.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { THREADS = 128, WORDS = RL_ORBIS_PAGE / 4 };
+    uint32_t before[WORDS], after[WORDS];
+    const uint64_t base = UINT64_C(0x400000000);
+    const unsigned count = fault ? 96 : THREADS;
+    const unsigned start = fault ? WORDS - count * 2 : 8;
+    const uint64_t addr = base + 4u * start;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(base, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const uint32_t commands[] = {
+        SH(0x207, 3), 128, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x400c0286, 0x88, SH(0x228, 1), 0,
+        SH(0x240, 4), (uint32_t)addr, (uint32_t)(addr >> 32), 0, 0,
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_multiwave;
+    p->publish = publish_multiwave;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, NULL);
+    CHECK(selected == kernels);
+    rl_orbis_compute k = *selected;
+    CHECK_EQ(k.table_abi, 2);
+    CHECK_EQ(k.threads[0], THREADS);
+    CHECK(!rl_orbis_compute_bind(&k, p, &d));
+    memset(before, 0xa5, sizeof before);
+    for (unsigned i = 0; i < count; ++i)
+        before[start + 2 * i] = cases[(i + (i >= 64 ? 13u : 0u)) % 64][0];
+    CHECK(rl_orbis_write(base, before, sizeof before));
+    CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+    multiwave_publications = 0;
+    const bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+    rl_orbis_compute_view_unlock();
+    fprintf(stderr, "COS/RSQ wave64x2 fault=%u publish=%u: %s\n", fault, multiwave_publications, p->error);
+    CHECK_EQ(ok, !fault);
+    CHECK_EQ(multiwave_publications, !fault);
+    if (fault) {
+        CHECK(strstr(p->error, "live view miss"));
+    } else {
+        for (unsigned i = 0; i < count; ++i) {
+            before[start + 2 * i] = cases[(i + (i >= 64 ? 13u : 0u)) % 64][1];
+            before[start + 2 * i + 1] = 0x3f000000u;
+        }
+    }
+    CHECK(rl_orbis_read(base, after, sizeof after));
+    CHECK_EQ(memcmp(before, after, sizeof after), 0);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_compute_cos_rsq_two_wave_exact)
+{
+    orbis_cos_rsq_multiwave(false);
+}
+
+TEST(orbis_compute_cos_rsq_two_wave_fault_no_publish)
+{
+    orbis_cos_rsq_multiwave(true);
 }
 
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)

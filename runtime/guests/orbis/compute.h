@@ -60,6 +60,9 @@ typedef struct rl_orbis_compute {
     rl_orbis_compute_image_read image_read, image_store;
     uint32_t table_abi;
     bool image_store_1d;
+    const uint8_t *cos_table_zstd;
+    size_t cos_table_zstd_size;
+    size_t (*cos_table_decode)(void *, size_t, const void *, size_t);
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

@@ -2180,9 +2180,10 @@ $(NES_MAPPER_SCRIPT): $(BUILD)/obj/guests/nes/tests/tool/mapper_script.o $(NES_O
 $(NES_MAPPER_SCRIPT): $(MOS6502_OBJS) $(CORE_OBJS)
 ifneq ($(findstring linux,$(MACHINE)),)
 TEST_WRAP_LDLIBS_$(ORBIS_TESTS) := -Wl,--wrap=pthread_mutex_lock,--wrap=rl_orbis_gnm_submit,--wrap=rl_orbis_wave_end \
-    -Wl,--wrap=openat,--wrap=pread,--wrap=mmap,--wrap=munmap,--wrap=rl_shm_sparse_discard
+    -Wl,--wrap=openat,--wrap=pread,--wrap=mmap,--wrap=munmap,--wrap=rl_shm_sparse_discard,--wrap=rl_vkdev_buf_make
 endif
-$(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS)
+$(BUILD)/obj/guests/orbis/tests/test_compute.o: ../guests/orbis/stage/data/cos-table.zst
+$(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS) $(BUILD)/obj/third_party/zstd/zstddeclib.o
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)
 $(INTV_TESTS): $(INTV_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CP1610_OBJS) $(AY_CHIPS_OBJS) $(INTV_OBJS)
 $(TICALC_TESTS): $(TICALC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TICALC_OBJS)

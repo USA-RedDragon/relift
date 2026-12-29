@@ -130,6 +130,8 @@ pub(super) struct Tx {
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
     pub tables: BTreeMap<&'static str, u32>,
+    pub(super) ps5_cos: bool,
+    pub(super) table_abi: u32,
 }
 
 /// How a basic block ends.
@@ -244,6 +246,8 @@ impl Tx {
             distance: None,
             sample_rate: false,
             tables: BTreeMap::new(),
+            ps5_cos: false,
+            table_abi: 0,
         }
     }
 
@@ -1929,13 +1933,18 @@ pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
 /// Atomics act on the private snapshot only. Exclude concurrent CPU and GPU
 /// access until publication. A retry must restart from the original bytes.
 pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
-    live(p, o, Variant::Live)
+    live(p, o, Variant::Live).map(|(words, _)| words)
 }
 
 /// As v1, with a page-aligned, GPU-readable snapshot and one binding 0
 /// word per 16 KiB page after the header. Only 1 permits ordinary stores and
 /// atomics; 2 is the dedicated write-only tiled image target.
 pub fn lower_ps5_live_v2(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    lower_ps5_live_v2_with_table(p, o).map(|(words, _)| words)
+}
+
+/// Checked PS5 compute SPIR-V and its immutable lookup table ABI, or zero.
+pub fn lower_ps5_live_v2_with_table(p: &[Inst], o: &Options) -> Res<(Vec<u32>, u32)> {
     live(p, o, Variant::Guarded)
 }
 
@@ -1980,7 +1989,7 @@ fn tiled_read_waits(p: &[Inst]) -> Res<()> {
     Ok(())
 }
 
-fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
+fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u32>, u32)> {
     let n = o
         .workgroup
         .and_then(|g| g.threads.into_iter().try_fold(1u32, u32::checked_mul));
@@ -2062,7 +2071,7 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             return unsupported(i, "PS5 live view v1");
         }
     }
-    translate(p, o, variant)
+    translate_with_table(p, o, variant)
 }
 
 /// Attach POS1.x to the adjacent POS0 export in a canonical projected VS.
@@ -2098,6 +2107,10 @@ enum Variant {
 }
 
 fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
+    translate_with_table(p, o, variant).map(|(words, _)| words)
+}
+
+fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u32>, u32)> {
     let packed = matches!(variant, Variant::VertexBatch { .. });
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point);
@@ -2298,6 +2311,10 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     t.point = point;
     t.live_view = live_view;
     t.guarded = matches!(variant, Variant::Guarded);
+    t.ps5_cos = p
+        .iter()
+        .zip(&live)
+        .any(|(i, &reachable)| reachable && i.name() == "V_COS_F32");
     t.image_target = t.guarded && p.iter().any(|i| i.name() == "IMAGE_STORE");
     t.quad = quad;
     let size =
@@ -2770,5 +2787,9 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     {
         return form("gfx10_3: only round to nearest even with single-precision denormals kept");
     }
-    Ok(t.finish(main, splice_at, bitwise_exports || point))
+    let table_abi = t.table_abi;
+    Ok((
+        t.finish(main, splice_at, bitwise_exports || point),
+        table_abi,
+    ))
 }

@@ -48,6 +48,10 @@ pub const STAGE: Stage = Stage {
 };
 
 const MODULE: &str = "eboot.bin";
+const COS_ZSTD: &[u8] = include_bytes!("../data/cos-table.zst");
+const COS_DECODER: &str = "third_party/zstd/zstddeclib.c";
+const ATRAC9_SOURCE: &str = "host/atrac9_lib.c";
+const CLOSED_WINDOWS_SOURCE: &str = "cpus/x64/windows/closed_windows.c";
 const LAYERS: Layers = Layers {
     dirs: &[
         "core",
@@ -55,7 +59,7 @@ const LAYERS: Layers = Layers {
         "guests/orbis",
         "third_party/libatrac9/src",
     ],
-    files: &["host/atrac9_lib.c"],
+    files: &[ATRAC9_SOURCE],
     rt_defines: |_| vec!["-DRL_HOST_ATRAC9".into()],
     lifted_inc: &["core/include", "cpus/x64/include"],
     rt_inc: &[
@@ -70,6 +74,16 @@ const LAYERS: Layers = Layers {
     far_large: true,
     ..Layers::BASE
 };
+
+fn cos_runtime_files(files: &[&str]) -> Result<&'static [&'static str], BoxError> {
+    match files {
+        [ATRAC9_SOURCE] => Ok(&[ATRAC9_SOURCE, COS_DECODER]),
+        [ATRAC9_SOURCE, CLOSED_WINDOWS_SOURCE] => {
+            Ok(&[ATRAC9_SOURCE, CLOSED_WINDOWS_SOURCE, COS_DECODER])
+        }
+        _ => Err("unexpected Orbis runtime source list for V_COS_F32".into()),
+    }
+}
 
 fn recognizes(head: &[u8]) -> bool {
     match container(head) {
@@ -471,6 +485,13 @@ const char orbis_hash{i}[] = "{digest:?}";"#
             blobs += 1;
             report(Discovery::new(blobs, "data blobs"));
         }
+        if shaders.has_cos_table() {
+            let file = "c/orbis-cos-table.zst";
+            write_if_changed(&out.join(file), COS_ZSTD)?;
+            data.push_str(&blob_c("rl_orbis_cos_table", file, COS_ZSTD));
+            blobs += 1;
+            report(Discovery::new(blobs, "data blobs"));
+        }
         let prog = program_c(
             &programs,
             (&shaders, &tls),
@@ -501,11 +522,11 @@ const char orbis_hash{i}[] = "{digest:?}";"#
         Ok::<_, BoxError>((sources, blobs))
     })?;
     ui.done(row, Line::new().text(noun(blobs, "data blob")));
-    let layers = if target.is_some() || (windows && native) {
+    let mut layers = if target.is_some() || (windows && native) {
         Layers {
             game_backends: false,
             files: if native && !release {
-                &["host/atrac9_lib.c", "cpus/x64/windows/closed_windows.c"]
+                &[ATRAC9_SOURCE, CLOSED_WINDOWS_SOURCE]
             } else {
                 LAYERS.files
             },
@@ -535,6 +556,10 @@ const char orbis_hash{i}[] = "{digest:?}";"#
     } else {
         LAYERS
     };
+    if shaders.has_cos_table() {
+        layers.cache = "orbis-runtime-cos";
+        layers.files = cos_runtime_files(layers.files)?;
+    }
     let screenfx_llvm = tk.compile((&out, &cdir), (&files, &sources), &layers, release, ui)?;
     let exe = out.join(tk.program());
     if program.ps5 {

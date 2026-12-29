@@ -14,6 +14,19 @@ fn orbis_selects_the_shared_atrac9_decoder_only_for_runtime_code() {
 }
 
 #[test]
+fn cosine_runtime_keeps_each_supported_source_list() {
+    let standard = LAYERS.files;
+    let native_windows = [ATRAC9_SOURCE, CLOSED_WINDOWS_SOURCE];
+    for list in [standard, native_windows.as_slice()] {
+        let with_cos = cos_runtime_files(list).unwrap();
+        assert_eq!(&with_cos[..list.len()], list);
+        assert_eq!(&with_cos[list.len()..], &[COS_DECODER]);
+    }
+    assert!(cos_runtime_files(&[ATRAC9_SOURCE, "extra.c"]).is_err());
+    assert!(cos_runtime_files(&[CLOSED_WINDOWS_SOURCE]).is_err());
+}
+
+#[test]
 fn linked_image_status_names_the_console() {
     assert_eq!(linked_image_status(false), "using linked PS4 image");
     assert_eq!(linked_image_status(true), "using linked PS5 image");

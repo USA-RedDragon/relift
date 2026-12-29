@@ -6,6 +6,7 @@
 
 mod cfg;
 mod common;
+mod cos;
 mod coverage;
 mod gfx7;
 mod graphics;

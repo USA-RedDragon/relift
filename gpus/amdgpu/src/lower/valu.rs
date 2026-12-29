@@ -3,6 +3,7 @@
 //! under EXEC.
 
 pub(super) mod compare;
+mod cos;
 pub(super) mod double;
 pub(super) mod half;
 mod rsq;
@@ -1557,6 +1558,9 @@ impl Tx {
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
         if i.name() == "V_RSQ_F32" {
             return self.rsq(i);
+        }
+        if i.name() == "V_COS_F32" {
+            return self.cos(i);
         }
         if let Some(op) = double::arithmetic::Op::decode(i) {
             return self.lower_double_arithmetic(i, op);

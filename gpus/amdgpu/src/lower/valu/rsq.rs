@@ -2,7 +2,10 @@ use super::{Res, Tx, op, unsupported};
 use crate::lower::Stage;
 use crate::{Inst, Isa};
 
-use crate::lower::{PS5_RSQ_TABLE_BINDING, PS5_RSQ_TABLE_WORDS};
+use crate::lower::{
+    PS5_COS_TABLE_ABI, PS5_COS_TABLE_BASE, PS5_COS_TABLE_WORDS, PS5_RSQ_TABLE_ABI,
+    PS5_RSQ_TABLE_BINDING, PS5_RSQ_TABLE_WORDS,
+};
 
 const STORAGE_BUFFER: u32 = 12;
 const COEFFICIENTS: u32 = 64 * 6;
@@ -36,11 +39,18 @@ impl Tx {
         })
     }
 
-    fn rsq_table(&mut self) -> u32 {
-        if let Some(&table) = self.tables.get("ps5-rsq") {
+    pub(super) fn ps5_table(&mut self) -> u32 {
+        if let Some(&table) = self.tables.get("ps5-math") {
             return table;
         }
-        let arr = self.m.t_array(self.u32t, PS5_RSQ_TABLE_WORDS);
+        let words = if self.ps5_cos {
+            self.table_abi = PS5_COS_TABLE_ABI;
+            PS5_COS_TABLE_BASE + PS5_COS_TABLE_WORDS
+        } else {
+            self.table_abi = PS5_RSQ_TABLE_ABI;
+            PS5_RSQ_TABLE_WORDS
+        };
+        let arr = self.m.t_array(self.u32t, words);
         self.m.deco(arr, 6, &[4]);
         let block = self.m.t_struct_unique(&[arr]);
         self.m.deco(block, 2, &[]);
@@ -50,11 +60,11 @@ impl Tx {
         self.m.deco(table, 34, &[0]);
         self.m.deco(table, 33, &[PS5_RSQ_TABLE_BINDING]);
         self.m.deco(table, 24, &[]);
-        self.tables.insert("ps5-rsq", table);
+        self.tables.insert("ps5-math", table);
         table
     }
 
-    fn rsq_word(&mut self, table: u32, index: u32) -> u32 {
+    pub(super) fn ps5_table_word(&mut self, table: u32, index: u32) -> u32 {
         let zero = self.cu(0);
         let ty = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
         let p = self.m.emit(op::ACCESS_CHAIN, ty, &[table, zero, index]);
@@ -62,12 +72,12 @@ impl Tx {
     }
 
     fn rsq_mantissa(&mut self, key: u32) -> u32 {
-        let table = self.rsq_table();
+        let table = self.ps5_table();
         let segment = self.opk(op::SHIFT_RIGHT_LOGICAL, key, 18);
         let base = self.opk(op::I_MUL, segment, 6);
         let [a, b, c, d, carry, bias] = [0, 1, 2, 3, 4, 5].map(|offset| {
             let index = self.opk(op::I_ADD, base, offset);
-            self.rsq_word(table, index)
+            self.ps5_table_word(table, index)
         });
         let x = self.opk(op::BITWISE_AND, key, 0x3ffff);
         let x = self.zext(x);
@@ -97,7 +107,12 @@ impl Tx {
         let sum = self.op(op::I_ADD, sum, curve);
         let sum = self.op(op::I_ADD, sum, bias);
         let sig = self.opk(op::SHIFT_RIGHT_ARITHMETIC, sum, 5);
-        let correction = self.cubic_lookup(|t, i| t.rsq_word(table, i), COEFFICIENTS, BUCKETS, key);
+        let correction = self.cubic_lookup(
+            |t, i| t.ps5_table_word(table, i),
+            COEFFICIENTS,
+            BUCKETS,
+            key,
+        );
         self.op(op::I_ADD, sig, correction)
     }
 

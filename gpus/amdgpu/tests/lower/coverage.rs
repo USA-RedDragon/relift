@@ -105,7 +105,9 @@ fn survey() -> Survey {
             o.float_mode = 0xc0;
             o.ieee = false;
         }
-        let lowered = if name == "V_RSQ_F32" && inst.encoding().name == "ENC_VOP1" {
+        let lowered = if matches!(name.as_str(), "V_RSQ_F32" | "V_COS_F32")
+            && inst.encoding().name == "ENC_VOP1"
+        {
             let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(0, [64, 1, 1], 0, 0);
             o.wave64 = true;
             o.float_mode = 0xc0;
@@ -220,9 +222,15 @@ fn whole_rows_lower_every_declared_encoding() {
             let id = row_id(enc.name, opcode);
             let name = table.ops[usize::from(index)].name;
             let dpp = enc.name.contains("DPP");
-            if id == "vop1:0x2e" && dpp {
-                assert!(!required.contains(id.as_str()), "RSQ DPP must stay partial");
-                assert!(!s.forms.contains(&(enc.name, opcode)), "unexpected RSQ DPP");
+            if matches!(id.as_str(), "vop1:0x2e" | "vop1:0x36") && dpp {
+                assert!(
+                    !required.contains(id.as_str()),
+                    "{name} DPP must stay partial"
+                );
+                assert!(
+                    !s.forms.contains(&(enc.name, opcode)),
+                    "unexpected {name} DPP"
+                );
                 continue;
             }
             let compute_form = dpp && s.ids.contains(&id) && !s.lane_bound.contains(&id);
@@ -256,4 +264,4 @@ fn the_ps5_coverage_rows_are_current() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 630;
+const LOWERED: usize = 631;

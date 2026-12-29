@@ -877,6 +877,65 @@ fn guarded_linear_image_store_preserves_the_entry_pair_across_mask_joins() {
     }
 }
 
+const COS_KERNEL: [u32; 8] = [
+    0x34020082, 0xdc308000, 0x02000001, 0xbf8c0000, 0x7e086d02, 0xdc708000, 0x00000401, 0xbf810000,
+];
+
+#[test]
+fn guarded_cos_catalog_links_data_only_for_cos() {
+    let states = [([64, 1, 1], 0x84, Some(true))];
+    let mut shaders = Shaders::default();
+    let copy = [0x34020082, 0x7e080300, 0xdc708000, 0x00000401, 0xbf810000];
+    shaders.compute = referenced_catalog(&copy, &states);
+    assert_eq!(shaders.compute.len(), 1);
+    assert!(!shaders.has_cos_table());
+    let mut c = String::new();
+    emit(&shaders.compute, &mut c).unwrap();
+    assert!(!c.contains("rl_orbis_cos_table"));
+    if let Some(path) = std::env::var_os("RELIFT_COS_CONTROL_CATALOG") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+    shaders.compute = referenced_catalog(&COS_KERNEL, &states);
+    assert_eq!(shaders.compute.len(), 1);
+    assert!(shaders.has_cos_table());
+    c.clear();
+    emit(&shaders.compute, &mut c).unwrap();
+    assert!(c.contains(".table_abi = 2, .cos_table_zstd = rl_orbis_cos_table"));
+    if let Some(path) = std::env::var_os("RELIFT_COS_CATALOG") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
+const COS_RSQ_KERNEL: [u32; 13] = [
+    0x34020083, 0xdc308000, 0x02000001, 0xbf8c0000, 0x7e086d02, 0x7e0602ff, 0x40800000, 0x7e0a5d03,
+    0xdc708000, 0x00000401, 0xdc708004, 0x00000501, 0xbf810000,
+];
+
+#[test]
+fn guarded_cos_rsq_multiwave_catalog_uses_one_table() {
+    let catalog = referenced_catalog(&COS_RSQ_KERNEL, &[([128, 1, 1], 0x88, Some(true))]);
+    let (key, k) = catalog
+        .first_key_value()
+        .expect("guarded two-wave COS and RSQ");
+    assert_eq!(
+        (key.threads, key.rsrc2, key.wave64),
+        ([128, 1, 1], 0x88, true)
+    );
+    assert_eq!(k.table_abi, 2);
+    assert_eq!(
+        k.spv
+            .windows(4)
+            .filter(|w| *w == [0x0004_0047, w[1], 33, 2])
+            .count(),
+        1
+    );
+    if let Some(path) = std::env::var_os("RELIFT_COS_RSQ_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

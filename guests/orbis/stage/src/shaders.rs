@@ -101,6 +101,12 @@ impl Shaders {
         self.widths.emit()
     }
 
+    pub(super) fn has_cos_table(&self) -> bool {
+        self.compute
+            .values()
+            .any(|k| k.table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI)
+    }
+
     pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {
         let (kernels, count) = emit(&self.compute, c)?;
         let (graphics, n) = if self.ci.is_empty() {
@@ -288,13 +294,21 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
 
 /// A straight-line store stream through the unmodified first user pair.
 /// Keep the zero-offset root; the live shader checks each lane's address.
-fn direct_store_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
+fn direct_store_root(program: &[Inst], users: u32, table_abi: u32) -> Option<(u32, i32)> {
+    let cos = table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI;
     let mut base = false;
     for i in program {
         match i.name() {
             "GLOBAL_STORE_DWORD" if i.field("SADDR") == Some(0) && i.field("LDS") == Some(0) => {
                 base |= i.field("OFFSET") == Some(0);
             }
+            "V_COS_F32" | "V_RSQ_F32" if cos => {}
+            "GLOBAL_LOAD_DWORD"
+                if cos
+                    && users >= 2
+                    && i.field("SADDR") == Some(0)
+                    && i.field("OFFSET") == Some(0)
+                    && i.field("LDS") == Some(0) => {}
             _ if ps5_global_integer_qword(i)
                 && users >= 2
                 && i.field("SADDR") == Some(0)
@@ -315,11 +329,11 @@ fn direct_store_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
 fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel, Refusal> {
     let users = options.user_sgprs;
     let qword_root = if program.iter().any(ps5_global_integer_qword) {
-        Some(direct_store_root(program, users).ok_or(Refusal::NoDirectStoreRoot)?)
+        Some(direct_store_root(program, users, 0).ok_or(Refusal::NoDirectStoreRoot)?)
     } else {
         None
     };
-    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(program, options)
+    let (spv, table_abi) = relift_gpu_amdgpu::lower::lower_ps5_live_v2_with_table(program, options)
         .map_err(|_| Refusal::Translation)?;
     let (mut image_read, mut image_store) = (None, None);
     let mut image_store_1d = false;
@@ -386,7 +400,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         )
     } else if !raw {
         let (pair, first) = qword_root
-            .or_else(|| direct_store_root(program, users))
+            .or_else(|| direct_store_root(program, users, table_abi))
             .ok_or(Refusal::NoDirectStoreRoot)?;
         (
             anchor::Read {
@@ -421,11 +435,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         image_store,
         image_store_1d,
         view_abi: 2,
-        table_abi: if relift_gpu_amdgpu::lower::ps5_compute_uses_rsq(program) {
-            relift_gpu_amdgpu::lower::PS5_RSQ_TABLE_ABI
-        } else {
-            0
-        },
+        table_abi,
     })
 }
 
@@ -805,6 +815,12 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         return Ok(("NULL", 0));
     }
     c.push_str("#include \"compute.h\"\n");
+    if catalog
+        .values()
+        .any(|k| k.table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI)
+    {
+        c.push_str("extern const uint8_t rl_orbis_cos_table[];\nextern size_t ZSTD_decompress(void *, size_t, const void *, size_t);\n");
+    }
     let mut rows = String::new();
     for (i, (key, k)) in catalog.iter().enumerate() {
         for (name, words) in [("code", &key.code), ("spv", &k.spv)] {
@@ -843,6 +859,13 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         };
         if k.table_abi != 0 {
             write!(view, ", .table_abi = {}", k.table_abi)?;
+        }
+        if k.table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI {
+            write!(
+                view,
+                ", .cos_table_zstd = rl_orbis_cos_table, .cos_table_zstd_size = {}, .cos_table_decode = ZSTD_decompress",
+                super::COS_ZSTD.len()
+            )?;
         }
         if k.root == RootKind::TypedBuffer {
             view.push_str(", .root_kind = RL_ORBIS_COMPUTE_TYPED_BUFFER");
