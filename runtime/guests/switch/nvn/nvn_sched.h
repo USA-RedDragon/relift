@@ -35,7 +35,8 @@ typedef struct nvn_sched_run {
     uint64_t queue, ticket;
     nvn_sched_item *items;
     uint32_t n, pos;
-    bool waiting, failed;
+    bool waiting, failed, present_barrier;
+    uint64_t present_exit_epoch;
     /** @brief The caller's replay state for this run. */
     void *user;
     struct nvn_sched_run *next;

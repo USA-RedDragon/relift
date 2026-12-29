@@ -112,6 +112,13 @@ NVN_SCHED_INLINE int nvn_sched_pump_inline(nvn_sched *s, const nvn_sched_ops *op
                 r = next;
                 continue;
             }
+            if (r->present_barrier) {
+                if (nblocked < NVN_SCHED_MAX_BLOCKED)
+                    blocked[nblocked++] = r->queue;
+                prev = r;
+                r = next;
+                continue;
+            }
             bool stuck = false;
             uint32_t start = r->pos;
             int rc = nvn_sched_advance(r, ops, &stuck, &moved);

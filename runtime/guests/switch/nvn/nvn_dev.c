@@ -4085,19 +4085,44 @@ bool nvn_sync_has_queued(uint64_t sync)
 static pthread_mutex_t acquire_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t acquire_cv = PTHREAD_COND_INITIALIZER;
 
-void nvn_sync_acquire_mark(uint64_t sync, int delta)
+#ifdef RL_CHECKS
+static void (*test_acquire_wait)(void *);
+static void *test_acquire_wait_arg;
+void nvn_sync_watch_acquire_wait_for_test(void (*hook)(void *), void *arg)
 {
-    nvn_sync *s = (nvn_sync *)nvn_obj_get(sync, NVN_SYNC);
-    if (!s)
-        return;
-    if (delta > 0) {
+    test_acquire_wait = hook;
+    test_acquire_wait_arg = arg;
+}
+#endif
+
+nvn_obj *nvn_sync_acquire_begin(uint64_t sync)
+{
+    nvn_sync *s = (nvn_sync *)nvn_obj_acquire(sync, NVN_SYNC);
+    if (s)
         atomic_fetch_add(&s->acquiring, 1);
-    } else {
-        pthread_mutex_lock(&acquire_mu);
-        atomic_fetch_sub(&s->acquiring, 1);
-        pthread_cond_broadcast(&acquire_cv);
-        pthread_mutex_unlock(&acquire_mu);
+    return (nvn_obj *)s;
+}
+
+void nvn_sync_acquire_defer(nvn_obj *o)
+{
+    if (o)
+        ((nvn_sync *)o)->signaled = false;
+}
+
+void nvn_sync_acquire_end(nvn_obj *o, bool signal)
+{
+    if (!o)
+        return;
+    nvn_sync *s = (nvn_sync *)o;
+    pthread_mutex_lock(&acquire_mu);
+    if (signal) {
+        s->seq = 0;
+        s->signaled = true;
     }
+    atomic_fetch_sub(&s->acquiring, 1);
+    pthread_cond_broadcast(&acquire_cv);
+    pthread_mutex_unlock(&acquire_mu);
+    nvn_obj_release(o);
 }
 
 void nvn_sync_fenced(uint64_t sync)
@@ -4173,13 +4198,17 @@ static uint64_t sync_wait_body(rl_ctx *c, const uint8_t *mem)
         until.tv_nsec %= 1000000000;
         nvn_core_leave();
         pthread_mutex_lock(&acquire_mu);
+#ifdef RL_CHECKS
+        if (test_acquire_wait && atomic_load(&s->acquiring))
+            test_acquire_wait(test_acquire_wait_arg);
+#endif
         while (atomic_load(&s->acquiring)) {
             if (ns == UINT64_MAX)
                 pthread_cond_wait(&acquire_cv, &acquire_mu);
             else if (pthread_cond_timedwait(&acquire_cv, &acquire_mu, &until))
                 break;
         }
-        bool ready = !atomic_load(&s->acquiring);
+        bool ready = !atomic_load(&s->acquiring) && s->signaled;
         pthread_mutex_unlock(&acquire_mu);
         nvn_core_return();
         c->x[0] = ready ? SYNC_CONDITION_SATISFIED : SYNC_TIMEOUT_EXPIRED;

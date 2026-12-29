@@ -208,6 +208,20 @@ static void *worker_main(void *arg)
     rl_place_render_tick(render_place_on(), presents);
     pthread_mutex_lock(&A.mu);
     for (;;) {
+        if (nvn_window_parked_present_pending()) {
+            pthread_mutex_unlock(&A.mu);
+            nvn_window_pump_presents();
+            pthread_mutex_lock(&A.mu);
+            if (!A.head && nvn_window_parked_present_pending()) {
+                struct timespec check;
+                clock_gettime(CLOCK_REALTIME, &check);
+                check.tv_nsec += 1000000;
+                check.tv_sec += check.tv_nsec / 1000000000;
+                check.tv_nsec %= 1000000000;
+                pthread_cond_timedwait(&A.work, &A.mu, &check);
+                continue;
+            }
+        }
         if (NVN_ATTR_ON() && !t_attr_joined) {
             /* Attribution turned on after this thread started (a test): it becomes the attributed thread now. */
             t_attr_joined = true;
@@ -268,7 +282,7 @@ static void *worker_main(void *arg)
         if (A.run_t0)
             kind_note(it->entry, rl_clock_ns() - A.run_t0);
         A.running = NULL;
-        if (!it->entry || strcmp(it->entry, "nvnQueueFinish"))
+        if (!it->entry || (strcmp(it->entry, "nvnQueueFinish") && strcmp(it->entry, "nvnWindowAcquireDeferred")))
             A.guest_progress++;
         free(it);
         A.busy = false;

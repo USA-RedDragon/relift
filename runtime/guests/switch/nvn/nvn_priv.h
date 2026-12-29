@@ -223,7 +223,6 @@ void nvn_sync_fenced(uint64_t sync);
 /** @brief Counts a fence of the sync queued for (+1) or run by (-1) the replay worker. */
 void nvn_sync_queue_mark(uint64_t sync, int delta);
 /** @brief Begin or end the CPU-visible wait for an acquired texture. */
-void nvn_sync_acquire_mark(uint64_t sync, int delta);
 /** @brief Whether a fence of the sync waits in the replay worker's queue. */
 bool nvn_sync_has_queued(uint64_t sync);
 /** @brief Whether sync is signaled (true for an address that names no sync, which nothing can wait on). */
@@ -438,6 +437,18 @@ bool nvn_vk_calibrated(void);
  * RL_PENDING.
  */
 int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval);
+struct nvn_sched_run;
+int nvn_vk_present_barrier(rl_ctx *c, uint64_t queue, struct nvn_sched_run **out);
+int nvn_vk_present_ready(rl_ctx *c, const uint8_t *mem, const struct nvn_sched_run *barrier, bool *ready);
+int nvn_vk_present_frame(rl_ctx *c, const uint8_t *mem, uint64_t texture, const int32_t crop[4], uint32_t interval,
+                         struct nvn_sched_run *barrier, int status);
+bool nvn_window_parked_present_pending(void);
+uint64_t nvn_vk_present_barriers(void);
+void nvn_window_pump_presents(void);
+uint64_t nvn_vk_replay_exit_epoch(void);
+#ifdef RL_CHECKS
+bool nvn_window_make_for_test(uint64_t window, uint64_t texture);
+#endif
 /** @brief RELIFT_NVN_PRESENT_LOG=1: notes window present n of texture idx, the last acquired index (nvn_vk.c). */
 void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t texture);
 /**
@@ -2317,6 +2328,7 @@ bool nvn_deferred_overlay(const nvn_deferred_snap *snap, uint32_t i, uint64_t su
 uint64_t nvn_deferred_address(const nvn_deferred_snap *snap, uint32_t i);
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */
 void nvn_vk_pump(rl_ctx *c, const uint8_t *mem);
+void nvn_vk_submit_parked(rl_ctx *c, const uint8_t *mem);
 uint64_t nvn_vk_queue_watermark(uint64_t queue);
 int nvn_vk_wait_queue_replay(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t point, const char *entry);
 int nvn_vk_finish_replayed(rl_ctx *c, const uint8_t *mem);
@@ -2587,6 +2599,12 @@ uint32_t nvn_obj_table_slots(void);
  * re-initializes meanwhile. For a thread that uses an object past the call that found it.
  */
 nvn_obj *nvn_obj_acquire(uint64_t addr, uint32_t kind);
+nvn_obj *nvn_sync_acquire_begin(uint64_t sync);
+void nvn_sync_acquire_defer(nvn_obj *o);
+void nvn_sync_acquire_end(nvn_obj *o, bool signal);
+#ifdef RL_CHECKS
+void nvn_sync_watch_acquire_wait_for_test(void (*hook)(void *), void *arg);
+#endif
 /** @brief Drops a reference nvn_obj_acquire took; NULL does nothing. */
 void nvn_obj_release(nvn_obj *o);
 

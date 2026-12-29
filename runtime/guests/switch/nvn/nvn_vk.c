@@ -16680,6 +16680,10 @@ typedef struct vk_run {
 } vk_run;
 
 static nvn_sched sched;
+static _Atomic bool queue_runs_parked;
+static _Atomic uint64_t present_barriers;
+
+uint64_t nvn_vk_present_barriers(void) { return atomic_load(&present_barriers); }
 
 static const rl_ctx *g_exec_ctx;
 
@@ -18458,9 +18462,11 @@ static void thread_rusage(thread_faults *f)
 static void bind_runs(rl_ctx *c, const uint8_t *mem)
 {
     for (nvn_sched_run *r = sched.head; r; r = r->next) {
-        vk_run *u = r->user;
-        u->r.c = c;
-        u->r.mem = mem;
+        if (!r->present_barrier) {
+            vk_run *u = r->user;
+            u->r.c = c;
+            u->r.mem = mem;
+        }
     }
 }
 
@@ -18494,6 +18500,7 @@ static int pump_all(rl_ctx *c, const uint8_t *mem, nvn_sched_run **done)
             break;
         bind_runs(c, mem);
     }
+    atomic_store(&queue_runs_parked, sched.head != NULL);
     t_pump.depth--;
     t_pump.c = was_c;
     t_pump.mem = was_mem;
@@ -18766,6 +18773,7 @@ static int pump_parked(rl_ctx *c, const uint8_t *mem, bool submit)
 }
 
 void nvn_vk_pump(rl_ctx *c, const uint8_t *mem) { (void)pump_parked(c, mem, false); }
+void nvn_vk_submit_parked(rl_ctx *c, const uint8_t *mem) { (void)pump_parked(c, mem, true); }
 
 uint64_t nvn_vk_queue_watermark(uint64_t queue)
 {
@@ -18773,12 +18781,13 @@ uint64_t nvn_vk_queue_watermark(uint64_t queue)
         return 0;
     for (const nvn_sched_run *r = sched.head; r; r = r->next)
         if (r->queue == queue)
-            return r->waiting && !r->failed ? sched.posted : 0;
+            return (r->waiting || r->present_barrier) && !r->failed ? sched.posted : 0;
     return 0;
 }
 
 static _Atomic uint64_t replay_exits, replay_waits, replay_warn_ns = 5000000000ull;
 
+uint64_t nvn_vk_replay_exit_epoch(void) { return atomic_load(&replay_exits); }
 static void replay_exit(void) { atomic_fetch_add(&replay_exits, 1); }
 
 uint64_t nvn_vk_replay_waits(void) { return atomic_load(&replay_waits); }
@@ -18828,6 +18837,66 @@ static bool queue_parked_through(uint64_t queue, uint64_t point)
         if (r->queue == queue)
             return !r->failed;
     return false;
+}
+
+int nvn_vk_present_barrier(rl_ctx *c, uint64_t queue, nvn_sched_run **out)
+{
+    *out = NULL;
+    if (!atomic_load(&queue_runs_parked))
+        return RL_OK;
+    nvn_lock();
+    bool busy = nvn_vk_queue_watermark(queue) != 0, added = false;
+    if (busy && (added = nvn_sched_add(&sched, queue, NULL, 0, NULL))) {
+        *out = sched.tail;
+        (*out)->present_barrier = true;
+        atomic_fetch_add(&present_barriers, 1);
+        (*out)->present_exit_epoch = nvn_vk_replay_exit_epoch();
+    }
+    nvn_unlock();
+    if (added && !rl_at_process_exit(replay_exit))
+        return nvn_vk_fatal(c, "nvnQueuePresentTexture: could not register the replay wait's process-exit callback");
+    return !busy || added ? RL_OK : nvn_vk_fatal(c, "nvnQueuePresentTexture: could not allocate a replay barrier");
+}
+
+static int present_barrier_check(const nvn_sched_run *barrier, bool *ready)
+{
+    int rc = RL_OK;
+    *ready = true;
+    nvn_lock();
+    for (const nvn_sched_run *r = sched.head; r && r != barrier; r = r->next)
+        if (r->queue == barrier->queue) {
+            *ready = false;
+            if (r->failed)
+                rc = RL_PENDING;
+            break;
+        }
+    nvn_unlock();
+    return rc;
+}
+
+int nvn_vk_present_ready(rl_ctx *c, const uint8_t *mem, const nvn_sched_run *barrier, bool *ready)
+{
+    if (nvn_vk_replay_exit_epoch() != barrier->present_exit_epoch)
+        return rl_pend_exit_thread(c);
+    if (nvn_vk_lost_text())
+        return nvn_vk_fatal(c, "nvnQueuePresentTexture: the host device was lost before presenting");
+    int rc = present_barrier_check(barrier, ready);
+    if (rc != RL_OK || *ready)
+        return rc;
+    rc = pump_parked(c, mem, true);
+    return rc == RL_OK ? present_barrier_check(barrier, ready) : rc;
+}
+
+static void present_barrier_drop(nvn_sched_run *barrier)
+{
+    nvn_lock();
+    nvn_sched_run *prev = NULL;
+    for (nvn_sched_run *r = sched.head; r && r != barrier; r = r->next)
+        prev = r;
+    nvn_sched_unlink(&sched, prev, barrier);
+    nvn_sched_run_free(barrier);
+    atomic_store(&queue_runs_parked, sched.head != NULL);
+    nvn_unlock();
 }
 
 static void queue_replay_poll(void *arg)
@@ -20453,9 +20522,8 @@ void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t te
                (unsigned long long)n, (unsigned long long)stale, (unsigned long long)mismatch);
 }
 
-int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
+static int present_frame(rl_ctx *c, const uint8_t *mem, uint64_t texture, const int32_t crop[4], uint32_t interval)
 {
-    (void)queue;
     int64_t pres_t0 = now_ns();
     if (!up(c))
         return NVN_PENDING();
@@ -20625,4 +20693,33 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
         nvn_xlate_presented();
     }
     return RL_OK;
+}
+
+int nvn_vk_present_frame(rl_ctx *c, const uint8_t *mem, uint64_t texture, const int32_t crop[4], uint32_t interval,
+                         nvn_sched_run *barrier, int status)
+{
+    if (status == RL_OK)
+        status = present_frame(c, mem, texture, crop, interval);
+    if (barrier) {
+        present_barrier_drop(barrier);
+        if (status == RL_OK)
+            status = pump_parked(c, mem, true);
+    }
+    return status;
+}
+
+int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
+{
+    nvn_sched_run *barrier;
+    int rc = nvn_vk_present_barrier(c, queue, &barrier);
+    if (rc == RL_OK && barrier) {
+        rc = nvn_vk_wait_queue_replay(c, mem, queue, barrier->ticket - 1, "nvnQueuePresentTexture");
+        if (rc == RL_OK) {
+            bool ready;
+            rc = present_barrier_check(barrier, &ready);
+            if (!ready)
+                rc = RL_PENDING;
+        }
+    }
+    return nvn_vk_present_frame(c, mem, texture, crop, interval, barrier, rc);
 }

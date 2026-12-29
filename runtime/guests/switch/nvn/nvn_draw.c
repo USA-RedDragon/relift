@@ -8987,6 +8987,11 @@ bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size)
     return ok;
 }
 
+#ifdef RL_CHECKS
+static void (*test_indirect_watch)(uint32_t instances, uint32_t first);
+void nvn_draw_indirect_watch_for_test(void (*hook)(uint32_t instances, uint32_t first)) { test_indirect_watch = hook; }
+#endif
+
 void nvn_draw_indirect_counts(uint64_t out[3])
 {
     for (int i = 0; i < 3; i++)
@@ -9114,6 +9119,10 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
         if (!p)
             return RL_PENDING;
         nvn_indirect_record(p, indexed, &rec);
+#ifdef RL_CHECKS
+        if (test_indirect_watch)
+            test_indirect_watch(rec.instances, rec.first);
+#endif
         indirect_read observed;
         if (diag) {
             observed.guest = (uint64_t)(p - r->mem);

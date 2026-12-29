@@ -3229,6 +3229,9 @@ bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size);
  * [2] no pending writer.
  */
 void nvn_draw_indirect_counts(uint64_t out[3]);
+#ifdef RL_CHECKS
+void nvn_draw_indirect_watch_for_test(void (*hook)(uint32_t instances, uint32_t first));
+#endif
 /** @brief Logs nvn_draw_indirect_counts per present since the last report, when there were any. */
 void nvn_draw_indirect_report(double frames);
 /** @brief Before a draw's rendering opens: makes room for its queries (submits and reads back a full batch). */

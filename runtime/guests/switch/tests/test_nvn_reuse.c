@@ -45,7 +45,7 @@ static void *release_draw(void *arg)
     return NULL;
 }
 
-static void reuse_after_completion(void)
+static void reuse_after_completion(bool present)
 {
     rl_ctx *c = t_boot(NULL);
     if (!T_NEED_NVN_READY())
@@ -76,11 +76,18 @@ static void reuse_after_completion(void)
     s->cmds[2] = (nvn_cmd){ .op = NVN_CMD_FENCE_SYNC, .x = { 0, p.sync } };
     CHECK_EQ(nvn_vk_run(c, t_mem(), p.queue, s), RL_OK);
     CHECK(!nvn_sync_is_signaled(p.sync));
+    uint64_t tex = heap + 2048;
+    if (present) {
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 16, .height = 16, .depth = 1, .levels = 1,
+                           .flags = 1u << 4, .stride = 64, .pool = pool, .offset = 0x10000 };
+        CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+    }
     pthread_t producer;
     CHECK_EQ(pthread_create(&producer, NULL, release_draw, &p), 0);
     c->x[0] = p.queue;
     nvn_vk_replay_warn_ns_for_test(50000000);
-    uint64_t ret = nvnh_nvnQueueFinish(c, t_mem());
+    uint64_t ret = present ? (uint64_t)nvn_present(c, t_mem(), p.queue, tex, (const int32_t[4]){0}, 0)
+                           : nvnh_nvnQueueFinish(c, t_mem());
     nvn_vk_replay_warn_ns_for_test(5000000000ull);
     pthread_mutex_lock(&p.mu);
     rl_st32(t_mem(), at + 4, 17);
@@ -93,8 +100,8 @@ static void reuse_after_completion(void)
     fprintf(stderr, "device=%s reused-before-release=%d idle-replay-waits=0 parked-replay-waits=%llu\n",
             g.name, p.early, (unsigned long long)parked_waits);
     CHECK_EQ(parked_waits, 1);
-    CHECK(nvn_vk_seq_met(nvn_vk_fence_seq()));
-    CHECK_EQ(ret, c->x[30]);
+    CHECK(present || nvn_vk_seq_met(nvn_vk_fence_seq()));
+    CHECK_EQ(ret, present ? RL_OK : c->x[30]);
     CHECK(p.posted && nvn_sync_is_signaled(p.sync));
     nvn_cmdset_release(s);
     nvn_rt_ahead_force(-1);
@@ -109,7 +116,8 @@ static void reuse_after_completion(void)
     CHECK(!p.early);
 }
 
-TEST(nvn_reuse_queue_finish) { reuse_after_completion(); }
+TEST(nvn_reuse_queue_finish) { reuse_after_completion(false); }
+TEST(nvn_reuse_present) { reuse_after_completion(true); }
 
 typedef struct parallel_finishes {
     pthread_mutex_t mu;
@@ -264,6 +272,189 @@ static void signal_after_delay(void *arg)
     s->submit_rc = nvn_vk_run(s->c, t_mem(), s->queue, s->set);
 }
 
+typedef struct held_submit {
+    rl_ctx *c;
+    const nvn_cmdset *set;
+    uint64_t queue;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool release;
+    int rc;
+} held_submit;
+
+static void held_submit_run(void *arg)
+{
+    held_submit *s = arg;
+    pthread_mutex_lock(&s->mu);
+    while (!s->release)
+        pthread_cond_wait(&s->cv, &s->mu);
+    pthread_mutex_unlock(&s->mu);
+    s->rc = nvn_vk_run(s->c, t_mem(), s->queue, s->set);
+}
+
+typedef struct timed_acquire_wait {
+    rl_ctx *c;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool in_wait;
+    uint64_t result, status, elapsed;
+} timed_acquire_wait;
+
+static void observe_timed_acquire_wait(void *arg)
+{
+    timed_acquire_wait *w = arg;
+    pthread_mutex_lock(&w->mu);
+    w->in_wait = true;
+    pthread_cond_signal(&w->cv);
+    pthread_mutex_unlock(&w->mu);
+}
+
+static void *wait_on_timed_acquire(void *arg)
+{
+    timed_acquire_wait *w = arg;
+    uint64_t start = rl_clock_ns();
+    w->result = nvnh_nvnSyncWait(w->c, t_mem());
+    w->elapsed = rl_clock_ns() - start;
+    w->status = w->c->x[0];
+    return NULL;
+}
+
+static void worker_present_wait(bool destroy, bool wait_cancel)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 128, at = (heap + 0x1ffff) & ~0xffffull;
+    uint64_t queue = heap + 512, window = heap + 768, sync = heap + 1024, tex = heap + 2048;
+    uint64_t word = at + 256, index = at + 512;
+    CHECK(heap && nvn_pool_make(pool, at, 0x40000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 16, .height = 16, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 64, .pool = pool, .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+    CHECK(nvn_window_make_for_test(window, tex));
+    c->x[30] = 0x7000000;
+    c->x[0] = sync;
+    CHECK_EQ(nvnh_nvnSyncInitialize(c, t_mem()), c->x[30]);
+    rl_st32(t_mem(), word, 0);
+    nvn_cmdset *first = wait_event_set(word), *report = wait_event_set(word);
+    CHECK(first && report);
+    report->cmds[0] = (nvn_cmd){ .op = NVN_CMD_REPORT_VALUE, .x = { 0, 1, nvn_pool_gpu(pool) + 256 } };
+    held_submit lead = { .c = nvn_async_snapshot(c), .set = first, .queue = queue,
+                         .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+    held_submit producer = { .c = nvn_async_snapshot(c), .set = report, .queue = queue + 4096,
+                             .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .release = true };
+    CHECK(lead.c && producer.c);
+    nvn_render_thread_force(1);
+    nvn_rt_ahead_force(1);
+    uint64_t barriers = nvn_vk_present_barriers();
+    c->x[0] = queue;
+    c->x[1] = window;
+    c->x[2] = 0;
+    CHECK_EQ(nvnh_nvnQueuePresentTexture(c, t_mem()), c->x[30]);
+    nvn_async_drain();
+    CHECK_EQ(nvn_vk_present_barriers(), barriers);
+    uint64_t frames = g.presents;
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", held_submit_run, &lead, queue, first));
+    c->x[0] = queue;
+    c->x[1] = window;
+    c->x[2] = 0;
+    uint64_t presented = nvnh_nvnQueuePresentTexture(c, t_mem());
+    pthread_mutex_lock(&lead.mu);
+    lead.release = true;
+    pthread_cond_broadcast(&lead.cv);
+    pthread_mutex_unlock(&lead.mu);
+    nvn_async_drain();
+    bool early_frame = g.presents != frames;
+    c->x[0] = window;
+    c->x[1] = sync;
+    c->x[2] = index;
+    uint64_t acquired = nvnh_nvnWindowAcquireTexture(c, t_mem());
+    nvn_async_drain();
+    bool early_acquire = nvn_sync_is_signaled(sync);
+    c->x[0] = queue;
+    parallel_finishes done = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+    finisher f = { nvn_async_snapshot(c), &done, 0 };
+    CHECK(f.c);
+    uint64_t waits = nvn_vk_replay_waits();
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, finish_parallel, &f), 0);
+    bool finish_waited = nvn_vk_await_replay_waits_for_test(waits + 1, 2000);
+    uint64_t finalized = c->x[30];
+    timed_acquire_wait waiter = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+    pthread_t waiting_thread;
+    bool entered = false;
+    if (wait_cancel) {
+        waiter.c = nvn_async_snapshot(c);
+        CHECK(waiter.c);
+        waiter.c->x[0] = sync;
+        waiter.c->x[1] = 3000000000ull;
+        nvn_sync_watch_acquire_wait_for_test(observe_timed_acquire_wait, &waiter);
+        CHECK_EQ(pthread_create(&waiting_thread, NULL, wait_on_timed_acquire, &waiter), 0);
+        struct timespec deadline;
+        clock_gettime(CLOCK_REALTIME, &deadline);
+        deadline.tv_sec += 1;
+        pthread_mutex_lock(&waiter.mu);
+        while (!waiter.in_wait && !pthread_cond_timedwait(&waiter.cv, &waiter.mu, &deadline)) {}
+        entered = waiter.in_wait;
+        pthread_mutex_unlock(&waiter.mu);
+    }
+    if (destroy) {
+        c->x[0] = window;
+        finalized = nvnh_nvnWindowFinalize(c, t_mem());
+    }
+    if (wait_cancel) {
+        pthread_join(waiting_thread, NULL);
+        nvn_sync_watch_acquire_wait_for_test(NULL, NULL);
+        fprintf(stderr, "device=%s timed canceled acquire entered=%d status=%llu elapsed-ns=%llu event=%u\n", g.name,
+                entered, (unsigned long long)waiter.status, (unsigned long long)waiter.elapsed, rl_ld32(t_mem(), word));
+    }
+    bool posted = nvn_async_post_submit("nvnQueueSubmitCommands", held_submit_run, &producer, producer.queue, report);
+    if (!posted)
+        __atomic_store_n((uint32_t *)(t_mem() + word), 1, __ATOMIC_RELEASE);
+    pthread_join(thread, NULL);
+    nvn_async_drain();
+    CHECK_EQ(presented, c->x[30]);
+    CHECK_EQ(acquired, c->x[30]);
+    CHECK_EQ(lead.rc, RL_OK);
+    CHECK(posted && producer.rc == RL_OK);
+    CHECK(!early_frame);
+    CHECK(!early_acquire);
+    CHECK(finish_waited);
+    CHECK_EQ(f.ret, c->x[30]);
+    CHECK_EQ(finalized, c->x[30]);
+    CHECK_EQ(g.presents, frames + !destroy);
+    CHECK_EQ(nvn_vk_present_barriers(), barriers + 1);
+    fprintf(stderr, "device=%s normal-present-barriers=0 parked-present-barriers=1 destroyed=%d\n", g.name, destroy);
+    CHECK_EQ(nvn_sync_is_signaled(sync), !destroy);
+    CHECK_EQ(rl_ld32(t_mem(), index), 0);
+    nvn_render_thread_force(-1);
+    nvn_rt_ahead_force(-1);
+    nvn_cmdset_release(first);
+    nvn_cmdset_release(report);
+    free(lead.c);
+    free(producer.c);
+    free(f.c);
+    pthread_cond_destroy(&lead.cv);
+    pthread_mutex_destroy(&lead.mu);
+    pthread_cond_destroy(&producer.cv);
+    pthread_mutex_destroy(&producer.mu);
+    pthread_cond_destroy(&done.cv);
+    pthread_mutex_destroy(&done.mu);
+    pthread_mutex_destroy(&waiter.mu);
+    pthread_cond_destroy(&waiter.cv);
+    if (wait_cancel) {
+        free(waiter.c);
+        CHECK(entered);
+        CHECK(waiter.elapsed < 2000000000ull);
+        CHECK_EQ(waiter.result, c->x[30]);
+        CHECK_EQ(waiter.status, 2u);
+    }
+}
+
+TEST(nvn_reuse_finish_and_acquire_wait_for_a_present_parked_on_worker) { worker_present_wait(false, false); }
+TEST(nvn_reuse_destroy_window_with_present_pending) { worker_present_wait(true, false); }
+TEST(nvn_reuse_cancelled_acquire_does_not_satisfy_a_timed_wait) { worker_present_wait(true, true); }
+
 TEST(nvn_reuse_parallel_finish_ignores_a_later_wait_on_the_same_queue)
 {
     rl_ctx *c = t_boot(NULL);
@@ -328,5 +519,87 @@ TEST(nvn_reuse_parallel_finish_ignores_a_later_wait_on_the_same_queue)
     CHECK_EQ(before_later, 2);
     CHECK_EQ(f[0].ret, c->x[30]);
     CHECK_EQ(f[1].ret, c->x[30]);
+}
+
+typedef struct queued_present_check {
+    rl_ctx *c;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool done;
+    uint64_t result;
+} queued_present_check;
+
+static void *queue_second_present(void *arg)
+{
+    queued_present_check *p = arg;
+    uint64_t ret = nvnh_nvnQueuePresentTexture(p->c, t_mem());
+    pthread_mutex_lock(&p->mu);
+    p->result = ret;
+    p->done = true;
+    pthread_cond_broadcast(&p->cv);
+    pthread_mutex_unlock(&p->mu);
+    return NULL;
+}
+
+TEST(nvn_reuse_ordinary_presents_do_not_wait_for_the_worker_fifo)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 128, at = (heap + 0x1ffff) & ~0xffffull;
+    uint64_t queue = heap + 512, window = heap + 768, tex = heap + 2048, word = at + 256;
+    CHECK(heap && nvn_pool_make(pool, at, 0x40000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 16, .height = 16, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 64, .pool = pool, .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+    CHECK(nvn_window_make_for_test(window, tex));
+    c->x[30] = 0x7000000;
+    c->x[0] = queue;
+    c->x[1] = window;
+    c->x[2] = 0;
+    rl_st32(t_mem(), word, 1);
+    nvn_cmdset *set = wait_event_set(word);
+    CHECK(set);
+    held_submit lead = { .c = nvn_async_snapshot(c), .set = set, .queue = queue,
+                         .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+    queued_present_check next = { .c = nvn_async_snapshot(c), .mu = PTHREAD_MUTEX_INITIALIZER,
+                                  .cv = PTHREAD_COND_INITIALIZER };
+    CHECK(lead.c && next.c);
+    nvn_render_thread_force(1);
+    nvn_rt_ahead_force(1);
+    uint64_t barriers = nvn_vk_present_barriers();
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", held_submit_run, &lead, queue, set));
+    uint64_t first = nvnh_nvnQueuePresentTexture(c, t_mem());
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, queue_second_present, &next), 0);
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 1;
+    pthread_mutex_lock(&next.mu);
+    while (!next.done && !pthread_cond_timedwait(&next.cv, &next.mu, &deadline)) {}
+    bool before_release = next.done;
+    pthread_mutex_unlock(&next.mu);
+    pthread_mutex_lock(&lead.mu);
+    lead.release = true;
+    pthread_cond_broadcast(&lead.cv);
+    pthread_mutex_unlock(&lead.mu);
+    pthread_join(thread, NULL);
+    nvn_async_drain();
+    CHECK_EQ(first, c->x[30]);
+    CHECK_EQ(next.result, c->x[30]);
+    CHECK_EQ(lead.rc, RL_OK);
+    CHECK_EQ(nvn_vk_present_barriers(), barriers);
+    fprintf(stderr, "device=%s ordinary second present returned before FIFO release=%d parked barriers=0\n", g.name,
+            before_release);
+    nvn_render_thread_force(-1);
+    nvn_rt_ahead_force(-1);
+    free(lead.c);
+    free(next.c);
+    nvn_cmdset_release(set);
+    pthread_cond_destroy(&lead.cv);
+    pthread_mutex_destroy(&lead.mu);
+    pthread_cond_destroy(&next.cv);
+    pthread_mutex_destroy(&next.mu);
+    CHECK(before_release);
 }
 #endif
