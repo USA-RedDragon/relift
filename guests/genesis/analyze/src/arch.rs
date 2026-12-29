@@ -29,19 +29,21 @@ impl M68k {
         &self.rom
     }
 
-    fn lift_uncached(&self, pc: u64) -> Option<Rc<Insn>> {
-        let a = usize::try_from(pc).ok()?;
-        if pc & 1 != 0 || a + 2 > self.rom.len() || pc >= 0x40_0000 {
+    fn lift_at(&self, pc: u64, a: usize) -> Option<relift_cpu_m68k::lift::Lifted> {
+        if a & 1 != 0 || a >= 0x40_0000 || a + 2 > self.rom.len() {
             return None;
         }
         let mut b = [0u8; 10];
         let n = (self.rom.len() - a).min(10);
         b[..n].copy_from_slice(&self.rom[a..a + n]);
         let l = relift_cpu_m68k::lift_bytes(&b, pc, &self.opts).ok()?;
-        if a + usize::from(l.len) > self.rom.len() {
-            return None;
-        }
-        let word = u16::from_be_bytes([b[0], b[1]]);
+        (usize::from(l.len) <= n).then_some(l)
+    }
+
+    fn lift_uncached(&self, pc: u64) -> Option<Rc<Insn>> {
+        let a = usize::try_from(pc).ok()?;
+        let l = self.lift_at(pc, a)?;
+        let word = u16::from_be_bytes([self.rom[a], self.rom[a + 1]]);
         let ast = relift_cpu_m68k::decode(word).ast();
         let bad = matches!(l.vector, Some(v) if !(32..48).contains(&v))
             || matches!(ast, "RESET" | "STOP" | "ILLEGAL");
@@ -145,6 +147,16 @@ impl Arch for M68k {
 
     fn halt(&self) -> Option<u64> {
         Some(relift_cpu_m68k::HALT)
+    }
+
+    fn fault_target(&self, pc: u64, code: u32) -> Option<u32> {
+        let index = code.checked_sub(relift_cpu_m68k::lift::rt::SITE)?;
+        let taken = self.lift_at(
+            relift_cpu_m68k::site_addr(pc, index),
+            usize::try_from(pc).ok()?,
+        )?;
+        let target = self.rom(taken.vector? * 4, 4)? & 0xFF_FFFF;
+        (target >= self.low() && target & 1 == 0).then_some(target)
     }
 
     fn low(&self) -> u32 {

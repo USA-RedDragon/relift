@@ -933,3 +933,20 @@ fn analyze(rom: &[u8], config: Config) -> Report {
         },
     )
 }
+
+#[test]
+fn a_proven_odd_word_access_records_the_address_error_edge() {
+    let mut c = cart();
+    let handler = 0x400;
+    c.vector(3, handler).words(handler, &[0x60FE]);
+    c.words(RESET, &[0x207C, 0x00A1, 1, 0x2010, 0x7042, 0x60FE]);
+    let r = run(&c);
+    let site = RESET + 6;
+    assert!(matches!(r.m68k.stops.get(&site), Some(Stop::Fault(_))));
+    assert!(!found(&r, site + 2));
+    assert!(found(&r, handler));
+    let edge = r.m68k.indirect.get(&site).expect("address error edge");
+    assert_eq!(edge.kind, "exception");
+    assert_eq!(edge.targets, [handler].into_iter().collect());
+    assert!(!r.m68k.unresolved.contains_key(&site));
+}
