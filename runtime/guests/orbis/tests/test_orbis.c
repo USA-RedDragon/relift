@@ -14246,6 +14246,53 @@ static int map2_child(void *arg)
     return rl_orbis_run(&program);
 }
 
+TEST(orbis_map2_agc_delta)
+{
+    const uint64_t base = UINT64_C(0x200010000), page = 0x10000;
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t out = scratch();
+    CHECK(out != 0);
+    CHECK_EQ(rl_orbis_direct_allocate(page, 3 * page, 2 * page, page, 12, out + 8), 0);
+    CHECK(rl_orbis_write(out, &base, 8));
+    CHECK_EQ(rl_orbis_reserve_range(out, 2 * page, true, false, 0), 0);
+    for (unsigned i = 0; i < 2; i++) {
+        uint64_t addr = base + i * page;
+        CHECK(rl_orbis_write(out, &addr, 8));
+        CHECK_EQ(rl_orbis_direct_map_gpu(out, (2 - i) * page), 0);
+    }
+    uint64_t at = base + page - 4;
+    const uint8_t before[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    const uint8_t after[8] = { 1, 2, 3, 9, 5, 6, 7, 10 };
+    const uint8_t expected[8] = { 13, 2, 3, 9, 37, 6, 7, 10 };
+    uint8_t got[8];
+    CHECK(rl_orbis_agc_write(at, before, 8));
+    CHECK(rl_orbis_agc_read(at, got, 8));
+    CHECK(!memcmp(before, got, 8));
+    CHECK(!rl_orbis_read(at, got, 8));
+    CHECK(!rl_orbis_write(at, after, 8));
+    uint64_t cpu = 0;
+    CHECK(rl_orbis_write(out, &cpu, 8));
+    CHECK_EQ(rl_orbis_direct_map(out, 2 * page, 3, 0, page, page), 0);
+    CHECK(rl_orbis_read(out, &cpu, 8));
+    CHECK(rl_orbis_write(cpu + 2 * page - 4, expected, 1));
+    CHECK(rl_orbis_write(cpu, expected + 4, 1));
+    const char *reason = rl_orbis_compute_publish(at, before, after, 8, false);
+    if (reason)
+        fprintf(stderr, "GPU tile delta: %s\n", reason);
+    CHECK(!reason);
+    CHECK(rl_orbis_read(cpu + 2 * page - 4, got, 4));
+    CHECK(rl_orbis_read(cpu, got + 4, 4));
+    CHECK(!memcmp(got, expected, 8));
+    CHECK_EQ(rl_orbis_munmap(base + page, page), 0);
+    CHECK(!rl_orbis_agc_write(at, before, 8));
+    CHECK(rl_orbis_compute_publish(at, after, before, 8, false));
+    CHECK(rl_orbis_read(cpu + 2 * page - 4, got, 4));
+    CHECK(!memcmp(got, expected, 4));
+    CHECK_EQ(rl_orbis_munmap(base, page), 0);
+    CHECK_EQ(rl_orbis_munmap(cpu, 2 * page), 0);
+    CHECK_EQ(rl_orbis_direct_release(page, 2 * page), 0);
+}
+
 TEST(orbis_map2_scattered_offsets_and_remap)
 {
     const uint64_t base = UINT64_C(0x200010000), page = 0x10000;

@@ -17,6 +17,7 @@
 #include <inttypes.h>
 #if defined(__linux__)
 #include <errno.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 #include <stdarg.h>
@@ -1603,11 +1604,63 @@ bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n
            rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
+static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n)
+{
+    if (!direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, NULL))
+        return "GPU copyback needs writable direct views";
+    for (size_t done = 0; done < n;) {
+        direct_view *v = direct_view_at(addr + done);
+        if (!v)
+            return "GPU copyback lost direct view";
+        uint64_t inside = addr + done - v->addr;
+        size_t bytes = n - done;
+        if (bytes > v->size - inside)
+            bytes = v->size - inside;
+        if (bytes > 65536)
+            bytes = 65536;
+        direct_alloc *a = v->alloc;
+        uint64_t offset = v->offset + inside;
+        if (offset > a->size || bytes > a->size - offset)
+            return "GPU copyback outside direct allocation";
+        if (!memcmp(before + done, after + done, bytes)) {
+            done += bytes;
+            continue;
+        }
+#if defined(__linux__)
+        uint64_t pos = a->backing_offset + offset;
+        size_t skip = pos % g_vm.host_page;
+        void *view = mmap(NULL, skip + bytes, PROT_READ | PROT_WRITE, MAP_SHARED, g_direct_backing.fd,
+                          (off_t)(pos - skip));
+        if (view == MAP_FAILED)
+            return "GPU copyback cannot map backing";
+        a->mapped = true;
+        uint8_t *dst = (uint8_t *)view + skip;
+#else
+        uint8_t *dst = a->backing.host + offset;
+#endif
+        for (size_t i = 0; i < bytes; i++)
+            if (before[done + i] != after[done + i])
+                dst[i] = after[done + i];
+#if defined(__linux__)
+        if (munmap(view, skip + bytes))
+            return "GPU copyback cannot unmap backing";
+#endif
+        done += bytes;
+    }
+    return NULL;
+}
+
 const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
 {
     if (!locked)
         pthread_mutex_lock(&g_lock);
     const char *reason = NULL;
+    if (n && addr < g_vm.size && rl_vm_query(&g_vm, addr).perm == RL_VM_NONE && direct_view_at(addr)) {
+        reason = direct_gpu_delta(addr, before, after, n);
+        if (!locked)
+            pthread_mutex_unlock(&g_lock);
+        return reason;
+    }
     for (size_t offset = 0; offset < n;) {
         uint64_t at = addr + offset;
         size_t bytes = RL_ORBIS_PAGE - at % RL_ORBIS_PAGE;
