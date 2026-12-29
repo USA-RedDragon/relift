@@ -109,7 +109,10 @@ static int32_t system_summer_time(void)
 uint64_t h_sceSystemServiceParamGetInt(rl_orbis_call *k)
 {
     const uint32_t selector = (uint32_t)k->a[0];
-    if ((selector == 1 && !k->a[1]) ||
+    if (!rl_orbis_ps5_space()) {
+        if ((selector != 1 && selector != 1000) || !k->a[1])
+            rl_orbis_stop_import_args(k->a, "orbis-system-service", "sceSystemServiceParamGetInt", "unmeasured PS4 query");
+    } else if ((selector == 1 && !k->a[1]) ||
         ((selector == 1000 || selector == 1001 || selector == INT32_MAX) &&
          k->a[1] && rl_orbis_guest_accessible(k->a[1], sizeof(int32_t), RL_VM_W)))
         return RL_ORBIS_SYSTEM_SERVICE_INVALID_PARAM;
@@ -117,6 +120,7 @@ uint64_t h_sceSystemServiceParamGetInt(rl_orbis_call *k)
     int32_t value;
     switch (selector) {
     case 1: value = system_language(); break;
+    case 1000: value = 1; break;
     case 2: value = rl_orbis_console_defaults.date_format; break;
     case 3: value = rl_orbis_console_defaults.time_format; break;
     case 5: value = system_summer_time(); break;
@@ -137,6 +141,8 @@ uint64_t h_sceSystemServicePowerTick(rl_orbis_call *k)
 uint64_t h_sceSystemServiceGetDisplaySafeAreaInfo(rl_orbis_call *k)
 {
     const uint64_t addr = k->a[0];
+    if (!addr && !rl_orbis_ps5_space())
+        rl_orbis_stop_import_args(k->a, "orbis-system-service", "sceSystemServiceGetDisplaySafeAreaInfo", "unmeasured PS4 null output");
     if (!addr)
         return RL_ORBIS_SYSTEM_SERVICE_INVALID_PARAM;
     const float ratio = 1.0f;

@@ -40,7 +40,7 @@ static void check_stop(const rl_orbis_hle *h, rl_orbis_call k)
 
 static void prepare(void)
 {
-    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
     CHECK_EQ(rl_orbis_map_fixed(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     CHECK(rl_orbis_write(data, &guard, sizeof guard));
 }
@@ -74,7 +74,7 @@ TEST(orbis_system_refusals_preserve_param_output)
 {
     const rl_orbis_hle *h = sys_find("sceSystemServiceParamGetInt");
     CHECK(h != NULL);
-    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_BOTH);
     CHECK(!strcmp(h->library, "libSceSystemService"));
     prepare();
     rl_orbis_call k = { .a = { 1000, data } };
@@ -153,7 +153,7 @@ TEST(orbis_system_safe_area_full_display_preserves_reserved_bytes)
 {
     const rl_orbis_hle *h = sys_find("sceSystemServiceGetDisplaySafeAreaInfo");
     CHECK(h != NULL);
-    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_BOTH);
     CHECK_EQ(h->nid, UINT64_C(0xd67dfbab506f7396));
     CHECK(!strcmp(h->library, "libSceSystemService"));
     prepare();

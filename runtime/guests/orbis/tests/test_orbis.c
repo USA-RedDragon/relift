@@ -10513,6 +10513,28 @@ TEST(orbis_ps4_r2_user_before_initialization)
     }
 }
 
+TEST(orbis_ps4_r2_system_outputs)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const char *param = "sceSystemServiceParamGetInt", *area = "sceSystemServiceGetDisplaySafeAreaInfo";
+    CHECK_EQ(rl_orbis_hle_find(table_nid(param))->profiles, RL_ORBIS_HLE_BOTH);
+    CHECK_EQ(rl_orbis_hle_find(table_nid(area))->profiles, RL_ORBIS_HLE_BOTH);
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t before[35], after[35];
+        memset(before, i ? 0x5a : 0xa5, sizeof before);
+        CHECK(rl_orbis_write(DATA, before, sizeof before));
+        CHECK_EQ(H2(param, 1000, DATA + 4), 0);
+        before[1] = 1;
+        CHECK(rl_orbis_read(DATA, after, sizeof after));
+        CHECK_EQ(memcmp(before, after, sizeof before), 0);
+        CHECK_EQ(H1(area, DATA + 4), 0);
+        before[1] = UINT32_C(0x3f800000);
+        CHECK(rl_orbis_read(DATA, after, sizeof after));
+        CHECK_EQ(memcmp(before, after, sizeof before), 0);
+    }
+}
+
 typedef struct rtc_unit_case {
     const char *name, *nid;
     uint64_t scale;
