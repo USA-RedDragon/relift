@@ -35,6 +35,19 @@ fn shadow_map_and_wrap_axes_have_distinct_shader_keys() {
     }
 }
 
+#[test]
+fn gas_feedback_has_distinct_shader_keys() {
+    let mut keys = std::collections::BTreeSet::new();
+    for gas_accumulate in [None, Some(false), Some(true)] {
+        let config = Config {
+            gas_accumulate,
+            ..Config::default()
+        };
+        assert!(keys.insert(config.key()));
+        spirv_val(&frag::shader(&config).expect("gas feedback"));
+    }
+}
+
 fn single(s: Stage) -> Config {
     let mut c = Config {
         stages: [pass(); 6],

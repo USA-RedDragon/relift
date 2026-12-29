@@ -121,6 +121,7 @@ pub struct Config {
     pub tex0_shadow_projected: bool,
     pub tex0_shadow_linear: bool,
     pub shadow_map: bool,
+    pub gas_accumulate: Option<bool>,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
     /// The lighting code's state (default when lighting is off).
@@ -168,6 +169,7 @@ impl Config {
                 a | (u8::from(t.enabled && lod_bias(t.lod_bias).unsigned_abs() > 512) << i)
             }),
             shadow_map: false,
+            gas_accumulate: None,
             tex0_kind: s.tex[0].kind,
             tex0_shadow_projected: s.tex[0].enabled && s.tex[0].kind == 2 && s.tex0_shadow & 1 == 0,
             tex0_shadow_linear: s.tex[0].enabled
@@ -233,7 +235,11 @@ impl Config {
                 | u32::from(self.tex0_shadow_projected) << 15
                 | u32::from(self.tex0_shadow_linear) << 16
                 | u32::from(self.shadow_map) << 17
-                | u32::from(self.tex_repeat_negative) << 18,
+                | u32::from(self.tex_repeat_negative) << 18
+                | self
+                    .gas_accumulate
+                    .map_or(0, |weighted| 1 + u32::from(weighted))
+                    << 24,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -1179,6 +1185,38 @@ impl<'a> Gen<'a> {
         self.unorm4(values)
     }
 
+    fn gas_output(&mut self, red: u32, weighted: bool) -> Rgba {
+        let bytes = self.target_pixel();
+        let packed = bytes
+            .into_iter()
+            .enumerate()
+            .fold(self.cu(0), |acc, (i, x)| {
+                let x = self.uk(op::SHIFT_LEFT_LOGICAL, x, 8 * i as u32);
+                self.u2(op::BITWISE_OR, acc, x)
+            });
+        let old = self.half_pair(packed);
+        let r = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[red]);
+        let mut out = bytes;
+        for (i, scale) in [65535.0 / 65536.0, 1.0].into_iter().enumerate() {
+            if i == 0 && !weighted {
+                continue;
+            }
+            let scale = self.cf(scale / 256.0);
+            let amount = self.f2(op::F_MUL, r, scale);
+            let sum = self.f2(op::F_ADD, old[i], amount);
+            let bits = self.m.emit(op::BITCAST, self.u32t, &[sum]);
+            let rebased = self.uk(op::I_SUB, bits, 0x3800_0000);
+            let half = self.uk(op::SHIFT_RIGHT_LOGICAL, rebased, 13);
+            let unchanged = self.bk(op::I_EQUAL, red, 0);
+            for k in 0..2 {
+                let part = self.uk(op::SHIFT_RIGHT_LOGICAL, half, 8 * k as u32);
+                let byte = self.uk(op::BITWISE_AND, part, 255);
+                out[2 * i + k] = self.sel(unchanged, bytes[2 * i + k], byte);
+            }
+        }
+        out
+    }
+
     fn shadow_output(&mut self, green: u32) -> Rgba {
         let [density, lo, mid, hi] = self.target_pixel();
         let high = self.uk(op::SHIFT_LEFT_LOGICAL, hi, 16);
@@ -1608,6 +1646,8 @@ fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
         g.interface.push(out);
         let color = if g.c.shadow_map {
             g.shadow_output(color[1])
+        } else if let Some(weighted) = g.c.gas_accumulate {
+            g.gas_output(color[0], weighted)
         } else {
             color
         };

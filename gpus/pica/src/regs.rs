@@ -34,6 +34,7 @@ pub mod id {
     pub const GAS_LIGHT_Z_COLOR: u16 = 0x122;
     pub const GAS_LUT_INDEX: u16 = 0x123;
     pub const GAS_LUT_DATA: u16 = 0x124;
+    pub const GAS_DELTAZ_DEPTH: u16 = 0x126;
     pub const FOG_LUT_INDEX: u16 = 0x0E6;
     pub const FOG_LUT_DATA: u16 = 0x0E8;
     pub const TEXENV_BUFFER_COLOR: u16 = 0x0FD;

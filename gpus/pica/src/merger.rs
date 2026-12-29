@@ -246,6 +246,10 @@ pub(crate) fn shadow_state(m: &Merger, attenuation: u32) -> Result<VkState, Unsu
     if !matches!(attenuation, 0x8000_3c00 | 0x3c00) {
         return Err(Unsupported("shadow fragment operation penumbra".into()));
     }
+    feedback_state(m, "shadow")
+}
+
+pub(crate) fn feedback_state(m: &Merger, kind: &str) -> Result<VkState, Unsupported> {
     if m.color_format != Some(ColorFormat::Rgba8)
         || !m.color_write
         || !m.color_read
@@ -255,9 +259,9 @@ pub(crate) fn shadow_state(m: &Merger, attenuation: u32) -> Result<VkState, Unsu
         || m.writes_depth()
         || m.stencil.enabled
     {
-        return Err(Unsupported(
-            "shadow fragment operation target or tests".into(),
-        ));
+        return Err(Unsupported(format!(
+            "{kind} fragment operation target or tests"
+        )));
     }
     vulkan(
         &Merger {

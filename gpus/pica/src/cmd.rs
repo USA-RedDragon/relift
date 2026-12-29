@@ -411,7 +411,7 @@ impl Gpu {
     /// coverage: 3ds/gpu pica:0x0010 pica:0x0040 pica:0x0041 pica:0x0043 pica:0x004C
     /// coverage: 3ds/gpu pica:0x004D pica:0x004E pica:0x004F pica:0x0050
     /// coverage: 3ds/gpu pica:0x0051 pica:0x0052 pica:0x0053 pica:0x0054 pica:0x0055 pica:0x0056 pica:0x0065 pica:0x0066
-    /// coverage: 3ds/gpu pica:0x0067 pica:0x0068 pica:0x006D pica:0x0110 pica:0x0200 pica:0x0201 pica:0x0202 pica:0x0203
+    /// coverage: 3ds/gpu pica:0x0067 pica:0x0068 pica:0x006D pica:0x0110 pica:0x0126 pica:0x0200 pica:0x0201 pica:0x0202 pica:0x0203
     /// coverage: 3ds/gpu pica:0x0204 pica:0x0205 pica:0x0206 pica:0x0207 pica:0x0208 pica:0x0209 pica:0x020A pica:0x020B
     /// coverage: 3ds/gpu pica:0x020C pica:0x020D pica:0x020E pica:0x020F pica:0x0210 pica:0x0211 pica:0x0212 pica:0x0213
     /// coverage: 3ds/gpu pica:0x0214 pica:0x0215 pica:0x0216 pica:0x0217 pica:0x0218 pica:0x0219 pica:0x021A pica:0x021B
@@ -1542,7 +1542,21 @@ impl Gpu {
         }
         cfg.logic_source = merger.lower_unary_logic();
         let needs_logic_op = !merger.blend && !matches!(merger.logic_op, 0 | 3 | 6);
-        let state = if merger.mode == 3 {
+        let state = if merger.mode == 1 {
+            let delta = self.regs.get(crate::regs::id::GAS_DELTAZ_DEPTH);
+            if geometry.is_some()
+                || cfg.tex_enabled[2]
+                || !matches!(delta, 0x100 | 0x0100_0100 | 0x0100_8000)
+            {
+                sink(Event::Stop(
+                    "gas accumulation with geometry, texture 2 or unsupported depth weighting"
+                        .into(),
+                ));
+                return;
+            }
+            cfg.gas_accumulate = Some(delta >> 24 == 1);
+            merger::feedback_state(&merger, "gas")
+        } else if merger.mode == 3 {
             if geometry.is_some() || cfg.tex_enabled[2] {
                 sink(Event::Stop(
                     "shadow fragment operation with geometry or texture 2".into(),
@@ -1623,16 +1637,25 @@ impl Gpu {
             cull: (self.regs.get(id::FACECULLING_CONFIG) & 3) as u8,
             target,
         };
-        if cfg.shadow_map {
+        if cfg.shadow_map || cfg.gas_accumulate.is_some() {
             let vertices = std::mem::take(&mut draw.vertices);
             for triangle in vertices.as_chunks::<{ 3 * VERTEX_FLOATS }>().0 {
                 sink(Event::Flush);
                 let Some(image) = target_image(target, mem) else {
-                    sink(Event::Stop(
-                        "shadow fragment operation unmapped target".into(),
-                    ));
+                    sink(Event::Stop("fragment feedback unmapped target".into()));
                     return;
                 };
+                if cfg.gas_accumulate.is_some()
+                    && image
+                        .rgba
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .any(|&pair| u16::from_le_bytes(pair) >= 0x7c00)
+                {
+                    sink(Event::Stop("negative or nonfinite gas density".into()));
+                    return;
+                }
                 draw.textures[2] = Some(image);
                 draw.vertices.clear();
                 draw.vertices.extend_from_slice(triangle);

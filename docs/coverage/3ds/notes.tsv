@@ -105,8 +105,9 @@ gpu	partial	pica:0x0058	Uses the final vertex's primary color and alpha for dire
 gpu	partial	pica:0x0080	2D, cube and projected sampling, including four-tap projected 2D shadows; shadow mip levels and bias stop
 gpu	partial	pica:0x0083 pica:0x0093 pica:0x009B	Modes 4-7 match nearest RGBA8 nonprojected 2D level-zero captures; linear, mip, other format and projected combinations still stop; units 1 and 2 lack independent console results
 gpu	partial	pica:0x0084	2D, cube and projected sampling use signed bias and mip limits. Shadow textures with mip levels or bias stop
-gpu	partial	pica:0x00E0	Combiner buffer updates and fog, not gas accumulation; fog mode 7 stops
-gpu	partial	pica:0x0100	Ordinary color operations and RGBA8 shadow maps with identity attenuation; gas accumulation and other shadow states stop
+gpu	partial	pica:0x00E0	Combiner buffer updates, fog and unlit gas shading; gas lighting, flip and alpha test still stop
+gpu	partial	pica:0x0100	Ordinary color operations, RGBA8 shadow maps with identity attenuation and finite nonnegative RGBA8 gas accumulation for Never and Always; gas feedback maxima, conditional depth weighting and other shadow states remain open
+gpu	partial	pica:0x0126	Never and Always with delta 0x100 and Always with 0x8000; conditional depth weighting, other deltas and precision need reference captures
 gpu	partial	pica:0x0130	Identity attenuation with either sign of zero; nonzero penumbra slope and precision need paired captures
 gpu	partial	pica:0x0102	COPY, NOOP and CLEAR work without Vulkan logicOp, as do SET, COPY_INVERTED and INVERT on RGBA8; remaining cases require that device feature or stop with the operation number
 gpu	partial	gpuext:0x10400400 gpuext:0x10400424 gpuext:0x10400500 gpuext:0x10400524	Separate HTotal and VTotal frame dividers at the standard pixel clock; frame-boundary updates only, no per-scanline timing or phase registers

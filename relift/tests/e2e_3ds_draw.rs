@@ -128,6 +128,7 @@ enum Kind {
     EarlyDepthVertex(u32, bool, bool),
     ShadowProbe(u8),
     GasProbe(u8),
+    GasAcc(u8),
     LinearShadowProbe(u8),
     ShadowMap(u8),
     CommandJump,
@@ -194,6 +195,10 @@ impl Kind {
     /// the round trip through the renderer.
     fn background(self) -> Option<Vec<u8>> {
         let f = ColorFormat::from_raw(self.color_format())?;
+        if let Kind::GasAcc(mode) = self {
+            let seed = if mode == 2 { 0xF73B_F83Bu32 } else { 0 };
+            return Some(seed.to_le_bytes().repeat((W * H) as usize));
+        }
         if let Kind::ShadowMap(mode) = self {
             let seed = if mode == 2 { 0xFF00_0040u32 } else { u32::MAX };
             return Some(seed.to_le_bytes().repeat((W * H) as usize));
@@ -655,6 +660,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         }
         Kind::ShadowProbe(mode) => shadow_probe(&mut l, mode),
         Kind::GasProbe(mode) => gas_probe(&mut l, mode),
+        Kind::GasAcc(mode) => {
+            l.one(0x100, 0x00E4_0101);
+            l.one(0x126, if mode == 0 { 0x100 } else { 0x0100_0100 });
+        }
         Kind::LinearShadowProbe(mode) => {
             shadow_probe(&mut l, u8::from(mode >= 2));
             l.one(0x083, 2 << 28 | 1 << 20 | 3 << 1);
@@ -931,6 +940,9 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
+    if matches!(kind, Kind::GasAcc(_)) {
+        return vertices(Kind::ShadowMap(0));
+    }
     if let Kind::ShadowMap(mode) = kind {
         let mut vs = vertices(Kind::ShadowProbe(0));
         for v in vs.as_chunks_mut::<8>().0 {
@@ -1169,6 +1181,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
 
     let packed = match kind {
         Kind::ShadowMap(mode) => Some([0xFF00_0080, 0x7FFF_FFFF, 0xFF00_0040][mode as usize]),
+        Kind::GasAcc(mode) => Some(GAS_ACC[usize::from(mode)]),
         Kind::LinearShadowProbe(mode) => Some(if mode & 1 == 0 {
             0x5858_5858
         } else {
@@ -1274,7 +1287,10 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
-    if matches!(kind, Kind::ShadowMap(_) | Kind::LinearShadowProbe(_)) {
+    if matches!(
+        kind,
+        Kind::ShadowMap(_) | Kind::GasAcc(_) | Kind::LinearShadowProbe(_)
+    ) {
         assert_eq!(out.stdout, [0; 4], "{err}");
     }
     if kind == Kind::Logic && err.contains("requires logicOp") {
@@ -1299,7 +1315,7 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         matches!(kind, Kind::CommandJump | Kind::Restart { .. })
             || err.contains(&format!(
                 "{} draws, {tris} triangles, 0 not drawn",
-                if matches!(kind, Kind::ShadowMap(_)) {
+                if matches!(kind, Kind::ShadowMap(_) | Kind::GasAcc(_)) {
                     tris
                 } else {
                     kind.draws()
@@ -1434,6 +1450,23 @@ fn linear_shadow_filters_four_depth_comparisons_with_pica_rounding() {
         assert!(
             top.as_chunks::<3>().0.iter().all(|&p| p == [want; 3]),
             "mode {mode}"
+        );
+    }
+}
+
+const GAS_ACC: [u32; 3] = [0x0000_F83B, 0xF73B_F83B, 0xF73F_F83F];
+
+#[test]
+fn gas_accumulation_packs_plain_and_weighted_half_densities() {
+    for (mode, want) in GAS_ACC.into_iter().enumerate() {
+        let Some(top) = draw(&format!("gas-acc-{mode}"), SHADER, Kind::GasAcc(mode as u8)) else {
+            return;
+        };
+        assert!(
+            top.as_chunks::<3>()
+                .0
+                .iter()
+                .all(|p| p == &want.to_be_bytes()[..3])
         );
     }
 }

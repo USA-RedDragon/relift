@@ -239,6 +239,36 @@ fn unary_logic_distinguishes_shader_sources_and_blend_state() {
 }
 
 #[test]
+fn gas_feedback_refuses_unknown_depth_and_invalid_seed() {
+    let mut words = list(3, 0);
+    words.truncate(words.len() - 2);
+    cmd(&mut words, 0x100, &[0x00E4_0101]);
+    cmd(&mut words, 0x107, &[0xF00]);
+    cmd(&mut words, 0x112, &[15, 15]);
+    cmd(&mut words, 0x11D, &[0x1800_0000 >> 3]);
+    for delta in [0x100, 0x0100_0100, 0x0100_8000, 0x0200_0100, 0x0300_0100, 0] {
+        cmd(&mut words, 0x126, &[delta]);
+        cmd(&mut words, id::DRAWARRAYS, &[1]);
+    }
+    let seen = run(&words);
+    assert_eq!(seen.len(), 6);
+    assert!(seen[..3].iter().all(Result::is_ok), "{seen:?}");
+    for result in &seen[3..] {
+        assert!(result.as_ref().unwrap_err().contains("depth weighting"));
+    }
+    let mut mem = ram();
+    mem.0[254..256].copy_from_slice(&0x7c00u16.to_be_bytes());
+    let mut stops = Vec::new();
+    Gpu::new().run(&words, &mem, &mut |event| match event {
+        Event::Draw(_) => panic!("accepted infinite gas density"),
+        Event::Stop(why) => stops.push(why),
+        _ => (),
+    });
+    assert_eq!(stops.len(), 6);
+    assert!(stops[..3].iter().all(|why| why.contains("density")));
+}
+
+#[test]
 fn packed_f24_uniforms_unpack_w_highest() {
     let (one, two) = (0x3f_0000u32, 0x40_0000u32);
     assert_eq!(
