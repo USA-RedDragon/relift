@@ -670,6 +670,66 @@ TEST(vdp_display_bit_masks_and_restores_mode4_background_and_sprites)
     }
 }
 
+static void mode_e_render(bool pal, uint8_t revision, uint8_t r1)
+{
+    sms_vdp_reset(&v, SMS_VDP_MS, revision, pal);
+    reg(0, 6);
+    reg(1, r1);
+    reg(2, 0xff);
+    reg(5, 0x7e);
+    mode4_sprite_slot(0, 0xd0, 0, 0);
+    mode4_name_word(0x3800, 1);
+    mode4_name_word(0x3700, 2);
+    mode4_pattern_row(1, 0, (const uint8_t[]){0x80, 0, 0, 0});
+    mode4_pattern_row(2, 0, (const uint8_t[]){0, 0x80, 0, 0});
+    sms_vdp_control(&v, 1);
+    sms_vdp_control(&v, 0xc0);
+    sms_vdp_data_write(&v, 0x12);
+    sms_vdp_data_write(&v, 0x23);
+    sms_vdp_run(&v, line_pos(243));
+}
+
+TEST(vdp_original_mode_1110_uses_the_ordinary_name_table_and_counter)
+{
+    static const unsigned expected[] = {237, 186};
+    for (unsigned pal = 0; pal < 2; ++pal) {
+        mode_e_render(pal != 0, 1, 0x40);
+        CHECK_EQ(v.pixels[0], 0x12);
+        CHECK_EQ(sms_vdp_vcounter(&v), expected[pal]);
+        mode_e_render(pal != 0, 1, 0x48);
+        CHECK_EQ(sms_vdp_vlines(&v), 192);
+        CHECK_EQ(v.pixels[0], 0x12);
+        CHECK_EQ(sms_vdp_vcounter(&v), expected[pal]);
+    }
+}
+
+TEST(vdp_later_pal_mode_1110_keeps_its_extended_name_table_and_counter)
+{
+    mode_e_render(true, 2, 0x40);
+    CHECK_EQ(sms_vdp_vlines(&v), 192);
+    CHECK_EQ(v.pixels[0], 0x12);
+    CHECK_EQ(sms_vdp_vcounter(&v), 186);
+    mode_e_render(true, 2, 0x48);
+    CHECK_EQ(sms_vdp_vlines(&v), 240);
+    CHECK_EQ(v.pixels[0], 0x23);
+    CHECK_EQ(sms_vdp_vcounter(&v), 243);
+}
+
+TEST(vdp_later_ntsc_and_gg_mode_1110_select_internal_240_line_timing)
+{
+    static const sms_vdp_mode modes[] = {SMS_VDP_MS, SMS_VDP_GG, SMS_VDP_GG_MS};
+    for (unsigned n = 0; n < sizeof modes / sizeof modes[0]; ++n) {
+        reset(modes[n]);
+        reg(0, 6);
+        reg(1, 0x40);
+        CHECK_EQ(sms_vdp_vlines(&v), 192);
+        reg(1, 0x48);
+        CHECK_EQ(sms_vdp_vlines(&v), 240);
+        sms_vdp_run(&v, line_pos(243));
+        CHECK_EQ(sms_vdp_vcounter(&v), 243);
+    }
+}
+
 TEST(vdp_mode4_extended_sprite_raw_cf_is_not_an_empty_slot)
 {
     mode4_name_scene(SMS_VDP_MS);

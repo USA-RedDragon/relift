@@ -234,7 +234,7 @@ static void background(const sms_vdp *v, unsigned x, unsigned y, bg_out *o)
         return;
     case 0xE:
         /* coverage: sms/modes vdp.mode4.240 */
-        graphics3(v, x, y, 240, o);
+        graphics3(v, x, y, sms_vdp_vlines(v), o);
         return;
     default:
         return;
@@ -646,7 +646,7 @@ uint64_t sms_vdp_frame_edge(const sms_vdp *v)
 uint8_t sms_vdp_vcounter(const sms_vdp *v)
 {
     uint32_t vc = v->vcounter;
-    uint8_t mode = v->video_mode;
+    uint8_t mode = v->revision == 1 && v->video_mode == 0xE ? 8 : v->video_mode;
     if (!v->pal) {
         switch (mode) {
         case 0xB:

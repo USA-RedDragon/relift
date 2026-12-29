@@ -293,6 +293,10 @@ runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.mode1 vdp.mode3
+runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r1.b3
+runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.r1.b3
+runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r1.b3
+runtime/guests/sms/tests/tms9918_test.c	coverage-test	sms/modes	vdp.r1.b3
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.m1010 vdp.m1100 vdp.r1.b6
 runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.r1.b6
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.m1010 vdp.m1100 vdp.r1.b6

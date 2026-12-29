@@ -52,6 +52,36 @@ TEST(tms_frame_interrupt_rises_when_line_192_starts)
     CHECK_EQ(sms_tms_frame_edge(&t), edge + 262u * SMS_TMS_LINE);
 }
 
+TEST(tms_r1_d3_selects_four_pixel_multicolor_blocks)
+{
+    for (unsigned multicolor = 0; multicolor < 2; ++multicolor) {
+        reset();
+        reg(1, multicolor ? 0xc8 : 0xc0);
+        reg(2, 2);
+        reg(3, 0x40);
+        reg(5, 0x18);
+        reg(7, 7);
+        at(0x0c00);
+        sms_tms_data_write(&t, 0xd0);
+        at(0x0800);
+        sms_tms_data_write(&t, 1);
+        at(0x1000);
+        sms_tms_data_write(&t, 0x21);
+        at(8);
+        sms_tms_data_write(&t, 0xe5);
+        sms_tms_run(&t, SMS_TMS_LINE);
+        if (multicolor) {
+            for (unsigned x = 0; x < 8; ++x)
+                CHECK_EQ(t.pixels[x], x < 4 ? 14 : 5);
+        } else {
+            CHECK_EQ(t.pixels[0], 2);
+            CHECK_EQ(t.pixels[3], 1);
+            CHECK_EQ(t.pixels[4], 1);
+            CHECK_EQ(t.pixels[5], 2);
+        }
+    }
+}
+
 TEST(tms_graphics_1_and_text_mode_pixels)
 {
     reset();
