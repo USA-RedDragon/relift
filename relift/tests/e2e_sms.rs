@@ -5,6 +5,9 @@
 
 mod tiny;
 
+#[path = "sms_ram/variants.rs"]
+mod ram_variants;
+
 /// Reset at 0: `di; im 1; ld sp, $dff0; ld a, $60; out ($bf), a;
 /// ld a, $81; out ($bf), a; ei; halt; jr -3`; the handler at 0x38:
 /// `push af; in a, ($bf); ld a, ($c000); inc a; ld ($c000), a;
