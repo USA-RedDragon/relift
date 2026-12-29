@@ -81,6 +81,7 @@ impl Catalog {
                             bytes: 1024,
                             group_stride: 0,
                             recipe: None,
+                            image_read: None,
                             view_abi: 0,
                         });
                     continue;
