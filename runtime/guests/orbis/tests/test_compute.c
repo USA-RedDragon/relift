@@ -1686,6 +1686,7 @@ static void compute_distinct_guest_views(bool bind_both)
         .view_abi = 2, .pointer_pair = 3,
     };
     memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 512, k.code, k.code_bytes);
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){0});
     CHECK(p != NULL);
     p->read = read_retry;
@@ -1694,6 +1695,7 @@ static void compute_distinct_guest_views(bool bind_both)
     CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
     const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    CHECK(rl_orbis_compute_select(&k, 1, p, &d, NULL) == &k);
     CHECK(rl_orbis_compute_bind(&k, p, &d) == NULL);
     const char *why = rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes);
     if (why)
@@ -1702,6 +1704,8 @@ static void compute_distinct_guest_views(bool bind_both)
     retry_read_count = 0;
     const bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
     rl_orbis_compute_view_unlock();
+    if (!ok)
+        fprintf(stderr, "alias dispatch stopped after %u reads: %s\n", retry_read_count, p->error);
     if (bind_both) {
         CHECK(!ok);
         CHECK(strstr(p->error, "compute live view has overlapping bound guest-VA aliases") != NULL);

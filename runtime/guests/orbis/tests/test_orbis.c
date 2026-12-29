@@ -18272,7 +18272,9 @@ TEST(orbis_sce_direct_subviews_alias_only_their_shared_pages)
     const char *why = rl_orbis_compute_view_lock(a, &span, &bytes);
     if (!why)
         rl_orbis_compute_view_unlock();
-    CHECK(why && strstr(why, "distinct guest-VA aliases"));
+    CHECK(!why);
+    CHECK_EQ(span, a);
+    CHECK_EQ(bytes, page);
     CHECK_EQ(H2("sceKernelMunmap", both, 2 * page), 0);
     why = rl_orbis_compute_view_lock(a + 4, &span, &bytes);
     if (!why)

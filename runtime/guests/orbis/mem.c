@@ -272,11 +272,6 @@ static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
         if (b->addr < v->addr)
             b->addr = v->addr;
         b->size = end - b->addr;
-        uint64_t start = v->offset + (b->addr - v->addr);
-        for (const direct_view *x = g_direct_views; x; x = x->next) {
-            if (x != v && x->alloc == v->alloc && start < x->offset + x->size && x->offset < start + b->size)
-                return "compute live view does not support distinct guest-VA aliases";
-        }
         return NULL;
     }
     return "compute live view has no direct mapping record";
@@ -293,6 +288,38 @@ const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *
     }
     *base = b.addr;
     *bytes = (size_t)b.size;
+    return NULL;
+}
+
+const char *rl_orbis_compute_view_aliases_locked(uint64_t addr, size_t bytes)
+{
+    if (!bytes || bytes > UINT64_MAX - addr)
+        return "compute live view invalid span";
+    const uint64_t end = addr + bytes;
+    for (const direct_view *v = g_direct_views; v; v = v->next) {
+        if (v->alloc->live_views < 2 || v->addr >= end || v->addr + v->size <= addr)
+            continue;
+        uint64_t start = v->offset + (addr > v->addr ? addr - v->addr : 0);
+        uint64_t stop = v->offset + (end < v->addr + v->size ? end - v->addr : v->size);
+        for (const direct_view *x = g_direct_views; x; x = x->next) {
+            if (x == v || x->alloc != v->alloc || x->offset >= stop || x->offset + x->size <= start)
+                continue;
+            uint64_t first = x->addr + (start > x->offset ? start - x->offset : 0);
+            uint64_t last = x->addr + (stop < x->offset + x->size ? stop - x->offset : x->size);
+            if (first < end && addr < last)
+                return "compute live view has overlapping bound guest-VA aliases";
+            for (uint64_t at = first; at < last;) {
+                rl_vm_block b = rl_vm_query(&g_vm, at);
+                if (!b.size || b.addr > at || b.addr + b.size <= at)
+                    return "compute live view lost a direct alias";
+                if (b.perm & RL_VM_X)
+                    return "compute live view has an executable guest-VA alias";
+                at = b.addr + b.size;
+            }
+            if (rl_cw_host_code_guarded(&g_vm, first, last - first))
+                return "compute live view has a watched guest-VA alias";
+        }
+    }
     return NULL;
 }
 

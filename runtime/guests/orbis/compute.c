@@ -818,6 +818,13 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             rl_orbis_pm4_fail(p, packet, "dispatch exceeds host storage buffer range");
             break;
         }
+        if (k->view_abi) {
+            const char *reason = rl_orbis_compute_view_aliases_locked(lo, hi - lo);
+            if (reason) {
+                rl_orbis_pm4_fail(p, packet, "%s", reason);
+                break;
+            }
+        }
         if (k->view_abi == 2) {
             if ((lo | hi) % RL_ORBIS_PAGE) {
                 rl_orbis_pm4_fail(p, packet, "compute live view requires page alignment");
