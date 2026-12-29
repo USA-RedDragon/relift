@@ -17912,6 +17912,17 @@ static void raw_timer_horizon(bool ps5)
     rl_orbis_timers_reset();
 }
 
+TEST(orbis_ps4_raw_pipe2_is_unknown)
+{
+    g_c = boot_profile(NULL, false);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), guard = UINT64_C(0xf2d9671b5e0834ca);
+    CHECK(rl_orbis_write(p, &guard, sizeof guard));
+    const uint64_t args[6] = { p, 4 };
+    CHECK_EQ(raw_vm_call(687, args), RL_PENDING);
+    CHECK_EQ(rl_orbis_ld64(p), guard);
+}
+
 TEST(orbis_ps4_raw_timer_armed_restart) { raw_timer_restart(false); }
 TEST(orbis_ps5_raw_timer_armed_restart) { raw_timer_restart(true); }
 TEST(orbis_ps4_raw_timer_horizon_stop) { raw_timer_horizon(false); }

@@ -1392,6 +1392,8 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 475: result = rl_orbis_sys_pread(&k); break;
     case 476: result = rl_orbis_sys_transfer(&k, true, false, true); break;
     case 687: {
+        if (!rl_orbis_ps5_space())
+            goto unsupported;
         const char *stop = rl_orbis_sys_pipe2(&k, &result);
         if (stop)
             return rl_guest_fatal(c, "orbis-fs", "%s", stop);
