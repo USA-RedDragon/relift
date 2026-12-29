@@ -664,6 +664,7 @@ fn a_loop_back_edge_fences_and_a_forward_branch_does_not() {
 
 /// The toy frontend with a preemption clock or a return check.
 struct Toyx {
+    work: bool,
     clock: bool,
     link: bool,
     private_call: Option<u64>,
@@ -675,6 +676,7 @@ struct Toyx {
 
 /// The toy frontend with a preemption clock.
 const PREEMPT: Toyx = Toyx {
+    work: false,
     clock: true,
     link: false,
     budget: false,
@@ -684,6 +686,7 @@ const PREEMPT: Toyx = Toyx {
 
 /// The toy frontend with a return check on its link register `r3`.
 const LINKED: Toyx = Toyx {
+    work: false,
     clock: false,
     link: true,
     budget: false,
@@ -693,6 +696,7 @@ const LINKED: Toyx = Toyx {
 
 /// The toy frontend whose trampoline mode makes host calls.
 const HOSTED: Toyx = Toyx {
+    work: false,
     clock: false,
     link: true,
     budget: false,
@@ -706,6 +710,14 @@ const CLOCKED: Toyx = Toyx {
 };
 
 impl Frontend for Toyx {
+    fn work_clock(&self) -> Option<relift_guest::WorkClock> {
+        self.work.then_some(relift_guest::WorkClock {
+            active: "toy_armed(c)",
+            retire: "toy.retire",
+            skipped: u32::MAX,
+            skipped_retire: "toy_retire(c)",
+        })
+    }
     fn call_statement(&self, target: u64) -> Option<String> {
         (self.private_call == Some(target)).then(|| "    rc = toy_private_call(c, mem);".into())
     }
@@ -3382,6 +3394,49 @@ fn cold_alternatives_share_their_instruction_piece_but_not_its_dispatch_slot() {
         .unwrap();
     assert!(piece.contains(&format!("L_{key:x}: {{")));
     assert!(text.contains("RL_ENTRY_GUARD(c->pc, UINT64_C(0x100), UINT64_C(0x108));"));
+}
+
+#[test]
+fn work_clock_alternatives_stay_in_their_own_dispatch_copy() {
+    let (blocks, alts) = alternative_loop();
+    let mut original_first = choice(0, 0x104);
+    if let Choice::If { on, off, .. } = &mut original_first {
+        std::mem::swap(on, off);
+    }
+    let opts = Options {
+        alternatives: BTreeMap::from([(
+            0x100,
+            Alternatives {
+                at: BTreeMap::from([(0x104, original_first), (0x108, choice(1, 0x108))]),
+                cond: vec!["SW0".into(), "SW1".into()],
+                ..Alternatives::default()
+            },
+        )]),
+        ..Options::default()
+    };
+    let fe = Toyx {
+        work: true,
+        ..PREEMPT
+    };
+    let out = emit(&fe, &[with_alternatives(&blocks, &alts)], &[], &opts);
+    assert_eq!(out.undefined, 0);
+    let text = shard(&out);
+    for suffix in ["", "_work"] {
+        let at = |pc: u64| {
+            let start = format!("L_{pc:x}{suffix}: {{");
+            let (_, body) = text.split_once(&start).expect("dispatch label");
+            body.split_once("\n}\n").expect("end of dispatch").0
+        };
+        let original = format!("O_104{suffix}");
+        assert_eq!(text.matches(&format!("{original}:;")).count(), 1);
+        assert!(at(0x104).contains(&format!("goto {original};")));
+        let key = alt_key(0x104, 1);
+        assert!(at(0x104).contains(&format!("goto L_{key:x}{suffix};")));
+        for version in 1..=3 {
+            let v = crate::ver_key(0x100, version);
+            assert!(at(0x100).contains(&format!("if (rl_v{version}) goto L_{v:x}{suffix};")));
+        }
+    }
 }
 
 #[test]

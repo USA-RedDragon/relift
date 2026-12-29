@@ -282,6 +282,11 @@ impl Ctx<'_> {
         }
     }
 
+    fn original_label(&self, pc: u64) -> String {
+        let suffix = if self.work_armed { "_work" } else { "" };
+        format!("O_{pc:x}{suffix}")
+    }
+
     fn work_entry(&self, pc: u64) -> String {
         let label = label(pc);
         if let Some(clock) = self.fe.work_clock() {
@@ -1466,14 +1471,14 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
                     t,
                     "    if ({}) goto {};",
                     ver.var,
-                    label(crate::ver_key(ver.resolved[&pc], v as u64))
+                    cx.work_label(crate::ver_key(ver.resolved[&pc], v as u64))
                 );
             }
             if let Some((a, c)) = alts.and_then(|a| Some((a, a.at.get(&pc)?))) {
                 let mut used_o = false;
-                select(c, pc, &a.cond, &mut t, &mut used_o, true);
+                select(&cx, c, pc, &a.cond, &mut t, &mut used_o, true);
                 if used_o {
-                    let _ = writeln!(t, "O_{pc:x}:;");
+                    let _ = writeln!(t, "{}:;", cx.original_label(pc));
                 }
             }
             if let Some(run) = runs.get(&k) {
@@ -1706,22 +1711,30 @@ fn run_copy(
 /// a jump to an alternative, or on to the instruction under `pc` (by
 /// falling through when `last`, else by a jump to `O_<pc>`, which sets
 /// `used_o`).
-fn select(c: &Choice, pc: u64, cond: &[String], t: &mut String, used_o: &mut bool, last: bool) {
+fn select(
+    cx: &Ctx<'_>,
+    c: &Choice,
+    pc: u64,
+    cond: &[String],
+    t: &mut String,
+    used_o: &mut bool,
+    last: bool,
+) {
     match c {
         Choice::Key(k) if *k == pc => {
             if !last {
-                let _ = writeln!(t, "    goto O_{pc:x};");
+                let _ = writeln!(t, "    goto {};", cx.original_label(pc));
                 *used_o = true;
             }
         }
         Choice::Key(k) => {
-            let _ = writeln!(t, "    goto {};", label(*k));
+            let _ = writeln!(t, "    goto {};", cx.work_label(*k));
         }
         Choice::If { switch, on, off } => {
             let _ = writeln!(t, "    if (RL_UNLIKELY({})) {{", cond[*switch]);
-            select(on, pc, cond, t, used_o, false);
+            select(cx, on, pc, cond, t, used_o, false);
             t.push_str("    }\n");
-            select(off, pc, cond, t, used_o, last);
+            select(cx, off, pc, cond, t, used_o, last);
         }
     }
 }
