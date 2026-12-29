@@ -699,7 +699,7 @@ static int64_t sys_move_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_mnt_move(from, to);
 }
 
-static int64_t set_fd_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear)
+static int64_t set_fd_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear, bool recursive)
 {
     char first;
     if (!lx_get(&first, path, 1))
@@ -707,8 +707,11 @@ static int64_t set_fd_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear)
     if (first)
         return refused();
     const lx_fd *file = lx_io_fd(fd);
-    if (file && file->host >= 0)
+    if (file && file->host >= 0) {
+        if (recursive)
+            return refused();
         return file->at_mount_root ? lx_mnt_set_basic_attrs_by_id(file->mount_id, set, clear) : -L_EINVAL;
+    }
     void *data = NULL;
     int64_t rc = lx_fd_get_object(fd, LX_FD_DETACHED_MOUNT, &data);
     if (rc < 0)
@@ -718,7 +721,7 @@ static int64_t set_fd_attrs(int fd, uint64_t path, uint32_t set, uint32_t clear)
     if (lx_detached_id(mount))
         rc = refused();
     else
-        lx_mnt_clone_set_attrs(mount->snapshot, set, clear);
+        lx_mnt_clone_set_attrs(mount->snapshot, set, clear, recursive);
     object_unlock(&mount->lock);
     return rc;
 }
@@ -736,7 +739,7 @@ static int64_t sys_mount_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_E2BIG;
     if (size < MOUNT_ATTR_SIZE0)
         return -L_EINVAL;
-    if (!lx_cred_capable(CAP_SYS_ADMIN) || (flags && flags != AT_EMPTY))
+    if (!lx_cred_capable(CAP_SYS_ADMIN) || (flags && flags != AT_EMPTY && flags != (AT_EMPTY | AT_RECURSIVE)))
         return refused();
     uint64_t attr[4];
     if (!lx_get_u64s(a[3], attr, 4))
@@ -756,8 +759,8 @@ static int64_t sys_mount_setattr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (attr[2] || (changed & ~(uint64_t)(LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC)))
         return refused();
     int32_t dirfd = (int32_t)a[0];
-    if (flags == AT_EMPTY)
-        return set_fd_attrs(dirfd, a[1], (uint32_t)attr[0], (uint32_t)attr[1]);
+    if (flags & AT_EMPTY)
+        return set_fd_attrs(dirfd, a[1], (uint32_t)attr[0], (uint32_t)attr[1], (flags & AT_RECURSIVE) != 0);
     char path[PATH_CAP];
     int64_t rc;
     if (!lx_mnt_active()) {

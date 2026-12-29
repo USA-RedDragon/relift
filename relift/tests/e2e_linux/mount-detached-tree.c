@@ -55,6 +55,18 @@ static int run(void)
         return 85;
     if (!marker(tree, "root", 'A', 0) || !marker(tree, "child/leaf", 'B', 0))
         return 86;
+    struct mount_attr attrs = { .attr_set = MOUNT_ATTR_RDONLY };
+    if (CALL(mount_setattr, tree, "", AT_EMPTY_PATH | 0x8000, &attrs, sizeof attrs))
+        return 124;
+    if (CALL(openat, tree, "readonly", O_CREAT | O_WRONLY, 0600, 0) != -EROFS ||
+        CALL(openat, tree, "child/readonly", O_CREAT | O_WRONLY, 0600, 0) != -EROFS ||
+        !marker(AT_FDCWD, "source/child/native-writable", 'W', 1))
+        return 125;
+    attrs.attr_set = 0;
+    attrs.attr_clr = MOUNT_ATTR_RDONLY;
+    if (CALL(mount_setattr, tree, "", AT_EMPTY_PATH | 0x8000, &attrs, sizeof attrs) ||
+        !marker(tree, "child/writable", 'W', 1))
+        return 126;
     unsigned long long original = mount_id(AT_FDCWD, "source", 0);
     unsigned long long detached = mount_id(tree, "", AT_EMPTY_PATH);
     unsigned long long child = mount_id(tree, "child/leaf", 0);

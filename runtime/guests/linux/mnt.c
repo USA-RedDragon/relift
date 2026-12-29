@@ -1213,11 +1213,11 @@ int64_t lx_mnt_attach_clone(const void *data, const char *dst, uint64_t *attache
     return 0;
 }
 
-void lx_mnt_clone_set_attrs(void *data, uint32_t set, uint32_t clear)
+void lx_mnt_clone_set_attrs(void *data, uint32_t set, uint32_t clear, bool recursive)
 {
     mnt_clone *clone = data;
-    if (clone->count) {
-        mnt_ent *e = &clone->nodes[0].entry;
+    for (uint32_t i = 0; i < clone->count && (recursive || i == 0); ++i) {
+        mnt_ent *e = &clone->nodes[i].entry;
         e->flags = (e->flags & ~clear) | set;
     }
 }
