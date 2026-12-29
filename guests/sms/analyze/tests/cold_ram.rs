@@ -40,3 +40,32 @@ fn reset_jump_through_unwritten_ram_reports_an_unresolved_target() {
         );
     }
 }
+
+#[test]
+fn direct_transfer_to_unwritten_work_ram_is_reported_without_guessing_code() {
+    let known = report(
+        &[
+            0xF3, 0x31, 0xF0, 0xDF, 0x21, 0x18, 0xFE, 0x22, 0x00, 0xC8, 0xC3, 0x00, 0xC8,
+        ],
+        false,
+    );
+    assert!(!known.stats.truncated);
+    assert!(known.instructions.keys().any(|loc| loc.addr == 0xC800));
+    assert!(known.unresolved.is_empty());
+
+    let cold = report(&[0xF3, 0x31, 0xF0, 0xDF, 0xC3, 0x00, 0xC8], false);
+    assert!(!cold.stats.truncated);
+    assert!(cold.instructions.keys().any(|loc| loc.addr == 4));
+    assert!(!cold.instructions.keys().any(|loc| loc.addr == 0xC800));
+    let targets: Vec<_> = cold
+        .unresolved
+        .iter()
+        .filter(|(_, kinds)| kinds.contains(&UnresolvedKind::RamUnknown))
+        .map(|(loc, _)| loc.addr)
+        .collect();
+    assert_eq!(
+        targets,
+        [0xC800],
+        "the direct RAM fetch must report its gap"
+    );
+}
