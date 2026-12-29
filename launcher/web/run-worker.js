@@ -3,14 +3,15 @@
 import { runStream } from './build.js';
 import { RingWriter } from './audio.js';
 import { EventRing, OverlayAssembler } from './events.js';
-import { dataScope, loadData, saveData, withPlayData } from './data.js';
+import { dataScope, loadData, saveData, saveLocation, withCartridgeFlash, withPlayData } from './data.js';
 
 onmessage = async ({ data: { bytes, sab, ring, files, events, transfer, transferPicker } }) => {
   const ctl = new Int32Array(sab);
   try {
     const module = await WebAssembly.compile(bytes);
     const scope = await dataScope(module, bytes);
-    postMessage(await withPlayData(scope, () => play({ module, scope, ctl, ring, files, events, transfer, transferPicker })));
+    postMessage(await withPlayData(scope, () => withCartridgeFlash(module, transfer, flash =>
+      play({ module, scope: { ...scope, ...flash }, ctl, ring, files, events, transfer, transferPicker }))));
   } catch (e) {
     postMessage({ error: String((e && e.stack) || e) });
   }
@@ -24,6 +25,7 @@ async function play({ module, scope, ctl, ring, files, events, transfer, transfe
       .then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
     const assets = font ? [['/assets/fonts/0.ttf', new Uint8Array(font)]] : [];
     const data = await loadData(scope, { lazy: true });
+    for (const id of scope.flashWriters) data.push([`/work/.relift-flash-writers/${id}`, new Uint8Array()]);
     // Older programs without a frame period use Game Boy timing.
     let frame = 1000 * 70224 / 4194304;
     let due = performance.now();
@@ -53,6 +55,7 @@ async function play({ module, scope, ctl, ring, files, events, transfer, transfe
       onRumble: (...rumble) => postMessage({ rumble }),
       durableData: !!saver,
       onData: (path, bytes, destination) => {
+        if (saveLocation(path, scope)?.transient) return true;
         if (!saver) {
           pendingSave = saveData(path, bytes ? bytes.slice() : null, scope, destination);
           return pendingSave;

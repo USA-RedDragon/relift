@@ -19,6 +19,7 @@
 
 mod case;
 mod imaging;
+mod reset;
 mod transfer_cart;
 
 use rustyboi_core_lib::audio::AudioOutput;
@@ -1215,6 +1216,52 @@ pub unsafe extern "C" fn rlgbd_load_save(h: *mut Rlgbd, data: *const u8, len: us
     } else {
         -1
     }
+}
+
+/// Import the separate MBC6 flash payload without touching the battery file.
+///
+/// # Safety
+/// `h` is a live exclusive device handle and `data` points to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_flash_import(
+    h: *mut std::ffi::c_void,
+    data: *const u8,
+    len: usize,
+) -> bool {
+    let data = unsafe { std::slice::from_raw_parts(data, len) };
+    me(h.cast())
+        .gb
+        .cartridge_mut()
+        .is_some_and(|cart| cart.import_save_flash(data).is_ok())
+}
+
+/// Export the separate MBC6 flash payload without touching the battery file.
+///
+/// # Safety
+/// `h` is a live exclusive device handle and `data` points to `len` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_flash_export(
+    h: *mut std::ffi::c_void,
+    data: *mut u8,
+    len: usize,
+) -> bool {
+    let data = unsafe { std::slice::from_raw_parts_mut(data, len) };
+    me(h.cast())
+        .gb
+        .cartridge()
+        .is_some_and(|cart| cart.export_save_flash(data).is_ok())
+}
+
+/// Takes the device's durable MBC6 change notification.
+///
+/// # Safety
+/// `h` is a live exclusive handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_flash_take_dirty(h: *mut Rlgbd) -> bool {
+    me(h)
+        .gb
+        .cartridge_mut()
+        .is_some_and(Cartridge::take_save_flash_dirty)
 }
 
 /// 1 while a CGB runs at double speed (KEY1 bit 7), else 0.

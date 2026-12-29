@@ -1,3 +1,5 @@
+import { saveLocation } from './data.js';
+
 let state, buffer, writable, created, parent, name;
 const decoder = new TextDecoder();
 
@@ -20,10 +22,9 @@ async function abort() {
 async function operation(command, length) {
   if (command === 1 || command === 4) {
     const { path, scope } = JSON.parse(decoder.decode(buffer.slice(0, length)));
-    const legacy = /^\/data\/(?:relift\/(?:games\/[^/]+\/)?)?settings\.json(?:\.tmp)?$/;
-    const root = scope.legacy && legacy.test(path) ? 'relift-data' : scope.root;
-    if (!root) throw new Error('No durable save destination');
-    const parts = path.split('/').filter(Boolean).slice(1);
+    const location = saveLocation(path, { ...scope, device: false });
+    if (!location?.root) throw new Error('No durable save destination');
+    const { root, parts } = location;
     name = parts.pop();
     parent = await (await navigator.storage.getDirectory()).getDirectoryHandle(root, { create: command === 1 });
     for (const part of parts) parent = await parent.getDirectoryHandle(part, { create: command === 1 });

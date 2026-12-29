@@ -55,6 +55,10 @@ rlgbd *rlgbd_new(uint32_t model, const uint8_t *rom, size_t len);
 /** @brief rlgbd_new with creation flags (RLGBD_NEW_*). */
 rlgbd *rlgbd_new_with(uint32_t model, const uint8_t *rom, size_t len, uint32_t flags);
 void rlgbd_free(rlgbd *h);
+/** @brief Separate MBC6 flash payload, independent of the battery ABI. */
+bool rlgbd_flash_import(void *h, const uint8_t *data, size_t len);
+bool rlgbd_flash_export(void *h, uint8_t *data, size_t len);
+bool rlgbd_flash_take_dirty(rlgbd *h);
 /** @brief The instruction boundary: the opcode to run (fetch charged, pc past it), or -1 when the boundary used the step. */
 int32_t rlgbd_begin(rlgbd *h);
 

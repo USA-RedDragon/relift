@@ -41,13 +41,19 @@ pub unsafe extern "C" fn rlgbcart_close(cart: *mut Cartridge) {
     }
 }
 
-/// Resets volatile mapper state and leaves persistent storage intact.
+/// Resets volatile mapper state. Returns 0 for clean, 1 for dirty, or
+/// -1/-2 if flash export/import failed and publication must stop.
 ///
 /// # Safety
 /// `cart` must be a live, exclusive cartridge handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rlgbcart_reset(cart: *mut Cartridge) {
-    unsafe { &mut *cart }.reset();
+pub unsafe extern "C" fn rlgbcart_reset(cart: *mut Cartridge) -> i32 {
+    let cart = unsafe { &mut *cart };
+    crate::reset::preserve(
+        cart,
+        Cartridge::export_save_flash,
+        Cartridge::import_save_flash,
+    )
 }
 
 /// Reads one cartridge bus byte; other device addresses return open bus.
@@ -92,4 +98,43 @@ pub unsafe extern "C" fn rlgbcart_sram(cart: *mut Cartridge, len: *mut usize) ->
     let bytes = unsafe { &mut *cart }.save_ram_mut();
     unsafe { len.write(bytes.len()) };
     bytes.as_mut_ptr()
+}
+
+/// Imports the durable MBC6 flash payload, leaving SRAM untouched.
+///
+/// # Safety
+/// `cart` is a live exclusive handle and `bytes` points to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbcart_flash_import(
+    cart: *mut std::ffi::c_void,
+    bytes: *const u8,
+    len: usize,
+) -> bool {
+    let cart = unsafe { &mut *cart.cast::<Cartridge>() };
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    cart.import_save_flash(bytes).is_ok()
+}
+
+/// Exports the durable MBC6 flash payload, leaving SRAM untouched.
+///
+/// # Safety
+/// `cart` is a live exclusive handle and `bytes` points to `len` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbcart_flash_export(
+    cart: *mut std::ffi::c_void,
+    bytes: *mut u8,
+    len: usize,
+) -> bool {
+    let cart = unsafe { &*cart.cast::<Cartridge>() };
+    let bytes = unsafe { std::slice::from_raw_parts_mut(bytes, len) };
+    cart.export_save_flash(bytes).is_ok()
+}
+
+/// Takes the change notification for the cartridge's durable flash.
+///
+/// # Safety
+/// `cart` is a live exclusive cartridge handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbcart_flash_take_dirty(cart: *mut Cartridge) -> bool {
+    unsafe { &mut *cart }.take_save_flash_dirty()
 }

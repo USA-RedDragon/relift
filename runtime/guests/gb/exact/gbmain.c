@@ -9,6 +9,7 @@
 #include "gameid.h"
 #include "wav.h"
 #include "gbmain.h"
+#include "../cart_flash.h"
 #include "exact_int.h"
 #include "frame_pacing.h"
 #include "picture.h"
@@ -73,6 +74,7 @@ typedef struct host {
     const char *save;
     uint8_t *saved;
     size_t saved_len;
+    rl_gb_flash_store flash;
     bool stats;
     const char *learn;
     int exit_code;
@@ -129,6 +131,9 @@ static uint8_t *read_file(const char *path, size_t *n) { return read_stream(fope
 
 static void save_now(host *H)
 {
+    if (H->flash.path[0] &&
+        !rl_gb_flash_flush(&H->flash, rlgbd_flash_take_dirty(H->h), H->h, rlgbd_flash_export))
+        rl_log(RL_LOG_WARN, "gb", "could not write the save %s", H->flash.path);
     if (!H->save || !*H->save)
         return;
     size_t n = rlgbd_save_size(H->h);
@@ -768,6 +773,8 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
         H.in_case = true;
     }
     /* --case clears H.save; --frames still runs with battery persistence. */
+    if (H.save && *H.save && !rl_gb_flash_open(&H.flash, p->flash_identity, H.h, rlgbd_flash_import))
+        rl_log(RL_LOG_WARN, "gb", "could not load the save %s; leaving it untouched", H.flash.path);
     load_save(&H);
     if (rl_touchpad_wanted())
         rl_ports_declare(color ? rl_gbc_ports_touchpad : rl_gb_ports_touchpad,
@@ -786,6 +793,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     if (!ra.c) {
         free(spec);
         free(H.saved);
+        rl_file_save_unlock(H.flash.lease);
         rlgbd_free(H.h);
         return code;
     }
@@ -812,6 +820,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     free(spec);
     free(H.wav_pcm);
     free(H.saved);
+    rl_file_save_unlock(H.flash.lease);
     rlgbd_free(H.h);
     return ret;
 }

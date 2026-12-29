@@ -2,6 +2,8 @@
 // written as the program changes files.
 const LEGACY = 'relift-data';
 const DEVICE = 'relift-settings-device';
+const CARTRIDGES = 'relift-cartridges';
+const flashPath = /^\/data\/relift\/(cartridges\/gb\/([0-9a-f]{64})\/mbc6\.flash)(\.-?\d+-\d+\.tmp)?$/;
 const deviceSettings = /^\/data\/relift\/settings\.json(?:\.tmp)?$/;
 const settings = /^\/data\/(?:relift\/(?:games\/[^/]+\/)?)?settings\.json(?:\.tmp)?$/;
 
@@ -27,6 +29,40 @@ export async function dataScope(module, bytes) {
 function rootFor(path, scope) {
   if (scope.device && deviceSettings.test(path)) return DEVICE;
   return scope.legacy && settings.test(path) ? LEGACY : scope.root;
+}
+
+export function saveLocation(path, scope) {
+  const flash = flashPath.exec(path);
+  if (flash) {
+    if (!scope.flashWriters?.includes(flash[2])) return null;
+    return flash[3] ? { transient: true } : { root: CARTRIDGES, parts: flash[1].split('/') };
+  }
+  const root = rootFor(path, scope);
+  return root ? { root, parts: path.split('/').filter(Boolean).slice(1) } : null;
+}
+
+export async function withCartridgeFlash(module, transfer, play) {
+  const ids = new Set();
+  for (const { name, kind } of WebAssembly.Module.exports(module)) {
+    const id = /^relift_mbc6_flash_([0-9a-f]{64})$/.exec(name);
+    if (kind === 'function' && id) ids.add(id[1]);
+  }
+  for (const bytes of transfer ?? []) {
+    if (!(bytes instanceof Uint8Array) || bytes[0x147] !== 0x20 || bytes[0x148] > 5 ||
+        bytes.length !== (0x8000 << bytes[0x148])) continue;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    ids.add(Array.from(digest, b => b.toString(16).padStart(2, '0')).join(''));
+  }
+  const flash = [...ids].sort();
+  function acquire(index, flashWriters) {
+    if (index === flash.length) return play({ flash, flashWriters });
+    const id = flash[index];
+    return navigator.locks.request(`relift:mbc6:${id}`, { ifAvailable: true }, lock =>
+      acquire(index + 1, lock ? [...flashWriters, id] : flashWriters));
+  }
+  if (!navigator.locks || !navigator.storage?.getDirectory || typeof Worker === 'undefined')
+    return play({ flash, flashWriters: [] });
+  return acquire(0, []);
 }
 
 function dataRoots(scope) {
@@ -92,7 +128,7 @@ async function walkData(root, d, prefix, scope, out, skip, lazy) {
   for await (const [name, handle] of d.entries()) {
     const path = prefix + name;
     if (handle.kind === 'directory') await walkData(root, handle, path + '/', scope, out, skip, lazy);
-    else if (rootFor(path, scope) === root && !skip?.test(path)) {
+    else if (!flashPath.test(path) && rootFor(path, scope) === root && !skip?.test(path)) {
       const file = await handle.getFile();
       if (lazy && file.size >= LAZY_DATA_BYTES) out.push([path, await lazyEntry(handle, file.size)]);
       else out.push([path, new Uint8Array(await file.arrayBuffer())]);
@@ -114,6 +150,15 @@ export async function loadData(scope, { lazy = false } = {}) {
   try {
     for (const root of dataRoots(scope)) {
       await walkData(root, await dir(root, [], true), '/data/', scope, out, undefined, lazy);
+    }
+    for (const id of scope.flash ?? []) {
+      if (!/^[0-9a-f]{64}$/.test(id)) continue;
+      try {
+        const folder = await dir(CARTRIDGES, ['cartridges', 'gb', id], false);
+        const file = await (await folder.getFileHandle('mbc6.flash')).getFile();
+        const bytes = file.size === 0x100101 ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array();
+        out.push([`/data/relift/cartridges/gb/${id}/mbc6.flash`, bytes]);
+      } catch (error) { if (error.name !== 'NotFoundError') throw error; }
     }
   } catch (error) {
     closeEntries(out);
@@ -153,9 +198,10 @@ export async function placeDisk(scope, sha256, bytes) {
 /** Queue a write or delete. Rename cleanup depends on a successful destination write. */
 export function saveData(path, bytes, scope = { legacy: true }, destination) {
   chain = chain.then(async () => {
-    const root = rootFor(path, scope);
-    if (!root) return false;
-    const parts = path.split('/').filter(Boolean).slice(1);
+    const location = saveLocation(path, scope);
+    if (!location) return false;
+    if (location.transient) return true;
+    const { root, parts } = location;
     const name = parts.pop();
     if (bytes === null) {
       if (destination && !(await destination)) return false;

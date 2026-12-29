@@ -9,6 +9,7 @@
 #include "channel.h"
 #include "exact_int.h"
 #include "gbmain.h"
+#include "../../guests/gb/cart_flash.h"
 #include "menu_host.h"
 #include "picture.h"
 #include "present.h"
@@ -27,6 +28,9 @@ extern const uint32_t rl_gb_ports_count;
 static rlgbd *device;
 static rl_gb_picture picture;
 static const rl_mods *mods;
+static const char *flash_identity;
+static rl_gb_flash_store flash_store;
+static bool flash_warned;
 static rl_ctx cpu;
 static uint8_t mem[65536];
 static uint32_t frames;
@@ -79,8 +83,19 @@ static bool flush_battery(void)
     return true;
 }
 
+static void flush_flash(void)
+{
+    if (!flash_store.path[0])
+        return;
+    bool ok = rl_gb_flash_flush(&flash_store, rlgbd_flash_take_dirty(device), device, rlgbd_flash_export);
+    if (!ok && !flash_warned)
+        fputs("relift: could not write cartridge save\n", stderr);
+    flash_warned = !ok;
+}
+
 static void flush_from_menu(void)
 {
+    flush_flash();
     if (!flush_battery())
         fputs("relift: could not write cartridge save\n", stderr);
 }
@@ -106,6 +121,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     (void)argc;
     (void)argv;
     mods = p->mods;
+    flash_identity = p->flash_identity;
     static const rl_guest_desc guest = {.name = "gb", .page_size = 4096, .address_bits = 16, .tick_hz = 4194304};
     if (rl_core_init(&guest, rl_sm83_cpu()) || p->rom_len <= 0x147)
         return 1;
@@ -231,6 +247,8 @@ int main(int argc, char **argv)
         return rl_finish_main(1);
     if (!start_battery())
         return rl_finish_main(1);
+    if (!rl_gb_flash_open(&flash_store, flash_identity, device, rlgbd_flash_import))
+        rl_log(RL_LOG_WARN, "gb", "could not load the save %s; leaving it untouched", flash_store.path);
     rl_wasm_menu_save(flush_from_menu);
     static const char *const controls[] = {"a", "b", "select", "start", "right", "left", "up", "down"};
     unsigned checkpoint = 0;
@@ -253,6 +271,7 @@ int main(int argc, char **argv)
         }
         if (++checkpoint == 120) {
             checkpoint = 0;
+            flush_flash();
             if (!flush_battery()) {
                 status = 1;
                 break;
@@ -260,6 +279,7 @@ int main(int argc, char **argv)
         }
     }
     /* Worker stop and normal end of input both arrive as channel EOF. */
+    flush_flash();
     if (!flush_battery() && !status)
         status = 1;
     rl_menu_set_picture_preview(NULL);

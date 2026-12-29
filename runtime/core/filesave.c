@@ -37,6 +37,9 @@
 #include <wchar.h>
 #else
 #include <unistd.h>
+#if !defined(__wasi__)
+#include <sys/file.h>
+#endif
 #if defined(__linux__)
 #include <linux/fs.h>
 #include <sys/syscall.h>
@@ -573,6 +576,57 @@ bool rl_file_save_make_parents(const char *path)
     free(copy);
     errno = error;
     return result;
+}
+
+intptr_t rl_file_save_try_lock(const char *path)
+{
+#if defined(__wasi__)
+    (void)path;
+    return 0;
+#elif defined(_WIN32)
+    if (!rl_file_save_make_parents(path))
+        return 0;
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return 0;
+    HANDLE h = CreateFileW(wide, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    free(wide);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    BY_HANDLE_FILE_INFORMATION info;
+    OVERLAPPED at = {0};
+    if (!GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
+        !LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)) {
+        CloseHandle(h);
+        return 0;
+    }
+    return (intptr_t)h;
+#else
+    if (!rl_file_save_make_parents(path))
+        return 0;
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (fd < 0)
+        return 0;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || flock(fd, LOCK_EX | LOCK_NB)) {
+        close(fd);
+        return 0;
+    }
+    return (intptr_t)fd + 1;
+#endif
+}
+
+void rl_file_save_unlock(intptr_t lease)
+{
+    if (!lease)
+        return;
+#if defined(_WIN32)
+    CloseHandle((HANDLE)lease);
+#elif !defined(__wasi__)
+    close((int)(lease - 1));
+#endif
 }
 
 FILE *rl_file_save_open(const char *path)

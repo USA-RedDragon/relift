@@ -279,7 +279,18 @@ pub fn build(
     };
     tk.prepare_cross(&name, 0)?;
     let cross = tk.cross_name();
-    let marker = wasi.then(|| wasi_save_marker(relift_stage::sha256(&p.rom)));
+    let original = (wasi || p.rom.get(0x147) == Some(&0x20)).then(|| relift_stage::sha256(&p.rom));
+    let mut marker = original.filter(|_| wasi).map(wasi_save_marker);
+    let flash_identity = original
+        .filter(|_| p.rom.get(0x147) == Some(&0x20))
+        .map(|id| relift_stage::hex(&id));
+    if let (Some(marker), Some(id)) = (&mut marker, &flash_identity) {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            marker,
+            "__attribute__((export_name(\"relift_mbc6_flash_{id}\"))) void rl_gb_flash_id(void) {{}}"
+        );
+    }
     let manifest = tk.manifest()?;
     let plan = genie::plan(&manifest, &p.rom)?;
     let digest = plan.as_ref().map(|plan| plan.digest);
@@ -483,6 +494,7 @@ pub fn build(
                     title: &name,
                     model: &p.model,
                     save,
+                    flash_identity: flash_identity.as_deref(),
                     remapped_lower: report.remapped_lower,
                     entry: tk.entry(),
                     learn: &if wasi {

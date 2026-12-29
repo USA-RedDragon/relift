@@ -1540,6 +1540,10 @@ RL_RUNTIME_API wchar_t *rl_file_save_wide_path(const char *path);
 #endif
 /** @brief Create missing parent directories of a save path in save-path encoding. */
 RL_RUNTIME_API bool rl_file_save_make_parents(const char *path);
+/** @brief Nonblocking exclusive lock on a stable sidecar inode. Zero on failure. */
+RL_RUNTIME_API intptr_t rl_file_save_try_lock(const char *path);
+/** @brief Close the lock handle; zero has no effect. Do not unlink the inode. */
+RL_RUNTIME_API void rl_file_save_unlock(intptr_t lease);
 /** @brief Atomically write a whole image, creating parent directories as needed. */
 RL_RUNTIME_API rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len);
 /** @brief Like rl_file_save_write, but fails if any entry already occupies path. */

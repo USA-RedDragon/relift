@@ -908,6 +908,8 @@ pub struct Program<'a> {
     pub learn: &'a str,
     /// Whether discovery emitted bank-aware lower-window code.
     pub remapped_lower: bool,
+    /// Digest of the unpatched MBC6 cartridge, when present.
+    pub flash_identity: Option<&'a str>,
 }
 
 /// The configured save filename, or a native ROM path whose extension is replaced at launch.
@@ -1409,9 +1411,12 @@ pub fn program_c_with_mods(
     } else {
         ""
     };
+    let flash = p.flash_identity.map_or_else(String::new, |id| {
+        format!("    prog.flash_identity = {};\n", c_string(id))
+    });
     let _ = write!(
         t,
-        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u, {} }};\n{lower}    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u, {} }};\n{lower}{flash}    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         units.iter().filter(listed).count(),
         c_string(p.title),
         c_string(p.model),
@@ -1580,6 +1585,7 @@ mod tests {
                 entry: Entry::Main,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(
@@ -1816,6 +1822,7 @@ mod tests {
                 entry: Entry::Main,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(
@@ -1962,6 +1969,7 @@ mod tests {
                 entry: Entry::Main,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(prog.contains("{ 0xc000u, 0xc3u, gb_ram_c000 },"), "{prog}");
@@ -1986,6 +1994,7 @@ mod tests {
                 entry: Entry::Main,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(
@@ -2011,6 +2020,7 @@ mod tests {
                 entry: Entry::Main,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(
@@ -2040,6 +2050,7 @@ mod tests {
                 entry: Entry::Android,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(c.contains("int SDL_main(int argc, char **argv)"), "{c}");
@@ -2070,6 +2081,7 @@ mod tests {
                 entry: Entry::Ios,
                 learn: "",
                 remapped_lower: false,
+                flash_identity: None,
             },
         );
         assert!(c.contains("int rl_ios_main(int argc, char **argv)"), "{c}");

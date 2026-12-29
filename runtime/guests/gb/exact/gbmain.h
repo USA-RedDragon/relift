@@ -91,6 +91,8 @@ typedef struct rl_gb_program {
     const rl_mods *mods;
     /** @brief The lift emitted code for a remappable lower ROM window. */
     uint8_t remapped_lower;
+    /** @brief SHA-256 of the original MBC6 ROM, or NULL for other cartridges. */
+    const char *flash_identity;
 } rl_gb_program;
 
 /**

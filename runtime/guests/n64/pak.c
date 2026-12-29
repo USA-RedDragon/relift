@@ -9,6 +9,7 @@
  */
 #include "n64_int.h"
 #if defined(RL_N64_GB_CART)
+#include "../gb/cart_flash.h"
 #include "transfer_cart.h"
 #endif
 
@@ -53,6 +54,8 @@ struct n64_transfer {
     uint8_t *ram;
 #if defined(RL_N64_GB_CART)
     rlgbcart *shared;
+    rl_gb_flash_store flash;
+    bool has_flash;
 #endif
     unsigned mapper, rom_bank, high;
     bool ram_enabled, ram_mode, multicart, has_clock, rumble_board, battery, dirty, save_blocked;
@@ -67,8 +70,13 @@ static void transfer_free(n64_pak *p)
 {
     if (p->transfer) {
 #if defined(RL_N64_GB_CART)
-        if (p->transfer->shared)
+        if (p->transfer->shared) {
+            n64_transfer *c = p->transfer;
+            if (c->flash.pending && !rl_gb_flash_flush(&c->flash, false, c->shared, rlgbcart_flash_export))
+                rl_log(RL_LOG_WARN, "n64", "could not write the save %s", c->flash.path);
+            rl_file_save_unlock(c->flash.lease);
             rlgbcart_close(p->transfer->shared);
+        }
         else
 #endif
             free(p->transfer->ram);
@@ -172,6 +180,9 @@ static n64_transfer *transfer_image(FILE *f)
         (void)rlgbcart_sram(c->shared, &c->ram_size);
         c->battery = true;
         rl_data_sha256(c->rom, bytes, c->identity);
+        c->has_flash = type == 0x20;
+        if (c->has_flash && !rl_gb_flash_open(&c->flash, c->identity, c->shared, rlgbcart_flash_import))
+            rl_log(RL_LOG_WARN, "n64", "could not load the save %s; leaving it untouched", c->flash.path);
         return c;
     }
 #endif
@@ -206,7 +217,13 @@ static void transfer_reset(n64_transfer *c)
 {
 #if defined(RL_N64_GB_CART)
     if (c->shared) {
-        rlgbcart_reset(c->shared);
+        int32_t result = rlgbcart_reset(c->shared);
+        if (result < 0) {
+            c->flash.writable = false;
+            rl_log(RL_LOG_WARN, "n64", "Transfer Pak flash %s failed on reset; leaving the save untouched",
+                   result == -1 ? "export" : "import");
+        }
+        c->flash.pending |= result != 0;
         return;
     }
 #endif
@@ -322,6 +339,10 @@ static void transfer_cart_write(n64_transfer *c, unsigned addr, uint8_t byte, ui
             c->dirty = true;
             c->changed = tick;
         }
+        if (c->has_flash && rlgbcart_flash_take_dirty(c->shared)) {
+            c->flash.pending = true;
+            c->changed = tick;
+        }
         return;
     }
 #endif
@@ -365,7 +386,13 @@ bool rl_n64_transfer_save_dirty(const rl_n64 *m, uint64_t *changed)
     bool dirty = false;
     for (unsigned i = 0; i < 4; ++i) {
         const n64_transfer *c = m->pif.pak[i].transfer;
-        if (c && c->dirty) {
+        if (!c)
+            continue;
+        bool pending = c->dirty;
+#if defined(RL_N64_GB_CART)
+        pending |= c->flash.pending;
+#endif
+        if (pending) {
             dirty = true;
             if (changed && c->changed > *changed)
                 *changed = c->changed;
@@ -439,6 +466,16 @@ int rl_n64_transfer_save(rl_n64 *m, const char *base, bool write)
         if (!write)
             transfer_load(&m->pif.pak[i], i);
         n64_transfer *c = m->pif.pak[i].transfer;
+#if defined(RL_N64_GB_CART)
+        if (write && c && c->flash.pending) {
+            if (rl_gb_flash_flush(&c->flash, false, c->shared, rlgbcart_flash_export))
+                saved++;
+            else {
+                failed = true;
+                rl_log(RL_LOG_WARN, "n64", "could not write the save %s", c->flash.path);
+            }
+        }
+#endif
         if (!c || !c->battery || (write && !c->dirty))
             continue;
         if (c->save_blocked) {

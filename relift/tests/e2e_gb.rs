@@ -840,6 +840,189 @@ fn a_release_build_reports_unlifted_code_copied_from_a_runtime_bank() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn lifted_mbc6_flash_reloads_without_changing_battery_bytes() {
+    use std::fs;
+    use std::io::Read as _;
+    use std::process::{Output, Stdio};
+
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-mbc6-flash");
+    let cache = root.join("cache");
+    let project = root.join("sample");
+    let image = root.join("fixture.gb");
+    let save = root.join("fixture.sav");
+    let user_data = root.join("data");
+    fs::create_dir(&project).unwrap();
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x20,
+        ram_size: 3,
+        ..synth::Spec::default()
+    });
+    rom[..0x100].fill(0xd3);
+    rom[0x150..].fill(0xff);
+    let mut code = vec![];
+    let store = |code: &mut Vec<u8>, [lo, hi]: [u8; 2], value| {
+        code.extend([0x3e, value, 0xea, lo, hi]);
+    };
+    for (addr, value) in [
+        (0x0c00u16, 1),
+        (0x1000, 1),
+        (0x2000, 1),
+        (0x2800, 8),
+        (0x3000, 2),
+        (0x3800, 8),
+    ] {
+        store(&mut code, addr.to_le_bytes(), value);
+    }
+    code.extend([
+        0x06, b'Y', 0xfa, 0x37, 0x40, 0xfe, 0x6c, 0x28, 32, 0x06, b'N',
+    ]);
+    for (addr, value) in [
+        (0x7555u16, 0xaa),
+        (0x4aaa, 0x55),
+        (0x7555, 0xa0),
+        (0x4037, 0x6c),
+        (0x4037, 0),
+        (0x4000, 0xf0),
+    ] {
+        store(&mut code, addr.to_le_bytes(), value);
+    }
+    code.extend([
+        0xfa, 0x37, 0x40, 0xfe, 0x6c, 0x28, 2, 0x06, b'X', 0x78, 0xe0, 1, 0x3e, 0x81, 0xe0, 2,
+        0x18, 0xfe,
+    ]);
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    synth::fix_checksums(&mut rom);
+    let digest = relift_stage::sha256_hex(&rom);
+    let flash = user_data.join(format!("relift/cartridges/gb/{digest}/mbc6.flash"));
+    relift_cache::write_if_changed(&image, &rom).unwrap();
+    let battery = vec![0x69; 0x8000];
+    relift_cache::write_if_changed(&save, &battery).unwrap();
+    let cache_arg = cache.to_str().unwrap();
+    for args in [
+        vec!["--cache-dir", cache_arg, "import", image.to_str().unwrap()],
+        vec!["--cache-dir", cache_arg, "-j", "1", "build"],
+    ] {
+        let out = tiny::relift(&project, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let executable = cache.join("projects/sample/build/host/sample");
+    let args = [
+        "--headless",
+        "--no-audio",
+        "--no-learn",
+        "--frames",
+        "4",
+        "--save",
+        save.to_str().unwrap(),
+    ];
+    let check = |out: Output, serial| {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.lines().any(|s| s.ends_with(serial)),
+            "{out:?}"
+        );
+        assert_eq!(fs::read(&save).unwrap(), battery, "legacy SRAM changed");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let run = |serial| {
+        check(
+            relift_proc::command(&executable)
+                .args(args)
+                .env("XDG_DATA_HOME", &user_data)
+                .output()
+                .unwrap(),
+            serial,
+        )
+    };
+    run(" serial N");
+    let bytes = fs::read(&flash).expect("programmed MBC6 flash was not saved");
+    assert_eq!(bytes.len(), 0x100101);
+    assert_eq!(bytes[0x2037], 0x6c);
+    assert_eq!(bytes[0x2036], 0xff);
+    assert_eq!(bytes[bytes.len() - 1], 0);
+    run(" serial Y");
+    assert_eq!(fs::read(&flash).unwrap(), bytes);
+
+    let mut erased = bytes.clone();
+    erased[0x2037] = 0xff;
+    relift_cache::write_if_changed(&flash, &erased).unwrap();
+    let anchor = flash.with_extension("flash.lock");
+    let mut owner = relift_proc::command("flock")
+        .args(["-F", "-n"])
+        .arg(anchor)
+        .args(["sh", "-c", "printf x; read -r line"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("lock holder starts");
+    let mut ready = [0];
+    owner
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut ready)
+        .unwrap();
+    assert_eq!(ready, [b'x']);
+    let blocked = run(" serial N");
+    let old_while_locked = fs::read(&flash).unwrap();
+    owner.kill().unwrap();
+    assert!(!owner.wait().unwrap().success());
+    assert!(
+        blocked.contains("could not write the save") && blocked.contains("mbc6.flash"),
+        "{blocked}"
+    );
+    assert_eq!(old_while_locked, erased, "contender changed the owner file");
+
+    let limited = relift_proc::command("python3")
+        .args(["-I", "-c", "import os,resource,signal,sys; resource.setrlimit(resource.RLIMIT_FSIZE,(65536,65536)); signal.signal(signal.SIGXFSZ,signal.SIG_IGN); os.execv(sys.argv[1],sys.argv[1:])"])
+        .arg(&executable)
+        .args(args)
+        .env("XDG_DATA_HOME", &user_data)
+        .output()
+        .unwrap();
+    let limited = check(limited, " serial N");
+    assert!(
+        limited.contains("could not write the save") && limited.contains("mbc6.flash"),
+        "{limited}"
+    );
+    assert_eq!(
+        fs::read(&flash).unwrap(),
+        erased,
+        "failed temporary write replaced the old flash"
+    );
+    run(" serial N");
+    assert_eq!(
+        fs::read(&flash).unwrap(),
+        bytes,
+        "crashed owner left the next writer blocked"
+    );
+    let mut bad_lock = erased;
+    *bad_lock.last_mut().unwrap() = 2;
+    for malformed in [&bad_lock[..17], &bad_lock] {
+        relift_cache::write_if_changed(&flash, malformed).unwrap();
+        let warning = run(" serial N");
+        assert!(
+            warning.contains("leaving it untouched") && warning.contains("mbc6.flash"),
+            "{warning}"
+        );
+        assert_eq!(
+            fs::read(&flash).unwrap(),
+            malformed,
+            "invalid flash was overwritten"
+        );
+    }
+}
+
 #[test]
 fn game_genie_is_applied_to_lifted_opcodes_and_matching_mapped_reads() {
     use std::fs;
