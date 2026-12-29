@@ -3,6 +3,10 @@
 
 #include "linux_priv.h"
 
+enum {
+    LX_KEY_EDQUOT = 122, LX_KEY_ENOKEY = 126, LX_KEY_EEXPIRED = 127, LX_KEY_EREVOKED = 128,
+};
+
 /** @brief Shared Linux key-management syscall numbers. */
 enum {
     NR_add_key = 217,

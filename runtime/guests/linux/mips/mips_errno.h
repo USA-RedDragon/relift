@@ -3,6 +3,7 @@
 
 #include "abi.h"
 #include "abi_mips_linux.h"
+#include "sys_keys.h"
 
 static inline uint32_t lx_mips_errno_lookup(uint32_t e)
 {
@@ -22,6 +23,8 @@ static inline uint32_t lx_mips_errno_lookup(uint32_t e)
         { L_ETOOMANYREFS, 144 }, { L_ETIMEDOUT, 145 }, { L_ECONNREFUSED, 146 },
         { L_EHOSTDOWN, 147 }, { L_EHOSTUNREACH, 148 }, { L_EALREADY, 149 },
         { L_EINPROGRESS, 150 }, { L_ECANCELED, 158 },
+        { LX_KEY_EDQUOT, 1133 }, { LX_KEY_ENOKEY, 161 },
+        { LX_KEY_EEXPIRED, 162 }, { LX_KEY_EREVOKED, 163 },
     };
     for (unsigned i = 0; i < sizeof table / sizeof *table; ++i)
         if (e == table[i].canonical)

@@ -7,6 +7,7 @@
 #include "mips_open.h"
 #include "mips_signals.h"
 #include "sys_fs.h"
+#include "sys_keys.h"
 #include "sys_proc.h"
 #include <string.h>
 
@@ -475,6 +476,9 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4160, 6141, 5141}, NR_sched_setscheduler, MARG_DIRECT},
         {{4271, 6234, 5230}, NR_mq_open, MARG_MQ_OPEN},
         {{4272, 6235, 5231}, NR_mq_unlink, MARG_DIRECT},
+        {{4280, 6243, 5239}, NR_add_key, MARG_FIVE},
+        {{4281, 6244, 5240}, NR_request_key, MARG_DIRECT},
+        {{4282, 6245, 5241}, NR_keyctl, MARG_FIVE},
         {{4273, 6236, 5232}, NR_mq_timedsend, MARG_MQ_TIME},
         {{4274, 6237, 5233}, NR_mq_timedreceive, MARG_MQ_TIME},
         {{4275, 6238, 5234}, NR_mq_notify, MARG_DIRECT},

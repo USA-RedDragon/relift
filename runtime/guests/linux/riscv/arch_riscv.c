@@ -4,6 +4,7 @@
 #include "linux_priv.h"
 #include "lxmisc.h"
 #include "sys_fs.h"
+#include "sys_keys.h"
 #include "sys_proc.h"
 
 #ifdef RL_LINUX_RV32
@@ -353,6 +354,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 214: return lx_dispatch(c, mem, NR_brk, a);
     case 215: return lx_dispatch(c, mem, NR_munmap, a);
     case 216: return lx_dispatch(c, mem, NR_mremap, a);
+    case 217: return lx_dispatch(c, mem, NR_add_key, a);
+    case 218: return lx_dispatch(c, mem, NR_request_key, a);
+    case 219: return lx_dispatch(c, mem, NR_keyctl, a);
     case NR_setuid:
     case NR_setgid:
     case NR_setreuid:

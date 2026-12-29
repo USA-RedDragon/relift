@@ -1013,6 +1013,57 @@ TEST(mips_aio_mask_time64)
 }
 #endif
 
+#if defined(RL_MQ_MIPS) || defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
+TEST(process_keyring_round_trip)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t add = 217;
+#if defined(RL_MQ_MIPS)
+    const mq_abi *abi = queue_abi();
+    CHECK(abi != NULL);
+    add = abi->open == 4271 ? 4280 : abi->open == 6234 ? 6243 : 5239;
+    if (add == 4280) {
+        lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+        CHECK(lx_put_u32(lx_arch_sp(c) + 16, (uint32_t)-2));
+    }
+#elif defined(RL_MQ_PPC)
+    add = 269;
+#endif
+    memcpy(mem + NAME, "user", 5);
+    memcpy(mem + ATTR, "relift.synthetic", sizeof "relift.synthetic");
+    memcpy(mem + SEND, "\1\0\3\4", 4);
+    uint64_t ring = (uint32_t)-2;
+    uint64_t lookup[6] = { NAME, ATTR };
+    int64_t id = lx_arch_syscall(c, mem, add, (uint64_t[6]){ NAME, ATTR, SEND, 4, ring });
+    CHECK(id > 0 && id <= INT32_MAX);
+    uint64_t serial = (uint64_t)id;
+    if (add == 4280)
+        CHECK(lx_put_u32(lx_arch_sp(c) + 16, 0));
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 1, lookup), id);
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 2, (uint64_t[6]){ 10, ring, NAME, ATTR }), id);
+    uint64_t fetch[6] = { 11, serial, RECEIVE, 4 };
+    mem[RECEIVE + 4] = 0xa5;
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 2, fetch), 4);
+    CHECK_EQ(memcmp(mem + RECEIVE, mem + SEND, 4), 0);
+    CHECK_EQ(mem[RECEIVE + 4], 0xa5);
+    memcpy(mem + SEND, "abc", 3);
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 2, (uint64_t[6]){ 2, serial, SEND, 3 }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 2, fetch), 3);
+    CHECK_EQ(memcmp(mem + RECEIVE, "abc", 3), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 2, (uint64_t[6]){ 9, serial, ring }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, add + 1, lookup), -126);
+#if defined(RL_MQ_MIPS)
+    lx_arch_sys_restart(c, add + 1, lookup);
+    CHECK_EQ(lx_syscall_entry(c, mem), RL_OK);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], 161);
+#endif
+    drop_dir();
+}
+#endif
+
 TEST(mq_wake_receiver_time64)
 {
     if (lx_arch_word == 4)
