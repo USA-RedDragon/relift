@@ -42,5 +42,8 @@ void rl_orbis_gfx10_tile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *til
                               size_t stride, uint32_t width, uint32_t height);
 void rl_orbis_gfx10_detile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *linear, size_t stride,
                                 const uint8_t *tile, uint32_t width, uint32_t height);
+void rl_orbis_gfx10_detile_64kb(const rl_orbis_gfx10_layout *layout, uint8_t *linear, size_t stride,
+                                const uint8_t *tile, uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes,
+                                uint16_t tile_origin);
 
 #endif

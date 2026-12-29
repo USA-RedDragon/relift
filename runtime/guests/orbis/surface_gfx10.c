@@ -133,3 +133,39 @@ void rl_orbis_gfx10_detile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *l
 {
     rgba8_block(layout, linear, tile, stride, width, height, false);
 }
+
+static inline void detile_runs(const rl_orbis_gfx10_layout *layout, uint8_t *restrict linear, size_t stride,
+                               const uint8_t *restrict tile, uint32_t width, uint32_t height, uint32_t bytes, uint32_t run,
+                               uint16_t tile_bias)
+{
+    uint32_t full = width & ~(run - 1);
+    for (uint32_t y = 0; y < height; y++) {
+        uint8_t *dst = linear + y * stride;
+        uint32_t row = layout->y[y] ^ tile_bias;
+        for (uint32_t x = 0; x < full; x += run)
+            memcpy(dst + x * bytes, tile + (row ^ layout->x[x]), run * bytes);
+        if (full < width)
+            memcpy(dst + full * bytes, tile + (row ^ layout->x[full]), (width - full) * bytes);
+    }
+}
+
+void rl_orbis_gfx10_detile_64kb(const rl_orbis_gfx10_layout *layout, uint8_t *linear, size_t stride,
+                                const uint8_t *tile, uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes,
+                                uint16_t tile_origin)
+{
+    uint16_t tile_bias = tile_origin ^ layout->y[0];
+    if (mode == RL_ORBIS_64KB_R_X && bytes == 4)
+        detile_runs(layout, linear, stride, tile, width, height, 4, 4, tile_bias);
+    else if (bytes == 16)
+        detile_runs(layout, linear, stride, tile, width, height, 16, 1, tile_bias);
+    else if (bytes == 8)
+        detile_runs(layout, linear, stride, tile, width, height, 8, 2, tile_bias);
+    else if (bytes == 4)
+        detile_runs(layout, linear, stride, tile, width, height, 4, 2, tile_bias);
+    else if (bytes == 2)
+        detile_runs(layout, linear, stride, tile, width, height, 2, 2, tile_bias);
+    else if (mode == RL_ORBIS_64KB_R_X)
+        detile_runs(layout, linear, stride, tile, width, height, 1, 8, tile_bias);
+    else
+        detile_runs(layout, linear, stride, tile, width, height, 1, 2, tile_bias);
+}

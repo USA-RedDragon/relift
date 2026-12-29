@@ -1223,6 +1223,101 @@ TEST(pm4_gfx10_tile_alpha)
     CHECK_EQ(tile_stages, 1);
 }
 
+static uint64_t unreadable_depth_page;
+
+static bool read_depth_with_gap(uint64_t addr, void *dst, size_t n)
+{
+    if (addr < unreadable_depth_page + RL_ORBIS_PAGE && addr + n > unreadable_depth_page) {
+        tile_reads++;
+        return false;
+    }
+    return read_tile(addr, dst, n);
+}
+
+TEST(pm4_gfx10_odd_tiled_depth_load)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { WIDTH = 127, HEIGHT = 125, PITCH = 128, MASK = 0xcb, TILE = 65536 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_tile;
+    p->write = write_tile;
+    p->publish = merge_tile;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = WIDTH, .height = HEIGHT,
+                    .max_depth = 1, .right = WIDTH, .bottom = HEIGHT }, .depth = { .test = true, .compare = 1 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    d.color[0].image = (rl_orbis_attachment){ BASE + TILE, WIDTH, HEIGHT, 4 * PITCH, 4, RL_ORBIS_64KB_R_X, MASK, PITCH };
+    d.depth.image = (rl_orbis_attachment){ BASE + 2 * TILE, WIDTH, HEIGHT, 4 * PITCH, 4, RL_ORBIS_64KB_Z_X, MASK, PITCH };
+    d.color[0].write_mask = 8;
+    uint8_t *color = (uint8_t *)g_mem + TILE, *depth = color + TILE;
+    memset(color, 0x27, TILE);
+    memset(depth, 0x98, TILE);
+    for (unsigned y = 0; y < HEIGHT; y++) {
+        for (unsigned x = 0; x < WIDTH; x++) {
+            uint64_t off;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 4, PITCH, x, y, MASK, &off));
+            float z = (x ^ y) & 1u ? .75f : .25f;
+            memcpy(depth + off, &z, sizeof z);
+        }
+    }
+    uint8_t before[TILE];
+    memcpy(before, depth, sizeof before);
+    tile_reads = tile_writes = 0;
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(tile_writes, 1);
+    CHECK(!memcmp(depth, before, sizeof before));
+    for (unsigned y = 0; y < PITCH; y++) {
+        for (unsigned x = 0; x < PITCH; x++) {
+            uint64_t off;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, PITCH, x, y, MASK, &off));
+            CHECK_EQ(color[off + 3], x < WIDTH && y < HEIGHT && ((x ^ y) & 1u) ? 255 : 0x27);
+        }
+    }
+    CHECK_EQ(tile_reads, 2);
+    uint8_t color_after[TILE];
+    memcpy(color_after, color, sizeof color_after);
+    enum { SMALL_W = 7, SMALL_H = 5 };
+    d.raster.width = d.raster.right = d.color[0].image.width = d.depth.image.width = SMALL_W;
+    d.raster.height = d.raster.bottom = d.color[0].image.height = d.depth.image.height = SMALL_H;
+    p->read = read_depth_with_gap;
+    unreadable_depth_page = BASE + 2 * TILE;
+    tile_reads = tile_writes = 0;
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(tile_reads, 2 + SMALL_H * ((SMALL_W + 1) / 2));
+    CHECK_EQ(tile_writes, 0);
+    CHECK(!memcmp(depth, before, sizeof before));
+    CHECK(!memcmp(color, color_after, sizeof color_after));
+
+    uint64_t off;
+    CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 4, PITCH, SMALL_W - 1, SMALL_H - 1, MASK, &off));
+    unreadable_depth_page = (BASE + 2 * TILE + off) & ~(uint64_t)(RL_ORBIS_PAGE - 1);
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(strstr(p->error, "guest depth target read failed"));
+    char refusal[sizeof p->error];
+    memcpy(refusal, p->error, sizeof refusal);
+    p->error[0] = '\0';
+    p->publish = NULL;
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(!strcmp(p->error, refusal));
+    CHECK_EQ(tile_writes, 0);
+    CHECK(!memcmp(depth, before, sizeof before));
+    CHECK(!memcmp(color, color_after, sizeof color_after));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_rectangle_partial_vertex_wait)
 {
     CHECK(rl_orbis_draw_require());

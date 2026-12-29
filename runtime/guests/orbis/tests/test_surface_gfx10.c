@@ -69,6 +69,50 @@ TEST(pm4_gfx10_transfer_offsets)
     }
 }
 
+TEST(pm4_gfx10_64kb_detile_all_formats)
+{
+    static uint8_t tile[65536], expected[65536 + 256], actual[65536 + 256];
+    const uint32_t modes[] = { 27, 27, 27, 27, 24, 24, 24 };
+    const uint32_t sizes[] = { 1, 4, 8, 16, 1, 2, 4 };
+    for (unsigned i = 0; i < sizeof tile; i++)
+        tile[i] = (uint8_t)(i ^ (i >> 6) ^ (i >> 13));
+    for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+        uint32_t mode = modes[i], bytes = sizes[i];
+        uint32_t th = bytes == 1 ? 256 : bytes >= 8 ? 64 : 128, tw = 65536 / th / bytes;
+        size_t stride = tw * bytes + 1;
+        for (unsigned edge = 0; edge < tw + 64; edge++) {
+            unsigned w = 1 + edge % tw;
+            unsigned h = w == tw ? th : th - w % th;
+            uint32_t mask = edge & 0xcfu;
+            if (edge >= tw) {
+                unsigned n = edge - tw;
+                mask = (n & 15u) | ((n & 48u) << 2);
+                w = tw - n % 8;
+                h = th - n % 17;
+            }
+            rl_orbis_gfx10_layout layout;
+            CHECK(rl_orbis_gfx10_layout_init(&layout, mode, bytes, 3 * tw, mask));
+            unsigned tiles = edge < tw ? 1 : 4;
+            for (unsigned t = 0; t < tiles; t++) {
+                unsigned left = (t & 1u) * tw, top = (t >> 1) * th;
+                uint64_t start;
+                CHECK(rl_orbis_gfx10_address(&layout, left, top, &start));
+                memset(expected, 0xb1, sizeof expected);
+                memset(actual, 0xb1, sizeof actual);
+                for (unsigned y = 0; y < h; y++) {
+                    for (unsigned x = 0; x < w; x++) {
+                        uint64_t off;
+                        CHECK(rl_orbis_gfx10_offset(mode, bytes, 3 * tw, x + left, y + top, mask, &off));
+                        memcpy(expected + y * stride + x * bytes, tile + (off & 65535), bytes);
+                    }
+                }
+                rl_orbis_gfx10_detile_64kb(&layout, actual, stride, tile, w, h, mode, bytes, (uint16_t)start);
+                CHECK(!memcmp(actual, expected, sizeof expected));
+            }
+        }
+    }
+}
+
 TEST(pm4_gfx10_rgba8_block_transfers)
 {
     static uint8_t linear[131072], block[65536], expected[65536], back[131072];

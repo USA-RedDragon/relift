@@ -921,10 +921,11 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
 static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_t *before,
                            const uint8_t *after, uint8_t *tile, const rl_orbis_gfx10_layout *layout)
 {
-    const uint32_t size = 65536;
+    const uint32_t size = 65536, bpp = a->bytes_per_pixel;
+    const size_t stride = (size_t)a->width * bpp;
     uint8_t *next = tile + size;
-    for (uint32_t top = 0; top < a->height; top += 128) {
-        for (uint32_t left = 0; left < a->width; left += 128) {
+    for (uint32_t top = 0; top < a->height; top += layout->height) {
+        for (uint32_t left = 0; left < a->width; left += layout->width) {
             uint64_t offset;
             if (!rl_orbis_gfx10_address(layout, left, top, &offset))
                 return false;
@@ -932,26 +933,26 @@ static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, 
             if (a->address > UINT64_MAX - base - (size - 1))
                 return false;
             uint64_t addr = a->address + base;
-            uint32_t w = a->width - left < 128 ? a->width - left : 128;
-            uint32_t h = a->height - top < 128 ? a->height - top : 128;
+            uint32_t w = a->width - left < layout->width ? a->width - left : layout->width;
+            uint32_t h = a->height - top < layout->height ? a->height - top : layout->height;
             if (!after) {
                 if (!p->read(addr, tile, size))
                     return false;
             } else {
                 uint32_t row = 0;
                 for (; row < h; row++) {
-                    size_t i = ((size_t)(top + row) * a->width + left) * 4;
-                    if (memcmp(before + i, after + i, w * 4))
+                    size_t i = (size_t)(top + row) * stride + left * bpp;
+                    if (memcmp(before + i, after + i, w * bpp))
                         break;
                 }
                 if (row == h)
                     continue;
-                if (w != 128 || h != 128)
+                if (w != layout->width || h != layout->height)
                     memset(tile, 0, 2 * size);
             }
-            size_t i = ((size_t)top * a->width + left) * 4, stride = (size_t)a->width * 4;
+            size_t i = (size_t)top * stride + left * bpp;
             if (!after) {
-                rl_orbis_gfx10_detile_rgba8(layout, before + i, stride, tile, w, h);
+                rl_orbis_gfx10_detile_64kb(layout, before + i, stride, tile, w, h, a->mode, bpp, (uint16_t)offset);
             } else {
                 rl_orbis_gfx10_tile_rgba8(layout, tile, before + i, stride, w, h);
                 rl_orbis_gfx10_tile_rgba8(layout, next, after + i, stride, w, h);
@@ -1016,8 +1017,10 @@ static bool transfer(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_
     if (a->mode && a->mode != RL_ORBIS_CI_DEPTH_1D &&
         (!bpp || !rl_orbis_gfx10_layout_init(&layout, a->mode, bpp, a->pitch / bpp, a->pipe_bank_xor)))
         return false;
-    if (p->publish && a->mode == RL_ORBIS_64KB_R_X && bpp == 4 && !origin_x && !origin_y &&
-        a->width <= a->pitch / 4 && a->height <= UINT32_MAX - 128) {
+    bool rgba8 = a->mode == RL_ORBIS_64KB_R_X && bpp == 4;
+    if (p->publish && (rgba8 || (!after && (a->mode == RL_ORBIS_64KB_R_X || a->mode == RL_ORBIS_64KB_Z_X))) &&
+        !origin_x && !origin_y && a->width <= layout.pitch && a->height <= UINT32_MAX - layout.height &&
+        (rgba8 || (!(a->pitch % bpp) && !(a->storage_rows % layout.height) && a->height <= a->storage_rows))) {
         uint8_t *tile = malloc(after ? 131072 : 65536);
         if (tile) {
             bool ok = transfer_tiles(p, a, before, after, tile, &layout);
