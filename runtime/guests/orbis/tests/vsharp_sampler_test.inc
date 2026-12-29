@@ -1,3 +1,43 @@
+enum { VSHARP_BC3_BIG = 0x400000, VSHARP_R8_BIG = 0x800000 };
+
+static bool vsharp_texture_read(uint64_t addr, void *dst, size_t n)
+{
+    if (addr >= VSHARP_BC3_BIG && addr < VSHARP_BC3_BIG + 256 * 1024) {
+        if ((addr & 4095) || n != 4096)
+            return false;
+        uint32_t block[] = { 0x00008080u, 0, (addr & 4096) ? 0x07E0u : 0xF800u, 0 };
+        for (size_t i = 0; i < n; i += sizeof block)
+            memcpy((uint8_t *)dst + i, block, sizeof block);
+        return true;
+    }
+    if (addr >= VSHARP_R8_BIG && addr < VSHARP_R8_BIG + 2048 * 2048) {
+        if ((addr & 2047) || n != 2048)
+            return false;
+        memset(dst, 0x8B, n);
+        return true;
+    }
+    return read_mem(addr, dst, n);
+}
+
+TEST(pm4_gfx10_4kb_s_2d_offsets)
+{
+    static const struct { uint32_t bytes, pitch, x, y; uint64_t offset; } cases[] = {
+        { 2, 128, 1, 0, 2 }, { 2, 128, 0, 1, 16 }, { 2, 128, 63, 31, 4094 },
+        { 2, 128, 64, 0, 4096 }, { 2, 128, 0, 32, 8192 }, { 2, 128, 64, 32, 12288 },
+        { 16, 32, 1, 0, 64 }, { 16, 32, 0, 1, 16 }, { 16, 32, 15, 15, 4080 },
+        { 16, 32, 16, 0, 4096 }, { 16, 32, 0, 16, 8192 }, { 16, 32, 16, 16, 12288 },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uint64_t offset;
+        CHECK(rl_orbis_gfx10_4kb_s_2d_offset(cases[i].bytes, cases[i].pitch, cases[i].x, cases[i].y, &offset));
+        CHECK_EQ(offset, cases[i].offset);
+    }
+    uint64_t offset;
+    CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(2, 63, 0, 0, &offset));
+    CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(16, 16, 16, 0, &offset));
+    CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(4, 64, 0, 0, &offset));
+}
+
 TEST(pm4_gfx10_vsharp_sampler_pixels)
 {
     CHECK(rl_orbis_compute_require());
@@ -30,7 +70,7 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p != NULL);
     p->ordered_memory = true;
-    p->read = read_mem;
+    p->read = vsharp_texture_read;
     p->write = rectangle_write;
     static const struct { unsigned reg, value; } registers[] = {
         { 0x2C08, PS >> 8 }, { 0x2C0A, 0xC0000 }, { 0x2C0B, 10 }, { 0x2C0C, DESC + 0x100 }, { 0x2C0D, 0 },
@@ -186,6 +226,63 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
     CHECK(strstr(p->error, "indexed sampler unsupported multilevel texture: 3 levels"));
     for (unsigned pixel = 0; pixel < 1024; pixel++)
         CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
+    const uint32_t one = 0x3F800000u;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C8C, &one, 1));
+    const uint32_t block_view[] = { TEXELS >> 8, (3u << 30) | (173u << 20), 15u | (63u << 14),
+                              0x90500FACu, 0, 0x700000u, 0, 0 };
+    for (unsigned x = 0; x < 256; x++) {
+        const uint32_t bc3[] = { 0x00008080u, 0, (x & 32u ? 0x07E0u : 0xF800u), 0 };
+        CHECK(rectangle_write(TEXELS + 16 * x, bc3, sizeof bc3));
+    }
+    CHECK_EQ(rl_orbis_map_fixed(VSHARP_BC3_BIG, 256 * 1024, ro), 0);
+    CHECK_EQ(rl_orbis_map_fixed(VSHARP_R8_BIG, 2048 * 2048, ro), 0);
+    static const uint32_t block_big[] = { VSHARP_BC3_BIG >> 8, (3u << 30) | (173u << 20), 127u | (511u << 14),
+                                         0x90500FACu, 0, 0x700000u, 0, 0 };
+    static const uint32_t red_big[] = { VSHARP_R8_BIG >> 8, (3u << 30) | (1u << 20), 511u | (2047u << 14),
+                                       0x90000800u, 0, 0x700000u, 0, 0 };
+    const uint32_t *views[] = { block_view, block_big, red_big };
+    for (unsigned fmt = 0; fmt < sizeof views / sizeof *views; fmt++) {
+        CHECK(rectangle_write(DESC + 12, views[fmt], sizeof block_view));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+        p->error[0] = p->detail[0] = 0;
+        bool drawn = rl_orbis_draw_catalog(&program, p, &packet, &draw);
+        if (drawn != barycentric || (!drawn && !strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")))
+            fprintf(stderr, "live indexed texture %s: %s\n", fmt == 2 ? "R8 DST_SEL" : "4KB_S BC3", p->error);
+        CHECK(drawn == barycentric);
+        if (!drawn)
+            CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+        for (unsigned y = 0; y < 32; y++) {
+            for (unsigned x = 0; x < 32; x++) {
+                bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+                bool green = x & (fmt == 0 ? 4u : 2u);
+                uint32_t pixel = fmt == 2 ? 0x8B000000u : green ? 0x8000FF00u : 0x800000FFu;
+                if (drawn && inside && g_mem[(OUTPUT - BASE) / 4 + 32 * y + x] != pixel)
+                    fprintf(stderr, "indexed sample fixture %u pixel %u,%u\n", fmt, x, y);
+                CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x], drawn && inside ? pixel : 0x55555555u);
+            }
+        }
+    }
+    static const struct { unsigned word, change; const char *stop; } bad_bc[] = {
+        { 3, 1u << 20, "unsupported texture SW_MODE" },
+        { 3, 1u << 16, "unsupported texture" },
+        { 4, 15, "PITCH" },
+        { 6, 1u << 21, "COMPRESSION_EN" },
+        { 0, 1, "4KB_S texture base alignment" },
+    };
+    for (unsigned i = 0; i < sizeof bad_bc / sizeof *bad_bc; i++) {
+        uint32_t invalid_image[8];
+        memcpy(invalid_image, block_view, sizeof invalid_image);
+        invalid_image[bad_bc[i].word] ^= bad_bc[i].change;
+        CHECK(rectangle_write(DESC + 12, invalid_image, sizeof invalid_image));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+        CHECK(strstr(p->error, bad_bc[i].stop));
+        for (unsigned pixel = 0; pixel < 1024; pixel++)
+            CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
+    }
+    fprintf(stderr, "indexed 4KB_S BC3 and R8 selectors: %s on %s\n",
+            barycentric ? "64²/512² BC3 and 2048² R8, 256 exact pixels each" : "named barycentric refusal and unchanged target", device->name);
     fprintf(stderr, "V# STRIDE 16: slots 5/7 admitted, 8/127 ambiguous, 128 out of bounds\n");
     fprintf(stderr, "V# indexed sampler: %s on %s\n",
             barycentric ? "256 exact pixels" : "named barycentric refusal and unchanged target", device->name);

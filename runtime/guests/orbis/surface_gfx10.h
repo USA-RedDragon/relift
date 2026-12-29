@@ -9,7 +9,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { RL_ORBIS_64KB_Z_X = 24, RL_ORBIS_64KB_R_X = 27 };
+enum { RL_ORBIS_4KB_S = 5, RL_ORBIS_64KB_Z_X = 24, RL_ORBIS_64KB_R_X = 27 };
+
+bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uint32_t x, uint32_t y, uint64_t *offset);
 
 /** @brief Mesa 8e87a503e gfx10addrlib.cpp HwlComputeDccInfo and GetMetaBlkSize:
  * Navi1x 16 pipes, 256-byte interleave, 1x 32bpp R_X, 4 KiB per 512x512. */

@@ -961,6 +961,48 @@ static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, 
     return true;
 }
 
+static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint32_t layers, uint8_t *out)
+{
+    uint32_t bytes = a->bytes_per_pixel;
+    if (!layers || !a->height || a->height % layers || (bytes != 2 && bytes != 16) || a->pitch % bytes ||
+        a->pipe_bank_xor || a->address % 4096)
+        return false;
+    uint32_t width = bytes == 2 ? 64 : 16, height = bytes == 2 ? 32 : 16;
+    uint32_t rows = a->height / layers, padded_rows = (rows + height - 1) & ~(height - 1);
+    uint32_t pitch = a->pitch / bytes;
+    uint64_t slice = (uint64_t)a->pitch * padded_rows;
+    if (a->width > pitch || pitch % width || a->storage_rows != (uint64_t)padded_rows * layers)
+        return false;
+    uint16_t within[2048];
+    for (uint32_t y = 0; y < height; y++) {
+        for (uint32_t x = 0; x < width; x++) {
+            uint64_t off;
+            if (!rl_orbis_gfx10_4kb_s_2d_offset(bytes, width, x, y, &off))
+                return false;
+            within[y * width + x] = (uint16_t)off;
+        }
+    }
+    uint8_t tile[4096];
+    for (uint32_t layer = 0; layer < layers; layer++) {
+        for (uint32_t top = 0; top < rows; top += height) {
+            for (uint32_t left = 0; left < a->width; left += width) {
+                uint64_t off;
+                if (!rl_orbis_gfx10_4kb_s_2d_offset(bytes, pitch, left, top, &off) ||
+                    !p->read(a->address + layer * slice + off, tile, sizeof tile))
+                    return false;
+                uint32_t h = rows - top < height ? rows - top : height;
+                uint32_t w = a->width - left < width ? a->width - left : width;
+                for (uint32_t y = 0; y < h; y++) {
+                    uint8_t *dst = out + (((size_t)layer * rows + top + y) * a->width + left) * bytes;
+                    for (uint32_t x = 0; x < w; x++)
+                        memcpy(dst + x * bytes, tile + within[y * width + x], bytes);
+                }
+            }
+        }
+    }
+    return true;
+}
+
 /** @brief Each R_X row starts with four adjacent 32-bit elements.
  * BC rows have 16 contiguous bytes. Guest accesses are outside the Vulkan
  * read guard and omit unchanged bytes. */
@@ -1379,8 +1421,12 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
             rl_orbis_pm4_fail(p, k, "unsupported 3D sampler CLAMP_Z");
     }
     texture->depth = (texture->volume || texture->array) ? 1 + (t[4] & 8191) - first_layer : 1;
-    if (mode && mode != RL_ORBIS_64KB_R_X)
+    bool bc3_4kb = ordered && mode == RL_ORBIS_4KB_S && format == 173 && texture->combined &&
+                   !texture->volume && !texture->array && !texture->remap;
+    if (mode && mode != RL_ORBIS_64KB_R_X && !bc3_4kb)
         rl_orbis_pm4_fail(p, k, "unsupported texture SW_MODE");
+    if (bc3_4kb && (level || last || max_mip))
+        rl_orbis_pm4_fail(p, k, "unsupported texture 4KB_S mip levels");
     if (mode && t[4])
         rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
     texture->clamp_x = t[8] & 7;
@@ -1402,7 +1448,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * axis; for a 1x1x1 volume without border each Z tap is the same texel.
      * A single view level also makes both mip taps select that level. Keep
      * the guest LOD bounds and equal XY filters in the native sampler. */
-    bool one_level_linear = texture->combined && !texture->array && !texture->block_format && !level && !last && !max_mip &&
+    bool one_level_linear = texture->combined && !texture->array && (!texture->block_format || bc3_4kb) &&
+                            !level && !last && !max_mip &&
                             (!texture->volume || (w == 1 && h == 1 && texture->depth == 1)) &&
                             (filters == 0x00500000u || filters == 0x02500000u);
     if (one_level_linear)
@@ -1478,7 +1525,12 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * slices use the 256-byte aligned pitch and unpadded height. */
     address += (uint64_t)first_layer * pitch * bytes * h;
     uint32_t rows = h * texture->depth, pipe_bank = 0;
-    if (mode) {
+    if (bc3_4kb) {
+        if (address & 4095)
+            rl_orbis_pm4_fail(p, k, "4KB_S texture base alignment");
+        pitch = ((w + 3) / 4 + 15) & ~15u;
+        rows = ((h + 3) / 4 + 15) & ~15u;
+    } else if (mode) {
         pipe_bank = t[0] & 255;
         if (pipe_bank & ~0xCFu)
             rl_orbis_pm4_fail(p, k, "unsupported texture pipe/bank XOR");
@@ -1492,11 +1544,11 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         return;
     /** @brief Mesa addrlib Gfx10Lib::HwlComputeSurfaceInfoLinear aligns
      * the block pitch to 256 bytes. Vulkan extents remain in texels. */
-    if (mode && (texture->block_format || max_mip)) {
+    if (!bc3_4kb && mode && (texture->block_format || max_mip)) {
         address += tiled_level(texture, w, h, bytes, level, max_mip, &pitch, &rows);
         w = (w >> level) ? w >> level : 1;
         h = (h >> level) ? h >> level : 1;
-    } else if (texture->block_format) {
+    } else if (!bc3_4kb && texture->block_format) {
         pitch = ((w + 3) / 4 * bytes + 255) / 256 * (256 / bytes);
         rows = (h + 3) / 4;
     }
@@ -1823,6 +1875,11 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
         return false;
     if ((resolved[3] >> 28) != 9)
         return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
+    uint32_t format = (resolved[1] >> 20) & 511u;
+    if (!(resolved[1] & 0x200FFF00u) && !(resolved[2] & 0x70003000u) && !resolved[4] &&
+        resolved[5] == 0x700000u && !resolved[6] && !resolved[7] &&
+        ((format == 173 && resolved[3] == 0x90500FACu) || (format == 1 && resolved[3] == 0x90000800u)))
+        resolved[2] |= 1u << 31;
     normalize_inline_image(resolved);
     if (ordered_sampled_image(p, k, resolved, d, texture))
         return true;
@@ -2927,8 +2984,12 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 j->texture_bytes = offset + (size_t)length;
                 if (sample->internal_zero)
                     memset(bytes + offset, 0, (size_t)length);
-                else if (!transfer(p, &source, bytes + offset, NULL, sample->tail_x, sample->tail_y))
+                else if (source.mode == RL_ORBIS_4KB_S) {
+                    if (sample->tail_x || sample->tail_y || !read_4kb_s_texture(p, &source, depth, bytes + offset))
+                        sample_stop = "guest 4KB_S texture read failed";
+                } else if (!transfer(p, &source, bytes + offset, NULL, sample->tail_x, sample->tail_y)) {
                     sample_stop = "guest texture read failed";
+                }
                 size_t next = offset + (size_t)source.width * source.height * source.bytes_per_pixel;
                 for (uint32_t i = 1; !sample_stop && i < sample->mip_levels; i++) {
                     const rl_orbis_attachment *mip = &sample->extra_mips[i - 1];
