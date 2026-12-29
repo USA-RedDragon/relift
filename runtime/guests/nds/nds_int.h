@@ -1328,6 +1328,7 @@ void nds_i2c_buttons(rl_nds *m, const rl_nds_input *before, const rl_nds_input *
 /** @brief The TSC in DSi mode: one SPI byte at position pos of a transfer. */
 uint8_t nds_tsc_byte(rl_nds *m, unsigned pos, uint8_t in, uint64_t now);
 void nds_tsc_reset(rl_nds *m);
+void nds_tsc_pen_edge(rl_nds *m);
 bool nds_tsc_mic_enabled(const rl_nds *m);
 int16_t nds_tsc_adc_gain(const rl_nds *m, int16_t sample);
 void nds_tsc_beep_mix(const rl_nds *m, uint64_t now, int16_t *left, int16_t *right);

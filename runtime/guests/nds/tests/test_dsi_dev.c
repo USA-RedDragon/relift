@@ -546,6 +546,28 @@ TEST(tsc_dsi_mode_pages_store_and_read_back)
     CHECK_EQ(tsc_read1(t, 1, 0x2E), 0x00);
 }
 
+TEST(tsc_buffer_reports_a_pen_edge_until_read)
+{
+    ndst *t = dsi();
+    rl_nds_dsi_set_tsc_mode(t->m, true);
+    CHECK_EQ(tsc_read1(t, 0xFC, 1), 0x70);
+    rl_nds_input in = {.touch = true, .touch_x = 68, .touch_y = 80};
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(tsc_read1(t, 3, 0x09) & 0x40, 0);
+    in.touch = false;
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(tsc_read1(t, 3, 0x09) & 0x40, 0x40);
+    CHECK_EQ(tsc_read1(t, 0xFC, 1), 0xF0);
+    CHECK_EQ(tsc_read1(t, 0xFC, 1), 0x70);
+    tsc_write1(t, 3, 0x12, 0x60);
+    in.touch = true;
+    rl_nds_set_input(t->m, &in);
+    CHECK_EQ(tsc_read1(t, 0xFC, 1), 0x70);
+    tsc_write1(t, 3, 0x12, 0);
+    CHECK_EQ(tsc_read1(t, 0xFC, 1), 0x84);
+    CHECK_EQ(tsc_read1(t, 0xFC, 1), 0x04);
+}
+
 TEST(tsc_dsi_mode_pen_down_test_and_touch_registers)
 {
     ndst *t = dsi();

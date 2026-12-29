@@ -64,6 +64,13 @@ void nds_tsc_reset(rl_nds *m)
 
 static bool touch_hold(uint8_t control) { return (control & 0x60) == 0x60; }
 
+void nds_tsc_pen_edge(rl_nds *m)
+{
+    nds_tsc *t = &m->dd.tsc;
+    if (m->dsi.on && t->dsi && !touch_hold(t->regs[PAGE_TOUCH][0x12]))
+        t->changed = true;
+}
+
 /**
  * @brief The 12-bit conversion of a touch channel as the NDS mode's controller gives it (spi.c): the pen position
  * scaled to 12 bits, pressure 400h and 800h while the pen is down, the readings of the other inputs fixed.

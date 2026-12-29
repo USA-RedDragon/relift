@@ -1229,6 +1229,9 @@ mod installed_saves;
 #[path = "fixtures/nds_mmc_profile.rs"]
 mod nds_mmc_profile;
 
+#[path = "fixtures/nds_touch_edge.rs"]
+mod touch_edge;
+
 #[path = "fixtures/nds_sd_fat.rs"]
 mod sd_fat;
 
