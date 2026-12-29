@@ -14,6 +14,10 @@ pub enum MapperKind {
     Codemasters,
     /// The Korean mapper, one register at `$A000`.
     Korea,
+    /// Master System Korean 8 KiB mapper with four selectors at `$0000-$0003`.
+    KoreaMsx,
+    /// Korean 8 KiB mapper with the final page fixed at the reset vectors.
+    Nemesis,
     /// The ColecoVision MegaCart: 16 KiB banks at `$C000`, selected by reads
     /// of `$FFC0-$FFFF`.
     MegaCart,
@@ -45,6 +49,8 @@ impl MapperKind {
             MapperKind::Sega => "sega",
             MapperKind::Codemasters => "codemasters",
             MapperKind::Korea => "korea",
+            MapperKind::KoreaMsx => "korea-msx",
+            MapperKind::Nemesis => "nemesis",
             MapperKind::MegaCart => "megacart",
             MapperKind::Ascii8 => "ascii8",
             MapperKind::Ascii16 => "ascii16",

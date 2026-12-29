@@ -258,6 +258,8 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     m->bank[0] = 0;
     m->bank[1] = 1;
     m->bank[2] = m->mapper == SMS_MAPPER_CODEMASTERS ? 0 : 2;
+    for (unsigned i = 0; i < 4; ++i)
+        m->korea8_bank[i] = (uint8_t)(i + 2u);
     if (cfg->system == SMS_SYSTEM_SG) {
         memset(m->ram, 0xFF, sizeof m->ram);
     } else if (cfg->system == SMS_SYSTEM_CV) {
@@ -342,6 +344,22 @@ static uint8_t cart_ram_read(const sms *m, uint32_t addr)
     return view.bytes[cart_ram_offset(view, addr)];
 }
 
+/**
+ * @brief Select the Korean cartridge page, including the Nemesis reset window.
+ * coverage: sms/registers kr:nemesis
+ */
+int32_t sms_korea8_page(const sms *m, uint16_t addr)
+{
+    if ((m->mapper != SMS_MAPPER_KOREA_MSX && m->mapper != SMS_MAPPER_NEMESIS) || addr >= 0xc000u ||
+        !m->rom_size || (!is_gg(m) ? !m->cart_enable : (addr < 0x400u && m->bios_enable)))
+        return -1;
+    uint32_t pages = ((m->rom_size - 1u) >> 13) + 1u;
+    unsigned window = addr >> 13;
+    if (window == 0 && m->mapper == SMS_MAPPER_NEMESIS)
+        return (int32_t)(pages - 1u);
+    return (int32_t)((window < 2 ? window : m->korea8_bank[window - 2u]) % pages);
+}
+
 /* coverage: sms/registers 0x4000 */
 static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
 {
@@ -372,6 +390,11 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
         if (a <= 0xBFFF)
             return rom_at(m, (uint32_t)m->bank[2] << 14 | (a & 0x3FFFu));
         return data;
+    case SMS_MAPPER_KOREA_MSX:
+    case SMS_MAPPER_NEMESIS: {
+        int32_t page = sms_korea8_page(m, a);
+        return page < 0 ? data : rom_at(m, (uint32_t)page << 13 | (a & 0x1fffu));
+    }
     /* coverage: sms/registers bios */
     /* coverage: sms/modes sys.bios */
     default:
@@ -388,6 +411,10 @@ static void cart_ram_write(sms *m, uint32_t addr, uint8_t data)
     }
 }
 
+/**
+ * @brief Write the selected cartridge's bank registers or mapped RAM.
+ * coverage: sms/registers kr:msx
+ */
 static void cart_write(sms *m, uint16_t a, uint8_t data)
 {
     switch (m->mapper) {
@@ -441,6 +468,11 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
     case SMS_MAPPER_KOREA:
         if (a >= 0xA000 && a <= 0xBFFF)
             m->bank[2] = data;
+        return;
+    case SMS_MAPPER_KOREA_MSX:
+    case SMS_MAPPER_NEMESIS:
+        if (a < 4u)
+            m->korea8_bank[a ^ 2u] = data;
         return;
     default:
         return;

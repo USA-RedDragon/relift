@@ -73,6 +73,9 @@ pub trait Machine {
     fn static_copies(&self) -> bool {
         false
     }
+    fn instruction_fits(&self, _source: Byte, _addr: u16, _len: u8) -> bool {
+        true
+    }
     /// Discover a callee independently of its caller's return address.
     fn summaries(&self) -> bool {
         false

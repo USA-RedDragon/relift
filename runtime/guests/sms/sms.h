@@ -122,6 +122,10 @@ typedef enum sms_mapper {
      * windows and takes writes at 0x8000-0xBFFF only.
      */
     SMS_MAPPER_ASCII16_SRAM = 10,
+    /** @brief Master System Korean 8 KiB banking, controlled at 0x0000-0x0003. */
+    SMS_MAPPER_KOREA_MSX = 11,
+    /** @brief Korean 8 KiB banking with the last page fixed at 0x0000-0x1FFF. */
+    SMS_MAPPER_NEMESIS = 12,
 } sms_mapper;
 
 /** @brief Bits of an input mask: one per button, set while it is held. */
@@ -216,6 +220,8 @@ typedef struct sms {
 
     /** @brief Sega mapper registers. */
     uint8_t bank[3];
+    /** @brief Korean 8 KiB bank selectors for the four switchable windows. */
+    uint8_t korea8_bank[4];
     uint8_t bank_upper;
     uint8_t bank_shift;
     bool ram_bank2_select;
@@ -329,12 +335,14 @@ void sms_catch_up(sms *m, uint64_t now);
  * ColecoVision. On an MSX1 it is the TMS9918A's interrupt output (the BIOS runs IM 1).
  */
 bool sms_int_line(sms *m, uint64_t now);
+/** @brief The Korean 8 KiB page visible at an address, or -1 when none is mapped. */
+int32_t sms_korea8_page(const sms *m, uint16_t addr);
 /**
  * @brief The 16 KiB ROM bank the CPU sees in slot s (0 to 2, and 3 on a ColecoVision) for code, or -1 when the slot
  * shows RAM, the ColecoVision's BIOS or nothing. On an MSX1, s is a page (0 to 3) and the bank is the cartridge's in
  * slot 1 when both 8 KiB halves show one aligned 16 KiB bank of it; sms_msx_page_view tells the whole view.
  */
-int32_t sms_slot_bank(const sms *m, unsigned s);
+int32_t sms_slot_bank(const sms *m, unsigned slot);
 /** @brief The VDP count whose work is visible at T-state now. */
 uint64_t sms_vdp_count(sms *m, uint64_t now);
 /** @brief The first T-state at which the VDP work of count p is visible. */

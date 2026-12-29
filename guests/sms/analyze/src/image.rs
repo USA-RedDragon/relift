@@ -41,6 +41,11 @@ impl Machine for Image<'_> {
     fn fork_ram_bytes(&self) -> bool {
         self.is_msx()
     }
+    fn instruction_fits(&self, source: Byte, addr: u16, len: u8) -> bool {
+        !self.korean_8k()
+            || !matches!(source, Byte::Cart(_))
+            || (addr & 0x1fff) + u16::from(len) <= 0x2000
+    }
 }
 
 pub(crate) struct Image<'a> {
@@ -190,6 +195,9 @@ impl<'a> Image<'a> {
     /// The byte at `off` of the MSX cartridge padded to a power of two by
     /// repeating it.
     pub(crate) fn cart_byte(&self, off: u32) -> u8 {
+        if self.korean_8k() {
+            return self.rom.get(off as usize).copied().unwrap_or(0xFF);
+        }
         if self.rom.is_empty() {
             0xFF
         } else {
@@ -244,11 +252,20 @@ impl<'a> Image<'a> {
         }
     }
 
+    fn korean_8k(&self) -> bool {
+        self.msx.is_none()
+            && self.cv.is_none()
+            && matches!(self.mapper, MapperKind::KoreaMsx | MapperKind::Nemesis)
+    }
+
     /// The power-on banks. On the ColecoVision `banks[1]` is the bank at
     /// 0x8000 and `banks[2]` the bank at 0xC000.
     pub(crate) fn power_on(&self) -> [u32; 4] {
         if self.msx.is_some() {
             return self.msx_power();
+        }
+        if self.korean_8k() {
+            return [2, 3, 4, 5];
         }
         let b = match self.mapper {
             MapperKind::MegaCart if self.cv.is_some() => [0, self.banks - 1, 0],
@@ -311,6 +328,22 @@ impl<'a> Image<'a> {
         if st.mem.holds(addr) {
             return Byte::Ram(st.ram_cell(addr));
         }
+        if self.korean_8k() {
+            let pages = self.rom.len().div_ceil(0x2000).max(1) as u32;
+            let window = u32::from(addr >> 13);
+            let page = match window {
+                0 if self.mapper == MapperKind::Nemesis => pages - 1,
+                0 | 1 => window % pages,
+                2..=5 => {
+                    let Some(raw) = Self::bank(st, (window - 2) as usize) else {
+                        return Byte::Unknown;
+                    };
+                    raw % pages
+                }
+                _ => return Byte::Unknown,
+            };
+            return Byte::Cart(page * 0x2000 + u32::from(addr & 0x1fff));
+        }
         let slot = usize::from(addr >> 14);
         match self.mapper {
             MapperKind::Codemasters => {
@@ -349,6 +382,9 @@ impl<'a> Image<'a> {
                 _ => None,
             },
             MapperKind::Korea => (addr == 0xA000).then_some(MapperReg::Bank(2)),
+            MapperKind::KoreaMsx | MapperKind::Nemesis => {
+                (self.korean_8k() && addr < 4).then_some(MapperReg::Bank(usize::from(addr ^ 2)))
+            }
             MapperKind::None
             | MapperKind::MegaCart
             | MapperKind::Ascii8

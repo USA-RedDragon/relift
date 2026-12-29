@@ -453,6 +453,8 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let mapper = match s("mapper").as_deref() {
         Some("codemasters") => program::Mapper::Codemasters,
         Some("korea") => program::Mapper::Korea,
+        Some("korea-msx") => program::Mapper::KoreaMsx,
+        Some("nemesis") => program::Mapper::Nemesis,
         Some("bios") => program::Mapper::Bios,
         Some("megacart") => program::Mapper::Megacart,
         Some("ascii8") => program::Mapper::Ascii8,
@@ -463,6 +465,9 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         Some("konami-scc") => program::Mapper::KonamiScc,
         _ => program::Mapper::Sega,
     };
+    if mapper.korea8() && (console != Console::Ms || genesis_slot) {
+        return Err("Korean 8 KiB mappers require a standalone Master System project".into());
+    }
     let bios = match console {
         Console::Cv | Console::Msx1 => Some(read_bios(
             tk.system_file("bios").as_deref(),
@@ -520,10 +525,13 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
         Code::from_exec_tsv(&text, p.copier_header)
             .map_err(|e| format!("SMS trace {}: {e}", path.display()).into())
     };
+    let trace_override = std::env::var_os("RELIFT_SMS_TRACE").filter(|path| !path.is_empty());
+    if p.mapper.korea8() && (p.exec_trace.is_some() || trace_override.is_some()) {
+        return Err("Korean 8 KiB mappers do not support execution traces".into());
+    }
     let mut code = if let Some(path) = &p.exec_trace {
         read_trace(path)?
-    } else if let Some(path) = std::env::var_os("RELIFT_SMS_TRACE").filter(|path| !path.is_empty())
-    {
+    } else if let Some(path) = trace_override {
         return read_trace(Path::new(&path));
     } else {
         Code::default()
@@ -533,6 +541,8 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
         program::Mapper::Sega => MapperKind::Sega,
         program::Mapper::Codemasters => MapperKind::Codemasters,
         program::Mapper::Korea => MapperKind::Korea,
+        program::Mapper::KoreaMsx => MapperKind::KoreaMsx,
+        program::Mapper::Nemesis => MapperKind::Nemesis,
         program::Mapper::Megacart => MapperKind::MegaCart,
         program::Mapper::Ascii8 => MapperKind::Ascii8,
         program::Mapper::Ascii16 => MapperKind::Ascii16,
@@ -604,6 +614,11 @@ pub fn build(
         ui,
     )?;
     p.rom = rom;
+    if p.mapper.korea8()
+        && (!(0x4000..=0x200000).contains(&p.rom.len()) || !p.rom.len().is_multiple_of(0x2000))
+    {
+        return Err("Korean 8 KiB mappers require 2 to 256 complete 8 KiB ROM pages".into());
+    }
     if let Some(sha) = p.bios.as_ref().and_then(|b| b.record.as_deref()) {
         record_bios_sha(Path::new("relift.toml"), sha)?;
     }
@@ -654,6 +669,7 @@ pub fn build(
             cart2: None,
             layout: match p.console {
                 Console::Msx1 => p.console.layout().with_m1_extra(u8::from(p.m1_wait)),
+                Console::Ms if p.mapper.korea8() => relift_sms::frontend::Layout::SEGA_8K,
                 _ => p.console.layout(),
             },
         },

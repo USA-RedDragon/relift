@@ -988,6 +988,10 @@ impl<'a> Driver<'a> {
                     },
                 },
             };
+            if !self.img.instruction_fits(byte, pc, len) {
+                self.unresolved(loc, UnresolvedKind::BankUnknown);
+                return;
+            }
             self.report.instructions.insert(loc.clone(), len);
             if self.img.static_copies() {
                 self.report

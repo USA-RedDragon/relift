@@ -365,6 +365,64 @@ TEST(machine_korean_mapper_banks_slot_2_from_0xa000)
     CHECK_EQ(sms_read(&m, 0x4000, 0), bank_byte(1));
 }
 
+static void boot_korea8(sms_mapper mapper)
+{
+    for (unsigned page = 0; page < 16; ++page) {
+        rom[page * 0x2000] = (uint8_t)(0x30 + page);
+        rom[page * 0x2000 + 0x1fff] = (uint8_t)(0xa0 + page);
+    }
+    static const sms_config cfg = {.system = SMS_SYSTEM_MS, .region = SMS_REGION_NTSC_U};
+    sms_config selected = cfg;
+    selected.mapper = mapper;
+    sms_free(&m);
+    CHECK_EQ(sms_init(&m, &selected, rom, 0x20000), 0);
+}
+
+TEST(machine_korean_msx_mapper_has_four_independent_8k_selectors)
+{
+    boot_korea8(SMS_MAPPER_KOREA_MSX);
+    const uint16_t slots[] = {0x8000, 0xa000, 0x4000, 0x6000};
+    const uint8_t initial[] = {4, 5, 2, 3};
+    CHECK_EQ(sms_read(&m, 0x0000, 0), 0x30);
+    CHECK_EQ(sms_read(&m, 0x3fff, 0), 0xa1);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK_EQ(sms_read(&m, slots[i], 0), 0x30u + initial[i]);
+    for (unsigned i = 0; i < 4; ++i) {
+        sms_write(&m, (uint16_t)i, (uint8_t)(0x18 + i), 0);
+        for (unsigned j = 0; j < 4; ++j) {
+            unsigned expected = j <= i ? 8 + j : initial[j];
+            CHECK_EQ(sms_read(&m, slots[j], 0), 0x30u + expected);
+            CHECK_EQ(sms_read(&m, (uint16_t)(slots[j] + 0x1fff), 0), 0xa0u + expected);
+        }
+    }
+    sms_write(&m, 0x0004, 0xff, 0);
+    sms_write(&m, 0x8000, 0x00, 0);
+    sms_write(&m, 0xfffd, 0x55, 0);
+    CHECK_EQ(sms_read(&m, 0xdffd, 0), 0x55);
+    CHECK_EQ(sms_read(&m, 0x8000, 0), 0x38);
+    CHECK_EQ(sms_read(&m, 0x0000, 0), 0x30);
+    CHECK_EQ(sms_read(&m, 0x3fff, 0), 0xa1);
+}
+
+TEST(machine_nemesis_mapper_fixes_the_last_8k_page_at_reset_vectors)
+{
+    boot_korea8(SMS_MAPPER_NEMESIS);
+    CHECK_EQ(sms_read(&m, 0x0000, 0), 0x3f);
+    CHECK_EQ(sms_read(&m, 0x1fff, 0), 0xaf);
+    CHECK_EQ(sms_read(&m, 0x2000, 0), 0x31);
+    CHECK_EQ(sms_read(&m, 0x3fff, 0), 0xa1);
+    sms_write(&m, 0, 6, 0);
+    sms_write(&m, 1, 7, 0);
+    sms_write(&m, 2, 8, 0);
+    sms_write(&m, 3, 9, 0);
+    CHECK_EQ(sms_read(&m, 0x4000, 0), 0x38);
+    CHECK_EQ(sms_read(&m, 0x6000, 0), 0x39);
+    CHECK_EQ(sms_read(&m, 0x8000, 0), 0x36);
+    CHECK_EQ(sms_read(&m, 0xa000, 0), 0x37);
+    CHECK_EQ(sms_read(&m, 0, 0), 0x3f);
+    CHECK_EQ(sms_read(&m, 0x2000, 0), 0x31);
+}
+
 TEST(machine_work_ram_mirrors_and_the_memory_control_port_disables_it)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);

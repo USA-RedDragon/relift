@@ -117,6 +117,10 @@ pub enum Mapper {
     Codemasters,
     /// The Korean mapper.
     Korea,
+    /// Master System Korean 8 KiB banking.
+    KoreaMsx,
+    /// Korean 8 KiB banking with the last page fixed at reset.
+    Nemesis,
     /// No cartridge: the image is the console's BIOS.
     Bios,
     /// The ColecoVision MegaCart: the last bank at 0x8000 and the bank a
@@ -136,6 +140,14 @@ pub enum Mapper {
     KonamiScc,
 }
 
+impl Mapper {
+    /// Whether CPU windows identify cartridge data as independent 8 KiB pages.
+    #[must_use]
+    pub fn korea8(self) -> bool {
+        matches!(self, Self::KoreaMsx | Self::Nemesis)
+    }
+}
+
 impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
     type Error = String;
 
@@ -145,6 +157,8 @@ impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
             K::None | K::Sega => Ok(Mapper::Sega),
             K::Codemasters => Ok(Mapper::Codemasters),
             K::Korea => Ok(Mapper::Korea),
+            K::KoreaMsx => Ok(Mapper::KoreaMsx),
+            K::Nemesis => Ok(Mapper::Nemesis),
             K::MegaCart => Ok(Mapper::Megacart),
             K::Ascii8 => Ok(Mapper::Ascii8),
             K::Ascii16 => Ok(Mapper::Ascii16),
@@ -234,6 +248,42 @@ fn lifting_reads_the_same_bytes_from_the_mirrored_half() {
     let mut rom = vec![0xc9; 0x2000];
     rom[0x10..0x14].copy_from_slice(&[0xc3, 0, 1, 0xc9]);
     assert_eq!(rom_bytes(&rom, 0x2010), [0xc3, 0, 1, 0xc9]);
+}
+
+#[cfg(test)]
+#[test]
+fn korean_cart_lift_refuses_a_traced_opcode_whose_operand_crosses_a_page() {
+    let mut rom = vec![0; 0x8000];
+    rom[0x1fff] = 0x3e;
+    rom[0x2000] = 0x5a;
+    rom[0x5fff] = 0xc9;
+    let mut code = Code::default();
+    for (unit, len) in [(0, 2), (2, 1)] {
+        code.instructions.insert(
+            Loc {
+                addr: 0x5fff,
+                src: CodeSrc::Cart { cart: 0, unit },
+            },
+            len,
+        );
+    }
+    let lifted = lift_machine(
+        &Machine {
+            rom: &rom,
+            bios: None,
+            cart2: None,
+            layout: Layout::SEGA_8K,
+        },
+        &code,
+        [0; 32],
+        None,
+    );
+    let dirs: Vec<_> = lifted.units.iter().map(|u| u.dir.as_str()).collect();
+    assert_eq!(
+        dirs,
+        ["c0_002_2"],
+        "cross-page Cart code must not be emitted"
+    );
 }
 
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
@@ -463,6 +513,22 @@ pub fn lift_machine(
                 }
             }
             CodeSrc::Cart { cart, unit } if layout.slots && *cart < 2 => {
+                if layout == Layout::SEGA_8K {
+                    let offset = usize::from(l.addr & 0x1fff);
+                    let page = *unit as usize * 0x2000;
+                    if *cart != 0 || l.addr >= 0xc000 || page + 0x2000 > rom.len() {
+                        continue;
+                    }
+                    let remaining = 0x2000 - offset;
+                    if usize::from(n) > remaining
+                        || (remaining < 4
+                            && !Sms::new(UnitTag::Entries, layout)
+                                .lift(&msx_bytes(rom, page + offset), u64::from(l.addr))
+                                .is_ok_and(|block| block.len as usize <= remaining))
+                    {
+                        continue;
+                    }
+                }
                 rom_units
                     .entry(UnitTag::Cart {
                         cart: *cart,
@@ -693,7 +759,8 @@ pub fn program_c_with_board(
     }
     s.push_str("};\n");
     let mut carts = 0;
-    if p.console == Console::Msx1 {
+    let cart_units = p.console == Console::Msx1 || p.mapper.korea8();
+    if cart_units {
         s.push_str("static const rl_sms_cart_unit carts[] = {\n");
         for u in &l.units {
             if let UnitTag::Cart { cart, unit, half } = u.tag {
@@ -751,6 +818,8 @@ pub fn program_c_with_board(
         Mapper::Sega => "SMS_MAPPER_SEGA",
         Mapper::Codemasters => "SMS_MAPPER_CODEMASTERS",
         Mapper::Korea => "SMS_MAPPER_KOREA",
+        Mapper::KoreaMsx => "SMS_MAPPER_KOREA_MSX",
+        Mapper::Nemesis => "SMS_MAPPER_NEMESIS",
         Mapper::Bios => "SMS_MAPPER_BIOS",
         Mapper::Megacart => "SMS_MAPPER_MEGACART",
         Mapper::Ascii8 => "SMS_MAPPER_ASCII8",
@@ -796,7 +865,7 @@ pub fn program_c_with_board(
     } else {
         String::new()
     };
-    if p.console == Console::Msx1 {
+    if cart_units {
         if !has_bios {
             bios = ", NULL, 0u, NULL".into();
         }

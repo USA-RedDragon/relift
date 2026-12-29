@@ -155,6 +155,8 @@ static bool is_cv(void) { return G.m.system == SMS_SYSTEM_CV; }
 
 static bool is_msx(void) { return G.m.system == SMS_SYSTEM_MSX1; }
 
+static bool korea8(void) { return G.m.mapper == SMS_MAPPER_KOREA_MSX || G.m.mapper == SMS_MAPPER_NEMESIS; }
+
 /** @brief What page pc's page of the MSX1 shows now, resolved again after the machine bumps its view generation. */
 static const sms_msx_page *msx_view(uint16_t pc)
 {
@@ -267,6 +269,13 @@ static rl_fn find(uint16_t pc)
         return G.open ? G.open[pc] : NULL;
     if (is_msx() && !in_ram(pc))
         return msx_find(pc);
+    if (korea8() && pc < 0xc000u) {
+        int32_t page = sms_korea8_page(&G.m, pc);
+        if (page < 0 || !G.cart[0] || (uint32_t)page >= G.cart_units[0])
+            return NULL;
+        rl_fn *t = G.cart[0][(uint32_t)page * 8u + (pc >> 13)];
+        return t ? t[pc & (MSX_UNIT - 1u)] : NULL;
+    }
     int32_t b = code_bank(pc);
     if (b == BANK_BIOS)
         return G.bios ? G.bios[pc] : NULL;
@@ -310,6 +319,8 @@ static bool tag_ok(uint32_t tag, uint16_t pc)
             return v->device == SMS_MSX_BIOS;
         return v->device == (sms_msx_device)(SMS_MSX_CART1 + slot) && msx_unit(pc) == (int32_t)(unit - 1u);
     }
+    if (korea8())
+        return pc < 0xc000u && slot == 0 && sms_korea8_page(&G.m, pc) == (int32_t)(unit - 1u);
     if (is_cv()) {
         if (slot == RL_SMS_SLOT_CV_BIOS)
             return true;
@@ -369,6 +380,11 @@ static void report_where(uint64_t a, char *buf, size_t n)
     }
     if (a >= 0xC000) {
         snprintf(buf, n, "work RAM");
+        return;
+    }
+    if (korea8()) {
+        int32_t page = sms_korea8_page(&G.m, (uint16_t)a);
+        snprintf(buf, n, "Korean 8 KiB page %d (mapped now)", page);
         return;
     }
     int32_t b = code_bank((uint16_t)a);
@@ -715,7 +731,8 @@ static int add_rom(const rl_sms_rom_unit *u)
 static int add_cart(const rl_sms_cart_unit *u)
 {
     unsigned c = u->cart;
-    if (!is_msx() || c > 1 || u->half > 7 || u->bank >= MSX_UNITS)
+    if (c > 1 || u->half > 7 || u->bank >= MSX_UNITS ||
+        (!is_msx() && (!korea8() || c != 0 || u->half >= 6)))
         return -1;
     if (!G.cart[c]) {
         G.cart[c] = calloc((size_t)MSX_UNITS * 8u, sizeof(rl_fn *));
@@ -920,7 +937,7 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
         goto fail;
     if (p->bios_unit && add_bios(p->bios_unit) != 0)
         goto fail;
-    for (uint32_t k = 0; p->system == SMS_SYSTEM_MSX1 && k < p->cart_count; k++)
+    for (uint32_t k = 0; (is_msx() || korea8()) && k < p->cart_count; k++)
         if (p->carts[k].unit && add_cart(&p->carts[k]) != 0)
             goto fail;
     struct rl_thread *t = rl_thread_alloc();

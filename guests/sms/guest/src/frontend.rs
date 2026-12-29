@@ -71,6 +71,14 @@ impl Layout {
         slots: false,
         m1_extra: 0,
     };
+    /// Master System Korean 8 KiB cartridge windows with ordinary work RAM.
+    pub const SEGA_8K: Layout = Layout {
+        rom_slots: (1, 0),
+        ram: (0xC000, 0xFFFF),
+        bios: None,
+        slots: true,
+        m1_extra: 0,
+    };
     /// The ColecoVision: the BIOS at 0x0000 to 0x1FFF, 1 KiB of RAM at
     /// 0x6000 mirrored to 0x7FFF, and the cartridge at 0x8000 and 0xC000.
     pub const CV: Layout = Layout {
