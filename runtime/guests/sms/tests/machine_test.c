@@ -184,6 +184,38 @@ TEST(machine_work_ram_mirrors_and_the_memory_control_port_disables_it)
     CHECK_EQ(sms_read(&m, 0xC010, 0), 0x11);
 }
 
+TEST(machine_sms_ram_mirrors_every_address_without_hiding_mapper_writes)
+{
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x20000);
+    for (unsigned offset = 0; offset < 0x2000; ++offset) {
+        uint8_t tag = (uint8_t)(offset ^ (offset >> 8));
+        sms_write(&m, (uint16_t)(0xc000 + offset), tag, 0);
+    }
+    for (unsigned offset = 0; offset < 0x2000; ++offset) {
+        uint8_t tag = (uint8_t)(offset ^ (offset >> 8));
+        CHECK_EQ(sms_read(&m, (uint16_t)(0xe000 + offset), 0), tag);
+    }
+    CHECK_EQ(sms_slot_bank(&m, 0), 0);
+    sms_write(&m, 0xdffd, 0x06, 0);
+    CHECK_EQ(sms_read(&m, 0xfffd, 0), 0x06);
+    CHECK_EQ(sms_slot_bank(&m, 0), 0);
+    sms_write(&m, 0xfffd, 0x07, 0);
+    CHECK_EQ(sms_read(&m, 0xdffd, 0), 0x07);
+    CHECK_EQ(sms_slot_bank(&m, 0), 7);
+    sms_write(&m, 0xe000, 0x78, 0);
+    CHECK_EQ(sms_read(&m, 0xc000, 0), 0x78);
+    sms_write(&m, 0xffff, 0x03, 0);
+    CHECK_EQ(sms_read(&m, 0xdfff, 0), 0x03);
+    CHECK_EQ(sms_slot_bank(&m, 2), 3);
+    sms_out(&m, 0x3e, 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0xe000, 0), 0xff);
+    CHECK_EQ(sms_read(&m, 0xffff, 0), 0xff);
+    sms_write(&m, 0xe000, 0xa5, 0);
+    sms_out(&m, 0x3e, 0x00, 0);
+    CHECK_EQ(sms_read(&m, 0xc000, 0), 0x78);
+    CHECK_EQ(sms_read(&m, 0xdfff, 0), 0x03);
+}
+
 TEST(machine_controller_port_reads_the_buttons_active_low)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
@@ -297,6 +329,30 @@ TEST(machine_sg1000_maps_a_linear_cartridge_and_1_kib_of_ram)
     CHECK_EQ(sms_slot_bank(&m, 1), 0);
 }
 
+TEST(machine_sg1000_work_ram_mirrors_each_kib_and_never_switches_a_bank)
+{
+    boot(SMS_SYSTEM_SG, SMS_MAPPER_SEGA, 0x8000);
+    const uint8_t banks[] = {m.bank[0], m.bank[1], m.bank[2]};
+    for (unsigned page = 0; page < 16; ++page) {
+        uint16_t base = (uint16_t)(0xc000 + 0x400 * page);
+        sms_write(&m, base, (uint8_t)(0x10 + page), 0);
+        sms_write(&m, (uint16_t)(base + 0x3ff), (uint8_t)(0x40 + page), 0);
+        for (unsigned mirror = 0; mirror < 16; ++mirror) {
+            uint16_t address = (uint16_t)(0xc000 + 0x400 * mirror);
+            CHECK_EQ(sms_read(&m, address, 0), 0x10 + page);
+            CHECK_EQ(sms_read(&m, (uint16_t)(address + 0x3ff), 0), 0x40 + page);
+        }
+    }
+    CHECK_EQ(sms_slot_bank(&m, 0), 0);
+    CHECK_EQ(sms_slot_bank(&m, 1), 1);
+    CHECK_EQ(sms_slot_bank(&m, 2), -1);
+    for (unsigned i = 0; i < sizeof banks; ++i)
+        CHECK_EQ(m.bank[i], banks[i]);
+    sms_write(&m, 0xbfff, 0x8e, 0);
+    CHECK_EQ(sms_read(&m, 0xbfff, 0), 0xff);
+    CHECK_EQ(sms_read(&m, 0xffff, 0), 0x4f);
+}
+
 TEST(machine_sg1000_ports_reach_the_tms9918_and_the_pad)
 {
     boot(SMS_SYSTEM_SG, SMS_MAPPER_SEGA, 0x8000);
@@ -312,6 +368,85 @@ TEST(machine_sg1000_ports_reach_the_tms9918_and_the_pad)
     CHECK_EQ(sms_in(&m, 0xDC, edge), 0xDB);
     CHECK_EQ(sms_in(&m, 0xDD, edge), 0xFF);
     CHECK_EQ(sms_in(&m, 0x7E, edge), 0xFF);
+}
+
+TEST(machine_sms_vdp_data_alias_wraps_and_writes_game_gear_cram_pairs)
+{
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0x81, 0xff, 0);
+    sms_out(&m, 0xbf, 0x7f, 0);
+    sms_out(&m, 0x80, 0x35, 0);
+    sms_out(&m, 0xbe, 0xa6, 0);
+    sms_out(&m, 0xbf, 0xff, 0);
+    sms_out(&m, 0x81, 0x3f, 0);
+    CHECK_EQ(sms_in(&m, 0x80, 0), 0x35);
+    CHECK_EQ(sms_in(&m, 0xbe, 0), 0xa6);
+    sms_out(&m, 0x81, 0x00, 0);
+    sms_out(&m, 0xbf, 0x00, 0);
+    CHECK_EQ(sms_in(&m, 0x80, 0), 0xa6);
+    boot(SMS_SYSTEM_GG, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0x81, 0x0a, 0);
+    sms_out(&m, 0xbf, 0xc0, 0);
+    sms_out(&m, 0xbe, 0x34, 0);
+    CHECK_EQ(m.vdp.cram[5], 0);
+    sms_out(&m, 0x80, 0xf2, 0);
+    CHECK_EQ(m.vdp.cram[5], 0x234);
+}
+
+TEST(machine_sg_vdp_data_alias_reads_wrap_and_abort_the_command)
+{
+    boot(SMS_SYSTEM_SG, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0x81, 0xff, 0);
+    sms_out(&m, 0xbf, 0x7f, 0);
+    sms_out(&m, 0x80, 0x35, 0);
+    sms_out(&m, 0xbe, 0xa6, 0);
+    sms_out(&m, 0xbf, 0xff, 0);
+    sms_out(&m, 0x81, 0x3f, 0);
+    CHECK_EQ(sms_in(&m, 0xbe, 0), 0x35);
+    CHECK_EQ(sms_in(&m, 0x80, 0), 0xa6);
+    sms_out(&m, 0xbf, 0x00, 0);
+    sms_out(&m, 0x81, 0x00, 0);
+    CHECK_EQ(sms_in(&m, 0xbe, 0), 0xa6);
+    sms_out(&m, 0xbf, 0x03, 0);
+    (void)sms_in(&m, 0xbe, 0);
+    sms_out(&m, 0x81, 0x07, 0);
+    sms_out(&m, 0xbf, 0x87, 0);
+    CHECK_EQ(m.tms.background, 7);
+}
+
+TEST(machine_sg_vdp_data_alias_reads_the_last_write_before_fetching)
+{
+    boot(SMS_SYSTEM_SG, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0x81, 0x00, 0);
+    sms_out(&m, 0xbf, 0x40, 0);
+    sms_out(&m, 0xbe, 0xa6, 0);
+    CHECK_EQ(sms_in(&m, 0xbe, 0), 0xa6);
+    CHECK_EQ(sms_in(&m, 0x80, 0), 0);
+}
+
+TEST(machine_vdp_control_aliases_share_the_irq_status_and_clear_the_pending_command)
+{
+    for (unsigned variant = 0; variant < 4; ++variant) {
+        bool sg = (variant & 2u) != 0;
+        uint8_t first = variant & 1u ? 0x81 : 0xbf;
+        uint8_t second = variant & 1u ? 0xbf : 0x81;
+        boot(sg ? SMS_SYSTEM_SG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        sms_out(&m, first, 0x00, 0);
+        sms_out(&m, second, 0x40, 0);
+        sms_out(&m, 0xbe, 0xd0, 0);
+        sms_out(&m, second, 0x20, 0);
+        sms_out(&m, first, 0x81, 0);
+        uint64_t edge = sms_cycle_of(&m, sg ? 192u * SMS_TMS_LINE : 193u * SMS_VDP_LINE);
+        CHECK(!sms_int_line(&m, edge - 1));
+        CHECK(sms_int_line(&m, edge));
+        sms_out(&m, second, 0x03, edge);
+        CHECK_EQ(sms_in(&m, first, edge) & 0xe0, 0x80);
+        CHECK(!sms_int_line(&m, edge));
+        sms_out(&m, first, 0x07, edge);
+        sms_out(&m, second, 0x87, edge);
+        CHECK_EQ(sg ? m.tms.background : m.vdp.backdrop, 7);
+        CHECK_EQ(sms_in(&m, second, edge) & 0xe0, 0);
+    }
 }
 
 TEST(machine_bios_image_is_banked_and_unmapped_by_the_memory_control_port)

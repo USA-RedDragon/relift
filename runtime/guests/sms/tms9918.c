@@ -250,6 +250,7 @@ void sms_tms_data_write(sms_tms *t, uint8_t data)
     uint16_t a = t->control & 0x3FFFu;
     t->control = (uint16_t)((t->control & 0xC000u) | ((a + 1u) & 0x3FFFu));
     t->vram[a] = data;
+    t->vram_latch = data;
 }
 
 static void reg(sms_tms *t, unsigned r, uint8_t data)
