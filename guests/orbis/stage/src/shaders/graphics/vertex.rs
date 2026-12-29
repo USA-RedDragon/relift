@@ -351,6 +351,7 @@ impl Catalog {
                 raw_quads,
                 indirect: None,
                 multiplier: None,
+                tables: None,
             };
             self.entries.entry(key).or_insert((pc, spv));
         }

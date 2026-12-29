@@ -9,6 +9,7 @@ mod indirect;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
+mod tables;
 mod vertex;
 #[cfg(test)]
 mod vertex_tests;
@@ -29,6 +30,7 @@ struct Variant {
     raw: Option<relift_gpu_amdgpu::lower::RawWindow>,
     indirect: Option<indirect::Record>,
     multiplier: Option<pixel::multiplier::Path>,
+    tables: Option<tables::Tables>,
 }
 
 #[derive(Default)]
@@ -474,10 +476,19 @@ impl Catalog {
             };
             const VERTEX_PASSTHROUGH: u32 = 1;
             const RAW_BUFFER: u32 = 4;
-            let (spv, raw) = relift_gpu_amdgpu::lower::lower_ngg_window(
-                &program,
-                &Options::graphics(Stage::Geometry, inputs, 0),
-            )
+            let options = Options::graphics(Stage::Geometry, inputs, 0);
+            let mut tables = None;
+            let (spv, raw) = if program.iter().any(|i| i.name() == "S_LOAD_DWORDX4")
+                && program
+                    .iter()
+                    .any(|i| i.name().starts_with("BUFFER_LOAD_FORMAT_"))
+            {
+                let (table, body) = tables::normalize(&code, inputs)?;
+                tables = Some(table);
+                relift_gpu_amdgpu::lower::lower_ngg_packed(&body, &options)
+            } else {
+                relift_gpu_amdgpu::lower::lower_ngg_window(&program, &options)
+            }
             .map_err(|e| e.to_string())?;
             for wave in [32, 64] {
                 let key = Variant {
@@ -497,6 +508,7 @@ impl Catalog {
                     raw_quads: raw.map_or(0, |w| w.user_quads),
                     indirect: None,
                     multiplier: None,
+                    tables,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }
@@ -577,6 +589,7 @@ impl Catalog {
                 raw_quads: 0,
                 indirect: Some(record),
                 multiplier: None,
+                tables: None,
             };
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
@@ -664,6 +677,7 @@ impl Catalog {
             raw_quads: 0,
             indirect: resolved.as_ref().map(|(record, _)| *record),
             multiplier: multiplier.as_ref().map(|(path, _)| *path),
+            tables: None,
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(
@@ -822,10 +836,16 @@ impl Catalog {
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
             let multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
             let quads = if key.raw_quads != 0 {
-                let mode = if key.raw.is_some_and(|w| w.formatted) {
-                    " .formatted_fetch = 1,"
+                let mode = if let Some(table) = key.tables {
+                    writeln!(
+                        c,
+                        "static const rl_orbis_vertex_tables ps_tables{i} = {table};"
+                    )?;
+                    format!(" .formatted_fetch = 2, .tables = &ps_tables{i},")
+                } else if key.raw.is_some_and(|w| w.formatted) {
+                    " .formatted_fetch = 1,".into()
                 } else {
-                    ""
+                    String::new()
                 };
                 format!(", .raw_quads = {},{mode}", key.raw_quads)
             } else {

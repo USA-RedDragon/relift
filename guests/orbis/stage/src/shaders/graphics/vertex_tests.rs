@@ -378,6 +378,76 @@ fn new_ngg_parameter_count_matches_registers() {
 }
 
 #[test]
+fn ngg_vertex_tables() {
+    let p = [
+        0x9398ff03, 0x00080008, 0x871bff03, 0x000000ff, 0x8f198c18, 0x887c1b19, 0xbf800000,
+        0xbf900009, 0x819a18c0, 0x90fe1ac1, 0xf8000941, 0x00000000, 0x819d1bc0, 0x90fe1dc1,
+        0x7e1e02f2, 0xf4040405, 0xfa000000, 0xf4000485, 0xfa000008, 0xbe8a03ff, 0x06880fac,
+        0xbe8b03ff, 0x0b210927, 0xbf8cc07f, 0x8f188410, 0x8718ff18, 0x000001f0, 0xf4080104,
+        0x30000000, 0x9399ff10, 0x0001001a, 0xbf068019, 0xbf800000, 0x859a807e, 0xd5010000,
+        0x006a0b08, 0x9399ff10, 0x00020005, 0x9899ff19, 0x000c0000, 0x949c190a, 0x9399ff10,
+        0x00070007, 0x8f1e8c19, 0xbf8cc07f, 0x871fff07, 0xfff80000, 0x881e1f1e, 0x881e1c1e,
+        0xbf068019, 0x85071e07, 0x8f188412, 0x8718ff18, 0x000001f0, 0xf4080504, 0x30000000,
+        0x8f188411, 0x8718ff18, 0x000001f0, 0xf4080004, 0x30000000, 0x939aff10, 0x000c000e,
+        0xe0082000, 0x1a010a00, 0x9399ff12, 0x0001001a, 0xbf068019, 0xbf800000, 0x859a807e,
+        0xd5010000, 0x006a0b08, 0x9399ff12, 0x00020005, 0x9899ff19, 0x000c0000, 0x949c190a,
+        0x9399ff12, 0x00070007, 0x8f1e8c19, 0xbf8cc07f, 0x871fff17, 0xfff80000, 0x881e1f1e,
+        0x881e1c1e, 0xbf068019, 0x85171e17, 0x939aff12, 0x000c000e, 0xe0042000, 0x1a050d00,
+        0x9399ff11, 0x0001001a, 0xbf068019, 0xbf800000, 0x859a807e, 0xd5010000, 0x006a0b08,
+        0x9399ff11, 0x00020005, 0x9899ff19, 0x000c0000, 0x949c190a, 0x9399ff11, 0x00070007,
+        0x8f1e8c19, 0xbf8cc07f, 0x871fff03, 0xfff80000, 0x881e1f1e, 0x881e1c1e, 0xbf068019,
+        0x85031e03, 0x939aff11, 0x000c000e, 0xe00c2000, 0x1a001000, 0xbf8c3f70, 0xf80008cf,
+        0x0f0c0b0a, 0xf800020f, 0x13121110, 0xf8000213, 0xffff0e0d, 0xbf810000,
+    ];
+    let mut c = ngg_catalog(&p, 4, 2).unwrap();
+    assert_eq!(c.entries.len(), 2);
+    for (key, (_, spv)) in &c.entries {
+        assert_eq!(key.users, 4);
+        assert_eq!(key.raw_quads, 7);
+        assert_eq!(spv[0], 0x07230203);
+    }
+    c.entries.retain(|k, _| k.wave == 32);
+    let mut emitted = String::new();
+    c.emit(&mut emitted).unwrap();
+    assert_eq!(
+        emitted,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_tables.inc")
+    );
+    assert!(emitted.contains("static const rl_orbis_vertex_tables ps_tables0 = "));
+    assert!(emitted.contains(".formatted_fetch = 2, .tables = &ps_tables0,"));
+    assert!(emitted.contains(".version = 1, .attr_pair = 2, .desc_pair = 0, .count = 3,"));
+    assert!(emitted.contains(".attr_word = { 0, 2, 1 }"));
+    assert!(emitted.contains(".dst_sel = { 4012, 1672, 2343, 2849 }"));
+    for (at, value, reason) in [
+        (18, 0xfa00000c, "NGG table proof: Offset"),
+        (5, 0x887c1b18, "NGG scalar data flow"),
+        (13, 0x90fe1ac1, "NGG EXEC mask"),
+        (117, 0xbf800000, "NGG missing memory wait"),
+    ] {
+        let mut bad = p;
+        bad[at] = value;
+        let error = ngg_catalog(&bad, 4, 2).err().expect("refusal");
+        assert!(error.contains(reason), "word {at}: {error}");
+    }
+    assert!(ngg_catalog(&p, 3, 2).is_err());
+    for (at, wrong) in [
+        (18, 0xfa00000c),
+        (23, 0xbf800000),
+        (26, 0x3f0),
+        (30, 0x10019),
+        (42, 0x70008),
+        (46, 0xfffc0000),
+        (62, 0xc000d),
+        (63, 0xe0082004),
+        (119, 0x0f0c0b00),
+    ] {
+        let mut bad = p;
+        bad[at] = wrong;
+        assert!(ngg_catalog(&bad, 4, 2).is_err(), "word {at}");
+    }
+}
+
+#[test]
 fn ngg_formatted_instance_fetch() {
     let mut p = vec![
         0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
