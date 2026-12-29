@@ -9,8 +9,8 @@
 //! Each unresolved transfer gets one [`Reason`], decided in this order:
 //!
 //! - **slot**: the target is loaded from a loader-filled slot
-//!   ([`relift_analyze::slot_uses`] over the module's slots from
-//!   [`program::linkage`]) whose symbol no module exports as a function, so
+//!   ([`relift_analyze::transfer_slots`] over the module's slots from
+//!   [`program::import_relocations`]) whose symbol no module exports as a function, so
 //!   nothing in the program tells where it goes. A slot transfer whose
 //!   symbol some module does export is resolved by the guest loader at run
 //!   time: it is not listed, only counted as *through loader slots*.
@@ -32,7 +32,7 @@ use std::path::Path;
 
 use relift_analyze::{
     Analysis, EntryKind, Function, Insn, Progress, Source, Transfer, TransferKind, discover_with,
-    slot_uses, unresolved_transfers,
+    transfer_slots, unresolved_transfers,
 };
 use relift_cpu_arm64::frontend::Arm64;
 use relift_guest::Frontend;
@@ -195,7 +195,6 @@ pub fn report(
     hints: &BTreeSet<u64>,
     preserved: &[relift_ir::Reg],
 ) -> ModuleReport {
-    let addrs: BTreeSet<u64> = slots.keys().copied().collect();
     let mut unlifted = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut through_slots = 0;
@@ -219,11 +218,7 @@ pub fn report(
         if ts.is_empty() {
             continue;
         }
-        let via = if addrs.is_empty() {
-            BTreeMap::new()
-        } else {
-            slot_uses(f, &addrs, SLOT).transfers
-        };
+        let via = transfer_slots(f, &ts, slots, SLOT);
         let function = f
             .name
             .clone()
@@ -588,7 +583,7 @@ pub fn run(
     };
     let preserved = cpu.preserved();
     let mut reports = Vec::new();
-    for (p, l) in placed.iter().zip(&linkages) {
+    for p in &placed {
         if only.is_some_and(|m| m != p.name) {
             continue;
         }
@@ -610,8 +605,7 @@ pub fn run(
                 },
             );
         });
-        let slots: BTreeMap<u64, String> =
-            l.slots.iter().map(|s| (s.addr, s.name.clone())).collect();
+        let slots = relift_analyze::unique_imports(program::import_relocations(p));
         let mine: BTreeSet<u64> = hints
             .iter()
             .filter(|h: &&Hint| h.module == p.name)

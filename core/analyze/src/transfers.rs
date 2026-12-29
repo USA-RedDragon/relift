@@ -83,6 +83,96 @@ pub fn unresolved_transfers(f: &Function, preserved: &[Reg]) -> Vec<Transfer> {
     out
 }
 
+/// Collect only unambiguous import relocations. Guests supply every relocation,
+/// using `None` when the word does not name an imported function.
+pub fn unique_imports<T>(
+    relocations: impl IntoIterator<Item = (u64, Option<T>)>,
+) -> BTreeMap<u64, T> {
+    let mut slots = BTreeMap::new();
+    for (at, name) in relocations {
+        slots.entry(at).and_modify(|v| *v = None).or_insert(name);
+    }
+    slots
+        .into_iter()
+        .filter_map(|(at, name)| Some((at, name?)))
+        .collect()
+}
+
+/// Report the import slot read by each open transfer, not a bound callee.
+/// Unlike escape analysis this starts at the site, even off the entry path.
+pub fn transfer_slots<T>(
+    f: &Function,
+    sites: &[Transfer],
+    slots: &BTreeMap<u64, T>,
+    bytes: u64,
+) -> BTreeMap<u64, u64> {
+    let mut out = BTreeMap::new();
+    if slots.is_empty() || sites.is_empty() {
+        return out;
+    }
+    let preds = predecessors(f);
+    for site in sites {
+        if let Some(slot) = transfer_slot(f, &preds, site.pc, bytes)
+            && slots.contains_key(&slot)
+        {
+            out.insert(site.pc, slot);
+        }
+    }
+    out
+}
+
+fn transfer_slot(f: &Function, preds: &Preds, pc: u64, bytes: u64) -> Option<u64> {
+    let Insn::Lifted(b) = f.insts.get(&pc)? else {
+        return None;
+    };
+    let Next::Dynamic(v) = b.exit.next else {
+        return None;
+    };
+    let mut remaining = WALK;
+    let (at, load, target) = match b.insts[v.index()].op {
+        Op::Get(reg) => origin(f, preds, pc, reg, &mut remaining)?,
+        _ => (pc, &**b, v),
+    };
+    let Op::Load { addr, .. } = load.insts[target.index()].op else {
+        return None;
+    };
+    if u64::from(load.width_of(target)?.bits()) != bytes.checked_mul(8)? {
+        return None;
+    }
+    let mut regs = std::collections::HashMap::new();
+    if let Some((reg, _)) = crate::consts::base_offset(load, addr) {
+        let (_, b, v) = origin(f, preds, at, reg, &mut remaining)?;
+        regs.insert(reg, crate::consts::fold_to(b, &regs, &mut Vec::new(), v)?);
+    }
+    u64::try_from(crate::consts::fold_to(load, &regs, &mut Vec::new(), addr)?).ok()
+}
+
+fn origin<'a>(
+    f: &'a Function,
+    preds: &Preds,
+    mut at: u64,
+    mut reg: Reg,
+    remaining: &mut usize,
+) -> Option<(u64, &'a Block, Value)> {
+    while *remaining != 0 && at != f.entry && !f.pads.contains(&at) {
+        *remaining -= 1;
+        let &[(p, false)] = preds.get(&at)?.as_slice() else {
+            return None;
+        };
+        let Insn::Lifted(b) = f.insts.get(&p)? else {
+            return None;
+        };
+        at = p;
+        if let Some(v) = written(b, reg) {
+            match b.insts[v.index()].op {
+                Op::Get(r) => reg = r,
+                _ => return Some((at, b, v)),
+            }
+        }
+    }
+    None
+}
+
 /// Each address's predecessors in `f`, with whether the edge is a call's
 /// return.
 type Preds = BTreeMap<u64, Vec<(u64, bool)>>;

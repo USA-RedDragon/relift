@@ -482,12 +482,7 @@ fn switch_site(settings: &Settings, out: &Path, site: &Place) -> Vec<String> {
         .iter()
         .flat_map(|l| l.exports.iter().map(|(n, _)| n.clone()))
         .collect();
-    let slots: std::collections::BTreeMap<u64, String> = linkages[i]
-        .slots
-        .iter()
-        .map(|s| (s.addr, s.name.clone()))
-        .collect();
-    let addrs: std::collections::BTreeSet<u64> = slots.keys().copied().collect();
+    let slots = relift_analyze::unique_imports(relift_switch::program::import_relocations(p));
     let Ok(cpu) = crate::build::project_cpu(settings) else {
         return Vec::new();
     };
@@ -507,16 +502,9 @@ fn switch_site(settings: &Settings, out: &Path, site: &Place) -> Vec<String> {
         else {
             return vec!["analysis found no unresolved transfer at the site".to_string()];
         };
-        let via = if addrs.is_empty() {
-            None
-        } else {
-            relift_analyze::slot_uses(f, &addrs, 8)
-                .transfers
-                .get(&at)
-                .and_then(|s| slots.get(s))
-                .cloned()
-        };
-        let reason = crate::coverage::classify(&t, via.as_deref(), &|s| exported.contains(s));
+        let via = relift_analyze::transfer_slots(f, &[t], &slots, 8)
+            .get(&at).and_then(|s| slots.get(s));
+        let reason = crate::coverage::classify(&t, via.map(String::as_str), &|s| exported.contains(s));
         vec![format!(
             "analysis left this computed {} unresolved: reason {}, target {}{}",
             crate::coverage::kind_name(t.kind),

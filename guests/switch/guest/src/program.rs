@@ -323,6 +323,10 @@ pub(crate) enum Reloc {
 /// The relocations of the module whose dynamic section is at image offset
 /// `dynamic`.
 pub(crate) fn relocs(img: &[u8], dynamic: usize) -> Vec<Reloc> {
+    read_relocs(img, dynamic, |_| {})
+}
+
+fn read_relocs(img: &[u8], dynamic: usize, mut other: impl FnMut(u64)) -> Vec<Reloc> {
     let mut tables = Vec::new();
     let (mut rela, mut relasz, mut jmprel, mut pltsz) = (None, 0, None, 0);
     let (mut relr, mut relrsz) = (None, 0);
@@ -374,7 +378,10 @@ pub(crate) fn relocs(img: &[u8], dynamic: usize) -> Vec<Reloc> {
                 R_AARCH64_ABS64 => SlotKind::Data,
                 R_AARCH64_GLOB_DAT => SlotKind::Got,
                 R_AARCH64_JUMP_SLOT => SlotKind::Plt,
-                _ => continue,
+                _ => {
+                    other(off);
+                    continue;
+                }
             };
             out.push(Reloc::Symbol {
                 at: off,
@@ -420,6 +427,42 @@ pub struct Linkage {
     /// The functions the module defines for other modules, by name and
     /// guest address.
     pub exports: Vec<(String, u64)>,
+}
+
+/// Relocated words for transfer reports, including non-imports so duplicate
+/// destinations cannot acquire an import name by iteration order.
+pub fn import_relocations(p: &Placed) -> Vec<(u64, Option<String>)> {
+    let Ok(Some(m)) = p.nso.mod0() else {
+        return Vec::new();
+    };
+    let symbols = p.nso.symbols().unwrap_or_default();
+    let mut out = Vec::new();
+    let rels = read_relocs(&p.nso.image, m.dynamic as usize, |at| {
+        out.push((p.base.wrapping_add(at), None))
+    });
+    for r in rels {
+        let (Reloc::Symbol { at, .. } | Reloc::Value { at, .. }) = r;
+        out.push((p.base.wrapping_add(at), import_name(r, &symbols)));
+    }
+    out
+}
+
+fn import_name(r: Reloc, symbols: &[relift_switch_formats::nso::Symbol]) -> Option<String> {
+    let Reloc::Symbol {
+        sym,
+        addend: 0,
+        kind: SlotKind::Got | SlotKind::Plt,
+        ..
+    } = r
+    else {
+        return None;
+    };
+    let s = symbols.get(sym.checked_sub(1)?)?;
+    (!s.is_defined()
+        && matches!(s.info >> 4, 1 | 2)
+        && s.info & 0xf == STT_FUNC
+        && !s.name.is_empty())
+    .then(|| s.name.clone())
 }
 
 /// The linkage of `p`: what the loader resolves by name and the pointers
@@ -1306,6 +1349,21 @@ mod tests {
             put(&mut img, o + 16, addend);
         }
         let r = relocs(&img, 0);
+        let mut sym = relift_switch_formats::nso::Symbol {
+            name: "external".into(),
+            value: 0,
+            size: 0,
+            info: 0x12,
+            section: 0,
+        };
+        assert_eq!(
+            import_name(r[0], std::slice::from_ref(&sym)).as_deref(),
+            Some("external")
+        );
+        assert_eq!(import_name(r[1], std::slice::from_ref(&sym)), None);
+        assert_eq!(import_name(r[2], std::slice::from_ref(&sym)), None);
+        sym.section = 1;
+        assert_eq!(import_name(r[0], &[sym]), None);
         assert_eq!(
             r,
             [

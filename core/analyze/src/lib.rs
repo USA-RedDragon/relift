@@ -35,7 +35,9 @@ pub use binary::{FORMAT, from_bytes, to_bytes};
 pub use incremental::{Reuse, rediscover, stale, touching};
 pub use inline::{inline_body, inline_transfers};
 pub use slots::{SlotUses, slot_uses};
-pub use transfers::{Source, Transfer, TransferKind, unresolved_transfers};
+pub use transfers::{
+    Source, Transfer, TransferKind, transfer_slots, unique_imports, unresolved_transfers,
+};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;

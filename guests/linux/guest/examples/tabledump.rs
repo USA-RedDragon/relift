@@ -6,15 +6,14 @@
 
 use std::collections::BTreeMap;
 
-use relift_analyze::{Analysis, discover, slot_uses, unresolved_transfers};
+use relift_analyze::{Analysis, discover, transfer_slots, unique_imports, unresolved_transfers};
 use relift_linux::cpu::Arch;
 use relift_linux::lift;
 use relift_linux::program::{self, Input, Placed, Role};
 use relift_objfile::{Binding, Object, RelocKind, SymbolKind, elf};
 
 fn loader_slots(o: &Object) -> BTreeMap<u64, &str> {
-    let mut slots = BTreeMap::new();
-    for r in &o.relocations {
+    unique_imports(o.relocations.iter().map(|r| {
         let name = o.relocation_symbol(r).filter(|s| {
             matches!(r.kind, RelocKind::GlobalData | RelocKind::JumpSlot)
                 && r.addend == 0
@@ -23,20 +22,12 @@ fn loader_slots(o: &Object) -> BTreeMap<u64, &str> {
                 && s.kind == SymbolKind::Function
                 && !s.name.is_empty()
         });
-        slots
-            .entry(r.offset)
-            .and_modify(|v| *v = None)
-            .or_insert(name);
-    }
-    slots
-        .into_iter()
-        .filter_map(|(addr, s)| Some((addr, s?.name.as_str())))
-        .collect()
+        (r.offset, name.map(|s| s.name.as_str()))
+    }))
 }
 
 fn report(name: &str, o: &Object, analysis: &Analysis) {
     let slots = loader_slots(o);
-    let addrs = slots.keys().copied().collect();
     let mut loader = 0;
     let mut total = 0;
     for f in analysis.functions.values() {
@@ -45,7 +36,7 @@ fn report(name: &str, o: &Object, analysis: &Analysis) {
             continue;
         }
         total += sites.len();
-        let via = slot_uses(f, &addrs, o.word_size.bytes()).transfers;
+        let via = transfer_slots(f, &sites, &slots, o.word_size.bytes());
         for site in sites {
             let at = site.pc;
             let entry = f.entry;

@@ -421,6 +421,72 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_in_an_independently_entered_block_is_reported() {
+        let mut x = b(16);
+        let addr = x.konst(Width::W64, u128::from(SLOT));
+        let target = x.load(addr, Width::W64, Endian::Little, Order::Plain);
+        let jump = x.finish(
+            4,
+            Exit {
+                next: Next::Dynamic(target),
+                flow: Flow::Jump,
+            },
+        );
+        let f = func(vec![ret(0), jump]);
+        assert_eq!(crate::unresolved_transfers(&f, &[]).len(), 1);
+        let slots = BTreeMap::from([(SLOT, "import")]);
+        let sites = crate::unresolved_transfers(&f, &[]);
+        assert_eq!(
+            crate::transfer_slots(&f, &sites, &slots, 8).get(&16),
+            Some(&SLOT)
+        );
+        assert!(crate::transfer_slots(&f, &sites, &slots, 4).is_empty());
+        let adjacent = BTreeMap::from([(SLOT - 1, "import")]);
+        assert!(crate::transfer_slots(&f, &sites, &adjacent, 8).is_empty());
+    }
+
+    #[test]
+    fn only_an_unchanged_pointer_with_a_unique_origin_names_a_slot() {
+        let slots = BTreeMap::from([(SLOT, "import")]);
+        let via = |f: &Function| {
+            crate::transfer_slots(f, &crate::unresolved_transfers(f, &[]), &slots, 8)
+        };
+        let mut x = b(0);
+        let page = x.konst(Width::W64, u128::from(SLOT & !0xfff));
+        x.set(R1, page);
+        let set = x.jump(4, 4);
+        let mut x = b(4);
+        let page = x.get(R1);
+        let off = x.konst(Width::W64, u128::from(SLOT & 0xfff));
+        let a = x.add(page, off);
+        let v = x.load(a, Width::W64, Endian::Little, Order::Plain);
+        x.set(R0, v);
+        let f = func(vec![set, x.jump(4, 8), br(8, R0, Flow::Jump)]);
+        assert_eq!(via(&f), BTreeMap::from([(8, SLOT)]));
+        let mut x = b(4);
+        let ptr = x.get(R0);
+        let off = x.konst(Width::W64, 4);
+        let t = x.add(ptr, off);
+        let jump = x.finish(
+            4,
+            Exit {
+                next: Next::Dynamic(t),
+                flow: Flow::Jump,
+            },
+        );
+        assert!(via(&func(vec![load_slot(0), jump])).is_empty());
+        assert!(via(&func(vec![cbz(0, 8), load_slot(4), br(8, R0, Flow::Jump)])).is_empty());
+        assert!(
+            via(&func(vec![
+                load_slot(0),
+                call(4, 24),
+                br(8, R0, Flow::Jump)
+            ]))
+            .is_empty()
+        );
+    }
+
+    #[test]
     fn a_null_checked_jump_through_a_slot_is_a_transfer() {
         // ldr r0, slot; cbz r0, 0x10c; br r0; 0x10c: bl 0x200 (r0 is 0); ret
         let f = func(vec![
