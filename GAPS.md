@@ -781,6 +781,38 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.
 
+#### Privileged calls and kernel facilities (large)
+
+The syscall numbers below use the ABI names in `docs/coverage/linux`. A refusal test does not establish that a privileged operation works. Test any positive paths against isolated guest resources, not the host system.
+
+| ABI | Syscall numbers | Remaining gap |
+| --- | --- | --- |
+| `mips-n32` | `6101 syslog`, `6114 setgroups`, `6132 personality`, `6150 vhangup`, `6158 acct`, `6164 reboot`, `6165 sethostname`, `6166 setdomainname`, `6168 init_module`, `6169 delete_module`, `6266 unshare`, `6274 kexec_load`, `6312 finit_module`, `6319 bpf` | Tests cover unprivileged denial, argument checks and repeated personality queries, not privileged success. |
+| `mips-n64` | `5101 syslog`, `5114 setgroups`, `5132 personality`, `5150 vhangup`, `5158 acct`, `5164 reboot`, `5165 sethostname`, `5166 setdomainname`, `5168 init_module`, `5169 delete_module`, `5262 unshare`, `5270 kexec_load`, `5307 finit_module`, `5315 bpf` | Tests cover unprivileged denial, argument checks and repeated personality queries, not privileged success. |
+| `mips-o32` | `4051 acct`, `4074 sethostname`, `4081 setgroups`, `4088 reboot`, `4103 syslog`, `4111 vhangup`, `4121 setdomainname`, `4128 init_module`, `4129 delete_module`, `4136 personality`, `4303 unshare`, `4311 kexec_load`, `4348 finit_module`, `4355 bpf` | Tests cover unprivileged denial, argument checks and repeated personality queries, not privileged success. |
+| `mips-n32` | `6151 pivot_root`, `6160 mount`, `6161 umount2`, `6162 swapon`, `6163 swapoff`, `6172 quotactl`, `6429 move_mount`, `6430 fsopen`, `6431 fsconfig`, `6432 fsmount`, `6433 fspick`, `6442 mount_setattr`, `6443 quotactl_fd` | Tests cover denials and bad arguments, not successful mount, swap or quota changes. |
+| `mips-n64` | `5151 pivot_root`, `5160 mount`, `5161 umount2`, `5162 swapon`, `5163 swapoff`, `5172 quotactl`, `5429 move_mount`, `5430 fsopen`, `5431 fsconfig`, `5432 fsmount`, `5433 fspick`, `5442 mount_setattr`, `5443 quotactl_fd` | Tests cover denials and bad arguments, not successful mount, swap or quota changes. |
+| `mips-o32` | `4021 mount`, `4022 umount`, `4052 umount2`, `4087 swapon`, `4115 swapoff`, `4131 quotactl`, `4216 pivot_root`, `4429 move_mount`, `4430 fsopen`, `4431 fsconfig`, `4432 fsmount`, `4433 fspick`, `4442 mount_setattr`, `4443 quotactl_fd` | Tests cover denials and bad arguments, not successful mount, swap or quota changes. |
+| `arm` | `272 pciconfig_read`, `273 pciconfig_write` | No native Arm oracle. Denied reads store all ones; the guest cannot access host PCI devices. |
+| `arm64` | `224 swapon`, `225 swapoff` | Even a privileged guest cannot change host swap devices. |
+| `i386` | `87 swapon`, `115 swapoff` | Even a privileged guest cannot change host swap devices. |
+| `x86_64` | `167 swapon`, `168 swapoff` | Even a privileged guest cannot change host swap devices. |
+| `arm64` | `60 quotactl`, `443 quotactl_fd` | Only queries and syncs reach Linux or Android. XFS queries use host layout and changes return `EPERM`. |
+| `i386` | `131 quotactl`, `443 quotactl_fd` | Only queries and syncs reach Linux or Android. XFS queries use host layout and changes return `EPERM`. |
+| `x86_64` | `179 quotactl`, `443 quotactl_fd` | Only queries and syncs reach Linux or Android. XFS queries use host layout and changes return `EPERM`. |
+| `x86_64` | `336 uprobe` | No kernel trampoline in lifted code. Direct calls return `EPROTO`. |
+| `arm64` | `280 bpf` | Argument checks and `EPERM` only. No guest eBPF execution. |
+| `i386` | `357 bpf` | Argument checks and `EPERM` only. No guest eBPF execution. |
+| `x86_64` | `321 bpf` | Argument checks and `EPERM` only. No guest eBPF execution. |
+| `arm64` | `282 userfaultfd`, `447 memfd_secret` | No guest fault delivery or secret pages outside the host direct map. Returns `ENOSYS`. |
+| `i386` | `374 userfaultfd`, `447 memfd_secret` | No guest fault delivery or secret pages outside the host direct map. Returns `ENOSYS`. |
+| `x86_64` | `323 userfaultfd`, `447 memfd_secret` | No guest fault delivery or secret pages outside the host direct map. Returns `ENOSYS`. |
+| `arm64` | `241 perf_event_open` | No guest performance counters. Permission and attribute checks precede the missing PMU response. |
+| `i386` | `336 perf_event_open` | No guest performance counters. Permission and attribute checks precede the missing PMU response. |
+| `x86_64` | `298 perf_event_open` | No guest performance counters. Permission and attribute checks precede the missing PMU response. |
+| `arm64` | `294 kexec_file_load` | Only the host can load a kernel. Returns `EPERM`. |
+| `x86_64` | `320 kexec_file_load` | Only the host can load a kernel. Returns `EPERM`. |
+
 #### Joining previous or foreign Linux namespaces (medium)
 
 - Missing: `setns` accepts the current namespace through supported descriptors or own pidfds, but a valid descriptor of an older guest mount or UTS namespace returns `EPERM` instead of restoring it. Foreign namespaces and the mount join's root and cwd reset are not modeled.
