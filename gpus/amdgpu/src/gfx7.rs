@@ -7,6 +7,10 @@
 /// threads (one host invocation) with seven user SGPRs, MODE 0xc0 and
 /// exceptions disabled. Bind the ordinary compute ABI and memory window.
 pub fn compute_wave(code: &[u32]) -> Result<Vec<u32>, String> {
+    compute_module(code).map(|(spv, _)| spv)
+}
+
+pub fn compute_module(code: &[u32]) -> Result<(Vec<u32>, u32), String> {
     crate::lower::compute_wave(code).map_err(|e| e.to_string())
 }
 

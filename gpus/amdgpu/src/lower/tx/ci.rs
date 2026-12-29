@@ -5,6 +5,7 @@ mod buffer;
 mod carry;
 mod compare;
 mod lane;
+mod lds;
 mod saveexec;
 
 use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
@@ -158,7 +159,7 @@ impl Compare {
     }
 }
 
-pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
+pub(crate) fn compute_wave(code: &[u32]) -> Res<(Vec<u32>, u32)> {
     let [body @ .., 0xbf810000] = code else {
         return stop("missing S_ENDPGM");
     };
@@ -183,6 +184,7 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
     vector[0] = true;
     let mut full = [false; 64];
     full[63] = true;
+    let mut pending_lds = false;
     let mut words = body.iter().copied();
     while let Some(word) = words.next() {
         if word & 0xff800000 == 0xb9000000 {
@@ -250,12 +252,27 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
             }
         } else if word & 0xffffff00 == 0xbefc0300 {
             let src = (word & 255) as usize;
-            if src >= scalar.len() || !scalar[src] {
+            let value = if src == 255 {
+                let Some(bits) = words.next() else {
+                    return stop("truncated M0 literal");
+                };
+                t.cu(bits)
+            } else if src < scalar.len() && scalar[src] {
+                t.sreg(src as u32)
+            } else {
                 return stop("undefined M0 input");
-            }
-            let value = t.sreg(src as u32);
+            };
             t.set_sreg(124, value);
             scalar[124] = true;
+        } else if word & 0xffff0000 == 0xd8340000 {
+            if !scalar[124] {
+                return stop("DS_WRITE_B32 requires M0");
+            }
+            let Some(args) = words.next() else {
+                return stop("truncated DS_WRITE_B32");
+            };
+            lds::write(&mut t, word & 65535, args, &vector)?;
+            pending_lds = true;
         } else if let Some(code) = lane::opcode(word) {
             let extra = if word >> 26 == 0x34 || word & 511 == 255 {
                 words.next()
@@ -317,14 +334,27 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
             if dst == 0 || !matches!(op, 1 | 17) {
                 return stop("unsupported vector destination or opcode");
             }
-            if (src < 256 && !(src == 253 && scc) && (src >= 128 || !scalar[src as usize]))
+            let direct = if src == 254 {
+                if pending_lds {
+                    return stop("LDS_DIRECT requires S_WAITCNT");
+                }
+                Some(lds::direct(&mut t)?)
+            } else {
+                None
+            };
+            if (src < 256
+                && direct.is_none()
+                && !(src == 253 && scc)
+                && (src >= 128 || !scalar[src as usize]))
                 || (src >= 256 && !vector[(src - 256) as usize])
             {
                 return stop("undefined vector source");
             }
             let exec = t.sreg(EXEC_LO);
             t.lanes(exec, |t, lane| {
-                let mut x = if src == 253 {
+                let mut x = if let Some(value) = direct {
+                    value
+                } else if src == 253 {
                     t.scc()
                 } else if src < 256 {
                     t.sreg(src)
@@ -355,11 +385,14 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 return stop("truncated MUBUF");
             };
             buffer::atomic(&mut t, word, args, &scalar, &vector)?;
-        } else if word != 0xbf8c0000 {
+        } else if word == 0xbf8c0000 {
+            pending_lds = false;
+        } else {
             return stop("unsupported instruction");
         }
     }
     t.m.emit_void(op::RETURN, &[]);
     t.m.emit_void(op::FUNCTION_END, &[]);
-    Ok(t.finish(main, splice, false))
+    let blocks = u32::from(t.lds.is_some());
+    Ok((t.finish(main, splice, false), blocks))
 }

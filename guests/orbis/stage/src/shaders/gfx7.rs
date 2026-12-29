@@ -13,14 +13,17 @@ struct Shader {
 #[derive(Default)]
 pub(super) struct Catalog(Vec<Shader>);
 
-fn compute_shader(first: u32, words: impl Iterator<Item = u32>) -> Option<(Vec<u32>, Vec<u32>)> {
+fn compute_shader(
+    first: u32,
+    words: impl Iterator<Item = u32>,
+) -> Option<(Vec<u32>, Vec<u32>, u32)> {
     let mut code: Vec<_> = std::iter::once(first).chain(words).collect();
     let end = code.windows(4).position(|w| {
         w[0] == 0xe0782000 && w[1] & 0xffff00ff == 0x80000000 && w[2..] == [0xbf8c0000, 0xbf810000]
     })?;
     code.truncate(end + 4);
-    let spv = relift_gpu_amdgpu::gfx7::compute_wave(&code).ok()?;
-    Some((code, spv))
+    let (spv, blocks) = relift_gpu_amdgpu::gfx7::compute_module(&code).ok()?;
+    Some((code, spv, blocks))
 }
 
 impl Catalog {
@@ -54,12 +57,12 @@ impl Catalog {
                     .map(u32::from_le_bytes);
                 let Some(first) = words.next() else { continue };
                 if matches!(first >> 25, 0..=2 | 0x23..=0x2a | 0x3e..=0x3f | 0x5b..=0x60 | 0x68..=0x69)
-                    && let Some((code, spv)) = compute_shader(first, words.clone())
+                    && let Some((code, spv, blocks)) = compute_shader(first, words.clone())
                 {
                     compute
                         .entry(super::Compute {
                             code,
-                            rsrc2: 14,
+                            rsrc2: 14 | (blocks << 15),
                             mode: 0x30041,
                             dx10: false,
                             group_store: false,

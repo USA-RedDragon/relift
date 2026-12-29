@@ -164,3 +164,97 @@ fn lane_masks() {
         }
     }
 }
+
+#[test]
+fn lds_direct() {
+    for (kind, value) in [
+        (0, 0x81),
+        (1, 0x8281),
+        (2, 0xabcd8281),
+        (4, 0xffffff81),
+        (5, 0xffff8281),
+    ] {
+        for offset in [0, 508] {
+            let words = vec![
+                0x7e020206,
+                0xbe88047e,
+                0xbefe0404,
+                0xbefc03ff,
+                512,
+                0xd8340000 | offset,
+                0x100,
+                0xbf8c0000,
+                0xbefe0408,
+                0xbefc03ff,
+                (kind << 16) | offset,
+                0x7e0402fe,
+                0x7e060300,
+                0x7e080206,
+                0x7e0a02fe,
+            ];
+            check(words, 1, 0xabcd8281, |lane| {
+                [value, lane, 0xabcd8281, value]
+            });
+        }
+    }
+}
+#[test]
+fn lds_guards() {
+    use relift_gpu_amdgpu::lower::fault;
+    for (active, limit, addr, m0, expected) in [
+        (0, 512, 0, 0x20000, 0),
+        (3, 512, 0, 0x20000, fault::LDS_CONFLICT),
+        (1, 512, 0, 0x20004, fault::LDS_UNINITIALIZED),
+        (1, 512, 0, 0x20002, fault::LDS_BOUNDS),
+        (1, 512, 0, 0x20200, fault::LDS_BOUNDS),
+        (1, 512, 0, 0x30000, fault::RESOURCE),
+        (1, 512, 0, 0x60000, fault::RESOURCE),
+        (
+            1,
+            511,
+            508,
+            0x201fc,
+            fault::LDS_BOUNDS | fault::LDS_UNINITIALIZED,
+        ),
+        (1, 1024, 512, 0x20200, fault::LDS_BOUNDS),
+        (1, 512, 3, 0x20003, fault::LDS_BOUNDS),
+    ] {
+        let words = [
+            0x7e020206, 0xbefe0404, 0xbefc03ff, limit, 0xd8340000, 1, 0xbf8c0000, 0xbefc03ff, m0,
+            0x7e0402fe, 0xbf810000,
+        ];
+        let spv = compute_wave(&words).unwrap();
+        spirv_val(&spv);
+        let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+        opts.wave64 = true;
+        let mut abi = [0; ABI_WORDS as usize];
+        abi[4..7].copy_from_slice(&[active, 0, addr]);
+        let inv = Invocation {
+            abi,
+            mem: vec![0; 256],
+            inputs: vec![],
+            outputs: vec![],
+        };
+        let got = wave::run(&spv, &opts, &inv);
+        assert_eq!(
+            got.abi[ABI_FAULT as usize], expected,
+            "mask {active} limit {limit} addr {addr} M0 {m0:x}"
+        );
+    }
+    for (body, reason) in [
+        (&[0xd8340000, 0][..], "requires M0"),
+        (&[0x7e0402fe], "requires DS_WRITE_B32"),
+        (
+            &[0xbefc03ff, 512, 0xd8340000, 0, 0x7e0402fe],
+            "requires S_WAITCNT",
+        ),
+        (
+            &[0xbefc03ff, 512, 0xd8340000, 0x10000],
+            "invalid DS_WRITE_B32",
+        ),
+    ] {
+        let mut w = body.to_vec();
+        w.push(0xbf810000);
+        assert!(compute_wave(&w).unwrap_err().contains(reason));
+    }
+}

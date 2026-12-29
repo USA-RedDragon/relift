@@ -1,6 +1,6 @@
 use super::{ImportSpec, Spec, synth, tiny};
 
-fn image(change: Option<(usize, u32)>, mutate: bool) -> Vec<u8> {
+fn image(lds: bool, change: Option<(usize, u32)>, mutate: bool) -> Vec<u8> {
     let data = 2 * synth::BASE as u32 + 0x4000;
     let shader = data + 0x200;
     let out = data + 0x4000;
@@ -11,7 +11,7 @@ fn image(change: Option<(usize, u32)>, mutate: bool) -> Vec<u8> {
             *dst = value.to_le_bytes();
         }
     };
-    let mask = 0x8000000180000025u64;
+    let mask = if lds { 1 } else { 0x8000000180000025u64 };
     let tag = 0xabcd0123;
     let mut commands = [
         0xc0037602,
@@ -26,7 +26,7 @@ fn image(change: Option<(usize, u32)>, mutate: bool) -> Vec<u8> {
         0xc0027602,
         0x212,
         0x30041,
-        14,
+        if lds { 0x800e } else { 14 },
         0xc0077602,
         0x240,
         out,
@@ -47,19 +47,33 @@ fn image(change: Option<(usize, u32)>, mutate: bool) -> Vec<u8> {
     }
     put(0, &[data + 0x80, 0, (commands.len() * 4) as u32]);
     put(0x80, &commands);
-    put(
-        0x200,
-        &[
-            0x7e020206, 0x7e040300, 0xbeea0404, 0x00060300, 0x7e08026a, 0x7e0a026b, 0xe0782000,
-            0x80000200, 0xbf8c0000, 0xbf810000,
-        ],
-    );
-    for lane in 0..64 {
-        let value = if mask >> lane & 1 == 0 { lane } else { tag };
+    if lds {
         put(
-            0x800 + 16 * lane as usize,
-            &[lane, value, mask as u32, (mask >> 32) as u32],
+            0x200,
+            &[
+                0x7e020206, 0xbe88047e, 0xbefe0404, 0xbefc03ff, 512, 0xd83401fc, 0x100, 0xbf8c0000,
+                0xbefe0408, 0xbefc03ff, 0x201fc, 0x7e0402fe, 0x7e060300, 0x7e080206, 0x7e0a02fe,
+                0xe0782000, 0x80000200, 0xbf8c0000, 0xbf810000,
+            ],
         );
+        for lane in 0..64 {
+            put(0x800 + 16 * lane as usize, &[tag, lane, tag, tag]);
+        }
+    } else {
+        put(
+            0x200,
+            &[
+                0x7e020206, 0x7e040300, 0xbeea0404, 0x00060300, 0x7e08026a, 0x7e0a026b, 0xe0782000,
+                0x80000200, 0xbf8c0000, 0xbf810000,
+            ],
+        );
+        for lane in 0..64 {
+            let value = if mask >> lane & 1 == 0 { lane } else { tag };
+            put(
+                0x800 + 16 * lane as usize,
+                &[lane, value, mask as u32, (mask >> 32) as u32],
+            );
+        }
     }
     bytes[0x4000..0x4400].fill(0x5a);
     let call = |code: &mut Vec<u8>, i: u32| {
@@ -114,11 +128,22 @@ fn image(change: Option<(usize, u32)>, mutate: bool) -> Vec<u8> {
 }
 
 fn run(name: &str, mode: &str, change: Option<(usize, u32)>, mutate: bool, stop: Option<&str>) {
+    run_shader(name, mode, false, change, mutate, stop);
+}
+
+fn run_shader(
+    name: &str,
+    mode: &str,
+    lds: bool,
+    change: Option<(usize, u32)>,
+    mutate: bool,
+    stop: Option<&str>,
+) {
     let root = tiny::scratch(name);
     let project = root.join("game");
     std::fs::create_dir_all(&project).unwrap();
     let input = root.join("eboot.bin");
-    relift_cache::write_if_changed(&input, &image(change, mutate)).unwrap();
+    relift_cache::write_if_changed(&input, &image(lds, change, mutate)).unwrap();
     let cache = root.join("cache");
     for args in [
         vec!["import", input.to_str().unwrap()],
@@ -189,4 +214,18 @@ fn ps4_compute_stops() {
         true,
         Some("CI compute shader mismatch"),
     );
+}
+#[test]
+fn ps4_compute_lds() {
+    run_shader("ps4-lds", "lifted", true, None, false, None);
+    for (name, r2) in [("ps4-lds-none", 14), ("ps4-lds-large", 0x1000e)] {
+        run_shader(
+            name,
+            "lifted",
+            true,
+            Some((12, r2)),
+            false,
+            Some("COMPUTE_PGM_RSRC2.LDS_SIZE"),
+        );
+    }
 }

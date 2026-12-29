@@ -71,7 +71,7 @@ static bool compute(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
         return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC2.TRAP_PRESENT");
     if (r2 & 0x7f006000u)
         return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC2.EXCP_EN");
-    if (r2 != 14 || rl_orbis_pm4_reg(p, 0x2e12) != 0x30041)
+    if ((r2 & ~0xff8000u) != 14 || rl_orbis_pm4_reg(p, 0x2e12) != 0x30041)
         return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC1/2");
     uint32_t hi = rl_orbis_pm4_reg(p, 0x2e41);
     uint64_t base = rl_orbis_pm4_reg(p, 0x2e40) | ((uint64_t)(hi & 65535) << 32);
@@ -92,6 +92,8 @@ static bool compute(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
             !rl_orbis_image_gpu_access(pc, kernel.code_bytes, RL_ORBIS_PROT_GPU_READ) ||
             !rl_orbis_read(pc, words, kernel.code_bytes) || memcmp(words, kernel.code, kernel.code_bytes))
             continue;
+        if (kernel.rsrc2 != r2)
+            return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC2.LDS_SIZE");
         if (pc < base + 1024 && base < pc + kernel.code_bytes)
             return rl_orbis_pm4_fail(p, k, "CI compute shader overlaps output");
         kernel.base = base;
