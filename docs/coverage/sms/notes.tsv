@@ -11,4 +11,3 @@ registers	partial	0x03	the byte is stored; no transfer happens and no link partn
 registers	partial	0x04	reads the stored byte; nothing ever fills it
 registers	partial	0x05	stored only; no baud rate timing or interrupt
 registers	partial	pad:phaser	the H counter latch on TH is modeled; no light gun input or screen sensing exists
-registers	partial	cardram	mapped and writable; the battery save of the .sav file is not written by the Master System program (not found in guests/sms)

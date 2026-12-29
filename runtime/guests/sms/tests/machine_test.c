@@ -190,6 +190,58 @@ TEST(machine_cart_ram_banks_reset_and_power_cycle)
 #endif
 }
 
+TEST(machine_sega_cartridge_ram_can_replace_disabled_work_ram_independently)
+{
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x40000);
+    sms_write(&m, 0xc123, 0x39, 0);
+    sms_write(&m, 0xfffc, 0x0c, 0);
+    sms_write(&m, 0x8123, 0xa6, 0);
+    CHECK_EQ(sms_read(&m, 0xe123, 0), 0x39);
+
+    sms_out(&m, 0x3e, 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0xc123, 0), 0xff);
+    sms_write(&m, 0xfffc, 0x1c, 0);
+    sms_write(&m, 0xc123, 0x57, 0);
+    sms_write(&m, 0xe123, 0x81, 0);
+    CHECK_EQ(sms_read(&m, 0xc123, 0), 0x57);
+    CHECK_EQ(sms_read(&m, 0xe123, 0), 0x81);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0xa6);
+    sms_write(&m, 0xfffc, 0x18, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0x57);
+    CHECK_EQ(sms_read(&m, 0xa123, 0), 0x81);
+    CHECK_EQ(sms_read(&m, 0xc123, 0), 0x57);
+    sms_write(&m, 0xfffc, 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0x22);
+    CHECK_EQ(sms_read(&m, 0xc123, 0), 0x57);
+    sms_write(&m, 0xfffc, 0, 0);
+    CHECK_EQ(sms_read(&m, 0xc123, 0), 0xff);
+    sms_out(&m, 0x3e, 0, 0);
+    CHECK_EQ(sms_read(&m, 0xc123, 0), 0x39);
+    CHECK_EQ(sms_read(&m, 0xe123, 0), 0x39);
+}
+
+TEST(machine_codemasters_ram_has_two_edges_and_keeps_its_bytes_when_hidden)
+{
+    boot(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, 0x40000);
+    sms_write(&m, 0x8000, 6, 0);
+    sms_write(&m, 0xc000, 0x2c, 0);
+    sms_write(&m, 0x4000, 0x83, 0);
+    CHECK_EQ(sms_read(&m, 0x4000, 0), 3);
+    CHECK_EQ(sms_read(&m, 0x9fff, 0), 0xf6);
+    sms_write(&m, 0xa000, 0x63, 0);
+    sms_write(&m, 0xbfff, 0xd9, 0);
+    CHECK_EQ(sms_read(&m, 0xa000, 0), 0x63);
+    CHECK_EQ(sms_read(&m, 0xbfff, 0), 0xd9);
+    CHECK_EQ(sms_read(&m, 0x8000, 0), 6);
+    CHECK_EQ(sms_read(&m, 0xc000, 0), 0x2c);
+    sms_write(&m, 0x4000, 3, 0);
+    CHECK_EQ(sms_read(&m, 0xa000, 0), 6);
+    CHECK_EQ(sms_read(&m, 0xbfff, 0), 0xf6);
+    sms_write(&m, 0x4000, 0x83, 0);
+    CHECK_EQ(sms_read(&m, 0xa000, 0), 0x63);
+    CHECK_EQ(sms_read(&m, 0xbfff, 0), 0xd9);
+}
+
 TEST(machine_codemasters_mapper_banks_on_writes_to_each_slot)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_CODEMASTERS, 0x40000);
