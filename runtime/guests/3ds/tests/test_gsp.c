@@ -292,6 +292,29 @@ TEST(pdc_vertical_totals_schedule_each_interrupt_at_its_own_deadline)
     CHECK_EQ(shm8(0xE), CTR_IRQ_VBLANK1);
 }
 
+TEST(pdc_samples_both_totals_at_the_boundary_before_next_pacing)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    bool top;
+    ctr_lock();
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x400u, 9);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x424u, 99);
+    CHECK_EQ(ctr_gsp_next_vblank(&top), 24000);
+    CHECK(top);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x400u, 10);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x424u, 6);
+    ctr_gsp_vblank();
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x400u, 12);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x424u, 16);
+    CHECK_EQ(ctr_gsp_next_vblank(&top), 1848);
+    CHECK(top);
+    ctr_gsp_vblank();
+    CHECK_EQ(ctr_gsp_next_vblank(&top), 5304);
+    CHECK(top);
+    ctr_unlock();
+}
+
 TEST(pdc_vblank_status_is_write_one_to_clear_per_screen)
 {
     if (!T_FIXTURE(boot()))

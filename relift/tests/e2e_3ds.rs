@@ -1562,6 +1562,223 @@ fn pica_irq_gx_ack_can_assert_unmasked_zero_comparison() {
     run_kernel_probe("pica-irq-gx-ack-edge", &pica_irq_program(false, 5));
 }
 
+fn pdc_clock_program(case: u8) -> Vec<u8> {
+    const WORD: u32 = DATA + 8;
+    const RESULT: u32 = DATA + 12;
+    let mut a = Arm::default();
+    let fail = |a: &mut Arm, marker: u8| {
+        a.mov32(0, u32::from(marker));
+        a.0.extend([
+            0xE587_0000,
+            0xE1A0_0007,
+            0xE3A0_1001,
+            0xEF00_003D,
+            0xEF00_0003,
+        ]);
+    };
+    let check = |a: &mut Arm, cond: u32, marker| {
+        a.0.push(cond | 0x0A00_0005);
+        fail(a, marker);
+    };
+    let eq = |a: &mut Arm, value, marker| {
+        a.mov32(1, value);
+        a.0.push(0xE150_0001);
+        check(a, 0, marker);
+    };
+    let write = |a: &mut Arm, offset: u32, value| {
+        a.mov32(2, WORD);
+        a.mov32(0, value);
+        a.0.push(0xE582_0000);
+        a.request(6, &[0x0001_0082, 0x40_0000 + offset, 4, 4 << 14 | 2, WORD]);
+        a.0.push(0xE597_0004);
+        eq(a, 0, b'w');
+    };
+    let read = |a: &mut Arm, offset: u32| {
+        a.request(6, &[0x0004_0080, 0x40_0000 + offset, 4]);
+        a.0.push(0xE597_0004);
+        eq(a, 0, b'r');
+        a.mov32(2, RESULT);
+        a.0.push(0xE592_0000);
+    };
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Gpu"),
+            8,
+            0,
+        ],
+    );
+    a.0.push(0xE597_600C);
+    a.mov32(0, 4 << 14 | 2);
+    a.mov32(1, RESULT);
+    a.0.extend([0xE584_0180, 0xE584_1184]);
+    if case == 1 {
+        write(&mut a, 0x474, 0x10701);
+        write(&mut a, 0x574, 0x10701);
+        let flags_are = |a: &mut Arm, value, marker| {
+            read(a, 0x034);
+            a.mov32(1, 0xFC00_0000);
+            a.0.push(0xE000_0001);
+            eq(a, value, marker);
+        };
+        flags_are(&mut a, 0, b'a');
+        let src = phys(0x1F20_0000);
+        let dst = phys(0x1F20_1000);
+        for (off, value) in [
+            (0x10, src >> 3),
+            (0x14, (src + 32) >> 3),
+            (0x20, dst >> 3),
+            (0x24, (dst + 32) >> 3),
+            (0xC00, src >> 3),
+            (0xC04, dst >> 3),
+            (0xC08, 0x0008_0008),
+            (0xC0C, 0x0008_0008),
+        ] {
+            write(&mut a, off, value);
+        }
+        for (off, bit, marker) in [(0x1C, 26, b'F'), (0x2C, 27, b'G'), (0xC18, 30, b'T')] {
+            write(&mut a, off, 1);
+            flags_are(&mut a, 1 << bit, marker);
+            write(&mut a, off, 0);
+            flags_are(&mut a, 0, marker + 32);
+        }
+        write(&mut a, 0x1040, 0x1234_5678);
+        flags_are(&mut a, 1 << 31, b'I');
+        write(&mut a, 0x1000, 0);
+        flags_are(&mut a, 0, b'i');
+    } else {
+        for (off, value) in [(0x400, 31), (0x424, 4095), (0x500, 63), (0x524, 3500)] {
+            write(&mut a, off, value);
+        }
+        a.mov32(0, 100_000_000);
+        a.0.extend([0xE3A0_1000, 0xEF00_000A]);
+    }
+    if case == 0 {
+        for (off, limit, marker) in [
+            (0x450, 31, b'V'),
+            (0x454, 4095, b'H'),
+            (0x550, 63, b'v'),
+            (0x554, 3500, b'h'),
+        ] {
+            read(&mut a, off);
+            a.mov32(1, limit);
+            a.0.push(0xE150_0001);
+            check(&mut a, 0x9000_0000, b'L');
+            a.0.push(0xE1A0_9000);
+            a.mov32(10, 4096);
+            let loop_at = a.0.len();
+            a.mov32(0, 50_000);
+            a.0.extend([0xE3A0_1000, 0xEF00_000A]);
+            read(&mut a, off);
+            a.mov32(1, limit);
+            a.0.push(0xE150_0001);
+            check(&mut a, 0x9000_0000, b'L');
+            a.0.push(0xE150_0009);
+            let observed_wrap = a.0.len();
+            a.0.push(0x3A00_0000);
+            a.0.extend([0xE1A0_9000, 0xE25A_A001]);
+            let back = (loop_at as isize - a.0.len() as isize - 2) as u32 & 0x00FF_FFFF;
+            a.0.push(0x1A00_0000 | back);
+            fail(&mut a, marker);
+            a.0[observed_wrap] |= (a.0.len() - observed_wrap - 2) as u32;
+        }
+    } else if case == 2 {
+        const SHM: u32 = 0x1000_0000;
+        write(&mut a, 0x474, 0x10701);
+        write(&mut a, 0x574, 0x10701);
+        a.0.extend([0xE3A0_1000, 0xEF00_0017, 0xE1A0_8001]);
+        a.mov32(0, 0x0013_0042);
+        a.0.extend([
+            0xE587_0000,
+            0xE3A0_0001,
+            0xE587_0004,
+            0xE3A0_0000,
+            0xE587_0008,
+            0xE587_800C,
+            0xE1A0_0006,
+            0xEF00_0032,
+            0xE597_0004,
+        ]);
+        eq(&mut a, 0x2A07, b'q');
+        a.0.push(0xE597_0010);
+        a.mov32(1, SHM);
+        a.0.extend([0xE3A0_2003, 0xEF00_001F]);
+        eq(&mut a, 0, b'm');
+        let pdc_flags = |a: &mut Arm| {
+            read(a, 0x034);
+            a.mov32(1, 0x3000_0000);
+            a.0.push(0xE000_0001);
+        };
+        for (base, panel) in [(0x400u32, 0u32), (0x500, 1)] {
+            write(&mut a, base + 0x74, 0x10501);
+            a.mov32(10, 16);
+            let wait_at = a.0.len();
+            a.mov32(2, 100_000_000);
+            a.0.extend([0xE1A0_0008, 0xE3A0_3000, 0xEF00_0024]);
+            eq(&mut a, 0, b'e');
+            a.mov32(2, SHM);
+            a.0.push(0xE5D2_000C);
+            eq(&mut a, 2 + panel, b'j');
+            a.0.extend([0xE3A0_0000, 0xE582_0000]);
+            read(&mut a, base + 0x50);
+            a.0.push(0xE350_0003);
+            let got_phase = a.0.len();
+            a.0.push(0x9A00_0000);
+            a.0.push(0xE25A_A001);
+            let back = (wait_at as isize - a.0.len() as isize - 2) as u32 & 0x00FF_FFFF;
+            a.0.push(0x1A00_0000 | back);
+            fail(&mut a, b'b' + panel as u8);
+            a.0[got_phase] |= (a.0.len() - got_phase - 2) as u32;
+            read(&mut a, base + 0x78);
+            a.mov32(1, 1 << 17);
+            a.0.push(0xE000_0001);
+            eq(&mut a, 1 << 17, b's');
+            write(&mut a, base + 0x74, 0x10701);
+            write(&mut a, base + 0x78, 1 << 17);
+            read(&mut a, base + 0x78);
+            a.mov32(1, 1 << 17);
+            a.0.push(0xE000_0001);
+            eq(&mut a, 0, b'c');
+            pdc_flags(&mut a);
+            eq(&mut a, 0, b'f');
+        }
+    }
+    assert!(a.0.len() * 4 <= 0x1000);
+    a.mov32(0, DATA + 16);
+    a.0.extend([0xE3A0_1002, 0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data: vec![
+            u32::from_le_bytes(*b"srv:"),
+            0,
+            0,
+            0,
+            u32::from_le_bytes(*b"P\n\0\0"),
+        ],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn pdc_positions_advance_and_wrap_at_each_panels_totals() {
+    run_kernel_probe("pdc-positions", &pdc_clock_program(0));
+}
+
+#[test]
+fn gpu_irq_status_mirrors_engine_flags_and_the_pica_comparator() {
+    run_kernel_probe("gpu-irq-status", &pdc_clock_program(1));
+}
+
+#[test]
+fn pdc_phase_and_panel_ack_follow_each_panels_vblank() {
+    run_kernel_probe("pdc-vblank", &pdc_clock_program(2));
+}
+
 fn lcd_getters_program() -> Vec<u8> {
     let mut a = Arm::default();
     a.0.extend([0xEE1D_4F70, 0xE284_7080]);

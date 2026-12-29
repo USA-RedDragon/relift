@@ -65,6 +65,10 @@ enum {
     PICA_IRQ_WORDS = 16,
 };
 
+typedef struct {
+    uint64_t start, width, pixels;
+} pdc_scan;
+
 static uint8_t saved_vram[CTR_VRAM_SIZE];
 
 static struct {
@@ -72,6 +76,7 @@ static struct {
     uint32_t colour[2][256];
     uint8_t index[2];
     uint64_t remaining[2];
+    pdc_scan scan[2];
     ctr_memblock *shm;
     gsp_queue q[QUEUES];
     bool registered_once, priorities_notice, pica_irq_asserted, pica_list_executed;
@@ -185,6 +190,19 @@ bool ctr_gsp_pica_request(uint16_t word, uint32_t value, uint32_t mask, bool *st
     return edge;
 }
 
+static uint64_t pdc_pixel(const pdc_scan *scan, uint64_t now)
+{
+    uint64_t pixel = (now - scan->start) / 24u;
+    return pixel < scan->pixels ? pixel : scan->pixels - 1u;
+}
+
+/// coverage: 3ds/gpu gpuext:0x10400034
+static uint32_t gpu_irq_flags(void)
+{
+    return ((*reg(0x1Cu) & 2u) << 25) | ((*reg(0x2Cu) & 2u) << 26) |
+           ((*reg(0xC18u) & 0x100u) << 22) | ((uint32_t)G.pica_irq_asserted << 31);
+}
+
 uint32_t ctr_gsp_reg_read(uint32_t off)
 {
     if (off == CTR_TOP_FILL || off == CTR_BOTTOM_FILL) {
@@ -193,6 +211,17 @@ uint32_t ctr_gsp_reg_read(uint32_t off)
     if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
         return 0;
     uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;
+    if (gx_off == 0x034u)
+        return gpu_irq_flags();
+    /// coverage: 3ds/gpu gpuext:0x10400450 gpuext:0x10400454 gpuext:0x10400550 gpuext:0x10400554
+    if (gx_off == 0x450u || gx_off == 0x454u || gx_off == 0x550u || gx_off == 0x554u) {
+        const pdc_scan *scan = &G.scan[gx_off >= 0x500u];
+        if (!scan->pixels)
+            return 0;
+        uint64_t pixel = pdc_pixel(scan, ctr_ticks());
+        uint64_t pos = (gx_off & 4u) ? pixel % scan->width : pixel / scan->width;
+        return (uint32_t)pos & 0xFFFu;
+    }
     if (gx_off == 0x484u || gx_off == 0x584u) {
         uint32_t screen = gx_off == 0x584u;
         return G.colour[screen][G.index[screen]++];
@@ -381,6 +410,8 @@ void ctr_gsp_reg_write(uint32_t off, uint32_t v)
             ctr_gsp_irq(CTR_IRQ_P3D);
         return;
     }
+    if (gx_off == 0x034u || gx_off == 0x450u || gx_off == 0x454u || gx_off == 0x550u || gx_off == 0x554u)
+        return;
     if (gx_off == 0x478u || gx_off == 0x578u)
         v = (v & ~0x20000u) | (*reg(gx_off) & ~v & 0x20000u);
     *reg(gx_off) = v;
@@ -420,19 +451,28 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
  * Both start with libctru gspHardwareInit's control word so a client using only SetBufferSwap gets refresh events. */
 static bool pdc_vblank_enabled(uint32_t base) { return (*reg(base + 0x74u) & 0x201u) == 1u; }
 
+static void pdc_latch(uint32_t s, uint64_t now)
+{
+    uint32_t base = s ? 0x500u : 0x400u;
+    uint64_t width = *reg(base + 0x24u) + 1ull, height = *reg(base) + 1ull;
+    uint64_t pixels = width > UINT64_MAX / 1000000000ull / 24u / height ? 0 : width * height;
+    G.scan[s] = (pdc_scan){ now, width, pixels };
+}
+
 /// coverage: 3ds/gpu gpuext:0x10400400 gpuext:0x10400424 gpuext:0x10400500 gpuext:0x10400524
 /** @brief 3dbrew GPU/External Registers: VClock = (ARM11 / 24) / (HTotal + 1) / (VTotal + 1).
  * Sample each divider at the beginning of its own frame. The initial totals match libctru gspHardwareInit. */
 uint64_t ctr_gsp_next_vblank(bool *top)
 {
+    uint64_t now = ctr_ticks();
     for (uint32_t s = 0; s < 2; s++) {
         if (G.remaining[s])
             continue;
-        uint32_t base = s ? 0x500u : 0x400u;
-        uint64_t h = *reg(base) + 1ull, v = *reg(base + 0x24u) + 1ull;
-        if (h > UINT64_MAX / 1000000000ull / 24u / v)
+        if (!G.scan[s].width)
+            pdc_latch(s, now);
+        if (!G.scan[s].pixels)
             return 0;
-        G.remaining[s] = h * v * 24u;
+        G.remaining[s] = G.scan[s].pixels * 24u;
     }
     *top = G.remaining[0] <= G.remaining[1];
     uint64_t ticks = G.remaining[*top ? 0 : 1];
@@ -469,6 +509,10 @@ void ctr_gsp_vblank(void)
         buffer_swap(s, G.snapshot_flip[s]);
         G.snapshot_pending &= ~(1u << s);
     }
+    uint64_t now = ctr_ticks();
+    for (uint32_t s = 0; s < 2; s++)
+        if (!G.remaining[s])
+            pdc_latch(s, now);
     if (!G.remaining[0] && pdc_vblank_enabled(0x400u)) {
         *reg(0x478u) |= 1u << 17;
         ctr_gsp_irq(CTR_IRQ_VBLANK0);

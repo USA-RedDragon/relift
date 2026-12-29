@@ -2,6 +2,8 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+gpu	partial	gpuext:0x10400450 gpuext:0x10400454 gpuext:0x10400550 gpuext:0x10400554	GBATEK v3.06 lines 73803–73832: read-only 12-bit V/H counts use independent inclusive totals and guest ticks; hardware startup phase, timing-register latch point and position at physical IRQ need a capture
+gpu	partial	gpuext:0x10400034	GBATEK v3.06 lines 73341–73359: engine-ready and comparator sources modeled; PDC bits 28/29 still read zero: hardware assertion and clear interval not established; bits 0/1 unmodeled
 gpu	partial	pica:0x0011 pica:0x0012 pica:0x0013 pica:0x0014 pica:0x0015 pica:0x0016 pica:0x0017 pica:0x0018 pica:0x0019 pica:0x001A pica:0x001B pica:0x001C pica:0x001D pica:0x001E pica:0x001F	GBATEK no$gba v3.06 is the sole source for these words; byte compare, active-low mask, P3D, ACK mirror and autostop modeled; unlike old unconditional completion, an executed extended-mode list with no comparison edge raises no completion P3D (lines 74168–74177); GX ACK(0)=0 before submission (line 74211) can itself assert P3D with a zero comparison byte, direct MMIO remains caller-managed; busy CPU read and IRQ timing/autostop granularity unverified, high lanes not independently captured
 ipc	partial	ir:USER:0x0001 ir:USER:0x0002 ir:USER:0x0018	disconnected local or shared metadata and retained shared backing only; no radio, peer or connected teardown
 ipc	partial	ir:USER:0x0003 ir:USER:0x0004	reset packet indices and count only; no in-flight peer transfers
