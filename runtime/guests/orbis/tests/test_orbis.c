@@ -5529,8 +5529,15 @@ static void submit_graphics(enum graphics_feature feature)
         length += sizeof last / 4;
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
         rc = in_child(run_it, &a, out, sizeof out);
-        if (rc > 0 && strstr(out, "requires VK_EXT_provoking_vertex"))
+        if (rc > 0 && strstr(out, "requires VK_EXT_provoking_vertex")) {
+            const char *ci = getenv("RELIFT_CI"), *device = getenv("RELIFT_VK_DEVICE");
+            const char *reason = "VK_EXT_provoking_vertex provokingVertexLast for NGG table readback";
+            if (getenv("RELIFT_VK_REQUIRE") || (ci && !strcmp(ci, "1") && device && *device))
+                t_fail(__FILE__, __LINE__, reason, 0, 0, 0);
+            else
+                (void)T_PREREQUISITE(reason, false);
             return;
+        }
         CHECK_EQ(rc, 33);
         attrs[1] ^= 1 << 26;
         memcpy(g_data + 0xC80, attrs, sizeof attrs);
