@@ -74,6 +74,33 @@ const rl_3ds_dsp *ctr_dsp_identify(const uint8_t *upload, uint32_t size)
     return NULL;
 }
 
+static bool pipe_notice_ready(void)
+{
+    const rl_teak_mailbox *reply = &cpu.apbp.to_host;
+    return pipes && (reply->full & 4) && (reply->semaphore & 0x8000);
+}
+
+static const char *take_pipe_notice(const int16_t *pcm, unsigned frames)
+{
+    rl_teak_mailbox *reply = &cpu.apbp.to_host;
+    uint16_t slot = 0;
+    rl_teak_mailbox_recv(reply, 2, &slot);
+    rl_teak_mailbox_clear(reply, 0x8000);
+    if (slot >= 16)
+        return "DSP1 invalid notification slot";
+    if (frames) {
+        const char *error = ctr_dsp_output(pcm, frames);
+        if (error)
+            return error;
+    }
+    if (slot && !(slot & 1)) {
+        pending = false;
+        if (pipe_irq[slot / 2])
+            ctr_event_signal(pipe_irq[slot / 2]);
+    }
+    return NULL;
+}
+
 /** @brief A pipe notification ends the slice, not a presumed clock ratio.
  * Batch at most one libctru NDSP buffer per write. Raw components without
  * the pipe protocol still yield at the first complete stereo pair. */
@@ -96,22 +123,8 @@ static const char *advance(void)
                 frames = 0;
             }
         }
-        rl_teak_mailbox *reply = &cpu.apbp.to_host;
-        if (pipes && (reply->full & 4) && (reply->semaphore & 0x8000)) {
-            uint16_t slot = 0;
-            rl_teak_mailbox_recv(reply, 2, &slot);
-            rl_teak_mailbox_clear(reply, 0x8000);
-            if (slot >= 16)
-                return "DSP1 invalid notification slot";
-            if (frames) {
-                error = ctr_dsp_output(pcm, frames);
-                if (error)
-                    return error;
-            }
-            if (pipe_irq[slot / 2])
-                ctr_event_signal(pipe_irq[slot / 2]);
-            return NULL;
-        }
+        if (pipe_notice_ready())
+            return take_pipe_notice(pcm, frames);
     }
     if (frames) {
         const char *error = ctr_dsp_output(pcm, frames);
@@ -224,13 +237,15 @@ void rl_3ds_dsp_quantum(rl_ctx *c)
     ctr_lock();
     if (ctr_p.exiting)
         ctr_park();
-    if (phase == LIFTED && !pipes && clock_owner == t->id) {
+    if (phase == LIFTED && clock_owner == t->id) {
         t->dsp_work_left = DSP_ARM_QUANTUM;
         for (unsigned i = 0; i < DSP_SLICE; ++i) {
             const char *error = rl_teak_step(&cpu, image);
             int16_t pair[2];
             if (!error && rl_teak_audio(&cpu, 0, pair))
                 error = ctr_dsp_output(pair, 1);
+            if (!error && pipe_notice_ready())
+                error = take_pipe_notice(NULL, 0);
             if (error) {
                 uint32_t code = rl_stop_code(NULL, "3ds", "DSP1 guest-work slice: %s", error);
                 ctr_process_exit(code);
@@ -257,7 +272,7 @@ static int load(ctr_call *k)
     free(copy);
     if (error)
         return ctr_unsupported(k, "%s", error);
-    if (phase == LIFTED && !pipes && k->t) {
+    if (phase == LIFTED && k->t) {
         clock_owner = k->t->id;
         k->t->dsp_work_left = DSP_ARM_QUANTUM;
     }
