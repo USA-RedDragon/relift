@@ -694,6 +694,39 @@ fn entries(gather: &[u32], i: usize) -> Vec<(u32, u32)> {
         .collect()
 }
 
+#[test]
+fn two_vertex_outputs_fill_six_point_inputs_before_each_invocation() {
+    for (low, inputs) in [
+        (0x7654_3210, [0, 1, 2, 3, 4, 5]),
+        (0x7654_2301, [1, 0, 3, 2, 4, 5]),
+    ] {
+        let mut l = gs_list(6);
+        let draw = l.split_off(l.len() - 4);
+        cmd(&mut l, id::VSH_OUTMAP_MASK, &[3]);
+        cmd(&mut l, id::VSH_OUTMAP_TOTAL1, &[1]);
+        cmd(&mut l, id::GSH_INPUTBUFFER_CONFIG, &[0x0800_0005]);
+        cmd(&mut l, id::GSH_ATTRIBUTES_PERMUTATION_LOW, &[low]);
+        l.extend(draw);
+        let geo = geometry_of(&l, &ram());
+        assert_eq!(geo.invocations, 2, "each invocation takes six outputs");
+        assert_eq!(
+            entries(&geo.gather, 0),
+            inputs
+                .into_iter()
+                .zip([0, 1, 16, 17, 32, 33])
+                .collect::<Vec<_>>(),
+            "low permutation routes position and color independently"
+        );
+        assert_eq!(
+            entries(&geo.gather, 1),
+            inputs
+                .into_iter()
+                .zip([48, 49, 64, 65, 80, 81])
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
 /// [`gs_list`] in the subdivision mode (3dbrew: `GPUREG_GSH_MISC0` = 1,
 /// `GPUREG_GEOSTAGE_CONFIG` bit 31, `GPUREG_GSH_MISC1` the type), two
 /// output registers a vertex, stride 2, drawing the index list
