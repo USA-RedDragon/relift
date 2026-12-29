@@ -413,9 +413,12 @@ uint64_t h_sceAudioOutOutput(rl_orbis_call *k)
  */
 uint64_t h_sceAudioOutOutputs(rl_orbis_call *k)
 {
-    if ((uint32_t)k->a[1] != 1)
-        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unsupported descriptor count");
+    uint32_t count = (uint32_t)k->a[1];
     uint64_t descriptor[2];
+    if (!count && !rl_orbis_is_ps5() && rl_orbis_guest_accessible(k->a[0], sizeof descriptor, RL_VM_R))
+        return UINT64_C(0x80260005);
+    if (count != 1)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unsupported descriptor count");
     if (!rl_orbis_guest_accessible(k->a[0], sizeof descriptor, RL_VM_R) ||
         !rl_orbis_read(k->a[0], descriptor, sizeof descriptor))
         rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unreadable descriptor");

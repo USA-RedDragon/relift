@@ -14664,11 +14664,24 @@ static uint64_t ps4_tone_entry(rl_ctx *c, uint8_t *mem)
     CALL_SLOT(TONE_SINGLE, CODE + 3, CODE + 2);
     if (c->r[RL_X64_RAX] != 512 || g_pcm_frames != 512 || memcmp(g_pcm, tone, sizeof tone))
         return 83;
+    if (tone_mode == 1) {
+        const uint32_t handles[] = {port, UINT32_MAX};
+        for (unsigned i = 0; i < 2; ++i) {
+            rl_st64(mem, TONE_DESC, handles[i]);
+            rl_st64(mem, TONE_DESC + 8, TONE_PCM);
+            c->r[RL_X64_RDI] = TONE_DESC;
+            c->r[RL_X64_RSI] = 0;
+            CALL_SLOT(TONE_BATCH, CODE + 4, CODE + 3);
+            if (c->r[RL_X64_RAX] != 0x80260005u || g_pcm_frames != 512 ||
+                rl_ld64(mem, TONE_DESC) != handles[i] || rl_ld64(mem, TONE_DESC + 8) != TONE_PCM)
+                return 86;
+        }
+    }
     rl_st32(mem, TONE_DESC, tone_mode == 4 ? 0 : port);
     rl_st32(mem, TONE_DESC + 4, 0xdeadbeef);
     rl_st64(mem, TONE_DESC + 8, tone_mode == 3 ? 0 : TONE_PCM);
     c->r[RL_X64_RDI] = TONE_DESC;
-    c->r[RL_X64_RSI] = tone_mode == 1 ? 0 : tone_mode == 2 ? 2 : 1;
+    c->r[RL_X64_RSI] = tone_mode == 2 ? 2 : 1;
     CALL_SLOT(TONE_BATCH, CODE + 4, CODE + 3);
     bool drain = tone_mode == 3;
     if (c->r[RL_X64_RAX] != 512 || g_pcm_frames != (drain ? 512u : 1024u) || g_pcm_pauses != 1 ||
@@ -14708,7 +14721,7 @@ static int ps4_tone_child(void *arg)
 
 TEST(orbis_ps4_audioout_tone_through_scalar_and_single_descriptor_imports)
 {
-    const char *stops[] = { NULL, "unsupported descriptor count", "unsupported descriptor count",
+    const char *stops[] = { NULL, NULL, "unsupported descriptor count",
                             NULL, "invalid or closing port" };
     for (unsigned i = 0; i < sizeof stops / sizeof stops[0]; ++i) {
         char out[8192];
