@@ -145,14 +145,14 @@ fn the_sg1000_test_rom_matches_ares_in_every_mode() {
             .map(str::to_string)
     };
     let crc = |frame: &str| field(&log, frame);
-    for (frame, want) in [
-        ("59", "507057ca"),
-        ("119", "7dce0065"),
-        ("179", "a31e0196"),
-        ("239", "b21cc470"),
-        ("299", "79f7fd54"),
+    for (frame, mode, want) in [
+        ("59", "Graphics I before mode changes", "507057ca"),
+        ("119", "Graphics II", "7dce0065"),
+        ("179", "Text", "a31e0196"),
+        ("299", "Graphics I after mode changes", "79f7fd54"),
+        ("239", "Multicolor selected by R1 D3", "b21cc470"),
     ] {
-        assert_eq!(crc(frame).as_deref(), Some(want), "frame {frame}");
+        assert_eq!(crc(frame).as_deref(), Some(want), "frame {frame}: {mode}");
     }
     for (frame, want) in [
         ("59", "bb864a95"),
