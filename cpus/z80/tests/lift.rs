@@ -172,6 +172,79 @@ impl Cpu {
 }
 
 #[test]
+fn register_banks_and_special_registers_survive_lifted_exchanges() {
+    let code = [
+        0x31, 0x02, 0x40, 0xf1, 0x01, 0x34, 0x12, 0x11, 0x78, 0x56, 0x21, 0xbc, 0x9a, 0x08, 0xd9,
+        0xf1, 0x01, 0xcd, 0xab, 0x11, 0x01, 0xef, 0x21, 0x45, 0x23, 0xdd, 0x21, 0x89, 0x67, 0xfd,
+        0x21, 0x10, 0x32, 0x08, 0xd9, 0xf5, 0xed, 0x47, 0x3e, 0xfe, 0xed, 0x4f, 0xed, 0x5f, 0xed,
+        0x57,
+    ];
+    let mut cpu = Cpu::new(&code);
+    cpu.mem.bytes[0x4002..0x4006].copy_from_slice(&[0xd7, 0x61, 0x28, 0xb2]);
+    let mut pc = 0;
+    for _ in 0..15 {
+        pc = cpu.step(pc as u16);
+    }
+    assert_eq!(pc, 35);
+    assert_eq!(cpu.get(regs::AF_), 0xb228);
+    assert_eq!(cpu.get(regs::BC_), 0xabcd, "EXX BC shadow");
+    assert_eq!(cpu.get(regs::DE_), 0xef01);
+    assert_eq!(cpu.get(regs::HL_), 0x2345);
+    let pair = |hi, lo| (cpu.get(hi) << 8) | cpu.get(lo);
+    assert_eq!(pair(regs::B, regs::C), 0x1234);
+    assert_eq!(pair(regs::D, regs::E), 0x5678);
+    assert_eq!(pair(regs::H, regs::L), 0x9abc);
+    assert_eq!(cpu.get(regs::IX), 0x6789);
+    assert_eq!(cpu.get(regs::IY), 0x3210);
+    assert_eq!(cpu.step(35), 36);
+    assert_eq!(cpu.get(regs::SP), 0x4004);
+    assert_eq!(&cpu.mem.bytes[0x4004..0x4006], &[0xd7, 0x61]);
+    assert_eq!(cpu.step(36), 38);
+    assert_eq!(cpu.get(regs::I), 0x61);
+    assert_eq!(cpu.step(38), 40);
+    assert_eq!(cpu.step(40), 42);
+    assert_eq!(cpu.get(regs::R), 0xfe);
+    assert_eq!(cpu.step(42), 44);
+    assert_eq!(cpu.get(regs::A), 0x80);
+    assert_eq!(cpu.get(regs::R), 0x80);
+    assert_eq!(cpu.step(44), 46);
+    assert_eq!(cpu.get(regs::A), 0x61);
+}
+
+#[test]
+fn flags_on_the_lifted_stack_distinguish_overflow_parity_and_borrow() {
+    type Case = (&'static str, &'static [u8], u8, u8, u8, u8);
+    let cases: [Case; 12] = [
+        ("signed overflow", &[0xc6, 1], 0x7f, 0, 0x80, 0x94),
+        ("unsigned carry", &[0xc6, 1], 0xff, 0, 0, 0x51),
+        ("add with carry", &[0xce, 0], 0x0f, 1, 0x10, 0x10),
+        ("borrow", &[0xd6, 1], 0, 0, 0xff, 0xbb),
+        ("signed subtraction", &[0xde, 0], 0x80, 1, 0x7f, 0x3e),
+        ("even parity", &[0xee, 0], 3, 0, 3, 4),
+        ("odd parity", &[0xee, 0], 1, 0, 1, 0),
+        ("logical half-carry", &[0xe6, 0], 0xff, 1, 0, 0x54),
+        ("flags X and Y", &[0xc6, 0], 0x28, 0, 0x28, 0x28),
+        ("compare leaves A", &[0xfe, 1], 1, 0, 1, 0x42),
+        ("bit test preserves carry", &[0xcb, 0x47], 0, 1, 0, 0x55),
+        ("shift out carry", &[0xcb, 0x3f], 1, 0, 0, 0x45),
+    ];
+    for (name, opcode, initial_a, initial_f, expected_a, expected_f) in cases {
+        let mut code = vec![0xf1];
+        code.extend_from_slice(opcode);
+        code.push(0xf5);
+        let mut cpu = Cpu::new(&code);
+        cpu.set(regs::SP, 0x4000);
+        cpu.mem.bytes[0x4000..0x4002].copy_from_slice(&[initial_f, initial_a]);
+        assert_eq!(cpu.step(0), 1);
+        let push = 1 + opcode.len() as u16;
+        assert_eq!(cpu.step(1), u64::from(push), "{name}: instruction exit");
+        assert_eq!(cpu.step(push), u64::from(push + 1));
+        assert_eq!(cpu.mem.bytes[0x4000], expected_f, "{name}: flags");
+        assert_eq!(cpu.mem.bytes[0x4001], expected_a, "{name}: accumulator");
+    }
+}
+
+#[test]
 fn every_template_lifts() {
     let mut n = 0;
     let mut check = |bytes: &[u8]| {
