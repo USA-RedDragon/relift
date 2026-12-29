@@ -34,9 +34,9 @@ syscalls	partial	83 86	Real interval timers support asynchronous expiration obse
 syscalls	partial	234	Reports resolution for modeled clocks; other console clock IDs and exact hardware resolutions remain unverified.
 syscalls	partial	235 236 237 238 239	Default SIGALRM one-shot timers support relative realtime and monotonic arming and absolute monotonic arming. Explicit notification, absolute realtime or periodic arming, pending rearm, timer siginfo, general async delivery and console timer limits remain open; no nonzero overrun path is modeled.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
-syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR proved for 209, not separately for 252; POLLINIGNEOF and Windows descriptor waits are unsupported
-syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR; Windows descriptor waits return ENOSYS, and signal races are unverified
-syscalls	partial	522	POSIX readiness and caught peer-signal interruption with null masks; temporary signal masks and Windows descriptor waits are unsupported.
+syscalls	partial	209 252	POSIX readiness and caught guest peer signal EINTR proved for 209, not separately for 252. Windows handles immediate regular-file readiness; other host descriptors and POLLINIGNEOF remain unsupported.
+syscalls	partial	93	POSIX fd-set readiness, timeout, and caught guest peer signal EINTR. Windows handles immediate regular-file readiness; other host descriptors and signal races remain open.
+syscalls	partial	522	POSIX readiness and caught peer-signal interruption with null masks. Windows handles immediate regular-file readiness; temporary signal masks and other host descriptors remain unsupported.
 syscalls	partial	416	BSD action mask, alternate stack and siginfo for caught signals. Discarding pending signals and general nested fault handling are unsupported.
 syscalls	partial	417	Only the active handler context can return. Restores integer registers, PC, SP, arithmetic flags, direction and mask. Extended state changes and arbitrary contexts stop.
 syscalls	partial	37	Positive virtual self PID supports signal zero and simple caught or ignored signals. Process-group selectors, default nonignored action, realtime queueing and complete cross-thread readiness notification are not modeled.

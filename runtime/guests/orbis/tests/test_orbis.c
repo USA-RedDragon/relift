@@ -18760,6 +18760,94 @@ static int raw_vm_call(uint32_t nr, const uint64_t args[6])
     return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
 }
 
+static int readiness_file(const char *root)
+{
+    char path[PATH_MAX];
+    const int written = snprintf(path, sizeof path, "%s/readiness.bin", root);
+    if (written < 0 || written >= (int)sizeof path)
+        return -1;
+    FILE *file = fopen(path, "wb");
+    if (!file)
+        return -1;
+    const int rc = fclose(file);
+    if (rc)
+        return -1;
+    const int fd = positioned_fixture_open(path, O_RDWR);
+    return fd < 0 ? fd : rl_orbis_fd_install(fd, true, NULL, NULL);
+}
+
+static void raw_regular_readiness(bool ps5, unsigned nr)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-ready-XXXXXX"));
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const int fd = readiness_file(dir.path);
+    CHECK(fd >= 3 && fd < 64);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), tm = p + 64;
+    CHECK(p != 0);
+    const uint64_t zero[2] = {0};
+    CHECK(rl_orbis_write(tm, zero, sizeof zero));
+    if (nr == 93 || nr == 522) {
+        const uint64_t bit = UINT64_C(1) << fd;
+        CHECK(rl_orbis_write(p, &bit, sizeof bit));
+        CHECK(rl_orbis_write(p + 8, &bit, sizeof bit));
+        CHECK(rl_orbis_write(p + 16, &bit, sizeof bit));
+        const uint64_t args[6] = { (uint64_t)fd + 1, p, p + 8, p + 16, tm, 0 };
+        CHECK_EQ(raw_vm_call(nr, args), RL_OK);
+        CHECK(!g_c->cf);
+        CHECK_EQ(g_c->r[RL_X64_RAX], 2);
+        CHECK_EQ(rl_orbis_ld64(p), bit);
+        CHECK_EQ(rl_orbis_ld64(p + 8), bit);
+        CHECK_EQ(rl_orbis_ld64(p + 16), 0);
+    } else {
+        const uint32_t records[] = { (uint32_t)fd, 0xaaaa0045, UINT32_MAX, 0xbbbb0001, 1023, 0xcccc0001 };
+        CHECK(rl_orbis_write(p, records, sizeof records));
+        CHECK(raw_io_result(nr, p, 3, nr == 690 ? tm : 0, 0, 2));
+        CHECK_EQ(rl_orbis_ld64(p) >> 48, 0x45);
+        CHECK_EQ(rl_orbis_ld64(p + 8) >> 48, 0);
+        CHECK_EQ(rl_orbis_ld64(p + 16) >> 48, 0x20);
+    }
+    CHECK(raw_io_result(478, fd, 0, 1, 0, 0));
+    CHECK(raw_io_result(6, fd, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_regular_poll) { raw_regular_readiness(false, 209); }
+TEST(orbis_ps4_regular_openbsd_poll) { raw_regular_readiness(false, 252); }
+TEST(orbis_ps4_regular_select) { raw_regular_readiness(false, 93); }
+TEST(orbis_ps4_regular_pselect) { raw_regular_readiness(false, 522); }
+TEST(orbis_ps5_regular_poll) { raw_regular_readiness(true, 209); }
+TEST(orbis_ps5_regular_ppoll) { raw_regular_readiness(true, 690); }
+TEST(orbis_ps5_regular_select) { raw_regular_readiness(true, 93); }
+TEST(orbis_ps5_regular_pselect) { raw_regular_readiness(true, 522); }
+
+TEST(orbis_ps5_mixed_regular_pipe_poll)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-mixed-ready-XXXXXX"));
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const int file = readiness_file(dir.path);
+    CHECK(file >= 3 && file < 64);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), records = p + 32;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint32_t pollfd[] = { (uint32_t)file, 0xaaaa0001, fd[0], 0xbbbb0001 };
+    CHECK(rl_orbis_write(records, pollfd, sizeof pollfd));
+    CHECK(raw_io_result(209, records, 2, 0, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(records) >> 48, 1);
+    CHECK_EQ(rl_orbis_ld64(records + 8) >> 48, 0);
+    CHECK(rl_orbis_write(p + 64, "a", 1));
+    CHECK(raw_io_result(4, fd[1], p + 64, 1, 0, 1));
+    CHECK(raw_io_result(209, records, 2, 0, 0, 2));
+    CHECK_EQ(rl_orbis_ld64(records + 8) >> 48, 1);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, file, 0, 0, 0, 0));
+}
+
 TEST(orbis_ps5_pipe_portable_poll)
 {
     g_c = boot_profile(NULL, true);

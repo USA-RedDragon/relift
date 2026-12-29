@@ -12,7 +12,9 @@
 #include <unistd.h>
 typedef struct pollfd host_pollfd;
 #else
-typedef struct { int fd; } host_pollfd;
+#include <io.h>
+#include <windows.h>
+typedef struct { int fd; uint16_t ready; } host_pollfd;
 #endif
 
 enum { NS_PER_SECOND = 1000000000, NS_PER_MS = 1000000, BSD_SIGSET_BYTES = 16 };
@@ -114,19 +116,34 @@ static int host_wait(host_pollfd *host, uint32_t n, wait_time t)
     return n ? -RL_ORBIS_ENOSYS : timeout_only(t);
 }
 
+static int64_t regular_host_fd(int host, void *data, void *arg)
+{
+    (void)data;
+    (void)arg;
+    if (host < 0)
+        return -RL_ORBIS_ENOSYS;
+    const HANDLE handle = (HANDLE)_get_osfhandle(host);
+    BY_HANDLE_FILE_INFORMATION info;
+    if (handle == INVALID_HANDLE_VALUE || GetFileType(handle) != FILE_TYPE_DISK ||
+        !GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return -RL_ORBIS_ENOSYS;
+    return 1;
+}
+
 static int readiness_pin_host(host_pollfd *ref, int fd, uint16_t events, const char *api)
 {
-    (void)ref;
-    (void)events;
     (void)api;
-    return rl_orbis_fd_visit(fd, NULL, select_present, NULL) < 0 ? -RL_ORBIS_EBADF : -RL_ORBIS_ENOSYS;
+    const int64_t regular = rl_orbis_fd_visit(fd, NULL, regular_host_fd, NULL);
+    if (regular != 1)
+        return regular < 0 ? (int)regular : -RL_ORBIS_ENOSYS;
+    ref->ready = events & (BSD_IN | BSD_RDNORM | BSD_OUT);
+    return 0;
 }
 
 static void readiness_unpin_host(host_pollfd *ref) { (void)ref; }
 static uint16_t readiness_host_events(const host_pollfd *ref, uint16_t wanted)
 {
-    (void)wanted;
-    return ref->fd == -2 ? BSD_NVAL : 0;
+    return ref->fd == -2 ? BSD_NVAL : ref->ready & wanted;
 }
 #else
 static short poll_events(uint16_t events)
@@ -327,7 +344,11 @@ static void notify_pipe_readiness(void *arg)
 
 static int descriptor_wait(host_pollfd *host, pipe_probe *pipes, uint32_t n, wait_time t, bool selecting)
 {
-    (void)host;
+    int regular_ready = 0;
+    for (uint32_t i = 0; i < n; ++i)
+        regular_ready += host[i].ready != 0;
+    if (regular_ready)
+        return regular_ready + scan_pipes(pipes, n, selecting);
     if (wait_expired(t)) {
         const int ready = scan_pipes(pipes, n, selecting);
         return !ready && t.signals && rl_orbis_signal_take(t.signals) ? -RL_ORBIS_EINTR : ready;
