@@ -29,6 +29,105 @@ static void boot(sms_system system, sms_mapper mapper, size_t len)
 
 static uint8_t bank_byte(unsigned b) { return (uint8_t)b; }
 
+static void boot_detection_machine(sms_system system, sms_region region)
+{
+    static const uint8_t cart[0x4000];
+    const sms_config cfg = {.system = system, .region = region};
+    sms_free(&m);
+    CHECK_EQ(sms_init(&m, &cfg, cart, sizeof cart), 0);
+}
+
+TEST(machine_sms_region_detector_reads_high_and_low_th)
+{
+    static const sms_region regions[] = {SMS_REGION_NTSC_J, SMS_REGION_NTSC_U, SMS_REGION_PAL};
+    for (unsigned i = 0; i < sizeof regions / sizeof *regions; ++i) {
+        boot_detection_machine(SMS_SYSTEM_MS, regions[i]);
+        sms_out(&m, 0x3f, 0xf5, 0);
+        uint8_t high = sms_in(&m, 0xdd, 32) & 0xc0u;
+        sms_out(&m, 0x3f, 0x55, 64);
+        uint8_t low = sms_in(&m, 0xdd, 96) & 0xc0u;
+        CHECK_EQ(high, i == 0 ? 0u : 0xc0u);
+        CHECK_EQ(low, 0);
+        sms_out(&m, 0x3f, 0xff, 128);
+        CHECK_EQ(sms_in(&m, 0xdd, 160) & 0xc0u, 0xc0u);
+    }
+}
+
+TEST(machine_game_gear_region_bit_is_independent_of_start)
+{
+    static const sms_region regions[] = {SMS_REGION_NTSC_J, SMS_REGION_NTSC_U};
+    for (unsigned i = 0; i < sizeof regions / sizeof *regions; ++i) {
+        boot_detection_machine(SMS_SYSTEM_GG, regions[i]);
+        CHECK_EQ(sms_in(&m, 0, 0) & 0xc0u, i ? 0xc0u : 0x80u);
+        m.buttons = SMS_BUTTON_START;
+        CHECK_EQ(sms_in(&m, 0, 32) & 0xc0u, i ? 0x40u : 0);
+        m.buttons = 0;
+        CHECK_EQ(sms_in(&m, 0, 64) & 0xc0u, i ? 0xc0u : 0x80u);
+    }
+}
+
+static void detection_video(void)
+{
+    sms_out(&m, 0xbf, 4, 0);
+    sms_out(&m, 0xbf, 0x80, 16);
+    sms_out(&m, 0xbf, 0x60, 32);
+    sms_out(&m, 0xbf, 0x81, 48);
+}
+
+TEST(machine_tv_detector_counts_changes_until_the_scanline_counter_wraps)
+{
+    for (unsigned pal = 0; pal < 2; ++pal) {
+        boot_detection_machine(SMS_SYSTEM_MS, pal ? SMS_REGION_PAL : SMS_REGION_NTSC_U);
+        detection_video();
+        unsigned lines = 0, jumps = 0, wraps = 0;
+        uint8_t previous = sms_in(&m, 0x7e, 64);
+        for (uint64_t tick = 96; tick < 150000 && wraps < 2; tick += 32) {
+            uint8_t next = sms_in(&m, 0x7e, tick);
+            if (next == previous)
+                continue;
+            if (wraps) {
+                ++lines;
+                if (next != (uint8_t)(previous + 1u)) {
+                    CHECK_EQ(previous, pal ? 0xf2u : 0xdau);
+                    CHECK_EQ(next, pal ? 0xbau : 0xd5u);
+                    ++jumps;
+                }
+            }
+            if (!next)
+                ++wraps;
+            previous = next;
+        }
+        CHECK_EQ(wraps, 2);
+        CHECK_EQ(jumps, 1);
+        CHECK_EQ(lines, pal ? 313u : 262u);
+    }
+}
+
+TEST(machine_tv_detector_times_a_full_frame_after_fresh_or_stale_status)
+{
+    for (unsigned pal = 0; pal < 2; ++pal) {
+        for (unsigned stale = 0; stale < 2; ++stale) {
+            boot_detection_machine(SMS_SYSTEM_MS, pal ? SMS_REGION_PAL : SMS_REGION_NTSC_U);
+            detection_video();
+            uint64_t tick = stale ? 58000 : 64;
+            CHECK_EQ(sms_in(&m, 0xbf, tick) & 0x80u, stale ? 0x80u : 0u);
+            for (unsigned edge = 0; edge < 2; ++edge) {
+                unsigned polls = 0;
+                while (++polls < 5000) {
+                    tick += 31;
+                    if (sms_in(&m, 0xbf, tick) & 0x80u)
+                        break;
+                }
+                CHECK(polls < 5000);
+                if (edge == 1) {
+                    CHECK(pal ? polls >= 2302 && polls <= 2303 : polls >= 1926 && polls <= 1927);
+                    CHECK_EQ(polls >= 2048, pal != 0);
+                }
+            }
+        }
+    }
+}
+
 TEST(machine_genesis_slot_reads_two_independent_three_button_pads)
 {
     static const uint8_t cart[0x4000];

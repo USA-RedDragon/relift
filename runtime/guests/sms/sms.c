@@ -755,6 +755,10 @@ static void msx_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
     sms_msx_out(m, p, data, now);
 }
 
+/**
+ * @brief Read the guest bus, including region signals and clocked VDP ports.
+ * coverage: sms/modes sys.region.master sys.region.game sys.tvtype.scanline sys.tvtype.frame
+ */
 uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
 {
     uint8_t p = (uint8_t)port;
