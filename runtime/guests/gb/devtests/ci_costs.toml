@@ -12,6 +12,10 @@
 "apu-trigger-ports.gb" = 193
 "ppu-divider-lcd-stop.gb" = 70
 "ppu-divider-stop-wake.gb" = 11
+"ppu-mode2-selection.gb" = 10
+"mooneye-test-suite/acceptance/ppu/intr_2_mode3_timing.gb" = 22
+"mooneye-test-suite/acceptance/ppu/lcdon_timing-GS.gb" = 19
+"mooneye-test-suite-wilbertpol/acceptance/gpu/lcdon_mode_timing.gb" = 95
 "ppu-window-edge-166-1.gb" = 9
 "ppu-window-edge-167-1.gb" = 9
 "ppu-window-edge-7-143.gb" = 10

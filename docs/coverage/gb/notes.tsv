@@ -94,7 +94,7 @@ registers	partial	mbc3:0x4000	Eight SRAM selections and RTC exercise are evidenc
 registers	partial	mbc3:0x6000	Pin deliberately latches on any write, not only the documented 00 then 01 sequence. Add hardware-backed positive sequence plus repeated 01/other-value negatives to adjudicate the difference before marking full.
 modes	partial	ppu.cgbdmg	Header compatibility gate is not title/hash/key selection evidence. Add exact CGB-compat frames for known Nintendo title, fallback, and override when exposed.
 modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX and verify remaining dots to next mode 2.
-modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/10-entry checks and explicit first-line exception after LCD on.
+modes	partial	ppu.mode2	Lifted scan-edge and LCD startup timing pass on DMG and CGB compatibility; the 11-OBJ selection raster passes on DMG and native CGB/CGB-E/AGB. Native-color LCD-enable first-line timing still lacks a revision-identified public oracle.
 modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. Add timed exit for normal WX and WX=0 plus nonzero SCX, and worst-case OBJ penalty.
 modes	partial	ppu.opri	Base priority present; no $FF6C renderer consumer found. Add overlapping sprites where X order and OAM order disagree, toggled on one CGB ROM.
 modes	partial	ppu.window	Lifted frames prove DMG row retention, CGB LCDC.5 reset and the WX=166/167 and WY=143/144 boundaries. Same-line enabled-window WX retrigger remains unproven.

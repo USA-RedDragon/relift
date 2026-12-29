@@ -1968,6 +1968,32 @@ def ppu_fine_scx_reference(x, y, cgb):
 WINDOW_EDGE_CASES = ((166, 1), (167, 1), (7, 143), (7, 144))
 
 
+def ppu_mode2_selection(free_slot=False):
+    """Pan Docs OAM: select the first ten Y-overlaps, even if X is offscreen."""
+    code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    code += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4) + write(0xFF48, 0xE4)
+    code += fill_pairs(0x8000, 8, 0, 0) + fill_pairs(0x8010, 8, 255, 255)
+    code += copy(0x4000, 0x9800, 1024) + copy(0x4400, 0xFE00, 160)
+    palette = write(0xFF4F, 1) + copy(0x4000, 0x9800, 1024) + write(0xFF4F, 0)
+    palette += write(0xFF68, 0x80) + write(0xFF69, 255) + write(0xFF69, 127)
+    palette += write(0xFF6A, 0x86) + write(0xFF6B, 0) + write(0xFF6B, 0)
+    code += load(0xFF4D) + bytes([0xFE, 0xFF, 0x28, len(palette)]) + palette
+    code += write(0xFF40, 0x93) + bytes.fromhex("18 fe")
+
+    def row(y, spare):
+        return (bytes([y, 0, 1, 0]) * 8 + bytes([0 if spare else y, 0, 1, 0])
+                + bytes([y, 48, 1, 0, y, 24, 1, 0]))
+
+    oam = row(40, free_slot) + row(80, True) + bytes(72)
+    return cartridge([(0x150, code), (0x4000, bytes(1024)), (0x4400, oam)], cgb=True)
+
+
+def ppu_mode2_selection_reference(x, y):
+    """Visible tenth candidate and an eleventh drawn only with a slot free."""
+    black = ((24 <= y < 32 or 64 <= y < 72) and 40 <= x < 48) or (64 <= y < 72 and 16 <= x < 24)
+    return (0 if black else 255,) * 3
+
+
 def ppu_window_edge(wx, wy):
     """Pan Docs Window: the last visible WX/WY and the first off-screen values."""
     setup = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
@@ -2636,6 +2662,7 @@ ROMS = {
     "ppu-fine-scx.gb": lambda: ppu_fine_scx(False),
     **{f"ppu-window-edge-{wx}-{wy}.gb": (lambda wx=wx, wy=wy: ppu_window_edge(wx, wy))
        for wx, wy in WINDOW_EDGE_CASES},
+    "ppu-mode2-selection.gb": ppu_mode2_selection,
     "ppu-wy-compare-early.gb": lambda: ppu_wy_compare(False),
     "ppu-fine-scx.gbc": lambda: ppu_fine_scx(True),
     "ppu-wy-compare-early.gbc": lambda: ppu_wy_compare(True),
@@ -3700,6 +3727,7 @@ def main():
     for wx, wy in WINDOW_EDGE_CASES:
         write_rgb_png(os.path.join(out, f"ppu-window-edge-{wx}-{wy}.png"),
                       lambda x, y: ppu_window_edge_reference(x, y, wx, wy))
+    write_rgb_png(os.path.join(out, "ppu-mode2-selection.png"), ppu_mode2_selection_reference)
     write_rgb_png(os.path.join(out, "ppu-wy-compare-early.png"),
                   lambda x, y: (255 if y < 32 else 0,) * 3)
     for mode in ("dmg", "cgb"):

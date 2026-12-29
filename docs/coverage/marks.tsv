@@ -1046,6 +1046,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.mode0
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.mode1
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.mode1
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.mode2
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.mode2
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.mode3
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.opri
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.window
