@@ -941,6 +941,35 @@ static bool content_delete_init(uint64_t addr, uint64_t *result)
     return true;
 }
 
+static _Noreturn void stop_named_import(const char *name, const uint64_t args[6])
+{
+    char slots[7] = {0}, extra[64] = {0};
+    unsigned nonzero = 0, small = 0;
+    for (unsigned j = 0; j < 6; ++j) {
+        slots[j] = !args[j] ? '0' : args[j] <= UINT8_MAX ? 's' : args[j] <= UINT16_MAX ? 'm' : 'W';
+        nonzero += args[j] != 0;
+        small += slots[j] == 's';
+    }
+    if ((!strcmp(name, "scePlayGoGetChunkId") || !strcmp(name, "scePlayGoGetToDoList")) && args[2] <= UINT16_MAX)
+        snprintf(extra, sizeof extra, " count=%u", (unsigned)args[2]);
+    else if ((!strcmp(name, "sceHttpInit") || !strcmp(name, "sceNpWebApi2ReadData") ||
+              !strcmp(name, "_ZN3sce4Json6Parser5parseERNS0_5ValueEPKcm")) && args[2] <= UINT16_MAX)
+        snprintf(extra, sizeof extra, " size=%u", (unsigned)args[2]);
+    else if ((!strcmp(name, "sceNpGameIntentGetPropertyValueString") || !strcmp(name, "sceSaveDataSetParam")) &&
+             args[3] <= UINT16_MAX)
+        snprintf(extra, sizeof extra, " size=%u", (unsigned)args[3]);
+    else if (!strcmp(name, "sceNetResolverStartNtoa") && args[4] <= UINT8_MAX && args[5] <= UINT8_MAX)
+        snprintf(extra, sizeof extra, " retry=%u flags=%u", (unsigned)args[4], (unsigned)args[5]);
+    else if (!strcmp(name, "sceNetResolverCreate") && args[2] <= UINT8_MAX)
+        snprintf(extra, sizeof extra, " flags=%u", (unsigned)args[2]);
+    else if (!strcmp(name, "sceNetGetMacAddress") && args[1] <= UINT8_MAX)
+        snprintf(extra, sizeof extra, " flags=%u", (unsigned)args[1]);
+    char reason[128];
+    snprintf(reason, sizeof reason, "import is not implemented; nonzero=%u small=%u slots=%s%s",
+             nonzero, small, slots, extra);
+    rl_orbis_stop_import_args(args, "orbis-import-abi", name, reason);
+}
+
 static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 {
     size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
@@ -957,7 +986,7 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
                 return back;
             }
             stop_module_query(name, k.a);
-            rl_orbis_stop_import_args(k.a, "orbis-import-abi", name, "import is not implemented");
+            stop_named_import(name, k.a);
         }
         char text[12];
         rl_orbis_nid_text(b->nid, text);

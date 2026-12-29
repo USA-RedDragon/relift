@@ -7844,6 +7844,34 @@ static void check_selected_import_reports(const char *only)
     CHECK(found);
 }
 
+TEST(orbis_named_service_shape_keeps_private_argument_records)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    memset(g_data + 0x800, 0xab, 64);
+    g_data[0x7ff] = 0;
+    rl_orbis_import imports[] = { { SLOT_MISSING, UINT64_C(0xef77c5d4c154f210), "libScePlayGo", "libScePlayGo" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0x100;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "service-shape-XXXXXX"));
+    run_args args = { &p, dir.path };
+    char out[16384], text[16384];
+    CHECK_EQ(in_child(run_it, &args, out, sizeof out), 70);
+    private_gpu_report(dir.path, text, sizeof text);
+    CHECK(strstr(text, "argument rdi=0x0000000000404800 bytes=abababababababab"));
+    CHECK(strstr(text, "argument r9="));
+    CHECK(!strstr(out, "abababababababab"));
+    CHECK(!strstr(out, "0000000000404800"));
+    CHECK(!strstr(out, "argument rdi="));
+    const char *shape = "scePlayGoGetChunkId: import is not implemented; nonzero=";
+    CHECK(strstr(out, shape) && strstr(text, shape));
+    CHECK(strstr(out, " small=") && strstr(text, " small="));
+    CHECK(strstr(out, " slots=WW0W") && strstr(text, " slots=WW0W"));
+    CHECK(strstr(out, " count=0") && strstr(text, " count=0"));
+}
+
 TEST(orbis_selected_import_stops_dump_arguments_only_to_the_report_file)
 {
     check_selected_import_reports(NULL);
