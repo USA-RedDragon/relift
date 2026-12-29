@@ -346,7 +346,7 @@ fn ngg_catalog_mode(words: &[u32], users: u32, config: u32, mode: u8) -> Result<
             0x8a,
             u32::from(if users == 6 && mode == 0 { 0xc0 } else { mode }) << 12,
         ),
-        (0x8b, users * 2),
+        (0x8b, ((users & 31) << 1) | ((users & 32) << 22)),
     ]) {
         pair[..4].copy_from_slice(&reg.to_le_bytes());
         pair[4..].copy_from_slice(&value.to_le_bytes());
@@ -1310,6 +1310,33 @@ fn ngg_table_permutations() {
         let [a, b, c] = order;
         assert!(emitted.contains(&format!(".attr_word = {{ {a}, {b}, {c} }}")));
     }
+}
+
+#[test]
+fn ngg_table_roots_follow_live_user_pairs() {
+    let mut p = table_program();
+    let expected = ngg_catalog(&p, 4, 2).unwrap();
+    for at in [15, 17] {
+        p[at] += 1;
+    }
+    for at in [27, 54, 59] {
+        p[at] += 3;
+    }
+    for users in 8..=32 {
+        let c = ngg_catalog(&p, users, 2).unwrap();
+        assert_eq!(c.entries.len(), 2);
+        for (key, (_, spv)) in &c.entries {
+            assert_eq!(key.users, users);
+            assert!(
+                key.tables
+                    .unwrap()
+                    .to_string()
+                    .contains(".attr_pair = 4, .desc_pair = 6,")
+            );
+            assert_eq!(spv, &expected.entries.values().next().unwrap().1);
+        }
+    }
+    assert!(ngg_catalog(&p, 7, 2).is_err());
 }
 
 #[test]

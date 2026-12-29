@@ -174,22 +174,56 @@ fn trace(
         exec,
         constants: Constants::default(),
     };
-    let indexed_matrix = user_count == 8 && global_root.is_none();
-    let matrix = user_count == 6 || indexed_matrix;
-    let desc_base = user_base
-        + if indexed_matrix {
-            4
-        } else if matrix {
-            2
-        } else {
-            0
-        };
-    let constant_base = user_base + if indexed_matrix { 2 } else { 0 };
     let count = g.nodes[first..]
         .iter()
         .filter(|x| x.inst.name().starts_with("BUFFER_LOAD_FORMAT_"))
         .count();
     require((1..=4).contains(&count), Count)?;
+    let matrix = global_root.is_none()
+        && g.nodes.iter().any(|node| {
+            matches!(
+                node.inst.name(),
+                "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16" | "S_BUFFER_LOAD_DWORDX16"
+            )
+        });
+    let pair = |i: Inst| -> Result<u8> {
+        let root = i.field("SBASE").ok_or(Root)? * 2;
+        require(
+            root >= u32::from(user_base) && root + 2 <= u32::from(user_base + user_count),
+            Root,
+        )?;
+        Ok(root as u8)
+    };
+    let desc_base = g
+        .nodes
+        .iter()
+        .map(|n| n.inst)
+        .find(|i| i.name() == "S_LOAD_DWORDX4" && i.raw[1] >> 25 != 125)
+        .ok_or(Offset)
+        .and_then(pair)?;
+    let indexed_matrix = matrix && desc_base == user_base + 4;
+    let attr_base = if matrix || global_root.is_some() {
+        require(
+            desc_base
+                == user_base
+                    + if indexed_matrix {
+                        4
+                    } else if matrix {
+                        2
+                    } else {
+                        0
+                    },
+            Root,
+        )?;
+        desc_base + 2
+    } else {
+        pair(g.nodes[first].inst)?
+    };
+    require(
+        attr_base != desc_base && attr_base + 2 <= user_base + user_count,
+        Root,
+    )?;
+    let constant_base = user_base + if indexed_matrix { 2 } else { 0 };
     let mut fetches = Vec::with_capacity(count);
     for (at, x) in g.nodes.iter().enumerate().skip(first) {
         if global_root == Some(at) {
@@ -204,7 +238,7 @@ fn trace(
                     t.constants.issue(i)?;
                 }
                 let table = i.field("SBASE").is_some_and(|p| {
-                    p == u32::from(desc_base / 2) || p == u32::from(desc_base / 2 + 1)
+                    p == u32::from(desc_base / 2) || p == u32::from(attr_base / 2)
                 }) && i.field("SBASE").is_some_and(|p| {
                     [0, 1]
                         .into_iter()
@@ -213,7 +247,7 @@ fn trace(
                 if matrix && !table {
                     t.constant(at, constant_base, false)?;
                 } else {
-                    t.load(at, desc_base, indexed_matrix)?;
+                    t.load(at, desc_base, attr_base, indexed_matrix)?;
                 }
             }
             s if matrix && s.starts_with("S_BUFFER_LOAD_DWORD") => {
@@ -327,18 +361,16 @@ impl Trace<'_> {
         )?;
         self.attribute(n, self.reg(n, "SSRC0")?, shift, (1 << width) - 1, 1)
     }
-    fn load(&mut self, at: usize, base: u8, indexed_matrix: bool) -> Result<()> {
+    fn load(&mut self, at: usize, base: u8, attr: u8, indexed_matrix: bool) -> Result<()> {
         let i = self.inst(at);
         let idx = self.reads.len();
         let (root, offset, words) = match (idx, i.name()) {
-            (0, "S_LOAD_DWORD") if indexed_matrix => (base + 2, 8, 1),
-            (0, "S_LOAD_DWORD") => (base + 2, 0, 1),
-            (0, "S_LOAD_DWORDX2") => (base + 2, 0, 2),
-            (1, "S_LOAD_DWORDX2") if indexed_matrix && self.reads[0].offset == 8 => {
-                (base + 2, 0, 2)
-            }
-            (0, "S_LOAD_DWORDX4") => (base + 2, 0, 4),
-            (1, "S_LOAD_DWORD") if self.reads[0].words == 2 => (base + 2, 8, 1),
+            (0, "S_LOAD_DWORD") if indexed_matrix => (attr, 8, 1),
+            (0, "S_LOAD_DWORD") => (attr, 0, 1),
+            (0, "S_LOAD_DWORDX2") => (attr, 0, 2),
+            (1, "S_LOAD_DWORDX2") if indexed_matrix && self.reads[0].offset == 8 => (attr, 0, 2),
+            (0, "S_LOAD_DWORDX4") => (attr, 0, 4),
+            (1, "S_LOAD_DWORD") if self.reads[0].words == 2 => (attr, 8, 1),
             (1.., "S_LOAD_DWORDX4") => (base, 0, 4),
             _ => return Err(Order),
         };
@@ -354,7 +386,7 @@ impl Trace<'_> {
             Offset,
         )?;
         let r = i.raw[1] >> 25;
-        let dynamic = if root == base + 2 {
+        let dynamic = if root == attr {
             require(r == 125, Offset)?;
             None
         } else {

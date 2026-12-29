@@ -2333,7 +2333,7 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
     if (!indices && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 || d->count != 3 || d->restart))
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
-    if (!t || t->version < 1 || t->version > 4 || (t->version == 2 && s->user_sgprs != 6))
+    if (!t || t->version < 1 || t->version > 4 || (t->version == 2 && s->user_sgprs < 6))
         return rl_orbis_pm4_fail(p, k, "NGG table version");
     bool indexed_matrix = t->version == 4;
     bool constants = t->version == 2 || indexed_matrix, global_table = t->version == 3;
@@ -2349,7 +2349,10 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         (t->indexed_constant_words == 16 ? (n != 2 && n != 3) : (t->indexed_constant_words != 0 || n != 3)) ||
         t->constant_count != 1 || t->global_slot || t->global_channel))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix table metadata");
-    if (t->attr_pair != 2 * roots || t->desc_pair != 2 * roots - 2 || s->user_sgprs != 2 * roots + 2 ||
+    if (s->user_sgprs < 2 * roots + 2 || s->user_sgprs > 32 ||
+        ((t->attr_pair | t->desc_pair) & 1) || t->attr_pair == t->desc_pair ||
+        t->attr_pair > s->user_sgprs - 2 || t->desc_pair > s->user_sgprs - 2 ||
+        (t->version != 1 && (t->attr_pair != 2 * roots || t->desc_pair != 2 * roots - 2)) ||
         (global_table ? !indices || !global : t->global_rows != 0) || s->stage != 2 ||
         s->raw_quads != (1u << n) - 1 || s->raw_pair != 1 || s->raw_size_word != 3 ||
         !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || s->raw_base_lshift || s->raw_size_lshift || s->raw_size_rshift)
@@ -2367,7 +2370,9 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             return rl_orbis_pm4_fail(p, k, "NGG table literal");
     }
     for (unsigned i = 0; i < s->user_sgprs; i++) {
-        if (!p->written[RL_PM4_SH][reg + i])
+        unsigned pair = i & ~1u;
+        if ((pair == t->attr_pair || pair == t->desc_pair || pair < 2 * roots - 2) &&
+            !p->written[RL_PM4_SH][reg + i])
             return rl_orbis_pm4_fail(p, k, "NGG table missing user pair");
     }
     uint64_t attr = abi[t->attr_pair] | ((uint64_t)abi[t->attr_pair + 1] << 32);

@@ -495,6 +495,13 @@ impl Catalog {
                     .any(|i| i.name().starts_with("BUFFER_LOAD_FORMAT_"))
             {
                 let (table, body) = tables::normalize(&code, inputs)?;
+                options.user_sgprs = if table.global.is_some() || table.indexed_matrix {
+                    8
+                } else if table.constants != 0 {
+                    6
+                } else {
+                    4
+                };
                 tables = Some(table);
                 body
             } else {

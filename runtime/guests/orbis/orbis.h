@@ -337,8 +337,8 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
 /** @brief Version 1: one to four indexed fetches. For N fetches, the packed ABI holds N V#s,
- * N vertex/instance selectors and N scalar byte offsets. The shader key still has four users.
- * Version 2: six users, with word pair 0 rooting 64-byte constant reads. Kind 0 reads
+ * N vertex/instance selectors and N scalar byte offsets. The shader key retains the declared user count.
+ * Version 2: at least six users, with word pair 0 rooting 64-byte constant reads. Kind 0 reads
  * the root directly, kind 1 follows a pointer at root_offset, and kind 2 reads a V# there. */
 typedef struct rl_orbis_vertex_tables {
     uint32_t version, attr_pair, desc_pair, count;

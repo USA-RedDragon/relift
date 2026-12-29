@@ -6023,6 +6023,43 @@ static void submit_graphics(enum graphics_feature feature)
         if (rc != 33)
             fprintf(stderr, "%s", out);
         CHECK_EQ(rc, 33);
+        {
+            const rl_orbis_graphics saved = flat[0];
+            uint32_t relocated[125];
+            CHECK_EQ(saved.code_bytes, sizeof relocated);
+            memcpy(relocated, saved.code, sizeof relocated);
+            relocated[15]++;
+            relocated[17]++;
+            relocated[27] += 3;
+            relocated[54] += 3;
+            relocated[59] += 3;
+            rl_orbis_vertex_tables live = *saved.tables;
+            live.attr_pair = 4;
+            live.desc_pair = 6;
+            flat[0].tables = &live;
+            flat[0].user_sgprs = 9;
+            flat[0].code = relocated;
+            memcpy(g_data + (SHADER - DATA), relocated, sizeof relocated);
+            const uint32_t moved[] = {
+                0xC0017600, 0x8B, (3u << 16) | 18,
+                0xC0047600, 0x90, DATA + 0xC80, 0, DATA + 0xC00, 0,
+                0xC0016900, 0x1B1, 2,
+            };
+            memcpy(regs, moved, sizeof moved);
+            memcpy(regs + sizeof moved, commands + prefix, 44);
+            uint32_t more = flat_count + sizeof moved / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &more, 4);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            fprintf(stderr, "NGG relocated user pairs 4/6: magenta\n");
+            flat[0] = saved;
+            memcpy(g_data + (SHADER - DATA), saved.code, saved.code_bytes);
+            memcpy(regs, tables, sizeof tables);
+            memcpy(regs + sizeof tables, commands + prefix, 44);
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        }
         attrs[0] |= 1 << 26;
         memcpy(g_data + 0xC80, attrs, sizeof attrs);
         g_data[0x64] = 5;

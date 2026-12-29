@@ -208,13 +208,20 @@ TEST(orbis_graphics_ordered_vertex_tables)
     t.version = 2;
     table_case(p, &d, &s, ATTR, DESC, "table version");
     t.version = 1;
-    uint32_t *invalid[] = { &t.attr_pair, &t.desc_pair, &t.count, &t.attr_word[1], &s.raw_quads, &s.user_sgprs,
+    uint32_t *invalid[] = { &t.attr_pair, &t.desc_pair, &t.count, &t.attr_word[1], &s.raw_quads,
                             &s.raw_pair, &s.raw_size_word, &s.stage, &s.formatted_fetch };
     for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
         *invalid[i] ^= 1;
         table_case(p, &d, &s, ATTR, DESC, "table metadata");
         *invalid[i] ^= 1;
     }
+    s.user_sgprs = 3;
+    table_case(p, &d, &s, ATTR, DESC, "table metadata");
+    s.user_sgprs = 33;
+    table_case(p, &d, &s, ATTR, DESC, "table metadata");
+    s.user_sgprs = 5;
+    table_case(p, &d, &s, ATTR, DESC, NULL);
+    s.user_sgprs = 4;
     t.dst_sel[3] |= 4096;
     table_case(p, &d, &s, ATTR, DESC, "table literal");
     t.dst_sel[3] = 2;

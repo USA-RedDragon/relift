@@ -11,6 +11,8 @@ use std::fmt;
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct Tables {
     pub(super) count: u32,
+    attr: u8,
+    desc: u8,
     pub(super) global: Option<(u32, u8, u32)>,
     pub(super) indexed_matrix: bool,
     indexed_constant_words: u32,
@@ -23,14 +25,15 @@ pub(super) struct Tables {
 impl fmt::Display for Tables {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [x, y, z, w] = self.selectors;
-        let (version, attr, desc) = if self.global.is_some() {
-            (3, 6, 4)
+        let (attr, desc) = (self.attr, self.desc);
+        let version = if self.global.is_some() {
+            3
         } else if self.indexed_matrix {
-            (4, 6, 4)
+            4
         } else if self.constants != 0 {
-            (2, 4, 2)
+            2
         } else {
-            (1, 2, 0)
+            1
         };
         write!(
             f,
@@ -75,13 +78,13 @@ fn check(
     global: Option<(u32, u8, u32)>,
     indexed_matrix: bool,
 ) -> Result<Tables, String> {
-    let root = if global.is_some() || indexed_matrix {
-        12
-    } else if plan.constants.is_empty() {
-        8
-    } else {
-        10
-    };
+    let attr = plan.reads.first().ok_or("NGG missing attribute root")?.root;
+    let root = plan
+        .reads
+        .iter()
+        .find(|r| r.dynamic.is_some())
+        .ok_or("NGG missing descriptor root")?
+        .root;
     let count = plan.fetches.len() as u32;
     let layout: &[(u32, u32)] = match count {
         1 | 2 | 4 => &[(0, count)],
@@ -95,7 +98,7 @@ fn check(
         return Err("NGG table read count".into());
     }
     for (read, &(offset, words)) in plan.reads.iter().zip(layout) {
-        if read.root != root + 2
+        if read.root != attr
             || read.offset != offset
             || read.words != words
             || read.dynamic.is_some()
@@ -105,6 +108,8 @@ fn check(
     }
     let mut table = Tables {
         count,
+        attr: attr - 8,
+        desc: root - 8,
         global,
         indexed_matrix,
         indexed_constant_words: 0,
@@ -261,16 +266,15 @@ pub(super) fn indexed_matrix_rewrites(
 }
 
 pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>), String> {
-    if !matches!(users, 4 | 6 | 8) {
+    if !(4..=32).contains(&users) {
         return Err("NGG vertex table user count".into());
     }
     let graph = Graph::decode(Isa::Ps5, code).map_err(|e| format!("NGG table graph: {e:?}"))?;
-    let indexed_matrix = users == 8
-        && !graph
-            .nodes
-            .iter()
-            .any(|n| n.inst.name().starts_with("GLOBAL_"));
-    let (global, plan) = if users == 8 && !indexed_matrix {
+    let has_global = graph
+        .nodes
+        .iter()
+        .any(|n| n.inst.name().starts_with("GLOBAL_"));
+    let (global, plan) = if users >= 8 && has_global {
         let (rows, plan) = trace_global_fetches(&graph)?;
         let slot = plan
             .fetches
@@ -297,6 +301,11 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .ok_or("NGG table proof absent")?;
         (None, plan)
     };
+    let indexed_matrix = !plan.constants.is_empty()
+        && plan
+            .reads
+            .iter()
+            .any(|r| r.dynamic.is_some() && r.root == 12);
     let mut table = check(&plan, global, indexed_matrix)?;
     let remap_load = if indexed_matrix {
         match plan.constants.as_slice() {
