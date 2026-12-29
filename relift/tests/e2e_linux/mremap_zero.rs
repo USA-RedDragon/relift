@@ -50,6 +50,16 @@ enum Matrix {
     Futex,
     Lsm,
     Timex,
+    Xattr,
+}
+
+#[test]
+fn linux_xattr_matrix() {
+    check(
+        "linux-xattr-matrix",
+        include_bytes!("xattr_matrix.c"),
+        Matrix::Xattr,
+    );
 }
 
 #[test]
@@ -200,8 +210,17 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     let mut native_bytes = Vec::new();
     let mut elf = |name: &str, flags: &[&str], link: &[&str]| {
         compile(&root, &clang, &lld, name, flags, link);
+        let run = |exe: &Path| {
+            let mut cmd = relift_proc::command(exe);
+            if matrix == Matrix::Xattr {
+                let cwd = root.join(format!("cwd-{name}"));
+                std::fs::create_dir(&cwd).unwrap();
+                cmd.current_dir(cwd);
+            }
+            cmd.output().unwrap()
+        };
         if matches!(name, "x64" | "i386") {
-            let native = relift_proc::command(root.join(name)).output().unwrap();
+            let native = run(&root.join(name));
             assert_eq!(native.status.code(), Some(0), "native {name}: {native:?}");
             native_bytes = native.stdout;
         }
@@ -215,8 +234,12 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             (false, false, true),
             None,
         );
-        let out = relift_proc::command(lifted).output().unwrap();
+        let out = run(&lifted);
         assert_eq!(out.status.code(), Some(0), "lifted {name}: {out:?}");
+        if matrix == Matrix::Xattr {
+            let len = if name.starts_with("rv") { 36 } else { 27 };
+            assert_eq!(out.stdout, native_bytes[..len], "{name} namespace results");
+        }
         if matrix == Matrix::CredentialSetters {
             assert_eq!(out.stdout, native_bytes, "lifted {name} setter results");
         }
@@ -243,7 +266,10 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
         );
         elf("arm64", &["--target=aarch64-linux-gnu"], &[]);
     }
-    if !matches!(matrix, Matrix::MipsPriority | Matrix::ClockRecords) {
+    if !matches!(
+        matrix,
+        Matrix::MipsPriority | Matrix::ClockRecords | Matrix::Xattr
+    ) {
         elf(
             "ppc32",
             &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],
