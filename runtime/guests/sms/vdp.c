@@ -456,9 +456,9 @@ uint16_t sms_vdp_palette(const sms_vdp *v, unsigned index)
         return m4 ? (uint16_t)(v->cram[index] & 0x3Fu) : tms_colors[index & 15u];
     /* coverage: sms/modes vdp.ggms */
     case SMS_VDP_GG_MS:
-        return widen(m4 ? (uint8_t)(v->cram[index] & 0x3Fu) : tms_colors[index & 15u]);
+        return widen((uint8_t)(v->cram[m4 ? index : index | 16u] & 0x3Fu));
     case SMS_VDP_GG:
-        return m4 ? (uint16_t)(v->cram[index] & 0xFFFu) : widen(tms_colors[index & 15u]);
+        return (uint16_t)(v->cram[m4 ? index : index | 16u] & 0xFFFu);
     }
     return 0;
 }

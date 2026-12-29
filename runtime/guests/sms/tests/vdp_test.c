@@ -165,6 +165,25 @@ static void legacy_scene(unsigned revision, sms_vdp_mode mode, uint8_t r1, uint8
     reg(9, 11);
 }
 
+static void legacy_cram_write(sms_vdp_mode mode, uint8_t entry, uint16_t color)
+{
+    sms_vdp_control(&v, mode == SMS_VDP_GG ? (uint8_t)(entry * 2u) : entry);
+    sms_vdp_control(&v, 0xc0);
+    sms_vdp_data_write(&v, (uint8_t)color);
+    if (mode == SMS_VDP_GG)
+        sms_vdp_data_write(&v, (uint8_t)(color >> 8));
+}
+
+static void seed_legacy_geometry_colors(sms_vdp_mode mode)
+{
+    if (mode == SMS_VDP_MS)
+        return;
+    legacy_cram_write(mode, 19, mode == SMS_VDP_GG ? 0x0f0 : 0x0c);
+    legacy_cram_write(mode, 21, mode == SMS_VDP_GG ? 0xf00 : 0x30);
+    legacy_cram_write(mode, 25, mode == SMS_VDP_GG ? 0x00f : 0x03);
+    legacy_cram_write(mode, 31, mode == SMS_VDP_GG ? 0xfff : 0x3f);
+}
+
 static void legacy_sprites(uint16_t table)
 {
     vram_at(table);
@@ -187,6 +206,7 @@ TEST(vdp_legacy_text_fetches_six_columns_and_disables_sprites)
         uint16_t foreground = mode == SMS_VDP_MS ? 0x30 : 0xF00;
         uint16_t backdrop = mode == SMS_VDP_MS ? 0x03 : 0x00F;
         legacy_scene(profile == 0 ? 1u : 2u, mode, 0x50, 0x59);
+        seed_legacy_geometry_colors(mode);
         vram_at(0x1000);
         sms_vdp_data_write(&v, 1);
         sms_vdp_data_write(&v, 2);
@@ -213,6 +233,49 @@ TEST(vdp_legacy_text_fetches_six_columns_and_disables_sprites)
     }
 }
 
+static void check_gg_legacy_cram(sms_vdp_mode mode, uint16_t bg_on, uint16_t bg_off, uint16_t sprite)
+{
+    legacy_scene(2, mode, 0x40, 7);
+    reg(3, 0x20);
+    vram_at(0x1000);
+    sms_vdp_data_write(&v, 8);
+    vram_at(0x0840);
+    for (unsigned y = 0; y < 8; ++y)
+        sms_vdp_data_write(&v, 0x80);
+    vram_at(0x0801);
+    sms_vdp_data_write(&v, 0x56);
+    legacy_sprites(0x1800);
+    sms_vdp_control(&v, 0);
+    sms_vdp_control(&v, 0xc0);
+    for (uint8_t c = 0; c < 32; ++c) {
+        sms_vdp_data_write(&v, c);
+        if (mode == SMS_VDP_GG)
+            sms_vdp_data_write(&v, 1);
+    }
+    CHECK(v.cram[5] != v.cram[21]);
+    CHECK(v.cram[15] != v.cram[31]);
+    sms_vdp_run(&v, line_pos(1));
+    CHECK_EQ(v.pixels[0], bg_on);
+    CHECK_EQ(v.pixels[1], bg_off);
+    CHECK_EQ(v.pixels[24], sprite);
+    legacy_cram_write(mode, 21, 0x22a);
+    legacy_cram_write(mode, 31, 0x303);
+    sms_vdp_run(&v, line_pos(3));
+    CHECK_EQ(v.pixels[2 * SMS_VDP_W], mode == SMS_VDP_GG ? 0x22a : 0xaaa);
+    CHECK_EQ(v.pixels[2 * SMS_VDP_W + 1], bg_off);
+    CHECK_EQ(v.pixels[2 * SMS_VDP_W + 24], mode == SMS_VDP_GG ? 0x303 : 0x00f);
+}
+
+TEST(vdp_gg_native_legacy_background_and_sprite_colors_use_second_cram_bank)
+{
+    check_gg_legacy_cram(SMS_VDP_GG, 0x115, 0x116, 0x11f);
+}
+
+TEST(vdp_gg_compat_legacy_background_and_sprite_colors_use_second_cram_bank)
+{
+    check_gg_legacy_cram(SMS_VDP_GG_MS, 0x555, 0x55a, 0x5ff);
+}
+
 TEST(vdp_legacy_multicolor_fetches_four_dot_blocks_and_four_sprites)
 {
     for (unsigned profile = 0; profile < 4; ++profile) {
@@ -221,6 +284,7 @@ TEST(vdp_legacy_multicolor_fetches_four_dot_blocks_and_four_sprites)
         uint16_t blue = mode == SMS_VDP_MS ? 0x30 : 0xF00;
         uint16_t red = mode == SMS_VDP_MS ? 0x03 : 0x00F;
         legacy_scene(profile == 0 ? 1u : 2u, mode, 0x48, 0x09);
+        seed_legacy_geometry_colors(mode);
         vram_at(0x1000);
         sms_vdp_data_write(&v, 1);
         vram_at(0x1020);
