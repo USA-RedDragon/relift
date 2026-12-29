@@ -1,6 +1,8 @@
+#include <stdbool.h>
 #include <stdlib.h>
 
 int rl_perf_enabled;
+bool rl_at_runtime_finish(void (*fn)(void)) { (void)fn; abort(); }
 void rl_capture_present_begin(void) { abort(); }
 void rl_capture_present_end(void) { abort(); }
 void rl_clock_ns(void) { abort(); }

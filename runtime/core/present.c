@@ -25,6 +25,8 @@
 #include <relift/perf.h>
 #include "lowlat.h"
 
+#include "finish_file_lock.h"
+#include <relift/finish.h>
 #include <relift/frame.h>
 #include <relift/post.h>
 #include <relift/settings.h>
@@ -1965,17 +1967,34 @@ typedef struct trace_job {
 #define TRACE_WAIT_NS 200000000ull
 
 static pthread_mutex_t g_trace_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_trace_queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_trace_cond = PTHREAD_COND_INITIALIZER;
 static trace_job g_trace_q[TRACE_QUEUE];
 static uint32_t g_trace_head, g_trace_count;
 static bool g_trace_started;
+static bool g_trace_active;
 static FILE *g_trace_file;
+
+static void present_trace_finish(void)
+{
+    if (!rl_finish_file_lock(&g_trace_lock)) {
+        fputs("relift: present trace may be incomplete (file busy)\n", stderr);
+        return;
+    }
+    FILE *file = g_trace_file;
+    g_trace_file = NULL;
+    __atomic_store_n(&g_trace_active, false, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_trace_lock);
+    if (file && fclose(file))
+        rl_log(RL_LOG_WARN, "present", "present trace: could not finish writing");
+}
+
 static void trace_drain(rl_present *p)
 {
-    pthread_mutex_lock(&g_trace_lock);
+    pthread_mutex_lock(&g_trace_queue_lock);
     while (p->watching)
-        pthread_cond_wait(&g_trace_cond, &g_trace_lock);
-    pthread_mutex_unlock(&g_trace_lock);
+        pthread_cond_wait(&g_trace_cond, &g_trace_queue_lock);
+    pthread_mutex_unlock(&g_trace_queue_lock);
 }
 
 static int interval_cmp(const void *a, const void *b)
@@ -2036,30 +2055,32 @@ static void *trace_main(void *arg)
     rl_thread_name("relift-trace");
     (void)arg;
     uint32_t lines = 0;
-    pthread_mutex_lock(&g_trace_lock);
+    pthread_mutex_lock(&g_trace_queue_lock);
     for (;;) {
         while (!g_trace_count)
-            pthread_cond_wait(&g_trace_cond, &g_trace_lock);
+            pthread_cond_wait(&g_trace_cond, &g_trace_queue_lock);
         trace_job j = g_trace_q[g_trace_head];
         g_trace_head = (g_trace_head + 1) % TRACE_QUEUE;
         g_trace_count--;
-        pthread_mutex_unlock(&g_trace_lock);
+        pthread_mutex_unlock(&g_trace_queue_lock);
         const rlvk_dev *d = j.owner->d;
         rlvk_result r = rl_vkdev_result(d->checked_WaitForPresentKHR(d->device, j.swapchain, j.id, TRACE_WAIT_NS));
         uint64_t shown = rl_clock_ns();
+        pthread_mutex_lock(&g_trace_lock);
         if (r == RLVK_SUCCESS && g_trace_file) {
             fprintf(g_trace_file, "%llu %llu %llu\n", (unsigned long long)j.ready_ns, (unsigned long long)j.queued_ns,
                     (unsigned long long)shown);
             if (++lines % 64 == 0)
                 fflush(g_trace_file);
         }
+        pthread_mutex_unlock(&g_trace_lock);
         void (*fn)(int64_t) = __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
         if (r == RLVK_SUCCESS && j.frame) {
             display_feedback(j, (int64_t)shown);
             if (fn && !j.host_grid)
                 fn((int64_t)shown);
         }
-        pthread_mutex_lock(&g_trace_lock);
+        pthread_mutex_lock(&g_trace_queue_lock);
         if (!--j.owner->watching)
             pthread_cond_broadcast(&g_trace_cond);
     }
@@ -2076,14 +2097,23 @@ static bool trace_on(const rlvk_dev *d, bool measure)
 {
     if (!d->present_wait)
         return false;
-    pthread_mutex_lock(&g_trace_lock);
+    pthread_mutex_lock(&g_trace_queue_lock);
     if (!g_trace_started) {
         g_trace_started = true;
         const char *path = rl_setting_str("video.present_trace");
-        if (path && path[0])
+        if (path && path[0]) {
+            pthread_mutex_lock(&g_trace_lock);
             g_trace_file = fopen(path, "w");
+            if (g_trace_file && !rl_at_runtime_finish(present_trace_finish)) {
+                fclose(g_trace_file);
+                g_trace_file = NULL;
+            }
+            __atomic_store_n(&g_trace_active, g_trace_file != NULL, __ATOMIC_RELEASE);
+            pthread_mutex_unlock(&g_trace_lock);
+        }
     }
-    bool want = measure || g_trace_file || __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
+    bool want = measure || __atomic_load_n(&g_trace_active, __ATOMIC_ACQUIRE) ||
+                __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
     if (want && !g_watch_started) {
         pthread_t t;
         g_watch_started = pthread_create(&t, NULL, trace_main, NULL) == 0;
@@ -2091,13 +2121,13 @@ static bool trace_on(const rlvk_dev *d, bool measure)
             pthread_detach(t);
     }
     bool on = want && g_watch_started;
-    pthread_mutex_unlock(&g_trace_lock);
+    pthread_mutex_unlock(&g_trace_queue_lock);
     return on;
 }
 
 static void trace_queue(rl_present *p, uint64_t id, uint64_t ready_ns, uint64_t queued_ns, bool frame)
 {
-    pthread_mutex_lock(&g_trace_lock);
+    pthread_mutex_lock(&g_trace_queue_lock);
     if (g_trace_count < TRACE_QUEUE) {
         p->watching++;
         g_trace_q[(g_trace_head + g_trace_count) % TRACE_QUEUE] =
@@ -2108,7 +2138,7 @@ static void trace_queue(rl_present *p, uint64_t id, uint64_t ready_ns, uint64_t 
         g_trace_count++;
         pthread_cond_signal(&g_trace_cond);
     }
-    pthread_mutex_unlock(&g_trace_lock);
+    pthread_mutex_unlock(&g_trace_queue_lock);
 }
 
 /**

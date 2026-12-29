@@ -4,7 +4,9 @@
  * clock and the line format, shared by every guest.
  */
 #include "core.h"
+#include "finish_file_lock.h"
 
+#include <relift/finish.h>
 #include <relift/settings.h>
 #include <relift/trace.h>
 
@@ -18,6 +20,20 @@ static FILE *g_file;
 static char g_kinds[64];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t (*g_thread_id)(void);
+
+static void trace_finish(void)
+{
+    if (!rl_finish_file_lock(&g_lock)) {
+        fputs("relift: frame trace may be incomplete (file busy)\n", stderr);
+        return;
+    }
+    FILE *file = g_file;
+    g_file = NULL;
+    __atomic_store_n(&g_state, -1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_lock);
+    if (file && fclose(file))
+        rl_log(RL_LOG_WARN, "stats", "frame trace: could not finish writing");
+}
 
 static int64_t mono_ns(void)
 {
@@ -41,6 +57,10 @@ bool rl_trace_on(void)
         if (bar)
             snprintf(g_kinds, sizeof g_kinds, "%s", bar + 1);
         g_file = path[0] ? fopen(path, "w") : NULL;
+        if (g_file && !rl_at_runtime_finish(trace_finish)) {
+            fclose(g_file);
+            g_file = NULL;
+        }
         if (g_file)
             setvbuf(g_file, NULL, _IOFBF, 1u << 20);
         else if (path[0])
@@ -86,10 +106,12 @@ void rl_trace(char kind, uint64_t a, uint64_t b, uint64_t c)
     uint64_t (*idf)(void) = __atomic_load_n(&g_thread_id, __ATOMIC_ACQUIRE);
     uint64_t id = idf ? idf() : 0;
     pthread_mutex_lock(&g_lock);
-    fprintf(g_file, "%c %lld %llu %llx %llx %llx\n", kind, (long long)t, (unsigned long long)id, (unsigned long long)a,
-            (unsigned long long)b, (unsigned long long)c);
-    if (kind == 'V')
-        fflush(g_file);
+    if (g_file) {
+        fprintf(g_file, "%c %lld %llu %llx %llx %llx\n", kind, (long long)t, (unsigned long long)id,
+                (unsigned long long)a, (unsigned long long)b, (unsigned long long)c);
+        if (kind == 'V')
+            fflush(g_file);
+    }
     pthread_mutex_unlock(&g_lock);
 }
 

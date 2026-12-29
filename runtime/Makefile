@@ -476,7 +476,7 @@ SCHED_SRCS := core/sched.c core/finish.c
 
 RUNNER_SRCS := core/tests/runner.c
 RUNNER_HDRS := core/tests/runner.h
-CORE_TEST_SRCS := $(filter-out $(RUNNER_SRCS),$(wildcard core/tests/*.c))
+CORE_TEST_SRCS := $(filter-out $(RUNNER_SRCS) core/tests/trace_finish.c,$(wildcard core/tests/*.c))
 ifeq ($(VIDEO),sdl3)
 CORE_TEST_SRCS += host/tests/test_window_sdl3.c
 endif
@@ -2823,6 +2823,7 @@ test: number-perf-test
 .PHONY: number-present-capture-test
 number-present-capture-test:
 	$(PYTHON) core/tests/number_present_capture/run.py
+	$(PYTHON) core/tests/trace_finish.py
 
 test: number-present-capture-test
 
