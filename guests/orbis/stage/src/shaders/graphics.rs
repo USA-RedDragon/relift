@@ -722,6 +722,51 @@ impl Catalog {
             } else {
                 None
             };
+        if persp
+            && !flat
+            && users == 2
+            && colour == 4
+            && mode == 0xc0000
+            && inputs == 2
+            && declared == 2
+            && wave == 64
+            && ctx[&0x1b8] == 1 << 24
+            && sample.is_some()
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+        {
+            let (record, body) = indirect::inline_sampler(&program, users)?;
+            pixel::prove_inline_sampler(&body, users)?;
+            let requirements = (1 << 31) | (1 << 17) | 8192 | 1024 | 256 | 128 | 16 | 2;
+            let (mode, clamp) = pixel_key(sh[&10], requirements);
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                wave,
+                requirements,
+                raw: None,
+                raw_quads: 0,
+                indirect: Some(record),
+                multiplier: None,
+                tables: None,
+            };
+            let mut options = Options::graphics(Stage::Pixel, users, inputs);
+            options.float_mode = (mode >> 12) as u8;
+            options.ieee = false;
+            options.dx10_clamp = clamp;
+            options.color_format = colour;
+            options.combined_sampler = true;
+            if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
+                let spv =
+                    relift_gpu_amdgpu::lower::lower_inline_prefetched_texture(&body, &options)
+                        .map_err(|e| e.to_string())?;
+                slot.insert((pc, spv));
+            }
+            return Ok(());
+        }
         let joined =
             if persp && sample.is_some() && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8") {
                 if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
@@ -1079,6 +1124,7 @@ impl Catalog {
                 None => String::new(),
             };
             let channels = match key.stage {
+                1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
                 1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
                 2 if arithmetic || rectangle => self.ngg_channels.get(&key.code),
                 _ => None,

@@ -1678,6 +1678,23 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
     }
     if (!record)
         return rl_orbis_pm4_fail(p, k, "missing indirect descriptor metadata");
+    if (ps->requirements & RL_ORBIS_PS_INLINE_SAMPLER) {
+        const rl_orbis_descriptor_path *image = &record->image;
+        uint32_t resolved[36] = { 0 };
+        const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
+        if (record->version != 2 || record->guard || record->guard_value || ps->user_sgprs != 2 ||
+            image->user_pair || image->words != 8 || image->buffer_word || image->buffer_byte_offset ||
+            image->offset_kind || image->offset_user || image->offset_mask || image->offset_right || image->offset_left)
+            return rl_orbis_pm4_fail(p, k, "unsupported inline sampler image metadata");
+        if (!written[0] || !written[1] || user[1] > 65535)
+            return rl_orbis_pm4_fail(p, k, "unwritten or invalid inline sampler image address");
+        uint64_t root = (uint64_t)user[1] << 32 | user[0];
+        if (!snapshot_read(p, k, d, "inline sampler image", root, image->scalar_byte_offset, 32, resolved))
+            return false;
+        memcpy(resolved + 8, record->inline_sampler, sizeof record->inline_sampler);
+        sampled_image(p, k, resolved, d, texture, true);
+        return !p->error[0];
+    }
     if (record->version != 1)
         return rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor version");
     bool joined = (ps->requirements & RL_ORBIS_PS_GUARDED_JOIN) != 0;
@@ -2278,11 +2295,14 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
     req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_MULTIPLIER);
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
+    bool inline_sampler = (req & RL_ORBIS_PS_INLINE_SAMPLER) != 0;
+    if (inline_sampler)
+        req &= ~(RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER);
     req &= ~RL_ORBIS_PS_INDIRECT;
     bool joined = (req & RL_ORBIS_PS_GUARDED_JOIN) != 0;
     if (joined)
         req = RL_ORBIS_PS_PERSP_PARAM0;
-    if (indirect && !joined && req != (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER))
+    if (indirect && !joined && !inline_sampler && req != (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER))
         rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor requirements");
     bool mrt = (req & RL_ORBIS_PS_MRT) != 0;
     if (mrt) {
@@ -2308,9 +2328,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool array = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_2D_ARRAY);
     if ((req & RL_ORBIS_PS_2D_ARRAY) && (!array || indirect))
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_2D_ARRAY combination");
-    bool combined = joined || projected_sample || volume || array || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
+    bool combined = joined || inline_sampler || projected_sample || volume || array || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    unsigned inputs = discard ? 0x2002u : (joined || projected_sample) ? 2u : 0x302u;
+    unsigned inputs = discard ? 0x2002u : (joined || inline_sampler || projected_sample) ? 2u : 0x302u;
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
@@ -2374,7 +2394,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             sampled_image(p, k, abi[1], d, &texture, false);
         if (!p->error[0] && texture.anisotropy > 1 && !texture_lod_implicit(pair->pixel, false))
             return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
-        if (!p->error[0] && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(&texture) &&
+        if (!p->error[0] && !inline_sampler && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(&texture) &&
             (indirect || projected_sample || !texture.combined || !texture_lod_implicit(pair->pixel, true)))
             return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }

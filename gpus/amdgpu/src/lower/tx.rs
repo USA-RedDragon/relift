@@ -95,6 +95,7 @@ pub(super) struct Tx {
     pub flush: bool,
     native_flush: bool,
     combined_sampler: bool,
+    pub(super) implicit_sampler: bool,
     sampler_var: Option<u32>,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
@@ -212,6 +213,7 @@ impl Tx {
             flush: false,
             native_flush: false,
             combined_sampler: false,
+            implicit_sampler: false,
             sampler_var: None,
             waves: None,
             lds: None,
@@ -1799,6 +1801,27 @@ pub(super) fn lower_discard(p: &[Inst], dx10: bool) -> Res<Vec<u32>> {
     Ok(t.finish(main, splice, false))
 }
 
+/// Lower a lane-local center shader after the caller's descriptor, WQM
+/// and scalar proof has removed the prefetch and sampler construction.
+pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.user_sgprs != 2
+        || o.ps_input_addr != 2
+        || o.color_format != 4
+        || o.float_mode != 0xc0
+        || o.ieee
+        || !o.combined_sampler
+        || p.iter()
+            .any(|i| i.isa != crate::Isa::Ps5 || is_branch(i.name()))
+    {
+        return Err(LowerError::Unsupported(
+            "pixel inline sampler lowering contract".into(),
+        ));
+    }
+    translate(p, o, Variant::InlineTexture)
+}
+
 pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Joined)
 }
@@ -1949,6 +1972,7 @@ enum Variant {
     Matrix(bool),
     Point,
     Joined,
+    InlineTexture,
     Live,
     VertexBatch { recorded: bool },
     Guarded,
@@ -1959,6 +1983,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
+    let inline_texture = matches!(variant, Variant::InlineTexture);
     let live_view = matches!(variant, Variant::Live | Variant::Guarded);
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
@@ -2224,14 +2249,16 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         return form("pixel size launch");
     }
     t.flush = o.float_mode == 0xc0
-        && (quad
+        && (inline_texture
+            || quad
             || center
             || matches!(variant, Variant::Matrix(_))
             || matches!(variant, Variant::GlobalRows)
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
-    t.combined_sampler = (joined || point || center) && o.combined_sampler;
+    t.combined_sampler = (joined || point || center || inline_texture) && o.combined_sampler;
+    t.implicit_sampler = inline_texture;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();

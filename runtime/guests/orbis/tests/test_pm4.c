@@ -10,10 +10,12 @@
 #include "pm4.h"
 #include "surface_gfx10.h"
 #include "draw.h"
+#include "compute.h"
 #include "vkdev.h"
 #include "vkg_types.h"
 #include "runner.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 enum { BASE = 0x10000, WORDS = 0xC000 };
@@ -863,6 +865,85 @@ TEST(pm4_gfx10_rectangle_blend_clamp)
 TEST(pm4_gfx10_rectangle_dcc_expanded)
 {
     rectangle_blend(true);
+}
+
+#include "mip-diagonal.inc"
+
+static void triangle_mip_pixels(bool lifted)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const rlvk_dev *device = rl_vkdev();
+    bool barycentric = false;
+    for (uint32_t i = 0; i < device->ndevice_exts; i++)
+        barycentric |= !strcmp(device->device_exts[i], "VK_KHR_fragment_shader_barycentric");
+    if (lifted && !barycentric) {
+        CHECK(!getenv("RELIFT_P4_EXACT_REQUIRE"));
+        fprintf(stderr, "lifted mip sampling unavailable: VK_KHR_fragment_shader_barycentric\n");
+        return;
+    }
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    uint32_t abi[2][36] = { { 0 } };
+    rl_orbis_texture texture = {
+        .image = { BASE + 0x4000, 16, 16, 256, 4, 0, 0, 16 },
+        .extra_mips = { { BASE + 0x5000, 8, 8, 256, 4, 0, 0, 8 }, { BASE + 0x5800, 4, 4, 256, 4, 0, 0, 4 } },
+        .mip_levels = 3, .combined = true, .clamp_x = 2, .clamp_y = 2, .depth = 1,
+        .sampled_format = VK_FORMAT_R8G8B8A8_UNORM, .max_lod = 2,
+    };
+    const uint32_t *pixel = lifted ? mip_lifted_frag : mip_smooth_frag;
+    size_t bytes = lifted ? sizeof mip_lifted_frag : sizeof mip_smooth_frag;
+    rl_orbis_draw_programs programs = { mip_diagonal_vert, pixel, sizeof mip_diagonal_vert, bytes,
+                                        device, .abi = abi, .texture = &texture };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    const unsigned target = 0x8000;
+    draw.color[0].image = (rl_orbis_attachment){ BASE + target, 32, 32, 32 * 4, 4, 0, 0, 32 };
+    draw.color[0].format = RL_ORBIS_RGBA8;
+    draw.color[0].write_mask = 15;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    static const uint32_t colors[] = { 0xFF000010u, 0xFF000030u, 0xFF000050u };
+    const struct { float scale; unsigned level; } cases[] = { {1, 0}, {2, 1}, {4, 2} };
+    memset(g_mem, 0, sizeof g_mem);
+    for (unsigned m = 0; m < 3; m++) {
+        const rl_orbis_attachment *a = m == 0 ? &texture.image : &texture.extra_mips[m - 1];
+        for (unsigned y = 0; y < a->height; y++)
+            for (unsigned x = 0; x < a->width; x++)
+                g_mem[(a->address - BASE) / 4 + 64 * y + x] = colors[m];
+    }
+    for (unsigned j = 0; j < sizeof cases / sizeof *cases; j++) {
+        memcpy(abi[0], &cases[j].scale, sizeof cases[j].scale);
+        memset(g_mem + target / 4, 0, 4096);
+        if (!rl_orbis_draw_execute(&programs, p, &k, &draw)) {
+            fprintf(stderr, "mip diagonal %u: %s\n", j, p->error);
+            CHECK(false);
+        }
+        for (unsigned y = 0; y < 32; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+                CHECK_EQ(g_mem[target / 4 + 32 * y + x], inside ? colors[cases[j].level] : 0);
+            }
+    }
+    fprintf(stderr, "%s mip diagonal: three levels, 256 exact pixels per case on %s\n",
+            lifted ? "lifted" : "smooth derivative witness", device->name);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_triangle_mips_smooth)
+{
+    triangle_mip_pixels(false);
+}
+
+TEST(pm4_gfx10_triangle_mips_lifted)
+{
+    triangle_mip_pixels(true);
 }
 
 static float rectangle_sample(unsigned word)

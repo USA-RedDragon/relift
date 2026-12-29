@@ -264,6 +264,7 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_NO_LIVE_INPUTS 4u
 #define RL_ORBIS_PS_3D 8u
 #define RL_ORBIS_PS_2D_ARRAY (1u << 29)
+#define RL_ORBIS_PS_INLINE_SAMPLER (1u << 31)
 #define RL_ORBIS_PS_COMBINED_SAMPLER 16u
 /** @brief GFX10 32_AR exports red and alpha in X and Y, both proven defined. */
 #define RL_ORBIS_PS_AR_TO_RG 32u
@@ -306,6 +307,7 @@ typedef struct rl_orbis_indirect {
     uint32_t version;
     rl_orbis_descriptor_path image, sampler;
     uint32_t guard, guard_value;
+    uint32_t inline_sampler[4];
 } rl_orbis_indirect;
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0

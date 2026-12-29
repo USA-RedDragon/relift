@@ -12,7 +12,7 @@ struct Offset {
     left: u32,
 }
 
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Default, Eq, PartialEq, Ord, PartialOrd)]
 struct Path {
     pair: u32,
     scalar: u32,
@@ -48,15 +48,24 @@ pub(super) struct Record {
     sampler: Path,
     guard: u32,
     value: u32,
+    inline_sampler: Option<[u32; 4]>,
 }
 
 impl Record {
     pub(super) fn emit(self, c: &mut String, row: usize) -> fmt::Result {
-        writeln!(
-            c,
-            "    {{ .row = {row}, .version = 1, .image = {}, .sampler = {}, .guard = {}, .guard_value = {} }},",
-            self.image, self.sampler, self.guard, self.value
-        )
+        if let Some([a, b, d, e]) = self.inline_sampler {
+            writeln!(
+                c,
+                "    {{ .row = {row}, .version = 2, .image = {}, .inline_sampler = {{ {a:#010x}, {b:#010x}, {d:#010x}, {e:#010x} }} }},",
+                self.image
+            )
+        } else {
+            writeln!(
+                c,
+                "    {{ .row = {row}, .version = 1, .image = {}, .sampler = {}, .guard = {}, .guard_value = {} }},",
+                self.image, self.sampler, self.guard, self.value
+            )
+        }
     }
 }
 
@@ -116,6 +125,7 @@ fn paths(
             sampler,
             guard,
             value,
+            inline_sampler: None,
         },
         proof.spv,
     ))
@@ -140,6 +150,159 @@ fn load(i: &Inst, users: u32, words: u32, op: u32) -> Result<(u32, u32, u32, u32
         return Err("indirect load offset".into());
     }
     Ok((dst, (w & 63) * 2, extra & 0xfffff, extra >> 25))
+}
+
+/// A direct image load and constant sampler may be snapshotted outside
+/// the shader only when every removed scalar or EXEC effect is private.
+pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
+    let mut constants = [None; 106];
+    let mut image = None;
+    let mut sampler = None;
+    let mut saved = None;
+    let mut whole = false;
+    let mut entered = false;
+    let mut smem_ready = false;
+    let mut body = Vec::new();
+    let reject = |why: &str| format!("pixel inline sampler {why}");
+    for i in program {
+        let [w, source, ..] = i.raw;
+        let dst = (w >> 16 & 127) as usize;
+        let src = w & 255;
+        match i.name() {
+            "S_LOAD_DWORDX8" if image.is_none() && sampler.is_none() => {
+                let (first, pair, offset, soff) = load(i, users, 8, 0xf40c0000)?;
+                if pair + 1 >= users || soff != 125 || first <= users || first > 98 {
+                    return Err(reject("image address source"));
+                }
+                let first = first as usize;
+                if saved.is_some_and(|s| {
+                    (first..first + 8).contains(&s) || (first..first + 8).contains(&(s + 1))
+                }) {
+                    return Err(reject("image overwrites saved EXEC"));
+                }
+                constants[first..first + 8].fill(None);
+                image = Some((
+                    first,
+                    Path {
+                        pair,
+                        scalar: offset,
+                        words: 8,
+                        ..Path::default()
+                    },
+                ));
+            }
+            "S_WAITCNT" if w == 0xbf8cc07f && image.is_some() && sampler.is_none() => {
+                smem_ready = true
+            }
+            "S_MOV_B64" if w & 0xff80ffff == 0xbe80047e && saved.is_none() && !entered => {
+                if dst <= users as usize
+                    || dst >= 105
+                    || !dst.is_multiple_of(2)
+                    || image.is_some_and(|(base, _)| dst < base + 8 && base < dst + 2)
+                {
+                    return Err(reject("invalid EXEC save pair"));
+                }
+                constants[dst..dst + 2].fill(None);
+                saved = Some(dst);
+            }
+            "S_WQM_B64" if w == 0xbefe0a7e && !entered && saved.is_some() => {
+                entered = true;
+                whole = true;
+            }
+            "S_MOV_B64"
+                if dst == 126 && whole && sampler.is_some() && saved == Some(src as usize) =>
+            {
+                whole = false
+            }
+            "S_MOV_B32" if w == (0xbefc0300 | users) => body.push(*i),
+            "S_MOV_B32" | "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if sampler.is_none() => {
+                let wide = i.name() == "S_MOV_B64";
+                let n = if wide { 2 } else { 1 };
+                if dst <= users as usize
+                    || dst + n > constants.len()
+                    || (wide && !dst.is_multiple_of(2))
+                    || saved.is_some_and(|s| dst < s + 2 && s < dst + n)
+                    || image.is_some_and(|(s, _)| dst < s + 8 && s < dst + n)
+                {
+                    return Err(reject("scalar destination alias"));
+                }
+                let get = |value| {
+                    constant(i, value).or_else(|| constants.get(value as usize).copied().flatten())
+                };
+                let lo = match i.name() {
+                    "S_MOVK_I32" => Some(w as i16 as i32 as u32),
+                    "S_BFM_B32" => get(src)
+                        .zip(get(w >> 8 & 255))
+                        .map(|(bits, offset)| ((1u32 << (bits & 31)) - 1) << (offset & 31)),
+                    _ => get(src),
+                }
+                .ok_or_else(|| reject("scalar input is not constant"))?;
+                let hi = if !wide {
+                    None
+                } else if src < 106 && src % 2 == 0 {
+                    constants.get(src as usize + 1).copied().flatten()
+                } else if matches!(src, 128..=208) {
+                    Some(if lo >> 31 == 0 { 0 } else { u32::MAX })
+                } else if src == 255 && source == lo {
+                    Some(0)
+                } else {
+                    None
+                };
+                if wide && hi.is_none() {
+                    return Err(reject("64-bit scalar input is not constant"));
+                }
+                constants[dst] = Some(lo);
+                if wide {
+                    constants[dst + 1] = hi;
+                }
+            }
+            "IMAGE_SAMPLE"
+                if i.words() == 2
+                    && w & !1 == 0xf0800f08
+                    && whole
+                    && smem_ready
+                    && sampler.is_none() =>
+            {
+                let (tex, _) = image.ok_or_else(|| reject("image not loaded"))?;
+                let samp = ((source >> 21) & 31) as usize * 4;
+                if source >> 26 != 0
+                    || ((source >> 16) & 31) as usize * 4 != tex
+                    || samp + 4 > constants.len()
+                {
+                    return Err(reject("descriptor bindings"));
+                }
+                let [Some(a), Some(b), Some(c), Some(d)] = constants[samp..samp + 4] else {
+                    return Err(reject("incomplete constant sampler"));
+                };
+                sampler = Some([a, b, c, d]);
+                let mut normalized = *i;
+                normalized.raw[1] = source & 0xffff | 0x00400000;
+                body.push(normalized);
+            }
+            "V_INTERP_P1_F32"
+            | "V_INTERP_P2_F32"
+            | "V_MUL_F32"
+            | "V_CVT_PKRTZ_F16_F32"
+            | "S_WAITCNT" => body.push(*i),
+            "EXP" | "S_ENDPGM" if !whole => body.push(*i),
+            _ => return Err(reject(i.name())),
+        }
+    }
+    let (_, image) = image.ok_or_else(|| reject("missing image"))?;
+    let sampler = sampler.ok_or_else(|| reject("missing sample"))?;
+    if whole {
+        return Err(reject("missing EXEC restore"));
+    }
+    Ok((
+        Record {
+            image,
+            sampler: Path::default(),
+            guard: 0,
+            value: 0,
+            inline_sampler: Some(sampler),
+        },
+        body,
+    ))
 }
 
 pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
@@ -346,6 +509,7 @@ fn resolve_inner(
                         sampler,
                         guard: user + 1,
                         value,
+                        inline_sampler: None,
                     },
                     body,
                 ));

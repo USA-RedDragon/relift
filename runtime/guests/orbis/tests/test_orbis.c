@@ -7926,8 +7926,8 @@ static void submit_graphics(enum graphics_feature feature)
         filtered[13] |= 27 << 20;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "3D texture SW_MODE"));
-        stages[1].requirements |= 1u << 31;
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unknown pixel requirement"));
+        stages[1].requirements |= RL_ORBIS_PS_INLINE_SAMPLER;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "inline sampler two-parameter launch"));
         return;
     }
     CHECK(feature == GFX_COHERENCY);

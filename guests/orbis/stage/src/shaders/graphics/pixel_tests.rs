@@ -1012,6 +1012,67 @@ const CENTER_SAMPLE: [u32; 27] = [
 ];
 
 #[test]
+fn two_parameter_inline_sampler_reads_one_direct_image() {
+    let words = [
+        0xf40c0400, 0xfa000020, 0xbe880480, 0x92099484, 0xbe8a04ff, 0x04000000, 0xb00b0000,
+        0xbe8803ff, 0x08000012, 0xbe8e047e, 0xbefe0a7e, 0xbefc0302, 0xc8080000, 0xc8090001,
+        0xc80c0100, 0xc80d0101, 0xc8100200, 0xc8110201, 0xc8140300, 0xc8150301, 0xc8180400,
+        0xc8190401, 0xc81c0500, 0xc81d0501, 0xbf8cc07f, 0xf0800f08, 0x00440c06, 0xbf8c3f70,
+        0x1018050c, 0x101a070d, 0x101c090e, 0x101e0b0f, 0xbefe040e, 0x5e001b0c, 0x5e021f0e,
+        0xf8001c0f, 0xffff0100, 0xbf810000,
+    ];
+    let result = catalog_inputs(&words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2]);
+    let c = result.unwrap();
+    let (row, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert!(row.indirect.is_some());
+    assert_eq!(spv.iter().filter(|&&word| word == 0x50057).count(), 1);
+    let mut remaining = &spv[5..];
+    let mut float = None;
+    let mut vec2 = None;
+    let mut vec2_array = None;
+    let mut vec2_ptr = None;
+    let mut input = None;
+    let mut locations = Vec::new();
+    while !remaining.is_empty() {
+        let (inst, next) = remaining.split_at((remaining[0] >> 16) as usize);
+        match inst[0] as u16 {
+            22 if inst[2] == 32 => float = Some(inst[1]),
+            23 if Some(inst[2]) == float && inst[3] == 2 => vec2 = Some(inst[1]),
+            28 if Some(inst[2]) == vec2 => vec2_array = Some(inst[1]),
+            32 if inst[2] == 1 && Some(inst[3]) == vec2_array => vec2_ptr = Some(inst[1]),
+            59 if Some(inst[1]) == vec2_ptr => input = Some(inst[2]),
+            71 if inst.len() == 4 && inst[2] == 30 && inst[3] == 1 => locations.push(inst[1]),
+            _ => {}
+        }
+        remaining = next;
+    }
+    assert_eq!(locations.as_slice(), &[input.unwrap()]);
+    let mut paths = String::new();
+    c.emit_indirect(&mut paths).unwrap();
+    assert!(paths.contains(".version = 2"), "{paths}");
+    assert!(
+        paths.contains("0x08000012, 0x00f00000, 0x04000000, 0x00000000"),
+        "{paths}"
+    );
+    for (index, replacement) in [
+        (23, 0xbf800000),
+        (26, 0xbf8c3f71),
+        (20, 0xc8180600),
+        (31, 0x7e1c0280),
+    ] {
+        let mut bad = words;
+        bad[index] = replacement;
+        assert!(
+            catalog_inputs(&bad, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2]).is_err(),
+            "{index}"
+        );
+    }
+    if std::env::var_os("RELIFT_TEST_INLINE_SPV").is_some() {
+        println!("INLINE_SPV {spv:?}");
+    }
+}
+
+#[test]
 fn pixel_guarded_center_texture() {
     let c = catalog(&CENTER_SAMPLE, 4, 2, 2, 6).unwrap();
     let row = c.entries.keys().next().unwrap();

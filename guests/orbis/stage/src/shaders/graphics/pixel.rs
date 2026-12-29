@@ -77,6 +77,10 @@ impl State {
     }
 
     fn interpolate_center(&mut self, i: &Inst, reuse_i: bool) -> Result<u32, String> {
+        self.interpolate_params(i, reuse_i, 4)
+    }
+
+    fn interpolate_params(&mut self, i: &Inst, reuse_i: bool, channels: u8) -> Result<u32, String> {
         if !self.primitive {
             return Err("pixel interpolation without primitive mask".into());
         }
@@ -88,6 +92,9 @@ impl State {
         if first && self.values[0] != Value::Undefined {
             return Err("pixel interpolation reads overwritten I".into());
         }
+        if !first && self.values[1] != Value::Undefined {
+            return Err("pixel interpolation reads overwritten J".into());
+        }
         if dst == 1 || dst == 0 && !reuse_i {
             return Err("pixel interpolation overwrites center I/J".into());
         }
@@ -96,7 +103,7 @@ impl State {
         }
         let attr = (i.raw[0] >> 8) as u8;
         if first {
-            if attr >= 4 {
+            if attr >= channels {
                 return Err("pixel interpolation requires ATTR0".into());
             }
             self.values[dst] = Value::First(attr);
@@ -107,7 +114,13 @@ impl State {
                 _ => return Err("pixel P2 without matching P1".into()),
             }
         }
-        Ok(if attr >= 2 { 128 } else { 0 })
+        Ok(if attr >= 4 {
+            1 << 17
+        } else if attr >= 2 {
+            128
+        } else {
+            0
+        })
     }
 
     fn join(&mut self, other: Self) -> Result<(), String> {
@@ -374,6 +387,83 @@ pub(super) fn fallback(
         return Err("pixel branch requires center inputs, MRT0 ABGR32 or FP16 and mode c0".into());
     }
     prove(program, users, colour, false)
+}
+
+/// Straight-line center sampling: both coordinate channels originate in
+/// PARAM1, and no lane reads a result before its VM completion.
+pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), String> {
+    let mut state = State {
+        values: [Value::Undefined; 256],
+        primitive: false,
+        uniform_scc: false,
+        scalars: (1u128 << users) - 1,
+        exported: false,
+    };
+    let mut sampled = false;
+    let mut channels = 0u32;
+    for (index, i) in body.iter().enumerate() {
+        let w = i.raw[0];
+        let source = w & 511;
+        let second = w >> 9 & 255;
+        let dst = (w >> 17 & 255) as usize;
+        match i.name() {
+            "S_ENDPGM"
+                if state.exported && index == body.len() - 1 && sampled && channels == 0x3f =>
+            {
+                return Ok(());
+            }
+            _ if state.exported => return Err("pixel inline sampler operation after export".into()),
+            "S_MOV_B32" if w == (0xbefc0300 | users) => state.primitive = true,
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
+                state.interpolate_params(i, false, 6)?;
+                channels |= 1 << ((w >> 8) & 255);
+            }
+            "IMAGE_SAMPLE" if !sampled => {
+                let xy = i.raw[1] & 255;
+                let rgba = (i.raw[1] >> 8 & 255) as usize;
+                if xy == 255
+                    || !(2..=252).contains(&rgba)
+                    || state.require(xy)? != Value::Center(4)
+                    || state.require(xy + 1)? != Value::Center(5)
+                {
+                    return Err("pixel inline sampler PARAM1.xy coordinates or result".into());
+                }
+                state.values[rgba..rgba + 4].fill(Value::Pending);
+                sampled = true;
+            }
+            "S_WAITCNT" if w == 0xbf8c3f70 && sampled => {
+                for value in &mut state.values {
+                    if *value == Value::Pending {
+                        *value = Value::Ready;
+                    }
+                }
+            }
+            "V_MUL_F32" | "V_CVT_PKRTZ_F16_F32"
+                if source >= 256 && i.words() == 1 && i.encoding().name == "ENC_VOP2" =>
+            {
+                state.require(source - 256)?;
+                state.require(second)?;
+                if state.values[dst] == Value::Pending {
+                    return Err("pixel inline sampler pending sample overwritten".into());
+                }
+                state.values[dst] = if i.name() == "V_MUL_F32" {
+                    Value::Ready
+                } else {
+                    Value::Packed
+                };
+            }
+            "EXP" if w == 0xf8001c0f => {
+                for reg in &i.raw[1].to_le_bytes()[..2] {
+                    if state.require(u32::from(*reg))? != Value::Packed {
+                        return Err("pixel inline sampler requires packed RGBA export".into());
+                    }
+                }
+                state.exported = true;
+            }
+            _ => return Err(format!("pixel inline sampler operation {}", i.name())),
+        }
+    }
+    Err("pixel inline sampler missing export".into())
 }
 
 pub(super) fn prove(

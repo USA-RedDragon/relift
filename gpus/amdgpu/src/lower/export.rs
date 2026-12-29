@@ -348,15 +348,20 @@ impl Tx {
             return v;
         }
         let f32t = self.m.t_f32();
-        let v4 = self.m.t_vec(f32t, 4);
+        let channels = if self.implicit_sampler && a == 1 {
+            2
+        } else {
+            4
+        };
+        let value = self.m.t_vec(f32t, channels);
         if self.flat_param0 {
             const FLAT: u32 = 14;
-            let v = self.io_var(STORAGE_INPUT, v4, Some(a), None);
+            let v = self.io_var(STORAGE_INPUT, value, Some(a), None);
             self.m.deco(v, FLAT, &[]);
             self.attrs.insert(a, v);
             return v;
         }
-        let arr = self.m.t_array(v4, 3);
+        let arr = self.m.t_array(value, 3);
         let v = self.io_var(STORAGE_INPUT, arr, Some(a), None);
         self.m.deco(v, DECO_PER_VERTEX, &[]);
         self.barycentric = true;

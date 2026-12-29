@@ -357,7 +357,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned multiplier = RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
     unsigned sample = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
     bool early = !kill && p->written[RL_PM4_CONTEXT][0xA203 - p->profile->ranges[RL_PM4_CONTEXT].first] &&
-                 (ps == multiplier || ps == sample || (ps & RL_ORBIS_PS_ARITHMETIC)) && pair->pixel->color_format == 4 &&
+                 (ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     bool vrs_checked = false;
@@ -549,6 +549,19 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
+        if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
+            const rl_orbis_graphics *v = pair->pixel;
+            const uint32_t source = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
+                                    RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
+            if (ps != (source | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) ||
+                !param || v->user_sgprs != 2 || v->wave_size != 64 ||
+                (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != 2 || v->color_format != 4 ||
+                v->param_channels[0] != 0x3F || v->param_channels[1] || v->param_channels[2] || v->param_channels[3] ||
+                rl_orbis_pm4_reg(p, 0xA1B8) != (1u << 24) || rl_orbis_pm4_reg(p, 0xA203) != 0x10)
+                issue(pair, "inline sampler two-parameter launch");
+            single_sample_state(p, pair, false);
+            ps &= ~source;
+        }
         if (ps & RL_ORBIS_PS_GUARDED_JOIN) {
             const rl_orbis_graphics *v = pair->pixel;
             if (ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
@@ -572,7 +585,11 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         if (param != !!mode || (!param && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
             issue(pair, "mismatched PARAM0 stages");
         bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
-        if (second && (!param || (stage == 2 ? !arithmetic || ngg_params < 2 : !(gs & RL_ORBIS_VS_PARAM1))))
+        bool inline_ngg = stage == 2 && (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER);
+        if (inline_ngg && ngg_params == 2)
+            rl_orbis_graphics_rectangle_parameters(pair);
+        bool missing_ngg = inline_ngg ? ngg_params != 2 : !arithmetic || ngg_params < 2;
+        if (second && (!param || (stage == 2 ? missing_ngg : !(gs & RL_ORBIS_VS_PARAM1))))
             issue(pair, "PARAM1 missing");
         if (param) {
             if ((stage == 2 && !(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH)) || (ps & ~(mode | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1)) ||
