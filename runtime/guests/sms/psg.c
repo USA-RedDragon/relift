@@ -175,7 +175,12 @@ void sms_psg_write(sms_psg *p, uint64_t time, uint8_t data)
                 /* coverage: sms/registers psg:tone2.freq */
                 s->noise.pitch = t->pitch;
         }
-    } else if (!s->latch_type) {
+    } else if (s->latch_type) {
+        if (s->latch_channel == 3)
+            s->noise.volume = data & 15u;
+        else
+            s->tone[s->latch_channel].volume = data & 15u;
+    } else {
         if (s->latch_channel == 3) {
             noise_write(&s->noise, data, noise_seed(s));
         } else {

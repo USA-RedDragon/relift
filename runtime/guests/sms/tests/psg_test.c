@@ -33,20 +33,28 @@ TEST(reset_is_silent_with_the_lfsr_seeded)
 
 TEST(tone_writes_latch_and_combine_pitch_halves)
 {
-    sms_psg_reset(&dev, false);
-    sms_psg_write(&dev, 0, 0x85);
-    CHECK_EQ(dev.s.tone[0].pitch, 5);
-    sms_psg_write(&dev, 0, 0x12);
-    CHECK_EQ(dev.s.tone[0].pitch, (0x12u << 4) | 5);
-    sms_psg_write(&dev, 0, 0xC3);
-    sms_psg_write(&dev, 0, 0x3F);
-    CHECK_EQ(dev.s.tone[2].pitch, 0x3F3);
-    CHECK_EQ(dev.s.noise.pitch, 0x3F3);
-    sms_psg_write(&dev, 0, 0xB7);
-    CHECK_EQ(dev.s.tone[1].volume, 7);
-    sms_psg_write(&dev, 0, 0x33);
-    CHECK_EQ(dev.s.tone[1].volume, 7);
-    CHECK_EQ(dev.s.tone[1].pitch, 0);
+    static const sms_psg_variant variants[] = {SMS_PSG_SEGA, SMS_PSG_TI};
+    for (unsigned i = 0; i < sizeof variants / sizeof variants[0]; ++i) {
+        sms_psg_reset_variant(&dev, false, variants[i]);
+        sms_psg_write(&dev, 0, 0x85);
+        CHECK_EQ(dev.s.tone[0].pitch, 5);
+        sms_psg_write(&dev, 0, 0x12);
+        CHECK_EQ(dev.s.tone[0].pitch, 0x125);
+        sms_psg_write(&dev, 0, 0xc3);
+        sms_psg_write(&dev, 0, 0x3f);
+        CHECK_EQ(dev.s.tone[2].pitch, 0x3f3);
+        CHECK_EQ(dev.s.noise.pitch, 0x3f3);
+        sms_psg_write(&dev, 0, 0xb7);
+        CHECK_EQ(dev.s.tone[1].volume, 7);
+        sms_psg_write(&dev, 0, 0x33);
+        CHECK_EQ(dev.s.tone[1].volume, 3);
+        CHECK_EQ(dev.s.tone[1].pitch, 0);
+        sms_psg_write(&dev, 0, 0xf4);
+        CHECK_EQ(dev.s.noise.volume, 4);
+        sms_psg_write(&dev, 0, 0x72);
+        CHECK_EQ(dev.s.noise.volume, 2);
+        CHECK_EQ(dev.s.noise.rate, 0);
+    }
 }
 
 TEST(a_noise_write_reseeds_the_register)

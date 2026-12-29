@@ -325,6 +325,9 @@ runtime/guests/sms/run/run.c	coverage	sms/registers	mem:0x0400
 relift/tests/e2e_sms.rs	coverage-test	sms/registers	mem:0x0400
 runtime/guests/sms/sms.c	coverage	sms/registers	0x40 0x41
 runtime/guests/sms/tests/machine_test.c	coverage-test	sms/registers	0x40 0x41
+runtime/guests/sms/psg.c	coverage	sms/registers	psg:latch
+runtime/guests/sms/tests/psg_test.c	coverage-test	sms/registers	psg:latch
+runtime/guests/sms/tests/machine_test.c	coverage-test	sms/registers	psg:latch
 runtime/guests/sms/sms.c	coverage	sms/registers	0xC0 0xC1
 runtime/guests/sms/tests/machine_test.c	coverage-test	sms/registers	0xC0 0xC1
 runtime/guests/sms/sms.c	coverage	sms/registers	sg:0xDC sg:0xDD

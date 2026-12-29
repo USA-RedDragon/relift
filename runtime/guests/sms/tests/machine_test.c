@@ -384,6 +384,51 @@ TEST(machine_counter_port_aliases_read_vdp_and_write_psg_on_sms_and_gg)
     }
 }
 
+TEST(machine_psg_tone_and_noise_latches_preserve_sibling_registers)
+{
+    static const uint8_t tone_data[] = {0xa5, 0x52, 0xa9, 0x67, 0x45};
+    static const uint16_t pitch[] = {0x005, 0x125, 0x129, 0x279, 0x059};
+    static const uint8_t noise_data[] = {0xed, 0x7a, 0x7f};
+    static const uint8_t noise_control[] = {5, 2, 7};
+    for (unsigned profile = 0; profile < 2; ++profile) {
+        boot(profile ? SMS_SYSTEM_GG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        for (unsigned i = 0; i < sizeof tone_data; ++i) {
+            sms_out(&m, 0x7f, tone_data[i], 0);
+            CHECK_EQ(m.psg.s.tone[1].pitch, pitch[i]);
+            CHECK_EQ(m.psg.s.tone[0].pitch, 0);
+            CHECK_EQ(m.psg.s.tone[2].pitch, 0);
+            CHECK_EQ(m.psg.s.noise.pitch, 0);
+            CHECK_EQ(m.psg.s.tone[1].volume, 15);
+        }
+        for (unsigned i = 0; i < sizeof noise_data; ++i) {
+            sms_out(&m, 0x7f, noise_data[i], 0);
+            CHECK_EQ(m.psg.s.noise.rate | ((unsigned)m.psg.s.noise.enable << 2), noise_control[i]);
+            CHECK_EQ(m.psg.s.noise.volume, 15);
+            CHECK_EQ(m.psg.s.tone[1].pitch, 0x059);
+        }
+    }
+}
+
+TEST(machine_psg_data_bytes_address_the_latched_volume_register)
+{
+    for (unsigned profile = 0; profile < 2; ++profile) {
+        boot(profile ? SMS_SYSTEM_GG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        for (unsigned channel = 0; channel < 4; ++channel) {
+            uint8_t latch = (uint8_t)(0x97u | (channel << 5));
+            uint8_t *volume = channel == 3 ? &m.psg.s.noise.volume : &m.psg.s.tone[channel].volume;
+            sms_out(&m, 0x7f, latch, 0);
+            CHECK_EQ(*volume, 7);
+            sms_out(&m, 0x7f, 0x33, 0);
+            CHECK_EQ(*volume, 3);
+            sms_out(&m, 0x7f, 0x2f, 0);
+            CHECK_EQ(*volume, 15);
+            for (unsigned tone = 0; tone < 3; ++tone)
+                CHECK_EQ(m.psg.s.tone[tone].pitch, 0);
+            CHECK_EQ(m.psg.s.noise.rate, 0);
+        }
+    }
+}
+
 TEST(machine_vdp_counts_and_cpu_cycles_round_trip)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
