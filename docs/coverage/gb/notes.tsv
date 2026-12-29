@@ -86,10 +86,7 @@ registers	partial	0xFF4A	Lifted rasters cover a pre-comparator write, a latch th
 registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
 registers	partial	0xFF4C	Boot-time KEY0 is not directly exercised by exact runtime; HLE selects from header. Add post-lock read/write ABI probe; a pre-lock test needs a reachable initialization path.
 registers	partial	0xFF50	The released runner uses the postboot state; real boot-ROM unmapping and write-once transition are untested. No permitted firmware-backed case to import.
-registers	partial	0xFF51	Source high-byte use is exercised, but read-as-FF and invalid source regions are not permanently asserted. Candidates: pinned Gambatte ff51_bits and gbc-hw-tests hdma_valid_sources.
-registers	partial	0xFF52	Low-byte participation is exercised; write masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff52_bits.
-registers	partial	0xFF53	Destination high-byte participation is exercised; range masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff53_bits.
-registers	partial	0xFF54	Destination low-byte participation is exercised; write masking and read-as-FF lack permanent proof. Candidates: pinned SameSuite gdma_addr_mask and Gambatte ff54_bits.
+registers	partial	0xFF53	Lifted GDMA verifies read-as-FF and physical VRAM address masking. Hidden destination-counter overflow remains unverified on this device pin.
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
 modes	partial	apu.ch1	Sweep, envelope, duty, period, retrigger covered; add negate-clear/overflow and live-envelope revision matrix.
 modes	partial	apu.ch2	Period, duty, retrigger and envelope covered; add edge-aligned length enable and live-envelope revision matrix.

@@ -7245,3 +7245,58 @@ protocol = "mooneye"
 marker = 64
 timeout_cycles = 1000000
 no_learn = true
+
+[[case]]
+id = "ppu-vdma-address-ports-dmg"
+rom = "ppu-vdma-address-ports.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "ppu-vdma-address-ports-cgb0"
+rom = "ppu-vdma-address-ports.gb"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "ppu-vdma-address-ports-cgb"
+rom = "ppu-vdma-address-ports.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "ppu-vdma-address-ports-cgbe"
+rom = "ppu-vdma-address-ports.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "ppu-vdma-address-ports-agb"
+rom = "ppu-vdma-address-ports.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true

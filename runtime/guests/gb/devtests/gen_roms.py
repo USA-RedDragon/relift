@@ -1354,6 +1354,51 @@ def apu_pulse_lcd(cgb=False, intervals=4, double_intervals=4):
                       (FAIL_AT, bytes.fromhex("18 fe"))], cgb=cgb)
 
 
+def vdma_address_ports(wrong_source=False):
+    """Pan Docs VDMA: independent address bytes, alignment, and retained counters."""
+    init = bytes([0xF3, 0x31, 0xFE, 0xDF]) + wait_stat(1) + write(0xFF40, 0)
+    init += write(0x8000, 0xD7)
+    failures = []
+
+    def expect(addr, value):
+        index = len(failures) + 1
+        pc = 0x4400 + 12 * index
+        failures.append((pc, bytes([0x47, 0x0E, value, 0x16, index & 255, 0x1E, index >> 8,
+                                    0x40, 0x18, 0xFE])))
+        return load(addr) + bytes([0xFE, value, 0xC2, pc & 255, pc >> 8])
+
+    def ports(src, dst):
+        return b"".join(write(r, value) for r, value in zip(range(0xFF51, 0xFF55),
+                                                          (src >> 8, src & 255, dst >> 8, dst & 255), strict=True))
+
+    def pattern(seed):
+        return bytes(seed ^ (7 * i) for i in range(16))
+
+    def transfer(destination, seed):
+        return write(0xFF55, 0) + b"".join(expect(destination+i, v) for i,v in enumerate(pattern(seed)))
+
+    def read_ports():
+        return b"".join(expect(r, 0xFF) for r in range(0xFF51, 0xFF55))
+
+    main = init + ports(0x203F, 0xEA4F) + read_ports()
+    main += load(0xFF4D) + bytes([0xFE, 0xFF, 0xCA, 0, 0x21])
+    main += write(0xFF4F, 0)
+    for offset, seed in ((0x30, 0xA2), (0x40, 0x59), (0x50, 0xE1)):
+        main += b"".join(write(0xC000 + offset + i, v) for i,v in enumerate(pattern(seed)))
+    main += write(0x8A3F, 0x78) + write(0x8A70, 0x9B)
+    main += transfer(0x8A40, 0x33) + read_ports()
+    main += transfer(0x8A50, 0x84)
+    main += write(0xFF51, 0x20 if wrong_source else 0xC0) + transfer(0x8A60, 0xE1)
+    main += expect(0x8A3F, 0x78) + expect(0x8A70, 0x9B)
+    for low in range(16):
+        main += write(0xFF52, 0x30 | low) + write(0xFF54, 0x80 | (low ^ 15))
+        main += transfer(0x8A80, 0xA2) + read_ports()
+    main += ports(0x2030, 0xFAAF) + transfer(0x9AA0, 0x33) + expect(0x8000, 0xD7) + PASS
+    dmg = write(0xFF55, 0) + read_ports() + expect(0x8000, 0xD7) + PASS
+    return cartridge([(0x150, main), (0x2100, dmg), (0x2030, pattern(0x33)),
+                      (0x2040, pattern(0x84)), (0x2050, pattern(0x37)), *failures], cgb=True)
+
+
 def vdma_tricks(double):
     """Pan Docs VDMA: continue past 128 tiles, repeat a source, retarget HDMA and VBK."""
     def addresses(src, dst):
@@ -2121,6 +2166,7 @@ ROMS = {
     "apu-stereo.gb": apu_stereo,
     "apu-length-trigger.gb": apu_length_trigger,
     "apu-programmed-lengths.gb": apu_programmed_lengths,
+    "ppu-vdma-address-ports.gb": vdma_address_ports,
     "ppu-oam-mode-access.gb": ppu_oam_mode_access,
     "ppu-frame-cadence.gb": ppu_frame_cadence,
     "cb-fetch-dma.gb": cb_fetch_during_dma,

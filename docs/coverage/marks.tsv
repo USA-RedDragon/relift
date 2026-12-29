@@ -1123,3 +1123,4 @@ guests/gb/stage/src/genie.rs	coverage	gb/modes	cart.shark-cheats.game-genie-rom-
 relift/tests/e2e_gb.rs	coverage-test	gb/modes	cart.shark-cheats.game-genie-rom-patches
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc2:0xA000
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF11 0xFF16 0xFF1B 0xFF20
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF51 0xFF52 0xFF53 0xFF54
