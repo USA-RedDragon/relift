@@ -4687,6 +4687,52 @@ TEST(orbis_ps5_submit_acb_single_label)
     }
 }
 
+static const char *call_capture_output_leak(const char *out, const char *folder)
+{
+    const char cache[] = "[relift info driver-cache] driver shader cache: ";
+    const char stop[] = "[relift error stop] ";
+    const char report[] = "; report written to ";
+    const char filename[] = "/relift-stop-";
+    const size_t folder_len = strlen(folder);
+    while (*out) {
+        size_t len = strcspn(out, "\n");
+        if (strncmp(out, cache, sizeof cache - 1) != 0) {
+            const char *limit = out + len;
+            const char *suffix = strncmp(out, stop, sizeof stop - 1) == 0 ? strstr(out, report) : NULL;
+            if (suffix && suffix < limit) {
+                const char *path = suffix + sizeof report - 1;
+                if (strncmp(path, folder, folder_len) == 0 &&
+                    strncmp(path + folder_len, filename, sizeof filename - 1) == 0) {
+                    const char *id = path + folder_len + sizeof filename - 1;
+                    const char *ext = id + strspn(id, "0123456789-");
+                    if (ext > id && limit - ext == 4 && memcmp(ext, ".txt", 4) == 0)
+                        limit = suffix;
+                }
+            }
+            const char *code = strstr(out, "be8e"), *addr = strstr(out, "404b00");
+            if ((code && code < limit) || (addr && addr < limit))
+                return out;
+        }
+        out += len + (out[len] == '\n');
+    }
+    return NULL;
+}
+
+TEST(orbis_ps5_call_capture_privacy_ignores_driver_cache_paths)
+{
+    const char cache[] = "[relift info driver-cache] driver shader cache: /tmp/be8e-404b00/cache (Mesa)\n";
+    const char folder[] = "/tmp/be8e-404b00/calls";
+    char out[256];
+    snprintf(out, sizeof out, "%s[relift error stop] orbis-agc: call capture complete; report written to %s/relift-stop-1-2-3.txt\n", cache, folder);
+    CHECK(!call_capture_output_leak(out, folder));
+    snprintf(out, sizeof out, "%s[relift error stop] orbis-agc: call code be8e0400; report written to %s/relift-stop-1-2-3.txt\n", cache, folder);
+    CHECK(call_capture_output_leak(out, folder));
+    snprintf(out, sizeof out, "%s[relift error stop] orbis-agc: argument 0x404b00\n", cache);
+    CHECK(call_capture_output_leak(out, folder));
+    snprintf(out, sizeof out, "[relift error stop] orbis-agc: call capture complete; report written to %s/relift-stop-1-2-3.txt 404b00\n", folder);
+    CHECK(call_capture_output_leak(out, folder));
+}
+
 TEST(orbis_ps5_call_capture_private_before_fence)
 {
     rl_orbis_segment segs[2];
@@ -4777,7 +4823,11 @@ TEST(orbis_ps5_call_capture_private_before_fence)
         unsetenv("RELIFT_ORBIS_CALLS");
         unsetenv("RELIFT_ORBIS_CALL_BYTES");
         CHECK_EQ(rc, 70);
-        CHECK(strstr(out, mode ? "calls fence unchanged" : "calls after ordinary dispatch") && !strstr(out, "be8e") && !strstr(out, "404b00"));
+        CHECK(strstr(out, mode ? "calls fence unchanged" : "calls after ordinary dispatch"));
+        const char *leak = call_capture_output_leak(out, dir.path);
+        if (leak)
+            fprintf(stderr, "call capture mode %u: %.*s\n", mode, (int)strcspn(leak, "\n"), leak);
+        CHECK(!leak);
         if (mode == 1 || mode >= 3) {
             const char *why = mode == 5 ? "AOT shader" : mode == 4 ? "call manifest refused" : "matched call capture refused";
             CHECK(strstr(out, why) && access(result, F_OK) != 0);
