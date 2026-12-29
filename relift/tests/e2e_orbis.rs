@@ -1045,6 +1045,7 @@ use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod native_ps5 {
+    mod cond_imports;
     mod draw;
     mod edges;
     mod equeue_imports;
