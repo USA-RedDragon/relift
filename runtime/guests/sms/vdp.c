@@ -752,6 +752,10 @@ void sms_vdp_data_write(sms_vdp *v, uint8_t data)
     v->address = (uint16_t)((v->address + 1u) & 0x3FFFu);
 }
 
+/**
+ * @brief Write VDP registers, including the Mode 4 and extra-height selectors.
+ * coverage: sms/modes vdp.r0.b1 vdp.r0.b2
+ */
 static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
 {
     switch (reg) {

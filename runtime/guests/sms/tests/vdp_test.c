@@ -689,6 +689,40 @@ static void mode4_alias_scene(sms_vdp_mode mode, uint8_t revision, uint8_t r0, u
     }
 }
 
+TEST(vdp_r0_m4_selects_programmable_palette_and_mode4_name_words)
+{
+    for (unsigned profile = 0; profile < 3; ++profile) {
+        sms_vdp_mode mode = profile == 2 ? SMS_VDP_GG : SMS_VDP_MS;
+        uint8_t revision = profile == 0 ? 1 : 2;
+        mode4_alias_scene(mode, revision, 0, 0x40);
+        mode4_name_render(false, 2);
+        CHECK_EQ(v.pixels[0], mode == SMS_VDP_GG ? 0x10 : 0);
+        mode4_alias_scene(mode, revision, 4, 0x40);
+        mode4_name_render(false, 2);
+        CHECK_EQ(v.pixels[0], 1);
+        CHECK_EQ(v.pixels[1], 1);
+        CHECK_EQ(v.pixels[2], 0);
+        CHECK_EQ(v.pixels[SMS_VDP_W + 32], 18);
+    }
+}
+
+TEST(vdp_r0_m3_enables_extended_height_only_on_the_later_chip)
+{
+    static const sms_vdp_mode modes[] = {SMS_VDP_MS, SMS_VDP_MS, SMS_VDP_GG, SMS_VDP_GG_MS};
+    for (unsigned profile = 0; profile < sizeof modes / sizeof *modes; ++profile) {
+        for (unsigned height = 0; height < 2; ++height) {
+            sms_vdp_reset(&v, modes[profile], profile == 0 ? 1 : 2, false);
+            reg(1, height ? 0x50 : 0x48);
+            reg(0, 4);
+            CHECK_EQ(sms_vdp_vlines(&v), 192);
+            reg(0, 6);
+            CHECK_EQ(sms_vdp_vlines(&v), profile == 0 ? 192 : height ? 224 : 240);
+            reg(0, 4);
+            CHECK_EQ(sms_vdp_vlines(&v), 192);
+        }
+    }
+}
+
 static void check_mode4_selector_alias(uint8_t r0, uint8_t r1)
 {
     static uint16_t ordinary[192u * SMS_VDP_W];

@@ -253,6 +253,10 @@ void sms_tms_data_write(sms_tms *t, uint8_t data)
     t->vram_latch = data;
 }
 
+/**
+ * @brief Write TMS9918A registers, including the Graphics II selector.
+ * coverage: sms/modes vdp.r0.b1 vdp.r0.b2
+ */
 static void reg(sms_tms *t, unsigned r, uint8_t data)
 {
     switch (r) {

@@ -106,6 +106,32 @@ TEST(tms_graphics_1_and_text_mode_pixels)
     CHECK_EQ(t.pixels[SMS_TMS_W + 5], 0x1);
 }
 
+TEST(tms_r0_m3_selects_graphics2_and_m4_is_ignored)
+{
+    for (unsigned r0 = 0; r0 <= 6; r0 += 2) {
+        reset();
+        reg(1, 0xc0);
+        reg(2, 0x0e);
+        reg(3, 0x80);
+        reg(4, 0);
+        reg(5, 0x30);
+        reg(0, (uint8_t)r0);
+        at(0x1800);
+        sms_tms_data_write(&t, 0xd0);
+        at(0x3800);
+        sms_tms_data_write(&t, 2);
+        at(0x0010);
+        sms_tms_data_write(&t, 0x80);
+        at(0x2000);
+        sms_tms_data_write(&t, 0xa3);
+        at(0x2010);
+        sms_tms_data_write(&t, 0x56);
+        sms_tms_run(&t, 20);
+        CHECK_EQ(t.pixels[0], r0 & 2u ? 5 : 10);
+        CHECK_EQ(t.pixels[1], r0 & 2u ? 6 : 3);
+    }
+}
+
 TEST(tms_sprite_coincidence_uses_set_pattern_bits_not_visible_color)
 {
     for (unsigned variant = 0; variant < 2; ++variant) {
