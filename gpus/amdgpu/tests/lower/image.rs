@@ -101,7 +101,11 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
                 "{why}"
             );
         }
-        for bit in (2..8).chain(12..18).chain([25, 62, 63]) {
+        for bit in [2, 3, 4, 6, 7]
+            .into_iter()
+            .chain(12..18)
+            .chain([25, 62, 63])
+        {
             let mut bad = words.clone();
             bad[bit / 32] ^= 1 << (bit % 32);
             let why = Isa::Ps5.decode(&bad).unwrap_err().to_string();
@@ -231,6 +235,50 @@ fn ps5_sample_nsa_selects_independent_y_before_writing_the_result() {
     }
 }
 #[test]
+fn ps5_array_contiguous_masks_use_the_third_coordinate() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    for mask in 1..=15 {
+        let sample = [0xf080_0029 | mask << 8, 0x0040_0806];
+        let inst = Isa::Ps5.decode(&sample).unwrap();
+        assert_eq!(inst.words(), 2);
+        assert!(Isa::Gfx10_3.decode(&sample).is_err());
+        let lower = |op: u32, slice| {
+            let words = [
+                0xbe90_047e,
+                0xbefe_0a7e,
+                0x100c_040c,
+                0x100e_060d,
+                slice,
+                0x1012_040d,
+                0x1014_060e,
+                0x1016_040e,
+                0xf080_0028 | mask << 8 | (op >> 7),
+                0x0040_0806,
+                0xbf8c_3f70,
+                0xbefe_0410,
+                0x5e00_1308,
+                0x5e02_170a,
+                0xf800_1c0f,
+                0xffff_0100,
+                0xbf81_0000,
+            ];
+            Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), &options)
+        };
+        let module = lower(160, 0x7e10_020e).unwrap();
+        assert_eq!(module, lower(32, 0x7e10_020e).unwrap());
+        assert!(lower(160, 0x7e08_020e).is_err());
+        spirv_val(&module);
+    }
+}
+
+#[test]
 fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_green_alpha() {
     use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
     use relift_gpu_amdgpu::{Decode, Error, Isa};
@@ -245,7 +293,7 @@ fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_green_alpha() {
     let inst = Isa::Ps5.decode(&sample).unwrap();
     assert_eq!(inst.field("VADDRB"), Some(4));
     assert!(Isa::Gfx10_3.decode(&sample).is_err());
-    for bad in [0xf080_0a29, 0xf080_0b2b, 0xf080_1a2b] {
+    for bad in [0xf080_0029, 0xf080_0b2b, 0xf080_1a2b] {
         assert!(matches!(
             Isa::Ps5.decode(&[bad, sample[1], sample[2]]),
             Err(Error::UnknownMimg { opcode: 160, .. })

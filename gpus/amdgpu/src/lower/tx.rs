@@ -1384,7 +1384,7 @@ impl Tx {
         const LOD: u32 = 2;
         let (dim, array) = match i.field("DIM") {
             Some(d @ (1 | 2)) => (d, 0),
-            Some(5) if i.name() == "IMAGE_SAMPLE" && i.words() == 3 => (1, 1),
+            Some(5) if i.name() == "IMAGE_SAMPLE" => (1, 1),
             Some(5) if self.pixel_sqrt && i.name() == "IMAGE_LOAD" => (1, 1),
             _ => return unsupported(i, "sampled image dimension"),
         };

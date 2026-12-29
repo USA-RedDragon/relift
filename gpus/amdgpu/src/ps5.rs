@@ -83,7 +83,7 @@ pub(crate) fn sample_160(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
     raw[0] & 0xf00 != 0
         && raw[1] >> 30 == 0
         && match raw[0] & !0xf00 {
-            0xf080_0009 => true,
+            0xf080_0009 | 0xf080_0029 => true,
             0xf080_000b => raw[2] <= 255,
             0xf080_002b => raw[0] & 0xf00 == 0xa00 && raw[2] <= 0xffff,
             _ => false,

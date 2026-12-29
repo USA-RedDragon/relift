@@ -167,7 +167,8 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     && if volume {
                         word == 0xf080_0f10
                     } else if array {
-                        word & !1 == 0xf080_0a2a && i.raw[2] <= 0xffff
+                        (word & !0xf01 == 0xf080_0028 && word & 0xf00 != 0)
+                            || (word & !1 == 0xf080_0a2a && i.raw[2] <= 0xffff)
                     } else {
                         word & 0xf00 != 0
                             && match word & !0xf01 {
@@ -185,10 +186,9 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     || values[addr] != Coordinate
                     || values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))
                         != Some(&Coordinate)
-                    || volume && values.get(addr + 2) != Some(&Slice)
-                    || array
-                        && i.field("VADDRB")
-                            .is_none_or(|z| values[z as usize] != Slice)
+                    || (volume || array)
+                        && values.get(i.field("VADDRB").map_or(addr + 2, |z| z as usize))
+                            != Some(&Slice)
                 {
                     return unsupported(i, "point texture coordinates");
                 }
