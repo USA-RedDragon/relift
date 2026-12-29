@@ -1,10 +1,30 @@
 import collections
+import os
 import runpy
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
 
 class Harness(unittest.TestCase):
+    def test_failures_do_not_hide_later_targets(self):
+        run = runpy.run_path(Path(__file__).with_name('linux_harness.py'))['run']
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, CARGO_TARGET_DIR=tmp):
+            folder = Path(tmp)
+            (folder / 'relift').touch()
+            trace = folder / 'ran'
+            for name, command in [('e2e', 'exit 1'), ('empty', 'exit 0'), ('last', 'echo "test yep ... ok"')]:
+                exe = folder / name
+                exe.write_text(f'#!/bin/sh\necho {name} >> "{trace}"\n{command}\n')
+                exe.chmod(0o755)
+            with self.assertRaises(SystemExit) as error:
+                run(folder, 'test', {'test': {name: ['yep'] for name in ('e2e', 'empty', 'last')}})
+            self.assertEqual(trace.read_text().splitlines(), ['e2e', 'e2e', 'empty', 'last'])
+            self.assertIn('e2e', str(error.exception))
+            self.assertIn('empty', str(error.exception))
+            self.assertNotIn('last', str(error.exception))
+
     def test_outcomes(self):
         verify = runpy.run_path(Path(__file__).with_name('linux_harness.py'))['verify']
         verify('emit_x86_tso', ['litmus_c'], 'test litmus_c ... ignored, needs RELIFT_LITMUS_FUNCS and RELIFT_LITMUS_OUT')

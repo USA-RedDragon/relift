@@ -110,6 +110,7 @@ def run(folder, job, jobs):
     (target_dir / 'debug').mkdir(parents=True, exist_ok=True)
     (target_dir / 'tmp').mkdir(exist_ok=True)
     shutil.copy2(folder / 'relift', target_dir / 'debug/relift')
+    failures = []
     for target, names in jobs[job].items():
         env = dict(os.environ, RELIFT_TEST_BIN=str(folder / 'relift'), RELIFT_TEST_TMP=str(target_dir / 'tmp'))
         modes = [False, True] if target in ('e2e', 'e2e_eh', 'e2e_ret', 'e2e_hotload') else [False]
@@ -117,10 +118,15 @@ def run(folder, job, jobs):
             if trampoline:
                 env['RELIFT_EMIT_TRAMPOLINE'] = 'true'
             print(f'{target}: {len(names)} tests; trampoline={trampoline}', flush=True)
-            result = subprocess.run([folder / target, '--exact', *names], env=env, cwd=ROOT / 'relift', stdout=subprocess.PIPE, text=True)
-            print(result.stdout, end='', flush=True)
-            result.check_returncode()
-            verify(target, names, result.stdout)
+            try:
+                result = subprocess.run([folder / target, '--exact', *names], env=env, cwd=ROOT / 'relift', stdout=subprocess.PIPE, text=True)
+                print(result.stdout, end='', flush=True)
+                result.check_returncode()
+                verify(target, names, result.stdout)
+            except (OSError, subprocess.CalledProcessError, SystemExit) as error:
+                failures.append(f'{target} (trampoline={trampoline}): {error}')
+    if failures:
+        raise SystemExit('Failed targets:\n' + '\n'.join(failures))
 
 
 def main(job):
