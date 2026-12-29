@@ -8115,7 +8115,7 @@ static uint64_t ajm_unregister_entry(rl_ctx *c, uint8_t *mem)
     if (ajm_trial == 1)
         (void)AJM_CALL(A_UNREGISTER, 0, ctx, 2);
     if (ajm_trial == 2)
-        (void)AJM_CALL(A_UNREGISTER, 0, ctx + 1, 1);
+        (void)AJM_CALL(A_UNREGISTER, 0, ctx + 1, 2);
     if (!AJM_CALL(A_UNREGISTER, 0, ctx, 1))
         return 82;
     if (!AJM_CALL(A_UNREGISTER, 0x8093000a, ctx, 1))
@@ -8133,6 +8133,17 @@ static uint64_t ajm_unregister_entry(rl_ctx *c, uint8_t *mem)
     if (!AJM_CALL(A_DESTROY, 0, ctx, rl_ld32(mem, A_ID + 4)) || !AJM_CALL(A_UNREGISTER, 0, ctx, 1) ||
         !AJM_CALL(A_FINALIZE, 0, ctx))
         return 84;
+    if (!AJM_CALL(A_FINALIZE, 0x80930002, ctx) || !AJM_CALL(A_INIT, 0, 0, A_ID))
+        return 87;
+    uint32_t next = rl_ld32(mem, A_ID);
+    if (!next || next == ctx || !AJM_CALL(A_REGISTER, 0x80930002, ctx, 1, 0) ||
+        !AJM_CALL(A_REGISTER, 0, next, 1, 0) || !AJM_CALL(A_UNREGISTER, 0x80930002, ctx, 1) ||
+        !AJM_CALL(A_CREATE, 0, next, 1, 9, A_ID + 4))
+        return 88;
+    uint32_t current = rl_ld32(mem, A_ID + 4);
+    if (!current || !AJM_CALL(A_DESTROY, 0x80930002, ctx, current) || !AJM_CALL(A_FINALIZE, 0x80930002, ctx) ||
+        !AJM_CALL(A_DESTROY, 0, next, current) || !AJM_CALL(A_FINALIZE, 0, next))
+        return 89;
     c->r[RL_X64_RSP] = saved;
     c->r[RL_X64_RDI] = 43;
     CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);

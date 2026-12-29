@@ -67,7 +67,15 @@ static bool setup(const char *name, const uint64_t *a, uint64_t *result)
 {
     if (!strcmp(name, "sceAjmInitialize"))
         return !session.id && !a[0] && store_id(a[1], &session.id);
-    if (!owns(a[0]) || session.ticket)
+    if (!owns(a[0])) {
+        bool teardown = !strcmp(name, "sceAjmFinalize") || !strcmp(name, "sceAjmInstanceDestroy");
+        bool module = !strcmp(name, "sceAjmModuleUnregister") || (!strcmp(name, "sceAjmModuleRegister") && !a[2]);
+        if (!teardown && !(module && (uint32_t)a[1] == 1))
+            return false;
+        *result = 0x80930002;
+        return true;
+    }
+    if (session.ticket)
         return false;
     if (!strcmp(name, "sceAjmModuleRegister")) {
         if (session.instance || (uint32_t)a[1] != 1 || a[2])
