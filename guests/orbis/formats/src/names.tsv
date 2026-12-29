@@ -4834,6 +4834,7 @@ sceRtcGetTime_t	relift
 sceRtcSetTick	relift
 sceRtcSetTime_t	relift
 sceSaveDataDirNameSearch	relift
+sceSaveDataGetEventResult	relift
 sceSaveDataGetSaveDataMemory2	relift
 sceSaveDataInitialize3	relift
 sceSaveDataSetSaveDataMemory2	relift

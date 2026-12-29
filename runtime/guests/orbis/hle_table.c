@@ -298,6 +298,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x8f760cbb531534daull, "sceUserServiceInitialize", h_sceUserServiceInitialize, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0x8f856258d1c4830cull, "strlen", h_strlen, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x8fa45a01495a2efdull, "sceVideoOutWaitVblank", h_sceVideoOutWaitVblank, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0x8fcc4ab62163d126ull, "sceSaveDataGetEventResult", h_sceSaveDataGetEventResult, "libSceSaveData_native", RL_ORBIS_HLE_PS5 },
     { 0x901c023ec617fe6eull, "sceKernelFstat", h_sceKernelFstat, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x90387f35fc6032d1ull, "scePthreadCondSignal", h_scePthreadCondSignal, NULL, RL_ORBIS_HLE_BOTH },
     { 0x907838e6a3c2e9fdull, "strncat", h_strncat, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },

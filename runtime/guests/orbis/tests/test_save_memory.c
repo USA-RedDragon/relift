@@ -17,6 +17,7 @@ static const char setup_name[] = "sceSaveDataSetupSaveDataMemory2";
 static const char get_name[] = "sceSaveDataGetSaveDataMemory2";
 static const char set_name[] = "sceSaveDataSetSaveDataMemory2";
 static const char sync_name[] = "sceSaveDataSyncSaveDataMemory";
+static const char event_name[] = "sceSaveDataGetEventResult";
 static jmp_buf stopped;
 static const char *want_name, *want_reason;
 static bool matched;
@@ -151,7 +152,7 @@ TEST(orbis_save_memory_setup_write_and_reopen_isolate_user_slot_title)
     rl_st32(sync, 0, 1);
     rl_st32(sync, 4, 2);
     CHECK(rl_orbis_write(RECORD, sync, sizeof sync));
-    CHECK_EQ(call(sync_name, RECORD, 0), 0);
+    expect_stop(sync_name, RECORD, 0, "nonzero sync slot event");
     select_title("TEST00002");
     data_record(false, 1, 2, BUFFER, 3, 6);
     CHECK_EQ(call(get_name, RECORD, 0), NOT_READY);
@@ -287,6 +288,42 @@ TEST(orbis_save_memory_get_setup_get_and_transactional_param)
     CHECK(rl_orbis_read(PARAM, param, sizeof param));
     CHECK_EQ(param[0], 'Z');
     check_payload(1, 0, replacement);
+    free(root);
+}
+
+TEST(orbis_save_memory_sync_event_only_after_ready_and_polled_once)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-memory-eventXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    uint8_t sync[40] = {0};
+    rl_st32(sync, 0, 1);
+    CHECK(rl_orbis_write(RECORD, sync, sizeof sync));
+    CHECK_EQ(call(sync_name, RECORD, 0), NOT_READY);
+    uint8_t guard[106], out[106], event[106] = {0};
+    memset(guard, 0xa5, sizeof guard);
+    CHECK(rl_orbis_write(PARAM, guard, sizeof guard));
+    CHECK_EQ(call(event_name, 0, PARAM + 1), UINT32_C(0x809f0008));
+    CHECK(rl_orbis_read(PARAM, out, sizeof out));
+    CHECK(!memcmp(guard, out, sizeof out));
+    CHECK_EQ(setup(1, 0), 0);
+    write_payload(1, 0, 0x37);
+    CHECK(rl_orbis_write(RECORD, sync, sizeof sync));
+    CHECK_EQ(call(sync_name, RECORD, 0), 0);
+    expect_stop(event_name, RECORD, PARAM + 1, "event filter");
+    expect_stop(event_name, 0, UNMAPPED, "unmapped event output");
+    CHECK_EQ(call(event_name, 0, PARAM + 1), 0);
+    CHECK(rl_orbis_read(PARAM, out, sizeof out));
+    event[0] = event[sizeof event - 1] = 0xa5;
+    rl_st32(event, 1, 3);
+    rl_st32(event, 9, 1);
+    memcpy(event + 17, "TEST00001", sizeof "TEST00001");
+    memcpy(event + 33, "sce_sdmemory", sizeof "sce_sdmemory");
+    CHECK(!memcmp(event, out, sizeof out));
+    CHECK_EQ(call(event_name, 0, PARAM + 1), UINT32_C(0x809f0008));
+    check_payload(1, 0, 0x37);
     free(root);
 }
 

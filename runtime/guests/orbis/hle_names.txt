@@ -424,6 +424,7 @@ sceImeKeyboardClose
 sceImeUpdate
 sceSaveDataDirNameSearch
 sceSaveDataInitialize3
+sceSaveDataGetEventResult
 sceSaveDataGetSaveDataMemory2
 sceSaveDataSetSaveDataMemory2
 sceSaveDataSetupSaveDataMemory2

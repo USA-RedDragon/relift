@@ -1,6 +1,29 @@
 static atomic_bool memory_warned;
 static pthread_mutex_t memory_lock = PTHREAD_MUTEX_INITIALIZER;
 
+enum { MEMORY_EVENT_BYTES = 104, MEMORY_EVENT_CAPACITY = 32 };
+static uint8_t memory_events[MEMORY_EVENT_CAPACITY][MEMORY_EVENT_BYTES];
+static unsigned memory_event_head, memory_event_count;
+
+static void memory_event_reset(void)
+{
+    pthread_mutex_lock(&memory_lock);
+    memory_event_head = memory_event_count = 0;
+    pthread_mutex_unlock(&memory_lock);
+}
+
+/** @brief Queue only after checking the committed slot under the same mutex as Set and polling. */
+static void memory_event_post(uint32_t user, const char title[10])
+{
+    uint8_t *event = memory_events[(memory_event_head + memory_event_count) % MEMORY_EVENT_CAPACITY];
+    memset(event, 0, MEMORY_EVENT_BYTES);
+    rl_st32(event, 0, 3);
+    rl_st32(event, 8, user);
+    memcpy(event + 16, title, 10);
+    memcpy(event + 32, "sce_sdmemory", sizeof "sce_sdmemory");
+    ++memory_event_count;
+}
+
 #define SAVE_MEMORY_NOT_READY UINT32_C(0x809f0012)
 #define SAVE_MEMORY_MAX (32u * 1024u * 1024u)
 
@@ -183,6 +206,7 @@ static uint64_t memory_call(rl_orbis_call *k, const char *name, save_memory_op o
         slot = rl_ld32(record, 4);
         if (rl_ld32(record, 8)) error = "nonzero sync flags";
         else if (memory_reserved(record + 12, 28)) error = "nonzero sync reserved bits";
+        else if (slot) error = "nonzero sync slot event is not modeled";
     } else {
         bool set = op == MEMORY_SET;
         size_t tail = set ? 40u : 36u;
@@ -235,8 +259,9 @@ static uint64_t memory_call(rl_orbis_call *k, const char *name, save_memory_op o
     rl_save_mount *mount = NULL;
     uint64_t existed = 0;
     bool commit = false, missing = false;
+    char title[10];
     pthread_mutex_lock(&memory_lock);
-    int result = rl_orbis_save_memory_open(user, slot, op == MEMORY_SETUP, &mount);
+    int result = rl_orbis_save_memory_open(user, slot, op == MEMORY_SETUP, &mount, op == MEMORY_SYNC ? title : NULL);
     if (result == ENOENT && op != MEMORY_SETUP)
         missing = true;
     else if (result)
@@ -248,6 +273,12 @@ static uint64_t memory_call(rl_orbis_call *k, const char *name, save_memory_op o
         if (!error && commit && rl_save_commit(mount))
             error = "host save commit failed";
         rl_save_close(mount);
+    }
+    if (!error && !missing && op == MEMORY_SYNC) {
+        if (memory_event_count == MEMORY_EVENT_CAPACITY)
+            error = "save memory event queue capacity exhausted";
+        else
+            memory_event_post(user, title);
     }
     pthread_mutex_unlock(&memory_lock);
     if (!error && !missing) {

@@ -43,11 +43,6 @@ uint64_t h_sceSaveDataDirNameSearch(rl_orbis_call *k)
     return 0;
 }
 
-void rl_orbis_save_data_reset(void)
-{
-    atomic_store(&initialized, false);
-}
-
 uint64_t h_sceSaveDataInitialize3(rl_orbis_call *k)
 {
     uint8_t options[64], zero[64] = { 0 };
@@ -79,6 +74,36 @@ static bool save_memory_sample(uint64_t addr, bool set)
 }
 
 #include "save_memory.inc"
+
+void rl_orbis_save_data_reset(void)
+{
+    atomic_store(&initialized, false);
+    memory_event_reset();
+}
+
+uint64_t h_sceSaveDataGetEventResult(rl_orbis_call *k)
+{
+    const char *name = "sceSaveDataGetEventResult";
+    if (!atomic_load(&initialized) || !memory_assumed())
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "save memory event ABI is not modeled");
+    if (k->a[0])
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "non-NULL event filter is not modeled");
+    uint64_t output = k->a[1];
+    if (!output || !rl_orbis_guest_accessible(output, MEMORY_EVENT_BYTES, RL_VM_W))
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "unmapped event output");
+
+    pthread_mutex_lock(&memory_lock);
+    bool empty = memory_event_count == 0;
+    bool copied = empty || rl_orbis_write(output, memory_events[memory_event_head], MEMORY_EVENT_BYTES);
+    if (!empty && copied) {
+        memory_event_head = (memory_event_head + 1) % MEMORY_EVENT_CAPACITY;
+        --memory_event_count;
+    }
+    pthread_mutex_unlock(&memory_lock);
+    if (!copied)
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "unmapped event output");
+    return empty ? UINT32_C(0x809f0008) : 0;
+}
 
 uint64_t h_sceSaveDataGetSaveDataMemory2(rl_orbis_call *k)
 {

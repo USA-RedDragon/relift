@@ -264,7 +264,7 @@ static const char *const g_imports[] = {
     "_ZN3sce4Json12MemAllocatorD2Ev",
     "sceSaveDataDirNameSearch",
     "sceSaveDataInitialize3",
-    "sceSaveDataGetSaveDataMemory2", "sceSaveDataSetSaveDataMemory2", "sceSaveDataSetupSaveDataMemory2",
+    "sceSaveDataGetEventResult", "sceSaveDataGetSaveDataMemory2", "sceSaveDataSetSaveDataMemory2", "sceSaveDataSetupSaveDataMemory2",
     "sceSaveDataSyncSaveDataMemory", "sceSaveDataTerminate",
     "sceUserServiceGetAccessibilityChatTranscription", "sceUserServiceGetAccessibilityPressAndHoldDelay",
     "sceUserServiceGetAccessibilityTriggerEffect", "sceUserServiceGetAccessibilityVibration",
