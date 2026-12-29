@@ -149,6 +149,23 @@ fn measured_alias(i: &Inst, d: u32, inputs: &[u32], args: &[Arg]) -> bool {
     }
 }
 
+/// Measured on gfx1036 with both wave64 EXEC halves active.
+fn ps5_sdwa_vcc_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
+    if i.isa != crate::Isa::Ps5
+        || d != VCC_LO
+        || i.encoding().name != "VOPC_VOP_SDWA_SDST_ENC"
+        || i.raw[1] & 0xffff_ff00 != 0x8686_0000
+    {
+        return false;
+    }
+    match (i.name(), inputs) {
+        ("V_CMP_NEQ_F32", [VCC_LO, rhs]) => *rhs < VCC_LO,
+        ("V_CMP_LE_F32", [lhs, rhs]) => *lhs < VCC_LO && *rhs == VCC_LO + 1,
+        ("V_CMP_GE_F32", [lhs, VCC_LO]) => *lhs < VCC_LO,
+        _ => false,
+    }
+}
+
 const QUIET: u32 = 0x40_0000;
 
 impl Tx {
@@ -1828,7 +1845,11 @@ impl Tx {
                 || scalar_inputs.contains(&(d + 1))
                 || (d == VCC_LO && scalar_inputs.contains(&251))
                 || (d == EXEC_LO && scalar_inputs.contains(&252));
-            if alias && !measured_alias(i, d, &scalar_inputs, &args) {
+            let sdwa_vcc = self.stage == super::Stage::Compute
+                && self.flush
+                && !self.ieee
+                && ps5_sdwa_vcc_alias(i, d, &scalar_inputs);
+            if alias && !sdwa_vcc && !measured_alias(i, d, &scalar_inputs, &args) {
                 return unsupported(i, "wave64 overlap between scalar source and mask output");
             }
         }

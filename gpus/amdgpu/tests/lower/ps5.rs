@@ -518,6 +518,77 @@ fn ps5_wave64_scalar_compare_alias_uses_original_pair() {
 }
 
 #[test]
+fn ps5_wave64_sdwa_vcc_scalar_aliases_snapshot_both_sources() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let o = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::compute_wave(2, [64, 1, 1], 0, 0)
+    };
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0x5757_5757; 128],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let exec = [0x35a9c6f1, 0x83fc9d37];
+    for (lo, hi, source) in [
+        (1.0f32, 0.0f32, 1.0f32),
+        (0., 1., -1.),
+        (-1., 2., 1.),
+        (2., -1., 0.),
+    ] {
+        for (op, src0, src1, take) in [
+            (13, VCC_LO, 10, lo != source),
+            (3, 10, VCC_LO + 1, source <= hi),
+            (6, 10, VCC_LO, source >= lo),
+        ] {
+            let literal = |dst, bits| [sop1(3, dst, LIT), vec![bits]].concat();
+            let code = prog(&[
+                vop2(26, 1, int(2), 0),
+                literal(VCC_LO, lo.to_bits()),
+                literal(VCC_LO + 1, hi.to_bits()),
+                literal(10, source.to_bits()),
+                literal(EXEC_LO, exec[0]),
+                literal(EXEC_LO + 1, exec[1]),
+                vec![vopc(op, 249, src1)[0], 0x8686_0000 | src0],
+                literal(EXEC_LO, u32::MAX),
+                literal(EXEC_LO + 1, u32::MAX),
+                vop1(1, 2, VCC_LO),
+                vop1(1, 3, VCC_LO + 1),
+                global(28, 0, 1, 2, 0, 0),
+                global(28, 0, 1, 3, 0, 256),
+                sopp(12, 0),
+            ]);
+            let p = Isa::Ps5.decode_all(&code).unwrap();
+            let spv = Isa::Ps5.lower(&p, &o).unwrap();
+            spirv_val(&spv);
+            let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(r.abi[ABI_FAULT as usize], 0);
+            let want = if take { exec } else { [0; 2] };
+            let (halves, tail) = r.mem.as_chunks::<64>();
+            assert!(tail.is_empty());
+            assert_eq!(halves, &[[want[0]; 64], [want[1]; 64]], "opcode {op}");
+        }
+    }
+    for (op, src0, src1, control) in [
+        (13, VCC_LO + 1, 10, 0x8686_0000),
+        (3, 10, VCC_LO, 0x8686_0000),
+        (6, 10, VCC_LO + 1, 0x8686_0000),
+        (6, VCC_LO + 1, VCC_LO, 0x8686_0000),
+        (6, 10, 8, 0x8686_8800),
+        (13, VCC_LO, 10, 0x8696_0000),
+    ] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![vopc(op, 249, src1)[0], control | src0]]))
+            .unwrap();
+        let error = Isa::Ps5.lower(&p, &o).unwrap_err().to_string();
+        assert!(error.contains("wave64 overlap"), "{error}");
+    }
+}
+
+#[test]
 fn ps5_wave64_refuses_unproved_pass_dependencies() {
     let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [64, 1, 1], 0, 0);
     o.wave64 = true;
