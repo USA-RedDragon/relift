@@ -2038,6 +2038,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 #### Cartridge BIOS calls: limits of authored media
 
+- `BRMDEL` and `BRMFORMAT` check one allocated block and a successful lookup before removal. Their disposable volume does not exercise other files, power loss or recovery. `CDBSTAT` must supply a fresh pointer to a live block; neither this nor `DRVOPEN` measures mechanical motion. `FDRSET` checks the settled software volume at the master limit, not the audio waveform.
+
 - `SCDREAD`, `SCDPQ` and `SCDPQL`: Mega-CD BIOS Manual §3-S pp. 27–28 calls the returned A0 the buffer pointer; the community header `lib/sub/bios.def.h` says it points to the next buffer. Record both possibilities by firmware revision. Conflicting results on two successful `SCDPQL` reads are not evidence for either convention.
 
 - `SCDINIT` checks selection of a second work area, not every byte of internal layout. `SCDSTART` mode zero and `SCDSTOP` must leave both queues empty after draining while the ring changes tracks. The stand-in reports overflow from ring movement; it cannot establish FIFO depth, overflow timing, packet order or physical error correction.

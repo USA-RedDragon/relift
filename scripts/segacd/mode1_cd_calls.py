@@ -22,7 +22,7 @@ class CdProgram(Program):
         self.emit(*poll, 0x6500 | ((-2 * (len(poll) + 1)) & 0xFF))
 
     def status_block(self):
-        self.cd(CDBSTAT)
+        self.cd(CDBSTAT, a0=0)
         self.emit(0x2408, 0x0C82, 0, 0x0200)
         self.branch_on_mismatch(0x6500)
         self.emit(0x0C82, 7, 0xFFE0)
@@ -79,18 +79,19 @@ def fdrset():
         p.wait_for_update()
     p.fader_state(0x0200, 0x0100, 0x0100)
     p.cd(FDRSET, d1=0x0300)
-    p.wait_for_update()
-    p.fader_state(0x0200, 0x0100, 0x0200)
+    p.wait_for_drive()
+    p.fader_state(0x0200, 0x0200, 0x0200)
     return p.finish(guarded_backup=False)
 
 
 def drvopen():
     p = CdProgram()
-    p.start()
+    p.cd(CDBSTAT, a0=0)
     p.drive_status(False)
+    p.start()
     p.cd(DRVOPEN)
     p.wait_for_drive()
-    p.cd(CDBSTAT)
+    p.cd(CDBSTAT, a0=0)
     p.drive_status(True)
     return p.finish(guarded_backup=False)
 

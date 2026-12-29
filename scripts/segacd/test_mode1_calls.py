@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).with_name("mode1_probe.py")
 NAMES = ("BRMINIT", "BRMSTAT", "BRMSERCH", "BRMREAD", "BRMWRITE", "BRMDEL", "BRMFORMAT", "BRMDIR", "BRMVERIFY")
 
 
-def firmware():
+def firmware(mutation=None):
     rom = bytearray(0x20000)
     struct.pack_into(">4H", rom, 0, 0x00FF, 0xFF00, 0, 0x0200)
     install = [0x13FC, 2, 0xA1, 0x2001, 0x33FC, 0, 0xA1, 0x2002]
@@ -26,12 +26,28 @@ def firmware():
         7: (0x023C, 0xFE, 0x4E75),
         8: (0x003C, 1, 0x4E75),
     }
+    allocated = (0x4A78, 0x5900, 0x6706, 0x707C, 0x7201, 0x4E75, 0x707D, 0x7200, 0x4E75)
+    if mutation is None:
+        handlers[1] = (0x0C78, 1, 0x8012, 0x6700 | len(allocated) * 2, *allocated, *handlers[1])
+    else:
+        handlers[1] = allocated
+    handlers[2] = (0x4A78, 0x5900, 0x670C, 0x7001, 0x7200, 0x41F9, 0x00FE, 0, 0x4E75, *handlers[2])
+    if mutation == 'empty':
+        handlers[4] = (0x023C, 0xFE, 0x4E75)
+        handlers[5] = (0x5278, 0x5902, 0x0C78, 1, 0x5902, 0x6706, 0x003C, 1, 0x4E75, 0x023C, 0xFE, 0x4E75)
+    if mutation == 'missing':
+        handlers[2] = (0x003C, 1, 0x4E75)
     dispatch = []
     segments = {
         0: (0, 0x5E00, 0, 0x0200),
         0x0200: (0x41F8, 0x6000, 0x2248, 0xD3E8, 0x0018, 0xD2D1, 0x4E91, 0x60FE),
         0x5F16: (0x4EF9, 0, 0x0300),
     }
+    if mutation in ('inert', 'matched'):
+        from test_mode1_cd_calls import inert_calls
+        route = inert_calls((5, 6), matched=mutation == 'matched')
+        route[0x5F16] = route.pop(0x5F22)
+        segments.update(route)
     for selector, handler in handlers.items():
         address = 0x400 + 0x40 * selector
         dispatch.extend((0x0C40, selector, 0x6604, 0x4EF8, address))
@@ -83,6 +99,19 @@ class BackupRamReport(unittest.TestCase):
                          "not run: module never entered; stop missed code; table unresolved; run end unavailable; Sub end unavailable; Sub release released")
         self.assertEqual(report_call(early, 70, (), None, None, True, 0), "not run: report missing")
         self.assertEqual(report_call(b"", 70, (), None, None, False, 0), "not run: report missing")
+
+    def test_live_file_before_removal(self):
+        from mode1_calls import BRMDEL, BRMFORMAT, backup_program, image_results, mux_module
+        cases = [(NAMES[index], backup_program(index)) for index in (BRMDEL, BRMFORMAT)]
+        with tempfile.TemporaryDirectory() as scratch:
+            image = Path(scratch) / 'authored.bin'
+            for mutation, outcome in (('positive', 'pass'), ('empty', 'not run: setup mismatch in BRMSTAT'),
+                                      ('missing', 'not run: setup mismatch in BRMSERCH'),
+                                      ('inert', 'fail'), ('matched', 'fail')):
+                with self.subTest(mutation=mutation):
+                    image.write_bytes(firmware(mutation))
+                    results = image_results(cases, image, os.environ['SEGACD_TEST_RELIFT'], 160, mux_module(cases))
+                    self.assertEqual(list(results), [outcome] * len(cases))
 
     def test_native_stand_in_reports_calls_after_a_stop(self):
         relift = os.getenv("SEGACD_TEST_RELIFT")

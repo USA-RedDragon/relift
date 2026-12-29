@@ -139,6 +139,13 @@ class Program:
         self.branch_on_mismatch(0x6F00)
         self.emit(0x33C0, BASELINE >> 16, BASELINE)
 
+    def allocated(self):
+        self.call(BRMSTAT, a1=DISPLAY)
+        self.reg(1, 1)
+        self.address(1, DISPLAY)
+        self.emit(0x5240, 0xB079, BASELINE >> 16, BASELINE)
+        self.branch_on_mismatch()
+
     def empty(self):
         self.call(BRMSTAT, a1=DISPLAY)
         self.reg(1, 0)
@@ -187,13 +194,14 @@ def backup_program(selector):
         p.save_status()
     if selector != BRMWRITE:
         p.write_file()
+    if selector in (BRMDEL, BRMFORMAT):
+        p.allocated()
+        p.call(BRMSERCH, FILE, d1=0xFF, carry=False)
+        p.reg(0, 1)
+        p.reg(1, 0, byte=True)
     p.start()
     if selector == BRMSTAT:
-        p.call(BRMSTAT, a1=DISPLAY)
-        p.reg(1, 1)
-        p.address(1, DISPLAY)
-        p.emit(0x5240, 0xB079, BASELINE >> 16, BASELINE)
-        p.branch_on_mismatch()
+        p.allocated()
     elif selector == BRMSERCH:
         p.call(BRMSERCH, FILE, carry=False)
         p.reg(0, 1)
@@ -299,7 +307,7 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
     selector = status & 0xFF
     setup = status & 0xFF00
     cd_setup = {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x11: "MSCPLAY", 0x16: "MSCSEEKT",
-                0x17: "ROMREAD", 0x80: "CDBCHK",
+                0x17: "ROMREAD", 0x80: "CDBCHK", 0x81: "CDBSTAT",
                 0x87: "CDCSTART", 0x89: "CDCSTOP", 0x8A: "CDCSTAT", 0x8B: "CDCREAD",
                 0x8C: "CDCTRN", 0x8D: "CDCACK",
                 0x8E: "SCDINIT", 0x8F: "SCDSTART", 0x93: "SCDPQ", 0xC3: "MSCPAUSEON"}

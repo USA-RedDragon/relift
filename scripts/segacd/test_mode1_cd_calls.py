@@ -51,9 +51,13 @@ def authored_led_firmware(skip_hardware):
 
 
 def authored_fader_firmware(skip_limit):
-    limit = (0x4E71, 0x4E71) if skip_limit else (0x323C, 0x0200)
+    if skip_limit == 'ignore':
+        return authored_firmware({(0x85, 0x0400): (0x0C41, 0x8200, 0x6608, 0x31FC, 0x0200, 0x7D18, 0x4E75,
+                                                   0x0C41, 0x0300, 0x6706, 0xE949, 0x31C1, 0x7D1A, 0x4E75)})
+    segments = inert_calls((0x85,), matched=skip_limit == 'matched') if skip_limit in ('inert', 'matched') else {}
+    limit = (0x4E71, 0x4E71) if skip_limit is True else (0x323C, 0x0200)
     return authored_firmware({(0x85, 0x0340): (0x0C41, 0x8200, 0x6608, 0x31FC, 0x0200, 0x7D18, 0x4E75,
-                                                0x0C41, 0x0300, 0x6604, *limit, 0xE949, 0x31C1, 0x7D1A, 0x4E75)})
+                                                0x0C41, 0x0300, 0x6604, *limit, 0xE949, 0x31C1, 0x7D1A, 0x4E75)}, segments=segments)
 
 
 def drive_command(command):
@@ -63,15 +67,24 @@ def drive_command(command):
 
 def authored_drive_firmware(omit_command):
     request = (0x31FC, 1, 0x7D20, 0x31FC, 0, 0x7D22, 0x31FC, 4, 0x8036)
-    request += (0x4E71,) * 15 if omit_command else drive_command(13)
+    request += (0x4E71,) * 15 if omit_command is True else drive_command(13)
+    segments = {}
+    if omit_command in ('inert', 'matched'):
+        segments = inert_calls((0x0A, 0x81), matched=omit_command == 'matched')
     idle = drive_command(0)
     cdbchk = (0x4A78, 0x7D20, 0x6730, 0x4A78, 0x7D22, 0x660C,
               0x31FC, 1, 0x7D22, 0x003C, 1, 0x4E75,
               *idle, 0x023C, 0xFE, 0x4E75)
     cdbstat = (0x4A78, 0x7D20, 0x6726, *idle, 0x11FC, 5, 0x7D04, 0x6006,
                0x11FC, 9, 0x7D04, 0x41F8, 0x7D00, 0x4E75)
+    if omit_command == 'pointer':
+        cdbstat = (*cdbstat[:-3], 0x4A78, 0x7D20, 0x6604, 0x41F8, 0x7D00, 0x4E75)
+        request += (0x41F8, 0x7D00)
+    if omit_command == 'refresh':
+        request = (0x4A78, 0x7D24, 0x6602, 0x4E75, *request)
+        cdbstat = (0x31FC, 1, 0x7D24, *cdbstat)
     return authored_firmware({(0x0A, 0x0400): (*request, 0x4E75), (0x80, 0x0500): cdbchk,
-                              (0x81, 0x0600): cdbstat})
+                              (0x81, 0x0600): cdbstat}, segments=segments)
 
 
 def authored_ramp_firmware(jump_to_target):
@@ -109,6 +122,20 @@ class DiscIndependentReport(unittest.TestCase):
                     self.assertEqual((out.returncode, out.stderr), (code, b""))
                     self.assertEqual(out.stdout.decode().splitlines(), [f"{name}\t{verdict}" for name in names])
 
+    def test_drive_omissions(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            image = Path(scratch) / 'authored.bin'
+            for mutation, names, expected in (('inert', ('DRVOPEN', 'CDBSTAT'), 'fail'),
+                                              ('matched', ('DRVOPEN', 'CDBSTAT'), 'fail'),
+                                              ('refresh', ('DRVOPEN',), 'pass'),
+                                              ('pointer', ('CDBSTAT',), 'fail')):
+                with self.subTest(mutation=mutation):
+                    image.write_bytes(authored_drive_firmware(mutation))
+                    args = [part for name in names[1:] for part in ('--case', name)]
+                    out = self.probe(names[0], *args, '--relift', os.environ['SEGACD_TEST_RELIFT'], str(image))
+                    self.assertEqual(out.stdout.decode().splitlines(), [f'{name}\t{expected}' for name in names])
+                    self.assertEqual((out.returncode, out.stderr), (int(expected == 'fail'), b''))
+
     def test_fader_ramp_rejects_immediate_final_volume(self):
         relift = os.environ["SEGACD_TEST_RELIFT"]
         with tempfile.TemporaryDirectory() as scratch:
@@ -123,7 +150,8 @@ class DiscIndependentReport(unittest.TestCase):
         relift = os.environ["SEGACD_TEST_RELIFT"]
         with tempfile.TemporaryDirectory() as scratch:
             image = Path(scratch) / "authored-fader.bin"
-            for skip_limit, outcome, exit_code in ((False, "pass", 0), (True, "fail", 1)):
+            for skip_limit, outcome, exit_code in ((False, "pass", 0), (True, "fail", 1), ('ignore', 'fail', 1),
+                                                    ('inert', 'fail', 1), ('matched', 'fail', 1)):
                 with self.subTest(skip_limit=skip_limit):
                     image.write_bytes(authored_fader_firmware(skip_limit))
                     out = self.probe("FDRSET", "--relift", relift, str(image))
