@@ -948,8 +948,27 @@ static t_outcome run_one(int i)
     return result;
 }
 
+#define RECEIPT_WORKER_ENV "RELIFT_TEST_RECEIPT_WORKER"
+
+static int worker_exit(t_outcome outcome, bool receipt)
+{
+    return receipt ? (outcome == T_PASSED ? 192 : outcome == T_FAILED ? 193 : outcome == T_SKIPPED ? 194 : 195)
+                   : (int)outcome;
+}
+
+static t_outcome worker_result(int code, bool receipt)
+{
+    if (code == worker_exit(T_PASSED, receipt))
+        return T_PASSED;
+    if (code == worker_exit(T_FAILED, receipt))
+        return T_FAILED;
+    if (code == worker_exit(T_SKIPPED, receipt))
+        return T_SKIPPED;
+    return T_ERROR;
+}
+
 #if defined(__APPLE__)
-static pid_t spawn_one(int i)
+static pid_t spawn_one(int i, bool receipt)
 {
     char self[4096];
     uint32_t size = sizeof self;
@@ -958,7 +977,7 @@ static pid_t spawn_one(int i)
     size_t n = 0;
     while (environ[n])
         n++;
-    char **env = calloc(n + 3, sizeof *env);
+    char **env = calloc(n + 4, sizeof *env);
     char one[512];
     char fixtures[sizeof FIXTURE_ENV + PATH_MAX];
     if (!env)
@@ -968,10 +987,13 @@ static pid_t spawn_one(int i)
     size_t m = 0;
     for (size_t j = 0; j < n; j++)
         if (strncmp(environ[j], ONE_ENV "=", sizeof ONE_ENV) &&
-            strncmp(environ[j], FIXTURE_ENV "=", sizeof FIXTURE_ENV))
+            strncmp(environ[j], FIXTURE_ENV "=", sizeof FIXTURE_ENV) &&
+            strncmp(environ[j], RECEIPT_WORKER_ENV "=", sizeof RECEIPT_WORKER_ENV))
             env[m++] = environ[j];
     env[m++] = one;
     env[m++] = fixtures;
+    if (receipt)
+        env[m++] = RECEIPT_WORKER_ENV "=1";
     env[m] = NULL;
     char *argv[] = { self, WORKER_ARG, NULL };
     pid_t pid;
@@ -981,16 +1003,18 @@ static pid_t spawn_one(int i)
 }
 #elif defined(_WIN32)
 /** @brief Starts this test in a new process of the same program, as on Apple hosts: the process handle, or -1. */
-static pid_t spawn_one(int i)
+static pid_t spawn_one(int i, bool receipt)
 {
     char self[PATH_MAX];
     if (!rl_exe_self(self, sizeof self))
         return -1;
     fflush(stdout);
     fflush(stderr);
-    if (_putenv_s(ONE_ENV, g_tests[i].name) != 0 || _putenv_s(FIXTURE_ENV, g_fixture_dir.path) != 0)
-        return -1;
-    intptr_t h = _spawnl(_P_NOWAIT, self, self, WORKER_ARG, (char *)NULL);
+    intptr_t h = -1;
+    if (_putenv_s(ONE_ENV, g_tests[i].name) == 0 && _putenv_s(FIXTURE_ENV, g_fixture_dir.path) == 0 &&
+        _putenv_s(RECEIPT_WORKER_ENV, receipt ? "1" : "") == 0)
+        h = _spawnl(_P_NOWAIT, self, self, WORKER_ARG, (char *)NULL);
+    _putenv_s(RECEIPT_WORKER_ENV, "");
     _putenv_s(ONE_ENV, "");
     _putenv_s(FIXTURE_ENV, "");
     return h == -1 ? -1 : (pid_t)h;
@@ -1005,7 +1029,7 @@ static int win_status(DWORD code)
 }
 
 /** @brief Waits for a test's process, ending it after 60 s as the alarm does elsewhere: its exit status, or -1 when it was ended or could not be waited for. */
-static int wait_child(pid_t pid)
+static int wait_child(pid_t pid, bool receipt)
 {
     HANDLE h = (HANDLE)(intptr_t)pid;
     DWORD w = WaitForSingleObject(h, 60000);
@@ -1019,16 +1043,18 @@ static int wait_child(pid_t pid)
     DWORD code = 0;
     bool ok = w == WAIT_OBJECT_0 && GetExitCodeProcess(h, &code);
     CloseHandle(h);
+    if (receipt && code > 255 && code < 0xC0000000u)
+        return -1;
     return ok ? win_status(code) : -1;
 }
 #else
-static pid_t spawn_one(int i)
+static pid_t spawn_one(int i, bool receipt)
 {
     fflush(stdout);
     fflush(stderr);
     pid_t pid = fork();
     if (pid == 0)
-        _exit(run_one(i));
+        _exit(worker_exit(run_one(i), receipt));
     return pid;
 }
 #endif
@@ -1040,13 +1066,13 @@ static void missing_adapter(const char *name)
     _exit(1);
 }
 
-static bool write_results(const char *path, const t_span *spans, const t_outcome *results, int count)
+static bool write_results(const char *path, const t_span *spans, const t_outcome *results, int count, bool receipt)
 {
     if (!count) {
         fputs("cannot record an empty runtime-test selection\n", stderr);
         return false;
     }
-    FILE *out = fopen(path, "w");
+    FILE *out = fopen(path, receipt ? "wx" : "w");
     if (!out) {
         perror(path);
         return false;
@@ -1054,6 +1080,8 @@ static bool write_results(const char *path, const t_span *spans, const t_outcome
     bool good = true;
     for (int i = 0; i < count; i++) {
         t_outcome result = results[i];
+        if (result == T_ERROR && receipt)
+            continue;
         const char *status = result == T_PASSED ? "pass" : result == T_SKIPPED ? "skip" :
                              result == T_FAILED ? "fail" : "error";
         if (fprintf(out, "%s\t%s\n", g_tests[spans[i].test].name, status) < 0) {
@@ -1066,6 +1094,60 @@ static bool write_results(const char *path, const t_span *spans, const t_outcome
     if (!good)
         fprintf(stderr, "cannot write complete runtime results to %s\n", path);
     return good;
+}
+
+static bool plan_receipts(const char *dir, int argc, char **argv, const char *only, char *result, size_t cap)
+{
+    const char *suite = argv[0];
+    for (const char *c = suite; *c; c++)
+        if (*c == '/' || *c == '\\')
+            suite = c + 1;
+    if (!*suite || suite[strspn(suite, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")])
+        return false;
+#if defined(_WIN32)
+    unsigned long pid = GetCurrentProcessId();
+#else
+    unsigned long pid = (unsigned long)getpid();
+#endif
+    char root[PATH_MAX];
+#if defined(_WIN32)
+    DWORD length = GetFullPathNameA(dir, sizeof root, root, NULL);
+    if (!length || length >= sizeof root)
+        return false;
+#else
+    if (!realpath(dir, root)) {
+        perror(dir);
+        return false;
+    }
+#endif
+    char plan[PATH_MAX];
+    FILE *out = NULL;
+    for (unsigned n = 0; n < 1024; n++) {
+        int size = snprintf(plan, sizeof plan, "%s/%s.%lu-%u.plan", root, suite, pid, n);
+        if (size < 0 || (size_t)size >= sizeof plan)
+            return false;
+        size = snprintf(result, cap, "%s/%s.%lu-%u.result", root, suite, pid, n);
+        if (size < 0 || (size_t)size >= cap)
+            return false;
+        out = fopen(plan, "wx");
+        if (out)
+            break;
+        if (errno != EEXIST) {
+            perror(plan);
+            return false;
+        }
+    }
+    if (!out)
+        return false;
+    bool ok = true;
+    for (int i = 0; i < g_count; i++) {
+        const char *name = g_tests[i].name;
+        if ((only ? !strcmp(name, only) : selected(name, argc, argv)) && fprintf(out, "%s\n", name) < 0) {
+            ok = false;
+            break;
+        }
+    }
+    return fclose(out) == 0 && ok;
 }
 
 #define CHILD_ENV "RELIFT_TEST_CHILD"
@@ -1198,6 +1280,24 @@ int main(int argc, char **argv)
 #if defined(_WIN32)
     child_main();
 #endif
+    const char *only = getenv(ONE_ENV);
+    bool worker = getenv(STAGED_ENV) != NULL;
+    bool receipt_worker = false;
+#if defined(__APPLE__) || defined(_WIN32)
+    bool spawned = argc == 2 && !strcmp(argv[1], WORKER_ARG);
+    worker = worker || spawned;
+    receipt_worker = spawned && getenv(RECEIPT_WORKER_ENV) != NULL;
+#endif
+    char receipt[PATH_MAX] = {0};
+    const char *receipt_dir = getenv("RELIFT_TEST_RECEIPTS_DIR");
+    if (receipt_dir && *receipt_dir && !worker) {
+        if (!plan_receipts(receipt_dir, argc, argv, only && *only ? only : NULL, receipt, sizeof receipt)) {
+            fputs("relift runtime tests: cannot write receipt plan\n", stderr);
+            return 1;
+        }
+        unsetenv("RELIFT_TEST_RECEIPTS_DIR");
+        only = getenv(ONE_ENV);
+    }
     if (!init_fixture_root()) {
         fprintf(stderr, "relift runtime tests: cannot create a private fixture root in the test temporary directory\n");
         return 1;
@@ -1210,28 +1310,25 @@ int main(int argc, char **argv)
 #endif
     int run = 0, failed = 0, skipped = 0;
     bool nofork = getenv("RELIFT_TEST_NOFORK") != NULL;
-    const char *only = getenv(ONE_ENV);
     find_spirv_val();
     rl_config_load();
     const char *device = getenv("RELIFT_VK_DEVICE");
     if (device && *device)
         rl_vkdev_on_miss(missing_adapter);
     if (only && *only) {
-        bool worker = getenv(STAGED_ENV) != NULL;
-#if defined(__APPLE__) || defined(_WIN32)
-        worker = worker || (argc == 2 && !strcmp(argv[1], WORKER_ARG));
-#endif
         for (int i = 0; i < g_count; i++) {
             if (strcmp(g_tests[i].name, only))
                 continue;
             t_outcome result = run_one(i);
+            if (*receipt && !write_results(receipt, &(t_span){ .test = i }, &result, 1, true))
+                return 1;
             if (!worker) {
                 fprintf(stderr, "1 tests, %d failed (" ONE_ENV "=%s)", result == T_FAILED, only);
                 if (result == T_SKIPPED)
                     fputs(", 1 skipped", stderr);
                 fputc('\n', stderr);
             }
-            return result;
+            return worker_exit(result, receipt_worker);
         }
         fprintf(stderr, "relift runtime tests: no test %s\n", only);
         if (!worker)
@@ -1263,14 +1360,14 @@ int main(int argc, char **argv)
         if (nofork) {
             result = run_body(i);
         } else {
-            pid_t pid = spawn_one(i);
+            pid_t pid = spawn_one(i, *receipt != 0);
             spans[run - 1].pid = pid;
             int st = 0;
             if (pid < 0)
                 fprintf(stderr, "  cannot start the test's child\n");
             else {
 #if defined(_WIN32)
-                st = wait_child(pid);
+                st = wait_child(pid, *receipt != 0);
                 pid_t got = st < 0 ? -1 : pid;
 #else
                 pid_t got;
@@ -1280,11 +1377,9 @@ int main(int argc, char **argv)
 #endif
                 if (got != pid)
                     perror("waiting for the test's child");
-                else if (WIFEXITED(st)) {
-                    int code = WEXITSTATUS(st);
-                    if (code == T_PASSED || code == T_SKIPPED || code == T_FAILED)
-                        result = (t_outcome)code;
-                } else if (WIFSIGNALED(st))
+                else if (WIFEXITED(st))
+                    result = worker_result(WEXITSTATUS(st), *receipt != 0);
+                else if (WIFSIGNALED(st))
                     fprintf(stderr, "  killed by signal %d\n", WTERMSIG(st));
             }
         }
@@ -1301,7 +1396,9 @@ int main(int argc, char **argv)
         failed += xid_check(spans, run, results, start, &skipped);
 #endif
     (void)start;
-    bool recorded = !result_path || write_results(result_path, spans, results, run);
+    bool recorded = !result_path || write_results(result_path, spans, results, run, false);
+    if (*receipt && !write_results(receipt, spans, results, run, true))
+        recorded = false;
     free(result_path);
     free(spans);
     free(results);

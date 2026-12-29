@@ -26,3 +26,10 @@ TEST(runner_results_abnormal_child)
     if (getenv("RELIFT_TEST_RESULT_PROBE"))
         _exit(99);
 }
+
+TEST(runner_results_premature_exit)
+{
+    const char *probe = getenv("RELIFT_TEST_RESULT_PROBE");
+    if (probe && (probe[0] == '0' || probe[0] == '7'))
+        _exit(probe[0] == '0' ? 0 : 77);
+}
