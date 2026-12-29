@@ -344,9 +344,9 @@ bool lx_uring_fork_locked(void);
  */
 uint64_t lx_guest_alloc(uint64_t size);
 /** @brief Under lx_big, map shared pages in a free host-aligned guest range, or return zero. */
-uint64_t lx_guest_share_locked(const rl_shm *pages, uint64_t size, bool dontfork);
+uint64_t lx_guest_share_locked(const rl_shm *pages, uint64_t size, uint32_t kind);
 /** @brief Map shared pages in a free host-aligned guest range, taking lx_big. */
-uint64_t lx_guest_share(const rl_shm *pages, uint64_t size, bool dontfork);
+uint64_t lx_guest_share(const rl_shm *pages, uint64_t size, uint32_t kind);
 /** @brief With lx_big not held, unmap shared pages and retire the guest VMA metadata. */
 void lx_guest_unshare(uint64_t addr, uint64_t size);
 /** @brief Serialize AIO context ownership with fork and discard inherited host references in the child. */

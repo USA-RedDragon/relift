@@ -15,6 +15,7 @@
 #include "gorder.h"
 #include "hostfs2.h"
 #include "linux_priv.h"
+#include "lxmisc.h"
 #include "mnt.h"
 
 #include <stdlib.h>
@@ -304,18 +305,21 @@ void lx_aio_remap_lock(bool acquire)
 
 int lx_aio_remap_ring(uint64_t old, uint64_t at, uint64_t size)
 {
-    if (!native_aio)
+    if (!lx_vma_aio_ring(old, 1))
         return 0;
-    uint32_t slot;
-    if (!lx_get_u32(old, &slot) || slot >= ctx_slots)
-        return 0;
-    aio_ctx *x = ctxs[slot];
-    if (!x || x->dying || x->ring != old || x->ring_bytes != size)
-        return 0;
-    if (rl_vm_map_shm(&lx.vm, at, size, &x->pages) != 0)
-        return -L_ENOMEM;
-    x->ring = at;
-    return 1;
+    rl_vm_block b = rl_vm_query(&lx.vm, old);
+    if (size > b.addr + b.size - old || !lx_vma_aio_ring(old, size))
+        return -L_EINVAL;
+    for (uint32_t slot = 0; slot < ctx_slots; slot++) {
+        aio_ctx *x = ctxs[slot];
+        if (!x || x->dying || x->ring != old || x->ring_bytes != size)
+            continue;
+        if (rl_vm_map_shm(&lx.vm, at, size, &x->pages) != 0)
+            return -L_ENOMEM;
+        x->ring = at;
+        return 1;
+    }
+    return -L_EINVAL;
 }
 
 static uint32_t ring_word(const aio_ctx *x, unsigned i)
@@ -870,7 +874,8 @@ static int64_t sys_io_setup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     if (rl_shm_create(&x->pages, bytes) != 0)
         goto free_slot;
-    uint64_t ring = lx_guest_share(&x->pages, bytes, true);
+    uint32_t kind = LX_MAP_DONTFORK | (native_aio ? LX_MAP_AIO_RING : 0);
+    uint64_t ring = lx_guest_share(&x->pages, bytes, kind);
     if (!ring)
         goto free_pages;
     if (native_aio) {

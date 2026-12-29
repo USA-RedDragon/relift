@@ -81,6 +81,32 @@ fn aio_poll_notifies_without_reap_after_fork_and_reuse() {
     );
 }
 
+fn check_aio_remap(name: &str, arg: &str) {
+    let source = include_str!("aio-remap.c").replace(
+        "#include \"aio-lifetime.c\"",
+        include_str!("aio-lifetime.c"),
+    );
+    check_static(name, source.as_bytes(), arg);
+}
+
+macro_rules! aio_remap_case {
+    ($name:ident, $arg:literal) => {
+        #[test]
+        fn $name() {
+            check_aio_remap(stringify!($name), $arg);
+        }
+    };
+}
+
+aio_remap_case!(aio_remap_full, "-DREMAP_CASE=0");
+aio_remap_case!(aio_remap_prefix, "-DREMAP_CASE=1");
+aio_remap_case!(aio_remap_tail, "-DREMAP_CASE=2");
+aio_remap_case!(aio_remap_split_protection, "-DREMAP_CASE=3");
+aio_remap_case!(aio_remap_dontunmap, "-DREMAP_CASE=4");
+aio_remap_case!(aio_remap_expand, "-DREMAP_CASE=5");
+aio_remap_case!(aio_remap_protected_prefix, "-DREMAP_CASE=6");
+aio_remap_case!(aio_remap_shrink, "-DREMAP_CASE=7");
+
 fn check_aio_wait(name: &str, arg: &str) {
     let source = include_str!("aio-wait.c").replace(
         "#include \"aio-lifetime.c\"",
@@ -237,7 +263,8 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
             | "-DMOVE_RING"
             | "-DSIGNAL_WAIT"
             | "-DDESTROY_WAIT"
-    ) || arg.starts_with("-DEVENT_VECTOR=");
+    ) || arg.starts_with("-DEVENT_VECTOR=")
+        || arg.starts_with("-DREMAP_CASE=");
     args.extend(no_sse.then_some("-mno-sse"));
     super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
     let oracle = relift_proc::command(&image).output().unwrap();
@@ -251,6 +278,19 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     );
     let out = relift_proc::command(exe).output().unwrap();
     assert_eq!(out.status.code(), oracle.status.code(), "lifted: {out:?}");
+    if arg.starts_with("-DREMAP_CASE=") {
+        let decode = |bytes: &[u8]| {
+            assert_eq!(bytes.len(), 16 * 8);
+            bytes
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .copied()
+                .map(i64::from_le_bytes)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(decode(&out.stdout), decode(&oracle.stdout), "{name} remap");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 

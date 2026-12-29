@@ -227,7 +227,7 @@ int64_t lx_uring_mmap_locked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], const
     uint64_t size = lx_page_up(a[1]);
     if (size & (lx.vm.host_page - 1))
         return -L_ENOTSUP;
-    uint64_t at = lx_guest_share_locked(backing, size, false);
+    uint64_t at = lx_guest_share_locked(backing, size, 0);
     if (!at)
         return -L_ENOMEM;
     if (prot != (L_PROT_READ | L_PROT_WRITE)) {

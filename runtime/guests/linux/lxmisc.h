@@ -265,6 +265,7 @@ lx_sys_fn *lx_mem_call(uint32_t nr);
 /** @brief lx_vma_mapped's kind: the mapping is shared. */
 #define LX_MAP_SHARED 2u
 #define LX_MAP_DONTFORK 4u
+#define LX_MAP_AIO_RING 8u
 
 /**
  * @brief Under lx_big, before mem.c changes [addr, addr + size) (an unmap, a
@@ -280,6 +281,7 @@ uint64_t lx_vma_advice_end(uint64_t addr, uint64_t end, int advice);
 void lx_vma_unmapped(uint64_t addr, uint64_t size);
 /** @brief Under lx_big, after a new mapping of [addr, addr + size) of kind LX_MAP_*: mlockall(MCL_FUTURE) locks it. */
 void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind);
+bool lx_vma_aio_ring(uint64_t addr, uint64_t size);
 /** @brief Under lx_big, after mremap moved [old, old + size) to at: its locks, policies and flags move with it. */
 void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size);
 int64_t lx_vma_duplicate(uint64_t old, uint64_t at, uint64_t size, bool maymove);

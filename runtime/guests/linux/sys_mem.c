@@ -31,6 +31,7 @@ enum {
     V_SHARED = 1u << 7,
     V_GUARD = 1u << 8,
     V_POLICY = 1u << 9,
+    V_AIO_RING = 1u << 10,
 };
 
 enum { MPOL_DEFAULT, MPOL_PREFERRED, MPOL_BIND, MPOL_INTERLEAVE, MPOL_LOCAL, MPOL_PREFERRED_MANY, MPOL_WEIGHTED_INTERLEAVE, MPOL_MAX };
@@ -1490,8 +1491,15 @@ void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind)
         set |= V_SHARED;
     if (kind & LX_MAP_DONTFORK)
         set |= V_DONTFORK;
+    if (kind & LX_MAP_AIO_RING)
+        set |= V_AIO_RING;
     vop op = { .set = set, .clear = ~0u, .set_file = true, .file = -1, .set_gperm = true, .set_pol = true };
     vapply(addr, addr + size, &op);
+}
+
+bool lx_vma_aio_ring(uint64_t addr, uint64_t size)
+{
+    return (seg_at(addr).flags & V_AIO_RING) && run_end(addr, addr + size, V_AIO_RING) == addr + size;
 }
 
 void lx_vma_extend(uint64_t addr, uint64_t size, uint64_t from, bool keep_lock)
