@@ -52,6 +52,32 @@ fn chained_multiplier() {
         0x100c0800, 0x100e0601, 0x10100002, 0x10120403, 0x5e040f06, 0x5e081308,
     ]);
     assert_eq!(catalog(&reuse, 4, 2, 2, 2).unwrap().entries.len(), 1);
+    let mut low = reuse.clone();
+    low[4..16].copy_from_slice(&[
+        0xc8100000, 0xc80c0100, 0xc8080300, 0xc8000200, 0xbf8cc07f, 0xf4080035, 0xfa000010,
+        0xc8110001, 0xc80d0101, 0xc8090301, 0xc8010201, 0xbf8cc07f,
+    ]);
+    low[16..22].copy_from_slice(&[
+        0x10020800, 0x10060601, 0x10040403, 0x10000002, 0x5e020701, 0x5e000500,
+    ]);
+    low[23] = 1;
+    assert_eq!(catalog(&low, 4, 2, 2, 2).unwrap().entries.len(), 1);
+    let mut late_j = low.clone();
+    late_j[14..17].rotate_left(1);
+    assert!(
+        catalog(&late_j, 4, 2, 2, 2)
+            .err()
+            .unwrap()
+            .contains("reads overwritten J")
+    );
+    let mut wrong = low.clone();
+    wrong[20] = 0x5e020501;
+    assert!(
+        catalog(&wrong, 4, 2, 2, 2)
+            .err()
+            .unwrap()
+            .contains("packed output provenance")
+    );
     let mut late = reuse.clone();
     late.swap(7, 10);
     assert!(

@@ -92,12 +92,15 @@ pub(crate) fn prove(program: &[Inst], users: u32) -> Result<(Path, Vec<Inst>), S
                 continue;
             }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
+                if i.name() == "V_INTERP_P2_F32" && state.values[1] != Value::Undefined {
+                    return Err("pixel interpolation reads overwritten J".into());
+                }
                 state.interpolate_center(&i, true)?;
                 let d = (w >> 18 & 255) as usize;
                 products[d] = None;
                 pairs[d] = None;
             }
-            "V_MUL_F32" if phase == 4 && i.encoding().name == "ENC_VOP2" && dst >= 2 => {
+            "V_MUL_F32" if phase == 4 && i.encoding().name == "ENC_VOP2" => {
                 let src = w & 511;
                 let Value::Center(c) = state.require(w >> 9 & 255)? else {
                     return Err("PS multiplier expected center value".into());
@@ -115,9 +118,7 @@ pub(crate) fn prove(program: &[Inst], users: u32) -> Result<(Path, Vec<Inst>), S
                 pairs[dst] = None;
                 state.values[dst] = Value::Ready;
             }
-            "V_CVT_PKRTZ_F16_F32"
-                if i.encoding().name == "ENC_VOP2" && w & 256 != 0 && dst >= 2 =>
-            {
+            "V_CVT_PKRTZ_F16_F32" if i.encoding().name == "ENC_VOP2" && w & 256 != 0 => {
                 let a = products[(w & 255) as usize].ok_or("PS multiplier first product")?;
                 let b = products[(w >> 9 & 255) as usize].ok_or("PS multiplier second product")?;
                 pairs[dst] = Some(a | b);
