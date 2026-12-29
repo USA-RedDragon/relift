@@ -312,11 +312,18 @@ TEST(pm4_gfx10_draw_reports_independent_state_without_addresses)
     rl_orbis_pm4_free(p);
 }
 
+static bool write_window(rl_orbis_pm4 *p)
+{
+    const uint32_t words[] = { hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x81, 0x80000000, 0x40004000 };
+    memcpy(g_mem + WORDS - 4, words, sizeof words);
+    return p && rl_orbis_pm4_run(p, BASE + (WORDS - 4) * 4, 4);
+}
+
 TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     uint32_t words[] = { hdr(0x2F, 1), 7, hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 6, 2 };
     memcpy(g_mem, words, sizeof words);
     CHECK(rl_orbis_pm4_run(p, BASE, 5));
@@ -350,7 +357,7 @@ TEST(pm4_gfx10_rectangle_pair)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     uint32_t words[] = {
         hdr(0x7A, 2), 0x10000242, 4,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x29B, 2,
@@ -387,7 +394,7 @@ TEST(pm4_gfx10_single_instance_index_packing)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     uint32_t words[] = {
         hdr(0x2F, 1), 2,
         hdr(0x7A, 2), 0x10000242, 4,
@@ -433,7 +440,7 @@ TEST(pm4_gfx10_direct_draws_decode_input_assembly)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     uint32_t words[] = {
         hdr(0x2F, 1), 4,
         hdr(RL_PM4_SET_UCONFIG_REG, 3), 0x242, 6, 1,
@@ -543,7 +550,7 @@ TEST(pm4_gfx10_zrange_precision)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     uint32_t words[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 2,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x10, 0x80000183u,
@@ -565,7 +572,7 @@ TEST(pm4_gfx10_attachment_state_at_draw)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     uint32_t words[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x8E, 0xF,
@@ -1373,7 +1380,7 @@ TEST(pm4_gfx10_index_offset_and_parser_order)
 {
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
-    CHECK(p != NULL);
+    CHECK(write_window(p));
     p->write = write_mem;
     uint32_t words[] = {
         hdr(0x7A, 2), 0x20000243, 1,
@@ -1410,6 +1417,62 @@ TEST(pm4_gfx10_index_offset_and_parser_order)
     CHECK(strstr(p->error, "INDEX_BASE") != NULL);
     CHECK_EQ(s.draws, 1);
     rl_orbis_pm4_free(p);
+}
+
+static int window_assumption(const char *value)
+{
+#ifdef _WIN32
+    return _putenv_s("RELIFT_ORBIS_ASSUME", value ? value : "");
+#else
+    return value ? setenv("RELIFT_ORBIS_ASSUME", value, 1) : unsetenv("RELIFT_ORBIS_ASSUME");
+#endif
+}
+
+static void window_draws(rl_orbis_pm4_callbacks cb, const uint32_t *words, size_t count, const uint32_t *reference)
+{
+    size_t pos = 0;
+    while (pos + 4 <= count && !(words[pos] == hdr(RL_PM4_SET_CONTEXT_REG, 3) && words[pos + 1] == 0x81))
+        pos++;
+    CHECK(pos + 4 <= count);
+    const char *env = getenv("RELIFT_ORBIS_ASSUME");
+    char *saved = env ? strdup(env) : NULL;
+    CHECK(!env || saved);
+    for (unsigned arm = 0; arm < 4; ++arm) {
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+        CHECK(p != NULL);
+        p->read = read_mem;
+        p->write = write_mem;
+        memcpy(g_mem, words, pos * 4);
+        size_t n = pos;
+        g_mem[n++] = hdr(RL_PM4_SET_CONTEXT_REG, 2);
+        g_mem[n++] = 0x80;
+        g_mem[n++] = 5;
+        if (arm) {
+            g_mem[n++] = hdr(RL_PM4_SET_CONTEXT_REG, 2);
+            g_mem[n++] = arm == 1 ? 0x81 : 0x82;
+            g_mem[n++] = arm == 2 ? 0x0010000A : 0;
+        }
+        memcpy(g_mem + n, words + pos + 4, (count - pos - 4) * 4);
+        n += count - pos - 4;
+        for (unsigned i = 0; i < 1024; ++i)
+            g_mem[1024 + i] = 0xFF200000u | i;
+        CHECK_EQ(window_assumption(arm ? "window-scissor-extra" : NULL), 0);
+        CHECK(!rl_orbis_pm4_run(p, BASE, n));
+        CHECK(strstr(p->error, arm == 1 ? "PA_SC_WINDOW_SCISSOR_BR" : "PA_SC_WINDOW_SCISSOR_TL"));
+        CHECK_EQ(window_assumption("other,window-scissor,more"), 0);
+        CHECK(rl_orbis_pm4_run(p, BASE, n));
+        CHECK_EQ(p->written[RL_PM4_CONTEXT][0x81], arm == 1);
+        CHECK_EQ(p->written[RL_PM4_CONTEXT][0x82], arm >= 2);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0xA081), 0);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0xA082), arm == 2 ? 0x0010000A : 0);
+        for (unsigned i = 0; i < 1024; ++i) {
+            bool clipped = arm == 3 || (arm == 1 && i % 64 < 5) || (arm == 2 && i % 64 >= 10);
+            CHECK_EQ(g_mem[1024 + i], clipped ? (0xFF200000u | i) : reference[i]);
+        }
+        rl_orbis_pm4_free(p);
+    }
+    CHECK_EQ(window_assumption(saved), 0);
+    free(saved);
 }
 
 TEST(pm4_gfx10_vulkan_scissored_draw)
@@ -1505,6 +1568,7 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    window_draws(cb, words, sizeof words / 4, reference);
     const uint32_t fine[] = {
         hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x263, 0,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2A6, 0,
@@ -2324,6 +2388,7 @@ TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
     memcpy(g_mem + 0x200, xyz, sizeof xyz);
     seen s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(write_window(p));
     CHECK(rl_orbis_pm4_run(p, BASE, sizeof w / 4));
     CHECK_EQ(s.draws, 2);
     CHECK_EQ(s.draw.opcode, RL_PM4_DRAW_INDEX_2);

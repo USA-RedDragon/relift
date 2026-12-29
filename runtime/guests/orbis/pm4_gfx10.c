@@ -23,6 +23,7 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -381,6 +382,29 @@ static uint32_t scissor_edge(uint32_t word, int32_t offset)
     return edge < 0 ? 0 : (uint32_t)edge;
 }
 
+static void window_scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *tl, uint32_t *br)
+{
+    const uint8_t *written = p->written[RL_PM4_CONTEXT];
+    unsigned first = p->profile->ranges[RL_PM4_CONTEXT].first;
+    bool need_tl = !written[0xA081 - first], need_br = !written[0xA082 - first];
+    if (!need_tl && !need_br)
+        return;
+    if (!rl_orbis_local_control("window-scissor")) {
+        if (need_tl)
+            rl_orbis_pm4_fail(p, k, "unwritten PA_SC_WINDOW_SCISSOR_TL");
+        if (need_br)
+            rl_orbis_pm4_fail(p, k, "unwritten PA_SC_WINDOW_SCISSOR_BR");
+        return;
+    }
+    static atomic_flag logged = ATOMIC_FLAG_INIT;
+    if (!atomic_flag_test_and_set_explicit(&logged, memory_order_relaxed))
+        rl_log(RL_LOG_WARN, "orbis-gfx10", "window-scissor: assuming AGC defaults for unwritten window edges");
+    if (need_tl)
+        *tl = 0x80000000u;
+    if (need_br)
+        *br = 0x40004000u;
+}
+
 static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r, unsigned vp)
 {
     uint32_t mode = rl_orbis_pm4_reg(p, 0xA292);
@@ -408,6 +432,8 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
     r->right = r->bottom = UINT32_MAX;
     for (unsigned i = 0; i < (mode & 2 ? 4u : 3u); i++) {
         uint32_t tl = rl_orbis_pm4_reg(p, regs[i]), br = rl_orbis_pm4_reg(p, regs[i] + 1);
+        if (regs[i] == 0xA081)
+            window_scissor(p, k, &tl, &br);
         if ((tl & (i ? 0x8000u : 0x80008000u)) || (br & 0x80008000u))
             rl_orbis_pm4_fail(p, k, "unsupported PA_SC_%s_SCISSOR coordinates", names[i]);
         bool relative = i && !(tl & 0x80000000u);

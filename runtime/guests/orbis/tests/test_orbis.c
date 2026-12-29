@@ -14935,6 +14935,12 @@ TEST(orbis_ps5_agc_indirect_draw_builder_matches_measured_words)
     }
 }
 
+static bool agc_draw_window(rl_orbis_pm4 *p)
+{
+    const uint32_t window[] = { 0xC0026900, 0x81, 0x80000000, 0x40004000 };
+    return rl_orbis_write(DATA + 0x1000, window, sizeof window) && rl_orbis_pm4_run(p, DATA + 0x1000, 4);
+}
+
 TEST(orbis_ps5_agc_indexed_draw_builder_matches_measured_pm4)
 {
     g_c = boot(NULL);
@@ -14958,7 +14964,7 @@ TEST(orbis_ps5_agc_indexed_draw_builder_matches_measured_pm4)
         rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10,
             (rl_orbis_pm4_callbacks){ .user = &seen, .draw = record_agc_draw });
         CHECK(p != NULL);
-        bool ok = rl_orbis_pm4_run(p, first, sizeof expected / sizeof expected[0]);
+        bool ok = agc_draw_window(p) && rl_orbis_pm4_run(p, first, sizeof expected / sizeof expected[0]);
         rl_orbis_pm4_free(p);
         CHECK(ok);
         CHECK_EQ(seen.addr, first);
@@ -15009,7 +15015,7 @@ TEST(orbis_ps5_agc_auto_index_builder_reaches_the_pm4_draw_callback)
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10,
         (rl_orbis_pm4_callbacks){ .user = &seen, .draw = record_agc_draw });
     CHECK(p != NULL);
-    bool ok = rl_orbis_pm4_run(p, first, (end - first) / 4);
+    bool ok = agc_draw_window(p) && rl_orbis_pm4_run(p, first, (end - first) / 4);
     rl_orbis_pm4_free(p);
     CHECK(ok);
     CHECK_EQ(seen.addr, first);
