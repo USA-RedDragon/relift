@@ -25,8 +25,11 @@ bool rl_orbis_agc_first_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint
     uint32_t index = actual[2] & 0xff;
     if (!rl_orbis_agc_wait_words(index, expected) || memcmp(actual, expected, sizeof actual))
         return rl_orbis_pm4_fail(p, k, "invalid AGC wait packet");
-    if (!p->cb.first_buffer || !p->cb.first_buffer(index))
-        return rl_orbis_pm4_fail(p, k, "AGC wait requires a registered buffer before the first flip");
+    if (!p->cb.wait_buffer)
+        return rl_orbis_pm4_fail(p, k, "AGC wait requires VideoOut");
+    const char *failure = p->cb.wait_buffer(index);
+    if (failure)
+        return rl_orbis_pm4_fail(p, k, "%s", failure);
     return true;
 }
 

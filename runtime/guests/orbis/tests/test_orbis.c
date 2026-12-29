@@ -2145,6 +2145,22 @@ static void scan_queue_unblock(bool *held)
     *held = false;
 }
 
+static void *scan_release_wait(void *arg)
+{
+    unsigned mode = *(unsigned *)arg;
+    rl_sleep_ns(50000000);
+    if (mode == 21) {
+        bool held = true;
+        scan_queue_unblock(&held);
+    } else if (mode == 22) {
+        const rl_orbis_hle *close_port = rl_orbis_hle_find(table_nid("sceVideoOutClose"));
+        close_port->fn(&(rl_orbis_call){ .a = { 1 } });
+    } else {
+        rl_orbis_videoout_reset();
+    }
+    return NULL;
+}
+
 static rl_window *scan_fake_open(const char *title, uint32_t width, uint32_t height)
 {
     (void)title;
@@ -2262,7 +2278,7 @@ static uint64_t video_register_sets(rl_ctx *c, uint8_t *mem, uint64_t handle)
         if (c->r[RL_X64_RAX] != (set == 3 ? 0x80290001u : 0))
             return rl_guest_fatal(c, "test", "register set %u", set);
         for (unsigned i = 0; i < 16; ++i)
-            if (rl_orbis_videoout_first_buffer(i) != (i < 15 && i < (set + 1) * 5))
+            if (!rl_orbis_videoout_wait_buffer(i) != (i < 15 && i < (set + 1) * 5))
                 return rl_guest_fatal(c, "test", "set %u changed wrong slot %u", set, i);
     }
     c->r[RL_X64_RSP] += 24;
@@ -2288,7 +2304,8 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = SCAN_ATTR;
     c->r[RL_X64_RSI] = UINT64_C(0x8000000022000000);
     c->r[RL_X64_RDX] = 0;
-    bool burst = scan_dcb_case == 3;
+    bool reuse = scan_dcb_case >= 21 && scan_dcb_case <= 23;
+    bool burst = scan_dcb_case == 3 || reuse;
     c->r[RL_X64_RCX] = SCAN_W;
     c->r[RL_X64_R8] = SCAN_H;
     c->r[RL_X64_R9] = 0;
@@ -2341,6 +2358,25 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
         for (unsigned i = 0; i <= 32; ++i)
             if (rl_ld32(mem, SCAN_DCB_WORDS + i * 4) != (i < 16 ? expected[i] : 0xa5a5a5a5))
                 return rl_guest_fatal(c, "test", "AGC wait word %u", i);
+        pthread_t release;
+        bool held __attribute__((cleanup(scan_queue_unblock))) = scan_dcb_case == 21;
+        if (reuse) {
+            if (rl_orbis_videoout_command_flip(1, 1) || rl_orbis_videoout_command_flip(0, 2) ||
+                rl_orbis_videoout_command_flip(1, 3) || rl_orbis_videoout_wait_buffer(4))
+                return rl_guest_fatal(c, "test", "available buffer blocked by unrelated flips");
+            if (pthread_create(&release, NULL, scan_release_wait, &scan_dcb_case))
+                return rl_guest_fatal(c, "test", "cannot release buffer wait");
+            if (scan_dcb_case != 21) {
+                uint64_t start = rl_clock_ns();
+                const char *failure = rl_orbis_videoout_wait_buffer(1);
+                if (pthread_join(release, NULL) || !failure || !strstr(failure, "port closure") ||
+                    rl_clock_ns() - start >= UINT64_C(2000000000))
+                    return rl_guest_fatal(c, "test", "buffer wait not cancelled by close or shutdown");
+                c->r[RL_X64_RDI] = 39;
+                CALL_SLOT(SLOT_EXIT, CODE + 0x7e0, CODE + 0x7c0);
+                return rl_guest_fatal(c, "test", "_exit returned");
+            }
+        }
         if (scan_dcb_case == 10) {
             c->r[RL_X64_RDI] = handle;
             c->r[RL_X64_RSI] = index;
@@ -2357,6 +2393,17 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
         CALL_SLOT(SLOT_SCAN_DCB, CODE + 0x740, CODE + 0x730);
         if (c->r[RL_X64_RAX])
             return rl_guest_fatal(c, "test", "AGC wait submission");
+        if (reuse) {
+            c->r[RL_X64_RDI] = handle;
+            c->r[RL_X64_RSI] = SCAN_STATUS;
+            CALL_SLOT(SLOT_VIDEO_STATUS, CODE + 0x7a0, CODE + 0x740);
+            if (pthread_join(release, NULL) || c->r[RL_X64_RAX] || rl_ld64(mem, SCAN_STATUS) != 3 ||
+                rl_ld32(mem, SCAN_STATUS + 52) || rl_orbis_videoout_wait_buffer(0))
+                return rl_guest_fatal(c, "test", "AGC wait did not await reuse after replacement");
+            c->r[RL_X64_RDI] = 39;
+            CALL_SLOT(SLOT_EXIT, CODE + 0x7e0, CODE + 0x7c0);
+            return rl_guest_fatal(c, "test", "_exit returned");
+        }
     }
     if (scan_dcb_case == 6) {
         c->r[RL_X64_RDI] = handle;
@@ -4096,7 +4143,7 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
 {
     rl_orbis_segment segs[3];
     fill_segments(segs);
-    uint64_t length = SCAN_LENGTH + ((dcb_case == 3 || dcb_case == 5) ? 15 * 0x40000u : 0);
+    uint64_t length = SCAN_LENGTH + ((dcb_case == 3 || dcb_case == 5 || dcb_case >= 21) ? 15 * 0x40000u : 0);
     if (dcb_case >= 18 && dcb_case <= 20)
         length = 310u << 20;
     segs[2] = (rl_orbis_segment){ SCAN_BASE, length, NULL, 0,
@@ -4168,7 +4215,7 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
     }
     if (dcb_case == 10) {
         CHECK_EQ(status, 70);
-        CHECK(strstr(out, "before the first flip"));
+        CHECK(strstr(out, "AGC wait timed out"));
         return;
     }
     if (dcb_case == 8 || dcb_case == 9) {
@@ -4284,6 +4331,12 @@ TEST(orbis_ps5_video_registers_three_measured_bgra_sets)
 {
     for (unsigned i = 18; i <= 20; ++i)
         check_video_scanout(NULL, false, 0, false, false, i);
+}
+
+TEST(orbis_ps5_video_buffer_reuse)
+{
+    for (unsigned mode = 21; mode <= 23; ++mode)
+        check_video_scanout(NULL, false, 0, mode == 21, false, mode);
 }
 
 TEST(orbis_ps5_video_first_wait_before_command_flip)

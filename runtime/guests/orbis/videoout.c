@@ -8,7 +8,9 @@
 #include <relift/ports.h>
 #include <relift/window.h>
 
+#include <errno.h>
 #include <inttypes.h>
+#include <time.h>
 #include <stdlib.h>
 
 #define PIXEL_RGBA8 UINT64_C(0x8000000022000000)
@@ -553,14 +555,42 @@ bool rl_orbis_videoout_primary_open(uint64_t handle)
     return open;
 }
 
-/** @brief Only the initial registered state proves no prior presentation owns the buffer. */
-bool rl_orbis_videoout_first_buffer(uint32_t index)
+static bool buffer_busy(uint32_t index)
+{
+    if (port.current_index == index)
+        return true;
+    for (uint32_t i = 0; i < port.flip_count; ++i)
+        if (port.flips[(port.flip_head + i) % MAX_FLIPS].index == index)
+            return true;
+    return false;
+}
+
+const char *rl_orbis_videoout_wait_buffer(uint32_t index)
 {
     pthread_mutex_lock(&port_lock);
-    bool ready = port.open && !port.shutdown && port.registered && index < MAX_BUFFERS && port.buffers[index].addr &&
-                 !port.count && !port.flip_count;
+    const uint64_t generation = port.generation;
+    const char *failure = NULL;
+    struct timespec deadline;
+    if (!port.open || port.shutdown || !port.registered || index >= MAX_BUFFERS || !port.buffers[index].addr) {
+        failure = "AGC wait requires a registered buffer";
+    } else if (buffer_busy(index)) {
+        if (timespec_get(&deadline, TIME_UTC) != TIME_UTC) {
+            failure = "AGC wait clock unavailable";
+        } else {
+            deadline.tv_sec += 3;
+            do {
+                int rc = pthread_cond_timedwait(&port_change, &port_lock, &deadline);
+                if (port.shutdown || !port.open || generation != port.generation)
+                    failure = "AGC wait interrupted by port closure";
+                else if (rc == ETIMEDOUT && buffer_busy(index))
+                    failure = "AGC wait timed out awaiting display buffer release";
+                else if (rc && rc != ETIMEDOUT)
+                    failure = "AGC wait failed";
+            } while (!failure && buffer_busy(index));
+        }
+    }
     pthread_mutex_unlock(&port_lock);
-    return ready;
+    return failure;
 }
 
 /** @brief The encoder advances across builders, not on submission or retirement.

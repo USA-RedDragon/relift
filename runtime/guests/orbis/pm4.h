@@ -197,7 +197,7 @@ typedef struct rl_orbis_pm4_profile {
 typedef struct rl_orbis_pm4_callbacks {
     void *user;
     uint32_t (*flip)(uint32_t index, uint64_t marker);
-    bool (*first_buffer)(uint32_t index);
+    const char *(*wait_buffer)(uint32_t index);
     bool (*draw)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
     bool (*dispatch)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
     /** @brief The GPU clock counter an end-of-pipe timestamp writes; NULL when the runtime has none. */

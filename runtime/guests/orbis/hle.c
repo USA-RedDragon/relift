@@ -487,7 +487,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     pthread_mutex_lock(&g_submit);
     if (!g_agc)
         rl_orbis_stop("orbis-agc", "submission outside a gfx10 program");
-    rl_orbis_pm4_callbacks cb = { .flip = rl_orbis_videoout_command_flip, .first_buffer = rl_orbis_videoout_first_buffer,
+    rl_orbis_pm4_callbacks cb = { .flip = rl_orbis_videoout_command_flip, .wait_buffer = rl_orbis_videoout_wait_buffer,
                                   .dispatch = agc_dispatch, .draw = agc_draw };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
     if (!p)
