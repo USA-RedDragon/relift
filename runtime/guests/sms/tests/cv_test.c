@@ -15,6 +15,7 @@ extern const rl_port_decl rl_cv_ports[];
 extern const uint32_t rl_cv_ports_count;
 extern const rl_port_decl rl_sms_ports[];
 extern const rl_port_decl rl_sg1000_ports[];
+extern const uint32_t rl_sg1000_ports_count;
 
 static sms m;
 static uint8_t rom[0x20000];
@@ -186,6 +187,25 @@ TEST(sms_and_sg_window_controls_keep_their_eight_bits)
     CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_GG, "start", 6), "start"));
     CHECK(sms_pad_control(SMS_SYSTEM_SG, "pause", 7) != NULL);
     CHECK(declares(&rl_sg1000_ports[0], "pause"));
+}
+
+TEST(sg_second_pad_resolves_six_controls_in_its_own_port)
+{
+    static const char *const names[] = {"up", "down", "left", "right", "1", "2"};
+    for (unsigned bit = 0; bit < sizeof names / sizeof names[0]; ++bit) {
+        const char *p1 = sms_pad_control(SMS_SYSTEM_SG, "pause", bit);
+        const char *p2 = sms_pad_control(SMS_SYSTEM_SG, "pause", bit + 8u);
+        CHECK(p1 != NULL && !strcmp(p1, names[bit]));
+        CHECK(p2 != NULL && !strcmp(p2, names[bit]));
+        CHECK(!strcmp(sms_pad_port(SMS_SYSTEM_SG, bit), "p1"));
+        CHECK(!strcmp(sms_pad_port(SMS_SYSTEM_SG, bit + 8u), "p2"));
+    }
+    CHECK_EQ(rl_sg1000_ports_count, 2);
+    CHECK(!strcmp(rl_sg1000_ports[1].id, "p2"));
+    for (unsigned bit = 0; bit < sizeof names / sizeof names[0]; ++bit)
+        CHECK(declares(&rl_sg1000_ports[1], names[bit]));
+    CHECK(!declares(&rl_sg1000_ports[1], "pause"));
+    CHECK(sms_pad_control(SMS_SYSTEM_SG, "pause", 14) == NULL);
 }
 
 static uint64_t frame_irq_cycle(void) { return sms_cycle_of(&m, 192u * SMS_TMS_LINE); }

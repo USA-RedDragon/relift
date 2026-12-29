@@ -106,12 +106,19 @@ fn handhelds_have_one_pad() {
     assert_eq!(ctr.ports().len(), 2);
     assert_eq!(ctr.ports()[0].controls.len(), 18);
     assert_eq!(ctr.ports()[1].id, "touch");
-    for (platform, controls) in [("sms", 8), ("gg", 7), ("sg1000", 7)] {
+    for (platform, controls) in [("sms", 8), ("gg", 7)] {
         let s = native_ports(platform).unwrap();
         assert_eq!(s.ports().len(), 1, "{platform}");
         assert_eq!(s.ports()[0].controls.len(), controls, "{platform}");
         assert!(touchpad_port(platform).is_none(), "{platform}");
     }
+    let sg = native_ports("sg1000").unwrap();
+    assert_eq!(sg.ports().len(), 2);
+    assert_eq!(sg.ports()[0].id, "p1");
+    assert_eq!(sg.ports()[0].controls.len(), 7);
+    assert_eq!(sg.ports()[1].id, "p2");
+    assert_eq!(sg.ports()[1].controls.len(), 6);
+    assert!(touchpad_port("sg1000").is_none());
     let ngp = native_ports("ngp").unwrap();
     assert_eq!(ngp.ports().len(), 1);
     assert_eq!(ngp.ports()[0].controls.len(), 8);

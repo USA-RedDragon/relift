@@ -491,6 +491,38 @@ TEST(machine_sg1000_ports_reach_the_tms9918_and_the_pad)
     CHECK_EQ(sms_in(&m, 0x7E, edge), 0xFF);
 }
 
+TEST(machine_sg1000_dc_splits_six_p1_bits_and_two_p2_bits)
+{
+    boot(SMS_SYSTEM_SG, SMS_MAPPER_SEGA, 0x8000);
+    static const uint32_t masks[] = {SMS_BUTTON_UP, SMS_BUTTON_DOWN, SMS_BUTTON_LEFT, SMS_BUTTON_RIGHT,
+                                     SMS_BUTTON_1, SMS_BUTTON_2, SMS_BUTTON_UP << 8, SMS_BUTTON_DOWN << 8};
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0xff);
+    for (unsigned bit = 0; bit < sizeof masks / sizeof masks[0]; ++bit) {
+        m.buttons = masks[bit];
+        CHECK_EQ(sms_in(&m, 0xdc, 0), (uint8_t)(0xffu ^ (1u << bit)));
+        CHECK_EQ(sms_in(&m, 0xdd, 0), 0xff);
+    }
+    m.buttons = SMS_BUTTON_LEFT | (SMS_BUTTON_DOWN << 8);
+    sms_out(&m, 0xdc, 0, 0);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0x7b);
+}
+
+TEST(machine_sg1000_dd_reads_four_p2_bits_with_stock_upper_lines)
+{
+    boot(SMS_SYSTEM_SG, SMS_MAPPER_SEGA, 0x8000);
+    static const uint32_t masks[] = {SMS_BUTTON_LEFT, SMS_BUTTON_RIGHT, SMS_BUTTON_1, SMS_BUTTON_2};
+    CHECK_EQ(sms_in(&m, 0xdd, 0), 0xff);
+    for (unsigned bit = 0; bit < sizeof masks / sizeof masks[0]; ++bit) {
+        m.buttons = SMS_BUTTON_RIGHT | (masks[bit] << 8);
+        CHECK_EQ(sms_in(&m, 0xdc, 0), 0xf7);
+        CHECK_EQ(sms_in(&m, 0xdd, 0), (uint8_t)(0xffu ^ (1u << bit)));
+    }
+    m.buttons = SMS_BUTTON_1 | ((SMS_BUTTON_1 | SMS_BUTTON_2) << 8);
+    sms_out(&m, 0xdd, 0, 0);
+    CHECK_EQ(sms_in(&m, 0xdd, 0), 0xf3);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0xef);
+}
+
 TEST(machine_sms_vdp_data_alias_wraps_and_writes_game_gear_cram_pairs)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);

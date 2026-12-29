@@ -47,10 +47,20 @@ static const rl_control_decl rl_sg1000_ports_0[] = {
     { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right" },
 };
 
+static const rl_control_decl rl_sg1000_ports_1[] = {
+    { "1", 0, "gamepad:south" },
+    { "2", 0, "gamepad:east" },
+    { "up", 0, "gamepad:dpad_up,gamepad:left_y+" },
+    { "down", 0, "gamepad:dpad_down,gamepad:left_y-" },
+    { "left", 0, "gamepad:dpad_left,gamepad:left_x-" },
+    { "right", 0, "gamepad:dpad_right,gamepad:left_x+" },
+};
+
 const rl_port_decl rl_sg1000_ports[] = {
     { "p1", "SG-1000 pad", 7, rl_sg1000_ports_0 },
+    { "p2", "SG-1000 pad", 6, rl_sg1000_ports_1 },
 };
-const uint32_t rl_sg1000_ports_count = 1;
+const uint32_t rl_sg1000_ports_count = 2;
 
 static const rl_control_decl rl_cv_ports_0[] = {
     { "fire", 0, "gamepad:south,key:z" },

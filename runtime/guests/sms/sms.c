@@ -674,6 +674,16 @@ static void cv_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
     }
 }
 
+static uint8_t sg_pad_port2(sms *m)
+{
+    uint32_t b = m->buttons >> 8;
+    sms_pad *p = &m->pad2;
+    pad_latch(p, b);
+    return (uint8_t)((!p->up ? 0x01u : 0) | (!p->down ? 0x02u : 0) | (!p->left ? 0x04u : 0) |
+                     (!p->right ? 0x08u : 0) | (!(b & SMS_BUTTON_1) ? 0x10u : 0) |
+                     (!(b & SMS_BUTTON_2) ? 0x20u : 0));
+}
+
 static uint8_t sg_in(sms *m, uint8_t p, uint64_t now)
 {
     switch (p >> 6) {
@@ -684,9 +694,13 @@ static uint8_t sg_in(sms *m, uint8_t p, uint64_t now)
         return data;
     }
     case 3:
-        if (p & 1u)
+        if ((p & 1u) && p != 0xDD)
             return 0xFF;
         sms_catch_up(m, now);
+        if (p == 0xDD)
+            return (uint8_t)(0xF0u | (sg_pad_port2(m) >> 2));
+        if (p == 0xDC)
+            return (uint8_t)((pad_port1(m) & 0x3Fu) | (sg_pad_port2(m) & 3u) << 6);
         /* coverage: sms/registers 0xDC sg:0xC0 */
         return (uint8_t)(pad_port1(m) | 0xC0u);
     default:

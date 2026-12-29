@@ -15,6 +15,8 @@ const char *sms_pad_control(sms_system system, const char *start, unsigned bit)
             return stick[bit];
         return bit >= 8 && bit < 14 ? stick[bit - 8u] : NULL;
     }
+    if (system == SMS_SYSTEM_SG && bit >= 8 && bit < 14)
+        return button_names[bit - 8u];
     if (system != SMS_SYSTEM_CV)
         return bit < 8 ? (bit == 6 ? start : button_names[bit]) : NULL;
     static const char *const names[20] = {"up", "down", "left", "right", "fire", "fire2", NULL, NULL, "k0", "k1",
@@ -24,7 +26,7 @@ const char *sms_pad_control(sms_system system, const char *start, unsigned bit)
 
 const char *sms_pad_port(sms_system system, unsigned bit)
 {
-    return system == SMS_SYSTEM_MSX1 && bit >= 8 ? "p2" : "p1";
+    return (system == SMS_SYSTEM_MSX1 || system == SMS_SYSTEM_SG) && bit >= 8 ? "p2" : "p1";
 }
 
 extern const rl_port_decl md_ports[];

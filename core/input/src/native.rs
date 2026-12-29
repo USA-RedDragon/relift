@@ -740,10 +740,28 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             "Game Gear pad",
             &[("start", "Start", "gamepad:start,key:enter")],
         )],
-        "sg1000" => vec![sega_pad(
-            "SG-1000 pad",
-            &[("pause", "Pause", "gamepad:start,key:enter")],
-        )],
+        "sg1000" => vec![
+            sega_pad(
+                "SG-1000 pad",
+                &[("pause", "Pause", "gamepad:start,key:enter")],
+            ),
+            Port::new(
+                "p2",
+                "SG-1000 pad",
+                [
+                    ("1", "Button 1", "gamepad:south"),
+                    ("2", "Button 2", "gamepad:east"),
+                    ("up", "Up", "gamepad:dpad_up,gamepad:left_y+"),
+                    ("down", "Down", "gamepad:dpad_down,gamepad:left_y-"),
+                    ("left", "Left", "gamepad:dpad_left,gamepad:left_x-"),
+                    ("right", "Right", "gamepad:dpad_right,gamepad:left_x+"),
+                ]
+                .iter()
+                .map(|(id, label, binding)| Control::new(id, B).labeled(label).bound(binding))
+                .collect(),
+            )
+            .labeled("Player 2"),
+        ],
         "cv" => vec![cv_pad()],
         "msx1" => msx1_ports(),
         "ngp" => vec![ngp_pad()],
