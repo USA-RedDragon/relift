@@ -525,6 +525,89 @@ fn ps5_global_x2_float_ops_match_native_rdna2_edge_values() {
     }
 }
 #[test]
+fn ps5_global_x2_never_partially_writes_a_qword_outside_the_window() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{ABI_BINDING, ABI_FAULT, Lower, MEMORY_BINDING, Options},
+    };
+    use relift_gpu_spvi::{Memory, group::run_workgroup};
+
+    let o = Options::compute_wave(2, [1, 1, 1], 0, 0);
+    let old = 0x8765_4321_0abc_def0u64;
+    let value = 0x1122_3344_5566_7788u64;
+    let mut e = env();
+    e.uniforms.insert((0, ABI_BINDING), 0x10000);
+    e.uniforms.insert((0, MEMORY_BINDING), 0x100000);
+    for (address, fault, updated) in [
+        (4088u32, 0, true),
+        (4092, fault::MISALIGNED, false),
+        (8192, fault::OUTSIDE, false),
+    ] {
+        let words = prog(&[
+            vec![vop1(1, 1, 255)[0], address],
+            vec![vop1(1, 4, 255)[0], value as u32],
+            vec![vop1(1, 5, 255)[0], (value >> 32) as u32],
+            global(80, 6, 1, 4, 0, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&words).unwrap();
+        let shader = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&shader);
+        let mut mem = Memory {
+            regions: vec![(0x10000, vec![0; 512]), (0x100000, vec![0; 8192])],
+        };
+        mem.write(0x100000 + 4088, 8, old);
+        mem.write(0x100000 + 4096, 8, old);
+        mem.write(0x100000 + 8184, 8, old);
+        let mut out = run_workgroup(
+            &shader,
+            &e,
+            &Memory { regions: vec![] },
+            mem,
+            [1, 1, 1],
+            1,
+            1_000_000,
+        )
+        .unwrap();
+        assert_eq!(
+            out.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4),
+            u64::from(fault)
+        );
+        assert_eq!(
+            out.mem.read(0x100000 + 4088, 8),
+            if updated { value } else { old }
+        );
+        assert_eq!(out.mem.read(0x100000 + 4096, 8), old);
+        assert_eq!(out.mem.read(0x100000 + 8184, 8), old);
+    }
+}
+#[test]
+fn ps5_global_x2_refuses_unverified_floating_dlc_only() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{Lower, Options},
+    };
+
+    let o = Options::compute_wave(2, [1, 1, 1], 0, 0);
+    for op in [94, 95, 96] {
+        for flags in [0, 1 << 16, 1 << 17, 3 << 16] {
+            let mut ins = global(op, 8, 0, 4, 0, 0);
+            ins[0] |= flags;
+            let p = Isa::Ps5.decode_all(&prog(&[ins.clone()])).unwrap();
+            assert!(Isa::Ps5.lower(&p, &o).is_ok());
+            ins[0] |= 1 << 12;
+            let p = Isa::Ps5.decode_all(&prog(&[ins])).unwrap();
+            let error = Isa::Ps5.lower(&p, &o).err().map(|e| e.to_string());
+            assert!(
+                error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("unverified floating GLOBAL x2 DLC")),
+                "op {op} flags {flags}: {error:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ps5_global_integer_atomics() {
     use relift_gpu_amdgpu::lower::Lower;
     use relift_gpu_amdgpu::{Decode, Isa};
