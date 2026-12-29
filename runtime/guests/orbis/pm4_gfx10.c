@@ -408,10 +408,14 @@ static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raste
     r->provoking_last = (mode & (1u << 19)) != 0;
     /** @brief Mesa d31140da radv_raster_prim_is_line and radv_emit_raster_state:
      * GFX10 rectangular polygon lines use KEEP_TOGETHER, matching face types,
-     * perpendicular endcaps and width in eighths. Scissor rejects stipple. */
-    if ((mode & ~7u) == 0x1000248u && k->opcode == RL_PM4_DRAW_INDEX_AUTO && k->body[0] == 3 &&
-        rl_orbis_pm4_reg(p, 0xC24D) == 1 && rl_orbis_pm4_reg(p, 0xC242) >= RL_ORBIS_PRIM_TRIANGLES)
-        mode &= 7u;
+     * perpendicular endcaps and width in eighths. Scissor rejects stipple.
+     * Mesa 8e87a503e radv_cmd_buffer.c:12975–12988: both X_DRAW_TRIANGLES
+     * faces fill; KEEP_TOGETHER preserves PA primitive order. Offset and provoking
+     * vertex controls are independent of polygon mode and remain checked below. */
+    uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
+    if ((mode & 0x10007F8u) == 0x1000248u && primitive >= RL_ORBIS_PRIM_TRIANGLES &&
+        primitive <= RL_ORBIS_PRIM_RECTANGLES)
+        mode &= ~0x10007F8u;
     r->wireframe = (mode & 0x10007F8u) == 0x1000128u;
     if (r->wireframe) {
         if (rl_orbis_pm4_reg(p, 0xA282) != 8)

@@ -1165,26 +1165,59 @@ static const uint32_t fullscreen[] = {
         CHECK_EQ(p->written[RL_PM4_UCONFIG][0x263], written);
         CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
     }
+    uint32_t list[] = {
+        hdr(0x7A, 2), 0x20000243, 0,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 4503, BASE + 8192, 0, 4503, 0,
+    };
+    CHECK(!p->written[RL_PM4_UCONFIG][0x243]);
+    uint16_t fill_indices[4503] = { 0, 1, 2 };
+    memcpy(g_mem + 2048, fill_indices, sizeof fill_indices);
+    for (unsigned state = 0; state < 8; state++) {
+        uint32_t plain[1024];
+        for (unsigned dual = 0; dual < 2; dual++) {
+            list[5] = (dual ? 0x1000248u : 0) | state;
+            memcpy(g_mem, list, sizeof list);
+            for (unsigned i = 0; i < 1024; i++)
+                g_mem[1024 + i] = 0xFF200000u | i;
+            if (!rl_orbis_pm4_run(p, BASE, sizeof list / 4)) {
+                fprintf(stderr, "indexed fill %#x: %s\n", list[5], p->error);
+                CHECK(false);
+            }
+            if (!dual) {
+                memcpy(plain, g_mem + 1024, sizeof plain);
+                if (!state)
+                    CHECK(!memcmp(plain, reference, sizeof plain));
+            } else
+                CHECK(!memcmp(plain, g_mem + 1024, sizeof plain));
+        }
+    }
     const uint32_t filled[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x100024A,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
     };
     memcpy(g_mem, filled, sizeof filled);
-    const uint32_t unsupported_fill[] = { 0x1000208, 0x1000228, 0x1000048, 0x1000148, 0x1000258, 0x248 };
+    const uint32_t unsupported_fill[] = {
+        0x1000208, 0x1000228, 0x1000048, 0x1000148, 0x1000258, 0x248,
+    };
     for (unsigned state = 0; state < 8; state++) {
         g_mem[2] = (filled[2] & ~7u) | state;
-        g_mem[4] = 3;
-        for (unsigned i = 0; i < 1024; i++)
-            g_mem[1024 + i] = 0xFF200000u | i;
-        CHECK(rl_orbis_pm4_run(p, BASE, sizeof filled / 4));
         bool culled = state & ((state & 4) ? 1 : 2);
-        for (unsigned i = 0; i < 1024; i++)
-            CHECK_EQ(g_mem[1024 + i], culled ? (0xFF200000u | i) : reference[i]);
-        g_mem[4] = 6;
-        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof filled / 4));
-        CHECK(strstr(p->error, "PA_SU_SC_MODE_CNTL.POLY_MODE"));
-        g_mem[4] = 3;
+        for (unsigned count = 3; count <= 6; count += 3) {
+            g_mem[4] = count;
+            for (unsigned i = 0; i < 1024; i++)
+                g_mem[1024 + i] = 0xFF200000u | i;
+            CHECK(rl_orbis_pm4_run(p, BASE, sizeof filled / 4));
+            for (unsigned i = 0; i < 1024; i++)
+                CHECK_EQ(g_mem[1024 + i], culled ? (0xFF200000u | i) : reference[i]);
+        }
+
         for (unsigned i = 0; i < sizeof unsupported_fill / sizeof *unsupported_fill; i++) {
+            list[5] = unsupported_fill[i] | state;
+            memcpy(g_mem, list, sizeof list);
+            CHECK(!rl_orbis_pm4_run(p, BASE, sizeof list / 4));
+            CHECK(strstr(p->error, "PA_SU_SC_MODE_CNTL.POLY_MODE"));
+            memcpy(g_mem, filled, sizeof filled);
             g_mem[2] = unsupported_fill[i] | state;
             CHECK(!rl_orbis_pm4_run(p, BASE, sizeof filled / 4));
             CHECK(strstr(p->error, "PA_SU_SC_MODE_CNTL.POLY_MODE"));
@@ -1192,6 +1225,7 @@ static const uint32_t fullscreen[] = {
     }
     g_mem[2] = 0;
     CHECK(rl_orbis_pm4_run(p, BASE, 3));
+    p->written[RL_PM4_UCONFIG][0x243] = 0;
     const uint32_t compares[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
