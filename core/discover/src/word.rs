@@ -5,7 +5,47 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
-use relift_ir::{BinOp, Block, ExtKind, Inst, Op, UnOp, Value, Width};
+use relift_ir::{BinOp, Block, ExtKind, Inst, Next, Op, UnOp, Value, Width};
+
+/// How a block ended.
+#[derive(Clone, Debug)]
+pub enum Exit {
+    /// At this address.
+    To(u64),
+    /// At one of two addresses, the condition unknown.
+    Select {
+        /// When the condition holds.
+        taken: u64,
+        /// When it does not.
+        not_taken: u64,
+    },
+    /// At a computed address.
+    Dyn(Abs),
+}
+
+impl Exit {
+    /// Resolve a block exit from the abstract values of its instructions.
+    #[inline]
+    #[must_use]
+    pub fn resolve(next: &Next, vals: &[Abs]) -> Self {
+        match *next {
+            Next::Const(t) => Exit::To(t),
+            Next::Select {
+                cond,
+                taken,
+                not_taken,
+            } => match vals[cond.index()] {
+                Abs::K(0) => Exit::To(not_taken),
+                Abs::K(_) => Exit::To(taken),
+                _ => Exit::Select { taken, not_taken },
+            },
+            Next::Dynamic(x) => match &vals[x.index()] {
+                Abs::K(t) => Exit::To(*t),
+                o => Exit::Dyn(o.clone()),
+            },
+        }
+    }
+}
 
 /// The most elements a set holds before it becomes known bits.
 pub const SET_MAX: usize = 512;

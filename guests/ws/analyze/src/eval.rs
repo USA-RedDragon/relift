@@ -7,9 +7,10 @@ use std::rc::Rc;
 
 use relift_cpu_x86_v30mz::{PORTS, regs};
 use relift_discover::widen;
-use relift_ir::{BinOp, Block, ExtKind, Flow, Next, Op, Reg, Width};
+use relift_ir::{BinOp, Block, ExtKind, Flow, Op, Reg, Width};
 
 use crate::image::{BANK_PORTS, Byte, IVT_END, Image, Window, linear, window};
+pub use crate::val::Exit;
 use crate::val::{self, Abs, mask};
 
 const ADDRS_MAX: usize = 16;
@@ -118,22 +119,6 @@ impl State {
 }
 
 pub type Facts = relift_discover::ram::Facts<Key>;
-
-/// How a block ended.
-#[derive(Clone, Debug)]
-pub enum Exit {
-    /// At this address.
-    To(u64),
-    /// At one of two addresses, the condition unknown.
-    Select {
-        /// When the condition holds.
-        taken: u64,
-        /// When it does not.
-        not_taken: u64,
-    },
-    /// At a computed address.
-    Dyn(Abs),
-}
 
 /// A block's effects.
 #[derive(Clone, Debug)]
@@ -409,22 +394,7 @@ pub fn run(img: &Image<'_>, facts: &Facts, b: &Block, st: &State) -> Done {
             vectors.push((slot, v));
         }
     }
-    let exit = match b.exit.next {
-        Next::Const(t) => Exit::To(t),
-        Next::Select {
-            cond,
-            taken,
-            not_taken,
-        } => match vals[cond.index()] {
-            Abs::K(0) => Exit::To(not_taken),
-            Abs::K(_) => Exit::To(taken),
-            _ => Exit::Select { taken, not_taken },
-        },
-        Next::Dynamic(x) => match &vals[x.index()] {
-            Abs::K(t) => Exit::To(*t),
-            o => Exit::Dyn(o.clone()),
-        },
-    };
+    let exit = Exit::resolve(&b.exit.next, &vals);
     Done {
         state,
         exit,
@@ -501,4 +471,24 @@ fn agenda_merge_preserves_saved_ports() {
     assert_eq!(state.ports[0], Abs::of([2, 3]));
     assert!(!state.merge(incoming, true));
     assert_eq!(State::load(&saved).ports[0], Abs::K(2));
+}
+
+#[test]
+fn computed_constant_becomes_direct() {
+    use relift_ir::{Builder, RegFile};
+
+    let rom = relift_ws_formats::synth::rom(&Default::default());
+    let img = Image::new(&rom).unwrap();
+    let st = State::unknown(0);
+    let mut b = Builder::new(RegFile::new("test", &[]), Width::W32, 0);
+    let target = b.konst(Width::W32, 0x4200);
+    let block = b.finish(
+        1,
+        relift_ir::Exit {
+            next: relift_ir::Next::Dynamic(target),
+            flow: Flow::Jump,
+        },
+    );
+    let done = run(&img, &Facts::default(), &block, &st);
+    assert!(matches!(done.exit, Exit::To(0x4200)));
 }

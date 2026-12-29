@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use relift_cpu_tlcs900h::regs;
 use relift_discover::widen;
-use relift_ir::{AddrClass, Block, ExtKind, Flow, IoKind, IoMap, Next, Op, Reg, Width};
+use relift_ir::{AddrClass, Block, ExtKind, Flow, IoKind, IoMap, Op, Reg, Width};
 
 use crate::image::{Byte, Image, USER_VECTORS, USER_VECTORS_END};
+pub use crate::val::Exit;
 use crate::val::{self, Abs, mask};
 
 /// The stack an interrupt handler root starts with: an address no code or
@@ -96,22 +97,6 @@ impl State {
 }
 
 pub type Facts = relift_discover::ram::Facts<Key>;
-
-/// How a block ended.
-#[derive(Clone, Debug)]
-pub enum Exit {
-    /// At this address.
-    To(u64),
-    /// At one of two addresses, the condition unknown.
-    Select {
-        /// When the condition holds.
-        taken: u64,
-        /// When it does not.
-        not_taken: u64,
-    },
-    /// At a computed address.
-    Dyn(Abs),
-}
 
 /// A block's effects.
 #[derive(Clone, Debug)]
@@ -374,22 +359,7 @@ pub fn run(img: &Image<'_>, facts: &Facts, map: &IoMap, b: &Block, st: &State) -
             vectors.push((slot, v.map(|x| x & 0xFF_FFFF)));
         }
     }
-    let exit = match b.exit.next {
-        Next::Const(t) => Exit::To(t),
-        Next::Select {
-            cond,
-            taken,
-            not_taken,
-        } => match vals[cond.index()] {
-            Abs::K(0) => Exit::To(not_taken),
-            Abs::K(_) => Exit::To(taken),
-            _ => Exit::Select { taken, not_taken },
-        },
-        Next::Dynamic(x) => match &vals[x.index()] {
-            Abs::K(t) => Exit::To(*t),
-            o => Exit::Dyn(o.clone()),
-        },
-    };
+    let exit = Exit::resolve(&b.exit.next, &vals);
     Done {
         state,
         exit,
@@ -470,4 +440,24 @@ fn agenda_merge_preserves_saved_memory() {
     assert!(state.mem.is_empty());
     assert!(!state.merge(incoming, true));
     assert_eq!(State::load(&saved).mem[&4], Abs::K(5));
+}
+
+#[test]
+fn computed_constant_becomes_direct() {
+    use relift_ir::{Builder, RegFile};
+
+    let img = Image::new(&[]);
+    let map = crate::io_map();
+    let st = State::unknown(0, ROOT_STACK);
+    let mut b = Builder::new(RegFile::new("test", &[]), Width::W32, 0);
+    let target = b.konst(Width::W32, 0x4200);
+    let block = b.finish(
+        1,
+        relift_ir::Exit {
+            next: relift_ir::Next::Dynamic(target),
+            flow: Flow::Jump,
+        },
+    );
+    let done = run(&img, &Facts::default(), &map, &block, &st);
+    assert!(matches!(done.exit, Exit::To(0x4200)));
 }
