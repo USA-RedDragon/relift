@@ -38,7 +38,12 @@ typedef struct bg_out {
 static uint8_t vram_at(const sms_vdp *v, uint32_t a) { return v->vram[a & 0x3FFFu]; }
 
 /* coverage: sms/modes vdp.ntsc vdp.pal */
-uint32_t sms_vdp_lines(const sms_vdp *v) { return v->pal ? 313u : 262u; }
+uint32_t sms_vdp_lines(const sms_vdp *v)
+{
+    if (v->pal)
+        return 313;
+    return v->mode == SMS_VDP_MS && sms_vdp_vlines(v) == 240 ? 263u : 262u;
+}
 
 uint32_t sms_vdp_vlines(const sms_vdp *v)
 {
@@ -593,7 +598,7 @@ void sms_vdp_run(sms_vdp *v, uint64_t last)
         v->hcounter += n;
         if (v->hcounter == SMS_VDP_LINE) {
             v->hcounter = 0;
-            if (++v->vcounter == sms_vdp_lines(v))
+            if (++v->vcounter >= sms_vdp_lines(v))
                 v->vcounter = 0;
         }
     }
@@ -605,7 +610,7 @@ static uint64_t next_line_start(const sms_vdp *v, uint32_t *line)
         *line = v->vcounter;
         return v->pos;
     }
-    *line = v->vcounter + 1 == sms_vdp_lines(v) ? 0 : v->vcounter + 1;
+    *line = v->vcounter + 1 >= sms_vdp_lines(v) ? 0 : v->vcounter + 1;
     return v->pos + (SMS_VDP_LINE - v->hcounter);
 }
 
@@ -629,7 +634,7 @@ uint64_t sms_vdp_next_irq(const sms_vdp *v)
         }
         if (line == vl + 1 && v->frame_enable)
             return at;
-        if (++line == lines)
+        if (++line >= lines)
             line = 0;
     }
     return UINT64_MAX;
@@ -638,7 +643,7 @@ uint64_t sms_vdp_next_irq(const sms_vdp *v)
 uint64_t sms_vdp_frame_edge(const sms_vdp *v)
 {
     uint32_t lines = sms_vdp_lines(v);
-    uint32_t ahead = (240u + lines - v->vcounter) % lines;
+    uint32_t ahead = v->vcounter >= lines ? 241u : (240u + lines - v->vcounter) % lines;
     uint64_t start = v->pos - v->hcounter + (uint64_t)ahead * SMS_VDP_LINE;
     if (start < v->pos)
         start += (uint64_t)lines * SMS_VDP_LINE;
@@ -666,7 +671,7 @@ uint8_t sms_vdp_vcounter(const sms_vdp *v)
     case 0xB:
         return (uint8_t)(vc <= 258 ? vc : vc - 57);
     case 0xE:
-        return (uint8_t)(vc <= 266 ? vc : vc - 56);
+        return (uint8_t)(vc <= 266 ? vc : vc - 57);
     default:
         return (uint8_t)(vc <= 242 ? vc : vc - 57);
     }

@@ -299,6 +299,8 @@ runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r1.b3
 runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.r1.b3
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r1.b3
 runtime/guests/sms/tests/tms9918_test.c	coverage-test	sms/modes	vdp.r1.b3
+runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.ntsc.224 vdp.ntsc.240 vdp.pal.224 vdp.pal.240
+runtime/guests/sms/tests/machine_test.c	coverage-test	sms/modes	vdp.ntsc.224 vdp.ntsc.240 vdp.pal.224 vdp.pal.240
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.m1010 vdp.m1100 vdp.r1.b6
 runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.r1.b6
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.m1010 vdp.m1100 vdp.r1.b6

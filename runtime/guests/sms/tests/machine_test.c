@@ -542,6 +542,75 @@ TEST(machine_psg_data_bytes_address_the_latched_volume_register)
     }
 }
 
+typedef struct vcounter_span {
+    unsigned first, last;
+} vcounter_span;
+
+static void check_extended_vcounter(sms_region region, unsigned lines, const vcounter_span *spans, size_t count)
+{
+    static const uint8_t cart[0x8000];
+    const sms_config cfg = {.system = SMS_SYSTEM_MS, .region = region, .mapper = SMS_MAPPER_SEGA};
+    sms_free(&m);
+    CHECK_EQ(sms_init(&m, &cfg, cart, sizeof cart), 0);
+    sms_out(&m, 0xbf, 6, 0);
+    sms_out(&m, 0xbf, 0x80, 0);
+    sms_out(&m, 0xbf, lines == 224 ? 0x50 : 0x48, 0);
+    sms_out(&m, 0xbf, 0x81, 0);
+    CHECK_EQ(sms_vdp_vlines(&m.vdp), lines);
+    unsigned line = 0;
+    for (size_t i = 0; i < count; ++i) {
+        for (unsigned expected = spans[i].first; expected <= spans[i].last; ++expected, ++line) {
+            uint64_t time = sms_cycle_of(&m, (uint64_t)line * SMS_VDP_LINE);
+            CHECK_EQ(sms_in(&m, 0x7e, time), expected);
+            uint64_t late = sms_cycle_of(&m, (uint64_t)line * SMS_VDP_LINE + 600u);
+            CHECK_EQ(sms_in(&m, 0x7e, late), expected);
+        }
+    }
+    CHECK_EQ(sms_in(&m, 0x7e, sms_cycle_of(&m, (uint64_t)line * SMS_VDP_LINE)), 0);
+    CHECK_EQ(sms_in(&m, 0x7e, sms_cycle_of(&m, (uint64_t)(line + 1u) * SMS_VDP_LINE)), 1);
+}
+
+TEST(machine_vcounter_ntsc_224_reads_every_line_and_wraps)
+{
+    static const vcounter_span spans[] = {{0, 0xea}, {0xe5, 0xff}};
+    check_extended_vcounter(SMS_REGION_NTSC_U, 224, spans, sizeof spans / sizeof spans[0]);
+}
+
+TEST(machine_vcounter_ntsc_240_includes_06_before_wrapping)
+{
+    static const vcounter_span spans[] = {{0, 0xff}, {0, 6}};
+    check_extended_vcounter(SMS_REGION_NTSC_U, 240, spans, sizeof spans / sizeof spans[0]);
+}
+
+TEST(machine_vcounter_pal_224_reads_every_line_and_wraps)
+{
+    static const vcounter_span spans[] = {{0, 0xff}, {0, 2}, {0xca, 0xff}};
+    check_extended_vcounter(SMS_REGION_PAL, 224, spans, sizeof spans / sizeof spans[0]);
+}
+
+TEST(machine_vcounter_pal_240_jumps_from_0a_to_d2)
+{
+    static const vcounter_span spans[] = {{0, 0xff}, {0, 0x0a}, {0xd2, 0xff}};
+    check_extended_vcounter(SMS_REGION_PAL, 240, spans, sizeof spans / sizeof spans[0]);
+}
+
+TEST(machine_vcounter_leaves_ntsc_240_on_the_extra_line)
+{
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0xbf, 6, 0);
+    sms_out(&m, 0xbf, 0x80, 0);
+    sms_out(&m, 0xbf, 0x48, 0);
+    sms_out(&m, 0xbf, 0x81, 0);
+    uint64_t extra = sms_cycle_of(&m, UINT64_C(262) * SMS_VDP_LINE);
+    CHECK_EQ(sms_in(&m, 0x7e, extra), 6);
+    sms_out(&m, 0xbf, 0x40, extra);
+    sms_out(&m, 0xbf, 0x81, extra);
+    CHECK_EQ(sms_vdp_vlines(&m.vdp), 192);
+    CHECK_EQ(sms_vdp_frame_edge(&m.vdp), UINT64_C(503) * SMS_VDP_LINE);
+    CHECK_EQ(sms_in(&m, 0x7e, sms_cycle_of(&m, UINT64_C(263) * SMS_VDP_LINE)), 0);
+    CHECK_EQ(sms_in(&m, 0x7e, sms_cycle_of(&m, UINT64_C(264) * SMS_VDP_LINE)), 1);
+}
+
 TEST(machine_vdp_counts_and_cpu_cycles_round_trip)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
