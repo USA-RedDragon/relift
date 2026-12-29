@@ -50,15 +50,35 @@ pub(super) struct Record {
     value: u32,
     inline_sampler: Option<[u32; 4]>,
     pub(super) planes: Option<PlaneSnapshot>,
-    indexed: bool,
+    indexed: Option<(u32, u32)>,
 }
 
 impl Record {
+    pub(super) fn indexed(offset: u32) -> Self {
+        Self::sampler_record(4, offset)
+    }
+
+    pub(super) fn layered() -> Self {
+        Self::sampler_record(5, 48)
+    }
+
+    fn sampler_record(version: u32, offset: u32) -> Self {
+        Self {
+            image: Path::default(),
+            sampler: Path::default(),
+            guard: 0,
+            value: 0,
+            inline_sampler: None,
+            planes: None,
+            indexed: Some((version, offset)),
+        }
+    }
+
     pub(super) fn emit(self, c: &mut String, row: usize) -> fmt::Result {
-        if self.indexed {
+        if let Some((version, offset)) = self.indexed {
             return writeln!(
                 c,
-                "    {{ .row = {row}, .version = 4, .sampler_vsharp = {{ .buffer_root_sgpr = 0, .index_sgpr = 4, .image_root_sgpr = 2, .image_byte_offset = 8 }} }},"
+                "    {{ .row = {row}, .version = {version}, .sampler_vsharp = {{ .buffer_root_sgpr = 0, .index_sgpr = 4, .image_root_sgpr = 2,  .image_byte_offset = {offset} }} }},"
             );
         }
         if let Some(p) = self.planes {
@@ -138,7 +158,7 @@ fn paths(
             value,
             inline_sampler: None,
             planes: None,
-            indexed: false,
+            indexed: None,
         },
         proof.spv,
     ))
@@ -370,7 +390,7 @@ pub(super) fn plane_snapshot(p: &[Inst]) -> Result<Record, String> {
         value: 0,
         inline_sampler: None,
         planes: Some(record),
-        indexed: false,
+        indexed: None,
     })
 }
 
@@ -629,7 +649,7 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
             value: 0,
             inline_sampler: Some(sampler),
             planes: None,
-            indexed: false,
+            indexed: None,
         },
         body,
     ))
@@ -702,18 +722,7 @@ pub(super) fn indexed_sampler(p: &[Inst]) -> Result<(Record, Vec<Inst>), String>
     }
     body.extend([*export, *end]);
     super::pixel::prove_inline_sampler(&body, 5)?;
-    Ok((
-        Record {
-            image: Path::default(),
-            sampler: Path::default(),
-            guard: 0,
-            value: 0,
-            inline_sampler: None,
-            planes: None,
-            indexed: true,
-        },
-        body,
-    ))
+    Ok((Record::indexed(8), body))
 }
 
 pub(super) fn joined(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
@@ -918,7 +927,7 @@ fn resolve_inner(
                         value,
                         inline_sampler: None,
                         planes: None,
-                        indexed: false,
+                        indexed: None,
                     },
                     body,
                 ));

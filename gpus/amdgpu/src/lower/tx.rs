@@ -130,6 +130,7 @@ pub(super) struct Tx {
     pub distance: Option<(u8, bool)>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
+    pub(super) pixel_sqrt: bool,
     pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
     pub(super) ps5_cos: bool,
@@ -248,6 +249,7 @@ impl Tx {
             flat_param0: o.flat_param0,
             distance: None,
             sample_rate: false,
+            pixel_sqrt: false,
             sqrt_fn: None,
             tables: BTreeMap::new(),
             ps5_cos: false,
@@ -1383,6 +1385,7 @@ impl Tx {
         let (dim, array) = match i.field("DIM") {
             Some(d @ (1 | 2)) => (d, 0),
             Some(5) if i.name() == "IMAGE_SAMPLE" && i.words() == 3 => (1, 1),
+            Some(5) if self.pixel_sqrt && i.name() == "IMAGE_LOAD" => (1, 1),
             _ => return unsupported(i, "sampled image dimension"),
         };
         let addr = i.raw[1] & 255;
@@ -1396,7 +1399,7 @@ impl Tx {
             let var = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
             self.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
             self.m.deco(var, DECO_BINDING, &[3 + self.plane_image]);
-            if self.planes {
+            if self.planes || self.pixel_sqrt {
                 self.plane_image += 1;
             }
             if i.name() == "IMAGE_GET_RESINFO" {
@@ -1417,6 +1420,20 @@ impl Tx {
                 let n = self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[size, c]);
                 self.set_vreg(dst + c, lane, n);
             }
+            return Ok(());
+        }
+        if self.pixel_sqrt && i.name() == "IMAGE_LOAD" {
+            const IMAGE: u16 = 100;
+            const IMAGE_FETCH: u16 = 95;
+            let view = self.m.emit(IMAGE, image, &[resource]);
+            let xy_layer = self.m.t_vec(self.u32t, 3);
+            let indices: [u32; 3] = std::array::from_fn(|k| self.vreg(addr + k as u32, lane));
+            let pos = self.m.emit(op::COMPOSITE_CONSTRUCT, xy_layer, &indices);
+            let rgba = self.m.t_vec(float, 4);
+            let texel = self.m.emit(IMAGE_FETCH, rgba, &[view, pos, LOD, lane]);
+            let red = self.m.emit(op::COMPOSITE_EXTRACT, float, &[texel, 0]);
+            let bits = self.u(red);
+            self.set_vreg(dst, lane, bits);
             return Ok(());
         }
         let mut components = Vec::new();
@@ -1803,8 +1820,10 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
     Ok(count)
 }
 
+mod layered;
 pub(super) mod projected;
 mod projected_proof;
+pub use layered::lower_layered_sample;
 mod vertex_batch;
 mod wave_launch;
 pub use vertex_batch::{
@@ -2172,6 +2191,7 @@ enum Variant {
     InlineTexture,
     InlineCurve,
     PlaneSnapshot,
+    LayeredSample,
     Live,
     VertexBatch { recorded: bool },
     Guarded,
@@ -2188,7 +2208,9 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
     let planes = matches!(variant, Variant::PlaneSnapshot);
-    let inline_texture = planes || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
+    let layered = matches!(variant, Variant::LayeredSample);
+    let inline_texture =
+        planes || layered || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
     let live_view = matches!(
         variant,
         Variant::Live | Variant::Guarded | Variant::GuardedProjected
@@ -2333,7 +2355,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     if (needs_projection || position_discard || observes_mask) && !projected {
         return form("ps5: observable guest wave placement requires a launch map");
     }
-    if o.wave64 && !point && !projected {
+    if o.wave64 && !point && !projected && !layered {
         if projects_masks {
             return form("ps5: observable guest wave placement requires a launch map");
         }
@@ -2477,6 +2499,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.combined_sampler = (joined || point || center || inline_texture) && o.combined_sampler;
     t.implicit_sampler = inline_texture;
     t.planes = planes;
+    t.pixel_sqrt = layered;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();
@@ -2506,7 +2529,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         None
     };
     let mut plane_offset = 0;
-    let plane_data = if planes {
+    let plane_data = if planes || layered {
         let len = t.m.c_u32(128);
         let arr = t.m.id();
         inst(&mut t.m.types, op::TYPE_ARRAY, &[arr, t.u32t, len]);
@@ -2525,6 +2548,13 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     let mut quad_lane = 0;
     if !o.known_answer && !packed {
         t.graphics_inputs(o)?;
+        if layered {
+            let zero = t.cu(0);
+            let ptr =
+                t.m.emit(op::ACCESS_CHAIN, t.pword, &[plane_data, zero, zero]);
+            let value = t.m.emit(op::LOAD, t.u32t, &[ptr]);
+            t.set_sreg(107, value);
+        }
         if quad {
             quad_lane = t.check_quad_layout(!joined && p.iter().any(super::quad_permutation));
         }

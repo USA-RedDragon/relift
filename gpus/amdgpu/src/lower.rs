@@ -74,9 +74,9 @@ mod tx;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::{
     WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS, check_vertex_exports,
-    lower_inline_prefetched_texture, lower_plane_snapshot, lower_ps5_distance, lower_ps5_live_v1,
-    lower_ps5_live_v2, lower_ps5_live_v2_with_table, lower_ps5_recorded_vertex_batch,
-    vertex_reader,
+    lower_inline_prefetched_texture, lower_layered_sample, lower_plane_snapshot,
+    lower_ps5_distance, lower_ps5_live_v1, lower_ps5_live_v2, lower_ps5_live_v2_with_table,
+    lower_ps5_recorded_vertex_batch, vertex_reader,
 };
 mod valu;
 mod vmem;

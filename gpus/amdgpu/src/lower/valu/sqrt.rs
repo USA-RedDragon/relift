@@ -16,8 +16,8 @@ impl Tx {
         if i.isa != Isa::Ps5
             || self.half_mode != 0xc0
             || self.ieee
-            || !compute
-            || !(plain || scaled)
+            || !(compute && (plain || scaled)
+                || self.pixel_sqrt && self.stage == Stage::Pixel && plain)
         {
             return unsupported(i, "requires guarded wave64 c0 VGPR or SDWA NEG x2");
         }

@@ -735,7 +735,7 @@ impl Catalog {
             && (users == 2 || users == 5 && sh[&10] & (1 << 21) != 0)
             && colour == 4
             && mode == 0xc0000
-            && inputs == 2
+            && (inputs == 2 || users == 5 && inputs == 0x302)
             && declared == 2
             && wave == 64
             && ctx[&0x1b8] == 1 << 24
@@ -743,7 +743,10 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
         {
             let planes = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ");
-            let (record, body) = if users == 5 {
+            let layered = inputs == 0x302;
+            let (record, body) = if layered {
+                (indirect::Record::layered(), program.to_vec())
+            } else if users == 5 {
                 indirect::indexed_sampler(&program)?
             } else if planes {
                 (indirect::plane_snapshot(&program)?, program.to_vec())
@@ -776,7 +779,10 @@ impl Catalog {
             options.color_format = colour;
             options.combined_sampler = true;
             if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
-                let spv = if planes {
+                let spv = if layered {
+                    options.wave64 = true;
+                    relift_gpu_amdgpu::lower::lower_layered_sample(&body, &options)
+                } else if planes {
                     relift_gpu_amdgpu::lower::lower_plane_snapshot(&body, &options)
                 } else {
                     relift_gpu_amdgpu::lower::lower_inline_prefetched_texture(&body, &options)

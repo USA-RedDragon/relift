@@ -1004,6 +1004,145 @@ fn pixel_size_waits_for_the_older_load_before_converting() {
     }
 }
 
+fn layered_sample_program(mask: u32, gain: f32) -> Vec<u32> {
+    let load = |op: u32, dst: u32, base: u32, off: u32| {
+        [
+            0xf400_0000 | op << 18 | dst << 6 | (base / 2),
+            125 << 25 | off,
+        ]
+    };
+    let mov = |dst: u32, src: u32| 0xbe80_0300 | dst << 16 | src;
+    let unary = |op: u32, dst: u32, src: u32| 0x7e00_0000 | dst << 17 | op << 9 | src;
+    let binary = |op: u32, dst: u32, a: u32, b: u32| op << 25 | dst << 17 | b << 9 | a;
+    let interp =
+        |d: u32, a: u32, c: u32, p: u32| 0xc800_0000 | d << 18 | p << 16 | a << 10 | c << 8 | p;
+    let mut code = vec![0xbfa0_0001];
+    code.extend(load(3, 8, 2, 8));
+    code.push(0xbf8c_c07f);
+    code.extend(load(0, 107, 8, 0));
+    code.extend([mov(124, 5), mov(5, 15)]);
+    code.extend(load(1, 6, 2, 40));
+    code.extend([0x8f6a_8404, mov(4, 14)]);
+    code.extend(load(2, 16, 0, 0));
+    code.extend([mov(0, 10), mov(1, 11), 0xbf8c_c07f]);
+    code.extend([0xf428_0208, 106 << 25]);
+    code.extend(load(3, 24, 2, 48));
+    code.extend([mov(2, 12), mov(3, 13), 0xbe94_047e, 0xbefe_0a7e]);
+    code.extend([unary(8, 4, 107), unary(8, 5, 258), unary(8, 6, 259)]);
+    code.extend([interp(2, 1, 0, 0), interp(3, 1, 1, 0)]);
+    code.extend([
+        binary(27, 7, 159, 4),
+        binary(27, 5, 191, 5),
+        binary(27, 6, 191, 6),
+    ]);
+    code.extend([interp(2, 1, 0, 1), interp(3, 1, 1, 1), interp(0, 0, 3, 0)]);
+    code.extend([0xf000_0128, 0x605, 0xbf8c_c07f, 0xf080_0f08, 0x0046_0202]);
+    code.extend([interp(0, 0, 3, 1), 0xbf8c_3f71]);
+    code.extend([0xd541_0001, 244 | 262 << 9 | 243 << 18, 0xbf8c_3f70]);
+    code.extend([binary(8, 0, 261, 0), binary(3, 5, 249, 1), 0x3686_06f2]);
+    code.extend([0xd54a_0001, 255 | 242 << 9 | 257 << 18, mask]);
+    code.extend([unary(51, 5, 261), 0xd51f_0001, 257 | 261 << 9 | 2 << 29]);
+    for dst in [2, 3, 4, 0] {
+        code.extend([binary(32, dst, 257, dst), gain.to_bits()]);
+    }
+    code.extend([binary(47, 1, 258, 3), binary(47, 0, 260, 0)]);
+    code.extend([0xbefe_0414, 0xf800_1c0f, 1, 0xbf81_0000]);
+    code
+}
+
+#[test]
+fn layered_sample_refuses_unproved_inputs() {
+    let p = layered_sample_program(0x7fff_ffff, 0.25);
+    let launch = [0x302, 0x302, 5, 0x2c0000, 1 << 24, 2];
+    let mut lane = p.clone();
+    let wqm = p.iter().position(|&word| word == 0xbefe_0a7e).unwrap();
+    lane.insert(wqm + 1, 0x7e14_0502);
+    assert!(catalog_inputs(&lane, 4, launch).is_err());
+    for (k, bad) in [
+        (0, 2),
+        (1, 0x102),
+        (2, 4),
+        (3, 0xc0000),
+        (3, 0xac0000),
+        (3, 0x2f0000),
+        (4, 0),
+        (5, 1),
+        (5, 0x8002),
+    ] {
+        let mut regs = launch;
+        regs[k] = bad;
+        assert!(catalog_inputs(&p, 4, regs).is_err(), "launch {k}={bad}");
+    }
+    for (word, flips) in [
+        (0xfa00_0008, 4u32),
+        (0xfa00_0028, 8),
+        (0xfa00_0030, 16),
+        (0xbefc_0305, 1),
+        (0xbe94_047e, 2),
+        (0xbefe_0a7e, 2),
+        (0x8f6a_8404, 1 << 8),
+        (0x7e08_106b, 1),
+        (0x7e0a_1102, 1),
+        (0x7e0c_1103, 2),
+        (0xc808_0400, 0x501),
+        (0xc80d_0501, 0x501),
+        (0xc800_0300, 0x501),
+        (0x360e_089f, 1),
+        (0x360a_0abf, 1),
+        (0x360c_0cbf, 1),
+        (0xf000_0128, 0x83ff_fff8),
+        (0x0000_0605, 0x8001_0101),
+        (0xf080_0f08, 0x83ff_fff8),
+        (0x0046_0202, 0x8021_0101),
+        (0xbf8c_3f71, 2),
+        (0x3686_06f2, 0x3181_0101),
+        (0x7e0a_6705, 0x101),
+        (0x4000_0101, 0x201),
+        (0xbefe_0414, 2),
+        (0xf800_1c0f, 0x1c11),
+    ] {
+        let k = p
+            .iter()
+            .position(|&x| x == word)
+            .expect("authored operation");
+        for bit in 0..32 {
+            if flips & (1u32 << bit) == 0 {
+                continue;
+            }
+            let mut bad = p.clone();
+            bad[k] ^= 1 << bit;
+            assert!(
+                catalog_inputs(&bad, 4, launch).is_err(),
+                "operation {k} bit {bit}"
+            );
+        }
+    }
+}
+
+#[test]
+fn layered_sample_snapshot() {
+    let words = layered_sample_program(0x7fff_ffff, 0.125);
+    let c = catalog_inputs(&words, 4, [0x302, 0x302, 5, 0x2c0000, 1 << 24, 2]).unwrap();
+    let mut paths = String::new();
+    c.emit_indirect(&mut paths).unwrap();
+    assert!(paths.contains(".version = 5"));
+    let mut rows = String::new();
+    c.emit(&mut rows).unwrap();
+    rows.push_str(&paths);
+    assert_eq!(
+        rows,
+        include_str!("../../../../../../runtime/guests/orbis/tests/layered_sampler_spv.inc")
+    );
+    let (_, (_, shader)) = c.entries.first_key_value().unwrap();
+    for binding in [3, 4] {
+        assert!(
+            shader
+                .windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [33, binding])
+        );
+    }
+}
+
 fn indexed_sampler_pixels(alpha: bool) -> Vec<u32> {
     let mut p = vec![
         0xbfa00002, 0xbefc0305, 0x8f6a8404, 0xf4080100, 0xfa000000, 0xbf8cc07f, 0xf4280202,
@@ -1079,6 +1218,16 @@ fn indexed_sampler_requires_proven_scalar_and_lane_dependencies() {
 #[test]
 fn indexed_sampler_alpha_only() {
     indexed_sampler_catalog(&indexed_sampler_pixels(true)).unwrap();
+}
+
+#[test]
+fn indexed_sampler_offset_does_not_select_version() {
+    let mut text = String::new();
+    super::indirect::Record::indexed(48)
+        .emit(&mut text, 0)
+        .unwrap();
+    assert!(text.contains(".version = 4"));
+    assert!(text.contains(".image_byte_offset = 48"));
 }
 
 #[test]
