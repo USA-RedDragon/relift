@@ -290,6 +290,8 @@ guests/sms/tools/tests/relift_smsrom.rs	coverage-test	sms/modes	mem.header.regio
 guests/sms/tools/tests/relift_smsrom.rs	coverage-test	sms/modes	mem.header.size.a mem.header.size.b mem.header.size.c mem.header.size.d mem.header.size.e mem.header.size.f mem.header.size.0 mem.header.size.1 mem.header.size.2 mem.cmheader.7fe0 mem.cmheader.7fe1 mem.cmheader.7fe2 mem.cmheader.7fe3 mem.cmheader.7fe4 mem.cmheader.7fe5 mem.cmheader.7fe6 mem.cmheader.7fe8
 guests/sms/formats/src/codemasters.rs	coverage	sms/modes	mem.cmheader.7fe0 mem.cmheader.7fe1 mem.cmheader.7fe2 mem.cmheader.7fe3 mem.cmheader.7fe4 mem.cmheader.7fe5 mem.cmheader.7fe6 mem.cmheader.7fe8
 runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm
+runtime/guests/sms/psg.c	coverage	sms/modes	snd.psg.noise snd.psg.vol
+runtime/guests/sms/tests/machine_test.c	coverage-test	sms/modes	snd.psg.noise snd.psg.vol
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.r0.b6 vdp.r0.b7 vdp.scroll.v
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.mode1 vdp.mode3

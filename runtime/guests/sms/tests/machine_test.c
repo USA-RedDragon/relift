@@ -348,6 +348,119 @@ TEST(machine_pause_raises_the_nmi_at_the_frame_edge_it_is_first_held)
     CHECK(!m.nmi);
 }
 
+static void psg_noise_expect_stream(unsigned spacing, uint32_t asserted, unsigned start)
+{
+    for (unsigned tick = 0; tick < 32u * spacing; ++tick) {
+        sms_psg_sample s;
+        sms_psg_catch_up(&m.psg, (uint64_t)(start + tick + 1u) * SMS_PSG_DIV);
+        CHECK_EQ(sms_psg_drain(&m.psg, &s, 1), 1);
+        CHECK_EQ(s.att[3], (asserted & (UINT32_C(1) << (tick / spacing))) ? 2 : 15);
+        CHECK_EQ(s.att[0] & s.att[1] & s.att[2], 15);
+    }
+}
+
+TEST(machine_psg_noise_ports_follow_all_control_modes_and_rates)
+{
+    static const uint32_t asserted[2][2] = {
+        {UINT32_C(0x80008000), UINT32_C(0x90008000)},
+        {UINT32_C(0x20004000), UINT32_C(0x30004000)},
+    };
+    static const unsigned spacing[] = {32, 64, 128, 74};
+    for (unsigned profile = 0; profile < 3; ++profile) {
+        bool ti = profile == 2;
+        for (unsigned control = 0; control < 8; ++control) {
+            boot(profile == 1 ? SMS_SYSTEM_GG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+            if (ti)
+                sms_psg_reset_variant(&m.psg, false, SMS_PSG_TI);
+            sms_out(&m, 0x7f, 0xf2, 0);
+            sms_out(&m, 0x7f, 0xc5, 0);
+            sms_out(&m, 0x7f, 0x02, 0);
+            sms_out(&m, 0x7f, (uint8_t)(0xe0u | control), 0);
+            unsigned period = spacing[control & 3u];
+            uint32_t bits = asserted[ti][control >> 2];
+            psg_noise_expect_stream(period, bits, 0);
+            unsigned repeat = 33u * period;
+            sms_psg_sample phase[128];
+            sms_psg_catch_up(&m.psg, (uint64_t)repeat * SMS_PSG_DIV);
+            CHECK_EQ(sms_psg_drain(&m.psg, phase, 128), period);
+            uint16_t seed = ti ? 0x4000 : 0x8000;
+            CHECK(m.psg.s.noise.lfsr != seed);
+            sms_out(&m, 0x7f, (uint8_t)(0x68u | control), (uint64_t)repeat * SMS_PSG_DIV);
+            CHECK_EQ(m.psg.s.noise.lfsr, seed);
+            psg_noise_expect_stream(period, bits, repeat);
+        }
+    }
+}
+
+TEST(machine_psg_noise_rate_three_tracks_a_second_tone2_pitch)
+{
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0x7f, 0xf2, 0);
+    sms_out(&m, 0x7f, 0xc7, 0);
+    sms_out(&m, 0x7f, 0x03, 0);
+    sms_out(&m, 0x7f, 0xe7, 0);
+    psg_noise_expect_stream(110, UINT32_C(0x90008000), 0);
+}
+
+static void psg_set_slow_tones_and_periodic_noise(void)
+{
+    for (unsigned ch = 0; ch < 3; ++ch) {
+        sms_out(&m, 0x7f, (uint8_t)(0x8fu | (ch << 5)), 0);
+        sms_out(&m, 0x7f, 0x3f, 0);
+    }
+    sms_out(&m, 0x7f, 0xe0, 0);
+}
+
+TEST(machine_psg_attenuation_matches_voltage_ladder_on_every_channel)
+{
+    static const double ratio[] = {1.0, 0.794328, 0.630957, 0.501187, 0.398107, 0.316228,
+                                   0.251189, 0.199526, 0.158489, 0.125893, 0.100000, 0.079433,
+                                   0.063096, 0.050119, 0.039811, 0.0};
+    for (unsigned profile = 0; profile < 2; ++profile) {
+        for (unsigned channel = 0; channel < 4; ++channel) {
+            boot(profile ? SMS_SYSTEM_GG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+            psg_set_slow_tones_and_periodic_noise();
+            sms_psg_catch_up(&m.psg, 480u * SMS_PSG_DIV);
+            sms_psg_sample history[480];
+            CHECK_EQ(sms_psg_drain(&m.psg, history, 480), 480);
+            for (unsigned a = 0; a < 16; ++a) {
+                uint64_t when = (480u + a) * SMS_PSG_DIV;
+                sms_out(&m, 0x7f, (uint8_t)(0x90u | (channel << 5) | a), when);
+                sms_psg_catch_up(&m.psg, when + SMS_PSG_DIV);
+                sms_psg_sample s;
+                CHECK_EQ(sms_psg_drain(&m.psg, &s, 1), 1);
+                for (unsigned ch = 0; ch < 4; ++ch)
+                    CHECK_EQ(s.att[ch], ch == channel ? a : 15);
+                if (a == 15) {
+                    CHECK(s.left == 0.0 && s.right == 0.0);
+                } else {
+                    double ideal = ratio[a] / 4.0;
+                    CHECK(s.left >= ideal * 0.988 && s.left <= ideal * 1.012);
+                    CHECK(s.right >= ideal * 0.988 && s.right <= ideal * 1.012);
+                }
+            }
+        }
+    }
+}
+
+TEST(machine_psg_raw_mix_sums_four_independent_attenuations)
+{
+    static const unsigned levels[] = {0, 3, 6, 9};
+    for (unsigned profile = 0; profile < 2; ++profile) {
+        boot(profile ? SMS_SYSTEM_GG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        psg_set_slow_tones_and_periodic_noise();
+        for (unsigned ch = 0; ch < 4; ++ch)
+            sms_out(&m, 0x7f, (uint8_t)(0x90u | (ch << 5) | levels[ch]), 0);
+        sms_psg_catch_up(&m.psg, 481u * SMS_PSG_DIV);
+        sms_psg_sample s[481];
+        CHECK_EQ(sms_psg_drain(&m.psg, s, 481), 481);
+        for (unsigned ch = 0; ch < 4; ++ch)
+            CHECK_EQ(s[480].att[ch], levels[ch]);
+        CHECK(s[480].left > 0.464 && s[480].left < 0.476);
+        CHECK(s[480].right > 0.464 && s[480].right < 0.476);
+    }
+}
+
 TEST(machine_th_rising_latches_the_h_counter)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
