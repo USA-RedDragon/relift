@@ -3,7 +3,7 @@
 //! Use the VOP3a CLAMP field definition, not the conflicting §6 overview.
 //! LLVM SIFoldOperands and Mesa ACO treat OMOD as unsafe for signed
 //! zeros. Native gfx1036 normalizes zero before scaling and at CLAMP,
-//! not after scaling. No PS4 was measured.
+//! not after scaling.
 use super::{Module, op};
 use relift_gpu_nv::spirv::glsl;
 

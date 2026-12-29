@@ -1301,6 +1301,25 @@ fn ps4_gnm_fields() {
 /// negative denorms flush to -0. Other finite differences are positive.
 /// For NaN arithmetic only the class, not a payload, is specified here.
 fn single(stripe: u32, part: u32) -> Vec<u32> {
+    if part >= 5 {
+        let index = (part - 5) * 48 + stripe;
+        let (op, x, y) = [
+            (0x103, 0x80000000, 0x80000000),
+            (0x104, 0x80000000, 0x00000000),
+            (0x105, 0x00000000, 0x80000000),
+            (0x108, 0x80000000, 0x3f800000),
+            (0x10d, 0x80000000, 0x3f800000),
+            (0x10e, 0x80000000, 0xbf800000),
+            (0x10f, 0x80000000, 0x3f800000),
+            (0x110, 0x80000000, 0xbf800000),
+            (0x1a1, 0x80000000, 0x00000000),
+            (0x1a2, 0x80000000, 0x00000000),
+            (0x1a3, 0x80000000, 0x00000000),
+            (0x1a4, 0x80000000, 0x00000000),
+        ][index as usize / 8];
+        let expected = if index & 7 == 0 { 0x80000000 } else { 0 };
+        return check_single_bits(index, op, x, y, expected);
+    }
     if part == 4 {
         return signed_zero(stripe);
     }
@@ -1474,6 +1493,10 @@ fn signed_zero(stripe: u32) -> Vec<u32> {
     } else {
         expected[stripe as usize & 3]
     };
+    check_single_bits(stripe, op, x, y, result)
+}
+
+fn check_single_bits(stripe: u32, op: u32, x: u32, y: u32, result: u32) -> Vec<u32> {
     vec![
         0x7e0002f2,
         0x7e020280,
@@ -1482,7 +1505,7 @@ fn signed_zero(stripe: u32) -> Vec<u32> {
         0x7e0602ff,
         y,
         0xd0000005 | (op << 17) | ((stripe & 4) << 9),
-        0x102 | if op == 0x1a1 { 0 } else { 0x103 << 9 } | ((stripe & 3) << 27),
+        0x102 | if op >= 0x1a1 { 0 } else { 0x103 << 9 } | ((stripe & 3) << 27),
         0x7d040aff,
         result,
         0x00000080,
@@ -1490,6 +1513,13 @@ fn signed_zero(stripe: u32) -> Vec<u32> {
         0x00010100,
         0xbf810000,
     ]
+}
+
+#[test]
+fn ps4_gnm_console_zero() {
+    for part in [5, 6] {
+        show(Scene::Single(part));
+    }
 }
 
 #[test]
@@ -1789,6 +1819,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Unary(0) => "ps4-unary",
         Scene::Wide(0) => "ps4-wide",
         Scene::Packed(_) => "ps4-packed",
+        Scene::Single(5 | 6) => "ps4-console-zero",
         Scene::Single(_) => "ps4-single",
         Scene::Fields(_) => "ps4-fields",
         Scene::Wide(_) => "ps4-wide-more",
