@@ -10546,6 +10546,33 @@ TEST(orbis_ps4_r2_module_status)
         CHECK_EQ(H1(api, ids[i]), UINT32_C(0x805a1001));
 }
 
+TEST(orbis_ps4_r2_audio_state)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H0("sceAudioOutInit"), 0);
+    const uint64_t h = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
+    CHECK(h && h <= INT32_MAX);
+    for (unsigned i = 0; i < 2; ++i) {
+        uint8_t expected[48], actual[48];
+        memset(expected, i ? 0x5a : 0xa5, sizeof expected);
+        CHECK(rl_orbis_write(DATA, expected, sizeof expected));
+        CHECK_EQ(H2("sceAudioOutGetPortState", h, DATA + 8), 0);
+        const uint8_t port[16] = { 0x83, 0, 2, expected[11], 255, 255, 3 };
+        memcpy(expected + 8, port, sizeof port);
+        CHECK(rl_orbis_read(DATA, actual, sizeof actual));
+        CHECK_EQ(memcmp(expected, actual, sizeof actual), 0);
+        memset(expected, i ? 0x5a : 0xa5, sizeof expected);
+        CHECK(rl_orbis_write(DATA, expected, sizeof expected));
+        CHECK_EQ(H1("sceAudioOutGetSystemState", DATA + 8), 0);
+        const uint32_t bits = UINT32_C(0xc28c0000);
+        memcpy(expected + 8, &bits, sizeof bits);
+        CHECK(rl_orbis_read(DATA, actual, sizeof actual));
+        CHECK_EQ(memcmp(expected, actual, sizeof actual), 0);
+    }
+    CHECK_EQ(H1("sceAudioOutClose", h), 0);
+}
+
 typedef struct rtc_unit_case {
     const char *name, *nid;
     uint64_t scale;
@@ -16568,14 +16595,12 @@ static int ps4_audio_state_child(void *arg)
 {
     unsigned mode = *(unsigned *)arg;
     const char *port = "sceAudioOutGetPortState", *system = "sceAudioOutGetSystemState";
-    const char *allow = mode == 1 ? "" : mode == 2 ? "sceAudioOutGetPortStateOther" :
-                        mode == 3 ? port : mode == 4 ? system : "sceAudioOutGetPortState,sceAudioOutGetSystemState";
-    if (setenv("RELIFT_ORBIS_ASSUME", allow, 1))
+    if (unsetenv("RELIFT_ORBIS_ASSUME"))
         return 80;
     g_c = boot_profile(NULL, false);
     if (!g_c || (mode != 5 && H0("sceAudioOutInit")))
         return 81;
-    if (mode == 3 || mode == 5)
+    if (mode == 5)
         return H1(system, 0);
     uint64_t h = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
     uint64_t p = scratch();
@@ -16584,9 +16609,9 @@ static int ps4_audio_state_child(void *arg)
     if (!h || h > INT32_MAX || !p || !rl_orbis_write(p, guard, sizeof guard))
         return 82;
     if (mode == 6)
-        return H1(system, p + 8);
+        return H1(system, UINT64_MAX);
     if (mode == 7)
-        return H2(port, h, p + 8);
+        return H2(port, h, UINT64_MAX);
     if (mode == 8)
         return H2(port, UINT32_MAX, 0);
     if (mode == 9)
@@ -16598,7 +16623,7 @@ static int ps4_audio_state_child(void *arg)
     return 43;
 }
 
-TEST(orbis_ps4_audio_state_only_replays_opted_in_refusals)
+TEST(orbis_ps4_audio_state_measured_refusals)
 {
     const char *ids[] = { "GrQ9s4IrNaQ", "R5hemoKKID8" };
     for (unsigned i = 0; i < 2; ++i) {
@@ -16607,15 +16632,13 @@ TEST(orbis_ps4_audio_state_only_replays_opted_in_refusals)
         const rl_orbis_hle *h = rl_orbis_hle_find(nid);
         CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && h->library && !strcmp(h->library, "libSceAudioOut"));
     }
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i = 0; i <= 5; ++i) {
         char out[8192];
-        int rc = in_child(ps4_audio_state_child, &i, out, sizeof out);
+        unsigned mode = i ? i + 4 : 0;
+        int rc = in_child(ps4_audio_state_child, &mode, out, sizeof out);
         CHECK_EQ(rc, i ? 70 : 43);
-        CHECK(strstr(out, i == 3 || i == 5 || i == 6 ? "sceAudioOutGetSystemState" : "sceAudioOutGetPortState"));
-        if (!i) {
-            CHECK(strstr(out, "sceAudioOutGetSystemState"));
-            CHECK(strstr(out, "not measured on a console"));
-        }
+        if (i)
+            CHECK(strstr(out, mode <= 6 ? "sceAudioOutGetSystemState" : "sceAudioOutGetPortState"));
     }
 }
 
