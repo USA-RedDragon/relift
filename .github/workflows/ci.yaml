@@ -642,7 +642,7 @@ jobs:
 
   tests-segacd-peripherals:
     name: Sega CD native peripheral tests
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       RELIFT_CI: '1'
@@ -660,7 +660,13 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install SDL3, Xvfb and native build tools
-        run: scripts/ci/apt-install.sh clang lld llvm gcc ninja-build pkg-config python3 ripgrep libsdl3-dev xvfb
+        run: |
+          . /etc/os-release
+          if ! dpkg --compare-versions "$VERSION_ID" ge 26.04; then
+            echo "Sega CD native peripherals require Ubuntu 26.04 or newer for libsdl3-dev" >&2
+            exit 1
+          fi
+          scripts/ci/apt-install.sh clang lld llvm gcc ninja-build pkg-config python3 ripgrep libsdl3-dev xvfb
 
       - name: Install the pinned Zig
         uses: ./.github/actions/install-zig
