@@ -860,6 +860,50 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     return !rl_vkdev_result(j->EndCommandBuffer(cmd));
 }
 
+static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_t *before,
+                           const uint8_t *after, uint8_t *tile)
+{
+    const uint32_t size = 65536;
+    uint8_t *next = tile + size;
+    for (uint32_t top = 0; top < a->height; top += 128) {
+        for (uint32_t left = 0; left < a->width; left += 128) {
+            uint64_t offset;
+            if (!rl_orbis_gfx10_offset(a->mode, 4, a->pitch / 4, left, top, a->pipe_bank_xor, &offset))
+                return false;
+            uint64_t base = offset & ~UINT64_C(65535);
+            if (a->address > UINT64_MAX - base - (size - 1))
+                return false;
+            uint64_t addr = a->address + base;
+            uint32_t w = a->width - left < 128 ? a->width - left : 128;
+            uint32_t h = a->height - top < 128 ? a->height - top : 128;
+            if (!after) {
+                if (!p->read(addr, tile, size))
+                    return false;
+            } else if (w != 128 || h != 128) {
+                memset(tile, 0, 2 * size);
+            }
+            for (uint32_t y = top; y < top + h; y++) {
+                for (uint32_t x = left; x < left + w; x += 4) {
+                    if (!rl_orbis_gfx10_offset(a->mode, 4, a->pitch / 4, x, y, a->pipe_bank_xor, &offset))
+                        return false;
+                    size_t i = ((size_t)y * a->width + x) * 4;
+                    size_t bytes = left + w - x < 4 ? (left + w - x) * 4 : 16;
+                    size_t at = offset - base;
+                    if (!after)
+                        memcpy(before + i, tile + at, bytes);
+                    else {
+                        memcpy(tile + at, before + i, bytes);
+                        memcpy(next + at, after + i, bytes);
+                    }
+                }
+            }
+            if (after && memcmp(tile, next, size) && p->publish(addr, tile, next, size, false))
+                return false;
+        }
+    }
+    return true;
+}
+
 /** @brief Each R_X row starts with four adjacent 32-bit elements.
  * BC rows have 16 contiguous bytes. Guest accesses are outside the Vulkan
  * read guard and omit unchanged bytes. */
@@ -867,6 +911,16 @@ static bool transfer(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_
                      uint32_t origin_x, uint32_t origin_y)
 {
     uint32_t bpp = a->bytes_per_pixel;
+    if (p->publish && a->mode == RL_ORBIS_64KB_R_X && bpp == 4 && !origin_x && !origin_y &&
+        a->width <= a->pitch / 4 && a->height <= UINT32_MAX - 128) {
+        uint8_t *tile = malloc(after ? 131072 : 65536);
+        if (tile) {
+            bool ok = transfer_tiles(p, a, before, after, tile);
+            free(tile);
+            if (ok || after)
+                return ok;
+        }
+    }
     for (uint32_t y = 0; y < a->height; y++) {
         for (uint32_t x = 0; x < a->width;) {
             uint64_t offset = (uint64_t)y * a->pitch + x * bpp;

@@ -781,6 +781,75 @@ static float rectangle_sample(unsigned word)
     return value;
 }
 
+static unsigned tile_reads, tile_writes;
+
+static bool read_tile(uint64_t addr, void *dst, size_t n)
+{
+    tile_reads++;
+    return read_mem(addr, dst, n);
+}
+
+static bool write_tile(uint64_t addr, const void *src, size_t n)
+{
+    tile_writes++;
+    return rectangle_write(addr, src, n);
+}
+
+static const char *merge_tile(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    if (locked || addr != BASE + 65536 || n != 65536)
+        return "unexpected tile";
+    tile_writes++;
+    uint8_t *live = (uint8_t *)g_mem + 65536;
+    live[0] = 13;
+    live[4] = 37;
+    for (size_t i = 0; i < n; i++)
+        if (before[i] != after[i])
+            live[i] = after[i];
+    return NULL;
+}
+
+TEST(pm4_gfx10_tile_alpha)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_tile;
+    p->write = write_tile;
+    p->publish = merge_tile;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 128, .height = 128,
+                    .max_depth = 1, .right = 128, .bottom = 128 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    d.color[0].image = (rl_orbis_attachment){ BASE + 65536, 128, 128, 512, 4, RL_ORBIS_64KB_R_X, 0, 128 };
+    d.color[0].write_mask = 8;
+    uint32_t *tile = g_mem + 16384;
+    for (unsigned i = 0; i < 16384; i++)
+        tile[i] = i | (i == 1 ? 0xff000000u : 0);
+    tile_reads = tile_writes = 0;
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    fprintf(stderr, "alpha tile: %u reads %u writes\n", tile_reads, tile_writes);
+    CHECK_EQ(tile_writes, 1);
+    CHECK_EQ(tile_reads, 1);
+    for (unsigned i = 0; i < 16384; i++)
+        CHECK_EQ(tile[i], 0xff000000u | (i == 0 ? 13 : i == 1 ? 37 : i));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(tile_writes, 1);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_rectangle_partial_vertex_wait)
 {
     CHECK(rl_orbis_draw_require());
