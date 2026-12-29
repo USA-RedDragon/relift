@@ -1655,3 +1655,80 @@ COMPUTE_RANGE_CASE(exceeds_window, 9)
 COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 
 #undef COMPUTE_RANGE_CASE
+
+static void compute_distinct_guest_views(bool bind_both)
+{
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    const uint64_t page = RL_ORBIS_PAGE, io = UINT64_C(0x400000000), a = io + page, b = a + page;
+    const uint32_t prot = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(io, page, 3), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(0, 8 * page, page, page, 12, io), 0);
+    uint64_t offset = rl_orbis_ld64(io);
+    CHECK(rl_orbis_write(io, &a, sizeof a));
+    CHECK_EQ(rl_orbis_direct_map(io, page, prot, 0x10, offset, page), 0);
+    CHECK(rl_orbis_write(io, &b, sizeof b));
+    CHECK_EQ(rl_orbis_direct_map(io, page, prot, 0x10, offset, page), 0);
+    CHECK_EQ(rl_orbis_ld64(io), b);
+    const uint64_t first = a + 32, dest = (bind_both ? b : a) + 64;
+    uint32_t expected[RL_ORBIS_PAGE / 4], got[RL_ORBIS_PAGE / 4];
+    for (size_t i = 0; i < sizeof expected / sizeof *expected; ++i)
+        expected[i] = 0x7abc0000u + (uint32_t)i;
+    CHECK(rl_orbis_write(a, expected, sizeof expected));
+    CHECK(rl_orbis_read(b, got, sizeof got));
+    CHECK(memcmp(got, expected, sizeof got) == 0);
+    const uint32_t commands[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, 0x8c,
+        SH(0x240, 6), (uint32_t)dest, dest >> 32, (uint32_t)first, first >> 32, 0, 0,
+    };
+    rl_orbis_compute k = {
+        .code = one_code, .code_bytes = sizeof one_code, .spv = one_spv, .spv_bytes = sizeof one_spv,
+        .rsrc2 = 0x8c, .threads = {1, 1, 1}, .rsrc1_mode = 0xc0000, .wave64 = true,
+        .view_abi = 2, .pointer_pair = 3,
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){0});
+    CHECK(p != NULL);
+    p->read = read_retry;
+    p->write = rl_orbis_compute_view_write_locked;
+    p->publish = rl_orbis_compute_publish;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    CHECK(rl_orbis_compute_bind(&k, p, &d) == NULL);
+    const char *why = rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes);
+    if (why)
+        fprintf(stderr, "view lock refused: %s\n", why);
+    CHECK(why == NULL);
+    retry_read_count = 0;
+    const bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+    rl_orbis_compute_view_unlock();
+    if (bind_both) {
+        CHECK(!ok);
+        CHECK(strstr(p->error, "compute live view has overlapping bound guest-VA aliases") != NULL);
+        CHECK_EQ(retry_read_count, 1);
+    } else {
+        CHECK(ok);
+        CHECK(!p->error[0]);
+        expected[16] = expected[8];
+        expected[17] = expected[9];
+    }
+    CHECK(rl_orbis_read(a, got, sizeof got));
+    CHECK(memcmp(got, expected, sizeof got) == 0);
+    CHECK(rl_orbis_read(b, got, sizeof got));
+    CHECK(memcmp(got, expected, sizeof got) == 0);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_compute_distinct_guest_views_unused_alias)
+{
+    CHECK(rl_orbis_compute_require());
+    if (T_NEED_VK(rl_vkdev_probe()))
+        compute_distinct_guest_views(false);
+}
+
+TEST(orbis_compute_distinct_guest_views_bound_alias)
+{
+    CHECK(rl_orbis_compute_require());
+    if (T_NEED_VK(rl_vkdev_probe()))
+        compute_distinct_guest_views(true);
+}
