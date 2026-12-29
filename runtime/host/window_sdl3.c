@@ -1655,7 +1655,9 @@ static uint8_t pad_model(SDL_Gamepad *g)
         [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT] = RL_PAD_KIND_SWITCH_JOYCON,
         [SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR] = RL_PAD_KIND_SWITCH_JOYCON,
         [SDL_GAMEPAD_TYPE_GAMECUBE] = RL_PAD_KIND_GAMECUBE,
+#if SDL_VERSION_ATLEAST(3, 4, 18)
         [SDL_GAMEPAD_TYPE_STEAM] = RL_PAD_KIND_STEAM,
+#endif
     };
     SDL_GamepadType t = SDL_GetGamepadType(g);
     rl_pad_ident id = { .kind = t >= 0 && t < SDL_GAMEPAD_TYPE_COUNT ? kinds[t] : RL_PAD_KIND_UNKNOWN,
