@@ -78,30 +78,57 @@ class DataProgram(CdProgram):
             self.wait_for_update()
             self.cd(CDCSTAT, carry=True)
 
+    def observe_header(self, expected):
+        for _ in range(2):
+            self.wait_for_update()
+            self.emit(0x3E3C, 3)
+            retry = len(self.code)
+            self.emit(0x31FC, 0x0300, 0x8004)
+            self.cd(CDCREAD, entry_carry=True)
+            self.emit(0x6408, 0x51CF, 2 * (retry - len(self.code) - 2), 0x6000, 0)
+            self.branches.append((len(self.code) - 1, TIMED_OUT))
+            self.emit(0x0C80, 2, expected)
+            self.branch_on_mismatch()
+
 
 def rom_case(selector):
     p = DataProgram()
     p.initialize()
     if selector == ROMSEEK:
         hold_elsewhere(p)
-    params = (16).to_bytes(4)
-    if selector in (ROMREADN, ROMREADE):
-        params += (2 if selector == ROMREADN else 18).to_bytes(4)
-    p.guards(SCRATCH, len(params))
-    p.write(SCRATCH, params)
-    p.start()
-    p.cd(selector, a0=SCRATCH)
-    if selector == ROMSEEK:
+        p.guards(SCRATCH, 4)
+        p.write(SCRATCH, (16).to_bytes(4))
+        p.start()
+        p.cd(selector, a0=SCRATCH)
         verify_seek(p, 2, 0x0103, 0x0106)
-    else:
-        for lba in range(16, {ROMREAD: 20, ROMREADN: 18, ROMREADE: 19}[selector]):
+        p.guards(SCRATCH, 4, verify=True)
+        return p.finish(guarded_backup=False)
+    p.cd(CDCSTOP)
+    p.end_of_read()
+    counts = {ROMREAD: (4,), ROMREADN: (2, 1), ROMREADE: (3, 4)}
+    for index, count in enumerate(counts[selector]):
+        params = (16).to_bytes(4)
+        if selector != ROMREAD:
+            params += (count if selector == ROMREADN else 15 + count).to_bytes(4)
+        p.guards(SCRATCH, len(params))
+        p.write(SCRATCH, params)
+        if not index:
+            p.start()
+        p.cd(selector, a0=SCRATCH)
+        for lba in range(16, 16 + count):
             p.read_header(lba, preroll=lba == 16)
             p.transfer(lba)
+            if lba == 16 and count > 1:
+                p.observe_header(0x1601)
             p.cd(CDCACK)
+            if lba == 16 and count > 1:
+                p.observe_header(0x1701)
         if selector == ROMREAD:
+            p.read_header(20)
+            p.cd(CDCSTAT, carry=False)
             p.cd(CDCSTOP)
         p.end_of_read()
-    p.guards(SCRATCH, len(params), verify=True)
+        p.guards(SCRATCH, len(params), verify=True)
     return p.finish(guarded_backup=False)
 
 

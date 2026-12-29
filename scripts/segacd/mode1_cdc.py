@@ -94,18 +94,6 @@ class Decoder(DataProgram):
         self.branch_on_mismatch()
         self.emit(0x51CD, 0xFFF6)
 
-    def observe_header(self, expected):
-        for _ in range(2):
-            self.wait_for_update()
-            self.emit(0x3E3C, 3)
-            retry = len(self.code)
-            self.emit(0x31FC, 0x0300, 0x8004)
-            self.cd(CDCREAD, entry_carry=True)
-            self.emit(0x6408, 0x51CF, 2 * (retry - len(self.code) - 2), 0x6000, 0)
-            self.branches.append((len(self.code) - 1, TIMED_OUT))
-            self.emit(0x0C80, 2, expected)
-            self.branch_on_mismatch()
-
 
 def decoder_case(selected):
     p = Decoder()
