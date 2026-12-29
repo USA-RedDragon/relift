@@ -10224,11 +10224,13 @@ static int read_agc_tail(void *arg)
     if (!g_c)
         return 81;
     const char *name = i ? "sceAgcGetRegisterDefaults2Internal" : "sceAgcGetRegisterDefaults2";
-    uint64_t addr = H1(name, 13), table, entry;
-    if (!rl_orbis_read(addr + (i ? 24 : 0), &table, 8) || !rl_orbis_read(table + (i ? 2 : 82) * 8, &entry, 8))
+    const unsigned versions[] = { 13, 12, 8 };
+    const unsigned slots[] = { 82, 77, 76 };
+    uint64_t addr = H1(name, versions[mode / 4]), table, entry;
+    if (!rl_orbis_read(addr + (i ? 24 : 0), &table, 8) || !rl_orbis_read(table + (i ? 2 : slots[mode / 4]) * 8, &entry, 8))
         return 82;
     uint64_t tail = entry + (i ? 16 : 1024);
-    if (mode >= 2) {
+    if (mode & 2) {
         uint64_t missing;
         return rl_orbis_read(tail - 4, &missing, 8) ? 83 : 84;
     }
@@ -10237,7 +10239,7 @@ static int read_agc_tail(void *arg)
 
 TEST(orbis_ps5_agc_defaults_guard_unmeasured_tails)
 {
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < 12; ++i) {
         char msg[4096];
         CHECK_EQ(in_child(read_agc_tail, &i, msg, sizeof msg), 70);
 #if defined(__linux__)
@@ -10257,45 +10259,53 @@ TEST(orbis_ps5_agc_defaults_reboot)
     p.gfx10 = true;
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 1), 0);
     const char *names[] = { "sceAgcGetRegisterDefaults2", "sceAgcGetRegisterDefaults2Internal" };
-    uint64_t old[2];
-    uint8_t before[2][RL_ORBIS_PAGE], after[RL_ORBIS_PAGE];
-    for (unsigned i = 0; i < 2; ++i) {
-        old[i] = H1(names[i], 13);
+    const unsigned versions[] = { 13, 12, 8 };
+    uint64_t old[6];
+    uint8_t before[6][RL_ORBIS_PAGE], after[RL_ORBIS_PAGE];
+    for (unsigned i = 0; i < 6; ++i) {
+        old[i] = H1(names[i & 1], versions[i / 2]);
         CHECK(rl_orbis_read(old[i], before[i], sizeof after));
     }
     (void)rl_vkdev_probe();
     CHECK_EQ(rl_orbis_run(&p), 64 + 9);
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 1), 0);
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < 6; ++i) {
         CHECK_EQ(rl_vm_query(rl_orbis_vm(), old[i]).tag, 0);
         CHECK_EQ(rl_vm_query(rl_orbis_vm(), old[i] + RL_ORBIS_PAGE).tag, 0);
         rl_orbis_check_defaults_guard(old[i] + RL_ORBIS_PAGE);
     }
-    for (unsigned i = 0; i < 2; ++i) {
-        CHECK(rl_orbis_read(H1(names[i], 13), after, sizeof after));
+    for (unsigned i = 0; i < 6; ++i) {
+        CHECK(rl_orbis_read(H1(names[i & 1], versions[i / 2]), after, sizeof after));
         CHECK(!memcmp(before[i], after, sizeof after));
     }
 }
 
-TEST(orbis_ps5_agc_defaults_match_measured_v13_tables)
+TEST(orbis_ps5_agc_defaults_match_measured_tables)
 {
     g_c = boot(NULL);
     CHECK(g_c != NULL);
     const char *names[] = { "sceAgcGetRegisterDefaults2", "sceAgcGetRegisterDefaults2Internal" };
-    const uint32_t counts[][4] = { { 488, 162, 56, 0 }, { 8, 12, 1, 6 } };
-    for (unsigned i = 0; i < 2; ++i) {
-        CHECK(table_nid(names[i]) != 0);
-        uint64_t addr = H1(names[i], 13), tbl[4], records, count;
-        CHECK_EQ(addr, H1(names[i], 13));
+    const unsigned versions[] = { 13, 12, 8 };
+    const uint32_t counts[][4] = {
+        { 488, 162, 56, 0 }, { 8, 12, 1, 6 }, { 482, 159, 55, 0 }, { 9, 15, 1, 6 }, { 489, 159, 55, 0 }, { 4, 15, 0, 6 },
+    };
+    const unsigned records_per_table[] = { 137, 24, 128, 28, 127, 22 };
+    const unsigned short_entries[] = { 82, 23, 77, 27, 76, 21 };
+    const uint32_t hashes[] = { 0x4c1b9d07, 0x92b4daf5, 0xaf45fe3b, 0xe288a1ce, 0xf3e7870d, 0xdf6b1502 };
+    for (unsigned i = 0; i < 6; ++i) {
+        CHECK(table_nid(names[i & 1]) != 0);
+        uint64_t addr = H1(names[i & 1], versions[i / 2]), tbl[4], records, count;
+        CHECK_EQ(addr, H1(names[i & 1], versions[i / 2]));
         CHECK(!rl_orbis_guest_accessible(addr, 64, RL_VM_W));
         CHECK(rl_orbis_read(addr, tbl, sizeof tbl));
         CHECK(rl_orbis_read(addr + 48, &records, 8));
         CHECK(rl_orbis_read(addr + 56, &count, 8));
-        CHECK_EQ(count, i ? 24 : 137);
+        CHECK_EQ(count, records_per_table[i]);
         uint32_t sizes[4], hash = 2166136261u;
         CHECK(rl_orbis_read(addr + 32, sizes, sizeof sizes));
         CHECK(!memcmp(sizes, counts[i], sizeof sizes));
-        CHECK((tbl[3] != 0) == (i != 0));
+        for (unsigned group = 0; group < 4; ++group)
+            CHECK((tbl[group] != 0) == (sizes[group] != 0));
         for (unsigned j = 0; j < count; ++j) {
             uint32_t rec[3];
             CHECK(rl_orbis_read(records + j * 12, rec, 12));
@@ -10305,8 +10315,8 @@ TEST(orbis_ps5_agc_defaults_match_measured_v13_tables)
             uint64_t entry;
             CHECK(rl_orbis_read(tbl[loc & 3] + (loc & 0x3fc) * 2, &entry, 8));
             unsigned bytes = (loc >> 18) * ((loc >> 10) & 255) * 8;
-            if (j == (i ? 23u : 82u)) {
-                bytes = i ? 16 : 1024;
+            if (j == short_entries[i]) {
+                bytes = (i & 1) ? 16 : 1024;
                 CHECK_EQ(rl_vm_query(rl_orbis_vm(), entry + bytes).perm, RL_VM_NONE);
             }
             CHECK(rl_orbis_guest_accessible(entry, bytes, RL_VM_R));
@@ -10316,7 +10326,7 @@ TEST(orbis_ps5_agc_defaults_match_measured_v13_tables)
                 hash = (hash ^ word) * 16777619u;
             }
         }
-        CHECK_EQ(hash, i ? 0x92b4daf5u : 0x4c1b9d07u);
+        CHECK_EQ(hash, hashes[i]);
     }
 }
 

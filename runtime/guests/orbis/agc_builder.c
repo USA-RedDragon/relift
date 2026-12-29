@@ -9,13 +9,27 @@
 #include "agc_defaults.inc"
 #include <stdio.h>
 
-static uint64_t defaults_base[2];
+typedef struct defaults_table {
+    const uint32_t *words;
+    size_t length, count;
+} defaults_table;
+
+#define AGC_TABLE(a, n) { (a), sizeof(a) / sizeof *(a), (n) }
+static const defaults_table default_tables[] = {
+    AGC_TABLE(public_defaults, 137), AGC_TABLE(internal_defaults, 24),
+    AGC_TABLE(public_defaults_v12, 128), AGC_TABLE(internal_defaults_v12, 28),
+    AGC_TABLE(public_defaults_v8, 127), AGC_TABLE(internal_defaults_v8, 22),
+};
+#undef AGC_TABLE
+
+enum { DEFAULTS_COUNT = sizeof default_tables / sizeof *default_tables };
+static uint64_t defaults_base[DEFAULTS_COUNT];
 static pthread_mutex_t defaults_lock = PTHREAD_MUTEX_INITIALIZER;
 
 void rl_orbis_defaults_reset(void)
 {
     pthread_mutex_lock(&defaults_lock);
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < DEFAULTS_COUNT; ++i) {
         uint64_t base = __atomic_exchange_n(&defaults_base[i], 0, __ATOMIC_ACQ_REL);
         if (base)
             rl_orbis_release(base, 2 * RL_ORBIS_PAGE);
@@ -25,11 +39,11 @@ void rl_orbis_defaults_reset(void)
 
 void rl_orbis_check_defaults_guard(uint64_t addr)
 {
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < DEFAULTS_COUNT; ++i) {
         uint64_t base = __atomic_load_n(&defaults_base[i], __ATOMIC_ACQUIRE);
         if (base && addr - (base + RL_ORBIS_PAGE) < RL_ORBIS_PAGE)
-            rl_orbis_stop("orbis-agc", "%s: unmeasured v13 entry tail",
-                          i ? "sceAgcGetRegisterDefaults2Internal" : "sceAgcGetRegisterDefaults2");
+            rl_orbis_stop("orbis-agc", "%s: unmeasured entry tail",
+                          (i & 1) ? "sceAgcGetRegisterDefaults2Internal" : "sceAgcGetRegisterDefaults2");
     }
 }
 
@@ -37,13 +51,13 @@ static bool defaults_fault(const rl_fault *f)
 {
     if (f->guard_slot)
         return false;
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < DEFAULTS_COUNT; ++i) {
         uint64_t base = __atomic_load_n(&defaults_base[i], __ATOMIC_ACQUIRE);
         if (!base || f->guest_addr - (base + RL_ORBIS_PAGE) >= RL_ORBIS_PAGE)
             continue;
-        static const char public_tail[] = "orbis-agc: sceAgcGetRegisterDefaults2: unmeasured v13 viewport tail\n";
-        static const char internal_tail[] = "orbis-agc: sceAgcGetRegisterDefaults2Internal: unmeasured v13 entry tail\n";
-        if (i)
+        static const char public_tail[] = "orbis-agc: sceAgcGetRegisterDefaults2: unmeasured viewport tail\n";
+        static const char internal_tail[] = "orbis-agc: sceAgcGetRegisterDefaults2Internal: unmeasured entry tail\n";
+        if (i & 1)
             rl_signal_stop(internal_tail, sizeof internal_tail - 1);
         rl_signal_stop(public_tail, sizeof public_tail - 1);
     }
@@ -58,19 +72,20 @@ typedef struct defaults_descriptor {
 
 _Static_assert(sizeof(defaults_descriptor) == 64, "AGC defaults descriptor");
 
-/** @brief Measured v13 descriptors and 12-byte records (obSCEne de5efc40,
- * agc.c:26562-26716, report-20261013-172400.log:14484 and 17306).
+/** @brief Measured v13, v12 and v8 descriptors and 12-byte records (obSCEne de5efc40,
+ * agc.c:26562-26716, report-20261013-172400.log:14484-17849).
  * The pair count product reconciles every descriptor total. Guest storage
  * and guard placement are runtime choices, not measured pointer identities. */
-static uint64_t build_defaults(unsigned internal)
+static uint64_t build_defaults(unsigned index)
 {
-    const uint32_t *src = internal ? internal_defaults : public_defaults;
-    size_t left = (internal ? sizeof internal_defaults : sizeof public_defaults) / sizeof *src;
+    const bool internal = index & 1;
+    const uint32_t *src = default_tables[index].words;
+    size_t left = default_tables[index].length;
     uint64_t base = rl_orbis_kernel_alloc(2 * RL_ORBIS_PAGE);
     if (!base || !rl_fault_installed() || !rl_fault_add_hook(defaults_fault) ||
         rl_orbis_protect(base + RL_ORBIS_PAGE, RL_ORBIS_PAGE, 0))
         rl_orbis_stop("orbis-agc", "cannot guard unmeasured register defaults");
-    defaults_descriptor d = { .records = base + sizeof d, .count = internal ? 24 : 137 };
+    defaults_descriptor d = { .records = base + sizeof d, .count = default_tables[index].count };
     uint64_t slots = d.records + ((d.count * 12 + 7) & ~UINT64_C(7));
     uint64_t data = slots + d.count * 8;
     uint64_t limit = base + RL_ORBIS_PAGE - (internal ? 16 : 1024);
@@ -101,13 +116,18 @@ static uint64_t build_defaults(unsigned internal)
 
 static uint64_t get_defaults(rl_orbis_call *k, unsigned internal, const char *name)
 {
-    if ((uint32_t)k->a[0] != 13)
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported register defaults version");
+    unsigned index;
+    switch ((uint32_t)k->a[0]) {
+    case 13: index = internal; break;
+    case 12: index = 2 + internal; break;
+    case 8: index = 4 + internal; break;
+    default: rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported register defaults version");
+    }
     pthread_mutex_lock(&defaults_lock);
-    uint64_t base = __atomic_load_n(&defaults_base[internal], __ATOMIC_ACQUIRE);
+    uint64_t base = __atomic_load_n(&defaults_base[index], __ATOMIC_ACQUIRE);
     if (!base) {
-        base = build_defaults(internal);
-        __atomic_store_n(&defaults_base[internal], base, __ATOMIC_RELEASE);
+        base = build_defaults(index);
+        __atomic_store_n(&defaults_base[index], base, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&defaults_lock);
     return base;
