@@ -1799,16 +1799,22 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     uint32_t v[4], resolved[36] = { 0 };
     if (!snapshot_span(p, k, "sampler V#", descriptor, 0, 16, 4) || !descriptor_read(p, k, d, descriptor, 16, v))
         return false;
-    /** @brief RDNA 2 ISA section 7.2.1: the admitted unswizzled scalar STRIDE 0
-     * and STRIDE 1 both bound this byte load by NUM_RECORDS bytes. */
-    if ((v[1] >> 16) > 1 || v[3] != 0x31014FACu)
+    /** @brief RDNA 2 ISA section 7.2.1: scalar loads use only base, stride
+     * and NUM_RECORDS. Table 33 defines unswizzled NUM_RECORDS in bytes.
+     * Refuse the region that only a stride-scaled bound would admit. */
+    uint32_t stride = (v[1] >> 16) & 0x3FFFu, swizzle = v[1] >> 30;
+    bool structured = stride == 16 && (v[3] >> 30) == 0;
+    if (swizzle || (!structured && (stride > 1 || v[3] != 0x31014FACu)))
         return rl_orbis_pm4_fail(p, k, "unsupported sampler V# STRIDE=%u NUM_RECORDS=%u OOB_SELECT=%u SWIZZLE=%u WORD3=%#010x",
-                                (v[1] >> 16) & 0x3FFFu, v[2], (v[3] >> 28) & 3u, v[1] >> 30, v[3]);
+                                stride, v[2], (v[3] >> 28) & 3u, swizzle, v[3]);
     uint64_t index = (uint64_t)user[4] * 16;
-    if (index + 16 > v[2])
+    if (index + 16 > v[2]) {
+        if (structured && index + 16 <= (uint64_t)stride * v[2])
+            return rl_orbis_pm4_fail(p, k, "ambiguous STRIDE 16 sampler V# bound NUM_RECORDS=%u index=%u", v[2], user[4]);
         return rl_orbis_pm4_fail(p, k, "sampler V# index outside buffer");
+    }
     uint64_t base = (uint64_t)(v[1] & 65535u) << 32 | v[0];
-    if (!base || base % 4 || base > (UINT64_C(1) << 48) - v[2])
+    if (!base || base % (structured ? 16u : 4u) || base > (UINT64_C(1) << 48) - v[2])
         return rl_orbis_pm4_fail(p, k, "sampler V# buffer address or alignment");
     if (!snapshot_span(p, k, "indexed sampler", base + index, 0, 16, 4) ||
         !descriptor_read(p, k, d, base + index, 16, resolved + 8) ||
@@ -1818,7 +1824,12 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     if ((resolved[3] >> 28) != 9)
         return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
     normalize_inline_image(resolved);
-    return ordered_sampled_image(p, k, resolved, d, texture);
+    if (ordered_sampled_image(p, k, resolved, d, texture))
+        return true;
+    uint32_t first = (resolved[3] >> 12) & 15u, last = (resolved[3] >> 16) & 15u;
+    if (last > first)
+        return rl_orbis_pm4_fail(p, k, "indexed sampler unsupported multilevel texture: %u levels", last - first + 1);
+    return false;
 }
 
 static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,

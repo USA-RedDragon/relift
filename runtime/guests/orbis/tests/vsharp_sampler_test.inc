@@ -137,6 +137,56 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
         for (unsigned pixel = 0; pixel < 1024; pixel++)
             CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
     }
+    const uint32_t live_sampler[] = { 0x92, 0xFFF000, 0xA500000, 0 };
+    const uint32_t live_root = DESC + 0x100;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, &live_root, 1));
+    CHECK(rectangle_write(META + 5 * 16, live_sampler, sizeof live_sampler));
+    CHECK(rectangle_write(META + 7 * 16, live_sampler, sizeof live_sampler));
+    vsharp[1] = 16u << 16;
+    vsharp[2] = 128;
+    vsharp[3] = 0x00005204u;
+    CHECK(rectangle_write(live_root, vsharp, sizeof vsharp));
+    for (unsigned i = 0; i < 65536 / 4; i++)
+        g_mem[(TEXELS - BASE) / 4 + i] = expected;
+    const struct { uint32_t slot, swizzle; const char *stop; } structured[] = {
+        { 5, 0, NULL }, { 7, 0, NULL }, { 8, 0, "ambiguous STRIDE 16 sampler V# bound" },
+        { 127, 0, "ambiguous STRIDE 16 sampler V# bound" }, { 128, 0, "sampler V# index outside buffer" },
+        { 5, 1, "OOB_SELECT=0 SWIZZLE=1 WORD3=0x00005204" },
+    };
+    for (unsigned i = 0; i < sizeof structured / sizeof *structured; i++) {
+        vsharp[1] = (16u << 16) | (structured[i].swizzle << 30);
+        CHECK(rectangle_write(live_root, vsharp, sizeof vsharp));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C10, &structured[i].slot, 1));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+        p->error[0] = p->detail[0] = 0;
+        bool render = barycentric && !structured[i].stop;
+        const char *stop = structured[i].stop ? structured[i].stop : "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric";
+        bool drawn = rl_orbis_draw_catalog(&program, p, &packet, &draw);
+        if (drawn != render || (!render && !strstr(p->error, stop)))
+            fprintf(stderr, "STRIDE 16 sampler slot %u: %s\n", structured[i].slot, p->error);
+        CHECK(drawn == render);
+        if (!render)
+            CHECK(strstr(p->error, stop));
+        for (unsigned y = 0; y < 32; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+                CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x], render && inside ? expected : 0x55555555u);
+            }
+    }
+    uint32_t mip_image[] = { TEXELS >> 8, (3u << 30) | (56u << 20), 0x80000003u | (15u << 14),
+                             0x90020FACu, 0, 0x700020u, 0, 0 };
+    const uint32_t slot = 5;
+    vsharp[1] = 16u << 16;
+    CHECK(rectangle_write(live_root, vsharp, sizeof vsharp));
+    CHECK(rectangle_write(DESC + 12, mip_image, sizeof mip_image));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C10, &slot, 1));
+    memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+    CHECK(strstr(p->error, "indexed sampler unsupported multilevel texture: 3 levels"));
+    for (unsigned pixel = 0; pixel < 1024; pixel++)
+        CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
+    fprintf(stderr, "V# STRIDE 16: slots 5/7 admitted, 8/127 ambiguous, 128 out of bounds\n");
     fprintf(stderr, "V# indexed sampler: %s on %s\n",
             barycentric ? "256 exact pixels" : "named barycentric refusal and unchanged target", device->name);
     rl_orbis_pm4_free(p);
