@@ -906,8 +906,11 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
             for b in &k.indexed {
                 write!(
                     view,
-                    "{{ .pair = {}, .extent = {}, .write = {} }},",
-                    b.pair, b.extent, b.write
+                    "{{ .pair = {}, .extent = {}, .write = {}{} }},",
+                    b.pair,
+                    b.extent,
+                    b.write,
+                    if b.scalar { ", .scalar = true" } else { "" }
                 )?;
             }
             view.push_str(" }");

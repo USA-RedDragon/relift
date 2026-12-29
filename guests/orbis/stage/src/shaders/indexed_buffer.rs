@@ -1,11 +1,18 @@
 use super::Inst;
-use relift_gpu_amdgpu::table::Kind;
+use relift_gpu_amdgpu::{
+    Isa,
+    cfg::{
+        Graph,
+        compute::{Origins, Refusal, Word},
+    },
+};
 
 #[derive(Default)]
 pub(super) struct Binding {
     pub pair: u32,
     pub extent: u32,
     pub write: bool,
+    pub scalar: bool,
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'static str> {
@@ -16,9 +23,25 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
         return Ok(Vec::new());
     }
     let mut slots: [Binding; 4] = Default::default();
-    let mut writes = 0u32;
-    for i in program {
+    let words: Vec<_> = program
+        .iter()
+        .flat_map(|i| &i.raw[..i.words()])
+        .copied()
+        .collect();
+    let graph = Graph::decode(Isa::Ps5, &words).map_err(|_| "indexed_vsharp_control")?;
+    let origins = Origins::analyze(&graph, users).map_err(|_| "indexed_vsharp_control")?;
+    for (at, node) in graph.nodes.iter().enumerate() {
+        let i = &node.inst;
         let name = i.name();
+        if name == "S_BUFFER_LOAD_DWORD" {
+            let off = i
+                .field("OFFSET")
+                .filter(|v| v % 4 == 0 && *v < 1 << 20 && i.field("SOFFSET") == Some(125))
+                .ok_or("indexed_vsharp_scalar_offset")?;
+            let slot = binding(&mut slots, &origins, at, true)?;
+            slot.extent = slot.extent.max(off + 4);
+            continue;
+        }
         if i.encoding().name == "ENC_MUBUF" {
             let (width, store) = match name {
                 "BUFFER_LOAD_DWORD" => (4, false),
@@ -27,10 +50,6 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
                 "BUFFER_STORE_DWORDX4" => (16, true),
                 _ => return Err("indexed_vsharp_instruction"),
             };
-            let q = i.field("SRSRC").ok_or("indexed_vsharp_tuple")?;
-            if q >= 4 || 4 * q + 4 > users || users > 16 {
-                return Err("indexed_vsharp_tuple");
-            }
             if i.field("IDXEN") != Some(1)
                 || i.field("SOFFSET") != Some(128)
                 || ["OFFEN", "LDS", "TFE"]
@@ -43,8 +62,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
             if off % 4 != 0 {
                 return Err("indexed_vsharp_address_mode");
             }
-            let slot = &mut slots[q as usize];
-            slot.pair = 4 * q;
+            let slot = binding(&mut slots, &origins, at, false)?;
             slot.extent = slot.extent.max(off + width);
             slot.write |= store;
             continue;
@@ -68,33 +86,42 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
         {
             return Err("indexed_vsharp_instruction");
         }
-        for op in i.op().operands.iter().filter(|op| op.output) {
-            match op.kind {
-                Kind::Vgpr
-                | Kind::VgprOrLds
-                | Kind::Exec
-                | Kind::Pc
-                | Kind::SdstExec
-                | Kind::SdstM0 => continue,
-                Kind::Vcc if op.field.is_none() => continue,
-                Kind::Sdst | Kind::Sreg | Kind::Vcc | Kind::SregNonull | Kind::SregM0Inl => {}
-                _ => return Err("indexed_vsharp_unknown_effect"),
-            }
-            let at = op
-                .field
-                .and_then(|f| i.field(f))
-                .ok_or("indexed_vsharp_unknown_effect")?;
-            for n in at..(at + u32::from(op.bits).div_ceil(32)).min(16) {
-                writes |= 1 << n;
-            }
-        }
     }
     let bindings: Vec<_> = slots.into_iter().filter(|b| b.extent != 0).collect();
     if bindings.len() > 3 {
         return Err("indexed_vsharp_tuple_limit");
     }
-    if bindings.iter().any(|b| writes & (15 << b.pair) != 0) {
-        return Err("indexed_vsharp_modified_tuple");
-    }
     Ok(bindings)
+}
+
+fn binding<'a>(
+    slots: &'a mut [Binding; 4],
+    origins: &Origins<'_>,
+    at: usize,
+    scalar: bool,
+) -> Result<&'a mut Binding, &'static str> {
+    let descriptor = origins.descriptor(at).map_err(|e| match e {
+        Refusal::SplitPair => "indexed_vsharp_mixed_tuple",
+        Refusal::Unbound | Refusal::Alignment | Refusal::Special(_) => "indexed_vsharp_tuple",
+        _ => "indexed_vsharp_modified_tuple",
+    })?;
+    let [
+        Word::User(first),
+        Word::User(hi),
+        Word::User(count),
+        Word::User(flags),
+    ] = descriptor.words
+    else {
+        return Err("indexed_vsharp_modified_tuple");
+    };
+    if first % 4 != 0 || [hi, count, flags] != [first + 1, first + 2, first + 3] {
+        return Err("indexed_vsharp_mixed_tuple");
+    }
+    let slot = &mut slots[usize::from(first / 4)];
+    if slot.extent != 0 && slot.scalar != scalar {
+        return Err("indexed_vsharp_scalar_vector_alias");
+    }
+    slot.pair = u32::from(first);
+    slot.scalar = scalar;
+    Ok(slot)
 }

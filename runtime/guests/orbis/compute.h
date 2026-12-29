@@ -64,7 +64,7 @@ typedef struct rl_orbis_compute {
     const uint8_t *cos_table_zstd;
     size_t cos_table_zstd_size;
     size_t (*cos_table_decode)(void *, size_t, const void *, size_t);
-    struct { uint32_t pair, extent; bool write; } indexed[3];
+    struct { uint32_t pair, extent; bool write, scalar; } indexed[3];
     struct { uint64_t lo, hi; } indexed_span[3];
 } rl_orbis_compute;
 

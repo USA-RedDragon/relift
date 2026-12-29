@@ -1709,6 +1709,70 @@ fn indexed_user_buffer_three_tuple_catalog() {
     indexed_user_buffer_catalog(&code, 0x98, "BUFFER_STORE_DWORDX4", "triple");
 }
 
+#[test]
+fn indexed_user_buffer_scalar_catalog() {
+    let code = [
+        0xf420_0404,
+        0xfa00_0004,
+        0xe030_2000,
+        0x8000_0400,
+        0xbf8c_0000,
+        0x3a08_0810,
+        0xe070_2004,
+        0x8001_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x98, "BUFFER_STORE_DWORD", "scalar");
+}
+
+#[test]
+fn indexed_user_buffer_copied_catalog() {
+    let code = [
+        0xbe94_0408,
+        0xbe96_030a,
+        0xbe97_030b,
+        0xf420_040a,
+        0xfa00_0004,
+        0xe030_2000,
+        0x8000_0400,
+        0xbf8c_0000,
+        0x3a08_0810,
+        0xe070_2004,
+        0x8001_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x98, "BUFFER_STORE_DWORD", "copied");
+}
+
+#[test]
+fn indexed_user_buffer_mixed_copy() {
+    let mut code = [
+        0xbe94_0408,
+        0xbe96_030a,
+        0xbe97_0303,
+        0xf420_040a,
+        0xfa00_0004,
+        0xe030_2000,
+        0x8000_0400,
+        0xbf8c_0000,
+        0xe070_2004,
+        0x8001_0400,
+        0xbf81_0000,
+    ];
+    let (_, ins) = reachable(&bytes(&code)).unwrap();
+    assert!(matches!(
+        indexed_buffer::prove(&ins, 12),
+        Err("indexed_vsharp_mixed_tuple")
+    ));
+    code[2] = 0xbe97_030b;
+    code[4] |= 1;
+    let (_, ins) = reachable(&bytes(&code)).unwrap();
+    assert!(matches!(
+        indexed_buffer::prove(&ins, 12),
+        Err("indexed_vsharp_scalar_offset")
+    ));
+}
+
 fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
     let (_, ins) = reachable(&bytes(code)).unwrap();
     assert!(
@@ -1736,7 +1800,7 @@ fn indexed_user_buffer_near_misses() {
             let (_, ins) = reachable(&bytes(&changed)).unwrap();
             assert!(matches!(
                 indexed_buffer::prove(&ins, users),
-                Err("indexed_vsharp_modified_tuple")
+                Err("indexed_vsharp_modified_tuple" | "indexed_vsharp_mixed_tuple")
             ));
         }
         let mut unaligned = code.to_vec();

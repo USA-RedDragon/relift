@@ -696,11 +696,19 @@ static const char *bind_indexed_buffers(rl_orbis_compute *k, const rl_orbis_pm4 
         if (upper >> 30)
             return "compute indexed V# unsupported SWIZZLE";
         uint32_t stride = upper >> 16;
-        if (stride < need || stride % 4)
-            return "compute indexed V# unsupported STRIDE";
-        if (flags & 0xe0000000u)
-            return "compute indexed V# unsupported OOB_SELECT or TYPE";
-        uint32_t form = flags & ~0x10000000u;
+        if (k->indexed[i].scalar) {
+            if (stride > 1 || k->indexed[i].write || count < need || count % 4)
+                return "compute indexed V# invalid scalar byte extent";
+            if (flags >> 28 != 3)
+                return "compute indexed V# unsupported scalar OOB_SELECT or TYPE";
+            stride = 1;
+        } else {
+            if (stride < need || stride % 4)
+                return "compute indexed V# unsupported STRIDE";
+            if (flags & 0xe0000000u)
+                return "compute indexed V# unsupported OOB_SELECT or TYPE";
+        }
+        uint32_t form = flags & ~0x30000000u;
         if (form != 0x01014facu && form != 0x01014004u)
             return "compute indexed V# unsupported FORMAT or control";
         uint64_t base = low | ((uint64_t)(upper & 0xffffu) << 32);

@@ -2204,6 +2204,22 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_scalar_code
+#define spv0 indexed_scalar_spv
+#define kernels indexed_scalar
+#include "compute_indexed_scalar.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_copied_code
+#define spv0 indexed_copied_spv
+#define kernels indexed_copied
+#include "compute_indexed_copied.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2226,7 +2242,13 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
         (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
-    unsigned users = shared ? 4 : triple ? 12 : 8;
+    bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code;
+    if (scalar) {
+        words[9] = (uint32_t)(third >> 32) | (k.code == indexed_copied_code ? 1u << 16 : 0u);
+        words[10] = 8;
+        words[11] = 0x31014facu;
+    }
+    unsigned users = shared ? 4 : triple || scalar ? 12 : 8;
     const char *stop = NULL;
     switch (mode) {
     case 1: words[1] |= 1u << 31; stop = "compute indexed V# unsupported SWIZZLE"; break;
@@ -2235,6 +2257,8 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     case 4: --users; stop = "compute indexed V# unwritten user word"; break;
     case 5: words[1] -= 8u << 16; stop = "compute indexed V# unsupported STRIDE"; break;
     case 6: words[3] ^= 1u << 12; stop = "compute indexed V# unsupported FORMAT or control"; break;
+    case 8: words[10] = 4; stop = "compute indexed V# invalid scalar byte extent"; break;
+    case 9: words[11] &= ~0x30000000u; stop = "compute indexed V# unsupported scalar OOB_SELECT or TYPE"; break;
     case 7:
         CHECK_EQ(rl_orbis_flex_protect(base + page, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_GPU_READ), 0);
         break;
@@ -2283,6 +2307,8 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
                     size_t z = b + 64 + 6 * i;
                     expected[z + 1] = expected[y] ^ (i < 2 ? expected[x + 1] : 0);
                     memcpy(&expected[z + 2], &expected[y + 1], 3 * sizeof *expected);
+                } else if (scalar) {
+                    expected[y + 1] = (i < 2 ? expected[x] : 0) ^ expected[b + 65];
                 } else if (reverse) {
                     expected[x] = i < 2 ? expected[y + 2] : 0;
                 } else {
@@ -2317,6 +2343,11 @@ COMPUTE_INDEXED_CASE(read_only, shared, 7)
 
 COMPUTE_INDEXED_CASE(triple, triple, 0)
 COMPUTE_INDEXED_CASE(triple_partial, triple, 4)
+
+COMPUTE_INDEXED_CASE(scalar, scalar, 0)
+COMPUTE_INDEXED_CASE(copied, copied, 0)
+COMPUTE_INDEXED_CASE(short_scalar, scalar, 8)
+COMPUTE_INDEXED_CASE(copied_bounds, copied, 9)
 
 #undef COMPUTE_INDEXED_CASE
 
