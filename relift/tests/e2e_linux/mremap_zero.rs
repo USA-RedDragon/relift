@@ -52,6 +52,16 @@ enum Matrix {
     Timex,
     Xattr,
     Ready,
+    GuestState,
+}
+
+#[test]
+fn linux_guest_state() {
+    check(
+        "linux-guest-state",
+        include_bytes!("guest_state.c"),
+        Matrix::GuestState,
+    );
 }
 
 #[test]
@@ -215,12 +225,38 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
         relift_build::skip_test("no clang with ld.lld on PATH");
         return;
     };
+    let private = ["--user", "--map-user=0", "--map-groups=auto", "--uts"];
+    let unshare = if matrix == Matrix::GuestState {
+        let Some(tool) = relift_build::find_tool("unshare") else {
+            relift_build::skip_test("no unshare on PATH");
+            return;
+        };
+        let probe = relift_proc::command(&tool)
+            .args(private)
+            .arg("true")
+            .output()
+            .unwrap();
+        if !probe.status.success() {
+            relift_build::skip_test(&format!("no private UTS and group mapping: {probe:?}"));
+            return;
+        }
+        Some(tool)
+    } else {
+        None
+    };
     let root = tiny::scratch(scratch);
     relift_cache::write_if_changed(&root.join("fixture.c"), fixture).unwrap();
     let mut native_bytes = Vec::new();
     let mut elf = |name: &str, flags: &[&str], link: &[&str]| {
         compile(&root, &clang, &lld, name, flags, link);
         let run = |exe: &Path| {
+            if let Some(tool) = &unshare {
+                return relift_proc::command(tool)
+                    .args(private)
+                    .arg(exe)
+                    .output()
+                    .unwrap();
+            }
             let mut cmd = relift_proc::command(exe);
             if matches!(matrix, Matrix::Xattr | Matrix::Ready) {
                 let cwd = root.join(format!("cwd-{name}"));
@@ -250,7 +286,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             let len = if name.starts_with("rv") { 36 } else { 27 };
             assert_eq!(out.stdout, native_bytes[..len], "{name} namespace results");
         }
-        if matrix == Matrix::CredentialSetters {
+        if matches!(matrix, Matrix::CredentialSetters | Matrix::GuestState) {
             assert_eq!(out.stdout, native_bytes, "lifted {name} setter results");
         }
         if matrix == Matrix::Credentials {
@@ -278,7 +314,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     }
     if !matches!(
         matrix,
-        Matrix::MipsPriority | Matrix::ClockRecords | Matrix::Xattr
+        Matrix::MipsPriority | Matrix::ClockRecords | Matrix::Xattr | Matrix::GuestState
     ) {
         elf(
             "ppc32",
@@ -286,7 +322,10 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             &[],
         );
     }
-    if !matches!(matrix, Matrix::MipsPriority | Matrix::Pause) {
+    if !matches!(
+        matrix,
+        Matrix::MipsPriority | Matrix::Pause | Matrix::GuestState
+    ) {
         elf(
             "rv32",
             &["--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32"],
