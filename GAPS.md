@@ -618,6 +618,10 @@ The v7 readback is one launch snapshot, not a power-on image. All 15 indexed rea
 
 These are proposed comparisons, not console results. Use an authored program, bounded waits and independently verified ownership of the DSP and its memory. Block reset and core reset are distinct. A clock or reset snapshot alone does not establish ownership. If setup fails, report the skipped measurement rather than treating zero as a sample.
 
+Before testing `dsp.memory.program` or `dsp.memory.data`, the missing evidence is a loader handoff that reserves every WRAM-B/C slot to be remapped and excludes both CPUs’ other users and DMA for the entire test. MBK2–5 and MBK9 show assignments and write protection, not ownership. Neither CPU’s window map nor an idle DMA sample proves that a slot is disposable. Even a backup can require changing the mapping first.
+
+For `dsp.reset` and `dsp.mmio.hpi`, establish that the core stays in reset while the interface becomes accessible. Reading PCFG after releasing block reset cannot prove that earlier state. A reply or FIFO read can consume data. Without a known idle starting state and a way to verify restoration of the banks, mappings, clock, reset and pending events, skip the active test. A software timeout cannot undo a stalled bus access.
+
 | Coverage rows | What to compare on a DSi |
 |---|---|
 | `dsp.reset`, `dsp.pcfg`, `arm9:0x04004308` | Record PCFG and PSTS across block reset, core reset and clock changes. Check when each FIFO and pending mailbox flag clears. |
