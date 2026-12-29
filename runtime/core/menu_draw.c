@@ -1788,9 +1788,19 @@ static void graphics_chrome(const dc *d, float w, float top, float foot, float s
         x += kw + 10;
         x += text(d, x, foot + 25.5f, hints_gfx[i + 1], 14.56f, c->body, AL, false) + 22;
     }
-    const char *hint = *M->choice_key ? (rl_wu_has_font() ? "↑ ↓  Browse choices" : "Up/down: Browse choices")
-                                     : (rl_wu_has_font() ? "← →  Change choice" : "Left/right: Change choice");
-    text(d, w - pad, foot + 25.5f, hint, 14.56f, muted, AR, false);
+    bool browsing = *M->choice_key != '\0';
+    float cy = foot + 25.5f;
+    float label = text(d, w - pad, cy, browsing ? "Browse choices" : "Change choice", 14.56f, muted, AR, false);
+    float edge = w - pad - label;
+    const float scale = 0.55f;
+    dc glyph = { d->k * scale, d->dy / scale, c };
+    if (browsing) {
+        arrow(&glyph, (edge - 25) / scale, cy / scale, true, muted);
+        arrow(&glyph, (edge - 11) / scale, cy / scale, false, muted);
+    } else {
+        chevron(&glyph, (edge - 20) / scale, cy / scale, muted, true);
+        chevron(&glyph, (edge - 7) / scale, cy / scale, muted, false);
+    }
 }
 
 static void draw_graphics(row *rows, int n, const char *title)

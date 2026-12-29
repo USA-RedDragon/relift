@@ -2855,6 +2855,48 @@ static void load_test_fonts(void)
     }
 }
 
+TEST(menu_graphics_hints_use_drawable_symbols)
+{
+    fresh(true, "graphics_hint_font");
+    uint8_t *font = NULL;
+    const char *path = getenv("RELIFT_TEST_HINT_FONT");
+    if (path) {
+        CHECK(!rl_wu_has_font());
+        FILE *f = fopen(path, "rb");
+        CHECK(f != NULL);
+        CHECK_EQ(fseek(f, 0, SEEK_END), 0);
+        long len = ftell(f);
+        CHECK(len > 0);
+        rewind(f);
+        font = malloc((size_t)len);
+        CHECK(font != NULL);
+        size_t got = fread(font, 1, (size_t)len, f);
+        CHECK_EQ(fclose(f), 0);
+        CHECK_EQ(got, (size_t)len);
+        rl_wu_add_font(font, got);
+        CHECK(rl_wu_has_font());
+    }
+    uint32_t w, h;
+    int32_t dirty[4];
+    char page_missing[128], picker_missing[128];
+    rl_wu_missing_glyphs(NULL, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK_EQ(find("Upscaling"), 0);
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    uint32_t page = rl_wu_missing_glyphs(page_missing, sizeof page_missing);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(find("NVIDIA DLSS"), 1);
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    uint32_t picker = rl_wu_missing_glyphs(picker_missing, sizeof picker_missing);
+    if (page || picker)
+        fprintf(stderr, "    Graphics missing: %s; chooser missing: %s\n", page_missing, picker_missing);
+    rl_wu_reset_fonts();
+    free(font);
+    cleanup();
+    CHECK_EQ(page + picker, 0u);
+}
+
 TEST(menu_graphics_profile_auto_keeps_the_gpu_profile_after_accept)
 {
     fresh(true, "graphics_profile");
