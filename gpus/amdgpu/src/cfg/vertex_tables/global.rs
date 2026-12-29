@@ -46,15 +46,12 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
     }
     let d = Definitions::analyze_global_rows(g).ok_or_else(|| no("definitions unavailable"))?;
     let mut result: Option<GlobalRows> = None;
-    let mut loads = 0;
     for (at, node) in nodes.iter().enumerate() {
         let i = node.inst;
         if i.encoding().name != "ENC_FLAT_GLBL" {
             continue;
         }
-        loads += 1;
-        if loads > 4
-            || i.name() != "GLOBAL_LOAD_DWORDX4"
+        if i.name() != "GLOBAL_LOAD_DWORDX4"
             || i.field("SEG") != Some(2)
             || i.field("SADDR") != Some(8)
             || i.field("OFFSET") != Some(0)

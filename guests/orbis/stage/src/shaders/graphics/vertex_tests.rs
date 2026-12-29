@@ -1553,10 +1553,7 @@ fn ngg_table_rows_emit_valid_parameter_metadata() {
     }
 }
 
-#[test]
-fn ngg_table_parameter_from_indexed_global() {
-    use relift_gpu_amdgpu::Decode;
-
+fn indexed_global_program() -> Vec<u32> {
     let mut words = table_program().to_vec();
     for (at, pair) in [(15, 7), (17, 7), (27, 6), (54, 6), (59, 6)] {
         words[at] = (words[at] & !63) | pair;
@@ -1576,15 +1573,68 @@ fn ngg_table_parameter_from_indexed_global() {
             0xbf8c_3f70,
         ],
     );
-    if std::env::var_os("RELIFT_NGG_GLOBAL_FIXTURE").is_some() {
-        words[130] = 0x1312_1110;
-    }
     words[132] = 0x1716_1514;
     words[133] = 0xf800_021f;
     words[134] = 0x1716_1514;
     words.splice(129..129, [0xd541_0014, 0x03ca_2b14, 0x7e2a_0280]);
     assert_eq!(words[119], 0xbf8c_3f70);
     words[119] |= 2;
+    words
+}
+
+#[test]
+fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
+    use relift_gpu_amdgpu::Decode;
+
+    let mut words = indexed_global_program();
+    let output = std::env::var_os("RELIFT_NGG_GLOBAL_SIX_FIXTURE");
+    if output.is_some() {
+        words[133] = 0x1312_1110;
+    }
+    let row = words[122..129].to_vec();
+    let mut extra = Vec::new();
+    for bias in 1..=5 {
+        let mut block = row.clone();
+        block[1] = (bias as f32).to_bits();
+        extra.extend(block);
+    }
+    let last_load = 129 + extra.len() - 3;
+    words.splice(129..129, extra);
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(
+        catalog
+            .entries
+            .keys()
+            .all(|k| k.tables.unwrap().global == Some((0, 2, 8))),
+        "all six loads must contribute to the row bound"
+    );
+    if let Some(path) = output {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut c = String::new();
+        catalog.emit(&mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+    let load = super::Isa::Ps5.decode(&words[last_load..]).unwrap();
+    assert_eq!(load.name(), "GLOBAL_LOAD_DWORDX4");
+    assert_eq!(load.field("OFFSET"), Some(0));
+    words[last_load] |= 4;
+    let load = super::Isa::Ps5.decode(&words[last_load..]).unwrap();
+    assert_eq!(load.field("OFFSET"), Some(4));
+    let error = ngg_catalog_mode(&words, 8, 2, 0xc0)
+        .err()
+        .expect("sixth GLOBAL load offset must be rejected");
+    assert!(error.contains("NGG GLOBAL load form"), "{error}");
+}
+
+#[test]
+fn ngg_table_parameter_from_indexed_global() {
+    use relift_gpu_amdgpu::Decode;
+
+    let mut words = indexed_global_program();
+    if std::env::var_os("RELIFT_NGG_GLOBAL_FIXTURE").is_some() {
+        words[133] = 0x1312_1110;
+    }
     let root = super::Isa::Ps5.decode(&words[15..]).unwrap();
     assert_eq!(root.name(), "S_LOAD_DWORDX2");
     assert_eq!(root.field("SBASE"), Some(5));

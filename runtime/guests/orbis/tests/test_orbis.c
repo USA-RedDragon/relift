@@ -2146,6 +2146,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x64) >= 7)
         fprintf(stderr, "NGG table device: %s\n", rl_vkdev_active_name());
+    if (done && submit_kind == 1 && rl_ld32(mem, DATA + 0x74) == 0x47)
+        fprintf(stderr, "NGG six GLOBAL loads exact RGBA8: %s\n", rl_vkdev_active_name());
     if (done && submit_kind == SUBMIT_INDEXED_MATRIX) {
         unsigned expected = rl_ld32(mem, DATA + 0x64);
         const char *color = expected == 5 ? "collapsed" : expected == 6 ? "cyan" : expected == 7 ? "white" : "magenta";
@@ -5117,6 +5119,7 @@ enum graphics_feature {
     GFX_TABLES,
     GFX_INDEXED_TABLES,
     GFX_INDEXED_GLOBAL,
+    GFX_INDEXED_GLOBAL_SIX,
     GFX_INDEXED_MATRIX,
     GFX_INDEXED_EARLY,
     GFX_INDEXED_LIVE,
@@ -6048,9 +6051,16 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(rc == 70 && strstr(out, "NGG constant pointer address or alignment"));
         return;
     }
-    if (feature == GFX_INDEXED_GLOBAL) {
+    if (feature == GFX_INDEXED_GLOBAL || feature == GFX_INDEXED_GLOBAL_SIX) {
+        bool six = feature == GFX_INDEXED_GLOBAL_SIX;
+        if (six) {
+#include "ngg_global_six.inc"
+            flat[0] = graphics[0];
+        } else {
 #include "ngg_global_rows.inc"
-        flat[0] = graphics[0];
+            flat[0] = graphics[0];
+        }
+        CHECK(flat[0].code_bytes <= 0x300);
         memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
         flat[1].source = SHADER + 0x300;
         const uint32_t pixel_pc = flat[1].source >> 8;
@@ -6081,7 +6091,13 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(g_data + 0xC80, layout, sizeof layout);
         memcpy(g_data + 0xE00, ids, sizeof ids);
         memcpy(g_data + 0xF20, &base, sizeof base);
-        memcpy(g_data + 0xF40, colors, sizeof colors);
+        if (six) {
+            memset(g_data + 0xF40, 0, 8 * sizeof colors[0]);
+            memcpy(g_data + 0xF40 + 7 * sizeof colors[0], colors[2], sizeof colors[0]);
+            g_data[0x74] = 0x47;
+        } else {
+            memcpy(g_data + 0xF40, colors, sizeof colors);
+        }
         for (unsigned n = 0; n < 3; n++) {
             const uint32_t packed = 0x00FF0000;
             memcpy(g_data + 0xD00 + 32 * n, &packed, sizeof packed);
@@ -6095,6 +6111,14 @@ static void submit_graphics(enum graphics_feature feature)
         if (rc != 33)
             fprintf(stderr, "%s", out);
         CHECK_EQ(rc, 33);
+        if (six) {
+            const char *marker = "NGG six GLOBAL loads exact RGBA8: ";
+            const char *line = strstr(out, marker);
+            CHECK(line != NULL && strcspn(line, "\r\n") > strlen(marker));
+            fprintf(stderr, "%.*s\n", (int)strcspn(line, "\r\n"), line);
+            memset(g_data + 0xF40 + 7 * sizeof colors[0], 0, sizeof colors[0]);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 34);
+        }
         const uint64_t missing = DATA + 0x4000;
         memcpy(g_data + 0xF20, &missing, sizeof missing);
         rc = in_child(run_it, &a, out, sizeof out);
@@ -8552,6 +8576,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_tables)
 TEST(orbis_gfx10_submit_graphics_indexed_global)
 {
     submit_graphics(GFX_INDEXED_GLOBAL);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_global_six)
+{
+    submit_graphics(GFX_INDEXED_GLOBAL_SIX);
 }
 
 TEST(orbis_gfx10_submit_graphics_indexed_matrix)
