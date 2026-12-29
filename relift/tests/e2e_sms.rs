@@ -39,6 +39,78 @@ fn rom() -> Vec<u8> {
 }
 
 #[test]
+fn lifted_sega_slot_zero_respects_fixed_and_banked_edges() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let mut cart = vec![0; 0x20000];
+    let reset = [
+        0xf3, 0x31, 0xf0, 0xdf, 0x3e, 0x07, 0x32, 0xfd, 0xff, 0x3a, 0xff, 0x03, 0x32, 0x00, 0xc0,
+        0x3a, 0xff, 0x3f, 0x32, 0x01, 0xc0, 0x3a, 0x00, 0x40, 0x32, 0x02, 0xc0, 0x3a, 0x00, 0x04,
+        0x32, 0x03, 0xc0, 0xc3, 0x01, 0x04,
+    ];
+    cart[..reset.len()].copy_from_slice(&reset);
+    cart[0x03ff] = 0x1b;
+    cart[0x0400] = 0x2d;
+    cart[0x3fff] = 0x38;
+    cart[0x4000] = 0x46;
+    cart[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    cart[0x7fff] = 0x4f;
+    let bank = 7 * 0x4000;
+    cart[bank + 0x03ff] = 0xe1;
+    cart[bank + 0x0400] = 0xa7;
+    cart[bank + 0x3fff] = 0x37;
+    for (offset, marker) in [(0x0401, 0xe0), (bank + 0x0401, 0x5a)] {
+        cart[offset..offset + 7].copy_from_slice(&[0x3e, marker, 0x32, 0x04, 0xc0, 0x18, 0xfe]);
+    }
+    let root = tiny::scratch("e2e-sms-slot0");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("banked.sms");
+    relift_cache::write_if_changed(&image, &cart).unwrap();
+    let cache = root.join("cache");
+    let cache_str = cache.to_str().unwrap();
+    let imported = tiny::relift(
+        &project,
+        &["--cache-dir", cache_str, "import", image.to_str().unwrap()],
+    );
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    let built = tiny::relift(&project, &["--cache-dir", cache_str, "-j", "4", "build"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let ram = root.join("ram.bin");
+    let out = relift_proc::command(cache.join("projects/sample/build/host/sample"))
+        .args([
+            "--headless",
+            "--frames",
+            "2",
+            "--dump-ram",
+            ram.to_str().unwrap(),
+        ])
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the lifted fixture runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        &std::fs::read(&ram).expect("lifted RAM dump")[..5],
+        &[0x1b, 0x37, 0x46, 0xa7, 0x5a]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn genesis_m3_cartridge_import_selects_sms_on_the_genesis_board() {
     let root = tiny::scratch("e2e-genesis-m3");
     let project = root.join("sample");
