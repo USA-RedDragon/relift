@@ -1020,11 +1020,12 @@ fn scheduled_center_provenance_and_masks() {
         bad[index] = word;
         assert_eq!(launch(&bad, 4, 2, 2).unwrap_err(), reason, "{index}");
     }
+    assert!(launch(&SCHEDULED, 4, 0x2002, 0x2002).is_ok());
     for (ena, addr, reason) in [
         (3, 2, "PS input enable or depth export"),
         (2, 3, "PS input enable or depth export"),
         (3, 3, "PS requires one center parameter"),
-        (0x2002, 0x2002, "pixel ANCILLARY input unsupported"),
+        (0x2000, 0x2002, "PS input enable or depth export"),
     ] {
         assert_eq!(launch(&SCHEDULED, 4, ena, addr).unwrap_err(), reason);
     }

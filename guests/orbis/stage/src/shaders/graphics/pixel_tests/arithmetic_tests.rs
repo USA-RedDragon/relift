@@ -60,13 +60,23 @@ fn scheduled_arithmetic_uses_exact_parameter_locations_and_clamp_keys() {
 }
 
 #[test]
+fn launch_unused_slots_keep_the_same_arithmetic() {
+    let base = catalog_inputs(&PROGRAM, 4, [2, 2, 4, 0xc0000, 0, 4]).unwrap();
+    for addr in [0x302, 0x1002, 0x2b02, 0x2702, 0x2302, 0x22] {
+        for ena in [2, addr] {
+            let row = catalog_inputs(&PROGRAM, 4, [ena, addr, 4, 0xc0000, 1 << 24, 4]).unwrap();
+            assert!(base.entries.values().eq(row.entries.values()));
+        }
+    }
+}
+
+#[test]
 fn arithmetic_launch_rejects_other_inputs_modes_formats_and_counts() {
     let words = PROGRAM;
     for (format, fields) in [
         (9, [2, 2, 4, 0xc0000, 0, 4]),
         (4, [2, 3, 4, 0xc0000, 0, 4]),
-        (4, [0x302, 0x302, 4, 0xc0000, 0, 4]),
-        (4, [0x1002, 0x1002, 4, 0xc0000, 1 << 24, 4]),
+        (4, [0x302, 0x102, 4, 0xc0000, 0, 4]),
         (4, [2, 2, 4, 0xc1000, 0, 4]),
         (4, [2, 2, 4, 0xc0000, 1 << 23, 4]),
         (4, [2, 2, 4, 0xc0000, 0, 3]),

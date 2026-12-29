@@ -236,8 +236,9 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     }
     if (ps) {
         uint32_t ena = rl_orbis_pm4_reg(p, 0xA1B3);
-        bool center = found && (found->requirements & RL_ORBIS_PS_QUAD_CONTROL) &&
-                      (found->requirements & RL_ORBIS_PS_GUARDED_JOIN);
+        bool center = found && ((found->requirements & RL_ORBIS_PS_DECLARED_PARAMS) ||
+                                ((found->requirements & RL_ORBIS_PS_QUAD_CONTROL) &&
+                                 (found->requirements & RL_ORBIS_PS_GUARDED_JOIN)));
         if (center ? (inputs & ~0xFFFCu) != 2 || !(ena & 2) || (ena & ~inputs) : ena != inputs)
             issue(pair, "SPI_PS_INPUT_ENA != ADDR or missing center");
     }
@@ -483,7 +484,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                                      RL_ORBIS_PS_PARAM0_ZW;
             if ((pair->pixel->requirements & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
                 !(ps & RL_ORBIS_PS_PERSP_PARAM0) || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
-                pair->pixel->color_format != 4 || pair->pixel->ps_input_addr != 2) {
+                pair->pixel->color_format != 4) {
                 issue(pair, "PS arithmetic requirements");
             } else {
                 single_sample_state(p, pair, false);
@@ -497,8 +498,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             ps &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
             if (!declared || !(ps & RL_ORBIS_PS_PERSP_PARAM0) ||
                 (last && last < 2) || last >= declared || ((ps & RL_ORBIS_PS_PARAM1) && declared < 2) ||
-                (pair->pixel->ps_input_addr & ~0xDF80u) != 2 ||
-                (rl_orbis_pm4_reg(p, 0xA1B8) & (arithmetic ? ~(1u << 24) : UINT32_MAX)))
+                (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "extended center launch");
             if (last && (stage == 2 ? !arithmetic || ngg_params <= last :
                                       !(gs & RL_ORBIS_VS_DENSE_PARAMS) || ((gs >> 8) & 63) <= last + 1))

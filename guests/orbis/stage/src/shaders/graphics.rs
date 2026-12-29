@@ -659,7 +659,11 @@ impl Catalog {
         if quad_join || discard {
             quad_bary(*ctx.get(&0x1b8).ok_or("SPI_BARYC_CNTL")?)?;
         }
-        if (!guarded && ena != inputs) || ctx.get(&0x1c4) != Some(&0) || !ctx.contains_key(&0x1b8) {
+        let center = pixel::Launch::new(ena, inputs).is_ok_and(|layout| layout.center());
+        if (!guarded && ena != inputs && (!center || discard))
+            || ctx.get(&0x1c4) != Some(&0)
+            || !ctx.contains_key(&0x1b8)
+        {
             return Err("PS input enable or depth export".into());
         }
         let colour = *ctx.get(&0x1c5).ok_or("SPI_SHADER_COL_FORMAT")?;
@@ -679,15 +683,22 @@ impl Catalog {
         if discard && (inputs != 0x2002 || !persp || quad_join) {
             return Err("discard launch".into());
         }
-        if !discard && !guarded && persp && inputs & 0x2000 != 0 {
-            return Err("pixel ANCILLARY input unsupported".into());
+        if !guarded
+            && ena != inputs
+            && (!persp
+                || flat
+                || program
+                    .iter()
+                    .any(|i| matches!(i.name(), "IMAGE_SAMPLE" | "S_LOAD_DWORDX2")))
+        {
+            return Err("PS input enable or depth export".into());
         }
         let declared = ctx[&0x1b6] & !0x8000;
         let extended = persp
             && !flat
             && !discard
             && !quad_join
-            && inputs & !0xdf80 == 2
+            && center
             && (1..=31).contains(&declared)
             && (inputs != 2 || declared > 2);
         if !extended
@@ -828,7 +839,7 @@ impl Catalog {
                 .iter()
                 .any(|i| matches!(i.name(), "V_MUL_F32" | "V_MAC_F32"));
         let requirements = if arithmetic {
-            if inputs != 2
+            if !center
                 || mode != 0xc0000
                 || !(1..=31).contains(&declared)
                 || ctx[&0x1b8] & !(1 << 24) != 0
@@ -864,10 +875,21 @@ impl Catalog {
         } else if multiplier.is_some() {
             256 | 128 | 262144 | 8192
         } else if extended {
-            if joined.is_some() || ctx[&0x1b8] != 0 {
+            if joined.is_some() || ctx[&0x1b8] & !(1 << 24) != 0 {
                 return Err("PS extended center launch".into());
             }
-            let flags = perspective(&program, users, colour, mode)?;
+            let flags = perspective(&program, users, colour, mode).or_else(|reason| {
+                if users <= 32
+                    && matches!(colour, 4 | 9)
+                    && mode == 0xc0000
+                    && sample.is_none()
+                    && program.iter().any(|i| i.name().starts_with("S_CBRANCH_"))
+                {
+                    pixel::prove(&program, users, colour, false)
+                } else {
+                    Err(reason)
+                }
+            })?;
             let last = (flags >> 24).max(u32::from(flags & 0x20000 != 0));
             if last >= declared {
                 return Err("PS interpolation count".into());
