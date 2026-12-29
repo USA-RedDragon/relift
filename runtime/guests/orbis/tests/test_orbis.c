@@ -1644,7 +1644,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1820,7 +1820,7 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     const char *perspective_test = perspective_fixture(submit_kind);
     if (perspective_test)
         rl_orbis_set_stop_hook(perspective_fixture_stop);
-    if ((submit_kind >= 31 && submit_kind <= 34) || perspective_test)
+    if ((submit_kind >= 31 && submit_kind <= 34) || perspective_test || submit_kind == SUBMIT_INDEXED_MATRIX)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
     if (rl_ld32(mem, DATA + 0x4C) == 12) {
@@ -1851,6 +1851,15 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == SUBMIT_INDEXED_MATRIX) {
+                    bool collapsed = rl_ld32(mem, DATA + 0x64) == 5;
+                    uint32_t want = x < 16 && !collapsed ? 0xFFFF00FFu : 0x55555555u;
+                    if (value != want && done) {
+                        fprintf(stderr, "NGG indexed matrix %u,%u: %08x != %08x\n", x, y, value, want);
+                        done = false;
+                    }
+                    continue;
+                }
                 if (kind == SUBMIT_RECTANGLE_START_STATE) {
                     uint32_t want = x < 16 ? 0xFFFF00FFu : 0x55555555u;
                     if (value != want && done) {
@@ -2097,6 +2106,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x64) >= 7)
         fprintf(stderr, "NGG table device: %s\n", rl_vkdev_active_name());
+    if (done && submit_kind == SUBMIT_INDEXED_MATRIX)
+        fprintf(stderr, "NGG indexed matrix exact RGBA8 (%s): %s\n",
+                rl_ld32(mem, DATA + 0x64) == 5 ? "collapsed" : "magenta", rl_vkdev_active_name());
     c->r[RL_X64_RDI] = done ? 33 : 34;
     CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
     return rl_guest_fatal(c, "test", "_exit returned");
@@ -5063,6 +5075,7 @@ enum graphics_feature {
     GFX_TABLES,
     GFX_INDEXED_TABLES,
     GFX_INDEXED_GLOBAL,
+    GFX_INDEXED_MATRIX,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -5784,6 +5797,78 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
+    if (feature == GFX_INDEXED_MATRIX) {
+#include "ngg_indexed_matrix.inc"
+        flat[0] = graphics[0];
+        CHECK(flat[0].code_bytes <= 0x300);
+        memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
+        flat[1].source = SHADER + 0x300;
+        const uint32_t pixel_pc = flat[1].source >> 8;
+        memcpy(g_data + (WORDS - DATA) + 13 * 4, &pixel_pc, 4);
+        memcpy(g_data + (SHADER - DATA) + 0x300, ps, sizeof ps);
+
+        enum { FIRST_INDEX = 3, INDEX_COUNT = 30, INDEX_CAPACITY = FIRST_INDEX + INDEX_COUNT };
+        uint32_t users[] = {
+            0xC0097600, 0x8B, (3u << 16) | 16, 0, 0, DATA + 0xF20, 0, DATA + 0xC00, 0, DATA + 0xC80, 0,
+        };
+        const uint32_t state[] = {
+            0xC0017600, 0x8A, (3u << 29) | 0xC0000,
+            0xC0016900, 0x1B1, 2,
+            0xC0017A00, 0x20000243, 0,
+            0xC0012600, DATA + 0xE00, 0,
+            0xC0001300, INDEX_CAPACITY,
+            0xC0030000 | (RL_PM4_DRAW_INDEX_OFFSET_2 << 8), INDEX_CAPACITY, FIRST_INDEX, INDEX_COUNT, 0,
+        };
+        const uint32_t descriptors[] = {
+            DATA + 0xCFC, 12 << 16, 3, 0x11000000,
+            DATA + 0xD1C, 8 << 16, 3, 0x11040FAC,
+            DATA + 0xD30, 16 << 16, 3, 0x11000000,
+        };
+        const uint32_t attrs[] = { (74 << 7) | (4 << 14), 2 | (77 << 7) | (12 << 14) | (1 << 26), 1 | (8 << 14) };
+        const float stream[] = {
+            -2, -2, 0.5f, 6, -2, 0.5f, -2, 6, 0.5f,
+            0, 0, 0, 0, 0, 0,
+            1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1,
+        };
+        uint16_t indices[INDEX_CAPACITY] = { 3, 4, 5 };
+        for (unsigned i = 0; i < INDEX_COUNT; i++)
+            indices[FIRST_INDEX + i] = (uint16_t)(i % 3);
+        const uint64_t constants_base = DATA + 0xF40;
+        float constants[8] = { 0.5f, 0.5f };
+        memcpy(g_data + 0xC00, descriptors, sizeof descriptors);
+        memcpy(g_data + 0xC80, attrs, sizeof attrs);
+        memcpy(g_data + 0xD00, stream, sizeof stream);
+        memcpy(g_data + 0xE00, indices, sizeof indices);
+        memcpy(g_data + 0xF20, &constants_base, sizeof constants_base);
+        memcpy(g_data + 0xF40, constants, sizeof constants);
+        memcpy(regs, users, sizeof users);
+        memcpy(regs + sizeof users, state, sizeof state);
+        memcpy(regs + sizeof users + sizeof state, commands + prefix + 3, 32);
+        const uint32_t length = flat_count + (sizeof users + sizeof state) / 4 - 3;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        g_data[0x4C] = SUBMIT_INDEXED_MATRIX;
+        for (unsigned pass = 0; pass < 2; pass++) {
+            if (pass) {
+                constants[0] = constants[1] = 0;
+                memcpy(g_data + 0xF40, constants, sizeof constants);
+                g_data[0x64] = 5;
+            }
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            const char *marker = pass ? "NGG indexed matrix exact RGBA8 (collapsed): " :
+                                        "NGG indexed matrix exact RGBA8 (magenta): ";
+            const char *line = strstr(out, marker);
+            CHECK(line != NULL && strcspn(line, "\r\n") > strlen(marker));
+            fprintf(stderr, "%.*s\n", (int)strcspn(line, "\r\n"), line);
+        }
+        users[5] = 0;
+        memcpy(regs, users, sizeof users);
+        rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(rc == 70 && strstr(out, "NGG constant pointer address or alignment"));
+        return;
+    }
     if (feature == GFX_INDEXED_GLOBAL) {
 #include "ngg_global_rows.inc"
         flat[0] = graphics[0];
@@ -8208,6 +8293,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_tables)
 TEST(orbis_gfx10_submit_graphics_indexed_global)
 {
     submit_graphics(GFX_INDEXED_GLOBAL);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_matrix)
+{
+    submit_graphics(GFX_INDEXED_MATRIX);
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)

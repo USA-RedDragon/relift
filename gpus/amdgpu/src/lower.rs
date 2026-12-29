@@ -359,6 +359,32 @@ pub fn lower_ngg_constants(
     ngg::lower(program, options, Some(count), constants, layout, false)
 }
 
+/// Lower a proven indexed table with three fetches and one eight-word scalar block.
+/// The stage proves the root and makes the single normalized x8 read.
+pub fn lower_ngg_indexed_matrix(
+    program: &[Inst],
+    options: &Options,
+    layout: NggParameters,
+) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
+    if options.stage != Stage::Geometry
+        || options.user_sgprs != 8
+        || layout == NggParameters::RectangleXy
+        || program
+            .iter()
+            .filter(|i| i.name() == "S_LOAD_DWORDX8")
+            .count()
+            != 1
+        || program.iter().any(|i| {
+            i.name().starts_with("GLOBAL_")
+                || matches!(i.name(), "S_LOAD_DWORDX16" | "S_LOAD_DWORDX4")
+        })
+    {
+        return Err(LowerError::Unsupported("NGG indexed matrix launch".into()));
+    }
+    validate_target(Isa::Ps5, program, options.stage)?;
+    ngg::lower(program, options, Some(3), 1, layout, false)
+}
+
 pub fn lower_ngg_global_rows(
     program: &[Inst],
     options: &Options,

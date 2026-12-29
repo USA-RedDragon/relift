@@ -521,6 +521,13 @@ impl Catalog {
                     );
                 }
                 if let Some(table) = constants {
+                    if table.indexed_matrix {
+                        return relift_gpu_amdgpu::lower::lower_ngg_indexed_matrix(
+                            &normalized,
+                            &options,
+                            layout,
+                        );
+                    }
                     return relift_gpu_amdgpu::lower::lower_ngg_constants(
                         &normalized,
                         &options,

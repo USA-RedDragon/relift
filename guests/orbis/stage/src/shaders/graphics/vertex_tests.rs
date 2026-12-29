@@ -658,6 +658,122 @@ fn ngg_table_partial_vector_wait() {
 }
 
 #[test]
+fn ngg_indexed_matrix_remap_requires_exclusive_registers() {
+    use relift_gpu_amdgpu::cfg::Graph;
+
+    let load = [0xf40c0600, 0xfa000000];
+    let tail = [0xbf8cc07f, 0x7e000218, 0xbf810000];
+    let prove = |prefix: &[u32], after_load: &[u32]| {
+        let code: Vec<_> = prefix
+            .iter()
+            .chain(&load)
+            .chain(after_load)
+            .chain(&tail)
+            .copied()
+            .collect();
+        let graph = Graph::decode(super::Isa::Ps5, &code).unwrap();
+        let at = graph
+            .nodes
+            .iter()
+            .position(|node| node.inst.name() == "S_LOAD_DWORDX8")
+            .unwrap();
+        super::tables::indexed_matrix_rewrites(&graph, at, &vec![false; graph.nodes.len()], &[])
+    };
+    let rewritten = prove(&[0x7e000218], &[]).unwrap();
+    assert!(rewritten[0].is_none());
+    assert_eq!(rewritten[3].unwrap().field("SRC0"), Some(32));
+    for (prefix, suffix, reason) in [
+        (&[0x7e000220][..], &[][..], "target register in use"),
+        (&[0xbea00380][..], &[][..], "target register in use"),
+        (&[][..], &[0xbe980380][..], "source overwritten"),
+        (&[][..], &[0xbe810318][..], "other source reader"),
+    ] {
+        assert!(prove(prefix, suffix).unwrap_err().ends_with(reason));
+    }
+    for reg in [24, 32] {
+        let s0 = [0x08140ef9, 0x06b60600 | reg];
+        let s1 = [(0x08140ef9 & !(255 << 9)) | (reg << 9), 0x86360601];
+        for input in [s0, s1] {
+            let err = if reg == 24 {
+                prove(&[], &input)
+            } else {
+                prove(&input, &[])
+            };
+            assert!(err.unwrap_err().ends_with("SDWA scalar reader"));
+        }
+    }
+}
+
+#[test]
+fn ngg_indexed_matrix_uses_eight_word_constant_block() {
+    let mut code = table_program().to_vec();
+    for word in &mut code {
+        match *word {
+            0xf4040405 | 0xf4000485 | 0xf4080104 | 0xf4080504 | 0xf4080004 => *word += 2,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            _ => (),
+        }
+    }
+    let attrs = code.iter().position(|&w| w == 0xf4040407).unwrap();
+    code[attrs..attrs + 4].rotate_left(2);
+    let partial = code.iter().position(|&w| w == 0xbf8c3f70).unwrap();
+    let mad = |dst: u32, scale: u32, add: u32| {
+        [0xd5410000 | dst, scale | ((256 + dst) << 9) | (add << 18)]
+    };
+    code.splice(
+        partial..partial + 1,
+        [
+            0xf4040005, 0xfa000000, 0xbf8cc07f, 0xf40c0600, 0xfa000000, 0xbf8cc07f, 0xbf8c3f72,
+        ]
+        .into_iter()
+        .chain(mad(10, 24, 26))
+        .chain(mad(11, 25, 27)),
+    );
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    code.insert(pos + 2, 0xbf8c3f70);
+    let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    catalog.entries.retain(|key, _| key.wave == 32);
+    let mut c = String::new();
+    catalog.emit(&mut c).unwrap();
+    assert_eq!(
+        c,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_indexed_matrix.inc")
+    );
+    let (table, normalized) = super::tables::normalize(&code, 8).unwrap();
+    assert!(
+        normalized
+            .iter()
+            .any(|i| i.name() == "S_LOAD_DWORDX8" && i.field("SDATA") == Some(32))
+    );
+    let mut options = super::Options::graphics(super::Stage::Geometry, 6, 0);
+    options.float_mode = 0xc0;
+    let error = relift_gpu_amdgpu::lower::lower_ngg_indexed_matrix(
+        &normalized,
+        &options,
+        relift_gpu_amdgpu::lower::NggParameters::Legacy,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("NGG indexed matrix launch"), "{error}");
+    let metadata = table.to_string();
+    assert!(metadata.contains(".version = 4, .attr_pair = 6, .desc_pair = 4"));
+    assert!(metadata.contains(".indexed = 1"));
+    assert!(!metadata.contains(".global_rows"));
+    let mut early = code.clone();
+    early[partial + 6] = 0xbf8c3f73;
+    assert!(
+        ngg_catalog_mode(&early, 8, 2, 0xc0)
+            .err()
+            .unwrap()
+            .contains("pending fetch")
+    );
+    code[partial + 1] = 0xfa000004;
+    assert!(ngg_catalog_mode(&code, 8, 2, 0xc0).is_err());
+}
+
+#[test]
 fn ngg_matrix_uses_checked_scalar_roots() {
     let mut code = table_program().to_vec();
     for word in &mut code {

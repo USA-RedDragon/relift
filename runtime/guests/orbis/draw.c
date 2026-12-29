@@ -1638,8 +1638,12 @@ static bool constant_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
 bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64])
 {
-    if (!p->ordered_memory || table->version != 2 || !table->constant_count || table->constant_count > 4)
+    bool indexed_matrix = table->version == 4;
+    if (!p->ordered_memory || (table->version != 2 && !indexed_matrix) || !table->constant_count || table->constant_count > 4)
         return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
+    if (indexed_matrix && (table->constant_count != 1 || table->constant[0].kind != 1 ||
+                           table->constant[0].root_offset || table->constant[0].offset))
+        return rl_orbis_pm4_fail(p, k, "NGG indexed matrix constant metadata");
     for (unsigned i = 0; i < table->constant_count; i++) {
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
@@ -1655,8 +1659,10 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         } else if (kind || root_offset) {
             return rl_orbis_pm4_fail(p, k, "NGG constant path metadata");
         }
-        if (!constant_read(p, k, d, "NGG constant values", base, offset, 64, values + 16 * i))
+        if (!constant_read(p, k, d, "NGG constant values", base, offset, indexed_matrix ? 32 : 64, values + 16 * i))
             return false;
+        if (indexed_matrix)
+            memset(values + 16 * i + 8, 0, 32);
     }
     return true;
 }
@@ -2221,9 +2227,10 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
 }
 
 static bool table_index_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                                 table_indices *indices)
+                                 bool indexed_matrix, table_indices *indices)
 {
-    if (d->opcode != RL_PM4_DRAW_INDEX_2 || d->index_stride != 2 || d->instances != 1 ||
+    if ((d->opcode != RL_PM4_DRAW_INDEX_2 && !(indexed_matrix && d->opcode == RL_PM4_DRAW_INDEX_OFFSET_2)) ||
+        d->index_stride != 2 || d->instances != 1 ||
         d->primitive != RL_ORBIS_PRIM_TRIANGLES || d->restart || !d->count || d->count % 3 ||
         d->count > NGG_TABLE_INDEX_LIMIT || d->count > d->index_max)
         return rl_orbis_pm4_fail(p, k, "NGG table indexed draw shape");
@@ -2258,9 +2265,10 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
     if (!indices && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 || d->count != 3 || d->restart))
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
-    if (!t || (t->version != 1 && !(t->version == 2 && s->user_sgprs == 6) && t->version != 3))
+    if (!t || t->version < 1 || t->version > 4 || (t->version == 2 && s->user_sgprs != 6))
         return rl_orbis_pm4_fail(p, k, "NGG table version");
-    bool constants = t->version == 2, global_table = t->version == 3;
+    bool indexed_matrix = t->version == 4;
+    bool constants = t->version == 2 || indexed_matrix, global_table = t->version == 3;
     if (constants ? !t->constant_count || t->constant_count > 4 : t->constant_count != 0)
         return rl_orbis_pm4_fail(p, k, "NGG constant count");
     if (t->indexed > 1 || (indices && !t->indexed))
@@ -2268,7 +2276,10 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     unsigned n = t->count;
     if (!n || n > 4)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
-    if (t->attr_pair != 2 * t->version || t->desc_pair != 2 * t->version - 2 || s->user_sgprs != 2 * t->version + 2 ||
+    uint32_t roots = indexed_matrix ? 3 : t->version;
+    if (indexed_matrix && (!indices || n != 3 || t->constant_count != 1 || t->global_slot || t->global_channel))
+        return rl_orbis_pm4_fail(p, k, "NGG indexed matrix table metadata");
+    if (t->attr_pair != 2 * roots || t->desc_pair != 2 * roots - 2 || s->user_sgprs != 2 * roots + 2 ||
         (global_table ? !indices || !global : t->global_rows != 0) || s->stage != 2 ||
         s->raw_quads != (1u << n) - 1 || s->raw_pair != 1 || s->raw_size_word != 3 ||
         !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || s->raw_base_lshift || s->raw_size_lshift || s->raw_size_rshift)
@@ -2670,10 +2681,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                 return false;
             if (!p->ordered_memory)
                 return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
-            if (!table_index_snapshot(p, k, d, &indices))
+            if (!table_index_snapshot(p, k, d, table->version == 4, &indices))
                 return false;
         }
-        uint64_t root = (uint64_t)abi[0][1] << 32 | abi[0][0];
+        unsigned constant_pair = table && table->version == 4 ? 2 : 0;
+        uint64_t root = (uint64_t)abi[0][constant_pair + 1] << 32 | abi[0][constant_pair];
         if (draw_window(p, k, d, pair->vertex, abi[0], &raw_bytes, indexed_tables ? &indices : NULL, &global) && table &&
             table->constant_count && rl_orbis_draw_constants(p, k, d, table, root, constant_values)) {
             uint64_t base = (uint64_t)abi[0][35] << 32 | abi[0][34];

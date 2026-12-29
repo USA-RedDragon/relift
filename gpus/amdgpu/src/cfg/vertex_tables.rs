@@ -173,8 +173,17 @@ fn trace(
         exec,
         constants: Constants::default(),
     };
-    let matrix = user_count == 6;
-    let desc_base = user_base + if matrix { 2 } else { 0 };
+    let indexed_matrix = user_count == 8 && global_root.is_none();
+    let matrix = user_count == 6 || indexed_matrix;
+    let desc_base = user_base
+        + if indexed_matrix {
+            4
+        } else if matrix {
+            2
+        } else {
+            0
+        };
+    let constant_base = user_base + if indexed_matrix { 2 } else { 0 };
     let count = g.nodes[first..]
         .iter()
         .filter(|x| x.inst.name().starts_with("BUFFER_LOAD_FORMAT_"))
@@ -201,14 +210,14 @@ fn trace(
                         .all(|j| t.d.before(at, Scalar((2 * p + j) as u8)) == Entry)
                 });
                 if matrix && !table {
-                    t.constant(at, user_base, false)?;
+                    t.constant(at, constant_base, false)?;
                 } else {
-                    t.load(at, desc_base)?;
+                    t.load(at, desc_base, indexed_matrix)?;
                 }
             }
             s if matrix && s.starts_with("S_BUFFER_LOAD_DWORD") => {
                 t.constants.issue(i)?;
-                t.constant(at, user_base, true)?;
+                t.constant(at, constant_base, true)?;
             }
             s if s.starts_with("BUFFER_LOAD_FORMAT_") => fetches.push(t.fetch(at, fetches.len())?),
             _ if matrix => t.constants.check_write(i)?,
@@ -314,12 +323,16 @@ impl Trace<'_> {
         )?;
         self.attribute(n, self.reg(n, "SSRC0")?, shift, (1 << width) - 1, 1)
     }
-    fn load(&mut self, at: usize, base: u8) -> Result<()> {
+    fn load(&mut self, at: usize, base: u8, indexed_matrix: bool) -> Result<()> {
         let i = self.inst(at);
         let idx = self.reads.len();
         let (root, offset, words) = match (idx, i.name()) {
+            (0, "S_LOAD_DWORD") if indexed_matrix => (base + 2, 8, 1),
             (0, "S_LOAD_DWORD") => (base + 2, 0, 1),
             (0, "S_LOAD_DWORDX2") => (base + 2, 0, 2),
+            (1, "S_LOAD_DWORDX2") if indexed_matrix && self.reads[0].offset == 8 => {
+                (base + 2, 0, 2)
+            }
             (0, "S_LOAD_DWORDX4") => (base + 2, 0, 4),
             (1, "S_LOAD_DWORD") if self.reads[0].words == 2 => (base + 2, 8, 1),
             (1.., "S_LOAD_DWORDX4") => (base, 0, 4),

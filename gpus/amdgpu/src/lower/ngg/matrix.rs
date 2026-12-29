@@ -24,19 +24,24 @@ impl Matrix {
         reads: &Reads,
         defined: &mut [bool; 256],
     ) -> Res<bool> {
-        if i.name() == "S_LOAD_DWORDX16" {
+        if matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16") {
             let offset = 64 * self.count;
             let dst = (i.raw[0] >> 6) & 127;
+            let (words, opcode) = if i.name() == "S_LOAD_DWORDX8" {
+                (8, 0xf40c_0034)
+            } else {
+                (16, 0xf410_0034)
+            };
             if self.count >= constants
-                || i.raw[0] & !0x1fc0 != 0xf410_0034
+                || i.raw[0] & !0x1fc0 != opcode
                 || i.raw[1] != 0xfa00_0000 | offset
                 || !dst.is_multiple_of(4)
                 || dst < first_free
-                || dst + 16 > 104
+                || dst + words > 104
             {
                 return unsupported(i, "NGG normalized constant range");
             }
-            let span = 65535u128 << dst;
+            let span = ((1u128 << words) - 1) << dst;
             if self.pending & span != 0 {
                 return unsupported(i, "NGG pending constant overlap");
             }

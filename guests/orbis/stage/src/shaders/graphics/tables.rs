@@ -1,7 +1,7 @@
 use super::{Inst, Isa};
 use relift_gpu_amdgpu::Decode;
 use relift_gpu_amdgpu::cfg::{
-    Graph,
+    Definition, Definitions, Graph, Slot,
     vertex_tables::{
         ConstantSource, FetchError, FetchPlan, Field, trace_fetches, trace_global_fetches,
     },
@@ -12,6 +12,7 @@ use std::fmt;
 pub(super) struct Tables {
     pub(super) count: u32,
     pub(super) global: Option<(u32, u8, u32)>,
+    pub(super) indexed_matrix: bool,
     words: [u32; 4],
     selectors: [u16; 4],
     pub(super) constants: u32,
@@ -23,6 +24,8 @@ impl fmt::Display for Tables {
         let [x, y, z, w] = self.selectors;
         let (version, attr, desc) = if self.global.is_some() {
             (3, 6, 4)
+        } else if self.indexed_matrix {
+            (4, 6, 4)
         } else if self.constants != 0 {
             (2, 4, 2)
         } else {
@@ -52,13 +55,19 @@ impl fmt::Display for Tables {
                 f,
                 ", .indexed = 1, .global_slot = {slot}, .global_channel = {channel}, .global_rows = {rows}"
             )?;
+        } else if self.indexed_matrix {
+            f.write_str(", .indexed = 1")?;
         }
         f.write_str(" }")
     }
 }
 
-fn check(plan: &FetchPlan, global: Option<(u32, u8, u32)>) -> Result<Tables, String> {
-    let root = if global.is_some() {
+fn check(
+    plan: &FetchPlan,
+    global: Option<(u32, u8, u32)>,
+    indexed_matrix: bool,
+) -> Result<Tables, String> {
+    let root = if global.is_some() || indexed_matrix {
         12
     } else if plan.constants.is_empty() {
         8
@@ -68,6 +77,9 @@ fn check(plan: &FetchPlan, global: Option<(u32, u8, u32)>) -> Result<Tables, Str
     let count = plan.fetches.len() as u32;
     let layout: &[(u32, u32)] = match count {
         1 | 2 | 4 => &[(0, count)],
+        3 if indexed_matrix && plan.reads.first().is_some_and(|r| r.offset == 8) => {
+            &[(8, 1), (0, 2)]
+        }
         3 => &[(0, 2), (8, 1)],
         _ => return Err("NGG table requires one to four fetches".into()),
     };
@@ -86,6 +98,7 @@ fn check(plan: &FetchPlan, global: Option<(u32, u8, u32)>) -> Result<Tables, Str
     let mut table = Tables {
         count,
         global,
+        indexed_matrix,
         words: [0; 4],
         selectors: [0; 4],
         constants: plan.constants.len() as u32,
@@ -149,12 +162,104 @@ fn check(plan: &FetchPlan, global: Option<(u32, u8, u32)>) -> Result<Tables, Str
     Ok(table)
 }
 
+pub(super) fn indexed_matrix_rewrites(
+    graph: &Graph,
+    load: usize,
+    removed: &[bool],
+    fetches: &[relift_gpu_amdgpu::cfg::vertex_tables::Fetch],
+) -> Result<Vec<Option<Inst>>, String> {
+    const SRC: std::ops::Range<u32> = 24..32;
+    const DST: std::ops::Range<u32> = 32..40;
+    let defs = Definitions::analyze(graph).ok_or("NGG indexed matrix remap definitions")?;
+    let mut rewritten = vec![None; graph.nodes.len()];
+    for (at, node) in graph.nodes.iter().enumerate() {
+        if at == load || removed[at] || fetches.iter().any(|f| f.at == at) {
+            continue;
+        }
+        let i = node.inst;
+        let enc = i.encoding().name;
+        if enc.contains("SDWA") {
+            for (select, src) in [("S0", "VSRC0"), ("S1", "VSRC1")] {
+                if i.field(select) == Some(1) {
+                    let reg = i
+                        .field(src)
+                        .ok_or("NGG indexed matrix remap SDWA operand")?;
+                    if DST.contains(&reg) || (at > load && SRC.contains(&reg)) {
+                        return Err("NGG indexed matrix remap SDWA scalar reader".into());
+                    }
+                }
+            }
+        }
+        let mut words = i.raw;
+        for op in i.op().operands {
+            let Some(field) = op.field else { continue };
+            let Some(reg) = i.field(field) else { continue };
+            let (reg, scalar) = match field {
+                "SBASE" => (reg * 2, true),
+                "SRSRC" | "SSAMP" => (reg * 4, true),
+                "SDST" | "SDATA" | "SSRC0" | "SSRC1" | "SOFFSET" => (reg, true),
+                "SRC0" | "SRC1" | "SRC2" => (reg, reg < 106),
+                _ => (reg, false),
+            };
+            if !scalar {
+                continue;
+            }
+            let width = u32::from(op.bits).div_ceil(32).max(1);
+            let overlaps =
+                |range: std::ops::Range<u32>| reg < range.end && range.start < reg + width;
+            if overlaps(DST) {
+                return Err("NGG indexed matrix remap target register in use".into());
+            }
+            if at <= load || !overlaps(SRC) {
+                continue;
+            }
+            if op.output {
+                return Err("NGG indexed matrix remap source overwritten".into());
+            }
+            let encoding = match (enc, i.name(), field) {
+                ("ENC_VOP1", "V_MOV_B32", "SRC0") | ("ENC_VOP2", "V_MAC_F32", "SRC0") => (0, 0),
+                ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC0") => (1, 0),
+                ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC1") => (1, 9),
+                ("ENC_VOP3", "V_MAD_F32", "SRC2") => (1, 18),
+                _ => return Err("NGG indexed matrix remap other source reader".into()),
+            };
+            if !op.input
+                || width != 1
+                || !SRC.contains(&reg)
+                || defs.before(at, Slot::Scalar(reg as u8))
+                    != (Definition::Write {
+                        node: load,
+                        word: (reg - SRC.start) as u8,
+                    })
+            {
+                return Err("NGG indexed matrix remap source definition".into());
+            }
+            let (word, shift) = encoding;
+            words[word] =
+                (words[word] & !(511 << shift)) | ((reg - SRC.start + DST.start) << shift);
+        }
+        if words != i.raw {
+            rewritten[at] = Some(
+                Isa::Ps5
+                    .decode(&words[..i.words()])
+                    .map_err(|_| "NGG indexed matrix remapped source")?,
+            );
+        }
+    }
+    Ok(rewritten)
+}
+
 pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>), String> {
     if !matches!(users, 4 | 6 | 8) {
         return Err("NGG vertex table user count".into());
     }
     let graph = Graph::decode(Isa::Ps5, code).map_err(|e| format!("NGG table graph: {e:?}"))?;
-    let (global, plan) = if users == 8 {
+    let indexed_matrix = users == 8
+        && !graph
+            .nodes
+            .iter()
+            .any(|n| n.inst.name().starts_with("GLOBAL_"));
+    let (global, plan) = if users == 8 && !indexed_matrix {
         let (rows, plan) = trace_global_fetches(&graph)?;
         let slot = plan
             .fetches
@@ -181,11 +286,39 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .ok_or("NGG table proof absent")?;
         (None, plan)
     };
-    let table = check(&plan, global)?;
+    let table = check(&plan, global, indexed_matrix)?;
+    let remap_load = if indexed_matrix {
+        match plan.constants.as_slice() {
+            [constant] if table.count == 3 && constant.source == ConstantSource::Pointer(0)
+                && constant.offset == 0 && graph.nodes[constant.at].inst.name() == "S_LOAD_DWORDX8" => {
+                    let dst = graph.nodes[constant.at].inst.field("SDATA").ok_or("NGG indexed matrix destination")?;
+                    if dst == 24 {
+                        Some(constant.at)
+                    } else if dst < 8 + 6 * table.count {
+                        return Err("NGG indexed matrix remap source range".into());
+                    } else {
+                        None
+                    }
+                }
+            _ => return Err("NGG indexed matrix requires one indirect eight-word scalar block and three attributes".into()),
+        }
+    } else {
+        if plan
+            .constants
+            .iter()
+            .any(|c| graph.nodes[c.at].inst.name() == "S_LOAD_DWORDX8")
+        {
+            return Err("NGG eight-word scalar block requires indexed matrix".into());
+        }
+        None
+    };
     let mut remove = vec![false; graph.nodes.len()];
     for at in plan.remove {
         *remove.get_mut(at).ok_or("NGG table removal range")? = true;
     }
+    let remapped = remap_load
+        .map(|load| indexed_matrix_rewrites(&graph, load, &remove, &plan.fetches))
+        .transpose()?;
     let mut body = Vec::new();
     let mut slot = 0usize;
     for (at, node) in graph.nodes.iter().enumerate() {
@@ -213,14 +346,24 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             );
             slot += 1;
         } else if let Some(n) = plan.constants.iter().position(|c| c.at == at) {
-            let first = 0xf410_0034 | (i.raw[0] & 0x1fc0);
+            let opcode = if indexed_matrix {
+                0xf40c_0034
+            } else {
+                0xf410_0034
+            };
+            let first = opcode
+                | if remap_load == Some(at) {
+                    32 << 6
+                } else {
+                    i.raw[0] & 0x1fc0
+                };
             body.push(
                 Isa::Ps5
                     .decode(&[first, 0xfa00_0000 | (64 * n as u32)])
                     .map_err(|_| "NGG normalized constant")?,
             );
         } else if !remove[at] && i.name() != "S_NOP" {
-            body.push(i);
+            body.push(remapped.as_ref().and_then(|body| body[at]).unwrap_or(i));
         }
     }
     if slot != table.count as usize {

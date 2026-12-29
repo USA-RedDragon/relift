@@ -99,7 +99,7 @@ impl Trace<'_> {
             let link = match i.name() {
                 "S_LOAD_DWORDX2" => 2,
                 "S_LOAD_DWORDX4" => 4,
-                "S_LOAD_DWORDX16" => 0,
+                "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16" => 0,
                 _ => return Err(ConstantRange),
             };
             if link != 0 {
@@ -113,6 +113,8 @@ impl Trace<'_> {
                 i.name()
                     == if buffer {
                         "S_BUFFER_LOAD_DWORDX16"
+                    } else if i.name() == "S_LOAD_DWORDX8" {
+                        "S_LOAD_DWORDX8"
                     } else {
                         "S_LOAD_DWORDX16"
                     },
@@ -146,8 +148,9 @@ impl Trace<'_> {
                 ConstantSource::Pointer(link.1)
             }
         };
+        let words = if i.name() == "S_LOAD_DWORDX8" { 8 } else { 16 };
         require(
-            i.field("SDATA").is_some_and(|dst| dst + 16 <= 104),
+            i.field("SDATA").is_some_and(|dst| dst + words <= 104),
             ConstantRange,
         )?;
         self.constants.values.push(Constant { at, source, offset });
