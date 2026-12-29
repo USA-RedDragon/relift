@@ -24,7 +24,7 @@
     X(CmdBeginRenderPass) X(CmdBindPipeline) X(CmdDraw) X(CmdEndRenderPass) X(CmdCopyImageToBuffer) X(EndCommandBuffer) \
     X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(DestroyRenderPass) X(DestroyFramebuffer) X(DestroyImageView)
 
-enum { MAX_COLORS = 4, SAMPLED = MAX_COLORS + 1, MAX_SAMPLED = 4, SHADOW_WORDS = 128 };
+enum { MAX_COLORS = 8, SAMPLED = MAX_COLORS + 1, MAX_SAMPLED = 4, SHADOW_WORDS = 128 };
 
 typedef struct rl_orbis_draw_spare {
     const rlvk_dev *v;
@@ -2689,11 +2689,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool match = false;
     unsigned colors = rl_orbis_color_count(format);
     if (colors > 1 || mrt) {
-        match = mrt && colors > 1 && mask == (colors == 2 ? 0x33u : 0xFFFFu);
+        uint32_t channels = format == 0x74 ? 0x33u : UINT32_MAX >> (4 * (8 - colors));
+        match = mrt && colors > 1 && mask == channels;
         for (unsigned i = 0; i < colors; i++) {
             const rl_orbis_color *c = &d->color[i];
             unsigned nibble = (format >> (4 * i)) & 15;
-            bool valid = colors == 2 ? (nibble == 7 ? c->format == RL_ORBIS_RG16_UINT : c->format == RL_ORBIS_RG16F)
+            bool valid = format == 0x74 ? (nibble == 7 ? c->format == RL_ORBIS_RG16_UINT : c->format == RL_ORBIS_RG16F)
                                      : c->format == RL_ORBIS_RGBA16F || c->format == RL_ORBIS_RGBA8;
             if (!valid)
                 rl_orbis_pm4_fail(p, k, "MRT export incompatible with CB_COLOR%u_INFO", i);

@@ -119,11 +119,8 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
     if end.name() != "S_ENDPGM" {
         return Err("missing S_ENDPGM".into());
     }
-    let count = match colour {
-        0x74 => 2,
-        0x4444 => 4,
-        _ => 1,
-    };
+    let count = (u32::BITS - colour.leading_zeros()).div_ceil(4).max(1) as usize;
+    let fp16 = (0..count).all(|slot| colour >> (4 * slot) & 15 == 4);
     let split = body.len().checked_sub(count).ok_or("missing export")?;
     let (moves, exports) = body.split_at(split);
     let ar_xy = colour == 3 && exports[0].field("EN") == Some(3);
@@ -133,10 +130,11 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
         2 | 0x74 => 3,
         3 if ar_xy => 3,
         3 => 9,
-        4..=9 | 0x4444 => 15,
+        5..=9 => 15,
+        _ if fp16 => 15,
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
-    let packed = matches!(colour, 4..=8 | 0x74 | 0x4444);
+    let packed = fp16 || matches!(colour, 5..=8 | 0x74);
     let (flags, defined) = defined_moves(moves, users, colour, wide)?;
     for (index, export) in exports.iter().enumerate() {
         if export.name() != "EXP"
@@ -228,7 +226,7 @@ fn defined_moves(
             continue;
         }
         if flat
-            && matches!(colour, 4 | 0x74 | 0x4444)
+            && colour & 15 == 4
             && i.name() == "V_CVT_PKRTZ_F16_F32"
             && i.encoding().name == "ENC_VOP2"
         {
@@ -254,6 +252,19 @@ fn defined_moves(
                 return Err(format!("{} needs two direct user SGPRs", i.name()));
             }
             defined[(i.raw[0] & 255) as usize] = true;
+            continue;
+        }
+        if i.name() == "V_ASHRREV_I32" && i.encoding().name == "ENC_VOP2" {
+            let w = i.raw[0];
+            let shift = w & 511;
+            if !defined[(w >> 9 & 255) as usize]
+                || !(shift < users
+                    || matches!(shift, 128..=208 | 255)
+                    || shift >= 256 && defined[(shift - 256) as usize])
+            {
+                return Err("V_ASHRREV_I32 reads an undefined or special register".into());
+            }
+            defined[(w >> 17 & 255) as usize] = true;
             continue;
         }
         if i.name() != "V_MOV_B32" || i.raw[0] & 0xfe01_fe00 != 0x7e00_0200 {

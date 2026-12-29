@@ -2846,6 +2846,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
                             | "S_BRANCH"
                             | "S_NOP"
                             | "S_INST_PREFETCH"
+                            | "V_ASHRREV_I32"
                     ))
                 || super::ps5_zero_ballot(i).is_some()
                 || super::valu::half_round(i)

@@ -898,6 +898,55 @@ fn rounding_fixture(mrt: bool) -> Catalog {
 }
 
 #[test]
+fn packed_color_exports_follow_each_live_nibble() {
+    for count in 2..=8 {
+        let mut code = vec![0x7e0002ff, 0x78007800, 0x30020081];
+        let mut format = 0;
+        for target in 0..count {
+            format |= 4 << (4 * target);
+            let vm = u32::from(target == 0) << 12;
+            let done = u32::from(target + 1 == count) << 11;
+            code.extend([0xf800040f | (target << 4) | vm | done, 0x0100]);
+        }
+        code.push(0xbf810000);
+        let build =
+            |words: &[u32], fmt| catalog_inputs(words, fmt, [2, 2, 10, 0x2c0000, 1 << 24, 0]);
+        let rows = build(&code, format).unwrap();
+        let (row, (_, module)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(row.requirements, 4 | 512);
+        if count == 3 {
+            let mut data = String::new();
+            rows.emit(&mut data).unwrap();
+            assert_eq!(
+                data,
+                include_str!("../../../../../../runtime/guests/orbis/tests/triple_half.inc")
+            );
+        }
+        for location in 0..count {
+            assert!(
+                module
+                    .windows(4)
+                    .any(|w| w[0] == 0x40047 && w[2..] == [30, location])
+            );
+        }
+        for (index, flip) in [
+            (2, 1 << 10),
+            (3, 1 << 12),
+            (3, 1 << 11),
+            (5, 16),
+            (5, 1),
+            (6, 2),
+        ] {
+            let mut bad = code.clone();
+            bad[index] ^= flip;
+            assert!(build(&bad, format).is_err(), "{index} {flip}");
+        }
+        assert!(build(&code, format & !0xf0).is_err());
+        assert!(build(&code, format | 0x20).is_err());
+    }
+}
+
+#[test]
 fn pixel_unorm8_mask_is_unique_and_off_by_default() {
     for mrt in [false, true] {
         let rows = rounding_fixture(mrt);

@@ -1644,7 +1644,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1851,6 +1851,17 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == SUBMIT_TRIPLE_HALF) {
+                    uint32_t want = x < 32 ? (x & 1 ? 0x3C003C00u : 0x78007800u) : 0;
+                    for (unsigned i = 1; i <= 3; i++) {
+                        uint32_t got = rl_ld32(mem, DATA + 0x1000 * i + off);
+                        if (got != want && done) {
+                            fprintf(stderr, "FP16 MRT %u %u,%u: %08x != %08x\n", i - 1, x, y, got, want);
+                            done = false;
+                        }
+                    }
+                    continue;
+                }
                 if (kind == SUBMIT_INDEXED_MATRIX) {
                     bool collapsed = rl_ld32(mem, DATA + 0x64) == 5;
                     uint32_t color = rl_ld32(mem, DATA + 0x64) == 6 ? 0xFFFFFF00u : 0xFFFF00FFu;
@@ -5550,7 +5561,7 @@ static void submit_graphics(enum graphics_feature feature)
         rl_orbis_graphics mrt[] = { catalog[0], catalog[1] };
         p.graphics = mrt;
         segs[1].size = 0x8000;
-        for (unsigned n = 2; n <= 4; n += 2) {
+        for (unsigned n = 2; n <= 4; n++) {
             bool dual = n == 2;
             g_data[0x4C] = dual ? 11 : 12;
             mrt[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_MRT;
@@ -5565,9 +5576,21 @@ static void submit_graphics(enum graphics_feature feature)
                 unsigned info = dual ? (i ? 0x70414 : 0x714) : 0x730;
                 uint32_t slot[] = { 0xC0016900, reg, (DATA + (i + 1) * 0x1000) >> 8,
                     0xC0016900, reg + 4, info, 0xC0016900, 0x3B0 + i, (15 << 14) | 15,
-                    0xC0016900, 0x3B8 + i, 1 << 24, 0xC0016900, 0x1E0 + i, !dual && i == 1 ? 0x40000101 : 0 };
+                    0xC0016900, 0x3B8 + i, 1 << 24, 0xC0016900, 0x1E0 + i, n == 4 && i == 1 ? 0x40000101 : 0 };
                 memcpy(targets + at, slot, sizeof slot);
                 at += sizeof slot / 4;
+            }
+            if (n == 3) {
+#include "triple_half.inc"
+                mrt[1] = graphics[0];
+                memcpy(g_data + (SHADER - DATA) + 0x200, mrt[1].code, mrt[1].code_bytes);
+                g_data[0x4C] = SUBMIT_TRIPLE_HALF;
+                targets[2] = mrt[1].color_format;
+                targets[5] = targets[6] = 0xFFF;
+                uint32_t config[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1B6, 0,
+                    0xC0027600, 0x0A, 0x2C0000, 20 };
+                memcpy(targets + at, config, sizeof config);
+                at += sizeof config / 4;
             }
             memcpy(targets + at, commands + count - 11, 44);
             uint32_t length = count + at;
@@ -5579,6 +5602,11 @@ static void submit_graphics(enum graphics_feature feature)
                 fprintf(stderr, "%s", out);
             CHECK_EQ(rc, 33);
             fprintf(stderr, "GFX10 MRT %u: 256 pixels and padding matched on each attachment\n", n);
+            if (n == 3) {
+                mrt[1] = catalog[1];
+                memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+                continue;
+            }
             if (!dual) {
                 targets[5] = 0xFFFF;
                 for (unsigned i = 0; i < 4; i++) {

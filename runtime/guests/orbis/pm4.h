@@ -114,7 +114,14 @@ typedef struct rl_orbis_equation {
 /** @brief Dense MRT contracts proven by the build-time export checker. */
 static inline unsigned rl_orbis_color_count(uint32_t format)
 {
-    return format == 0x74 ? 2 : format == 0x4444 ? 4 : 1;
+    if (format == 0x74)
+        return 2;
+    unsigned count = 0;
+    while ((format & 15) == 4) {
+        count++;
+        format >>= 4;
+    }
+    return !format && count ? count : 1;
 }
 
 typedef struct rl_orbis_color {
