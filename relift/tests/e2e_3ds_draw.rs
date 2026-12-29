@@ -1066,6 +1066,10 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         .expect("the program runs");
     let err = String::from_utf8_lossy(&out.stderr);
     if err.contains("no Vulkan device") {
+        assert!(
+            std::env::var_os("RELIFT_VK_REQUIRE").is_none(),
+            "no Vulkan device"
+        );
         relift_build::skip_test("no Vulkan device");
         return None;
     }
@@ -1074,7 +1078,9 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         assert!(err.contains("Vulkan logic op 12 requires logicOp"), "{err}");
         assert!(err.contains("Vulkan logic op 6 requires logicOp"), "{err}");
         assert!(err.contains("0 draws, 0 triangles, 2 not drawn"), "{err}");
-        eprintln!("{err}");
+        let reason = "3DS Vulkan logicOp pixel comparison requires logicOp";
+        assert!(std::env::var_os("RELIFT_VK_REQUIRE").is_none(), "{reason}");
+        relift_build::skip_optional_test(reason);
         return None;
     }
     let tris = vertices(kind).len() / 24

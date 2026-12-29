@@ -9,6 +9,7 @@
 #include "ctr.h"
 #include "runner.h"
 
+#include <stdlib.h>
 #include <string.h>
 #if defined(__linux__)
 #include <sys/mman.h>
@@ -2427,11 +2428,23 @@ TEST(heap_commit_protect_free_and_recommit_keep_accounting_and_zero_fill)
     CHECK_EQ(ctr_read32(src), 0);
 }
 
+static bool host_page_4k(void)
+{
+    const char *reason = "3DS kernel fixture requires 4 KiB host pages";
+    if (ctr_p.vm.host_page == CTR_PAGE)
+        return true;
+    if (getenv("RELIFT_CTR_REQUIRE_4K")) {
+        t_fail(__FILE__, __LINE__, reason, 0, 0, 0);
+        return false;
+    }
+    return T_PREREQUISITE(reason, false);
+}
+
 TEST(heap_free_recommit_and_rebind_never_reuse_a_live_ipc_receivers_backing)
 {
     if (!T_FIXTURE(boot()))
         return;
-    if (ctr_p.vm.host_page != CTR_PAGE)
+    if (!host_page_4k())
         return;
     CHECK(caller());
     uint32_t out, src = CTR_HEAP_BASE, dst = CTR_SHARED_BASE;
@@ -2542,7 +2555,7 @@ int __wrap_rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uin
 
 static void check_ipc_map_rollback(enum ipc_map_fault fault)
 {
-    if (!T_FIXTURE(boot_segments(3)) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot_segments(3)) || !host_page_4k())
         return;
     const uint32_t first = 0x04001000u, source = ipc_mixed_source();
     uint32_t before[4], after[4];
@@ -2580,7 +2593,7 @@ TEST(guest_ipc_mapping_rolls_back_after_tail_copy_fails) { check_ipc_map_rollbac
 
 TEST(guest_ipc_receive_stops_when_it_cannot_prepare_the_tail_copy)
 {
-    if (!T_FIXTURE(boot_segments(3)) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot_segments(3)) || !host_page_4k())
         return;
     uint32_t code = UINT32_MAX;
     ipc_fault = IPC_FAULT_TAIL_READ;
@@ -2595,7 +2608,7 @@ TEST(guest_ipc_receive_stops_when_it_cannot_prepare_the_tail_copy)
 
 static void check_failed_block_map(enum block_map_fault fault)
 {
-    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
     rl_ctx *c = caller();
     CHECK(c);
@@ -2639,7 +2652,7 @@ TEST(heap_rebind_failure_never_publishes_a_stale_ipc_backing)
 {
     if (!T_FIXTURE(boot()))
         return;
-    if (ctr_p.vm.host_page != CTR_PAGE)
+    if (!host_page_4k())
         return;
     CHECK(caller());
     const uint32_t src0 = CTR_HEAP_BASE, dst0 = CTR_SHARED_BASE;
@@ -2724,7 +2737,7 @@ TEST(guest_ipc_mixed_range_aliases_the_middle_and_copies_only_edge_bytes)
 {
     if (!T_FIXTURE(boot_segments(3)))
         return;
-    if (ctr_p.vm.host_page != CTR_PAGE)
+    if (!host_page_4k())
         return;
     uint32_t code = UINT32_MAX;
     int rc = ctr_run_main(TEXT + 0xFF0u, 0x30, &code);
@@ -2737,7 +2750,7 @@ TEST(guest_ipc_mixed_range_aliases_the_middle_and_copies_only_edge_bytes)
 
 TEST(guest_ipc_mixed_reply_accepts_a_shared_mapping_after_last_handle_close)
 {
-    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
     uint32_t h;
     CHECK_EQ(ctr_memblock_create(0, 3u * CTR_PAGE, 3, 3, &h), CTR_OK);
@@ -2767,7 +2780,7 @@ TEST(guest_ipc_ownerless_image_fragment_keeps_its_storage)
     const bool ready = T_FIXTURE(boot());
     const bool used_fallback = alias_fault == ALIAS_OK;
     alias_fault = ALIAS_OK;
-    if (!ready || ctr_p.vm.host_page != CTR_PAGE)
+    if (!ready || !host_page_4k())
         return;
     CHECK(used_fallback);
     const uint32_t src = LOG + 0x20u, desc = (4u << 4) | 0xEu;
@@ -2787,7 +2800,7 @@ TEST(guest_ipc_ownerless_image_fragment_keeps_its_storage)
 
 TEST(guest_ipc_ownerless_heap_fragment_stops_before_mapping)
 {
-    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
     uint32_t out;
     alias_fault = ALIAS_CREATE;
@@ -2808,7 +2821,7 @@ TEST(guest_ipc_ownerless_heap_fragment_stops_before_mapping)
 
 TEST(guest_ipc_mixed_reply_rejects_a_changed_offset_in_the_same_shared_block)
 {
-    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
     uint32_t h;
     CHECK_EQ(ctr_memblock_create(0, 4u * CTR_PAGE, 3, 3, &h), CTR_OK);
@@ -2839,7 +2852,7 @@ TEST(guest_ipc_mixed_reply_rejects_a_changed_offset_in_the_same_shared_block)
 
 TEST(guest_ipc_mixed_reply_accepts_surviving_pages_after_an_unrelated_heap_free)
 {
-    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
     const uint32_t base = CTR_HEAP_BASE, src = base + 3u * CTR_PAGE - 4u;
     const uint32_t desc = ((CTR_PAGE + 8u) << 4) | 0xEu;
@@ -2903,7 +2916,7 @@ static void check_ipc_one_edge(uint32_t src, bool head)
 
 TEST(guest_ipc_copies_a_head_without_a_tail)
 {
-    if (!T_FIXTURE(boot()) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot()) || !host_page_4k())
         return;
     uint32_t h;
     CHECK_EQ(ctr_memblock_create(0, 2u * CTR_PAGE, 3, 3, &h), CTR_OK);
@@ -2917,7 +2930,7 @@ TEST(guest_ipc_copies_a_head_without_a_tail)
 
 TEST(guest_ipc_copies_a_tail_without_a_head)
 {
-    if (!T_FIXTURE(boot_segments(3)) || ctr_p.vm.host_page != CTR_PAGE)
+    if (!T_FIXTURE(boot_segments(3)) || !host_page_4k())
         return;
     check_ipc_one_edge(IPC_PRIVATE_TEST, false);
 }

@@ -8347,22 +8347,36 @@ TEST(orbis_ps4_ajm_unregister_only_removes_idle_atrac9)
     }
 }
 
+static void check_ajm_ps4_trial(unsigned t)
+{
+    char out[8192];
+    int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
+    bool stop = t >= 8 && t != 12;
+    if (rc != (stop ? 70 : 43))
+        fprintf(stderr, "AJM trial %u: %s\n", t, out);
+    CHECK_EQ(rc, stop ? 70 : 43);
+    if (stop)
+        CHECK(strstr(out, t == 14 ? "sceAjmBatchJobRunBufferRa:" : t == 15 ? "sceAjmBatchJobControlBufferRa:" : "sceAjmBatchStartBuffer:") != NULL);
+}
+
 TEST(orbis_ps4_ajm_measured_jobs_and_arena_lifetime)
 {
-    for (unsigned t = 0; t <= 15; ++t) {
-#ifndef RL_HOST_ATRAC9
-        if (t == 14)
-            continue;
+    for (unsigned t = 0; t <= 15 && !t_stopped(); ++t)
+        if (t != 14)
+            check_ajm_ps4_trial(t);
+}
+
+TEST(orbis_ps4_ajm_atrac9_rejects_an_invalid_buffer)
+{
+#ifdef RL_HOST_ATRAC9
+    check_ajm_ps4_trial(14);
+#else
+    const char *reason = "PS4 AJM invalid-buffer trial requires the ATRAC9 decoder";
+    if (getenv("RELIFT_ATRAC9_REQUIRE"))
+        t_fail(__FILE__, __LINE__, reason, 0, 0, 0);
+    else
+        T_PREREQUISITE(reason, false);
 #endif
-        char out[8192];
-        int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
-        bool stop = t >= 8 && t != 12;
-        if (rc != (stop ? 70 : 43))
-            fprintf(stderr, "AJM trial %u: %s\n", t, out);
-        CHECK_EQ(rc, stop ? 70 : 43);
-        if (stop)
-            CHECK(strstr(out, t == 14 ? "sceAjmBatchJobRunBufferRa:" : t == 15 ? "sceAjmBatchJobControlBufferRa:" : "sceAjmBatchStartBuffer:") != NULL);
-    }
 }
 
 static uint64_t ajm_setup_entry(rl_ctx *c, uint8_t *mem)
