@@ -102,6 +102,31 @@ TEST(i2c_reads_the_bptwl_version_byte_by_byte)
     CHECK(!(v & GO << 8));
 }
 
+TEST(i2c_transmit_ack_stays_visible_until_the_byte_finishes)
+{
+    ndst *t = dsi();
+    CHECK_EQ(i2c(t, START, 0x4A) >> 8, 0x12);
+    static const struct {
+        uint8_t tx, command, first, settled;
+    } phases[] = {
+        {0x4A, 0x82, 0x92, 0x12},
+        {0x00, 0x80, 0x90, 0x10},
+        {0x4B, 0x82, 0x92, 0x12},
+        {0x00, 0xA0, 0xA0, 0x20},
+        {0x4B, 0x82, 0x82, 0x12},
+        {0x00, 0xB0, 0xB0, 0x30},
+        {0x40, 0x82, 0x92, 0x02},
+        {0x4A, 0x92, 0x82, 0x12},
+    };
+    for (unsigned i = 0; i < sizeof phases / sizeof phases[0]; ++i) {
+        w7(t, I2C, 1, phases[i].tx);
+        w7(t, I2C + 1, 1, phases[i].command);
+        CHECK_EQ(r7(t, I2C + 1, 1), phases[i].first);
+        advance(t, 1600);
+        CHECK_EQ(r7(t, I2C + 1, 1), phases[i].settled);
+    }
+}
+
 TEST(i2c_reads_step_the_index_and_reserved_registers_read_5a)
 {
     ndst *t = dsi();
