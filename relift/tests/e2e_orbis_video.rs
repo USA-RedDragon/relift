@@ -1311,7 +1311,14 @@ fn single(stripe: u32, part: u32) -> Vec<u32> {
             (0x00800000, 0x00800000),
             (0xbf400000, 0x3e800000),
             (0x3f400000, 0x3f400000),
-        ][stripe as usize % 8];
+            (0x80800001, 0x3f7fffff),
+            (0x81000000, 0x3f7fffff),
+            (0xb2ffffff, 0x3f7fffff),
+            (0xb3000000, 0x3f7fffff),
+            (0xb3000001, 0x3f7fffff),
+            (0xb3800000, 0x3f7fffff),
+            (0x807fffff, 0x00000000),
+        ][stripe as usize % 15];
         let mut code = check_single_bits(0, 0x1a0, x, 0, result);
         if part == 7 {
             code[6] = 0x7e0a4102;
