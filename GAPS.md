@@ -2209,6 +2209,15 @@ K = KytyPS5, `569ec04d1a77127c601eed522ad5bba187173f9d`, GPL-2.0, `src/libs/libS
 - `CDBPAUSE`: the model reloads the TOC after STOP. A return to the first track is not a spindle measurement. Compare motor state and the time to resume at two programmed pause limits on hardware.
 - `CDBTOCWRITE`: the public description names an end marker but does not give its numeric value. Reading an actual TOC with `CDBTOCREAD` does not establish the write format.
 
+#### Sega CD BIOS contracts still missing evidence
+
+- `CDBTOCWRITE` needs a documented numeric terminator for the time table, not a guess from a read result. `CDCSETMODE` needs a revision list, the supported mode bits and their observable decoder effects.
+- `WAITVSYNC` needs the event that releases the wait and its interrupt prerequisites. `EXVEC_LEVEL7` needs a documented source that can assert this interrupt on the Sub CPU; calling the stub directly cannot prove delivery.
+- `mode-2-ip` and `mode-2-sp` need an intact compatible original disc and matching firmware. Observe Main entering the initial program and Sub entering the disc module separately. A menu or a completed transfer is not either handoff.
+- `CBTCHKDISC` needs a guarded, accepted boot-check request on suitable original media. `CBTCHKSTAT` needs the corresponding busy-to-complete transition and independently known disc type. An unbootable authored track is not positive boot evidence.
+- `BIOS_ENTRY` and `BIOS_RESET` need independently specified cold and warm entry state, including which RAM state must survive and where control goes next. `BIOS_INIT` needs the documented initialized device and RAM state. `BIOS_INIT_SP` needs the Sub release and acknowledgement sequence. `BIOS_SEGA_LOGO` needs a specified completion condition and register or display effects independent of a generic boot screen.
+- `BIOS_UK_COMM_CDINFO` and `BIOS_UK_COMMFLAGS_RELATED` need register and mailbox conventions: which side produces the disc information, which fields are valid, and the flag ownership, acknowledgement and clearing rules. A return alone is not a result.
+
 #### Sega CD non-BIOS hardware and input gaps
 
 These are the open device rows, not BIOS calls. A model that can return a status code does not, by itself, establish when the drive sends it. No subcode row is open in this inventory.
