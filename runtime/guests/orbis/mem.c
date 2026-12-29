@@ -256,6 +256,11 @@ _Noreturn void rl_orbis_stop_import_args(const uint64_t args[6], const char *kin
 
 rl_vm *rl_orbis_vm(void) { return &g_vm; }
 
+static direct_view *direct_view_at(uint64_t addr)
+{
+    return (direct_view *)span_overlap(virtual_spans, addr, 1);
+}
+
 static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
 {
     if (!b->tag || !(b->perm & RL_VM_R) || !b->size || b->addr >= (UINT64_C(1) << 48)
@@ -263,18 +268,16 @@ static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
         return "compute live view needs a mapped CPU-readable span";
     if ((b->tag & FLEX_TAG_MASK) != DIRECT_TAG)
         return NULL;
-    for (const direct_view *v = g_direct_views; v; v = v->next) {
-        if (anchor < v->addr || anchor - v->addr >= v->size)
-            continue;
-        uint64_t end = b->addr + b->size;
-        if (end > v->addr + v->size)
-            end = v->addr + v->size;
-        if (b->addr < v->addr)
-            b->addr = v->addr;
-        b->size = end - b->addr;
-        return NULL;
-    }
-    return "compute live view has no direct mapping record";
+    const direct_view *v = direct_view_at(anchor);
+    if (!v)
+        return "compute live view has no direct mapping record";
+    uint64_t end = b->addr + b->size;
+    if (end > v->span.end)
+        end = v->span.end;
+    if (b->addr < v->addr)
+        b->addr = v->addr;
+    b->size = end - b->addr;
+    return NULL;
 }
 
 const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *bytes)
@@ -605,30 +608,39 @@ enum { ORBIS_MAP_EXCL = 0x4000, ORBIS_MS_ASYNC = 1, ORBIS_MS_INVALIDATE = 2 };
  * Never extend this exception beyond the original block. For device mappings
  * GPU read is mandatory and CPU write is required for the copy-back path.
  */
-const char *rl_orbis_compute_page(uint64_t anchor, uint64_t page, uint32_t *writable)
+const char *rl_orbis_compute_page_run_locked(const rl_vm_block *first, uint64_t page, uint64_t *run_end,
+                                             uint32_t *writable)
 {
-    rl_vm_block first = rl_vm_query(&g_vm, anchor);
     rl_vm_block b = rl_vm_query(&g_vm, page);
     const char *reason = compute_view_region(page, &b);
     if (reason)
         return reason;
-    if (page < b.addr || page + RL_ORBIS_PAGE > b.addr + b.size)
+    const uint64_t end = b.addr + b.size;
+    if (page < b.addr || page >= end || end - page < RL_ORBIS_PAGE)
         return "compute live view requires whole mapped pages";
-    if ((first.tag == RL_ORBIS_TAG_IMAGE) != (b.tag == RL_ORBIS_TAG_IMAGE))
+    if ((first->tag == RL_ORBIS_TAG_IMAGE) != (b.tag == RL_ORBIS_TAG_IMAGE))
         return "compute live view cannot mix image and device mappings";
     if (b.tag == RL_ORBIS_TAG_IMAGE) {
-        if (b.addr != first.addr || !(b.perm & RL_VM_W))
+        if (b.addr != first->addr || !(b.perm & RL_VM_W))
             return "compute live view needs one writable image block";
         *writable = 1;
-        return NULL;
+    } else {
+        uint32_t prot = 0;
+        if (is_flex(b.tag) || (b.tag & FLEX_TAG_MASK) == DIRECT_TAG)
+            prot = (uint32_t)(b.tag >> FLEX_PROT_SHIFT);
+        if (!(prot & RL_ORBIS_PROT_GPU_READ))
+            return "compute live view needs GPU read permission";
+        *writable = (b.perm & RL_VM_W) && (prot & RL_ORBIS_PROT_GPU_WRITE);
     }
-    uint32_t prot = 0;
-    if (is_flex(b.tag) || (b.tag & FLEX_TAG_MASK) == DIRECT_TAG)
-        prot = (uint32_t)(b.tag >> FLEX_PROT_SHIFT);
-    if (!(prot & RL_ORBIS_PROT_GPU_READ))
-        return "compute live view needs GPU read permission";
-    *writable = (b.perm & RL_VM_W) && (prot & RL_ORBIS_PROT_GPU_WRITE);
+    *run_end = end - (end - page) % RL_ORBIS_PAGE;
     return NULL;
+}
+
+const char *rl_orbis_compute_page(uint64_t anchor, uint64_t page, uint32_t *writable)
+{
+    const rl_vm_block first = rl_vm_query(&g_vm, anchor);
+    uint64_t run_end;
+    return rl_orbis_compute_page_run_locked(&first, page, &run_end, writable);
 }
 
 static uint64_t flex_tag(uint64_t tag, uint32_t prot)
@@ -1190,11 +1202,6 @@ int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset)
         return RL_ORBIS_EINVAL;
     return map_direct(out, 0x10000, RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE, RL_ORBIS_MAP_FIXED,
                       offset, 0x10000, true);
-}
-
-static direct_view *direct_view_at(uint64_t addr)
-{
-    return (direct_view *)span_overlap(virtual_spans, addr, 1);
 }
 
 static uint32_t direct_type_at(const direct_view *v, uint64_t addr)

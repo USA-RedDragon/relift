@@ -282,6 +282,8 @@ bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n);
 bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n);
 /** @brief Validate a page under the live view lock; never mix image and device mappings. */
 const char *rl_orbis_compute_page(uint64_t anchor, uint64_t page, uint32_t *writable);
+const char *rl_orbis_compute_page_run_locked(const rl_vm_block *first, uint64_t page, uint64_t *run_end,
+                                             uint32_t *writable);
 /** @brief Under the live view lock, return NULL if the snapshot has no unsafe direct aliases. */
 const char *rl_orbis_compute_view_aliases_locked(uint64_t addr, size_t bytes);
 void rl_orbis_compute_view_unlock(void);

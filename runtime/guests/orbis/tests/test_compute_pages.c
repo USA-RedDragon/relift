@@ -1,0 +1,290 @@
+#include "orbis_int.h"
+#include "runner.h"
+
+#include <string.h>
+#ifdef __linux__
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+static _Thread_local size_t *page_queries;
+rl_vm_block __real_rl_vm_query(const rl_vm *vm, uint64_t addr);
+rl_vm_block __wrap_rl_vm_query(const rl_vm *vm, uint64_t addr);
+
+rl_vm_block __wrap_rl_vm_query(const rl_vm *vm, uint64_t addr)
+{
+    if (page_queries)
+        ++*page_queries;
+    return __real_rl_vm_query(vm, addr);
+}
+#endif
+
+static const uint64_t page_bytes = RL_ORBIS_PAGE;
+static const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE |
+                           RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+static const uint32_t ro = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_GPU_READ;
+
+static bool map_view(uint64_t io, uint64_t at, unsigned pages, uint32_t prot)
+{
+    return rl_orbis_write(io, &at, sizeof at) &&
+           !rl_orbis_direct_map(io, pages * page_bytes, prot, RL_ORBIS_MAP_FIXED, 0, page_bytes);
+}
+
+static bool alloc_views(uint64_t *io, unsigned max_pages)
+{
+    if (rl_orbis_init(NULL))
+        return false;
+    *io = rl_orbis_kernel_alloc(page_bytes);
+    return *io && !rl_orbis_direct_allocate(0, max_pages * page_bytes, max_pages * page_bytes,
+                                             page_bytes, RL_ORBIS_DIRECT_CACHED_SHARED, *io);
+}
+
+static bool same_reason(const char *a, const char *b)
+{
+    return a && b ? !strcmp(a, b) : a == b;
+}
+
+TEST(orbis_compute_pages_respect_view_and_protection_boundaries)
+{
+    uint64_t io;
+    CHECK(alloc_views(&io, 4));
+    const uint64_t a = rl_orbis_mmap_lo();
+    CHECK(map_view(io, a, 4, rw));
+    CHECK(map_view(io, a + 4 * page_bytes, 2, ro));
+    CHECK_EQ(rl_orbis_munmap(a + page_bytes, page_bytes), RL_ORBIS_EOPNOTSUPP);
+    CHECK_EQ(rl_orbis_protect(a + 2 * page_bytes, page_bytes, RL_ORBIS_PROT_READ), 0);
+    CHECK(map_view(io, a + 7 * page_bytes, 2, rw));
+    CHECK_EQ(rl_orbis_munmap(a + 7 * page_bytes, 2 * page_bytes), 0);
+    CHECK(map_view(io, a + 8 * page_bytes, 1, ro));
+
+    uint64_t base, end[9] = {0};
+    size_t bytes;
+    uint32_t writable[9] = {0};
+    const char *why[9];
+    CHECK(!rl_orbis_compute_view_lock(a, &base, &bytes));
+    const rl_vm_block first = rl_vm_query(rl_orbis_vm(), a);
+    for (unsigned i = 0; i < 9; ++i)
+        why[i] = rl_orbis_compute_page_run_locked(&first, a + i * page_bytes, &end[i], &writable[i]);
+    rl_orbis_compute_view_unlock();
+
+    CHECK(!why[0]);
+    CHECK_EQ(end[0], a + 2 * page_bytes);
+    CHECK_EQ(writable[0], 1);
+    CHECK(!why[2]);
+    CHECK_EQ(end[2], a + 3 * page_bytes);
+    CHECK_EQ(writable[2], 0);
+    CHECK(!why[3]);
+    CHECK_EQ(end[3], a + 4 * page_bytes);
+    CHECK_EQ(writable[3], 1);
+    CHECK(!why[4]);
+    CHECK_EQ(end[4], a + 6 * page_bytes);
+    CHECK_EQ(writable[4], 0);
+    CHECK(same_reason(why[6], "compute live view needs a mapped CPU-readable span"));
+    CHECK(same_reason(why[7], why[6]));
+    CHECK(!why[8]);
+    CHECK_EQ(end[8], a + 9 * page_bytes);
+    CHECK_EQ(writable[8], 0);
+}
+
+TEST(orbis_compute_pages_clip_coalesced_vm_blocks_to_each_direct_view)
+{
+    uint64_t io;
+    CHECK(alloc_views(&io, 2));
+    const uint64_t a = rl_orbis_mmap_lo(), b = a + 2 * page_bytes, c = b + 2 * page_bytes;
+    CHECK(map_view(io, a, 2, rw));
+    CHECK(map_view(io, b, 2, rw));
+    CHECK_EQ(rl_orbis_map_fixed(c, page_bytes, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_vm *vm = rl_orbis_vm();
+    const rl_vm_block mapped = rl_vm_query(vm, a);
+    CHECK_EQ(rl_vm_set(vm, b, 3 * page_bytes, mapped.perm, mapped.tag, RL_VM_KEEP), 0);
+    CHECK_EQ(rl_vm_query(vm, a).size, 5 * page_bytes);
+
+    uint64_t base, end[2] = {0};
+    size_t bytes;
+    uint32_t writable[2];
+    CHECK(!rl_orbis_compute_view_lock(a + page_bytes, &base, &bytes));
+    const char *first = rl_orbis_compute_page_run_locked(&mapped, a, &end[0], &writable[0]);
+    const char *second = rl_orbis_compute_page_run_locked(&mapped, b, &end[1], &writable[1]);
+    uint64_t refused_end = 42;
+    uint32_t refused_write = 42;
+    const char *partial = rl_orbis_compute_page_run_locked(&mapped, b - 1, &refused_end, &refused_write);
+    const char *missing = rl_orbis_compute_page_run_locked(&mapped, c, &refused_end, &refused_write);
+    rl_orbis_compute_view_unlock();
+
+    CHECK_EQ(base, a);
+    CHECK_EQ(bytes, b - a);
+    CHECK(!first);
+    CHECK(!second);
+    CHECK_EQ(end[0], b);
+    CHECK_EQ(end[1], c);
+    CHECK_EQ(writable[0], 1);
+    CHECK_EQ(writable[1], 1);
+    CHECK(same_reason(partial, "compute live view requires whole mapped pages"));
+    CHECK(same_reason(missing, "compute live view has no direct mapping record"));
+    CHECK_EQ(refused_end, 42);
+    CHECK_EQ(refused_write, 42);
+}
+
+static uint32_t next_random(uint32_t *state)
+{
+    uint32_t v = *state;
+    v ^= v << 13;
+    v ^= v >> 17;
+    v ^= v << 5;
+    return *state = v;
+}
+
+static bool range_matches_pages(uint64_t anchor, uint64_t lo, uint64_t hi)
+{
+    uint64_t base;
+    size_t bytes;
+    if (rl_orbis_compute_view_lock(anchor, &base, &bytes))
+        return false;
+    const rl_vm_block first = rl_vm_query(rl_orbis_vm(), anchor);
+    uint64_t end = lo;
+    uint32_t writable = 0;
+    bool equal = true;
+    for (uint64_t page = lo; equal && page < hi; page += page_bytes) {
+        const char *reason = page < end ? NULL : rl_orbis_compute_page_run_locked(&first, page, &end, &writable);
+        uint32_t expected = 0;
+        const char *point = rl_orbis_compute_page(anchor, page, &expected);
+        equal = same_reason(reason, point) && (reason || (writable == expected && end > page));
+    }
+    rl_orbis_compute_view_unlock();
+    return equal;
+}
+
+TEST(orbis_compute_pages_match_point_answers_over_randomized_views)
+{
+    enum { slots = 64, stride = 5 };
+    const uint32_t protection[] = {rw, ro, RL_ORBIS_PROT_READ, RL_ORBIS_PROT_GPU_READ};
+    uint64_t io;
+    CHECK(alloc_views(&io, 4));
+    const uint64_t lo = rl_orbis_mmap_lo(), hi = lo + slots * stride * page_bytes;
+    CHECK(map_view(io, lo, 4, rw));
+    uint32_t state = 0x35be179au;
+    for (unsigned i = 1; i < slots; ++i) {
+        const uint32_t slot = (i * 61) % slots;
+        const uint64_t at = lo + slot * stride * page_bytes;
+        const unsigned n = 1 + next_random(&state) % 4;
+        const uint32_t how = next_random(&state) % 8;
+        if (how < 4) {
+            CHECK(map_view(io, at, n, protection[how]));
+            if (next_random(&state) % 7 == 0)
+                CHECK_EQ(rl_orbis_munmap(at, n * page_bytes), 0);
+        } else if (how == 4) {
+            CHECK_EQ(rl_orbis_map_fixed(at, n * page_bytes, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+        } else if (how == 5) {
+            CHECK(rl_orbis_write(io, &at, sizeof at));
+            CHECK_EQ(rl_orbis_flex_map(io, n * page_bytes, rw, true, false, NULL), 0);
+        }
+    }
+    const uint64_t image = hi + page_bytes;
+    CHECK_EQ(rl_orbis_map_fixed(image, 2 * page_bytes, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK(range_matches_pages(lo, lo, image + 2 * page_bytes));
+    CHECK(range_matches_pages(image + page_bytes, lo, image + 2 * page_bytes));
+}
+
+TEST(orbis_compute_pages_keep_image_refusal_text_and_order)
+{
+    uint64_t io;
+    CHECK(alloc_views(&io, 1));
+    const uint64_t a = rl_orbis_mmap_lo();
+    const uint64_t image = a + 2 * page_bytes, other = image + 3 * page_bytes;
+    const uint32_t cpu_rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK(map_view(io, a, 1, rw));
+    CHECK(map_view(io, a + page_bytes, 1, RL_ORBIS_PROT_READ));
+    CHECK_EQ(rl_orbis_map_fixed(image, 2 * page_bytes, cpu_rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(other, page_bytes, cpu_rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(other + page_bytes, page_bytes, RL_ORBIS_PROT_READ), 0);
+
+    uint64_t base, end = 0;
+    size_t bytes;
+    uint32_t writable = 0;
+    CHECK(!rl_orbis_compute_view_lock(image + page_bytes, &base, &bytes));
+    const rl_vm_block first = rl_vm_query(rl_orbis_vm(), image + page_bytes);
+    const rl_vm_block ro_image = rl_vm_query(rl_orbis_vm(), other + page_bytes);
+    const rl_vm_block device = rl_vm_query(rl_orbis_vm(), a);
+    const char *good = rl_orbis_compute_page_run_locked(&first, image, &end, &writable);
+    const char *to_device = rl_orbis_compute_page_run_locked(&first, a + page_bytes, &end, &writable);
+    const char *to_image = rl_orbis_compute_page_run_locked(&device, image, &end, &writable);
+    const char *image_block = rl_orbis_compute_page_run_locked(&first, other, &end, &writable);
+    const char *image_ro = rl_orbis_compute_page_run_locked(&ro_image, other + page_bytes, &end, &writable);
+    const char *device_ro = rl_orbis_compute_page_run_locked(&device, a + page_bytes, &end, &writable);
+    rl_orbis_compute_view_unlock();
+
+    CHECK(!good);
+    CHECK_EQ(end, image + 2 * page_bytes);
+    CHECK_EQ(writable, 1);
+    CHECK(same_reason(to_device, "compute live view cannot mix image and device mappings"));
+    CHECK(same_reason(to_image, to_device));
+    CHECK(same_reason(image_block, "compute live view needs one writable image block"));
+    CHECK(same_reason(image_ro, image_block));
+    CHECK(same_reason(device_ro, "compute live view needs GPU read permission"));
+}
+
+#ifdef __linux__
+static bool measure_pages(uint64_t lo, unsigned pages, unsigned repeat, bool point, size_t *queries)
+{
+    uint64_t base;
+    size_t bytes;
+    if (rl_orbis_compute_view_lock(lo, &base, &bytes))
+        return false;
+    page_queries = queries;
+    uint64_t writes = 0;
+    bool ok = true;
+    for (unsigned r = 0; ok && r < repeat; ++r) {
+        const rl_vm_block first = point ? (rl_vm_block){0} : rl_vm_query(rl_orbis_vm(), lo);
+        uint64_t end = lo;
+        uint32_t writable = 0;
+        for (unsigned i = 0; i < pages; ++i) {
+            const uint64_t page = lo + i * page_bytes;
+            if ((point && rl_orbis_compute_page(lo, page, &writable)) ||
+                (!point && page >= end && rl_orbis_compute_page_run_locked(&first, page, &end, &writable))) {
+                ok = false;
+                break;
+            }
+            writes += writable;
+        }
+    }
+    page_queries = NULL;
+    rl_orbis_compute_view_unlock();
+    return ok && writes == (uint64_t)repeat * pages;
+}
+
+TEST(orbis_compute_pages_query_once_per_run_with_thousands_of_views)
+{
+    enum { views = 4096, per_run = 4096 };
+    uint64_t io;
+    CHECK(alloc_views(&io, per_run));
+    const uint64_t a = rl_orbis_mmap_lo(), b = a + per_run * page_bytes;
+    CHECK(map_view(io, a, per_run, rw));
+    CHECK(map_view(io, b, per_run, rw));
+    for (unsigned i = 2; i < views; ++i)
+        CHECK(map_view(io, b + (per_run + i) * page_bytes, 1, ro));
+
+    const char *bench = getenv("RELIFT_ORBIS_PAGE_BENCH");
+    if (bench) {
+        const unsigned repeat = 5;
+        const bool point = !strcmp(bench, "point");
+        struct timespec begin, end;
+        CHECK_EQ(clock_gettime(CLOCK_MONOTONIC, &begin), 0);
+        CHECK(measure_pages(a, 2 * per_run, repeat, point, NULL));
+        CHECK_EQ(clock_gettime(CLOCK_MONOTONIC, &end), 0);
+        const int64_t ns = (int64_t)(end.tv_sec - begin.tv_sec) * INT64_C(1000000000) + end.tv_nsec - begin.tv_nsec;
+        fprintf(stderr, "page-bench mode=%s views=%u pages=%u repeats=%u ns_per_window=%" PRId64 "\n",
+                point ? "point" : "range", (unsigned)views, 2u * per_run, repeat, ns / repeat);
+        if (point)
+            return;
+    }
+
+    size_t one = 0, one_run = 0, two_runs = 0;
+    CHECK(measure_pages(a, 1, 1, false, &one));
+    CHECK(measure_pages(a, per_run, 1, false, &one_run));
+    CHECK(measure_pages(a, 2 * per_run, 1, false, &two_runs));
+    CHECK_EQ(one, 2);
+    CHECK_EQ(one_run, one);
+    CHECK_EQ(two_runs, one_run + 1);
+}
+#endif

@@ -1055,9 +1055,15 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             }
             abi = table;
             memset(abi, 0, VIEW_WORDS * sizeof *abi);
+            const rl_vm_block first = rl_vm_query(rl_orbis_vm(), k->base);
+            uint64_t run_end = lo;
+            uint32_t run_writable = 0;
             for (size_t i = 0; i < pages; ++i) {
                 uint64_t page = lo + i * RL_ORBIS_PAGE;
-                const char *reason = rl_orbis_compute_page(k->base, page, &abi[VIEW_WORDS + i]);
+                const char *reason = page < run_end ? NULL :
+                    rl_orbis_compute_page_run_locked(&first, page, &run_end, &run_writable);
+                if (!reason)
+                    abi[VIEW_WORDS + i] = run_writable;
                 if (!reason && typed && !abi[VIEW_WORDS + i])
                     reason = "compute typed buffer extent is not writable";
                 if (!reason && indexed) {
