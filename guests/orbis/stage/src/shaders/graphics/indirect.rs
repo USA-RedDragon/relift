@@ -49,10 +49,14 @@ pub(super) struct Record {
     guard: u32,
     value: u32,
     inline_sampler: Option<[u32; 4]>,
+    pub(super) planes: Option<PlaneSnapshot>,
 }
 
 impl Record {
     pub(super) fn emit(self, c: &mut String, row: usize) -> fmt::Result {
+        if let Some(p) = self.planes {
+            return p.emit(c, row);
+        }
         if let Some([a, b, d, e]) = self.inline_sampler {
             writeln!(
                 c,
@@ -126,9 +130,239 @@ fn paths(
             guard,
             value,
             inline_sampler: None,
+            planes: None,
         },
         proof.spv,
     ))
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Ord, PartialOrd)]
+pub(super) struct PlaneSnapshot {
+    loads: [[u32; 7]; 6],
+    samples: [[u32; 7]; 4],
+}
+impl PlaneSnapshot {
+    fn emit(self, c: &mut String, row: usize) -> fmt::Result {
+        writeln!(c, "    {{ .row={row}, .version=3, .load_count=6, .loads={{")?;
+        for [root, off, n, dst, guard, value, equal] in self.loads {
+            writeln!(
+                c,
+                "{{.root_sgpr={root},.byte_offset={off},.words={n},.dst_sgpr={dst},.guard_sgpr_plus1={guard},.guard_value={value}u,.guard_when_equal={equal}}},"
+            )?;
+        }
+        writeln!(c, "}}, .samples={{")?;
+        for [image, dim, a, b, d, e, skip] in self.samples {
+            writeln!(
+                c,
+                "{{.image_sgpr={image},.dimension={dim},.inline_sampler={{{a}u,{b}u,{d}u,{e}u}},.allow_skipped={skip}}},"
+            )?;
+        }
+        writeln!(c, "}} }},")
+    }
+}
+
+pub(super) fn plane_snapshot(p: &[Inst]) -> Result<Record, String> {
+    super::pixel::planes::prove(p)?;
+    let mut record = PlaneSnapshot::default();
+    let mut scalar = [None; 108];
+    let mut origin = [None; 108];
+    let mut pairs = [None; 256];
+    let mut mask = 0u32;
+    let mut pending = None;
+    let mut guard = None;
+    let mut pc = 0usize;
+    let mut loads = 0;
+    let mut samples = 0;
+    let mut flat = 0u32;
+    let mut channels = 0;
+    let mut primitives = false;
+    let mut vcc_pointer = false;
+    let mut root_live = true;
+    let mut volume = false;
+    let mut joined = false;
+    for i in p {
+        if let Some((end, _, _)) = guard
+            && pc >= end
+        {
+            if pc != end || !volume || pairs.iter().any(Option::is_some) {
+                return Err("planes branch boundary".into());
+            }
+            guard = None;
+            joined = true;
+        }
+        pc += i.words();
+        let [w, x, ..] = i.raw;
+        let dst = ((w >> 16) & 127) as usize;
+        let src = w & 255;
+        match i.name() {
+            "S_INST_PREFETCH" | "S_WAITCNT" | "S_ENDPGM" => {}
+            "S_MOV_B32" if w == 0xbefc0302 => primitives = true,
+            "S_WQM_B64" if w == 0xbefe0a7e => {}
+            "S_MOV_B64" if matches!(w, 0xbeea047e | 0xbefe046a) => {
+                if dst == 106 {
+                    vcc_pointer = false;
+                }
+            }
+            "S_LOAD_DWORDX2" | "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16" => {
+                let (n, op) = match i.name() {
+                    "S_LOAD_DWORDX2" => (2, 0xf4040000),
+                    "S_LOAD_DWORDX8" => (8, 0xf40c0000),
+                    _ => (16, 0xf4100000),
+                };
+                let d = (w >> 6) & 127;
+                let root = (w & 63) * 2;
+                if w & !0x1fff != op
+                    || x >> 25 != 125
+                    || x & 0x1f00003 != 0
+                    || d + n > 108
+                    || d % 2 != 0
+                    || loads >= 6
+                {
+                    return Err("planes load fields".into());
+                }
+                if !((root == 0 && root_live && matches!(n, 2 | 8 | 16))
+                    || (root == 106 && vcc_pointer && n != 2))
+                {
+                    return Err("planes pointer provenance".into());
+                }
+                if d == 0 {
+                    root_live = false;
+                }
+                if d + n > 106 {
+                    vcc_pointer = d == 106 && n == 2 && root == 0;
+                }
+                let (_, g, v) = guard.unwrap_or_default();
+                record.loads[loads] = [root, x & 0xfffff, n, d, g, v, 0];
+                for j in 0..n {
+                    let k = (d + j) as usize;
+                    scalar[k] = None;
+                    origin[k] = Some((flat + j, root, g));
+                }
+                flat += n;
+                loads += 1;
+            }
+            "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if dst < 106 => {
+                let value = match i.name() {
+                    "S_MOVK_I32" => w as i16 as i32 as u32,
+                    "S_BFM_B32" => {
+                        let len = constant(i, src).ok_or("planes sampler width")?;
+                        let pos = constant(i, w >> 8 & 255).ok_or("planes sampler shift")?;
+                        ((1u32 << (len & 31)) - 1) << (pos & 31)
+                    }
+                    _ if src == 255 && i.words() == 2 && dst.is_multiple_of(2) => {
+                        scalar[dst + 1] = Some(0);
+                        origin[dst + 1] = None;
+                        x
+                    }
+                    _ => return Err("planes sampler scalar".into()),
+                };
+                if dst < 2 {
+                    root_live = false;
+                }
+                scalar[dst] = Some(value);
+                origin[dst] = None;
+            }
+            "S_CMP_LG_U32" => {
+                let reg = (w >> 8) & 255;
+                if !matches!(origin.get(reg as usize), Some(Some((_, 106, 0)))) {
+                    return Err("planes uniform guard source".into());
+                }
+                pending = Some((reg + 1, constant(i, src).ok_or("planes guard immediate")?));
+            }
+            "S_CBRANCH_SCC0" if guard.is_none() && !joined && w & 0x8000 == 0 => {
+                if pairs.iter().any(Option::is_some) {
+                    return Err("planes P1 crosses SCC0".into());
+                }
+                let (g, v) = pending.take().ok_or("planes SCC definition")?;
+                guard = Some((pc + (w & 65535) as usize, g, v));
+            }
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if primitives => {
+                let first = i.name() == "V_INTERP_P1_F32";
+                let attr = w >> 8 & 255;
+                let d = (w >> 18 & 255) as usize;
+                if attr >= 8 || (w & 255) != u32::from(!first) {
+                    return Err("planes center channel".into());
+                }
+                if first {
+                    if pairs[d].replace(attr).is_some() {
+                        return Err("planes second P1".into());
+                    }
+                } else if pairs[d].take() == Some(attr) {
+                    mask |= 1 << attr;
+                    channels += 1;
+                } else {
+                    return Err("planes unmatched P2".into());
+                }
+            }
+            "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" if samples < 4 => {
+                let dim = i.field("DIM").ok_or("planes missing DIM")?;
+                let vol = i.name() == "IMAGE_SAMPLE_LZ";
+                if i.words() != 2
+                    || x >> 26 != 0
+                    || (!vol && (w & !1 != 0xf0800108 || guard.is_some()))
+                    || (vol
+                        && (volume
+                            || dim != 2
+                            || i.field("DMASK") != Some(7)
+                            || [
+                                "NSA", "DLC", "GLC", "DA", "R128", "TFE", "LWE", "SLC", "A16",
+                                "D16",
+                            ]
+                            .iter()
+                            .any(|f| i.field(f) != Some(0))))
+                {
+                    return Err("planes image form".into());
+                }
+                volume |= vol;
+                let t = (x >> 16 & 31) as usize * 4;
+                let s = (x >> 21 & 31) as usize * 4;
+                let Some(Some((base, 0, g))) = origin.get(t).copied() else {
+                    return Err("planes direct T#".into());
+                };
+                if g != 0 && (!vol || guard.is_none())
+                    || (0..8).any(|j| {
+                        origin.get(t + j).copied().flatten() != Some((base + j as u32, 0, g))
+                    })
+                {
+                    return Err("planes descriptor span".into());
+                }
+                let Some([Some(a), Some(b), Some(c), Some(d)]) = scalar.get(s..s + 4) else {
+                    return Err("planes constant S#".into());
+                };
+                record.samples[samples] = [
+                    base,
+                    dim,
+                    *a,
+                    *b,
+                    *c,
+                    *d,
+                    u32::from(g != 0 && guard.is_some()),
+                ];
+                samples += 1;
+            }
+            "V_MUL_F32" | "V_MAC_F32" | "V_MAD_F32" | "V_MAX_F32" | "V_CVT_PKRTZ_F16_F32" => {}
+            "EXP" if w == 0xf8001c0f => {}
+            _ => return Err(format!("planes operation {}", i.name())),
+        }
+    }
+    if loads != 6
+        || samples != 4
+        || !volume
+        || !joined
+        || channels != 8
+        || mask != 255
+        || pairs.iter().any(Option::is_some)
+    {
+        return Err("planes incomplete snapshot or channel coverage".into());
+    }
+    Ok(Record {
+        image: Path::default(),
+        sampler: Path::default(),
+        guard: 0,
+        value: 0,
+        inline_sampler: None,
+        planes: Some(record),
+    })
 }
 
 fn constant(i: &Inst, code: u32) -> Option<u32> {
@@ -385,6 +619,7 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
             guard: 0,
             value: 0,
             inline_sampler: Some(sampler),
+            planes: None,
         },
         body,
     ))
@@ -595,6 +830,7 @@ fn resolve_inner(
                         guard: user + 1,
                         value,
                         inline_sampler: None,
+                        planes: None,
                     },
                     body,
                 ));

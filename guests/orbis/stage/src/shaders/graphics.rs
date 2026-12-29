@@ -734,8 +734,14 @@ impl Catalog {
             && sample.is_some()
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
         {
-            let (record, body) = indirect::inline_sampler(&program, users)?;
-            pixel::prove_inline_sampler(&body, users)?;
+            let planes = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ");
+            let (record, body) = if planes {
+                (indirect::plane_snapshot(&program)?, program.to_vec())
+            } else {
+                let (record, body) = indirect::inline_sampler(&program, users)?;
+                pixel::prove_inline_sampler(&body, users)?;
+                (record, body)
+            };
             let requirements = (1 << 31) | (1 << 17) | 8192 | 1024 | 256 | 128 | 16 | 2;
             let (mode, clamp) = pixel_key(sh[&10], requirements);
             let key = Variant {
@@ -760,9 +766,12 @@ impl Catalog {
             options.color_format = colour;
             options.combined_sampler = true;
             if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
-                let spv =
+                let spv = if planes {
+                    relift_gpu_amdgpu::lower::lower_plane_snapshot(&body, &options)
+                } else {
                     relift_gpu_amdgpu::lower::lower_inline_prefetched_texture(&body, &options)
-                        .map_err(|e| e.to_string())?;
+                }
+                .map_err(|e| e.to_string())?;
                 slot.insert((pc, spv));
             }
             return Ok(());
@@ -1047,11 +1056,15 @@ impl Catalog {
             .entries
             .keys()
             .any(|key| key.stage == 1 && key.requirements & (1 << 31) != 0);
-        let use_ngg_parameters = self.entries.keys().any(|key| {
-            key.stage == 1
-                && key.requirements & (1 << 30) != 0
-                && key.requirements & (0x20000 | (31 << 24)) != 0
-        });
+        let use_ngg_parameters = self
+            .entries
+            .keys()
+            .any(|key| key.indirect.is_some_and(|r| r.planes.is_some()))
+            || self.entries.keys().any(|key| {
+                key.stage == 1
+                    && key.requirements & (1 << 30) != 0
+                    && key.requirements & (0x20000 | (31 << 24)) != 0
+            });
         for (i, (key, (source, spv))) in self.entries.iter().enumerate() {
             let params = (use_ngg_parameters && key.stage == 2)
                 .then(|| {
@@ -1124,6 +1137,7 @@ impl Catalog {
                 None => String::new(),
             };
             let channels = match key.stage {
+                1 if key.indirect.is_some_and(|r| r.planes.is_some()) => Some(&[0xff, 0, 0, 0]),
                 1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
                 1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
                 2 if arithmetic || rectangle => self.ngg_channels.get(&key.code),

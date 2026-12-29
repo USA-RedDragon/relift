@@ -1074,6 +1074,119 @@ fn inline_curve_projects_three_execz_regions() {
     }
 }
 
+fn plane_pixels() -> Vec<u32> {
+    let mut p = vec![
+        0xf4100200, 0xfa000018, 0xf40c0600, 0xfa000058, 0xf4041a80, 0xfa000098, 0xbf8cc07f,
+        0xf40c0c35, 0xfa000070, 0xf4100e35, 0xfa000000, 0xb0200092, 0x92218c8c, 0xbea204ff,
+        0x06500000, 0xbeea047e, 0xbefe0a7e, 0xbf8cc07f, 0xbefc0302,
+    ];
+    for attr in 0..8 {
+        let w = 0xc8000000 | ((attr + 2) << 18) | (attr << 8);
+        p.extend([w, w | 0x10001]);
+    }
+    for k in 0..3 {
+        p.extend([
+            0xf0800108,
+            0x01000006 | ((2 + k * 2) << 16) | ((12 + k) << 8),
+        ]);
+    }
+    p.extend([
+        0xbf8c3f72, 0x1018050c, 0xbf8c3f71, 0x101a070d, 0xbf8c3f70, 0x101c090e, 0xbf073080,
+        0xbf840006, 0xf40c1200, 0xfa000078, 0xbf8cc07f, 0xf09c0710, 0x01120c0c, 0xbf8c3f70,
+        0x5e001b0c, 0x5e020b0e, 0xbefe046a, 0xf8001c0f, 0xffff0100, 0xbf810000,
+    ]);
+    p
+}
+
+#[test]
+fn snapshot_three_planes_and_guarded_volume() {
+    use relift_gpu_amdgpu::Decode;
+    let words = plane_pixels();
+    let program = relift_gpu_amdgpu::Isa::Ps5.decode_all(&words).unwrap();
+    assert_eq!(
+        program
+            .iter()
+            .filter(|i| i.name() == "IMAGE_SAMPLE_LZ")
+            .count(),
+        1
+    );
+    let c = inline_catalog(&words).unwrap();
+    let mut common_wait = words.clone();
+    let jump = common_wait.iter_mut().find(|w| **w == 0xbf840006).unwrap();
+    *jump = 0xbf840005;
+    inline_catalog(&common_wait).unwrap();
+    let first = words.iter().position(|w| *w == 0xc8140300).unwrap();
+    for before in [0x5e001b0c, 0xbf8c3f70] {
+        let mut late = words.clone();
+        let pair = late.drain(first..first + 2).collect::<Vec<_>>();
+        let at = late.iter().rposition(|w| *w == before).unwrap();
+        if before == 0xbf8c3f70 {
+            *late.iter_mut().find(|w| **w == 0xbf840006).unwrap() = 0xbf840008;
+            late.splice(at..at, pair);
+            assert!(inline_catalog(&late).is_err());
+        } else {
+            late.splice(at..at, pair);
+            inline_catalog(&late).unwrap();
+        }
+    }
+    let mut paths = String::new();
+    c.emit_indirect(&mut paths).unwrap();
+    assert!(paths.contains(".version=3"));
+    assert!(paths.contains(".guard_sgpr_plus1=49"));
+    assert!(paths.contains(".image_sgpr=50,.dimension=2"));
+    assert_eq!(paths.matches(".allow_skipped=1").count(), 1);
+    assert_eq!(paths.matches(".dimension=1").count(), 3);
+}
+
+#[test]
+fn plane_guarded_interpolation_is_private_to_its_block() {
+    let mut words = plane_pixels();
+    let start = words.iter().position(|w| *w == 0xc8200600).unwrap();
+    let pair = words.drain(start..start + 2).collect::<Vec<_>>();
+    let branch = words.iter().position(|w| *w == 0xbf840006).unwrap();
+    let at = words.iter().rposition(|w| *w == 0xbf8c3f70).unwrap();
+    words.splice(at..at, pair);
+    words[branch] = 0xbf840008;
+    inline_catalog(&words).unwrap();
+    let mut m0 = words.clone();
+    m0.insert(at + 1, 0xbefc0302);
+    m0[branch] += 1;
+    assert!(inline_catalog(&m0).is_err());
+    let mut split = words.clone();
+    split[branch] -= 2;
+    assert!(inline_catalog(&split).is_err());
+    let mut live = words;
+    *live.iter_mut().find(|w| **w == 0x5e020b0e).unwrap() = 0x5e02110e;
+    assert!(inline_catalog(&live).is_err());
+}
+
+#[test]
+fn plane_snapshot_requires_readiness() {
+    for (needle, replacement) in [
+        (0xbf8c3f72, 0xbf8c3f73),
+        (0xbf8c3f71, 0xbf8c3f72),
+        (0xbf8c3f70, 0xbf8c3f71),
+        (0xbeea047e, 0xbf800000),
+        (0xbefe0a7e, 0xbf800000),
+        (0xbefe046a, 0xbf800000),
+        (0xbf8cc07f, 0xbf8cc17f),
+        (0xbf840006, 0xbf840003),
+        (0x01120c0c, 0x01120cfe),
+        (0x1018050c, 0x10180520),
+        (0x5e020b0e, 0x5e020b1e),
+    ] {
+        let mut words = plane_pixels();
+        for index in 0..words.len() {
+            if words[index] != needle {
+                continue;
+            }
+            words[index] = replacement;
+            assert!(inline_catalog(&words).is_err(), "mutation accepted {index}");
+            words[index] = needle;
+        }
+    }
+}
+
 fn inline_catalog(words: &[u32]) -> Result<Catalog, String> {
     catalog_inputs(words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2])
 }

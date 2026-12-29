@@ -3,6 +3,7 @@
 use super::Inst;
 
 pub(super) mod multiplier;
+pub(super) mod planes;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Value {

@@ -97,6 +97,8 @@ pub(super) struct Tx {
     native_flush: bool,
     combined_sampler: bool,
     pub(super) implicit_sampler: bool,
+    pub(super) planes: bool,
+    plane_image: u32,
     sampler_var: Option<u32>,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
@@ -216,6 +218,8 @@ impl Tx {
             native_flush: false,
             combined_sampler: false,
             implicit_sampler: false,
+            planes: false,
+            plane_image: 0,
             sampler_var: None,
             waves: None,
             lds: None,
@@ -1331,7 +1335,10 @@ impl Tx {
         } else {
             let var = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
             self.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
-            self.m.deco(var, DECO_BINDING, &[3]);
+            self.m.deco(var, DECO_BINDING, &[3 + self.plane_image]);
+            if self.planes {
+                self.plane_image += 1;
+            }
             if i.name() == "IMAGE_GET_RESINFO" {
                 self.sampler_var = Some(var);
             }
@@ -1873,6 +1880,28 @@ pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>>
     translate(p, o, Variant::InlineTexture)
 }
 
+/// Lower the ordered plane snapshot after the caller has proved descriptor,
+/// mask, uniform guard, and register dependencies for both paths.
+pub fn lower_plane_snapshot(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.ps_input_addr != 2
+        || o.native_f32_flush
+        || o.flat_param0
+        || !o.combined_sampler
+        || o.float_mode != 0xc0
+        || o.ieee
+        || o.user_sgprs != 2
+        || o.color_format != 4
+        || p.iter().any(|i| {
+            i.isa != crate::Isa::Ps5 || is_branch(i.name()) && i.name() != "S_CBRANCH_SCC0"
+        })
+    {
+        return Err(LowerError::Unsupported("plane snapshot launch".into()));
+    }
+    translate(p, o, Variant::PlaneSnapshot)
+}
+
 pub(super) fn lower_join(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Joined)
 }
@@ -2034,6 +2063,7 @@ enum Variant {
     Joined,
     InlineTexture,
     InlineCurve,
+    PlaneSnapshot,
     Live,
     VertexBatch { recorded: bool },
     Guarded,
@@ -2044,7 +2074,8 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
-    let inline_texture = matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
+    let planes = matches!(variant, Variant::PlaneSnapshot);
+    let inline_texture = planes || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
     let live_view = matches!(variant, Variant::Live | Variant::Guarded);
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
@@ -2322,6 +2353,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     t.native_flush = t.flush && o.native_f32_flush;
     t.combined_sampler = (joined || point || center || inline_texture) && o.combined_sampler;
     t.implicit_sampler = inline_texture;
+    t.planes = planes;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();
@@ -2349,6 +2381,23 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         Some(vertex_batch::Batch::begin(&mut t, o.user_sgprs, recorded)?)
     } else {
         None
+    };
+    let mut plane_offset = 0;
+    let plane_data = if planes {
+        let len = t.m.c_u32(128);
+        let arr = t.m.id();
+        inst(&mut t.m.types, op::TYPE_ARRAY, &[arr, t.u32t, len]);
+        t.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
+        let block = t.m.t_struct_unique(&[arr]);
+        t.m.deco(block, DECO_BLOCK, &[]);
+        t.m.member_deco(block, 0, DECO_OFFSET, &[0]);
+        let data = t.io_var(STORAGE_BUFFER, block, None, None);
+        t.m.deco(data, DECO_DESCRIPTOR_SET, &[1]);
+        t.m.deco(data, DECO_BINDING, &[7]);
+        t.m.deco(data, 24, &[]);
+        data
+    } else {
+        0
     };
     let mut quad_lane = 0;
     if !o.known_answer && !packed {
@@ -2426,6 +2475,30 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 "S_ENDPGM" => End::Stop,
                 "EXP" if let Some(batch) = &batch => {
                     batch.export(&mut t, i)?;
+                    End::Next
+                }
+                "S_WQM_B64" | "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" | "S_MOV_B32" if planes => {
+                    End::Next
+                }
+                "S_LOAD_DWORDX2" | "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16" if planes => {
+                    let n = match name {
+                        "S_LOAD_DWORDX2" => 2,
+                        "S_LOAD_DWORDX8" => 8,
+                        _ => 16,
+                    };
+                    if plane_offset + n > 128 {
+                        return form("ordered plane snapshot size");
+                    }
+                    let dst = (i.raw[0] >> 6) & 127;
+                    let zero = t.cu(0);
+                    for j in 0..n {
+                        let index = t.cu(plane_offset + j);
+                        let ptr =
+                            t.m.emit(op::ACCESS_CHAIN, t.pword, &[plane_data, zero, index]);
+                        let val = t.m.emit(op::LOAD, t.u32t, &[ptr]);
+                        t.set_sreg(dst + j, val);
+                    }
+                    plane_offset += n;
                     End::Next
                 }
                 "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,

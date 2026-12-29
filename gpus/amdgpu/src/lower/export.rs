@@ -348,7 +348,7 @@ impl Tx {
             return v;
         }
         let f32t = self.m.t_f32();
-        let channels = if self.implicit_sampler && a == 1 {
+        let channels = if self.implicit_sampler && !self.planes && a == 1 {
             2
         } else {
             4
