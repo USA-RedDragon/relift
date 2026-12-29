@@ -1084,30 +1084,20 @@ static int64_t guest_write(int fd, uint64_t addr, uint64_t n, const char *api)
     return h < 0 ? -RL_ORBIS_EBADF : write_guest_bytes(h, addr, n);
 }
 
-static uint64_t sce_write(rl_orbis_call *k, bool positional)
+uint64_t h_sceKernelWrite(rl_orbis_call *k)
 {
     int32_t fd = (int32_t)k->a[0];
     uint64_t addr = k->a[1], n = k->a[2];
     if (n > INT_MAX)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
-    if (positional && fd != 1 && fd != 2)
-        return rl_orbis_sce_error(RL_ORBIS_EBADF);
-    int h = fd_dup(fd, true, positional ? "sceKernelPwrite" : "sceKernelWrite");
+    int h = fd_dup(fd, true, "sceKernelWrite");
     if (h < 0)
         return rl_orbis_sce_error(rl_orbis_errno_from_host(errno));
-    int64_t result;
-    if (positional)
-        result = -RL_ORBIS_ESPIPE;
-    else if (n && !rl_orbis_guest_accessible(addr, (size_t)n, RL_VM_R))
-        result = -RL_ORBIS_EFAULT;
-    else
-        result = write_guest_bytes(h, addr, n);
+    int64_t result = n && !rl_orbis_guest_accessible(addr, (size_t)n, RL_VM_R) ? -RL_ORBIS_EFAULT :
+                     write_guest_bytes(h, addr, n);
     close(h);
     return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
 }
-
-uint64_t h_sceKernelWrite(rl_orbis_call *k) { return sce_write(k, false); }
-uint64_t h_sceKernelPwrite(rl_orbis_call *k) { return sce_write(k, true); }
 
 uint64_t h__write(rl_orbis_call *k)
 {
@@ -1223,7 +1213,7 @@ static int64_t transfer_bytes(int fd, uint8_t *buf, size_t n, int64_t offset, bo
 #endif
 }
 
-int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional)
+static int64_t transfer_guest(rl_orbis_call *k, bool output, bool vector, bool positional, bool sce_output)
 {
     int64_t pipe_result;
     if (pipe_transfer(k, output, vector, positional, &pipe_result))
@@ -1232,14 +1222,19 @@ int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool p
     if (count < 0 || count > IOV_MAX_GUEST || (!vector && k->a[2] > INT64_MAX))
         return -RL_ORBIS_EINVAL;
     int64_t offset = (int64_t)k->a[3];
-    const char *api = vector ? (output ? "writev" : "readv") : output ? "write" : "read";
-    int h = rl_orbis_fd_dup((int32_t)k->a[0], api);
+    const int32_t fd = (int32_t)k->a[0];
+    const char *api = sce_output ? "sceKernelPwrite" : vector ? (output ? "writev" : "readv") : (output ? "write" : "read");
+    int h = fd_dup(fd, sce_output, api);
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
     uint64_t iov[IOV_MAX_GUEST][2] = { { k->a[1], k->a[2] } };
     size_t total = 0;
     int64_t result = 0;
     uint8_t *buf = NULL;
+    if (sce_output && (fd == 1 || fd == 2)) {
+        result = -RL_ORBIS_ESPIPE;
+        goto out;
+    }
     if (positional && offset < 0) {
         result = -RL_ORBIS_EINVAL;
         goto out;
@@ -1305,6 +1300,19 @@ out:
     free(buf);
     close(h);
     return result;
+}
+
+int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional)
+{
+    return transfer_guest(k, output, vector, positional, false);
+}
+
+uint64_t h_sceKernelPwrite(rl_orbis_call *k)
+{
+    if (k->a[2] > INT_MAX)
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+    int64_t result = transfer_guest(k, true, false, true, true);
+    return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
 }
 
 int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k)
