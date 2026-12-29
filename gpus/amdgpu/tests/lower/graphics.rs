@@ -567,6 +567,56 @@ fn ngg_formatted_instance_indices() {
 }
 
 #[test]
+fn ngg_packed_indexed_fetches() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_packed};
+    let code = [
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1, 0x7e1e02f2, 0xe0082000,
+        0x17020a00, 0xe0042000, 0x18030d00, 0xe00c2000, 0x19041000, 0xbf8c3f70, 0xf80008cf,
+        0x0f0c0b0a, 0xf800020f, 0x13121110, 0xf8000213, 0xffff0e0d, 0xbf810000,
+    ];
+    let o = Options::graphics(Stage::Geometry, 4, 0);
+    let program = Isa::Ps5.decode_all(&code).unwrap();
+    let (spv, _) = lower_ngg_packed(&program, &o).unwrap();
+    let lower = |words: &[u32]| lower_ngg_packed(&Isa::Ps5.decode_all(words).unwrap(), &o);
+    for reg in [0, 5, 8] {
+        let mut hazard = code;
+        hazard[16] = 0x17020000 | (reg << 8);
+        assert!(lower(&hazard).is_err());
+        let reg = reg.min(6);
+        let mut final_fetch = code;
+        final_fetch[20] = 0x19040000 | (reg << 8);
+        final_fetch[25] = 0x03020100 + reg * 0x01010101;
+        assert!(lower(&final_fetch).is_ok());
+    }
+    for (n, word) in [(14, 0x7e0a02f2), (16, 0x18020a00), (21, 0xbf800000)] {
+        let mut invalid = code;
+        invalid[n] = word;
+        assert!(lower(&invalid).is_err());
+    }
+    spirv_val(&spv);
+    let mut users = [
+        vsharp(0x4000, 12, 2, 74, [4, 5, 6, 7], 1),
+        vsharp(0x4020, 12, 2, 64, [5, 4, 0, 1], 0),
+        vsharp(0x4040, 4, 2, 56, [5, 4, 7, 1], 1),
+    ]
+    .concat();
+    users.extend([0, 0, 1, 4, 0, 8]);
+    let mut inv = Invocation {
+        abi: abi(&users, 0x4000),
+        mem: vec![0; 20],
+        inputs: vec![(builtin(1, 42), vec![1]), (builtin(1, 43), vec![2])],
+        outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4)],
+    };
+    put(&mut inv.mem, 16, &[f(4.0), f(5.0), f(6.0)]);
+    inv.mem[18] = 0x40ff8000;
+    let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(result.outputs[0], [f(4.0), f(5.0), f(6.0), ONE]);
+    assert_eq!(result.outputs[1], [0x3f008081, 0, 0x3e808081, ONE]);
+    assert_eq!(result.abi[ABI_FAULT as usize], 0);
+}
+
+#[test]
 fn ngg_indexed_format_values() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_window};
     let code = [

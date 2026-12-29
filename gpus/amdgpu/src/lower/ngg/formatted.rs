@@ -1,5 +1,39 @@
-use super::{Inst, Res, unsupported};
+use super::{Decode, Inst, Isa, Res, raw, unsupported};
 use std::ops::Range;
+
+/// The projected vertex runs in lane zero. Its VCC low bit is the
+/// instance selector, so the mask chooses v8 for one and v5 for zero.
+pub(super) fn packed(
+    i: &Inst,
+    slot: u32,
+    reads: &mut raw::Reads,
+    defined: &mut [bool; 256],
+    vertex: &mut Vec<Inst>,
+) -> Res<()> {
+    let args = i.raw[1];
+    if slot >= 3 || args & !0xff00 != ((23 + slot) << 24 | (2 + slot) << 16) {
+        return unsupported(i, "NGG packed fetch slot");
+    }
+    let check = Isa::Ps5
+        .decode(&[i.raw[0], (args & 0xffffff) | 0x80000005])
+        .expect("direct index");
+    let (_, dst) = indexed(&check, 7)?;
+    if slot < 2 && [0, 5, 8].iter().any(|r| dst.contains(r)) || !reads.consume(&check, defined)? {
+        return unsupported(i, "NGG packed fetch overwrites index");
+    }
+    vertex.push(
+        Isa::Ps5
+            .decode(&[0xbeea0300 | (20 + slot)])
+            .expect("s_mov_b32 vcc_lo, selector"),
+    );
+    vertex.push(
+        Isa::Ps5
+            .decode(&[0x02001105])
+            .expect("v_cndmask_b32 v0, v5, v8, vcc_lo"),
+    );
+    vertex.push(*i);
+    Ok(())
+}
 
 pub(super) fn indexed(i: &Inst, quads: u32) -> Res<(usize, Range<usize>)> {
     let [control, args] = [i.raw[0], i.raw[1]];

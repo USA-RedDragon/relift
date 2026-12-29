@@ -124,7 +124,7 @@ fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
     unsupported(i, "NGG lane packing or undefined vertex input")
 }
 
-pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>)> {
+pub(super) fn lower(p: &[Inst], o: &Options, packed: bool) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
         || o.workgroup.is_some()
         || o.user_sgprs > 32
@@ -150,6 +150,8 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
     let mut parameters = 0u32;
     let mut reads = raw::Reads::default();
     let mut skip = 0;
+    let users = if packed { 18 } else { o.user_sgprs };
+    let mut slot = 0;
     for (n, i) in p.iter().enumerate() {
         if n < skip {
             continue;
@@ -159,8 +161,9 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
                     return unsupported(i, "NGG clobbered user data");
                 }
-                let (window, len) = match raw::direct(&p[n..], o.user_sgprs)? {
+                let (window, len) = match raw::direct(&p[n..], users)? {
                     Some(w) => (w, 0),
+                    None if packed => return unsupported(i, "NGG missing packed V#"),
                     None => raw::descriptor(&p[n..], o.user_sgprs, &mut defined)?,
                 };
                 reads.window = Some(window);
@@ -169,7 +172,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                     reads.formatted_users = o.user_sgprs;
                     vertex.push(Isa::Ps5.decode(&[0x7e10_0303]).expect("v_mov_b32 v8, v3"));
                 }
-                for k in (0..o.user_sgprs).rev() {
+                for k in (0..users).rev() {
                     vertex.push(
                         Isa::Ps5
                             .decode(&[0xbe800300 | ((8 + k) << 16) | k])
@@ -181,6 +184,21 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                     vertex.extend_from_slice(&p[n..skip]);
                     suffix = vertex.len();
                     continue;
+                }
+            }
+            if packed {
+                match i.name() {
+                    "BUFFER_LOAD_FORMAT_XY"
+                    | "BUFFER_LOAD_FORMAT_XYZ"
+                    | "BUFFER_LOAD_FORMAT_XYZW" => {
+                        formatted::packed(i, slot, &mut reads, &mut defined, &mut vertex)?;
+                        slot += 1;
+                        suffix = vertex.len();
+                        continue;
+                    }
+                    "V_MOV_B32" if !matches!(i.raw[0] >> 17 & 255, 0 | 5 | 8) => (),
+                    "S_WAITCNT" | "S_NOP" | "EXP" => (),
+                    _ => return unsupported(i, "NGG packed table residual"),
                 }
             }
             if i.name() == "S_CMP_LG_U32" {
@@ -271,7 +289,10 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<(Vec<u32>, Option<RawWindow>
                 {
                     return unsupported(i, "NGG lane packing or primitive grouping observable");
                 }
-                let spv = tx::lower(&vertex, &Options::graphics(Stage::Vertex, o.user_sgprs, 0))?;
+                if packed && slot != 3 {
+                    return unsupported(i, "NGG packed table fetch count");
+                }
+                let spv = tx::lower(&vertex, &Options::graphics(Stage::Vertex, users, 0))?;
                 return Ok((spv, reads.window));
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {
