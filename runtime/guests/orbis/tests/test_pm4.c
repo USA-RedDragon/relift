@@ -739,6 +739,42 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    const uint32_t tiled[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, (BASE + 65536) >> 8,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 0x4DC6C000,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31D, 0,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    const struct {
+        unsigned word;
+        uint32_t toggle;
+        const char *field;
+    } invalid[] = {
+        { 5, 1 << 19, "ATTRIB3.FMASK_SW_MODE" }, { 5, 1 << 22, "ATTRIB3.FMASK_SW_MODE" },
+        { 5, 1 << 24, "ATTRIB3 resource" }, { 5, 1 << 14, "ATTRIB3.COLOR_SW_MODE" },
+        { 8, 1 << 12, "ATTRIB.NUM_SAMPLES" }, { 8, 1 << 15, "ATTRIB.NUM_FRAGMENTS" },
+    };
+    memset(g_mem + 16384, 0, 65536);
+    memcpy(g_mem, tiled, sizeof tiled);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof tiled / 4));
+    for (unsigned y = 0; y < 16; y++) {
+        for (unsigned x = 0; x < 16; x++) {
+            uint64_t offset;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y, 0, &offset));
+            bool covered = x >= 2 && x < 14 && y >= 3 && y < 13;
+            CHECK_EQ(g_mem[16384 + offset / 4], covered ? reference[y * 64 + x] : 0);
+        }
+    }
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        memcpy(g_mem, tiled, sizeof tiled);
+        g_mem[invalid[i].word] ^= invalid[i].toggle;
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof tiled / 4));
+        CHECK(strstr(p->error, invalid[i].field));
+    }
+    g_mem[8] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, 9));
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4 - 3));
     for (unsigned pass = 0; pass < 4; ++pass) {
         const uint32_t shifted[] = {
             hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x80, pass == 3 ? 0xfffcfffdu : 0x00040003u,

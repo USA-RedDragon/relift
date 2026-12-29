@@ -583,7 +583,12 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if (mode && last)
         rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
-    if ((attr & ~0x4C07DFFFu) != (1u << 24))
+    unsigned fmask = (attr >> 19) & 31;
+    if (fmask && (fmask != RL_ORBIS_64KB_Z_X || mode != RL_ORBIS_64KB_R_X || attrib || i ||
+                  c->format != RL_ORBIS_RGBA8 || rl_orbis_pm4_reg(p, 0xA08E) != 15 ||
+                  (rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30))))
+        rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.FMASK_SW_MODE %u", i, fmask);
+    if ((attr & ~0x4CFFDFFFu) != (1u << 24))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
     c->srgb = type == 6;
     c->swap_rb = c->format == RL_ORBIS_RGBA8 && swap == 1;
