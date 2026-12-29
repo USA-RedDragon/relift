@@ -1,11 +1,12 @@
 #include <relift/x64/closed.h>
 #if defined(_WIN32) && defined(__x86_64__) && defined(RL_X64_CLOSED_DEV) && defined(RL_X64_SCALAR_DEV) && !defined(RL_NO_NATIVE_EXEC)
+#include <cpuid.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
-extern uint32_t rl_x64_closed_enter(uint64_t entry, rl_x64_scalar *scalar);
+extern uint32_t rl_x64_closed_enter(uint64_t entry, rl_x64_scalar *scalar, void *host, void *guest);
 extern void rl_x64_closed_scalar(void);
 int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t frame, uint64_t *value);
 int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t frame, uint64_t *value)
@@ -16,6 +17,7 @@ int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t 
         return 1;
     }
     scalar->pending = scalar->call(scalar->opaque, value);
+    __asm__ volatile("cld" : : : "cc");
     if (!scalar->pending)
         scalar->resumed = 1;
     return scalar->pending;
@@ -26,22 +28,26 @@ __asm__(".text\n"
         "rl_x64_closed_enter:\n"
         "push %rbx\n push %rbp\n push %rdi\n push %rsi\n"
         "push %r12\n push %r13\n push %r14\n push %r15\n"
-        "sub $536,%rsp\n mov %rsp,%r15\n mov %rdx,(%r15)\n fxsave64 16(%r15)\n"
-        "xor %edx,%edx\n call *%rcx\n ud2\n"
+        "sub $40,%rsp\n mov %rsp,%r15\n mov %rdx,(%r15)\n mov %r8,8(%r15)\n mov %r9,16(%r15)\n"
+        "mov %rcx,%r10\n xor %ecx,%ecx\n xgetbv\n mov %eax,24(%r15)\n mov %edx,28(%r15)\n xsave64 (%r8)\n"
+        "xor %edx,%edx\n call *%r10\n ud2\n"
         ".globl rl_x64_closed_scalar\n"
         "rl_x64_closed_scalar:\n"
         "pushfq\n push %rcx\n push %rdx\n push %rsi\n push %rdi\n"
         "push %r8\n push %r9\n push %r10\n push %r11\n"
-        "sub $560,%rsp\n fxsave64 48(%rsp)\n fxrstor64 16(%r15)\n cld\n"
-        "mov (%r15),%rcx\n lea 632(%rsp),%rdx\n mov %r15,%r8\n lea 32(%rsp),%r9\n"
+        "sub $48,%rsp\n mov 24(%r15),%eax\n mov 28(%r15),%edx\n"
+        "mov 16(%r15),%r10\n xsave64 (%r10)\n mov 8(%r15),%r10\n xrstor64 (%r10)\n cld\n"
+        "mov (%r15),%rcx\n lea 120(%rsp),%rdx\n mov %r15,%r8\n lea 32(%rsp),%r9\n"
         "call rl_x64_closed_dispatch\n test %eax,%eax\n jnz 1f\n"
-        "mov 32(%rsp),%rax\n fxrstor64 48(%rsp)\n add $560,%rsp\n"
+        "mov 24(%r15),%eax\n mov 28(%r15),%edx\n mov 16(%r15),%r10\n xrstor64 (%r10)\n"
+        "mov 32(%rsp),%rax\n add $48,%rsp\n"
         "pop %r11\n pop %r10\n pop %r9\n pop %r8\n"
         "pop %rdi\n pop %rsi\n pop %rdx\n pop %rcx\n popfq\n ret\n"
         "1: xor %edi,%edi\n"
         ".globl rl_x64_closed_exit\n"
         "rl_x64_closed_exit:\n"
-        "mov %edi,%eax\n mov %r15,%rsp\n cld\n fxrstor64 16(%rsp)\n add $536,%rsp\n"
+        "mov %r15,%rsp\n cld\n mov 24(%r15),%eax\n mov 28(%r15),%edx\n"
+        "mov 8(%r15),%r10\n xrstor64 (%r10)\n mov %edi,%eax\n add $40,%rsp\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n"
         "pop %rsi\n pop %rdi\n pop %rbp\n pop %rbx\n ret\n");
 
@@ -84,12 +90,25 @@ static DWORD run_guest(closed_job *job)
         __asm__ volatile("testb $0,(%0)" : : "r"(sp - offset) : "cc", "memory");
     scalar->low = sp - WINDOW_BYTES;
     scalar->high = sp;
-    job->reason = scalar->attach(scalar->opaque, scalar->low, scalar->high);
-    if (job->reason)
+    unsigned a, b, c, d;
+    job->reason = "native-x64-windows-xstate";
+    __cpuid(1, a, b, c, d);
+    if (!(c & bit_OSXSAVE) || __get_cpuid_max(0, NULL) < 13)
         return 1;
-    job->status = rl_x64_closed_enter(job->entry, scalar);
-    scalar->detach(scalar->opaque);
-    return 0;
+    __cpuid_count(13, 0, a, b, c, d);
+    if (b < 576 || b > 65536)
+        return 1;
+    size_t stride = (b + 63u) & ~63u;
+    unsigned char *state = VirtualAlloc(NULL, 2 * stride, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!state)
+        return 1;
+    job->reason = scalar->attach(scalar->opaque, scalar->low, scalar->high);
+    if (!job->reason) {
+        job->status = rl_x64_closed_enter(job->entry, scalar, state, state + stride);
+        scalar->detach(scalar->opaque);
+    }
+    VirtualFree(state, 0, MEM_RELEASE);
+    return job->reason != NULL;
 }
 
 static DWORD WINAPI run_thread(void *opaque)
