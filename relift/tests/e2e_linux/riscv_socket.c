@@ -159,6 +159,100 @@ static int streams(void)
     return call(close, server, 0, 0, 0, 0, 0) ? 113 : 0;
 }
 
+#if !defined(__powerpc__)
+#if defined(__riscv)
+enum { fcntl_nr = 25, clock_nr = __riscv_xlen == 32 ? 403 : 113 };
+#else
+enum { fcntl_nr = 72, clock_nr = 228 };
+#endif
+
+enum { cmsg_cloexec = 0x40000000, ctrunc = 8, rcvtimeo_new = 66 };
+struct rights { unsigned long len; int level, type, fd; };
+struct stamp { long long sec, sub; };
+_Static_assert(sizeof(struct rights) == (sizeof(long) == 8 ? 24 : 16), "CMSG_SPACE");
+
+static int rights_and_timeout(void)
+{
+    int p[2], q[2];
+    if (call(pair, af_unix, dgram, 0, (long)p, 0, 0) || call(pair, af_unix, dgram, 0, (long)q, 0, 0))
+        return 141;
+    struct stamp tv = {0, 30000}, readback = {0, 0}, before, after;
+    unsigned size = sizeof tv;
+    if (call(setopt, p[1], sol_socket, rcvtimeo_new, (long)&tv, sizeof tv, 0) ||
+        call(getopt, p[1], sol_socket, rcvtimeo_new, (long)&readback, (long)&size, 0) ||
+        size != sizeof tv || readback.sec || readback.sub < tv.sub)
+        return 142;
+    char send = 'a', got = 'b';
+    struct iov src = {&send, 1}, dst = {&got, 1};
+    struct rights pass = {sizeof(long) + 12, sol_socket, 1, q[0]};
+    struct { struct rights data; unsigned guard; } result = {{0, 0, 0, -1}, 0x12345678};
+    struct mmsg tx = {{.iov = &src, .iovlen = 1, .control = &pass, .controllen = sizeof pass}, 99};
+    struct mmsg rx = {{.iov = &dst, .iovlen = 1, .control = &result.data, .controllen = sizeof pass}, 99};
+    struct stamp timeout = {1, 0};
+    if (call(clock_nr, 1, (long)&before, 0, 0, 0, 0) ||
+        call(recvmmsg, p[1], (long)&rx, 1, 0, (long)&timeout, 0) != -11 ||
+        call(clock_nr, 1, (long)&after, 0, 0, 0, 0) || rx.length != 99 || got != 'b' ||
+        (after.sec - before.sec) * 1000000000LL + after.sub - before.sub < 10000000)
+        return 143;
+    if (call(sendmsg, p[0], (long)&tx.header, 0, 0, 0, 0) != 1)
+        return 144;
+    rx.header.controllen = sizeof(long) + 8;
+    if (call(recvmsg, p[1], (long)&rx.header, 0, 0, 0, 0) != 1 || got != 'a' ||
+        rx.header.controllen || rx.header.flags != ctrunc || result.data.fd != -1)
+        return 145;
+    for (int batch = 0; batch < 2; ++batch) {
+        rx.header.controllen = sizeof pass;
+        rx.header.flags = -1;
+        result.data.fd = -1;
+        send = 'k' + batch;
+        int flags = batch ? 0 : cmsg_cloexec;
+        long sent = batch ? call(sendmmsg, p[0], (long)&tx, 1, 0, 0, 0)
+                          : call(sendmsg, p[0], (long)&tx.header, 0, 0, 0, 0);
+        if (sent != 1 || (batch && tx.length != 1))
+            return 146;
+        long n = batch ? call(recvmmsg, p[1], (long)&rx, 1, flags, (long)&timeout, 0)
+                       : call(recvmsg, p[1], (long)&rx.header, flags, 0, 0, 0);
+        int fd = result.data.fd;
+        if (n != 1 || (batch && rx.length != 1) || got != send || rx.header.controllen != sizeof pass ||
+            result.data.len != pass.len || result.data.level != sol_socket || result.data.type != 1 ||
+            result.guard != 0x12345678 || fd < 0 || fd == q[0] || call(fcntl_nr, fd, 1, 0, 0, 0, 0) != !batch)
+            return 147;
+        if (rx.header.flags != flags)
+            return 148;
+        got = 0;
+        if (call(sendto, fd, (long)&send, 1, 0, 0, 0) != 1 ||
+            call(recvfrom, q[1], (long)&got, 1, dontwait, 0, 0) != 1 || got != send ||
+            call(close, fd, 0, 0, 0, 0, 0))
+            return 149;
+    }
+    for (int i = 0; i < 2; ++i)
+        if (call(close, p[i], 0, 0, 0, 0, 0) || call(close, q[i], 0, 0, 0, 0, 0))
+            return 150;
+    return 0;
+}
+
+static int ipv6(void)
+{
+    struct addr6 { unsigned short family, port; unsigned flow; unsigned char ip[16]; unsigned scope; };
+    struct addr6 local = {.family = 10, .ip = {[15] = 1}}, peer;
+    unsigned len = sizeof local;
+    long fd = call(sock, 10, dgram | cloexec, 0, 0, 0, 0);
+    if (fd < 0 || call(bind, fd, (long)&local, len, 0, 0, 0) ||
+        call(sockname, fd, (long)&local, (long)&len, 0, 0, 0) || len != 28 || !local.port ||
+        local.family != 10 || local.ip[15] != 1)
+        return 151;
+    for (int i = 0; i < 15; ++i)
+        if (local.ip[i])
+            return 152;
+    char byte = 0;
+    if (call(sendto, fd, (long)"6", 1, 0, (long)&local, len) != 1 ||
+        call(recvfrom, fd, (long)&byte, 1, dontwait, (long)&peer, (long)&len) != 1 ||
+        len != 28 || peer.family != 10 || peer.port != local.port || peer.ip[15] != 1 || byte != '6')
+        return 153;
+    return call(close, fd, 0, 0, 0, 0, 0) ? 154 : 0;
+}
+#endif
+
 static int run(void)
 {
 #if defined(__riscv)
@@ -171,6 +265,12 @@ static int run(void)
         return 120 + absent;
 #endif
     int rc = datagrams();
+#if !defined(__powerpc__)
+    if (!rc)
+        rc = ipv6();
+    if (!rc)
+        rc = rights_and_timeout();
+#endif
     return rc ? rc : streams();
 }
 
