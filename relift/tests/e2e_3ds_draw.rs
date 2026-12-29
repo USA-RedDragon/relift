@@ -310,18 +310,27 @@ fn border_probe(l: &mut List, unit: u16, mode: u16) {
     let format = [0x08E, 0x096, 0x09E][i];
     let filter = match mode {
         1 => 6,
+        14 => 2,
         4 | 7 => 1 << 24,
         _ => 0,
     };
     let bias = match mode {
         3 => 0x100,
         4 => 0x80,
-        5 => 0x300,
+        5 | 10 | 11 => 0x300,
         6 => 0x1D00,
         7 => 0x380,
         _ => 0,
     };
-    let kind = if mode >= 8 { 3 << 28 } else { 0 };
+    let minimum = match mode {
+        12 => 1,
+        13 => 3,
+        _ => 0,
+    };
+    if mode >= 10 {
+        l.one(0x064, u32::from(matches!(mode, 11 | 13)));
+    }
+    let kind = if matches!(mode, 8 | 9) { 3 << 28 } else { 0 };
     let wrap = if mode == 9 {
         2 << 12 | 1 << 8
     } else {
@@ -334,7 +343,7 @@ fn border_probe(l: &mut List, unit: u16, mode: u16) {
             u32::from_le_bytes(PROBE_BORDER),
             16 << 16 | 16,
             kind | wrap | filter,
-            1 << 16 | bias,
+            minimum << 24 | 1 << 16 | bias,
             phys(BLOB + TEX_AT) >> 3,
         ],
         true,
@@ -821,7 +830,7 @@ fn vertices(kind: Kind) -> Vec<u32> {
         return tri
             .iter()
             .flat_map(|&[x, y]| {
-                if mode >= 8 {
+                if matches!(mode, 8 | 9) {
                     let (s, t) = if mode == 8 {
                         (0.75, 0.25)
                     } else {
@@ -830,13 +839,14 @@ fn vertices(kind: Kind) -> Vec<u32> {
                     return [x, y, -0.5, 1.0, s, t, 1.0 + x * 0.5, 1.0];
                 }
                 let s = match mode {
-                    1 => 0.0,
+                    1 | 14 => 0.0,
+                    10..=13 => 0.5,
                     7 => x * 0.5,
                     _ => x,
                 };
                 let t = match mode {
                     5 => y * 3.125,
-                    6 => y * 100.0,
+                    6 | 10 | 11 | 14 => y * 100.0,
                     7 => y * 1.5625,
                     2..=4 => y * 12.5,
                     _ => 0.5,
@@ -1290,6 +1300,29 @@ fn check_border(name: &str, colors: [u32; 2], want: [u8; 3]) {
         "{border} border pixels"
     );
     assert!(red.abs_diff(tri / 4) < tri / 100, "{red} red");
+}
+
+#[test]
+fn texture_lod_enable_selects_bias_filters_and_clamped_levels() {
+    for unit in 0..3 {
+        let shader = probe_shader(unit);
+        for (mode, expected) in [
+            (10, [200, 0, 0]),
+            (11, [0, 160, 0]),
+            (12, [0, 160, 0]),
+            (13, [0, 160, 0]),
+            (14, [112, 24, 36]),
+        ] {
+            let name = format!("lod-controls-{unit}-{mode}");
+            let Some(top) = draw(&name, &shader, Kind::BorderProbe(unit, mode)) else {
+                return;
+            };
+            let pixels = top.as_chunks::<3>().0;
+            let n = pixels.iter().filter(|&&p| p == expected).count();
+            assert!((47_800..48_200).contains(&n), "{name}: {n}");
+            assert!(pixels.iter().all(|&p| p == expected || p == [0; 3]));
+        }
+    }
 }
 
 #[test]

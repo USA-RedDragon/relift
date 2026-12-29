@@ -11,6 +11,7 @@
 
 /// Register ids (`docs/coverage/3ds/gpu.tsv`).
 pub mod id {
+    pub const TEXUNIT_LOD_ENABLE: u16 = 0x064;
     pub const TEXUNIT_CONFIG: u16 = 0x080;
     /// Texture units 0, 1 and 2: border colour, dim, param, lod, addr1,
     /// type (unit 0 also has addr2..6 and shadow).
@@ -91,8 +92,10 @@ pub struct Regs {
 
 impl Default for Regs {
     fn default() -> Regs {
+        let mut words = vec![0; 0x300];
+        words[usize::from(id::TEXUNIT_LOD_ENABLE)] = 1;
         Regs {
-            words: vec![0; 0x300],
+            words,
             fog_lut: vec![0; 128],
             gas_lut: [0; 16],
             light_lut: vec![0; 24 * 256],
@@ -488,7 +491,7 @@ pub struct FragState {
 }
 
 impl FragState {
-    /// coverage: 3ds/gpu pica:0x0080 pica:0x0081 pica:0x0082 pica:0x0083 pica:0x0084 pica:0x0085 pica:0x008E pica:0x008F
+    /// coverage: 3ds/gpu pica:0x0064 pica:0x0080 pica:0x0081 pica:0x0082 pica:0x0083 pica:0x0084 pica:0x0085 pica:0x008E pica:0x008F
     /// coverage: 3ds/gpu pica:0x0086 pica:0x0087 pica:0x0088 pica:0x0089 pica:0x008A
     /// coverage: 3ds/gpu pica:0x0091 pica:0x0092 pica:0x0093 pica:0x0094 pica:0x0095 pica:0x0096 pica:0x0099 pica:0x009A
     /// coverage: 3ds/gpu pica:0x009B pica:0x009C pica:0x009D pica:0x009E pica:0x00C0 pica:0x00C1 pica:0x00C2 pica:0x00C3

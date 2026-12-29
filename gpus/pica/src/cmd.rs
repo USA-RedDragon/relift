@@ -1037,7 +1037,7 @@ impl Gpu {
         t.mag_linear = unit.mag_linear;
         t.min_linear = unit.min_linear;
         t.mip_linear = unit.mip_linear;
-        t.min_level = unit.min_level;
+        t.min_level = unit.min_level.min((levels - 1) as u8);
         t.lod_bias = frag::lod_bias(unit.lod_bias);
         t.border = unit.border;
         Ok(t)
@@ -1214,7 +1214,17 @@ impl Gpu {
                 vertices,
             }
         };
-        let fstate = self.regs.frag();
+        let mut fstate = self.regs.frag();
+        if self.regs.get(crate::regs::id::TEXUNIT_LOD_ENABLE) & 1 == 0 {
+            for unit in &mut fstate.tex {
+                if matches!(unit.kind, 0 | 1 | 3) {
+                    unit.max_level = unit.min_level.min(unit.max_level);
+                    unit.lod_bias = 0;
+                    unit.min_linear = unit.mag_linear;
+                    unit.mip_linear = false;
+                }
+            }
+        }
         let mut cfg = frag::Config::of(&fstate);
         let merger = Merger::of(&self.regs);
         let needs_logic_op = !merger.blend && !matches!(merger.logic_op, 0 | 3 | 6);
