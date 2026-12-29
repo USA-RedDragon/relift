@@ -412,6 +412,70 @@ fn early_depth_is_not_silently_replaced_by_ordinary_depth() {
 }
 
 #[test]
+fn flat_color_uses_the_last_vertex_without_changing_winding() {
+    let mut words = list(3, 0);
+    for enabled in [1, 0x100, 1] {
+        cmd(&mut words, 0x058, &[enabled]);
+        cmd(&mut words, id::DRAWARRAYS, &[1]);
+    }
+    cmd(&mut words, id::GEOSTAGE_CONFIG, &[2]);
+    cmd(&mut words, id::DRAWARRAYS, &[1]);
+    let mut draws = Vec::new();
+    let mut stops = Vec::new();
+    Gpu::new().run(&words, &ram(), &mut |e| match e {
+        Event::Draw(d) => {
+            let x = d
+                .vertices
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .iter()
+                .map(|v| v[12])
+                .collect::<Vec<_>>();
+            draws.push((d.fs_key, x));
+        }
+        Event::Stop(why) => stops.push(why),
+        _ => (),
+    });
+    assert_eq!(draws.len(), 4);
+    assert_eq!(draws[0], draws[2]);
+    assert_eq!(draws[1], draws[3]);
+    assert_ne!(draws[0].0, draws[1].0);
+    assert_eq!(draws[0].1, [1.0, 4.0, 7.0]);
+    assert_eq!(draws[1].1, [7.0, 1.0, 4.0]);
+    assert_eq!(
+        stops,
+        ["flat color is not supported with the geometry shader"]
+    );
+}
+
+#[test]
+fn flat_indexed_triangle_lists_stop_without_affecting_smooth_draws() {
+    let mut mem = ram();
+    mem.0[0x200..0x203].copy_from_slice(&[0, 1, 2]);
+    for topology in [0, 3] {
+        let mut words = list(3, topology);
+        cmd(&mut words, id::INDEXBUFFER_CONFIG, &[0x100]);
+        cmd(&mut words, id::DRAWELEMENTS, &[1]);
+        cmd(&mut words, 0x058, &[1]);
+        cmd(&mut words, id::DRAWELEMENTS, &[1]);
+        let mut outcomes = Vec::new();
+        Gpu::new().run(&words, &mem, &mut |e| match e {
+            Event::Draw(_) => outcomes.push(Ok(())),
+            Event::Stop(why) => outcomes.push(Err(why)),
+            _ => (),
+        });
+        assert_eq!(outcomes.len(), 3);
+        assert_eq!(outcomes[..2], [Ok(()), Ok(())]);
+        assert_eq!(
+            outcomes[2]
+                .as_ref()
+                .expect_err("flat indexed draw must stop"),
+            "flat color is not supported for indexed triangle lists"
+        );
+    }
+}
+
+#[test]
 fn a_strip_becomes_triangles_that_keep_their_winding() {
     let seen = run(&list(4, 1));
     let v = seen[0].as_ref().expect("a draw");

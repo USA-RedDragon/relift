@@ -100,6 +100,7 @@ pub struct Config {
     pub fog_mode: u8,
     pub z_flip: bool,
     pub gas_light: bool,
+    pub flat_color: bool,
     /// The alpha function when the test is on.
     pub alpha_test: Option<u8>,
     /// Texture units 0-2 enabled, and texture 3 (procedural).
@@ -133,6 +134,7 @@ impl Config {
             fog_mode: s.fog.mode,
             z_flip: s.fog.z_flip,
             gas_light: s.fog.mode == 7 && s.fog.gas_light,
+            flat_color: false,
             alpha_test: s.alpha_test.enabled.then_some(s.alpha_test.func),
             tex_enabled: [
                 s.tex[0].enabled,
@@ -201,7 +203,10 @@ impl Config {
             .fold(0, |a, (i, &e)| a | u32::from(e) << i);
         w.extend([
             u32::from(self.rgb_update) | u32::from(self.alpha_update) << 4,
-            u32::from(self.fog_mode) | u32::from(self.z_flip) << 8 | u32::from(self.gas_light) << 9,
+            u32::from(self.fog_mode)
+                | u32::from(self.z_flip) << 8
+                | u32::from(self.gas_light) << 9
+                | u32::from(self.flat_color) << 10,
             self.alpha_test.map_or(0, |f| 0x100 | u32::from(f)),
             tex | u32::from(self.tex0_kind) << 4
                 | u32::from(self.tex2_uses_coord1) << 8
@@ -378,6 +383,7 @@ const DECO_NON_WRITABLE: u32 = 24;
 const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BUILTIN: u32 = 11;
 const DECO_LOCATION: u32 = 30;
+const DECO_FLAT: u32 = 14;
 const DECO_BINDING: u32 = 33;
 const DECO_DESCRIPTOR_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
@@ -900,6 +906,9 @@ impl<'a> Gen<'a> {
                         Some(v) => v,
                         None => {
                             let v = self.input(LOC_COLOR);
+                            if self.c.flat_color {
+                                self.m.deco(v, DECO_FLAT, &[]);
+                            }
                             self.color_in = Some(v);
                             v
                         }

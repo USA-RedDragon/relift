@@ -752,6 +752,12 @@ impl Gpu {
     }
 
     fn draw(&mut self, indexed: bool, mem: &dyn Memory, sink: &mut dyn FnMut(Event<'_>)) {
+        if indexed && self.topology() == Topology::Triangles && self.flat_color() {
+            sink(Event::Stop(
+                "flat color is not supported for indexed triangle lists".into(),
+            ));
+            return;
+        }
         let count = self.regs.get(id::NUMVERTICES);
         let base = self.regs.get(id::ATTRIBBUFFERS_LOC) << 3;
         let order: Vec<u32> = if indexed {
@@ -1397,6 +1403,11 @@ impl Gpu {
         Some((depth < clear) == (m.early_func >= 2))
     }
 
+    /// coverage: 3ds/gpu pica:0x0058
+    fn flat_color(&self) -> bool {
+        self.regs.get(0x058) & 1 != 0
+    }
+
     fn build(
         &mut self,
         order: &[u32],
@@ -1407,6 +1418,7 @@ impl Gpu {
         let fresh_clear = self.fresh_early_clear.take();
         let gs_on = self.regs.get(id::GEOSTAGE_CONFIG) & 3 == 2;
         let clip = self.user_clip_plane();
+        let flat_color = self.flat_color();
         let clip_stop = "the user clipping plane requires vertex position W to be known to be 1";
         let Staged {
             vs_key,
@@ -1417,6 +1429,12 @@ impl Gpu {
             self.primitive = PrimitiveTail::default();
             if clip.is_some() {
                 sink(Event::Stop(clip_stop.into()));
+                return;
+            }
+            if flat_color {
+                sink(Event::Stop(
+                    "flat color is not supported with the geometry shader".into(),
+                ));
                 return;
             }
             match self.geometry(order, fetch) {
@@ -1470,6 +1488,11 @@ impl Gpu {
                 sink(Event::Stop(clip_stop.into()));
                 return;
             }
+            if flat_color {
+                for triangle in vertices.as_chunks_mut::<{ 3 * VERTEX_FLOATS }>().0 {
+                    triangle.rotate_right(VERTEX_FLOATS);
+                }
+            }
             let (vs_key, vs) = match self.vs() {
                 (k, Ok(v)) => (k, v),
                 (_, Err(e)) => {
@@ -1496,6 +1519,7 @@ impl Gpu {
             }
         }
         let mut cfg = frag::Config::of(&fstate);
+        cfg.flat_color = flat_color;
         let mut merger = Merger::of(&self.regs);
         let mut rejected = false;
         if merger.early_depth

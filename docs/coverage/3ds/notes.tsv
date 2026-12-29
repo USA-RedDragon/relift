@@ -97,6 +97,7 @@ ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops w
 ipc	partial	fs:USER:0x085A fs:USER:0x085B fs:USER:0x0870	canonical empty RomFS probe and explicit per-handle priority; no host scheduling or other archives
 formats	partial	cia.ticket	reads only the title ID for matching with the TMD; other ticket fields and authorization are out of scope
 gpu	partial	pica:0x0047 pica:0x0048 pica:0x0049 pica:0x004A pica:0x004B	User clipping on hosts with shader clip distance when vertex position W is proved to be 1; other W values stop, and exact diagonal boundary coverage is unverified
+gpu	partial	pica:0x0058	Uses the final vertex's primary color and alpha for direct triangles; indexed triangle lists and enabled geometry shaders stop, and exact shared-edge rasterization differs
 gpu	partial	pica:0x0080	2D and cube sampling; projected and shadow textures stop
 gpu	partial	pica:0x0083 pica:0x0093 pica:0x009B	Nearest and linear mip filters and documented wrap modes 0-3; undocumented wrap encodings 4-7 stop
 gpu	partial	pica:0x0084	2D, cube and projected sampling use signed bias and mip limits. Shadow textures with mip levels or bias stop
