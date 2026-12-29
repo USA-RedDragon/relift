@@ -21,7 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { BASE = 0x10000, WORDS = 0xC000 };
+enum { BASE = 0x10000, WORDS = 0x14000 };
 
 static uint32_t g_mem[WORDS];
 
@@ -1080,6 +1080,85 @@ static rlvk_result RLVK_CALL count_stage(rlvk_handle device, const rlvk_buffer_c
     if (info->usage == (VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT))
         tile_stages++;
     return rl_vkdev()->vkCreateBuffer(device, info, alloc, out);
+}
+
+#include "tag.frag.inc"
+
+static bool tagged_layout(const uint32_t *raw, unsigned mask)
+{
+    uint16_t offset[128 * 128];
+    for (unsigned tile = 0; tile < 4; ++tile) {
+        memset(offset, 0xFF, sizeof offset);
+        for (unsigned i = 0; i < 128 * 128; ++i) {
+            uint32_t word = raw[tile * 128 * 128 + i];
+            unsigned x = word & 255, y = (word >> 8) & 255;
+            if ((word >> 16) != (0xFF00u | (x ^ y)) || x / 128 + 2 * (y / 128) != tile)
+                return false;
+            unsigned idx = (y % 128) * 128 + x % 128;
+            if (offset[idx] != UINT16_MAX)
+                return false;
+            offset[idx] = (uint16_t)((i * 4) ^ (mask << 8));
+        }
+        uint64_t fold = UINT64_C(14695981039346656037);
+        for (unsigned i = 0; i < 128 * 128; ++i)
+            fold = (fold ^ offset[i]) * UINT64_C(1099511628211);
+        if (fold != UINT64_C(0x6986008f7247e325))
+            return false;
+    }
+    return true;
+}
+
+TEST(pm4_gfx10_host_addrlib_tagged_render)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = { { -1, -1, .5f, 1 }, { 1, -1, .5f, 1 }, { -1, 1, .5f, 1 } };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, tag_frag, sizeof rect_vert, sizeof tag_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_callbacks cb = { .user = &programs, .draw = rl_orbis_draw_execute };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    const unsigned masks[] = { 0, 0xCF };
+    for (unsigned arm = 0; arm < 2; ++arm) {
+        const uint32_t words[] = {
+            hdr(0x2F, 1), 1,
+            hdr(0x7A, 2), 0x10000242, RL_ORBIS_PRIM_RECTANGLES,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x29B, 3,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x292, 0,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2D5, 0x02002010,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x1B3, 2, 2,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1B6, 2,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1C5, 4,
+            hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x204, 1u << 19, 0, 0x43F,
+            hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x10F, 0x43000000, 0x43000000, 0x43000000, 0x43000000, 0x3F800000, 0,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x0C, 0, 0x01000100,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x81, 0x80000000, 0x01000100,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x90, 0x80000000, 0x01000100,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
+            hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x8E, 15, 15,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, ((BASE + 65536) >> 8) | masks[arm],
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, 0x28,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B0, (255 << 14) | 255,
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 0x4DC6C000,
+            hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        };
+        uint32_t *raw = g_mem + 16384;
+        memset(raw, 0, 256 * 256 * 4);
+        memcpy(g_mem, words, sizeof words);
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+        CHECK(tagged_layout(raw, masks[arm]));
+        CHECK(!tagged_layout(raw, masks[arm] ^ 1));
+        uint32_t first = raw[0];
+        raw[0] = raw[1];
+        raw[1] = first;
+        CHECK(!tagged_layout(raw, masks[arm]));
+        fprintf(stderr, "host addrlib model only, not PS5 evidence: %s 65536 tags xor=%#x\n", rl_vkdev()->name, masks[arm]);
+    }
+    rl_orbis_pm4_free(p);
 }
 
 TEST(pm4_gfx10_tile_alpha)

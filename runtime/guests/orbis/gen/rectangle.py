@@ -13,6 +13,8 @@ def compile_stage(source, output, dual=False):
     data = output.read_bytes()
     words = struct.unpack(f"<{len(data) // 4}I", data)
     name = "blend_frag" if source.stem == "blend" else "rect_" + source.suffix[1:]
+    if source.stem == "tag":
+        name = "tag_frag"
     if dual:
         source = source.with_stem("dual")
     if source.stem == "dual":
@@ -29,5 +31,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         compile_stage(root / "rectangle.geom", Path(tmp) / "dual.spv", dual=True)
         for stage in ("rectangle.geom", "tests/rectangle.vert", "tests/rectangle.frag", "tests/blend.frag",
-                      "tests/dual.vert", "tests/dual.frag"):
+                      "tests/dual.vert", "tests/dual.frag", "tests/tag.frag"):
             compile_stage(root / stage, Path(tmp) / "stage.spv")
