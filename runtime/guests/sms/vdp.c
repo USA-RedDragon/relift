@@ -252,6 +252,10 @@ static void background(const sms_vdp *v, unsigned x, unsigned y, bg_out *o)
 
 /* Sprites. */
 
+/**
+ * @brief Collect intersecting sprites in table order up to the line's slot limit.
+ * coverage: sms/modes vdp.sprites.sat vdp.sprites.parse
+ */
 static void sprite_setup(sms_vdp *v, unsigned voffset)
 {
     unsigned valid = 0;
@@ -288,14 +292,15 @@ static void sprite_setup(sms_vdp *v, unsigned voffset)
         return;
     }
     uint32_t attr = (uint32_t)((v->sprite_attr >> 1) & 0x3Fu) << 8;
+    uint32_t xp = attr + ((v->revision == 1 && !(v->sprite_attr & 1u)) ? 0u : 0x80u);
     for (unsigned index = 0; index < 64; index++) {
         int y = vram_at(v, attr + index);
         if (sms_vdp_vlines(v) == 192 && y == 0xD0)
             break;
         if (y >= 0xF0)
             y -= 0x100;
-        int x = vram_at(v, attr + 0x80u + (index << 1));
-        uint8_t pattern = vram_at(v, attr + 0x81u + (index << 1));
+        int x = vram_at(v, xp + (index << 1));
+        uint8_t pattern = vram_at(v, xp + (index << 1) + 1u);
         /* coverage: sms/modes vdp.sprshift */
         if (v->sprite_shift)
             x -= 8;
@@ -346,6 +351,8 @@ static uint8_t m4_color(const sms_vdp *v, const sms_vdp_object *o, unsigned x, u
     unsigned y = (unsigned)((int)voffset - o->y) >> v->sprite_zoom;
     uint32_t a = ((((uint32_t)o->pattern << 3) + (y & vlimit)) & 0x7FFu) << 2;
     a |= (uint32_t)((v->sprite_pattern >> 2) & 1u) << 13;
+    if (v->revision == 1)
+        a &= 0x27ffu | ((uint32_t)(v->sprite_pattern & 3u) << 11);
     unsigned index = (x ^ 7u) & 7u;
     uint8_t c = 0;
     for (unsigned b = 0; b < 4; b++)
