@@ -173,3 +173,26 @@ fn a_rom_prefix_at_the_ram_boundary_keeps_its_existing_classification() {
         loc.addr == 0xBFFF && kinds.len() == 1 && kinds.contains(&UnresolvedKind::BankUnknown)
     }));
 }
+
+#[test]
+fn a_short_ram_jump_never_decodes_a_missing_operand_as_zero() {
+    let mut rom = vec![0xFF; 0x8000];
+    let code = [
+        0xF3, 0x31, 0xF0, 0xDF, 0x21, 0xC3, 0x40, 0x22, 0x00, 0xC8, 0x3A, 0x00, 0xC1, 0xB7, 0xCA,
+        0x00, 0xC8, 0x3A, 0x01, 0xC1, 0xB7, 0xC2, 0x1D, 0x00, 0x3E, 0x23, 0x32, 0x02, 0xC8, 0x18,
+        0xFE,
+    ];
+    rom[..code.len()].copy_from_slice(&code);
+    for addr in [0x0040, 0x2340] {
+        rom[addr..addr + 2].copy_from_slice(&[0x18, 0xFE]);
+    }
+    let result = analyze(&rom, Config::new(MapperKind::None, false));
+    assert!(!result.stats.truncated);
+    assert!(result.instructions.keys().any(|loc| loc.addr == 26));
+    assert!(
+        !result.instructions.keys().any(|loc| loc.addr == 0x0040),
+        "an unavailable operand must not invent a zero-filled target"
+    );
+    assert!(result.instructions.keys().any(|loc| loc.addr == 0x2340));
+    assert!(result.unresolved.is_empty());
+}
