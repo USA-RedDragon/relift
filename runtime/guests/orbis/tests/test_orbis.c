@@ -361,6 +361,7 @@ static const char *const g_imports[] = {
     "sceAudioOut2ContextCreate",
     "sceAudioOut2ContextQueryMemory",
     "sceAudioOut2ContextResetParam",
+    "sceAudioOutGetLastOutputTime",
     "sceAudioOutInit", "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceCoredumpRegisterCoredumpHandler",
@@ -13054,6 +13055,111 @@ TEST(orbis_ps4_audioout_tone_through_scalar_and_single_descriptor_imports)
             CHECK(strstr(out, "sceAudioOutOutputs:") != NULL);
             CHECK(strstr(out, stops[i]) != NULL);
         }
+    }
+}
+
+enum { CLOCK_LAST = SLOTS + 72, CLOCK_NOW = SLOTS + 80, CLOCK_STAMP = DATA + 0x900 };
+static unsigned clock_case;
+
+static uint64_t ps4_audio_clock_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_pcm_output.b = &g_pcm_backend;
+    g_pcm_frames = g_pcm_pauses = g_pcm_closes = g_pcm_backlog = 0;
+    rl_audio_set_backend(&g_pcm_backend);
+    CALL_SLOT(TONE_INIT, CODE + 1, CODE);
+    if (c->r[RL_X64_RAX])
+        return 80;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        c->r[RL_X64_RDI] = 255;
+        c->r[RL_X64_RSI] = 0;
+        c->r[RL_X64_RDX] = 0;
+        c->r[RL_X64_RCX] = 512;
+        c->r[RL_X64_R8] = 48000;
+        c->r[RL_X64_R9] = 1;
+        CALL_SLOT(TONE_OPEN, CODE + 2, CODE + 1);
+        uint32_t port = (uint32_t)c->r[RL_X64_RAX];
+        if ((int32_t)port <= 0)
+            return 81;
+        rl_st64(mem, CLOCK_STAMP - 8, 0xaaaabbbb);
+        rl_st64(mem, CLOCK_STAMP + 8, 0xccccdddd);
+        uint64_t lo = 0, hi = 0, stamp = 0;
+        for (unsigned step = 0; step < 4; ++step) {
+            if (step == 1 || step == 2) {
+                CALL_SLOT(CLOCK_NOW, CODE + 3, CODE + 2);
+                lo = c->r[RL_X64_RAX];
+                if (step == 1) {
+                    c->r[RL_X64_RDI] = port;
+                    c->r[RL_X64_RSI] = TONE_PCM;
+                    CALL_SLOT(TONE_SINGLE, CODE + 4, CODE + 3);
+                } else {
+                    rl_st64(mem, TONE_DESC, port);
+                    rl_st64(mem, TONE_DESC + 8, TONE_PCM);
+                    c->r[RL_X64_RDI] = TONE_DESC;
+                    c->r[RL_X64_RSI] = 1;
+                    CALL_SLOT(TONE_BATCH, CODE + 4, CODE + 3);
+                }
+                if (c->r[RL_X64_RAX] != 512)
+                    return 82;
+                CALL_SLOT(CLOCK_NOW, CODE + 5, CODE + 4);
+                hi = c->r[RL_X64_RAX];
+            }
+            rl_st64(mem, CLOCK_STAMP, UINT64_MAX);
+            c->r[RL_X64_RDI] = clock_case == 1 ? 0 : port;
+            c->r[RL_X64_RSI] = clock_case == 2 ? 0 : clock_case == 3 ? CODE : CLOCK_STAMP;
+            CALL_SLOT(CLOCK_LAST, CODE + 6, CODE + 5);
+            uint64_t current = rl_ld64(mem, CLOCK_STAMP);
+            if (c->r[RL_X64_RAX] || current < lo || current > hi || (step == 3 && current != stamp) ||
+                rl_ld64(mem, CLOCK_STAMP - 8) != 0xaaaabbbb || rl_ld64(mem, CLOCK_STAMP + 8) != 0xccccdddd)
+                return 83;
+            stamp = current;
+        }
+        c->r[RL_X64_RDI] = port;
+        CALL_SLOT(TONE_CLOSE, CODE + 7, CODE + 6);
+        if (c->r[RL_X64_RAX])
+            return 84;
+    }
+    rl_audio_set_backend(NULL);
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 8, CODE + 7);
+    return rl_guest_fatal(c, "test-audio", "_exit returned");
+}
+
+static int ps4_audio_clock_child(void *arg)
+{
+    clock_case = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t nid;
+    if (!rl_orbis_nid_parse("Ptlts326pds", &nid))
+        return 85;
+    const char *lib = "libSceAudioOut";
+    rl_orbis_import imports[] = {
+        { TONE_INIT, table_nid("sceAudioOutInit"), lib, lib },
+        { TONE_OPEN, table_nid("sceAudioOutOpen"), lib, lib },
+        { TONE_SINGLE, table_nid("sceAudioOutOutput"), lib, lib },
+        { TONE_BATCH, table_nid("sceAudioOutOutputs"), lib, lib },
+        { TONE_CLOSE, table_nid("sceAudioOutClose"), lib, lib },
+        { CLOCK_LAST, nid, lib, lib },
+        { CLOCK_NOW, table_nid("sceKernelGetProcessTime"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, 8, NULL, 0);
+    const rl_fn_entry entry = { CODE, 9, 0, ps4_audio_clock_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps4_audioout_last_time_tracks_scalar_and_batch_then_resets)
+{
+    for (unsigned i = 0; i < 4; ++i) {
+        char out[8192];
+        int rc = in_child(ps4_audio_clock_child, &i, out, sizeof out);
+        if (rc != (i ? 70 : 43))
+            fputs(out, stderr);
+        CHECK_EQ(rc, i ? 70 : 43);
+        if (i)
+            CHECK(strstr(out, "sceAudioOutGetLastOutputTime:") != NULL);
     }
 }
 

@@ -262,13 +262,22 @@ uint64_t h_sceKernelGetProcessTimeCounter(rl_orbis_call *k)
 
 uint64_t h_sceKernelGetProcessTimeCounterFrequency(rl_orbis_call *k) { return h_sceKernelGetTscFrequency(k); }
 
+bool rl_orbis_process_time_us(uint64_t *out)
+{
+    uint64_t ns;
+    if (!g_cpu_available || !process_cpu_ns(&ns))
+        return false;
+    *out = (ns - g_start_cpu_ns) / NS_PER_US;
+    return true;
+}
+
 uint64_t h_sceKernelGetProcessTime(rl_orbis_call *k)
 {
     (void)k;
-    uint64_t ns;
-    if (!g_cpu_available || !process_cpu_ns(&ns))
+    uint64_t us;
+    if (!rl_orbis_process_time_us(&us))
         rl_orbis_stop("orbis-time", "sceKernelGetProcessTime: no host process CPU clock");
-    return (ns - g_start_cpu_ns) / NS_PER_US;
+    return us;
 }
 
 static int copy_time(uint64_t out, int64_t seconds, int64_t subsecond)

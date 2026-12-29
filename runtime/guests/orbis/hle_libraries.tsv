@@ -122,6 +122,7 @@ sceAudioOut2ContextResetParam	libSceAudioOut2	ps5
 sceAudioOut2GetSpeakerArrayMemorySize	libSceAudioOut2	ps5
 sceAudioOut2Initialize	libSceAudioOut2	ps5
 sceAudioOutClose	libSceAudioOut	both
+sceAudioOutGetLastOutputTime	libSceAudioOut	ps4
 sceAudioOutInit	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both
 sceAudioOutOutput	libSceAudioOut	both

@@ -30,7 +30,7 @@ typedef struct audio_port {
     pthread_mutex_t lock;
     pthread_cond_t closed;
     rl_audio_out *out;
-    uint64_t ready_ns, generation, submitted;
+    uint64_t ready_ns, generation, submitted, last_output_us;
     uint32_t frames, channels;
     int32_t volume[2];
     bool floating, playing, pad_speaker, dropped, closing;
@@ -227,6 +227,7 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
         p->generation++;
         p->ready_ns = 0;
         p->submitted = 0;
+        p->last_output_us = 0;
         p->volume[0] = UNITY;
         p->volume[1] = UNITY;
         p->playing = false;
@@ -347,8 +348,25 @@ static uint64_t output(audio_port *p, uint64_t data)
             p->playing = true;
         }
     }
+    if (!p->pad_speaker && !rl_orbis_is_ps5() && !rl_orbis_process_time_us(&p->last_output_us))
+        p->last_output_us = UINT64_MAX;
     p->submitted += p->frames;
     return p->frames;
+}
+
+uint64_t h_sceAudioOutGetLastOutputTime(rl_orbis_call *k)
+{
+    audio_port *p = lock_port((uint32_t)k->a[0]);
+    if (!p)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutGetLastOutputTime: invalid or closing port");
+    bool pad = p->pad_speaker;
+    uint64_t stamp = p->last_output_us;
+    pthread_mutex_unlock(&p->lock);
+    if (pad || stamp == UINT64_MAX)
+        rl_orbis_stop("orbis-audioout", "sceAudioOutGetLastOutputTime: port clock unavailable");
+    if (!rl_orbis_guest_accessible(k->a[1], sizeof stamp, RL_VM_W) || !rl_orbis_write(k->a[1], &stamp, sizeof stamp))
+        rl_orbis_stop("orbis-audioout", "sceAudioOutGetLastOutputTime: unwritable timestamp");
+    return 0;
 }
 
 uint64_t h_sceAudioOutOutput(rl_orbis_call *k)
