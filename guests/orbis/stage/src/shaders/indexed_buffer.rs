@@ -68,6 +68,16 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
             slot.write |= store;
             continue;
         }
+        if i.encoding().name == "VOP2_VOP_DPP16" {
+            let bits = i.raw[1];
+            if name != "V_ADD_NC_U32"
+                || bits & 0xf20000 != 0
+                || !matches!((bits >> 8) & 511, 0..=255 | 0x101..=0x10f | 0x111..=0x11f | 0x121..=0x12f | 0x140..=0x141)
+            {
+                return Err("indexed_vsharp_dpp16");
+            }
+            continue;
+        }
         if !matches!(
             i.encoding().name,
             "ENC_SOP1"

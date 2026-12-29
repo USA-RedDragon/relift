@@ -1903,14 +1903,79 @@ fn indexed_user_buffer_real_register_offset() {
     }
 }
 
+#[test]
+fn indexed_user_buffer_real_dpp() {
+    for (wide, control, name) in [(false, 0x3b01_0104, "dpp32"), (true, 0xdb0d_0104, "dpp64")] {
+        let mut code = vec![
+            0xbe94_0309,
+            0xbe95_030a,
+            0xbe96_030b,
+            0xbe97_030c,
+            0xf420_0400,
+            0x1000_0004,
+            0xe030_2000,
+            0x8005_0400,
+            0xbf8c_0000,
+            0x3a08_0810,
+            0xbefe_03c5,
+        ];
+        if wide {
+            code.push(0xbeff_03c5);
+        }
+        let op = code.len();
+        code.extend([0x4a08_00fa, control, 0xbefe_03c1]);
+        if wide {
+            code.push(0xbeff_03c1);
+        }
+        code.extend([0xe070_2000, 0x8001_0400, 0xbf81_0000]);
+        let (_, ins) = reachable(&bytes(&code)).unwrap();
+        assert!(
+            ins.iter()
+                .any(|i| i.encoding().name == "VOP2_VOP_DPP16" && i.name() == "V_ADD_NC_U32")
+        );
+        indexed_wave_catalog(
+            &code,
+            0x9a,
+            "BUFFER_STORE_DWORD",
+            name,
+            if wide { 64 } else { 32 },
+            wide,
+        );
+        for (first, second) in [
+            (0x4a08_00fa, control | 0x20000),
+            (0x4a08_00fa, 0xff01_3004),
+            (0x0608_00fa, control),
+        ] {
+            code[op] = first;
+            code[op + 1] = second;
+            let (_, ins) = reachable(&bytes(&code)).unwrap();
+            assert!(matches!(
+                indexed_buffer::prove(&ins, 13),
+                Err("indexed_vsharp_dpp16")
+            ));
+        }
+    }
+}
+
 fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
+    indexed_wave_catalog(code, rsrc2, store, name, 4, true);
+}
+
+fn indexed_wave_catalog(
+    code: &[u32],
+    rsrc2: u32,
+    store: &str,
+    name: &str,
+    threads: u32,
+    wide: bool,
+) {
     let (_, ins) = reachable(&bytes(code)).unwrap();
     assert!(
         ins.iter()
             .any(|i| i.name() == store && i.field("IDXEN") == Some(1))
     );
     let mut shaders = Shaders::default();
-    discover_headers(&mut shaders, code, &[([4, 1, 1], rsrc2, Some(true))]);
+    discover_headers(&mut shaders, code, &[([threads, 1, 1], rsrc2, Some(wide))]);
     assert_eq!(shaders.compute.len(), 1, "{}", shaders.live_summary());
     let mut emitted = String::new();
     emit(&shaders.compute, &mut emitted).unwrap();

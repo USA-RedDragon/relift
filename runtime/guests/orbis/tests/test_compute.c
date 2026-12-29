@@ -2260,6 +2260,22 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_dpp32_code
+#define spv0 indexed_dpp32_spv
+#define kernels indexed_dpp32
+#include "compute_indexed_dpp32.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_dpp64_code
+#define spv0 indexed_dpp64_spv
+#define kernels indexed_dpp64
+#include "compute_indexed_dpp64.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2283,7 +2299,8 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
         (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
-    bool dynamic = k.code == indexed_register_code;
+    bool dpp = k.code == indexed_dpp32_code || k.code == indexed_dpp64_code;
+    bool dynamic = k.code == indexed_register_code || dpp;
     bool shifted = k.code == indexed_shifted_code || dynamic;
     bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code ||
                   k.code == indexed_cmpx_code || shifted;
@@ -2307,6 +2324,10 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         }
         users = 13;
     }
+    if (dpp) {
+        words[5] = (uint32_t)(second >> 32) | (4u << 16);
+        words[6] = k.threads[0];
+    }
     const char *stop = NULL;
     switch (mode) {
     case 1: words[1] |= 1u << 31; stop = "compute indexed V# unsupported SWIZZLE"; break;
@@ -2327,7 +2348,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         break;
     }
     const uint32_t commands[] = {
-        SH(0x207, 3), 4, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, k.rsrc2,
+        SH(0x207, 3), k.threads[0], 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, k.rsrc2,
         SH(0x240, users),
     };
     const size_t n = sizeof commands / sizeof *commands;
@@ -2341,7 +2362,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     p->publish = rl_orbis_compute_publish;
     CHECK(rl_orbis_pm4_run(p, 256, n + users));
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
-    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = k.wave64 ? 0x41 : 0x8041 };
     const char *reason = rl_orbis_compute_bind(&k, p, &d);
     if (stop) {
         CHECK(reason && strcmp(reason, stop) == 0);
@@ -2364,9 +2385,20 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         } else {
             CHECK(ok);
             CHECK(!p->error[0]);
-            for (unsigned i = 0; i < 3; ++i) {
+            for (unsigned i = 0; i < (dpp ? k.threads[0] : 3); ++i) {
                 size_t x = a + 6 * i, y = b + 4 * i;
-                if (shared) {
+                if (dpp) {
+                    uint32_t scalar_value = expected[b + 67];
+                    uint32_t value = (i < 2 ? expected[x] : 0) ^ scalar_value;
+                    bool enabled = (i % 32 != 2) && (i % 16 / 4 != 2) && (!k.wave64 || i / 16 != 1);
+                    if (enabled && i % 16 == 15) {
+                        if (k.wave64)
+                            value = i;
+                    } else if (enabled && (k.wave64 || i % 32 != 1)) {
+                        value = ((i == 0 ? expected[a + 6] : 0) ^ scalar_value) + i;
+                    }
+                    expected[b + i] = value;
+                } else if (shared) {
                     expected[x + 1] = expected[x];
                     expected[x + 2] = 2;
                     expected[x + 3] = 3;
@@ -2430,6 +2462,9 @@ COMPUTE_INDEXED_CASE(register_past, register, 11)
 COMPUTE_INDEXED_CASE(register_misaligned, register, 12)
 COMPUTE_INDEXED_CASE(register_wrap, register, 13)
 COMPUTE_INDEXED_CASE(register_high, register, 14)
+
+COMPUTE_INDEXED_CASE(dpp32, dpp32, 0)
+COMPUTE_INDEXED_CASE(dpp64, dpp64, 0)
 
 #undef COMPUTE_INDEXED_CASE
 
