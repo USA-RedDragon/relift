@@ -192,21 +192,141 @@ fn generator_bridges_one_effect_per_cut() {
     assert_eq!(cuts.len(), CUTS.len());
     println!("approved generator cuts: {cuts:?}");
 }
-#[test]
-fn generated_operations_are_bridges() {
-    let file = syn::parse_file(include_str!("../src/lift/control.rs")).unwrap();
+fn int_literal(lit: &Lit) -> u128 {
+    let Lit::Int(i) = lit else {
+        panic!("expected integer literal")
+    };
+    i.base10_parse().unwrap()
+}
+
+fn integer(e: &Expr) -> u128 {
+    let Expr::Lit(l) = e else {
+        panic!("expected integer literal")
+    };
+    int_literal(&l.lit)
+}
+
+fn literal_id(p: &Pat) -> usize {
+    let Pat::Lit(l) = p else {
+        panic!("expected numeric dispatch arm")
+    };
+    usize::try_from(int_literal(&l.lit)).unwrap()
+}
+
+fn control_shards(f: &syn::ItemFn) -> BTreeSet<usize> {
+    let [Stmt::Local(word), Stmt::Expr(Expr::Match(dispatch), None)] = f.block.stmts.as_slice()
+    else {
+        panic!("expected control dispatcher")
+    };
+    assert!(matches!(&word.pat, Pat::Ident(p) if p.ident == "w"));
+    let Expr::Call(widen) = &*word.init.as_ref().unwrap().expr else {
+        panic!("expected word conversion")
+    };
+    assert_eq!(path(&widen.func), "u128::from");
+    assert_eq!(widen.args.iter().map(path).collect::<Vec<_>>(), ["word"]);
+    let Expr::Binary(div) = &*dispatch.expr else {
+        panic!("expected shard selector")
+    };
+    assert!(matches!(div.op, syn::BinOp::Div(_)));
+    assert_eq!(path(&div.left), "id");
+    assert_eq!(integer(&div.right), 32);
+    let (fallback, arms) = dispatch.arms.split_last().expect("dispatcher has arms");
+    assert!(matches!(fallback.pat, Pat::Wild(_)) && fallback.guard.is_none());
+    assert!(matches!(&*fallback.body, Expr::Lit(l) if matches!(&l.lit, Lit::Bool(b) if !b.value)));
+    let mut shards = BTreeSet::new();
+    for arm in arms {
+        let id = literal_id(&arm.pat);
+        assert!(shards.insert(id), "duplicate shard {id}");
+        assert!(arm.guard.is_none());
+        let Expr::Call(call) = &*arm.body else {
+            panic!("expected shard call")
+        };
+        assert_eq!(path(&call.func), format!("control_{id}"));
+        assert_eq!(
+            call.args.iter().map(path).collect::<Vec<_>>(),
+            ["b", "id", "w", "next"]
+        );
+    }
+    shards
+}
+
+fn shard_forms(f: &syn::ItemFn, shard: usize) -> BTreeSet<usize> {
+    let [
+        Stmt::Expr(Expr::Match(dispatch), None),
+        Stmt::Expr(Expr::Lit(tail), None),
+    ] = f.block.stmts.as_slice()
+    else {
+        panic!("expected shard match and result")
+    };
+    assert_eq!(path(&dispatch.expr), "id");
+    assert!(matches!(&tail.lit, Lit::Bool(b) if b.value));
+    let (fallback, arms) = dispatch.arms.split_last().expect("shard has arms");
+    assert!(matches!(fallback.pat, Pat::Wild(_)) && fallback.guard.is_none());
+    let Expr::Return(ret) = &*fallback.body else {
+        panic!("expected shard refusal")
+    };
+    assert!(
+        matches!(ret.expr.as_deref(), Some(Expr::Lit(l)) if matches!(&l.lit, Lit::Bool(b) if !b.value))
+    );
+    let mut guards = BTreeMap::<_, Vec<(u128, u128)>>::new();
+    for arm in arms {
+        let id = literal_id(&arm.pat);
+        assert_eq!(id / 32, shard, "form {id} belongs to another shard");
+        let (mask, value) = match &arm.guard {
+            None => (0, 0),
+            Some((_, e)) => {
+                let Expr::Binary(eq) = &**e else {
+                    panic!("expected guard equality")
+                };
+                assert!(matches!(eq.op, syn::BinOp::Eq(_)));
+                let Expr::Binary(and) = &*eq.left else {
+                    panic!("expected guard mask")
+                };
+                assert!(matches!(and.op, syn::BinOp::BitAnd(_)));
+                assert_eq!(path(&and.left), "w");
+                (integer(&and.right), integer(&eq.right))
+            }
+        };
+        assert_eq!(value & !mask, 0);
+        let seen = guards.entry(id).or_default();
+        assert!(
+            seen.iter().all(|&(m, v)| (value ^ v) & (mask & m) != 0),
+            "duplicate or overlapping form {id}"
+        );
+        seen.push((mask, value));
+    }
+    guards.into_keys().collect()
+}
+
+fn audit_control(file: &syn::File, expected_forms: BTreeSet<usize>) -> Bridge {
     let mut b = Bridge::default();
+    let mut dispatch = None;
+    let mut shards = BTreeSet::new();
+    let mut forms = BTreeSet::new();
     for item in &file.items {
         if let Item::Fn(f) = item {
             let name = f.sig.ident.to_string();
             if name.starts_with("stage_") {
                 b.stages.insert(name);
+            } else if name == "control" {
+                assert!(dispatch.replace(control_shards(f)).is_none());
+            } else if let Some(id) = name.strip_prefix("control_") {
+                let shard = id.parse().expect("numeric control shard");
+                assert!(shards.insert(shard), "duplicate shard definition {shard}");
+                for id in shard_forms(f, shard) {
+                    assert!(forms.insert(id), "duplicate form {id}");
+                }
             }
         }
     }
+    assert_eq!(dispatch.expect("missing dispatcher"), shards);
+    assert_eq!(forms, expected_forms, "incorrect control form coverage");
     for item in &file.items {
         if let Item::Fn(f) = item {
             let name = f.sig.ident.to_string();
+            if name == "control" {
+                continue;
+            }
             b.active = name
                 .strip_prefix("stage_")
                 .map(|s| s.split_once('_').unwrap().0.parse().unwrap());
@@ -216,6 +336,16 @@ fn generated_operations_are_bridges() {
             b.visit_item_fn(f);
         }
     }
+    b
+}
+
+#[test]
+fn generated_operations_are_bridges() {
+    let file = syn::parse_file(include_str!("../src/lift/control.rs")).unwrap();
+    let ids = (0..=442)
+        .filter(|id| ![3, 114, 117, 118, 187, 201].contains(id))
+        .collect();
+    let mut b = audit_control(&file, ids);
     let irq = b
         .forms
         .remove(&usize::MAX)
@@ -231,6 +361,34 @@ fn generated_operations_are_bridges() {
         ops.len()
     );
 }
+fn audit_test_shard(arms: &str) {
+    let file = syn::parse_file(&format!(
+        "fn control() {{ let w = u128::from(word); match id / 32 {{
+            0 => control_0(b, id, w, next), _ => false,
+        }} }}
+        fn control_0() {{ match id {{ {arms} _ => return false, }} true }}"
+    ))
+    .unwrap();
+    audit_control(&file, BTreeSet::from([0, 1]));
+}
+
+#[test]
+fn accepts_disjoint_variants_of_a_form() {
+    audit_test_shard("0 if w & 1 == 0 => {}, 0 if w & 1 == 1 => {}, 1 => {},");
+}
+
+#[test]
+#[should_panic(expected = "incorrect control form coverage")]
+fn rejects_a_missing_form() {
+    audit_test_shard("0 => {},");
+}
+
+#[test]
+#[should_panic(expected = "duplicate or overlapping form 0")]
+fn rejects_a_duplicate_form() {
+    audit_test_shard("0 => {}, 0 => {}, 1 => {},");
+}
+
 #[test]
 #[should_panic(expected = "State::new")]
 fn rejects_state() {
