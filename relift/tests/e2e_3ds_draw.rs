@@ -125,6 +125,7 @@ enum Kind {
     ShadowProbe(u8),
     GasProbe(u8),
     LinearShadowProbe(u8),
+    ShadowMap(u8),
     CommandJump,
     Restart {
         fan: bool,
@@ -189,6 +190,10 @@ impl Kind {
     /// the round trip through the renderer.
     fn background(self) -> Option<Vec<u8>> {
         let f = ColorFormat::from_raw(self.color_format())?;
+        if let Kind::ShadowMap(mode) = self {
+            let seed = if mode == 2 { 0xFF00_0040u32 } else { u32::MAX };
+            return Some(seed.to_le_bytes().repeat((W * H) as usize));
+        }
         if f == ColorFormat::Rgba8 {
             return None;
         }
@@ -631,6 +636,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
             l.one(0x06D, mode);
             l.put(0x04C, &[1, 0, f24(0.75)], true);
         }
+        Kind::ShadowMap(mode) => {
+            l.one(0x100, 0x00E4_0103);
+            l.one(0x130, if mode == 1 { 0x3C00 } else { 0x8000_3C00 });
+        }
         Kind::ShadowProbe(mode) => shadow_probe(&mut l, mode),
         Kind::GasProbe(mode) => gas_probe(&mut l, mode),
         Kind::LinearShadowProbe(_) => {
@@ -902,6 +911,14 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
+    if let Kind::ShadowMap(mode) = kind {
+        let mut vs = vertices(Kind::ShadowProbe(0));
+        for v in vs.as_chunks_mut::<8>().0 {
+            let green = if mode == 1 { 0.5 } else { 0.0 };
+            v[4..].copy_from_slice(&[1.0f32, green, 0.0, 1.0].map(f32::to_bits));
+        }
+        return vs;
+    }
     if let Kind::LinearShadowProbe(mode) = kind {
         let mut vs = vertices(Kind::ShadowProbe(0));
         for v in vs.as_chunks_mut::<8>().0 {
@@ -1123,6 +1140,24 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     a.0.extend([0xE490_3004, 0xE481_3004, 0xE252_2001, 0x1AFF_FFFB]);
     a.write_regs(0x40_18E0, 16, regs_at);
     a.write_regs(0x40_18F0, 4, regs_at + 16);
+    if let Kind::ShadowMap(mode) = kind {
+        let expected = [0xFF00_0080, 0x7FFF_FFFF, 0xFF00_0040][mode as usize];
+        a.mov32(8, DATA);
+        a.mov32(0, kind.color_addr());
+        a.mov32(1, W * H);
+        a.mov32(2, expected);
+        a.0.extend([
+            0xE490_3004,
+            0xE153_0002,
+            0x1A00_0001,
+            0xE251_1001,
+            0x1AFF_FFFA,
+            0xE588_1000,
+            0xE1A0_0008,
+            0xE3A0_1004,
+            0xEF00_003D,
+        ]);
+    }
     a.write_regs(0x40_0C00, 32, xfer_at);
     a.request(6, &[0x0005_0200, 0, 0, FB_TOP, FB_TOP, 720, 0x41, 0, 0]);
     a.0.push(0xE3A0_0000);
@@ -1183,7 +1218,7 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     let png = root.join("screens.png");
     let reports = root.join("reports");
     let out = relift_proc::command(host.join(format!("draw{}", std::env::consts::EXE_SUFFIX)))
-        .args(["--headless", "--png"])
+        .args(["--headless", "--debug-out", "-", "--png"])
         .arg(&png)
         .env("RELIFT_REPORT_DIR", &reports)
         .output()
@@ -1198,6 +1233,9 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
+    if matches!(kind, Kind::ShadowMap(_)) {
+        assert_eq!(out.stdout, [0; 4], "{err}");
+    }
     if kind == Kind::Logic && err.contains("requires logicOp") {
         assert!(err.contains("Vulkan logic op 12 requires logicOp"), "{err}");
         assert!(err.contains("Vulkan logic op 6 requires logicOp"), "{err}");
@@ -1217,7 +1255,11 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         matches!(kind, Kind::CommandJump | Kind::Restart { .. })
             || err.contains(&format!(
                 "{} draws, {tris} triangles, 0 not drawn",
-                kind.draws()
+                if matches!(kind, Kind::ShadowMap(_)) {
+                    tris
+                } else {
+                    kind.draws()
+                }
             )),
         "{err}"
     );
@@ -1322,6 +1364,16 @@ fn command_lists_jump_back_after_executing_the_rest_of_the_fetch_block() {
             "jump strip {y}: expected {expected:?}, got {:?}; center samples {samples:?}",
             &row[..3]
         );
+    }
+}
+
+#[test]
+fn shadow_map_writes_packed_depth_or_density_only_in_front() {
+    for (mode, want) in [(0, [255, 0, 0]), (1, [127, 255, 255]), (2, [255, 0, 0])] {
+        let Some(top) = draw(&format!("shadow-map-{mode}"), SHADER, Kind::ShadowMap(mode)) else {
+            return;
+        };
+        assert!(top.as_chunks::<3>().0.iter().all(|&p| p == want));
     }
 }
 

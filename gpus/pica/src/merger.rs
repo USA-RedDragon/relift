@@ -213,6 +213,35 @@ pub struct VkState {
     pub depth_format: Option<DepthFormat>,
 }
 
+/// coverage: 3ds/gpu pica:0x0130
+pub(crate) fn shadow_state(m: &Merger, attenuation: u32) -> Result<VkState, Unsupported> {
+    if !matches!(attenuation, 0x8000_3c00 | 0x3c00) {
+        return Err(Unsupported("shadow fragment operation penumbra".into()));
+    }
+    if m.color_format != Some(ColorFormat::Rgba8)
+        || !m.color_write
+        || !m.color_read
+        || !m.color_mask.iter().all(|&b| b)
+        || m.block32
+        || m.depth_test
+        || m.writes_depth()
+        || m.stencil.enabled
+    {
+        return Err(Unsupported(
+            "shadow fragment operation target or tests".into(),
+        ));
+    }
+    vulkan(
+        &Merger {
+            mode: 0,
+            blend: false,
+            logic_op: 3,
+            ..*m
+        },
+        false,
+    )
+}
+
 /// The Vulkan state of `m`. A colour format without alpha masks alpha
 /// writes (RGB8 renders in RGBA8, whose alpha must stay 255). With
 /// `logic_op_feature` false (the device lacks

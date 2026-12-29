@@ -104,7 +104,8 @@ gpu	partial	pica:0x0080	2D and cube sampling; projected and shadow textures stop
 gpu	partial	pica:0x0083 pica:0x0093 pica:0x009B	Nearest and linear mip filters and documented wrap modes 0-3; undocumented wrap encodings 4-7 stop
 gpu	partial	pica:0x0084	2D, cube and projected sampling use signed bias and mip limits. Shadow textures with mip levels or bias stop
 gpu	partial	pica:0x00E0	Combiner buffer updates and fog, not gas accumulation; fog mode 7 stops
-gpu	partial	pica:0x0100	Ordinary color operations; gas and shadow fragment operations stop
+gpu	partial	pica:0x0100	Ordinary color operations and RGBA8 shadow maps with identity attenuation; gas accumulation and other shadow states stop
+gpu	partial	pica:0x0130	Identity attenuation with either sign of zero; nonzero penumbra slope and precision need paired captures
 gpu	partial	pica:0x0102	COPY, NOOP and CLEAR work without Vulkan logicOp; the remaining operations require that device feature or stop with the operation number
 gpu	partial	gpuext:0x10400400 gpuext:0x10400424 gpuext:0x10400500 gpuext:0x10400524	Separate HTotal and VTotal frame dividers at the standard pixel clock; frame-boundary updates only, no per-scanline timing or phase registers
 gpu	partial	gpuext:0x10400474 gpuext:0x10400574	PDC enable gates scanout and VBlank; the VBlank mask gates only interrupts. Bit 16 (possible output enable), HBlank and error interrupts are not modeled

@@ -42,6 +42,7 @@ pub mod id {
     pub const EARLYDEPTH_CLEAR: u16 = 0x063;
     pub const EARLYDEPTH_DATA: u16 = 0x06A;
     pub const COLOR_OPERATION: u16 = 0x100;
+    pub const FRAGOP_SHADOW: u16 = 0x130;
     pub const BLEND_FUNC: u16 = 0x101;
     pub const LOGIC_OP: u16 = 0x102;
     pub const BLEND_COLOR: u16 = 0x103;

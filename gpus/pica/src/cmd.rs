@@ -1532,7 +1532,19 @@ impl Gpu {
             rejected = !pass;
         }
         let needs_logic_op = !merger.blend && !matches!(merger.logic_op, 0 | 3 | 6);
-        let vk = match merger::vulkan(&merger, needs_logic_op) {
+        let state = if merger.mode == 3 {
+            if geometry.is_some() || cfg.tex_enabled[2] {
+                sink(Event::Stop(
+                    "shadow fragment operation with geometry or texture 2".into(),
+                ));
+                return;
+            }
+            cfg.shadow_map = true;
+            merger::shadow_state(&merger, self.regs.get(crate::regs::id::FRAGOP_SHADOW))
+        } else {
+            merger::vulkan(&merger, needs_logic_op)
+        };
+        let vk = match state {
             Ok(v) => v,
             Err(e) => {
                 sink(Event::Stop(format!("output merger: {}", e.0)));
@@ -1585,7 +1597,7 @@ impl Gpu {
             }
             _ => [0, 0, target.width, target.height],
         };
-        let draw = Draw {
+        let mut draw = Draw {
             vs_key,
             vs,
             fs_key,
@@ -1601,9 +1613,61 @@ impl Gpu {
             cull: (self.regs.get(id::FACECULLING_CONFIG) & 3) as u8,
             target,
         };
-        self.draws += 1;
-        sink(Event::Draw(&draw));
+        if cfg.shadow_map {
+            let vertices = std::mem::take(&mut draw.vertices);
+            for triangle in vertices.as_chunks::<{ 3 * VERTEX_FLOATS }>().0 {
+                sink(Event::Flush);
+                let Some(image) = target_image(target, mem) else {
+                    sink(Event::Stop(
+                        "shadow fragment operation unmapped target".into(),
+                    ));
+                    return;
+                };
+                draw.textures[2] = Some(image);
+                draw.vertices.clear();
+                draw.vertices.extend_from_slice(triangle);
+                self.draws += 1;
+                sink(Event::Draw(&draw));
+            }
+        } else {
+            self.draws += 1;
+            sink(Event::Draw(&draw));
+        }
     }
+}
+
+fn target_image(target: Target, mem: &dyn Memory) -> Option<Texture> {
+    use crate::framebuffer::{ColorFormat, untile_color};
+    let Target {
+        color,
+        width,
+        height,
+        ..
+    } = target;
+    if width == 0 || height == 0 || width % 8 != 0 || height % 8 != 0 {
+        return None;
+    }
+    let bytes = mem.read(color, width * height * 4)?;
+    let rgba = untile_color(ColorFormat::Rgba8, width, height, bytes);
+    Some(Texture {
+        id: fnv(
+            [color, width, height, 0x5348_4457],
+            fnv_bytes(&rgba, FNV_START),
+        ),
+        width,
+        height,
+        levels: 1,
+        faces: 1,
+        rgba,
+        wrap_s: 0,
+        wrap_t: 0,
+        mag_linear: false,
+        min_linear: false,
+        mip_linear: false,
+        min_level: 0,
+        lod_bias: 0,
+        border: [0; 4],
+    })
 }
 
 #[derive(Clone, Copy, Debug)]

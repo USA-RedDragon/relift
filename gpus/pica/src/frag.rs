@@ -111,6 +111,7 @@ pub struct Config {
     pub tex0_kind: u8,
     pub tex0_shadow_projected: bool,
     pub tex0_shadow_linear: bool,
+    pub shadow_map: bool,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
     /// The lighting code's state (default when lighting is off).
@@ -151,6 +152,7 @@ impl Config {
             tex_wide_lod: s.tex.iter().enumerate().fold(0, |a, (i, t)| {
                 a | (u8::from(t.enabled && lod_bias(t.lod_bias).unsigned_abs() > 512) << i)
             }),
+            shadow_map: false,
             tex0_kind: s.tex[0].kind,
             tex0_shadow_projected: s.tex[0].enabled && s.tex[0].kind == 2 && s.tex0_shadow & 1 == 0,
             tex0_shadow_linear: s.tex[0].enabled
@@ -213,7 +215,8 @@ impl Config {
                 | custom_border << 9
                 | u32::from(self.tex_wide_lod) << 12
                 | u32::from(self.tex0_shadow_projected) << 15
-                | u32::from(self.tex0_shadow_linear) << 16,
+                | u32::from(self.tex0_shadow_linear) << 16
+                | u32::from(self.shadow_map) << 17,
             u32::from(self.lighting),
         ]);
         if self.lighting {
@@ -1097,6 +1100,10 @@ impl<'a> Gen<'a> {
             let b = self.word(KAT_IN_DEPTH, 0);
             return self.m.emit(op::BITCAST, self.f32t, &[b]);
         }
+        self.window_component(2)
+    }
+
+    fn window_component(&mut self, component: u32) -> u32 {
         let var = match self.frag_coord {
             Some(v) => v,
             None => {
@@ -1109,7 +1116,51 @@ impl<'a> Gen<'a> {
                 v
             }
         };
-        self.vec_comp(var, STORAGE_INPUT, 2)
+        self.vec_comp(var, STORAGE_INPUT, component)
+    }
+
+    fn target_pixel(&mut self) -> Rgba {
+        let img = self.m.t_image([self.f32t, DIM_2D, 0, 0, 0, 1, 0]);
+        let si = self.m.t_sampled_image(img);
+        let s = self.sampled_image(si, TEX_BINDING + 2);
+        let image = self.m.emit(OP_IMAGE, img, &[s]);
+        let xy = [0, 1].map(|axis| {
+            let v = self.window_component(axis);
+            self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[v])
+        });
+        let u2 = self.m.t_vec(self.u32t, 2);
+        let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, u2, &xy);
+        let v4 = self.m.t_vec(self.f32t, 4);
+        let zero = self.cu(0);
+        let pixel = self.m.emit(op::IMAGE_FETCH, v4, &[image, coord, 2, zero]);
+        let values =
+            [0, 1, 2, 3].map(|i| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[pixel, i]));
+        self.unorm4(values)
+    }
+
+    fn shadow_output(&mut self, green: u32) -> Rgba {
+        let [density, lo, mid, hi] = self.target_pixel();
+        let high = self.uk(op::SHIFT_LEFT_LOGICAL, hi, 16);
+        let middle = self.uk(op::SHIFT_LEFT_LOGICAL, mid, 8);
+        let upper = self.u2(op::BITWISE_OR, high, middle);
+        let stored = self.u2(op::BITWISE_OR, upper, lo);
+        let z = self.depth();
+        let scale = self.cf(16_777_216.0);
+        let z = self.f2(op::F_MUL, z, scale);
+        let incoming = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[z]);
+        let front = self.b2(op::U_LESS_THAN, incoming, stored);
+        let opaque = self.bk(op::I_EQUAL, green, 0);
+        let depth = self.sel(opaque, incoming, stored);
+        let depth = self.sel(front, depth, stored);
+        let value = self.uk(op::I_SUB, green, 1);
+        let lower = self.b2(op::U_LESS_THAN, value, density);
+        let reduced = self.sel(lower, value, density);
+        let intensity = self.sel(front, reduced, density);
+        let [lo, mid, hi] = [0, 8, 16].map(|shift| {
+            let part = self.uk(op::SHIFT_RIGHT_LOGICAL, depth, shift);
+            self.uk(op::BITWISE_AND, part, 255)
+        });
+        [intensity, lo, mid, hi]
     }
 
     fn sext(&mut self, v: u32, bits: u32) -> u32 {
@@ -1514,6 +1565,11 @@ fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
         let out = g.m.global(pt, STORAGE_OUTPUT);
         g.m.deco(out, DECO_LOCATION, &[0]);
         g.interface.push(out);
+        let color = if g.c.shadow_map {
+            g.shadow_output(color[1])
+        } else {
+            color
+        };
         let bits = g.c.out_bits;
         let mut comps = [0u32; 4];
         for (k, &x) in color.iter().enumerate() {
