@@ -13699,6 +13699,122 @@ TEST(orbis_snprintf_uses_sysv_registers_stack_and_precise_output_bounds)
 }
 
 #ifndef _WIN32
+static unsigned map2_case;
+
+static uint64_t map2_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t saved = c->r[RL_X64_RSP], pc = rl_orbis_ld64(SLOTS);
+    const uint64_t page = 0x10000, out = DATA + 0x100, base = UINT64_C(0x200010000);
+    const uint64_t sp = DATA + (map2_case == 2 ? RL_ORBIS_PAGE - 8 : 0x208);
+    const uint64_t frame[] = { CODE + 4, map2_case == 1 ? UINT64_C(1) << 32 : 0, page };
+    uint64_t check[3];
+    rl_fn call = rl_orbis_miss(c, pc);
+    if (!call || !rl_orbis_write(sp, frame, map2_case == 2 ? 8 : sizeof frame) ||
+        rl_orbis_direct_allocate(page, 4 * page, 3 * page, page, 12, out + 8) ||
+        rl_orbis_ld64(out + 8) != page || !rl_orbis_write(out, &base, 8))
+        return rl_guest_fatal(c, "test", "MapDirectMemory2 setup");
+    if (map2_case != 6 && rl_orbis_reserve_range(out, 3 * page, true, false, 0))
+        return rl_guest_fatal(c, "test", "MapDirectMemory2 reservation");
+    c->pc = pc;
+    c->r[RL_X64_RSP] = sp;
+    c->r[RL_X64_RDI] = out;
+    c->r[RL_X64_RSI] = map2_case == 7 ? 2 * page : page;
+    c->r[RL_X64_RDX] = map2_case == 3 ? 11 : 12;
+    c->r[RL_X64_RCX] = map2_case == 4 ? 0x31 : 0x30;
+    c->r[RL_X64_R8] = map2_case == 5 ? 0 : 0x10;
+    c->r[RL_X64_R9] = map2_case == 8 ? page + RL_ORBIS_PAGE : 2 * page;
+    uint32_t type, prot;
+    if (call(c, mem) != frame[0] || map2_case || c->r[RL_X64_RSP] != sp + 8 || c->r[RL_X64_RAX] ||
+        !rl_orbis_read(sp, check, sizeof check) || memcmp(check, frame, sizeof frame) || rl_orbis_ld64(out) != base ||
+        rl_orbis_ld64(out + 8) != page || !rl_orbis_direct_view_info(base, &type, &prot) || type != 12 || prot != 0x30 ||
+        !rl_orbis_direct_view_info(base + page - 1, &type, &prot) || type != 12 || prot != 0x30 ||
+        rl_orbis_direct_view_info(base + page, NULL, NULL) || rl_orbis_guest_accessible(base, 1, RL_VM_R) ||
+        rl_orbis_guest_accessible(base, 1, RL_VM_W) || rl_orbis_guest_accessible(base, 1, RL_VM_X))
+        return rl_guest_fatal(c, "test", "MapDirectMemory2 stack or CPU permissions");
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int map2_child(void *arg)
+{
+    map2_case = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0x0504278a8963f6d4), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, 2, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, map2_entry };
+    rl_unit unit = g_unit;
+    unit.fns = &entry;
+    unit.fn_count = 1;
+    const rl_unit *units[] = { &unit };
+    program.units = units;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_map2_scattered_offsets_and_remap)
+{
+    const uint64_t base = UINT64_C(0x200010000), page = 0x10000;
+#if defined(__linux__)
+    const unsigned count = 60000;
+#else
+    const unsigned count = 128;
+#endif
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t out = scratch();
+    CHECK(out != 0);
+    CHECK_EQ(rl_orbis_direct_allocate(page, (count + 1) * page, count * page, page, 12, out + 8), 0);
+    CHECK(rl_orbis_write(out, &base, 8));
+    CHECK_EQ(rl_orbis_reserve_range(out, count * page, true, false, 0), 0);
+    for (unsigned i = 0; i < count; ++i) {
+        uint64_t addr = base + i * page;
+        CHECK(rl_orbis_write(out, &addr, 8));
+        CHECK_EQ(rl_orbis_direct_map_gpu(out, (count - i) * page), 0);
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t type, prot;
+        CHECK(rl_orbis_direct_view_info(base + i * page + page - 1, &type, &prot));
+        CHECK_EQ(type, 12);
+        CHECK_EQ(prot, 0x30);
+    }
+    uint64_t value = 0;
+    CHECK(!rl_orbis_read(base, &value, sizeof value));
+    CHECK(!rl_orbis_write(base, &value, sizeof value));
+    CHECK(rl_orbis_flex_protect(base, page, 3) != 0);
+    CHECK(rl_orbis_protect(base, page, 3) != 0);
+    CHECK(!rl_orbis_guest_accessible(base, 1, RL_VM_R));
+    CHECK_EQ(rl_orbis_direct_release(page, count * page), RL_ORBIS_EBUSY);
+    uint64_t mid = base + (count / 2) * page;
+    CHECK(rl_orbis_write(out, &mid, 8));
+    for (unsigned i = 0; i < 256; ++i) {
+        CHECK_EQ(rl_orbis_munmap(mid, page), 0);
+        CHECK(!rl_orbis_direct_view_info(mid, NULL, NULL));
+        CHECK_EQ(rl_orbis_reserve_range(out, page, true, false, 0), 0);
+        CHECK_EQ(rl_orbis_direct_map_gpu(out, page), 0);
+    }
+    for (unsigned i = count; i; --i)
+        CHECK_EQ(rl_orbis_munmap(base + (i - 1) * page, page), 0);
+    CHECK_EQ(rl_orbis_direct_release(page, count * page), 0);
+}
+
+TEST(orbis_map2_gpu_only_stack_argument)
+{
+    for (unsigned i = 0; i <= 8; ++i) {
+        char log[4096];
+        int status = in_child(map2_child, &i, log, sizeof log);
+        if (status != (i ? 70 : 43))
+            fprintf(stderr, "%s", log);
+        CHECK_EQ(status, i ? 70 : 43);
+        if (i)
+            CHECK(strstr(log, "sceKernelMapDirectMemory2: PS5 mapping contract is not verified"));
+    }
+}
+
 static unsigned format_case;
 
 static uint64_t format_entry(rl_ctx *c, uint8_t *mem)

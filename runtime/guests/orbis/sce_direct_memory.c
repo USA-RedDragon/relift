@@ -71,9 +71,13 @@ uint64_t h_sceKernelMapDirectMemory2(rl_orbis_call *k)
 {
     uint64_t alignment;
     char detail[64];
-    if (rl_orbis_import_stack_read(k, &alignment, sizeof alignment))
+    if (rl_orbis_import_stack_read(k, &alignment, sizeof alignment)) {
+        if (!alignment && k->a[1] == 0x10000 && (uint32_t)k->a[2] == RL_ORBIS_DIRECT_CACHED_SHARED &&
+            (uint32_t)k->a[3] == (RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE) &&
+            (uint32_t)k->a[4] == RL_ORBIS_MAP_FIXED && !rl_orbis_direct_map_gpu(k->a[0], k->a[5]))
+            return 0;
         snprintf(detail, sizeof detail, "alignment (stack)=0x%016" PRIx64, alignment);
-    else
+    } else
         snprintf(detail, sizeof detail, "alignment (stack) unreadable");
     rl_orbis_stop_import_args_detail(k->a, "orbis-memory", "sceKernelMapDirectMemory2", "PS5 mapping contract is not verified", detail);
 }

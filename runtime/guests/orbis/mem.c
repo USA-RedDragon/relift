@@ -45,16 +45,100 @@ typedef struct flex_name {
 
 static flex_name *g_flex_names;
 
+typedef struct direct_span {
+    struct direct_span *child[2];
+    uint64_t start, end;
+    int height;
+} direct_span;
+
+static direct_span *physical_spans, *virtual_spans;
+
+static int span_height(const direct_span *s) { return s ? s->height : 0; }
+
+static void span_refresh(direct_span *s)
+{
+    int l = span_height(s->child[0]), r = span_height(s->child[1]);
+    s->height = 1 + (l > r ? l : r);
+}
+
+static direct_span *span_promote(direct_span *s, unsigned side)
+{
+    direct_span *top = s->child[side];
+    s->child[side] = top->child[!side];
+    top->child[!side] = s;
+    span_refresh(s);
+    span_refresh(top);
+    return top;
+}
+
+static direct_span *span_balance(direct_span *s)
+{
+    span_refresh(s);
+    int skew = span_height(s->child[1]) - span_height(s->child[0]);
+    if (skew >= -1 && skew <= 1)
+        return s;
+    unsigned side = skew > 0;
+    direct_span *heavy = s->child[side];
+    if (span_height(heavy->child[!side]) > span_height(heavy->child[side]))
+        s->child[side] = span_promote(heavy, !side);
+    return span_promote(s, side);
+}
+
+static direct_span *span_insert(direct_span *root, direct_span *s, uint64_t start, uint64_t size)
+{
+    if (!root) {
+        *s = (direct_span){ .start = start, .end = start + size, .height = 1 };
+        return s;
+    }
+    unsigned side = start > root->start;
+    root->child[side] = span_insert(root->child[side], s, start, size);
+    return span_balance(root);
+}
+
+static direct_span *span_remove(direct_span *root, uint64_t start)
+{
+    if (root->start == start) {
+        if (!root->child[0] || !root->child[1])
+            return root->child[0] ? root->child[0] : root->child[1];
+        direct_span *next = root->child[1];
+        while (next->child[0])
+            next = next->child[0];
+        next->child[1] = span_remove(root->child[1], next->start);
+        next->child[0] = root->child[0];
+        return span_balance(next);
+    }
+    unsigned side = start > root->start;
+    root->child[side] = span_remove(root->child[side], start);
+    return span_balance(root);
+}
+
+static direct_span *span_overlap(direct_span *s, uint64_t start, uint64_t size)
+{
+    while (s) {
+        if (start >= s->end)
+            s = s->child[1];
+        else if (start < s->start && size <= s->start - start)
+            s = s->child[0];
+        else
+            return s;
+    }
+    return NULL;
+}
+
 typedef struct direct_alloc direct_alloc;
 typedef struct direct_view {
-    struct direct_view *next;
+    direct_span span;
+    struct direct_view *next, **link;
     direct_alloc *alloc;
     uint64_t addr, size;
     uint64_t offset;
+    bool gpu_only;
 } direct_view;
 
 struct direct_alloc {
+    direct_span span;
     direct_alloc *next;
+    size_t live_views;
     uint64_t offset, size;
     uint32_t type;
     uint8_t *page_types;
@@ -85,6 +169,7 @@ static size_t g_image_header_count;
 static const uint32_t g_image_gpu_bits[] = { RL_ORBIS_PROT_GPU_READ, RL_ORBIS_PROT_GPU_WRITE };
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
 static uint64_t g_reservation_id, g_direct_view_id;
+#define GPU_ONLY_VIEW (UINT64_C(1) << 55)
 
 enum { KERNEL_LO = 0x40000000ull, KERNEL_HI = 0x50000000ull, MMAP_LO = 0x100000000ull };
 enum { FLEX_TAG = 7, FLEX_TAG_SHIFT = 8, FLEX_TAG_MASK = (1 << FLEX_TAG_SHIFT) - 1 };
@@ -298,7 +383,7 @@ static bool fixed_user_range(uint64_t addr, uint64_t size)
 
 static bool is_reservation(uint64_t tag) { return (tag & FLEX_TAG_MASK) == RESERVATION_TAG; }
 
-bool rl_orbis_mapped(uint64_t addr, uint64_t n)
+static bool mapped_range(uint64_t addr, uint64_t n, bool cpu)
 {
     if (n == 0)
         return true;
@@ -308,23 +393,25 @@ bool rl_orbis_mapped(uint64_t addr, uint64_t n)
         rl_vm_block b = rl_vm_query(&g_vm, p);
         if (b.tag == RL_ORBIS_TAG_KERNEL && b.perm == RL_VM_NONE)
             rl_orbis_check_defaults_guard(p);
-        if (b.tag == 0 || is_reservation(b.tag))
+        if (b.tag == 0 || is_reservation(b.tag) || (cpu && (b.tag & FLEX_TAG_MASK) == DIRECT_TAG && (b.tag & GPU_ONLY_VIEW)))
             return false;
         p = b.addr + b.size;
     }
     return true;
 }
 
+bool rl_orbis_mapped(uint64_t addr, uint64_t n) { return mapped_range(addr, n, false); }
+
 bool rl_orbis_read(uint64_t addr, void *dst, size_t n)
 {
-    if (!rl_orbis_mapped(addr, n))
+    if (!mapped_range(addr, n, true))
         return false;
     return rl_vm_kernel_read_checked(&g_vm, dst, addr, n) == 0;
 }
 
 bool rl_orbis_write(uint64_t addr, const void *src, size_t n)
 {
-    if (!rl_orbis_mapped(addr, n))
+    if (!mapped_range(addr, n, true))
         return false;
     return rl_vm_kernel_write_checked(&g_vm, addr, src, n) == 0;
 }
@@ -447,7 +534,7 @@ int rl_orbis_map_fixed(uint64_t addr, uint64_t len, uint32_t prot)
 int rl_orbis_protect(uint64_t addr, uint64_t len, uint32_t prot)
 {
     len = page_up(len);
-    if (addr % RL_ORBIS_PAGE || !rl_orbis_mapped(addr, len))
+    if (addr % RL_ORBIS_PAGE || !mapped_range(addr, len, true))
         return RL_ORBIS_ENOMEM;
     pthread_mutex_lock(&g_lock);
     int rc = 0;
@@ -656,19 +743,20 @@ static void flex_names_prune(uint64_t addr, uint64_t end)
 
 static int unmap_direct(uint64_t addr, uint64_t size, bool *found)
 {
-    for (direct_view **p = &g_direct_views; *p; p = &(*p)->next) {
-        direct_view *v = *p;
-        if (addr >= v->addr + v->size || v->addr >= addr + size)
-            continue;
-        *found = true;
-        if (addr != v->addr || size != v->size)
-            return RL_ORBIS_EOPNOTSUPP;
-        if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD))
-            return RL_ORBIS_EIO;
-        *p = v->next;
-        free(v);
+    direct_view *v = (direct_view *)span_overlap(virtual_spans, addr, size);
+    if (!v)
         return 0;
-    }
+    *found = true;
+    if (addr != v->addr || size != v->size)
+        return RL_ORBIS_EOPNOTSUPP;
+    if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, v->gpu_only ? RL_VM_KEEP : RL_VM_DISCARD))
+        return RL_ORBIS_EIO;
+    virtual_spans = span_remove(virtual_spans, addr);
+    --v->alloc->live_views;
+    *v->link = v->next;
+    if (v->next)
+        v->next->link = v->link;
+    free(v);
     return 0;
 }
 
@@ -944,6 +1032,7 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
             a->type = type;
             if (direct_backing_fit(a)) {
                 if (rl_orbis_write(out, &offset, sizeof offset)) {
+                    physical_spans = span_insert(physical_spans, &a->span, offset, size);
                     a->next = *p;
                     *p = a;
                     while (*g_direct_prefix && (*g_direct_prefix)->offset == g_direct_prefix_end) {
@@ -964,7 +1053,8 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
     return rc;
 }
 
-int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align)
+static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align,
+                      bool gpu_only)
 {
     if (!align)
         align = RL_ORBIS_PAGE;
@@ -974,11 +1064,13 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
     if (!user_access(out, sizeof addr, RL_VM_RW) || !rl_orbis_read(out, &addr, sizeof addr))
         return RL_ORBIS_EFAULT;
     pthread_mutex_lock(&g_lock);
-    direct_alloc *a = g_direct_allocs;
-    while (a && !(offset >= a->offset && offset - a->offset < a->size))
-        a = a->next;
+    direct_alloc *a = (direct_alloc *)span_overlap(physical_spans, offset, 1);
     uint64_t inside = a ? offset - a->offset : 0;
     int rc = !a || size > a->size - inside ? RL_ORBIS_EINVAL : 0;
+    rl_vm_block reservation = { 0 };
+    if (!rc && gpu_only && (!g_ps5_space || !rl_vm_uniform(&g_vm, addr, size, &reservation) ||
+                            !is_reservation(reservation.tag) || reservation.perm != RL_VM_NONE))
+        rc = RL_ORBIS_EOPNOTSUPP;
     if (!rc && ((inside | size) & (g_vm.host_page - 1)))
         rc = RL_ORBIS_DIRECT_HOST_PAGE;
     if (!rc && (flags & RL_ORBIS_MAP_FIXED)) {
@@ -1006,24 +1098,33 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
     }
     if (!rc) {
         uint64_t id = g_direct_view_id + 1;
-        if (id >= (UINT64_C(1) << (FLEX_PROT_SHIFT - FLEX_TAG_SHIFT))) {
+        if (id >= (GPU_ONLY_VIEW >> FLEX_TAG_SHIFT)) {
             pthread_mutex_unlock(&g_lock);
             return RL_ORBIS_ENOMEM;
         }
         uint32_t effective = direct_protection(prot);
         uint64_t tag = flex_tag((id << FLEX_TAG_SHIFT) | DIRECT_TAG, effective);
+        if (gpu_only)
+            tag |= GPU_ONLY_VIEW;
         direct_view *v = calloc(1, sizeof *v);
         if (!v) {
             rc = RL_ORBIS_ENOMEM;
-        } else if (direct_backing_map(a, addr, size, inside)) {
+        } else if (!gpu_only && direct_backing_map(a, addr, size, inside)) {
             free(v);
             rc = RL_ORBIS_ENOMEM;
         } else if (rl_vm_set(&g_vm, addr, size, perm_of(effective), tag, RL_VM_KEEP)) {
             free(v);
-            rc = rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD) ? RL_ORBIS_EIO : RL_ORBIS_ENOMEM;
+            rc = RL_ORBIS_ENOMEM;
+            if (!gpu_only && rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD))
+                rc = RL_ORBIS_EIO;
         } else {
             g_direct_view_id = id;
-            *v = (direct_view){ g_direct_views, a, addr, size, inside };
+            *v = (direct_view){ .next = g_direct_views, .link = &g_direct_views, .alloc = a,
+                .addr = addr, .size = size, .offset = inside, .gpu_only = gpu_only };
+            virtual_spans = span_insert(virtual_spans, &v->span, addr, size);
+            ++a->live_views;
+            if (v->next)
+                v->next->link = &v->next;
             g_direct_views = v;
             if (!rl_orbis_write(out, &addr, sizeof addr))
                 rc = RL_ORBIS_EIO;
@@ -1033,16 +1134,28 @@ int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t fla
     return rc;
 }
 
+int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align)
+{
+    return map_direct(out, size, prot, flags, offset, align, false);
+}
+
+int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset)
+{
+    if (!offset || offset % 0x10000)
+        return RL_ORBIS_EINVAL;
+    return map_direct(out, 0x10000, RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE, RL_ORBIS_MAP_FIXED,
+                      offset, 0x10000, true);
+}
+
 static direct_view *direct_view_at(uint64_t addr)
 {
-    direct_view *v = g_direct_views;
-    while (v && (addr < v->addr || addr - v->addr >= v->size))
-        v = v->next;
-    return v;
+    return (direct_view *)span_overlap(virtual_spans, addr, 1);
 }
 
 static uint32_t direct_type_at(const direct_view *v, uint64_t addr)
 {
+    if (v->gpu_only)
+        return RL_ORBIS_DIRECT_CACHED_SHARED;
     const direct_alloc *a = v->alloc;
     return a->page_types ? a->page_types[(v->offset + addr - v->addr) / RL_ORBIS_PAGE] : a->type;
 }
@@ -1070,9 +1183,8 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size)
         p = &(*p)->next;
     direct_alloc *a = *p;
     int rc = !a ? RL_ORBIS_EINVAL : (offset != a->offset || size != a->size) ? RL_ORBIS_EOPNOTSUPP : 0;
-    for (direct_view *v = g_direct_views; !rc && v; v = v->next)
-        if (v->alloc == a)
-            rc = RL_ORBIS_EBUSY;
+    if (!rc && a->live_views)
+        rc = RL_ORBIS_EBUSY;
     if (!rc && direct_backing_release(a))
         rc = RL_ORBIS_EIO;
     if (!rc) {
@@ -1080,6 +1192,7 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size)
             g_direct_prefix_end = offset;
             g_direct_prefix = p;
         }
+        physical_spans = span_remove(physical_spans, offset);
         *p = a->next;
         free(a->page_types);
         free(a);
@@ -1099,6 +1212,7 @@ void rl_orbis_direct_reset(void)
             rl_orbis_stop("orbis-memory", "direct-memory cleanup: could not discard a live view");
         }
     }
+    physical_spans = NULL;
     while (g_direct_allocs) {
         direct_alloc *a = g_direct_allocs;
         g_direct_allocs = a->next;
@@ -1275,7 +1389,7 @@ int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot)
     direct_view *view = direct_view_at(addr);
     if (view) {
         int rc = RL_ORBIS_EOPNOTSUPP;
-        if (view->addr == addr && view->size == len) {
+        if (!view->gpu_only && view->addr == addr && view->size == len) {
             rl_vm_block block = rl_vm_query(&g_vm, addr);
             rc = rl_vm_set(&g_vm, addr, len, perm_of(prot), flex_tag(block.tag, prot), RL_VM_KEEP) ? RL_ORBIS_ENOMEM : 0;
         }
@@ -1513,6 +1627,8 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
     direct_view *view = first == DIRECT_TAG ? direct_view_at(start) : NULL;
     if (end > g_stub_base) {
         *reason = "outside supported guest mapping range";
+    } else if (view && view->gpu_only && prot != (RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE)) {
+        *reason = "unverified GPU-only view protection change";
     } else if ((prot & ~allowed) && !(legacy && addr == start && len == end - start && view &&
                                       start == view->addr && end - start == view->size)) {
         *reason = "unsupported protection";
@@ -1600,6 +1716,10 @@ int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_
                 break;
             }
             direct_view *v = direct_view_at(at);
+            if (v && v->gpu_only) {
+                *reason = "unverified GPU-only view type change";
+                break;
+            }
             if (!v || (alloc && v->alloc != alloc)) {
                 *reason = "range crosses distinct direct allocations";
                 break;

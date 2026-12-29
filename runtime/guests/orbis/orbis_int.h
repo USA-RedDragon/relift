@@ -327,6 +327,7 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
 bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
+int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset);
 int rl_orbis_direct_release(uint64_t offset, uint64_t size);
 void rl_orbis_direct_reset(void);
 /** @brief Dispatches raw BSD mapping operations; returns a named stop for unmodeled variants. */
