@@ -298,24 +298,29 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
     let mut table = check(&plan, global, indexed_matrix)?;
     let remap_load = if indexed_matrix {
         match plan.constants.as_slice() {
-            [constant] if table.count == 3 && constant.source == ConstantSource::Pointer(0)
-                && constant.offset == 0 => {
-                    let dst = graph.nodes[constant.at].inst.field("SDATA").ok_or("NGG indexed matrix destination")?;
-                    if graph.nodes[constant.at].inst.name() == "S_LOAD_DWORDX16" && dst == 36 {
+            [constant] if constant.source == ConstantSource::Pointer(0) && constant.offset == 0 => {
+                let load = graph.nodes[constant.at].inst;
+                let dst = load
+                    .field("SDATA")
+                    .ok_or("NGG indexed matrix destination")?;
+                match (table.count, load.name(), dst) {
+                    (2, "S_LOAD_DWORDX16", 32) | (3, "S_LOAD_DWORDX16", 36) => {
                         table.indexed_constant_words = 16;
                         None
-                    } else if graph.nodes[constant.at].inst.name() != "S_LOAD_DWORDX8" {
-                        return Err("NGG indexed matrix unsupported constant block".into());
-                    } else
-                    if dst == 24 {
-                        Some(constant.at)
-                    } else if dst < 8 + 6 * table.count {
-                        return Err("NGG indexed matrix remap source range".into());
-                    } else {
-                        None
                     }
+                    (3, "S_LOAD_DWORDX8", 24) => Some(constant.at),
+                    (3, "S_LOAD_DWORDX8", _) if dst >= 8 + 6 * table.count => None,
+                    (3, "S_LOAD_DWORDX8", _) => {
+                        return Err("NGG indexed matrix remap source range".into());
+                    }
+                    _ => return Err("NGG indexed matrix unsupported constant block".into()),
                 }
-            _ => return Err("NGG indexed matrix requires one indirect eight-word scalar block and three attributes".into()),
+            }
+            _ => {
+                return Err(
+                    "NGG indexed matrix requires one indirect scalar block at offset zero".into(),
+                );
+            }
         }
     } else {
         if plan

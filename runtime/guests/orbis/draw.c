@@ -2279,7 +2279,9 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     if (!n || n > 4)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
     uint32_t roots = indexed_matrix ? 3 : t->version;
-    if (indexed_matrix && (!indices || n != 3 || t->constant_count != 1 || t->global_slot || t->global_channel))
+    if (indexed_matrix && (!indices ||
+        (t->indexed_constant_words == 16 ? (n != 2 && n != 3) : (t->indexed_constant_words != 0 || n != 3)) ||
+        t->constant_count != 1 || t->global_slot || t->global_channel))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix table metadata");
     if (t->attr_pair != 2 * roots || t->desc_pair != 2 * roots - 2 || s->user_sgprs != 2 * roots + 2 ||
         (global_table ? !indices || !global : t->global_rows != 0) || s->stage != 2 ||

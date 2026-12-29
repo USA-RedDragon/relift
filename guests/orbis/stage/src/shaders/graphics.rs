@@ -525,6 +525,7 @@ impl Catalog {
                         return relift_gpu_amdgpu::lower::lower_ngg_indexed_matrix(
                             &normalized,
                             &options,
+                            table.count,
                             layout,
                         );
                     }

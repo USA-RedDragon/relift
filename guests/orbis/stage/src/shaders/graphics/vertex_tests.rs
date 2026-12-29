@@ -772,6 +772,47 @@ fn ngg_table_index_uses_the_selected_value_after_an_input_is_overwritten() {
     );
 }
 
+fn indexed_matrix_two_attributes() -> Vec<u32> {
+    let mut code = sized_table(2);
+    for word in &mut code {
+        match *word {
+            0xf4040405 | 0xf4080104 => *word += 2,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            0xe0082000 => *word = 0xe0042000,
+            0x0f0c0b0a => *word = 0x0f0e0b0a,
+            _ => (),
+        }
+    }
+    let pos = code.iter().position(|&word| word == 0xf80008cf).unwrap();
+    let mad = |dst: u32, scale: u32, add: u32| {
+        [0xd5410000 | dst, scale | ((256 + dst) << 9) | (add << 18)]
+    };
+    code.splice(
+        pos..pos,
+        [
+            0xf4040205, 0xfa000000, 0xbf8cc07f, 0xf4100804, 0xfa000000, 0xbf8cc07f,
+        ]
+        .into_iter()
+        .chain(mad(10, 32, 35))
+        .chain(mad(11, 36, 39)),
+    );
+    code
+}
+
+#[test]
+fn ngg_indexed_matrix_two_attribute_x16() {
+    let code = indexed_matrix_two_attributes();
+    let catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    let (table, body) = super::tables::normalize(&code, 8).unwrap();
+    assert_eq!(table.count, 2);
+    assert!(
+        body.iter()
+            .any(|i| i.name() == "S_LOAD_DWORDX16" && i.field("SDATA") == Some(32))
+    );
+}
+
 #[test]
 fn ngg_indexed_matrix_uses_eight_word_constant_block() {
     let mut code = table_program().to_vec();
@@ -820,6 +861,7 @@ fn ngg_indexed_matrix_uses_eight_word_constant_block() {
     let error = relift_gpu_amdgpu::lower::lower_ngg_indexed_matrix(
         &normalized,
         &options,
+        3,
         relift_gpu_amdgpu::lower::NggParameters::Legacy,
     )
     .unwrap_err()
