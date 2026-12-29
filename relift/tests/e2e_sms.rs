@@ -215,6 +215,60 @@ fn lifted_sms_video_chip_controls_mode_and_sprite_zoom() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn lifted_sms_family_sprite_zoom_doubles_both_axes() {
+    use sms_chip_probe::ZoomProfile;
+
+    let root = tiny::scratch("e2e-sms-family-zoom");
+    let cache = root.join("cache");
+    let cache = cache.to_str().unwrap();
+    for profile in [ZoomProfile::GameGear, ZoomProfile::Sg1000] {
+        let name = profile.extension();
+        let project = root.join(name);
+        std::fs::create_dir(&project).unwrap();
+        let image = root.join(format!("zoom.{name}"));
+        relift_cache::write_if_changed(&image, &profile.cartridge()).unwrap();
+        let imported = tiny::relift(
+            &project,
+            &["--cache-dir", cache, "import", image.to_str().unwrap()],
+        );
+        assert!(
+            imported.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+        let built = tiny::relift_env(
+            &project,
+            &["--cache-dir", cache, "-j", "4", "build"],
+            &[("RELIFT_SMS_TRACE", "")],
+        );
+        assert!(
+            built.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let shots = project.join("frames");
+        std::fs::create_dir(&shots).unwrap();
+        let out =
+            relift_proc::command(root.join(format!("cache/projects/{name}/build/host/{name}")))
+                .args(["--headless", "--frames", "3", "--no-save", "--png-dir"])
+                .arg(&shots)
+                .arg("--dump-ram")
+                .arg(shots.join("ram.bin"))
+                .env("RELIFT_REPORT_DIR", &root)
+                .output()
+                .unwrap();
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        profile.check(&shots);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn lifted_sega_slot_zero_respects_fixed_and_banked_edges() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");

@@ -112,6 +112,84 @@ impl Z80 {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum ZoomProfile {
+    GameGear,
+    Sg1000,
+}
+
+impl ZoomProfile {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::GameGear => "gg",
+            Self::Sg1000 => "sg",
+        }
+    }
+
+    pub fn cartridge(self) -> Vec<u8> {
+        let mut z = Z80(vec![0xf3]);
+        for (reg, value) in [(1, 0), (2, 0x0e), (3, 0x80), (4, 0), (6, 0), (7, 1)] {
+            z.reg(reg, value);
+        }
+        match self {
+            Self::GameGear => {
+                z.reg(0, 4);
+                z.reg(2, 0x0f);
+                z.reg(5, 0x7f);
+                z.reg(7, 0);
+                z.reg(8, 0);
+                z.reg(9, 0);
+                z.stream(0xc020, &[0, 0, 0x0f, 0]);
+                z.vram(64, &[0x80, 0, 0, 0, 0x20, 0, 0, 0]);
+                z.vram(SAT, &[79, 0xd0]);
+                z.vram(SAT + 0x80, &[96, 2]);
+            }
+            Self::Sg1000 => {
+                z.reg(0, 0);
+                z.reg(5, 0x7c);
+                z.vram(0x2000, &[0x11]);
+                z.vram(16, &[0x80, 0x20]);
+                z.vram(0x3e00, &[79, 96, 2, 15, 0xd0]);
+            }
+        }
+        z.reg(1, 0x40);
+        z.0.extend([0xdb, 0xbf, 0xe6, 0x80, 0x28, 0xfa]);
+        z.reg(1, 0x41);
+        z.store(0xc000, COMPLETION[0]);
+        z.store(0xc001, COMPLETION[1]);
+        z.0.extend([0x18, 0xfe]);
+        let mut cart = vec![0; 0x8000];
+        cart[..z.0.len()].copy_from_slice(&z.0);
+        if matches!(self, Self::GameGear) {
+            cart[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+            cart[0x7fff] = 0x6c;
+        }
+        cart
+    }
+
+    pub fn check(self, shots: &Path) {
+        let ram = std::fs::read(shots.join("ram.bin")).unwrap();
+        assert_eq!(ram.get(..2), Some(COMPLETION.as_slice()));
+        let (width, height, x, y, ink) = match self {
+            Self::GameGear => (160, 144, 48, 56, RED),
+            Self::Sg1000 => (256, 192, 96, 80, [255, 255, 255]),
+        };
+        for (file, scale) in [("frame000001.png", 1), ("frame000003.png", 2)] {
+            let frame = Frame::read(&shots.join(file));
+            assert_eq!((frame.width, frame.height), (width, height));
+            for dy in 0..(2 * scale + 1) {
+                for dx in 0..(3 * scale + 1) {
+                    let solid = (dx < scale && dy < scale)
+                        || (dx >= 2 * scale && dx < 3 * scale && dy >= scale && dy < 2 * scale);
+                    frame.pixel(x + dx, y + dy, if solid { ink } else { BLACK });
+                }
+            }
+            frame.pixel(x - 1, y, BLACK);
+            frame.pixel(x, y - 1, BLACK);
+        }
+    }
+}
+
 pub fn authored_rom(scene: Scene, product_code_low: u8) -> Vec<u8> {
     let mut z = Z80(vec![0xf3]);
     z.reg(1, 0);

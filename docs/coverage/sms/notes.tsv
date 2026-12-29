@@ -4,8 +4,6 @@
 table	status	ids	note
 modes	partial	vdp.invalid	treated as mode 4 with 192 lines; per-combination glitches of the real VDP are not modeled
 modes	partial	vdp.rev	only the 192-line restriction and the color widening of Game Gear modes; other revision quirks are unchecked
-modes	partial	vdp.r1.b0	lifted Master System launches verify vertical doubling and the original chip's restricted horizontal doubling; Game Gear and standalone TMS doubling remain device-test only
-modes	partial	vdp.sprites.scaling	lifted Master System launches verify tall sprite magnification including the original chip's four-admitted-successor rule; Game Gear zoom has no lifted startup witness here
 modes	partial	vdp.gg.crop	the 160x144 viewport clips the rendered frame after sprite evaluation; other cropping interactions are not independently verified
 modes	partial	vdp.sprites.parse	ordered admission, terminators and overflow are verified; the next-line SAT fetch window and visibility of mid-scanline writes are not modeled
 modes	partial	sys.bios	a BIOS image can run as the BIOS (mapper = bios); the usual start skips it to the post-BIOS state
