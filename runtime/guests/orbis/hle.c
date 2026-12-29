@@ -496,6 +496,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     p->diagnose_draw = agc_diagnose;
     p->read = agc_read;
     p->write = agc_write;
+    p->publish = rl_orbis_compute_publish;
     uint64_t writers[32] = {0};
     const char *folder = getenv("RELIFT_ORBIS_CALLS");
     if (folder && *folder) {

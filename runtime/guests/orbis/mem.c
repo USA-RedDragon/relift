@@ -1375,6 +1375,31 @@ bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n
            rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
+const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    if (!locked)
+        pthread_mutex_lock(&g_lock);
+    const char *reason = NULL;
+    for (size_t offset = 0; offset < n;) {
+        uint64_t at = addr + offset;
+        size_t bytes = RL_ORBIS_PAGE - at % RL_ORBIS_PAGE;
+        if (bytes > n - offset)
+            bytes = n - offset;
+        if (memcmp(before + offset, after + offset, bytes) &&
+            (!image_gpu_access_locked(at, bytes, RL_ORBIS_PROT_GPU_WRITE) ||
+             !rl_orbis_guest_accessible(at, bytes, RL_VM_RW))) {
+            reason = "compute copyback needs a writable mapping";
+            break;
+        }
+        offset += bytes;
+    }
+    if (!reason)
+        reason = rl_vm_kernel_delta_checked(&g_vm, addr, before, after, n);
+    if (!locked)
+        pthread_mutex_unlock(&g_lock);
+    return reason;
+}
+
 static void image_gpu_insert(image_gpu_range **p, image_gpu_range *r)
 {
     while (*p && (*p)->end < r->start)

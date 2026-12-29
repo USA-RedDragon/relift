@@ -277,6 +277,7 @@ bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n
 /** @brief Validate a page under the live view lock; never mix image and device mappings. */
 const char *rl_orbis_compute_page(uint64_t anchor, uint64_t page, uint32_t *writable);
 void rl_orbis_compute_view_unlock(void);
+const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked);
 bool rl_orbis_apr_file_known(uint32_t id);
 const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset);
 /** @brief Validates and registers the program's static TLS templates before thread allocation. */

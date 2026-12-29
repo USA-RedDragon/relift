@@ -1115,6 +1115,125 @@ static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t 
     return rc;
 }
 
+typedef struct vm_delta_page {
+    size_t offset, size;
+    const rl_vm_change_hook *hook;
+} vm_delta_page;
+
+#define DELTA_CAS(T)                                                                                                  \
+    do {                                                                                                              \
+        T old, next, mask;                                                                                            \
+        memcpy(&old, before, sizeof old);                                                                             \
+        memcpy(&next, after, sizeof next);                                                                             \
+        if (old == next)                                                                                              \
+            return true;                                                                                              \
+        uint8_t bytes[sizeof(T)];                                                                                     \
+        for (size_t i = 0; i < sizeof bytes; ++i)                                                                      \
+            bytes[i] = before[i] != after[i] ? UINT8_MAX : 0;                                                          \
+        memcpy(&mask, bytes, sizeof mask);                                                                           \
+        T *word = (T *)dst;                                                                                           \
+        T current = __atomic_load_n(word, __ATOMIC_RELAXED);                                                          \
+        for (unsigned retry = 0; retry < 64; ++retry) {                                                                \
+            T merged = (T)((current & ~mask) | (next & mask));                                                        \
+            if (__atomic_compare_exchange_n(word, &current, merged, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED))        \
+                return true;                                                                                          \
+        }                                                                                                             \
+        return false;                                                                                                 \
+    } while (0)
+
+static bool delta_store(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t size)
+{
+    if (size == 8)
+        DELTA_CAS(uint64_t);
+    if (size == 4)
+        DELTA_CAS(uint32_t);
+    if (size == 2)
+        DELTA_CAS(uint16_t);
+    DELTA_CAS(uint8_t);
+}
+
+#undef DELTA_CAS
+
+static const char *delta_check(const rl_vm *vm, uint64_t addr)
+{
+    const uint64_t hp = vm->host_page, page = align_down(addr, hp);
+    if (linked_write_forbidden(vm, page, hp))
+        return "vm-delta-linked-write";
+    if (rl_cw_host_code_guarded(vm, page, hp))
+        return "vm-delta-code-watch";
+    const rl_vm_block *block = &vm->blocks[find(vm, addr)];
+    if ((block->perm & (RL_VM_RW | RL_VM_X)) != RL_VM_RW ||
+        !keep_page(page_prot(vm, page), PROT_READ | PROT_WRITE))
+        return "vm-delta-not-writable";
+    return NULL;
+}
+
+static const char *vm_kernel_delta_c(rl_vm *vm, uint64_t dst, const uint8_t *before, const uint8_t *after, size_t size)
+{
+    vm_delta_page local[16], *pages = local;
+    const char *error = NULL;
+    size_t count = 0;
+    uint64_t step = vm->guest_page < vm->host_page ? vm->guest_page : vm->host_page;
+    if (vm->dirty && step > (1u << RL_DIRTY_SHIFT))
+        step = 1u << RL_DIRTY_SHIFT;
+    for (size_t off = 0; off < size;) {
+        size_t len = step - ((dst + off) & (step - 1));
+        if (len > size - off)
+            len = size - off;
+        if (memcmp(before + off, after + off, len)) {
+            if (count == sizeof local / sizeof *local && pages == local) {
+                size_t cap = (size - 1) / step + 2;
+                pages = cap <= SIZE_MAX / sizeof *pages ? malloc(cap * sizeof *pages) : NULL;
+                if (!pages)
+                    return "vm-delta-allocation";
+                memcpy(pages, local, sizeof local);
+            }
+            pages[count++] = (vm_delta_page){ off, len, NULL };
+        }
+        off += len;
+    }
+    if (!count)
+        return NULL;
+    for (size_t i = 0; i < count; ++i)
+        pages[i].hook = change_begin(vm, dst + pages[i].offset, pages[i].size, RL_VM_KEEP);
+    rl_cw_guard();
+    vm_lock(vm);
+    for (size_t i = 0; i < count; ++i) {
+        error = delta_check(vm, dst + pages[i].offset);
+        if (error)
+            goto done;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const size_t begin = pages[i].offset, end = begin + pages[i].size;
+        bool stored = false;
+        for (size_t off = begin; off < end;) {
+            size_t n = 8;
+            while (((dst + off) & (n - 1)) || n > end - off)
+                n /= 2;
+            if (memcmp(before + off, after + off, n)) {
+                if (!delta_store(vm->base + dst + off, before + off, after + off, n)) {
+                    error = "vm-delta-contention";
+                    break;
+                }
+                stored = true;
+            }
+            off += n;
+        }
+        if (stored)
+            rl_dirty_mark_vm(vm, dst + begin, pages[i].size);
+        if (error)
+            break;
+    }
+done:
+    vm_unlock(vm);
+    rl_cw_unguard();
+    for (size_t i = count; i > 0; --i)
+        change_end(pages[i - 1].hook);
+    if (pages != local)
+        free(pages);
+    return error;
+}
+
 static int vm_kernel_read_c(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
 {
     if (!size)
@@ -1508,6 +1627,14 @@ int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_
 {
     SLOT_IN(dst, size, d, -1);
     return vm_kernel_write_c(vm, d, src, size, true);
+}
+
+const char *rl_vm_kernel_delta_checked(rl_vm *vm, uint64_t dst, const void *before, const void *after, size_t size)
+{
+    if (!size)
+        return NULL;
+    SLOT_IN(dst, size, d, "vm-delta-outside-space");
+    return vm_kernel_delta_c(vm, d, before, after, size);
 }
 
 void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size)

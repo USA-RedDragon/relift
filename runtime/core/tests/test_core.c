@@ -1899,6 +1899,122 @@ static int cw_boot(rl_vm *vm, uint64_t *page)
     return rl_cw_set(*page, vm->host_page, RL_CW_FILE);
 }
 
+static uint64_t arm_page;
+static unsigned delta_hooks;
+
+static void arm_during_delta(uint64_t addr, uint64_t size, int content)
+{
+    (void)addr;
+    (void)size;
+    (void)content;
+    delta_hooks++;
+    if (arm_page) {
+        uint64_t page = arm_page;
+        arm_page = 0;
+        rl_cw_watch(page);
+    }
+}
+
+TEST(vm_delta_preserves_current_neighbors_and_skips_clean_pages)
+{
+    rl_vm vm;
+    CHECK_EQ(boot(&vm), 0);
+    uint64_t pg = vm.host_page * 2;
+    CHECK_EQ(rl_vm_set(&vm, pg, 2 * vm.host_page, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    uint64_t addr = pg + vm.host_page - 8;
+    uint8_t before[16] = { 0 }, after[16] = { 1, 0, 3, 4, 0, 6, 7, 8 };
+    static const rl_vm_change_hook hook = { arm_during_delta, map_done };
+    vm.change_hook = &hook;
+    delta_hooks = 0;
+    t_mem()[addr + 1] = 91;
+    t_mem()[addr + 4] = 92;
+    t_mem()[addr + 8] = 93;
+    CHECK_EQ(rl_vm_kernel_delta_checked(&vm, addr, before, after, sizeof before), 0);
+    CHECK_EQ(delta_hooks, 1);
+    CHECK_EQ(t_mem()[addr + 1], 91);
+    CHECK_EQ(t_mem()[addr + 4], 92);
+    CHECK_EQ(t_mem()[addr + 8], 93);
+    CHECK_EQ(t_mem()[addr + 7], 8);
+    CHECK_EQ(rl_vm_kernel_delta_checked(&vm, addr, before, before, sizeof before), 0);
+    CHECK_EQ(delta_hooks, 1);
+    CHECK_EQ(rl_vm_kernel_delta_checked(&vm, addr + 4, before, after, 4), 0);
+    CHECK_EQ(t_mem()[addr + 4], 1);
+    CHECK_EQ(t_mem()[addr + 5], 6);
+    vm.change_hook = NULL;
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_delta_preflights_a_late_watch_and_read_only_page)
+{
+    rl_vm vm;
+    uint64_t pg;
+    CHECK_EQ(cw_boot(&vm, &pg), 0);
+    CHECK_EQ(rl_cw_set(pg, vm.host_page, RL_CW_RUN), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg - vm.host_page, 2 * vm.host_page, RL_VM_RW, 1, RL_VM_KEEP), 0);
+    static const rl_vm_change_hook hook = { arm_during_delta, map_done };
+    vm.change_hook = &hook;
+    arm_page = pg;
+    uint64_t before[2] = { 0 }, after[2] = { 37, 47 };
+    const char *reason = rl_vm_kernel_delta_checked(&vm, pg - 8, before, after, sizeof before);
+    CHECK(reason && strcmp(reason, "vm-delta-code-watch") == 0);
+    CHECK(rl_cw_query(pg).watched);
+    CHECK_EQ(t_mem()[pg - 8], 0);
+    CHECK_EQ(t_mem()[pg], 0);
+    vm.change_hook = NULL;
+    CHECK_EQ(rl_cw_set(pg, vm.host_page, RL_CW_NONE), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_R, 1, RL_VM_KEEP), 0);
+    reason = rl_vm_kernel_delta_checked(&vm, pg - 8, before, after, sizeof before);
+    CHECK(reason && strcmp(reason, "vm-delta-not-writable") == 0);
+    CHECK_EQ(t_mem()[pg - 8], 0);
+    CHECK_EQ(t_mem()[pg], 0);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_delta_preflights_linked_text)
+{
+    rl_vm vm;
+    CHECK_EQ(boot(&vm), 0);
+    const uint64_t pg = vm.host_page * 2;
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg + vm.host_page, vm.host_page, RL_VM_RW, 2, RL_VM_FRESH), 0);
+    uint32_t i = 0;
+    while (i < vm.count && vm.blocks[i].addr != pg + vm.host_page)
+        i++;
+    CHECK(i < vm.count);
+    vm.linked_only = true;
+    vm.blocks[i].linked_exec = 1;
+    const uint8_t before[2] = { 0 }, after[2] = { 37, 47 };
+    const uint64_t addr = pg + vm.host_page - 1;
+    const char *reason = rl_vm_kernel_delta_checked(&vm, addr, before, after, sizeof before);
+    CHECK(reason && strcmp(reason, "vm-delta-linked-write") == 0);
+    CHECK_EQ(t_mem()[addr], 0);
+    CHECK_EQ(t_mem()[addr + 1], 0);
+    vm.blocks[i].linked_exec = 0;
+    CHECK_EQ(rl_vm_kernel_delta_checked(&vm, addr, before, after, sizeof before), 0);
+    CHECK_EQ(t_mem()[addr], 37);
+    CHECK_EQ(t_mem()[addr + 1], 47);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_delta_refuses_watched_neighbor_in_same_host_page)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init(&vm, 32, 0x4000), 0);
+    CHECK_EQ(rl_cw_init(&vm), 0);
+    const uint64_t addr = vm.host_page, code = addr + vm.guest_page;
+    CHECK(code < addr + vm.host_page);
+    CHECK_EQ(rl_vm_set(&vm, addr, vm.host_page, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_cw_set(code, vm.guest_page, RL_CW_RUN), 0);
+    CHECK_EQ(rl_cw_watch(code), 0);
+    uint64_t before = 0, after = 37;
+    const char *reason = rl_vm_kernel_delta_checked(&vm, addr, &before, &after, sizeof before);
+    CHECK(reason && strcmp(reason, "vm-delta-code-watch") == 0);
+    CHECK_EQ(vm.base[addr], 0);
+    CHECK(rl_cw_query(code).watched);
+    rl_vm_destroy(&vm);
+}
+
 TEST(codewatch_a_write_to_lifted_code_drops_its_dispatch)
 {
     rl_vm vm;

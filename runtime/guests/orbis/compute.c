@@ -399,7 +399,41 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
     return rl_vkdev_result(v->vkEndCommandBuffer(*cmd)) == RLVK_SUCCESS;
 }
 
-static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory)
+typedef struct compute_output {
+    uint8_t *bytes;
+    size_t offset, size;
+} compute_output;
+
+static bool collect_output(const rl_orbis_compute *k, uint32_t *abi, const uint8_t *before, const uint8_t *after,
+                           compute_output *output)
+{
+    size_t first = k->bytes, end = 0;
+    for (size_t off = 0; off < k->bytes;) {
+        size_t size = k->bytes - off < RL_ORBIS_PAGE ? k->bytes - off : RL_ORBIS_PAGE;
+        if (memcmp(before + off, after + off, size)) {
+            if (k->view_abi == 2 && !abi[VIEW_WORDS + off / RL_ORBIS_PAGE]) {
+                abi[ABI_FAULT] |= VIEW_INPUT_STORE;
+                return false;
+            }
+            if (off < first)
+                first = off;
+            end = off + size;
+        }
+        off += size;
+    }
+    if (!end)
+        return true;
+    output->bytes = malloc(end - first);
+    if (!output->bytes)
+        return false;
+    memcpy(output->bytes, after + first, end - first);
+    output->offset = first;
+    output->size = end - first;
+    return true;
+}
+
+static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory,
+                    compute_output *output)
 {
     const rlvk_dev *v = rl_vkdev();
     if (!v || rl_vkdev_lost())
@@ -424,17 +458,8 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
                 memcpy(abi, j->buf[0].map, (k->view_abi ? VIEW_WORDS : ABI_WORDS) * sizeof *abi);
                 rl_vkdev_read_end();
                 if (!abi[ABI_FAULT] && rl_vkdev_read_begin(v, &j->buf[1]) == RLVK_SUCCESS) {
-                    if (k->view_abi != 2) {
-                        memcpy(memory, j->buf[1].map, k->bytes);
-                    } else {
-                        for (size_t i = 0; i < k->bytes / RL_ORBIS_PAGE; ++i) {
-                            size_t off = i * RL_ORBIS_PAGE;
-                            if (abi[VIEW_WORDS + i])
-                                memcpy((uint8_t *)memory + off, (uint8_t *)j->buf[1].map + off, RL_ORBIS_PAGE);
-                        }
-                    }
+                    ok = collect_output(k, abi, memory, j->buf[1].map, output);
                     rl_vkdev_read_end();
-                    ok = true;
                 }
             }
         }
@@ -639,15 +664,28 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
-        if (execute(&window, d, abi, memory)) {
-            if (k->view_abi != 2) {
-                ok = p->write(lo, memory, window.bytes);
+        compute_output output = { 0 };
+        if (execute(&window, d, abi, memory, &output)) {
+            ok = true;
+            const uint8_t *before = memory + output.offset;
+            uint64_t dst = lo + output.offset;
+            if (output.size && p->publish) {
+                const char *reason = p->publish(dst, before, output.bytes, output.size, k->view_abi != 0);
+                if (reason)
+                    ok = rl_orbis_pm4_fail(p, packet, "%s", reason);
             } else {
-                ok = true;
-                for (size_t i = 0; ok && i < window.bytes / RL_ORBIS_PAGE; ++i)
-                    if (abi[VIEW_WORDS + i])
-                        ok = p->write(lo + i * RL_ORBIS_PAGE, memory + i * RL_ORBIS_PAGE, RL_ORBIS_PAGE);
+                for (size_t i = 0; ok && i < output.size;) {
+                    if (before[i] == output.bytes[i]) {
+                        ++i;
+                        continue;
+                    }
+                    size_t start = i++;
+                    while (i < output.size && before[i] != output.bytes[i])
+                        ++i;
+                    ok = p->write(dst + start, output.bytes + start, i - start);
+                }
             }
+            free(output.bytes);
             break;
         }
         if (!k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)

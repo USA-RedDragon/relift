@@ -645,6 +645,8 @@ RL_RUNTIME_API void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uin
 /** @brief Copies host bytes into guest memory ignoring guest permissions. */
 RL_RUNTIME_API void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
 RL_RUNTIME_API int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
+RL_RUNTIME_API const char *rl_vm_kernel_delta_checked(rl_vm *vm, uint64_t dst, const void *before, const void *after,
+                                                      size_t size);
 /**
  * @brief Write marks (relift/abi_core.h, RL_DIRTY_SHIFT): sets the mark of every page of guest [addr, addr + size),
  * after the caller wrote those bytes, for a write into guest memory not made by a lifted store (a copy the runtime

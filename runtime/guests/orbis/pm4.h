@@ -213,6 +213,7 @@ struct rl_orbis_pm4 {
     bool (*read)(uint64_t addr, void *dst, size_t n);
     /** @brief Writes guest memory, false when any byte is not mapped (rl_orbis_write by default). */
     bool (*write)(uint64_t addr, const void *src, size_t n);
+    const char *(*publish)(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked);
     /** @brief The register file, one array per space, profile->ranges[s].count words each. */
     uint32_t *regs[RL_PM4_SPACES];
     uint8_t *written[RL_PM4_SPACES];

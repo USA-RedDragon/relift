@@ -381,7 +381,7 @@ TEST(orbis_compute_live_view_orders_access_and_discards_failed_attempts)
         view_writes = 0;
         mem[5] = 2;
         CHECK_EQ(rl_orbis_compute_dispatch(&kernel, p, &packet, &d), pass != 2);
-        CHECK_EQ(view_writes, pass == 2 ? 0 : 1);
+        CHECK_EQ(view_writes, pass == 2 ? 0 : pass == 1 ? 1 : 2);
         CHECK_EQ(mem[4], 37);
         CHECK_EQ(mem[5], pass == 2 ? 2 : 37);
         CHECK_EQ(mem[6], 37);
@@ -606,7 +606,7 @@ static void run_view_grid(const struct view_live_case *c, const uint32_t sgpr[8]
         fprintf(stderr, "compute grid %ux%ux%u: %llu ns, %llu ns/group\n", nx, ny, nz,
                 (unsigned long long)elapsed, (unsigned long long)(elapsed / nx / ny / nz));
     CHECK_EQ(ok, failure == NULL);
-    CHECK_EQ(view_writes, failure ? 0 : 1);
+    CHECK_EQ(view_writes != 0, !failure && memcmp(initial, expected, bytes) != 0);
     CHECK_EQ(memcmp(mem + base / 4, expected, bytes), 0);
     if (failure) {
         fprintf(stderr, "%s\n", p->error);
@@ -957,14 +957,14 @@ TEST(orbis_compute_live_view_retries_inside_a_huge_span_without_publishing_failu
         fprintf(stderr, "live view pass %u: %s, attempts %u, guest read %zu bytes, guest publish %zu bytes\n",
                 miss, p->error, retry_read_count, retry_bytes_read, retry_bytes_written);
         CHECK_EQ(ok, !miss);
-        CHECK_EQ(retry_writes, miss ? 0 : 1);
+        CHECK_EQ(retry_writes, miss ? 0 : 2);
         CHECK_EQ(retry_read_count, miss ? 2 : 3);
         CHECK_EQ(retry_reads[0], center);
         CHECK_EQ(retry_reads[1], left);
         if (!miss)
             CHECK_EQ(retry_reads[2], right);
         CHECK_EQ(retry_bytes_read, (miss ? 2 : 3) * page);
-        CHECK_EQ(retry_bytes_written, miss ? 0 : 3 * page);
+        CHECK_EQ(retry_bytes_written, miss ? 0 : 2);
         uint32_t got = 0;
         CHECK(rl_orbis_read(left, &got, sizeof got));
         CHECK_EQ(got, miss ? old : s);
@@ -1051,7 +1051,7 @@ TEST(orbis_compute_live_view_protects_input_pages)
         CHECK_EQ(ok, success);
         if (success) {
             CHECK_EQ(retry_bytes_read, 3 * page);
-            CHECK_EQ(retry_bytes_written, 2 * page);
+            CHECK_EQ(retry_bytes_written, pass == 1 ? 1 : 0);
         } else {
             CHECK_EQ(retry_writes, 0);
             const char *why = pass == 3 ? "GPU read" : pass == 5 ? "mix image" : "store to input-only";
@@ -1090,5 +1090,77 @@ TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)
     CHECK(!rl_orbis_compute_dispatch(&kernel, p, &packet, &d));
     CHECK_EQ(window_reads, 1);
     CHECK(!p->error[0]);
+    rl_orbis_pm4_free(p);
+}
+
+static bool edit_snapshot(uint64_t a, void *dst, size_t n)
+{
+    if (!read_retry(a, dst, n))
+        return false;
+    if (a < sizeof mem)
+        return true;
+    const uint32_t cpu = 0x12345678;
+    return rl_orbis_write(a + 12, &cpu, sizeof cpu) && rl_orbis_write(a + 1, &cpu, 1);
+}
+
+TEST(orbis_compute_live_view_merges_snapshot_bytes)
+{
+    static const uint32_t shader[] = {
+        0xf4000203, 0xfa000008, 0xbf8c0000, 0x7e020208, 0xe0700000, 0x80000100, 0xbbfd0000,
+        0xdc308000, 0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
+    };
+    static const uint32_t spv[] = {
+#include "compute_guarded_spv.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    const uint64_t page = RL_ORBIS_PAGE, io = UINT64_C(0x400000000), left = io + page;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(io, page, 3), 0);
+    CHECK(rl_orbis_write(io, &left, sizeof left));
+    CHECK_EQ(rl_orbis_flex_map(io, page * 2, rw, true, true, NULL), 0);
+    const uint64_t input = left + page;
+    const uint32_t commands[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, 0x90,
+        SH(0x240, 8), (uint32_t)left, (uint32_t)(left >> 32), 4, 0x31014fac,
+        (uint32_t)left, (uint32_t)(left >> 32), (uint32_t)input, (uint32_t)(input >> 32),
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 512, shader, sizeof shader);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = edit_snapshot;
+    p->write = write_retry;
+    p->publish = rl_orbis_compute_publish;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    rl_orbis_compute k = {
+        .code = shader, .code_bytes = sizeof shader, .spv = spv, .spv_bytes = sizeof spv,
+        .rsrc2 = 0x90, .threads = { 1, 1, 1 }, .rsrc1_mode = 0xc0000,
+        .raw_buffer = true, .wave64 = true, .view_abi = 2, .pointer_pair = 1,
+    };
+    CHECK(!rl_orbis_compute_bind(&k, p, &d));
+    const uint32_t initial[] = { 0, 37, 37, 0 };
+    CHECK(rl_orbis_write(left, initial, sizeof initial));
+    CHECK(rl_orbis_write(input, initial, sizeof initial));
+    CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+    retry_read_count = retry_writes = 0;
+    retry_bytes_read = retry_bytes_written = 0;
+    bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+    rl_orbis_compute_view_unlock();
+    CHECK(ok);
+    uint32_t got[4];
+    CHECK(rl_orbis_read(left, got, sizeof got));
+    CHECK_EQ(got[0], 0x7825);
+    CHECK_EQ(got[1], 37);
+    CHECK_EQ(got[3], 0x12345678);
+    CHECK(rl_orbis_read(input, got, sizeof got));
+    CHECK_EQ(got[2], 37);
+    CHECK_EQ(got[3], 0x12345678);
+    CHECK_EQ(retry_read_count, 2);
+    CHECK_EQ(retry_bytes_written, 0);
     rl_orbis_pm4_free(p);
 }
