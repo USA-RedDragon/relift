@@ -6868,6 +6868,47 @@ static bool raw_identity_set_name(rl_ctx *c, uint8_t *mem, uint64_t id, uint64_t
            c->r[RL_X64_RAX] == (uint64_t)error;
 }
 
+static bool raw_peer_wake(rl_ctx *c, uint8_t *mem, uint64_t id, int error)
+{
+    c->r[RL_X64_RAX] = 443;
+    c->r[RL_X64_RDI] = id;
+    c->cf = !error;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) == RL_OK && c->cf == !!error &&
+           c->r[RL_X64_RAX] == (uint64_t)error;
+}
+
+static bool raw_suspend_at(rl_ctx *c, uint8_t *mem, uint64_t args, int error)
+{
+    c->r[RL_X64_RAX] = 442;
+    c->r[RL_X64_RDI] = args;
+    c->cf = !error;
+    return rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) == RL_OK && c->cf == !!error &&
+           c->r[RL_X64_RAX] == (uint64_t)error;
+}
+
+#ifdef __linux__
+static bool raw_peer_is_parked(uint8_t *mem)
+{
+    const uint64_t limit = rl_clock_ns() + UINT64_C(1500000000);
+    do {
+        const uint64_t tid = __atomic_load_n((uint64_t *)(mem + DATA + 0xa00), __ATOMIC_ACQUIRE);
+        if (tid) {
+            char path[96], wait[64];
+            snprintf(path, sizeof path, "/proc/self/task/%" PRIu64 "/wchan", tid);
+            FILE *f = fopen(path, "r");
+            if (!f)
+                return false;
+            const bool parked = fgets(wait, sizeof wait, f) && strstr(wait, "futex");
+            fclose(f);
+            if (parked)
+                return true;
+        }
+        sched_yield();
+    } while (rl_clock_ns() < limit);
+    return false;
+}
+#endif
+
 static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
 {
     if (c->r[RL_X64_RDI] != 0x12345678 || c->r[RL_X64_RSP] != DATA + 0x3fe8 || c->fs_base != DATA + 0x1000)
@@ -6891,6 +6932,17 @@ static uint64_t raw_thread_worker(rl_ctx *c, uint8_t *mem)
             rl_orbis_thread_getname(self->tp, DATA + 0x9c0) || mem[DATA + 0x9c0])
             return rl_guest_fatal(c, "test", "raw guest thread name did not clear");
     }
+    if (rl_ld64(mem, DATA + 0x938) == 4 &&
+        (!raw_suspend_at(c, mem, DATA + 0xa08, 0) ||
+         !raw_suspend_at(c, mem, DATA + 0xa08, RL_ORBIS_ETIMEDOUT)))
+        return rl_guest_fatal(c, "test", "peer wake token was lost or did not coalesce");
+#ifdef __linux__
+    if (rl_ld64(mem, DATA + 0x938) == 5) {
+        __atomic_store_n((uint64_t *)(mem + DATA + 0xa00), (uint64_t)syscall(SYS_gettid), __ATOMIC_RELEASE);
+        if (!raw_suspend_at(c, mem, 0, 0))
+            return rl_guest_fatal(c, "test", "parked guest was not woken by its peer");
+    }
+#endif
     c->r[RL_X64_RAX] = 432;
     c->r[RL_X64_RDI] = DATA + 0x910;
     if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
@@ -6935,6 +6987,8 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
         if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf || c->r[RL_X64_RAX])
             return rl_guest_fatal(c, "test", "published raw child ID is not live");
     }
+    if (mode == 4 && (!raw_peer_wake(c, mem, id, 0) || !raw_peer_wake(c, mem, id, 0)))
+        return rl_guest_fatal(c, "test", "could not prewake the live peer twice");
     if (mode) {
         __atomic_store_n((uint64_t *)(mem + DATA + 0x940), 1, __ATOMIC_RELEASE);
         c->r[RL_X64_RAX] = 454;
@@ -6944,6 +6998,10 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
         if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
             return rl_guest_fatal(c, "test", "could not wake raw child");
     }
+#ifdef __linux__
+    if (mode == 5 && (!raw_peer_is_parked(mem) || !raw_peer_wake(c, mem, id, 0)))
+        return rl_guest_fatal(c, "test", "could not observe and wake the parked peer");
+#endif
     c->r[RL_X64_RAX] = 454;
     c->r[RL_X64_RDI] = DATA + 0x918;
     c->r[RL_X64_RSI] = 2;
@@ -6963,6 +7021,8 @@ static uint64_t raw_thread_program(rl_ctx *c, uint8_t *mem)
                       memcmp(mem + DATA + 0x960, mem + DATA + 0x980, 32) ||
                       !raw_identity_set_name(c, mem, id, 0, RL_ORBIS_ESRCH)))
         return rl_guest_fatal(c, "test", "raw guest process identity or exited thread result changed");
+    if (mode >= 4 && !raw_peer_wake(c, mem, id, RL_ORBIS_ESRCH))
+        return rl_guest_fatal(c, "test", "thr_wake did not reject an exited peer");
     bool ok = id && id == rl_ld64(mem, DATA + 0x900) && id == rl_ld64(mem, DATA + 0x910) &&
               rl_ld64(mem, DATA + 0x918) == 1;
     c->r[RL_X64_RAX] = 1;
@@ -7004,6 +7064,12 @@ TEST(orbis_ps4_raw_thread_signal_liveness_exited) { raw_thread_contract(false, f
 TEST(orbis_ps5_raw_thread_signal_liveness_exited) { raw_thread_contract(true, false, 2); }
 TEST(orbis_ps4_raw_thread_identity_program) { raw_thread_contract(false, false, 3); }
 TEST(orbis_ps5_raw_thread_identity_program) { raw_thread_contract(true, false, 3); }
+TEST(orbis_ps4_peer_wake_program_prewake) { raw_thread_contract(false, false, 4); }
+TEST(orbis_ps5_peer_wake_program_prewake) { raw_thread_contract(true, false, 4); }
+#ifdef __linux__
+TEST(orbis_ps4_peer_wake_program_parked) { raw_thread_contract(false, false, 5); }
+TEST(orbis_ps5_peer_wake_program_parked) { raw_thread_contract(true, false, 5); }
+#endif
 
 TEST(orbis_ps5_thread_stack_guard_stops_with_the_detected_failure)
 {
@@ -16770,8 +16836,20 @@ static void raw_sched_followup(bool ps5, uint32_t nr)
     if (nr == 96 || nr == 100) {
         raw_signal_request(nr, 0, 2, 0, RL_ORBIS_ESRCH);
         raw_signal_request(nr, 3, 0, 0, RL_ORBIS_EINVAL);
-        const uint64_t args[6] = { 0, 0, 0 };
-        CHECK_EQ(raw_vm_call(nr, args), RL_PENDING);
+        if (nr == 96) {
+            raw_signal_request(96, 0, 0, 5, 0);
+            raw_process_call(100, 0, 1, false, 5);
+            raw_process_call(100, 1, 0, false, 5);
+            raw_process_call(100, 2, 1000, false, 5);
+            raw_signal_request(96, 1, 1, 100, 0);
+            raw_process_call(100, 0, 0, false, 20);
+            raw_signal_request(96, 2, 0, UINT32_MAX, RL_ORBIS_EACCES);
+            raw_process_call(100, 2, 0, false, 20);
+        } else {
+            raw_process_call(100, 0, 0, false, 0);
+            raw_process_call(100, 1, 1, false, 0);
+            raw_process_call(100, 2, 1000, false, 0);
+        }
     } else if (nr == 327) {
         raw_signal_request(327, 0, p, 0, 0);
         raw_signal_request(328, 0, p + 16, 0, 0);

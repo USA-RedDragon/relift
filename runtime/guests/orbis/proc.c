@@ -16,6 +16,7 @@ enum {
 };
 
 static atomic_uint g_umask = UMASK_DEFAULT;
+static atomic_int g_nice;
 
 void rl_orbis_proc_file_identity(uint32_t *uid, uint32_t *gid, uint16_t *mode)
 {
@@ -28,6 +29,7 @@ static atomic_bool g_identity_logged;
 void rl_orbis_proc_reset(void)
 {
     atomic_store_explicit(&g_umask, UMASK_DEFAULT, memory_order_relaxed);
+    atomic_store_explicit(&g_nice, 0, memory_order_relaxed);
     atomic_store_explicit(&g_identity_logged, false, memory_order_relaxed);
 }
 
@@ -158,27 +160,31 @@ static const char *reject_group_change(uint32_t count, uint64_t addr, int64_t *r
     return NULL;
 }
 
-static const char *proc_nice(uint32_t nr, uint32_t which, uint32_t who, int64_t *result)
+static int64_t proc_nice(uint32_t nr, uint32_t which, uint32_t who, int32_t requested)
 {
     enum { NICE_PROCESS = 0, NICE_GROUP = 1, NICE_USER = 2 };
     switch (which) {
     case NICE_PROCESS: case NICE_GROUP:
-        if (who && who != PROC_PID) {
-            *result = -RL_ORBIS_ESRCH;
-            return NULL;
-        }
+        if (who && who != PROC_PID)
+            return -RL_ORBIS_ESRCH;
         break;
     case NICE_USER:
-        if (who && who != PROC_UID) {
-            *result = -RL_ORBIS_ESRCH;
-            return NULL;
-        }
+        if (who && who != PROC_UID)
+            return -RL_ORBIS_ESRCH;
         break;
     default:
-        *result = -RL_ORBIS_EINVAL;
-        return NULL;
+        return -RL_ORBIS_EINVAL;
     }
-    return nr == 96 ? "setpriority: guest nice policy is not modeled" : "getpriority: guest nice value is not modeled";
+    int current = atomic_load_explicit(&g_nice, memory_order_relaxed);
+    if (nr == 100)
+        return current;
+    const int next = requested > 20 ? 20 : requested < -20 ? -20 : requested;
+    do {
+        if (next < current)
+            return -RL_ORBIS_EACCES;
+    } while (!atomic_compare_exchange_weak_explicit(&g_nice, &current, next, memory_order_relaxed,
+                                                      memory_order_relaxed));
+    return 0;
 }
 
 static int64_t sched_modify(const rl_orbis_call *k, uint32_t nr, uint32_t pid)
@@ -223,7 +229,9 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
     switch (nr) {
     case 7: return wait_without_children(k, false, result);
     case 677: return wait_without_children(k, true, result);
-    case 96: case 100: return proc_nice(nr, a, (uint32_t)k->a[1], result);
+    case 96: case 100:
+        *result = proc_nice(nr, a, (uint32_t)k->a[1], (int32_t)k->a[2]);
+        return NULL;
     case 327: case 329:
         *result = sched_modify(k, nr, a);
         return NULL;
