@@ -901,6 +901,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF1B
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF1C
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF1D
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF1E
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF1E
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF20
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF21
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF22

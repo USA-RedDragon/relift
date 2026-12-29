@@ -12,6 +12,8 @@
 "apu-trigger-ports.gb" = 193
 "ppu-divider-lcd-stop.gb" = 70
 "ppu-divider-stop-wake.gb" = 11
+"blargg/cgb_sound/rom_singles/10-wave trigger while on.gb" = 71
+"blargg/dmg_sound/rom_singles/10-wave trigger while on.gb" = 23
 "blargg/cpu_instrs/cpu_instrs.gb" = 319
 "blargg/cpu_instrs/individual/01-special.gb" = 24
 "blargg/halt_bug.gb" = 48

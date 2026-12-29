@@ -70,7 +70,6 @@ modes	partial	ppu.rendering.mode-3-length	Permanent Mooneye cases observe the ba
 registers	partial	0xFEA0	Tail is model-dependent, not always open bus. Need permanent DMG/CGB revision/compatibility/AGB tests for read decode, mirror write/ignore and lock behavior; current OAM tests do not enter FEA0-FEFF.
 registers	partial	0xFF12	DAC gating, envelope timing, and direct readback proven. Lifted CGB0/CGB-C/E and AGB cases prove live add-mode period-zero increment and wrap; revision-specific direction and nonzero-pace writes remain open.
 registers	partial	0xFF17	DAC gating, DIV-envelope timing, and direct readback proven. Lifted CGB0/CGB-C/E and AGB cases prove live add-mode period-zero increment and wrap; revision-specific direction and nonzero-pace writes remain open.
-registers	partial	0xFF1E	Trigger/restart, read mask and paired extra-length phases proven. DMG wave RAM corruption from retrigger on the wave-byte fetch remains unproven.
 registers	partial	0xFF21	DAC gating, envelope timing, and direct readback proven. Lifted CGB0/CGB-C/E and AGB cases prove live add-mode period-zero increment and wrap; revision-specific direction and nonzero-pace writes remain open.
 registers	partial	0xFF23	Trigger, maximum length, read mask and paired extra-length phases proven. DMG delayed retrigger near the DIV edge remains unproven.
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.

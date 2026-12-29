@@ -7750,3 +7750,33 @@ marker = 64
 timeout_cycles = 249997440
 timeout_frames = 3560
 no_learn = true
+
+[[case]]
+id = "apu-wave-retrigger-dmg"
+rom = "blargg/dmg_sound/rom_singles/10-wave trigger while on.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "blargg_mem"
+timeout_cycles = 140448000
+timeout_frames = 2000
+no_learn = true
+
+[[case]]
+id = "apu-wave-retrigger-cgb"
+rom = "blargg/cgb_sound/rom_singles/10-wave trigger while on.gb"
+mode = "cgb"
+hardware = "cgb"
+protocol = "blargg_mem"
+timeout_cycles = 140448000
+timeout_frames = 2000
+no_learn = true
+
+[[case]]
+id = "apu-wave-retrigger-agb"
+rom = "blargg/cgb_sound/rom_singles/10-wave trigger while on.gb"
+mode = "cgb"
+hardware = "agb"
+protocol = "blargg_mem"
+timeout_cycles = 140448000
+timeout_frames = 2000
+no_learn = true
