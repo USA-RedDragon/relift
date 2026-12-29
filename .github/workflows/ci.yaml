@@ -19,6 +19,18 @@ env:
   RELIFT_SKIP_LOG: ${{ github.workspace }}/../skipped-tests.txt
 
 jobs:
+  test-receipts:
+    name: Reconcile C, Rust, Python and shell test receipts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run and reconcile the audited suites
+        timeout-minutes: 10
+        run: bash scripts/ci/ci-test-receipts.sh
+
   charter:
     name: C runtime charter
     runs-on: ubuntu-latest
