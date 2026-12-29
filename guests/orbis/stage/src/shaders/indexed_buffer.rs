@@ -22,7 +22,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
     {
         return Ok(Vec::new());
     }
-    let mut slots: [Binding; 4] = Default::default();
+    let mut slots: [Binding; 16] = Default::default();
     let words: Vec<_> = program
         .iter()
         .flat_map(|i| &i.raw[..i.words()])
@@ -103,11 +103,14 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
     if bindings.len() > 3 {
         return Err("indexed_vsharp_tuple_limit");
     }
+    if bindings.windows(2).any(|b| b[0].pair + 4 > b[1].pair) {
+        return Err("indexed_vsharp_overlapping_tuples");
+    }
     Ok(bindings)
 }
 
 fn binding<'a>(
-    slots: &'a mut [Binding; 4],
+    slots: &'a mut [Binding; 16],
     origins: &Origins<'_>,
     at: usize,
     scalar: bool,
@@ -126,10 +129,10 @@ fn binding<'a>(
     else {
         return Err("indexed_vsharp_modified_tuple");
     };
-    if first % 4 != 0 || [hi, count, flags] != [first + 1, first + 2, first + 3] {
+    if [hi, count, flags] != [first + 1, first + 2, first + 3] {
         return Err("indexed_vsharp_mixed_tuple");
     }
-    let slot = &mut slots[usize::from(first / 4)];
+    let slot = &mut slots[usize::from(first)];
     if slot.extent != 0 && slot.scalar != scalar {
         return Err("indexed_vsharp_scalar_vector_alias");
     }

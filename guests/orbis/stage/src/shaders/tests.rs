@@ -1814,6 +1814,41 @@ fn indexed_user_buffer_sdwa_mask_clobber() {
     ));
 }
 
+#[test]
+fn indexed_user_buffer_real_shifted() {
+    let code = [
+        0xbe94_0309,
+        0xbe95_030a,
+        0xbe96_030b,
+        0xbe97_030c,
+        0xf420_0400,
+        0xfa00_0004,
+        0xe030_2000,
+        0x8005_0400,
+        0xbf8c_0000,
+        0x3a08_0810,
+        0xe070_2004,
+        0x8001_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x9a, "BUFFER_STORE_DWORD", "shifted");
+}
+
+#[test]
+fn indexed_user_buffer_overlapping_origins() {
+    let mut overlap = [
+        &[0xbe94_0301, 0xbe95_0302, 0xbe96_0303, 0xbe97_0304][..],
+        INDEXED_SPLIT,
+    ]
+    .concat();
+    overlap[5] = 0x8005_0400;
+    let (_, ins) = reachable(&bytes(&overlap)).unwrap();
+    assert!(matches!(
+        indexed_buffer::prove(&ins, 8),
+        Err("indexed_vsharp_overlapping_tuples")
+    ));
+}
+
 fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
     let (_, ins) = reachable(&bytes(code)).unwrap();
     assert!(

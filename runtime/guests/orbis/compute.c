@@ -682,8 +682,11 @@ static const char *bind_indexed_buffers(rl_orbis_compute *k, const rl_orbis_pm4 
         if (!need)
             continue;
         uint32_t pair = k->indexed[i].pair;
-        if (pair >= 16 || pair % 4 || pair + 3 >= user_sgprs(k->rsrc2))
+        if (pair > 12 || pair + 3 >= user_sgprs(k->rsrc2))
             return "compute indexed V# invalid user tuple";
+        for (size_t j = 0; j < i; ++j)
+            if (k->indexed[j].extent && k->indexed[j].pair < pair + 4 && pair < k->indexed[j].pair + 4)
+                return "compute indexed V# overlapping user tuples";
         uint32_t reg = USER_DATA + pair;
         uint32_t first = reg - p->profile->ranges[RL_PM4_SH].first;
         for (unsigned j = 0; j < 4; ++j)

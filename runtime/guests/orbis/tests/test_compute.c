@@ -2244,6 +2244,14 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_shifted_code
+#define spv0 indexed_shifted_spv
+#define kernels indexed_shifted
+#include "compute_indexed_shifted.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2262,18 +2270,29 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     bool reverse = k.code == indexed_reverse_code;
     bool triple = k.code == indexed_triple_code;
     const uint64_t third = second + 256;
-    uint32_t words[] = {
+    uint32_t words[13] = {
         (uint32_t)first, (uint32_t)(first >> 32) | (24u << 16), shared || reverse ? 3u : 2u, 0x01014facu,
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
         (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
-    bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code || k.code == indexed_cmpx_code;
+    bool shifted = k.code == indexed_shifted_code;
+    bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code ||
+                  k.code == indexed_cmpx_code || shifted;
     if (scalar) {
         words[9] = (uint32_t)(third >> 32) | (k.code == indexed_copied_code ? 1u << 16 : 0u);
         words[10] = 8;
         words[11] = 0x31014facu;
     }
     unsigned users = shared ? 4 : triple || scalar ? 12 : 8;
+    if (shifted) {
+        memcpy(words + 9, words, 4 * sizeof *words);
+        words[0] = (uint32_t)third;
+        words[1] = (uint32_t)(third >> 32);
+        words[2] = 8;
+        words[3] = 0x31014facu;
+        words[8] = 0;
+        users = 13;
+    }
     const char *stop = NULL;
     switch (mode) {
     case 1: words[1] |= 1u << 31; stop = "compute indexed V# unsupported SWIZZLE"; break;
@@ -2284,6 +2303,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     case 6: words[3] ^= 1u << 12; stop = "compute indexed V# unsupported FORMAT or control"; break;
     case 8: words[10] = 4; stop = "compute indexed V# invalid scalar byte extent"; break;
     case 9: words[11] &= ~0x30000000u; stop = "compute indexed V# unsupported scalar OOB_SELECT or TYPE"; break;
+    case 10: k.indexed[2].pair = 7; stop = "compute indexed V# overlapping user tuples"; break;
     case 7:
         CHECK_EQ(rl_orbis_flex_protect(base + page, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_GPU_READ), 0);
         break;
@@ -2377,6 +2397,10 @@ COMPUTE_INDEXED_CASE(copied_bounds, copied, 9)
 COMPUTE_INDEXED_CASE(sdwa, sdwa, 0)
 COMPUTE_INDEXED_CASE(cmpx, cmpx, 0)
 COMPUTE_INDEXED_CASE(literal, literal, 0)
+
+COMPUTE_INDEXED_CASE(shifted, shifted, 0)
+COMPUTE_INDEXED_CASE(shifted_overlap, shifted, 10)
+COMPUTE_INDEXED_CASE(shifted_short, shifted, 4)
 
 #undef COMPUTE_INDEXED_CASE
 
