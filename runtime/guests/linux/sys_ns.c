@@ -144,18 +144,20 @@ static int64_t setns_in(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
         return 0;
     }
-    if (file->host < 0)
+    bool mount_object = file->object && file->object->type == LX_FD_MOUNT_NS;
+    if (file->host < 0 && !mount_object)
         return -L_EINVAL;
-    int64_t t = file->ns.type ? (int64_t)file->ns.type : hns_type(file->host);
+    int64_t t = mount_object ? LX_NS_MOUNT : file->ns.type ? (int64_t)file->ns.type : hns_type(file->host);
     if (t < 0)
         return t;
     if (type && type != (uint64_t)t)
         return -L_EINVAL;
     if (t == C_NEWNS || t == C_NEWUTS) {
         int64_t rc = install_ns((uint32_t)t, false);
-        if (rc || !file->ns.type)
+        if (rc || (!mount_object && !file->ns.type))
             return rc ? rc : -L_EPERM;
-        if (file->ns.id == lx_ns_current_id((uint32_t)t))
+        uint64_t id = mount_object ? lx_mnt_query_id(file->object->data) : file->ns.id;
+        if (id == lx_ns_current_id((uint32_t)t))
             return 0;
         rl_report_unknown(0x4c585345544e53ull, "linux", "setns cannot rejoin an older guest namespace");
         return -L_EPERM;

@@ -47,6 +47,32 @@ static int run(void)
     req.mnt_ns_id = UINT64_MAX;
     if (CALL(listmount, &req, ids, sizeof ids / sizeof *ids, 0, 0) != -ENOENT)
         return 86;
+    long nsfd = CALL(openat, AT_FDCWD, "/proc/self/ns/mnt", O_RDONLY | O_CLOEXEC, 0, 0);
+    if (nsfd <= 0)
+        return 91;
+    req.mnt_ns_id = 0;
+    req.mnt_ns_fd = (unsigned int)nsfd;
+    count = CALL(listmount, &req, ids, sizeof ids / sizeof *ids, 0, 0);
+    if (count <= 0 || count > (long)(sizeof ids / sizeof *ids))
+        return 92;
+    pos = 0;
+    while (pos < count && ids[pos] != info.stx_mnt_id)
+        pos++;
+    if (pos == count)
+        return 93;
+    req.mnt_id = info.stx_mnt_id;
+    req.param = STATMOUNT_MNT_BASIC | STATMOUNT_MNT_NS_ID;
+    if (CALL(statmount, &req, &out, sizeof out, 0, 0) || out.mnt_id != info.stx_mnt_id || out.mnt_ns_id != ns)
+        return 94;
+    req.mnt_ns_id = ns;
+    if (CALL(statmount, &req, &out, sizeof out, 0, 0) != -EINVAL)
+        return 95;
+    uint64_t old_mount = info.stx_mnt_id;
+    req.mnt_id = UINT64_MAX;
+    req.param = 0;
+    if (CALL(listmount, &req, ids, sizeof ids / sizeof *ids, 0, 0) != -EINVAL)
+        return 96;
+    req.mnt_ns_fd = 0;
     if (CALL(unshare, 0x20000, 0, 0, 0, 0) ||
         CALL(statx, AT_FDCWD, "target", 0, STATX_MNT_ID_UNIQUE, &info))
         return 89;
@@ -56,6 +82,33 @@ static int run(void)
     if (CALL(statmount, &req, &out, sizeof out, 0, 0) ||
         !(out.mask & STATMOUNT_MNT_NS_ID) || !out.mnt_ns_id || out.mnt_ns_id == ns)
         return 90;
+    req.mnt_id = old_mount;
+    req.mnt_ns_fd = (unsigned int)nsfd;
+    req.param = STATMOUNT_MNT_BASIC | STATMOUNT_MNT_NS_ID;
+    if (CALL(statmount, &req, &out, sizeof out, 0, 0) || out.mnt_id != old_mount || out.mnt_ns_id != ns)
+        return 97;
+    req.mnt_id = UINT64_MAX;
+    req.param = 0;
+    count = CALL(listmount, &req, ids, sizeof ids / sizeof *ids, 0, 0);
+    if (count <= 0 || count > (long)(sizeof ids / sizeof *ids))
+        return 98;
+    pos = 0;
+    while (pos < count && ids[pos] != old_mount)
+        pos++;
+    if (pos == count)
+        return 99;
+    req.mnt_ns_fd = 0;
+    req.mnt_ns_id = ns;
+    req.mnt_id = old_mount;
+    req.param = STATMOUNT_MNT_NS_ID;
+    if (CALL(statmount, &req, &out, sizeof out, 0, 0) || out.mnt_ns_id != ns)
+        return 100;
+    if (CALL(close, nsfd, 0, 0, 0, 0))
+        return 101;
+    req.mnt_ns_id = 0;
+    req.mnt_ns_fd = (unsigned int)nsfd;
+    if (CALL(statmount, &req, &out, sizeof out, 0, 0) != -EBADF)
+        return 102;
     if (CALL(umount2, "target", 0, 0, 0, 0))
         return 87;
     static const char done[] = "own mount namespace metadata: ok\n";

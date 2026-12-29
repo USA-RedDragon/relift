@@ -33,7 +33,7 @@ typedef struct lx_fd_object {
 } lx_fd_object;
 
 #define LX_URING_TEST_ENV "RELIFT_TEST_LINUX_IO_URING"
-enum { LX_FD_FS_CONTEXT = 1, LX_FD_DETACHED_MOUNT, LX_FD_IO_URING };
+enum { LX_FD_FS_CONTEXT = 1, LX_FD_DETACHED_MOUNT, LX_FD_IO_URING, LX_FD_MOUNT_NS = 7 };
 
 typedef struct lx_ns_token {
     uint64_t id;
@@ -455,6 +455,8 @@ int64_t lx_fd_install(int host, bool cloexec);
 int64_t lx_fd_install_records_locked(int64_t host, bool cloexec, uint8_t records);
 /** @brief Installs an owned guest object; destroy is called on failure or last close. */
 int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec, int backing, int min);
+int64_t lx_fd_install_object_locked(unsigned type, void *data, void (*destroy)(void *), bool cloexec, int backing, int min);
+void *lx_fd_mount_ns_id(uint64_t id);
 bool lx_mount_restore(int fd, unsigned type, int backing);
 bool lx_mount_restore_anchor(int fd, int backing, const char *path);
 bool lx_fd_restore_mount_anchor(int fd, void *data, void (*destroy)(void *), int backing, const char *path);

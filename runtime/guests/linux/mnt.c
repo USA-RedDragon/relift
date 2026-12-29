@@ -89,7 +89,7 @@ typedef struct mnt_table {
     uint64_t identity;
     uint32_t on;
     uint32_t lock;
-    uint32_t procs;
+    uint32_t refs;
     int32_t owner;
     uint32_t next_sb;
     uint32_t next_peer;
@@ -121,11 +121,15 @@ static bool g_cwd_set;
 static lx_mutex g_cwd_lock = LX_MUTEX_INIT;
 static _Thread_local lx_mnt_hit g_last;
 
-static void lock(void)
+static void table_lock(mnt_table *table)
 {
-    while (__atomic_exchange_n(&T->lock, 1, __ATOMIC_ACQUIRE))
+    while (__atomic_exchange_n(&table->lock, 1, __ATOMIC_ACQUIRE))
         hio_yield();
 }
+
+static void table_unlock(mnt_table *table) { __atomic_store_n(&table->lock, 0, __ATOMIC_RELEASE); }
+
+static void lock(void) { table_lock(T); }
 
 static bool g_dirty;
 
@@ -137,7 +141,7 @@ static void unlock(void)
         relist();
         g_dirty = false;
     }
-    __atomic_store_n(&T->lock, 0, __ATOMIC_RELEASE);
+    table_unlock(T);
 }
 
 static void reg_lock(void)
@@ -311,7 +315,7 @@ bool lx_mnt_init(const char *program, int table, int registry)
     if (restore)
         return true;
     T->identity = ++R->next_table;
-    T->procs = 1;
+    T->refs = 1;
     T->owner = hio_pid();
     R->next_id = LX_MNT_ROOT_ID;
     R->next_old = LX_MNT_ROOT_OLD;
@@ -332,21 +336,80 @@ bool lx_mnt_init(const char *program, int table, int registry)
 void lx_mnt_forked(void)
 {
     if (T)
-        __atomic_add_fetch(&T->procs, 1, __ATOMIC_ACQ_REL);
+        __atomic_add_fetch(&T->refs, 1, __ATOMIC_ACQ_REL);
 }
 
-void lx_mnt_exit(void)
+static bool drop_table(mnt_table *table)
 {
-    if (!T || __atomic_sub_fetch(&T->procs, 1, __ATOMIC_ACQ_REL) != 0)
-        return;
-    lock();
+    if (!table || __atomic_sub_fetch(&table->refs, 1, __ATOMIC_ACQ_REL) != 0)
+        return false;
+    table_lock(table);
     for (int i = 0; i < MNT_MAX; i++)
-        if (T->s[i].id && T->s[i].tmpfs && T->s[i].dir[0]) {
-            if (reg_drop(T->s[i].reg))
-                rm_tree(T->s[i].dir);
-            T->s[i].dir[0] = 0;
+        if (table->s[i].id && table->s[i].tmpfs && table->s[i].dir[0]) {
+            if (reg_drop(table->s[i].reg))
+                rm_tree(table->s[i].dir);
+            table->s[i].dir[0] = 0;
         }
-    unlock();
+    table_unlock(table);
+    return true;
+}
+
+void lx_mnt_exit(void) { drop_table(T); }
+
+void lx_mnt_ns_ref(void *data, bool acquire)
+{
+    mnt_table *table = data;
+    if (acquire)
+        __atomic_add_fetch(&table->refs, 1, __ATOMIC_ACQ_REL);
+    else
+        drop_table(table);
+}
+
+static void close_shared_namespace(void *data)
+{
+    drop_table(data);
+    hio_shared_free(data, sizeof(mnt_table));
+}
+
+static void close_local_namespace(void *data)
+{
+    if (drop_table(data))
+        hio_shared_free(data, sizeof(mnt_table));
+}
+
+int64_t lx_mnt_ns_open_locked(bool cloexec)
+{
+    if (!T)
+        return -L_ENOMEM;
+    int backing = -1;
+    mnt_table *data = T;
+    if (table_fd >= 0) {
+        int64_t dup = hio_dup(table_fd, 0);
+        if (dup < 0)
+            return dup;
+        backing = (int)dup;
+        data = hio_shared_alloc(sizeof *data, &backing);
+        if (!data) {
+            hio_close(backing);
+            return -L_ENOMEM;
+        }
+    }
+    lx_mnt_ns_ref(data, true);
+    return lx_fd_install_object_locked(LX_FD_MOUNT_NS, data, backing >= 0 ? close_shared_namespace : close_local_namespace,
+                                       cloexec, backing, 0);
+}
+
+bool lx_mnt_ns_restore(int fd, int backing)
+{
+    void *data = hio_shared_alloc(sizeof(mnt_table), &backing);
+    if (!data)
+        return false;
+    if (fd == LX_MAX_FDS) {
+        close_shared_namespace(data);
+        hio_close(backing);
+        return true;
+    }
+    return lx_fd_install_object(LX_FD_MOUNT_NS, data, close_shared_namespace, false, backing, fd) == fd;
 }
 
 /** @brief Rebuilds the list of used entries the lookups scan. Under the lock. */
@@ -388,13 +451,15 @@ static int covering(const char *p)
     return best;
 }
 
-static mnt_sb *sb_of(uint32_t id)
+static mnt_sb *table_sb(mnt_table *table, uint32_t id)
 {
     for (int i = 0; i < MNT_MAX; i++)
-        if (T->s[i].id == id)
-            return &T->s[i];
+        if (table->s[i].id == id)
+            return &table->s[i];
     return NULL;
 }
+
+static mnt_sb *sb_of(uint32_t id) { return table_sb(T, id); }
 
 static uint32_t effective(const mnt_ent *e)
 {
@@ -1420,14 +1485,26 @@ uint64_t lx_mnt_new_namespace_id(void)
 
 uint64_t lx_mnt_namespace_id(void)
 {
-    return T ? __atomic_load_n(&T->identity, __ATOMIC_ACQUIRE) : 0;
+    return lx_mnt_query_id(NULL);
+}
+
+uint64_t lx_mnt_query_id(const void *data)
+{
+    const mnt_table *table = data ? data : T;
+    return table ? __atomic_load_n(&table->identity, __ATOMIC_ACQUIRE) : 0;
+}
+
+bool lx_mnt_query_active(const void *data)
+{
+    const mnt_table *table = data ? data : T;
+    return table && __atomic_load_n(&table->on, __ATOMIC_ACQUIRE);
 }
 
 int64_t lx_mnt_unshare(void *copy)
 {
     if (!T)
         return -L_ENOMEM;
-    if (__atomic_load_n(&T->procs, __ATOMIC_ACQUIRE) <= 1) {
+    if (__atomic_load_n(&T->refs, __ATOMIC_ACQUIRE) <= 1) {
         lx_mnt_copy_free(copy);
         lock();
         __atomic_store_n(&T->identity, lx_mnt_new_namespace_id(), __ATOMIC_RELEASE);
@@ -1445,14 +1522,15 @@ int64_t lx_mnt_unshare(void *copy)
         if (T->s[i].id && T->s[i].tmpfs && T->s[i].dir[0])
             reg_ref(T->s[i].reg);
     unlock();
-    __atomic_sub_fetch(&T->procs, 1, __ATOMIC_ACQ_REL);
+    bool last = drop_table(T);
     n->lock = 0;
-    n->procs = 1;
+    n->refs = 1;
     n->owner = hio_pid();
     n->identity = lx_mnt_new_namespace_id();
     if (table_fd >= 0)
         hio_close(table_fd);
-    hio_shared_free(T, sizeof *T);
+    if (table_fd >= 0 || last)
+        hio_shared_free(T, sizeof *T);
     table_fd = next->fd;
     free(next);
     T = n;
@@ -1589,11 +1667,11 @@ static void mount_opts(uint32_t f, char *o, size_t cap)
              (f & LX_MS_NOATIME) ? ",noatime" : (f & LX_MS_STRICTATIME) ? "" : ",relatime", (f & LX_MS_NODIRATIME) ? ",nodiratime" : "");
 }
 
-static int mount_id_slot(uint64_t id)
+static int table_id_slot(const mnt_table *table, uint64_t id)
 {
-    for (uint32_t k = 0; k < T->count; ++k) {
-        int i = T->live[k];
-        if (T->e[i].id == id)
+    for (uint32_t k = 0; k < table->count; ++k) {
+        int i = table->live[k];
+        if (table->e[i].id == id)
             return i;
     }
     return -1;
@@ -1602,7 +1680,7 @@ static int mount_id_slot(uint64_t id)
 int64_t lx_mnt_set_basic_attrs_by_id(uint64_t id, uint32_t set, uint32_t clear)
 {
     lock();
-    int64_t rc = set_basic_attrs(mount_id_slot(id), set, clear);
+    int64_t rc = set_basic_attrs(table_id_slot(T, id), set, clear);
     unlock();
     return rc;
 }
@@ -1624,13 +1702,21 @@ static void inspect_entry(const mnt_ent *e, const mnt_sb *sb, uint32_t flags, lx
 
 bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view)
 {
-    lock();
-    int slot = mount_id_slot(id);
+    return lx_mnt_query_inspect(NULL, id, view);
+}
+
+bool lx_mnt_query_inspect(void *data, uint64_t id, lx_mnt_view *view)
+{
+    mnt_table *table = data ? data : T;
+    table_lock(table);
+    int slot = table_id_slot(table, id);
     if (slot >= 0) {
-        const mnt_ent *e = &T->e[slot];
-        inspect_entry(e, sb_of(e->sb), effective(e), view);
+        const mnt_ent *e = &table->e[slot];
+        const mnt_sb *sb = table_sb(table, e->sb);
+        uint32_t flags = e->flags | (sb ? sb->flags & LX_MS_RDONLY : 0) | (e->forced_ro ? LX_MS_RDONLY : 0);
+        inspect_entry(e, sb, flags, view);
     }
-    unlock();
+    table_unlock(table);
     return slot >= 0;
 }
 
@@ -1652,30 +1738,36 @@ bool lx_mnt_clone_inspect(const void *data, lx_mnt_view *view)
 
 int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit)
 {
+    return lx_mnt_query_list(NULL, parent, cursor, reverse, ids, limit);
+}
+
+int64_t lx_mnt_query_list(void *data, uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit)
+{
+    mnt_table *table = data ? data : T;
     uint64_t matches[MNT_MAX];
     size_t n = 0;
-    lock();
-    int root = parent ? mount_id_slot(parent) : -1;
+    table_lock(table);
+    int root = parent ? table_id_slot(table, parent) : -1;
     if (parent && root < 0) {
-        unlock();
+        table_unlock(table);
         return -L_ENOENT;
     }
     int parents[MNT_MAX];
     if (parent) {
-        for (uint32_t k = 0; k < T->count; ++k) {
-            int i = T->live[k];
-            uint64_t up = T->e[i].parent;
-            parents[i] = up == T->e[i].id ? -1 : mount_id_slot(up);
+        for (uint32_t k = 0; k < table->count; ++k) {
+            int i = table->live[k];
+            uint64_t up = table->e[i].parent;
+            parents[i] = up == table->e[i].id ? -1 : table_id_slot(table, up);
         }
     }
-    for (uint32_t k = 0; k < T->count; ++k) {
-        int i = T->live[k];
-        uint64_t id = T->e[i].id;
+    for (uint32_t k = 0; k < table->count; ++k) {
+        int i = table->live[k];
+        uint64_t id = table->e[i].id;
         if (i == root || (cursor && (reverse ? id >= cursor : id <= cursor)))
             continue;
         if (parent) {
             int p = parents[i];
-            for (uint32_t depth = 0; p >= 0 && p != root && depth < T->count; ++depth)
+            for (uint32_t depth = 0; p >= 0 && p != root && depth < table->count; ++depth)
                 p = parents[p];
             if (p != root)
                 continue;
@@ -1687,7 +1779,7 @@ int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *id
         }
         matches[at] = id;
     }
-    unlock();
+    table_unlock(table);
     n = n < limit ? n : limit;
     if (n)
         memcpy(ids, matches, n * sizeof(*ids));

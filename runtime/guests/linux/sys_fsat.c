@@ -590,8 +590,7 @@ static int64_t sys_open_tree_attr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return open_tree_path((int32_t)a[0], a[1], flags);
 }
 
-/** @brief struct mnt_id_req, copied as copy_mnt_id_req does: the size, then the struct (spare must be 0). */
-static int64_t mnt_req(uint64_t addr, uint64_t r[4], uint32_t *fd)
+static int64_t mnt_req(uint64_t addr, uint64_t r[4], uint32_t *fd, bool by_fd)
 {
     uint32_t size;
     if (!lx_get_u32(addr, &size))
@@ -605,18 +604,32 @@ static int64_t mnt_req(uint64_t addr, uint64_t r[4], uint32_t *fd)
         return rc;
     uint32_t header[2];
     memcpy(header, r, sizeof header);
-    uint32_t selector = lx_g32(header[1]);
-    if (fd)
-        *fd = selector;
-    else if (selector)
-        return -L_EINVAL;
+    *fd = lx_g32(header[1]);
     header[0] = lx_g32(header[0]);
     memcpy(r, header, sizeof header);
     for (size_t i = 1; i < 4; ++i)
         r[i] = lx_g64(r[i]);
-    if (fd && (r[1] || r[3]))
+    if ((by_fd && (r[1] || r[3])) || (!by_fd && *fd && r[3]))
         return -L_EINVAL;
     return 0;
+}
+
+static int64_t query_namespace(uint32_t fd, uint64_t id, void **data)
+{
+    enum { CAP_SYS_ADMIN = 21 };
+    *data = NULL;
+    uint64_t current = lx_mnt_namespace_id();
+    if (fd) {
+        int64_t rc = lx_fd_get_object((int32_t)fd, LX_FD_MOUNT_NS, data);
+        if (rc < 0)
+            return rc;
+        id = lx_mnt_query_id(*data);
+    } else if (id && id != current) {
+        *data = lx_fd_mount_ns_id(id);
+        if (!*data)
+            return -L_ENOENT;
+    }
+    return id && id != current && !lx_cred_capable(CAP_SYS_ADMIN) ? -L_EPERM : 0;
 }
 
 /** @brief The mount id checks before guest table activation: below the unique ids is EINVAL, any but the guest root's ENOENT. */
@@ -640,17 +653,20 @@ static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (nr && !lx_ok(a[1], nr * 8, RL_VM_W))
         return -L_EFAULT;
     uint64_t r[4];
-    int64_t rc = mnt_req(a[0], r, NULL);
+    uint32_t fd;
+    int64_t rc = mnt_req(a[0], r, &fd, false);
     if (rc < 0)
         return rc;
-    if (r[3] && r[3] != lx_mnt_namespace_id())
-        return -L_ENOENT;
-    if (lx_mnt_active()) {
+    void *data;
+    rc = query_namespace(fd, r[3], &data);
+    if (rc < 0)
+        return rc;
+    if (lx_mnt_query_active(data)) {
         uint64_t parent = r[1] == LSMT_ROOT_ID ? 0 : r[1];
         if (r[1] != LSMT_ROOT_ID && parent <= MNT_UNIQUE_ID_OFFSET)
             return -L_EINVAL;
         uint64_t guest_ids[LX_MNT_MAX];
-        rc = lx_mnt_list(parent, r[2], (flags & LISTMOUNT_REVERSE) != 0, guest_ids, (size_t)nr);
+        rc = lx_mnt_query_list(data, parent, r[2], (flags & LISTMOUNT_REVERSE) != 0, guest_ids, (size_t)nr);
         return rc > 0 && !lx_put_u64s(a[1], guest_ids, (size_t)rc) ? -L_EFAULT : rc;
     }
     if (r[1] != LSMT_ROOT_ID)
@@ -747,7 +763,7 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     uint64_t r[4];
     uint32_t fd = 0;
-    int64_t rc = mnt_req(a[0], r, flags ? &fd : NULL);
+    int64_t rc = mnt_req(a[0], r, &fd, flags != 0);
     if (rc < 0)
         return rc;
     if (a[2] && !lx_ok(a[1], a[2], RL_VM_W))
@@ -773,13 +789,16 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint64_t mask = attached ? r[2] : r[2] & ~UINT64_C(0x10);
         return render_statmount(&view, attached ? ns : 0, mask, a[1], a[2]);
     }
-    if (r[3] && r[3] != ns)
-        return -L_ENOENT;
-    if (lx_mnt_active()) {
+    void *data;
+    rc = query_namespace(fd, r[3], &data);
+    if (rc < 0)
+        return rc;
+    ns = lx_mnt_query_id(data);
+    if (lx_mnt_query_active(data)) {
         if (r[1] <= MNT_UNIQUE_ID_OFFSET)
             return -L_EINVAL;
         lx_mnt_view view;
-        if (!lx_mnt_inspect(r[1], &view))
+        if (!lx_mnt_query_inspect(data, r[1], &view))
             return -L_ENOENT;
         return render_statmount(&view, ns, r[2], a[1], a[2]);
     }

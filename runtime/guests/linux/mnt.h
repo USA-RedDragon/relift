@@ -153,6 +153,13 @@ typedef struct lx_mnt_view {
 } lx_mnt_view;
 
 uint64_t lx_mnt_namespace_id(void);
+int64_t lx_mnt_ns_open_locked(bool cloexec);
+void lx_mnt_ns_ref(void *data, bool acquire);
+bool lx_mnt_ns_restore(int fd, int backing);
+bool lx_mnt_query_active(const void *data);
+uint64_t lx_mnt_query_id(const void *data);
+bool lx_mnt_query_inspect(void *data, uint64_t id, lx_mnt_view *view);
+int64_t lx_mnt_query_list(void *data, uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit);
 uint64_t lx_mnt_new_namespace_id(void);
 
 /** @brief Copies the active guest table's mount ID into view, or returns false if not present. */
