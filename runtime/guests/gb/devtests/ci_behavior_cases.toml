@@ -7695,3 +7695,58 @@ protocol = "gambatte_hex"
 expect_hex = "F0"
 timeout_frames = 15
 timeout_cycles = 1053360
+
+[[case]]
+id = "apu-noise-shift-stop-cgb0"
+rom = "apu-noise-shift-stop.gb"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 10000000
+no_learn = true
+
+[[case]]
+id = "apu-noise-shift-stop-cgb"
+rom = "apu-noise-shift-stop.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 10000000
+no_learn = true
+
+[[case]]
+id = "apu-noise-shift-stop-cgbe"
+rom = "apu-noise-shift-stop.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 10000000
+no_learn = true
+
+[[case]]
+id = "apu-noise-shift-stop-agb"
+rom = "apu-noise-shift-stop.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 10000000
+no_learn = true
+
+[[case]]
+id = "apu-noise-live-divider-cgbe"
+rom = "same-suite/apu/channel_4/channel_4_freq_change.gb"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 249997440
+timeout_frames = 3560
+no_learn = true

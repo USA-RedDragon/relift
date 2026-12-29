@@ -344,6 +344,28 @@ def apu_trigger_ports(skip_extra_length=False):
                       (0x3000, bytes.fromhex("f0 04 cb 67 28 fa f0 04 cb 67 20 fa c9")), *failures], cgb=True)
 
 
+def apu_noise_shift_stop(enable_frozen_shift=False):
+    """Pan Docs AUD4POLY: no LFSR clocks at shifts 14 or 15, regardless of output bit."""
+    failures = []
+    main = bytes.fromhex("f3 31 fe df")
+    for shift in (14, 15):
+        for value in (0xB0, 0):
+            stage = len(failures) + 1
+            pc = 0x3400 + 8 * stage
+            failures.append((pc, bytes([0x47, 0x0E, value, 0x16, stage, 0x40, 0x18, 0xFE])))
+            pcm = bytes.fromhex("f0 77 e6 f0")
+            main += write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+            main += write(0xFF21, 0xB0) + write(0xFF22, 0x48) + write(0xFF23, 0x80)
+            main += pcm + bytes.fromhex("fe b0 20 f8")
+            if value == 0:
+                main += pcm + bytes.fromhex("fe 00 20 f8")
+            live = enable_frozen_shift and shift == 15 and value != 0
+            main += write(0xFF22, (4 if live else shift) << 4 | 8)
+            verify = pcm + bytes([0xFE, value, 0xC2, pc & 255, pc >> 8, 0x0B, 0x78, 0xB1])
+            main += bytes.fromhex("01 00 80") + verify + bytes([0x20, -(len(verify) + 2) & 255])
+    return cartridge([(0x150, main + PASS), *failures], cgb=True)
+
+
 def apu_length_trigger():
     """Pan Docs Audio: length maxima, DAC trigger gating, wave shifts and LFSR lock-up."""
     status = load(0xFF26) + bytes([0xE6, 0x8F])
@@ -2301,6 +2323,7 @@ ROMS = {
     "ppu-divider-stop-wake.gb": lambda: divider_lcd_stop(stop_only=True),
     "ppu-divider-lcd-stop.oam": lambda: bytes([0xA5]) + bytes(159),
     "apu-trigger-ports.gb": apu_trigger_ports,
+    "apu-noise-shift-stop.gb": apu_noise_shift_stop,
     "apu-length-trigger.gb": apu_length_trigger,
     "apu-programmed-lengths.gb": apu_programmed_lengths,
     "ppu-vdma-address-ports.gb": vdma_address_ports,
