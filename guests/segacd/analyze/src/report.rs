@@ -235,6 +235,8 @@ pub struct Report {
     pub sub_stubs: BTreeMap<u32, [u8; 6]>,
     /// Sub startup outcomes and refused entries, grouped without guest addresses.
     pub sub_stub_counts: BTreeMap<&'static str, usize>,
+    /// The startup proof boundary and per-lane static writer classes for an owner-local probe.
+    pub sub_table_evidence: Vec<u8>,
     /// The main CPU instructions that write PRG-RAM.
     pub upload_sites: BTreeSet<u32>,
     /// The concrete runs of those instructions' frames.

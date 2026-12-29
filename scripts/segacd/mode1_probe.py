@@ -81,7 +81,33 @@ def writer_lines(target, writers):
     return f"target_sub_area\t{area}", f"target_writer\t{writer}"
 
 
-def stop_lines(data, flags=None, writers=None):
+TABLE_BOUNDARIES = frozenset((
+    b"reset vector or stack unknown", b"unknown register or count", b"unknown PRG source",
+    b"hardware or external input", b"startup instruction changed", b"transfer into startup table",
+    b"startup proof budget", b"unsupported startup path", b"startup ended", b"unaligned device write",
+    b"unmodeled device write", b"peripheral reset", b"PRG protection", b"Word RAM control", b"CDC",
+    b"unmodeled gate write", b"CPU reset", b"interrupt",
+))
+
+
+def table_lines(target, record):
+    if target is None or not 0x5EE0 <= target < SP_BASE or target & 1:
+        return ()
+    version, _, rest = record.partition(b"\n")
+    reason, _, lanes = rest.partition(b"\n")
+    if (version != b"SCT1" or reason not in TABLE_BOUNDARIES or len(lanes) != SP_BASE - 0x5EE0
+            or any(bits > 7 for bits in lanes)):
+        return ()
+    i = target - 0x5EE0
+    bits = lanes[i] | lanes[i + 1]
+    writer = ("no writer found statically", "constant write observed", "value unknown",
+              "constant and unknown writes")[bits & 3]
+    if bits & 4:
+        writer = "walk truncated"
+    return f"table_boundary\t{reason.decode('ascii')}", f"table_writer\t{writer}"
+
+
+def stop_lines(data, flags=None, writers=None, table=b""):
     lines = data.splitlines()
     if not lines or lines[0] != b"relift stop report 1" or b"end of report" not in lines:
         return ()
@@ -105,13 +131,15 @@ def stop_lines(data, flags=None, writers=None):
         result += writer_lines(target, writers)
     if cpu == b"2" and kind == b"missed code" and (table_stop := TABLE_STOPS.get(fields.get(b"summary"))):
         result += (f"table_stop\t{table_stop}",)
+        if table_stop == "unresolved":
+            result += table_lines(target, table)
     return result
 
 
-def read_stop(path, flags=None, writers=None):
+def read_stop(path, flags=None, writers=None, table=b""):
     try:
         with path.open("rb") as f:
-            return stop_lines(f.read(256 * 1024), flags, writers)
+            return stop_lines(f.read(256 * 1024), flags, writers, table)
     except OSError:
         return ()
 
@@ -292,7 +320,13 @@ def read_probe(exe, reports, project):
                     termination = run_ends[run_end], sub_ends[sub_end]
             writers = writers[:SP_BASE]
     paths = list(reports.glob("relift-stop-*"))
-    stop = read_stop(paths[0], flags, writers) if len(paths) == 1 else ()
+    table = b""
+    try:
+        with (exe.parent / "mode1-table.bin").open("rb") as f:
+            table = f.read(384)
+    except FileNotFoundError:
+        pass
+    stop = read_stop(paths[0], flags, writers, table) if len(paths) == 1 else ()
     report = project / "ram.bin"
     tails = list(reports.glob("segacd-poll-tail-*"))
     waits = read_poll(tails[0]) if len(tails) == 1 else None

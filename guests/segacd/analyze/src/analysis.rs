@@ -555,8 +555,14 @@ fn analyze_boot_inner(
             && up.moment == Moment::SubRelease
         {
             let startup = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
-            rep.sub_stubs =
-                crate::sub_table::recover(&startup, &bytes, &mask, cart, &mut rep.sub_stub_counts);
+            rep.sub_stubs = crate::sub_table::recover(
+                &startup,
+                &bytes,
+                &mask,
+                cart,
+                &mut rep.sub_stub_counts,
+                &mut rep.sub_table_evidence,
+            );
             rep.sub_stubs.retain(|&pc, _| {
                 let at = pc as usize;
                 let new = !mask[at..at + 6].contains(&true);
@@ -580,7 +586,23 @@ fn analyze_boot_inner(
         }
         M68k::sub(Rc::from(bytes), Rc::from(mask))
     };
-    let (seng, _) = walk(&sub, &sroots, None, config);
+    let base = crate::sub_table::BASE;
+    let watch = (!rep.sub_table_evidence.is_empty()).then_some((base - 3, base, SP_BASE - 1));
+    let (seng, _) = walk(&sub, &sroots, watch, config);
+    if watch.is_some() {
+        let mut lanes = [0u8; (SP_BASE - crate::sub_table::BASE) as usize];
+        for access in seng.accesses.iter().filter(|a| a.write && a.addr < SP_BASE) {
+            for address in
+                access.addr.max(base)..(access.addr + u32::from(access.size)).min(SP_BASE)
+            {
+                lanes[(address - base) as usize] |= if access.value.is_some() { 1 } else { 2 };
+            }
+        }
+        if seng.truncated {
+            lanes.iter_mut().for_each(|lane| *lane |= 4);
+        }
+        rep.sub_table_evidence.extend_from_slice(&lanes);
+    }
     let sstarts: BTreeSet<u32> = sroots.iter().map(|r| r.0).collect();
     rep.sub = code_of(&sub, &seng, &sstarts);
     let sp_roots: Vec<_> = sroots

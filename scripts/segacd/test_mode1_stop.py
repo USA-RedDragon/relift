@@ -14,6 +14,27 @@ def report(cpu, target, site, kind="missed code"):
 
 
 class StopTest(unittest.TestCase):
+    def test_unresolved_table_accepts_only_bounded_static_classes(self):
+        from mode1_probe import stop_lines
+
+        raw = report(2, "0x5f28", "unknown").replace(
+            b"registers:", b"summary: Sub call table unresolved\nregisters:")
+        plain = stop_lines(raw)
+        self.assertEqual(plain[-1], "table_stop\tunresolved")
+        header = b"SCT1\nhardware or external input\n"
+        for bits, name in enumerate(("no writer found statically", "constant write observed",
+                                     "value unknown", "constant and unknown writes", "walk truncated")):
+            lanes = bytearray(0x120)
+            lanes[0x5f29 - 0x5ee0] = bits
+            record = header + lanes
+            self.assertEqual(stop_lines(raw, table=record), plain + (
+                "table_boundary\thardware or external input", f"table_writer\t{name}"))
+        for bad in (record[:-1], record + b"x", record.replace(b"SCT1", b"SCT2"),
+                    record.replace(b"hardware or external input", b"private-sentinel"), header + bytes([8]) * 0x120):
+            self.assertEqual(stop_lines(raw, table=bad), plain)
+        changed = raw.replace(b"unresolved", b"changed")
+        self.assertEqual(stop_lines(changed, table=record), stop_lines(changed))
+
     def test_below_module_classifies_vectors_table_and_writer_without_addresses(self):
         from mode1_probe import stop_lines
 

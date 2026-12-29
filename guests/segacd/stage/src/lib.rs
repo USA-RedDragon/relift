@@ -591,6 +591,10 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
                 })
                 .collect();
             relift_cache::write_if_changed(&out.join("mode1-target-map.bin"), &flags)?;
+            relift_cache::write_if_changed(
+                &out.join("mode1-table.bin"),
+                &bios.report.sub_table_evidence,
+            )?;
         }
         (ip, sp, bios, cart)
     } else {

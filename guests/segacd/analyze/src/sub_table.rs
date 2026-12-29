@@ -253,6 +253,7 @@ pub(crate) fn recover(
     mask: &[bool],
     cart: &[u8],
     counts: &mut BTreeMap<&'static str, usize>,
+    evidence: &mut Vec<u8>,
 ) -> BTreeMap<u32, [u8; 6]> {
     let Some(prefix) = startup_prefix(
         arch,
@@ -265,6 +266,7 @@ pub(crate) fn recover(
         regs::DECLS.len(),
     ) else {
         counts.insert("reset vector or stack unknown", 1);
+        evidence.extend_from_slice(b"SCT1\nreset vector or stack unknown\n");
         return BTreeMap::new();
     };
     let reason = match prefix.reason {
@@ -279,6 +281,7 @@ pub(crate) fn recover(
         PrefixEnd::End => "startup ended",
     };
     counts.insert(reason, 1);
+    evidence.extend_from_slice(format!("SCT1\n{reason}\n").as_bytes());
     let mut entries = BTreeMap::new();
     let mut next = 0;
     for i in prefix.anchors {
@@ -344,7 +347,7 @@ mod tests {
         let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
         let mut counts = BTreeMap::new();
         assert_eq!(
-            recover(&arch, &bytes, &mask, &[], &mut counts),
+            recover(&arch, &bytes, &mask, &[], &mut counts, &mut Vec::new()),
             BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])])
         );
         assert_eq!(
@@ -380,7 +383,7 @@ mod tests {
         }
         let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
         let mut counts = BTreeMap::new();
-        let table = recover(&arch, &bytes, &mask, &[], &mut counts);
+        let table = recover(&arch, &bytes, &mask, &[], &mut counts, &mut Vec::new());
         (table, counts)
     }
 

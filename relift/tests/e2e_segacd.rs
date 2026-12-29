@@ -317,6 +317,21 @@ raise SystemExit(probe.main())
             "{report}"
         );
         assert!(report.contains("pass\t0\n"), "{report}");
+        match case {
+            SubTableFixture::UnknownCount => {
+                assert!(
+                    report.contains("table_boundary\thardware or external input\n"),
+                    "{report}"
+                );
+            }
+            SubTableFixture::UnknownSource => {
+                assert!(
+                    report.contains("table_boundary\tunknown PRG source\n"),
+                    "{report}"
+                );
+            }
+            _ => assert!(!report.contains("table_boundary"), "{report}"),
+        }
         assert!(!report.contains("5f28"), "{report}");
     }
     std::fs::remove_dir_all(root).unwrap();
