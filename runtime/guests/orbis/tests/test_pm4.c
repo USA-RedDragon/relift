@@ -11,6 +11,7 @@
 #include "surface_gfx10.h"
 #include "draw.h"
 #include "graphics.h"
+#include "orbis_int.h"
 #include "compute.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -967,6 +968,8 @@ static void triangle_mip_pixels(bool lifted)
             lifted ? "lifted" : "smooth derivative witness", device->name);
     rl_orbis_pm4_free(p);
 }
+
+#include "inline_surface_test.inc"
 
 TEST(pm4_gfx10_triangle_mips_smooth)
 {

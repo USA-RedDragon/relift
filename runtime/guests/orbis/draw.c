@@ -1689,7 +1689,10 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         if (!written[0] || !written[1] || user[1] > 65535)
             return rl_orbis_pm4_fail(p, k, "unwritten or invalid inline sampler image address");
         uint64_t root = (uint64_t)user[1] << 32 | user[0];
-        if (!snapshot_read(p, k, d, "inline sampler image", root, image->scalar_byte_offset, 32, resolved))
+        /** @brief RDNA 2 ISA section 7.2.1: S_LOAD_DWORDX8 reads eight consecutive
+         * dwords; the scalar address is dword-aligned, not record-aligned. */
+        if (!snapshot_span(p, k, "inline sampler image", root, image->scalar_byte_offset, 32, 4) ||
+            !descriptor_read(p, k, d, root + image->scalar_byte_offset, 32, resolved))
             return false;
         memcpy(resolved + 8, record->inline_sampler, sizeof record->inline_sampler);
         /** @brief AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533–540 builds
@@ -1698,8 +1701,7 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
             !(resolved[2] & 0x70003000u) && resolved[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) &&
             !resolved[4] && !(resolved[5] & ~0x700000u))
             resolved[2] |= 1u << 31;
-        sampled_image(p, k, resolved, d, texture, true);
-        return !p->error[0];
+        return ordered_sampled_image(p, k, resolved, d, texture);
     }
     if (record->version != 1)
         return rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor version");

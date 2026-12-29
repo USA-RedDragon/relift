@@ -14,7 +14,7 @@ static bool read_code(uint64_t addr, void *dst, size_t bytes)
 {
     if (addr == 0x20000)
         descriptor_reads++;
-    if (addr == 0x400020 && bytes == 32)
+    if ((addr == 0x400014 || addr == 0x400018 || addr == 0x400020) && bytes == 32)
         return rl_orbis_read(addr, dst, bytes);
     if (addr < 0x10000 || addr - 0x10000 >= sizeof image || bytes > sizeof image - (addr - 0x10000))
         return false;
@@ -1030,7 +1030,7 @@ TEST(orbis_graphics_exact_variants)
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
     CHECK_EQ(rl_orbis_map_fixed(base, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     const uint32_t invalid_type[8] = { 1 };
-    CHECK(rl_orbis_write(base + 32, invalid_type, sizeof invalid_type));
+    CHECK(rl_orbis_write(base + 20, invalid_type, sizeof invalid_type));
     catalog[0].requirements = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
                               RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_PERSP_PARAM0 |
                               RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1;
@@ -1067,7 +1067,10 @@ TEST(orbis_graphics_exact_variants)
         { 0, "inline sampler image address or alignment" },
         { base + 2, "inline sampler image address or alignment" },
         { base + 16, "unsupported texture TYPE" },
+        { base + 4, "unsupported texture TYPE" },
+        { base + 8, "unsupported texture TYPE" },
         { base + page - 16, "inline sampler image requires one readable block" },
+        { base + page - 32, "inline sampler image requires one readable block" },
     };
     for (unsigned i = 0; i < sizeof image_cases / sizeof *image_cases; i++) {
         set(p, 0x2C0C, image_cases[i].root);
