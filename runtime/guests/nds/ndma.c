@@ -15,9 +15,7 @@
  *
  * Fresh C from GBATEK ("DSi New DMA (NDMA)"). Words cost what an old DMA
  * transfer's units cost (nds_dma_access). The CPUs are not stalled by a
- * running block, and the round robin cycle selection is taken as a pause of
- * 1 shl (n-1) bus cycles after each block that the CPUs may use (GBATEK
- * only says the cycles are for the CPUs).
+ * running block.
  */
 #include "nds_int.h"
 
@@ -209,10 +207,6 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
             block_done(m, d, (unsigned)i, t);
         } else {
             c->ready = t + interval_ticks(c);
-        }
-        uint32_t cyc = (d->gcnt >> 16) & 15u;
-        if ((d->gcnt & 0x80000000u) && cyc) {
-            d->at = t + ((uint64_t)BUS_TICKS << (cyc - 1));
         }
     } else {
         d->at = t;

@@ -395,3 +395,44 @@ TEST(ndma_fixed_priority_serves_channel_zero_first_and_round_robin_alternates)
     CHECK_EQ(r9(t, 0x02300104u, 4), 0x11u);
     CHECK_EQ(r9(t, 0x0230000Cu, 4), 0x10u);
 }
+
+TEST(ndma_rr11_two_immediate_copies_complete_in_measured_order)
+{
+    ndst *t = dsi();
+    const uint32_t src = 0x02100020u;
+    const uint32_t dst[] = {0x02200020u, 0x02200820u};
+    const uint32_t guard = 0xA7B4C2D9u;
+    const unsigned words = 256;
+    const uint64_t start = 1024, deadline = start + 240u * 128u;
+    w9(t, 0x04004004u, 2, 0x81u);
+    seed(t, src, words);
+    w9(t, NDMA_G, 4, 0x800B0000u);
+    CHECK_EQ(r9(t, NDMA_G, 4), 0x800B0000u);
+    for (unsigned ch = 0; ch < 2; ++ch) {
+        w9(t, dst[ch] - 4, 4, guard);
+        w9(t, dst[ch] + 4 * words, 4, guard);
+        w9(t, NDMA(ch, SAD), 4, src);
+        w9(t, NDMA(ch, DAD), 4, dst[ch]);
+        w9(t, NDMA(ch, TCNT), 4, words);
+        w9(t, NDMA(ch, WCNT), 4, words);
+        w9(t, NDMA(ch, BCNT), 4, 0);
+    }
+    run_to(t, start);
+    w9(t, NDMA(1, CNT), 4, ON | IMM);
+    run_to(t, start + 32);
+    w9(t, NDMA(0, CNT), 4, ON | IMM);
+    uint64_t done[2] = {0, 0};
+    for (uint64_t tick = start + 34; tick <= deadline && (!done[0] || !done[1]); tick += 2) {
+        run_to(t, tick);
+        for (unsigned ch = 0; ch < 2; ++ch)
+            if (!done[ch] && !(r9(t, NDMA(ch, CNT), 4) & ON))
+                done[ch] = tick;
+    }
+    CHECK(done[1] && done[0] && done[1] < done[0]);
+    for (unsigned ch = 0; ch < 2; ++ch) {
+        CHECK_EQ(r9(t, dst[ch] - 4, 4), guard);
+        for (unsigned i = 0; i < words; ++i)
+            CHECK_EQ(r9(t, dst[ch] + 4 * i, 4), 0x01010101u * (i + 1));
+        CHECK_EQ(r9(t, dst[ch] + 4 * words, 4), guard);
+    }
+}
