@@ -440,7 +440,7 @@ fn a_synthetic_3dsx_lists_and_reads_its_romfs_writes_the_sd_card_and_sees_start_
     assert_eq!(left, 0, "{err}");
 }
 
-fn boss_check(a: &mut Asm, d: &mut Data, offset: u32, wanted: u32) {
+fn check_reply_word(a: &mut Asm, d: &mut Data, offset: u32, wanted: u32) {
     a.ldr(0, 5, 0x80 + offset);
     a.ldr(1, 4, d.slot(wanted));
     a.emit(0xE150_0001);
@@ -453,14 +453,14 @@ fn boss_prop(a: &mut Asm, d: &mut Data, session: u32, id: u32, value: u32, put: 
     let op = if put { 0x0014 } else { 0x0016 };
     let cmd = d.words(&[(op << 16) | 0x82, id, 4, desc, buffer]);
     a.send(session, d.slot(cmd), 5);
-    boss_check(a, d, 0, (op << 16) | if put { 0x42 } else { 0x82 });
-    boss_check(a, d, 4, 0);
+    check_reply_word(a, d, 0, (op << 16) | if put { 0x42 } else { 0x82 });
+    check_reply_word(a, d, 4, 0);
     if !put {
-        boss_check(a, d, 8, 4);
+        check_reply_word(a, d, 8, 4);
     }
     let offset = if put { 8 } else { 12 };
-    boss_check(a, d, offset, desc);
-    boss_check(a, d, offset + 4, buffer);
+    check_reply_word(a, d, offset, desc);
+    check_reply_word(a, d, offset + 4, buffer);
     a.ldr(0, 4, buffer - DATA);
     a.ldr(1, 4, d.slot(value));
     a.emit(0xE150_0001);
@@ -488,11 +488,11 @@ fn boss_property_probe(rejected: Option<(u32, u32, u32)>) -> Vec<u8> {
     a.emit(0xE1A0_6001);
     for reg in [7, 8] {
         a.send(6, d.slot(open), 5);
-        boss_check(&mut a, &mut d, 4, 0);
+        check_reply_word(&mut a, &mut d, 4, 0);
         a.ldr(reg, 5, 0x8C);
         a.send(reg, d.slot(init), 5);
-        boss_check(&mut a, &mut d, 0, 0x0001_0040);
-        boss_check(&mut a, &mut d, 4, 0);
+        check_reply_word(&mut a, &mut d, 0, 0x0001_0040);
+        check_reply_word(&mut a, &mut d, 4, 0);
     }
     a.emit(0xE157_0008);
     a.branch(0, false, "fail");
@@ -633,6 +633,122 @@ fn lifted_boss_properties_stop_when_not_written_in_that_session() {
         Some((0x0016, 4, 4)),
         "BOSS property has not been written in this session",
     );
+}
+
+fn y2r_weight_probe() -> Vec<u8> {
+    let mut d = Data::default();
+    let srv = d.put(b"srv:\0");
+    let name = name_words("y2r:u");
+    let open = d.words(&[0x0005_0100, name[0], name[1], 5, 0]);
+    let ready = d.put(b"Y2R READY\n");
+    let done = d.put(b"Y2R WEIGHTS OK\n");
+    let get = d.words(&[0x0025_0000]);
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, d.slot(srv));
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    a.send(6, d.slot(open), 5);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(7, 5, 0x8C);
+    a.ldr(0, 4, d.slot(ready));
+    a.mov(1, 10);
+    a.svc(0x3D);
+    for base in [0x0001_0000, 0x0011_0010] {
+        let weights: [u32; 8] = std::array::from_fn(|i| base + (i as u32) * 0x0002_0002);
+        let mut set = vec![0x0024_0200];
+        set.extend(weights);
+        let set = d.words(&set);
+        a.send(7, d.slot(set), 9);
+        check_reply_word(&mut a, &mut d, 0, 0x0024_0040);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        let sentinel = d.slot(0xBBAB_CDDC);
+        a.ldr(0, 4, sentinel);
+        a.str(0, 5, 0xA8);
+        a.send(7, d.slot(get), 1);
+        check_reply_word(&mut a, &mut d, 0, 0x0025_0240);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        for (i, weight) in weights.into_iter().enumerate() {
+            check_reply_word(&mut a, &mut d, 8 + (i as u32) * 4, weight);
+        }
+        check_reply_word(&mut a, &mut d, 40, 0xBBAB_CDDC);
+    }
+    a.ldr(0, 4, d.slot(done));
+    a.mov(1, 15);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("fail");
+    a.mov(0, 1);
+    a.svc(0x3C);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    d.align();
+    x3dsx(&X3dsxSpec {
+        code: a.finish(),
+        data: d
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_lifted_3dsx_round_trips_y2r_dithering_weights() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("3ds-y2r-weight-roundtrip");
+    let project = root.join("probe");
+    std::fs::create_dir_all(&project).expect("create project");
+    let image = root.join("probe.3dsx");
+    relift_cache::write_if_changed(&image, &y2r_weight_probe()).expect("write authored fixture");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("input path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains(", 0 not lifted"),
+        "{err}"
+    );
+    let host = cache.join("projects/probe/build/host");
+    let out = relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .output()
+        .expect("run lifted Y2R probe");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("Y2R READY"), "{stdout}\n{stderr}");
+    assert!(stdout.contains("Y2R WEIGHTS OK"), "{stdout}\n{stderr}");
+    assert!(out.status.success(), "{stdout}\n{stderr}");
 }
 
 fn camera_idle_status_probe() -> Vec<u8> {

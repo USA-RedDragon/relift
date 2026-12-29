@@ -390,7 +390,8 @@ typedef struct ctr_process {
     const rl_3ds_identity *identity;
     const char *const *allowed;
     uint32_t allowed_count;
-    uint32_t y2r_coefficients[4];
+    uint32_t y2r_coefficients[4], y2r_dithering_weights[8];
+    bool y2r_dithering_weights_written;
     uint8_t y2r_formats[4], y2r_format_written;
     uint16_t y2r_width, y2r_lines, y2r_alpha;
     bool y2r_alpha_written, y2r_coefficients_written;

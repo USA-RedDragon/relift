@@ -1039,6 +1039,17 @@ The [camera command table](https://3dbrew.org/wiki/Camera_Services) gives the wi
 - `cam:u:0x0022` (SetEffect): check the result and state retention for undocumented effect values and empty or out-of-range target masks.
 - `cam:u:0x0025` (SetOutputFormat): check the result and state retention for undocumented format values and empty or out-of-range target masks, then verify the image format after starting capture and after finalizing and reinitializing.
 
+#### Y2R register and conversion measurements
+
+Use authored guest-memory inputs, without camera or microphone access. Record the SVC transport result separately from the IPC header, service Result, output words and guards.
+
+| IPC row ID | Missing console behavior |
+| --- | --- |
+| `y2r:u:0x0024, 0x0025` | Read across fresh open, driver init/finalize/reinit and a second authorized session. Write distinct 16-bit weight lanes, then repeat with high-bit/maximum values; capture each raw reply lane and Result plus the following untouched command word. Compare a fixed guarded synthetic input/output with and without each dither mode, using two weight patterns, to establish masking and actual coefficient effects. |
+| `y2r:u:0x0009–0x000C` | Capture header/Result and raw readback for 0, 1, 2 and upper bits, before/after init, and compare guest-memory converted pixels over repeated runs of the same synthetic input. Distinguish spatial output position from temporal phase. |
+| `y2r:u:0x000D–0x000F` | Observe exact enable readback, event handle copy/reset identity and signal order relative to busy and destination visibility; compare interrupt disabled and enabled. |
+| `y2r:u:0x0027, 0x0028, 0x002B, 0x002C` | Record busy and copyout state around idle stop, immediate stop after work starts, repeated initialize/finalize, and two authorized handles. Check whether stop/finalize retain parameters, abort pending writes or signal a live event. |
+
 #### Service lifecycle and error measurements
 
 Use only authored clients. Record request and reply words, event state, and any state change across session close and process exit. The [NDM](https://www.3dbrew.org/wiki/NDM_Services), [PTM](https://www.3dbrew.org/wiki/PTM_Services) and [service manager](https://3dbrew.org/wiki/Services) packet tables do not settle these cases. See also the relift [port](docs/coverage/3ds/SRV-PORTS.md) and [notification](docs/coverage/3ds/SRV-NOTIFICATIONS.md) notes.

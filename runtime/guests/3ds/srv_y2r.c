@@ -283,6 +283,20 @@ static int get_standard(ctr_call *k)
     return coefficients_reply(k, presets[index]);
 }
 
+static int dithering_weights(ctr_call *k)
+{
+    if (k->r.id == 0x0024) {
+        memcpy(ctr_p.y2r_dithering_weights, k->cmd + 1, sizeof ctr_p.y2r_dithering_weights);
+        ctr_p.y2r_dithering_weights_written = true;
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    if (!ctr_p.y2r_dithering_weights_written)
+        return ctr_unsupported(k, "default dithering weights");
+    memcpy(k->cmd + 2, ctr_p.y2r_dithering_weights, sizeof ctr_p.y2r_dithering_weights);
+    return ctr_reply(k, CTR_OK, 9);
+}
+
+/// coverage: 3ds/ipc y2r:u:0x0024 y2r:u:0x0025
 /// coverage: 3ds/ipc y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008 y2r:u:0x0010 y2r:u:0x0011 y2r:u:0x0012 y2r:u:0x0013 y2r:u:0x0018 y2r:u:0x001A y2r:u:0x001B y2r:u:0x001C y2r:u:0x001D y2r:u:0x001E y2r:u:0x001F y2r:u:0x0020 y2r:u:0x0021 y2r:u:0x0022 y2r:u:0x0023 y2r:u:0x0026
 static const ctr_cmd commands[] = {
     { 0x0001, "SetInputFormat", format_register },
@@ -308,6 +322,8 @@ static const ctr_cmd commands[] = {
     { 0x0021, "GetStandardCoefficientParams", get_standard },
     { 0x0022, "SetAlpha", geometry_register },
     { 0x0023, "GetAlpha", geometry_register },
+    { 0x0024, "SetDitheringWeightParams", dithering_weights },
+    { 0x0025, "GetDitheringWeightParams", dithering_weights },
     { 0x0026, "StartConversion", start_conversion },
 };
 
@@ -337,6 +353,8 @@ static int y2r_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     case 0x00210040u:
     case 0x00220040u:
     case 0x00230000u:
+    case 0x00240200u:
+    case 0x00250000u:
     case 0x00260000u:
         return ctr_dispatch(c, s, cmd, commands, sizeof commands / sizeof commands[0]);
     default:
