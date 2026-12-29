@@ -161,6 +161,33 @@ TEST(pm4_gfx10_event_write_metadata_flushes)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_event_write_break_batch)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, true, true);
+    CHECK(p != NULL);
+    g_mem[0] = hdr(RL_PM4_SET_CONTEXT_REG, 3);
+    g_mem[1] = 0x8E;
+    g_mem[2] = 15;
+    g_mem[3] = 7;
+    g_mem[4] = hdr(0x46, 1);
+    g_mem[5] = 0x10E;
+    g_mem[6] = hdr(RL_PM4_SET_CONTEXT_REG, 2);
+    g_mem[7] = 0x8E;
+    g_mem[8] = 3;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 9));
+    CHECK(strstr(p->error, "EVENT_WRITE type=14 index=1") != NULL);
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0xA08E), 15);
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0xA08F), 7);
+    g_mem[5] = 0xE;
+    CHECK(rl_orbis_pm4_run(p, BASE, 9));
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0xA08E), 3);
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0xA08F), 7);
+    CHECK_EQ(s.interrupts, 0);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_release_mem_writes_values_and_the_clock)
 {
     memset(g_mem, 0, sizeof g_mem);
