@@ -36,14 +36,18 @@ pub struct Definitions {
 
 impl Definitions {
     pub fn analyze(graph: &Graph) -> Option<Self> {
-        Self::build(graph, None)
+        Self::build(graph, None, false)
     }
 
     pub fn analyze_wave(graph: &Graph, size: WaveSize) -> Option<Self> {
-        Self::build(graph, Some(size))
+        Self::build(graph, Some(size), false)
     }
 
-    fn build(graph: &Graph, size: Option<WaveSize>) -> Option<Self> {
+    pub(super) fn analyze_global_rows(graph: &Graph) -> Option<Self> {
+        Self::build(graph, None, true)
+    }
+
+    fn build(graph: &Graph, size: Option<WaveSize>, global_rows: bool) -> Option<Self> {
         let n = graph.nodes.len();
         if n == 0 || graph.shape != Shape::Acyclic {
             return None;
@@ -68,7 +72,7 @@ impl Definitions {
             visited += 1;
             let node = &graph.nodes[from];
             let mut out = incoming[from];
-            transfer(&mut out, from, &node.inst, size);
+            transfer(&mut out, from, &node.inst, size, global_rows);
             if out[126..128] != incoming[from][126..128] {
                 for def in &mut out[VECTOR..] {
                     if *def != Entry {
@@ -185,13 +189,23 @@ fn compare(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
     };
 }
 
-fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
+fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>, global_rows: bool) {
     let name = i.name();
     let write = Write { node, word: 0 };
     match name {
         "S_ENDPGM" | "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH" | "EXP" => return,
         "S_SENDMSG" if i.raw[0] & 0xffff == 9 => return,
         "V_CMP_EQ_F32" => return compare(state, node, i, size),
+        "V_MADAK_F32"
+        | "V_CVT_I32_F32"
+        | "V_LSHLREV_B32"
+        | "V_MAD_F32"
+        | "V_MAC_F32"
+        | "GLOBAL_LOAD_DWORDX4"
+            if global_rows =>
+        {
+            return vector_write(state, node, i);
+        }
         "V_CNDMASK_B32"
         | "V_MOV_B32"
         | "V_MAC_F32"

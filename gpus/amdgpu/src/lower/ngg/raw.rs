@@ -146,28 +146,27 @@ impl Reads {
     pub fn ready(&self) -> bool {
         self.vector && !self.pending && self.outstanding.is_empty()
     }
-    /// RDNA 2 ISA guide, wait counters: VMEM loads retire VM_CNT in issue order.
+
     pub fn wait_packed(&mut self, i: &Inst) -> Res<()> {
-        let word = i.raw[0];
-        if word & 0x80 != 0 {
+        let Some(vm) = crate::cfg::vmem_wait_count(i) else {
             return unsupported(i, "NGG packed wait reserved bit");
-        }
-        let vm = ((word >> 10) & 0x30) | (word & 15);
-        let complete = self.outstanding.len().saturating_sub(vm as usize);
+        };
+        let complete = self.outstanding.len().saturating_sub(vm);
         self.outstanding.drain(..complete);
-        if word & 0x3f00 == 0 {
+        if i.raw[0] & 0x3f00 == 0 {
             self.pending = false;
         }
         Ok(())
     }
+
+    pub fn push_vector(&mut self, dst: std::ops::Range<usize>) {
+        self.outstanding.push(dst);
+        self.vector = true;
+    }
+
     pub fn check_export(&self, i: &Inst) -> Res<()> {
         for (c, reg) in i.raw[1].to_le_bytes().into_iter().enumerate() {
-            if i.raw[0] & (1 << c) != 0
-                && self
-                    .outstanding
-                    .iter()
-                    .any(|r| r.contains(&usize::from(reg)))
-            {
+            if i.raw[0] & (1 << c) != 0 && self.vector_pending(usize::from(reg)) {
                 return unsupported(i, "NGG missing memory wait for export source");
             }
         }

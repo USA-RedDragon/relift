@@ -315,6 +315,10 @@ fn vertex_branch_loads_a_bounded_descriptor() {
 }
 
 fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String> {
+    ngg_catalog_mode(words, users, config, 0)
+}
+
+fn ngg_catalog_mode(words: &[u32], users: u32, config: u32, mode: u8) -> Result<Catalog, String> {
     let mut h = [0u8; 176];
     h[24..32].copy_from_slice(&72i64.to_le_bytes());
     h[32..40].copy_from_slice(&112i64.to_le_bytes());
@@ -338,7 +342,10 @@ fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String
         (0x2e4, 0),
         (0xc8, 0),
         (0xc9, 0),
-        (0x8a, if users == 6 { 0xc0000 } else { 0 }),
+        (
+            0x8a,
+            u32::from(if users == 6 && mode == 0 { 0xc0 } else { mode }) << 12,
+        ),
         (0x8b, users * 2),
     ]) {
         pair[..4].copy_from_slice(&reg.to_le_bytes());
@@ -796,6 +803,139 @@ fn ngg_table_rows_emit_valid_parameter_metadata() {
         assert!(row.contains(".tables = &ps_tables"), "{row}");
         assert!(!row.contains(",,"), "{row}");
     }
+}
+
+#[test]
+fn ngg_table_parameter_from_indexed_global() {
+    use relift_gpu_amdgpu::Decode;
+
+    let mut words = table_program().to_vec();
+    for (at, pair) in [(15, 7), (17, 7), (27, 6), (54, 6), (59, 6)] {
+        words[at] = (words[at] & !63) | pair;
+    }
+    words.splice(15..15, [0xf404_0205, 0xfa00_0000]);
+    words.splice(
+        120..120,
+        [
+            0xbe90_03ff,
+            0x4000_0000,
+            0x4230_1810,
+            0x3f00_0000,
+            0x7e30_1118,
+            0x3430_3084,
+            0xdc38_8000,
+            0x1408_0018,
+            0xbf8c_3f70,
+        ],
+    );
+    if std::env::var_os("RELIFT_NGG_GLOBAL_FIXTURE").is_some() {
+        words[130] = 0x1312_1110;
+    }
+    words[132] = 0x1716_1514;
+    words[133] = 0xf800_021f;
+    words[134] = 0x1716_1514;
+    words.splice(129..129, [0xd541_0014, 0x03ca_2b14, 0x7e2a_0280]);
+    assert_eq!(words[119], 0xbf8c_3f70);
+    words[119] |= 2;
+    let root = super::Isa::Ps5.decode(&words[15..]).unwrap();
+    assert_eq!(root.name(), "S_LOAD_DWORDX2");
+    assert_eq!(root.field("SBASE"), Some(5));
+    let load = super::Isa::Ps5.decode(&words[126..]).unwrap();
+    assert_eq!(load.name(), "GLOBAL_LOAD_DWORDX4");
+    assert_eq!(load.field("SADDR"), Some(8));
+    assert_eq!(load.field("OFFSET"), Some(0));
+    assert!(ngg_catalog(&table_program(), 4, 2).is_ok());
+    let catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).unwrap();
+    if let Some(path) = std::env::var_os("RELIFT_NGG_GLOBAL_FIXTURE") {
+        let mut catalog = catalog;
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut c = String::new();
+        catalog.emit(&mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+        return;
+    }
+    assert_eq!(catalog.entries.len(), 2);
+    let no_denorm_capability = |spv: &[u32]| {
+        !spv.windows(2)
+            .any(|w| w[0] == 0x0002_0011 && matches!(w[1], 4464 | 4465))
+    };
+    assert!(
+        catalog
+            .entries
+            .values()
+            .all(|(_, spv)| no_denorm_capability(spv)),
+        "GLOBAL declares a hardware denormal capability"
+    );
+    for parameters in catalog.ngg_parameters.values() {
+        assert!(no_denorm_capability(parameters.as_ref().unwrap()));
+    }
+    let subnormal = f32::from_bits(0x0040_0000);
+    let scale = f32::from_bits(0xfe80_0000);
+    assert_eq!(subnormal * scale + 1.0, 0.5);
+    assert_eq!(0.0 * scale + 1.0, 1.0);
+    for mode in [0xf0, 0xd0, 0xe0] {
+        assert!(
+            ngg_catalog_mode(&words, 8, 2, mode)
+                .err()
+                .expect("preserve refusal")
+                .contains("NGG GLOBAL requires FP32 flush mode")
+        );
+    }
+    assert!(
+        catalog
+            .entries
+            .keys()
+            .all(|k| k.tables.unwrap().global == Some((0, 2, 3)))
+    );
+    assert_eq!(catalog.ngg_parameters.len(), 1);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    words[119] |= 1;
+    assert!(
+        ngg_catalog_mode(&words, 8, 2, 0xc0)
+            .err()
+            .unwrap()
+            .contains("unproved attribute source or wait")
+    );
+    words[119] ^= 1;
+    words[125] ^= 1;
+    assert!(
+        ngg_catalog_mode(&words, 8, 2, 0xc0)
+            .err()
+            .unwrap()
+            .contains("unproved row shift")
+    );
+}
+
+#[test]
+fn ngg_table_preserves_nonzero_index_register() {
+    let mut code = table_program();
+    code[70] |= 4;
+    code[90] |= 4;
+    assert!(ngg_catalog(&code, 4, 2).is_ok());
+    for reg in [5, 8, 10] {
+        code[70] = 0xd501_0000 | reg;
+        code[90] = (code[90] & !255) | reg;
+        let error = ngg_catalog(&code, 4, 2)
+            .err()
+            .expect("index collision refusal");
+        assert!(
+            [
+                "NGG table proof: Index",
+                "NGG table proof: Escape",
+                "packed fetch overwrites index"
+            ]
+            .iter()
+            .any(|why| error.contains(why)),
+            "v{reg}: {error}"
+        );
+    }
+    code[70] = 0xd501_0004;
+    code[90] = (code[90] & !255) | 4;
+    code[64] = (code[64] & !0xff00) | (4 << 8);
+    let error = ngg_catalog(&code, 4, 2)
+        .err()
+        .expect("future selector clobber");
+    assert!(error.contains("NGG table proof: Index"), "{error}");
 }
 
 #[test]

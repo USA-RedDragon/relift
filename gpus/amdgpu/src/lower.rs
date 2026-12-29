@@ -252,7 +252,7 @@ pub fn lower_ngg_window(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, None, 0, ngg::Parameters::Legacy)
+    ngg::lower(program, options, None, 0, ngg::Parameters::Legacy, false)
 }
 
 /// Lower a normalized NGG stream, never an unproved guest stream.
@@ -273,7 +273,14 @@ pub fn lower_ngg_packed(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, Some(count), 0, ngg::Parameters::Legacy)
+    ngg::lower(
+        program,
+        options,
+        Some(count),
+        0,
+        ngg::Parameters::Legacy,
+        false,
+    )
 }
 
 /// The same proven NGG stream, retaining every densely exported parameter.
@@ -289,7 +296,7 @@ pub fn lower_ngg_parameters(
         return Err(LowerError::Unsupported("NGG parameter launch".into()));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, packed, 0, ngg::Parameters::Dense)
+    ngg::lower(program, options, packed, 0, ngg::Parameters::Dense, false)
 }
 
 /// Lower the exact rectangle output layout, PARAM0 vec4 and PARAM1 vec2.
@@ -306,7 +313,14 @@ pub fn lower_ngg_rectangle_parameters(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, packed, 0, ngg::Parameters::RectangleXy)
+    ngg::lower(
+        program,
+        options,
+        packed,
+        0,
+        ngg::Parameters::RectangleXy,
+        false,
+    )
 }
 
 pub use ngg::Parameters as NggParameters;
@@ -329,7 +343,25 @@ pub fn lower_ngg_constants(
         return Err(LowerError::Unsupported("NGG constant table launch".into()));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, Some(count), constants, layout)
+    ngg::lower(program, options, Some(count), constants, layout, false)
+}
+
+pub fn lower_ngg_global_rows(
+    program: &[Inst],
+    options: &Options,
+    count: u32,
+    all_params: bool,
+) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
+    if options.stage != Stage::Geometry || options.user_sgprs != 8 || !(1..=4).contains(&count) {
+        return Err(LowerError::Unsupported("NGG GLOBAL packed launch".into()));
+    }
+    validate_target(Isa::Ps5, program, options.stage)?;
+    let layout = if all_params {
+        ngg::Parameters::Dense
+    } else {
+        ngg::Parameters::Legacy
+    };
+    ngg::lower(program, options, Some(count), 0, layout, true)
 }
 
 fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), LowerError> {

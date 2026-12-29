@@ -10,6 +10,8 @@ mod constants;
 use constants::Constants;
 pub(crate) use constants::matrix_alu;
 pub use constants::{Constant, ConstantSource};
+mod global;
+pub use global::{GlobalRows, trace_global_rows};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Field {
     pub read: usize,
@@ -106,6 +108,23 @@ struct Trace<'a> {
 }
 
 pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<FetchPlan>> {
+    trace(g, user_base, user_count, None)
+}
+
+pub fn trace_global_fetches(g: &Graph) -> std::result::Result<(GlobalRows, FetchPlan), String> {
+    let global = trace_global_rows(g)?;
+    let plan = trace(g, 12, 4, Some(global.root))
+        .map_err(|e| format!("NGG table proof: {e}"))?
+        .ok_or("NGG table proof absent")?;
+    Ok((global, plan))
+}
+
+fn trace(
+    g: &Graph,
+    user_base: u8,
+    user_count: u8,
+    global_root: Option<usize>,
+) -> Result<Option<FetchPlan>> {
     let Some(first) = g
         .nodes
         .iter()
@@ -123,7 +142,12 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
         }),
         Control,
     )?;
-    let d = Definitions::analyze(g).ok_or(Control)?;
+    let d = if global_root.is_some() {
+        Definitions::analyze_global_rows(g)
+    } else {
+        Definitions::analyze(g)
+    }
+    .ok_or(Control)?;
     let exec = [126, 127].map(|r| d.before(first, Scalar(r)));
     let [Write { node, word: 0 }, Write { node: hi, word: 1 }] = exec else {
         return Err(Exec);
@@ -158,6 +182,10 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
     require((1..=4).contains(&count), Count)?;
     let mut fetches = Vec::with_capacity(count);
     for (at, x) in g.nodes.iter().enumerate().skip(first) {
+        if global_root == Some(at) {
+            t.used.insert(at);
+            continue;
+        }
         let i = x.inst;
         match i.name() {
             "S_WAITCNT" if matrix && i.raw[0] & 0x3f00 == 0 => t.constants.wait(),
@@ -203,7 +231,7 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
     if matrix {
         t.constants.finish()?;
     }
-    t.closed(&fetches)?;
+    t.closed(&fetches, global_root.is_some())?;
     Ok(Some(FetchPlan {
         remove: t.used.into_iter().collect(),
         reads: t.reads,
@@ -346,15 +374,15 @@ impl Trace<'_> {
         };
         self.extract(n, reg, shift, width)
     }
-    fn index(&mut self, at: usize) -> Result<Field> {
+    fn index(&mut self, at: usize, vaddr: u8) -> Result<Field> {
         self.check_exec(at)?;
-        let n = self.writer(at, Vector(0), "V_CNDMASK_B32", Index)?;
+        let n = self.writer(at, Vector(vaddr), "V_CNDMASK_B32", Index)?;
         self.check_exec(n)?;
         let i = self.inst(n);
         let pair = self.reg(n, "SRC2")?;
         require(
             pair.is_multiple_of(2)
-                && i.raw[0] == 0xd5010000
+                && i.raw[0] == 0xd5010000 | u32::from(vaddr)
                 && i.raw[1] == (u32::from(pair) << 18 | 261 << 9 | 264),
             Index,
         )?;
@@ -440,7 +468,7 @@ impl Trace<'_> {
     fn fetch(&mut self, at: usize, ordinal: usize) -> Result<Fetch> {
         let i = self.inst(at);
         require(
-            matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e000ff == 0,
+            matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e00000 == 0,
             Unsupported,
         )?;
         let descriptor_read = ordinal + self.attribute_reads();
@@ -457,7 +485,7 @@ impl Trace<'_> {
                 Descriptor,
             )?;
         }
-        let index = self.index(at)?;
+        let index = self.index(at, i.raw[1] as u8)?;
         let soffset = self.extract(at, self.reg(at, "SOFFSET")?, 14, 12)?;
         let replacement = self.replacement(at, base + 3, read.at)?;
         let origin = read.dynamic.ok_or(Order)?;
@@ -476,7 +504,7 @@ impl Trace<'_> {
             if_false: 8,
         })
     }
-    fn closed(&self, fetches: &[Fetch]) -> Result<()> {
+    fn closed(&self, fetches: &[Fetch], global: bool) -> Result<()> {
         for (at, node) in self.g.nodes.iter().enumerate().skip(self.first) {
             if self.used.contains(&at)
                 || fetches.iter().any(|f| f.at == at)
@@ -487,6 +515,15 @@ impl Trace<'_> {
             let i = node.inst;
             match i.name() {
                 "S_WAITCNT" | "S_NOP" | "S_ENDPGM" => {}
+                "GLOBAL_LOAD_DWORDX4"
+                | "S_MOV_B32"
+                | "V_MADAK_F32"
+                | "V_CVT_I32_F32"
+                | "V_LSHLREV_B32"
+                | "V_MAD_F32"
+                | "V_MAC_F32"
+                | "V_MOV_B32"
+                    if global => {}
                 "EXP" => {
                     require(i.field("COMPR") == Some(0), Escape)?;
                     for (c, v) in i.raw[1].to_le_bytes().into_iter().enumerate() {

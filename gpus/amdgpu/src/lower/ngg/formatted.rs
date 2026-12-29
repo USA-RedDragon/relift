@@ -12,14 +12,19 @@ pub(super) fn packed(
     vertex: &mut Vec<Inst>,
 ) -> Res<()> {
     let args = i.raw[1];
-    if slot >= count || args & !0xff00 != ((8 + 5 * count + slot) << 24 | (2 + slot) << 16) {
+    let index = args & 255;
+    if slot >= count
+        || matches!(index, 5 | 8)
+        || args & !0xffff != ((8 + 5 * count + slot) << 24 | (2 + slot) << 16)
+    {
         return unsupported(i, "NGG packed fetch slot");
     }
     let check = Isa::Ps5
-        .decode(&[i.raw[0], (args & 0xffffff) | 0x80000005])
+        .decode(&[i.raw[0], (args & 0xffff00) | 0x80000005])
         .expect("direct index");
     let (_, dst) = indexed(&check, (1 << count) - 1)?;
-    if slot + 1 < count && [0, 5, 8].iter().any(|r| dst.contains(r))
+    if slot + 1 < count && [5, 8].iter().any(|r| dst.contains(r))
+        || reads.vector_pending(index as usize)
         || !reads.consume(&check, defined)?
     {
         return unsupported(i, "NGG packed fetch overwrites index");
@@ -31,9 +36,10 @@ pub(super) fn packed(
     );
     vertex.push(
         Isa::Ps5
-            .decode(&[0x02001105])
-            .expect("v_cndmask_b32 v0, v5, v8, vcc_lo"),
+            .decode(&[0x02001105 | index << 17])
+            .expect("v_cndmask_b32 vaddr, v5, v8, vcc_lo"),
     );
+    defined[index as usize] = true;
     vertex.push(*i);
     Ok(())
 }

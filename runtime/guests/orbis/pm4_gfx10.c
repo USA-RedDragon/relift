@@ -880,6 +880,8 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     if (p->index_type_invalid)
         rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
     uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
+    if (d->opcode == RL_PM4_DRAW_INDEX_2 && type == 0x400u)
+        type = 0;
     if (type & (1u << 14))
         rl_orbis_pm4_fail(p, k, "unsupported VGT_INDEX_TYPE[14]");
     if (type > 2)

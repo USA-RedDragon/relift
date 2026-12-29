@@ -1043,6 +1043,10 @@ impl Tx {
         (base, len)
     }
 
+    pub(super) fn window_words(&mut self) -> u32 {
+        self.m.emit(op::ARRAY_LENGTH, self.u32t, &[self.mem, 0])
+    }
+
     fn record_miss(&mut self, miss: u32, addr: u32, size: u32) {
         let _ = self.when(miss, |t| {
             let index = t.cu(38);
@@ -1700,6 +1704,10 @@ pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Point)
 }
 
+pub(super) fn lower_global_rows(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    translate(p, o, Variant::GlobalRows)
+}
+
 /// Mesa d31140da ac_nir_lower_ps_late.c packs signed pairs for compressed
 /// GFX10 exports. ac_shader_util.c selects this format for matching SNORM16
 /// targets without blending. Require both pairs from PKNORM: raw -32768
@@ -1876,6 +1884,7 @@ pub fn lower_ps5_distance(p: &[Inst], o: &Options, reg: u8, cull: bool) -> Res<V
 }
 
 enum Variant {
+    GlobalRows,
     Distance(u8, bool),
     Default,
     Param1Xy,
@@ -2160,6 +2169,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         && (quad
             || center
             || matches!(variant, Variant::Matrix(_))
+            || matches!(variant, Variant::GlobalRows)
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
@@ -2306,6 +2316,19 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     End::Stop
                 }
                 "S_CODE_END" => End::RanOff,
+                "V_LSHLREV_B32" if matches!(variant, Variant::GlobalRows) => {
+                    let lane = t.cu(0);
+                    let row = t.vreg((i.raw[0] >> 9) & 255, lane);
+                    let valid = t.testk(op::U_LESS_THAN, row, 1 << 28);
+                    let bits = t.selk(valid, 0, 0x0800_0000);
+                    t.fault(bits);
+                    t.inst(i)?;
+                    End::Next
+                }
+                "GLOBAL_LOAD_DWORDX4" if matches!(variant, Variant::GlobalRows) => {
+                    t.global_snapshot(i)?;
+                    End::Next
+                }
                 "S_BRANCH" => End::Jump(block_of(target(p, &layout, k)?)),
                 _ if is_branch(name) => {
                     let c = t.branch_cond(i)?;

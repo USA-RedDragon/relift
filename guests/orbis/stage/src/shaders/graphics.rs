@@ -507,7 +507,19 @@ impl Catalog {
                 options.float_mode = (mode >> 12) as u8;
                 options.ieee = mode & (1 << 23) != 0;
             }
+            let global = tables.is_some_and(|table| table.global.is_some());
+            if global {
+                options.float_mode = (mode >> 12) as u8;
+            }
             let lower = |layout| {
+                if let (Some(count), true) = (packed, global) {
+                    return relift_gpu_amdgpu::lower::lower_ngg_global_rows(
+                        &normalized,
+                        &options,
+                        count,
+                        matches!(layout, ParameterLayout::Dense),
+                    );
+                }
                 if let Some(table) = constants {
                     return relift_gpu_amdgpu::lower::lower_ngg_constants(
                         &normalized,

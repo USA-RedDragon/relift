@@ -200,6 +200,38 @@ impl Tx {
         }
     }
 
+    pub(super) fn global_snapshot(&mut self, i: &Inst) -> Res<()> {
+        let source = self.mfield(i, "ADDR")?;
+        let dst = self.mfield(i, "VDST")?;
+        let lane = self.cu(0);
+        let offset = self.vreg(source, lane);
+        let base = self.load_word(24);
+        let size = self.load_word(25);
+        let enough = self.testk(op::U_GREATER_THAN_EQUAL, size, 16);
+        let rest = self.opk(op::I_SUB, size, 16);
+        let fits = self.test(op::U_LESS_THAN_EQUAL, offset, rest);
+        let a = self.op(op::I_ADD, base, offset);
+        let no_wrap = self.test(op::U_GREATER_THAN_EQUAL, a, base);
+        let align = self.opk(op::BITWISE_AND, a, 3);
+        let align = self.testk(op::I_EQUAL, align, 0);
+        let word = self.opk(op::SHIFT_RIGHT_LOGICAL, a, 2);
+        let length = self.window_words();
+        let room = self.testk(op::U_GREATER_THAN_EQUAL, length, 4);
+        let last = self.opk(op::I_SUB, length, 4);
+        let in_buffer = self.test(op::U_LESS_THAN_EQUAL, word, last);
+        let valid = [fits, no_wrap, align, room, in_buffer]
+            .into_iter()
+            .fold(enough, |valid, condition| self.and_b(valid, condition));
+        let bits = self.selk(valid, 0, 0x0800_0000);
+        self.fault(bits);
+        for c in 0..4 {
+            let at = self.opk(op::I_ADD, word, c);
+            let value = self.window_load(at, valid);
+            self.set_vreg(dst + c, lane, value);
+        }
+        Ok(())
+    }
+
     fn global(&mut self, i: &Inst) -> Res<()> {
         let wide = global_atomic_x2(i);
         if matches!(

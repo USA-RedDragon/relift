@@ -9,6 +9,7 @@
 //! radv_shader_args.c:226,245-249,871-881; radv_nir_lower_vs_inputs.c:65-82).
 
 mod formatted;
+mod global;
 mod matrix;
 mod raw;
 use super::tx::{Res, unsupported};
@@ -139,7 +140,13 @@ pub(super) fn lower(
     packed: Option<u32>,
     constants: u32,
     layout: Parameters,
+    global: bool,
 ) -> Res<(Vec<u32>, Option<RawWindow>)> {
+    if global && o.float_mode != 0xc0 {
+        return Err(LowerError::Unsupported(
+            "NGG GLOBAL requires FP32 flush mode".into(),
+        ));
+    }
     if o.known_answer
         || o.workgroup.is_some()
         || o.user_sgprs > 32
@@ -168,6 +175,7 @@ pub(super) fn lower(
     let users = packed.map_or(o.user_sgprs, |count| 6 * count);
     let mut slot = 0;
     let mut matrix = matrix::Matrix::default();
+    let mut global_rows = global::Rows::new();
     for (n, i) in p.iter().enumerate() {
         if n < skip {
             continue;
@@ -175,9 +183,11 @@ pub(super) fn lower(
         if packed.is_some() && wave.vertices && i.name() == "S_WAITCNT" {
             matrix.wait(i);
             reads.wait_packed(i)?;
-            if reads.window.is_some() && !wave.position {
+            if reads.window.is_some() && (global || !wave.position) {
                 vertex.push(*i);
-                suffix = vertex.len();
+                if !global && !wave.position {
+                    suffix = vertex.len();
+                }
                 continue;
             }
         }
@@ -225,6 +235,17 @@ pub(super) fn lower(
                 continue;
             }
             if let Some(count) = packed {
+                if global
+                    && global_rows.consume(
+                        i,
+                        &mut reads,
+                        slot < count,
+                        &mut defined,
+                        &mut vertex,
+                    )?
+                {
+                    continue;
+                }
                 match i.name() {
                     "BUFFER_LOAD_FORMAT_XY"
                     | "BUFFER_LOAD_FORMAT_XYZ"
@@ -339,6 +360,9 @@ pub(super) fn lower(
                     return unsupported(i, "NGG packed table fetch count");
                 }
                 let mut vertex_options = Options::graphics(Stage::Vertex, users, 0);
+                if global {
+                    vertex_options.float_mode = o.float_mode;
+                }
                 if constants != 0 {
                     if matrix.count != constants {
                         return unsupported(i, "NGG missing packed constants");
@@ -348,7 +372,11 @@ pub(super) fn lower(
                     vertex_options.ieee = o.ieee;
                 }
                 let xy = layout == Parameters::RectangleXy;
+                if global && xy {
+                    return unsupported(i, "NGG GLOBAL rectangle parameters");
+                }
                 let spv = match (constants != 0, xy) {
+                    (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),
                     (false, false) => tx::lower(&vertex, &vertex_options),
                     (false, true) => tx::lower_param1_xy(&vertex, &vertex_options),
                     (true, _) => tx::lower_matrix(&vertex, &vertex_options, xy),

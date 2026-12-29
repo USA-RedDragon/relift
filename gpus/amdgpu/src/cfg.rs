@@ -6,6 +6,12 @@ mod definitions;
 pub mod vertex_tables;
 pub use definitions::{Definition, Definitions, Slot, WaveSize};
 
+pub(crate) fn vmem_wait_count(i: &Inst) -> Option<usize> {
+    let word = i.raw[0];
+    (i.name() == "S_WAITCNT" && word & 0x80 == 0)
+        .then_some((((word >> 10) & 0x30) | (word & 15)) as usize)
+}
+
 pub struct Layout<'a> {
     program: &'a [Inst],
     starts: Vec<usize>,

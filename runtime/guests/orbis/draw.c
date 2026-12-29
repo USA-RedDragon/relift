@@ -939,12 +939,15 @@ static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     return true;
 }
 
-static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, uint32_t limit)
+static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                           uint32_t limit, const uint16_t *snapshot)
 {
     size_t stride = d->index_stride == 4 ? 4 : 2;
     if (d->count > SIZE_MAX / stride || !rl_vkdev_buf_make(j->v, &j->indices, d->count * stride, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, true))
         return rl_orbis_pm4_fail(p, k, "index buffer allocation failed");
-    if (!p->read(d->index_addr, j->indices.map, (size_t)d->count * d->index_stride))
+    if (snapshot)
+        memcpy(j->indices.map, snapshot, (size_t)d->count * sizeof *snapshot);
+    else if (!p->read(d->index_addr, j->indices.map, (size_t)d->count * d->index_stride))
         return rl_orbis_pm4_fail(p, k, "guest index buffer read failed");
     if (d->index_stride == 1) {
         uint8_t *bytes = j->indices.map;
@@ -1588,7 +1591,7 @@ static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
 }
 
 static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_graphics *s,
-                      const uint32_t *abi, uint64_t *base, uint32_t *bytes)
+                      const uint32_t *abi, uint64_t *base, uint32_t *bytes, uint32_t max_vertex)
 {
     uint32_t mask = s->raw_quads;
     if ((s->stage != 2 && s->stage != 3) || (mask >> (s->tables ? s->tables->count : s->user_sgprs / 4)) || (s->stage == 3 && !(mask & (mask - 1))))
@@ -1614,7 +1617,7 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
             uint32_t selector = abi[4 * nattrs + i], offset = abi[5 * nattrs + i];
             if (selector > 1)
                 return rl_orbis_pm4_fail(p, k, "NGG table index selector");
-            if (abi[lo + 2] < (selector ? 1u : 3u))
+            if (abi[lo + 2] <= (selector ? 0u : max_vertex))
                 return rl_orbis_pm4_fail(p, k, "NGG table record count");
             if ((offset & 3) || offset > (UINT64_C(1) << 48) - address - n)
                 return rl_orbis_pm4_fail(p, k, "NGG table scalar offset");
@@ -1644,7 +1647,7 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
 }
 
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                       const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
+                       const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes, uint32_t max_vertex)
 {
     if (!s->tables && s->formatted_fetch && (s->formatted_fetch != 1 || s->stage != 2 || !s->raw_quads))
         return rl_orbis_pm4_fail(p, k, "NGG formatted fetch requires direct V# proof");
@@ -1674,7 +1677,7 @@ static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
             return rl_orbis_pm4_fail(p, k, "VS image span exceeds 32-bit window or wraps guest address");
         n = (uint32_t)span;
     } else if (s->raw_quads) {
-        if (!raw_union(p, k, s, abi, &base, &n))
+        if (!raw_union(p, k, s, abi, &base, &n, max_vertex))
             return false;
     } else {
         if (!s->raw_pair || !s->raw_size_word)
@@ -1703,31 +1706,105 @@ static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
     return true;
 }
 
-bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                          const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
+enum { NGG_TABLE_INDEX_LIMIT = 8190 };
+
+typedef struct table_indices {
+    uint16_t values[NGG_TABLE_INDEX_LIMIT];
+    uint16_t min, max;
+} table_indices;
+
+typedef struct table_global {
+    uint64_t addr;
+    uint32_t bytes;
+} table_global;
+
+bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                               const rl_orbis_vertex_tables *t, const uint32_t *packed, const uint32_t *abi,
+                               uint64_t *address, uint32_t *length)
+{
+    if (!p->ordered_memory || !t || t->version != 3 || t->indexed != 1 ||
+        !t->count || t->count > 4 || t->global_slot >= t->count || t->global_channel > 3 ||
+        !t->global_rows || t->global_rows > 1024)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot metadata or ordering");
+    const uint32_t *descriptor = packed + 4 * t->global_slot;
+    unsigned select = (descriptor[3] >> (3 * t->global_channel)) & 7;
+    if (((descriptor[3] >> 12) & 127) != 56 || (select >= 2 && select < 4))
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index attribute must be RGBA8 UNORM");
+    uint64_t root = abi[2] | ((uint64_t)abi[3] << 32);
+    uint32_t pointer[2];
+    if (!snapshot_read(p, k, d, "NGG GLOBAL pointer", root, 0, 8, pointer))
+        return false;
+    uint64_t addr = pointer[0] | ((uint64_t)pointer[1] << 32);
+    uint32_t bytes = t->global_rows * 16;
+    if (!addr || (addr & 15) || addr > (UINT64_C(1) << 48) - bytes)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot address or alignment");
+    rl_vm *vm = rl_orbis_vm();
+    if (!vm || addr >= vm->size)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
+    rl_vm_block b = rl_vm_query(vm, addr);
+    if (!(b.perm & RL_VM_R) || addr + bytes > b.addr + b.size)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
+    rl_orbis_attachment span = { .address = addr, .pitch = bytes, .storage_rows = 1 };
+    for (unsigned i = 0; i < 8; i++)
+        if (d->color[i].image.bytes_per_pixel && overlaps(&span, &d->color[i].image))
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot overlaps color");
+    if (overlaps_depth(&span, &d->depth))
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot overlaps depth");
+    *address = addr;
+    *length = bytes;
+    return true;
+}
+
+static bool table_index_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                                 table_indices *indices)
+{
+    if (d->opcode != RL_PM4_DRAW_INDEX_2 || d->index_stride != 2 || d->instances != 1 ||
+        d->primitive != RL_ORBIS_PRIM_TRIANGLES || d->restart || !d->count || d->count % 3 ||
+        d->count > NGG_TABLE_INDEX_LIMIT || d->count > d->index_max)
+        return rl_orbis_pm4_fail(p, k, "NGG table indexed draw shape");
+    size_t n = d->count * sizeof indices->values[0];
+    if (!d->index_addr || (d->index_addr & 1) || !rl_orbis_guest_accessible(d->index_addr, n, RL_VM_R) ||
+        !p->read(d->index_addr, indices->values, n))
+        return rl_orbis_pm4_fail(p, k, "NGG table unreadable index span");
+    indices->min = indices->max = indices->values[0];
+    for (unsigned i = 1; i < d->count; i++) {
+        uint16_t value = indices->values[i];
+        if (value < indices->min)
+            indices->min = value;
+        if (value > indices->max)
+            indices->max = value;
+    }
+    return true;
+}
+
+static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes, const table_indices *indices,
+                        table_global *global)
 {
     const rl_orbis_vertex_tables *t = s->tables;
     if (s->formatted_fetch != 2) {
         if (t)
             return rl_orbis_pm4_fail(p, k, "NGG table metadata without table fetch");
-        return raw_window(p, k, d, s, abi, bytes);
+        return raw_window(p, k, d, s, abi, bytes, 2);
     }
     if (p->error[0])
         return false;
     if (!p->ordered_memory)
         return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
-    if (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 || d->count != 3 || d->restart)
+    if (!indices && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 || d->count != 3 || d->restart))
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
-    if (!t || (t->version != 1 && !(t->version == 2 && s->user_sgprs == 6)))
+    if (!t || (t->version != 1 && !(t->version == 2 && s->user_sgprs == 6) && t->version != 3))
         return rl_orbis_pm4_fail(p, k, "NGG table version");
-    bool constants = t->version == 2;
+    bool constants = t->version == 2, global_table = t->version == 3;
     if (constants ? !t->constant_count || t->constant_count > 4 : t->constant_count != 0)
         return rl_orbis_pm4_fail(p, k, "NGG constant count");
+    if (t->indexed > 1 || (indices && !t->indexed))
+        return rl_orbis_pm4_fail(p, k, "NGG table indexed metadata");
     unsigned n = t->count;
     if (!n || n > 4)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
-    if (t->attr_pair != (constants ? 4u : 2u) || t->desc_pair != (constants ? 2u : 0u) ||
-        s->stage != 2 || s->user_sgprs != (constants ? 6u : 4u) ||
+    if (t->attr_pair != 2 * t->version || t->desc_pair != 2 * t->version - 2 || s->user_sgprs != 2 * t->version + 2 ||
+        (global_table ? !indices || !global : t->global_rows != 0) || s->stage != 2 ||
         s->raw_quads != (1u << n) - 1 || s->raw_pair != 1 || s->raw_size_word != 3 ||
         !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || s->raw_base_lshift || s->raw_size_lshift || s->raw_size_rshift)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata");
@@ -1742,14 +1819,13 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     for (unsigned i = 0; i < 4; i++) {
         if (t->dst_sel[i] > 4095)
             return rl_orbis_pm4_fail(p, k, "NGG table literal");
+    }
+    for (unsigned i = 0; i < s->user_sgprs; i++) {
         if (!p->written[RL_PM4_SH][reg + i])
             return rl_orbis_pm4_fail(p, k, "NGG table missing user pair");
     }
-    if (constants && (!p->written[RL_PM4_SH][reg + 4] || !p->written[RL_PM4_SH][reg + 5]))
-        return rl_orbis_pm4_fail(p, k, "NGG table missing user pair");
-    unsigned a_pair = t->attr_pair, d_pair = t->desc_pair;
-    uint64_t attr = abi[a_pair] | ((uint64_t)abi[a_pair + 1] << 32);
-    uint64_t desc = abi[d_pair] | ((uint64_t)abi[d_pair + 1] << 32);
+    uint64_t attr = abi[t->attr_pair] | ((uint64_t)abi[t->attr_pair + 1] << 32);
+    uint64_t desc = abi[t->desc_pair] | ((uint64_t)abi[t->desc_pair + 1] << 32);
     unsigned attr_bytes = 4 * n;
     if (attr > (UINT64_C(1) << 48) - attr_bytes || desc >= (UINT64_C(1) << 48))
         return rl_orbis_pm4_fail(p, k, "NGG table address");
@@ -1777,10 +1853,30 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
         packed[4 * n + i] = (a >> 26) & 1;
         packed[5 * n + i] = (a >> 14) & 4095;
     }
-    if (!raw_window(p, k, d, s, packed, bytes))
+    if (!raw_window(p, k, d, s, packed, bytes, indices ? indices->max : 2))
         return false;
+    uint64_t base = packed[34] | ((uint64_t)packed[35] << 32);
+    if (indices && !rl_orbis_guest_accessible(base, *bytes, RL_VM_R)) {
+        *bytes = 0;
+        return rl_orbis_pm4_fail(p, k, "NGG table unreadable vertex span for indices %u..%u", (unsigned)indices->min,
+                                 (unsigned)indices->max);
+    }
+    if (global_table) {
+        if (!rl_orbis_draw_global_span(p, k, d, t, packed, abi, &global->addr, &global->bytes)) {
+            *bytes = 0;
+            return false;
+        }
+        packed[24] = *bytes;
+        packed[25] = global->bytes;
+    }
     memcpy(abi, packed, sizeof packed);
     return true;
+}
+
+bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
+{
+    return draw_window(p, k, d, s, abi, bytes, NULL, NULL);
 }
 
 static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
@@ -2070,13 +2166,25 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }
     uint32_t raw_bytes = 0, constant_values[64], constant_bytes = 0;
+    table_indices indices;
+    table_global global = { 0 };
+    bool indexed_tables = false;
     if (pair->vertex) {
         for (unsigned i = 0; i < pair->vertex->user_sgprs; i++)
             abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
-        uint64_t root = (uint64_t)abi[0][1] << 32 | abi[0][0];
         const rl_orbis_vertex_tables *table = pair->vertex->tables;
-        if (rl_orbis_draw_window(p, k, d, pair->vertex, abi[0], &raw_bytes) && table && table->constant_count &&
-            rl_orbis_draw_constants(p, k, d, table, root, constant_values)) {
+        indexed_tables = table && table->indexed && d->opcode != RL_PM4_DRAW_INDEX_AUTO;
+        if (indexed_tables) {
+            if (p->error[0])
+                return false;
+            if (!p->ordered_memory)
+                return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
+            if (!table_index_snapshot(p, k, d, &indices))
+                return false;
+        }
+        uint64_t root = (uint64_t)abi[0][1] << 32 | abi[0][0];
+        if (draw_window(p, k, d, pair->vertex, abi[0], &raw_bytes, indexed_tables ? &indices : NULL, &global) && table &&
+            table->constant_count && rl_orbis_draw_constants(p, k, d, table, root, constant_values)) {
             uint64_t base = (uint64_t)abi[0][35] << 32 | abi[0][34];
             uint64_t appendix = base + raw_bytes;
             constant_bytes = 64 * table->constant_count;
@@ -2096,6 +2204,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0,
+                                       .index_snapshot = indexed_tables ? indices.values : NULL,
                                        .raw_appendix = constant_values, .raw_appendix_bytes = constant_bytes };
     if (pair->rectangle_param1) {
         modules.vertex = pair->vertex->rect_param_spv;
@@ -2104,7 +2213,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.vertex = pair->vertex->param_spv;
         modules.vertex_bytes = pair->vertex->param_spv_bytes;
     }
-    if ((!ngg && pair->vertex->requirements) || constant_bytes) {
+    if ((!ngg && pair->vertex->requirements) || constant_bytes || global.bytes) {
         if (!(draw_features & RL_DRAW_VK12))
             return rl_orbis_pm4_fail(p, k, "VS requires Vulkan 1.2");
         const uint32_t *spv = modules.vertex;
@@ -2135,7 +2244,21 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     }
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
-    return rl_orbis_draw_execute(&modules, p, k, d);
+    void *appendix = NULL;
+    if (global.bytes) {
+        appendix = malloc(global.bytes);
+        if (!appendix)
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot allocation failed");
+        if (!p->read(global.addr, appendix, global.bytes)) {
+            free(appendix);
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
+        }
+        modules.raw_appendix = appendix;
+        modules.raw_appendix_bytes = global.bytes;
+    }
+    bool ok = rl_orbis_draw_execute(&modules, p, k, d);
+    free(appendix);
+    return ok;
 }
 
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
@@ -2380,7 +2503,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     bool ok = false;
     const char *reason = "Vulkan draw preparation failed";
     if ((!pair->raw_bytes || upload_raw(j, p, k, pair, l->maxStorageBufferRange)) &&
-        (!d->index_stride || upload_indices(j, p, k, d, l->maxDrawIndexedIndexValue)) && prepare(j, p, k, d, programs, bytes, &cmd)) {
+        (!d->index_stride || upload_indices(j, p, k, d, l->maxDrawIndexedIndexValue, pair->index_snapshot)) &&
+        prepare(j, p, k, d, programs, bytes, &cmd)) {
         rlvk_handle handle = (uintptr_t)cmd;
         rlvk_submit_info submit = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &handle };
         rl_vkdev_guest_queue_lock();
@@ -2403,6 +2527,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 rl_vkdev_read_end();
                 if (fault) {
                     destroy(&j->retired);
+                    if (!i && pair->raw_appendix_bytes && (fault & 0x08000000u))
+                        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL row outside snapshot");
                     if (!i && d->primitive == RL_ORBIS_PRIM_RECTANGLES && (fault & 0x07000000u)) {
                         const char *why = fault & 0x01000000u ? "invalid input W or position" :
                                           fault & 0x02000000u ? "invalid fourth W or position" : "skewed or degenerate corners";

@@ -4919,6 +4919,8 @@ enum graphics_feature {
     GFX_RECTANGLE_VRS_START,
     GFX_PIXEL_ARITHMETIC,
     GFX_TABLES,
+    GFX_INDEXED_TABLES,
+    GFX_INDEXED_GLOBAL,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -5638,7 +5640,60 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
-    if (feature == GFX_TABLES) {
+    if (feature == GFX_INDEXED_GLOBAL) {
+#include "ngg_global_rows.inc"
+        flat[0] = graphics[0];
+        memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
+        flat[1].source = SHADER + 0x300;
+        const uint32_t pixel_pc = flat[1].source >> 8;
+        memcpy(g_data + (WORDS - DATA) + 13 * 4, &pixel_pc, 4);
+        memcpy(g_data + (SHADER - DATA) + 0x300, ps, sizeof ps);
+        const uint32_t state[] = {
+            0xC0017600, 0x8A, (3u << 29) | 0xC0000,
+            0xC0097600, 0x8B, (3u << 16) | 16, 0, 0, DATA + 0xF20, 0, DATA + 0xC00, 0, DATA + 0xC80, 0,
+            0xC0016900, 0x1B1, 2,
+            0xC0017A00, 0x20000243, 0x400,
+            0xC0042700, 6, DATA + 0xE00, 0, 6, 0,
+        };
+        const uint32_t descriptor[][4] = {
+            { DATA + 0xD00, 32 << 16, 3, 0x11038FAC },
+            { DATA + 0xD00, 32 << 16, 3, 0x1104DFAC },
+            { DATA + 0xD00, 32 << 16, 3, 0x11040FAC },
+        };
+        const uint32_t layout[] = { 0, 1 | (12 << 14), 2 | (4 << 14) };
+        const uint16_t ids[] = { 0, 1, 2, 0, 1, 2 };
+        const float pos[3][4] = { { -1, -1, .5f, 1 }, { 3, -1, .5f, 1 }, { -1, 3, .5f, 1 } };
+        const uint32_t colors[3][4] = {
+            { 0, 0, 0, 0x3F800000 },
+            { 0, 0, 0, 0x3F800000 },
+            { 0x00400000, 0xFE800000, 0x3F800000, 0x3F800000 },
+        };
+        const uint64_t base = DATA + 0xF40;
+        memcpy(g_data + 0xC00, descriptor, sizeof descriptor);
+        memcpy(g_data + 0xC80, layout, sizeof layout);
+        memcpy(g_data + 0xE00, ids, sizeof ids);
+        memcpy(g_data + 0xF20, &base, sizeof base);
+        memcpy(g_data + 0xF40, colors, sizeof colors);
+        for (unsigned n = 0; n < 3; n++) {
+            const uint32_t packed = 0x00FF0000;
+            memcpy(g_data + 0xD00 + 32 * n, &packed, sizeof packed);
+            memcpy(g_data + 0xD0C + 32 * n, pos[n], sizeof pos[n]);
+        }
+        memcpy(regs, state, sizeof state);
+        memcpy(regs + sizeof state, commands + prefix + 3, 32);
+        uint32_t length = flat_count + sizeof state / 4 - 3;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        const uint64_t missing = DATA + 0x4000;
+        memcpy(g_data + 0xF20, &missing, sizeof missing);
+        rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(rc > 0 && strstr(out, "NGG GLOBAL unreadable snapshot"));
+        return;
+    }
+    if (feature == GFX_TABLES || feature == GFX_INDEXED_TABLES) {
         {
 #include "ngg_tables.inc"
             flat[0] = graphics[0];
@@ -5670,6 +5725,40 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(regs, tables, sizeof tables);
         memcpy(regs + sizeof tables, commands + prefix, 44);
         uint32_t length = flat_count + sizeof tables / 4;
+        if (feature == GFX_INDEXED_TABLES) {
+            rl_orbis_vertex_tables metadata = *flat[0].tables;
+            metadata.indexed = 1;
+            flat[0].tables = &metadata;
+            uint16_t indices[] = { 0, 1, 2, 0, 1, 2 };
+            memcpy(g_data + 0xE00, indices, sizeof indices);
+            const uint32_t indexed[] = { 0xC0017A00, 0x20000243, 0, 0xC0042700, 6, DATA + 0xE00, 0, 6, 0 };
+            uint8_t *tail = regs + sizeof tables;
+            memcpy(tail, indexed, sizeof indexed);
+            memcpy(tail + sizeof indexed, commands + prefix + 3, 32);
+            length += 6;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            const uint32_t request = 0x400, other = 0x401;
+            memcpy(tail + 8, &request, 4);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            memcpy(tail + 8, &other, 4);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc > 0 && strstr(out, "unsupported VGT_INDEX_TYPE"));
+            memcpy(tail + 8, &request, 4);
+            indices[5] = 3;
+            memcpy(g_data + 0xE00, indices, sizeof indices);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc > 0 && strstr(out, "NGG table record count"));
+            indices[5] = 2;
+            memcpy(g_data + 0xE00, indices, sizeof indices);
+            metadata.indexed = 0;
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc > 0 && strstr(out, "NGG table draw shape"));
+            return;
+        }
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
         rc = in_child(run_it, &a, out, sizeof out);
         if (rc != 33)
@@ -7645,6 +7734,16 @@ TEST(orbis_gfx10_submit_graphics_vertex_image)
 TEST(orbis_gfx10_submit_graphics_tables)
 {
     submit_graphics(GFX_TABLES);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_tables)
+{
+    submit_graphics(GFX_INDEXED_TABLES);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_global)
+{
+    submit_graphics(GFX_INDEXED_GLOBAL);
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)

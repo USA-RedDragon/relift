@@ -11,6 +11,9 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
 
 bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                           const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes);
+bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                               const rl_orbis_vertex_tables *t, const uint32_t *packed, const uint32_t *abi,
+                               uint64_t *address, uint32_t *length);
 
 bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64]);
@@ -40,6 +43,7 @@ typedef struct rl_orbis_draw_programs {
     const rl_orbis_texture *texture;
     uint32_t raw_bytes;
     uint32_t packed_wave;
+    const uint16_t *index_snapshot;
     const void *raw_appendix;
     uint32_t raw_appendix_bytes;
 } rl_orbis_draw_programs;
