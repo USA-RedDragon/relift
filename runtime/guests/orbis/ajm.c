@@ -9,11 +9,14 @@ void rl_orbis_ajm_reset(void)
 {
     pthread_mutex_lock(&lock);
     contexts = registered = 0;
+    rl_orbis_ajm_ps4_reset();
     pthread_mutex_unlock(&lock);
 }
 
 uint64_t h_sceAjmInitialize(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmInitialize");
     if (k->a[0] || !k->a[1] || !rl_orbis_guest_accessible(k->a[1], 4, RL_VM_W))
         rl_orbis_stop("orbis-ajm", "sceAjmInitialize: unsupported options or invalid output");
     pthread_mutex_lock(&lock);
@@ -30,6 +33,8 @@ uint64_t h_sceAjmInitialize(rl_orbis_call *k)
 
 uint64_t h_sceAjmModuleRegister(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmModuleRegister");
     uint32_t id = (uint32_t)k->a[0];
     if (!id || id > 32 || (uint32_t)k->a[1] || k->a[2])
         rl_orbis_stop("orbis-ajm", "sceAjmModuleRegister: unsupported context, codec or reserved word");
@@ -73,6 +78,8 @@ static const char *ajm_context_class(uint32_t id, uint32_t codec, bool *active)
 
 uint64_t h_sceAjmFinalize(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmFinalize");
     rl_orbis_stop("orbis-ajm", "sceAjmFinalize: context=%s", ajm_context_class(k->a[0], 0, NULL));
 }
 
@@ -106,6 +113,8 @@ static const char *ajm_pointer(uint64_t addr, unsigned perm)
 
 uint64_t h_sceAjmInstanceCreate(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmInstanceCreate");
     uint32_t id = (uint32_t)k->a[0], codec = (uint32_t)k->a[1];
     uint64_t flags = k->a[2];
     unsigned low = flags & 127, fmt = (flags >> 7) & 7;
@@ -121,6 +130,8 @@ uint64_t h_sceAjmInstanceCreate(rl_orbis_call *k)
 
 uint64_t h_sceAjmInstanceDestroy(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmInstanceDestroy");
     rl_orbis_stop("orbis-ajm", "sceAjmInstanceDestroy: context=%s instance=%s; no live decoder",
                   ajm_context_class(k->a[0], 0, NULL), (uint32_t)k->a[1] ? "present" : "zero");
 }
@@ -186,6 +197,8 @@ AJM_NAMED_STOP(sceAjmBatchJobSetResampleParametersEx)
 
 uint64_t h_sceAjmBatchWait(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmBatchWait");
     rl_orbis_stop("orbis-ajm", "sceAjmBatchWait: context=%s batch=%s timeout=%s error=%s; no completed batch",
                   ajm_context_class(k->a[0], 0, NULL), (uint32_t)k->a[1] ? "present" : "zero", (uint32_t)k->a[2] == UINT32_MAX ? "max" : (uint32_t)k->a[2] ? "finite" : "zero",
                   ajm_pointer(k->a[3], RL_VM_W));

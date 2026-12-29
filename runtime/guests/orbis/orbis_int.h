@@ -280,6 +280,8 @@ void rl_orbis_ime_reset(void);
 /** @brief Closes the process's legacy audio output streams. */
 void rl_orbis_audio_out_reset(void);
 void rl_orbis_ajm_reset(void);
+void rl_orbis_ajm_ps4_reset(void);
+uint64_t rl_orbis_ajm_ps4(rl_orbis_call *k, const char *name);
 void rl_orbis_cxx_reset(void);
 
 /** @brief Discards player records when the guest process is finished. */

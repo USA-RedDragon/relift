@@ -76,6 +76,7 @@ sceAjmBatchCancel
 sceAjmBatchInitialize
 sceAjmBatchJobClearContext
 sceAjmBatchJobControl
+sceAjmBatchJobControlBufferRa
 sceAjmBatchJobDecode
 sceAjmBatchJobDecodeSingle
 sceAjmBatchJobDecodeSplit
@@ -83,11 +84,13 @@ sceAjmBatchJobGetResampleInfo
 sceAjmBatchJobGetStatistics
 sceAjmBatchJobInitialize
 sceAjmBatchJobRun
+sceAjmBatchJobRunBufferRa
 sceAjmBatchJobRunSplit
 sceAjmBatchJobSetGaplessDecode
 sceAjmBatchJobSetResampleParameters
 sceAjmBatchJobSetResampleParametersEx
 sceAjmBatchStart
+sceAjmBatchStartBuffer
 sceAjmBatchWait
 sceAjmFinalize
 sceAjmInitialize
