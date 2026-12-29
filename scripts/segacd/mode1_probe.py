@@ -94,6 +94,8 @@ TABLE_DEVICES = frozenset((
     b"PCM", b"reset and LEDs", b"memory control", b"CDC", b"timer", b"communication", b"interrupt mask",
     b"fader", b"CDD clock", b"CDD status", b"CDD command", b"font", b"graphics", b"other gate",
     b"multiple registers", b"unmapped", b"CDD clock: width", b"CDD clock: value not admitted",
+    b"CDD clock: byte even", b"CDD clock: byte odd", b"CDD clock: long fader then clock",
+    b"CDD clock: long clock then status",
 ))
 
 

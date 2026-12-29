@@ -87,10 +87,13 @@ impl Default for StartupDevices {
 fn device_class(addr: u32, size: usize) -> &'static str {
     let end = addr + size as u32 - 1;
     if addr <= 0xff8037 && end >= 0xff8036 {
-        return if addr == 0xff8036 && size == 2 {
-            "CDD clock: value not admitted"
-        } else {
-            "CDD clock: width"
+        return match (addr, size) {
+            (0xff8036, 1) => "CDD clock: byte even",
+            (0xff8037, 1) => "CDD clock: byte odd",
+            (0xff8036, 2) => "CDD clock: value not admitted",
+            (0xff8034, 4) => "CDD clock: long fader then clock",
+            (0xff8036, 4) => "CDD clock: long clock then status",
+            _ => "CDD clock: width",
         };
     }
     if addr >> 1 != end >> 1 || end > 0xff_ffff {
@@ -128,8 +131,9 @@ impl StartupDevices {
             | (0xfe0000..=0xfeffff, 0xfe0000..=0xfeffff)
             | (0xff0000..=0xff0011, 0xff0000..=0xff0011)
             | (0xff2000..=0xff3fff, 0xff2000..=0xff3fff) => return Ok(()),
-            (0xff8036, 0xff8037) if matches!(data, [0, 0 | 4]) => {
-                self.clock_started |= data[1] == 4;
+            (0xff8036, 0xff8036) if data == [0] => return Ok(()),
+            (0xff8036 | 0xff8037, 0xff8037) if matches!(data, [0 | 4] | [0, 0 | 4]) => {
+                self.clock_started |= data.last() == Some(&4);
                 return Ok(());
             }
             (0xff8000..=0xff8033, 0xff8000..=0xff8033) => {}
@@ -667,6 +671,26 @@ mod tests {
     }
 
     #[test]
+    fn cdd_clock_bytes_preserve_lane_and_interrupt_boundaries() {
+        for (port, value) in [(0x8036, 0), (0x8037, 0), (0x8037, 4)] {
+            expect_startup_entry(&[0x13fc, value, 0x00ff, port]);
+            expect_startup_stop(
+                &[0x13fc, value, 0x00ff, port, 0x7000, 0x1039, 0x00ff, port],
+                "hardware or external input",
+            );
+        }
+        expect_startup_stop(
+            &[
+                0x33fc, 0x10, 0x00ff, 0x8032, 0x13fc, 4, 0x00ff, 0x8037, 0x13fc, 0, 0x00ff, 0x8036,
+                0x33fc, 0, 0x00ff, 0x8032, 0x46fc, 0x2300,
+            ],
+            "interrupt",
+        );
+        expect_startup_stop(&[0x13c1, 0x00ff, 0x8037], "unknown register or count");
+        expect_startup_stop(&[0x13fc, 4, 0x00ff, 0x8237], "unmodeled device write");
+    }
+
+    #[test]
     fn cdd_clock_refusals_report_only_categories() {
         let device = "unmodeled device write";
         for (body, boundary, label) in [
@@ -685,10 +709,18 @@ mod tests {
                 device,
                 "CDD clock: value not admitted",
             ),
-            (&[0x13fc, 4, 0x00ff, 0x8037], device, "CDD clock: width"),
-            (&[0x13fc, 0, 0x00ff, 0x8036], device, "CDD clock: width"),
-            (&[0x23fc, 0, 4, 0x00ff, 0x8034], device, "CDD clock: width"),
-            (&[0x23fc, 4, 0, 0x00ff, 0x8036], device, "CDD clock: width"),
+            (&[0x13fc, 1, 0x00ff, 0x8037], device, "CDD clock: byte odd"),
+            (&[0x13fc, 4, 0x00ff, 0x8036], device, "CDD clock: byte even"),
+            (
+                &[0x23fc, 0, 4, 0x00ff, 0x8034],
+                device,
+                "CDD clock: long fader then clock",
+            ),
+            (
+                &[0x23fc, 4, 0, 0x00ff, 0x8036],
+                device,
+                "CDD clock: long clock then status",
+            ),
             (&[0x33fc, 4, 0x00ff, 0x8236], device, "CDD clock"),
         ] {
             let mut evidence = Vec::new();

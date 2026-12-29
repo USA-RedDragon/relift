@@ -39,6 +39,10 @@ class StopTest(unittest.TestCase):
         from mode1_probe import table_lines
 
         for label, boundary in ((b"width", b"unmodeled device write"),
+                                (b"byte even", b"unmodeled device write"),
+                                (b"byte odd", b"unmodeled device write"),
+                                (b"long fader then clock", b"unmodeled device write"),
+                                (b"long clock then status", b"unmodeled device write"),
                                 (b"value not admitted", b"unmodeled device write"),
                                 (b"value unknown", b"unknown register or count")):
             record = b"SCT2\n" + boundary + b"\nCDD clock: " + label + b"\n" + bytes(0x120)
