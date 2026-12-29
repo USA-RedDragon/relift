@@ -154,14 +154,15 @@ static bool config(ajm_job *job, uint64_t flags)
     if (n != 8 || (flags != 0x6001 && flags != 0x4001))
         return false;
     unsigned changes = (shape != 0x7f0) + (session.flags != 0x409) + (out != 8) + (flags != 0x6001);
-    if (changes > 1 || (shape != 0x7f0 && shape != 0x7e0 && shape != 0x590))
+    if (changes > 1)
         return false;
     job->baseline = !changes;
-    if (shape == 0x590) {
+    if (shape == 0x590 || shape == 0x7d0 || shape == 0x810) {
         job->status = 0x80000004;
         job->detail = 0xfffe7960;
+        return true;
     }
-    return true;
+    return shape == 0x7f0 || shape == 0x7e0 || shape == 0x5f0 || shape == 0x9f0;
 }
 
 static bool append(rl_orbis_call *k, bool decode)

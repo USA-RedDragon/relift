@@ -8767,12 +8767,13 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     if (t == 16 && (!AJM_CALL(A_REGISTER, 0x80930009, ctx, 1, 0) ||
                     !AJM_CALL(A_UNREGISTER, 0x8093000d, ctx, 1)))
         return 93;
-    const unsigned char cfg[8] = { 0xfe, 0x70, t == 1 || t == 6 || t == 7 ? 5 : 7,
-        t == 1 ? 0x90 : t == 2 ? 0xe0 : t == 6 || t == 7 ? 0x80 : 0xf0 };
+    static const uint16_t shapes[] = {0x5f0, 0x9f0, 0x7d0, 0x810, 0x830, 0x5f0};
+    unsigned shape = t >= 18 ? shapes[t - 18] : t == 1 ? 0x590 : t == 2 ? 0x7e0 : t == 6 || t == 7 ? 0x580 : 0x7f0;
+    const unsigned char cfg[8] = { 0xfe, 0x70, (unsigned char)(shape >> 8), (unsigned char)shape };
     unsigned length = t == 4 || t == 6 || t == 7 ? 64 : 8;
     rl_st32(mem, A_RESULT + length, 0xabababab);
     if (!instance || !rl_orbis_write(A_CONFIG, cfg, 8) ||
-        !AJM_CALL(A_CONTROL, A_ARENA + 48, A_ARENA, instance, t == 5 ? 0x4001 : 0x6001,
+        !AJM_CALL(A_CONTROL, A_ARENA + 48, A_ARENA, instance, t == 5 || t == 23 ? 0x4001 : 0x6001,
                   A_CONFIG, t == 6 ? 4 : 8, A_RESULT, t == 15 ? 9 : length, 0))
         return 82;
     for (unsigned i = 0; i < 48; ++i)
@@ -8795,8 +8796,9 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
         (void)AJM_CALL(A_START, 0, ctx, A_ARENA, 48, 40, A_ERROR, A_TICKET);
     if (t == 12 && (rl_ld32(mem, A_RESULT) != 0x51515151 || rl_ld32(mem, A_RESULT + 80)))
         return 87;
-    if (t != 12 && (rl_ld32(mem, A_RESULT) != (t == 1 || t == 6 || t == 7 ? 0x80000004u : 0) ||
-        rl_ld32(mem, A_RESULT + 4) != (t == 1 || t == 7 ? 0xfffe7960u : 0) || rl_ld32(mem, A_RESULT + length) != 0xabababab))
+    bool detail = t == 1 || t == 7 || t == 20 || t == 21;
+    if (t != 12 && (rl_ld32(mem, A_RESULT) != (detail || t == 6 ? 0x80000004u : 0) ||
+        rl_ld32(mem, A_RESULT + 4) != (detail ? 0xfffe7960u : 0) || rl_ld32(mem, A_RESULT + length) != 0xabababab))
         return 88;
 #ifdef RL_HOST_ATRAC9
     if (t == 0 || t == 14) {
@@ -8964,12 +8966,18 @@ static void check_ajm_ps4_trial(unsigned t)
 {
     char out[8192];
     int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
-    bool stop = t >= 8 && t != 12;
+    bool stop = (t >= 8 && t <= 15 && t != 12) || t >= 22;
     if (rc != (stop ? 70 : 43))
         fprintf(stderr, "AJM trial %u: %s\n", t, out);
     CHECK_EQ(rc, stop ? 70 : 43);
     if (stop)
-        CHECK(strstr(out, t == 14 ? "sceAjmBatchJobRunBufferRa:" : t == 15 ? "sceAjmBatchJobControlBufferRa:" : "sceAjmBatchStartBuffer:") != NULL);
+        CHECK(strstr(out, t == 14 ? "sceAjmBatchJobRunBufferRa:" : t >= 15 ? "sceAjmBatchJobControlBufferRa:" : "sceAjmBatchStartBuffer:") != NULL);
+}
+
+TEST(orbis_ps4_ajm_four_more_measured_control_shapes)
+{
+    for (unsigned t = 18; t <= 23 && !t_stopped(); ++t)
+        check_ajm_ps4_trial(t);
 }
 
 TEST(orbis_ps4_ajm_measured_jobs_and_arena_lifetime)
