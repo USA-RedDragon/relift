@@ -86,6 +86,50 @@ impl Input {
     }
 }
 
+pub(super) struct Sources<'a> {
+    pub scalar: &'a [bool; 128],
+    pub vector: &'a [bool; 256],
+    pub scc: bool,
+    pub pending_lds: bool,
+}
+
+impl Sources<'_> {
+    pub(super) fn integer(
+        self,
+        t: &mut Tx,
+        [a, b]: [u32; 2],
+        wide: bool,
+        signed: bool,
+        literal: Option<u32>,
+    ) -> Res<[Input; 2]> {
+        let Self {
+            scalar,
+            vector,
+            scc,
+            pending_lds,
+        } = self;
+        let operand = |src, bits| match src {
+            251 if scalar[106] && scalar[107] => Ok(Input::Zero(VCC_LO)),
+            252 => Ok(Input::Zero(EXEC_LO)),
+            253 if scc => Ok(Input::Scc),
+            _ => Input::decode(src, wide, signed, bits, scalar, vector),
+        };
+        let x = if a == 254 {
+            if wide {
+                return stop("64-bit integer compare with LDS_DIRECT");
+            }
+            if pending_lds {
+                return stop("LDS_DIRECT requires S_WAITCNT");
+            }
+            Input::Direct(super::lds::direct(t)?)
+        } else {
+            operand(a, literal)?
+        };
+        let y = operand(b, None)?;
+        Ok([x, y])
+    }
+}
+
 pub(super) fn integer(
     t: &mut Tx,
     word: u32,
@@ -115,24 +159,13 @@ pub(super) fn integer(
     } else {
         (VCC_LO, word & 511, 256 + ((word >> 9) & 255), extra)
     };
-    let operand = |src, bits| match src {
-        251 if scalar[106] && scalar[107] => Ok(Input::Zero(VCC_LO)),
-        252 => Ok(Input::Zero(EXEC_LO)),
-        253 if scc => Ok(Input::Scc),
-        _ => Input::decode(src, wide, signed, bits, scalar, vector),
-    };
-    let x = if a == 254 {
-        if wide {
-            return stop("64-bit integer compare with LDS_DIRECT");
-        }
-        if pending_lds {
-            return stop("LDS_DIRECT requires S_WAITCNT");
-        }
-        Input::Direct(super::lds::direct(t)?)
-    } else {
-        operand(a, literal)?
-    };
-    let y = operand(b, None)?;
+    let [x, y] = Sources {
+        scalar,
+        vector,
+        scc,
+        pending_lds,
+    }
+    .integer(t, [a, b], wide, signed, literal)?;
     if matches!((x, y), (Input::Scalar(_), Input::Scalar(_))) && a != b {
         return stop("multiple scalar compare sources");
     }

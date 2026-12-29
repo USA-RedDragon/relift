@@ -8,8 +8,7 @@ pub(super) fn emit(
     t: &mut Tx,
     word: u32,
     extra: Option<u32>,
-    scalar: &[bool; 128],
-    vector: &[bool; 256],
+    sources: super::compare::Sources<'_>,
 ) -> Res<(usize, usize)> {
     let long = word >> 26 == 0x34;
     let code = if long { word >> 17 & 255 } else { word >> 25 };
@@ -43,11 +42,11 @@ pub(super) fn emit(
     if dst == 0 {
         return stop("carry destination overwrites lane index");
     }
+    let scalar = sources.scalar;
     if carry && (!pair(cin) || !scalar[cin as usize] || !scalar[cin as usize + 1]) {
         return stop("invalid carry input mask");
     }
-    let x = Input::decode(a, false, false, literal, scalar, vector)?;
-    let y = Input::decode(b, false, false, None, scalar, vector)?;
+    let [x, y] = sources.integer(t, [a, b], false, false, literal)?;
     if matches!((x, y), (Input::Scalar(_), Input::Scalar(_))) && a != b {
         return stop("multiple scalar carry sources");
     }

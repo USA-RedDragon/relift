@@ -339,3 +339,106 @@ fn ps4_compute_integer_cmpx_groups() {
     let image = executable(&bytes, data + 0x8000, data + 0x18000, 64 * 256, false);
     run_image("ps4-cs-cmpx", "lifted", &image, None);
 }
+
+#[test]
+fn ps4_compute_carry_inputs() {
+    let data = 2 * synth::BASE as u32 + 0x4000;
+    let mut bytes = vec![0x5au8; 0x28000];
+    let mut put = |offset: usize, words: &[u32]| {
+        for (dst, value) in bytes[offset..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *dst = value.to_le_bytes();
+        }
+    };
+    let mut packets = Vec::new();
+    for index in 0..48usize {
+        let op = 0x25 + (index / 8) as u32;
+        let long = index % 2 != 0;
+        let src = 251 + (index / 2 % 4) as u32;
+        let direct = src == 254;
+        let swapped = long && !direct;
+        let dst = if long { 12 } else { 106 };
+        let mask = match src {
+            251 => 0,
+            254 => 1,
+            _ => 0x8000000180000003u64,
+        };
+        let mut words = vec![0x7e020206, 0xbe88047e, 0xbeea0404, 0xbe8c0404, 0xb7060003];
+        if direct {
+            words.extend([
+                0xbefe0404, 0xbefc03ff, 512, 0xd8340000, 0x100, 0xbf8c0000, 0xbefe0408, 0xbefc03ff,
+                0x20000,
+            ]);
+        }
+        if long {
+            let args = if swapped {
+                256 | (src << 9)
+            } else {
+                src | (256 << 9)
+            };
+            let cin = if op >= 0x28 { dst << 18 } else { 0 };
+            words.extend([0xd2000002 | (op << 17) | (dst << 8), args | cin]);
+        } else {
+            words.push((op << 25) | 0x40000 | src);
+        }
+        words.extend([
+            0x7e060200 | dst,
+            0x7e080200 | (dst + 1),
+            0x7e0a0300,
+            0xe0782000,
+            0x80000200,
+            0xbf8c0000,
+            0xbf810000,
+        ]);
+        let shader = 0x4000 + index * 256;
+        put(shader, &words);
+        let threads = if long { 47 } else { 64 };
+        let tag = if direct { u32::MAX } else { 3 };
+        let mut cmd = dispatch(
+            data + shader as u32,
+            data + 0x8000 + index as u32 * 1024,
+            direct,
+            mask,
+            tag,
+        );
+        cmd[2] = threads;
+        packets.extend(cmd);
+        let mut flags = 0u64;
+        let mut results = Vec::new();
+        for lane in 0..threads {
+            let input = match src {
+                251 | 253 => 1,
+                252 => 0,
+                _ => i64::from(tag),
+            };
+            let (left, right) = if swapped {
+                (i64::from(lane), input)
+            } else {
+                (input, i64::from(lane))
+            };
+            let carry = if op >= 0x28 {
+                ((mask >> lane) & 1) as i64
+            } else {
+                0
+            };
+            let result = match op {
+                0x25 | 0x28 => left + right + carry,
+                0x26 | 0x29 => left - right - carry,
+                _ => right - left - carry,
+            };
+            if u32::try_from(result).is_err() {
+                flags |= 1 << lane;
+            }
+            results.push(result as u32);
+        }
+        for (lane, value) in results.into_iter().enumerate() {
+            put(
+                0x18000 + index * 1024 + lane * 16,
+                &[value, flags as u32, (flags >> 32) as u32, lane as u32],
+            );
+        }
+    }
+    put(0, &[data + 0x80, 0, (packets.len() * 4) as u32]);
+    put(0x80, &packets);
+    let image = executable(&bytes, data + 0x8000, data + 0x18000, 48 * 256, false);
+    run_image("ps4-cs-carry", "lifted", &image, None);
+}

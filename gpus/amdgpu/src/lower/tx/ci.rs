@@ -303,7 +303,13 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<(Vec<u32>, u32)> {
             } else {
                 None
             };
-            let (dst, mask) = carry::emit(&mut t, word, extra, &scalar, &vector)?;
+            let sources = compare::Sources {
+                scalar: &scalar,
+                vector: &vector,
+                scc,
+                pending_lds,
+            };
+            let (dst, mask) = carry::emit(&mut t, word, extra, sources)?;
             vector[dst] |= full[63];
             scalar[mask..mask + 2].fill(true);
             full[mask / 2] = false;
