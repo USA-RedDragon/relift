@@ -281,6 +281,51 @@ static void host_ids(uint32_t u[3], uint32_t g[3], uint32_t *ng)
     *ng = hcred_groups(list, 64);
 }
 
+static void apply_thread_ids(rl_ctx *c)
+{
+    CHECK_EQ(px_sys(c, NR_setgid, 80003, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setuid, 70003, 0, 0, 0), 0);
+    IDS(c, 70001, 70003, 70003, 70003, 80001, 80003, 80003);
+    CHECK_EQ(px_sys(c, NR_setregid, 80003, 80001, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setreuid, 70003, 70001, 0, 0), 0);
+    IDS(c, 70003, 70001, 70001, 70001, 80003, 80001, 80001);
+    CHECK_EQ(px_sys(c, NR_setresgid, UINT64_MAX, 80003, NOID, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setresuid, NOID, 70003, UINT64_MAX, 0), 0);
+    IDS(c, 70003, 70003, 70001, 70003, 80003, 80003, 80001);
+}
+
+TEST(raw_credential_setters_change_only_the_calling_thread_until_repeated)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    uint32_t hu[3], hg[3], hn, au[3], ag[3], an;
+    host_ids(hu, hg, &hn);
+    lx_cred_seed((const uint32_t[3]){ 70001, 70002, 70003 }, (const uint32_t[3]){ 80001, 80002, 80003 },
+                 (const uint32_t[2]){ 17, 90001 }, 2, false);
+    lx_thread *parent = lx_cur();
+    lx_thread earlier = {0}, later = {0};
+    lx_px_clone(&earlier, parent);
+    apply_thread_ids(c);
+    lx_px_clone(&later, parent);
+    struct rl_thread *rt = rl_thread_current();
+    earlier.rt = later.rt = rt;
+    rt->guest = &earlier;
+    IDS(c, 70001, 70002, 70003, 70002, 80001, 80002, 80003);
+    apply_thread_ids(c);
+    lx_thread *threads[] = { &later, &earlier, parent };
+    for (unsigned i = 0; i < 3; ++i) {
+        rt->guest = threads[i];
+        IDS(c, 70003, 70003, 70001, 70003, 80003, 80003, 80001);
+        CHECK_EQ(px_sys(c, NR_getgroups, 2, M, 0, 0), 2);
+        CHECK_EQ(px_rd32(M), 17);
+        CHECK_EQ(px_rd32(M + 4), 90001);
+    }
+    lx_px_end(&earlier);
+    lx_px_end(&later);
+    host_ids(au, ag, &an);
+    CHECK(memcmp(hu, au, sizeof hu) == 0 && memcmp(hg, ag, sizeof hg) == 0 && hn == an);
+}
+
 TEST(an_emulated_root_drops_to_nobody_while_the_host_keeps_relifts_own_ids)
 {
     rl_ctx *c = px_boot();

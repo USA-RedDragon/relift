@@ -39,6 +39,7 @@ enum Matrix {
     MipsPriority,
     SparseSeek,
     Credentials,
+    CredentialSetters,
     ProcessGroups,
     QueuedSignals,
     DirectIpc,
@@ -61,6 +62,15 @@ fn linux_pause_timer() {
         "linux-pause-timer",
         include_bytes!("pause_timer.c"),
         Matrix::Pause,
+    );
+}
+
+#[test]
+fn linux_credential_setters() {
+    check(
+        "linux-credential-setters",
+        include_bytes!("credential_setters.c"),
+        Matrix::CredentialSetters,
     );
 }
 
@@ -157,6 +167,9 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
         );
         let out = relift_proc::command(lifted).output().unwrap();
         assert_eq!(out.status.code(), Some(0), "lifted {name}: {out:?}");
+        if matrix == Matrix::CredentialSetters {
+            assert_eq!(out.stdout, native_bytes, "lifted {name} setter results");
+        }
         if matrix == Matrix::Credentials {
             let skip = if name.starts_with("ppc") || name.starts_with("rv") {
                 24
@@ -199,7 +212,10 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             &["--no-relax"],
         );
     }
-    if matches!(matrix, Matrix::QueuedSignals | Matrix::DirectIpc) {
+    if matches!(
+        matrix,
+        Matrix::QueuedSignals | Matrix::DirectIpc | Matrix::CredentialSetters
+    ) {
         std::fs::remove_dir_all(root).unwrap();
         return;
     }
