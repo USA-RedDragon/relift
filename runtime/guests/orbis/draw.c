@@ -39,6 +39,7 @@ typedef struct draw_job {
     VkExtent3D texture_extent;
     uint32_t texture_layers;
     size_t depth_offset, stencil_offset;
+    bool clear_dcc;
     VkImageAspectFlags depth_aspects;
     uint8_t *texels;
     size_t texture_bytes;
@@ -986,6 +987,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     memcpy(j->staging.map, j->before, bytes);
+    if (j->clear_dcc)
+        memset(j->staging.map, 0, j->depth_offset);
     if (!j->staging.coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = j->staging.memory, .size = UINT64_MAX };
         if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range)))
@@ -2012,6 +2015,26 @@ bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p
     return execute(pair, p, k, d);
 }
 
+static bool dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                      const rl_orbis_draw_programs *programs, bool *clear)
+{
+    const rl_orbis_color *c = &d->color[0];
+    rl_orbis_attachment meta = { .address = c->dcc_base, .pitch = c->dcc_bytes, .storage_rows = 1 };
+    if (overlaps(&meta, &c->image) || overlaps_depth(&meta, &d->depth) ||
+        (programs->texture && overlaps(&meta, &programs->texture->image)))
+        return rl_orbis_pm4_fail(p, k, "DCC metadata overlaps attachment or texture");
+    return rl_orbis_gfx10_dcc_state(p, k, c->dcc_base, c->dcc_bytes, clear);
+}
+static bool dcc_publish(rl_orbis_pm4 *p, const rl_orbis_color *c)
+{
+    uint8_t block[4096];
+    memset(block, 255, sizeof block);
+    for (uint32_t off = 0; off < c->dcc_bytes; off += sizeof block)
+        if (!p->write(c->dcc_base + off, block, sizeof block))
+            return false;
+    return true;
+}
+
 static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
@@ -2129,11 +2152,15 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     }
     if (total > SIZE_MAX)
         return rl_orbis_pm4_fail(p, k, "attachment staging exceeds host address space");
+    bool clear = false;
+    if (d->color[0].dcc_bytes && !dcc_state(p, k, d, pair, &clear))
+        return false;
     draw_job *j = calloc(1, sizeof *j);
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
     j->waves = waves;
+    j->clear_dcc = clear;
     if (pair->texture) {
         const rl_orbis_attachment *tex = &pair->texture->image;
         if (pair->texture->combined && (tex->width > l->maxImageDimension2D || tex->height > l->maxImageDimension2D)) {
@@ -2224,6 +2251,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 ok = true;
                 for (unsigned i = 0; ok && i < j->colors; i++)
                     ok = transfer(p, &d->color[i].image, j->before + j->offsets[i], j->after + j->offsets[i], 0, 0);
+                if (ok && d->color[0].dcc_bytes) {
+                    reason = "DCC metadata write failed";
+                    ok = dcc_publish(p, &d->color[0]);
+                }
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
                     ok = transfer(p, z, j->before + j->depth_offset, j->after + j->depth_offset, 0, 0);

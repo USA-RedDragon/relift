@@ -126,6 +126,8 @@ typedef struct rl_orbis_color {
            RL_ORBIS_R8, RL_ORBIS_RG8 } format;
     rl_orbis_equation rgb, alpha;
     float constants[4];
+    uint64_t dcc_base;
+    uint32_t dcc_bytes;
 } rl_orbis_color;
 
 typedef struct rl_orbis_stencil_face {
@@ -251,6 +253,7 @@ struct rl_orbis_pm4 {
 extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
 
 /** @brief Project a statically proven VS route onto a single Vulkan draw. */
+bool rl_orbis_gfx10_dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t base, uint32_t bytes, bool *clear);
 bool rl_orbis_gfx10_route(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d, unsigned layer, unsigned vp);
 
 /** @brief A command processor for profile, with its register file zeroed; NULL when out of memory. */

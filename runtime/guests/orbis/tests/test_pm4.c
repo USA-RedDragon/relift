@@ -629,7 +629,26 @@ static bool rectangle_write(uint64_t addr, const void *src, size_t n)
 
 #include "blend.frag.inc"
 
-TEST(pm4_gfx10_rectangle_blend_clamp)
+static unsigned dcc_writes, dcc_pages;
+
+static bool dcc_read(uint64_t addr, void *dst, size_t n)
+{
+    if (addr < 0x4000000)
+        return read_mem(addr, dst, n);
+    if (addr != 0x4000000 + 4096 * dcc_pages || n != 4096 || ++dcc_pages == 40)
+        return false;
+    memset(dst, 0, n);
+    return true;
+}
+
+static bool dcc_write(uint64_t addr, const void *src, size_t n)
+{
+    if (addr == BASE + 131072 && n == 4096)
+        dcc_writes++;
+    return rectangle_write(addr, src, n);
+}
+
+static void rectangle_blend(bool dcc)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
@@ -669,11 +688,28 @@ TEST(pm4_gfx10_rectangle_blend_clamp)
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, 0x65010501,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
     };
+    uint32_t *meta = g_mem + 32768;
+    if (dcc) {
+        p->write = dcc_write;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA325, (uint32_t[]){ (BASE + 131072) >> 8 }, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA3A8, (uint32_t[]){ 0 }, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA31E, (uint32_t[]){ 0x180028 }, 1));
+        memset(meta, 255, 4096);
+        meta[1024] = 0x13572468;
+        dcc_writes = 0;
+    }
     const uint32_t blends[] = { 0x65010501, 0x65010504, 0x20010001 };
     const uint32_t results[] = { 0x806020FF, 0x8040209F, 0x804000FF };
-    for (unsigned i = 0; i < 3; i++) {
+    const uint32_t cleared[] = { 0x804000FF, 0x80200080, 0x804000FF };
+    for (unsigned pass = 0; pass < (dcc ? 6u : 3u); pass++) {
+        unsigned i = pass % 3;
+        bool clear = pass >= 3;
+        if (clear)
+            memset(meta, 0, 4096);
         memcpy(g_mem, words, sizeof words);
         g_mem[sizeof words / 4 - 4] = blends[i];
+        if (dcc)
+            g_mem[sizeof words / 4 - 13] = 0x10008028;
         uint32_t *tile = g_mem + 16384;
         for (unsigned j = 0; j < 16384; j++)
             tile[j] = 0x0040403F;
@@ -691,11 +727,49 @@ TEST(pm4_gfx10_rectangle_blend_clamp)
                 uint64_t offset;
                 CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y, 0, &offset));
                 bool hit = x >= 4 && x < 12 && y >= 4 && y < 12;
-                CHECK_EQ(tile[offset / 4], hit ? results[i] : 0x0040403Fu);
+                uint32_t expected = hit ? results[i] : 0x0040403Fu;
+                if (clear && x < 16 && y < 16)
+                    expected = hit ? cleared[i] : 0;
+                CHECK_EQ(tile[offset / 4], expected);
             }
-        fprintf(stderr, "rectangle clamp: %s %#x 64 hits, tile padding preserved\n", rl_vkdev()->name, blends[i]);
+        if (dcc) {
+            CHECK_EQ(dcc_writes, pass + 1);
+            for (unsigned j = 0; j < 1024; j++)
+                CHECK_EQ(meta[j], UINT32_MAX);
+            CHECK_EQ(meta[1024], 0x13572468);
+            meta[1023] = i ? 0xFFFFFFC0 : 0;
+            CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+            CHECK(strstr(p->error, "DCC metadata not expanded"));
+            CHECK_EQ(dcc_writes, pass + 1);
+            CHECK_EQ(meta[1023], i ? 0xFFFFFFC0 : 0);
+            meta[1023] = UINT32_MAX;
+        }
+        fprintf(stderr, "rectangle clamp: %s %#x dcc=%u 64 hits, tile padding preserved\n", rl_vkdev()->name, blends[i], dcc);
+    }
+    if (dcc) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA325, (uint32_t[]){ (BASE + 65536) >> 8 }, 1));
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+        CHECK(strstr(p->error, "DCC metadata overlaps"));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA325, (uint32_t[]){ 0x40000 }, 1));
+        g_mem[sizeof words / 4 - 10] = (3839 << 14) | 2159;
+        p->read = dcc_read;
+        dcc_pages = 0;
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+        CHECK(strstr(p->error, "DCC metadata unreadable"));
+        CHECK_EQ(dcc_pages, 40);
+        CHECK_EQ(dcc_writes, 6);
     }
     rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_rectangle_blend_clamp)
+{
+    rectangle_blend(false);
+}
+
+TEST(pm4_gfx10_rectangle_dcc_expanded)
+{
+    rectangle_blend(true);
 }
 
 static float rectangle_sample(unsigned word)
