@@ -334,6 +334,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xb24e786e2e85b583ull, "sceNpWebApi2CreateUserContext", h_sceNpWebApi2CreateUserContext, "libSceNpWebApi2", RL_ORBIS_HLE_PS5 },
     { 0xb26223edeab3644full, "clock_getres", h_clock_getres, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xb2658492d8b2c86dull, "scePthreadMutexattrDestroy", h_scePthreadMutexattrDestroy, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xb2d96086789cdc97ull, "sceAjmBatchJobInlineBuffer", h_sceAjmBatchJobInlineBuffer, "libSceAjm", RL_ORBIS_HLE_PS4 },
     { 0xb32b18d851d87dfeull, "sceNpTrophy2DestroyContext", h_sceNpTrophy2DestroyContext, "libSceNpTrophy2", RL_ORBIS_HLE_PS5 },
     { 0xb35fffb84f66045cull, "sceAudioOutClose", h_sceAudioOutClose, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
     { 0xb520718403f2cad4ull, "sceAgcDcbSetNumInstances", h_sceAgcDcbSetNumInstances, "libSceAgc", RL_ORBIS_HLE_PS5 },

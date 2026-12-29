@@ -4558,6 +4558,7 @@ sceAjmBatchJobDecodeSplit	relift
 sceAjmBatchJobGetResampleInfo	relift
 sceAjmBatchJobGetStatistics	relift
 sceAjmBatchJobInitialize	relift
+sceAjmBatchJobInlineBuffer	relift
 sceAjmBatchJobRun	relift
 sceAjmBatchJobRunBufferRa	relift
 sceAjmBatchJobRunSplit	relift

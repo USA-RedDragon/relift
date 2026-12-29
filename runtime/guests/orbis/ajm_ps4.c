@@ -145,6 +145,26 @@ static bool buffers(const ajm_job *job, unsigned count)
     return true;
 }
 
+uint64_t h_sceAjmBatchJobInlineBuffer(rl_orbis_call *k)
+{
+    const uint64_t *a = k->a;
+    ajm_job job = {0};
+    job.span[AJM_ARENA] = (ajm_span){ a[0], 24 };
+    job.span[AJM_INPUT] = (ajm_span){ a[1], 11 };
+    job.span[AJM_RESULT] = (ajm_span){ a[3], 8 };
+    uint8_t record[19];
+    uint32_t padded = little(16);
+    uint64_t payload = RL_HOST_BE ? __builtin_bswap64(a[0] + 8) : a[0] + 8;
+    if (a[2] != 11 || (a[0] & 7) || !buffers(&job, AJM_RESULT + 1) ||
+        !rl_orbis_read(a[0], record, 4) || !rl_orbis_read(a[1], record + 8, 11))
+        rl_orbis_stop("orbis-ajm", "sceAjmBatchJobInlineBuffer: unsupported length, alignment or buffers");
+    record[0] = (record[0] & 0xe0) | 7;
+    memcpy(record + 4, &padded, sizeof padded);
+    if (!rl_orbis_write(a[0], record, sizeof record) || !rl_orbis_write(a[3], &payload, sizeof payload))
+        rl_orbis_stop("orbis-ajm", "sceAjmBatchJobInlineBuffer: inaccessible output");
+    return a[0] + 24;
+}
+
 static bool config(ajm_job *job, uint64_t flags)
 {
     const uint8_t *p = job->input;

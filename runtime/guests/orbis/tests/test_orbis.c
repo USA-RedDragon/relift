@@ -346,6 +346,7 @@ static const char *const g_imports[] = {
     "sceAjmBatchJobGetResampleInfo",
     "sceAjmBatchJobGetStatistics",
     "sceAjmBatchJobInitialize",
+    "sceAjmBatchJobInlineBuffer",
     "sceAjmBatchJobRun",
     "sceAjmBatchJobRunSplit",
     "sceAjmBatchJobRunSplitBufferRa",
@@ -8700,7 +8701,7 @@ TEST(orbis_ps5_ajm_additional_jobs_stop_by_exact_import_name)
         CHECK(strstr(out, expected) != NULL);
     }
     uint64_t nid;
-    const char *raw[] = { "dmDybN--Fn8", "ElslOCpOIns", "fFFkk0xfGWs", "7jdAXK+2fMo" };
+    const char *raw[] = { "dmDybN--Fn8", "ElslOCpOIns", "fFFkk0xfGWs", "7jdAXK+2fMo", "stlghnic3Jc" };
     for (unsigned i = 0; i < sizeof raw / sizeof raw[0]; ++i) {
         CHECK(rl_orbis_nid_parse(raw[i], &nid));
         const rl_orbis_hle *binding = rl_orbis_hle_find(nid);
@@ -8822,6 +8823,28 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t saved = c->r[RL_X64_RSP];
     unsigned t = ajm_trial;
+    if (t >= 37 && t <= 41) {
+        uint8_t fill = t == 37 ? 0 : 0x5a;
+        for (unsigned i = 0; i < 64; ++i)
+            rl_st8(mem, A_ARENA + i, fill);
+        for (unsigned i = 0; i < 11; ++i)
+            rl_st8(mem, A_INPUT + i, 0x62 + i);
+        if (!AJM_CALL(A_RUN, A_ARENA + 24, A_ARENA, A_INPUT, t == 39 ? UINT64_C(0x10000000b) : 11,
+                      t == 40 ? A_ARENA + 8 : t == 41 ? 0 : A_RESULT) ||
+            rl_ld32(mem, A_ARENA) != (fill ? 0x5a5a5a47 : 7) || rl_ld32(mem, A_ARENA + 4) != 16 ||
+            rl_ld64(mem, A_RESULT) != A_ARENA + 8 || rl_ld8(mem, A_RESULT + 8) != 0x51)
+            return 103;
+        for (unsigned i = 0; i < 11; ++i)
+            if (rl_ld8(mem, A_ARENA + 8 + i) != 0x62 + i || rl_ld8(mem, A_INPUT + i) != 0x62 + i)
+                return 104;
+        for (unsigned i = 19; i < 64; ++i)
+            if (rl_ld8(mem, A_ARENA + i) != fill)
+                return 105;
+        c->r[RL_X64_RSP] = saved;
+        c->r[RL_X64_RDI] = 43;
+        CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+        return rl_guest_fatal(c, "test", "_exit returned");
+    }
     if (!AJM_CALL(A_INIT, 0, 0, A_ID))
         return 80;
     uint32_t ctx = rl_ld32(mem, A_ID);
@@ -9028,6 +9051,8 @@ static int ajm_ps4_child(void *arg)
     rl_orbis_import imports[A_COUNT + 1];
     for (unsigned i = 0; i < A_COUNT; ++i)
         imports[i] = (rl_orbis_import){ A_SLOT + 8 * i, table_nid(names[i]), "libSceAjm", "libSceAjm" };
+    if (ajm_trial >= 37 && ajm_trial <= 41 && !rl_orbis_nid_parse("stlghnic3Jc", &imports[A_RUN].nid))
+        return 106;
     if (ajm_trial >= 32 && ajm_trial <= 36 && !rl_orbis_nid_parse("7jdAXK+2fMo", &imports[A_RUN].nid))
         return 102;
     imports[A_COUNT] = (rl_orbis_import){ SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
@@ -9138,6 +9163,19 @@ TEST(orbis_ps4_ajm_measured_jobs_and_arena_lifetime)
     for (unsigned t = 0; t <= 15 && !t_stopped(); ++t)
         if (t != 14)
             check_ajm_ps4_trial(t);
+}
+
+TEST(orbis_ps4_ajm_inline_buffer_preserves_padding_and_header_bits)
+{
+    for (unsigned t = 37; t <= 41 && !t_stopped(); ++t) {
+        char out[8192];
+        int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
+        if (rc != (t <= 38 ? 43 : 70))
+            fputs(out, stderr);
+        CHECK_EQ(rc, t <= 38 ? 43 : 70);
+        if (t > 38)
+            CHECK(strstr(out, "sceAjmBatchJobInlineBuffer:") != NULL);
+    }
 }
 
 TEST(orbis_ps4_ajm_split_descriptors_join_one_superframe)

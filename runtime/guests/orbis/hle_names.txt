@@ -83,6 +83,7 @@ sceAjmBatchJobDecodeSplit
 sceAjmBatchJobGetResampleInfo
 sceAjmBatchJobGetStatistics
 sceAjmBatchJobInitialize
+sceAjmBatchJobInlineBuffer
 sceAjmBatchJobRun
 sceAjmBatchJobRunBufferRa
 sceAjmBatchJobRunSplit
