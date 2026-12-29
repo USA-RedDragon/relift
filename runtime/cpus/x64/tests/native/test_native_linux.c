@@ -9,6 +9,8 @@
 
 #include <assert.h>
 #include <asm/prctl.h>
+#include <asm/hwcap2.h>
+#include <sys/auxv.h>
 #include <cpuid.h>
 #include <sys/prctl.h>
 #ifndef PR_SET_SYSCALL_USER_DISPATCH
@@ -86,6 +88,58 @@ static volatile sig_atomic_t forwarded;
 static void prior(int sig)
 {
     forwarded = sig == SIGILL;
+}
+
+static unsigned watch_calls;
+
+static bool image_watch(void (*wake)(void *), void *arg)
+{
+    sigset_t mask;
+    assert(!sigprocmask(SIG_SETMASK, NULL, &mask) && sigismember(&mask, SIGURG));
+    assert((wake != NULL) == (arg != NULL));
+    ++watch_calls;
+    if (wake) {
+        forwarded = 0;
+        assert(!raise(SIGILL) && forwarded);
+        if (watch_calls == 3)
+            wake(arg);
+        return watch_calls == 1;
+    }
+    return false;
+}
+
+static void image_ownership(void)
+{
+    unsigned long original[4], restored[4], bare[4] = {0, 0, 0, 1};
+    struct sigaction old, conflict = {.sa_handler = prior};
+    sigset_t mask, saved;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGURG);
+    assert(!sigprocmask(SIG_UNBLOCK, &mask, &saved));
+    assert(!syscall(SYS_rt_sigaction, SIGTRAP, bare, original, 8UL));
+    assert(!sigaction(SIGURG, &conflict, &old));
+    rl_ctx c = {.pc = (uintptr_t)first, .r[4] = (uintptr_t)&stack[16], .mxcsr = 0x1f80, .fcw = 0x37f, .ftw = 0xffff};
+    rl_x64_image_stop stop = {.watch = image_watch};
+    assert(rl_x64_native_image(&c, &stop) == -1 && !watch_calls);
+    assert(!sigprocmask(SIG_SETMASK, NULL, &mask) && !sigismember(&mask, SIGURG));
+    assert(!syscall(SYS_rt_sigaction, SIGTRAP, NULL, restored, 8UL));
+    assert(!memcmp(restored, bare, sizeof bare));
+    assert(!sigaction(SIGURG, &old, NULL));
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGSYS);
+    assert(!sigprocmask(SIG_BLOCK, &mask, NULL));
+    assert(rl_x64_native_image(&c, &stop) == -1 && !watch_calls);
+    sigset_t blocked;
+    assert(!sigprocmask(SIG_UNBLOCK, &mask, &blocked));
+    assert(sigismember(&blocked, SIGSYS) && !sigismember(&blocked, SIGURG));
+    assert(!rl_x64_native_image(&c, &stop) && stop.event == RL_X64_IMAGE_INTERRUPT && watch_calls == 2);
+    assert(!rl_x64_native_image(&c, &stop) && stop.event == RL_X64_IMAGE_INTERRUPT && watch_calls == 4);
+    assert(!rl_x64_native_image(&c, &stop) && stop.signal_number == SIGILL && watch_calls == 6);
+    assert(!sigprocmask(SIG_SETMASK, NULL, &mask) && !sigismember(&mask, SIGURG));
+    assert(!syscall(SYS_rt_sigaction, SIGTRAP, original, restored, 8UL));
+    assert(!memcmp(restored, bare, sizeof bare));
+    assert(!sigprocmask(SIG_SETMASK, &saved, NULL));
+    forwarded = 0;
 }
 
 static int dispatch(rl_ctx *c, uint8_t *mem, uint64_t arg)
@@ -251,6 +305,8 @@ TEST(x64_native_transition)
     struct sigaction host = {.sa_handler = prior}, saved, restored;
     stack_t ss = {.ss_sp = host_stack, .ss_size = sizeof(host_stack)}, old;
     assert(!sigaction(SIGILL, &host, &saved) && !sigaltstack(&ss, &old));
+    if ((ecx & bit_AVX) && (a & 7) == 7 && (getauxval(AT_HWCAP2) & HWCAP2_FSGSBASE))
+        image_ownership();
     int pipefd[2];
     assert(!pipe(pipefd));
     rl_ctx attempt = c;

@@ -119,7 +119,6 @@ static _Thread_local native_frame *active;
 static _Thread_local volatile unsigned char selector;
 static atomic_flag busy = ATOMIC_FLAG_INIT;
 static struct sigaction previous, previous_sys;
-static struct sigaction prior_image[NSIG];
 static pthread_mutex_t action_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_uint image_users;
 
@@ -130,6 +129,13 @@ typedef struct {
     void (*restorer)(void);
     unsigned long mask;
 } native_action;
+
+static native_action prior_image[NSIG];
+
+static int image_action(int sig, const native_action *next, native_action *old)
+{
+    return (int)syscall(SYS_rt_sigaction, sig, next, old, sizeof(unsigned long));
+}
 
 extern void native_restorer(void);
 extern const unsigned char native_restored[];
@@ -223,9 +229,19 @@ static void __attribute__((used)) redirect(int sig, siginfo_t *info, void *conte
             return;
         }
     }
-    const struct sigaction *prior = image_users ? &prior_image[sig] : sig == SIGSYS ? &previous_sys : &previous;
+    const native_action *image = image_users ? &prior_image[sig] : NULL;
+    struct sigaction saved;
+    const struct sigaction *prior = sig == SIGSYS ? &previous_sys : &previous;
+    if (image) {
+        saved.sa_sigaction = image->handler;
+        saved.sa_flags = (int)image->flags;
+        prior = &saved;
+    }
     if (prior->sa_handler == SIG_DFL) {
-        sigaction(sig, prior, NULL);
+        if (image)
+            image_action(sig, image, NULL);
+        else
+            sigaction(sig, prior, NULL);
         raise(sig);
     } else if (prior->sa_handler != SIG_IGN) {
         if (prior->sa_flags & SA_SIGINFO)
@@ -278,9 +294,10 @@ static int image_actions(bool install)
         native_action a = {image_redirect, SA_SIGINFO | SA_ONSTACK | 0x04000000, native_restorer, ~0UL};
         for (size_t i = 0; i < n; i++) {
             int sig = faults[i];
-            if (sigaction(sig, NULL, &prior_image[sig]) ||
-                (sig == SIGURG && prior_image[sig].sa_handler != SIG_DFL && prior_image[sig].sa_handler != SIG_IGN) ||
-                syscall(SYS_rt_sigaction, sig, &a, NULL, 8UL)) {
+            if (image_action(sig, NULL, &prior_image[sig]) ||
+                (sig == SIGURG && (uintptr_t)prior_image[sig].handler != (uintptr_t)SIG_DFL &&
+                 (uintptr_t)prior_image[sig].handler != (uintptr_t)SIG_IGN) ||
+                image_action(sig, &a, NULL)) {
                 rc = -1;
                 n = i;
                 break;
@@ -290,7 +307,7 @@ static int image_actions(bool install)
     if ((!install || rc) && image_users == 1) {
         while (n) {
             int sig = faults[--n];
-            if (sigaction(sig, &prior_image[sig], NULL))
+            if (image_action(sig, &prior_image[sig], NULL))
                 rc = -1;
         }
     }
@@ -357,8 +374,9 @@ static int enter(native_frame *f, unsigned mask)
     vector[512] = (uint8_t)mask;
     if (mask & 4)
         memcpy(vector + 576, c->ymmh, 256);
-    if (sigprocmask(SIG_SETMASK, NULL, &f->host_mask) || sigismember(&f->host_mask, SIGILL) ||
-        sigismember(&f->host_mask, SIGSYS))
+    bool watching = f->stop && f->stop->watch;
+    if (!watching && (sigprocmask(SIG_SETMASK, NULL, &f->host_mask) || sigismember(&f->host_mask, SIGILL) ||
+                      sigismember(&f->host_mask, SIGSYS)))
         return -1;
     const unsigned long restorer = 0x04000000;
     native_action action = {redirect, SA_SIGINFO | SA_ONSTACK | restorer, native_restorer, ~0UL};
@@ -385,18 +403,27 @@ static int enter(native_frame *f, unsigned mask)
     }
     int result = -1;
     pthread_t target = pthread_self();
-    sigset_t saved_mask = f->host_mask;
+    sigset_t saved_mask;
     if (sigaltstack(&stack, &old))
         goto slot_out;
     if (slot) {
         if (image_actions(true))
             goto stack_out;
-        if (f->stop->watch) {
-            sigaddset(&f->host_mask, SIGURG);
-            if (sigprocmask(SIG_SETMASK, &f->host_mask, NULL)) {
+        if (watching) {
+            sigset_t wake_mask;
+            sigemptyset(&wake_mask);
+            sigaddset(&wake_mask, SIGURG);
+            if (sigprocmask(SIG_BLOCK, &wake_mask, &saved_mask)) {
                 (void)image_actions(false);
                 goto stack_out;
             }
+            if (sigismember(&saved_mask, SIGILL) || sigismember(&saved_mask, SIGSYS)) {
+                (void)sigprocmask(SIG_SETMASK, &saved_mask, NULL);
+                (void)image_actions(false);
+                goto stack_out;
+            }
+            f->host_mask = saved_mask;
+            sigaddset(&f->host_mask, SIGURG);
             if (f->stop->watch(wake_image, &target)) {
                 f->stop->event = RL_X64_IMAGE_INTERRUPT;
                 result = 0;
@@ -433,7 +460,7 @@ installed:
     }
 image_out:
     if (slot) {
-        if (f->stop->watch) {
+        if (watching) {
             (void)f->stop->watch(NULL, NULL);
             if (sigprocmask(SIG_SETMASK, &saved_mask, NULL))
                 result = -1;
