@@ -18,6 +18,7 @@ pub mod gfx10_3;
 pub mod gfx7;
 pub mod lower;
 mod ps5;
+pub mod regions;
 pub mod table;
 
 pub use decode::{Decode, Error, Inst};
