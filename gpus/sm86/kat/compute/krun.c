@@ -235,6 +235,8 @@ static int contains(const void *b, size_t n, const char *s) {
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "krun spec [device-substring]\n"); return 1; }
     const char *want = argc > 2 ? argv[2] : "";
+    int gfx7 = argc == 4 && !strcmp(argv[3], "gfx7");
+    if (gfx7 && !*want) return 1;
     VkApplicationInfo app = { VK_STRUCTURE_TYPE_APPLICATION_INFO, 0, "krun", 1, 0, 0, VK_API_VERSION_1_3 };
     VkInstanceCreateInfo ici = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, 0, 0, &app };
 #ifdef __APPLE__
@@ -246,6 +248,8 @@ int main(int argc, char **argv) {
     pd = 0;
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p; vkGetPhysicalDeviceProperties(pds[i], &p);
+        if (gfx7 && p.deviceType != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU &&
+            p.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) continue;
         if (strstr(p.deviceName, want)) { pd = pds[i]; fprintf(stderr, "device %s\n", p.deviceName); break; }
     }
     if (!pd) { fprintf(stderr, "no device\n"); return 1; }
@@ -503,6 +507,11 @@ int main(int argc, char **argv) {
         VkDescriptorSetLayoutBinding e = { bind, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, 0 };
         lb[set][ln[set]++] = e;
     }
+    if (gfx7) {
+        if (ln[0] || nb != 2) return 1;
+        for (uint32_t k = 0; k < 2; k++)
+            lb[0][ln[0]++] = (VkDescriptorSetLayoutBinding){ k, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0 };
+    }
     if (sizes.b) lb[1][ln[1]++] = (VkDescriptorSetLayoutBinding){ 3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, 0 };
     VkDescriptorSetLayoutBinding bb[17]; uint32_t nbb = 0;
     if (nbase) {
@@ -621,7 +630,7 @@ int main(int argc, char **argv) {
     }
     for (int k = 0; k < nb; k++) {
         VkDescriptorBufferInfo bi = { bufs[k].b, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, ds[3], 0, k, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &bi, 0 };
+        VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, ds[gfx7 ? 0 : 3], gfx7 ? k : 0, gfx7 ? 0 : k, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &bi, 0 };
         vkUpdateDescriptorSets(dev, 1, &w, 0, 0);
     }
     VkCommandBuffer cb = begin();

@@ -1,5 +1,7 @@
 //! llvm-mc 23.1.1 -triple=amdgcn -mcpu=bonaire -show-encoding.
 
+mod wave;
+
 use super::common::spirv_val;
 use relift_gpu_amdgpu::gfx7::lower;
 
@@ -223,7 +225,7 @@ fn gfx7_valu_integer_forms() {
 /// dwords; the register and trailing literal give byte offsets.
 #[test]
 fn gfx7_smem_forms() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
     opts.wave64 = true;
@@ -250,7 +252,7 @@ fn gfx7_smem_forms() {
             words.extend([0xe0782000, 0x80000400, 0xbf8c0000, 0xbf810000]);
             let spv = relift_gpu_amdgpu::gfx7::compute_wave(&words).unwrap();
             spirv_val(&spv);
-            let ran = execute_module(&spv, &opts, &inv, [0; 3], 0);
+            let ran = wave::run(&spv, &opts, &inv);
             assert_eq!(ran.abi[ABI_FAULT as usize], 0);
             let expected = [0, 1, 2, 3].map(|i| 258 + i * (count - 1) / 3);
             for &chunk in ran.mem[..256].as_chunks::<4>().0 {
@@ -265,7 +267,7 @@ fn gfx7_smem_forms() {
 /// settings, both widths and both successful and failed compare-swaps.
 #[test]
 fn gfx7_buffer_rmw() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
     opts.wave64 = true;
@@ -306,7 +308,7 @@ fn gfx7_buffer_rmw() {
                 ];
                 let spv = relift_gpu_amdgpu::gfx7::compute_wave(&words).unwrap();
                 spirv_val(&spv);
-                let ran = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                let ran = wave::run(&spv, &opts, &inv);
                 assert_eq!(ran.abi[ABI_FAULT as usize], 0);
                 let mut expected = inv.mem.clone();
                 for i in 0..64 {
@@ -361,7 +363,7 @@ fn gfx7_buffer_rmw() {
 
 #[test]
 fn gfx7_compute_memory_boundaries() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::gfx7::compute_wave;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options, fault};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
@@ -386,7 +388,7 @@ fn gfx7_compute_memory_boundaries() {
         ];
         let spv = compute_wave(&words).unwrap();
         spirv_val(&spv);
-        execute_module(&spv, &opts, inv, [0; 3], 0)
+        wave::run(&spv, &opts, inv)
     };
     for (flags, args, slot) in [
         (4, 0x88000100, Some(3)),
@@ -544,7 +546,7 @@ fn gfx7_wave_saveexec_rejects_undefined_inputs() {
 
 #[test]
 fn gfx7_wave_saveexec() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::gfx7::compute_wave;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
@@ -606,7 +608,7 @@ fn gfx7_wave_saveexec() {
                         inputs: vec![],
                         outputs: vec![],
                     };
-                    let got = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                    let got = wave::run(&spv, &opts, &inv);
                     assert_eq!(got.abi[ABI_FAULT as usize], 0);
                     let a = if matches!(selector, 4 | 126 | 106) {
                         old
@@ -674,7 +676,7 @@ fn gfx7_wave_carry_fields() {
 
 #[test]
 fn gfx7_wave_carry() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::gfx7::compute_wave;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
@@ -731,7 +733,7 @@ fn gfx7_wave_carry() {
                         inputs: vec![],
                         outputs: vec![],
                     };
-                    let got = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                    let got = wave::run(&spv, &opts, &inv);
                     assert_eq!(got.abi[ABI_FAULT as usize], 0);
                     let mut flags = 0u64;
                     let mut expected = [rhs; 64];
@@ -810,7 +812,7 @@ fn gfx7_integer_cmpx_operands() {
 
 #[test]
 fn gfx7_integer_cmpx() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::gfx7::compute_wave;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
@@ -864,7 +866,7 @@ fn gfx7_integer_cmpx() {
                         inputs: vec![],
                         outputs: vec![],
                     };
-                    let got = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                    let got = wave::run(&spv, &opts, &inv);
                     assert_eq!(got.abi[ABI_FAULT as usize], 0);
                     let mut expected = 0u64;
                     for lane in 0..64u32 {
@@ -907,7 +909,7 @@ fn gfx7_integer_cmpx() {
 
 #[test]
 fn gfx7_compute_masks() {
-    use super::common::{Invocation, execute_module};
+    use super::common::Invocation;
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
     let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
     opts.wave64 = true;
@@ -957,11 +959,11 @@ fn gfx7_compute_masks() {
                     inputs: vec![],
                     outputs: vec![],
                 };
-                let ran = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                let ran = wave::run(&spv, &opts, &inv);
                 assert_eq!(ran.abi[ABI_FAULT as usize], 0);
                 let mut invalid = inv;
                 invalid.abi[2] = 63;
-                let rejected = execute_module(&spv, &opts, &invalid, [0; 3], 0);
+                let rejected = wave::run(&spv, &opts, &invalid);
                 assert_eq!(
                     rejected.abi[ABI_FAULT as usize],
                     relift_gpu_amdgpu::lower::fault::RESOURCE
