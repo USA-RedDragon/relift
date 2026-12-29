@@ -5560,9 +5560,9 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(regs, state, sizeof state);
         uint32_t length = flat_count + sizeof state / 4;
         const unsigned controls[] = { 0x292, 0x293, 0x2F8, 0x201, 0x200, 0x2DC, 0x019, 0x212,
-                                      0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x263 };
+                                      0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x2A6 };
         for (unsigned j = 0; j < sizeof controls / sizeof *controls; j++) {
-            uint32_t packet[] = { controls[j] == 0x263 ? 0xC0017900 : 0xC0016900, controls[j], 0 };
+            uint32_t packet[] = { 0xC0016900, controls[j], 0 };
             memcpy(g_data + (WORDS - DATA) + (length - 11) * 4, packet, sizeof packet);
             length += 3;
         }

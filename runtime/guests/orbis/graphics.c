@@ -310,6 +310,9 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
+        if (reg == 0xC263 && !p->written[RL_PM4_UCONFIG][reg - p->profile->ranges[RL_PM4_UCONFIG].first] &&
+            p->written[RL_PM4_CONTEXT][0xA2A6 - p->profile->ranges[RL_PM4_CONTEXT].first] && !rl_orbis_pm4_reg(p, 0xA2A6))
+            continue;
         if (reg == 0xA010 && !(rl_orbis_pm4_reg(p, 0xA200) & 2))
             continue;
         rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;

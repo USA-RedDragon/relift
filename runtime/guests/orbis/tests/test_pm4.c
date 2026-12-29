@@ -739,6 +739,20 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    const uint32_t fine[] = {
+        hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x263, 0,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2A6, 0,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    for (unsigned written = 0; written < 2; written++) {
+        unsigned start = written ? 0 : 3;
+        memcpy(g_mem, fine + start, sizeof fine - start * 4);
+        for (unsigned i = 0; i < 1024; i++)
+            g_mem[1024 + i] = 0xFF200000u | i;
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof fine / 4 - start));
+        CHECK_EQ(p->written[RL_PM4_UCONFIG][0x263], written);
+        CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    }
     const uint32_t filled[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x100024A,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
