@@ -62,6 +62,62 @@ fn choose(m: &mut Module, code: u32, x: u32, y: u32) -> u32 {
     m.select(f, valid, value, y)
 }
 
+fn cube(m: &mut Module, ext: u32, code: u32, [x, y, z]: [u32; 3]) -> u32 {
+    let f = m.t_f32();
+    let b = m.t_bool();
+    let [ax, ay, az] = [x, y, z].map(|v| m.glsl_op(ext, f, glsl::F_ABS, &[v]));
+    let y_first = m.emit(op::F_ORD_GREATER_THAN_EQUAL, b, &[ay, ax]);
+    let zx = m.emit(op::F_ORD_GREATER_THAN_EQUAL, b, &[az, ax]);
+    let zy = m.emit(op::F_ORD_GREATER_THAN_EQUAL, b, &[az, ay]);
+    let z_first = m.emit(op::LOGICAL_AND, b, &[zx, zy]);
+    let xy = m.select(f, y_first, y, x);
+    let major = m.select(f, z_first, z, xy);
+    let zero = m.c_f32(0);
+    let negative = m.emit(op::F_ORD_LESS_THAN, b, &[major, zero]);
+    match code {
+        0x144 => {
+            let two = m.c_f32(2f32.to_bits());
+            let four = m.c_f32(4f32.to_bits());
+            let one = m.c_f32(1f32.to_bits());
+            let face = m.select(f, y_first, two, zero);
+            let face = m.select(f, z_first, four, face);
+            let sign = m.select(f, negative, one, zero);
+            arithmetic(m, op::F_ADD, face, sign)
+        }
+        0x145 => {
+            let nx = m.emit(op::F_NEGATE, f, &[x]);
+            let nz = m.emit(op::F_NEGATE, f, &[z]);
+            let sx = m.select(f, negative, z, nz);
+            let sz = m.select(f, negative, nx, x);
+            let sxy = m.select(f, y_first, x, sx);
+            m.select(f, z_first, sz, sxy)
+        }
+        0x146 => {
+            let ny = m.emit(op::F_NEGATE, f, &[y]);
+            let nz = m.emit(op::F_NEGATE, f, &[z]);
+            let ty = m.select(f, negative, nz, z);
+            let txy = m.select(f, y_first, ty, ny);
+            m.select(f, z_first, ny, txy)
+        }
+        _ => arithmetic(m, op::F_ADD, major, major),
+    }
+}
+
+pub(super) fn ternary(
+    m: &mut Module,
+    ext: u32,
+    code: u32,
+    mut src: [u32; 3],
+    word: u32,
+    args: u32,
+) -> u32 {
+    for (i, v) in src.iter_mut().enumerate() {
+        *v = input(m, *v, word & (256 << i) != 0, args & (1 << (29 + i)) != 0);
+    }
+    let result = cube(m, ext, code, src);
+    output(m, result, word, args)
+}
+
 pub(super) fn emit(
     m: &mut Module,
     ext: u32,
@@ -71,9 +127,7 @@ pub(super) fn emit(
     args: u32,
 ) -> u32 {
     let f = m.t_f32();
-    let u = m.t_u32();
-    let b = m.t_bool();
-    let mut value = if matches!(code, 0x185 | 0x186) {
+    let value = if matches!(code, 0x185 | 0x186) {
         let operation = if code == 0x185 {
             op::CONVERT_S_TO_F
         } else {
@@ -92,6 +146,7 @@ pub(super) fn emit(
             ][(code - 0x1a0) as usize];
             let rounded = m.glsl_op(ext, f, op, &[x]);
             if code == 0x1a0 {
+                let b = m.t_bool();
                 let fraction = arithmetic(m, op::F_SUB, x, rounded);
                 let one = m.c_f32(1f32.to_bits());
                 let limit = m.c_f32(0x3f7fffff);
@@ -111,6 +166,13 @@ pub(super) fn emit(
             }
         }
     };
+    output(m, value, word, args)
+}
+
+fn output(m: &mut Module, mut value: u32, word: u32, args: u32) -> u32 {
+    let f = m.t_f32();
+    let u = m.t_u32();
+    let b = m.t_bool();
     let scale = (args >> 27) & 3;
     if scale != 0 {
         let factor = m.c_f32([1f32, 2., 4., 0.5][scale as usize].to_bits());

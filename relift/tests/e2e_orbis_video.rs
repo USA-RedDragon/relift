@@ -1348,6 +1348,53 @@ fn single(stripe: u32, part: u32) -> Vec<u32> {
         };
         return check_single_bits(index, op, x, y, bits[index as usize & 7]);
     }
+    if part == 12 {
+        let (op, x, y, z, mode, result) = [
+            (0x144, 0x3f800000, 0x3e800000, 0x3f000000, 0, 0x00000000),
+            (0x144, 0xbf800000, 0x00000000, 0x80000000, 0, 0x3f800000),
+            (0x144, 0x80000000, 0x3f800000, 0x00000000, 0, 0x40000000),
+            (0x144, 0x00000000, 0xbf800000, 0x00000000, 0, 0x40400000),
+            (0x144, 0x00000000, 0x80000000, 0x3f800000, 0, 0x40800000),
+            (0x144, 0x00000000, 0x00000000, 0xbf800000, 0, 0x40a00000),
+            (0x144, 0x3f800000, 0xbf800000, 0x00000000, 0, 0x40400000),
+            (0x144, 0x3f800000, 0xbf800000, 0x3f800000, 0, 0x40800000),
+            (0x145, 0x3f800000, 0x3e800000, 0x3f000000, 0, 0xbf000000),
+            (0x145, 0xbf800000, 0x00000000, 0x80000000, 0, 0x80000000),
+            (0x145, 0x80000000, 0x3f800000, 0x00000000, 0, 0x80000000),
+            (0x145, 0x00000000, 0xbf800000, 0x00000000, 0, 0x00000000),
+            (0x145, 0x00000000, 0x80000000, 0x3f800000, 0, 0x00000000),
+            (0x145, 0x00000000, 0x00000000, 0xbf800000, 0, 0x80000000),
+            (0x145, 0x3f800000, 0xbf800000, 0x00000000, 0, 0x3f800000),
+            (0x145, 0x3f800000, 0xbf800000, 0x3f800000, 0, 0x3f800000),
+            (0x146, 0x3f800000, 0x3e800000, 0x3f000000, 0, 0xbe800000),
+            (0x146, 0xbf800000, 0x00000000, 0x80000000, 0, 0x80000000),
+            (0x146, 0x80000000, 0x3f800000, 0x00000000, 0, 0x00000000),
+            (0x146, 0x00000000, 0xbf800000, 0x00000000, 0, 0x80000000),
+            (0x146, 0x00000000, 0x80000000, 0x3f800000, 0, 0x00000000),
+            (0x146, 0x00000000, 0x00000000, 0xbf800000, 0, 0x80000000),
+            (0x146, 0x3f800000, 0xbf800000, 0x00000000, 0, 0x80000000),
+            (0x146, 0x3f800000, 0xbf800000, 0x3f800000, 0, 0x3f800000),
+            (0x147, 0x3f800000, 0x3e800000, 0x3f000000, 0, 0x40000000),
+            (0x147, 0xbf800000, 0x00000000, 0x80000000, 0, 0xc0000000),
+            (0x147, 0x80000000, 0x3f800000, 0x00000000, 0, 0x40000000),
+            (0x147, 0x00000000, 0xbf800000, 0x00000000, 0, 0xc0000000),
+            (0x147, 0x00000000, 0x80000000, 0x3f800000, 0, 0x40000000),
+            (0x147, 0x00000000, 0x00000000, 0xbf800000, 0, 0xc0000000),
+            (0x147, 0x3f800000, 0xbf800000, 0x00000000, 0, 0xc0000000),
+            (0x147, 0x3f800000, 0xbf800000, 0x3f800000, 0, 0x40000000),
+        ][stripe as usize % 32];
+        return check_triple(mode, op, x, y, z, result);
+    }
+    if part == 13 {
+        let index = stripe % 28;
+        let (op, x, y, z) = [
+            (0x144, 0x3f800000, 0, 0),
+            (0x145, 0, 0, 0xbf800000),
+            (0x146, 0, 0, 0xbf800000),
+            (0x147, 0, 0, 0x80000000),
+        ][index as usize / 7];
+        return check_triple(index % 7 + 1, op, x, y, z, 0);
+    }
     if part >= 5 {
         let index = (part - 5) * 48 + stripe;
         let (op, x, y) = [
@@ -1544,6 +1591,13 @@ fn signed_zero(stripe: u32) -> Vec<u32> {
     check_single_bits(stripe, op, x, y, result)
 }
 
+fn check_triple(mode: u32, op: u32, x: u32, y: u32, z: u32, result: u32) -> Vec<u32> {
+    let mut code = check_single_bits(mode, op, x, y, result);
+    code[7] |= 0x104 << 18;
+    code.splice(6..6, [0x7e0802ff, z]);
+    code
+}
+
 fn check_single_bits(stripe: u32, op: u32, x: u32, y: u32, result: u32) -> Vec<u32> {
     vec![
         0x7e0002f2,
@@ -1578,6 +1632,12 @@ fn ps4_gnm_console_scale() {
     for part in 9..=11 {
         show(Scene::Single(part));
     }
+}
+
+#[test]
+fn ps4_gnm_console_cube() {
+    show(Scene::Single(12));
+    show(Scene::Single(13));
 }
 
 #[test]
@@ -1887,6 +1947,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Single(7) => "ps4-console-fract-short",
         Scene::Single(8) => "ps4-console-fract-long",
         Scene::Single(9..=11) => "ps4-console-scale",
+        Scene::Single(12 | 13) => "ps4-console-cube",
         Scene::Single(5 | 6) => "ps4-console-zero",
         Scene::Single(_) => "ps4-single",
         Scene::Fields(_) => "ps4-fields",

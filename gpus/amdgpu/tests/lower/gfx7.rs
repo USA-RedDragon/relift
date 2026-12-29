@@ -3,6 +3,31 @@
 use super::common::spirv_val;
 use relift_gpu_amdgpu::gfx7::lower;
 
+#[test]
+fn gfx7_ternary_modifiers() {
+    for opcode in 0x144..=0x147 {
+        let emit = |flags: u32, args| {
+            let mut code = PS[..2].to_vec();
+            code.extend([0xd0000001 | (opcode << 17) | flags, args]);
+            code.extend([0xf800180f, 0x01010101, 0xbf810000]);
+            lower(&code, true)
+        };
+        let src = 0x101 | (0x101 << 9) | (0x101 << 18);
+        spirv_val(&emit(0, src).unwrap());
+        for flags in 0..16 {
+            for mods in 0..32 {
+                assert!(emit(flags << 8, src | (mods << 27)).is_ok());
+            }
+        }
+        for bit in 12..17 {
+            assert!(emit(1 << bit, src).is_err());
+        }
+        for shift in [0, 9, 18] {
+            assert!(emit(0, (src & !(511 << shift)) | (255 << shift)).is_err());
+        }
+    }
+}
+
 /// AMD Sea Islands chapter 13, VOP1/VOP2 and VOP3a. Unary and binary
 /// instructions reject unused sources. Integer inputs have no ABS or NEG.
 #[test]

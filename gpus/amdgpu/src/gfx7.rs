@@ -334,6 +334,22 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
+            if matches!(opcode, 0x144..=0x147) {
+                if word & 0x1f000 != 0 {
+                    return Err("gfx7: reserved three-input VOP3 bits".into());
+                }
+                let mut scalar = None;
+                let mut inputs = [0; 3];
+                for (i, input) in inputs.iter_mut().enumerate() {
+                    let src = (args >> (9 * i)) & 511;
+                    if src <= 103 && scalar.replace(src).is_some_and(|prev| prev != src) {
+                        return Err("gfx7: multiple scalar sources".into());
+                    }
+                    *input = source(&mut m, &v, &s, src)?;
+                }
+                v[word as u8 as usize] = single::ternary(&mut m, ext, opcode, inputs, word, args);
+                continue;
+            }
             if single::supports(opcode) {
                 let unary = opcode >= 0x180;
                 let modifiers = if matches!(opcode, 0x185 | 0x186) {
