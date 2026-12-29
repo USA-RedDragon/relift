@@ -387,12 +387,19 @@ fn ngg_indexed_format_fetch() {
         0xe0042000, 0x80020a05, 0xe0082000, 0x80030c05, 0xe00c2000, 0x80041005, 0xbf8c0070,
         0xf80008cf, 0x0e0d0b0a, 0xf800020f, 0x13121110, 0xbf810000,
     ]);
-    let c = ngg_catalog(&p, 12, 0).unwrap();
+    let mut c = ngg_catalog(&p, 12, 0).unwrap();
     assert_eq!(c.entries.len(), 2);
     for key in c.entries.keys() {
         assert_eq!(key.raw_quads, 7);
         assert!(key.raw.unwrap().formatted);
     }
+    c.entries.retain(|k, _| k.wave == 32);
+    let mut emitted = String::new();
+    c.emit(&mut emitted).unwrap();
+    assert_eq!(
+        emitted,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_fetch.inc")
+    );
     assert!(ngg_catalog(&p, 11, 0).is_err());
     for (k, word) in [
         (14, 0xe0041000),

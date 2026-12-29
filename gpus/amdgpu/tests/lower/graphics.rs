@@ -536,6 +536,14 @@ fn ngg_indexed_format_values() {
     assert_eq!(past.outputs[0], [0; 4]);
     assert_eq!(past.outputs[1], [0, 0, 0, ONE]);
     assert_eq!(past.abi[ABI_FAULT as usize], 0);
+    let mut constant = code.to_vec();
+    constant.insert(14, 0x7e0a0281);
+    let program = Isa::Ps5.decode_all(&constant).unwrap();
+    let (spv, _) = lower_ngg_window(&program, &o).unwrap();
+    spirv_val(&spv);
+    let fixed = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(fixed.outputs, result.outputs);
+    assert_eq!(fixed.abi[ABI_FAULT as usize], 0);
 }
 
 #[test]

@@ -5549,6 +5549,35 @@ static void submit_graphics(enum graphics_feature feature)
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, rejected[i].reason));
         }
         raw[0].formatted_fetch = 0;
+        {
+#include "ngg_fetch.inc"
+            raw[0] = graphics[0];
+            memcpy(g_data + (SHADER - DATA), raw[0].code, raw[0].code_bytes);
+            const float xy[][2] = { { -1, -1 }, { 3, -1 }, { -1, 3 } };
+            const float xyz[][3] = { { 7, 0.5f, 1 }, { 8, 0.5f, 1 }, { 9, 0.5f, 1 } };
+            const uint32_t color[] = { 0xFF00FF00, 0xFFFFFFFF, 0xFFFFFFFF };
+            memcpy(g_data + 0xD00, xy, sizeof xy);
+            memcpy(g_data + 0xD18, xyz, sizeof xyz);
+            memcpy(g_data + 0xD3C, color, sizeof color);
+            uint32_t formatted[] = { 0xC00D7600, 0x8B, (3u << 16) | 24,
+                                     DATA + 0xD00, 8u << 16, 3, 0x11040FAC,
+                                     DATA + 0xD18, 12u << 16, 3, 0x0104AFAC,
+                                     DATA + 0xD3C, 4u << 16, 3, 0x110383E5 };
+            uint32_t fmt_count = flat_count + sizeof formatted / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &fmt_count, 4);
+            memcpy(regs, formatted, sizeof formatted);
+            memcpy(regs + sizeof formatted, commands + prefix, 44);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "formatted: %s", out);
+            CHECK_EQ(rc, 33);
+            g_data[0x64] = 2;
+            formatted[14] = 0x1103822C;
+            memcpy(regs, formatted, sizeof formatted);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            g_data[0x64] = 0;
+            fprintf(stderr, "formatted indexed XY/XYZ/XYZW exact FFFF00FF then FF00FF00, reselected at draw time\n");
+        }
         memcpy(g_data + (SHADER - DATA), PrimCode, sizeof PrimCode);
         raw[0] = flat[0];
         raw[0].spv = RawVertex;
