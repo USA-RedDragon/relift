@@ -53,6 +53,7 @@ static struct {
     ctr_event *notify, *resume;
     bool has_param, app_attributes_known;
     uint32_t app_attributes;
+    uint8_t capture_post_policy;
     uint32_t sender, dest, command, size;
     uint8_t data[PARAM_MAX];
     uint32_t cpu_limit;
@@ -129,6 +130,7 @@ static int finalize(ctr_call *k)
         return ctr_reply(k, 0xC880CFFAu, 1);
     A.running = APT_NO_APPLICATION;
     A.app_attributes_known = false;
+    A.capture_post_policy = 0;
     A.has_param = false;
     if (A.notify)
         ctr_obj_unref(&A.notify->o);
@@ -308,6 +310,26 @@ static int get_startup_argument(ctr_call *k)
     return 0;
 }
 
+/// coverage: 3ds/ipc APT:U:0x0055 APT:U:0x0056
+static int capture_post_policy(ctr_call *k)
+{
+    bool set = k->r.id == 0x0055;
+    if (k->s->service != &ctr_srv_apt_u || k->cmd[0] != ctr_ipc_header(k->r.id, set ? 1 : 0, 0) ||
+        !application_registered())
+        return ctr_unsupported(k, "capture-post policy requires the registered foreground application");
+    if (set) {
+        uint32_t permission = k->cmd[1];
+        if (permission < 1 || permission > 3)
+            return ctr_unsupported(k, "undocumented capture-post permission value");
+        A.capture_post_policy = (uint8_t)permission;
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    if (!A.capture_post_policy)
+        return ctr_unsupported(k, "capture-post permission has not been explicitly written");
+    k->cmd[2] = A.capture_post_policy;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
 static int get_program_id(ctr_call *k)
 {
     k->cmd[2] = 0;
@@ -413,6 +435,8 @@ static const ctr_cmd apt_cmds[] = {
     { 0x004F, "SetApplicationCpuTimeLimit", set_cpu_time_limit },
     { 0x0050, "GetApplicationCpuTimeLimit", get_cpu_time_limit },
     { 0x0051, "GetStartupArgument", get_startup_argument },
+    { 0x0055, "SetScreenCapturePostPermission", capture_post_policy },
+    { 0x0056, "GetScreenCapturePostPermission", capture_post_policy },
     { 0x0058, "GetProgramID", get_program_id },
     { 0x0101, "GetTargetPlatform", check_new_3ds },
     { 0x0102, "CheckNew3DS", check_new_3ds },
