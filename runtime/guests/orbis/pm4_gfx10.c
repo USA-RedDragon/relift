@@ -726,7 +726,7 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
         rl_orbis_pm4_fail(p, k, "unsupported DB_RENDER_CONTROL");
     if ((ctrl & 1) && !(ctrl & 2))
         rl_orbis_pm4_fail(p, k, "unsupported STENCIL_ENABLE without Z_ENABLE");
-    if (ctrl & ~((ctrl & 1) ? 0x7007FFu : 0x7Eu))
+    if (ctrl != 0x700770 && (ctrl & ~((ctrl & 1) ? 0x7007FFu : 0x7Eu)))
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_CONTROL %#x", ctrl);
     /** @brief Mesa d31140da gfx103.json and radv_cmd_buffer.c:13610-13691:
      * DB_DEPTH_BOUNDS_MIN/MAX hold the Vulkan limits as float bits. */

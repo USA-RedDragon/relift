@@ -739,6 +739,23 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    const uint32_t compares[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x700770,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, compares, sizeof compares);
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof compares / 4));
+    CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    const unsigned active[] = { 0, 1, 2, 3, 7, 11, 30, 31 };
+    for (unsigned i = 0; i < sizeof active / sizeof *active; i++) {
+        g_mem[2] = compares[2] | (1u << active[i]);
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof compares / 4));
+        CHECK(strstr(p->error, active[i] ? "DB_DEPTH_CONTROL" : "STENCIL_ENABLE"));
+    }
+    g_mem[2] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
     const uint32_t tiled[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, (BASE + 65536) >> 8,
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 0x4DC6C000,
