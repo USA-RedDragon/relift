@@ -10573,6 +10573,21 @@ TEST(orbis_ps4_r2_audio_state)
     CHECK_EQ(H1("sceAudioOutClose", h), 0);
 }
 
+TEST(orbis_ps4_r2_bad_second_port)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H0("sceAudioOutInit"), 0);
+    const uint64_t h = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
+    CHECK(h && h <= INT32_MAX);
+    const uint64_t pair[] = { h, DATA + 4096, UINT32_MAX, DATA + 8192 };
+    CHECK(rl_orbis_write(DATA, pair, sizeof pair));
+    CHECK_EQ(H2("sceAudioOutOutputs", DATA, 2), UINT32_C(0x80260003));
+    CHECK_EQ(H2("sceAudioOutGetLastOutputTime", h, DATA + 64), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 64), 0);
+    CHECK_EQ(H1("sceAudioOutClose", h), 0);
+}
+
 typedef struct rtc_unit_case {
     const char *name, *nid;
     uint64_t scale;

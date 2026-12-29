@@ -503,6 +503,20 @@ uint64_t h_sceAudioOutOutputs(rl_orbis_call *k)
     uint64_t descriptor[2];
     if (!count && !rl_orbis_is_ps5() && rl_orbis_guest_accessible(k->a[0], sizeof descriptor, RL_VM_R))
         return UINT64_C(0x80260005);
+    if (count == 2 && !rl_orbis_is_ps5() && atomic_load(&audio_initialized)) {
+        uint64_t pair[4];
+        if (audio2_access(k->a[0], sizeof pair, RL_VM_R) && rl_orbis_read(k->a[0], pair, sizeof pair) &&
+            (uint32_t)pair[2] == UINT32_MAX && audio2_access(pair[1], 2048, RL_VM_R) &&
+            audio2_access(pair[3], 2048, RL_VM_R)) {
+            audio_port *p = lock_port((uint32_t)pair[0]);
+            if (p) {
+                const bool supported = measured_main(p);
+                pthread_mutex_unlock(&p->lock);
+                if (supported)
+                    return AUDIO_INVALID_PORT;
+            }
+        }
+    }
     if (count != 1)
         rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unsupported descriptor count");
     if (!rl_orbis_guest_accessible(k->a[0], sizeof descriptor, RL_VM_R) ||
