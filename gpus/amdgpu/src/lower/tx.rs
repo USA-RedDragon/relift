@@ -1967,11 +1967,17 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let n = o
         .workgroup
         .and_then(|g| g.threads.into_iter().try_fold(1u32, u32::checked_mul));
-    if !matches!(n, Some(1..=32)) && !(o.wave64 && matches!(n, Some(33..=64)))
-        || o.known_answer
-        || o.stage != Stage::Compute
-        || p.is_empty()
-    {
+    let multiwave = matches!(variant, Variant::Guarded)
+        && o.user_sgprs == 4
+        && o.workgroup.is_some_and(|g| {
+            g.threads == [128, 1, 1]
+                && g.group_ids == 1
+                && g.thread_components == 0
+                && g.lds_blocks == 0
+        })
+        && !p.iter().any(|i| i.name().starts_with("IMAGE_"));
+    let single = matches!(n, Some(1..=32)) || o.wave64 && matches!(n, Some(33..=64));
+    if !(single || multiwave) || o.known_answer || o.stage != Stage::Compute || p.is_empty() {
         return Err(LowerError::Unsupported(
             "live view needs one compute wave".into(),
         ));

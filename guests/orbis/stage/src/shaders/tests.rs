@@ -898,6 +898,81 @@ fn live_views_preserve_direct_store_ids_and_lds_allocation() {
 }
 
 #[test]
+fn multiwave_branch_and_shared_atomic() {
+    let shader = [
+        0xf4080400, 0xfa000010, 0xbf8c0000, 0xf4280308, 0xfa000000, 0xbf8c0000, 0xf4240506,
+        0xfa000000, 0xbf8c0000, 0xf4200586, 0x2a000000, 0xbf8c0000, 0xe0300000, 0x80030900,
+        0xbf8c0000, 0x4a121216, 0x7e0a0500, 0xbf068005, 0xbf840002, 0xbe860381, 0xbf820001,
+        0xbe860382, 0xbf800000, 0x7e020204, 0x34040287, 0x38040500, 0x34060484, 0x4a060709,
+        0x7e080205, 0x7e0a0206, 0x4c0c0900, 0x7e0e0280, 0xdc708000, 0x00000203, 0xdc708004,
+        0x00000403, 0xdc708008, 0x00000503, 0xdc70800c, 0x00000603, 0xdcc88000, 0x00000507,
+        0xbf8c0000, 0xbbfd0000, 0xbf810000,
+    ];
+    let states = [
+        ([128, 1, 1], 0x88, Some(false)),
+        ([128, 1, 1], 0x88, Some(true)),
+    ];
+    let catalog = referenced_catalog(&shader, &states);
+    let (_, program) = reachable(&bytes(&shader)).unwrap();
+    let mut barrier = shader;
+    barrier[22] = 0xbf8a0000;
+    let (_, blocked) = reachable(&bytes(&barrier)).unwrap();
+    assert!(referenced_catalog(&barrier, &states).is_empty());
+    for wide in [true, false] {
+        let mut o = Options::compute_wave(4, [128, 1, 1], 1, 0);
+        o.wave64 = wide;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        assert!(relift_gpu_amdgpu::lower::lower_ps5_live_v1(&program, &o).is_err());
+        let refusal = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&blocked, &o).unwrap_err();
+        assert!(refusal.to_string().contains("S_BARRIER"));
+        let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, &o).unwrap();
+        let (_, kernel) = catalog.iter().find(|(k, _)| k.wave64 == wide).unwrap();
+        assert_eq!(kernel.spv, spv);
+        assert_eq!((kernel.view_abi, kernel.pair, kernel.first), (2, 0, 16));
+    }
+    if let Some(path) = std::env::var_os("RELIFT_MULTIWAVE_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn multiwave_preserves_subword_store_refusals() {
+    for (first, second, name) in [
+        (0xdc608000, 0x00000203, "GLOBAL_STORE_BYTE"),
+        (0xdc688000, 0x00000203, "GLOBAL_STORE_SHORT"),
+        (0xe0600000, 0x80030200, "BUFFER_STORE_BYTE"),
+        (0xe0680000, 0x80030200, "BUFFER_STORE_SHORT"),
+    ] {
+        let (_, program) = reachable(&bytes(&[first, second, 0xbf810000])).unwrap();
+        for wide in [true, false] {
+            let mut o = Options::compute_wave(4, [128, 1, 1], 1, 0);
+            o.wave64 = wide;
+            let refusal = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, &o).unwrap_err();
+            assert!(refusal.to_string().contains(name), "{refusal}");
+        }
+    }
+}
+
+#[test]
+fn multiwave_exact_header() {
+    for wide in [true, false] {
+        let catalog = referenced_catalog(&CHAIN, &[([128, 1, 1], 0x88, Some(wide))]);
+        assert_eq!(catalog.len(), 1, "wide={wide}");
+    }
+    let invalid = [
+        ([128, 1, 1], 0x88, None),
+        ([128, 1, 1], 0x84, Some(true)),
+        ([64, 2, 1], 0x88, Some(true)),
+        ([127, 1, 1], 0x88, Some(false)),
+        ([129, 1, 1], 0x88, Some(true)),
+    ];
+    assert!(referenced_catalog(&CHAIN, &invalid).is_empty());
+}
+
+#[test]
 fn live_views_refuse_invalid_state_and_unproven_roots() {
     let invalid = [
         ([0, 1, 1], 0x84, Some(false)),

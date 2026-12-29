@@ -167,6 +167,41 @@ TEST(orbis_compute_live_state_checks_wave_extent_and_exact_header)
         rl_orbis_pm4_free(p);
     }
 }
+TEST(orbis_compute_multiwave_live_state)
+{
+    for (unsigned wide = 0; wide < 2; ++wide) {
+        rl_orbis_compute k = { .view_abi = 2, .wave64 = wide, .rsrc2 = 0x88, .threads = { 128, 1, 1 } };
+        rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 32, .y = 1, .z = 1,
+                                    .initiator = wide ? 0x41 : 0x8041 };
+        const uint32_t commands[] = { SH(0x207, 3), 128, 1, 1, SH(0x213, 1), k.rsrc2 };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *error = rl_orbis_compute_state(p, &d, &k);
+        if (error)
+            fprintf(stderr, "multiwave state: %s\n", error);
+        CHECK(!error);
+        k.view_abi = 1;
+        error = rl_orbis_compute_state(p, &d, &k);
+        CHECK(error && strstr(error, "at most one wave"));
+        k.view_abi = 2;
+        k.image_read.load_words = 1;
+        error = rl_orbis_compute_state(p, &d, &k);
+        CHECK(error && strstr(error, "at most one wave"));
+        k.image_read.load_words = 0;
+        k.image_store.load_words = 8;
+        error = rl_orbis_compute_state(p, &d, &k);
+        CHECK(error && strstr(error, "at most one wave"));
+        k.image_store.load_words = 0;
+        d.initiator ^= 0x8000;
+        error = rl_orbis_compute_state(p, &d, &k);
+        CHECK(error && strstr(error, "wave width mismatch"));
+        rl_orbis_pm4_free(p);
+    }
+}
+
 TEST(orbis_compute_full_wave_grid_needs_a_matching_view)
 {
     const uint32_t commands[] = {
@@ -1516,6 +1551,110 @@ TEST(orbis_compute_guarded_xyz_grid_writes_every_enabled_id)
         }
     }
     rl_orbis_pm4_free(p);
+}
+
+static unsigned multiwave_publications;
+
+static const char *publish_multiwave(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    ++multiwave_publications;
+    return rl_orbis_compute_publish(addr, before, after, n, locked);
+}
+
+static bool read_multiwave(uint64_t addr, void *dst, size_t n)
+{
+    return addr < sizeof mem ? rd(addr, dst, n) : rl_orbis_compute_view_read_locked(addr, dst, n);
+}
+
+static void multiwave_dispatch(bool wide, bool fault)
+{
+#include "compute_multiwave_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { MW_GROUPS = 32, THREADS = 128, WORDS = 5 * RL_ORBIS_PAGE / 4 };
+    static uint32_t expected[WORDS], actual[WORDS];
+    const uint64_t base = UINT64_C(0x400000000);
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(base, sizeof actual, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const uint32_t commands[] = {
+        SH(0x207, 3), 128, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0x402c0082, 0x88, SH(0x228, 1), 0,
+        SH(0x240, 4), (uint32_t)base, (uint32_t)(base >> 32), 0, 0,
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    const unsigned width = wide ? 64 : 32;
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = MW_GROUPS, .y = 1, .z = 1,
+                                      .initiator = wide ? 0x41 : 0x8041 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_multiwave;
+    p->publish = publish_multiwave;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 2, p, &d, NULL);
+    CHECK(selected && selected->wave64 == wide);
+    rl_orbis_compute k = *selected;
+    CHECK(!rl_orbis_compute_state(p, &d, &k));
+    CHECK(!rl_orbis_compute_bind(&k, p, &d));
+    memset(expected, 0xa5, sizeof expected);
+    expected[0] = 0;
+    expected[4] = (uint32_t)base + 64;
+    expected[5] = (uint32_t)(base >> 32);
+    expected[6] = 16;
+    expected[7] = 0x31014fac;
+    expected[16] = (uint32_t)base + 128;
+    expected[17] = (uint32_t)(base >> 32);
+    expected[18] = 12;
+    expected[19] = 0x31014fac;
+    expected[32] = 64;
+    expected[33] = 8;
+    expected[34] = fault ? sizeof expected - 1088 : 192;
+    CHECK(rl_orbis_write(base, expected, sizeof expected));
+    CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+    multiwave_publications = 0;
+    const bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+    rl_orbis_compute_view_unlock();
+    fprintf(stderr, "multiwave width=%u fault=%u publish=%u: %s\n", width, fault, multiwave_publications, p->error);
+    CHECK_EQ(ok, !fault);
+    CHECK_EQ(multiwave_publications, !fault);
+    if (fault) {
+        CHECK(strstr(p->error, "live view miss"));
+    } else {
+        for (unsigned i = 0; i < MW_GROUPS * THREADS; ++i) {
+            unsigned local = i % THREADS, first = local / width * width;
+            uint32_t *out = &expected[64 + 4 * i];
+            out[0] = i;
+            out[1] = first;
+            out[2] = first == 0 ? 1 : 2;
+            out[3] = local - first;
+            expected[0] += out[2];
+        }
+    }
+    CHECK(rl_orbis_read(base, actual, sizeof actual));
+    for (unsigned i = 0; i < WORDS; ++i)
+        CHECK_EQ(actual[i], expected[i]);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_compute_multiwave_32_branch_shared_atomic)
+{
+    multiwave_dispatch(false, false);
+}
+
+TEST(orbis_compute_multiwave_32_fault_no_publish)
+{
+    multiwave_dispatch(false, true);
+}
+
+TEST(orbis_compute_multiwave_64_branch_shared_atomic)
+{
+    multiwave_dispatch(true, false);
+}
+
+TEST(orbis_compute_multiwave_64_fault_no_publish)
+{
+    multiwave_dispatch(true, true);
 }
 
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)

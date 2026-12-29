@@ -27,13 +27,14 @@ impl Header<'_> {
         let groups = (self.rsrc2 >> 7) & 7;
         let components = (self.rsrc2 >> 11) & 3;
         let blocks = (self.rsrc2 >> 15) & 0x1ff;
+        let multiwave = self.threads == [128, 1, 1] && self.rsrc2 == 0x88;
         if !self.legacy_unique
             || self.rsrc3 != 0
             || self.rsrc2 & !0x00ff_9bbe != 0
             || !(2..=16).contains(&users)
             || components > 2
             || blocks > 128
-            || !(1..=if wave64 { 64 } else { 32 }).contains(&lanes)
+            || (!multiwave && !(1..=if wave64 { 64 } else { 32 }).contains(&lanes))
         {
             return None;
         }

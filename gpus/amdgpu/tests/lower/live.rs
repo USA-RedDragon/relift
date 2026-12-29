@@ -486,6 +486,64 @@ fn ps5_live_scalar_buffer_offset_sources_together() {
     assert_eq!(&a[38..], &[0; 4]);
 }
 #[test]
+fn ps5_guarded_two_wave_scalar_buffer_replaces_its_own_descriptor() {
+    for limit in [64, 96] {
+        let mut code = smem(2, 4, 1, 125, 0);
+        code.push(0xbf8c0000);
+        for (op, dst, offset) in [(8, 8, 0), (9, 10, 8), (10, 4, limit - 16)] {
+            code.extend(smem(op, dst, 2, 125, offset));
+            code.push(0xbf8c0000);
+        }
+        code.push(0x34020082);
+        for (n, reg) in [8, 10, 11, 4, 5, 6, 7].into_iter().enumerate() {
+            code.push(0x7e040200 | reg);
+            code.extend(global(28, 0, 1, 2, 0, (512 * n) as i32 - 1536));
+        }
+        code.extend([0xbbfd0000, 0xbf810000]);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let mut o = Options::compute_wave(4, [128, 1, 1], 1, 0);
+        o.wave64 = true;
+        let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&p, &o).unwrap();
+        spirv_val(&spv);
+        let mut abi = [0u32; 43];
+        abi[0] = 256 + 1536;
+        abi[2] = 16;
+        abi[42] = 1;
+        let mut mem = [0x5757_5757u32; 4096];
+        mem[4..8].copy_from_slice(&[64, 0, limit as u32, 0x31014fac]);
+        let end = 16 + limit as usize / 4;
+        for (n, word) in mem[16..end].iter_mut().enumerate() {
+            *word = 0x1234_0000 | n as u32;
+        }
+        let bytes = |words: &[u32]| words.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut env = env();
+        env.uniforms.insert((0, 0), 0x10000);
+        env.uniforms.insert((0, 1), 0x20000);
+        let mut result = relift_gpu_spvi::group::run_workgroup(
+            &spv,
+            &env,
+            &Memory { regions: vec![] },
+            Memory {
+                regions: vec![(0x10000, bytes(&abi)), (0x20000, bytes(&mem))],
+            },
+            [2, 1, 1],
+            1,
+            1_000_000,
+        )
+        .unwrap();
+        assert_eq!(result.mem.read(0x10000 + 33 * 4, 4), 0);
+        let src = [16, 18, 19, end - 4, end - 3, end - 2, end - 1];
+        for (n, index) in src.into_iter().enumerate() {
+            for lane in 0..128 {
+                let offset = 256 + 512 * n + 4 * lane;
+                let got = result.mem.read(0x20000 + offset as u64, 4);
+                assert_eq!(got, u64::from(mem[index]));
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_live_atomic_private_copy() {
     let mut abi = [0; 42];
     abi[..8].copy_from_slice(&[0, 0, 4, 0x31014fac, 4, 0, 4, 0x31014fac]);

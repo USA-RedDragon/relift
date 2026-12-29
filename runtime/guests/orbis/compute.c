@@ -89,6 +89,7 @@ static bool rsq_binding(const rl_orbis_compute *k)
     return false;
 }
 static uint32_t max_group_count[3];
+static uint32_t max_local_x;
 
 static bool atomic64_enabled(const void *chain)
 {
@@ -143,6 +144,9 @@ static bool require_features(void *user, rl_vkdev_build *b)
     max_storage_range = info.limits.maxStorageBufferRange;
     rsq_three_descriptors = info.limits.maxPerStageDescriptorStorageBuffers >= 3 &&
                             info.limits.maxDescriptorSetStorageBuffers >= 3;
+    max_local_x = info.limits.maxComputeWorkGroupSize[0];
+    if (max_local_x > info.limits.maxComputeWorkGroupInvocations)
+        max_local_x = info.limits.maxComputeWorkGroupInvocations;
     enable_atomic64(b);
     memcpy(max_group_count, info.limits.maxComputeWorkGroupCount, sizeof max_group_count);
     b->want[SHADER_INT64] = 1;
@@ -220,6 +224,9 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
         return "V_RSQ_F32 table ABI mismatch";
     bool multi_lane = native && local_x > 1;
     uint32_t remaining = wave32 ? 32 : 64;
+    if (live && k->view_abi == 2 && k->rsrc2 == 0x88 && !k->image_read.load_words && !k->image_store.load_words &&
+        k->threads[0] == 128 && k->threads[1] == 1 && k->threads[2] == 1)
+        remaining = 128;
     if (live && (!native || k->wave64 == wave32))
         return "compute live view wave width mismatch";
     if (live && (!d->x || !d->y || !d->z))
@@ -1056,6 +1063,8 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
     if (k->view_abi && (!k->bytes || k->bytes % 4 || k->base % 4 || k->base >= (UINT64_C(1) << 48) ||
                         k->bytes > (UINT64_C(1) << 48) - k->base))
         return rl_orbis_pm4_fail(p, packet, "invalid compute live view span");
+    if (k->view_abi && k->threads[0] == 128 && (k->wave64 ? 2u : 4u) > max_local_x)
+        return rl_orbis_pm4_fail(p, packet, "multiwave dispatch exceeds host local workgroup limits");
     if (d->x > max_group_count[0] || d->y > max_group_count[1] || d->z > max_group_count[2])
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host workgroup limits");
     if (needs_atomic64(k)) {
