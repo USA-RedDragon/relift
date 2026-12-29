@@ -3,6 +3,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
+
 #if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
 #include <sched.h>
 #include <stdatomic.h>
@@ -223,6 +227,87 @@ TEST(vm_read_preserves_linked_code)
 TEST(vm_read_preserves_running_linked_code)
 {
     check_linked_page_read(true);
+}
+
+TEST(vm_checked_read_preserves_running_anonymous_rx)
+{
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page;
+    rl_guest_desc guest = { .name = "anonymous-rx", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "anonymous-rx", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_identity(&vm, lo, lo + page, page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, lo, linked_page, 11), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R | RL_VM_X, 1, RL_VM_KEEP), 0);
+    CHECK_EQ(rl_vm_query(&vm, lo).linked_exec, 0);
+    CHECK(linked_page_rx(lo));
+    linked_call call = { .entry = (int (*)(void))(uintptr_t)lo };
+    CHECK_EQ(call.entry(), 42);
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, call_linked_page, &call), 0);
+    while (!atomic_load(&call.ready))
+        sched_yield();
+    const uint64_t before = vm.protect_calls;
+    bool matched = true;
+    for (unsigned i = 0; i < 4096; i++) {
+        char text[5];
+        matched &= rl_vm_kernel_read_checked(&vm, text, lo + 6, sizeof text) == 0 && !memcmp(text, "name", sizeof text);
+    }
+    atomic_store(&call.done, true);
+    void *result;
+    CHECK_EQ(pthread_join(worker, &result), 0);
+    CHECK(result == NULL);
+    CHECK(matched);
+    CHECK_EQ(vm.protect_calls, before);
+    CHECK_EQ(call.entry(), 42);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_checked_read_reports_missing_linked_read_only_page)
+{
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page;
+    rl_guest_desc guest = { .name = "linked-r", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "linked-r", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_direct(&vm, lo, lo + page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R | RL_VM_X, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_map_host_file(&vm, lo, linked_page, page, NULL, 0), 0);
+    CHECK(linked_page_rx(lo));
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R, 1, RL_VM_KEEP), 0);
+    CHECK_EQ(rl_vm_query(&vm, lo).linked_exec, 1);
+    CHECK(!linked_page_rx(lo));
+    char text[5];
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, text, lo + 6, sizeof text), 0);
+    CHECK(memcmp(text, "name", sizeof text) == 0);
+    CHECK(!linked_page_rx(lo));
+    CHECK_EQ(munmap((void *)(uintptr_t)lo, page), 0);
+    memcpy(text, "abcd", sizeof text);
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, text, lo + 6, sizeof text), -1);
+    CHECK(memcmp(text, "abcd", sizeof text) == 0);
+    rl_vm_destroy(&vm);
+}
+#endif
+
+#if defined(__linux__)
+TEST(vm_checked_read_reports_missing_read_only_page)
+{
+    uint64_t page = rl_os_page_size();
+    rl_guest_desc guest = { .name = "page-test", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "page-test", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_size(&vm, page, page), 0);
+    CHECK_EQ(rl_vm_set(&vm, 0, page, RL_VM_R, 1, RL_VM_FRESH), 0);
+    uint32_t value = 0x12345678u;
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, &value, 0, sizeof value), 0);
+    CHECK_EQ(value, 0);
+    CHECK_EQ(munmap(vm.base, page), 0);
+    value = 0x12345678u;
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, &value, 0, sizeof value), -1);
+    CHECK_EQ(value, 0x12345678u);
+    rl_vm_destroy(&vm);
 }
 #endif
 

@@ -999,12 +999,12 @@ static bool vm_uniform_c(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_bl
     return addr + size <= b.addr + b.size;
 }
 
-/**
- * @brief A kernel read must not remap a readable page. Linked native text
- * has host execute permission that its logical host protection omits, so
- * an unnecessary unlock and relock would turn RX into R on return.
- */
-static bool keep_page(int prot, int need) { return (prot & need) == need; }
+/** @brief Keeps writable pages and native code reads at their current host protection. */
+static bool keep_page(int prot, int need)
+{
+    const int rw = PROT_READ | PROT_WRITE, rx = exec_prot();
+    return (prot & rw) == rw || (rx && (prot & rx) == rx && !(need & PROT_WRITE));
+}
 
 static int unlock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
 {
