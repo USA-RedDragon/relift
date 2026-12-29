@@ -46,6 +46,7 @@ enum Matrix {
     DirectIpc,
     MessageQueues,
     Pause,
+    TimerExpiry,
     Scheduler,
     Futex,
     Lsm,
@@ -124,6 +125,15 @@ fn linux_sched_records() {
         "linux-sched-records",
         include_bytes!("sched_records.c"),
         Matrix::Scheduler,
+    );
+}
+
+#[test]
+fn linux_timer_expiry() {
+    check(
+        "linux-timer-expiry",
+        include_bytes!("timer_expiry.c"),
+        Matrix::TimerExpiry,
     );
 }
 
@@ -324,7 +334,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     }
     if !matches!(
         matrix,
-        Matrix::MipsPriority | Matrix::Pause | Matrix::GuestState
+        Matrix::MipsPriority | Matrix::Pause | Matrix::GuestState | Matrix::TimerExpiry
     ) {
         elf(
             "rv32",

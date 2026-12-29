@@ -94,7 +94,8 @@ syscalls-ppc32	partial	326 327 328 329 330 331 332 333 335 337 338 339 340 341 3
 syscalls-ppc32	partial	64 132 147 207 234	Current-process group and session id by zero and explicit PID. Main-thread and parent/process IDs and single-thread exit_group. No thread-group teardown tested.
 syscalls-riscv32	partial	94 172 173 178	Main-thread and parent/process IDs and single-thread exit_group. No thread-group teardown tested.
 syscalls-riscv64	partial	94 172 173 178	Main-thread and parent/process IDs and single-thread exit_group. No thread-group teardown tested.
-syscalls-ppc32	partial	13 43 78 162 246 247 248 306 311 312 403 406 407 410 411	Guarded big-endian wall and process time, monotonic time and resolution, zero and invalid relative sleeps, and a nonblocking timerfd armed and disarmed across time32/time64 records. Asynchronous expiry, absolute sleeps and other clocks not tested.
+syscalls-ppc32	partial	13 43 78 162 246 247 248 403 406 407	Guarded big-endian wall and process time, monotonic time and resolution, zero and invalid relative sleeps. Absolute sleeps and other clocks not tested.
+syscalls-ppc32	partial	306 311 312 410 411	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
 syscalls-ppc32	partial	10 12 15 33 38 39 40 60 85 94 182 292 293 296 297 298 383	Legacy and dirfd-relative pathname calls on regular files, directories and symlinks; guarded getcwd, statx modes, mode changes and umask. Other filesystem policies and statx fields not covered.
 syscalls-ppc32	partial	41 63 167 238 281 303 314 315 316 318 414 436	Descriptor duplication and close-range, eventfd counters, time32/time64 poll readiness and guarded epoll records, and inotify name records. Temporary masks interrupt waits and restore the previous mask. Does not cover close-range unshare.
 syscalls-ppc32	partial	99 100 195 196 202 252 253 291 452	Guarded stat and statfs records, symlink handling, directory names and types, and fchmodat2 empty-path and no-follow behavior. Legacy statfs counts are compared when representable.
@@ -135,19 +136,20 @@ syscalls-riscv32	partial	437	Regular file below a directory descriptor, NO_SYMLI
 syscalls-riscv64	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
 syscalls-mips-o32	partial	4335 4343	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-o32	partial	4008 4016 4030 4095 4202 4267 4291 4292 4366	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
-syscalls-mips-o32	partial	4013 4027 4104 4105 4321 4322 4323 4410 4411	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
+syscalls-mips-o32	partial	4013	Basic wall-clock seconds only. The optional output pointer and overflow boundaries need a separate test.
+syscalls-mips-o32	partial	4321 4322 4323 4410 4411	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
+syscalls-mips-n32	partial	6284 6285 6286 6410 6411	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
+syscalls-mips-n64	partial	5280 5281 5282	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
 syscalls-mips-o32	partial	4302 4313 4414 4441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
 syscalls-mips-o32	partial	4284 4285 4286 4329	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
 syscalls-mips-o32	partial	4354	Memory descriptor creation only.
 syscalls-mips-n32	partial	6298 6307	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-n32	partial	6083 6090 6091 6092 6130 6230 6254 6255 6330	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
-syscalls-mips-n32	partial	6035 6036 6037 6284 6285 6286 6410 6411	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
 syscalls-mips-n32	partial	6265 6276 6414 6441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
 syscalls-mips-n32	partial	6247 6248 6249 6292	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
 syscalls-mips-n32	partial	6318	Memory descriptor creation only.
 syscalls-mips-n64	partial	5294 5302	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-n64	partial	5083 5090 5091 5092 5130 5226 5250 5251 5326	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
-syscalls-mips-n64	partial	5035 5036 5037 5280 5281 5282	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
 syscalls-mips-n64	partial	5261 5272 5441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
 syscalls-mips-n64	partial	5243 5244 5245 5288	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
 syscalls-mips-n64	partial	5314	Memory descriptor creation only.

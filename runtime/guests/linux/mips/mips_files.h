@@ -881,6 +881,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
             return true;
         }
         if (flags & ~allowed) {
+            if (shape == MARG_TIMERFD) {
+                *result = -L_EINVAL;
+                return true;
+            }
             rl_guest_stop_at(c, "MIPS descriptor flags", c->pc - 4, "unsupported MIPS syscall %u flags 0x%llx", nr, (unsigned long long)flags);
             *result = LX_PENDING;
             return true;

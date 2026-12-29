@@ -21,6 +21,7 @@ enum {
     TFD_NONBLOCK = 04000,
     TFD_CLOEXEC = 02000000,
     TFD_TIMER_ABSTIME = 1,
+    TFD_TIMER_CANCEL_ON_SET = 2,
     EPOLL_CLOEXEC = 02000000,
     IN_NONBLOCK = 04000,
     IN_CLOEXEC = 02000000,
@@ -78,7 +79,7 @@ static int64_t sys_timerfd_settime(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int h = lx_host_fd((int)a[0]);
     if (h < 0)
         return -L_EBADF;
-    if ((uint32_t)a[1] & ~(uint32_t)TFD_TIMER_ABSTIME)
+    if ((uint32_t)a[1] & ~(uint32_t)(TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET))
         return -L_EINVAL;
     int64_t nv[4], old[4];
     if (!lx_get_timespec2(a[2], nv))

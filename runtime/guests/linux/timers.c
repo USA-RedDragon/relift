@@ -2,9 +2,9 @@
  * @file timers.c
  * @brief The interval timers of setitimer and getitimer, run by the helper
  * thread of process.c: ITIMER_REAL counts the monotonic clock and sends
- * SIGALRM, ITIMER_VIRTUAL and ITIMER_PROF count the process's processor
- * time (the host does not split user from system time per process here,
- * so both count all of it) and send SIGVTALRM and SIGPROF. A timer is
+ * SIGALRM, ITIMER_VIRTUAL counts user time and ITIMER_PROF counts total
+ * processor time. WASI reports only total process time for both timers.
+ * They send SIGVTALRM and SIGPROF. A timer is
  * process wide, as the kernel's; it is not inherited by a fork and is kept
  * across an execve (process.c passes it on through RELIFT_LINUX_EXEC).
  *
@@ -14,7 +14,7 @@
  */
 #include "compat.h"
 #include "hostio.h"
-#include "compat.h"
+#include "hostmisc.h"
 #include "gorder.h"
 #include "linux_priv.h"
 #include "lxmisc.h"
@@ -39,7 +39,16 @@ static itimer g_timers[TIMERS];
 
 static const int g_signal[TIMERS] = { L_SIGALRM, L_SIGVTALRM, L_SIGPROF };
 
-static int64_t clock_of(int which) { return which == L_ITIMER_REAL ? (int64_t)rl_clock_ns() : hio_cputime_ns(); }
+static int64_t clock_of(int which)
+{
+    if (which == L_ITIMER_REAL)
+        return (int64_t)rl_clock_ns();
+    if (which == L_ITIMER_PROF)
+        return hio_cputime_ns();
+    int64_t ns[4];
+    hmx_times(ns);
+    return ns[0];
+}
 
 static int64_t tv_ns(const int64_t tv[2]) { return tv[0] * 1000000000ll + tv[1] * 1000; }
 
