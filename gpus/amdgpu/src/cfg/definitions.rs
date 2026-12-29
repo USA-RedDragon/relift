@@ -3,6 +3,7 @@ use crate::Inst;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
+    Vector(u8),
     Scalar(u8),
     Scc,
 }
@@ -17,8 +18,16 @@ pub enum Definition {
 
 use Definition::{Ambiguous, Entry, Unknown, Write};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveSize {
+    Wave32,
+    Wave64,
+}
+
 const SCC: usize = 128;
-type State = [Definition; SCC + 1];
+const VECTOR: usize = SCC + 1;
+const SLOTS: usize = VECTOR + 256;
+type State = [Definition; SLOTS];
 
 pub struct Definitions {
     predecessors: Vec<Vec<usize>>,
@@ -27,6 +36,14 @@ pub struct Definitions {
 
 impl Definitions {
     pub fn analyze(graph: &Graph) -> Option<Self> {
+        Self::build(graph, None)
+    }
+
+    pub fn analyze_wave(graph: &Graph, size: WaveSize) -> Option<Self> {
+        Self::build(graph, Some(size))
+    }
+
+    fn build(graph: &Graph, size: Option<WaveSize>) -> Option<Self> {
         let n = graph.nodes.len();
         if n == 0 || graph.shape != Shape::Acyclic {
             return None;
@@ -44,14 +61,21 @@ impl Definitions {
             return None;
         }
         let mut pending: Vec<_> = predecessors.iter().map(Vec::len).collect();
-        let mut incoming = vec![[Entry; SCC + 1]; n];
+        let mut incoming = vec![[Entry; SLOTS]; n];
         let mut ready = vec![0];
         let mut visited = 0;
         while let Some(from) = ready.pop() {
             visited += 1;
             let node = &graph.nodes[from];
             let mut out = incoming[from];
-            transfer(&mut out, from, &node.inst);
+            transfer(&mut out, from, &node.inst, size);
+            if out[126..128] != incoming[from][126..128] {
+                for def in &mut out[VECTOR..] {
+                    if *def != Entry {
+                        *def = Unknown;
+                    }
+                }
+            }
             let mut previous = None;
             for to in node.flow.successors() {
                 if previous == Some(to) {
@@ -91,25 +115,89 @@ impl Definitions {
         let index = match slot {
             Slot::Scalar(r @ (0..=107 | 126..=127)) => usize::from(r),
             Slot::Scalar(_) => return Unknown,
+            Slot::Vector(r) => {
+                if !self.incoming.get(node).is_some_and(known_exec) {
+                    return Unknown;
+                }
+                VECTOR + usize::from(r)
+            }
             Slot::Scc => SCC,
         };
         self.incoming.get(node).map_or(Unknown, |s| s[index])
     }
 }
 
-fn transfer(state: &mut State, node: usize, i: &Inst) {
+fn known_exec(state: &State) -> bool {
+    state[126..128]
+        .iter()
+        .all(|d| matches!(d, Entry | Write { .. }))
+}
+
+fn vector_write(state: &mut State, node: usize, i: &Inst) {
+    let Some(dst) = i
+        .op()
+        .operands
+        .iter()
+        .find(|o| o.output && matches!(o.field, Some("VDST" | "VDATA")))
+    else {
+        return state[VECTOR..].fill(Unknown);
+    };
+    let Some(base) = dst.field.and_then(|f| i.field(f)) else {
+        return state[VECTOR..].fill(Unknown);
+    };
+    let start = VECTOR + base as usize;
+    let end = start + usize::from(dst.bits) / 32;
+    if end > SLOTS
+        || !known_exec(state)
+        || i.field("TFE") == Some(1)
+        || i.field("LDS") == Some(1)
+        || i.encoding().name.contains("SDWA")
+        || i.encoding().name.contains("DPP")
+    {
+        return state[VECTOR..].fill(Unknown);
+    }
+    for (word, d) in state[start..end].iter_mut().enumerate() {
+        *d = Write {
+            node,
+            word: word as u8,
+        };
+    }
+}
+
+fn compare(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
+    let base = match i.encoding().name {
+        "ENC_VOPC" => 106,
+        "ENC_VOP3" => i.field("VDST").unwrap_or(128) as usize,
+        _ => return state.fill(Unknown),
+    };
+    if base > 106 || !base.is_multiple_of(2) {
+        return state.fill(Unknown);
+    }
+    state[base] = if size.is_some() {
+        Write { node, word: 0 }
+    } else {
+        Unknown
+    };
+    state[base + 1] = if size == Some(WaveSize::Wave64) {
+        Write { node, word: 1 }
+    } else {
+        Unknown
+    };
+}
+
+fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
     let name = i.name();
     let write = Write { node, word: 0 };
     match name {
-        "S_ENDPGM"
-        | "S_NOP"
-        | "S_WAITCNT"
-        | "V_CNDMASK_B32"
+        "S_ENDPGM" | "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH" | "EXP" => return,
+        "S_SENDMSG" if i.raw[0] & 0xffff == 9 => return,
+        "V_CMP_EQ_F32" => return compare(state, node, i, size),
+        "V_CNDMASK_B32"
         | "V_MOV_B32"
         | "BUFFER_LOAD_FORMAT_X"
         | "BUFFER_LOAD_FORMAT_XY"
         | "BUFFER_LOAD_FORMAT_XYZ"
-        | "BUFFER_LOAD_FORMAT_XYZW" => return,
+        | "BUFFER_LOAD_FORMAT_XYZW" => return vector_write(state, node, i),
         _ if is_branch(name) => return,
         "S_CMP_EQ_U32" | "S_CMP_LG_U32" | "S_CMP_EQ_I32" | "S_CMP_LG_I32" => {
             state[SCC] = write;

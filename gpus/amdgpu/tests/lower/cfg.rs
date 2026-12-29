@@ -358,3 +358,113 @@ fn explicit_exec_capture_distinguishes_unmodified_and_changed_participation() {
         assert_eq!(d.before(3, Scalar(r)), Unknown);
     }
 }
+use relift_gpu_amdgpu::cfg::{Slot::Vector, WaveSize};
+
+#[test]
+fn vector_index_requires_unchanged_exec_at_both_ends() {
+    for pair in [0, 4] {
+        let g = Graph::decode(
+            Isa::Ps5,
+            &[
+                0x8580807e | (pair << 16),
+                0xd5010000,
+                (pair << 18) | (261 << 9) | 264,
+                0xe0080010,
+                0x80040a00,
+                0xbe902408,
+                0x7e140302,
+                END,
+            ],
+        )
+        .unwrap();
+        let d = Definitions::analyze(&g).unwrap();
+        for r in [5, 8] {
+            assert_eq!(d.before(1, Vector(r)), Entry);
+        }
+        assert_eq!(d.before(2, Vector(0)), Write { node: 1, word: 0 });
+        assert_eq!(d.before(3, Vector(0)), Write { node: 1, word: 0 });
+        for word in 0..3 {
+            assert_eq!(d.before(3, Vector(10 + word)), Write { node: 2, word });
+        }
+        assert_eq!(d.before(3, Vector(13)), Entry);
+        assert_eq!(d.before(4, Vector(0)), Unknown);
+        assert_eq!(d.before(5, Vector(10)), Unknown);
+    }
+}
+
+#[test]
+fn compare_masks_follow_wave_width_and_the_encoded_destination() {
+    for (words, r) in [
+        (&[0x7c040f02, END][..], 106),
+        (&[0xd402000a, 0x00000902, END][..], 10),
+    ] {
+        let g = Graph::decode(Isa::Ps5, words).unwrap();
+        for size in [WaveSize::Wave32, WaveSize::Wave64] {
+            let d = Definitions::analyze_wave(&g, size).unwrap();
+            assert_eq!(d.before(1, Scalar(r)), Write { node: 0, word: 0 });
+            assert_eq!(
+                d.before(1, Scalar(r + 1)),
+                if size == WaveSize::Wave64 {
+                    Write { node: 0, word: 1 }
+                } else {
+                    Unknown
+                }
+            );
+            assert_eq!(d.before(1, Scalar(126)), Entry);
+            assert_eq!(d.before(1, Scc), Entry);
+            assert_eq!(d.before(1, Vector(10)), Entry);
+            if r == 10 {
+                assert_eq!(d.before(1, Scalar(106)), Entry);
+            }
+        }
+    }
+}
+
+#[test]
+fn vector_merges_and_exec_changes_never_infer_equality_from_unknowns() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[COND | 1, 0x7e140302, 0x7c240f02, 0x7e140302, END],
+    )
+    .unwrap();
+    let d = Definitions::analyze_wave(&g, WaveSize::Wave32).unwrap();
+    assert_eq!(d.before(2, Vector(10)), Ambiguous);
+    assert_eq!(d.before(2, Vector(8)), Entry);
+    assert_eq!(d.before(3, Vector(8)), Unknown);
+    assert_eq!(d.before(4, Vector(10)), Unknown);
+}
+#[test]
+fn stable_ngg_exec_and_launch_values_survive_an_explicit_mask_select() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[
+            0xbfa00001,
+            0xbf900009,
+            0x90fe0cc1,
+            0xf800000f,
+            0x04030701,
+            0x90fe0dc1,
+            0xbf060c08,
+            0xbf800000,
+            0x8580807e,
+            0xd5010000,
+            (261 << 9) | 264,
+            END,
+        ],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    for n in 7..=9 {
+        for r in 8..12 {
+            assert_eq!(d.before(n, Scalar(r)), Entry);
+        }
+        for r in [5, 8] {
+            assert_eq!(d.before(n, Vector(r)), Entry);
+        }
+        assert_eq!(d.before(n, Scc), Write { node: 5, word: 0 });
+        for word in 0..2 {
+            assert_eq!(d.before(n, Scalar(126 + word)), Write { node: 4, word });
+        }
+    }
+    assert_eq!(d.before(9, Vector(0)), Write { node: 8, word: 0 });
+}
