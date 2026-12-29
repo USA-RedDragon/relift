@@ -38,6 +38,14 @@ static void bus_write(rl_ctx *c, uint8_t *mem, uint64_t pa, uint32_t size, uint6
     rl_mips_st(mem, pa, size, v);
 }
 
+static void bus_write_scalar(rl_ctx *c, uint8_t *mem, uint64_t va, uint64_t pa, uint32_t size, uint64_t v)
+{
+    if (g_bus && g_bus->write_scalar && g_bus->write_scalar(c, va, pa, size, v))
+        return;
+    uint64_t mask = UINT64_MAX >> (64u - size * 8u);
+    bus_write(c, mem, pa, size, v & mask);
+}
+
 static void set_gpr(rl_ctx *c, unsigned n, uint64_t v)
 {
     if (n)
@@ -219,18 +227,12 @@ static mem_result run_access(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn
         break;
     }
     case 0x28:
-        bus_write(c, mem, pa, 1, old & 0xFFu);
-        break;
     case 0x29:
-        bus_write(c, mem, pa, 2, old & 0xFFFFu);
-        break;
     case 0x2B:
     case 0x38:
-        bus_write(c, mem, pa, 4, (uint32_t)old);
-        break;
     case 0x3F:
     case 0x3C:
-        bus_write(c, mem, pa, 8, old);
+        bus_write_scalar(c, mem, va, pa, size, old);
         break;
     case 0x39:
         bus_write(c, mem, pa, 4, fpr_get32(c, rt));

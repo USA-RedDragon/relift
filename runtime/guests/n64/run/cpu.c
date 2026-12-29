@@ -122,7 +122,17 @@ static void bus_write(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size, ui
     c->n64_repeat = rl_n64_repeat_armed(machine(c));
 }
 
-static const rl_mips_bus g_bus = {bus_read, bus_write};
+static bool bus_write_scalar(rl_ctx *c, uint64_t va, uint64_t pa, uint32_t size, uint64_t source)
+{
+    if (!c->n64_repeat || (va & UINT64_C(0xFFFFFFFFE0000000)) != UINT64_C(0xFFFFFFFFA0000000) ||
+        pa >= 0x00800000u || !rl_n64_repeat_write(machine(c), (uint32_t)pa, size, source))
+        return false;
+    rl_gdb_watch_write(pa, size);
+    c->n64_repeat = false;
+    return true;
+}
+
+static const rl_mips_bus g_bus = {.read = bus_read, .write = bus_write, .write_scalar = bus_write_scalar};
 
 /** @brief Posts the timer event at the cycle Count next equals Compare. */
 static void post_timer(rl_n64_run *r)

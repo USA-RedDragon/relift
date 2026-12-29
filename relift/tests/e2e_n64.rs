@@ -765,6 +765,64 @@ fn vr4300_hilo_instruction_cost_matches_published_gaps() {
 }
 
 #[test]
+fn guarded_uncached_store_consumes_mi_repeat() {
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let watch_lo = |src| i(0x10, 4, src, 18 << 11);
+    let boot = [
+        lui(T0, 0xA430),
+        lui(T1, 0xA034),
+        lui(T2, 0x1234),
+        ori(T2, T2, 0x5678),
+        ori(T3, 0, 0x10F),
+        watch_lo(0),
+        sw(T3, 0, T0),
+        sw(T2, 0, T1),
+        lw(T4, 0, T0),
+        sw(T4, 0x100, T1),
+        ori(T5, 0, 1),
+        watch_lo(T5),
+        sw(T3, 0, T0),
+        lui(T6, 0x8034),
+        sw(T2, 0x80, T6),
+        lw(T4, 0, T0),
+        sw(T2, 0x20, T1),
+        lw(T5, 0, T0),
+        ori(T6, 0, 0x80),
+        sw(T6, 0, T0),
+        sw(T2, 0x40, T1),
+        sw(T4, 0x104, T1),
+        sw(T5, 0x108, T1),
+        ori(T6, 0, 0x6C17),
+        sw(T6, 0x10C, T1),
+        bne(T1, 0, -1),
+        NOP,
+    ];
+    image[0x1000..0x2000].fill(0);
+    let (words, _) = image[0x1000..0x1000 + 4 * boot.len()].as_chunks_mut::<4>();
+    for (bytes, word) in words.iter_mut().zip(boot) {
+        *bytes = word.to_be_bytes();
+    }
+    let Some((root, _)) = build_and_run("e2e-n64-repeat-watch-guard", &image) else {
+        return;
+    };
+    let ram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    let data = &ram[0x34_0000..0x34_0110];
+    let word = |at| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+    let pattern = 0x1234_5678u32.to_be_bytes().repeat(4);
+    assert_eq!(word(0x10C), 0x6C17, "all MI Repeat controls ran");
+    assert_eq!(&data[0..16], pattern, "ordinary KSEG1 Repeat");
+    assert_eq!(word(0x100) & 0x80, 0, "ordinary store consumed Repeat");
+    assert_eq!(word(0x104) & 0x80, 0x80, "guarded KSEG0 store left Repeat armed");
+    assert_eq!(word(0x40), 0x1234_5678, "disarmed KSEG1 store ran");
+    assert_eq!(&data[0x44..0x50], &[0; 12], "disarmed store did not repeat");
+    assert_eq!(&data[0x20..0x30], pattern, "guarded KSEG1 Repeat");
+    assert_eq!(word(0x108) & 0x80, 0, "guarded KSEG1 store consumed Repeat");
+}
+
+#[test]
 fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
     let r = rom();
     let Some((root, host)) = build("e2e-n64-trace", &r, &[("RELIFT_N64_TRACE", "1")]) else {

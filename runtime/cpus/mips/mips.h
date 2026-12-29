@@ -128,6 +128,8 @@ typedef struct rl_mips_bus {
     uint64_t (*read)(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size);
     /** @brief Writes size bytes of value at paddr, big-endian. */
     void (*write)(rl_ctx *c, uint8_t *mem, uint64_t paddr, uint32_t size, uint64_t value);
+    /** @brief Optionally handles an aligned GPR store before its operand is narrowed to the access width. */
+    bool (*write_scalar)(rl_ctx *c, uint64_t vaddr, uint64_t paddr, uint32_t size, uint64_t source);
 } rl_mips_bus;
 /** @brief Installs the bus (NULL: plain big-endian accesses of mem at the physical address). */
 RL_RUNTIME_API void rl_mips_set_bus(const rl_mips_bus *bus);
