@@ -1091,3 +1091,4 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	118 119 
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	118 119 121 123 127 140 141 274 275
 guests/gb/stage/src/genie.rs	coverage	gb/modes	cart.shark-cheats.game-genie-rom-patches
 relift/tests/e2e_gb.rs	coverage-test	gb/modes	cart.shark-cheats.game-genie-rom-patches
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	mbc2:0xA000

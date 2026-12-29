@@ -133,13 +133,13 @@ modes	partial	dma.oam-dma-transfer.oam-dma-transfer	Permanent lifted CI covers M
 registers	partial	0xA000	Lifted cartridges exercise wrapped MBC1 RAM, disabled RAM, a board without SRAM and types $08/$09 with unbanked RAM. The no-cartridge case remains untested.
 modes	partial	map.mbc6	Lifted code tests both ROM and SRAM windows, data through both flash muxes, and flash write protection. Flash execution still stops by name.
 registers	partial	mbc7:0xA080	Lifted code verifies serial command framing, selected word data, protection, erase, and finished-ready. Minimum programming busy duration is not modeled or tested.
-modes	partial	map.mbcs.address-and-data-masking	lifted MBC2 masks ROM data and RAM nibble writes, and MBC5 masks its RAM-enable key; other address and data lines still need dedicated probes
+modes	partial	map.mbcs.address-and-data-masking	Lifted MBC2 covers both endpoints of all 32 A8 stripe pairs, independent ROM/RAM effects and ignored high write bits; MBC3 and MBC5 ROM selectors are also tested. Remaining board-specific address and data masks are not established.
 modes	partial	map.huc3	Lifted ROM, SRAM, RTC mailbox, invalid routes and digital infrared are tested; no speaker or MCU busy duration is implemented.
 modes	partial	map.mbc7	Lifted ROM banking, independent register gates, unused groups, and EEPROM commands are tested. EEPROM busy duration and host tilt input remain unproved.
 registers	partial	huc3:io0x0D	The ready bit and bit-0-high versus bit-0-low command behavior pass; a busy interval is not modeled.
 modes	partial	map.mbcs.mbc-unmapped-ram-bank-access	Lifted read/write wrapping is tested on 8 KiB MBC1 and MBC3 SRAM, 8/32 KiB plain MBC5 SRAM, and 8/32 KiB rumble MBC5 SRAM. Other mapper geometries and exceptions are not established.
 registers	partial	mbc7:0x4000	Lifted reads contrast $40 with $00 and $41; the second gate independently drops sensor-reset and EEPROM pin writes. The documentation does not establish all non-$40 values on hardware.
-registers	partial	mbc2:0xA000	Lifted lower-nibble storage and disabled reads/writes are proved; enabled-read D4–7 are masked and do not establish native exact F0 drive.
+registers	partial	mbc2:0xA000	Lifted tests prove stored low-nibble and RAMG behavior; Mooneye bits_unused checks full-byte readback against a genuine MBC2A flash-cartridge result. GB CTR documents D4–D7 as undriven and not guaranteed across host/bus conditions.
 modes	partial	sgb.cmd13	The native device harness uploads both tile halves and checks exact border pixels; the lifted user renderer does not show the border.
 modes	partial	sgb.cmd14	The native device harness uploads the tilemap and palettes and checks exact border layers; the lifted user renderer does not show the border.
 modes	partial	sgb.sgb-color-palettes.color-0-restriction	Native border pixels distinguish transparent border color zero from game-screen palette color zero; the lifted user renderer does not show the border.

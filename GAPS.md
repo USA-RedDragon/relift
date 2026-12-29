@@ -246,6 +246,11 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Missing: `cart.shark-cheats.game-genie-rom-patches` refuses a target when its physical byte is visible through another CPU ROM window. The first implementation supports exact ROM-only and MBC5 geometry and refuses cartridge headers and other mapper families.
 - Work: share an address-qualified overlay between discovery, lifted fetches, and device ROM reads without adding work to a cartridge with no codes. Prove one physical byte observed through both windows, with only the specified CPU address changed.
 
+#### MBC2 upper SRAM data lines (console measurement)
+
+- Partial: `mbc2:0xA000` has lifted low-nibble storage and RAM-enable tests plus [Mooneye full-byte results on a genuine MBC2A](https://github.com/Gekkio/mooneye-test-suite/blob/31510e12eea6286d36eea060a6adde755e1067aa/emulator-only/mbc2/bits_unused.s). This does not establish the CPU-visible D4–D7 values for other board or bus conditions: [Game Boy Complete Technical Reference](https://github.com/Gekkio/gb-ctr/blob/8a7a0128e6cf3ca59cdfdf802d08cf9c53c01d21/chapter/cartridges/mbc2.typ#L100-L106) reports them undriven, usually high but not guaranteed.
+- Verify: on MBC2 and MBC2A, read the full byte after driving different upper bus bits during the preceding access; compare the enabled SRAM window and its mirrors, with disabled reads as a control.
+
 #### Link cable, printer and infrared (medium)
 
 - Missing: the device library handles the local serial registers and timing, and the test harness can capture bytes. The built program has no endpoint for another instance or a printer and no host link for infrared.

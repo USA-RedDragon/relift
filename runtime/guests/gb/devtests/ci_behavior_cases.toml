@@ -7162,3 +7162,31 @@ protocol = "run"
 timeout_frames = 4
 save_size = 32768
 save_cells = [[0, 166], [16383, 90]]
+
+[[case]]
+id = "cart-mbc2-a8-stripes"
+rom = "cart-mbc2-a8-stripes.gb"
+local = true
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 12
+no_learn = true
+
+[[case]]
+id = "cart-mbc2a-measured-upper-dmg"
+rom = "mooneye-test-suite/emulator-only/mbc2/bits_unused.gb"
+mode = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 1800
+no_learn = true
+
+[[case]]
+id = "cart-mbc2a-measured-upper-cgb"
+rom = "mooneye-test-suite/emulator-only/mbc2/bits_unused.gb"
+mode = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 1800
+no_learn = true

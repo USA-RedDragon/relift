@@ -2891,6 +2891,31 @@ def mbc7_all_unused_groups():
     return mapper_data(0x22, 0, code)
 
 
+def mbc2_a8_stripes(*, wrong_last=False):
+    """Pan Docs MBC2: A8 routes writes throughout $0000–$3FFF; D4–D7 are ignored."""
+    def low_ram(expected):
+        return load(0xA1FF) + bytes([0xE6, 0x0F]) + check(expected)
+
+    code = write(0x0000, 0x0A) + write(0xA1FF, 0xD6)
+    for stripe in range(32):
+        for edge in (0, 0xFF):
+            low_address = stripe * 0x200 + edge
+            high_address = low_address + 0x100
+            bank = (stripe + (1 if edge else 0)) & 0x0F
+            effective = bank or 1
+            negative = wrong_last and high_address == 0x3FFF
+            code += write(high_address, ((stripe | 1) << 4 & 0xF0) | bank)
+            code += load(0x4300) + check(effective ^ negative) + low_ram(6)
+            code += write(low_address, 0xAB) + load(0xA1FF) + check(0xFF)
+            code += write(0xA1FF, 0xF1) + load(0x4300) + check(effective)
+            code += write(low_address, 0xFA) + low_ram(6) + load(0x4300) + check(effective)
+    for address in (0x4000, 0x40FF, 0x4100, 0x41FF, 0x7EFF, 0x7F00, 0x7FFF):
+        code += write(address, 0xF4) + load(0x4300) + check(1) + low_ram(6)
+    assert 0x150 + 4 + len(code) + len(PASS) < FAIL_AT
+    return mapper_data(5, 0, code, banks=16,
+                       data=[(bank * 0x4000 + 0x300, bank) for bank in range(1, 16)])
+
+
 def mbc2_startup_and_bank_bits():
     code = load(0x4300) + check(1) + load(0xA000) + check(0xFF)
     code += write(0xA000, 0x27) + write(0x2000, 0xFA)
@@ -3069,6 +3094,7 @@ def main():
         "cart-nomapper-09.gb": lambda: no_mapper_bus(9),
         "cart-mbc1-volatile.gb": lambda: cartridge_power_cycle(2),
         "cart-mbc1-battery.gb": lambda: cartridge_power_cycle(3),
+        "cart-mbc2-a8-stripes.gb": mbc2_a8_stripes,
         "cart-mmm01-menu-last-save.gb": mmm01_power_cycle,
         "cart-mmm01-menu-first-save.gb": lambda: mmm01_power_cycle(True),
         "cart-mbc2-volatile.gb": lambda: cartridge_power_cycle(5),
