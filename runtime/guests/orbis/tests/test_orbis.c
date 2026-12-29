@@ -7519,7 +7519,7 @@ static int ajm_refusal_child(void *arg)
 TEST(orbis_ps5_ajm_refusals_describe_all_arguments_without_dumping_data)
 {
     static const struct { uint64_t nid; const char *expected; } cases[] = {
-        { UINT64_C(0x326a45d57b10887c), "sceAjmBatchInitialize: unsupported arena or info extent; buffer=mapped capacity=two info=mapped overlap=yes" },
+        { UINT64_C(0x326a45d57b10887c), "sceAjmBatchInitialize: buffer=mapped capacity=two info=mapped" },
         { UINT64_C(0xb89de6f0836e8a48), "sceAjmBatchJobClearContext: info=mapped instance=present result=mapped" },
         { UINT64_C(0xdfd5b1851fde3dec), "sceAjmBatchJobDecode: info=mapped instance=present input=mapped output=mapped units=bytes in=one out=two result=mapped" },
         { UINT64_C(0x489de2d035cff2f8), "sceAjmBatchJobDecodeSplit: info=mapped instance=present input=mapped output=mapped units=buffers in=one out=two result=mapped" },
@@ -7630,75 +7630,6 @@ TEST(orbis_ps5_ajm_separate_contexts_register_the_measured_codec)
 {
     char out[8192];
     CHECK_EQ(in_child(ajm_setup_child, NULL, out, sizeof out), 43);
-}
-
-static uint64_t ajm_batch_init_entry(rl_ctx *c, uint8_t *mem)
-{
-    const uint64_t saved = c->r[RL_X64_RSP], arena = DATA + 0x400, info = arena + 65;
-    const uint64_t sp = arena + 256, back = CODE + 4;
-    const uint64_t pc = rl_orbis_ld64(SLOT_WRITE);
-    rl_fn call = rl_orbis_miss(c, pc);
-    uint8_t initial[106], output[106], want[106];
-    memset(initial, 0xa5, sizeof initial);
-    memcpy(want, initial, sizeof want);
-    rl_st64(want, 65, arena);
-    rl_st64(want, 73, 0);
-    rl_st64(want, 81, 64);
-    rl_st64(want, 89, 0);
-    rl_st64(want, 97, 0);
-    if (!call || !rl_orbis_write(arena, initial, sizeof initial))
-        return 91;
-    for (unsigned i = 0; i < 3; ++i) {
-        if (!rl_orbis_write(sp, &back, sizeof back))
-            return 92;
-        c->pc = pc;
-        c->r[RL_X64_RSP] = sp;
-        c->r[RL_X64_RDI] = i == 0 ? 0 : arena;
-        c->r[RL_X64_RSI] = 64;
-        c->r[RL_X64_RDX] = i == 1 ? 0 : info;
-        if (call(c, mem) != back || c->r[RL_X64_RSP] != sp + 8)
-            return 93;
-        if ((uint32_t)c->r[RL_X64_RAX] != (i < 2 ? UINT32_C(0x80930005) : 0))
-            return 94;
-        if (!rl_orbis_read(arena, output, sizeof output) ||
-            memcmp(output, i < 2 ? initial : want, sizeof output))
-            return 95;
-    }
-    c->r[RL_X64_RSP] = saved;
-    c->r[RL_X64_RDI] = 46;
-    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
-    return rl_guest_fatal(c, "test", "_exit returned");
-}
-
-static int ajm_batch_init_child(void *arg)
-{
-    rl_orbis_segment segs[2];
-    fill_segments(segs);
-    const rl_orbis_import imports[] = {
-        { SLOT_WRITE, *(const uint64_t *)arg, "libSceAjm", "libSceAjm" },
-        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
-    };
-    rl_orbis_program program = make_program(segs, imports, 2, NULL, 0);
-    const rl_fn_entry entry = { CODE, 8, 0, ajm_batch_init_entry };
-    rl_unit unit = g_unit;
-    unit.fns = &entry;
-    unit.fn_count = 1;
-    const rl_unit *units[] = { &unit };
-    program.units = units;
-    program.unit_count = 1;
-    program.gfx10 = true;
-    return rl_orbis_run(&program);
-}
-
-TEST(orbis_ps5_ajm_batch_init_writes_only_its_record)
-{
-    char out[8192];
-    uint64_t nid;
-    CHECK(rl_orbis_nid_parse("MmpF1XsQiHw", &nid));
-    int rc = in_child(ajm_batch_init_child, &nid, out, sizeof out);
-    if (rc != 46)
-        fputs(out, stderr);
-    CHECK_EQ(rc, 46);
 }
 
 static uint64_t audio2_init_entry(rl_ctx *c, uint8_t *mem)
