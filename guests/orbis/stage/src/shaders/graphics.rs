@@ -314,6 +314,18 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
     if users > 32 || first.raw[0] != (0xbefc0300 | users) || mode != 0xc0000 {
         return Err("perspective PS primitive mask or float mode".into());
     }
+    if colour == 4
+        && body.iter().all(|i| {
+            matches!(
+                i.name(),
+                "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_CVT_PKRTZ_F16_F32"
+            )
+        })
+        && export.name() == "EXP"
+        && end.name() == "S_ENDPGM"
+    {
+        return pixel::prove(entry, users, colour, false);
+    }
     let mask = match colour {
         1 => 1,
         2 => 3,

@@ -1667,6 +1667,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 ### PlayStation 5 (`ps5`)
 
+- Opaque FP16_ABGR to RGBA8 UNORM needs a console readback. mihawk-99/PS5_Vulkan 7f492b4c `docs/HARDWARE_FINDINGS.md:143–166,1499–1528,2045–2047` measures export 4 with blending and a solid RGBA8 target with the legacy export, not their combination. Measure compressed MRT0 with both masks 15, blend disabled, standard channel order and copy ROP. Compare every byte, including alpha and row padding, to independently rounded half-to-UNORM values.
+
 - `sceSslTerm`: only an isolated local pool is supported. SharpEmu c6d304cc `src/SharpEmu.Libs/Network/SslExports.cs:11,42–55` and AnyPS5 cd120ec5 `core/libs/prx/libSceSsl/Export.cpp:53,792–799` agree on the ID, invalid-ID code and release; independence unproven. Probe a disposable pool before and after closing an HTTP/2 child and repeat termination with the same ID.
 
 - `sceHttpUriEscape`: KytyPS5 d3e325159e `src/libs/libHttp.cpp:285–331` and AnyPS5 cd120ec5 `core/libs/prx/libSceHttp/src/Uri.cpp:62–71,356–370,453–478` agree on complete outputs and size queries; independence unproven. Probe guarded capacities around the terminator and around each escape, with and without a size result. Check `~` and `*` across SDKs, both outputs null, overlap and inputs over 4095 bytes. Those shapes stop.

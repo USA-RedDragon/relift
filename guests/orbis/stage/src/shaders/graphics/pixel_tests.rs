@@ -1,5 +1,7 @@
 use super::Catalog;
 
+mod multiplier_tests;
+
 fn compile(words: &[u32]) -> Result<usize, String> {
     launch(words, 9, 2, 2)
 }
