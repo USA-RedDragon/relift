@@ -8,6 +8,8 @@
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include "present.h"
+#include "wave_report.h"
 #include "relift/mutex.h"
 
 #include <stdio.h>
@@ -335,7 +337,7 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
     if (sig_ignored(e, sig))
         return;
     if (e.handler == SIG_DFL_VALUE) {
-        fflush(NULL);
+        rl_orbis_wave_exit();
         rl_process_exit(128u + sig);
         return;
     }
@@ -945,9 +947,10 @@ void rl_orbis_exit_reset(void)
 void rl_orbis_exit(int status)
 {
     rl_orbis_thread_dtor_not_run();
+    rl_present_finish_capture();
+    rl_orbis_wave_exit();
     g_exit_status = status;
     g_exited = true;
-    fflush(NULL);
     rl_process_exit((uint32_t)status);
 }
 

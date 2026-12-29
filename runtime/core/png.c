@@ -3,6 +3,7 @@
  * @brief The debug PNG writer (png.h): 8-bit RGB or RGBA, stored deflate blocks, the zlib Adler-32 and the PNG CRC-32.
  */
 #include "png.h"
+#include "core.h"
 #include "crc32.h"
 
 #include <stdio.h>
@@ -32,7 +33,7 @@ static bool chunk(FILE *f, const char type[4], const uint8_t *data, uint32_t n)
  * @brief Writes the picture as a PNG of colour type 6 (RGBA, alpha) or 2 (RGB); each row's bytes come from fill.
  */
 static bool write_png(const char *path, uint32_t w, uint32_t h, bool alpha, uint32_t density_x, uint32_t density_y,
-                      void (*fill)(uint8_t *line, uint32_t y, const void *ctx), const void *ctx)
+                      void (*fill)(uint8_t *line, uint32_t y, const void *ctx), const void *ctx, bool publish)
 {
     size_t ch = alpha ? 4 : 3;
     if (!w || !h || w > (UINT32_MAX - 1u) / ch)
@@ -88,11 +89,14 @@ static bool write_png(const char *path, uint32_t w, uint32_t h, bool alpha, uint
     uint8_t phys[9] = {0};
     be32(phys, density_x);
     be32(phys + 4, density_y);
-    FILE *f = fopen(path, "wb");
+    rl_file_save save;
+    FILE *f = publish ? rl_file_save_begin(&save, path, NULL) : fopen(path, "wb");
     bool ok = f && fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) &&
               (!density_x || !density_y || density_x == density_y || chunk(f, "pHYs", phys, sizeof phys)) &&
               chunk(f, "IDAT", z, (uint32_t)at) && chunk(f, "IEND", NULL, 0);
-    if (f && fclose(f) != 0)
+    if (publish)
+        ok = rl_file_save_end_visible(&save, ok) == RL_FILE_SAVE_COMMITTED;
+    else if (f && fclose(f) != 0)
         ok = false;
     free(z);
     return ok;
@@ -157,7 +161,15 @@ bool rl_png_write_rgb_aspect(const char *path, uint32_t w, uint32_t h, const uin
     if (!px || !fits_pixels(w, h, stride, 4))
         return false;
     pic p = { w, px, stride, bgra, false };
-    return write_png(path, w, h, false, density_x, density_y, fill_rgb, &p);
+    return write_png(path, w, h, false, density_x, density_y, fill_rgb, &p, false);
+}
+
+bool rl_png_write_rgb_visible(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride, bool bgra)
+{
+    if (!px || !fits_pixels(w, h, stride, 4))
+        return false;
+    pic p = { w, px, stride, bgra, false };
+    return write_png(path, w, h, false, 0, 0, fill_rgb, &p, true);
 }
 
 bool rl_png_write_rgb24(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride)
@@ -165,7 +177,7 @@ bool rl_png_write_rgb24(const char *path, uint32_t w, uint32_t h, const uint8_t 
     if (!px || !fits_pixels(w, h, stride, 3))
         return false;
     pic p = { w, px, stride, false, false };
-    return write_png(path, w, h, false, 0, 0, fill_rgb24, &p);
+    return write_png(path, w, h, false, 0, 0, fill_rgb24, &p, false);
 }
 
 bool rl_png_write_rgba(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride, bool premultiplied)
@@ -173,5 +185,5 @@ bool rl_png_write_rgba(const char *path, uint32_t w, uint32_t h, const uint8_t *
     if (!px || !fits_pixels(w, h, stride, 4))
         return false;
     pic p = { w, px, stride, false, premultiplied };
-    return write_png(path, w, h, true, 0, 0, fill_rgba, &p);
+    return write_png(path, w, h, true, 0, 0, fill_rgba, &p, false);
 }

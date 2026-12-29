@@ -104,6 +104,7 @@ void rl_present_turn(const rl_present_rect *rect, uint32_t lw, uint32_t lh, uint
 rl_present *rl_present_open(rl_window *w);
 /** @brief Stops the presenter and frees its swapchain and surface; waits for its thread. */
 void rl_present_close(rl_present *p);
+void rl_present_finish_capture(void);
 /**
  * @brief Hands a frame of width by height RGB888 pixels (rows packed) to the presenter, shown as shown_w by
  * shown_h square pixels and scaled the way rl_post_integer and rl_post_sampling say for a window whose own way is fit. Copies the

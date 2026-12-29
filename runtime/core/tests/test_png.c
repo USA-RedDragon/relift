@@ -78,6 +78,35 @@ TEST(png_rgb_writer_matches_golden_bytes_for_padded_bgra)
     check_golden_png(bgra, 9, 2, false, rgb_png, sizeof rgb_png - 1);
 }
 
+#if !defined(_WIN32)
+TEST(png_visible_writer_replaces_the_name_not_existing_readers)
+{
+    char path[PATH_MAX];
+    int old = t_mkstemp(path, sizeof path, "png-visible.XXXXXX");
+    if (!T_CHECK_SETUP(old >= 0))
+        return;
+    const uint8_t bgra[] = { 0x30, 0x20, 0x10, 0, 0x70, 0x80, 0x90, 255, 0xff,
+                             0x03, 0x02, 0x01, 99, 0xc0, 0xd0, 0xe0, 128, 0xff };
+    const char previous[] = "old picture";
+    bool seeded = write(old, previous, sizeof previous) == sizeof previous && lseek(old, 0, SEEK_SET) == 0;
+    bool published = seeded && rl_png_write_rgb_visible(path, 2, 2, bgra, 9, true);
+    char retained[sizeof previous];
+    ssize_t kept = read(old, retained, sizeof retained);
+    close(old);
+    FILE *fresh = fopen(path, "rb");
+    char pixels[sizeof rgb_png];
+    size_t n = fresh ? fread(pixels, 1, sizeof pixels, fresh) : 0;
+    if (fresh)
+        fclose(fresh);
+    unlink(path);
+    CHECK(seeded && published);
+    CHECK_EQ(kept, sizeof previous);
+    CHECK(!memcmp(retained, previous, sizeof previous));
+    CHECK_EQ(n, sizeof rgb_png - 1);
+    CHECK(!memcmp(pixels, rgb_png, n));
+}
+#endif
+
 TEST(png_rgba_writer_matches_golden_bytes_for_premultiplied_alpha)
 {
     const uint8_t rgba[] = { 16, 32, 64, 128, 77, 66, 55, 0 };

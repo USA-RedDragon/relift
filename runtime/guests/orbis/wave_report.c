@@ -1,5 +1,6 @@
 #include "wave_report.h"
 #include "compute.h"
+#include "finish_file_lock.h"
 #include "orbis_int.h"
 
 #include <inttypes.h>
@@ -147,14 +148,16 @@ static unsigned initiator_width(uint32_t init)
 
 static void observe(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
-    if (k->opcode == RL_PM4_INDIRECT_BUFFER) {
-        g_wave.ib++;
+    if (k->opcode != RL_PM4_DISPATCH_DIRECT && k->opcode != RL_PM4_DISPATCH_INDIRECT && k->opcode != RL_PM4_INDIRECT_BUFFER)
+        return;
+    pthread_mutex_lock(&g_lock);
+    if (!g_wave.file || k->opcode == RL_PM4_INDIRECT_BUFFER) {
+        if (g_wave.file)
+            g_wave.ib++;
+        pthread_mutex_unlock(&g_lock);
         return;
     }
-    if (k->opcode != RL_PM4_DISPATCH_DIRECT && k->opcode != RL_PM4_DISPATCH_INDIRECT)
-        return;
     g_wave.changed = true;
-    pthread_mutex_lock(&g_lock);
     size_t slot = replacement_slot(k->addr);
     bool replaced = slot < REPLACEMENT_MAX && g_wave.replacements[slot] == k->addr;
     bool uncertain = !replaced && g_wave.replacement_full;
@@ -242,39 +245,55 @@ static void summary(void)
             text, linked[1], linked[2], linked[3], width_unknown_only, linked[0], g_wave.catalog_incomplete, g_wave.detail_omitted);
     rl_log(RL_LOG_WARN, "orbis-wave", "%s; absent %zu catalog-incomplete %u", text, linked[0], g_wave.catalog_incomplete);
     ignored_summary();
-    fflush(g_wave.file);
 }
 
 void rl_orbis_wave_submit(rl_orbis_pm4 *p)
 {
     if (!atomic_load(&g_enabled))
         return;
-    g_wave.submits++;
-    g_wave.changed = false;
-    p->observe = observe;
-    p->observe_done = rl_orbis_wave_finish;
+    pthread_mutex_lock(&g_lock);
+    if (g_wave.file) {
+        g_wave.submits++;
+        g_wave.changed = false;
+        p->observe = observe;
+        p->observe_done = rl_orbis_wave_finish;
+    }
+    pthread_mutex_unlock(&g_lock);
 }
 
 void rl_orbis_wave_finish(bool complete)
 {
     if (!atomic_load(&g_enabled))
         return;
-    g_wave.incomplete += !complete;
-    if (!complete || (g_wave.changed && (g_wave.submits <= 8 || !(g_wave.submits & (g_wave.submits - 1))))) {
-        pthread_mutex_lock(&g_lock);
-        summary();
-        pthread_mutex_unlock(&g_lock);
+    pthread_mutex_lock(&g_lock);
+    if (g_wave.file) {
+        g_wave.incomplete += !complete;
+        if (!complete || (g_wave.changed && (g_wave.submits <= 8 || !(g_wave.submits & (g_wave.submits - 1))))) {
+            summary();
+            fflush(g_wave.file);
+        }
     }
+    pthread_mutex_unlock(&g_lock);
 }
 
-void rl_orbis_wave_end(void)
+static void close_report(bool final_summary)
 {
     if (!atomic_exchange(&g_enabled, false))
         return;
-    pthread_mutex_lock(&g_lock);
-    summary();
-    fclose(g_wave.file);
+    if (!rl_finish_file_lock(&g_lock)) {
+        fputs("relift: wave report may be incomplete (file busy)\n", stderr);
+        return;
+    }
+    if (final_summary)
+        summary();
+    const int rc = fclose(g_wave.file);
     free(g_wave.catalog);
     memset(&g_wave, 0, sizeof g_wave);
     pthread_mutex_unlock(&g_lock);
+    if (rc)
+        fputs("relift: wave report may be incomplete (close failed)\n", stderr);
 }
+
+void rl_orbis_wave_end(void) { close_report(true); }
+
+void rl_orbis_wave_exit(void) { close_report(false); }

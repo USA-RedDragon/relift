@@ -1509,6 +1509,7 @@ bool rl_file_save_clear_recoverable(const char *stage);
  * Failures before replacement leave the previous image intact. Durability and cleanup failures log a warning.
  */
 RL_RUNTIME_API rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok);
+rl_file_save_result rl_file_save_end_visible(rl_file_save *save, bool ok);
 /** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
 RL_RUNTIME_API rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok);
 RL_RUNTIME_API FILE *rl_file_save_begin_mkdirs(rl_file_save *save, const char *path);

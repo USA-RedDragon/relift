@@ -28,6 +28,7 @@
 #include "finish_file_lock.h"
 #include <relift/finish.h>
 #include <relift/frame.h>
+#include <relift/mutex.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/warmup.h>
@@ -2252,18 +2253,17 @@ static void pc_write(rl_present *p, uint64_t n)
     if (p->hdr_peak) {
         snprintf(path, sizeof path, "%s/present-%06llu-d%06llu.hdr10", p->pc_dir,
                  (unsigned long long)p->work_number, (unsigned long long)n);
-        FILE *file = fopen(path, "wb");
+        rl_file_save save;
+        FILE *file = rl_file_save_begin(&save, path, NULL);
         bool ok = file && fwrite(pixels, 1, bytes, file) == bytes;
-        if (file && fclose(file))
-            ok = false;
-        if (!ok)
+        if (rl_file_save_end_visible(&save, ok) != RL_FILE_SAVE_COMMITTED)
             rl_log(RL_LOG_ERROR, "present", "present.capture: cannot write %s", path);
         hdr_preview(p, pixels, bytes / 4);
     }
     snprintf(path, sizeof path, "%s/present-%06llu-d%06llu.png", p->pc_dir, (unsigned long long)p->work_number,
              (unsigned long long)n);
     bool bgra = p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB;
-    bool written = rl_png_write_rgb(path, p->sc_w, p->sc_h, pixels, (size_t)p->sc_w * 4, bgra);
+    bool written = rl_png_write_rgb_visible(path, p->sc_w, p->sc_h, pixels, (size_t)p->sc_w * 4, bgra);
     free(pixels);
     if (!written) {
         rl_log(RL_LOG_ERROR, "present", "present.capture: cannot write %s", path);
@@ -2280,6 +2280,45 @@ static void pc_write(rl_present *p, uint64_t n)
            : p->drew.sampling == RL_POST_SAMPLE_LINEAR ? "bilinear"
                                                        : "nearest",
            p->drew.over ? "on" : "off");
+}
+
+static rl_mutex pc_lock = RL_MUTEX_INIT;
+static rl_cond pc_changed = RL_COND_INIT;
+static _Atomic unsigned pc_writers;
+static bool pc_draining;
+
+void rl_present_finish_capture(void)
+{
+    if (!atomic_load(&pc_writers))
+        return;
+    const uint64_t limit = 1000000000;
+    const uint64_t start = rl_clock_ns();
+    rl_mutex_lock(&pc_lock);
+    pc_draining = true;
+    while (pc_writers) {
+        uint64_t elapsed = rl_clock_ns() - start;
+        if (elapsed >= limit || !rl_cond_wait(&pc_changed, &pc_lock, (int64_t)(limit - elapsed)))
+            break;
+    }
+    pc_draining = false;
+    rl_mutex_unlock(&pc_lock);
+}
+
+static void pc_capture(rl_present *p, uint64_t n)
+{
+    rl_mutex_lock(&pc_lock);
+    if (pc_draining) {
+        rl_mutex_unlock(&pc_lock);
+        return;
+    }
+    ++pc_writers;
+    rl_mutex_unlock(&pc_lock);
+    pc_write(p, n);
+    rl_mutex_lock(&pc_lock);
+    --pc_writers;
+    if (!pc_writers && pc_draining)
+        rl_cond_broadcast(&pc_changed);
+    rl_mutex_unlock(&pc_lock);
 }
 
 /** @brief Counts video.present_mode changes, so presenters make their swapchain again with the new mode. */
@@ -2892,7 +2931,7 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         return false;
     }
     if (keep)
-        pc_write(p, n);
+        pc_capture(p, n);
     if (watch) {
         size_t stride = (size_t)p->sc_w * 4;
         uint8_t *pixels = stride && p->sc_h <= SIZE_MAX / stride ? malloc(stride * p->sc_h) : NULL;

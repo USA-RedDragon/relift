@@ -731,6 +731,21 @@ rl_file_save_result rl_file_save_end_checked(rl_file_save *save, bool ok, const 
 
 rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, REPLACE, NULL, NULL); }
 
+rl_file_save_result rl_file_save_end_visible(rl_file_save *save, bool ok)
+{
+    if (!save->file)
+        return save->begin_error;
+    ok = ok && !ferror(save->file);
+    if (fclose(save->file) != 0)
+        ok = false;
+    rl_file_save_result result = ok ? publish(save, REPLACE, NULL) : RL_FILE_SAVE_FAILED;
+    if (result == RL_FILE_SAVE_FAILED)
+        result = discard(save, result);
+    save->file = NULL;
+    free_paths(save);
+    return result;
+}
+
 rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok)
 {
     return save_end(save, ok, REPLACE_IF_CHANGED, NULL, NULL);

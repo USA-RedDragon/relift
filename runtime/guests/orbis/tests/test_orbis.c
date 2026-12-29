@@ -18,6 +18,7 @@
 #include "surface_gfx10.h"
 #include "videoout.h"
 #include "vkdev.h"
+#include "wave_report.h"
 #include "runner.h"
 #include <relift/audio.h>
 #include <relift/finish.h>
@@ -3174,6 +3175,7 @@ static atomic_bool g_submit_inside, g_submit_contended, g_submit_overlap;
 static pthread_t g_submit_worker;
 static bool g_exit_during_submit;
 static const rl_orbis_hle *g_submit_import;
+static _Thread_local int g_wave_lock_notify = -1;
 
 int __real_pthread_mutex_lock(pthread_mutex_t *lock);
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock);
@@ -3185,6 +3187,14 @@ void __wrap_rl_orbis_wave_end(void);
 /** @brief Release the paused submit only after a contender reaches its still-owned lock. */
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)
 {
+    if (g_wave_lock_notify >= 0) {
+        int rc = __real_pthread_mutex_lock(lock);
+        if (rc)
+            return rc;
+        (void)write(g_wave_lock_notify, "L", 1);
+        for (;;)
+            pause();
+    }
     if (g_first_submit && !g_submit_gate)
         g_submit_gate = lock;
     else if (g_submit_inside && g_submit_gate == lock) {
@@ -8669,6 +8679,112 @@ static void raw_process_exit_contract(bool ps5)
 
 TEST(orbis_ps4_raw_process_exit) { raw_process_exit_contract(false); }
 TEST(orbis_ps5_raw_process_exit) { raw_process_exit_contract(true); }
+
+enum wave_exit_mode { WAVE_RETURN, WAVE_EXIT, WAVE_SIGNAL, WAVE_LOCKED };
+static enum wave_exit_mode g_wave_exit;
+
+#ifdef __linux__
+static void *hold_wave_writer(void *arg)
+{
+    const uint64_t args[6] = { 0 };
+    g_wave_lock_notify = *(const int *)arg;
+    rl_orbis_wave_replacement(0xa033, RL_ORBIS_WAVE_DIRECT, args);
+    return NULL;
+}
+#endif
+
+static uint64_t wave_tail_entry(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    const uint64_t args[6] = { 0, 0, 0, 0, 0xbeef, 0x1234 };
+    rl_orbis_wave_replacement(0xa011, RL_ORBIS_WAVE_DIRECT, args);
+    rl_orbis_wave_finish(false);
+    rl_orbis_wave_replacement(0xa022, RL_ORBIS_WAVE_DIRECT, args);
+    fputs("wave-fixture-stdout-tail", stdout);
+    fputs("wave-fixture-stderr-tail", stderr);
+#ifdef __linux__
+    int ready[2];
+    if (g_wave_exit == WAVE_LOCKED) {
+        pthread_t worker;
+        char marker;
+        alarm(5);
+        if (pipe(ready) || pthread_create(&worker, NULL, hold_wave_writer, &ready[1]) ||
+            read(ready[0], &marker, 1) != 1 || marker != 'L')
+            return rl_guest_fatal(c, "test", "wave writer did not acquire the report lock");
+    }
+#endif
+    if (g_wave_exit == WAVE_EXIT || g_wave_exit == WAVE_LOCKED) {
+        rl_orbis_exit(37);
+        return rl_guest_fatal(c, "test", "process exit returned");
+    }
+    if (g_wave_exit == WAVE_SIGNAL) {
+        rl_orbis_call k = { .c = c };
+        if (rl_orbis_signal_post(rl_orbis_self(), 15, false) || !rl_orbis_signal_take(&k))
+            return rl_guest_fatal(c, "test", "signal not pending");
+        rl_orbis_signal_finish(&k);
+        return rl_guest_fatal(c, "test", "fatal signal returned");
+    }
+    c->pend.kind = RL_PEND_RETURN;
+    return RL_PENDING;
+}
+
+static int wave_tail_child(void *arg)
+{
+    static char output[4096], error[4096];
+    if (setvbuf(stdout, output, _IOFBF, sizeof output) || setvbuf(stderr, error, _IOFBF, sizeof error))
+        return 98;
+    int status = run_it(arg);
+    rl_orbis_wave_end();
+    return rl_finish_main(status);
+}
+
+static void wave_tail_contract(enum wave_exit_mode mode, int expected)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-wave-tail-XXXXXX"));
+    char path[PATH_MAX + 32], out[8192];
+    snprintf(path, sizeof path, "%s/wave", dir.path);
+    g_wave_exit = mode;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    p.gfx10 = true;
+    const rl_fn_entry entry = { CODE, 0x10, 0, wave_tail_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    run_args a = { &p, dir.path };
+    CHECK_EQ(setenv("RELIFT_ORBIS_WAVE_REPORT", path, 1), 0);
+    const int status = in_child(wave_tail_child, &a, out, sizeof out);
+    unsetenv("RELIFT_ORBIS_WAVE_REPORT");
+    if (status != expected)
+        fputs(out, stderr);
+    CHECK_EQ(status, expected);
+    CHECK(strstr(out, "wave-fixture-stdout-tail"));
+    CHECK(strstr(out, "wave-fixture-stderr-tail"));
+    if (mode == WAVE_LOCKED) {
+        CHECK(strstr(out, "wave report may be incomplete"));
+        return;
+    }
+    FILE *file = fopen(path, "r");
+    CHECK(file != NULL);
+    char report[8192];
+    report[fread(report, 1, sizeof report - 1, file)] = 0;
+    CHECK_EQ(fclose(file), 0);
+    const char *first = strstr(report, "builder direct packet a011");
+    CHECK(first != NULL);
+    const char *summary = strstr(first, "submits 0 incomplete 1");
+    CHECK(summary != NULL);
+    const char *tail = strstr(summary, "builder direct packet a022 a4 000000000000beef a5 0000000000001234\n");
+    CHECK(tail != NULL);
+    CHECK(!strstr(tail + 1, "builder direct packet a022"));
+}
+
+TEST(orbis_wave_tail_process_exit) { wave_tail_contract(WAVE_EXIT, 37); }
+TEST(orbis_wave_tail_default_signal) { wave_tail_contract(WAVE_SIGNAL, 143); }
+TEST(orbis_wave_tail_program_return) { wave_tail_contract(WAVE_RETURN, 1); }
+#ifdef __linux__
+TEST(orbis_wave_tail_reports_held_lock) { wave_tail_contract(WAVE_LOCKED, 37); }
+#endif
 #endif
 
 static int raw_thr_self(uint64_t address)

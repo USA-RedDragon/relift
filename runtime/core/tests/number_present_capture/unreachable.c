@@ -25,6 +25,8 @@ void rl_fg_shown(void) { abort(); }
 void rl_fg_smooth(void) { abort(); }
 void rl_fg_still_is_field(void) { abort(); }
 void rl_fg_tracks_ready(void) { abort(); }
+void rl_file_save_begin(void) { abort(); }
+void rl_file_save_end_visible(void) { abort(); }
 void rl_flashwatch_close(void) { abort(); }
 void rl_flashwatch_push(void) { abort(); }
 void rl_frame_set_picture(void) { abort(); }
@@ -38,7 +40,7 @@ void rl_lowlat_wants_present_id(void) { abort(); }
 void rl_offscreen_backend(void) { abort(); }
 void rl_offscreen_flip_ns(void) { abort(); }
 void rl_perf_present_(void) { abort(); }
-void rl_png_write_rgb(void) { abort(); }
+void rl_png_write_rgb_visible(void) { abort(); }
 void rl_post_gpu_free(void) { abort(); }
 void rl_post_gpu_new(void) { abort(); }
 void rl_post_gpu_plan(void) { abort(); }
