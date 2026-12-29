@@ -9,24 +9,48 @@ use crate::{
 /// The launch must separately bound the products of local and group sizes.
 pub fn prove(program: &[Inst], options: &Options) -> Result<(), &'static str> {
     let g = options.workgroup.ok_or("image store launch")?;
-    if !options.wave64
-        || g.group_ids != 7
-        || g.thread_components != 1
-        || g.threads[2] != 1
-        || g.threads[0].checked_mul(g.threads[1]) != Some(64)
-        || !g.threads[..2].iter().all(|n| n.is_power_of_two())
-        || options.float_mode != 0xc0
-        || options.ieee
-    {
-        return Err("image store launch");
-    }
     let [prefix @ .., store, end] = program else {
         return Err("image store terminal instruction");
     };
     if store.name() != "IMAGE_STORE" || end.name() != "S_ENDPGM" {
         return Err("image store must be the sole terminal memory write");
     }
+    let linear = store.field("DIM") == Some(0);
+    let launch = if linear {
+        options.user_sgprs == 4
+            && g.group_ids == 1
+            && g.thread_components == 0
+            && g.lds_blocks == 0
+            && g.threads == [128, 1, 1]
+    } else {
+        g.group_ids == 7
+            && g.thread_components == 1
+            && g.threads[2] == 1
+            && g.threads[0].checked_mul(g.threads[1]) == Some(64)
+            && g.threads[..2].iter().all(|n| n.is_power_of_two())
+    };
+    if !options.wave64 || !launch || options.float_mode != 0xc0 || options.ieee {
+        return Err("image store launch");
+    }
+    if linear {
+        let [.., load, wait] = prefix else {
+            return Err("1D image store descriptor load and wait");
+        };
+        if load.name() != "S_LOAD_DWORDX8"
+            || load.field("SDATA") != store.field("SRSRC").map(|s| s * 4)
+            || load.field("SBASE") != Some(1)
+            || load.field("SOFFSET") != Some(125)
+            || load.field("OFFSET") != Some(0x10)
+            || !super::complete_smem(wait)
+        {
+            return Err("1D image store descriptor load and wait");
+        }
+    }
     let first = store.field("VADDR").ok_or("image store coordinates")?;
+    let axes = if linear { 1 } else { 3 };
+    if linear && first != 0 {
+        return Err("1D image store entry coordinate must be v0");
+    }
     let mut defined = [false; 3];
     let mut entry = true;
     let mut local = [true; 2];
@@ -57,7 +81,7 @@ pub fn prove(program: &[Inst], options: &Options) -> Result<(), &'static str> {
         }
         let mut defined_here = None;
         if let Some(d) = i.field("VDST") {
-            for axis in 0..3 {
+            for axis in 0..axes {
                 if d != first + axis as u32 || !entry || !group[axis] || defined[axis] {
                     continue;
                 }
@@ -98,7 +122,7 @@ pub fn prove(program: &[Inst], options: &Options) -> Result<(), &'static str> {
                     } else {
                         n
                     };
-                    for (axis, &ready) in defined.iter().enumerate() {
+                    for (axis, &ready) in defined[..axes].iter().enumerate() {
                         let coord = first + axis as u32;
                         if r <= coord
                             && coord < r + n
@@ -125,7 +149,7 @@ pub fn prove(program: &[Inst], options: &Options) -> Result<(), &'static str> {
             }
         }
     }
-    if !defined.into_iter().all(|rule| rule) {
+    if !defined[..axes].iter().all(|&rule| rule) {
         return Err("image store coordinates are not affine launch IDs");
     }
     let layout = Layout::new(program).ok_or("image store branch layout")?;

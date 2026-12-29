@@ -224,7 +224,8 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
         return "V_RSQ_F32 table ABI mismatch";
     bool multi_lane = native && local_x > 1;
     uint32_t remaining = wave32 ? 32 : 64;
-    if (live && k->view_abi == 2 && k->rsrc2 == 0x88 && !k->image_read.load_words && !k->image_store.load_words &&
+    if (live && k->view_abi == 2 && k->rsrc2 == 0x88 && !k->image_read.load_words &&
+        (!k->image_store.load_words || (k->image_store_1d && k->wave64)) &&
         k->threads[0] == 128 && k->threads[1] == 1 && k->threads[2] == 1)
         remaining = 128;
     if (live && (!native || k->wave64 == wave32))
@@ -653,6 +654,9 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
     bool images = k->image_read.load_words || k->image_store.load_words;
     if (images && (k->second_pair || k->second_bytes || k->second_displacement || k->second_anchor))
         return "compute image read with second scalar range is unsupported";
+    if (k->image_store_1d && (!k->image_store.load_words || k->image_read.load_words || k->rsrc2 != 0x88 ||
+        k->threads[0] != 128 || k->threads[1] != 1 || k->threads[2] != 1 || d->x != 32 || d->y != 1 || d->z != 1))
+        return "compute 1D image store requires exactly 32 X groups of 128 threads";
     if (k->image_store.load_words) {
         if (k->view_abi != 2 || k->root_kind != RL_ORBIS_COMPUTE_POINTER || !k->wave64 ||
             !k->threads[0] || !k->threads[1] || k->threads[2] != 1 ||
@@ -774,11 +778,13 @@ static const char *bind_image(const rl_orbis_compute *k, const rl_orbis_pm4 *p, 
                               compute_span prior, const uint32_t prior_words[16])
 {
     const rl_orbis_compute_image_read *d = store ? &k->image_store : &k->image_read;
+    bool linear = store && k->image_store_1d;
     const uint64_t limit = UINT64_C(1) << 48;
     if (k->view_abi != 2 || k->root_kind != RL_ORBIS_COMPUTE_POINTER || !p->publish || !p->read ||
         d->pair >= 16 || d->pair % 2 || d->pair + 1 >= user_sgprs(k->rsrc2) ||
         (d->load_words != 8 && d->load_words != 16) || d->first_word > d->load_words - 8 ||
-        d->first_word % 4 || d->offset >= (1u << 20) || d->offset % 4)
+        d->first_word % 4 || d->offset >= (1u << 20) || d->offset % 4 ||
+        (linear && (d->pair != 2 || d->offset != 0x10 || d->load_words != 8 || d->first_word)))
         return "invalid compute image descriptor binding";
     uint64_t root = rl_orbis_pm4_reg(p, USER_DATA + d->pair) |
                     (uint64_t)rl_orbis_pm4_reg(p, USER_DATA + d->pair + 1) << 32;
@@ -802,6 +808,16 @@ static const char *bind_image(const rl_orbis_compute *k, const rl_orbis_pm4 *p, 
         return "compute image descriptor read failed";
     }
     const uint32_t *t = w + d->first_word;
+    if (linear) {
+        if ((t[1] & 0xffffff00u) != ((22u << 20) | 0xc0000000u) || t[2] != 0x3ffu || t[3] != 0x80000204u ||
+            t[4] || t[5] != 0x00700000u || t[6] || t[7])
+            return "unsupported compute image store descriptor (expected 4096 linear 1D R32_FLOAT)";
+        image->lo = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+        if (16384 > limit - image->lo)
+            return "compute 1D image store extent wraps";
+        image->hi = image->lo + 16384;
+        return NULL;
+    }
     uint32_t format = store ? 71 : 77;
     uint32_t layout = store ? 0xa0500facu : 0x90100facu;
     uint32_t mask = store ? ~0x1fffu : UINT32_MAX;

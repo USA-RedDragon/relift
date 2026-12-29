@@ -1405,6 +1405,87 @@ TEST(orbis_compute_guarded_image_store_preserves_padded_volume)
     }
 }
 
+TEST(orbis_compute_guarded_image_store_writes_linear_1d_exactly)
+{
+#include "compute_image_linear_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { TEXELS = 4096, GUARD = 64 };
+    static uint32_t before[TEXELS + 2 * GUARD], after[TEXELS + 2 * GUARD], expected[TEXELS + 2 * GUARD];
+    const uint64_t table = UINT64_C(0x400000000), volume = table + 2 * RL_ORBIS_PAGE + 256;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(table, 4 * RL_ORBIS_PAGE, rw), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 32, .y = 1, .z = 1, .initiator = 0x41 };
+    const uint32_t commands[] = {
+        SH(0x207, 3), 128, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0xc0000, 0x88, SH(0x228, 1), 0,
+        SH(0x240, 4), 0, 0, (uint32_t)table, (uint32_t)(table >> 32),
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    memset(before, 0x57, sizeof before);
+    memcpy(expected, before, sizeof expected);
+    for (unsigned x = 0; x < TEXELS; ++x)
+        expected[GUARD + x] = x;
+    const char *format = "4096 linear 1D R32_FLOAT";
+    const char *refusals[] = { NULL, format, format, "aliases an input page",
+                              "outside writable checked guest pages", format, format, format, format };
+    for (unsigned pass = 0; pass < sizeof refusals / sizeof refusals[0]; ++pass) {
+        uint64_t target = pass == 3 ? table + 256 : pass == 4 ? volume + RL_ORBIS_PAGE : volume;
+        uint32_t t[] = {
+            (uint32_t)(target >> 8), (uint32_t)(target >> 40) | (22u << 20) | (3u << 30),
+            0x3ffu, pass == 1 ? 0x80000200u : 0x80000204u, pass == 2 ? 1u : 0u, 0x00700000u, 0, 0,
+        };
+        if (pass == 5)
+            t[1] ^= 1u << 20;
+        if (pass == 6)
+            t[3] ^= 1u << 20;
+        if (pass == 7)
+            t[3] ^= 1u << 28;
+        if (pass == 8)
+            t[2] ^= 1;
+        CHECK(rl_orbis_write(table + 16, t, sizeof t));
+        CHECK(rl_orbis_write(volume - 4 * GUARD, before, sizeof before));
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *reason = NULL;
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, &reason);
+        CHECK(selected == kernels);
+        rl_orbis_compute k = *selected;
+        if (!pass) {
+            rl_orbis_pm4_dispatch wrong = d;
+            wrong.x = 31;
+            reason = rl_orbis_compute_bind(&k, p, &wrong);
+            CHECK(reason && strstr(reason, "32 X groups"));
+            wrong = d;
+            wrong.y = 2;
+            reason = rl_orbis_compute_bind(&k, p, &wrong);
+            CHECK(reason && strstr(reason, "32 X groups"));
+        }
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        p->read = read_formatted_store;
+        p->publish = rl_orbis_compute_publish;
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (ok != !refusals[pass] || (refusals[pass] && !strstr(p->error, refusals[pass])))
+            fprintf(stderr, "linear image dispatch %u: %s\n", pass, p->error);
+        CHECK(ok == !refusals[pass]);
+        if (refusals[pass])
+            CHECK(strstr(p->error, refusals[pass]) != NULL);
+        CHECK(rl_orbis_read(volume - 4 * GUARD, after, sizeof after));
+        CHECK_EQ(memcmp(after, pass ? before : expected, sizeof after), 0);
+        uint32_t unchanged[8];
+        CHECK(rl_orbis_read(table + 16, unchanged, sizeof unchanged));
+        CHECK_EQ(memcmp(unchanged, t, sizeof unchanged), 0);
+        rl_orbis_pm4_free(p);
+    }
+}
 TEST(orbis_compute_guarded_image_rsq_store)
 {
 #include "compute_image_rsq_catalog.inc"

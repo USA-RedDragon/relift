@@ -220,8 +220,47 @@ impl Tx {
         })
     }
 
+    fn image_store_linear_1d(&mut self, i: &Inst) -> Res<()> {
+        let data = self.ifield(i, "VDATA")?;
+        let q = 4 * self.ifield(i, "SRSRC")?;
+        let w: [u32; 8] = std::array::from_fn(|k| self.sreg(q + k as u32));
+        let hi = self.opk(op::BITWISE_AND, w[1], 255);
+        let base = self.pair(w[0], hi);
+        let base = self.opk64(op::SHIFT_LEFT_LOGICAL, base, 8);
+        let exact = self.opk(op::BITWISE_AND, w[1], 0xffff_ff00);
+        let mut supported = self.testk(op::I_EQUAL, exact, (22 << 20) | 0xc000_0000);
+        for (word, value) in w[2..]
+            .iter()
+            .zip([0x3ff, 0x8000_0204, 0, 0x0070_0000, 0, 0])
+        {
+            let eq = self.testk(op::I_EQUAL, *word, value);
+            supported = self.and_b(supported, eq);
+        }
+        let exec = self.sreg(EXEC_LO);
+        let active = self.mask_union(EXEC_LO);
+        let any = self.nz(active);
+        let bad = self.not_b(supported);
+        let bad = self.and_b(any, bad);
+        self.fault_if(bad, fault::IMAGE);
+        let check = self.and_b(any, supported);
+        let align = self.cu(256);
+        let bytes = self.cu64(16_384);
+        let (fits, word) = self.checked_range(base, align, bytes, check);
+        self.lanes(exec, |t, lane| {
+            let x = t.vreg(0, lane);
+            let in_range = t.testk(op::U_LESS_THAN, x, 4096);
+            let ok = t.and_b(fits, in_range);
+            let dst = t.op(op::I_ADD, word, x);
+            let value = t.vreg(data, lane);
+            t.image_store_dword(dst, value, ok)
+        })
+    }
+
     pub(super) fn mimg(&mut self, i: &Inst) -> Res<()> {
         if self.guarded && i.name() == "IMAGE_STORE" {
+            if i.field("DIM") == Some(0) {
+                return self.image_store_linear_1d(i);
+            }
             return self.image_store_4kb_s(i);
         }
         if self.guarded && i.name() == "IMAGE_LOAD" {

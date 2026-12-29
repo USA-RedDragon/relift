@@ -57,6 +57,7 @@ pub struct ImageDescriptor {
 pub enum ImageAccess {
     Read2d,
     Write3d,
+    Write1d,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +235,7 @@ impl<'a> Origins<'a> {
             let i = &node.inst;
             let (access, dim, mask) = match i.name() {
                 "IMAGE_LOAD" => (ImageAccess::Read2d, 1, 3),
+                "IMAGE_STORE" if i.field("DIM") == Some(0) => (ImageAccess::Write1d, 0, 1),
                 "IMAGE_STORE" => (ImageAccess::Write3d, 2, 15),
                 _ if i.encoding().name == "ENC_MIMG"
                     || i.encoding().name.starts_with("MIMG_NSA") =>
@@ -268,6 +270,14 @@ impl<'a> Origins<'a> {
             }
             let unorm = i.field("UNORM").ok_or(Field("UNORM"))? != 0;
             let descriptor = self.image_descriptor(at).map_err(Origin)?;
+            if access == ImageAccess::Write1d
+                && (descriptor.user_pair != 2
+                    || descriptor.load_offset != 0x10
+                    || descriptor.load_words != 8
+                    || descriptor.first_word != 0)
+            {
+                return Err(Field("1D descriptor root or range"));
+            }
             let offset = |d: ImageDescriptor| d.load_offset + 4 * u32::from(d.first_word);
             let mut matched = None;
             for (idx, binding) in plan.bindings.iter().enumerate() {

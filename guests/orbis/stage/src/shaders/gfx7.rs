@@ -83,6 +83,7 @@ impl Catalog {
                             recipe: None,
                             image_read: None,
                             image_store: None,
+                            image_store_1d: false,
                             view_abi: 0,
                             table_abi: 0,
                         });

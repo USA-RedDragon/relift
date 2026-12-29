@@ -792,6 +792,54 @@ fn guarded_descriptor_wait_allows_only_completed_vcc_reads() {
     );
 }
 
+const GUARDED_LINEAR_IMAGE_STORE: [u32; 9] = [
+    0xd7460000, 0x04010e04, 0x7e020300, 0xf40c0201, 0xfa000010, 0xbf8cc07f, 0xf0200100, 0x00020100,
+    0xbf810000,
+];
+
+#[test]
+fn guarded_linear_image_store_enters_catalog() {
+    let (_, p) = reachable(&bytes(&GUARDED_LINEAR_IMAGE_STORE)).unwrap();
+    let binding = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap();
+    assert_eq!(binding.bindings.len(), 1);
+    assert_eq!(binding.bindings[0].descriptor.user_pair, 2);
+    assert_eq!(binding.bindings[0].descriptor.load_offset, 0x10);
+    let launch = [([128, 1, 1], 0x88, Some(true))];
+    let o = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::compute_wave(4, [128, 1, 1], 1, 0)
+    };
+    relift_gpu_amdgpu::lower::lower_ps5_live_v2(&p, &o).unwrap();
+    let catalog = referenced_catalog(&GUARDED_LINEAR_IMAGE_STORE, &launch);
+    assert_eq!(catalog.len(), 1);
+    assert!(catalog.values().next().unwrap().image_store_1d);
+    for (at, bits, reason) in [
+        (6, 0x200, "DMASK"),
+        (6, 8, "live view needs one compute wave"),
+        (5, 0x100, "Wait"),
+        (4, 4, "descriptor root or range"),
+        (1, 0x200, "not affine"),
+    ] {
+        let mut bad = GUARDED_LINEAR_IMAGE_STORE;
+        bad[at] ^= bits;
+        let (_, p) = reachable(&bytes(&bad)).unwrap();
+        if at == 6 {
+            let err = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap_err();
+            assert!(err.contains(if bits == 8 { "DIM" } else { "DMASK" }));
+        }
+        let err = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&p, &o).unwrap_err();
+        assert!(err.to_string().contains(reason), "{at}: {err}");
+        assert!(referenced_catalog(&bad, &launch).is_empty());
+    }
+    if let Some(path) = std::env::var_os("RELIFT_IMAGE_LINEAR_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

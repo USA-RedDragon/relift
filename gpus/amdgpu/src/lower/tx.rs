@@ -1038,6 +1038,20 @@ impl Tx {
         })
     }
 
+    pub(super) fn image_store_dword(&mut self, word: u32, value: u32, ok: u32) -> Res<()> {
+        let right = self.window_page_right(word, ok);
+        let target = self.testk(op::I_EQUAL, right, 2);
+        let denied = self.not_b(target);
+        let stop = self.and_b(ok, denied);
+        self.fault_if(stop, fault::IMAGE_TARGET_ACCESS);
+        let ok = self.and_b(ok, target);
+        self.when(ok, |t| {
+            let ptr = t.window_ptr(word);
+            t.m.emit_void(op::STORE, &[ptr, value]);
+            Ok(())
+        })
+    }
+
     /// Writes the bits `mask` selects of `val` into memory word `k` where
     /// `ok` holds; in the graphics form a partial word is written with
     /// atomics, so other invocations' bytes of the word stay.
@@ -1970,6 +1984,9 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let n = o
         .workgroup
         .and_then(|g| g.threads.into_iter().try_fold(1u32, u32::checked_mul));
+    let linear = p
+        .iter()
+        .any(|i| i.name() == "IMAGE_STORE" && i.field("DIM") == Some(0));
     let multiwave = matches!(variant, Variant::Guarded)
         && o.user_sgprs == 4
         && o.workgroup.is_some_and(|g| {
@@ -1978,7 +1995,7 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 && g.thread_components == 0
                 && g.lds_blocks == 0
         })
-        && !p.iter().any(|i| i.name().starts_with("IMAGE_"));
+        && (linear || !p.iter().any(|i| i.name().starts_with("IMAGE_")));
     let single = matches!(n, Some(1..=32)) || o.wave64 && matches!(n, Some(33..=64));
     if !(single || multiwave) || o.known_answer || o.stage != Stage::Compute || p.is_empty() {
         return Err(LowerError::Unsupported(
@@ -1991,12 +2008,14 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     if tiled {
         let bindings = crate::cfg::compute::program_image_bindings(p, o.user_sgprs)
             .map_err(LowerError::Unsupported)?;
-        use crate::cfg::compute::ImageAccess::{Read2d, Write3d};
+        use crate::cfg::compute::ImageAccess::{Read2d, Write1d, Write3d};
         let access: Vec<_> = bindings.bindings.iter().map(|b| b.access).collect();
         match &access[..] {
             [Read2d] => (),
-            [Write3d] | [Read2d, Write3d] => crate::cfg::compute::image_store::prove(p, o)
-                .map_err(|e| LowerError::Unsupported(e.into()))?,
+            [Write1d] | [Write3d] | [Read2d, Write3d] => {
+                crate::cfg::compute::image_store::prove(p, o)
+                    .map_err(|e| LowerError::Unsupported(e.into()))?
+            }
             _ => {
                 return Err(LowerError::Unsupported(
                     "guarded image binding multiplicity".into(),

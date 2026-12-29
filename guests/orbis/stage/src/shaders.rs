@@ -151,6 +151,7 @@ struct Kernel {
     /// Read-only snapshots of the proven scalar-load range and tiled image.
     image_read: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     image_store: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
+    image_store_1d: bool,
     view_abi: u32,
     table_abi: u32,
 }
@@ -321,6 +322,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
     let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(program, options)
         .map_err(|_| Refusal::Translation)?;
     let (mut image_read, mut image_store) = (None, None);
+    let mut image_store_1d = false;
     if program
         .iter()
         .any(|i| matches!(i.name(), "IMAGE_LOAD" | "IMAGE_STORE"))
@@ -331,6 +333,10 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
             let entry = match binding.access {
                 ImageAccess::Read2d => &mut image_read,
                 ImageAccess::Write3d => &mut image_store,
+                ImageAccess::Write1d => {
+                    image_store_1d = true;
+                    &mut image_store
+                }
             };
             if entry.replace(binding.descriptor).is_some() {
                 return Err(Refusal::Translation);
@@ -413,6 +419,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         recipe: None,
         image_read,
         image_store,
+        image_store_1d,
         view_abi: 2,
         table_abi: if relift_gpu_amdgpu::lower::ps5_compute_uses_rsq(program) {
             relift_gpu_amdgpu::lower::PS5_RSQ_TABLE_ABI
@@ -586,6 +593,7 @@ fn add(
             anchor_bytes: 0,
             image_read: None,
             image_store: None,
+            image_store_1d: false,
             root: RootKind::Pointer,
             second: None,
             bytes,
@@ -862,6 +870,9 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
                     d.user_pair, d.load_offset, d.load_words, d.first_word
                 )?;
             }
+        }
+        if k.image_store_1d {
+            view.push_str(", .image_store_1d = true");
         }
         writeln!(
             rows,
