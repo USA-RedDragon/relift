@@ -53,6 +53,47 @@ TEST(machine_genesis_slot_reads_two_independent_three_button_pads)
     }
 }
 
+TEST(machine_controller_aliases_read_pads_and_ext_without_writing_them)
+{
+    static const uint8_t cart[0x4000];
+    const sms_config cfg = {.system = SMS_SYSTEM_MS, .region = SMS_REGION_NTSC_U, .genesis_slot = true};
+    sms_free(&m);
+    CHECK_EQ(sms_init(&m, &cfg, cart, sizeof cart), 0);
+    m.buttons = SMS_BUTTON_UP | SMS_BUTTON_1 | (1u << 16) |
+                ((SMS_BUTTON_DOWN | SMS_BUTTON_2 | (1u << 7)) << 8);
+    CHECK_EQ(sms_in(&m, 0xc0, 0), 0x6e);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0x6e);
+    CHECK_EQ(sms_in(&m, 0xc1, 0), 0xf7);
+    CHECK_EQ(sms_in(&m, 0xdd, 0), 0xf7);
+    m.reset_value = true;
+    sms_out(&m, 0x3f, 0x05, 1);
+    CHECK_EQ(sms_in(&m, 0xc0, 1), 0x62);
+    CHECK_EQ(sms_in(&m, 0xdc, 1), 0x62);
+    CHECK_EQ(sms_in(&m, 0xc1, 1), 0x24);
+    CHECK_EQ(sms_in(&m, 0xdd, 1), 0x24);
+    sms_out(&m, 0xc0, 0, 1);
+    sms_out(&m, 0xc1, 0xff, 1);
+    CHECK_EQ(sms_in(&m, 0xc0, 1), 0x62);
+    CHECK_EQ(sms_in(&m, 0xc1, 1), 0x24);
+
+    boot(SMS_SYSTEM_GG, SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0x02, 0, 0);
+    m.buttons = SMS_BUTTON_UP | SMS_BUTTON_1;
+    sms_out(&m, 0x01, 0x55, 0);
+    CHECK_EQ(sms_in(&m, 0xc0, 0), 0x6e);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0x6e);
+    CHECK_EQ(sms_in(&m, 0xc1, 0), 0xf5);
+    CHECK_EQ(sms_in(&m, 0xdd, 0), 0xf5);
+    m.buttons = SMS_BUTTON_RIGHT | SMS_BUTTON_2;
+    sms_out(&m, 0x01, 0x2a, 1);
+    sms_out(&m, 0xc0, 0, 1);
+    sms_out(&m, 0xc1, 0xff, 1);
+    CHECK_EQ(sms_in(&m, 0xc0, 1), 0x97);
+    CHECK_EQ(sms_in(&m, 0xdc, 1), 0x97);
+    CHECK_EQ(sms_in(&m, 0xc1, 1), 0x7a);
+    CHECK_EQ(sms_in(&m, 0xdd, 1), 0x7a);
+}
+
 TEST(machine_sega_mapper_switches_the_three_slots_but_not_the_first_kilobyte)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x40000);
