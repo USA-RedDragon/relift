@@ -24,6 +24,179 @@ static void set(rl_orbis_pm4 *p, unsigned reg, uint32_t value)
     CHECK(rl_orbis_pm4_set(p, reg >= 0xC000 ? RL_PM4_UCONFIG : reg >= 0xA000 ? RL_PM4_CONTEXT : RL_PM4_SH, reg, &value, 1));
 }
 
+enum { ATTR = 0x400000, DESC = 0x404000 };
+static uint32_t attrs[3], slots[32][4];
+static unsigned calls, fail_call;
+static uint64_t addresses[5];
+
+static bool read_table(uint64_t address, void *out, size_t size)
+{
+    if (calls >= 5)
+        return false;
+    addresses[calls++] = address;
+    if (calls == fail_call)
+        return false;
+    if (address == ATTR && size == 8)
+        memcpy(out, attrs, 8);
+    else if (address == ATTR + 8 && size == 4)
+        memcpy(out, attrs + 2, 4);
+    else if (address >= DESC && address < DESC + sizeof slots && !(address % 16) && size == 16)
+        memcpy(out, slots[(address - DESC) / 16], 16);
+    else
+        return false;
+    return true;
+}
+
+static void table_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, const rl_orbis_graphics *s,
+                       uint64_t attr, uint64_t desc, const char *reason)
+{
+    uint32_t abi[36] = { desc, desc >> 32, attr, attr >> 32 }, before[36], bytes = 0;
+    memcpy(before, abi, sizeof abi);
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    calls = 0;
+    p->error[0] = 0;
+    bool ok = rl_orbis_draw_window(p, &k, d, s, abi, &bytes);
+    if (reason) {
+        if (!strstr(p->error, reason))
+            fprintf(stderr, "expected %s, got %s\n", reason, p->error);
+        CHECK(!ok && strstr(p->error, reason));
+        CHECK_EQ(bytes, 0);
+        CHECK_EQ(memcmp(before, abi, sizeof abi), 0);
+        return;
+    }
+    CHECK(ok && !p->error[0]);
+    CHECK_EQ(calls, 4);
+    CHECK_EQ(addresses[0], ATTR);
+    CHECK_EQ(addresses[1], ATTR + 8);
+    CHECK_EQ(addresses[2], DESC + 31 * 16);
+    CHECK_EQ(addresses[3], DESC + 16);
+    CHECK_EQ(abi[3], 0x1104AFAC);
+    CHECK_EQ(abi[7], slots[1][3]);
+    CHECK_EQ(abi[11], 0x110383E5);
+    CHECK_EQ(abi[12], 0);
+    CHECK_EQ(abi[13], 0);
+    CHECK_EQ(abi[14], 1);
+    CHECK_EQ(abi[15], 4);
+    CHECK_EQ(abi[16], 0);
+    CHECK_EQ(abi[17], 8);
+    CHECK_EQ(abi[34], 0x800000);
+    CHECK_EQ(bytes, 40);
+}
+
+TEST(orbis_graphics_ordered_vertex_tables)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(ATTR, RL_ORBIS_PAGE * 2, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_table;
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3 };
+    rl_orbis_vertex_tables t = { .version = 1, .attr_pair = 2, .desc_pair = 0, .count = 3,
+                                 .attr_word = { 0, 2, 1 }, .dst_sel = { 0xFAC, 0xFAC, 0xFAC, 0x3E5 } };
+    rl_orbis_graphics s = { .stage = 2, .user_sgprs = 4, .raw_pair = 1, .raw_size_word = 3, .raw_quads = 7,
+                            .requirements = RL_ORBIS_GS_RAW_BUFFER | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_VERTEX_PASSTHROUGH,
+                            .formatted_fetch = 2, .tables = &t };
+    attrs[0] = 31 | (74 << 7) | (4 << 14) | 0xF8000000u;
+    attrs[1] = 31 | (3 << 5) | (56 << 7) | (8 << 14) | (1 << 26) | 0xF8000000u;
+    attrs[2] = 1 | (2 << 5);
+    memcpy(slots[31], (uint32_t[]){ 0x800000, 12 << 16, 3, 0x1107FFFF }, 16);
+    memcpy(slots[1], (uint32_t[]){ 0x800000, 8 << 16, 3, 0x11040FAC }, 16);
+    table_case(p, &d, &s, ATTR, DESC, "requires ordered");
+    p->ordered_memory = true;
+    for (unsigned i = 0; i < 4; i++) {
+        table_case(p, &d, &s, ATTR, DESC, "missing user pair");
+        set(p, 0x2C8C + i, 0);
+    }
+    table_case(p, &d, &s, ATTR, DESC, NULL);
+    slots[1][3] = 0x1104022C;
+    table_case(p, &d, &s, ATTR, DESC, NULL);
+    for (fail_call = 1; fail_call <= 4; fail_call++)
+        table_case(p, &d, &s, ATTR, DESC, "descriptor unreadable");
+    fail_call = 0;
+    s.tables = NULL;
+    table_case(p, &d, &s, ATTR, DESC, "table version");
+    s.tables = &t;
+    t.version = 2;
+    table_case(p, &d, &s, ATTR, DESC, "table version");
+    t.version = 1;
+    uint32_t *invalid[] = { &t.attr_pair, &t.desc_pair, &t.count, &t.attr_word[1], &s.raw_quads, &s.user_sgprs,
+                            &s.raw_pair, &s.raw_size_word, &s.stage, &s.formatted_fetch };
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        *invalid[i] ^= 1;
+        table_case(p, &d, &s, ATTR, DESC, "table metadata");
+        *invalid[i] ^= 1;
+    }
+    t.dst_sel[3] |= 4096;
+    table_case(p, &d, &s, ATTR, DESC, "table literal");
+    t.dst_sel[3] = 2;
+    table_case(p, &d, &s, ATTR, DESC, "format=56");
+    t.dst_sel[3] = 0x3E5;
+    const struct { uint64_t root; const char *why; } bad[] = {
+        { 0, "table address" }, { ATTR + 1, "table address" }, { (UINT64_C(1) << 48) - 8, "table address" },
+        { rl_orbis_vm()->size, "outside VM" },
+        { DESC + RL_ORBIS_PAGE, "readable" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        table_case(p, &d, &s, bad[i].root, DESC, bad[i].why);
+        table_case(p, &d, &s, ATTR, bad[i].root, bad[i].why);
+    }
+    attrs[0] |= 1 << 14;
+    table_case(p, &d, &s, ATTR, DESC, "scalar offset");
+    attrs[0] ^= 1 << 14;
+    d.count = 6;
+    table_case(p, &d, &s, ATTR, DESC, "draw shape");
+    d.count = 3;
+    d.instances = 2;
+    table_case(p, &d, &s, ATTR, DESC, "draw shape");
+    d.instances = 1;
+    d.opcode = RL_PM4_DRAW_INDEX_2;
+    table_case(p, &d, &s, ATTR, DESC, "draw shape");
+    d.opcode = RL_PM4_DRAW_INDEX_AUTO;
+    slots[1][2] = 2;
+    table_case(p, &d, &s, ATTR, DESC, "record count");
+    slots[1][2] = 3;
+    slots[1][1] = 4 << 16;
+    table_case(p, &d, &s, ATTR, DESC, "stride=4");
+    slots[1][1] = 8 << 16;
+    slots[1][3] = 0x1107FFAC;
+    table_case(p, &d, &s, ATTR, DESC, "format=127");
+    slots[1][3] = 0x11040FAC;
+    slots[31][0] = 0xFFFFFFDC;
+    slots[31][1] |= 65535;
+    table_case(p, &d, &s, ATTR, DESC, "scalar offset");
+    slots[31][0] = 0x800000;
+    slots[31][1] = 12 << 16;
+    rl_orbis_graphics old = { .stage = 2, .user_sgprs = 4, .raw_pair = 1, .raw_size_word = 3, .raw_quads = 1,
+                              .requirements = RL_ORBIS_GS_RAW_BUFFER, .formatted_fetch = 1 };
+    CHECK(!old.tables);
+    uint32_t legacy[36] = { 0x800000, 8 << 16, 3, 0x11040FAC }, size = 0;
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    calls = 0;
+    p->error[0] = 0;
+    p->ordered_memory = false;
+    CHECK(rl_orbis_draw_window(p, &k, &d, &old, legacy, &size));
+    CHECK_EQ(size, 24);
+    CHECK_EQ(legacy[34], 0x800000);
+    CHECK_EQ(calls, 0);
+    p->ordered_memory = true;
+    table_case(p, &d, &s, ATTR, ATTR - 31 * 16, "overlaps attributes");
+    d.color[0].image = (rl_orbis_attachment){ .address = ATTR, .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
+    table_case(p, &d, &s, ATTR, DESC, "overlaps color");
+    d.color[0].image.address = DESC + 16;
+    table_case(p, &d, &s, ATTR, DESC, "overlaps color");
+    d.color[0].image.address = 0x800024;
+    table_case(p, &d, &s, ATTR, DESC, "overlaps active attachment");
+    d.color[0].image = (rl_orbis_attachment){ 0 };
+    d.depth.test = true;
+    d.depth.image = (rl_orbis_attachment){ .address = DESC + 16, .pitch = 4, .storage_rows = 1 };
+    table_case(p, &d, &s, ATTR, DESC, "overlaps depth");
+    d.depth.image.address = 0x800024;
+    table_case(p, &d, &s, ATTR, DESC, "overlaps active attachment");
+    d.depth.image.address = ATTR;
+    table_case(p, &d, &s, ATTR, DESC, "overlaps depth");
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_exact_variants)
 {
     const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };

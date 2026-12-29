@@ -9,6 +9,9 @@
 
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 
+bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes);
+
 /** @brief Private transfer selector, distinct from RDNA swizzle modes. */
 enum { RL_ORBIS_CI_DEPTH_1D = 0x105 };
 

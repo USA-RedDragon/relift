@@ -318,6 +318,13 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_VS_USER_ROUTE 0x80000000u
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
+/** @brief Version 1: three indexed fetches. Slots 0..11 hold V#s, 12..14 the vertex/instance
+ * selectors and 15..17 the separate scalar byte offsets. The shader key still has four users. */
+typedef struct rl_orbis_vertex_tables {
+    uint32_t version, attr_pair, desc_pair, count;
+    uint32_t attr_word[3], dst_sel[4];
+} rl_orbis_vertex_tables;
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -335,6 +342,9 @@ typedef struct rl_orbis_graphics {
     uint32_t raw_quads;
     uint32_t formatted_fetch;
     struct { uint32_t user_pair, pointer_offset, value_offset; } multiplier;
+    /** @brief Only formatted_fetch=2. Static catalog C compiles against this header;
+     * earlier designated initializers supply NULL, not a serialized record of a different size. */
+    const rl_orbis_vertex_tables *tables;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {
