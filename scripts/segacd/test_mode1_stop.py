@@ -35,6 +35,17 @@ class StopTest(unittest.TestCase):
         changed = raw.replace(b"unresolved", b"changed")
         self.assertEqual(stop_lines(changed, table=record), stop_lines(changed))
 
+    def test_cdd_clock_categories_require_matching_boundary(self):
+        from mode1_probe import table_lines
+
+        for label, boundary in ((b"width", b"unmodeled device write"),
+                                (b"value not admitted", b"unmodeled device write"),
+                                (b"value unknown", b"unknown register or count")):
+            record = b"SCT2\n" + boundary + b"\nCDD clock: " + label + b"\n" + bytes(0x120)
+            self.assertIn("table_device\tCDD clock: " + label.decode(), table_lines(0x5f28, record))
+            self.assertEqual(table_lines(0x5f28, record.replace(label, b"private-sentinel")), ())
+            self.assertEqual(table_lines(0x5f28, record.replace(boundary, b"startup ended")), ())
+
     def test_table_device_requires_a_known_class_and_matching_boundary(self):
         from mode1_probe import table_lines
 

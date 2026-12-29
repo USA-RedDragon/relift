@@ -64,6 +64,7 @@ struct SubBoot<'a> {
 #[derive(Clone, Copy)]
 struct StartupDevices {
     irq_possible: u8,
+    clock_started: bool,
     cdc_select: Option<u8>,
     cdc_destination: Option<u8>,
     cdc_may_be_active: bool,
@@ -73,6 +74,7 @@ impl Default for StartupDevices {
     fn default() -> Self {
         Self {
             irq_possible: 0x7e,
+            clock_started: false,
             cdc_select: None,
             cdc_destination: None,
             cdc_may_be_active: false,
@@ -82,6 +84,13 @@ impl Default for StartupDevices {
 
 fn device_class(addr: u32, size: usize) -> &'static str {
     let end = addr + size as u32 - 1;
+    if addr <= 0xff8037 && end >= 0xff8036 {
+        return if addr == 0xff8036 && size == 2 {
+            "CDD clock: value not admitted"
+        } else {
+            "CDD clock: width"
+        };
+    }
     if addr >> 1 != end >> 1 || end > 0xff_ffff {
         return "multiple registers";
     }
@@ -117,6 +126,10 @@ impl StartupDevices {
             | (0xfe0000..=0xfeffff, 0xfe0000..=0xfeffff)
             | (0xff0000..=0xff0011, 0xff0000..=0xff0011)
             | (0xff2000..=0xff3fff, 0xff2000..=0xff3fff) => return Ok(()),
+            (0xff8036, 0xff8037) if matches!(data, [0, 0 | 4]) => {
+                self.clock_started |= data[1] == 4;
+                return Ok(());
+            }
             (0xff8000..=0xff8033, 0xff8000..=0xff8033) => {}
             _ => return Err("unmodeled device write"),
         }
@@ -156,6 +169,7 @@ impl StartupDevices {
                 }
                 self.cdc_select = Some((selector + 1) & 15);
             }
+            0xff8033 if self.clock_started => self.irq_possible |= value & 0x7e,
             0xff8033 => self.irq_possible = value & 0x7e,
             0xff8000..=0xff8003 | 0xff8006 | 0xff800a..=0xff800f | 0xff8020..=0xff8032 => {}
             _ => return Err("unmodeled gate write"),
@@ -354,6 +368,22 @@ impl Map for SubBoot<'_> {
         }
         result
     }
+    fn startup_unknown_register(&mut self, block: &Block, known: &[bool], partial: &[u128]) {
+        for inst in &block.insts {
+            if let Op::Store { addr, value, .. } = inst.op
+                && let Op::Const(a) = block.insts[addr.index()].op
+                && self.addr(a.get() as u32) == 0xff8036
+                && block.width_of(value).is_some_and(|w| w.bits() == 16)
+                && let Op::Extract(source, 0) = block.insts[value.index()].op
+                && let Op::Get(r) = block.insts[source.index()].op
+                && r.index() < 8
+                && !known[r.index()]
+                && partial[r.index()] & 0xffff != 0xffff
+            {
+                *self.refused_device = Some("CDD clock: value unknown");
+            }
+        }
+    }
     fn startup_partial_register(&self, slot: usize) -> bool {
         slot < 8
     }
@@ -510,6 +540,13 @@ mod tests {
     }
 
     fn recover_after(startup: &[u16]) -> (BTreeMap<u32, [u8; 6]>, BTreeMap<&'static str, usize>) {
+        recover_evidence(startup, &mut Vec::new())
+    }
+
+    fn recover_evidence(
+        startup: &[u16],
+        evidence: &mut Vec<u8>,
+    ) -> (BTreeMap<u32, [u8; 6]>, BTreeMap<&'static str, usize>) {
         let body: Vec<u16> = startup
             .iter()
             .copied()
@@ -532,7 +569,7 @@ mod tests {
         }
         let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
         let mut counts = BTreeMap::new();
-        let table = recover(&arch, &bytes, &mask, &[], &mut counts, &mut Vec::new());
+        let table = recover(&arch, &bytes, &mask, &[], &mut counts, evidence);
         (table, counts)
     }
 
@@ -550,6 +587,103 @@ mod tests {
         let (table, counts) = recover_after(program);
         assert!(table.is_empty(), "{table:?}");
         assert_eq!(counts, BTreeMap::from([(reason, 1)]));
+    }
+
+    #[test]
+    fn cdd_clock_allows_only_masked_plain_control_writes() {
+        for value in [0, 4] {
+            expect_startup_entry(&[0x33fc, value, 0x00ff, 0x8036]);
+            expect_startup_entry(&[
+                0x33fc, 0, 0x00ff, 0x8032, 0x46fc, 0x2000, 0x33fc, value, 0x00ff, 0x8036,
+            ]);
+        }
+        expect_startup_entry(&[
+            0x33fc, 0x10, 0x00ff, 0x8032, 0x46fc, 0x2400, 0x33fc, 4, 0x00ff, 0x8036,
+        ]);
+    }
+
+    #[test]
+    fn cdd_clock_preserves_pending_interrupts_and_opaque_reads() {
+        expect_startup_stop(
+            &[
+                0x33fc, 0x10, 0x00ff, 0x8032, 0x33fc, 4, 0x00ff, 0x8036, 0x33fc, 0, 0x00ff, 0x8036,
+                0x33fc, 0, 0x00ff, 0x8032, 0x46fc, 0x2300,
+            ],
+            "interrupt",
+        );
+        for level in [4, 5, 6] {
+            expect_startup_stop(
+                &[
+                    0x33fc,
+                    1 << level,
+                    0x00ff,
+                    0x8032,
+                    0x33fc,
+                    4,
+                    0x00ff,
+                    0x8036,
+                    0x33fc,
+                    0,
+                    0x00ff,
+                    0x8032,
+                    0x46fc,
+                    0x2000,
+                ],
+                "interrupt",
+            );
+        }
+        expect_startup_stop(
+            &[
+                0x33fc, 0x10, 0x00ff, 0x8032, 0x46fc, 0x2300, 0x33fc, 4, 0x00ff, 0x8036,
+            ],
+            "interrupt",
+        );
+        expect_startup_stop(
+            &[
+                0x33fc, 0, 0x00ff, 0x8032, 0x33fc, 4, 0x00ff, 0x8036, 0x33fc, 0x10, 0x00ff, 0x8032,
+                0x33fc, 0, 0x00ff, 0x8032, 0x46fc, 0x2300,
+            ],
+            "interrupt",
+        );
+        for port in [0x8004, 0x8006, 0x8036, 0x8038, 0x8042] {
+            expect_startup_stop(
+                &[0x33fc, 4, 0x00ff, 0x8036, 0x7000, 0x3039, 0x00ff, port],
+                "hardware or external input",
+            );
+        }
+    }
+
+    #[test]
+    fn cdd_clock_refusals_report_only_categories() {
+        let device = "unmodeled device write";
+        for (body, boundary, label) in [
+            (
+                &[0x33c1, 0x00ff, 0x8036][..],
+                "unknown register or count",
+                "CDD clock: value unknown",
+            ),
+            (
+                &[0x33fc, 1, 0x00ff, 0x8036],
+                device,
+                "CDD clock: value not admitted",
+            ),
+            (
+                &[0x33fc, 0x0104, 0x00ff, 0x8036],
+                device,
+                "CDD clock: value not admitted",
+            ),
+            (&[0x13fc, 4, 0x00ff, 0x8037], device, "CDD clock: width"),
+            (&[0x13fc, 0, 0x00ff, 0x8036], device, "CDD clock: width"),
+            (&[0x23fc, 0, 4, 0x00ff, 0x8034], device, "CDD clock: width"),
+            (&[0x23fc, 4, 0, 0x00ff, 0x8036], device, "CDD clock: width"),
+            (&[0x33fc, 4, 0x00ff, 0x8236], device, "CDD clock"),
+        ] {
+            let mut evidence = Vec::new();
+            let (table, counts) = recover_evidence(body, &mut evidence);
+            assert!(table.is_empty());
+            assert_eq!(counts, BTreeMap::from([(boundary, 1)]));
+            assert_eq!(evidence, format!("SCT2\n{boundary}\n{label}\n").as_bytes());
+        }
     }
 
     #[test]

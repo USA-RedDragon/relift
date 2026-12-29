@@ -93,7 +93,7 @@ TABLE_BOUNDARIES = frozenset((
 TABLE_DEVICES = frozenset((
     b"PCM", b"reset and LEDs", b"memory control", b"CDC", b"timer", b"communication", b"interrupt mask",
     b"fader", b"CDD clock", b"CDD status", b"CDD command", b"font", b"graphics", b"other gate",
-    b"multiple registers", b"unmapped",
+    b"multiple registers", b"unmapped", b"CDD clock: width", b"CDD clock: value not admitted",
 ))
 
 
@@ -105,7 +105,10 @@ def table_lines(target, record):
     extra = ()
     if version == b"SCT2":
         device, _, lanes = lanes.partition(b"\n")
-        if device not in TABLE_DEVICES or reason != b"unmodeled device write":
+        if device == b"CDD clock: value unknown":
+            if reason != b"unknown register or count":
+                return ()
+        elif device not in TABLE_DEVICES or reason != b"unmodeled device write":
             return ()
         extra = (f"table_device\t{device.decode('ascii')}",)
     elif version != b"SCT1":

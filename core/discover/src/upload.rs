@@ -82,6 +82,14 @@ pub trait Map {
         Err("unmodeled device write")
     }
 
+    fn startup_unknown_register(
+        &mut self,
+        _block: &relift_ir::Block,
+        _known: &[bool],
+        _partial: &[u128],
+    ) {
+    }
+
     fn startup_partial_register(&self, _slot: usize) -> bool {
         false
     }
@@ -627,6 +635,9 @@ fn run_one<M: Map>(
             {
                 let ok = defined::check(&cell.borrow().map, &ins.block, known, partial);
                 if !ok {
+                    cell.borrow_mut()
+                        .map
+                        .startup_unknown_register(&ins.block, known, partial);
                     cell.borrow_mut().prefix.as_mut().unwrap().reason = PrefixEnd::UnknownRegister;
                     break 'run ("startup register unknown".into(), ReleaseFailure::Other);
                 }
