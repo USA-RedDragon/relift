@@ -291,7 +291,7 @@ static const char *const g_imports[] = {
     "sceLibcMspaceCreate", "sceLibcMspaceDestroy", "sceLibcMspaceMalloc", "sceLibcMspaceFree", "sceLibcMspaceRealloc",
     "strncat", "strncmp", "strncpy", "strstr",
     "__cxa_atexit", "__cxa_finalize",
-    "sceSslInit", "sceHttp2Init", "sceHttp2Term",
+    "sceSslInit", "sceSslTerm", "sceHttp2Init", "sceHttp2Term",
     "sceNpWebApi2Initialize",
     "sceNpWebApi2Terminate",
     "sceNpWebApi2CreateUserContext",
@@ -11666,6 +11666,23 @@ TEST(orbis_np_check_delivers_initial_signed_out_state_once_and_only_while_regist
     CHECK_EQ(rl_orbis_ld64(AV_CB_LOG + 32), 0);
     CHECK_EQ(H0("sceNpUnregisterNpReachabilityStateCallback"), 0);
     CHECK_EQ(H0("sceNpUnregisterPremiumEventCallback"), 0);
+}
+
+TEST(orbis_offline_ssl_term_releases_the_local_pool_once)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    CHECK_EQ(H1("sceSslTerm", 2), UINT32_C(0x8095f006));
+    uint64_t ssl = H1("sceSslInit", 0x40000);
+    CHECK_EQ(ssl, 2);
+    CHECK_EQ(H1("sceSslTerm", ssl + 1), UINT32_C(0x8095f006));
+    uint64_t http = H6("sceHttp2Init", 0, ssl, 0x40000, 1, 0, 0);
+    CHECK((int32_t)http > 0);
+    CHECK_EQ(H1("sceHttp2Term", http), 0);
+    CHECK_EQ(H1("sceSslTerm", UINT64_C(0xfeed00000000) | ssl), 0);
+    CHECK_EQ(H1("sceSslTerm", ssl), UINT32_C(0x8095f006));
+    CHECK_EQ(H1("sceSslInit", 0x40000), 2);
+    CHECK_EQ(H1("sceSslTerm", 2), 0);
 }
 
 TEST(orbis_offline_http2_contexts_have_distinct_local_lifetimes)

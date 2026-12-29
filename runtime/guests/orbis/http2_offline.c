@@ -66,6 +66,25 @@ uint64_t h_sceSslInit(rl_orbis_call *k)
     return SSL_CONTEXT_ID;
 }
 
+uint64_t h_sceSslTerm(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_offline_lock);
+    if ((uint32_t)k->a[0] != SSL_CONTEXT_ID || !g_ssl_pool) {
+        pthread_mutex_unlock(&g_offline_lock);
+        return UINT32_C(0x8095f006);
+    }
+    for (unsigned i = 0; i < HTTP2_SLOTS; i++) {
+        if (g_http2[i].pool || webapi[i].id) {
+            pthread_mutex_unlock(&g_offline_lock);
+            web_stop(k, "sceSslTerm", "teardown with a live web context is unverified");
+        }
+    }
+    free(g_ssl_pool);
+    g_ssl_pool = NULL;
+    pthread_mutex_unlock(&g_offline_lock);
+    return 0;
+}
+
 uint64_t h_sceHttp2Init(rl_orbis_call *k)
 {
     const char *api = "sceHttp2Init";

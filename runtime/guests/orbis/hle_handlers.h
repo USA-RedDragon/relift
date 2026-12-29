@@ -419,6 +419,7 @@ uint64_t h_sceSigninDialogInitialize(rl_orbis_call *k);
 uint64_t h_sceSigninDialogTerminate(rl_orbis_call *k);
 uint64_t h_sceSigninDialogUpdateStatus(rl_orbis_call *k);
 uint64_t h_sceSslInit(rl_orbis_call *k);
+uint64_t h_sceSslTerm(rl_orbis_call *k);
 uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k);
 uint64_t h_sceSysmoduleLoadModule(rl_orbis_call *k);
 uint64_t h_sceSysmoduleUnloadModule(rl_orbis_call *k);

@@ -4734,6 +4734,7 @@ sceSaveDataSetSaveDataMemory2	relift
 sceSaveDataSetupSaveDataMemory2	relift
 sceSaveDataTerminate	relift
 sceSslInit	relift
+sceSslTerm	relift
 sceSysmoduleIsLoaded	relift
 sceSysmoduleLoadModule	relift
 sceSysmoduleUnloadModule	relift

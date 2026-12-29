@@ -1597,6 +1597,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 ### PlayStation 5 (`ps5`)
 
+- `sceSslTerm`: only an isolated local pool is supported. SharpEmu c6d304cc `src/SharpEmu.Libs/Network/SslExports.cs:11,42–55` and AnyPS5 cd120ec5 `core/libs/prx/libSceSsl/Export.cpp:53,792–799` agree on the ID, invalid-ID code and release; independence unproven. Probe a disposable pool before and after closing an HTTP/2 child and repeat termination with the same ID.
+
 - Save search (`sceSaveDataDirNameSearch`): only a missing or empty local save scope is handled. No console measurement; independence unproven. KytyPS5 d3e325159e `src/libs/libSaveData.cpp:34–89,581–690` and SharpEmu c6d304cc `src/SharpEmu.Libs/SaveData/SaveDataExports.cs:25–35,698–748,1057–1092,1308–1324` agree on the live fields and empty counts. Both cite the original Kyty or shadPS4 for other work. Only KytyPS5 names the trailing condition bytes 32–63 and result bytes 40–55 (including padding). On an authorized console use an authored offline title and disposable synthetic slots:
   - Repeat an empty search with both counts prefilled and guard every output. Record firmware, status and changed byte offsets. Repeat with each trailing range varied separately to check validation and writes. Compare a full filter ending in NUL with an unterminated record and a shorter terminated span against a page boundary.
   - Create two known slots in the fixture. Compare capacities zero, one and two, exact and wildcard filters, with and without parameter and info arrays. Check hit and returned counts, output strides and untouched guards. Reverse every sort key and tie two values to establish tie order.

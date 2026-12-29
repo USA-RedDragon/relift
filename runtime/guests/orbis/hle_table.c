@@ -375,6 +375,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xcf0634615f754d32ull, "sceGnmSubmitCommandBuffers", h_sceGnmSubmitCommandBuffers, "libSceGnmDriver", RL_ORBIS_HLE_PS4 },
     { 0xcf676e07f8474123ull, "sceAgcSetShRegIndirectPatchAddRegisters", h_sceAgcSetShRegIndirectPatchAddRegisters, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xd02abc8a92abf67dull, "sceKernelUtimes", h_sceKernelUtimes, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0xd0ad7243a2effd87ull, "sceSslTerm", h_sceSslTerm, "libSceSsl", RL_ORBIS_HLE_PS5 },
     { 0xd1c06076e3d147e3ull, "sceNetCtlGetResult", h_sceNetCtlGetResult, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
     { 0xd252caf3e903aa61ull, "_ZN3sce4Json5ValueC1El", h__ZN3sce4Json5ValueC1El, "libSceJson2", RL_ORBIS_HLE_PS5 },
     { 0xd2dd3f33140dc0aeull, "raise", h_raise, NULL, RL_ORBIS_HLE_BOTH },
