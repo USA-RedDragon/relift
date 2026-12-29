@@ -65,7 +65,7 @@ static bool texture_2d(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_t
         return rl_orbis_pm4_fail(p, k, "unreadable CI texture");
     *texture = (rl_orbis_texture){ .combined = true, .sampled_format = VK_FORMAT_R8G8B8A8_UNORM, .depth = 1,
         .remap = view != 0x90800fac, .selectors = view & 0xfff, .clamp_x = wrap & 7, .clamp_y = wrap >> 3,
-        .linear = filter != 0,
+        .mag_linear = filter != 0, .min_linear = filter != 0,
         .image = { .address = addr, .width = width, .height = height, .pitch = pitch * 4,
                    .bytes_per_pixel = 4, .storage_rows = height } };
     return true;

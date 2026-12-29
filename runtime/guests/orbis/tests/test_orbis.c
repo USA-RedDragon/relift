@@ -6858,9 +6858,28 @@ static void submit_graphics(enum graphics_feature feature)
         stages[1].spv = Filtered;
         image[0x68] = 0;
         filtered[18] = 18;
-        filtered[20] = 1 << 20;
+        for (unsigned mag = 0; mag <= 1; mag++) {
+            filtered[20] = (mag ? 1u : 4u) << 20;
+            for (unsigned lod = 0; lod <= 1; lod++) {
+                filtered[19] = (256 << 12) | (lod << 8);
+                image[0x5C] = mag != lod ? 2 : 1;
+                memcpy(image + (tail - g_data), filtered, sizeof filtered);
+                rc = in_child(run_it, &a, out, sizeof out);
+                fprintf(stderr, "mixed mag %u lod %u: %s\n", mag, lod, out);
+                CHECK_EQ(rc, 33);
+            }
+        }
+        filtered[19] = 0;
+        filtered[18] |= 1 << 27;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "TRUNC_COORD"));
+        filtered[18] = 18;
+        const unsigned unsupported_filters[] = { 2, 3, 8, 12, 6, 9, 16 };
+        for (unsigned i = 0; i < sizeof unsupported_filters / sizeof *unsupported_filters; i++) {
+            filtered[20] = unsupported_filters[i] << 20;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+        }
         stages[1].spv = Volume;
         stages[1].spv_bytes = sizeof Volume;
         stages[1].requirements |= RL_ORBIS_PS_3D;

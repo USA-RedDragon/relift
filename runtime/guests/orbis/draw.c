@@ -943,8 +943,9 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         static const VkSamplerAddressMode modes[] = { VK_SAMPLER_ADDRESS_MODE_REPEAT,
             VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
             [6] = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER };
-        VkFilter filter = programs->texture->linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-        VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
+        VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+            .magFilter = programs->texture->mag_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+            .minFilter = programs->texture->min_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
             .mipmapMode = programs->texture->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .minLod = programs->texture->min_lod, .maxLod = programs->texture->max_lod,
             .borderColor = programs->texture->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
@@ -1149,11 +1150,15 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->min_lod = min_lod / 256.0f;
     texture->max_lod = max_lod / 256.0f;
     texture->mip_linear = mip_filter == 2;
-    texture->linear = texture->combined && filters == (5u << 20);
-    if ((t[8] & ~0x81FFu) != (texture->linear ? 0 : 1u << 27))
+    bool mixed = texture->combined && format == 56 && !texture->array && !texture->volume && level == last &&
+                 (filters == (1u << 20) || filters == (4u << 20));
+    bool linear = mixed || (texture->combined && filters == (5u << 20));
+    texture->mag_linear = linear && (filters & (1u << 20));
+    texture->min_linear = linear && (filters & (4u << 20));
+    if ((t[8] & ~0x81FFu) != (linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
     if ((t[9] >> 24) || min_lod > max_lod || max_lod > 15 * 256 || mip_filter == 3 ||
-        (!texture->combined && (mip_filter || t[9])) || (!texture->linear && filters) || (t[11] && !opaque))
+        (!texture->combined && (mip_filter || t[9])) || (!linear && filters) || (t[11] && !opaque))
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
@@ -2034,7 +2039,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         VkFormatProperties sample_props;
         query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, &sample_props);
         uint32_t required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-        if (sample->linear || sample->mip_linear)
+        if (sample->mag_linear || sample->min_linear || sample->mip_linear)
             required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
         if ((sample_props.optimalTilingFeatures & required) != required)
             return rl_orbis_pm4_fail(p, k, "missing Vulkan sampled texture format features for %u", (unsigned)fmt);
