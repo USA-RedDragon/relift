@@ -73,6 +73,14 @@ class CorpusArtifacts(unittest.TestCase):
             self.assertCountEqual(picked, cases)
             self.assertEqual(len(set(picked)), len(cases))
 
+    def test_behavior(self):
+        matrix = parts('gb-lifted-corpus')
+        self.assertEqual(matrix.count('behavior-mbc5'), 1)
+        self.assertEqual(matrix.count('behavior-poweron'), 1)
+        behavior = [item.removeprefix('behavior-') for item in matrix if re.match(r'behavior-\d', item)]
+        self.assertEqual(len(behavior), 8)
+        self.check_roms(behavior, 'ci_behavior_cases.toml', ['cart-mbc5-sparse-rom'])
+
     def test_gb(self):
         matrix = parts('gb-corpus')
         matrix.remove('gdb')
