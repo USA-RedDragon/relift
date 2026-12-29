@@ -113,7 +113,6 @@ typedef struct sdl_win {
     bool integer;
     int sampling;
     bool no_renderer;
-    bool closing;
     rl_present *pres;
     bool pres_tried;
     bool pres_unavailable;
@@ -264,7 +263,7 @@ static void awake_update(bool running)
     bool onscreen = false;
     if (running && rl_app_is_game()) {
         for (const sdl_win *w = g_wins; w; w = w->next) {
-            if (w->head.extra || w->closing)
+            if (w->head.extra)
                 continue;
             const char *driver = SDL_GetCurrentVideoDriver();
             onscreen = driver && strcmp(driver, "dummy") && strcmp(driver, "offscreen");
@@ -281,14 +280,10 @@ static void awake_update(bool running)
 #endif
 }
 
-static void awake_closing(sdl_win *w)
+static void emit_close(rl_window *w)
 {
-    if (w && w->head.extra)
-        return;
-    for (sdl_win *it = g_wins; it; it = it->next)
-        if (!w || w == it)
-            it->closing = true;
-    awake_update(true);
+    awake_update(false);
+    rl_window_emit(w, RL_WINDOW_CLOSE);
 }
 
 static SDL_Gamepad *g_pads[RL_INPUT_PADS];
@@ -632,8 +627,7 @@ static void wu_base(bool on)
 /** @brief The player chose Quit on the compile screen: end the program as a window close would. */
 static void wu_quit(void)
 {
-    awake_closing(NULL);
-    rl_window_emit(NULL, RL_WINDOW_CLOSE);
+    emit_close(NULL);
 }
 
 static void wu_wake(void) { sdl_wake(); }
@@ -1152,10 +1146,8 @@ static void window_event(const SDL_Event *e)
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         if (w->head.extra)
             __atomic_store_n(&w->head.close_requested, true, __ATOMIC_RELEASE);
-        else {
-            awake_closing(w);
-            rl_window_emit(&w->head, RL_WINDOW_CLOSE);
-        }
+        else
+            emit_close(&w->head);
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         if (!w->head.extra)
@@ -1558,10 +1550,8 @@ static void key_event(const SDL_Event *e)
         if (e->key.down && !e->key.repeat) {
             if (rl_touchpad_current())
                 rl_touchpad_back();
-            else {
-                awake_closing(NULL);
-                rl_window_emit(NULL, RL_WINDOW_CLOSE);
-            }
+            else
+                emit_close(NULL);
         }
         return;
     }
@@ -2600,8 +2590,7 @@ static void handle(const SDL_Event *e)
              e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
         finger_event(e);
     else if (e->type == SDL_EVENT_QUIT) {
-        awake_closing(NULL);
-        rl_window_emit(NULL, RL_WINDOW_CLOSE);
+        emit_close(NULL);
     } else if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_TERMINATING)
         rl_window_emit(NULL, RL_WINDOW_BACKGROUND);
 }

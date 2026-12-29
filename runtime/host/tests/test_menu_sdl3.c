@@ -660,6 +660,11 @@ typedef struct {
     unsigned step;
 } power_case;
 
+static void power_exit_hook(uint32_t code)
+{
+    assert(code == 0 && !power_held);
+}
+
 static bool power_steps(void *arg)
 {
     power_case *p = arg;
@@ -685,8 +690,18 @@ static bool power_steps(void *arg)
         window_event(&(SDL_Event){ .window = { .type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = p->w->id } });
         assert(!power_held && power_clears == 2);
         break;
+    case 5:
+        assert(power_held && power_sets == 3 && power_clears == 2);
+        rl_window_set_events(NULL, NULL);
+        rl_set_exit_hook(power_exit_hook);
+        window_event(&(SDL_Event){ .window = { .type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = p->w->id } });
+        rl_set_exit_hook(NULL);
+        assert(!power_held && power_clears == 3);
+        break;
     default:
-        assert(!power_held && power_sets == 2 && power_clears == 2);
+        assert(power_held && power_sets == 4 && power_clears == 3);
+        do_close(p->w);
+        assert(!power_held && power_clears == 4);
         return true;
     }
     assert(SDL_PushEvent(&(SDL_Event){ .type = SDL_EVENT_USER }));
@@ -718,17 +733,16 @@ static void keep_awake_lifecycle(void)
     sdl_run(power_steps, &p);
     rl_window_set_events(NULL, NULL);
     assert(closes == 1);
-    do_close(r.out);
     do_open(&r);
     assert(r.out);
     tick(9300);
-    assert(!power_held && power_sets == 3 && power_clears == 3);
+    assert(!power_held && power_sets == 5 && power_clears == 5);
     do_close(r.out);
     power_driver = "offscreen";
     do_open(&r);
     assert(r.out);
     tick(9400);
-    assert(!power_held && power_sets == 3 && power_clears == 3);
+    assert(!power_held && power_sets == 5 && power_clears == 5);
     do_close(r.out);
     power_driver = "dummy";
     puts("SDL keep-awake lifecycle passed");
