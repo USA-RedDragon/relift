@@ -1,5 +1,6 @@
 //! llvm-mc 23.1.1 -triple=amdgcn -mcpu=bonaire -show-encoding.
 
+mod lane;
 mod predicates;
 mod wave;
 

@@ -4,6 +4,7 @@
 mod buffer;
 mod carry;
 mod compare;
+mod lane;
 mod saveexec;
 
 use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
@@ -178,6 +179,28 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 scalar[(dst + i) as usize] = true;
             }
             full[dst as usize / 2] = full[src as usize / 2];
+        } else if word & 0xffffff00 == 0xbefc0300 {
+            let src = (word & 255) as usize;
+            if src >= scalar.len() || !scalar[src] {
+                return stop("undefined M0 input");
+            }
+            let value = t.sreg(src as u32);
+            t.set_sreg(124, value);
+            scalar[124] = true;
+        } else if let Some(code) = lane::opcode(word) {
+            let extra = if word >> 26 == 0x34 || word & 511 == 255 {
+                words.next()
+            } else {
+                None
+            };
+            match lane::emit(&mut t, code, word, extra, &scalar, &vector)? {
+                lane::Write::Scalar(dst) => {
+                    scalar[dst] = true;
+                    full[dst / 2] = false;
+                }
+                lane::Write::Vector(dst) => vector[dst] |= full[63],
+                lane::Write::OneLane => {}
+            }
         } else if matches!(word >> 25, 0x25..=0x2a)
             || (word >> 26 == 0x34 && matches!(word >> 17 & 511, 0x125..=0x12a))
         {
