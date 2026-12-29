@@ -234,6 +234,9 @@ def linux_rows(table, pin, fetch, groups):
         base = int(re.search(r"#define\s+__ARM_NR_BASE\s+\(__NR_SYSCALL_BASE\+(0x[0-9a-fA-F]+)\)", text).group(1), 16)
         for m in re.finditer(r"#define\s+__ARM_NR_(\w+)\s+\(__ARM_NR_BASE\+(\d+)\)", text):
             rows.append((hex(base + int(m.group(2))), m.group(1), group(m.group(1))))
+        entry = fetch.get("linux", pin, "arch/arm/kernel/entry-armv.S")
+        for name, address in re.findall(r"^(__kuser_\w+):[ \t]*@[ \t]*(0x[0-9a-fA-F]{8})\b", entry, re.M):
+            rows.append((hex(int(address, 16)), name, group(name)))
     return rows
 
 

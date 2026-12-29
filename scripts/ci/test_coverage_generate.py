@@ -34,6 +34,30 @@ class Parsers(unittest.TestCase):
         rows = gen.linux_rows("syscalls-mips-n32", "v0", fetch, ({"fork": "process"}, {}))
         self.assertEqual(rows, [("6003", "fork", "process")])
 
+    def test_arm_kuser_rows_follow_fixed_address_labels(self):
+        fetch = Fixed({
+            "arch/arm/tools/syscall.tbl": "0 common restart_syscall sys_restart_syscall\n1 oabi old sys_old\n",
+            "arch/arm/include/uapi/asm/unistd.h": (
+                "#define __ARM_NR_BASE (__NR_SYSCALL_BASE+0x0f0000)\n"
+                "#define __ARM_NR_get_tls (__ARM_NR_BASE+6)\n"
+            ),
+            "arch/arm/kernel/entry-armv.S": (
+                "__kuser_helper_start:\n"
+                "__kuser_cmpxchg64:\t@ 0xffff0f60\n"
+                "\t.word 0 @ 0xffff0f80 not an entry\n"
+                "__kuser_memory_barrier:   @ 0xffff0fa0\n"
+                "__kuser_helper_version: @ 0xffff0ffc\n"
+                "__kuser_helper_end:\n"
+            ),
+        })
+        self.assertEqual(gen.linux_rows("syscalls-arm", "v0", fetch, ({}, {})), [
+            ("0", "restart_syscall", "process"),
+            ("0xf0006", "get_tls", "process"),
+            ("0xffff0f60", "__kuser_cmpxchg64", "process"),
+            ("0xffff0fa0", "__kuser_memory_barrier", "process"),
+            ("0xffff0ffc", "__kuser_helper_version", "process"),
+        ])
+
     def test_powerpc32_selects_common_nospu_and_32_bit_rows(self):
         tbl = ("0\tcommon\trestart_syscall\tsys_restart_syscall\n"
                "20\tnospu\tgetpid\tsys_getpid\n"
