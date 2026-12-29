@@ -450,6 +450,19 @@ TEST(orbis_graphics_exact_variants)
     }
     p->error[0] = p->detail[0] = 0;
     set(p, 0xA207, 0);
+    catalog[1].requirements |= 1u << 8;
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | (2u << 19);
+    set(p, 0xA1B1, 2);
+    set(p, 0xA1B6, 2);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    catalog[0].requirements |= RL_ORBIS_PS_PARAM1;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &rect_packet, &rect));
+    CHECK(strstr(p->error, "PARAM1 missing"));
+    p->error[0] = p->detail[0] = 0;
+    catalog[1].requirements &= ~(1u << 8);
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
+    set(p, 0xA1B1, 0);
+    set(p, 0xA1B6, 1);
     set(p, 0xA29B, 0);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     for (uint32_t bit = 1; bit; bit <<= 1) {

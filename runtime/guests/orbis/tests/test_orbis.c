@@ -6346,7 +6346,7 @@ static void submit_graphics(enum graphics_feature feature)
         fprintf(stderr, "RGBA8 UNORM opaque clamp: 256 pixels and padding matched\n");
         opaque[9] |= 1u << 30;
         memcpy(tail + sizeof unused, opaque, sizeof opaque);
-        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_COLOR0_INFO[15]"));
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         opaque[9] &= ~(1u << 30);
         opaque[6] |= 1u << 11;
         memcpy(tail + sizeof unused, opaque, sizeof opaque);

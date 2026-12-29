@@ -627,6 +627,77 @@ static bool rectangle_write(uint64_t addr, const void *src, size_t n)
     return true;
 }
 
+#include "blend.frag.inc"
+
+TEST(pm4_gfx10_rectangle_blend_clamp)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const float corners[][8] = {
+        { -.5f, -.5f, .5f, 1, 2, -.5f, .25f, .5f },
+        { .5f, -.5f, .5f, 1, 2, -.5f, .25f, .5f },
+        { -.5f, .5f, .5f, 1, 2, -.5f, .25f, .5f },
+    };
+    uint32_t abi[2][36] = { { 0 } };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_callbacks cb = { .user = &programs, .draw = rl_orbis_draw_execute };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    const uint32_t words[] = {
+        hdr(0x2F, 1), 1,
+        hdr(0x7A, 2), 0x10000242, 7,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x29B, 3,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2D5, 0x02002010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x1B3, 2, 2,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1B6, 2,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1C5, 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 4), 0x204, 1u << 19, 0, 0x43F,
+        hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x10F, 0x41000000, 0x41000000, 0x41000000, 0x41000000, 0x3F800000, 0,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x0C, 0, 0x00100010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x81, 0x80000000, 0x00100010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x90, 0x80000000, 0x00100010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x8E, 15, 15,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x318, (BASE + 65536) >> 8,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x31C, 0x8028,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B0, (15 << 14) | 15,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x3B8, 0x4DC6C000,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1E0, 0x65010501,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    const uint32_t blends[] = { 0x65010501, 0x65010504, 0x20010001 };
+    const uint32_t results[] = { 0x806020FF, 0x8040209F, 0x804000FF };
+    for (unsigned i = 0; i < 3; i++) {
+        memcpy(g_mem, words, sizeof words);
+        g_mem[sizeof words / 4 - 4] = blends[i];
+        uint32_t *tile = g_mem + 16384;
+        for (unsigned j = 0; j < 16384; j++)
+            tile[j] = 0x0040403F;
+        if (!rl_orbis_pm4_run(p, BASE, sizeof words / 4)) {
+            if (strstr(p->error, "rectangle requires geometryShader and stage stores")) {
+                t_skip("rectangle requires geometryShader and stage stores");
+                rl_orbis_pm4_free(p);
+                return;
+            }
+            fprintf(stderr, "rectangle clamp: %s\n", p->error);
+            CHECK(false);
+        }
+        for (unsigned y = 0; y < 128; ++y)
+            for (unsigned x = 0; x < 128; ++x) {
+                uint64_t offset;
+                CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y, 0, &offset));
+                bool hit = x >= 4 && x < 12 && y >= 4 && y < 12;
+                CHECK_EQ(tile[offset / 4], hit ? results[i] : 0x0040403Fu);
+            }
+        fprintf(stderr, "rectangle clamp: %s %#x 64 hits, tile padding preserved\n", rl_vkdev()->name, blends[i]);
+    }
+    rl_orbis_pm4_free(p);
+}
+
 static float rectangle_sample(unsigned word)
 {
     float value;

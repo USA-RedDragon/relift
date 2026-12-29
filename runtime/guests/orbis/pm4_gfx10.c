@@ -521,10 +521,12 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     /** @brief Mesa d31140da ac_descriptors.c:1480-1502 sets BLEND_CLAMP and SIMPLE_FLOAT
      * for UNORM. Accept that exact control pair on non-blended narrow targets. */
     bool narrow = info == (0x28000 | (1 << 2)) || info == (0x28000 | (3 << 2));
-    bool opaque = i == 0 && info == 0x8028 && !(rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30)) &&
+    /** @brief Mesa 8e87a503e ac_descriptors.c:1421–1449 sets BLEND_CLAMP by number type,
+     * independent of the blend equation. Vulkan UNORM clamps source and result. */
+    bool unorm = i == 0 && info == 0x8028 &&
                   rl_orbis_pm4_reg(p, 0xA08E) == 15 && rl_orbis_pm4_reg(p, 0xA08F) == 15 &&
                   rl_orbis_pm4_reg(p, 0xA1C5) == 4 && rl_orbis_pm4_reg(p, 0xA202) == 0xCC0010;
-    if (!narrow && !opaque && (info & (1u << 15)))
+    if (!narrow && !unorm && (info & (1u << 15)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[15]", i);
     if (info & (1u << 31))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO[31]", i);
@@ -557,7 +559,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case (7 << 16) | (4 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_UINT; break;
     case (7 << 16) | (5 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SINT; break;
     default:
-        if ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (!opaque && (info & ~0x21FFFu)))
+        if ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (!unorm && (info & ~0x21FFFu)))
             rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
         c->format = RL_ORBIS_RGBA8;
     }
@@ -586,10 +588,12 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if (mode && last)
         rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
+    /** @brief Mesa 8e87a503e ac_surface.c:2304–2309, ac_descriptors.c:1523–1527:
+     * non-depth targets carry the Z swizzle of the same block even without FMASK storage. */
     unsigned fmask = (attr >> 19) & 31;
     if (fmask && (fmask != RL_ORBIS_64KB_Z_X || mode != RL_ORBIS_64KB_R_X || attrib || i ||
                   c->format != RL_ORBIS_RGBA8 || rl_orbis_pm4_reg(p, 0xA08E) != 15 ||
-                  (rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30))))
+                  (!unorm && (rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30)))))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.FMASK_SW_MODE %u", i, fmask);
     if ((attr & ~0x4CFFDFFFu) != (1u << 24))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
