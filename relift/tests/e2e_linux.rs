@@ -452,6 +452,52 @@ fn ppc32_mount_tree_uses_the_native_linux_contract() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn mips_o32_be_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-mips-o32-be-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("mips-linux-gnu"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn mips_o32_le_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-mips-o32-le-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("mipsel-linux-gnu"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+macro_rules! mips_mount_abi {
+    ($test:ident, $target:literal) => {
+        #[test]
+        fn $test() {
+            compare_mount_arch(
+                stringify!($test),
+                include_bytes!("e2e_linux/mount-abi.c"),
+                b"guest mount ABI: ok\n",
+                Some($target),
+            );
+        }
+    };
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mips_mount_abi!(mips_n32_be_mount_abi, "mips64-linux-gnuabin32");
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mips_mount_abi!(mips_n32_le_mount_abi, "mips64el-linux-gnuabin32");
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mips_mount_abi!(mips_n64_be_mount_abi, "mips64-linux-gnuabi64");
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mips_mount_abi!(mips_n64_le_mount_abi, "mips64el-linux-gnuabi64");
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compare_mount_arch(name: &str, source_bytes: &[u8], expected: &[u8], target: Option<&str>) {
     compare_namespace_arch(name, source_bytes, expected, None, target);
 }
@@ -535,6 +581,29 @@ fn compare_namespace_arch(
             "riscv64-linux-gnu" => &["-march=rv64im", "-mabi=lp64"][..],
             "armv5te-linux-gnueabi" => &["-marm", "-mfloat-abi=soft"],
             "powerpc-linux-gnu" => &["-mcpu=powerpc"],
+            "mips-linux-gnu" | "mipsel-linux-gnu" => &[
+                "-march=mips32r2",
+                "-mabi=32",
+                "-msoft-float",
+                "-mno-abicalls",
+                "-G0",
+            ],
+            "mips64-linux-gnuabin32" | "mips64el-linux-gnuabin32" => &[
+                "-march=mips64r2",
+                "-mabi=n32",
+                "-msoft-float",
+                "-mno-abicalls",
+                "-G0",
+                "-DMOUNT_BASE=6000",
+            ],
+            "mips64-linux-gnuabi64" | "mips64el-linux-gnuabi64" => &[
+                "-march=mips64r2",
+                "-mabi=64",
+                "-msoft-float",
+                "-mno-abicalls",
+                "-G0",
+                "-DMOUNT_BASE=5000",
+            ],
             _ => &[],
         });
         let compiled = cross
@@ -560,6 +629,9 @@ fn compare_namespace_arch(
         link.args(["-static", "-e", "_start"]);
         if target == "riscv64-linux-gnu" {
             link.arg("--no-relax");
+        }
+        if target.ends_with("gnuabi64") {
+            link.arg("--image-base=0x120000000");
         }
         let linked = link.arg(object).arg("-o").arg(&image).output().unwrap();
         assert!(linked.status.success(), "{target}: {linked:?}");

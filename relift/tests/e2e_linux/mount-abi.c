@@ -7,6 +7,31 @@ static long trap(long nr, long a, long b, long c, long d, long e)
     __asm__ volatile("syscall" : "+a"(nr) : "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8) : "rcx", "r11", "memory");
     return nr;
 }
+#elif defined(__mips__)
+#ifndef MOUNT_BASE
+#define MOUNT_BASE 4000
+#endif
+#if MOUNT_BASE == 4000
+enum { read = 4003, write = 4004, close = 4006, exit = 4001, geteuid = 4049,
+       umount2 = 4052, mkdirat = 4289, openat = 4288 };
+#elif MOUNT_BASE == 6000
+enum { read = 6000, write = 6001, close = 6003, exit = 6058, geteuid = 6105,
+       umount2 = 6161, mkdirat = 6252, openat = 6251 };
+#else
+enum { read = 5000, write = 5001, close = 5003, exit = 5058, geteuid = 5105,
+       umount2 = 5161, mkdirat = 5248, openat = 5247 };
+#endif
+extern long mount_trap(long nr, long a, long b, long c, long d, long e);
+#define trap mount_trap
+__asm__(".set push\n.set noreorder\n.text\n.globl mount_trap\n.type mount_trap,@function\n"
+        "mount_trap:\n move $2,$4\n move $4,$5\n move $5,$6\n move $6,$7\n"
+#if MOUNT_BASE == 4000
+        "lw $7,16($sp)\n lw $8,20($sp)\n sw $8,16($sp)\n syscall\n"
+#else
+        "move $7,$8\n move $8,$9\n syscall\n"
+#endif
+        "beqz $7,1f\n nop\n subu $2,$zero,$2\n1: jr $ra\n nop\n"
+        ".size mount_trap,.-mount_trap\n.set pop\n");
 #elif defined(__i386__) || defined(__arm__) || defined(__powerpc__)
 #if defined(__i386__)
 enum { openat = 295, mkdirat = 296 };
@@ -56,9 +81,15 @@ static long trap(long nr, long a, long b, long c, long d, long e)
 }
 #endif
 
-enum { open_tree = 428, move_mount = 429, fsopen = 430, fsconfig = 431, fsmount = 432, fspick = 433,
-       mount_setattr = 442, statmount = 457, listmount = 458, CWD = -100, AT_EMPTY = 0x1000,
-       O_WRONLY = 1, O_CREAT = 0100, CLOEXEC = 02000000, TREE_CLONE = 1 };
+#if defined(__mips__)
+enum { O_CREAT = 0x100 };
+#else
+enum { MOUNT_BASE = 0, O_CREAT = 0100 };
+#endif
+enum { open_tree = MOUNT_BASE + 428, move_mount = MOUNT_BASE + 429, fsopen = MOUNT_BASE + 430,
+       fsconfig = MOUNT_BASE + 431, fsmount = MOUNT_BASE + 432, fspick = MOUNT_BASE + 433,
+       mount_setattr = MOUNT_BASE + 442, statmount = MOUNT_BASE + 457, listmount = MOUNT_BASE + 458,
+       CWD = -100, AT_EMPTY = 0x1000, O_WRONLY = 1, CLOEXEC = 02000000, TREE_CLONE = 1 };
 
 #define CALL(n, a, b, c, d, e) trap(n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e))
 
