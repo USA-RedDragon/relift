@@ -40,6 +40,19 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
         d.queue_reset();
     }
     d.run();
+    if !d.report.stats.truncated {
+        for (addr, cell) in std::mem::take(&mut d.deferred_fetches) {
+            if !d.facts.cells.contains_key(&cell) {
+                d.unresolved(
+                    Loc {
+                        addr,
+                        src: CodeSrc::Ram { bytes: Vec::new() },
+                    },
+                    UnresolvedKind::RamUnknown,
+                );
+            }
+        }
+    }
     d.report.stats.keys = d.keys.len();
     d.report
 }
@@ -55,6 +68,8 @@ const FETCH_FORKS: usize = 4;
 
 /// Why an instruction's bytes could not be read.
 enum Fetch {
+    Deferred(u16),
+    Unreachable,
     /// Nothing known: an open transfer of this kind.
     Open(UnresolvedKind),
     /// The RAM cell holds one of these few values: go on with each.
@@ -106,6 +121,7 @@ struct Driver<'a> {
     work: VecDeque<Work>,
     facts: Facts,
     readers: HashMap<u16, HashSet<Key>>,
+    deferred_fetches: HashSet<(u16, u16)>,
     growth: HashMap<u16, u16>,
     irq_in: HashMap<Mapping, State>,
     nmi_in: HashMap<Mapping, State>,
@@ -138,6 +154,7 @@ impl<'a> Driver<'a> {
             work: VecDeque::new(),
             facts: Facts::default(),
             readers: HashMap::new(),
+            deferred_fetches: HashSet::new(),
             growth: HashMap::new(),
             irq_in: HashMap::new(),
             nmi_in: HashMap::new(),
@@ -216,7 +233,7 @@ impl<'a> Driver<'a> {
         }
     }
 
-    fn fetch(&self, st: &State) -> Result<(Byte, Vec<u8>), Option<Fetch>> {
+    fn fetch(&self, st: &State) -> Result<(Byte, Vec<u8>), Fetch> {
         let first = self.img.locate(st, st.pc);
         let mut bytes = Vec::with_capacity(4);
         for i in 0..4u16 {
@@ -229,7 +246,7 @@ impl<'a> Driver<'a> {
                 Byte::Ram(c) => {
                     if self.img.static_copies() && !st.code_cells.contains(&c) {
                         if i == 0 {
-                            return Err(Some(Fetch::Open(UnresolvedKind::RamUnwritten)));
+                            return Err(Fetch::Open(UnresolvedKind::RamUnwritten));
                         }
                         break;
                     }
@@ -239,15 +256,23 @@ impl<'a> Driver<'a> {
                     } else {
                         read_cell(st, &self.facts, c, &mut scratch)
                     };
-                    if i == 0 && v == Abs::B {
-                        return Err(None);
+                    if i == 0 {
+                        if !self.img.static_copies()
+                            && !st.ram.contains_key(c)
+                            && !self.facts.cells.contains_key(&c)
+                        {
+                            return Err(Fetch::Deferred(c));
+                        }
+                        if v == Abs::B {
+                            return Err(Fetch::Unreachable);
+                        }
                     }
                     if self.img.fork_ram_bytes()
                         && i == 0
                         && v.k().is_none()
                         && let Some(e) = v.elems().filter(|e| e.len() <= FETCH_FORKS)
                     {
-                        return Err(Some(Fetch::Fork(c, e)));
+                        return Err(Fetch::Fork(c, e));
                     }
                     v.k().map(|v| v as u8)
                 }
@@ -259,7 +284,7 @@ impl<'a> Driver<'a> {
             }
         }
         if bytes.is_empty() {
-            return Err(Some(Fetch::Open(match first {
+            return Err(Fetch::Open(match first {
                 Byte::Ram(_) => UnresolvedKind::RamUnknown,
                 Byte::Unknown
                     if !self.img.static_copies()
@@ -269,7 +294,7 @@ impl<'a> Driver<'a> {
                     UnresolvedKind::CartRam
                 }
                 _ => UnresolvedKind::BankUnknown,
-            })));
+            }));
         }
         Ok((first, bytes))
     }
@@ -764,8 +789,13 @@ impl<'a> Driver<'a> {
             let pc = s.pc;
             let (byte, bytes) = match self.fetch(&s) {
                 Ok(x) => x,
-                Err(None) => return,
-                Err(Some(Fetch::Fork(c, elems))) => {
+                Err(Fetch::Deferred(cell)) => {
+                    self.readers.entry(cell).or_default().insert(start_key);
+                    self.deferred_fetches.insert((pc, cell));
+                    return;
+                }
+                Err(Fetch::Unreachable) => return,
+                Err(Fetch::Fork(c, elems)) => {
                     for v in elems {
                         if self.code_forks.insert((pc, v)) {
                             let mut f = s.clone();
@@ -776,7 +806,7 @@ impl<'a> Driver<'a> {
                     }
                     return;
                 }
-                Err(Some(Fetch::Open(kind))) => {
+                Err(Fetch::Open(kind)) => {
                     let loc = Loc {
                         addr: pc,
                         src: CodeSrc::Ram { bytes: Vec::new() },

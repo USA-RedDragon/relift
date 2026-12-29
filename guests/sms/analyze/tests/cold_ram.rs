@@ -4,7 +4,9 @@ use relift_sms_formats::MapperKind;
 fn report(boot: &[u8], nmi: bool) -> Report {
     let mut rom = vec![0xFF; 0x8000];
     rom[..boot.len()].copy_from_slice(boot);
-    rom[0x10..0x12].copy_from_slice(&[0x18, 0xFE]);
+    if boot.len() <= 0x10 {
+        rom[0x10..0x12].copy_from_slice(&[0x18, 0xFE]);
+    }
     rom[0x38..0x3A].copy_from_slice(&[0xED, 0x4D]);
     rom[0x66..0x68].copy_from_slice(&[0xED, 0x45]);
     analyze(&rom, Config::new(MapperKind::None, nmi))
@@ -68,4 +70,34 @@ fn direct_transfer_to_unwritten_work_ram_is_reported_without_guessing_code() {
         [0xC800],
         "the direct RAM fetch must report its gap"
     );
+}
+
+#[test]
+fn an_independent_writer_revisits_the_deferred_ram_instruction() {
+    let result = report(
+        &[
+            0xF3, 0x31, 0xF0, 0xDF, 0xDB, 0xDC, 0xB7, 0xCA, 0x00, 0xC8, 0x21, 0x18, 0xFE, 0x22,
+            0x00, 0xC8, 0x18, 0xFE,
+        ],
+        false,
+    );
+    assert!(!result.stats.truncated);
+    assert!(result.instructions.keys().any(|loc| loc.addr == 13));
+    assert!(result.instructions.keys().any(|loc| loc.addr == 0xC800));
+    assert!(result.unresolved.is_empty());
+}
+
+#[test]
+fn a_writer_found_in_a_later_cold_pass_does_not_leave_a_stale_fetch_gap() {
+    let result = report(
+        &[
+            0xF3, 0x31, 0xF0, 0xDF, 0x3A, 0x00, 0xC1, 0xB7, 0xCA, 0x00, 0xC8, 0x3A, 0x01, 0xC1,
+            0xB7, 0xC2, 0x18, 0x00, 0x21, 0x18, 0xFE, 0x22, 0x00, 0xC8, 0x18, 0xFE,
+        ],
+        false,
+    );
+    assert!(!result.stats.truncated);
+    assert!(result.instructions.keys().any(|loc| loc.addr == 21));
+    assert!(result.instructions.keys().any(|loc| loc.addr == 0xC800));
+    assert!(result.unresolved.is_empty());
 }
