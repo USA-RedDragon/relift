@@ -865,7 +865,9 @@ pub fn build(
     }
     relift_cache::write_if_changed(&out.join("unresolved.txt"), notes.as_bytes())?;
     ui.begin(row, "lift");
-    let lifted = relift_3ds::program::lift(&units, &reports, p.image_id);
+    let uploads = relift_3ds::dsp::components(&p.bytes)?;
+    let dsp_clock = uploads.values().any(|upload| upload.program.is_some());
+    let lifted = relift_3ds::program::lift_with_dsp_clock(&units, &reports, p.image_id, dsp_clock);
     let mut files: Vec<PathBuf> = Vec::new();
     let mut dirs = Vec::new();
     for u in &lifted.units {
@@ -884,7 +886,6 @@ pub fn build(
         )?;
         dirs.push(u.dir.clone());
     }
-    let uploads = relift_3ds::dsp::components(&p.bytes)?;
     for upload in uploads.values() {
         let Some(image) = &upload.program else {
             continue;

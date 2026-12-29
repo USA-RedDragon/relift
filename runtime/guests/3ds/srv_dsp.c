@@ -17,6 +17,9 @@ static ctr_event *semaphore, *irq;
 static ctr_event *pipe_irq[8];
 static enum { EMPTY, LIFTED, LOADED, INIT, TABLE, ACTIVE, FINISHED } phase;
 static bool pipes, pending;
+static uint32_t clock_owner;
+
+enum { DSP_ARM_QUANTUM = 1024, DSP_SLICE = 4 };
 static void detach(void);
 static uint16_t pipe_base;
 static uint16_t mask, counter;
@@ -214,6 +217,30 @@ static const char *start_component(const uint8_t *p, uint32_t n)
     return error;
 }
 
+void rl_3ds_dsp_quantum(rl_ctx *c)
+{
+    ctr_thread *t = ctr_self(c);
+    t->dsp_work_left = UINT32_MAX;
+    ctr_lock();
+    if (ctr_p.exiting)
+        ctr_park();
+    if (phase == LIFTED && !pipes && clock_owner == t->id) {
+        t->dsp_work_left = DSP_ARM_QUANTUM;
+        for (unsigned i = 0; i < DSP_SLICE; ++i) {
+            const char *error = rl_teak_step(&cpu, image);
+            int16_t pair[2];
+            if (!error && rl_teak_audio(&cpu, 0, pair))
+                error = ctr_dsp_output(pair, 1);
+            if (error) {
+                uint32_t code = rl_stop_code(NULL, "3ds", "DSP1 guest-work slice: %s", error);
+                ctr_process_exit(code);
+                ctr_park();
+            }
+        }
+    }
+    ctr_unlock();
+}
+
 static int load(ctr_call *k)
 {
     uint32_t addr, size;
@@ -230,6 +257,10 @@ static int load(ctr_call *k)
     free(copy);
     if (error)
         return ctr_unsupported(k, "%s", error);
+    if (phase == LIFTED && !pipes && k->t) {
+        clock_owner = k->t->id;
+        k->t->dsp_work_left = DSP_ARM_QUANTUM;
+    }
     k->cmd[2] = 1;
     ctr_reply(k, CTR_OK, 2);
     ctr_reply_mapped(k, 0);
@@ -259,6 +290,8 @@ static int unload(ctr_call *k)
         pipe_irq[i] = NULL;
     }
     image = NULL;
+    if (k->t && clock_owner == k->t->id)
+        k->t->dsp_work_left = UINT32_MAX;
     pipes = pending = false;
     cpu = (rl_teak_cpu){0};
     ctr_dsp_close();

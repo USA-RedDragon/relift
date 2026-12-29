@@ -11,6 +11,7 @@
 #define RELIFT_3DS_RUN_H
 
 #include <relift/arm32/abi.h>
+#include <stdbool.h>
 
 /** @brief Bit of an SVC trap code set in Thumb state; bits 0 to 7 are the call number. */
 #define RL_3DS_SVC_THUMB 0x100u
@@ -21,6 +22,21 @@
  * thread or the process ends (or the program stops with a report).
  */
 RL_RUNTIME_API int rl_3ds_svc(rl_ctx *c, uint8_t *mem, uint32_t code);
+
+/** @brief Runs a bounded DSP slice at the end of a guest work quantum. */
+RL_RUNTIME_API RL_COLD_CALL void rl_3ds_dsp_quantum(rl_ctx *c);
+
+static inline bool rl_3ds_dsp_armed(const rl_ctx *c)
+{
+    return *(const uint32_t *)c->machine != UINT32_MAX;
+}
+
+static inline void rl_3ds_dsp_retire(rl_ctx *c)
+{
+    uint32_t *left = c->machine;
+    if (*left != UINT32_MAX && !--*left)
+        rl_3ds_dsp_quantum(c);
+}
 
 /** @brief An instruction whose condition failed: goes on at next (the lifter's COND_FAIL slow path). */
 RL_RUNTIME_API int rl_3ds_cond_fail(rl_ctx *c, uint8_t *mem, uint64_t next);

@@ -327,6 +327,8 @@ uint32_t ctr_thread_create(uint32_t entry, uint32_t arg, uint32_t stack, int32_t
     pthread_cond_init(&t->cv, NULL);
     t->rt = rt;
     t->c = rt->ctx;
+    t->dsp_work_left = UINT32_MAX;
+    t->c->machine = &t->dsp_work_left;
     rt->guest = t;
     rt->entry = entry;
     t->id = ctr_p.next_tid++;

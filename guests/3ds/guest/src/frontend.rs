@@ -37,7 +37,7 @@ use std::collections::BTreeSet;
 use relift_cpu_arm32::decode::Profile;
 use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError, VFP_VECTOR};
 use relift_cpu_arm32::regs;
-use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure};
+use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, WorkClock};
 use relift_ir::{
     Block, CryptoOp, Exit, Flow, FpOp, Inst, IoMap, Next, Op, Reg, RegFile, Value, Width,
 };
@@ -87,6 +87,7 @@ pub const TLS: &str = "ctr.tls";
 /// The intrinsic a call ends with: its return address, for the runtime's
 /// stack of open host frames.
 pub const CALL: &str = "arm32.call";
+const DSP_RETIRE: &str = "ctr.dsp_retire";
 
 /// Every intrinsic a 3DS block may call.
 static INTRINSICS: &[IntrinsicSig] = &[
@@ -105,6 +106,7 @@ static INTRINSICS: &[IntrinsicSig] = &[
     sig(FPEXC_WRITE, 2, false),
     sig(TLS, 0, true),
     sig(CALL, 1, false),
+    sig(DSP_RETIRE, 0, false),
 ];
 
 const fn sig(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
@@ -170,6 +172,7 @@ fn is_const(b: &Block, v: Value, want: u64) -> bool {
 pub struct Ctr {
     /// The computed jumps that are calls (LR holds the next instruction).
     calls: BTreeSet<u32>,
+    dsp_clock: bool,
 }
 
 impl Ctr {
@@ -182,7 +185,15 @@ impl Ctr {
     /// The frontend, with the computed jumps at `calls` lifted as calls.
     #[must_use]
     pub fn with_calls(calls: BTreeSet<u32>) -> Ctr {
-        Ctr { calls }
+        Ctr {
+            calls,
+            dsp_clock: false,
+        }
+    }
+
+    pub(crate) fn with_dsp_clock(mut self, enabled: bool) -> Self {
+        self.dsp_clock = enabled;
+        self
     }
 
     /// Lifts the instruction at `pc` in Thumb (`thumb`) or ARM state from
@@ -234,6 +245,12 @@ impl Ctr {
         }
         tls(&mut b);
         untimed(&mut b);
+        if self.dsp_clock {
+            b.insts.push(Inst {
+                op: Op::intrinsic(DSP_RETIRE, Vec::new()),
+                width: None,
+            });
+        }
         if let Flow::Call { ret } = b.exit.flow {
             let r = Value(b.insts.len() as u32);
             b.insts.push(Inst {
@@ -400,6 +417,7 @@ impl Frontend for Ctr {
                 format!("rl_3ds_fpexc_write(c, (uint32_t)({v}), (unsigned)({g}))")
             }
             (TLS, []) => "rl_3ds_tls(c)".to_owned(),
+            (DSP_RETIRE, []) => "rl_3ds_dsp_retire(c)".to_owned(),
             (CALL, [r]) => format!("rl_arm32_call(c, (uint32_t)({r}))"),
             _ => return None,
         })
@@ -456,11 +474,20 @@ impl Frontend for Ctr {
         None
     }
 
+    fn work_clock(&self) -> Option<WorkClock> {
+        self.dsp_clock.then_some(WorkClock {
+            active: "rl_3ds_dsp_armed(c)",
+            retire: DSP_RETIRE,
+            skipped: COND_FAIL,
+            skipped_retire: "rl_3ds_dsp_retire(c)",
+        })
+    }
+
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
         match code {
             COND_FAIL => Some(format!(
                 "rl_3ds_cond_fail(c, mem, UINT64_C({:#x}))",
-                pc + if insn & RAW_THUMB != 0 { 2 } else { 4 }
+                pc + if insn & RAW_THUMB != 0 { 2 } else { 4 },
             )),
             VFP_VECTOR => Some(format!(
                 "rl_3ds_vfp_vector(c, mem, UINT64_C({pc:#x}), {:#x}u)",

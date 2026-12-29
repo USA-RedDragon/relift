@@ -1146,7 +1146,7 @@ Software prerequisites also block four rows below: `dsp::DSP:0x0001` and `dsp::D
 #### Kernel contracts and audio services (medium per group; needs console captures)
 
 - Missing: In-process threads, synchronization, IPC and common services run. Reply/receive ordering, endpoint closure, pulse timers and heap aliases still have unverified edges. CSND and the standard DSP audio pipe cover subsets, not capture or custom DSP behavior.
-- Why: A normal client startup does not cover races, failure precedence or audio scheduling.
+- Why: A normal client startup does not cover races, failure precedence or audio scheduling. A lifted direct DSP image gets four DSP instructions per 1024 counted ARM11 instructions on its loading thread. This is a deterministic work budget, not a console clock ratio. Parked or exited owners do not advance that budget; cross-thread timing, pipe waits, and interrupt timing remain unverified.
 - Where: `runtime/guests/3ds/svc.c`, `runtime/guests/3ds/ipc.c`, `runtime/guests/3ds/srv_csnd.c`, `runtime/guests/3ds/srv_dsp.c`.
 - Read first: [console verification cases](docs/coverage/3ds/NEEDS-HARDWARE.md) and [SVC contracts](docs/coverage/3ds/svc-contracts.md).
 - Verify: Record model, firmware, registers and results for each accessible SVC probe. Add isolated audio fixtures for each newly supported operation; keep inaccessible calls as named stops.

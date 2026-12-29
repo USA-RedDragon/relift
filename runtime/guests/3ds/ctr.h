@@ -264,6 +264,7 @@ struct ctr_thread {
     ctr_obj o;
     struct rl_thread *rt;
     rl_ctx *c;
+    uint32_t dsp_work_left;
     uint32_t id;
     int32_t prio;
     int32_t core;

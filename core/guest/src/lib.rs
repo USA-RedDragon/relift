@@ -75,6 +75,19 @@ pub struct IntrinsicSig {
     pub result: bool,
 }
 
+/// An optional per-instruction work clock for a device run by the guest layer.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkClock {
+    /// A C predicate on the current lifted context, tested at piece entries and call returns.
+    pub active: &'static str,
+    /// The void retirement intrinsic to omit on the dormant path.
+    pub retire: &'static str,
+    /// A guard that retires an instruction even when it rejects its effects.
+    pub skipped: u32,
+    /// The C void expression to run on that guard's armed path.
+    pub skipped_retire: &'static str,
+}
+
 /// Where a register slot lives in the lifted-code context.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Home {
@@ -386,6 +399,11 @@ pub trait Frontend {
     /// blocks hold no tick, I/O access or sync point (the emitter reports
     /// each as an error).
     fn clock(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// A device work clock separate from the CPU cycle and preemption clocks.
+    fn work_clock(&self) -> Option<WorkClock> {
         None
     }
 

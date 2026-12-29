@@ -150,6 +150,7 @@ struct Ctx<'a> {
     alts: Option<&'a Expanded>,
     /// Selector and fallthrough status in a specialized copy.
     run: Option<(bool, bool)>,
+    work_armed: bool,
 }
 
 /// The label of the slow path that the `n`th guard (from 0) of `class`
@@ -272,6 +273,35 @@ impl Ctx<'_> {
         }
     }
 
+    fn work_label(&self, pc: u64) -> String {
+        let label = label(pc);
+        if self.work_armed {
+            format!("{label}_work")
+        } else {
+            label
+        }
+    }
+
+    fn work_entry(&self, pc: u64) -> String {
+        let label = label(pc);
+        if let Some(clock) = self.fe.work_clock() {
+            format!("if ({}) goto {label}_work; goto {label};", clock.active)
+        } else {
+            format!("goto {label};")
+        }
+    }
+
+    fn jump_after_work_change(&mut self, pc: u64) -> String {
+        if self.fe.work_clock().is_some()
+            && self.inside(pc)
+            && self.split.is_none_or(|(s, k)| s.piece_of[&pc] == k)
+        {
+            self.work_entry(pc)
+        } else {
+            self.jump(pc)
+        }
+    }
+
     /// A transfer to the constant `t` that leaves no frame behind.
     fn jump(&mut self, t: u64) -> String {
         if self.inside(t) {
@@ -286,7 +316,7 @@ impl Ctx<'_> {
                     );
                 }
             }
-            return format!("goto {};", label(t));
+            return format!("goto {};", self.work_label(t));
         }
         self.jump_external(t)
     }
@@ -1376,6 +1406,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         resume,
         alts,
         run: None,
+        work_armed: false,
     };
     let runs = crate::runs::runs(env, pcs, &entries);
     let own: BTreeSet<u64> = pcs.iter().copied().collect();
@@ -1389,7 +1420,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     }
     match split {
         None if more.is_empty() => {
-            let _ = writeln!(t, "    goto {};", label(f.entry));
+            let _ = writeln!(t, "    {}", cx.work_entry(f.entry));
         }
         _ => {
             let first = entries.first().copied().or(pcs.first().copied());
@@ -1399,104 +1430,109 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
                 t.push_str("    switch (c->pc) {\n");
             }
             for e in &entries {
-                let _ = writeln!(t, "    case UINT64_C({e:#x}): goto {};", label(*e));
+                let _ = writeln!(t, "    case UINT64_C({e:#x}): {}", cx.work_entry(*e));
             }
             for e in &more {
                 let _ = writeln!(
                     t,
-                    "    case UINT64_C({e:#x}):\n{}        goto {};",
+                    "    case UINT64_C({e:#x}):\n{}        {}",
                     Ctx::line(&cx.reload(plan.live_at(*e)), "        "),
-                    label(*e)
+                    cx.work_entry(*e)
                 );
             }
             if let Some(e) = first {
-                let _ = writeln!(t, "    default: goto {};", label(e));
+                let _ = writeln!(t, "    default: {}", cx.work_entry(e));
             }
             t.push_str("    }\n");
         }
     }
     let mut undefined = 0;
     let mut sizes = BTreeMap::new();
-    for (k, &pc) in pcs.iter().enumerate() {
-        let start = t.len();
-        let sites = cx.slow.len() + cx.sync_slow.len();
-        let _ = writeln!(t, "{}: {{", label(pc));
-        if count {
-            t.push_str("    rl_count_insn();\n");
-        }
-        for &v in alts.and_then(|a| a.dispatch.get(&pc)).into_iter().flatten() {
-            let ver = &alts.expect("versions").versions[v - 1];
-            let _ = writeln!(
-                t,
-                "    if ({}) goto {};",
-                ver.var,
-                label(crate::ver_key(ver.resolved[&pc], v as u64))
-            );
-        }
-        if let Some((a, c)) = alts.and_then(|a| Some((a, a.at.get(&pc)?))) {
-            let mut used_o = false;
-            select(c, pc, &a.cond, &mut t, &mut used_o, true);
-            if used_o {
-                let _ = writeln!(t, "O_{pc:x}:;");
+    for armed in [false, true]
+        .into_iter()
+        .take(if fe.work_clock().is_some() { 2 } else { 1 })
+    {
+        cx.work_armed = armed;
+        for (k, &pc) in pcs.iter().enumerate() {
+            let start = t.len();
+            let sites = cx.slow.len() + cx.sync_slow.len();
+            let _ = writeln!(t, "{}: {{", cx.work_label(pc));
+            if count {
+                t.push_str("    rl_count_insn();\n");
             }
-        }
-        if let Some(run) = runs.get(&k) {
-            for mode in [false, true] {
-                t.push_str(&run_copy(&mut cx, blocks, pcs, k, run, count, mode));
-            }
-        }
-        let mut guarded = None;
-        if let Some(hs) = env.hooks_at(pc) {
-            let calls = hook_calls(&mut cx, hs, entry_returns.get(&pc), pc);
-            if let Some(code) = fe.hook_guard() {
-                if let Some(b) = blocks.get(&pc) {
-                    if pc == f.entry
-                        || f.entries.contains_key(&pc)
-                        || b.insts
-                            .iter()
-                            .any(|i| matches!(i.op, Op::Guard(_, c) if c == code))
-                    {
-                        guarded = Some((code, calls));
-                    } else {
-                        t.push_str(&calls);
-                    }
-                }
-            } else {
-                t.push_str(&calls);
-            }
-        }
-        let body = match (&f.insts[&pc], blocks.get(&pc)) {
-            (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw, pc, None, guarded),
-            (Insn::Failed(e), _) => Err((e.insn, e.message.clone())),
-            (Insn::Lifted { raw, .. }, None) => Err((*raw, "no block".into())),
-        };
-        match body {
-            // A jump to the next instruction written falls through.
-            Ok(s) => match pcs.get(k + 1) {
-                Some(&n) => {
-                    let goto = format!("    goto {};\n", label(n));
-                    t.push_str(s.strip_suffix(&goto).unwrap_or(&s));
-                }
-                None => t.push_str(&s),
-            },
-            Err((insn, _)) => {
-                undefined += 1;
-                let st = cx.store(plan.dirty_in(pc));
+            for &v in alts.and_then(|a| a.dispatch.get(&pc)).into_iter().flatten() {
+                let ver = &alts.expect("versions").versions[v - 1];
                 let _ = writeln!(
                     t,
-                    "{}    return {};",
-                    Ctx::line(&st, "    "),
-                    fe.undefined(pc, insn)
+                    "    if ({}) goto {};",
+                    ver.var,
+                    label(crate::ver_key(ver.resolved[&pc], v as u64))
                 );
             }
-        }
-        t.push_str("}\n");
-        if split.is_none() {
-            let cost = sizes
-                .entry(pc & !continuation)
-                .or_insert_with(Cost::default);
-            cost.bytes += t.len() - start;
-            cost.sites += cx.slow.len() + cx.sync_slow.len() - sites;
+            if let Some((a, c)) = alts.and_then(|a| Some((a, a.at.get(&pc)?))) {
+                let mut used_o = false;
+                select(c, pc, &a.cond, &mut t, &mut used_o, true);
+                if used_o {
+                    let _ = writeln!(t, "O_{pc:x}:;");
+                }
+            }
+            if let Some(run) = runs.get(&k) {
+                for mode in [false, true] {
+                    t.push_str(&run_copy(&mut cx, blocks, pcs, k, run, count, mode));
+                }
+            }
+            let mut guarded = None;
+            if let Some(hs) = env.hooks_at(pc) {
+                let calls = hook_calls(&mut cx, hs, entry_returns.get(&pc), pc);
+                if let Some(code) = fe.hook_guard() {
+                    if let Some(b) = blocks.get(&pc) {
+                        if pc == f.entry
+                            || f.entries.contains_key(&pc)
+                            || b.insts
+                                .iter()
+                                .any(|i| matches!(i.op, Op::Guard(_, c) if c == code))
+                        {
+                            guarded = Some((code, calls));
+                        } else {
+                            t.push_str(&calls);
+                        }
+                    }
+                } else {
+                    t.push_str(&calls);
+                }
+            }
+            let body = match (&f.insts[&pc], blocks.get(&pc)) {
+                (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw, pc, None, guarded),
+                (Insn::Failed(e), _) => Err((e.insn, e.message.clone())),
+                (Insn::Lifted { raw, .. }, None) => Err((*raw, "no block".into())),
+            };
+            match body {
+                Ok(s) => match pcs.get(k + 1) {
+                    Some(&n) => {
+                        let goto = format!("    goto {};\n", cx.work_label(n));
+                        t.push_str(s.strip_suffix(&goto).unwrap_or(&s));
+                    }
+                    None => t.push_str(&s),
+                },
+                Err((insn, _)) => {
+                    undefined += usize::from(!armed);
+                    let st = cx.store(plan.dirty_in(pc));
+                    let _ = writeln!(
+                        t,
+                        "{}    return {};",
+                        Ctx::line(&st, "    "),
+                        fe.undefined(pc, insn)
+                    );
+                }
+            }
+            t.push_str("}\n");
+            if split.is_none() {
+                let cost = sizes
+                    .entry(pc & !continuation)
+                    .or_insert_with(Cost::default);
+                cost.bytes += t.len() - start;
+                cost.sites += cx.slow.len() + cx.sync_slow.len() - sites;
+            }
         }
     }
     let mut guards = Vec::new();
@@ -1535,7 +1571,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
                 );
                 for &k in ks {
                     cx.site = slow[k].pc;
-                    let _ = writeln!(t, "    case {k}: {}", cx.jump(slow[k].to));
+                    let _ = writeln!(t, "    case {k}: {}", cx.jump_after_work_change(slow[k].to));
                 }
                 t.push_str("    default: __builtin_unreachable();\n    }\n");
             }
@@ -1578,7 +1614,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         for r in resumes {
             cx.dirty = Regs::new(regs.len());
             cx.site = SITE_NONE;
-            let next = cx.jump(*r);
+            let next = cx.jump_after_work_change(*r);
             let rl = cx.reload(plan.live_at(*r));
             let _ = writeln!(
                 t,
@@ -1637,7 +1673,7 @@ fn run_copy(
         let body = match written {
             Some(s) if j == run.last => Some(s),
             Some(s) => s
-                .strip_suffix(&format!("    goto {};\n", label(pcs[j + 1])))
+                .strip_suffix(&format!("    goto {};\n", cx.work_label(pcs[j + 1])))
                 .map(str::to_string),
             None => None,
         };
@@ -2044,6 +2080,12 @@ fn block(
         if inl[i].is_some() || uses.as_ref().is_some_and(|u| u[i] == 0) {
             continue;
         }
+        if !cx.work_armed
+            && let Op::Intrinsic(i) = &inst.op
+            && cx.fe.work_clock().is_some_and(|c| c.retire == i.name)
+        {
+            continue;
+        }
         if let Some((mode, continued)) = cx.run
             && matches!(&inst.op, Op::Intrinsic(c) if cx.fe.run_intrinsic(c.name))
             && let Some(stmt) = cx.fe.run_statement(b, mode, continued)
@@ -2123,6 +2165,13 @@ fn block(
                     .fe
                     .guard_slow(code, b.pc, raw)
                     .unwrap_or_else(|| cx.fe.undefined(b.pc, raw));
+                let slow = if cx.work_armed
+                    && let Some(clock) = cx.fe.work_clock().filter(|c| c.skipped == code)
+                {
+                    format!("({}, {slow})", clock.skipped_retire)
+                } else {
+                    slow
+                };
                 if let Some(n) = cx.fe.terminal_guard_registers(code) {
                     let mut visible = Regs::new(n);
                     for &r in cx.written.iter().take_while(|r| r.index() < n) {
@@ -2461,7 +2510,7 @@ fn block(
                 s.push_str("    rl_fn rl_j_;\n");
             }
             after(cx, &mut s, call, ret, &returned(ret));
-            let _ = writeln!(s, "    {}", cx.jump(ret));
+            let _ = writeln!(s, "    {}", cx.jump_after_work_change(ret));
         }
         Flow::Trap(code) => {
             let Next::Const(t) = b.exit.next else {
@@ -2469,7 +2518,7 @@ fn block(
             };
             let trap = cx.fe.trap(code);
             after(cx, &mut s, trap, t, &check);
-            let _ = writeln!(s, "    {}", cx.jump(t));
+            let _ = writeln!(s, "    {}", cx.jump_after_work_change(t));
         }
         Flow::Jump => match b.exit.next {
             Next::Const(t) => {

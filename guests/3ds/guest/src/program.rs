@@ -147,6 +147,17 @@ type Lifting = (Loc, Blocks, BTreeMap<u64, Vec<u64>>, u64);
 /// identifies the program to the runtime.
 #[must_use]
 pub fn lift(units: &Units, reports: &[UnitReport], image_id: [u8; 32]) -> Lifted {
+    lift_with_dsp_clock(units, reports, image_id, false)
+}
+
+/// Like [`lift`], with guest work charged when an ahead-of-time DSP image is active.
+#[must_use]
+pub fn lift_with_dsp_clock(
+    units: &Units,
+    reports: &[UnitReport],
+    image_id: [u8; 32],
+    dsp_clock: bool,
+) -> Lifted {
     let mut out = Vec::new();
     let mut unlifted = Vec::new();
     let mut instructions = BTreeSet::new();
@@ -160,7 +171,7 @@ pub fn lift(units: &Units, reports: &[UnitReport], image_id: [u8; 32]) -> Lifted
             .values()
             .flat_map(|f| f.linked.iter().map(|l| l.addr))
             .collect();
-        let fe = Ctr::with_calls(calls);
+        let fe = Ctr::with_calls(calls).with_dsp_clock(dsp_clock);
         let text = &u.text;
         let mut fns: Vec<Lifting> = Vec::new();
         for (entry, f) in &r.report.functions {
@@ -245,7 +256,11 @@ pub fn lift(units: &Units, reports: &[UnitReport], image_id: [u8; 32]) -> Lifted
             })
             .collect();
         let hash = sha256_hex(&text.bytes);
-        let dir = format!("{}_{}", r.id.name(), &hash[..12]);
+        let dir = if dsp_clock {
+            format!("{}_{}_dsp_clock", r.id.name(), &hash[..12])
+        } else {
+            format!("{}_{}", r.id.name(), &hash[..12])
+        };
         let symbol = format!("rl_unit_3ds_{dir}");
         let opts = Options {
             unit_name: dir.clone(),
