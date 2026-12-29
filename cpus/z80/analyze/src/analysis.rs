@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use relift_cpu_z80::{Entry, HALF, LiftError, Options, SyncPolicy, Variant, lift_bytes, regs};
+use relift_cpu_z80::{
+    DecodeError, Entry, HALF, LiftError, Options, SyncPolicy, Variant, lift_bytes, regs,
+};
 use relift_ir::{Block, Flow, IoMap, dce, simplify};
 
 use crate::eval::{self, Done, Exit, Facts, Need, Src, force, read_cell};
@@ -836,7 +838,17 @@ impl<'a> Driver<'a> {
                     return;
                 }
             };
-            let (block, len) = match self.lift(&bytes, u64::from(pc)) {
+            let lifted = self.lift(&bytes, u64::from(pc)).and_then(|(block, len)| {
+                if matches!(byte, Byte::Ram(_))
+                    && pending.is_some()
+                    && usize::from(len) > bytes.len()
+                {
+                    Err(LiftError::Decode(DecodeError::Short))
+                } else {
+                    Ok((block, len))
+                }
+            });
+            let (block, len) = match lifted {
                 Ok(lifted) => lifted,
                 Err(err) => {
                     if matches!(byte, Byte::Ram(_))

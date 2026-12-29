@@ -196,3 +196,60 @@ fn a_short_ram_jump_never_decodes_a_missing_operand_as_zero() {
     assert!(result.instructions.keys().any(|loc| loc.addr == 0x2340));
     assert!(result.unresolved.is_empty());
 }
+
+#[test]
+fn discovery_distinguishes_an_unwritten_operand_from_a_written_zero() {
+    for written in [false, true] {
+        let mut rom = vec![0xFF; 0x8000];
+        let boot = [0xF3, 0x21, 0xC3, 0x40, 0x22, 0x00, 0xC8];
+        rom[..boot.len()].copy_from_slice(&boot);
+        let end = if written {
+            let store = [0x3E, 0x00, 0x32, 0x02, 0xC8];
+            let end = boot.len() + store.len();
+            rom[boot.len()..end].copy_from_slice(&store);
+            end
+        } else {
+            boot.len()
+        };
+        rom[end..end + 3].copy_from_slice(&[0xC3, 0x00, 0xC8]);
+        rom[0x40..0x42].copy_from_slice(&[0x18, 0xFE]);
+        let result = analyze(&rom, Config::new(MapperKind::None, false));
+        assert!(!result.stats.truncated);
+        assert_eq!(
+            result.instructions.keys().any(|loc| loc.addr == 0x40),
+            written
+        );
+        assert_eq!(
+            result.instructions.keys().any(|loc| loc.addr == 0xC800),
+            written
+        );
+        assert_eq!(result.unresolved.len(), usize::from(!written));
+        if !written {
+            assert!(result.unresolved.iter().any(|(loc, kinds)| {
+                loc.addr == 0xC800
+                    && matches!(&loc.src, relift_sms_analyze::CodeSrc::Ram { bytes } if bytes.as_slice() == [0xC3, 0x40])
+                    && kinds.contains(&UnresolvedKind::RamUnknown)
+            }));
+        }
+    }
+}
+
+#[test]
+fn discovery_keeps_an_instruction_with_a_live_written_ram_operand() {
+    let result = report(
+        &[
+            0xF3, 0x31, 0xF0, 0xDF, 0x3E, 0x3E, 0x32, 0x00, 0xC8, 0xDB, 0xDC, 0x32, 0x01, 0xC8,
+            0x21, 0x18, 0xFE, 0x22, 0x02, 0xC8, 0xC3, 0x00, 0xC8,
+        ],
+        false,
+    );
+    assert!(!result.stats.truncated);
+    assert!(
+        result
+            .instructions
+            .iter()
+            .any(|(loc, &len)| loc.addr == 0xC800 && len == 2)
+    );
+    assert!(result.instructions.keys().any(|loc| loc.addr == 0xC802));
+    assert!(result.unresolved.is_empty());
+}
