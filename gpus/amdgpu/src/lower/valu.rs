@@ -7,6 +7,7 @@ mod cos;
 pub(super) mod double;
 pub(super) mod half;
 mod rsq;
+mod sqrt;
 
 use super::salu::cmp_op;
 use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
@@ -680,7 +681,7 @@ impl Tx {
                     && (Self::dword_input(i)
                         || (self.wave64
                             && i.encoding().name == "VOP1_VOP_SDWA"
-                            && i.raw[1] & 0xffffff00 == 0x00260600)) =>
+                            && matches!(i.raw[1] & 0xffffff00, 0x00260600 | 0x00160600))) =>
             {
                 self.ps5_log(a)
             }
@@ -1556,6 +1557,9 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if i.name() == "V_SQRT_F32" {
+            return self.sqrt(i);
+        }
         if i.name() == "V_RSQ_F32" {
             return self.rsq(i);
         }

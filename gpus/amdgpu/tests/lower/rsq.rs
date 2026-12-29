@@ -164,6 +164,130 @@ fn run(spv: &[u32], input: &[u32], use_table: bool) -> Vec<u32> {
     read("rsq-mem.out", input.len())
 }
 
+fn oracle_word(i: u32) -> u32 {
+    const N: u32 = 1 << 23;
+    const EXPONENT_ROWS: u32 = 2 * 256 * 2048;
+    match i {
+        i if i < 2 * N => 0x3f80_0000 + i,
+        i if i < 2 * N + EXPONENT_ROWS => {
+            let v = i - 2 * N;
+            ((v / 2048) << 23) | ((v % 2048) << 12) | (v.wrapping_mul(2654435761) >> 20)
+        }
+        i => {
+            let v = i - 2 * N - EXPONENT_ROWS;
+            if v < 18 {
+                CASES[v as usize].0
+            } else {
+                0x7f80_0000 | ((v & 1) << 31) | ((v & 2) << 21) | (v.wrapping_mul(2654435761) >> 12)
+            }
+        }
+    }
+}
+
+fn sqrt_wave(code: Vec<u32>, cases: &[(u32, u32)], mutations: &[u32]) {
+    let (input, expected): (Vec<_>, Vec<_>) = cases.iter().copied().cycle().take(64).unzip();
+    let o = options();
+    let lower = |inst, opts: &Options| {
+        let p = Isa::Ps5.decode_all(&kernel(inst)).unwrap();
+        lower_ps5_live_v2(&p, opts)
+    };
+    let spv = lower(code.clone(), &o).unwrap();
+    spirv_val(&spv);
+    assert_eq!(run(&spv, &input, false), expected);
+    if code.len() == 1 {
+        let copy = lower(vop1(1, 4, v(2)), &o).unwrap();
+        let mut repeated = code.clone();
+        repeated.extend(vop1(0x33, 4, v(4)));
+        let twice = lower(repeated, &o).unwrap();
+        spirv_val(&twice);
+        let mut counts = [0; 256];
+        let mut words = &twice[5..];
+        while let Some(&word) = words.first() {
+            if let Some(count) = counts.get_mut((word & 0xffff) as usize) {
+                *count += 1;
+            }
+            words = &words[(word >> 16) as usize..];
+        }
+        assert_eq!((counts[54], counts[57]), (2, 2));
+        eprintln!(
+            "SQRT words: copy={} one={} two={}",
+            copy.len(),
+            spv.len(),
+            twice.len()
+        );
+    }
+    for &bit in mutations {
+        let mut bad = code.clone();
+        bad[1] ^= 1 << bit;
+        assert!(lower(bad, &o).is_err(), "mutation {bit}");
+    }
+    assert!(lower(code.clone(), &Options { ieee: true, ..o }).is_err());
+    assert!(lower(code.clone(), &Options { wave64: false, ..o }).is_err());
+    assert!(
+        lower(
+            code.clone(),
+            &Options {
+                float_mode: 0xcc,
+                ..o
+            }
+        )
+        .is_err()
+    );
+    if let Some(path) = std::env::var_os("RELIFT_SQRT_ORACLE") {
+        let scaled = code.len() == 2;
+        let words = std::fs::read(path).unwrap();
+        assert_eq!(words.len(), 17_829_888 * 4);
+        let mut inputs: Vec<_> = (0..17_829_888).map(oracle_word).collect();
+        if scaled {
+            for x in &mut inputs {
+                *x ^= 0x80000000;
+            }
+        }
+        let output = run(&spv, &inputs, false);
+        for ((x, actual), bytes) in inputs.iter().zip(output).zip(words.as_chunks::<4>().0) {
+            let y = u32::from_le_bytes(*bytes);
+            let expected = match (scaled, y) {
+                (true, 0x80000000) => 0,
+                (true, 1..=0x7f7fffff) => y + 0x800000,
+                _ => y,
+            };
+            assert_eq!(actual, expected, "input={x:08x}");
+        }
+        eprintln!("SQRT scaled={scaled} exact words={}", inputs.len());
+    }
+}
+
+#[test]
+fn ps5_wave64_unary_sqrt_plain() {
+    let pairs = [
+        (0x3f800003, 0x3f800002),
+        (0x80000001, 0x80000000),
+        (0xff802345, 0xff802345),
+        (0x40800000, 0x40000000),
+        (0x40000000, 0x3fb504f3),
+        (0x00800000, 0x20000000),
+        (0xbf800000, 0xffc00000),
+        (0x7f800000, 0x7f800000),
+    ];
+    sqrt_wave(vec![0x7e086702], &pairs, &[]);
+}
+
+#[test]
+fn ps5_wave64_unary_sqrt_negative_double() {
+    let pairs = [
+        (0xbf800003, 0x40000002),
+        (0x00000001, 0),
+        (0x7f802345, 0xff802345),
+        (0xc0800000, 0x40800000),
+        (0xc0000000, 0x403504f3),
+        (0x80800000, 0x20800000),
+        (0x3f800000, 0xffc00000),
+        (0xff800000, 0x7f800000),
+    ];
+    let bad = [8, 11, 13, 14, 15, 16, 19, 20, 21, 23, 24];
+    sqrt_wave(vec![0x7e0866f9, 0x00164602], &pairs, &bad);
+}
+
 #[test]
 fn ps5_rsq_matches_native_words() {
     let mut pairs: Vec<_> = CASES.iter().copied().cycle().take(64).collect();
@@ -187,24 +311,6 @@ fn ps5_rsq_matches_native_words() {
         const EXPONENT_ROWS: u32 = 2 * 256 * 2048;
         const SPECIAL: u32 = 4096;
         const COUNT: u32 = 2 * N + EXPONENT_ROWS + SPECIAL;
-        let source_word = |i: u32| match i {
-            i if i < 2 * N => 0x3f80_0000 + i,
-            i if i < 2 * N + EXPONENT_ROWS => {
-                let v = i - 2 * N;
-                ((v / 2048) << 23) | ((v % 2048) << 12) | (v.wrapping_mul(2654435761) >> 20)
-            }
-            i => {
-                let v = i - 2 * N - EXPONENT_ROWS;
-                if v < 18 {
-                    CASES[v as usize].0
-                } else {
-                    0x7f80_0000
-                        | ((v & 1) << 31)
-                        | ((v & 2) << 21)
-                        | (v.wrapping_mul(2654435761) >> 12)
-                }
-            }
-        };
         let oracle = std::fs::read(path).unwrap();
         assert_eq!(oracle.len(), COUNT as usize * 4);
         let indices: Vec<_> = if std::env::var_os("RELIFT_RSQ_SAMPLE").is_some() {
@@ -214,7 +320,7 @@ fn ps5_rsq_matches_native_words() {
         };
         let mut inputs: Vec<_> = input
             .into_iter()
-            .chain(indices.iter().map(|&i| source_word(i)))
+            .chain(indices.iter().map(|&i| oracle_word(i)))
             .collect();
         inputs.resize(inputs.len().next_multiple_of(4096), 0);
         let actual = run(&spv, &inputs, true);

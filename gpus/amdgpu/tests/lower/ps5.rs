@@ -848,6 +848,72 @@ fn check_double(opcode: u32, src: u32, acc: usize, name: &str) {
     }
 }
 
+fn wave64_unary(codeword: Vec<u32>, pairs: &[(u32, u32)], mutations: &[u32]) {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let mut inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 128],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for l in 0..64 {
+        inv.mem[l] = pairs[l % pairs.len()].0;
+    }
+    let lower = |op, o: &Options| {
+        let code = prog(&[
+            vop2(26, 3, int(2), 0),
+            global(12, 2, 3, 0, 0, 0),
+            sopp(12, 0),
+            op,
+            global(28, 0, 3, 1, 0, 256),
+            sopp(12, 0),
+        ]);
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&code).unwrap(), o)
+    };
+    let spv = lower(codeword.clone(), &o).unwrap();
+    spirv_val(&spv);
+    let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(out.abi[ABI_FAULT as usize], 0);
+    for l in 0..64 {
+        assert_eq!(out.mem[64 + l], pairs[l % pairs.len()].1, "lane {l}");
+    }
+    for &bit in mutations {
+        let mut bad = codeword.clone();
+        bad[1] ^= 1 << bit;
+        assert!(lower(bad, &o).is_err(), "mutation {bit}");
+    }
+    o.ieee = true;
+    assert!(lower(codeword.clone(), &o).is_err());
+    o.ieee = false;
+    o.float_mode = 0xcc;
+    assert!(lower(codeword.clone(), &o).is_err());
+    if codeword.len() > 1 {
+        o.float_mode = 0xc0;
+        o.wave64 = false;
+        assert!(lower(codeword, &o).is_err());
+    }
+}
+
+#[test]
+fn ps5_wave64_unary_log_negative() {
+    let pairs = [
+        (0xc0000000, 0x3f800000),
+        (0x40000000, 0xffc00000),
+        (0x00000000, 0xff800000),
+        (0x807fffff, 0xff800000),
+        (0xff800000, 0x7f800000),
+        (0x7f800001, 0xff800001),
+        (0xffc01234, 0x7fc01234),
+        (0xbf800040, 0x3738aa0d),
+    ];
+    let bad = [8, 11, 13, 14, 16, 19, 21, 23, 24];
+    wave64_unary(vec![0x7e024ef9, 0x00160602], &pairs, &bad);
+}
+
 #[test]
 fn ps5_wave64_log_sdwa_abs_clears_only_sign() {
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};

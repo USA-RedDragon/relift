@@ -129,6 +129,7 @@ pub(super) struct Tx {
     pub distance: Option<(u8, bool)>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
+    pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
     pub(super) ps5_cos: bool,
     pub(super) table_abi: u32,
@@ -245,6 +246,7 @@ impl Tx {
             flat_param0: o.flat_param0,
             distance: None,
             sample_rate: false,
+            sqrt_fn: None,
             tables: BTreeMap::new(),
             ps5_cos: false,
             table_abi: 0,
@@ -1419,6 +1421,9 @@ impl Tx {
             inst(&mut pro, op::STORE, &[v, z]);
         }
         self.m.body.splice(splice_at..splice_at, pro);
+        if let Some(id) = self.sqrt_fn {
+            self.emit_sqrt(id);
+        }
         let mut caps = vec![CAP_SHADER, CAP_INT64];
         if self.wide_mem.is_some() {
             caps.push(12);
