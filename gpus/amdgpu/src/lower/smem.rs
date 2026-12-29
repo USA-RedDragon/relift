@@ -1,12 +1,10 @@
 //! Scalar memory (ISA chapter 7): S_LOAD_DWORD* from an SGPR-pair
-//! address and S_BUFFER_LOAD_DWORD* through a V# with zero stride or
-//! PS5 unswizzled byte stride (RDNA 2 section 7.2.1: bounds only; its
-//! base and NUM_RECORDS in bytes), each `ADDR = base + inst_offset +
-//! {M0 or SGPR[SOFFSET] or zero}` with the two LSBs dropped (§7.2.1).
-//! The legacy path reads zero past NUM_RECORDS. Live views fault instead:
-//! §7.5 leaves the hardware result unresolved for an out-of-bounds dword.
-//! §7.2.1 gives m_size = 1 for zero stride without defining the cache
-//! helper's units; use the byte limit from §8.1.8 for strides 0 and 1.
+//! address and S_BUFFER_LOAD_DWORD* through a V#. The byte offset is
+//! added to the base and the two low address bits are dropped (§7.2.1).
+//! In live PS5 views the unswizzled buffer span is NUM_RECORDS times
+//! max(stride, 1), a compatibility inference from §8.1.8 Table 37.
+//! Live views fault on an out-of-bounds dword; §7.5 does not specify
+//! its returned value. The legacy path reads zero past NUM_RECORDS.
 //! The cache invalidations do nothing.
 
 use super::fault;
@@ -95,17 +93,32 @@ impl Tx {
             let h = self.opk(op::BITWISE_AND, hi, 0xffff);
             let b = self.pair(lo, h);
             let stride = self.opk(op::SHIFT_RIGHT_LOGICAL, hi, 16);
-            let strided = if i.isa == crate::Isa::Ps5 {
-                self.testk(op::U_GREATER_THAN, stride, 1)
-            } else {
+            let (num, bad_stride) = if self.live_view && i.isa == crate::Isa::Ps5 {
                 let stride = self.opk(op::BITWISE_AND, stride, 0x3fff);
-                self.nz(stride)
+                let strided = self.nz(stride);
+                let one = self.cu(1);
+                let stride = self.sel(strided, stride, one);
+                let stride = self.zext(stride);
+                let num = self.sreg(base + 2);
+                let num = self.zext(num);
+                let bytes = self.op64(op::I_MUL, num, stride);
+                let swizzle = self.testk(op::U_GREATER_THAN_EQUAL, hi, 1 << 30);
+                self.fault_if(swizzle, fault::RESOURCE);
+                (bytes, swizzle)
+            } else {
+                let strided = if i.isa == crate::Isa::Ps5 {
+                    self.testk(op::U_GREATER_THAN, stride, 1)
+                } else {
+                    let stride = self.opk(op::BITWISE_AND, stride, 0x3fff);
+                    self.nz(stride)
+                };
+                let k = self.cu(fault::RESOURCE);
+                let f = self.sel(strided, k, z);
+                self.fault(f);
+                let num = self.sreg(base + 2);
+                let num = self.zext(num);
+                (num, strided)
             };
-            let k = self.cu(fault::RESOURCE);
-            let f = self.sel(strided, k, z);
-            self.fault(f);
-            let num = self.sreg(base + 2);
-            let num = self.zext(num);
             if self.live_view {
                 let swizzle = self.testk(op::U_GREATER_THAN_EQUAL, hi, 1 << 30);
                 self.fault_if(swizzle, fault::SWIZZLE);
@@ -120,7 +133,7 @@ impl Tx {
                 ok = self.and_b(ok, valid);
             }
             let a = self.op64(op::I_ADD, b, offset);
-            let good = self.not_b(strided);
+            let good = self.not_b(bad_stride);
             (a, Some((num, offset, good)))
         } else {
             let b = self.pair(lo, hi);

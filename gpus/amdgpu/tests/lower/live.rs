@@ -204,6 +204,64 @@ fn ps5_live_rejects_unsupported_address_modes() {
     assert!(lower_ps5_live_v1(&p, &Options::compute_wave(7, [33, 1, 1], 0, 0)).is_err());
 }
 #[test]
+fn ps5_live_indirect_scalar_buffer_stride() {
+    let mut abi = [0u32; 42];
+    abi[2] = 16;
+    let mut mem = [0x5757_5757u32; 48];
+    for (n, word) in mem[16..].iter_mut().enumerate() {
+        *word = 0x1234_0000 | n as u32;
+    }
+    for (stride, records, span) in [(32, 2, 64), (32, 3, 96), (0, 64, 64), (1, 64, 64)] {
+        for (op, count) in [(8, 1), (9, 2), (10, 4)] {
+            for (offset, swizzle, expected_fault) in [
+                (span - 4 * count, 0, 0),
+                (span - 4 * count + 4, 0, fault::RESOURCE),
+                (0, 1 << 30, fault::RESOURCE | fault::SWIZZLE),
+                (0, 1 << 31, fault::RESOURCE | fault::SWIZZLE),
+            ] {
+                mem[4..8].copy_from_slice(&[64, (stride << 16) | swizzle, records, 0x5204]);
+                let (a, m) = run_live_scalar_buffer(op, count, offset as i32, &abi, &mem);
+                assert_eq!(
+                    a[33], expected_fault,
+                    "records={records}, stride={stride}, op={op}, offset={offset}, swizzle={swizzle:#x}"
+                );
+                let expected = if expected_fault == 0 {
+                    let start = 16 + offset as usize / 4;
+                    &mem[start..start + count as usize]
+                } else {
+                    &[0; 4][..count as usize]
+                };
+                assert_eq!(&m[..count as usize], expected);
+                assert_eq!(m[8], mem[8]);
+            }
+        }
+    }
+    mem[4..8].copy_from_slice(&[64, 32 << 16, 1 << 27, 0x5204]);
+    let (a, m) = run_live_scalar_buffer(10, 4, 0, &abi, &mem);
+    assert_eq!(a[33], 0);
+    assert_eq!(&m[..4], &mem[16..20]);
+}
+
+fn run_live_scalar_buffer(
+    op: u32,
+    count: u32,
+    offset: i32,
+    abi: &[u32],
+    mem: &[u32],
+) -> (Vec<u32>, Vec<u32>) {
+    let mut code = smem(2, 4, 1, 125, 0);
+    code.push(0xbf8c0000);
+    code.extend(smem(op, 8, 2, 125, offset));
+    code.extend([0xbf8c0000, 0x7e020280]);
+    for n in 0..count {
+        code.push(0x7e040200 | (8 + n));
+        code.extend(global(28, 0, 1, 2, 0, (4 * n) as i32));
+    }
+    code.extend([0xbbfd0000, 0xbf810000]);
+    run_live(&code, abi, mem)
+}
+
+#[test]
 fn ps5_live_linear_dword_address_modes() {
     let mut abi = [0; 42];
     let mem = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -390,9 +448,9 @@ fn ps5_live_scalar_buffer_bounds_and_missing_backing() {
     for op in 8..=12 {
         let code = scalar_copy(op, 125, 4);
         let n = 1 << (op - 8);
-        for stride in [0, 1] {
+        for stride in [0u32, 1, 2] {
             abi[1] = stride << 16;
-            abi[2] = 4 + 4 * n;
+            abi[2] = (4 + 4 * n) / stride.max(1);
             let (a, m) = run_live(&code, &abi, &mem);
             assert_eq!((a[33], m[0]), (0, mem[n as usize]));
             let (a, _) = run_live(&code, &abi, &mem[..n as usize]);
@@ -406,12 +464,7 @@ fn ps5_live_scalar_buffer_bounds_and_missing_backing() {
     }
     let code = scalar_copy(8, 125, 4);
     abi[2] = 8;
-    for (lo, hi, bits) in [
-        (1, 0, 0),
-        (0, 2 << 16, 0),
-        (0, 1 << 31, 1 << 17),
-        (0, 1 << 30, 1 << 17),
-    ] {
+    for (lo, hi, bits) in [(1, 0, 0), (0, 1 << 31, 1 << 17), (0, 1 << 30, 1 << 17)] {
         abi[0] = lo;
         abi[1] = hi;
         let (a, _) = run_live(&code, &abi, &mem);
