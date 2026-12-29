@@ -98,6 +98,7 @@ pub(super) struct Tx {
     combined_sampler: bool,
     pub(super) implicit_sampler: bool,
     pub(super) wide_param1: bool,
+    indexed_pair: bool,
     pub(super) planes: bool,
     plane_image: u32,
     sampler_var: Option<u32>,
@@ -225,6 +226,7 @@ impl Tx {
             combined_sampler: false,
             implicit_sampler: false,
             wide_param1: false,
+            indexed_pair: false,
             planes: false,
             plane_image: 0,
             sampler_var: None,
@@ -1417,7 +1419,7 @@ impl Tx {
             let var = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
             self.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
             self.m.deco(var, DECO_BINDING, &[3 + self.plane_image]);
-            if self.planes || self.pixel_sqrt {
+            if self.planes || self.pixel_sqrt || self.indexed_pair {
                 self.plane_image += 1;
             }
             if i.name() == "IMAGE_GET_RESINFO" {
@@ -1983,7 +1985,11 @@ pub(super) fn lower_discard(p: &[Inst], dx10: bool) -> Res<Vec<u32>> {
 
 /// Lower a lane-local center shader after the caller's descriptor, WQM
 /// and scalar proof has removed the prefetch and sampler construction.
-pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+pub fn lower_inline_prefetched_texture(
+    p: &[Inst],
+    o: &Options,
+    indexed_pair: bool,
+) -> Res<Vec<u32>> {
     if o.stage != Stage::Pixel
         || o.known_answer
         || !(o.user_sgprs == 2
@@ -1995,6 +2001,7 @@ pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>>
         || o.float_mode != 0xc0
         || o.ieee
         || !o.combined_sampler
+        || (indexed_pair && o.user_sgprs != 5)
         || p.iter().any(|i| {
             i.isa != crate::Isa::Ps5 || (is_branch(i.name()) && i.name() != "S_CBRANCH_EXECZ")
         })
@@ -2020,7 +2027,12 @@ pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>>
             .collect();
         return translate(&projected, o, Variant::InlineCurve);
     }
-    translate(p, o, Variant::InlineTexture)
+    let variant = if indexed_pair {
+        Variant::IndexedPair
+    } else {
+        Variant::InlineTexture
+    };
+    translate(p, o, variant)
 }
 
 /// Lower the ordered plane snapshot after the caller has proved descriptor,
@@ -2227,6 +2239,7 @@ enum Variant {
     Point,
     Joined,
     InlineTexture,
+    IndexedPair,
     InlineCurve,
     PlaneSnapshot,
     LayeredSample,
@@ -2247,8 +2260,11 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     let joined = matches!(variant, Variant::Joined);
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let layered = matches!(variant, Variant::LayeredSample);
-    let inline_texture =
-        planes || layered || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
+    let indexed_pair = matches!(variant, Variant::IndexedPair);
+    let inline_texture = indexed_pair
+        || planes
+        || layered
+        || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
     let live_view = matches!(
         variant,
         Variant::Live | Variant::Guarded | Variant::GuardedProjected
@@ -2536,9 +2552,11 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.native_flush = t.flush && o.native_f32_flush;
     t.combined_sampler = (joined || point || center || inline_texture) && o.combined_sampler;
     t.implicit_sampler = inline_texture;
-    t.wide_param1 = inline_texture
-        && p.iter()
-            .any(|i| i.name() == "V_INTERP_P1_F32" && matches!(i.raw[0] >> 8 & 255, 6 | 7));
+    t.wide_param1 = indexed_pair
+        || inline_texture
+            && p.iter()
+                .any(|i| i.name() == "V_INTERP_P1_F32" && matches!(i.raw[0] >> 8 & 255, 6 | 7));
+    t.indexed_pair = indexed_pair;
     t.planes = planes;
     t.pixel_sqrt = layered;
     let void = t.m.t_void();

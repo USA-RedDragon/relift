@@ -771,6 +771,10 @@ impl Catalog {
             } else {
                 None
             };
+        let indexed_pair = users == 5
+            && inputs == 2
+            && declared == 2
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16");
         if persp
             && !flat
             && (users == 2 || users == 5 && sh[&10] & (1 << 21) != 0)
@@ -781,14 +785,14 @@ impl Catalog {
             && wave == 64
             && ctx[&0x1b8] == 1 << 24
             && sample.is_some()
-            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+            && (indexed_pair || program.iter().any(|i| i.name() == "S_LOAD_DWORDX8"))
         {
             let planes = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ");
             let layered = inputs == 0x302;
             let (record, body) = if layered {
                 (indirect::Record::layered(), program.to_vec())
             } else if users == 5 {
-                indirect::indexed_sampler(&program, declared)?
+                indirect::indexed_sampler(&program, declared, indexed_pair)?
             } else if planes {
                 (indirect::plane_snapshot(&program)?, program.to_vec())
             } else {
@@ -838,7 +842,11 @@ impl Catalog {
                 } else if planes {
                     relift_gpu_amdgpu::lower::lower_plane_snapshot(&body, &options)
                 } else {
-                    relift_gpu_amdgpu::lower::lower_inline_prefetched_texture(&body, &options)
+                    relift_gpu_amdgpu::lower::lower_inline_prefetched_texture(
+                        &body,
+                        &options,
+                        record.indexed_pair(),
+                    )
                 }
                 .map_err(|e| e.to_string())?;
                 slot.insert((pc, spv));
@@ -1238,7 +1246,12 @@ impl Catalog {
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
             let channels = match key.stage {
-                1 if key.indirect.is_some_and(|r| r.planes.is_some()) => Some(&[0xff, 0, 0, 0]),
+                1 if key
+                    .indirect
+                    .is_some_and(|r| r.planes.is_some() || r.indexed_pair()) =>
+                {
+                    Some(&[0xff, 0, 0, 0])
+                }
                 1 if key.requirements & (1 << 31) != 0 && key.requirements & (31 << 19) != 0 => {
                     self.arithmetic_channels.get(&key.code)
                 }

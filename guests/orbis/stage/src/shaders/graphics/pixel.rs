@@ -428,11 +428,24 @@ pub(super) fn fallback(
 /// Straight-line center sampling: both coordinate channels originate in
 /// PARAM1, and no lane reads a result before its VM completion.
 pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), String> {
-    prove_sampler_inputs(body, users, 2)
+    prove_sampler_inputs(body, users, 2, 1)
 }
 
-pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> Result<(), String> {
+pub(super) fn prove_sampler_inputs(
+    body: &[Inst],
+    users: u32,
+    declared: u32,
+    samples: u32,
+) -> Result<(), String> {
     let wide = users == 5 && (3..=8).contains(&declared);
+    let paired = samples == 2;
+    let attribute_channels = if paired {
+        8
+    } else if wide {
+        (4 * declared) as u8
+    } else {
+        6
+    };
     let mut state = State {
         values: [Value::Undefined; 256],
         primitive: false,
@@ -440,7 +453,7 @@ pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> 
         scalars: (1u128 << users) - 1,
         exported: false,
     };
-    let mut sampled = false;
+    let mut sampled = 0;
     let mut channels = 0u32;
     let curve = body.iter().any(|i| i.name() == "V_CMPX_NLE_F32");
     let mut saved = None;
@@ -454,8 +467,10 @@ pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> 
             "S_ENDPGM"
                 if state.exported
                     && index == body.len() - 1
-                    && sampled
-                    && (wide || channels == 0x3f || (users == 5 && channels == 0x38))
+                    && sampled == samples
+                    && (wide
+                        || channels == if paired { 0xff } else { 0x3f }
+                        || (!paired && users == 5 && channels == 0x38))
                     && !state.values.contains(&Value::Pending) =>
             {
                 return Ok(());
@@ -463,25 +478,30 @@ pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> 
             _ if state.exported => return Err("pixel inline sampler operation after export".into()),
             "S_MOV_B32" if w == (0xbefc0300 | users) => state.primitive = true,
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
-                state.interpolate_params(i, true, if wide { (4 * declared) as u8 } else { 6 })?;
+                state.interpolate_params(i, true, attribute_channels)?;
                 channels |= 1 << ((w >> 8) & 255);
             }
-            "IMAGE_SAMPLE" if !sampled => {
+            "IMAGE_SAMPLE" if sampled < samples => {
                 let xy = i.raw[1] & 255;
                 let rgba = (i.raw[1] >> 8 & 255) as usize;
+                let n = (i.raw[0] >> 8 & 15).count_ones() as usize;
                 if xy == 255
-                    || rgba > 252
+                    || rgba + n > state.values.len()
+                    || (!paired && rgba > 252)
                     || (!curve && users != 5 && rgba < 2)
                     || !matches!((state.require(xy)?, state.require(xy + 1)?),
-                        (Value::Center(a), Value::Center(b)) if (wide || a == 4) && a % 4 == 0 && b == a + 1)
+                        (Value::Center(a), Value::Center(b))
+                            if b == a + 1 && (if paired { a % 2 == 0 } else { (wide || a == 4) && a % 4 == 0 }))
                 {
                     return Err("pixel inline sampler PARAM1.xy coordinates or result".into());
                 }
-                let n = (i.raw[0] >> 8 & 15).count_ones() as usize;
+                if state.values[rgba..rgba + n].contains(&Value::Pending) {
+                    return Err("pixel inline sampler pending sample overwritten".into());
+                }
                 state.values[rgba..rgba + n].fill(Value::Pending);
-                sampled = true;
+                sampled += 1;
             }
-            "S_WAITCNT" if w == 0xbf8c3f70 && sampled => {
+            "S_WAITCNT" if w == 0xbf8c3f70 && sampled != 0 => {
                 for value in &mut state.values {
                     if *value == Value::Pending {
                         *value = Value::Ready;
@@ -494,7 +514,7 @@ pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> 
             "S_MOV_B64"
                 if curve
                     && w == 0xbeea047e
-                    && sampled
+                    && sampled == 1
                     && channels == 0x3f
                     && !state.values.contains(&Value::Pending) => {}
             "S_MOV_B64" if curve && w == 0xbefe046a => {
@@ -539,7 +559,7 @@ pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> 
                 }
                 state.values[dst] = Value::Ready;
             }
-            "V_MAC_F32" if users == 5 && sampled => {
+            "V_MAC_F32" if !paired && users == 5 && sampled == 1 => {
                 let (a, b, accum) = match i.encoding().name {
                     "ENC_VOP2" => (source, 256 + second, dst),
                     "ENC_VOP3" => {

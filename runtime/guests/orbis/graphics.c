@@ -566,7 +566,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
-        bool inline_multi = false, inline_indexed = false, layered = false;
+        bool inline_multi = false, inline_indexed = false, indexed_pair = false, layered = false;
         bool dense_sampler = false;
         if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
             const rl_orbis_graphics *v = pair->pixel;
@@ -574,11 +574,12 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 const rl_orbis_indirect *entry = &program->indirect[i];
                 if (entry->row < program->graphics_count && &program->graphics[entry->row] == v) {
                     inline_multi |= entry->version == 3;
-                    inline_indexed |= entry->version == 4 || entry->version == 5;
+                    inline_indexed |= entry->version == 4 || entry->version == 5 || entry->version == 6;
                     layered |= entry->version == 5;
+                    indexed_pair |= entry->version == 6;
                 }
             }
-            dense_sampler = inline_indexed && !layered && declared >= 3 && declared <= 8;
+            dense_sampler = inline_indexed && !layered && !indexed_pair && declared >= 3 && declared <= 8;
             if (dense_sampler) {
                 if (stage != 2 || ngg_params < declared ||
                     (primitive != RL_ORBIS_PRIM_TRIANGLES && primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP) ||
@@ -595,8 +596,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 !param || v->user_sgprs != (inline_indexed ? 5u : 2u) || v->wave_size != 64 ||
                 (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != (layered ? 0x302u : 2u) ||
                 (layered && v->rsrc1_mode != 0x2C0000) || v->color_format != 4 ||
-                (!dense_sampler && v->param_channels[0] != (inline_multi ? 0xFFu : 0x3Fu)) || v->param_channels[1] ||
-                v->param_channels[2] || v->param_channels[3] ||
+                (!dense_sampler && v->param_channels[0] != (inline_multi || indexed_pair ? 0xFFu : 0x3Fu)) ||
+                v->param_channels[1] || v->param_channels[2] || v->param_channels[3] ||
                 rl_orbis_pm4_reg(p, 0xA1B8) != (1u << 24) || rl_orbis_pm4_reg(p, 0xA203) != 0x10)
                 issue(pair, "inline sampler two-parameter launch");
             single_sample_state(p, pair, false);

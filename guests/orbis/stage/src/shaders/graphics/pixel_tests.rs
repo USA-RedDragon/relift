@@ -1467,6 +1467,96 @@ fn indexed_mac_requires_ready_operands() {
     assert_eq!(refusal(&modifiers), "pixel inline sampler MAC modifiers");
 }
 
+fn indexed_dual_pixels(high_first: bool) -> Vec<u32> {
+    let mut p = indexed_sampler_pixels(false)[..12].to_vec();
+    p[8] = 0xf4100301;
+    for a in 0..8u32 {
+        let w = 0xc8000000 | (8 + a) << 18 | a << 8;
+        p.extend([w, w | 0x10001]);
+    }
+    let mut samples = [[0xf0800808, 0x00450408], [0xf0800f08, 0x0043000c]];
+    if !high_first {
+        samples.swap(0, 1);
+    }
+    p.push(0xbf8cc07f);
+    p.extend(samples.into_iter().flatten());
+    p.extend([
+        0xbf8c3f70, 0x10060903, 0x10041502, 0x5e000300, 0x5e020702, 0xbefe046a, 0xf8001c0f,
+        0x00000100, 0xbf810000,
+    ]);
+    p
+}
+
+#[test]
+fn indexed_dual_channels() {
+    let mut catalog = indexed_sampler_catalog(&indexed_dual_pixels(true)).unwrap();
+    let mut forward = indexed_sampler_catalog(&indexed_dual_pixels(false)).unwrap();
+    catalog.entries.append(&mut forward.entries);
+    let mut graphics = String::new();
+    catalog.emit(&mut graphics).unwrap();
+    assert!(graphics.contains(".param_channels = { 255u,"));
+    let mut indirect = String::new();
+    catalog.emit_indirect(&mut indirect).unwrap();
+    assert!(indirect.contains(".version = 6"));
+    assert!(indirect.contains(".image_byte_offset = 8, .image_halves = { 1, 0 }"));
+    assert!(indirect.contains(".image_byte_offset = 8, .image_halves = { 0, 1 }"));
+    graphics.push_str(&indirect);
+    assert_eq!(
+        graphics,
+        include_str!("../../../../../../runtime/guests/orbis/tests/indexed_pair_spv.inc")
+    );
+    let (_, (_, spv)) = catalog.entries.first_key_value().unwrap();
+    for binding in [3, 4] {
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [33, binding])
+        );
+    }
+}
+
+#[test]
+fn indexed_dual_rejects_unproved_descriptor_use_and_waits() {
+    let words = indexed_dual_pixels(true);
+    for (from, to, error) in [
+        (0x00450408, 0x00440408, "does not read an X16 image half"),
+        (0x00450408, 0x00430408, "reused image half"),
+        (0x00450408, 0x00650408, "sampler"),
+        (0x0043000c, 0x0043040c, "pending sample overwritten"),
+        (0xbf8c3f70, 0xbf8c3f71, "S_WAITCNT"),
+    ] {
+        let mut bad = words.clone();
+        let op = bad.iter_mut().find(|w| **w == from).unwrap();
+        *op = to;
+        assert!(indexed_sampler_catalog(&bad).err().unwrap().contains(error));
+    }
+    for y in [0, 5] {
+        let mut bad = words.clone();
+        bad[12] = (bad[12] & !0x700) | 0x100;
+        bad[13] = (bad[13] & !0x700) | 0x100;
+        bad[14] = (bad[14] & !0x700) | y << 8;
+        bad[15] = (bad[15] & !0x700) | y << 8;
+        assert!(
+            indexed_sampler_catalog(&bad)
+                .err()
+                .unwrap()
+                .contains("coordinates")
+        );
+    }
+    let mut early = words.clone();
+    let second_wait = early
+        .iter_mut()
+        .filter(|w| **w == 0xbf8cc07f)
+        .nth(1)
+        .unwrap();
+    *second_wait = 0xbf8cc17f;
+    assert!(
+        indexed_sampler_catalog(&early)
+            .err()
+            .unwrap()
+            .contains("indexed pair sample")
+    );
+}
+
 fn indexed_sampler_catalog(words: &[u32]) -> Result<Catalog, String> {
     catalog_inputs(words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 2])
 }

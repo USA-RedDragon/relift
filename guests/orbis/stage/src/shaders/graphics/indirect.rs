@@ -50,19 +50,30 @@ pub(super) struct Record {
     value: u32,
     inline_sampler: Option<[u32; 4]>,
     pub(super) planes: Option<PlaneSnapshot>,
-    indexed: Option<(u32, u32)>,
+    indexed: Option<Indexed>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Indexed {
+    Single(u32),
+    Layered,
+    Pair([u32; 2]),
 }
 
 impl Record {
     pub(super) fn indexed(offset: u32) -> Self {
-        Self::sampler_record(4, offset)
+        Self::sampler_record(Indexed::Single(offset))
     }
 
     pub(super) fn layered() -> Self {
-        Self::sampler_record(5, 48)
+        Self::sampler_record(Indexed::Layered)
     }
 
-    fn sampler_record(version: u32, offset: u32) -> Self {
+    pub(super) fn indexed_pair(self) -> bool {
+        matches!(self.indexed, Some(Indexed::Pair(_)))
+    }
+
+    fn sampler_record(indexed: Indexed) -> Self {
         Self {
             image: Path::default(),
             sampler: Path::default(),
@@ -70,15 +81,20 @@ impl Record {
             value: 0,
             inline_sampler: None,
             planes: None,
-            indexed: Some((version, offset)),
+            indexed: Some(indexed),
         }
     }
 
     pub(super) fn emit(self, c: &mut String, row: usize) -> fmt::Result {
-        if let Some((version, offset)) = self.indexed {
+        if let Some(indexed) = self.indexed {
+            let (version, offset, halves) = match indexed {
+                Indexed::Single(offset) => (4, offset, String::new()),
+                Indexed::Layered => (5, 48, String::new()),
+                Indexed::Pair([a, b]) => (6, 8, format!(", .image_halves = {{ {a}, {b} }}")),
+            };
             return writeln!(
                 c,
-                "    {{ .row = {row}, .version = {version}, .sampler_vsharp = {{ .buffer_root_sgpr = 0, .index_sgpr = 4, .image_root_sgpr = 2,  .image_byte_offset = {offset} }} }},"
+                "    {{ .row = {row}, .version = {version}, .sampler_vsharp = {{ .buffer_root_sgpr = 0, .index_sgpr = 4, .image_root_sgpr = 2,  .image_byte_offset = {offset}{halves} }} }},"
             );
         }
         if let Some(p) = self.planes {
@@ -659,7 +675,11 @@ pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>
     resolve_inner(program, users, None)
 }
 
-pub(super) fn indexed_sampler(p: &[Inst], declared: u32) -> Result<(Record, Vec<Inst>), String> {
+pub(super) fn indexed_sampler(
+    p: &[Inst],
+    declared: u32,
+    pair: bool,
+) -> Result<(Record, Vec<Inst>), String> {
     let [
         prefetch,
         m0,
@@ -678,13 +698,22 @@ pub(super) fn indexed_sampler(p: &[Inst], declared: u32) -> Result<(Record, Vec<
     else {
         return Err("indexed sampler shape".into());
     };
+    let (image_words, image_op) = if pair {
+        (16, 0xf4100000)
+    } else {
+        (8, 0xf40c0000)
+    };
+    let (image_sgpr, root, offset, dynamic) = load(image, 8, image_words, image_op)?;
+    let (sampler_sgpr, sbase, soffset, sindex) = load(sampler, 8, 4, 0xf4280000)?;
     if prefetch.name() != "S_INST_PREFETCH"
         || m0.raw[0] != 0xbefc0305
         || shift.raw[0] != 0x8f6a8404
         || load(buffer, 0, 4, 0xf4080000)? != (4, 0, 0, 125)
         || wait.raw[0] != 0xbf8cc07f
-        || load(sampler, 0, 4, 0xf4280000)? != (8, 4, 0, 106)
-        || load(image, 0, 8, 0xf40c0000)? != (12, 2, 8, 125)
+        || (sbase, soffset, sindex) != (4, 0, 106)
+        || (root, offset, dynamic) != (2, 8, 125)
+        || (image_sgpr < sampler_sgpr + 4 && sampler_sgpr < image_sgpr + image_words)
+        || (!pair && (sampler_sgpr, image_sgpr) != (8, 12))
     {
         return Err("indexed sampler descriptor dependencies".into());
     }
@@ -698,10 +727,30 @@ pub(super) fn indexed_sampler(p: &[Inst], declared: u32) -> Result<(Record, Vec<
     }
     let mut body = vec![*m0];
     let mut ready = false;
+    let mut halves = Vec::new();
     for i in ops {
         let [w, x, ..] = i.raw;
         match i.name() {
             "S_WAITCNT" if w == 0xbf8cc07f => ready = true,
+            "IMAGE_SAMPLE" if pair => {
+                let resource = (x >> 16 & 31) * 4;
+                let half = match resource.checked_sub(image_sgpr) {
+                    Some(0) => 0,
+                    Some(8) => 1,
+                    _ => return Err("indexed pair sample does not read an X16 image half".into()),
+                };
+                if !ready
+                    || i.words() != 2
+                    || w & !0xf01 != 0xf0800008
+                    || w & 0xf00 == 0
+                    || x >> 21 != sampler_sgpr / 4
+                    || halves.contains(&half)
+                {
+                    return Err("indexed pair sample controls, sampler or reused image half".into());
+                }
+                halves.push(half);
+                body.push(*i);
+            }
             "IMAGE_SAMPLE"
                 if ready
                     && i.words() == 2
@@ -722,8 +771,16 @@ pub(super) fn indexed_sampler(p: &[Inst], declared: u32) -> Result<(Record, Vec<
         }
     }
     body.extend([*export, *end]);
-    super::pixel::prove_sampler_inputs(&body, 5, declared)?;
-    Ok((Record::indexed(8), body))
+    let record = if pair {
+        let halves = halves
+            .try_into()
+            .map_err(|_| "indexed pair requires both X16 image halves")?;
+        Record::sampler_record(Indexed::Pair(halves))
+    } else {
+        Record::indexed(8)
+    };
+    super::pixel::prove_sampler_inputs(&body, 5, declared, if pair { 2 } else { 1 })?;
+    Ok((record, body))
 }
 
 pub(super) fn joined(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {

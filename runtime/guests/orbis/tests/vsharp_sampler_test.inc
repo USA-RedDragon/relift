@@ -68,7 +68,7 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
           .rect_param_error = "no lowering yet: NGG indexed matrix launch",
           .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | (1u << 8) },
     };
-    const rl_orbis_indirect recipe = { .version = 4, .sampler_vsharp = { 0, 4, 2, 8 } };
+    const rl_orbis_indirect recipe = { .version = 4, .sampler_vsharp = { .index_sgpr = 4, .image_root_sgpr = 2, .image_byte_offset = 8 } };
     const rl_orbis_program program = { .gfx10 = true, .graphics = rows, .graphics_count = 2, .indirect = &recipe, .indirect_count = 1 };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p != NULL);
