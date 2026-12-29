@@ -1098,17 +1098,18 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     }
     if ((texture->remap && !texture->combined) || (t[3] & 0xE000000))
         rl_orbis_pm4_fail(p, k, "unsupported texture DST_SEL ABI or BC_SWIZZLE");
+    uint32_t first_layer = texture->array ? (t[4] >> 16) & 8191 : 0;
     if (texture->array) {
-        if (((t[4] >> 16) & 8191) > (t[4] & 8191))
+        if (first_layer > (t[4] & 8191))
             rl_orbis_pm4_fail(p, k, "texture BASE_ARRAY exceeds last slice");
-        if (t[4] >> 13)
-            rl_orbis_pm4_fail(p, k, "unsupported array BASE_ARRAY or reserved bits");
+        if (t[4] & 0xE000E000u)
+            rl_orbis_pm4_fail(p, k, "unsupported array reserved bits");
         if ((t[3] & 0x1FFF000) || max_mip || texture->block_format || format != 56)
             rl_orbis_pm4_fail(p, k, "unsupported array slice stride: require linear single-level RGBA8");
         if (p->error[0])
             return;
     }
-    if (t[4] >> 14)
+    if (!texture->array && (t[4] >> 14))
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_ARRAY");
     uint32_t mode = (t[3] >> 20) & 31;
     if (!texture->block_format && format != 56 && format != 130 &&
@@ -1125,7 +1126,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         if (texture->clamp_z > 2)
             rl_orbis_pm4_fail(p, k, "unsupported 3D sampler CLAMP_Z");
     }
-    texture->depth = (texture->volume || texture->array) ? 1 + (t[4] & 8191) : 1;
+    texture->depth = (texture->volume || texture->array) ? 1 + (t[4] & 8191) - first_layer : 1;
     if (mode && mode != RL_ORBIS_64KB_R_X)
         rl_orbis_pm4_fail(p, k, "unsupported texture SW_MODE");
     if (mode && t[4])
@@ -1192,6 +1193,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     }
     /** @brief Mesa Gfx10Lib::HwlComputeSurfaceInfoLinear: single-mip
      * slices use the 256-byte aligned pitch and unpadded height. */
+    address += (uint64_t)first_layer * pitch * bytes * h;
     uint32_t rows = h * texture->depth, pipe_bank = 0;
     if (mode) {
         pipe_bank = t[0] & 255;

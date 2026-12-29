@@ -1872,6 +1872,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                             if (z == 2)
                                 step = 128 - step;
                             blue += filter == 1 ? (x >= 8 ? 128 : 0) : step;
+                            if (z == 3 || z == 4)
+                                blue = z == 3 && x < 8 ? 162 : 98;
                         }
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
                         if (wrap >= 4 && wrap < 12) {
@@ -6883,6 +6885,39 @@ static void submit_graphics(enum graphics_feature feature)
         image[0x5C] = 3;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         fprintf(stderr, "2D array: 256 pixels matched across two layers\n");
+        filtered[10] = (DATA + sizeof image - 0x1800) >> 8;
+        memcpy(image + sizeof image - 0x1000, image + 0x2800, 0x800);
+        for (unsigned y = 0; y < 8; y++) {
+            for (unsigned x = 0; x < 8; x++) {
+                uint32_t pixel = 0xFF620000u | (y << 13) | (x << 5);
+                memcpy(image + sizeof image - 0x800 + y * 256 + x * 4, &pixel, 4);
+            }
+        }
+        for (unsigned first = 1; first <= 2; first++) {
+            filtered[14] = (first << 16) | 2;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            image[0x70] = first + 2;
+            rc = in_child(run_it, &a, out, sizeof out);
+            fprintf(stderr, "array layers %u..2: %s\n", first, out);
+            CHECK_EQ(rc, 33);
+        }
+        image[0x70] = 0;
+        filtered[14] = (1 << 16) | 3;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "guest texture read failed"));
+        filtered[14] = (1 << 16) | 2 | (1 << 13);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "reserved bits"));
+        filtered[14] = (1 << 16) | 2 | (1u << 31);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "reserved bits"));
+        filtered[10] = 0xFFFFFFFFu;
+        filtered[11] |= 255;
+        filtered[14] = (1 << 16) | 2;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "texture address overflow"));
+        filtered[10] = sample[10];
+        filtered[11] = sample[11];
         filtered[14] = (2 << 16) | 1;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "BASE_ARRAY exceeds last slice"));
