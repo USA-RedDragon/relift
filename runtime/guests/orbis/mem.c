@@ -1642,10 +1642,15 @@ bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n)
     return ok;
 }
 
-bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n)
+bool rl_orbis_compute_view_readable_locked(uint64_t addr, size_t n)
 {
     return image_gpu_access_locked(addr, n, RL_ORBIS_PROT_GPU_READ) &&
-           rl_orbis_guest_accessible(addr, n, RL_VM_R) && rl_orbis_read(addr, dst, n);
+           rl_orbis_guest_accessible(addr, n, RL_VM_R) && mapped_range(addr, n, true);
+}
+
+bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n)
+{
+    return rl_orbis_compute_view_readable_locked(addr, n) && !rl_vm_kernel_read_checked(&g_vm, dst, addr, n);
 }
 
 bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n)

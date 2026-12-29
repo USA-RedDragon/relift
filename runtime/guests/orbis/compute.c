@@ -429,8 +429,22 @@ static bool record_grid(const job *j, rlvk_handle cmd, const rl_orbis_pm4_dispat
     return true;
 }
 
+enum image_page { IMAGE_GAP, IMAGE_INPUT, IMAGE_OUTPUT, IMAGE_TABLE };
+enum { IMAGE_MIN_PAGES = 64, IMAGE_HINT_PAGES = 256, VIEW_READ_ONLY = 0, VIEW_IMAGE_STORE_ONLY = 2 };
+
+static void upload_pages(uint8_t *dst, const uint8_t *src, size_t n, const uint8_t *pages)
+{
+    if (!pages) {
+        memcpy(dst, src, n);
+        return;
+    }
+    for (size_t i = 0; i < n; i += RL_ORBIS_PAGE)
+        if (pages[i / RL_ORBIS_PAGE] != IMAGE_GAP)
+            memcpy(dst + i, src + i, RL_ORBIS_PAGE);
+}
+
 static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
-                    const uint32_t *abi, const void *memory, rlvk_handle *cmd)
+                    const uint32_t *abi, const void *memory, const uint8_t *pages, rlvk_handle *cmd)
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
@@ -446,7 +460,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         size_t n = i ? k->bytes : abi_bytes(k);
         if (!rl_vkdev_buf_make(v, &j->buf[i], n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
             return false;
-        memcpy(j->buf[i].map, i ? memory : abi, n);
+        upload_pages(j->buf[i].map, i ? memory : abi, n, i ? pages : NULL);
         if (!j->buf[i].coherent) {
             rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
                                                .memory = j->buf[i].memory,
@@ -534,12 +548,13 @@ typedef struct compute_output {
 } compute_output;
 
 static bool collect_output(const rl_orbis_compute *k, uint32_t *abi, const uint8_t *before, const uint8_t *after,
-                           compute_output *output)
+                           const uint8_t *pages, compute_output *output)
 {
     size_t first = k->bytes, end = 0;
     for (size_t off = 0; off < k->bytes;) {
         size_t size = k->bytes - off < RL_ORBIS_PAGE ? k->bytes - off : RL_ORBIS_PAGE;
-        if (memcmp(before + off, after + off, size)) {
+        if ((!pages || pages[off / RL_ORBIS_PAGE] != IMAGE_GAP) &&
+            memcmp(before + off, after + off, size)) {
             if (k->view_abi == 2 && !abi[VIEW_WORDS + off / RL_ORBIS_PAGE]) {
                 abi[ABI_FAULT] |= VIEW_INPUT_STORE;
                 return false;
@@ -562,7 +577,7 @@ static bool collect_output(const rl_orbis_compute *k, uint32_t *abi, const uint8
 }
 
 static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory,
-                    compute_output *output)
+                    const uint8_t *pages, compute_output *output)
 {
     const rlvk_dev *v = rl_vkdev();
     if (!v || rl_vkdev_lost())
@@ -573,7 +588,7 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
     j->v = v;
     rlvk_handle cmd;
     bool ok = false;
-    if (prepare(j, k, d, abi, memory, &cmd)) {
+    if (prepare(j, k, d, abi, memory, pages, &cmd)) {
         rlvk_submit_info sub = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
         rl_vkdev_guest_queue_lock();
         rlvk_result result = rl_vkdev_result(v->checked_QueueSubmit(v->guest_queue, 1, &sub, j->fence));
@@ -587,7 +602,7 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
                 memcpy(abi, j->buf[0].map, (k->view_abi ? VIEW_WORDS : ABI_WORDS) * sizeof *abi);
                 rl_vkdev_read_end();
                 if (!abi[ABI_FAULT] && rl_vkdev_read_begin(v, &j->buf[1]) == RLVK_SUCCESS) {
-                    ok = collect_output(k, abi, memory, j->buf[1].map, output);
+                    ok = collect_output(k, abi, memory, j->buf[1].map, pages, output);
                     rl_vkdev_read_end();
                 }
             }
@@ -957,6 +972,56 @@ static bool image_input_page(compute_span span, uint64_t page)
     return page < span.hi && span.lo < page + RL_ORBIS_PAGE;
 }
 
+static bool read_image_pages(const rl_orbis_pm4 *p, uint64_t lo, uint8_t *memory, const uint8_t *pages,
+                             size_t count, bool gaps)
+{
+    for (size_t i = 0; i < count;) {
+        size_t first = i++;
+        while (i < count && pages[i] == pages[first])
+            ++i;
+        if (pages[first] == IMAGE_TABLE || (pages[first] == IMAGE_GAP) != gaps)
+            continue;
+        size_t off = first * RL_ORBIS_PAGE;
+        if (!p->read(lo + off, memory + off, (i - first) * RL_ORBIS_PAGE))
+            return false;
+    }
+    return true;
+}
+
+static bool stage_image(const rl_orbis_pm4 *p, uint64_t lo, uint8_t *memory, uint32_t *rights,
+                        uint8_t *pages, size_t count, const compute_span descriptor[2], const compute_span image[2])
+{
+    size_t hints = 0;
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t at = lo + i * RL_ORBIS_PAGE;
+        if (image_input_page(descriptor[0], at) || image_input_page(descriptor[1], at)) {
+            pages[i] = IMAGE_TABLE;
+            uint8_t *table = memory + i * RL_ORBIS_PAGE;
+            if (!p->read(at, table, RL_ORBIS_PAGE))
+                return false;
+            for (size_t off = 0; off + 8 <= RL_ORBIS_PAGE && hints < IMAGE_HINT_PAGES; off += 4) {
+                uint64_t value;
+                memcpy(&value, table + off, sizeof value);
+                if (value < lo || (value - lo) / RL_ORBIS_PAGE >= count)
+                    continue;
+                size_t page = (size_t)((value - lo) / RL_ORBIS_PAGE);
+                for (size_t j = page; j < count && j <= page + 1 && hints < IMAGE_HINT_PAGES; ++j)
+                    if (pages[j] == IMAGE_GAP) {
+                        pages[j] = IMAGE_INPUT;
+                        ++hints;
+                    }
+            }
+        } else if (image_input_page(image[0], at)) {
+            pages[i] = IMAGE_INPUT;
+        } else if (image_input_page(image[1], at)) {
+            pages[i] = IMAGE_OUTPUT;
+        }
+    }
+    for (size_t i = 0; i < count; ++i)
+        rights[i] = pages[i] == IMAGE_INPUT || pages[i] == IMAGE_TABLE ? VIEW_READ_ONLY : VIEW_IMAGE_STORE_ONLY;
+    return read_image_pages(p, lo, memory, pages, count, false);
+}
+
 /** @brief Each attempt uploads the original affine window and a fresh ABI.
  * Failed stores and atomics never reach the saved input.
  */
@@ -1116,14 +1181,23 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             break;
         }
         memory = next;
+        size_t count = (size_t)(hi - lo) / RL_ORBIS_PAGE;
+        uint8_t *staged = NULL;
+        if (!window.bytes && image[1].hi && count >= IMAGE_MIN_PAGES && p->read == rl_orbis_compute_view_read_locked &&
+            rl_orbis_compute_view_readable_locked(lo, (size_t)(hi - lo)))
+            staged = calloc(count, 1);
+        if (staged && !stage_image(p, lo, memory, abi + VIEW_WORDS, staged, count, descriptor, image)) {
+            free(staged);
+            break;
+        }
         uint64_t old_end = window.base + window.bytes;
-        if (lo < window.base) {
+        if (!staged && lo < window.base) {
             size_t prefix = (size_t)(window.base - lo);
             memmove(memory + prefix, memory, window.bytes);
             if (!p->read(lo, memory, prefix))
                 break;
         }
-        if (hi > old_end && !p->read(old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
+        if (!staged && hi > old_end && !p->read(old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
             break;
         for (unsigned i = 0; i < 2; ++i)
             if (descriptor[i].hi)
@@ -1139,7 +1213,17 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
         compute_output output = { 0 };
-        if (execute(&window, d, abi, memory, &output)) {
+        bool completed = execute(&window, d, abi, memory, staged, &output);
+        if (staged && !completed && abi[ABI_FAULT] && !rl_vkdev_lost()) {
+            bool filled = read_image_pages(p, lo, memory, staged, count, true);
+            free(staged);
+            abi[ABI_FAULT] = 0;
+            if (!filled)
+                break;
+            continue;
+        }
+        free(staged);
+        if (completed) {
             ok = true;
             const uint8_t *before = memory + output.offset;
             uint64_t dst = lo + output.offset;
