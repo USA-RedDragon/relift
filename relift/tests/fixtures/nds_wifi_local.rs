@@ -254,8 +254,29 @@ fn dsi_lifted_guests_exchange_loopback_frames() {
         std::fs::create_dir_all(path).expect("private netpair export directory");
         let a = build(&root.join("a"), false, 0x3456, 0x129D);
         let b = build(&root.join("b"), true, 0x9876, 0xFAD2);
-        std::fs::copy(a, path.join("send")).expect("copy authored sender");
-        std::fs::copy(b, path.join("listen")).expect("copy authored listener");
+        for (source, name) in [(a, "send"), (b, "listen")] {
+            let target = path.join(name);
+            let bytes = std::fs::read(&source).expect("read authored Wi-Fi peer");
+            let mode = std::fs::metadata(source)
+                .expect("read authored Wi-Fi peer permissions")
+                .permissions();
+            relift_cache::write_if_changed(&target, &bytes).expect("export authored Wi-Fi peer");
+            std::fs::set_permissions(&target, mode)
+                .expect("preserve exported Wi-Fi peer permissions");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_ne!(
+                    std::fs::metadata(target)
+                        .expect("read exported Wi-Fi peer permissions")
+                        .permissions()
+                        .mode()
+                        & 0o100,
+                    0,
+                    "exported Wi-Fi peer {name} is not executable by its owner"
+                );
+            }
+        }
         return;
     }
     if let Some(role) = std::env::var_os("RELIFT_TEST_NDS_WIFI_ROLE") {
