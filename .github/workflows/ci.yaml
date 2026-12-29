@@ -779,6 +779,10 @@ jobs:
         if: startsWith(matrix.part, 'rest-')
         run: bash scripts/ci/clang-profile-preflight.sh
 
+      - name: Verify the macOS profile SDK link on Linux
+        if: matrix.part == 'rest-1'
+        run: bash scripts/ci/clang-profile-preflight-test.sh
+
       - name: Install wabt's wat2wasm for the WebAssembly threads test
         if: matrix.part == 'wasm'
         run: scripts/ci/apt-install.sh wabt
