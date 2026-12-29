@@ -100,10 +100,9 @@ static bool depth_target(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis
     return true;
 }
 
-static bool index_alias(const rl_orbis_pm4_draw *d, const rl_orbis_attachment *image)
+static bool input_alias(uint64_t base, uint64_t bytes, const rl_orbis_attachment *image)
 {
-    uint64_t end = d->index_addr + (uint64_t)d->count * d->index_stride;
-    return d->index_addr < image->address + (uint64_t)image->pitch * image->storage_rows && image->address < end;
+    return base < image->address + (uint64_t)image->pitch * image->storage_rows && image->address < base + bytes;
 }
 
 static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *input)
@@ -173,6 +172,7 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     rl_orbis_draw_programs pair = { .vertex = vs->spv, .vertex_bytes = vs->spv_bytes, .pixel = ps->spv,
                                     .pixel_bytes = ps->spv_bytes, .device = rl_vkdev() };
     uint32_t abi[2][36] = { 0 };
+    uint64_t input_base = d.index_addr, input_bytes = (uint64_t)d.count * d.index_stride;
     if (rl_orbis_pm4_reg(p, 0x2c4b) != vs->user_sgprs << 1)
         return rl_orbis_pm4_fail(p, k, "CI VS user SGPR count or control");
     if (vs->user_sgprs) {
@@ -183,9 +183,10 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
             return rl_orbis_pm4_fail(p, k, "CI fetch shader not linked at immutable target");
         if (d.index_stride || desc >> 16 != 16 || format != 0x77fac || (raw & 3) || d.count > records || d.count > UINT32_MAX / 16)
             return rl_orbis_pm4_fail(p, k, "CI fetch requires auto indices and linear XYZW float records");
-        uint64_t base = raw | ((uint64_t)(desc & 0xffff) << 32);
+        input_base = raw | ((uint64_t)(desc & 0xffff) << 32);
         pair.raw_bytes = d.count * 16;
-        if (!rl_orbis_guest_accessible(base, pair.raw_bytes, RL_VM_R))
+        input_bytes = pair.raw_bytes;
+        if (!rl_orbis_guest_accessible(input_base, pair.raw_bytes, RL_VM_R))
             return rl_orbis_pm4_fail(p, k, "unreadable CI vertex buffer");
         abi[0][34] = raw;
         abi[0][35] = desc & 0xffff;
@@ -221,8 +222,8 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     }
     if (!depth_target(p, k, &d))
         return false;
-    if (d.depth.test && (pair.texture || pair.raw_bytes ||
-        (d.index_stride && (index_alias(&d, &d.color[0].image) || index_alias(&d, &d.depth.image)))))
+    if (d.depth.test && (pair.texture || (input_bytes &&
+        (input_alias(input_base, input_bytes, &d.color[0].image) || input_alias(input_base, input_bytes, &d.depth.image)))))
         return rl_orbis_pm4_fail(p, k, "unsupported CI depth draw with additional resources");
     return rl_orbis_draw_linear_ci(&pair, p, k, &d);
 }

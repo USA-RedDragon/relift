@@ -34,6 +34,9 @@ enum Scene {
     Depth,
     DepthIndexed,
     DepthIndexAlias,
+    DepthFetch,
+    DepthFetchAlias,
+    ColorFetchAlias,
     DepthCompare,
     DepthReadOnly,
 }
@@ -443,6 +446,9 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
         Scene::Depth
             | Scene::DepthCompare
             | Scene::DepthReadOnly
+            | Scene::DepthFetch
+            | Scene::DepthFetchAlias
+            | Scene::ColorFetchAlias
             | Scene::DepthIndexed
             | Scene::DepthIndexAlias
     ) {
@@ -673,7 +679,10 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                 0,
             ]);
         }
-        if scene == Scene::Fetch {
+        if matches!(
+            scene,
+            Scene::Fetch | Scene::DepthFetch | Scene::DepthFetchAlias | Scene::ColorFetchAlias
+        ) {
             words(
                 0x100,
                 &[
@@ -687,7 +696,11 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                 0xc0077600,
                 0x4b,
                 6 << 1,
-                attributes + 0x600,
+                match scene {
+                    Scene::DepthFetchAlias => depth + 4,
+                    Scene::ColorFetchAlias => pixels + 4,
+                    _ => attributes + 0x600,
+                },
                 16 << 16,
                 3,
                 0x77fac,
@@ -700,6 +713,9 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
             Scene::Depth
                 | Scene::DepthCompare
                 | Scene::DepthReadOnly
+                | Scene::DepthFetch
+                | Scene::DepthFetchAlias
+                | Scene::ColorFetchAlias
                 | Scene::DepthIndexed
                 | Scene::DepthIndexAlias
         ) {
@@ -2048,6 +2064,17 @@ fn ps4_gnm_depth_index_alias() {
 }
 
 #[test]
+fn ps4_gnm_depth_fetch() {
+    show(Scene::DepthFetch);
+}
+
+#[test]
+fn ps4_gnm_depth_fetch_alias() {
+    show(Scene::DepthFetchAlias);
+    show(Scene::ColorFetchAlias);
+}
+
+#[test]
 fn ps4_gnm_depth_compare() {
     show(Scene::DepthCompare);
 }
@@ -2116,6 +2143,9 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Depth => "ps4-depth",
         Scene::DepthIndexed => "ps4-depth-indexed",
         Scene::DepthIndexAlias => "ps4-depth-index-alias",
+        Scene::DepthFetch => "ps4-depth-fetch",
+        Scene::DepthFetchAlias => "ps4-depth-fetch-alias",
+        Scene::ColorFetchAlias => "ps4-color-fetch-alias",
         Scene::DepthCompare => "ps4-depth-compare",
         Scene::DepthReadOnly => "ps4-depth-read-only",
     });
@@ -2177,7 +2207,12 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
             relift_build::skip_test(&format!("native PS4 host requirements: {log}"));
             return Vec::new();
         }
-        if cmd.contains(&"run") && scene == Scene::DepthIndexAlias {
+        if cmd.contains(&"run")
+            && matches!(
+                scene,
+                Scene::DepthIndexAlias | Scene::DepthFetchAlias | Scene::ColorFetchAlias
+            )
+        {
             assert!(
                 !out.status.success()
                     && log.contains("unsupported CI depth draw with additional resources"),
@@ -2212,7 +2247,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         .filter(|(i, p)| {
             let x = *i as u32 % WIDTH;
             let y = *i as u32 / WIDTH;
-            let sample_x = if scene == Scene::Fetch {
+            let sample_x = if matches!(scene, Scene::Fetch | Scene::DepthFetch) {
                 WIDTH - 1 - x
             } else {
                 x
@@ -2222,11 +2257,10 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
             let expected = match (red, scene) {
                 (_, Scene::CullFront) if x >= WIDTH / 2 => [0, 0, 0],
                 (_, Scene::CullBack) if x < WIDTH / 2 => [0, 0, 0],
-                (_, Scene::Depth | Scene::DepthReadOnly | Scene::DepthIndexed)
-                    if (x, y) == (21, 11) =>
-                {
-                    [0, 0, 0]
-                }
+                (
+                    _,
+                    Scene::Depth | Scene::DepthReadOnly | Scene::DepthIndexed | Scene::DepthFetch,
+                ) if (x, y) == (21, 11) => [0, 0, 0],
                 (true, Scene::DepthReadOnly) => [0, 255, 0],
                 (true, Scene::DepthCompare) => {
                     let reference = (x / (WIDTH / 24)) % 3;
