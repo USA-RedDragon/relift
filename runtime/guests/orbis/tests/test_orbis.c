@@ -551,6 +551,39 @@ TEST(orbis_ps5_ampr_reset_after_two_wide_writes_preserves_the_binding)
     CHECK_EQ(memcmp(before + 3, after + 3, 12), 0);
 }
 
+TEST(orbis_ps5_ampr_write_address_encodes_the_full_mapped_target)
+{
+    const rl_orbis_hle *write = ampr_import("j0+3uJMxYJY");
+    CHECK(write != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint64_t high = (UINT64_C(1) << 36) | DATA;
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(rl_orbis_map_fixed(high, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t buf = DATA + 0x100, slot = DATA + 0x378;
+    const uint32_t obj[] = {0, 0, 0, 40, buf, 0};
+    CHECK(rl_orbis_write(DATA, obj, sizeof obj));
+    const uint64_t other = high + 0x378;
+    rl_st64(rl_orbis_mem(), slot, 11);
+    rl_st64(rl_orbis_mem(), other, 22);
+    rl_orbis_call k = { .a = { DATA, other, 2 } };
+    CHECK_EQ(write->fn(&k), 0);
+    k.a[2] = 0x81234565;
+    CHECK_EQ(write->fn(&k), 0);
+    k.a[1] = slot;
+    CHECK_EQ(write->fn(&k), 0);
+    k.a[2] = 2;
+    CHECK_EQ(write->fn(&k), 0);
+    const uint32_t expected[] = {0x00102105, slot, 0x00105205, slot, 0x2048d159,
+                                 0x5205, slot, 0x2048d159, 0x2105, slot};
+    uint32_t actual[10];
+    CHECK(rl_orbis_read(buf, actual, sizeof actual));
+    CHECK_EQ(memcmp(actual, expected, sizeof expected), 0);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 4), sizeof expected);
+    CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 8), 4);
+    CHECK_EQ(rl_orbis_ld64(slot), 11);
+    CHECK_EQ(rl_orbis_ld64(other), 22);
+}
+
 TEST(orbis_ps5_ampr_write_address_appends_without_executing)
 {
     const rl_orbis_hle *write = ampr_import("j0+3uJMxYJY");
@@ -571,6 +604,7 @@ TEST(orbis_ps5_ampr_write_address_appends_without_executing)
     CHECK_EQ((uint32_t)rl_orbis_ld64(DATA + 4), 0);
     CHECK_EQ((uint32_t)rl_orbis_ld64(buf), 0xa5a5a5a5u);
     CHECK_EQ(write->fn(&k), 0);
+    CHECK_EQ(rl_orbis_map_fixed(UINT64_C(0x634564000), RL_ORBIS_PAGE, RL_ORBIS_PROT_WRITE), 0);
     k.a[1] = UINT64_C(0x634567890);
     k.a[2] = 3;
     CHECK_EQ(write->fn(&k), 0);
@@ -3323,6 +3357,8 @@ TEST(orbis_ps5_ampr_stops_for_unmeasured_write_operands)
     ampr_guard_case(g, name);
     g.args[3] = 0;
     g.reason = "unsupported target address";
+    g.args[1] = (UINT64_C(1) << 48) | (DATA + 0x400);
+    ampr_guard_case(g, name);
     g.args[1] = UINT64_C(1) << 35;
     ampr_guard_case(g, name);
     g.args[1] = 0;

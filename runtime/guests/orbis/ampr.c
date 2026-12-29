@@ -142,7 +142,7 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
         return 0;
     if ((uint32_t)k->a[3])
         write_stop(k, "unsupported write mode");
-    if (!addr || (addr & 3) || addr >> 35)
+    if (!addr || (addr & 3) || addr >> 48 || !rl_orbis_guest_accessible(addr, 8, RL_VM_W))
         write_stop(k, "unsupported target address");
     const bool inlined = value <= 3;
     if (!inlined && (value < UINT32_C(0x10000000) || value >= UINT32_C(0xf0000000)))
