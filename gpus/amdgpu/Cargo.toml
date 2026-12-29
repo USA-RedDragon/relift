@@ -25,3 +25,7 @@ workspace = true
 [lib]
 doctest = false
 test = false
+
+[[example]]
+name = "orbis-pixel-arithmetic"
+path = "../../runtime/guests/orbis/tests/pixel_arithmetic.rs"

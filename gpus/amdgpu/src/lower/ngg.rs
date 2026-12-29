@@ -128,6 +128,7 @@ pub(super) fn lower(
     p: &[Inst],
     o: &Options,
     packed: Option<u32>,
+    all_params: bool,
 ) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
         || o.workgroup.is_some()
@@ -269,7 +270,10 @@ pub(super) fn lower(
                     }
                 }
                 parameters |= 1 << index;
-                if index == 0 {
+                if index == 0 || all_params {
+                    if index != 0 && mask != 15 {
+                        return unsupported(i, "NGG additional parameters require all channels");
+                    }
                     vertex.push(*i);
                 }
             }

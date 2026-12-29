@@ -201,7 +201,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER))))
+        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
@@ -305,7 +305,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned ps = pair->pixel->requirements;
     unsigned multiplier = RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
     unsigned sample = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
-    bool early = !kill && (ps == multiplier || ps == sample) && pair->pixel->color_format == 4 &&
+    bool early = !kill && (ps == multiplier || ps == sample || (ps & RL_ORBIS_PS_ARITHMETIC)) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
@@ -338,6 +338,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         /** @brief Mesa gfx103.json and radv_shader_graphics.c: PARAM0 offset
          * zero, PARAM1 offset one, perspective center enabled only. */
         uint32_t gs = pair->vertex->requirements, ps = pair->pixel->requirements;
+        unsigned ngg_params = stage == 2 ? 1 + ((gs & RL_ORBIS_GS_EXTRA_PARAMS) >> 8) : 0;
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
@@ -349,6 +350,20 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
             single_sample_state(p, pair, false);
             ps &= ~(RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP);
         }
+        bool arithmetic = (ps & RL_ORBIS_PS_ARITHMETIC) != 0;
+        if (arithmetic) {
+            const uint32_t allowed = RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DECLARED_PARAMS |
+                                     RL_ORBIS_PS_LAST_EXTRA_PARAM | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 |
+                                     RL_ORBIS_PS_PARAM0_ZW;
+            if ((pair->pixel->requirements & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
+                !(ps & RL_ORBIS_PS_PERSP_PARAM0) || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+                pair->pixel->color_format != 4 || pair->pixel->ps_input_addr != 2) {
+                issue(pair, "PS arithmetic requirements");
+            } else {
+                single_sample_state(p, pair, false);
+                ps &= ~(RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP);
+            }
+        }
         unsigned declared = (ps & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         unsigned last = (ps & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
         if ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
@@ -356,13 +371,29 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
             ps &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
             if (!declared || !(ps & RL_ORBIS_PS_PERSP_PARAM0) ||
                 (last && last < 2) || last >= declared || ((ps & RL_ORBIS_PS_PARAM1) && declared < 2) ||
-                (pair->pixel->ps_input_addr & ~0xDF80u) != 2 || rl_orbis_pm4_reg(p, 0xA1B8))
+                (pair->pixel->ps_input_addr & ~0xDF80u) != 2 ||
+                (rl_orbis_pm4_reg(p, 0xA1B8) & (arithmetic ? ~(1u << 24) : UINT32_MAX)))
                 issue(pair, "extended center launch");
-            if (last && (stage != 3 || !(gs & RL_ORBIS_VS_DENSE_PARAMS) || ((gs >> 8) & 63) <= last + 1))
+            if (last && (stage == 2 ? !arithmetic || ngg_params <= last :
+                                      !(gs & RL_ORBIS_VS_DENSE_PARAMS) || ((gs >> 8) & 63) <= last + 1))
                 issue(pair, "missing dense VS parameters");
-            for (unsigned i = 2; i <= last; i++)
-                if (rl_orbis_pm4_reg(p, 0xA191 + i) != i)
-                    issue(pair, "extended SPI_PS_INPUT_CNTL");
+            for (unsigned i = 2; i <= last; i++) {
+                if (rl_orbis_pm4_reg(p, 0xA191 + i) != i) {
+                    char field[32];
+                    snprintf(field, sizeof field, "SPI_PS_INPUT_CNTL_%u", i);
+                    issue(pair, field);
+                }
+            }
+            if (arithmetic && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1))) {
+                const rl_orbis_graphics *v = pair->vertex;
+                if (!v->param_spv || v->param_spv_bytes < 20 || v->param_spv_bytes % 4 || v->param_spv[0] != 0x07230203) {
+                    issue(pair, "missing NGG parameter module");
+                    if (v->param_error)
+                        issue(pair, v->param_error);
+                } else {
+                    pair->use_param_spv = true;
+                }
+            }
         }
         uint32_t projected = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0;
         uint32_t texture = RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
@@ -431,7 +462,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         if (param != !!mode || (!param && ((ps & RL_ORBIS_PS_PARAM0_ZW) || (gs & RL_ORBIS_GS_PARAM0_ZW))))
             issue(pair, "mismatched PARAM0 stages");
         bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
-        if (second && (!param || stage != 3 || !(gs & RL_ORBIS_VS_PARAM1)))
+        if (second && (!param || (stage == 2 ? !arithmetic || ngg_params < 2 : !(gs & RL_ORBIS_VS_PARAM1))))
             issue(pair, "PARAM1 missing");
         if (param) {
             if ((stage == 2 && !(gs & RL_ORBIS_GS_VERTEX_PASSTHROUGH)) || (ps & ~(mode | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1)) ||

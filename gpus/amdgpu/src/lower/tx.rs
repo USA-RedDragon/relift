@@ -2107,11 +2107,22 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             ) || i.words() == 1
                 && (i.name() == "V_MUL_F32"
                     && i.encoding().name == "ENC_VOP2"
-                    && i.raw[0] & 511 < o.user_sgprs
+                    && (i.raw[0] & 511 < o.user_sgprs
+                        || o.color_format == 4 && i.raw[0] & 256 != 0)
+                    || o.color_format == 4
+                        && i.name() == "V_MAC_F32"
+                        && i.encoding().name == "ENC_VOP2"
+                        && i.raw[0] & 256 != 0
                     || i.name() == "V_CNDMASK_B32"
                     || i.encoding().name == "ENC_VOPC"
                         && i.name().starts_with("V_CMP_")
                         && (i.name().ends_with("_U32") || i.name().ends_with("_I32")))
+                || o.color_format == 4
+                    && i.name() == "V_MAC_F32"
+                    && i.encoding().name == "ENC_VOP3"
+                    && i.raw[0] >> 8 & 0x7f == 0
+                    && i.raw[1] >> 17 == 1
+                    && i.raw[1] & 256 != 0
                 || o.combined_sampler
                     && (i.name() == "S_WAITCNT"
                         || size && matches!(i.name(), "IMAGE_GET_RESINFO" | "V_CVT_F32_I32")

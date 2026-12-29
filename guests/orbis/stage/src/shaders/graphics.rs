@@ -33,10 +33,13 @@ struct Variant {
     tables: Option<tables::Tables>,
 }
 
+type NggParameters = Result<Vec<u32>, String>;
+
 #[derive(Default)]
 pub(super) struct Catalog {
     entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
+    ngg_parameters: BTreeMap<(Vec<u32>, u32), NggParameters>,
 }
 
 /// Mesa c2d46a57 gfx103.json:4383–4390,14148–14156,14226–14240.
@@ -479,18 +482,43 @@ impl Catalog {
             const RAW_BUFFER: u32 = 4;
             let options = Options::graphics(Stage::Geometry, inputs, 0);
             let mut tables = None;
-            let (spv, raw) = if program.iter().any(|i| i.name() == "S_LOAD_DWORDX4")
+            let normalized = if program.iter().any(|i| i.name() == "S_LOAD_DWORDX4")
                 && program
                     .iter()
                     .any(|i| i.name().starts_with("BUFFER_LOAD_FORMAT_"))
             {
                 let (table, body) = tables::normalize(&code, inputs)?;
                 tables = Some(table);
-                relift_gpu_amdgpu::lower::lower_ngg_packed(&body, &options, table.count)
+                body
             } else {
-                relift_gpu_amdgpu::lower::lower_ngg_window(&program, &options)
+                program
+            };
+            let packed = tables.map(|table| table.count);
+            let (spv, raw) = if let Some(count) = packed {
+                relift_gpu_amdgpu::lower::lower_ngg_packed(&normalized, &options, count)
+            } else {
+                relift_gpu_amdgpu::lower::lower_ngg_window(&normalized, &options)
             }
             .map_err(|e| e.to_string())?;
+            if extra != 0 {
+                self.ngg_parameters
+                    .entry((code.clone(), users))
+                    .or_insert_with(|| {
+                        let (param_spv, param_raw) =
+                            relift_gpu_amdgpu::lower::lower_ngg_parameters(
+                                &normalized,
+                                &options,
+                                packed,
+                            )
+                            .map_err(|err| err.to_string())?;
+                        if param_raw != raw {
+                            return Err(
+                                "NGG parameter module changed the raw buffer binding".into()
+                            );
+                        }
+                        Ok(param_spv)
+                    });
+            }
             for wave in [32, 64] {
                 let key = Variant {
                     stage: 2,
@@ -630,7 +658,38 @@ impl Catalog {
             } else {
                 None
             };
-        let requirements = if multiplier.is_some() {
+        let arithmetic = colour == 4
+            && persp
+            && !flat
+            && sample.is_none()
+            && multiplier.is_none()
+            && program
+                .iter()
+                .any(|i| matches!(i.name(), "V_MUL_F32" | "V_MAC_F32"));
+        let requirements = if arithmetic {
+            if inputs != 2
+                || mode != 0xc0000
+                || !(1..=31).contains(&declared)
+                || ctx[&0x1b8] & !(1 << 24) != 0
+            {
+                return Err("PS arithmetic launch".into());
+            }
+            let start = program
+                .iter()
+                .position(|i| !matches!(i.name(), "S_INST_PREFETCH" | "S_NOP"))
+                .unwrap_or(program.len());
+            let [first, body @ .., export, end] = &program[start..] else {
+                return Err("incomplete arithmetic pixel program".into());
+            };
+            if first.raw[0] != 0xbefc0300 | users {
+                return Err("arithmetic pixel primitive mask".into());
+            }
+            let flags = pixel::arithmetic(body, export, end)?;
+            if ((flags >> 24) & 31).max(u32::from(flags & 0x20000 != 0)) >= declared {
+                return Err("PS interpolation count".into());
+            }
+            flags | (declared << 19)
+        } else if multiplier.is_some() {
             256 | 128 | 262144 | 8192
         } else if extended {
             if joined.is_some() || ctx[&0x1b8] != 0 {
@@ -668,7 +727,8 @@ impl Catalog {
                 .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
         };
         let second = requirements & 0x20000 != 0;
-        if !extended
+        if !arithmetic
+            && !extended
             && (flat || persp)
             && (requirements >> 24 != 0
                 || declared != 1 + u32::from(second)
@@ -850,8 +910,20 @@ impl Catalog {
             return Ok(("NULL", 0));
         }
         let mut rows = String::new();
+        let use_ngg_parameters = self.entries.keys().any(|key| {
+            key.stage == 1
+                && key.requirements & (1 << 30) != 0
+                && key.requirements & (0x20000 | (31 << 24)) != 0
+        });
         for (i, (key, (source, spv))) in self.entries.iter().enumerate() {
-            for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)] {
+            let params = (use_ngg_parameters && key.stage == 2)
+                .then(|| self.ngg_parameters.get(&(key.code.clone(), key.users)))
+                .flatten();
+            for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)].into_iter().chain(
+                params
+                    .and_then(|res| res.as_ref().ok())
+                    .map(|words| ("ngg_param_spv", words)),
+            ) {
                 writeln!(c, "static const uint32_t {name}{i}[] = {{")?;
                 for row in words.chunks(8) {
                     for w in row {
@@ -884,9 +956,16 @@ impl Catalog {
             } else {
                 String::new()
             };
+            let param_spv = match params {
+                Some(Ok(_)) => format!(
+                    ", .param_spv = ngg_param_spv{i}, .param_spv_bytes = sizeof ngg_param_spv{i}"
+                ),
+                Some(Err(err)) => format!(", .param_error = {}", relift_guest::c_string(err)),
+                None => String::new(),
+            };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

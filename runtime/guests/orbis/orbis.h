@@ -289,6 +289,7 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_MULTIPLIER 262144u
 #define RL_ORBIS_PS_DECLARED_PARAMS (31u << 19)
 #define RL_ORBIS_PS_LAST_EXTRA_PARAM (31u << 24)
+#define RL_ORBIS_PS_ARITHMETIC (1u << 30)
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,
@@ -350,6 +351,10 @@ typedef struct rl_orbis_graphics {
     /** @brief Only formatted_fetch=2. Static catalog C compiles against this header;
      * earlier designated initializers supply NULL, not a serialized record of a different size. */
     const rl_orbis_vertex_tables *tables;
+    /** @brief Alternate NGG vertex module retaining every dense parameter export. */
+    const uint32_t *param_spv;
+    size_t param_spv_bytes;
+    const char *param_error;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

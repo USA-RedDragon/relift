@@ -1101,6 +1101,185 @@ use relift_gpu_amdgpu::lower::Lower;
 use relift_gpu_amdgpu::{Decode, Isa};
 
 #[test]
+fn ps5_mac_vop2_and_vop3_round_and_clamp_after_accumulating() {
+    let cases = [
+        ("upper", [2.0f32, 1.0, 0.0], 2.0, 1.0),
+        ("lower", [-2.0, 1.0, 0.0], -2.0, 0.0),
+        ("one", [0.5, 1.0, 0.5], 1.0, 1.0),
+        ("positive zero", [0.0, 1.0, 0.0], 0.0, 0.0),
+        ("negative zero", [-0.0, 1.0, -0.0], -0.0, 0.0),
+        ("product above one", [2.0, 1.0, -1.5], 0.5, 0.5),
+        ("product below zero", [-0.5, 1.0, 0.75], 0.25, 0.25),
+        ("accumulator below zero", [1.0, 1.0, -0.5], 0.5, 0.5),
+        (
+            "positive infinity",
+            [f32::INFINITY, 1.0, 0.0],
+            f32::INFINITY,
+            1.0,
+        ),
+        (
+            "negative infinity",
+            [f32::NEG_INFINITY, 1.0, 0.0],
+            f32::NEG_INFINITY,
+            0.0,
+        ),
+        (
+            "NaN multiplicand",
+            [f32::from_bits(0x7fc0_1234), 1.0, 0.5],
+            f32::NAN,
+            f32::NAN,
+        ),
+        (
+            "NaN multiplier",
+            [1.0, f32::from_bits(0x7f80_4321), 0.5],
+            f32::NAN,
+            f32::NAN,
+        ),
+        (
+            "NaN accumulator",
+            [0.5, 1.0, f32::from_bits(0xffc0_2468)],
+            f32::NAN,
+            f32::NAN,
+        ),
+        (
+            "invalid product",
+            [0.0, f32::INFINITY, 0.5],
+            f32::NAN,
+            f32::NAN,
+        ),
+        (
+            "invalid sum",
+            [f32::INFINITY, 1.0, f32::NEG_INFINITY],
+            f32::NAN,
+            f32::NAN,
+        ),
+    ];
+    let bit_cases = [
+        ("input denormal A", [1, 0x7e80_0000, 0], 0, 0),
+        ("input denormal B", [0x7e80_0000, 1, 0], 0, 0),
+        (
+            "input denormal acc",
+            [0x0080_0000, 0x3f80_0000, 0x807f_ffff],
+            0x0080_0000,
+            0x0080_0000,
+        ),
+        (
+            "denormal product",
+            [0x0080_0000, 0x3f00_0000, 0x0080_0000],
+            0x0080_0000,
+            0x0080_0000,
+        ),
+        (
+            "denormal sum",
+            [0x0080_0001, 0x3f80_0000, 0x8080_0000],
+            0,
+            0,
+        ),
+        (
+            "negative denormal sum",
+            [0x8080_0001, 0x3f80_0000, 0x0080_0000],
+            0x8000_0000,
+            0,
+        ),
+        (
+            "positive fused residual",
+            [0x3f80_0001, 0x3f80_0001, 0xbf80_0002],
+            0,
+            0,
+        ),
+        (
+            "product tie to even",
+            [0x3f80_0001, 0x3fc0_0000, 0xbfc0_0000],
+            0x3480_0000,
+            0x3480_0000,
+        ),
+        (
+            "sum tie down to even",
+            [0x3f00_0000, 0x3f80_0000, 0x3300_0000],
+            0x3f00_0000,
+            0x3f00_0000,
+        ),
+        (
+            "sum tie up to even",
+            [0x3f00_0001, 0x3f80_0000, 0x3300_0000],
+            0x3f00_0002,
+            0x3f00_0002,
+        ),
+    ];
+    let vectors: Vec<_> = cases
+        .into_iter()
+        .map(|(name, src, plain, clamp)| {
+            (
+                name,
+                src.map(f32::to_bits),
+                plain.to_bits(),
+                clamp.to_bits(),
+            )
+        })
+        .chain(bit_cases)
+        .collect();
+    let mut wave = Wave::new();
+    wave.s[EXEC_LO as usize] = (1 << vectors.len()) - 1;
+    for (lane, &(_, [a, b, acc], _, _)) in vectors.iter().enumerate() {
+        wave.v[1][lane] = acc;
+        wave.v[2][lane] = a;
+        wave.v[3][lane] = b;
+    }
+    let mac3 = vop3(0x11f, 1, [v(2), v(3), 0]);
+    let mut clamped_mac3 = mac3.clone();
+    clamped_mac3[0] |= 1 << 15;
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    for (words, clamp) in [
+        (vop2(31, 1, v(2), 3), false),
+        (mac3, false),
+        (clamped_mac3, true),
+    ] {
+        let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        assert_eq!(p[0].name(), "V_MAC_F32");
+        assert_eq!(p[0].field("CLAMP").unwrap_or(0), u32::from(clamp));
+        o.dx10_clamp = if clamp { Some(false) } else { None };
+        let spv = Isa::Ps5.lower(&p, &o).expect("lower V_MAC_F32");
+        for dx10 in [false, true] {
+            o.dx10_clamp = Some(dx10);
+            let binary = Isa::Ps5
+                .lower(&p, &o)
+                .expect("lower V_MAC_F32 with known DX10_CLAMP");
+            if !clamp {
+                assert!(binary == spv, "DX10_CLAMP changed an unclamped MAC module");
+                if dx10 {
+                    continue;
+                }
+            }
+            spirv_val(&binary);
+            let out = run_module(&Module::parse(&binary), &wave);
+            for (lane, &(name, _, plain, saturated)) in vectors.iter().enumerate() {
+                let want = if clamp { saturated } else { plain };
+                let got = out.v[1][lane];
+                let context = format!(
+                    "{name}: {} CLAMP={clamp} DX10_CLAMP={dx10}",
+                    p[0].encoding().name
+                );
+                if f32::from_bits(want).is_nan() && !(clamp && dx10) {
+                    assert!(f32::from_bits(got).is_nan(), "{context}: {got:08x}");
+                } else {
+                    let want = if f32::from_bits(want).is_nan() {
+                        0
+                    } else {
+                        want
+                    };
+                    assert_eq!(got, want, "{context}");
+                }
+            }
+            assert_eq!(out.v[1][vectors.len()..], wave.v[1][vectors.len()..]);
+            assert_eq!(out.v[2], wave.v[2]);
+            assert_eq!(out.v[3], wave.v[3]);
+        }
+    }
+}
+
+#[test]
 fn ps5_refusal_names_the_target() {
     let mut o = options();
     o.wave64 = true;

@@ -252,7 +252,7 @@ pub fn lower_ngg_window(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, None)
+    ngg::lower(program, options, None, false)
 }
 
 /// Lower a normalized NGG stream, never an unproved guest stream.
@@ -273,7 +273,23 @@ pub fn lower_ngg_packed(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, Some(count))
+    ngg::lower(program, options, Some(count), false)
+}
+
+/// The same proven NGG stream, retaining every densely exported parameter.
+/// Packed input must already be normalized as for [`lower_ngg_packed`].
+pub fn lower_ngg_parameters(
+    program: &[Inst],
+    options: &Options,
+    packed: Option<u32>,
+) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
+    if options.stage != Stage::Geometry
+        || packed.is_some_and(|count| options.user_sgprs != 4 || !(1..=4).contains(&count))
+    {
+        return Err(LowerError::Unsupported("NGG parameter launch".into()));
+    }
+    validate_target(Isa::Ps5, program, options.stage)?;
+    ngg::lower(program, options, packed, true)
 }
 
 fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), LowerError> {

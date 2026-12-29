@@ -161,6 +161,23 @@ impl Tx {
         self.sel(tiny, sign, bits)
     }
 
+    /// Output CLAMP to 0..1. DX10_CLAMP turns NaN into zero, otherwise it stays NaN.
+    fn unit_clamp(&mut self, bits: u32) -> u32 {
+        let zero = self.cu(0);
+        let one = self.cu(0x3f80_0000);
+        let nan = self.is_nan(bits);
+        let above = self.testk(op::U_GREATER_THAN, bits, 0x3f80_0000);
+        let upper = self.sel(above, one, bits);
+        let negative = self.testk(op::U_GREATER_THAN, bits, 0x7fff_ffff);
+        let clamped = self.sel(negative, zero, upper);
+        let on_nan = if self.dx10_clamp == Some(true) {
+            zero
+        } else {
+            bits
+        };
+        self.sel(nan, on_nan, clamped)
+    }
+
     /// LLVM ISDOpcodes.h FMAD requires separately rounded operations;
     /// AMDGPU VOP3Instructions.td and SIInstructions.td select MAD and MAC.
     /// Mesa aco_optimizer.cpp:1117 substitutes MADMK and MADAK for MAD.
@@ -1643,7 +1660,14 @@ impl Tx {
         if integer_pack && get("OMOD") != 0 {
             return unsupported(i, "OMOD on packed integers");
         }
-        if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack {
+        let unit_clamp = vop3
+            && name == "V_MAC_F32"
+            && get("CLAMP") != 0
+            && abs | neg | get("OMOD") == 0
+            && self.flush
+            && !self.ieee
+            && self.dx10_clamp.is_some();
+        if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack && !unit_clamp {
             return unsupported(i, "CLAMP");
         }
         match name {
@@ -1920,6 +1944,9 @@ impl Tx {
                     }
                     if mad_double && !t.ieee && !t.output_denorm {
                         r = t.double_mad_result(r);
+                    }
+                    if unit_clamp {
+                        r = t.unit_clamp(r);
                     }
                     if half_scale {
                         let half = t.cu(0x3f00_0000);

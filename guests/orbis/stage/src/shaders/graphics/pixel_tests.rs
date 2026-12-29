@@ -1,5 +1,6 @@
 use super::Catalog;
 
+mod arithmetic_tests;
 mod multiplier_tests;
 
 #[test]

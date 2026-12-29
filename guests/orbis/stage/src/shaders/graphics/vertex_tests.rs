@@ -493,6 +493,45 @@ fn ngg_table_counts() {
 }
 
 #[test]
+fn ngg_packed_parameters_preserve_legacy_module_and_require_full_channels() {
+    for count in [1, 2, 4] {
+        let mut code = sized_table(count);
+        let partial = ngg_catalog(&code, 4, 2).unwrap();
+        assert!(
+            partial
+                .ngg_parameters
+                .values()
+                .next()
+                .unwrap()
+                .as_ref()
+                .unwrap_err()
+                .contains("NGG additional parameters require all channels")
+        );
+        let index = code.len() - 3;
+        code[index] = 0xf800021f;
+        code[index + 1] = 0x0b0a0b0a;
+        let full = ngg_catalog(&code, 4, 2).unwrap();
+        let old = &partial.entries.first_key_value().unwrap().1.1;
+        let legacy = &full.entries.first_key_value().unwrap().1.1;
+        assert_eq!(old, legacy);
+        let has_location_one = |words: &[u32]| {
+            words
+                .windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [30, 1])
+        };
+        assert!(!has_location_one(legacy));
+        assert!(has_location_one(
+            full.ngg_parameters
+                .values()
+                .next()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+        ));
+    }
+}
+
+#[test]
 fn ngg_rejects_missing_repeated_or_out_of_range_attribute_words() {
     let refuse = |code: &[u32], reason: &str| {
         let error = ngg_catalog(code, 4, 2).err().expect("refusal");

@@ -1817,7 +1817,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
-    req &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
+    req &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM | RL_ORBIS_PS_ARITHMETIC);
     bool projected_sample = (req & (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE)) ==
                             (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE);
     if (req & RL_ORBIS_PS_PROJECTED)
@@ -1939,6 +1939,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0 };
+    if (pair->use_param_spv) {
+        modules.vertex = pair->vertex->param_spv;
+        modules.vertex_bytes = pair->vertex->param_spv_bytes;
+    }
     if (!ngg && pair->vertex->requirements) {
         if (!(draw_features & RL_DRAW_VK12))
             return rl_orbis_pm4_fail(p, k, "VS requires Vulkan 1.2");

@@ -241,6 +241,102 @@ fn projected(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
     Ok(flags)
 }
 
+/// Straight-line products of perspective-center parameters. P1 and P2 may be
+/// scheduled apart, and a destination may replace I or J after its last use.
+/// Every operation is lane-local and EXEC stays the covered fragment.
+pub(super) fn arithmetic(body: &[Inst], export: &Inst, end: &Inst) -> Result<u32, String> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Lane {
+        Undefined,
+        First(u32),
+        Ready,
+        Packed,
+    }
+    if end.name() != "S_ENDPGM" || export.name() != "EXP" || export.raw[0] != 0xf8001c0f {
+        return Err("arithmetic pixel requires packed MRT0 FP16 DONE VM".into());
+    }
+    let mut lanes = [Lane::Undefined; 256];
+    let mut center = [true; 2];
+    let mut flags = 256;
+    let ready = |lanes: &[Lane; 256], reg: u32| lanes[reg as usize & 255] == Lane::Ready;
+    for i in body {
+        let w = i.raw[0];
+        let (dst, value) = match (i.name(), i.encoding().name) {
+            (name @ ("V_INTERP_P1_F32" | "V_INTERP_P2_F32"), "ENC_VINTRP") => {
+                let second = name == "V_INTERP_P2_F32";
+                let (dst, attr) = (w >> 18 & 255, w >> 8 & 255);
+                if w & 255 != u32::from(second) || !center[usize::from(second)] {
+                    return Err("arithmetic pixel interpolation needs center I/J".into());
+                }
+                if second && lanes[dst as usize] != Lane::First(attr) {
+                    return Err("arithmetic pixel P2 without matching P1".into());
+                }
+                if !second && dst == 1 {
+                    return Err("arithmetic pixel P1 overwrites J".into());
+                }
+                match attr >> 2 {
+                    0 if attr >= 2 => flags |= 128,
+                    0 => {}
+                    1 => flags |= 0x20000,
+                    n @ 2..=30 => flags = flags.max((n << 24) | (flags & 0xffffff)),
+                    _ => return Err("arithmetic pixel parameter".into()),
+                }
+                (
+                    dst,
+                    if second {
+                        Lane::Ready
+                    } else {
+                        Lane::First(attr)
+                    },
+                )
+            }
+            (name @ ("V_MUL_F32" | "V_MAC_F32" | "V_CVT_PKRTZ_F16_F32"), "ENC_VOP2") => {
+                let dst = w >> 17 & 255;
+                if w & 256 == 0
+                    || !ready(&lanes, w)
+                    || !ready(&lanes, w >> 9)
+                    || name == "V_MAC_F32" && !ready(&lanes, dst)
+                {
+                    return Err("arithmetic pixel undefined VGPR".into());
+                }
+                let packed = name == "V_CVT_PKRTZ_F16_F32";
+                (dst, if packed { Lane::Packed } else { Lane::Ready })
+            }
+            ("V_MAC_F32", "ENC_VOP3") => {
+                let v = i.raw[1];
+                let dst = w & 255;
+                if w >> 8 & 0x7f != 0 || v & 256 == 0 || v >> 17 & 1 == 0 || v >> 18 != 0 {
+                    return Err("arithmetic pixel MAC modifiers or scalar source".into());
+                }
+                if !ready(&lanes, v) || !ready(&lanes, v >> 9) || !ready(&lanes, dst) {
+                    return Err("arithmetic pixel undefined VGPR".into());
+                }
+                if w & 1 << 15 != 0 {
+                    flags |= 8192;
+                }
+                (dst, Lane::Ready)
+            }
+            (name, _) => return Err(format!("arithmetic pixel unsupported {name}")),
+        };
+        if matches!(lanes[dst as usize], Lane::First(_)) && i.name() != "V_INTERP_P2_F32" {
+            return Err("arithmetic pixel overwrites pending P1".into());
+        }
+        if dst < 2 {
+            center[dst as usize] = false;
+        }
+        lanes[dst as usize] = value;
+    }
+    if lanes.iter().any(|lane| matches!(lane, Lane::First(_))) {
+        return Err("arithmetic pixel incomplete interpolation".into());
+    }
+    for reg in &export.raw[1].to_le_bytes()[..2] {
+        if lanes[usize::from(*reg)] != Lane::Packed {
+            return Err("arithmetic pixel export requires PKRTZ pairs".into());
+        }
+    }
+    Ok(flags | (1 << 30))
+}
+
 pub(super) fn fallback(
     program: &[Inst],
     users: u32,

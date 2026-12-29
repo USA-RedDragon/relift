@@ -1621,6 +1621,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36 };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1655,6 +1656,27 @@ static uint32_t permuted_pixel(unsigned x, unsigned y, unsigned variant)
         result |= code << (8 * channel);
     }
     return result;
+}
+
+static uint32_t pixel_arithmetic_unorm8(int numerator, int denominator)
+{
+    if (numerator <= 0)
+        return 0;
+    if (numerator >= denominator)
+        return 255;
+    return (uint32_t)((numerator * 255 + denominator / 2) / denominator);
+}
+
+static uint32_t pixel_arithmetic_rgba(unsigned x, bool indexed)
+{
+    if (x >= 16)
+        return 0x55555555u;
+    int param0_x = 2 * (int)x - 9 + (indexed ? 4 : 0);
+    int product = 3 * param0_x;
+    int mac = product + 16;
+    mac = mac < 0 ? 0 : mac > 32 ? 32 : mac;
+    return 0xFF000000u | (pixel_arithmetic_unorm8(mac * param0_x, 256) << 16) |
+           (pixel_arithmetic_unorm8(mac, 128) << 8) | pixel_arithmetic_unorm8(product, 32);
 }
 
 static void quad_snapshot(const char *kind, const char *text)
@@ -1700,7 +1722,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             return rl_guest_fatal(c, "test", "_exit returned");
         }
     }
-    if (rl_ld32(mem, DATA + 0x4C) >= 31 && rl_ld32(mem, DATA + 0x4C) <= 34)
+    unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
+    if ((submit_kind >= 31 && submit_kind <= 34) || submit_kind == SUBMIT_PIXEL_ARITHMETIC)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
     if (rl_ld32(mem, DATA + 0x4C) == 12) {
@@ -1731,6 +1754,16 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == SUBMIT_PIXEL_ARITHMETIC) {
+                    bool indexed = rl_ld32(mem, DATA + 0x64) != 0;
+                    uint32_t want = pixel_arithmetic_rgba(x, indexed);
+                    if (value != want && done) {
+                        fprintf(stderr, "pixel arithmetic %s %u,%u: %08x != %08x\n",
+                                indexed ? "indexed" : "AUTO", x, y, value, want);
+                        done = false;
+                    }
+                    continue;
+                }
                 if (kind == 35) {
                     unsigned u = (2 * x + 1) * 8 / 32;
                     uint32_t want = x < 16 ? (u ? 0xFF000000 : 0xFF0000FF) : 0;
@@ -4777,6 +4810,7 @@ enum graphics_feature {
     GFX_PERSPECTIVE,
     GFX_PROJECTED_SAMPLE,
     GFX_MULTIPLIER,
+    GFX_PIXEL_ARITHMETIC,
     GFX_TABLES,
     GFX_QUADS,
     GFX_EXPORTS,
@@ -5619,6 +5653,107 @@ static void submit_graphics(enum graphics_feature feature)
         g_data[0x64] = 2;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         fprintf(stderr, "NGG table last vertex: instance red, vertex green\n");
+        return;
+    }
+    if (feature == GFX_PIXEL_ARITHMETIC) {
+#include "pixel_arithmetic_spv.inc"
+        rl_orbis_graphics pair[] = {
+            { .code = PixelArithmeticVs, .code_bytes = sizeof PixelArithmeticVs,
+              .spv = PixelArithmeticVertex, .spv_bytes = sizeof PixelArithmeticVertex,
+              .param_spv = PixelArithmeticParameters, .param_spv_bytes = sizeof PixelArithmeticParameters,
+              .stage = 2, .user_sgprs = 8, .wave_size = 32, .source = SHADER,
+              .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW |
+                              RL_ORBIS_GS_RAW_BUFFER | (3u << 8),
+              .raw_pair = 1, .raw_size_word = 3, .raw_quads = 3 },
+            { .code = PixelArithmeticPs, .code_bytes = sizeof PixelArithmeticPs,
+              .spv = PixelArithmeticFragment, .spv_bytes = sizeof PixelArithmeticFragment,
+              .stage = 1, .rsrc1_mode = 0x2C0000, .ps_input_addr = 2, .color_format = 4, .wave_size = 64,
+              .source = SHADER + 0x200, .dx10_clamp_key = 2,
+              .requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1 |
+                              RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_ARITHMETIC | (4u << 19) | (3u << 24) },
+        };
+        p.graphics = pair;
+        memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+        memcpy(g_data + (SHADER - DATA) + 0x200, pair[1].code, pair[1].code_bytes);
+        static const float positions[][4] = {
+            { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 },
+            { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 },
+        };
+        static const float attributes[][4] = {
+            { -1.25f, 0.75f, 0.5f, 0.25f }, { 6.75f, 0.75f, 0.5f, 0.25f }, { -1.25f, 0.75f, 0.5f, 0.25f },
+            { -0.75f, 0.75f, 0.5f, 0.25f }, { 7.25f, 0.75f, 0.5f, 0.25f }, { -0.75f, 0.75f, 0.5f, 0.25f },
+        };
+        static const uint16_t indices[] = { 5, 3, 4 };
+        memcpy(g_data + 0xD00, positions, sizeof positions);
+        memcpy(g_data + 0xD60, attributes, sizeof attributes);
+        memcpy(g_data + 0xDC0, indices, sizeof indices);
+        const uint32_t state[] = {
+            0xC0097600, 0x8B, (3u << 16) | 16,
+            DATA + 0xD00, 0, sizeof positions, 0x30000000,
+            DATA + 0xD60, 0, sizeof attributes, 0x30000000,
+            0xC0027600, 0x0A, 0x2C0000, 0,
+            0xC0016900, 0x1B1, 6, 0xC0016900, 0x1B6, 4, 0xC0016900, 0x1C5, 4,
+            0xC0026900, 0x292, 0, 0, 0xC0016900, 0x2F8, 0,
+            0xC0026900, 0x200, 0, 0, 0xC0016900, 0x2DC, 0, 0xC0016900, 0x019, 0,
+            0xC0016900, 0x212, 0, 0xC0016900, 0x1C4, 0, 0xC0016900, 0x000, 0,
+            0xC0016900, 0x203, 0x10, 0xC0016900, 0x1B8, 1u << 24, 0xC0016900, 0x31D, 0,
+            0xC0017900, 0x263, 0,
+        };
+        const uint32_t indexed[] = { 0xC0017A00, 0x20000243, 0, 0xC0042700, 3, DATA + 0xDC0, 0, 3, 0 };
+        const uint32_t link[] = { 0xC0046900, 0x191, 0, 1, 2, 3 };
+        memcpy(regs, state, sizeof state);
+        uint8_t *link_at = regs + sizeof state;
+        memcpy(link_at, link, sizeof link);
+        uint8_t *tail = link_at + sizeof link;
+        uint32_t length = flat_count + (sizeof state + sizeof link) / 4;
+        g_data[0x4C] = SUBMIT_PIXEL_ARITHMETIC;
+        for (unsigned i = 0; i < 2; i++) {
+            uint32_t bytes = i ? sizeof indexed : 12;
+            memcpy(tail, i ? indexed : commands + prefix, bytes);
+            memcpy(tail + bytes, commands + prefix + 3, 32);
+            uint32_t draw_length = length + (bytes - 12) / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &draw_length, 4);
+            g_data[0x64] = i;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") &&
+                !getenv("RELIFT_VK_REQUIRE")) {
+                (void)T_PREREQUISITE("VK_KHR_fragment_shader_barycentric for pixel arithmetic", false);
+                return;
+            }
+            if (rc != 33)
+                fprintf(stderr, "pixel arithmetic %s: %s", i ? "indexed" : "AUTO", out);
+            CHECK_EQ(rc, 33);
+        }
+        memcpy(tail, commands + prefix, 44);
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        g_data[0x64] = 0;
+        memcpy(link_at + 4 * 4, (uint32_t[]){ 3 }, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc <= 0 || !strstr(out, "SPI_PS_INPUT_CNTL_2"))
+            fprintf(stderr, "pixel arithmetic PARAM2 routing: %s", out);
+        CHECK(rc > 0 && strstr(out, "SPI_PS_INPUT_CNTL_2"));
+        memcpy(link_at, link, sizeof link);
+        pair[0].param_spv = NULL;
+        pair[0].param_error = "NGG additional parameters require all channels";
+        rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(rc > 0 && strstr(out, "missing NGG parameter module") && strstr(out, pair[0].param_error));
+        pair[0].param_spv = PixelArithmeticParameters;
+        pair[0].param_error = NULL;
+        pair[1].requirements |= RL_ORBIS_PS_TEXTURE;
+        rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(rc > 0 && strstr(out, "PS arithmetic requirements"));
+        pair[1].requirements &= ~RL_ORBIS_PS_TEXTURE;
+        const uint32_t rectangle[] = {
+            0xC0017A00, 0x10000242, RL_ORBIS_PRIM_RECTANGLES, 0xC0016900, 0x29B, 3,
+        };
+        memcpy(tail, rectangle, sizeof rectangle);
+        memcpy(tail + sizeof rectangle, commands + prefix, 44);
+        length += sizeof rectangle / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc <= 0 || !strstr(out, "rectangle requires NGG perspective PARAM0"))
+            fprintf(stderr, "pixel arithmetic rectangle: %s", out);
+        CHECK(rc > 0 && strstr(out, "rectangle requires NGG perspective PARAM0"));
         return;
     }
     if (feature == GFX_MULTIPLIER) {
@@ -7237,6 +7372,11 @@ TEST(orbis_gfx10_submit_graphics_tables)
 TEST(orbis_gfx10_submit_graphics_multiplier)
 {
     submit_graphics(GFX_MULTIPLIER);
+}
+
+TEST(orbis_gfx10_submit_graphics_pixel_arithmetic)
+{
+    submit_graphics(GFX_PIXEL_ARITHMETIC);
 }
 
 TEST(orbis_gfx10_submit_graphics_projected_sample)
