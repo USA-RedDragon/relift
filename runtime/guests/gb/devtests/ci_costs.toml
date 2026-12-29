@@ -68,3 +68,5 @@
 "ppu-vdma-address-ports.gb" = 203
 "ppu-line-cadence-dmg.gb" = 49
 "ppu-line-cadence.gbc" = 60
+"hdma-hblank-behavior-ss.gbc" = 69
+"hdma-hblank-behavior-ds.gbc" = 90

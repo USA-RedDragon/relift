@@ -8011,3 +8011,83 @@ marker = 64
 local = true
 timeout_frames = 15
 timeout_cycles = 1053360
+
+[[case]]
+id = "hdma-hblank-behavior-ss-cgb0"
+rom = "hdma-hblank-behavior-ss.gbc"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ss-cgb"
+rom = "hdma-hblank-behavior-ss.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ss-cgbe"
+rom = "hdma-hblank-behavior-ss.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ss-agb"
+rom = "hdma-hblank-behavior-ss.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ds-cgb0"
+rom = "hdma-hblank-behavior-ds.gbc"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ds-cgb"
+rom = "hdma-hblank-behavior-ds.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ds-cgbe"
+rom = "hdma-hblank-behavior-ds.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20
+
+[[case]]
+id = "hdma-hblank-behavior-ds-agb"
+rom = "hdma-hblank-behavior-ds.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 20

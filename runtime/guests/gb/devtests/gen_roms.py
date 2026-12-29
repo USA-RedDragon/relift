@@ -1389,6 +1389,82 @@ def wram_echo(cgb):
     return cartridge([(0x150, code + PASS), *failures], cgb=cgb, cart_type=0x1A, ram_size=2)
 
 
+def hdma_hblank_behavior(double):
+    """Pan Docs VDMA: active HBlank start, LCD-off one-shot, HALT and resume."""
+    src, dest = 0xC120, 0x8A40
+    data = bytes(range(0x51, 0xA1))
+    sentinel = 0xE7
+    failures = []
+
+    def expect(expected, phase):
+        index = len(failures) + 1
+        at = 0x5000 + index * 8
+        failures.append((at, bytes([0x47, 0x0E, expected, 0x16, phase, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, expected, 0xC2, at & 255, at >> 8])
+
+    def value(addr, wanted, phase):
+        return load(addr) + expect(wanted, phase)
+
+    def line(ly):
+        return bytes([0xF0, 0x44, 0xFE, ly, 0x20, 0xFA])
+
+    def addresses():
+        return (write(0xFF51, src >> 8) + write(0xFF52, src & 255)
+                + write(0xFF53, dest >> 8) + write(0xFF54, dest & 255))
+
+    def arm(blocks):
+        return addresses() + write(0xFF55, 0x80 + blocks - 1)
+
+    def fresh():
+        return wait_stat(1) + write(0xFF40, 0) + fill_pairs(dest, len(data) // 2, sentinel, sentinel)
+
+    def region(end, phase, written=None):
+        written = end if written is None else written
+        return b"".join(value(dest + i, data[i] if i < written else sentinel, phase) for i in range(end))
+
+    def edge(n):
+        return line(n) + wait_stat(0)
+
+    code = bytes.fromhex("f3 31 fe df") + write(0xFF00, 0x30) + write(0xFFFF, 0)
+    code += bytes.fromhex("f0 4d e6 81") + expect(0, 1)
+    if double:
+        code += write(0xFF4D, 1) + bytes.fromhex("10 00 f0 4d e6 81") + expect(0x80, 1)
+    code += copy(0x3000, src, len(data)) + fresh() + write(0xFF40, 0x91) + addresses()
+    def first_block_sample():
+        return load(dest) + bytes.fromhex("4f f0 44") + expect(8, 2) + bytes([0x79]) + expect(data[0], 2)
+
+    code += edge(8) + write(0xFF55, 0x82) + first_block_sample()
+    code += value(0xFF55, 1, 2)
+    code += edge(9) + value(0xFF55, 0, 3) + value(dest + 16, data[16], 3)
+    code += value(dest + 32, sentinel, 3) + edge(10) + value(0xFF55, 0xFF, 3)
+    code += line(144) + region(48, 4)
+
+    code += fresh() + arm(3) + value(0xFF55, 1, 5) + value(dest, data[0], 5)
+    code += bytes(240) + value(0xFF55, 1, 6) + region(48, 6, 16)
+    code += write(0xFF40, 0x91) + line(144) + value(0xFF55, 0xFF, 7) + region(48, 7)
+
+    code += fresh() + write(0xFF40, 0x91) + line(144) + arm(5)
+    code += line(4) + value(0xFF55, 0, 8) + write(0xFF0F, 0) + write(0xFFFF, 1)
+    code += bytes.fromhex("76 00") + value(0xFF44, 144, 9) + value(0xFF55, 0, 9)
+    code += region(80, 10, 64) + write(0xFFFF, 0) + line(14) + value(0xFF55, 0xFF, 11)
+    code += line(144) + value(dest + 64, data[64], 11) + value(dest + 79, data[79], 11)
+
+    code += fresh() + write(0xFF40, 0x91) + line(144) + arm(3)
+    code += line(1) + value(0xFF55, 1, 12) + write(0xFF55, 0)
+    code += bytes.fromhex("f0 55 e6 80") + expect(0x80, 12)
+    code += line(144) + region(48, 13, 16)
+
+    def measure_block(port, phase):
+        start = write(0xFF04, 0) + write(0xFF05, 0) + write(port, 0x80) + load(0xFF05)
+        return start + bytes([0x4F]) + value(0xFF44, phase, 14)
+
+    code += fresh() + write(0xFF40, 0x91) + addresses() + write(0xFF07, 5)
+    code += edge(7) + measure_block(0xFF80, 7) + bytes([0x41])
+    code += edge(8) + measure_block(0xFF55, 8) + bytes.fromhex("79 90") + expect(4 if double else 2, 15)
+    code += value(dest, data[0], 15) + value(0xFF55, 0xFF, 15)
+    return cartridge([(0x150, code + PASS), (0x3000, data), *failures], cgb=True)
+
+
 def hdma_countdown(double):
     failures = []
 
@@ -2346,6 +2422,8 @@ def ff4c_mode_select(boot_value, compatibility):
 
 
 ROMS = {
+    "hdma-hblank-behavior-ss.gbc": lambda: hdma_hblank_behavior(False),
+    "hdma-hblank-behavior-ds.gbc": lambda: hdma_hblank_behavior(True),
     "ff4c-native.gbc": lambda: ff4c_mode_select(0x80, False),
     "ff4c-bit0.gbc": lambda: ff4c_mode_select(1, False),
     "ff4c-compat.gbc": lambda: ff4c_mode_select(4, True),
