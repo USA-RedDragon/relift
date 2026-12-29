@@ -14,6 +14,11 @@ typedef struct cam_context {
     uint8_t size, format;
 } cam_context;
 
+typedef enum cam_setting {
+    CAM_WHITE_BALANCE, CAM_FRAME_RATE, CAM_PHOTO_MODE, CAM_CONTRAST, CAM_LENS_CORRECTION,
+    CAM_NOISE_FILTER, CAM_SETTING_COUNT,
+} cam_setting;
+
 typedef struct cam_auto_control {
     uint8_t written, enabled;
 } cam_auto_control;
@@ -23,6 +28,7 @@ static struct {
     cam_port port[2];
     cam_context context[3][2];
     cam_auto_control automatic[3];
+    uint8_t settings[3][CAM_SETTING_COUNT];
     bool initialized;
 } C;
 
@@ -36,6 +42,7 @@ static int driver_lifecycle(ctr_call *k)
     if (initialize) {
         memset(C.port, 0, sizeof C.port);
         memset(C.automatic, 0, sizeof C.automatic);
+        memset(C.settings, 0, sizeof C.settings);
         for (unsigned i = 0; i < 3; i++) {
             C.context[i][0] = (cam_context){ .size = 5 };
             C.context[i][1] = (cam_context){0};
@@ -184,6 +191,33 @@ static int get_max_bytes(ctr_call *k)
 }
 
 /// coverage: 3ds/ipc cam:u:* cam:u:0x001F cam:u:0x0025 cam:u:0x000D cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012 cam:u:0x0039 cam:u:0x003A
+/// coverage: 3ds/ipc cam:u:0x0016 cam:u:0x0020 cam:u:0x0021 cam:u:0x0023 cam:u:0x0024 cam:u:0x0028
+static int set_camera_scalar(ctr_call *k)
+{
+    static const struct { uint16_t id; cam_setting setting; uint8_t max; } specs[] = {
+        { 0x0016, CAM_WHITE_BALANCE, 5 },
+        { 0x0020, CAM_FRAME_RATE, 12 },
+        { 0x0021, CAM_PHOTO_MODE, 4 },
+        { 0x0023, CAM_CONTRAST, 10 },
+        { 0x0024, CAM_LENS_CORRECTION, 2 },
+        { 0x0028, CAM_NOISE_FILTER, 1 },
+    };
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, 2, 0) || !C.initialized)
+        return ctr_unsupported(k, "expected initialized camera scalar setup IPC");
+    uint32_t mask = k->cmd[1], value = k->cmd[2];
+    if (mask != 1 && mask != 2 && mask != 4)
+        return ctr_unsupported(k, "expected one camera selection bit");
+    for (unsigned i = 0; i < sizeof specs / sizeof specs[0]; i++) {
+        if (specs[i].id != k->r.id)
+            continue;
+        if (value > specs[i].max)
+            return ctr_unsupported(k, "undocumented camera scalar value");
+        C.settings[mask == 1 ? 0 : mask == 2 ? 1 : 2][specs[i].setting] = (uint8_t)value;
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    return ctr_unsupported(k, "unknown camera scalar selector");
+}
+
 static const ctr_cmd cam_cmds[] = {
     { 0x0001, "StartCapture", NULL },
     { 0x0002, "StopCapture", NULL },
@@ -199,12 +233,18 @@ static const ctr_cmd cam_cmds[] = {
     { 0x0010, "SetTrimmingParams", set_rectangle },
     { 0x0011, "GetTrimmingParams", get_rectangle },
     { 0x0012, "SetTrimmingParamsCenter", set_rectangle },
+    { 0x0016, "SetWhiteBalance", set_camera_scalar },
     { 0x0019, "SetAutoExposure", auto_control },
     { 0x001A, "IsAutoExposure", auto_control },
     { 0x001B, "SetAutoWhiteBalance", auto_control },
     { 0x001C, "IsAutoWhiteBalance", auto_control },
     { 0x001F, "SetSize", set_context_format },
+    { 0x0020, "SetFrameRate", set_camera_scalar },
+    { 0x0021, "SetPhotoMode", set_camera_scalar },
+    { 0x0023, "SetContrast", set_camera_scalar },
+    { 0x0024, "SetLensCorrection", set_camera_scalar },
     { 0x0025, "SetOutputFormat", set_context_format },
+    { 0x0028, "SetNoiseFilter", set_camera_scalar },
     { 0x0039, "DriverInitialize", driver_lifecycle },
     { 0x003A, "DriverFinalize", driver_lifecycle },
 };

@@ -79,6 +79,7 @@ ipc	partial	fs:USER:0x082E	returns exact NCCH product metadata for the foregroun
 ipc	partial	cam:u:0x0012	centers nonnegative dimensions; negative dimensions stop because 3dbrew documents signed fields and Azahar reads unsigned fields
 ipc	partial	cam:u:0x0019 cam:u:0x001A cam:u:0x001B cam:u:0x001C	explicit independent flags for one initialized camera; unknown defaults and selectors stop, no capture effect
 ipc	partial	cam:u:0x001F cam:u:0x0025	initialized nonempty camera/context masks store documented size/format selections; raw empty/high-bit and unknown-value replies are unverified, no capture output
+ipc	partial	cam:u:0x0016 cam:u:0x0020 cam:u:0x0021 cam:u:0x0023 cam:u:0x0024 cam:u:0x0028	stores a documented scalar for one initialized camera; no capture effect
 ipc	partial	cam:u:0x0003	after driver initialization selected idle ports are not busy and the empty selection is busy; Azahar reports console testing of empty and dual-port selections, not independently captured by relift; active capture transitions, invalid mask replies and other lifecycle states are not modeled
 ipc	partial	APT:U:0x0002	fresh foreground initialization returns event handles; reinitialization after Finalize stops because event reuse and pending-signal semantics are not settled
 ipc	partial	srv::0x0004 srv::0x0007	foreground registrant can remove its names; cross-process ownership and removal at process death are not modeled
