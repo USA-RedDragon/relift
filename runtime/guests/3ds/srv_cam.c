@@ -41,6 +41,15 @@ static int driver_lifecycle(ctr_call *k)
 
 static bool single_port(uint8_t mask) { return mask == 1 || mask == 2; }
 
+/// coverage: 3ds/ipc cam:u:0x0003
+static int is_busy(ctr_call *k)
+{
+    if (k->cmd[0] != 0x00030040u || !C.initialized || k->cmd[1] > 3)
+        return ctr_unsupported(k, "expected an initialized camera and a valid port mask");
+    k->cmd[2] = k->cmd[1] == 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
 static int set_trimming(ctr_call *k)
 {
     if (k->cmd[0] != 0x000E0080u)
@@ -145,7 +154,7 @@ static int get_max_bytes(ctr_call *k)
 static const ctr_cmd cam_cmds[] = {
     { 0x0001, "StartCapture", NULL },
     { 0x0002, "StopCapture", NULL },
-    { 0x0003, "IsBusy", NULL },
+    { 0x0003, "IsBusy", is_busy },
     { 0x0004, "ClearBuffer", NULL },
     { 0x0005, "GetVsyncInterruptEvent", NULL },
     { 0x0006, "GetBufferErrorInterruptEvent", NULL },

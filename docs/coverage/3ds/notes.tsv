@@ -70,6 +70,7 @@ ipc	partial	fs:USER:File:0x080C	ordinary file handles can be cloned; cloning a s
 ipc	partial	fs:USER:0x082E	returns exact NCCH product metadata for the foreground process; missing metadata, zero product or maker codes, and other process IDs stop by name
 ipc	partial	cam:u:0x0012	centers nonnegative dimensions; negative dimensions stop because 3dbrew documents signed fields and Azahar reads unsigned fields
 ipc	partial	cam:u:0x001F cam:u:0x0025	initialized nonempty camera/context masks store documented size/format selections; raw empty/high-bit and unknown-value replies are unverified, no capture output
+ipc	partial	cam:u:0x0003	after driver initialization selected idle ports are not busy and the empty selection is busy; active capture transitions, invalid mask reply words, and queries before initialization or after finalization are not modeled
 ipc	partial	APT:U:0x0002	fresh foreground initialization returns event handles; reinitialization after Finalize stops because event reuse and pending-signal semantics are not settled
 ipc	partial	srv::0x0004 srv::0x0007	foreground registrant can remove its names; cross-process ownership and removal at process death are not modeled
 ipc	partial	srv::0x0008	foreground access list and immediate port lookup; blocking-by-name and retail multi-process access and exemption behavior are not fully proven
