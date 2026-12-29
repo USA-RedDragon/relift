@@ -2252,6 +2252,14 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_register_code
+#define spv0 indexed_register_spv
+#define kernels indexed_register
+#include "compute_indexed_register.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2275,7 +2283,8 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
         (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
-    bool shifted = k.code == indexed_shifted_code;
+    bool dynamic = k.code == indexed_register_code;
+    bool shifted = k.code == indexed_shifted_code || dynamic;
     bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code ||
                   k.code == indexed_cmpx_code || shifted;
     if (scalar) {
@@ -2291,6 +2300,11 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         words[2] = 8;
         words[3] = 0x31014facu;
         words[8] = 0;
+        if (dynamic) {
+            words[1] |= 8u << 16;
+            words[2] = 2;
+            words[8] = 8;
+        }
         users = 13;
     }
     const char *stop = NULL;
@@ -2304,6 +2318,10 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     case 8: words[10] = 4; stop = "compute indexed V# invalid scalar byte extent"; break;
     case 9: words[11] &= ~0x30000000u; stop = "compute indexed V# unsupported scalar OOB_SELECT or TYPE"; break;
     case 10: k.indexed[2].pair = 7; stop = "compute indexed V# overlapping user tuples"; break;
+    case 11: words[8] = 12; break;
+    case 12: words[8] = 11; break;
+    case 13: words[8] = UINT32_MAX - 3; break;
+    case 14: words[8] = UINT32_MAX - 7; break;
     case 7:
         CHECK_EQ(rl_orbis_flex_protect(base + page, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_GPU_READ), 0);
         break;
@@ -2330,12 +2348,17 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     } else {
         CHECK(reason == NULL);
         CHECK_EQ(k.base, first);
+        if (dynamic)
+            CHECK_EQ(k.bytes, third + 16 - first);
         uint64_t mapped;
         size_t mapped_bytes;
         CHECK(!rl_orbis_compute_view_lock(k.base, &mapped, &mapped_bytes));
         bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
         rl_orbis_compute_view_unlock();
-        if (mode == 7) {
+        if (mode == 11 || mode == 13 || mode == 14) {
+            CHECK(!ok);
+            CHECK(strstr(p->error, "compute live view fault 0x4") != NULL);
+        } else if (mode == 7) {
             CHECK(!ok);
             CHECK(strstr(p->error, "compute indexed V# output extent is not writable") != NULL);
         } else {
@@ -2353,7 +2376,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
                     expected[z + 1] = expected[y] ^ (i < 2 ? expected[x + 1] : 0);
                     memcpy(&expected[z + 2], &expected[y + 1], 3 * sizeof *expected);
                 } else if (scalar) {
-                    expected[y + 1] = (i < 2 ? expected[x] : 0) ^ expected[b + 65];
+                    expected[y + 1] = (i < 2 ? expected[x] : 0) ^ expected[b + (dynamic ? 67 : 65)];
                 } else if (reverse) {
                     expected[x] = i < 2 ? expected[y + 2] : 0;
                 } else {
@@ -2401,6 +2424,12 @@ COMPUTE_INDEXED_CASE(literal, literal, 0)
 COMPUTE_INDEXED_CASE(shifted, shifted, 0)
 COMPUTE_INDEXED_CASE(shifted_overlap, shifted, 10)
 COMPUTE_INDEXED_CASE(shifted_short, shifted, 4)
+
+COMPUTE_INDEXED_CASE(register_last, register, 0)
+COMPUTE_INDEXED_CASE(register_past, register, 11)
+COMPUTE_INDEXED_CASE(register_misaligned, register, 12)
+COMPUTE_INDEXED_CASE(register_wrap, register, 13)
+COMPUTE_INDEXED_CASE(register_high, register, 14)
 
 #undef COMPUTE_INDEXED_CASE
 

@@ -700,11 +700,12 @@ static const char *bind_indexed_buffers(rl_orbis_compute *k, const rl_orbis_pm4 
             return "compute indexed V# unsupported SWIZZLE";
         uint32_t stride = upper >> 16;
         if (k->indexed[i].scalar) {
-            if (stride > 1 || k->indexed[i].write || count < need || count % 4)
+            if (!stride)
+                stride = 1;
+            if (k->indexed[i].write || (uint64_t)stride * count < need)
                 return "compute indexed V# invalid scalar byte extent";
             if (flags >> 28 != 3)
                 return "compute indexed V# unsupported scalar OOB_SELECT or TYPE";
-            stride = 1;
         } else {
             if (stride < need || stride % 4)
                 return "compute indexed V# unsupported STRIDE";

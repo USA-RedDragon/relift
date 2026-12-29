@@ -36,7 +36,8 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
         if name == "S_BUFFER_LOAD_DWORD" {
             let off = i
                 .field("OFFSET")
-                .filter(|v| v % 4 == 0 && *v < 1 << 20 && i.field("SOFFSET") == Some(125))
+                .filter(|v| v % 4 == 0 && *v < 1 << 20)
+                .filter(|_| matches!(i.field("SOFFSET"), Some(0..=107 | 125)))
                 .ok_or("indexed_vsharp_scalar_offset")?;
             let slot = binding(&mut slots, &origins, at, true)?;
             slot.extent = slot.extent.max(off + 4);

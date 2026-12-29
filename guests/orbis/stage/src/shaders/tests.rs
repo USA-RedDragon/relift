@@ -1875,6 +1875,34 @@ fn indexed_user_buffer_overlapping_origins() {
     ));
 }
 
+#[test]
+fn indexed_user_buffer_real_register_offset() {
+    let mut code = [
+        0xbe94_0309,
+        0xbe95_030a,
+        0xbe96_030b,
+        0xbe97_030c,
+        0xf420_0400,
+        0x1000_0004,
+        0xe030_2000,
+        0x8005_0400,
+        0xbf8c_0000,
+        0x3a08_0810,
+        0xe070_2004,
+        0x8001_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x9a, "BUFFER_STORE_DWORD", "register");
+    for bad in [0x101f_fffc, 0xf800_0004, 0xd800_0004] {
+        code[5] = bad;
+        let (_, ins) = reachable(&bytes(&code)).unwrap();
+        assert!(matches!(
+            indexed_buffer::prove(&ins, 13),
+            Err("indexed_vsharp_scalar_offset")
+        ));
+    }
+}
+
 fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
     let (_, ins) = reachable(&bytes(code)).unwrap();
     assert!(
