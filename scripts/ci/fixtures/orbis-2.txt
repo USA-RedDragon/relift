@@ -14,6 +14,7 @@ native_ps5::mspace::caller_backed_mspace
 native_ps5::ps4_native_reads_linked_text_name
 native_ps5::ps5_native_reads_linked_text_name
 native_ps5::pwrite::authored_pwrite_keeps_the_file_cursor
+native_ps5::random::authored_random_import
 native_ps5::rejects_writable_code_and_unproved_edges
 native_ps5::same_folder_drops_native_unit_and_restores_default_commands
 native_ps5::signal_mask::authored_signal_masks
