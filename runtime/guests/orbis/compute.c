@@ -997,7 +997,12 @@ bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, co
     if (needs_atomic64(k) && !atomic64_enabled(rl_vkdev()->device_pnext))
         return rl_orbis_pm4_fail(p, packet, "CI compute requires shaderBufferInt64Atomics");
     uint32_t abi[VIEW_WORDS] = { 0 };
-    if (!run_window(k, p, packet, d, abi))
-        return rl_orbis_pm4_fail(p, packet, "CI compute execution or writeback failed (fault %#x)", abi[ABI_FAULT]);
+    if (!run_window(k, p, packet, d, abi)) {
+        uint32_t fault = abi[ABI_FAULT];
+        return rl_orbis_pm4_fail(p, packet, "CI compute execution or writeback failed (fault %#x)%s%s%s", fault,
+                                 fault & VIEW_GROUP_UNINITIALIZED ? " read of uninitialized LDS;" : "",
+                                 fault & VIEW_GROUP_CONFLICT ? " conflicting LDS writes;" : "",
+                                 fault & VIEW_GROUP_BOUNDS ? " LDS bounds or alignment;" : "");
+    }
     return true;
 }

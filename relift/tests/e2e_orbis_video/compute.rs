@@ -229,3 +229,12 @@ fn ps4_compute_lds() {
         );
     }
 }
+#[test]
+fn ps4_compute_lds_faults() {
+    for (name, mask, reason) in [
+        ("ps4-lds-uninit", 0, "uninitialized LDS"),
+        ("ps4-lds-bounds", 2, "LDS bounds or alignment"),
+    ] {
+        run_shader(name, "lifted", true, Some((19, mask)), false, Some(reason));
+    }
+}
