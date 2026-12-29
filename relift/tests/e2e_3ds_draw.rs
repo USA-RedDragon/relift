@@ -91,6 +91,7 @@ enum Kind {
     Border([u32; 2]),
     Mip(u32),
     BorderProbe(u16, u16),
+    ExactBorder(u16, bool),
     /// Two additive draws of [`Kind::src`] into a colour target of the
     /// given raw format, over [`Kind::background`].
     Blend(u32),
@@ -146,6 +147,7 @@ impl Kind {
             | Kind::Logic
             | Kind::Border(_)
             | Kind::Mip(_) => 2,
+            Kind::ExactBorder(..) => 4,
             _ => 1,
         }
     }
@@ -342,6 +344,30 @@ fn border_probe(l: &mut List, unit: u16, mode: u16) {
     l.put(0x0C0, &[src | src << 16, 0, 0, 0, 0], true);
     for base in [0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8] {
         l.put(base, &[0xF | 0xF << 16, 0, 0, 0, 0], true);
+    }
+}
+
+const EXACT_BORDER_B: [u8; 4] = [32, 64, 96, 128];
+const EXACT_BORDER_RGBA: [[u8; 4]; 4] =
+    [PROBE_BORDER, PROBE_BASE, EXACT_BORDER_B, [116, 32, 48, 164]];
+
+fn exact_border(l: &mut List, unit: u16, show_alpha: bool) {
+    border_probe(l, unit, 0);
+    if show_alpha {
+        l.one(0x0C1, 2);
+    }
+    let base = [0x081, 0x091, 0x099][usize::from(unit)];
+    for (band, wrap, filter) in [
+        (0, 1 << 12, 0),
+        (1, 2 << 12, 0),
+        (2, 1 << 8, 0),
+        (3, 1 << 8, 6),
+    ] {
+        if band == 2 {
+            l.one(base, u32::from_le_bytes(EXACT_BORDER_B));
+        }
+        l.one(base + 2, wrap | filter);
+        jump_draw(l, band);
     }
 }
 
@@ -562,6 +588,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         }
         Kind::Procedural => proctex(&mut l),
         Kind::BorderProbe(unit, mode) => border_probe(&mut l, unit, mode),
+        Kind::ExactBorder(..) => {}
         Kind::Cube => cube(&mut l),
         Kind::Mip(_) => {
             cube(&mut l);
@@ -576,6 +603,12 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x25E, 0);
     if kind == Kind::CommandJump {
         return jump_lists(l);
+    }
+    if let Kind::ExactBorder(unit, show_alpha) = kind {
+        exact_border(&mut l, unit, show_alpha);
+        l.one(0x110, 1);
+        l.one(0x010, 0x1234_5678);
+        return l.0;
     }
     let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
     for n in 0..kind.draws() as u32 {
@@ -687,7 +720,7 @@ fn cube_dir(x: f32, y: f32, w: f32) -> [f32; 3] {
 
 fn vertices(kind: Kind) -> Vec<u32> {
     let red = [1.0f32, 0.0, 0.0, 1.0];
-    if kind == Kind::CommandJump {
+    if matches!(kind, Kind::CommandJump | Kind::ExactBorder(..)) {
         return (0..4)
             .flat_map(|band| {
                 let x0 = band as f32 * 0.5 - 1.0;
@@ -695,7 +728,13 @@ fn vertices(kind: Kind) -> Vec<u32> {
                 let quad = [[x0, -1.0], [x1, -1.0], [x0, 1.0], [x1, 1.0]];
                 [0, 1, 2, 2, 1, 3].map(|i| {
                     let [x, y] = quad[i];
-                    [x, y, -0.5, 1.0, 1.0, 0.0, 0.0, 1.0]
+                    let (s, t) = match kind {
+                        Kind::ExactBorder(..) => {
+                            [(-0.25, 0.5), (-0.25, 0.5), (0.5, -0.25), (0.5, 0.0)][band]
+                        }
+                        _ => (1.0, 0.0),
+                    };
+                    [x, y, -0.5, 1.0, s, t, 0.0, 1.0]
                 })
             })
             .flatten()
@@ -898,7 +937,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(cube_texels());
     }
-    if matches!(kind, Kind::BorderProbe(_, _)) {
+    if matches!(kind, Kind::BorderProbe(_, _) | Kind::ExactBorder(..)) {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(probe_texels());
     }
@@ -1029,7 +1068,7 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         return None;
     }
     let tris = vertices(kind).len() / 24
-        * if kind == Kind::Depth16 {
+        * if matches!(kind, Kind::Depth16 | Kind::ExactBorder(..)) {
             1
         } else {
             kind.draws()
@@ -1276,6 +1315,32 @@ fn all_texture_units_filter_arbitrary_border_color() {
                 assert!(n > 10_000, "{name}: {n} texture pixels");
                 let border = pixels.iter().filter(|&&p| p == [24, 48, 72]).count();
                 assert!(border > 35_000, "{name}: {border} border pixels");
+            }
+        }
+    }
+}
+
+/// coverage-test: 3ds/gpu pica:0x0081 pica:0x0091 pica:0x0099
+#[test]
+fn each_texture_unit_uses_programmed_border_rgba_only_in_border_mode() {
+    for unit in 0..3 {
+        for show_alpha in [false, true] {
+            let name = format!("exact-border-{unit}-{show_alpha}");
+            let Some(top) = draw(
+                &name,
+                &probe_shader(unit),
+                Kind::ExactBorder(unit, show_alpha),
+            ) else {
+                return;
+            };
+            for (y, row) in top.as_chunks::<{ H as usize * 3 }>().0.iter().enumerate() {
+                let [r, g, b, a] = EXACT_BORDER_RGBA[3 - y / 60];
+                let expected = if show_alpha { [a; 3] } else { [r, g, b] };
+                assert!(
+                    row.as_chunks::<3>().0.iter().all(|&p| p == expected),
+                    "{name}: border strip {y}, expected {expected:?}, got {:?}",
+                    &row[..3]
+                );
             }
         }
     }
