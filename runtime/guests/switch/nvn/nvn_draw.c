@@ -9120,8 +9120,11 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
             return RL_PENDING;
         nvn_indirect_record(p, indexed, &rec);
 #ifdef RL_CHECKS
-        if (test_indirect_watch)
+        if (test_indirect_watch) {
+            if (NVN_OWNER("indirect draw observation"))
+                return RL_PENDING;
             test_indirect_watch(rec.instances, rec.first);
+        }
 #endif
         indirect_read observed;
         if (diag) {

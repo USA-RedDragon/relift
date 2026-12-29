@@ -3114,6 +3114,67 @@ TEST(nvn_worker_clear_before_conditional_matches_serial_pixels)
     draw_pixels(CONDITIONAL);
 }
 
+#ifdef RL_CHECKS
+static struct {
+    unsigned calls;
+    uint32_t instances, first;
+} indirect_watch;
+
+static void watch_indirect(uint32_t instances, uint32_t first)
+{
+    indirect_watch.calls++;
+    indirect_watch.instances = instances;
+    indirect_watch.first = first;
+}
+
+TEST(nvn_indirect_watch_is_owner_only)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_indirect_watch_is_owner_only);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu, 0), RET);
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 1u);
+    CHECK_EQ(s->cmds[0].op, NVN_CMD_DRAW_ARRAYS_INDIRECT);
+    memset(t_mem() + mem, 0, 16);
+    rl_st32(t_mem(), mem + 4, 1);
+    rl_st32(t_mem(), mem + 8, 13);
+
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st, .s = s };
+    CHECK(nvn_vk_settle() && nvn_vk_begin(&r));
+    CHECK(!nvn_vk_unsettled(mem, 16));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && seg);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_rec_seg_reset(seg, g.cb);
+
+    indirect_watch.calls = 0;
+    nvn_draw_indirect_watch_for_test(watch_indirect);
+    nvn_vk_rctx_use(rc);
+    nvn_rec_seg_begin(seg);
+    int worker = nvn_draw_range_cmd(&r, &s->cmds[0]);
+    nvn_rec_seg_end();
+    nvn_vk_rctx_use(NULL);
+    unsigned worker_calls = indirect_watch.calls;
+    bool worker_refused = nvn_vk_rctx_failed(rc, NULL) && !nvn_rec_seg_calls(seg);
+    nvn_rec_seg_free(seg);
+    nvn_vk_rctx_free(rc);
+
+    int owner = nvn_draw_range_cmd(&r, &s->cmds[0]);
+    nvn_draw_indirect_watch_for_test(NULL);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(worker, RL_PENDING);
+    CHECK(worker_refused);
+    CHECK_EQ(owner, RL_OK);
+    CHECK_EQ(worker_calls, 0u);
+    CHECK_EQ(indirect_watch.calls - worker_calls, 1u);
+    CHECK_EQ(indirect_watch.instances, 1u);
+    CHECK_EQ(indirect_watch.first, 13u);
+}
+#endif
+
 /* Use the same TLS and disposable segment as par_job. Resetting the context per observation makes
  * each refusal independent; an earlier failure cannot mask a later stale read. */
 TEST(nvn_worker_deferred_reports_are_writers_before_join)
