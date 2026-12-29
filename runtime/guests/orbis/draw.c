@@ -1235,8 +1235,8 @@ static bool multiplier_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
     if (!vm || addr >= vm->size)
         return rl_orbis_pm4_fail(p, k, "PS multiplier outside VM");
     rl_vm_block b = rl_vm_query(vm, addr);
-    if (b.tag != RL_ORBIS_TAG_IMAGE || (b.perm & (RL_VM_R | RL_VM_W)) != RL_VM_R || addr + bytes > b.addr + b.size)
-        return rl_orbis_pm4_fail(p, k, "PS multiplier requires immutable image span");
+    if (!(b.perm & RL_VM_R) || addr + bytes > b.addr + b.size)
+        return rl_orbis_pm4_fail(p, k, "PS multiplier requires one readable block");
     return descriptor_read(p, k, d, addr, bytes, dst);
 }
 

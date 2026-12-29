@@ -37,6 +37,10 @@ fn chained_multiplier() {
     let mut rows = String::new();
     c.emit(&mut rows).unwrap();
     assert!(rows.contains(".multiplier = { 0, 8, 16 }"));
+    assert_eq!(
+        rows,
+        include_str!("../../../../../../../runtime/guests/orbis/tests/ps_multiplier.inc")
+    );
     let mut two = words.clone();
     two[1] = 0xbefc0302;
     two[2] = 0xf4041a80;

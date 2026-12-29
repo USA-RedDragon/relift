@@ -1889,6 +1889,17 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             }
         }
     }
+    if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x74) == 0xAC01) {
+        rl_st32(mem, DATA + 0xE18, 0);
+        rl_st32(mem, FENCE, 0);
+        c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
+        CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+        done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
+        for (unsigned y = 0; y < 16; y++)
+            for (unsigned x = 0; x < 64; x++)
+                if (rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4) != (x < 16 ? 0xFF0000FFu : 0))
+                    done = false;
+    }
     if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
         uint64_t texture = rl_ld32(mem, DATA + 0x50);
         uint32_t first = rl_ld32(mem, DATA + 0x58) ? 0x5000 : 0x1000;
@@ -4740,6 +4751,7 @@ enum graphics_feature {
     GFX_FLAT_RAW,
     GFX_PERSPECTIVE,
     GFX_PROJECTED_SAMPLE,
+    GFX_MULTIPLIER,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -5459,6 +5471,113 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
+    if (feature == GFX_MULTIPLIER) {
+#include "ngg_windows.inc"
+#include "ps_multiplier.inc"
+        rl_orbis_graphics pair[] = { NggWindows[0], graphics[0] };
+        p.graphics = pair;
+        memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+        memcpy(g_data + (SHADER - DATA) + 0x200, pair[1].code, pair[1].code_bytes);
+        const float vertices[6][4] = {
+            { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 },
+            { 1, 1, 1, 1 }, { 1, 1, 1, 1 }, { 1, 1, 1, 1 },
+        };
+        memcpy(g_data + 0xD00, vertices, sizeof vertices);
+        uint32_t state[] = {
+            0xC0097600, 0x8B, (3u << 16) | 16, DATA + 0xD00, 0, 48, 0x30000000,
+            DATA + 0xD30, 0, 48, 0x30000000,
+            0xC0016900, 0x191, 0, 0xC0016900, 0x1B6, 1, 0xC0016900, 0x1C5, 4,
+            0xC0047600, 0x0A, 0xC0000, 8, DATA + 0xDF0, 0,
+        };
+        memcpy(regs, state, sizeof state);
+        uint32_t length = flat_count + sizeof state / 4;
+        const unsigned controls[] = { 0x292, 0x293, 0x2F8, 0x201, 0x200, 0x2DC, 0x019, 0x212,
+                                      0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x263 };
+        for (unsigned j = 0; j < sizeof controls / sizeof *controls; j++) {
+            uint32_t packet[] = { controls[j] == 0x263 ? 0xC0017900 : 0xC0016900, controls[j], 0 };
+            memcpy(g_data + (WORDS - DATA) + (length - 11) * 4, packet, sizeof packet);
+            length += 3;
+        }
+        uint8_t *tail = g_data + (WORDS - DATA) + (length - 11) * 4;
+        memcpy(tail, commands + prefix, 44);
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        const uint64_t base = DATA + 0xE00;
+        memcpy(g_data + 0xDF8, &base, 8);
+        memcpy(g_data + 0xE10, (float[]){ 1, 0, 1, 1 }, 16);
+        rl_orbis_pm4_callbacks callbacks = { .user = &p, .draw = unordered_draw };
+        rl_orbis_pm4 *probe = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, callbacks);
+        CHECK(probe);
+        probe->read = unordered_read;
+        CHECK(!rl_orbis_pm4_run(probe, WORDS, length));
+        if (!strstr(probe->error, "PS multiplier missing ordered user pair"))
+            fprintf(stderr, "%s\n", probe->error);
+        CHECK(strstr(probe->error, "PS multiplier missing ordered user pair"));
+        uint32_t dma[] = { 0xC0055000, 0, 0, 0, 0, 0, 4 };
+        memcpy(g_data + 0xF00, dma, sizeof dma);
+        probe->ordered_memory = true;
+        CHECK(!rl_orbis_pm4_run(probe, DATA + 0xF00, sizeof dma / 4));
+        CHECK(strstr(probe->error, "opcode 0x50"));
+        rl_orbis_pm4_free(probe);
+        const struct { uint64_t pointer; const char *reason; } refused[] = {
+            { DATA + 0x4000, "PS multiplier requires one readable block" },
+            { DATA + 0x4000 - 24, "PS multiplier address or alignment" },
+            { DATA + 0x1000 - 16, "descriptor overlaps color" },
+            { DATA + 0xDE0, "pointer overlaps values" },
+        };
+        for (unsigned i = 0; i < sizeof refused / sizeof *refused; i++) {
+            memcpy(g_data + 0xDF8, &refused[i].pointer, 8);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (!strstr(out, refused[i].reason))
+                fprintf(stderr, "expected %s: %s", refused[i].reason, out);
+            CHECK(rc > 0 && strstr(out, refused[i].reason));
+        }
+        memcpy(g_data + 0xDF8, &base, 8);
+        memcpy(g_data + 0x74, (uint32_t[]){ 0xAC01 }, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        if (rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"))
+            return;
+        CHECK_EQ(rc, 33);
+        fprintf(stderr, "PS multiplier CPU between submits: magenta then red\n");
+        memset(g_data + 0x74, 0, 4);
+        memset(g_data + 0xE18, 0, 4);
+        uint32_t write[] = { 0xC0033700, 0x00100200, DATA + 0xE18, 0, 0x3F800000 };
+        memcpy(tail, write, sizeof write);
+        memcpy(tail + sizeof write, commands + prefix, 44);
+        uint32_t with_write = length + sizeof write / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &with_write, 4);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "PS multiplier WRITE_DATA: magenta\n");
+        static const uint32_t store_code[] = { 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000 };
+        static const uint32_t store_spv[] = {
+#include "compute_spv.inc"
+        };
+        static const rl_orbis_compute store = {
+            .code = store_code, .code_bytes = sizeof store_code, .spv = store_spv, .spv_bytes = sizeof store_spv,
+            .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8F0000, .base = DATA + 0xE10, .bytes = 16,
+        };
+        static const uint32_t dispatch[] = {
+            0xC0067602, 0x204, 0, 0, 0, 1, 1, 1,
+            0xC0027602, 0x20C, (DATA + 0xC00) >> 8, 0,
+            0xC0027602, 0x212, 0x8F0000, 6,
+            0xC0037602, 0x240, DATA + 0xE18, 0, 0x3F800000,
+            0xC0031502, 1, 1, 1, 0x8001, 0xC0004600, 0x407,
+        };
+        p.kernels = &store;
+        p.kernel_count = 1;
+        memcpy(g_data + 0xC00, store_code, sizeof store_code);
+        memcpy(tail, dispatch, sizeof dispatch);
+        memcpy(tail + sizeof dispatch, commands + prefix, 44);
+        uint32_t with_dispatch = length + sizeof dispatch / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &with_dispatch, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        fprintf(stderr, "PS multiplier dispatch: magenta\n");
+        return;
+    }
     if (feature == GFX_FLAT_RAW) {
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         uint16_t ids[66];
@@ -6802,6 +6921,11 @@ TEST(orbis_gfx10_submit_graphics_ngg)
 TEST(orbis_gfx10_submit_graphics_vertex_image)
 {
     submit_graphics(GFX_VERTEX_IMAGE);
+}
+
+TEST(orbis_gfx10_submit_graphics_multiplier)
+{
+    submit_graphics(GFX_MULTIPLIER);
 }
 
 TEST(orbis_gfx10_submit_graphics_projected_sample)
