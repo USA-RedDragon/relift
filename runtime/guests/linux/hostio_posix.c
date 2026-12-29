@@ -463,7 +463,7 @@ int64_t hio_wait(int fd, uint32_t events, int64_t timeout_ns, void *waker)
             int64_t left = timeout_ns - used;
             if (left <= 0 && !first)
                 return 0;
-            ms = left <= 0 ? 0 : (int)((left + 999999) / 1000000);
+            ms = left <= 0 ? 0 : left / 1000000 >= INT_MAX ? INT_MAX : (int)((left + 999999) / 1000000);
         }
         int r = poll(p, 2, ms);
         if (r < 0) {

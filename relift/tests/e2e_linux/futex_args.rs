@@ -81,6 +81,34 @@ fn aio_poll_notifies_without_reap_after_fork_and_reuse() {
     );
 }
 
+fn check_aio_wait(name: &str, arg: &str) {
+    let source = include_str!("aio-wait.c").replace(
+        "#include \"aio-lifetime.c\"",
+        include_str!("aio-lifetime.c"),
+    );
+    check_static(name, source.as_bytes(), arg);
+}
+
+#[test]
+fn aio_wait_huge_timeout_matches_linux() {
+    check_aio_wait("aio-wait-huge", "-DHUGE_TIMEOUT");
+}
+
+#[test]
+fn aio_wait_relocated_ring_matches_linux() {
+    check_aio_wait("aio-wait-move", "-DMOVE_RING");
+}
+
+#[test]
+fn aio_wait_signals_match_linux() {
+    check_aio_wait("aio-wait-signal", "-DSIGNAL_WAIT");
+}
+
+#[test]
+fn aio_wait_destroy_matches_linux() {
+    check_aio_wait("aio-wait-destroy", "-DDESTROY_WAIT");
+}
+
 #[test]
 fn aio_lifetime_matches_linux() {
     check_static("aio-lifetime", include_bytes!("aio-lifetime.c"), "-mno-sse");
@@ -199,8 +227,17 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     let image = root.join(name);
     relift_cache::write_if_changed(&fixture, source).unwrap();
     let mut args = vec![arg];
-    let no_sse = matches!(arg, "-DMASKED" | "-DVECTOR" | "-DBLOCKING" | "-DASYNC_POLL")
-        || arg.starts_with("-DEVENT_VECTOR=");
+    let no_sse = matches!(
+        arg,
+        "-DMASKED"
+            | "-DVECTOR"
+            | "-DBLOCKING"
+            | "-DASYNC_POLL"
+            | "-DHUGE_TIMEOUT"
+            | "-DMOVE_RING"
+            | "-DSIGNAL_WAIT"
+            | "-DDESTROY_WAIT"
+    ) || arg.starts_with("-DEVENT_VECTOR=");
     args.extend(no_sse.then_some("-mno-sse"));
     super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
     let oracle = relift_proc::command(&image).output().unwrap();

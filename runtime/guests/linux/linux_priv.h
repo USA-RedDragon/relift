@@ -406,6 +406,8 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+void lx_aio_remap_lock(bool acquire);
+int lx_aio_remap_ring(uint64_t old, uint64_t at, uint64_t size);
 int64_t lx_sys_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 
 /** @brief eventfd, timerfd and epoll, by number: NULL for a number they do not take. */

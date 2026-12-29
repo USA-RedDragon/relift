@@ -487,7 +487,13 @@ static int64_t remap_move(uint64_t old, uint64_t osz, uint64_t at, uint64_t nsz,
     uint64_t move = osz < nsz ? osz : nsz;
     if (rl_vm_set(&lx.vm, at, nsz, RL_VM_RW, TAG_MAPPED, RL_VM_FRESH) != 0)
         return -L_ENOMEM;
-    rl_vm_kernel_copy(&lx.vm, at, old, move);
+    int aio = !keep && osz == nsz ? lx_aio_remap_ring(old, at, move) : 0;
+    if (aio < 0) {
+        rl_vm_set(&lx.vm, at, nsz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+        return aio;
+    }
+    if (!aio)
+        rl_vm_kernel_copy(&lx.vm, at, old, move);
     rl_vm_set(&lx.vm, at, nsz, perm, TAG_MAPPED, RL_VM_KEEP);
     lx_code_protect(at, nsz, perm & RL_VM_X ? L_PROT_EXEC : 0);
     lx_arch_copy_guarded(at, old, move);

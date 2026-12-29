@@ -97,6 +97,13 @@ static aio_ctx **ctxs;
 static uint32_t ctx_slots, first_free;
 static lx_mutex aio_lock = LX_MUTEX_INIT;
 static lx_cond drained = LX_COND_INIT;
+typedef struct aio_waiter {
+    struct aio_waiter *next;
+    uint64_t generation;
+    void *waker;
+} aio_waiter;
+
+static aio_waiter *waiters;
 static uint64_t next_generation, next_poll_ticket;
 static struct rl_thread *poll_worker;
 static void *poll_waker;
@@ -287,6 +294,30 @@ static aio_ctx *find(uint64_t id)
     return x && x->ring == id && !x->dying ? x : NULL;
 }
 
+void lx_aio_remap_lock(bool acquire)
+{
+    if (acquire)
+        lx_mutex_lock(&aio_lock);
+    else
+        lx_mutex_unlock(&aio_lock);
+}
+
+int lx_aio_remap_ring(uint64_t old, uint64_t at, uint64_t size)
+{
+    if (!native_aio)
+        return 0;
+    uint32_t slot;
+    if (!lx_get_u32(old, &slot) || slot >= ctx_slots)
+        return 0;
+    aio_ctx *x = ctxs[slot];
+    if (!x || x->dying || x->ring != old || x->ring_bytes != size)
+        return 0;
+    if (rl_vm_map_shm(&lx.vm, at, size, &x->pages) != 0)
+        return -L_ENOMEM;
+    x->ring = at;
+    return 1;
+}
+
 static uint32_t ring_word(const aio_ctx *x, unsigned i)
 {
     return lx_g32(__atomic_load_n((uint32_t *)(x->pages.host + 4 * i), __ATOMIC_ACQUIRE));
@@ -315,6 +346,13 @@ static void notify(int resfd)
     }
 }
 
+static void wake_waiters(const aio_ctx *x)
+{
+    for (aio_waiter *w = waiters; w; w = w->next)
+        if (w->generation == x->generation)
+            hio_waker_kick(w->waker);
+}
+
 /** @brief Publish through the retained mapping, independently of guest page permissions. */
 static void post(aio_ctx *x, uint64_t data, uint64_t obj, int64_t res, int resfd)
 {
@@ -323,6 +361,7 @@ static void post(aio_ctx *x, uint64_t data, uint64_t obj, int64_t res, int resfd
     x->tail = (x->tail + 1) % x->nr;
     set_ring_word(x, 3, x->tail);
     notify(resfd);
+    wake_waiters(x);
 }
 
 static void release_poll(aio_poll *p)
@@ -533,6 +572,7 @@ static void discard_contexts(bool child)
         if (!x || (!child && x->dying))
             continue;
         x->dying = true;
+        wake_waiters(x);
         cancel_polls(x, !child);
         if (child || !x->active)
             free_context(x);
@@ -573,6 +613,7 @@ void lx_aio_fork(int step)
         static const lx_cond empty = LX_COND_INIT;
         aio_lock = fresh;
         drained = empty;
+        waiters = NULL;
         if (family_fd >= 0) {
             hio_close(family_fd);
             hio_shared_free(family, sizeof *family);
@@ -876,6 +917,7 @@ static int64_t sys_io_destroy(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     uint64_t ring = x->ring, bytes = x->ring_bytes;
     x->dying = true;
+    wake_waiters(x);
     budget_drop(x->lease);
     cancel_polls(x, true);
     while (x->active)
@@ -967,7 +1009,8 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
     uint64_t old = lx_cur()->blocked;
     if (masked)
         lx_cur()->blocked = mask & ~((1ull << 8) | (1ull << 18));
-    int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
+    uint64_t start = rl_clock_ns();
+    bool interrupted = false;
     int64_t got = 0, rc = 0;
     for (;;) {
         lx_mutex_lock(&aio_lock);
@@ -992,15 +1035,42 @@ static int64_t get_events(rl_ctx *c, uint8_t *mem, uint64_t id, int64_t min_nr, 
             set_ring_word(x, 2, head);
             got += batch;
         }
+        uint64_t elapsed = rl_clock_ns() - start;
+        int64_t left = timeout < 0 ? -1 : elapsed >= (uint64_t)timeout ? 0 : timeout - (int64_t)elapsed;
+        if (rc < 0 || got >= nr || got >= min_nr || !left) {
+            lx_mutex_unlock(&aio_lock);
+            break;
+        }
+        if (native_aio && !interrupted) {
+            void *waker = lx_cur()->waker;
+            hio_waker_clear(waker);
+            if (lx_signal_ready()) {
+                interrupted = true;
+            } else {
+                aio_waiter waiter = { .next = waiters, .generation = generation, .waker = waker };
+                waiters = &waiter;
+                lx_mutex_unlock(&aio_lock);
+                int64_t w = hio_wait(-1, 0, left, waker);
+                lx_mutex_lock(&aio_lock);
+                aio_waiter **link = &waiters;
+                while (*link != &waiter)
+                    link = &(*link)->next;
+                *link = waiter.next;
+                lx_mutex_unlock(&aio_lock);
+                if (w < 0 && w != -L_EINTR) {
+                    rc = w;
+                    break;
+                }
+                interrupted = w == -L_EINTR && lx_signal_ready();
+                continue;
+            }
+        }
         lx_mutex_unlock(&aio_lock);
-        if (rc < 0 || got >= nr || got >= min_nr)
-            break;
-        int64_t left = timeout < 0 ? -1 : end - (int64_t)rl_clock_ns();
-        if (timeout >= 0 && left <= 0)
-            break;
-        int64_t tick = left < 0 || left > EP_WAIT_TICK_NS ? EP_WAIT_TICK_NS : left;
-        int64_t w = lx_wait(-1, 0, tick);
-        if (w == -L_EINTR) {
+        if (!native_aio) {
+            int64_t tick = left < 0 || left > EP_WAIT_TICK_NS ? EP_WAIT_TICK_NS : left;
+            interrupted = lx_wait(-1, 0, tick) == -L_EINTR;
+        }
+        if (interrupted) {
             if (got)
                 break;
             if (masked) {
@@ -1029,7 +1099,7 @@ static int64_t aio_timeout(uint64_t addr, int64_t *ns)
     if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
         *ns = 0;
     else
-        *ns = ts.sec > INT64_MAX / 1000000000 - 1 ? INT64_MAX : ts.sec * 1000000000 + ts.nsec;
+        *ns = ts.sec > (INT64_MAX - ts.nsec) / 1000000000 ? INT64_MAX : ts.sec * 1000000000 + ts.nsec;
     return 0;
 }
 

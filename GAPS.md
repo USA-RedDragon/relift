@@ -676,7 +676,7 @@ Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x
 #### Native AIO host limits (small)
 
 - Host refusal: macOS, Windows, and browser WASI retain the legacy AIO paths, but return `ENOSYS` for the new family quota sysctls. Linux and Android account within the guest process family and expose read-only quota snapshots; the guest cannot change `aio-max-nr`.
-- Missing: reads, writes and flushes still run in the submitter, and getevents still checks the ring periodically. On Linux and Android, pending `IOCB_CMD_POLL` requests can notify eventfd without a reaper; other hosts retain syscall-driven POLL progress. Opcode flags, timeout, signal and teardown semantics remain partial.
+- Missing: reads, writes and flushes still run in the submitter. On Linux and Android, completions and teardown wake blocked AIO readers directly, and pending `IOCB_CMD_POLL` can notify eventfd without a reaper. Other hosts retain syscall-driven POLL progress. Partial ring remaps, `io_pgetevents` signal masks, opcode flags and broader teardown parity remain open.
 - Where: `runtime/guests/linux/sys_aio.c` and `runtime/guests/linux/fs.c`.
 
 #### More dynamic x86 corpus answers (small each)

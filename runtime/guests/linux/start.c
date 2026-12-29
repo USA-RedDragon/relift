@@ -303,7 +303,12 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     case NR_mmap: return locked(lx_sys_mmap, c, mem, a);
     case NR_munmap: return locked(lx_sys_munmap, c, mem, a);
     case NR_mprotect: return locked(lx_sys_mprotect, c, mem, a);
-    case NR_mremap: return locked(lx_sys_mremap, c, mem, a);
+    case NR_mremap: {
+        lx_aio_remap_lock(true);
+        int64_t rc = locked(lx_sys_mremap, c, mem, a);
+        lx_aio_remap_lock(false);
+        return rc;
+    }
     case NR_madvise: return locked(lx_sys_madvise, c, mem, a);
     case NR_clone: return lx_clone_call(c, mem, a);
     case NR_rt_sigreturn: return lx_sigreturn(c);
