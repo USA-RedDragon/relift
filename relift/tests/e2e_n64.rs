@@ -815,7 +815,11 @@ fn guarded_uncached_store_consumes_mi_repeat() {
     assert_eq!(word(0x10C), 0x6C17, "all MI Repeat controls ran");
     assert_eq!(&data[0..16], pattern, "ordinary KSEG1 Repeat");
     assert_eq!(word(0x100) & 0x80, 0, "ordinary store consumed Repeat");
-    assert_eq!(word(0x104) & 0x80, 0x80, "guarded KSEG0 store left Repeat armed");
+    assert_eq!(
+        word(0x104) & 0x80,
+        0x80,
+        "guarded KSEG0 store left Repeat armed"
+    );
     assert_eq!(word(0x40), 0x1234_5678, "disarmed KSEG1 store ran");
     assert_eq!(&data[0x44..0x50], &[0; 12], "disarmed store did not repeat");
     assert_eq!(&data[0x20..0x30], pattern, "guarded KSEG1 Repeat");
@@ -865,7 +869,14 @@ fn vru_read_without_a_result_source_stops_the_lifted_guest() {
     };
     let run = |kind| {
         relift_proc::command(host.join("sample"))
-            .args(["--headless", "--no-audio", "--frames", "1", "--relift-set", kind])
+            .args([
+                "--headless",
+                "--no-audio",
+                "--frames",
+                "1",
+                "--relift-set",
+                kind,
+            ])
             .env("RELIFT_REPORT_DIR", root.join("reports"))
             .output()
             .expect("the program runs")
