@@ -247,7 +247,7 @@ fn trace(
                 if matrix && !table {
                     t.constant(at, constant_base, false)?;
                 } else {
-                    t.load(at, desc_base, attr_base, indexed_matrix)?;
+                    t.load(at, desc_base, attr_base, count as u32)?;
                 }
             }
             s if matrix && s.starts_with("S_BUFFER_LOAD_DWORD") => {
@@ -361,35 +361,33 @@ impl Trace<'_> {
         )?;
         self.attribute(n, self.reg(n, "SSRC0")?, shift, (1 << width) - 1, 1)
     }
-    fn load(&mut self, at: usize, base: u8, attr: u8, indexed_matrix: bool) -> Result<()> {
+    fn load(&mut self, at: usize, base: u8, attr: u8, count: u32) -> Result<()> {
         let i = self.inst(at);
-        let idx = self.reads.len();
-        let (root, offset, words) = match (idx, i.name()) {
-            (0, "S_LOAD_DWORD") if indexed_matrix => (attr, 8, 1),
-            (0, "S_LOAD_DWORD") => (attr, 0, 1),
-            (0, "S_LOAD_DWORDX2") => (attr, 0, 2),
-            (1, "S_LOAD_DWORDX2") if indexed_matrix && self.reads[0].offset == 8 => (attr, 0, 2),
-            (0, "S_LOAD_DWORDX4") => (attr, 0, 4),
-            (1, "S_LOAD_DWORD") if self.reads[0].words == 2 => (attr, 8, 1),
-            (1.., "S_LOAD_DWORDX4") => (base, 0, 4),
+        let words = match i.name() {
+            "S_LOAD_DWORD" => 1,
+            "S_LOAD_DWORDX2" => 2,
+            "S_LOAD_DWORDX4" => 4,
             _ => return Err(Order),
         };
+        let root = self.reg(at, "SBASE")? * 2;
         require(
-            i.field("SBASE") == Some(u32::from(root) / 2)
+            (root == attr || root == base)
                 && [root, root + 1]
                     .iter()
                     .all(|&r| self.d.before(at, Scalar(r)) == Entry),
             Root,
         )?;
-        require(
-            i.raw[0] & 0x3e000 == 0 && i.raw[1] & 0x1ffffff == offset,
-            Offset,
-        )?;
-        let r = i.raw[1] >> 25;
+        let offset = i.raw[1] & 0x1ffffff;
+        require(i.raw[0] & 0x3e000 == 0, Offset)?;
         let dynamic = if root == attr {
-            require(r == 125, Offset)?;
+            require(self.reads.iter().all(|r| r.dynamic.is_none()), Order)?;
+            require(
+                i.raw[1] >> 25 == 125 && offset.is_multiple_of(4) && offset < 4 * count,
+                Offset,
+            )?;
             None
         } else {
+            require(words == 4 && offset == 0, Offset)?;
             let reg = self.reg(at, "SOFFSET")?;
             if let Write { node, .. } = self.d.before(at, Scalar(reg))
                 && self.inst(node).name() == "S_ADD_U32"

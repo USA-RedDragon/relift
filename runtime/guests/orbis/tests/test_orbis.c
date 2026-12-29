@@ -5079,6 +5079,7 @@ enum graphics_feature {
     GFX_INDEXED_MATRIX,
     GFX_INDEXED_EARLY,
     GFX_INDEXED_TWO,
+    GFX_INDEXED_ONE,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -5800,10 +5801,15 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
-    if (feature == GFX_INDEXED_MATRIX || feature == GFX_INDEXED_EARLY || feature == GFX_INDEXED_TWO) {
+    if (feature == GFX_INDEXED_MATRIX || feature == GFX_INDEXED_EARLY || feature == GFX_INDEXED_TWO ||
+        feature == GFX_INDEXED_ONE) {
+        bool one = feature == GFX_INDEXED_ONE;
         bool two = feature == GFX_INDEXED_TWO;
         bool early = feature == GFX_INDEXED_EARLY;
-        if (two) {
+        if (one) {
+#include "ngg_indexed_one.inc"
+            flat[0] = graphics[0];
+        } else if (two) {
 #include "ngg_indexed_two.inc"
             flat[0] = graphics[0];
         } else if (early) {
@@ -5850,7 +5856,7 @@ static void submit_graphics(enum graphics_feature feature)
         float constants[16] = { 0.5f, 0.5f };
         if (early)
             memcpy(&constants[2], (uint32_t[]){ 1 }, 4);
-        size_t constant_bytes = early || two ? sizeof constants : sizeof constants / 2;
+        size_t constant_bytes = early || two || one ? sizeof constants : sizeof constants / 2;
         memcpy(g_data + 0xC00, descriptors, sizeof descriptors);
         memcpy(g_data + 0xC80, attrs, sizeof attrs);
         memcpy(g_data + 0xD00, stream, sizeof stream);
@@ -8390,6 +8396,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_global)
 TEST(orbis_gfx10_submit_graphics_indexed_matrix)
 {
     submit_graphics(GFX_INDEXED_MATRIX);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_one)
+{
+    submit_graphics(GFX_INDEXED_ONE);
 }
 
 TEST(orbis_gfx10_submit_graphics_indexed_two)

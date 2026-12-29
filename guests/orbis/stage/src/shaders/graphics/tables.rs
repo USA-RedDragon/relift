@@ -86,25 +86,10 @@ fn check(
         .ok_or("NGG missing descriptor root")?
         .root;
     let count = plan.fetches.len() as u32;
-    let layout: &[(u32, u32)] = match count {
-        1 | 2 | 4 => &[(0, count)],
-        3 if indexed_matrix && plan.reads.first().is_some_and(|r| r.offset == 8) => {
-            &[(8, 1), (0, 2)]
-        }
-        3 => &[(0, 2), (8, 1)],
-        _ => return Err("NGG table requires one to four fetches".into()),
-    };
-    if plan.reads.len() != layout.len() + count as usize {
+    let attrs = plan.reads.partition_point(|r| r.dynamic.is_none());
+    let layout = &plan.reads[..attrs];
+    if !(1..=4).contains(&count) || plan.reads.len() != attrs + count as usize {
         return Err("NGG table read count".into());
-    }
-    for (read, &(offset, words)) in plan.reads.iter().zip(layout) {
-        if read.root != attr
-            || read.offset != offset
-            || read.words != words
-            || read.dynamic.is_some()
-        {
-            return Err("NGG attribute table layout".into());
-        }
     }
     let mut table = Tables {
         count,
@@ -141,11 +126,12 @@ fn check(
             return Err("NGG descriptor table layout".into());
         }
         let base = desc.dynamic.ok_or("NGG missing attribute selector")?;
-        let &(offset, width) = layout
+        let read = layout
             .get(base.read)
             .ok_or("NGG attribute selector origin")?;
-        let word = offset / 4 + base.word;
-        if base.word >= width || word >= count || seen & (1 << word) != 0 {
+        let word = read.offset / 4 + base.word;
+        if read.root != attr || base.word >= read.words || word >= count || seen & (1 << word) != 0
+        {
             return Err("NGG table attribute word outside count or repeated".into());
         }
         seen |= 1 << word;
@@ -315,7 +301,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                     .field("SDATA")
                     .ok_or("NGG indexed matrix destination")?;
                 match (table.count, load.name(), dst) {
-                    (2, "S_LOAD_DWORDX16", 32) | (3, "S_LOAD_DWORDX16", 36) => {
+                    (_, "S_LOAD_DWORDX16", _) if dst >= 8 + 6 * table.count => {
                         table.indexed_constant_words = 16;
                         None
                     }

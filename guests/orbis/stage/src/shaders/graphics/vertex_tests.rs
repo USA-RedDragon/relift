@@ -801,6 +801,75 @@ fn indexed_matrix_two_attributes() -> Vec<u32> {
 }
 
 #[test]
+fn ngg_table_attribute_reads_follow_byte_offsets() {
+    let mut p = sized_table(2);
+    let original = ngg_catalog(&p, 4, 2).unwrap();
+    p.splice(16..18, [0xf4000445, 0xfa000004, 0xf4000405, 0xfa000000]);
+    let reordered = ngg_catalog(&p, 4, 2).unwrap();
+    for (key, (_, spv)) in &reordered.entries {
+        assert_eq!(
+            key.tables.unwrap().to_string(),
+            original
+                .entries
+                .keys()
+                .next()
+                .unwrap()
+                .tables
+                .unwrap()
+                .to_string()
+        );
+        assert_eq!(spv, &original.entries.values().next().unwrap().1);
+    }
+    for offset in [0, 2, 8, 0x100000] {
+        p[17] = 0xfa000000 | offset;
+        assert!(ngg_catalog(&p, 4, 2).is_err());
+    }
+}
+
+#[test]
+fn ngg_indexed_single_attribute() {
+    let mut code = sized_table(1);
+    for word in &mut code {
+        match *word {
+            0xf4000405 | 0xf4080104 => *word += 2,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            0xe0082000 => *word = 0xe0042000,
+            0x0f0c0b0a => *word = 0x0f0e0b0a,
+            0x0f0f0f0f => *word = 0x0f0f0e0f,
+            _ => (),
+        }
+    }
+    let pos = code.iter().position(|&word| word == 0xf80008cf).unwrap();
+    code.splice(
+        pos..pos,
+        [
+            0xf4040205,
+            0xfa000000,
+            0xbf8cc07f,
+            0xf4100804,
+            0xfa000000,
+            0xbf8cc07f,
+            0xd541000a,
+            32 | (266 << 9) | (35 << 18),
+            0xd541000b,
+            33 | (267 << 9) | (39 << 18),
+        ],
+    );
+    let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    catalog.entries.retain(|key, _| key.wave == 32);
+    assert_eq!(catalog.entries.len(), 1);
+    let mut output = String::new();
+    catalog.emit(&mut output).unwrap();
+    assert_eq!(
+        output,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_indexed_one.inc")
+    );
+    assert!(output.contains(".count = 1, .attr_word = { 0 }"));
+    assert!(output.contains(".indexed_constant_words = 16"));
+}
+
+#[test]
 fn ngg_indexed_matrix_two_attribute_x16() {
     let code = indexed_matrix_two_attributes();
     let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
