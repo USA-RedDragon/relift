@@ -56,6 +56,8 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
 type Mapping = ([u32; 4], u32, u16);
 
 const ENTRY_SPS: usize = 16;
+const JP_IMMEDIATE: u8 = 0xC3;
+const JP_IMMEDIATE_LEN: u8 = 3;
 
 type LiftedInsn = Result<(Rc<Block>, u8), LiftError>;
 
@@ -63,6 +65,7 @@ struct FetchBytes {
     first: Byte,
     bytes: Vec<u8>,
     pending: Option<u16>,
+    opaque_jump: bool,
 }
 
 /// The most values of a code byte in RAM a path forks over.
@@ -239,7 +242,11 @@ impl<'a> Driver<'a> {
         let first = self.img.locate(st, st.pc);
         let mut bytes = Vec::with_capacity(4);
         let mut pending = None;
+        let mut opaque_jump = false;
         for i in 0..4u16 {
+            if opaque_jump && i == u16::from(JP_IMMEDIATE_LEN) {
+                break;
+            }
             let at = st.pc.wrapping_add(i);
             let b = match self.img.locate(st, at) {
                 Byte::Rom(off) => Some(self.img.rom_byte(off)),
@@ -279,12 +286,24 @@ impl<'a> Driver<'a> {
                     {
                         return Err(Fetch::Fork(c, e));
                     }
+                    if v != Abs::B
+                        && v.k().is_none()
+                        && matches!(first, Byte::Ram(_))
+                        && !self.img.static_copies()
+                        && bytes.first() == Some(&JP_IMMEDIATE)
+                        && i < u16::from(JP_IMMEDIATE_LEN)
+                    {
+                        opaque_jump = true;
+                        continue;
+                    }
                     v.k().map(|v| v as u8)
                 }
                 Byte::Unknown => None,
             };
             match b {
-                Some(b) => bytes.push(b),
+                Some(b) if !opaque_jump => bytes.push(b),
+                Some(_) => {}
+                None if opaque_jump => return Err(Fetch::Open(UnresolvedKind::RamUnknown)),
                 None => break,
             }
         }
@@ -305,6 +324,7 @@ impl<'a> Driver<'a> {
             first,
             bytes,
             pending,
+            opaque_jump,
         })
     }
 
@@ -810,6 +830,7 @@ impl<'a> Driver<'a> {
                 first: byte,
                 bytes,
                 pending,
+                opaque_jump,
             } = match self.fetch(&s) {
                 Ok(x) => x,
                 Err(Fetch::Deferred(cell)) => {
@@ -838,6 +859,26 @@ impl<'a> Driver<'a> {
                     return;
                 }
             };
+            if opaque_jump {
+                if let Some(cell) = pending {
+                    self.defer_fetch(pc, bytes, cell, start_key);
+                    return;
+                }
+                let loc = Loc {
+                    addr: pc,
+                    src: CodeSrc::Ram { bytes },
+                };
+                self.report
+                    .instructions
+                    .insert(loc.clone(), JP_IMMEDIATE_LEN);
+                if let Some(m) = Self::mapping(&s) {
+                    self.report.mappings.insert([m.0[0], m.0[1], m.0[2]]);
+                }
+                self.contribute(&s);
+                self.unresolved(loc, UnresolvedKind::Jump);
+                self.assume_return(&s);
+                return;
+            }
             let lifted = self.lift(&bytes, u64::from(pc)).and_then(|(block, len)| {
                 if matches!(byte, Byte::Ram(_))
                     && pending.is_some()
