@@ -49,7 +49,14 @@ pub const STAGE: Stage = Stage {
 
 const MODULE: &str = "eboot.bin";
 const LAYERS: Layers = Layers {
-    dirs: &["core", "cpus/x64", "guests/orbis"],
+    dirs: &[
+        "core",
+        "cpus/x64",
+        "guests/orbis",
+        "third_party/libatrac9/src",
+    ],
+    files: &["host/atrac9_lib.c"],
+    rt_defines: |_| vec!["-DRL_HOST_ATRAC9".into()],
     lifted_inc: &["core/include", "cpus/x64/include"],
     rt_inc: &[
         "core/include",

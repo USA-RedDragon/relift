@@ -2,6 +2,18 @@ use super::*;
 use relift_orbis_formats::synth::{self, Spec};
 
 #[test]
+fn orbis_selects_the_shared_atrac9_decoder_only_for_runtime_code() {
+    assert!(LAYERS.dirs.contains(&"third_party/libatrac9/src"));
+    assert!(LAYERS.files.contains(&"host/atrac9_lib.c"));
+    for release in [false, true] {
+        let enabled = |flags: Vec<String>| flags.iter().any(|flag| flag == "-DRL_HOST_ATRAC9");
+        assert!(enabled((LAYERS.rt_defines)(release)));
+        assert!(!enabled((LAYERS.lifted_defines)(release)));
+        assert!(!enabled((Layers::BASE.rt_defines)(release)));
+    }
+}
+
+#[test]
 fn linked_image_status_names_the_console() {
     assert_eq!(linked_image_status(false), "using linked PS4 image");
     assert_eq!(linked_image_status(true), "using linked PS5 image");
