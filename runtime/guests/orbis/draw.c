@@ -5,6 +5,7 @@
  */
 #include "draw.h"
 #include "rectangle.geom.inc"
+#include "dual.geom.inc"
 #include "graphics.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
@@ -658,7 +659,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     stages[1].pSpecializationInfo = &conversion;
     if (rectangle) {
         VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = sizeof rect_geom, .pCode = rect_geom };
+            .codeSize = programs->rectangle_param1 ? sizeof dual_geom : sizeof rect_geom,
+            .pCode = programs->rectangle_param1 ? dual_geom : rect_geom };
         if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
             return false;
         stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -2024,7 +2026,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool independent = ngg && pair->vertex && (pair->vertex->requirements & pure) == pure;
     if (d->primitive == RL_ORBIS_PRIM_RECTANGLES && !error &&
         (!independent || !(pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) ||
-         (pair->pixel->requirements & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_LAST_EXTRA_PARAM))))
+         (pair->pixel->requirements & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_LAST_EXTRA_PARAM)) ||
+         !!(pair->pixel->requirements & RL_ORBIS_PS_PARAM1) != pair->rectangle_param1))
         return rl_orbis_pm4_fail(p, k, "rectangle requires NGG perspective PARAM0: VS %#x PS %#x",
                                  pair->vertex->requirements, pair->pixel->requirements);
     if (ngg && d->instances != 1 && (!independent || !d->instances))
@@ -2212,6 +2215,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                                        .index_snapshot = indexed_tables ? indices.values : NULL,
                                        .raw_appendix = constant_values, .raw_appendix_bytes = constant_bytes };
     if (pair->rectangle_param1) {
+        modules.rectangle_param1 = true;
         modules.vertex = pair->vertex->rect_param_spv;
         modules.vertex_bytes = pair->vertex->rect_param_spv_bytes;
     } else if (pair->use_param_spv) {

@@ -6,12 +6,17 @@ import tempfile
 from pathlib import Path
 
 
-def compile_stage(source, output):
-    subprocess.run(["glslangValidator", "-V", "-Os", source, "-o", output], check=True)
+def compile_stage(source, output, dual=False):
+    flags = ["-DDUAL=1"] if dual else []
+    subprocess.run(["glslangValidator", "-V", "-Os", *flags, source, "-o", output], check=True)
     subprocess.run(["spirv-val", output], check=True)
     data = output.read_bytes()
     words = struct.unpack(f"<{len(data) // 4}I", data)
     name = "blend_frag" if source.stem == "blend" else "rect_" + source.suffix[1:]
+    if dual:
+        source = source.with_stem("dual")
+    if source.stem == "dual":
+        name = "dual_" + source.suffix[1:]
     with Path(str(source) + ".inc").open("w", encoding="ascii", newline="\n") as stream:
         print("static const uint32_t " + name + "[] = {", file=stream)
         for i in range(0, len(words), 8):
@@ -22,5 +27,7 @@ def compile_stage(source, output):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        for stage in ("rectangle.geom", "tests/rectangle.vert", "tests/rectangle.frag", "tests/blend.frag"):
+        compile_stage(root / "rectangle.geom", Path(tmp) / "dual.spv", dual=True)
+        for stage in ("rectangle.geom", "tests/rectangle.vert", "tests/rectangle.frag", "tests/blend.frag",
+                      "tests/dual.vert", "tests/dual.frag"):
             compile_stage(root / stage, Path(tmp) / "stage.spv")

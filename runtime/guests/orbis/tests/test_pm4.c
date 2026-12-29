@@ -618,6 +618,8 @@ TEST(pm4_gfx10_attachment_state_at_draw)
 
 #include "rectangle.vert.inc"
 #include "rectangle.frag.inc"
+#include "dual.vert.inc"
+#include "dual.frag.inc"
 
 static bool rectangle_write(uint64_t addr, const void *src, size_t n)
 {
@@ -849,7 +851,7 @@ TEST(pm4_gfx10_rectangle_partial_vertex_wait)
     rl_orbis_pm4_free(p);
 }
 
-TEST(pm4_gfx10_rectangle_pixels)
+static void rectangle_pixels(bool dual)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
@@ -860,6 +862,9 @@ TEST(pm4_gfx10_rectangle_pixels)
     p->write = rectangle_write;
     uint32_t abi[2][36] = { { 0 } };
     rl_orbis_draw_programs programs = { rect_vert, rect_frag, sizeof rect_vert, sizeof rect_frag, rl_vkdev(), .abi = abi };
+    if (dual)
+        programs = (rl_orbis_draw_programs){ dual_vert, dual_frag, sizeof dual_vert, sizeof dual_frag, rl_vkdev(),
+                                              .abi = abi, .rectangle_param1 = true };
     rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
     rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
         .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
@@ -912,6 +917,10 @@ TEST(pm4_gfx10_rectangle_pixels)
                 continue;
             double a = 1 - u - v, b = u / w, c = v / h;
             double numerators[] = { b, c, a, a / 4 + b / 2 + c };
+            if (dual) {
+                numerators[0] += 3 * a + b + c;
+                numerators[1] += c - a / 2;
+            }
             for (unsigned j = 0; j < 4; j++) {
                 double error = rectangle_sample(2048 * (j / 2) + 2 * i + j % 2) - numerators[j] / (a + b + c);
                 if (error < 0)
@@ -968,8 +977,18 @@ TEST(pm4_gfx10_rectangle_pixels)
         for (unsigned j = 0; j < WORDS; j++)
             CHECK_EQ(g_mem[j], 0);
     }
-    fprintf(stderr, "rectangle: %s 108 cases peak %.10g\n", rl_vkdev()->name, peak);
+    fprintf(stderr, "rectangle: %s %u params 108 cases peak %.10g\n", rl_vkdev()->name, 1 + (unsigned)dual, peak);
     rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_rectangle_pixels)
+{
+    rectangle_pixels(false);
+}
+
+TEST(pm4_gfx10_rectangle_dual)
+{
+    rectangle_pixels(true);
 }
 
 static bool write_mem(uint64_t addr, const void *src, size_t n)

@@ -46,6 +46,7 @@ typedef struct rl_orbis_draw_programs {
     const uint16_t *index_snapshot;
     const void *raw_appendix;
     uint32_t raw_appendix_bytes;
+    bool rectangle_param1;
 } rl_orbis_draw_programs;
 
 enum {

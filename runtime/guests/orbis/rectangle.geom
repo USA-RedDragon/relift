@@ -5,6 +5,10 @@ in gl_PerVertex { vec4 gl_Position; } gl_in[];
 out gl_PerVertex { vec4 gl_Position; };
 layout(location=0) in vec4 param[];
 layout(location=0) out vec4 result;
+#ifdef DUAL
+layout(location=1) in vec2 uv[];
+layout(location=1) out vec2 texcoord;
+#endif
 layout(set=0, binding=0, std430) buffer Status { layout(offset=132) uint fault; };
 
 bool aligned(float a, float b) {
@@ -40,9 +44,22 @@ void main() {
             return;
         }
         precise vec4 numerator = param[j]/b.w + param[k]/c.w - param[i]/a.w;
+#ifdef DUAL
+        precise vec2 uv_numerator = uv[j]/b.w + uv[k]/c.w - uv[i]/a.w;
+        texcoord = uv[i];
+#endif
         gl_Position = a; result = param[i]; EmitVertex();
+#ifdef DUAL
+        texcoord = uv[j];
+#endif
         gl_Position = b; result = param[j]; EmitVertex();
+#ifdef DUAL
+        texcoord = uv[k];
+#endif
         gl_Position = c; result = param[k]; EmitVertex();
+#ifdef DUAL
+        texcoord = uv_numerator/r;
+#endif
         gl_Position = d; result = numerator/r; EmitVertex();
         EndPrimitive();
         return;
