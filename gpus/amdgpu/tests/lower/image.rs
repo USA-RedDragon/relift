@@ -257,15 +257,107 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
                 "{why}"
             );
         }
-        for bit in [2, 3, 4, 6, 7]
-            .into_iter()
-            .chain(12..18)
-            .chain([25, 62, 63])
-        {
+        for bit in [2, 3, 4, 6, 7].into_iter().chain(12..18).chain([25, 63]) {
             let mut bad = words.clone();
             bad[bit / 32] ^= 1 << (bit % 32);
             let why = Isa::Ps5.decode(&bad).unwrap_err().to_string();
             assert!(why.contains("MIMG opcode 160:"), "{bit}: {why}");
+        }
+    }
+}
+
+#[test]
+fn ps5_a16_point_reads_both_halves_of_one_proven_register() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Error, Isa};
+    use relift_gpu_nv::spirv::op;
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    let lower = |pack, sample: &[u32], options: &Options| {
+        let mut words = vec![
+            0xbe90_047e,
+            0xbefe_0a7e,
+            0x100c_040c,
+            0x100e_060d,
+            pack,
+            0x1012_040e,
+            0x1014_060e,
+            0x1016_040e,
+        ];
+        words.extend_from_slice(sample);
+        words.extend([
+            0xbf8c_3f70,
+            0xbefe_0410,
+            0x5e00_1308,
+            0x5e02_170a,
+            0xf800_1c0f,
+            0xffff_0100,
+            0xbf81_0000,
+        ]);
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), options)
+    };
+    for mask in 1..=15 {
+        let sample = [0xf080_0009 | mask << 8, 0x4040_08ff];
+        let inst = Isa::Ps5.decode(&sample).unwrap();
+        assert_eq!(inst.field("OP"), Some(160));
+        assert_eq!(inst.field("A16"), Some(1));
+        assert_eq!(inst.field("D16"), Some(0));
+        assert!(Isa::Gfx10_3.decode(&sample).is_err());
+        let module = lower(0x5ffe_0f06, &sample, &options).unwrap();
+        spirv_val(&module);
+        let mut words = &module[5..];
+        let mut color = None;
+        let mut channels = Vec::new();
+        while !words.is_empty() {
+            let (inst, rest) = words.split_at((words[0] >> 16) as usize);
+            match inst[0] as u16 {
+                op::IMAGE_SAMPLE_IMPLICIT_LOD => color = Some(inst[2]),
+                op::COMPOSITE_EXTRACT if Some(inst[3]) == color => channels.push(inst[4]),
+                _ => {}
+            }
+            words = rest;
+        }
+        assert_eq!(
+            channels,
+            (0..4).filter(|c| mask & (1 << c) != 0).collect::<Vec<_>>()
+        );
+        for pack in [0x5ffe_0b06, 0x5ffe_0f05, 0x100c_040c] {
+            assert!(
+                lower(pack, &sample, &options)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("point texture")
+            );
+        }
+        for bit in [2, 3, 4, 6, 7].into_iter().chain(12..18).chain([25, 63]) {
+            let mut bad = sample;
+            bad[bit / 32] ^= 1 << (bit % 32);
+            assert!(matches!(
+                Isa::Ps5.decode(&bad),
+                Err(Error::UnknownMimg { opcode: 160, .. })
+            ));
+        }
+        let nsa = [sample[0] | 2, sample[1], 7];
+        assert!(matches!(
+            Isa::Ps5.decode(&nsa),
+            Err(Error::UnknownMimg { opcode: 160, .. })
+        ));
+        for stage in [
+            Stage::Compute,
+            Stage::Vertex,
+            Stage::Geometry,
+            Stage::Hull,
+            Stage::Domain,
+        ] {
+            assert!(
+                Isa::Ps5
+                    .lower(&[inst], &Options::graphics(stage, 0, 0))
+                    .is_err()
+            );
         }
     }
 }

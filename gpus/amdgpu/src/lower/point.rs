@@ -88,12 +88,14 @@ enum Value {
     Slice,
     Coordinate,
     Bias,
+    PackedCoordinate,
     Texel,
     Packed,
 }
 
 pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Vec<u32>> {
     use Value::*;
+    let packed = o.combined_sampler && p.iter().any(|i| crate::ps5::sample_160_a16(&i.raw));
     let volume = o.combined_sampler
         && p.iter()
             .any(|i| i.name() == "IMAGE_SAMPLE" && i.field("DIM") == Some(2));
@@ -201,10 +203,22 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                 sampled = true;
                 body.push(*i);
             }
+            "V_CVT_PKRTZ_F16_F32"
+                if packed && whole && !sampled && i.encoding().name == "ENC_VOP2" && a >= 256 =>
+            {
+                if values[a - 256] != Coordinate || values[b] != Coordinate {
+                    return unsupported(i, "point texture packed coordinate sources");
+                }
+                values[d] = PackedCoordinate;
+                body.push(*i);
+            }
             "IMAGE_SAMPLE"
                 if whole
                     && !sampled
-                    && if volume {
+                    && i.raw[1] >> 16 == if packed { 0x4040 } else { 0x40 }
+                    && if packed {
+                        crate::ps5::sample_160_a16(&i.raw)
+                    } else if volume {
                         word == 0xf080_0f10
                     } else if array {
                         (word & !0xf01 == 0xf080_0028 && word & 0xf00 != 0)
@@ -216,20 +230,22 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                                 0xf080_000a => i.raw[2] <= 255,
                                 _ => false,
                             }
-                    }
-                    && i.raw[1] >> 16 == 0x40 =>
+                    } =>
             {
                 let addr = (i.raw[1] & 255) as usize;
                 let dst = (i.raw[1] >> 8 & 255) as usize;
                 let channels = (word >> 8 & 15).count_ones() as usize;
-                if dst + channels > values.len()
-                    || values[addr] != Coordinate
-                    || values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))
-                        != Some(&Coordinate)
-                    || (volume || array)
-                        && values.get(i.field("VADDRB").map_or(addr + 2, |z| z as usize))
-                            != Some(&Slice)
-                {
+                let defined = if packed {
+                    values[addr] == PackedCoordinate
+                } else {
+                    values[addr] == Coordinate
+                        && values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))
+                            == Some(&Coordinate)
+                        && (!(volume || array)
+                            || values.get(i.field("VADDRB").map_or(addr + 2, |z| z as usize))
+                                == Some(&Slice))
+                };
+                if dst + channels > values.len() || !defined {
                     return unsupported(i, "point texture coordinates");
                 }
                 values[dst..dst + channels].fill(Texel);

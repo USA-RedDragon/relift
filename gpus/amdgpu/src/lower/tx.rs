@@ -1391,6 +1391,13 @@ impl Tx {
     fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
         const LOD: u32 = 2;
+        let packed = crate::ps5::sample_160_a16(&i.raw);
+        if packed && !self.point {
+            return unsupported(
+                i,
+                "MIMG opcode 160 A16 needs proven packed point coordinates",
+            );
+        }
         let (dim, array) = match i.field("DIM") {
             Some(d @ (1 | 2)) => (d, 0),
             Some(5) if i.name() == "IMAGE_SAMPLE" => (1, 1),
@@ -1451,18 +1458,25 @@ impl Tx {
         } else {
             None
         };
-        let mut components = Vec::new();
-        for n in u32::from(bias.is_some())..=dim + array + u32::from(bias.is_some()) {
-            let reg = match n {
-                1 => i.field("VADDRA").unwrap_or(addr + n),
-                2 => i.field("VADDRB").unwrap_or(addr + n),
-                _ => addr,
-            };
-            let bits = self.vreg(reg, lane);
-            components.push(self.f(bits));
-        }
-        let vec = self.m.t_vec(float, dim + array + 1);
-        let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components);
+        let coord = if packed {
+            let bits = self.vreg(addr, lane);
+            let vec = self.m.t_vec(float, 2);
+            self.ext(vec, relift_gpu_nv::spirv::glsl::UNPACK_HALF_2X16, &[bits])
+        } else {
+            let mut components = Vec::new();
+            let coordinate_offset = u32::from(bias.is_some());
+            for n in coordinate_offset..=dim + array + coordinate_offset {
+                let reg = match n {
+                    1 => i.field("VADDRA").unwrap_or(addr + n),
+                    2 => i.field("VADDRB").unwrap_or(addr + n),
+                    _ => addr,
+                };
+                let bits = self.vreg(reg, lane);
+                components.push(self.f(bits));
+            }
+            let vec = self.m.t_vec(float, dim + array + 1);
+            self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components)
+        };
         let zero = self.m.c_f32(0);
         let rgba = self.m.t_vec(float, 4);
         let color = if let Some(bias) = bias {
