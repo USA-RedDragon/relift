@@ -1326,6 +1326,46 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
     return !p->error[0];
 }
 
+static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const uint32_t *v, uint32_t *bytes)
+{
+    uint32_t stride = (v[1] >> 16) & 0x3FFF;
+    uint32_t format = (v[3] >> 12) & 127;
+    uint32_t oob = (v[3] >> 28) & 3;
+    uint32_t width;
+    switch (format) {
+    case 1: case 2: case 5: case 6:
+    case 11: case 12: case 14: case 15: case 18: case 19:
+    case 20: case 21: case 22: case 27: case 28:
+    case 56: case 57: case 60: case 61:
+        width = 4;
+        break;
+    case 62: case 63: case 64: case 69: case 70:
+        width = 8;
+        break;
+    case 72: case 73: case 74:
+        width = 12;
+        break;
+    case 75: case 76: case 77:
+        width = 16;
+        break;
+    default:
+        width = 0;
+    }
+    bool valid = width && !(v[1] >> 30) && (v[3] & 0xEFF80000) == 0x01000000 &&
+                 stride >= width && !((stride | v[0]) & 3) && v[2];
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned sel = (v[3] >> (3 * i)) & 7;
+        valid = valid && sel != 2 && sel != 3;
+    }
+    uint64_t span = v[2] ? (uint64_t)stride * (v[2] - 1) + width : 0;
+    uint64_t base = ((uint64_t)(v[1] & 65535) << 32) | v[0];
+    if (!valid || span > UINT32_MAX || span > (UINT64_C(1) << 48) - base)
+        return rl_orbis_pm4_fail(p, k, "NGG indexed V# format=%u oob=%u stride=%u dst_sel=0x%x control=0x%x flags=%u",
+                                 format, oob, stride, v[3] & 4095, v[3] >> 19, v[1] >> 30);
+    *bytes = (uint32_t)span;
+    return true;
+}
+
 static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_graphics *s,
                       const uint32_t *abi, uint64_t *base, uint32_t *bytes)
 {
@@ -1340,12 +1380,14 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
         if (!(mask & (1u << i)))
             continue;
         unsigned lo = 4 * i;
-        if (s->stage == 2 && ((abi[lo + 1] & 0xFFFF0000) || (abi[lo + 3] & 0xFFF80000) != 0x30000000))
+        if (s->stage == 2 && !s->formatted_fetch && ((abi[lo + 1] & 0xFFFF0000) || (abi[lo + 3] & 0xFFF80000) != 0x30000000))
             return rl_orbis_pm4_fail(p, k, "NGG raw V# policy, swizzle or stride");
         if (!count && (s->raw_pair != lo + 1 || s->raw_size_word != lo + 3))
             return rl_orbis_pm4_fail(p, k, "V# first quad disagrees with address or size index");
         uint64_t address = ((uint64_t)(abi[lo + 1] & 0xFFFF) << 32) | abi[lo];
         uint32_t n = abi[lo + 2];
+        if (s->formatted_fetch && !formatted_span(p, k, &abi[lo], &n))
+            return false;
         if (!n || ((address | n) & 3) || n > (UINT64_C(1) << 48) - address)
             return rl_orbis_pm4_fail(p, k, "V# span %u empty, unaligned or wraps guest address", i);
         unsigned at = count++;
@@ -1372,6 +1414,8 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
 {
+    if (s->formatted_fetch && (s->formatted_fetch != 1 || s->stage != 2 || !s->raw_quads))
+        return rl_orbis_pm4_fail(p, k, "NGG formatted fetch requires direct V# proof");
     bool image = s->stage == 3 && (s->requirements & RL_ORBIS_VS_IMAGE);
     if (!image && (s->stage == 1 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER))) {
         if (s->raw_quads || s->raw_pair || s->raw_base_lshift || s->raw_size_word || s->raw_size_rshift || s->raw_size_lshift)

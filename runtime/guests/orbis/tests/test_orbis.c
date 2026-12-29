@@ -5531,6 +5531,24 @@ static void submit_graphics(enum graphics_feature feature)
         direct[10] = 0;
         memcpy(regs, direct, sizeof direct);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG raw V# policy"));
+        raw[0].formatted_fetch = 1;
+        direct[4] = 16u << 16;
+        direct[5] = 3;
+        const struct {
+            uint32_t word;
+            const char *reason;
+        } rejected[] = {
+            { 0x1107FFAC, "format=127 oob=1" },
+            { 0x31038FAC, "format=56 oob=3" },
+            { 0x01038FA2, "format=56 oob=0" },
+            { 0x11840FAC, "format=64 oob=1" },
+        };
+        for (unsigned i = 0; i < sizeof rejected / sizeof *rejected; i++) {
+            direct[6] = rejected[i].word;
+            memcpy(regs, direct, sizeof direct);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, rejected[i].reason));
+        }
+        raw[0].formatted_fetch = 0;
         memcpy(g_data + (SHADER - DATA), PrimCode, sizeof PrimCode);
         raw[0] = flat[0];
         raw[0].spv = RawVertex;

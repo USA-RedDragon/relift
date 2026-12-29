@@ -794,7 +794,12 @@ impl Catalog {
             }
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
             let quads = if key.raw_quads != 0 {
-                format!(", .raw_quads = {},", key.raw_quads)
+                let mode = if key.raw.is_some_and(|w| w.formatted) {
+                    " .formatted_fetch = 1,"
+                } else {
+                    ""
+                };
+                format!(", .raw_quads = {},{mode}", key.raw_quads)
             } else {
                 String::new()
             };

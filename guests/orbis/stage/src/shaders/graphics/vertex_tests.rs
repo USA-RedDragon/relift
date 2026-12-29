@@ -378,6 +378,38 @@ fn new_ngg_parameter_count_matches_registers() {
 }
 
 #[test]
+fn ngg_indexed_format_fetch() {
+    let mut p = vec![
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1,
+    ];
+    p.extend([
+        0xe0042000, 0x80020a05, 0xe0082000, 0x80030c05, 0xe00c2000, 0x80041005, 0xbf8c0070,
+        0xf80008cf, 0x0e0d0b0a, 0xf800020f, 0x13121110, 0xbf810000,
+    ]);
+    let c = ngg_catalog(&p, 12, 0).unwrap();
+    assert_eq!(c.entries.len(), 2);
+    for key in c.entries.keys() {
+        assert_eq!(key.raw_quads, 7);
+        assert!(key.raw.unwrap().formatted);
+    }
+    assert!(ngg_catalog(&p, 11, 0).is_err());
+    for (k, word) in [
+        (14, 0xe0041000),
+        (14, 0xe0042004),
+        (15, 0x80020a00),
+        (16, 0xe0381000),
+        (15, 0x10020a05),
+        (17, 0x80010c05),
+        (20, 0xbf800000),
+    ] {
+        let mut bad = p.clone();
+        bad[k] = word;
+        assert!(ngg_catalog(&bad, 12, 0).is_err());
+    }
+}
+
+#[test]
 fn new_ngg_direct_descriptors_must_be_complete_and_immutable() {
     let mut p = NGG.to_vec();
     p.extend([

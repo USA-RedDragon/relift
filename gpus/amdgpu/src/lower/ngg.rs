@@ -9,6 +9,7 @@
 //! defined for POS0 data flow: every accepted vector operation depends
 //! on VertexIndex, prior lane-local values, inline constants or a bounded raw V#.
 
+mod formatted;
 mod raw;
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};

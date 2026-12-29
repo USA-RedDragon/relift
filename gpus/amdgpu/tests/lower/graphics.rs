@@ -501,6 +501,44 @@ fn packed_half_rounds_toward_zero() {
 }
 
 #[test]
+fn ngg_indexed_format_values() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_window};
+    let code = [
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1, 0xe0042000, 0x80020a05,
+        0xe0082000, 0x80030c05, 0xe00c2000, 0x80041005, 0xbf8c0070, 0xf80008cf, 0x0e0d0b0a,
+        0xf800020f, 0x13121110, 0xbf810000,
+    ];
+    let o = Options::graphics(Stage::Geometry, 12, 0);
+    let program = Isa::Ps5.decode_all(&code).unwrap();
+    let (spv, _) = lower_ngg_window(&program, &o).unwrap();
+    spirv_val(&spv);
+    let desc = [
+        vsharp(0x4000, 12, 2, 64, [5, 4, 0, 1], 0),
+        vsharp(0x4018, 12, 2, 74, [4, 5, 6, 7], 1),
+        vsharp(0x4030, 4, 2, 56, [5, 4, 7, 1], 1),
+    ];
+    let mut inv = Invocation {
+        abi: abi(&desc.concat(), 0x4000),
+        mem: vec![0; 14],
+        inputs: vec![(builtin(1, 42), vec![1]), (builtin(1, 43), vec![0])],
+        outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4)],
+    };
+    put(&mut inv.mem, 12, &[f(2.0), f(3.0), 0xdeadbeef]);
+    put(&mut inv.mem, 36, &[f(4.0), f(5.0), f(6.0)]);
+    inv.mem[13] = 0x40ff8000;
+    let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(result.outputs[0], [f(3.0), f(2.0), f(5.0), f(6.0)]);
+    assert_eq!(result.outputs[1], [0x3f008081, 0, 0x3e808081, ONE]);
+    assert_eq!(result.abi[ABI_FAULT as usize], 0);
+    inv.inputs[0].1[0] = 2;
+    let past = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(past.outputs[0], [0; 4]);
+    assert_eq!(past.outputs[1], [0, 0, 0, ONE]);
+    assert_eq!(past.abi[ABI_FAULT as usize], 0);
+}
+
+#[test]
 fn single_wave_ngg_passthrough() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let words = prog(&[

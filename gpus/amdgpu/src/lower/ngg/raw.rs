@@ -1,4 +1,4 @@
-//! Immutable raw V# inputs: constructed s0..3 or complete merged user quads.
+//! Immutable V# inputs: constructed raw s0..3 or complete merged user quads.
 //! The draw reconstructs the bounded window from unmodified user data.
 
 use super::{Inst, LowerError, Res, unsupported};
@@ -12,15 +12,21 @@ pub struct RawWindow {
     pub size_rshift: u32,
     pub size_lshift: u32,
     pub user_quads: u32,
+    pub formatted: bool,
 }
 
 pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
     let mut mask = 0u32;
+    let mut formatted = None;
     for i in p.iter().filter(|i| i.name().starts_with("BUFFER_LOAD_")) {
         let Some(q) = i.field("SRSRC") else {
             return unsupported(i, "NGG missing V# register");
         };
-        if q == 0 {
+        let typed = i.name().starts_with("BUFFER_LOAD_FORMAT_");
+        if formatted.replace(typed).is_some_and(|old| old != typed) {
+            return unsupported(i, "NGG mixed raw and formatted fetch");
+        }
+        if q == 0 && !typed {
             continue;
         }
         if q < 2 || 4 * (q - 1) > users {
@@ -36,6 +42,7 @@ pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
         pair: first + 1,
         size_word: first + 3,
         user_quads: mask,
+        formatted: formatted == Some(true),
         ..RawWindow::default()
     }))
 }
@@ -207,6 +214,15 @@ impl Reads {
                     self.uniform[(dst - 106) as usize] = true;
                 }
                 self.pending = true;
+            }
+            "BUFFER_LOAD_FORMAT_XY" | "BUFFER_LOAD_FORMAT_XYZ" | "BUFFER_LOAD_FORMAT_XYZW" => {
+                let (src, dst) = super::formatted::indexed(i, direct)?;
+                if !defined[src] || !free(src) || !dst.clone().all(free) {
+                    return unsupported(i, "NGG formatted address or destination");
+                }
+                defined[dst.clone()].fill(true);
+                self.outstanding.push(dst);
+                self.vector = true;
             }
             "BUFFER_LOAD_DWORDX2" | "BUFFER_LOAD_DWORDX3" | "BUFFER_LOAD_DWORDX4"
                 if word & 0xfc03ffff == 0xe0001000 && i.raw[1] >> 21 == 0x400 =>
