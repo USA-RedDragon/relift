@@ -16,6 +16,7 @@
 #include "hostfs2.h"
 #include "linux_priv.h"
 #include "lxmisc.h"
+#include "mips/mips_signals.h"
 #include "mnt.h"
 
 #include <stdlib.h>
@@ -1132,10 +1133,17 @@ static int64_t sys_io_pgetevents(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (!lx_get_ptr(a[5], &sig[0]) || !lx_get_ptr(a[5] + lx_arch_word, &sig[1]))
             return -L_EFAULT;
         if (sig[0]) {
-            if (sig[1] != L_SIGSET_BYTES)
+            bool mips = !strncmp(lx_arch_name, "mips", 4);
+            if (sig[1] != (mips ? 16u : L_SIGSET_BYTES))
                 return -L_EINVAL;
-            if (!lx_get_sigset(sig[0], &mask))
+            uint64_t words[2] = {0};
+            if (!lx_get_bitmap(sig[0], words, (size_t)sig[1]))
                 return -L_EFAULT;
+            if (words[1]) {
+                rl_guest_stop_at(c, lx_arch_name, lx_arch_pc(c), "unsupported wait signal mask above 64");
+                return LX_PENDING;
+            }
+            mask = mips ? mips_signal_set(words[0], false) : words[0];
             masked = true;
         }
     }

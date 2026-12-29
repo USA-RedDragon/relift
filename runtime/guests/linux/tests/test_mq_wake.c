@@ -886,6 +886,58 @@ TEST(mq_wake_mips_sysv_shared_memory_control)
 }
 #endif
 
+#if defined(RL_MQ_MIPS)
+static void aio_mask(bool time64)
+{
+    const mq_abi *abi = queue_abi();
+    CHECK(abi != NULL);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t setup = abi->open == 4271 ? 4241 : abi->open == 6234 ? 6200 : 5200;
+    uint32_t wait = setup == 4241 ? 4368 : setup == 6200 ? 6332 : 5328;
+    if (time64)
+        wait = setup == 4241 ? 4416 : 6416;
+    const uint64_t arg = NAME + 64, mask = NAME + 128, ts = NAME + 192, event = NAME + 256;
+    CHECK_EQ(lx_arch_syscall(c, mem, setup, (uint64_t[6]){ 2, NAME }), 0);
+    uint64_t ctx;
+    CHECK(lx_get_ptr(NAME, &ctx) && ctx);
+    uint64_t a[6] = { ctx, 0, 1, event, ts, arg };
+    if (setup == 4241) {
+        lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+        CHECK(lx_put_u32s(lx_arch_sp(c) + 16, (uint32_t[2]){ (uint32_t)ts, (uint32_t)arg }, 2));
+    }
+    CHECK(lx_put_ptr(arg, mask) && lx_put_ptr(arg + lx_arch_word, 8));
+    CHECK_EQ(lx_arch_syscall(c, mem, wait, a), -L_EINVAL);
+    CHECK(lx_put_ptr(arg, 8) && lx_put_ptr(arg + lx_arch_word, 16));
+    CHECK_EQ(lx_arch_syscall(c, mem, wait, a), -L_EFAULT);
+    CHECK(lx_put_ptr(arg, 0) && lx_put_ptr(arg + lx_arch_word, 0));
+    CHECK_EQ(lx_arch_syscall(c, mem, wait, a), 0);
+    CHECK(lx_put_ptr(arg, mask) && lx_put_ptr(arg + lx_arch_word, 16));
+    CHECK(lx_put_bitmap(mask, (uint64_t[2]){ 1u << 15, 0 }, 16));
+    if (time64 || lx_arch_word == 8)
+        CHECK(lx_put_u64(ts + 8, 20000000));
+    else
+        CHECK(lx_put_u32(ts + 4, 20000000));
+    uint64_t saved = (1ull << (L_SIGUSR1 - 1)) | (1ull << (L_SIGUSR2 - 1));
+    lx_cur()->blocked = saved;
+    lx_signal_post(L_SIGUSR1, 0, 1, 0);
+    a[1] = 1;
+    CHECK_EQ(lx_arch_syscall(c, mem, wait, a), 0);
+    CHECK_EQ(lx_cur()->blocked, saved);
+    CHECK(lx_signal_pending_set() & (1ull << (L_SIGUSR1 - 1)));
+    CHECK_EQ(lx_arch_syscall(c, mem, setup + 1, (uint64_t[6]){ ctx }), 0);
+    drop_dir();
+}
+
+TEST(mips_aio_mask_native_time) { aio_mask(false); }
+TEST(mips_aio_mask_time64)
+{
+    if (lx_arch_word == 4)
+        aio_mask(true);
+}
+#endif
+
 TEST(mq_wake_receiver_time64)
 {
     if (lx_arch_word == 4)

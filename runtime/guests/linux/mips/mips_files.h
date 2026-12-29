@@ -33,18 +33,6 @@ static inline uint64_t mips_pair(uint32_t a, uint32_t b)
     return lx_arch_big ? ((uint64_t)a << 32) | b : ((uint64_t)b << 32) | a;
 }
 
-static inline uint64_t mips_signal_set(uint64_t input, bool to_guest)
-{
-    uint64_t output = 0;
-    for (int sig = 1; sig <= L_NSIG; sig++) {
-        uint64_t canonical = UINT64_C(1) << (sig - 1);
-        uint64_t guest = UINT64_C(1) << (mips_wait_signal(sig) - 1);
-        if (input & (to_guest ? canonical : guest))
-            output |= to_guest ? guest : canonical;
-    }
-    return output;
-}
-
 static inline void mips_store_word(uint8_t *out, unsigned offset, uint64_t value)
 {
     if (lx_arch_word == 4)
@@ -917,11 +905,6 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_AIO_GET:
     case MARG_AIO_PGET:
     case MARG_AIO_PGET64:
-        if (shape != MARG_AIO_GET && args[5]) {
-            rl_guest_stop_at(c, "MIPS io_pgetevents", c->pc - 4, "unsupported MIPS io_pgetevents signal mask");
-            *result = LX_PENDING;
-            return true;
-        }
         lx_ts32 = shape != MARG_AIO_PGET64 && abi != LX_MIPS_N64;
         break;
     case MARG_PSELECT:

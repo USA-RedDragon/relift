@@ -20,4 +20,16 @@ static inline int mips_signal_number(uint32_t guest)
     return -1;
 }
 
+static inline uint64_t mips_signal_set(uint64_t input, bool to_guest)
+{
+    uint64_t output = 0;
+    for (int sig = 1; sig <= L_NSIG; sig++) {
+        uint64_t canonical = UINT64_C(1) << (sig - 1);
+        uint64_t guest = UINT64_C(1) << (mips_wait_signal(sig) - 1);
+        if (input & (to_guest ? canonical : guest))
+            output |= to_guest ? guest : canonical;
+    }
+    return output;
+}
+
 #endif
