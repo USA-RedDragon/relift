@@ -1,5 +1,5 @@
 set -euo pipefail
-s=$(mktemp -d /tmp/sg.XXXXXX)
+s=$(mktemp -d "${TMPDIR:-/tmp}/sg.XXXXXX")
 trap 'rm -rf -- "$s"' EXIT
 trap 'exit 124' TERM
 export TMPDIR=$s CI_WORK=$s/work RELIFT_CI=1
