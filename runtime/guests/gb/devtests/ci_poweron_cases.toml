@@ -19,3 +19,47 @@ protocol = "mooneye"
 marker = 64
 timeout_frames = 4
 no_learn = true
+
+[[case]]
+id = "gb-a000-empty-dmg"
+rom = "a000-empty-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true
+
+[[case]]
+id = "gb-a000-empty-cgbe"
+rom = "a000-empty-cgb.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true
+
+[[case]]
+id = "gb-a000-sram-dmg"
+rom = "a000-sram-dmg.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true
+
+[[case]]
+id = "gb-a000-sram-cgbe"
+rom = "a000-sram-cgb.gbc"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_frames = 4
+no_learn = true

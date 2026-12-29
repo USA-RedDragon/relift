@@ -835,6 +835,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	cgb.cgb-registers.vram-banks
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	cgb.cgb-registers.vram-banks
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF4F
 runtime/guests/gb/devtests/ci_poweron_cases.toml	coverage-test	gb/registers	0xFF50
+runtime/guests/gb/devtests/ci_poweron_cases.toml	coverage-test	gb/registers	0xA000
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.write-corruption
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.palettes.palettes
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd11

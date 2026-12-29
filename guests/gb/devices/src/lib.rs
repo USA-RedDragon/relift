@@ -149,23 +149,30 @@ impl Rlgbd {
     /// A machine as [`Rlgbd::new`] builds it, with the creation `flags`
     /// ([`NEW_BOOT_RESIDUE`], [`NEW_LAZY_SRAM_CS`]).
     pub fn new_with(model: u32, rom: &[u8], flags: u32) -> Option<Self> {
-        let cart = Cartridge::from_bytes(rom).ok()?;
+        #[cfg(feature = "authored-boot-fixture")]
+        let (authored_boot, empty_slot, ff50_probe) = match rom.get(0x134..0x13C) {
+            Some(b"RLFF50T ") => (true, false, true),
+            Some(b"RLA000N ") => (true, true, false),
+            Some(b"RLA000C ") => (true, false, false),
+            _ => (false, false, false),
+        };
+        #[cfg(not(feature = "authored-boot-fixture"))]
+        let (authored_boot, empty_slot) = (false, false);
         let mut gb = GB::new(hardware(model));
-        gb.insert(cart);
+        if !empty_slot {
+            gb.insert(Cartridge::from_bytes(rom).ok()?);
+        }
         if flags & NEW_LAZY_SRAM_CS != 0 {
             gb.set_cart_sram_cs_lazy(true);
         }
         #[cfg(feature = "authored-boot-fixture")]
-        let authored_boot = if rom.get(0x134..0x13C) == Some(b"RLFF50T ") {
+        if authored_boot {
             let mut page: [u8; 256] = rom.get(..256)?.try_into().ok()?;
-            page[0x40] = 0x3C;
+            if ff50_probe {
+                page[0x40] = 0x3C;
+            }
             gb.install_authored_boot_fixture(&page);
-            true
-        } else {
-            false
-        };
-        #[cfg(not(feature = "authored-boot-fixture"))]
-        let authored_boot = false;
+        }
         if !authored_boot {
             if flags & NEW_BOOT_RESIDUE != 0 {
                 gb.skip_bios_with_boot_residue();

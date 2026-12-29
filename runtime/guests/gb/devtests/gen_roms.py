@@ -2252,7 +2252,29 @@ def ff50_bootstrap(cgb):
                       (0x150, post + PASS), (0x3F00, failure)], cgb=cgb, title=b"RLFF50T ")
 
 
+def a000_slot(cgb, inserted):
+    """Prove no cartridge is attached before checking both ends of the RAM window."""
+    enter = bytes.fromhex('c3 90 00')
+
+    def read_expected(addr, value, checkpoint):
+        return load(addr) + bytes([0x16, checkpoint, 0x0E, value, 0xFE, value, 0xC2, 0xF0, 0x00])
+
+    program = read_expected(0x4000, 0xA7 if inserted else 0xFF, 1)
+    for index, (low, high) in enumerate(((0x52, 0xBD), (0xA4, 0x36))):
+        program += write(0xA000, low) + write(0xBFFF, high)
+        program += read_expected(0xA000, low if inserted else 0xFF, 2 + 2 * index)
+        program += read_expected(0xBFFF, high if inserted else 0xFF, 3 + 2 * index)
+    assert len(program + PASS) <= 0x60
+    return cartridge([(0, enter), (0x90, program + PASS), (0xF0, bytes.fromhex('47 40 18 fe')),
+                      (0x101, enter), (0x4000, bytes([0xA7]))], cgb=cgb, cart_type=8, ram_size=2,
+                     title=b"RLA000C " if inserted else b"RLA000N ")
+
+
 ROMS = {
+    "a000-empty-dmg.gb": lambda: a000_slot(False, False),
+    "a000-empty-cgb.gbc": lambda: a000_slot(True, False),
+    "a000-sram-dmg.gb": lambda: a000_slot(False, True),
+    "a000-sram-cgb.gbc": lambda: a000_slot(True, True),
     "ff50-bootstrap-dmg.gb": lambda: ff50_bootstrap(False),
     "ff50-bootstrap-cgb.gbc": lambda: ff50_bootstrap(True),
     "register-mbc1-lower-large.gbc": lambda: mbc1_lower_execution("large"),
