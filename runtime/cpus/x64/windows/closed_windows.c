@@ -1,39 +1,71 @@
 #include <relift/x64/closed.h>
-#if defined(_WIN32) && defined(__x86_64__) && defined(RL_X64_CLOSED_DEV) && !defined(RL_NO_NATIVE_EXEC)
+#if defined(_WIN32) && defined(__x86_64__) && defined(RL_X64_CLOSED_DEV) && defined(RL_X64_SCALAR_DEV) && !defined(RL_NO_NATIVE_EXEC)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
-extern uint32_t rl_x64_closed_enter(uint64_t entry);
+extern uint32_t rl_x64_closed_enter(uint64_t entry, rl_x64_scalar *scalar);
+extern void rl_x64_closed_scalar(void);
+int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t frame, uint64_t *value);
+int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t frame, uint64_t *value)
+{
+    if (frame - (uintptr_t)sp != scalar->depth + 8 || *sp != scalar->pc) {
+        scalar->pending = -1;
+        return 1;
+    }
+    scalar->pending = scalar->call(scalar->opaque, value);
+    if (!scalar->pending)
+        scalar->resumed = 1;
+    return scalar->pending;
+}
 extern void rl_x64_closed_exit(void);
 __asm__(".text\n"
         ".globl rl_x64_closed_enter\n"
         "rl_x64_closed_enter:\n"
         "push %rbx\n push %rbp\n push %rdi\n push %rsi\n"
         "push %r12\n push %r13\n push %r14\n push %r15\n"
-        "sub $8,%rsp\n mov %rsp,%r15\n call *%rcx\n ud2\n"
+        "sub $536,%rsp\n mov %rsp,%r15\n mov %rdx,(%r15)\n fxsave64 16(%r15)\n"
+        "xor %edx,%edx\n call *%rcx\n ud2\n"
+        ".globl rl_x64_closed_scalar\n"
+        "rl_x64_closed_scalar:\n"
+        "pushfq\n push %rcx\n push %rdx\n push %rsi\n push %rdi\n"
+        "push %r8\n push %r9\n push %r10\n push %r11\n"
+        "sub $560,%rsp\n fxsave64 48(%rsp)\n fxrstor64 16(%r15)\n cld\n"
+        "mov (%r15),%rcx\n lea 632(%rsp),%rdx\n mov %r15,%r8\n lea 32(%rsp),%r9\n"
+        "call rl_x64_closed_dispatch\n test %eax,%eax\n jnz 1f\n"
+        "mov 32(%rsp),%rax\n fxrstor64 48(%rsp)\n add $560,%rsp\n"
+        "pop %r11\n pop %r10\n pop %r9\n pop %r8\n"
+        "pop %rdi\n pop %rsi\n pop %rdx\n pop %rcx\n popfq\n ret\n"
+        "1: xor %edi,%edi\n"
         ".globl rl_x64_closed_exit\n"
         "rl_x64_closed_exit:\n"
-        "mov %edi,%eax\n mov %r15,%rsp\n add $8,%rsp\n"
+        "mov %edi,%eax\n mov %r15,%rsp\n cld\n fxrstor64 16(%rsp)\n add $536,%rsp\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n"
         "pop %rsi\n pop %rdi\n pop %rbp\n pop %rbx\n ret\n");
 
-static const char *run_image(uint64_t entry, uint32_t *status)
+static const char *run_image(uint64_t entry, rl_x64_scalar *scalar, uint32_t *status)
 {
     ULONG_PTR low, high;
     GetCurrentThreadStackLimits(&low, &high);
     if ((uintptr_t)&low < low + 65536 || (uintptr_t)&low >= high)
         return "native-x64-stack";
-    *status = rl_x64_closed_enter(entry);
+    __asm__ volatile("testb $0,-4096(%%rsp); testb $0,-8192(%%rsp)" : : : "cc", "memory");
+    *status = rl_x64_closed_enter(entry, scalar);
+    if (scalar->pending < 0)
+        return "native-x64-return-edge";
     const char *trace = getenv("RELIFT_X64_NATIVE_TRACE");
-    if (trace && !strcmp(trace, "1"))
-        fputs("native-x64: direct import\n", stderr);
+    if (trace && !strcmp(trace, "1")) {
+        if (scalar->resumed)
+            fputs("native-x64: resumed import\n", stderr);
+        if (!scalar->pending)
+            fputs("native-x64: direct import\n", stderr);
+    }
     return NULL;
 }
 
 const char *rl_x64_closed_run(const unsigned char *image, uint64_t base, size_t size, uint64_t entry,
-                              uint64_t slot, const rl_x64_span *spans, size_t count, uint32_t *status)
+                              uint64_t slot, const rl_x64_span *spans, size_t count, rl_x64_scalar *scalar, uint32_t *status)
 {
     SYSTEM_INFO host;
     GetNativeSystemInfo(&host);
@@ -44,7 +76,8 @@ const char *rl_x64_closed_run(const unsigned char *image, uint64_t base, size_t 
     if (shadow)
         return "native-x64-windows-shadow-stack";
     if (!base || base % host.dwAllocationGranularity || size < 8 || size > UINT64_MAX - base || entry - base >= size ||
-        slot - base > size - 8 || !count)
+        slot - base > size - 8 || !count || !scalar ||
+        (scalar->slot && (scalar->slot - base > size - 8 || !scalar->call || scalar->depth > 4096)))
         return "native-x64-address";
     void *start = (void *)(uintptr_t)base;
     void *p = VirtualAlloc(start, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -55,6 +88,10 @@ const char *rl_x64_closed_run(const unsigned char *image, uint64_t base, size_t 
     uintptr_t target = (uintptr_t)rl_x64_closed_exit;
     memcpy(p, image, size);
     memcpy((uint8_t *)p + (slot - base), &target, sizeof target);
+    if (scalar->slot) {
+        target = (uintptr_t)rl_x64_closed_scalar;
+        memcpy((uint8_t *)p + (scalar->slot - base), &target, sizeof target);
+    }
     if (!VirtualProtect(p, size, PAGE_READONLY, &old))
         goto out;
     for (size_t i = 0; i < count; ++i) {
@@ -65,7 +102,7 @@ const char *rl_x64_closed_run(const unsigned char *image, uint64_t base, size_t 
     }
     if (!FlushInstructionCache(GetCurrentProcess(), p, size))
         goto out;
-    reason = run_image(entry, status);
+    reason = run_image(entry, scalar, status);
 out:
     if (!VirtualFree(p, 0, MEM_RELEASE))
         return "native-x64-release";

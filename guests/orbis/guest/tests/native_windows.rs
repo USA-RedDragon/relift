@@ -65,3 +65,16 @@ fn rejects_host_state_changes() {
         }
     }
 }
+#[test]
+fn refuses_red_zone_aliases_and_pivots() {
+    for ps5 in [true, false] {
+        for (name, bytes) in [
+            ("direct", &[0x48, 0x8b, 0x44, 0x24, 0xf8][..]),
+            ("copy", &[0x48, 0x89, 0xe1, 0x48, 0x8b, 0x41, 0xf8]),
+            ("pivot", &[0x48, 0x89, 0xcc, 0x48, 0x8b, 0x44, 0x24, 0xf8]),
+        ] {
+            let why = windows_region(&fixture(bytes, ps5)).err().expect(name);
+            assert!(why.starts_with("native-x64-red-zone"), "{name}: {why}");
+        }
+    }
+}

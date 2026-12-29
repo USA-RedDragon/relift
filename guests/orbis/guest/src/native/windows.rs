@@ -1,7 +1,7 @@
 use crate::Program;
 use relift_cpu_x86::{
     lift::{lift_bytes64_jaguar, lift_bytes64_zen2},
-    native::{Closed, closed},
+    native::{Closed, ImportFlow, closed},
 };
 use relift_orbis_formats::{elf::PT_LOAD, nid};
 use std::fmt::Write as _;
@@ -41,14 +41,20 @@ pub fn windows_region(p: &Program) -> Result<Closed, String> {
         Some(u64::from_le_bytes(v))
     };
     let plan = closed(p.entry(), decode, read, |slot| {
-        p.import_at(slot).is_some_and(|i| {
-            i.nid.nid == nid("_exit")
-                && i.library.as_deref() == Some("libkernel")
-                && i.module.as_deref() == Some("libkernel")
-        })
+        let i = p.import_at(slot)?;
+        if i.library.as_deref() != Some("libkernel") || i.module.as_deref() != Some("libkernel") {
+            return None;
+        }
+        if i.nid.nid == nid("_exit") {
+            Some(ImportFlow::Terminal)
+        } else if i.nid.nid == nid("sceKernelGetTscFrequency") {
+            Some(ImportFlow::Scalar)
+        } else {
+            None
+        }
     })?;
-    if plan.imports.len() != 1 || p.imports.len() != 1 {
-        return Err("native-x64-unsupported-import: need one terminating import".into());
+    if plan.imports.len() != 1 || p.imports.len() != 1 + usize::from(plan.resume.is_some()) {
+        return Err("native-x64-unsupported-import: need one terminating import and at most one scalar return".into());
     }
     plan.require_baseline(p.base, &p.image)?;
     Ok(plan)
@@ -59,6 +65,11 @@ pub fn windows_unit(p: &Program, plan: &Closed, id: [u8; 32]) -> String {
     let id = id.map(|n| n.to_string()).join(",");
     writeln!(c,"#define NATIVE_BASE UINT64_C({})\n#define NATIVE_ENTRY UINT64_C({})\n#define NATIVE_SLOT UINT64_C({})\n#define NATIVE_SIZE {}\n#define NATIVE_ID {{{id}}}",p.base,p.entry(),plan.imports.first().unwrap(),p.image.len()).unwrap();
     c.push_str("#include \"orbis.h\"\n#include <relift/x64/closed.h>\n");
+    let idx = |slot| p.imports.iter().position(|i| i.slot == slot).unwrap();
+    let exit = idx(*plan.imports.first().unwrap());
+    let (slot, ret, sp) = plan.resume.unwrap_or_default();
+    let scalar = plan.resume.map_or(0, |_| idx(slot));
+    writeln!(c,"#define EXIT_INDEX {exit}\n#define SCALAR_INDEX {scalar}\n#define SCALAR_SLOT UINT64_C({slot})\n#define SCALAR_PC UINT64_C({ret})\n#define SCALAR_DEPTH {}",-sp).unwrap();
     c.push_str("static const rl_x64_span spans[] = {\n");
     for s in &p.elf.segments {
         if s.kind == PT_LOAD && s.flags & 1 != 0 {
@@ -74,14 +85,37 @@ pub fn windows_unit(p: &Program, plan: &Closed, id: [u8; 32]) -> String {
     c.push_str(r#"};
 extern const unsigned char linked_image[];
 __asm__(".pushsection .rdata\n.balign 16\nlinked_image:\n.incbin \"c/native.bin\"\n.popsection");
+typedef struct {rl_ctx *c; uint8_t *mem; uint64_t stub;} scalar_env;
+static int scalar_call(void *opaque,uint64_t *value)
+{
+    scalar_env *env=opaque;
+    rl_ctx *c=env->c;
+    uint64_t pc=SCALAR_PC,sp=c->r[RL_X64_RSP];
+    if(sp<SCALAR_DEPTH+8 || !rl_orbis_write(sp-SCALAR_DEPTH-8,&pc,8))
+        rl_orbis_stop("native-x64-stack","scalar import");
+    c->r[RL_X64_RSP]=sp-SCALAR_DEPTH-8;
+    c->pc=env->stub;
+    uint64_t back=rl_orbis_miss(c,c->pc)(c,env->mem);
+    if(back==RL_PENDING)return 1;
+    if(back!=pc || c->r[RL_X64_RSP]!=sp-SCALAR_DEPTH)
+        rl_orbis_stop("native-x64-binding","scalar return mismatch");
+    c->r[RL_X64_RSP]=sp;
+    *value=c->r[RL_X64_RAX];
+    return 0;
+}
 static uint64_t enter(rl_ctx *c,uint8_t *mem)
 {
-    uint64_t stub=rl_orbis_stub_address(0);
+    uint64_t stub=rl_orbis_stub_address(EXIT_INDEX);
+    scalar_env env={c,mem,rl_orbis_stub_address(SCALAR_INDEX)};
+    rl_x64_scalar scalar={SCALAR_SLOT,SCALAR_PC,SCALAR_DEPTH,scalar_call,&env,0,0};
+    if(SCALAR_SLOT && (!env.stub || rl_orbis_ld64(SCALAR_SLOT)!=env.stub))
+        rl_orbis_stop("native-x64-binding","unexpected scalar import");
     if(c->pc!=NATIVE_ENTRY || !stub || rl_orbis_ld64(NATIVE_SLOT)!=stub)
         rl_orbis_stop("native-x64-binding", "unexpected entry or terminal import");
     uint32_t status;
-    const char *why=rl_x64_closed_run(linked_image,NATIVE_BASE,NATIVE_SIZE,NATIVE_ENTRY,NATIVE_SLOT,spans,sizeof spans/sizeof spans[0],&status);
+    const char *why=rl_x64_closed_run(linked_image,NATIVE_BASE,NATIVE_SIZE,NATIVE_ENTRY,NATIVE_SLOT,spans,sizeof spans/sizeof spans[0],&scalar,&status);
     if(why)rl_orbis_stop(why,"closed Windows x64 transition");
+    if(scalar.pending)return RL_PENDING;
     c->r[RL_X64_RDI]=status;
     c->pc=stub;
     uint64_t resume=rl_orbis_host_return();

@@ -516,6 +516,7 @@ const char orbis_hash{i}[] = "{digest:?}";"#
                         "-DRL_STATIC_RUNTIME".into(),
                         "-mcx16".into(),
                         "-DRL_X64_CLOSED_DEV".into(),
+                        "-DRL_X64_SCALAR_DEV".into(),
                         "-DRL_HOST_ATRAC9".into(),
                     ]
                 }

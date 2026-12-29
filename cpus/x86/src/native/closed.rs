@@ -120,7 +120,13 @@ struct Frame {
     returns: Vec<(u64, i64)>,
 }
 
+pub enum ImportFlow {
+    Terminal,
+    Scalar,
+}
+
 pub struct Closed {
+    pub resume: Option<(u64, u64, i64)>,
     pub starts: BTreeSet<u64>,
     pub imports: BTreeSet<u64>,
     pub functions: BTreeSet<u64>,
@@ -251,9 +257,10 @@ pub fn closed(
     entry: u64,
     decode: impl Fn(u64) -> Option<Block>,
     read: impl Fn(u64, usize) -> Option<u64>,
-    terminal: impl Fn(u64) -> bool,
+    import: impl Fn(u64) -> Option<ImportFlow>,
 ) -> Result<Closed, String> {
     let mut plan = Closed {
+        resume: None,
         starts: BTreeSet::new(),
         imports: BTreeSet::new(),
         functions: BTreeSet::from([entry]),
@@ -307,10 +314,26 @@ pub fn closed(
                 let Fact::Source(slot, 0, 1) = value else {
                     return Err(stop());
                 };
-                if !terminal(slot) || !matches!(frame.regs[4],Fact::Stack(d) if d%16==0) {
+                if !matches!(frame.regs[4],Fact::Stack(d) if d%16==0) {
                     return Err(stop());
                 }
-                plan.imports.insert(slot);
+                match import(slot).ok_or_else(stop)? {
+                    ImportFlow::Terminal => {
+                        plan.imports.insert(slot);
+                    }
+                    ImportFlow::Scalar => {
+                        let (ret, sp) = frame.returns.pop().ok_or_else(stop)?;
+                        let edge = (slot, ret, sp);
+                        if plan.resume.replace(edge).is_some_and(|old| old != edge) {
+                            return Err(stop());
+                        }
+                        frame.regs[4] = Fact::Stack(sp + 8);
+                        for i in [0, 1, 2, 6, 7, 8, 9, 10, 11] {
+                            frame.regs[i] = Fact::Unknown;
+                        }
+                        pending.push((ret, frame));
+                    }
+                }
             }
             (Flow::Jump, Next::Dynamic(_)) => {
                 let Fact::Source(base, 8, count) = value else {

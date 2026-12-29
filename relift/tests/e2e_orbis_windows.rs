@@ -3,7 +3,7 @@ mod tiny;
 use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 use std::path::Path;
 
-fn compile(root: &Path, base: u64) -> (Vec<u8>, Vec<u8>) {
+fn compile(root: &Path, base: u64, returning: bool) -> (Vec<u8>, Vec<u8>) {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e_orbis_windows");
     let run = |tool: &str, args: &[&str]| {
         let out = relift_proc::command(tool)
@@ -24,7 +24,9 @@ fn compile(root: &Path, base: u64) -> (Vec<u8>, Vec<u8>) {
             "-ffunction-sections",
             "-fno-pie",
             "-c",
-            src.join("loop.c").to_str().unwrap(),
+            src.join(if returning { "returning.c" } else { "loop.c" })
+                .to_str()
+                .unwrap(),
             "-o",
             "loop.o",
         ],
@@ -56,22 +58,41 @@ fn compile(root: &Path, base: u64) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn compiled_switch_import() {
+    check_program(false);
+}
+
+#[test]
+fn compiled_returning_import() {
+    check_program(true);
+}
+
+fn check_program(returning: bool) {
     for tool in ["zig", "clang", "ld.lld", "objcopy"] {
         if relift_build::find_tool(tool).is_none() {
             relift_build::skip_test(&format!("compiled Windows switch requires {tool}"));
             return;
         }
     }
-    let root = tiny::scratch("orbis-win-compiled");
+    let root = tiny::scratch(if returning {
+        "orbis-win-return"
+    } else {
+        "orbis-win-compiled"
+    });
     std::fs::create_dir_all(&root).unwrap();
     let base = if !cfg!(windows) && std::env::var_os("RELIFT_TEST_WINDOWS_RUN").is_some() {
         0x0800_0000
     } else {
         0x0080_0000
     };
-    let (code, data) = compile(&root, base);
+    let (code, data) = compile(&root, base, returning);
     let cache = root.join("cache");
-    for (project, ps5_tags) in [("ps4loop", false), ("ps5loop", true)] {
+    let names = if returning {
+        [("ps5return", true), ("ps4return", false)]
+    } else {
+        [("ps5loop", true), ("ps4loop", false)]
+    };
+    let expected = if returning { 43 } else { 41 };
+    for (project, ps5_tags) in names {
         let dir = root.join(project);
         std::fs::create_dir_all(&dir).unwrap();
         let bytes = synth::build_split_at(
@@ -83,7 +104,11 @@ fn compiled_switch_import() {
                     library_id: 1,
                     module: "libkernel".into(),
                     module_id: 1,
-                    funcs: vec!["_exit".into()],
+                    funcs: if returning {
+                        vec!["_exit".into(), "sceKernelGetTscFrequency".into()]
+                    } else {
+                        vec!["_exit".into()]
+                    },
                 }],
                 ..Spec::default()
             },
@@ -99,7 +124,7 @@ fn compiled_switch_import() {
         };
         let imported = cli(&["import", input.to_str().unwrap()]);
         assert!(imported.status.success(), "{imported:?}");
-        for mode in ["native", "lifted"] {
+        for mode in ["lifted", "native"] {
             let built = cli(&[
                 "build",
                 "--dev",
@@ -113,6 +138,10 @@ fn compiled_switch_import() {
                 "projects/{project}/build/windows-x64/{project}.exe"
             ));
             assert!(path.is_file());
+            let ninja = std::fs::read_to_string(path.with_file_name("build.ninja")).unwrap();
+            for flag in ["-DRL_X64_CLOSED_DEV", "-DRL_X64_SCALAR_DEV"] {
+                assert_eq!(ninja.contains(flag), mode == "native", "{project}/{mode}");
+            }
             if cfg!(all(windows, target_arch = "x86_64"))
                 || std::env::var_os("RELIFT_TEST_WINDOWS_RUN").is_some()
             {
@@ -129,14 +158,19 @@ fn compiled_switch_import() {
                     .env("RELIFT_VIDEO", "headless")
                     .output()
                     .unwrap();
-                assert_eq!(out.status.code(), Some(41), "{out:?}");
+                assert_eq!(out.status.code(), Some(expected), "{out:?}");
                 assert!(out.stdout.is_empty());
                 assert_eq!(
                     String::from_utf8_lossy(&out.stderr).contains("native-x64: direct import"),
                     mode == "native",
                     "{out:?}"
                 );
-                eprintln!("{project}/{mode} exit=41");
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stderr).contains("native-x64: resumed import"),
+                    returning && mode == "native",
+                    "{out:?}"
+                );
+                eprintln!("{project}/{mode} exit={expected}");
             }
         }
         let release = cli(&["build", "--target", "windows-x64", "--emit.exec", "native"]);
