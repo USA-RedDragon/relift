@@ -207,18 +207,27 @@ syscalls-mips-n64	partial	5123 5124 5153	Unchanged v3 capabilities for the calle
 syscalls-mips-o32	partial	4096 4158 4159 4160 4161 4165 4240 4312 4350 4423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-n32	partial	6137 6139 6140 6141 6142 6145 6196 6275 6314 6423	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
 syscalls-mips-n64	partial	5137 5139 5140 5141 5142 5145 5196 5271 5310	Caller IDs, group count, priority queries and current-policy round trip. No foreign changes or real-time host priorities.
-syscalls-mips-o32	partial	4173 4177 4179 4181	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
-syscalls-mips-n32	partial	6045 6046 6053 6054	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
-syscalls-mips-n64	partial	5045 5046 5053 5054	UNIX stream socket pair, SO_TYPE and SO_REUSEADDR only, two iovecs without ancillary data. Other options and control messages stop.
+syscalls-mips-o32	partial	4173 4181	SO_TYPE and SO_REUSEADDR verified on UNIX and IPv6 sockets. Other options and short SO_TYPE lengths stop.
+syscalls-mips-o32	partial	4177 4179	UNIX stream socket pair with two iovecs. Ancillary data not supported.
+syscalls-mips-n32	partial	6053 6054	SO_TYPE and SO_REUSEADDR verified on UNIX and IPv6 sockets. Other options and short SO_TYPE lengths stop.
+syscalls-mips-n32	partial	6045 6046	UNIX stream socket pair with two iovecs. Ancillary data not supported.
+syscalls-mips-n64	partial	5053 5054	SO_TYPE and SO_REUSEADDR verified on UNIX and IPv6 sockets. Other options and short SO_TYPE lengths stop.
+syscalls-mips-n64	partial	5045 5046	UNIX stream socket pair with two iovecs. Ancillary data not supported.
 syscalls-riscv32	partial	26 27 28	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts return ENOSYS.
 syscalls-riscv64	partial	26 27 28	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts return ENOSYS.
 syscalls-mips-o32	partial	4090	File-backed mapping with byte offset. Not all flags or alignment errors.
 syscalls-mips-o32	partial	4156 4157 4223 4254 4358 4359	Regular-file advice, memory lock calls and membarrier query only. No residency or barrier effects verified.
-syscalls-mips-o32	partial	4168 4169 4170 4171 4172 4174 4175 4176 4178 4180 4182 4183 4184 4334	UNIX stream pairs and IPv4 loopback only. Datagram, IPv6 and socket options not covered.
+syscalls-mips-o32	partial	4183 4184	UNIX, IPv4 and IPv6 stream and datagram types only. Other families and types stop.
+syscalls-mips-o32	partial	4175 4176 4178 4180	Datagram and stream transfers verified. Message flags outside 0x4147 stop.
+syscalls-mips-o32	partial	4334	IPv4 and IPv6 loopback accepts tested. Flags outside SOCK_NONBLOCK and SOCK_CLOEXEC stop instead of returning EINVAL.
 syscalls-mips-n32	partial	6148 6149 6179 6216 6322 6323	Regular-file advice, memory lock calls and membarrier query only. No residency or barrier effects verified.
-syscalls-mips-n32	partial	6040 6041 6042 6043 6044 6047 6048 6049 6050 6051 6052 6297	UNIX stream pairs and IPv4 loopback only. Datagram, IPv6 and socket options not covered.
+syscalls-mips-n32	partial	6040 6052	UNIX, IPv4 and IPv6 stream and datagram types only. Other families and types stop.
+syscalls-mips-n32	partial	6043 6044	Datagram and stream transfers verified. Message flags outside 0x4147 stop.
+syscalls-mips-n32	partial	6297	IPv4 and IPv6 loopback accepts tested. Flags outside SOCK_NONBLOCK and SOCK_CLOEXEC stop instead of returning EINVAL.
 syscalls-mips-n64	partial	5148 5149 5179 5215 5318 5319	Regular-file advice, memory lock calls and membarrier query only. No residency or barrier effects verified.
-syscalls-mips-n64	partial	5040 5041 5042 5043 5044 5047 5048 5049 5050 5051 5052 5293	UNIX stream pairs and IPv4 loopback only. Datagram, IPv6 and socket options not covered.
+syscalls-mips-n64	partial	5040 5052	UNIX, IPv4 and IPv6 stream and datagram types only. Other families and types stop.
+syscalls-mips-n64	partial	5043 5044	Datagram and stream transfers verified. Message flags outside 0x4147 stop.
+syscalls-mips-n64	partial	5293	IPv4 and IPv6 loopback accepts tested. Flags outside SOCK_NONBLOCK and SOCK_CLOEXEC stop instead of returning EINVAL.
 syscalls-riscv32	partial	37 48 53	Regular files relative to AT_FDCWD: hard links with zero flags, existence checks and mode changes. Directories, symlink flags and AT_EMPTY_PATH are not covered.
 syscalls-riscv32	partial	43 44	Path and descriptor output guards, block geometry, free-count bounds and spare words; RV32 rejects the packed size. No exact free-space oracle.
 syscalls-riscv32	partial	47 84 267	Regular-file allocation from zero and above 4 GiB, with offset and length checked at dispatch for both range calls. No durability proof.
