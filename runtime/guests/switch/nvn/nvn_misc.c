@@ -213,6 +213,9 @@ static _Atomic uint32_t pumps_pending;
 
 uint32_t nvn_event_pumps_pending(void) { return atomic_load(&pumps_pending); }
 
+static _Atomic uint64_t cpu_signals;
+uint64_t nvn_event_cpu_signals(void) { return atomic_load(&cpu_signals); }
+
 typedef struct pump_item {
     nvn_async_fn run;
     void *arg;
@@ -244,6 +247,8 @@ static void async_pump_run(void *arg)
 {
     async_pump *a = arg;
     nvn_vk_pump(a->c, a->mem);
+    if (a->c->pend.kind == RL_PEND_EXIT_PROCESS)
+        rl_process_exit(a->c->pend.code);
     free(a->c);
     free(a);
 }
@@ -280,11 +285,14 @@ uint64_t nvnh_nvnEventSignal(rl_ctx *c, const uint8_t *mem)
     if (!e)
         return RL_PENDING;
     nvn_signal_word(nvn_guest(mem), e->addr, (uint32_t)c->x[2], (uint32_t)c->x[1] == EVENT_ADD, NVN_WRITE_CPU);
+    atomic_fetch_add(&cpu_signals, 1);
     /* The word is written now, as the console's CPU writes it; only the replay it releases moves to the worker. */
     nvn_capture_stats_take(mem);
     if (!pump_posted(c, mem)) {
         nvn_async_drain();
         nvn_vk_pump(c, mem);
+        if (c->pend.kind)
+            return RL_PENDING;
     }
     return nvn_ret(c);
 }

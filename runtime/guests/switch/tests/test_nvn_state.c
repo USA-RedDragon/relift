@@ -1006,10 +1006,10 @@ TEST(nvn_a_finished_submit_releases_the_set_it_held_not_the_last_called_one)
     nvn_cmdset_release(so);
 }
 
-static _Atomic uint32_t rt_exits;
+static _Atomic uint32_t rt_exits, rt_stop_code;
 static void rt_exit_hook(uint32_t code)
 {
-    (void)code;
+    atomic_store(&rt_stop_code, code);
     atomic_fetch_add(&rt_exits, 1);
 }
 
@@ -1033,6 +1033,84 @@ TEST(nvn_a_stop_on_the_render_thread_ends_the_game)
     nvn_render_thread_force(-1);
     rl_set_exit_hook(NULL);
     CHECK_EQ(atomic_load(&rt_exits), 1u);
+}
+
+typedef struct failed_queue_retry {
+    rl_ctx submit, fence;
+    const nvn_cmdset *set;
+    uint64_t queue;
+    int submit_rc, fence_rc;
+    bool posted;
+} failed_queue_retry;
+
+static void failed_queue_retry_run(void *arg)
+{
+    failed_queue_retry *r = arg;
+    r->submit_rc = nvn_vk_run(&r->submit, t_mem(), r->queue, r->set);
+    r->fence_rc = nvn_vk_queue_sync(&r->fence, t_mem(), r->queue, 0, false);
+}
+
+static void *failed_queue_retry_thread(void *arg)
+{
+    failed_queue_retry_run(arg);
+    return NULL;
+}
+
+TEST(nvn_a_failed_queue_head_does_not_park_finish_or_block_another_queue)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400, failed = heap + 0x800, other = heap + 0x900;
+    uint64_t word = heap + 0xa00;
+    CHECK(heap);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap, 0xf), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t bad = c->x[0];
+    nvn_cmdset *good = calloc(1, sizeof *good + sizeof(nvn_cmd));
+    CHECK(good);
+    good->refs = 1;
+    good->n = 1;
+    good->cmds[0] = (nvn_cmd){ .op = NVN_CMD_SIGNAL_EVENT, .x = { 0, word, NVN_EVENT_SIGNAL_WRITE, 0, 0, 42 } };
+    rl_st32(t_mem(), word, 0);
+    rl_set_exit_hook(rt_exit_hook);
+    atomic_store(&rt_exits, 0);
+    nvn_render_thread_force(1);
+    int first = nvn_cmd_submit(c, t_mem(), failed, bad);
+    nvn_async_drain();
+    uint64_t waits = nvn_vk_replay_waits();
+    uint64_t finish = call(c, nvnh_nvnQueueFinish, failed, 0, 0, 0);
+    failed_queue_retry direct = { .submit = *c, .fence = *c, .set = good, .queue = failed };
+    failed_queue_retry async = direct;
+    pthread_t retry;
+    CHECK_EQ(pthread_create(&retry, NULL, failed_queue_retry_thread, &direct), 0);
+    pthread_join(retry, NULL);
+    async.posted = nvn_async_post_wait("nvnQueueFenceSync", failed_queue_retry_run, &async);
+    int second = nvn_vk_run(c, t_mem(), other, good);
+    uint64_t other_finish = call(c, nvnh_nvnQueueFinish, other, 0, 0, 0);
+    nvn_cmdset_release(good);
+    nvn_render_thread_force(-1);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(first, RL_OK);
+    CHECK_EQ(finish, RET);
+    CHECK_EQ(second, RL_OK);
+    CHECK_EQ(other_finish, RET);
+    CHECK(async.posted);
+    CHECK_EQ(direct.submit_rc, RL_PENDING);
+    CHECK_EQ(direct.fence_rc, RL_PENDING);
+    CHECK_EQ(direct.submit.pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(direct.fence.pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(async.submit_rc, RL_PENDING);
+    CHECK_EQ(async.fence_rc, RL_PENDING);
+    CHECK_EQ(async.submit.pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(async.fence.pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(rl_ld32(t_mem(), word), 42);
+    CHECK_EQ(nvn_vk_replay_waits(), waits);
+    CHECK_EQ(atomic_load(&rt_exits), 1u);
+    CHECK_EQ(atomic_load(&rt_stop_code), RL_EXIT_SOFTWARE);
 }
 
 TEST(nvn_a_square_2d_array_of_six_layers_is_also_sampled_as_a_cube)

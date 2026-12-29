@@ -32,9 +32,10 @@ void nvn_sched_items_release(const nvn_sched_item *items, uint32_t n);
 
 /** @brief One submitted command set, flattened, and where its replay stands. */
 typedef struct nvn_sched_run {
-    uint64_t queue;
+    uint64_t queue, ticket;
     nvn_sched_item *items;
     uint32_t n, pos;
+    bool waiting, failed;
     /** @brief The caller's replay state for this run. */
     void *user;
     struct nvn_sched_run *next;
@@ -43,6 +44,7 @@ typedef struct nvn_sched_run {
 /** @brief The submitted runs not yet finished, oldest first. */
 typedef struct nvn_sched {
     nvn_sched_run *head, *tail;
+    uint64_t posted, progress;
     uint32_t pending;
 } nvn_sched;
 

@@ -19,6 +19,8 @@ bool nvn_async_post(nvn_async_fn run, void *arg);
  * on, a game thread then waits, holding no NVN lock and off its core, until the worker finished the item.
  */
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg);
+bool nvn_async_post_wait(const char *entry, nvn_async_fn run, void *arg);
+uint64_t nvn_async_guest_progress(void);
 /** @brief A sync-backed acquire can return the index one present ahead; its signal stays in FIFO order. */
 bool nvn_async_post_acquire(nvn_async_fn run, void *arg);
 /**

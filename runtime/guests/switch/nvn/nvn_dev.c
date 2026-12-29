@@ -2118,36 +2118,57 @@ uint64_t nvnh_nvnQueueFlush(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief The settle of nvnQueueFinish, or of nvnSyncWait through arg's sequence number, run on the render thread. */
+/** @brief The settle of nvnSyncWait through arg's sequence number, run on the render thread. */
 static void settle_run(void *arg)
 {
     uint64_t seq = (uint64_t)(uintptr_t)arg;
     nvn_lock();
     /* the poster named its site on its own thread; this one is the render thread's */
     const char *site = nvn_wait_site;
-    nvn_wait_site = seq ? "settle_run: nvnSyncWait on the render thread" : "settle_run: nvnQueueFinish on the render thread";
+    nvn_wait_site = "settle_run: nvnSyncWait on the render thread";
     nvn_bound_guest_sync = true;
-    bool complete = seq ? nvn_vk_settle_through(seq) : nvn_vk_settle();
+    nvn_vk_settle_through(seq);
     nvn_bound_guest_sync = false;
     nvn_wait_site = site;
     nvn_unlock();
-    if (complete && !seq) /* QueueFinish returns from its worker job only after uncached pages land. */
+}
+
+typedef struct queue_finish {
+    uint64_t queue, point;
+    bool check_replay;
+} queue_finish;
+
+static void finish_run(void *arg)
+{
+    queue_finish *f = arg;
+    nvn_lock();
+    f->point = f->check_replay ? nvn_vk_queue_watermark(f->queue) : 0;
+    bool complete = false;
+    if (!f->point) {
+        nvn_bound_guest_sync = true;
+        complete = nvn_vk_settle();
+        nvn_bound_guest_sync = false;
+    }
+    nvn_unlock();
+    if (complete)
         nvn_mirror_land_synced();
 }
 
 /** @brief nvnQueueFinish(NVNqueue *): returns once the host device finished every submit. */
 uint64_t nvnh_nvnQueueFinish(rl_ctx *c, const uint8_t *mem)
 {
-    (void)mem;
-    if (nvn_render_thread_on() && !nvn_async_on_worker() && nvn_async_post_at("nvnQueueFinish", settle_run, NULL))
-        return nvn_ret(c);
-    nvn_lock();
-    nvn_bound_guest_sync = true;
-    bool complete = nvn_vk_settle();
-    nvn_bound_guest_sync = false;
-    nvn_unlock();
-    if (complete)
-        nvn_mirror_land_synced();
+    queue_finish f = { .queue = c->x[0], .check_replay = !nvn_async_on_worker() };
+    if (!f.check_replay || !nvn_render_thread_on() || !nvn_async_post_wait("nvnQueueFinish", finish_run, &f)) {
+        nvn_async_drain();
+        finish_run(&f);
+    }
+    if (f.point) {
+        int rc = nvn_vk_wait_queue_replay(c, mem, f.queue, f.point, "nvnQueueFinish");
+        if (rc == RL_OK)
+            rc = nvn_vk_finish_replayed(c, mem);
+        if (rc != RL_OK)
+            return (uint64_t)rc;
+    }
     return nvn_ret(c);
 }
 
@@ -2191,7 +2212,9 @@ static void async_sync_run(void *arg)
     int rc = nvn_vk_queue_sync(a->c, a->mem, a->queue, a->sync, a->wait);
     if (!a->wait)
         nvn_sync_queue_mark(a->sync, -1);
-    if (rc != RL_OK)
+    if (rc == RL_PENDING && a->c->pend.kind == RL_PEND_EXIT_PROCESS)
+        rl_process_exit(a->c->pend.code);
+    else if (rc != RL_OK)
         rl_log(RL_LOG_ERROR, "nvn", "a queue sync run on the worker returned %d", rc);
     free(a->c);
     free(a);

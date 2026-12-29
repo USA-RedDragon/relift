@@ -82,7 +82,7 @@ static struct {
     /** @brief When the running item started (RELIFT_NVN_DRAIN_WHY only). */
     int64_t run_t0;
     /** @brief Items posted and items finished, in post order; posters waiting for their own item (render thread). */
-    uint64_t posted, finished;
+    uint64_t posted, finished, guest_progress;
     uint32_t waiters;
     /** @brief Items posted and not yet finished, read without the lock by every entry point's drain. */
     _Atomic uint32_t pending;
@@ -268,6 +268,8 @@ static void *worker_main(void *arg)
         if (A.run_t0)
             kind_note(it->entry, rl_clock_ns() - A.run_t0);
         A.running = NULL;
+        if (!it->entry || strcmp(it->entry, "nvnQueueFinish"))
+            A.guest_progress++;
         free(it);
         A.busy = false;
         A.finished++;
@@ -303,7 +305,7 @@ static void job_note(const char *name, int64_t ns)
 static uint64_t present_last, present_prev;
 
 static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n,
-                      const struct nvn_cmdset *set, uint64_t queue, bool acquire_sync)
+                      const struct nvn_cmdset *set, uint64_t queue, bool acquire_sync, bool force_wait)
 {
     /* Guest-clock waits must run on the scheduled guest thread, not this host worker. */
     if (hos_fixed())
@@ -323,7 +325,7 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
     it->run = run;
     it->arg = arg;
     it->take = nvn_capture_last();
-    bool wait = !t_worker && nvn_render_thread_on() && !(nvn_rt_ahead_entry(entry) && nvn_rt_ahead_on());
+    bool wait = !t_worker && (force_wait || (nvn_render_thread_on() && !(nvn_rt_ahead_entry(entry) && nvn_rt_ahead_on())));
     pthread_mutex_lock(&A.mu);
     if (!A.started) {
         pthread_t th;
@@ -375,17 +377,17 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
 
 bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n)
 {
-    return post_item(entry, run, arg, r, n, NULL, 0, false);
+    return post_item(entry, run, arg, r, n, NULL, 0, false, false);
 }
 
 bool nvn_async_post_submit(const char *entry, nvn_async_fn run, void *arg, uint64_t queue, const struct nvn_cmdset *s)
 {
-    return post_item(entry, run, arg, NULL, 0, s, queue, false);
+    return post_item(entry, run, arg, NULL, 0, s, queue, false, false);
 }
 
 bool nvn_async_post_acquire(nvn_async_fn run, void *arg)
 {
-    return post_item("nvnWindowAcquireTexture", run, arg, NULL, 0, NULL, 0, true);
+    return post_item("nvnWindowAcquireTexture", run, arg, NULL, 0, NULL, 0, true, false);
 }
 
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
@@ -394,6 +396,19 @@ bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
 }
 
 bool nvn_async_post(nvn_async_fn run, void *arg) { return nvn_async_post_at(NULL, run, arg); }
+
+bool nvn_async_post_wait(const char *entry, nvn_async_fn run, void *arg)
+{
+    return !t_worker && post_item(entry, run, arg, NULL, 0, NULL, 0, false, true);
+}
+
+uint64_t nvn_async_guest_progress(void)
+{
+    pthread_mutex_lock(&A.mu);
+    uint64_t progress = A.guest_progress;
+    pthread_mutex_unlock(&A.mu);
+    return progress;
+}
 
 void nvn_render_thread_report(double frames)
 {

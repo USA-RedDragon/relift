@@ -105,15 +105,23 @@ NVN_SCHED_INLINE int nvn_sched_pump_inline(nvn_sched *s, const nvn_sched_ops *op
             bool held = false;
             for (uint32_t i = 0; i < nblocked; i++)
                 held = held || blocked[i] == r->queue;
-            if (held) {
+            if (held || r->failed) {
+                if (!held && nblocked < NVN_SCHED_MAX_BLOCKED)
+                    blocked[nblocked++] = r->queue;
                 prev = r;
                 r = next;
                 continue;
             }
             bool stuck = false;
+            uint32_t start = r->pos;
             int rc = nvn_sched_advance(r, ops, &stuck, &moved);
-            if (rc != RL_OK)
+            if (r->pos != start || !stuck)
+                s->progress++;
+            r->waiting = stuck;
+            if (rc != RL_OK) {
+                r->failed = true;
                 return rc;
+            }
             if (stuck) {
                 if (nblocked < NVN_SCHED_MAX_BLOCKED)
                     blocked[nblocked++] = r->queue;

@@ -126,6 +126,7 @@ bool nvn_sched_add(nvn_sched *s, uint64_t queue, nvn_sched_item *items, uint32_t
     if (!r)
         return false;
     r->queue = queue;
+    r->ticket = ++s->posted;
     r->items = items;
     r->n = n;
     r->user = user;

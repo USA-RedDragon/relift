@@ -18497,6 +18497,8 @@ static int pump_all(rl_ctx *c, const uint8_t *mem, nvn_sched_run **done)
     t_pump.depth--;
     t_pump.c = was_c;
     t_pump.mem = was_mem;
+    if (rc != RL_OK && c->pend.kind != RL_PEND_EXIT_PROCESS)
+        rc = nvn_vk_fatal(c, "a queued replay failed without a guest stop");
     return rc;
 }
 
@@ -18507,6 +18509,14 @@ static void run_unlock(bool queued)
         lp_release();
     else
         nvn_unlock();
+}
+
+static bool queue_replay_failed(uint64_t queue)
+{
+    for (const nvn_sched_run *r = sched.head; r; r = r->next)
+        if (r->queue == queue)
+            return r->failed;
+    return false;
 }
 
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
@@ -18539,6 +18549,12 @@ int nvn_vk_run_items(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cm
     bool queued = lp_take("nvn_vk_run");
     if (!queued && !lock_held_here())
         nvn_lock();
+    if (queue_replay_failed(queue)) {
+        nvn_sched_items_release(items, n);
+        free(items);
+        run_unlock(queued);
+        return c->pend.kind ? RL_PENDING : rl_pend_exit_thread(c);
+    }
     replay probe = { .c = c, .mem = mem, .s = s };
     if (!prepared && nvn_sched_flatten(s, &items, &n, &bad)) {
         char why[400] = "";
@@ -18655,6 +18671,10 @@ int nvn_vk_queue_sync(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sy
     if (!up(c))
         return NVN_PENDING();
     nvn_lock();
+    if (queue_replay_failed(queue)) {
+        nvn_unlock();
+        return c->pend.kind ? RL_PENDING : rl_pend_exit_thread(c);
+    }
     bool behind = wait ? !nvn_sync_is_signaled(sync) : nvn_sched_queue_busy(&sched, queue);
     if (!behind) {
         if (!wait)
@@ -18706,17 +18726,18 @@ int nvn_vk_queue_sync(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sy
     return rc;
 }
 
-void nvn_vk_pump(rl_ctx *c, const uint8_t *mem)
+static int pump_parked(rl_ctx *c, const uint8_t *mem, bool submit)
 {
     if (!__atomic_load_n(&sched.pending, __ATOMIC_ACQUIRE))
-        return;
+        return RL_OK;
     /* the guest's writes before this call may be read by the replay it moves */
     nvn_watch_guest_sync();
     if (lp_take("nvn_vk_pump")) {
         /* The thread waiting for the fence is pumping: it pumps again for what this one would have moved. */
         lp.repump = true;
+        lp.submit |= submit;
         lp_release();
-        return;
+        return RL_OK;
     }
     if (!lock_held_here())
         nvn_lock();
@@ -18728,7 +18749,7 @@ void nvn_vk_pump(rl_ctx *c, const uint8_t *mem)
     int rc = pump_all(c, mem, &done);
     if (kind_on())
         ks.insns += nvn_vk_thread_insns() - i0;
-    if (rc == RL_OK && lp.submit) {
+    if (rc == RL_OK && (lp.submit || (submit && g_recording))) {
         lp.submit = false;
         replay probe = { .c = c, .mem = mem };
         if (!nvn_vk_submit(&probe))
@@ -18741,6 +18762,175 @@ void nvn_vk_pump(rl_ctx *c, const uint8_t *mem)
     nvn_unlock();
     if (rc == RL_OK)
         finish_runs(done);
+    return rc;
+}
+
+void nvn_vk_pump(rl_ctx *c, const uint8_t *mem) { (void)pump_parked(c, mem, false); }
+
+uint64_t nvn_vk_queue_watermark(uint64_t queue)
+{
+    if (nvn_vk_lost_text())
+        return 0;
+    for (const nvn_sched_run *r = sched.head; r; r = r->next)
+        if (r->queue == queue)
+            return r->waiting && !r->failed ? sched.posted : 0;
+    return 0;
+}
+
+static _Atomic uint64_t replay_exits, replay_waits, replay_warn_ns = 5000000000ull;
+
+static void replay_exit(void) { atomic_fetch_add(&replay_exits, 1); }
+
+uint64_t nvn_vk_replay_waits(void) { return atomic_load(&replay_waits); }
+#ifdef RL_CHECKS
+static pthread_mutex_t replay_test_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t replay_test_cv = PTHREAD_COND_INITIALIZER;
+
+void nvn_vk_replay_warn_ns_for_test(uint64_t ns) { atomic_store(&replay_warn_ns, ns); }
+
+bool nvn_vk_await_replay_waits_for_test(uint64_t count, unsigned ms)
+{
+    struct timespec end;
+    clock_gettime(CLOCK_REALTIME, &end);
+    end.tv_nsec += (long)(ms % 1000) * 1000000;
+    end.tv_sec += ms / 1000 + end.tv_nsec / 1000000000;
+    end.tv_nsec %= 1000000000;
+    pthread_mutex_lock(&replay_test_mu);
+    while (nvn_vk_replay_waits() < count && !pthread_cond_timedwait(&replay_test_cv, &replay_test_mu, &end)) {
+    }
+    bool ready = nvn_vk_replay_waits() >= count;
+    pthread_mutex_unlock(&replay_test_mu);
+    return ready;
+}
+#endif
+
+static void count_replay_wait(void)
+{
+    atomic_fetch_add(&replay_waits, 1);
+#ifdef RL_CHECKS
+    pthread_mutex_lock(&replay_test_mu);
+    pthread_cond_broadcast(&replay_test_cv);
+    pthread_mutex_unlock(&replay_test_mu);
+#endif
+}
+
+typedef struct queue_replay_wait {
+    rl_ctx *c;
+    const uint8_t *mem;
+    uint64_t queue, point, progress;
+    bool parked;
+    int rc;
+} queue_replay_wait;
+
+static bool queue_parked_through(uint64_t queue, uint64_t point)
+{
+    for (const nvn_sched_run *r = sched.head; r && r->ticket <= point; r = r->next)
+        if (r->queue == queue)
+            return !r->failed;
+    return false;
+}
+
+static void queue_replay_poll(void *arg)
+{
+    queue_replay_wait *w = arg;
+    nvn_lock();
+    bool parked = queue_parked_through(w->queue, w->point);
+    nvn_unlock();
+    w->rc = parked ? pump_parked(w->c, w->mem, true) : RL_OK;
+    nvn_lock();
+    w->parked = queue_parked_through(w->queue, w->point);
+    w->progress = sched.progress;
+    nvn_unlock();
+}
+
+static void queue_replay_settle(void *arg)
+{
+    queue_replay_wait *w = arg;
+    replay r = { .c = w->c, .mem = w->mem };
+    nvn_lock();
+    nvn_bound_guest_sync = true;
+    bool complete = nvn_vk_flush(&r) && nvn_vk_settle();
+    nvn_bound_guest_sync = false;
+    nvn_unlock();
+    if (complete)
+        nvn_mirror_land_synced();
+}
+
+static int queue_replay_job(rl_ctx *c, queue_replay_wait *w, nvn_async_fn fn, bool post)
+{
+    if (post && !nvn_async_post_wait("nvnQueueFinish", fn, w))
+        return rl_guest_fatal(c, "nvn", "nvnQueueFinish: could not post a replay wait to the render worker");
+    if (!post)
+        fn(w);
+    if (w->rc == RL_PENDING && post && !c->pend.kind && w->c->pend.kind)
+        c->pend = w->c->pend;
+    return w->rc;
+}
+
+int nvn_vk_wait_queue_replay(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t point, const char *entry)
+{
+    if (!point)
+        return RL_OK;
+    uint64_t exits = atomic_load(&replay_exits);
+    if (!rl_at_process_exit(replay_exit))
+        return rl_guest_fatal(c, "nvn", "%s: could not register the replay wait's process-exit callback", entry);
+    bool post = nvn_render_thread_on() && !nvn_async_on_worker();
+    rl_ctx *snap = post ? nvn_async_snapshot(c) : c;
+    if (!snap)
+        return rl_guest_fatal(c, "nvn", "%s: could not allocate a render worker context", entry);
+    queue_replay_wait w = { .c = snap, .mem = mem, .queue = queue, .point = point };
+    uint64_t since = (uint64_t)now_ns(), runs = 0, jobs = 0, signals = 0, submitted = 0;
+    bool warned = false, counted = false;
+    int rc;
+    for (;;) {
+        if (c->pend.kind) {
+            rc = RL_PENDING;
+            break;
+        }
+        if (atomic_load(&replay_exits) != exits) {
+            rc = rl_pend_exit_thread(c);
+            break;
+        }
+        rc = queue_replay_job(c, &w, queue_replay_poll, post);
+        if (rc != RL_OK || !w.parked)
+            break;
+        uint64_t now = (uint64_t)now_ns(), async = nvn_async_guest_progress();
+        uint64_t cpu = nvn_event_cpu_signals(), vk = nvn_vk_submitted();
+        if (!counted || w.progress != runs || async != jobs || cpu != signals || vk != submitted) {
+            since = now;
+            runs = w.progress;
+            jobs = async;
+            signals = cpu;
+            submitted = vk;
+        } else if (!warned && now - since >= atomic_load(&replay_warn_ns)) {
+            rl_log(RL_LOG_WARN, "nvn", "%s: queue 0x%llx replay stalled behind an event or sync; still waiting", entry,
+                   (unsigned long long)queue);
+            warned = true;
+        }
+        if (!counted) {
+            count_replay_wait();
+            counted = true;
+        }
+        nvn_core_leave();
+        nanosleep(&(const struct timespec){ .tv_nsec = 1000000 }, NULL);
+        nvn_core_return();
+    }
+    if (post)
+        free(snap);
+    return rc;
+}
+
+int nvn_vk_finish_replayed(rl_ctx *c, const uint8_t *mem)
+{
+    bool post = nvn_render_thread_on() && !nvn_async_on_worker();
+    rl_ctx *snap = post ? nvn_async_snapshot(c) : c;
+    if (!snap)
+        return rl_guest_fatal(c, "nvn", "nvnQueueFinish: could not allocate a render worker context");
+    queue_replay_wait w = { .c = snap, .mem = mem };
+    int rc = queue_replay_job(c, &w, queue_replay_settle, post);
+    if (post)
+        free(snap);
+    return rc;
 }
 
 static int64_t now_ns(void)
