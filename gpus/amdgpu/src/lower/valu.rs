@@ -458,7 +458,7 @@ impl Tx {
     /// RDNA VOP2 47. The FP16 subnormal step is 2^-24. For biased
     /// exponents 103..112 shift the full significand by 126 - exponent.
     /// Finite overflow rounds toward zero; retain the high NaN payload.
-    fn half_rtz(&mut self, bits: u32) -> u32 {
+    pub(super) fn half_rtz(&mut self, bits: u32) -> u32 {
         let top = self.opk(op::SHIFT_RIGHT_LOGICAL, bits, 16);
         let sign = self.opk(op::BITWISE_AND, top, 0x8000);
         let mag = self.opk(op::BITWISE_AND, bits, 0x7fff_ffff);

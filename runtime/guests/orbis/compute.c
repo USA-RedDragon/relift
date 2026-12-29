@@ -570,8 +570,15 @@ static bool scalar_range(const rl_orbis_pm4 *p, uint32_t pair, uint32_t offset, 
  */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
-    if (k->image_read.load_words && (k->second_pair || k->second_bytes || k->second_displacement || k->second_anchor))
+    bool images = k->image_read.load_words || k->image_store.load_words;
+    if (images && (k->second_pair || k->second_bytes || k->second_displacement || k->second_anchor))
         return "compute image read with second scalar range is unsupported";
+    if (k->image_store.load_words) {
+        if (k->view_abi != 2 || k->root_kind != RL_ORBIS_COMPUTE_POINTER || !k->wave64 ||
+            !k->threads[0] || !k->threads[1] || k->threads[2] != 1 ||
+            d->x > UINT32_MAX / k->threads[0] || d->y > UINT32_MAX / k->threads[1])
+            return "compute image store cannot prove disjoint launch coordinates";
+    }
     if (k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER)
         return bind_typed_buffer(k, p);
     if (k->root_kind != RL_ORBIS_COMPUTE_POINTER)
@@ -682,16 +689,17 @@ typedef struct compute_span {
 /** @brief Mesa gfx10-rsrc.json SQ_IMG_RSRC_WORD0..7, with only PERF_MOD ignored.
  * The gfx1036 tile proof covers 4x4 row-major tiles, x-major within a tile.
  */
-static const char *bind_image_read(const rl_orbis_compute *k, const rl_orbis_pm4 *p,
-                                   compute_span *descriptor, compute_span *image, uint32_t w[16])
+static const char *bind_image(const rl_orbis_compute *k, const rl_orbis_pm4 *p, bool store,
+                              compute_span *descriptor, compute_span *image, uint32_t w[16],
+                              compute_span prior, const uint32_t prior_words[16])
 {
-    const rl_orbis_compute_image_read *d = &k->image_read;
+    const rl_orbis_compute_image_read *d = store ? &k->image_store : &k->image_read;
     const uint64_t limit = UINT64_C(1) << 48;
     if (k->view_abi != 2 || k->root_kind != RL_ORBIS_COMPUTE_POINTER || !p->publish || !p->read ||
         d->pair >= 16 || d->pair % 2 || d->pair + 1 >= user_sgprs(k->rsrc2) ||
         (d->load_words != 8 && d->load_words != 16) || d->first_word > d->load_words - 8 ||
         d->first_word % 4 || d->offset >= (1u << 20) || d->offset % 4)
-        return "invalid compute image read binding";
+        return "invalid compute image descriptor binding";
     uint64_t root = rl_orbis_pm4_reg(p, USER_DATA + d->pair) |
                     (uint64_t)rl_orbis_pm4_reg(p, USER_DATA + d->pair + 1) << 32;
     uint64_t length = 4u * d->load_words;
@@ -706,18 +714,30 @@ static const char *bind_image_read(const rl_orbis_compute *k, const rl_orbis_pm4
         if (rl_orbis_compute_page(k->base, page, &right))
             return "compute image descriptor outside checked guest pages";
     }
-    if (!p->read(descriptor->lo, w, (size_t)length))
+    if (prior.hi && prior.lo < descriptor->hi && descriptor->lo < prior.hi) {
+        if (prior.lo != descriptor->lo || prior.hi != descriptor->hi)
+            return "compute image descriptor reads partially overlap";
+        memcpy(w, prior_words, (size_t)length);
+    } else if (!p->read(descriptor->lo, w, (size_t)length)) {
         return "compute image descriptor read failed";
+    }
     const uint32_t *t = w + d->first_word;
-    if ((t[1] & 0x3fffff00u) != (77u << 20) || (t[2] & 0x70003000u) || t[3] != 0x90100facu ||
-        t[4] || (t[5] & ~0x00700000u) || t[6] || t[7])
-        return "unsupported compute image read descriptor (expected 2D 256B_S RGBA32F)";
+    uint32_t format = store ? 71 : 77;
+    uint32_t layout = store ? 0xa0500facu : 0x90100facu;
+    uint32_t mask = store ? ~0x1fffu : UINT32_MAX;
+    uint32_t shape_mask = store ? 0xf0003000u : 0x70003000u;
+    if ((t[1] & 0x3fffff00u) != (format << 20) || (t[2] & shape_mask) || t[3] != layout ||
+        (t[4] & mask) || (t[5] & ~0x00700000u) || t[6] || t[7])
+        return store ? "unsupported compute image store descriptor (expected 3D 4KB_S RGBA16F)" :
+                       "unsupported compute image read descriptor (expected 2D 256B_S RGBA32F)";
     uint32_t width = (((t[2] & 0xfffu) << 2) | (t[1] >> 30)) + 1;
     uint32_t height = ((t[2] >> 14) & 0x3fffu) + 1;
-    length = (uint64_t)((width + 3) / 4) * ((height + 3) / 4) * 256;
+    uint32_t depth = (t[4] & 0x1fffu) + 1;
+    length = store ? (uint64_t)((width + 7) / 8) * ((height + 7) / 8) * ((depth + 7) / 8) * 4096 :
+                     (uint64_t)((width + 3) / 4) * ((height + 3) / 4) * 256;
     image->lo = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
-    if (length > UINT32_MAX || length > limit - image->lo)
-        return "compute image read extent wraps or exceeds supported size";
+    if (length > UINT32_MAX || length > limit - image->lo || (store && image->lo % 4096))
+        return "compute image extent wraps, is misaligned or exceeds supported size";
     image->hi = image->lo + length;
     return NULL;
 }
@@ -738,8 +758,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
     uint64_t end = k->base + k->bytes;
     uint64_t lo = k->base, hi = end;
     bool typed = k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER;
-    compute_span descriptor = {0}, image = {0};
-    uint32_t descriptor_snapshot[16];
+    compute_span descriptor[2] = {{0}}, image[2] = {{0}};
+    uint32_t descriptor_snapshot[2][16];
     if (typed) {
         if (!p->publish)
             return rl_orbis_pm4_fail(p, packet, "compute typed buffer requires atomic publication");
@@ -775,12 +795,15 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         if (page + RL_ORBIS_PAGE < hi)
             hi = page + RL_ORBIS_PAGE;
     }
-    if (k->image_read.load_words) {
-        const char *reason = bind_image_read(k, p, &descriptor, &image, descriptor_snapshot);
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!(i ? k->image_store.load_words : k->image_read.load_words))
+            continue;
+        const char *reason = bind_image(k, p, i != 0, &descriptor[i], &image[i], descriptor_snapshot[i],
+                                        i ? descriptor[0] : (compute_span){0}, descriptor_snapshot[0]);
         if (reason)
             return rl_orbis_pm4_fail(p, packet, "%s", reason);
-        uint64_t first = descriptor.lo < image.lo ? descriptor.lo : image.lo;
-        uint64_t last = descriptor.hi > image.hi ? descriptor.hi : image.hi;
+        uint64_t first = descriptor[i].lo < image[i].lo ? descriptor[i].lo : image[i].lo;
+        uint64_t last = descriptor[i].hi > image[i].hi ? descriptor[i].hi : image[i].hi;
         if (first < lo)
             lo = first & ~(RL_ORBIS_PAGE - 1);
         if (last > hi)
@@ -813,11 +836,17 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                 const char *reason = rl_orbis_compute_page(k->base, page, &abi[VIEW_WORDS + i]);
                 if (!reason && typed && !abi[VIEW_WORDS + i])
                     reason = "compute typed buffer extent is not writable";
-                bool input = image_input_page(descriptor, page) || image_input_page(image, page);
-                if (reason && input)
+                bool input = image_input_page(descriptor[0], page) || image_input_page(descriptor[1], page) ||
+                             image_input_page(image[0], page);
+                bool output = image_input_page(image[1], page);
+                if (output && input)
+                    reason = "compute image target aliases an input page";
+                else if (output && (reason || !abi[VIEW_WORDS + i]))
+                    reason = "compute image target outside writable checked guest pages";
+                else if (reason && input)
                     reason = "compute image input outside checked guest pages";
-                if (!reason && input)
-                    abi[VIEW_WORDS + i] = 0;
+                else if (!reason && (input || output))
+                    abi[VIEW_WORDS + i] = output ? 2 : 0;
                 if (reason) {
                     free(abi);
                     free(memory);
@@ -831,6 +860,10 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                     return rl_orbis_pm4_fail(p, packet, "%s", reason);
                 }
             }
+        }
+        if (image[1].hi && !rl_orbis_compute_view_writable_locked(image[1].lo, (size_t)(image[1].hi - image[1].lo))) {
+            rl_orbis_pm4_fail(p, packet, "compute image target outside writable checked guest pages");
+            break;
         }
         uint8_t *next = realloc(memory, (size_t)(hi - lo));
         if (!next) {
@@ -847,8 +880,9 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         }
         if (hi > old_end && !p->read(old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
             break;
-        if (descriptor.hi)
-            memcpy(memory + (descriptor.lo - lo), descriptor_snapshot, (size_t)(descriptor.hi - descriptor.lo));
+        for (unsigned i = 0; i < 2; ++i)
+            if (descriptor[i].hi)
+                memcpy(memory + (descriptor[i].lo - lo), descriptor_snapshot[i], (size_t)(descriptor[i].hi - descriptor[i].lo));
         window.base = lo;
         window.bytes = (size_t)(hi - lo);
         memset(abi, 0, VIEW_WORDS * sizeof *abi);
@@ -954,6 +988,10 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
     bool ok = run_window(k, p, packet, d, abi);
     uint32_t fault = abi[ABI_FAULT];
     if (fault && k->view_abi) {
+        if (fault & (1u << 25))
+            return rl_orbis_pm4_fail(p, packet, "compute image target read or unauthorized store (fault %#x)", fault);
+        if (k->image_store.load_words && (fault & 16))
+            return rl_orbis_pm4_fail(p, packet, "compute image store rejected a descriptor or texel value (fault %#x)", fault);
         if (fault & VIEW_INPUT_STORE)
             return rl_orbis_pm4_fail(p, packet, "compute live view store to input-only memory (fault %#x)", fault);
         if (fault & VIEW_WRAP)

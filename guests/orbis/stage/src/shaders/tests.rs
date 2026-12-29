@@ -631,6 +631,123 @@ fn guarded_image_read_enters_catalog() {
     }
 }
 
+const GUARDED_IMAGE_STORE: &[u32] = &[
+    0xd7460004, 0x04010604, 0xd7460005, 0x04050605, 0x7e0c0206, 0xf40c0201, 0xfa000020, 0xbf8cc07f,
+    0x7e0002ff, 0x3f803000, 0x7e0202ff, 0x33800000, 0x7e0402ff, 0x7f800001, 0x7e0602ff, 0xffc3579b,
+    0xf0200f10, 0x00020004, 0xbf810000,
+];
+
+#[test]
+fn guarded_image_store_enters_catalog() {
+    let catalog = referenced_catalog(GUARDED_IMAGE_STORE, &[([8, 8, 1], 0xb88, Some(true))]);
+    let (_, k) = catalog
+        .first_key_value()
+        .expect("guarded affine tiled image store");
+    assert!(k.image_read.is_none());
+    assert_eq!(k.image_store.unwrap().user_pair, 2);
+    assert_eq!(
+        (k.view_abi, k.pair, k.first, k.anchor_bytes),
+        (2, 2, 32, 32)
+    );
+    for (word, changes) in [
+        (1, &[0x04010804][..]),
+        (8, &[0x7e0802ff][..]),
+        (16, &[0xf0200310][..]),
+    ] {
+        let mut changed = GUARDED_IMAGE_STORE.to_vec();
+        changed[word..word + changes.len()].copy_from_slice(changes);
+        assert!(referenced_catalog(&changed, &[([8, 8, 1], 0xb88, Some(true))]).is_empty());
+    }
+    let mut with_write = GUARDED_IMAGE_STORE.to_vec();
+    with_write.splice(16..16, [0xdc708000, 0x00020004]);
+    assert!(referenced_catalog(&with_write, &[([8, 8, 1], 0xb88, Some(true))]).is_empty());
+    if let Some(path) = std::env::var_os("RELIFT_IMAGE_STORE_CATALOG") {
+        let code = image_store_with_own_base();
+        let native = referenced_catalog(&code, &[([8, 8, 1], 0xb88, Some(true))]);
+        assert_eq!(native.len(), 1);
+        let mut c = String::new();
+        emit(&native, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
+fn image_store_with_own_base() -> Vec<u32> {
+    let mut code = GUARDED_IMAGE_STORE.to_vec();
+    code[5] = 0xf40c0001;
+    code[17] = 4;
+    code
+}
+
+#[test]
+fn guarded_image_store_samples_user_root_before_own_base_write() {
+    let mut code = image_store_with_own_base();
+    let launch = [([8, 8, 1], 0xb88, Some(true))];
+    let row = referenced_catalog(&code, &launch);
+    let (_, kernel) = row.first_key_value().expect("own-base descriptor snapshot");
+    assert_eq!(kernel.image_store.unwrap().user_pair, 2);
+    for (at, load) in [
+        (5, [0xf4000701, 0xfa000000]),
+        (16, [0xf4000701, 0xfa000000]),
+    ] {
+        code.splice(at..at, load);
+        let (_, p) = reachable(&bytes(&code)).unwrap();
+        let err = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap_err();
+        assert!(err.contains("PendingOverlap"), "{err}");
+        code.drain(at..at + 2);
+    }
+}
+
+#[test]
+fn guarded_image_store_schedules_independent_vector_ops_before_descriptor_wait() {
+    let mut code = image_store_with_own_base();
+    code.splice(
+        7..7,
+        [
+            0x42000100, 0x3f800000, 0x42020301, 0x3f800000, 0x42040502, 0x3f800000, 0x20000080,
+            0x20020280, 0x20040480,
+        ],
+    );
+    let launch = [([8, 8, 1], 0xb88, Some(true))];
+    let (_, p) = reachable(&bytes(&code)).unwrap();
+    relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap();
+    assert_eq!(referenced_catalog(&code, &launch).len(), 1);
+    code[13] = 0x20000002;
+    let (_, p) = reachable(&bytes(&code)).unwrap();
+    let err = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap_err();
+    assert_eq!(err, "V_MAX_F32 before guarded image descriptor lgkmcnt(0)");
+}
+
+#[test]
+fn guarded_image_store_rejects_entry_coordinate_recomputation() {
+    let mut code = image_store_with_own_base();
+    code.insert(16, 0xbf850000);
+    let options = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::compute_wave(4, [8, 8, 1], 7, 1)
+    };
+    let proof = |words: &[u32]| {
+        let p = Isa::Ps5.decode_all(words).unwrap();
+        relift_gpu_amdgpu::cfg::compute::image_store::prove(&p, &options)
+    };
+    proof(&code).unwrap();
+    code[16] = 0xbf85ffef;
+    assert_eq!(
+        reachable(&bytes(&code)).unwrap_err(),
+        "unsupported backward S_CBRANCH_SCC1 at word 16"
+    );
+    for delta in [0xffef, 0xfff3] {
+        code[16] = 0xbf850000 | delta;
+        assert_eq!(
+            proof(&code),
+            Err("image store branch reenters entry coordinates")
+        );
+    }
+    code[16] = 0xbf85fff4;
+    proof(&code).unwrap();
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

@@ -1296,6 +1296,80 @@ TEST(orbis_compute_guarded_image_read_checks_immutable_tiles)
     }
 }
 
+TEST(orbis_compute_guarded_image_store_preserves_padded_volume)
+{
+#include "compute_image_store_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { DIM = 33, BYTES = 5 * 5 * 5 * 4096 };
+    static uint8_t before[BYTES + 16], after[BYTES + 16], expected[BYTES + 16];
+    const uint64_t table = UINT64_C(0x400000000), volume = table + RL_ORBIS_PAGE;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(table, 34 * RL_ORBIS_PAGE, rw), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = {
+        .header = 0xc0031500, .x = 5, .y = 5, .z = 33, .initiator = 0x41,
+    };
+    const uint32_t commands[] = {
+        SH(0x207, 3), 8, 8, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0xc0000, 0xb88, SH(0x228, 1), 0,
+        SH(0x240, 4), 0, 0, (uint32_t)table, (uint32_t)(table >> 32),
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    const uint16_t texel[] = { 0x3c01, 0x0001, 0x7c01, 0xfe1a };
+    memset(before, 0x57, sizeof before);
+    memcpy(expected, before, sizeof before);
+    for (unsigned z = 0; z < DIM; ++z)
+        for (unsigned y = 0; y < DIM; ++y)
+            for (unsigned x = 0; x < DIM; ++x) {
+                unsigned index = ((z / 8 * 5 + y / 8) * 5 + x / 8) * 4096;
+                for (unsigned bit = 0; bit < 3; ++bit) {
+                    index |= ((x >> bit) & 1) << (3 + 3 * bit);
+                    index |= ((z >> bit) & 1) << (4 + 3 * bit);
+                    index |= ((y >> bit) & 1) << (5 + 3 * bit);
+                }
+                memcpy(expected + index, texel, sizeof texel);
+            }
+    const char *refusals[] = { NULL, "unsupported compute image store descriptor", "aliases an input page", "outside writable checked guest pages" };
+    for (unsigned pass = 0; pass < sizeof refusals / sizeof refusals[0]; ++pass) {
+        uint64_t target = pass == 2 ? table : pass == 3 ? volume + 3 * RL_ORBIS_PAGE : volume;
+        uint32_t t[] = {
+            (uint32_t)(target >> 8), (uint32_t)(target >> 40) | (71u << 20),
+            8u | (32u << 14), 0xa0500facu, 32, 0x00700000u, pass == 1 ? 1u << 21 : 0, 0,
+        };
+        CHECK(rl_orbis_write(table + 32, t, sizeof t));
+        CHECK(rl_orbis_write(volume, before, sizeof before));
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *reason = NULL;
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, &reason);
+        CHECK(selected == kernels);
+        rl_orbis_compute k = *selected;
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        p->read = read_formatted_store;
+        p->publish = rl_orbis_compute_publish;
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (ok != !refusals[pass] || (refusals[pass] && !strstr(p->error, refusals[pass])))
+            fprintf(stderr, "image store dispatch %u: %s\n", pass, p->error);
+        CHECK(ok == !refusals[pass]);
+        if (refusals[pass])
+            CHECK(strstr(p->error, refusals[pass]) != NULL);
+        CHECK(rl_orbis_read(volume, after, sizeof after));
+        CHECK_EQ(memcmp(after, pass ? before : expected, sizeof after), 0);
+        uint32_t unchanged[8];
+        CHECK(rl_orbis_read(table + 32, unchanged, sizeof unchanged));
+        CHECK_EQ(memcmp(unchanged, t, sizeof unchanged), 0);
+        rl_orbis_pm4_free(p);
+    }
+}
+
 static bool read_xyz_grid(uint64_t addr, void *dst, size_t n)
 {
     if (addr < sizeof mem)

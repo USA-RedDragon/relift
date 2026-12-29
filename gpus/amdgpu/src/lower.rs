@@ -694,5 +694,6 @@ pub mod fault {
     pub const LDS_BOUNDS: u32 = 1 << 22;
     pub const VERTEX_EXPORT: u32 = 1 << 23;
     pub const INPUT_STORE: u32 = 1 << 24;
+    pub const IMAGE_TARGET_ACCESS: u32 = 1 << 25;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

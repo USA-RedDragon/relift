@@ -122,7 +122,108 @@ impl Tx {
         })
     }
 
+    /// Gfx1036 IMAGE_STORE truncates the NaN payload without setting the
+    /// quiet bit; keep the smallest nonzero payload if all high bits vanish.
+    fn image_half(&mut self, val: u32) -> u32 {
+        let finite = self.half_rtz(val);
+        let sign = self.opk(op::SHIFT_RIGHT_LOGICAL, val, 16);
+        let sign = self.opk(op::BITWISE_AND, sign, 0x8000);
+        let fraction = self.opk(op::SHIFT_RIGHT_LOGICAL, val, 13);
+        let fraction = self.opk(op::BITWISE_AND, fraction, 0x3ff);
+        let empty = self.testk(op::I_EQUAL, fraction, 0);
+        let one = self.cu(1);
+        let fraction = self.sel(empty, one, fraction);
+        let payload = self.op(op::BITWISE_OR, sign, fraction);
+        let payload = self.opk(op::BITWISE_OR, payload, 0x7c00);
+        let nan = self.is_nan(val);
+        self.sel(nan, payload, finite)
+    }
+
+    fn image_store_4kb_s(&mut self, i: &Inst) -> Res<()> {
+        let vaddr = self.ifield(i, "VADDR")?;
+        let vdata = self.ifield(i, "VDATA")?;
+        let q = 4 * self.ifield(i, "SRSRC")?;
+        let w: [u32; 8] = std::array::from_fn(|k| self.sreg(q + k as u32));
+        let hi = self.opk(op::BITWISE_AND, w[1], 255);
+        let base = self.pair(w[0], hi);
+        let base = self.opk64(op::SHIFT_LEFT_LOGICAL, base, 8);
+        let wl = self.opk(op::SHIFT_RIGHT_LOGICAL, w[1], 30);
+        let wh = self.opk(op::BITWISE_AND, w[2], 0xfff);
+        let wh = self.opk(op::SHIFT_LEFT_LOGICAL, wh, 2);
+        let width = self.op(op::BITWISE_OR, wl, wh);
+        let width = self.opk(op::I_ADD, width, 1);
+        let height = self.opk(op::SHIFT_RIGHT_LOGICAL, w[2], 14);
+        let height = self.opk(op::BITWISE_AND, height, 0x3fff);
+        let height = self.opk(op::I_ADD, height, 1);
+        let depth = self.opk(op::BITWISE_AND, w[4], 0x1fff);
+        let depth = self.opk(op::I_ADD, depth, 1);
+        let dims = [width, height, depth];
+        let [tiles_x, tiles_y, tiles_z] = dims.map(|dim| {
+            let blocks = self.opk(op::I_ADD, dim, 7);
+            self.opk(op::SHIFT_RIGHT_LOGICAL, blocks, 3)
+        });
+        let [nx, ny, nz] = [tiles_x, tiles_y, tiles_z].map(|n| self.zext(n));
+        let plane = self.op64(op::I_MUL, nx, ny);
+        let tiles = self.op64(op::I_MUL, plane, nz);
+        let bytes = self.opk64(op::SHIFT_LEFT_LOGICAL, tiles, 12);
+        let limit = self.cu64(1 << 32);
+        let mut supported = self.test(op::U_LESS_THAN, bytes, limit);
+        for (word, mask, value) in [
+            (w[1], 0x3fff_ff00, 71 << 20),
+            (w[2], 0xf000_3000, 0),
+            (w[3], u32::MAX, 0xa050_0fac),
+            (w[4], !0x1fff, 0),
+            (w[5], !0x0070_0000, 0),
+            (w[6], u32::MAX, 0),
+            (w[7], u32::MAX, 0),
+        ] {
+            let word = self.opk(op::BITWISE_AND, word, mask);
+            let eq = self.testk(op::I_EQUAL, word, value);
+            supported = self.and_b(supported, eq);
+        }
+        let exec = self.sreg(EXEC_LO);
+        let active = self.mask_union(EXEC_LO);
+        let any = self.nz(active);
+        let bad = self.not_b(supported);
+        let bad = self.and_b(any, bad);
+        self.fault_if(bad, fault::IMAGE);
+        let check = self.and_b(any, supported);
+        let align = self.cu(4096);
+        let (fits, word) = self.checked_range(base, align, bytes, check);
+        self.lanes(exec, |t, lane| {
+            let xyz: [u32; 3] = std::array::from_fn(|n| t.vreg(vaddr + n as u32, lane));
+            let mut ok = fits;
+            for (c, dim) in xyz.into_iter().zip(dims) {
+                let inside = t.test(op::U_LESS_THAN, c, dim);
+                ok = t.and_b(ok, inside);
+            }
+            let block = xyz.map(|c| t.opk(op::SHIFT_RIGHT_LOGICAL, c, 3));
+            let zy = t.op(op::I_MUL, block[2], tiles_y);
+            let row = t.op(op::I_ADD, zy, block[1]);
+            let row = t.op(op::I_MUL, row, tiles_x);
+            let block = t.op(op::I_ADD, row, block[0]);
+            let mut offset = t.opk(op::SHIFT_LEFT_LOGICAL, block, 10);
+            for (dst, axis) in [0, 2, 1, 0, 2, 1, 0, 2, 1].into_iter().enumerate() {
+                let bit = t.opk(op::SHIFT_RIGHT_LOGICAL, xyz[axis], (dst / 3) as u32);
+                let bit = t.opk(op::BITWISE_AND, bit, 1);
+                let bit = t.opk(op::SHIFT_LEFT_LOGICAL, bit, dst as u32 + 1);
+                offset = t.op(op::BITWISE_OR, offset, bit);
+            }
+            let vals: [u32; 4] = std::array::from_fn(|n| t.vreg(vdata + n as u32, lane));
+            let half = vals.map(|val| t.image_half(val));
+            let dst = t.op(op::I_ADD, word, offset);
+            let packed = [0, 2].map(|n| {
+                let hi = t.opk(op::SHIFT_LEFT_LOGICAL, half[n + 1], 16);
+                t.op(op::BITWISE_OR, half[n], hi)
+            });
+            t.image_store_pair(dst, packed, ok)
+        })
+    }
+
     pub(super) fn mimg(&mut self, i: &Inst) -> Res<()> {
+        if self.guarded && i.name() == "IMAGE_STORE" {
+            return self.image_store_4kb_s(i);
+        }
         if self.guarded && i.name() == "IMAGE_LOAD" {
             return self.image_load_256b_s(i);
         }

@@ -150,6 +150,7 @@ struct Kernel {
     recipe: Option<recipe::Recipe>,
     /// Read-only snapshots of the proven scalar-load range and tiled image.
     image_read: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
+    image_store: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     view_abi: u32,
 }
 
@@ -318,24 +319,34 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
     };
     let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(program, options)
         .map_err(|_| Refusal::Translation)?;
-    let image_read = if program.iter().any(|i| i.name() == "IMAGE_LOAD") {
+    let (mut image_read, mut image_store) = (None, None);
+    if program
+        .iter()
+        .any(|i| matches!(i.name(), "IMAGE_LOAD" | "IMAGE_STORE"))
+    {
         use relift_gpu_amdgpu::cfg::compute::{ImageAccess, program_image_bindings};
         let plan = program_image_bindings(program, users).map_err(|_| Refusal::Translation)?;
-        let [binding] = plan.bindings.as_slice() else {
-            return Err(Refusal::Translation);
-        };
-        if binding.access != ImageAccess::Read2d {
-            return Err(Refusal::Translation);
+        for binding in plan.bindings {
+            let entry = match binding.access {
+                ImageAccess::Read2d => &mut image_read,
+                ImageAccess::Write3d => &mut image_store,
+            };
+            if entry.replace(binding.descriptor).is_some() {
+                return Err(Refusal::Translation);
+            }
         }
-        Some(binding.descriptor)
-    } else {
-        None
-    };
+        if let (Some(r), Some(w)) = (image_read, image_store)
+            && r.user_pair != w.user_pair
+        {
+            return Err(Refusal::NoLiveViewRoot("images_with_distinct_scalar_roots"));
+        }
+    }
+    let image_root = image_read.or(image_store);
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
     let typed = program
         .iter()
         .any(|i| i.name() == "BUFFER_STORE_FORMAT_XYZW");
-    if typed && image_read.is_some() {
+    if typed && image_root.is_some() {
         return Err(Refusal::Translation);
     }
     let (root, second) = if typed {
@@ -347,7 +358,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
             },
             None,
         )
-    } else if let Some(image) = image_read {
+    } else if let Some(image) = image_root {
         let other_user_range = program.iter().any(|i| {
             i.name().starts_with("S_LOAD_DWORD")
                 && i.field("SBASE").is_some_and(|s| {
@@ -400,6 +411,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         group_stride: 0,
         recipe: None,
         image_read,
+        image_store,
         view_abi: 2,
     })
 }
@@ -567,6 +579,7 @@ fn add(
             first,
             anchor_bytes: 0,
             image_read: None,
+            image_store: None,
             root: RootKind::Pointer,
             second: None,
             bytes,
@@ -831,12 +844,14 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
                 read.bytes
             )?;
         }
-        if let Some(d) = k.image_read {
-            write!(
-                view,
-                ", .image_read = {{ .pair = {}, .offset = {}, .load_words = {}, .first_word = {} }}",
-                d.user_pair, d.load_offset, d.load_words, d.first_word
-            )?;
+        for (name, descriptor) in [("image_read", k.image_read), ("image_store", k.image_store)] {
+            if let Some(d) = descriptor {
+                write!(
+                    view,
+                    ", .{name} = {{ .pair = {}, .offset = {}, .load_words = {}, .first_word = {} }}",
+                    d.user_pair, d.load_offset, d.load_words, d.first_word
+                )?;
+            }
         }
         writeln!(
             rows,

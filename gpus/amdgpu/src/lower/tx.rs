@@ -74,6 +74,7 @@ pub(super) struct Tx {
     pub kat: bool,
     pub live_view: bool,
     pub(super) guarded: bool,
+    image_target: bool,
     pub stage: Stage,
     pub color_format: u32,
     /// The known-answer buffer, or the graphics form's ABI buffer.
@@ -194,6 +195,7 @@ impl Tx {
             kat: o.known_answer,
             live_view: false,
             guarded: false,
+            image_target: false,
             stage: o.stage,
             color_format: o.color_format,
             buf,
@@ -970,6 +972,16 @@ impl Tx {
     /// Memory word `k` (a `u32` value) of the window, or 0 where `ok` does
     /// not hold, without touching memory then.
     pub fn window_load(&mut self, k: u32, ok: u32) -> u32 {
+        let ok = if self.image_target {
+            let right = self.window_page_right(k, ok);
+            let target = self.testk(op::I_EQUAL, right, 2);
+            let stop = self.and_b(ok, target);
+            self.fault_if(stop, fault::IMAGE_TARGET_ACCESS);
+            let readable = self.not_b(target);
+            self.and_b(ok, readable)
+        } else {
+            ok
+        };
         let v = self.var(0);
         let zero = self.cu(0);
         self.st(v, zero);
@@ -988,17 +1000,38 @@ impl Tx {
         if !self.guarded {
             return ok;
         }
-        let page = self.opk(op::SHIFT_RIGHT_LOGICAL, word, 12);
-        let zero = self.cu(0);
-        let page = self.sel(ok, page, zero);
-        let index = self.opk(op::I_ADD, page, super::ABI_LIVE_WORDS);
-        let right = self.load_at(index);
+        let right = self.window_page_right(word, ok);
         let allowed = self.testk(op::I_EQUAL, right, 1);
         let denied = self.not_b(allowed);
         let stop = self.and_b(ok, denied);
         let bit = self.selk(stop, fault::INPUT_STORE, 0);
         self.fault(bit);
         self.and_b(ok, allowed)
+    }
+
+    fn window_page_right(&mut self, word: u32, ok: u32) -> u32 {
+        let page = self.opk(op::SHIFT_RIGHT_LOGICAL, word, 12);
+        let zero = self.cu(0);
+        let page = self.sel(ok, page, zero);
+        let index = self.opk(op::I_ADD, page, super::ABI_LIVE_WORDS);
+        self.load_at(index)
+    }
+
+    pub(super) fn image_store_pair(&mut self, word: u32, value: [u32; 2], ok: u32) -> Res<()> {
+        let right = self.window_page_right(word, ok);
+        let target = self.testk(op::I_EQUAL, right, 2);
+        let denied = self.not_b(target);
+        let stop = self.and_b(ok, denied);
+        self.fault_if(stop, fault::IMAGE_TARGET_ACCESS);
+        let ok = self.and_b(ok, target);
+        self.when(ok, |t| {
+            let second = t.opk(op::I_ADD, word, 1);
+            let lo = t.window_ptr(word);
+            let hi = t.window_ptr(second);
+            t.m.emit_void(op::STORE, &[lo, value[0]]);
+            t.m.emit_void(op::STORE, &[hi, value[1]]);
+            Ok(())
+        })
     }
 
     /// Writes the bits `mask` selects of `val` into memory word `k` where
@@ -1854,7 +1887,8 @@ pub fn lower_ps5_live_v1(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
 }
 
 /// As v1, with a page-aligned, GPU-readable snapshot and one binding 0
-/// word per 16 KiB page after the header. Only 1 permits stores and atomics.
+/// word per 16 KiB page after the header. Only 1 permits ordinary stores and
+/// atomics; 2 is the dedicated write-only tiled image target.
 pub fn lower_ps5_live_v2(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     live(p, o, Variant::Guarded)
 }
@@ -1913,15 +1947,23 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             "live view needs one compute wave".into(),
         ));
     }
-    let tiled = p.iter().any(|i| i.name() == "IMAGE_LOAD") && matches!(variant, Variant::Guarded);
+    let tiled = matches!(variant, Variant::Guarded)
+        && p.iter()
+            .any(|i| matches!(i.name(), "IMAGE_LOAD" | "IMAGE_STORE"));
     if tiled {
         let bindings = crate::cfg::compute::program_image_bindings(p, o.user_sgprs)
             .map_err(LowerError::Unsupported)?;
-        if !matches!(&bindings.bindings[..], [b] if b.access == crate::cfg::compute::ImageAccess::Read2d)
-        {
-            return Err(LowerError::Unsupported(
-                "guarded image needs one read binding".into(),
-            ));
+        use crate::cfg::compute::ImageAccess::{Read2d, Write3d};
+        let access: Vec<_> = bindings.bindings.iter().map(|b| b.access).collect();
+        match &access[..] {
+            [Read2d] => (),
+            [Write3d] | [Read2d, Write3d] => crate::cfg::compute::image_store::prove(p, o)
+                .map_err(|e| LowerError::Unsupported(e.into()))?,
+            _ => {
+                return Err(LowerError::Unsupported(
+                    "guarded image binding multiplicity".into(),
+                ));
+            }
         }
         tiled_read_waits(p)?;
     }
@@ -1955,7 +1997,7 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     ) && !i.name().starts_with("DS_READ")
                         && !i.name().starts_with("DS_WRITE")
                 }
-                "ENC_MIMG" => !(tiled && i.name() == "IMAGE_LOAD"),
+                "ENC_MIMG" => !(tiled && matches!(i.name(), "IMAGE_LOAD" | "IMAGE_STORE")),
                 "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,
                 _ => false,
             }
@@ -2197,6 +2239,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     t.point = point;
     t.live_view = live_view;
     t.guarded = matches!(variant, Variant::Guarded);
+    t.image_target = t.guarded && p.iter().any(|i| i.name() == "IMAGE_STORE");
     t.quad = quad;
     let size =
         !joined && o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;

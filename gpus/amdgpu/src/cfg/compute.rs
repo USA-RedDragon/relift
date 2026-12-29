@@ -1,6 +1,8 @@
 use super::{Definition, Definitions, Graph, Slot};
-use crate::Inst;
+use crate::{Inst, table::Kind};
 use std::ops::Range;
+
+pub mod image_store;
 
 /// Recover image binding records from the same PS5 instructions used for lowering.
 pub fn program_image_bindings(program: &[Inst], users: u32) -> Result<ImageBindings, String> {
@@ -16,7 +18,7 @@ pub fn program_image_bindings(program: &[Inst], users: u32) -> Result<ImageBindi
         .image_bindings()
         .map_err(|e| format!("guarded image binding: {e:?}"))?;
     for (at, node) in graph.nodes.iter().enumerate() {
-        if node.inst.name() == "IMAGE_LOAD" {
+        if matches!(node.inst.name(), "IMAGE_LOAD" | "IMAGE_STORE") {
             origins.image_read_waits(at)?;
         }
     }
@@ -210,7 +212,7 @@ impl<'a> Origins<'a> {
                 return Err(Refusal::SplitPair);
             }
         }
-        self.image_load_no_pending_overlap(site)?;
+        self.image_load_no_pending_overlap(site, (i.name() == "IMAGE_STORE").then_some(pair))?;
         Ok(ImageDescriptor {
             user_pair: pair,
             load_offset: offset,
@@ -351,12 +353,26 @@ impl<'a> Origins<'a> {
         Ok(())
     }
 
-    fn image_load_no_pending_overlap(&self, site: usize) -> Result<(), Refusal> {
+    fn image_load_no_pending_overlap(
+        &self,
+        site: usize,
+        store_root: Option<u8>,
+    ) -> Result<(), Refusal> {
         let load = &self.graph.nodes[site].inst;
         let written = scalar_load_dest(load).ok_or(Refusal::Unknown)?;
         let base = load.field("SBASE").ok_or(Refusal::Unknown)? * 2;
-        if ranges_overlap(&written, &(base..base + 2)) {
-            return Err(Refusal::PendingOverlap);
+        let own_base = ranges_overlap(&written, &(base..base + 2));
+        if own_base {
+            if store_root != Some(2)
+                || base != 2
+                || written != (0..8)
+                || load.name() != "S_LOAD_DWORDX8"
+                || load.field("GLC") != Some(0)
+                || load.field("DLC") != Some(0)
+            {
+                return Err(Refusal::PendingOverlap);
+            }
+            self.no_later_root_use(site, base)?;
         }
         let mut seen = vec![false; self.graph.nodes.len()];
         let mut pending = vec![site];
@@ -368,6 +384,9 @@ impl<'a> Origins<'a> {
                 let i = &self.graph.nodes[p].inst;
                 if complete_smem(i) {
                     continue;
+                }
+                if own_base && (i.encoding().name == "ENC_SMEM" || i.encoding().name == "ENC_DS") {
+                    return Err(Refusal::PendingOverlap);
                 }
                 if i.encoding().name == "ENC_SMEM" {
                     let older = scalar_load_dest(i).ok_or(Refusal::Unknown)?;
@@ -386,6 +405,34 @@ impl<'a> Origins<'a> {
                     }
                 }
                 pending.push(p);
+            }
+        }
+        Ok(())
+    }
+
+    /// The gfx1036 no-XNACK self-overlap probe read the base before returning
+    /// the newly loaded words. No later memory operand may reuse the pair.
+    fn no_later_root_use(&self, site: usize, base: u32) -> Result<(), Refusal> {
+        let root = base..base + 2;
+        let mut seen = vec![false; self.graph.nodes.len()];
+        let mut pending = vec![site];
+        while let Some(n) = pending.pop() {
+            for next in self.graph.nodes[n].flow.successors() {
+                if std::mem::replace(&mut seen[next], true) {
+                    continue;
+                }
+                let i = &self.graph.nodes[next].inst;
+                if i.field("SBASE")
+                    .is_some_and(|s| ranges_overlap(&root, &(2 * s..2 * s + 4)))
+                    || i.field("SADDR")
+                        .is_some_and(|s| ranges_overlap(&root, &(s..s + 2)))
+                    || (i.name() != "IMAGE_STORE"
+                        && i.field("SRSRC")
+                            .is_some_and(|s| ranges_overlap(&root, &(4 * s..4 * s + 8))))
+                {
+                    return Err(Refusal::PendingOverlap);
+                }
+                pending.push(next);
             }
         }
         Ok(())
@@ -494,6 +541,19 @@ fn descriptor_pending_safe(i: &Inst, loaded: &Range<u32>) -> bool {
     if matches!(i.name(), "S_WAITCNT" | "S_NOP") {
         return true;
     }
+    if matches!(
+        i.encoding().name,
+        "ENC_VOP1"
+            | "ENC_VOP2"
+            | "ENC_VOP3"
+            | "ENC_VOPC"
+            | "VOP1_INST_LITERAL"
+            | "VOP2_INST_LITERAL"
+            | "VOP3_INST_LITERAL"
+            | "VOPC_INST_LITERAL"
+    ) {
+        return descriptor_pending_valu(i, loaded);
+    }
     if i.encoding().name != "ENC_SMEM" || !i.name().starts_with("S_LOAD_DWORD") {
         return false;
     }
@@ -506,6 +566,33 @@ fn descriptor_pending_safe(i: &Inst, loaded: &Range<u32>) -> bool {
     i.field("SOFFSET") == Some(125)
         && !ranges_overlap(loaded, &written)
         && !ranges_overlap(loaded, &(src..src + 2))
+}
+
+fn descriptor_pending_valu(i: &Inst, loaded: &Range<u32>) -> bool {
+    let operands = i.op().operands;
+    if operands.is_empty() || i.name().starts_with("V_MOVREL") {
+        return false;
+    }
+    operands.iter().all(|o| {
+        let Some(r) = o.field.and_then(|f| i.field(f)) else {
+            return false;
+        };
+        let end = r + u32::from(o.bits).div_ceil(32).max(1);
+        let disjoint = || end <= 106 && !ranges_overlap(loaded, &(r..end));
+        match o.kind {
+            Kind::Vgpr => true,
+            Kind::SrcVgpr | Kind::Simm32 => o.input && !o.output,
+            Kind::Sdst | Kind::Sreg | Kind::SregNonull => disjoint(),
+            Kind::Src | Kind::SrcNolds if o.input && !o.output => {
+                r >= 256
+                    || (128..=208).contains(&r)
+                    || (240..=248).contains(&r)
+                    || r == 255
+                    || disjoint()
+            }
+            _ => false,
+        }
+    })
 }
 
 fn scalar_load_dest(i: &Inst) -> Option<Range<u32>> {
@@ -549,5 +636,22 @@ fn constant(i: &Inst, src: u8) -> Result<Word, Refusal> {
         193..=208 => Ok(Constant(u32::from(src - 192).wrapping_neg())),
         255 => Ok(Constant(i.raw[1])),
         _ => Err(Refusal::ConstantForm),
+    }
+}
+
+#[cfg(test)]
+mod pending_tests {
+    use super::*;
+
+    #[test]
+    fn descriptor_pending_checks_scalar_destinations_and_implicit_outputs() {
+        let check = |words: &[u32], loaded| {
+            let graph = Graph::decode(crate::Isa::Ps5, words).unwrap();
+            descriptor_pending_safe(&graph.nodes[0].inst, &loaded)
+        };
+        assert!(!check(&[0xd4020002, 0x02020300, 0xbf810000], 0..8));
+        assert!(check(&[0xd4020008, 0x02020300, 0xbf810000], 0..8));
+        assert!(!check(&[0x7c040f02, 0xbf810000], 0..8));
+        assert!(!check(&[0x7c240f02, 0xbf810000], 0..8));
     }
 }
