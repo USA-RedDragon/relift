@@ -29,22 +29,23 @@ function colors(payload) {
 async function pause(useBridge) {
   const run = { controlsScheme: useBridge, events: new EventRing(new SharedArrayBuffer(EventRing.bytes(32))) };
   shared().run = run;
-  scheme.matches = false;
+  scheme.matches = true;
   if (useBridge) relift_run_view(run, 0, 0, 640, 480, 1);
   else run.events.push(encode(KIND.view, 640, 480, 1000));
   run.events.push(encode(KIND.key, 1, 1));
   run.events.push(encode(KIND.key, 1, 0));
   const painted = [];
-  let poll = 0, gameFrames = 0;
+  let poll = 0, afterFirstPaint = 0, gameFrames = 0;
   try {
     const result = await runStream({
       module: await WebAssembly.compile(await readFile(program)),
       nextKeys() {
-        if (++poll === 3 && useBridge) {
-          scheme.matches = true;
+        ++poll;
+        if (painted.length && ++afterFirstPaint === 1) {
+          scheme.matches = false;
           for (const notify of listeners) notify(scheme);
         }
-        return poll <= 6 ? 0 : null;
+        return poll <= 12 && afterFirstPaint <= 4 ? 0 : null;
       },
       nextEvents: () => run.events.drain(),
       onOverlay(bytes) { if (bytes.length > 12) painted.push(colors(bytes)); },
@@ -60,15 +61,17 @@ async function pause(useBridge) {
 }
 
 test('old browser pages keep a dark menu without a scheme event', {skip: !program}, async () => {
-  const [first] = await pause(false);
-  assert.ok(first.dark > 1000, JSON.stringify(first));
-  assert.equal(first.light, 0);
-});
-
-test('the Genesis pause sheet does not adopt the Controls palette', {skip: !program}, async () => {
-  const painted = await pause(true);
-  for (const frame of painted) {
+  for (const frame of await pause(false)) {
     assert.ok(frame.dark > 1000, JSON.stringify(frame));
     assert.equal(frame.light, 0);
   }
+});
+
+test('the pause sheet follows a live browser palette change', {skip: !program}, async () => {
+  const [first, ...rest] = await pause(true);
+  assert.ok(first.dark > 1000, JSON.stringify(first));
+  assert.equal(first.light, 0);
+  const last = rest.at(-1);
+  assert.ok(last?.light > 1000, JSON.stringify(rest));
+  assert.equal(last.dark, 0);
 });
