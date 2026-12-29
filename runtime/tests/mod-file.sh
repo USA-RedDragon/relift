@@ -18,7 +18,12 @@ if [ "${1:-}" = --build-windows ]; then
     done
     exit
 fi
-scratch=$(mktemp -d "${TMPDIR:?set TMPDIR}/mod-file.XXXXXXXX")
+scratch_root=${TMPDIR:-}
+if [ -z "$scratch_root" ]; then
+    scratch_root="$PWD/build"
+    mkdir -p "$scratch_root"
+fi
+scratch=$(mktemp -d "$scratch_root/mod-file.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 set -- -Icore/include -Icore tests/mod-file.c core/mod_file.c core/mod_save.c core/datacheck.c \
     -ffunction-sections -fdata-sections -Wl,--gc-sections
