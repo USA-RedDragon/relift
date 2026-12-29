@@ -343,6 +343,13 @@ fn f24_value(r: u32) -> f32 {
     f32::from_bits(crate::f24::to_f32(r & 0xff_ffff))
 }
 
+#[derive(Clone, Copy)]
+struct CommandJump {
+    addr: u32,
+    size: u32,
+    after: usize,
+}
+
 impl Gpu {
     pub fn new() -> Gpu {
         Gpu::default()
@@ -369,28 +376,87 @@ impl Gpu {
     /// coverage: 3ds/gpu pica:0x029C pica:0x029D pica:0x029E pica:0x029F pica:0x02A0 pica:0x02A1 pica:0x02A2 pica:0x02A3
     /// coverage: 3ds/gpu pica:0x02A5 pica:0x02A6 pica:0x02A7 pica:0x02A8 pica:0x02A9 pica:0x02AA pica:0x02AB pica:0x02AC
     /// coverage: 3ds/gpu pica:0x02AD
+    /// coverage: 3ds/gpu pica:0x0238 pica:0x0239 pica:0x023A pica:0x023B pica:0x023C pica:0x023D
     /// Runs a command list (3dbrew "Command Header": parameter, header
     /// with id in bits 0-15, mask 16-19, extra parameters 20-27 and
     /// consecutive writing in bit 31; each command padded to 8 bytes).
     pub fn run(&mut self, words: &[u32], mem: &dyn Memory, sink: &mut dyn FnMut(Event<'_>)) {
+        let mut words = std::borrow::Cow::Borrowed(words);
+        let mut remaining_jumps: u32 = 4096;
+        let mut remaining_bytes: u32 = 64 * 1024 * 1024;
         let mut i = 0;
+        let mut pending: Option<CommandJump> = None;
         while i + 1 < words.len() {
-            let (p, h) = (words[i], words[i + 1]);
+            let h = words[i + 1];
             let r = (h & 0xffff) as u16;
             let mask = h >> 16 & 15;
             let extra = (h >> 20 & 255) as usize;
             let seq = h >> 31 != 0;
-            self.write(r, p, mask, mem, sink);
-            for k in 0..extra {
-                let Some(&v) = words.get(i + 2 + k) else {
+            for n in 0..=extra {
+                let at = if n == 0 { i } else { i + 1 + n };
+                if pending.is_some_and(|jump| at >= jump.after) {
+                    break;
+                }
+                let Some(&value) = words.get(at) else {
                     break;
                 };
-                let rr = if seq { r.wrapping_add(1 + k as u16) } else { r };
-                self.write(rr, v, mask, mem, sink);
+                let reg = if seq { r.wrapping_add(n as u16) } else { r };
+                self.write(reg, value, mask, mem, sink);
+                if let Some(jump) = self.command_jump(reg, mask, at) {
+                    pending = Some(jump);
+                }
             }
             i += 2 + extra + (extra & 1);
+            if let Some(jump) = pending.filter(|jump| i >= jump.after || i + 1 >= words.len()) {
+                let result = remaining_jumps
+                    .checked_sub(1)
+                    .zip(remaining_bytes.checked_sub(jump.size));
+                let Some((jumps, bytes)) = result else {
+                    self.flush_immediate(mem, sink);
+                    sink(Event::Stop(
+                        "command list jump: execution limit reached".into(),
+                    ));
+                    return;
+                };
+                if jump.size == 0 {
+                    self.flush_immediate(mem, sink);
+                    sink(Event::Stop("command list jump: empty target".into()));
+                    return;
+                }
+                let Some(target) = mem.read(jump.addr, jump.size) else {
+                    self.flush_immediate(mem, sink);
+                    sink(Event::Stop("command list jump: unreadable target".into()));
+                    return;
+                };
+                words = std::borrow::Cow::Owned(
+                    target
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .copied()
+                        .map(u32::from_le_bytes)
+                        .collect(),
+                );
+                remaining_jumps = jumps;
+                remaining_bytes = bytes;
+                i = 0;
+                pending = None;
+            }
         }
         self.flush_immediate(mem, sink);
+    }
+
+    /// A nonzero trigger selects a channel at the end of the current 16-byte fetch.
+    fn command_jump(&self, reg: u16, mask: u32, at: usize) -> Option<CommandJump> {
+        let channel = reg.checked_sub(0x023C).filter(|&n| n < 2)?;
+        if mask == 0 || self.regs.get(reg) == 0 {
+            return None;
+        }
+        Some(CommandJump {
+            addr: (self.regs.get(0x023A + channel) & 0x1FFF_FFFF) << 3,
+            size: (self.regs.get(0x0238 + channel) & 0x001F_FFFE) << 3,
+            after: (at & !3) + 4,
+        })
     }
 
     /// One register write with its byte mask, and what it starts.

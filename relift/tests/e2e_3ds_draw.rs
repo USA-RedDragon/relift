@@ -106,6 +106,7 @@ enum Kind {
     ShadowProbe(u8),
     GasProbe(u8),
     LinearShadowProbe(u8),
+    CommandJump,
 }
 
 const RGBA4: u32 = 4;
@@ -534,6 +535,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
     match kind {
         Kind::Plain
+        | Kind::CommandJump
         | Kind::Logic
         | Kind::Blend(_)
         | Kind::FlushBlend
@@ -572,6 +574,9 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         }
     }
     l.one(0x25E, 0);
+    if kind == Kind::CommandJump {
+        return jump_lists(l);
+    }
     let per_draw = vertices(kind).len() as u32 / 8 / if kind == Kind::Depth16 { 2 } else { 1 };
     for n in 0..kind.draws() as u32 {
         if let Kind::Mip(lod) = kind {
@@ -609,6 +614,72 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.0
 }
 
+const JUMP_A: u32 = 0x1000;
+const JUMP_B: u32 = 0x1100;
+const JUMP_BACK: u32 = 0x1200;
+const JUMP_COLORS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+
+fn jump_color(l: &mut List, band: u32, rgb: [u8; 3]) {
+    l.one(0x0C3, u32::from_le_bytes([rgb[0], rgb[1], rgb[2], 255]));
+    jump_draw(l, band);
+}
+
+fn jump_draw(l: &mut List, band: u32) {
+    l.one(0x228, 6);
+    l.one(0x22A, 6 * band);
+    l.one(0x22E, 1);
+}
+
+fn jump_to(l: &mut List, slot: u16, dst: u32, words: &[u32], trailing: Option<[u8; 3]>) {
+    assert_eq!(words.len() % 4, 0);
+    l.one(0x238 + slot, words.len() as u32 / 2);
+    l.one(0x23A + slot, phys(BLOB + dst) >> 3);
+    if !l.0.len().is_multiple_of(4) {
+        l.one(0, 0);
+    }
+    l.one(0x23C + slot, if slot == 0 { 1 } else { 2 });
+    if let Some([r, g, b]) = trailing {
+        l.one(0x0C3, u32::from_le_bytes([r, g, b, 255]));
+    } else {
+        l.one(0, 0);
+    }
+}
+
+fn jump_lists(mut root: List) -> Vec<u32> {
+    let mut end = List::default();
+    jump_color(&mut end, 3, JUMP_COLORS[3]);
+    end.one(0x110, 1);
+    end.one(0x010, 0x1234_5678);
+    let mut back = List::default();
+    jump_color(&mut back, 2, JUMP_COLORS[2]);
+    jump_to(&mut back, 0, JUMP_B, &end.0, None);
+    let mut first = List::default();
+    jump_draw(&mut first, 1);
+    jump_to(&mut first, 1, JUMP_BACK, &back.0, None);
+    root.put(0x0C0, &[0x000E_000E, 0, 0, 0, 0], true);
+    for base in [0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8] {
+        root.put(base, &[0x000F_000F, 0, 0, 0, 0], true);
+    }
+    jump_color(&mut root, 0, JUMP_COLORS[0]);
+    root.one(0x23D, 0);
+    jump_to(&mut root, 0, JUMP_A, &first.0, Some(JUMP_COLORS[1]));
+    jump_color(&mut root, 0, [255; 3]);
+    root.one(0x110, 1);
+    root.one(0x010, 0x1234_5678);
+    for list in [&mut root, &mut end] {
+        if !list.0.len().is_multiple_of(4) {
+            list.one(0, 0);
+        }
+    }
+    let mut out = vec![root.0.len() as u32];
+    out.extend(root.0);
+    for (at, list) in [(JUMP_A, first), (JUMP_B, end), (JUMP_BACK, back)] {
+        out.resize(1 + at as usize / 4, 0);
+        out.extend(list.0);
+    }
+    out
+}
+
 /// The cube variant's direction at (x, y) of the triangle with w `w`.
 fn cube_dir(x: f32, y: f32, w: f32) -> [f32; 3] {
     [x + 0.2, 0.8 * y + 0.1, w]
@@ -616,6 +687,21 @@ fn cube_dir(x: f32, y: f32, w: f32) -> [f32; 3] {
 
 fn vertices(kind: Kind) -> Vec<u32> {
     let red = [1.0f32, 0.0, 0.0, 1.0];
+    if kind == Kind::CommandJump {
+        return (0..4)
+            .flat_map(|band| {
+                let x0 = band as f32 * 0.5 - 1.0;
+                let x1 = x0 + 0.5;
+                let quad = [[x0, -1.0], [x1, -1.0], [x0, 1.0], [x1, 1.0]];
+                [0, 1, 2, 2, 1, 3].map(|i| {
+                    let [x, y] = quad[i];
+                    [x, y, -0.5, 1.0, 1.0, 0.0, 0.0, 1.0]
+                })
+            })
+            .flatten()
+            .map(f32::to_bits)
+            .collect();
+    }
     if kind == Kind::Cube {
         let tris = [
             ([[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0]], CUBE_W[0]),
@@ -768,6 +854,12 @@ impl Arm {
 }
 
 fn program(list: &[u32], kind: Kind) -> Vec<u8> {
+    let (list, secondary) = if kind == Kind::CommandJump {
+        let rest = &list[1..];
+        rest.split_at(list[0] as usize)
+    } else {
+        (list, &[][..])
+    };
     let list_bytes = 4 * list.len() as u32;
     assert!(list_bytes <= VERTS_AT, "the list fits before the vertices");
     let mut data = vec![u32::from_le_bytes(*b"srv:"), 0];
@@ -788,6 +880,11 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     let mut blob = list.to_vec();
     blob.resize(VERTS_AT as usize / 4, 0);
     blob.extend(vertices(kind));
+    if kind == Kind::CommandJump {
+        assert!(blob.len() <= JUMP_A as usize / 4);
+        blob.resize(list.len() + secondary.len(), 0);
+        blob[JUMP_A as usize / 4..].copy_from_slice(&secondary[JUMP_A as usize / 4 - list.len()..]);
+    }
     if matches!(kind, Kind::Mip(_)) {
         blob.resize(TEX_AT as usize / 4, 0);
         blob.extend(std::iter::repeat_n(0xFF00_00FF, 16 * 16));
@@ -938,10 +1035,11 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
             kind.draws()
         };
     assert!(
-        err.contains(&format!(
-            "{} draws, {tris} triangles, 0 not drawn",
-            kind.draws()
-        )),
+        kind == Kind::CommandJump
+            || err.contains(&format!(
+                "{} draws, {tris} triangles, 0 not drawn",
+                kind.draws()
+            )),
         "{err}"
     );
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
@@ -955,6 +1053,25 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     assert_eq!((info.width, info.height), (400, 480));
     px.truncate(400 * 240 * 3);
     Some(px)
+}
+
+/// coverage-test: 3ds/gpu pica:0x0238 pica:0x0239 pica:0x023A pica:0x023B pica:0x023C pica:0x023D
+#[test]
+fn command_lists_jump_back_after_executing_the_rest_of_the_fetch_block() {
+    let Some(top) = draw("command-jump", SHADER, Kind::CommandJump) else {
+        return;
+    };
+    let samples: Vec<_> = (0..4)
+        .map(|band| &top[(30 + 60 * band) * H as usize * 3..][..3])
+        .collect();
+    for (y, row) in top.as_chunks::<{ H as usize * 3 }>().0.iter().enumerate() {
+        let expected = JUMP_COLORS[3 - y / 60];
+        assert!(
+            row.as_chunks::<3>().0.iter().all(|&p| p == expected),
+            "jump strip {y}: expected {expected:?}, got {:?}; center samples {samples:?}",
+            &row[..3]
+        );
+    }
 }
 
 #[test]

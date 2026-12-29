@@ -33,6 +33,34 @@ fn fifo(list: &mut Vec<u32>, reg: u16, vals: &[u32]) {
     }
 }
 
+#[test]
+fn unreadable_command_jump_and_nonterminating_chain_report_distinct_stops() {
+    for (address, expected) in [
+        (0x1800_2000, "command list jump: unreadable target"),
+        (0x1800_0040, "command list jump: execution limit reached"),
+    ] {
+        let mut l = Vec::new();
+        cmd(&mut l, 0x0238, &[2]);
+        cmd(&mut l, 0x023A, &[address >> 3]);
+        cmd(&mut l, 0x023C, &[1]);
+        cmd(&mut l, 0, &[0]);
+        let mut mem = ram();
+        let mut looping = Vec::new();
+        cmd(&mut looping, 0x023C, &[1]);
+        cmd(&mut looping, 0, &[0]);
+        for (i, word) in looping.iter().enumerate() {
+            mem.0[0x40 + i * 4..0x44 + i * 4].copy_from_slice(&word.to_le_bytes());
+        }
+        let mut stops = Vec::new();
+        Gpu::new().run(&l, &mem, &mut |e| {
+            if let Event::Stop(reason) = e {
+                stops.push(reason);
+            }
+        });
+        assert_eq!(stops, [expected]);
+    }
+}
+
 fn ram() -> Ram {
     let mut ram = vec![0u8; 0x1000];
     for k in 0..12 {
