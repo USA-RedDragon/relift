@@ -5767,6 +5767,14 @@ static void submit_graphics(enum graphics_feature feature)
         0xC0016900, 0x1E0, 0x40000101, 0xC0017600, 0x0C, 0x3E800000,
     };
     if (feature == GFX_NGG) {
+        const char *fields[] = { "PGM_RSRC1.PRIV", "PGM_RSRC1.DEBUG_MODE", "PGM_RSRC2.TRAP_PRESENT" };
+        for (unsigned i = 0; i < 3; i++) {
+            uint32_t rsrc[] = { 3u << 29, 3u << 16 };
+            rsrc[i == 2] |= 1u << (i == 0 ? 20 : i == 1 ? 22 : 6);
+            memcpy(draw - sizeof rsrc, rsrc, sizeof rsrc);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, fields[i]));
+        }
+        memcpy(draw - 8, launch + sizeof launch / 4 - 2, 8);
         uint32_t errors[] = { 0xC0016900, 0x205, 1u << 20, 0xC0016900, 0x1C4, 1, 0xC0016900, 0x2E5, 1 };
         uint32_t combined = extended + sizeof errors / 4;
         uint8_t *bad_state = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
@@ -6212,6 +6220,22 @@ static void submit_graphics(enum graphics_feature feature)
                     size_t len = strcspn(device, "\r\n");
                     CHECK(len > strlen("NGG table device: "));
                     fprintf(stderr, "%.*s (%u fetches)\n", (int)len, device, n);
+                    if (n == 1) {
+                        uint32_t debug[64];
+                        CHECK_EQ(flat[0].code_bytes, 62 * sizeof(uint32_t));
+                        memcpy(debug, flat[0].code, flat[0].code_bytes);
+                        debug[6] = 0xBF970037;
+                        debug[62] = 0xBE8E210E;
+                        debug[63] = 0xBF82FFC7;
+                        memcpy(g_data + (SHADER - DATA), debug, sizeof debug);
+                        const uint32_t *plain = flat[0].code;
+                        flat[0].code = debug;
+                        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                        flat[0].code = plain;
+                        device = strstr(out, "NGG table device: ");
+                        CHECK(device != NULL);
+                        fprintf(stderr, "CDBGSYS exact RGBA8: %.*s\n", (int)strcspn(device, "\r\n"), device);
+                    }
                 }
             }
         }

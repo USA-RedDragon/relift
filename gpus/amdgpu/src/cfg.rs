@@ -1,4 +1,4 @@
-use crate::{Decode, Inst, Isa};
+use crate::{Decode, Inst};
 use std::collections::BTreeMap;
 
 pub mod compute;
@@ -141,17 +141,17 @@ pub struct Graph {
 
 impl Graph {
     /// Decode reachable instructions only. A shape is not a proof of termination.
-    pub fn decode(isa: Isa, words: &[u32]) -> Result<Self, Error> {
+    pub fn decode(isa: impl Decode, words: &[u32]) -> Result<Self, Error> {
         Self::walk(isa, words, false)
     }
 
     /// Indirect transfers end a fragment, not the shader. The caller must
     /// resolve every transfer and account for the SWAPPC return write.
-    pub fn decode_fragment(isa: Isa, words: &[u32]) -> Result<Self, Error> {
+    pub fn decode_fragment(isa: impl Decode, words: &[u32]) -> Result<Self, Error> {
         Self::walk(isa, words, true)
     }
 
-    fn walk(isa: Isa, words: &[u32], fragment: bool) -> Result<Self, Error> {
+    fn walk(isa: impl Decode, words: &[u32], fragment: bool) -> Result<Self, Error> {
         let mut code = BTreeMap::<usize, Node>::new();
         let mut pending = vec![0];
         while let Some(word) = pending.pop() {

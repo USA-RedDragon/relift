@@ -189,6 +189,12 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     uint64_t hi = rl_orbis_pm4_reg(p, base + 1);
     uint64_t pc = (hi << 40) | ((uint64_t)rl_orbis_pm4_reg(p, base) << 8);
     size_t start = strlen(pair->error);
+    if (rl_orbis_pm4_reg(p, rsrc) & (1u << 20))
+        issue(pair, "PGM_RSRC1.PRIV");
+    if (rl_orbis_pm4_reg(p, rsrc) & (1u << 22))
+        issue(pair, "PGM_RSRC1.DEBUG_MODE");
+    if (r2 & (1u << 6))
+        issue(pair, "PGM_RSRC2.TRAP_PRESENT");
     if (hi > 255)
         issue(pair, "PGM_HI");
     if (users > 32)

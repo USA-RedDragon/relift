@@ -190,10 +190,39 @@ impl Kernel {
 
 type Catalog = BTreeMap<Compute, Kernel>;
 
-/// Follow both branch edges. Keep the original bytes for comparison, but
+/// Assume ordinary PS5 launches have no system debugger (GAPS.md). RDNA 2
+/// §3.4 and SOPP 23: STATUS.COND_DBG_SYS is read-only and clear under this
+/// assumption. Keep the word position and specialize only decoded opcodes.
+struct OrdinaryLaunch;
+
+impl Decode for OrdinaryLaunch {
+    fn decode(&self, words: &[u32]) -> Result<Inst, relift_gpu_amdgpu::Error> {
+        let i = Isa::Ps5.decode(words)?;
+        if i.name() == "S_CBRANCH_CDBGSYS" {
+            Isa::Ps5.decode(&[0xbf800000])
+        } else {
+            Ok(i)
+        }
+    }
+}
+
+fn ordinary_launch(rsrc1: u32, rsrc2: u32) -> Result<(), &'static str> {
+    if rsrc1 & (1 << 20) != 0 {
+        return Err("unsupported PGM_RSRC1.PRIV");
+    }
+    if rsrc1 & (1 << 22) != 0 {
+        return Err("unsupported PGM_RSRC1.DEBUG_MODE");
+    }
+    if rsrc2 & (1 << 6) != 0 {
+        return Err("unsupported PGM_RSRC2.TRAP_PRESENT");
+    }
+    Ok(())
+}
+
+/// Follow both remaining branch edges. Keep the original bytes for comparison, but
 /// substitute one-word stops for unreachable holes in the lowering input.
 fn reachable(data: &[u8]) -> Result<(Vec<u32>, Vec<Inst>), String> {
-    let isa = Isa::Ps5;
+    let isa = OrdinaryLaunch;
     let mut pending = BTreeSet::from([0usize]);
     let mut program = Vec::new();
     let mut end = 0;
@@ -218,6 +247,9 @@ fn reachable(data: &[u8]) -> Result<(Vec<u32>, Vec<Inst>), String> {
         program.push(i);
         match i.name() {
             "S_ENDPGM" => continue,
+            name if name.starts_with("S_CBRANCH_CDBG") => {
+                return Err(format!("unsupported {name} at word {at}"));
+            }
             "S_SETPC_B64" | "S_SWAPPC_B64" => {
                 return Err(format!("unresolved {} at word {at}", i.name()));
             }
@@ -488,7 +520,9 @@ fn add_live(
     options: &Options,
 ) {
     const DX10: u32 = 1 << 21;
-    let program = reachable(h.code)
+    let program = ordinary_launch(h.rsrc1, h.rsrc2)
+        .map_err(str::to_owned)
+        .and_then(|()| reachable(h.code))
         .map(|(_, program)| program)
         .map_err(|_| Refusal::Decode);
     let dx10 = program.as_ref().is_ok_and(|p| {
@@ -539,6 +573,8 @@ fn add(
     threads: [u32; 3],
     header: Option<width::Extent>,
 ) -> Result<(), String> {
+    ordinary_launch(mode, rsrc2)?;
+    let mode = mode & 0x8ff000;
     let (mut code, program) = reachable(&data[..header.as_ref().map_or(data.len(), |h| h.bytes)])?;
     if let Some(h) = &header {
         code.extend(
@@ -687,7 +723,7 @@ fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32, u32)>) {
                     && word(&packet[16..]) & !4 == 0x8001
                 {
                     let pc = (u64::from(regs[0x20d]) << 40) | (u64::from(regs[0x20c]) << 8);
-                    entries.insert((pc, regs[0x213] >> 1, regs[0x212] & 0x8ff000));
+                    entries.insert((pc, regs[0x213] >> 1, regs[0x212]));
                 }
             }
             0xc0004900 if h == 0xc0064900 => {}
@@ -702,7 +738,7 @@ fn add_header(catalog: &mut Catalog, pc: u64, h: &width::Header<'_>) -> Result<(
         pc,
         h.code,
         h.rsrc2,
-        h.rsrc1 & 0x8ff000,
+        h.rsrc1,
         h.threads,
         Some(width::Extent {
             bytes: h.code.len(),

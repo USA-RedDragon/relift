@@ -262,7 +262,17 @@ impl Catalog {
             .copied()
             .map(u32::from_le_bytes)
             .collect();
-        let mut program = Isa::Ps5.decode_all(&code).map_err(|e| e.to_string())?;
+        let mut program = Vec::new();
+        let mut rest = code.as_slice();
+        while !rest.is_empty() {
+            let i = Isa::Ps5.decode(rest).map_err(|e| e.to_string())?;
+            if i.name().starts_with("S_CBRANCH_CDBG") {
+                program = super::super::reachable(data)?.1;
+                break;
+            }
+            program.push(i);
+            rest = &rest[i.words()..];
+        }
         let mut distance = None;
         let position = match extra {
             Some(control) => match uniform_position(&mut program, control, users) {

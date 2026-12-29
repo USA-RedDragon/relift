@@ -251,6 +251,10 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
 {
     if (p->profile != &rl_orbis_pm4_gfx10)
         return "unsupported compute profile";
+    if (rl_orbis_pm4_reg(p, 0x2e12) & (1u << 20))
+        return "unsupported COMPUTE_PGM_RSRC1.PRIV";
+    if (rl_orbis_pm4_reg(p, 0x2e12) & (1u << 22))
+        return "unsupported COMPUTE_PGM_RSRC1.DEBUG_MODE";
     uint32_t local_x = rl_orbis_pm4_reg(p, 0x2e07);
     bool native = native_dispatch(d);
     bool wave32 = native_wave32(d);

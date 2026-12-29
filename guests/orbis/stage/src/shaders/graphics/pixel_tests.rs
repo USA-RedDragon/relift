@@ -211,6 +211,19 @@ fn launch_partial_and_mixed_mrt_masks() {
 }
 
 #[test]
+fn cdbgsys_pixel_preserves_interpolation() {
+    let mut p = [
+        0xbf970008, 0xbefc0304, 0xc8080000, 0xc8090001, 0xc80c0300, 0xc80d0301, 0xf8001803, 0x0302,
+        0xbf810000, 0xbe8e210e, 0xbf82fff6,
+    ];
+    let debug = catalog(&p, 2, 2, 2, 4).unwrap();
+    p[0] = 0xbf800000;
+    let plain = catalog(&p[..9], 2, 2, 2, 4).unwrap();
+    assert!(!debug.entries.is_empty());
+    assert!(debug.entries.values().eq(plain.entries.values()));
+}
+
+#[test]
 fn two_live_parameters_require_two_inputs() {
     let flat = [
         0xbefc0304, 0xc80a0002, 0xc80e0702, 0xf8001803, 0x0302, 0xbf810000,

@@ -47,6 +47,18 @@ const END: [u32; 7] = [
 ];
 
 #[test]
+fn cdbgsys_vertex_preserves_exports() {
+    let mut p = vec![0xbf970008, 0x7e080280];
+    p.extend(END);
+    p.extend([0xbe8e210e, 0xbf82fff6]);
+    let debug = catalog(&p, 0);
+    p[0] = 0xbf800000;
+    let plain = catalog(&p[..9], 0);
+    assert_eq!(debug.entries.len(), 2, "{:?}", debug.omitted);
+    assert!(debug.entries.values().eq(plain.entries.values()));
+}
+
+#[test]
 fn vertex_parameter_count_matches_config() {
     for entry in [0x7e080280, 0x7e08027e] {
         for count in [0, 1, 2, 3, 32] {
@@ -320,6 +332,16 @@ fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String
 }
 
 fn ngg_catalog_mode(words: &[u32], users: u32, config: u32, mode: u8) -> Result<Catalog, String> {
+    ngg_registers(words, users, config, mode, [0x8a, 0x8b])
+}
+
+fn ngg_registers(
+    words: &[u32],
+    users: u32,
+    config: u32,
+    mode: u8,
+    registers: [u32; 2],
+) -> Result<Catalog, String> {
     let mut h = [0u8; 176];
     h[24..32].copy_from_slice(&72i64.to_le_bytes());
     h[32..40].copy_from_slice(&112i64.to_le_bytes());
@@ -344,10 +366,10 @@ fn ngg_catalog_mode(words: &[u32], users: u32, config: u32, mode: u8) -> Result<
         (0xc8, 0),
         (0xc9, 0),
         (
-            0x8a,
+            registers[0],
             u32::from(if users == 6 && mode == 0 { 0xc0 } else { mode }) << 12,
         ),
-        (0x8b, ((users & 31) << 1) | ((users & 32) << 22)),
+        (registers[1], ((users & 31) << 1) | ((users & 32) << 22)),
     ]) {
         pair[..4].copy_from_slice(&reg.to_le_bytes());
         pair[4..].copy_from_slice(&value.to_le_bytes());
@@ -362,6 +384,54 @@ const NGG: [u32; 14] = [
     0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000, 0xbf900009,
     0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
 ];
+
+fn debug_ngg() -> Vec<u32> {
+    let mut p = NGG.to_vec();
+    p.extend([
+        0x7e140b05, 0x7e1802f2, 0xf80000d4, 0x00080000, 0xf80008cf, 0x0c0a0c0a, 0xbf810000,
+        0xbe8e210e, 0xbf82fff0,
+    ]);
+    p[6] = 0xbf97000e;
+    p
+}
+
+#[test]
+fn cdbgsys_skips_only_the_debug_edge() {
+    let mut p = debug_ngg();
+    let mut plain = p[..21].to_vec();
+    plain[6] = 0xbf800000;
+    let reference = ngg_catalog(&plain, 0, 128).unwrap();
+    for target in [21, 16] {
+        p[6] = 0xbf970000 | (target - 7);
+        let c = ngg_catalog(&p, 0, 128).unwrap();
+        assert_eq!(c.entries.len(), reference.entries.len());
+        for (key, (_, spv)) in c.entries {
+            assert_eq!(key.code, p[..21]);
+            assert_eq!(spv, reference.entries.values().next().unwrap().1);
+        }
+    }
+}
+
+#[test]
+fn cdbgsys_requires_both_launch_registers() {
+    for (regs, field) in [([0, 0x8b], "PGM_RSRC1"), ([0x8a, 0], "PGM_RSRC2")] {
+        let reason = ngg_registers(&debug_ngg(), 0, 128, 0, regs).err().unwrap();
+        assert!(reason.contains(field), "{reason}");
+    }
+}
+
+#[test]
+fn cdbgsys_preserves_other_call_paths() {
+    let mut p = debug_ngg();
+    p[7] = 0xbf84000d;
+    let reason = ngg_catalog(&p, 0, 128).err().unwrap();
+    assert!(reason.contains("S_SWAPPC_B64"), "{reason}");
+    for op in [0xbf98000e, 0xbf99000e, 0xbf9a000e] {
+        let mut p = debug_ngg();
+        p[6] = op;
+        assert!(ngg_catalog(&p, 0, 128).is_err());
+    }
+}
 
 #[test]
 fn ngg_user_route_reuses_single_instance_projection() {
@@ -459,6 +529,20 @@ fn sized_table(count: usize) -> Vec<u32> {
     };
     code.extend([0xf8000213, 0xffff0b0a, 0xbf810000]);
     code
+}
+
+#[test]
+fn cdbgsys_table_keeps_the_original_key_and_normal_module() {
+    let mut code = sized_table(1);
+    assert_eq!(code.len(), 62);
+    code[6] = 0xbf970037;
+    code.extend([0xbe8e210e, 0xbf82ffc7]);
+    let mut catalog = ngg_catalog(&code, 4, 2).unwrap();
+    catalog.entries.retain(|k, _| k.wave == 32);
+    let mut row = String::new();
+    catalog.emit(&mut row).unwrap();
+    let fixture = include_str!("../../../../../../runtime/guests/orbis/tests/ngg_tables_1.inc");
+    assert_eq!(row, fixture.replacen("0xbf800000", "0xbf970037", 1));
 }
 
 #[test]

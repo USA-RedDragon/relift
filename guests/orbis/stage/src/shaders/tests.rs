@@ -5,6 +5,56 @@ fn bytes(code: &[u32]) -> Vec<u8> {
 }
 
 #[test]
+fn cdbgsys_dcb_reconstructs_the_unshifted_resource_fields() {
+    let code = bytes(&[
+        0xbf970004, 0x7e080202, 0xdc708000, 0x00000400, 0xbf810000, 0xbe8e210e, 0xbf82fffa,
+    ]);
+    for (r1, r2) in [(0, 32), (1 << 20, 6), (1 << 22, 6), (0, 6 | 64)] {
+        let mut entries = BTreeSet::new();
+        let stream = bytes(&[
+            0xc0037602, 0x207, 1, 1, 1, 0xc0027602, 0x212, r1, r2, 0xc0031502, 1, 1, 1, 0x8001,
+        ]);
+        dcb(&stream, &mut entries);
+        if r2 & 64 != 0 {
+            assert!(entries.is_empty());
+            continue;
+        }
+        let (pc, users, mode) = entries.pop_first().unwrap();
+        assert_eq!((users << 1, mode), (r2, r1));
+        let mut catalog = Catalog::new();
+        let result = add_dcb(&mut catalog, pc, &code, users, mode, &Widths::default());
+        if r1 == 0 {
+            result.unwrap();
+            assert_eq!(catalog.keys().next().unwrap().rsrc2, r2);
+        } else {
+            assert!(result.unwrap_err().contains(if r1 == 1 << 20 {
+                "PRIV"
+            } else {
+                "DEBUG_MODE"
+            }));
+        }
+    }
+}
+
+#[test]
+fn cdbgsys_compute_preserves_literals_and_checks_launch_fields() {
+    let p = [0xbe8003ff, 0xbf970002, 0xbf970001, 0xbf810000, 0xbe8e210e];
+    let (code, program) = reachable(&bytes(&p)).unwrap();
+    assert_eq!(code, p[..4]);
+    assert_eq!(program[0].raw[1], p[1]);
+    assert_eq!(program[1].name(), "S_NOP");
+    assert_eq!(program[2].name(), "S_ENDPGM");
+    for (r1, r2, name) in [
+        (1 << 20, 0, "PRIV"),
+        (1 << 22, 0, "DEBUG_MODE"),
+        (0, 1 << 6, "TRAP_PRESENT"),
+    ] {
+        let reason = add(&mut Catalog::new(), 0, &bytes(&p), r2, r1, [1; 3], None).unwrap_err();
+        assert!(reason.contains(name), "{reason}");
+    }
+}
+
+#[test]
 fn native_wave64_catalog_keeps_a_bounded_raw_buffer() {
     let code = bytes(&[
         0xe030_0000,

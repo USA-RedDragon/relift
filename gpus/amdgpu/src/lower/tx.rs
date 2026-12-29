@@ -2361,6 +2361,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
                             .iter()
                             .all(|f| i.field(f) == Some(0)) => {}
                 "S_WAITCNT" | "S_ENDPGM" => (),
+                "S_NOP" if i.raw[0] == 0xbf800000 => (),
                 "S_BRANCH" | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ"
                     if i.field("SIMM16").is_some_and(|d| d < 0x8000) => {}
                 _ => return unsupported(i, "single-work-item compute"),

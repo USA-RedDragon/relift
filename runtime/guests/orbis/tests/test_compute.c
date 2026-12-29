@@ -92,6 +92,22 @@ static void attempt(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks 
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_compute_refuses_debug_launch_state)
+{
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 3, .y = 1, .z = 1, .initiator = 0x41 };
+    for (unsigned bit = 20; bit <= 22; bit += 2) {
+        uint32_t commands[] = { SH(0x207, 3), 1, 1, 1, SH(0x212, 2), 1u << bit, 0x84 };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p != NULL);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *reason = rl_orbis_compute_state(p, &d, NULL);
+        rl_orbis_pm4_free(p);
+        CHECK(reason && strstr(reason, bit == 20 ? "PRIV" : "DEBUG_MODE"));
+    }
+}
+
 TEST(orbis_compute_rsrc2_refuses_unmatched_shader_state_by_field)
 {
     const rl_orbis_pm4_dispatch dispatch = { .header = 0xc0031500u, .x = 3, .y = 1, .z = 1, .initiator = 0x41 };

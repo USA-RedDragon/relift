@@ -451,6 +451,15 @@ impl Catalog {
     ) -> Result<(), String> {
         let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
         let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
+        let rsrc = match h[90] {
+            2 if sh.contains_key(&0x48) => 0x4a,
+            2 => 0x8a,
+            _ => 10,
+        };
+        super::ordinary_launch(
+            *sh.get(&rsrc).ok_or("missing SPI_SHADER_PGM_RSRC1")?,
+            *sh.get(&(rsrc + 1)).ok_or("missing SPI_SHADER_PGM_RSRC2")?,
+        )?;
         if h[90] == 2 && sh.contains_key(&0x48) {
             return self.vertex(&sh, &ctx, pc, data);
         }

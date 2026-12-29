@@ -260,7 +260,8 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
     if !(4..=32).contains(&users) {
         return Err("NGG vertex table user count".into());
     }
-    let graph = Graph::decode(Isa::Ps5, code).map_err(|e| format!("NGG table graph: {e:?}"))?;
+    let graph = Graph::decode(super::super::OrdinaryLaunch, code)
+        .map_err(|e| format!("NGG table graph: {e:?}"))?;
     let has_global = graph
         .nodes
         .iter()
