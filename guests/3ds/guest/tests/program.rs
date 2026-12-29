@@ -118,3 +118,27 @@ fn a_decrypted_cxi_imports_and_lifts() {
     };
     assert!(import_cxi(&synth::ncch(&enc)).is_err());
 }
+
+#[test]
+fn lifted_switch_keeps_local_cases() {
+    let x = synth::x3dsx(&synth::X3dsxSpec {
+        code: vec![
+            0xE350_0002,
+            0x908F_F100,
+            0xE12F_FF1E,
+            0xEA00_0001,
+            0xEA00_0001,
+            0xEA00_0001,
+            0xE12F_FF1E,
+            0xE12F_FF1E,
+            0xE12F_FF1E,
+        ],
+        ..Default::default()
+    });
+    let units = import_3dsx(&x).expect("reads");
+    let (c, lifted) = c_text(&units);
+    assert!(lifted.unlifted.is_empty());
+    for addr in [BASE + 12, BASE + 16, BASE + 20] {
+        assert!(c.contains(&format!("case UINT64_C({addr:#x}): goto L_{addr:x};")));
+    }
+}

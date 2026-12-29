@@ -206,6 +206,33 @@ pub struct Function {
     pub linked: BTreeSet<Loc>,
 }
 
+impl Function {
+    /// Sorted, unique jump destinations per site, including tail and pointer edges.
+    #[must_use]
+    pub fn jump_targets(&self) -> BTreeMap<u64, Vec<u64>> {
+        let mut tables: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+        for t in &self.tables {
+            tables
+                .entry(u64::from(t.site.addr))
+                .or_default()
+                .extend(t.targets.iter().map(|x| u64::from(x.addr)));
+        }
+        for e in &self.edges {
+            if matches!(e.kind, EdgeKind::Tail | EdgeKind::Pointer) {
+                tables
+                    .entry(u64::from(e.site.addr))
+                    .or_default()
+                    .push(u64::from(e.target.addr));
+            }
+        }
+        for v in tables.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
+        tables
+    }
+}
+
 /// A BIOS call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Swi {

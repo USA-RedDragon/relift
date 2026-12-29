@@ -135,3 +135,34 @@ fn the_arm_module_lifts_and_compiles() {
     assert!(!c.contains("rl_undefined("));
     compile("arm", &l);
 }
+
+#[test]
+fn lifted_switch_keeps_local_cases() {
+    use relift_vita_analyze::{BASE, synth::Spec};
+
+    let words = [
+        0xE350_0002,
+        0x908F_F100,
+        0xE12F_FF1E,
+        0xEA00_0001,
+        0xEA00_0001,
+        0xEA00_0001,
+        0xE12F_FF1E,
+        0xE12F_FF1E,
+        0xE12F_FF1E,
+    ];
+    let elf = Spec {
+        name: "switch".into(),
+        text: words.into_iter().flat_map(u32::to_le_bytes).collect(),
+        module_start: Some(BASE),
+        ..Default::default()
+    }
+    .build();
+    let module = Module::from_elf(&elf).expect("reads");
+    let lifted = lift(&module, &module.analyze(), [7; 32]);
+    assert!(lifted.unlifted.is_empty());
+    let c = c_text(&lifted);
+    for addr in [BASE + 12, BASE + 16, BASE + 20] {
+        assert!(c.contains(&format!("case UINT64_C({addr:#x}): goto L_{addr:x};")));
+    }
+}

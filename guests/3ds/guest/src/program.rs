@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use relift_3ds_analyze::{EdgeKind, Loc, Program as Units, UnitId, UnitReport};
+use relift_3ds_analyze::{Loc, Program as Units, UnitId, UnitReport};
 use relift_3ds_formats::exheader::ExHeader;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::LiftFailure;
@@ -204,25 +204,7 @@ pub fn lift_with_dsp_clock(
                 }
                 blocks.insert(pc, (lifted, raw(&text.bytes, text.base, l.addr, l.thumb)));
             }
-            let mut tables: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
-            for t in &f.tables {
-                tables
-                    .entry(u64::from(t.site.addr))
-                    .or_default()
-                    .extend(t.targets.iter().map(|x| u64::from(x.addr)));
-            }
-            for e in &f.edges {
-                if matches!(e.kind, EdgeKind::Tail | EdgeKind::Pointer) {
-                    tables
-                        .entry(u64::from(e.site.addr))
-                        .or_default()
-                        .push(u64::from(e.target.addr));
-                }
-            }
-            for v in tables.values_mut() {
-                v.sort_unstable();
-                v.dedup();
-            }
+            let tables = f.jump_targets();
             let span = f
                 .instructions
                 .keys()

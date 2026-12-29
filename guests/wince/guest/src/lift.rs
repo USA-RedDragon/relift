@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use relift_cpu_arm32_analyze::{
-    BiosCall, Config, Dma, EdgeKind, Kind, Loc, Options, Platform, Profile, Report, Unresolved,
+    BiosCall, Config, Dma, Kind, Loc, Options, Platform, Profile, Report, Unresolved,
     UnresolvedKind, discover as analyze,
 };
 use relift_emit::{Function, Insn, Options as EmitOptions, Output};
@@ -319,25 +319,7 @@ pub fn lift(p: &Program) -> Lifted {
                 ),
             );
         }
-        let mut tables: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
-        for t in &f.tables {
-            tables
-                .entry(u64::from(t.site.addr))
-                .or_default()
-                .extend(t.targets.iter().map(|x| u64::from(x.addr)));
-        }
-        for e in &f.edges {
-            if matches!(e.kind, EdgeKind::Tail | EdgeKind::Pointer) {
-                tables
-                    .entry(u64::from(e.site.addr))
-                    .or_default()
-                    .push(u64::from(e.target.addr));
-            }
-        }
-        for v in tables.values_mut() {
-            v.sort_unstable();
-            v.dedup();
-        }
+        let tables = f.jump_targets();
         let span = f
             .instructions
             .keys()

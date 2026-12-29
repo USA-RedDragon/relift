@@ -157,3 +157,18 @@ pub fn syntax_check(l: &relift_wince::Lifted, name: &str) {
 fn the_emitted_c_passes_a_syntax_check_against_the_runtime_headers() {
     syntax_check(&lift(&program()), "wincec");
 }
+
+#[test]
+fn lifted_switch_keeps_local_cases() {
+    let lifted = lift(&program());
+    assert!(lifted.found.unlifted.is_empty());
+    let c: String = lifted
+        .output
+        .files
+        .iter()
+        .map(|f| f.text.as_str())
+        .collect();
+    for addr in [0x1_150C, 0x1_1510, 0x1_1514, 0x1_1518] {
+        assert!(c.contains(&format!("case UINT64_C({addr:#x}): goto L_{addr:x};")));
+    }
+}

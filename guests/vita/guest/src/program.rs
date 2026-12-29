@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::LiftFailure;
 use relift_ir::Block;
-use relift_vita_analyze::{Analysis, EdgeKind, Loc, Module, Unresolved};
+use relift_vita_analyze::{Analysis, Loc, Module, Unresolved};
 
 use crate::frontend::{Import, Vita, import_blocks, memory_map, raw};
 
@@ -145,25 +145,7 @@ pub fn lift(module: &Module, analysis: &Analysis, image_id: [u8; 32]) -> Lifted 
             let r = seg_of(module, l.addr).map_or(0, |(b, base)| raw(b, base, l.addr, l.thumb));
             blocks.insert(pc, (lifted, r));
         }
-        let mut tables: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
-        for t in &f.tables {
-            tables
-                .entry(u64::from(t.site.addr))
-                .or_default()
-                .extend(t.targets.iter().map(|x| u64::from(x.addr)));
-        }
-        for e in &f.edges {
-            if matches!(e.kind, EdgeKind::Tail | EdgeKind::Pointer) {
-                tables
-                    .entry(u64::from(e.site.addr))
-                    .or_default()
-                    .push(u64::from(e.target.addr));
-            }
-        }
-        for v in tables.values_mut() {
-            v.sort_unstable();
-            v.dedup();
-        }
+        let tables = f.jump_targets();
         fns.push(Lifting {
             entry: *entry,
             name: host_name(*entry),
