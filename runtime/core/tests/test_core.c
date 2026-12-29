@@ -2144,6 +2144,51 @@ TEST(codewatch_kernel_write_on_a_watched_writable_page)
     rl_vm_destroy(&vm);
 }
 
+typedef struct cw_kernel_race {
+    uint64_t page;
+    int ready;
+    int start;
+    int result;
+} cw_kernel_race;
+
+static void *cw_kernel_watch(void *arg)
+{
+    cw_kernel_race *r = arg;
+    r->result = rl_cw_watch(r->page);
+    __atomic_store_n(&r->ready, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&r->start, __ATOMIC_ACQUIRE)) {}
+    for (unsigned i = 0; i < 512 && r->result == 0; i++)
+        r->result = rl_cw_watch(r->page);
+    return NULL;
+}
+
+TEST(codewatch_watch_races_checked_kernel_writes)
+{
+    rl_vm vm;
+    uint64_t pg;
+    CHECK_EQ(cw_boot(&vm, &pg), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RW, 0, RL_VM_KEEP), 0);
+    CHECK(rl_cw_query(pg).watched);
+    cw_kernel_race race = { .page = pg };
+    pthread_t watcher;
+    CHECK_EQ(pthread_create(&watcher, NULL, cw_kernel_watch, &race), 0);
+    while (!__atomic_load_n(&race.ready, __ATOMIC_ACQUIRE)) {}
+    const uint8_t first = 1;
+    int write_rc = rl_vm_kernel_write_checked(&vm, pg + 32, &first, 1);
+    __atomic_store_n(&race.start, 1, __ATOMIC_RELEASE);
+    for (unsigned i = 1; i < 512 && write_rc == 0; i++) {
+        uint8_t byte = (uint8_t)(1 + i % 251);
+        write_rc = rl_vm_kernel_write_checked(&vm, pg + 32 + i, &byte, 1);
+    }
+    CHECK_EQ(pthread_join(watcher, NULL), 0);
+    CHECK_EQ(race.result, 0);
+    CHECK_EQ(write_rc, 0);
+    for (unsigned i = 0; i < 512; i++)
+        CHECK_EQ(t_mem()[pg + 32 + i], 1 + i % 251);
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), rl_cw_query(pg).watched ? PROT_READ : PROT_READ | PROT_WRITE);
+    rl_vm_destroy(&vm);
+}
+
 TEST(codewatch_kernel_writes_and_remaps_end_the_code)
 {
     rl_vm vm;
