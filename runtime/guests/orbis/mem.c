@@ -1671,6 +1671,11 @@ static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_
             memcpy(dst + i, &next, 8);
             continue;
         }
+        if (changed == (RL_HOST_BE ? UINT64_C(0x8080800080808000) : UINT64_C(0x0080808000808080))) {
+            memcpy(dst + i, after + i, 3);
+            memcpy(dst + i + 4, after + i + 4, 3);
+            continue;
+        }
         while (changed) {
             unsigned lane = (unsigned)__builtin_ctzll(changed) / 8;
             size_t pos = i + (RL_HOST_BE ? 7 - lane : lane);

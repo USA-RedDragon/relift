@@ -96,6 +96,33 @@ static bool release_pair(void)
            !rl_orbis_direct_release(tile, 2 * tile);
 }
 
+TEST(orbis_delta_masks)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    uint64_t out = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), cpu = 0;
+    CHECK(out != 0);
+    CHECK(rl_orbis_write(out, &cpu, 8));
+    CHECK_EQ(rl_orbis_direct_map(out, 2 * tile, 3, 0, tile, tile), 0);
+    CHECK(rl_orbis_read(out, &cpu, 8));
+    uint8_t before[256 * 8 + 7], after[sizeof before], expected[sizeof before], got[sizeof before];
+    for (size_t i = 0; i < sizeof before; ++i) {
+        before[i] = (uint8_t)i;
+        after[i] = before[i];
+        if ((i / 8) & (1u << (i % 8)))
+            after[i] ^= i & 1 ? 128 : 1;
+        expected[i] = before[i] == after[i] ? 0x5a : after[i];
+    }
+    CHECK(rl_orbis_agc_write(gpu + 1, before, sizeof before));
+    memset(got, 0x5a, sizeof got);
+    CHECK(rl_orbis_write(cpu + tile + 1, got, sizeof got));
+    CHECK(!rl_orbis_compute_publish(gpu + 1, before, after, sizeof before, false));
+    CHECK(rl_orbis_read(cpu + tile + 1, got, sizeof got));
+    CHECK(!memcmp(got, expected, sizeof got));
+    CHECK_EQ(rl_orbis_munmap(cpu, 2 * tile), 0);
+    CHECK(release_pair());
+}
+
 TEST(orbis_delta_backing_read)
 {
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
