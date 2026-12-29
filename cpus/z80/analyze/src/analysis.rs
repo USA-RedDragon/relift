@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use relift_cpu_z80::{
-    DecodeError, Entry, HALF, LiftError, Options, SyncPolicy, Variant, lift_bytes, regs,
+    DecodeError, Entry, Group, HALF, LiftError, Options, SyncPolicy, Variant, decode, lift_bytes,
+    regs,
 };
 use relift_ir::{Block, Flow, IoMap, dce, simplify};
 
@@ -56,8 +57,52 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
 type Mapping = ([u32; 4], u32, u16);
 
 const ENTRY_SPS: usize = 16;
-const JP_IMMEDIATE: u8 = 0xC3;
-const JP_IMMEDIATE_LEN: u8 = 3;
+#[derive(Clone, Copy)]
+struct DirectTransfer {
+    operands_at: u8,
+    len: u8,
+    conditional: bool,
+    call: bool,
+}
+
+impl DirectTransfer {
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let (group, op) = decode(bytes).ok()?;
+        let operands_at = match group {
+            Group::Base => 1,
+            Group::Dd | Group::Fd => 2,
+            _ => return None,
+        };
+        let (operand_count, conditional, call) = match op {
+            0x10 | 0x20 | 0x28 | 0x30 | 0x38 => (1, true, false),
+            0x18 => (1, false, false),
+            0xC3 => (2, false, false),
+            0xCD => (2, false, true),
+            _ if op & 0xC7 == 0xC2 => (2, true, false),
+            _ if op & 0xC7 == 0xC4 => (2, true, true),
+            _ => return None,
+        };
+        Some(Self {
+            operands_at,
+            len: operands_at + operand_count,
+            conditional,
+            call,
+        })
+    }
+
+    fn probe_bytes(self, prefix: &[u8], after: u16) -> [u8; 4] {
+        let start = usize::from(self.operands_at);
+        let end = usize::from(self.len);
+        let mut bytes = [0; 4];
+        bytes[..start].copy_from_slice(&prefix[..start]);
+        if end - start == 1 {
+            bytes[start] = 1;
+        } else {
+            bytes[start..end].copy_from_slice(&after.wrapping_add(1).to_le_bytes());
+        }
+        bytes
+    }
+}
 
 type LiftedInsn = Result<(Rc<Block>, u8), LiftError>;
 
@@ -65,7 +110,7 @@ struct FetchBytes {
     first: Byte,
     bytes: Vec<u8>,
     pending: Option<u16>,
-    opaque_jump: bool,
+    opaque_transfer: Option<DirectTransfer>,
 }
 
 /// The most values of a code byte in RAM a path forks over.
@@ -242,9 +287,9 @@ impl<'a> Driver<'a> {
         let first = self.img.locate(st, st.pc);
         let mut bytes = Vec::with_capacity(4);
         let mut pending = None;
-        let mut opaque_jump = false;
+        let mut opaque_transfer: Option<DirectTransfer> = None;
         for i in 0..4u16 {
-            if opaque_jump && i == u16::from(JP_IMMEDIATE_LEN) {
+            if opaque_transfer.is_some_and(|t| i == u16::from(t.len)) {
                 break;
             }
             let at = st.pc.wrapping_add(i);
@@ -290,10 +335,10 @@ impl<'a> Driver<'a> {
                         && v.k().is_none()
                         && matches!(first, Byte::Ram(_))
                         && !self.img.static_copies()
-                        && bytes.first() == Some(&JP_IMMEDIATE)
-                        && i < u16::from(JP_IMMEDIATE_LEN)
+                        && let Some(t) = DirectTransfer::decode(&bytes)
+                        && i < u16::from(t.len)
                     {
-                        opaque_jump = true;
+                        opaque_transfer = Some(t);
                         continue;
                     }
                     v.k().map(|v| v as u8)
@@ -301,9 +346,11 @@ impl<'a> Driver<'a> {
                 Byte::Unknown => None,
             };
             match b {
-                Some(b) if !opaque_jump => bytes.push(b),
+                Some(b) if opaque_transfer.is_none() => bytes.push(b),
                 Some(_) => {}
-                None if opaque_jump => return Err(Fetch::Open(UnresolvedKind::RamUnknown)),
+                None if opaque_transfer.is_some() => {
+                    return Err(Fetch::Open(UnresolvedKind::RamUnknown));
+                }
                 None => break,
             }
         }
@@ -324,7 +371,7 @@ impl<'a> Driver<'a> {
             first,
             bytes,
             pending,
-            opaque_jump,
+            opaque_transfer,
         })
     }
 
@@ -830,7 +877,7 @@ impl<'a> Driver<'a> {
                 first: byte,
                 bytes,
                 pending,
-                opaque_jump,
+                opaque_transfer,
             } = match self.fetch(&s) {
                 Ok(x) => x,
                 Err(Fetch::Deferred(cell)) => {
@@ -859,7 +906,7 @@ impl<'a> Driver<'a> {
                     return;
                 }
             };
-            if opaque_jump {
+            if let Some(transfer) = opaque_transfer {
                 if let Some(cell) = pending {
                     self.defer_fetch(pc, bytes, cell, start_key);
                     return;
@@ -868,15 +915,12 @@ impl<'a> Driver<'a> {
                     addr: pc,
                     src: CodeSrc::Ram { bytes },
                 };
-                self.report
-                    .instructions
-                    .insert(loc.clone(), JP_IMMEDIATE_LEN);
+                self.report.instructions.insert(loc.clone(), transfer.len);
                 if let Some(m) = Self::mapping(&s) {
                     self.report.mappings.insert([m.0[0], m.0[1], m.0[2]]);
                 }
                 self.contribute(&s);
-                self.unresolved(loc, UnresolvedKind::Jump);
-                self.assume_return(&s);
+                self.follow_opaque_transfer(&loc, transfer, s, &start_key);
                 return;
             }
             let lifted = self.lift(&bytes, u64::from(pc)).and_then(|(block, len)| {
@@ -1036,6 +1080,101 @@ impl<'a> Driver<'a> {
             }
             return;
         }
+    }
+
+    fn follow_opaque_transfer(
+        &mut self,
+        loc: &Loc,
+        transfer: DirectTransfer,
+        mut state: State,
+        start_key: &Key,
+    ) {
+        let after = loc.addr.wrapping_add(u16::from(transfer.len));
+        let CodeSrc::Ram { bytes } = &loc.src else {
+            return;
+        };
+        let probe = transfer.probe_bytes(bytes, after);
+        let probe = &probe[..usize::from(transfer.len)];
+        let pc = u64::from(loc.addr);
+        let (taken, fallthrough) = if transfer.conditional {
+            let Some(d) = self.eval_opaque_transfer(probe, pc, &state, start_key) else {
+                return;
+            };
+            state = d.state;
+            state.regs[regs::WZ.index()] = Abs::T;
+            state.note(&[regs::WZ.index()], &[], false);
+            match d.exit {
+                Exit::To(addr) => (addr != u64::from(after), addr == u64::from(after)),
+                _ => (true, true),
+            }
+        } else {
+            (true, false)
+        };
+        if taken {
+            if transfer.call {
+                self.unresolved(loc.clone(), UnresolvedKind::Call);
+                let call_pc = if transfer.conditional { pc | HALF } else { pc };
+                if let Some(d) = self.eval_opaque_transfer(probe, call_pc, &state, start_key) {
+                    self.resume_opaque_call(d.state, state.reg(regs::SP).clone(), after);
+                }
+            } else {
+                self.unresolved(loc.clone(), UnresolvedKind::Jump);
+                self.assume_return(&state);
+            }
+        }
+        if fallthrough {
+            state.pc = after;
+            self.insert(state);
+        }
+    }
+
+    fn eval_opaque_transfer(
+        &mut self,
+        probe: &[u8],
+        pc: u64,
+        state: &State,
+        start_key: &Key,
+    ) -> Option<Done> {
+        let (block, _) = self.lift(probe, pc).ok()?;
+        match eval::run(&*self.img, &self.facts, &block, state) {
+            Ok(d) => {
+                self.record(&d, state.irq, start_key);
+                (!d.dead).then_some(d)
+            }
+            Err(need) => {
+                for f in Self::forks(state, need) {
+                    self.insert(f);
+                }
+                None
+            }
+        }
+    }
+
+    fn resume_opaque_call(&mut self, mut resume: State, caller_sp: Abs, after: u16) {
+        resume.regs[regs::SP.index()] = caller_sp;
+        let keep = [
+            regs::SP,
+            regs::IX,
+            regs::IY,
+            regs::IFF1,
+            regs::IFF2,
+            regs::IM,
+        ];
+        let mut clobbered = Vec::new();
+        for (i, value) in resume.regs.iter_mut().enumerate() {
+            if !keep.iter().any(|reg| reg.index() == i) {
+                *value = Abs::T;
+                clobbered.push(i);
+            }
+        }
+        resume.regs[regs::EIDELAY.index()] = Abs::K(0);
+        resume.note(&clobbered, &[], false);
+        resume.pc = after;
+        resume.tag = None;
+        if let Some(loc) = self.loc_at(&resume, after) {
+            self.report.assumed_returns.insert(loc);
+        }
+        self.insert(resume);
     }
 
     fn successors(&mut self, at: &At<'_>, d: Done, trail: Option<&Trail>) -> Vec<State> {
