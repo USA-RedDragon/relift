@@ -248,6 +248,16 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
+    case NR_sched_rr_get_interval: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
+    case 423: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_sched_rr_get_interval, a) : -L_ENOSYS;
+    case NR_sched_setparam:
+    case NR_sched_setscheduler:
+    case NR_sched_getparam:
+    case NR_sched_getaffinity:
+    case NR_getpriority:
+    case NR_setpriority:
+    case NR_sched_setattr:
+    case NR_sched_getattr:
     case NR_sched_getscheduler:
     case NR_sched_yield:
     case NR_sched_get_priority_max:

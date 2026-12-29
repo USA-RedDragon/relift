@@ -42,6 +42,16 @@ enum Matrix {
     QueuedSignals,
     DirectIpc,
     Pause,
+    Scheduler,
+}
+
+#[test]
+fn linux_sched_records() {
+    check(
+        "linux-sched-records",
+        include_bytes!("sched_records.c"),
+        Matrix::Scheduler,
+    );
 }
 
 #[test]

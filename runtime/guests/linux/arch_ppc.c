@@ -853,6 +853,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_getrusage: id = NR_getrusage; break;
     case PPC_getrandom: id = NR_getrandom; break;
     case PPC_prctl: id = NR_prctl; break;
+    case PPC_sched_setparam: id = NR_sched_setparam; break;
+    case PPC_sched_getparam: id = NR_sched_getparam; break;
+    case PPC_sched_setscheduler: id = NR_sched_setscheduler; break;
+    case PPC_sched_rr_get_interval:
+        lx_ts32 = true;
+        id = NR_sched_rr_get_interval;
+        break;
+    case PPC_sched_rr_get_interval_time64: id = NR_sched_rr_get_interval; break;
     case PPC_sched_yield: id = NR_sched_yield; break;
     case PPC_sched_setattr: id = NR_sched_setattr; break;
     case PPC_sched_getattr: id = NR_sched_getattr; break;
