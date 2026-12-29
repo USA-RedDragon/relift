@@ -631,6 +631,97 @@ static bool rectangle_write(uint64_t addr, const void *src, size_t n)
 
 #include "blend.frag.inc"
 
+static const rlvk_dev *aniso_device;
+static VkSamplerCreateInfo aniso_info;
+static unsigned aniso_calls;
+static VkResult aniso_create_result;
+
+static VkResult RLVK_CALL aniso_sampler(VkDevice device, const VkSamplerCreateInfo *info,
+                                       const VkAllocationCallbacks *alloc, VkSampler *sampler)
+{
+    aniso_info = *info;
+    aniso_calls++;
+    PFN_vkCreateSampler create = (PFN_vkCreateSampler)(uintptr_t)aniso_device->vkGetDeviceProcAddr(aniso_device->device, "vkCreateSampler");
+    aniso_create_result = create(device, info, alloc, sampler);
+    return aniso_create_result == VK_SUCCESS ? VK_ERROR_INITIALIZATION_FAILED : aniso_create_result;
+}
+
+static void *RLVK_CALL aniso_sampler_proc(rlvk_handle device, const char *name)
+{
+    if (!strcmp(name, "vkCreateSampler"))
+        return (void *)(uintptr_t)aniso_sampler;
+    return aniso_device->vkGetDeviceProcAddr(device, name);
+}
+
+static void RLVK_CALL aniso_limit(VkPhysicalDevice device, VkPhysicalDeviceProperties *properties)
+{
+    PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
+        aniso_device->gipa(aniso_device->instance, "vkGetPhysicalDeviceProperties");
+    get(device, properties);
+    properties->limits.maxSamplerAnisotropy = 2;
+}
+
+static void *RLVK_CALL aniso_instance_proc(rlvk_handle instance, const char *name)
+{
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
+        return (void *)(uintptr_t)aniso_limit;
+    return aniso_device->gipa(instance, name);
+}
+
+TEST(pm4_gfx10_anisotropy_sampler_request)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    aniso_device = rl_vkdev();
+    rlvk_dev observed = *aniso_device;
+    observed.vkGetDeviceProcAddr = aniso_sampler_proc;
+    aniso_calls = 0;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    const rl_orbis_texture texture = {
+        .image = { BASE + 0x4000, 8, 8, 256, 4, 0, 0, 8 },
+        .combined = true, .mag_linear = true, .min_linear = true, .mip_linear = true,
+        .sampled_format = VK_FORMAT_R8G8B8A8_UNORM, .depth = 1, .selectors = 0xFAC,
+        .clamp_x = 2, .clamp_y = 2, .anisotropy = 4, .max_lod = 4095 / 256.0f,
+    };
+    rl_orbis_draw_programs programs = { rect_vert, rect_frag, sizeof rect_vert, sizeof rect_frag,
+                                       &observed, .texture = &texture };
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    const rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true,
+                    .width = 16, .height = 16, .max_depth = 1, .right = 16, .bottom = 16 },
+        .color[0] = { .image = { BASE, 16, 16, 64, 4, 0, 0, 16 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    memset(g_mem, 0x55, 1024);
+    CHECK(!rl_orbis_draw_execute(&programs, p, &packet, &draw));
+    if (aniso_calls) {
+        CHECK_EQ(aniso_calls, 1);
+        CHECK_EQ(aniso_create_result, VK_SUCCESS);
+        CHECK(strstr(p->error, "Vulkan sampled image or sampler creation failed"));
+        CHECK(aniso_info.anisotropyEnable && aniso_info.maxAnisotropy == 4);
+        CHECK(aniso_info.magFilter == VK_FILTER_LINEAR && aniso_info.minFilter == VK_FILTER_LINEAR);
+        CHECK(aniso_info.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR);
+        CHECK(aniso_info.minLod == 0 && aniso_info.maxLod == 4095 / 256.0f);
+    } else {
+        CHECK(strstr(p->error, "requires Vulkan samplerAnisotropy"));
+    }
+    const unsigned calls = aniso_calls;
+    observed.gipa = aniso_instance_proc;
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_execute(&programs, p, &packet, &draw));
+    CHECK(strstr(p->error, "requires Vulkan samplerAnisotropy"));
+    CHECK_EQ(aniso_calls, calls);
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(g_mem[i], 0x55555555u);
+    fprintf(stderr, "4x sampler request and host limit on %s: %s\n", aniso_device->name,
+            calls ? "real driver accepted exact create info; injected limit refused" : "named host capability refusal");
+    rl_orbis_pm4_free(p);
+}
+
 static unsigned dcc_writes, dcc_pages;
 
 static bool dcc_read(uint64_t addr, void *dst, size_t n)

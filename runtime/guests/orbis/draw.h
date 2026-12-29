@@ -32,7 +32,7 @@ typedef struct rl_orbis_texture {
     uint32_t sampled_format, block_format, tail_x, tail_y;
     uint32_t depth, selectors;
     bool remap, mip_linear, internal_zero, white_border;
-    float min_lod, max_lod;
+    float min_lod, max_lod, anisotropy;
 } rl_orbis_texture;
 
 typedef struct rl_orbis_draw_programs {

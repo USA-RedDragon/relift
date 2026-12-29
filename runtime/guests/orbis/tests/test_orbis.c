@@ -18,6 +18,7 @@
 #include "surface_gfx10.h"
 #include "videoout.h"
 #include "vkdev.h"
+#include "vkg_types.h"
 #include "wave_report.h"
 #include "runner.h"
 #include <relift/atrac9.h>
@@ -1720,6 +1721,30 @@ static void perspective_fixture_stop(const char *kind, const char *text)
     fprintf(stderr, "%s capability stop with unchanged target and fence: %s\n", perspective_fixture((unsigned)rl_orbis_ld64(DATA + 0x4C)), dev->name);
 }
 
+static void anisotropy_fixture_stop(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-pm4") || !strstr(text, "requires Vulkan samplerAnisotropy"))
+        return;
+    const rlvk_dev *device = rl_vkdev();
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)device->phys;
+    PFN_vkGetPhysicalDeviceFeatures features = (PFN_vkGetPhysicalDeviceFeatures)(uintptr_t)
+        device->gipa(device->instance, "vkGetPhysicalDeviceFeatures");
+    PFN_vkGetPhysicalDeviceProperties props = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
+        device->gipa(device->instance, "vkGetPhysicalDeviceProperties");
+    if (!features || !props)
+        return;
+    VkPhysicalDeviceFeatures have;
+    VkPhysicalDeviceProperties limits;
+    features(phys, &have);
+    props(phys, &limits);
+    if (have.samplerAnisotropy && limits.limits.maxSamplerAnisotropy >= 4)
+        return;
+    uint32_t target[1024];
+    if (rl_orbis_read(DATA + 0x1000, target, sizeof target) && !memcmp(target, (uint32_t[1024]){ 0 }, sizeof target) &&
+        !rl_orbis_ld64(FENCE))
+        fprintf(stderr, "anisotropy unavailable with unchanged target and fence: %s\n", device->name);
+}
+
 static void quad_snapshot(const char *kind, const char *text)
 {
     (void)kind;
@@ -1782,6 +1807,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             return rl_guest_fatal(c, "test", "_exit returned");
         }
     }
+    if (rl_ld32(mem, DATA + 0x7C))
+        rl_orbis_set_stop_hook(anisotropy_fixture_stop);
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
     const char *perspective_test = perspective_fixture(submit_kind);
     if (perspective_test)
@@ -2020,6 +2047,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     if (done && perspective_test)
         fprintf(stderr, "%s exact RGBA8: %s\n", perspective_test, rl_vkdev()->name);
+    if (done && rl_ld32(mem, DATA + 0x7C))
+        fprintf(stderr, "anisotropy: exact 256 pixels on %s\n", rl_vkdev()->name);
     if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
         uint64_t texture = rl_ld32(mem, DATA + 0x50);
         uint32_t first = rl_ld32(mem, DATA + 0x58) ? 0x5000 : 0x1000;
@@ -4980,6 +5009,7 @@ enum graphics_feature {
     GFX_WALK_SET,
     GFX_INDIRECT,
     GFX_SAMPLED_DCC,
+    GFX_ANISOTROPY,
     GFX_SAMPLED_FORMATS,
     GFX_BLOCK_COMPRESSION,
     GFX_FILTERS_VOLUME,
@@ -6881,7 +6911,7 @@ static void submit_graphics(enum graphics_feature feature)
     stages[1].spv_bytes = sizeof Filtered;
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
-    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || feature == GFX_SAMPLED_DCC || walk) {
+    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || feature == GFX_SAMPLED_DCC || feature == GFX_ANISOTROPY || walk) {
         stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
         rl_orbis_indirect paths[2] = { {
@@ -6947,6 +6977,63 @@ static void submit_graphics(enum graphics_feature feature)
                     CHECK(strstr(out, cases[i].stop));
                 }
             }
+            return;
+        }
+        if (feature == GFX_ANISOTROPY) {
+            const uint32_t tiled = 0x410000, color = 0xFF204080;
+            for (unsigned i = 0; i < 65536 / 4; i++)
+                memcpy(image + (tiled - DATA) + i * 4, &color, 4);
+            memcpy(image + 0x78, &color, 4);
+            uint32_t descriptor[8];
+            memcpy(descriptor, sample + 10, sizeof descriptor);
+            descriptor[0] = tiled >> 8;
+            descriptor[3] |= RL_ORBIS_64KB_R_X << 20;
+            descriptor[4] = 0;
+            memcpy(image + 0x6430, descriptor, sizeof descriptor);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+
+            uint32_t implicit[sizeof Filtered / 4];
+            memcpy(implicit, Filtered, sizeof Filtered);
+            size_t n = sizeof implicit / 4, at = 5;
+            while (at < n && (implicit[at] & 65535u) != 88) {
+                CHECK(implicit[at] >> 16);
+                at += implicit[at] >> 16;
+            }
+            CHECK(at + 7 < n && implicit[at] == 0x70058 && implicit[at + 5] == 2);
+            implicit[at] = 0x50057;
+            memmove(implicit + at + 5, implicit + at + 7, (n - at - 7) * 4);
+            stages[1].spv = implicit;
+            stages[1].spv_bytes = sizeof implicit - 8;
+            uint32_t sampler[] = { 18 | (2u << 9), 4095u << 12, (15u << 20) | (2u << 24) | (2u << 26), 0 };
+            memcpy(image + 0x6830, sampler, sizeof sampler);
+            image[0x7C] = 1;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc == 33) {
+                const char *mark = strstr(out, "anisotropy: exact 256 pixels on ");
+                CHECK(mark);
+                fprintf(stderr, "%.*s\n", (int)strcspn(mark, "\n"), mark);
+            } else {
+                if (!strstr(out, "anisotropy unavailable with unchanged target and fence"))
+                    fprintf(stderr, "anisotropy: %s\n", out);
+                CHECK_EQ(rc, 70);
+                CHECK(strstr(out, "anisotropy unavailable with unchanged target and fence"));
+            }
+            const struct { unsigned word, flip; } unsupported_aniso[] = {
+                { 0, 1u << 11 }, { 0, 1u << 16 }, { 2, 1u << 20 }, { 2, 1u },
+            };
+            for (unsigned i = 0; i < sizeof unsupported_aniso / sizeof *unsupported_aniso; i++) {
+                unsigned word = unsupported_aniso[i].word;
+                sampler[word] ^= unsupported_aniso[i].flip;
+                memcpy(image + 0x6830, sampler, sizeof sampler);
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+                CHECK(strstr(out, "TRUNC_COORD, anisotropy or control"));
+                sampler[word] ^= unsupported_aniso[i].flip;
+            }
+            memcpy(image + 0x6830, sampler, sizeof sampler);
+            stages[1].spv = Filtered;
+            stages[1].spv_bytes = sizeof Filtered;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+            CHECK(strstr(out, "anisotropic sampler requires native implicit sampling"));
             return;
         }
         if (feature == GFX_GUARDED || walk) {
@@ -7933,6 +8020,11 @@ TEST(orbis_gfx10_submit_graphics_block_compression)
 TEST(orbis_gfx10_submit_graphics_sampled_dcc)
 {
     submit_graphics(GFX_SAMPLED_DCC);
+}
+
+TEST(orbis_gfx10_submit_graphics_anisotropy)
+{
+    submit_graphics(GFX_ANISOTROPY);
 }
 
 TEST(orbis_gfx10_submit_graphics_filters_volume)

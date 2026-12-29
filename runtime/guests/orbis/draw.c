@@ -62,6 +62,7 @@ typedef struct draw_job {
 
 static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds, depth_clamp;
 
+static bool sampler_anisotropy;
 static bool rectangular_lines, provoking_vertex, geometry_shader;
 static unsigned draw_features;
 static bool denorm_preserve, denorm_flush, shader_int64, clip_distance, cull_distance;
@@ -356,6 +357,9 @@ static bool enable_draw_features(void *user, rl_vkdev_build *b)
     size_t bc = offsetof(VkPhysicalDeviceFeatures, textureCompressionBC) / sizeof(uint32_t);
     block_compression = b->have[bc] != 0;
     b->want[bc] = b->have[bc];
+    size_t aniso = offsetof(VkPhysicalDeviceFeatures, samplerAnisotropy) / sizeof(uint32_t);
+    b->want[aniso] = b->have[aniso];
+    sampler_anisotropy = b->have[aniso] != 0;
     size_t vs = offsetof(VkPhysicalDeviceFeatures, vertexPipelineStoresAndAtomics) / sizeof(uint32_t);
     size_t ps = offsetof(VkPhysicalDeviceFeatures, fragmentStoresAndAtomics) / sizeof(uint32_t);
     if (b->have[vs])
@@ -1043,6 +1047,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             .minFilter = programs->texture->min_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
             .mipmapMode = programs->texture->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .minLod = programs->texture->min_lod, .maxLod = programs->texture->max_lod,
+            .anisotropyEnable = programs->texture->anisotropy > 1, .maxAnisotropy = programs->texture->anisotropy,
             .borderColor = programs->texture->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
             .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
             .addressModeW = programs->texture->volume ? modes[programs->texture->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
@@ -1170,6 +1175,30 @@ static void linear_mips(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     }
 }
 
+/** @brief Catalog modules for anisotropic filtering must sample with real
+ * implicit derivatives, not an explicit zero used as a lowering fallback. */
+static bool texture_lod_implicit(const rl_orbis_graphics *stage)
+{
+    enum { SAMPLE_IMPLICIT_LOD = 87, SAMPLE_EXPLICIT_LOD = 88, SAMPLE_LAST = 94, QUERY_SIZE_LOD = 103 };
+    const uint32_t *module = stage->spv;
+    size_t words = stage->spv_bytes / sizeof(*module);
+    if (!module || words < 5 || stage->spv_bytes % sizeof(*module) || module[0] != 0x07230203u)
+        return false;
+    bool implicit = false;
+    for (size_t i = 5; i < words;) {
+        uint32_t op = module[i] & 65535u, count = module[i] >> 16;
+        if (!count || count > words - i || (op >= SAMPLE_EXPLICIT_LOD && op <= SAMPLE_LAST) || op == QUERY_SIZE_LOD)
+            return false;
+        if (op == SAMPLE_IMPLICIT_LOD) {
+            if (count != 5)
+                return false;
+            implicit = true;
+        }
+        i += count;
+    }
+    return implicit;
+}
+
 static bool texture_lod_fixed(const rl_orbis_texture *texture)
 {
     if (texture->mip_levels <= 1)
@@ -1190,7 +1219,7 @@ static bool texture_lod_fixed(const rl_orbis_texture *texture)
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
 static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
-                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture)
+                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture, bool ordered)
 {
     rl_orbis_attachment *image = &texture->image;
     if ((t[3] >> 28) != (texture->array ? 13u : texture->volume ? 10u : 9u))
@@ -1306,12 +1335,18 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->mip_linear = mip_filter == 2;
     bool mixed = texture->combined && format == 56 && !texture->array && !texture->volume && (level == last || mip_chain) &&
                  (filters == (1u << 20) || filters == (4u << 20));
-    bool linear = mixed || (texture->combined && filters == (5u << 20));
+    /** @brief RDNA 2 ISA table 46: XY filter 3 is anisotropic bilinear,
+     * MAX_ANISO_RATIO 2 selects 4x, and a 2D view has no Z filter axis. */
+    bool aniso = ordered && texture->combined && !texture->array && !texture->volume && format == 56 &&
+                 t[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) && !t[4] && !max_mip && !t[11] &&
+                 (t[8] & ~63u) == (2u << 9) && filters == ((15u << 20) | (2u << 24)) && mip_filter == 2;
+    bool linear = aniso || mixed || (texture->combined && filters == (5u << 20));
     texture->mag_linear = linear && (filters & (1u << 20));
     texture->min_linear = linear && (filters & (4u << 20));
-    if ((t[8] & ~0x81FFu) != (linear ? 0 : 1u << 27))
+    texture->anisotropy = aniso ? 4.0f : 1.0f;
+    if (!aniso && (t[8] & ~0x81FFu) != (linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
-    if ((t[9] >> 24) || min_lod > max_lod || max_lod > 15 * 256 || mip_filter == 3 ||
+    if ((t[9] >> 24) || min_lod > max_lod || (!aniso && max_lod > 15 * 256) || mip_filter == 3 ||
         (!texture->combined && (mip_filter || t[9])) || (!linear && filters) || (t[11] && !opaque))
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
@@ -1567,7 +1602,7 @@ static bool ordered_sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
         keys = ((uint64_t)t[7] << 16) | ((t[6] >> 24) << 8);
         t[6] = t[7] = 0;
     }
-    sampled_image(p, k, t, d, texture);
+    sampled_image(p, k, t, d, texture, true);
     return !p->error[0] && (!dcc || validate_sampled_dcc(p, k, d, &texture->image, keys));
 }
 
@@ -2268,7 +2303,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         if (indirect && !p->error[0])
             indirect_sample(program, p, k, d, pair->pixel, abi[1], &texture);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
-            sampled_image(p, k, abi[1], d, &texture);
+            sampled_image(p, k, abi[1], d, &texture, false);
+        if (!p->error[0] && texture.anisotropy > 1 && !texture_lod_implicit(pair->pixel))
+            return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
         if (!p->error[0] && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(&texture))
             return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }
@@ -2467,6 +2504,9 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     if (d->depth.bounds && (d->depth.write || d->depth.stencil_write) && broken_bounds_writes)
         return rl_orbis_pm4_fail(p, k, "unsupported llvmpipe depth bounds writes");
     const VkPhysicalDeviceLimits *l = &props.limits;
+    if (pair->texture && pair->texture->anisotropy > 1 &&
+        (!sampler_anisotropy || pair->texture->anisotropy > l->maxSamplerAnisotropy))
+        return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");
     uint32_t waves = 0;
     if (pair->packed_wave) {
         if (!d->count || d->count > l->maxStorageBufferRange / 48)
