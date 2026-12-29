@@ -377,6 +377,7 @@ void rl_present_window_changed(rl_window *win, int background) {
     __atomic_store_n(&win->background, background != 0, __ATOMIC_RELEASE);
   __atomic_add_fetch(&win->generation, 1, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&window_lock);
+  rl_present_window_wake(win);
 }
 
 static bool layer_valid_locked(rl_present *p) {

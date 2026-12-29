@@ -135,6 +135,11 @@ struct rl_present {
     uint32_t next_w, next_h, next_sw, next_sh;
     bool next_fit, fresh, quit;
     bool surface_ok, holds, retry, thread_started;
+    uint64_t wsi_retry_at;
+    uint32_t wsi_backoff_ms;
+    unsigned opaque_surface_failures;
+    bool wsi_reported;
+    struct rl_present *window_next;
 #ifdef __ANDROID__
     bool drop_pending, acquiring, close_handed_off, pinned_surface;
     rlvk_handle present_fences[MAX_IMAGES];
@@ -598,17 +603,68 @@ static void request_surface_drop(rl_present *p)
 #endif
 }
 
+static bool wsi_defer_for(rl_present *p, const char *what, rlvk_result r, uint32_t ms)
+{
+    if (what && !p->wsi_reported) {
+        rl_log(RL_LOG_INFO, "present", "%s unavailable (VkResult %d); retrying", what, (int)r);
+        p->wsi_reported = true;
+    }
+    p->wsi_retry_at = rl_clock_ns() + (uint64_t)ms * 1000000u;
+    p->stale = true;
+    return false;
+}
+
+static bool wsi_defer(rl_present *p, const char *what, rlvk_result r)
+{
+    uint32_t ms = p->wsi_backoff_ms;
+    p->wsi_backoff_ms = ms >= 500 ? 1000 : ms ? ms * 2 : 100;
+    return wsi_defer_for(p, what, r, p->wsi_backoff_ms);
+}
+
+static bool wsi_error(rl_present *p, const char *what, rlvk_result r)
+{
+    if (r == RLVK_ERROR_SURFACE_LOST_KHR) {
+        request_surface_drop(p);
+        return wsi_defer(p, what, r);
+    }
+    if (r == RLVK_ERROR_INITIALIZATION_FAILED || r == RLVK_ERROR_OUT_OF_DATE_KHR)
+        return wsi_defer(p, what, r);
+    if (r == RLVK_NOT_READY)
+        return wsi_defer(p, NULL, r);
+    return fail(what, rl_vkdev_result(r));
+}
+
+static void wsi_recovered(rl_present *p)
+{
+    if (p->wsi_reported)
+        rl_log(RL_LOG_INFO, "present", "Vulkan presentation recovered");
+    p->wsi_reported = false;
+    p->wsi_backoff_ms = 0;
+    p->opaque_surface_failures = 0;
+}
+
 static bool make_surface(rl_present *p)
 {
     const rl_window_backend *b = p->win->b;
     uint64_t s = 0;
-    if (!b || !b->vulkan_surface || b->vulkan_surface(p->win, (void *)(uintptr_t)p->d->instance, &s) != 0 || !s)
+    if (!b || !b->vulkan_surface)
         return false;
+    rlvk_result r = b->vulkan_surface(p->win, (void *)(uintptr_t)p->d->instance, &s);
+    if (r == RLVK_ERROR_UNKNOWN) {
+        unsigned n = p->opaque_surface_failures;
+        if (n < 3)
+            p->opaque_surface_failures++;
+        return wsi_defer_for(p, "window surface", r, n < 3 ? 100u << n : 2000u);
+    }
+    if (r != RLVK_SUCCESS || !s)
+        return wsi_error(p, "window surface", r == RLVK_SUCCESS ? RLVK_ERROR_INITIALIZATION_FAILED : r);
     uint32_t ok = 0;
-    p->d->vkGetPhysicalDeviceSurfaceSupportKHR(p->d->phys, p->d->family, s, &ok);
-    if (!ok) {
-        rl_log(RL_LOG_ERROR, "present", "the core device's queue cannot present to the %s window", b->name);
+    r = p->d->vkGetPhysicalDeviceSurfaceSupportKHR(p->d->phys, p->d->family, s, &ok);
+    if (r != RLVK_SUCCESS || !ok) {
         p->d->vkDestroySurfaceKHR(p->d->instance, s, NULL);
+        if (r != RLVK_SUCCESS)
+            return wsi_error(p, "vkGetPhysicalDeviceSurfaceSupportKHR", r);
+        rl_log(RL_LOG_ERROR, "present", "the core device's queue cannot present to the %s window", b->name);
         return false;
     }
     p->surface = s;
@@ -701,19 +757,20 @@ static void hdr_metadata(rl_present *p)
            p->hdr_peak, p->hdr_paper, set ? "submitted" : "unavailable");
 }
 
-static bool pick_format(rl_present *p, bool hdr, int32_t *format, int32_t *space)
+static rlvk_result pick_format(rl_present *p, bool hdr, int32_t *format, int32_t *space)
 {
     const rlvk_dev *d = p->d;
     if (hdr && p->win->b != rl_offscreen_backend() &&
         !extension_enabled(d->instance_exts, d->ninstance_exts, "VK_EXT_swapchain_colorspace"))
-        return false;
+        return RLVK_ERROR_FORMAT_NOT_SUPPORTED;
     uint32_t n = 0;
-    if (d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, p->surface, &n, NULL) != RLVK_SUCCESS || !n)
-        return false;
+    rlvk_result r = d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, p->surface, &n, NULL);
+    if (r != RLVK_SUCCESS || !n)
+        return r != RLVK_SUCCESS ? r : RLVK_ERROR_FORMAT_NOT_SUPPORTED;
     rlvk_surface_format *f = calloc(n, sizeof *f);
     if (!f)
-        return false;
-    rlvk_result r = d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, p->surface, &n, f);
+        return RLVK_ERROR_OUT_OF_HOST_MEMORY;
+    r = d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, p->surface, &n, f);
     static const int32_t sdr_formats[] = { RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_FORMAT_B8G8R8A8_UNORM,
                                            RLVK_FORMAT_R8G8B8A8_SRGB, RLVK_FORMAT_B8G8R8A8_SRGB };
     static const int32_t hdr_formats[] = { RLVK_FORMAT_A2B10G10R10_UNORM_PACK32, RLVK_FORMAT_A2R10G10B10_UNORM_PACK32 };
@@ -730,7 +787,7 @@ static bool pick_format(rl_present *p, bool hdr, int32_t *format, int32_t *space
                 break;
             }
     free(f);
-    return found;
+    return found ? RLVK_SUCCESS : r < RLVK_SUCCESS ? r : RLVK_ERROR_FORMAT_NOT_SUPPORTED;
 }
 
 static bool make_swapchain(rl_present *p)
@@ -744,12 +801,8 @@ static bool make_swapchain(rl_present *p)
     const rlvk_dev *d = p->d;
     rlvk_surface_capabilities caps;
     rlvk_result r = d->vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d->phys, p->surface, &caps);
-    if (r == RLVK_ERROR_SURFACE_LOST_KHR) {
-        request_surface_drop(p);
-        return false;
-    }
     if (r != RLVK_SUCCESS)
-        return fail("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r);
+        return wsi_error(p, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r);
     uint32_t w = caps.currentExtent.width, h = caps.currentExtent.height;
     uint32_t transform = caps.currentTransform;
     if (p->gpu_frames && (caps.supportedTransforms & RLVK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR))
@@ -774,8 +827,8 @@ static bool make_swapchain(rl_present *p)
     }
     bool quarter = (transform & QUARTER_TURNS) != 0;
     publish_window_size(p, quarter ? h : w, unknown ? 0 : (quarter ? w : h));
-    if (!w || !h)
-        return false;
+    if (!w || !h || unknown)
+        return wsi_defer(p, NULL, RLVK_NOT_READY);
     uint32_t count = caps.minImageCount + 1;
     if (caps.maxImageCount && count > caps.maxImageCount)
         count = caps.maxImageCount;
@@ -799,12 +852,18 @@ static bool make_swapchain(rl_present *p)
 #endif
     int32_t format, space;
     bool hdr = rl_setting_enum("picture.hdr") != 0;
-    if (hdr && (!pick_format(p, true, &format, &space) || !ov_ready(p, w, h, RLVK_FORMAT_R8G8B8A8_UNORM, false, 0))) {
-        rl_log(RL_LOG_WARN, "present", "HDR10 surface or conversion unavailable; using SDR");
-        hdr = false;
+    if (hdr) {
+        r = pick_format(p, true, &format, &space);
+        if (r != RLVK_SUCCESS && r != RLVK_ERROR_FORMAT_NOT_SUPPORTED)
+            return wsi_error(p, "finding an HDR10 surface format", r);
+        if (r == RLVK_ERROR_FORMAT_NOT_SUPPORTED || !ov_ready(p, w, h, RLVK_FORMAT_R8G8B8A8_UNORM, false, 0)) {
+            if (!p->wsi_backoff_ms)
+                rl_log(RL_LOG_WARN, "present", "HDR10 surface or conversion unavailable; using SDR");
+            hdr = false;
+        }
     }
-    if (!hdr && !pick_format(p, false, &format, &space))
-        return fail("finding an RGBA8 surface format", 0);
+    if (!hdr && (r = pick_format(p, false, &format, &space)) != RLVK_SUCCESS)
+        return wsi_error(p, "finding an RGBA8 surface format", r);
     bool destroy_old = p->swapchain != 0;
     drop_swapchain(p, true);
     rlvk_swapchain_create_info ci = {
@@ -826,8 +885,10 @@ static bool make_swapchain(rl_present *p)
     r = d->vkCreateSwapchainKHR(d->device, &ci, NULL, &p->swapchain);
     if (destroy_old)
         d->vkDestroySwapchainKHR(d->device, old, NULL);
-    if (hdr && r != RLVK_SUCCESS && r != RLVK_ERROR_SURFACE_LOST_KHR && pick_format(p, false, &format, &space)) {
-        rl_log(RL_LOG_WARN, "present", "HDR10 swapchain rejected (%d); retrying in SDR", (int)r);
+    if (hdr && r != RLVK_SUCCESS && r != RLVK_ERROR_SURFACE_LOST_KHR && r != RLVK_ERROR_DEVICE_LOST &&
+        pick_format(p, false, &format, &space) == RLVK_SUCCESS) {
+        if (!p->wsi_backoff_ms)
+            rl_log(RL_LOG_WARN, "present", "HDR10 swapchain rejected (%d); retrying in SDR", (int)r);
         hdr = false;
         ci.oldSwapchain = 0;
         ci.imageFormat = format;
@@ -836,9 +897,7 @@ static bool make_swapchain(rl_present *p)
     }
     if (r != RLVK_SUCCESS) {
         p->swapchain = 0;
-        if (r == RLVK_ERROR_SURFACE_LOST_KHR)
-            request_surface_drop(p);
-        return fail("vkCreateSwapchainKHR", r);
+        return wsi_error(p, "vkCreateSwapchainKHR", r);
     }
     p->hdr_peak = hdr ? (float)rl_setting_int("picture.hdr_peak") : 0;
     p->hdr_paper = hdr ? (float)rl_setting_int("picture.hdr_paper_white") : 0;
@@ -2584,20 +2643,23 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
 {
     const rlvk_dev *d = p->d;
     uint64_t t0 = rl_clock_ns();
+    if (t0 < p->wsi_retry_at)
+        return false;
 #ifdef __ANDROID__
     if (!surface_live(p))
         return false;
     if (p->surface && __atomic_load_n(&p->win->generation, __ATOMIC_ACQUIRE) != p->gen_seen)
         drop_surface(p);
 #endif
-    if (!p->surface && !make_surface(p)) {
-        p->create_failed = true;
-        return false;
-    }
     uint64_t gen = __atomic_load_n(&p->win->generation, __ATOMIC_ACQUIRE);
     if (gen != p->gen_seen)
         p->stale = true;
     p->gen_seen = gen;
+    p->wsi_retry_at = 0;
+    if (!p->surface && !make_surface(p)) {
+        p->create_failed = !p->wsi_retry_at;
+        return false;
+    }
     uint32_t modes = __atomic_load_n(&g_mode_changes, __ATOMIC_ACQUIRE);
     if (modes != p->mode_seen && p->swapchain) {
         p->stale = true;
@@ -2613,9 +2675,9 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
     }
     if ((p->stale || !p->swapchain) && !make_swapchain(p)) {
 #ifdef __ANDROID__
-        p->create_failed = p->surface != 0 && !p->drop_pending;
+        p->create_failed = !p->wsi_retry_at && p->surface != 0 && !p->drop_pending;
 #else
-        p->create_failed = p->surface != 0;
+        p->create_failed = !p->wsi_retry_at && p->surface != 0;
 #endif
         return false;
     }
@@ -2698,14 +2760,8 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
 #else
     rlvk_result r = rl_vkdev_result(d->vkAcquireNextImageKHR(d->device, p->swapchain, UINT64_MAX, p->acquired, 0, &index));
 #endif
-    if (r == RLVK_ERROR_OUT_OF_DATE_KHR) {
-        p->stale = true;
-        return false;
-    }
-    if (r == RLVK_ERROR_SURFACE_LOST_KHR) {
-        request_surface_drop(p);
-        return false;
-    }
+    if (r == RLVK_ERROR_OUT_OF_DATE_KHR || r == RLVK_ERROR_SURFACE_LOST_KHR)
+        return wsi_error(p, "vkAcquireNextImageKHR", r);
     if (r != RLVK_SUCCESS && r != RLVK_SUBOPTIMAL_KHR)
         return fail("vkAcquireNextImageKHR", r);
 #ifdef __ANDROID__
@@ -2902,7 +2958,9 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         }
     }
 #endif
-    if (pr == RLVK_ERROR_OUT_OF_DATE_KHR || (pr == RLVK_SUBOPTIMAL_KHR && caps_moved(p))) {
+    if (pr == RLVK_ERROR_OUT_OF_DATE_KHR) {
+        wsi_error(p, "vkQueuePresentKHR", pr);
+    } else if (pr == RLVK_SUBOPTIMAL_KHR && caps_moved(p)) {
         p->stale = true;
     } else if (pr == RLVK_SUBOPTIMAL_KHR) {
         /* Shown. On Android it means a swapchain transform other than the display's: GPU frames keep identity, as a
@@ -2913,10 +2971,12 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
                    p->sc_transform, p->made_current);
         p->suboptimal_seen = true;
     } else if (pr == RLVK_ERROR_SURFACE_LOST_KHR) {
-        request_surface_drop(p);
+        wsi_error(p, "vkQueuePresentKHR", pr);
     } else if (pr != RLVK_SUCCESS) {
         fail("vkQueuePresentKHR", pr);
     }
+    if (pr == RLVK_SUCCESS || pr == RLVK_SUBOPTIMAL_KHR)
+        wsi_recovered(p);
     p->last_queued_ns = (int64_t)queued_ns;
     if (watch_present && pr == RLVK_SUCCESS)
         trace_queue(p, id, p->work_ready_ns, queued_ns, frame);
@@ -3340,11 +3400,22 @@ static void *thread_main(void *arg)
         if (p->retry) {
             p->retry = false;
             p->create_failed = false;
+            p->wsi_retry_at = 0;
             p->stale = true;
         }
         bool moved = __atomic_load_n(&p->win->generation, __ATOMIC_ACQUIRE) != p->gen_seen;
-        if (moved)
+        if (moved) {
             p->create_failed = false;
+            p->wsi_retry_at = 0;
+        }
+        uint64_t now = rl_clock_ns();
+        if (p->surface_ok && now < p->wsi_retry_at) {
+            uint64_t remaining = (p->wsi_retry_at - now + 999999u) / 1000000u;
+            struct timespec t;
+            deadline(&t, remaining > IDLE_WAIT_MS ? IDLE_WAIT_MS : (uint32_t)remaining);
+            pthread_cond_timedwait(&p->cond, &p->lock, &t);
+            continue;
+        }
         if (p->ov_on && p->surface_ok && (p->have_frame || p->fresh)) {
 #ifdef __ANDROID__
             p->holds = true;
@@ -3441,7 +3512,7 @@ static void *thread_main(void *arg)
             if (!p->surface)
                 p->holds = false;
 #endif
-            if (!shown && !p->fresh && p->surface_ok && !p->quit) {
+            if (!shown && !p->wsi_retry_at && !p->fresh && p->surface_ok && !p->quit) {
                 struct timespec t;
                 deadline(&t, IDLE_WAIT_MS);
                 pthread_cond_timedwait(&p->cond, &p->lock, &t);
@@ -3467,6 +3538,25 @@ static void *thread_main(void *arg)
 
 /** @brief The newest open presenter, for rl_present_last_picture; cleared by rl_present_close. */
 static _Atomic(rl_present *) g_last_open;
+static rl_present *g_present_windows;
+
+void rl_present_window_wake(rl_window *w)
+{
+    pthread_mutex_lock(&g_window_lock);
+    for (rl_present *p = g_present_windows; p; p = p->window_next)
+        if (p->win == w) {
+            pthread_mutex_lock(&p->lock);
+            pthread_cond_broadcast(&p->cond);
+            pthread_mutex_unlock(&p->lock);
+        }
+    pthread_mutex_unlock(&g_window_lock);
+}
+
+void rl_present_window_resized(rl_window *w)
+{
+    __atomic_add_fetch(&w->generation, 1, __ATOMIC_RELEASE);
+    rl_present_window_wake(w);
+}
 
 static void publish_window_size(rl_present *p, uint32_t width, uint32_t height)
 {
@@ -3515,6 +3605,8 @@ rl_present *rl_present_open(rl_window *w)
     uint32_t width, height;
     rl_window_size(w, &width, &height);
     pthread_mutex_lock(&g_window_lock);
+    p->window_next = g_present_windows;
+    g_present_windows = p;
     rl_render_window_size_set(width, height);
     atomic_store(&g_last_open, p);
 #if RL_HAVE_SCREENFX
@@ -3612,6 +3704,11 @@ void rl_present_close(rl_present *p)
     if (!p)
         return;
     pthread_mutex_lock(&g_window_lock);
+    rl_present **at = &g_present_windows;
+    while (*at && *at != p)
+        at = &(*at)->window_next;
+    if (*at)
+        *at = p->window_next;
     if (atomic_load(&g_last_open) == p) {
         atomic_store(&g_last_open, NULL);
 #if RL_HAVE_SCREENFX
@@ -3839,9 +3936,9 @@ void rl_present_surface(rl_present *p, bool have)
             rl_log(RL_LOG_WARN, "present", "still waiting for the presenter to let the surface go");
         }
     }
+    pthread_mutex_unlock(&p->lock);
     if (!have)
         publish_window_size(p, 0, 0);
-    pthread_mutex_unlock(&p->lock);
 }
 
 void rl_present_stats_get(rl_present *p, rl_present_stats *out)

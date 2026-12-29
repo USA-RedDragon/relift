@@ -1038,6 +1038,196 @@ TEST(a_fresh_gpu_slot_fits_without_an_explicit_request_until_integer_is_selected
     CHECK_EQ(rc, 0);
 }
 
+typedef enum recovery_case {
+    RECOVERY_ZERO_EXTENT, RECOVERY_SWAPCHAIN, RECOVERY_LOST_SURFACE,
+    RECOVERY_MINIMIZED, RECOVERY_CLOSE, RECOVERY_PAUSE, RECOVERY_OPAQUE,
+} recovery_case;
+
+static struct {
+    __typeof__(((rlvk_dev *)0)->vkGetPhysicalDeviceSurfaceCapabilitiesKHR) caps;
+    __typeof__(((rlvk_dev *)0)->vkCreateSwapchainKHR) swapchain;
+    unsigned reads, makes, creates;
+    bool zero, lost;
+    unsigned reject_surface, reject_swapchain;
+    bool opaque;
+    uint64_t previous_surface_ns, last_surface_gap_ns;
+} recovery;
+
+static bool use_refusal(unsigned *left)
+{
+    unsigned n = __atomic_load_n(left, __ATOMIC_RELAXED);
+    if (n)
+        __atomic_store_n(left, n - 1, __ATOMIC_RELAXED);
+    return n != 0;
+}
+
+static int32_t recovery_surface(rl_window *w, void *instance, uint64_t *surface)
+{
+    uint64_t now = rl_clock_ns();
+    __atomic_store_n(&recovery.last_surface_gap_ns, now - recovery.previous_surface_ns, __ATOMIC_RELEASE);
+    recovery.previous_surface_ns = now;
+    __atomic_add_fetch(&recovery.makes, 1, __ATOMIC_RELEASE);
+    if (use_refusal(&recovery.reject_surface))
+        return recovery.opaque ? RLVK_ERROR_UNKNOWN : RLVK_ERROR_SURFACE_LOST_KHR;
+    return rl_offscreen_backend()->vulkan_surface(w, instance, surface);
+}
+
+static rlvk_result RLVK_CALL recovery_caps(rlvk_handle phys, rlvk_handle surface, rlvk_surface_capabilities *caps)
+{
+    if (__atomic_exchange_n(&recovery.lost, false, __ATOMIC_ACQ_REL)) {
+        __atomic_store_n(&recovery.reject_surface, recovery.opaque ? 5 : 1, __ATOMIC_RELAXED);
+        return RLVK_ERROR_SURFACE_LOST_KHR;
+    }
+    rlvk_result r = recovery.caps(phys, surface, caps);
+    if (r == RLVK_SUCCESS && __atomic_load_n(&recovery.zero, __ATOMIC_ACQUIRE))
+        caps->currentExtent.width = caps->currentExtent.height = 0;
+    __atomic_add_fetch(&recovery.reads, 1, __ATOMIC_RELEASE);
+    return r;
+}
+
+static rlvk_result RLVK_CALL recovery_swapchain(rlvk_handle device, const rlvk_swapchain_create_info *info,
+                                                 const void *a, rlvk_handle *swapchain)
+{
+    __atomic_add_fetch(&recovery.creates, 1, __ATOMIC_RELEASE);
+    if (use_refusal(&recovery.reject_swapchain))
+        return RLVK_ERROR_INITIALIZATION_FAILED;
+    return recovery.swapchain(device, info, a, swapchain);
+}
+
+static bool recovery_observed(unsigned *counter, unsigned target)
+{
+    const uint64_t until = rl_clock_ns() + UINT64_C(2000000000);
+    while (__atomic_load_n(counter, __ATOMIC_ACQUIRE) < target && rl_clock_ns() < until)
+        usleep(1000);
+    return __atomic_load_n(counter, __ATOMIC_ACQUIRE) >= target;
+}
+
+static bool recovery_presented(rl_present *p, uint64_t after, uint64_t timeout_ns)
+{
+    const uint64_t until = rl_clock_ns() + timeout_ns;
+    rl_present_stats stats;
+    do {
+        rl_present_stats_get(p, &stats);
+        if (stats.presented > after)
+            return true;
+        usleep(1000);
+    } while (rl_clock_ns() < until);
+    return false;
+}
+
+static int recovery_body(void *arg)
+{
+    const recovery_case what = *(const recovery_case *)arg;
+    const rl_window_backend *original = rl_offscreen_backend();
+    rlvk_dev *d = (rlvk_dev *)rl_vkdev();
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(d && d->surfaces))
+        return 0;
+    rl_window *w = original->open("surface recovery", 4, 2);
+    if (!T_CHECK_SETUP(w))
+        return 0;
+    rl_window_backend backend = *original;
+    backend.vulkan_surface = recovery_surface;
+    w->b = &backend;
+    memset(&recovery, 0, sizeof recovery);
+    recovery.opaque = what == RECOVERY_OPAQUE;
+    recovery.caps = d->vkGetPhysicalDeviceSurfaceCapabilitiesKHR;
+    recovery.swapchain = d->vkCreateSwapchainKHR;
+    d->vkGetPhysicalDeviceSurfaceCapabilitiesKHR = recovery_caps;
+    d->vkCreateSwapchainKHR = recovery_swapchain;
+    rl_present *p = rl_window_presenter(w);
+    int count = 0, *failures = &count;
+    uint8_t *before = NULL, *expected = NULL;
+    if (!T_CHECK_SETUP(p))
+        goto done;
+    uint8_t pending[sizeof g_frame];
+    for (size_t i = 0; i < sizeof pending; i++)
+        pending[i] = g_frame[sizeof pending - 1 - i];
+    uint32_t baseline_w = 0, baseline_h = 0;
+    rl_present_frame(p, pending, 4, 2, 4, 2, true, 4, 2, NULL);
+    expected = rl_present_capture(p, 4500, &baseline_w, &baseline_h);
+    if (!T_CHECK_SETUP(expected && baseline_w == 4 && baseline_h == 2))
+        goto done;
+    rl_present_frame(p, g_frame, 4, 2, 4, 2, true, 4, 2, NULL);
+    before = rl_present_capture(p, 4500, &baseline_w, &baseline_h);
+    if (!T_CHECK_SETUP(before && baseline_w == 4 && baseline_h == 2 && memcmp(before, expected, 4 * 2 * 4) != 0))
+        goto done;
+    rl_present_stats stats;
+    rl_present_stats_get(p, &stats);
+    const unsigned reads = __atomic_load_n(&recovery.reads, __ATOMIC_ACQUIRE);
+    const unsigned creates = __atomic_load_n(&recovery.creates, __ATOMIC_ACQUIRE);
+    if (what == RECOVERY_LOST_SURFACE || what == RECOVERY_OPAQUE) {
+        __atomic_store_n(&recovery.lost, true, __ATOMIC_RELEASE);
+    } else if (what == RECOVERY_SWAPCHAIN) {
+        __atomic_store_n(&recovery.reject_swapchain, 3, __ATOMIC_RELAXED);
+    } else if (what == RECOVERY_CLOSE || what == RECOVERY_PAUSE) {
+        __atomic_store_n(&recovery.reject_swapchain, 100, __ATOMIC_RELAXED);
+    } else {
+        __atomic_store_n(&recovery.zero, true, __ATOMIC_RELEASE);
+    }
+    __atomic_add_fetch(&w->generation, 1, __ATOMIC_RELEASE);
+    rl_present_frame(p, pending, 4, 2, 4, 2, true, 4, 2, NULL);
+    if (what == RECOVERY_ZERO_EXTENT || what == RECOVERY_MINIMIZED) {
+        EXPECT(recovery_observed(&recovery.reads, reads + 1));
+        if (what == RECOVERY_MINIMIZED) {
+            usleep(1200000);
+            EXPECT(__atomic_load_n(&recovery.reads, __ATOMIC_ACQUIRE) <= reads + 8);
+            EXPECT(__atomic_load_n(&recovery.creates, __ATOMIC_ACQUIRE) == creates);
+        }
+        __atomic_store_n(&recovery.zero, false, __ATOMIC_RELEASE);
+    } else if (what == RECOVERY_CLOSE || what == RECOVERY_PAUSE) {
+        EXPECT(recovery_observed(&recovery.creates, creates + 2));
+        if (what == RECOVERY_CLOSE)
+            goto done;
+        rl_present_surface(p, false);
+        unsigned paused = __atomic_load_n(&recovery.creates, __ATOMIC_ACQUIRE);
+        usleep(350000);
+        EXPECT(__atomic_load_n(&recovery.creates, __ATOMIC_ACQUIRE) == paused);
+        __atomic_store_n(&recovery.reject_swapchain, 0, __ATOMIC_RELAXED);
+        rl_present_surface(p, true);
+    }
+    EXPECT(recovery_presented(p, stats.presented, what == RECOVERY_OPAQUE ? UINT64_C(8000000000) : UINT64_C(4500000000)));
+    uint32_t width = 0, height = 0;
+    uint8_t *pixels = rl_present_capture(p, 4500, &width, &height);
+    EXPECT(pixels && width == 4 && height == 2 && !memcmp(expected, pixels, width * height * 4));
+    free(pixels);
+    if (what == RECOVERY_LOST_SURFACE)
+        EXPECT(__atomic_load_n(&recovery.makes, __ATOMIC_ACQUIRE) >= 3);
+    if (what == RECOVERY_OPAQUE) {
+        EXPECT(__atomic_load_n(&recovery.makes, __ATOMIC_ACQUIRE) == 7);
+        EXPECT(__atomic_load_n(&recovery.last_surface_gap_ns, __ATOMIC_ACQUIRE) >= UINT64_C(1800000000));
+    }
+done:
+    free(before);
+    free(expected);
+    original->close(w);
+    w->b = original;
+    d->vkGetPhysicalDeviceSurfaceCapabilitiesKHR = recovery.caps;
+    d->vkCreateSwapchainKHR = recovery.swapchain;
+    return count;
+}
+
+static void run_recovery(recovery_case what)
+{
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("picture.filter", "nearest") == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int rc = rl_window_main(recovery_body, &what);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+    CHECK_EQ(rc, 0);
+}
+
+TEST(vulkan_recovers_after_zero_extent_without_window_event) { run_recovery(RECOVERY_ZERO_EXTENT); }
+TEST(vulkan_retries_transient_swapchain_creation) { run_recovery(RECOVERY_SWAPCHAIN); }
+TEST(vulkan_retries_surface_creation_after_surface_loss) { run_recovery(RECOVERY_LOST_SURFACE); }
+TEST(vulkan_minimized_window_does_not_spin_and_recovers) { run_recovery(RECOVERY_MINIMIZED); }
+TEST(vulkan_closes_while_surface_is_retrying) { run_recovery(RECOVERY_CLOSE); }
+TEST(vulkan_pauses_and_resumes_a_surface_retry) { run_recovery(RECOVERY_PAUSE); }
+TEST(vulkan_opaque_surface_recovers_after_the_fast_retries_without_an_event) { run_recovery(RECOVERY_OPAQUE); }
+
 #if defined(__linux__) && defined(__x86_64__)
 #if RL_HAVE_SCREENFX
 static bool screenfx_fixture(char *path, size_t size)

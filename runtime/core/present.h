@@ -102,6 +102,10 @@ void rl_present_turn(const rl_present_rect *rect, uint32_t lw, uint32_t lh, uint
  * device has no swapchains; the log says why.
  */
 rl_present *rl_present_open(rl_window *w);
+/** @brief Notify the present worker that the desktop window may need a new swapchain. */
+void rl_present_window_resized(rl_window *w);
+/** @brief Wake the presenter after the host publishes a window generation. */
+void rl_present_window_wake(rl_window *w);
 /** @brief Stops the presenter and frees its swapchain and surface; waits for its thread. */
 void rl_present_close(rl_present *p);
 void rl_present_finish_capture(void);

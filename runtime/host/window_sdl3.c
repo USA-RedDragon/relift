@@ -45,6 +45,7 @@
 #include "menu_input.h"
 #include "present.h"
 #include "snapshot.h"
+#include "vkmin.h"
 
 #ifdef __ANDROID__
 #define VK_USE_PLATFORM_ANDROID_KHR
@@ -120,6 +121,8 @@ typedef struct sdl_win {
     uint32_t stereo_frame_w, stereo_frame_h;
     stereo_pixels overlay_sbs, warmup_sbs, text_sbs, fps_sbs;
     struct sdl_win *next;
+    struct surface_req *surface_requests;
+    bool surface_closed;
 } sdl_win;
 
 static rl_window_stereo stereo_mode(const sdl_win *w)
@@ -1163,15 +1166,18 @@ static void window_event(const SDL_Event *e)
         rl_audio_set_focus(false);
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_LOST);
         break;
-#ifdef __ANDROID__
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+#ifndef __ANDROID__
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_MAXIMIZED:
 #endif
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         pixel_size(w);
 #ifdef __ANDROID__
         rl_present_window_changed(&w->head, -1);
 #else
-        __atomic_add_fetch(&w->head.generation, 1, __ATOMIC_RELEASE);
+        rl_present_window_resized(&w->head);
 #endif
         rl_window_emit(&w->head, RL_WINDOW_RESIZED);
         break;
@@ -2618,6 +2624,8 @@ static Sint32 wait_ms(void)
     return wait;
 }
 
+static void service_surface_requests(void);
+
 static void sdl_run(bool (*done)(void *user), void *user)
 {
     while (!done(user)) {
@@ -2628,6 +2636,7 @@ static void sdl_run(bool (*done)(void *user), void *user)
             while (SDL_PollEvent(&e))
                 handle(&e);
         }
+        service_surface_requests();
         pad_output_tick();
         const char *menu_bindings = rl_setting_binding("input.menu");
         if (got || g_steam_hold_pending || rl_input_measuring() || rl_mouse_captured() || rl_mouse_pointing() ||
@@ -2873,11 +2882,14 @@ static void do_close(void *p)
     free(w);
 }
 
+static void cancel_surface_requests(sdl_win *w);
+
 static void sdl_close(rl_window *h)
 {
     if (!h)
         return;
     sdl_win *w = (sdl_win *)h;
+    cancel_surface_requests(w);
     rl_present_close(w->pres);
     w->pres = NULL;
     on_loop(do_close, h);
@@ -2963,24 +2975,23 @@ static void *sdl_vulkan_gipa(void)
 
 typedef struct surface_req {
     sdl_win *w;
+    void (*run)(struct surface_req *);
     void *instance;
     uint64_t surface;
-    bool ok;
-    /** @brief Android: the window has no surface now (the app is in the background); a later try can work. */
-    bool later;
+    SDL_Semaphore *finished;
+    struct surface_req *next;
+    rlvk_result result;
+#ifdef __ANDROID__
+    ASurfaceControl *layer;
+    uint32_t hz;
+#endif
 } surface_req;
 
+static void request_surface_work(surface_req *r);
+
 #ifdef __ANDROID__
-typedef struct {
-    sdl_win *w;
-    uint32_t hz;
-} source_req;
-
-typedef struct { sdl_win *w; ASurfaceControl *layer; } layer_req;
-
-static void do_layer(void *arg)
+static void do_layer(surface_req *r)
 {
-    layer_req *r = arg;
     ANativeWindow *nw = SDL_GetPointerProperty(SDL_GetWindowProperties(r->w->w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
     if (nw)
         r->layer = ASurfaceControl_createFromWindow(nw, "relift-present");
@@ -2988,14 +2999,13 @@ static void do_layer(void *arg)
 
 static ASurfaceControl *sdl_layer(rl_window *h)
 {
-    layer_req r = { .w = (sdl_win *)h };
-    on_loop(do_layer, &r);
+    surface_req r = { .w = (sdl_win *)h, .run = do_layer };
+    request_surface_work(&r);
     return r.layer;
 }
 
-static void do_source_rate(void *arg)
+static void do_source_rate(surface_req *r)
 {
-    source_req *r = arg;
     ANativeWindow *nw = SDL_GetPointerProperty(SDL_GetWindowProperties(r->w->w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
     if (nw) {
         int rc = ANativeWindow_setFrameRate(nw, (float)r->hz, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
@@ -3005,38 +3015,94 @@ static void do_source_rate(void *arg)
 
 static void sdl_source_rate(rl_window *h, uint32_t hz)
 {
-    source_req r = { (sdl_win *)h, hz };
-    on_loop(do_source_rate, &r);
+    surface_req r = { .w = (sdl_win *)h, .run = do_source_rate, .hz = hz };
+    request_surface_work(&r);
 }
 #endif
 
-static void do_surface(void *p)
+static void make_window_surface(surface_req *r)
 {
-    surface_req *r = p;
-    VkSurfaceKHR s = 0;
 #ifdef __ANDROID__
     void *nw = SDL_GetPointerProperty(SDL_GetWindowProperties(r->w->w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
-    uint64_t made = 0;
-    r->ok = nw && rl_android_vulkan_surface(nw, r->instance, &made) == VK_SUCCESS;
-    memcpy(&s, &made, sizeof s);
-    if (!r->ok)
-        SDL_SetError("vkCreateAndroidSurfaceKHR failed");
-    if (!nw)
-        r->later = true;
+    r->result = nw ? rl_android_vulkan_surface(nw, r->instance, &r->surface) : RLVK_NOT_READY;
 #else
-    r->ok = SDL_Vulkan_CreateSurface(r->w->w, (VkInstance)r->instance, NULL, &s);
+    VkSurfaceKHR s = 0;
+    SDL_WindowFlags flags = SDL_GetWindowFlags(r->w->w);
+    if (!(flags & SDL_WINDOW_VULKAN)) {
+        r->result = RLVK_ERROR_EXTENSION_NOT_PRESENT;
+    } else if (SDL_Vulkan_CreateSurface(r->w->w, (VkInstance)r->instance, NULL, &s)) {
+        r->result = RLVK_SUCCESS;
+        memcpy(&r->surface, &s, sizeof r->surface);
+    } else {
+        rl_log(RL_LOG_DEBUG, "window", "SDL could not create a Vulkan surface: %s", SDL_GetError());
+        r->result = flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) ? RLVK_NOT_READY : RLVK_ERROR_UNKNOWN;
+    }
 #endif
-    if (!r->ok && !r->later)
-        rl_log(RL_LOG_ERROR, "window", "SDL could not create a Vulkan surface: %s", SDL_GetError());
-    memcpy(&r->surface, &s, sizeof r->surface);
+}
+
+static void service_surface_requests(void)
+{
+    SDL_LockMutex(g_lock);
+    for (sdl_win *w = g_wins; w; w = w->next)
+        while (w->surface_requests) {
+            surface_req *r = w->surface_requests;
+            w->surface_requests = r->next;
+            r->run(r);
+            SDL_SignalSemaphore(r->finished);
+        }
+    SDL_UnlockMutex(g_lock);
+}
+
+static void cancel_surface_requests(sdl_win *w)
+{
+    SDL_LockMutex(g_lock);
+    w->surface_closed = true;
+    while (w->surface_requests) {
+        surface_req *r = w->surface_requests;
+        w->surface_requests = r->next;
+        r->result = RLVK_ERROR_SURFACE_LOST_KHR;
+        SDL_SignalSemaphore(r->finished);
+    }
+    SDL_UnlockMutex(g_lock);
+}
+
+static void request_surface_work(surface_req *r)
+{
+    sdl_win *w = r->w;
+    bool main = SDL_GetCurrentThreadID() == g_loop;
+    r->result = RLVK_ERROR_SURFACE_LOST_KHR;
+    if (!main)
+        r->finished = SDL_CreateSemaphore(0);
+    SDL_LockMutex(g_lock);
+    bool queued = false;
+    if (!w->surface_closed) {
+        if (main) {
+            r->run(r);
+        } else if (!r->finished) {
+            r->result = RLVK_ERROR_OUT_OF_HOST_MEMORY;
+        } else {
+            r->next = w->surface_requests;
+            w->surface_requests = r;
+            queued = true;
+        }
+    }
+    SDL_UnlockMutex(g_lock);
+    if (queued) {
+        sdl_wake();
+        SDL_WaitSemaphore(r->finished);
+        SDL_LockMutex(g_lock);
+        SDL_UnlockMutex(g_lock);
+    }
+    if (r->finished)
+        SDL_DestroySemaphore(r->finished);
 }
 
 static int32_t sdl_vulkan_surface(rl_window *h, void *instance, uint64_t *surface)
 {
-    surface_req r = { .w = (sdl_win *)h, .instance = instance };
-    on_loop(do_surface, &r);
+    surface_req r = { .w = (sdl_win *)h, .run = make_window_surface, .instance = instance };
+    request_surface_work(&r);
     *surface = r.surface;
-    return r.ok ? 0 : -3;
+    return r.result;
 }
 
 typedef struct present_req {

@@ -748,6 +748,87 @@ static void keep_awake_lifecycle(void)
     puts("SDL keep-awake lifecycle passed");
 }
 
+typedef struct surface_call {
+    rl_window *w;
+    uint64_t surface;
+    int32_t result;
+} surface_call;
+
+static int request_window_surface(void *arg)
+{
+    surface_call *call = arg;
+    call->result = sdl_vulkan_surface(call->w, NULL, &call->surface);
+    return 0;
+}
+
+static void unexpected_surface_work(surface_req *r)
+{
+    r->result = RLVK_SUCCESS;
+}
+
+static int request_other_surface_work(void *arg)
+{
+    surface_call *call = arg;
+    surface_req r = { .w = (sdl_win *)call->w, .run = unexpected_surface_work };
+    request_surface_work(&r);
+    call->result = r.result;
+    return 0;
+}
+
+static void wait_for_surface_request(sdl_win *w, unsigned minimum)
+{
+    Uint64 until = SDL_GetTicks() + 1500;
+    while (SDL_GetTicks() < until) {
+        SDL_LockMutex(g_lock);
+        unsigned pending = 0;
+        for (surface_req *r = w->surface_requests; r; r = r->next)
+            pending++;
+        SDL_UnlockMutex(g_lock);
+        if (pending >= minimum)
+            return;
+        SDL_Delay(1);
+    }
+    assert(!"surface work was not queued");
+}
+
+static void window_events_and_surface_work_lifetime(void)
+{
+    g_loop = SDL_GetCurrentThreadID();
+    g_wake_event = SDL_RegisterEvents(1);
+    assert(g_wake_event);
+    open_req request = { .title = "surface request test", .width = 320, .height = 240 };
+    do_open(&request);
+    sdl_win *w = request.out;
+    assert(w);
+    const Uint32 types[] = { SDL_EVENT_WINDOW_MINIMIZED, SDL_EVENT_WINDOW_RESTORED, SDL_EVENT_WINDOW_DISPLAY_CHANGED };
+    for (unsigned i = 0; i < SDL_arraysize(types); i++) {
+        uint64_t old = __atomic_load_n(&w->head.generation, __ATOMIC_ACQUIRE);
+        SDL_Event event = { .window = { .type = types[i], .windowID = w->id } };
+        window_event(&event);
+        assert(__atomic_load_n(&w->head.generation, __ATOMIC_ACQUIRE) == old + 1);
+    }
+    surface_call call = { .w = &w->head };
+    SDL_Thread *worker = SDL_CreateThread(request_window_surface, "surface request", &call);
+    assert(worker);
+    wait_for_surface_request(w, 1);
+    service_surface_requests();
+    SDL_WaitThread(worker, NULL);
+    assert(call.result == RLVK_ERROR_EXTENSION_NOT_PRESENT && call.surface == 0);
+
+    worker = SDL_CreateThread(request_window_surface, "cancelled surface request", &call);
+    assert(worker);
+    surface_call other = { .w = &w->head };
+    SDL_Thread *secondary = SDL_CreateThread(request_other_surface_work, "cancelled owner work", &other);
+    assert(secondary);
+    wait_for_surface_request(w, 2);
+    sdl_close(&w->head);
+    service_surface_requests();
+    SDL_WaitThread(worker, NULL);
+    SDL_WaitThread(secondary, NULL);
+    assert(call.result == RLVK_ERROR_SURFACE_LOST_KHR && call.surface == 0);
+    assert(other.result == RLVK_ERROR_SURFACE_LOST_KHR);
+}
+
 int main(void)
 {
     assert(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
@@ -783,6 +864,7 @@ int main(void)
     steam_owned_guide_uses_a_hold();
     pad_feedback_lifecycle();
     keep_awake_lifecycle();
+    window_events_and_surface_work_lifetime();
     SDL_DestroyMutex(g_lock);
     SDL_Quit();
     return 0;
