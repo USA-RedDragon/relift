@@ -211,6 +211,9 @@ uint32_t ctr_gsp_reg_read(uint32_t off)
     if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
         return 0;
     uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;
+    /// coverage: 3ds/gpu gpuext:0x10400000
+    if (gx_off == 0)
+        return 0x00010002u | (ctr_p.profile->model == RL_3DS_MODEL_NEW ? 4u : 0u);
     if (gx_off == 0x034u)
         return gpu_irq_flags();
     /// coverage: 3ds/gpu gpuext:0x10400450 gpuext:0x10400454 gpuext:0x10400550 gpuext:0x10400554
@@ -410,7 +413,7 @@ void ctr_gsp_reg_write(uint32_t off, uint32_t v)
             ctr_gsp_irq(CTR_IRQ_P3D);
         return;
     }
-    if (gx_off == 0x034u || gx_off == 0x450u || gx_off == 0x454u || gx_off == 0x550u || gx_off == 0x554u)
+    if (gx_off == 0 || gx_off == 0x034u || gx_off == 0x450u || gx_off == 0x454u || gx_off == 0x550u || gx_off == 0x554u)
         return;
     if (gx_off == 0x478u || gx_off == 0x578u)
         v = (v & ~0x20000u) | (*reg(gx_off) & ~v & 0x20000u);

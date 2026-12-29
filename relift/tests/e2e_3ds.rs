@@ -539,6 +539,15 @@ fn new_model_cxi(exclusive: bool, dev1: bool) -> Vec<u8> {
     report(&mut a, &mut word, 0);
     a.0.push(0xE591_0024);
     report(&mut a, &mut word, 0);
+    service(&mut a, *b"gsp::Gpu", 8, 6);
+    a.0.push(0xEE1D_4F70);
+    a.mov32(0, 4 << 14 | 2);
+    a.mov32(1, PRODUCT_DATA + 0xF0);
+    a.0.extend([0xE584_0180, 0xE584_1184]);
+    reply(&mut a, &mut word, 6, &[0x0004_0080, 0x40_0000, 4], 2);
+    a.mov32(2, PRODUCT_DATA + 0xF0);
+    a.0.extend([0xE592_0000, 0xE200_0004]);
+    report(&mut a, &mut word, 0);
     a.0.push(0xE1A0_0008);
     a.mov32(1, word * 4);
     a.0.extend([0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
@@ -558,6 +567,7 @@ fn new_model_cxi(exclusive: bool, dev1: bool) -> Vec<u8> {
                 "ptm:sysm".into(),
                 "hid:USER".into(),
                 "ir:rst".into(),
+                "gsp::Gpu".into(),
             ],
             flag2: if dev1 { 2 } else { 1 },
             ..Default::default()
@@ -638,6 +648,9 @@ fn check_new_launch(name: &str, exclusive: bool, model: Option<&str>, dev1: bool
         0,
         0x0900_4000,
         0xff64_009c,
+        0x0004_0042,
+        0,
+        4,
     ];
     if dev1 {
         expected[22..25].copy_from_slice(&[7, 0x0b20_0000, 0x02e0_0000]);
@@ -1617,6 +1630,11 @@ fn pdc_clock_program(case: u8) -> Vec<u8> {
     a.mov32(0, 4 << 14 | 2);
     a.mov32(1, RESULT);
     a.0.extend([0xE584_0180, 0xE584_1184]);
+    read(&mut a, 0);
+    eq(&mut a, 0x0001_0002, b'm');
+    write(&mut a, 0, u32::MAX);
+    read(&mut a, 0);
+    eq(&mut a, 0x0001_0002, b'n');
     if case == 1 {
         write(&mut a, 0x474, 0x10701);
         write(&mut a, 0x574, 0x10701);
