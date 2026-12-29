@@ -760,8 +760,60 @@ static int boss_initialize(ctr_call *k)
     if (!k->r.has_pid || (k->cmd[0] != 0x00010082u &&
         (k->cmd[0] != 0x04010082u || k->s->service != &ctr_srv_boss_p || k->cmd[1] || k->cmd[2])))
         return ctr_unsupported(k, "only the calling program's BOSS data is available");
+    if (k->s->state && k->s->state != &ctr_p)
+        return ctr_unsupported(k, "reinitializing a BOSS session with written properties");
     k->s->state = &ctr_p;
     return ctr_reply(k, CTR_OK, 1);
+}
+
+typedef struct boss_properties {
+    uint8_t data[2][4];
+    bool written[2];
+} boss_properties;
+
+static void boss_properties_drop(ctr_obj *o)
+{
+    ctr_session *s = (ctr_session *)o;
+    free(s->state);
+}
+
+static int boss_property(ctr_call *k)
+{
+    bool put = k->r.id == 0x0014u;
+    if (k->s->service != &ctr_srv_boss_u || !k->s->state ||
+        k->cmd[0] != (put ? 0x00140082u : 0x00160082u))
+        return ctr_unsupported(k, "expected an initialized BOSS user session");
+    uint32_t id = k->cmd[1];
+    if (id != 3 && id != 4)
+        return ctr_unsupported(k, "unsupported BOSS property ID");
+    uint8_t bytes[4];
+    if (k->cmd[2] != sizeof bytes || k->r.mapped_count != 1 ||
+        k->r.mapped[0].perm != (put ? 1u : 2u) || k->r.mapped[0].size != sizeof bytes)
+        return ctr_unsupported(k, "expected one matching four-byte BOSS property buffer");
+    uint32_t index = id - 3, addr = k->r.mapped[0].addr;
+    boss_properties *props = k->s->state == &ctr_p ? NULL : k->s->state;
+    if (put) {
+        if (!ctr_read(addr, bytes, sizeof bytes))
+            return ctr_unsupported(k, "unreadable BOSS property buffer");
+        if (!props) {
+            props = calloc(1, sizeof *props);
+            if (!props)
+                return ctr_unsupported(k, "cannot allocate BOSS property state");
+            k->s->state = props;
+            k->s->o.drop = boss_properties_drop;
+        }
+        memcpy(props->data[index], bytes, sizeof bytes);
+        props->written[index] = true;
+    } else {
+        if (!props || !props->written[index])
+            return ctr_unsupported(k, "BOSS property has not been written in this session");
+        if (!ctr_write(addr, props->data[index], sizeof bytes))
+            return ctr_unsupported(k, "unwritable BOSS property buffer");
+        k->cmd[2] = sizeof bytes;
+    }
+    ctr_reply(k, CTR_OK, put ? 1u : 2u);
+    ctr_reply_mapped(k, 0);
+    return 0;
 }
 
 /** @brief https://3dbrew.org/wiki/BOSSU:CancelTask and https://3dbrew.org/wiki/BOSSU:GetTaskState.
@@ -772,7 +824,7 @@ static int boss_missing_task(ctr_call *k, uint32_t normal)
 {
     uint32_t n = k->cmd[1];
     uint8_t end;
-    if (k->s->state != &ctr_p || k->r.mapped_count != 1 ||
+    if (!k->s->state || k->r.mapped_count != 1 ||
         k->r.mapped[0].perm != 1 || n < 2 || n != k->r.mapped[0].size ||
         !ctr_read(k->r.mapped[0].addr + n - 1, &end, 1) || end)
         return ctr_unsupported(k, "expected an initialized BOSS session and terminated task ID");
@@ -832,7 +884,7 @@ static int boss_query_task(ctr_call *k)
 static int boss_query_data(ctr_call *k)
 {
     uint32_t h = k->cmd[0], normal = 0, size = 0;
-    if (k->s->service != &ctr_srv_boss_u || k->s->state != &ctr_p)
+    if (k->s->service != &ctr_srv_boss_u || !k->s->state)
         return ctr_ipc_unknown(k->c, k->s, h);
     switch (h) {
     case 0x002700C2u: {
@@ -873,12 +925,12 @@ static int boss_query_data(ctr_call *k)
  * No SpotPass content has been downloaded for the current program. */
 static int boss_delete_data(ctr_call *k)
 {
-    if (k->s->state != &ctr_p || k->cmd[0] != 0x00260040u)
+    if (!k->s->state || k->cmd[0] != 0x00260040u)
         return ctr_unsupported(k, "expected an initialized BOSS session and one NS data ID");
     return ctr_reply(k, 0xC8A0F843u, 1);
 }
 
-/// coverage: 3ds/ipc boss:U:0x0001 boss:U:0x000C boss:U:0x001E boss:U:0x0020 boss:U:0x0026
+/// coverage: 3ds/ipc boss:U:0x0001 boss:U:0x000C boss:U:0x0014 boss:U:0x0016 boss:U:0x001E boss:U:0x0020 boss:U:0x0026
 /// coverage: 3ds/ipc boss:U:0x0019 boss:U:0x001A boss:U:0x001B boss:U:0x0021 boss:U:0x0022 boss:U:0x0023 boss:U:0x0024 boss:U:0x0025 boss:U:0x0034
 /// coverage: 3ds/ipc boss:U:0x0027 boss:U:0x0028 boss:U:0x002A boss:U:0x002C boss:U:0x002D
 static const ctr_cmd boss_cmds[] = {
@@ -886,6 +938,8 @@ static const ctr_cmd boss_cmds[] = {
     { 0x0002, "SetStorageInfo", NULL },
     { 0x000B, "RegisterTask", NULL },
     { 0x000C, "UnregisterTask", boss_task },
+    { 0x0014, "SendProperty", boss_property },
+    { 0x0016, "ReceiveProperty", boss_property },
     { 0x0019, "GetTaskInterval", boss_query_task },
     { 0x001A, "GetTaskCount", boss_query_task },
     { 0x001B, "GetTaskServiceStatus", boss_query_task },

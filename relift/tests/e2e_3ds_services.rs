@@ -440,6 +440,201 @@ fn a_synthetic_3dsx_lists_and_reads_its_romfs_writes_the_sd_card_and_sees_start_
     assert_eq!(left, 0, "{err}");
 }
 
+fn boss_check(a: &mut Asm, d: &mut Data, offset: u32, wanted: u32) {
+    a.ldr(0, 5, 0x80 + offset);
+    a.ldr(1, 4, d.slot(wanted));
+    a.emit(0xE150_0001);
+    a.branch(1, false, "fail");
+}
+
+fn boss_prop(a: &mut Asm, d: &mut Data, session: u32, id: u32, value: u32, put: bool) {
+    let buffer = d.words(&[if put { value } else { 0xF1E2_D3C4 }, 0xABCD_EF01]);
+    let desc = if put { 0x4A } else { 0x4C };
+    let op = if put { 0x0014 } else { 0x0016 };
+    let cmd = d.words(&[(op << 16) | 0x82, id, 4, desc, buffer]);
+    a.send(session, d.slot(cmd), 5);
+    boss_check(a, d, 0, (op << 16) | if put { 0x42 } else { 0x82 });
+    boss_check(a, d, 4, 0);
+    if !put {
+        boss_check(a, d, 8, 4);
+    }
+    let offset = if put { 8 } else { 12 };
+    boss_check(a, d, offset, desc);
+    boss_check(a, d, offset + 4, buffer);
+    a.ldr(0, 4, buffer - DATA);
+    a.ldr(1, 4, d.slot(value));
+    a.emit(0xE150_0001);
+    a.branch(1, false, "fail");
+    a.ldr(0, 4, buffer - DATA + 4);
+    a.ldr(1, 4, d.slot(0xABCD_EF01));
+    a.emit(0xE150_0001);
+    a.branch(1, false, "fail");
+}
+
+fn boss_property_probe(rejected: Option<(u32, u32, u32)>) -> Vec<u8> {
+    let mut d = Data::default();
+    let srv = d.put(b"srv:\0");
+    let name = name_words("boss:U");
+    let open = d.words(&[0x0005_0100, name[0], name[1], 6, 0]);
+    let init = d.words(&[0x0001_0082, 0, 0, 0x20, 0]);
+    let ready = d.put(b"BOSS READY\n");
+    let values = d.put(b"BOSS VALUES OK\n");
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, d.slot(srv));
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    for reg in [7, 8] {
+        a.send(6, d.slot(open), 5);
+        boss_check(&mut a, &mut d, 4, 0);
+        a.ldr(reg, 5, 0x8C);
+        a.send(reg, d.slot(init), 5);
+        boss_check(&mut a, &mut d, 0, 0x0001_0040);
+        boss_check(&mut a, &mut d, 4, 0);
+    }
+    a.emit(0xE157_0008);
+    a.branch(0, false, "fail");
+    a.ldr(0, 4, d.slot(ready));
+    a.mov(1, 11);
+    a.svc(0x3D);
+    for (session, id, value, put) in [
+        (7, 3, 60, true),
+        (7, 4, 0x1234_5678, true),
+        (8, 3, 120, true),
+        (7, 3, 60, false),
+        (7, 4, 0x1234_5678, false),
+        (8, 3, 120, false),
+    ] {
+        boss_prop(&mut a, &mut d, session, id, value, put);
+    }
+    a.ldr(0, 4, d.slot(values));
+    a.mov(1, 15);
+    a.svc(0x3D);
+    if let Some((op, id, size)) = rejected {
+        let buffer = d.space(8);
+        let perm = if op == 0x0014 { 0xA } else { 0xC };
+        let cmd = d.words(&[(op << 16) | 0x82, id, size, size << 4 | perm, buffer]);
+        a.send(8, d.slot(cmd), 5);
+    }
+    a.svc(0x03);
+    a.label("fail");
+    a.mov(0, 1);
+    a.svc(0x3C);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    d.align();
+    x3dsx(&X3dsxSpec {
+        code: a.finish(),
+        data: d
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        ..Default::default()
+    })
+}
+
+fn check_boss_property_probe(label: &str, rejected: Option<(u32, u32, u32)>, reason: &str) {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch(label);
+    let project = root.join("probe");
+    std::fs::create_dir_all(&project).expect("create project");
+    let image = root.join("probe.3dsx");
+    relift_cache::write_if_changed(&image, &boss_property_probe(rejected))
+        .expect("write authored fixture");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("input path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains(", 0 not lifted"),
+        "{err}"
+    );
+    let host = cache.join("projects/probe/build/host");
+    let out = relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .output()
+        .expect("run lifted BOSS probe");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("BOSS READY"), "{stdout}\n{stderr}");
+    assert!(stdout.contains("BOSS VALUES OK"), "{stdout}\n{stderr}");
+    if let Some((op, _, _)) = rejected {
+        let command = if op == 0x0014 {
+            "SendProperty"
+        } else {
+            "ReceiveProperty"
+        };
+        let stop =
+            format!("service boss:U: command 0x{op:04x} ({command}): {reason} is not implemented");
+        assert_eq!(out.status.code(), Some(70), "{stdout}\n{stderr}");
+        assert!(stderr.contains(&stop), "{stdout}\n{stderr}");
+    } else {
+        assert!(out.status.success(), "{stdout}\n{stderr}");
+    }
+}
+
+#[test]
+fn lifted_boss_properties_round_trip_between_independent_sessions() {
+    check_boss_property_probe("3ds-boss-property-roundtrip", None, "");
+}
+
+#[test]
+fn lifted_boss_properties_stop_for_an_unsupported_id() {
+    check_boss_property_probe(
+        "3ds-boss-property-id",
+        Some((0x0014, 2, 4)),
+        "unsupported BOSS property ID",
+    );
+}
+
+#[test]
+fn lifted_boss_properties_stop_for_an_unsupported_size() {
+    check_boss_property_probe(
+        "3ds-boss-property-size",
+        Some((0x0014, 3, 8)),
+        "expected one matching four-byte BOSS property buffer",
+    );
+}
+
+#[test]
+fn lifted_boss_properties_stop_when_not_written_in_that_session() {
+    check_boss_property_probe(
+        "3ds-boss-property-unwritten",
+        Some((0x0016, 4, 4)),
+        "BOSS property has not been written in this session",
+    );
+}
+
 fn camera_idle_status_probe() -> Vec<u8> {
     let mut d = Data::default();
     let port = d.put(b"srv:\0");
