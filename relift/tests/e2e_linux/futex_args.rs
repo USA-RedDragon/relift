@@ -135,6 +135,115 @@ fn aio_wait_destroy_matches_linux() {
     check_aio_wait("aio-wait-destroy", "-DDESTROY_WAIT");
 }
 
+fn check_aio_wait_abi(name: &str, target: &str, flags: &[&str]) {
+    let (Some(clang), Some(lld)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("ld.lld"),
+    ) else {
+        relift_build::skip_test("no clang with ld.lld on PATH");
+        return;
+    };
+    let root = super::tiny::scratch(name);
+    let source = root.join("fixture.c");
+    let native = root.join("native");
+    let image = root.join("fixture");
+    relift_cache::write_if_changed(&source, include_bytes!("aio-wait-abi.c")).unwrap();
+    super::link_freestanding(&clang, &lld, &source, &native, &["-mno-sse"], &[]);
+    let oracle = relift_proc::command(&native).output().unwrap();
+    assert_eq!(oracle.status.code(), Some(0), "{name} native: {oracle:?}");
+    let target = format!("--target={target}");
+    let args: Vec<_> = std::iter::once(target.as_str())
+        .chain(flags.iter().copied())
+        .collect();
+    super::link_freestanding(&clang, &lld, &source, &image, &args, &["--no-relax"]);
+    let (exe, _) = super::built(
+        &root.join("project"),
+        &image,
+        root.join("cache").to_str().unwrap(),
+        (false, false, true),
+        None,
+    );
+    let out = relift_proc::command(exe).output().unwrap();
+    assert_eq!(out.status.code(), oracle.status.code(), "{name}: {out:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+macro_rules! aio_wait_abi {
+    ($name:ident, $target:literal $(, $flag:literal)* $(,)?) => {
+        #[test]
+        fn $name() {
+            check_aio_wait_abi(stringify!($name), $target, &[$($flag),*]);
+        }
+    };
+}
+
+aio_wait_abi!(
+    aio_wait_abi_arm,
+    "armv6-linux-gnueabi",
+    "-marm",
+    "-mfloat-abi=soft"
+);
+aio_wait_abi!(aio_wait_abi_arm64, "aarch64-linux-gnu");
+aio_wait_abi!(aio_wait_abi_i386, "i386-linux-gnu", "-mno-sse");
+aio_wait_abi!(aio_wait_abi_ppc32, "powerpc-linux-gnu");
+aio_wait_abi!(
+    aio_wait_abi_rv64,
+    "riscv64-linux-gnu",
+    "-march=rv64im",
+    "-mabi=lp64"
+);
+
+macro_rules! aio_wait_mips {
+    ($name:ident, $target:literal, $abi:literal, $cpu:literal) => {
+        aio_wait_abi!(
+            $name,
+            $target,
+            $abi,
+            $cpu,
+            "-mno-abicalls",
+            "-msoft-float",
+            "-G0"
+        );
+    };
+}
+
+aio_wait_mips!(
+    aio_wait_abi_o32_be,
+    "mips-linux-gnu",
+    "-mabi=32",
+    "-march=mips32r2"
+);
+aio_wait_mips!(
+    aio_wait_abi_o32_le,
+    "mipsel-linux-gnu",
+    "-mabi=32",
+    "-march=mips32r2"
+);
+aio_wait_mips!(
+    aio_wait_abi_n32_be,
+    "mips64-linux-gnu",
+    "-mabi=n32",
+    "-march=mips64r2"
+);
+aio_wait_mips!(
+    aio_wait_abi_n32_le,
+    "mips64el-linux-gnu",
+    "-mabi=n32",
+    "-march=mips64r2"
+);
+aio_wait_mips!(
+    aio_wait_abi_n64_be,
+    "mips64-linux-gnu",
+    "-mabi=64",
+    "-march=mips64r2"
+);
+aio_wait_mips!(
+    aio_wait_abi_n64_le,
+    "mips64el-linux-gnu",
+    "-mabi=64",
+    "-march=mips64r2"
+);
+
 #[test]
 fn aio_lifetime_matches_linux() {
     check_static("aio-lifetime", include_bytes!("aio-lifetime.c"), "-mno-sse");
