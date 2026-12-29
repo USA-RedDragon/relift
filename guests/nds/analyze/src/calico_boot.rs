@@ -21,6 +21,7 @@ struct Arm9<'a> {
     crt0: &'a [u8],
     trampoline: u32,
     startup: u32,
+    relocated: bool,
 }
 
 fn arm9(entry: u32, base: u32, image: &[u8]) -> Option<Arm9<'_>> {
@@ -61,22 +62,39 @@ fn arm9(entry: u32, base: u32, image: &[u8]) -> Option<Arm9<'_>> {
         return None;
     }
     let src = word(boot, 0xec)?;
-    let trampoline = word(boot, 0xf0)?;
+    let dst = word(boot, 0xf0)?;
     let end = word(boot, 0xf4)?;
+    let trampoline = word(boot, 0x190)?;
     let startup = word(boot, 0x194)?;
-    let size = end.checked_sub(trampoline)?;
-    if src != entry.checked_add(0x198)?
-        || trampoline != 0x0200_1000
-        || word(boot, 0x190)? != trampoline
-        || !(trampoline..end).contains(&startup)
-        || (startup | src | trampoline) & 3 != 0
-        || size == 0
-        || size > 0x1000
-        || size & 31 != 0
-    {
+    let inline = entry.checked_add(0x198)?;
+    if (startup | trampoline) & 3 != 0 {
         return None;
     }
-    let off = src.checked_sub(base)? as usize;
+    let (origin, size, relocated) = if src == inline && dst == 0x0200_1000 && trampoline == dst {
+        let size = end.checked_sub(dst)?;
+        if !(dst..end).contains(&startup) || size > 0x1000 || size & 31 != 0 {
+            return None;
+        }
+        (src, size, true)
+    } else {
+        let dtcm = word(boot, 0x170)?;
+        if trampoline != inline
+            || src != dtcm
+            || dst != dtcm
+            || dtcm & 0x3fff != 0
+            || dtcm >> 24 != 0x02
+            || end != dtcm.checked_add(32)?
+            || !matches(boot, 0x48, &[0xe59f_0120, 0xe380_000a, 0xee09_0f11])
+        {
+            return None;
+        }
+        let size = startup.checked_sub(inline)?.checked_add(4)?;
+        if size > 0x1000 {
+            return None;
+        }
+        (inline, size, false)
+    };
+    let off = origin.checked_sub(base)? as usize;
     let crt0 = image.get(off..off.checked_add(size as usize)?)?;
     let report = early_report(entry, boot, false);
     let reset = report.functions.get(&at_copy(entry, 0))?;
@@ -92,6 +110,7 @@ fn arm9(entry: u32, base: u32, image: &[u8]) -> Option<Arm9<'_>> {
         crt0,
         trampoline,
         startup,
+        relocated,
     })
 }
 
@@ -100,7 +119,7 @@ pub(super) fn arm9_crt0(s: &StaticUnit<'_>) -> Option<(u32, Vec<u8>)> {
         return None;
     }
     let b = arm9(s.entry, s.base, &s.image)?;
-    Some((b.trampoline, b.crt0.to_vec()))
+    b.relocated.then(|| (b.trampoline, b.crt0.to_vec()))
 }
 
 pub(super) fn arm9_roots(u: &Unit, platform: &Nds<'_>) -> Option<Vec<Loc>> {
@@ -188,9 +207,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn startup_copy_windows_must_be_reachable_from_reset() {
-        let entry = 0x0201_2000;
+    fn boot_image(entry: u32) -> Vec<u8> {
         let trampoline = 0x0200_1000;
         let mut image: Vec<_> = (0..0x78)
             .flat_map(|_| 0xE1A0_0000u32.to_le_bytes())
@@ -248,8 +265,35 @@ mod tests {
                 trampoline,
             ],
         );
+        image
+    }
+
+    #[test]
+    fn startup_copy_windows_must_be_reachable_from_reset() {
+        let entry = 0x0201_2000;
+        let mut image = boot_image(entry);
         assert!(arm9(entry, entry, &image).is_some());
         put(&mut image, 0x2c, &[0xea00_0053]);
+        assert!(arm9(entry, entry, &image).is_none());
+    }
+
+    #[test]
+    fn in_place_crt0_retains_early_itcm_code_identity() {
+        let entry = 0x0200_0000;
+        let mut image = boot_image(entry);
+        let dtcm = 0x02ff_0000;
+        let startup = entry + 0x1c0;
+        let sync = ARM9_LOW_IRQ_MIRROR - ARM9_LOW_IRQ;
+        put(&mut image, 0x48, &[0xe59f_0120, 0xe380_000a, 0xee09_0f11]);
+        put(&mut image, 0xec, &[dtcm, dtcm, dtcm + 0x20]);
+        put(&mut image, 0xf8, &[0xe3a0_006d, 0xe12f_ff1e]);
+        put(&mut image, 0x170, &[dtcm]);
+        put(&mut image, 0x190, &[entry + 0x198, startup]);
+        put(&mut image, 0x1c0, &[0xe12f_ff1e]);
+        let boot = arm9(entry, entry, &image).expect("recognize in-place CRT0 after the sync copy");
+        let report = early_report(entry, boot.boot, true);
+        assert!(report.functions.contains_key(&at_copy(sync, 1)));
+        put(&mut image, 0xec, &[dtcm + 4, dtcm, dtcm + 0x20]);
         assert!(arm9(entry, entry, &image).is_none());
     }
 }
