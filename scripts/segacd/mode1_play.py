@@ -56,7 +56,7 @@ def check_motion(reports, verdict, motion):
             return "not run: stale CDD packet"
         if not irq:
             return "not run: missing CDD interrupt"
-        if (advancing, held) != (moving, not moving):
+        if (advancing, held) != ((0, 0) if moving == 'reverse' else (moving, not moving)):
             return "fail"
     return verdict
 
