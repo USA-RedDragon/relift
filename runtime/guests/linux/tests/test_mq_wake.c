@@ -680,6 +680,103 @@ TEST(mq_wake_mips_sysv_semaphore_control)
 }
 #endif
 
+#if defined(RL_MQ_MIPS)
+static uint32_t sysv_msgget_nr(void)
+{
+    const mq_abi *abi = queue_abi();
+    return abi->open == 4271 ? 4399 : abi->open == 6234 ? 6066 : 5066;
+}
+
+TEST(mq_wake_mips_sysv_keyed_lookup)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t get = sysv_msgget_nr();
+    const uint64_t key = 0x8badf00d;
+    uint64_t lookup[6] = { key }, create[6] = { key, 03600 };
+    CHECK_EQ(lx_arch_syscall(c, mem, get, lookup), -L_ENOENT);
+    int64_t id = lx_arch_syscall(c, mem, get, create);
+    CHECK(id >= 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, get, lookup), id);
+    CHECK_EQ(lx_arch_syscall(c, mem, get, (uint64_t[6]){ key, 01600 }), id);
+    CHECK_EQ(lx_arch_syscall(c, mem, get, create), -L_EEXIST);
+    CHECK_EQ(lx_arch_syscall(c, mem, get + 3, (uint64_t[6]){ (uint64_t)id }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, get, lookup), -L_ENOENT);
+    drop_dir();
+}
+
+static void removed_while_waiting(bool send)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t get = sysv_msgget_nr();
+    int64_t id = lx_arch_syscall(c, mem, get, (uint64_t[6]){ 0, 0600 });
+    CHECK(id >= 0);
+    uint64_t q = (uint64_t)id, ds = NAME + 512;
+    uint64_t a[6] = { q, NAME, 1 };
+    CHECK(lx_put_longs(NAME, (int64_t[1]){ 1 }, 1));
+    if (send) {
+        uint32_t ver = get == 4399 ? 0 : 0x100;
+        CHECK_EQ(lx_arch_syscall(c, mem, get + 3, (uint64_t[6]){ q, ver | 2, ds }), 0);
+        CHECK(lx_put_longs(ds + (lx_arch_word == 4 ? 68 : 88), (int64_t[1]){ 1 }, 1));
+        CHECK_EQ(lx_arch_syscall(c, mem, get + 3, (uint64_t[6]){ q, ver | 1, ds }), 0);
+        CHECK_EQ(lx_arch_syscall(c, mem, get + 1, a), 0);
+    } else if (get == 4399) {
+        lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+        CHECK(lx_put_u32(lx_arch_sp(c) + 16, 0));
+    }
+    peer.ctx = c;
+    peer.fd = q;
+    peer.buffer = 0;
+    peer.nr = get + 3;
+    peer.result = -1;
+    peer.unlocks = 1;
+    lx_arch_sys_restart(c, get + (send ? 1 : 2), a);
+    alarm(3);
+    CHECK_EQ(lx_syscall_entry(c, mem), RL_OK);
+    alarm(0);
+    CHECK_EQ(peer.result, 0);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], 36);
+    drop_dir();
+}
+
+TEST(mq_wake_mips_sysv_removed_sender) { removed_while_waiting(true); }
+TEST(mq_wake_mips_sysv_removed_receiver) { removed_while_waiting(false); }
+
+TEST(mq_wake_mips_sysv_queue_capacity)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    uint32_t get = sysv_msgget_nr();
+    uint32_t ver = get == 4399 ? 0 : 0x100;
+    uint64_t create[6] = { 0, 0600 }, info[6] = { 0, ver | 3, NAME };
+    CHECK_EQ(lx_arch_syscall(c, mem, get + 3, info), 0);
+    uint32_t cap;
+    CHECK(lx_get_u32(NAME + 16, &cap));
+    CHECK_EQ(cap, 32000);
+    int64_t last = -1;
+    for (uint32_t i = 0; i < cap; ++i) {
+        last = lx_arch_syscall(c, mem, get, create);
+        CHECK(last >= 0);
+    }
+    CHECK_EQ(lx_arch_syscall(c, mem, get, create), -L_ENOSPC);
+    info[1] = ver | 12;
+    CHECK_EQ(lx_arch_syscall(c, mem, get + 3, info), cap - 1);
+    uint32_t used;
+    CHECK(lx_get_u32(NAME, &used) && used == cap);
+    uint64_t q = (uint64_t)last;
+    CHECK(lx_put_longs(NAME, (int64_t[1]){ 7 }, 1));
+    CHECK_EQ(lx_arch_syscall(c, mem, get + 1, (uint64_t[6]){ q, NAME, 1, 04000 }), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, get + 3, (uint64_t[6]){ q }), 0);
+    CHECK(lx_arch_syscall(c, mem, get, create) >= 0);
+    drop_dir();
+}
+#endif
+
 TEST(mq_wake_sender) { wake(true, false); }
 TEST(mq_wake_receiver) { wake(false, false); }
 TEST(mq_wake_sender_time64)

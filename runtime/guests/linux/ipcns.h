@@ -20,7 +20,8 @@
 
 /** @brief The capacities of the namespace: the most objects of each kind, records and waiters. */
 enum {
-    NS_MSGMNI = 256,
+    NS_MSG_INLINE = 256,
+    NS_MSGMNI = 32000,
     NS_SEMMNI = 256,
     NS_SHMMNI = 256,
     NS_MQMAX = 256,
@@ -194,7 +195,7 @@ typedef struct ipc_ns {
     uint32_t heap_free;
     uint32_t serial;
     ns_ids ids[3];
-    ns_msq msq[NS_MSGMNI];
+    ns_msq msq[NS_MSG_INLINE];
     ns_sema sem[NS_SEMMNI];
     ns_shm shm[NS_SHMMNI];
     ns_mq mq[NS_MQMAX];
@@ -238,6 +239,8 @@ int32_t ns_pid(void);
 
 /** @brief Under the lock: the permission record of object idx of kind, NULL when idx is out of range. */
 ns_perm *ns_perm_at(int kind, uint32_t idx);
+/** @brief Under the lock: a validated queue index in the original table or the extension after the heap. */
+ns_msq *ns_msg_at(ipc_ns *ns, uint32_t idx);
 /** @brief The capacity of kind. */
 uint32_t ns_cap(int kind);
 /** @brief Under the lock: the index of the live object of kind with key, -1 for none. */

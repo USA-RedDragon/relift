@@ -37,6 +37,16 @@ static bool g_dirty;
 
 static size_t head_bytes(void) { return (sizeof(ipc_ns) + 4095) / 4096 * 4096; }
 
+#define MSG_EXTENSION_BYTES ((NS_MSGMNI - NS_MSG_INLINE) * sizeof(ns_msq))
+
+ns_msq *ns_msg_at(ipc_ns *ns, uint32_t idx)
+{
+    if (idx < NS_MSG_INLINE)
+        return &ns->msq[idx];
+    ns_msq *extra = (ns_msq *)(void *)((uint8_t *)ns + head_bytes() + NS_HEAP_BYTES);
+    return &extra[idx - NS_MSG_INLINE];
+}
+
 static uint8_t *heap(void) { return (uint8_t *)g_ns + head_bytes(); }
 
 static hblk *blk(uint32_t g) { return (hblk *)(heap() + (size_t)g * GRAN); }
@@ -120,6 +130,7 @@ void ns_free(uint32_t off)
 static void ns_init(void)
 {
     memset(g_ns, 0, sizeof *g_ns);
+    memset(ns_msg_at(g_ns, NS_MSG_INLINE), 0, MSG_EXTENSION_BYTES);
     for (int k = 0; k < 3; k++)
         g_ns->ids[k].last_idx = -1;
     g_ns->size = (uint32_t)sizeof *g_ns;
@@ -141,7 +152,7 @@ static int64_t ns_open(void)
     snprintf(path, sizeof path, "%s/ns-1", g_dir);
     void *base = NULL;
     int fd = -1;
-    r = hmx_ns_map(path, head_bytes() + NS_HEAP_BYTES, &fd, &base);
+    r = hmx_ns_map(path, head_bytes() + NS_HEAP_BYTES + MSG_EXTENSION_BYTES, &fd, &base);
     if (r < 0)
         return r;
     g_fd = fd;
@@ -309,7 +320,7 @@ ns_perm *ns_perm_at(int kind, uint32_t idx)
     if (idx >= ns_cap(kind))
         return NULL;
     switch (kind) {
-    case NS_MSG: return &g_ns->msq[idx].p;
+    case NS_MSG: return &ns_msg_at(g_ns, idx)->p;
     case NS_SEM: return &g_ns->sem[idx].p;
     default: return &g_ns->shm[idx].p;
     }

@@ -248,7 +248,7 @@ static int64_t msq_create(ipc_ns *ns, int32_t key, int flg, uint64_t arg)
     int64_t idx = ns_add(NS_MSG, key, (uint32_t)flg & 0777);
     if (idx < 0)
         return idx;
-    ns_msq *q = &ns->msq[idx];
+    ns_msq *q = ns_msg_at(ns, (uint32_t)idx);
     q->stime = q->rtime = 0;
     q->ctime = ns_now();
     q->cbytes = q->qnum = 0;
@@ -304,7 +304,7 @@ static int64_t do_msgsnd(int32_t id, uint64_t msgp, int64_t sz, int flg)
         goto out;
     }
     for (;;) {
-        ns_msq *q = &ns->msq[idx];
+        ns_msq *q = ns_msg_at(ns, (uint32_t)idx);
         if (!ns_perms_ok(&q->p, S_IWUGO)) {
             r = -L_EACCES;
             goto out;
@@ -335,7 +335,7 @@ static int64_t do_msgsnd(int32_t id, uint64_t msgp, int64_t sz, int flg)
         r = -L_ENOMEM;
         goto out;
     }
-    ns_msq *q = &ns->msq[idx];
+    ns_msq *q = ns_msg_at(ns, (uint32_t)idx);
     msg_node *m = node(off);
     m->type = mtype;
     m->len = (uint64_t)sz;
@@ -417,7 +417,7 @@ static int64_t do_msgrcv(int32_t id, uint64_t msgp, int64_t bufsz, int64_t typ, 
         return idx;
     }
     for (;;) {
-        ns_msq *q = &ns->msq[idx];
+        ns_msq *q = ns_msg_at(ns, (uint32_t)idx);
         if (!ns_perms_ok(&q->p, S_IRUGO)) {
             r = -L_EACCES;
             goto out;
@@ -484,12 +484,13 @@ out:
 /** @brief Frees a message queue's messages and the queue. */
 static void freeque(ipc_ns *ns, uint32_t idx)
 {
-    for (uint32_t m = ns->msq[idx].head; m;) {
+    ns_msq *q = ns_msg_at(ns, idx);
+    for (uint32_t m = q->head; m;) {
         uint32_t next = node(m)->next;
         ns_free(m);
         m = next;
     }
-    ns->msq[idx].head = ns->msq[idx].tail = 0;
+    q->head = q->tail = 0;
     ns_remove(NS_MSG, idx);
 }
 
@@ -602,11 +603,13 @@ static int64_t do_msgctl(int32_t id, int32_t cmd, uint64_t buf, int ctl, bool v6
         int32_t info[8];
         bool full = exact == MSG_INFO;
         uint64_t hdrs = 0, bytes = 0;
-        for (uint32_t i = 0; i < NS_MSGMNI; i++)
-            if (ns->msq[i].p.used) {
-                hdrs += ns->msq[i].qnum;
-                bytes += ns->msq[i].cbytes;
+        for (uint32_t i = 0; i < NS_MSGMNI; i++) {
+            const ns_msq *q = ns_msg_at(ns, i);
+            if (q->p.used) {
+                hdrs += q->qnum;
+                bytes += q->cbytes;
             }
+        }
         info[0] = full ? (int32_t)ns->ids[NS_MSG].in_use : 512000;
         info[1] = full ? (int32_t)(hdrs > 0x7fffffff ? 0x7fffffff : hdrs) : NS_MSGMNB;
         info[2] = NS_MSGMAX;
@@ -634,7 +637,7 @@ static int64_t do_msgctl(int32_t id, int32_t cmd, uint64_t buf, int ctl, bool v6
             ns_unlock();
             return idx;
         }
-        ns_msq q = ns->msq[idx];
+        ns_msq q = *ns_msg_at(ns, (uint32_t)idx);
         int64_t r = exact == IPC_STAT ? 0 : ns_id(NS_MSG, (uint32_t)idx);
         ns_unlock();
         return put_msqid(buf, lay, &q) ? r : -L_EFAULT;
@@ -650,10 +653,11 @@ static int64_t do_msgctl(int32_t id, int32_t cmd, uint64_t buf, int ctl, bool v6
         }
         WITH_LOCK(ns, e);
         int64_t idx = ns_obtain(NS_MSG, id);
+        ns_msq *q = idx < 0 ? NULL : ns_msg_at(ns, (uint32_t)idx);
         int64_t r = 0;
         if (idx < 0)
             r = idx;
-        else if (!ns_owner_ok(&ns->msq[idx].p))
+        else if (!ns_owner_ok(&q->p))
             r = -L_EPERM;
         else if (exact == IPC_RMID)
             freeque(ns, (uint32_t)idx);
@@ -661,9 +665,9 @@ static int64_t do_msgctl(int32_t id, int32_t cmd, uint64_t buf, int ctl, bool v6
             r = -L_EINVAL;
         else if (qbytes > NS_MSGMNB && !lx_cred_capable(CAP_SYS_RESOURCE))
             r = -L_EPERM;
-        else if ((r = update_perm(&ns->msq[idx].p, s)) == 0) {
-            ns->msq[idx].qbytes = lay == LAY_OLD || lay == LAY_32 || lay == LAY_PPC ? (uint32_t)qbytes : qbytes;
-            ns->msq[idx].ctime = ns_now();
+        else if ((r = update_perm(&q->p, s)) == 0) {
+            q->qbytes = lay == LAY_OLD || lay == LAY_32 || lay == LAY_PPC ? (uint32_t)qbytes : qbytes;
+            q->ctime = ns_now();
             ns_changed();
         }
         ns_unlock();

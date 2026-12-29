@@ -257,7 +257,7 @@ TEST(msgctl_sets_reports_and_removes_queues_with_the_kernels_limits)
     CHECK_EQ(rd32(m + 0x200 + 20), 0600);
     int64_t mx = sys(c, NR_msgctl, 0, 3, m + 0x400, 0, 0, 0);
     CHECK_EQ(mx, id % 32768);
-    const int32_t want[8] = { 512000, 16384, 8192, 16384, 256, 16, 16384, 65535 };
+    const int32_t want[8] = { 512000, 16384, 8192, 16384, 32000, 16, 16384, 65535 };
     for (int i = 0; i < 8; i++)
         CHECK_EQ(rd32(m + 0x400 + 4 * (uint64_t)i), want[i]);
     wr64(m + 0x800, 3);
