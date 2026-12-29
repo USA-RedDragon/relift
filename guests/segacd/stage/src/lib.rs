@@ -411,7 +411,7 @@ fn push_sub_versions<'a>(versions: &mut Versions, code: impl Iterator<Item = (u3
 fn sub_versions(
     bios: &Bios,
     sp: &LoadedCode,
-    later: Option<&LoadedCode>,
+    later: &[LoadedCode],
     mode1: bool,
 ) -> (Versions, u32) {
     let mut versions = Versions::default();
@@ -461,7 +461,7 @@ fn launcher(
     p: &Project,
     media: (Option<&str>, usize),
     id: &str,
-    (ip, sub_code_end, later): (&LoadedCode, u32, Option<&LoadedCode>),
+    (ip, sub_code_end, later): (&LoadedCode, u32, &[LoadedCode]),
     (main, sub): (&Versions, &Versions),
     z80: bool,
 ) -> String {
@@ -477,8 +477,8 @@ fn launcher(
     };
     let z80_unit = if z80 { "&rl_unit_md_z80" } else { "NULL" };
     let main_code_end = ip.end();
-    let later_base = later.map_or(0, |p| p.base);
-    let later_end = later.map_or(0, LoadedCode::end);
+    let later_base = later.first().map_or(0, |p| p.base);
+    let later_end = later.last().map_or(0, LoadedCode::end);
     let main_code = versions_c(main, "main_code", &|_| "rl_unit_segacd_main".into());
     let sub_code = versions_c(sub, "sub_code", &|v| {
         if v.blob == 1 {
@@ -621,13 +621,18 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
         bios.report.boot_notes.push(note.clone());
     }
     let main_code = Versions::build(&ip.found(&bios.report.main.instructions), &AllBytes);
-    let later = bios.report.later_sub.as_ref().map(|p| LoadedCode {
-        bytes: p.bytes.clone(),
-        base: p.load.destination().addr as u32,
-        entry: p.entry,
-        note: None,
-    });
-    let (sub_code, sub_code_end) = sub_versions(&bios, &sp, later.as_ref(), p.mode1.is_some());
+    let later: Vec<_> = bios
+        .report
+        .later_sub
+        .iter()
+        .map(|p| LoadedCode {
+            bytes: p.bytes.clone(),
+            base: p.load.destination().addr as u32,
+            entry: p.entry,
+            note: None,
+        })
+        .collect();
+    let (sub_code, sub_code_end) = sub_versions(&bios, &sp, &later, p.mode1.is_some());
     if p.mode1.is_none() {
         let report = bios.report.summary();
         relift_cache::write_if_changed(&out.join("bios-discovery.txt"), report.as_bytes())?;
@@ -703,7 +708,7 @@ fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxE
                 &p,
                 (disc_name.as_deref(), cart.len()),
                 &id,
-                (&ip, sub_code_end, later.as_ref()),
+                (&ip, sub_code_end, &later),
                 (&main_code, &sub_code),
                 has_z80,
             ),

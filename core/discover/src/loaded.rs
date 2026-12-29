@@ -91,6 +91,17 @@ impl<S> LoadRange<S> {
         self.destination.addr..self.destination.addr + self.size
     }
 
+    /// Whether two loads share any destination byte in the same CPU memory mapping.
+    #[must_use]
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let a = self.destination;
+        let b = other.destination;
+        a.cpu == b.cpu
+            && a.memory == b.memory
+            && a.addr < other.destination_range().end
+            && b.addr < self.destination_range().end
+    }
+
     /// Binds a proved reachable transfer within this load and in the same mapping.
     /// The caller is responsible for ordering, alignment, and intervening writes.
     #[must_use]

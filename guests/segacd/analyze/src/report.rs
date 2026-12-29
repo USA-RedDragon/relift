@@ -265,8 +265,8 @@ pub struct Report {
     pub rounds: u32,
     /// Unusual disc boot metadata and why it was accepted or left unlifted.
     pub boot_notes: Vec<String>,
-    /// One disjoint later load, when the Sub loader proved it.
-    pub later_sub: Option<LaterProgram>,
+    /// Disjoint later loads proved by the Sub loader, ordered by destination.
+    pub later_sub: Vec<LaterProgram>,
 }
 
 fn counts(c: &Code) -> [usize; 4] {
@@ -359,7 +359,7 @@ impl Report {
         for (a, sl) in &self.jump_table {
             let _ = writeln!(t, "slot {a:04x}: {} {:06x}", sl.op, sl.target);
         }
-        if let Some(later) = &self.later_sub {
+        for later in &self.later_sub {
             let source = later.load.source_range();
             let _ = writeln!(
                 t,

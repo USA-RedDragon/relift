@@ -188,12 +188,11 @@ fn lift_programs(
         let at = pc as usize;
         image[at..at + bytes.len()].copy_from_slice(bytes);
     }
-    let later_range = report.later_sub.as_ref().map(|later| {
+    for later in &report.later_sub {
         let range = later.load.destination_range();
         let range = range.start as usize..range.end as usize;
-        image[range.clone()].copy_from_slice(&later.bytes);
-        range
-    });
+        image[range].copy_from_slice(&later.bytes);
+    }
     let image_id = Sha256::digest(rom).into();
     let mut main_code = code_bytes(&report.main, rom, ip, "main")?;
     for (&pc, bytes) in &report.main_stubs {
@@ -240,17 +239,14 @@ fn lift_programs(
     let sub_id = if sp.is_empty() {
         image_id
     } else {
-        Sha256::new()
-            .chain_update(rom)
-            .chain_update(sp)
-            .chain_update(
-                report
-                    .later_sub
-                    .as_ref()
-                    .map_or(&[][..], |p| p.bytes.as_slice()),
-            )
-            .finalize()
-            .into()
+        let mut hash = Sha256::new().chain_update(rom).chain_update(sp);
+        for later in &report.later_sub {
+            hash.update(later.load.destination().addr.to_be_bytes());
+            hash.update(later.entry.to_be_bytes());
+            hash.update((later.bytes.len() as u64).to_be_bytes());
+            hash.update(&later.bytes);
+        }
+        hash.finalize().into()
     };
     let io = ("segacd_sub_read", "segacd_sub_write");
     let headers = &["segacd/sub_bus.h"];
@@ -289,9 +285,10 @@ fn lift_programs(
             let pc = pc as usize;
             cartridge.is_some()
                 || (pc < guard_end && pc + bytes.len() > start)
-                || later_range
-                    .as_ref()
-                    .is_some_and(|range| range.contains(&pc))
+                || report
+                    .later_sub
+                    .iter()
+                    .any(|p| p.load.destination_range().contains(&(pc as u64)))
         });
         (
             sub,

@@ -610,41 +610,63 @@ fn analyze_boot_inner(
         .filter(|(_, name)| name.starts_with("disc:sp-"))
         .map(|(pc, _)| *pc)
         .collect();
-    if cartridge.is_none()
-        && let Some((load, entry)) = crate::cdc_load::discover(sp, &rep.sub.instructions, &sp_roots)
-    {
+    if cartridge.is_some() {
+        return rep;
+    }
+    let loads = crate::cdc_load::discover(sp, &rep.sub.instructions, &sp_roots);
+    let (Some(first), Some(last)) = (loads.first(), loads.last()) else {
+        return rep;
+    };
+    let lo = first.0.destination_range().start as usize;
+    let hi = last.0.destination_range().end as usize;
+    let sp_range = SP_BASE as usize..SP_BASE as usize + sp.len();
+    if lo < sp_range.end || up.mask[lo..hi].contains(&true) {
+        return rep;
+    }
+    let mut bytes = up.bytes.clone();
+    let mut mask = up.mask.clone();
+    bytes[sp_range.clone()].copy_from_slice(sp);
+    mask[sp_range].fill(true);
+    let mut programs = Vec::new();
+    for (load, entry) in loads {
+        let source = load.source_range();
+        let Some(sector) = data_sector((source.start / 2048) as u32) else {
+            return rep;
+        };
+        let start = (source.start % 2048) as usize;
         let range = load.destination_range();
         let range = range.start as usize..range.end as usize;
-        let sp_range = SP_BASE as usize..SP_BASE as usize + sp.len();
-        let source = load.source_range();
-        let start = (source.start % 2048) as usize;
-        let end = start + (source.end - source.start) as usize;
-        if range.start >= sp_range.end
-            && !up.mask[range.clone()].contains(&true)
-            && let Some(sector) = data_sector((source.start / 2048) as u32)
+        let data = sector[start..start + range.len()].to_vec();
+        bytes[range.clone()].copy_from_slice(&data);
+        mask[range].fill(true);
+        sroots.push((entry, "disc:cdc-load".into()));
+        programs.push(LaterProgram {
+            load,
+            entry,
+            bytes: data,
+        });
+    }
+    let sub = M68k::sub(Rc::from(bytes), Rc::from(mask));
+    let (seng, _) = walk(&sub, &sroots, None, config);
+    let starts = sroots.iter().map(|r| r.0).collect();
+    let code = code_of(&sub, &seng, &starts);
+    let crosses = |boundary: u32| {
+        let first = boundary.saturating_sub(u32::from(u8::MAX));
+        code.instructions
+            .range(first..boundary)
+            .any(|(&pc, &len)| pc + u32::from(len) > boundary)
+    };
+    for program in &programs {
+        let range = program.load.destination_range();
+        if !code.instructions.contains_key(&program.entry)
+            || crosses(range.start as u32)
+            || crosses(range.end as u32)
         {
-            let data = sector[start..end].to_vec();
-            let mut bytes = up.bytes.clone();
-            let mut mask = up.mask.clone();
-            bytes[sp_range.clone()].copy_from_slice(sp);
-            mask[sp_range].fill(true);
-            bytes[range.clone()].copy_from_slice(&data);
-            mask[range].fill(true);
-            let sub = M68k::sub(Rc::from(bytes), Rc::from(mask));
-            sroots.push((entry, "disc:cdc-load".into()));
-            let (seng, _) = walk(&sub, &sroots, None, config);
-            let starts = sroots.iter().map(|r| r.0).collect();
-            let code = code_of(&sub, &seng, &starts);
-            if code.instructions.contains_key(&entry) {
-                rep.sub = code;
-                rep.later_sub = Some(LaterProgram {
-                    load,
-                    entry,
-                    bytes: data,
-                });
-            }
+            return rep;
         }
     }
+    rep.sub = code;
+    rep.later_sub = programs;
     rep
 }
 

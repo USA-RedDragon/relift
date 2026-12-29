@@ -1711,19 +1711,7 @@ fn replaced_sub_program_stops_on_an_unknown_instruction() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-fn cdc_later_disc() -> Vec<u8> {
-    let mut image = handoff_disc();
-    emit_words(&mut image, 0x830, &[0x4ef9, 0, 0x6100]);
-    emit_words(&mut image, 8 * 2048, &[0x31fc, 0xbeef, 0x8024, 0x4e75]);
-    emit_words(
-        &mut image,
-        0xc00,
-        &[
-            0x33fc, 0xabcd, 0xff, 0x1008, 0x33fc, 1, 0xa1, 0x2010, 0x33f9, 0xa1, 0x2024, 0xff,
-            0x1010, 0x0c79, 0x600d, 0xa1, 0x2022, 0x66ec, 0x23f9, 0xa1, 0x2024, 0xff, 0x1000,
-            0x23f9, 0xa1, 0x2028, 0xff, 0x1004, 0x60fe,
-        ],
-    );
+fn later_loader(sector: u16, entry: u16, status: u16) -> Vec<u16> {
     let mut sub = Vec::new();
     fn writes(words: &mut Vec<u16>, pairs: &[(u16, u16)]) {
         words.extend(
@@ -1735,7 +1723,7 @@ fn cdc_later_disc() -> Vec<u8> {
     writes(
         &mut sub,
         &[
-            (0x8024, 0x1101),
+            (status, 0x1101),
             (0x8004, 0x000f),
             (0x8006, 0),
             (0x8004, 0x000f),
@@ -1754,24 +1742,24 @@ fn cdc_later_disc() -> Vec<u8> {
             (0x8042, 0x0300),
             (0x8044, 0),
             (0x8046, 2),
-            (0x8048, 0x0101),
-            (0x804a, 8),
+            (0x8048, 0x0100 | (sector - 7)),
+            (0x804a, 16 - sector),
         ],
     );
     sub.extend([0x31fc, 0x000f, 0x8004, 0x3038, 0x8006, 0x0800, 7, 0x66f0]);
     writes(
         &mut sub,
-        &[(0x8004, 0x000a), (0x8006, 0), (0x8024, 0x1102), (0x8004, 4)],
+        &[(0x8004, 0x000a), (0x8006, 0), (status, 0x1102), (0x8004, 4)],
     );
-    for byte in [0, 2, 8, 1, 0x30, 9] {
+    for byte in [0, 2, sector, 1, 0x30, 9] {
         sub.extend([0x3038, 0x8006, 0x0c00, byte, 0x66fe]);
     }
     writes(
         &mut sub,
         &[
-            (0x8024, 0x1103),
+            (status, 0x1103),
             (0x8004, 0x0501),
-            (0x800a, 0x0e00),
+            (0x800a, entry >> 3),
             (0x8006, 2),
             (0x8006, 7),
             (0x8006, 0),
@@ -1781,11 +1769,86 @@ fn cdc_later_disc() -> Vec<u8> {
         ],
     );
     sub.extend([
-        0x4a78, 0x8004, 0x6afa, 0x0c78, 0x31fc, 0x7000, 0x66fe, 0x31fc, 0x7dac, 0x8026, 0x4eb8,
-        0x7000, 0x4e75,
+        0x4a78, 0x8004, 0x6afa, 0x0c78, 0x31fc, entry, 0x66fe, 0x31fc, 0x7dac, status, 0x4eb8,
+        entry, 0x4e75,
     ]);
-    emit_words(&mut image, 0x900, &sub);
+    assert!(sub.len() <= 0xa0);
+    sub
+}
+
+fn cdc_later_disc() -> Vec<u8> {
+    let mut image = handoff_disc();
+    emit_words(&mut image, 0x830, &[0x4ef9, 0, 0x6100]);
+    emit_words(&mut image, 8 * 2048, &[0x31fc, 0xbeef, 0x8024, 0x4e75]);
+    emit_words(
+        &mut image,
+        0xc00,
+        &[
+            0x33fc, 0xabcd, 0xff, 0x1008, 0x33fc, 1, 0xa1, 0x2010, 0x33f9, 0xa1, 0x2024, 0xff,
+            0x1010, 0x0c79, 0x600d, 0xa1, 0x2022, 0x66ec, 0x23f9, 0xa1, 0x2024, 0xff, 0x1000,
+            0x23f9, 0xa1, 0x2028, 0xff, 0x1004, 0x60fe,
+        ],
+    );
+    emit_words(&mut image, 0x900, &later_loader(8, 0x7000, 0x8024));
     image
+}
+
+fn two_later_disc(second: u16) -> Vec<u8> {
+    let mut image = cdc_later_disc();
+    emit_words(&mut image, 0x830, &[0x4ef9, 0, 0x6080]);
+    emit_words(&mut image, 0x880, &later_loader(8, 0x7000, 0x8024));
+    emit_words(&mut image, 0x838, &[0x4ef9, 0, 0x61c0]);
+    emit_words(&mut image, 0x9c0, &later_loader(9, second, 0x8026));
+    emit_words(&mut image, 9 * 2048, &[0x31fc, 0xcafe, 0x8026, 0x4e75]);
+    image
+}
+
+#[test]
+fn disc_runs_two_disjoint_later_programs() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-two-later");
+    let image = root.join("later.iso");
+    relift_cache::write_if_changed(&image, &two_later_disc(0x7200)).unwrap();
+    let exe = compile(&root, &image, &handoff_rom(false));
+    let report = std::fs::read_to_string(exe.with_file_name("bios-discovery.txt")).unwrap();
+    assert_eq!(report.matches("Sub CDC load:").count(), 2);
+    assert!(report.contains("Sub CDC load: sector 8, size 8, entry 007000"));
+    assert!(report.contains("Sub CDC load: sector 9, size 8, entry 007200"));
+    let out = run_probe_exe(&root, &exe, "160");
+    success(&out);
+    let ram = std::fs::read(root.join("ram.bin")).unwrap();
+    assert_eq!(
+        &ram[0x1000..0x1004],
+        &[0xbe, 0xef, 0xca, 0xfe],
+        "last: {:?}",
+        &ram[0x1010..0x1012]
+    );
+    check_later_mutation(&root, &exe, 9, 0xcafe, 0x7200);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn disc_runs_no_guessed_version_of_conflicting_later_programs() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-segacd-overlap-later");
+    let image = root.join("later.iso");
+    relift_cache::write_if_changed(&image, &two_later_disc(0x7000)).unwrap();
+    let exe = compile(&root, &image, &handoff_rom(false));
+    let report = std::fs::read_to_string(exe.with_file_name("bios-discovery.txt")).unwrap();
+    assert!(!report.contains("Sub CDC load:"));
+    let out = run_probe_exe(&root, &exe, "160");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("missed code") && err.contains("0x7000"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
@@ -1809,6 +1872,11 @@ fn disc_runs_code_loaded_later_by_sub_cdc_dma() {
         "last Sub checkpoint: {:?}",
         &ram[0x1010..0x1012]
     );
+    check_later_mutation(&root, &exe, 8, 0xbeef, 0x7000);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn check_later_mutation(root: &Path, exe: &Path, sector: usize, expected: u16, pc: u32) {
     let build = exe.parent().unwrap();
     let launcher = std::fs::read_to_string(build.join("c/launcher.c")).unwrap();
     let (_, asset) = launcher.split_once(".disc_asset = \"").unwrap();
@@ -1816,18 +1884,17 @@ fn disc_runs_code_loaded_later_by_sub_cdc_dma() {
     assert!(asset.starts_with("segacd-") && asset.ends_with(".sectors"));
     let asset = build.join(asset);
     let mut packed = std::fs::read(&asset).unwrap();
-    let operand = 8 * (2352 + 1 + 96) + 18;
-    assert_eq!(&packed[operand..operand + 2], &0xbeefu16.to_be_bytes());
+    let operand = sector * (2352 + 1 + 96) + 18;
+    assert_eq!(&packed[operand..operand + 2], &expected.to_be_bytes());
     packed[operand..operand + 2].copy_from_slice(&0x5a5au16.to_be_bytes());
     relift_cache::write_if_changed(&asset, &packed).unwrap();
-    let out = run_probe_exe(&root, &exe, "96");
+    let out = run_probe_exe(root, exe, "160");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "stale code ran: {err}");
     assert!(
-        err.contains("later disc SP bytes do not match at 0x7000"),
+        err.contains(&format!("later disc SP bytes do not match at {pc:#x}")),
         "{err}"
     );
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
 fn execute_probe(root: &Path, image: &Path, rom: &[u8]) -> std::process::Output {

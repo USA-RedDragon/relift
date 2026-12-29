@@ -242,11 +242,15 @@ pub(crate) fn discover(
     sp: &[u8],
     known: &BTreeMap<u32, u8>,
     roots: &[u32],
-) -> Option<(LoadRange<()>, u32)> {
+) -> Vec<(LoadRange<()>, u32)> {
     let path = Path { image: sp, known };
-    let mut proven = roots.iter().filter_map(|&pc| path.path(pc));
-    let first = proven.next()?;
-    proven.all(|other| other == first).then_some(first)
+    let mut proven: Vec<_> = roots.iter().filter_map(|&pc| path.path(pc)).collect();
+    proven.sort_unstable_by_key(|&(load, entry)| (load.destination(), load, entry));
+    proven.dedup();
+    if proven.windows(2).any(|pair| pair[0].0.overlaps(&pair[1].0)) {
+        return Vec::new();
+    }
+    proven
 }
 
 #[cfg(test)]

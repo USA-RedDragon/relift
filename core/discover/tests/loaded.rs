@@ -53,6 +53,27 @@ fn only_a_transfer_into_the_same_mapping_proves_entry() {
 }
 
 #[test]
+fn overlapping_destinations_require_the_same_mapping_and_a_shared_byte() {
+    let load = LoadRange::new(site(), (), 0, destination(0x7000), 8).unwrap();
+    for (addr, expected) in [
+        (0x6ff8, false),
+        (0x6ff9, true),
+        (0x7000, true),
+        (0x7007, true),
+        (0x7008, false),
+    ] {
+        let other = LoadRange::new(site(), (), 8, destination(addr), 8).unwrap();
+        assert_eq!(load.overlaps(&other), expected);
+        assert_eq!(other.overlaps(&load), expected);
+    }
+    let bank = RamAddress {
+        memory: 1,
+        ..destination(0x7000)
+    };
+    assert!(!load.overlaps(&LoadRange::new(site(), (), 0, bank, 8).unwrap()));
+}
+
+#[test]
 fn empty_and_wrapping_loads_do_not_describe_executable_media() {
     for (src, dst, size) in [(0, 0, 0), (u64::MAX, 0, 1), (0, u64::MAX, 1)] {
         assert!(LoadRange::new(site(), (), src, destination(dst), size).is_none());
