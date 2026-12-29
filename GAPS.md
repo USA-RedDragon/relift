@@ -249,8 +249,8 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 
 #### Game Genie ROM window aliases (medium)
 
-- Missing: `cart.shark-cheats.game-genie-rom-patches` refuses a target when its physical byte is visible through another CPU ROM window. The first implementation supports exact ROM-only and MBC5 geometry and refuses cartridge headers and other mapper families.
-- Work: share an address-qualified overlay between discovery, lifted fetches, and device ROM reads without adding work to a cartridge with no codes. Prove one physical byte observed through both windows, with only the specified CPU address changed.
+- Refused today: a physical byte visible through two CPU ROM windows (such as MBC5 bank zero), the MBC1 remapped lower window, and MBC6 split apertures. Cartridge headers and unsupported mapper layouts are also refused.
+- Deferred design, in order: (1) compile and deduplicate address/offset-qualified codes; (2) enumerate mapper windows and check guards against original bytes; (3) preserve ROM bytes, geometry, header, and save identity; (4) share a read view for discovery and emitted fetches, including instruction boundaries; (5) distinguish aliased AOT units and key caches by overlay digest; (6) apply the view after the device resolves the ROM mapping; (7) include documented DMA and passive bus reads without changing timing; (8) compile out the view when no codes are active; (9) prove only the addressed window changes in code and data on MBC5, MBC1, and MBC6; (10) require alias and guard mutations to fail, and check no-code emitted bytes and symbols.
 
 #### MBC2 upper SRAM data lines (console measurement)
 
