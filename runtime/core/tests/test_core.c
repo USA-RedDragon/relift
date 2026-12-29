@@ -2004,6 +2004,30 @@ TEST(codewatch_a_read_only_code_page_still_faults_for_the_guest)
     rl_vm_destroy(&vm);
 }
 
+TEST(codewatch_kernel_write_on_a_watched_writable_page)
+{
+    rl_vm vm;
+    uint64_t pg;
+    CHECK_EQ(cw_boot(&vm, &pg), 0);
+    CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RW, 0, RL_VM_KEEP), 0);
+    CHECK(rl_cw_query(pg).watched);
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ);
+    const uint8_t b = 37;
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, pg + 8, &b, 1), 0);
+    CHECK_EQ(t_mem()[pg + 8], b);
+    CHECK(!rl_cw_query(pg).watched);
+    CHECK(rl_dispatch_find(pg) == NULL);
+    CHECK(!t_write(pg + 9, 47).faulted);
+    CHECK_EQ(rl_cw_watch(pg), 0);
+    CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ);
+    rl_vm_kernel_copy(&vm, pg + 10, pg + 8, 2);
+    CHECK_EQ(t_mem()[pg + 10], b);
+    CHECK_EQ(t_mem()[pg + 11], 47);
+    CHECK(!rl_cw_query(pg).watched);
+    CHECK(!t_write(pg + 12, 57).faulted);
+    rl_vm_destroy(&vm);
+}
+
 TEST(codewatch_kernel_writes_and_remaps_end_the_code)
 {
     rl_vm vm;

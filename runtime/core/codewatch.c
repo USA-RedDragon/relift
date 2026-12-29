@@ -513,6 +513,23 @@ bool rl_cw_host_masked(const rl_vm *vm, uint64_t addr, uint64_t size)
     return false;
 }
 
+void rl_cw_guard(void) { pthread_mutex_lock(&g_lock); }
+
+void rl_cw_unguard(void) { pthread_mutex_unlock(&g_lock); }
+
+bool rl_cw_host_code_guarded(const rl_vm *vm, uint64_t addr, uint64_t size)
+{
+    if (g_vm != vm || g_base != vm->base)
+        return false;
+    for (uint64_t a = addr & ~(vm->guest_page - 1); a < addr + size; a += vm->guest_page) {
+        uint32_t i;
+        cw_chunk *ck = entry(a, &i);
+        if (ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (E_FILE | E_RUN)))
+            return true;
+    }
+    return false;
+}
+
 bool rl_cw_any_watched(const rl_vm *vm)
 {
     return __atomic_load_n(&g_vm, __ATOMIC_ACQUIRE) == vm && __atomic_load_n(&g_watched, __ATOMIC_ACQUIRE) != 0;

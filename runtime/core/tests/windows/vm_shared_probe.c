@@ -1,7 +1,9 @@
 #include "core.h"
+#include <relift/finish.h>
 #include <windows.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static rl_config cfg;
@@ -41,8 +43,21 @@ rl_config *rl_cfg(void) { return &cfg; }
 const rl_guest_desc *rl_core_guest(void) { return &guest; }
 uint32_t rl_os_page_size(void) { SYSTEM_INFO si; GetSystemInfo(&si); return si.dwPageSize; }
 void rl_log(int level, const char *tag, const char *fmt, ...) { (void)level; va_list ap; va_start(ap, fmt); fprintf(stderr, "%s: ", tag); vfprintf(stderr, fmt, ap); fputc('\n', stderr); va_end(ap); }
+_Noreturn void rl_stop(const char *kind, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    fprintf(stderr, "%s: ", kind);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    abort();
+}
 bool rl_cw_host_masked(const rl_vm *vm, uint64_t addr, uint64_t size) { (void)vm; (void)addr; (void)size; return false; }
 bool rl_cw_written(uint64_t addr, uint64_t size) { (void)addr; (void)size; return false; }
+void rl_cw_guard(void) {}
+void rl_cw_unguard(void) {}
+bool rl_cw_host_code_guarded(const rl_vm *vm, uint64_t addr, uint64_t size) { (void)vm; (void)addr; (void)size; return false; }
 void rl_dirty_attach(uint8_t *marks, uint64_t size) { (void)marks; (void)size; }
 void rl_dirty_detach(const uint8_t *marks) { (void)marks; }
 void rl_dirty_mark_vm(const rl_vm *vm, uint64_t addr, uint64_t size) { (void)vm; (void)addr; (void)size; }

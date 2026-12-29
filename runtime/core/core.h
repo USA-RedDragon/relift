@@ -988,6 +988,9 @@ RL_RUNTIME_API void rl_cw_crash_note(char *buf, size_t n);
 RL_RUNTIME_API bool rl_cw_fault(const rl_fault *f);
 /** @brief True when a watched code page lies in [addr, addr+size) of vm: its host pages get no write access. */
 RL_RUNTIME_API bool rl_cw_host_masked(const rl_vm *vm, uint64_t addr, uint64_t size);
+RL_RUNTIME_API void rl_cw_guard(void);
+RL_RUNTIME_API void rl_cw_unguard(void);
+RL_RUNTIME_API bool rl_cw_host_code_guarded(const rl_vm *vm, uint64_t addr, uint64_t size);
 /** @brief True when any page of vm is watched. */
 RL_RUNTIME_API bool rl_cw_any_watched(const rl_vm *vm);
 /** @brief The counters. */

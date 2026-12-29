@@ -1044,27 +1044,43 @@ static bool linked_write_forbidden(const rl_vm *vm, uint64_t dst, uint64_t size)
     return false;
 }
 
+static int unlock_write_range(rl_vm *vm, uint64_t addr, uint64_t size)
+{
+    int rc = 0;
+    const uint64_t hp = vm->host_page;
+    rl_cw_written(addr, size);
+    for (uint64_t page = align_down(addr, hp); page < addr + size; page += hp) {
+        const int rw = PROT_READ | PROT_WRITE;
+        if ((rl_cw_host_code_guarded(vm, page, hp) || !keep_page(page_prot(vm, page), rw)) &&
+            host_protect(vm, page, hp, rw))
+            rc = -1;
+    }
+    return rc;
+}
+
 static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
 {
     if (!size)
         return;
-    rl_cw_written(dst, size);
     const rl_vm_change_hook *hs = change_begin(vm, src, size, RL_VM_KEEP);
     const rl_vm_change_hook *hd = change_begin(vm, dst, size, RL_VM_KEEP);
+    rl_cw_guard();
     vm_lock(vm);
     if (linked_write_forbidden(vm, dst, size)) {
         vm_unlock(vm);
+        rl_cw_unguard();
         change_end(hd);
         change_end(hs);
         rl_stop("vm-linked-write", "kernel copy into linked text at 0x%llx", (unsigned long long)g_of(vm, dst));
     }
-    if (!unlock_range(vm, src, size, PROT_READ) && !unlock_range(vm, dst, size, PROT_READ | PROT_WRITE)) {
+    if (!unlock_range(vm, src, size, PROT_READ) && !unlock_write_range(vm, dst, size)) {
         memmove(vm->base + dst, vm->base + src, size);
         rl_dirty_mark_vm(vm, dst, size);
     }
     relock_range(vm, src, size, PROT_READ);
     relock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     vm_unlock(vm);
+    rl_cw_unguard();
     change_end(hd);
     change_end(hs);
 }
@@ -1073,11 +1089,12 @@ static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t 
 {
     if (!size)
         return 0;
-    rl_cw_written(dst, size);
     const rl_vm_change_hook *h = change_begin(vm, dst, size, RL_VM_KEEP);
+    rl_cw_guard();
     vm_lock(vm);
     if (linked_write_forbidden(vm, dst, size)) {
         vm_unlock(vm);
+        rl_cw_unguard();
         change_end(h);
         unsigned long long addr = g_of(vm, dst);
         if (!checked)
@@ -1085,7 +1102,7 @@ static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t 
         rl_log(RL_LOG_ERROR, "vm-linked-write", "refused kernel write into linked text at 0x%llx", addr);
         return -1;
     }
-    int rc = unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
+    int rc = unlock_write_range(vm, dst, size);
     if (!rc) {
         memcpy(vm->base + dst, src, size);
         rl_dirty_mark_vm(vm, dst, size);
@@ -1093,6 +1110,7 @@ static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t 
     if (relock_range(vm, dst, size, PROT_READ | PROT_WRITE))
         rc = -1;
     vm_unlock(vm);
+    rl_cw_unguard();
     change_end(h);
     return rc;
 }
