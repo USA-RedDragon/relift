@@ -310,6 +310,11 @@ runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.m1010 vdp.m1100 
 runtime/guests/sms/tests/tms9918_test.c	coverage-test	sms/modes	vdp.r1.b6
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.palette.legacy.gg
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.palette.legacy.gg
+runtime/guests/sms/sms.c	coverage	sms/modes	vdp.palette.nonlinear
+runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.palette.updates vdp.palette.legacy vdp.palette.legacy.sms
+runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.palette.legacy vdp.palette.legacy.sg1000
+runtime/guests/sms/tests/machine_test.c	coverage-test	sms/modes	vdp.palette.nonlinear vdp.palette.updates vdp.palette.legacy vdp.palette.legacy.sms vdp.palette.legacy.sg1000
+runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.palette.legacy
 runtime/guests/sms/sms.c	coverage	sms/registers	0x80 0x81 sg:0x81 sg:0xBE sg:0xBF mem:0xE000 sg:ram.mirror
 runtime/guests/sms/tests/machine_test.c	coverage-test	sms/registers	0x80 0x81 sg:0x81 sg:0xBE sg:0xBF mem:0xE000 sg:ram.mirror
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.tilemap.tileindex vdp.tilemap.hflip vdp.tilemap.vflip vdp.tilemap.palette vdp.tilemap.priority vdp.tilemap.unused vdp.r1.b1 vdp.sprites.size vdp.collision.how

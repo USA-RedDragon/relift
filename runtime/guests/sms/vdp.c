@@ -448,6 +448,12 @@ static uint8_t sprite(sms_vdp *v, unsigned x, unsigned y)
 static const uint8_t tms_colors[16] = {0x00, 0x00, 0x08, 0x0C, 0x10, 0x30, 0x01, 0x3C,
                                        0x02, 0x03, 0x05, 0x0F, 0x04, 0x33, 0x15, 0x3F};
 
+static uint8_t legacy_ms_color(const sms_vdp *v, unsigned index)
+{
+    index &= 15u;
+    return tms_colors[index ? index : v->backdrop & 15u];
+}
+
 static uint16_t widen(uint8_t c)
 {
     uint16_t r = (uint16_t)((c & 3u) | (c & 3u) << 2);
@@ -463,7 +469,7 @@ uint16_t sms_vdp_palette(const sms_vdp *v, unsigned index)
     switch (v->mode) {
     case SMS_VDP_MS:
         /* coverage: sms/registers vdp:cram */
-        return m4 ? (uint16_t)(v->cram[index] & 0x3Fu) : tms_colors[index & 15u];
+        return m4 ? (uint16_t)(v->cram[index] & 0x3Fu) : legacy_ms_color(v, index);
     /* coverage: sms/modes vdp.ggms */
     case SMS_VDP_GG_MS:
         return widen((uint8_t)(v->cram[m4 ? index : index | 16u] & 0x3Fu));
@@ -512,7 +518,7 @@ static void draw_span(sms_vdp *v, unsigned x, unsigned end)
             if (!mode4) {
                 uint8_t color;
                 uint8_t bits = graphics1_row(v, x, y, &color);
-                uint16_t on = tms_colors[color >> 4], off = tms_colors[color & 15];
+                uint16_t on = legacy_ms_color(v, color >> 4), off = legacy_ms_color(v, color & 15u);
                 for (unsigned i = 0; i < 8; i++)
                     v->pixels[y * SMS_VDP_W + x + i] = (bits & (0x80u >> i)) ? on : off;
                 continue;

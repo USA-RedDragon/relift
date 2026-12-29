@@ -1010,10 +1010,10 @@ void sms_rgb(const sms *m, uint16_t color, uint8_t rgb[3])
         return;
     }
     if (m->system == SMS_SYSTEM_MS) {
-        static const uint8_t blue[4] = {0, 104, 170, 255};
+        unsigned blue = (color >> 4) & 3u;
         rgb[0] = (uint8_t)((color & 3u) * 0x55u);
         rgb[1] = (uint8_t)(((color >> 2) & 3u) * 0x55u);
-        rgb[2] = blue[(color >> 4) & 3u];
+        rgb[2] = m->vdp.revision == 1 && blue == 1 ? 0x68 : (uint8_t)(blue * 0x55u);
         return;
     }
     rgb[0] = (uint8_t)((color & 15u) * 0x11u);

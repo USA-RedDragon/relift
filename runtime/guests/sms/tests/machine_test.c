@@ -461,6 +461,159 @@ TEST(machine_psg_raw_mix_sums_four_independent_attenuations)
     }
 }
 
+TEST(machine_sms_rgb_only_boosts_the_first_blue_level_on_original_vdp)
+{
+    static const uint8_t levels[] = {0, 0x55, 0xaa, 0xff};
+    for (unsigned rev = 2; rev >= 1; --rev) {
+        boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        if (rev == 1)
+            sms_vdp_reset(&m.vdp, SMS_VDP_MS, 1, false);
+        for (unsigned c = 0; c < 64; ++c) {
+            uint8_t rgb[3];
+            sms_rgb(&m, (uint16_t)c, rgb);
+            CHECK_EQ(rgb[0], levels[c & 3u]);
+            CHECK_EQ(rgb[1], levels[(c >> 2) & 3u]);
+            unsigned blue = c >> 4;
+            CHECK_EQ(rgb[2], rev == 1 && blue == 1 ? 0x68 : levels[blue]);
+        }
+    }
+}
+
+static void palette_control_at(uint8_t low, uint8_t high, uint64_t at)
+{
+    sms_out(&m, 0xbf, low, at);
+    sms_out(&m, 0xbf, high, at);
+}
+
+static void palette_control(uint8_t low, uint8_t high)
+{
+    palette_control_at(low, high, 0);
+}
+
+static uint64_t palette_tick(unsigned line, unsigned x)
+{
+    return sms_cycle_of(&m, (uint64_t)line * SMS_VDP_LINE + (uint64_t)x * 2u);
+}
+
+static void palette_cram(uint8_t addr, uint8_t color, uint64_t at)
+{
+    palette_control_at(addr, 0xc0, at);
+    sms_out(&m, 0xbe, color, at);
+}
+
+TEST(machine_palette_sms_writes_update_the_current_mode4_span_and_survive_legacy)
+{
+    static const uint16_t before[] = {0x12, 0x50a};
+    static const uint16_t after[] = {0x23, 0xa0f};
+    for (unsigned profile = 0; profile < 2; ++profile) {
+        boot(profile ? SMS_SYSTEM_GG_MS : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        palette_control(4, 0x80);
+        palette_control(4, 0x87);
+        palette_cram(20, 0x12, 0);
+        palette_cram(20, 0x23, palette_tick(1, 64));
+        sms_catch_up(&m, palette_tick(2, 0));
+        CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 32], before[profile]);
+        CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 96], after[profile]);
+        if (!profile) {
+            palette_control_at(0, 0x80, palette_tick(2, 8));
+            palette_cram(20, 0x3f, palette_tick(2, 64));
+            palette_control_at(4, 0x80, palette_tick(3, 8));
+            sms_catch_up(&m, palette_tick(4, 0));
+            CHECK_EQ(m.vdp.pixels[2 * SMS_VDP_W + 32], 0x10);
+            CHECK_EQ(m.vdp.pixels[2 * SMS_VDP_W + 96], 0x10);
+            CHECK_EQ(m.vdp.pixels[3 * SMS_VDP_W + 32], 0x3f);
+        }
+    }
+}
+
+TEST(machine_palette_gg_only_commits_a_pair_on_the_odd_address_write)
+{
+    boot(SMS_SYSTEM_GG, SMS_MAPPER_SEGA, 0x8000);
+    palette_control(4, 0x80);
+    palette_control(4, 0x87);
+    palette_cram(0x26, 0x56, 0);
+    palette_cram(0x27, 0, 0);
+    palette_cram(0x28, 0x34, 0);
+    palette_cram(0x29, 0x02, 0);
+    palette_cram(0x28, 0x79, palette_tick(1, 48));
+    palette_cram(0x26, 0xa5, palette_tick(1, 96));
+    palette_cram(0x29, 0x0b, palette_tick(1, 128));
+    palette_control_at(3, 0x87, palette_tick(1, 192));
+    sms_catch_up(&m, palette_tick(2, 0));
+    CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 32], 0x234);
+    CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 72], 0x234);
+    CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 112], 0x234);
+    CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 160], 0xba5);
+    CHECK_EQ(m.vdp.pixels[SMS_VDP_W + 224], 0x056);
+}
+
+static void palette_vram(uint16_t addr)
+{
+    palette_control((uint8_t)addr, (uint8_t)(0x40u | (addr >> 8)));
+}
+
+static void check_legacy_palette(bool split)
+{
+    static const uint8_t tms[16][3] = {
+        {0x00, 0x00, 0x00}, {0x00, 0x00, 0x00}, {0x21, 0xc8, 0x42}, {0x5e, 0xdc, 0x78},
+        {0x54, 0x55, 0xed}, {0x7d, 0x76, 0xfc}, {0xd4, 0x52, 0x4d}, {0x42, 0xeb, 0xf5},
+        {0xfc, 0x55, 0x54}, {0xff, 0x79, 0x78}, {0xd4, 0xc1, 0x54}, {0xe6, 0xce, 0x80},
+        {0x21, 0xb0, 0x3b}, {0xc9, 0x5b, 0xba}, {0xcc, 0xcc, 0xcc}, {0xff, 0xff, 0xff},
+    };
+    static const uint8_t sms_codes[] = {0, 0, 0x08, 0x0c, 0x10, 0x30, 0x01, 0x3c,
+                                        0x02, 0x03, 0x05, 0x0f, 0x04, 0x33, 0x15, 0x3f};
+    for (unsigned profile = 0; profile < 3; ++profile) {
+        bool sg = profile == 0;
+        boot(sg ? SMS_SYSTEM_SG : SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+        if (profile == 2)
+            sms_vdp_reset(&m.vdp, SMS_VDP_MS, 1, false);
+        palette_control(0xc0, 0x81);
+        palette_control(2, 0x82);
+        palette_control(0x40, 0x83);
+        palette_control(0x18, 0x85);
+        palette_control(7, 0x87);
+        palette_vram(0x0c00);
+        sms_out(&m, 0xbe, 0xd0, 0);
+        palette_vram(0x0800);
+        for (unsigned i = 0; i < 16; ++i)
+            sms_out(&m, 0xbe, (uint8_t)(i * 8u), 0);
+        palette_vram(0x1000);
+        for (unsigned i = 0; i < 16; ++i)
+            sms_out(&m, 0xbe, (uint8_t)((i << 4) | 1u), 0);
+        for (unsigned i = 0; i < 16; ++i) {
+            palette_vram((uint16_t)(i * 64u + 1u));
+            sms_out(&m, 0xbe, 0xc0, 0);
+        }
+        if (split)
+            sms_catch_up(&m, palette_tick(1, 3));
+        sms_catch_up(&m, palette_tick(2, 0));
+        for (unsigned i = 0; i < 16; ++i) {
+            unsigned index = i ? i : 7;
+            if (sg) {
+                CHECK_EQ(m.tms.pixels[SMS_TMS_W + i * 8u], index);
+                CHECK_EQ(m.tms.pixels[SMS_TMS_W + i * 8u + 2u], 1);
+                uint8_t rgb[3];
+                sms_rgb(&m, m.tms.pixels[SMS_TMS_W + i * 8u], rgb);
+                for (unsigned c = 0; c < 3; ++c)
+                    CHECK_EQ(rgb[c], tms[index][c]);
+            } else {
+                CHECK_EQ(m.vdp.pixels[SMS_VDP_W + i * 8u], sms_codes[index]);
+                CHECK_EQ(m.vdp.pixels[SMS_VDP_W + i * 8u + 2u], 0);
+            }
+        }
+    }
+}
+
+TEST(machine_sg_and_sms_legacy_palettes_render_all_indices)
+{
+    check_legacy_palette(false);
+}
+
+TEST(machine_legacy_transparency_matches_dots_and_spans)
+{
+    check_legacy_palette(true);
+}
+
 TEST(machine_th_rising_latches_the_h_counter)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
