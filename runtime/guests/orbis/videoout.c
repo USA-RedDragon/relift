@@ -12,6 +12,7 @@
 #include <stdlib.h>
 
 #define PIXEL_RGBA8 UINT64_C(0x8000000022000000)
+#define PIXEL_BGRA8 UINT64_C(0x8000000000000000)
 #define VBLANK_NS_NUM UINT64_C(1001000000000)
 #define VBLANK_NS_DEN 60000u
 
@@ -47,7 +48,7 @@ static struct {
     pthread_t worker;
     bool started, shutdown, open, registered;
     uint64_t generation, opened_ns, vblank, count, marker;
-    uint32_t current_index, flip_head, flip_count, encoded_flips;
+    uint32_t current_index, flip_head, flip_count, encoded_flips, bgra_sets;
     video_flip flips[MAX_FLIPS];
     const char *title;
     video_buffer buffers[MAX_BUFFERS];
@@ -289,6 +290,7 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
     port.open = true;
     port.flip_head = port.flip_count = 0;
     port.registered = false;
+    port.bgra_sets = 0;
     port.opened_ns = rl_clock_ns();
     port.count = port.vblank = 0;
     port.marker = UINT64_MAX;
@@ -423,12 +425,60 @@ uint64_t h_sceVideoOutRegisterBuffers(rl_orbis_call *k)
     return register_set(k->a[0], first, count, buffers, "sceVideoOutRegisterBuffers");
 }
 
+static uint64_t register_bgra_set(uint64_t handle, uint32_t set, uint32_t first, uint32_t count,
+                                  const uint8_t *attr, const uint8_t *descriptors)
+{
+    static const uint32_t widths[] = { 3840, 2560, 1920, 1280 };
+    static const uint32_t heights[] = { 2160, 1440, 1080, 720 };
+    static const size_t strides[] = { 32u << 20, 16u << 20, 10u << 20, 4u << 20 };
+    if (set > 3 || first != set * 5 || count != 5)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set or buffer range");
+    uint8_t expected[ATTR_BYTES] = {0};
+    set32(expected + 12, widths[set]);
+    set32(expected + 16, heights[set]);
+    set64(expected + 32, PIXEL_BGRA8);
+    if (memcmp(attr, expected, sizeof expected))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set attributes");
+    size_t stride = strides[set];
+    uint64_t base = get64(descriptors);
+    if (!base || (base & 0x1fffff) || base > UINT64_MAX - count * stride)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: invalid set address");
+    video_buffer buffers[5];
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *p = descriptors + i * DESC_BYTES;
+        uint64_t addr = base + i * stride;
+        if (get64(p) != addr || get64(p + 8) || get64(p + 16) || get64(p + 24) ||
+            !rl_orbis_guest_accessible(addr, stride, RL_VM_R))
+            rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: invalid set descriptor %u", i);
+        buffers[i] = (video_buffer){ addr, stride, widths[set], heights[set], 0 };
+    }
+    pthread_mutex_lock(&port_lock);
+    bool valid = active_handle(handle) && !port.shutdown && port.bgra_sets == set && port.registered == (set != 0);
+    for (uint32_t i = 0; valid && i < first; ++i) {
+        const video_buffer *prior = &port.buffers[i];
+        valid = base >= prior->addr + prior->bytes || base + count * stride <= prior->addr;
+    }
+    if (!valid) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set sequence or storage");
+    }
+    if (set == 3) {
+        pthread_mutex_unlock(&port_lock);
+        return 0x80290001u;
+    }
+    memcpy(port.buffers + first, buffers, sizeof buffers);
+    port.registered = true;
+    ++port.bgra_sets;
+    pthread_mutex_unlock(&port_lock);
+    return 0;
+}
+
 uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
 {
     uint64_t stack[2];
     stack_pair(k, stack, "sceVideoOutRegisterBuffers2");
     uint32_t set = (uint32_t)k->a[1], first = (uint32_t)k->a[2], count = (uint32_t)k->a[4];
-    if (set || (uint32_t)stack[0] || stack[1] || !count || first >= MAX_BUFFERS || count > MAX_BUFFERS - first)
+    if ((uint32_t)stack[0] || stack[1] || !count || count > MAX_BUFFERS)
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set, buffer range, category or option");
     uint8_t a[ATTR_BYTES], d[DESC_BYTES * MAX_BUFFERS];
     size_t size = (size_t)count * DESC_BYTES;
@@ -437,6 +487,10 @@ uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unreadable attribute or descriptors");
     uint32_t tiling = get32(a + 4), width = get32(a + 12), height = get32(a + 16);
     uint64_t format = get64(a + 32);
+    if (format == PIXEL_BGRA8)
+        return register_bgra_set(k->a[0], set, first, count, a, d);
+    if (set || first >= MAX_BUFFERS || count > MAX_BUFFERS - first)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set or buffer range");
     if (tiling != 0 || format != PIXEL_RGBA8 || get64(a + 24) || get64(a + 40) || get32(a + 48) ||
         get32(a + 8) || get32(a + 20))
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported scanout layout %#x or format %#" PRIx64,
@@ -463,6 +517,10 @@ static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, boo
     if (!active_handle(handle) || index >= MAX_BUFFERS || !port.buffers[index].addr) {
         pthread_mutex_unlock(&port_lock);
         rl_orbis_stop("orbis-videoout", "%s: closed port or unregistered buffer", command ? "AGC command-buffer flip" : "sceVideoOutSubmitFlip");
+    }
+    if (port.bgra_sets) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "%s: tiled BGRA scanout not verified", command ? "AGC command-buffer flip" : "sceVideoOutSubmitFlip");
     }
     if (command) {
         while (port.flip_count == MAX_FLIPS && !port.shutdown && active_handle(handle) && port.generation == generation)

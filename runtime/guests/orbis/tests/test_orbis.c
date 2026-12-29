@@ -2170,6 +2170,44 @@ static const rl_window_backend scan_backend = {
     .open = scan_fake_open, .present_rgb = scan_fake_draw,
 };
 
+static uint64_t video_register_sets(rl_ctx *c, uint8_t *mem, uint64_t handle)
+{
+    const uint32_t sizes[][3] = { {3840, 2160, 32}, {2560, 1440, 16}, {1920, 1080, 10}, {1280, 720, 4} };
+    uint64_t addr = SCAN_BASE;
+    c->r[RL_X64_RSP] -= 24;
+    rl_st64(mem, c->r[RL_X64_RSP], 0);
+    rl_st64(mem, c->r[RL_X64_RSP] + 8, 0);
+    for (unsigned set = 0; set < 4; ++set) {
+        c->r[RL_X64_RDI] = SCAN_ATTR;
+        c->r[RL_X64_RSI] = set == 3 && scan_dcb_case == 19 ? UINT64_C(0x8000000022000000) : UINT64_C(0x8000000000000000);
+        c->r[RL_X64_RDX] = 0;
+        c->r[RL_X64_RCX] = sizes[set][0];
+        c->r[RL_X64_R8] = sizes[set][1];
+        c->r[RL_X64_R9] = 0;
+        CALL_SLOT(SLOT_VIDEO_ATTR, CODE + 0x720, CODE + 0x710);
+        for (unsigned i = 0; i < 5; ++i) {
+            rl_st64(mem, DATA + 0xa00 + i * 32, addr);
+            addr += sizes[set][2] << 20;
+        }
+        c->r[RL_X64_RDI] = handle;
+        c->r[RL_X64_RSI] = set;
+        c->r[RL_X64_RDX] = set * 5 + (set == 1 && scan_dcb_case == 20);
+        c->r[RL_X64_RCX] = DATA + 0xa00;
+        c->r[RL_X64_R8] = 5;
+        c->r[RL_X64_R9] = SCAN_ATTR;
+        CALL_SLOT(SLOT_VIDEO_BUFFERS, CODE + 0x730, CODE + 0x720);
+        if (c->r[RL_X64_RAX] != (set == 3 ? 0x80290001u : 0))
+            return rl_guest_fatal(c, "test", "register set %u", set);
+        for (unsigned i = 0; i < 16; ++i)
+            if (rl_orbis_videoout_first_buffer(i) != (i < 15 && i < (set + 1) * 5))
+                return rl_guest_fatal(c, "test", "set %u changed wrong slot %u", set, i);
+    }
+    c->r[RL_X64_RSP] += 24;
+    c->r[RL_X64_RDI] = 39;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x7e0, CODE + 0x730);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t marker = scan_events ? UINT64_C(0xffffffff87654321) : UINT64_C(0x123456789abcdef0);
@@ -2182,6 +2220,8 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RCX] = 0;
     CALL_SLOT(SLOT_VIDEO_OPEN, CODE + 0x710, CODE + 0x700);
     uint64_t handle = c->r[RL_X64_RAX];
+    if (scan_dcb_case >= 18 && scan_dcb_case <= 20)
+        return video_register_sets(c, mem, handle);
     c->r[RL_X64_RDI] = SCAN_ATTR;
     c->r[RL_X64_RSI] = UINT64_C(0x8000000022000000);
     c->r[RL_X64_RDX] = 0;
@@ -3984,7 +4024,10 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
 {
     rl_orbis_segment segs[3];
     fill_segments(segs);
-    segs[2] = (rl_orbis_segment){ SCAN_BASE, SCAN_LENGTH + ((dcb_case == 3 || dcb_case == 5) ? 15 * 0x40000u : 0), NULL, 0,
+    uint64_t length = SCAN_LENGTH + ((dcb_case == 3 || dcb_case == 5) ? 15 * 0x40000u : 0);
+    if (dcb_case >= 18 && dcb_case <= 20)
+        length = 310u << 20;
+    segs[2] = (rl_orbis_segment){ SCAN_BASE, length, NULL, 0,
                                  RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE };
     const rl_orbis_import imports[] = {
         { SLOT_VIDEO_OPEN, UINT64_C(0x529dfa3d393af3b1), "libSceVideoOut", "libSceVideoOut" },
@@ -4039,6 +4082,11 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
         }
         closedir(files);
         CHECK_EQ(count, 1);
+        return;
+    }
+    if (dcb_case == 19 || dcb_case == 20) {
+        CHECK_EQ(status, 70);
+        CHECK(strstr(out, "sceVideoOutRegisterBuffers2: unsupported set"));
         return;
     }
     if (dcb_case == 13 || dcb_case == 14) {
@@ -4157,6 +4205,12 @@ TEST(orbis_ps5_video_builds_the_first_flip_after_wait)
 TEST(orbis_ps5_video_encodes_ten_flips_before_submission)
 {
     for (unsigned i = 15; i <= 17; ++i)
+        check_video_scanout(NULL, false, 0, false, false, i);
+}
+
+TEST(orbis_ps5_video_registers_three_measured_bgra_sets)
+{
+    for (unsigned i = 18; i <= 20; ++i)
         check_video_scanout(NULL, false, 0, false, false, i);
 }
 
