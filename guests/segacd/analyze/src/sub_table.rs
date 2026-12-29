@@ -354,6 +354,9 @@ impl Map for SubBoot<'_> {
         }
         result
     }
+    fn startup_partial_register(&self, slot: usize) -> bool {
+        slot < 8
+    }
     fn startup_dead(
         &self,
         arch: &dyn Arch,
@@ -547,6 +550,79 @@ mod tests {
         let (table, counts) = recover_after(program);
         assert!(table.is_empty(), "{table:?}");
         assert_eq!(counts, BTreeMap::from([(reason, 1)]));
+    }
+
+    #[test]
+    fn next_table_accepts_partial_register_word() {
+        expect_startup_entry(&[0x303c, 0x0300, 0x0c40, 0x0300, 0x6602, 0x6002, 0x60fe]);
+    }
+
+    #[test]
+    fn next_table_refuses_partial_register_word() {
+        expect_startup_stop(
+            &[
+                0x303c, 0x0300, 0x0c80, 0x0000, 0x0300, 0x6602, 0x6002, 0x60fe,
+            ],
+            "unknown register or count",
+        );
+    }
+
+    #[test]
+    fn next_table_refuses_unknown_high_lanes() {
+        expect_startup_stop(
+            &[0x123c, 0x12, 0x0c41, 0x12, 0x6702, 0x60fe],
+            "unknown register or count",
+        );
+        expect_startup_stop(
+            &[0x323c, 0x1234, 0x21c1, 0x0400],
+            "unknown register or count",
+        );
+        expect_startup_stop(
+            &[0x323c, 0x1234, 0x2041, 0x3010],
+            "unknown register or count",
+        );
+    }
+
+    #[test]
+    fn next_table_checks_index_width_and_sign_extension() {
+        let mut program = [
+            0x41f8, 0x0304, 0x303c, 0xfffc, 0x7200, 0x3230, 0x0000, 0x0c41, 0x4e75, 0x6702, 0x60fe,
+        ];
+        expect_startup_entry(&program);
+        program[6] = 0x0800;
+        expect_startup_stop(&program, "unknown register or count");
+    }
+
+    #[test]
+    fn next_table_refuses_undefined_flag_consumers() {
+        for suffix in [
+            &[0x4840, 0x0c40, 0x0000, 0x6702, 0x60fe][..],
+            &[0x0680, 0x0000, 0x0001, 0x6502, 0x60fe],
+            &[0x4a80, 0x57c1],
+            &[0x4a80, 0x57c9, 0x0004],
+            &[0x7200, 0xd301],
+            &[0x7200, 0x9301],
+            &[0x7200, 0xe351],
+        ] {
+            let mut body = vec![0x303c, 0xffff];
+            body.extend_from_slice(suffix);
+            expect_startup_stop(&body, "unknown register or count");
+        }
+    }
+
+    #[test]
+    fn next_table_checks_defined_bits_after_transformations() {
+        for body in [
+            &[0x103c, 0x0081, 0x4880, 0x48c0, 0x0c80, 0xffff, 0xff81][..],
+            &[0x303c, 0x1234, 0x0280, 0, 0x0fff, 0x0c80, 0, 0x0234],
+            &[0x303c, 0x1234, 0x4280, 0x0c80, 0, 0],
+            &[0x303c, 0x1234, 0x70ff, 0x0c80, 0xffff, 0xffff],
+            &[0x303c, 0x1234, 0x103c, 0x0056, 0x0c40, 0x1256],
+        ] {
+            let mut program = body.to_vec();
+            program.extend([0x6702, 0x60fe]);
+            expect_startup_entry(&program);
+        }
     }
 
     #[test]

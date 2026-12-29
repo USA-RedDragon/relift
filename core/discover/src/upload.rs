@@ -17,6 +17,8 @@ use relift_ir::interp::{self, Error, Fault, GuestMemory, Intrinsics, State};
 use crate::arch::{Arch, Kind};
 use crate::engine::{Access, Engine, Fid};
 
+mod defined;
+
 const STEPS: u64 = 3_000_000;
 const CALLER_DEPTH: u32 = 4;
 const RELEASE_SNAPSHOTS: usize = 64;
@@ -78,6 +80,10 @@ pub trait Map {
     /// An original instruction byte for checked startup replay.
     fn startup_device_write(&mut self, _addr: u32, _data: &[u8]) -> Result<(), &'static str> {
         Err("unmodeled device write")
+    }
+
+    fn startup_partial_register(&self, _slot: usize) -> bool {
+        false
     }
 
     fn startup_dead(
@@ -526,6 +532,7 @@ fn run_one<M: Map>(
         }
         known
     });
+    let mut partial = checked_prefix.then(|| vec![0u128; nregs]);
     let mut st = State::new(nregs);
     for (k, v) in args {
         st.regs[usize::from(*k)] = u128::from(*v);
@@ -611,16 +618,27 @@ fn run_one<M: Map>(
                     continue;
                 }
             }
-            for inst in &ins.block.insts {
-                match inst.op {
-                    relift_ir::Op::Get(r) if !known[r.index()] => {
-                        if let Some(p) = &mut cell.borrow_mut().prefix {
-                            p.reason = PrefixEnd::UnknownRegister;
+            if let Some(partial) = &mut partial
+                && ins
+                    .block
+                    .insts
+                    .iter()
+                    .any(|inst| matches!(inst.op, relift_ir::Op::Get(r) if !known[r.index()]))
+            {
+                let ok = defined::check(&cell.borrow().map, &ins.block, known, partial);
+                if !ok {
+                    cell.borrow_mut().prefix.as_mut().unwrap().reason = PrefixEnd::UnknownRegister;
+                    break 'run ("startup register unknown".into(), ReleaseFailure::Other);
+                }
+            } else {
+                for inst in &ins.block.insts {
+                    match inst.op {
+                        relift_ir::Op::Get(r) if !known[r.index()] => {
+                            break 'run ("startup register unknown".into(), ReleaseFailure::Other);
                         }
-                        break 'run ("startup register unknown".into(), ReleaseFailure::Other);
+                        relift_ir::Op::Set(r, _) => known[r.index()] = true,
+                        _ => {}
                     }
-                    relift_ir::Op::Set(r, _) => known[r.index()] = true,
-                    _ => {}
                 }
             }
         }
