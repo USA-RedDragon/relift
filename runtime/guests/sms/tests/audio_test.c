@@ -139,6 +139,71 @@ TEST(audio_a_psg_tone_keeps_its_pitch)
     CHECK(pcm[2000] == pcm[2001]);
 }
 
+static void render_f2_mode(uint8_t mode, bool psg, bool fm)
+{
+    boot(SMS_REGION_NTSC_J);
+    if (psg) {
+        sms_out(&m, 0x7f, 0x8e, 0);
+        sms_out(&m, 0x7f, 0x07, 0);
+        sms_out(&m, 0x7f, 0x96, 0);
+    }
+    if (fm) {
+        sms_out(&m, 0xf0, 0x30, 0);
+        sms_out(&m, 0xf1, 0x14, 0);
+        sms_out(&m, 0xf0, 0x10, 0);
+        sms_out(&m, 0xf1, 0xac, 0);
+        sms_out(&m, 0xf0, 0x20, 0);
+        sms_out(&m, 0xf1, 0x17, 0);
+    }
+    sms_out(&m, 0xf2, mode, 0);
+    CHECK_EQ(sms_audio_take(&a, &m, 30000, pcm, 600), 369u);
+}
+
+TEST(audio_japanese_f2_mute_modes_select_the_expected_mix)
+{
+    static int16_t reference[4][738];
+    const bool psg[] = {true, false, false, true};
+    const bool fm[] = {false, true, false, true};
+    for (unsigned i = 0; i < 4; ++i) {
+        render_f2_mode(3, psg[i], fm[i]);
+        for (unsigned k = 0; k < 738; ++k)
+            reference[i][k] = pcm[k];
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned audible = 0;
+        render_f2_mode((uint8_t)i, true, true);
+        for (unsigned k = 0; k < 738; ++k) {
+            CHECK_EQ(pcm[k], reference[i][k]);
+            audible += pcm[k] != 0;
+        }
+        CHECK_EQ(audible != 0, i != 2);
+    }
+    bool different = false;
+    for (unsigned k = 0; k < 738; ++k)
+        different |= reference[1][k] != reference[3][k];
+    CHECK(different);
+}
+
+TEST(audio_fm_detection_requires_repeated_low_bit_readback)
+{
+    const uint8_t pattern[] = {1, 0, 1, 1, 0, 0, 1, 0};
+    for (unsigned profile = 0; profile < 3; ++profile) {
+        sms_config cfg = {.system = profile == 2 ? SMS_SYSTEM_GG : SMS_SYSTEM_MS,
+                          .region = profile == 0 ? SMS_REGION_NTSC_J : SMS_REGION_NTSC_U};
+        sms_free(&m);
+        CHECK_EQ(sms_init(&m, &cfg, rom, sizeof rom), 0);
+        sms_out(&m, 0x3e, 0x04, 0);
+        unsigned matches = 0;
+        for (unsigned i = 0; i < sizeof pattern; ++i) {
+            uint64_t time = 160u + i * 256u;
+            sms_out(&m, 0xf2, pattern[i], time);
+            uint8_t read = sms_in(&m, 0xf2, time + 64u) & 7u;
+            matches += read == pattern[i];
+        }
+        CHECK_EQ(matches, profile == 0 ? sizeof pattern : 0);
+    }
+}
+
 TEST(audio_fm_is_heard_on_a_japanese_console_when_unmuted)
 {
     boot(SMS_REGION_NTSC_J);
