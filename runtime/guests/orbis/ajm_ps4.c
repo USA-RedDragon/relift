@@ -274,7 +274,9 @@ static bool wait_job(const uint64_t *a, uint64_t *result)
     uint32_t id = (uint32_t)a[1], timeout = (uint32_t)a[2];
     if (!owns(a[0]) || !id || !a[3] || !rl_orbis_guest_accessible(a[3], 32, RL_VM_W))
         return false;
-    if (id == session.collected && !timeout) {
+    bool before_control = session.instance && session.flags == 0x409 && !session.configured &&
+                          !session.job.span[AJM_ARENA].size;
+    if (!timeout && (id == session.collected || (id == UINT32_MAX && before_control))) {
         *result = 0x80930004;
         return true;
     }
