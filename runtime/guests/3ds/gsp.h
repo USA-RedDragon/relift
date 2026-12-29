@@ -121,6 +121,8 @@ uint32_t ctr_gsp_reg_read(uint32_t off);
 void ctr_gsp_reg_write(uint32_t off, uint32_t v);
 /** @brief Pushes interrupt irq to every registered relay queue and signals its event. Lock held. */
 void ctr_gsp_irq(uint32_t irq);
+bool ctr_gsp_pica_request(uint16_t word, uint32_t value, uint32_t mask, bool *stop);
+void ctr_gsp_pica_list_executed(void);
 /** @brief ARM11 ticks until the next blank (zero if unrepresentable) and whether it includes the top display. Lock held. */
 uint64_t ctr_gsp_next_vblank(bool *top);
 /**

@@ -59,6 +59,12 @@ typedef struct gsp_queue {
     uint32_t flags;
 } gsp_queue;
 
+enum {
+    PICA_IRQ_ACK = 0x1000, PICA_IRQ_REQ = 0x1040, PICA_IRQ_CMP = 0x1080,
+    PICA_IRQ_MASK = 0x10C0, PICA_IRQ_STAT = 0x10C8, PICA_IRQ_AUTOSTOP = 0x10D0,
+    PICA_IRQ_WORDS = 16,
+};
+
 static uint8_t saved_vram[CTR_VRAM_SIZE];
 
 static struct {
@@ -68,7 +74,7 @@ static struct {
     uint64_t remaining[2];
     ctr_memblock *shm;
     gsp_queue q[QUEUES];
-    bool registered_once, priorities_notice;
+    bool registered_once, priorities_notice, pica_irq_asserted, pica_list_executed;
     ctr_session *right;
     ctr_gsp_cmdlist_fn *hook;
     void *hook_user;
@@ -100,6 +106,10 @@ int ctr_gsp_init(void)
     if (G.shm)
         ctr_obj_unref(&G.shm->o);
     memset(&G, 0, sizeof G);
+    G.gx[PICA_IRQ_CMP / 4u] = 0x12345678u;
+    G.gx[PICA_IRQ_MASK / 4u] = 0xFFFFFFF0u;
+    G.gx[(PICA_IRQ_MASK + 4u) / 4u] = UINT32_MAX;
+    G.gx[PICA_IRQ_AUTOSTOP / 4u] = 1u;
     G.gx[0x400u / 4u] = G.gx[0x500u / 4u] = 450;
     G.gx[0x424u / 4u] = G.gx[0x524u / 4u] = 413;
     G.gx[0x474u / 4u] = G.gx[0x574u / 4u] = 0x10501u;
@@ -133,6 +143,48 @@ static uint8_t *span(uint32_t va, uint64_t size, bool write)
 
 static uint32_t *reg(uint32_t gx_off) { return &G.gx[(gx_off & (CTR_GX_REGS_SIZE - 1u)) >> 2]; }
 
+static bool pica_irq_extended(void)
+{
+    return (*reg(PICA_IRQ_MASK) | 0xFu) != UINT32_MAX || *reg(PICA_IRQ_MASK + 4u) != UINT32_MAX;
+}
+
+static uint32_t pica_irq_matches(uint32_t bank)
+{
+    uint32_t matches = 0;
+    for (uint32_t word = 0; word < 8u; word++) {
+        uint32_t off = 32u * bank + 4u * word;
+        uint32_t delta = *reg(PICA_IRQ_REQ + off) ^ *reg(PICA_IRQ_CMP + off);
+        for (uint32_t byte = 0; byte < 4u; byte++)
+            if (((delta >> (8u * byte)) & 0xFFu) == 0)
+                matches |= 1u << (4u * word + byte);
+    }
+    return matches;
+}
+
+static bool pica_irq_edge(void)
+{
+    bool asserted = (pica_irq_matches(0) & ~*reg(PICA_IRQ_MASK)) ||
+                    (pica_irq_matches(1) & ~*reg(PICA_IRQ_MASK + 4u));
+    bool edge = asserted && !G.pica_irq_asserted;
+    G.pica_irq_asserted = asserted;
+    return edge;
+}
+
+bool ctr_gsp_pica_request(uint16_t word, uint32_t value, uint32_t mask, bool *stop)
+{
+    if (word >= PICA_IRQ_WORDS)
+        return false;
+    uint32_t bytes = 0;
+    for (uint32_t byte = 0; byte < 4u; byte++)
+        if (mask & (1u << byte))
+            bytes |= 0xFFu << (8u * byte);
+    uint32_t *request = reg(PICA_IRQ_REQ + 4u * word);
+    *request = (*request & ~bytes) | (value & bytes);
+    bool edge = pica_irq_edge() && pica_irq_extended();
+    *stop = edge && (*reg(PICA_IRQ_AUTOSTOP) & 1u);
+    return edge;
+}
+
 uint32_t ctr_gsp_reg_read(uint32_t off)
 {
     if (off == CTR_TOP_FILL || off == CTR_BOTTOM_FILL) {
@@ -145,6 +197,10 @@ uint32_t ctr_gsp_reg_read(uint32_t off)
         uint32_t screen = gx_off == 0x584u;
         return G.colour[screen][G.index[screen]++];
     }
+    if (gx_off >= PICA_IRQ_ACK && gx_off < PICA_IRQ_REQ)
+        gx_off += PICA_IRQ_REQ - PICA_IRQ_ACK;
+    if (gx_off == PICA_IRQ_STAT || gx_off == PICA_IRQ_STAT + 4u)
+        return pica_irq_matches((gx_off - PICA_IRQ_STAT) / 4u);
     return *reg(gx_off);
 }
 
@@ -245,12 +301,16 @@ static void memory_fill(uint32_t start, uint32_t end, uint32_t value, uint32_t c
         rl_log(RL_LOG_WARN, "3ds", "gsp: memory fill 0x%08x..0x%08x skipped: not mapped", start, end);
 }
 
-static void command_list(uint32_t addr, uint32_t size, uint32_t flags)
+void ctr_gsp_pica_list_executed(void) { G.pica_list_executed = true; }
+
+static bool command_list(uint32_t addr, uint32_t size, uint32_t flags)
 {
     G.last = (ctr_gsp_cmdlist){ addr, size, flags };
     G.lists++;
+    G.pica_list_executed = false;
     if (G.hook)
         G.hook(&G.last, G.hook_user);
+    return !G.pica_list_executed || !pica_irq_extended();
 }
 
 static void dma(uint32_t src, uint32_t dst, uint32_t size)
@@ -283,9 +343,10 @@ static void started(uint32_t gx_off, uint32_t v)
         *reg(gx_off) = (v & ~1u) | 1u << 8;
         ctr_gsp_irq(CTR_IRQ_PPF);
     } else if (gx_off == 0x18F0u && (v & 1u)) {
-        command_list(ctr_gsp_to_virt(*reg(0x18E8u) << 3), *reg(0x18E0u) << 3, 0);
+        bool relay_completion = command_list(ctr_gsp_to_virt(*reg(0x18E8u) << 3), *reg(0x18E0u) << 3, 0);
         *reg(gx_off) = 0;
-        ctr_gsp_irq(CTR_IRQ_P3D);
+        if (relay_completion)
+            ctr_gsp_irq(CTR_IRQ_P3D);
     }
 }
 
@@ -306,6 +367,18 @@ void ctr_gsp_reg_write(uint32_t off, uint32_t v)
     if (gx_off == 0x484u || gx_off == 0x584u) {
         uint32_t screen = gx_off == 0x584u;
         G.colour[screen][G.index[screen]++] = v & 0xFFFFFFu;
+        return;
+    }
+    if (gx_off >= PICA_IRQ_ACK && gx_off <= PICA_IRQ_AUTOSTOP) {
+        if (gx_off == PICA_IRQ_STAT || gx_off == PICA_IRQ_STAT + 4u)
+            return;
+        if (gx_off < PICA_IRQ_REQ)
+            gx_off += PICA_IRQ_REQ - PICA_IRQ_ACK;
+        if (gx_off == PICA_IRQ_AUTOSTOP)
+            v &= 1u;
+        *reg(gx_off) = v;
+        if (pica_irq_edge())
+            ctr_gsp_irq(CTR_IRQ_P3D);
         return;
     }
     if (gx_off == 0x478u || gx_off == 0x578u)
@@ -418,10 +491,15 @@ static void gx_command(const uint32_t *c)
         dma(c[1], c[2], c[3]);
         ctr_gsp_irq(CTR_IRQ_DMA);
         break;
-    case 1:
-        command_list(c[1], c[2], c[3]);
-        ctr_gsp_irq(CTR_IRQ_P3D);
+    case 1: {
+        *reg(PICA_IRQ_REQ) = 0;
+        bool ack_edge = pica_irq_edge() && pica_irq_extended();
+        if (ack_edge)
+            ctr_gsp_irq(CTR_IRQ_P3D);
+        if (command_list(c[1], c[2], c[3]) && !ack_edge)
+            ctr_gsp_irq(CTR_IRQ_P3D);
         break;
+    }
     case 2:
         if (c[1])
             memory_fill(c[1], c[3], c[2], c[7] & 0xFFFFu);

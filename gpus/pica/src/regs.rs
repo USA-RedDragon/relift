@@ -108,7 +108,7 @@ pub(crate) fn unidentified(id: u16) -> bool {
     matches!(
         id,
         0x0000..=0x000F
-            | 0x0011..=0x003F
+            | 0x0020..=0x003F
             | 0x0045..=0x0046
             | 0x0057
             | 0x0059..=0x005F

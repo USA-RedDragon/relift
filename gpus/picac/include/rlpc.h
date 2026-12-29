@@ -15,13 +15,14 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 10
+#define RLPC_ABI 11
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -171,6 +172,7 @@ typedef struct rlpc_sink {
     /** @brief A draw that was not made, and why (the processor goes on with the list). */
     void (*stop)(void *user, const char *why);
     void (*unmodeled_writes)(void *user, const char *summary);
+    bool (*irq_request)(void *user, uint16_t word, uint32_t value, uint32_t mask);
 } rlpc_sink;
 
 /** @brief The library's ABI version (RLPC_ABI). */

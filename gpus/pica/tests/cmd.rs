@@ -193,7 +193,7 @@ fn run(l: &[u32]) -> Vec<Result<Vec<f32>, String>> {
     g.run(l, &ram(), &mut |e| match e {
         Event::Draw(d) => seen.push(Ok(d.vertices.clone())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush | Event::UnmodeledWrites(_) => {}
+        Event::Flush | Event::UnmodeledWrites(_) | Event::IrqRequest { .. } => {}
     });
     seen
 }
@@ -325,7 +325,7 @@ fn a_point_mode_geometry_draw_carries_its_passes() {
     g.run(&gs_list(6), &ram(), &mut |e| match e {
         Event::Draw(d) => seen.push(Ok(d.clone())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush | Event::UnmodeledWrites(_) => {}
+        Event::Flush | Event::UnmodeledWrites(_) | Event::IrqRequest { .. } => {}
     });
     assert_eq!(seen.len(), 1, "{seen:?}");
     let d = seen[0].as_ref().expect("a draw");
@@ -393,7 +393,7 @@ fn geometry_of(l: &[u32], mem: &Ram) -> relift_gpu_pica::cmd::Geometry {
     g.run(l, mem, &mut |e| match e {
         Event::Draw(d) => seen.push(Ok(d.geometry.clone())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush | Event::UnmodeledWrites(_) => {}
+        Event::Flush | Event::UnmodeledWrites(_) | Event::IrqRequest { .. } => {}
     });
     assert_eq!(seen.len(), 1, "{seen:?}");
     seen.remove(0).expect("a draw").expect("geometry passes")
@@ -582,7 +582,7 @@ fn textured(pre: &[u32], tex: &[u8]) -> Result<relift_gpu_pica::cmd::Texture, St
     g.run(&l, &r, &mut |e| match e {
         Event::Draw(d) => seen.push(d.textures[0].clone().ok_or("no texture 0".into())),
         Event::Stop(s) => seen.push(Err(s)),
-        Event::Flush | Event::UnmodeledWrites(_) => {}
+        Event::Flush | Event::UnmodeledWrites(_) | Event::IrqRequest { .. } => {}
     });
     assert_eq!(seen.len(), 1);
     seen.pop().expect("one draw")
@@ -607,7 +607,7 @@ fn custom_border_selects_a_shader_without_keying_on_its_color() {
     Gpu::new().run(&l, &r, &mut |e| match e {
         Event::Draw(d) => seen.push((d.fs_key, d.frag_data.clone())),
         Event::Stop(s) => panic!("{s}"),
-        Event::Flush | Event::UnmodeledWrites(_) => {}
+        Event::Flush | Event::UnmodeledWrites(_) | Event::IrqRequest { .. } => {}
     });
     assert_eq!(seen.len(), 3);
     assert_ne!(seen[0].0, seen[1].0, "custom border shader");

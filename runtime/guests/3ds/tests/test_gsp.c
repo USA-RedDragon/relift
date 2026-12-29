@@ -417,6 +417,39 @@ static void submit(const uint32_t cmd[8])
     ctr_write32(SHM + 0x800u, (hdr & 0xFFFF00FFu) | (total + 1u) << 8);
 }
 
+static void unrendered_list_completion(bool gx)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t ev, code;
+    uint32_t gpu = registered(c, &ev, &code);
+    CHECK(gpu != 0);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x1084u, 0x5Au);
+    ctr_gsp_reg_write(CTR_GX_REGS + 0x10C0u, 0xFFFFFFEFu);
+    CHECK(!event_set(c, ev));
+    if (gx) {
+        const uint32_t list[8] = { 0x01000101u, CTR_VRAM, 16u, 1u };
+        const uint32_t trig[] = { 0x000C0000u };
+        uint32_t out[12];
+        submit(list);
+        CHECK_EQ(request(c, gpu, trig, 1, out), RL_OK);
+        CHECK_EQ(out[1], CTR_OK);
+    } else {
+        ctr_gsp_reg_write(CTR_GX_REGS + 0x18E0u, 2u);
+        ctr_gsp_reg_write(CTR_GX_REGS + 0x18E8u, CTR_VRAM_PHYS >> 3);
+        ctr_gsp_reg_write(CTR_GX_REGS + 0x18F0u, 1u);
+    }
+    CHECK_EQ(ctr_gsp_cmdlists(NULL), 1u);
+    CHECK(event_set(c, ev));
+    CHECK_EQ(shm8(1), 1u);
+    CHECK_EQ(shm8(0xC), CTR_IRQ_P3D);
+    CHECK_EQ(ctr_gsp_reg_read(CTR_GX_REGS + 0x1044u), 0u);
+}
+
+TEST(unrendered_list_completes_with_extended_irq_mask_through_mmio) { unrendered_list_completion(false); }
+TEST(unrendered_list_completes_with_extended_irq_mask_through_gx) { unrendered_list_completion(true); }
+
 TEST(a_dual_gx_fill_signals_only_psc0_after_filling_both_buffers)
 {
     if (!T_FIXTURE(boot()))

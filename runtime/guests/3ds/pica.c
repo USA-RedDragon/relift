@@ -1223,6 +1223,18 @@ static void on_unmodeled_writes(void *user, const char *summary)
     rl_log(RL_LOG_WARN, "3ds-gpu", "PICA register writes had no modeled effect: %s.", summary);
 }
 
+static bool on_irq_request(void *user, uint16_t word, uint32_t value, uint32_t mask)
+{
+    (void)user;
+    bool stop = false;
+    if (ctr_gsp_pica_request(word, value, mask, &stop)) {
+        if (!submit())
+            g->stats.stops++;
+        ctr_gsp_irq(CTR_IRQ_P3D);
+    }
+    return stop;
+}
+
 static void on_list(const ctr_gsp_cmdlist *l, void *user)
 {
     (void)user;
@@ -1241,6 +1253,7 @@ static void on_list(const ctr_gsp_cmdlist *l, void *user)
     memcpy(words, p, n * sizeof *words);
     g->stats.lists++;
     g_api->run(g->cp, words, n);
+    ctr_gsp_pica_list_executed();
     free(words);
     submit();
 }
@@ -1347,7 +1360,7 @@ void ctr_pica_start(void)
         return;
     g->d = d;
     rlpc_sink sink = { .user = g, .draw = on_draw, .flush = on_flush, .stop = on_stop,
-                       .unmodeled_writes = on_unmodeled_writes };
+                       .unmodeled_writes = on_unmodeled_writes, .irq_request = on_irq_request };
     if (!setup() || !(g->cp = g_api->create(guest_read, NULL, &sink))) {
         rl_log(RL_LOG_ERROR, "3ds-gpu", "the PICA200 renderer did not start on %s", d->name);
         ctr_pica_stop();

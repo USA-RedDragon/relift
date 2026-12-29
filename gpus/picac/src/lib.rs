@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The version of this ABI; `rlpc.h`'s `RLPC_ABI` must equal it.
-pub const ABI: u32 = 10;
+pub const ABI: u32 = 11;
 
 const _: () = assert!(VERTEX_FLOATS == 64, "RLPC_VERTEX_FLOATS");
 const _: () = assert!(relift_gpu_pica::frag::DATA_BINDING == 0, "RLPC_BIND_FRAG");
@@ -174,6 +174,7 @@ pub struct RlpcSink {
     pub flush: Option<unsafe extern "C" fn(*mut c_void)>,
     pub stop: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
     pub unmodeled_writes: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
+    pub irq_request: Option<unsafe extern "C" fn(*mut c_void, u16, u32, u32) -> bool>,
 }
 
 /// `rlpc`.
@@ -357,6 +358,7 @@ pub unsafe extern "C" fn rlpc_new(
         flush: None,
         stop: None,
         unmodeled_writes: None,
+        irq_request: None,
     });
     Box::into_raw(Box::new(Rlpc {
         gpu: Gpu::new(),
@@ -404,6 +406,16 @@ pub unsafe extern "C" fn rlpc_run(g: *mut Rlpc, words: *const u32, n: usize) {
                 }
             }
             Event::Stop(why) => stop(&sink, &why),
+            Event::IrqRequest {
+                word,
+                value,
+                mask,
+                stop,
+            } => {
+                if let Some(f) = sink.irq_request {
+                    *stop = unsafe { f(sink.user, word, value, mask) };
+                }
+            }
             Event::UnmodeledWrites(writes) => {
                 if let Some(f) = sink.unmodeled_writes {
                     let summary = writes
@@ -877,6 +889,7 @@ mod tests {
             flush: None,
             stop: Some(count_stop),
             unmodeled_writes: None,
+            irq_request: None,
         };
         let g = unsafe { rlpc_new(Some(read_zero), core::ptr::null_mut(), &sink) };
         let mov = 0x13u32 << 26;

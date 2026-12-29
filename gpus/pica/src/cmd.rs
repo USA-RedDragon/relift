@@ -222,6 +222,12 @@ pub enum Event<'a> {
     /// A draw that was dropped, and why.
     Stop(String),
     UnmodeledWrites(Vec<UnmodeledWrite>),
+    IrqRequest {
+        word: u16,
+        value: u32,
+        mask: u32,
+        stop: &'a mut bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -397,6 +403,8 @@ impl Gpu {
         }
     }
 
+    /// coverage: 3ds/gpu pica:0x0011 pica:0x0012 pica:0x0013 pica:0x0014 pica:0x0015 pica:0x0016 pica:0x0017 pica:0x0018
+    /// coverage: 3ds/gpu pica:0x0019 pica:0x001A pica:0x001B pica:0x001C pica:0x001D pica:0x001E pica:0x001F
     fn run_commands(
         &mut self,
         words: &[u32],
@@ -425,6 +433,18 @@ impl Gpu {
                 };
                 let reg = if seq { r.wrapping_add(n as u16) } else { r };
                 self.write(reg, value, mask, mem, sink, unmodeled);
+                if (id::FINALIZE..id::FINALIZE + 16).contains(&reg) && mask != 0 {
+                    let mut stop = false;
+                    sink(Event::IrqRequest {
+                        word: reg - id::FINALIZE,
+                        value,
+                        mask,
+                        stop: &mut stop,
+                    });
+                    if stop {
+                        return;
+                    }
+                }
                 if let Some(jump) = self.command_jump(reg, mask, at) {
                     pending = Some(jump);
                 }

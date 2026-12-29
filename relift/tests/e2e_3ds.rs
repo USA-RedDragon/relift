@@ -1270,6 +1270,298 @@ fn run_kernel_probe(name: &str, program: &[u8]) {
     assert_eq!(std::fs::read_dir(&reports).map_or(0, Iterator::count), 0);
 }
 
+#[cfg(target_os = "linux")]
+fn pica_irq_program(autostop: bool, sequence: u8) -> Vec<u8> {
+    const LIST: u32 = 0x1F20_0000;
+    const SHM: u32 = 0x1000_0000;
+    const WORD: u32 = DATA + 8;
+    const RESULT: u32 = DATA + 12;
+    const COMMAND: u32 = DATA + 16;
+    let word = if autostop { 1 } else { 15 };
+    let request = 0x10 + word;
+    let register_offset = 4 * word;
+    let mut data = vec![u32::from_le_bytes(*b"srv:"), 0, 0, 0];
+    data.extend([
+        0x1133_7711,
+        0x000F_0000 | request,
+        0xFFFF_FF5A,
+        0x0001_0000 | request,
+        0xABCD_EF12,
+        0x000F_0012,
+        0,
+        0,
+    ]);
+    if !autostop {
+        data.extend([0, 0x0001_0000 | request, 0x5A, 0x0001_0000 | request]);
+    }
+    let list_words = data.len() as u32 - 4;
+    let control = COMMAND + list_words * 4;
+    data.extend([list_words / 2, 0, phys(LIST) >> 3, 0, 1]);
+    data.push(u32::from_le_bytes(*b"P\n\0\0"));
+    let mut a = Arm::default();
+    let check = |a: &mut Arm, expected: u32, stage: u32| {
+        a.mov32(1, expected);
+        a.0.extend([
+            0xE150_0001,
+            0x0A00_0005,
+            0xE3A0_0000 | (b'A' as u32 + stage),
+        ]);
+        a.0.extend([
+            0xE587_0000,
+            0xE1A0_0007,
+            0xE3A0_1001,
+            0xEF00_003D,
+            0xEF00_0003,
+        ]);
+    };
+    let write = |a: &mut Arm, offset: u32, value| {
+        a.mov32(2, WORD);
+        a.mov32(0, value);
+        a.0.push(0xE582_0000);
+        a.request(6, &[0x0001_0082, 0x40_0000 + offset, 4, 4 << 14 | 2, WORD]);
+        a.0.push(0xE597_0004);
+        check(a, 0, 1);
+    };
+    let read = |a: &mut Arm, offset: u32, expected, stage| {
+        a.request(6, &[0x0004_0080, 0x40_0000 + offset, 4]);
+        a.0.push(0xE597_0004);
+        check(a, 0, 2);
+        a.mov32(0, RESULT);
+        a.0.push(0xE590_0000);
+        check(a, expected, stage);
+    };
+    a.0.extend([0xEE1D_4F70, 0xE284_7080]);
+    a.mov32(1, DATA);
+    a.0.extend([0xEF00_002D, 0xE1A0_5001]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Gpu"),
+            8,
+            0,
+        ],
+    );
+    a.0.extend([0xE597_600C, 0xE3A0_1000, 0xEF00_0017, 0xE1A0_8001]);
+    a.mov32(0, 0x0013_0042);
+    a.0.extend([
+        0xE587_0000,
+        0xE3A0_0001,
+        0xE587_0004,
+        0xE3A0_0000,
+        0xE587_0008,
+        0xE587_800C,
+        0xE1A0_0006,
+        0xEF00_0032,
+        0xE597_0004,
+    ]);
+    check(&mut a, 0x2A07, 3);
+    a.0.push(0xE597_0010);
+    a.mov32(1, SHM);
+    a.0.extend([0xE3A0_2003, 0xEF00_001F]);
+    check(&mut a, 0, 4);
+    a.mov32(0, 4 << 14 | 2);
+    a.mov32(1, RESULT);
+    a.0.extend([0xE584_0180, 0xE584_1184]);
+    if sequence != 0 {
+        let put = |a: &mut Arm, addr, value| {
+            a.mov32(2, addr);
+            a.mov32(0, value);
+            a.0.push(0xE582_0000);
+        };
+        let launch = |a: &mut Arm, set: u32| {
+            if sequence == 3 {
+                write(a, 0x18F0, 1);
+            } else {
+                let slot = SHM + 0x800 + 0x20 * (set + 1);
+                for (i, value) in [0x0100_0101, LIST, 16, 1].into_iter().enumerate() {
+                    put(a, slot + 4 * i as u32, value);
+                }
+                put(a, SHM + 0x800, 0x100 | set);
+                a.request(6, &[0x000C_0000]);
+                a.0.push(0xE597_0004);
+                check(a, 0, 14);
+            }
+        };
+        let wait = |a: &mut Arm, seen: u32, signaled: bool, stage| {
+            a.mov32(2, 1_000_000);
+            a.0.extend([0xE1A0_0008, 0xE3A0_3000, 0xEF00_0024]);
+            check(a, if signaled { 0 } else { 0x0940_1BFE }, stage);
+            a.mov32(2, SHM);
+            a.0.push(0xE5D2_0001);
+            check(a, seen, 19);
+            if signaled {
+                a.0.push(0xE5D2_000B + seen);
+                check(a, 5, 20);
+            }
+        };
+        write(&mut a, 0x1084, 0x5A);
+        write(&mut a, 0x1004, 0xABCD_0051);
+        if sequence == 5 {
+            write(&mut a, 0x1040, 0x1111_1111);
+            write(&mut a, 0x1080, 0);
+        }
+        if matches!(sequence, 1 | 3 | 5) {
+            write(&mut a, 0x10C0, 0xFFFF_FFE0);
+        }
+        put(&mut a, LIST, 0x1234_5678);
+        put(
+            &mut a,
+            LIST + 4,
+            if sequence == 5 {
+                0x000F_0045
+            } else {
+                0x000F_0010
+            },
+        );
+        if sequence == 3 {
+            write(&mut a, 0x18E0, 2);
+            write(&mut a, 0x18E8, phys(LIST) >> 3);
+        }
+        launch(&mut a, 0);
+        wait(&mut a, 1, true, 15);
+        read(
+            &mut a,
+            0x1040,
+            if sequence == 5 { 0 } else { 0x1234_5678 },
+            21,
+        );
+        match sequence {
+            5 => {
+                launch(&mut a, 1);
+                wait(&mut a, 1, false, 26);
+                write(&mut a, 0x1000, 0x1111_1111);
+                launch(&mut a, 2);
+                wait(&mut a, 2, true, 25);
+                read(&mut a, 0x1040, 0, 23);
+                read(&mut a, 0x1044, 0xABCD_0051, 24);
+            }
+            1 | 4 => {
+                launch(&mut a, 1);
+                wait(&mut a, 2, true, 16);
+                launch(&mut a, 2);
+                wait(&mut a, 3, true, 18);
+                if sequence == 1 {
+                    put(&mut a, LIST, 0);
+                    launch(&mut a, 3);
+                    wait(&mut a, 3, false, 22);
+                    read(&mut a, 0x1040, 0, 23);
+                }
+                read(&mut a, 0x1044, 0xABCD_0051, 24);
+            }
+            2 => {
+                launch(&mut a, 1);
+                wait(&mut a, 2, true, 16);
+                write(&mut a, 0x10C0, 0xFFFF_FFE0);
+                put(&mut a, LIST, 0x5A);
+                put(&mut a, LIST + 4, 0x000F_0011);
+                launch(&mut a, 2);
+                wait(&mut a, 3, true, 17);
+                read(&mut a, 0x1040, 0, 23);
+                read(&mut a, 0x1044, 0x5A, 24);
+            }
+            3 => {
+                launch(&mut a, 1);
+                wait(&mut a, 1, false, 16);
+                read(&mut a, 0x1000, 0x1234_5678, 21);
+                write(&mut a, 0x1000, 0);
+                read(&mut a, 0x1040, 0, 23);
+                launch(&mut a, 2);
+                wait(&mut a, 2, true, 18);
+                read(&mut a, 0x1044, 0xABCD_0051, 24);
+            }
+            _ => unreachable!(),
+        }
+    } else {
+        write(&mut a, 0x1080 + register_offset, 0xDEAD_775A);
+        write(
+            &mut a,
+            0x10C0,
+            if autostop { 0xFFFF_FFEF } else { u32::MAX },
+        );
+        write(
+            &mut a,
+            0x10C4,
+            if autostop { u32::MAX } else { 0xEFFF_FFFF },
+        );
+        write(&mut a, 0x10D0, u32::from(autostop));
+        a.mov32(0, COMMAND);
+        a.mov32(1, LIST);
+        a.mov32(2, list_words);
+        a.0.extend([0xE490_3004, 0xE481_3004, 0xE252_2001, 0x1AFF_FFFB]);
+        a.request(6, &[0x0001_0082, 0x40_18E0, 20, 20 << 14 | 2, control]);
+        a.0.push(0xE597_0004);
+        check(&mut a, 0, 5);
+        a.0.extend([0xE1A0_0008, 0xE3A0_2000, 0xE3A0_3000, 0xEF00_0024]);
+        check(&mut a, 0, 6);
+        a.mov32(2, SHM);
+        a.0.push(0xE5D2_000C);
+        check(&mut a, 5, 7);
+        a.0.push(0xE5D2_0001);
+        check(&mut a, if autostop { 1 } else { 2 }, 8);
+        if !autostop {
+            a.0.push(0xE5D2_000D);
+            check(&mut a, 5, 13);
+        }
+        read(&mut a, 0x1040 + register_offset, 0x1133_775A, 9);
+        read(&mut a, 0x1000 + register_offset, 0x1133_775A, 10);
+        read(&mut a, 0x1048, if autostop { 0 } else { 0xABCD_EF12 }, 11);
+        write(&mut a, 0x1000 + register_offset, 0);
+        read(&mut a, 0x1040 + register_offset, 0, 12);
+    }
+    a.mov32(0, control + 20);
+    a.0.extend([0xE3A0_1002, 0xEF00_003D, 0xEF00_0003, 0xEAFF_FFFE]);
+    assert!(a.0.len() * 4 <= 0x1000);
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data,
+        ..Default::default()
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_byte_match_signals_and_autostops_before_the_next_write() {
+    run_kernel_probe("pica-irq-autostop", &pica_irq_program(true, 0));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_can_signal_twice_without_autostop() {
+    run_kernel_probe("pica-irq-repeat", &pica_irq_program(false, 0));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_gx_rearms_finalize_before_each_extended_list() {
+    run_kernel_probe("pica-irq-gx-rearm", &pica_irq_program(false, 1));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_gx_can_switch_from_default_to_extended_masks() {
+    run_kernel_probe("pica-irq-gx-mask-switch", &pica_irq_program(false, 2));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_direct_lists_require_the_callers_acknowledge() {
+    run_kernel_probe("pica-irq-direct-ack", &pica_irq_program(false, 3));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_default_gx_lists_signal_once_each() {
+    run_kernel_probe("pica-irq-default-gx", &pica_irq_program(false, 4));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pica_irq_gx_ack_can_assert_unmasked_zero_comparison() {
+    run_kernel_probe("pica-irq-gx-ack-edge", &pica_irq_program(false, 5));
+}
+
 fn lcd_getters_program() -> Vec<u8> {
     let mut a = Arm::default();
     a.0.extend([0xEE1D_4F70, 0xE284_7080]);
