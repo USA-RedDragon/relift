@@ -1,0 +1,438 @@
+use super::{
+    Definition::{self, Entry, Write},
+    Definitions, Flow, Graph,
+    Slot::{self, Scalar, Scc, Vector},
+};
+use crate::Inst;
+use std::collections::BTreeSet;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Field {
+    pub read: usize,
+    pub word: u32,
+    pub shift: u32,
+    pub mask: u32,
+    pub scale: u32,
+    pub bias: u32,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Read {
+    pub at: usize,
+    pub root: u8,
+    pub offset: u32,
+    pub words: u32,
+    pub dynamic: Option<Field>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replacement {
+    pub word: u32,
+    pub keep: u32,
+    pub format: Field,
+    pub shift: u32,
+    pub key: Field,
+    pub entries: [u16; 4],
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fetch {
+    pub at: usize,
+    pub descriptor_read: usize,
+    pub descriptor_word: u32,
+    pub replacement: Option<Replacement>,
+    pub soffset: Option<Field>,
+    pub index: Field,
+    pub equal: u32,
+    pub if_true: u32,
+    pub if_false: u32,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchPlan {
+    pub remove: Vec<usize>,
+    pub reads: Vec<Read>,
+    pub fetches: Vec<Fetch>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchError {
+    Control,
+    Root,
+    Order,
+    Descriptor,
+    Mask,
+    Exec,
+    Index,
+    Offset,
+    Format,
+    Literal,
+    SecondDynamic,
+    Escape,
+    Unsupported,
+    Wait,
+}
+use FetchError::*;
+impl std::fmt::Display for FetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for FetchError {}
+type Result<T> = std::result::Result<T, FetchError>;
+fn require(ok: bool, error: FetchError) -> Result<()> {
+    if ok { Ok(()) } else { Err(error) }
+}
+
+struct Trace<'a> {
+    g: &'a Graph,
+    d: Definitions,
+    first: usize,
+    used: BTreeSet<usize>,
+    reads: Vec<Read>,
+    exec: [Definition; 2],
+}
+
+pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<FetchPlan>> {
+    let Some(first) = g
+        .nodes
+        .iter()
+        .position(|n| n.inst.name().starts_with("S_LOAD_DWORD"))
+    else {
+        return Ok(None);
+    };
+    require(
+        g.nodes.iter().enumerate().all(|(n, x)| {
+            if n + 1 == g.nodes.len() {
+                x.flow == Flow::End
+            } else {
+                x.flow == Flow::Next(n + 1)
+            }
+        }),
+        Control,
+    )?;
+    let d = Definitions::analyze(g).ok_or(Control)?;
+    let exec = [126, 127].map(|r| d.before(first, Scalar(r)));
+    let [Write { node, word: 0 }, Write { node: hi, word: 1 }] = exec else {
+        return Err(Exec);
+    };
+    require(
+        node == hi
+            && g.nodes[node].inst.name() == "S_LSHR_B64"
+            && g.nodes[node].inst.field("SSRC0") == Some(193),
+        Exec,
+    )?;
+    require(
+        user_count >= 4
+            && user_base.is_multiple_of(2)
+            && u16::from(user_base) + u16::from(user_count) <= 106,
+        Root,
+    )?;
+    let mut t = Trace {
+        g,
+        d,
+        first,
+        used: BTreeSet::new(),
+        reads: Vec::new(),
+        exec,
+    };
+    let mut fetches = Vec::new();
+    for (at, x) in g.nodes.iter().enumerate().skip(first) {
+        match x.inst.name() {
+            s if s.starts_with("S_LOAD_DWORD") => t.load(at, user_base)?,
+            s if s.starts_with("BUFFER_LOAD_FORMAT_") => fetches.push(t.fetch(at, fetches.len())?),
+            _ => {}
+        }
+    }
+    require(t.reads.len() == 5 && fetches.len() == 3, Order)?;
+    let mut order = fetches
+        .iter()
+        .map(|f| (f.index.read, f.index.word))
+        .collect::<Vec<_>>();
+    order.sort_unstable();
+    require(order == [(0, 0), (0, 1), (1, 0)], Order)?;
+    t.closed(&fetches)?;
+    Ok(Some(FetchPlan {
+        remove: t.used.into_iter().collect(),
+        reads: t.reads,
+        fetches,
+    }))
+}
+
+impl Trace<'_> {
+    fn inst(&self, n: usize) -> Inst {
+        self.g.nodes[n].inst
+    }
+    fn writer(&mut self, at: usize, slot: Slot, op: &str, error: FetchError) -> Result<usize> {
+        let Write { node, word: 0 } = self.d.before(at, slot) else {
+            return Err(error);
+        };
+        require(
+            node >= self.first && node < at && self.inst(node).name() == op,
+            error,
+        )?;
+        self.used.insert(node);
+        Ok(node)
+    }
+    fn reg(&self, at: usize, field: &str) -> Result<u8> {
+        let r = self.inst(at).field(field).ok_or(Unsupported)?;
+        require(r <= 107, Unsupported)?;
+        Ok(r as u8)
+    }
+    fn source(&mut self, at: usize, field: &str, op: &str, error: FetchError) -> Result<usize> {
+        self.writer(at, Scalar(self.reg(at, field)?), op, error)
+    }
+    fn check_exec(&self, at: usize) -> Result<()> {
+        require(
+            [126, 127].map(|r| self.d.before(at, Scalar(r))) == self.exec,
+            Exec,
+        )
+    }
+    fn waited(&self, load: usize, at: usize) -> Result<()> {
+        require(
+            load < at
+                && self.g.nodes[load + 1..at]
+                    .iter()
+                    .any(|n| n.inst.name() == "S_WAITCNT" && n.inst.raw[0] & 0x3f00 == 0),
+            Wait,
+        )
+    }
+    fn attribute(&self, at: usize, reg: u8, shift: u32, mask: u32, scale: u32) -> Result<Field> {
+        let Write { node, word } = self.d.before(at, Scalar(reg)) else {
+            return Err(Order);
+        };
+        let read = self
+            .reads
+            .iter()
+            .take(2)
+            .position(|r| r.at == node)
+            .ok_or(Order)?;
+        require(u32::from(word) < self.reads[read].words, Order)?;
+        self.waited(node, at)?;
+        Ok(Field {
+            read,
+            word: word.into(),
+            shift,
+            mask,
+            scale,
+            bias: 0,
+        })
+    }
+    fn extract(&mut self, at: usize, reg: u8, shift: u32, width: u32) -> Result<Field> {
+        let n = self.writer(at, Scalar(reg), "S_BFE_U32", Offset)?;
+        let i = self.inst(n);
+        require(
+            i.field("SSRC1") == Some(255) && i.raw[1] == (width << 16 | shift),
+            Offset,
+        )?;
+        self.attribute(n, self.reg(n, "SSRC0")?, shift, (1 << width) - 1, 1)
+    }
+    fn load(&mut self, at: usize, base: u8) -> Result<()> {
+        let i = self.inst(at);
+        let idx = self.reads.len();
+        let (op, root, offset, words) = match idx {
+            0 => ("S_LOAD_DWORDX2", base + 2, 0, 2),
+            1 => ("S_LOAD_DWORD", base + 2, 8, 1),
+            2..=4 => ("S_LOAD_DWORDX4", base, 0, 4),
+            _ => return Err(Order),
+        };
+        require(i.name() == op, Order)?;
+        require(
+            i.field("SBASE") == Some(u32::from(root) / 2)
+                && [root, root + 1]
+                    .iter()
+                    .all(|&r| self.d.before(at, Scalar(r)) == Entry),
+            Root,
+        )?;
+        require(
+            i.raw[0] & 0x3e000 == 0 && i.raw[1] & 0x1ffffff == offset,
+            Offset,
+        )?;
+        let r = i.raw[1] >> 25;
+        let dynamic = if idx < 2 {
+            require(r == 125, Offset)?;
+            None
+        } else {
+            let reg = self.reg(at, "SOFFSET")?;
+            if let Write { node, .. } = self.d.before(at, Scalar(reg))
+                && self.inst(node).name() == "S_ADD_U32"
+            {
+                return Err(SecondDynamic);
+            }
+            let a = self.writer(at, Scalar(reg), "S_AND_B32", Offset)?;
+            require(
+                self.inst(a).field("SSRC1") == Some(255) && self.inst(a).raw[1] == 0x1f0,
+                Offset,
+            )?;
+            let l = self.source(a, "SSRC0", "S_LSHL_B32", Offset)?;
+            require(self.inst(l).field("SSRC1") == Some(132), Offset)?;
+            Some(self.attribute(l, self.reg(l, "SSRC0")?, 0, 31, 16)?)
+        };
+        self.reads.push(Read {
+            at,
+            root,
+            offset,
+            words,
+            dynamic,
+        });
+        self.used.insert(at);
+        Ok(())
+    }
+    fn cmp(&mut self, at: usize, shift: u32, width: u32) -> Result<Field> {
+        let n = self.writer(at, Scc, "S_CMP_EQ_U32", Mask)?;
+        let reg = match (self.inst(n).field("SSRC0"), self.inst(n).field("SSRC1")) {
+            (Some(128), Some(r)) | (Some(r), Some(128)) if r <= 107 => r as u8,
+            _ => return Err(Mask),
+        };
+        self.extract(n, reg, shift, width)
+    }
+    fn index(&mut self, at: usize) -> Result<Field> {
+        self.check_exec(at)?;
+        let n = self.writer(at, Vector(0), "V_CNDMASK_B32", Index)?;
+        self.check_exec(n)?;
+        let i = self.inst(n);
+        let pair = self.reg(n, "SRC2")?;
+        require(
+            pair.is_multiple_of(2)
+                && i.raw[0] == 0xd5010000
+                && i.raw[1] == (u32::from(pair) << 18 | 261 << 9 | 264),
+            Index,
+        )?;
+        for v in [5, 8] {
+            require(
+                self.d.before(n, Vector(v)) == Entry && self.d.before(at, Vector(v)) == Entry,
+                Index,
+            )?;
+        }
+        let sel = self.writer(n, Scalar(pair), "S_CSELECT_B64", Mask)?;
+        require(
+            self.d.before(n, Scalar(pair + 1)) == Write { node: sel, word: 1 }
+                && self.inst(sel).raw[0] & 0xffff == 0x807e,
+            Mask,
+        )?;
+        self.check_exec(sel)?;
+        self.cmp(sel, 26, 1)
+    }
+    fn literal(&mut self, at: usize, r: u8) -> Result<u32> {
+        let n = self.writer(at, Scalar(r), "S_MOV_B32", Literal)?;
+        require(self.inst(n).field("SSRC0") == Some(255), Literal)?;
+        Ok(self.inst(n).raw[1])
+    }
+    fn lookup(&mut self, n: usize) -> Result<(Field, [u16; 4])> {
+        let r = self.reg(n, "SSRC0")?;
+        require(r.is_multiple_of(2), Literal)?;
+        let low = self.literal(n, r)?;
+        let high = self.literal(n, r + 1)?;
+        let control = self.source(n, "SSRC1", "S_LSHL4_ADD_U32", Format)?;
+        let i = self.inst(control);
+        require(i.field("SSRC1") == Some(255) && i.raw[1] == 0xc0000, Format)?;
+        let key = self.extract(control, self.reg(control, "SSRC0")?, 5, 2)?;
+        let table = u64::from(low) | (u64::from(high) << 32);
+        Ok((
+            key,
+            std::array::from_fn(|k| ((table >> (16 * k)) & 4095) as u16),
+        ))
+    }
+    fn word3(&self, at: usize, field: &str, load: usize) -> Result<()> {
+        require(
+            self.d.before(at, Scalar(self.reg(at, field)?))
+                == Write {
+                    node: load,
+                    word: 3,
+                },
+            Descriptor,
+        )?;
+        self.waited(load, at)
+    }
+    fn replacement(&mut self, at: usize, reg: u8, load: usize) -> Result<Replacement> {
+        let sel = self.writer(at, Scalar(reg), "S_CSELECT_B32", Descriptor)?;
+        self.word3(sel, "SSRC0", load)?;
+        let format = self.cmp(sel, 7, 7)?;
+        let or = self.source(sel, "SSRC1", "S_OR_B32", Format)?;
+        let lut = self.source(or, "SSRC1", "S_BFE_U64", Format)?;
+        let (key, entries) = self.lookup(lut)?;
+        let merge = self.source(or, "SSRC0", "S_OR_B32", Format)?;
+        let (a, b) = match self.d.before(merge, Scalar(self.reg(merge, "SSRC0")?)) {
+            Write { node, .. } if self.inst(node).name() == "S_AND_B32" => ("SSRC0", "SSRC1"),
+            _ => ("SSRC1", "SSRC0"),
+        };
+        let keep = self.source(merge, a, "S_AND_B32", Format)?;
+        self.word3(keep, "SSRC0", load)?;
+        require(
+            self.inst(keep).field("SSRC1") == Some(255) && self.inst(keep).raw[1] == 0xfff80000,
+            Format,
+        )?;
+        let shift = self.source(merge, b, "S_LSHL_B32", Format)?;
+        require(
+            self.inst(shift).field("SSRC1") == Some(140)
+                && self.extract(shift, self.reg(shift, "SSRC0")?, 7, 7)? == format,
+            Format,
+        )?;
+        Ok(Replacement {
+            word: 3,
+            keep: 0xfff80000,
+            format,
+            shift: 12,
+            key,
+            entries,
+        })
+    }
+    fn fetch(&mut self, at: usize, ordinal: usize) -> Result<Fetch> {
+        let i = self.inst(at);
+        require(
+            matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e000ff == 0,
+            Unsupported,
+        )?;
+        let descriptor_read = ordinal + 2;
+        let read = *self.reads.get(descriptor_read).ok_or(Order)?;
+        let base = self.reg(at, "SRSRC")? * 4;
+        require(base <= 104, Descriptor)?;
+        for word in 0..3 {
+            require(
+                self.d.before(at, Scalar(base + word))
+                    == Write {
+                        node: read.at,
+                        word,
+                    },
+                Descriptor,
+            )?;
+        }
+        let index = self.index(at)?;
+        let soffset = self.extract(at, self.reg(at, "SOFFSET")?, 14, 12)?;
+        let replacement = self.replacement(at, base + 3, read.at)?;
+        let origin = read.dynamic.ok_or(Order)?;
+        for f in [index, soffset, replacement.format, replacement.key] {
+            require((f.read, f.word) == (origin.read, origin.word), Order)?;
+        }
+        Ok(Fetch {
+            at,
+            descriptor_read,
+            descriptor_word: 0,
+            replacement: Some(replacement),
+            soffset: Some(soffset),
+            index,
+            equal: 0,
+            if_true: 5,
+            if_false: 8,
+        })
+    }
+    fn closed(&self, fetches: &[Fetch]) -> Result<()> {
+        for (at, node) in self.g.nodes.iter().enumerate().skip(self.first) {
+            if self.used.contains(&at) || fetches.iter().any(|f| f.at == at) {
+                continue;
+            }
+            let i = node.inst;
+            match i.name() {
+                "S_WAITCNT" | "S_NOP" | "S_ENDPGM" => {}
+                "EXP" => {
+                    require(i.field("COMPR") == Some(0), Escape)?;
+                    for (c, v) in i.raw[1].to_le_bytes().into_iter().enumerate() {
+                        if i.raw[0] & (1 << c) != 0 {
+                            match self.d.before(at, Vector(v)) {
+                                Entry => {}
+                                Write { node, .. } if !self.used.contains(&node) => {}
+                                _ => return Err(Escape),
+                            }
+                        }
+                    }
+                }
+                _ => return Err(Escape),
+            }
+        }
+        Ok(())
+    }
+}

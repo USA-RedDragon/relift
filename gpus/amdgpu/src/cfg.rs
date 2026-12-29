@@ -2,6 +2,7 @@ use crate::{Decode, Inst, Isa};
 use std::collections::BTreeMap;
 
 mod definitions;
+pub mod vertex_tables;
 pub use definitions::{Definition, Definitions, Slot, WaveSize};
 
 pub struct Layout<'a> {
