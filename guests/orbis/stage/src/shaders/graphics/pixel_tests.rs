@@ -1004,6 +1004,92 @@ fn pixel_size_waits_for_the_older_load_before_converting() {
     }
 }
 
+fn indexed_sampler_pixels(alpha: bool) -> Vec<u32> {
+    let mut p = vec![
+        0xbfa00002, 0xbefc0305, 0x8f6a8404, 0xf4080100, 0xfa000000, 0xbf8cc07f, 0xf4280202,
+        0xd4000000, 0xf40c0301, 0xfa000008, 0xbeea047e, 0xbefe0a7e,
+    ];
+    for (d, a) in [(8, 4), (9, 5), (10, 3), (11, 2), (12, 0), (13, 1)] {
+        if !alpha && a < 3 {
+            continue;
+        }
+        let w = 0xc8000000 | d << 18 | a << 8;
+        p.extend([w, w | 0x10001]);
+    }
+    p.push(0xbf8cc07f);
+    if alpha {
+        p.extend([
+            0xf0800808, 0x00430208, 0x5e001b0c, 0xbf8c3f70, 0x10021502, 0x5e02030b,
+        ]);
+    } else {
+        p.extend([
+            0xf0800f08, 0x00430008, 0xbf8c3f70, 0x10061503, 0x5e000300, 0x5e020702,
+        ]);
+    }
+    p.extend([0xbefe046a, 0xf8001c0f, 0x00000100, 0xbf810000]);
+    p
+}
+
+fn indexed_sampler_catalog(words: &[u32]) -> Result<Catalog, String> {
+    catalog_inputs(words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 2])
+}
+
+#[test]
+fn indexed_sampler_requires_proven_scalar_and_lane_dependencies() {
+    let words = indexed_sampler_pixels(false);
+    for (i, replacement) in [
+        (1, 0xbefc0304),
+        (2, 0x8f6a8304),
+        (2, 0x8f6a8403),
+        (3, 0xf4080101),
+        (4, 0xfa000004),
+        (5, 0xbf8cc17f),
+        (6, 0xf4280200),
+        (7, 0xd6000000),
+        (8, 0xf40c0300),
+        (9, 0xfa00000c),
+        (10, 0xbe8e047e),
+        (11, 0xbf800000),
+        (13, 0xc8210301),
+        (18, 0xbf8cc17f),
+        (19, 0xf0800708),
+        (20, 0x00430009),
+        (20, 0x00230008),
+        (21, 0xbf8c3f71),
+        (25, 0xbefe040e),
+    ] {
+        let mut bad = words.clone();
+        bad[i] = replacement;
+        assert!(indexed_sampler_catalog(&bad).is_err(), "bad operation {i}");
+    }
+    for fields in [
+        [2, 2, 5, 0xc0000, 1 << 24, 2],
+        [2, 2, 5, 0x2c0000, 0, 2],
+        [2, 2, 5, 0x2c0000, 1 << 24, 1],
+        [0x302, 0x302, 5, 0x2c0000, 1 << 24, 2],
+    ] {
+        assert!(catalog_inputs(&words, 4, fields).is_err());
+    }
+    let mut alpha = indexed_sampler_pixels(true);
+    let sample = alpha.iter().position(|w| *w == 0xf0800808).unwrap();
+    alpha[sample + 4] = 0x10021503;
+    assert!(indexed_sampler_catalog(&alpha).is_err());
+}
+
+#[test]
+fn indexed_sampler_alpha_only() {
+    indexed_sampler_catalog(&indexed_sampler_pixels(true)).unwrap();
+}
+
+#[test]
+fn indexed_sampler_full_colour() {
+    let c = indexed_sampler_catalog(&indexed_sampler_pixels(false)).unwrap();
+    let mut paths = String::new();
+    c.emit_indirect(&mut paths).unwrap();
+    assert!(paths.contains(".version = 4"));
+    assert!(paths.contains(".sampler_vsharp"));
+}
+
 const CENTER_SAMPLE: [u32; 27] = [
     0x7e100203, 0xbf070280, 0xbf840014, 0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x876a8f02, 0x8f6a846a,
     0xf428080a, 0xd4000010, 0x906b8402, 0x8f6a856b, 0xf42c0608, 0xd4000010, 0xbf8cc07f, 0xbefc0306,

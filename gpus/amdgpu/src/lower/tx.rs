@@ -1846,7 +1846,10 @@ pub(super) fn lower_discard(p: &[Inst], dx10: bool) -> Res<Vec<u32>> {
 pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if o.stage != Stage::Pixel
         || o.known_answer
-        || o.user_sgprs != 2
+        || !(o.user_sgprs == 2
+            || o.user_sgprs == 5
+                && o.dx10_clamp == Some(true)
+                && !p.iter().any(|i| is_branch(i.name())))
         || o.ps_input_addr != 2
         || o.color_format != 4
         || o.float_mode != 0xc0

@@ -724,7 +724,7 @@ impl Catalog {
             };
         if persp
             && !flat
-            && users == 2
+            && (users == 2 || users == 5 && sh[&10] & (1 << 21) != 0)
             && colour == 4
             && mode == 0xc0000
             && inputs == 2
@@ -735,7 +735,9 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
         {
             let planes = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ");
-            let (record, body) = if planes {
+            let (record, body) = if users == 5 {
+                indirect::indexed_sampler(&program)?
+            } else if planes {
                 (indirect::plane_snapshot(&program)?, program.to_vec())
             } else {
                 let (record, body) = indirect::inline_sampler(&program, users)?;

@@ -50,10 +50,17 @@ pub(super) struct Record {
     value: u32,
     inline_sampler: Option<[u32; 4]>,
     pub(super) planes: Option<PlaneSnapshot>,
+    indexed: bool,
 }
 
 impl Record {
     pub(super) fn emit(self, c: &mut String, row: usize) -> fmt::Result {
+        if self.indexed {
+            return writeln!(
+                c,
+                "    {{ .row = {row}, .version = 4, .sampler_vsharp = {{ .buffer_root_sgpr = 0, .index_sgpr = 4, .image_root_sgpr = 2, .image_byte_offset = 8 }} }},"
+            );
+        }
         if let Some(p) = self.planes {
             return p.emit(c, row);
         }
@@ -131,6 +138,7 @@ fn paths(
             value,
             inline_sampler: None,
             planes: None,
+            indexed: false,
         },
         proof.spv,
     ))
@@ -362,6 +370,7 @@ pub(super) fn plane_snapshot(p: &[Inst]) -> Result<Record, String> {
         value: 0,
         inline_sampler: None,
         planes: Some(record),
+        indexed: false,
     })
 }
 
@@ -620,6 +629,7 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
             value: 0,
             inline_sampler: Some(sampler),
             planes: None,
+            indexed: false,
         },
         body,
     ))
@@ -627,6 +637,83 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
 
 pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
     resolve_inner(program, users, None)
+}
+
+pub(super) fn indexed_sampler(p: &[Inst]) -> Result<(Record, Vec<Inst>), String> {
+    let [
+        prefetch,
+        m0,
+        shift,
+        buffer,
+        wait,
+        sampler,
+        image,
+        save,
+        wqm,
+        ops @ ..,
+        restore,
+        export,
+        end,
+    ] = p
+    else {
+        return Err("indexed sampler shape".into());
+    };
+    if prefetch.name() != "S_INST_PREFETCH"
+        || m0.raw[0] != 0xbefc0305
+        || shift.raw[0] != 0x8f6a8404
+        || load(buffer, 0, 4, 0xf4080000)? != (4, 0, 0, 125)
+        || wait.raw[0] != 0xbf8cc07f
+        || load(sampler, 0, 4, 0xf4280000)? != (8, 4, 0, 106)
+        || load(image, 0, 8, 0xf40c0000)? != (12, 2, 8, 125)
+    {
+        return Err("indexed sampler descriptor dependencies".into());
+    }
+    if save.raw[0] != 0xbeea047e
+        || wqm.raw[0] != 0xbefe0a7e
+        || restore.raw[0] != 0xbefe046a
+        || export.name() != "EXP"
+        || end.name() != "S_ENDPGM"
+    {
+        return Err("indexed sampler whole quad".into());
+    }
+    let mut body = vec![*m0];
+    let mut ready = false;
+    for i in ops {
+        let [w, x, ..] = i.raw;
+        match i.name() {
+            "S_WAITCNT" if w == 0xbf8cc07f => ready = true,
+            "IMAGE_SAMPLE"
+                if ready
+                    && i.words() == 2
+                    && matches!(w & !1, 0xf0800f08 | 0xf0800808)
+                    && x >> 16 == 0x43 =>
+            {
+                let mut sample = *i;
+                sample.raw[1] = x & 65535 | 0x00400000;
+                body.push(sample);
+            }
+            "V_INTERP_P1_F32"
+            | "V_INTERP_P2_F32"
+            | "V_MUL_F32"
+            | "V_CVT_PKRTZ_F16_F32"
+            | "S_WAITCNT" => body.push(*i),
+            other => return Err(format!("indexed sampler {other}")),
+        }
+    }
+    body.extend([*export, *end]);
+    super::pixel::prove_inline_sampler(&body, 5)?;
+    Ok((
+        Record {
+            image: Path::default(),
+            sampler: Path::default(),
+            guard: 0,
+            value: 0,
+            inline_sampler: None,
+            planes: None,
+            indexed: true,
+        },
+        body,
+    ))
 }
 
 pub(super) fn joined(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
@@ -831,6 +918,7 @@ fn resolve_inner(
                         value,
                         inline_sampler: None,
                         planes: None,
+                        indexed: false,
                     },
                     body,
                 ));

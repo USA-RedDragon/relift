@@ -412,7 +412,11 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
         let dst = (w >> 17 & 255) as usize;
         match i.name() {
             "S_ENDPGM"
-                if state.exported && index == body.len() - 1 && sampled && channels == 0x3f =>
+                if state.exported
+                    && index == body.len() - 1
+                    && sampled
+                    && (channels == 0x3f || (users == 5 && channels == 0x38))
+                    && !state.values.contains(&Value::Pending) =>
             {
                 return Ok(());
             }
@@ -427,13 +431,14 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
                 let rgba = (i.raw[1] >> 8 & 255) as usize;
                 if xy == 255
                     || rgba > 252
-                    || (!curve && rgba < 2)
+                    || (!curve && users != 5 && rgba < 2)
                     || state.require(xy)? != Value::Center(4)
                     || state.require(xy + 1)? != Value::Center(5)
                 {
                     return Err("pixel inline sampler PARAM1.xy coordinates or result".into());
                 }
-                state.values[rgba..rgba + 4].fill(Value::Pending);
+                let n = (i.raw[0] >> 8 & 15).count_ones() as usize;
+                state.values[rgba..rgba + n].fill(Value::Pending);
                 sampled = true;
             }
             "S_WAITCNT" if w == 0xbf8c3f70 && sampled => {
