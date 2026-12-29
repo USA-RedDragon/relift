@@ -192,7 +192,7 @@ static const char *sub_of(const char *page)
 /** @brief The page a setting shows on (NULL for none): the Advanced page for advanced ones. */
 static const char *page_of(const rl_setting_def *d)
 {
-    if (!shown_here(d) || d->audience == RL_AUDIENCE_DEBUG)
+    if ((g.launcher && d->game_only) || !shown_here(d) || d->audience == RL_AUDIENCE_DEBUG)
         return NULL;
     if (d->audience == RL_AUDIENCE_ADVANCED)
         return "Advanced";
@@ -852,7 +852,7 @@ static void setting_row(row *r, const rl_setting_def *d)
         const char *reason = rl_menu_choice_unavailable(d, (uint32_t)i, why, sizeof why);
         if (reason)
             snprintf(r->sub2, sizeof r->sub2, "Unavailable: %s", reason);
-        else if (g.graphics && d->choice_help && d->choice_help[i])
+        else if (g.graphics && !d->game_only && d->choice_help && d->choice_help[i])
             sentence(r->sub2, sizeof r->sub2, d->choice_help[i]);
         else
             sentence(r->sub2, sizeof r->sub2, d->help);
@@ -920,7 +920,7 @@ static void setting_row(row *r, const rl_setting_def *d)
 badges:
     if (d->scope == RL_SCOPE_DEVICE && all_layer())
         add_pill(r, PL_ALL);
-    if (!g.launcher && (d->apply == RL_APPLY_START || msaa_start(d, v)))
+    if (!d->game_only && !g.launcher && (d->apply == RL_APPLY_START || msaa_start(d, v)))
         add_pill(r, pending_change(d) ? PL_PENDING : PL_NEXT);
     char note[96];
     const char *why_locked = locked_note_of(d, note, sizeof note);
@@ -1397,7 +1397,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
     int k = 0;
     int port = controller_port(d->key);
     bool preview = preview_choice(d->key);
-    bool layer = !preview && port < 0 && all_layer() && d->scope == RL_SCOPE_GAME && !to_all;
+    bool layer = !preview && port < 0 && all_layer() && d->scope == RL_SCOPE_GAME && !to_all && !d->game_only;
     char v[256], allv[256];
     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
     rl_setting_text(d->key, RL_SOURCE_ALL_GAMES, allv, sizeof allv);
@@ -1445,6 +1445,8 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         r->kind = K_RADIO;
         r->col = -1;
         r->to_all = to_all;
+        if (d->game_only)
+            r->d = d;
         sentence(r->id, sizeof r->id, cv[i]);
         sentence(r->title, sizeof r->title, cl[i]);
         uint32_t choice = rl_settings_choice_at(d->key, i);
@@ -1465,7 +1467,10 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         r->selected = mine && (g.graphics || to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
         if (preview)
             continue;
-        if (!to_all && mine) {
+        if (d->game_only) {
+            if ((int)choice == def)
+                add_pill(r, PL_DEFAULT);
+        } else if (!to_all && mine) {
             const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") ? rl_upscale_fallback_notice(choice) : NULL;
             if (notice && !r->locked)
                 sentence(r->sub, sizeof r->sub, notice);
@@ -1474,7 +1479,14 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         } else if (port < 0 && (int)choice == def)
             add_pill(r, PL_DEFAULT);
     }
-    if (g.graphics && port < 0) {
+    if (d->game_only) {
+        const char *when = d->apply == RL_APPLY_START ? "Applies to this game. Takes effect next start." : "Applies to this game.";
+        g.summary[0] = '\0';
+        if (k < max) {
+            note_row(&rows[k], K_DEVICE_HINT, when, NULL);
+            rows[k++].d = d;
+        }
+    } else if (g.graphics && port < 0) {
         const char *current = active >= 0 ? cl[active] : picked;
         const char *when = g.launcher ? "Applies when the game starts." :
                            d->apply == RL_APPLY_START ? "Applies next start." :
@@ -1496,7 +1508,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
     }
     if (port >= 0 && k < max)
         note_row(&rows[k++], K_DEVICE_HINT, "Takes effect next start.", NULL);
-    else if (!preview && !g.graphics && !g.launcher && k < max)
+    else if (!d->game_only && !preview && !g.graphics && !g.launcher && k < max)
         note_row(&rows[k++], K_NOTE,
                  d->apply == RL_APPLY_LIVE ? "Changes right away." : "Takes effect next start.", NULL);
     return k;
@@ -1895,6 +1907,7 @@ static void activate(const row *r, int index)
         break;
     case K_RADIO: {
         const char *key = g.choice_key;
+        const rl_setting_def *d = rl_settings_def(key);
         if (r->selected && !r->to_all && !strcmp(key, "picture.upscaler") &&
             rl_settings_origin(key) == RL_SETTING_FROM_PROFILE) {
             close_choice();
@@ -1904,7 +1917,8 @@ static void activate(const row *r, int index)
             queue(key, NULL, false);
         else
             queue(key, r->id, r->to_all);
-        if (controller_port(key) < 0 && (g.graphics || preview_choice(key) || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
+        if ((!d || !d->game_only) && controller_port(key) < 0 &&
+            (g.graphics || preview_choice(key) || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
             close_choice();
         break;
     }
@@ -1938,7 +1952,7 @@ static void flush(void)
                               : rl_settings_save(todo[i].key, todo[i].null ? NULL : todo[i].val);
         rl_setting_text(todo[i].key, RL_SOURCE_ENV, now, sizeof now);
         const rl_setting_def *d = rl_settings_def(todo[i].key);
-        if (ok && d && controller_port(d->key) < 0 &&
+        if (ok && d && !d->game_only && controller_port(d->key) < 0 &&
             (d->apply == RL_APPLY_START || msaa_choice(d, before) || msaa_choice(d, now)) && strcmp(before, now)) {
             restart = d;
             int c = d->type == RL_SETTING_ENUM ? choice_index(d, now) : -1;
@@ -2937,7 +2951,10 @@ void rl_menu_nav(int nav)
                     i = (i + (nav == RL_MENU_LEFT ? count - 1 : 1)) % count;
                     queue(r->d->key, p.id[i], false);
                 }
-            } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && g.graphics && r->kind == K_ENUM && !r->locked) {
+            } else if (nav == RL_MENU_RIGHT && r && g.graphics && r->kind == K_ENUM && !r->locked && r->d->game_only) {
+                open_choice(r->d->key, false);
+            } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && g.graphics && r->kind == K_ENUM &&
+                       !r->locked && !r->d->game_only) {
                 const rl_setting_def *d = r->d;
                 char v[256];
                 rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);

@@ -47,6 +47,31 @@ fn gb_and_nds_keys_appear_only_for_their_guests() {
 }
 
 #[test]
+fn only_master_system_declares_the_video_chip_choice() {
+    let key = "sms.video_chip";
+    assert!(guest_names().contains(&"sms"));
+    for guest in guest_names() {
+        let settings = settings_for(guest).unwrap();
+        let found = settings.iter().find(|setting| setting.key == key);
+        if guest != "sms" {
+            assert!(found.is_none(), "{guest} declares {key}");
+            continue;
+        }
+        let setting = found.expect("Master System does not declare a video chip choice");
+        assert_eq!(setting.label, "Video chip");
+        assert_eq!(setting.ui.audience, relift_info::Audience::Player);
+        assert_eq!(setting.ui.page, "Graphics");
+        assert!(setting.ui.game_only);
+        assert_eq!(setting.apply, relift_info::Apply::Start);
+        assert_eq!(setting.default, json!("later"));
+        assert_eq!(
+            schema(guest).unwrap()["properties"][key]["enum"],
+            json!(["later", "original"])
+        );
+    }
+}
+
+#[test]
 fn n64_port_three_keyboard_is_documented_but_hidden() {
     for guest in guest_names() {
         let Some(setting) = settings_for(guest)

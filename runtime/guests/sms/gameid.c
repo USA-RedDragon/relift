@@ -7,6 +7,14 @@
 #include <stdio.h>
 #include <string.h>
 
+uint64_t sms_rom_hash(const uint8_t *rom, size_t len)
+{
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < len; i++)
+        hash = (hash ^ rom[i]) * 0x100000001b3ull;
+    return hash;
+}
+
 bool rl_sms_game_id(sms_system system, const uint8_t *rom, size_t len, char *out, size_t size)
 {
     if (!rom || len < 0x8000 || memcmp(rom + 0x7ff0, "TMR SEGA", 8))

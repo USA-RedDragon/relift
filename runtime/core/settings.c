@@ -1539,6 +1539,7 @@ static char *g_app;
 static char *g_file;
 /** @brief The game's id for its own settings file (rl_settings_set_game), or NULL. */
 static char *g_game;
+static char g_game_only_id[128];
 static bool g_game_from_argv;
 /** @brief While a file loads into the all-games layer: rl_settings_set writes allval. Lock not held; set only by
  * rl_settings_args on its own thread before the run starts. */
@@ -1971,6 +1972,11 @@ static rl_setting_status set_checked(const char *key, const char *val, const uin
         rl_log(RL_LOG_WARN, "settings", "unknown setting; ignored");
         return RL_SETTING_UNKNOWN;
     }
+    if (g_into_all && s->def->game_only) {
+        pthread_mutex_unlock(&g_lock);
+        rl_log(RL_LOG_WARN, "settings", "%s: only applies to one game; ignored", key);
+        return RL_SETTING_INVALID;
+    }
     if (!parse_value(s->def, val ? val : "", &v, err, sizeof err)) {
         pthread_mutex_unlock(&g_lock);
         rl_log(RL_LOG_WARN, "settings", "%s: %s; ignored", key, err);
@@ -2330,7 +2336,7 @@ static bool add_mod(const char *path)
 }
 
 /** @brief Reads a JSON array of strings at j into the mod list; false when malformed. */
-static bool jmods(jp *j, int *applied)
+static bool jmods(jp *j, int *applied, bool use)
 {
     j->p++;
     skip_ws(j);
@@ -2344,7 +2350,7 @@ static bool jmods(jp *j, int *applied)
         if (!s)
             return false;
         pthread_mutex_lock(&g_lock);
-        if (add_mod(s))
+        if (use && add_mod(s))
             ++*applied;
         pthread_mutex_unlock(&g_lock);
         free(s);
@@ -2359,7 +2365,11 @@ static bool jmods(jp *j, int *applied)
     }
 }
 
-int rl_settings_load_json(const char *text, const char *origin)
+enum setting_file_filter { LOAD_ALL_SETTINGS, LOAD_COMMON_SETTINGS, LOAD_GAME_ONLY_SETTINGS };
+
+static const char *json_end(const char *p);
+
+static int load_json(const char *text, const char *origin, enum setting_file_filter filter)
 {
     jp j = { text };
     int applied = 0;
@@ -2384,7 +2394,7 @@ int rl_settings_load_json(const char *text, const char *origin)
             char *val = NULL;
             bool null = false;
             if (!strcmp(key, "mods") && *j.p == '[') {
-                bool ok = jmods(&j, &applied);
+                bool ok = jmods(&j, &applied, filter != LOAD_GAME_ONLY_SETTINGS);
                 free(key);
                 if (!ok)
                     goto bad;
@@ -2397,7 +2407,18 @@ int rl_settings_load_json(const char *text, const char *origin)
                     goto bad;
                 break;
             }
-            if (*j.p == '"') {
+            const rl_setting_def *d = filter != LOAD_ALL_SETTINGS ? rl_settings_def(key) : NULL;
+            const bool game_only = d && d->game_only;
+            const bool ignore_common = game_only && filter == LOAD_COMMON_SETTINGS;
+            if (ignore_common && (*j.p == '[' || *j.p == '{')) {
+                const char *end = json_end(j.p);
+                if (!end) {
+                    free(key);
+                    goto bad;
+                }
+                j.p = end;
+                null = true;
+            } else if (*j.p == '"') {
                 val = jstring(&j);
             } else {
                 const char *b = j.p;
@@ -2419,7 +2440,10 @@ int rl_settings_load_json(const char *text, const char *origin)
                 free(key);
                 goto bad;
             }
-            if (val && rl_settings_set(key, val) == RL_SETTING_OK)
+            if (ignore_common)
+                rl_log(RL_LOG_WARN, "settings", "%s: ignored outside the game's private settings", key);
+            else if (val && (filter == LOAD_ALL_SETTINGS || game_only == (filter == LOAD_GAME_ONLY_SETTINGS)) &&
+                rl_settings_set(key, val) == RL_SETTING_OK)
                 applied++;
             free(key);
             free(val);
@@ -2441,7 +2465,9 @@ bad:
     return -1;
 }
 
-int rl_settings_load_file(const char *path)
+int rl_settings_load_json(const char *text, const char *origin) { return load_json(text, origin, LOAD_ALL_SETTINGS); }
+
+static int load_file(const char *path, enum setting_file_filter filter)
 {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -2477,10 +2503,12 @@ int rl_settings_load_file(const char *path)
         return -1;
     }
     buf[n] = 0;
-    int r = rl_settings_load_json(buf, path);
+    int r = load_json(buf, path, filter);
     free(buf);
     return r;
 }
+
+int rl_settings_load_file(const char *path) { return load_file(path, LOAD_ALL_SETTINGS); }
 
 /** @brief The end of the JSON value at p (string, array, object or bare token); NULL when malformed. */
 static const char *json_end(const char *p)
@@ -2704,6 +2732,28 @@ bool rl_settings_all_file(char *out, size_t size)
     return game && rl_settings_user_file(out, size);
 }
 
+static bool game_only_file(char *out, size_t size)
+{
+    char dir[4096];
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    const char *app = g_app ? g_app : "relift";
+    if (*g_game_only_id && rl_settings_user_dir(dir, sizeof dir, app))
+        n = snprintf(out, size, "%s" RL_SETTINGS_SEP "games" RL_SETTINGS_SEP "%s" RL_SETTINGS_SEP "settings.json",
+                     dir, g_game_only_id);
+    pthread_mutex_unlock(&g_lock);
+    return n > 0 && (size_t)n < size;
+}
+
+void rl_settings_set_game_only_id(const char *id)
+{
+    pthread_mutex_lock(&g_lock);
+    *g_game_only_id = '\0';
+    if (id && *id && strlen(id) < sizeof g_game_only_id && !strpbrk(id, "/\\") && strcmp(id, ".") && strcmp(id, ".."))
+        memcpy(g_game_only_id, id, strlen(id) + 1);
+    pthread_mutex_unlock(&g_lock);
+}
+
 void rl_settings_set_game(const char *id)
 {
     pthread_mutex_lock(&g_lock);
@@ -2872,6 +2922,10 @@ static bool save_in(const char *key, const char *val, bool all)
         rl_log(RL_LOG_WARN, "settings", "%s: %s; not saved", key ? key : "(null)", s ? err : "unknown setting");
         return false;
     }
+    if (all && s->def->game_only) {
+        pthread_mutex_unlock(&g_lock);
+        return false;
+    }
     if (s->def->type == RL_SETTING_ACTION) {   /* a press, never written to a file */
         if (val)
             press(s);
@@ -2880,6 +2934,7 @@ static bool save_in(const char *key, const char *val, bool all)
         return val != NULL;
     }
     char *raw = val ? json_value(s->def, &v) : NULL;
+    const bool isolated = s->def->game_only && *g_game_only_id;
     take_value(s, v, all);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
     value d;
@@ -2891,7 +2946,8 @@ static bool save_in(const char *key, const char *val, bool all)
     }
     notify(key);
     char path[4096];
-    if (!(all ? rl_settings_all_file(path, sizeof path) : rl_settings_file(path, sizeof path))) {
+    if (!(isolated ? game_only_file(path, sizeof path) :
+          all ? rl_settings_all_file(path, sizeof path) : rl_settings_file(path, sizeof path))) {
         free(raw);
         return false;
     }
@@ -3049,6 +3105,7 @@ int rl_settings_args(int argc, char *const *argv)
     g_argv = argv;
     int applied = 0, n;
     rl_settings_declare_runtime();
+    const enum setting_file_filter filter = *g_game_only_id ? LOAD_COMMON_SETTINGS : LOAD_ALL_SETTINGS;
     bool file_flag = false;
     if (!g_game && argc > 0 && argv[0] && *argv[0]) {
         /* A guest whose header names no game id keeps its own settings by its program's name. */
@@ -3070,7 +3127,7 @@ int rl_settings_args(int argc, char *const *argv)
         free(g_file);
         g_file = dup_str(v);
         pthread_mutex_unlock(&g_lock);
-        if ((n = rl_settings_load_file(v)) > 0)
+        if ((n = load_file(v, filter)) > 0)
             applied += n;
     }
     char user[4096];
@@ -3079,7 +3136,7 @@ int rl_settings_args(int argc, char *const *argv)
         if (f) {
             fclose(f);
             g_into_all = true;
-            if ((n = rl_settings_load_file(user)) > 0)
+            if ((n = load_file(user, filter)) > 0)
                 applied += n;
             g_into_all = false;
         }
@@ -3088,7 +3145,15 @@ int rl_settings_args(int argc, char *const *argv)
         FILE *f = fopen(user, "rb");
         if (f) {
             fclose(f);
-            if ((n = rl_settings_load_file(user)) > 0)
+            if ((n = load_file(user, filter)) > 0)
+                applied += n;
+        }
+    }
+    if (game_only_file(user, sizeof user)) {
+        FILE *f = fopen(user, "rb");
+        if (f) {
+            fclose(f);
+            if ((n = load_file(user, LOAD_GAME_ONLY_SETTINGS)) > 0)
                 applied += n;
         }
     }
@@ -3195,6 +3260,7 @@ void rl_settings_reset(void)
     g_file = NULL;
     free(g_game);
     g_game = NULL;
+    *g_game_only_id = '\0';
     g_nwatch = 0;
     pthread_mutex_unlock(&g_lock);
     pthread_mutex_unlock(&g_runtime_lock);
@@ -3789,6 +3855,8 @@ size_t rl_settings_schema_json(char *buf, size_t size)
         }
         if (d->scope == RL_SCOPE_DEVICE)
             puts_(&k, ",\"scope\":\"device\"");
+        if (d->game_only)
+            puts_(&k, ",\"game_only\":true");
         if (d->guests && *d->guests) {
             puts_(&k, ",\"guests\":[");
             for (const char *gu = d->guests, *e; *gu; gu = *e ? e + 1 : e) {

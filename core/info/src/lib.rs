@@ -405,6 +405,9 @@ pub struct SettingUi {
     /// Where its value is kept.
     #[serde(default, skip_serializing_if = "is_default")]
     pub scope: Scope,
+    /// The setting has no all-games default.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub game_only: bool,
     /// One short line in player words under the label; empty for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub help: String,

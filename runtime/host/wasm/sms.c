@@ -184,6 +184,8 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         rl_wasm_input_declare(rl_sg1000_ports, rl_sg1000_ports_count);
     else
         rl_wasm_input_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
+    if (p->system == SMS_SYSTEM_MS && !p->genesis_slot)
+        sms_video_chip_game(p);
     rl_wasm_menu_start("sms", console_name(p->system), argc, argv);
     rl_sms_input(read_keys, NULL);
     if (system_kind == SMS_SYSTEM_MSX1) {

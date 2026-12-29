@@ -763,9 +763,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         if (rl_sms_game_id(SMS_SYSTEM_MS, p->rom, p->rom_len, settings_id, sizeof settings_id))
             rl_settings_set_game(settings_id);
     } else {
-        uint64_t hash = 0xcbf29ce484222325ull;
-        for (size_t i = 0; i < p->rom_len; i++)
-            hash = (hash ^ p->rom[i]) * 0x100000001b3ull;
+        uint64_t hash = sms_rom_hash(p->rom, p->rom_len);
         snprintf(id, sizeof id, "%s-%016llx",
                  p->system == SMS_SYSTEM_GG    ? "gg" :
                  p->system == SMS_SYSTEM_CV    ? "cv" :
@@ -773,6 +771,8 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
                                                  "sms",
                  (unsigned long long)hash);
     }
+    if (p->system == SMS_SYSTEM_MS && !p->genesis_slot)
+        sms_video_chip_game(p);
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];

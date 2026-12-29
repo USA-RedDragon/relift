@@ -731,13 +731,10 @@ These are outstanding observations, not authorization for console writes. Read-o
 - Read first: SMS Power's mapper and controller pages.
 - Verify: synthetic ROMs for the chosen mapper or port and a public device test where one exists.
 
-#### Master System VDP revision selector (deferred)
+#### Master System VDP revision selector
 
-- Current: the project chooses the console family, not the VDP part. Every ordinary Master System launch initializes the later VDP revision; original-chip behavior is reachable only in direct device fixtures.
-- Missing: an explicit per-project **Master System VDP revision** choice between `315-5124` (original) and `315-5246` (later, default). Choose by part, not console shell, region or cartridge header. The settings mockup is approved; the selector is not built yet.
-- Why: selection changes visible software behavior, including the original first blue level, sprite magnification and some mode and address handling. Do not infer that a selector closes any unresolved hardware row below.
-- Where: the Master System project configuration and generated runner data in `guests/sms`, then `sms_config` and `sms_init` in `runtime/guests/sms`.
-- Verify: boot the same authored cartridge under the default and both explicit choices; observe a distinct original-only raster result through the normal runner and verify that Game Gear and other console families remain unchanged.
+- In standalone Master System games, Graphics > Video chip selects `315-5246` (Later Master System, default) or `315-5124` (Original Master System). It is saved for that cartridge and read on the next start. An absent or unrecognized saved value uses the later chip. Other console families do not show the choice.
+- The lifted fixtures verify the original first blue level, its restricted horizontal zoom, and its ordinary 192-line layout for selector 1110. This does not settle other revision-specific hardware rows below.
 
 #### Master System family rows that need hardware or source reconciliation
 

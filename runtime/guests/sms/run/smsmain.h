@@ -105,6 +105,9 @@ typedef int rl_sms_frame_hook(void *user, sms *m, uint64_t frame);
  */
 RL_RUNTIME_API int rl_sms_run(const rl_sms_program *p, const uint32_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                               void *user);
+void sms_video_chip_declare(void);
+void sms_video_chip_game(const rl_sms_program *p);
+
 /** @brief The launcher version of rl_sms_run, with an optional battery image and read-only legacy fallback. */
 int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                   void *user, const char *save, const char *legacy_save);

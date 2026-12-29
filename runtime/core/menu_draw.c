@@ -1675,17 +1675,29 @@ static float graphics_card(const dc *d, row *r, int index, bool phone, bool draw
             text(d, x, y + 23, r->title, 17, c->sub, AL, true);
         return 40;
     }
+    if (r->kind == K_DEVICE_HINT && r->d && r->d->game_only) {
+        float size = phone ? 14.4f : 15.36f;
+        char hint[LINES_MAX][LINE_LEN];
+        int lines = wrap(r->title, size, w, d->k, hint, LINES_MAX);
+        if (draw)
+            for (int i = 0; i < lines; i++)
+                text(d, x + 2, y + (i + 0.5f) * 1.36f * size, hint[i], size, c->sub, AL, false);
+        return lines * 1.36f * size;
+    }
     float pad = phone ? 15 : 21.6f, diameter = phone ? 19 : 21.4f;
     float left = x + pad + (radio ? diameter + (phone ? 12 : 16) : 0);
     float right = x + w - pad - (arrow_right ? (phone ? 27 : 31) : 0);
     float width = right - left;
     float name = phone ? 17.28f : 19.68f, desc = phone ? 14.4f : 15.2f;
     float value = radio ? (phone ? 12.2f : 13.92f) : (phone ? 16 : 17.28f);
-    const char *v = radio ? (r->locked ? "Unavailable" : r->selected ? "Selected" : "") :
+    bool simple = radio && r->d && r->d->game_only;
+    const char *v = radio ? (r->locked ? "Unavailable" : r->selected && !simple ? "Selected" : "") :
                     r->kind == K_ALLNAV ? "" : r->sub;
     const char *help = radio || r->kind == K_ALLNAV ? r->sub : r->sub2;
     char names[LINES_MAX][LINE_LEN], values[LINES_MAX][LINE_LEN], lines[LINES_MAX][LINE_LEN];
-    int nn = wrap(r->title, name, width, d->k, names, LINES_MAX);
+    bool show_default = simple && r->npills && r->pills[0] == PL_DEFAULT;
+    float title_width = width - (show_default ? tw("Default", 13, true, d->k) + 12 : 0);
+    int nn = wrap(r->title, name, title_width, d->k, names, LINES_MAX);
     int nv = wrap(v, value, width, d->k, values, LINES_MAX);
     bool stack = nv && (nn > 1 || nv > 1 || tw(r->title, name, false, d->k) + tw(v, value, false, d->k) + 8 > width);
     char phrase[LINE_LEN];
@@ -1718,6 +1730,9 @@ static float graphics_card(const dc *d, row *r, int index, bool phone, bool draw
     float start = y + (h - body) / 2;
     for (int i = 0; i < nn; i++)
         text(d, left, start + (i + 0.5f) * 1.36f * name, names[i], name, r->locked ? muted : c->text, AL, false);
+    if (show_default && nn)
+        text(d, left + tw(names[nn - 1], name, false, d->k) + 10, start + (nn - 0.5f) * 1.36f * name,
+             "Default", 13, c->acc, AL, true);
     for (int i = 0; i < nv; i++) {
         float cy = stack ? start + head - (nv - i - 0.5f) * value * 1.36f : start + name * 0.68f;
         text(d, stack ? left : right, cy, values[i], value, r->locked ? muted : c->acc, stack ? AL : AR, false);

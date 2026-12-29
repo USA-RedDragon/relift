@@ -303,6 +303,7 @@ typedef struct sms_config {
     /** @brief The MSX1's settings; unused on other systems. */
     sms_msx_config msx;
     bool genesis_slot;
+    uint8_t vdp_revision;
 } sms_config;
 
 /** @brief Powers the machine on with the ROM rom (copied, mirrored to a power of two). Returns 0, or -1 when out of memory. */
@@ -352,6 +353,7 @@ void sms_rgb(const sms *m, uint16_t color, uint8_t rgb[3]);
  * otherwise; false without the header. The launcher retains sms-<code> for existing settings.
  */
 bool rl_sms_game_id(sms_system system, const uint8_t *rom, size_t len, char *out, size_t size);
+uint64_t sms_rom_hash(const uint8_t *rom, size_t len);
 /** @brief The old shared id, only for a cartridge with a Game Gear region code. */
 bool sms_legacy_gg_id(const uint8_t *rom, size_t len, char *out, size_t size);
 

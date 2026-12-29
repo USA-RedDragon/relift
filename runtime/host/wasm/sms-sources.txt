@@ -9,5 +9,6 @@ cpus/z80/z80.c
 third_party/emu2149/emu2149.c
 guests/sms/run/pad.c
 guests/sms/run/run.c
+guests/sms/run/settings.c
 guests/genesis/run/ports_gen.c
 host/wasm/sms.c

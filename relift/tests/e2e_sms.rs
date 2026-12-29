@@ -3,6 +3,8 @@
 //! records the pad and writes a tone to the PSG. A project trace can also
 //! supplement discovery. Skipped with a note when clang is not on `PATH`.
 
+#[cfg(target_os = "linux")]
+mod sms_chip_probe;
 mod tiny;
 
 #[path = "sms_ram/variants.rs"]
@@ -39,6 +41,176 @@ fn rom() -> Vec<u8> {
     rom[0x7FF0..0x7FF8].copy_from_slice(b"TMR SEGA");
     rom[0x7FFF] = 0x4C;
     rom
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn lifted_sms_uses_the_saved_video_chip_at_start_for_only_that_game() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-sms-video-chip");
+    let data = root.join("data");
+    let cache = root.join("cache");
+    let cache = cache.to_str().unwrap();
+    let build = |name: &str, unique: u8| {
+        let project = root.join(name);
+        std::fs::create_dir(&project).unwrap();
+        let image = root.join(format!("{name}.sms"));
+        let mut cart = rom();
+        let reset = [
+            0xf3, 0x3e, 0x04, 0xd3, 0xbf, 0x3e, 0x80, 0xd3, 0xbf, 0x3e, 0x01, 0xd3, 0xbf, 0x3e,
+            0x87, 0xd3, 0xbf, 0x3e, 0x11, 0xd3, 0xbf, 0x3e, 0xc0, 0xd3, 0xbf, 0x3e, 0x10, 0xd3,
+            0xbe, 0x3e, 0x6a, 0x32, 0x00, 0xc0, 0x18, 0xfe,
+        ];
+        cart[..reset.len()].copy_from_slice(&reset);
+        cart[0x7ffc] = 1;
+        cart[0x7fea] = unique;
+        relift_cache::write_if_changed(&image, &cart).unwrap();
+        let imported = tiny::relift(
+            &project,
+            &["--cache-dir", cache, "import", image.to_str().unwrap()],
+        );
+        assert!(
+            imported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+        let built = tiny::relift(&project, &["--cache-dir", cache, "-j", "4", "build"]);
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        (
+            root.join(format!("cache/projects/{name}/build/host/{name}")),
+            sms_chip_probe::settings_path(&data, &cart),
+        )
+    };
+    let run = |exe: &std::path::Path, arm: &str, blue: u8, extra: &[&str]| {
+        let shots = root.join(arm);
+        std::fs::create_dir(&shots).unwrap();
+        let ram = shots.join("ram.bin");
+        let out = relift_proc::command(exe)
+            .args(["--headless", "--frames", "3", "--no-save", "--png-dir"])
+            .arg(&shots)
+            .arg("--dump-ram")
+            .arg(&ram)
+            .args(extra)
+            .env("XDG_DATA_HOME", &data)
+            .env("RELIFT_REPORT_DIR", &root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{arm}: {stderr}");
+        assert_eq!(std::fs::read(ram).unwrap()[0], 0x6a, "{arm}: guest setup");
+        let file = std::fs::File::open(shots.join("frame000003.png")).unwrap();
+        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let frame = reader.next_frame(&mut buf).unwrap();
+        assert_eq!(frame.color_type, png::ColorType::Rgb);
+        let center = ((frame.height / 2 * frame.width + frame.width / 2) * 3) as usize;
+        assert_eq!(
+            &buf[center..center + 3],
+            &[0, 0, blue],
+            "{arm}: video chip blue level"
+        );
+        stderr.into_owned()
+    };
+    let (one, settings) = build("chip-one", 1);
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let common = data.join("relift/games/sms-0001/settings.json");
+    std::fs::create_dir_all(common.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&common, br#"{"sms.video_chip":"original"}"#).unwrap();
+    run(&one, "unset", 0x55, &[]);
+    relift_cache::write_if_changed(&settings, br#"{"sms.video_chip":"original"}"#).unwrap();
+    run(&one, "original", 0x68, &[]);
+    let options = root.join("options.json");
+    relift_cache::write_if_changed(&options, br#"{"mods":[],"sms.video_chip":"later"}"#).unwrap();
+    let args = ["--relift-settings", options.to_str().unwrap()];
+    let warnings = run(&one, "original_with_options_after_restart", 0x68, &args);
+    assert_eq!(
+        warnings
+            .matches("sms.video_chip: ignored outside the game's private settings")
+            .count(),
+        1,
+        "{warnings}"
+    );
+    let (two, other) = build("chip-two", 2);
+    assert_ne!(settings, other);
+    run(&two, "same_product_code_other_game", 0x55, &[]);
+    relift_cache::write_if_changed(&settings, br#"{"sms.video_chip":"later"}"#).unwrap();
+    run(&one, "later", 0x55, &[]);
+    relift_cache::write_if_changed(&settings, br#"{"sms.video_chip":"invalid-chip"}"#).unwrap();
+    let warning = run(&one, "invalid", 0x55, &[]);
+    assert!(
+        warning.contains("sms.video_chip") && warning.contains("invalid-chip"),
+        "{warning}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn lifted_sms_video_chip_controls_mode_and_sprite_zoom() {
+    use sms_chip_probe::{Chip, Region, Scene, authored_rom, run_native_arm};
+
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-sms-video-chip-modes");
+    let data = root.join("data");
+    let cache = root.join("cache");
+    let cache = cache.to_str().unwrap();
+    for (name, scene, region) in [
+        ("zoom", Scene::Zoom, Region::Ntsc),
+        ("mode-ntsc", Scene::Mode1110, Region::Ntsc),
+        ("mode-pal", Scene::Mode1110, Region::Pal),
+    ] {
+        let project = root.join(name);
+        std::fs::create_dir(&project).unwrap();
+        let image = root.join(format!("{name}.sms"));
+        let cart = authored_rom(scene, 1);
+        let settings = sms_chip_probe::settings_path(&data, &cart);
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        relift_cache::write_if_changed(&image, &cart).unwrap();
+        let imported = tiny::relift(
+            &project,
+            &["--cache-dir", cache, "import", image.to_str().unwrap()],
+        );
+        assert!(
+            imported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+        let manifest = project.join("relift.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let key = "region = \"ntsc-u\"";
+        assert_eq!(text.matches(key).count(), 1);
+        let text = text.replace(key, &format!("region = \"{}\"", region.manifest_value()));
+        relift_cache::write_if_changed(&manifest, text.as_bytes()).unwrap();
+        let built = tiny::relift(&project, &["--cache-dir", cache, "-j", "4", "build"]);
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let exe = root.join(format!("cache/projects/{name}/build/host/{name}"));
+        for chip in [Chip::Unset, Chip::Later, Chip::Original] {
+            if let Some(json) = chip.settings_json() {
+                relift_cache::write_if_changed(&settings, json).unwrap();
+            } else if settings.exists() {
+                std::fs::remove_file(&settings).unwrap();
+            }
+            let shots = root.join(format!("{name}-{chip:?}"));
+            run_native_arm(&exe, &data, &root, &shots, scene, chip, region);
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

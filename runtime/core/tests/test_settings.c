@@ -651,6 +651,61 @@ TEST(settings_save_keeps_other_entries_and_removes_defaults)
     unlink(path);
 }
 
+TEST(settings_game_only_choice_warns_once_when_loaded_from_common_file)
+{
+    fresh();
+    static const rl_setting_def private_choice = {
+        .key = "private_choice", .type = RL_SETTING_BOOL, .game_only = true,
+    };
+    CHECK_EQ(rl_settings_declare(&private_choice, 1), 1);
+    rl_settings_set_game("common-profile");
+    rl_settings_set_game_only_id("private-profile");
+    char *path = write_tmp("{\"private_choice\":true,\"hud\":false}");
+    CHECK(path != NULL);
+    FILE *log = tmpfile();
+    CHECK(log != NULL);
+    int saved = dup(STDERR_FILENO);
+    CHECK(saved >= 0);
+    fflush(stderr);
+    CHECK(dup2(fileno(log), STDERR_FILENO) >= 0);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    fflush(stderr);
+    CHECK(dup2(saved, STDERR_FILENO) >= 0);
+    close(saved);
+    rewind(log);
+    unsigned warnings = 0;
+    char line[512];
+    while (fgets(line, sizeof line, log))
+        if (strstr(line, "private_choice: ignored outside the game's private settings"))
+            warnings++;
+    fclose(log);
+    unlink(path);
+    CHECK(!rl_setting_bool("private_choice"));
+    CHECK(!rl_setting_bool("hud"));
+    CHECK_EQ(warnings, 1u);
+    rl_settings_reset();
+}
+
+TEST(settings_game_only_structured_value_does_not_drop_later_common_choices)
+{
+    fresh();
+    static const rl_setting_def private_choice = {
+        .key = "private_choice", .type = RL_SETTING_BOOL, .game_only = true,
+    };
+    CHECK_EQ(rl_settings_declare(&private_choice, 1), 1);
+    rl_settings_set_game("common-profile");
+    rl_settings_set_game_only_id("private-profile");
+    char *path = write_tmp("{\"private_choice\":{\"nested\":[\"},\", {\"flag\":true}]},\"private_choice\":[1],\"hud\":false}");
+    CHECK(path != NULL);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    unlink(path);
+    CHECK(!rl_setting_bool("private_choice"));
+    CHECK(!rl_setting_bool("hud"));
+    rl_settings_reset();
+}
+
 TEST(settings_an_action_counts_presses_and_is_never_saved)
 {
     fresh();

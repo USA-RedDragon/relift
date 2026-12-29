@@ -4,10 +4,9 @@
 table	status	ids	note
 modes	partial	vdp.invalid	treated as mode 4 with 192 lines; per-combination glitches of the real VDP are not modeled
 modes	partial	vdp.rev	only the 192-line restriction and the color widening of Game Gear modes; other revision quirks are unchecked
-modes	partial	vdp.palette.nonlinear	the selectable later Master System uses normal $55 blue; the original 315-5124 $68 boost is only verified in a direct device fixture, with no startup part selection
-modes	partial	vdp.r1.b3	later PAL selects 240 lines and legacy TMS selects Multicolor; the original 315-5124 ordinary 192-line Mode 4 layout and counter for selector 1110 are direct-test only because startup cannot select that part
-modes	partial	vdp.r1.b0	later Master System, Game Gear and standalone TMS double sprites on both axes; original 315-5124 vertical doubling with restricted horizontal doubling is direct-test only because startup cannot select that part
-modes	partial	vdp.sprites.scaling	later Master System and Game Gear double both axes, including tall sprites; original 315-5124 horizontal doubling only with four admitted successors is direct-test only because startup cannot select that part
+modes	partial	vdp.r1.b3	lifted launches verify original 192-line and later 240-line selector 1110 layouts and counters for NTSC and PAL; legacy TMS Multicolor selection remains device-test only
+modes	partial	vdp.r1.b0	lifted Master System launches verify vertical doubling and the original chip's restricted horizontal doubling; Game Gear and standalone TMS doubling remain device-test only
+modes	partial	vdp.sprites.scaling	lifted Master System launches verify tall sprite magnification including the original chip's four-admitted-successor rule; Game Gear zoom has no lifted startup witness here
 modes	partial	sys.bios	a BIOS image can run as the BIOS (mapper = bios); the usual start skips it to the post-BIOS state
 registers	n/a	vdp:r11 vdp:r12 vdp:r13 vdp:r14 vdp:r15	unused by the spec; writes are ignored
 registers	partial	tms:vramsize	the bit is stored; VRAM is always 16 KiB addressed as the SG-1000 wires it

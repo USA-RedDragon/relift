@@ -286,7 +286,8 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     bool pal = m->region == SMS_REGION_PAL;
     m->vdp.on_frame = frame_edge;
     m->vdp.user = m;
-    sms_vdp_reset(&m->vdp, mode, 2, pal);
+    const uint8_t revision = m->system == SMS_SYSTEM_MS && !cfg->genesis_slot && cfg->vdp_revision == 1 ? 1 : 2;
+    sms_vdp_reset(&m->vdp, mode, revision, pal);
     m->tms.on_frame = frame_edge;
     m->tms.user = m;
     sms_tms_reset(&m->tms, pal);

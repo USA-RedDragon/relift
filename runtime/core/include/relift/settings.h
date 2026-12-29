@@ -204,6 +204,8 @@ typedef struct rl_setting_def {
     const char *number_format;
     /** @brief Whether this is a player choice or a debug-only fix. */
     rl_setting_kind kind;
+    /** @brief This choice is saved for one game only; no all-games default or restart prompt. */
+    bool game_only;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */
@@ -494,6 +496,8 @@ RL_RUNTIME_API size_t rl_render_sizes(rl_render_size *out, size_t max);
  * game is its own app, so there is one file and no all-games layer. Call before rl_settings_args.
  */
 RL_RUNTIME_API void rl_settings_set_game(const char *id);
+/** @brief The isolated settings id for game-only choices. Call before rl_settings_args; NULL clears it. */
+void rl_settings_set_game_only_id(const char *id);
 /**
  * @brief A game id from a cartridge header's id bytes: prefix, then the runs of letters and digits in code joined by
  * '-' (other bytes split runs). False when code has no letter or digit (the header names no id).

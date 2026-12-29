@@ -103,6 +103,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         order,
         hosts: v(hosts),
         scope,
+        game_only: false,
         help: help.into(),
         guests: Vec::new(),
         section: String::new(),
@@ -2875,6 +2876,7 @@ fn ui_fields(t: &toml::Table, kind: &SettingKind, what: &str) -> Result<SettingU
         order,
         hosts,
         scope: Scope::Game,
+        game_only: false,
         help: text(t, "help", what)?,
         guests: Vec::new(),
         section: text(t, "section", what)?,
@@ -3019,6 +3021,10 @@ pub fn parse_defaults(
             errors.push(format!("{what}: relift has no setting {key:?}{hint}"));
             continue;
         };
+        if s.ui.game_only {
+            errors.push(format!("{what}: only the player can change {key:?}"));
+            continue;
+        }
         let text = match (&s.kind, &v) {
             (SettingKind::Bool, toml::Value::Boolean(b)) => Ok(b.to_string()),
             (SettingKind::Int { min, max, step }, toml::Value::Integer(i)) => {

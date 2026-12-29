@@ -29,6 +29,7 @@
 
 #include <relift/frame.h>
 #include <relift/pad.h>
+#include <relift/settings.h>
 #include <relift/sms/run.h>
 #include <relift/z80/hook.h>
 
@@ -870,6 +871,8 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
     G.ram_log = g_ram_log;
     sms_config cfg = {.system = p->system, .region = p->region, .mapper = p->mapper, .bios = p->bios,
                       .bios_len = p->bios_len, .genesis_slot = p->genesis_slot};
+    if (p->system == SMS_SYSTEM_MS && !p->genesis_slot)
+        cfg.vdp_revision = rl_setting_enum("sms.video_chip") == 1 ? 1 : 2;
     cfg.msx.no_m1_wait = p->system == SMS_SYSTEM_MSX1 && !p->m1_extra;
     G.m1 = p->system == SMS_SYSTEM_MSX1 ? p->m1_extra : 0;
     if (sms_init(&G.m, &cfg, p->rom, p->rom_len) != 0)

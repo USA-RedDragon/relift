@@ -24,6 +24,7 @@
 
 use std::path::{Path, PathBuf};
 
+use relift_info::{Apply, Setting, SettingKind, SettingUi};
 use relift_progress::{Line, Paint, duration, noun};
 use relift_sms::frontend::UnitTag;
 use relift_sms::program::{self, Console, Region};
@@ -32,6 +33,36 @@ use relift_sms_formats::{Cartridge, System, SystemSource, banks};
 use relift_stage::{
     BoxError, Built, HookCpu, Layers, Package, Stage, Toolkit, Ui, WasiHost, WasiRuntime,
 };
+
+/// The standalone Master System's player-selectable video chip.
+#[must_use]
+pub fn video_chip_setting() -> Setting {
+    Setting {
+        key: "sms.video_chip".into(),
+        label: "Video chip".into(),
+        description: "Applies to this game. Takes effect next start.".into(),
+        apply: Apply::Start,
+        default: serde_json::json!("later"),
+        kind: SettingKind::Enum {
+            choices: ["later", "original"].map(String::from).into(),
+        },
+        ui: SettingUi {
+            choice_labels: ["Later Master System", "Original Master System"]
+                .map(String::from)
+                .into(),
+            choice_help: [
+                "315-5246 · Standard colors and sprite behavior.",
+                "315-5124 · Brighter dark blues. Some games draw sprites and backgrounds differently.",
+            ]
+            .map(String::from)
+            .into(),
+            page: "Graphics".into(),
+            order: -100,
+            game_only: true,
+            ..SettingUi::default()
+        },
+    }
+}
 
 /// The stage of the guest table.
 pub const STAGE: Stage = Stage {
@@ -726,6 +757,9 @@ pub fn build(
     }
     let ports = relift_input::native_ports(if p.genesis_slot { "genesis" } else { platform })?;
     let mut doc = tk.document(&p.title, platform, game_settings.clone(), &ports);
+    if p.console == Console::Ms && !p.genesis_slot {
+        doc.settings.runtime.push(video_chip_setting());
+    }
     mods_section.bundled = mods.bundled_keys();
     doc.mods = mods_section;
     if let Some(hack) = hack {

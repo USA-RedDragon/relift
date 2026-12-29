@@ -267,6 +267,23 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
 }
 
 #[test]
+fn the_master_system_video_chip_schema_in_c_equals_rust() {
+    let Some(c) = declared(
+        "settings-schema-sms",
+        "sms_video_chip_declare",
+        false,
+        &["guests/sms", "third_party/emu2149"],
+        &["guests/sms/run/settings.c", "guests/sms/gameid.c"],
+    ) else {
+        return;
+    };
+    let mut rust = core_settings();
+    rust.retain(|s| !SWITCH_ONLY.contains(&s.key.as_str()));
+    rust.push(relift_sms_stage::video_chip_setting());
+    assert_schema_parity(&c, &as_json(&rust));
+}
+
+#[test]
 fn the_vectrex_schema_in_c_equals_the_lists_in_rust() {
     let Some(c) = declared(
         "settings-schema-vectrex",

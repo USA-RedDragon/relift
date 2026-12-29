@@ -3260,6 +3260,25 @@ TEST(menu_controls_page_screenshots_wide_narrow_phone_light_dark_and_keyboard)
     cleanup();
 }
 
+TEST(menu_game_only_choice_is_absent_before_launch_but_present_in_game)
+{
+    fresh(true, "game_only_launcher");
+    static const rl_setting_def game_only = {
+        .key = "fixture.game_only", .type = RL_SETTING_BOOL, .label = "Cartridge choice", .page = "Graphics",
+        .apply = RL_APPLY_START, .game_only = true,
+    };
+    CHECK_EQ(rl_settings_declare(&game_only, 1), 1);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Cartridge choice") >= 0);
+    rl_menu_close();
+    rl_menu_open(RL_MENU_SETTINGS, true);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Upscaling") >= 0);
+    CHECK_EQ(find("Cartridge choice"), -1);
+    cleanup();
+}
+
 TEST(menu_settings_that_need_a_capability_show_only_where_the_host_has_it)
 {
     fresh(false, "caps");
