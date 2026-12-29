@@ -2421,7 +2421,172 @@ def ff4c_mode_select(boot_value, compatibility):
                       (0x3F00, bytes.fromhex('47 40 18 fe'))], cgb=True, title=b"RLFF50T ")
 
 
+def apu_frame_edge_matrix(cgb):
+    """Pan Docs DIV-APU: natural edges and high/low DIV resets feed length and sweep."""
+    fails = []
+
+    def check_frame(wanted, label):
+        slot = 0x6000 + len(fails) * 8
+        fails.append((slot, bytes([0x47, 0x0E, wanted, 0x16, label, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, wanted, 0xC2, slot & 255, slot >> 8])
+
+    def wait_div(mask, high):
+        return bytes([0xF0, 0x04, 0xE6, mask, 0x28 if high else 0x20, 0xFA])
+
+    def status():
+        return bytes.fromhex("f0 26 e6 03")
+
+    def compare_saved(addr, label):
+        slot = 0x6000 + len(fails) * 8
+        fails.append((slot, bytes([0x40, 0x18, 0xFE])))
+        return bytes([0x47, 0xF0, addr, 0x4F, 0x78, 0xB9, 0x1E, label, 0xC2, slot & 255, slot >> 8])
+
+    def start_length(length):
+        return write(0xFF16, 64 - length) + write(0xFF17, 0x80) + write(0xFF19, 0xC4)
+
+    def start_sweep(pace):
+        return (write(0xFF10, (pace << 4) | 1) + write(0xFF11, 0x80) + write(0xFF12, 0x80)
+                + write(0xFF13, 0xE8) + write(0xFF14, 0x83))
+
+    code = bytes.fromhex("f3 31 fe df") + write(0xFF00, 0x30) + write(0xFFFF, 0)
+    for double in range(2 if cgb else 1):
+        if double:
+            code += write(0xFF4D, 1) + bytes.fromhex("10 00 f0 4d e6 81") + check_frame(0x80, 1)
+        if cgb and not double:
+            code += bytes.fromhex("f0 4d e6 81") + check_frame(0, 1)
+        mask = 0x20 if double else 0x10
+        for phase in range(3):
+            for arm in range(2):
+                label = 0x10 + 4 * phase + 2 * arm + double
+                code += write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+                code += start_sweep(arm + 1) + start_length(arm + 2)
+                code += status() + check_frame(3, label) + bytes.fromhex("06 00 16 00")
+                trace = 0xA0 + arm * 16
+                for edge in range(8):
+                    code += wait_div(mask, True)
+                    if phase:
+                        code += status() + (compare_saved(trace + edge - 1, label) if edge else check_frame(3, label))
+                    if phase == 1:
+                        code += write(0xFF04, 0) + bytes.fromhex("06 20 05 20 fd")
+                        code += bytes([0xF0, 0x04, 0xE6, mask]) + check_frame(0, 0x40 + label)
+                    else:
+                        code += wait_div(mask, False)
+                    if phase:
+                        code += status() + compare_saved(trace + edge, 0x80 + 8 * (label - 0x10) + edge)
+                    else:
+                        code += status() + bytes([0xE0, trace + edge]) + bytes.fromhex("cb 47 28 01 04 cb 4f 28 01 14")
+                    if phase == 2:
+                        code += write(0xFF04, 0) + status() + compare_saved(trace + edge, label)
+                if not phase:
+                    code += status() + check_frame(0, label)
+                    if arm:
+                        for reg, at, delta in ((0x78, 0x99, 4), (0x7A, 0x9A, 2)):
+                            code += load(0xFF00 + at) + bytes([0x4F, reg, 0x91]) + check_frame(delta, label)
+                    else:
+                        code += bytes.fromhex("78 e0 99 e6 fc") + check_frame(0, label)
+                        code += bytes.fromhex("7a e0 9a e6 fe") + check_frame(2, label)
+    return cartridge([(0x150, code + PASS), *fails], cgb=cgb)
+
+
+def apu_frame_envelope_edges():
+    """Sample the CGB PCM12 channel 2 nibble between authored DIV-APU edges."""
+    fails = []
+
+    def expect(wanted, tag):
+        slot = 0x6000 + len(fails) * 8
+        fails.append((slot, bytes([0x47, 0x0E, wanted, 0x1E, tag, 0x40, 0x18, 0xFE])))
+        return bytes([0xFE, wanted, 0xC2, slot & 255, slot >> 8])
+
+    def wait_div(mask, high):
+        return bytes([0xF0, 0x04, 0xE6, mask, 0x28 if high else 0x20, 0xFA])
+
+    peak_ch2 = bytes.fromhex("06 20 16 00 f0 76 cb 37 e6 0f ba 38 01 57 05 20 f3 7a")
+    dwell = bytes.fromhex("06 20 05 20 fd")
+    code = bytes.fromhex("f3 31 fe df") + write(0xFF00, 0x30) + write(0xFFFF, 0)
+    for double in range(2):
+        if double:
+            code += write(0xFF4D, 1) + bytes.fromhex("10 00")
+        code += bytes.fromhex("f0 4d e6 81") + expect(0x80 if double else 0, 1)
+        mask = 0x20 if double else 0x10
+        for method in range(3):
+            code += write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+            code += write(0xFF16, 0x80) + write(0xFF17, 0x29) + write(0xFF18, 0xF7) + write(0xFF19, 0x87)
+            tag = 0x10 + 32 * (3 * double + method)
+            code += peak_ch2 + expect(2, tag)
+            for edge in range(1, 17):
+                code += wait_div(mask, True)
+                if method == 1:
+                    code += write(0xFF04, 0) + dwell
+                else:
+                    code += wait_div(mask, False)
+                if method == 2:
+                    code += write(0xFF04, 0)
+                if edge in (7, 8, 15, 16):
+                    code += peak_ch2 + expect(2 + edge // 8, tag + edge)
+                    code += bytes([0xF0, 0x04, 0xE6, mask]) + expect(0, tag + edge + 1)
+    return cartridge([(0x150, code + PASS), *fails], cgb=True)
+
+
+def apu_frame_transient(double):
+    """Check relift's current NR52 offset trace; it is not a hardware oracle.
+
+    Bits 0-7 represent offsets -2..+5 M from a natural DIV falling edge
+    or +2..+9 M from a software reset. The first mask in each group is DIV;
+    the other two are the CH1 and CH2 latches at sweep/length edge three.
+    """
+    def hold(mcycles):
+        parts = bytearray()
+        while mcycles >= 5:
+            count = min(255, (mcycles - 1) // 4)
+            parts.extend((0x06, count, 0x05, 0x20, 0xFD))
+            mcycles -= 4 * count + 1
+        return bytes(parts) + bytes(mcycles)
+
+    def arm(edge, reset, offset, port, bit):
+        wait_high = bytes([0xF0, 0x04, 0xE6, mask, 0x28, 0xFA])
+        wait_low = bytes([0xF0, 0x04, 0xE6, mask, 0x20, 0xFA])
+        trial = write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+        for addr, val in ((0xFF10, 0x11), (0xFF11, 0x80), (0xFF12, 0x80), (0xFF13, 0xE8), (0xFF14, 0x83),
+                          (0xFF16, 62), (0xFF17, 0x80), (0xFF19, 0xC4)):
+            trial += write(addr, val)
+        trial += bytes([0x21, 0x04, 0xFF, 0x0E, port])
+        for _ in range(edge - 1):
+            trial += wait_high + (bytes([0x77]) + hold(32) if reset else wait_low)
+        if reset:
+            trial += wait_high + bytes([0x77]) + hold(offset - 2)
+        else:
+            trial += bytes([0x77]) + hold(period + offset - 2)
+        return trial + bytes([0xF2, 0xE6, bit])
+
+    mask = 0x20 if double else 0x10
+    period = 0x1000 if double else 0x800
+    code = bytes.fromhex("f3 31 fe df") + write(0xFF00, 0x30) + write(0xFFFF, 0)
+    if double:
+        code += write(0xFF4D, 1) + bytes.fromhex("10 00")
+    code += bytes.fromhex("f0 4d e6 81 fe") + bytes([0x80 if double else 0, 0x28, 0x02, 0x18, 0xFE])
+    for reset in (False, True):
+        for kind, (edge, port, bit) in enumerate(((3, 4, mask), (3, 0x26, 1), (3, 0x26, 2))):
+            addr = 0x80 + 3 * int(reset) + kind
+            code += write(0xFF00 + addr, 0)
+            for idx in range(8):
+                offset = idx + (2 if reset else -2)
+                code += arm(edge, reset, offset, port, bit)
+                code += bytes([0x28, 0x06, 0xF0, addr, 0xF6, 1 << idx, 0xE0, addr])
+    masks = (0x03, 0x3F, 0x03, 0, 0x03, 0) if double else (0x03, 0x0F, 0x03, 0, 0, 0)
+    failures = []
+    for idx, wanted in enumerate(masks):
+        slot = 0x6000 + 8 * idx
+        code += load(0xFF80 + idx) + bytes([0xFE, wanted, 0xC2, slot & 255, slot >> 8])
+        failures.append((slot, bytes([0x47, 0x0E, wanted, 0x16, idx, 0x40, 0x18, 0xFE])))
+    return cartridge([(0x150, code + PASS), *failures], cgb=True)
+
+
 ROMS = {
+    "apu-frame-edges.gb": lambda: apu_frame_edge_matrix(False),
+    "apu-frame-edges.gbc": lambda: apu_frame_edge_matrix(True),
+    "apu-frame-envelope-edges.gbc": apu_frame_envelope_edges,
+    "apu-transient-ss.gbc": lambda: apu_frame_transient(False),
+    "apu-transient-ds.gbc": lambda: apu_frame_transient(True),
     "hdma-hblank-behavior-ss.gbc": lambda: hdma_hblank_behavior(False),
     "hdma-hblank-behavior-ds.gbc": lambda: hdma_hblank_behavior(True),
     "ff4c-native.gbc": lambda: ff4c_mode_select(0x80, False),

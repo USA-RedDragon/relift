@@ -8091,3 +8091,203 @@ protocol = "mooneye"
 marker = 64
 local = true
 timeout_frames = 20
+
+[[case]]
+id = "apu-frame-edges-dmg"
+rom = "apu-frame-edges.gb"
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-mgb"
+rom = "apu-frame-edges.gb"
+mode = "dmg"
+hardware = "mgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-sgb"
+rom = "apu-frame-edges.gb"
+mode = "dmg"
+hardware = "sgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-sgb2"
+rom = "apu-frame-edges.gb"
+mode = "dmg"
+hardware = "sgb2"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-cgb0"
+rom = "apu-frame-edges.gbc"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-cgb"
+rom = "apu-frame-edges.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-cgbe"
+rom = "apu-frame-edges.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-edges-agb"
+rom = "apu-frame-edges.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-envelope-edges-cgb0"
+rom = "apu-frame-envelope-edges.gbc"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-envelope-edges-cgb"
+rom = "apu-frame-envelope-edges.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-envelope-edges-cgbe"
+rom = "apu-frame-envelope-edges.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-frame-envelope-edges-agb"
+rom = "apu-frame-envelope-edges.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 30
+
+[[case]]
+id = "apu-transient-ss-cgb0"
+rom = "apu-transient-ss.gbc"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ss-cgb"
+rom = "apu-transient-ss.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ss-cgbe"
+rom = "apu-transient-ss.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ss-agb"
+rom = "apu-transient-ss.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ds-cgb0"
+rom = "apu-transient-ds.gbc"
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ds-cgb"
+rom = "apu-transient-ds.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ds-cgbe"
+rom = "apu-transient-ds.gbc"
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60
+
+[[case]]
+id = "apu-transient-ds-agb"
+rom = "apu-transient-ds.gbc"
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+local = true
+timeout_frames = 60

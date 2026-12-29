@@ -70,3 +70,8 @@
 "ppu-line-cadence.gbc" = 60
 "hdma-hblank-behavior-ss.gbc" = 69
 "hdma-hblank-behavior-ds.gbc" = 90
+"apu-frame-edges.gb" = 115
+"apu-frame-edges.gbc" = 139
+"apu-frame-envelope-edges.gbc" = 66
+"apu-transient-ss.gbc" = 121
+"apu-transient-ds.gbc" = 136
