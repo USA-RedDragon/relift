@@ -330,7 +330,7 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
     return "stop: incomplete"
 
 
-def run_selected(exe, root, mask, timeout, observe=None, *, trace=True):
+def run_selected(exe, root, mask, timeout, observe=None, *, trace=True, frames=300):
     root.mkdir()
     opts, reports = isolated_options(root, root, timeout)
     opts["env"]["RELIFT_INPUT_SCRIPT"] = ",".join(
@@ -338,13 +338,13 @@ def run_selected(exe, root, mask, timeout, observe=None, *, trace=True):
     )
     if not trace:
         opts["env"].pop("RELIFT_SEGACD_PRG_TRACE", None)
-    code = run_probe(exe, opts)
+    code = run_probe(exe, opts, frames)
     data, stop, released, termination, waits, bad_report = read_probe(exe, reports, root)
     verdict = report_call(data, code, stop, released, termination, bad_report, mask, waits)
     return observe(reports, mask, verdict) if observe else verdict
 
 
-def image_results(cases, image, relift, timeout, module, prepare=None, observe=None):
+def image_results(cases, image, relift, timeout, module, prepare=None, observe=None, frames=300):
     if image is None or not image.is_file():
         yield from ["not run: no firmware"] * len(cases)
         return
@@ -368,7 +368,7 @@ def image_results(cases, image, relift, timeout, module, prepare=None, observe=N
                 return
             for index, mask in enumerate(PAD_MASKS[:len(cases)]):
                 try:
-                    yield run_selected(exe, root / f"case-{index}", mask, timeout, observe)
+                    yield run_selected(exe, root / f"case-{index}", mask, timeout, observe, frames=frames)
                 except subprocess.TimeoutExpired:
                     yield "not run: timeout during run"
                 except OSError:
@@ -377,11 +377,11 @@ def image_results(cases, image, relift, timeout, module, prepare=None, observe=N
         yield from ["not run: I/O error"] * len(cases)
 
 
-def run_group(cases, images, relift, timeout, prepare=None, observe=None):
+def run_group(cases, images, relift, timeout, prepare=None, observe=None, *, frames=300):
     verdicts = set()
     module = mux_module(cases)
     for image in images:
-        results = image_results(cases, image, relift, timeout, module, prepare, observe)
+        results = image_results(cases, image, relift, timeout, module, prepare, observe, frames)
         for (name, _), result in zip(cases, results, strict=True):
             verdicts.add(result)
             print(f"{name}\t{result}", flush=True)

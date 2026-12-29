@@ -54,7 +54,7 @@ def toc_case(selected):
     return p.finish(guarded_backup=False)
 
 
-def media_main(description, cases, *, stage=prepare, observe=None):
+def media_main(description, cases, *, stage=prepare, observe=None, frames=300):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("bios", nargs="*", type=Path)
     parser.add_argument("--relift", default="relift")
@@ -63,7 +63,7 @@ def media_main(description, cases, *, stage=prepare, observe=None):
     if args.timeout <= 0:
         return 2
     cli = shutil.which(args.relift)
-    return run_group(cases, args.bios or [None], str(Path(cli).resolve()) if cli else None, args.timeout, stage, observe)
+    return run_group(cases, args.bios or [None], str(Path(cli).resolve()) if cli else None, args.timeout, stage, observe, frames=frames)
 
 
 if __name__ == "__main__":

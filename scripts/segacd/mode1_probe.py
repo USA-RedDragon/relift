@@ -338,8 +338,8 @@ def build_probe(relift, root, opts):
     return None if proc.returncode else root / "cache/projects/probe/build/host/probe"
 
 
-def run_probe(exe, opts):
-    return subprocess.run([str(exe), "--headless", "--frames", "300", "--dump-ram", "ram.bin",
+def run_probe(exe, opts, frames=300):
+    return subprocess.run([str(exe), "--headless", "--frames", str(frames), "--dump-ram", "ram.bin",
                            "--save", "disposable-save.bin"], **opts).returncode
 
 
