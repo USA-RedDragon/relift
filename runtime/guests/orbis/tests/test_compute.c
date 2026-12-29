@@ -2172,6 +2172,136 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 
 #undef COMPUTE_RANGE_CASE
 
+#define code0 indexed_shared_code
+#define spv0 indexed_shared_spv
+#define kernels indexed_shared
+#include "compute_indexed_shared.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_split_code
+#define spv0 indexed_split_spv
+#define kernels indexed_split
+#include "compute_indexed_split.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_reverse_code
+#define spv0 indexed_reverse_spv
+#define kernels indexed_reverse
+#include "compute_indexed_reverse.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+static void compute_indexed(rl_orbis_compute k, unsigned mode)
+{
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    const uint64_t page = RL_ORBIS_PAGE, io = UINT64_C(0x400000000), base = io + page;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(io, page, 3), 0);
+    CHECK(rl_orbis_write(io, &base, sizeof base));
+    CHECK_EQ(rl_orbis_flex_map(io, 2 * page, rw, true, true, NULL), 0);
+    uint32_t expected[2 * RL_ORBIS_PAGE / 4], got[2 * RL_ORBIS_PAGE / 4];
+    for (size_t i = 0; i < sizeof expected / sizeof *expected; ++i)
+        expected[i] = 0xcafe0000u + (uint32_t)i;
+    CHECK(rl_orbis_write(base, expected, sizeof expected));
+    const size_t a = page / 4 - 3, b = a + 64;
+    const uint64_t first = base + 4 * a, second = base + 4 * b;
+    bool shared = k.code == indexed_shared_code, reverse = k.code == indexed_reverse_code;
+    uint32_t words[] = {
+        (uint32_t)first, (uint32_t)(first >> 32) | (24u << 16), shared || reverse ? 3u : 2u, 0x01014facu,
+        (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
+    };
+    unsigned users = shared ? 4 : 8;
+    const char *stop = NULL;
+    switch (mode) {
+    case 1: words[1] |= 1u << 31; stop = "compute indexed V# unsupported SWIZZLE"; break;
+    case 2: words[3] |= 2u << 28; stop = "compute indexed V# unsupported OOB_SELECT or TYPE"; break;
+    case 3: words[4] = words[0] + 4; stop = "compute indexed V# overlapping distinct tuples"; break;
+    case 4: --users; stop = "compute indexed V# unwritten user word"; break;
+    case 5: words[1] -= 8u << 16; stop = "compute indexed V# unsupported STRIDE"; break;
+    case 6: words[3] ^= 1u << 12; stop = "compute indexed V# unsupported FORMAT or control"; break;
+    case 7:
+        CHECK_EQ(rl_orbis_flex_protect(base + page, page, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_GPU_READ), 0);
+        break;
+    }
+    const uint32_t commands[] = {
+        SH(0x207, 3), 4, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, k.rsrc2,
+        SH(0x240, users),
+    };
+    const size_t n = sizeof commands / sizeof *commands;
+    memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 64 + n, words, users * sizeof *words);
+    memcpy(mem + 512, k.code, k.code_bytes);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){0});
+    CHECK(p != NULL);
+    p->read = read_retry;
+    p->write = rl_orbis_compute_view_write_locked;
+    p->publish = rl_orbis_compute_publish;
+    CHECK(rl_orbis_pm4_run(p, 256, n + users));
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    const char *reason = rl_orbis_compute_bind(&k, p, &d);
+    if (stop) {
+        CHECK(reason && strcmp(reason, stop) == 0);
+    } else {
+        CHECK(reason == NULL);
+        CHECK_EQ(k.base, first);
+        uint64_t mapped;
+        size_t mapped_bytes;
+        CHECK(!rl_orbis_compute_view_lock(k.base, &mapped, &mapped_bytes));
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (mode == 7) {
+            CHECK(!ok);
+            CHECK(strstr(p->error, "compute indexed V# output extent is not writable") != NULL);
+        } else {
+            CHECK(ok);
+            CHECK(!p->error[0]);
+            for (unsigned i = 0; i < 3; ++i) {
+                size_t x = a + 6 * i, y = b + 4 * i;
+                if (shared) {
+                    expected[x + 1] = expected[x];
+                    expected[x + 2] = 2;
+                    expected[x + 3] = 3;
+                    expected[x + 4] = 4;
+                } else if (reverse) {
+                    expected[x] = i < 2 ? expected[y + 2] : 0;
+                } else {
+                    expected[y + 1] = i < 2 ? expected[x] : 0;
+                }
+            }
+        }
+    }
+    CHECK(rl_orbis_read(base, got, sizeof got));
+    CHECK(memcmp(got, expected, sizeof got) == 0);
+    rl_orbis_pm4_free(p);
+}
+
+#define COMPUTE_INDEXED_CASE(NAME, KERNEL, MODE)                         \
+    TEST(orbis_compute_indexed_##NAME)                                   \
+    {                                                                    \
+        CHECK(rl_orbis_compute_require());                               \
+        if (((MODE) != 0 && (MODE) != 7) || T_NEED_VK(rl_vkdev_probe())) \
+            compute_indexed(indexed_##KERNEL[0], MODE);                  \
+    }
+
+COMPUTE_INDEXED_CASE(shared, shared, 0)
+COMPUTE_INDEXED_CASE(split, split, 0)
+COMPUTE_INDEXED_CASE(reverse, reverse, 0)
+COMPUTE_INDEXED_CASE(swizzle, shared, 1)
+COMPUTE_INDEXED_CASE(bounds, split, 2)
+COMPUTE_INDEXED_CASE(alias, reverse, 3)
+COMPUTE_INDEXED_CASE(partial, split, 4)
+COMPUTE_INDEXED_CASE(stride, shared, 5)
+COMPUTE_INDEXED_CASE(format, reverse, 6)
+COMPUTE_INDEXED_CASE(read_only, shared, 7)
+
+#undef COMPUTE_INDEXED_CASE
+
 static void compute_distinct_guest_views(bool bind_both)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);

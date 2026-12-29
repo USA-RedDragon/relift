@@ -19,6 +19,7 @@ typedef struct rl_orbis_recipe_op {
 typedef enum rl_orbis_compute_root {
     RL_ORBIS_COMPUTE_POINTER,
     RL_ORBIS_COMPUTE_TYPED_BUFFER,
+    RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER,
 } rl_orbis_compute_root;
 
 /** @brief Proven scalar origin of the read-only T#. Zero load_words is absent. */
@@ -63,6 +64,8 @@ typedef struct rl_orbis_compute {
     const uint8_t *cos_table_zstd;
     size_t cos_table_zstd_size;
     size_t (*cos_table_decode)(void *, size_t, const void *, size_t);
+    struct { uint32_t pair, extent; bool write; } indexed[3];
+    struct { uint64_t lo, hi; } indexed_span[3];
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

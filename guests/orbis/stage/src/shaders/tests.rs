@@ -1647,3 +1647,89 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
         assert!(err.contains(reason), "{err}");
     }
 }
+
+const INDEXED_SHARED: &[u32] = &[
+    0x7e08_0280,
+    0x7e0a_0282,
+    0x7e0c_0283,
+    0x7e0e_0284,
+    0xe030_2000,
+    0x8000_0400,
+    0xbf8c_0000,
+    0xe078_2004,
+    0x8000_0400,
+    0xbf81_0000,
+];
+
+const INDEXED_SPLIT: &[u32] = &[
+    0xe030_2000,
+    0x8000_0400,
+    0xbf8c_0000,
+    0xe070_2004,
+    0x8001_0400,
+    0xbf81_0000,
+];
+
+#[test]
+fn indexed_user_buffer_shared_tuple_catalog() {
+    indexed_user_buffer_catalog(INDEXED_SHARED, 0x88, "BUFFER_STORE_DWORDX4", "shared");
+}
+
+#[test]
+fn indexed_user_buffer_two_tuple_catalog() {
+    indexed_user_buffer_catalog(INDEXED_SPLIT, 0x90, "BUFFER_STORE_DWORD", "split");
+}
+
+#[test]
+fn indexed_user_buffer_reversed_tuple_catalog() {
+    let code = [
+        0xe030_2008,
+        0x8001_0400,
+        0xbf8c_0000,
+        0xe070_2000,
+        0x8000_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x90, "BUFFER_STORE_DWORD", "reverse");
+}
+
+fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
+    let (_, ins) = reachable(&bytes(code)).unwrap();
+    assert!(
+        ins.iter()
+            .any(|i| i.name() == store && i.field("IDXEN") == Some(1))
+    );
+    let mut shaders = Shaders::default();
+    discover_headers(&mut shaders, code, &[([4, 1, 1], rsrc2, Some(true))]);
+    assert_eq!(shaders.compute.len(), 1, "{}", shaders.live_summary());
+    let mut emitted = String::new();
+    emit(&shaders.compute, &mut emitted).unwrap();
+    assert!(emitted.contains("RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER"));
+    if let Some(dir) = std::env::var_os("RELIFT_INDEXED_BUFFER_FIXTURES") {
+        let path = std::path::Path::new(&dir).join(format!("compute_indexed_{name}.inc"));
+        relift_cache::write_if_changed(&path, emitted.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn indexed_user_buffer_near_misses() {
+    for (code, users) in [(INDEXED_SHARED, 4), (INDEXED_SPLIT, 8)] {
+        for word in 0..users {
+            let mut changed = vec![0xbe80_0380 | word << 16];
+            changed.extend_from_slice(code);
+            let (_, ins) = reachable(&bytes(&changed)).unwrap();
+            assert!(matches!(
+                indexed_buffer::prove(&ins, users),
+                Err("indexed_vsharp_modified_tuple")
+            ));
+        }
+        let mut unaligned = code.to_vec();
+        let store = unaligned.len() - 3;
+        unaligned[store] |= 1;
+        let (_, ins) = reachable(&bytes(&unaligned)).unwrap();
+        assert!(matches!(
+            indexed_buffer::prove(&ins, users),
+            Err("indexed_vsharp_address_mode")
+        ));
+    }
+}

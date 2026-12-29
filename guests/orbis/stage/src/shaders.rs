@@ -12,6 +12,7 @@ use std::fmt::Write;
 mod anchor;
 mod gfx7;
 mod graphics;
+mod indexed_buffer;
 mod recipe;
 mod width;
 use anchor::{live_view_root, typed_store_root};
@@ -150,6 +151,7 @@ struct Kernel {
     first: i32,
     anchor_bytes: u32,
     root: RootKind,
+    indexed: Vec<indexed_buffer::Binding>,
     second: Option<anchor::Read>,
     bytes: i32,
     group_stride: u32,
@@ -172,6 +174,7 @@ impl Kernel {
             first: 0,
             anchor_bytes: 0,
             root: RootKind::Pointer,
+            indexed: Vec::new(),
             second: None,
             bytes,
             group_stride: 0,
@@ -393,6 +396,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
     if typed && image_root.is_some() {
         return Err(Refusal::Translation);
     }
+    let mut indexed = Vec::new();
     let (root, second) = if typed {
         (
             anchor::Read {
@@ -433,12 +437,30 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
             },
             None,
         )
-    } else if buffer_window(program, users).is_err() {
-        live_view_root(program, users).map_err(Refusal::NoLiveViewRoot)?
     } else {
-        return Err(Refusal::BoundedRaw);
+        let previous = if buffer_window(program, users).is_err() {
+            live_view_root(program, users).map_err(Refusal::NoLiveViewRoot)
+        } else {
+            Err(Refusal::BoundedRaw)
+        };
+        match previous {
+            Ok(roots) => roots,
+            Err(reason) => {
+                indexed = indexed_buffer::prove(program, users).map_err(Refusal::NoLiveViewRoot)?;
+                let first = indexed.first().ok_or(reason)?;
+                (
+                    anchor::Read {
+                        pair: first.pair,
+                        offset: 0,
+                        bytes: 0,
+                    },
+                    None,
+                )
+            }
+        }
     };
     Ok(Kernel {
+        indexed,
         pair: root.pair,
         raw,
         first: root.offset,
@@ -878,6 +900,17 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         if k.root == RootKind::TypedBuffer {
             view.push_str(", .root_kind = RL_ORBIS_COMPUTE_TYPED_BUFFER");
+        }
+        if !k.indexed.is_empty() {
+            view.push_str(", .root_kind = RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER, .indexed = {");
+            for b in &k.indexed {
+                write!(
+                    view,
+                    "{{ .pair = {}, .extent = {}, .write = {} }},",
+                    b.pair, b.extent, b.write
+                )?;
+            }
+            view.push_str(" }");
         }
         if k.anchor_bytes != 0 {
             write!(view, ", .anchor_bytes = {}", k.anchor_bytes)?;

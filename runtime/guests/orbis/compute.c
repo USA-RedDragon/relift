@@ -672,6 +672,59 @@ static const char *bind_typed_buffer(rl_orbis_compute *k, const rl_orbis_pm4 *p)
     return NULL;
 }
 
+static const char *bind_indexed_buffers(rl_orbis_compute *k, const rl_orbis_pm4 *p)
+{
+    uint64_t lo = UINT64_MAX, hi = 0;
+    if (k->view_abi != 2)
+        return "compute indexed V# requires guarded view";
+    for (size_t i = 0; i < sizeof k->indexed / sizeof *k->indexed; ++i) {
+        uint32_t need = k->indexed[i].extent;
+        if (!need)
+            continue;
+        uint32_t pair = k->indexed[i].pair;
+        if (pair >= 16 || pair % 4 || pair + 3 >= user_sgprs(k->rsrc2))
+            return "compute indexed V# invalid user tuple";
+        uint32_t reg = USER_DATA + pair;
+        uint32_t first = reg - p->profile->ranges[RL_PM4_SH].first;
+        for (unsigned j = 0; j < 4; ++j)
+            if (!p->written[RL_PM4_SH][first + j])
+                return "compute indexed V# unwritten user word";
+        uint32_t low = rl_orbis_pm4_reg(p, reg);
+        uint32_t upper = rl_orbis_pm4_reg(p, reg + 1);
+        uint32_t count = rl_orbis_pm4_reg(p, reg + 2);
+        uint32_t flags = rl_orbis_pm4_reg(p, reg + 3);
+        if (upper >> 30)
+            return "compute indexed V# unsupported SWIZZLE";
+        uint32_t stride = upper >> 16;
+        if (stride < need || stride % 4)
+            return "compute indexed V# unsupported STRIDE";
+        if (flags & 0xe0000000u)
+            return "compute indexed V# unsupported OOB_SELECT or TYPE";
+        uint32_t form = flags & ~0x10000000u;
+        if (form != 0x01014facu && form != 0x01014004u)
+            return "compute indexed V# unsupported FORMAT or control";
+        uint64_t base = low | ((uint64_t)(upper & 0xffffu) << 32);
+        uint64_t span = (uint64_t)stride * count;
+        if (base % 4 || !count || span > (UINT64_C(1) << 48) - base)
+            return "compute indexed V# invalid BASE_ADDRESS or NUM_RECORDS";
+        uint64_t end = base + span;
+        for (size_t j = 0; j < i; ++j)
+            if (k->indexed_span[j].lo < end && base < k->indexed_span[j].hi)
+                return "compute indexed V# overlapping distinct tuples";
+        k->indexed_span[i].lo = base;
+        k->indexed_span[i].hi = end;
+        if (base < lo)
+            lo = base;
+        if (end > hi)
+            hi = end;
+    }
+    if (lo >= hi || hi - lo > SIZE_MAX)
+        return "compute indexed V# invalid binding window";
+    k->base = lo;
+    k->bytes = (size_t)(hi - lo);
+    return NULL;
+}
+
 static bool scalar_width(uint32_t bytes)
 {
     return bytes == 4 || bytes == 8 || bytes == 16 || bytes == 32 || bytes == 64;
@@ -708,6 +761,8 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
     }
     if (k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER)
         return bind_typed_buffer(k, p);
+    if (k->root_kind == RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER)
+        return bind_indexed_buffers(k, p);
     if (k->root_kind != RL_ORBIS_COMPUTE_POINTER)
         return "compute unsupported root kind";
     if (k->view_abi) {
@@ -897,6 +952,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
     uint64_t end = k->base + k->bytes;
     uint64_t lo = k->base, hi = end;
     bool typed = k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER;
+    bool indexed = k->root_kind == RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER;
     compute_span descriptor[2] = {{0}}, image[2] = {{0}};
     uint32_t descriptor_snapshot[2][16];
     if (typed) {
@@ -904,6 +960,16 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             return rl_orbis_pm4_fail(p, packet, "compute typed buffer requires atomic publication");
         if (!rl_orbis_compute_view_writable_locked(lo, k->bytes))
             return rl_orbis_pm4_fail(p, packet, "compute typed buffer extent is not writable");
+        lo &= ~(RL_ORBIS_PAGE - 1);
+        hi = (hi + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
+    } else if (indexed) {
+        if (!p->publish)
+            return rl_orbis_pm4_fail(p, packet, "compute indexed V# requires atomic publication");
+        for (size_t i = 0; i < sizeof k->indexed / sizeof *k->indexed; ++i) {
+            uint64_t start = k->indexed_span[i].lo, stop = k->indexed_span[i].hi;
+            if (k->indexed[i].write && !rl_orbis_compute_view_writable_locked(start, (size_t)(stop - start)))
+                return rl_orbis_pm4_fail(p, packet, "compute indexed V# output extent is not writable");
+        }
         lo &= ~(RL_ORBIS_PAGE - 1);
         hi = (hi + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
     } else if (k->view_abi) {
@@ -982,6 +1048,17 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                 const char *reason = rl_orbis_compute_page(k->base, page, &abi[VIEW_WORDS + i]);
                 if (!reason && typed && !abi[VIEW_WORDS + i])
                     reason = "compute typed buffer extent is not writable";
+                if (!reason && indexed) {
+                    bool writable = false;
+                    for (size_t j = 0; j < sizeof k->indexed / sizeof *k->indexed; ++j)
+                        if (k->indexed[j].write && k->indexed_span[j].lo < page + RL_ORBIS_PAGE &&
+                            page < k->indexed_span[j].hi)
+                            writable = true;
+                    if (writable && !abi[VIEW_WORDS + i])
+                        reason = "compute indexed V# output page is not writable";
+                    else if (!writable)
+                        abi[VIEW_WORDS + i] = 0;
+                }
                 bool input = image_input_page(descriptor[0], page) || image_input_page(descriptor[1], page) ||
                              image_input_page(image[0], page);
                 bool output = image_input_page(image[1], page);
@@ -1070,7 +1147,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             free(output.bytes);
             break;
         }
-        if (typed || !k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)
+        if (typed || indexed || !k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)
             break;
         uint64_t at = abi[VIEW_MISS + 1] | ((uint64_t)abi[VIEW_MISS + 2] << 32);
         uint32_t n = abi[VIEW_MISS + 3];
