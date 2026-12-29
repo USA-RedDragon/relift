@@ -1145,7 +1145,7 @@ mod installed_saves;
 #[path = "fixtures/nds_sd_fat.rs"]
 mod sd_fat;
 
-const WIFI_PEEKS: [u32; 7] = [
+const WIFI_PEEKS: [u32; 20] = [
     0x0210_0090,
     0x0210_0094,
     0x0210_0098,
@@ -1153,6 +1153,19 @@ const WIFI_PEEKS: [u32; 7] = [
     0x0210_00A0,
     0x0210_00A4,
     0x0210_00A8,
+    0x0210_00AC,
+    0x0210_00B0,
+    0x0210_00B4,
+    0x0210_00B8,
+    0x0210_00BC,
+    0x0210_00C0,
+    0x0210_00C4,
+    0x0210_00C8,
+    0x0210_00CC,
+    0x0210_00D0,
+    0x0210_00D4,
+    0x0210_00D8,
+    0x0210_00DC,
 ];
 
 const WIFI_ARM7_C: &str = r#"
@@ -1191,6 +1204,22 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     R32(0x021000A0) = command(0x0434, 0x880000FF | (8 << 9)) & 255;
     R32(0x021000A4) = command(0x0434, 0x10A << 9) & 255;
     R32(0x021000A8) = command(0x0434, 0x113C << 9) & 255;
+    R32(0x021000AC) = command(0x0434, 0x800000FF | (7 << 9));
+    R32(0x021000B0) = command(0x0434, 0x880000FF | (7 << 9));
+    R32(0x021000B4) = command(0x0434, 0x20000000 | (7 << 9));
+    R32(0x021000B8) = command(0x1C35, 0x04000004 | (0x1100 << 9));
+    R32(0x021000BC) = command(0x0434, 0x04000100 | (7 << 9));
+    unsigned first = R16(SDIO + 0x30);
+    R32(0x021000C0) = first | ((unsigned)R16(SDIO + 0x30) << 16);
+    R32(0x021000C4) = command(0x0434, 7 << 9);
+    R32(0x021000C8) = command(0x0C35, 0x84000002 | (0x10 << 9));
+    R16(SDIO + 0x30) = 2;
+    R32(0x021000CC) = command(0x0434, 0x10 << 9);
+    R32(0x021000D0) = command(0x3835, 0x08000002 | (0x1100 << 9));
+    first = R16(SDIO + 0x30);
+    R32(0x021000D4) = first | ((unsigned)R16(SDIO + 0x30) << 16);
+    R32(0x021000D8) = R32(SDIO + 0x1C) & 4;
+    R32(0x021000DC) = command(0x1C35, 0x04000004 | (0x1FFFE << 9));
     R16(0x040001C0) = 0x8800;
     R16(0x040001C2) = 0;
     while (R16(0x040001C0) & 0x80) ;
@@ -1243,6 +1272,27 @@ fn dsi_offline_radio_boots_from_lifted_arm7() {
     assert!(stderr.contains("unfound 0"), "{stderr}");
     assert_eq!(
         read_peeks(&stdout, &WIFI_PEEKS),
-        [1, 1, 1, 8, 0x37, 0x11, 0x82]
+        [
+            1,
+            1,
+            1,
+            8,
+            0x37,
+            0x11,
+            0x82,
+            0x10FF,
+            0x1083,
+            0x1200,
+            0x2000,
+            0x2083,
+            0x0271_0420,
+            0x1083,
+            0x2000,
+            0x1002,
+            0x2000,
+            0x2020_2020,
+            4,
+            0x1100,
+        ]
     );
 }
