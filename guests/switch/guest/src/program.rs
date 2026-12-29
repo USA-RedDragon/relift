@@ -429,22 +429,24 @@ pub struct Linkage {
     pub exports: Vec<(String, u64)>,
 }
 
-/// Relocated words for transfer reports, including non-imports so duplicate
-/// destinations cannot acquire an import name by iteration order.
-pub fn import_relocations(p: &Placed) -> Vec<(u64, Option<String>)> {
-    let Ok(Some(m)) = p.nso.mod0() else {
-        return Vec::new();
-    };
-    let symbols = p.nso.symbols().unwrap_or_default();
-    let mut out = Vec::new();
-    let rels = read_relocs(&p.nso.image, m.dynamic as usize, |at| {
-        out.push((p.base.wrapping_add(at), None))
-    });
-    for r in rels {
-        let (Reloc::Symbol { at, .. } | Reloc::Value { at, .. }) = r;
-        out.push((p.base.wrapping_add(at), import_name(r, &symbols)));
+impl Placed {
+    /// Relocated words for transfer reports, including non-imports so duplicate
+    /// destinations cannot acquire an import name by iteration order.
+    pub fn import_relocations(&self) -> Vec<(u64, Option<String>)> {
+        let Ok(Some(m)) = self.nso.mod0() else {
+            return Vec::new();
+        };
+        let symbols = self.nso.symbols().unwrap_or_default();
+        let mut out = Vec::new();
+        let rels = read_relocs(&self.nso.image, m.dynamic as usize, |at| {
+            out.push((self.base.wrapping_add(at), None))
+        });
+        for r in rels {
+            let (Reloc::Symbol { at, .. } | Reloc::Value { at, .. }) = r;
+            out.push((self.base.wrapping_add(at), import_name(r, &symbols)));
+        }
+        out
     }
-    out
 }
 
 fn import_name(r: Reloc, symbols: &[relift_switch_formats::nso::Symbol]) -> Option<String> {

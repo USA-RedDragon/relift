@@ -482,7 +482,7 @@ fn switch_site(settings: &Settings, out: &Path, site: &Place) -> Vec<String> {
         .iter()
         .flat_map(|l| l.exports.iter().map(|(n, _)| n.clone()))
         .collect();
-    let slots = relift_analyze::unique_imports(relift_switch::program::import_relocations(p));
+    let slots = relift_analyze::unique_imports(p.import_relocations());
     let Ok(cpu) = crate::build::project_cpu(settings) else {
         return Vec::new();
     };
@@ -503,7 +503,8 @@ fn switch_site(settings: &Settings, out: &Path, site: &Place) -> Vec<String> {
             return vec!["analysis found no unresolved transfer at the site".to_string()];
         };
         let via = relift_analyze::transfer_slots(f, &[t], &slots, 8)
-            .get(&at).and_then(|s| slots.get(s));
+            .get(&at)
+            .and_then(|s| slots.get(s));
         let reason = crate::coverage::classify(&t, via.map(String::as_str), &|s| exported.contains(s));
         vec![format!(
             "analysis left this computed {} unresolved: reason {}, target {}{}",

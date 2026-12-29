@@ -10,7 +10,7 @@
 //!
 //! - **slot**: the target is loaded from a loader-filled slot
 //!   ([`relift_analyze::transfer_slots`] over the module's slots from
-//!   [`program::import_relocations`]) whose symbol no module exports as a function, so
+//!   [`program::Placed::import_relocations`]) whose symbol no module exports as a function, so
 //!   nothing in the program tells where it goes. A slot transfer whose
 //!   symbol some module does export is resolved by the guest loader at run
 //!   time: it is not listed, only counted as *through loader slots*.
@@ -605,7 +605,7 @@ pub fn run(
                 },
             );
         });
-        let slots = relift_analyze::unique_imports(program::import_relocations(p));
+        let slots = relift_analyze::unique_imports(p.import_relocations());
         let mine: BTreeSet<u64> = hints
             .iter()
             .filter(|h: &&Hint| h.module == p.name)

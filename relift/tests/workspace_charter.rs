@@ -5053,9 +5053,17 @@ fn relift_src_names_no_guest() {
         .collect();
     if found != ceilings {
         let table: String = found
-            .iter()
-            .map(|(f, n)| format!("    ({f:?}, {n}),\n"))
+            .keys()
+            .chain(ceilings.keys())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|file| {
+                let expected = ceilings.get(file).copied().unwrap_or(0);
+                let actual = found.get(file).copied().unwrap_or(0);
+                (expected != actual)
+                    .then(|| format!("    {file}: expected {expected}, measured {actual}\n"))
+            })
             .collect();
-        panic!("relift/src guest words differ from GUEST_WORD_CEILINGS; measured:\n{table}");
+        panic!("relift/src guest words differ from GUEST_WORD_CEILINGS:\n{table}");
     }
 }
