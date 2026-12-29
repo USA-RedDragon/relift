@@ -292,6 +292,22 @@ static int get_cpu_time_limit(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/// coverage: 3ds/ipc APT:U:0x0051
+static int get_startup_argument(ctr_call *k)
+{
+    static const uint8_t absent[0x300];
+    if (k->s->service != &ctr_srv_apt_u || k->cmd[0] != 0x00510080u || A.running == APT_NO_APPLICATION)
+        return ctr_unsupported(k, "expected a startup argument query on the foreground application");
+    uint32_t size = k->cmd[1];
+    if (!size || size > sizeof absent || k->cmd[2] > 2)
+        return ctr_unsupported(k, "undocumented startup argument size or selector");
+    k->cmd[2] = 0;
+    ctr_reply(k, CTR_OK, 2);
+    if (!ctr_reply_static_out(k, 0, absent, size))
+        return ctr_unsupported(k, "startup argument requires a writable static output buffer");
+    return 0;
+}
+
 static int get_program_id(ctr_call *k)
 {
     k->cmd[2] = 0;
@@ -396,6 +412,7 @@ static const ctr_cmd apt_cmds[] = {
     { 0x004B, "AppletUtility", applet_utility },
     { 0x004F, "SetApplicationCpuTimeLimit", set_cpu_time_limit },
     { 0x0050, "GetApplicationCpuTimeLimit", get_cpu_time_limit },
+    { 0x0051, "GetStartupArgument", get_startup_argument },
     { 0x0058, "GetProgramID", get_program_id },
     { 0x0101, "GetTargetPlatform", check_new_3ds },
     { 0x0102, "CheckNew3DS", check_new_3ds },
