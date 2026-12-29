@@ -263,6 +263,16 @@ TEST(nvn_conservative_flat_inputs_cover_each_pixel_once_with_the_provoking_value
     CHECK(cut[0] == 10 && cut[1] == 3 && cut[2] == 30 && cut[3] == 36);
     nvn_subpixel_clip(&views[1], (VkRect2D){ { 80, 0 }, { 5, 5 } }, (VkExtent2D){ side, side }, cut);
     CHECK(!cut[0] && !cut[1] && !cut[2] && !cut[3]);
+    VkQueryPool query = NULL;
+    if (g.query_ok) {
+        VkQueryPoolCreateInfo info = {
+            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS,
+            .queryCount = 1,
+            .pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_GEOMETRY_SHADER_PRIMITIVES_BIT,
+        };
+        CHECK_EQ(VK(vkCreateQueryPool)(g.dev, &info, NULL, &query), VK_SUCCESS);
+    }
     for (unsigned trial = 0; trial < 3 * 3 * 4 * 2; ++trial) {
         unsigned q = trial % 4, t = trial / 8 % 3, view = trial / 24;
         const VkViewport *gv = &views[view];
@@ -285,6 +295,8 @@ TEST(nvn_conservative_flat_inputs_cover_each_pixel_once_with_the_provoking_value
             break;
         VkRect2D area;
         CHECK(nvn_vk_begin(&r));
+        if (query)
+            VK(vkCmdResetQueryPool)(g.cb, query, 0, 1);
         CHECK(nvn_vk_begin_rendering(&r, &area));
         VkClearAttachment clear = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
         VkClearRect cr = { .rect = area, .layerCount = 1 };
@@ -313,9 +325,23 @@ TEST(nvn_conservative_flat_inputs_cover_each_pixel_once_with_the_provoking_value
             snapped[i / 2][i % 2] = (int64_t)rintf(tris[t][i] * 256.0f);
         }
         nvn_draw_push_fixed(pc, sizeof pc);
+        if (query)
+            VK(vkCmdBeginQuery)(g.cb, query, 0, 0);
         VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+        if (query)
+            VK(vkCmdEndQuery)(g.cb, query, 0);
         CHECK(nvn_vk_flush(&r));
         CHECK(nvn_vk_settle());
+        bool expect_coverage = view != 1 || t != 2;
+        if (query && expect_coverage) {
+            uint64_t primitives = 0;
+            CHECK_EQ(VK(vkGetQueryPoolResults)(g.dev, query, 0, 1, sizeof primitives, &primitives, sizeof primitives,
+                                              VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT), VK_SUCCESS);
+            if (!primitives)
+                t_note("flat spans emitted no geometry primitives: view %u triangle %u dilation %u last %u\n", view, t,
+                       q, (unsigned)last);
+            CHECK(primitives > 0);
+        }
         uint8_t *px = nvn_vk_read_rgba8(&r, st.color[0].v);
         CHECK(px);
         unsigned lit = 0, wrong = 0;
@@ -335,10 +361,12 @@ TEST(nvn_conservative_flat_inputs_cover_each_pixel_once_with_the_provoking_value
                     wrong++;
                 }
             }
-        CHECK(view == 1 && t == 2 ? lit == 0 : lit > 16);
+        CHECK(expect_coverage ? lit > 16 : lit == 0);
         CHECK_EQ(wrong, 0u);
         free(px);
     }
+    if (query)
+        VK(vkDestroyQueryPool)(g.dev, query, NULL);
     g.conservative_raster = native;
     g.conservative_base = base;
     unsetenv("RELIFT_NVN_SPV_OVERRIDE");
