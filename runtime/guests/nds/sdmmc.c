@@ -462,6 +462,7 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         c->ready = false;
         c->width = 1;
         c->blocklen = 512;
+        c->mmc_blocks = 0;
         c->ext_hs = 0;
         c->errors = 0;
         s->rkind = R_NONE;
@@ -576,6 +577,12 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             c->blocklen = arg;
         resp32(s, csr(c));
         return;
+    case 23:
+        if (!c->mmc || c->state != ST_TRAN)
+            break;
+        c->mmc_blocks = (uint16_t)arg;
+        resp32(s, csr(c));
+        return;
     case 17:
     case 18:
     case 24:
@@ -601,10 +608,16 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         c->state = rd ? ST_DATA : ST_RCV;
         if (!rd)
             c->written = 0;
-        data_begin(s, n, rd, multi ? ((s->stop & 0x100) ? s->blkcnt16 : 0) : 1, arg);
+        uint32_t blocks = multi ? 0 : 1;
+        if (multi && (s->stop & 0x100))
+            blocks = s->blkcnt16 ? s->blkcnt16 : 0x10000u;
+        if (multi && c->mmc_blocks) {
+            if (!blocks || c->mmc_blocks < blocks)
+                blocks = c->mmc_blocks;
+            c->mmc_blocks = 0;
+        }
+        data_begin(s, n, rd, blocks, arg);
         s->len = len;
-        if (multi && (s->stop & 0x100) && !s->blkcnt16)
-            s->left = 0x10000;
         return;
     }
     case 55:

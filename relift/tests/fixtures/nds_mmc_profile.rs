@@ -34,8 +34,10 @@ fn lifted_arm7_negotiates_the_synthetic_mmc_register_profile() {
     vbr[21] = 0xf8;
     vbr[510..].copy_from_slice(&[0x55, 0xaa]);
     let vbr_hash = digest(vbr);
+    image[1024..1536].fill(0xa7);
+    let next_hash = digest(&image[1024..1536]);
     relift_cache::write_if_changed(&path, &image).expect("authored clear MMC fixture");
-    let addresses = std::array::from_fn::<_, 31, _>(|i| 0x0210_0040 + i as u32 * 4);
+    let addresses = std::array::from_fn::<_, 37, _>(|i| 0x0210_0040 + i as u32 * 4);
     let (project, cache) = dsi_project_configure(
         root,
         2,
@@ -125,6 +127,12 @@ fn lifted_arm7_negotiates_the_synthetic_mmc_register_profile() {
         0x8000_0900,
         0x0900,
         reset_ext,
+        0x0900,
+        1 << 24,
+        vbr_hash,
+        (1 << 24) | 4,
+        next_hash,
+        0x0900,
     ];
     assert_eq!(got, expected, "synthetic MMC reply transcript");
     assert_eq!(std::fs::read(&path).expect("private MMC fixture"), image);

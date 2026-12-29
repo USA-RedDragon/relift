@@ -979,6 +979,48 @@ TEST(sdhc_read_and_write_commands_share_the_same_sector_addresses)
     CHECK(status(t) & DATAEND);
 }
 
+TEST(emmc_cmd23_bounds_multiblock_reads_and_writes_without_host_autostop)
+{
+    ndst *t = machine(true);
+    ramdev *disk = ram(32, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &disk->b), 0);
+    emmc_init(t);
+    data32(t);
+    w7(t, SD(0x08), 2, 0);
+    w7(t, SD(0x0A), 2, 9);
+    w7(t, SD(0x108), 2, 9);
+    const uint32_t mask = RESPEND | CMDTIMEOUT;
+    memset(disk->data + 7 * 512, 0xA7, 512);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & mask, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x900);
+    CHECK_EQ(cmd(t, 23, 2) & mask, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x900);
+    CHECK_EQ(cmd(t, 25, 5 * 512) & (mask | TXRQ), RESPEND | TXRQ);
+    for (unsigned b = 0; b < 2; ++b) {
+        ack(t, TXRQ);
+        for (unsigned i = 0; i < 128; ++i)
+            w7(t, SD(0x10C), 4, 0xA5100000u | b << 12 | i);
+        advance(t, 20000);
+        CHECK_EQ(status(t) & (DATAEND | TXRQ), b ? DATAEND : TXRQ);
+    }
+    CHECK_EQ(disk->write_calls, 2);
+    for (unsigned i = 0; i < 512; ++i)
+        CHECK_EQ(disk->data[7 * 512 + i], 0xA7);
+
+    CHECK_EQ(cmd(t, 23, 2) & mask, RESPEND);
+    CHECK_EQ(cmd(t, 18, 5 * 512) & (mask | RXRDY | DATAEND), RESPEND | RXRDY);
+    for (unsigned b = 0; b < 2; ++b) {
+        CHECK_EQ(status(t) & (RXRDY | DATAEND), RXRDY | (b ? DATAEND : 0));
+        ack(t, RXRDY);
+        for (unsigned i = 0; i < 128; ++i)
+            CHECK_EQ(r7(t, SD(0x10C), 4), 0xA5100000u | b << 12 | i);
+        advance(t, 20000);
+    }
+    CHECK_EQ(status(t) & (RXRDY | DATAEND), DATAEND);
+    CHECK_EQ(cmd(t, 13, 1u << 16) & mask, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x900);
+}
+
 TEST(port_select_reaches_the_emmc_and_its_ext_csd)
 {
     ndst *t = machine(true);

@@ -77,6 +77,24 @@ static unsigned probe(void)
     if ((command(0x609, RCA, 1) & (1 | ERROR)) != 1 || !reply(13, RCA, 26)) return 9;
     if (!reply(7, RCA, 27) || !reply(17, 0x00400000u, 28)) return 10;
     if (!reply(13, RCA, 29) || !read_block(8, 0, 30)) return 11;
+    R16(MMC(8)) = 0;
+    R16(MMC(0xa)) = 9;
+    if (!reply(23, 2, 31)) return 12;
+    (void)command(18, 512, 1);
+    for (unsigned b = 0; b < 2; ++b) {
+        u32 status = poll(RX);
+        OUT[32 + b * 2] = status & (RX | 4 | ERROR);
+        if (!(status & RX) || (status & ERROR)) return 13;
+        R32(MMC(0x1c)) = ~RX;
+        u32 hash = 2166136261u;
+        for (unsigned i = 0; i < 256; ++i) {
+            u16 v = R16(MMC(0x30));
+            hash = (hash ^ (v & 255u)) * 16777619u;
+            hash = (hash ^ (v >> 8)) * 16777619u;
+        }
+        OUT[33 + b * 2] = hash;
+    }
+    if (!reply(13, RCA, 36)) return 14;
     return 0;
 }
 

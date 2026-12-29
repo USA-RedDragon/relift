@@ -516,6 +516,7 @@ typedef struct nds_sdcard {
     /** @brief CSR error bits not reported yet, and the blocks the last write wrote. */
     uint32_t errors;
     uint32_t written;
+    uint16_t mmc_blocks;
     uint8_t ext_hs;
     /** @brief Writes not flushed yet, and the tick of the last one. */
     bool unflushed;
