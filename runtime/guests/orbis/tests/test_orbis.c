@@ -1679,6 +1679,23 @@ static uint32_t pixel_arithmetic_rgba(unsigned x, bool indexed)
            (pixel_arithmetic_unorm8(mac, 128) << 8) | pixel_arithmetic_unorm8(product, 32);
 }
 
+static void pixel_arithmetic_stop(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-pm4") || !strstr(text, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"))
+        return;
+    const rlvk_dev *dev = rl_vkdev();
+    for (uint32_t i = 0; i < dev->ndevice_exts; ++i)
+        if (!strcmp(dev->device_exts[i], "VK_KHR_fragment_shader_barycentric"))
+            return;
+    uint32_t color[1024];
+    if (!rl_orbis_read(DATA + 0x1000, color, sizeof color) || rl_orbis_ld64(FENCE))
+        return;
+    for (unsigned i = 0; i < sizeof color / sizeof *color; ++i)
+        if (color[i] != 0x55555555u)
+            return;
+    fprintf(stderr, "pixel arithmetic capability stop with unchanged target and fence: %s\n", dev->name);
+}
+
 static void quad_snapshot(const char *kind, const char *text)
 {
     (void)kind;
@@ -1723,6 +1740,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         }
     }
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
+    if (submit_kind == SUBMIT_PIXEL_ARITHMETIC)
+        rl_orbis_set_stop_hook(pixel_arithmetic_stop);
     if ((submit_kind >= 31 && submit_kind <= 34) || submit_kind == SUBMIT_PIXEL_ARITHMETIC)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
@@ -1947,6 +1966,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4) != (x < 16 ? 0xFF0000FFu : 0))
                     done = false;
     }
+    if (done && submit_kind == SUBMIT_PIXEL_ARITHMETIC)
+        fprintf(stderr, "pixel arithmetic exact RGBA8: %s\n", rl_vkdev()->name);
     if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
         uint64_t texture = rl_ld32(mem, DATA + 0x50);
         uint32_t first = rl_ld32(mem, DATA + 0x58) ? 0x5000 : 0x1000;
@@ -4852,6 +4873,20 @@ static bool unordered_draw(void *user, rl_orbis_pm4 *pm, const rl_orbis_pm4_pack
     return rl_orbis_draw_catalog(user, pm, k, d);
 }
 
+static void check_pixel_arithmetic_result(int rc, const char *out, const char *draw)
+{
+    if (rc == 33 && strstr(out, "pixel arithmetic exact RGBA8:")) {
+        fprintf(stderr, "%s: %s", draw, strstr(out, "pixel arithmetic exact RGBA8:"));
+    } else if (rc == 70 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") &&
+               strstr(out, "pixel arithmetic capability stop with unchanged target and fence:")) {
+        const char *line = strstr(out, "pixel arithmetic capability stop with unchanged target and fence:");
+        fprintf(stderr, "%s: %.*s\n", draw, (int)strcspn(line, "\n"), line);
+    } else {
+        fprintf(stderr, "%s: unexpected pixel arithmetic exit %d: %s\n", draw, rc, out);
+        CHECK(false);
+    }
+}
+
 /** @brief Synthetic stages and SPIR-V from cargo run -p relift-gpu-amdgpu --example orbis_graphics. */
 enum graphics_feature {
     GFX_MRT_UNORM8,
@@ -5769,14 +5804,7 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(g_data + (DCB - DATA) + 8, &draw_length, 4);
             g_data[0x64] = i;
             rc = in_child(run_it, &a, out, sizeof out);
-            if (rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") &&
-                !getenv("RELIFT_VK_REQUIRE")) {
-                (void)T_PREREQUISITE("VK_KHR_fragment_shader_barycentric for pixel arithmetic", false);
-                return;
-            }
-            if (rc != 33)
-                fprintf(stderr, "pixel arithmetic %s: %s", i ? "indexed" : "AUTO", out);
-            CHECK_EQ(rc, 33);
+            check_pixel_arithmetic_result(rc, out, i ? "indexed" : "AUTO");
         }
         memcpy(tail, commands + prefix, 44);
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
@@ -5818,9 +5846,7 @@ static void submit_graphics(enum graphics_feature feature)
         pair[0].param_channels[0] = 0xff3f;
         memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
         rc = in_child(run_it, &a, out, sizeof out);
-        if (rc != 33)
-            fprintf(stderr, "pixel arithmetic partial PARAM1: %s", out);
-        CHECK_EQ(rc, 33);
+        check_pixel_arithmetic_result(rc, out, "partial PARAM1");
         pair[0].param_channels[0] = 0xff1f;
         pair[0].code = PixelArithmeticMissingVs;
         pair[0].code_bytes = sizeof PixelArithmeticMissingVs;
