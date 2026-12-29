@@ -443,6 +443,7 @@ uint64_t h_sceSysmoduleIsLoaded(rl_orbis_call *k);
 uint64_t h_sceSysmoduleLoadModule(rl_orbis_call *k);
 uint64_t h_sceSysmoduleUnloadModule(rl_orbis_call *k);
 uint64_t h_sceSystemServiceDisableNoticeScreenSkipFlagAutoSet(rl_orbis_call *k);
+uint64_t h_sceSystemServiceGetDisplaySafeAreaInfo(rl_orbis_call *k);
 uint64_t h_sceSystemServiceGetHdrToneMapLuminance(rl_orbis_call *k);
 uint64_t h_sceSystemServiceGetNoticeScreenSkipFlag(rl_orbis_call *k);
 uint64_t h_sceSystemServiceGetStatus(rl_orbis_call *k);

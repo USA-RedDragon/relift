@@ -81,7 +81,6 @@ static const struct {
     { UINT64_C(0x8fcc4ab62163d126), "libSceSaveData_native", "sceSaveDataGetEventResult" },
     { UINT64_C(0xb03081ae673ad575), "libSceSaveData_native", "sceSaveDataPrepare" },
     { UINT64_C(0xf39cee97ffde197b), "libSceSaveData_native", "sceSaveDataSetParam" },
-    { UINT64_C(0xd67dfbab506f7396), "libSceSystemService", "sceSystemServiceGetDisplaySafeAreaInfo" },
     { UINT64_C(0x5db6c90b713e2f93), "libSceSystemService", "sceSystemServicePowerTick" },
     { UINT64_C(0x7b50c54e0f9277c5), "libSceAgc", "sceAgcAcbJump" },
     { UINT64_C(0x6ffa324a7f86dad1), "libSceAgc", "sceAgcAcbJumpGetSize" },

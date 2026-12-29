@@ -149,6 +149,35 @@ TEST(orbis_system_policy_uses_settings_and_writes_fixed_scalar_widths)
     CHECK_EQ(result >> 32, UINT32_C(0xa5a5a5a5));
 }
 
+TEST(orbis_system_safe_area_full_display_preserves_reserved_bytes)
+{
+    const rl_orbis_hle *h = sys_find("sceSystemServiceGetDisplaySafeAreaInfo");
+    CHECK(h != NULL);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK_EQ(h->nid, UINT64_C(0xd67dfbab506f7396));
+    CHECK(!strcmp(h->library, "libSceSystemService"));
+    prepare();
+    CHECK_EQ(call_without_stop(h, (rl_orbis_call){ 0 }), UINT32_C(0x80a10003));
+    uint8_t reserved[128] = { 0 }, after[128];
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK(rl_orbis_write(data + 12, reserved, sizeof reserved));
+        CHECK_EQ(call_without_stop(h, (rl_orbis_call){ .a = { data + 8 } }), 0);
+        CHECK_EQ((uint32_t)rl_orbis_ld64(data + 8), UINT32_C(0x3f800000));
+        CHECK(rl_orbis_read(data + 12, after, sizeof after));
+        CHECK_EQ(memcmp(after, reserved, sizeof after), 0);
+        CHECK_EQ(rl_orbis_ld64(data), guard);
+        reserved[127] = 0x5a;
+    }
+    const uint64_t edge = data + RL_ORBIS_PAGE - 4;
+    CHECK(rl_orbis_write(edge, &guard, 4));
+    check_stop(h, (rl_orbis_call){ .a = { edge } });
+    uint32_t sentinel;
+    CHECK(rl_orbis_read(edge, &sentinel, 4));
+    CHECK_EQ(sentinel, UINT32_C(0xa5a5a5a5));
+    CHECK_EQ(rl_orbis_protect(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    check_stop(h, (rl_orbis_call){ .a = { data } });
+}
+
 TEST(orbis_system_refusals_never_invent_hdr_luminance)
 {
     const rl_orbis_hle *h = sys_find("sceSystemServiceGetHdrToneMapLuminance");

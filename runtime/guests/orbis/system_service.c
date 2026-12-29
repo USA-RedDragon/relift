@@ -10,11 +10,13 @@
 
 static atomic_bool notice_auto_set_disabled;
 static atomic_bool notice_explicitly_set;
+static atomic_bool safe_area_logged;
 
 void rl_orbis_system_service_reset(void)
 {
     atomic_store(&notice_auto_set_disabled, false);
     atomic_store(&notice_explicitly_set, false);
+    atomic_store(&safe_area_logged, false);
 }
 
 /** @brief PS5 int(void), measured zero: obSCEne (MIT OR Apache-2.0),
@@ -123,6 +125,29 @@ uint64_t h_sceSystemServiceParamGetInt(rl_orbis_call *k)
     if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof value, RL_VM_W) ||
         !rl_orbis_write(k->a[1], &value, sizeof value))
         rl_orbis_stop_import_args(k->a, "orbis-system-service", api, "parameter output is not writable");
+    return 0;
+}
+
+uint64_t h_sceSystemServiceGetDisplaySafeAreaInfo(rl_orbis_call *k)
+{
+    const uint64_t addr = k->a[0];
+    if (!addr)
+        return RL_ORBIS_SYSTEM_SERVICE_INVALID_PARAM;
+    const float ratio = 1.0f;
+    uint8_t reserved[128];
+    if (!rl_orbis_guest_accessible(addr, sizeof ratio + sizeof reserved, RL_VM_W) ||
+        !rl_orbis_write(addr, &ratio, sizeof ratio))
+        rl_orbis_stop_import_args(k->a, "orbis-system-service", "sceSystemServiceGetDisplaySafeAreaInfo",
+                                  "display safe area record is not writable");
+    if (!atomic_load(&safe_area_logged) && rl_orbis_guest_accessible(addr + sizeof ratio, sizeof reserved, RL_VM_R) &&
+        rl_orbis_read(addr + sizeof ratio, reserved, sizeof reserved)) {
+        for (size_t i = 0; i < sizeof reserved; ++i)
+            if (reserved[i]) {
+                if (!atomic_exchange(&safe_area_logged, true))
+                    rl_log(RL_LOG_INFO, "orbis", "sceSystemServiceGetDisplaySafeAreaInfo: nonzero reserved bytes preserved");
+                break;
+            }
+    }
     return 0;
 }
 

@@ -397,6 +397,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xd46de51751a0d64full, "sceKernelOpen", h_sceKernelOpen, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xd637d72d15738ac7ull, "sceKernelUsleep", h_sceKernelUsleep, NULL, RL_ORBIS_HLE_BOTH },
     { 0xd63dd2de7fed4d6eull, "sceKernelGetTscFrequency", h_sceKernelGetTscFrequency, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xd67dfbab506f7396ull, "sceSystemServiceGetDisplaySafeAreaInfo", h_sceSystemServiceGetDisplaySafeAreaInfo, "libSceSystemService", RL_ORBIS_HLE_PS5 },
     { 0xd6ad6d8ad4412faaull, "sceAgcDcbDrawIndirect", h_sceAgcDcbDrawIndirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xd6d2b21bb465309aull, "scePthreadGetprio", h_scePthreadGetprio, NULL, RL_ORBIS_HLE_BOTH },
     { 0xd71c5c3221aed9faull, "sceUserServiceGetUserName", h_sceUserServiceGetUserName, "libSceUserService", RL_ORBIS_HLE_PS5 },
