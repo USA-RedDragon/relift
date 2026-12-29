@@ -14,10 +14,15 @@ typedef struct cam_context {
     uint8_t size, format;
 } cam_context;
 
+typedef struct cam_auto_control {
+    uint8_t written, enabled;
+} cam_auto_control;
+
 static struct {
     uint64_t boot;
     cam_port port[2];
     cam_context context[3][2];
+    cam_auto_control automatic[3];
     bool initialized;
 } C;
 
@@ -30,6 +35,7 @@ static int driver_lifecycle(ctr_call *k)
         return ctr_unsupported(k, initialize ? "camera driver already initialized" : "camera driver not initialized");
     if (initialize) {
         memset(C.port, 0, sizeof C.port);
+        memset(C.automatic, 0, sizeof C.automatic);
         for (unsigned i = 0; i < 3; i++) {
             C.context[i][0] = (cam_context){ .size = 5 };
             C.context[i][1] = (cam_context){0};
@@ -135,6 +141,33 @@ static int set_context_format(ctr_call *k)
     return ctr_reply(k, CTR_OK, 1);
 }
 
+/// coverage: 3ds/ipc cam:u:0x0019 cam:u:0x001A cam:u:0x001B cam:u:0x001C
+static int auto_control(ctr_call *k)
+{
+    bool set = (k->r.id & 1u) != 0;
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, set ? 2 : 1, 0) || !C.initialized)
+        return ctr_unsupported(k, "expected initialized camera auto-control IPC");
+    uint32_t camera = k->cmd[1];
+    if (camera != 1 && camera != 2 && camera != 4)
+        return ctr_unsupported(k, "expected one camera selection bit");
+    cam_auto_control *state = &C.automatic[camera == 1 ? 0 : camera == 2 ? 1 : 2];
+    uint8_t bit = k->r.id <= 0x001A ? 1u : 2u;
+    if (set) {
+        if (k->cmd[2] > 1u)
+            return ctr_unsupported(k, "undocumented camera auto-control encoding");
+        state->written |= bit;
+        if (k->cmd[2])
+            state->enabled |= bit;
+        else
+            state->enabled &= (uint8_t)~bit;
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    if (!(state->written & bit))
+        return ctr_unsupported(k, "default camera auto-control value");
+    k->cmd[2] = (state->enabled & bit) != 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
 static int get_max_bytes(ctr_call *k)
 {
     uint32_t width = k->cmd[1], height = k->cmd[2];
@@ -166,6 +199,10 @@ static const ctr_cmd cam_cmds[] = {
     { 0x0010, "SetTrimmingParams", set_rectangle },
     { 0x0011, "GetTrimmingParams", get_rectangle },
     { 0x0012, "SetTrimmingParamsCenter", set_rectangle },
+    { 0x0019, "SetAutoExposure", auto_control },
+    { 0x001A, "IsAutoExposure", auto_control },
+    { 0x001B, "SetAutoWhiteBalance", auto_control },
+    { 0x001C, "IsAutoWhiteBalance", auto_control },
     { 0x001F, "SetSize", set_context_format },
     { 0x0025, "SetOutputFormat", set_context_format },
     { 0x0039, "DriverInitialize", driver_lifecycle },
