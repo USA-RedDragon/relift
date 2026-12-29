@@ -93,7 +93,6 @@ modes	partial	apu.ch2	Period, duty, retrigger and envelope covered; add edge-ali
 modes	partial	apu.ch3	Add distinct 16-byte DMG/CGB active access/aliasing matrix and DMG retrigger collision timing.
 modes	partial	apu.ch4	Add hardware oracle for width-switch lockup/recovery and DMG delayed retrigger.
 modes	partial	apu.frame	DIV envelope and selected length timing shown; add full 8-step length/sweep/envelope trace on DIV reset from both phases at each CPU speed.
-modes	partial	apu.pcm	Add both simultaneous unequal-nibble assertions, DMG open-bus and write-ignore tests for both PCM registers.
 modes	partial	apu.power	Master state and four flags exercised; NR50 per-side gain/VIN and full NR51 stereo routing matrix are not proven; VIN has no source.
 modes	partial	boot.hle	Selected register tuples are proven; title/licensee-dependent compatibility and omitted model states are not. Pinned licensee_boot_div ROMs can verify the divider branches.
 modes	partial	dma.hdma	Multi-HBlank delivery, cadence and HALT behavior are not all permanent. Pinned hdma_one_block_per_hblank and HDMA countdown ROMs plus gbc-hw-tests hdma_halt.

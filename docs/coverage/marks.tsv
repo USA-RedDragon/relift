@@ -962,6 +962,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.ch3
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.ch4
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.frame
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.pcm
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	apu.pcm
 guests/gb/devices/src/lib.rs	coverage	gb/modes	apu.power
 guests/gb/devices/src/lib.rs	coverage	gb/modes	boot.hle
 guests/gb/devices/src/lib.rs	coverage	gb/modes	dma.gdma
