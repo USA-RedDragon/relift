@@ -237,6 +237,27 @@ RL_RUNTIME_API void rl_opus_close(rl_opus *d);
 RL_RUNTIME_API int32_t rl_opus_decode(rl_opus *d, const uint8_t *pkt, uint32_t len, int16_t *pcm, uint32_t max_frames);
 /** @brief Resets a decoder. */
 RL_RUNTIME_API void rl_opus_reset(rl_opus *d);
+static inline int32_t rl_opus_packet_count(const uint8_t *p, uint32_t len)
+{
+    if (len < 1)
+        return RL_OPUS_BAD_ARG;
+    uint32_t count;
+    switch (p[0] & 3) {
+    case 0:
+        count = 1;
+        break;
+    case 1:
+    case 2:
+        count = 2;
+        break;
+    default:
+        if (len < 2)
+            return RL_OPUS_INVALID_PACKET;
+        count = p[1] & 0x3F;
+    }
+    return count ? (int32_t)count : RL_OPUS_INVALID_PACKET;
+}
+
 /** @brief Frames per channel in a packet at rate (parsed from the packet), or a negative RL_OPUS_ error. */
 RL_RUNTIME_API int32_t rl_opus_packet_frames(const uint8_t *pkt, uint32_t len, uint32_t rate);
 

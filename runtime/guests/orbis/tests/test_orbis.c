@@ -12252,6 +12252,160 @@ static uint64_t scratch(void)
 }
 
 #ifndef _WIN32
+#ifdef RL_HOST_OPUS
+#include "../../../host/tests/opus_reference.h"
+
+static bool ajm_call(rl_ctx *c, uint8_t *mem, unsigned index, uint64_t a, uint64_t b, uint64_t d,
+                     uint64_t e, uint64_t f, uint64_t g, uint64_t result)
+{
+    uint64_t sp = c->r[RL_X64_RSP];
+    push64(c, mem, UINT64_MAX);
+    push64(c, mem, result);
+    push64(c, mem, CODE + 4);
+    c->r[RL_X64_RDI] = a;
+    c->r[RL_X64_RSI] = b;
+    c->r[RL_X64_RDX] = d;
+    c->r[RL_X64_RCX] = e;
+    c->r[RL_X64_R8] = f;
+    c->r[RL_X64_R9] = g;
+    c->pc = rl_ld64(mem, SLOTS + 32 + 8 * index);
+    rl_fn fn = rl_orbis_miss(c, c->pc);
+    bool ok = fn && fn(c, mem) == CODE + 4 && !c->r[RL_X64_RAX] && c->r[RL_X64_RSP] == sp - 16 &&
+              rl_ld64(mem, sp - 16) == result && rl_ld64(mem, sp - 8) == UINT64_MAX;
+    c->r[RL_X64_RSP] = sp;
+    return ok;
+}
+
+static bool ajm_stream(rl_ctx *c, uint8_t *mem, unsigned channels)
+{
+    uint64_t p = scratch();
+    uint32_t ctx = rl_ld32(mem, DATA + 0x900);
+    if (!p || !ajm_call(c, mem, 2, ctx, 24, 2, p, 0, 0, 0))
+        return false;
+    uint32_t instance = rl_ld32(mem, p);
+    uint64_t info = p + 64, params = p + 128, status = p + 160, res = p + 192, out = p + 4096;
+    uint64_t input = p + 1024, desc = p + 256, ticket = p + 32;
+    int16_t reference[1920], got[1920];
+    uint8_t packet[1502];
+    int n = opus_reference_packet(channels, packet, reference);
+    unsigned bytes = channels * 1920;
+    packet[0] = (uint8_t)n;
+    packet[1] = (uint8_t)(n >> 8);
+    uint32_t config[] = { channels, 48000, 0 };
+    uint64_t spans[] = { input, 1, input + 8, n + 1, out, 17, out + 32, bytes - 17 };
+    if (n < 1 || !rl_orbis_write(params, config, 12) || !rl_orbis_write(desc, spans, sizeof spans) ||
+        !rl_orbis_write(input, packet, 1) || !rl_orbis_write(input + 8, packet + 1, n + 1))
+        return false;
+    for (unsigned i = 0; i < 5; ++i) {
+        rl_st32(mem, res, UINT32_MAX);
+        rl_st32(mem, status, UINT32_MAX);
+        if (!ajm_call(c, mem, 3, p + 512, 256, info, 0, 0, 0, 0))
+            return false;
+        if (!i && !ajm_call(c, mem, 4, info, instance, params, 12, status, 0, 0))
+            return false;
+        if (i == 4 && !ajm_call(c, mem, 9, info, instance, status, 0, 0, 0, 0))
+            return false;
+        if (!i) {
+            if (!ajm_call(c, mem, 5, info, instance, desc, 2, desc + 32, 2, res))
+                return false;
+        } else {
+            if (!rl_orbis_write(input, packet, n + 2))
+                return false;
+            if (i == 2)
+                rl_st16(mem, input, 0);
+            if (!ajm_call(c, mem, 8, info, instance, input, i == 1 ? 1 : n + 2, out, i == 3 ? 2 : bytes, res))
+                return false;
+        }
+        if (rl_ld32(mem, res) != UINT32_MAX || !ajm_call(c, mem, 6, ctx, info, 40, p + 352, ticket, 0, 0) ||
+            !ajm_call(c, mem, 7, ctx, rl_ld32(mem, ticket), 0, p + 352, 0, 0, 0))
+            return false;
+        static const uint32_t codes[] = { 0, 8, 0x40000002, 16, 0 };
+        if (rl_ld32(mem, res) != codes[i] || rl_ld64(mem, res + 16) != 960)
+            return false;
+        if (codes[i]) {
+            if (rl_ld64(mem, res + 8) || rl_ld32(mem, res + 24))
+                return false;
+            continue;
+        }
+        if (rl_ld64(mem, status) || rl_ld32(mem, res + 8) != (uint32_t)n + 2 ||
+            rl_ld32(mem, res + 12) != bytes || rl_ld32(mem, res + 24) != 1)
+            return false;
+        if (!rl_orbis_read(out, got, i ? bytes : 17) || (!i && !rl_orbis_read(out + 32, (uint8_t *)got + 17, bytes - 17)) ||
+            memcmp(reference, got, bytes) || !memcmp(got, (int16_t[1920]){0}, bytes))
+            return false;
+    }
+    return ajm_call(c, mem, 10, ctx, instance, 0, 0, 0, 0, 0);
+}
+
+static uint64_t ajm_worker(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RAX] = ajm_stream(c, mem, 2) ? 43 : 44;
+    return pop64(c, mem);
+}
+
+static uint64_t ajm_program(rl_ctx *c, uint8_t *mem)
+{
+    if (!ajm_call(c, mem, 0, 0, DATA + 0x900, 0, 0, 0, 0, 0))
+        return 81;
+    uint32_t ctx = rl_ld32(mem, DATA + 0x900);
+    if (!ajm_call(c, mem, 1, ctx, 24, 0, 0, 0, 0, 0))
+        return 82;
+    c->r[RL_X64_RDI] = DATA + 0x880;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = CODE + 0x100;
+    c->r[RL_X64_RCX] = 0;
+    c->r[RL_X64_R8] = 0;
+    CALL_SLOT(SLOT_WRITE, CODE + 16, CODE + 8);
+    bool ok = !c->r[RL_X64_RAX] && ajm_stream(c, mem, 1);
+    c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x880);
+    c->r[RL_X64_RSI] = DATA + 0x888;
+    CALL_SLOT(SLOT_ERROR, CODE + 24, CODE + 16);
+    ok = ok && !c->r[RL_X64_RAX] && rl_ld64(mem, DATA + 0x888) == 43 &&
+         ajm_call(c, mem, 11, ctx, 0, 0, 0, 0, 0, 0);
+    c->r[RL_X64_RDI] = ok ? 43 : 44;
+    CALL_SLOT(SLOT_EXIT, CODE + 40, CODE + 32);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+TEST(orbis_ps5_ajm_opus_two_guest_threads_match_reference)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_WRITE, table_nid("scePthreadCreate"), "libkernel", "libkernel" },
+        { SLOT_ERROR, table_nid("scePthreadJoin"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        { SLOTS + 32, table_nid("sceAjmInitialize"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 40, table_nid("sceAjmModuleRegister"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 48, table_nid("sceAjmInstanceCreate"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 56, table_nid("sceAjmBatchInitialize"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 64, table_nid("sceAjmBatchJobInitialize"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 72, table_nid("sceAjmBatchJobDecodeSplit"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 80, table_nid("sceAjmBatchStart"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 88, table_nid("sceAjmBatchWait"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 96, table_nid("sceAjmBatchJobDecode"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 104, table_nid("sceAjmBatchJobClearContext"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 112, table_nid("sceAjmInstanceDestroy"), "libSceAjm", "libSceAjm" },
+        { SLOTS + 120, table_nid("sceAjmFinalize"), "libSceAjm", "libSceAjm" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    const rl_fn_entry entries[] = { { CODE, 0x30, 0, ajm_program }, { CODE + 0x100, 0x18, 0, ajm_worker } };
+    g_unit.fns = entries;
+    g_unit.fn_count = 2;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[8192];
+    CHECK(!setenv("RELIFT_ORBIS_ASSUME", "sceAjmModuleRegister,sceAjmInstanceCreate,sceAjmBatchInitialize,sceAjmBatchJobInitialize,sceAjmBatchJobDecodeSplit,sceAjmBatchStart,sceAjmBatchWait,sceAjmBatchJobDecode,sceAjmBatchJobClearContext,sceAjmInstanceDestroy,sceAjmFinalize", 1));
+    int rc = in_child(run_it, &a, out, sizeof out);
+    unsetenv("RELIFT_ORBIS_ASSUME");
+    if (rc != 43)
+        fprintf(stderr, "AJM probe: %.1200s\n", out);
+    CHECK_EQ(rc, 43);
+    CHECK(strstr(out, "sceAjmBatchStart: assuming synchronous Opus jobs as in compatibility projects, not measured on a console"));
+    CHECK(!strstr(out, "LOCAL ONLY"));
+}
+#endif
+
 static int ajm_setup_mode;
 static int ajm_registry_case(int mode);
 static int ajm_options_case(int mode);
@@ -12301,6 +12455,11 @@ static int ajm_registry_case(int mode)
     }
     if (mode == 1)
         return H3("sceAjmModuleRegister", id, 24, 0);
+    if (mode == 3) {
+        rl_opus_set_backend(rl_opus_stub_backend());
+        if (setenv("RELIFT_ORBIS_ASSUME", "sceAjmModuleRegister,sceAjmInstanceCreate", 1))
+            return 85;
+    }
     return H6("sceAjmInstanceCreate", id, 24, 1, p, 0, 0);
 }
 
@@ -12319,6 +12478,16 @@ TEST(orbis_ps5_ajm_opus_registration_tracks_both_context_and_codec)
         CHECK((hit != NULL) == (i != 0));
         CHECK(!hit || !strstr(hit + 1, "sceAjmModuleRegister: assuming Opus registration as in compatibility projects, not measured on a console"));
     }
+}
+
+TEST(orbis_ps5_ajm_rejects_an_unavailable_opus_backend_before_decode)
+{
+    int mode = 3;
+    char out[8192];
+    CHECK_EQ(in_child(ajm_registry_child, &mode, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAjmInstanceCreate: codec=opus context=live registered=yes"));
+    CHECK(strstr(out, "backend=missing"));
+    CHECK(!strstr(out, "Opus audio is silent"));
 }
 
 static int ajm_options_child(void *arg)

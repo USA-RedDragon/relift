@@ -571,22 +571,10 @@ typedef struct stub_opus {
 
 static int32_t toc_frames(const uint8_t *p, uint32_t len, uint32_t rate)
 {
-    if (len < 1)
-        return RL_OPUS_BAD_ARG;
-    uint32_t count;
-    switch (p[0] & 3) {
-    case 0:
-        count = 1;
-        break;
-    case 1:
-    case 2:
-        count = 2;
-        break;
-    default:
-        if (len < 2)
-            return RL_OPUS_INVALID_PACKET;
-        count = p[1] & 0x3F;
-    }
+    int32_t parsed = rl_opus_packet_count(p, len);
+    if (parsed < 1)
+        return parsed;
+    uint32_t count = (uint32_t)parsed;
     uint32_t per;
     if (p[0] & 0x80)
         per = (rate << ((p[0] >> 3) & 3)) / 400;
