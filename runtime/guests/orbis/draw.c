@@ -1366,6 +1366,17 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     uint32_t mip_filter = (t[10] >> 26) & 3;
     uint32_t filters = t[10] & ~(3u << 26);
     uint32_t min_lod = t[9] & 4095, max_lod = (t[9] >> 12) & 4095;
+    uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
+    uint32_t h = 1 + ((t[2] >> 14) & 16383);
+    /** @brief PAL c5e80007 SQ_TEX_Z_FILTER_LINEAR is 2. A 2D lookup has no Z
+     * axis; for a 1x1x1 volume without border each Z tap is the same texel.
+     * A single view level also makes both mip taps select that level. Keep
+     * the guest LOD bounds and equal XY filters in the native sampler. */
+    bool one_level_linear = texture->combined && !texture->array && !texture->block_format && !level && !last && !max_mip &&
+                            (!texture->volume || (w == 1 && h == 1 && texture->depth == 1)) &&
+                            (filters == 0x00500000u || filters == 0x02500000u);
+    if (one_level_linear)
+        filters &= ~(3u << 24);
     bool linear_rgba = texture->combined && !texture->volume && !texture->array && !mode && format == 56;
     bool mip_chain = level < last && linear_rgba && (mip_filter == 1 || mip_filter == 2);
     bool linear_view = mip_chain || (max_mip && level == last && linear_rgba);
@@ -1387,11 +1398,9 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->anisotropy = aniso ? 4.0f : 1.0f;
     if (!aniso && (t[8] & ~0x81FFu) != (linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
-    if ((t[9] >> 24) || min_lod > max_lod || (!aniso && max_lod > 15 * 256) || mip_filter == 3 ||
+    if ((t[9] >> 24) || min_lod > max_lod || (!aniso && !one_level_linear && max_lod > 15 * 256) || mip_filter == 3 ||
         (!texture->combined && (mip_filter || t[9])) || (!linear && filters) || (t[11] && !opaque))
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
-    uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
-    uint32_t h = 1 + ((t[2] >> 14) & 16383);
     uint32_t bytes = format == 1 ? 1 : format == 14 ? 2 : format == 71 ? 8 : 4;
     if (texture->block_format)
         bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;

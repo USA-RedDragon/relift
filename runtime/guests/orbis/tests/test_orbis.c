@@ -7694,6 +7694,32 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "TRUNC_COORD"));
         filtered[18] = 18;
+        image[0x5C] = 2;
+        const struct { uint32_t lod, filter; const char *stop; } one_level_2d[] = {
+            { 0, 0x02500000u, NULL },
+            { 0xFFF000u, 0x04500000u, NULL },
+            { 0xFFF000u, 0x06500000u, NULL },
+            { 0xFFF000u, 0x07500000u, "FILTER" },
+            { 0xFFF000u, 0x0E500000u, "FILTER" },
+            { 0x1FFF000u, 0x06500000u, "LOD" },
+        };
+        filtered[18] = 0x92;
+        for (unsigned i = 0; i < sizeof one_level_2d / sizeof *one_level_2d; i++) {
+            filtered[19] = one_level_2d[i].lod;
+            filtered[20] = one_level_2d[i].filter;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (one_level_2d[i].stop)
+                CHECK(rc > 0 && strstr(out, one_level_2d[i].stop));
+            else {
+                if (rc != 33)
+                    fprintf(stderr, "one-level 2D sampler %u: %s", i, out);
+                CHECK_EQ(rc, 33);
+            }
+        }
+        fprintf(stderr, "one-level 2D sampler: three exact 256-pixel cases\n");
+        filtered[18] = 18;
+        filtered[19] = 0;
         const unsigned unsupported_filters[] = { 2, 3, 8, 12, 6, 9, 16 };
         for (unsigned i = 0; i < sizeof unsupported_filters / sizeof *unsupported_filters; i++) {
             filtered[20] = unsupported_filters[i] << 20;
@@ -7778,6 +7804,36 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         image[0x5C] = 4;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        uint32_t previous_texel;
+        memcpy(&previous_texel, image + 0x2000, 4);
+        const uint32_t singleton = 0xFF335577u;
+        memcpy(image + 0x2000, &singleton, 4);
+        memcpy(image + 0x78, &singleton, 4);
+        uint32_t extent_lo = filtered[11], extent_hi = filtered[12];
+        filtered[11] &= ~(3u << 30);
+        filtered[12] = 0x80000000u;
+        filtered[14] = 0;
+        filtered[19] = 0;
+        filtered[20] = 0x02500000u;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "one-level 3D Z filter: %s", out);
+        CHECK_EQ(rc, 33);
+        filtered[19] = 0xFFF000u;
+        filtered[20] = 0x06500000u;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        filtered[14] = 1;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FILTER"));
+        fprintf(stderr, "one-level 1x1x1 sampler: two exact 256-pixel cases\n");
+        memset(image + 0x78, 0, 4);
+        memcpy(image + 0x2000, &previous_texel, 4);
+        filtered[11] = extent_lo;
+        filtered[12] = extent_hi;
+        filtered[19] = 0;
+        filtered[20] = 5u << 20;
         stages[1].spv = WrappedVolume;
         stages[1].spv_bytes = sizeof WrappedVolume;
         for (unsigned i = 0; i < 2; i++) {
