@@ -22,6 +22,10 @@ static bool injected;
 static unsigned interrupt_count, interrupt_hits;
 static bool parent_exists, parent_is_file;
 static const wchar_t *prefix;
+static struct lease_handle { bool open; } handles[2];
+static HANDLE locked;
+static DWORD lease_attributes;
+static unsigned lock_attempts;
 
 static bool inject(int step)
 {
@@ -212,6 +216,50 @@ int FlushFileBuffers(HANDLE h)
     return !fail_flush && fsync((int)(intptr_t)h) == 0;
 }
 
+HANDLE CreateFileW(const wchar_t *path, DWORD access, DWORD sharing, void *security, DWORD disposition,
+                   DWORD flags, HANDLE template)
+{
+    assert(acceptable(path) && mapped(path) == disk);
+    assert(access == (GENERIC_READ | GENERIC_WRITE) && sharing == (FILE_SHARE_READ | FILE_SHARE_WRITE));
+    assert(!security && disposition == OPEN_ALWAYS && flags == FILE_FLAG_OPEN_REPARSE_POINT && !template);
+    for (size_t i = 0; i < sizeof handles / sizeof *handles; ++i) {
+        if (!handles[i].open) {
+            handles[i].open = true;
+            return &handles[i];
+        }
+    }
+    return INVALID_HANDLE_VALUE;
+}
+
+int GetFileInformationByHandle(HANDLE h, BY_HANDLE_FILE_INFORMATION *info)
+{
+    assert(((struct lease_handle *)h)->open);
+    info->dwFileAttributes = lease_attributes;
+    return 1;
+}
+
+int LockFileEx(HANDLE h, DWORD flags, DWORD reserved, DWORD len_low, DWORD len_high, OVERLAPPED *at)
+{
+    assert(((struct lease_handle *)h)->open);
+    assert(flags == (LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY) && !reserved);
+    assert(len_low == 1 && !len_high && !at->Offset && !at->OffsetHigh);
+    ++lock_attempts;
+    if (locked)
+        return 0;
+    locked = h;
+    return 1;
+}
+
+int CloseHandle(HANDLE h)
+{
+    struct lease_handle *lease = h;
+    assert(lease->open);
+    if (locked == h)
+        locked = NULL;
+    lease->open = false;
+    return 1;
+}
+
 int MoveFileExW(const wchar_t *from, const wchar_t *to, DWORD flags)
 {
     assert(flushed && (flags & MOVEFILE_WRITE_THROUGH));
@@ -247,6 +295,31 @@ static bool report(bool passed, const char *label)
     return passed;
 }
 
+static bool test_leases(void)
+{
+    intptr_t first = rl_file_save_try_lock(target);
+    intptr_t competing = rl_file_save_try_lock(target);
+    bool pass = report(first && !competing && locked == (HANDLE)first && lock_attempts == 2 &&
+                       !handles[1].open, "competing lease closes its handle without releasing the owner");
+    rl_file_save_unlock(first);
+    rl_file_save_unlock(competing);
+    intptr_t next_lease = rl_file_save_try_lock(target);
+    pass &= report(next_lease && locked == (HANDLE)next_lease, "unlock allows another lease");
+    rl_file_save_unlock(next_lease);
+    const DWORD invalid[] = {FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_DIRECTORY};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        lease_attributes = invalid[i];
+        unsigned before = lock_attempts;
+        intptr_t lease = rl_file_save_try_lock(target);
+        pass &= report(!lease && !locked && !handles[0].open && !handles[1].open && before == lock_attempts,
+                       "invalid lease file closes the handle before locking");
+        rl_file_save_unlock(lease);
+    }
+    if (pass)
+        puts("Win32 save leases: ownership, contention, reacquisition and invalid handles passed");
+    return pass;
+}
+
 static rl_file_save_result write_image(const char *path)
 {
     allocs = late_allocs = deletes = 0;
@@ -263,7 +336,7 @@ static bool absent(void) { return access(temp, F_OK) == -1 && errno == ENOENT; }
 
 int main(void)
 {
-    bool pass = true;
+    bool pass = test_leases();
     seed(disk);
     rl_file_save_result result = write_image(target);
     unsigned allocations = allocs;
