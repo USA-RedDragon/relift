@@ -591,6 +591,44 @@ static void mode4_sprite_slot(unsigned slot, uint8_t y, uint8_t x, uint8_t tile)
     mode4_name_word((uint16_t)(0x3f80 + slot * 2), (uint16_t)(x | ((uint16_t)tile << 8)));
 }
 
+TEST(vdp_mode4_scroll_priority_left_mask_and_line_irq)
+{
+    for (unsigned masked = 0; masked < 2; ++masked) {
+        mode4_name_scene(SMS_VDP_MS);
+        reg(0, (uint8_t)(0x14u | (masked << 5)));
+        reg(7, 5);
+        reg(8, 8);
+        reg(9, 8);
+        reg(10, 0);
+        mode4_name_word(0x387e, 1);
+        mode4_name_word(0x3840, 2);
+        mode4_name_word(0x3842, 0x1002);
+        mode4_name_word(0x3844, 3);
+        mode4_pattern_row(1, 1, (const uint8_t[]){0xff, 0, 0, 0});
+        mode4_pattern_row(2, 1, (const uint8_t[]){0, 0xff, 0, 0});
+        mode4_pattern_row(3, 1, (const uint8_t[]){0, 0, 0xff, 0});
+        mode4_pattern_row(4, 0, (const uint8_t[]){0xff, 0xff, 0xff, 0});
+        mode4_sprite_slot(0, 0, 8, 4);
+        mode4_sprite_slot(1, 0, 16, 4);
+        mode4_sprite_slot(2, 0xd0, 0, 0);
+
+        sms_vdp_run(&v, 0);
+        CHECK(v.irq_level);
+        (void)sms_vdp_status(&v);
+        CHECK(!v.irq_level);
+        sms_vdp_run(&v, line_pos(1) - 1);
+        CHECK(!v.irq_level);
+        sms_vdp_run(&v, line_pos(1));
+        CHECK(v.irq_level);
+        (void)sms_vdp_status(&v);
+        CHECK(!v.irq_level);
+        sms_vdp_run(&v, line_pos(2) - 1);
+        const uint16_t expected[] = {masked ? 21u : 1u, 23, 2, 4};
+        for (unsigned x = 0; x < 32; ++x)
+            CHECK_EQ(v.pixels[SMS_VDP_W + x], expected[x / 8u]);
+    }
+}
+
 TEST(vdp_original_sprite_attribute_mask_selects_first_sat_half)
 {
     for (unsigned profile = 0; profile < 3; ++profile) {

@@ -74,6 +74,20 @@ static void detection_video(void)
     sms_out(&m, 0xbf, 0x81, 48);
 }
 
+TEST(machine_vdp_counter_advances_at_228_cpu_cycles_per_line)
+{
+    static const sms_region regions[] = {SMS_REGION_NTSC_U, SMS_REGION_PAL};
+    for (unsigned i = 0; i < sizeof regions / sizeof *regions; ++i) {
+        boot_detection_machine(SMS_SYSTEM_MS, regions[i]);
+        detection_video();
+        for (unsigned line = 1; line <= 8; ++line) {
+            uint64_t edge = line * 228u;
+            CHECK_EQ(sms_in(&m, 0x7e, edge - 1), line - 1);
+            CHECK_EQ(sms_in(&m, 0x7e, edge), line);
+        }
+    }
+}
+
 TEST(machine_tv_detector_counts_changes_until_the_scanline_counter_wraps)
 {
     for (unsigned pal = 0; pal < 2; ++pal) {
