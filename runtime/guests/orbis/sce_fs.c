@@ -66,6 +66,7 @@ static void apr_close(int fd)
 
 void rl_orbis_sce_fs_mount(const char *app0)
 {
+    rl_orbis_apr_reset();
     pthread_mutex_lock(&g_apr_lock);
     while (g_apr_count)
         apr_close(g_apr_files[--g_apr_count].fd);
@@ -1122,6 +1123,25 @@ bool rl_orbis_apr_file_known(uint32_t id)
     return known;
 }
 
+static const char *apr_check_read(int fd, uint64_t dst, uint64_t len, uint64_t offset)
+{
+#ifdef _WIN32
+    const int64_t size = _filelengthi64(fd);
+    if (size < 0)
+        return "host file size unavailable";
+#else
+    struct stat st;
+    if (fstat(fd, &st) || st.st_size < 0)
+        return "host file size unavailable";
+    const int64_t size = st.st_size;
+#endif
+    if (offset > (uint64_t)size || len > (uint64_t)size - offset)
+        return "short read";
+    if (len > SIZE_MAX || !rl_orbis_guest_accessible(dst, (size_t)len, RL_VM_W))
+        return "destination is not writable";
+    return NULL;
+}
+
 const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset)
 {
     pthread_mutex_lock(&g_apr_lock);
@@ -1129,8 +1149,8 @@ const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint
     if (id && id <= g_apr_count) {
         const int fd = g_apr_files[id - 1].fd;
         uint8_t bytes[8192];
-        error = NULL;
-        while (len) {
+        error = apr_check_read(fd, dst, len, offset);
+        while (!error && len) {
             size_t n = len > sizeof bytes ? sizeof bytes : (size_t)len;
             int64_t got = positional_read(fd, bytes, n, offset);
             if (got < 0 && errno == EINTR)

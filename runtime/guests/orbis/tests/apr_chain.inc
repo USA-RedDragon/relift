@@ -50,6 +50,74 @@ static uint64_t apr_poll_data(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static void apr_stream_list(uint64_t obj, uint32_t id, uint64_t dst, uint64_t length)
+{
+    H1("sceAmprCommandBufferConstructor", obj);
+    H3("sceAmprAprCommandBufferConstructor", obj, obj + 24, obj + 32);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", obj, obj + 256, 256), 0);
+    const uint64_t old = g_c->r[RL_X64_RSP];
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, 0);
+    CHECK_EQ(H6("sceAmprAprCommandBufferReadFile", obj, obj + 24, obj + 32, id, dst, length), 0);
+    g_c->r[RL_X64_RSP] = old;
+    CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", obj, APR_DONE, 4, 0, 0, 0), 0);
+}
+
+TEST(orbis_ps5_apr_stream_many_live_bindings)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-manyXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    const uint32_t id = apr_fixture(dir.path);
+    CHECK(id != 0);
+    const uint64_t base = 0x10000000;
+    CHECK_EQ(rl_orbis_map_fixed(base, 0x40000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    for (unsigned i = 0; i < 300; ++i) {
+        uint64_t obj = base + 512 * i;
+        apr_stream_list(obj, id, APR_DST, 3);
+        CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", obj, 1), 0);
+    }
+    for (unsigned i = 0; i < 300; ++i) {
+        uint64_t obj = base + 512 * i;
+        rl_st64(rl_orbis_mem(), APR_DST, 0);
+        rl_st64(rl_orbis_mem(), APR_DONE, 0);
+        CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", obj, 1), 0);
+        CHECK_EQ(rl_orbis_ld64(APR_DST), 0x636261);
+        CHECK_EQ(rl_orbis_ld64(APR_DONE), 4);
+        CHECK_EQ(H1("sceAmprCommandBufferReset", obj), 0);
+        CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", obj, APR_DONE, 2, 0, 0, 0), 0);
+        CHECK_EQ(H1("sceAmprCommandBufferGetCurrentOffset", obj), 8);
+        apr_stream_list(obj, id, APR_DST, 3);
+        CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", obj, 1), 0);
+    }
+}
+
+TEST(orbis_ps5_apr_stream_sparse_large_read)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-streamXXXXXX"));
+    char path[PATH_MAX + 16];
+    snprintf(path, sizeof path, "%s/file", dir.path);
+    const uint64_t dst = 0x10000000, span = 64u * 1024u * 1024u;
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fputc(1, f), 1);
+    CHECK_EQ(fseek(f, (long)span, SEEK_SET), 0);
+    CHECK_EQ(fputc(2, f), 2);
+    CHECK_EQ(fclose(f), 0);
+    const uint32_t id = apr_fixture(dir.path);
+    CHECK(id != 0);
+    CHECK_EQ(rl_orbis_map_fixed(dst, span + RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_st64(rl_orbis_mem(), dst + span, UINT64_MAX);
+    rl_st64(rl_orbis_mem(), dst + span / 2, UINT64_MAX);
+    apr_stream_list(APR_OBJ, id, dst, span + 1);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1), 0);
+    CHECK_EQ(rl_orbis_ld64(dst), 1);
+    CHECK_EQ(rl_orbis_ld64(dst + span / 2), 0);
+    CHECK_EQ(rl_orbis_ld64(dst + span), UINT64_C(0xffffffffffffff02));
+    CHECK_EQ(rl_orbis_ld64(APR_DONE), 4);
+}
+
 TEST(orbis_ps5_apr_chain_orders_bytes_before_completion)
 {
     T_SCOPED_DIR(dir);
@@ -119,6 +187,148 @@ TEST(orbis_ps5_apr_cursor_stops_before_exposing_private_record_sizes)
         CHECK_EQ(in_child(apr_private_cursor_probe, &signal, out, sizeof out), 70);
         CHECK(strstr(out, "sceAmprCommandBufferGetCurrentOffset: native APR cursor is not established") != NULL);
     }
+}
+
+static uint8_t apr_before[40 + 256];
+
+static void apr_list_unchanged(const char *kind, const char *reason)
+{
+    (void)kind;
+    (void)reason;
+    uint8_t after[sizeof apr_before];
+    if (!rl_orbis_read(APR_OBJ, after, 40) || !rl_orbis_read(APR_BUF, after + 40, 256) ||
+        memcmp(after, apr_before, sizeof after) || rl_orbis_ld64(APR_DONE) || rl_orbis_ld64(APR_DST))
+        _exit(93);
+}
+
+static int apr_bad_list(void *arg)
+{
+    unsigned which = *(const unsigned *)arg;
+    const uint32_t id = rl_ld32(rl_orbis_mem(), APR_ID);
+    H1("sceAmprCommandBufferConstructor", APR_OBJ);
+    H3("sceAmprAprCommandBufferConstructor", APR_OBJ, APR_OBJ + 24, APR_OBJ + 32);
+    H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 0x100);
+    if (which >= 9 && which <= 12) {
+        H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 2, 0, 0, 0);
+        H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DST, 0x12345678, 0, 0, 0);
+        if (which == 9)
+            rl_st32(rl_orbis_mem(), APR_BUF + 8, 0x1234);
+        if (which == 10)
+            rl_st32(rl_orbis_mem(), APR_OBJ + 4, 16);
+        if (which == 11)
+            rl_st32(rl_orbis_mem(), APR_OBJ + 8, 1);
+    } else {
+        if (apr_enqueue(id, APR_DST, 2))
+            return 95;
+        if (which != 6 && which != 7)
+            H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 4, 0, 0, 0);
+        uint32_t used = rl_ld32(rl_orbis_mem(), APR_OBJ + 4);
+        if (which == 0)
+            rl_st32(rl_orbis_mem(), APR_BUF + used - 16, 0);
+        if (which == 1)
+            rl_st32(rl_orbis_mem(), APR_OBJ + 8, 3);
+        if (which == 2)
+            rl_st32(rl_orbis_mem(), APR_OBJ + 4, 260);
+        if (which == 3)
+            rl_st64(rl_orbis_mem(), APR_BUF + used - 8, APR_DST);
+        if (which == 4) {
+            H1("sceAmprCommandBufferReset", APR_OBJ);
+            rl_st32(rl_orbis_mem(), APR_OBJ + 4, used);
+            rl_st32(rl_orbis_mem(), APR_OBJ + 8, 2);
+        }
+        if (which == 5) {
+            memcpy(rl_orbis_mem() + APR_BUF + 0x800, rl_orbis_mem() + APR_BUF, used);
+            rl_st64(rl_orbis_mem(), APR_OBJ + 16, APR_BUF + 0x800);
+        }
+        if (which == 8)
+            rl_st32(rl_orbis_mem(), APR_BUF + 4, UINT32_MAX);
+        if (which == 13)
+            rl_st32(rl_orbis_mem(), APR_OBJ + 8, 1);
+        if (which == 14)
+            rl_st32(rl_orbis_mem(), APR_OBJ, 1);
+        if (which == 15)
+            rl_st64(rl_orbis_mem(), APR_BUF + 24, 3);
+        if (which == 16) {
+            uint8_t prior[256];
+            if (!rl_orbis_read(APR_BUF, prior, sizeof prior))
+                return 97;
+            H1("sceAmprCommandBufferReset", APR_OBJ);
+            apr_enqueue(id, APR_DST, 2);
+            H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 4, 0, 0, 0);
+            if (!rl_orbis_write(APR_BUF, prior, sizeof prior))
+                return 98;
+        }
+    }
+    if (!rl_orbis_read(APR_OBJ, apr_before, 40) || !rl_orbis_read(APR_BUF, apr_before + 40, 256))
+        return 96;
+    rl_orbis_set_stop_hook(apr_list_unchanged);
+    if (which == 13)
+        H1("sceAmprCommandBufferGetCurrentOffset", APR_OBJ);
+    else if (which == 6 || which == 7)
+        H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, which == 6 ? APR_DST : APR_DONE, which == 6 ? 4 : 2, 0, 0, 0);
+    else
+        H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1);
+    return 94;
+}
+
+TEST(orbis_ps5_apr_list_preflights_all_commands)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-listXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    CHECK(apr_fixture(dir.path) != 0);
+    const char *const fields[] = {
+        "command 1: completion tag", "command 2: count", "command 0: used", "command 1: completion overlap",
+        "command 0: generation", "command 0: buffer binding", "command 1: completion overlap", "command 1: write shape",
+        "command 0: file ID", "command 1: opcode", "command 1: wide length", "command 1: trailing bytes",
+        "command 0: native write submit", "native APR cursor is not established", "command 0: object flags",
+        "command 0: record binding", "command 0: generation",
+    };
+    for (unsigned i = 0; i < sizeof fields / sizeof *fields; ++i) {
+        char out[4096];
+        int rc = in_child(apr_bad_list, &i, out, sizeof out);
+        if (rc != 70 || !strstr(out, fields[i]))
+            fprintf(stderr, "case %u expected %s, status %d: %.300s\n", i, fields[i], rc, out);
+        CHECK_EQ(rc, 70);
+        CHECK(strstr(out, fields[i]) != NULL);
+    }
+}
+
+static void apr_no_partial_read(const char *kind, const char *reason)
+{
+    (void)kind;
+    (void)reason;
+    if (rl_orbis_ld64(DATA + 0x1800) || rl_orbis_ld64(APR_DONE))
+        _exit(93);
+}
+
+static int apr_short_tail(void *unused)
+{
+    (void)unused;
+    uint32_t id = rl_ld32(rl_orbis_mem(), APR_ID);
+    H1("sceAmprCommandBufferConstructor", APR_OBJ);
+    H3("sceAmprAprCommandBufferConstructor", APR_OBJ, APR_OBJ + 24, APR_OBJ + 32);
+    H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 0x100);
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, 0);
+    H6("sceAmprAprCommandBufferReadFile", APR_OBJ, APR_OBJ + 24, APR_OBJ + 32, id, DATA + 0x1800, 8193);
+    H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 4, 0, 0, 0);
+    rl_orbis_set_stop_hook(apr_no_partial_read);
+    H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1);
+    return 94;
+}
+
+TEST(orbis_ps5_apr_list_rejects_short_tail_before_first_write)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-tailXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    char path[PATH_MAX + 16], out[4096];
+    snprintf(path, sizeof path, "%s/file", dir.path);
+    CHECK_EQ(truncate(path, 8192), 0);
+    CHECK(apr_fixture(dir.path) != 0);
+    CHECK_EQ(in_child(apr_short_tail, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "short read") != NULL);
 }
 
 static void apr_no_completion(const char *kind, const char *reason)

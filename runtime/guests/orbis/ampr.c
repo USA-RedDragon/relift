@@ -7,6 +7,7 @@
  */
 #include "hle_handlers.h"
 #include "orbis_int.h"
+#include <stdlib.h>
 
 #define AMPR_EBUSY UINT32_C(0x80020010)
 #define AMPR_EINVAL UINT32_C(0x80020016)
@@ -62,6 +63,7 @@ uint64_t h_sceAmprCommandBufferConstructor(rl_orbis_call *k)
     const uint64_t obj = k->a[0];
     if (!obj || !rl_orbis_guest_accessible(obj, sizeof zero, RL_VM_W) || !rl_orbis_write(obj, &zero, sizeof zero))
         rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprCommandBufferConstructor", "invalid object address");
+    apr_forget(obj);
     return k->c->r[RL_X64_RAX];
 }
 
@@ -106,6 +108,11 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
 
 static bool apr_private_cursor(uint64_t obj, uint32_t used)
 {
+    pthread_mutex_lock(&apr_mutex);
+    const bool bound = apr_find(obj) != NULL;
+    pthread_mutex_unlock(&apr_mutex);
+    if (bound)
+        return true;
     if (used != sizeof(apr_read_record) && used != sizeof(apr_chain))
         return false;
     ampr_object state;
@@ -167,6 +174,18 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
         write_stop(k, "command bytes are not writable");
     if (addr & 4)
         return AMPR_EINVAL;
+    if (overlap(addr, 8, obj, sizeof state) || overlap(addr, 8, buf, capacity))
+        apr_field("sceAmprCommandBufferWriteAddress_04_00", count, "write overlap");
+    if (used || count) {
+        const char *api = "sceAmprCommandBufferWriteAddress_04_00";
+        uint32_t words[0x1000 / 4];
+        if (!used || !count || count > used / 8 || capacity > sizeof words || !apr_range(buf, used, RL_VM_R) ||
+            !rl_orbis_read(buf, words, used))
+            apr_field(api, 0, "write cursor");
+        if (ampr_u32(words[0]) == APR_READ_TAG)
+            apr_field(api, count, "write shape");
+        apr_decode_writes(api, words, used, count);
+    }
     if (capacity - used < bytes)
         return AMPR_EBUSY;
 
