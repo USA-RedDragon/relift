@@ -1145,7 +1145,9 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     uint32_t mip_filter = (t[10] >> 26) & 3;
     uint32_t filters = t[10] & ~(3u << 26);
     uint32_t min_lod = t[9] & 4095, max_lod = (t[9] >> 12) & 4095;
-    if ((t[9] || mip_filter) && level != last)
+    bool base_only = texture->combined && !texture->volume && !texture->array && !mode && format == 56 &&
+                     !t[9] && (mip_filter == 1 || mip_filter == 2);
+    if ((t[9] || mip_filter) && level != last && !base_only)
         rl_orbis_pm4_fail(p, k, "unsupported multi-level sampler LOD or FILTER");
     texture->min_lod = min_lod / 256.0f;
     texture->max_lod = max_lod / 256.0f;

@@ -6821,6 +6821,33 @@ static void submit_graphics(enum graphics_feature feature)
         filtered[15] = 1 << 4;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
+        uint32_t higher[sizeof Filtered / 4];
+        memcpy(higher, Filtered, sizeof higher);
+        CHECK_EQ(higher[96], 0x17);
+        CHECK_EQ(higher[97], 0);
+        higher[97] = 0x3F800000;
+        stages[1].spv = higher;
+        filtered[10] = (DATA + 0x4000) >> 8;
+        filtered[12] = 0x80000003 | (15 << 14);
+        filtered[13] = 0x90021FAC;
+        filtered[15] = 2 << 4;
+        filtered[19] = 0;
+        memset(image + 0x4000, 0xFF, 4 * 256);
+        memcpy(image + 0x4400, image + 0x2000, 8 * 256);
+        for (unsigned mip = 0; mip <= 2; mip++) {
+            filtered[20] = (5 << 20) | (mip << 26);
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            rc = in_child(run_it, &a, out, sizeof out);
+            fprintf(stderr, "zero-clamped mip %u: %s\n", mip, out);
+            CHECK_EQ(rc, 33);
+        }
+        filtered[20] |= 3 << 26;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
+        filtered[20] = (5 << 20) | (1 << 26);
+        filtered[19] = 1 << 12;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
         memcpy(filtered, sample, sizeof filtered);
         uint32_t repeated[sizeof Filtered / 4];
         memcpy(repeated, Filtered, sizeof repeated);
