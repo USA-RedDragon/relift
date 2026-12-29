@@ -885,6 +885,11 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 Guest loopback shares the host computer’s loopback and does not isolate guest processes or host services.
 
+#### Program format behavior that needs console evidence
+
+- `ncch.cfa`: [NCCH/CFA](https://3dbrew.org/wiki/NCCH#CFA) describes the non-executable container, not how a standalone archive is associated with a program. With an authorized console test harness and authored companion data only, compare a correctly associated manual or child archive with an absent archive and one with a different content ID or role. Record the open result and the sentinel bytes the caller sees. Do not assume that header recognition establishes binding.
+- `cro.aot`: [CRO0](https://3dbrew.org/wiki/CRO0) leaves the purpose of relocation fields `0x120` and `0x130` unresolved. In an authorized console harness with authored modules, record observable load results, patched words, and callbacks for known relocation kinds first, then compare otherwise identical inputs with and without populated `0x120`/`0x130` tables. Do not change or bypass module authorization.
+
 #### Camera context and configuration measurements
 
 The [camera command table](https://3dbrew.org/wiki/Camera_Services) gives the wire format. Use authored homebrew to compare a fresh session before initialization, an initialized session, and the same session after finalization. Record the exact response and whether the previous configuration survives a refused call. The software-only camera context patches remain withheld; the following rows are not implemented:
