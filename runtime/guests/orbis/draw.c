@@ -1224,6 +1224,41 @@ static bool descriptor_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
     return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "indirect descriptor unreadable");
 }
 
+static bool multiplier_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                            uint64_t base, uint32_t offset, uint32_t bytes, uint32_t *dst)
+{
+    if (!base || base >= (UINT64_C(1) << 48) || offset >= (1u << 20) || (offset & 3) ||
+        (base + offset) % bytes || base + offset > (UINT64_C(1) << 48) - bytes)
+        return rl_orbis_pm4_fail(p, k, "PS multiplier address or alignment");
+    uint64_t addr = base + offset;
+    rl_vm *vm = rl_orbis_vm();
+    if (!vm || addr >= vm->size)
+        return rl_orbis_pm4_fail(p, k, "PS multiplier outside VM");
+    rl_vm_block b = rl_vm_query(vm, addr);
+    if (b.tag != RL_ORBIS_TAG_IMAGE || (b.perm & (RL_VM_R | RL_VM_W)) != RL_VM_R || addr + bytes > b.addr + b.size)
+        return rl_orbis_pm4_fail(p, k, "PS multiplier requires immutable image span");
+    return descriptor_read(p, k, d, addr, bytes, dst);
+}
+
+static bool multiplier_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                                const rl_orbis_graphics *ps, uint32_t *user)
+{
+    unsigned lo = ps->multiplier.user_pair;
+    unsigned reg = 0x2C0C - p->profile->ranges[RL_PM4_SH].first;
+    if (!p->ordered_memory || lo % 2 || lo >= 32 || lo + 1 >= ps->user_sgprs ||
+        !p->written[RL_PM4_SH][reg + lo] || !p->written[RL_PM4_SH][reg + lo + 1])
+        return rl_orbis_pm4_fail(p, k, "PS multiplier missing ordered user pair");
+    uint64_t root = user[lo] | ((uint64_t)user[lo + 1] << 32);
+    uint32_t pair[2];
+    if (!multiplier_read(p, k, d, root, ps->multiplier.pointer_offset, 8, pair))
+        return false;
+    uint64_t base = pair[0] | ((uint64_t)pair[1] << 32);
+    uint64_t first = root + ps->multiplier.pointer_offset, second = base + ps->multiplier.value_offset;
+    if (first < second + 16 && second < first + 8)
+        return rl_orbis_pm4_fail(p, k, "PS multiplier pointer overlaps values");
+    return multiplier_read(p, k, d, base, ps->multiplier.value_offset, 16, user);
+}
+
 static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32_t *user,
                               uint32_t users, uint64_t *offset)
 {
@@ -1651,7 +1686,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (req == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0))
         req = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
-    req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP);
+    req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_MULTIPLIER);
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
     req &= ~RL_ORBIS_PS_INDIRECT;
     bool joined = (req & RL_ORBIS_PS_GUARDED_JOIN) != 0;
@@ -1736,6 +1771,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (pair->pixel) {
         for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
+        if (!p->error[0] && (pair->pixel->requirements & RL_ORBIS_PS_MULTIPLIER))
+            multiplier_snapshot(p, k, d, pair->pixel, abi[1]);
         if (projected_sample && ((abi[1][3] & 0xFF000u) || (abi[1][5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS projected sample requires one level");
         if (indirect && !p->error[0])

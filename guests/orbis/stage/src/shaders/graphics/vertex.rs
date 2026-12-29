@@ -350,6 +350,7 @@ impl Catalog {
                 raw,
                 raw_quads,
                 indirect: None,
+                multiplier: None,
             };
             self.entries.entry(key).or_insert((pc, spv));
         }

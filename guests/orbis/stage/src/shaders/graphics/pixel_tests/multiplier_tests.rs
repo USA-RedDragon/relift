@@ -22,3 +22,65 @@ fn packed_center_mrt() {
         assert!(catalog(&bad, 4, 2, 2, 4).is_err());
     }
 }
+#[test]
+fn chained_multiplier() {
+    let words = [
+        &PACKED[..2],
+        &[0xf4040100, 0xfa000008, 0xbf8cc07f, 0xf4080002, 0xfa000010],
+        &PACKED[2..10],
+        &[0xbf8cc07f, 0x10040400, 0x10060601, 0x10080802, 0x100a0a03],
+        &PACKED[10..],
+    ]
+    .concat();
+    let c = catalog(&words, 4, 2, 2, 4).unwrap();
+    assert_eq!(c.entries.len(), 1);
+    let mut rows = String::new();
+    c.emit(&mut rows).unwrap();
+    assert!(rows.contains(".multiplier = { 0, 8, 16 }"));
+    let mut two = words.clone();
+    two[1] = 0xbefc0302;
+    two[2] = 0xf4041a80;
+    two[5] = 0xf4080035;
+    let vcc = catalog(&two, 4, 2, 2, 2).unwrap();
+    assert_eq!(vcc.entries.len(), 1);
+    for (at, bad) in [
+        (4, 0xbf800000),
+        (5, 0xf4080034),
+        (2, 0xf4041b00),
+        (15, 0xbf800000),
+    ] {
+        let mut invalid = two.clone();
+        invalid[at] = bad;
+        assert!(catalog(&invalid, 4, 2, 2, 2).is_err());
+    }
+    for mode in [0xc0000, 0x2c0000] {
+        for bary in [0, 1 << 24] {
+            let keyed = super::catalog_bary(&two, 4, 2, 2, 2, mode, bary).unwrap();
+            let (key, (_, code)) = keyed.entries.first_key_value().unwrap();
+            assert_eq!(key.mode, mode);
+            assert_eq!(code, &c.entries.first_key_value().unwrap().1.1);
+        }
+    }
+    for bary in [1, 2, 1 << 31] {
+        let error = super::catalog_bary(&two, 4, 2, 2, 2, 0xc0000, bary)
+            .err()
+            .unwrap();
+        assert!(error.contains("SPI_BARYC_CNTL"));
+    }
+    for (at, bad) in [
+        (2, 0xf4040102),
+        (3, 0xfa000001),
+        (4, 0xbf800000),
+        (5, 0xf4080001),
+        (6, 0x00000010),
+        (15, 0xbf800000),
+        (16, 0x10040404),
+        (17, 0x10060600),
+        (20, 0x5e040702 | 8),
+        (23, 0x0202),
+    ] {
+        let mut invalid = words.clone();
+        invalid[at] = bad;
+        assert!(catalog(&invalid, 4, 2, 2, 4).is_err(), "{at}");
+    }
+}

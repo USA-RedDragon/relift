@@ -2,6 +2,8 @@
 
 use super::Inst;
 
+pub(super) mod multiplier;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Value {
     Undefined,

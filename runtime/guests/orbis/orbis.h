@@ -284,6 +284,7 @@ typedef struct rl_orbis_segment {
 #define RL_ORBIS_PS_PROJECTED 32768u
 #define RL_ORBIS_PS_QUAD_PERMUTE 65536u
 #define RL_ORBIS_PS_PARAM1 131072u
+#define RL_ORBIS_PS_MULTIPLIER 262144u
 
 /** @brief Proven S_LOAD_DWORDX8 then S_BUFFER_LOAD_DWORDX4/8 path. Offsets
  * in bytes, indices in dwords. Kinds 0,1,2 add zero, (user & mask) << left,
@@ -333,6 +334,7 @@ typedef struct rl_orbis_graphics {
     /** @brief Direct unshifted V#s at user words 4*n..4*n+3, bit n set, lowest named by raw_pair. */
     uint32_t raw_quads;
     uint32_t formatted_fetch;
+    struct { uint32_t user_pair, pointer_offset, value_offset; } multiplier;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

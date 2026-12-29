@@ -198,7 +198,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))))
+        if (v->dx10_clamp_key != expected || (clamp && !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
@@ -329,6 +329,14 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
+        if ((ps & RL_ORBIS_PS_MULTIPLIER) && !(ps & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))) {
+            if (ps != (RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW) ||
+                (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 || pair->pixel->color_format != 4 ||
+                pair->pixel->ps_input_addr != 2)
+                issue(pair, "PS multiplier requirements");
+            single_sample_state(p, pair, false);
+            ps &= ~(RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP);
+        }
         uint32_t projected = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0;
         uint32_t texture = RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
         uint32_t signature = ps & ~RL_ORBIS_PS_PARAM0_ZW;

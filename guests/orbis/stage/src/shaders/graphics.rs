@@ -28,6 +28,7 @@ struct Variant {
     raw_quads: u32,
     raw: Option<relift_gpu_amdgpu::lower::RawWindow>,
     indirect: Option<indirect::Record>,
+    multiplier: Option<pixel::multiplier::Path>,
 }
 
 #[derive(Default)]
@@ -495,6 +496,7 @@ impl Catalog {
                     raw,
                     raw_quads: raw.map_or(0, |w| w.user_quads),
                     indirect: None,
+                    multiplier: None,
                 };
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }
@@ -574,10 +576,29 @@ impl Catalog {
                 raw: None,
                 raw_quads: 0,
                 indirect: Some(record),
+                multiplier: None,
             };
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
         }
+        let multiplier =
+            if persp && sample.is_none() && program.iter().any(|i| i.name() == "S_LOAD_DWORDX2") {
+                for (field, value, valid) in [
+                    ("USER_SGPR", users, (2..=32).contains(&users)),
+                    ("SPI_SHADER_COL_FORMAT", colour, colour == 4),
+                    ("RSRC1_MODE", mode, mode == 0xc0000),
+                    ("SPI_PS_IN_CONTROL", ctx[&0x1b6], ctx[&0x1b6] & !0x8000 == 1),
+                    ("SPI_BARYC_CNTL", ctx[&0x1b8], ctx[&0x1b8] & !(1 << 24) == 0),
+                    ("flat", u32::from(flat), !flat),
+                ] {
+                    if !valid {
+                        return Err(format!("PS multiplier {field}={value:#x}"));
+                    }
+                }
+                Some(pixel::multiplier::prove(&program, users)?)
+            } else {
+                None
+            };
         let joined =
             if persp && sample.is_some() && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8") {
                 if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
@@ -587,7 +608,9 @@ impl Catalog {
             } else {
                 None
             };
-        let requirements = if let Some((_, body)) = &joined {
+        let requirements = if multiplier.is_some() {
+            256 | 128 | 262144 | 8192
+        } else if let Some((_, body)) = &joined {
             if pixel::prove(body, users, colour, true)? != 256 {
                 return Err("pixel guarded center parameter".into());
             }
@@ -640,6 +663,7 @@ impl Catalog {
             raw: None,
             raw_quads: 0,
             indirect: resolved.as_ref().map(|(record, _)| *record),
+            multiplier: multiplier.as_ref().map(|(path, _)| *path),
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(
@@ -657,7 +681,10 @@ impl Catalog {
                 && program
                     .iter()
                     .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
-            let spv = if let Some((_, body)) = &resolved
+            let spv = if let Some((_, body)) = multiplier {
+                options.user_sgprs = 4;
+                Isa::Ps5.lower(&body, &options)
+            } else if let Some((_, body)) = &resolved
                 && persp
             {
                 Isa::Ps5.lower(body, &options)
@@ -793,6 +820,7 @@ impl Catalog {
                 c.push_str("};\n");
             }
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
+            let multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
             let quads = if key.raw_quads != 0 {
                 let mode = if key.raw.is_some_and(|w| w.formatted) {
                     " .formatted_fetch = 1,"
@@ -810,7 +838,7 @@ impl Catalog {
             };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

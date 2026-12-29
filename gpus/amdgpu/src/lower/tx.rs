@@ -2101,7 +2101,10 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     | "S_CSELECT_B64"
                     | "S_CMP_LE_U32"
             ) || i.words() == 1
-                && (i.name() == "V_CNDMASK_B32"
+                && (i.name() == "V_MUL_F32"
+                    && i.encoding().name == "ENC_VOP2"
+                    && i.raw[0] & 511 < o.user_sgprs
+                    || i.name() == "V_CNDMASK_B32"
                     || i.encoding().name == "ENC_VOPC"
                         && i.name().starts_with("V_CMP_")
                         && (i.name().ends_with("_U32") || i.name().ends_with("_I32")))
