@@ -1229,6 +1229,26 @@ fn projected_pixel_selects_its_own_interpolant() {
     }
 }
 
+#[test]
+fn pixel_center_position_pair() {
+    let o = Options::graphics(Stage::Pixel, 0, 0x302);
+    let code = prog(&[exp(0, 15, true, true, [0, 1, 2, 3])]);
+    let inv = Invocation {
+        abi: abi(&[], 0),
+        mem: vec![0; 4],
+        inputs: vec![
+            (builtin(1, 5286), vec![f(0.5), f(0.125), f(0.375)]),
+            (builtin(1, 15), vec![f(63.5), f(127.5), f(0.75), f(1.0)]),
+        ],
+        outputs: vec![(out_loc(0), 4)],
+    };
+    let r = run_graphics(&code, &o, &inv);
+    assert_eq!(r.outputs[0], [f(0.125), f(0.375), f(63.5), f(127.5)]);
+    for addr in [0x102, 0x202, 0x702, 0x320] {
+        assert!(lower_with(&code, &Options::graphics(Stage::Pixel, 0, addr)).is_err());
+    }
+}
+
 /// Graphics form: PERSP_CENTER's I and J are `BaryCoordKHR`'s y and z
 /// in v0 and v1; attribute `a` is the `PerVertexKHR` input at location
 /// `a`, with P10 = P1 - P0 and P20 = P2 - P0; MRT0 is output location 0.

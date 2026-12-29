@@ -1648,7 +1648,10 @@ impl Tx {
                 self.set_vreg(3, zero, i);
                 Ok(())
             }
-            Stage::Pixel if self.point => {
+            Stage::Pixel if self.point || o.ps_input_addr == 0x302 && !self.quad => {
+                if !self.point {
+                    self.pixel_inputs(2)?;
+                }
                 let f = self.m.t_f32();
                 let xyzw = self.m.t_vec(f, 4);
                 let coord = self.io_var(STORAGE_INPUT, xyzw, None, Some(15));
