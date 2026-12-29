@@ -42,11 +42,12 @@ void rl_orbis_time_reset(void)
     g_cpu_available = process_cpu_ns(&g_start_cpu_ns);
 }
 
-enum { TIMER_FIRST = 3, TIMER_SLOTS = 32, TIMER_REALTIME = 0, TIMER_MONOTONIC = 4 };
+enum { TIMER_FIRST = 3, TIMER_SLOTS = 32, TIMER_REALTIME = 0, TIMER_MONOTONIC = 4, TIMER_ABSOLUTE = 1 };
 
 typedef struct guest_timer {
     uint64_t due, interval;
-    bool used;
+    bool used, absolute_mono;
+    uint32_t clock;
 } guest_timer;
 
 static guest_timer g_timers[TIMER_SLOTS];
@@ -60,12 +61,13 @@ static void *timer_worker(void *arg)
     (void)arg;
     rl_mutex_lock(&g_timer_lock);
     while (!g_timer_end) {
-        const uint64_t now = rl_clock_ns();
+        const uint64_t host_now = rl_clock_ns();
         uint64_t wait = UINT64_MAX;
         for (unsigned id = 0; id < TIMER_SLOTS; ++id) {
             guest_timer *t = &g_timers[id];
             if (!t->due)
                 continue;
+            const uint64_t now = t->absolute_mono ? rl_guest_clock_ns() : host_now;
             if (now >= t->due) {
                 const uint64_t next = t->interval ? t->interval - (now - t->due) % t->interval : 0;
                 t->due = next && next <= UINT64_MAX - now ? now + next : 0;
@@ -116,9 +118,10 @@ static timer_duration_status timer_duration(const int64_t words[2], bool interva
     return TIMER_DURATION_VALID;
 }
 
-static void timer_words(const guest_timer *t, uint64_t now, bool interval, int64_t words[4])
+static void timer_words(const guest_timer *t, uint64_t host_now, bool interval, int64_t words[4])
 {
     const uint64_t divisor = interval ? NS_PER_US : 1;
+    const uint64_t now = t->absolute_mono ? rl_guest_clock_ns() : host_now;
     const uint64_t left = t->due > now ? t->due - now : 0;
     words[0] = (int64_t)(t->interval / NS_PER_S);
     words[1] = (int64_t)(t->interval % NS_PER_S / divisor);
@@ -151,7 +154,7 @@ static const char *timer_create_call(const rl_orbis_call *k, int64_t *result)
     if (id == TIMER_SLOTS) {
         stop = "ktimer_create: guest timer limit is not verified";
     } else if (timer_copy_out(k->a[2], &id, sizeof id)) {
-        g_timers[id].used = true;
+        g_timers[id] = (guest_timer){ .used = true, .clock = clock };
         *result = 0;
     } else {
         *result = -RL_ORBIS_EFAULT;
@@ -206,11 +209,13 @@ const char *rl_orbis_sys_timer(const rl_orbis_call *k, uint32_t nr, int64_t *res
                 stop = interval ? "setitimer: duration outside host clock range" : "ktimer_settime: duration outside host clock range";
                 goto finish;
             }
-            if (!interval && ((uint32_t)k->a[1] || period || (value && rl_orbis_timer_waiting(id)))) {
-                stop = "ktimer_settime: absolute, periodic and pending-notification rearm are not modeled";
+            const uint32_t flags = interval ? 0 : (uint32_t)k->a[1];
+            const bool absolute_mono = flags == TIMER_ABSOLUTE && t->clock == TIMER_MONOTONIC;
+            if (!interval && ((flags && !absolute_mono) || period || (value && rl_orbis_timer_waiting(id)))) {
+                stop = "ktimer_settime: requested flags, periodic timer or pending-notification rearm not modeled";
                 goto finish;
             }
-            if (value > UINT64_MAX - now) {
+            if (!absolute_mono && value > UINT64_MAX - now) {
                 stop = interval ? "setitimer: deadline outside host clock range" : "ktimer_settime: deadline outside host clock range";
                 goto finish;
             }
@@ -221,8 +226,9 @@ const char *rl_orbis_sys_timer(const rl_orbis_call *k, uint32_t nr, int64_t *res
                 }
                 g_timer_running = true;
             }
-            t->due = value ? now + value : 0;
+            t->due = !value ? 0 : absolute_mono ? value : now + value;
             t->interval = period;
+            t->absolute_mono = absolute_mono;
             rl_cond_broadcast(&g_timer_change);
         }
         if ((!set || output) && !timer_copy_out(output, old, sizeof old)) {

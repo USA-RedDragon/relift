@@ -17227,6 +17227,46 @@ static void raw_timer_expiry(bool ps5, bool posix)
     }
 }
 
+static void raw_timer_absolute_mono(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), in = s + 32, out = s + 64, idp = s + 96, nap = s + 112;
+    const uint64_t action[4] = { CODE + 0x300, 0, 0, 0 };
+    const int64_t delay[2] = { 1, 0 };
+    int64_t timer[4] = { 0, 0, 0, 0 };
+    CHECK(rl_orbis_write(s, action, sizeof action));
+    CHECK_EQ(H3("sigaction", 14, s, 0), 0);
+    CHECK(rl_orbis_write(nap, delay, sizeof delay));
+    CHECK(raw_io_result(235, 4, 0, idp, 0, 0));
+    uint32_t id;
+    CHECK(rl_orbis_read(idp, &id, sizeof id));
+    CHECK(raw_io_result(232, 4, out, 0, 0, 0));
+    timer[2] = (int64_t)rl_orbis_ld64(out) + 5;
+    timer[3] = (int64_t)rl_orbis_ld64(out + 8);
+    CHECK(rl_orbis_write(in, timer, sizeof timer));
+    CHECK(raw_io_result(237, id, 1, in, 0, 0));
+    CHECK(raw_io_result(238, id, out, 0, 0, 0));
+    CHECK(rl_orbis_ld64(out + 16) <= 5);
+    CHECK(rl_orbis_ld64(out + 16) || rl_orbis_ld64(out + 24));
+    timer[2] = 0;
+    timer[3] = 1;
+    CHECK(rl_orbis_write(in, timer, sizeof timer));
+    g_handler_hits = 0;
+    CHECK(raw_io_result(237, id, 1, in, 0, 0));
+    if (!g_handler_hits)
+        CHECK_EQ(raw_clock_trap(240, nap, 0), RL_OK);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 14);
+    CHECK(raw_io_result(238, id, out, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(out + 16), 0);
+    CHECK_EQ(rl_orbis_ld64(out + 24), 0);
+    CHECK(raw_io_result(236, id, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_raw_timer_absolute_mono) { raw_timer_absolute_mono(false); }
+TEST(orbis_ps5_raw_timer_absolute_mono) { raw_timer_absolute_mono(true); }
+
 static void raw_timer_invalid(bool ps5, uint32_t nr)
 {
     g_c = boot_profile(NULL, ps5);
