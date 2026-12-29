@@ -131,6 +131,7 @@ impl StartupDevices {
             | (0xfe0000..=0xfeffff, 0xfe0000..=0xfeffff)
             | (0xff0000..=0xff0011, 0xff0000..=0xff0011)
             | (0xff2000..=0xff3fff, 0xff2000..=0xff3fff) => return Ok(()),
+            (0xff8010..=0xff801e, _) if data.len() == 2 => return Ok(()),
             (0xff8036, 0xff8036) if data == [0] => return Ok(()),
             (0xff8036 | 0xff8037, 0xff8037) if matches!(data, [0 | 4] | [0, 0 | 4]) => {
                 self.clock_started |= data.last() == Some(&4);
@@ -557,11 +558,12 @@ mod tests {
     }
 
     fn recover_after(startup: &[u16]) -> (BTreeMap<u32, [u8; 6]>, BTreeMap<&'static str, usize>) {
-        recover_evidence(startup, &mut Vec::new())
+        recover_evidence(startup, &[], &mut Vec::new())
     }
 
     fn recover_evidence(
         startup: &[u16],
+        cart: &[u8],
         evidence: &mut Vec<u8>,
     ) -> (BTreeMap<u32, [u8; 6]>, BTreeMap<&'static str, usize>) {
         let body: Vec<u16> = startup
@@ -586,7 +588,7 @@ mod tests {
         }
         let arch = M68k::sub(Rc::from(bytes.as_slice()), Rc::from(mask.as_slice()));
         let mut counts = BTreeMap::new();
-        let table = recover(&arch, &bytes, &mask, &[], &mut counts, evidence);
+        let table = recover(&arch, &bytes, &mask, cart, &mut counts, evidence);
         (table, counts)
     }
 
@@ -724,11 +726,81 @@ mod tests {
             (&[0x33fc, 4, 0x00ff, 0x8236], device, "CDD clock"),
         ] {
             let mut evidence = Vec::new();
-            let (table, counts) = recover_evidence(body, &mut evidence);
+            let (table, counts) = recover_evidence(body, &[], &mut evidence);
             assert!(table.is_empty());
             assert_eq!(counts, BTreeMap::from([(boundary, 1)]));
             assert_eq!(evidence, format!("SCT2\n{boundary}\n{label}\n").as_bytes());
         }
+    }
+
+    #[test]
+    fn command_word_writes_never_supply_sub_readback() {
+        for port in (0x8010..=0x801e).step_by(2) {
+            expect_startup_entry(&[0x33fc, 0x1357, 0x00ff, port]);
+            expect_startup_stop(
+                &[0x33fc, 0x1357, 0x00ff, port, 0x7000, 0x3039, 0x00ff, port],
+                "hardware or external input",
+            );
+        }
+    }
+
+    #[test]
+    fn command_word_keeps_the_pre_release_cartridge_value() {
+        let mut words: Vec<u16> = vec![0x13fc, 2, 0xa1, 0x2001, 0x41f9, 0, 0x1000];
+        for bank in 0..4 {
+            words.extend([
+                0x33fc,
+                bank << 6,
+                0xa1,
+                0x2002,
+                0x43f9,
+                0x42,
+                0,
+                0x303c,
+                0xffff,
+                0x32d8,
+                0x51c8,
+                0xfffc,
+            ]);
+        }
+        words.extend([
+            0x33fc, 0, 0xa1, 0x2002, 0x33fc, 0x2468, 0xa1, 0x2012, 0x13fc, 1, 0xa1, 0x2001, 0x60fe,
+        ]);
+        let mut cart = vec![0; 0x1000];
+        cart[4..8].copy_from_slice(&0x200u32.to_be_bytes());
+        for (slot, value) in cart[0x200..].as_chunks_mut::<2>().0.iter_mut().zip(words) {
+            slot.copy_from_slice(&value.to_be_bytes());
+        }
+        let program = [
+            0x33fc, 0x1357, 0x00ff, 0x8012, 0x7000, 0x3039, 0x00ff, 0x8012, 0x0c40, 0x2468, 0x6702,
+            0x60fe,
+        ];
+        let (table, counts) = recover_evidence(&program, &cart, &mut Vec::new());
+        assert_eq!(
+            table,
+            BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])]),
+            "{counts:?}"
+        );
+    }
+
+    #[test]
+    fn command_word_rejects_other_lanes_and_unknown_data() {
+        assert_eq!(
+            StartupDevices::default().write(0xff8011, &[0, 4]),
+            Err("unaligned device write")
+        );
+        for program in [
+            &[0x13fc, 0x12, 0x00ff, 0x8010][..],
+            &[0x13fc, 0x12, 0x00ff, 0x8011],
+            &[0x23fc, 1, 2, 0x00ff, 0x800e],
+            &[0x23fc, 1, 2, 0x00ff, 0x8010],
+            &[0x23fc, 1, 2, 0x00ff, 0x801e],
+            &[0x33fc, 0x1357, 0x00ff, 0x8008],
+        ] {
+            expect_startup_stop(program, "unmodeled gate write");
+        }
+        expect_startup_stop(&[0x33fc, 0x1357, 0x00ff, 0x8210], "unmodeled device write");
+        expect_startup_stop(&[0x33c1, 0x00ff, 0x8010], "unknown register or count");
     }
 
     #[test]
