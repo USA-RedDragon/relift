@@ -7300,3 +7300,58 @@ protocol = "mooneye"
 marker = 64
 timeout_cycles = 1000000
 no_learn = true
+
+[[case]]
+id = "apu-channel-ports-dmg"
+rom = "apu-channel-ports.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-channel-ports-cgb0"
+rom = "apu-channel-ports.gb"
+local = true
+mode = "cgb"
+hardware = "cgb0"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-channel-ports-cgb"
+rom = "apu-channel-ports.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-channel-ports-cgbe"
+rom = "apu-channel-ports.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true
+
+[[case]]
+id = "apu-channel-ports-agb"
+rom = "apu-channel-ports.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "mooneye"
+marker = 64
+timeout_cycles = 1000000
+no_learn = true

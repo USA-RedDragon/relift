@@ -212,6 +212,48 @@ def cgb_video_gate(cgb):
     return cartridge([(0x150, main), (FAIL_AT, FAIL)], cgb=cgb)
 
 
+def apu_channel_ports(overflow_boundary=False):
+    """Pan Docs and GBDev Sound Hardware: sweep, wave DAC, and noise register masks."""
+    failures = []
+
+    def check_port(address, expected, mask=None):
+        index = len(failures) + 1
+        pc = 0x3400 + 8 * index
+        failures.append((pc, bytes([0x47, 0x0E, expected, 0x16, index, 0x40, 0x18, 0xFE])))
+        code = load(address)
+        if mask is not None:
+            code += bytes([0xE6, mask])
+        return code + bytes([0xFE, expected, 0xC2, pc & 255, pc >> 8])
+
+    def status(value):
+        return check_port(0xFF26, value, 15)
+
+    def square(sweep, period):
+        return (write(0xFF10, sweep) + write(0xFF12, 8) + write(0xFF13, period & 255)
+                + write(0xFF14, 0x80 | period >> 8))
+
+    reset = write(0xFF26, 0) + write(0xFF04, 0) + write(0xFF26, 0x80)
+    main = bytes([0xF3, 0x31, 0xFE, 0xDF]) + reset
+    main += square(1, 0x555 + int(overflow_boundary)) + bytes(16) + status(1)
+    main += reset + square(1, 0x556) + bytes(16) + status(0)
+    main += reset + square(0, 0x556) + bytes(16) + status(1)
+    main += reset + square(0x18, 0x400) + bytes(16) + write(0xFF10, 0x10) + status(1)
+    main += reset + square(0x19, 0x400) + bytes(16) + status(1)
+    main += write(0xFF10, 0x11) + status(0) + write(0xFF14, 0x84) + status(1)
+    main += reset
+    mask_writes = [0, 255] + [v for bit in range(8) for v in (1 << bit, 255 ^ (1 << bit))]
+    for port, read_mask, fixed in ((0xFF10, 0x7F, 0x80), (0xFF1A, 0x80, 0x7F), (0xFF22, 0xFF, 0)):
+        for value in mask_writes:
+            main += write(port, value) + check_port(port, (value & read_mask) | fixed)
+    main += reset + fill_pairs(0xFF30, 8, 0x77, 0x77) + write(0xFF1A, 0x7F)
+    main += write(0xFF1C, 0x20) + write(0xFF1D, 0xF0) + write(0xFF1E, 0x87) + status(0)
+    main += write(0xFF1A, 0x80) + status(0) + write(0xFF1E, 0x87) + bytes(160) + status(4)
+    main += load(0xFF4D) + bytes([0xFE, 0xFF, 0xCA, 0, 0x20])
+    main += check_port(0xFF77, 7, 15) + write(0xFF1A, 0x7F) + status(0) + check_port(0xFF77, 0, 15) + PASS
+    dmg = write(0xFF1A, 0x7F) + status(0) + PASS
+    return cartridge([(0x150, main), (0x2000, dmg), *failures], cgb=True)
+
+
 def apu_length_trigger():
     """Pan Docs Audio: length maxima, DAC trigger gating, wave shifts and LFSR lock-up."""
     status = load(0xFF26) + bytes([0xE6, 0x8F])
@@ -2164,6 +2206,7 @@ ROMS = {
     "ppu-lcdc0-monochrome.gb": ppu_lcdc0_monochrome,
     "apu-dac-edges.gb": apu_dac_edges,
     "apu-stereo.gb": apu_stereo,
+    "apu-channel-ports.gb": apu_channel_ports,
     "apu-length-trigger.gb": apu_length_trigger,
     "apu-programmed-lengths.gb": apu_programmed_lengths,
     "ppu-vdma-address-ports.gb": vdma_address_ports,
