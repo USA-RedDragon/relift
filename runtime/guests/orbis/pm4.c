@@ -104,6 +104,8 @@ void rl_orbis_pm4_free(rl_orbis_pm4 *p)
         free(p->regs[s]);
         free(p->written[s]);
     }
+    if (p->draw_spare)
+        p->free_spare(p->draw_spare);
     free(p);
 }
 

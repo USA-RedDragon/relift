@@ -25,6 +25,12 @@
 
 enum { MAX_COLORS = 4, SAMPLED = MAX_COLORS + 1 };
 
+typedef struct rl_orbis_draw_spare {
+    const rlvk_dev *v;
+    rlvk_buf staging;
+    uint8_t *before, *after;
+} draw_spare;
+
 typedef struct draw_job {
     rlvk_retired retired;
     const rlvk_dev *v;
@@ -388,6 +394,28 @@ bool rl_orbis_draw_require(void)
         registered = true;
     }
     return true;
+}
+
+static void free_spare(draw_spare *s)
+{
+    rl_vkdev_buf_free(s->v, &s->staging);
+    free(s->before);
+    free(s->after);
+    free(s);
+}
+
+/** @brief Transfer sole ownership back to the processor only after successful publication.
+ * A failed fence leaves the entire job with the device retirement list. */
+static void save_spare(rl_orbis_pm4 *p, draw_job *j)
+{
+    if (!p->draw_spare)
+        p->draw_spare = malloc(sizeof *p->draw_spare);
+    if (!p->draw_spare)
+        return;
+    p->free_spare = free_spare;
+    *p->draw_spare = (draw_spare){ .v = j->v, .staging = j->staging, .before = j->before, .after = j->after };
+    j->staging = (rlvk_buf){ 0 };
+    j->before = j->after = NULL;
 }
 
 static void destroy(rlvk_retired *entry)
@@ -1057,12 +1085,25 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler)))
             return rl_orbis_pm4_fail(p, k, "Vulkan sampled image or sampler creation failed");
     }
-    if (!rl_vkdev_buf_make(v, &j->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
-        return false;
-    j->before = calloc(1, bytes);
-    j->after = malloc(bytes);
-    if (!j->before || !j->after)
-        return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
+    draw_spare *s = p->draw_spare;
+    if (s && (s->v != v || s->staging.size < bytes)) {
+        free_spare(s);
+        p->draw_spare = s = NULL;
+    }
+    if (s) {
+        j->staging = s->staging;
+        j->before = s->before;
+        j->after = s->after;
+        *s = (draw_spare){ .v = v };
+        memset(j->before, 0, bytes);
+    } else {
+        if (!rl_vkdev_buf_make(v, &j->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
+            return false;
+        j->before = calloc(1, bytes);
+        j->after = malloc(bytes);
+        if (!j->before || !j->after)
+            return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
+    }
     for (unsigned i = 0; i < j->colors; i++)
         if (!transfer(p, &d->color[i].image, j->before + j->offsets[i], NULL, 0, 0))
             return rl_orbis_pm4_fail(p, k, "guest color target read failed");
@@ -2709,6 +2750,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             }
         }
     }
+    if (ok)
+        save_spare(p, j);
     destroy(&j->retired);
     return ok || rl_orbis_pm4_fail(p, k, "%s", reason);
 }

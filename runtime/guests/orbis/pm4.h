@@ -247,6 +247,9 @@ struct rl_orbis_pm4 {
     void (*observe)(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
     void (*observe_done)(bool complete);
     uint64_t *launch_writers;
+    /** @brief Only completed draw resources, owned by this command stream. */
+    struct rl_orbis_draw_spare *draw_spare;
+    void (*free_spare)(struct rl_orbis_draw_spare *);
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */

@@ -900,6 +900,16 @@ static const char *merge_tile(uint64_t addr, const uint8_t *before, const uint8_
     return NULL;
 }
 
+static unsigned tile_stages;
+
+static rlvk_result RLVK_CALL count_stage(rlvk_handle device, const rlvk_buffer_create_info *info,
+                                         const void *alloc, rlvk_handle *out)
+{
+    if (info->usage == (VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+        tile_stages++;
+    return rl_vkdev()->vkCreateBuffer(device, info, alloc, out);
+}
+
 TEST(pm4_gfx10_tile_alpha)
 {
     CHECK(rl_orbis_draw_require());
@@ -929,7 +939,10 @@ TEST(pm4_gfx10_tile_alpha)
     uint32_t *tile = g_mem + 16384;
     for (unsigned i = 0; i < 16384; i++)
         tile[i] = i | (i == 1 ? 0xff000000u : 0);
-    tile_reads = tile_writes = 0;
+    rlvk_dev device = *rl_vkdev();
+    device.vkCreateBuffer = count_stage;
+    programs.device = &device;
+    tile_reads = tile_writes = tile_stages = 0;
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     fprintf(stderr, "alpha tile: %u reads %u writes\n", tile_reads, tile_writes);
     CHECK_EQ(tile_writes, 1);
@@ -939,6 +952,7 @@ TEST(pm4_gfx10_tile_alpha)
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     CHECK_EQ(tile_writes, 1);
     rl_orbis_pm4_free(p);
+    CHECK_EQ(tile_stages, 1);
 }
 
 TEST(pm4_gfx10_rectangle_partial_vertex_wait)
