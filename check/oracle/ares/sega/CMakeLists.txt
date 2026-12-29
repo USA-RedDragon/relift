@@ -44,3 +44,8 @@ target_link_libraries(aressega PUBLIC libco sljit pthread dl)
 
 add_executable(sega-oracle main.cpp ms.cpp sg.cpp cv.cpp msx.cpp md.cpp $<TARGET_OBJECTS:nallobj>)
 target_link_libraries(sega-oracle PRIVATE aressega z)
+
+add_executable(test-tms9918-collision test-tms9918-collision.cpp $<TARGET_OBJECTS:nallobj>)
+target_link_libraries(test-tms9918-collision PRIVATE aressega z)
+enable_testing()
+add_test(NAME tms9918-collision COMMAND test-tms9918-collision)

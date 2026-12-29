@@ -1,0 +1,23 @@
+Count a set sprite pattern bit for coincidence even when its color is zero.
+Texas Instruments TMS9918A/9928A/9929A Video Display Processors, §2.3.2.
+
+The patched ares source remains under the ISC license documented in the
+oracle README.
+
+diff --git a/ares/component/video/tms9918/sprite.cpp b/ares/component/video/tms9918/sprite.cpp
+--- a/ares/component/video/tms9918/sprite.cpp
++++ b/ares/component/video/tms9918/sprite.cpp
+@@ -40,2 +40,3 @@ auto TMS9918::Sprite::run(n8 hoffset, n8 voffset) -> void {
+   n4 color;
++  bool occupied = false;
+   n5 hlimit = (8 << io.zoom << io.size) - 1, vlimit = hlimit;
+@@ -55,6 +56,7 @@ auto TMS9918::Sprite::run(n8 hoffset, n8 voffset) -> void {
+     n3 index = x ^ 7;
+     if(self.vram.read(address).bit(index)) {
+-      if(color) { io.collision = 1; break; }
+-      color = o.color;
++      if(occupied) io.collision = 1;
++      occupied = true;
++      if(!color) color = o.color;
+     }
+   }

@@ -41,7 +41,8 @@ script downloads the GitHub archive of ares commit
 `0b928930af4cc59ed99e942996f0d3c815379388`, checks its SHA-256, unpacks it to
 `<cache>/src` (default cache `~/.cache/relift/sega-oracle`), applies
 `patches/*.patch` in name order, builds the ms, sg, cv, msx and md cores with the harness,
-and copies the binary to `<cache>/bin/sega-oracle`.
+runs a TMS9918A sprite-coincidence check, and copies the binary to
+`<cache>/bin/sega-oracle`.
 
 The patches:
 
@@ -66,6 +67,11 @@ The patches:
   writes and VDP DMA, ROM offset queries on the standard and 32X boards,
   and access to the Z80 state. It also initializes the standard board's
   save RAM and EEPROM state, which upstream leaves indeterminate.
+- `0007-tms9918-transparent-sprite-collision.patch`: transparent sprites
+  count for overlap without changing the displayed pixel, per the Texas
+  Instruments TMS9918A/9928A/9929A manual, §2.3.2. The MSX C-BIOS reads this
+  flag during startup, so the unpatched oracle differs in RAM even when
+  the picture matches.
 
 ## Running
 

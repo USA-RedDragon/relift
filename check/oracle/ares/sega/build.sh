@@ -34,6 +34,7 @@ done
 
 cmake -S "$here" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$cc" -DCMAKE_CXX_COMPILER="$cxx" -DARES_SOURCE="$src"
-cmake --build "$build" -j "$jobs" --target sega-oracle
+cmake --build "$build" -j "$jobs" --target sega-oracle test-tms9918-collision
+ctest --test-dir "$build" --output-on-failure -R '^tms9918-collision$'
 cp "$build/sega-oracle" "$cache/bin/sega-oracle"
 echo "$cache/bin/sega-oracle"

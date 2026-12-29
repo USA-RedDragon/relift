@@ -81,7 +81,7 @@ const KEYS_ARES: Ares = Ares {
     ],
     ram: concat!(
         "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
-        "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+        "8ebb6859 25294409 ea883799 08ebb745 4cbdbd44 48516f1b de0c5e43 fb73869c ",
         "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
         "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
         "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
@@ -125,7 +125,7 @@ const KEYS_ARES: Ares = Ares {
 /// never reads would give exactly these.
 const KEYS_IDLE_RAM: &str = concat!(
     "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
-    "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+    "8ebb6859 25294409 ea883799 08ebb745 4cbdbd44 48516f1b de0c5e43 fb73869c ",
     "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
     "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
     "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
@@ -212,7 +212,7 @@ const PLAIN_ARES: Ares = Ares {
     ],
     ram: concat!(
         "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
-        "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+        "8ebb6859 25294409 ea883799 08ebb745 4cbdbd44 48516f1b de0c5e43 fb73869c ",
         "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
         "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
         "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
@@ -267,7 +267,7 @@ const KONAMI_ARES: Ares = Ares {
     ],
     ram: concat!(
         "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
-        "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+        "8ebb6859 25294409 ea883799 08ebb745 4cbdbd44 48516f1b de0c5e43 fb73869c ",
         "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
         "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
         "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
@@ -322,7 +322,7 @@ const ASCII8_ARES: Ares = Ares {
     ],
     ram: concat!(
         "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
-        "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+        "8ebb6859 25294409 ea883799 08ebb745 4cbdbd44 48516f1b de0c5e43 fb73869c ",
         "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
         "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
         "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
