@@ -16,10 +16,11 @@ void main()
     if (i >= p.count) return;
     Words b = Words(p.address);
     uint src = b.w[i], dst = 0;
+    uvec4 lut = uvec4(p.lut[0], p.lut[1], p.lut[2], p.lut[3]);
     for (uint j = 0; j < 32; j += 8) {
         uint index = (src >> j) & 255;
         // No palette entry beyond index 15: fall back to full rate.
-        uint rate = index < 16 ? (p.lut[index >> 2] >> ((index & 3) * 8)) & 255 : 0;
+        uint rate = index < 16 ? (lut[index >> 2] >> ((index & 3) * 8)) & 255 : 0;
         dst |= rate << j;
     }
     b.w[i] = dst;
