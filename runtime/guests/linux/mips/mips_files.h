@@ -15,7 +15,7 @@ enum mips_args {
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
     MARG_MQ_OPEN, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
     MARG_DIRENT, MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
-    MARG_QUEUE_SIGNAL, MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
+    MARG_QUEUE_SIGNAL, MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
     MARG_IN_INIT, MARG_IN_INIT1, MARG_MEMFD,
     MARG_SOCKOPT, MARG_MSGHDR, MARG_SEND_BATCH, MARG_RECV_BATCH,
@@ -499,7 +499,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4395, 6028, 5028}, NR_shmget, MARG_DIRECT},
         {{4397, 6029, 5029}, NR_shmat, MARG_SHMAT},
         {{4398, 6065, 5065}, NR_shmdt, MARG_DIRECT},
-        {{4396, 6030, 5030}, NR_shmctl, MARG_IPC_REMOVE},
+        {{4396, 6030, 5030}, NR_shmctl, MARG_DIRECT},
         {{4393, 6062, 5062}, NR_semget, MARG_DIRECT},
         {{4394, 6064, 5064}, NR_semctl, MARG_DIRECT},
         {{0, 6063, 5063}, NR_semop, MARG_DIRECT},
@@ -949,7 +949,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[0] = 0;
         break;
     case MARG_SHMAT:
-        if (args[2]) {
+        if (args[2] & ~UINT64_C(010000)) {
             rl_guest_stop_at(c, "MIPS shmat", c->pc - 4, "unsupported MIPS shmat flags 0x%llx", (unsigned long long)args[2]);
             *result = LX_PENDING;
             return true;
@@ -972,15 +972,6 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_MQ_TIME64:
         lx_ts32 = shape == MARG_MQ_TIME && abi != LX_MIPS_N64;
         break;
-    case MARG_IPC_REMOVE: {
-        uint32_t cmd = (uint32_t)args[calls[i].call == NR_semctl ? 2 : 1];
-        if (cmd) {
-            rl_guest_stop_at(c, "MIPS IPC", c->pc - 4, "unsupported MIPS syscall %u control command %u", nr, cmd);
-            *result = LX_PENDING;
-            return true;
-        }
-        break;
-    }
     case MARG_QUEUE_SIGNAL:
         *result = mips_queue_signal(c, calls[i].call == NR_rt_tgsigqueueinfo, args);
         return true;

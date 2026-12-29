@@ -1523,7 +1523,37 @@ static bool put_shmid(uint64_t addr, int lay, const ns_shm *s)
     memset(b, 0, sizeof b);
     size_t o = put_perm(b, lay, &s->p);
     size_t n;
-    if (lay == LAY_OLD) {
+    if (lay == LAY_MIPS_OLD) {
+        w32(b, 28, (uint32_t)s->segsz);
+        if (lx_arch_word == 4) {
+            w32(b, 32, (uint32_t)s->atime);
+            w32(b, 36, (uint32_t)s->dtime);
+            w32(b, 40, (uint32_t)s->ctime);
+            o = 44;
+            n = 64;
+        } else {
+            w64(b, 32, (uint64_t)s->atime);
+            w64(b, 40, (uint64_t)s->dtime);
+            w64(b, 48, (uint64_t)s->ctime);
+            o = 56;
+            n = 88;
+        }
+        w32(b, o, (uint32_t)s->cpid);
+        w32(b, o + 4, (uint32_t)s->lpid);
+        w16(b, o + 8, (uint32_t)s->nattch);
+    } else if (mips_compat()) {
+        w32(b, o, (uint32_t)s->segsz);
+        w32(b, o + 4, (uint32_t)s->atime);
+        w32(b, o + 8, (uint32_t)s->dtime);
+        w32(b, o + 12, (uint32_t)s->ctime);
+        w32(b, o + 16, (uint32_t)s->cpid);
+        w32(b, o + 20, (uint32_t)s->lpid);
+        w32(b, o + 24, s->nattch);
+        w16(b, o + 28, (uint32_t)((uint64_t)s->atime >> 32));
+        w16(b, o + 30, (uint32_t)((uint64_t)s->dtime >> 32));
+        w16(b, o + 32, (uint32_t)((uint64_t)s->ctime >> 32));
+        n = 72;
+    } else if (lay == LAY_OLD) {
         w32(b, 16, (uint32_t)s->segsz);
         w32(b, 20, (uint32_t)s->atime);
         w32(b, 24, (uint32_t)s->dtime);
@@ -1589,7 +1619,7 @@ static int64_t do_shmctl(int32_t id, int32_t cmd, uint64_t buf, bool v64)
             f[0] = 0x7fffffff;
             for (int i = 0; i < 5; i++)
                 w32(b, (size_t)i * 4, (uint32_t)f[i]);
-            n = lay == LAY_OLD ? 20 : 36;
+            n = lay == LAY_OLD || lay == LAY_MIPS_OLD ? 20 : 36;
         }
         if (!lx_put(buf, b, n))
             return -L_EFAULT;
@@ -1790,7 +1820,10 @@ static int64_t sys_shmctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    return do_shmctl((int32_t)a[0], (int32_t)a[1], a[2], true);
+    int32_t cmd = (int32_t)a[1];
+    if (mips_versioned_ctl())
+        return do_shmctl((int32_t)a[0], cmd & ~IPC_64, a[2], (cmd & IPC_64) != 0);
+    return do_shmctl((int32_t)a[0], cmd, a[2], true);
 }
 
 int64_t lx_i386_ipc(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
