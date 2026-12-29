@@ -7515,6 +7515,39 @@ TEST(orbis_ps5_ajm_refusals_describe_all_arguments_without_dumping_data)
     }
 }
 
+TEST(orbis_ps5_ajm_additional_jobs_stop_by_exact_import_name)
+{
+    static const struct { const char *nid, *name; } cases[] = {
+        { "NVDXiUesSbA", "sceAjmBatchCancel" },
+        { "7FZsbyVRM4U", "sceAjmBatchJobControl" },
+        { "5LLWbpP5xi8", "sceAjmBatchJobDecodeSingle" },
+        { "JkdNCocpu1M", "sceAjmBatchJobGetResampleInfo" },
+        { "3cAg7xN995U", "sceAjmBatchJobGetStatistics" },
+        { "jVCWcthifr8", "sceAjmBatchJobRun" },
+        { "Z9NVCesiP0Q", "sceAjmBatchJobRunSplit" },
+        { "SkEwpiu3tZg", "sceAjmBatchJobSetGaplessDecode" },
+        { "81HsnXFbWS4", "sceAjmBatchJobSetResampleParameters" },
+        { "5ldnD16rYZw", "sceAjmBatchJobSetResampleParametersEx" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        char out[8192], expected[128];
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(cases[i].nid, &nid));
+        const rl_orbis_hle *binding = rl_orbis_hle_find(nid);
+        CHECK(binding != NULL);
+        CHECK_EQ(binding->profiles, RL_ORBIS_HLE_PS5);
+        CHECK(strcmp(binding->library, "libSceAjm") == 0);
+        CHECK_EQ(in_child(ajm_refusal_child, &nid, out, sizeof out), 70);
+        snprintf(expected, sizeof expected, "%s: PS5 AJM behavior unverified", cases[i].name);
+        CHECK(strstr(out, expected) != NULL);
+    }
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("ElslOCpOIns", &nid));
+    CHECK(rl_orbis_hle_find(nid) == NULL);
+    CHECK(rl_orbis_nid_parse("7jdAXK+2fMo", &nid));
+    CHECK(rl_orbis_hle_find(nid) == NULL);
+}
+
 static uint64_t ajm_setup_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t saved = c->r[RL_X64_RSP], data = DATA + 0x400, sp = data + 256, back = CODE + 4;

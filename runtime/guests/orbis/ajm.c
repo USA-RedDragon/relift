@@ -165,6 +165,25 @@ uint64_t h_sceAjmBatchStart(rl_orbis_call *k)
                   ajm_pointer(k->a[3], RL_VM_W), ajm_pointer(k->a[4], RL_VM_W));
 }
 
+#define AJM_NAMED_STOP(name) \
+    uint64_t h_##name(rl_orbis_call *k) { \
+        (void)k; \
+        rl_orbis_stop("orbis-ajm", #name ": PS5 AJM behavior unverified"); \
+    }
+
+AJM_NAMED_STOP(sceAjmBatchCancel)
+AJM_NAMED_STOP(sceAjmBatchJobControl)
+AJM_NAMED_STOP(sceAjmBatchJobDecodeSingle)
+AJM_NAMED_STOP(sceAjmBatchJobGetResampleInfo)
+AJM_NAMED_STOP(sceAjmBatchJobGetStatistics)
+AJM_NAMED_STOP(sceAjmBatchJobRun)
+AJM_NAMED_STOP(sceAjmBatchJobRunSplit)
+AJM_NAMED_STOP(sceAjmBatchJobSetGaplessDecode)
+AJM_NAMED_STOP(sceAjmBatchJobSetResampleParameters)
+AJM_NAMED_STOP(sceAjmBatchJobSetResampleParametersEx)
+
+#undef AJM_NAMED_STOP
+
 uint64_t h_sceAjmBatchWait(rl_orbis_call *k)
 {
     rl_orbis_stop("orbis-ajm", "sceAjmBatchWait: context=%s batch=%s timeout=%s error=%s; no completed batch",
