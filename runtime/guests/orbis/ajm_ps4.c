@@ -63,19 +63,23 @@ static bool owns(uint32_t id)
     return id && session.id == id;
 }
 
-static bool setup(const char *name, const uint64_t *a)
+static bool setup(const char *name, const uint64_t *a, uint64_t *result)
 {
     if (!strcmp(name, "sceAjmInitialize"))
         return !session.id && !a[0] && store_id(a[1], &session.id);
     if (!owns(a[0]) || session.ticket)
         return false;
     if (!strcmp(name, "sceAjmModuleRegister")) {
-        if (session.registered || (uint32_t)a[1] != 1 || a[2])
+        if (session.instance || (uint32_t)a[1] != 1 || a[2])
             return false;
+        if (session.registered)
+            *result = 0x80930009;
         session.registered = true;
     } else if (!strcmp(name, "sceAjmModuleUnregister")) {
-        if (!session.registered || session.instance || (uint32_t)a[1] != 1)
+        if (session.instance || (uint32_t)a[1] != 1)
             return false;
+        if (!session.registered)
+            *result = 0x8093000a;
         session.registered = false;
     } else if (!strcmp(name, "sceAjmInstanceCreate")) {
         if (!session.registered || session.flags || (uint32_t)a[1] != 1 ||
@@ -271,6 +275,6 @@ uint64_t rl_orbis_ajm_ps4(rl_orbis_call *k, const char *name)
 {
     pthread_mutex_lock(&ps4_lock);
     uint64_t result = 0;
-    bool ok = !strcmp(name, "sceAjmBatchWait") ? wait_job(k->a, &result) : setup(name, k->a);
+    bool ok = !strcmp(name, "sceAjmBatchWait") ? wait_job(k->a, &result) : setup(name, k->a, &result);
     return finish(ok, name, "unsupported PS4 ATRAC9 lifecycle, ticket, buffers or stream", result);
 }

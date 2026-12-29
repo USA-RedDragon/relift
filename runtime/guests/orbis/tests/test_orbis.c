@@ -8014,20 +8014,26 @@ static uint64_t ajm_unregister_entry(rl_ctx *c, uint8_t *mem)
     uint32_t ctx = rl_ld32(mem, A_ID);
     if (!ctx || !AJM_CALL(A_REGISTER, 0, ctx, 1, 0))
         return 81;
+    if (ajm_trial == 0 && !AJM_CALL(A_REGISTER, 0x80930009, ctx, 1, 0))
+        return 85;
     if (ajm_trial == 1)
         (void)AJM_CALL(A_UNREGISTER, 0, ctx, 2);
     if (ajm_trial == 2)
         (void)AJM_CALL(A_UNREGISTER, 0, ctx + 1, 1);
     if (!AJM_CALL(A_UNREGISTER, 0, ctx, 1))
         return 82;
+    if (!AJM_CALL(A_UNREGISTER, 0x8093000a, ctx, 1))
+        return 86;
     if (ajm_trial == 3)
-        (void)AJM_CALL(A_UNREGISTER, 0, ctx, 1);
+        (void)AJM_CALL(A_REGISTER, 0, ctx, 1, 1);
     if (ajm_trial == 4)
         (void)AJM_CALL(A_CREATE, 0, ctx, 1, 9, A_ID + 4);
     if (!AJM_CALL(A_REGISTER, 0, ctx, 1, 0) || !AJM_CALL(A_CREATE, 0, ctx, 1, 9, A_ID + 4))
         return 83;
     if (ajm_trial == 5)
         (void)AJM_CALL(A_UNREGISTER, 0, ctx, 1);
+    if (ajm_trial == 6)
+        (void)AJM_CALL(A_REGISTER, 0, ctx, 1, 0);
     if (!AJM_CALL(A_DESTROY, 0, ctx, rl_ld32(mem, A_ID + 4)) || !AJM_CALL(A_UNREGISTER, 0, ctx, 1) ||
         !AJM_CALL(A_FINALIZE, 0, ctx))
         return 84;
@@ -8085,14 +8091,16 @@ static int ajm_unregister_child(void *arg)
 
 TEST(orbis_ps4_ajm_unregister_only_removes_idle_atrac9)
 {
-    for (unsigned i = 0; i <= 5; ++i) {
+    const char *stops[] = { NULL, "sceAjmModuleUnregister:", "sceAjmModuleUnregister:", "sceAjmModuleRegister:",
+                            "sceAjmInstanceCreate:", "sceAjmModuleUnregister:", "sceAjmModuleRegister:" };
+    for (unsigned i = 0; i < sizeof stops / sizeof stops[0]; ++i) {
         char out[8192];
         int rc = in_child(ajm_unregister_child, &i, out, sizeof out);
         if (rc != (i ? 70 : 43))
             fputs(out, stderr);
         CHECK_EQ(rc, i ? 70 : 43);
         if (i)
-            CHECK(strstr(out, i == 4 ? "sceAjmInstanceCreate:" : "sceAjmModuleUnregister:") != NULL);
+            CHECK(strstr(out, stops[i]) != NULL);
     }
 }
 
