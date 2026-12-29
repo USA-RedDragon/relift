@@ -375,7 +375,8 @@ static void command(rl_nds *m, uint64_t now)
     case 53: {
         if (!s->selected)
             goto timeout;
-        response = 0x1000;
+        const uint32_t r5_command = 1u << 12, r5_transfer = 2u << 12;
+        response = s->remaining ? r5_transfer : r5_command;
         if (fn > 1 || (fn && !(s->cia[3] & 2))) {
             response |= 0x200;
             break;
@@ -409,6 +410,7 @@ static void command(rl_nds *m, uint64_t now)
             uint8_t value = card_byte(m, fn != 0, addr, wr, (uint8_t)arg, false, 0);
             response |= wr && !(arg & (1u << 27)) ? arg & 255 : value;
         } else {
+            response = r5_transfer;
             s->remaining = length;
             s->infinite = infinite;
             s->block_size = block_size;

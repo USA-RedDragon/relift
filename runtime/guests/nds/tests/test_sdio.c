@@ -25,6 +25,54 @@ static uint32_t io_command(ndst *t, uint16_t command, uint32_t arg)
     return r7(t, SDIO + 12, 4);
 }
 
+static ndst *selected_sdio(void)
+{
+    ndst *t = ports();
+    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; i++) {
+        w7(t, I2C, 2, enable[i]);
+        ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
+    }
+    w7(t, SDIO + 0x24, 2, 0x100);
+    io_command(t, 3, 0);
+    io_command(t, 7, 1u << 16);
+    return t;
+}
+
+TEST(dsi_sdio_cmd52_r5_reports_live_data_lines_and_raw_readback)
+{
+    ndst *t = selected_sdio();
+    const uint32_t cccr7 = 7u << 9;
+    CHECK_EQ(io_command(t, 52, 0x800000FFu | cccr7), 0x10FFu);
+    CHECK_EQ(io_command(t, 52, 0x880000FFu | cccr7), 0x1083u);
+    CHECK_EQ(io_command(t, 52, 0x04000100u | cccr7), 0x1083u);
+    CHECK_EQ(io_command(t, 52, 0x20000000u | cccr7), 0x1200u);
+    io_command(t, 53, (1u << 26) | (0x1100u << 9) | 4u);
+    CHECK_EQ(io_command(t, 52, cccr7), 0x2083u);
+    CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0420u);
+    CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0271u);
+    CHECK_EQ(io_command(t, 52, cccr7), 0x1083u);
+}
+
+TEST(dsi_sdio_cmd53_r5_reports_transfer_for_byte_and_block_operations)
+{
+    ndst *t = selected_sdio();
+    const uint32_t size = 0x10u << 9;
+    CHECK_EQ(io_command(t, 53, 0x84000002u | size), 0x2000u);
+    w7(t, SDIO + 0x30, 2, 4);
+    CHECK_EQ(io_command(t, 52, size), 0x1004u);
+    CHECK_EQ(io_command(t, 52, 0x11u << 9), 0x1000u);
+    CHECK_EQ(io_command(t, 53, (1u << 27) | (0x1100u << 9) | 2u), 0x2000u);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x2020u);
+    CHECK_EQ(io_command(t, 53, (1u << 26) | (0x1FFFEu << 9) | 4u), 0x1100u);
+    CHECK_EQ(io_command(t, 53, (1u << 26) | (0x1100u << 9)), 0x2000u);
+    CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x0420u);
+    for (unsigned i = 1; i < 256; i++)
+        r7(t, SDIO + 0x30, 2);
+    CHECK(r7(t, SDIO + 0x1C, 4) & 4u);
+}
+
 TEST(dsi_sdio_host_irq_mask_ignores_reserved_bits_and_preserves_other_lanes)
 {
     ndst *t = ports();
@@ -131,7 +179,7 @@ TEST(dsi_sdio_cmd53_infinite_blocks_stop_on_host_count)
     w7(t, SDIO + 0x0A, 2, 2);
     w7(t, SDIO + 0x08, 2, 0x100);
     const uint32_t stream = (1u << 27) | (1u << 26) | (0x1100u << 9);
-    CHECK_EQ(io_command(t, 0x3C35, stream), 0x1000u);
+    CHECK_EQ(io_command(t, 0x3C35, stream), 0x2000u);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x420);
     CHECK_EQ(r7(t, SDIO + 0x1C, 4) & 4, 0);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x271);
@@ -139,7 +187,7 @@ TEST(dsi_sdio_cmd53_infinite_blocks_stop_on_host_count)
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0);
 
     w7(t, SDIO + 0x08, 2, 0);
-    CHECK_EQ(io_command(t, 0x3C35, stream), 0x1000u);
+    CHECK_EQ(io_command(t, 0x3C35, stream), 0x2000u);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x420);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x271);
     CHECK_EQ(r7(t, SDIO + 0x30, 2), 0x200);
@@ -179,7 +227,7 @@ TEST(dsi_sdio_cmd53_rearms_ndma_for_each_block)
     w7(t, 0x04004110, 4, 1);
     w7(t, 0x0400411C, 4, 0x89004000u);
     const uint32_t stream = (1u << 27) | (1u << 26) | (0x1100u << 9);
-    CHECK_EQ(io_command(t, 0x3C35, stream), 0x1000u);
+    CHECK_EQ(io_command(t, 0x3C35, stream), 0x2000u);
     CHECK_EQ(r7(t, 0x02000000, 4), 0x02710420u);
     CHECK_EQ(r7(t, 0x02000004, 4), 0x02210200u);
     CHECK_EQ(r7(t, SDIO + 0x108, 2), 1);
@@ -218,7 +266,7 @@ TEST(dsi_sdio_four_bit_interrupts_only_at_allowed_block_gaps)
         w7(t, SDIO + 0x38, 2, 0xC006);
         w7(t, SDIO + 0x08, 4, 0x00020100);
         CHECK_EQ(io_command(t, 0x0C35, (cases[j].block ? 1u << 27 : 0) | (0x10u << 9) | cases[j].length),
-                 0x1000);
+                 0x2000);
         w7(t, SDIO + 0x34, 2, 1);
         const uint32_t irq = 0x0400021C;
         const uint32_t data1 = 1u << 11;
