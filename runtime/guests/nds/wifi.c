@@ -92,7 +92,7 @@ static void flags(rl_nds *m, uint16_t set, uint16_t clear, uint16_t enable, uint
         nds_irq_set(m, RL_NDS_ARM7, RL_NDS_IRQ_WIFI, now);
 }
 
-static void raise(rl_nds *m, unsigned bit, uint64_t now)
+static void wifi_raise(rl_nds *m, unsigned bit, uint64_t now)
 {
     flags(m, (uint16_t)(1u << bit), 0, REG(&m->wifi, W_IE), now);
 }
@@ -101,7 +101,7 @@ static void radio_power(rl_nds *m, bool awake, uint64_t now)
 {
     nds_wifi *w = &m->wifi;
     if (awake && REG(w, W_POWER_STATE))
-        raise(m, 11, now);
+        wifi_raise(m, 11, now);
     REG(w, W_POWER_STATE) = awake ? 0 : 0x0200;
     REG(w, 0x034) = awake ? 0 : 2;
     REG(w, W_RF_PINS) = awake ? 0x0084 : 0x0046;
@@ -127,7 +127,7 @@ static void tx_kick(rl_nds *m, uint64_t now)
         w->tx_failed = len < 14 || !(w->ram[(at + 8u) & 0xFFFu] & 1);
         w->tx_left = ((REG(w, 0x0BC) & 1) ? 96u : 192u) + ((rate & 255u) == 20u ? 4u : 8u) * len;
         REG(w, W_RF_STATUS) = 3;
-        raise(m, 7, now);
+        wifi_raise(m, 7, now);
         return;
     }
 }
@@ -153,11 +153,11 @@ static void tx_complete(rl_nds *m, uint64_t now)
     REG(w, W_RF_STATUS) = 1;
     if (w->tx_failed && i != 4) {
         REG(w, 0x1C0) = (REG(w, 0x1C0) + 1u) & 0xFFu;
-        raise(m, 3, now);
+        wifi_raise(m, 3, now);
     }
     if (i != 4 || (REG(w, 0x008) & 0x8000)) {
         REG(w, W_TX_STATUS) = i == 4 ? 0x301 : (uint16_t)(1u | (w->tx_failed ? 2u : 0u) | (i ? i - 1u : 0u) << 12);
-        raise(m, 1, now);
+        wifi_raise(m, 1, now);
     }
     tx_kick(m, now);
 }
@@ -175,7 +175,7 @@ static void beacon(rl_nds *m, bool forced, uint64_t now)
     if (!forced)
         REG(w, W_BEACON_COUNT) = REG(w, W_BEACON_INT);
     if (REG(w, W_COMPARE_CTL)) {
-        raise(m, 14, now);
+        wifi_raise(m, 14, now);
         REG(w, W_POST_BEACON) = UINT16_MAX;
         REG(w, W_TX_REQ) &= 0xFFF2u;
         tx_request(m, 4, now);
@@ -231,7 +231,7 @@ static void advance(rl_nds *m, uint64_t now, uint64_t us)
         REG(w, W_CMD_COUNT) = dt / 10 >= count ? 0 : (uint16_t)(count - dt / 10);
         if (!REG(w, W_CMD_COUNT) && (REG(w, W_TX_CMD) & 0x8000)) {
             REG(w, W_TX_CMD) &= 0x7FFFu;
-            raise(m, 12, now);
+            wifi_raise(m, 12, now);
         }
     }
     if (!count_on(w))
@@ -243,12 +243,12 @@ static void advance(rl_nds *m, uint64_t now, uint64_t us)
     if (millisecond && count)
         before_beacon -= 1024u;
     if (REG(w, W_COMPARE_CTL) && before_beacon == REG(w, W_PRE_BEACON)) {
-        raise(m, 15, now);
+        wifi_raise(m, 15, now);
         if (REG(w, 0x038) & 1)
             radio_power(m, true, now);
     }
     if (millisecond && post && !--REG(w, W_POST_BEACON)) {
-        raise(m, 13, now);
+        wifi_raise(m, 13, now);
         if (!(REG(w, 0x038) & 2))
             radio_power(m, false, now);
     }
@@ -359,7 +359,7 @@ static uint16_t read16(rl_nds *m, unsigned off, uint64_t now, bool peek)
             REG(w, W_RX_DATA) = w->ram[a / 2];
             REG(w, W_RX_ADDR) = (uint16_t)ring_addr(w, a + 2u);
             if (REG(w, W_RX_COUNT) && !--REG(w, W_RX_COUNT))
-                raise(m, 9, now);
+                wifi_raise(m, 9, now);
         }
         return REG(w, W_RX_DATA);
     case W_TX_DATA: return REG(w, W_RX_DATA);
@@ -431,7 +431,7 @@ static void write16(rl_nds *m, unsigned off, uint16_t value, uint64_t now)
             a = (a + 2u * REG(w, W_TX_DISP)) & 0x1FFE;
         REG(w, W_TX_ADDR) = (uint16_t)a;
         if (REG(w, W_TX_COUNT) && !--REG(w, W_TX_COUNT))
-            raise(m, 8, now);
+            wifi_raise(m, 8, now);
         return;
     }
     case W_TX_SET:
