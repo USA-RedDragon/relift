@@ -1217,6 +1217,9 @@ fn standalone_clear_dsiware_srl_runs() {
 fn standalone_clear_dsiware_app_runs() {
     run_standalone_clear_dsiware("app");
 }
+#[path = "fixtures/nds_wmix_heartbeat.rs"]
+mod wmix_heartbeat;
+
 #[path = "fixtures/nds_installed_saves.rs"]
 mod installed_saves;
 

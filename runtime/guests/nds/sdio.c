@@ -220,6 +220,12 @@ static bool radio_message(rl_nds *m)
         radio_frame(s, 1, complete, sizeof complete, credit);
         return true;
     }
+    if (cmd == 0x002E && payload == 14 && radio_u16(p + 8) == 0x2008 && !p[10] && !p[11]) {
+        uint8_t echo[14] = {0x10, 0x10, 0x07, 0x30, 0, 0};
+        memcpy(echo + 6, p + 12, 8);
+        radio_frame(s, 1, echo, sizeof echo, credit);
+        return true;
+    }
     return false;
 }
 
