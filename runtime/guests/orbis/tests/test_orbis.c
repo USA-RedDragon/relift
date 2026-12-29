@@ -2049,6 +2049,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         fprintf(stderr, "%s exact RGBA8: %s\n", perspective_test, rl_vkdev()->name);
     if (done && rl_ld32(mem, DATA + 0x7C))
         fprintf(stderr, "anisotropy: exact 256 pixels on %s\n", rl_vkdev()->name);
+    if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x74) == 0x53545250)
+        fprintf(stderr, "NGG automatic strip exact RGBA8: %s\n", rl_vkdev()->name);
     if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
         uint64_t texture = rl_ld32(mem, DATA + 0x50);
         uint32_t first = rl_ld32(mem, DATA + 0x58) ? 0x5000 : 0x1000;
@@ -6316,6 +6318,47 @@ static void submit_graphics(enum graphics_feature feature)
         if (rc != 33)
             fprintf(stderr, "%s", out);
         CHECK_EQ(rc, 33);
+        const float strip_verts[][4] = {
+            { -1, -1, 0.5f, 1 }, { 1, -1, 0.5f, 1 }, { -1, 1, 0.5f, 1 }, { 1, 1, 0.5f, 1 },
+            { 1, 0, 1, 1 }, { 1, 0, 1, 1 }, { 0, 1, 0, 1 }, { 0, 1, 0, 1 },
+        };
+        const uint32_t topology[] = { 0xC0017A00, 0x10000242, RL_ORBIS_PRIM_TRIANGLE_STRIP };
+        uint32_t strip_count = direct_count + sizeof topology / 4;
+        memcpy(g_data + 0xD00, strip_verts, sizeof strip_verts);
+        direct[5] = direct[9] = 64;
+        direct[7] = DATA + 0xD40;
+        memcpy(g_data + (DCB - DATA) + 8, &strip_count, 4);
+        memcpy(regs, direct, sizeof direct);
+        memcpy(regs + sizeof direct, topology, sizeof topology);
+        uint8_t *strip_draw = regs + sizeof direct + sizeof topology;
+        memcpy(strip_draw, commands + prefix, 44);
+        strip_draw[4] = 4;
+        uint32_t strip_test = 0x53545250;
+        memcpy(g_data + 0x74, &strip_test, sizeof strip_test);
+        rc = in_child(run_it, &a, out, sizeof out);
+        strip_test = 0;
+        memcpy(g_data + 0x74, &strip_test, sizeof strip_test);
+        if (rc != 33)
+            fprintf(stderr, "NGG automatic strip: %s", out);
+        CHECK_EQ(rc, 33);
+        const char *strip_device = strstr(out, "NGG automatic strip exact RGBA8:");
+        CHECK(strip_device != NULL);
+        fprintf(stderr, "%.*s\n", (int)strcspn(strip_device, "\n"), strip_device);
+        strip_draw[4] = 3;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported NGG triangle strip"));
+        strip_draw[4] = 4;
+        const uint32_t last_strip[] = { 0xC0016900, 0x205, 1u << 19 };
+        strip_count += sizeof last_strip / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &strip_count, 4);
+        memcpy(strip_draw, last_strip, sizeof last_strip);
+        memcpy(strip_draw + sizeof last_strip, commands + prefix, 44);
+        strip_draw[sizeof last_strip + 4] = 4;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported NGG triangle strip"));
+        memcpy(g_data + 0xD00, vertices, sizeof vertices);
+        direct[5] = direct[9] = 48;
+        direct[7] = DATA + 0xD30;
+        memcpy(g_data + (DCB - DATA) + 8, &direct_count, 4);
+        memcpy(regs + sizeof direct, commands + prefix, 44);
         direct[7] += 4;
         memcpy(regs, direct, sizeof direct);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "V# gap"));

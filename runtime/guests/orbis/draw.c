@@ -2070,6 +2070,14 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     return draw_window(p, k, d, s, abi, bytes, NULL, NULL);
 }
 
+/** @brief Vulkan Drawing Commands, Triangle Strips: four vertices assemble (0,1,2)
+ * and (1,3,2), provoking 0 and 1 in first-vertex mode. Forward the original stream. */
+static bool ngg_auto_quad_strip(const rl_orbis_pm4_draw *d)
+{
+    return d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP && d->opcode == RL_PM4_DRAW_INDEX_AUTO &&
+           d->count == 4 && d->instances == 1 && !d->index_stride && !d->restart && !d->raster.provoking_last;
+}
+
 static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
@@ -2077,8 +2085,8 @@ static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     bool strip = d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP;
     if (d->primitive != RL_ORBIS_PRIM_TRIANGLES && !strip && d->primitive != RL_ORBIS_PRIM_RECTANGLES)
         rl_orbis_pm4_fail(p, k, "unsupported primitive");
-    if (strip && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)))
-        rl_orbis_pm4_fail(p, k, "unsupported NGG triangle strip");
+    if (strip && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) && !ngg_auto_quad_strip(d))
+        rl_orbis_pm4_fail(p, k, "unsupported NGG triangle strip: requires four AUTO vertices, one instance, first provoking and no restart");
     unsigned colors = rl_orbis_color_count(rl_orbis_pm4_reg(p, 0xA1C5));
     if (colors == 1 && !d->color[0].write_mask)
         rl_orbis_pm4_fail(p, k, "missing color target 0");
@@ -2208,6 +2216,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
      * any output. PRIM forwards the hardware connectivity unchanged. */
     uint32_t pure = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
     bool independent = ngg && pair->vertex && (pair->vertex->requirements & pure) == pure;
+    bool auto_strip = ngg && ngg_auto_quad_strip(d);
+    if (auto_strip && !error && !independent)
+        rl_orbis_pm4_fail(p, k, "NGG triangle strip requires lane-local vertex passthrough");
+    if (auto_strip && !error && (pair->pixel->requirements &
+        (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_QUAD_CONTROL)))
+        rl_orbis_pm4_fail(p, k, "NGG triangle strip per-vertex pixel parameter order is unproved");
     if (d->primitive == RL_ORBIS_PRIM_RECTANGLES && !error &&
         (!independent || !(pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) ||
          (pair->pixel->requirements & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_LAST_EXTRA_PARAM)) ||
@@ -2227,8 +2241,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
-        if (!d->count || d->count % 3 || d->restart ||
-            (d->primitive != RL_ORBIS_PRIM_TRIANGLES && d->primitive != RL_ORBIS_PRIM_RECTANGLES))
+        if (!auto_strip && (!d->count || d->count % 3 || d->restart ||
+            (d->primitive != RL_ORBIS_PRIM_TRIANGLES && d->primitive != RL_ORBIS_PRIM_RECTANGLES)))
             rl_orbis_pm4_fail(p, k, "NGG requires a complete triangle list without restart");
         if (!independent && d->opcode != RL_PM4_DRAW_INDEX_AUTO)
             rl_orbis_pm4_fail(p, k, "NGG indexed vertex reuse or grouping not proven unobservable");
@@ -2238,7 +2252,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             uint32_t ge = rl_orbis_pm4_reg(p, 0xC25B);
             uint32_t prims = ge & 511, verts = (ge >> 9) & 511, wave = pair->vertex->wave_size;
             if (ge >> 18 || verts < 29 || verts > wave || !prims || prims > wave ||
-                (!independent && (verts < d->count || prims < d->count / 3)))
+                (auto_strip && (verts < d->count || prims < d->count - 2)) ||
+                (!auto_strip && !independent && (verts < d->count || prims < d->count / 3)))
                 rl_orbis_pm4_fail(p, k, "unsupported NGG GE_CNTL: single-wave grouping not proven");
             if (rl_orbis_pm4_reg(p, 0xA1FF) != verts)
                 rl_orbis_pm4_fail(p, k, "NGG GE_MAX_OUTPUT_PER_SUBGROUP != VERT_GRP_SIZE");
