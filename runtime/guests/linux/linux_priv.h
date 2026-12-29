@@ -456,6 +456,8 @@ int64_t lx_fd_install_records_locked(int64_t host, bool cloexec, uint8_t records
 /** @brief Installs an owned guest object; destroy is called on failure or last close. */
 int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *), bool cloexec, int backing, int min);
 bool lx_mount_restore(int fd, unsigned type, int backing);
+bool lx_mount_restore_anchor(int fd, int backing, const char *path);
+bool lx_fd_restore_mount_anchor(int fd, void *data, void (*destroy)(void *), int backing, const char *path);
 /** @brief Gets a typed object pinned by the current syscall's I/O scope. */
 int64_t lx_fd_get_object(int fd, unsigned type, void **data);
 /** @brief Whether an open or in-flight file refers to the mount; requires lx_big. */

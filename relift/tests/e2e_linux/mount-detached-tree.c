@@ -127,12 +127,37 @@ static int run(void)
         return 117;
     if (!marker(AT_FDCWD, "target/unattached", 'C', 0) || CALL(umount2, "target", 0, 0, 0, 0))
         return 96;
+    ctx = CALL(fsopen, "tmpfs", FSOPEN_CLOEXEC, 0, 0, 0);
+    if (ctx < 0 || CALL(fsconfig, ctx, FSCONFIG_CMD_CREATE, 0, 0, 0))
+        return 118;
+    tree = CALL(fsmount, ctx, FSMOUNT_CLOEXEC, 0, 0, 0);
+    if (tree < 0 || CALL(close, ctx, 0, 0, 0, 0) || CALL(mkdirat, tree, "held", 0700, 0, 0) ||
+        !marker(tree, "held/marker", 'G', 1))
+        return 119;
+    subdir = CALL(openat, tree, "held", O_PATH | O_DIRECTORY | O_CLOEXEC, 0, 0);
+    if (subdir < 0 || CALL(dup3, subdir, 200, 0, 0, 0) != 200 ||
+        CALL(dup3, subdir, 201, O_CLOEXEC, 0, 0) != 201 || CALL(close, tree, 0, 0, 0, 0))
+        return 120;
+    char *args[] = { "mount-detached-tree", "after-exec", 0 };
+    char *env[] = { 0 };
+    CALL(execve, "/proc/self/exe", args, env, 0, 0);
+    return 121;
+}
+
+static int after_exec(void)
+{
+    if (!marker(200, "marker", 'G', 0) || CALL(fcntl, 201, F_GETFD, 0, 0, 0) != -EBADF)
+        return 122;
+    if (CALL(openat, 200, "../../target", O_PATH, 0, 0) != -ENOENT || CALL(close, 200, 0, 0, 0, 0))
+        return 123;
     static const char done[] = "detached tree paths and child mounts: ok\n";
     return CALL(write, 1, done, sizeof done - 1, 0, 0) == sizeof done - 1 ? 0 : 90;
 }
 
-__attribute__((noreturn, force_align_arg_pointer)) void _start(void)
+__asm__(".globl _start\n.type _start,@function\n_start:\nmov (%rsp), %rdi\ncall run_entry\n.size _start, .-_start\n");
+
+__attribute__((used, noreturn)) static void run_entry(unsigned long argc)
 {
-    CALL(exit, run(), 0, 0, 0, 0);
+    CALL(exit, argc == 2 ? after_exec() : run(), 0, 0, 0, 0);
     __builtin_unreachable();
 }

@@ -295,6 +295,12 @@ static void detached_destroy(void *data)
     hio_shared_free(data, detached_size());
 }
 
+bool lx_mount_restore_anchor(int fd, int backing, const char *path)
+{
+    void *data = hio_shared_alloc(detached_size(), &backing);
+    return data && lx_fd_restore_mount_anchor(fd, data, detached_destroy, backing, path);
+}
+
 bool lx_mount_restore(int fd, unsigned type, int backing)
 {
     bool context = type == LX_FD_FS_CONTEXT;

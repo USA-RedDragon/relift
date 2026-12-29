@@ -16,6 +16,7 @@
 #include "hostns.h"
 #include "mnt.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,7 +61,10 @@ static bool passed(const char *list, int fd)
     return false;
 }
 
-enum { MOUNT_STATE_PATH = 0, MOUNT_STATE_ROOT = 3, MOUNT_STATE_NS_MOUNT = 4, MOUNT_STATE_NS_UTS = 5 };
+enum { MOUNT_STATE_PATH = 0, MOUNT_STATE_ROOT = 3, MOUNT_STATE_NS_MOUNT = 4, MOUNT_STATE_NS_UTS = 5,
+       EXEC_TREE_ANCHOR = 6, EXEC_KEEP_CAP = LX_MAX_FDS + 2 };
+
+static bool restore_anchor_alias(int fd, unsigned source, const char *path);
 
 static bool restore_mounts(const char *p, int backing)
 {
@@ -91,6 +95,30 @@ static bool restore_mounts(const char *p, int backing)
             if (fd >= LX_MAX_FDS || lx.fds[fd].host < 0)
                 return false;
             lx.fds[fd].ns = (lx_ns_token){ value, type == MOUNT_STATE_NS_MOUNT ? LX_NS_MOUNT : LX_NS_UTS };
+            continue;
+        }
+        if (type == EXEC_TREE_ANCHOR) {
+            if (fd >= LX_MAX_FDS || lx.fds[fd].host < 0 || !lx.fds[fd].mount_id || lx.fds[fd].tree_anchor ||
+                value > LX_MAX_FDS || *p++ != ':')
+                return false;
+            char path[PATH_CAP];
+            size_t len = 0;
+            while (*p && *p != ',' && *p != ';') {
+                if (len == sizeof path - 1 || !p[1] || !isxdigit((unsigned char)p[0]) || !isxdigit((unsigned char)p[1]))
+                    return false;
+                char byte[] = { p[0], p[1], 0 };
+                unsigned long code = strtoul(byte, NULL, 16);
+                if (!code)
+                    return false;
+                path[len++] = (char)code;
+                p += 2;
+            }
+            if (!len || path[0] != '/')
+                return false;
+            path[len] = 0;
+            if (!(value == LX_MAX_FDS ? lx_mount_restore_anchor((int)fd, backing++, path) :
+                  restore_anchor_alias((int)fd, (unsigned)value, path)))
+                return false;
             continue;
         }
         if (type != LX_FD_FS_CONTEXT && type != LX_FD_DETACHED_MOUNT)
@@ -210,6 +238,57 @@ static lx_tree_anchor *retain_anchor(lx_tree_anchor *anchor)
     return anchor;
 }
 
+static lx_tree_anchor *new_anchor(lx_fd_object *object, const char *path)
+{
+    size_t len = strlen(path) + 1;
+    lx_tree_anchor *anchor = malloc(sizeof *anchor + len);
+    if (!anchor)
+        return NULL;
+    anchor->object = object;
+    anchor->refs = 1;
+    memcpy(anchor->path, path, len);
+    return anchor;
+}
+
+static void track_mount_object(lx_fd_object *object)
+{
+    object->prev = &mount_objects;
+    object->next = mount_objects;
+    if (mount_objects)
+        mount_objects->prev = &object->next;
+    mount_objects = object;
+}
+
+bool lx_fd_restore_mount_anchor(int fd, void *data, void (*destroy)(void *), int backing, const char *path)
+{
+    lx_fd_object *object = malloc(sizeof *object);
+    lx_tree_anchor *anchor = object ? new_anchor(object, path) : NULL;
+    if (!anchor) {
+        free(object);
+        destroy(data);
+        hio_close(backing);
+        return false;
+    }
+    *object = (lx_fd_object){ .data = data, .destroy = destroy, .backing = backing, .type = LX_FD_DETACHED_MOUNT, .refs = 1 };
+    lx.fds[fd].tree_anchor = anchor;
+    track_mount_object(object);
+    return true;
+}
+
+static bool restore_anchor_alias(int fd, unsigned source, const char *path)
+{
+    lx_fd *slot = &lx.fds[source];
+    lx_fd_object *object = slot->tree_anchor ? slot->tree_anchor->object : slot->object;
+    if (!object || object->type != LX_FD_DETACHED_MOUNT)
+        return false;
+    lx_tree_anchor *anchor = new_anchor(object, path);
+    if (!anchor)
+        return false;
+    object->refs++;
+    lx.fds[fd].tree_anchor = anchor;
+    return true;
+}
+
 void lx_fd_mount_refs(bool acquire)
 {
     for (lx_fd_object *object = mount_objects; object; object = object->next)
@@ -311,13 +390,8 @@ int64_t lx_fd_install_object(unsigned type, void *data, void (*destroy)(void *),
     int64_t fd = alloc_fd(-1, min, cloexec);
     if (fd >= 0) {
         lx.fds[fd].object = object;
-        if (type == LX_FD_DETACHED_MOUNT) {
-            object->prev = &mount_objects;
-            object->next = mount_objects;
-            if (mount_objects)
-                mount_objects->prev = &object->next;
-            mount_objects = object;
-        }
+        if (type == LX_FD_DETACHED_MOUNT)
+            track_mount_object(object);
     }
     lx_mutex_unlock(&lx_big);
     if (fd < 0)
@@ -534,6 +608,14 @@ static int object_leader(const lx_fd_object *object)
     return first;
 }
 
+static int anchor_leader(const lx_fd_object *object, bool surviving)
+{
+    for (int i = 0; i < LX_MAX_FDS; i++)
+        if (lx.fds[i].tree_anchor && lx.fds[i].tree_anchor->object == object && (!surviving || !lx.fds[i].cloexec))
+            return i;
+    return -1;
+}
+
 static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
 {
     int n = 0, base = 3;
@@ -541,8 +623,6 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
     for (int i = 0; i < LX_MAX_FDS; i++) {
         if (lx.fds[i].host < 0 || lx.fds[i].cloexec)
             continue;
-        if (lx.fds[i].tree_anchor)
-            return -L_ENOTSUP;
         lx_fd *file = pin_locked(i);
         if (!file)
             return -L_ENOMEM;
@@ -586,7 +666,11 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
         int leader = object_leader(slot->object);
         if (slot->cloexec && (leader != i || slot->object->type != LX_FD_DETACHED_MOUNT))
             continue;
+        if (slot->cloexec && anchor_leader(slot->object, true) >= 0)
+            continue;
         if (leader == i) {
+            if (n >= EXEC_KEEP_CAP)
+                return -L_E2BIG;
             if (!pin_locked(i))
                 return -L_ENOMEM;
             keep[n][0] = base++;
@@ -594,6 +678,41 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
         }
         int fd = slot->cloexec ? LX_MAX_FDS : i;
         at += (size_t)snprintf(state + at, cap - at, ",%d:%u:%x", fd, slot->object->type, (unsigned)(slot->cloexec ? fd : leader));
+    }
+    for (int i = 0; i < LX_MAX_FDS; i++) {
+        const lx_tree_anchor *anchor = lx.fds[i].tree_anchor;
+        if (!anchor || lx.fds[i].cloexec)
+            continue;
+        int leader = object_leader(anchor->object);
+        if (leader < 0 || lx.fds[leader].cloexec)
+            leader = anchor_leader(anchor->object, true);
+        unsigned source = (unsigned)leader;
+        if (leader == i) {
+            if (n >= EXEC_KEEP_CAP)
+                return -L_E2BIG;
+            keep[n][0] = base++;
+            keep[n++][1] = anchor->object->backing;
+            source = LX_MAX_FDS;
+        }
+        if (at >= cap)
+            return -L_E2BIG;
+        at += (size_t)snprintf(state + at, cap - at, ",%d:%d:%x:", i, EXEC_TREE_ANCHOR, source);
+        for (const unsigned char *p = (const unsigned char *)anchor->path; *p && at < cap; p++)
+            at += (size_t)snprintf(state + at, cap - at, "%02x", (unsigned)*p);
+    }
+    for (lx_fd_object *object = mount_objects; object; object = object->next) {
+        if (object_leader(object) >= 0 || anchor_leader(object, true) >= 0)
+            continue;
+        int leader = anchor_leader(object, false);
+        if (leader < 0)
+            return -L_EBUSY;
+        if (n >= EXEC_KEEP_CAP || at >= cap)
+            return -L_E2BIG;
+        if (!pin_locked(leader))
+            return -L_ENOMEM;
+        keep[n][0] = base++;
+        keep[n++][1] = object->backing;
+        at += (size_t)snprintf(state + at, cap - at, ",%d:%u:%x", LX_MAX_FDS, object->type, (unsigned)LX_MAX_FDS);
     }
     char cwd[PATH_CAP];
     if (lx_mnt_cwd(cwd, sizeof cwd)) {
@@ -1772,15 +1891,11 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
         return rc;
     }
     if (inside && (st.st_mode & L_S_IFMT) == L_S_IFDIR) {
-        size_t len = strlen(relative) + 1;
-        anchor = malloc(sizeof *anchor + len);
+        anchor = new_anchor(tree, relative);
         if (!anchor) {
             hio_close((int)h);
             return -L_ENOMEM;
         }
-        anchor->object = tree;
-        anchor->refs = 1;
-        memcpy(anchor->path, relative, len);
     }
     int64_t fd = alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
     if (anchor) {
