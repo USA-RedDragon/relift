@@ -15,6 +15,10 @@
 #include <relift/finish.h>
 
 #include <inttypes.h>
+#if defined(__linux__)
+#include <errno.h>
+#include <unistd.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1506,6 +1510,79 @@ bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need)
     bool allowed = image_gpu_access_locked(addr, size, need);
     pthread_mutex_unlock(&g_lock);
     return allowed;
+}
+
+static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, const uint8_t *src, size_t n)
+{
+    if (offset > a->size || n > a->size - offset)
+        return false;
+#if defined(__linux__)
+    if (src)
+        a->mapped = true;
+    size_t done = 0;
+    while (done < n) {
+        off_t pos = (off_t)(a->backing_offset + offset + done);
+        ssize_t amount = src ? pwrite(g_direct_backing.fd, src + done, n - done, pos)
+                             : pread(g_direct_backing.fd, dst + done, n - done, pos);
+        if (amount < 0 && errno == EINTR)
+            continue;
+        if (amount <= 0)
+            return false;
+        done += (size_t)amount;
+    }
+#else
+    if (src)
+        memcpy(a->backing.host + offset, src, n);
+    else
+        memcpy(dst, a->backing.host + offset, n);
+#endif
+    return true;
+}
+
+static bool direct_gpu_span(uint64_t addr, size_t n, uint32_t need, uint8_t *dst, const uint8_t *src)
+{
+    if (!rl_orbis_mapped(addr, n) || !image_gpu_access_locked(addr, n, need))
+        return false;
+    for (size_t done = 0; done < n;) {
+        uint64_t at = addr + done;
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        if ((b.tag & FLEX_TAG_MASK) != DIRECT_TAG || b.perm != RL_VM_NONE ||
+            ((b.tag >> FLEX_PROT_SHIFT) & need) != need)
+            return false;
+        direct_view *v = direct_view_at(at);
+        if (!v)
+            return false;
+        uint64_t inside = at - v->addr;
+        size_t bytes = n - done;
+        if (bytes > v->size - inside)
+            bytes = v->size - inside;
+        if (bytes > b.size - (at - b.addr))
+            bytes = b.size - (at - b.addr);
+        if (!bytes || ((src || dst) && !direct_gpu_copy(v->alloc, v->offset + inside,
+                dst ? dst + done : NULL, src ? src + done : NULL, bytes)))
+            return false;
+        done += bytes;
+    }
+    return true;
+}
+
+bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = rl_orbis_guest_accessible(addr, n, RL_VM_R) ? rl_orbis_compute_view_read_locked(addr, dst, n)
+              : direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_READ, dst, NULL);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = rl_orbis_guest_accessible(addr, n, RL_VM_W) ? rl_orbis_compute_view_write_locked(addr, src, n)
+              : direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, NULL) &&
+                direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, src);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
 }
 
 bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n)

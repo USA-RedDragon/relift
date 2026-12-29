@@ -274,6 +274,8 @@ bool rl_orbis_local_control(const char *name);
 bool rl_orbis_import_stack_read(const rl_orbis_call *k, void *dst, size_t n);
 const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *bytes);
 bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n);
+bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n);
+bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n);
 bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n);
 bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n);
 /** @brief Validate a page under the live view lock; never mix image and device mappings. */

@@ -1740,11 +1740,30 @@ static void calls_snapshot(const char *kind, const char *text)
 static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
 {
     if (rl_ld32(mem, DATA + 0x4C) == 0xACB) {
+        uint32_t prot = rl_ld32(mem, DATA + 0x58);
+        uint64_t fence = FENCE, gpu = 0;
+        if (prot) {
+            const uint64_t page = RL_ORBIS_PAGE;
+            if (rl_orbis_direct_allocate(0, 2 * page, 2 * page, page, RL_ORBIS_DIRECT_CACHED_SHARED, DATA + 0x60) ||
+                rl_orbis_direct_map(DATA + 0x68, page, 3, 0, page, page) ||
+                rl_orbis_direct_map(DATA + 0x70, page, prot, 0, page, page))
+                return rl_guest_fatal(c, "test", "direct ACB mapping failed");
+            uint64_t cpu = rl_ld64(mem, DATA + 0x68);
+            gpu = rl_ld64(mem, DATA + 0x70);
+            if (rl_orbis_guest_accessible(gpu, page, RL_VM_R) || rl_orbis_guest_accessible(gpu, page, RL_VM_W))
+                return rl_guest_fatal(c, "test", "direct ACB has CPU access");
+            fence = cpu + 256;
+            memcpy(mem + cpu, mem + WORDS, 20);
+            memcpy(mem + fence - 4, mem + FENCE - 4, 12);
+            rl_st64(mem, cpu + 8, gpu + 256);
+            rl_st64(mem, DCB, gpu);
+        }
         c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
         c->r[RL_X64_RSI] = rl_ld64(mem, DATA + 0x50);
         CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
-        bool ok = !c->r[RL_X64_RAX] && rl_ld32(mem, FENCE) == 0x1562abcf &&
-                  rl_ld32(mem, FENCE - 4) == 0xa5a5a5a5 && rl_ld32(mem, FENCE + 4) == 0x53535353;
+        bool ok = !c->r[RL_X64_RAX] && rl_ld32(mem, fence) == 0x1562abcf &&
+                  rl_ld32(mem, fence - 4) == 0xa5a5a5a5 && rl_ld32(mem, fence + 4) == 0x53535353 &&
+                  (!gpu || rl_vm_query(rl_orbis_vm(), gpu).perm == RL_VM_NONE);
         c->r[RL_X64_RDI] = ok ? 33 : 34;
         CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
         return rl_guest_fatal(c, "test", "_exit returned");
@@ -4616,6 +4635,18 @@ TEST(orbis_ps5_submit_acb_single_label)
         CHECK_EQ(status, 70);
         CHECK(strstr(out, "sceAgcDriverSubmitAcb") && strstr(out, refused[i].reason));
         rl_st32(g_data, offset, saved);
+    }
+    for (unsigned prot = 0x30; prot; prot -= 0x10) {
+        rl_st32(g_data, 0x58, prot);
+        int status = in_child(run_it, &a, out, sizeof out);
+        if (prot == 0x30) {
+            if (status != 33)
+                fprintf(stderr, "ACB direct: %s\n", out);
+            CHECK_EQ(status, 33);
+        } else {
+            CHECK_EQ(status, 70);
+            CHECK(strstr(out, prot == 0x10 ? "invalid ACB label destination" : "invalid ACB command buffer"));
+        }
     }
 }
 
