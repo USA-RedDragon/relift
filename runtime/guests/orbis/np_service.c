@@ -1,8 +1,26 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 #include "user_service.h"
+#include <stdatomic.h>
 
 #define NP_SIGNED_OUT UINT32_C(0x80550006)
+
+static atomic_bool entitlement_count_warned;
+
+uint64_t h_sceNpEntitlementAccessGetAddcontEntitlementInfoList(rl_orbis_call *k)
+{
+    const char *api = "sceNpEntitlementAccessGetAddcontEntitlementInfoList";
+    const uint32_t empty = 0;
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-entitlement", api, "local count query requires an exact RELIFT_ORBIS_ASSUME entry");
+    if (k->a[0] || k->a[1] || k->a[2] || !k->a[3] ||
+        !rl_orbis_guest_accessible(k->a[3], sizeof empty, RL_VM_W) ||
+        !rl_orbis_write(k->a[3], &empty, sizeof empty))
+        rl_orbis_stop_import_args(k->a, "orbis-entitlement", api, "only label-zero count queries with writable output are supported");
+    if (!atomic_exchange(&entitlement_count_warned, true))
+        rl_log(RL_LOG_WARN, "orbis-entitlement", "%s: assuming a local empty entitlement count", api);
+    return 0;
+}
 
 /** @brief PS5 local user's int32_t state, obSCEne (MIT OR Apache-2.0),
  * de5efc406319ade18df00654025494804405a7fb, wave2_checks.inc:5605,5645-5673;
@@ -90,6 +108,7 @@ uint64_t h_sceNpTrophy2DestroyHandle(rl_orbis_call *k)
 
 void rl_orbis_np_callbacks_reset(void)
 {
+    atomic_store(&entitlement_count_warned, false);
     pthread_mutex_lock(&trophy_lock);
     trophy_context = trophy_handle = trophy_next = 0;
     pthread_mutex_unlock(&trophy_lock);

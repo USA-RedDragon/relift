@@ -4707,6 +4707,7 @@ sceNetRecv	relift
 sceNetSend	relift
 sceNetSocketClose	relift
 sceNpCheckCallback	relift
+sceNpEntitlementAccessGetAddcontEntitlementInfoList	relift
 sceNpGameIntentInitialize	relift
 sceNpGetAccountCountryA	relift
 sceNpGetAccountIdA	relift

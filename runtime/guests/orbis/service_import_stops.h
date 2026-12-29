@@ -37,7 +37,6 @@ static const struct {
     { UINT64_C(0x6747908fc9bb5c0f), "libSceNpEntitlementAccess", "sceNpEntitlementAccessDeleteRequest" },
     { UINT64_C(0x210b5bfd36888d23), "libSceNpEntitlementAccess", "sceNpEntitlementAccessGenerateTransactionId" },
     { UINT64_C(0xc5d743db7fbc4df4), "libSceNpEntitlementAccess", "sceNpEntitlementAccessGetAddcontEntitlementInfo" },
-    { UINT64_C(0x4c5c94f8a141bf9e), "libSceNpEntitlementAccess", "sceNpEntitlementAccessGetAddcontEntitlementInfoList" },
     { UINT64_C(0x8cef0333ca327a0a), "libSceNpEntitlementAccess", "sceNpEntitlementAccessInitialize" },
     { UINT64_C(0xebdbbe5eab2835dd), "libSceNpEntitlementAccess", "sceNpEntitlementAccessPollConsumeEntitlement" },
     { UINT64_C(0x78ec466c6dec3dbd), "libSceNpEntitlementAccess", "sceNpEntitlementAccessRequestConsumeUnifiedEntitlement" },

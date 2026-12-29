@@ -315,6 +315,7 @@ uint64_t h_sceNetRecv(rl_orbis_call *k);
 uint64_t h_sceNetSend(rl_orbis_call *k);
 uint64_t h_sceNetSocketClose(rl_orbis_call *k);
 uint64_t h_sceNpCheckCallback(rl_orbis_call *k);
+uint64_t h_sceNpEntitlementAccessGetAddcontEntitlementInfoList(rl_orbis_call *k);
 uint64_t h_sceNpGameIntentInitialize(rl_orbis_call *k);
 uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k);
 uint64_t h_sceNpGetAccountIdA(rl_orbis_call *k);

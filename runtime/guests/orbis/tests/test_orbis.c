@@ -180,6 +180,7 @@ static const char *const g_imports[] = {
     "sceNetPoolCreate", "sceNetPoolDestroy", "sceNetRecv", "sceNetSend", "sceNetCtlGetResult",
     "sceNpGetAccountIdA", "sceNpGetState",
     "sceNpGetAccountCountryA", "sceNpCheckCallback", "sceNpGameIntentInitialize", "sceRtcGetCurrentNetworkTick",
+    "sceNpEntitlementAccessGetAddcontEntitlementInfoList",
     "sceAvPlayerClose", "sceAvPlayerInitEx", "sceAvPlayerIsActive", "sceAvPlayerPostInit", "sceAvPlayerStop", "sceAvPlayerStreamCount",
     "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
     "sceNpTrophy2CreateContext", "sceNpTrophy2CreateHandle", "sceNpTrophy2DestroyContext", "sceNpTrophy2DestroyHandle",
@@ -21396,6 +21397,76 @@ TEST(orbis_ps5_offline_startup_game_intent_null_is_not_init)
         CHECK_EQ(rc, i == 8 ? 43 : 70);
         if (i == 9)
             CHECK(strstr(out, "sceNpGameIntentInitialize: game intent options are not verified") != NULL);
+    }
+}
+
+static unsigned entitlement_mode;
+
+static uint64_t entitlement_probe(rl_ctx *c, uint8_t *mem)
+{
+    rl_log(RL_LOG_WARN, "entitlement-test", "entered authored count query");
+    const uint32_t before[] = { 0xaabbccdd, 0x12345678, 0x55667788 };
+    uint32_t after[3];
+    if (!rl_orbis_write(MSG, before, sizeof before))
+        return rl_guest_fatal(c, "entitlement-test", "could not seed the guarded count");
+    for (unsigned i = 0; i < 2; ++i) {
+        c->r[RL_X64_RDI] = entitlement_mode == 3 ? 1 : 0;
+        c->r[RL_X64_RSI] = entitlement_mode == 4 ? MSG : 0;
+        c->r[RL_X64_RDX] = entitlement_mode == 5 ? 1 : 0;
+        c->r[RL_X64_RCX] = entitlement_mode == 6 ? 0 : entitlement_mode == 7 ? CODE : MSG + 4;
+        c->r[RL_X64_R8] = 0;
+        c->r[RL_X64_R9] = 0;
+        CALL_SLOT(SLOT_MISSING, CODE + 4, CODE);
+        if (c->r[RL_X64_RAX] || !rl_orbis_read(MSG, after, sizeof after) ||
+            after[0] != before[0] || after[1] || after[2] != before[2])
+            return rl_guest_fatal(c, "entitlement-test", "wrong four-byte empty count");
+    }
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 4, CODE);
+    return rl_guest_fatal(c, "entitlement-test", "_exit returned");
+}
+
+static int entitlement_child(void *arg)
+{
+    entitlement_mode = *(unsigned *)arg;
+    const char *setting = entitlement_mode == 1 ? "" : entitlement_mode == 2 ?
+        "sceNpEntitlementAccessGetAddcontEntitlementInfoList-suffix" :
+        "other,sceNpEntitlementAccessGetAddcontEntitlementInfoList,another";
+    if (setenv("RELIFT_ORBIS_ASSUME", setting, 1))
+        return 78;
+    const char *lib = "libSceNpEntitlementAccess";
+    rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x4c5c94f8a141bf9e), lib, lib },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.gfx10 = entitlement_mode != 8;
+    const rl_fn_entry entry = { CODE, 8, 0, entitlement_probe };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_entitlement_empty_count_requires_exact_local_control)
+{
+    for (unsigned i = 0; i < 9; ++i) {
+        char out[8192];
+        int rc = in_child(entitlement_child, &i, out, sizeof out);
+        if (rc != (i == 0 ? 43 : 70))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered authored count query") != NULL);
+        CHECK_EQ(rc, i == 0 ? 43 : 70);
+        const char warning[] = "assuming a local empty entitlement count";
+        const char *seen = strstr(out, warning);
+        if (!i) {
+            CHECK(seen != NULL);
+            CHECK(strstr(seen + sizeof warning - 1, warning) == NULL);
+        } else {
+            CHECK(seen == NULL);
+            CHECK(strstr(out, i == 8 ? "0x4c5c94f8a141bf9e" : "sceNpEntitlementAccessGetAddcontEntitlementInfoList") != NULL);
+        }
     }
 }
 

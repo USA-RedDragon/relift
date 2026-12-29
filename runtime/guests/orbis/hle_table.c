@@ -134,6 +134,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x49a2a26f6520d322ull, "sceAppContentTemporaryDataGetAvailableSpaceKb", h_sceAppContentTemporaryDataGetAvailableSpaceKb, "libSceAppContent", RL_ORBIS_HLE_PS5 },
     { 0x49b537770a7cd254ull, "sceVideoOutGetFlipStatus", h_sceVideoOutGetFlipStatus, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
     { 0x4a4130a62bb7b598ull, "sceAjmBatchJobSetGaplessDecode", h_sceAjmBatchJobSetGaplessDecode, "libSceAjm", RL_ORBIS_HLE_PS5 },
+    { 0x4c5c94f8a141bf9eull, "sceNpEntitlementAccessGetAddcontEntitlementInfoList", h_sceNpEntitlementAccessGetAddcontEntitlementInfoList, "libSceNpEntitlementAccess", RL_ORBIS_HLE_PS5 },
     { 0x4f2c2b14a0a82c66ull, "sceSaveDataInitialize3", h_sceSaveDataInitialize3, "libSceSaveData_native", RL_ORBIS_HLE_PS5 },
     { 0x4fbda1cfa7dfab4full, "scePthreadYield", h_scePthreadYield, NULL, RL_ORBIS_HLE_BOTH },
     { 0x509f99ed0fb8724dull, "sceNetCtlRegisterCallback", h_sceNetCtlRegisterCallback, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
