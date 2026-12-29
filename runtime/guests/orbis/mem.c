@@ -1604,6 +1604,37 @@ bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n
            rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
+#if defined(__linux__)
+/** @brief Add within each byte's low seven bits to mark nonzero lanes without carrying into neighbors. */
+static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t bytes)
+{
+    const uint64_t low = UINT64_C(0x7f7f7f7f7f7f7f7f);
+    size_t i = 0;
+    for (; bytes - i >= 8; i += 8) {
+        uint64_t old, next;
+        memcpy(&old, before + i, 8);
+        memcpy(&next, after + i, 8);
+        uint64_t diff = old ^ next;
+        if (!diff)
+            continue;
+        uint64_t changed = (((diff & low) + low) | diff) & ~low;
+        if (changed == ~low) {
+            memcpy(dst + i, &next, 8);
+            continue;
+        }
+        while (changed) {
+            unsigned lane = (unsigned)__builtin_ctzll(changed) / 8;
+            size_t pos = i + (RL_HOST_BE ? 7 - lane : lane);
+            dst[pos] = after[pos];
+            changed &= changed - 1;
+        }
+    }
+    for (; i < bytes; i++)
+        if (before[i] != after[i])
+            dst[i] = after[i];
+}
+#endif
+
 static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n)
 {
     if (!direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, NULL))
@@ -1634,16 +1665,14 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
         if (view == MAP_FAILED)
             return "GPU copyback cannot map backing";
         a->mapped = true;
-        uint8_t *dst = (uint8_t *)view + skip;
+        direct_delta_words((uint8_t *)view + skip, before + done, after + done, bytes);
+        if (munmap(view, skip + bytes))
+            return "GPU copyback cannot unmap backing";
 #else
         uint8_t *dst = a->backing.host + offset;
-#endif
         for (size_t i = 0; i < bytes; i++)
             if (before[done + i] != after[done + i])
                 dst[i] = after[done + i];
-#if defined(__linux__)
-        if (munmap(view, skip + bytes))
-            return "GPU copyback cannot unmap backing";
 #endif
         done += bytes;
     }

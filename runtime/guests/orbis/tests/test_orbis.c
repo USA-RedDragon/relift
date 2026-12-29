@@ -43,6 +43,7 @@
 
 #if defined(__linux__)
 #include <linux/stat.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #endif
@@ -14666,6 +14667,63 @@ static int map2_child(void *arg)
     program.gfx10 = true;
     return rl_orbis_run(&program);
 }
+
+#if defined(__linux__)
+typedef struct {
+    volatile uint8_t *cpu;
+    atomic_bool ready, done;
+} direct_writer;
+
+static void *direct_write_neighbor(void *arg)
+{
+    direct_writer *w = arg;
+    do {
+        *w->cpu = 0x7b;
+        atomic_store(&w->ready, true);
+    } while (!atomic_load(&w->done));
+    return NULL;
+}
+
+TEST(orbis_map2_delta_words)
+{
+    const uint64_t base = UINT64_C(0x200010000), page = 65536;
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t out = scratch(), cpu = 0;
+    CHECK(out != 0);
+    CHECK_EQ(rl_orbis_direct_allocate(page, 2 * page, page, page, 12, out + 8), 0);
+    CHECK(rl_orbis_write(out, &base, 8));
+    CHECK_EQ(rl_orbis_reserve_range(out, page, true, false, 0), 0);
+    CHECK_EQ(rl_orbis_direct_map_gpu(out, page), 0);
+    CHECK(rl_orbis_write(out, &cpu, 8));
+    CHECK_EQ(rl_orbis_direct_map(out, page, 3, 0, page, page), 0);
+    CHECK(rl_orbis_read(out, &cpu, 8));
+    uint8_t before[2061] = { 0 }, after[2061] = { 0 }, expected[2061], got[2061];
+    memset(expected, 0x51, sizeof expected);
+    CHECK(rl_orbis_write(cpu, expected, sizeof expected));
+    for (unsigned i = 0; i < 2048; i++)
+        if ((i / 8) & (1u << (i % 8)))
+            expected[3 + i] = after[3 + i] = (uint8_t)(1 + i % 255);
+    expected[2056] = after[2056] = 0x80;
+    expected[12] = 0x7b;
+    direct_writer w = { .cpu = rl_orbis_mem() + cpu + 12 };
+    pthread_t id;
+    CHECK_EQ(pthread_create(&id, NULL, direct_write_neighbor, &w), 0);
+    while (!atomic_load(&w.ready))
+        sched_yield();
+    const char *reason = NULL;
+    for (unsigned i = 0; i < 64 && !reason; ++i)
+        reason = rl_orbis_compute_publish(base + 3, before + 3, after + 3, 2054, false);
+    atomic_store(&w.done, true);
+    CHECK_EQ(pthread_join(id, NULL), 0);
+    CHECK(!reason);
+    CHECK(rl_orbis_read(cpu, got, sizeof got));
+    CHECK(!memcmp(got, expected, sizeof got));
+    CHECK(!rl_orbis_read(base, got, 1));
+    CHECK_EQ(rl_orbis_munmap(cpu, page), 0);
+    CHECK_EQ(rl_orbis_munmap(base, page), 0);
+    CHECK_EQ(rl_orbis_direct_release(page, page), 0);
+}
+#endif
 
 TEST(orbis_map2_agc_delta)
 {
