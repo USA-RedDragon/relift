@@ -85,29 +85,63 @@ pub fn windows_unit(p: &Program, plan: &Closed, id: [u8; 32]) -> String {
     c.push_str(r#"};
 extern const unsigned char linked_image[];
 __asm__(".pushsection .rdata\n.balign 16\nlinked_image:\n.incbin \"c/native.bin\"\n.popsection");
-typedef struct {rl_ctx *c; uint8_t *mem; uint64_t stub;} scalar_env;
+typedef struct {
+    rl_ctx *c;
+    uint8_t *mem;
+    uint64_t stub, base, size;
+    rl_orbis_thread *thread;
+    rl_x64_scalar *scalar;
+} scalar_env;
+extern void rl_orbis_closed_bind(rl_orbis_thread *);
+static const char *stack_attach(void *opaque, uintptr_t lo, uintptr_t hi)
+{
+    scalar_env *env=opaque;
+    uint64_t mask=RL_ORBIS_PAGE-1;
+    env->base=lo & ~mask;
+    uint64_t end=(hi+mask) & ~mask;
+    if(!env->base || end>rl_orbis_stub_base() || end<=env->base)
+        return "native-x64-stack-bound";
+    env->size=end-env->base;
+    if(rl_orbis_alloc(env->size,RL_ORBIS_PAGE,env->base,end,RL_ORBIS_TAG_STACK,
+                      RL_ORBIS_PROT_READ|RL_ORBIS_PROT_WRITE)!=env->base)
+        return "native-x64-stack-collision";
+    rl_orbis_closed_bind(env->thread);
+    return NULL;
+}
+static void stack_detach(void *opaque)
+{
+    scalar_env *env=opaque;
+    rl_orbis_closed_bind(NULL);
+    rl_orbis_release(env->base,env->size);
+}
 static int scalar_call(void *opaque,uint64_t *value)
 {
     scalar_env *env=opaque;
     rl_ctx *c=env->c;
     uint64_t pc=SCALAR_PC,sp=c->r[RL_X64_RSP];
-    if(sp<SCALAR_DEPTH+8 || !rl_orbis_write(sp-SCALAR_DEPTH-8,&pc,8))
+    uintptr_t slot=env->scalar->sp;
+    if(!rl_orbis_write(slot,(const void *)slot,env->scalar->depth) || rl_orbis_ld64(slot)!=pc)
         rl_orbis_stop("native-x64-stack","scalar import");
-    c->r[RL_X64_RSP]=sp-SCALAR_DEPTH-8;
+    c->r[RL_X64_RSP]=slot;
     c->pc=env->stub;
     uint64_t back=rl_orbis_miss(c,c->pc)(c,env->mem);
-    if(back==RL_PENDING)return 1;
-    if(back!=pc || c->r[RL_X64_RSP]!=sp-SCALAR_DEPTH)
-        rl_orbis_stop("native-x64-binding","scalar return mismatch");
+    uint64_t next=c->r[RL_X64_RSP];
     c->r[RL_X64_RSP]=sp;
+    if(back==RL_PENDING)return 1;
+    if(back!=pc || next!=slot+8)
+        rl_orbis_stop("native-x64-binding","scalar return mismatch");
     *value=c->r[RL_X64_RAX];
     return 0;
 }
 static uint64_t enter(rl_ctx *c,uint8_t *mem)
 {
     uint64_t stub=rl_orbis_stub_address(EXIT_INDEX);
-    scalar_env env={c,mem,rl_orbis_stub_address(SCALAR_INDEX)};
-    rl_x64_scalar scalar={SCALAR_SLOT,SCALAR_PC,SCALAR_DEPTH,scalar_call,&env,0,0};
+    scalar_env env={.c=c,.mem=mem,.stub=rl_orbis_stub_address(SCALAR_INDEX),.thread=rl_orbis_self()};
+    if(!env.thread || rl_orbis_thread_ctx(env.thread)!=c)
+        rl_orbis_stop("native-x64-stack-thread","missing guest thread");
+    rl_x64_scalar scalar={.slot=SCALAR_SLOT,.pc=SCALAR_PC,.depth=SCALAR_DEPTH,.call=scalar_call,.opaque=&env,
+                          .limit=rl_orbis_stub_base(),.attach=stack_attach,.detach=stack_detach};
+    env.scalar=&scalar;
     if(SCALAR_SLOT && (!env.stub || rl_orbis_ld64(SCALAR_SLOT)!=env.stub))
         rl_orbis_stop("native-x64-binding","unexpected scalar import");
     if(c->pc!=NATIVE_ENTRY || !stub || rl_orbis_ld64(NATIVE_SLOT)!=stub)

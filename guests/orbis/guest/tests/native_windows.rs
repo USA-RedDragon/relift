@@ -74,7 +74,12 @@ fn refuses_red_zone_aliases_and_pivots() {
             ("pivot", &[0x48, 0x89, 0xcc, 0x48, 0x8b, 0x44, 0x24, 0xf8]),
         ] {
             let why = windows_region(&fixture(bytes, ps5)).err().expect(name);
-            assert!(why.starts_with("native-x64-red-zone"), "{name}: {why}");
+            let expected = if name == "pivot" {
+                "native-x64-stack-depth"
+            } else {
+                "native-x64-red-zone"
+            };
+            assert!(why.starts_with(expected), "{name}: {why}");
         }
     }
 }

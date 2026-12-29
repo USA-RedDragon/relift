@@ -10,7 +10,8 @@ extern void rl_x64_closed_scalar(void);
 int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t frame, uint64_t *value);
 int rl_x64_closed_dispatch(rl_x64_scalar *scalar, const uint64_t *sp, uintptr_t frame, uint64_t *value)
 {
-    if (frame - (uintptr_t)sp != scalar->depth + 8 || *sp != scalar->pc) {
+    scalar->sp = (uintptr_t)sp;
+    if (scalar->sp < scalar->low || frame > scalar->high || frame - scalar->sp != scalar->depth + 8 || *sp != scalar->pc) {
         scalar->pending = -1;
         return 1;
     }
@@ -44,18 +45,84 @@ __asm__(".text\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n"
         "pop %rsi\n pop %rdi\n pop %rbp\n pop %rbx\n ret\n");
 
+enum { GUARANTEE_BYTES = 65536, PROBE_BYTES = 131072, WINDOW_BYTES = 8192 };
+
+typedef struct {
+    uint64_t entry;
+    rl_x64_scalar *scalar;
+    uint32_t status;
+    volatile LONG finished;
+    const char *reason;
+} closed_job;
+
+static const char *stack_check(uintptr_t low, uintptr_t high, uintptr_t sp, uint64_t limit, uint64_t depth)
+{
+    if (depth > 4096)
+        return "native-x64-stack-depth";
+    if (high > limit || sp >= high || low >= sp)
+        return "native-x64-stack-bound";
+    if (sp - low < PROBE_BYTES + GUARANTEE_BYTES + 4096)
+        return "native-x64-stack-headroom";
+    return NULL;
+}
+
+static DWORD run_guest(closed_job *job)
+{
+    rl_x64_scalar *scalar = job->scalar;
+    ULONG guarantee = GUARANTEE_BYTES;
+    if (!SetThreadStackGuarantee(&guarantee)) {
+        job->reason = "native-x64-stack-guarantee";
+        return 1;
+    }
+    ULONG_PTR low, high, sp;
+    GetCurrentThreadStackLimits(&low, &high);
+    __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
+    job->reason = stack_check(low, high, sp, scalar->limit, scalar->depth);
+    if (job->reason)
+        return 1;
+    for (uintptr_t offset = 4096; offset <= PROBE_BYTES; offset += 4096)
+        __asm__ volatile("testb $0,(%0)" : : "r"(sp - offset) : "cc", "memory");
+    scalar->low = sp - WINDOW_BYTES;
+    scalar->high = sp;
+    job->reason = scalar->attach(scalar->opaque, scalar->low, scalar->high);
+    if (job->reason)
+        return 1;
+    job->status = rl_x64_closed_enter(job->entry, scalar);
+    scalar->detach(scalar->opaque);
+    return 0;
+}
+
+static DWORD WINAPI run_thread(void *opaque)
+{
+    closed_job *job = opaque;
+    DWORD code = run_guest(job);
+    InterlockedExchange(&job->finished, 1);
+    return code;
+}
+
 static const char *run_image(uint64_t entry, rl_x64_scalar *scalar, uint32_t *status)
 {
-    ULONG_PTR low, high;
-    GetCurrentThreadStackLimits(&low, &high);
-    if ((uintptr_t)&low < low + 65536 || (uintptr_t)&low >= high)
-        return "native-x64-stack";
-    __asm__ volatile("testb $0,-4096(%%rsp); testb $0,-8192(%%rsp)" : : : "cc", "memory");
-    *status = rl_x64_closed_enter(entry, scalar);
+    closed_job job = {.entry = entry, .scalar = scalar, .reason = "native-x64-stack-thread"};
+    HANDLE thread = CreateThread(NULL, 2u << 20, run_thread, &job, 0, NULL);
+    if (!thread)
+        return job.reason;
+    if (WaitForSingleObject(thread, INFINITE) != WAIT_OBJECT_0) {
+        while (!InterlockedCompareExchange(&job.finished, 0, 0))
+            SwitchToThread();
+        CloseHandle(thread);
+        return "native-x64-stack-wait";
+    }
+    DWORD code;
+    BOOL done = GetExitCodeThread(thread, &code);
+    CloseHandle(thread);
+    if (!done || code || job.reason)
+        return job.reason ? job.reason : "native-x64-stack-thread";
+    *status = job.status;
     if (scalar->pending < 0)
         return "native-x64-return-edge";
     const char *trace = getenv("RELIFT_X64_NATIVE_TRACE");
     if (trace && !strcmp(trace, "1")) {
+        fputs("native-x64: registered stack\n", stderr);
         if (scalar->resumed)
             fputs("native-x64: resumed import\n", stderr);
         if (!scalar->pending)
@@ -76,8 +143,8 @@ const char *rl_x64_closed_run(const unsigned char *image, uint64_t base, size_t 
     if (shadow)
         return "native-x64-windows-shadow-stack";
     if (!base || base % host.dwAllocationGranularity || size < 8 || size > UINT64_MAX - base || entry - base >= size ||
-        slot - base > size - 8 || !count || !scalar ||
-        (scalar->slot && (scalar->slot - base > size - 8 || !scalar->call || scalar->depth > 4096)))
+        slot - base > size - 8 || !count || !scalar || !scalar->attach || !scalar->detach ||
+        (scalar->slot && (scalar->slot - base > size - 8 || !scalar->call)))
         return "native-x64-address";
     void *start = (void *)(uintptr_t)base;
     void *p = VirtualAlloc(start, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);

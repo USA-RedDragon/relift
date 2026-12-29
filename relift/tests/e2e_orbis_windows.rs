@@ -161,6 +161,11 @@ fn check_program(returning: bool) {
                 assert_eq!(out.status.code(), Some(expected), "{out:?}");
                 assert!(out.stdout.is_empty());
                 assert_eq!(
+                    String::from_utf8_lossy(&out.stderr).contains("native-x64: registered stack"),
+                    mode == "native",
+                    "{out:?}"
+                );
+                assert_eq!(
                     String::from_utf8_lossy(&out.stderr).contains("native-x64: direct import"),
                     mode == "native",
                     "{out:?}"
@@ -175,6 +180,55 @@ fn check_program(returning: bool) {
         }
         let release = cli(&["build", "--target", "windows-x64", "--emit.exec", "native"]);
         assert!(!release.status.success());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn stack_thread_limits_and_refusals() {
+    if relift_build::find_tool("zig").is_none() {
+        relift_build::skip_test("Windows guest stack probe requires zig");
+        return;
+    }
+    let root = tiny::scratch("orbis-win-stack");
+    std::fs::create_dir_all(&root).unwrap();
+    let exe = root.join("stack.exe");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/cpus/x64");
+    let out = relift_proc::command("zig")
+        .current_dir(src)
+        .args([
+            "cc",
+            "-target",
+            "x86_64-windows-gnu",
+            "-O2",
+            "-DRL_X64_CLOSED_DEV",
+            "-DRL_X64_SCALAR_DEV",
+            "-Iinclude",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "tests/native/test_closed_windows.c",
+            "-o",
+        ])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    if cfg!(all(windows, target_arch = "x86_64"))
+        || std::env::var_os("RELIFT_TEST_WINDOWS_RUN").is_some()
+    {
+        let mut runner = if cfg!(windows) {
+            relift_proc::command(&exe)
+        } else {
+            let mut wine = relift_proc::command("wine");
+            wine.arg(&exe);
+            wine
+        };
+        let out = runner.current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("guest-thread status=43 reason=none")
+        );
     }
     std::fs::remove_dir_all(root).unwrap();
 }

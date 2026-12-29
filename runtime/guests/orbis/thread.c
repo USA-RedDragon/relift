@@ -106,6 +106,14 @@ uint64_t rl_orbis_proc_param(void) { return g_proc_param; }
 
 rl_orbis_thread *rl_orbis_self(void) { return t_self; }
 
+#if defined(RL_X64_CLOSED_DEV)
+void rl_orbis_closed_bind(rl_orbis_thread *t)
+{
+    t_self = t;
+    rl_thread_bind(t ? t->rt : NULL);
+}
+#endif
+
 static uint32_t current_guest_tid(void)
 {
     rl_orbis_thread *t = t_self;

@@ -228,10 +228,10 @@ impl Frame {
             values.push(fact);
         }
         let (Stack(old), Stack(new)) = (before[RSP.0 as usize], self.regs[RSP.0 as usize]) else {
-            return Err(bad("red-zone"));
+            return Err(bad("stack-depth"));
         };
         if !(-4096..=0).contains(&new) {
-            return Err(bad("red-zone"));
+            return Err(bad("stack-depth"));
         }
         match b.exit.flow {
             Flow::Return
@@ -282,7 +282,7 @@ pub fn closed(
         let key = (pc, frame.returns.clone());
         if let Some(old) = seen.get(&key) {
             if old[4] != frame.regs[4] {
-                return Err(format!("native-x64-red-zone at {pc:#x}"));
+                return Err(format!("native-x64-stack-depth at {pc:#x}"));
             }
             for (dst, src) in frame.regs.iter_mut().zip(old) {
                 if *dst != *src {

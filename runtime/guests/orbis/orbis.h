@@ -188,6 +188,9 @@ uint64_t rl_orbis_ld64(uint64_t addr);
 
 /** @brief The calling host thread's guest thread, NULL when it has none. */
 rl_orbis_thread *rl_orbis_self(void);
+#if defined(RL_X64_CLOSED_DEV)
+void rl_orbis_closed_bind(rl_orbis_thread *t);
+#endif
 /** @brief The guest address of the thread's errno word. */
 uint64_t rl_orbis_errno_addr(const rl_orbis_thread *t);
 /** @brief The pthread_t handle of a thread. */
