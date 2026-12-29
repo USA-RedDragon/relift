@@ -59,6 +59,7 @@ struct SubBoot<'a> {
     mask: &'a [bool],
     devices: StartupDevices,
     refused_device: &'a mut Option<&'static str>,
+    rmw_pc: &'a mut Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -214,8 +215,32 @@ fn read_class(addr: u32) -> &'static str {
     }
 }
 
+fn next_flags(arch: &M68k, pc: u64) -> Option<&'static str> {
+    let current = arch.lift(pc)?;
+    let next = arch.lift(pc + u64::from(current.len))?;
+    let mut flags = 0u32;
+    for inst in &current.block.insts {
+        if let Op::Set(r @ (regs::X | regs::N | regs::Z | regs::C | regs::V), _) = inst.op {
+            flags |= 1 << r.index();
+        }
+    }
+    if flags == 0 {
+        return None;
+    }
+    for inst in &next.block.insts {
+        match inst.op {
+            Op::Get(r) if r.index() < 32 && flags & (1 << r.index()) != 0 => {
+                return Some(": next reads flags");
+            }
+            Op::Set(r, _) if r.index() < 32 => flags &= !(1 << r.index()),
+            _ => (),
+        }
+    }
+    (flags == 0).then_some(": next replaces flags")
+}
+
 impl SubBoot<'_> {
-    fn reset_read_form(&self, pc: u32, addr: u32) -> Option<&'static str> {
+    fn reset_read_form(&mut self, pc: u32, addr: u32) -> Option<&'static str> {
         let op = u16::from_be_bytes([self.byte(pc)?, self.byte(pc + 1)?]);
         Some(match op {
             0x0800..=0x083f => match (addr & 1, self.byte(pc + 3)? & 7) {
@@ -229,11 +254,37 @@ impl SubBoot<'_> {
             }
             0x1000..=0x1fff | 0x4a00..=0x4a3f => "reset and LEDs: byte read",
             0x3000..=0x3fff | 0x4a40..=0x4a7f => "reset and LEDs: word read",
-            0x0200..=0x027f => "reset and LEDs: masked read",
-            _ if matches!(op & 0xf1c0, 0xc000 | 0xc040 | 0xc100 | 0xc140) && op & 0x38 >= 0x10 => {
-                "reset and LEDs: masked read"
-            }
-            _ => "reset and LEDs: other read",
+            0x2000..=0x2fff if op & 0x01c0 >= 0x80 => "reset and LEDs: long move to memory",
+            0x2000..=0x2fff => "reset and LEDs: long move to register",
+            _ => match relift_cpu_m68k::decode(op).ast() {
+                "MOVEM" => "reset and LEDs: MOVEM",
+                "CMP" | "CMPA" | "CMPI" | "CMPM" => "reset and LEDs: compare",
+                "AND" if op & 0x100 == 0 => "reset and LEDs: masked read",
+                "OR" if op & 0x100 == 0 => "reset and LEDs: logic",
+                "ADD" | "SUB" if op & 0x100 == 0 => "reset and LEDs: arithmetic",
+                "ADDA" | "SUBA" | "DIVS_W" | "DIVU_W" | "MULS_W" | "MULU_W" => {
+                    "reset and LEDs: arithmetic"
+                }
+                ast => {
+                    let form = match ast {
+                        "BITOP_D" | "BITOP_S" => match op & 0xc0 {
+                            0x40 => "reset and LEDs: bit change",
+                            0x80 => "reset and LEDs: bit clear",
+                            0xc0 => "reset and LEDs: bit set",
+                            _ => return Some("reset and LEDs: other read"),
+                        },
+                        "TAS" => "reset and LEDs: TAS",
+                        "AND" | "ANDI" => "reset and LEDs: masked read",
+                        "OR" | "ORI" | "EOR" | "EORI" | "NOT" => "reset and LEDs: logic",
+                        "ADD" | "SUB" | "ADDI" | "SUBI" | "ADDQ" | "SUBQ" | "NEG" | "NEGX" => {
+                            "reset and LEDs: arithmetic"
+                        }
+                        _ => return Some("reset and LEDs: other read"),
+                    };
+                    *self.rmw_pc = Some(pc);
+                    form
+                }
+            },
         })
     }
 
@@ -479,7 +530,17 @@ impl Map for SubBoot<'_> {
     fn startup_code_byte(&self, addr: u32) -> Option<u8> {
         self.byte(addr)
     }
-    fn intrinsic(_: &'static str, _: &[u128], _: &mut dyn Bytes) -> Result<u128, Option<String>> {
+    fn intrinsic(
+        name: &'static str,
+        args: &[u128],
+        bus: &mut dyn Bytes,
+    ) -> Result<u128, Option<String>> {
+        if name == relift_cpu_m68k::TAS
+            && let [addr] = args
+            && read_class(*addr as u32 & 0xff_ffff) == "reset and LEDs"
+        {
+            let _ = bus.rbyte(*addr as u32);
+        }
         Err(None)
     }
     fn sentinel(&self) -> u64 {
@@ -502,6 +563,7 @@ pub(crate) fn recover(
     evidence: &mut Vec<u8>,
 ) -> BTreeMap<u32, [u8; 6]> {
     let mut refused_device = None;
+    let mut rmw_pc = None;
     let Some(prefix) = startup_prefix(
         arch,
         SubBoot {
@@ -510,6 +572,7 @@ pub(crate) fn recover(
             commands: cartridge_commands(cart).unwrap_or_default(),
             devices: StartupDevices::default(),
             refused_device: &mut refused_device,
+            rmw_pc: &mut rmw_pc,
         },
         regs::DECLS.len(),
     ) else {
@@ -520,6 +583,9 @@ pub(crate) fn recover(
     let reason = match prefix.reason {
         PrefixEnd::UnknownRegister => "unknown register or count",
         PrefixEnd::UnknownSource => "unknown PRG source",
+        PrefixEnd::DeviceRead if refused_device == Some("reset and LEDs: TAS") => {
+            "unsupported startup path"
+        }
         PrefixEnd::DeviceRead => "hardware or external input",
         PrefixEnd::DeviceWrite(reason) | PrefixEnd::UnsafeStartup(reason) => reason,
         PrefixEnd::ChangedCode => "startup instruction changed",
@@ -530,7 +596,10 @@ pub(crate) fn recover(
     };
     counts.insert(reason, 1);
     if let Some(device) = refused_device {
-        evidence.extend_from_slice(format!("SCT2\n{reason}\n{device}\n").as_bytes());
+        let flags = rmw_pc.map_or("", |pc| {
+            next_flags(arch, u64::from(pc)).unwrap_or(": flags unresolved")
+        });
+        evidence.extend_from_slice(format!("SCT2\n{reason}\n{device}{flags}\n").as_bytes());
     } else {
         evidence.extend_from_slice(format!("SCT1\n{reason}\n").as_bytes());
     }
@@ -664,6 +733,30 @@ mod tests {
     }
 
     #[test]
+    fn discarded_clear_read_still_stops_at_the_reset_write() {
+        expect_startup_stop(&[0x4239, 0xff, 0x8001], "peripheral reset");
+    }
+
+    #[test]
+    fn locked_tas_still_stops_at_the_intrinsic() {
+        for port in [0x8000, 0x8002] {
+            let mut evidence = Vec::new();
+            let (table, counts) =
+                recover_evidence(&[0x4af9, 0xff, port, 0x6b02], &[], &mut evidence);
+            assert!(table.is_empty());
+            assert_eq!(counts, BTreeMap::from([("unsupported startup path", 1)]));
+            if port == 0x8000 {
+                assert_eq!(
+                    evidence,
+                    b"SCT2\nunsupported startup path\nreset and LEDs: TAS: next reads flags\n"
+                );
+            } else {
+                assert_eq!(evidence, b"SCT1\nunsupported startup path\n");
+            }
+        }
+    }
+
+    #[test]
     fn reset_read_forms_only_classify_the_refusal() {
         for (words, form) in [
             (&[0x0839, 2, 0xff, 0x8000][..], "bit test zero"),
@@ -677,9 +770,45 @@ mod tests {
             (&[0x7000, 0x1039, 0xff, 0x8001], "byte read"),
             (&[0x31f9, 0xff, 0x8000, 0x0400], "stored read"),
             (&[0x7001, 0xc039, 0xff, 0x8001], "masked read"),
-            (&[0x0239, 1, 0xff, 0x8001], "masked read"),
-            (&[0x2039, 0xff, 0x8000], "other read"),
-            (&[0x08f9, 0, 0xff, 0x8001], "other read"),
+            (
+                &[0x0239, 1, 0xff, 0x8001, 0x6702],
+                "masked read: next reads flags",
+            ),
+            (&[0x2039, 0xff, 0x8000], "long move to register"),
+            (&[0x21f9, 0xff, 0x8000, 0x0400], "long move to memory"),
+            (&[0x4cf9, 1, 0xff, 0x8000], "MOVEM"),
+            (
+                &[0x08f9, 0, 0xff, 0x8001, 0x6702],
+                "bit set: next reads flags",
+            ),
+            (
+                &[0x08b9, 0, 0xff, 0x8001, 0x7000],
+                "bit clear: next replaces flags",
+            ),
+            (
+                &[0x0879, 0, 0xff, 0x8001, 0x4e71],
+                "bit change: flags unresolved",
+            ),
+            (
+                &[0x7000, 0x01f9, 0xff, 0x8001, 0x6b02],
+                "bit set: flags unresolved",
+            ),
+            (
+                &[0x5239, 0xff, 0x8001, 0x7000],
+                "arithmetic: flags unresolved",
+            ),
+            (&[0x0c39, 1, 0xff, 0x8001], "compare"),
+            (&[0x7001, 0x8039, 0xff, 0x8001], "logic"),
+            (
+                &[0x0039, 1, 0xff, 0x8001, 0x7000],
+                "logic: next replaces flags",
+            ),
+            (&[0x7001, 0xd039, 0xff, 0x8001], "arithmetic"),
+            (
+                &[0x5239, 0xff, 0x8001, 0x6602],
+                "arithmetic: next reads flags",
+            ),
+            (&[0x4ab9, 0xff, 0x8000], "other read"),
         ] {
             let mut evidence = Vec::new();
             let (table, counts) = recover_evidence(words, &[], &mut evidence);

@@ -99,7 +99,15 @@ TABLE_DEVICES = frozenset((
 ))
 
 
+FLAG_USES = (b"next reads flags", b"next replaces flags", b"flags unresolved")
+TABLE_LOCKED_DEVICES = frozenset(b"reset and LEDs: TAS: " + use for use in FLAG_USES)
 TABLE_READ_DEVICES = frozenset((
+    b"reset and LEDs: long move to register", b"reset and LEDs: long move to memory", b"reset and LEDs: MOVEM",
+    b"reset and LEDs: compare", b"reset and LEDs: logic",
+    b"reset and LEDs: arithmetic",
+    *(b"reset and LEDs: " + form + b": " + use
+      for form in (b"bit set", b"bit clear", b"bit change", b"logic", b"arithmetic", b"masked read")
+      for use in FLAG_USES),
     b"reset and LEDs: bit test zero", b"reset and LEDs: bit test LED", b"reset and LEDs: bit test version",
     b"reset and LEDs: bit test RES0", b"reset and LEDs: byte read", b"reset and LEDs: word read",
     b"reset and LEDs: stored read", b"reset and LEDs: masked read", b"reset and LEDs: other read",
@@ -120,6 +128,9 @@ def table_lines(target, record):
         device, _, lanes = lanes.partition(b"\n")
         if reason == b"hardware or external input":
             if device not in TABLE_READ_DEVICES:
+                return ()
+        elif reason == b"unsupported startup path":
+            if device not in TABLE_LOCKED_DEVICES:
                 return ()
         elif device == b"CDD clock: value unknown":
             if reason != b"unknown register or count":

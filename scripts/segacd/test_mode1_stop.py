@@ -50,11 +50,25 @@ class StopTest(unittest.TestCase):
             self.assertEqual(table_lines(0x5f28, record.replace(label, b"private-sentinel")), ())
             self.assertEqual(table_lines(0x5f28, record.replace(boundary, b"startup ended")), ())
 
+    def test_locked_tas_requires_the_intrinsic_boundary(self):
+        from mode1_probe import table_lines
+
+        name = b"reset and LEDs: TAS: next reads flags"
+        record = b"SCT2\nunsupported startup path\n" + name + b"\n" + bytes(0x120)
+        self.assertIn("table_device\t" + name.decode(), table_lines(0x5f28, record))
+        self.assertEqual(table_lines(0x5f28, record.replace(name, name + b"-sentinel")), ())
+        self.assertEqual(table_lines(0x5f28, record.replace(b"TAS", b"logic")), ())
+        self.assertEqual(table_lines(0x5f28, record.replace(b"unsupported startup path", b"hardware or external input")), ())
+
     def test_reset_read_forms_only_match_a_failed_read(self):
         from mode1_probe import table_lines
 
         for form in (b"bit test zero", b"bit test LED", b"bit test version", b"bit test RES0", b"byte read",
-                     b"word read", b"stored read", b"masked read", b"other read"):
+                     b"word read", b"stored read", b"masked read", b"other read", b"long move to register",
+                     b"long move to memory", b"MOVEM", b"compare", b"logic", b"arithmetic",
+                     b"bit set: next reads flags", b"bit clear: next replaces flags", b"bit change: flags unresolved",
+                     b"arithmetic: flags unresolved", b"logic: next replaces flags", b"arithmetic: next reads flags",
+                     b"masked read: next reads flags"):
             name = b"reset and LEDs: " + form
             record = b"SCT2\nhardware or external input\n" + name + b"\n" + bytes(0x120)
             self.assertIn("table_device\t" + name.decode(), table_lines(0x5f28, record))
