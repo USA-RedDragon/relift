@@ -12,11 +12,55 @@
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_pipe.h"
 #include "tc.h"
+#include "ubo_remap_shaders.h"
 
+#include <relift/settings.h>
+
+/** @brief Observes the actual descriptor write and the destruction of the old backing, not the guest bind call. */
+static struct {
+    PFN_vkUpdateDescriptorSets update;
+    PFN_vkDestroyBuffer destroy;
+    VkBuffer old;
+    VkFence fence;
+    VkBuffer bound[2];
+    uint64_t generation[2];
+    unsigned frame, binds[2], destroys;
+    VkResult fence_at_destroy;
+    uint64_t retired;
+} remap_probe;
+
+static void VKAPI_PTR remap_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *writes,
+                                    uint32_t copies, const VkCopyDescriptorSet *copy)
+{
+    unsigned f = remap_probe.frame;
+    for (uint32_t i = 0; i < n; i++)
+        if (f < 2 && writes[i].dstBinding == USER_BINDINGS &&
+            writes[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && writes[i].pBufferInfo) {
+            remap_probe.bound[f] = writes[i].pBufferInfo->buffer;
+            remap_probe.generation[f] = nvn_pool_generation();
+            remap_probe.binds[f]++;
+        }
+    remap_probe.update(dev, n, writes, copies, copy);
+}
+
+static void VKAPI_PTR remap_destroy(VkDevice dev, VkBuffer buf, const VkAllocationCallbacks *alloc)
+{
+    if (buf == remap_probe.old) {
+        remap_probe.destroys++;
+        remap_probe.fence_at_destroy = remap_probe.fence ? VK(vkGetFenceStatus)(dev, remap_probe.fence) : VK_NOT_READY;
+        remap_probe.retired = nvn_vk_finished();
+    }
+    remap_probe.destroy(dev, buf, alloc);
+}
+
+#include <errno.h>
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -309,6 +353,245 @@ static void rectz_setup(rl_ctx *c, replay *out, uint64_t *counter)
     st.depth = (rt){ .v = dv, .layers = 1, .view = dv->view, .format = dv->format };
     *out = r;
     *counter = at;
+}
+
+static bool remap_spv(replay *r, const char *dir, uint64_t code, unsigned stage, char path[640])
+{
+    static const uint8_t bra[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    char key[65];
+    uint64_t length;
+    rl_st32(t_mem(), code, 1u | 4u << 5 | (stage ? 5u : 1u) << 10);
+    memcpy(t_mem() + code + 0x80, bra, sizeof bra);
+    if (!nvn_shader_key(r->mem, code, key, &length) || snprintf(path, 640, "%s/%s.spv", dir, key) >= 640)
+        return false;
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return false;
+    size_t n = stage ? sizeof remap_frag : sizeof remap_vert;
+    bool ok = fwrite(stage ? remap_frag : remap_vert, 1, n, f) == n;
+    r->st->code[stage] = code;
+    return fclose(f) == 0 && ok;
+}
+
+static bool remap_page(rl_ctx *c, uint64_t req, uint64_t virt, uint64_t phys)
+{
+    const uint64_t request[5] = { phys, 0, 0, 0x10000, 0x100 };
+    memcpy(t_mem() + req, request, sizeof request);
+    c->x[0] = virt;
+    c->x[1] = 1;
+    c->x[2] = req;
+    c->x[30] = 0x7000000;
+    return nvnh_nvnMemoryPoolMapVirtual(c, t_mem()) == c->x[30] && c->x[0] == 1;
+}
+
+typedef struct finalize_gate {
+    VkEvent event;
+    atomic_bool finalized;
+    bool returned_before_signal;
+    VkResult held, release;
+} finalize_gate;
+
+/** @brief Releases the Vulkan event even if pool finalization is blocked inside the driver. */
+static void *release_for_finalize(void *arg)
+{
+    finalize_gate *gate = arg;
+    struct timespec remaining = { 0, 250000000 };
+    while (nanosleep(&remaining, &remaining) != 0 && errno == EINTR)
+        ;
+    gate->returned_before_signal = atomic_load(&gate->finalized);
+    gate->held = VK(vkGetFenceStatus)(g.dev, remap_probe.fence);
+    gate->release = VK(vkSetEvent)(g.dev, gate->event);
+    return NULL;
+}
+
+static void uniform_backing_lifetime(bool virtual)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    CHECK_EQ(setenv("RELIFT_NVN_SUBMIT_THREAD", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    replay r = { 0 };
+    uint64_t at;
+    rectz_setup(c, &r, &at);
+    CHECK(r.st);
+    r.st->depth = (rt){ 0 };
+    const rt first = r.st->color[0];
+    nvn_tex_desc second = first.v->d;
+    second.offset = 0x18000;
+    CHECK(nvn_texture_record(at + 0x400, &second, NULL));
+    vimg *next = nvn_vk_image(&r, at + 0x400);
+    CHECK(next && next != first.v);
+    char dir[PATH_MAX], path[2][640];
+    CHECK(t_mkdtemp(dir, sizeof dir, "ubo-remap-XXXXXX"));
+    CHECK(remap_spv(&r, dir, at + 0x100, 0, path[0]));
+    CHECK(remap_spv(&r, dir, at + 0x200, 1, path[1]));
+    CHECK_EQ(setenv("RELIFT_NVN_SPV_OVERRIDE", dir, 1), 0);
+
+    static const int32_t ints[] = { 7, 0x10000 };
+    static const uint8_t device[] = { 0, 0 };
+    static const struct rl_nvn_layout layout = { .nints = 2, .ints = ints, .int_device = device, .pool_page_info = 1 };
+    rl_nvn_set_layout(&layout);
+    nvn_mirror_keep_force(0);
+    uint64_t heap = at + 0x80000, pa = heap, pb = heap + 0x100, virt = heap + 0x200, req = heap + 0x300;
+    uint64_t sa = (heap + 0x1ffff) & ~0xffffull, sb = sa + 0x10000;
+    memcpy(t_mem() + sa, (float[]){ 1, 0, 0, 1 }, 16);
+    memcpy(t_mem() + sb, (float[]){ 0, 1, 0, 1 }, 16);
+    CHECK(nvn_pool_make(pa, sa, 0x10000, 0x18c));
+    if (virtual) {
+        CHECK(nvn_pool_make(pb, sb, 0x10000, 0x18c));
+        CHECK(nvn_pool_make(virt, 0, 0x10000, 0x2a1));
+        CHECK(remap_page(c, req, virt, pa));
+    }
+    uint64_t gpu = nvn_pool_gpu(virtual ? virt : pa);
+    CHECK(gpu && nvn_gpu_guest(gpu) == sa);
+    nvn_lock();
+    bool staged = nvn_mirror_sync(&r, false) && nvn_vk_flush(&r);
+    nvn_unlock();
+    CHECK(staged);
+    void *buf[2] = { 0 };
+    uint64_t off;
+    CHECK(nvn_guest_buffer(sa, 0x10000, &buf[0], &off));
+    if (virtual) {
+        CHECK(nvn_guest_buffer(sb, 0x10000, &buf[1], &off));
+        CHECK(buf[0] != buf[1]);
+    }
+    nvn_cmd bind = { .op = NVN_CMD_BIND_UNIFORM_BUFFER, .x = { 0, 1, 0, gpu, 0x10000 } };
+    const nvn_cmd draw = { .op = NVN_CMD_DRAW_ARRAYS, .x = { 0, NVN_DRAW_TRIANGLES, 0, 3 } };
+    VkEvent event;
+    const VkEventCreateInfo ei = { .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO };
+    CHECK_EQ(VK(vkCreateEvent)(g.dev, &ei, NULL, &event), VK_SUCCESS);
+    memset(&remap_probe, 0, sizeof remap_probe);
+    remap_probe.old = buf[0];
+    remap_probe.update = (PFN_vkUpdateDescriptorSets)g.fns.f[VKG_vkUpdateDescriptorSets];
+    remap_probe.destroy = (PFN_vkDestroyBuffer)g.fns.f[VKG_vkDestroyBuffer];
+    g.fns.f[VKG_vkUpdateDescriptorSets] = (PFN_vkVoidFunction)remap_update;
+    g.fns.f[VKG_vkDestroyBuffer] = (PFN_vkVoidFunction)remap_destroy;
+
+    uint64_t base = nvn_vk_submitted(), submit[2] = { 0 }, generation[2] = { 0 };
+    VkResult held[2] = { VK_ERROR_UNKNOWN, VK_ERROR_UNKNOWN };
+    nvn_lock();
+    bool ok = nvn_vk_begin(&r);
+    if (ok) {
+        nvn_vk_command_note();
+        VK(vkCmdWaitEvents)(g.cb, 1, &event, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                            0, NULL, 0, NULL, 0, NULL);
+        ok = nvn_draw_cmd(&r, &bind) == RL_OK && nvn_draw_cmd(&r, &draw) == RL_OK;
+    }
+    if (ok) {
+        remap_probe.fence = g.fence;
+        generation[0] = nvn_pool_generation();
+        ok = nvn_vk_submit(&r);
+        submit[0] = nvn_vk_submitted();
+        held[0] = VK(vkGetFenceStatus)(g.dev, remap_probe.fence);
+    }
+    nvn_unlock();
+    uint64_t finalized = 0;
+    unsigned early = remap_probe.destroys;
+    finalize_gate gate = { .event = event, .held = VK_ERROR_UNKNOWN, .release = VK_ERROR_UNKNOWN };
+    if (virtual) {
+        ok = ok && remap_page(c, req, virt, pb) && nvn_pool_gpu(virt) == gpu && nvn_gpu_guest(gpu) == sb;
+    } else if (ok) {
+        pthread_t release_thread;
+        bool started = pthread_create(&release_thread, NULL, release_for_finalize, &gate) == 0;
+        if (started) {
+            c->x[0] = pa;
+            c->x[30] = 0x7000000;
+            finalized = nvnh_nvnMemoryPoolFinalize(c, r.mem);
+            atomic_store(&gate.finalized, true);
+            pthread_join(release_thread, NULL);
+            held[1] = gate.held;
+            nvn_lock();
+            ok = nvn_vk_settle();
+            nvn_unlock();
+        }
+        ok = started && ok;
+        if (ok) {
+            memcpy(t_mem() + sa, (float[]){ 0, 1, 0, 1 }, 16);
+            ok = nvn_pool_make(pa, sa, 0x10000, 0x18c);
+            bind.x[3] = nvn_pool_gpu(pa);
+            ok = ok && bind.x[3] && nvn_gpu_guest(bind.x[3]) == sa;
+            nvn_lock();
+            ok = ok && nvn_mirror_sync(&r, false) && nvn_vk_flush(&r);
+            nvn_unlock();
+            ok = ok && nvn_guest_buffer(sa, 0x10000, &buf[1], &off);
+        }
+    }
+    uint64_t second_base = nvn_vk_submitted();
+    nvn_lock();
+    if (ok) {
+        remap_probe.frame = 1;
+        r.st->color[0] = (rt){ .v = next, .layers = 1, .view = next->view, .format = next->format };
+        ok = nvn_draw_cmd(&r, &bind) == RL_OK && nvn_draw_cmd(&r, &draw) == RL_OK;
+        generation[1] = nvn_pool_generation();
+        ok = ok && nvn_vk_submit(&r);
+        submit[1] = nvn_vk_submitted();
+        if (virtual)
+            held[1] = VK(vkGetFenceStatus)(g.dev, remap_probe.fence);
+    }
+    if (virtual)
+        early = remap_probe.destroys;
+    VkResult release = gate.release == VK_SUCCESS ? gate.release : VK(vkSetEvent)(g.dev, event);
+    bool settled = nvn_vk_settle();
+    VK(vkDestroyEvent)(g.dev, event, NULL);
+    nvn_unlock();
+    remap_probe.frame = 2;
+    if (virtual) {
+        c->x[0] = pa;
+        finalized = nvnh_nvnMemoryPoolFinalize(c, r.mem);
+    }
+    g.fns.f[VKG_vkDestroyBuffer] = (PFN_vkVoidFunction)remap_probe.destroy;
+    g.fns.f[VKG_vkUpdateDescriptorSets] = (PFN_vkVoidFunction)remap_probe.update;
+
+    CHECK(ok && settled);
+    CHECK_EQ(release, VK_SUCCESS);
+    CHECK_EQ(submit[0], base + 1);
+    CHECK_EQ(submit[1], second_base + 1);
+    if (virtual)
+        CHECK_EQ(second_base, base + 1);
+    else
+        CHECK(!gate.returned_before_signal);
+    CHECK_EQ(held[0], VK_NOT_READY);
+    CHECK_EQ(held[1], VK_NOT_READY);
+    CHECK_EQ(early, 0);
+    CHECK_EQ(finalized, c->x[30]);
+    CHECK_EQ(remap_probe.destroys, 1);
+    CHECK_EQ(remap_probe.fence_at_destroy, VK_SUCCESS);
+    if (virtual)
+        CHECK(remap_probe.retired >= submit[0]);
+    CHECK(generation[0] < generation[1]);
+    for (unsigned f = 0; f < 2; f++) {
+        CHECK_EQ(remap_probe.binds[f], 1);
+        CHECK(remap_probe.bound[f] == buf[f]);
+        CHECK_EQ(remap_probe.generation[f], generation[f]);
+    }
+    nvn_lock();
+    uint8_t *px[2] = { nvn_vk_read_rgba8(&r, first.v), nvn_vk_read_rgba8(&r, next) };
+    nvn_unlock();
+    const uint32_t old_color = getenv("RELIFT_TEST_WRONG_UBO_COLOR") ? 0xff00ff00u : 0xff0000ffu;
+    bool pixels = px[0] && px[1];
+    for (unsigned i = 0; pixels && i < 64; i++)
+        pixels = rl_ld32(px[0], 4 * i) == old_color && rl_ld32(px[1], 4 * i) == 0xff00ff00u;
+    free(px[0]);
+    free(px[1]);
+    unsetenv("RELIFT_NVN_SPV_OVERRIDE");
+    CHECK_EQ(remove(path[0]), 0);
+    CHECK_EQ(remove(path[1]), 0);
+    CHECK_EQ(rmdir(dir), 0);
+    CHECK(pixels);
+    t_note("  UBO bind generations %llu/%llu, submit batches %llu/%llu, one destroy at retirement %llu\n",
+           (unsigned long long)generation[0], (unsigned long long)generation[1], (unsigned long long)submit[0],
+           (unsigned long long)submit[1], (unsigned long long)remap_probe.retired);
+}
+
+TEST(nvn_inflight_uniform_draw_keeps_its_backing_across_virtual_remap)
+{
+    uniform_backing_lifetime(true);
+}
+
+TEST(nvn_pool_finalize_waits_for_the_old_uniform_draw_before_reuse)
+{
+    uniform_backing_lifetime(false);
 }
 
 TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
