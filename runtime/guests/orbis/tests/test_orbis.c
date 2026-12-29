@@ -5734,6 +5734,12 @@ static void submit_graphics(enum graphics_feature feature)
             fprintf(stderr, "%s", out);
         CHECK(rc == 33 || (rc > 0 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric")));
         fprintf(stderr, "projected sample: %s\n", rc == 33 ? "256 pixels and padding matched" : "device refusal");
+        uint32_t early = 0x10;
+        memcpy(regs + sizeof state + (10 * 3 + 2) * 4, &early, sizeof early);
+        int early_rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(early_rc == rc);
+        CHECK(early_rc == 33 || strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+        fprintf(stderr, "projected early Z: %s\n", early_rc == 33 ? "256 pixels and padding matched" : "device refusal");
         state[13] |= 1u << 16;
         memcpy(regs, state, sizeof state);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PS projected sample requires one level"));

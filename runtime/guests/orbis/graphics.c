@@ -299,6 +299,12 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
         { 0xA1B8, ~(1u << 24), "SPI_BARYC_CNTL" },
         { 0xA1C4, UINT32_MAX, "SPI_SHADER_Z_FORMAT" },
     };
+    unsigned ps = pair->pixel->requirements;
+    unsigned multiplier = RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
+    unsigned sample = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
+    bool early = !kill && (ps == multiplier || ps == sample) && pair->pixel->color_format == 4 &&
+                 !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
+    unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
         if (reg == 0xA010 && !(rl_orbis_pm4_reg(p, 0xA200) & 2))
@@ -308,7 +314,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
             if (!i || fields[i - 1].reg != reg)
                 issue(pair, "unwritten discard state");
             issue(pair, fields[i].name);
-        } else if ((rl_orbis_pm4_reg(p, reg) ^ (kill && reg == 0xA203 ? 0x40u : 0)) & fields[i].mask) {
+        } else if ((rl_orbis_pm4_reg(p, reg) ^ (reg == 0xA203 ? shader : 0)) & fields[i].mask) {
             issue(pair, fields[i].name);
         }
     }

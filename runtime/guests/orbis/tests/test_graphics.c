@@ -291,6 +291,22 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA1C5, 4);
     set(p, 0xA1B8, 0);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    set(p, 0xA203, 0x10);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    set(p, 0xA200, 2);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "DB_DEPTH_CONTROL.Z_ENABLE"));
+    set(p, 0xA200, 0);
+    const struct { uint32_t value; const char *field; } order[] = {
+        { 0x20, "Z_ORDER" }, { 0x30, "Z_ORDER" }, { 0x11, "Z_EXPORT_ENABLE" }, { 0x50, "KILL_ENABLE" },
+        { 0x210, "EXEC_ON_HIER_FAIL" }, { 0x410, "EXEC_ON_NOOP" }, { 0x1010, "DEPTH_BEFORE_SHADER" },
+    };
+    for (unsigned i = 0; i < sizeof order / sizeof *order; i++) {
+        set(p, 0xA203, order[i].value);
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, order[i].field));
+    }
+    set(p, 0xA203, 0);
     set(p, 0x2C0A, 0x2C0000);
     CHECK(rl_orbis_graphics_select(&program, p, &pair));
     catalog[0].dx10_clamp_key = 2;
