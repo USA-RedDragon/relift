@@ -8,6 +8,11 @@ fn eventfd_blocking_matches_linux() {
 }
 
 #[test]
+fn timerfd_close_rescans_poll_but_preserves_read() {
+    check_static("timer-close", include_bytes!("timer-close.c"), "-mno-sse");
+}
+
+#[test]
 fn timerfd_aliases_survive_exec() {
     check_static("timer-exec", include_bytes!("timer-exec.c"), "-mno-sse");
 }

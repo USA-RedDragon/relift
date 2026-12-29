@@ -536,6 +536,21 @@ void lx_io_fork_child(void)
     }
 }
 
+static void release_io(io_scope *scope)
+{
+    if (!scope || !scope->one)
+        return;
+    lx_mutex_lock(&lx_big);
+    unpin(scope->first, scope->one);
+    if (scope->many)
+        for (int fd = 0; fd < LX_MAX_FDS; fd++)
+            if (scope->many[fd])
+                unpin(fd, scope->many[fd]);
+    lx_mutex_unlock(&lx_big);
+    free(scope->many);
+    *scope = (io_scope){ .first = -1, .oom = scope->oom };
+}
+
 int64_t lx_io_call(lx_sys_fn *fn, rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     io_scope scope = { .first = -1 };
@@ -543,16 +558,7 @@ int64_t lx_io_call(lx_sys_fn *fn, rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     current_io = &scope;
     int64_t result = fn(c, mem, a);
     current_io = outer;
-    if (scope.one) {
-        lx_mutex_lock(&lx_big);
-        unpin(scope.first, scope.one);
-        if (scope.many)
-            for (int fd = 0; fd < LX_MAX_FDS; fd++)
-                if (scope.many[fd])
-                    unpin(fd, scope.many[fd]);
-        lx_mutex_unlock(&lx_big);
-        free(scope.many);
-    }
+    release_io(&scope);
     return scope.oom ? -L_ENOMEM : result;
 }
 
@@ -3424,6 +3430,7 @@ static int64_t poll_run(uint64_t fds_addr, uint64_t n, int64_t timeout)
             w = lx_wait(-1, 0, left < 0 || left > 1000000 ? 1000000 : left);
         if (w == -L_EINTR)
             return -L_ERESTARTNOHAND;
+        release_io(current_io);
     }
     lx_order_n(p, "w2h", n);
     if (!lx_put(fds_addr, p, n * 8))
