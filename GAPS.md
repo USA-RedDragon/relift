@@ -1210,7 +1210,7 @@ Use only authored clients. Record request and reply words, event state, and any 
 | `http:C:0x001B`, `http:C:0x0020` | On a local loopback server, force a timeout and a short chunk; separate chunk length from total response availability and verify canaries. |
 | `dlp:SRVR:0x0001`, `0x000B`, `0x000F` | Vary the documented inputs independently in an authored local session and record validation order and reply translation/count without joining an outside peer. |
 | `boss:U:0x000B`, `0x000E`, `0x0027`, `0x0028`, `0x002D` | Probe absent and initialized synthetic local tasks and records, short outputs, and pagination and canaries at a nonzero start index. |
-| `fs:USER:0x085A`, `fs:USER:0x085B` | On a read-only synthetic archive, determine initial priority, valid range, invalid-handle behavior and whether a second archive handle shares the priority. |
+| `fs:USER:0x085A`, `fs:USER:0x085B` | On a read-only synthetic archive, record the initial priority, literal reply headers and Results for invalid and closed handles, and accepted range using 0, 0x3F, 0x40 and 0xFFFFFFFF. Compare two archive handles and two FS sessions, then close and reopen. Measure whether priority affects ordering on an independently blocked synthetic I/O pair. |
 | `fs:USER:File:0x0C01` | Check oversized requests, the result at and beyond logical end of file, and whether a subfile view limits availability to its own bounds. |
 
 #### I/O blocks visible to applications (check first)

@@ -93,6 +93,7 @@ ipc	partial	APT:U:0x0051	direct-launch absent argument with bounded static outpu
 ipc	partial	APT:U:0x0044	without game.font the shared font is relift's own, Latin only (printable ASCII, Latin-1 and a few punctuation marks); CJK, Greek, Cyrillic and the button symbols map to its replacement glyph and need the user's own font dump (game.font)
 ipc	partial	fs:USER:0x0803 fs:USER:0x080C	the RomFS, SD card, save data and extra data archives; any other archive stops with a report
 ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops with a report
+ipc	partial	fs:USER:0x085A fs:USER:0x085B fs:USER:0x0870	canonical empty RomFS probe and explicit per-handle priority; no host scheduling or other archives
 formats	partial	cia.ticket	reads only the title ID for matching with the TMD; other ticket fields and authorization are out of scope
 gpu	partial	pica:0x0047 pica:0x0048 pica:0x0049 pica:0x004A pica:0x004B	User clipping on hosts with shader clip distance when vertex position W is proved to be 1; other W values stop, and exact diagonal boundary coverage is unverified
 gpu	partial	pica:0x0080	2D and cube sampling; projected and shadow textures stop

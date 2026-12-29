@@ -94,7 +94,8 @@ typedef struct fs_archive {
     uint64_t handle;
     char root[PATH_MAX];
     rl_save_mount *mount;
-    bool read_only;
+    bool read_only, priority_set;
+    uint32_t priority;
 } fs_archive;
 
 static struct {
@@ -1662,6 +1663,41 @@ static int fs_set_priority(ctr_call *k)
 static int fs_get_priority(ctr_call *k) { return word(k, F.priority); }
 
 /// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0821 fs:USER:0x082E fs:USER:0x0849 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
+/// coverage: 3ds/ipc fs:USER:0x0870 fs:USER:0x085A fs:USER:0x085B
+static int fs_archive_query(ctr_call *k)
+{
+    if (k->r.id == 0x0870) {
+        uint32_t addr = 0, size = 0;
+        uint8_t empty = 1;
+        if (k->cmd[0] != 0x087000C2u || k->cmd[1] != AR_ROMFS || k->cmd[2] != PATH_EMPTY ||
+            k->cmd[3] != 1 || !ctr_in_static(k, 0, &addr, &size) || size != 1 ||
+            !ctr_read(addr, &empty, 1) || empty)
+            return ctr_unsupported(k, "CheckArchive only supports the canonical empty RomFS path");
+        if (!g_romfs[0])
+            return ctr_reply(k, FS_NOT_FOUND, 1);
+        int fd = open(g_romfs, O_RDONLY | O_BINARY);
+        if (fd < 0)
+            return ctr_unsupported(k, "CheckArchive cannot verify the staged RomFS");
+        close(fd);
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    bool set = k->r.id == 0x085A;
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, set ? 3 : 2, 0))
+        return ctr_unsupported(k, "expected an archive handle and canonical priority IPC");
+    fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
+    if (!a || a->id != AR_ROMFS)
+        return ctr_unsupported(k, "priority outside a verified RomFS archive handle");
+    if (set) {
+        a->priority = k->cmd[3];
+        a->priority_set = true;
+        return ctr_reply(k, CTR_OK, 1);
+    }
+    if (!a->priority_set)
+        return ctr_unsupported(k, "unset RomFS archive priority");
+    k->cmd[2] = a->priority;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
 static const ctr_cmd fs_cmds[] = {
     { 0x0801, "Initialize", ok },
     { 0x0802, "OpenFile", fs_open_file },
@@ -1688,9 +1724,12 @@ static const ctr_cmd fs_cmds[] = {
     { 0x0849, "GetArchiveResource", fs_archive_resource },
     { 0x0851, "CreateExtSaveData", fs_create_ext_save_data },
     { 0x0852, "DeleteExtSaveData", fs_delete_ext_save_data },
+    { 0x085A, "SetArchivePriority", fs_archive_query },
+    { 0x085B, "GetArchivePriority", fs_archive_query },
     { 0x0861, "InitializeWithSdkVersion", ok },
     { 0x0862, "SetPriority", fs_set_priority },
     { 0x0863, "GetPriority", fs_get_priority },
+    { 0x0870, "CheckArchive", fs_archive_query },
 };
 
 static int fs_dispatch(rl_ctx *c, ctr_session *s, uint32_t *cmd)

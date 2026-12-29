@@ -1643,6 +1643,143 @@ fn a_lifted_3dsx_queries_foreground_applet_registration() {
     assert!(out.status.success(), "{stdout}\n{stderr}");
 }
 
+fn fs_archive_query_probe() -> Vec<u8> {
+    let mut d = Data::default();
+    let srv = d.put(b"srv:\0");
+    let name = name_words("fs:USER");
+    let open = d.words(&[0x0005_0100, name[0], name[1], 7, 0]);
+    let ready = d.put(b"FS READY\n");
+    let done = d.put(b"FS ARCH  OK\n");
+    let mut a = Asm::default();
+    a.emit(0xE3A0_4601);
+    a.emit(0xE384_4A01);
+    a.emit(0xEE1D_5F70);
+    a.ldr(1, 4, d.slot(srv));
+    a.svc(0x2D);
+    a.emit(0xE1A0_6001);
+    a.send(6, d.slot(open), 5);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(7, 5, 0x8C);
+    let init = d.words(&[0x0801_0002, 0x20, 0]);
+    a.send(7, d.slot(init), 3);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    let empty = d.put(&[0]);
+    let open_archive = d.words(&[0x080C_00C2, 3, 1, 1, sdesc(1, 0), empty]);
+    a.send(7, d.slot(open_archive), 6);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(8, 5, 0x88);
+    a.ldr(9, 5, 0x8C);
+    a.ldr(0, 4, d.slot(ready));
+    a.mov(1, 9);
+    a.svc(0x3D);
+    let check = d.words(&[0x0870_00C2, 3, 1, 1, sdesc(1, 0), empty]);
+    a.send(7, d.slot(check), 6);
+    check_reply_word(&mut a, &mut d, 0, 0x0870_0040);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.send(7, d.slot(open_archive), 6);
+    check_reply_word(&mut a, &mut d, 4, 0);
+    a.ldr(10, 5, 0x88);
+    a.ldr(11, 5, 0x8C);
+    a.emit(0xE288_0001);
+    a.emit(0xE150_000A);
+    a.branch(1, false, "fail");
+    for (lo, hi, priority) in [(8, 9, 0x21), (10, 11, 0x36)] {
+        let set = d.words(&[0x085A_00C0, 0, 0, priority]);
+        a.ldr(1, 4, d.slot(set));
+        a.str(lo, 1, 4);
+        a.str(hi, 1, 8);
+        a.send(7, d.slot(set), 4);
+        check_reply_word(&mut a, &mut d, 0, 0x085A_0040);
+        check_reply_word(&mut a, &mut d, 4, 0);
+    }
+    for (lo, hi, priority) in [(8, 9, 0x21), (10, 11, 0x36)] {
+        let get = d.words(&[0x085B_0080, 0, 0]);
+        a.ldr(1, 4, d.slot(get));
+        a.str(lo, 1, 4);
+        a.str(hi, 1, 8);
+        a.send(7, d.slot(get), 3);
+        check_reply_word(&mut a, &mut d, 0, 0x085B_0080);
+        check_reply_word(&mut a, &mut d, 4, 0);
+        check_reply_word(&mut a, &mut d, 8, priority);
+    }
+    a.ldr(0, 4, d.slot(done));
+    a.mov(1, 12);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("fail");
+    a.mov(0, 1);
+    a.svc(0x3C);
+    a.label("send");
+    a.emit(0xE285_3080);
+    a.label("copy");
+    a.emit(0xE491_C004);
+    a.emit(0xE483_C004);
+    a.emit(0xE252_2001);
+    a.branch(1, false, "copy");
+    a.svc(0x32);
+    a.emit(0xE12F_FF1E);
+    d.align();
+    x3dsx(&X3dsxSpec {
+        code: a.finish(),
+        data: d
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect(),
+        romfs: Some(romfs_level3(&[("owned", vec![0xA5])])),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_lifted_3dsx_checks_and_prioritizes_romfs_archives() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("3ds-fs-archive-query");
+    let project = root.join("probe");
+    std::fs::create_dir_all(&project).expect("create project");
+    let image = root.join("probe.3dsx");
+    relift_cache::write_if_changed(&image, &fs_archive_query_probe())
+        .expect("write authored fixture");
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().expect("cache path");
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            cache_arg,
+            "import",
+            image.to_str().expect("input path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", cache_arg, "-j", "1", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains(", 0 not lifted"),
+        "{err}"
+    );
+    let host = cache.join("projects/probe/build/host");
+    let out = relift_proc::command(host.join(format!("probe{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--debug-out", "-"])
+        .output()
+        .expect("run lifted FS archive query probe");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("FS READY"), "{stdout}\n{stderr}");
+    assert!(stdout.contains("FS ARCH  OK"), "{stdout}\n{stderr}");
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+}
+
 fn romfs_bucket_probe(romfs: Vec<u8>) -> Vec<u8> {
     let mut d = Data::default();
     let port = d.put(b"srv:\0");
