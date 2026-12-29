@@ -10605,6 +10605,40 @@ static const rtc_unit_case rtc_units[] = {
     { "sceRtcTickAddWeeks", "gI4t194c2W8", UINT64_C(604800000000), true },
 };
 
+static int rtc_measured_child(void *arg)
+{
+    (void)arg;
+    g_c = boot(NULL);
+    if (!g_c || unsetenv("RELIFT_ORBIS_ASSUME"))
+        return 90;
+    for (unsigned i = 0; i < 2; ++i)
+        if (H0("sceRtcGetTickResolution") != 1000000)
+            return 91;
+    const uint64_t base = UINT64_C(62135596800000000);
+    const uint64_t counts[] = { 0, 1, UINT64_MAX, 1, UINT64_C(0x100000001) };
+    for (size_t i = 1; i < sizeof rtc_units / sizeof *rtc_units; ++i) {
+        const rtc_unit_case *u = &rtc_units[i];
+        for (unsigned j = 0; j < 5; ++j) {
+            uint64_t expected[] = { UINT64_MAX, base, 0xaaaa, 0x5555, UINT64_MAX }, actual[5];
+            if (!rl_orbis_write(DATA, expected, sizeof expected))
+                return 92;
+            const unsigned dst = j == 3 ? 1 : 3;
+            const uint64_t count = j == 4 && u->narrow ? 1 : counts[j];
+            expected[dst] = base + count * u->scale;
+            if (H3(u->name, DATA + dst * 8, DATA + 8, counts[j]) ||
+                !rl_orbis_read(DATA, actual, sizeof actual) || memcmp(expected, actual, sizeof actual))
+                return 93;
+        }
+    }
+    return 0;
+}
+
+TEST(orbis_ps4_rtc_measured_without_assumptions)
+{
+    char out[8192];
+    CHECK_EQ(in_child(rtc_measured_child, NULL, out, sizeof out), 0);
+}
+
 static int rtc_units_child(void *arg)
 {
     const unsigned mode = *(unsigned *)arg;
@@ -10613,7 +10647,7 @@ static int rtc_units_child(void *arg)
         return 90;
     for (size_t i = 0; i < sizeof rtc_units / sizeof *rtc_units; ++i) {
         const rtc_unit_case *u = &rtc_units[i];
-        if (mode && setenv("RELIFT_ORBIS_ASSUME", mode == 1 ? "sceRtcGetTickResolutionX" : u->name, 1))
+        if (mode && setenv("RELIFT_ORBIS_ASSUME", mode == 1 ? "sceRtcTickAddDaysX" : u->name, 1))
             return 91;
         if (!u->scale) {
             if (H0(u->name) != 1000000)
@@ -10667,7 +10701,7 @@ TEST(orbis_ps4_rtc_fixed_units)
         const int rc = in_child(rtc_units_child, &mode, out, sizeof out);
         CHECK_EQ(rc, mode == 2 ? 0 : 70);
         if (mode != 2)
-            CHECK(strstr(out, mode < 2 ? "sceRtcGetTickResolution" : "sceRtcTickAddDays") != NULL);
+            CHECK(strstr(out, "sceRtcTickAddDays") != NULL);
     }
 }
 

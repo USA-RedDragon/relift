@@ -32,24 +32,20 @@ static unsigned days_in_month(unsigned y, unsigned m)
     return lengths[m - 1] + (m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
 }
 
-static void rtc_assume_unit(const rl_orbis_call *k, const char *api)
-{
-    if (!rl_orbis_local_control(api))
-        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "PS4 tick unit needs an exact RELIFT_ORBIS_ASSUME entry");
-}
-
 uint64_t h_sceRtcGetTickResolution(rl_orbis_call *k)
 {
-    rtc_assume_unit(k, "sceRtcGetTickResolution");
+    (void)k;
     return RTC_USEC;
 }
 
 static uint64_t rtc_add_unit(const rl_orbis_call *k, const char *api, uint64_t scale, int64_t count)
 {
-    rtc_assume_unit(k, api);
     const uint64_t dst = k->a[0], src = k->a[1];
-    if (!dst || !src)
+    if (!dst || !src) {
+        if (!rl_orbis_local_control(api))
+            rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "null tick operand needs an exact RELIFT_ORBIS_ASSUME entry");
         return RTC_POINTER;
+    }
     uint64_t tick;
     if (((dst | src) & 7) || !rl_orbis_guest_accessible(dst, sizeof tick, RL_VM_W) ||
         !rl_orbis_guest_accessible(src, sizeof tick, RL_VM_R) || !rl_orbis_read(src, &tick, sizeof tick))
