@@ -806,8 +806,11 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
 static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
-    if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP)
-        rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE");
+    uint32_t output = rl_orbis_pm4_reg(p, 0xA29B);
+    if (primitive > RL_ORBIS_PRIM_TRIANGLE_STRIP && !(primitive == RL_ORBIS_PRIM_RECTANGLES && output == 3))
+        rl_orbis_pm4_fail(p, k, "unsupported VGT_PRIMITIVE_TYPE %u/%u", primitive, output);
+    if (primitive == RL_ORBIS_PRIM_RECTANGLES && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3))
+        rl_orbis_pm4_fail(p, k, "rectangle requires AUTO triples: opcode %#x count %u", d->opcode, d->count);
     raster(p, k, &d->raster, 0);
     attachments(p, k, d);
     if ((rl_orbis_pm4_reg(p, 0xA205) & 0x3800u) && (!d->depth.test || d->depth.image.bytes_per_pixel != 4))

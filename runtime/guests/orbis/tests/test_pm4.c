@@ -341,6 +341,43 @@ TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_rectangle_pair)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(0x7A, 2), 0x10000242, 4,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x29B, 2,
+        hdr(0x2F, 1), 1,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 1);
+    CHECK_EQ(s.draw.primitive, RL_ORBIS_PRIM_TRIANGLES);
+    g_mem[2] = 7;
+    g_mem[5] = 3;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 2);
+    CHECK_EQ(s.draw.primitive, 7);
+    CHECK_EQ(s.draw.count, 3);
+    const uint32_t other[][2] = { { 7, 2 }, { 17, 3 }, { 7, 0x103 }, { 0x107, 3 } };
+    for (unsigned i = 0; i < sizeof other / sizeof *other; ++i) {
+        g_mem[2] = other[i][0];
+        g_mem[5] = other[i][1];
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+        CHECK(strstr(p->error, "unsupported VGT_PRIMITIVE_TYPE") != NULL);
+    }
+    g_mem[2] = 7;
+    g_mem[5] = 3;
+    g_mem[9] = 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "rectangle requires") != NULL);
+    CHECK_EQ(s.draws, 2);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_direct_draws_decode_input_assembly)
 {
     seen s = { 0 };
@@ -576,6 +613,147 @@ TEST(pm4_gfx10_attachment_state_at_draw)
     g_mem[11] = 255;
     CHECK(!rl_orbis_pm4_run(p, BASE, count));
     CHECK(strstr(p->error, "attachment address overflow") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+#include "rectangle.vert.inc"
+#include "rectangle.frag.inc"
+
+static bool rectangle_write(uint64_t addr, const void *src, size_t n)
+{
+    if (addr < BASE || addr - BASE > sizeof g_mem || n > sizeof g_mem - (addr - BASE))
+        return false;
+    memcpy((uint8_t *)g_mem + (addr - BASE), src, n);
+    return true;
+}
+
+static float rectangle_sample(unsigned word)
+{
+    float value;
+    memcpy(&value, &g_mem[word], sizeof value);
+    return value;
+}
+
+TEST(pm4_gfx10_rectangle_pixels)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    uint32_t abi[2][36] = { { 0 } };
+    rl_orbis_draw_programs programs = { rect_vert, rect_frag, sizeof rect_vert, sizeof rect_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 0x4444 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t bytes = i < 2 ? 8 : 4;
+        d.color[i].image = (rl_orbis_attachment){ BASE + 8192 * i, 32, 32, 32 * bytes, bytes, 0, 0, 32 };
+        d.color[i].format = i < 2 ? RL_ORBIS_RG32F : RL_ORBIS_R32F;
+        d.color[i].write_mask = i < 2 ? 3 : 1;
+    }
+    d.color[2].blend = true;
+    d.color[2].rgb = (rl_orbis_equation){ 1, 1, 0 };
+    static const unsigned order[][3] = { {0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0} };
+    double peak = 0;
+    for (unsigned n = 0; n < 108; n++) {
+        unsigned shape = n / 36, weight = n / 18 % 2, perm = n / 3 % 6, cull = n % 3;
+        double left = shape == 2 ? -4 : shape == 1 ? 4.5 : 4, top = shape == 1 ? 4.5 : 4;
+        double width = shape == 2 ? 24 : 16;
+        double w = weight ? 4.0 / 3 : 1, h = weight ? 2 : 1;
+        float vertex[3][8] = {
+            { (float)(left / 16 - 1), (float)(1 - top / 16), .5f, 1, 0, 0, 1, .25f },
+            { (float)(((left + width) / 16 - 1) * w), (float)((1 - top / 16) * w), (float)(w / 2), (float)w, 1, 0, 0, .5f },
+            { (float)((left / 16 - 1) * h), (float)(-top / 16 * h), (float)(h / 2), (float)h, 0, 1, 0, 1 },
+        };
+        for (unsigned j = 0; j < 3; j++)
+            memcpy(abi[0] + 8 * j, vertex[order[perm][j]], sizeof vertex[0]);
+        d.raster.cull_back = cull == 1;
+        d.raster.cull_front = cull == 2;
+        bool front = perm == 1 || perm == 2 || perm == 5;
+        bool culled = cull == (front ? 2u : 1u);
+        memset(g_mem, 0, sizeof g_mem);
+        if (!rl_orbis_draw_execute(&programs, p, &k, &d)) {
+            if (!n && strstr(p->error, "rectangle requires geometryShader and stage stores")) {
+                t_skip("rectangle requires geometryShader and stage stores");
+                rl_orbis_pm4_free(p);
+                return;
+            }
+            fprintf(stderr, "rectangle case %u: %s\n", n, p->error);
+            CHECK(false);
+        }
+        for (unsigned i = 0; i < 1024; i++) {
+            double u = (i % 32 + .5 - left) / width, v = (i / 32 + .5 - top) / 16;
+            bool covered = !culled && u >= 0 && u < 1 && v >= 0 && v < 1;
+            CHECK(rectangle_sample(4096 + i) == (covered ? 1.0f : 0.0f));
+            if (!covered)
+                continue;
+            double a = 1 - u - v, b = u / w, c = v / h;
+            double numerators[] = { b, c, a, a / 4 + b / 2 + c };
+            for (unsigned j = 0; j < 4; j++) {
+                double error = rectangle_sample(2048 * (j / 2) + 2 * i + j % 2) - numerators[j] / (a + b + c);
+                if (error < 0)
+                    error = -error;
+                if (error > peak)
+                    peak = error;
+                CHECK(error <= 1e-5);
+            }
+            CHECK(rectangle_sample(6144 + i) > .49999f && rectangle_sample(6144 + i) < .50001f);
+        }
+    }
+    float valid[][8] = {
+        { -.75f, .75f, .5f, 1, 0, 0, 1, .25f },
+        { .25f, .75f, .5f, 1, 1, 0, 0, .5f },
+        { -.75f, -.25f, .5f, 1, 0, 1, 0, 1 },
+    };
+    d.count = 6;
+    d.instances = 2;
+    d.raster.cull_front = false;
+    memcpy(abi[0], valid, sizeof valid);
+    memset(g_mem, 0, sizeof g_mem);
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    for (unsigned i = 0; i < 1024; i++) {
+        bool inside = i % 32 >= 4 && i % 32 < 20 && i / 32 >= 4 && i / 32 < 20;
+        CHECK(rectangle_sample(4096 + i) == (inside ? 4.0f : 0.0f));
+    }
+    static const char *const reason[] = { "input W", "input W", "fourth W", "fourth W", "skewed", "skewed",
+                                          "provoking 1", "wire 1", "attr 0x400", "ena 0x4", "output 2", "skewed" };
+    for (unsigned i = 0; i < sizeof reason / sizeof *reason; i++) {
+        float corners[4][8] = { { 0 } };
+        memcpy(corners, valid, sizeof valid);
+        if (i < 2)
+            corners[i][3] = -(float)i;
+        else if (i < 4)
+            for (unsigned v = 1; v < 3; v++)
+                for (unsigned c = 0; c < 4; c++)
+                    corners[v][c] *= (i == 2 ? 2 : 4);
+        else if (i == 4)
+            corners[1][1] -= .125f;
+        else if (i == 5)
+            memcpy(corners[1], corners[0], sizeof corners[0]);
+        else if (i == 11)
+            corners[3][1] = .125f;
+        d.raster.provoking_last = i == 6;
+        d.raster.wireframe = i == 7;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA191, (uint32_t[]){ i == 8 ? 0x400 : 0 }, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ i == 9 ? 4 : 2 }, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ i == 10 ? 2 : 3 }, 1));
+        memcpy(abi[0], corners, sizeof corners);
+        memset(g_mem, 0, sizeof g_mem);
+        p->error[0] = 0;
+        CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK(strstr(p->error, reason[i]) != NULL);
+        for (unsigned j = 0; j < WORDS; j++)
+            CHECK_EQ(g_mem[j], 0);
+    }
+    fprintf(stderr, "rectangle: %s 108 cases peak %.10g\n", rl_vkdev()->name, peak);
     rl_orbis_pm4_free(p);
 }
 

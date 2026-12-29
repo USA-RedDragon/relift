@@ -4,6 +4,7 @@
  * memory pointer or device resource survives a completed submission.
  */
 #include "draw.h"
+#include "rectangle.geom.inc"
 #include "graphics.h"
 #include "surface_gfx10.h"
 #include "vkdev.h"
@@ -58,7 +59,7 @@ typedef struct draw_job {
 
 static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds, depth_clamp;
 
-static bool rectangular_lines, provoking_vertex;
+static bool rectangular_lines, provoking_vertex, geometry_shader;
 static unsigned draw_features;
 static bool denorm_preserve, denorm_flush, shader_int64, clip_distance, cull_distance;
 
@@ -319,6 +320,9 @@ static bool check_bounds_writes(rl_vkdev_build *b)
 static bool enable_draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
+    size_t geometry = offsetof(VkPhysicalDeviceFeatures, geometryShader) / sizeof(uint32_t);
+    b->want[geometry] = b->have[geometry];
+    geometry_shader = b->have[geometry] != 0;
     size_t full = offsetof(VkPhysicalDeviceFeatures, fullDrawIndexUint32) / sizeof(uint32_t);
     b->want[full] = b->have[full];
     size_t blend = offsetof(VkPhysicalDeviceFeatures, independentBlend) / sizeof(uint32_t);
@@ -532,7 +536,7 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
 }
 
 /** @brief Binding one is either the private texture snapshot or an unused placeholder. */
-static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
+static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle)
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
@@ -563,6 +567,8 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
                 .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                 .stageFlags = i ? VK_SHADER_STAGE_FRAGMENT_BIT : !packed ? VK_SHADER_STAGE_VERTEX_BIT :
                     VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT };
+        if (!i && rectangle)
+            binds[0].stageFlags |= VK_SHADER_STAGE_GEOMETRY_BIT;
         if (i && j->sampler)
             binds[2] = (rlvk_descriptor_set_layout_binding){ .binding = 3, .descriptorCount = 1,
                 .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
@@ -616,7 +622,8 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
 {
     if (!programs->vertex)
         return false;
-    VkPipelineShaderStageCreateInfo stages[2];
+    bool rectangle = d->primitive == RL_ORBIS_PRIM_RECTANGLES;
+    VkPipelineShaderStageCreateInfo stages[3];
     size_t reader = j->waves ? 1 + (size_t)programs->vertex[0] : 0;
     if (j->waves && !rl_vkdev_buf_make(j->v, &j->vertices, (size_t)d->count * 48,
                                        RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, false))
@@ -644,7 +651,15 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     VkSpecializationInfo conversion = { .mapEntryCount = 1, .pMapEntries = &entry,
                                         .dataSize = sizeof unorm8, .pData = &unorm8 };
     stages[1].pSpecializationInfo = &conversion;
-    if (programs->abi && !bind_stages(j, programs->abi))
+    if (rectangle) {
+        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = sizeof rect_geom, .pCode = rect_geom };
+        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
+            return false;
+        stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_GEOMETRY_BIT, .module = j->shader[2], .pName = "main" };
+    }
+    if (programs->abi && !bind_stages(j, programs->abi, rectangle))
         return false;
     VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };
     VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
@@ -725,7 +740,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .stencilTestEnable = d->depth.stencil_test, .front = stencil_state(d->depth.front), .back = stencil_state(d->depth.back),
         .depthBoundsTestEnable = d->depth.bounds, .minDepthBounds = d->depth.bounds_min, .maxDepthBounds = d->depth.bounds_max,
         .depthTestEnable = d->depth.test, .depthWriteEnable = d->depth.write, .depthCompareOp = (VkCompareOp)d->depth.compare };
-    VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = stages,
+    VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = rectangle ? 3 : 2, .pStages = stages,
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &viewport, .pRasterizationState = &rs,
         .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .layout = j->layout, .renderPass = j->pass };
     return !rl_vkdev_result(j->CreateGraphicsPipelines(j->device, 0, 1, &ci, NULL, &j->pipeline));
@@ -1618,7 +1633,7 @@ static void check_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     const rl_orbis_raster *r = &d->raster;
     const rl_orbis_attachment *a = &d->color[0].image;
     bool strip = d->primitive == RL_ORBIS_PRIM_TRIANGLE_STRIP;
-    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES && !strip)
+    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES && !strip && d->primitive != RL_ORBIS_PRIM_RECTANGLES)
         rl_orbis_pm4_fail(p, k, "unsupported primitive");
     if (strip && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)))
         rl_orbis_pm4_fail(p, k, "unsupported NGG triangle strip");
@@ -1751,6 +1766,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
      * any output. PRIM forwards the hardware connectivity unchanged. */
     uint32_t pure = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
     bool independent = ngg && pair->vertex && (pair->vertex->requirements & pure) == pure;
+    if (d->primitive == RL_ORBIS_PRIM_RECTANGLES && !error &&
+        (!independent || !(pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) ||
+         (pair->pixel->requirements & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_LAST_EXTRA_PARAM))))
+        return rl_orbis_pm4_fail(p, k, "rectangle requires NGG perspective PARAM0: VS %#x PS %#x",
+                                 pair->vertex->requirements, pair->pixel->requirements);
     if (ngg && d->instances != 1 && (!independent || !d->instances))
         rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
     if (ngg && pair->vertex) {
@@ -1764,7 +1784,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
-        if (!d->count || d->count % 3 || d->primitive != RL_ORBIS_PRIM_TRIANGLES || d->restart)
+        if (!d->count || d->count % 3 || d->restart ||
+            (d->primitive != RL_ORBIS_PRIM_TRIANGLES && d->primitive != RL_ORBIS_PRIM_RECTANGLES))
             rl_orbis_pm4_fail(p, k, "NGG requires a complete triangle list without restart");
         if (!independent && d->opcode != RL_PM4_DRAW_INDEX_AUTO)
             rl_orbis_pm4_fail(p, k, "NGG indexed vertex reuse or grouping not proven unobservable");
@@ -1987,6 +2008,19 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     const rl_orbis_attachment *z = &d->depth.image;
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
+    if (d->primitive == RL_ORBIS_PRIM_RECTANGLES) {
+        uint32_t out = rl_orbis_pm4_reg(p, 0xA29B), ena = rl_orbis_pm4_reg(p, 0xA1B3);
+        uint32_t addr = rl_orbis_pm4_reg(p, 0xA1B4), attr = rl_orbis_pm4_reg(p, 0xA191);
+        if (!(rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) || !pair->abi || pair->packed_wave || out != 3 ||
+            d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3 || !d->instances || d->restart)
+            return rl_orbis_pm4_fail(p, k, "rectangle requires NGG AUTO 7/3: output %u opcode %#x count %u instances %u",
+                                     out, d->opcode, d->count, d->instances);
+        if (r->wireframe || r->provoking_last || attr || ena != 2 || addr != 2)
+            return rl_orbis_pm4_fail(p, k, "rectangle requires fill and perspective center: wire %u provoking %u attr %#x ena %#x addr %#x",
+                                     r->wireframe, r->provoking_last, attr, ena, addr);
+        if (!geometry_shader || !writable_stages)
+            return rl_orbis_pm4_fail(p, k, "rectangle requires geometryShader and stage stores: %u/%u", geometry_shader, writable_stages);
+    }
     if (d->raster.depth_clamp && !depth_clamp)
         return rl_orbis_pm4_fail(p, k, "PA_CL_CLIP_CNTL.ZCLIP_DISABLE requires depthClamp");
     if (d->depth.bounds && !depth_bounds)
@@ -2155,6 +2189,11 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 rl_vkdev_read_end();
                 if (fault) {
                     destroy(&j->retired);
+                    if (!i && d->primitive == RL_ORBIS_PRIM_RECTANGLES && (fault & 0x07000000u)) {
+                        const char *why = fault & 0x01000000u ? "invalid input W or position" :
+                                          fault & 0x02000000u ? "invalid fourth W or position" : "skewed or degenerate corners";
+                        return rl_orbis_pm4_fail(p, k, "rectangle %s: fault %#x", why, fault);
+                    }
                     if (i && (fault & 0x40000000u))
                         return rl_orbis_pm4_fail(p, k, "fragment quads are not at even origins or not in TL/TR/BL/BR order");
                     return rl_orbis_pm4_fail(p, k, "%s shader fault %#x", i ? "pixel" : "vertex", fault);

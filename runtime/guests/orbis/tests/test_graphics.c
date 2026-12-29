@@ -387,6 +387,31 @@ TEST(orbis_graphics_exact_variants)
     catalog[0].ps_input_addr = 2;
     catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    const rl_orbis_pm4_packet rect_packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    const rl_orbis_pm4_draw rect = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3,
+                                    .primitive = RL_ORBIS_PRIM_RECTANGLES, .color[0].format = RL_ORBIS_RGBA8 };
+    set(p, 0xA29B, 3);
+    for (unsigned i = 0; i < 2; i++) {
+        image[64 * i] ^= 1;
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &rect_packet, &rect));
+        CHECK(strstr(p->error, i ? "no AOT code match: NGG" : "no AOT code match: pixel"));
+        image[64 * i] ^= 1;
+    }
+    const struct { unsigned bit; const char *name; } outputs[] = {
+        { 0, "CLIP_DIST_ENA" }, { 8, "CULL_DIST_ENA" }, { 16, "USE_VTX_POINT_SIZE" },
+        { 18, "USE_VTX_RENDER_TARGET_INDX" }, { 19, "USE_VTX_VIEWPORT_INDX" },
+    };
+    for (unsigned i = 0; i < sizeof outputs / sizeof *outputs; i++) {
+        set(p, 0xA207, 1u << outputs[i].bit);
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &rect_packet, &rect));
+        CHECK(strstr(p->error, outputs[i].name));
+    }
+    p->error[0] = p->detail[0] = 0;
+    set(p, 0xA207, 0);
+    set(p, 0xA29B, 0);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     for (uint32_t bit = 1; bit; bit <<= 1) {
         if (bit == RL_ORBIS_PS_QUAD_CONTROL)
             continue;

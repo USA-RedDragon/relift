@@ -87,6 +87,7 @@ typedef enum rl_orbis_primitive {
     RL_ORBIS_PRIM_TRIANGLES,
     RL_ORBIS_PRIM_TRIANGLE_FAN,
     RL_ORBIS_PRIM_TRIANGLE_STRIP,
+    RL_ORBIS_PRIM_RECTANGLES,
 } rl_orbis_primitive;
 
 /** @brief Single GFX10 viewport and intersected, half-open scissor. */
