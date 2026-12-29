@@ -747,6 +747,35 @@ TEST(vdp_mode4_extended_sprite_raw_cf_is_not_an_empty_slot)
     CHECK_EQ(v.pixels[208 * SMS_VDP_W + 32], 17);
 }
 
+TEST(vdp_mode4_line_pending_survives_interrupt_mask_until_status_read)
+{
+    mode4_alias_scene(SMS_VDP_MS, 2, 0x14, 0x40);
+    reg(10, 0);
+    sms_vdp_run(&v, line_pos(1));
+    CHECK(v.irq_level);
+    reg(0, 4);
+    CHECK(!v.irq_level);
+    reg(0, 0x14);
+    CHECK_EQ(v.irq_level, true);
+    reg(0, 4);
+    (void)sms_vdp_status(&v);
+    reg(0, 0x14);
+    CHECK(!v.irq_level);
+}
+
+TEST(vdp_mode4_line_event_while_masked_asserts_when_enabled)
+{
+    mode4_alias_scene(SMS_VDP_MS, 2, 4, 0x40);
+    reg(10, 0);
+    (void)sms_vdp_status(&v);
+    sms_vdp_run(&v, line_pos(1));
+    CHECK(!v.irq_level);
+    reg(0, 0x14);
+    CHECK(v.irq_level);
+    (void)sms_vdp_status(&v);
+    CHECK(!v.irq_level);
+}
+
 TEST(vdp_mode4_tall_sprites_select_even_pairs_in_both_pattern_banks)
 {
     for (unsigned variant = 0; variant < 8; ++variant) {

@@ -742,7 +742,6 @@ static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
         v->left_clip = (data >> 5) & 1u;
         v->hscroll_lock = (data >> 6) & 1u;
         v->vscroll_lock = (data >> 7) & 1u;
-        v->line_pending = v->line_pending && v->line_enable;
         poll(v);
         return;
     case 0x1:
