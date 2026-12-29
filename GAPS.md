@@ -767,6 +767,16 @@ These are outstanding observations, not authorization for console writes. Read-o
 - Read first: the existing discovery tests and the console's bank and memory rules.
 - Verify: build without a trace; compare with a separate oracle run. Check that the discovered set includes the executed locations without overlapping them incorrectly.
 
+Build-time proof depends on how each site obtains its bytes or address:
+
+| Z80 form | Provable from authored cartridges | Leave unresolved when |
+| --- | --- | --- |
+| `JP (HL/IX/IY)`, including jump tables | A bounded immutable table or reachable stores establish a finite set of complete targets. | The index or target depends on opaque input without a proved finite domain. |
+| RAM `JP`, `JR`, `DJNZ` or `CALL` | The reached writes establish exact or correlated finite operand bytes, with fallthrough checked separately. | An executed operand comes from an opaque source; do not substitute zero or guess a target. |
+| `RET`, `RETI`, `RETN`, including reused returns | A matched frame or proved stack writes determine the popped word. | The effective stack pointer or return word is genuinely unknown. |
+| Bank or slot selection | Bounded writes determine the selector under a supported mapper. | The board mapping or relevant selector input is unknown. |
+| RAM fetch, including unwritten RAM and cart SRAM | Reachable writes or copies establish the instruction bytes at the exact fetched address. | Bytes depend on power-on RAM, external save contents, or an unknown mapping. |
+
 #### Discovering RAM opcode variants without a trace (medium)
 
 - Current: static discovery follows code copied to RAM. Builds can also use traces to emit alternate opcode forms at a RAM address; the runtime selects by current bytes and reads operands live.
