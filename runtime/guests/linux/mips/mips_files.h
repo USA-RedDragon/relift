@@ -639,11 +639,11 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     for (unsigned j = 0; j < 6; ++j)
         args[j] = packed ? words[j] : abi == LX_MIPS_N64 ? a[j] : (uint32_t)a[j];
     enum mips_args shape = calls[i].shape;
-    bool six = shape == MARG_AIO_PGET || shape == MARG_AIO_PGET64 ||
+    bool six = shape == MARG_EP_MASK || shape == MARG_AIO_PGET || shape == MARG_AIO_PGET64 ||
         shape == MARG_PSELECT || shape == MARG_PSELECT64 || shape == MARG_SIX || shape == MARG_VECTOR2;
     if (!packed && abi == LX_MIPS_O32 && (six || shape == MARG_AIO_GET || shape == MARG_SELECT || shape == MARG_SOCKOPT || shape == MARG_RECV_BATCH || shape == MARG_WAITID ||
         shape == MARG_ALLOCATE || shape == MARG_OFFSET || shape == MARG_VECTOR || shape == MARG_FIVE ||
-        shape == MARG_MQ_TIME || shape == MARG_MQ_TIME64 ||
+        shape == MARG_POLL || shape == MARG_POLL64 || shape == MARG_MQ_TIME || shape == MARG_MQ_TIME64 ||
         (shape == MARG_REMAP && (args[3] & L_MREMAP_FIXED)))) {
         uint32_t stack[2] = {0};
         if (!lx_get_u32s(lx_arch_sp(c) + 16, stack, (six || shape == MARG_OFFSET || shape == MARG_ALLOCATE) ? 2 : 1)) {
@@ -860,19 +860,6 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[5] = 0;
         break;
     case MARG_EP_MASK:
-        if (abi == LX_MIPS_O32) {
-            uint32_t ptr;
-            if (!lx_get_u32(lx_arch_sp(c) + 16, &ptr)) {
-                *result = -L_EFAULT;
-                return true;
-            }
-            args[4] = ptr;
-        }
-        if (args[4]) {
-            rl_guest_stop_at(c, "MIPS epoll", c->pc - 4, "unsupported MIPS epoll signal mask");
-            *result = LX_PENDING;
-            return true;
-        }
         break;
     case MARG_PTIMER:
         if (args[1]) {
@@ -889,6 +876,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         unsigned slot = shape == MARG_EP_CREATE1 || shape == MARG_IN_INIT1 ? 0 : 1;
         uint64_t flags = args[slot];
         uint64_t allowed = shape == MARG_MEMFD ? 3 : shape == MARG_EP_CREATE1 ? 0x80000 : shape == MARG_EVENT2 ? 0x80081 : 0x80080;
+        if ((flags & ~allowed) && (shape == MARG_EVENT2 || shape == MARG_EP_CREATE1 || shape == MARG_IN_INIT1)) {
+            *result = -L_EINVAL;
+            return true;
+        }
         if (flags & ~allowed) {
             rl_guest_stop_at(c, "MIPS descriptor flags", c->pc - 4, "unsupported MIPS syscall %u flags 0x%llx", nr, (unsigned long long)flags);
             *result = LX_PENDING;
@@ -921,11 +912,6 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         break;
     case MARG_POLL:
     case MARG_POLL64:
-        if (args[3]) {
-            rl_guest_stop_at(c, "MIPS ppoll", c->pc - 4, "unsupported MIPS ppoll signal mask");
-            *result = LX_PENDING;
-            return true;
-        }
         lx_ts32 = shape == MARG_POLL && abi != LX_MIPS_N64;
         break;
     case MARG_SEND_FILE:
@@ -949,11 +935,6 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         break;
     case MARG_PSELECT:
     case MARG_PSELECT64:
-        if (args[5]) {
-            rl_guest_stop_at(c, "MIPS pselect6", c->pc - 4, "unsupported MIPS pselect6 signal mask");
-            *result = LX_PENDING;
-            return true;
-        }
         lx_ts32 = shape == MARG_PSELECT && abi != LX_MIPS_N64;
         break;
     case MARG_TIME:
@@ -1136,7 +1117,11 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
     case MARG_REMAP:
         break;
     }
-    *result = lx_mips_file_result(c, lx_arch_name, lx_dispatch(c, mem, calls[i].call, args));
+    bool wait = shape == MARG_EP_MASK || shape == MARG_PSELECT || shape == MARG_PSELECT64 ||
+                shape == MARG_POLL || shape == MARG_POLL64;
+    int64_t rc = wait ? lx_dispatch_wait(c, mem, calls[i].call, args, mips_signal_set)
+                      : lx_dispatch(c, mem, calls[i].call, args);
+    *result = lx_mips_file_result(c, lx_arch_name, rc);
     return true;
 }
 

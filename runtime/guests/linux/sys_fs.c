@@ -1311,21 +1311,10 @@ static int64_t sys_copy_file_range(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc;
 }
 
-enum { EP_EVENTS_MAX = 1024, SIGSET_BYTES = 8, SFD_TICK_NS = 1000000 };
+enum { EP_EVENTS_MAX = 1024, SFD_TICK_NS = 1000000 };
 
-/** @brief SIGKILL and SIGSTOP, which no mask blocks. */
-static const uint64_t UNBLOCKABLE = (1ull << 8) | (1ull << 18);
-
-int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout)
+int64_t lx_epoll_run(const uint64_t a[6], int64_t timeout)
 {
-    uint64_t set = 0;
-    bool masked = a[4] != 0;
-    if (masked) {
-        if (a[5] != SIGSET_BYTES)
-            return -L_EINVAL;
-        if (!lx_get_sigset(a[4], &set))
-            return -L_EFAULT;
-    }
     int64_t max = (int32_t)a[2];
     if (max <= 0 || max > EP_EVENTS_MAX)
         return -L_EINVAL;
@@ -1334,9 +1323,6 @@ int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64
     int ep = lx_host_fd((int)a[0]);
     if (ep < 0)
         return -L_EBADF;
-    uint64_t old = lx_cur()->blocked;
-    if (masked)
-        lx_cur()->blocked = set & ~UNBLOCKABLE;
     int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
     hio_epoll_event ev[EP_EVENTS_MAX];
     int64_t r;
@@ -1353,20 +1339,11 @@ int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64
         r = lx_epoll_wait(ep, ev, (int)max, left);
         if (r == 0 && sfd && (timeout < 0 || (int64_t)rl_clock_ns() < end))
             continue;
-        if (r == -L_EINTR) {
-            if (!masked) {
-                r = -L_ERESTARTNOHAND;
-                break;
-            }
-            int rc = lx_signal_deliver(c, mem);
-            lx_cur()->blocked = old;
-            return rc != RL_OK ? LX_PENDING : -L_EINTR;
-        }
+        if (r == -L_EINTR)
+            return -L_ERESTARTNOHAND;
         if (r != 0 || (timeout >= 0 && (int64_t)rl_clock_ns() >= end))
             break;
     }
-    if (masked)
-        lx_cur()->blocked = old;
     if (r <= 0)
         return r;
     for (int64_t i = 0; i < r; i++)
@@ -1387,7 +1364,9 @@ static int64_t sys_epoll_pwait2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EINVAL;
         timeout = ts.sec > INT64_MAX / 1000000000 - 1 ? INT64_MAX : ts.sec * 1000000000 + ts.nsec;
     }
-    return lx_epoll_wait_masked(c, mem, a, timeout);
+    (void)c;
+    (void)mem;
+    return lx_epoll_run(a, timeout);
 }
 
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)

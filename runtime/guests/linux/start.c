@@ -286,7 +286,7 @@ static int64_t locked(lx_sys_fn *f, rl_ctx *c, uint8_t *mem, const uint64_t a[6]
     return r;
 }
 
-int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+static int64_t dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     int64_t r;
 #if defined(RELIFT_LINUX_IO_URING_TEST_BUILD) && RELIFT_LINUX_IO_URING_TEST_BUILD == 1
@@ -381,6 +381,48 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     if (rl_report_unknown(0x4c58535900000000ull | nr, "linux", "system call %u is not implemented (returns ENOSYS)", nr))
         rl_log(RL_LOG_WARN, "linux", "arguments 0x%llx 0x%llx 0x%llx", (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2]);
     return -L_ENOSYS;
+}
+
+int64_t lx_dispatch_wait(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6], uint64_t (*translate)(uint64_t, bool))
+{
+    uint64_t ptr, size;
+    if (nr == NR_pselect6) {
+        if (!a[5])
+            return dispatch(c, mem, nr, a);
+        if (!lx_get_ptr(a[5], &ptr) || !lx_get_ptr(a[5] + lx_arch_word, &size))
+            return -L_EFAULT;
+    } else {
+        unsigned index = nr == NR_ppoll ? 3 : 4;
+        ptr = a[index];
+        size = a[index + 1];
+    }
+    if (!ptr)
+        return dispatch(c, mem, nr, a);
+    if (size != (translate ? 16u : 8u))
+        return -L_EINVAL;
+    uint64_t words[2] = {0};
+    if (!lx_get_bitmap(ptr, words, (size_t)size))
+        return -L_EFAULT;
+    if (words[1]) {
+        rl_guest_stop_at(c, lx_arch_name, lx_arch_pc(c), "unsupported wait signal mask above 64");
+        return LX_PENDING;
+    }
+    uint64_t old = lx_cur()->blocked;
+    lx_signal_set_blocked(translate ? translate(words[0], false) : words[0]);
+    if (lx_signal_ready())
+        lx_thread_kick(lx_cur());
+    int64_t result = dispatch(c, mem, nr, a);
+    if (result == -L_ERESTARTNOHAND || result == -L_EINTR)
+        result = lx_signal_deliver(c, mem) == RL_OK ? -L_EINTR : LX_PENDING;
+    lx_signal_set_blocked(old);
+    return result;
+}
+
+int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
+{
+    if (nr == NR_ppoll || nr == NR_pselect6 || nr == NR_epoll_pwait || nr == NR_epoll_pwait2)
+        return lx_dispatch_wait(c, mem, nr, a, NULL);
+    return dispatch(c, mem, nr, a);
 }
 
 /**

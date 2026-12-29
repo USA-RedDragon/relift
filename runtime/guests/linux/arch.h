@@ -155,6 +155,8 @@ const struct rl_gdb_cpu *lx_arch_gdb(void);
 int lx_syscall_entry(rl_ctx *c, uint8_t *mem);
 /** @brief The neutral dispatcher: nr is an enum rl_linux_nr value. */
 int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6]);
+/** @brief Run a multiplexed wait with the guest ABI signal set, converting a two-word set when translate is supplied. */
+int64_t lx_dispatch_wait(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6], uint64_t (*translate)(uint64_t, bool));
 
 /** @brief `int 0x80` (i386 only): the system call with the registers in c and eip after the instruction; the trap hook of the CPU layer calls it. */
 int rl_int80(rl_ctx *c, uint8_t *mem);

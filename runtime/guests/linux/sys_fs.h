@@ -387,13 +387,8 @@ void lx_pipe_made(int r, int w);
 /** @brief Allocate both guest pipe descriptors while the caller holds lx_big. */
 int64_t lx_pipe_pair(uint64_t flags, uint32_t fds[2]);
 
-/**
- * @brief epoll_pwait's wait, a[] as epoll_pwait takes it, with timeout in
- * nanoseconds (negative: none). With a signal mask (a[4], of a[5] bytes),
- * the mask is the thread's while it waits and a signal it lets through is
- * delivered before -EINTR returns, as rt_sigsuspend does it.
- */
-int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
+/** @brief Wait on epoll under the dispatcher's temporary signal mask. Timeout in nanoseconds, negative for no deadline. */
+int64_t lx_epoll_run(const uint64_t a[6], int64_t timeout);
 
 /** @brief The handler of a call of sys_fsmisc.c (fanotify, process_vm, userfaultfd, memfd_secret, perf_event_open, kexec_file_load, io_uring, landlock) by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fsmisc_call(uint32_t nr);

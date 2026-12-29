@@ -133,7 +133,9 @@ static int64_t sys_epoll_ctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 static int64_t sys_epoll_pwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     int64_t ms = (int32_t)a[3];
-    return lx_epoll_wait_masked(c, mem, a, ms < 0 ? -1 : ms * 1000000);
+    (void)c;
+    (void)mem;
+    return lx_epoll_run(a, ms < 0 ? -1 : ms * 1000000);
 }
 
 /** @brief inotify_init1(2): the host's inotify object, whose events read as Linux records on a Linux host. */

@@ -304,7 +304,7 @@ int64_t lx_select(int n, const uint64_t sets[3], int64_t timeout, int64_t *left_
     return ready;
 }
 
-/** @brief pselect6(2) over lx_select: the timespec, at a[4], gets the time that remains, as Linux updates it. The signal mask argument is not applied during the wait. */
+/** @brief pselect6(2) over lx_select: the timespec, at a[4], gets the time that remains, as Linux updates it. The dispatcher scopes the signal mask around the wait. */
 static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
