@@ -1462,6 +1462,61 @@ fn single(stripe: u32, part: u32) -> Vec<u32> {
         };
         return check_single_bits(index, op, x, y, bits[index as usize & 7]);
     }
+    if matches!(part, 12 | 13) && stripe >= 32 {
+        let index = (part - 12) * 16 + stripe - 32;
+        let (x, y, z, results) = [
+            (
+                0x3f800000,
+                0x3e800000,
+                0x3f000000,
+                [0x00000000, 0xbf000000, 0xbe800000, 0x40000000],
+            ),
+            (
+                0x7fc01234,
+                0x3f800000,
+                0x3f000000,
+                [0x00000000, 0xbf000000, 0xbf800000, 0x7fc01234],
+            ),
+            (
+                0x3f800000,
+                0xffc01234,
+                0x3f000000,
+                [0x00000000, 0xbf000000, 0x7fc01234, 0x40000000],
+            ),
+            (
+                0x3f800000,
+                0x3f000000,
+                0x7fc01234,
+                [0x00000000, 0xffc01234, 0xbf000000, 0x40000000],
+            ),
+            (
+                0x7f800000,
+                0xff800000,
+                0x3f800000,
+                [0x40400000, 0x7f800000, 0xbf800000, 0xff800000],
+            ),
+            (
+                0x3f800000,
+                0x7f800000,
+                0xff800000,
+                [0x40a00000, 0xbf800000, 0xff800000, 0xff800000],
+            ),
+            (
+                0xff800000,
+                0x7f800000,
+                0x7f800000,
+                [0x40800000, 0xff800000, 0xff800000, 0x7f800000],
+            ),
+            (
+                0x7fc01234,
+                0xffc02345,
+                0x7fc03456,
+                [0x00000000, 0xffc03456, 0x7fc02345, 0x7fc01234],
+            ),
+        ][index as usize % 8];
+        let op = index / 8;
+        return check_triple(0, 0x144 + op, x, y, z, results[op as usize]);
+    }
     if part == 12 {
         let (op, x, y, z, mode, result) = [
             (0x144, 0x3f800000, 0x3e800000, 0x3f000000, 0, 0x00000000),
