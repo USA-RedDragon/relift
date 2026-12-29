@@ -106,6 +106,7 @@ pub(super) struct Tx {
     pub(super) wave64: bool,
     pub(super) wide_ballot: bool,
     pub(super) projected_masks: bool,
+    projection: Option<projected::Projection>,
     position_discard: bool,
     lane_array: Option<u32>,
     indexed_bank: Option<u32>,
@@ -230,6 +231,7 @@ impl Tx {
             wave64: o.wave64 && o.workgroup.is_some(),
             wide_ballot: o.wave64,
             projected_masks: false,
+            projection: None,
             position_discard: false,
             lane_array: None,
             indexed_bank: None,
@@ -780,7 +782,7 @@ impl Tx {
         if self.kat {
             let i = self.vindex(n, lane);
             self.load_at(i)
-        } else if self.waves.is_some() {
+        } else if self.waves.is_some() && self.projection.is_none() {
             let p = self.lane_ptr(n, lane);
             self.ld(p)
         } else {
@@ -793,7 +795,7 @@ impl Tx {
         if self.kat {
             let i = self.vindex(n, lane);
             self.store_at(i, v);
-        } else if self.waves.is_some() {
+        } else if self.waves.is_some() && self.projection.is_none() {
             let p = self.lane_ptr(n, lane);
             self.st(p, v);
         } else {
@@ -816,6 +818,18 @@ impl Tx {
 
     fn width(&self) -> u32 {
         if self.wave64 { 64 } else { 32 }
+    }
+
+    pub(super) fn image_active(&mut self, exec: u32) -> u32 {
+        if let Some(lane) = self.projection.as_ref().map(|p| p.lane) {
+            return self.source_active(exec, lane);
+        }
+        let active = if self.wave64 {
+            self.mask_union(EXEC_LO)
+        } else {
+            exec
+        };
+        self.nz(active)
     }
 
     pub(super) fn mask_union(&mut self, reg: u32) -> u32 {
@@ -894,6 +908,12 @@ impl Tx {
         upper: Option<u32>,
         body: F,
     ) -> Res<()> {
+        if let Some(lane) = self.projection.as_ref().map(|p| p.lane) {
+            let hi = upper.unwrap_or_else(|| self.sreg(EXEC_LO + 1));
+            let bit = self.lane_bit(exec, hi, lane);
+            let active = self.nz(bit);
+            return self.when(active, |t| body(t, lane));
+        }
         if !self.kat && self.waves.is_none() {
             let b = self.opk(op::BITWISE_AND, exec, 1);
             let on = self.nz(b);
@@ -1109,6 +1129,15 @@ impl Tx {
     }
 
     fn record_miss(&mut self, miss: u32, addr: u32, size: u32) {
+        if self.projection.is_some() {
+            self.projected_miss(miss, addr, size)
+                .expect("projected miss");
+        } else {
+            self.claim_miss(miss, addr, size);
+        }
+    }
+
+    fn claim_miss(&mut self, miss: u32, addr: u32, size: u32) {
         let _ = self.when(miss, |t| {
             let index = t.cu(38);
             let p = t.ptr(index);
@@ -1324,6 +1353,13 @@ impl Tx {
     fn branch_cond(&mut self, i: &Inst) -> Res<u32> {
         let name = i.name();
         let (v, zero) = match name {
+            "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ" if self.projection.is_some() => {
+                (self.projected_mask_union(VCC_LO), name == "S_CBRANCH_VCCZ")
+            }
+            "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ" if self.projection.is_some() => (
+                self.projected_mask_union(EXEC_LO),
+                name == "S_CBRANCH_EXECZ",
+            ),
             "S_CBRANCH_SCC0" => (self.scc(), true),
             "S_CBRANCH_SCC1" => (self.scc(), false),
             "S_CBRANCH_VCCZ" => (self.mask_union(VCC_LO), true),
@@ -1416,6 +1452,7 @@ impl Tx {
     }
 
     fn finish(mut self, main: u32, splice_at: usize, bitwise_exports: bool) -> Vec<u32> {
+        self.emit_exact_functions();
         let mut pro = std::mem::take(&mut self.prologue);
         for (v, z) in std::mem::take(&mut self.inits) {
             inst(&mut pro, op::STORE, &[v, z]);
@@ -1484,7 +1521,17 @@ impl Tx {
             MODEL_GL_COMPUTE => inst(
                 &mut self.m.modes,
                 op::EXECUTION_MODE,
-                &[main, MODE_LOCAL_SIZE, self.waves.unwrap_or(1), 1, 1],
+                &[
+                    main,
+                    MODE_LOCAL_SIZE,
+                    if self.projection.is_some() {
+                        64
+                    } else {
+                        self.waves.unwrap_or(1)
+                    },
+                    1,
+                    1,
+                ],
             ),
             MODEL_FRAGMENT => {
                 inst(
@@ -1543,6 +1590,10 @@ impl Tx {
         }
         let index = self.io_var(STORAGE_INPUT, self.u32t, None, Some(29));
         let wave = self.ld(index);
+        if self.projection.is_some() {
+            self.projected_inputs(wave, g.threads, g.thread_components);
+            return Ok(());
+        }
         let base = self.opk(op::I_MUL, wave, width);
         let last = self.testk(op::I_EQUAL, wave, (count - 1) / width);
         let tail = u64::MAX >> (63 - (count - 1) % width);
@@ -1745,6 +1796,8 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
     Ok(count)
 }
 
+pub(super) mod projected;
+mod projected_proof;
 mod vertex_batch;
 mod wave_launch;
 pub use vertex_batch::{
@@ -2076,6 +2129,12 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u32>, u32)> {
             return unsupported(i, "PS5 live view v1");
         }
     }
+    if matches!(variant, Variant::Guarded)
+        && projected_proof::proves(p, o)
+        && let Ok(words) = translate_with_table(p, o, Variant::GuardedProjected)
+    {
+        return Ok(words);
+    }
     translate_with_table(p, o, variant)
 }
 
@@ -2109,6 +2168,7 @@ enum Variant {
     Live,
     VertexBatch { recorded: bool },
     Guarded,
+    GuardedProjected,
 }
 
 fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
@@ -2122,7 +2182,10 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     let joined = matches!(variant, Variant::Joined);
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let inline_texture = planes || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
-    let live_view = matches!(variant, Variant::Live | Variant::Guarded);
+    let live_view = matches!(
+        variant,
+        Variant::Live | Variant::Guarded | Variant::GuardedProjected
+    );
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
         && !o.known_answer
@@ -2315,7 +2378,10 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.param1_xy = matches!(variant, Variant::Param1Xy | Variant::Matrix(true));
     t.point = point;
     t.live_view = live_view;
-    t.guarded = matches!(variant, Variant::Guarded);
+    t.guarded = matches!(variant, Variant::Guarded | Variant::GuardedProjected);
+    if matches!(variant, Variant::GuardedProjected) {
+        t.projection = Some(projected::Projection::default());
+    }
     t.ps5_cos = p
         .iter()
         .zip(&live)
@@ -2521,6 +2587,9 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
             }
             let i = &p[k];
             let name = i.name();
+            if let Some(projection) = &mut t.projection {
+                projection.ordinal = k as u32;
+            }
             end = match name {
                 "S_ENDPGM" => End::Stop,
                 "EXP" if let Some(batch) = &batch => {
@@ -2666,6 +2735,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         t.m.emit_void(op::BRANCH, &[outer]);
         t.m.emit_void(op::LABEL, &[exit]);
     }
+    t.publish_projected_miss()?;
     if let Some(valid) = t.valid {
         let v = t.ld(valid);
         let b = t.opk(op::BITWISE_AND, v, 1);

@@ -108,6 +108,9 @@ impl Tx {
     }
 
     pub(super) fn ps5_log(&mut self, bits: u32) -> u32 {
+        if let Some(call) = self.outline(crate::lower::tx::projected::Exact::Log, bits) {
+            return call;
+        }
         let table = self.table("ps5-log", || TABLE.to_vec());
         let mag = self.opk(op::BITWISE_AND, bits, 0x7fffffff);
         let exponent = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);

@@ -175,6 +175,9 @@ impl Tx {
     /// AMD RDNA §12.12 specifies flushing for MAD. Mesa d31140da86c6
     /// aco_ir.h:140 extends it to MAC and both literal variants. Preserve sign.
     pub(super) fn flush_bits(&mut self, bits: u32) -> u32 {
+        if let Some(call) = self.outline(crate::lower::tx::projected::Exact::Flush, bits) {
+            return call;
+        }
         let exponent = self.opk(op::BITWISE_AND, bits, 0x7f800000);
         let tiny = self.testk(op::I_EQUAL, exponent, 0);
         let sign = self.opk(op::BITWISE_AND, bits, 0x80000000);

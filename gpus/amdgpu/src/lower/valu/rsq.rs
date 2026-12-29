@@ -116,7 +116,11 @@ impl Tx {
         self.op(op::I_ADD, sig, correction)
     }
 
-    fn rsq_bits(&mut self, bits: u32) -> u32 {
+    pub(in crate::lower) fn rsq_bits(&mut self, bits: u32) -> u32 {
+        if let Some(call) = self.outline(crate::lower::tx::projected::Exact::Rsq, bits) {
+            self.ps5_table();
+            return call;
+        }
         let mag = self.opk(op::BITWISE_AND, bits, 0x7fff_ffff);
         let m = self.opk(op::BITWISE_AND, mag, 0x7f_ffff);
         let e = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);

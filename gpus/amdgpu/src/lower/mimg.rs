@@ -82,12 +82,7 @@ impl Tx {
             supported = self.and_b(supported, ok);
         }
         let exec = self.sreg(EXEC_LO);
-        let active = if self.wave64 {
-            self.mask_union(EXEC_LO)
-        } else {
-            exec
-        };
-        let any = self.nz(active);
+        let any = self.image_active(exec);
         let bad = self.not_b(supported);
         let bad = self.and_b(any, bad);
         self.fault_if(bad, fault::IMAGE);
@@ -182,8 +177,7 @@ impl Tx {
             supported = self.and_b(supported, eq);
         }
         let exec = self.sreg(EXEC_LO);
-        let active = self.mask_union(EXEC_LO);
-        let any = self.nz(active);
+        let any = self.image_active(exec);
         let bad = self.not_b(supported);
         let bad = self.and_b(any, bad);
         self.fault_if(bad, fault::IMAGE);
@@ -372,12 +366,7 @@ impl Tx {
             samp = Some((cx, cy, unnorm));
         }
         let exec = self.sreg(EXEC_LO);
-        let active = if self.wave64 {
-            self.mask_union(EXEC_LO)
-        } else {
-            exec
-        };
-        let any = self.nz(active);
+        let any = self.image_active(exec);
         let bad = self.not_b(good);
         let report = self.and_b(bad, any);
         self.fault_if(report, fault::IMAGE);

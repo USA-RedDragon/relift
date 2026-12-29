@@ -48,6 +48,9 @@ impl Tx {
 
     /// Reduce to 29 fractional bits, complementing rather than negating negatives.
     pub(super) fn ps5_exp(&mut self, bits: u32) -> u32 {
+        if let Some(call) = self.outline(crate::lower::tx::projected::Exact::Exp, bits) {
+            return call;
+        }
         let mag = self.opk(op::BITWISE_AND, bits, 0x7fffffff);
         let neg = self.test(op::I_NOT_EQUAL, mag, bits);
         let exp = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);

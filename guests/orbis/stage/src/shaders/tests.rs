@@ -749,6 +749,41 @@ fn guarded_image_store_rejects_entry_coordinate_recomputation() {
 }
 
 #[test]
+fn guarded_mixed_enters_catalog() {
+    let code = [
+        0xd7460004, 0x04010604, 0xd7460005, 0x04050605, 0x7e0c0206, 0xf40c0201, 0xfa000020,
+        0xf40c0401, 0xfa000040, 0xbf8cc07f, 0x7e0e0280, 0x7e100280, 0x7e0002f2, 0x7e0202f0,
+        0x7d840c80, 0xbe98246a, 0xf0000308, 0x00040007, 0xbf8c3f70, 0xbf880009, 0x7d840880,
+        0xbe9a246a, 0xbf880005, 0x7e145d00, 0x7e144f0a, 0x7e144b0a, 0x06000ef9, 0x0606260a,
+        0xbefe041a, 0xbefe0418, 0x7e0402ff, 0x7f800001, 0x7e0602ff, 0xffc3579b, 0xf0200f10,
+        0x00020004, 0xbf810000,
+    ];
+    let catalog = referenced_catalog(&code, &[([8, 8, 1], 0xb88, Some(true))]);
+    let (_, k) = catalog
+        .first_key_value()
+        .expect("mixed guarded image shader");
+    assert_eq!(k.table_abi, 1);
+    assert!(k.image_read.is_some() && k.image_store.is_some());
+    assert!(
+        k.spv
+            .windows(6)
+            .any(|op| op[0] == 0x0006_0010 && op[2..] == [17, 64, 1, 1])
+    );
+    let mut ops = &k.spv[5..];
+    let mut functions = 0;
+    while let Some(&opcode) = ops.first() {
+        functions += usize::from(opcode as u16 == 54);
+        ops = &ops[(opcode >> 16) as usize..];
+    }
+    assert_eq!(functions, 5);
+    let mut c = String::new();
+    emit(&catalog, &mut c).unwrap();
+    if let Some(path) = std::env::var_os("RELIFT_MIXED_CATALOG") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn guarded_image_rsq_store_enters_catalog() {
     let code = [
         0xd7460004, 0x04010604, 0xd7460005, 0x04050605, 0x7e0c0206, 0xf40c0201, 0xfa000020,
