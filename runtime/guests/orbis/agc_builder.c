@@ -407,18 +407,19 @@ static bool prim_tables(uint64_t shader, const agc_shader_header *h)
 /** @brief Native obSCEne de5efc40, agc.c:4394-4497 and report-20261013-172400.log:23254-23287.
  * Zeroed output observations cover eight topologies for this ES and null HS;
  * the sentinel observations cover 4 and 17 only.
- * For relocated graphics shaders, use Kyty 4733b7e1 Graphics.cpp:1606-1637
- * and Shader.h:947-955 slots only where the output agrees with the native
- * topology mapping. Mesa gfx103.json identifies the CX and UC registers. */
+ * For null HS, KytyPS5 d3e325159e agc.cpp:1058-1084 and OpenAGC 3c7e8072
+ * game_compat.c:1209-1250 agree (independence unproven), as does AnyPS5
+ * d665cd2956 PrimState.cpp:55-71. STAGES_EN bit 5 selects the shader's
+ * complete GS_OUT value. Otherwise derive the whole register from the input. */
 uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
 {
     const uint64_t cx = k->a[0], uc = k->a[1], shader = k->a[3];
     const uint32_t topology = (uint32_t)k->a[4];
     uint32_t output;
-    switch (k->a[2] ? 0 : topology) {
+    switch (k->a[2] ? UINT32_MAX : topology) {
     case 1: output = 0; break;
     case 2: output = 1; break;
-    case 4: case 5: case 6: case 9: output = 2; break;
+    case 0: case 4: case 5: case 6: case 9: output = 2; break;
     case 7: output = 3; break;
     case 17: output = 4; break;
     default: {
@@ -448,16 +449,10 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
                           h.sh == shader + 144 && h.user == shader + 224 && h.special_size == sizeof specials &&
                           h.specials == shader + sizeof h && !memcmp(specials, measured_specials, sizeof specials);
     unsigned known = (specials[0] == 0x25b) + (specials[2] == 0x2d5) + (specials[8] == 0x29b) + (specials[10] == 0x262);
-    /** @brief AMD gc_10_3_0_sh_mask.h:23086-23095: stream zero occupies bits 0-5;
-     * preserve the other three output types and UNIQUE_TYPE_PER_STREAM. */
     if (!measured && (known != 4 || (specials[9] & ~0x8fff3f3fu)))
         rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: unmeasured shader specials (recognized=%u outputs=%u)",
                       known, (unsigned)h.output_count);
-    if (!measured && (specials[9] & 63) != output)
-        rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: unmeasured shader specials (shader=%u topology=%u)",
-                      specials[9] & 63, output);
-    const uint32_t cx_pairs[] = { specials[2], specials[3], 0x29b, measured ? output : specials[9] };
-
+    const uint32_t cx_pairs[] = { specials[2], specials[3], 0x29b, (specials[3] & 0x20u) ? specials[9] : output };
     const uint32_t uc_pairs[] = { specials[0], specials[1], specials[10], specials[11], 0x242, topology };
     if (!cx || !uc || ((cx | uc) & 3) || !rl_orbis_guest_accessible(cx, sizeof cx_pairs, RL_VM_W) ||
         !rl_orbis_guest_accessible(uc, sizeof uc_pairs, RL_VM_W) || prim_overlap(cx, sizeof cx_pairs, uc, sizeof uc_pairs) ||
