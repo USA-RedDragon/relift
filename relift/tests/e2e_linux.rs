@@ -20,6 +20,9 @@
 
 mod tiny;
 
+#[path = "e2e_linux/library_fixture.rs"]
+mod library_fixture;
+
 #[path = "e2e_linux/library_native.rs"]
 mod library_native;
 
@@ -1717,14 +1720,16 @@ fn a_library_runs_inside_a_native_host() {
     let bin =
         std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
     let root = tiny::scratch("e2e-linux-library");
-    let status = relift_proc::command("sh")
-        .arg("../guests/linux/guest/library/check.sh")
+    let script = library_fixture::script("check.sh");
+    let output = relift_proc::command("sh")
+        .arg(&script)
         .arg(&root)
+        .env_remove(library_fixture::FIXTURE_DIR_ENV)
         .env("RELIFT", bin)
         .env("RELIFT_CACHE_DIR", root.join("cache"))
-        .status()
+        .output()
         .expect("run the library fixture");
-    assert!(status.success());
+    library_fixture::assert_success(&script, &output);
 }
 
 #[test]

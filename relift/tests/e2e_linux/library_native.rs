@@ -1,4 +1,4 @@
-use super::tiny;
+use super::{library_fixture, tiny};
 
 fn inspect(target: &str, tools: &[&str]) {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -20,15 +20,17 @@ fn inspect(target: &str, tools: &[&str]) {
     let root = tiny::scratch(&format!("native-library-{target}"));
     let bin =
         std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
-    let status = relift_proc::command("python3")
-        .arg("../guests/linux/guest/library/native.py")
+    let script = library_fixture::script("native.py");
+    let output = relift_proc::command("python3")
+        .arg(&script)
         .arg(&root)
         .arg(target)
+        .env_remove(library_fixture::FIXTURE_DIR_ENV)
         .env("RELIFT", bin)
         .env("RELIFT_CACHE_DIR", root.join("cache"))
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    library_fixture::assert_success(&script, &output);
 }
 
 #[test]

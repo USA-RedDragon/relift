@@ -170,9 +170,13 @@ e2e_list() {
 e2e_run() {
   local target=$1 tmp="$CI_WORK/$1-tmp"
   if [ -n "${E2E_BUILD_DIR:-}" ]; then
+    local -a fixture_env=()
+    if [[ $target == e2e_linux && -z ${RELIFT_E2E_CORPUS_PART:-} ]]; then
+      fixture_env=("RELIFT_LIBRARY_FIXTURE_DIR=$ROOT/guests/linux/guest/library")
+    fi
     chmod +x "$E2E_BUILD_DIR/$target" "$E2E_BUILD_DIR/relift"
     mkdir -p "$tmp"
-    (cd "$ROOT/relift" && RELIFT_TEST_BIN="$E2E_BUILD_DIR/relift" RELIFT_TEST_TMP="$tmp" \
+    (cd "$ROOT/relift" && env RELIFT_TEST_BIN="$E2E_BUILD_DIR/relift" RELIFT_TEST_TMP="$tmp" "${fixture_env[@]}" \
       "$E2E_BUILD_DIR/$target" --nocapture --exact "${names[@]}" | tee "$CI_WORK/$target.out")
     grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$CI_WORK/$target.out"
   else
