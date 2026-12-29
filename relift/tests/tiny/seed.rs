@@ -23,10 +23,6 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, SystemTime};
 
-/// Directories of a project's build that belong to one program, not to the
-/// runtime: they are rebuilt for every test.
-const PROGRAM: [&str; 3] = ["c", "analysis", "emit"];
-
 fn enabled() -> bool {
     std::env::var_os("RELIFT_TEST_SEED").is_none_or(|v| v != "off")
         && std::env::current_exe()
@@ -74,19 +70,24 @@ fn projects(cache: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Copies the tree `from` to `to`, keeping modification times and links,
-/// leaving out the top-level entries named in `skip`.
-fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
+/// retaining only compiler inputs and state at host build roots.
+fn copy_tree(from: &Path, to: &Path, host: bool) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;
         let name = e.file_name();
-        if skip.iter().any(|s| name == *s) {
+        if host
+            && !matches!(
+                name.to_str(),
+                Some("obj" | "runtime" | "rt" | "dev" | ".ninja_log" | ".ninja_deps")
+            )
+        {
             continue;
         }
         let (src, dst) = (e.path(), to.join(&name));
         let kind = e.file_type()?;
         if kind.is_dir() {
-            copy_tree(&src, &dst, &[])?;
+            copy_tree(&src, &dst, host && name == "dev")?;
         } else if kind.is_symlink() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
@@ -192,7 +193,7 @@ fn begin(root: &Path, key: &str, cache: &Path, host: &Path) -> Option<Builder> {
     let waited = std::time::Instant::now();
     loop {
         if seed.is_dir() {
-            let _ = copy_tree(&seed.join("host"), host, &[]);
+            let _ = copy_tree(&seed.join("host"), host, true);
             for d in fs::read_dir(seed.join("shared"))
                 .into_iter()
                 .flatten()
@@ -205,7 +206,7 @@ fn begin(root: &Path, key: &str, cache: &Path, host: &Path) -> Option<Builder> {
                     // not whole is not fetched again).
                     let part = to.with_extension(format!("part{}", std::process::id()));
                     let _ = fs::remove_dir_all(&part);
-                    if copy_tree(&d.path(), &part, &[]).is_ok() {
+                    if copy_tree(&d.path(), &part, false).is_ok() {
                         let _ = fs::rename(&part, &to);
                     }
                     let _ = fs::remove_dir_all(&part);
@@ -242,12 +243,12 @@ impl Builder {
                 .seed
                 .with_extension(format!("part{}", std::process::id()));
             let _ = fs::remove_dir_all(&part);
-            let copied = copy_tree(&self.host, &part.join("host"), &PROGRAM).is_ok()
+            let copied = copy_tree(&self.host, &part.join("host"), true).is_ok()
                 && shared(&self.cache).iter().all(|d| {
                     copy_tree(
                         d,
                         &part.join("shared").join(d.file_name().unwrap_or_default()),
-                        &[],
+                        false,
                     )
                     .is_ok()
                 });

@@ -1106,18 +1106,67 @@ fn read_edc_probe(root: &Path, exe: &Path) -> u8 {
     ram[0x1001]
 }
 
+struct EdcRoot(PathBuf);
+
+impl EdcRoot {
+    fn new() -> Self {
+        let base = std::env::var_os("RELIFT_TEST_TMP")
+            .map_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")), PathBuf::from);
+        std::fs::create_dir_all(&base).unwrap();
+        for n in 0..1024 {
+            let dir = base.join(format!("segacd-edc-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create EDC scratch: {e}"),
+            }
+        }
+        panic!("no unused EDC scratch directory");
+    }
+}
+
+impl Drop for EdcRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn only_sector_pack(host: &Path) -> Result<PathBuf, &'static str> {
+    let mut files = std::fs::read_dir(host)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sectors"));
+    let first = files.next().ok_or("missing sector pack")?;
+    if files.next().is_some() {
+        return Err("ambiguous sector packs");
+    }
+    Ok(first)
+}
+
+#[test]
+fn disc_edc_rejects_missing_or_stale_packs_and_cleans_only_its_root() {
+    let sibling = EdcRoot::new();
+    let path = EdcRoot::new();
+    let root = path.0.clone();
+    let first = root.join("one.sectors");
+    assert_eq!(only_sector_pack(&root), Err("missing sector pack"));
+    relift_cache::write_if_changed(&first, &[]).unwrap();
+    assert_eq!(only_sector_pack(&root), Ok(first));
+    relift_cache::write_if_changed(&root.join("stale.sectors"), &[]).unwrap();
+    assert_eq!(only_sector_pack(&root), Err("ambiguous sector packs"));
+    drop(path);
+    assert!(!root.exists());
+    assert!(sibling.0.is_dir());
+}
+
 #[test]
 fn disc_edc_preserves_a_legacy_pack_and_detects_changes_to_a_checked_pack() {
-    let root = tiny::scratch("e2e-segacd-legacy-edc");
-    std::fs::create_dir_all(&root).unwrap();
+    let guard = EdcRoot::new();
+    let root = guard.0.clone();
     let image = root.join("edc.iso");
     relift_cache::write_if_changed(&image, &disc()).unwrap();
     let exe = compile(&root, &image, &edc_probe_rom());
-    let asset = std::fs::read_dir(exe.parent().unwrap())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "sectors"))
-        .unwrap();
+    let asset = only_sector_pack(exe.parent().unwrap()).unwrap();
     let original = std::fs::read(&asset).unwrap();
     assert_eq!(read_edc_probe(&root, &exe), 0x80, "new cooked pack");
 
@@ -1157,11 +1206,7 @@ fn disc_edc_preserves_a_legacy_pack_and_detects_changes_to_a_checked_pack() {
         .collect();
     relift_cache::write_if_changed(&raw_root.join("edc.bin"), &raw).unwrap();
     let exe = compile(&raw_root, &cue, &edc_probe_rom());
-    let asset = std::fs::read_dir(exe.parent().unwrap())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "sectors"))
-        .unwrap();
+    let asset = only_sector_pack(exe.parent().unwrap()).unwrap();
     let packed = std::fs::read(asset).unwrap();
     assert_eq!(packed[SECTOR_BYTES], 2, "raw good EDC remains checked");
     assert_eq!(packed[EDC_PROBE_LBA * PACK_STRIDE + SECTOR_BYTES], 4);
@@ -1170,7 +1215,6 @@ fn disc_edc_preserves_a_legacy_pack_and_detects_changes_to_a_checked_pack() {
         0x80,
         "raw mismatch compatibility"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn toc_disc() -> Vec<u8> {
